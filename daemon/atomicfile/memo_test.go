@@ -16,7 +16,8 @@ func stat(t *testing.T, path string) os.FileInfo {
 }
 
 // A repeated save of the same content leaves the file alone: Write replaces
-// the file through a rename, so an unchanged inode proves nothing was written.
+// the file through a rename, so an unchanged modification time proves nothing was written (the inode
+// would not: the file system reuses inode numbers).
 func TestMemoSkipsUnchangedContent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	var memo Memo
@@ -30,7 +31,7 @@ func TestMemoSkipsUnchangedContent(t *testing.T) {
 			t.Fatalf("repeat write = %v, %v", wrote, err)
 		}
 	}
-	if !os.SameFile(stat(t, path), first) {
+	if !stat(t, path).ModTime().Equal(first.ModTime()) {
 		t.Fatal("unchanged content was written again")
 	}
 	if wrote, err = memo.Write(path, []byte("two"), 0o600); err != nil || !wrote {

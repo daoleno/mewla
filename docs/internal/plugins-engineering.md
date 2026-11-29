@@ -39,6 +39,8 @@ Behaviour that is code (Hyperliquid signing and adding, Slack's token exchange, 
 
 The trust model is not data in the entries: the MCP allowlist is fail-closed and applies only on its exact endpoint, an unreviewed tool belongs to no group, and every grant is bound to the full tool-definition fingerprint. `daemon/connections/testdata/golden_integrations.json` pins every service's catalog row, readiness, tool classes, endpoints, scopes and sign-in requests; a change to it needs a deliberate `MEWLA_UPDATE_GOLDEN=1` regeneration.
 
+Saved accounts live in `integrations.json`; each account's discovered tool definitions (about nine tenths of the bytes) live beside it in `integrations-tools.json`, so a call's history entry or a check's time stamp rewrites only the small file. `atomicfile.Memo` skips a write that repeats the last one, and Watch's cursor, place and project files use it too: before this, the daemon rewrote about 1 MB of catalog every few seconds while agents used connections, and about 3 MB of Watch state every pass, around 50 GB of disk writes a day. A catalog with tools inline (from before the split) still loads and is split on its next save.
+
 ## Permissions and execution
 
 Reviewed built-in read groups become usable after successful identity verification/discovery. Optional write consent grants the reviewed changes group, not arbitrary tools or remote annotations. Notion and Linear allowlists are tied to their fixed official resource URLs. Unknown newly discovered tools require individual review. Custom MCP/OpenAPI receive no automatic group grants. All grants remain bound to complete tool-definition fingerprints; MCP rediscovery at invocation rejects changed schemas. Vendor scopes further limit advertised operations.

@@ -75,7 +75,7 @@ func TestFlushAndCursorsLeaveUnchangedFilesAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !os.SameFile(before[name], info) {
+		if !before[name].ModTime().Equal(info.ModTime()) {
 			t.Errorf("%s was written again with the same content", name)
 		}
 	}
@@ -86,7 +86,7 @@ func TestFlushAndCursorsLeaveUnchangedFilesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if os.SameFile(before[cursorsFile], info) {
+	if before[cursorsFile].ModTime().Equal(info.ModTime()) {
 		t.Error("a moved cursor was not written")
 	}
 }

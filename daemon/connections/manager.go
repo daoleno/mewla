@@ -176,6 +176,9 @@ func newManager(path string, vault modelprofiles.CredentialStore, client *http.C
 	if m.records == nil {
 		return nil, errors.New("invalid plugin catalog")
 	}
+	if err := m.loadTools(); err != nil {
+		return nil, err
+	}
 	if err := m.removeRetired(); err != nil {
 		return nil, err
 	}
@@ -267,26 +270,73 @@ func (m *Manager) save() error {
 	if m.transient {
 		return nil
 	}
-	records := map[string]*record{}
+	// The tool definitions are nine tenths of the catalog and change only when
+	// a service's tool list does; the rest changes with every call and check.
+	// They live in a file of their own, so a call's history entry or a check's
+	// time stamp does not rewrite a megabyte of definitions.
+	records := map[string]record{}
+	tools := map[string][]Tool{}
 	for id, r := range m.records {
-		if !m.isPending(id) {
-			records[id] = r
+		if m.isPending(id) {
+			continue
 		}
+		c := *r
+		if len(c.Account.Tools) > 0 {
+			tools[id] = c.Account.Tools
+		}
+		c.Account.Tools = nil
+		records[id] = c
 	}
 	raw, err := json.Marshal(records)
+	if err != nil {
+		return err
+	}
+	rawTools, err := json.Marshal(tools)
 	if err != nil {
 		return err
 	}
 	if err = os.MkdirAll(filepath.Dir(m.path), 0700); err != nil {
 		return err
 	}
-	// Most saves record nothing new (a status check that found the same
-	// answer): the 1 MiB catalog is not rewritten for those.
+	// Definitions first: a crash between the two leaves the older catalog with
+	// definitions at least as new, never accounts without theirs.
+	if _, err := m.saved.Write(m.toolsPath(), rawTools, 0o600); err != nil {
+		return errors.New("plugin catalog could not be saved")
+	}
+	// Most saves record nothing new (a check that found the same answer): the
+	// catalog is not rewritten for those.
 	if _, err := m.saved.Write(m.path, raw, 0o600); err != nil {
 		return errors.New("plugin catalog could not be saved")
 	}
 	// Remote MCP invocations also save outside Handle's ordinary dispatch path.
 	m.cacheListLocked()
+	return nil
+}
+
+// toolsPath is the file of the accounts' tool definitions, beside the catalog.
+func (m *Manager) toolsPath() string {
+	return strings.TrimSuffix(m.path, filepath.Ext(m.path)) + "-tools" + filepath.Ext(m.path)
+}
+
+// loadTools gives each account its tool definitions. A catalog written before
+// they moved out still holds them in the account, which is kept.
+func (m *Manager) loadTools() error {
+	raw, err := os.ReadFile(m.toolsPath())
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var tools map[string][]Tool
+	if err = json.Unmarshal(raw, &tools); err != nil {
+		return errors.New("invalid plugin catalog")
+	}
+	for id, list := range tools {
+		if r := m.records[id]; r != nil && len(r.Account.Tools) == 0 {
+			r.Account.Tools = list
+		}
+	}
 	return nil
 }
 

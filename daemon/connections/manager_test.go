@@ -505,7 +505,8 @@ func TestSaveLeavesAnUnchangedCatalogAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !os.SameFile(before, after) {
+	// ModTime, not the inode: the file system reuses inode numbers.
+	if !before.ModTime().Equal(after.ModTime()) {
 		t.Fatal("an unchanged catalog was written again")
 	}
 	m.records["a"].Account.Name = "B"
@@ -516,7 +517,73 @@ func TestSaveLeavesAnUnchangedCatalogAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if os.SameFile(before, changed) {
+	if before.ModTime().Equal(changed.ModTime()) {
 		t.Fatal("a changed catalog was not written")
+	}
+}
+
+// The tool definitions are most of the catalog and change rarely: a call's
+// history entry rewrites the account file, not the definitions file.
+func TestToolDefinitionsLiveInTheirOwnFile(t *testing.T) {
+	m := testManager(t, func(*http.Request) (*http.Response, error) { return reply(200, `{}`), nil })
+	m.mu.Lock()
+	m.records["a"] = &record{Account: Account{ID: "a", Integration: "mcp", Name: "A", Enabled: true,
+		Tools: []Tool{{Name: "get_thing", Description: "Gets a thing"}}}}
+	if err := m.save(); err != nil {
+		m.mu.Unlock()
+		t.Fatal(err)
+	}
+	catalog, err := os.ReadFile(m.path)
+	if err != nil {
+		m.mu.Unlock()
+		t.Fatal(err)
+	}
+	if strings.Contains(string(catalog), "get_thing") {
+		m.mu.Unlock()
+		t.Fatalf("the catalog holds the tool definitions: %s", catalog)
+	}
+	toolsBefore, err := os.Stat(m.toolsPath())
+	if err != nil {
+		m.mu.Unlock()
+		t.Fatal(err)
+	}
+	m.event(m.records["a"], "get_thing", nil) // what a finished call records
+	if err := m.save(); err != nil {
+		m.mu.Unlock()
+		t.Fatal(err)
+	}
+	toolsAfter, err := os.Stat(m.toolsPath())
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !toolsBefore.ModTime().Equal(toolsAfter.ModTime()) {
+		t.Fatal("a call's history rewrote the tool definitions")
+	}
+	reopened, err := newManager(m.path, m.vault, m.http)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	a := reopened.records["a"]
+	if a == nil || len(a.Account.Tools) != 1 || a.Account.Tools[0].Name != "get_thing" || len(a.Account.History) != 1 {
+		t.Fatalf("reopened account = %+v", a)
+	}
+}
+
+// A catalog written before the definitions moved out still holds them.
+func TestCatalogWithInlineToolsStillLoads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.json")
+	old := `{"a":{"account":{"id":"a","integration":"mcp","name":"A","enabled":true,"tools":[{"name":"get_thing"}]},"grants":{}}}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := newManager(path, modelprofiles.NewMemoryCredentialStore(), &http.Client{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if a := m.records["a"]; a == nil || len(a.Account.Tools) != 1 {
+		t.Fatalf("account = %+v", a)
 	}
 }
