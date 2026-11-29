@@ -585,6 +585,24 @@ describe("Screen: Linux agent displays", () => {
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2);
   });
 
+  test("taken over and away from the app: the computer hears it first (it keeps the hold); back, the view it says still holds shows the hold", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1")], available: true, video: "webrtc" }) }, { platform: "android" }));
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
+    await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+    await pressWhenEnabled(app, "id:stage-take-over");
+    await app.waitFor("id:stage-held-frame");
+    await app.setLifecycle("background");
+    await app.waitUntil(() => closed(app, DISPLAY_VIEWER).length === 1);
+    const types = sent(app).map((m) => (m as { type?: string }).type);
+    expect(types.lastIndexOf("away")).toBeGreaterThan(types.lastIndexOf("hold"));
+    await app.setLifecycle("active");
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2);
+    await app.waitUntil(() => !app.shows("id:stage-held-frame"));
+    await app.host.send("app.socketPush", { message: { type: "held", on: true } });
+    await app.waitFor("id:stage-held-frame");
+    expect(app.shows("label:Give back")).toBe(true);
+  });
+
   test("the route's worker opens Screen on that agent's display; the chip switches to another", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1", { name: "Research" }), display("w2", { name: "SignIn" })], available: true, video: "webrtc" }) }, { worker: "w2", platform: "android" }));
     await app.waitFor("id:display-w2");

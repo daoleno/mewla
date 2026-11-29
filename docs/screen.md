@@ -477,9 +477,12 @@ is told so in words and says so in Chat.
   mistake or be typing a password.
 - **Take over** is the one soft switch here: the agent's next action or browser
   call says you hold the screen, and it waits. **Give back** lets it go on, and
-  it hears how long you held it. Leaving Screen, or the app going to the
-  background, gives it back by itself. A Work card whose agent left a page open
-  for you has **Take over**, which opens Screen with the agent already held.
+  it hears how long you held it. Leaving Screen gives it back by itself. If you
+  switch to another app, say to read a sign-in code, the agent stays held for
+  2 minutes. The same holds if the connection drops. Back on Screen within that
+  time, you still hold it, and the window is still laid out for your phone.
+  After that it is given back. A Work card whose agent left a page open for you
+  has **Take over**, which opens Screen with the agent already held.
 
 With **Settings › Agents › Virtual screen** on (tap the cat, then **Settings**), a
 Worker (Claude or Codex) works in the agents' browser on the virtual screen

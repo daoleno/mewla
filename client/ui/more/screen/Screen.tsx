@@ -317,7 +317,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
       if (!server()) return;
       if (!active) {
         epoch++;
-        session()?.disconnect();
+        session()?.leave();
         clearNote();
       } else void connect();
     });

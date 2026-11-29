@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
@@ -146,12 +147,35 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	out := startViewerOutbox(ctx, cancel, conn, func(error) string { return "display closed" })
 	defer out.wait()
 	sendJSON := func(v any) { out.sendJSON(v) }
-	view, err := s.displays.View(worker)
-	if err != nil {
-		sendJSON(map[string]string{"type": "error", "error": err.Error()})
-		return
+	// A display this device held and left (the app went out of sight, or the
+	// socket was lost) is taken back as it was: still held, still laid out.
+	view := s.parkedViews.take(device.ID, worker)
+	resumed := view != nil
+	if !resumed {
+		var err error
+		if view, err = s.displays.View(worker); err != nil {
+			sendJSON(map[string]string{"type": "error", "error": err.Error()})
+			return
+		}
 	}
-	defer view.Close()
+	// holding and away follow the viewer's control messages: a view that
+	// holds when its phone leaves is parked, not closed (heldViewGrace).
+	var holding, away atomic.Bool
+	holding.Store(resumed)
+	var release sync.Once
+	let := func() {
+		release.Do(func() {
+			if holding.Load() && (away.Load() || viewLost(context.Cause(ctx))) {
+				s.parkedViews.park(device.ID, worker, view, heldViewGrace)
+				return
+			}
+			view.Close()
+		})
+	}
+	defer let()
+	if resumed {
+		sendJSON(map[string]any{"type": "held", "on": true})
+	}
 	if view.Notify != nil {
 		view.Notify(func(state vdisplay.Reflow) {
 			sendJSON(map[string]any{"type": "reflow", "on": state.On, "host": state.Host})
@@ -243,7 +267,11 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 			case "seen":
 				summary.seenMessage(data)
 			case "hold":
+				holding.Store(msg.On)
 				view.Hold(msg.On)
+			case "away":
+				// The app is going out of sight and closes the view next.
+				away.Store(true)
 			case "fit":
 				if view.Fit == nil {
 					sendJSON(map[string]any{"type": "reflow", "on": false})
@@ -260,7 +288,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	defer reads.stop()
 	go func() {
 		<-ctx.Done()
-		view.Close()
+		let()
 	}()
 
 	// The person's input goes through the display's own relay, which tells

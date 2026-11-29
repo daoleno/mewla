@@ -236,6 +236,12 @@ export class RemoteSession {
         locked: (locked) => attempt === this.attempt && this.locked.set(locked),
         reflow: (state) => attempt === this.attempt && this.setReflow(state),
         inputProblem: (problem) => attempt === this.attempt && this.inputProblem.set(problem),
+        held: (on) => {
+          if (attempt !== this.attempt) return;
+          this.holding.set(on);
+          this.fitted = null;
+          this.fitIfNeeded();
+        },
         streamStats: (stats) => attempt === this.attempt && this.stats.set(stats),
         closed: (reason, outdated) => {
           if (attempt !== this.attempt) return;
@@ -265,6 +271,15 @@ export class RemoteSession {
     this.disconnect();
     this.reason.set(reason);
     this.phase.set("lost");
+  }
+
+  /**
+   * The app goes out of sight: the computer is told before the view closes, so a display this view holds stays held
+   * for a while and the next view takes it back (an agent waits while the person reads a code in another app).
+   */
+  leave(): void {
+    this.connection?.control({ type: "away" });
+    this.disconnect();
   }
 
   disconnect(): void {

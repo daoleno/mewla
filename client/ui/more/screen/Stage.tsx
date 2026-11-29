@@ -129,17 +129,20 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
   });
 
   // One live view: the agent shown, while the stage shows and the app is in front. Another agent, another
-  // computer or the app going to the background closes it (a hold ends with its socket).
+  // computer or leaving the stage closes it, and a hold ends with its socket. The app going to the background closes
+  // it too, but the computer keeps a hold for a while and the view on coming back takes it back.
   let bound = "";
   effect(() => {
     const id = currentId();
     const server = opts.server();
-    const on = opts.active() && inFront();
+    const front = inFront();
+    const on = opts.active() && front;
     untracked(() => {
       const key = on && id && server ? `${server.id}|${id}` : "";
       if (key === bound) return;
       bound = key;
-      session()?.disconnect();
+      if (front) session()?.disconnect();
+      else session()?.leave();
       typing.set(false);
       if (!key || !server || !id) {
         session.set(null);

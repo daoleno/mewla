@@ -238,11 +238,13 @@ type Server struct {
 	// handleWatcherEvent runs on one goroutine and is its only user.
 	hostBlockSignature string
 
-	clients            map[*websocket.Conn]*authenticatedClient
-	active             map[*websocket.Conn]string
-	outboxes           map[*websocket.Conn]*clientOutbox
-	inputLanes         sessionInputLanes
-	codexSubs          map[*websocket.Conn]map[string]codexConversationSubscription
+	clients    map[*websocket.Conn]*authenticatedClient
+	active     map[*websocket.Conn]string
+	outboxes   map[*websocket.Conn]*clientOutbox
+	inputLanes sessionInputLanes
+	codexSubs  map[*websocket.Conn]map[string]codexConversationSubscription
+	// parkedViews are the agent displays a person held when their phone left (display.go).
+	parkedViews        viewParking
 	skillsInventories  map[*websocket.Conn]skillsInventoryRequest
 	skillsMutations    map[*websocket.Conn]skillsMutationRequest
 	skillsInspects     map[*websocket.Conn]skillsInspectRequest
