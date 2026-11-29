@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.4.37",
+      "date": "2026-11-29",
+      "highlights": [],
+      "fixes": [
+        "Brain's effort stays what you picked instead of showing Default.",
+        "Screen tells you within seconds why its picture did not open."
+      ]
+    },
+    {
       "version": "0.4.36",
       "date": "2026-11-29",
       "highlights": [],

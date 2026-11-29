@@ -1,6 +1,28 @@
 {
   "releases": [
     {
+      "version": "0.4.37",
+      "date": "2026-11-29",
+      "highlights": [
+        {
+          "id": "0.4.37-smoother-remote-control",
+          "title": "Smoother remote control",
+          "line": "Drag, scroll and pinch work on Android, Screen opens faster, a Mac fits your phone.",
+          "media": {
+            "scene": "screen-pointer"
+          },
+          "try": {
+            "kind": "open",
+            "target": "screen"
+          }
+        }
+      ],
+      "fixes": [
+        "Brain's effort stays what you picked instead of showing Default.",
+        "Screen tells you within seconds why its picture did not open."
+      ]
+    },
+    {
       "version": "0.4.36",
       "date": "2026-11-29",
       "highlights": [],
