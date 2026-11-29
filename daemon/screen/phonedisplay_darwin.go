@@ -82,9 +82,11 @@ type phoneDisplay struct {
 	vd *virtualDisplay
 	// mirrors are the displays made to mirror it.
 	mirrors []uint32
-	// fitted are the windows shrunk to fit it, put back on Close.
-	fitted []fitted
-	once   sync.Once
+	// windows are every window with its frame before, put back on Close;
+	// fitted is how many of them were shrunk to fit it.
+	windows []placed
+	fitted  int
+	once    sync.Once
 }
 
 // newPhoneDisplay makes the desktop w x h points of the phone's view (each
@@ -100,15 +102,21 @@ func newPhoneDisplay(w, h int) (*phoneDisplay, error) {
 	if err != nil {
 		return nil, err
 	}
+	windows := rememberWindows()
 	vd, err := newVirtualDisplay("Mewla Phone", w*phoneDisplayScale, h*phoneDisplayScale, 60, false)
 	if err != nil {
+		putBackWindows(windows)
 		return nil, err
 	}
-	p := &phoneDisplay{vd: vd}
+	p := &phoneDisplay{vd: vd, windows: windows}
+	fail := func(err error) (*phoneDisplay, error) {
+		vd.Close()
+		putBackWindows(p.windows)
+		return nil, err
+	}
 	var config uintptr
 	if code := pdLib.begin(&config); code != 0 {
-		vd.Close()
-		return nil, fmt.Errorf("couldn't change the display layout (%d)", code)
+		return fail(fmt.Errorf("couldn't change the display layout (%d)", code))
 	}
 	for _, d := range others {
 		if d.ID == vd.ID {
@@ -116,14 +124,12 @@ func newPhoneDisplay(w, h int) (*phoneDisplay, error) {
 		}
 		if code := pdLib.mirror(config, d.ID, vd.ID); code != 0 {
 			pdLib.cancel(config)
-			vd.Close()
-			return nil, fmt.Errorf("couldn't mirror display %d (%d)", d.ID, code)
+			return fail(fmt.Errorf("couldn't mirror display %d (%d)", d.ID, code))
 		}
 		p.mirrors = append(p.mirrors, d.ID)
 	}
 	if code := pdLib.complete(config, configureForAppOnly); code != 0 {
-		vd.Close()
-		return nil, fmt.Errorf("couldn't apply the display layout (%d)", code)
+		return fail(fmt.Errorf("couldn't apply the display layout (%d)", code))
 	}
 	// The window server moves the windows onto the new desktop a moment
 	// later; then those too large for it are fitted.
@@ -131,7 +137,7 @@ func newPhoneDisplay(w, h int) (*phoneDisplay, error) {
 	if displays, err := activeDisplays(); err == nil {
 		for _, d := range displays {
 			if d.ID == vd.ID {
-				p.fitted = fitWindows(d.Bounds)
+				p.fitted = fitWindows(p.windows, d.Bounds)
 			}
 		}
 	}
@@ -143,12 +149,16 @@ func (p *phoneDisplay) ID() uint32 { return p.vd.ID }
 
 // Close puts the person's own display layout back (their saved one: ending
 // the mirroring alone leaves the built-in display in the mode the mirror set
-// chose) and removes the display; windows go back.
+// chose) and removes the display; once the window server has moved the
+// windows back, each is put where it was, at its size.
 func (p *phoneDisplay) Close() {
 	p.once.Do(func() {
-		unfitWindows(p.fitted)
 		pdLib.restore()
 		p.vd.Close()
+		if len(p.windows) > 0 {
+			time.Sleep(phoneSettle)
+		}
+		putBackWindows(p.windows)
 	})
 }
 

@@ -53,7 +53,7 @@ func TestPhoneDisplayLaysTheMacOutAndPutsItBack(t *testing.T) {
 		t.Fatalf("the main display is %v, want the phone's 824x1720", main.Bounds)
 	}
 	// Every window fits the phone's desktop.
-	t.Logf("during: %d windows fitted by this process (Accessibility %t)", len(session.(*shapedSession).display.fitted), axTrusted())
+	t.Logf("during: %d windows fitted by this process (Accessibility %t)", session.(*shapedSession).display.fitted, axTrusted())
 	if wins, err := windowInfos(cgWindowListOnScreenOnly | cgWindowListExcludeDesktop); err == nil {
 		for _, w := range wins {
 			if w.Layer == 0 {
@@ -150,7 +150,10 @@ func mainDisplay(t *testing.T) (displayInfo, bool) {
 	return displayInfo{}, false
 }
 
-// layout is the active displays, main first, as text that compares.
+// layout is the active displays, main first, then every online one and what it
+// mirrors (a display in a mirror set drops out of the active list, so the
+// active list alone reads as restored while the phone's display lingers), as
+// text that compares.
 func layout(t *testing.T) string {
 	t.Helper()
 	displays, err := activeDisplays()
@@ -162,6 +165,13 @@ func layout(t *testing.T) string {
 	for _, d := range displays {
 		w, h := proofCG().pixels(d.ID)
 		out += fmt.Sprintf("%d main=%t %v %dx%dpx; ", d.ID, d.Main, d.Bounds, w, h)
+	}
+	out += "online:"
+	for _, id := range proofCG().online() {
+		out += fmt.Sprintf(" %d", id)
+		if m := proofCG().mirrorOf(id); m != 0 {
+			out += fmt.Sprintf(" (mirrors %d)", m)
+		}
 	}
 	return out
 }
@@ -213,6 +223,7 @@ var proofSyms struct {
 	mirrors func(id uint32) uint32
 	wide    func(id uint32) uintptr
 	high    func(id uint32) uintptr
+	online  func(max uint32, ids *uint32, count *uint32) int32
 }
 
 type proofCGSyms struct{}
@@ -226,11 +237,22 @@ func proofCG() proofCGSyms {
 		purego.RegisterLibFunc(&proofSyms.mirrors, cg, "CGDisplayMirrorsDisplay")
 		purego.RegisterLibFunc(&proofSyms.wide, cg, "CGDisplayPixelsWide")
 		purego.RegisterLibFunc(&proofSyms.high, cg, "CGDisplayPixelsHigh")
+		purego.RegisterLibFunc(&proofSyms.online, cg, "CGGetOnlineDisplayList")
 	})
 	return proofCGSyms{}
 }
 
 func (proofCGSyms) mirrorOf(id uint32) uint32 { return proofSyms.mirrors(id) }
+func (proofCGSyms) online() []uint32 {
+	ids := make([]uint32, 16)
+	var n uint32
+	if proofSyms.online(uint32(len(ids)), &ids[0], &n) != 0 {
+		return nil
+	}
+	ids = ids[:n]
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
+}
 func (proofCGSyms) pixels(id uint32) (int, int) {
 	return int(proofSyms.wide(id)), int(proofSyms.high(id))
 }

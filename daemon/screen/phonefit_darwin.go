@@ -7,13 +7,16 @@ import (
 	"unsafe"
 )
 
-// The windows the phone-shaped desktop shrank to fit it, to put back after.
-// macOS moves every window onto the new main display at its own size, so a
-// window wider than a phone's desktop runs off its edge (a 1024-point Finder
-// on an 824-point desktop, runner 11-29).
+// The windows the phone-shaped desktop moves, to put back after. macOS moves
+// every window onto the new main display at its own size, so a window wider
+// than a phone's desktop runs off its edge (a 1024-point Finder on an
+// 824-point desktop, runner 11-29); it also shrinks some of them, and the
+// layout coming back does not undo that (a TextEdit window came back 17
+// points smaller, runner 11-29). So every window's frame is taken before the
+// layout changes and put back after it is restored.
 
-// fitted is a window shrunk for the phone desktop and its frame before.
-type fitted struct {
+// placed is a window and its frame before the phone desktop.
+type placed struct {
 	window   uintptr // retained AXUIElement
 	position cgPoint
 	size     cgSize
@@ -22,10 +25,10 @@ type fitted struct {
 // phoneMenuBar is the room the menu bar takes at the top of a display.
 const phoneMenuBar = 25
 
-// fitWindows shrinks and moves every app window larger than bounds (the phone
-// desktop, global points) to fit inside it below the menu bar, and returns them
-// with their frames before.
-func fitWindows(bounds image.Rectangle) []fitted {
+// rememberWindows is every window of every app on the screen with its frame
+// (none without Accessibility; the window server's own put-back is then all
+// there is).
+func rememberWindows() []placed {
 	if !loadApps() || !loadAX() || loadVDisplay() != nil {
 		return nil
 	}
@@ -33,8 +36,7 @@ func fitWindows(bounds image.Rectangle) []fitted {
 	if err != nil {
 		return nil
 	}
-	room := cgSize{float64(bounds.Dx()), float64(bounds.Dy() - phoneMenuBar)}
-	var out []fitted
+	var out []placed
 	for _, a := range apps {
 		if a.Hidden || a.PID <= 0 {
 			continue
@@ -51,15 +53,9 @@ func fitWindows(bounds image.Rectangle) []fitted {
 		}
 		for i := int64(0); i < axLib.arrayCount(windows); i++ {
 			w := axLib.arrayAt(windows, i)
-			at, size, ok := windowFrame(w)
-			if !ok || size.W <= room.W && size.H <= room.H {
-				continue
-			}
-			fit := cgSize{min(size.W, room.W), min(size.H, room.H)}
-			to := cgPoint{float64(bounds.Min.X), float64(bounds.Min.Y + phoneMenuBar)}
-			if setWindowFrame(w, to, fit) {
+			if at, size, ok := windowFrame(w); ok {
 				appsLib.retain(w)
-				out = append(out, fitted{window: w, position: at, size: size})
+				out = append(out, placed{window: w, position: at, size: size})
 			}
 		}
 		axLib.release(windows)
@@ -68,11 +64,45 @@ func fitWindows(bounds image.Rectangle) []fitted {
 	return out
 }
 
-// unfitWindows puts the windows back where they were, at their size.
-func unfitWindows(windows []fitted) {
-	for _, f := range windows {
-		setWindowFrame(f.window, f.position, f.size)
-		axLib.release(f.window)
+// fitWindows shrinks and moves each window now larger than bounds (the phone
+// desktop, global points) to fit inside it below the menu bar, and says how
+// many it fitted.
+func fitWindows(windows []placed, bounds image.Rectangle) int {
+	room := cgSize{float64(bounds.Dx()), float64(bounds.Dy() - phoneMenuBar)}
+	n := 0
+	for _, p := range windows {
+		_, size, ok := windowFrame(p.window)
+		if !ok || size.W <= room.W && size.H <= room.H {
+			continue
+		}
+		fit := cgSize{min(size.W, room.W), min(size.H, room.H)}
+		to := cgPoint{float64(bounds.Min.X), float64(bounds.Min.Y + phoneMenuBar)}
+		if setWindowFrame(p.window, to, fit) {
+			n++
+		}
+	}
+	return n
+}
+
+// putBackWindows returns each window that moved or changed size to the frame
+// it had, and lets go of them. It moves the window first (sized where it was
+// put, a window is cut to the display below it: a Finder came back 44 points
+// short, runner 11-29), then sizes it, then moves it again (a window sized
+// from its corner can shift).
+func putBackWindows(windows []placed) {
+	for _, p := range windows {
+		if at, size, ok := windowFrame(p.window); ok && (at != p.position || size != p.size) {
+			moveWindow(p.window, p.position)
+			setWindowFrame(p.window, p.position, p.size)
+		}
+		axLib.release(p.window)
+	}
+}
+
+func moveWindow(w uintptr, at cgPoint) {
+	if pos := vdLib.valueCreate(axValueCGPoint, unsafe.Pointer(&at)); pos != 0 {
+		appsLib.setAttribute(w, axLib.attrs["AXPosition"], pos)
+		axLib.release(pos)
 	}
 }
 
