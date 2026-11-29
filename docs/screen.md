@@ -639,7 +639,9 @@ Relay; when the Wi-Fi path works, the view moves to it without a break. A
 direct path that turns out slow or lossy (a VPN that sends the phone's traffic
 far away, with the Wi-Fi path closed to the picture) is left for Mewla Relay
 once the relay is clearly faster, also without a break, and the view does not
-go back to it.
+go back to it. When a VPN app on the phone takes the picture's UDP but lets
+the phone reach the computer's LAN address over TCP, the picture goes over the
+Wi-Fi by TCP (the computer listens for it on a port of its own choosing).
 
 If the page that draws the picture can't open on your phone, Screen says so
 within a few seconds instead of waiting: "This build of Mewla can't open web

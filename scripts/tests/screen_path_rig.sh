@@ -95,6 +95,10 @@ if [ "${1:-}" = inner ]; then
     ns "$pid" nft add table inet lan
     ns "$pid" nft add chain inet lan out '{ type filter hook output priority 0; }'
     ns "$pid" nft add rule inet lan out oifname '{ "c-lan", "p-lan" }' meta l4proto udp drop
+    # PATHRIG_LAN_TCP=closed: the LAN takes no TCP either but the page's (a VPN that takes all LAN traffic but the app's).
+    if [ "${PATHRIG_LAN_TCP:-open}" = closed ]; then
+      ns "$pid" nft add rule inet lan out oifname '{ "c-lan", "p-lan" }' tcp dport != 8800 tcp sport != 8800 drop
+    fi
   done
   export PATHRIG_TURN_ADDR=1.2.3.4:3478 PATHRIG_HTTP_ADDR=192.168.1.2:8800 PATHRIG_SECONDS=$seconds
   "$out/rig.test" -test.run '^TestPathRigTURN$' -test.v > "$out/turn.log" 2>&1 &

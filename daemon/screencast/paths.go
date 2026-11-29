@@ -42,11 +42,12 @@ import (
 //   - no candidates on a proxy's TUN address (198.18.0.0/15, what mihomo,
 //     Clash and sing-box give their TUN): a pair through it is the proxy's
 //     far route by design;
-//   - pathChooser: a pair the viewer is checking on (it uses it, or keeps it
-//     ready) that costs under half the pair the picture goes over (pathCost:
-//     the round trip, made dearer by lost checks), or that is on the LAN
-//     when the picture is not, takes the picture at once, the old pair still
-//     there until it does.
+//   - pathChooser: a relay pair the viewer is checking on (it uses it, or
+//     keeps it ready) that costs under half the direct pair the picture goes
+//     over (pathCost: the round trip, made dearer by lost checks) takes the
+//     picture at once, the old pair still there until it does. Every other
+//     move (to the LAN above all) is Pion's renomination's, which nominates
+//     it, so every viewer follows.
 //
 // Why pathChooser. Pion's renomination ranks pairs by their candidates' types
 // before their round trips: on the owner's home Wi-Fi with a VPN app (11-30,
@@ -145,6 +146,9 @@ func pairName(local, remote *webrtc.ICECandidate) string {
 	if ip := net.ParseIP(remote.Address); ip != nil && ip.To4() == nil {
 		family = "v6"
 	}
+	if remote.Protocol == webrtc.ICEProtocolTCP {
+		family += "/tcp"
+	}
 	return local.Typ.String() + "/" + remote.Typ.String() + " " + class(local) + "/" + class(remote) + " " + family
 }
 
@@ -206,9 +210,12 @@ func pathCost(rtt float64, sent, answered uint64) float64 {
 }
 
 // better reports whether the pair a viewer's check came in on should take
-// the picture now: it answered this end's checks, and it is near when the
-// picture's pair is not, or (once a view) costs under half of it. Never while
-// ICE is still taking its first pair.
+// the picture now: it answered this end's checks and the picture's pair was
+// retired, or (once a view) it goes through a relay and costs under half the
+// picture's direct pair, which is not on the LAN: the one move Pion's
+// renomination never makes (it ranks a direct pair above any relay pair).
+// Any other better pair is Pion's to nominate. Never while ICE is still
+// taking its first pair.
 func (c *pathChooser) better(local, remote ice.Candidate, pair *ice.CandidatePair) bool {
 	if pair == nil || local == nil || remote == nil || pair.ResponsesReceived() == 0 {
 		return false
@@ -225,15 +232,12 @@ func (c *pathChooser) better(local, remote ice.Candidate, pair *ice.CandidatePai
 	if local.Type() != ice.CandidateTypeRelay && c.retired != nil && c.retired.hasEnd(end(remote.Address(), remote.Port())) {
 		return false
 	}
-	near := local.Type() != ice.CandidateTypeRelay && remote.Type() != ice.CandidateTypeRelay &&
-		addressPath(local.Address()) == pathNear && addressPath(remote.Address()) == pathNear
+	relayed := local.Type() == ice.CandidateTypeRelay || remote.Type() == ice.CandidateTypeRelay
 	var why string
 	switch {
-	case near && !c.near:
-		why = "near"
 	case c.direct && c.retired != nil && c.retired.hasEnd(c.remote):
 		why = "retired" // the picture's pair was retired (retireIfDear): any working pair the viewer checks on
-	case !near && !c.near && !c.moved && c.cost > 2*cost:
+	case relayed && c.direct && !c.near && !c.moved && c.cost > 2*cost:
 		why = fmt.Sprintf("cost:%.0fms<%.0fms", cost*1000, c.cost*1000)
 		c.moved = true
 		// Retire the pair it leaves, so Pion's renomination (which ranks it
@@ -307,4 +311,30 @@ func (s *Session) retireIfDear(stats webrtc.StatsReport, sel *webrtc.ICECandidat
 	s.retired.add(selRemote)
 	s.trace.event(fmt.Sprintf("retire:%s:%.0fms>2x%.0fms:%s", strings.ReplaceAll(pairName(sel.Local, sel.Remote), " ", ","), current*1000, best*1000, bestName))
 	s.mark("retire")
+}
+
+// The LAN over TCP. A VPN app on the phone (the owner's, 11-30) can send every
+// UDP datagram the phone's web view sends through its far exit, to the
+// computer's LAN address too, while TCP to that address goes straight (the
+// app's own connection to the computer stayed on the LAN all evening). So the
+// computer also offers ICE over TCP (passive candidates: the viewer's browser
+// connects to them), on one listener for every view (ICE tells the views'
+// connections apart by their usernames). A pair over it is near, and Pion's
+// renomination moves the picture there once it works.
+
+var (
+	tcpMuxOnce sync.Once
+	tcpMux     ice.TCPMux
+)
+
+// sharedTCPMux is the daemon's ICE-over-TCP listener (nil when it cannot listen).
+func sharedTCPMux() ice.TCPMux {
+	tcpMuxOnce.Do(func() {
+		l, err := net.Listen("tcp4", ":0")
+		if err != nil {
+			return
+		}
+		tcpMux = ice.NewTCPMuxDefault(ice.TCPMuxParams{Listener: l, ReadBufferSize: 64, WriteBufferSize: 4 << 20})
+	})
+	return tcpMux
 }

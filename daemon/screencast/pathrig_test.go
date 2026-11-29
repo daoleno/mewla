@@ -223,7 +223,7 @@ setInterval(async () => {
   let desc = "";
   if (pair) {
     const l = byId.get(pair.localCandidateId), r = byId.get(pair.remoteCandidateId);
-    desc = l.candidateType + ":" + (l.address || "?") + ">" + r.candidateType + ":" + (r.address || "?") + " rtt=" + pair.currentRoundTripTime;
+    desc = l.candidateType + ":" + (l.address || "?") + ">" + r.candidateType + ":" + (r.address || "?") + "/" + (r.protocol || "?") + " rtt=" + pair.currentRoundTripTime;
   }
   ws.send(JSON.stringify({ type: "stat", pair: desc, frames, ice: pc.iceConnectionState }));
 }, 250);

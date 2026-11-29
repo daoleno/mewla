@@ -338,6 +338,10 @@ func (s *Session) setup() error {
 			return true
 		})
 		se.SetIPFilter(func(ip net.IP) bool { return !proxyTUN(ip) })
+		// The LAN over TCP too, for a phone whose VPN takes its UDP (paths.go).
+		if mux := sharedTCPMux(); mux != nil {
+			se.SetICETCPMux(mux)
+		}
 	}
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithInterceptorRegistry(reg), webrtc.WithSettingEngine(se))
 	pc, err := api.NewPeerConnection(webrtc.Configuration{ICEServers: s.cfg.ICEServers})

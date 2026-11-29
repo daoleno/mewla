@@ -217,12 +217,13 @@ export function createVideoPicture(doc, handlers) {
 }
 
 // A candidate's kind as the computer's log names it: its type and where its address is ("host/near", "srflx/public",
-// "relay"; "/unknown" when the browser hides the address).
+// "relay"; "/unknown" when the browser hides the address), and "/tcp" for ICE over TCP.
 export function candidateKind(candidate) {
   if (!candidate) return "unknown";
   const type = candidate.candidateType || "unknown";
   if (type === "relay") return "relay";
-  return `${type}/${addressClass(candidate.address || candidate.ip || "")}`;
+  const kind = `${type}/${addressClass(candidate.address || candidate.ip || "")}`;
+  return candidate.protocol === "tcp" ? `${kind}/tcp` : kind;
 }
 
 function addressClass(address) {
