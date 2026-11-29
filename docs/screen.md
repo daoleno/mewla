@@ -121,6 +121,14 @@ Windows PC the page you scroll follows your finger to the pixel; on Linux it
 moves in wheel steps. The pointer on your phone is the only one: the Mac leaves
 its own out of the picture your phone gets.
 
+A phone viewing a Mac's own screen gets a desktop of the phone's shape instead
+of a shrunken wide one: while you view, the Mac lays itself out as a tall
+display twice your phone's size in points, its own displays mirror it
+(letterboxed, so someone at the Mac sees what you see), and windows too large
+for it are fitted. When the view ends, or Mewla stops, the Mac's displays and
+every window go back as they were. Wide view and the browser keep the Mac's
+screen as it is.
+
 While Screen connects, the view is black with a spinner; the picture appears
 whole as soon as the first one arrives.
 
