@@ -247,6 +247,7 @@ export class ScreenConnection {
    * watch: see the agent using the screen without taking over; input goes nowhere.
    * route: another viewer socket, such as an agent's display.
    * drawsPointer: this viewer draws the pointer itself (a phone's touch control), so the computer's video leaves its cursor out.
+   * shape: the phone's view in points; a computer that can lays its screen out in that shape while this view controls it.
    */
   constructor(
     private server: StoredServer,
@@ -255,6 +256,7 @@ export class ScreenConnection {
     private worker?: string,
     private route?: ScreenRoute,
     private drawsPointer = false,
+    private shape: { width: number; height: number } | null = null,
   ) {}
 
   async connect(): Promise<void> {
@@ -268,6 +270,7 @@ export class ScreenConnection {
     if (!this.route && this.watch) params.watch = "1";
     if (!this.route && this.watch && this.worker) params.worker = this.worker;
     if (this.drawsPointer) params.pointer = "local";
+    if (!this.route && !this.watch && this.shape) params.shape = `${Math.round(this.shape.width)}x${Math.round(this.shape.height)}`;
     const url = viewerURL(this.server, this.route?.path ?? "/screen/viewer", params);
     let authorization: string;
     try {

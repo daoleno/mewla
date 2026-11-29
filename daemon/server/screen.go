@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"image"
 	"log"
 	"net/http"
 	"sync/atomic"
@@ -194,7 +196,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 	if watch {
 		cast, err = s.screen.WatchWorkerCast(ctx, device.ID, r.URL.Query().Get("worker"))
 	} else {
-		cast, err = s.screen.OpenCast(ctx, device.ID, observer, r.URL.Query().Get("pointer") == "local")
+		cast, err = s.screen.OpenCast(ctx, device.ID, observer, r.URL.Query().Get("pointer") == "local", phoneShape(r.URL.Query().Get("shape")))
 	}
 	if err != nil {
 		sendJSON(map[string]string{"type": "error", "error": err.Error()})
@@ -334,4 +336,18 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 			sendJSON(map[string]string{"type": "error", "error": message})
 		}
 	}
+}
+
+// phoneShape reads a viewer's shape=WxH, its view in points: a phone asks the
+// computer to lay its screen out in that shape while it controls it. Out of
+// a phone's range, or malformed, it is none.
+func phoneShape(value string) image.Point {
+	var w, h int
+	if n, err := fmt.Sscanf(value, "%dx%d", &w, &h); err != nil || n != 2 {
+		return image.Point{}
+	}
+	if w < 240 || h < 240 || w > 1400 || h > 1400 {
+		return image.Point{}
+	}
+	return image.Point{X: w, Y: h}
 }

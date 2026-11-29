@@ -418,6 +418,15 @@ describe("Screen: the live viewer", () => {
     expect(posted(app, SCREEN)[0]).toEqual({ keep_awake: true });
   });
 
+  test("a phone taking the computer's own screen asks for a desktop of its stage's shape; a browser does not", async () => {
+    const phone = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }, { platform: "android" }));
+    await phone.waitUntil(() => opened(phone).length > 0);
+    expect((opened(phone)[0]!.data as { url: string }).url).toMatch(/[?&]shape=\d+x\d+/);
+    const browser = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }, { platform: "web", width: 1280, height: 800 }));
+    await browser.waitUntil(() => opened(browser).length > 0);
+    expect((opened(browser)[0]!.data as { url: string }).url).not.toContain("shape=");
+  });
+
   test("the computer hears what the phone saw of the picture, a few seconds apart, for its one line per view", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
     await goLive(app);

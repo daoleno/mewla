@@ -126,6 +126,8 @@ export class RemoteSession {
     private readonly server: StoredServer,
     private readonly options: {
       watch?: boolean;
+      /** The phone's view in points, when the computer may lay its screen out in that shape (its own screen, taken). */
+      shape?: () => { width: number; height: number } | null;
       worker?: string;
       route?: ScreenRoute;
       align: "top" | "center";
@@ -253,6 +255,7 @@ export class RemoteSession {
       this.options.worker,
       this.options.route,
       needsSoftKeyboard(),
+      this.options.shape?.() ?? null,
     );
     this.connection = connection;
     // Signing or opening the socket failed: say why now, not after the deadline.

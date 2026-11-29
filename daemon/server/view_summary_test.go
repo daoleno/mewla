@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"image"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +66,16 @@ func TestViewEnd(t *testing.T) {
 	} {
 		if got := viewEnd(c.ctx, c.session); got != c.want {
 			t.Errorf("%s: viewEnd = %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestPhoneShape(t *testing.T) {
+	for value, want := range map[string]image.Point{
+		"412x728": {412, 728}, "": {}, "412": {}, "100x700": {}, "412x9000": {}, "axb": {},
+	} {
+		if got := phoneShape(value); got != want {
+			t.Errorf("phoneShape(%q) = %v, want %v", value, got, want)
 		}
 	}
 }

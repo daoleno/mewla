@@ -181,6 +181,9 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
     watching.set(watch ? { worker } : null);
     const viewer = new RemoteSession(target, {
       watch,
+      // A phone controlling the computer's own screen asks for a desktop of its stage's shape (a Mac lays itself
+      // out so; the others show their screen as it is). The stage is the window below the bar and above the keys.
+      shape: () => (watch || wide() || platform.desktop || !mobile ? null : stageShape(windowSize())),
       worker: watch ? worker : undefined,
       align: untracked(immersive) ? "center" : "top",
       // The watched agent finished: look again, which opens the screen (after Give back or Stop it waits for
@@ -955,4 +958,12 @@ function Setup(props: {
       </View>
     </View>
   );
+}
+
+/** The bar above the stage and the controls below it, in points: what a phone's window leaves for the picture. */
+const STAGE_CHROME = 132;
+
+/** The stage a phone's window leaves for the picture, in points (its desktop's shape on a computer that lays itself out). */
+export function stageShape(window: { width: number; height: number }): { width: number; height: number } {
+  return { width: window.width, height: Math.max(240, window.height - STAGE_CHROME) };
 }

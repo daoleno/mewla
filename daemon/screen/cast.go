@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
+	"log"
 	"runtime"
 
 	"github.com/daoleno/mewla/daemon/screencast"
@@ -47,11 +48,20 @@ type fineScroller interface {
 	Scroll(x, y, dx, dy int) error
 }
 
+// shapedStarter is a backend that can lay the computer's screen out for a
+// phone's view while it is captured (a Mac: phonedisplay_darwin.go).
+type shapedStarter interface {
+	StartShaped(ctx context.Context, w, h int) (Session, error)
+}
+
 // OpenCast starts a capture for an allowed device. The display is held on
 // while it lasts, unless the computer is locked, and obs (which may be nil)
 // hears the lock. drawsPointer: the viewer draws the pointer itself (a
-// phone), so the pictures leave the cursor out.
-func (s *Service) OpenCast(ctx context.Context, deviceID string, obs *Observer, drawsPointer bool) (*Cast, error) {
+// phone), so the pictures leave the cursor out. shape, when not zero, is the
+// phone's view in points: a computer that can lays its desktop out in that
+// shape while the capture lasts; one that can't, or fails to, shows its
+// screen as it is.
+func (s *Service) OpenCast(ctx context.Context, deviceID string, obs *Observer, drawsPointer bool, shape image.Point) (*Cast, error) {
 	if err := s.allowed(deviceID); err != nil {
 		return nil, err
 	}
@@ -66,9 +76,17 @@ func (s *Service) OpenCast(ctx context.Context, deviceID string, obs *Observer, 
 	if drawsPointer {
 		start = withoutCursor(ctx)
 	}
-	session, err := s.backend.Start(start)
-	if err != nil {
-		return nil, err
+	var session Session
+	var err error
+	if shaper, ok := s.backend.(shapedStarter); ok && shape.X > 0 && shape.Y > 0 {
+		if session, err = shaper.StartShaped(start, shape.X, shape.Y); err != nil {
+			log.Printf("screen: couldn't lay the screen out for the phone (%dx%d): %v", shape.X, shape.Y, err)
+		}
+	}
+	if session == nil {
+		if session, err = s.backend.Start(start); err != nil {
+			return nil, err
+		}
 	}
 	hold, release := context.WithCancel(ctx)
 	s.holdWhileViewing(hold, obs)
