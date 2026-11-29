@@ -759,7 +759,14 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	srv.SetSessionModels(work.WorkerProviderOpenCode, opencodeFollow)
 	srv.SetSessionModels(work.WorkerProviderPi, piFollow)
-	srv.SetSessionModels(work.WorkerProviderClaude, newClaudeModels(w, eventHub))
+	claudeMenu := newClaudeModels(w, eventHub)
+	// A switch made in Brain's own Session is kept for Brain's next host.
+	claudeMenu.onApplied = func(worker *classifier.Worker, model, effort string) {
+		if err := brainService.RecordHostModelChoice(worker.ID, model, effort); err != nil {
+			log.Printf("WARN brain host model choice not kept: %v", err)
+		}
+	}
+	srv.SetSessionModels(work.WorkerProviderClaude, claudeMenu)
 	srv.SetSessionModels(work.WorkerProviderCursor, newTypedModels(work.WorkerProviderCursor, w, eventHub))
 	srv.SetSessionModels(work.WorkerProviderGrok, newTypedModels(work.WorkerProviderGrok, w, eventHub))
 	answeredRequests, err := answered.Open(stateDir)

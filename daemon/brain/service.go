@@ -4619,6 +4619,9 @@ func (s *Service) hostLaunchCommand(executor work.WorkerExecutor, resumeSessionI
 		return withCLIOnPath(command), nil
 	case work.WorkerProviderClaude:
 		command = work.HardenClaudeCommand(command)
+		// The model and effort the person picked for Brain: Claude keeps a
+		// pick only for the session it was made in.
+		command = s.withHostModelChoice(executor, command)
 		if resumeSessionID != "" {
 			var err error
 			command, err = work.WithProviderResumeToken(provider, command, resumeSessionID)

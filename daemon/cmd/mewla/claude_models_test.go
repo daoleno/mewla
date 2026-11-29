@@ -22,12 +22,15 @@ import (
 // "s" takes the pick for this session only (or asks first, after a turn).
 type fakeClaude struct {
 	// mu: a pick held for the end of a turn is made from its own goroutine.
-	mu       sync.Mutex
-	labels   []string
-	names    []string
-	efforts  []string
-	current  int
-	effort   int
+	mu      sync.Mutex
+	labels  []string
+	names   []string
+	efforts []string
+	current int
+	effort  int
+	// opened is the effort the picker opened on: Claude names the effort
+	// in its answer only when the switch changed it.
+	opened   int
 	open     bool
 	selected int
 	pending  int
@@ -100,8 +103,19 @@ func (f *fakeClaude) CapturePaneContent(string) (string, error) {
 // command with its answer in the transcript, as Claude Code 2.1.332 writes
 // them.
 func (f *fakeClaude) switched() {
+	if f.effort == f.opened {
+		line := "Set model to " + f.names[f.current] + " for this session only"
+		f.history = append(f.history, "❯ /model", "  ⎿  "+line)
+		f.record("<local-command-stdout>" + strings.Replace(line, f.names[f.current], "`"+f.names[f.current]+"`", 1) + "</local-command-stdout>")
+		return
+	}
 	line := "Set model to " + f.names[f.current] + " for this session only with " + f.efforts[f.effort] + " effort"
 	f.history = append(f.history, "❯ /model", "  ⎿  Set model to "+f.names[f.current]+" for this", "  session only with "+f.efforts[f.effort]+" effort")
+	f.record("<local-command-stdout>" + strings.Replace(strings.Replace(line, f.names[f.current], "`"+f.names[f.current]+"`", 1), " "+f.efforts[f.effort]+" effort", " `"+f.efforts[f.effort]+"` effort", 1) + "</local-command-stdout>")
+}
+
+// record writes the /model command and Claude's answer to the transcript.
+func (f *fakeClaude) record(answer string) {
 	if f.transcript == "" {
 		return
 	}
@@ -115,8 +129,7 @@ func (f *fakeClaude) switched() {
 		return
 	}
 	defer file.Close()
-	_, _ = file.WriteString(record("<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>") +
-		record("<local-command-stdout>"+strings.Replace(strings.Replace(line, f.names[f.current], "`"+f.names[f.current]+"`", 1), " "+f.efforts[f.effort]+" effort", " `"+f.efforts[f.effort]+"` effort", 1)+"</local-command-stdout>"))
+	_, _ = file.WriteString(record("<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>") + record(answer))
 }
 
 func (f *fakeClaude) SendInput(_ string, text string) error {
@@ -164,7 +177,7 @@ func (f *fakeClaude) SendKey(_ string, key string) error {
 			return nil
 		}
 		f.typed = ""
-		f.open, f.selected, f.pending = true, f.current, -1
+		f.open, f.selected, f.pending, f.opened = true, f.current, -1, f.effort
 	case "Down":
 		f.selected = (f.selected + 1) % len(f.labels)
 	case "Up":
@@ -637,4 +650,120 @@ func (k *keepingClaude) SendKey(id, key string) error {
 		_, _ = file.Write(append(raw, '\n'))
 	}
 	return nil
+}
+
+func appendTranscript(t *testing.T, path string, records ...map[string]any) {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	for _, record := range records {
+		raw, _ := json.Marshal(record)
+		if _, err := file.Write(append(raw, '\n')); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func claudeReply(at time.Time) map[string]any {
+	return map[string]any{"type": "assistant", "timestamp": at.UTC().Format(time.RFC3339Nano), "message": map[string]any{"role": "assistant", "model": "claude-opus-5-5"}}
+}
+
+func claudeRequest(at time.Time, effort string) map[string]any {
+	return map[string]any{"type": "api-request", "timestamp": at.UTC().Format(time.RFC3339Nano), "querySource": "repl_main_thread",
+		"params": map[string]any{"model": "claude-opus-5-5", "output_config": map[string]any{"effort": effort}}}
+}
+
+// A pick of High on a Claude already on High is answered with no effort
+// named; Claude's next reply must not turn it into Default (11-29: Brain's
+// Model row read Default a while after the owner set High).
+func TestClaudeEffortPickedStaysAfterTheNextReply(t *testing.T) {
+	screen := newFakeClaude(t)
+	screen.current, screen.effort = 1, 2
+	models := claudeModelsForTest(screen)
+	worker := &classifier.Worker{ID: "w1", Command: "claude --model claude-opus-5-5", Cwd: t.TempDir()}
+	if _, err := models.SetModel(context.Background(), worker, "opus", "high"); err != nil {
+		t.Fatal(err)
+	}
+	appendTranscript(t, screen.transcript, claudeReply(time.Now().Add(time.Second)))
+	got, err := models.Models(context.Background(), worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Current != "opus" || got.Effort != "high" {
+		t.Fatalf("after the reply: %q at %q effort", got.Current, got.Effort)
+	}
+}
+
+// After a daemon restart Mewla has no memory of its pick: the effort is what
+// Claude's own requests carried (11-29: each restart showed Default while
+// Brain sent effort high on every turn).
+func TestClaudeEffortAfterARestartIsWhatClaudeSends(t *testing.T) {
+	screen := newFakeClaude(t)
+	screen.current, screen.effort = 1, 2
+	worker := &classifier.Worker{ID: "w1", Command: "claude --model claude-opus-5-5", Cwd: t.TempDir()}
+	if _, err := claudeModelsForTest(screen).SetModel(context.Background(), worker, "opus", "high"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	appendTranscript(t, screen.transcript, claudeRequest(now.Add(time.Second), "high"), claudeReply(now.Add(2*time.Second)))
+	restarted := claudeModelsForTest(screen)
+	got, err := restarted.Models(context.Background(), worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Current != "opus" || got.Effort != "high" {
+		t.Fatalf("after a restart: %q at %q effort", got.Current, got.Effort)
+	}
+}
+
+// A Claude started again on its conversation (--resume) runs its launch
+// flags: a session-only pick the Claude before it made is not read as its
+// effort.
+func TestClaudeEffortAfterAResumeIsTheLaunchsOwn(t *testing.T) {
+	screen := newFakeClaude(t)
+	screen.current, screen.effort = 1, 2
+	models := claudeModelsForTest(screen)
+	worker := &classifier.Worker{ID: "w1", Command: "claude --session-id 3311e9d4", Cwd: t.TempDir(), ProcessID: 42}
+	if _, err := models.SetModel(context.Background(), worker, "opus", "low"); err != nil {
+		t.Fatal(err)
+	}
+	appendTranscript(t, screen.transcript, claudeRequest(time.Now(), "low"))
+	started := time.Now().Add(time.Second)
+	models.startedAt = func(*classifier.Worker) time.Time { return started }
+	models.launchArgs = func(*classifier.Worker) string { return "claude --model opus --effort high --resume 3311e9d4" }
+	got, err := models.Models(context.Background(), worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Effort != "high" {
+		t.Fatalf("the resumed Claude reads as %q effort", got.Effort)
+	}
+}
+
+// A switch of the model alone keeps the effort Claude ran: Claude's picker
+// carries it to the new model, and Brain keeps that pair for its next host.
+func TestClaudeModelSwitchKeepsTheEffort(t *testing.T) {
+	screen := newFakeClaude(t)
+	screen.current, screen.effort = 1, 2
+	models := claudeModelsForTest(screen)
+	var kept [2]string
+	models.onApplied = func(_ *classifier.Worker, model, effort string) { kept = [2]string{model, effort} }
+	worker := &classifier.Worker{ID: "w1", Command: "claude", Cwd: t.TempDir()}
+	got, err := models.SetModel(context.Background(), worker, "fable", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(screen.keys, " "), "Left") || strings.Contains(strings.Join(screen.keys, " "), "Right") {
+		t.Fatalf("the effort was moved: %q", screen.keys)
+	}
+	if got.Current != "fable" || got.Effort != "high" || kept != [2]string{"fable", "high"} {
+		t.Fatalf("menu %q/%q, kept %q", got.Current, got.Effort, kept)
+	}
+	appendTranscript(t, screen.transcript, claudeReply(time.Now().Add(time.Second)))
+	if got, _ := models.Models(context.Background(), worker); got.Effort != "high" {
+		t.Fatalf("after the reply: %q effort", got.Effort)
+	}
 }

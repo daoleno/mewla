@@ -64,6 +64,33 @@ func ReplaceFields(command string, replace map[int]string) (string, bool) {
 	return out.String(), true
 }
 
+// DropFields returns command without the fields at the given indexes (as
+// Fields numbers them) and the space before each, leaving every other byte as
+// written. It reports false when command is not one simple command or an
+// index is out of range.
+func DropFields(command string, drop map[int]bool) (string, bool) {
+	fields, spans, ok := scan(command)
+	if !ok {
+		return "", false
+	}
+	for index := range drop {
+		if index < 0 || index >= len(fields) {
+			return "", false
+		}
+	}
+	var out strings.Builder
+	last := 0
+	for index, span := range spans {
+		if !drop[index] {
+			continue
+		}
+		out.WriteString(strings.TrimRight(command[last:span[0]], " \t"))
+		last = span[1]
+	}
+	out.WriteString(command[last:])
+	return strings.TrimSpace(out.String()), true
+}
+
 // scan splits command like Fields and also returns each field's [start, end)
 // byte span in command.
 func scan(command string) ([]string, [][2]int, bool) {

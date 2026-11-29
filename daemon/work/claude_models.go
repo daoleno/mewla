@@ -184,6 +184,47 @@ func ClaudeLaunchModel(command string) (model, effort string) {
 	return model, effort
 }
 
+// WithClaudeModelEffort is a Claude launch command started on model and
+// effort: its own --model and --effort give way to them ("" keeps the
+// command's own). A command Mewla cannot read is returned as it is.
+func WithClaudeModelEffort(command, model, effort string) string {
+	model, effort = strings.TrimSpace(model), strings.TrimSpace(effort)
+	if model == "" && effort == "" {
+		return command
+	}
+	fields, ok := shellquote.Fields(command)
+	if !ok {
+		return command
+	}
+	drop := map[int]bool{}
+	for i := 0; i < len(fields); i++ {
+		if fields[i] == "--" {
+			// Past it nothing is an option: the new flags would be arguments.
+			return command
+		}
+		key, _, inline := strings.Cut(fields[i], "=")
+		if !(key == "--model" && model != "") && !(key == "--effort" && effort != "") {
+			continue
+		}
+		drop[i] = true
+		if !inline && i+1 < len(fields) {
+			i++
+			drop[i] = true
+		}
+	}
+	out, ok := shellquote.DropFields(command, drop)
+	if !ok {
+		return command
+	}
+	if model != "" {
+		out += " --model " + shellquote.Word(model)
+	}
+	if effort != "" {
+		out += " --effort " + shellquote.Word(effort)
+	}
+	return out
+}
+
 // ClaudeTranscriptChoice is what a Claude transcript says the Session runs
 // on: the model of its latest answer, or the model and effort of a later
 // switch line ("Set model to `Sonnet 5.5` for this session only with `low`
@@ -193,14 +234,25 @@ type ClaudeTranscriptChoice struct {
 	Resolved string
 	// Named is the model name of a switch after the latest answer.
 	Named string
-	// Effort is the effort of the latest switch that named one.
+	// Effort is the effort Claude runs, from the latest record that says it:
+	// the request of its latest turn, a later switch that names one (Claude
+	// names the effort only when the switch changed it) or /effort.
 	Effort string
-	At     time.Time
+	// EffortKnown: a record said the effort ("" from a request is a model
+	// that takes none).
+	EffortKnown bool
+	// EffortAt is when the record that said Effort was written.
+	EffortAt time.Time
+	At       time.Time
 }
 
 var claudeSwitchLine = regexp.MustCompile("^Set model to `?([^`<]+?)`?( for this session only| and saved as your default for new sessions)?(?: with `?([a-z]+)`? effort)?$")
 
 var claudeANSI = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
+
+// claudeEffortLine is Claude's answer to /effort: "Set effort level to high
+// (saved as your default for new sessions): …".
+var claudeEffortLine = regexp.MustCompile("^Set effort level to `?([a-z]+)`?")
 
 // ClaudeSwitch is what Claude's /model answered, in its own words: "Set
 // model to `Sonnet 5.5` for this session only with `low` effort", "Kept
@@ -233,20 +285,45 @@ func ParseClaudeSwitch(text string) ClaudeSwitch {
 	return out
 }
 
+// claudeEffortAnswer is the level of Claude's answer to /effort ("" when the
+// text is not one).
+func claudeEffortAnswer(text string) string {
+	text = strings.TrimSpace(claudeANSI.ReplaceAllString(text, ""))
+	text = strings.TrimSpace(strings.TrimPrefix(text, "<local-command-stdout>"))
+	if match := claudeEffortLine.FindStringSubmatch(text); match != nil {
+		return match[1]
+	}
+	return ""
+}
+
 // claudeModelRecords walks a transcript tail's /model answers in order: each
 // <local-command-stdout> that follows a <command-name>/model</command-name>
-// record, and each answer Claude gave (assistant) as itself.
+// record, each answer to /effort (kind "effort", its level as Effort), each
+// request Claude sent for a turn (kind "request", with the effort it sent:
+// Claude 2.1.332 records them) and each answer Claude gave (assistant) as
+// itself. Claude writes a command's answer as a user record, or as a system
+// "local_command" one.
 func claudeModelRecords(tail []byte, visit func(kind string, at time.Time, model string, answer ClaudeSwitch)) {
 	afterModel := false
 	for _, line := range bytes.Split(tail, []byte("\n")) {
 		isAnswer := bytes.Contains(line, []byte(`"assistant"`))
-		if !isAnswer && !bytes.Contains(line, []byte("local-command-stdout")) && !bytes.Contains(line, []byte("command-name")) {
+		isRequest := bytes.Contains(line, []byte(`"api-request"`))
+		if !isAnswer && !isRequest && !bytes.Contains(line, []byte("local-command-stdout")) && !bytes.Contains(line, []byte("command-name")) {
 			continue
 		}
 		var entry struct {
-			Type      string    `json:"type"`
-			Timestamp time.Time `json:"timestamp"`
-			Message   struct {
+			Type        string    `json:"type"`
+			Subtype     string    `json:"subtype"`
+			Content     string    `json:"content"`
+			Timestamp   time.Time `json:"timestamp"`
+			QuerySource string    `json:"querySource"`
+			Params      struct {
+				Model        string `json:"model"`
+				OutputConfig struct {
+					Effort string `json:"effort"`
+				} `json:"output_config"`
+			} `json:"params"`
+			Message struct {
 				Model   string          `json:"model"`
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
@@ -254,30 +331,47 @@ func claudeModelRecords(tail []byte, visit func(kind string, at time.Time, model
 		if json.Unmarshal(line, &entry) != nil {
 			continue
 		}
-		switch entry.Type {
-		case "assistant":
+		var text string
+		switch {
+		case entry.Type == "api-request":
+			// What Claude sent for a turn of the conversation: the effort
+			// it runs, in its own request (side queries have their own).
+			if entry.QuerySource == "repl_main_thread" && strings.TrimSpace(entry.Params.Model) != "" {
+				visit("request", entry.Timestamp, strings.TrimSpace(entry.Params.Model), ClaudeSwitch{Effort: strings.TrimSpace(entry.Params.OutputConfig.Effort), At: entry.Timestamp})
+			}
+			continue
+		case entry.Type == "assistant":
 			if m := strings.TrimSpace(entry.Message.Model); m != "" && m != "<synthetic>" {
 				visit("answer", entry.Timestamp, m, ClaudeSwitch{})
 			}
-		case "user":
-			var text string
+			continue
+		case entry.Type == "user":
 			if json.Unmarshal(entry.Message.Content, &text) != nil {
 				continue
 			}
-			text = strings.TrimSpace(text)
-			switch {
-			case strings.HasPrefix(text, "<command-name>"):
-				afterModel = strings.HasPrefix(text, "<command-name>/model</command-name>")
-			case strings.HasPrefix(text, "<local-command-stdout>"):
-				answer := ParseClaudeSwitch(text)
-				// A switch line names itself; Claude's other answers to
-				// /model ("Kept model as …") only follow its command record.
-				if afterModel || answer.Named != "" {
-					answer.At = entry.Timestamp
-					visit("model", entry.Timestamp, "", answer)
-				}
+		case entry.Type == "system" && entry.Subtype == "local_command":
+			text = entry.Content
+		default:
+			continue
+		}
+		text = strings.TrimSpace(text)
+		switch {
+		case strings.HasPrefix(text, "<command-name>"):
+			afterModel = strings.HasPrefix(text, "<command-name>/model</command-name>")
+		case strings.HasPrefix(text, "<local-command-stdout>"):
+			if effort := claudeEffortAnswer(text); effort != "" {
+				visit("effort", entry.Timestamp, "", ClaudeSwitch{Effort: effort, At: entry.Timestamp})
 				afterModel = false
+				continue
 			}
+			answer := ParseClaudeSwitch(text)
+			// A switch line names itself; Claude's other answers to
+			// /model ("Kept model as …") only follow its command record.
+			if afterModel || answer.Named != "" {
+				answer.At = entry.Timestamp
+				visit("model", entry.Timestamp, "", answer)
+			}
+			afterModel = false
 		}
 	}
 }
@@ -285,15 +379,31 @@ func claudeModelRecords(tail []byte, visit func(kind string, at time.Time, model
 // ClaudeTranscriptState reads a Claude transcript tail for the model the
 // Session runs on.
 func ClaudeTranscriptState(tail []byte) ClaudeTranscriptChoice {
+	return ClaudeTranscriptStateSince(tail, time.Time{})
+}
+
+// ClaudeTranscriptStateSince reads only the records written at or after
+// since: the ones of the Claude running now. A Claude started again on the
+// same conversation (--resume) starts on its launch flags and its saved
+// defaults, not on a session-only switch the earlier Claude made (11-29: a
+// resumed Brain was read as Low while it ran High).
+func ClaudeTranscriptStateSince(tail []byte, since time.Time) ClaudeTranscriptChoice {
 	var choice ClaudeTranscriptChoice
 	claudeModelRecords(tail, func(kind string, at time.Time, model string, answer ClaudeSwitch) {
+		if !since.IsZero() && at.Before(since) {
+			return
+		}
 		switch {
+		case kind == "request":
+			choice.Effort, choice.EffortKnown, choice.EffortAt = answer.Effort, true, at
 		case kind == "answer":
 			choice.Resolved, choice.Named, choice.At = model, "", at
+		case kind == "effort":
+			choice.Effort, choice.EffortKnown, choice.EffortAt = answer.Effort, true, at
 		case answer.Named != "":
 			choice.Resolved, choice.Named, choice.At = "", answer.Named, at
 			if answer.Effort != "" {
-				choice.Effort = answer.Effort
+				choice.Effort, choice.EffortKnown, choice.EffortAt = answer.Effort, true, at
 			}
 		}
 	})
@@ -323,6 +433,12 @@ func ReadClaudeModelAnswerSince(path string, since time.Time) (ClaudeSwitch, boo
 // ReadClaudeTranscriptState reads the end of a transcript file.
 func ReadClaudeTranscriptState(path string) ClaudeTranscriptChoice {
 	return ClaudeTranscriptState(readClaudeTail(path))
+}
+
+// ReadClaudeTranscriptStateSince is ClaudeTranscriptStateSince over the end
+// of a transcript file.
+func ReadClaudeTranscriptStateSince(path string, since time.Time) ClaudeTranscriptChoice {
+	return ClaudeTranscriptStateSince(readClaudeTail(path), since)
 }
 
 // readClaudeTail is the last 512 KiB of a transcript file (nil when it

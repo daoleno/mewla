@@ -13,6 +13,7 @@ import (
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/server"
 	"github.com/daoleno/mewla/daemon/work"
+	"github.com/daoleno/mewla/daemon/workerproc"
 )
 
 // Claude Code's own model menu for a Session: the models of its picker with
@@ -42,6 +43,13 @@ type claudeModels struct {
 	// transcriptOf is the Session's Claude transcript ("" while it has none):
 	// what Claude answered to a switch is read there.
 	transcriptOf func(worker *classifier.Worker) string
+	// startedAt is when the Session's Claude process started (zero when
+	// unknown). A Claude started again on the same conversation runs its
+	// launch flags, not what the transcript says the one before it ran.
+	startedAt func(worker *classifier.Worker) time.Time
+	// onApplied hears each switch Claude took, with the model and the
+	// effort it runs on after it (Brain keeps its own for its next start).
+	onApplied func(worker *classifier.Worker, model, effort string)
 
 	mu      sync.Mutex
 	lists   map[string]claudeModelList
@@ -69,7 +77,21 @@ func newClaudeModels(screen claudeScreen, hub *agentevents.Hub) *claudeModels {
 		},
 		launchArgs:   workerProcessArgs,
 		later:        newTurnPending(hub),
-		transcriptOf: func(worker *classifier.Worker) string { return claudeTranscriptOf(hub, worker) }}
+		transcriptOf: func(worker *classifier.Worker) string { return claudeTranscriptOf(hub, worker) },
+		startedAt:    claudeStartedAt}
+}
+
+// claudeStartedAt is when the Session's process started, a second early
+// (Linux counts from a boot time in whole seconds); zero when unknown.
+func claudeStartedAt(worker *classifier.Worker) time.Time {
+	if worker == nil {
+		return time.Time{}
+	}
+	started, ok := workerproc.StartTime(worker.ProcessID)
+	if !ok {
+		return time.Time{}
+	}
+	return started.Add(-time.Second)
 }
 
 // claudeTranscriptOf is the transcript the Session's Chat reads: the hub's
@@ -137,22 +159,38 @@ func (c *claudeModels) Models(ctx context.Context, worker *classifier.Worker) (s
 	if err != nil {
 		return server.AgentModels{}, err
 	}
-	transcript := work.ReadClaudeTranscriptState(c.transcriptOf(worker))
+	var started time.Time
+	if c.startedAt != nil {
+		started = c.startedAt(worker)
+	}
+	// Only what the Claude running now wrote: one started again on the
+	// conversation (--resume) runs its launch flags again.
+	transcript := work.ReadClaudeTranscriptStateSince(c.transcriptOf(worker), started)
 	c.mu.Lock()
 	choice, chosen := c.applied[worker.ID]
 	c.mu.Unlock()
+	if chosen && !started.IsZero() && choice.at.Before(started) {
+		chosen = false
+	}
 	launchModel, launchEffort := work.ClaudeLaunchModel(worker.Command)
 	if launchModel == "" && c.launchArgs != nil {
 		launchModel, launchEffort = work.ClaudeLaunchModel(c.launchArgs(worker))
 	}
 	current, effort := claudeCurrent(models, transcript, launchModel), launchEffort
-	if transcript.Effort != "" {
+	// The effort Claude itself says it runs: the request of its latest turn,
+	// or a later switch or /effort. A reply names no effort, and does not
+	// make the effort a switch set unknown (11-29: Brain on High read as
+	// Default after its next reply, and after each daemon restart).
+	if transcript.EffortKnown {
 		effort = transcript.Effort
 	}
 	// Mewla's own switch, unless Claude's transcript says something newer
 	// (an answer, or a switch the person made in the terminal).
 	if chosen && !transcript.At.After(choice.at) {
-		current, effort = choice.value, choice.effort
+		current = choice.value
+	}
+	if chosen && !transcript.EffortAt.After(choice.at) {
+		effort = choice.effort
 	}
 	out := claudeAgentModels(models, current, effort)
 	out.Pending, out.Failed = c.later.of(worker.ID), c.later.failure(worker.ID)
@@ -247,12 +285,18 @@ func (c *claudeModels) SetModel(ctx context.Context, worker *classifier.Worker, 
 	}
 	chosen := *target
 	apply := func(ctx context.Context) error {
-		if err := c.pick(ctx, worker, chosen, effort); err != nil {
+		// runs: the effort Claude's picker took the switch with (a pick of
+		// the model alone keeps the effort Claude ran).
+		runs, err := c.pick(ctx, worker, chosen, effort)
+		if err != nil {
 			return err
 		}
 		c.mu.Lock()
-		c.applied[worker.ID] = claudeChoice{value: chosen.Value, effort: effort, at: time.Now()}
+		c.applied[worker.ID] = claudeChoice{value: chosen.Value, effort: runs, at: time.Now()}
 		c.mu.Unlock()
+		if c.onApplied != nil {
+			c.onApplied(worker, chosen.Value, runs)
+		}
 		return nil
 	}
 	// Claude's picker opens only between turns (typed during one, /model is
@@ -270,8 +314,9 @@ func (c *claudeModels) SetModel(ctx context.Context, worker *classifier.Worker, 
 }
 
 // pick opens Claude's picker, moves to the model and effort, reading the
-// screen after each key, and takes it for this session only.
-func (c *claudeModels) pick(ctx context.Context, worker *classifier.Worker, target work.ClaudeModel, effort string) (err error) {
+// screen after each key, and takes it for this session only. It answers the
+// effort the picker took it with ("" for a model that takes none).
+func (c *claudeModels) pick(ctx context.Context, worker *classifier.Worker, target work.ClaudeModel, effort string) (runs string, err error) {
 	sessionID := worker.ID
 	// Claude's answer to this switch is the first one it writes from now on
 	// (its transcript stamps milliseconds).
@@ -286,7 +331,7 @@ func (c *claudeModels) pick(ctx context.Context, worker *classifier.Worker, targ
 	if err != nil {
 		// Nothing is open to close (a second Escape opens Claude's rewind).
 		open = false
-		return err
+		return "", err
 	}
 	index := -1
 	for i, option := range picker.Options {
@@ -295,7 +340,7 @@ func (c *claudeModels) pick(ctx context.Context, worker *classifier.Worker, targ
 		}
 	}
 	if index < 0 {
-		return fmt.Errorf("Claude's picker does not offer %s", target.DisplayName)
+		return "", fmt.Errorf("Claude's picker does not offer %s", target.DisplayName)
 	}
 	for picker.Selected != index {
 		key := "Down"
@@ -303,43 +348,43 @@ func (c *claudeModels) pick(ctx context.Context, worker *classifier.Worker, targ
 			key = "Up"
 		}
 		if err := c.screen.SendKey(sessionID, key); err != nil {
-			return err
+			return "", err
 		}
 		before := picker.Selected
 		if picker, err = c.waitPicker(ctx, sessionID, func(p work.ClaudePicker) bool { return p.Selected != before }); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if effort != "" {
 		for steps := 0; picker.Effort != effort; steps++ {
 			from, to := indexOf(target.Efforts, picker.Effort), indexOf(target.Efforts, effort)
 			if from < 0 || steps > len(target.Efforts) {
-				return fmt.Errorf("Claude's picker shows %q effort, not %s", picker.Effort, effort)
+				return "", fmt.Errorf("Claude's picker shows %q effort, not %s", picker.Effort, effort)
 			}
 			key := "Right"
 			if to < from {
 				key = "Left"
 			}
 			if err := c.screen.SendKey(sessionID, key); err != nil {
-				return err
+				return "", err
 			}
 			before := picker.Effort
 			if picker, err = c.waitPicker(ctx, sessionID, func(p work.ClaudePicker) bool { return p.Effort != before }); err != nil {
-				return err
+				return "", err
 			}
 		}
 	}
 	if !picker.SessionOnly {
-		return errors.New("Claude's picker offers no session-only choice here")
+		return "", errors.New("Claude's picker offers no session-only choice here")
 	}
 	if err := c.screen.SendKey(sessionID, "s"); err != nil {
-		return err
+		return "", err
 	}
 	if err := c.waitApplied(ctx, worker, since); err != nil {
-		return err
+		return "", err
 	}
 	open = false
-	return nil
+	return picker.Effort, nil
 }
 
 const claudeScreenWait = 4 * time.Second
