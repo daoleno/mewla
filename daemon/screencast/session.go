@@ -222,6 +222,10 @@ func rateCostsKey(enc Encoder) bool {
 	return ok && r.RateCostsKeyFrame()
 }
 
+// ErrViewerLost ends a session whose link to the viewer failed (ICE): the
+// phone's network went away under it.
+var ErrViewerLost = errors.New("the connection to the viewer failed")
+
 // ErrEncoder ends a session whose encoder failed (with every fallback).
 var ErrEncoder = errors.New("The computer could not encode its screen")
 
@@ -331,7 +335,7 @@ func (s *Session) setup() error {
 			default:
 			}
 		case webrtc.PeerConnectionStateFailed:
-			s.cancel(errors.New("the connection to the viewer failed"))
+			s.cancel(ErrViewerLost)
 		case webrtc.PeerConnectionStateClosed:
 			s.cancel(errors.New("closed"))
 		}

@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/screencast"
 	"github.com/daoleno/mewla/daemon/vdisplay"
 	"github.com/gorilla/websocket"
 )
@@ -71,6 +73,21 @@ func TestAHeldDisplayOutlivesTheAppGoingAway(t *testing.T) {
 	v.next("ready")
 	v.sendJSON(map[string]any{"type": "hold", "on": false})
 	waitControl("agent")
+	v.sendJSON(map[string]any{"type": "hold", "on": true})
+	waitControl("person")
+
+	// The phone back on a new view before this computer noticed its last socket was gone: the new view takes the
+	// hold over, and the old one ends.
+	old := v
+	v = dialVideoViewer(t, url, viewerIdentity(priv, a, device))
+	v.next("held")
+	v.next("ready")
+	_ = old.closedWith()
+	if got := control(); got != "person" {
+		t.Fatalf("the hold was lost in the handover: control = %q", got)
+	}
+	v.sendJSON(map[string]any{"type": "hold", "on": false})
+	waitControl("agent")
 
 	// Held and closed without going away (the person left Screen): no grace.
 	v.sendJSON(map[string]any{"type": "hold", "on": true})
@@ -80,4 +97,25 @@ func TestAHeldDisplayOutlivesTheAppGoingAway(t *testing.T) {
 	v.writeM.Unlock()
 	v.close()
 	waitControl("agent")
+}
+
+// Which ends leave a held view to its phone: a lost or silent socket, a failed video link (the network went away
+// under it) or a newer view of the same phone; not the app closing it, a revoke or the encoder.
+func TestViewLost(t *testing.T) {
+	for name, c := range map[string]struct {
+		cause, cast error
+		want        bool
+	}{
+		"socket reset":    {&websocket.CloseError{Code: websocket.CloseAbnormalClosure}, nil, true},
+		"ice failed":      {nil, screencast.ErrViewerLost, true},
+		"superseded":      {errViewSuperseded, nil, true},
+		"app closed it":   {&websocket.CloseError{Code: websocket.CloseNormalClosure}, nil, false},
+		"encoder":         {nil, screencast.ErrEncoder, false},
+		"device revoked":  {errors.New("device revoked"), nil, false},
+		"handler returns": {nil, nil, false},
+	} {
+		if got := viewLost(c.cause, c.cast); got != c.want {
+			t.Errorf("%s: viewLost = %v, want %v", name, got, c.want)
+		}
+	}
 }

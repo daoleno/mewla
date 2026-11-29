@@ -149,6 +149,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	sendJSON := func(v any) { out.sendJSON(v) }
 	// A display this device held and left (the app went out of sight, or the
 	// socket was lost) is taken back as it was: still held, still laid out.
+	s.parkedViews.handover(device.ID, worker)
 	view := s.parkedViews.take(device.ID, worker)
 	resumed := view != nil
 	if !resumed {
@@ -161,11 +162,23 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	// holding and away follow the viewer's control messages: a view that
 	// holds when its phone leaves is parked, not closed (heldViewGrace).
 	var holding, away atomic.Bool
-	holding.Store(resumed)
+	var cast *screencast.Session
+	live := &liveView{supersede: func() { cancel(errViewSuperseded) }, released: make(chan struct{})}
+	hold := func(on bool) {
+		holding.Store(on)
+		s.parkedViews.holds(device.ID, worker, live, on)
+	}
+	hold(resumed)
 	var release sync.Once
 	let := func() {
 		release.Do(func() {
-			if holding.Load() && (away.Load() || viewLost(context.Cause(ctx))) {
+			defer close(live.released)
+			s.parkedViews.holds(device.ID, worker, live, false)
+			var castErr error
+			if cast != nil {
+				castErr = cast.Err()
+			}
+			if holding.Load() && (away.Load() || viewLost(context.Cause(ctx), castErr)) {
 				s.parkedViews.park(device.ID, worker, view, heldViewGrace)
 				return
 			}
@@ -216,7 +229,6 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	summary := newViewSummary(device.ID, "display:"+worker, clientaddr.Path(r))
-	var cast *screencast.Session
 	defer func() {
 		var castErr error
 		if cast != nil {
@@ -267,7 +279,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 			case "seen":
 				summary.seenMessage(data)
 			case "hold":
-				holding.Store(msg.On)
+				hold(msg.On)
 				view.Hold(msg.On)
 			case "away":
 				// The app is going out of sight and closes the view next.
