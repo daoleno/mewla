@@ -8,8 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/ebitengine/purego"
 )
 
 // The phone-shaped desktop on a real Mac (or a macOS runner with a display):
@@ -31,7 +34,14 @@ func TestPhoneDisplayLaysTheMacOutAndPutsItBack(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	backend := newBackend().(*macBackend)
-	session, err := backend.StartShaped(ctx, 412, 860)
+	var session Session
+	var err error
+	if os.Getenv("MEWLA_PHONE_DISPLAY_NOCAPTURE") != "" {
+		display, derr := newPhoneDisplay(412, 860)
+		session, err = &shapedSession{Session: noCapture{}, display: display}, derr
+	} else {
+		session, err = backend.StartShaped(ctx, 412, 860)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,21 +53,35 @@ func TestPhoneDisplayLaysTheMacOutAndPutsItBack(t *testing.T) {
 		t.Fatalf("the main display is %v, want the phone's 824x1720", main.Bounds)
 	}
 	// Every window fits the phone's desktop.
+	t.Logf("during: %d windows fitted by this process (Accessibility %t)", len(session.(*shapedSession).display.fitted), axTrusted())
 	if wins, err := windowInfos(cgWindowListOnScreenOnly | cgWindowListExcludeDesktop); err == nil {
 		for _, w := range wins {
+			if w.Layer == 0 {
+				t.Logf("during: window %d of %d at %v (was %s)", w.ID, w.PID, w.Bounds, frames[w.ID])
+			}
 			if w.Layer == 0 && w.Bounds.Dx() > main.Bounds.Dx() {
 				t.Errorf("window %q of %d is %v, wider than the phone's desktop", w.Name, w.PID, w.Bounds)
 			}
 		}
 	}
-	frame, err := session.Frame(ctx, 0)
-	if err != nil {
-		session.Close()
-		t.Fatal(err)
+	// What someone at the Mac sees: every other display mirrors the phone's.
+	for _, id := range session.(*shapedSession).display.mirrors {
+		t.Logf("during: display %d mirrors %d", id, proofCG().mirrorOf(id))
+		if got := proofCG().mirrorOf(id); got != main.ID {
+			t.Errorf("display %d mirrors %d, want the phone's %d", id, got, main.ID)
+		}
 	}
-	if b := frame.Image.Bounds(); b.Dx() != 824 || b.Dy() != 1720 {
-		session.Close()
-		t.Fatalf("the capture is %v, want 824x1720", b)
+	// MEWLA_PHONE_DISPLAY_NOCAPTURE=1 (a person's own Mac): no picture of their screen is taken.
+	if os.Getenv("MEWLA_PHONE_DISPLAY_NOCAPTURE") == "" {
+		frame, err := session.Frame(ctx, 0)
+		if err != nil {
+			session.Close()
+			t.Fatal(err)
+		}
+		if b := frame.Image.Bounds(); b.Dx() != 824 || b.Dy() != 1720 {
+			session.Close()
+			t.Fatalf("the capture is %v, want 824x1720", b)
+		}
 	}
 	// MEWLA_PHONE_DISPLAY_HOLD=N keeps the phone's layout N seconds, for a screenshot of how it looks.
 	if hold, _ := time.ParseDuration(os.Getenv("MEWLA_PHONE_DISPLAY_HOLD")); hold > 0 {
@@ -136,7 +160,8 @@ func layout(t *testing.T) string {
 	sort.Slice(displays, func(i, j int) bool { return displays[i].Main || displays[i].ID < displays[j].ID && !displays[j].Main })
 	out := ""
 	for _, d := range displays {
-		out += fmt.Sprintf("%d main=%t %v; ", d.ID, d.Main, d.Bounds)
+		w, h := proofCG().pixels(d.ID)
+		out += fmt.Sprintf("%d main=%t %v %dx%dpx; ", d.ID, d.Main, d.Bounds, w, h)
 	}
 	return out
 }
@@ -177,3 +202,37 @@ func windowFrames(t *testing.T) map[uint32]string {
 	}
 	return out
 }
+
+// noCapture stands in for a capture on a person's own Mac (no picture of their screen).
+type noCapture struct{ Session }
+
+func (noCapture) Close() error { return nil }
+
+var proofSyms struct {
+	once    sync.Once
+	mirrors func(id uint32) uint32
+	wide    func(id uint32) uintptr
+	high    func(id uint32) uintptr
+}
+
+type proofCGSyms struct{}
+
+func proofCG() proofCGSyms {
+	proofSyms.once.Do(func() {
+		cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+		if err != nil {
+			panic(err)
+		}
+		purego.RegisterLibFunc(&proofSyms.mirrors, cg, "CGDisplayMirrorsDisplay")
+		purego.RegisterLibFunc(&proofSyms.wide, cg, "CGDisplayPixelsWide")
+		purego.RegisterLibFunc(&proofSyms.high, cg, "CGDisplayPixelsHigh")
+	})
+	return proofCGSyms{}
+}
+
+func (proofCGSyms) mirrorOf(id uint32) uint32 { return proofSyms.mirrors(id) }
+func (proofCGSyms) pixels(id uint32) (int, int) {
+	return int(proofSyms.wide(id)), int(proofSyms.high(id))
+}
+
+func axTrusted() bool { return loadMac() == nil && mac.AXIsProcessTrusted() }
