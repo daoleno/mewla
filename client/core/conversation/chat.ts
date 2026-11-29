@@ -3,7 +3,7 @@ import { chatCacheKey } from "./draft";
 import type { MessageOutbox, OutboxEntry, OutboxEvent } from "./outbox";
 import { UNCERTAIN_SEND_ERROR, UNDELIVERED_SEND_ERROR } from "./pendingUserMessages";
 import { readingPlaceOf } from "../timeline/readingPlace";
-import { subscribeConversation, type ConversationTarget, FIRST_EVENTS } from "./subscription";
+import { subscribeConversation, type ConversationResume, type ConversationTarget, FIRST_EVENTS } from "./subscription";
 import {
   initialInterfaceChatThreadState,
   interfaceChatThreadReducer,
@@ -55,6 +55,8 @@ export class Chat {
   private readonly stops: Array<() => void> = [];
   private unsubscribe: (() => void) | null = null;
   private generation = 0;
+  /** The daemon's generation of the stream this chat last applied (resume on the next socket). */
+  private serverGeneration: string | undefined;
   private resyncToken = 0;
   private closed = false;
   /** How its first snapshot came (chat_slow): when it opened, first and last asked for it, how many times. */
@@ -68,10 +70,11 @@ export class Chat {
     const { serverId, target, transport, outbox } = options;
     this.cacheKey = chatCacheKey(serverId, target.targetId, target.conversationScopeKey);
     this.state = initialInterfaceChatThreadState(this.cacheKey);
-    this.stops.push(transport.on("connected", () => this.follow()));
+    // Back on a socket, the chat goes on from where it was (resume) rather than taking the whole thread again.
+    this.stops.push(transport.on("connected", () => this.follow(true)));
     this.stops.push(transport.on("disconnected", () => this.stopFollowing()));
     // The connection moved onto another socket (Transport's make-before-break): the computer follows per socket.
-    this.stops.push(transport.on("moved", () => this.follow()));
+    this.stops.push(transport.on("moved", () => this.follow(true)));
     this.stops.push(outbox.subscribe((event) => this.onOutbox(event)));
     this.follow();
     this.showQueued();
@@ -131,9 +134,10 @@ export class Chat {
     this.listeners.clear();
   }
 
-  private follow(): void {
+  private follow(resuming = false): void {
     if (this.closed || this.options.transport.state !== "connected") return;
     this.stopFollowing();
+    const resume = resuming ? this.resumePoint() : undefined;
     const generation = ++this.generation;
     this.follows += 1;
     this.lastFollowAt = Date.now();
@@ -143,11 +147,35 @@ export class Chat {
       onSnapshot: (payload) => {
         this.timeFirstSnapshot();
         this.dispatch({ type: "snapshot", payload, generation });
+        this.applied(payload.revision, payload.generation, generation);
       },
-      onDelta: (delta) => this.dispatch({ type: "delta", delta, generation }),
-      onSyncStatus: (status) => this.dispatch({ type: "sync_status", status, generation }),
+      onDelta: (delta) => {
+        this.dispatch({ type: "delta", delta, generation });
+        this.applied(delta.revision, delta.generation, generation);
+      },
+      onSyncStatus: (status) => {
+        this.dispatch({ type: "sync_status", status, generation });
+        this.applied(status.revision, status.generation, generation);
+      },
+      onResumed: (payload) => {
+        this.dispatch({ type: "resumed", payload, generation });
+        this.applied(payload.revision, payload.generation, generation);
+      },
       onError: (error) => this.dispatch({ type: "stream_error", error: interfaceConversationStreamErrorMessage(error), generation }),
-    }, { firstEvents: this.opensAtItsEnd() ? FIRST_EVENTS : undefined });
+    }, { firstEvents: this.opensAtItsEnd() ? FIRST_EVENTS : undefined, resume });
+  }
+
+  /** Where this chat is in the daemon's stream, when it holds the conversation and is not waiting for a snapshot. */
+  private resumePoint(): ConversationResume | undefined {
+    const { conversation, awaitingSnapshot, streamCursor } = this.state;
+    if (!this.serverGeneration || !conversation || awaitingSnapshot || streamCursor.revision <= 0) return undefined;
+    return { generation: this.serverGeneration, revision: streamCursor.revision };
+  }
+
+  /** Remembers the daemon's generation once the frame of that revision is the one this chat holds. */
+  private applied(revision: number, serverGeneration: string | undefined, generation: number): void {
+    const cursor = this.state.streamCursor;
+    if (cursor.generation === generation && cursor.revision === revision && revision > 0) this.serverGeneration = serverGeneration;
   }
 
   /**

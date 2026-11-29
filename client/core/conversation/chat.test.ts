@@ -135,6 +135,67 @@ describe("Chat", () => {
     transport.close();
   });
 
+  // The owner's phone reconnected 1,201 times in 3 days, and every open chat took its whole thread again each time.
+  async function reconnected(socket: FakeSocket) {
+    socket.close(1006, "gone");
+    const before = sockets.length;
+    const fresh = () => sockets.slice(before);
+    await until(() => {
+      for (const s of fresh()) if (s.readyState === 0) s.open();
+      return fresh().some((s) => sent(s, "codex_conversation_subscribe").length > 0);
+    });
+    return fresh().find((s) => sent(s, "codex_conversation_subscribe").length > 0)!;
+  }
+
+  test("back on a socket, a chat asks to go on from the revision it holds, and takes the deltas from there", async () => {
+    const { chat, socket, transport } = await open();
+    const first = snapshot(socket, 1, [event("u1", 1, "user_message", "hi", { role: "user" })]);
+    socket.receive({ type: "codex_conversation_delta", request_id: first, conversation_id: "c1", revision: 2, base_revision: 1, generation: "g1", upserts: [event("a1", 2, "assistant_message", "Hello", { role: "assistant" })], deletes: [] });
+    const next = await reconnected(socket);
+    const [subscribe] = sent(next, "codex_conversation_subscribe");
+    expect(subscribe).toMatchObject({ resume_generation: "g1", resume_revision: 2 });
+    next.receive({ type: "codex_conversation_resumed", request_id: subscribe.request_id, revision: 2, generation: "g2" });
+    expect(chat.current.awaitingSnapshot).toBe(false);
+    expect(chat.current.conversation?.events.map((e) => e.id)).toEqual(["u1", "a1"]);
+    next.receive({ type: "codex_conversation_delta", request_id: subscribe.request_id, conversation_id: "c1", revision: 3, base_revision: 2, generation: "g2", upserts: [event("a2", 3, "assistant_message", "More", { role: "assistant" })], deletes: [] });
+    expect(chat.current.conversation?.events.map((e) => e.id)).toEqual(["u1", "a1", "a2"]);
+    // The next reconnect resumes the new stream.
+    const third = await reconnected(next);
+    expect(sent(third, "codex_conversation_subscribe")[0]).toMatchObject({ resume_generation: "g2", resume_revision: 3 });
+    chat.close();
+    transport.close();
+  });
+
+  test("a resume the computer can't honour gets the snapshot, and what the chat shows stays until it comes", async () => {
+    const { chat, socket, transport } = await open();
+    snapshot(socket, 4, [event("u1", 1, "user_message", "hi", { role: "user" })]);
+    const next = await reconnected(socket);
+    expect(sent(next, "codex_conversation_subscribe")[0]).toMatchObject({ resume_generation: "g1", resume_revision: 4 });
+    expect(chat.current.conversation?.events.map((e) => e.id)).toEqual(["u1"]);
+    // A delta before any answer is not applied: the chat waits for the snapshot or the resume.
+    const request_id = sent(next, "codex_conversation_subscribe")[0].request_id;
+    next.receive({ type: "codex_conversation_delta", request_id, conversation_id: "c1", revision: 5, base_revision: 4, generation: "g9", upserts: [event("x", 2, "assistant_message", "no", { role: "assistant" })], deletes: [] });
+    expect(chat.current.conversation?.events.map((e) => e.id)).toEqual(["u1"]);
+    snapshot(next, 1, [event("u1", 1, "user_message", "hi", { role: "user" }), event("a1", 2, "assistant_message", "Hello", { role: "assistant" })]);
+    expect(chat.current.conversation?.events.map((e) => e.id)).toEqual(["u1", "a1"]);
+    chat.close();
+    transport.close();
+  });
+
+  test("a chat waiting for its snapshot, or after a revision gap, asks for the whole conversation", async () => {
+    const { chat, socket, transport } = await open();
+    // No snapshot yet: nothing to resume from.
+    const next = await reconnected(socket);
+    expect(sent(next, "codex_conversation_subscribe")[0].resume_generation).toBeUndefined();
+    const first = snapshot(next, 1, [event("u1", 1, "user_message", "hi", { role: "user" })]);
+    next.receive({ type: "codex_conversation_delta", request_id: first, conversation_id: "c1", revision: 5, base_revision: 4, generation: "g1", upserts: [], deletes: [] });
+    const resync = sent(next, "codex_conversation_subscribe").at(-1);
+    expect(resync.request_id).not.toBe(first);
+    expect(resync.resume_generation).toBeUndefined();
+    chat.close();
+    transport.close();
+  });
+
   test("a connection moved onto a new socket follows again there; a message in flight is neither sent twice nor lost", async () => {
     const { chat, socket, transport } = await open();
     const first = snapshot(socket, 1, [event("u1", 1, "user_message", "hi", { role: "user" })]);

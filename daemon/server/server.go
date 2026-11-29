@@ -243,6 +243,8 @@ type Server struct {
 	outboxes   map[*websocket.Conn]*clientOutbox
 	inputLanes sessionInputLanes
 	codexSubs  map[*websocket.Conn]map[string]codexConversationSubscription
+	// conversationHolds keeps what ended subscriptions sent, for their device to resume.
+	conversationHolds conversationHolds
 	// parkedViews are the agent displays a person held when their phone left (display.go).
 	parkedViews        viewParking
 	skillsInventories  map[*websocket.Conn]skillsInventoryRequest
@@ -305,6 +307,9 @@ func (s *Server) closeEventSubscriptions() {
 type codexConversationSubscription struct {
 	cancel     context.CancelFunc
 	generation string
+	// end ends it for a reason: a socket gone or a resume on another socket
+	// keeps what it sent for its device (conversationHolds).
+	end func(cause error)
 }
 
 type authenticatedClient struct {
@@ -511,6 +516,12 @@ type clientMessage struct {
 	// snapshot in two parts: the newest FirstEvents events, then the rest as
 	// the next revision's delta (codexConversationFirstPage).
 	FirstEvents int `json:"first_events,omitempty"`
+	// ResumeGeneration and ResumeRevision, on codex_conversation_subscribe,
+	// are the generation of the subscription this device had on its last
+	// socket and the revision it holds: the daemon goes on from there when it
+	// can (codex_conversation_resumed), else sends the snapshot.
+	ResumeGeneration string `json:"resume_generation,omitempty"`
+	ResumeRevision   int64  `json:"resume_revision,omitempty"`
 	// MaxEdge asks codex_asset for a picture no longer than this on its long
 	// side (attachment.FitImage): a thread's row, not the full-size viewer.
 	MaxEdge            int                                    `json:"max_edge,omitempty"`
@@ -2116,7 +2127,7 @@ func (s *Server) handleCodexConversationSubscribe(conn *websocket.Conn, raw clie
 		return
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, end := context.WithCancelCause(context.Background())
 	generation := uuid.NewString()
 	s.mu.Lock()
 	if s.codexSubs[conn] == nil {
@@ -2126,8 +2137,9 @@ func (s *Server) handleCodexConversationSubscribe(conn *websocket.Conn, raw clie
 		previous.cancel()
 	}
 	s.codexSubs[conn][subscriptionID] = codexConversationSubscription{
-		cancel:     cancel,
+		cancel:     func() { end(nil) },
 		generation: generation,
+		end:        end,
 	}
 	s.mu.Unlock()
 
@@ -2155,7 +2167,9 @@ func (s *Server) handleCodexConversationUnsubscribe(conn *websocket.Conn, raw cl
 
 func (s *Server) cancelCodexSubscriptionsLocked(conn *websocket.Conn) {
 	for id, sub := range s.codexSubs[conn] {
-		if sub.cancel != nil {
+		if sub.end != nil {
+			sub.end(errConversationSocketGone)
+		} else if sub.cancel != nil {
 			sub.cancel()
 		}
 		delete(s.codexSubs[conn], id)
@@ -2218,17 +2232,37 @@ func (s *Server) runCodexConversationSubscription(
 	generation string,
 ) {
 	reader := work.NewProviderConversationReader()
-	ticker := time.NewTicker(codexConversationSubscriptionInterval)
-	defer ticker.Stop()
+	device := s.connDevice(conn)
+	var previous *codexConversationSubscriptionSnapshot
 	defer func() {
 		s.mu.Lock()
 		if current, ok := s.codexSubs[conn][subscriptionID]; ok && current.generation == generation {
 			delete(s.codexSubs[conn], subscriptionID)
 		}
 		s.mu.Unlock()
+		// A socket gone, or the device resuming on its next one: what was
+		// sent is kept for it to go on from.
+		cause := context.Cause(ctx)
+		if previous != nil && device != "" && (errors.Is(cause, errConversationSocketGone) || errors.Is(cause, errConversationTakenOver)) {
+			s.conversationHolds.keep(generation, device, codexConversationResumeKey(raw), previous, time.Now())
+		}
 	}()
 
-	var previous *codexConversationSubscriptionSnapshot
+	if resumed := s.resumeCodexConversation(ctx, conn, raw, device); resumed != nil {
+		if !s.isCurrentCodexSubscription(conn, subscriptionID, generation) {
+			return
+		}
+		previous = resumed
+		s.sendJSON(conn, map[string]any{
+			"type":       "codex_conversation_resumed",
+			"request_id": subscriptionID,
+			"generation": generation,
+			"revision":   resumed.revision,
+		})
+	}
+
+	ticker := time.NewTicker(codexConversationSubscriptionInterval)
+	defer ticker.Stop()
 	for {
 		s.publishCodexConversationSubscription(ctx, conn, raw, subscriptionID, generation, reader, &previous)
 		select {

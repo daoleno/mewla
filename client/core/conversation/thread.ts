@@ -72,6 +72,13 @@ export interface CodexConversationDeltaPayload {
   deletes: string[];
 }
 
+/** `codex_conversation_resumed`: the daemon goes on from the revision the chat holds (subscribeConversation's resume). */
+export interface CodexConversationResumedPayload {
+  request_id?: string;
+  revision: number;
+  generation?: string;
+}
+
 /** `codex_conversation_sync_status`. */
 export interface CodexConversationSyncStatusPayload {
   request_id?: string;
@@ -151,6 +158,11 @@ export type InterfaceChatThreadAction =
       generation: number;
     }
   | { type: "stream_error"; error: string; generation: number }
+  | {
+      type: "resumed";
+      payload: CodexConversationResumedPayload;
+      generation: number;
+    }
   | {
       type: "add_pending_user_message";
       message: PendingUserMessageInput & { id: string; createdAt: string };
@@ -261,6 +273,28 @@ export function interfaceChatThreadReducer(
         action.status,
         action.generation,
       );
+    case "resumed":
+      // The daemon goes on from the revision this chat holds: what it shows stays, and the next delta follows it.
+      if (
+        action.generation !== state.streamCursor.generation ||
+        !state.awaitingSnapshot ||
+        !state.conversation ||
+        action.payload.revision <= 0
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        loading: false,
+        error: null,
+        awaitingSnapshot: false,
+        streamCursor: {
+          requestId: action.payload.request_id,
+          conversationId: conversationIdentity(state.conversation),
+          revision: action.payload.revision,
+          generation: action.generation,
+        },
+      };
     case "stream_error":
       if (action.generation !== state.streamCursor.generation) {
         return state;
