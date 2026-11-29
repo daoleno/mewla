@@ -29,6 +29,7 @@ var pdLib struct {
 	mirror   func(config uintptr, display, master uint32) int32
 	complete func(config uintptr, option uint32) int32
 	cancel   func(config uintptr) int32
+	restore  func()
 }
 
 const (
@@ -59,6 +60,7 @@ func loadPhoneDisplay() error {
 			{&pdLib.mirror, "CGConfigureDisplayMirrorOfDisplay"},
 			{&pdLib.complete, "CGCompleteDisplayConfiguration"},
 			{&pdLib.cancel, "CGCancelDisplayConfiguration"},
+			{&pdLib.restore, "CGRestorePermanentDisplayConfiguration"},
 		} {
 			if _, err := purego.Dlsym(cg, fn.name); err != nil {
 				pdLib.err = fmt.Errorf("no %s", fn.name)
@@ -123,18 +125,12 @@ func newPhoneDisplay(w, h int) (*phoneDisplay, error) {
 // ID is the phone-shaped display's number, the one to capture.
 func (p *phoneDisplay) ID() uint32 { return p.vd.ID }
 
-// Close ends the mirroring and removes the display; windows go back.
+// Close puts the person's own display layout back (their saved one: ending
+// the mirroring alone leaves the built-in display in the mode the mirror set
+// chose) and removes the display; windows go back.
 func (p *phoneDisplay) Close() {
 	p.once.Do(func() {
-		var config uintptr
-		if len(p.mirrors) > 0 && pdLib.begin(&config) == 0 {
-			for _, id := range p.mirrors {
-				pdLib.mirror(config, id, nullDisplay)
-			}
-			if pdLib.complete(config, configureForAppOnly) != 0 {
-				pdLib.cancel(config)
-			}
-		}
+		pdLib.restore()
 		p.vd.Close()
 	})
 }

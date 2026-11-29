@@ -50,6 +50,10 @@ func TestPhoneDisplayLaysTheMacOutAndPutsItBack(t *testing.T) {
 		session.Close()
 		t.Fatalf("the capture is %v, want 824x1720", b)
 	}
+	// MEWLA_PHONE_DISPLAY_HOLD=N keeps the phone's layout N seconds, for a screenshot of how it looks.
+	if hold, _ := time.ParseDuration(os.Getenv("MEWLA_PHONE_DISPLAY_HOLD")); hold > 0 {
+		time.Sleep(hold)
+	}
 	session.Close()
 	waitLayout(t, before, "after Close")
 
@@ -112,6 +116,7 @@ func layout(t *testing.T) string {
 func waitLayout(t *testing.T, want, when string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
+	lastSeen := ""
 	for {
 		got := layout(t)
 		if got == want {
@@ -120,6 +125,10 @@ func waitLayout(t *testing.T, want, when string) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("%s the layout is %s, want %s", when, got, want)
+		}
+		if seen := got; seen != lastSeen {
+			t.Logf("%s, %.1fs: %s", when, time.Since(deadline.Add(-10*time.Second)).Seconds(), seen)
+			lastSeen = seen
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
