@@ -519,6 +519,9 @@ export function mountScreenViewer(container, post) {
       inputMs: median(latencies),
       width: fbW,
       height: fbH,
+      freezes: video.quality.freezes,
+      freezeMs: video.quality.freezeMs,
+      dropped: video.quality.dropped,
     });
     stats.updates = 0;
     stats.bytes = 0;

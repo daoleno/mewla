@@ -58,6 +58,10 @@ export type ScreenViewerMessage =
       inputMs: number | null;
       width: number;
       height: number;
+      /** The decoder's freezes, their total time and its dropped frames since the view opened (absent from an older viewer). */
+      freezes?: number;
+      freezeMs?: number;
+      dropped?: number;
     };
 
 const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "stats", "size"]);

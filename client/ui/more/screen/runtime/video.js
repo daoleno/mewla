@@ -169,14 +169,20 @@ export function createVideoPicture(doc, handlers) {
     sendReliable(out);
   }
 
-  // What arrived in the last call, for the bandwidth line.
+  // What arrived in the last call, for the bandwidth line, and the decoder's own count of the picture's freezes and
+  // dropped frames since the view opened (for the computer's one log line per view).
   let lastBytes = 0;
+  const quality = { freezes: 0, freezeMs: 0, dropped: 0 };
   async function received() {
     let bytes = 0;
     try {
       const report = await pc.getStats();
       report.forEach((s) => {
-        if (s.type === "inbound-rtp" && s.kind === "video") bytes = s.bytesReceived || 0;
+        if (s.type !== "inbound-rtp" || s.kind !== "video") return;
+        bytes = s.bytesReceived || 0;
+        quality.freezes = s.freezeCount || 0;
+        quality.freezeMs = Math.round((s.totalFreezesDuration || 0) * 1000);
+        quality.dropped = s.framesDropped || 0;
       });
     } catch {}
     const delta = Math.max(0, bytes - lastBytes);
@@ -192,6 +198,7 @@ export function createVideoPicture(doc, handlers) {
     paste,
     scroll,
     received,
+    quality,
     play,
     get width() { return width; },
     get height() { return height; },

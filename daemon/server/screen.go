@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -216,24 +215,23 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		screen.WakeDisplay()
 	}
 	screen.Notify("Mewla Screen", name+" is "+doing+" this computer.")
-	started := time.Now()
-	// What the session sent, for one log line at its end. Numbers only.
-	var total struct {
-		sync.Mutex
-		updates, keys, bytes int
-		encoder, route       string
+	view := "screen"
+	if watch {
+		view = "screen-watch"
 	}
-	defer func() {
-		screen.Notify("Mewla Screen", name+" "+ended+" this computer.")
-		total.Lock()
-		defer total.Unlock()
-		log.Printf("screen: device %s session ended after %s via %s: %d updates (%d key frames), %d KB, encoder %s, route %s",
-			device.ID, time.Since(started).Round(time.Second), path, total.updates, total.keys, total.bytes>>10, total.encoder, total.route)
-	}()
-
+	summary := newViewSummary(device.ID, view, path)
 	// The picture is pushed video over WebRTC (package screencast); this
 	// socket carries its signalling beside the control messages.
 	var session *screencast.Session
+	defer func() {
+		screen.Notify("Mewla Screen", name+" "+ended+" this computer.")
+		var sessionErr error
+		if session != nil {
+			sessionErr = session.Err()
+		}
+		log.Print(summary.line(viewEnd(ctx, sessionErr)))
+	}()
+
 	castReady := make(chan struct{})
 	conn.SetReadLimit(1 << 20)
 	// Revoking the device or turning Screen off ends the view within seconds,
@@ -265,6 +263,8 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 			switch msg.Type {
 			case "ping":
 				sendJSON(map[string]any{"type": "pong", "t": msg.T})
+			case "seen":
+				summary.seenMessage(data)
 			case "rtc", "ice":
 				select {
 				case <-castReady:
@@ -296,12 +296,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		NewEncoder: castEncoder(),
 		Signal:     func(v any) { sendJSON(v) },
 		Stats: func(st screencast.Stats) {
-			total.Lock()
-			total.updates += st.Updates
-			total.keys += st.Keys
-			total.bytes += st.Bytes
-			total.encoder, total.route = st.Encoder, st.Route
-			total.Unlock()
+			summary.stats(st)
 			advise(struct {
 				Type   string `json:"type"`
 				Path   string `json:"path"`

@@ -191,7 +191,15 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 		sendJSON(map[string]string{"type": "error", "error": "This display can't be shown"})
 		return
 	}
+	summary := newViewSummary(device.ID, "display:"+worker, clientaddr.Path(r))
 	var cast *screencast.Session
+	defer func() {
+		var castErr error
+		if cast != nil {
+			castErr = cast.Err()
+		}
+		log.Print(summary.line(viewEnd(ctx, castErr)))
+	}()
 	castReady := make(chan struct{})
 	conn.SetReadLimit(1 << 20)
 	go s.keepTrusted(ctx, cancel, device.ID, nil)
@@ -231,6 +239,8 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 				}
 			case "ping":
 				sendJSON(map[string]any{"type": "pong", "t": msg.T})
+			case "seen":
+				summary.seenMessage(data)
 			case "hold":
 				view.Hold(msg.On)
 			case "fit":
@@ -276,6 +286,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 		Cursor: runtime.GOOS == "darwin",
 		Signal: func(v any) { sendJSON(v) },
 		Stats: func(st screencast.Stats) {
+			summary.stats(st)
 			out.advise(struct {
 				Type string `json:"type"`
 				Path string `json:"path"`

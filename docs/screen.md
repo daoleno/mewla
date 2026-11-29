@@ -609,7 +609,10 @@ says what holds the picture up.
 - **Slowest** reads **encode**: the computer is busy; a picture normally takes
   2 to 10 ms to encode.
 
-At the computer, one line per session in Mewla's log sums it up (`screen:
-device … session ended …`): how long it lasted, how the viewer arrived, the
-pictures and key frames sent, the bytes, the encoder and the route. It holds
+At the computer, Mewla's log has one line per view, of the screen or of an
+agent's display (`screen: view ended …`). It says how long the view lasted and
+how the viewer arrived. It gives the route and how soon the first picture went
+out, and how soon the phone showed it after your tap. It gives the frame rate,
+the bandwidth, the key frames and the encoder. It counts the freezes and
+dropped frames the phone's decoder saw, and says why the view ended. It holds
 numbers only.

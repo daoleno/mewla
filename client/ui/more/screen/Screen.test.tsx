@@ -418,6 +418,19 @@ describe("Screen: the live viewer", () => {
     expect(posted(app, SCREEN)[0]).toEqual({ keep_awake: true });
   });
 
+  test("the computer hears what the phone saw of the picture, a few seconds apart, for its one line per view", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
+    await goLive(app);
+    const seen = () => sent(app).filter((m) => (m as { type?: string }).type === "seen") as Record<string, number>[];
+    await app.host.send("app.viewer", { type: "stats", fps: 24, kbps: 1800, inputMs: 45, width: 1280, height: 800, freezes: 2, freezeMs: 1300, dropped: 3 });
+    await app.waitUntil(() => seen().length === 1);
+    expect(seen()[0]).toMatchObject({ fps: 24, freezes: 2, freeze_ms: 1300, dropped: 3 });
+    expect(seen()[0]!.first_ms).toBeGreaterThan(0);
+    // The next second's stats are not sent again: once in five seconds is enough for a log line.
+    await app.host.send("app.viewer", { type: "stats", fps: 25, kbps: 1800, inputMs: 45, width: 1280, height: 800, freezes: 2, freezeMs: 1300, dropped: 3 });
+    expect(seen()).toHaveLength(1);
+  });
+
   test("a slow connection that lasts lights the dot and is said once in the header", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }, { rttMs: 400 }));
     await goLive(app);

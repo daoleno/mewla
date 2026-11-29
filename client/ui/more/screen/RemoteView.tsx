@@ -90,6 +90,9 @@ export interface ViewerStats {
   inputMs: number | null;
 }
 
+/** How often the computer hears what the phone saw of the picture (`RemoteSession.tellSeen`). */
+const SEEN_EVERY_MS = 5_000;
+
 /**
  * One live view of a remote screen: the socket to the computer, the viewer in
  * its WebView, and what passes between them: the WebRTC signalling both ways
@@ -157,10 +160,12 @@ export class RemoteSession {
       case "connected":
         this.stopDeadline?.();
         this.stopDeadline = null;
+        if (!this.firstMs) this.firstMs = Math.max(1, Math.round(Date.now() - this.openedAt));
         this.phase.set("live");
         return;
       case "stats":
         this.viewerStats.set({ fps: message.fps, kbps: message.kbps, inputMs: message.inputMs });
+        this.tellSeen(message);
         return;
       case "haptic":
         // A hold took (a right click, or a drag about to start): the finger feels it before the picture shows it.
@@ -175,9 +180,35 @@ export class RemoteSession {
     }
   }
 
+  /** When this connect began, how long until the first picture showed (0 until then), and when the computer was last told. */
+  private openedAt = 0;
+  private firstMs = 0;
+  private seenAt = 0;
+
+  /**
+   * Tells the computer, every few seconds, what the phone saw of the picture: the time from the tap to the first
+   * picture and the decoder's freezes. It logs them in its one line for the view (numbers only).
+   */
+  private tellSeen(stats: { fps: number; freezes?: number; freezeMs?: number; dropped?: number }): void {
+    const now = Date.now();
+    if (!this.connection || now - this.seenAt < SEEN_EVERY_MS) return;
+    this.seenAt = now;
+    this.connection.control({
+      type: "seen",
+      first_ms: this.firstMs,
+      fps: Math.round(stats.fps * 10) / 10,
+      freezes: stats.freezes ?? 0,
+      freeze_ms: stats.freezeMs ?? 0,
+      dropped: stats.dropped ?? 0,
+    });
+  }
+
   connect(): void {
     this.disconnect();
     const attempt = ++this.attempt;
+    this.openedAt = Date.now();
+    this.firstMs = 0;
+    this.seenAt = 0;
     this.phase.set("connecting");
     this.reason.set(null);
     this.holding.set(false);

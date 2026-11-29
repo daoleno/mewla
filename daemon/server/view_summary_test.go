@@ -1,0 +1,64 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/screencast"
+	"github.com/gorilla/websocket"
+)
+
+func TestViewSummaryLine(t *testing.T) {
+	v := newViewSummary("dev1", "screen", "lan")
+	v.started = time.Now().Add(-10 * time.Second)
+	v.stats(screencast.Stats{Video: 0, Route: "host", Encoder: "h264_vaapi"})
+	v.stats(screencast.Stats{Video: 30, Bytes: 125_000, Keys: 1, Width: 1280, Height: 800, RTTMs: 12})
+	v.seenMessage([]byte(`{"type":"seen","first_ms":1830,"fps":24.5,"freezes":2,"freeze_ms":1300,"dropped":3}`))
+	// A later message without the first picture's time keeps it.
+	v.seenMessage([]byte(`{"type":"seen","fps":25,"freezes":2,"freeze_ms":1300,"dropped":3}`))
+	line := v.line("closed")
+	for _, want := range []string{
+		"device=dev1", "view=screen", "via=lan", "route=host", "fps=30.0", "kbps=1000", "key_frames=1",
+		"encoder=h264_vaapi", "size=1280x800", "phone_first=1.83s", "phone_fps=25.0", "freezes=2", "freeze_time=1.3s",
+		"dropped=3", "end=closed",
+	} {
+		if !strings.Contains(line, want) {
+			t.Errorf("line lacks %q: %s", want, line)
+		}
+	}
+}
+
+func TestViewSummaryNoPicture(t *testing.T) {
+	line := newViewSummary("dev1", "display:w1", "relay").line("socket_silent")
+	for _, want := range []string{"first_video=none", "phone_first=none", "route=-", "end=socket_silent"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("line lacks %q: %s", want, line)
+		}
+	}
+}
+
+func TestViewEnd(t *testing.T) {
+	cancelled := func(cause error) context.Context {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		cancel(cause)
+		return ctx
+	}
+	for name, c := range map[string]struct {
+		ctx     context.Context
+		session error
+		want    string
+	}{
+		"viewer closed":  {cancelled(&websocket.CloseError{Code: websocket.CloseNormalClosure}), nil, "closed"},
+		"viewer lost":    {cancelled(&websocket.CloseError{Code: websocket.CloseAbnormalClosure}), nil, "socket_lost(1006)"},
+		"handler return": {cancelled(nil), errors.New("ice failed"), "ice_failed"},
+		"encoder":        {cancelled(screencast.ErrEncoder), nil, "encoder"},
+		"still running":  {context.Background(), nil, "closed"},
+	} {
+		if got := viewEnd(c.ctx, c.session); got != c.want {
+			t.Errorf("%s: viewEnd = %q, want %q", name, got, c.want)
+		}
+	}
+}
