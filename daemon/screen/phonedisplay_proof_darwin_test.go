@@ -26,6 +26,7 @@ func TestPhoneDisplayLaysTheMacOutAndPutsItBack(t *testing.T) {
 	}
 	before := layout(t)
 	t.Logf("before: %s", before)
+	frames := windowFrames(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -40,6 +41,14 @@ func TestPhoneDisplayLaysTheMacOutAndPutsItBack(t *testing.T) {
 	if !ok || main.Bounds.Dx() != 824 || main.Bounds.Dy() != 1720 {
 		session.Close()
 		t.Fatalf("the main display is %v, want the phone's 824x1720", main.Bounds)
+	}
+	// Every window fits the phone's desktop.
+	if wins, err := windowInfos(cgWindowListOnScreenOnly | cgWindowListExcludeDesktop); err == nil {
+		for _, w := range wins {
+			if w.Layer == 0 && w.Bounds.Dx() > main.Bounds.Dx() {
+				t.Errorf("window %q of %d is %v, wider than the phone's desktop", w.Name, w.PID, w.Bounds)
+			}
+		}
 	}
 	frame, err := session.Frame(ctx, 0)
 	if err != nil {
@@ -56,6 +65,25 @@ func TestPhoneDisplayLaysTheMacOutAndPutsItBack(t *testing.T) {
 	}
 	session.Close()
 	waitLayout(t, before, "after Close")
+	// The windows are back where they were, at their size.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		now := windowFrames(t)
+		moved := ""
+		for id, was := range frames {
+			if is, ok := now[id]; ok && is != was {
+				moved += fmt.Sprintf("%d %v (was %v); ", id, is, was)
+			}
+		}
+		if moved == "" {
+			t.Logf("after Close: %d windows back where they were", len(frames))
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after Close windows are not back: %s", moved)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 
 	// A process that dies holding the phone's layout leaves the Mac as it was.
 	if os.Getenv("MEWLA_PHONE_DISPLAY_CHILD") == "" {
@@ -134,3 +162,18 @@ func waitLayout(t *testing.T, want, when string) {
 	}
 }
 
+// windowFrames is every app window on the screen by its number.
+func windowFrames(t *testing.T) map[uint32]string {
+	t.Helper()
+	wins, err := windowInfos(cgWindowListOnScreenOnly | cgWindowListExcludeDesktop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[uint32]string{}
+	for _, w := range wins {
+		if w.Layer == 0 {
+			out[w.ID] = w.Bounds.String()
+		}
+	}
+	return out
+}

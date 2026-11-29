@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/ebitengine/purego"
 )
@@ -39,6 +40,9 @@ const (
 	nullDisplay = 0
 	// phoneDisplayScale is desktop points per point of the phone's view.
 	phoneDisplayScale = 2
+	// phoneSettle is how long the window server takes to move the windows
+	// onto a new main display.
+	phoneSettle = 300 * time.Millisecond
 )
 
 func loadPhoneDisplay() error {
@@ -78,7 +82,9 @@ type phoneDisplay struct {
 	vd *virtualDisplay
 	// mirrors are the displays made to mirror it.
 	mirrors []uint32
-	once    sync.Once
+	// fitted are the windows shrunk to fit it, put back on Close.
+	fitted []fitted
+	once   sync.Once
 }
 
 // newPhoneDisplay makes the desktop w x h points of the phone's view (each
@@ -119,6 +125,16 @@ func newPhoneDisplay(w, h int) (*phoneDisplay, error) {
 		vd.Close()
 		return nil, fmt.Errorf("couldn't apply the display layout (%d)", code)
 	}
+	// The window server moves the windows onto the new desktop a moment
+	// later; then those too large for it are fitted.
+	time.Sleep(phoneSettle)
+	if displays, err := activeDisplays(); err == nil {
+		for _, d := range displays {
+			if d.ID == vd.ID {
+				p.fitted = fitWindows(d.Bounds)
+			}
+		}
+	}
 	return p, nil
 }
 
@@ -130,6 +146,7 @@ func (p *phoneDisplay) ID() uint32 { return p.vd.ID }
 // chose) and removes the display; windows go back.
 func (p *phoneDisplay) Close() {
 	p.once.Do(func() {
+		unfitWindows(p.fitted)
 		pdLib.restore()
 		p.vd.Close()
 	})
