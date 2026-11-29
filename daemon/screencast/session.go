@@ -279,6 +279,16 @@ func (s *Session) setup() error {
 	// UDP, and TCP to a TURN server for networks that block UDP.
 	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6, webrtc.NetworkTypeTCP4})
 	se.SetICETimeouts(4*time.Second, 10*time.Second, time.Second)
+	// How long a working pair waits before this end (the controlling one)
+	// takes it, by its kind. Pion waits 1 s on a peer-reflexive address, and
+	// a phone's WebView hides its host addresses, so every view waited that
+	// second with a working pair in hand (rig 11-29: pair valid 190 ms after
+	// the answer, nominated 1.1 s after it). A tenth of a second lets a
+	// better pair proven at the same moment win; a relay waits a little
+	// longer for a direct pair (Pion: 2 s).
+	se.SetSrflxAcceptanceMinWait(100 * time.Millisecond)
+	se.SetPrflxAcceptanceMinWait(100 * time.Millisecond)
+	se.SetRelayAcceptanceMinWait(600 * time.Millisecond)
 	if s.cfg.dialTURN != nil {
 		se.SetICEProxyDialer(s.cfg.dialTURN)
 	}
