@@ -68,6 +68,9 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(screen.Status{Reason: screen.ErrUnsupported.Error()})
 		return
 	}
+	if r.Method == http.MethodGet {
+		s.warmTURN()
+	}
 	if r.Method == http.MethodPost {
 		var body struct {
 			Action     string `json:"action"`

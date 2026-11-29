@@ -60,6 +60,7 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
+		s.warmTURN()
 		list := s.displays.List()
 		if list == nil {
 			list = []vdisplay.Info{}
@@ -395,7 +396,7 @@ func (s *Server) screenBinding(deviceID string) (func([]string) (any, error), fu
 }
 
 // screenICE gives a view's two peers, the computer's and the viewer's, a
-// fresh TURN credential each from the relay this computer is registered with
+// fresh TURN credential each (asked ahead, turnPool) from the relay this computer is registered with
 // (none: direct paths only), and the most the relay carries for one
 // allocation. A credential holds a few allocations and a peer takes one per
 // TURN address, so no credential is shared between peers or views.
@@ -409,7 +410,7 @@ func (s *Server) screenICE(ctx context.Context) (computer, viewer []webrtc.ICESe
 	var errs [2]error
 	var wg sync.WaitGroup
 	for i := range both {
-		wg.Go(func() { both[i], errs[i] = link.TURN(ctx) })
+		wg.Go(func() { both[i], errs[i] = s.turnPool.take(ctx) })
 	}
 	wg.Wait()
 	servers := func(i int) []webrtc.ICEServer {
@@ -456,4 +457,12 @@ type displaySource struct{ view *vdisplay.Viewer }
 func (d displaySource) Next(ctx context.Context, after uint64) (screencast.Picture, error) {
 	p, err := d.view.Next(ctx, after)
 	return screencast.Picture{Pix: p.Pix, Width: p.Width, Height: p.Height, Stride: p.Stride, RGB: p.RGB, Seq: p.Seq}, err
+}
+
+// warmTURN asks the relay for a view's TURN credentials ahead, as a phone
+// looks at Screen (turnPool).
+func (s *Server) warmTURN() {
+	if !s.screenLoopbackOnly {
+		s.turnPool.warm()
+	}
 }

@@ -246,7 +246,9 @@ type Server struct {
 	// conversationHolds keeps what ended subscriptions sent, for their device to resume.
 	conversationHolds conversationHolds
 	// parkedViews are the agent displays a person held when their phone left (display.go).
-	parkedViews        viewParking
+	parkedViews viewParking
+	// turnPool keeps TURN credentials asked for ahead of a view (turn_pool.go).
+	turnPool           turnPool
 	skillsInventories  map[*websocket.Conn]skillsInventoryRequest
 	skillsMutations    map[*websocket.Conn]skillsMutationRequest
 	skillsInspects     map[*websocket.Conn]skillsInspectRequest

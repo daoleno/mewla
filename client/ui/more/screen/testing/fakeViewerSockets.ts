@@ -9,9 +9,10 @@ import { RemoteSession } from "../RemoteView";
  * `app.socketPush` ({message}) sends a text message to every open socket, `app.socketBytes`
  * ({text}) those bytes as a binary message (what an older computer's RFB stream sends), `app.socketEnd`
  * ({reason}) ends them as the computer would. `app.viewer` ({...message}) is what the
- * viewer page says to every session still connecting or live (`connected`, `stats`).
+ * viewer page says to every session still connecting or live (`connected`, `stats`). The page says `ready` as a
+ * real one does once it loads, unless `host.params.viewerSilent` (a page that never comes up).
  */
-const params = host.params as { rttMs?: number };
+const params = host.params as { rttMs?: number; viewerSilent?: boolean };
 const open = new Set<FakeSocket>();
 
 class FakeSocket implements SocketLike {
@@ -76,6 +77,7 @@ const connect = RemoteSession.prototype.connect;
 RemoteSession.prototype.connect = function (this: RemoteSession) {
   sessions.add(this);
   connect.call(this);
+  if (!params.viewerSilent) this.onViewer(JSON.stringify({ type: "ready" }));
 };
 host.on("app.viewer", (message) => {
   for (const session of sessions) if (session.phase() !== "lost") session.onViewer(JSON.stringify(message));

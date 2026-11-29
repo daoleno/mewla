@@ -1,6 +1,8 @@
 import { describe, expect, open, test, type StubResponse } from "nsh/test";
 import { KEYBOARD_SENTINEL } from "../../../core/screen/screenPageModel";
 import { SCREEN_TOO_OLD } from "../../../core/screen/screen";
+import { LIVE_DEADLINE_REASON } from "../../../core/screen/screenLiveDeadline";
+import { VIEWER_NOT_GRANTED, VIEWER_NOT_READY, viewerWatchTiming } from "../../../core/screen/viewerWatch";
 import { pressWhenEnabled } from "../../testing/fixtures";
 
 const HARNESS = "./testing/ScreenHarness.tsx";
@@ -26,13 +28,13 @@ const claude = { worker: "w2", name: "Claude", since: "2026-11-11T08:01:00Z" };
 
 type Network = Record<string, StubResponse | ((request: { method: string; url: string; body?: string | null }) => StubResponse)>;
 
-function options(network: Network, extra: { below?: unknown; worker?: string; rttMs?: number; platform?: "ios" | "android" | "web"; width?: number; height?: number; phone?: Record<string, unknown> } = {}) {
+function options(network: Network, extra: { below?: unknown; worker?: string; rttMs?: number; platform?: "ios" | "android" | "web"; width?: number; height?: number; phone?: Record<string, unknown>; viewerSilent?: boolean } = {}) {
   return {
     platform: extra.platform,
     width: extra.width,
     height: extra.height,
     host: {
-      params: { page: { name: "screen", worker: extra.worker }, below: extra.below, rttMs: extra.rttMs },
+      params: { page: { name: "screen", worker: extra.worker }, below: extra.below, rttMs: extra.rttMs, viewerSilent: extra.viewerSilent },
       handlers: {
         ...secureStore(),
         "app.daemon": () => ({ error: "not in this test" }),
@@ -723,6 +725,29 @@ describe("Screen: a Mac's agent browser windows", () => {
     await none.waitUntil(() => opened(none).length === 1);
     const older = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base), [`GET ${DISPLAY}`]: { status: 404, headers: { "content-type": "text/plain" }, body: "404 page not found" } }));
     await older.waitUntil(() => opened(older).length === 1);
+  });
+});
+
+describe("Screen: a picture page that does not come up", () => {
+  // 11-29: an NSH 0.6 Dev app handed a newer nsh.json had no web views; the owner waited 19 s on a spinner and closed.
+  test("is said within seconds, not at the 20 s deadline", async () => {
+    const app = await open(HARNESS, { ...options({ [`GET ${SCREEN}`]: json(base) }, { viewerSilent: true }), clock: {} });
+    await app.clock!.runFor(200);
+    await app.waitUntil(() => opened(app).length > 0);
+    await app.clock!.runFor(viewerWatchTiming.deadlineMs);
+    const said = app.texts().join(" ");
+    expect(said).toContain(VIEWER_NOT_READY);
+    expect(said).not.toContain(LIVE_DEADLINE_REASON);
+  });
+
+  test("a page that comes up is not given up on", async () => {
+    const app = await open(HARNESS, { ...options({ [`GET ${SCREEN}`]: json(base) }), clock: {} });
+    await app.clock!.runFor(200);
+    await app.waitUntil(() => opened(app).length > 0);
+    await app.clock!.runFor(viewerWatchTiming.deadlineMs + 1_000);
+    const said = app.texts().join(" ");
+    expect(said).not.toContain(VIEWER_NOT_READY);
+    expect(said).not.toContain(VIEWER_NOT_GRANTED);
   });
 });
 

@@ -5,6 +5,7 @@ import { Button } from "nsh/base";
 import { ScreenConnection, type ScreenRoute } from "../../../core/screen/screen";
 import { activeModifiers, COMMIT_SETTLE_MS, FIELD_RESET_MS, FieldTyping, fieldNeedsReset, KEYBOARD_SENTINEL, NO_MODIFIERS, spendModifiers, tapModifier, typingKeyboardStep, type ModifierState } from "../../../core/screen/screenPageModel";
 import { startLiveDeadline, LIVE_DEADLINE_REASON } from "../../../core/screen/screenLiveDeadline";
+import { viewerErrorReason, watchViewer } from "../../../core/screen/viewerWatch";
 import { parseScreenViewerMessage, type ScreenHostMessage, type ScreenKey, type ScreenModifier } from "../../../core/screen/screenViewerProtocol";
 import type { ScreenStreamStats } from "../../../core/screen/screenStream";
 import { keyboardLift } from "../../../core/shell/belowStack";
@@ -120,6 +121,8 @@ export class RemoteSession {
   private viewerReady = false;
   private outbox: ScreenHostMessage[] = [];
   private stopDeadline: (() => void) | null = null;
+  /** Watches for the viewer page to come up (watchViewer), until it says it is ready. */
+  private stopViewerWatch: (() => void) | null = null;
   private attempt = 0;
 
   constructor(
@@ -153,6 +156,8 @@ export class RemoteSession {
     switch (message.type) {
       case "ready":
         this.viewerReady = true;
+        this.stopViewerWatch?.();
+        this.stopViewerWatch = null;
         this.post([{ type: "align", align: this.align }, { type: "layout", reflowed: untracked(this.reflow).on }, { type: "computer", mac: this.mac }], true);
         this.flush();
         return;
@@ -224,6 +229,15 @@ export class RemoteSession {
     this.stopDeadline = startLiveDeadline(() => {
       if (attempt === this.attempt) this.lose(LIVE_DEADLINE_REASON);
     });
+    // The page that draws the picture not coming up is said soon, for what it is.
+    if (!this.viewerReady) {
+      this.stopViewerWatch = watchViewer({
+        available: () => WebView.available(),
+        fail: (reason) => {
+          if (attempt === this.attempt && !this.viewerReady) this.lose(reason);
+        },
+      });
+    }
     const connection = new ScreenConnection(
       this.server,
       {
@@ -264,6 +278,12 @@ export class RemoteSession {
     });
   }
 
+  /** The web view could not show the viewer page (not granted, no web views, a load error). */
+  viewerFailed(error: { code?: unknown; message?: unknown }): void {
+    if (this.viewerReady || !this.connection) return;
+    this.lose(viewerErrorReason(error));
+  }
+
   /** A socket is open or opening. */
   get connected(): boolean {
     return this.connection !== null;
@@ -289,6 +309,8 @@ export class RemoteSession {
     this.attempt++;
     this.stopDeadline?.();
     this.stopDeadline = null;
+    this.stopViewerWatch?.();
+    this.stopViewerWatch = null;
     const connection = this.connection;
     this.connection = null;
     connection?.close();
@@ -517,6 +539,7 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
         baseUrl={viewerBaseUrl}
         scrollable={screenWebViewScrolls(platform.os)}
         onMessage={(e) => props.session.onViewer(e.data)}
+        onError={(e) => props.session.viewerFailed(e)}
       />
       {/* A browser's own keyboard types into the picture: no field, no key bar. */}
       <If when={soft}><Input
