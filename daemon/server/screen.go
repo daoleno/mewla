@@ -235,6 +235,9 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 			sessionErr = session.Err()
 		}
 		log.Print(summary.line(viewEnd(ctx, sessionErr)))
+		if session != nil {
+			log.Print(summary.iceLine(session.Trace()))
+		}
 	}()
 
 	castReady := make(chan struct{})
@@ -314,7 +317,6 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		SignOffer:        signOffer,
 		VerifyAnswer:     verifyAnswer,
 		LoopbackOnly:     s.screenLoopbackOnly,
-		Near:             nearViewer(r),
 		ICEServers:       iceServers,
 		ViewerICEServers: viewerICE,
 		RelayMaxKbps:     relayMaxKbps,

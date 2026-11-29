@@ -236,6 +236,9 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 			castErr = cast.Err()
 		}
 		log.Print(summary.line(viewEnd(ctx, castErr)))
+		if cast != nil {
+			log.Print(summary.iceLine(cast.Trace()))
+		}
 	}()
 	castReady := make(chan struct{})
 	conn.SetReadLimit(1 << 20)
@@ -340,7 +343,6 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 		SignOffer:        signOffer,
 		VerifyAnswer:     verifyAnswer,
 		LoopbackOnly:     s.screenLoopbackOnly,
-		Near:             nearViewer(r),
 		ICEServers:       iceServers,
 		ViewerICEServers: viewerICE,
 		RelayMaxKbps:     relayMaxKbps,

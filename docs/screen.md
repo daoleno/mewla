@@ -623,16 +623,19 @@ says what holds the picture up.
 At the computer, Mewla's log has one line per view, of the screen or of an
 agent's display (`screen: view ended …`). It says how long the view lasted and
 how the viewer arrived. It gives the route, the kind of path the picture took
-(`pair=`, never addresses) and how soon the first picture went out, and how
-soon the phone showed it after your tap. It gives the frame rate,
-the bandwidth, the key frames and the encoder. It counts the freezes and
-dropped frames the phone's decoder saw, and says why the view ended. It holds
-numbers only.
+(`pair=`), how often it moved to a better one (`moves=`) and the path the phone
+sends over (`their_pair=`). It gives how soon the first picture went out, and
+how soon the phone showed it after your tap. It gives the frame rate, the
+bandwidth, the key frames and the encoder. It counts the freezes and dropped
+frames the phone's decoder saw, and says why the view ended. A second line
+(`screen: view ice …`) says how the path came about: the kinds of address each
+end offered, when ICE and the link came up, and every path tried. Both hold
+numbers and kinds of path only, never an address.
 
-A phone on the computer's own Wi-Fi gets the picture over that network first,
-even with a VPN app on the phone; a view not connected within about two and a
-half seconds starts over through Mewla Relay instead of waiting (`restarts=1`
-in the log line).
+The picture takes the first path that works and keeps looking for a better
+one. A phone on the computer's own Wi-Fi with a VPN app on (or a computer with
+one) may first get the picture through the VPN's far route or through Mewla
+Relay; when the Wi-Fi path works, the view moves to it without a break.
 
 If the page that draws the picture can't open on your phone, Screen says so
 within a few seconds instead of waiting: "This build of Mewla can't open web
