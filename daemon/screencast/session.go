@@ -59,6 +59,10 @@ type Config struct {
 	Signal func(v any)
 	// Stats hears what the stream did, about once a second.
 	Stats func(Stats)
+	// Mark hears, once each, "connected" when the link to the viewer is up
+	// and "first_frame" when the first picture after that went out (nil:
+	// nobody listens): the moments the view's one log line times.
+	Mark func(mark string)
 	// LoopbackOnly offers this computer's loopback address only (a daemon
 	// reachable from this computer alone).
 	LoopbackOnly bool
@@ -158,6 +162,8 @@ type Session struct {
 	pending   []webrtc.ICECandidateInit
 	needKey   bool
 	lastKey   time.Time
+	// linked: the link to the viewer has been up (Config.Mark "connected").
+	linked bool
 
 	// kick asks for a picture now (the viewer connected and needs a key frame).
 	kick chan struct{}
@@ -196,6 +202,13 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	}()
 	go s.run()
 	return s, nil
+}
+
+// mark tells Config.Mark, when set.
+func (s *Session) mark(name string) {
+	if s.cfg.Mark != nil {
+		s.cfg.Mark(name)
+	}
 }
 
 // Done is closed when the session ends; Err says why.
@@ -297,7 +310,12 @@ func (s *Session) setup() error {
 			s.mu.Lock()
 			s.needKey = true
 			s.lastKey = time.Time{}
+			first := !s.linked
+			s.linked = true
 			s.mu.Unlock()
+			if first {
+				s.mark("connected")
+			}
 			select {
 			case s.kick <- struct{}{}:
 			default:
@@ -574,9 +592,11 @@ func (s *Session) run() {
 		}
 	}()
 	var (
-		last      *Picture
-		pending   *Picture
-		lastSent  time.Time
+		last     *Picture
+		pending  *Picture
+		lastSent time.Time
+		// shown: a picture went out after the link was up (Config.Mark "first_frame").
+		shown     bool
 		changedAt time.Time
 		estimator cc.BandwidthEstimator
 		kbps      = startKbps
@@ -691,6 +711,14 @@ func (s *Session) run() {
 		last = p
 		if err := s.track.WriteSample(media.Sample{Data: au, Duration: dur}); err != nil {
 			return
+		}
+		if !shown {
+			s.mu.Lock()
+			shown = s.linked
+			s.mu.Unlock()
+			if shown {
+				s.mark("first_frame")
+			}
 		}
 		// A key frame may go over, by a second's worth at most: a lost
 		// picture is always repaired, and the pictures after it wait.

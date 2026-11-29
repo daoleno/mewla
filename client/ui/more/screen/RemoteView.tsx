@@ -180,8 +180,9 @@ export class RemoteSession {
     }
   }
 
-  /** When this connect began, how long until the first picture showed (0 until then), and when the computer was last told. */
+  /** When this connect began, how long until its socket opened and the first picture showed (0 until then), and when the computer was last told. */
   private openedAt = 0;
+  private socketMs = 0;
   private firstMs = 0;
   private seenAt = 0;
 
@@ -195,6 +196,7 @@ export class RemoteSession {
     this.seenAt = now;
     this.connection.control({
       type: "seen",
+      open_ms: this.socketMs,
       first_ms: this.firstMs,
       fps: Math.round(stats.fps * 10) / 10,
       freezes: stats.freezes ?? 0,
@@ -207,6 +209,7 @@ export class RemoteSession {
     this.disconnect();
     const attempt = ++this.attempt;
     this.openedAt = Date.now();
+    this.socketMs = 0;
     this.firstMs = 0;
     this.seenAt = 0;
     this.phase.set("connecting");
@@ -222,7 +225,11 @@ export class RemoteSession {
     const connection = new ScreenConnection(
       this.server,
       {
-        open: () => attempt === this.attempt && this.post([{ type: "open" }]),
+        open: () => {
+          if (attempt !== this.attempt) return;
+          this.socketMs ||= Math.max(1, Date.now() - this.openedAt);
+          this.post([{ type: "open" }]);
+        },
         signal: (signal) => attempt === this.attempt && this.post([{ type: "signal", signal }]),
         ready: () => {},
         rtt: (ms) => attempt === this.attempt && this.rtt.set(ms),

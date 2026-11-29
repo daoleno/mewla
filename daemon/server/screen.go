@@ -272,6 +272,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if session != nil {
+					summary.viewerSignal(data)
 					if err := session.HandleSignal(data); err != nil {
 						log.Printf("screen: device %s signalling: %v", device.ID, err)
 					}
@@ -294,7 +295,8 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		Scroll:     scroll,
 		Cursor:     cast.Cursor(),
 		NewEncoder: castEncoder(),
-		Signal:     func(v any) { sendJSON(v) },
+		Signal:     func(v any) { summary.signal(v); sendJSON(v) },
+		Mark:       summary.mark,
 		Stats: func(st screencast.Stats) {
 			summary.stats(st)
 			advise(struct {

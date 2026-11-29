@@ -233,6 +233,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if cast != nil {
+					summary.viewerSignal(data)
 					if err := cast.HandleSignal(data); err != nil {
 						log.Printf("display: viewer for %s: signalling: %v", worker, err)
 					}
@@ -284,7 +285,8 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 		},
 		// A Mac's agent display is captured with its cursor (the agent's own capture): the viewer draws no second arrow.
 		Cursor: runtime.GOOS == "darwin",
-		Signal: func(v any) { sendJSON(v) },
+		Signal: func(v any) { summary.signal(v); sendJSON(v) },
+		Mark:   summary.mark,
 		Stats: func(st screencast.Stats) {
 			summary.stats(st)
 			out.advise(struct {

@@ -426,6 +426,7 @@ describe("Screen: the live viewer", () => {
     await app.waitUntil(() => seen().length === 1);
     expect(seen()[0]).toMatchObject({ fps: 24, freezes: 2, freeze_ms: 1300, dropped: 3 });
     expect(seen()[0]!.first_ms).toBeGreaterThan(0);
+    expect(seen()[0]!.open_ms).toBeGreaterThan(0);
     // The next second's stats are not sent again: once in five seconds is enough for a log line.
     await app.host.send("app.viewer", { type: "stats", fps: 25, kbps: 1800, inputMs: 45, width: 1280, height: 800, freezes: 2, freezeMs: 1300, dropped: 3 });
     expect(seen()).toHaveLength(1);

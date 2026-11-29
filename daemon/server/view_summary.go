@@ -25,7 +25,17 @@ type viewSummary struct {
 	view    string
 	path    string
 	started time.Time
-	// firstVideo is when the first frame went out (zero until then).
+	// offer and answer are when the computer's offer went out and the
+	// viewer's answer came back (zero until then): with firstVideo they split
+	// the time to the first picture into the computer's start (TURN
+	// credentials, encoder, offer), the phone's (its viewer, its signature)
+	// and the link's (ICE, DTLS, the first key frame).
+	offer, answer time.Time
+	// linked and shown are when the link to the viewer came up and the first
+	// picture after it went out (screencast.Config.Mark).
+	linked, shown time.Time
+	// firstVideo is the stats tick that first carried a frame (zero until
+	// then), where the frame rate is counted from.
 	firstVideo time.Time
 	// lastVideo is when the last stats tick that carried frames ended.
 	lastVideo           time.Time
@@ -41,6 +51,7 @@ type viewSummary struct {
 // person's tap to the first picture shown, and the freezes its decoder
 // counted (WebRTC's inbound-rtp freezeCount and totalFreezesDuration).
 type viewerSeen struct {
+	OpenMs   float64 `json:"open_ms"`
 	FirstMs  float64 `json:"first_ms"`
 	FPS      float64 `json:"fps"`
 	Freezes  int     `json:"freezes"`
@@ -78,6 +89,45 @@ func (v *viewSummary) stats(st screencast.Stats) {
 	v.rttMax = max(v.rttMax, st.RTTMs)
 }
 
+// signal notes the computer's offer as it goes out (screencast.Config.Signal).
+func (v *viewSummary) signal(msg any) {
+	if sig, ok := msg.(screencast.Signal); ok && sig.Type == "rtc" && sig.SDPType == "offer" {
+		v.mu.Lock()
+		if v.offer.IsZero() {
+			v.offer = time.Now()
+		}
+		v.mu.Unlock()
+	}
+}
+
+// mark takes screencast.Config.Mark's moments.
+func (v *viewSummary) mark(name string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	switch {
+	case name == "connected" && v.linked.IsZero():
+		v.linked = time.Now()
+	case name == "first_frame" && v.shown.IsZero():
+		v.shown = time.Now()
+	}
+}
+
+// viewerSignal notes the viewer's answer as it comes in.
+func (v *viewSummary) viewerSignal(data []byte) {
+	var msg struct {
+		Type    string `json:"type"`
+		SDPType string `json:"sdp_type"`
+	}
+	if json.Unmarshal(data, &msg) != nil || msg.Type != "rtc" || msg.SDPType != "answer" {
+		return
+	}
+	v.mu.Lock()
+	if v.answer.IsZero() {
+		v.answer = time.Now()
+	}
+	v.mu.Unlock()
+}
+
 // seenMessage takes the phone's {"type":"seen",…}; a malformed one is ignored.
 func (v *viewSummary) seenMessage(data []byte) {
 	var msg viewerSeen
@@ -90,6 +140,9 @@ func (v *viewSummary) seenMessage(data []byte) {
 	if msg.FirstMs <= 0 {
 		msg.FirstMs = v.seen.FirstMs
 	}
+	if msg.OpenMs <= 0 {
+		msg.OpenMs = v.seen.OpenMs
+	}
 	v.seen = msg
 }
 
@@ -100,20 +153,27 @@ func (v *viewSummary) line(end string) string {
 	lasted := time.Since(v.started)
 	var b strings.Builder
 	fmt.Fprintf(&b, "screen: view ended device=%s view=%s via=%s route=%s for=%s", v.device, v.view, orDash(v.path), orDash(v.route), lasted.Round(time.Second))
-	if v.firstVideo.IsZero() {
-		b.WriteString(" first_video=none")
-	} else {
-		fmt.Fprintf(&b, " first_video=%s", v.firstVideo.Sub(v.started).Round(10*time.Millisecond))
+	at := func(t time.Time) string {
+		if t.IsZero() {
+			return "none"
+		}
+		return t.Sub(v.started).Round(10 * time.Millisecond).String()
+	}
+	fmt.Fprintf(&b, " offer=%s answer=%s connected=%s first_frame=%s", at(v.offer), at(v.answer), at(v.linked), at(v.shown))
+	if !v.firstVideo.IsZero() {
 		// The rate while the picture went out: from the first frame to the last tick that carried one.
 		span := v.lastVideo.Sub(v.firstVideo).Seconds() + 1
 		fmt.Fprintf(&b, " fps=%.1f kbps=%d", float64(v.frames)/span, int(float64(v.bytes)*8/1000/span))
 	}
 	fmt.Fprintf(&b, " key_frames=%d encoder=%s size=%dx%d rtt_max=%.0fms", v.keys, orDash(v.encoder), v.width, v.height, v.rttMax)
-	if v.seen.FirstMs > 0 {
-		fmt.Fprintf(&b, " phone_first=%s", (time.Duration(v.seen.FirstMs) * time.Millisecond).Round(10*time.Millisecond))
-	} else {
-		b.WriteString(" phone_first=none")
+	// The phone's clock: from its tap to its socket open, and to the first picture it showed.
+	phone := func(ms float64) string {
+		if ms <= 0 {
+			return "none"
+		}
+		return (time.Duration(ms) * time.Millisecond).Round(10 * time.Millisecond).String()
 	}
+	fmt.Fprintf(&b, " phone_open=%s phone_first=%s", phone(v.seen.OpenMs), phone(v.seen.FirstMs))
 	fmt.Fprintf(&b, " phone_fps=%.1f freezes=%d freeze_time=%.1fs dropped=%d end=%s", v.seen.FPS, v.seen.Freezes, v.seen.FreezeMs/1000, v.seen.Dropped, end)
 	return b.String()
 }
