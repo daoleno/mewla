@@ -37,6 +37,7 @@ type Store struct {
 	problems  map[string]*Problem
 	index     placeIndex
 	dirtyMeta bool
+	written   atomicfile.Memo
 
 	byID        map[string]int // signal ID -> position in signals
 	annotations map[string]Annotation
@@ -140,12 +141,16 @@ func readJSON(path string, out any) error {
 	return nil
 }
 
-func writeJSON(path string, value any) error {
+// writeJSON saves value to path, leaving the file alone when it already holds
+// exactly this content: cursors, the place index and the like are saved after
+// every pass, and most passes change none of them.
+func (s *Store) writeJSON(path string, value any) error {
 	raw, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(path, append(raw, '\n'), 0o600)
+	_, err = s.written.Write(path, append(raw, '\n'), 0o600)
+	return err
 }
 
 func (s *Store) loadSignals() error {
@@ -190,7 +195,7 @@ func (s *Store) SetEnabled(enabled bool) (Config, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.config.Enabled = enabled
-	return s.config, writeJSON(filepath.Join(s.dir, configFile), s.config)
+	return s.config, s.writeJSON(filepath.Join(s.dir, configFile), s.config)
 }
 
 // ProjectForCWD returns the project that owns cwd, inferring and recording
@@ -445,7 +450,7 @@ func (s *Store) SetCursor(key string, value any) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cursors[key] = raw
-	return writeJSON(filepath.Join(s.dir, cursorsFile), s.cursors)
+	return s.writeJSON(filepath.Join(s.dir, cursorsFile), s.cursors)
 }
 
 // DeleteCursor forgets a cursor so its source is read again from the start.
@@ -453,7 +458,7 @@ func (s *Store) DeleteCursor(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.cursors, key)
-	return writeJSON(filepath.Join(s.dir, cursorsFile), s.cursors)
+	return s.writeJSON(filepath.Join(s.dir, cursorsFile), s.cursors)
 }
 
 // Place records where a turn, Session or Work ran.
@@ -611,10 +616,10 @@ func (s *Store) flushMetaLocked() error {
 		list = append(list, project)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
-	if err := writeJSON(filepath.Join(s.dir, projectsFile), list); err != nil {
+	if err := s.writeJSON(filepath.Join(s.dir, projectsFile), list); err != nil {
 		return err
 	}
-	if err := writeJSON(filepath.Join(s.dir, indexFile), s.index); err != nil {
+	if err := s.writeJSON(filepath.Join(s.dir, indexFile), s.index); err != nil {
 		return err
 	}
 	s.dirtyMeta = false

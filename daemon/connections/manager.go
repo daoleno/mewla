@@ -66,6 +66,7 @@ func (r *record) detached() record {
 }
 
 type Manager struct {
+	saved           atomicfile.Memo
 	snapshots       *connectionSnapshots
 	cloudInfo       map[string]*CLIInfo
 	transient       bool
@@ -279,7 +280,9 @@ func (m *Manager) save() error {
 	if err = os.MkdirAll(filepath.Dir(m.path), 0700); err != nil {
 		return err
 	}
-	if err := atomicfile.Write(m.path, raw, 0o600); err != nil {
+	// Most saves record nothing new (a status check that found the same
+	// answer): the 1 MiB catalog is not rewritten for those.
+	if _, err := m.saved.Write(m.path, raw, 0o600); err != nil {
 		return errors.New("plugin catalog could not be saved")
 	}
 	// Remote MCP invocations also save outside Handle's ordinary dispatch path.

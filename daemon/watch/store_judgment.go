@@ -110,7 +110,7 @@ func (s *Store) Annotate(changes map[string]Annotation) error {
 		s.annotations[id] = current
 		s.applyAnnotationLocked(id, current)
 	}
-	return writeJSON(filepath.Join(s.dir, annotationsFile), s.annotations)
+	return s.writeJSON(filepath.Join(s.dir, annotationsFile), s.annotations)
 }
 
 // Unjudged returns the signals judgment has not seen, oldest first.
@@ -284,7 +284,7 @@ func (s *Store) saveProblemsLocked() error {
 		list = append(list, problem)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
-	return writeJSON(filepath.Join(s.dir, problemsFile), list)
+	return s.writeJSON(filepath.Join(s.dir, problemsFile), list)
 }
 
 // LabelProblem records the user's verdict. real confirms the problem, not

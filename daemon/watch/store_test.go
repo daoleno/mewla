@@ -1,6 +1,8 @@
 package watch
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -30,5 +32,61 @@ func TestCloneProjectSharesNothingWithTheOriginal(t *testing.T) {
 	}
 	if empty := cloneProject(Project{ID: "q"}); empty.Remotes != nil || empty.GitHub != nil || empty.Linear != nil {
 		t.Fatalf("an empty project grew fields: %+v", empty)
+	}
+}
+
+// A pass that changes no cursor, project or place must not rewrite those
+// files: the cursors and the place index are about 2.5 MB together, and
+// rewriting them every pass was a third of the daemon's disk writes.
+func TestFlushAndCursorsLeaveUnchangedFilesAlone(t *testing.T) {
+	store, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetCursor("human:a", map[string]int{"offset": 10}); err != nil {
+		t.Fatal(err)
+	}
+	store.Place("turn", "t1", "/work/a")
+	if err := store.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{cursorsFile, indexFile, projectsFile}
+	before := map[string]os.FileInfo{}
+	for _, name := range files {
+		info, err := os.Stat(filepath.Join(store.dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = info
+	}
+	for i := 0; i < 3; i++ {
+		if err := store.SetCursor("human:a", map[string]int{"offset": 10}); err != nil {
+			t.Fatal(err)
+		}
+		store.mu.Lock()
+		store.dirtyMeta = true
+		store.mu.Unlock()
+		if err := store.Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range files {
+		info, err := os.Stat(filepath.Join(store.dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !os.SameFile(before[name], info) {
+			t.Errorf("%s was written again with the same content", name)
+		}
+	}
+	if err := store.SetCursor("human:a", map[string]int{"offset": 11}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(store.dir, cursorsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(before[cursorsFile], info) {
+		t.Error("a moved cursor was not written")
 	}
 }

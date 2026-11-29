@@ -188,7 +188,7 @@ func (n *notifier) seed() {
 }
 
 func (n *notifier) saveLocked() error {
-	return writeJSON(filepath.Join(n.store.dir, notifyFile), n.state)
+	return n.store.writeJSON(filepath.Join(n.store.dir, notifyFile), n.state)
 }
 
 // persistLocked saves after a change whose caller has no error to return. A
