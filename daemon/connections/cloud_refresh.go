@@ -20,6 +20,11 @@ type connectionSnapshots struct {
 	wg      sync.WaitGroup
 	slots   chan struct{}
 	changed func(Response)
+	// pushed is the list as last pushed to the apps (JSON): a refresh that
+	// changed nothing pushes nothing. Every cloud check ended in a push of
+	// the whole list (about 95 KB) to every connected app, some four per
+	// phone connection on the owner's computer (11-29 log).
+	pushed []byte
 }
 
 func newConnectionSnapshots() *connectionSnapshots {
@@ -72,12 +77,17 @@ func (m *Manager) cachedList() Response {
 	return response
 }
 func (m *Manager) pushConnections() {
+	response := m.cachedList()
+	data, err := json.Marshal(response)
 	m.snapshots.mu.Lock()
 	notify := m.snapshots.changed
-	m.snapshots.mu.Unlock()
-	if notify != nil {
-		notify(m.cachedList())
+	if notify == nil || err == nil && bytes.Equal(data, m.snapshots.pushed) {
+		m.snapshots.mu.Unlock()
+		return
 	}
+	m.snapshots.pushed = data
+	m.snapshots.mu.Unlock()
+	notify(response)
 }
 func cloneRecord(r *record) *record {
 	data, _ := json.Marshal(r)

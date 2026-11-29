@@ -187,3 +187,26 @@ func TestCloudRefreshConcurrencyIsBounded(t *testing.T) {
 		t.Fatal("discovered rows not retained")
 	}
 }
+
+// A refresh that changed nothing pushes nothing: the whole list went to every connected app after every cloud check.
+func TestPushConnectionsOnlyWhenTheListChanged(t *testing.T) {
+	m := testManager(t, nil)
+	pushes := 0
+	m.SetChanged(func(Response) { pushes++ })
+	m.pushConnections()
+	m.pushConnections()
+	if pushes != 1 {
+		t.Fatalf("two pushes of the same list reached the apps %d times, want 1", pushes)
+	}
+	m.snapshots.mu.Lock()
+	m.snapshots.active["aws"] = true
+	m.snapshots.mu.Unlock()
+	m.mu.Lock()
+	m.records["a"] = &record{Account: Account{ID: "a", Integration: "aws", Name: "AWS"}}
+	m.cacheListLocked()
+	m.mu.Unlock()
+	m.pushConnections()
+	if pushes != 2 {
+		t.Fatalf("a changed list was not pushed (%d pushes)", pushes)
+	}
+}
