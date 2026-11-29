@@ -181,7 +181,7 @@ describe("Transport", () => {
     });
   });
 
-  test("the next connection tells the computer how the last one ended, on which path and for how long it was down", async () => {
+  test("the next connection tells the computer how the last one ended, on which path, for how long it was down and where the time back went", async () => {
     const { transport, socket } = await connected();
     await wait(5);
     socket.close(1006, "network lost");
@@ -191,7 +191,7 @@ describe("Transport", () => {
     sockets[2].open();
     const report = sockets[2].sent.map((text) => JSON.parse(text)).find((frame) => frame.type === "client_diagnostic");
     expect(report?.name).toBe("link_drop");
-    expect(report?.body).toMatch(/^why=network_lost path=address age=\d+\.\ds down=\d+\.\ds attempts=1 last=still_down away=false network_changes=0$/);
+    expect(report?.body).toMatch(/^why=network_lost path=address age=\d+\.\ds down=\d+\.\ds attempts=1 last=still_down away=false network_changes=0 new_path=address resolve=\d+ms socket=\d+ms proof=\d+ms$/);
     // Once: the connection after it has nothing to report until one ends again.
     sockets[2].close(1000, "");
     await socketsReach(4);
@@ -218,7 +218,7 @@ describe("Transport", () => {
     sockets[2].open();
     const report = sockets[2].sent.map((text) => JSON.parse(text)).find((frame) => frame.type === "client_diagnostic");
     expect(report?.body).toMatch(
-      /^why=error path=address age=\d+\.\ds down=\d+\.\ds attempts=1 last=error away=true network_changes=0 away_for=0\.[1-9]s error=WebSocket_connection_ended_without_a_close_frame last_error=IO_error:_Connection_refused_\(os_error_111\)$/,
+      /^why=error path=address age=\d+\.\ds down=\d+\.\ds attempts=1 last=error away=true network_changes=0 away_for=0\.[1-9]s since_back=0\.\ds new_path=address resolve=\d+ms socket=\d+ms proof=\d+ms error=WebSocket_connection_ended_without_a_close_frame last_error=IO_error:_Connection_refused_\(os_error_111\)$/,
     );
     transport.close();
   });

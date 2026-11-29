@@ -181,6 +181,13 @@ export class Transport {
     /** The error text of the last attempt that failed after it, if one did. */
     lastError: string;
   } | null = null;
+  /**
+   * When the attempt in flight began, had its URL (the path chosen: a tunnel measured or reused) and had its socket open,
+   * for the drop report: which stage the time back to a connection went to.
+   */
+  private stages = { start: 0, resolved: 0, socket: 0 };
+  /** When the app last came back in front (`setAway(false)`); 0 before. */
+  private backAt = 0;
   /** Until when an announced message may keep the socket quiet (`frame_coming`); 0 with none on its way. */
   private comingUntil = 0;
   private nextId = 0;
@@ -351,6 +358,7 @@ export class Transport {
     this.away = away;
     this.awaySince = away ? Date.now() : 0;
     if (away) return this.abandonMove("away");
+    this.backAt = Date.now();
     this.scheduleMoveCheck();
     this.heldBytes = 0;
     if (this.behind) {
@@ -438,6 +446,7 @@ export class Transport {
     // A host call or socket event that never lands (the app was frozen under it) must not hold "connecting" for good.
     this.attemptTimer = setTimeout(() => this.giveUp(attempt), transportTiming.connectLimitMs);
     this.state = "connecting";
+    this.stages = { start: Date.now(), resolved: 0, socket: 0 };
     const nonceHex = newChallenge();
     let ready: Promise<[string, string, boolean]>;
     try {
@@ -456,6 +465,7 @@ export class Transport {
     try {
       const [authorization, url, proves] = await ready;
       if (attempt !== this.attempt) return;
+      this.stages.resolved = Date.now();
       this.proof = { attempt, nonceHex, url, gate: proves ? [] : null, passed: false };
       socket = platform().openSocket(url, [authSubprotocol(authorization), ...frameSubprotocols()]);
     } catch (error) {
@@ -469,6 +479,7 @@ export class Transport {
     this.attemptTimer = setTimeout(() => this.giveUp(attempt), transportTiming.connectLimitMs);
     socket.onopen = () => {
       if (attempt !== this.attempt) return socket.close();
+      this.stages.socket = Date.now();
       // Held to its proof: connected only once the first frame proves it (`passGate`), within the attempt's time; once
       // only, should the proof have come first.
       if ((this.proof?.attempt === attempt && this.proof.gate) || (this.socket === socket && this.state === "connected")) return;
@@ -733,6 +744,14 @@ export class Transport {
     if (!lost) return;
     const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
     const word = (text: string, max = 60) => text.replace(/\s+/g, "_").slice(0, max) || "-";
+    const now = Date.now();
+    const { start, resolved, socket } = this.stages;
+    // The attempt that connected, by stage: choosing the path and signing (a tunnel measured afresh takes longest),
+    // the socket's own handshake, then the computer's proof; and, lost while away, the time since the app came back.
+    const stages = start && resolved && socket
+      ? [`new_path=${this.openedPath}`, `resolve=${resolved - start}ms`, `socket=${socket - resolved}ms`, `proof=${now - socket}ms`]
+      : [`new_path=${this.openedPath}`];
+    const back = lost.away && this.backAt >= lost.at - lost.awayMs ? [`since_back=${seconds(now - this.backAt)}`] : [];
     try {
       this.sendQuietly({
         type: "client_diagnostic",
@@ -748,6 +767,8 @@ export class Transport {
           `away=${lost.away}`,
           `network_changes=${lost.network}`,
           ...(lost.away ? [`away_for=${seconds(lost.awayMs)}`] : []),
+          ...back,
+          ...stages,
           ...(lost.error ? [`error=${word(lost.error, 120)}`] : []),
           ...(lost.lastError ? [`last_error=${word(lost.lastError, 120)}`] : []),
         ].join(" "),
