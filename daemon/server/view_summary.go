@@ -46,7 +46,7 @@ type viewSummary struct {
 	lastVideo           time.Time
 	frames, keys, bytes int
 	encoder, route      string
-	pair, theirPair     string
+	pair                string
 	width, height       int
 	rttMax              float64
 	seen                viewerSeen
@@ -63,6 +63,9 @@ type viewerSeen struct {
 	Freezes  int     `json:"freezes"`
 	FreezeMs float64 `json:"freeze_ms"`
 	Dropped  int     `json:"dropped"`
+	// Pair is the pair the phone sends over, by its candidates' kinds
+	// ("srflx/public>relay"): the phone's end, then the computer's.
+	Pair string `json:"pair"`
 }
 
 func newViewSummary(device, view, path string) *viewSummary {
@@ -91,9 +94,6 @@ func (v *viewSummary) stats(st screencast.Stats) {
 	}
 	if st.Pair != "" {
 		v.pair = st.Pair
-	}
-	if st.TheirPair != "" {
-		v.theirPair = st.TheirPair
 	}
 	if st.Width > 0 {
 		v.width, v.height = st.Width, st.Height
@@ -159,6 +159,9 @@ func (v *viewSummary) seenMessage(data []byte) {
 	if msg.OpenMs <= 0 {
 		msg.OpenMs = v.seen.OpenMs
 	}
+	if !kindsOnly(msg.Pair) {
+		msg.Pair = v.seen.Pair
+	}
 	v.seen = msg
 }
 
@@ -176,7 +179,7 @@ func (v *viewSummary) line(end string) string {
 		return t.Sub(v.started).Round(10 * time.Millisecond).String()
 	}
 	fmt.Fprintf(&b, " offer=%s answer=%s ice=%s connected=%s first_frame=%s", at(v.offer), at(v.answer), at(v.ice), at(v.linked), at(v.shown))
-	fmt.Fprintf(&b, " pair=%s moves=%d their_pair=%s", strings.ReplaceAll(orDash(v.pair), " ", ","), max(v.pairs-1, 0), orDash(v.theirPair))
+	fmt.Fprintf(&b, " pair=%s moves=%d phone_pair=%s", strings.ReplaceAll(orDash(v.pair), " ", ","), max(v.pairs-1, 0), orDash(v.seen.Pair))
 	if !v.firstVideo.IsZero() {
 		// The rate while the picture went out: from the first frame to the last tick that carried one.
 		span := v.lastVideo.Sub(v.firstVideo).Seconds() + 1
@@ -198,6 +201,20 @@ func (v *viewSummary) line(end string) string {
 // iceLine is the log line of how the view's path came about (screencast.Session.Trace).
 func (v *viewSummary) iceLine(trace string) string {
 	return fmt.Sprintf("screen: view ice device=%s view=%s %s", v.device, v.view, trace)
+}
+
+// kindsOnly reports whether a pair name from the phone holds candidate kinds
+// only (letters, "/" and ">"): anything else, an address above all, is not logged.
+func kindsOnly(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r == '/' || r == '>') {
+			return false
+		}
+	}
+	return true
 }
 
 func orDash(s string) string {

@@ -624,7 +624,7 @@ At the computer, Mewla's log has one line per view, of the screen or of an
 agent's display (`screen: view ended …`). It says how long the view lasted and
 how the viewer arrived. It gives the route, the kind of path the picture took
 (`pair=`), how often it moved to a better one (`moves=`) and the path the phone
-sends over (`their_pair=`). It gives how soon the first picture went out, and
+sends over, as the phone reports it (`phone_pair=`). It gives how soon the first picture went out, and
 how soon the phone showed it after your tap. It gives the frame rate, the
 bandwidth, the key frames and the encoder. It counts the freezes and dropped
 frames the phone's decoder saw, and says why the view ended. A second line
@@ -635,7 +635,11 @@ numbers and kinds of path only, never an address.
 The picture takes the first path that works and keeps looking for a better
 one. A phone on the computer's own Wi-Fi with a VPN app on (or a computer with
 one) may first get the picture through the VPN's far route or through Mewla
-Relay; when the Wi-Fi path works, the view moves to it without a break.
+Relay; when the Wi-Fi path works, the view moves to it without a break. A
+direct path that turns out slow or lossy (a VPN that sends the phone's traffic
+far away, with the Wi-Fi path closed to the picture) is left for Mewla Relay
+once the relay is clearly faster, also without a break, and the view does not
+go back to it.
 
 If the page that draws the picture can't open on your phone, Screen says so
 within a few seconds instead of waiting: "This build of Mewla can't open web

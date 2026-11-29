@@ -98,10 +98,7 @@ type Stats struct {
 	Transport string `json:"transport"`
 	Route     string `json:"route,omitempty"`
 	// Pair names the pair the picture goes over: its candidates' kinds (pairName).
-	Pair string `json:"pair,omitempty"`
-	// TheirPair names the pair the viewer sends over (its packets came in on
-	// it last): this end's kind, then the viewer's ("host/near>prflx/near").
-	TheirPair string  `json:"their_pair,omitempty"`
+	Pair      string  `json:"pair,omitempty"`
 	Encoder   string  `json:"encoder,omitempty"`
 	Updates   int     `json:"updates"`
 	Video     int     `json:"video"`
@@ -172,9 +169,11 @@ type Session struct {
 	// linked: the link to the viewer has been up (Config.Mark "connected").
 	linked bool
 	// pair names the pair the picture goes over (pairName), for Stats.
-	pair      string
-	theirPair string
-	trace     *pathTrace
+	pair    string
+	trace   *pathTrace
+	chooser *pathChooser
+	// retired are the far ends retired this view (retire.go): one at most.
+	retired *retiredEnds
 
 	// kick asks for a picture now (the viewer connected and needs a key frame).
 	kick chan struct{}
@@ -310,14 +309,22 @@ func (s *Session) setup() error {
 	se.SetPrflxAcceptanceMinWait(100 * time.Millisecond)
 	se.SetRelayAcceptanceMinWait(600 * time.Millisecond)
 	// Take the first path that works and keep looking for a better one (paths.go).
-	if err := pathSettings(&se); err != nil {
+	s.retired = &retiredEnds{}
+	s.chooser = &pathChooser{event: s.trace.event, retired: s.retired}
+	if err := pathSettings(&se, s.chooser); err != nil {
 		return err
 	}
 	if s.cfg.dialTURN != nil {
 		se.SetICEProxyDialer(s.cfg.dialTURN)
 	}
+	// The system's network (or a test's), with retired ends' checks dropped (retire.go).
+	netw, err := newRetiringNet(s.cfg.net, s.retired)
+	if err != nil {
+		return err
+	}
+	se.SetNet(netw)
 	if s.cfg.net != nil {
-		se.SetNet(s.cfg.net)
+		// A test's virtual network: its own addresses, no filters.
 	} else if s.cfg.LoopbackOnly {
 		se.SetIncludeLoopbackCandidate(true)
 		se.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
@@ -379,6 +386,7 @@ func (s *Session) setup() error {
 	// The pair the picture goes over, as ICE takes it and moves it (renomination).
 	pc.SCTP().Transport().ICETransport().OnSelectedCandidatePairChange(func(p *webrtc.ICECandidatePair) {
 		name := pairName(p.Local, p.Remote)
+		s.chooser.selected(p)
 		s.mu.Lock()
 		s.pair = name
 		s.mu.Unlock()
@@ -841,7 +849,6 @@ func (s *Session) run() {
 				out.Route, out.RTTMs = route, rtt
 				s.mu.Lock()
 				out.Pair = s.pair
-				out.TheirPair = s.theirPair
 				s.mu.Unlock()
 				s.cfg.Stats(out)
 			}
@@ -915,33 +922,14 @@ func (s *Session) route() (string, float64) {
 		return ok && st.IP == c.Address && st.Port == int32(c.Port)
 	}
 	var rtt float64
-	// The pair the viewer sends over: the one its packets (RTCP, input) came in on last. Renomination
-	// moves this end's pair; the viewer moves its own only if it follows (a browser prunes a pair it
-	// ranks below the one it took).
-	var theirs string
-	var latest webrtc.StatsTimestamp
 	for _, v := range stats {
 		p, ok := v.(webrtc.ICECandidatePairStats)
-		if !ok {
-			continue
-		}
-		if p.CurrentRoundTripTime > 0 && at(p.LocalCandidateID, pair.Local) && at(p.RemoteCandidateID, pair.Remote) {
+		if ok && p.CurrentRoundTripTime > 0 && at(p.LocalCandidateID, pair.Local) && at(p.RemoteCandidateID, pair.Remote) {
 			rtt = p.CurrentRoundTripTime * 1000
-		}
-		if p.PacketsReceived > 0 && p.LastPacketReceivedTimestamp > latest {
-			latest = p.LastPacketReceivedTimestamp
-			theirs = statsKind(stats, p.LocalCandidateID) + ">" + statsKind(stats, p.RemoteCandidateID)
+			s.chooser.measured(p.CurrentRoundTripTime, p.RequestsSent, p.ResponsesReceived)
 		}
 	}
-	if theirs != "" {
-		s.mu.Lock()
-		moved := theirs != s.theirPair
-		s.theirPair = theirs
-		s.mu.Unlock()
-		if moved {
-			s.trace.event("theirs_on:" + theirs)
-		}
-	}
+	s.retireIfDear(stats, pair)
 	return route, rtt
 }
 

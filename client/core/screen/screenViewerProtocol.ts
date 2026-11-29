@@ -62,6 +62,8 @@ export type ScreenViewerMessage =
       freezes?: number;
       freezeMs?: number;
       dropped?: number;
+      /** The pair the phone sends over, by its candidates' kinds ("srflx/public>relay"; absent from an older viewer). */
+      pair?: string;
     };
 
 const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "stats", "size"]);

@@ -169,21 +169,26 @@ export function createVideoPicture(doc, handlers) {
     sendReliable(out);
   }
 
-  // What arrived in the last call, for the bandwidth line, and the decoder's own count of the picture's freezes and
-  // dropped frames since the view opened (for the computer's one log line per view).
+  // What arrived in the last call, for the bandwidth line, the decoder's own count of the picture's freezes and
+  // dropped frames since the view opened, and the pair this end sends over by its candidates' kinds (never an
+  // address): for the computer's one log line per view.
   let lastBytes = 0;
-  const quality = { freezes: 0, freezeMs: 0, dropped: 0 };
+  const quality = { freezes: 0, freezeMs: 0, dropped: 0, pair: "" };
   async function received() {
     let bytes = 0;
     try {
       const report = await pc.getStats();
+      let selected = "";
       report.forEach((s) => {
+        if (s.type === "transport" && s.selectedCandidatePairId) selected = s.selectedCandidatePairId;
         if (s.type !== "inbound-rtp" || s.kind !== "video") return;
         bytes = s.bytesReceived || 0;
         quality.freezes = s.freezeCount || 0;
         quality.freezeMs = Math.round((s.totalFreezesDuration || 0) * 1000);
         quality.dropped = s.framesDropped || 0;
       });
+      const pair = selected && report.get(selected);
+      if (pair) quality.pair = `${candidateKind(report.get(pair.localCandidateId))}>${candidateKind(report.get(pair.remoteCandidateId))}`;
     } catch {}
     const delta = Math.max(0, bytes - lastBytes);
     lastBytes = bytes;
@@ -209,4 +214,27 @@ export function createVideoPicture(doc, handlers) {
       video.remove();
     },
   };
+}
+
+// A candidate's kind as the computer's log names it: its type and where its address is ("host/near", "srflx/public",
+// "relay"; "/unknown" when the browser hides the address).
+export function candidateKind(candidate) {
+  if (!candidate) return "unknown";
+  const type = candidate.candidateType || "unknown";
+  if (type === "relay") return "relay";
+  return `${type}/${addressClass(candidate.address || candidate.ip || "")}`;
+}
+
+function addressClass(address) {
+  const a = String(address).toLowerCase();
+  if (!a) return "unknown";
+  if (a.endsWith(".local")) return "near";
+  const v4 = a.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+  if (v4) {
+    const [x, y] = [Number(v4[1]), Number(v4[2])];
+    if (x === 10 || x === 127 || (x === 172 && y >= 16 && y < 32) || (x === 192 && y === 168) || (x === 169 && y === 254) || (x === 100 && y >= 64 && y < 128)) return "near";
+    return "public";
+  }
+  if (a === "::1" || a.startsWith("fe80:") || a.startsWith("fc") || a.startsWith("fd")) return "near";
+  return "public";
 }

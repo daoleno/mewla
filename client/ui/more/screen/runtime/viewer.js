@@ -522,6 +522,7 @@ export function mountScreenViewer(container, post) {
       freezes: video.quality.freezes,
       freezeMs: video.quality.freezeMs,
       dropped: video.quality.dropped,
+      pair: video.quality.pair,
     });
     stats.updates = 0;
     stats.bytes = 0;

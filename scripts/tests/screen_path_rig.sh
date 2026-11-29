@@ -58,14 +58,38 @@ if [ "${1:-}" = inner ]; then
       ns "$NC" nft flush chain ip nat post
       ns "$NC" nft add rule ip nat post oifname nc-out ip daddr 1.2.3.4 udp dport 3478 snat to 7.7.7.2
       ns "$NC" nft add rule ip nat post oifname nc-out snat to 7.7.7.9 ;;
+    owner)
+      # The owner's 11-30: the phone's exit (a VPN's) is a 1:1 NAT that takes unsolicited packets, and the computer
+      # gets no server-reflexive address (its STUN check is lost, as behind mihomo's fake-IP DNS); its TURN works.
+      ns "$NP" nft flush chain ip nat post
+      ns "$NP" nft add rule ip nat post oifname np-out snat to 8.8.8.2
+      ns "$NP" nft add chain ip nat pre '{ type nat hook prerouting priority -100; }'
+      ns "$NP" nft add rule ip nat pre iifname np-out ip daddr 8.8.8.2 dnat to 10.0.2.2
+      ns "$NC" nft add table inet stun
+      ns "$NC" nft add chain inet stun forward_in '{ type filter hook forward priority 0; }'
+      ns "$NC" nft add rule inet stun forward_in iifname nc-in udp dport 3478 @th,64,16 0x0001 drop ;;
     *) echo "unknown PATHRIG_SHAPE" >&2; exit 2 ;;
   esac
   echo "shape ${PATHRIG_SHAPE:-nat}" >> "$out/rig.log"
   # Far: each crossing of the internet, each way.
   tc qdisc add dev r-nc root netem delay "${oneway}ms"
   tc qdisc add dev r-np root netem delay "${oneway}ms"
-  ns "$NC" tc qdisc add dev nc-out root netem delay "${oneway}ms"
-  ns "$NP" tc qdisc add dev np-out root netem delay "${oneway}ms"
+  if [ -n "${PATHRIG_FAR_EXTRA_MS:-}" ]; then
+    # The phone's exit is far from the computer (a VPN's): what goes straight between the two homes takes
+    # PATHRIG_FAR_EXTRA_MS more each way, toward the phone at most PATHRIG_FAR_KBIT behind a 1 s queue; what goes
+    # through the relay does not (the owner's 11-30 view: direct 1.7 s and 1 fps, the relay's pairs 0.6-0.8 s).
+    for side in "$NC nc-out 8.8.8.0/24 ${PATHRIG_FAR_KBIT:-600}kbit" "$NP np-out 7.7.7.0/24 100mbit"; do
+      set -- $side
+      ns "$1" tc qdisc add dev "$2" root handle 1: prio bands 3 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+      ns "$1" tc qdisc add dev "$2" parent 1:1 handle 10: netem delay "${oneway}ms" limit 10000
+      ns "$1" tc qdisc add dev "$2" parent 1:2 handle 20: tbf rate "$4" burst 16kb latency 1000ms
+      ns "$1" tc qdisc add dev "$2" parent 20:1 handle 21: netem delay "$((oneway + PATHRIG_FAR_EXTRA_MS))ms" loss "${PATHRIG_FAR_LOSS:-0}%" limit 10000
+      ns "$1" tc filter add dev "$2" parent 1: protocol ip prio 1 u32 match ip dst "$3" flowid 1:2
+    done
+  else
+    ns "$NC" tc qdisc add dev nc-out root netem delay "${oneway}ms"
+    ns "$NP" tc qdisc add dev np-out root netem delay "${oneway}ms"
+  fi
   # The LAN carries the page (TCP) at once, and the picture's path (UDP) only from LAN_AT.
   for pid in "$C" "$P"; do
     ns "$pid" nft add table inet lan

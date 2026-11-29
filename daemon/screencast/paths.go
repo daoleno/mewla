@@ -1,11 +1,16 @@
 package screencast
 
 import (
+	"fmt"
 	"net"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/daoleno/mewla/daemon/clientaddr"
+	"github.com/pion/ice/v4"
+	"github.com/pion/stun/v4"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -36,7 +41,23 @@ import (
 //     not 1.4 s);
 //   - no candidates on a proxy's TUN address (198.18.0.0/15, what mihomo,
 //     Clash and sing-box give their TUN): a pair through it is the proxy's
-//     far route by design.
+//     far route by design;
+//   - pathChooser: a pair the viewer is checking on (it uses it, or keeps it
+//     ready) that costs under half the pair the picture goes over (pathCost:
+//     the round trip, made dearer by lost checks), or that is on the LAN
+//     when the picture is not, takes the picture at once, the old pair still
+//     there until it does.
+//
+// Why pathChooser. Pion's renomination ranks pairs by their candidates' types
+// before their round trips: on the owner's home Wi-Fi with a VPN app (11-30,
+// the LAN closed to the phone's web view), a direct pair to the VPN's exit
+// at 1.7 s and 1 fps outranked every relay pair at 0.6-0.8 s, for the whole
+// view (and at 00:41 a direct pair at 0.9 s that lost 15 % of its checks held
+// a view at 0.5 fps: the loss, more than the round trip, starved it). Pion takes no other ranking and has no call to move the view; its
+// binding request hook (SetICEBindingRequestHandler: "custom CandidatePair
+// switching logic") is how an application moves it, on a check that came in
+// over the better pair. The viewer is on that pair already or follows the
+// picture there (a browser prefers the pair its data last came in on).
 
 // maxChecks is how many checks a pair gets before it is given up: at Pion's
 // 200 ms check interval, about 10 s (Pion's own 7 give a pair 1.4 s). After
@@ -48,8 +69,11 @@ import (
 const maxChecks = 50
 
 // pathSettings sets how the session's ICE agent chooses and keeps a path.
-func pathSettings(se *webrtc.SettingEngine) error {
+func pathSettings(se *webrtc.SettingEngine, choose *pathChooser) error {
 	se.SetICEMaxBindingRequests(maxChecks)
+	se.SetICEBindingRequestHandler(func(_ *stun.Message, local, remote ice.Candidate, pair *ice.CandidatePair) bool {
+		return choose.better(local, remote, pair)
+	})
 	// Renominations count from 2: the first nomination (USE-CANDIDATE alone)
 	// counts as 1 to a Chrome viewer, which follows only a higher number
 	// (Pion's own counter starts at 1, which Chrome would ignore).
@@ -122,4 +146,165 @@ func pairName(local, remote *webrtc.ICECandidate) string {
 		family = "v6"
 	}
 	return local.Typ.String() + "/" + remote.Typ.String() + " " + class(local) + "/" + class(remote) + " " + family
+}
+
+// pathChooser moves the picture to a better pair the viewer is checking on
+// (see "Why pathChooser" above). Its state is the pair the picture goes over,
+// from Pion's selected-pair callback and the session's stats.
+type pathChooser struct {
+	mu sync.Mutex
+	// local and remote are the selected pair's ends ("address:port"), empty
+	// until ICE took its first pair; near: both are near addresses.
+	local, remote string
+	near          bool
+	// direct: neither end of the selected pair is a relay.
+	direct bool
+	// cost is the selected pair's pathCost (0: not measured yet).
+	cost float64
+	// moved: the picture moved once for its cost already.
+	moved bool
+	// retired: far ends the picture must not move back to (retire.go).
+	retired *retiredEnds
+	event   func(string)
+}
+
+// selected takes the pair Pion moved the picture to.
+func (c *pathChooser) selected(p *webrtc.ICECandidatePair) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	local := end(p.Local.Address, int(p.Local.Port))
+	remote := end(p.Remote.Address, int(p.Remote.Port))
+	if local != c.local || remote != c.remote {
+		c.cost = 0 // the new pair's own cost comes with the next stats
+	}
+	c.local, c.remote = local, remote
+	c.direct = p.Local.Typ != webrtc.ICECandidateTypeRelay && p.Remote.Typ != webrtc.ICECandidateTypeRelay
+	c.near = p.Local.Typ != webrtc.ICECandidateTypeRelay && p.Remote.Typ != webrtc.ICECandidateTypeRelay &&
+		addressPath(p.Local.Address) == pathNear && addressPath(p.Remote.Address) == pathNear
+}
+
+// measured takes the selected pair's round trip (seconds) and checks, from the stats.
+func (c *pathChooser) measured(rtt float64, sent, answered uint64) {
+	c.mu.Lock()
+	c.cost = pathCost(rtt, sent, answered)
+	c.mu.Unlock()
+}
+
+// pathCost is what a pair costs a picture: its round trip (seconds), and ten
+// times that again for the share of its checks that got no answer (a pair
+// losing one check in ten counts as twice as slow: each loss is a resend a
+// round trip late, and a picture waits on its slowest packet).
+func pathCost(rtt float64, sent, answered uint64) float64 {
+	if rtt <= 0 {
+		return 0
+	}
+	loss := 0.0
+	if sent > 0 && answered < sent {
+		loss = float64(sent-answered) / float64(sent)
+	}
+	return rtt * (1 + 10*loss)
+}
+
+// better reports whether the pair a viewer's check came in on should take
+// the picture now: it answered this end's checks, and it is near when the
+// picture's pair is not, or (once a view) costs under half of it. Never while
+// ICE is still taking its first pair.
+func (c *pathChooser) better(local, remote ice.Candidate, pair *ice.CandidatePair) bool {
+	if pair == nil || local == nil || remote == nil || pair.ResponsesReceived() == 0 {
+		return false
+	}
+	cost := pathCost(pair.CurrentRoundTripTime(), pair.RequestsSent(), pair.ResponsesReceived())
+	if cost <= 0 {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.local == "" || end(local.Address(), local.Port()) == c.local && end(remote.Address(), remote.Port()) == c.remote {
+		return false
+	}
+	if local.Type() != ice.CandidateTypeRelay && c.retired != nil && c.retired.hasEnd(end(remote.Address(), remote.Port())) {
+		return false
+	}
+	near := local.Type() != ice.CandidateTypeRelay && remote.Type() != ice.CandidateTypeRelay &&
+		addressPath(local.Address()) == pathNear && addressPath(remote.Address()) == pathNear
+	var why string
+	switch {
+	case near && !c.near:
+		why = "near"
+	case c.direct && c.retired != nil && c.retired.hasEnd(c.remote):
+		why = "retired" // the picture's pair was retired (retireIfDear): any working pair the viewer checks on
+	case !near && !c.near && !c.moved && c.cost > 2*cost:
+		why = fmt.Sprintf("cost:%.0fms<%.0fms", cost*1000, c.cost*1000)
+		c.moved = true
+		// Retire the pair it leaves, so Pion's renomination (which ranks it
+		// higher) cannot move the picture back.
+		if c.direct && c.retired != nil {
+			c.retired.add(c.remote)
+		}
+	default:
+		return false
+	}
+	if c.event != nil {
+		c.event("choose:" + why + ":" + candidateKind(local.Type().String(), local.Address()) + ">" + candidateKind(remote.Type().String(), remote.Address()))
+	}
+	return true
+}
+
+func end(address string, port int) string { return net.JoinHostPort(address, strconv.Itoa(port)) }
+
+// retireIfDear retires the far end of the pair the picture goes over (once a
+// view, retire.go) when that pair is direct, not on the LAN, and costs over
+// twice the cheapest other pair that answered this end's checks (pathCost),
+// one that is not the same direct route to that end. stats are the session's
+// last; sel the selected pair.
+func (s *Session) retireIfDear(stats webrtc.StatsReport, sel *webrtc.ICECandidatePair) {
+	if s.retired.count() > 0 || sel.Local.Typ == webrtc.ICECandidateTypeRelay || sel.Remote.Typ == webrtc.ICECandidateTypeRelay {
+		return
+	}
+	if addressPath(sel.Local.Address) == pathNear && addressPath(sel.Remote.Address) == pathNear {
+		return
+	}
+	selRemote := end(sel.Remote.Address, int(sel.Remote.Port))
+	candidate := func(id string) (webrtc.ICECandidateStats, bool) {
+		c, ok := stats[id].(webrtc.ICECandidateStats)
+		return c, ok
+	}
+	var current, best float64
+	var bestName string
+	for _, v := range stats {
+		p, ok := v.(webrtc.ICECandidatePairStats)
+		if !ok || p.State != webrtc.StatsICECandidatePairStateSucceeded {
+			continue
+		}
+		l, okL := candidate(p.LocalCandidateID)
+		r, okR := candidate(p.RemoteCandidateID)
+		if !okL || !okR {
+			continue
+		}
+		cost := pathCost(p.CurrentRoundTripTime, p.RequestsSent, p.ResponsesReceived)
+		if cost <= 0 {
+			continue
+		}
+		remote := end(r.IP, int(r.Port))
+		direct := l.CandidateType != webrtc.ICECandidateTypeRelay
+		if remote == selRemote && direct {
+			if l.IP == sel.Local.Address && int(l.Port) == int(sel.Local.Port) {
+				current = cost
+			}
+			continue // the same direct route to that end
+		}
+		if direct && s.retired.hasEnd(remote) {
+			continue
+		}
+		if best == 0 || cost < best {
+			best = cost
+			bestName = candidateKind(l.CandidateType.String(), l.IP) + ">" + candidateKind(r.CandidateType.String(), r.IP)
+		}
+	}
+	if current == 0 || best == 0 || current <= 2*best {
+		return
+	}
+	s.retired.add(selRemote)
+	s.trace.event(fmt.Sprintf("retire:%s:%.0fms>2x%.0fms:%s", strings.ReplaceAll(pairName(sel.Local, sel.Remote), " ", ","), current*1000, best*1000, bestName))
+	s.mark("retire")
 }

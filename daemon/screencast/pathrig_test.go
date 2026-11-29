@@ -177,7 +177,7 @@ func rigPairKind(pair string) string {
 		return "none"
 	case strings.Contains(pair, "relay"):
 		return "relay:" + pair
-	case strings.Contains(pair, ">host:192.168.1.") || strings.Contains(pair, ">prflx:192.168.1."):
+	case strings.Contains(pair, ">host:192.168.1.") || strings.Contains(pair, ">prflx:192.168.1.") || strings.Contains(pair, ":192.168.1.3>"):
 		return "lan:" + pair
 	}
 	return "far:" + pair

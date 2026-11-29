@@ -195,9 +195,10 @@ export class RemoteSession {
 
   /**
    * Tells the computer, every few seconds, what the phone saw of the picture: the time from the tap to the first
-   * picture and the decoder's freezes. It logs them in its one line for the view (numbers only).
+   * picture, the decoder's freezes and the pair the phone sends over. It logs them in its one line for the view
+   * (numbers and kinds of path only).
    */
-  private tellSeen(stats: { fps: number; freezes?: number; freezeMs?: number; dropped?: number }): void {
+  private tellSeen(stats: { fps: number; freezes?: number; freezeMs?: number; dropped?: number; pair?: string }): void {
     const now = Date.now();
     if (!this.connection || now - this.seenAt < SEEN_EVERY_MS) return;
     this.seenAt = now;
@@ -209,6 +210,7 @@ export class RemoteSession {
       freezes: stats.freezes ?? 0,
       freeze_ms: stats.freezeMs ?? 0,
       dropped: stats.dropped ?? 0,
+      pair: typeof stats.pair === "string" ? stats.pair.slice(0, 64) : "",
     });
   }
 
