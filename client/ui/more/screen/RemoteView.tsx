@@ -12,6 +12,7 @@ import { belowSections } from "../../shell/below";
 import { echoLine, echoNextChange, fitMessage, NO_REFLOW, pushEcho, shouldFit, type EchoEntry, type StageReflow, type StageSize } from "../../../core/screen/stage";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { SCREEN_VIEWER_SOURCE } from "./viewerSource";
+import { screenWebViewScrolls } from "../../../core/screen/viewerHost";
 import { viewerBaseUrl } from "../../viewerBase";
 import { haptic } from "../../shell/haptics";
 
@@ -458,7 +459,7 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
         class="flex-1 bg-black"
         html={html}
         baseUrl={viewerBaseUrl}
-        scrollable={false}
+        scrollable={screenWebViewScrolls(platform.os)}
         onMessage={(e) => props.session.onViewer(e.data)}
       />
       {/* A browser's own keyboard types into the picture: no field, no key bar. */}
