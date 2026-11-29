@@ -627,3 +627,7 @@ out, and how soon the phone showed it after your tap. It gives the frame rate,
 the bandwidth, the key frames and the encoder. It counts the freezes and
 dropped frames the phone's decoder saw, and says why the view ended. It holds
 numbers only.
+
+If the page that draws the picture can't open on your phone, Screen says so
+within a few seconds instead of waiting: "This build of Mewla can't open web
+pages" means the app's web views are off.
