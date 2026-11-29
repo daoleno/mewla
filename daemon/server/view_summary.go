@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/screencast"
 	"github.com/gorilla/websocket"
 )
@@ -34,6 +36,10 @@ type viewSummary struct {
 	// linked and shown are when the link to the viewer came up and the first
 	// picture after it went out (screencast.Config.Mark).
 	linked, shown time.Time
+	// ice is when ICE first connected (before DTLS: connected is after it);
+	// restarts counts the ICE restarts the view needed (screencast paths.go).
+	ice      time.Time
+	restarts int
 	// firstVideo is the stats tick that first carried a frame (zero until
 	// then), where the frame rate is counted from.
 	firstVideo time.Time
@@ -41,6 +47,7 @@ type viewSummary struct {
 	lastVideo           time.Time
 	frames, keys, bytes int
 	encoder, route      string
+	pair                string
 	width, height       int
 	rttMax              float64
 	seen                viewerSeen
@@ -83,6 +90,9 @@ func (v *viewSummary) stats(st screencast.Stats) {
 	if st.Route != "" {
 		v.route = st.Route
 	}
+	if st.Pair != "" {
+		v.pair = st.Pair
+	}
 	if st.Width > 0 {
 		v.width, v.height = st.Width, st.Height
 	}
@@ -109,6 +119,10 @@ func (v *viewSummary) mark(name string) {
 		v.linked = time.Now()
 	case name == "first_frame" && v.shown.IsZero():
 		v.shown = time.Now()
+	case name == "ice" && v.ice.IsZero():
+		v.ice = time.Now()
+	case name == "restart":
+		v.restarts++
 	}
 }
 
@@ -159,7 +173,8 @@ func (v *viewSummary) line(end string) string {
 		}
 		return t.Sub(v.started).Round(10 * time.Millisecond).String()
 	}
-	fmt.Fprintf(&b, " offer=%s answer=%s connected=%s first_frame=%s", at(v.offer), at(v.answer), at(v.linked), at(v.shown))
+	fmt.Fprintf(&b, " offer=%s answer=%s ice=%s connected=%s first_frame=%s", at(v.offer), at(v.answer), at(v.ice), at(v.linked), at(v.shown))
+	fmt.Fprintf(&b, " pair=%s restarts=%d", strings.ReplaceAll(orDash(v.pair), " ", ","), v.restarts)
 	if !v.firstVideo.IsZero() {
 		// The rate while the picture went out: from the first frame to the last tick that carried one.
 		span := v.lastVideo.Sub(v.firstVideo).Seconds() + 1
@@ -213,4 +228,15 @@ func viewEnd(ctx context.Context, session error) string {
 		word = word[:60]
 	}
 	return word
+}
+
+// nearViewer says whether the viewer reached this computer over its LAN or
+// Tailscale: its picture then starts with near addresses only (screencast
+// paths.go).
+func nearViewer(r *http.Request) bool {
+	switch clientaddr.Path(r) {
+	case "lan", "tailscale":
+		return true
+	}
+	return false
 }

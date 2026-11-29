@@ -19,16 +19,18 @@ func TestViewSummaryLine(t *testing.T) {
 	v.signal(screencast.Signal{Type: "rtc", SDPType: "offer"})
 	v.viewerSignal([]byte(`{"type":"ice","candidate":null}`))
 	v.viewerSignal([]byte(`{"type":"rtc","sdp_type":"answer","sdp":"v=0"}`))
+	v.mark("ice")
+	v.mark("restart")
 	v.mark("connected")
 	v.mark("first_frame")
-	v.stats(screencast.Stats{Video: 0, Route: "host", Encoder: "h264_vaapi"})
+	v.stats(screencast.Stats{Video: 0, Route: "host", Pair: "host/prflx near/near v4", Encoder: "h264_vaapi"})
 	v.stats(screencast.Stats{Video: 30, Bytes: 125_000, Keys: 1, Width: 1280, Height: 800, RTTMs: 12})
 	v.seenMessage([]byte(`{"type":"seen","open_ms":420,"first_ms":1830,"fps":24.5,"freezes":2,"freeze_ms":1300,"dropped":3}`))
 	// A later message without the first picture's time keeps it.
 	v.seenMessage([]byte(`{"type":"seen","fps":25,"freezes":2,"freeze_ms":1300,"dropped":3}`))
 	line := v.line("closed")
 	for _, want := range []string{
-		"device=dev1", "view=screen", "offer=10s", "answer=10s", "connected=10s", "first_frame=10s", "via=lan", "route=host", "fps=30.0", "kbps=1000", "key_frames=1",
+		"device=dev1", "view=screen", "offer=10s", "answer=10s", "ice=10s", "connected=10s", "pair=host/prflx,near/near,v4", "restarts=1", "first_frame=10s", "via=lan", "route=host", "fps=30.0", "kbps=1000", "key_frames=1",
 		"encoder=h264_vaapi", "size=1280x800", "phone_open=420ms", "phone_first=1.83s", "phone_fps=25.0", "freezes=2", "freeze_time=1.3s",
 		"dropped=3", "end=closed",
 	} {
@@ -40,7 +42,7 @@ func TestViewSummaryLine(t *testing.T) {
 
 func TestViewSummaryNoPicture(t *testing.T) {
 	line := newViewSummary("dev1", "display:w1", "relay").line("socket_silent")
-	for _, want := range []string{"offer=none answer=none connected=none first_frame=none", "phone_first=none", "route=-", "end=socket_silent"} {
+	for _, want := range []string{"offer=none answer=none ice=none connected=none first_frame=none", "pair=- restarts=0", "phone_first=none", "route=-", "end=socket_silent"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line lacks %q: %s", want, line)
 		}

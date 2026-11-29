@@ -61,11 +61,15 @@ type Config struct {
 	Stats func(Stats)
 	// Mark hears, once each, "connected" when the link to the viewer is up
 	// and "first_frame" when the first picture after that went out (nil:
-	// nobody listens): the moments the view's one log line times.
+	// nobody listens): the moments the view's one log line times. Also
+	// "ice" when ICE first connects and "restart" for an ICE restart.
 	Mark func(mark string)
 	// LoopbackOnly offers this computer's loopback address only (a daemon
 	// reachable from this computer alone).
 	LoopbackOnly bool
+	// Near: the viewer reached this computer over its LAN or Tailscale, so a
+	// near pair is given a head start (paths.go).
+	Near bool
 	// ICEServers are STUN and TURN servers to gather through, when any.
 	ICEServers []webrtc.ICEServer
 	// ViewerICEServers are the servers the offer gives the viewer (nil:
@@ -93,8 +97,10 @@ type Config struct {
 // Stats is one second of the stream, in the fields the viewer's Connection
 // panel reads (the RFB stream's names where they mean the same).
 type Stats struct {
-	Transport string  `json:"transport"`
-	Route     string  `json:"route,omitempty"`
+	Transport string `json:"transport"`
+	Route     string `json:"route,omitempty"`
+	// Pair names the chosen candidate pair's types and address classes (pairName).
+	Pair      string  `json:"pair,omitempty"`
 	Encoder   string  `json:"encoder,omitempty"`
 	Updates   int     `json:"updates"`
 	Video     int     `json:"video"`
@@ -160,10 +166,20 @@ type Session struct {
 	mu        sync.Mutex
 	remoteSet bool
 	pending   []webrtc.ICECandidateInit
-	needKey   bool
-	lastKey   time.Time
+	// Path staging (paths.go): which candidates go out and come in now, and
+	// those held back until a later stage lets them.
+	stage      int
+	heldLocal  []webrtc.ICECandidateInit
+	heldRemote []webrtc.ICECandidateInit
+	// offers and answers count the offers sent and the answers taken (an ICE
+	// restart sends a second offer).
+	offers, answers int
+	needKey         bool
+	lastKey         time.Time
 	// linked: the link to the viewer has been up (Config.Mark "connected").
 	linked bool
+	// pair names the chosen candidate pair (pairName), for Stats.
+	pair string
 
 	// kick asks for a picture now (the viewer connected and needs a key frame).
 	kick chan struct{}
@@ -345,7 +361,19 @@ func (s *Session) setup() error {
 			return
 		}
 		init := c.ToJSON()
+		s.mu.Lock()
+		if !allows(s.stage, localPath(c)) {
+			s.heldLocal = append(s.heldLocal, init)
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
 		s.cfg.Signal(Signal{Type: "ice", Candidate: &init})
+	})
+	pc.OnICEConnectionStateChange(func(state webrtc.ICEConnectionState) {
+		if state == webrtc.ICEConnectionStateConnected {
+			s.mark("ice")
+		}
 	})
 
 	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000}, "video", "screen")
@@ -374,14 +402,26 @@ func (s *Session) setup() error {
 		pointer.OnMessage(func(msg webrtc.DataChannelMessage) { s.move(msg.Data) })
 	}
 
-	offer, err := pc.CreateOffer(nil)
+	if s.cfg.Near {
+		s.stage = stageNear
+	} else {
+		s.stage = stageAll
+	}
+	return s.offer(nil)
+}
+
+// offer makes an offer (an ICE restart's with restart options) and sends it,
+// without the candidates in its SDP: they go out one by one (OnICECandidate),
+// as the stage lets them.
+func (s *Session) offer(options *webrtc.OfferOptions) error {
+	offer, err := s.pc.CreateOffer(options)
 	if err != nil {
 		return err
 	}
-	if err := pc.SetLocalDescription(offer); err != nil {
+	if err := s.pc.SetLocalDescription(offer); err != nil {
 		return err
 	}
-	offerSDP := pc.LocalDescription().SDP
+	offerSDP := withoutCandidates(s.pc.LocalDescription().SDP)
 	var assertion any
 	if s.cfg.SignOffer != nil {
 		if assertion, err = s.cfg.SignOffer(Fingerprints(offerSDP)); err != nil {
@@ -392,6 +432,9 @@ func (s *Session) setup() error {
 	if viewerServers == nil {
 		viewerServers = s.cfg.ICEServers
 	}
+	s.mu.Lock()
+	s.offers++
+	s.mu.Unlock()
 	s.cfg.Signal(Signal{Type: "rtc", SDPType: "offer", SDP: offerSDP, ICEServers: viewerServers, Assertion: assertion, FineScroll: s.cfg.Scroll != nil && s.cfg.Input != nil, Cursor: &s.cfg.Cursor})
 	return nil
 }
@@ -408,7 +451,7 @@ func (s *Session) HandleSignal(raw []byte) error {
 			return errors.New("expected an answer")
 		}
 		s.mu.Lock()
-		answered := s.remoteSet
+		answered := s.answers >= s.offers
 		s.mu.Unlock()
 		if answered {
 			return errors.New("the viewer has answered already")
@@ -419,16 +462,23 @@ func (s *Session) HandleSignal(raw []byte) error {
 				return err
 			}
 		}
-		if err := s.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: msg.SDP}); err != nil {
+		// Its candidates are taken one by one, as the stage lets them.
+		sdp, inline := splitCandidates(msg.SDP)
+		if err := s.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: sdp}); err != nil {
 			return err
 		}
 		s.mu.Lock()
 		s.remoteSet = true
-		pending := s.pending
+		s.answers++
+		first := s.answers == 1
+		pending := append(inline, s.pending...)
 		s.pending = nil
 		s.mu.Unlock()
 		for _, c := range pending {
-			_ = s.pc.AddICECandidate(c)
+			s.addRemote(c)
+		}
+		if first {
+			go s.watchPaths()
 		}
 	case "ice":
 		if msg.Candidate == nil {
@@ -441,7 +491,7 @@ func (s *Session) HandleSignal(raw []byte) error {
 			return nil
 		}
 		s.mu.Unlock()
-		return s.pc.AddICECandidate(*msg.Candidate)
+		s.addRemote(*msg.Candidate)
 	}
 	return nil
 }
@@ -794,6 +844,9 @@ func (s *Session) run() {
 					out.Width, out.Height = last.Width&^1, last.Height&^1
 				}
 				out.Route, out.RTTMs = route, rtt
+				s.mu.Lock()
+				out.Pair = s.pair
+				s.mu.Unlock()
 				s.cfg.Stats(out)
 			}
 		case <-s.kick:
@@ -859,6 +912,9 @@ func (s *Session) route() (string, float64) {
 	} else if ip := net.ParseIP(pair.Remote.Address); ip != nil {
 		route = clientaddr.Kind(ip)
 	}
+	s.mu.Lock()
+	s.pair = pairName(pair.Local, pair.Remote)
+	s.mu.Unlock()
 	var rtt float64
 	for _, v := range s.pc.GetStats() {
 		if p, ok := v.(webrtc.ICECandidatePairStats); ok && p.Nominated && p.CurrentRoundTripTime > 0 {

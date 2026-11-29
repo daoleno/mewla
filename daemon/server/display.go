@@ -340,6 +340,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 		SignOffer:        signOffer,
 		VerifyAnswer:     verifyAnswer,
 		LoopbackOnly:     s.screenLoopbackOnly,
+		Near:             nearViewer(r),
 		ICEServers:       iceServers,
 		ViewerICEServers: viewerICE,
 		RelayMaxKbps:     relayMaxKbps,
