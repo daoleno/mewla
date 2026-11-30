@@ -63,6 +63,28 @@ func evaluateRules(store *Store, now time.Time) (int, error) {
 	return changed, nil
 }
 
+// ciSignals are the stored CI results of the given kinds (for one project, or
+// every project when projectID is empty), without a failure that Watch later
+// found never ran: a waiting signal names the failure it corrects in
+// Refs["supersedes"], since stored signals are never rewritten.
+func ciSignals(store *Store, projectID string, kinds ...string) []Signal {
+	superseded := map[string]bool{}
+	for _, signal := range store.Signals(Filter{ProjectID: projectID, Source: SourceExternal, Kind: kindCIWaiting}) {
+		if id := signal.Refs["supersedes"]; id != "" {
+			superseded[id] = true
+		}
+	}
+	var out []Signal
+	for _, kind := range kinds {
+		for _, signal := range store.Signals(Filter{ProjectID: projectID, Source: SourceExternal, Kind: kind}) {
+			if !superseded[signal.ID] {
+				out = append(out, signal)
+			}
+		}
+	}
+	return out
+}
+
 // ruleCIRed flags each default-branch workflow whose latest result is a
 // failure, with how long it has been red. Workflows are judged separately: a
 // passing Pages deploy does not clear a failing test workflow. A project
@@ -75,14 +97,12 @@ func ruleCIRed(store *Store, now time.Time) []Problem {
 		foreign[project.ID] = project.GitHub != nil && project.GitHub.Access == AccessRead
 	}
 	byWorkflow := map[string][]Signal{}
-	for _, kind := range []string{kindCIFailed, kindCIPassed} {
-		for _, signal := range store.Signals(Filter{Source: SourceExternal, Kind: kind}) {
-			if foreign[signal.ProjectID] {
-				continue
-			}
-			key := signal.ProjectID + "|" + signal.Refs["workflow"]
-			byWorkflow[key] = append(byWorkflow[key], signal)
+	for _, signal := range ciSignals(store, "", kindCIFailed, kindCIPassed) {
+		if foreign[signal.ProjectID] {
+			continue
 		}
+		key := signal.ProjectID + "|" + signal.Refs["workflow"]
+		byWorkflow[key] = append(byWorkflow[key], signal)
 	}
 	var out []Problem
 	for key, signals := range byWorkflow {
@@ -121,14 +141,12 @@ func ruleCIWaiting(store *Store, now time.Time) []Problem {
 		foreign[project.ID] = project.GitHub != nil && project.GitHub.Access == AccessRead
 	}
 	byWorkflow := map[string][]Signal{}
-	for _, kind := range []string{kindCIFailed, kindCIPassed, kindCIWaiting} {
-		for _, signal := range store.Signals(Filter{Source: SourceExternal, Kind: kind}) {
-			if foreign[signal.ProjectID] {
-				continue
-			}
-			key := signal.ProjectID + "|" + signal.Refs["workflow"]
-			byWorkflow[key] = append(byWorkflow[key], signal)
+	for _, signal := range ciSignals(store, "", kindCIFailed, kindCIPassed, kindCIWaiting) {
+		if foreign[signal.ProjectID] {
+			continue
 		}
+		key := signal.ProjectID + "|" + signal.Refs["workflow"]
+		byWorkflow[key] = append(byWorkflow[key], signal)
 	}
 	var out []Problem
 	for key, signals := range byWorkflow {

@@ -58,6 +58,9 @@ type githubCursor struct {
 	// store, not against this cursor's memory; older cursors re-read the
 	// whole window once, so a pass that was missed still clears its failure.
 	CIChecked bool `json:"ci_checked,omitempty"`
+	// JobsChecked marks that failures recorded before Watch read a run's jobs
+	// were looked at once more: one that never got a runner is a wait.
+	JobsChecked bool `json:"jobs_checked,omitempty"`
 }
 
 // ciKind says what a completed run is to Watch. Every failure is a signal,
@@ -87,35 +90,75 @@ func ciKind(run githubRun, lastFailed, lastPassed, lastWaiting map[string]time.T
 	return ""
 }
 
-// githubJob is the part of an Actions job that says whether it ran.
+// githubJob is the part of an Actions job that says whether it ran, as the
+// GitHub plugin answers it: runner_id and runner_name are absent or null for a
+// job no runner took, steps absent, conclusion absent while it is queued.
 type githubJob struct {
-	Conclusion string `json:"conclusion"`
-	RunnerID   int64  `json:"runner_id"`
-	RunnerName string `json:"runner_name"`
-	Steps      []any  `json:"steps"`
+	RunAttempt  int       `json:"run_attempt"`
+	Status      string    `json:"status"`
+	Conclusion  string    `json:"conclusion"`
+	RunnerID    int64     `json:"runner_id"`
+	RunnerName  string    `json:"runner_name"`
+	Steps       []any     `json:"steps"`
+	CompletedAt time.Time `json:"completed_at"`
 }
 
 // neverRan reports whether a job was given up without any runner picking it
-// up: cancelled, no runner assigned, no step started.
+// up: cancelled, no runner assigned, no step started. A job a person cancelled
+// mid-run has a runner.
 func (job githubJob) neverRan() bool {
 	return job.Conclusion == "cancelled" && job.RunnerID == 0 && job.RunnerName == "" && len(job.Steps) == 0
 }
 
-// onlyUnrunJobsFailed reads the run's jobs and says whether the run's
-// non-success jobs all never got a runner, and at least one did not. A job list
-// that cannot be read or is empty says nothing, so the run stays a failure.
-func (c *Collector) onlyUnrunJobsFailed(ctx context.Context, link *GitHub, runID int64) bool {
-	result, err := c.external.ReadTool(ctx, link.AccountID, "actions_list", githubArgs(link.Owner, link.Repo, map[string]any{
-		"method": "list_workflow_jobs", "resource_id": strconv.FormatInt(runID, 10), "perPage": 100}))
-	if err != nil {
-		return false
+const jobPages = 5
+
+// runJobs reads every job of a run, all attempts: the plugin's default answers
+// only the latest attempt and, for a run that was re-run, nothing. Its answer
+// is {"jobs":{"total_count":N,"jobs":[...]}}.
+func (c *Collector) runJobs(ctx context.Context, link *GitHub, runID int64) ([]githubJob, bool) {
+	var all []githubJob
+	for page := 1; page <= jobPages; page++ {
+		result, err := c.external.ReadTool(ctx, link.AccountID, "actions_list", githubArgs(link.Owner, link.Repo, map[string]any{
+			"method": "list_workflow_jobs", "resource_id": strconv.FormatInt(runID, 10), "perPage": 100, "page": page,
+			"workflow_jobs_filter": map[string]any{"filter": "all"}}))
+		if err != nil {
+			return nil, false
+		}
+		var answer struct {
+			Jobs json.RawMessage `json:"jobs"`
+		}
+		var list struct {
+			Total int         `json:"total_count"`
+			Jobs  []githubJob `json:"jobs"`
+		}
+		raw := toolPayload(result.Body)
+		err = json.Unmarshal(raw, &answer)
+		if err == nil {
+			if json.Unmarshal(answer.Jobs, &list.Jobs) != nil { // a bare list
+				err = json.Unmarshal(answer.Jobs, &list)
+			}
+		}
+		c.decodeLog.Note("watch: github workflow jobs", err)
+		if err != nil {
+			return nil, false
+		}
+		all = append(all, list.Jobs...)
+		if len(list.Jobs) == 0 || len(all) >= list.Total {
+			break
+		}
 	}
-	var jobs []githubJob
-	if !c.decodeList("github workflow jobs", toolPayload(result.Body), "jobs", &jobs) {
-		return false
-	}
+	return all, true
+}
+
+// neverGotARunner says whether one attempt's jobs mean the attempt never ran:
+// every job that did not succeed was given up without a runner, and at least
+// one was. No jobs, or a job still without a conclusion, says nothing.
+func neverGotARunner(jobs []githubJob, attempt int) bool {
 	unrun := false
 	for _, job := range jobs {
+		if job.RunAttempt != attempt {
+			continue
+		}
 		switch {
 		case job.neverRan():
 			unrun = true
@@ -125,6 +168,64 @@ func (c *Collector) onlyUnrunJobsFailed(ctx context.Context, link *GitHub, runID
 		}
 	}
 	return unrun
+}
+
+// onlyUnrunJobsFailed reads the run's own attempt: an earlier attempt that
+// really failed is not excused by a later one, nor a later one by an earlier.
+func (c *Collector) onlyUnrunJobsFailed(ctx context.Context, link *GitHub, run githubRun) bool {
+	jobs, ok := c.runJobs(ctx, link, run.ID)
+	return ok && run.RunAttempt > 0 && neverGotARunner(jobs, run.RunAttempt)
+}
+
+// reclassifyRecordedFailures looks once at the failures recorded before Watch
+// read jobs and, for each whose attempt never got a runner, records the wait
+// that corrects it. It reports whether every run was read, so a pass that
+// could not read some is repeated.
+func (c *Collector) reclassifyRecordedFailures(ctx context.Context, link *GitHub, projectID, slug string) bool {
+	byRun := map[string][]Signal{}
+	for _, signal := range ciSignals(c.store, projectID, kindCIFailed) {
+		if signal.Refs["conclusion"] == "failure" || signal.Refs["conclusion"] == "timed_out" {
+			byRun[signal.Refs["run"]] = append(byRun[signal.Refs["run"]], signal)
+		}
+	}
+	complete := true
+	var waits []Signal
+	for run, failures := range byRun {
+		id, err := strconv.ParseInt(run, 10, 64)
+		if err != nil {
+			continue
+		}
+		jobs, ok := c.runJobs(ctx, link, id)
+		if !ok {
+			complete = false
+			continue
+		}
+		attempts := map[int]bool{}
+		for _, job := range jobs {
+			attempts[job.RunAttempt] = true
+		}
+		for _, failure := range failures {
+			for attempt := range attempts {
+				if signalID(SourceExternal, "github-run|"+slug+"|"+run+"|"+strconv.Itoa(attempt)) != failure.ID || !neverGotARunner(jobs, attempt) {
+					continue
+				}
+				wait := failure
+				wait.ID = signalID(SourceExternal, "github-run-waiting|"+failure.ID)
+				wait.Kind = kindCIWaiting
+				wait.Excerpt = excerpt(failure.Refs["workflow"]+" got no runner on "+failure.Refs["branch"], 300)
+				wait.Refs = map[string]string{}
+				for name, value := range failure.Refs {
+					wait.Refs[name] = value
+				}
+				wait.Refs["supersedes"] = failure.ID
+				waits = append(waits, wait)
+			}
+		}
+	}
+	if _, err := c.store.Append(waits); err != nil {
+		return false
+	}
+	return complete
 }
 
 const runOverlap = 15 * time.Minute
@@ -482,9 +583,14 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 	// after it failed.
 	if link.Branch != "" && responsible {
 		lastFailed, lastPassed, lastWaiting := map[string]time.Time{}, map[string]time.Time{}, map[string]time.Time{}
+		if !cursor.JobsChecked {
+			if c.reclassifyRecordedFailures(ctx, link, projectID, slug) {
+				cursor.JobsChecked = true
+			}
+		}
 		for kind, latest := range map[string]map[string]time.Time{kindCIFailed: lastFailed, kindCIPassed: lastPassed, kindCIWaiting: lastWaiting} {
-			for _, signal := range c.store.Signals(Filter{Source: SourceExternal, Kind: kind}) {
-				if signal.ProjectID == projectID && signal.Time.After(latest[signal.Refs["workflow"]]) {
+			for _, signal := range ciSignals(c.store, projectID, kind) {
+				if signal.Time.After(latest[signal.Refs["workflow"]]) {
 					latest[signal.Refs["workflow"]] = signal.Time
 				}
 			}
@@ -511,7 +617,7 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 					cursor.RunsSince = run.UpdatedAt
 				}
 				kind, summary := ciKind(run, lastFailed, lastPassed, lastWaiting, func() bool {
-					return c.onlyUnrunJobsFailed(ctx, link, run.ID)
+					return c.onlyUnrunJobsFailed(ctx, link, run)
 				}), ""
 				switch kind {
 				case kindCIWaiting:

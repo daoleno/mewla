@@ -4,16 +4,37 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
 
-// Fixtures recorded from 2026-12-01: GitHub had no macOS arm64 runner, so a
-// run's one non-success job ("Daemon (Go, macOS)") was cancelled without ever
-// being given a runner, and GitHub still ended the run as "failure".
+// The jobs below are the GitHub plugin's real answers for the two runs of
+// 2026-11-30 (testdata/plugin_jobs_*.json, workflow_jobs_filter "all"): GitHub
+// had no macOS arm64 runner, so one job of each run was cancelled without a
+// runner (runner_id and runner_name absent, no steps) and GitHub still ended
+// the run as "failure". Run 46511560962 was then re-run: its attempt 2 is
+// queued, and its jobs come back beside attempt 1's.
 
-func ciCapacityRig(t *testing.T) (*Collector, *Store, *fakeExternal, func(...any) fakeResponse, func(name string, id int, conclusion string, ago time.Duration, attempt int) map[string]any) {
+const (
+	runCI   = 46507170449 // workflow "CI", attempt 1 ended failure at 20:52:17Z
+	runWarm = 46511560962 // "Warm native build caches", attempt 1 ended failure at 21:12:24Z
+)
+
+var (
+	ciEnded   = time.Date(2026, 11, 30, 20, 52, 17, 0, time.UTC)
+	warmEnded = time.Date(2026, 11, 30, 21, 12, 24, 0, time.UTC)
+)
+
+type ciRig struct {
+	collector *Collector
+	store     *Store
+	external  *fakeExternal
+	now       time.Time
+}
+
+func newCIRig(t *testing.T, now time.Time) *ciRig {
 	t.Helper()
 	home := t.TempDir()
 	repo := filepath.Join(home, "work", "mewla")
@@ -22,140 +43,240 @@ func ciCapacityRig(t *testing.T) (*Collector, *Store, *fakeExternal, func(...any
 	if _, ok := store.ProjectForCWD(repo, time.Now()); !ok {
 		t.Fatal("no project")
 	}
-	now := time.Now().UTC()
-	run := func(name string, id int, conclusion string, ago time.Duration, attempt int) map[string]any {
-		return map[string]any{"id": id, "name": name, "display_title": "commit", "head_branch": "main",
-			"status": "completed", "conclusion": conclusion, "run_attempt": attempt, "updated_at": now.Add(-ago).Format(time.RFC3339)}
-	}
-	runs := func(items ...any) fakeResponse {
-		raw, _ := json.Marshal(map[string]any{"workflow_runs": items})
-		return fakeResponse{Status: 200, Body: raw}
-	}
-	external := &fakeExternal{responses: map[string]fakeResponse{
+	rig := &ciRig{collector: collector, store: store, now: now}
+	collector.now = func() time.Time { return rig.now }
+	rig.external = &fakeExternal{responses: map[string]fakeResponse{
 		"search_repositories acme/mewla": {Status: 200, Body: repoMeta("acme/mewla")},
 		"list_issues acme/mewla":         {Status: 200, Body: []byte(`{"issues":[]}`)},
 		"list_pull_requests acme/mewla":  {Status: 200, Body: []byte("[]")},
 	}, linear: map[string]string{}}
-	collector.external = external
-	return collector, store, external, runs, run
+	collector.external = rig.external
+	return rig
 }
 
-func setJobs(external *fakeExternal, runID int, jobs ...map[string]any) {
-	raw, _ := json.Marshal(map[string]any{"total_count": len(jobs), "jobs": jobs})
-	external.responses[fmt.Sprintf("list_workflow_jobs acme/mewla %d", runID)] = fakeResponse{Status: 200, Body: raw}
+func (r *ciRig) collect() { r.collector.Collect(context.Background(), []string{SourceExternal}, true) }
+
+func (r *ciRig) at(now time.Time) *ciRig { r.now = now; return r }
+
+func fixtureRun(name string, id int, conclusion string, attempt int, at time.Time) map[string]any {
+	return map[string]any{"id": id, "name": name, "display_title": "commit", "head_branch": "main", "status": "completed",
+		"conclusion": conclusion, "run_attempt": attempt, "updated_at": at.Format(time.RFC3339)}
 }
 
-func goodJob(name string) map[string]any {
-	return map[string]any{"name": name, "status": "completed", "conclusion": "success", "runner_id": 7, "runner_name": "GitHub Actions 7",
-		"steps": []any{map[string]any{"name": "Run", "conclusion": "success"}}}
+func (r *ciRig) listRuns(items ...map[string]any) {
+	raw, _ := json.Marshal(map[string]any{"total_count": len(items), "workflow_runs": items})
+	r.external.responses["actions_list acme/mewla"] = fakeResponse{Status: 200, Body: raw}
 }
 
-// neverAcquired is the job as the API gave it: cancelled, no runner, no steps.
-func neverAcquired(name string) map[string]any {
-	return map[string]any{"name": name, "status": "completed", "conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": []any{}}
+// plugin sets the run's jobs to the plugin's real recorded answer, after change
+// has edited the decoded {"jobs":{"total_count":N,"jobs":[...]}}.
+func (r *ciRig) plugin(t *testing.T, runID int, change func(jobs []map[string]any) []map[string]any) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", fmt.Sprintf("plugin_jobs_%d.json", runID)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if change != nil {
+		var answer struct {
+			Jobs struct {
+				Total int              `json:"total_count"`
+				Jobs  []map[string]any `json:"jobs"`
+			} `json:"jobs"`
+		}
+		if err := json.Unmarshal(raw, &answer); err != nil {
+			t.Fatal(err)
+		}
+		answer.Jobs.Jobs = change(answer.Jobs.Jobs)
+		answer.Jobs.Total = len(answer.Jobs.Jobs)
+		raw, _ = json.Marshal(answer)
+	}
+	r.external.responses[fmt.Sprintf("list_workflow_jobs acme/mewla %d", runID)] = fakeResponse{Status: 200, Body: raw}
 }
 
-func TestCIRunNobodyCouldStartRaisesNothingUrgent(t *testing.T) {
-	collector, store, external, runs, run := ciCapacityRig(t)
-	external.responses["actions_list acme/mewla"] = runs(run("CI", 46507170449, "failure", 3*time.Hour, 1))
-	setJobs(external, 46507170449, goodJob("Daemon (Go, Linux)"), goodJob("UI"), neverAcquired("Daemon (Go, macOS)"))
-	collector.Collect(context.Background(), []string{SourceExternal}, true)
+func problemsOf(store *Store, rule string) (open, closed int) {
+	for _, problem := range store.Problems(Filter{Kind: rule}) {
+		if problem.Active {
+			open++
+		} else {
+			closed++
+		}
+	}
+	return
+}
 
-	if failed := store.Signals(Filter{Kind: kindCIFailed}); len(failed) != 0 {
+func TestRealPluginAnswersForARunNobodyCouldStartRaiseNothingUrgent(t *testing.T) {
+	rig := newCIRig(t, ciEnded.Add(3*time.Hour))
+	rig.listRuns(fixtureRun("CI", runCI, "failure", 1, ciEnded), fixtureRun("Warm native build caches", runWarm, "failure", 1, warmEnded))
+	rig.plugin(t, runCI, nil)
+	rig.plugin(t, runWarm, nil) // attempt 2 is queued beside attempt 1; attempt 1 decides
+	rig.collect()
+
+	if failed := rig.store.Signals(Filter{Kind: kindCIFailed}); len(failed) != 0 {
 		t.Fatalf("a run that never got a runner was recorded as failed: %+v", failed)
 	}
-	if red := store.Problems(Filter{Kind: RuleCIRed}); len(red) != 0 {
-		t.Fatalf("CI is red: %+v", red)
+	if waits := rig.store.Signals(Filter{Kind: kindCIWaiting}); len(waits) != 2 {
+		t.Fatalf("waiting signals = %+v", waits)
 	}
-	waiting := store.Problems(Filter{Kind: RuleCIWaiting})
-	if len(waiting) != 1 || !waiting[0].Active || waiting[0].Severe {
+	if open, _ := problemsOf(rig.store, RuleCIRed); open != 0 {
+		t.Fatal("CI is red")
+	}
+	waiting := rig.store.Problems(Filter{Kind: RuleCIWaiting})
+	if len(waiting) != 2 || !waiting[0].Active || waiting[0].Severe || urgent(waiting[0], rig.now) || urgent(waiting[1], rig.now) {
 		t.Fatalf("waiting problems = %+v", waiting)
-	}
-	if urgent(waiting[0], time.Now()) {
-		t.Fatal("a wait for a runner is urgent")
 	}
 }
 
-func TestCIShortWaitForRunnerSaysNothing(t *testing.T) {
-	collector, store, external, runs, run := ciCapacityRig(t)
-	external.responses["actions_list acme/mewla"] = runs(run("CI", 1, "failure", 20*time.Minute, 1))
-	setJobs(external, 1, goodJob("UI"), neverAcquired("Daemon (Go, macOS)"))
-	collector.Collect(context.Background(), []string{SourceExternal}, true)
-	if problems := store.Problems(Filter{}); len(problems) != 0 {
+func TestShortWaitForARunnerSaysNothing(t *testing.T) {
+	rig := newCIRig(t, ciEnded.Add(20*time.Minute))
+	rig.listRuns(fixtureRun("CI", runCI, "failure", 1, ciEnded))
+	rig.plugin(t, runCI, nil)
+	rig.collect()
+	if problems := rig.store.Problems(Filter{}); len(problems) != 0 {
 		t.Fatalf("problems after a short wait: %+v", problems)
 	}
 }
 
-func TestCIRunWithAJobThatRanAndFailedIsStillRed(t *testing.T) {
-	collector, store, external, runs, run := ciCapacityRig(t)
-	external.responses["actions_list acme/mewla"] = runs(run("CI", 2, "failure", 3*time.Hour, 1))
-	failed := goodJob("UI")
-	failed["conclusion"] = "failure"
-	setJobs(external, 2, failed, neverAcquired("Daemon (Go, macOS)"))
-	collector.Collect(context.Background(), []string{SourceExternal}, true)
-
-	red := store.Problems(Filter{Kind: RuleCIRed})
-	if len(red) != 1 || !red[0].Active || !red[0].Severe || !urgent(red[0], time.Now()) {
+func TestAJobThatRanAndFailedIsStillRed(t *testing.T) {
+	rig := newCIRig(t, ciEnded.Add(3*time.Hour))
+	rig.listRuns(fixtureRun("CI", runCI, "failure", 1, ciEnded))
+	rig.plugin(t, runCI, func(jobs []map[string]any) []map[string]any {
+		jobs[0]["conclusion"] = "failure" // "Daemon (Go)" ran on a runner and failed
+		return jobs
+	})
+	rig.collect()
+	red := rig.store.Problems(Filter{Kind: RuleCIRed})
+	if len(red) != 1 || !red[0].Active || !red[0].Severe || !urgent(red[0], rig.now) {
 		t.Fatalf("red problems = %+v", red)
 	}
-	if waiting := store.Problems(Filter{Kind: RuleCIWaiting}); len(waiting) != 0 {
-		t.Fatalf("a failed run also said waiting: %+v", waiting)
+	if open, _ := problemsOf(rig.store, RuleCIWaiting); open != 0 {
+		t.Fatal("a failed run also said waiting")
 	}
 }
 
-func TestCICancelledJobThatRanIsAFailureAndUnreadableJobsStayRed(t *testing.T) {
-	collector, store, external, runs, run := ciCapacityRig(t)
-	external.responses["actions_list acme/mewla"] = runs(run("CI", 3, "failure", 3*time.Hour, 1), run("Pages", 4, "failure", 3*time.Hour, 1))
-	cancelled := neverAcquired("Daemon (Go, macOS)")
-	cancelled["runner_name"] = "GitHub Actions 9"
-	setJobs(external, 3, cancelled) // started on a runner, then cancelled: it ran
-	// Run 4's jobs cannot be read at all.
-	collector.Collect(context.Background(), []string{SourceExternal}, true)
-	if red := store.Problems(Filter{Kind: RuleCIRed}); len(red) != 2 {
-		t.Fatalf("red problems = %+v", red)
+func TestAJobCancelledOnARunnerIsAFailureAndAnEarlierFailedAttemptIsNotExcused(t *testing.T) {
+	// A person cancelled a job mid-run: it has a runner and steps.
+	rig := newCIRig(t, ciEnded.Add(3*time.Hour))
+	rig.listRuns(fixtureRun("CI", runCI, "failure", 1, ciEnded))
+	rig.plugin(t, runCI, func(jobs []map[string]any) []map[string]any {
+		jobs[0]["conclusion"] = "cancelled"
+		return jobs
+	})
+	rig.collect()
+	if open, _ := problemsOf(rig.store, RuleCIRed); open != 1 {
+		t.Fatal("a job cancelled on a runner is not a wait")
+	}
+
+	// Attempt 1 really failed, attempt 2 never got a runner: the run is
+	// listed as its latest attempt (2), whose jobs say wait; attempt 1's
+	// failure is its own signal and stays.
+	rig = newCIRig(t, warmEnded.Add(3*time.Hour))
+	rig.listRuns(fixtureRun("Warm native build caches", runWarm, "failure", 1, warmEnded))
+	rig.plugin(t, runWarm, func(jobs []map[string]any) []map[string]any {
+		for _, job := range jobs {
+			if job["run_attempt"] == float64(1) && job["conclusion"] == "success" {
+				job["conclusion"] = "failure"
+				break
+			}
+		}
+		return jobs
+	})
+	rig.collect()
+	if open, _ := problemsOf(rig.store, RuleCIRed); open != 1 {
+		t.Fatal("an attempt that failed on a runner was excused by another attempt's jobs")
 	}
 }
 
-func TestCIWaitingClearsWhenTheRerunGoesGreen(t *testing.T) {
-	collector, store, external, runs, run := ciCapacityRig(t)
-	external.responses["actions_list acme/mewla"] = runs(run("Warm native build caches", 46511560962, "failure", 3*time.Hour, 1))
-	setJobs(external, 46511560962, neverAcquired("Release macOS terminal engine"))
-	collector.Collect(context.Background(), []string{SourceExternal}, true)
-	if waiting := store.Problems(Filter{Kind: RuleCIWaiting}); len(waiting) != 1 || !waiting[0].Active {
-		t.Fatalf("waiting problems = %+v", waiting)
-	}
-
-	// Attempt 2 is queued (not completed, so not listed), then runs and passes.
-	external.responses["actions_list acme/mewla"] = runs(
-		run("Warm native build caches", 46511560962, "failure", 3*time.Hour, 1),
-		run("Warm native build caches", 46511560962, "success", time.Minute, 2))
-	collector.Collect(context.Background(), []string{SourceExternal}, true)
-	waiting := store.Problems(Filter{Kind: RuleCIWaiting})
-	if len(waiting) != 1 || waiting[0].Active {
-		t.Fatalf("after the re-run went green: %+v", waiting)
-	}
-	if red := store.Problems(Filter{Kind: RuleCIRed}); len(red) != 0 {
-		t.Fatalf("CI is red after a green re-run: %+v", red)
+func TestUnreadableJobsStayRed(t *testing.T) {
+	rig := newCIRig(t, ciEnded.Add(3*time.Hour))
+	rig.listRuns(fixtureRun("CI", runCI, "failure", 1, ciEnded))
+	rig.collect() // no answer for the jobs at all
+	if open, _ := problemsOf(rig.store, RuleCIRed); open != 1 {
+		t.Fatal("a run whose jobs could not be read is not red")
 	}
 }
 
-func TestCIWaitingThenRealFailureIsRedNotWaiting(t *testing.T) {
-	collector, store, external, runs, run := ciCapacityRig(t)
-	external.responses["actions_list acme/mewla"] = runs(run("CI", 5, "failure", 4*time.Hour, 1))
-	setJobs(external, 5, neverAcquired("Daemon (Go, macOS)"))
-	collector.Collect(context.Background(), []string{SourceExternal}, true)
-
-	external.responses["actions_list acme/mewla"] = runs(run("CI", 5, "failure", 4*time.Hour, 1), run("CI", 6, "failure", time.Hour, 1))
-	collector.Collect(context.Background(), []string{SourceExternal}, true)
-	if red := store.Problems(Filter{Kind: RuleCIRed}); len(red) != 1 || !red[0].Active {
-		t.Fatalf("red problems = %+v", red)
+func TestRerunGoingGreenClearsTheWait(t *testing.T) {
+	rig := newCIRig(t, warmEnded.Add(3*time.Hour))
+	rig.listRuns(fixtureRun("Warm native build caches", runWarm, "failure", 1, warmEnded))
+	rig.plugin(t, runWarm, nil)
+	rig.collect()
+	if open, _ := problemsOf(rig.store, RuleCIWaiting); open != 1 {
+		t.Fatal("no wait recorded")
 	}
-	if waiting := store.Problems(Filter{Kind: RuleCIWaiting}); len(waiting) != 1 || waiting[0].Active {
-		t.Fatalf("waiting should have closed: %+v", waiting)
+	rig.at(warmEnded.Add(4*time.Hour)).listRuns(
+		fixtureRun("Warm native build caches", runWarm, "failure", 1, warmEnded),
+		fixtureRun("Warm native build caches", runWarm, "success", 2, warmEnded.Add(3*time.Hour+30*time.Minute)))
+	rig.collect()
+	if open, closed := problemsOf(rig.store, RuleCIWaiting); open != 0 || closed != 1 {
+		t.Fatalf("after the re-run went green: open %d closed %d", open, closed)
+	}
+	if open, _ := problemsOf(rig.store, RuleCIRed); open != 0 {
+		t.Fatal("CI is red after a green re-run")
 	}
 }
 
-func mustRuns(items ...any) fakeResponse {
-	raw, _ := json.Marshal(map[string]any{"workflow_runs": items})
-	return fakeResponse{Status: 200, Body: raw}
+func TestAWaitThenARealFailureIsRedNotWaiting(t *testing.T) {
+	rig := newCIRig(t, ciEnded.Add(3*time.Hour))
+	rig.listRuns(fixtureRun("CI", runCI, "failure", 1, ciEnded))
+	rig.plugin(t, runCI, nil)
+	rig.collect()
+
+	later := ciEnded.Add(2*time.Hour + 30*time.Minute)
+	rig.at(ciEnded.Add(4*time.Hour)).listRuns(fixtureRun("CI", runCI, "failure", 1, ciEnded), fixtureRun("CI", 46520000001, "failure", 1, later))
+	rig.collect()
+	if open, _ := problemsOf(rig.store, RuleCIRed); open != 1 {
+		t.Fatal("a real failure after a wait is not red")
+	}
+	if open, _ := problemsOf(rig.store, RuleCIWaiting); open != 0 {
+		t.Fatal("the wait stayed open after a real result")
+	}
+}
+
+// What the live daemon holds from tonight: the failures recorded before Watch
+// read jobs, and a red problem raised from them. One pass corrects them.
+func TestFailuresRecordedBeforeJobsWereReadBecomeWaits(t *testing.T) {
+	rig := newCIRig(t, warmEnded.Add(30*time.Minute))
+	projectID := rig.store.Projects()[0].ID
+	old := func(workflow string, run int, at time.Time) Signal {
+		return Signal{
+			ID:     signalID(SourceExternal, "github-run|acme/mewla|"+fmt.Sprint(run)+"|1"),
+			Source: SourceExternal, ProjectID: projectID, Time: at, Kind: kindCIFailed,
+			Excerpt: workflow + " failure on main: commit",
+			Refs:    map[string]string{"repo": "acme/mewla", "run": fmt.Sprint(run), "workflow": workflow, "branch": "main", "conclusion": "failure"},
+		}
+	}
+	if _, err := rig.store.Append([]Signal{old("CI", runCI, ciEnded), old("Warm native build caches", runWarm, warmEnded)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := evaluateRules(rig.store, rig.now); err != nil {
+		t.Fatal(err)
+	}
+	if open, _ := problemsOf(rig.store, RuleCIRed); open != 2 {
+		t.Fatalf("the old signals should be red first: %d", open)
+	}
+
+	// Now: CI's attempt 2 was cancelled, Warm's attempt 2 is queued, so
+	// neither is a completed run Watch could list again.
+	rig.listRuns()
+	rig.plugin(t, runCI, nil)
+	rig.plugin(t, runWarm, nil)
+	rig.collect()
+
+	if open, closed := problemsOf(rig.store, RuleCIRed); open != 0 || closed != 2 {
+		t.Fatalf("red problems: open %d closed %d", open, closed)
+	}
+	if waits := rig.store.Signals(Filter{Kind: kindCIWaiting}); len(waits) != 2 {
+		t.Fatalf("waiting signals = %+v", waits)
+	}
+	for _, problem := range rig.store.Problems(Filter{}) {
+		if problem.Active && urgent(problem, rig.now) {
+			t.Fatalf("urgent: %+v", problem)
+		}
+	}
+	// The pass is once: the same signals are not recorded again.
+	before := rig.store.SignalCount()
+	rig.collect()
+	if rig.store.SignalCount() != before {
+		t.Fatal("the correction was recorded twice")
+	}
 }
