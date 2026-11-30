@@ -56,6 +56,9 @@ command = "opencode"
 	if cold.UsableCount != 2 {
 		t.Fatalf("cold usable = %d", cold.UsableCount)
 	}
+	// The warm check has the default budget: only the cold one is meant to
+	// run out of time.
+	options.ProbeTimeout = 0
 	warm := CheckExecutors(options)
 	for id, version := range map[string]string{"codex": "0.99.0", "opencode": "2.0.1"} {
 		item := findItem(warm, id)
