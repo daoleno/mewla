@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AUTO_CHECK_INTERVAL_MS, appUpdatePending, appUpdateRow, type AppUpdateState } from "./appUpdate";
-import { DesktopUpdateController, desktopArtifact, desktopUpdateButton, isNoMacFiles, type DesktopUpdateFound, type DesktopUpdater } from "./desktopUpdate";
+import { DESKTOP_CHECK_INTERVAL_MS, DesktopUpdateController, desktopArtifact, desktopUpdateButton, isNoMacFiles, type DesktopUpdateFound, type DesktopUpdater, type ThisMacUpdates } from "./desktopUpdate";
 
 class FakeUpdater implements DesktopUpdater {
   installed: string | null = "0.4.17";
@@ -250,16 +250,121 @@ describe("Mewla for Mac's update", () => {
     expect(isNoMacFiles(new Error("https://x/latest.json.sig: HTTP 404"))).toBe(false);
   });
 
-  test("returning to the foreground checks at most every six hours", async () => {
+  test("it looks again every hour, as the daemon does, not sooner", async () => {
     const updater = new FakeUpdater();
     const controller = new DesktopUpdateController(updater);
     await controller.start();
+    updater.time += DESKTOP_CHECK_INTERVAL_MS - 1;
     await controller.foreground();
     expect(updater.checks).toBe(1);
-    updater.time += AUTO_CHECK_INTERVAL_MS;
+    updater.time += 1;
     updater.found = newer;
     await controller.foreground();
     expect(updater.checks).toBe(2);
     expect(controller.state.kind).toBe("ready");
+  });
+});
+
+/** This Mac's daemon updates the whole app (0.4.40 on). */
+class DaemonOwnedUpdater extends FakeUpdater {
+  mac: ThisMacUpdates | null = { version: "0.4.17", updatesApp: true };
+  daemonInstalls = 0;
+  daemonInstallError: Error | null = null;
+  usingIt = false;
+  relaunches: string[] = [];
+  async thisMac() {
+    return this.mac;
+  }
+  async installByDaemon() {
+    this.daemonInstalls += 1;
+    if (this.daemonInstallError) throw this.daemonInstallError;
+  }
+  active() {
+    return this.usingIt;
+  }
+  async relaunch() {
+    this.relaunches.push(this.mac?.version ?? "");
+    return true;
+  }
+}
+
+describe("Mewla for Mac's update, installed by This Mac's daemon", () => {
+  test("a newer release waits for the daemon: nothing is downloaded or staged for the quit, and the button shows", async () => {
+    const updater = new DaemonOwnedUpdater();
+    updater.found = newer;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    expect(controller.state).toEqual({ kind: "ready", update: desktopArtifact("0.4.18", newer.url), fileName: "" });
+    expect(desktopUpdateButton(controller.state)).toBe(true);
+    expect(updater.downloads).toBe(0);
+    expect(updater.staged).toBe(0);
+  });
+
+  test("the button asks the daemon to install now, and the window starts again as the new app as soon as it runs, in use or not", async () => {
+    const updater = new DaemonOwnedUpdater();
+    updater.found = newer;
+    updater.usingIt = true;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    await controller.press();
+    expect(updater.daemonInstalls).toBe(1);
+    expect(updater.restarts).toBe(0);
+    await controller.follow();
+    expect(updater.relaunches).toEqual([]);
+    updater.mac = { version: "0.4.18", updatesApp: true };
+    await controller.follow();
+    expect(updater.relaunches).toEqual(["0.4.18"]);
+  });
+
+  test("updated by itself, the window starts again only while the person is not using it, once per version", async () => {
+    const updater = new DaemonOwnedUpdater();
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    updater.mac = { version: "0.4.18", updatesApp: true };
+    updater.usingIt = true;
+    await controller.follow();
+    expect(updater.relaunches).toEqual([]);
+    updater.usingIt = false;
+    await controller.follow();
+    await controller.follow();
+    expect(updater.relaunches).toEqual(["0.4.18"]);
+  });
+
+  test("a daemon put back to the window's own version, or an older one, starts nothing", async () => {
+    const updater = new DaemonOwnedUpdater();
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    await controller.follow();
+    updater.mac = { version: "0.4.16", updatesApp: true };
+    await controller.follow();
+    expect(updater.relaunches).toEqual([]);
+  });
+
+  test("a daemon that does not update the app (stopped or older) leaves it to the app's own updater, staged for the quit", async () => {
+    const updater = new DaemonOwnedUpdater();
+    updater.mac = null;
+    updater.found = newer;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    expect(controller.state.kind).toBe("ready");
+    expect(updater.downloads).toBe(1);
+    expect(updater.staged).toBe(1);
+    await controller.press();
+    expect(updater.restarts).toBe(1);
+    expect(updater.daemonInstalls).toBe(0);
+  });
+
+  test("a daemon that cannot install says so on the button's row, and a click asks it again", async () => {
+    const updater = new DaemonOwnedUpdater();
+    updater.found = newer;
+    updater.daemonInstallError = new Error("Mewla 0.4.18 could not be installed");
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    await controller.press();
+    expect(controller.state.kind).toBe("failed");
+    updater.daemonInstallError = null;
+    await controller.press();
+    expect(updater.daemonInstalls).toBe(2);
+    expect(updater.downloads).toBe(0);
   });
 });

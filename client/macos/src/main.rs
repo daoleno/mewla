@@ -178,6 +178,35 @@ fn install_host(host: &nsh_engine::HostChannel, config: daemon::Config, secrets:
         call.reply(Ok::<Value, String>(Value::Null));
     });
 
+    // `app.relaunch`: once This Mac's daemon has replaced the app (daemon/macupdate), the window starts again as the
+    // new one (ui/update/update.ts quits right after): a shell waits for this process to end and opens the app at the
+    // path it started from, in the background (`open -g`, so it does not take the person's keyboard). The path is
+    // taken now, at launch: afterwards this process's own executable is the old app, moved aside.
+    let installed_app = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.canonicalize().ok())
+        .and_then(|exe| Some(exe.parent()?.parent()?.parent()?.to_path_buf()))
+        .filter(|app| app.extension().is_some_and(|ext| ext == "app"));
+    host.handle("app.relaunch", move |call| {
+        use std::os::unix::process::CommandExt as _;
+        let Some(app) = installed_app.clone() else {
+            call.reply(Err::<Value, String>("not run from an app bundle".into()));
+            return;
+        };
+        let spawned = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg("while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open -g \"$1\"")
+            .arg(std::process::id().to_string())
+            .arg(&app)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0)
+            .spawn();
+        log::warn!("relaunch: {} once this process ends: {:?}", app.display(), spawned.as_ref().map(|child| child.id()));
+        call.reply(spawned.map(|_| Value::Null).map_err(|err| err.to_string()));
+    });
+
     // The Expo app's storage the phone hosts hand over once: a Mac never had one.
     host.handle("app.legacyStorage", |call| call.reply(Ok(Value::Null)));
     host.handle("app.legacyStorageCopied", |call| call.reply(Ok(Value::Null)));

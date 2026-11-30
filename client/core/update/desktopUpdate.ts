@@ -7,13 +7,27 @@ import {
 } from "./appUpdate";
 
 /**
- * Mewla for Mac's own update, the way desktop apps do it: NSH's updater downloads the newer `.app` (its daemon and CLI
- * inside, from the signed `latest.json` of the GitHub release) on its own and stages it to replace the app when it
- * quits (`installOnQuit`), so nobody stays stale; the header's Update button, once it is `ready`, installs it now and
- * starts the new app. The states are the app's update states (`AppUpdateState`), so the same row serves every
- * platform; a desktop update has only a version to show, so the artifact's other fields are the ones this installer
- * does not use.
+ * Mewla for Mac's own update. Since 0.4.40 This Mac's daemon updates the whole app by itself (daemon/macupdate): it
+ * reads the same signed `latest.json`, installs the new `.app` at a quiet moment and puts the old one back if the new
+ * one does not come up, whether or not this window is open. The window then only follows: it shows the update as
+ * `ready` (the Update button asks the daemon to install now) and, once the daemon runs a newer Mewla than this window,
+ * starts again as the new app while the person is not using it.
+ *
+ * With a daemon that does not update the app (stopped, or older), NSH's updater does it the way desktop apps do:
+ * downloads the newer `.app` and stages it to replace the app when it quits (`installOnQuit`); the header's Update
+ * button, once it is `ready`, installs it now and starts the new app. The states are the app's update states
+ * (`AppUpdateState`), so the same row serves every platform; a desktop update has only a version to show, so the
+ * artifact's other fields are the ones this installer does not use.
  */
+
+/** How often the Mac app looks for a release: hourly, as its daemon does. */
+export const DESKTOP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+
+/** This Mac's daemon, as its update status says: the Mewla it runs, and whether it updates the whole app. */
+export interface ThisMacUpdates {
+  version: string;
+  updatesApp: boolean;
+}
 
 /** A newer version of the app, as NSH's `checkForUpdate` answers. */
 export interface DesktopUpdateFound {
@@ -37,6 +51,14 @@ export interface DesktopUpdater {
   openUrl(url: string): Promise<boolean>;
   now(): number;
   warn?(message: string, error?: unknown): void;
+  /** This Mac's daemon's update status; null when it does not answer. */
+  thisMac?(): Promise<ThisMacUpdates | null>;
+  /** Asks This Mac's daemon to install its waiting update now. */
+  installByDaemon?(): Promise<void>;
+  /** The person is using the app now (it is the active app). */
+  active?(): boolean;
+  /** Starts the app again from the installed bundle, in the background; false when it chose not to (it just did). */
+  relaunch?(): Promise<boolean>;
 }
 
 /** The update as a row shows it: the version, and the fields an installer of another platform needs left empty. */
@@ -74,6 +96,11 @@ export class DesktopUpdateController {
   private staged = false;
   private restarting = false;
   private failedAt = 0;
+  /** This Mac's daemon updates the app: nothing is downloaded or staged here. */
+  private daemonOwns = false;
+  /** The person pressed Update: the window starts again as soon as the new app runs, in use or not. */
+  private relaunchWanted = false;
+  private relaunchedFor: string | null = null;
   private readonly listeners = new Set<(state: AppUpdateState) => void>();
 
   constructor(private readonly deps: DesktopUpdater) {}
@@ -123,20 +150,65 @@ export class DesktopUpdateController {
         // An install the updater cannot make (the app runs from a disk image): the release page, by hand.
         return this.openRelease();
       case "failed":
+        if (this.daemonOwns) return this.installByDaemon(state.update);
         if (!this.staged) await this.stage(state.update);
         if (this.staged) await this.restart(state.update);
         return;
       case "ready":
-        return this.restart(state.update);
+        return this.daemonOwns ? this.installByDaemon(state.update) : this.restart(state.update);
+    }
+  }
+
+  /**
+   * Called every minute: once This Mac's daemon runs a newer Mewla than this window, the app on disk has been
+   * replaced, and the window starts again as the new app: at once when the person asked for the update, otherwise
+   * while they are not using it. Once per version.
+   */
+  async follow(): Promise<void> {
+    await this.started;
+    if (!this.installed || !this.deps.relaunch) return;
+    const mac = await this.readThisMac();
+    if (!mac || !isNewerVersion(mac.version, this.installed) || this.relaunchedFor === mac.version) return;
+    if (!this.relaunchWanted && this.deps.active?.()) return;
+    this.relaunchedFor = mac.version;
+    try {
+      if (!(await this.deps.relaunch())) this.warn("relaunch skipped", `already started again for ${mac.version}`);
+    } catch (error) {
+      this.relaunchedFor = null;
+      this.warn("relaunch failed", error);
+    }
+  }
+
+  private async readThisMac(): Promise<ThisMacUpdates | null> {
+    if (!this.deps.thisMac) return null;
+    const mac = await this.deps.thisMac().catch(() => null);
+    if (mac) this.daemonOwns = mac.updatesApp && !!this.deps.installByDaemon;
+    return mac;
+  }
+
+  /** The Update button while the daemon owns the update: it installs now, and the window follows it. */
+  private async installByDaemon(update: AndroidUpdateArtifact): Promise<void> {
+    if (this.restarting) return;
+    this.restarting = true;
+    this.relaunchWanted = true;
+    try {
+      await this.deps.installByDaemon?.();
+      if (this.current.kind === "failed") this.set({ kind: "ready", update, fileName: "" });
+    } catch (error) {
+      this.relaunchWanted = false;
+      this.fail(update, "update failed", error);
+    } finally {
+      this.restarting = false;
     }
   }
 
   async check(manual = false): Promise<void> {
     if (!this.installed) return;
-    if (!shouldCheckForUpdate(this.current, this.lastCheckAt, this.deps.now(), manual)) return;
+    if (!shouldCheckForUpdate(this.current, this.lastCheckAt, this.deps.now(), manual, DESKTOP_CHECK_INTERVAL_MS)) return;
     this.lastCheckAt = this.deps.now();
     this.set({ kind: "checking" });
     try {
+      await this.readThisMac();
       const found = await this.deps.check();
       this.found = found;
       if (!found || !isNewerVersion(found.version, this.installed)) {
@@ -147,6 +219,12 @@ export class DesktopUpdateController {
       // An app the updater cannot replace (run from a disk image) only offers the release page.
       if (!found.canInstall) {
         this.set({ kind: "available", update });
+        return;
+      }
+      // The daemon installs it at a quiet moment; the button asks it to now. Staging it here too could put this
+      // download back over a newer app the daemon installed meanwhile when the window quits.
+      if (this.daemonOwns) {
+        this.set({ kind: "ready", update, fileName: "" });
         return;
       }
       await this.stage(update);

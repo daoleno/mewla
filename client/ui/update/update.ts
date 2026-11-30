@@ -1,8 +1,11 @@
-import { type Accessor, computed, effect, host, openUrl, platform, signal, lifecycle } from "nsh";
+import { Application, type Accessor, computed, effect, host, openUrl, platform, signal, lifecycle, Storage } from "nsh";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { AUTO_CHECK_INTERVAL_MS, appUpdatePending, type AppUpdateState, type UpdateHostInfo } from "../../core/update/appUpdate";
+import { appUpdatePending, type AppUpdateState, type UpdateHostInfo } from "../../core/update/appUpdate";
 import { DesktopUpdateController, desktopUpdateButton, type DesktopUpdater } from "../../core/update/desktopUpdate";
+import { getDaemonUpdate, installDaemonUpdate } from "../../core/settings/computer";
 import { isMacApp } from "../mac/app";
+import { isThisMac } from "../mac/local";
+import { servers } from "../session";
 import { AppUpdateController, type AppInstaller, type AppUpdateDeps, type DownloadProgress, type DownloadRequest } from "../../core/update/controller";
 
 /**
@@ -75,7 +78,29 @@ function hostDeps(): AppUpdateDeps {
   };
 }
 
-/** NSH's updater, as Mewla for Mac's update controller uses it. */
+/** This Mac's own computer entry: the daemon in this app. */
+const thisMacServer = () => servers().find((server) => isThisMac(server)) ?? null;
+
+/** When the window last started again for an update, so one that comes back as the old app cannot loop. */
+const RELAUNCHED_KEY = "mewla:v1:mac_relaunched_for";
+const RELAUNCH_GAP_MS = 30 * 60 * 1000;
+
+/** Starts the app again from the installed bundle, in the background (client/macos main.rs `app.relaunch`). */
+async function relaunchInstalled(version: string): Promise<boolean> {
+  try {
+    const last = JSON.parse((await Storage.getItem(RELAUNCHED_KEY)) ?? "null") as { version: string; at: number } | null;
+    if (last && last.version === version && Date.now() - last.at < RELAUNCH_GAP_MS) return false;
+    await Storage.setItem(RELAUNCHED_KEY, JSON.stringify({ version, at: Date.now() }));
+  } catch {
+    // No storage: start again anyway; the version check still holds a loop to once a minute at most.
+  }
+  console.log(`[app-update] This Mac runs Mewla ${version}: starting the window again as it`);
+  await host.call("app.relaunch", {}, { timeout: 10_000 });
+  Application.quit();
+  return true;
+}
+
+/** NSH's updater, as Mewla for Mac's update controller uses it, and This Mac's daemon, which updates the app itself. */
 const nshUpdater: DesktopUpdater = {
   installedVersion: () => shellInfo().version ?? null,
   check: async () => {
@@ -88,6 +113,21 @@ const nshUpdater: DesktopUpdater = {
   openUrl: async (url) => (await openUrl(url)).opened,
   now: () => Date.now(),
   warn: (message, error) => console.warn(message, error instanceof Error ? error.message : error),
+  thisMac: async () => {
+    const server = thisMacServer();
+    const status = server ? await getDaemonUpdate(server) : null;
+    return status ? { version: status.version, updatesApp: status.supported } : null;
+  },
+  installByDaemon: async () => {
+    const server = thisMacServer();
+    if (!server) throw new Error("This Mac's Mewla is not running");
+    await installDaemonUpdate(server);
+  },
+  active: () => lifecycle() === "active",
+  relaunch: async () => {
+    const status = await nshUpdater.thisMac?.();
+    return status ? relaunchInstalled(status.version) : false;
+  },
 };
 
 /** What the owner needs of either controller. */
@@ -97,6 +137,8 @@ interface AppUpdateOwner {
   start(): Promise<void>;
   foreground(): Promise<void>;
   press(): Promise<void>;
+  /** The Mac: follows This Mac's daemon, which updates the app (DesktopUpdateController.follow). */
+  follow?(): Promise<void>;
 }
 
 /** An update owner; the app has one (`appUpdate`), tests make their own with a key and fetch of theirs. */
@@ -117,9 +159,14 @@ export function createAppUpdate(overrides: Partial<AppUpdateDeps> = {}, desktop:
       effect(() => {
         if (lifecycle() === "active") void controller.foreground();
       });
-      // The Mac's app runs for weeks with its window closed: it looks again by itself (the controller keeps the
-      // six hours between checks), so the update is downloaded before anyone opens the window.
-      if (desktop) setInterval(() => void controller.foreground(), AUTO_CHECK_INTERVAL_MS / 6);
+      // The Mac's app runs for weeks with its window closed: it looks again by itself (the controller keeps an hour
+      // between checks), and each minute follows This Mac's daemon, which updates the app and whose new version the
+      // window then starts again as.
+      if (desktop)
+        setInterval(() => {
+          void controller.foreground();
+          void controller.follow?.();
+        }, 60_000);
     },
     press() {
       void controller.press();

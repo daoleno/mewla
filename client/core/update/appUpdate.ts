@@ -306,10 +306,11 @@ export function shouldCheckForUpdate(
   lastCheckAt: number,
   now: number,
   manual: boolean,
+  interval: number = AUTO_CHECK_INTERVAL_MS,
 ): boolean {
   if (state.kind === "idle") return true;
   if (state.kind !== "current" && state.kind !== "checkFailed") return false;
-  return now - lastCheckAt >= (manual ? MANUAL_CHECK_COOLDOWN_MS : AUTO_CHECK_INTERVAL_MS);
+  return now - lastCheckAt >= (manual ? MANUAL_CHECK_COOLDOWN_MS : interval);
 }
 
 /** What the About section's update row shows: a short state, and the one action when there is one. */
