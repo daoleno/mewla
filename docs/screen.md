@@ -132,8 +132,7 @@ screen as it is.
 Turn the phone on its side and the picture follows. An agent's browser window
 you hold is laid out again for the wider view, in the same pixels at most as a
 tall one, and laid out tall again when you turn back, without leaving the view.
-A Mac's own screen is a new view in the new shape: the Mac lays its desktop out
-wide for the sideways phone, and tall again when you turn back. Sideways, Take over
+A Mac's own screen keeps the shape it was opened in. Sideways, Take over
 and Give back stand in the header, not in a bar under the picture, so the
 picture gets that room too.
 

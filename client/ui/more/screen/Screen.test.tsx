@@ -465,32 +465,12 @@ describe("Screen: the live viewer", () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
     await goLive(app);
     expect(app.shows("id:screen-rail")).toBe(false);
-    const shapeOf = (url: string) => new URL(url).searchParams.get("shape");
-    const first = shapeOf((opened(app)[0].data as { url: string }).url);
-    expect(first).toBe("390x712");
-    // Turned: the computer lays its own screen out in the new shape, which is a new view (a desktop is made once per view).
     await app.setViewport(844, 390);
-    await app.waitUntil(() => opened(app).length === 2);
-    expect(shapeOf((opened(app)[1].data as { url: string }).url)).toBe("844x390");
-    await goLive(app);
     await app.waitFor("id:screen-rail");
     expect(app.shows("id:screen-rail-options")).toBe(true);
-    // The keyboard in the same orientation never asks again.
-    await app.setViewport(844, 200);
-    await app.wait(150);
-    expect(opened(app)).toHaveLength(2);
     await app.setViewport(390, 844);
-    await app.waitUntil(() => opened(app).length === 3);
-    expect(shapeOf((opened(app)[2].data as { url: string }).url)).toBe("390x712");
-  });
-
-  test("a turn does not restart the view of a computer that shows its screen as it is", async () => {
-    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json({ ...base, platform: "windows" }) }));
-    await goLive(app);
-    await app.setViewport(844, 390);
-    await app.wait(300);
+    await app.waitUntil(() => !app.shows("id:screen-rail"));
     expect(opened(app)).toHaveLength(1);
-    expect(app.shows("id:screen-rail")).toBe(true);
   });
 
   test("the menu disconnects while live and reconnects after", async () => {

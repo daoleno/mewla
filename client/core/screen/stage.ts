@@ -76,16 +76,6 @@ export function shouldFit(last: StageSize | null, next: StageSize): boolean {
   return next.height - last.height >= 1;
 }
 
-/**
- * Whether the phone turned between two shapes it asked its computer's own screen for (a Mac lays itself out in the
- * view's shape when the view opens): one is taller than wide and the other is not. A smaller change (a status bar,
- * the keyboard) keeps the desktop as it is.
- */
-export function shapeTurned(was: { width: number; height: number } | null, now: { width: number; height: number } | null): boolean {
-  if (!was || !now) return false;
-  return was.width > was.height !== now.width > now.height;
-}
-
 /** The fit message for a view, whole points. */
 export function fitMessage(size: StageSize): { type: "fit"; width: number; height: number; dpr: number } {
   return { type: "fit", width: Math.round(size.width), height: Math.round(size.height), dpr: Math.round(size.dpr * 1000) / 1000 };
