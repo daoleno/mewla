@@ -108,6 +108,13 @@ func (s *Store) mailbox(ctx context.Context, address string) (mailboxRow, error)
 	return row, err
 }
 
+// OwnerOf says which account and computer an address belongs to; both are
+// empty once the service has forgotten them (ForgetAfter a mailbox closes).
+func (s *Store) OwnerOf(ctx context.Context, address string) (accountID, machineID string, err error) {
+	row, err := s.mailbox(ctx, address)
+	return row.AccountID, row.MachineID, err
+}
+
 // machineMailboxes lists a computer's mailboxes that are not released.
 func (s *Store) machineMailboxes(ctx context.Context, machineID string) ([]mailboxRow, error) {
 	rows, err := s.db.QueryContext(ctx,
@@ -273,4 +280,17 @@ func (s *Store) expire(ctx context.Context, cutoffMS, oldestDay int64) (int64, e
 		return n, err
 	}
 	return n, nil
+}
+
+// forget clears whose a mailbox was once it has been closed (released or
+// expired) since before cutoffMS. The address stays, so it is never given out
+// again, but nothing links it to an account or a computer any more.
+func (s *Store) forget(ctx context.Context, cutoffMS int64) (int64, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE mailboxes SET account_id = '', machine_id = ''
+		WHERE (account_id != '' OR machine_id != '')
+		AND ((released_ms > 0 AND released_ms < ?) OR (released_ms = 0 AND expires_ms < ?))`, cutoffMS, cutoffMS)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

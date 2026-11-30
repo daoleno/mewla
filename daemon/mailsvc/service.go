@@ -45,11 +45,14 @@ const (
 	DefaultMaxPerMailboxDay       = 200
 	DefaultMaxPendingPerAccount   = 200 << 20
 	DefaultRetention              = 24 * time.Hour
-	DefaultMailboxTTL             = 7 * 24 * time.Hour
-	MaxMailboxTTL                 = 90 * 24 * time.Hour
-	maxWait                       = 50 * time.Second
-	maxBatchMessages              = 50
-	maxBatchBytes                 = 24 << 20
+	// ForgetAfter is how long after a mailbox closes the service still knows
+	// whose it was; then only the bare address stays (never given out again).
+	ForgetAfter       = 30 * 24 * time.Hour
+	DefaultMailboxTTL = 7 * 24 * time.Hour
+	MaxMailboxTTL     = 90 * 24 * time.Hour
+	maxWait           = 50 * time.Second
+	maxBatchMessages  = 50
+	maxBatchBytes     = 24 << 20
 )
 
 // Config configures a Service.
@@ -521,6 +524,11 @@ func (s *Service) Expire(ctx context.Context) {
 	}
 	if n > 0 {
 		s.config.Logf("mail: expired %d unfetched messages", n)
+	}
+	if n, err := s.config.Store.forget(ctx, now.Add(-ForgetAfter).UnixMilli()); err != nil {
+		s.config.Logf("mail: forget: %v", err)
+	} else if n > 0 {
+		s.config.Logf("mail: forgot the owners of %d closed mailboxes", n)
 	}
 }
 

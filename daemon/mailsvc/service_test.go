@@ -23,6 +23,7 @@ import (
 const domain = "mail.test"
 
 type harness struct {
+	store    *mailsvc.Store
 	t        *testing.T
 	service  *mailsvc.Service
 	api      *httptest.Server
@@ -45,6 +46,7 @@ func newHarness(t *testing.T, mutate ...func(*mailsvc.Config)) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
+	h.store = store
 	config := mailsvc.Config{
 		Store:     store,
 		Domain:    domain,
@@ -247,6 +249,20 @@ func TestExpiryKeepAndRetention(t *testing.T) {
 	h.now.Add(int64(31 * 24 * time.Hour / time.Millisecond))
 	if err := h.send("a@sender.test", []string{box.Address}, message(box.Address, "late", "y")); !isSMTP(err, "550") {
 		t.Fatalf("send after expiry: %v (want 550)", err)
+	}
+	// Whose it was is known for a while after it closed, then only the address stays.
+	h.service.Expire(ctx)
+	if account, machine, _ := h.store.OwnerOf(ctx, box.Address); account != "acct-1" || machine != "machine-1" {
+		t.Fatalf("owner forgotten too soon: %q %q", account, machine)
+	}
+	h.now.Add(int64(mailsvc.ForgetAfter/time.Millisecond) + 1)
+	h.service.Expire(ctx)
+	if account, machine, err := h.store.OwnerOf(ctx, box.Address); err != nil || account != "" || machine != "" {
+		t.Fatalf("owner kept past ForgetAfter: %q %q %v", account, machine, err)
+	}
+	// The bare address is still never given out again, and still refuses mail.
+	if err := h.send("a@sender.test", []string{box.Address}, message(box.Address, "later", "y")); !isSMTP(err, "550") {
+		t.Fatalf("send to a forgotten mailbox: %v (want 550)", err)
 	}
 }
 
