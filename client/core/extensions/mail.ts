@@ -116,8 +116,9 @@ export function mailboxTerm(mailbox: Pick<MailMailbox, "expires_at_ms" | "releas
   if (mailbox.released_at_ms) return "Released";
   const left = mailbox.expires_at_ms - now;
   if (left <= 0) return "Closed";
-  const days = Math.floor(left / 86_400_000);
-  if (days < 1) return "Closes today";
+  if (left < 86_400_000) return "Closes today";
+  // Rounded: an address just made for 7 days reads 7, not 6.
+  const days = Math.round(left / 86_400_000);
   return days === 1 ? "1 day left" : `${days} days left`;
 }
 

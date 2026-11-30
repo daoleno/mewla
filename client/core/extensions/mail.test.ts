@@ -70,6 +70,7 @@ describe("words on the page", () => {
   test("a mailbox's term", () => {
     expect(mailboxTerm({ expires_at_ms: NOW + 3 * DAY + 5 }, NOW)).toBe("3 days left");
     expect(mailboxTerm({ expires_at_ms: NOW + DAY + 5 }, NOW)).toBe("1 day left");
+    expect(mailboxTerm({ expires_at_ms: NOW + 7 * DAY - 60_000 }, NOW)).toBe("7 days left");
     expect(mailboxTerm({ expires_at_ms: NOW + 3_600_000 }, NOW)).toBe("Closes today");
     expect(mailboxTerm({ expires_at_ms: NOW - 1 }, NOW)).toBe("Closed");
     expect(mailboxTerm({ expires_at_ms: NOW + DAY * 9, released_at_ms: NOW }, NOW)).toBe("Released");
