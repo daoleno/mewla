@@ -268,13 +268,18 @@ command only says so. `mewla restart` restarts it at any time.
 
 ### Automatic updates
 
-A released `mewla` on Linux and Windows checks every hour, downloads a newer
-stable release, and installs it without waiting for Workers or Brain to finish:
-they keep running in the session host while Mewla restarts. It waits only for a
-moment when the restart cuts nothing Mewla itself carries (a permission
-question an agent is waiting on, a model reply passing through Mewla, a message
-being typed into Brain), and at most an hour. While it waits, Brain's Chat says
-so, **Update to 0.4.15 waiting for a permission answer**, with **Update now**.
+A released `mewla` on Linux and Windows, and [Mewla for Mac](mac-app.md#updates)
+as a whole app, checks every hour, downloads a newer stable release, and
+installs it without waiting for Workers or Brain to finish: they keep running
+in the session host while Mewla restarts, and an agent's model request made
+during the restart is retried until Mewla answers again. It waits only for a
+moment when the restart cuts nothing Mewla itself carries. A permission
+question an agent is waiting on, a message being typed into Brain, a Screen or
+display view open on a device, and an agent using the computer's screen are
+waited for as long as they last; a model reply passing through Mewla at most
+an hour, after which it is let finish as on any restart. While it waits,
+Brain's Chat says so, **Update to 0.4.40 waiting for a Screen view**, with
+**Update now**.
 Mewla 0.4.14 and older install only once no Worker is running, so a computer
 that is always busy stays on its version; with an app from 0.4.15 on, Brain's
 Chat shows **Update to … waiting for Workers to finish** with **Update now**, which
@@ -297,7 +302,9 @@ new version. If it exits, hangs or never answers, the old process kills it, puts
 the databases back and starts the old version again; that version is not tried
 again. The previous binary stays next to the installed one as `mewla.prev`.
 A power cut in the middle leaves the old binary in place, and the next start
-puts the databases back.
+puts the databases back. Mewla for Mac keeps the previous app beside the new
+one until the new daemon answers, and puts it back if it does not
+([Mewla for Mac](mac-app.md#updates)).
 
 ### What's new after an update
 

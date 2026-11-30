@@ -62,20 +62,35 @@ directory and your phone's pairing when installing the new version.
 
 ## Updates
 
-Mewla looks for a newer release at launch, when you come back to it and every
-few hours while it runs, and downloads it on its own (checked against the update
-key built into the app). When it is ready, an **Update** button appears at the
-top right of the window's title bar (in the header when the window is narrow, in
-full screen at the top of the left pane), and the cat's menu offers **Restart to
-update to X**. One click replaces the app, restarts the daemon onto the new
-version and opens Mewla again. If you never click, the update is put in place
-when you quit Mewla, and the next start opens the new version. **Settings →
+Mewla updates itself, the app and its daemon together, within about an hour of
+a release, whether or not its window is open. The daemon looks every hour,
+downloads the new app and checks it as the app's own updater does (the release's
+signed manifest and the archive's SHA-256), and also that the new app is signed
+as the installed one is, so its permissions stay Mewla's. It puts the new app in
+place at a moment when that cuts nothing: no permission question waiting, no
+message being typed into Brain, no Screen view open, no agent using the screen;
+a model reply is let finish. The daemon then stops and macOS starts it again
+from the new app, so the phone and Brain are back within seconds. Sessions and
+Workers keep running, the paired devices, Triggers and the login item stay as
+they were, and Brain's Chat shows **Updated to X · What's new**. The window
+starts again as the new version the next time you are not using Mewla.
+
+The previous app stays beside the new one until the new daemon answers. If it
+does not within three minutes, Mewla puts the previous app back by itself,
+the computer page says **Mewla X did not start; still on Y**, and that version
+is not tried again.
+
+While an update waits, Brain's Chat says what for, with **Update now**. The
+**Update** button at the top right of the window's title bar (in the header
+when the window is narrow, in full screen at the top of the left pane) and the
+cat's menu's **Restart to update to X** install it at once. **Settings →
 General** shows the version and where the update stands, and checks again when
-you ask. An install that cannot replace itself (the app run from the disk image)
-shows **Update to X**, which opens the release page. Sessions keep running, and the paired
-devices and the login item stay as they were. Once any Worker's model reply has
-finished, the daemon stops and macOS starts it again from the installed app,
-so the phone and Brain are back within seconds. A daemon from Mewla 0.4.32 or
+you ask. An install that cannot replace itself (the app run from the disk
+image) shows **Update to X**, which opens the release page. With the daemon
+stopped, the app updates itself: the update is put in place when you quit
+Mewla, or at once with **Update**. Mewla for Mac 0.4.39 and earlier update only
+that way, so reaching 0.4.40 takes one quit or click; after that it is
+automatic. A daemon from Mewla 0.4.32 or
 earlier can stall at that restart; the new app stops it after 15 seconds so
 macOS starts the new one. What the daemon writes outside its log (a crash, a
 stall's details) is kept in `~/.mewla/logs/daemon-stderr.log`, and what the

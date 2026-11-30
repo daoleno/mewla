@@ -222,9 +222,14 @@ choose **Reconnect** on Slack in Extensions if it still says so.
 
 ## A newer Mewla does not install
 
-An update waits for at most an hour, and Brain's Chat says what for. Mewla
-0.4.14 and older install only once no Worker is running: tap **Update now** in
-Brain's Chat or **Update** on the computer page, or run `mewla update`, once.
+Brain's Chat says what an update waits for: a permission question, a message
+to Brain, a Screen view or an agent using the screen holds it as long as it
+lasts, a model reply at most an hour. **Update now** installs it at once. Mewla
+0.4.14 and older install only once no Worker is running, and Mewla for Mac
+0.4.39 and older only when the app quits: tap **Update now** in Brain's Chat or
+**Update** on the computer page, or run `mewla update`, once. A version that
+did not start is not tried again; the computer page says **Mewla X did not
+start; still on Y**.
 
 ## Codex or Claude fail outside Mewla while the daemon is stopped
 
