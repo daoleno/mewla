@@ -63,8 +63,16 @@ object SilentUpdate {
     schedule(context, 0)
   }
 
-  /** The person left the app (or a job found it busy): try again after [delayMs] when a release waits. */
-  fun schedule(context: Context, delayMs: Long) {
+  /** A job run is under way in this process: scheduling now would stop it (and its download). */
+  @Volatile internal var jobRunning = false
+
+  /**
+   * The person left the app (or a job found it busy): try again after [delayMs] when a release waits. While a run is
+   * under way it is left alone ([fromJob] is that run asking for its own next turn): it checks the phone is quiet
+   * before it installs, and asks again when it is not.
+   */
+  fun schedule(context: Context, delayMs: Long, fromJob: Boolean = false) {
+    if (jobRunning && !fromJob) return
     val store = UpdateStore(context)
     val wanted = store.wanted ?: return
     val downloaded = AppUpdater.downloader(context).verified(wanted.request) != null
@@ -351,10 +359,15 @@ class UpdateJob : JobService() {
   @Volatile private var thread: Thread? = null
 
   override fun onStartJob(params: JobParameters): Boolean {
+    SilentUpdate.jobRunning = true
     thread = Thread({
-      val again = runCatching { SilentUpdate.run(applicationContext) }.getOrElse { Log.w(SilentUpdate.TAG, "update job failed", it); SilentUpdate.BUSY_RETRY_MS }
-      if (again != null) SilentUpdate.schedule(applicationContext, again)
-      jobFinished(params, false)
+      try {
+        val again = runCatching { SilentUpdate.run(applicationContext) }.getOrElse { Log.w(SilentUpdate.TAG, "update job failed", it); SilentUpdate.BUSY_RETRY_MS }
+        if (again != null) SilentUpdate.schedule(applicationContext, again, fromJob = true)
+      } finally {
+        SilentUpdate.jobRunning = false
+        jobFinished(params, false)
+      }
     }, "mewla-app-update-job").also { it.start() }
     return true
   }
