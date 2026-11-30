@@ -39,6 +39,9 @@ type Runtime struct {
 	Logf      func(format string, args ...any)
 	// OnMail, when set, is told about each new message after it is kept.
 	OnMail func(Summary)
+	// SelfFetch: no Run loop fetches for this runtime (a command outside the
+	// daemon), so Wait fetches by itself.
+	SelfFetch bool
 
 	once    sync.Once
 	openErr error
@@ -290,6 +293,7 @@ func (r *Runtime) Wait(ctx context.Context, q WaitQuery) (View, error) {
 	if q.Timeout > 30*time.Minute {
 		q.Timeout = 30 * time.Minute
 	}
+	deadline := time.Now().Add(q.Timeout)
 	timer := time.NewTimer(q.Timeout)
 	defer timer.Stop()
 	r.wakeFetcher()
@@ -310,6 +314,29 @@ func (r *Runtime) Wait(ctx context.Context, q WaitQuery) (View, error) {
 			_ = r.store.markSeen(ctx, summary.ID, r.nowMS())
 			view.Seen = true
 			return view, nil
+		}
+		if r.SelfFetch {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				return View{}, ErrWaitTimeout
+			}
+			if err := r.fetchOnce(ctx, min(remaining, 25*time.Second)); err != nil {
+				if ctx.Err() != nil {
+					return View{}, ctx.Err()
+				}
+				if errors.Is(err, ErrSignedOut) {
+					return View{}, err
+				}
+				r.Logf("mail: fetch failed: %v", err)
+				select {
+				case <-timer.C:
+					return View{}, ErrWaitTimeout
+				case <-ctx.Done():
+					return View{}, ctx.Err()
+				case <-time.After(2 * time.Second):
+				}
+			}
+			continue
 		}
 		select {
 		case <-arrived:
