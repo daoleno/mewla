@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { displayIssue, inputIssue } from "./displayIssue";
+import { displayIssue, inputIssue, shapeIssue } from "./displayIssue";
 
 describe("displayIssue", () => {
   test("a cancelled request says nothing", () => {
@@ -34,5 +34,13 @@ describe("inputIssue", () => {
     expect(page?.title).toBe("This page isn't taking your input");
     expect(page?.detail).toBe("Ask the agent to open this page again.");
     expect(page?.diagnostic).toBe("the page in front is not one the agent's browser tools hold");
+  });
+});
+
+describe("shapeIssue", () => {
+  test("nothing wrong says nothing; a layout that failed says the screen shows as it is; a display that is off says so", () => {
+    expect(shapeIssue("", "Studio")).toBeNull();
+    expect(shapeIssue("layout", "Studio")).toMatchObject({ title: "Showing the screen as it is", tone: "warning" });
+    expect(shapeIssue("asleep", "Studio")).toMatchObject({ title: "Studio's display is off", tone: "warning" });
   });
 });

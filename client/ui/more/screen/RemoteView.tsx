@@ -112,6 +112,8 @@ export class RemoteSession {
   readonly holding = signal(false);
   /** Why the person's input does not reach what the agent display shows ("" when it does). */
   readonly inputProblem = signal("");
+  /** Why the computer's own screen is not laid out for this phone ("layout", "asleep"), or "". */
+  readonly shapeProblem = signal("");
   /** How an agent display's browser window is shown: laid out for this view while held (reflow sessions). */
   readonly reflow = signal<StageReflow>(NO_REFLOW, { equals: (a, b) => a.on === b.on && a.host === b.host });
   /** The view's size as the viewer measured it. */
@@ -227,6 +229,7 @@ export class RemoteSession {
     this.reason.set(null);
     this.holding.set(false);
     this.inputProblem.set("");
+    this.shapeProblem.set("");
     this.rtt.set(null);
     this.stats.set(null);
     this.viewerStats.set(null);
@@ -256,6 +259,7 @@ export class RemoteSession {
         locked: (locked) => attempt === this.attempt && this.locked.set(locked),
         reflow: (state) => attempt === this.attempt && this.setReflow(state),
         inputProblem: (problem) => attempt === this.attempt && this.inputProblem.set(problem),
+        shapeProblem: (problem) => attempt === this.attempt && this.shapeProblem.set(problem),
         held: (on) => {
           if (attempt !== this.attempt) return;
           this.holding.set(on);

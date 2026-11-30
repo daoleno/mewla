@@ -19,11 +19,20 @@ type Cast struct {
 	release context.CancelFunc
 	// cursor: the pictures carry the computer's cursor.
 	cursor bool
+	// shapeProblem: why the screen is not laid out for the phone that asked ("layout", "asleep"), or "".
+	shapeProblem string
 	// mask is the RFB button mask the viewer last sent; rest the part of a
 	// pixel scroll short of a wheel notch, on a computer that only has notches.
 	mask byte
 	rest [2]int
 }
+
+// ErrShapeDisplayAsleep: the computer's display is off and didn't wake, so its screen is not laid out for a phone.
+var ErrShapeDisplayAsleep = errors.New("this computer's display is off and didn't wake")
+
+// ShapeProblem says why the screen was not laid out for the phone that asked for it ("layout": the layout failed;
+// "asleep": the display is off and didn't wake), and shows as it is; "" when it was, or nothing was asked.
+func (c *Cast) ShapeProblem() string { return c.shapeProblem }
 
 // capturesCursor says whether this computer's screen captures carry its
 // cursor: macOS's do (ScreenCaptureKit), Windows' and X11's do not.
@@ -78,9 +87,14 @@ func (s *Service) OpenCast(ctx context.Context, deviceID string, obs *Observer, 
 	}
 	var session Session
 	var err error
+	shapeProblem := ""
 	if shaper, ok := s.backend.(shapedStarter); ok && shape.X > 0 && shape.Y > 0 {
 		if session, err = shaper.StartShaped(start, shape.X, shape.Y); err != nil {
 			log.Printf("screen: couldn't lay the screen out for the phone (%dx%d): %v", shape.X, shape.Y, err)
+			shapeProblem = "layout"
+			if errors.Is(err, ErrShapeDisplayAsleep) {
+				shapeProblem = "asleep"
+			}
 		}
 	}
 	if session == nil {
@@ -90,7 +104,7 @@ func (s *Service) OpenCast(ctx context.Context, deviceID string, obs *Observer, 
 	}
 	hold, release := context.WithCancel(ctx)
 	s.holdWhileViewing(hold, obs)
-	return &Cast{session: session, release: release, cursor: capturesCursor && !drawsPointer}, nil
+	return &Cast{session: session, release: release, cursor: capturesCursor && !drawsPointer, shapeProblem: shapeProblem}, nil
 }
 
 // WatchWorkerCast lets an allowed device watch a Worker's agent using the

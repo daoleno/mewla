@@ -473,6 +473,16 @@ describe("Screen: the live viewer", () => {
     expect(opened(app)).toHaveLength(1);
   });
 
+  test("a Mac that couldn't lay its screen out for the phone says so, and the view stays up with its picture", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
+    await goLive(app);
+    expect(app.shows("id:screen-shape-problem")).toBe(false);
+    await app.host.send("app.socketPush", { message: { type: "shape", problem: "layout" } });
+    await app.waitFor("id:screen-shape-problem");
+    expect(app.texts()).toContain("Showing the screen as it is");
+    expect(app.shows("id:screen-lost")).toBe(false);
+  });
+
   test("the menu disconnects while live and reconnects after", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
     await goLive(app);

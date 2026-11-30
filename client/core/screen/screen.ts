@@ -215,6 +215,8 @@ export interface ScreenConnectionHandlers {
   reflow?(state: StageReflow): void;
   /** Why the person's input cannot reach what an agent display shows; "" once it can again. */
   inputProblem?(problem: string): void;
+  /** The computer could not lay its own screen out in this phone's shape ("layout", "asleep"): it shows as it is. */
+  shapeProblem?(problem: string): void;
   /**
    * The view took back a hold this device left: the app went out of sight, or the socket was lost, while it held an
    * agent display, and the computer kept the agent held for a while (the display viewer's `held`).
@@ -336,6 +338,7 @@ export class ScreenConnection {
         // The lock rides on stats too, in case a state message was dropped.
         if (typeof message.locked === "boolean") this.handlers.locked?.(message.locked);
       } else if (message.type === "input") this.handlers.inputProblem?.(typeof message.problem === "string" ? message.problem : "");
+      else if (message.type === "shape" && typeof message.problem === "string") this.handlers.shapeProblem?.(message.problem);
       else if (message.type === "held" && typeof message.on === "boolean") this.handlers.held?.(message.on);
       else if (message.type === "reflow") {
         const state = parseReflow(message as Record<string, unknown>);

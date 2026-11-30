@@ -40,3 +40,13 @@ export function inputIssue(problem: string, server: string): DisplayIssue | null
   if (/isn't connected|isn't running/i.test(problem)) return issue(`Open Chrome on ${server}.`);
   return issue("Ask the agent to open this page again.");
 }
+
+/**
+ * A computer's own screen that was asked to lay itself out in this phone's shape and could not (the daemon's
+ * `{"type":"shape","problem"}`): the screen shows as it is, and says so; null when nothing went wrong.
+ */
+export function shapeIssue(problem: string, server: string): DisplayIssue | null {
+  if (!problem) return null;
+  if (problem === "asleep") return { title: `${server}'s display is off`, detail: "It didn't wake, so the picture may stay blank.", tone: "warning", diagnostic: problem };
+  return { title: "Showing the screen as it is", detail: `${server} couldn't lay its desktop out for your phone.`, tone: "warning", diagnostic: problem };
+}

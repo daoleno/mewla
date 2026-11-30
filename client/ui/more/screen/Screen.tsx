@@ -8,6 +8,7 @@ import { wide } from "../../shell/layout";
 import { NavPage, PageStack } from "../../shell/NavPage";
 import { failureText } from "../../../core/more/daemon";
 import { directHint, SLOW_NOTE_MS, SlowWatch } from "../../../core/screen/connectionWatch";
+import { shapeIssue } from "../../../core/screen/displayIssue";
 import { listDisplays, screenRequest, type ScreenAction, type ScreenAgent, type ScreenStatus } from "../../../core/screen/screen";
 import {
   connectionProblem,
@@ -24,7 +25,7 @@ import {
 import { changeIPhone, getIPhoneStatus, type IPhoneChange, type IPhoneDaemonStatus } from "../../../core/settings/iphoneStatus";
 import { phoneAvailable, phoneStatus, readPhone } from "../../phone/state";
 import { daemon } from "../daemon";
-import { EmptyState, PillButton, Row, Section, Spinner } from "../../kit/kit";
+import { EmptyState, Notice, PillButton, Row, Section, Spinner } from "../../kit/kit";
 import { tile } from "../../kit/RowTile";
 import { Icon, type IconName } from "../../kit/Icon";
 import { inFront } from "../../kit/inFront";
@@ -632,6 +633,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
           <View class="flex-1">
             <RemoteView session={current} label={`Screen of ${title()}`} modifiers={modifiersFor(status()?.platform)} typing={typing()} onTypingChange={(on) => typing.set(on)} />
             <If when={current.phase() === "connecting"}><View class="absolute inset-0 items-center justify-center"><Spinner size={28} tone="onBlackSoft" /></View></If>
+            <If when={shapeIssue(current.shapeProblem(), untracked(title))}>{(issue) => <View class="absolute inset-x-0 top-0 px-4 pt-2"><Notice testID="screen-shape-problem" tone="warning" title={issue().title} detail={issue().detail} /></View>}</If>
             <If when={tookOver() !== null && live() && !watching()}><View testID="screen-held-frame" class="absolute inset-0 border-[3px] border-seal" style={{ pointerEvents: "none" }} /></If>
             <If when={current.phase() === "lost"}><View testID="screen-lost" class="absolute inset-0 items-center justify-center gap-2 bg-black px-8">
                 <Icon name={current.locked() ? "lock" : "cloud-offline"} size={36} tone="onBlack" />

@@ -594,6 +594,26 @@ func (b *macBackend) Start(ctx context.Context) (Session, error) {
 	return b.startOn(ctx, 0)
 }
 
+// displayWakeWait is how long a view waits for a sleeping display to turn on.
+const displayWakeWait = 3 * time.Second
+
+// awakenDisplay wakes the main display if it sleeps and waits up to d for it to be on. False when it stays off (a
+// closed lid with no external display).
+func awakenDisplay(d time.Duration) bool {
+	if loadMac() != nil || !mac.CGDisplayIsAsleep(mac.CGMainDisplayID()) {
+		return true
+	}
+	WakeDisplay()
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+		if !mac.CGDisplayIsAsleep(mac.CGMainDisplayID()) {
+			return true
+		}
+	}
+	return false
+}
+
 // startOn captures one display, or the main one (the test hook captureDisplayID
 // may change it) when displayID is 0.
 func (b *macBackend) startOn(ctx context.Context, displayID uint32) (Session, error) {
@@ -607,10 +627,10 @@ func (b *macBackend) startOn(ctx context.Context, displayID uint32) (Session, er
 		return nil, fmt.Errorf("register stream output: %w", err)
 	}
 	// Only a sleeping display is woken: declaring activity otherwise
-	// would hide a person's input.
-	if mac.CGDisplayIsAsleep(mac.CGMainDisplayID()) {
-		WakeDisplay()
-	}
+	// would hide a person's input. The picture waits for it: a capture of a
+	// display still waking has no frames, and a view that opened with none
+	// ended without a picture (11-30, the owner's phone on his MacBook).
+	awakenDisplay(displayWakeWait)
 
 	content, err := shareableContent(ctx)
 	if err != nil {

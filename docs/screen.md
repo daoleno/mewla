@@ -125,8 +125,11 @@ A phone viewing a Mac's own screen gets a desktop of the phone's shape instead
 of a shrunken wide one: while you view, the Mac lays itself out as a tall
 display twice your phone's size in points, its own displays mirror it
 (letterboxed, so someone at the Mac sees what you see), and windows too large
-for it are fitted. When the view ends, or Mewla stops, the Mac's displays and
-every window go back as they were. Wide view and the browser keep the Mac's
+for it are fitted. A Mac whose display sleeps is woken first. If the desktop
+can't be laid out for the phone, you see the screen as it is and a note says so;
+a display that is off and doesn't wake (a closed lid with no external display)
+says that. When the view ends, or Mewla stops, the Mac's displays and every
+window go back as they were. Wide view and the browser keep the Mac's
 screen as it is.
 
 Turn the phone on its side and the picture follows. An agent's browser window

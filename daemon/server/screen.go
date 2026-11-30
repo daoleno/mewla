@@ -206,6 +206,10 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer cast.Close()
+	// A phone that asked for its desktop in its shape and didn't get it is told, and sees the screen as it is.
+	if problem := cast.ShapeProblem(); problem != "" {
+		sendJSON(map[string]string{"type": "shape", "problem": problem})
+	}
 	name := device.Name
 	if name == "" {
 		name = "A paired device"
