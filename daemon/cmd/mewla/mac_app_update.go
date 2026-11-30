@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/brain"
+	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/macupdate"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/selfupdate"
@@ -148,6 +149,14 @@ func runMacAppHandover(h *updateHandover) error {
 		}
 		_ = selfupdate.RestoreDatabases(h.StateDir)
 		return fail("start the update's guard: " + err.Error())
+	}
+	// `mewla` commands (a release script's, a Worker's progress) wait out the
+	// restart instead of saying Mewla is not running: the mark lives while
+	// the guard does, and the new daemon clears it as it listens.
+	if socket, err := control.DefaultSocketPath(h.StateDir); err == nil {
+		if err := control.MarkRestarting(socket, guard, time.Now().Add(macAppGate)); err != nil {
+			log.Printf("mewla: mark the restart for waiting commands: %v", err)
+		}
 	}
 	log.Printf("mewla: Mewla.app is now %s; ending so launchd starts it (%s stays beside it until it answers; guard pid %d)", h.Version, Version, guard)
 	return errAppHostRestart

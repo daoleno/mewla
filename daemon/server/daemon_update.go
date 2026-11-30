@@ -26,6 +26,10 @@ type DaemonUpdateStatus struct {
 	// Error is why the last update did not take; the previous version kept
 	// running.
 	Error string `json:"error,omitempty"`
+	// FailedVersion is the version Error is about, and FailedToStart whether
+	// it failed to run (it is not tried again; otherwise only a day later).
+	FailedVersion string `json:"failed_version,omitempty"`
+	FailedToStart bool   `json:"failed_to_start,omitempty"`
 	// HostVersion is the session host's version: it keeps running across
 	// daemon updates, so it can be older than Version.
 	HostVersion string `json:"host_version,omitempty"`

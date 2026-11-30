@@ -27,7 +27,18 @@ export const DESKTOP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 export interface ThisMacUpdates {
   version: string;
   updatesApp: boolean;
+  /** The version its last update failed on, and whether it failed to start (never tried again) or to install. */
+  failedVersion?: string;
+  failedToStart?: boolean;
 }
+
+/** This Mac's daemon has not answered for this long: it is taken as stopped, and the app updates itself. */
+export const THIS_MAC_UNKNOWN_MS = 10 * 60 * 1000;
+/** A release the daemon has not installed this long after the window saw it: the app installs it itself. */
+export const DAEMON_INSTALL_GRACE_MS = 3 * 60 * 60 * 1000;
+
+/** Who installs an offered release: This Mac's daemon, the app's own updater, nobody (it failed to start), or not yet known. */
+type Installer = "daemon" | "app" | "none" | "unknown";
 
 /** A newer version of the app, as NSH's `checkForUpdate` answers. */
 export interface DesktopUpdateFound {
@@ -98,6 +109,12 @@ export class DesktopUpdateController {
   private failedAt = 0;
   /** This Mac's daemon updates the app: nothing is downloaded or staged here. */
   private daemonOwns = false;
+  /** The newer release the window offers and has not settled who installs (`decide`). */
+  private offered: AndroidUpdateArtifact | null = null;
+  /** When this window first saw each release, for the daemon's grace. */
+  private readonly seenAt = new Map<string, number>();
+  /** Since when This Mac's daemon has not answered; 0 while it does. */
+  private unknownSince = 0;
   /** The person pressed Update: the window starts again as soon as the new app runs, in use or not. */
   private relaunchWanted = false;
   private relaunchedFor: string | null = null;
@@ -166,7 +183,9 @@ export class DesktopUpdateController {
    */
   async follow(): Promise<void> {
     await this.started;
-    if (!this.installed || !this.deps.relaunch) return;
+    if (!this.installed) return;
+    await this.decide();
+    if (!this.deps.relaunch) return;
     const mac = await this.readThisMac();
     if (!mac || !isNewerVersion(mac.version, this.installed) || this.relaunchedFor === mac.version) return;
     if (!this.relaunchWanted && this.deps.active?.()) return;
@@ -182,8 +201,51 @@ export class DesktopUpdateController {
   private async readThisMac(): Promise<ThisMacUpdates | null> {
     if (!this.deps.thisMac) return null;
     const mac = await this.deps.thisMac().catch(() => null);
-    if (mac) this.daemonOwns = mac.updatesApp && !!this.deps.installByDaemon;
+    if (mac) this.unknownSince = 0;
+    else if (!this.unknownSince) this.unknownSince = this.deps.now();
     return mac;
+  }
+
+  /**
+   * Who installs `version`. This Mac's daemon, when it updates the app, has not failed to install this version and
+   * has not let it wait past the grace; the app's own updater when the daemon does not update it, could not install
+   * it, or has not answered for a while (stopped). Nobody when the version failed to start: it is not offered.
+   * Unknown while the daemon has not answered yet (the app and the daemon start together at login): staging then
+   * could put this download over a newer app the daemon installs meanwhile.
+   */
+  private async installer(version: string): Promise<Installer> {
+    if (!this.deps.thisMac || !this.deps.installByDaemon) return "app";
+    const now = this.deps.now();
+    if (!this.seenAt.has(version)) this.seenAt.set(version, now);
+    const mac = await this.readThisMac();
+    if (!mac) return now - this.unknownSince >= THIS_MAC_UNKNOWN_MS ? "app" : "unknown";
+    if (!mac.updatesApp) return "app";
+    if (mac.failedVersion === version) return mac.failedToStart ? "none" : "app";
+    if (now - (this.seenAt.get(version) ?? now) >= DAEMON_INSTALL_GRACE_MS && isNewerVersion(version, mac.version)) return "app";
+    return "daemon";
+  }
+
+  /** Settles who installs the offered release, once known: `ready` for the daemon, staged for the app's quit. */
+  private async decide(): Promise<void> {
+    const update = this.offered;
+    if (!update || this.staged || this.restarting) return;
+    const installer = await this.installer(update.version);
+    switch (installer) {
+      case "unknown":
+        return;
+      case "none":
+        this.offered = null;
+        this.daemonOwns = false;
+        this.set({ kind: "current" });
+        return;
+      case "daemon":
+        this.daemonOwns = true;
+        if (this.current.kind !== "ready" && this.current.kind !== "failed") this.set({ kind: "ready", update, fileName: "" });
+        return;
+      case "app":
+        this.daemonOwns = false;
+        if (this.current.kind !== "downloading") await this.stage(update);
+    }
   }
 
   /** The Update button while the daemon owns the update: it installs now, and the window follows it. */
@@ -208,9 +270,9 @@ export class DesktopUpdateController {
     this.lastCheckAt = this.deps.now();
     this.set({ kind: "checking" });
     try {
-      await this.readThisMac();
       const found = await this.deps.check();
       this.found = found;
+      this.offered = null;
       if (!found || !isNewerVersion(found.version, this.installed)) {
         this.set({ kind: "current" });
         return;
@@ -221,13 +283,10 @@ export class DesktopUpdateController {
         this.set({ kind: "available", update });
         return;
       }
-      // The daemon installs it at a quiet moment; the button asks it to now. Staging it here too could put this
-      // download back over a newer app the daemon installed meanwhile when the window quits.
-      if (this.daemonOwns) {
-        this.set({ kind: "ready", update, fileName: "" });
-        return;
-      }
-      await this.stage(update);
+      // The daemon installs it at a quiet moment and the button asks it to now; the app's own updater stages it for
+      // the quit only when the daemon does not (decide). Until that is known the row stays checking.
+      this.offered = update;
+      await this.decide();
     } catch (error) {
       // The latest release has no Mac files (no manifest to read): that is no update, not a fault.
       if (isNoMacFiles(error)) {

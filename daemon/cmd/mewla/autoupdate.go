@@ -183,6 +183,7 @@ func (u *daemonUpdater) Status() server.DaemonUpdateStatus {
 		}
 	}
 	if failure, ok := selfupdate.LastFailure(u.stateDir); ok && u.supported && failure.Version != u.version {
+		status.FailedVersion, status.FailedToStart = failure.Version, failure.Permanent()
 		if failure.Permanent() {
 			status.Error = fmt.Sprintf("Mewla %s did not start; still on %s", failure.Version, u.version)
 		} else {

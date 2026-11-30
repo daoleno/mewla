@@ -26,6 +26,14 @@ import (
 
 // fakeMacTools stands in for ditto, PlistBuddy and codesign.
 func fakeMacTools(name string, args ...string) ([]byte, error) {
+	if strings.HasSuffix(name, "Contents/Helpers/mewla") && len(args) > 0 && args[0] == "version" {
+		body, err := os.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		version := strings.TrimPrefix(strings.Split(string(body), "\n")[1], "# ")
+		return []byte(`{"version":"` + version + `"}`), nil
+	}
 	switch filepath.Base(name) {
 	case "ditto":
 		reader, err := zip.OpenReader(args[2])

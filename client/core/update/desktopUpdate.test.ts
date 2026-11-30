@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AUTO_CHECK_INTERVAL_MS, appUpdatePending, appUpdateRow, type AppUpdateState } from "./appUpdate";
-import { DESKTOP_CHECK_INTERVAL_MS, DesktopUpdateController, desktopArtifact, desktopUpdateButton, isNoMacFiles, type DesktopUpdateFound, type DesktopUpdater, type ThisMacUpdates } from "./desktopUpdate";
+import { DAEMON_INSTALL_GRACE_MS, DESKTOP_CHECK_INTERVAL_MS, DesktopUpdateController, THIS_MAC_UNKNOWN_MS, desktopArtifact, desktopUpdateButton, isNoMacFiles, type DesktopUpdateFound, type DesktopUpdater, type ThisMacUpdates } from "./desktopUpdate";
 
 class FakeUpdater implements DesktopUpdater {
   installed: string | null = "0.4.17";
@@ -340,9 +340,9 @@ describe("Mewla for Mac's update, installed by This Mac's daemon", () => {
     expect(updater.relaunches).toEqual([]);
   });
 
-  test("a daemon that does not update the app (stopped or older) leaves it to the app's own updater, staged for the quit", async () => {
+  test("an older daemon that does not update the app leaves it to the app's own updater, staged for the quit", async () => {
     const updater = new DaemonOwnedUpdater();
-    updater.mac = null;
+    updater.mac = { version: "0.4.17", updatesApp: false };
     updater.found = newer;
     const controller = new DesktopUpdateController(updater);
     await controller.start();
@@ -352,6 +352,74 @@ describe("Mewla for Mac's update, installed by This Mac's daemon", () => {
     await controller.press();
     expect(updater.restarts).toBe(1);
     expect(updater.daemonInstalls).toBe(0);
+  });
+
+  test("at login the daemon has not answered yet: nothing is staged, and once it answers it installs", async () => {
+    const updater = new DaemonOwnedUpdater();
+    updater.mac = null;
+    updater.found = newer;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    expect(controller.state.kind).toBe("checking");
+    expect(updater.downloads).toBe(0);
+    expect(updater.staged).toBe(0);
+    updater.time += 60_000;
+    updater.mac = { version: "0.4.17", updatesApp: true };
+    await controller.follow();
+    expect(controller.state.kind).toBe("ready");
+    expect(updater.downloads).toBe(0);
+    expect(updater.staged).toBe(0);
+  });
+
+  test("a daemon that has not answered for ten minutes is taken as stopped: the app updates itself", async () => {
+    const updater = new DaemonOwnedUpdater();
+    updater.mac = null;
+    updater.found = newer;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    updater.time += THIS_MAC_UNKNOWN_MS - 1;
+    await controller.follow();
+    expect(updater.staged).toBe(0);
+    updater.time += 1;
+    await controller.follow();
+    expect(controller.state.kind).toBe("ready");
+    expect(updater.staged).toBe(1);
+  });
+
+  test("a daemon that could not install the release (not the release's fault) leaves it to the app's own updater", async () => {
+    const updater = new DaemonOwnedUpdater();
+    updater.mac = { version: "0.4.17", updatesApp: true, failedVersion: "0.4.18", failedToStart: false };
+    updater.found = newer;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    expect(updater.staged).toBe(1);
+  });
+
+  test("a release that failed to start on the daemon is not offered by the window either", async () => {
+    const updater = new DaemonOwnedUpdater();
+    updater.mac = { version: "0.4.17", updatesApp: true, failedVersion: "0.4.18", failedToStart: true };
+    updater.found = newer;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    expect(controller.state.kind).toBe("current");
+    expect(updater.downloads).toBe(0);
+    expect(desktopUpdateButton(controller.state)).toBe(false);
+  });
+
+  test("a release the daemon still has not installed three hours on is staged by the app for its quit", async () => {
+    const updater = new DaemonOwnedUpdater();
+    updater.found = newer;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    expect(updater.staged).toBe(0);
+    updater.time += DAEMON_INSTALL_GRACE_MS - 1;
+    await controller.follow();
+    expect(updater.staged).toBe(0);
+    updater.time += 1;
+    await controller.follow();
+    expect(updater.staged).toBe(1);
+    await controller.press();
+    expect(updater.restarts).toBe(1);
   });
 
   test("a daemon that cannot install says so on the button's row, and a click asks it again", async () => {

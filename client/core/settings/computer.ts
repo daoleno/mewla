@@ -54,6 +54,9 @@ export interface DaemonUpdateStatus {
   updating?: boolean;
   /** Why the last update did not take; the previous version kept running. */
   error?: string;
+  /** The version `error` is about, and whether it failed to start (never tried again) rather than to install. */
+  failed_version?: string;
+  failed_to_start?: boolean;
   /** What a downloaded update waits for before it restarts Mewla ("a permission answer"). */
   waiting_for?: string;
   /** When a waiting update installs anyway (RFC 3339). */

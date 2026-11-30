@@ -350,8 +350,18 @@ func stage(bundle, archive, version, dir string, run Run) (string, error) {
 	} else if config.Version != version {
 		return "", fmt.Errorf("the new app is %s, not %s", config.Version, version)
 	}
-	if info, err := os.Stat(filepath.Join(app, "Contents/Helpers/mewla")); err != nil || info.Mode()&0o111 == 0 {
+	helper := filepath.Join(app, "Contents/Helpers/mewla")
+	if info, err := os.Stat(helper); err != nil || info.Mode()&0o111 == 0 {
 		return "", errors.New("the new app has no daemon (Contents/Helpers/mewla)")
+	}
+	// The daemon runs here and is the version: a build that cannot start is
+	// refused now rather than put back by the guard.
+	out, err := run(helper, "version", "--json")
+	var reported struct {
+		Version string `json:"version"`
+	}
+	if err != nil || json.Unmarshal(bytes.TrimSpace(out), &reported) != nil || reported.Version != version {
+		return "", fmt.Errorf("the new app's daemon does not run here as %s (%q, %v)", version, strings.TrimSpace(string(out)), err)
 	}
 	installedID, err := bundleID(bundle, run)
 	if err != nil {

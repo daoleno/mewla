@@ -1,4 +1,5 @@
-import { Application, type Accessor, computed, effect, host, openUrl, platform, signal, lifecycle, Storage } from "nsh";
+import { type Accessor, computed, effect, host, openUrl, platform, signal, lifecycle, Storage } from "nsh";
+import { Application } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { appUpdatePending, type AppUpdateState, type UpdateHostInfo } from "../../core/update/appUpdate";
 import { DesktopUpdateController, desktopUpdateButton, type DesktopUpdater } from "../../core/update/desktopUpdate";
@@ -116,7 +117,9 @@ const nshUpdater: DesktopUpdater = {
   thisMac: async () => {
     const server = thisMacServer();
     const status = server ? await getDaemonUpdate(server) : null;
-    return status ? { version: status.version, updatesApp: status.supported } : null;
+    return status
+      ? { version: status.version, updatesApp: status.supported, failedVersion: status.failed_version, failedToStart: status.failed_to_start }
+      : null;
   },
   installByDaemon: async () => {
     const server = thisMacServer();

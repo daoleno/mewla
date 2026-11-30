@@ -172,6 +172,9 @@ type fakeMac struct {
 
 func (f *fakeMac) run(name string, args ...string) ([]byte, error) {
 	f.calls = append(f.calls, filepath.Base(name)+" "+strings.Join(args, " "))
+	if strings.HasSuffix(name, "Contents/Helpers/mewla") {
+		return fakeVersion(name)
+	}
 	switch filepath.Base(name) {
 	case "ditto":
 		return nil, unzip(args[2], args[3])
@@ -200,6 +203,20 @@ func (f *fakeMac) run(name string, args ...string) ([]byte, error) {
 		}
 	}
 	return nil, errors.New("unexpected command " + name)
+}
+
+// fakeVersion answers `mewla version --json` for a fake daemon: the version
+// its script names, or a failure when it says "broken".
+func fakeVersion(helper string) ([]byte, error) {
+	body, err := os.ReadFile(helper)
+	if err != nil {
+		return nil, err
+	}
+	if strings.Contains(string(body), "broken") {
+		return []byte("cannot start"), errors.New("exit status 3")
+	}
+	version := strings.TrimSpace(strings.TrimPrefix(strings.Split(string(body), "\n")[1], "echo "))
+	return []byte(`{"version":"` + version + `"}`), nil
 }
 
 func unzip(archive, dir string) error {
@@ -312,6 +329,11 @@ func TestStageRefusesWhatIsNotThisAppsNextVersion(t *testing.T) {
 		"another app":       {files: appFiles("com.example.cat", "0.4.40", "TEAM1"), version: "0.4.40"},
 		"another version":   {files: appFiles("com.daoleno.mewla", "0.4.41", "TEAM1"), version: "0.4.40"},
 		"invalid signature": {files: appFiles("com.daoleno.mewla", "0.4.40", "TEAM1"), version: "0.4.40", bad: true},
+		"a daemon that cannot start": {files: func() map[string]string {
+			f := appFiles("com.daoleno.mewla", "0.4.40", "TEAM1")
+			f["Contents/Helpers/mewla"] = "#!/bin/sh\necho broken\n"
+			return f
+		}(), version: "0.4.40"},
 		"no daemon": {files: func() map[string]string {
 			f := appFiles("com.daoleno.mewla", "0.4.40", "TEAM1")
 			delete(f, "Contents/Helpers/mewla")
