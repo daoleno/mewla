@@ -793,10 +793,32 @@ describe("Git review of a repository with worktrees (owner 11-30: a Worker works
     expect(app.texts()).toContain("main · 1");
     expect(wt.asked.filter((r) => r.type === "git_diff_status").at(-1)?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo" });
 
+    // History is the chosen worktree's too: opened after the switch, and read again when it was open before.
+    await app.press("text:History");
+    await app.waitFor("text:Add the parser");
+    expect(wt.asked.filter((r) => r.type === "git_log").at(-1)?.body).toMatchObject({ worktree: "/repo" });
+    await app.press("text:Changes");
+    await app.waitFor("id:git-row-changes:notes.md");
+
     app.onDialog((dialog) => (dialog.sheet ? "Stage" : null));
     await answering(app, () => app.longPress("id:git-row-changes:notes.md"), 1);
     await app.waitUntil(() => wt.asked.some((r) => r.type === "git_stage"));
     expect(wt.asked.find((r) => r.type === "git_stage")?.body).toMatchObject({ worktree: "/repo", repo_root: "/repo", paths: ["notes.md"] });
+  });
+
+  test("History that was open is read again for the worktree chosen", async () => {
+    const wt = worktrees();
+    const app = await open(HARNESS, wt.options);
+    await app.waitFor("id:git-worktree");
+    await app.press("text:History");
+    await app.waitFor("text:Add the parser");
+    const logs = () => wt.asked.filter((r) => r.type === "git_log");
+    expect(logs().at(-1)?.body).toMatchObject({ worktree: "/work/wt" });
+    app.onDialog((dialog) => (dialog.sheet ? "main · 1" : null));
+    await answering(app, () => app.press("id:git-worktree"), 1);
+    await app.waitUntil(() => logs().length > 1);
+    expect(logs().at(-1)?.body).toMatchObject({ worktree: "/repo", skip: 0 });
+    expect(app.shows("text:Add the parser")).toBe(true);
   });
 
   test("a chosen worktree that is gone is the main checkout, and the page goes on from there", async () => {

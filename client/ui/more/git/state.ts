@@ -133,6 +133,8 @@ export class GitReview {
 
   /** The worktree's own state is not another's: its history, commits, files and discard. */
   private resetWorktreeState(): void {
+    const history = this.history();
+    const opened = history.loaded || history.loading || !!history.error;
     this.historyEpoch++;
     this.history.set({ commits: [], hasMore: false, loaded: false, loading: false, error: "", moreError: "" });
     this.commits.set({});
@@ -141,6 +143,8 @@ export class GitReview {
     this.collapsed.set(new Set());
     this.shown.set({});
     this.lastDiscard.set(null);
+    // History that was open is the new worktree's, read again.
+    if (opened) void this.loadHistory(0);
   }
 
   /** Reads another worktree of the repository: Changes, History, staging, commit and push are then its. */
@@ -167,9 +171,9 @@ export class GitReview {
         // Another worktree than the one read before (the Session moved, or the chosen one is gone): its own state.
         const moved = this.status()?.repo_root !== undefined && next.repo_root !== this.status()?.repo_root;
         if (chosen && next.repo_root && next.repo_root !== chosen) this.worktree.set(next.repo_root);
-        if (moved) this.resetWorktreeState();
         this.status.set(next);
         this.error.set("");
+        if (moved) this.resetWorktreeState();
       }
     } catch (reason) {
       if (mine === this.epoch && this.live()) this.error.set(reason instanceof Error ? reason.message : "Could not load Git status.");
