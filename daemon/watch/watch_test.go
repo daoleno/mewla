@@ -519,8 +519,13 @@ func (f *fakeExternal) ReadTool(_ context.Context, accountID, tool string, args 
 	if f.args == nil {
 		f.args = map[string]map[string]any{}
 	}
-	f.args[tool] = args
 	key := tool + " " + slug
+	if method, _ := args["method"].(string); tool == "actions_list" && method == "list_workflow_jobs" {
+		f.args[method] = args
+		key = method + " " + slug + " " + fmt.Sprint(args["resource_id"])
+	} else {
+		f.args[tool] = args
+	}
 	f.calls = append(f.calls, key)
 	if f.down[accountID] {
 		return connections.ReadResult{}, errors.New("connection timed out")
@@ -814,7 +819,7 @@ func TestCILatestRunPerWorkflowDecides(t *testing.T) {
 	base := time.Date(2026, 10, 15, 2, 50, 0, 0, time.UTC)
 	failed, passed := map[string]time.Time{}, map[string]time.Time{}
 	step := func(run githubRun) string {
-		kind := ciKind(run, failed, passed)
+		kind := ciKind(run, failed, passed, map[string]time.Time{}, func() bool { return false })
 		switch kind {
 		case kindCIFailed:
 			failed[run.Name] = run.UpdatedAt

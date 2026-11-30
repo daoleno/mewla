@@ -20,6 +20,7 @@ import (
 const (
 	kindCIFailed      = "ci_failed"
 	kindCIPassed      = "ci_passed"
+	kindCIWaiting     = "ci_waiting"
 	kindIssueActivity = "issue_activity"
 	kindPRActivity    = "pr_activity"
 	kindSecurityAlert = "security_alert"
@@ -59,21 +60,71 @@ type githubCursor struct {
 	CIChecked bool `json:"ci_checked,omitempty"`
 }
 
-// ciKind says what a completed run is to Watch. Every failure is a signal. A
-// success is one only for a workflow Watch still records as red, so the
-// latest run of each workflow decides whether it is red, however many other
+// ciKind says what a completed run is to Watch. Every failure is a signal,
+// except a run whose every unsuccessful job never got a runner (noRunner):
+// nothing of the project's ran, so it is no failure but a wait. A success is a
+// signal only for a workflow Watch still records as red or waiting, so the
+// latest run of each workflow decides whether it is, however many other
 // workflows ran in between and however the cursor got there.
-func ciKind(run githubRun, lastFailed, lastPassed map[string]time.Time) string {
+func ciKind(run githubRun, lastFailed, lastPassed, lastWaiting map[string]time.Time, noRunner func() bool) string {
 	switch run.Conclusion {
-	case "failure", "timed_out", "startup_failure":
+	case "failure", "timed_out":
+		if noRunner() {
+			return kindCIWaiting
+		}
+		return kindCIFailed
+	case "startup_failure":
 		return kindCIFailed
 	case "success":
-		failedAt, red := lastFailed[run.Name]
-		if red && run.UpdatedAt.After(failedAt) && !lastPassed[run.Name].After(failedAt) {
+		openAt := lastFailed[run.Name]
+		if lastWaiting[run.Name].After(openAt) {
+			openAt = lastWaiting[run.Name]
+		}
+		if !openAt.IsZero() && run.UpdatedAt.After(openAt) && !lastPassed[run.Name].After(openAt) {
 			return kindCIPassed
 		}
 	}
 	return ""
+}
+
+// githubJob is the part of an Actions job that says whether it ran.
+type githubJob struct {
+	Conclusion string `json:"conclusion"`
+	RunnerID   int64  `json:"runner_id"`
+	RunnerName string `json:"runner_name"`
+	Steps      []any  `json:"steps"`
+}
+
+// neverRan reports whether a job was given up without any runner picking it
+// up: cancelled, no runner assigned, no step started.
+func (job githubJob) neverRan() bool {
+	return job.Conclusion == "cancelled" && job.RunnerID == 0 && job.RunnerName == "" && len(job.Steps) == 0
+}
+
+// onlyUnrunJobsFailed reads the run's jobs and says whether the run's
+// non-success jobs all never got a runner, and at least one did not. A job list
+// that cannot be read or is empty says nothing, so the run stays a failure.
+func (c *Collector) onlyUnrunJobsFailed(ctx context.Context, link *GitHub, runID int64) bool {
+	result, err := c.external.ReadTool(ctx, link.AccountID, "actions_list", githubArgs(link.Owner, link.Repo, map[string]any{
+		"method": "list_workflow_jobs", "resource_id": strconv.FormatInt(runID, 10), "perPage": 100}))
+	if err != nil {
+		return false
+	}
+	var jobs []githubJob
+	if !c.decodeList("github workflow jobs", toolPayload(result.Body), "jobs", &jobs) {
+		return false
+	}
+	unrun := false
+	for _, job := range jobs {
+		switch {
+		case job.neverRan():
+			unrun = true
+		case job.Conclusion == "success" || job.Conclusion == "skipped" || job.Conclusion == "neutral":
+		default:
+			return false
+		}
+	}
+	return unrun
 }
 
 const runOverlap = 15 * time.Minute
@@ -430,8 +481,8 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 	// Default-branch CI: each failed run, and each workflow's first pass
 	// after it failed.
 	if link.Branch != "" && responsible {
-		lastFailed, lastPassed := map[string]time.Time{}, map[string]time.Time{}
-		for kind, latest := range map[string]map[string]time.Time{kindCIFailed: lastFailed, kindCIPassed: lastPassed} {
+		lastFailed, lastPassed, lastWaiting := map[string]time.Time{}, map[string]time.Time{}, map[string]time.Time{}
+		for kind, latest := range map[string]map[string]time.Time{kindCIFailed: lastFailed, kindCIPassed: lastPassed, kindCIWaiting: lastWaiting} {
 			for _, signal := range c.store.Signals(Filter{Source: SourceExternal, Kind: kind}) {
 				if signal.ProjectID == projectID && signal.Time.After(latest[signal.Refs["workflow"]]) {
 					latest[signal.Refs["workflow"]] = signal.Time
@@ -459,8 +510,15 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 				if run.UpdatedAt.After(cursor.RunsSince) {
 					cursor.RunsSince = run.UpdatedAt
 				}
-				kind, summary := ciKind(run, lastFailed, lastPassed), ""
+				kind, summary := ciKind(run, lastFailed, lastPassed, lastWaiting, func() bool {
+					return c.onlyUnrunJobsFailed(ctx, link, run.ID)
+				}), ""
 				switch kind {
+				case kindCIWaiting:
+					summary = fmt.Sprintf("%s got no runner on %s: %s", run.Name, run.HeadBranch, run.DisplayTitle)
+					if run.UpdatedAt.After(lastWaiting[run.Name]) {
+						lastWaiting[run.Name] = run.UpdatedAt
+					}
 				case kindCIFailed:
 					summary = fmt.Sprintf("%s %s on %s: %s", run.Name, run.Conclusion, run.HeadBranch, run.DisplayTitle)
 					if run.UpdatedAt.After(lastFailed[run.Name]) {

@@ -21,7 +21,7 @@ Watch looks over your projects and records what needs you.
   status                           Signal counts per source and project, last pass, errors
   projects [--project id]          Inferred projects, their remotes and linked sources
   signals [--project id] [--source human|process|runtime|external] [--kind k] [--since 24h] [--limit n]
-  problems [--project id] [--rule judgment|ci_red|repeated_error|worker_stalls]
+  problems [--project id] [--rule judgment|ci_red|ci_waiting|repeated_error|worker_stalls]
   problem label <id> real|not|later [--note "why"] [--for 1d|3d|2w] [--by brain]
                                    Tell Watch whether a problem was real; later runs learn from it.
                                    Brain passes --by brain when it triages, so its verdicts are not

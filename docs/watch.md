@@ -94,7 +94,14 @@ mewla watch project link-linear --project <id> --team PER --confirm
 A few clear-cut problems are flagged immediately, without a model:
 
 - **CI is red.** The latest CI run on the default branch failed. Watch also
-  shows how long it has been failing. Only for repositories you can push to
+  shows how long it has been failing. A run whose unsuccessful jobs never got a
+  runner (cancelled before any runner took them, no step started) is not a
+  failure: nothing of yours ran. It raises nothing urgent. When such runs have
+  kept a workflow without a result for two hours, Watch lists one calm line,
+  "CI is waiting for a runner", which is not pushed and closes by itself when
+  the workflow's next run completes, whichever way it ends. A job that ran and
+  failed in the same run is still red, and so is a run whose jobs Watch could
+  not read. Only for repositories you can push to
   through some connected account (push, maintain or admin): a clone of
   somebody else's project, such as an open-source repository you contribute to
   through a fork, goes red and green on its own and raises nothing; Watch does

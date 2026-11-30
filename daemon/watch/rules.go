@@ -14,15 +14,19 @@ import (
 
 const (
 	RuleCIRed         = "ci_red"
+	RuleCIWaiting     = "ci_waiting"
 	RuleRepeatedError = "repeated_error"
 	RuleWorkerStalls  = "worker_stalls"
 
 	repeatedErrorCount  = 5
 	repeatedErrorWindow = 10 * time.Minute
 	repeatedErrorRecent = 7 * 24 * time.Hour
-	stallCount          = 2
-	stallRecent         = 7 * 24 * time.Hour
-	maxEvidence         = 20
+	// ciWaitingAfter is how long a workflow's runs may all go without a
+	// runner before Watch says so; a shorter wait is the platform's queue.
+	ciWaitingAfter = 2 * time.Hour
+	stallCount     = 2
+	stallRecent    = 7 * 24 * time.Hour
+	maxEvidence    = 20
 )
 
 func problemID(rule, subject string) string {
@@ -43,6 +47,7 @@ func evaluateRules(store *Store, now time.Time) (int, error) {
 	changed := 0
 	for rule, evaluate := range map[string]func(*Store, time.Time) []Problem{
 		RuleCIRed:         ruleCIRed,
+		RuleCIWaiting:     ruleCIWaiting,
 		RuleRepeatedError: ruleRepeatedError,
 		RuleWorkerStalls:  ruleWorkerStalls,
 
@@ -100,6 +105,54 @@ func ruleCIRed(store *Store, now time.Time) []Problem {
 			Detail:   fmt.Sprintf("%d failed runs since %s (red for %s); latest: %s", len(streak), since.Format(time.RFC3339), now.Sub(since).Round(time.Minute), latest.Excerpt),
 			Severe:   true,
 			Count:    len(streak),
+			Evidence: evidenceIDs(streak), FirstSeen: since, LastSeen: latest.Time,
+		})
+	}
+	return out
+}
+
+// ruleCIWaiting says, calmly, that a default-branch workflow has had no result
+// for a while because its runs never got a runner: not a failure, nothing
+// severe, nobody woken. It closes with the workflow's next run that ran,
+// whichever way it ended (a failure is then ruleCIRed's).
+func ruleCIWaiting(store *Store, now time.Time) []Problem {
+	foreign := map[string]bool{}
+	for _, project := range store.Projects() {
+		foreign[project.ID] = project.GitHub != nil && project.GitHub.Access == AccessRead
+	}
+	byWorkflow := map[string][]Signal{}
+	for _, kind := range []string{kindCIFailed, kindCIPassed, kindCIWaiting} {
+		for _, signal := range store.Signals(Filter{Source: SourceExternal, Kind: kind}) {
+			if foreign[signal.ProjectID] {
+				continue
+			}
+			key := signal.ProjectID + "|" + signal.Refs["workflow"]
+			byWorkflow[key] = append(byWorkflow[key], signal)
+		}
+	}
+	var out []Problem
+	for key, signals := range byWorkflow {
+		sort.Slice(signals, func(i, j int) bool { return signals[i].Time.Before(signals[j].Time) })
+		latest := signals[len(signals)-1]
+		if latest.Kind != kindCIWaiting {
+			continue
+		}
+		streak := signals
+		for index := len(signals) - 1; index >= 0; index-- {
+			if signals[index].Kind != kindCIWaiting {
+				streak = signals[index+1:]
+				break
+			}
+		}
+		since := streak[0].Time
+		if now.Sub(since) < ciWaitingAfter {
+			continue
+		}
+		out = append(out, Problem{
+			ID: problemID(RuleCIWaiting, key), ProjectID: latest.ProjectID, Rule: RuleCIWaiting, Subject: key,
+			Title:    fmt.Sprintf("CI is waiting for a runner on %s: %s", latest.Refs["branch"], latest.Refs["workflow"]),
+			Detail:   fmt.Sprintf("%d runs never got a runner since %s (%s); nothing of the project failed", len(streak), since.Format(time.RFC3339), now.Sub(since).Round(time.Minute)),
+			Count:    1,
 			Evidence: evidenceIDs(streak), FirstSeen: since, LastSeen: latest.Time,
 		})
 	}
