@@ -77,9 +77,9 @@ func loadPhoneDisplay() error {
 	return pdLib.err
 }
 
-// phoneDisplay is the phone-shaped display and the mirroring that makes it
-// the desktop, until Close.
-type phoneDisplay struct {
+// phoneLayout is the phone-shaped display and the mirroring that makes it
+// the desktop, until Close. It lives in the process that made it (see phoneDisplay).
+type phoneLayout struct {
 	vd *virtualDisplay
 	// mirrors are the displays made to mirror it.
 	mirrors []uint32
@@ -90,9 +90,9 @@ type phoneDisplay struct {
 	once    sync.Once
 }
 
-// newPhoneDisplay makes the desktop w x h points of the phone's view (each
+// layOutPhone makes the desktop w x h points of the phone's view (each
 // doubled) and every other display a mirror of it.
-func newPhoneDisplay(w, h int) (*phoneDisplay, error) {
+func layOutPhone(w, h int) (*phoneLayout, error) {
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("the phone's view has no size")
 	}
@@ -116,8 +116,8 @@ func newPhoneDisplay(w, h int) (*phoneDisplay, error) {
 		putBackWindows(windows)
 		return nil, err
 	}
-	p := &phoneDisplay{vd: vd, windows: windows}
-	fail := func(err error) (*phoneDisplay, error) {
+	p := &phoneLayout{vd: vd, windows: windows}
+	fail := func(err error) (*phoneLayout, error) {
 		// What the window server showed, for the next time a layout is refused (11-30: 1001, three times, on a
 		// MacBook, each after the first layout of the process).
 		log.Printf("screen: phone layout %dx%d refused: %v; %s", w, h, err, describeDisplays())
@@ -173,13 +173,13 @@ func describeDisplays() string {
 }
 
 // ID is the phone-shaped display's number, the one to capture.
-func (p *phoneDisplay) ID() uint32 { return p.vd.ID }
+func (p *phoneLayout) ID() uint32 { return p.vd.ID }
 
 // Close puts the person's own display layout back (their saved one: ending
 // the mirroring alone leaves the built-in display in the mode the mirror set
 // chose) and removes the display; once the window server has moved the
 // windows back, each is put where it was, at its size.
-func (p *phoneDisplay) Close() {
+func (p *phoneLayout) Close() {
 	p.once.Do(func() {
 		pdLib.restore()
 		p.vd.Close()

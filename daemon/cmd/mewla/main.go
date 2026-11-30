@@ -113,6 +113,10 @@ func directClaudePID(sessionID string) (int, bool) {
 }
 
 func main() {
+	// A phone layout helper the daemon started on a Mac (screen.phoneLayoutEnv): nothing else of mewla runs in it.
+	if screen.RunPhoneLayoutIfAsked() {
+		return
+	}
 	// A Session's program held by the session host until it is in its
 	// Session's slice (sessionhost.ScopeExecArg): it becomes that program.
 	sessionhost.RunScopeExec()
