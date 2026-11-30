@@ -43,9 +43,10 @@ type Runtime struct {
 	// daemon), so Wait fetches by itself.
 	SelfFetch bool
 
-	once    sync.Once
-	openErr error
-	store   *localStore
+	once     sync.Once
+	chanOnce sync.Once
+	openErr  error
+	store    *localStore
 
 	mu      sync.Mutex
 	arrived chan struct{} // closed when new mail is kept
@@ -60,8 +61,8 @@ type Status struct {
 	LastOKMS  int64  `json:"last_ok_at_ms,omitempty"`
 }
 
-func (r *Runtime) init() error {
-	r.once.Do(func() {
+func (r *Runtime) initChans() {
+	r.chanOnce.Do(func() {
 		if r.Now == nil {
 			r.Now = time.Now
 		}
@@ -70,15 +71,28 @@ func (r *Runtime) init() error {
 		}
 		r.arrived = make(chan struct{})
 		r.kick = make(chan struct{}, 1)
+	})
+}
+
+// init opens the local store, creating it on first use.
+func (r *Runtime) init() error {
+	r.initChans()
+	r.once.Do(func() {
 		r.store, r.openErr = openLocalStore(r.Dir)
 	})
 	return r.openErr
 }
 
+// used reports whether this computer ever had a mailbox (the store exists).
+func (r *Runtime) used() bool {
+	_, err := os.Stat(r.Dir)
+	return err == nil
+}
+
 // Close closes the local store.
 func (r *Runtime) Close() error {
-	if err := r.init(); err != nil {
-		return err
+	if r.store == nil {
+		return nil
 	}
 	return r.store.close()
 }
@@ -394,6 +408,16 @@ func (r *Runtime) setStatus(change func(*Status)) {
 // Run fetches mail while any mailbox is open, until ctx ends. With none open
 // it makes no requests at all.
 func (r *Runtime) Run(ctx context.Context) error {
+	r.initChans()
+	// A computer that never had a mailbox opens nothing and asks nothing.
+	for !r.used() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-r.kick:
+		case <-time.After(10 * time.Minute):
+		}
+	}
 	if err := r.init(); err != nil {
 		return err
 	}

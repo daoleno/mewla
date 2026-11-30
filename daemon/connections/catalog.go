@@ -241,6 +241,7 @@ func registerDrivers() {
 		"gcp":         {discover: discoverGCP, invoke: invokeGCP},
 		"gws":         {discover: discoverGWS, invoke: invokeGWS},
 		"tailscale":   {discover: discoverTailscale, invoke: invokeTailscale, add: addTailscale},
+		"mail":        {discover: discoverMailDriver, invoke: invokeMailDriver, add: addMailDriver},
 	}
 }
 
@@ -436,6 +437,10 @@ func buildCatalog() []*entry {
 			Integration: Integration{ID: "mcp", Name: "Remote MCP", Available: true, SetupURL: "https://modelcontextprotocol.io", Description: "Discover tools from a remote MCP server"},
 			Driver:      "mcp", Custom: true, TokenMCP: true, NamedByPerson: true,
 			OAuth: &oauthSpec{Source: clientOperator, Configurable: true},
+		},
+		{
+			Integration: Integration{ID: "mail", Name: "Mail", Available: true, SetupURL: "https://mewla.ai/docs/extensions#mail", Description: "Email addresses of their own for your agents: sign-ups, codes and links"},
+			Driver:      "mail", Local: true, Tools: mailTools,
 		},
 		{
 			Integration: Integration{ID: "openapi", Name: "OpenAPI", Available: true, SetupURL: "https://spec.openapis.org/oas/v3.0.3", Description: "Discover operations from an OpenAPI 3 document"},

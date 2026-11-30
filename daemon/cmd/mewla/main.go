@@ -31,6 +31,7 @@ import (
 	cursoradapter "github.com/daoleno/mewla/daemon/agentevents/cursor"
 	opencodeadapter "github.com/daoleno/mewla/daemon/agentevents/opencode"
 	piadapter "github.com/daoleno/mewla/daemon/agentevents/pi"
+	"github.com/daoleno/mewla/daemon/agentmail"
 	"github.com/daoleno/mewla/daemon/agentuse"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/brain"
@@ -962,6 +963,15 @@ func runDaemon(args []string, stderr io.Writer) error {
 	if err := connectionManager.EnsureDefaults(); err != nil {
 		return fmt.Errorf("initialize Plugins: %w", err)
 	}
+	// Mail: agents' own addresses. The fetch loop asks the mail service only
+	// while a mailbox is open, and opens nothing before the first one.
+	mailRuntime := &agentmail.Runtime{
+		Dir:       filepath.Join(authManager.StorageDir(), "mail"),
+		NewClient: agentmail.ClientFactory(authManager.StorageDir(), authManager),
+		Logf:      log.Printf,
+	}
+	connectionManager.SetMail(agentmail.Backend{Runtime: mailRuntime, StateDir: authManager.StorageDir()})
+	go func() { _ = mailRuntime.Run(ctx) }()
 	// The agent screen: one display for the computer with a monitor for each
 	// agent (Linux, with Virtual screen on). Desktop apps open on an agent's monitor, and so
 	// does its browser window.

@@ -1,0 +1,99 @@
+package connections
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fakeMail struct {
+	signedIn bool
+	calls    []string
+	block    chan struct{}
+}
+
+func (f *fakeMail) SignedIn() bool { return f.signedIn }
+
+func (f *fakeMail) Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error) {
+	f.calls = append(f.calls, tool)
+	if tool == "wait_for_mail" && f.block != nil {
+		select {
+		case <-f.block:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return json.Marshal(map[string]any{"tool": tool, "args": args})
+}
+
+func TestMailTurnsOnWithOneTapAndRoutesItsTools(t *testing.T) {
+	m, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Before the daemon connects the runtime, Mail cannot be turned on.
+	if _, err := m.Handle(context.Background(), Request{Action: "add", Input: &Input{Integration: "mail"}}); err == nil {
+		t.Fatal("added Mail without a runtime")
+	}
+	backend := &fakeMail{}
+	m.SetMail(backend)
+	// Not signed in: the app is told to sign in first.
+	_, err = m.Handle(context.Background(), Request{Action: "add", Input: &Input{Integration: "mail"}})
+	if err == nil || !strings.HasPrefix(err.Error(), "mail_signin_required") {
+		t.Fatalf("add while signed out: %v", err)
+	}
+	backend.signedIn = true
+	added := mustHandle(t, m, Request{Action: "add", Input: &Input{Integration: "mail"}})
+	if added.Account == nil || added.Account.Integration != "mail" || added.Account.Status != "connected" {
+		t.Fatalf("added %+v", added.Account)
+	}
+	for _, tool := range added.Account.Tools {
+		if !tool.Allowed {
+			t.Fatalf("tool %s is off after turning Mail on", tool.Name)
+		}
+	}
+	// Turning it on again keeps the one account.
+	again := mustHandle(t, m, Request{Action: "add", Input: &Input{Integration: "mail"}})
+	if again.Account.ID != added.Account.ID {
+		t.Fatalf("second account %s, want %s", again.Account.ID, added.Account.ID)
+	}
+
+	result := mustHandle(t, m, Request{Action: "invoke", ID: added.Account.ID, Tool: "create_mailbox", Arguments: json.RawMessage(`{"for":"sign-up"}`)})
+	if !strings.Contains(string(result.Result), `"for":"sign-up"`) {
+		t.Fatalf("create result %s", result.Result)
+	}
+
+	// A long wait runs outside the manager lock: other calls go on meanwhile.
+	backend.block = make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Handle(context.Background(), Request{Action: "invoke", ID: added.Account.ID, Tool: "wait_for_mail", Arguments: json.RawMessage(`{"address":"a-b@mewlamail.com","wait_s":300}`)})
+		done <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	listed := make(chan error, 1)
+	go func() {
+		_, err := m.Handle(context.Background(), Request{Action: "list"})
+		listed <- err
+	}()
+	select {
+	case err := <-listed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a waiting Mail call held the manager")
+	}
+	close(backend.block)
+	if err := <-done; err != nil {
+		t.Fatalf("wait: %v", err)
+	}
+	if _, err := m.Handle(context.Background(), Request{Action: "invoke", ID: added.Account.ID, Tool: "send_mail", Arguments: json.RawMessage(`{}`)}); err == nil {
+		t.Fatal("an unknown tool ran")
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+}

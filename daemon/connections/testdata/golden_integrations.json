@@ -180,6 +180,28 @@
         "requests": []
       }
     },
+    "mail": {
+      "credential": {
+        "error": "Mail is not available on this computer",
+        "requests": []
+      },
+      "no_credential": {
+        "error": "Mail is not available on this computer",
+        "requests": []
+      },
+      "spec_on_other": {
+        "error": "Mail is not available on this computer",
+        "requests": []
+      },
+      "trusted": {
+        "error": "Mail is not available on this computer",
+        "requests": []
+      },
+      "unnamed": {
+        "error": "Mail is not available on this computer",
+        "requests": []
+      }
+    },
     "mcp": {
       "credential": {
         "error": "Name did not accept the MCP connection; check that its endpoint still serves MCP",
@@ -596,6 +618,13 @@
       "description": "Discover tools from a remote MCP server"
     },
     {
+      "id": "mail",
+      "name": "Mail",
+      "available": true,
+      "setup_url": "https://mewla.ai/docs/extensions#mail",
+      "description": "Email addresses of their own for your agents: sign-ups, codes and links"
+    },
+    {
       "id": "openapi",
       "name": "OpenAPI",
       "available": true,
@@ -721,6 +750,18 @@
       "no_id_valid": [
         "linear"
       ]
+    },
+    "mail": {
+      "id_app": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "id_no_redirect": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "id_secret_app": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "id_secret_valid": "OAuth is not supported for this plugin",
+      "id_valid": "OAuth is not supported for this plugin",
+      "mcp_resource": "OAuth is not supported for this plugin",
+      "nil": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "no_id_app": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "no_id_no_address": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "no_id_valid": "OAuth is not supported for this plugin"
     },
     "mcp": {
       "id_app": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
@@ -2071,6 +2112,68 @@
           "GET https://mcp.linear.app/.well-known/oauth-protected-resource/mcp",
           "POST https://auth.example/register body={\"client_name\":\"Mewla\",\"client_uri\":\"https://mewla.ai\",\"grant_types\":[\"authorization_code\",\"refresh_token\"],\"logo_uri\":\"https://mewla.ai/mark.png\",\"policy_uri\":\"https://mewla.ai/privacy/\",\"redirect_uris\":[\"https://mewla.example/plugins/oauth/callback\"],\"response_types\":[\"code\"],\"token_endpoint_auth_method\":\"none\"}"
         ]
+      }
+    },
+    "mail": {
+      "direct": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "direct_custom": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "direct_mobile": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "direct_operator": {
+        "error": "OAuth is not supported for this plugin",
+        "requests": []
+      },
+      "direct_operator_other": {
+        "error": "OAuth is not supported for this plugin",
+        "requests": []
+      },
+      "direct_trusted": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "direct_unnamed_long": {
+        "error": "maximum accounts reached or invalid account name",
+        "requests": []
+      },
+      "direct_writes": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "native": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "native_custom_endpoint": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "native_operator_secret": {
+        "error": "OAuth is not supported for this plugin",
+        "requests": []
+      },
+      "native_writes_publishers": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "web": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "web_bad_origin": {
+        "error": "Sign-in can't return to this address. Open Mewla at its configured web address and try again.",
+        "requests": []
+      },
+      "web_writes_publishers": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
       }
     },
     "mcp": {
@@ -3626,6 +3729,11 @@
       "account_name": "Linear",
       "service": "Linear"
     },
+    "mail": {
+      "account": "Mail",
+      "account_name": "Mail",
+      "service": "Mail"
+    },
     "mcp": {
       "account": "The MCP service",
       "account_name": "Mine",
@@ -4288,6 +4396,11 @@
         "get_me": "",
         "notion-search": ""
       },
+      "mail": {
+        "execute": "",
+        "get_me": "",
+        "notion-search": ""
+      },
       "mcp": {
         "execute": "",
         "get_me": "",
@@ -4319,6 +4432,7 @@
       "gws": "",
       "hyperliquid": "",
       "linear": "",
+      "mail": "",
       "mcp": "",
       "notion": "",
       "onlora": "",
@@ -4334,6 +4448,7 @@
       "gws": "",
       "hyperliquid": "",
       "linear": "",
+      "mail": "",
       "mcp": "",
       "notion": "",
       "onlora": "",
@@ -4349,6 +4464,7 @@
       "gws": "",
       "hyperliquid": "",
       "linear": "",
+      "mail": "",
       "mcp": "",
       "notion": "",
       "onlora": "",
@@ -4364,6 +4480,7 @@
       "gws": "",
       "hyperliquid": "",
       "linear": "",
+      "mail": "",
       "mcp": "",
       "notion": "",
       "onlora": "",
@@ -4379,6 +4496,7 @@
       "gws": "",
       "hyperliquid": "",
       "linear": "",
+      "mail": "",
       "mcp": "",
       "notion": "",
       "onlora": "",
@@ -4394,6 +4512,7 @@
       "gws": "",
       "hyperliquid": "",
       "linear": "",
+      "mail": "",
       "mcp": "",
       "notion": "",
       "onlora": "",
@@ -4409,6 +4528,7 @@
       "gws": "",
       "hyperliquid": "",
       "linear": "",
+      "mail": "",
       "mcp": "",
       "notion": "",
       "onlora": "",
@@ -4424,6 +4544,7 @@
       "gws": "",
       "hyperliquid": "",
       "linear": "",
+      "mail": "",
       "mcp": "",
       "notion": "",
       "onlora": "",
@@ -4439,6 +4560,7 @@
       "gws": "",
       "hyperliquid": "",
       "linear": "",
+      "mail": "",
       "mcp": "",
       "notion": "",
       "onlora": "",
@@ -5096,6 +5218,11 @@
       "method:": true,
       "method:mcp_oauth": true,
       "method:oauth": true
+    },
+    "mail": {
+      "method:": false,
+      "method:mcp_oauth": true,
+      "method:oauth": false
     },
     "mcp": {
       "method:": true,

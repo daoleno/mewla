@@ -66,6 +66,8 @@ func (r *record) detached() record {
 }
 
 type Manager struct {
+	// mail is the Mewla Mail runtime (SetMail); nil until the daemon sets it.
+	mail            MailBackend
 	saved           atomicfile.Memo
 	snapshots       *connectionSnapshots
 	cloudInfo       map[string]*CLIInfo
@@ -439,6 +441,10 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 		}
 		// A Slack file download can outlast the lock's 20 seconds.
 		if response, handled, err := m.invokeSlackFile(parent, q); handled {
+			return response, err
+		}
+		// Waiting for mail takes as long as the call asks.
+		if response, handled, err := m.invokeMailAccount(parent, q); handled {
 			return response, err
 		}
 	}
