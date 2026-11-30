@@ -271,9 +271,11 @@ then Mail turns on.
 Addresses are on `mewlamail.com`, such as `signup-ab3k9q@mewlamail.com`, and
 belong to the computer that made them: only that computer receives and reads
 their mail. They receive only; nothing can be sent from them. An address is
-open seven days unless the agent asks for up to 90, and it can be kept open
-longer or released. A released or closed address refuses new mail and is never
-given to anyone else.
+open seven days unless the agent asks for up to 90, and it goes with the
+Session that made it: when that Session ends, its addresses are released, as
+its scratch is, unless the agent kept one (`keep`), which holds it until its
+date. A released or closed address refuses new mail and is never given to
+anyone else.
 
 Agents use it with `mewla mail` (see [Commands](cli.md#mail)) or the
 Extension's tools: **create_mailbox**, **wait_for_mail** (returns at once if
@@ -289,9 +291,10 @@ message to read it, copy a code or open a link. **Release** closes an address
 for good.
 
 What is kept: Mewla Mail's service holds a message only until your computer
-fetches it, usually within seconds, and at most 24 hours; for each address it
+fetches it, usually within seconds, and at most 24 hours. For each address it
 keeps the address, its account and computer, and when it was made, closes or was
-released. Mail logs record sizes and addresses, never subjects or text. On the
+released; 30 days after the address closes it forgets the account and computer
+and keeps only the bare address, so it is never given out again. Mail logs record sizes and addresses, never subjects or text. On the
 computer, mail is kept in Mewla's state (`mail/`) for 30 days, and a released
 address's mail 30 days after release. See [Security and privacy](security-and-privacy.md#mail-for-agents).
 

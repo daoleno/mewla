@@ -42,6 +42,12 @@ type Runtime struct {
 	// SelfFetch: no Run loop fetches for this runtime (a command outside the
 	// daemon), so Wait fetches by itself.
 	SelfFetch bool
+	// SessionEnded, when set, reports whether a mailbox's owner (a Session id)
+	// has ended; its mailboxes that were not kept are then released (GC).
+	SessionEnded func(owner string) bool
+	// OnSessionRelease, when set, is told about each mailbox released because
+	// its Session ended.
+	OnSessionRelease func(address, owner string)
 
 	once     sync.Once
 	chanOnce sync.Once
@@ -372,6 +378,46 @@ func matches(m Summary, q WaitQuery) bool {
 	return true
 }
 
+// SessionSweep is how often the fetch loop releases the mailboxes of Sessions
+// that ended.
+const SessionSweep = 5 * time.Minute
+
+// ReleaseEndedSessions releases each open mailbox, not kept, whose Session ended: a
+// Session's addresses go with it, as its scratch does.
+func (r *Runtime) ReleaseEndedSessions(ctx context.Context) {
+	if err := r.init(); err != nil {
+		return
+	}
+	if r.SessionEnded == nil {
+		return
+	}
+	held, err := r.store.sessionHeld(ctx, r.nowMS())
+	if err != nil {
+		r.Logf("mail: list Session mailboxes: %v", err)
+		return
+	}
+	ended := map[string]bool{}
+	for _, pair := range held {
+		address, owner := pair[0], pair[1]
+		gone, seen := ended[owner]
+		if !seen {
+			gone = r.SessionEnded(owner)
+			ended[owner] = gone
+		}
+		if !gone {
+			continue
+		}
+		if err := r.Release(ctx, address); err != nil {
+			r.Logf("mail: release %s (its Session ended): %v", address, err)
+			continue
+		}
+		r.Logf("mail: released %s: its Session %s ended", address, owner)
+		if r.OnSessionRelease != nil {
+			r.OnSessionRelease(address, owner)
+		}
+	}
+}
+
 // CurrentStatus says how fetching goes.
 func (r *Runtime) CurrentStatus() Status {
 	r.mu.Lock()
@@ -422,8 +468,12 @@ func (r *Runtime) Run(ctx context.Context) error {
 		return err
 	}
 	failures := 0
-	lastPrune := time.Time{}
+	lastPrune, lastSweep := time.Time{}, time.Time{}
 	for ctx.Err() == nil {
+		if time.Since(lastSweep) > SessionSweep {
+			r.ReleaseEndedSessions(ctx)
+			lastSweep = time.Now()
+		}
 		if time.Since(lastPrune) > 6*time.Hour {
 			if n, err := r.store.prune(ctx, r.Now().Add(-LocalRetention).UnixMilli()); err == nil && n > 0 {
 				r.Logf("mail: removed %d messages older than %s", n, LocalRetention)

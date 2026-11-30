@@ -145,6 +145,16 @@ func (m *Manager) connect(ctx context.Context, q Request) (Response, error) {
 			return Response{}, errors.New("Too many connections in progress. Try again shortly.")
 		}
 		in := *q.Input
+		if in.Integration == "mail" {
+			// An app from before Mail asks Mail for a sign-in flow. It has none:
+			// it turns on here, in one tap, or says the computer must sign in.
+			added, err := addMailDriver(m, ctx, &in)
+			if err != nil {
+				return Response{}, err
+			}
+			flow := ConnectFlow{ID: uuid.NewString(), Integration: "mail", Status: "connected", AccountID: added.Account.ID, Expires: time.Now().Add(time.Minute)}
+			return Response{Flow: &flow, Account: added.Account}, nil
+		}
 		if in.Integration == "tailscale" {
 			return m.startTailscale(&in)
 		}

@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS mailboxes (
 	owner TEXT NOT NULL DEFAULT '',
 	created_ms INTEGER NOT NULL,
 	expires_ms INTEGER NOT NULL,
-	released_ms INTEGER NOT NULL DEFAULT 0
+	released_ms INTEGER NOT NULL DEFAULT 0,
+	kept INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS messages (
 	id TEXT PRIMARY KEY,
@@ -68,8 +69,10 @@ type Mailbox struct {
 	CreatedMS  int64  `json:"created_at_ms"`
 	ExpiresMS  int64  `json:"expires_at_ms"`
 	ReleasedMS int64  `json:"released_at_ms,omitempty"`
-	Messages   int    `json:"messages"`
-	Unread     int    `json:"unread"`
+	// Kept: an agent kept it, so it stays open past the end of its Session.
+	Kept     bool `json:"kept,omitempty"`
+	Messages int  `json:"messages"`
+	Unread   int  `json:"unread"`
 }
 
 // Summary is one received message in a list.
@@ -93,7 +96,7 @@ func (s *localStore) putMailbox(ctx context.Context, m Mailbox) error {
 }
 
 func (s *localStore) setExpiry(ctx context.Context, address string, expiresMS int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE mailboxes SET expires_ms = ? WHERE address = ?`, expiresMS, address)
+	_, err := s.db.ExecContext(ctx, `UPDATE mailboxes SET expires_ms = ?, kept = 1 WHERE address = ?`, expiresMS, address)
 	return err
 }
 
@@ -102,13 +105,13 @@ func (s *localStore) markReleased(ctx context.Context, address string, nowMS int
 	return err
 }
 
-const mailboxColumns = `m.address, m.purpose, m.owner, m.created_ms, m.expires_ms, m.released_ms,
+const mailboxColumns = `m.address, m.purpose, m.owner, m.created_ms, m.expires_ms, m.released_ms, m.kept,
 	(SELECT COUNT(*) FROM messages g WHERE g.address = m.address),
 	(SELECT COUNT(*) FROM messages g WHERE g.address = m.address AND g.seen_ms = 0)`
 
 func scanMailbox(scanner interface{ Scan(...any) error }) (Mailbox, error) {
 	var m Mailbox
-	err := scanner.Scan(&m.Address, &m.Purpose, &m.Owner, &m.CreatedMS, &m.ExpiresMS, &m.ReleasedMS, &m.Messages, &m.Unread)
+	err := scanner.Scan(&m.Address, &m.Purpose, &m.Owner, &m.CreatedMS, &m.ExpiresMS, &m.ReleasedMS, &m.Kept, &m.Messages, &m.Unread)
 	return m, err
 }
 
@@ -139,6 +142,25 @@ func (s *localStore) mailboxes(ctx context.Context, all bool) ([]Mailbox, error)
 			return nil, err
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// sessionHeld lists open mailboxes that belong to a Session and were not kept:
+// address and owner.
+func (s *localStore) sessionHeld(ctx context.Context, nowMS int64) ([][2]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT address, owner FROM mailboxes WHERE released_ms = 0 AND kept = 0 AND owner != '' AND expires_ms > ?`, nowMS)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][2]string
+	for rows.Next() {
+		var pair [2]string
+		if err := rows.Scan(&pair[0], &pair[1]); err != nil {
+			return nil, err
+		}
+		out = append(out, pair)
 	}
 	return out, rows.Err()
 }

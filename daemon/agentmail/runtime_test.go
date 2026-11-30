@@ -10,6 +10,7 @@ import (
 	"net/smtp"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,7 +41,7 @@ type rig struct {
 	runtime  *agentmail.Runtime
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T, options ...func(*agentmail.Runtime)) *rig {
 	t.Helper()
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
 	store, err := mailsvc.OpenStore(filepath.Join(t.TempDir(), "svc.db"))
@@ -71,6 +72,9 @@ func newRig(t *testing.T) *rig {
 		Dir:       filepath.Join(t.TempDir(), "mail"),
 		NewClient: func(context.Context) (*agentmail.Client, error) { return client, nil },
 		Logf:      t.Logf,
+	}
+	for _, option := range options {
+		option(runtime)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -157,6 +161,56 @@ func TestAgentWaitsForASignUpCode(t *testing.T) {
 	}
 	if open, _ := r.runtime.Mailboxes(ctx, false); len(open) != 0 {
 		t.Fatalf("released mailbox still open: %+v", open)
+	}
+}
+
+func TestASessionsAddressesGoWithItUnlessKept(t *testing.T) {
+	var ended sync.Map
+	var released []string
+	var mu sync.Mutex
+	r := newRig(t, func(rt *agentmail.Runtime) {
+		rt.SessionEnded = func(owner string) bool { _, ok := ended.Load(owner); return ok }
+		rt.OnSessionRelease = func(address, owner string) { mu.Lock(); released = append(released, address); mu.Unlock() }
+	})
+	ctx := context.Background()
+	plain, err := r.runtime.Create(ctx, "sign-up", "mh-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := r.runtime.Create(ctx, "alerts", "mh-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.runtime.Keep(ctx, kept.Address, 14*24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	other, err := r.runtime.Create(ctx, "other", "mh-2", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// While the Session lives nothing goes.
+	r.runtime.ReleaseEndedSessions(ctx)
+	if boxes, _ := r.runtime.Mailboxes(ctx, false); len(boxes) != 3 {
+		t.Fatalf("open %d, want 3", len(boxes))
+	}
+	ended.Store("mh-1", true)
+	r.runtime.ReleaseEndedSessions(ctx)
+	boxes, _ := r.runtime.Mailboxes(ctx, false)
+	open := map[string]bool{}
+	for _, b := range boxes {
+		open[b.Address] = true
+	}
+	if open[plain.Address] || !open[kept.Address] || !open[other.Address] {
+		t.Fatalf("after mh-1 ended, open: %v", open)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(released) != 1 || released[0] != plain.Address {
+		t.Fatalf("released %v", released)
+	}
+	// The service refuses mail to it from now on.
+	if err := smtp.SendMail(r.smtpAddr, nil, "a@x.test", []string{plain.Address}, []byte(signupMail)); err == nil || !strings.Contains(err.Error(), "550") {
+		t.Fatalf("send to a Session's released address: %v", err)
 	}
 }
 

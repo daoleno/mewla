@@ -69,8 +69,17 @@ func TestTheLedgerKnowsASessionAfterItEnds(t *testing.T) {
 	if held, _ := HeldSessions(root); len(held) != 0 {
 		t.Fatalf("cleared hold still listed: %+v", held)
 	}
+	if ended, err := SessionEnded(root, "mh-1"); err != nil || ended {
+		t.Fatalf("live Session ended=%v err=%v", ended, err)
+	}
+	if ended, _ := SessionEnded(root, "mh-unknown"); ended {
+		t.Fatal("a Session the ledger never saw counts as ended")
+	}
 	BindSession(root, "u1", "mh-1", at.Add(time.Hour)) // a rebind of the same Session keeps its start
 	EndSession(root, "u1", at.Add(2*time.Hour))
+	if ended, err := SessionEnded(root, "mh-1"); err != nil || !ended {
+		t.Fatalf("ended Session ended=%v err=%v", ended, err)
+	}
 	s, found, err := SessionOfUnit(root, "u1")
 	if err != nil || !found || s.SessionID != "mh-1" || !s.BoundAt.Equal(at) || !s.EndedAt.Equal(at.Add(2*time.Hour)) {
 		t.Fatalf("session %+v found=%v err=%v", s, found, err)

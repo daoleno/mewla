@@ -257,6 +257,16 @@ func SessionOfUnit(stateRoot, unit string) (LedgerSession, bool, error) {
 	return s, found, err
 }
 
+// SessionEnded reports whether the ledger knows sessionID and every resource
+// unit it had has ended. A Session the ledger never saw has not ended.
+func SessionEnded(stateRoot, sessionID string) (bool, error) {
+	var total, open int
+	err := readLedger(stateRoot, func(db *sql.DB) error {
+		return db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(ended_at = ''), 0) FROM session WHERE session_id = ?`, sessionID).Scan(&total, &open)
+	})
+	return total > 0 && open == 0, err
+}
+
 // HeldSessions lists the live Sessions Mewla keeps although it would end
 // them, longest held first.
 func HeldSessions(stateRoot string) ([]LedgerSession, error) {

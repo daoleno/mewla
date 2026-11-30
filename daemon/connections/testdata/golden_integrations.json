@@ -2148,31 +2148,31 @@
         "requests": []
       },
       "native": {
-        "error": "Sign-in is not set up for this service yet.",
+        "error": "Mail is not available on this computer",
         "requests": []
       },
       "native_custom_endpoint": {
-        "error": "Sign-in is not set up for this service yet.",
+        "error": "Mail is not available on this computer",
         "requests": []
       },
       "native_operator_secret": {
-        "error": "OAuth is not supported for this plugin",
+        "error": "Mail is not available on this computer",
         "requests": []
       },
       "native_writes_publishers": {
-        "error": "Sign-in is not set up for this service yet.",
+        "error": "Mail is not available on this computer",
         "requests": []
       },
       "web": {
-        "error": "Sign-in is not set up for this service yet.",
+        "error": "Mail is not available on this computer",
         "requests": []
       },
       "web_bad_origin": {
-        "error": "Sign-in can't return to this address. Open Mewla at its configured web address and try again.",
+        "error": "Mail is not available on this computer",
         "requests": []
       },
       "web_writes_publishers": {
-        "error": "Sign-in is not set up for this service yet.",
+        "error": "Mail is not available on this computer",
         "requests": []
       }
     },

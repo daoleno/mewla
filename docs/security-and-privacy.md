@@ -343,9 +343,14 @@ belongs to from a signed note the account service gives the computer, and
 checks each request against the computer's own key. Only the computer that made
 an address can fetch or release it.
 
-The service keeps each address with its account id, computer id and times, so
-an address is never given out twice, and each message only until the computer
-fetches it (deleted on fetch, after 24 hours at most). It keeps a per-address
+The service keeps each address with its account id, computer id and times, and
+each message only until the computer fetches it (deleted on fetch, after 24
+hours at most). 30 days after an address closes (released, or past its date)
+the service forgets its account and computer; only the bare address stays, so
+it is never given out twice. Deleting your Mewla account does not reach the
+mail service: its open addresses close by their dates (90 days at most) and are
+forgotten 30 days later. An address goes with the Session that made it unless
+an agent kept it. It keeps a per-address
 daily count for limits. Its logs carry the sending server's IP, the addresses
 and the size, never a subject or text. It accepts mail only for open addresses,
 never relays, and sends nothing.

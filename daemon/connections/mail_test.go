@@ -97,3 +97,26 @@ func TestMailTurnsOnWithOneTapAndRoutesItsTools(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAnOlderAppsConnectTurnsMailOn(t *testing.T) {
+	dir := t.TempDir()
+	m, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &fakeMail{}
+	m.SetMail(backend)
+	// An app from before Mail sends Connect as a sign-in flow.
+	start := Request{Action: "connect_start", Input: &Input{Integration: "mail"}}
+	if _, err := m.Handle(context.Background(), start); err == nil || !strings.HasPrefix(err.Error(), "mail_signin_required") {
+		t.Fatalf("connect_start while signed out: %v", err)
+	}
+	backend.signedIn = true
+	got := mustHandle(t, m, start)
+	if got.Flow == nil || got.Flow.Status != "connected" || got.Account == nil || got.Flow.AccountID != got.Account.ID || got.Account.Integration != "mail" {
+		t.Fatalf("connect_start: flow %+v account %+v", got.Flow, got.Account)
+	}
+	if on, err := MailOn(dir); err != nil || !on {
+		t.Fatalf("MailOn after connect_start: %v %v", on, err)
+	}
+}

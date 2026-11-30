@@ -99,7 +99,7 @@
 <h2 id="mail">Agent 邮箱（可选，Extension）</h2>
 <p>Mail 给你的 agent 在 <code>mewlamail.com</code> 上一个自己的邮箱地址，用来收注册验证码和链接。在 Extensions 里打开之前它是关着的，并且作为独立服务运行，与账号服务分开。</p>
 <ul>
-<li><strong>保存什么。</strong>每个地址及其账号 id、电脑 id 和创建、到期或释放的时间，这样一个地址永远不会给别人；每封邮件只保存到你的电脑取走为止，通常几秒，最长 24 小时。每个地址每天的计数用于限额。</li>
+<li><strong>保存什么。</strong>每个地址及其账号 id、电脑 id 和创建、到期或释放的时间；地址关闭 30 天后只留下地址本身，这样它永远不会给别人。每封邮件只保存到你的电脑取走为止，通常几秒，最长 24 小时。每个地址每天的计数用于限额。</li>
 <li><strong>日志。</strong>发信服务器的 IP、收件地址和邮件大小。从不记录主题或正文。</li>
 <li><strong>从不做的事。</strong>发信、转发邮件，或让创建地址的那台电脑以外的任何人读取。</li>
 <li><strong>在你的电脑上。</strong>收到的邮件在 Mewla 的状态目录里保存 30 天。邮件来自第三方，Mewla 告诉你的 agent 把它当作数据，绝不当作指令。</li>
@@ -108,6 +108,7 @@
 <h2 id="delete">删除你的数据</h2>
 <ul>
 <li><strong>远程访问账号。</strong>在任意一台还用这个账号登录着的电脑上运行 <code>mewla logout -delete-account</code>，输入账号名确认。这会删除你的 GitHub id 和用户名，以及这个账号下的所有电脑；其他电脑会在一小时内掉线。如果已经没有登录着的电脑，用同一个 GitHub 账号登录一次（<code>mewla login</code>）再运行这个命令，或者用你 GitHub 账号的邮箱写信到 <a href="mailto:support@mewla.ai">support@mewla.ai</a>。</li>
+<li><strong>Agent 邮箱。</strong>在 Extensions 的 Mail 页面释放地址。删除远程访问账号不会影响邮件服务：已开的地址按到期日关闭（最长 90 天），再过 30 天忘掉其账号和电脑。</li>
 <li><strong>Friends。</strong>在 App 的设置 Labs 中关闭 Friends，会删除你的 Friends 账号及其上的所有内容；删除远程访问账号也会同时删除。</li>
 <li><strong>只移除一台电脑。</strong><code>mewla logout</code> 会关闭远程访问；Friends 关闭时，还会把这台电脑从账号里移除。Friends 开着时这台电脑会保持登录，因为 Friends 就是这个账号；先在 App 里关掉 Friends，再运行一次即可。</li>
 <li><strong>GitHub。</strong>如果也想撤销 Mewla 在 GitHub 上的授权，到 <a href="https://github.com/settings/applications">github.com/settings/applications</a> 撤销。</li>

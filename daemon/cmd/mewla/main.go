@@ -44,6 +44,7 @@ import (
 	"github.com/daoleno/mewla/daemon/doctor"
 	"github.com/daoleno/mewla/daemon/enrollment"
 	"github.com/daoleno/mewla/daemon/friends"
+	"github.com/daoleno/mewla/daemon/gc"
 	"github.com/daoleno/mewla/daemon/grants"
 	"github.com/daoleno/mewla/daemon/iphone"
 	"github.com/daoleno/mewla/daemon/keeper"
@@ -965,10 +966,20 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	// Mail: agents' own addresses. The fetch loop asks the mail service only
 	// while a mailbox is open, and opens nothing before the first one.
+	// A Session's addresses go when it ends, as its scratch does, unless an
+	// agent kept them (GC's ledger knows which Sessions ended).
+	gcRoot, _ := gcStateRoot("")
 	mailRuntime := &agentmail.Runtime{
 		Dir:       filepath.Join(authManager.StorageDir(), "mail"),
 		NewClient: agentmail.ClientFactory(authManager.StorageDir(), authManager),
 		Logf:      log.Printf,
+		SessionEnded: func(owner string) bool {
+			ended, err := gc.SessionEnded(gcRoot, owner)
+			return err == nil && ended
+		},
+		OnSessionRelease: func(address, owner string) {
+			gc.Record(gcRoot, gc.Event{At: time.Now(), Action: gc.ActionReleased, Kind: "mailbox", Subject: address, Detail: "its Session " + owner + " ended"})
+		},
 	}
 	connectionManager.SetMail(agentmail.Backend{Runtime: mailRuntime, StateDir: authManager.StorageDir()})
 	go func() { _ = mailRuntime.Run(ctx) }()
