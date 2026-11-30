@@ -249,14 +249,15 @@ describe("Mail", () => {
     await app.press("id:connect-mail");
     await app.waitFor("id:mail-sign-in-code");
     expect(ops).toContain("login_start");
-    expect(app.texts()).toContain("Needs sign-in again");
+    // The line under the title and the account's card both say it.
+    expect(app.texts().filter((text) => text === "Needs sign-in again").length).toBe(2);
     expect(app.texts()).not.toContain("Connected");
 
     account = { ...mailAccount, status: "error", unavailable: "Agent Mail can't be reached right now" };
     status = { last_error: "reach mail service: connection refused" };
     const page = await open(HARNESS, c.options);
     await page.waitFor("id:mail-unreachable");
-    expect(page.texts()).toContain("Unavailable");
+    expect(page.texts().filter((text) => text === "Unavailable").length).toBe(2);
     expect(page.texts()).not.toContain("Connected");
     expect(page.texts()).not.toContain("Check now"); // Mail keeps trying by itself: its page has no OAuth recovery
 

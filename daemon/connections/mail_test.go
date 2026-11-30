@@ -252,6 +252,9 @@ func TestMailAccountSaysItsHealth(t *testing.T) {
 	if got := status(); got != "authorization_required|" {
 		t.Fatalf("signed out = %q", got)
 	}
+	if _, err := m.Handle(context.Background(), Request{Action: "invoke", ID: added.Account.ID, Tool: "list_mailboxes"}); err != nil {
+		t.Fatalf("its page can't read that it is signed out: %v", err)
+	}
 	backend.health = "unreachable"
 	m.MailChanged()
 	if got := status(); got != "error|"+MailUnreachable {
