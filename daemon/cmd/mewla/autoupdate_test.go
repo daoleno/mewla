@@ -79,7 +79,7 @@ type updaterFixture struct {
 	installed  string
 	handovers  chan *updateHandover
 	downloads  *int32
-	busy       *atomic.Value // what the computer is busy with; "" when quiet
+	busy       *atomic.Value // what the computer is busy with (a quietReason); zero when quiet
 	stateDir   string
 	currentVer string
 }
@@ -93,10 +93,10 @@ func newUpdaterFixture(t *testing.T, current, release string, releaseBinary []by
 	}
 	client, downloads := releaseServer(t, release, releaseBinary)
 	busy := &atomic.Value{}
-	busy.Store("")
+	busy.Store(quietReason{})
 	handovers := make(chan *updateHandover, 4)
 	updater := newDaemonUpdater(current, filepath.Join(dir, "state"), "127.0.0.1:0", "daemon-1",
-		func() string { return busy.Load().(string) }, func(h *updateHandover) { handovers <- h })
+		func() quietReason { return busy.Load().(quietReason) }, func(h *updateHandover) { handovers <- h })
 	updater.supported = true
 	updater.installed = installed
 	updater.newClient = func() (*selfupdate.Client, error) { return client, nil }
@@ -167,7 +167,7 @@ func TestDevBuildNeverChecksOrInstalls(t *testing.T) {
 // is quiet, without touching the installed binary before the handover.
 func TestAnUpdateWaitsForAQuietPointThenStagesOnceAndHandsOver(t *testing.T) {
 	f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
-	f.busy.Store("a permission answer")
+	f.busy.Store(quietReason{What: "a model reply"})
 	before, _ := os.ReadFile(f.installed)
 	done := make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -180,13 +180,13 @@ func TestAnUpdateWaitsForAQuietPointThenStagesOnceAndHandsOver(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 	status := f.updater.Status()
-	if status.Latest != "0.2.88" || status.Updating || status.WaitingFor != "a permission answer" || status.InstallBy == nil {
+	if status.Latest != "0.2.88" || status.Updating || status.WaitingFor != "a model reply" || status.InstallBy == nil {
 		t.Fatalf("while waiting, status = %+v, want the release offered, what it waits for and when it installs anyway", status)
 	}
 	if left := time.Until(*status.InstallBy); left < 50*time.Minute || left > time.Hour {
 		t.Fatalf("install_by is %s away, want the cap", left)
 	}
-	f.busy.Store("")
+	f.busy.Store(quietReason{})
 	select {
 	case h := <-f.handovers:
 		if h.Version != "0.2.88" || h.Staged != f.installed+selfupdate.StagedSuffix || h.DaemonID != "daemon-1" {
@@ -216,7 +216,7 @@ func TestAnUpdateWaitsForAQuietPointThenStagesOnceAndHandsOver(t *testing.T) {
 // passed after staging.
 func TestABusyComputerStillUpdatesWithinTheCap(t *testing.T) {
 	f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
-	f.busy.Store("a model reply")
+	f.busy.Store(quietReason{What: "a model reply"})
 	f.updater.cap = 200 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -235,26 +235,63 @@ func TestABusyComputerStillUpdatesWithinTheCap(t *testing.T) {
 	}
 }
 
+// What a person does or waits on is never cut, however long it lasts: a
+// permission answer held open, a Screen view, an agent on the screen. The
+// update says what it waits for and gives no install-by time, and installs
+// the moment it ends.
+func TestWhatAPersonWaitsOnHoldsTheUpdatePastTheCap(t *testing.T) {
+	for _, reason := range []string{"a permission answer", "a message to Brain", "a Screen view", "an agent using the screen"} {
+		f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
+		f.busy.Store(quietReason{What: reason, Always: true})
+		f.updater.cap = 50 * time.Millisecond
+		ctx, cancel := context.WithCancel(context.Background())
+		go f.updater.Run(ctx)
+		select {
+		case <-f.handovers:
+			cancel()
+			t.Fatalf("installed past the cap while waiting for %s", reason)
+		case <-time.After(400 * time.Millisecond):
+		}
+		if status := f.updater.Status(); status.WaitingFor != reason || status.InstallBy != nil {
+			cancel()
+			t.Fatalf("waiting for %s: status = %+v, want it named and no install-by time", reason, status)
+		}
+		f.busy.Store(quietReason{})
+		select {
+		case <-f.handovers:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no install once %s ended", reason)
+		}
+		cancel()
+	}
+}
+
 func TestUpdateQuietPoint(t *testing.T) {
 	n := func(v int) func() int { return func() int { return v } }
 	for _, tc := range []struct {
-		approvals, models, inputs int
-		want                      string
+		approvals, inputs, viewers, agents, models int
+		want                                       quietReason
 	}{
-		{0, 0, 0, ""},
-		{1, 3, 1, "a permission answer"},
-		{0, 2, 1, "a model reply"},
-		{0, 0, 1, "a message to Brain"},
+		{0, 0, 0, 0, 0, quietReason{}},
+		{1, 1, 1, 1, 3, quietReason{"a permission answer", true}},
+		{0, 1, 1, 1, 2, quietReason{"a message to Brain", true}},
+		{0, 0, 2, 1, 2, quietReason{"a Screen view", true}},
+		{0, 0, 0, 1, 2, quietReason{"an agent using the screen", true}},
+		{0, 0, 0, 0, 2, quietReason{"a model reply", false}},
 	} {
-		if got := updateQuietPoint(n(tc.approvals), n(tc.models), n(tc.inputs)); got != tc.want {
-			t.Fatalf("quiet point %+v = %q, want %q", tc, got, tc.want)
+		got := updateQuietPoint(quietCounts{HeldApprovals: n(tc.approvals), BrainInputs: n(tc.inputs), Viewers: n(tc.viewers), ScreenAgents: n(tc.agents), ModelRequests: n(tc.models)})
+		if got != tc.want {
+			t.Fatalf("quiet point %+v = %+v, want %+v", tc, got, tc.want)
 		}
+	}
+	if got := updateQuietPoint(quietCounts{}); got != (quietReason{}) {
+		t.Fatalf("no counts = %+v, want quiet", got)
 	}
 }
 
 func TestUpdateButtonInstallsNow(t *testing.T) {
 	f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
-	f.busy.Store("a model reply") // the button does not wait for a quiet point
+	f.busy.Store(quietReason{What: "a permission answer", Always: true}) // the button does not wait for a quiet point
 	if err := f.updater.Install(); err != nil {
 		t.Fatal(err)
 	}

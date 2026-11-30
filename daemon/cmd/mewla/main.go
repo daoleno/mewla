@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -875,28 +876,37 @@ func runDaemon(args []string, stderr io.Writer) error {
 		// restart this daemon for it.
 		srv.SetWebUIFiles(os.DirFS(dir))
 	}
+	// The Screen service comes later; until then no agent uses the screen.
+	var quietScreen atomic.Pointer[screen.Service]
+	quietNow := func() quietReason {
+		return updateQuietPoint(quietCounts{
+			HeldApprovals: func() int { return len(agentEvents.approvals("", false)) },
+			BrainInputs:   func() int { pending, _ := brainStore.PendingBrainInputAdmissions(); return len(pending) },
+			Viewers:       srv.Viewers,
+			ScreenAgents: func() int {
+				if service := quietScreen.Load(); service != nil {
+					return len(service.Agents())
+				}
+				return 0
+			},
+			ModelRequests: profileOwner.ModelRequestsInFlight,
+		})
+	}
 	updater := newDaemonUpdater(Version, authManager.StorageDir(), cfg.addr, authManager.DaemonID(),
-		func() string {
-			return updateQuietPoint(
-				func() int { return len(agentEvents.approvals("", false)) },
-				profileOwner.ModelRequestsInFlight,
-				func() int { pending, _ := brainStore.PendingBrainInputAdmissions(); return len(pending) },
-			)
-		},
-		func(h *updateHandover) { restartDaemon(h) })
+		quietNow, func(h *updateHandover) { restartDaemon(h) })
 	hosts := &hostUpgrader{
 		supported: hostUpgradeSupported(),
 		state:     w.SessionHostState,
 		restart:   w.RestartSessionHost,
 		brainHost: func() string { id, _ := brainStore.HostSessionID(); return id },
 		workers:   w.Workers,
-		quiet:     updater.quiet,
+		quiet:     updater.quietWhat,
 		poll:      hostUpgradePoll,
 	}
 	updater.host = hosts
 	go hosts.Run(ctx)
 	// Under an app's host left from before an update: onto the installed app's.
-	watchAppHost(ctx, authManager.StorageDir(), updater.quiet, func() { restartDaemon(errDaemonRestart) })
+	watchAppHost(ctx, authManager.StorageDir(), updater.quietWhat, func() { restartDaemon(errDaemonRestart) })
 	srv.SetDaemonUpdater(updater)
 	controlHandler.addr = cfg.addr
 	controlHandler.restarter = newInPlaceRestarter(authManager.StorageDir(), updater.Updating,
@@ -1074,6 +1084,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// When every display is taken, one whose Worker's turn ended may be given to another agent.
 	displayService.SetEvictable(func(id string) bool { return controlHandler.workerOpen(id) && !controlHandler.liveWorker(id) })
 	screenService := screen.NewPlatformService(authManager.StorageDir(), displayService)
+	quietScreen.Store(screenService)
 	// On a Mac, agents' browser windows open on the agent display, in the
 	// person's Chrome; they are Screen's agent displays there: listed under
 	// their Workers as soon as they open, viewed, held and stopped as Linux's
@@ -1116,13 +1127,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		grantBackend{screen: screenService, agentUse: agentUse},
 		grantCards{Store: brainStore, Service: brainService},
 		grantRestarter{
-			quiet: func() bool {
-				return updateQuietPoint(
-					func() int { return len(agentEvents.approvals("", false)) },
-					profileOwner.ModelRequestsInFlight,
-					func() int { pending, _ := brainStore.PendingBrainInputAdmissions(); return len(pending) },
-				) == ""
-			},
+			quiet: func() bool { return quietNow().What == "" },
 			inPlace:  func() error { return inPlaceRestart(controlHandler.restarter) },
 			screen:   screenService,
 			supervis: daemonSupervised,

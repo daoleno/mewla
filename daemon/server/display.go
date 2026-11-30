@@ -138,6 +138,8 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	s.viewers.Add(1)
+	defer s.viewers.Add(-1)
 	if !playsVideo(r) {
 		refuseOldApp(conn)
 		return

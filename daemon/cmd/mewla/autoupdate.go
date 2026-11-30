@@ -32,16 +32,23 @@ import (
 var releaseBuild = ""
 
 // An update does not wait for Workers: Sessions live in the session host and
-// keep running while the daemon restarts. It waits only for a quiet point,
-// a moment when a restart cuts nothing the daemon itself carries (a held
-// permission decision, a model reply passing through Mewla, a message being
-// typed into Brain), and installs at the cap even without one.
+// keep running while the daemon restarts, and a Worker's next model request
+// made while it restarts is retried by Claude Code and Codex until it answers
+// again (a 25 s and a 60 s gap, 11-30). It waits only for a quiet point, a
+// moment when a restart cuts nothing the daemon itself carries: a held
+// permission decision, a message being typed into Brain, a person's Screen
+// view, an agent using the screen, a model reply passing through Mewla. Only
+// the last is not waited for past the cap: replies come one after another
+// on a busy computer, and one cut short is asked again by its agent.
 const (
 	autoUpdateInterval = time.Hour
 	autoUpdateFirst    = 2 * time.Minute
-	// autoUpdateQuietPoll is how often a staged update looks for a quiet point.
-	autoUpdateQuietPoll = 15 * time.Second
-	// autoUpdateCap bounds the wait for a quiet point after staging.
+	// autoUpdateQuietPoll is how often a staged update looks for a quiet
+	// point: the counters are cheap, and a busy computer's quiet moments are
+	// short.
+	autoUpdateQuietPoll = 2 * time.Second
+	// autoUpdateCap bounds the wait for a quiet point after staging, for the
+	// reasons that may be cut at all (quietReason.Always false).
 	autoUpdateCap = time.Hour
 	updateGate    = 60 * time.Second
 	// A failure that is not the new version's fault (a full disk) is not
@@ -91,9 +98,9 @@ type daemonUpdater struct {
 		Status() hostStatus
 		RestartNow() error
 	}
-	// quiet names what a restart now would cut ("a permission answer"), ""
-	// when nothing would be.
-	quiet     func() string
+	// quiet names what a restart now would cut ("a permission answer"), and
+	// whether the update waits for it however long it lasts.
+	quiet     func() quietReason
 	handover  func(*updateHandover)
 	now       func() time.Time
 	interval  time.Duration
@@ -108,6 +115,8 @@ type daemonUpdater struct {
 	staging    bool
 	staged     *stagedUpdate
 	waitingFor string
+	// waitsAlways: what it waits for is never cut, so there is no install-by.
+	waitsAlways bool
 	// updating: the person asked to update, or the handover has begun.
 	updating   bool
 	handedOver bool
@@ -120,7 +129,7 @@ type stagedUpdate struct {
 	At      time.Time
 }
 
-func newDaemonUpdater(version, stateDir, addr, daemonID string, quiet func() string, handover func(*updateHandover)) *daemonUpdater {
+func newDaemonUpdater(version, stateDir, addr, daemonID string, quiet func() quietReason, handover func(*updateHandover)) *daemonUpdater {
 	installed, _ := os.Executable()
 	if resolved, err := filepath.EvalSymlinks(installed); err == nil {
 		installed = resolved
@@ -147,8 +156,10 @@ func (u *daemonUpdater) Status() server.DaemonUpdateStatus {
 	status := server.DaemonUpdateStatus{Version: u.version, Supported: u.supported, Latest: u.latest, Updating: u.updating}
 	if u.staged != nil && u.waitingFor != "" && !u.updating {
 		status.WaitingFor = u.waitingFor
-		by := u.staged.At.Add(u.cap).UTC()
-		status.InstallBy = &by
+		if !u.waitsAlways {
+			by := u.staged.At.Add(u.cap).UTC()
+			status.InstallBy = &by
+		}
 	}
 	if u.host != nil {
 		host := u.host.Status()
@@ -215,18 +226,23 @@ func (u *daemonUpdater) Run(ctx context.Context) {
 }
 
 // installWhenQuiet hands over to a staged update when nothing would be cut,
-// or when the cap has passed; otherwise it records (and logs, once per
-// change) what the update waits for.
+// or, when all it waits for is a model reply, once the cap has passed;
+// otherwise it records (and logs, once per change) what the update waits for.
 func (u *daemonUpdater) installWhenQuiet(staged *stagedUpdate) bool {
-	reason := u.quiet()
+	quiet := u.quiet()
+	reason := quiet.What
 	by := staged.At.Add(u.cap)
-	if reason != "" && u.now().Before(by) {
+	if reason != "" && (quiet.Always || u.now().Before(by)) {
 		u.mu.Lock()
 		changed := u.waitingFor != reason
-		u.waitingFor = reason
+		u.waitingFor, u.waitsAlways = reason, quiet.Always
 		u.mu.Unlock()
 		if changed {
-			log.Printf("update: Mewla %s is ready and waits for %s; it installs by %s at the latest", staged.Version, reason, by.Local().Format("15:04"))
+			if quiet.Always {
+				log.Printf("update: Mewla %s is ready and waits for %s to end", staged.Version, reason)
+			} else {
+				log.Printf("update: Mewla %s is ready and waits for %s; it installs by %s at the latest", staged.Version, reason, by.Local().Format("15:04"))
+			}
 		}
 		return false
 	}
@@ -237,6 +253,9 @@ func (u *daemonUpdater) installWhenQuiet(staged *stagedUpdate) bool {
 	}
 	return u.handOver(staged) == nil
 }
+
+// quietWhat names what a restart now would cut, "" when nothing would.
+func (u *daemonUpdater) quietWhat() string { return u.quiet().What }
 
 // heldBack: the newest release failed to install earlier for a reason that
 // is not its fault and its retry time has not come. Called with u.mu held.
@@ -429,23 +448,51 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// updateQuietPoint names what a daemon restart now would cut, "" when
-// nothing would. Running Workers are not on the list: their Sessions live in
-// the session host and keep running. What lives in the daemon is: a
-// permission decision a hook holds open (Brain's or the person's answer would
-// find no question), a model reply streaming through Mewla's gateway or a
-// Session route (cut mid-reply), and a message being typed into Brain (its
-// delivery would become uncertain).
-func updateQuietPoint(heldApprovals, modelRequests, brainInputs func() int) string {
+// quietReason is what a daemon restart now would cut ("" when nothing would)
+// and whether the update waits for it however long it lasts.
+type quietReason struct {
+	What   string
+	Always bool
+}
+
+// quietCounts is what the daemon carries that a restart would cut; nil
+// counts nothing.
+type quietCounts struct {
+	// HeldApprovals: permission decisions a hook holds open (Brain's or the
+	// person's answer would find no question).
+	HeldApprovals func() int
+	// BrainInputs: messages being typed into Brain (their delivery would
+	// become uncertain).
+	BrainInputs func() int
+	// Viewers: Screen and display views open on a device (the person
+	// watching would see it go).
+	Viewers func() int
+	// ScreenAgents: agents using this computer's screen (an action would be
+	// cut halfway).
+	ScreenAgents func() int
+	// ModelRequests: model replies streaming through Mewla's gateway or a
+	// Session route (cut mid-reply; the agent asks again).
+	ModelRequests func() int
+}
+
+// updateQuietPoint names what a daemon restart now would cut. Running Workers
+// are not on the list: their Sessions live in the session host and keep
+// running. Everything but a model reply is waited for as long as it lasts.
+func updateQuietPoint(c quietCounts) quietReason {
+	busy := func(count func() int) bool { return count != nil && count() > 0 }
 	switch {
-	case heldApprovals != nil && heldApprovals() > 0:
-		return "a permission answer"
-	case modelRequests != nil && modelRequests() > 0:
-		return "a model reply"
-	case brainInputs != nil && brainInputs() > 0:
-		return "a message to Brain"
+	case busy(c.HeldApprovals):
+		return quietReason{What: "a permission answer", Always: true}
+	case busy(c.BrainInputs):
+		return quietReason{What: "a message to Brain", Always: true}
+	case busy(c.Viewers):
+		return quietReason{What: "a Screen view", Always: true}
+	case busy(c.ScreenAgents):
+		return quietReason{What: "an agent using the screen", Always: true}
+	case busy(c.ModelRequests):
+		return quietReason{What: "a model reply"}
 	}
-	return ""
+	return quietReason{}
 }
 
 // probeUpdatedDaemon is the health gate: the daemon at addr is the same

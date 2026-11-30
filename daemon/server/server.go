@@ -126,7 +126,10 @@ type Server struct {
 	browsers               *browser.Manager
 	displays               Displays
 	screen                 *screen.Service
-	screenLoopbackOnly     bool
+	// viewers counts the open Screen and display views (a person watching or
+	// holding a screen): an update waits for them (Viewers).
+	viewers            atomic.Int64
+	screenLoopbackOnly bool
 	// videoReady says whether this computer can encode agents' displays as
 	// video (screencast.EncoderReady); tests replace it.
 	videoReady     func() error

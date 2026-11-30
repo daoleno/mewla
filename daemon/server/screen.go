@@ -148,6 +148,10 @@ func refuseOldApp(conn *websocket.Conn) {
 	_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, oldAppScreen), time.Now().Add(time.Second))
 }
 
+// Viewers is how many Screen and display views are open now: a restart would
+// end each one under the person watching it.
+func (s *Server) Viewers() int { return int(s.viewers.Load()) }
+
 // handleScreenViewer shows this computer's screen (or an agent's use of it)
 // to an authenticated, allowed device as pushed video over WebRTC. The
 // WebSocket carries JSON: the offer, answer and candidates, ping/pong, the
@@ -166,6 +170,8 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	s.viewers.Add(1)
+	defer s.viewers.Add(-1)
 	if !playsVideo(r) {
 		refuseOldApp(conn)
 		return
