@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/google/uuid"
@@ -149,4 +151,27 @@ func (m *Manager) invokeMailAccount(parent context.Context, q Request) (Response
 		return Response{}, true, err
 	}
 	return Response{Result: result}, true, nil
+}
+
+// MailOn reports whether Mail is turned on in this state directory's
+// Extensions: a connected, enabled Mail account. It reads the saved accounts
+// only, for commands that run outside the daemon (`mewla mail`).
+func MailOn(stateDir string) (bool, error) {
+	raw, err := os.ReadFile(filepath.Join(stateDir, "integrations.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var records map[string]*record
+	if err := json.Unmarshal(raw, &records); err != nil {
+		return false, err
+	}
+	for _, r := range records {
+		if r != nil && r.Account.Integration == "mail" && r.Account.Enabled && r.Account.Status != "disconnected" {
+			return true, nil
+		}
+	}
+	return false, nil
 }

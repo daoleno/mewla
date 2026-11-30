@@ -17,6 +17,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/agentmail"
 	"github.com/daoleno/mewla/daemon/auth"
+	"github.com/daoleno/mewla/daemon/connections"
 )
 
 const mailUsage = `Usage: mewla mail <command> [flags]
@@ -24,7 +25,8 @@ const mailUsage = `Usage: mewla mail <command> [flags]
 Email addresses of your own, for this task: sign up for a site, receive its
 code or link, get notifications or replies. Each address belongs to this
 computer; nobody else reads its mail. Addresses are on mewlamail.com.
-Receiving only: nothing can be sent from them.
+Receiving only: nothing can be sent from them. Not the person's own mail
+(that is mewla gws). Needs Mail on in Extensions (the person's one tap).
 
   new [--for TEXT] [--days N]       a new address (--for says what it is for; its
                                     first words start the address). Open 7 days
@@ -69,6 +71,9 @@ func runMail(args []string, stdout, stderr io.Writer) error {
 	out := fs.String("out", "", "file to write")
 	positional, err := parseInterspersed(fs, rest)
 	if err != nil {
+		return err
+	}
+	if err := requireMailOn(*stateDir); err != nil {
 		return err
 	}
 	runtime, closeRuntime, err := mailRuntime(*stateDir)
@@ -188,6 +193,25 @@ func runMail(args []string, stdout, stderr io.Writer) error {
 		return encode(map[string]any{"released": strings.ToLower(positional[0])})
 	}
 	return fmt.Errorf("unknown mail command %q; see mewla mail --help", command)
+}
+
+// errMailOff: Mail is an Extension the person turns on (one tap, nothing to
+// fill in). Until then agents have no addresses.
+var errMailOff = errors.New("Mail is off on this computer: ask the person to turn on Mail in Extensions (one tap), then run this again")
+
+func requireMailOn(stateDir string) error {
+	dir, err := auth.ResolveStorageDir(stateDir)
+	if err != nil {
+		return err
+	}
+	on, err := connections.MailOn(dir)
+	if err != nil {
+		return err
+	}
+	if !on {
+		return errMailOff
+	}
+	return nil
 }
 
 func mailRuntime(stateDir string) (*agentmail.Runtime, func(), error) {

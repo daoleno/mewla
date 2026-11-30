@@ -2113,7 +2113,7 @@ Scratch goes in TMPDIR; it and all this Session starts end with it. Shared cache
 Return the report in the Worker result. Persist it only where the brief names a path; Brain reports go in the Brain worklog/, never in the project repository.
 A file path named in a reply opens in Mewla with one tap, on the phone too, from any computer (HTML as a page, images, PDF, text, a folder's index.html): name its full path; nothing needs sending elsewhere.
 Run risk-proportionate checks and the required repository gates; rerun only after edits, failures or open concerns, and report what stays unverified.
-Shared tools: mewla connections --help.
+Shared tools: mewla connections --help; your own email address: mewla mail --help.
 Progress: run "$MEWLA_WORKER_PROGRESS_CMD" worker progress with the turn contract's --turn-id at phase changes, long steps, blockers and completion; MEWLA_WORKER_ID identifies this Session. It is a check-in: continue without waiting for a reply.
   --status running|done|failed|blocked --phase starting|reading|planning|working|verifying|reporting --attention none|done|blocked|failed|user_input|stale --summary "<result>"
   optional: --event-kind progress|invariant|artifact|risk|needs_judgment|verification|done --details-json '<evidence>' --lease <seconds> (running status lapses to unknown after the lease; renew it during long quiet steps)
