@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -62,6 +63,9 @@ type Runtime struct {
 	arrived chan struct{} // closed when new mail is kept
 	kick    chan struct{}
 	status  Status
+	// told carries a change of what the page shows of the status (signed
+	// out, out of reach) to Watch.
+	told chan struct{}
 }
 
 // Status is how fetching goes.
@@ -69,6 +73,9 @@ type Status struct {
 	Fetching  bool   `json:"fetching"`
 	LastError string `json:"last_error,omitempty"`
 	LastOKMS  int64  `json:"last_ok_at_ms,omitempty"`
+	// SignedOut: the computer is not signed in to its Mewla account (or the
+	// service no longer knows it), so no mail can come until it signs in.
+	SignedOut bool `json:"signed_out,omitempty"`
 }
 
 func (r *Runtime) initChans() {
@@ -81,6 +88,7 @@ func (r *Runtime) initChans() {
 		}
 		r.arrived = make(chan struct{})
 		r.kick = make(chan struct{}, 1)
+		r.told = make(chan struct{}, 1)
 	})
 }
 
@@ -95,7 +103,7 @@ func (r *Runtime) init() error {
 
 // used reports whether this computer ever had a mailbox (the store exists).
 func (r *Runtime) used() bool {
-	_, err := os.Stat(r.Dir)
+	_, err := os.Stat(filepath.Join(r.Dir, "mail.db"))
 	return err == nil
 }
 
@@ -476,9 +484,24 @@ func (r *Runtime) wakeFetcher() {
 }
 
 func (r *Runtime) setStatus(change func(*Status)) {
+	r.initChans()
 	r.mu.Lock()
+	before := r.status
 	change(&r.status)
+	shown := before.SignedOut != r.status.SignedOut || (before.LastError == "") != (r.status.LastError == "")
 	r.mu.Unlock()
+	if shown {
+		r.tell()
+	}
+}
+
+// tell has Watch tell the page that what it shows may have changed.
+func (r *Runtime) tell() {
+	r.initChans()
+	select {
+	case r.told <- struct{}{}:
+	default:
+	}
 }
 
 // Run fetches mail while any mailbox is open, until ctx ends. With none open
@@ -533,7 +556,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 				break
 			}
 			failures++
-			r.setStatus(func(s *Status) { s.LastError = err.Error() })
+			r.setStatus(func(s *Status) { s.LastError, s.SignedOut = err.Error(), errors.Is(err, ErrSignedOut) })
 			delay := time.Duration(min(failures, 6)) * 5 * time.Second
 			if errors.Is(err, ErrSignedOut) {
 				delay = 5 * time.Minute
@@ -547,7 +570,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 			continue
 		}
 		failures = 0
-		r.setStatus(func(s *Status) { s.LastError = ""; s.LastOKMS = r.nowMS() })
+		r.setStatus(func(s *Status) { s.LastError, s.SignedOut, s.LastOKMS = "", false, r.nowMS() })
 	}
 	return ctx.Err()
 }

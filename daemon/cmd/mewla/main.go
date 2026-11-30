@@ -1006,6 +1006,13 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	connectionManager.SetMail(agentmail.Backend{Runtime: mailRuntime, StateDir: authManager.StorageDir()})
 	go func() { _ = mailRuntime.Run(ctx) }()
+	// An open Agent Mail page follows its addresses and mail as they change,
+	// whichever process changed them (an agent's own `mewla mail` too).
+	go func() {
+		if err := mailRuntime.Watch(ctx, srv.NotifyMailChanged); err != nil && ctx.Err() == nil {
+			log.Printf("mail: not watching for changes: %v", err)
+		}
+	}()
 	// The agent screen: one display for the computer with a monitor for each
 	// agent (Linux, with Virtual screen on). Desktop apps open on an agent's monitor, and so
 	// does its browser window.

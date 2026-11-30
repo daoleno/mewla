@@ -406,6 +406,10 @@ func (m *Manager) projection(r *record) Account {
 // Handle is shared by the paired native client and the daemon's private local
 // control socket. Credentials only enter at setup; execution can select an ID
 // but cannot override its endpoint, credential, schema, or policy.
+// lifecycleAction: the actions that add an account, turn it on or off, or
+// remove it. Handle tells them to every paired app (SetChanged).
+var lifecycleAction = map[string]bool{"add": true, "enable": true, "disable": true, "disconnect": true}
+
 func (m *Manager) Handle(parent context.Context, q Request) (response Response, err error) {
 	if m == nil {
 		return Response{}, errors.New("plugins are unavailable")
@@ -413,6 +417,11 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 	defer func() {
 		if errors.Is(err, errAuth) && m.integrationOf(q.ID) == "slack" {
 			err = slackAuthError{err}
+		}
+		// An account turned on, off or away is told to every paired app, whoever
+		// asked (another phone, the CLI, an agent): an open page shows what is true.
+		if err == nil && lifecycleAction[q.Action] {
+			m.pushConnections()
 		}
 	}()
 	raw, _ := json.Marshal(q)
@@ -686,6 +695,9 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 	if r.Account.Integration == "mail" && (q.Action == "disable" || q.Action == "disconnect") && m.mail != nil {
 		// Off means off: nothing keeps arriving for a feature the person switched off.
 		m.mail.TurnedOff()
+	}
+	if r.Account.Integration == "mail" && q.Action == "enable" && m.mail != nil {
+		m.mail.TurnedOn()
 	}
 	if q.Action == "disconnect" {
 		if r.OAuth != nil {

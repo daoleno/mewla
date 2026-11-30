@@ -142,4 +142,118 @@ describe("Mail", () => {
     await app.waitUntil(() => c.asked.some((r) => r.tool === "release_mailbox"));
     await app.waitFor("id:mail-none");
   });
+
+  test("with the page open, an agent's new address and the mail it gets appear by themselves", async () => {
+    const now = Date.now();
+    let boxes: unknown[] = [];
+    let mail: unknown[] = [];
+    const box = { address: "sign-up-x7k2@mewlamail.com", purpose: "sign-up at example.com", created_at_ms: now, expires_at_ms: now + 7 * DAY, messages: 0, unread: 0 };
+    const c = computer((request) => {
+      if (request.action === "list") return { catalog, accounts: [mailAccount] };
+      if (request.tool === "list_mailboxes") return { result: { mailboxes: boxes, status: { fetching: boxes.length > 0 } } };
+      if (request.tool === "list_mail") return { result: { messages: mail } };
+      return {};
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:mail-none");
+    boxes = [box];
+    await app.host.send("app.daemonPush", { type: "mail_changed" });
+    await app.waitFor(`id:mailbox-${box.address}`);
+    await app.press(`id:mailbox-${box.address}`);
+    await app.waitFor("text:Nothing yet");
+    boxes = [{ ...box, messages: 1, unread: 1 }];
+    mail = [{ id: "m9", address: box.address, received_at_ms: Date.now(), from: "Example <no-reply@example.com>", subject: "Your code", size: 900, codes: ["604211"], seen: false }];
+    await app.host.send("app.daemonPush", { type: "mail_changed" });
+    await app.waitFor("id:mail-m9");
+    expect(app.texts()).toContain("Example <no-reply@example.com> · code 604211");
+  });
+
+  test("off is a state, not an error: the one action is Turn on, and nothing is read", async () => {
+    let accounts: unknown[] = [{ ...mailAccount, enabled: false }];
+    const c = computer((request) => {
+      if (request.action === "list") return { catalog, accounts };
+      if (request.action === "add") {
+        accounts = [mailAccount];
+        return { account: mailAccount };
+      }
+      if (request.tool === "list_mailboxes") return { result: { mailboxes: [], status: {} } };
+      return {};
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:mail-turn-on");
+    const text = app.texts().join(" ");
+    expect(text).toContain("Off");
+    expect(text).not.toContain("plugin account");
+    expect(text).not.toContain("didn't answer");
+    expect(text).not.toContain("Disconnect");
+    expect(c.asked.some((r) => r.action === "invoke")).toBe(false);
+    await app.press("id:mail-turn-on");
+    await app.waitFor("id:mail-none");
+  });
+
+  test("signed out offers Sign in; the service out of reach says so; a read that failed offers Try again", async () => {
+    let status: Record<string, unknown> = { signed_out: true, last_error: "this computer is not signed in to a Mewla account" };
+    let fail = false;
+    const c = computer((request) => {
+      if (request.action === "list") return { catalog, accounts: [mailAccount] };
+      if (request.tool === "list_mailboxes") return fail ? { error: "the mail store is busy" } : { result: { mailboxes: [], status } };
+      return {};
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:mail-signed-out");
+    expect(app.texts()).toContain("Sign in");
+    status = { last_error: "reach mail service: connection refused" };
+    await app.host.send("app.daemonPush", { type: "mail_changed" });
+    await app.waitFor("id:mail-unreachable");
+    expect(app.texts()).toContain("Can't reach Agent Mail right now");
+    status = {};
+    await app.host.send("app.daemonPush", { type: "mail_changed" });
+    await app.waitUntil(() => !app.texts().includes("Can't reach Agent Mail right now"));
+
+
+    fail = true;
+    const again = await open(HARNESS, c.options);
+    await again.waitFor("id:mail-load-failed");
+    fail = false;
+    await again.press("text:Try again");
+    await again.waitFor("id:mail-none");
+  });
+
+  test("a sign-in answer that does not come leaves the code up, says so, and the approval still turns Agent Mail on", async () => {
+    let signedIn = false;
+    let accounts: unknown[] = [];
+    let polls = 0;
+    const c = computer((request) => {
+      if (request.action === "list") return { catalog, accounts };
+      if (request.action === "add") {
+        if (!signedIn) return { error: "mail_signin_required: sign this computer in to your Mewla account first" };
+        accounts = [mailAccount];
+        return { account: mailAccount };
+      }
+      if (request.tool === "list_mailboxes") return { result: { mailboxes: [], status: {} } };
+      return {};
+    });
+    const options = {
+      ...c.options,
+      network: {
+        "POST http://desk.test:9877/friends": (request: { body?: string | null }) => {
+          const op = JSON.parse(request.body ?? "{}") as { op: string };
+          if (op.op === "login_start") return { body: { login_id: "L1", user_code: "QRST", verification_uri: "https://mewla.test/device", interval_seconds: 1, expires_at_ms: Date.now() + 600_000 } };
+          polls++;
+          if (polls === 1) return { body: { status: "pending", unreachable: true } };
+          if (polls === 2) return { status: 502, body: { error: "bad gateway" } };
+          signedIn = true;
+          return { body: { status: "done" } };
+        },
+      },
+    };
+    const app = await open(HARNESS, options);
+    await app.waitFor("id:mail-turn-on");
+    await app.press("id:mail-turn-on");
+    await app.waitFor("id:mail-sign-in-code");
+    await app.waitFor("id:mail-sign-in-trouble", { timeout: 5000 });
+    expect(app.texts().join(" ")).toContain("can't reach Mewla right now");
+    await app.waitFor("id:mail-none", { timeout: 10000 });
+    expect(app.texts().join(" ")).not.toContain("Friends");
+  });
 });

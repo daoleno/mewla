@@ -17,7 +17,6 @@ type Backend struct {
 	StateDir string
 }
 
-// SignedIn reports whether this computer is signed in to a Mewla account.
 // TurnedOff releases every open address in the background: Mail was turned off.
 func (b Backend) TurnedOff() {
 	go func() {
@@ -31,6 +30,17 @@ func (b Backend) TurnedOff() {
 	}()
 }
 
+// TurnedOn starts fetching at once: Mail was turned on, or on again after the
+// computer signed in.
+func (b Backend) TurnedOn() {
+	b.Runtime.initChans()
+	b.Runtime.setStatus(func(s *Status) { s.LastError, s.SignedOut = "", false })
+	b.Runtime.wakeFetcher()
+	// On again after a sign-in: an open page no longer offers Sign in.
+	b.Runtime.tell()
+}
+
+// SignedIn reports whether this computer is signed in to a Mewla account.
 func (b Backend) SignedIn() bool {
 	_, ok, err := remote.LoadAccount(b.StateDir)
 	return err == nil && ok
@@ -62,7 +72,9 @@ func (b Backend) Invoke(ctx context.Context, tool string, args map[string]any) (
 		if mailboxes == nil {
 			mailboxes = []Mailbox{}
 		}
-		result = map[string]any{"mailboxes": mailboxes, "status": r.CurrentStatus()}
+		status := r.CurrentStatus()
+		status.SignedOut = status.SignedOut || !b.SignedIn()
+		result = map[string]any{"mailboxes": mailboxes, "status": status}
 	case "wait_for_mail":
 		wait := number("wait_s")
 		if wait <= 0 {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ConnectionRequest, ConnectionResponse } from "./connections";
-import { listMailboxes, mailboxSubtitle, mailboxTerm, mailSubtitle, needsSignIn, readMail, turnOnMail } from "./mail";
+import { listMailboxes, mailboxSubtitle, mailboxTerm, mailSubtitle, mailTrouble, needsSignIn, readMail, turnOnMail } from "./mail";
 
 const DAY = 86_400_000;
 const NOW = 1_000 * DAY;
@@ -59,7 +59,8 @@ describe("reading mail through the Extension's tools", () => {
       return { result: JSON.stringify({ id: "m1", from: "x@y.test", subject: "Code", text: "123456", notice: "third party" }) } as ConnectionResponse;
     };
     const boxes = await listMailboxes(request, "acct");
-    expect(boxes[0]!.address).toBe("a-b@mewlamail.com");
+    expect(boxes.mailboxes[0]!.address).toBe("a-b@mewlamail.com");
+    expect(boxes.status).toEqual({});
     const message = await readMail(request, "acct", "m1");
     expect(message.subject).toBe("Code");
     expect(sent[1]).toEqual({ action: "invoke", id: "acct", tool: "read_mail", arguments: { id: "m1" } });
@@ -81,5 +82,25 @@ describe("words on the page", () => {
     expect(mailboxSubtitle(box, NOW)).toBe("0G sign-up · 7 days left · 1 unread of 2");
     expect(mailboxSubtitle({ ...box, purpose: "", messages: 0, unread: 0 }, NOW)).toBe("No purpose given · 7 days left");
     expect(mailSubtitle({ id: "1", address: "a", received_at_ms: 0, from: "Privy <no-reply@privy.io>", subject: "s", size: 1, codes: ["482913"], seen: false })).toBe("Privy <no-reply@privy.io> · code 482913");
+  });
+});
+
+describe("what stands between Agent Mail and new mail", () => {
+  test("signed out first (one action), then out of reach (it keeps trying), else nothing", () => {
+    expect(mailTrouble({ signed_out: true, last_error: "not signed in" })).toBe("signed_out");
+    expect(mailTrouble({ last_error: "connection refused" })).toBe("unreachable");
+    expect(mailTrouble({ fetching: true, last_ok_at_ms: 1 })).toBeNull();
+  });
+
+  test("a computer the service no longer knows signs in first, then turns on again", async () => {
+    const steps: string[] = [];
+    const id = await turnOnMail(
+      {
+        request: async (r) => (steps.push(r.action), { account: { id: "acct" } }) as ConnectionResponse,
+        signIn: async () => (steps.push("sign-in"), true),
+      },
+      true,
+    );
+    expect([id, steps]).toEqual(["acct", ["sign-in", "add"]]);
   });
 });

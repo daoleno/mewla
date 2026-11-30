@@ -28,6 +28,9 @@ type MailBackend interface {
 	// TurnedOff is told that the person turned Mail off (or disconnected it):
 	// every open address is released at once. It must not block.
 	TurnedOff()
+	// TurnedOn is told that Mail was turned on (or on again after a sign-in):
+	// fetching starts at once. It must not block.
+	TurnedOn()
 }
 
 // ErrMailSignIn means Mail was turned on on a computer not signed in to a
@@ -123,6 +126,7 @@ func addMailDriver(m *Manager, _ context.Context, _ *Input) (Response, error) {
 		}
 		return Response{}, err
 	}
+	m.mail.TurnedOn()
 	a := m.projection(r)
 	return Response{Account: &a}, nil
 }

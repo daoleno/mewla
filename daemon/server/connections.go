@@ -15,6 +15,13 @@ func (s *Server) SetConnections(manager *connections.Manager) {
 		})
 	}
 }
+
+// NotifyMailChanged tells the paired apps that this computer's Agent Mail
+// addresses or mail changed, so an open Agent Mail page reads them again.
+func (s *Server) NotifyMailChanged() {
+	s.broadcastJSON(map[string]any{"type": "mail_changed"})
+}
+
 func (s *Server) handleConnections(conn *websocket.Conn, raw clientMessage) {
 	if raw.ConnectionRequest == nil {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "invalid_request", "Plugin request is required")

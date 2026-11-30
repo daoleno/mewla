@@ -1,17 +1,19 @@
 import { cleanup, openUrl, signal, Text, View } from "nsh";
 import type { LoginStart } from "../../../core/friends/requests";
 import { pollComputerSignIn, startComputerSignIn } from "../../../core/friends/requests";
-import { signInComputer } from "../../../core/friends/signIn";
-import type { ConnectionRequest, PluginAccount } from "../../../core/extensions/connections";
+import { signInComputer, type SignInTrouble } from "../../../core/friends/signIn";
+import type { ConnectionRequest } from "../../../core/extensions/connections";
 import {
   keepMailbox,
   listMail,
   listMailboxes,
   mailboxSubtitle,
   mailSubtitle,
+  mailTrouble,
   readMail,
   releaseMailbox,
   turnOnMail,
+  type MailboxList,
   type MailMailbox,
   type MailMessage,
   type MailSummary,
@@ -20,7 +22,7 @@ import { requestConnections } from "../../../core/extensions/requests";
 import { confirmDestructive, EmptyState, Notice, Row, Section } from "../../kit/kit";
 import { tile } from "../../kit/RowTile";
 import { writeClipboard } from "../../kit/clipboard";
-import { daemon } from "../daemon";
+import { daemon, daemonName, daemonState } from "../daemon";
 import { Action, GhostAction } from "./Action";
 import { plugins } from "./plugins";
 
@@ -41,10 +43,18 @@ export function turnOnMailWhenShown(): void {
   turnOnAtOnce = true;
 }
 
-/** Mail is off: one tap turns it on, signing the computer in to its Mewla account first when it is not. */
-export function MailOffer() {
+function computerName(): string {
+  return daemonName() || "This computer";
+}
+
+/**
+ * Mail is off (never on, or turned off): one tap turns it on, signing the computer in to its Mewla account first when
+ * it is not. With `signIn`, Mail is on but the computer is signed out of its account: the one action is Sign in.
+ */
+export function MailOffer(props: { signIn?: boolean }) {
   const working = signal(false);
   const code = signal<LoginStart | null>(null);
+  const trouble = signal<SignInTrouble | null>(null);
   const error = signal<string | null>(null);
   let turn = 0;
   cleanup(() => turn++);
@@ -55,20 +65,24 @@ export function MailOffer() {
     working.set(true);
     error.set(null);
     try {
-      await turnOnMail({
-        request,
-        signIn: () => {
-          if (!target) return Promise.resolve(false);
-          return signInComputer({
-            start: () => startComputerSignIn(target),
-            poll: (id) => pollComputerSignIn(target, id),
-            now: () => Date.now(),
-            wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-            show: (start) => live() && code.set(start),
-            current: live,
-          });
+      await turnOnMail(
+        {
+          request,
+          signIn: () => {
+            if (!target) return Promise.resolve(false);
+            return signInComputer({
+              start: () => startComputerSignIn(target),
+              poll: (id) => pollComputerSignIn(target, id),
+              now: () => Date.now(),
+              wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+              show: (start) => live() && code.set(start),
+              current: live,
+              trouble: (t) => live() && trouble.set(t),
+            });
+          },
         },
-      });
+        props.signIn,
+      );
       if (live()) await plugins()?.list();
     } catch (reason) {
       if (live()) error.set(failure(reason, "Agent Mail did not turn on"));
@@ -76,10 +90,11 @@ export function MailOffer() {
       if (live()) {
         working.set(false);
         code.set(null);
+        trouble.set(null);
       }
     }
   };
-  if (turnOnAtOnce) {
+  if (turnOnAtOnce && !props.signIn) {
     turnOnAtOnce = false;
     void turnOn();
   }
@@ -87,30 +102,48 @@ export function MailOffer() {
     turn++;
     working.set(false);
     code.set(null);
+    trouble.set(null);
   };
+  const troubleText = () => {
+    const t = trouble();
+    if (t === "unreachable") return `${computerName()} can't reach Mewla right now`;
+    if (t === "away") return `${computerName()} isn't answering`;
+    return null;
+  };
+  const start = () => (
+    <If when={props.signIn} else={<Action filled testID="mail-turn-on" label="Turn on" busy={working()} onPress={() => void turnOn()} />}>
+      <Notice testID="mail-signed-out" tone="info" title={`${computerName()} is signed out of Mewla`} action="Sign in" onAction={() => void turnOn()} busy={working()} />
+    </If>
+  );
   return (
     <View class="mt-2 gap-2">
-      <If when={code()} else={<Action filled testID="mail-turn-on" label="Turn on" busy={working()} onPress={() => void turnOn()} />}>
-        {(start) => (
+      <If when={code()} else={start()}>
+        {(started) => (
           <Section title="Sign in to your Mewla account">
             <View class="items-center gap-4 p-5">
               <View selectable>
-                <Text testID="mail-sign-in-code" class="font-mono text-3xl font-semibold tracking-widest select-text" accessibilityLabel={`Code ${start().user_code.split("").join(" ")}`}>{start().user_code}</Text>
+                <Text testID="mail-sign-in-code" class="font-mono text-3xl font-semibold tracking-widest select-text" accessibilityLabel={`Code ${started().user_code.split("").join(" ")}`}>{started().user_code}</Text>
               </View>
-              <Action filled testID="mail-open-sign-in" label="Open sign-in page" onPress={() => void openUrl(start().verification_uri_complete || start().verification_uri).catch(() => {})} />
+              <Action filled testID="mail-open-sign-in" label="Open sign-in page" onPress={() => void openUrl(started().verification_uri_complete || started().verification_uri).catch(() => {})} />
               <GhostAction testID="mail-cancel-sign-in" label="Cancel" onPress={cancel} />
             </View>
           </Section>
         )}
       </If>
+      <If when={troubleText()}>{(text) => <Notice testID="mail-sign-in-trouble" tone="info" busy title={text()} />}</If>
       <If when={error()}>{(text) => <Notice tone="failed" title="Agent Mail did not turn on" detail={text()} />}</If>
     </View>
   );
 }
 
-/** Mail is on: the current computer's addresses, the mail each received, one message. */
-export function MailPanel(props: { account: PluginAccount }) {
-  const mailboxes = signal<MailMailbox[] | null>(null);
+/**
+ * Mail is on: the current computer's addresses, the mail each received, one message. It follows them while it is
+ * open: the computer tells every change (an agent's new address, mail arriving, a release), and a reconnect reads
+ * them again.
+ */
+export function MailPanel(props: { accountId: string }) {
+  const list = signal<MailboxList | null>(null);
+  const loadError = signal<string | null>(null);
   const open = signal<string | null>(null);
   const messages = signal<MailSummary[] | null>(null);
   const message = signal<MailMessage | null>(null);
@@ -119,26 +152,60 @@ export function MailPanel(props: { account: PluginAccount }) {
   const now = signal(Date.now());
   const tick = setInterval(() => now.set(Date.now()), 60_000);
   cleanup(() => clearInterval(tick));
-  const id = props.account.id;
+  const id = props.accountId;
+  const mailboxes = () => list()?.mailboxes ?? null;
 
   const load = async () => {
     try {
-      mailboxes.set(await listMailboxes(request, id));
-      error.set(null);
+      list.set(await listMailboxes(request, id));
+      loadError.set(null);
     } catch (reason) {
-      error.set(failure(reason, "Could not read Agent Mail"));
+      // A computer out of reach is the wait's own state (it says so); this is what it answered.
+      if (daemonState() === "connected") loadError.set(failure(reason, "Could not read Agent Mail"));
     }
   };
+  const readOpen = async () => {
+    const address = open();
+    if (!address) return;
+    try {
+      const next = await listMail(request, id, address);
+      if (open() === address) messages.set(next);
+    } catch (reason) {
+      error.set(failure(reason, "Could not read this address's mail"));
+    }
+  };
+  // One read at a time; a change told meanwhile reads once more after it.
+  let reading: Promise<void> | null = null;
+  let again = false;
+  const refresh = (): Promise<void> => {
+    if (reading) {
+      again = true;
+      return reading;
+    }
+    reading = (async () => {
+      do {
+        again = false;
+        await load();
+        await readOpen();
+      } while (again);
+    })().finally(() => (reading = null));
+    return reading;
+  };
+  const computer = daemon();
+  const stopChanged = computer?.on("mail_changed", () => void refresh());
+  const stopState = computer?.onState((state) => {
+    if (state === "connected") void refresh();
+  });
+  cleanup(() => {
+    stopChanged?.();
+    stopState?.();
+  });
+
   const openMailbox = async (address: string | null) => {
     open.set(address);
     message.set(null);
     messages.set(null);
-    if (!address) return;
-    try {
-      messages.set(await listMail(request, id, address));
-    } catch (reason) {
-      error.set(failure(reason, "Could not read this address's mail"));
-    }
+    await readOpen();
   };
   const openMessage = async (summary: MailSummary) => {
     try {
@@ -158,7 +225,7 @@ export function MailPanel(props: { account: PluginAccount }) {
       busy.set(null);
     }
   };
-  void load();
+  void refresh();
 
   const mailboxRow = (box: MailMailbox) => (
     <Row
@@ -235,7 +302,10 @@ export function MailPanel(props: { account: PluginAccount }) {
         )}
       </If>
       <If when={!message() && !current()}>
-        <If when={mailboxes()} else={<EmptyState busy title="Reading Agent Mail" />}>
+        <If when={list() ? mailTrouble(list()!.status) : null}>
+          {(t) => <If when={t() === "signed_out"} else={<Notice testID="mail-unreachable" tone="info" title="Can't reach Agent Mail right now" />}><MailOffer signIn /></If>}
+        </If>
+        <If when={mailboxes()} else={<If when={loadError()} else={<EmptyState busy title="Reading Agent Mail" />}>{(text) => <Notice testID="mail-load-failed" tone="failed" title="Could not read Agent Mail" detail={text()} action="Try again" onAction={() => void refresh()} />}</If>}>
           {(list) => (
             <Section title="Addresses">
               <If when={list().length} else={<Row testID="mail-none" title="No addresses yet" />}>

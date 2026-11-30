@@ -61,9 +61,33 @@ async function invoke<T>(request: MailRequest, accountId: string, tool: string, 
   return (typeof result === "string" ? JSON.parse(result) : result) as T;
 }
 
-export async function listMailboxes(request: MailRequest, accountId: string): Promise<MailMailbox[]> {
-  const result = await invoke<{ mailboxes?: MailMailbox[] }>(request, accountId, "list_mailboxes");
-  return result.mailboxes ?? [];
+/** How the computer's fetching goes: it keeps trying by itself. */
+export interface MailStatus {
+  fetching?: boolean;
+  last_error?: string;
+  last_ok_at_ms?: number;
+  /** The computer is not signed in to its Mewla account (or the service no longer knows it): no mail until it signs in. */
+  signed_out?: boolean;
+}
+
+export interface MailboxList {
+  mailboxes: MailMailbox[];
+  status: MailStatus;
+}
+
+export async function listMailboxes(request: MailRequest, accountId: string): Promise<MailboxList> {
+  const result = await invoke<{ mailboxes?: MailMailbox[]; status?: MailStatus }>(request, accountId, "list_mailboxes");
+  return { mailboxes: result.mailboxes ?? [], status: result.status ?? {} };
+}
+
+/**
+ * What stands between Agent Mail and new mail, if anything: the computer must sign in (one action), or the service
+ * is out of reach (nothing to do; the computer keeps trying and the page updates when it gets through).
+ */
+export function mailTrouble(status: MailStatus): "signed_out" | "unreachable" | null {
+  if (status.signed_out) return "signed_out";
+  if (status.last_error) return "unreachable";
+  return null;
 }
 
 export async function listMail(request: MailRequest, accountId: string, address: string): Promise<MailSummary[]> {
@@ -92,20 +116,23 @@ export interface TurnOnDeps {
 
 /**
  * Turns Mail on with one tap: the computer adds the Mail account, and when it is
- * not signed in to a Mewla account yet, it signs in first and tries again. Returns
- * the account id, or null when the sign-in was cancelled.
+ * not signed in to a Mewla account yet, it signs in first and tries again. With
+ * `signInFirst` (the service no longer knows the computer) it signs in, then turns
+ * on again. Returns the account id, or null when the sign-in was cancelled.
  */
-export async function turnOnMail(deps: TurnOnDeps): Promise<string | null> {
+export async function turnOnMail(deps: TurnOnDeps, signInFirst = false): Promise<string | null> {
   const add = async () => {
     const response = await deps.request({ action: "add", input: { integration: "mail" } });
     const id = response.account?.id;
     if (!id) throw new Error("Agent Mail did not turn on");
     return id;
   };
-  try {
-    return await add();
-  } catch (reason) {
-    if (!needsSignIn(reason)) throw reason;
+  if (!signInFirst) {
+    try {
+      return await add();
+    } catch (reason) {
+      if (!needsSignIn(reason)) throw reason;
+    }
   }
   if (!(await deps.signIn())) return null;
   return add();

@@ -41,6 +41,8 @@ export function ServicePage(props: { id: string; nav: PageNav }) {
   const accounts = () => flowState().accounts.filter((account) => account.integration === props.id && account.status !== "disconnected").sort((a, b) => a.name.localeCompare(b.name));
   const custom = props.id === "mcp" || props.id === "openapi";
   const hasAccounts = computed(() => accounts().length > 0);
+  // Agent Mail on: its account's id. Off (or never on), its page offers Turn on and nothing else.
+  const mailOn = computed(() => accounts().find((account) => account.enabled)?.id ?? null);
   // Built again only when the service itself changes, so a form keeps what was typed.
   const view = computed(
     () => {
@@ -56,8 +58,8 @@ export function ServicePage(props: { id: string; nav: PageNav }) {
     return (
       <View>
         <ToolUpdateNotices service={p.id} />
-        <If when={p.id === "mail" ? accounts()[0] : undefined}>{(account) => <MailPanel account={account()} />}</If>
-        <If when={hasAccounts()} else={<If when={!custom && p.id !== "hyperliquid"}><If when={p.id === "mail"} else={<ConnectOffer plugin={p} />}><MailOffer /></If></If>}><AccountList plugin={p} accounts={accounts()} nav={props.nav} /></If>
+        <If when={p.id === "mail" ? mailOn() : undefined}>{(id) => <MailPanel accountId={id()} />}</If>
+        <If when={p.id === "mail" ? mailOn() : hasAccounts()} else={<If when={!custom && p.id !== "hyperliquid"}><If when={p.id === "mail"} else={<ConnectOffer plugin={p} />}><MailOffer /></If></If>}><AccountList plugin={p} accounts={accounts()} nav={props.nav} /></If>
         <If when={custom}><CustomServiceForm plugin={p} again={untracked(hasAccounts)} /></If>
         <If when={p.id === "hyperliquid"}><HyperliquidForm plugin={p} keyed={keyed()} /></If>
         <If when={hasAccounts() && !custom && p.id !== "hyperliquid" && p.id !== "mail" && p.available}><Section>

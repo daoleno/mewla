@@ -12,6 +12,7 @@ import (
 type fakeMail struct {
 	signedIn bool
 	off      int
+	on       int
 	calls    []string
 	block    chan struct{}
 }
@@ -19,6 +20,8 @@ type fakeMail struct {
 func (f *fakeMail) SignedIn() bool { return f.signedIn }
 
 func (f *fakeMail) TurnedOff() { f.off++ }
+
+func (f *fakeMail) TurnedOn() { f.on++ }
 
 func (f *fakeMail) Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error) {
 	f.calls = append(f.calls, tool)
@@ -131,6 +134,15 @@ func TestTurningMailOffTellsTheRuntime(t *testing.T) {
 	}
 	backend := &fakeMail{signedIn: true}
 	m.SetMail(backend)
+	// Every paired app hears it, whoever turned it on or off (an open Agent Mail page shows what is true).
+	var told []bool
+	m.SetChanged(func(r Response) {
+		for _, a := range r.Accounts {
+			if a.Integration == "mail" {
+				told = append(told, a.Enabled && a.Status != "disconnected")
+			}
+		}
+	})
 	added := mustHandle(t, m, Request{Action: "add", Input: &Input{Integration: "mail"}})
 	mustHandle(t, m, Request{Action: "disable", ID: added.Account.ID})
 	if backend.off != 1 {
@@ -140,10 +152,29 @@ func TestTurningMailOffTellsTheRuntime(t *testing.T) {
 	if backend.off != 1 {
 		t.Fatalf("turning on told the runtime it was off: %d", backend.off)
 	}
+	// On (the first time, and again) starts fetching at once.
+	if backend.on != 2 {
+		t.Fatalf("on told %d times, want 2 (add, enable)", backend.on)
+	}
 	mustHandle(t, m, Request{Action: "disconnect", ID: added.Account.ID})
 	if backend.off != 2 {
 		t.Fatalf("off after disconnect: %d", backend.off)
 	}
+	if want := []bool{true, false, true, false}; !equalBools(told, want) {
+		t.Fatalf("told %v, want %v (add, disable, enable, disconnect)", told, want)
+	}
+}
+
+func equalBools(a, b []bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // A computer that turned Mail on before the name was chosen shows Agent Mail after the update, and the file
