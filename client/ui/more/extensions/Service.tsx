@@ -29,6 +29,7 @@ import { ProfileName } from "./ProfileName";
 import { flowState, plugins } from "./plugins";
 import { serviceRowLead } from "./ServiceMark";
 import { writeClipboard } from "../../kit/clipboard";
+import { MailOffer, MailPanel } from "./Mail";
 
 const API_WALLETS = "https://app.hyperliquid.xyz/API";
 const CLI_NAMES: Record<string, string> = { aws: "AWS CLI", gws: "Google Workspace CLI", gcp: "Google Cloud CLI" };
@@ -55,10 +56,11 @@ export function ServicePage(props: { id: string; nav: PageNav }) {
     return (
       <View>
         <ToolUpdateNotices service={p.id} />
-        <If when={hasAccounts()} else={<If when={!custom && p.id !== "hyperliquid"}><ConnectOffer plugin={p} /></If>}><AccountList plugin={p} accounts={accounts()} nav={props.nav} /></If>
+        <If when={p.id === "mail" ? accounts()[0] : undefined}>{(account) => <MailPanel account={account()} />}</If>
+        <If when={hasAccounts()} else={<If when={!custom && p.id !== "hyperliquid"}><If when={p.id === "mail"} else={<ConnectOffer plugin={p} />}><MailOffer /></If></If>}><AccountList plugin={p} accounts={accounts()} nav={props.nav} /></If>
         <If when={custom}><CustomServiceForm plugin={p} again={untracked(hasAccounts)} /></If>
         <If when={p.id === "hyperliquid"}><HyperliquidForm plugin={p} keyed={keyed()} /></If>
-        <If when={hasAccounts() && !custom && p.id !== "hyperliquid" && p.available}><Section>
+        <If when={hasAccounts() && !custom && p.id !== "hyperliquid" && p.id !== "mail" && p.available}><Section>
             <Row
               testID="add-another"
               lead={tile("add")}

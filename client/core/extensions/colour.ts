@@ -26,9 +26,9 @@ export function callStateTone(status: string): StateTone {
 const SERVICE_MARKS: Record<string, BrandMark> = { gws: "google", gcp: "googlecloud" };
 
 /** Services with no mark of their own: a glyph for what they are. */
-const GLYPHS: Record<string, "server" | "code"> = { mcp: "server", openapi: "code" };
+const GLYPHS: Record<string, "server" | "code" | "at"> = { mcp: "server", openapi: "code", mail: "at" };
 
-export type ServiceGlyph = "server" | "code" | "puzzle";
+export type ServiceGlyph = "server" | "code" | "at" | "puzzle";
 
 /**
  * A service's leading icon: its mark in its real colours when the client has it (GitHub, Notion, Linear, Slack,

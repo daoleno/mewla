@@ -98,9 +98,11 @@ export type ConnectionRequest = {
   profile?: string;
   /** cloud_session_length: an Identity Center sign-in's length, in seconds. */
   seconds?: number;
-  action: "cloud_rename" | "cloud_delete" | "cloud_session_length" | "connect_start" | "connect_status" | "connect_finish" | "connect_cancel" | "github_preview" | "github_import" | "permissions" | "oauth_configure" | "oauth_start" | "list" | "add" | "get" | "refresh" | "enable" | "disable" | "disconnect" | "policy" | "confirm_updates" | "dismiss_updates" | "remove_key";
+  action: "cloud_rename" | "cloud_delete" | "cloud_session_length" | "connect_start" | "connect_status" | "connect_finish" | "connect_cancel" | "github_preview" | "github_import" | "permissions" | "oauth_configure" | "oauth_start" | "list" | "add" | "get" | "refresh" | "enable" | "disable" | "disconnect" | "policy" | "confirm_updates" | "dismiss_updates" | "remove_key" | "invoke";
   id?: string;
   tool?: string;
+  /** invoke: the tool's arguments (Mail's page reads its mailboxes this way). */
+  arguments?: Record<string, unknown>;
   /** policy: several tools at once, all of them or none. confirm_updates and dismiss_updates: the updated tools shown. */
   tools?: string[];
   allowed?: boolean;
@@ -138,6 +140,8 @@ export type ConnectionResponse = {
   catalog?: PluginIntegration[];
   accounts?: PluginAccount[];
   account?: PluginAccount;
+  /** invoke: the tool's JSON result. */
+  result?: unknown;
 };
 export function accountStatus(account: PluginAccount): string {
   if (account.status === "disconnected") return "Disconnected";
