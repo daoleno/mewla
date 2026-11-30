@@ -65,13 +65,19 @@
       android:name="com.daoleno.mewla.phone.PhoneActionReceiver"
       android:exported="false" />
 
-    <!-- Brings Phone use back after a reboot, when the person had it on. -->
+    <!-- Brings Phone use back after a reboot or an update of the app, when the person had it on. -->
     <receiver
       android:name="com.daoleno.mewla.phone.PhoneBootReceiver"
       android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
       </intent-filter>
     </receiver>
+
+    <!-- An agent using the phone holds the app's own update (appupdate's SilentUpdate asks this class). -->
+    <meta-data
+      android:name="com.daoleno.mewla.appupdate.QUIET"
+      android:value="com.daoleno.mewla.phone.PhoneQuietProbe" />
   </application>
 </manifest>

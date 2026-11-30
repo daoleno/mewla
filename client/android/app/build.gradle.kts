@@ -29,6 +29,17 @@ val releaseKeystore = providers.environmentVariable("MEWLA_ANDROID_KEYSTORE").or
 // The Expo app chose this with MEWLA_ANDROID_DISTRIBUTION; -Pmewla.channel=play builds the store variant.
 val channel = providers.gradleProperty("mewla.channel").orNull ?: "github"
 if (channel !in setOf("github", "play")) throw GradleException("mewla.channel must be github or play, not $channel")
+// A proof's own release channel for the in-app update: -Pmewla.updateChannel=<releases URL>|<Ed25519 public key, PKIX base64>,
+// e.g. http://127.0.0.1:8766/releases (the phone reaches the host through `adb reverse`). The app then reads that
+// channel's signed manifest with that key instead of GitHub's, and may fetch it over loopback HTTP. Never with the
+// release key: a build carrying a test key must not be the release.
+val updateChannel = providers.gradleProperty("mewla.updateChannel").orElse("").get().trim().also {
+  if (it.isEmpty()) return@also
+  if (!Regex("""^(https://[A-Za-z0-9.\-]+|http://127\.0\.0\.1:\d+)(/[A-Za-z0-9._\-/]*)?\|[A-Za-z0-9+/=]{40,80}$""").matches(it))
+    throw GradleException("mewla.updateChannel must be <https URL or http://127.0.0.1:port/...>|<PKIX base64 key>, not $it")
+  if (releaseKeystore != null) throw GradleException("mewla.updateChannel is for proof builds: not with the release keystore")
+  if (channel != "github") throw GradleException("mewla.updateChannel goes with the GitHub channel")
+}
 
 // The terminal's libghostty-vt: built once per ABI by scripts/build-libghostty.sh into native/terminal-vt
 // (libs/android/<abi> and include/ghostty, the daemon's engine shares its lock). -Pmewla.ghostty=<dir> points elsewhere.
@@ -52,6 +63,8 @@ android {
     ndk { abiFilters += abis }
     externalNativeBuild { cmake { arguments += "-DMEWLA_GHOSTTY=${ghostty.absolutePath}" } }
     buildConfigField("String", "CHANNEL", "\"$channel\"")
+    buildConfigField("String", "UPDATE_CHANNEL", "\"$updateChannel\"")
+    manifestPlaceholders["mewlaUpdateLoopback"] = if (updateChannel.startsWith("http://127.0.0.1:")) "true" else "false"
   }
   flavorDimensions += "identity"
   productFlavors {

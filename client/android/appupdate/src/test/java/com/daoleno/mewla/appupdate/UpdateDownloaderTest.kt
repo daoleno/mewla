@@ -23,14 +23,14 @@ class UpdateDownloaderTest {
     var opened = 0
   }
 
-  private fun downloader(dir: File, served: Served, clock: () -> Long = { 0L }) = UpdateDownloader(dir, {
+  private fun downloader(dir: File, served: Served, clock: () -> Long = { 0L }, loopbackHttp: Boolean = false) = UpdateDownloader(dir, {
     served.opened += 1
     object : UpdateSource {
       override val status = served.status
       override val body: InputStream = ByteArrayInputStream(served.bytes)
       override fun close() {}
     }
-  }, clock)
+  }, clock, loopbackHttp)
 
   private fun tempDir(): File = Files.createTempDirectory("appupdate").toFile()
 
@@ -154,5 +154,28 @@ class UpdateDownloaderTest {
     d.download(request) { _, _ -> }
     assertEquals(File(dir, name), d.downloaded(name))
     failsWith("file name") { d.downloaded("../../databases/x.apk") }
+  }
+
+  @Test
+  fun aSecondDownloadWaitsForTheFirstAndReusesItsFile() {
+    val dir = tempDir()
+    val served = Served(200, apk)
+    val d = downloader(dir, served)
+    val first = Thread { d.download(request) { _, _ -> } }.also { it.start() }
+    val second = d.download(request) { _, _ -> }
+    first.join()
+    assertEquals(File(dir, name), second)
+    assertEquals(1, served.opened)
+    assertEquals(second, d.verified(request))
+  }
+
+  @Test
+  fun plainHttpOnlyToLoopbackAndOnlyForATestChannel() {
+    val loopback = request.copy(url = "http://127.0.0.1:8766/releases/download/v0.2.9/$name")
+    failsWith("HTTPS") { downloader(tempDir(), Served(200, apk)).download(loopback) { _, _ -> } }
+    downloader(tempDir(), Served(200, apk), loopbackHttp = true).download(loopback) { _, _ -> }
+    failsWith("HTTPS") {
+      downloader(tempDir(), Served(200, apk), loopbackHttp = true).download(request.copy(url = "http://example.com/$name")) { _, _ -> }
+    }
   }
 }

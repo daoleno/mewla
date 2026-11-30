@@ -229,8 +229,15 @@ describe("About update row", () => {
       action: "Install",
       actionable: true,
     });
+    expect(appUpdateRow({ kind: "auto", update })).toEqual({
+      title: "Update ready",
+      subtitle: "v0.2.9",
+      action: "Install",
+      actionable: true,
+    });
     expect(appUpdateRow({ kind: "failed", update, message: "x" })).toEqual({
       title: "Update failed",
+      subtitle: "x",
       action: "Retry",
       actionable: true,
     });

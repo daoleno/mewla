@@ -10,7 +10,7 @@ import {
   TESTFLIGHT_SIGNATURE_URL,
   type UpdateHostInfo,
 } from "./appUpdate";
-import { AppUpdateController, type AppInstaller, type DownloadProgress, type DownloadRequest } from "./controller";
+import { ANDROID_CHECK_INTERVAL_MS, AppUpdateController, type AppInstaller, type DownloadProgress, type DownloadRequest, type SilentStatus } from "./controller";
 
 const keys = nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(3));
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -77,6 +77,20 @@ class FakeInstaller implements AppInstaller {
   }
   async install(fileName: string) {
     this.installs.push(fileName);
+  }
+}
+
+/** An Android 12+ host with the silent path: what it says, and what it was handed. */
+class SilentInstaller extends FakeInstaller {
+  status: SilentStatus = { capable: true };
+  handed: (DownloadRequest & { version: string })[] = [];
+  autoError: Error | null = null;
+  async silent() {
+    return this.status;
+  }
+  async auto(request: DownloadRequest & { version: string }) {
+    if (this.autoError) throw this.autoError;
+    this.handed.push(request);
   }
 }
 
@@ -160,11 +174,12 @@ describe("checks", () => {
     }
   });
 
-  test("the foreground checks at most every six hours; a tap after a three second cooldown", async () => {
+  test("the GitHub APK's foreground checks at most hourly; a tap after a three second cooldown", async () => {
     const s = setup({ latest: "0.3.0" });
     await s.controller.start();
     expect(s.fetched).toHaveLength(2);
-    s.advance(AUTO_CHECK_INTERVAL_MS - 1);
+    expect(ANDROID_CHECK_INTERVAL_MS).toBeLessThan(AUTO_CHECK_INTERVAL_MS);
+    s.advance(ANDROID_CHECK_INTERVAL_MS - 1);
     await s.controller.foreground();
     expect(s.fetched).toHaveLength(2);
     s.advance(1);
@@ -316,3 +331,120 @@ async function started(s: ReturnType<typeof setup>) {
   await s.controller.start();
   return s.controller;
 }
+
+describe("Android 12+ installs by itself", () => {
+  test("a phone that may install with no tap is handed the verified release and shows Update ready, with no prompt", async () => {
+    const installer = new SilentInstaller();
+    const s = setup({ latest: "0.3.1", installer });
+    await s.controller.start();
+    expect(s.controller.state.kind).toBe("auto");
+    expect(installer.handed).toEqual([
+      { url: "https://github.com/daoleno/mewla/releases/download/v0.3.1/mewla-android-arm64-v0.3.1.apk", fileName: "mewla-android-arm64-v0.3.1.apk", sha256: "c".repeat(64), size: 1000, version: "0.3.1" },
+    ]);
+    // Nothing asked of the person: no grant screen, no installer.
+    expect(installer.settingsOpened).toBe(0);
+    expect(installer.installs).toEqual([]);
+  });
+
+  test("without the grant (or below Android 12) the one-tap flow is as before, and the grant is asked only in a press", async () => {
+    const installer = new SilentInstaller();
+    installer.status = { capable: false };
+    const s = setup({ latest: "0.3.1", installer });
+    await s.controller.start();
+    expect(s.controller.state.kind).toBe("available");
+    expect(installer.handed).toEqual([]);
+    expect(installer.settingsOpened).toBe(0);
+    const pressed = s.controller.press();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    installer.complete();
+    await pressed;
+    expect(s.controller.state.kind).toBe("needsPermission");
+    expect(installer.settingsOpened).toBe(1);
+  });
+
+  test("a press while the person is here installs the one-tap way: a silent install would close the app under them", async () => {
+    const installer = new SilentInstaller();
+    installer.allowed = true;
+    const s = setup({ latest: "0.3.1", installer });
+    await s.controller.start();
+    const pressed = s.controller.press();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    installer.complete();
+    await pressed;
+    expect(s.controller.state.kind).toBe("ready");
+    expect(installer.installs).toEqual(["mewla-android-arm64-v0.3.1.apk"]);
+  });
+
+  test("when Android wants a tap for it, the release waits for Update", async () => {
+    const installer = new SilentInstaller();
+    const s = setup({ latest: "0.3.1", installer });
+    await s.controller.start();
+    installer.status = { capable: true, needsTap: "0.3.1" };
+    await s.controller.foreground();
+    expect(s.controller.state.kind).toBe("available");
+  });
+
+  test("the grant withdrawn: back to the Update button", async () => {
+    const installer = new SilentInstaller();
+    const s = setup({ latest: "0.3.1", installer });
+    await s.controller.start();
+    installer.status = { capable: false, wanted: "0.3.1" };
+    await s.controller.foreground();
+    expect(s.controller.state.kind).toBe("available");
+  });
+
+  test("an install Android refused is said, not handed over again, and Update still tries the one-tap way", async () => {
+    const installer = new SilentInstaller();
+    installer.status = { capable: true, failed: { version: "0.3.1", reason: "it is signed by another key", permanent: true } };
+    const s = setup({ latest: "0.3.1", installer });
+    await s.controller.start();
+    expect(s.controller.state).toMatchObject({ kind: "failed", message: "Couldn't install by itself: it is signed by another key" });
+    expect(installer.handed).toEqual([]);
+    await s.controller.foreground();
+    expect(installer.handed).toEqual([]);
+    void s.controller.press();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(installer.downloads.map((d) => d.fileName)).toEqual(["mewla-android-arm64-v0.3.1.apk"]);
+  });
+
+  test("a newer release than the refused one is handed over again", async () => {
+    const installer = new SilentInstaller();
+    installer.status = { capable: true, failed: { version: "0.3.1", reason: "it is signed by another key", permanent: true } };
+    const s = setup({ latest: "0.3.2", installer });
+    await s.controller.start();
+    expect(s.controller.state.kind).toBe("auto");
+    expect(installer.handed.map((r) => r.version)).toEqual(["0.3.2"]);
+  });
+
+  test("a host that refuses the hand-over keeps the one-tap flow", async () => {
+    const installer = new SilentInstaller();
+    installer.autoError = new Error("no");
+    const s = setup({ latest: "0.3.1", installer });
+    await s.controller.start();
+    expect(s.controller.state.kind).toBe("available");
+  });
+
+  test("a proof build's test channel is read with its own key and gives its own APK address", async () => {
+    const installer = new SilentInstaller();
+    const channelKeys = nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(9));
+    const pkix = btoa(String.fromCharCode(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00, ...channelKeys.publicKey));
+    const releases = "http://127.0.0.1:8766/releases";
+    const manifestUrl = `${releases}/latest/download/release-manifest.json`;
+    const controller = new AppUpdateController({
+      platform: "android",
+      info: async () => ({ distribution: "github-apk", appId: ANDROID_PACKAGE, version: "0.3.0", build: "30000", arm64: true, releases, publicKey: pkix }),
+      installer,
+      fetchBytes: async (url) => {
+        const text = release("0.3.1");
+        if (url === manifestUrl) return encode(text);
+        if (url === `${manifestUrl}.sig`) return nacl.sign.detached(encode(text), channelKeys.secretKey);
+        throw new Error("HTTP 404");
+      },
+      openUrl: async () => false,
+      now: () => 0,
+    });
+    await controller.start();
+    expect(controller.state.kind).toBe("auto");
+    expect(installer.handed[0].url).toBe(`${releases}/download/v0.3.1/mewla-android-arm64-v0.3.1.apk`);
+  });
+});

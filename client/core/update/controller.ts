@@ -5,9 +5,8 @@ import {
   installedBuild,
   isNewerTestFlightBuild,
   isNewerVersion,
-  LATEST_MANIFEST_URL,
-  LATEST_SIGNATURE_URL,
   publicKeyFromPKIX,
+  releaseChannel,
   resolveDistributionChannel,
   shouldCheckForUpdate,
   type TestFlightBuild,
@@ -32,6 +31,20 @@ export interface DownloadProgress {
   total: number;
 }
 
+/** Where the phone's own silent install stands (`update.silent`, appupdate's SilentUpdate). */
+export interface SilentStatus {
+  /** Android 12+ with "install unknown apps" allowed: a release installs with no tap once the person left the app. */
+  capable: boolean;
+  /** The release handed over and not installed yet. */
+  wanted?: string;
+  /** Android asked for a tap: this version waits for Install. */
+  needsTap?: string;
+  /** The last install Android refused (permanent: it never can, as another signer); said until a newer release. */
+  failed?: { version: string; reason: string; permanent: boolean };
+  /** The last install that happened with no tap. */
+  updated?: { from: string; to: string };
+}
+
 /** The Android host's installer (`update.*` of the GitHub APK). */
 export interface AppInstaller {
   /** Downloads into the app's cache and keeps the file only when its size and SHA-256 match. */
@@ -41,7 +54,14 @@ export interface AppInstaller {
   canInstall(): Promise<boolean>;
   openInstallSettings(): Promise<void>;
   install(fileName: string): Promise<void>;
+  /** The silent path's state; absent (or a rejection) on a host without it, which then keeps the one-tap flow. */
+  silent?(): Promise<SilentStatus>;
+  /** Hands a verified release to the silent path, which downloads it and installs it at a quiet moment. */
+  auto?(request: DownloadRequest & { version: string }): Promise<void>;
 }
+
+// The GitHub APK looks hourly (two small signed files), as Mewla for Mac does: a release reaches a phone that is used.
+export const ANDROID_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 export interface AppUpdateDeps {
   platform: string;
@@ -60,13 +80,22 @@ export interface AppUpdateDeps {
 
 /**
  * The app's one update owner, so a download keeps going while Settings is closed.
- * Checks run on their own (launch, return to the foreground, at most every six
- * hours) and on a tap of the About row; only a newer release makes it pending.
+ * Checks run on their own (launch, return to the foreground, at most hourly on
+ * Android, every six hours for TestFlight) and on a tap of the About row; only a
+ * newer release makes it pending.
+ *
+ * Android 12+ with "install unknown apps" allowed (the person allowed it once, in a
+ * press of Update): a newer release is handed to the phone's silent path, which
+ * installs it with no tap once the person has left the app (`auto`). Everywhere else,
+ * and whenever Android wants a tap or the grant was withdrawn, the one-tap flow is
+ * unchanged: Update downloads, asks for the grant once, and opens the installer.
  */
 export class AppUpdateController {
   private current: AppUpdateState = { kind: "hidden" };
   private info: UpdateHostInfo | null = null;
   private lastCheckAt = 0;
+  /** The person pressed Update on a refused release: its failure is the one-tap try's now, not the phone's. */
+  private pressedFailure = false;
   private started: Promise<void> | null = null;
   private readonly listeners = new Set<(state: AppUpdateState) => void>();
   private readonly publicKey: Uint8Array;
@@ -104,6 +133,10 @@ export class AppUpdateController {
       if (await this.canInstall()) await this.install(state.update, state.fileName);
       return;
     }
+    // A release that waits: what the phone says of it may have changed (a tap wanted, a refusal, the grant withdrawn).
+    if (state.kind === "auto" || state.kind === "available" || (state.kind === "failed" && !this.pressedFailure)) {
+      await this.offer(state.update);
+    }
     await this.check();
   }
 
@@ -118,6 +151,9 @@ export class AppUpdateController {
         return this.openTestFlight(state.update);
       case "available":
       case "failed":
+      case "auto":
+        // A press while the person is here: the one-tap flow (a silent install would close the app under their finger).
+        this.pressedFailure = state.kind === "failed";
         return this.download(state.update);
       case "needsPermission":
       case "ready":
@@ -127,7 +163,8 @@ export class AppUpdateController {
 
   async check(manual = false): Promise<void> {
     // A failed automatic check waits for the next scheduled one, like a successful one.
-    if (!shouldCheckForUpdate(this.current, this.lastCheckAt, this.deps.now(), manual)) return;
+    const interval = this.channel() === "github-apk" ? ANDROID_CHECK_INTERVAL_MS : undefined;
+    if (!shouldCheckForUpdate(this.current, this.lastCheckAt, this.deps.now(), manual, interval)) return;
     this.lastCheckAt = this.deps.now();
     this.set({ kind: "checking" });
     try {
@@ -138,10 +175,51 @@ export class AppUpdateController {
       }
       const update = await this.latestAndroidUpdate();
       const installed = this.info?.version ?? "";
-      this.set(update && isNewerVersion(update.version, installed) ? { kind: "available", update } : { kind: "current" });
+      if (!update || !isNewerVersion(update.version, installed)) {
+        this.set({ kind: "current" });
+        return;
+      }
+      await this.offer(update);
     } catch (error) {
       this.warn("check failed", error);
       this.set({ kind: "checkFailed" });
+    }
+  }
+
+  /**
+   * What a newer release shows, by what the phone says of it: a refusal (said, Update tries the one-tap way), a tap
+   * Android wants (Install), the silent path (handed over: `auto`), or the one-tap flow (`available`).
+   */
+  private async offer(update: AndroidUpdateArtifact): Promise<void> {
+    const silent = await this.silentStatus();
+    if (silent?.failed?.version === update.version) {
+      this.set({ kind: "failed", update, message: `Couldn't install by itself: ${silent.failed.reason}` });
+      return;
+    }
+    if (silent?.needsTap === update.version) {
+      this.set({ kind: "available", update });
+      return;
+    }
+    if (silent?.capable && this.deps.installer?.auto) {
+      try {
+        await this.deps.installer.auto({ url: update.url, fileName: update.fileName, sha256: update.sha256, size: update.size, version: update.version });
+        this.set({ kind: "auto", update });
+        return;
+      } catch (error) {
+        this.warn("the silent install was refused", error);
+      }
+    }
+    this.set({ kind: "available", update });
+  }
+
+  private async silentStatus(): Promise<SilentStatus | null> {
+    const installer = this.deps.installer;
+    if (!installer?.silent) return null;
+    try {
+      return await installer.silent();
+    } catch (error) {
+      this.warn("silent status failed", error);
+      return null;
     }
   }
 
@@ -150,11 +228,14 @@ export class AppUpdateController {
   }
 
   private async latestAndroidUpdate(): Promise<AndroidUpdateArtifact | null> {
+    const channel = releaseChannel(this.info);
     const [manifest, signature] = await Promise.all([
-      this.deps.fetchBytes(LATEST_MANIFEST_URL),
-      this.deps.fetchBytes(LATEST_SIGNATURE_URL),
+      this.deps.fetchBytes(channel.manifest),
+      this.deps.fetchBytes(channel.signature),
     ]);
-    return verifyAndroidUpdateManifest(manifest, signature, this.publicKey);
+    // A test channel's key comes with its build; every other build trusts only the release key.
+    const key = this.info?.releases && this.info.publicKey && !this.deps.publicKey ? publicKeyFromPKIX(this.info.publicKey) : this.publicKey;
+    return verifyAndroidUpdateManifest(manifest, signature, key, channel.releases);
   }
 
   /** The newest TestFlight build testers can install, or null when it isn't newer than this one. */

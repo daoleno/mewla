@@ -42,8 +42,19 @@ export interface UpdateHostInfo {
   version: string;
   /** versionCode / CFBundleVersion. */
   build: string;
-  /** Android: whether the device runs arm64-v8a APKs. */
+  /** Android: whether the device runs arm64-v8a APKs (a test channel's build: always, its APK fits the device). */
   arm64?: boolean;
+  /** A proof build's own release channel (`-Pmewla.updateChannel`): its releases URL, in place of GitHub's. */
+  releases?: string;
+  /** That channel's Ed25519 key (PKIX, base64), in place of the release key. */
+  publicKey?: string;
+}
+
+/** Where a build's releases are: GitHub's, or a proof build's test channel. */
+export function releaseChannel(info: UpdateHostInfo | null): { releases: string; manifest: string; signature: string } {
+  const releases = info?.releases && /^(https:\/\/|http:\/\/127\.0\.0\.1:)/.test(info.releases) ? info.releases.replace(/\/$/, "") : RELEASES_URL;
+  const manifest = `${releases}/latest/download/release-manifest.json`;
+  return { releases, manifest, signature: `${manifest}.sig` };
 }
 
 /**
@@ -93,14 +104,15 @@ export async function verifyAndroidUpdateManifest(
   manifestBytes: Uint8Array,
   signature: Uint8Array,
   publicKey: Uint8Array = publicKeyFromPKIX(UPDATE_PUBLIC_KEY_PKIX),
+  releases: string = RELEASES_URL,
 ): Promise<AndroidUpdateArtifact | null> {
   if (signature.length !== ED25519_SIGNATURE_BYTES || !(await ed25519Verify(manifestBytes, signature, publicKey))) {
     throw new Error("Release signature didn't verify.");
   }
-  return parseAndroidUpdateManifest(new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes));
+  return parseAndroidUpdateManifest(new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes), releases);
 }
 
-export function parseAndroidUpdateManifest(text: string): AndroidUpdateArtifact | null {
+export function parseAndroidUpdateManifest(text: string, releases: string = RELEASES_URL): AndroidUpdateArtifact | null {
   let manifest: unknown;
   try {
     manifest = JSON.parse(text);
@@ -147,7 +159,7 @@ export function parseAndroidUpdateManifest(text: string): AndroidUpdateArtifact 
     version,
     versionCode,
     fileName,
-    url: `${RELEASES_URL}/download/v${version}/${fileName}`,
+    url: `${releases}/download/v${version}/${fileName}`,
     sha256: sha256.toLowerCase(),
     size,
   };
@@ -269,6 +281,8 @@ export type AppUpdateState =
   | { kind: "downloading"; update: AndroidUpdateArtifact; progress: number }
   | { kind: "needsPermission"; update: AndroidUpdateArtifact; fileName: string }
   | { kind: "ready"; update: AndroidUpdateArtifact; fileName: string }
+  /** Android 12+: the phone installs it by itself once the person has left the app; Install does it now. */
+  | { kind: "auto"; update: AndroidUpdateArtifact }
   | { kind: "failed"; update: AndroidUpdateArtifact; message: string };
 
 /**
@@ -359,7 +373,10 @@ export function appUpdateRow(state: AppUpdateState): AppUpdateRowModel | null {
       return { title: "Allow app installs", action: "Continue", actionable: true };
     case "ready":
       return { title: "Ready to install", subtitle: `v${state.update.version}`, action: "Install", actionable: true };
+    case "auto":
+      return { title: "Update ready", subtitle: `v${state.update.version}`, action: "Install", actionable: true };
     case "failed":
-      return { title: "Update failed", action: "Retry", actionable: true };
+      // What went wrong, said where the person looks: a refused release says why.
+      return { title: "Update failed", ...(state.message ? { subtitle: state.message } : {}), action: "Retry", actionable: true };
   }
 }

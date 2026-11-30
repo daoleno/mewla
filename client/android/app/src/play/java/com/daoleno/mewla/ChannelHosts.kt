@@ -13,6 +13,8 @@ class ChannelHosts(activity: MainActivity, nsh: NshView) {
 
   fun onNewIntent(intent: Intent) {}
 
+  fun onStop() {}
+
   fun onUserLeaveHint() {}
 
   fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {}

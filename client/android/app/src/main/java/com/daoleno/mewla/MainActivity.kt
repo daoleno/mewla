@@ -82,6 +82,11 @@ class MainActivity : ComponentActivity() {
     super.onPause()
   }
 
+  override fun onStop() {
+    super.onStop()
+    channelHosts.onStop()
+  }
+
   override fun onUserLeaveHint() {
     super.onUserLeaveHint()
     channelHosts.onUserLeaveHint()

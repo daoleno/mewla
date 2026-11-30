@@ -7,7 +7,7 @@ import { getDaemonUpdate, installDaemonUpdate } from "../../core/settings/comput
 import { isMacApp } from "../mac/app";
 import { isThisMac } from "../mac/local";
 import { servers } from "../session";
-import { AppUpdateController, type AppInstaller, type AppUpdateDeps, type DownloadProgress, type DownloadRequest } from "../../core/update/controller";
+import { AppUpdateController, type AppInstaller, type AppUpdateDeps, type DownloadProgress, type DownloadRequest, type SilentStatus } from "../../core/update/controller";
 
 /**
  * The app's own update, one owner for the whole app (a download keeps going while
@@ -18,7 +18,9 @@ import { AppUpdateController, type AppInstaller, type AppUpdateDeps, type Downlo
  * {distribution, appId, version, build, arm64?}; Android's GitHub APK also has
  * `update.download` {url, fileName, sha256, size} → {fileName} with the event
  * `update.progress` {received, total}, `update.canInstall`, `update.openInstallSettings`,
- * `update.install` {fileName}. A failing `update.info` (the Play build, the web) hides it.
+ * `update.install` {fileName}, and the silent path of Android 12+: `update.silent` → {capable, wanted?, needsTap?,
+ * failed?, updated?} and `update.auto` {url, fileName, sha256, size, version} (it installs with no tap once the person
+ * has left the app). A failing `update.info` (the Play build, the web) hides it.
  *
  * Mewla for Mac updates by NSH's own updater (`nsh/updater`), the way desktop apps do: a newer release downloads on
  * its own and is staged to replace the whole app (its daemon and CLI inside) when the app quits; the header's Update
@@ -58,6 +60,8 @@ const androidInstaller: AppInstaller = {
   canInstall: async () => (await host.call<boolean>("update.canInstall")) === true,
   openInstallSettings: async () => void (await host.call("update.openInstallSettings")),
   install: async (fileName: string) => void (await host.call("update.install", { fileName })),
+  silent: () => host.call<SilentStatus>("update.silent"),
+  auto: async (request) => void (await host.call("update.auto", request)),
 };
 
 async function fetchBytes(url: string): Promise<Uint8Array> {
