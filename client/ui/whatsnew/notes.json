@@ -18,6 +18,7 @@
         }
       ],
       "fixes": [
+        "A Session's Git page follows the worktree its agent works in, with a switcher.",
         "A Screen view that drops before its picture shows now tries again by itself.",
         "Triggers no longer pause themselves past the hourly limit; they deliver a little later."
       ]
