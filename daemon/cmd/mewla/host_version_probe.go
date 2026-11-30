@@ -43,7 +43,9 @@ func newHostProbes(check func(string) doctor.ExecutorsCheck, now func() time.Tim
 			if item.BinaryFound && !item.Runnable {
 				result.unsupported = item.Summary
 			}
-			if item.Runnable {
+			// A version that did not answer in time is asked again at the
+			// next use, not settled for the long TTL.
+			if item.Runnable && !item.VersionLate {
 				result.ttl = hostVersionSettledTTL
 			}
 			break

@@ -23,6 +23,9 @@ func TestBrainRefreshDoesNotLaunchUnusedWindowsAgents(t *testing.T) {
 	t.Run("ready launchers", func(t *testing.T) {
 		checkWindowsAgentLaunches(t, 0, "")
 	})
+	// A launcher slower than the budget, like a real agent's first start after
+	// boot or install: Codex is found and usable, its version late, and asked
+	// again at the next use instead of being settled or called unsupported.
 	t.Run("launchers slower than the probe budget", func(t *testing.T) {
 		checkWindowsAgentLaunches(t, 500*time.Millisecond, "Start-Sleep -Seconds 5\n")
 	})
@@ -76,9 +79,16 @@ exit 1
 	}
 	now := time.Unix(1000, 0)
 	options := doctor.Options{ExecutorsPath: configPath, LookPath: look, RunCommand: run, ProbeTimeout: budget}
+	var last doctor.ExecutorCheck
 	probe, unsupported := newHostProbes(func(id string) doctor.ExecutorsCheck {
 		options.ExecutorID = id
-		return doctor.CheckExecutors(options)
+		check := doctor.CheckExecutors(options)
+		for _, item := range check.Items {
+			if item.ID == id {
+				last = item
+			}
+		}
+		return check
 	}, func() time.Time { return now })
 	brain.SetHostActiveProbe(probe)
 	brain.SetHostUnsupportedProbe(unsupported)
@@ -121,12 +131,21 @@ exit 1
 	if got := counts(); got["codex"] == 0 || got["cursor"] != 0 {
 		t.Fatalf("selected host probe = %v", got)
 	}
+	if !last.Usable || unsupported("codex") != "" {
+		t.Fatalf("an installed Codex is not usable: %+v, unsupported %q", last, unsupported("codex"))
+	}
+	if slowStart != "" && !last.VersionLate {
+		t.Fatalf("a launcher slower than the budget was not late: %+v", last)
+	}
+	late := last.VersionLate
 	before := counts()["codex"]
 	now = now.Add(hostVersionProbeTTL + time.Second)
 	probe("codex")
 	refresh()
-	if got := counts(); got["codex"] != before || got["cursor"] != 0 {
-		t.Fatalf("settled cache or snapshot launched an agent: %v", got)
+	// A version that answered settles; a late one (a cold launcher, also on a
+	// fresh runner) is asked again.
+	if got := counts(); (got["codex"] != before) != late || got["cursor"] != 0 {
+		t.Fatalf("after the short TTL (late %v, %d Codex launches before): %v", late, before, got)
 	}
 	// Past the settled TTL the probe asks again, still only for Codex (doctor
 	// keeps a build's version, so Codex itself need not start again).

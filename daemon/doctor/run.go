@@ -557,7 +557,14 @@ func (e env) probeExecutor(name string, executor work.Executor) ExecutorCheck {
 		item.Summary = fmt.Sprintf("%s installed; version not checked", item.ID)
 		return item
 	}
-	item.Version = e.probeVersion(path, worker.Provider)
+	item.Version, item.VersionLate = e.probeVersion(path, worker.Provider)
+	if item.VersionLate {
+		item.Runnable = true
+		item.Usable = true
+		item.Status = StatusWarn
+		item.Summary = fmt.Sprintf("%s installed; its version did not answer in time and is asked again next check", item.ID)
+		return item
+	}
 	if worker.Provider == work.WorkerProviderOpenCode {
 		version := opencodeapi.ParseVersion([]byte(item.Version))
 		if opencodeapi.MajorVersion(version) != opencodeapi.SupportedMajor {
@@ -677,7 +684,9 @@ var knownVersions = struct {
 	byBuild map[versionKey]string
 }{byBuild: map[versionKey]string{}}
 
-func (e env) probeVersion(binaryPath, provider string) string {
+// probeVersion is the agent's version, and late when it did not answer within
+// the probe budget (then the version is unknown, not unsupported).
+func (e env) probeVersion(binaryPath, provider string) (string, bool) {
 	info, statErr := os.Stat(binaryPath)
 	if statErr != nil {
 		return e.askVersion(binaryPath)
@@ -687,9 +696,9 @@ func (e env) probeVersion(binaryPath, provider string) string {
 	version, known := knownVersions.byBuild[key]
 	knownVersions.Unlock()
 	if known {
-		return version
+		return version, false
 	}
-	version = e.askVersion(binaryPath)
+	version, late := e.askVersion(binaryPath)
 	if version != "" {
 		knownVersions.Lock()
 		if len(knownVersions.byBuild) >= 64 {
@@ -698,21 +707,26 @@ func (e env) probeVersion(binaryPath, provider string) string {
 		knownVersions.byBuild[key] = version
 		knownVersions.Unlock()
 	}
-	return version
+	return version, late
 }
 
-func (e env) askVersion(binaryPath string) string {
+func (e env) askVersion(binaryPath string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), e.opts.ProbeTimeout)
 	defer cancel()
 	out, err := e.opts.RunCommand(ctx, binaryPath, "--version")
+	if err != nil && ctx.Err() != nil {
+		// A cold launcher (the first start after boot or install) can take
+		// longer than the budget: late, not unsupported.
+		return "", true
+	}
 	if err != nil {
 		// Some CLIs use -v.
 		out, err = e.opts.RunCommand(ctx, binaryPath, "-v")
 		if err != nil {
-			return ""
+			return "", ctx.Err() != nil
 		}
 	}
-	return normalizeVersion(string(out))
+	return normalizeVersion(string(out)), false
 }
 
 // recommendHost picks Brain's host from usable executors in hostdeps'
