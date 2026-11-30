@@ -1046,7 +1046,13 @@ pinned Kamal; `.kamal/files/grant.pub` copied from
 
 **Upgrade:** `kamal accessory stop mail`, `remove_container mail`,
 `MEWLA_MAIL_VERSION=$V kamal accessory boot mail`. Senders retry while it is
-down (SMTP 4xx or no answer); computers retry their fetch.
+down (SMTP 4xx or no answer); computers retry their fetch. The image for `$V`
+exists only when the account deploy built it: a commit that changes only the
+mail service needs Account service deploy dispatched with `force`. On the host,
+`MAIL_VERSION=$V ~/deploy/bin/manual-kamal-mail.sh accessory stop|remove_container|boot mail --version $V`
+runs those under the host lock (the script's image is Kamal itself); a rollback
+is the same three steps with the previous version (2026-11-30: 08716fa61 →
+ac89ec5ee, the 30-day owner forgetting).
 
 **Logs:** `kamal mail-logs`. Lines carry the sender IP, recipient count,
 size and refusal reason, never an address's mail, subject or body.
