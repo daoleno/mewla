@@ -1,0 +1,11 @@
+{
+  "id": "com.daoleno.mewla",
+  "version": "0.4.38",
+  "platforms": {
+    "macos-aarch64": {
+      "url": "https://github.com/daoleno/mewla/releases/download/v0.4.38/Mewla-0.4.38-macos-aarch64.zip",
+      "sha256": "3f274dfb693194e840a0d4e5489db8c74fcab376b1248efabccefe921ee26937",
+      "size": 59676274
+    }
+  }
+}

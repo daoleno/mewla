@@ -20,6 +20,7 @@ import (
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/listenhandoff"
+	"github.com/daoleno/mewla/daemon/macupdate"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/selfupdate"
 	"github.com/daoleno/mewla/daemon/server"
@@ -56,16 +57,17 @@ const (
 	transientRetryAfter = 24 * time.Hour
 )
 
-// Linux and Windows. On macOS the daemon runs from inside the signed Mewla.app;
-// staging next to it and swapping the binary would break the bundle's
-// signature and with it the Screen Recording and Accessibility grants. macOS
-// keeps `mewla update` until MAC-VERIFY.md has shown a safe way.
-func selfUpdateSupported(version string) bool {
+// Linux and Windows replace the daemon's binary. On macOS the daemon runs
+// from inside the signed Mewla.app, so swapping its binary alone would break
+// the bundle's signature and with it the Screen Recording and Accessibility
+// grants: there the whole app is replaced (macApp, mac_app_update.go). A
+// daemon run on a Mac outside the app does not update itself.
+func selfUpdateSupported(version string, macApp bool) bool {
 	return releaseBuild == "1" &&
 		os.Getenv(selfupdate.ChildEnv) == "" &&
 		os.Getenv("MEWLA_NO_AUTOUPDATE") == "" &&
 		!strings.Contains(version, "-") &&
-		(runtime.GOOS == "linux" || runtime.GOOS == "windows")
+		(runtime.GOOS == "linux" || runtime.GOOS == "windows" || macApp)
 }
 
 // updateHandover ends the daemon so the same process can run the staged
@@ -77,6 +79,8 @@ type updateHandover struct {
 	Addr      string
 	DaemonID  string
 	StateDir  string
+	// MacApp: Staged is a whole Mewla.app to swap in (runMacAppHandover).
+	MacApp *macAppUpdate
 }
 
 func (h *updateHandover) Error() string { return "updating Mewla to " + h.Version }
@@ -92,6 +96,8 @@ type daemonUpdater struct {
 	installed string
 
 	newClient func() (*selfupdate.Client, error)
+	// mac is the Mac app updated as a whole, nil elsewhere.
+	mac *macAppUpdate
 	// host is the session host's version and whether it waits for a restart
 	// (hostUpgrader); nil in tests.
 	host interface {
@@ -137,9 +143,17 @@ func newDaemonUpdater(version, stateDir, addr, daemonID string, quiet func() qui
 	// A Windows update moves the running executable aside; remove the
 	// copies nothing runs any more.
 	platform.SweepReplaced(installed)
+	mac := detectMacAppUpdate(installed)
+	supported := selfUpdateSupported(version, mac != nil) && (mac != nil || installDirWritable(installed))
+	if mac != nil && supported {
+		// What an earlier update left beside the app, but the previous app
+		// a guard still watches.
+		marker, _ := macupdate.ReadMarker(stateDir)
+		macupdate.RemoveLeftovers(mac.bundle, marker.Rollback)
+	}
 	return &daemonUpdater{
-		version: version, supported: selfUpdateSupported(version) && installDirWritable(installed), stateDir: stateDir, addr: addr, daemonID: daemonID,
-		installed: installed, newClient: selfupdate.NewClient, quiet: quiet, handover: handover, now: time.Now,
+		version: version, supported: supported, stateDir: stateDir, addr: addr, daemonID: daemonID,
+		installed: installed, newClient: selfupdate.NewClient, mac: mac, quiet: quiet, handover: handover, now: time.Now,
 		interval: autoUpdateInterval, first: autoUpdateFirst, quietPoll: autoUpdateQuietPoll, cap: autoUpdateCap,
 	}
 }
@@ -267,34 +281,46 @@ func (u *daemonUpdater) heldBack() bool {
 var errInProgress = errors.New("an update is already in progress")
 
 func (u *daemonUpdater) check(ctx context.Context) error {
-	_, err := u.latestRelease(ctx)
+	_, _, err := u.latestRelease(ctx)
 	return err
 }
 
-// latestRelease asks the release server and remembers the answer. A version
-// that was rolled back is not offered again.
-func (u *daemonUpdater) latestRelease(ctx context.Context) (*selfupdate.Candidate, error) {
-	client, err := u.newClient()
-	if err != nil {
-		return nil, err
-	}
+// latestRelease asks the release server and remembers the answer: the
+// daemon's release (Linux, Windows) or the Mac app's. A version that was
+// rolled back is not offered again.
+func (u *daemonUpdater) latestRelease(ctx context.Context) (*selfupdate.Candidate, *macupdate.Release, error) {
 	checkCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	candidate, err := client.Latest(checkCtx, u.version)
+	var candidate *selfupdate.Candidate
+	var release *macupdate.Release
+	var err error
+	if u.mac != nil {
+		release, err = u.mac.client.Latest(checkCtx, u.version)
+	} else {
+		var client *selfupdate.Client
+		if client, err = u.newClient(); err != nil {
+			return nil, nil, err
+		}
+		candidate, err = client.Latest(checkCtx, u.version)
+	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.checked, u.checkErr = u.now(), err
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if failure, ok := selfupdate.LastFailure(u.stateDir); ok && candidate != nil && failure.Version == candidate.Version && failure.Permanent() {
-		candidate = nil
+	latest := ""
+	switch {
+	case candidate != nil:
+		latest = candidate.Version
+	case release != nil:
+		latest = release.Version
 	}
-	u.latest = ""
-	if candidate != nil {
-		u.latest = candidate.Version
+	if failure, ok := selfupdate.LastFailure(u.stateDir); ok && latest != "" && failure.Version == latest && failure.Permanent() {
+		candidate, release, latest = nil, nil, ""
 	}
-	return candidate, nil
+	u.latest = latest
+	return candidate, release, nil
 }
 
 // Updating: an update of the daemon's own is being installed.
@@ -382,7 +408,17 @@ func (u *daemonUpdater) stage(ctx context.Context) (*stagedUpdate, error) {
 		u.staging = false
 		u.mu.Unlock()
 	}()
-	candidate, err := u.latestRelease(ctx)
+	if u.mac != nil {
+		staged, err := u.stageMacApp(ctx)
+		if err != nil {
+			return nil, err
+		}
+		u.mu.Lock()
+		u.staged, u.waitingFor = staged, ""
+		u.mu.Unlock()
+		return staged, nil
+	}
+	candidate, _, err := u.latestRelease(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("check for update: %w", err)
 	}
@@ -421,7 +457,11 @@ func (u *daemonUpdater) dropStaged() {
 		u.staged, u.waitingFor = nil, ""
 	}
 	u.mu.Unlock()
-	if staged != nil {
+	switch {
+	case staged == nil:
+	case u.mac != nil:
+		_ = os.RemoveAll(filepath.Dir(staged.Path))
+	default:
 		_ = os.Remove(staged.Path)
 	}
 }
@@ -438,7 +478,7 @@ func (u *daemonUpdater) handOver(staged *stagedUpdate) error {
 	u.mu.Unlock()
 	u.handover(&updateHandover{
 		Installed: u.installed, Staged: staged.Path, Version: staged.Version,
-		Addr: u.addr, DaemonID: u.daemonID, StateDir: u.stateDir,
+		Addr: u.addr, DaemonID: u.daemonID, StateDir: u.stateDir, MacApp: u.mac,
 	})
 	return nil
 }
@@ -524,6 +564,9 @@ func runDaemonUpdating(args []string, stderr io.Writer) error {
 	err := runDaemon(args, stderr)
 	var handover *updateHandover
 	if errors.As(err, &handover) {
+		if handover.MacApp != nil {
+			return runMacAppHandover(handover)
+		}
 		return runUpdateHandover(handover, os.Args[1:])
 	}
 	var reexec *daemonReexec

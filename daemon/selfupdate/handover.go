@@ -332,6 +332,15 @@ func sidecars(database string) []string {
 	return []string{database, database + "-wal", database + "-shm", database + "-journal"}
 }
 
+// BackupDatabases copies the databases before a new version first opens
+// them, for an update that is not a trial child (Mewla for Mac's: the app is
+// replaced and launchd starts the new one); RestoreDatabases puts them back,
+// DiscardBackup forgets them once the new version is adopted.
+func BackupDatabases(stateDir, brainRoot string) error { return backupDatabases(stateDir, brainRoot) }
+
+// DiscardBackup removes the copies BackupDatabases made.
+func DiscardBackup(stateDir string) { discardBackup(stateDir) }
+
 func backupDatabases(stateDir, brainRoot string) error {
 	dir := filepath.Join(stateDir, backupDir)
 	if err := os.RemoveAll(dir); err != nil {

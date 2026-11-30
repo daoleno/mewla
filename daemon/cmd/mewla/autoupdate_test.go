@@ -110,32 +110,35 @@ func newUpdaterFixture(t *testing.T, current, release string, releaseBinary []by
 func TestSelfUpdateOnlyForStampedStableReleaseBuilds(t *testing.T) {
 	defer func(previous string) { releaseBuild = previous }(releaseBuild)
 	releaseBuild = ""
-	if selfUpdateSupported("0.2.87") {
+	if selfUpdateSupported("0.2.87", false) || selfUpdateSupported("0.2.87", true) {
 		t.Fatal("an unstamped (dev or local) build must never update itself")
 	}
 	releaseBuild = "1"
-	// Linux and Windows update themselves; a Mac never does: its daemon runs inside the signed
-	// Mewla.app, and swapping the binary would break the signature and the screen grants with it.
+	// Linux and Windows replace the daemon; a Mac only as the whole app: its daemon runs inside the signed
+	// Mewla.app, and swapping the binary alone would break the signature and the screen grants with it.
 	switch runtime.GOOS {
 	case "linux", "windows":
-		if !selfUpdateSupported("0.2.87") {
+		if !selfUpdateSupported("0.2.87", false) {
 			t.Fatal("a stamped stable release build should update itself")
 		}
 	default:
-		if selfUpdateSupported("0.2.87") {
-			t.Fatalf("a stamped stable release build on %s must not update itself", runtime.GOOS)
+		if selfUpdateSupported("0.2.87", false) {
+			t.Fatalf("a stamped stable release build on %s outside the app must not update itself", runtime.GOOS)
 		}
 	}
-	if selfUpdateSupported("0.2.88-beta.1") {
+	if !selfUpdateSupported("0.2.87", true) {
+		t.Fatal("Mewla for Mac's daemon should update its app")
+	}
+	if selfUpdateSupported("0.2.88-beta.1", false) || selfUpdateSupported("0.2.88-beta.1", true) {
 		t.Fatal("a beta must never update itself")
 	}
 	t.Setenv("MEWLA_NO_AUTOUPDATE", "1")
-	if selfUpdateSupported("0.2.87") {
+	if selfUpdateSupported("0.2.87", false) || selfUpdateSupported("0.2.87", true) {
 		t.Fatal("MEWLA_NO_AUTOUPDATE must switch updates off")
 	}
 	t.Setenv("MEWLA_NO_AUTOUPDATE", "")
 	t.Setenv(selfupdate.ChildEnv, "1")
-	if selfUpdateSupported("0.2.87") {
+	if selfUpdateSupported("0.2.87", false) {
 		t.Fatal("the trial child must not update")
 	}
 }

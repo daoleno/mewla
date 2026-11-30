@@ -183,6 +183,10 @@ func run(args []string, stderr io.Writer) error {
 				os.Exit(code)
 			}
 			return nil
+		case "app-update-guard":
+			// Hidden: watches an update of Mewla for Mac from the app it
+			// replaced; see mac_app_update.go.
+			return runAppUpdateGuard(args[1:], stderr)
 		case "serve":
 			return runDaemonUpdating(args[1:], stderr)
 		case "pair":
@@ -344,7 +348,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 	if releaseBuild == "1" {
 		// A handover cut short by a power loss or reboot left the databases
 		// as the new version migrated them; put them back before opening any.
-		if installed, err := os.Executable(); err == nil {
+		// A Mac app update's guard keeps the backup while it decides.
+		if installed, err := os.Executable(); err == nil && !macAppUpdateAtStart(authManager.StorageDir()) {
 			if err := selfupdate.RecoverInterrupted(authManager.StorageDir(), installed); err != nil {
 				return fmt.Errorf("recover from an interrupted update: %w", err)
 			}
@@ -1127,7 +1132,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		grantBackend{screen: screenService, agentUse: agentUse},
 		grantCards{Store: brainStore, Service: brainService},
 		grantRestarter{
-			quiet: func() bool { return quietNow().What == "" },
+			quiet:    func() bool { return quietNow().What == "" },
 			inPlace:  func() error { return inPlaceRestart(controlHandler.restarter) },
 			screen:   screenService,
 			supervis: daemonSupervised,
