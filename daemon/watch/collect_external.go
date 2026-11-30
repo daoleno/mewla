@@ -115,14 +115,15 @@ const jobPages = 5
 // runJobs reads every job of a run, all attempts: the plugin's default answers
 // only the latest attempt and, for a run that was re-run, nothing. Its answer
 // is {"jobs":{"total_count":N,"jobs":[...]}}.
-func (c *Collector) runJobs(ctx context.Context, link *GitHub, runID int64) ([]githubJob, bool) {
+func (c *Collector) runJobs(ctx context.Context, link *GitHub, runID int64) (jobs []githubJob, answered bool) {
 	var all []githubJob
 	for page := 1; page <= jobPages; page++ {
 		result, err := c.external.ReadTool(ctx, link.AccountID, "actions_list", githubArgs(link.Owner, link.Repo, map[string]any{
 			"method": "list_workflow_jobs", "resource_id": strconv.FormatInt(runID, 10), "perPage": 100, "page": page,
 			"workflow_jobs_filter": map[string]any{"filter": "all"}}))
 		if err != nil {
-			return nil, false
+			var refusal connections.ServiceError
+			return nil, errors.As(err, &refusal) // the service said no (a run it no longer has)
 		}
 		var answer struct {
 			Jobs json.RawMessage `json:"jobs"`
@@ -182,10 +183,18 @@ func (c *Collector) onlyUnrunJobsFailed(ctx context.Context, link *GitHub, run g
 // that corrects it. It reports whether every run was read, so a pass that
 // could not read some is repeated.
 func (c *Collector) reclassifyRecordedFailures(ctx context.Context, link *GitHub, projectID, slug string) bool {
+	// Only the failures that keep a workflow red now: those after its last pass.
+	byWorkflow := map[string][]Signal{}
+	for _, signal := range ciSignals(c.store, projectID, kindCIFailed, kindCIPassed) {
+		byWorkflow[signal.Refs["workflow"]] = append(byWorkflow[signal.Refs["workflow"]], signal)
+	}
 	byRun := map[string][]Signal{}
-	for _, signal := range ciSignals(c.store, projectID, kindCIFailed) {
-		if signal.Refs["conclusion"] == "failure" || signal.Refs["conclusion"] == "timed_out" {
-			byRun[signal.Refs["run"]] = append(byRun[signal.Refs["run"]], signal)
+	for _, signals := range byWorkflow {
+		sort.Slice(signals, func(i, j int) bool { return signals[i].Time.Before(signals[j].Time) })
+		for index := len(signals) - 1; index >= 0 && signals[index].Kind == kindCIFailed; index-- {
+			if conclusion := signals[index].Refs["conclusion"]; conclusion == "failure" || conclusion == "timed_out" {
+				byRun[signals[index].Refs["run"]] = append(byRun[signals[index].Refs["run"]], signals[index])
+			}
 		}
 	}
 	complete := true

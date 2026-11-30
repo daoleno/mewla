@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -278,5 +279,43 @@ func TestFailuresRecordedBeforeJobsWereReadBecomeWaits(t *testing.T) {
 	rig.collect()
 	if rig.store.SignalCount() != before {
 		t.Fatal("the correction was recorded twice")
+	}
+}
+
+// A failure the service no longer has jobs for (404) is answered, not a read
+// to repeat on every pass; only the failures after a workflow's last pass are
+// read at all.
+func TestCorrectionPassIsOnceAndOnlyForTheCurrentRedStreak(t *testing.T) {
+	rig := newCIRig(t, warmEnded.Add(30*time.Minute))
+	projectID := rig.store.Projects()[0].ID
+	signal := func(kind string, run int, at time.Time) Signal {
+		return Signal{
+			ID:     signalID(SourceExternal, "github-run|acme/mewla|"+fmt.Sprint(run)+"|1"),
+			Source: SourceExternal, ProjectID: projectID, Time: at, Kind: kind,
+			Refs: map[string]string{"repo": "acme/mewla", "run": fmt.Sprint(run), "workflow": "CI", "branch": "main", "conclusion": "failure"},
+		}
+	}
+	if _, err := rig.store.Append([]Signal{
+		signal(kindCIFailed, 1, ciEnded.Add(-5*time.Hour)), // before the pass: history, not read
+		signal(kindCIPassed, 2, ciEnded.Add(-4*time.Hour)),
+		signal(kindCIFailed, 999, ciEnded.Add(-time.Hour)), // jobs gone: a 404
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rig.listRuns()
+	rig.collect()
+	var cursor githubCursor
+	rig.store.Cursor("external:github:"+projectID, &cursor)
+	if !cursor.JobsChecked {
+		t.Fatal("a refused read made the correction pass repeat")
+	}
+	var reads []string
+	for _, call := range rig.external.calls {
+		if strings.HasPrefix(call, "list_workflow_jobs") {
+			reads = append(reads, call)
+		}
+	}
+	if len(reads) != 1 || reads[0] != "list_workflow_jobs acme/mewla 999" {
+		t.Fatalf("jobs read: %v", reads)
 	}
 }
