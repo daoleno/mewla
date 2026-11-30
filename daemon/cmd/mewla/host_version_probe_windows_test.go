@@ -5,7 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,18 +15,27 @@ import (
 )
 
 // The disposable Windows runner executes real PowerShell launchers. Cursor's
-// script stands in for an installed cursor-agent wrapper.
+// script stands in for an installed cursor-agent wrapper. A launch is counted
+// when doctor asks to run an agent, not when its script gets to run a line: a
+// cold powershell.exe on a fresh runner can outlast doctor's probe budget and
+// be killed first, which hid a launch (CI flaked on exactly that).
 func TestBrainRefreshDoesNotLaunchUnusedWindowsAgents(t *testing.T) {
+	t.Run("ready launchers", func(t *testing.T) {
+		checkWindowsAgentLaunches(t, 0, "")
+	})
+	t.Run("launchers slower than the probe budget", func(t *testing.T) {
+		checkWindowsAgentLaunches(t, 500*time.Millisecond, "Start-Sleep -Seconds 5\n")
+	})
+}
+
+func checkWindowsAgentLaunches(t *testing.T, budget time.Duration, slowStart string) {
 	dir := t.TempDir()
-	countPath := filepath.Join(dir, "launches.txt")
 	configPath := filepath.Join(dir, "executors.toml")
 	config := "[[executors]]\nname = 'cursor-alias'\ncommand = 'cursor-agent'\nkind = 'cursor'\n"
 	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
-	script := `$ErrorActionPreference = 'Stop'
-Add-Content -LiteralPath $env:MEWLA_TEST_COUNT -Value $env:MEWLA_TEST_AGENT
-if ($args[0] -eq '--version') { '2.1.0'; exit 0 }
+	script := "$ErrorActionPreference = 'Stop'\n" + slowStart + `if ($args[0] -eq '--version') { '2.1.0'; exit 0 }
 exit 1
 `
 	paths := map[string]string{}
@@ -43,17 +52,30 @@ exit 1
 		}
 		return "", exec.ErrNotFound
 	}
+	var mu sync.Mutex
+	launches := map[string]int{}
+	counts := func() map[string]int {
+		mu.Lock()
+		defer mu.Unlock()
+		out := make(map[string]int, len(launches))
+		for agent, n := range launches {
+			out[agent] = n
+		}
+		return out
+	}
 	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		agent := "cursor"
 		if name == paths["codex"] {
 			agent = "codex"
 		}
+		mu.Lock()
+		launches[agent]++
+		mu.Unlock()
 		cmd := exec.CommandContext(ctx, "powershell.exe", append([]string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", name}, args...)...)
-		cmd.Env = append(os.Environ(), "MEWLA_TEST_COUNT="+countPath, "MEWLA_TEST_AGENT="+agent)
 		return cmd.CombinedOutput()
 	}
 	now := time.Unix(1000, 0)
-	options := doctor.Options{ExecutorsPath: configPath, LookPath: look, RunCommand: run}
+	options := doctor.Options{ExecutorsPath: configPath, LookPath: look, RunCommand: run, ProbeTimeout: budget}
 	probe, unsupported := newHostProbes(func(id string) doctor.ExecutorsCheck {
 		options.ExecutorID = id
 		return doctor.CheckExecutors(options)
@@ -85,21 +107,6 @@ exit 1
 		if _, err := service.ProjectionSnapshot(); err != nil {
 			t.Fatal(err)
 		}
-	}
-	counts := func() map[string]int {
-		t.Helper()
-		out := map[string]int{}
-		data, err := os.ReadFile(countPath)
-		if os.IsNotExist(err) {
-			return out
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-			out[strings.TrimSpace(line)]++
-		}
-		return out
 	}
 	for _, advance := range []time.Duration{0, 31 * time.Second, 31 * time.Second, 16 * time.Minute} {
 		now = now.Add(advance)
