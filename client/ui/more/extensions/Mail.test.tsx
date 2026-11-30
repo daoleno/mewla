@@ -63,6 +63,44 @@ describe("Mail", () => {
     expect(c.asked.find((r) => r.action === "add")).toEqual({ action: "add", input: { integration: "mail" } });
   });
 
+  test("the Extensions row's Turn on, on a computer not signed in, opens Mail's page with its sign-in code already showing", async () => {
+    let signedIn = false;
+    let accounts: unknown[] = [];
+    const ops: string[] = [];
+    const c = computer((request) => {
+      if (request.action === "list") return { catalog, accounts };
+      if (request.action === "add") {
+        if (!signedIn) return { error: "mail_signin_required: sign this computer in to your Mewla account first" };
+        accounts = [mailAccount];
+        return { account: mailAccount };
+      }
+      if (request.action === "invoke" && request.tool === "list_mailboxes") return { result: { mailboxes: [] } };
+      return {};
+    });
+    const options = {
+      ...c.options,
+      host: { ...c.options.host, params: { page: { name: "extensions" } } },
+      network: {
+        "POST http://desk.test:9877/friends": (request: { body?: string | null }) => {
+          const op = JSON.parse(request.body ?? "{}") as { op: string };
+          ops.push(op.op);
+          if (op.op === "login_start") return { body: { login_id: "L1", user_code: "WXYZ", verification_uri: "https://mewla.test/device", interval_seconds: 1, expires_at_ms: Date.now() + 600_000 } };
+          signedIn = true;
+          return { body: { status: "done" } };
+        },
+      },
+    };
+    const app = await open(HARNESS, options);
+    await app.waitFor("id:connect-mail");
+    expect(app.texts()).toContain("Turn on");
+    await app.press("id:connect-mail");
+    await app.waitFor("id:mail-sign-in-code");
+    expect(app.texts()).toContain("WXYZ");
+    await app.waitFor("id:mail-none", { timeout: 5000 });
+    expect(ops).toContain("login_start");
+    expect(c.asked.filter((r) => r.action === "add").length).toBe(3); // the row's, the page's, then the one after sign-in
+  });
+
   test("shows the computer's addresses, their mail and one message marked as from a third party; Release asks first", async () => {
     const now = Date.now();
     let released = false;

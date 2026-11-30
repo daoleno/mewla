@@ -50,6 +50,7 @@ export function connectsWithForm(serviceId: string): boolean {
 
 /** The primary button on a service with nothing connected: AWS opens its own sign-in, others connect. */
 export function connectLabel(plugin: Pick<PluginIntegration, "id" | "name">): string {
+  if (plugin.id === "mail") return "Turn on";
   return plugin.id === "aws" ? "Sign in to AWS" : `Connect ${plugin.name}`;
 }
 

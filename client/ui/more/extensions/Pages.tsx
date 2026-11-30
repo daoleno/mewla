@@ -20,6 +20,7 @@ import type { ExtensionsPage } from "./routes";
 import { serviceRowLead } from "./ServiceMark";
 import { ServicePage } from "./Service";
 import { ToolsPage } from "./Tools";
+import { turnOnMailWhenShown } from "./Mail";
 
 export function ExtensionsPageView(props: { route: ExtensionsPage; nav: PageNav }) {
   const route = props.route;
@@ -210,7 +211,12 @@ function ServiceRowView(props: { row: ServiceRow; nav: PageNav; custom?: boolean
   const connect = () => {
     void plugins()
       ?.connect(id)
-      .then((outcome) => outcome === "form" && open());
+      .then((outcome) => {
+        if (outcome !== "form") return;
+        // Mail on a computer not signed in to its Mewla account: its page signs it in at once, no second tap.
+        if (id === "mail") turnOnMailWhenShown();
+        open();
+      });
   };
   // Several accounts to sign in again: their page, where each has its own Sign in.
   const several = () => kind() === "reconnect" && expiredAccounts(row()).length > 1;
@@ -224,7 +230,7 @@ function ServiceRowView(props: { row: ServiceRow; nav: PageNav; custom?: boolean
   // A button waits only while the computer answers a request. A sign-in left waiting for another service doesn't
   // hold it (owner 11-14: every Reconnect read as disabled): starting this one ends that one.
   const blocked = () => flowState().running !== null;
-  const label = () => (kind() === "reconnect" ? (several() ? "Fix" : "Reconnect") : props.custom ? "Add" : "Connect");
+  const label = () => (kind() === "reconnect" ? (several() ? "Fix" : "Reconnect") : props.custom ? "Add" : id === "mail" ? "Turn on" : "Connect");
   // Under Connected the section says it: a row adds a word only when it is something else (Off, Read only, a warning).
   const stateLabel = () => {
     const state = row().state;

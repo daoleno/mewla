@@ -34,6 +34,13 @@ function failure(reason: unknown, fallback: string): string {
   return reason instanceof Error && reason.message ? reason.message : fallback;
 }
 
+let turnOnAtOnce = false;
+
+/** The Extensions row's Turn on found the computer signed out: Mail's page starts the sign-in when it shows. */
+export function turnOnMailWhenShown(): void {
+  turnOnAtOnce = true;
+}
+
 /** Mail is off: one tap turns it on, signing the computer in to its Mewla account first when it is not. */
 export function MailOffer() {
   const working = signal(false);
@@ -72,6 +79,10 @@ export function MailOffer() {
       }
     }
   };
+  if (turnOnAtOnce) {
+    turnOnAtOnce = false;
+    void turnOn();
+  }
   const cancel = () => {
     turn++;
     working.set(false);

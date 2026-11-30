@@ -49,7 +49,7 @@ func (b Backend) Invoke(ctx context.Context, tool string, args map[string]any) (
 		if mailboxes == nil {
 			mailboxes = []Mailbox{}
 		}
-		result = map[string]any{"mailboxes": mailboxes, "fetching": r.CurrentStatus()}
+		result = map[string]any{"mailboxes": mailboxes, "status": r.CurrentStatus()}
 	case "wait_for_mail":
 		wait := number("wait_s")
 		if wait <= 0 {

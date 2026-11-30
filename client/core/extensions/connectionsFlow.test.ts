@@ -119,6 +119,27 @@ describe("connecting a service", () => {
     expect(h.asked.filter((r) => r.action === "connect_status").length).toBeGreaterThanOrEqual(2);
   });
 
+  test("Mail turns on with one tap and nothing to open; a computer not signed in is sent to Mail's page", async () => {
+    const account = { id: "m1", integration: "mail", name: "Mail", identity: "Addresses", enabled: true, status: "connected", history: [] };
+    let signedIn = true;
+    const h = harness((request) => {
+      if (request.action === "add") {
+        if (!signedIn) throw new Error("mail_signin_required: sign this computer in to your Mewla account first");
+        return { account };
+      }
+      return { accounts: [account] };
+    });
+    expect(await h.flow.connect("mail")).toBeUndefined();
+    expect(h.asked.map((r) => r.action)).toEqual(["add", "list"]);
+    expect(h.asked[0]).toEqual({ action: "add", input: { integration: "mail" } });
+    expect(h.flow.state.phase).toBe("connected");
+    expect(h.opened).toEqual([]);
+
+    signedIn = false;
+    expect(await h.flow.connect("mail")).toBe("form");
+    expect(h.flow.state.error).toBe("");
+  });
+
   test("a form service connects from its page, which brings the details", async () => {
     const h = harness(() => ({}));
     expect(await h.flow.connect("mcp")).toBe("form");

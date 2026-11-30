@@ -1,5 +1,6 @@
 import { accountSignInInput, connectsWithForm, enabledRequest, reconnectInput, reconnectsWithWrites, toolPolicyRequest, toolUpdatesRequest, withToolsAllowed, type AccountRecoveryAction } from "./pluginConnectionsModel";
 import type { ConnectionRequest, ConnectionResponse, PluginAccount, PluginIntegration } from "./connections";
+import { needsSignIn } from "./mail";
 import { connectInput, finishPluginReturn, isPluginCallbackUrl, matchesPluginReturn, pendingConnectionKey, pluginReturnError, type ConnectPhase, type PendingConnection } from "./pluginOnboarding";
 
 /**
@@ -350,6 +351,7 @@ export class ConnectionsFlow {
   async connect(serviceId: string, options: ConnectOptions = {}): Promise<"form" | void> {
     if (this.mutation || this.starting || !this.alive) return;
     if (!options.input && connectsWithForm(serviceId)) return "form";
+    if (serviceId === "mail" && !options.input) return this.turnOnMail();
     this.starting = true;
     try {
       if (this.state.flow) await this.cancel();
@@ -382,6 +384,31 @@ export class ConnectionsFlow {
     } finally {
       this.starting = false;
     }
+  }
+
+  /**
+   * Mail turns on with nothing to fill in: the computer adds its one account. A computer not signed in to its Mewla
+   * account refuses; "form" then sends the person to Mail's page, which signs it in and turns Mail on.
+   */
+  private async turnOnMail(): Promise<"form" | void> {
+    if (this.mutation) return;
+    this.mutation = true;
+    this.set({ running: "connect:mail", error: "" });
+    let signIn = false;
+    try {
+      const result = await this.deps.request({ action: "add", input: { integration: "mail" } });
+      if (!this.alive) return;
+      this.apply(result);
+      if (result.account) this.set({ service: "mail", connectedId: result.account.id, phase: "connected", connectError: "" });
+    } catch (failure) {
+      if (needsSignIn(failure)) signIn = true;
+      else this.set({ error: failure instanceof Error ? failure.message : "Mail did not turn on. Try again." });
+    } finally {
+      this.mutation = false;
+      this.set({ running: null });
+    }
+    if (signIn) return "form";
+    await this.list();
   }
 
   /**
