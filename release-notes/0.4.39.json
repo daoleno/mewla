@@ -15,5 +15,9 @@
       }
     }
   ],
-  "fixes": []
+  "fixes": [
+    "Screen on a phone turned on its side fills the page, and Take over moves into the header.",
+    "A Mac's phone-shaped screen opens every time, not only the first, and wakes a sleeping display.",
+    "When a Mac's phone-shaped screen can't open, the plain screen shows with a note saying why."
+  ]
 }
