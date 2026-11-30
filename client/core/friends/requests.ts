@@ -1,6 +1,7 @@
 import { answerError, bodyPurpose, signedFetch } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
 import { friendsErrorMessage, type FriendsStatus } from "./api";
+import { SIGN_IN_MESSAGES, SignInNoAnswer, type SignInAnswer } from "./signIn";
 
 /**
  * The phone has no Friends credential. Everything goes to the current computer's
@@ -38,7 +39,7 @@ async function readResult<T>(server: StoredServer, response: Response): Promise<
   } catch {
     // Not the computer's JSON.
   }
-  if (problem?.error) throw new FriendsError(friendsErrorMessage(problem.error, problem.message), problem.error);
+  if (problem?.error) throw new FriendsError(SIGN_IN_MESSAGES[problem.error] ?? friendsErrorMessage(problem.error, problem.message), problem.error);
   throw await answerError(server, new Response(text, { status: response.status }));
 }
 
@@ -50,14 +51,43 @@ export async function friendsAction<T = FriendsStatus>(server: StoredServer, act
   return readResult(server, await signedFetch(server, "POST", "/friends", POST_PURPOSE, { body: action, timeoutMs: 15_000 }));
 }
 
-/** Starts the same sign-in `mewla login` does, on the computer. */
-export function startComputerSignIn(server: StoredServer): Promise<LoginStart> {
-  return friendsAction<LoginStart>(server, { op: "login_start" });
+/** A sign-in request: the computer not answering is no answer, not a failure (the sign-in carries on). */
+async function signInRequest<T>(server: StoredServer, action: Record<string, unknown>): Promise<T> {
+  let response: Response;
+  try {
+    response = await signedFetch(server, "POST", "/friends", POST_PURPOSE, { body: action, timeoutMs: 15_000 });
+  } catch {
+    throw new SignInNoAnswer("away");
+  }
+  try {
+    return await readResult<T>(server, response);
+  } catch (reason) {
+    const code = reason instanceof FriendsError ? reason.code : "";
+    // The computer could not reach the account service (an older computer says service_unreachable).
+    if (code === "signin_unreachable" || code === "service_unreachable") throw new SignInNoAnswer("unreachable");
+    // A failure on the way that is not the computer's verdict (Mewla Relay while the computer's tunnel is down).
+    if (response.status >= 500 && !SIGN_IN_MESSAGES[code] && code !== "local_error" && code !== "clock_skew") throw new SignInNoAnswer("away");
+    // An older computer forgot the sign-in after an answer it did not get ("unknown sign-in").
+    if (response.status === 404 && !code) throw new FriendsError(SIGN_IN_MESSAGES.signin_unknown!, "signin_unknown");
+    throw reason;
+  }
 }
 
-export async function pollComputerSignIn(server: StoredServer, loginId: string): Promise<boolean> {
-  const result = await friendsAction<{ status: string }>(server, { op: "login_poll", login_id: loginId });
-  return result.status === "done";
+/** Starts the same sign-in `mewla login` does, on the computer. */
+export function startComputerSignIn(server: StoredServer): Promise<LoginStart> {
+  return signInRequest<LoginStart>(server, { op: "login_start" });
+}
+
+/** One ask whether the person approved: an ask that got no answer says which way it went unanswered. */
+export async function pollComputerSignIn(server: StoredServer, loginId: string): Promise<SignInAnswer> {
+  try {
+    const result = await signInRequest<{ status: string; unreachable?: boolean }>(server, { op: "login_poll", login_id: loginId });
+    if (result.status === "done") return "done";
+    return result.unreachable ? "unreachable" : "pending";
+  } catch (reason) {
+    if (reason instanceof SignInNoAnswer) return reason.trouble;
+    throw reason;
+  }
 }
 
 /** Creates (or turns back on) the Friends person, named after this phone's pet. */

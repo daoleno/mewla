@@ -215,7 +215,7 @@ func TestFriendsLoginSignsTheComputerIn(t *testing.T) {
 	_ = deviceID
 	srv := New(manager, nil, nil, nil, nil, nil, nil)
 	recorder := httptest.NewRecorder()
-	srv.friendsLoginPoll(recorder, context.Background(), manager.StorageDir(), "nope")
+	srv.signInPoll(recorder, context.Background(), manager.StorageDir(), "nope")
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("poll of an unknown login = %d", recorder.Code)
 	}
@@ -244,12 +244,12 @@ func TestFriendsLoginDoesNotTurnOnRemoteAccess(t *testing.T) {
 		t.Helper()
 		srv := New(manager, nil, nil, nil, nil, nil, nil)
 		start := httptest.NewRecorder()
-		srv.friendsLoginStart(start, context.Background(), manager.StorageDir())
+		srv.signInStart(start, context.Background(), manager.StorageDir())
 		if start.Code != http.StatusOK {
 			t.Fatalf("login start = %d %s", start.Code, start.Body)
 		}
 		poll := httptest.NewRecorder()
-		srv.friendsLoginPoll(poll, context.Background(), manager.StorageDir(), "l1")
+		srv.signInPoll(poll, context.Background(), manager.StorageDir(), "l1")
 		if poll.Code != http.StatusOK || !strings.Contains(poll.Body.String(), `"done"`) {
 			t.Fatalf("login poll = %d %s", poll.Code, poll.Body)
 		}

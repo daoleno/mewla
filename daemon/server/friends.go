@@ -14,14 +14,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/friends"
-	"github.com/daoleno/mewla/daemon/link"
 	"github.com/daoleno/mewla/daemon/push"
 	"github.com/daoleno/mewla/daemon/remote"
-	"github.com/daoleno/mewla/daemon/usage"
 )
 
 // friendsLocal is Friends on this computer, with the service client built from
@@ -29,17 +26,6 @@ import (
 func (s *Server) friendsLocal() *friends.Local {
 	return &friends.Local{StateDir: s.auth.StorageDir(), Auth: s.auth}
 }
-
-// friendsLogin is a Mewla sign-in the phone started on this computer.
-type friendsLogin struct {
-	serviceURL string
-	caPEM      string
-}
-
-var friendsLogins = struct {
-	sync.Mutex
-	pending map[string]friendsLogin
-}{pending: map[string]friendsLogin{}}
 
 type friendsAction struct {
 	Op        string `json:"op"`
@@ -215,9 +201,9 @@ func (s *Server) friendsAction(w http.ResponseWriter, r *http.Request, action fr
 	defer cancel()
 	switch action.Op {
 	case "login_start":
-		s.friendsLoginStart(w, ctx, local.StateDir)
+		s.signInStart(w, ctx, local.StateDir)
 	case "login_poll":
-		s.friendsLoginPoll(w, ctx, local.StateDir, action.LoginID)
+		s.signInPoll(w, ctx, local.StateDir, action.LoginID)
 	case "enable":
 		if _, err := local.Enable(ctx, strings.TrimSpace(action.AgentName), strings.TrimSpace(action.PetID), action.TZ); err != nil {
 			friendsFail(w, err)
@@ -359,77 +345,6 @@ func (s *Server) friendsDraftMedia(w http.ResponseWriter, stateDir, draftID, fil
 		return
 	}
 	friendsFail(w, friends.ErrNoDraft)
-}
-
-// friendsLoginStart begins the same device sign-in `mewla login` does, so the
-// phone can show the code and open the page. It signs in to the Mewla account
-// only: remote access stays off until `mewla login` turns it on.
-func (s *Server) friendsLoginStart(w http.ResponseWriter, ctx context.Context, stateDir string) {
-	serviceURL, caPEM := remote.ServiceURL(), ""
-	if current, ok, _ := remote.LoadAccount(stateDir); ok {
-		serviceURL, caPEM = current.ServiceURL, current.ServiceCAPEM
-	}
-	identity, err := link.LoadOrCreateTransportIdentity(stateDir, nil)
-	if err != nil {
-		friendsFail(w, &localError{fmt.Errorf("initialize transport identity: %w", err)})
-		return
-	}
-	client, err := remote.NewClient(serviceURL, caPEM, s.auth)
-	if err != nil {
-		friendsFail(w, &localError{err})
-		return
-	}
-	start, err := client.StartLogin(ctx, "", identity.RouteID)
-	if err != nil {
-		usage.Record(stateDir, "login_failed", map[string]string{"reason": remote.LoginFailureClass(err)})
-		friendsFail(w, fmt.Errorf("start sign-in: %w", err))
-		return
-	}
-	usage.Record(stateDir, "login_started", nil)
-	friendsLogins.Lock()
-	friendsLogins.pending[start.LoginID] = friendsLogin{serviceURL: serviceURL, caPEM: caPEM}
-	friendsLogins.Unlock()
-	writeFriendsJSON(w, http.StatusOK, start)
-}
-
-func (s *Server) friendsLoginPoll(w http.ResponseWriter, ctx context.Context, stateDir, loginID string) {
-	friendsLogins.Lock()
-	login, ok := friendsLogins.pending[loginID]
-	friendsLogins.Unlock()
-	if !ok {
-		http.Error(w, "unknown sign-in", http.StatusNotFound)
-		return
-	}
-	client, err := remote.NewClient(login.serviceURL, login.caPEM, s.auth)
-	if err != nil {
-		friendsFail(w, err)
-		return
-	}
-	machine, err := client.PollLogin(ctx, loginID)
-	if errors.Is(err, remote.ErrLoginPending) {
-		writeFriendsJSON(w, http.StatusOK, map[string]string{"status": "pending"})
-		return
-	}
-	if err != nil {
-		friendsLogins.Lock()
-		delete(friendsLogins.pending, loginID)
-		friendsLogins.Unlock()
-		usage.Record(stateDir, "login_failed", map[string]string{"reason": remote.LoginFailureClass(err)})
-		friendsFail(w, err)
-		return
-	}
-	usage.Record(stateDir, "login_finished", nil)
-	// A computer that already has remote access keeps it; a new sign-in from
-	// here is the account alone.
-	_, remoteOn, _ := remote.LoadRemote(stateDir)
-	if err := remote.SaveConfig(stateDir, remote.Config{ServiceURL: login.serviceURL, ServiceCAPEM: login.caPEM, RemoteAccess: remoteOn, Machine: machine}); err != nil {
-		friendsFail(w, &localError{fmt.Errorf("save sign-in: %w", err)})
-		return
-	}
-	friendsLogins.Lock()
-	delete(friendsLogins.pending, loginID)
-	friendsLogins.Unlock()
-	writeFriendsJSON(w, http.StatusOK, map[string]string{"status": "done", "account": machine.AccountLogin})
 }
 
 // ---- push -----------------------------------------------------------------

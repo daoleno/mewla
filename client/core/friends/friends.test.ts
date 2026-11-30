@@ -3,8 +3,8 @@ import { installMemoryPlatform } from "../testing/memoryPlatform";
 import type { StoredServer } from "../storedServerContract";
 import type { FriendsPost } from "./api";
 import { appendPage, toggled, withCursor } from "./paging";
-import { FriendsError, friendsCall, getFriendsStatus } from "./requests";
-import { pollInterval, signInComputer } from "./signIn";
+import { FriendsError, friendsCall, getFriendsStatus, pollComputerSignIn, startComputerSignIn } from "./requests";
+import { pollInterval, SignInNoAnswer, signInComputer, type SignInTrouble } from "./signIn";
 
 const server = { id: "s1", name: "Desk", url: "ws://desk.test:9877/ws", daemonId: "a".repeat(64), daemonPublicKey: "b".repeat(64) } as StoredServer;
 const post = (id: string): FriendsPost => ({
@@ -74,7 +74,7 @@ describe("signing the computer in", () => {
     const waits: number[] = [];
     const done = await signInComputer({
       start: async () => start,
-      poll: async () => ++polls === 2,
+      poll: async () => (++polls === 2 ? "done" : "pending"),
       now: () => now,
       wait: async (ms) => void waits.push((now += ms)),
       show: (s) => shown.push(s?.user_code ?? null),
@@ -88,18 +88,99 @@ describe("signing the computer in", () => {
 
   test("an expired code says so, and a cancel stops polling", async () => {
     let now = 0;
-    const expired = signInComputer({ start: async () => start, poll: async () => false, now: () => now, wait: async (ms) => void (now += ms * 3), show: () => {}, current: () => true });
+    const expired = signInComputer({ start: async () => start, poll: async () => "pending", now: () => now, wait: async (ms) => void (now += ms * 3), show: () => {}, current: () => true });
     await expect(expired).rejects.toThrow("The sign-in code expired; try again");
     let live = true;
     let polls = 0;
     const cancelled = await signInComputer({
       start: async () => start,
-      poll: async () => (polls++, false),
+      poll: async () => (polls++, "pending"),
       now: () => 0,
       wait: async () => void (live = false),
       show: () => {},
       current: () => live,
     });
     expect([cancelled, polls]).toEqual([false, 0]);
+  });
+
+  // The 0.4.39 gate: one ask that got no answer ended the sign-in, and the approval after it was lost.
+  test("an ask that got no answer leaves it waiting, says so, and the approval still signs in", async () => {
+    const answers = ["pending", "unreachable", "away", "pending", "done"] as const;
+    let polls = 0;
+    const troubles: Array<SignInTrouble | null> = [];
+    const done = await signInComputer({
+      start: async () => start,
+      poll: async () => answers[polls++],
+      now: () => 0,
+      wait: async () => {},
+      show: () => {},
+      current: () => true,
+      trouble: (t) => troubles.push(t),
+    });
+    expect([done, polls]).toEqual([true, 5]);
+    expect(troubles).toEqual([null, null, "unreachable", "away", null, null]);
+  });
+
+  test("a start that got no answer is tried again; a refusal is not", async () => {
+    let starts = 0;
+    const troubles: Array<SignInTrouble | null> = [];
+    const waits: number[] = [];
+    const done = await signInComputer({
+      start: async () => {
+        if (++starts < 3) throw new SignInNoAnswer("unreachable");
+        return start;
+      },
+      poll: async () => "done",
+      now: () => 0,
+      wait: async (ms) => void waits.push(ms),
+      show: () => {},
+      current: () => true,
+      trouble: (t) => troubles.push(t),
+    });
+    expect([done, starts, troubles[0], troubles.at(-1)]).toEqual([true, 3, "unreachable", null]);
+    // Backing off: each start counts against the service's sign-ins per hour.
+    expect(waits.slice(0, 2)).toEqual([5000, 15000]);
+    const refused = signInComputer({ start: async () => { throw new Error("The sign-in was declined"); }, poll: async () => "done", now: () => 0, wait: async () => {}, show: () => {}, current: () => true });
+    await expect(refused).rejects.toThrow("The sign-in was declined");
+  });
+});
+
+describe("the computer's sign-in over the wire", () => {
+  const answer = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
+
+  test("an ask the computer or the service could not answer is no answer, not an end", async () => {
+    installMemoryPlatform({ fetch: async () => { throw new TypeError("Network request failed"); } });
+    expect(await pollComputerSignIn(server, "L1")).toBe("away");
+    installMemoryPlatform({ fetch: answer(200, { status: "pending", unreachable: true }) });
+    expect(await pollComputerSignIn(server, "L1")).toBe("unreachable");
+    installMemoryPlatform({ fetch: answer(200, { status: "done", account: "owner" }) });
+    expect(await pollComputerSignIn(server, "L1")).toBe("done");
+    installMemoryPlatform({ fetch: async () => new Response("Bad Gateway", { status: 502 }) });
+    expect(await pollComputerSignIn(server, "L1")).toBe("away");
+    installMemoryPlatform({ fetch: answer(502, { error: "signin_unreachable", message: "start sign-in: reach remote access service: EOF" }) });
+    const start = (await startComputerSignIn(server).catch((error: unknown) => error)) as SignInNoAnswer;
+    expect([start instanceof SignInNoAnswer, start.trouble]).toEqual([true, "unreachable"]);
+  });
+
+  test("a start the service refused ends at once with its words: nothing starts again by itself", async () => {
+    let asked = 0;
+    installMemoryPlatform({
+      fetch: async () => (asked++, new Response(JSON.stringify({ error: "signin_unavailable", message: "start sign-in: remote access service: identity provider unavailable" }), { status: 502 })),
+    });
+    let now = 0;
+    const refused = signInComputer({ start: () => startComputerSignIn(server), poll: async () => "done", now: () => now, wait: async (ms) => void (now += ms), show: () => {}, current: () => true });
+    await expect(refused).rejects.toThrow("Mewla's sign-in is not answering right now; try again in a minute");
+    expect(asked).toBe(1);
+  });
+
+  test("the service's verdict ends it in sign-in words, never Friends'", async () => {
+    installMemoryPlatform({ fetch: answer(410, { error: "signin_expired", message: "the sign-in code expired; run mewla login again" }) });
+    const failure = (await pollComputerSignIn(server, "L1").catch((error: unknown) => error)) as FriendsError;
+    expect([failure.code, failure.message]).toEqual(["signin_expired", "The sign-in code expired; try again"]);
+    expect(failure.message).not.toContain("Friends");
+    // An older computer that forgot the sign-in answers in plain text.
+    installMemoryPlatform({ fetch: async () => new Response("unknown sign-in", { status: 404 }) });
+    const forgotten = (await pollComputerSignIn(server, "L1").catch((error: unknown) => error)) as FriendsError;
+    expect([forgotten.code, forgotten.message]).toEqual(["signin_unknown", "That sign-in is no longer open; try again"]);
   });
 });

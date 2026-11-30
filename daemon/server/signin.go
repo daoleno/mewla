@@ -1,0 +1,227 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/link"
+	"github.com/daoleno/mewla/daemon/linkproto"
+	"github.com/daoleno/mewla/daemon/remote"
+	"github.com/daoleno/mewla/daemon/usage"
+)
+
+// The phone signs this computer in to its Mewla account (for Friends, Agent
+// Mail and the rest) with the same device code `mewla login` shows: it starts
+// the sign-in here and asks every few seconds whether the person approved it.
+//
+// One approval must be enough. A single answer that does not come (a dropped
+// connection, the account service restarting, a slow answer) leaves the
+// sign-in waiting and the next ask carries on; only the service's own verdict
+// (expired, declined, too many computers) ends it. A sign-in that finished
+// stays answerable as done, and one this daemon does not remember (it
+// restarted while the person was approving) is asked about by its id: the
+// service only answers the computer that started it.
+
+const (
+	// signInAskTimeout bounds one ask of the service, under the phone's own
+	// 15 s, so the phone hears "still waiting" rather than nothing. The
+	// service's own call to the sign-in provider may take most of it.
+	signInAskTimeout = 14 * time.Second
+	// signInKeepDone is how long a finished sign-in still answers done.
+	signInKeepDone = 10 * time.Minute
+)
+
+// computerSignIn is a Mewla sign-in the phone started on this computer.
+type computerSignIn struct {
+	serviceURL string
+	caPEM      string
+	client     *remote.Client
+	// done is set once the computer is signed in; account is who it signed in as.
+	done    time.Time
+	account string
+	// unreachable is set while the last ask did not reach the service.
+	unreachable bool
+}
+
+var computerSignIns = struct {
+	sync.Mutex
+	byID map[string]*computerSignIn
+}{byID: map[string]*computerSignIn{}}
+
+// signInFail writes a sign-in's failure as the phone reads it: a code with its
+// own words in the app, never another feature's.
+func signInFail(w http.ResponseWriter, status int, code string, err error) {
+	writeFriendsJSON(w, status, map[string]any{"error": code, "message": err.Error()})
+}
+
+// signInVerdict sorts a failed ask of the service: an answer that ends the
+// sign-in (with its status and code), or one to ask again (transient).
+func signInVerdict(err error) (status int, code string, transient bool) {
+	var service *remote.ServiceError
+	var skew *remote.ClockSkewError
+	switch {
+	case errors.As(err, &skew):
+		return http.StatusConflict, "clock_skew", false
+	case errors.As(err, &service):
+		switch {
+		case service.Status == http.StatusGone:
+			return http.StatusGone, "signin_expired", false
+		case service.Status == http.StatusForbidden && service.Code == "quota":
+			return http.StatusForbidden, "signin_quota", false
+		case service.Status == http.StatusForbidden:
+			return http.StatusForbidden, "signin_denied", false
+		case service.Status == http.StatusConflict:
+			return http.StatusConflict, "signin_conflict", false
+		case service.Status == http.StatusNotFound:
+			return http.StatusNotFound, "signin_unknown", false
+		case service.Status == http.StatusTooManyRequests:
+			return http.StatusTooManyRequests, "signin_busy", false
+		case service.Status >= 500 || service.Status == http.StatusRequestTimeout:
+			return http.StatusBadGateway, "signin_unreachable", true
+		}
+		return http.StatusBadGateway, "signin_failed", false
+	case errors.Is(err, remote.ErrSignedOut):
+		// The service refused the signature without a clock to blame.
+		return http.StatusBadGateway, "signin_failed", false
+	}
+	// No answer: the network, a proxy, the service restarting, a timeout.
+	return http.StatusBadGateway, "signin_unreachable", true
+}
+
+func (s *Server) signInStart(w http.ResponseWriter, ctx context.Context, stateDir string) {
+	serviceURL, caPEM := remote.ServiceURL(), ""
+	if current, ok, _ := remote.LoadAccount(stateDir); ok {
+		serviceURL, caPEM = current.ServiceURL, current.ServiceCAPEM
+	}
+	identity, err := link.LoadOrCreateTransportIdentity(stateDir, nil)
+	if err != nil {
+		signInFail(w, http.StatusInternalServerError, "local_error", fmt.Errorf("initialize transport identity: %w", err))
+		return
+	}
+	client, err := remote.NewClient(serviceURL, caPEM, s.auth)
+	if err != nil {
+		signInFail(w, http.StatusInternalServerError, "local_error", err)
+		return
+	}
+	ask, cancel := context.WithTimeout(ctx, signInAskTimeout)
+	defer cancel()
+	start, err := client.StartLogin(ask, "", identity.RouteID)
+	if err != nil {
+		status, code, _ := signInVerdict(err)
+		// The service answered and could not start one (its sign-in provider
+		// is down): that is its word, not a lost answer. The app tries again
+		// by itself only when no answer came, so it never spends the
+		// service's sign-ins-per-hour on a refusal.
+		var service *remote.ServiceError
+		if errors.As(err, &service) && code == "signin_unreachable" {
+			status, code = http.StatusBadGateway, "signin_unavailable"
+		}
+		log.Printf("sign-in: start: %v", err)
+		usage.Record(stateDir, "login_failed", map[string]string{"reason": remote.LoginFailureClass(err)})
+		signInFail(w, status, code, fmt.Errorf("start sign-in: %w", err))
+		return
+	}
+	usage.Record(stateDir, "login_started", nil)
+	computerSignIns.Lock()
+	computerSignIns.byID[start.LoginID] = &computerSignIn{serviceURL: serviceURL, caPEM: caPEM, client: client}
+	computerSignIns.Unlock()
+	writeFriendsJSON(w, http.StatusOK, start)
+}
+
+// signInFor is the sign-in loginID names: the one started here, or (after a
+// restart) one this daemon asks about with its own key.
+func (s *Server) signInFor(stateDir, loginID string) (*computerSignIn, error) {
+	computerSignIns.Lock()
+	defer computerSignIns.Unlock()
+	now := time.Now()
+	for id, known := range computerSignIns.byID {
+		if !known.done.IsZero() && now.Sub(known.done) > signInKeepDone {
+			delete(computerSignIns.byID, id)
+		}
+	}
+	if known, ok := computerSignIns.byID[loginID]; ok {
+		return known, nil
+	}
+	if !linkproto.IsOpaqueID(loginID, 16) {
+		return nil, nil
+	}
+	serviceURL, caPEM := remote.ServiceURL(), ""
+	if current, ok, _ := remote.LoadAccount(stateDir); ok {
+		serviceURL, caPEM = current.ServiceURL, current.ServiceCAPEM
+	}
+	client, err := remote.NewClient(serviceURL, caPEM, s.auth)
+	if err != nil {
+		return nil, err
+	}
+	known := &computerSignIn{serviceURL: serviceURL, caPEM: caPEM, client: client}
+	computerSignIns.byID[loginID] = known
+	return known, nil
+}
+
+func (s *Server) signInPoll(w http.ResponseWriter, ctx context.Context, stateDir, loginID string) {
+	login, err := s.signInFor(stateDir, loginID)
+	if err != nil {
+		signInFail(w, http.StatusInternalServerError, "local_error", err)
+		return
+	}
+	if login == nil {
+		signInFail(w, http.StatusNotFound, "signin_unknown", errors.New("unknown sign-in"))
+		return
+	}
+	computerSignIns.Lock()
+	done, account := !login.done.IsZero(), login.account
+	computerSignIns.Unlock()
+	if done {
+		writeFriendsJSON(w, http.StatusOK, map[string]string{"status": "done", "account": account})
+		return
+	}
+	// The phone may stop listening; what the service answers is still kept.
+	ask, cancel := context.WithTimeout(context.WithoutCancel(ctx), signInAskTimeout)
+	defer cancel()
+	machine, err := login.client.PollLogin(ask, loginID)
+	if errors.Is(err, remote.ErrLoginPending) {
+		computerSignIns.Lock()
+		login.unreachable = false
+		computerSignIns.Unlock()
+		writeFriendsJSON(w, http.StatusOK, map[string]string{"status": "pending"})
+		return
+	}
+	if err != nil {
+		status, code, transient := signInVerdict(err)
+		if transient {
+			computerSignIns.Lock()
+			first := !login.unreachable
+			login.unreachable = true
+			computerSignIns.Unlock()
+			if first {
+				log.Printf("sign-in: no answer from the Mewla account service yet, still waiting: %v", err)
+			}
+			writeFriendsJSON(w, http.StatusOK, map[string]any{"status": "pending", "unreachable": true})
+			return
+		}
+		computerSignIns.Lock()
+		delete(computerSignIns.byID, loginID)
+		computerSignIns.Unlock()
+		log.Printf("sign-in: ended: %v", err)
+		usage.Record(stateDir, "login_failed", map[string]string{"reason": remote.LoginFailureClass(err)})
+		signInFail(w, status, code, err)
+		return
+	}
+	// A computer that already has remote access keeps it; a new sign-in from
+	// here is the account alone.
+	_, remoteOn, _ := remote.LoadRemote(stateDir)
+	if err := remote.SaveConfig(stateDir, remote.Config{ServiceURL: login.serviceURL, ServiceCAPEM: login.caPEM, RemoteAccess: remoteOn, Machine: machine}); err != nil {
+		signInFail(w, http.StatusInternalServerError, "local_error", fmt.Errorf("save sign-in: %w", err))
+		return
+	}
+	usage.Record(stateDir, "login_finished", nil)
+	computerSignIns.Lock()
+	login.done, login.account, login.unreachable = time.Now(), machine.AccountLogin, false
+	computerSignIns.Unlock()
+	writeFriendsJSON(w, http.StatusOK, map[string]string{"status": "done", "account": machine.AccountLogin})
+}
