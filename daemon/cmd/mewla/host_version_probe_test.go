@@ -52,3 +52,28 @@ func TestHostProbesArePassiveUntilExactAgentUse(t *testing.T) {
 		t.Fatalf("an unsupported agent was not rechecked for recovery: %v", calls)
 	}
 }
+
+// A version that did not answer in time (a cold launcher) is neither
+// unsupported nor settled: the next use after the short TTL asks again.
+func TestALateHostVersionIsAskedAgainSoon(t *testing.T) {
+	now := time.Unix(1000, 0)
+	calls := 0
+	probe, unsupported := newHostProbes(func(id string) doctor.ExecutorsCheck {
+		calls++
+		return doctor.ExecutorsCheck{Items: []doctor.ExecutorCheck{{ID: id, BinaryFound: true, Runnable: true, Usable: true, VersionLate: calls == 1}}}
+	}, func() time.Time { return now })
+	probe("opencode")
+	if unsupported("opencode") != "" {
+		t.Fatal("a late version reads as unsupported")
+	}
+	now = now.Add(hostVersionProbeTTL + time.Second)
+	probe("opencode")
+	if calls != 2 {
+		t.Fatalf("a late version settled: %d checks", calls)
+	}
+	now = now.Add(hostVersionProbeTTL + time.Second)
+	probe("opencode")
+	if calls != 2 {
+		t.Fatalf("an answered version did not settle: %d checks", calls)
+	}
+}

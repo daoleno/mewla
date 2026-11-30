@@ -153,14 +153,19 @@ type ExecutorsCheck struct {
 // Runnable/Usable means the binary is present and of a supported version.
 // Sign-in is never checked: an agent shows its own sign-in when it starts.
 type ExecutorCheck struct {
-	ID           string                  `json:"id"`
-	Name         string                  `json:"name"`
-	Provider     string                  `json:"provider"`
-	Configured   bool                    `json:"configured"`
-	Command      string                  `json:"command,omitempty"`
-	BinaryFound  bool                    `json:"binary_found"`
-	BinaryPath   string                  `json:"binary_path,omitempty"`
-	Version      string                  `json:"version,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Provider    string `json:"provider"`
+	Configured  bool   `json:"configured"`
+	Command     string `json:"command,omitempty"`
+	BinaryFound bool   `json:"binary_found"`
+	BinaryPath  string `json:"binary_path,omitempty"`
+	Version     string `json:"version,omitempty"`
+	// VersionLate means the agent was found but did not print its version
+	// within the probe budget (a cold launcher after boot or install). It is
+	// usable and its version is asked again on the next probe; nothing is
+	// concluded from the silence.
+	VersionLate  bool                    `json:"version_late,omitempty"`
 	Runnable     bool                    `json:"runnable"`
 	Usable       bool                    `json:"usable"`
 	Capabilities work.WorkerCapabilities `json:"capabilities"`

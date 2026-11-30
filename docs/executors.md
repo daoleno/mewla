@@ -73,7 +73,10 @@ Listing an installed agent does not start its command. Mewla never checks
 whether an agent is signed in: it starts the agent, and an agent that needs a
 sign-in shows its own sign-in screen. While Brain's agent sits at such a screen,
 **Brain can't start** quotes what the agent shows, and **Open terminal** opens
-it there to answer. `mewla doctor` checks every configured agent's version.
+it there to answer. `mewla doctor` checks every configured agent's version. An
+agent that does not answer within 3 seconds (a cold start after boot or
+install, common on Windows) is still listed and usable, with its version asked
+again at the next check; it is never reported missing or unsupported for that.
 
 ## executors.toml
 

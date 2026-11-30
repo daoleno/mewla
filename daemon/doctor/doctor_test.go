@@ -736,7 +736,7 @@ func TestProbeVersionAsksOncePerBuildOfABinary(t *testing.T) {
 		asked++
 		return []byte("agent 1.2.3\n"), nil
 	}})
-	if got := e.probeVersion(path, "claude"); got == "" {
+	if got, _ := e.probeVersion(path, "claude"); got == "" {
 		t.Fatal("no version")
 	}
 	e.probeVersion(path, "claude")
