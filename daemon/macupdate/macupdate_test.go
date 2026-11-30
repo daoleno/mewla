@@ -189,7 +189,8 @@ func (f *fakeMac) run(name string, args ...string) ([]byte, error) {
 				return nil, err
 			}
 			if string(team) == "adhoc" {
-				return []byte("Executable=x\ndesignated => cdhash H\"0123\"\n"), nil
+				// As codesign prints an ad hoc app's implicit requirement.
+				return []byte("Executable=x\n# designated => cdhash H\"0123\"\n"), nil
 			}
 			return []byte("Executable=x\ndesignated => team " + string(team) + "\n"), nil
 		case args[1] == "--deep":

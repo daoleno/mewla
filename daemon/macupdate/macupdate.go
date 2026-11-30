@@ -452,7 +452,10 @@ func DesignatedRequirement(bundle string, run Run) (string, error) {
 		return "", fmt.Errorf("the installed app's signature: %w", err)
 	}
 	for _, line := range strings.Split(string(out), "\n") {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "designated => "); ok && strings.TrimSpace(rest) != "" {
+		// An implicit requirement (an ad hoc signature's) is printed as a
+		// comment: "# designated => cdhash H\"…\"".
+		line = strings.TrimPrefix(strings.TrimSpace(line), "# ")
+		if rest, ok := strings.CutPrefix(line, "designated => "); ok && strings.TrimSpace(rest) != "" {
 			return strings.TrimSpace(rest), nil
 		}
 	}
