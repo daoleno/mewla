@@ -17,12 +17,17 @@ const (
 	reflowChrome = 160
 	// minReflowWidth is the narrowest window Chrome makes: a phone's page is zoomed to at least this wide.
 	minReflowWidth = 500
+	// maxReflowPixels is the most pixels a reflowed page is drawn in: a monitor's. The agent's Chrome
+	// paints in software and every picture is copied, compared and encoded whole, so a phone's page at its
+	// own 3.5x (1270x2128, 2.6 monitors) streamed at 21 fps where 1x-2x pages stream at 45 (11-30).
+	maxReflowPixels = MonitorWidth * MonitorHeight
 )
 
 // reflowSize is the window's page size in pixels and its zoom for a person's
 // screen of width x height points at dpr pixels a point: the phone's own
-// sharpness where the screen has room, less where it has not. ok is false for
-// a screen too small to lay a page out on.
+// sharpness where the screen has room and the page stays within a monitor's
+// pixels, less where it does not. The size is even, as the video needs. ok is
+// false for a screen too small to lay a page out on.
 func reflowSize(width, height int, dpr float64) (w, h int, zoom float64, ok bool) {
 	if width < 240 || height < 240 || dpr <= 0 || math.IsNaN(dpr) || math.IsInf(dpr, 0) {
 		return 0, 0, 0, false
@@ -30,11 +35,12 @@ func reflowSize(width, height int, dpr float64) (w, h int, zoom float64, ok bool
 	zoom = math.Min(dpr, 4)
 	zoom = math.Min(zoom, float64(MonitorWidth)/float64(width))
 	zoom = math.Min(zoom, float64(maxReflowHeight-reflowChrome)/float64(height))
+	zoom = math.Min(zoom, math.Sqrt(float64(maxReflowPixels)/float64(width*height)))
 	zoom = math.Max(zoom, 1)
 	zoom = math.Max(zoom, math.Min(float64(minReflowWidth)/float64(width), float64(MonitorWidth)/float64(width)))
 	// A screen wider than the monitor at 1x: lay the page out on the whole monitor instead.
-	w = min(int(math.Round(float64(width)*zoom)), MonitorWidth)
-	h = min(int(math.Round(float64(height)*zoom)), maxReflowHeight-reflowChrome)
+	w = min(int(math.Round(float64(width)*zoom)), MonitorWidth) &^ 1
+	h = min(int(math.Round(float64(height)*zoom)), maxReflowHeight-reflowChrome) &^ 1
 	return w, h, zoom, true
 }
 

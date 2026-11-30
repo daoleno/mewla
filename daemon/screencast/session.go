@@ -643,6 +643,16 @@ func (s *Session) run() {
 	// The newest picture, pulled from the source as it changes; an older one
 	// not yet sent is replaced, never queued.
 	pictures := make(chan Picture, 1)
+	// free holds the buffers of pictures done with (replaced unsent, or sent
+	// and since replaced): the copies reuse them instead of a new picture's
+	// worth of garbage each time the screen changes.
+	free := make(chan []byte, 3)
+	recycle := func(pix []byte) {
+		select {
+		case free <- pix:
+		default:
+		}
+	}
 	go func() {
 		var after uint64
 		for {
@@ -654,9 +664,19 @@ func (s *Session) run() {
 				return
 			}
 			after = p.Seq
-			p.Pix = append([]byte(nil), p.Pix[:p.Height*p.Stride]...)
+			n := p.Height * p.Stride
+			var buf []byte
 			select {
-			case <-pictures:
+			case buf = <-free:
+			default:
+			}
+			if cap(buf) < n {
+				buf = make([]byte, n)
+			}
+			p.Pix = append(buf[:0], p.Pix[:n]...)
+			select {
+			case old := <-pictures:
+				recycle(old.Pix)
 			default:
 			}
 			pictures <- p
@@ -779,6 +799,9 @@ func (s *Session) run() {
 			dur = now.Sub(lastSent)
 		}
 		lastSent = now
+		if last != nil && !sameBuffer(last.Pix, p.Pix) && (pending == nil || !sameBuffer(last.Pix, pending.Pix)) {
+			recycle(last.Pix)
+		}
 		last = p
 		if err := s.track.WriteSample(media.Sample{Data: au, Duration: dur}); err != nil {
 			return
@@ -876,6 +899,9 @@ func (s *Session) run() {
 			send(last)
 		case p := <-pictures:
 			changedAt = time.Now()
+			if pending != nil && (last == nil || !sameBuffer(last.Pix, pending.Pix)) {
+				recycle(pending.Pix) // replaced before it went out
+			}
 			pending = &p
 			if wait != nil {
 				continue // already due
@@ -898,6 +924,11 @@ func (s *Session) run() {
 			}
 		}
 	}
+}
+
+// sameBuffer says whether a and b share their backing array.
+func sameBuffer(a, b []byte) bool {
+	return cap(a) > 0 && cap(b) > 0 && &a[:cap(a)][cap(a)-1] == &b[:cap(b)][cap(b)-1]
 }
 
 func nalStartsKey(au []byte) bool { return len(au) > 4 && au[4]&0x1f == 7 }

@@ -183,11 +183,24 @@ func (c *Client) Err() error {
 
 // Crop copies a rectangle of the picture as B G R X rows. What lies outside
 // the display is black.
-func (c *Client) Crop(r image.Rectangle) []byte {
-	out := make([]byte, r.Dx()*r.Dy()*4)
+func (c *Client) Crop(r image.Rectangle) []byte { return c.CropInto(nil, r) }
+
+// CropInto is Crop into dst when it has room (else a new buffer), returning
+// the rectangle's bytes.
+func (c *Client) CropInto(dst []byte, r image.Rectangle) []byte {
+	n := r.Dx() * r.Dy() * 4
+	var out []byte
+	if cap(dst) >= n {
+		out = dst[:n]
+	} else {
+		out = make([]byte, n)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	in := r.Intersect(image.Rect(0, 0, c.width, c.height))
+	if in != r && cap(dst) >= n {
+		clear(out)
+	}
 	if in.Empty() {
 		return out
 	}

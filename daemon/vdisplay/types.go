@@ -89,17 +89,23 @@ type Picture struct {
 
 // Pictures numbers what get returns, a new number each time it differs, and
 // waits on changed between: a Viewer's Next for a display that tells when it
-// may have changed but not what.
-func Pictures(get func() ([]byte, int, int), changed <-chan struct{}) func(ctx context.Context, after uint64) (Picture, error) {
-	var last []byte
+// may have changed but not what. get fills the buffer it is given (or a new
+// one when it is too small) and returns it: two buffers take turns, so a
+// display that changes many times a second is not a new picture's worth of
+// garbage each time. A picture's Pix is the caller's until the next call.
+func Pictures(get func(dst []byte) ([]byte, int, int), changed <-chan struct{}) func(ctx context.Context, after uint64) (Picture, error) {
+	var last, spare []byte
 	var size [2]int
 	var seq uint64
 	return func(ctx context.Context, after uint64) (Picture, error) {
 		for {
-			pix, w, h := get()
+			pix, w, h := get(spare)
 			if seq == 0 || [2]int{w, h} != size || !bytes.Equal(pix, last) {
 				seq++
-				last, size = pix, [2]int{w, h}
+				last, spare = pix, last
+				size = [2]int{w, h}
+			} else {
+				spare = pix
 			}
 			if seq > after {
 				return Picture{Pix: last, Width: w, Height: h, Stride: w * 4, Seq: seq}, nil

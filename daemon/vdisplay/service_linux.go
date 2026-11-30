@@ -993,9 +993,9 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	}
 	return &Viewer{
 		Input: input,
-		Next: Pictures(func() ([]byte, int, int) {
+		Next: Pictures(func(dst []byte) ([]byte, int, int) {
 			r := rect()
-			return client.Crop(r), r.Dx(), r.Dy()
+			return client.CropInto(dst, r), r.Dx(), r.Dy()
 		}, changed),
 		Hold: hold,
 		Fit: func(width, height int, dpr float64) Reflow {

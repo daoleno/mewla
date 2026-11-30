@@ -5,6 +5,7 @@ package vdisplay
 import (
 	"context"
 	"image"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -18,12 +19,13 @@ func TestReflowSize(t *testing.T) {
 		zoom          float64
 		ok            bool
 	}{
-		// A phone: its own sharpness.
-		{412, 760, 2.625, 1082, 1995, 2.625, true},
-		// A tall phone: as sharp as the screen's height allows.
-		{412, 870, 2.625, 1061, 2240, 2240.0 / 870, true},
-		// A tablet wider than the monitor's width at its ratio: the monitor's width.
-		{800, 1200, 2, 1280, 1920, 1.6, true},
+		// A phone at 2x: its own sharpness.
+		{360, 640, 2, 720, 1280, 2, true},
+		// A phone sharper than that: a monitor's pixels (1280x800), even.
+		{412, 760, 2.625, 744, 1374, math.Sqrt(1280 * 800 / (412.0 * 760)), true},
+		{363, 608, 3.5, 782, 1310, math.Sqrt(1280 * 800 / (363.0 * 608)), true},
+		// A tablet: a monitor's pixels too.
+		{800, 1200, 2, 826, 1238, math.Sqrt(1280 * 800 / (800.0 * 1200)), true},
 		// Wider than the monitor at 1x: the monitor's width, 1x.
 		{1600, 900, 1, 1280, 900, 1, true},
 		// A phone that says 1x: zoomed to the narrowest window Chrome makes.
@@ -124,11 +126,12 @@ func TestTakeoverLaysTheWindowOutForThePhone(t *testing.T) {
 	if f.restored != 0 {
 		t.Fatal("another view closing put the window back")
 	}
-	if _, h := s.shared.client.Size(); h < 80+1995 {
-		t.Fatalf("the screen is %d tall, the window's page reaches %d", h, 80+1995)
+	// A monitor's pixels at most (reflowSize): 744x1374 for this 2.625x phone.
+	if _, h := s.shared.client.Size(); h < 80+1374 {
+		t.Fatalf("the screen is %d tall, the window's page reaches %d", h, 80+1374)
 	}
 	// The view's pictures are the page, all of it.
-	page := pictureSized(t, v, first.Seq, 1082, 1995)
+	page := pictureSized(t, v, first.Seq, 744, 1374)
 	s.PageHost("w1", "accounts.example.com")
 	if got := <-heard; got.Host != "accounts.example.com" {
 		t.Fatalf("heard %+v after the page moved", got)
