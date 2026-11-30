@@ -1,0 +1,205 @@
+package agentmail_test
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"errors"
+	"net"
+	"net/http/httptest"
+	"net/smtp"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/agentmail"
+	"github.com/daoleno/mewla/daemon/auth"
+	"github.com/daoleno/mewla/daemon/linkproto"
+	"github.com/daoleno/mewla/daemon/mailsvc"
+)
+
+type staticGrants struct {
+	key     ed25519.PrivateKey
+	daemon  string
+	machine string
+}
+
+func (g staticGrants) Grant(context.Context) (string, error) {
+	now := time.Now()
+	return linkproto.SignRouteGrant(g.key, linkproto.RouteGrant{
+		AccountID: "acct-1", MachineID: g.machine, RouteID: strings.Repeat("b", 32), Label: "box-one",
+		DaemonPublicKey: g.daemon, IssuedAtMS: now.UnixMilli(), ExpiresAtMS: now.Add(time.Hour).UnixMilli(),
+	})
+}
+
+// rig is the hosted service on loopback (API and SMTP) and one computer's
+// runtime fetching from it.
+type rig struct {
+	smtpAddr string
+	runtime  *agentmail.Runtime
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	public, private, _ := ed25519.GenerateKey(rand.Reader)
+	store, err := mailsvc.OpenStore(filepath.Join(t.TempDir(), "svc.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	service, err := mailsvc.New(mailsvc.Config{Store: store, Domain: "mail.test", GrantKeys: []ed25519.PublicKey{public}, Logf: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(service.Handler())
+	t.Cleanup(api.Close)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := mailsvc.NewSMTPServer(service, mailsvc.SMTPConfig{Hostname: "mx.mail.test"})
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+
+	manager, err := auth.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &agentmail.Client{BaseURL: api.URL, Auth: manager, Grants: staticGrants{key: private, daemon: manager.PublicKeyHex(), machine: "m-1"}}
+	runtime := &agentmail.Runtime{
+		Dir:       filepath.Join(t.TempDir(), "mail"),
+		NewClient: func(context.Context) (*agentmail.Client, error) { return client, nil },
+		Logf:      t.Logf,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = runtime.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done; _ = runtime.Close() })
+	return &rig{smtpAddr: listener.Addr().String(), runtime: runtime}
+}
+
+const signupMail = "From: =?UTF-8?B?MEcgTGFicw==?= <no-reply@0g.test>\r\n" +
+	"To: you\r\n" +
+	"Subject: Your sign-in code\r\n" +
+	"MIME-Version: 1.0\r\n" +
+	"Content-Type: multipart/alternative; boundary=b1\r\n" +
+	"\r\n" +
+	"--b1\r\n" +
+	"Content-Type: text/html; charset=utf-8\r\n" +
+	"Content-Transfer-Encoding: quoted-printable\r\n" +
+	"\r\n" +
+	"<html><head><style>p{color:red}</style></head><body><p>Welcome to the app, built in 2026.</p>\r\n" +
+	"<p>Your verification code is <b>739104</b></p>\r\n" +
+	"<a href=3D\"https://app.0g.test/verify?t=3Dabc\">Verify</a></body></html>\r\n" +
+	"--b1--\r\n"
+
+func TestAgentWaitsForASignUpCode(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	box, err := r.runtime.Create(ctx, "0G sign-up test", "worker-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(box.Address, "0g-sign-up-") {
+		t.Fatalf("address %q", box.Address)
+	}
+
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		if err := smtp.SendMail(r.smtpAddr, nil, "bounce@0g.test", []string{box.Address}, []byte(signupMail)); err != nil {
+			t.Errorf("send: %v", err)
+		}
+	}()
+	start := time.Now()
+	view, err := r.runtime.Wait(ctx, agentmail.WaitQuery{Address: box.Address, From: "0g.test", Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("wait: %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("mail took %s to reach the agent", took)
+	}
+	if view.Subject != "Your sign-in code" || view.From != "0G Labs <no-reply@0g.test>" {
+		t.Fatalf("view %+v", view.Summary)
+	}
+	if len(view.Codes) == 0 || view.Codes[0] != "739104" {
+		t.Fatalf("codes %v", view.Codes)
+	}
+	if len(view.Links) != 1 || view.Links[0] != "https://app.0g.test/verify?t=abc" {
+		t.Fatalf("links %v", view.Links)
+	}
+	if !strings.Contains(view.Text, "Your verification code is 739104") || strings.Contains(view.Text, "color:red") {
+		t.Fatalf("text %q", view.Text)
+	}
+	if view.Notice != agentmail.ThirdPartyNotice || !view.HasHTML {
+		t.Fatalf("notice/html %q %v", view.Notice, view.HasHTML)
+	}
+
+	// The same mail is not returned twice; the next wait times out.
+	if _, err := r.runtime.Wait(ctx, agentmail.WaitQuery{Address: box.Address, Timeout: 300 * time.Millisecond}); !errors.Is(err, agentmail.ErrWaitTimeout) {
+		t.Fatalf("second wait: %v", err)
+	}
+	listed, err := r.runtime.Mailboxes(ctx, false)
+	if err != nil || len(listed) != 1 || listed[0].Messages != 1 || listed[0].Unread != 0 || listed[0].Purpose != "0G sign-up test" {
+		t.Fatalf("mailboxes %+v %v", listed, err)
+	}
+
+	// Released: mail to it is refused, what it received stays readable.
+	if err := r.runtime.Release(ctx, box.Address); err != nil {
+		t.Fatal(err)
+	}
+	err = smtp.SendMail(r.smtpAddr, nil, "bounce@0g.test", []string{box.Address}, []byte(signupMail))
+	if err == nil || !strings.HasPrefix(err.Error(), "550") {
+		t.Fatalf("send after release: %v", err)
+	}
+	if _, err := r.runtime.Read(ctx, view.ID, true); err != nil {
+		t.Fatalf("read after release: %v", err)
+	}
+	if open, _ := r.runtime.Mailboxes(ctx, false); len(open) != 0 {
+		t.Fatalf("released mailbox still open: %+v", open)
+	}
+}
+
+func TestParseAttachmentsAndCharsets(t *testing.T) {
+	raw := "From: a@b.test\r\nSubject: =?GB2312?B?0enWpMLr?=\r\nMIME-Version: 1.0\r\n" +
+		"Content-Type: multipart/mixed; boundary=x\r\n\r\n" +
+		"--x\r\nContent-Type: text/plain; charset=gb2312\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
+		"xPq1xNHp1qTC68rHIDQ4MjkxMw==\r\n" +
+		"--x\r\nContent-Type: application/pdf; name=\"invoice.pdf\"\r\nContent-Disposition: attachment; filename=\"invoice.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
+		"JVBERi0xLjQK\r\n--x--\r\n"
+	parsed := agentmail.Parse([]byte(raw))
+	if parsed.Subject != "验证码" {
+		t.Fatalf("subject %q", parsed.Subject)
+	}
+	if parsed.Text != "您的验证码是 482913" {
+		t.Fatalf("text %q", parsed.Text)
+	}
+	if len(parsed.Codes) != 1 || parsed.Codes[0] != "482913" {
+		t.Fatalf("codes %v", parsed.Codes)
+	}
+	if len(parsed.Attachments) != 1 || parsed.Attachments[0].Filename != "invoice.pdf" || parsed.Attachments[0].Size != 9 {
+		t.Fatalf("attachments %+v", parsed.Attachments)
+	}
+	if data, ok := parsed.AttachmentData(1); !ok || string(data) != "%PDF-1.4\n" {
+		t.Fatalf("attachment data %q", data)
+	}
+}
+
+func TestCodesPreferTheLineThatNamesThem(t *testing.T) {
+	cases := []struct {
+		subject, text string
+		want          []string
+	}{
+		{"Welcome", "Order 20251130 shipped.\nYour code: 123 456", []string{"123456"}},
+		{"Sign in to Example", "Use AB12CD to sign in.\nCall 5551234 for help.", []string{"AB12CD"}},
+		{"Hello", "Nothing to see in 2026.", nil},
+		{"Your one-time passcode is 9087", "", []string{"9087"}},
+	}
+	for _, c := range cases {
+		raw := "From: a@b.test\r\nSubject: " + c.subject + "\r\n\r\n" + strings.ReplaceAll(c.text, "\n", "\r\n") + "\r\n"
+		got := agentmail.Parse([]byte(raw)).Codes
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%q / %q: codes %v, want %v", c.subject, c.text, got, c.want)
+		}
+	}
+}

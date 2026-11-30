@@ -7,6 +7,7 @@ require (
 	github.com/andybalholm/brotli v1.1.1
 	github.com/creack/pty v1.1.24
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.2.0
+	github.com/emersion/go-smtp v0.24.0
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/getkin/kin-openapi v0.151.0
 	github.com/godbus/dbus/v5 v5.2.2
@@ -35,6 +36,8 @@ require (
 	modernc.org/sqlite v1.44.3
 	mvdan.cc/sh/v3 v3.12.0
 )
+
+require github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6 // indirect
 
 require (
 	github.com/go-openapi/swag/jsonname v0.25.5 // indirect
