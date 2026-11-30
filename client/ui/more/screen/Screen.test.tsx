@@ -522,6 +522,27 @@ describe("Screen: Linux agent displays", () => {
     expect(app.texts()).toContain("Nothing on screen");
   });
 
+  test("a display view whose socket drops before its picture shows, with no word from the computer, tries again twice", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1")], available: true, video: "webrtc" }) }, { platform: "android" }));
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
+    await app.host.send("app.socketEnd", { reason: "" });
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2, { timeout: 4_000 });
+    await app.host.send("app.socketEnd", { reason: "" });
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 3, { timeout: 4_000 });
+    await app.host.send("app.socketEnd", { reason: "" });
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect(opened(app, DISPLAY_VIEWER)).toHaveLength(3);
+  });
+
+  test("a display view the computer ends with a reason, or one that was live, is not tried again", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1")], available: true, video: "webrtc" }) }, { platform: "android" }));
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
+    await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+    await app.host.send("app.socketEnd", { reason: "" });
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(opened(app, DISPLAY_VIEWER)).toHaveLength(1);
+  });
+
   test("the stage has one switch: Take over holds the agent (a red frame), Give back lets it go; a Stop that fails says so", async () => {
     const app = await open(HARNESS, options({
       [`GET ${SCREEN}`]: json(linux),

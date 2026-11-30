@@ -17,6 +17,9 @@ import { canShowFullSize, modifiersFor, needsSoftKeyboard, RemoteSession, Remote
 
 /** How often the stage reads the computer's displays again, so an agent that starts or ends shows up. */
 const REFRESH_MS = 4_000;
+/** A view lost before its picture showed, without a reason, tries again this many times, this long apart (and longer). */
+const UNOPENED_RETRIES = 2;
+const UNOPENED_RETRY_MS = 600;
 const ITEM = "min-h-[48px] justify-center rounded-xl px-4 py-2.5 hover:bg-accent active:bg-accent focus:bg-accent disabled:opacity-40";
 
 /**
@@ -141,7 +144,7 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
       const key = on && id && server ? `${server.id}|${id}` : "";
       if (key === bound) return;
       bound = key;
-      if (front) session()?.disconnect();
+      if (front) session()?.disconnect("stage");
       else session()?.leave();
       typing.set(false);
       if (!key || !server || !id) {
@@ -152,6 +155,27 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
       const next = new RemoteSession(server, { route: displayRoute(id), align: "center", reflow: !wide() && !platform.desktop });
       session.set(next);
       next.connect();
+    });
+  });
+  // A view whose socket drops before its picture shows, with no word from the computer, tries again by itself (twice):
+  // a socket can drop as it opens, and the stage's one view had no way back but Reconnect in its menu (11-30, a Dev
+  // app's view of an agent display, twice).
+  let retriedFor: RemoteSession | null = null;
+  let retries = 0;
+  effect(() => {
+    const s = session();
+    const phase = s?.phase();
+    untracked(() => {
+      if (!s) return;
+      if (s !== retriedFor) {
+        retriedFor = s;
+        retries = 0;
+      }
+      if (phase !== "lost" || s.wentLive || s.reason() !== null || retries >= UNOPENED_RETRIES || !inFront()) return;
+      retries += 1;
+      setTimeout(() => {
+        if (!gone && untracked(session) === s && untracked(s.phase) === "lost" && inFront()) s.connect();
+      }, UNOPENED_RETRY_MS * retries);
     });
   });
   // A Work card's Take over: hold the agent as soon as its view is live.
@@ -166,7 +190,7 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
   });
   cleanup(() => {
     gone = true;
-    untracked(session)?.disconnect();
+    untracked(session)?.disconnect("left");
   });
 
   const holding = () => !!session()?.holding();

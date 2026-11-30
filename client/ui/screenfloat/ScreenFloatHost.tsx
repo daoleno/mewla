@@ -405,7 +405,7 @@ function RemoteContent(props: RemoteContentProps) {
   });
   cleanup(() => {
     cancelRetry();
-    session.disconnect();
+    session.disconnect("float");
   });
 
   const stop = async () => {

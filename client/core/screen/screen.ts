@@ -242,6 +242,18 @@ export class ScreenConnection {
   private timer: ReturnType<typeof setInterval> | undefined;
   private reason: string | null = null;
   private outdated = false;
+  private opened = false;
+  private ended = "";
+
+  /** How the socket ended, for a report: "error", "close:<code>", or "" (this side closed it first, or it has not ended). */
+  get ending(): string {
+    return this.ended;
+  }
+
+  /** The socket opened (the computer took it). */
+  get wasOpen(): boolean {
+    return this.opened;
+  }
 
   /**
    * watch: see the agent using the screen without taking over; input goes nowhere.
@@ -294,6 +306,7 @@ export class ScreenConnection {
     this.socket = socket;
     socket.onopen = () => {
       if (this.closed) return;
+      this.opened = true;
       this.handlers.open();
       const ping = () => this.enqueue(JSON.stringify({ type: "ping", t: Date.now() }));
       ping();
@@ -331,9 +344,13 @@ export class ScreenConnection {
       else if (message.type === "error" && typeof message.error === "string") this.reason = message.error;
     };
     socket.onerror = () => {
-      if (!this.closed) this.finish();
+      if (!this.closed) {
+        this.ended ||= "error";
+        this.finish();
+      }
     };
     socket.onclose = (event) => {
+      if (!this.closed) this.ended = this.ended ? `${this.ended},close:${event.code}` : `close:${event.code}`;
       if (!this.reason && event.reason) this.reason = event.reason;
       if (!this.closed) this.finish();
     };

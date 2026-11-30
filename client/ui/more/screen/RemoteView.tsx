@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, effect, host, keyboardFrame, platform, Scroll, signal, Text, untracked, View, WebView } from "nsh";
+import { cleanup, Clipboard, effect, host, keyboardFrame, lifecycle, platform, Scroll, signal, Text, untracked, View, WebView } from "nsh";
 import { Input } from "nsh/base";
 import type { InputRef, WebViewRef } from "nsh";
 import { Button } from "nsh/base";
@@ -16,6 +16,8 @@ import { SCREEN_VIEWER_SOURCE } from "./viewerSource";
 import { screenWebViewScrolls } from "../../../core/screen/viewerHost";
 import { viewerBaseUrl } from "../../viewerBase";
 import { haptic } from "../../shell/haptics";
+import { currentTransport } from "../../session";
+import { screenUnopenedReport } from "../../../core/screen/screenUnopened";
 
 export interface RemoteModifier {
   key: ScreenModifier;
@@ -215,7 +217,7 @@ export class RemoteSession {
   }
 
   connect(): void {
-    this.disconnect();
+    this.disconnect("again");
     const attempt = ++this.attempt;
     this.openedAt = Date.now();
     this.socketMs = 0;
@@ -263,7 +265,7 @@ export class RemoteSession {
         streamStats: (stats) => attempt === this.attempt && this.stats.set(stats),
         closed: (reason, outdated) => {
           if (attempt !== this.attempt) return;
-          if (!outdated && this.options.onSocketClosed?.(reason)) this.disconnect();
+          if (!outdated && this.options.onSocketClosed?.(reason)) this.disconnect("socket", reason);
           else this.lose(reason);
         },
       },
@@ -293,9 +295,38 @@ export class RemoteSession {
 
   /** Ends the view and says why (`null`: no reason given, or the person chose to). */
   lose(reason: string | null): void {
-    this.disconnect();
+    this.disconnect("lost", reason);
     this.reason.set(reason);
     this.phase.set("lost");
+  }
+
+  /** This attempt's picture showed. */
+  get wentLive(): boolean {
+    return this.firstMs > 0;
+  }
+
+  /**
+   * A view that ends before its picture shows tells the computer how (`client_diagnostic` `screen_unopened`): the
+   * computer sees only its socket drop, and what the phone saw stays on the phone (11-30: a Dev app's view of an
+   * agent display dropped at once, twice, with nothing to say why).
+   */
+  private reportUnopened(connection: ScreenConnection, cause: string, reason: string | null): void {
+    if (this.firstMs || !this.openedAt) return;
+    const report = screenUnopenedReport({
+      cause,
+      reason,
+      ms: Date.now() - this.openedAt,
+      opened: connection.wasOpen,
+      ending: connection.ending,
+      viewerReady: this.viewerReady,
+      lifecycle: lifecycle(),
+      route: this.options.route?.path ?? (this.options.watch ? "watch" : "screen"),
+    });
+    try {
+      currentTransport()?.send(report);
+    } catch {
+      // A report that cannot go is not worth a failure of its own.
+    }
   }
 
   /**
@@ -304,10 +335,12 @@ export class RemoteSession {
    */
   leave(): void {
     this.connection?.control({ type: "away" });
-    this.disconnect();
+    this.disconnect("away");
   }
 
-  disconnect(): void {
+  /** Ends the view; `cause` says who ended it, for the report of a view that ends before its picture shows. */
+  disconnect(cause = "closed", reason: string | null = null): void {
+    if (this.connection) this.reportUnopened(this.connection, cause, reason);
     this.attempt++;
     this.stopDeadline?.();
     this.stopDeadline = null;

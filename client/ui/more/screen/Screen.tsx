@@ -99,7 +99,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
   const dropSession = () => {
     const current = untracked(session);
     if (current) {
-      current.disconnect();
+      current.disconnect("screen");
       session.set(null);
     }
     typing.set(false);
