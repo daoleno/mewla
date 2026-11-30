@@ -768,12 +768,14 @@ describe("Git review of a repository with worktrees (owner 11-30: a Worker works
     return { asked, options: { host: { params: { page: PAGE }, handlers: { "app.daemon": handler } } } };
   }
 
-  test("opens on the worktree the Session works in; the pill under the title names it with its changes; every read after it is that worktree's", async () => {
+  test("opens on the worktree the Session works in; the title names its folder; every read after it is that worktree's", async () => {
     const wt = worktrees();
     const app = await open(HARNESS, wt.options);
     await app.waitFor("id:git-row-changes:app.ts");
-    expect(app.texts()).toContain("repo");
-    expect(app.texts()).toContain("feature · 2");
+    // The title is the worktree's folder and its branch the one pill: no second control says the same.
+    expect(app.texts()).toContain("wt");
+    expect(app.texts().filter((t) => t === "feature")).toHaveLength(1);
+    expect(app.texts().some((t) => t.includes("feature · "))).toBe(false);
     expect(app.shows("id:git-row-changes:notes.md")).toBe(false);
     // The first read follows the Session: it names no worktree. What comes after is pinned to the one read.
     expect(wt.asked.find((r) => r.type === "git_diff_status")?.body).toEqual({ target_id: "w1", cwd: "/repo" });
@@ -781,16 +783,18 @@ describe("Git review of a repository with worktrees (owner 11-30: a Worker works
     expect(wt.asked.find((r) => r.type === "git_fetch")?.body).toMatchObject({ worktree: "/work/wt", repo_root: "/work/wt" });
   });
 
-  test("the switcher lists them by branch, the Session's first, each with its changes; choosing one makes Changes, staging and History its own", async () => {
+  test("the title is the switcher: it lists the worktrees by folder and branch, the Session's first, each with its changes; choosing one makes Changes, staging and History its own", async () => {
     const wt = worktrees();
     const app = await open(HARNESS, wt.options);
-    await app.waitFor("id:git-worktree");
-    app.onDialog((dialog) => (dialog.sheet ? "main · 1" : null));
-    await answering(app, () => app.press("id:git-worktree"), 1);
-    expect(app.dialogs().at(-1)!.buttons.slice(0, 3)).toEqual(["✓ feature · 2", "main · 1", "old"]);
+    await app.waitFor("id:display-title-menu");
+    app.onDialog((dialog) => (dialog.sheet ? "repo · main · 1" : null));
+    await answering(app, () => app.press("id:display-title-menu"), 1);
+    expect(app.dialogs().at(-1)!.buttons.slice(0, 3)).toEqual(["✓ wt · feature · 2", "repo · main · 1", "old"]);
     await app.waitFor("id:git-row-changes:notes.md");
     expect(app.shows("id:git-row-changes:app.ts")).toBe(false);
-    expect(app.texts()).toContain("main · 1");
+    // The main checkout is the repository's name.
+    expect(app.texts()).toContain("repo");
+    expect(app.shows("id:display-title-menu")).toBe(true);
     expect(wt.asked.filter((r) => r.type === "git_diff_status").at(-1)?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo" });
 
     // History is the chosen worktree's too: opened after the switch, and read again when it was open before.
@@ -809,13 +813,13 @@ describe("Git review of a repository with worktrees (owner 11-30: a Worker works
   test("History that was open is read again for the worktree chosen", async () => {
     const wt = worktrees();
     const app = await open(HARNESS, wt.options);
-    await app.waitFor("id:git-worktree");
+    await app.waitFor("id:display-title-menu");
     await app.press("text:History");
     await app.waitFor("text:Add the parser");
     const logs = () => wt.asked.filter((r) => r.type === "git_log");
     expect(logs().at(-1)?.body).toMatchObject({ worktree: "/work/wt" });
-    app.onDialog((dialog) => (dialog.sheet ? "main · 1" : null));
-    await answering(app, () => app.press("id:git-worktree"), 1);
+    app.onDialog((dialog) => (dialog.sheet ? "repo · main · 1" : null));
+    await answering(app, () => app.press("id:display-title-menu"), 1);
     await app.waitUntil(() => logs().length > 1);
     expect(logs().at(-1)?.body).toMatchObject({ worktree: "/repo", skip: 0 });
     expect(app.shows("text:Add the parser")).toBe(true);
@@ -824,9 +828,9 @@ describe("Git review of a repository with worktrees (owner 11-30: a Worker works
   test("a chosen worktree that is gone is the main checkout, and the page goes on from there", async () => {
     const wt = worktrees();
     const app = await open(HARNESS, wt.options);
-    await app.waitFor("id:git-worktree");
+    await app.waitFor("id:display-title-menu");
     app.onDialog((dialog) => (dialog.sheet ? "old" : null));
-    await answering(app, () => app.press("id:git-worktree"), 1);
+    await answering(app, () => app.press("id:display-title-menu"), 1);
     await app.waitFor("id:git-row-changes:notes.md");
     const statuses = () => wt.asked.filter((r) => r.type === "git_diff_status");
     expect(statuses().at(-1)?.body).toMatchObject({ worktree: "/work/old" });
@@ -838,10 +842,10 @@ describe("Git review of a repository with worktrees (owner 11-30: a Worker works
     expect(statuses().at(-1)?.body).toMatchObject({ worktree: "/repo" });
   });
 
-  test("a repository with one worktree has no switcher", async () => {
+  test("a repository with one worktree has no switcher and its title is not a button", async () => {
     const repo = repository([app_ts]);
     const app = await open(HARNESS, repo.options);
     await app.waitFor("id:git-row-changes:app.ts");
-    expect(app.shows("id:git-worktree")).toBe(false);
+    expect(app.shows("id:display-title-menu")).toBe(false);
   });
 });

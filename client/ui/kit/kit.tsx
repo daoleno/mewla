@@ -1,4 +1,4 @@
-import type { AccessibilityRole, JSX, ScrollRef } from "nsh";
+import type { AccessibilityRole, JSX, ScrollRef, ViewRef } from "nsh";
 import { announce, effect, platform, safeArea, Scroll, signal, Text, untracked, View } from "nsh";
 import { isAvailable as mobile } from "nsh/mobile";
 import { CAPSULE, capsulePageInset, capsuleRailPageInset } from "../../core/shell/capsule";
@@ -115,12 +115,21 @@ export function Caption(props: { text: string; plain?: boolean; center?: boolean
   );
 }
 
-/** A pattern page's top block (SPEC §15): an eyebrow (caption 13/600, soft) over the title at display 32/700. */
-export function DisplayTitle(props: { title: string; eyebrow?: string; testID?: string; titleTestID?: string }) {
+/**
+ * A pattern page's top block (SPEC §15): an eyebrow (caption 13/600, soft) over the title at display 32/700. With
+ * `onPress` the title is a button that opens a menu of its own alternatives (Git's worktrees), a chevron after it.
+ */
+export function DisplayTitle(props: { title: string; eyebrow?: string; testID?: string; titleTestID?: string; onPress?: () => void; pressLabel?: string; pressRef?: (node: ViewRef) => void }) {
+  const title = () => <Text testID={props.titleTestID} role="header" class="min-w-0 shrink text-display font-bold tracking-display" style={{ numberOfLines: 2 }}>{props.title}</Text>;
   return (
     <View testID={props.testID ?? "display-title"} class="gap-1 px-1 pb-2 pt-3">
       <If when={props.eyebrow}>{(eyebrowValue) => <Caption testID="display-eyebrow" text={eyebrowValue()} />}</If>
-      <Text testID={props.titleTestID} role="header" class="text-display font-bold tracking-display" style={{ numberOfLines: 2 }}>{props.title}</Text>
+      <If when={props.onPress} else={title()}>{(onPress) => (
+        <Button ref={props.pressRef} testID="display-title-menu" accessibilityLabel={props.pressLabel ?? props.title} onPress={onPress()} hitSlop={4} class="flex-row items-center gap-2 self-start active:opacity-70">
+          {title()}
+          <Icon name="chevron-down" size={22} tone="soft" />
+        </Button>
+      )}</If>
     </View>
   );
 }

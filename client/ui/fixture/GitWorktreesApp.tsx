@@ -1,5 +1,5 @@
 // A Session whose Worker works in a linked worktree (client/scripts/shots/git-worktrees.js, with --entry): its Git
-// page reads that worktree, not the shared checkout it was launched in, and a pill under the repository's title lists
+// page reads that worktree, not the shared checkout it was launched in, and the repository title, with a chevron, lists
 // the repository's worktrees by branch with their changes (owner 11-30). Invented names and counts.
 // Never bundled: App.tsx is the app's entry and does not import this.
 import "./seed";
