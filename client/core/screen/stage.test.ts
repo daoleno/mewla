@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentDisplay } from "./screen";
-import { echoLine, echoNextChange, fitMessage, hostLabel, parseReflow, pickStageAgent, pushEcho, shouldFit, stageAgents, stageName } from "./stage";
+import { echoLine, echoNextChange, fitMessage, hostLabel, parseReflow, pickStageAgent, pushEcho, shapeTurned, shouldFit, stageAgents, stageName } from "./stage";
 
 const display = (id: string, more: Partial<AgentDisplay> = {}): AgentDisplay => ({ id, width: 1280, height: 800, control: "agent", apps: 0, browser: 1, ...more });
 
@@ -36,6 +36,16 @@ describe("laying the page out for the phone", () => {
     expect(shouldFit({ ...phone, height: 500 }, phone)).toBe(true);
   });
 
+  test("a phone turned on its side lays the page out again, though the stage leaves it only about 236 points (11-30)", () => {
+    const side = { width: 915, height: 236, dpr: 2.625 };
+    expect(shouldFit(phone, side)).toBe(true);
+    expect(shouldFit(null, side)).toBe(true);
+    // and turned back
+    expect(shouldFit(side, phone)).toBe(true);
+    // the keyboard on its side leaves less than a page
+    expect(shouldFit(null, { ...side, height: 120 })).toBe(false);
+  });
+
   test("the keyboard coming up never lays it out again", () => {
     expect(shouldFit(phone, { ...phone, height: 430 })).toBe(false);
     expect(shouldFit(phone, phone)).toBe(false);
@@ -44,6 +54,17 @@ describe("laying the page out for the phone", () => {
   test("a view too small for a page (a float) is never laid out for", () => {
     expect(shouldFit(null, { width: 168, height: 300, dpr: 3 })).toBe(false);
     expect(shouldFit(null, { width: 412, height: 760, dpr: 0 })).toBe(false);
+  });
+
+  test("a computer's own screen is asked again only when the phone turned between taller and wider", () => {
+    expect(shapeTurned({ width: 412, height: 760 }, { width: 915, height: 411 })).toBe(true);
+    expect(shapeTurned({ width: 915, height: 411 }, { width: 412, height: 760 })).toBe(true);
+    // the keyboard, a status bar: the same side up
+    expect(shapeTurned({ width: 412, height: 760 }, { width: 412, height: 430 })).toBe(false);
+    expect(shapeTurned({ width: 915, height: 279 }, { width: 915, height: 411 })).toBe(false);
+    // no shape asked for (an agent's display, watching, a desktop): never
+    expect(shapeTurned(null, { width: 915, height: 411 })).toBe(false);
+    expect(shapeTurned({ width: 412, height: 760 }, null)).toBe(false);
   });
 
   test("the fit message is whole points", () => {

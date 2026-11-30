@@ -10,7 +10,7 @@ import { parseScreenViewerMessage, type ScreenHostMessage, type ScreenKey, type 
 import type { ScreenStreamStats } from "../../../core/screen/screenStream";
 import { keyboardLift } from "../../../core/shell/belowStack";
 import { belowSections } from "../../shell/below";
-import { echoLine, echoNextChange, fitMessage, NO_REFLOW, pushEcho, shouldFit, type EchoEntry, type StageReflow, type StageSize } from "../../../core/screen/stage";
+import { echoLine, echoNextChange, fitMessage, NO_REFLOW, pushEcho, shapeTurned, shouldFit, type EchoEntry, type StageReflow, type StageSize } from "../../../core/screen/stage";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { SCREEN_VIEWER_SOURCE } from "./viewerSource";
 import { screenWebViewScrolls } from "../../../core/screen/viewerHost";
@@ -116,6 +116,8 @@ export class RemoteSession {
   readonly reflow = signal<StageReflow>(NO_REFLOW, { equals: (a, b) => a.on === b.on && a.host === b.host });
   /** The view's size as the viewer measured it. */
   readonly viewSize = signal<StageSize | null>(null);
+  /** The shape the computer was asked to lay its own screen out in when this view opened. */
+  private shaped: { width: number; height: number } | null = null;
   /** The size the window was last laid out for, while held. */
   private fitted: StageSize | null = null;
   private connection: ScreenConnection | null = null;
@@ -242,6 +244,8 @@ export class RemoteSession {
         },
       });
     }
+    const shaped = this.options.shape?.() ?? null;
+    this.shaped = shaped;
     const connection = new ScreenConnection(
       this.server,
       {
@@ -273,13 +277,22 @@ export class RemoteSession {
       this.options.worker,
       this.options.route,
       needsSoftKeyboard(),
-      this.options.shape?.() ?? null,
+      shaped,
     );
     this.connection = connection;
     // Signing or opening the socket failed: say why now, not after the deadline.
     connection.connect().catch((error: unknown) => {
       if (attempt === this.attempt) this.lose(error instanceof Error && error.message ? error.message : String(error));
     });
+  }
+
+  /**
+   * The phone turned: a computer's own screen laid out in the view's shape when the view opened is asked again, in the
+   * new shape (the desktop is made once per view, so a turn is a new view; an agent's display is laid out by `fit`).
+   */
+  reshape(): void {
+    if (!this.connection || !shapeTurned(this.shaped, this.options.shape?.() ?? null)) return;
+    this.connect();
   }
 
   /** The web view could not show the viewer page (not granted, no web views, a load error). */

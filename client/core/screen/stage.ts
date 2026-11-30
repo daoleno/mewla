@@ -55,8 +55,13 @@ export interface StageSize {
   dpr: number;
 }
 
-/** The smallest view a page is laid out for; smaller (a float, a split) keeps the window as it is. */
-export const MIN_FIT = 240;
+/**
+ * The smallest view a page is laid out for; smaller (a float, a split) keeps the window as it is. A phone turned on
+ * its side leaves the stage a page of about 915 x 236 points, so the height may be short: what is too short is only
+ * what the keyboard leaves (11-30: 236 was under the old 240 for both and the page stayed portrait-shaped).
+ */
+export const MIN_FIT_WIDTH = 240;
+export const MIN_FIT_HEIGHT = 160;
 
 /**
  * Whether a held display should be laid out (again) for the view: the first time, when the width changes
@@ -64,11 +69,21 @@ export const MIN_FIT = 240;
  * keyboard coming up: the page keeps its layout and the view pans to the field instead.
  */
 export function shouldFit(last: StageSize | null, next: StageSize): boolean {
-  if (next.width < MIN_FIT || next.height < MIN_FIT || !(next.dpr > 0)) return false;
+  if (next.width < MIN_FIT_WIDTH || next.height < MIN_FIT_HEIGHT || !(next.dpr > 0)) return false;
   if (!last) return true;
   if (Math.abs(next.width - last.width) >= 1) return true;
   if (Math.abs(next.dpr - last.dpr) > 0.01) return true;
   return next.height - last.height >= 1;
+}
+
+/**
+ * Whether the phone turned between two shapes it asked its computer's own screen for (a Mac lays itself out in the
+ * view's shape when the view opens): one is taller than wide and the other is not. A smaller change (a status bar,
+ * the keyboard) keeps the desktop as it is.
+ */
+export function shapeTurned(was: { width: number; height: number } | null, now: { width: number; height: number } | null): boolean {
+  if (!was || !now) return false;
+  return was.width > was.height !== now.width > now.height;
 }
 
 /** The fit message for a view, whole points. */

@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, platform, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
+import { cleanup, computed, effect, platform, Scroll, signal, Text, untracked, View, windowSize, type JSX } from "nsh";
 import { Button, Menu, MenuItem } from "nsh/base";
 import { displayIssue, inputIssue, type DisplayIssue } from "../../../core/screen/displayIssue";
 import { displayRoute } from "../../../core/screen/displayRoute";
@@ -14,6 +14,17 @@ import { GuardedSheet as Sheet } from "../../shell/AppSheet";
 import { bottomBarInset } from "../../shell/below";
 import { wide } from "../../shell/layout";
 import { canShowFullSize, modifiersFor, needsSoftKeyboard, RemoteSession, RemoteView } from "./RemoteView";
+
+/**
+ * Take over and Stop sit in the header, not in a bar under the picture, on a wide window, a desktop and a phone turned on
+ * its side: there the bar and the header leave the picture 236 of 411 points, and the page laid out for it a thin strip
+ * (11-30). A phone upright keeps the bar at the thumb.
+ */
+const sideways = computed(() => {
+  const size = windowSize();
+  return size.width > size.height;
+});
+const roomy = () => wide() || platform.desktop || sideways();
 
 /** How often the stage reads the computer's displays again, so an agent that starts or ends shows up. */
 const REFRESH_MS = 4_000;
@@ -322,7 +333,6 @@ export function TakeOverButton(props: { holding: boolean; disabled?: boolean; co
 /** The stage bar's end: the page's host, the keyboard, on a wide window the switch, and ⋯. */
 export function StageBarEnd(props: { stage: Stage; platform?: string; menuItems?: JSX.Element; hasMenuItems?: () => boolean; ownScreen?: { title: string; open: () => void } }) {
   const stage = props.stage;
-  const roomy = () => wide() || platform.desktop;
   return (
     <View class="min-w-0 flex-row items-center gap-1">
       <If when={stage.host()}>{(host) => <DomainChip host={host()} />}</If>
@@ -387,7 +397,6 @@ export function StageBody(props: { stage: Stage; platform?: string; serverName: 
 
 function StagePicture(props: { stage: Stage; platform?: string; serverName: string; ownScreen?: { title: string; open: () => void }; notice: () => JSX.Element }) {
   const stage = props.stage;
-  const roomy = () => wide() || platform.desktop;
   return (
     <View class="flex-1">
       {props.notice()}

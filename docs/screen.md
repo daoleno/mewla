@@ -129,6 +129,14 @@ for it are fitted. When the view ends, or Mewla stops, the Mac's displays and
 every window go back as they were. Wide view and the browser keep the Mac's
 screen as it is.
 
+Turn the phone on its side and the picture follows. An agent's browser window
+you hold is laid out again for the wider view, in the same pixels at most as a
+tall one, and laid out tall again when you turn back, without leaving the view.
+A Mac's own screen is a new view in the new shape: the Mac lays its desktop out
+wide for the sideways phone, and tall again when you turn back. Sideways, Take over
+and Give back stand in the header, not in a bar under the picture, so the
+picture gets that room too.
+
 While Screen connects, the view is black with a spinner; the picture appears
 whole as soon as the first one arrives.
 

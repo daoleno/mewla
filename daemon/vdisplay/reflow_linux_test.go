@@ -30,6 +30,11 @@ func TestReflowSize(t *testing.T) {
 		{1600, 900, 1, 1280, 900, 1, true},
 		// A phone that says 1x: zoomed to the narrowest window Chrome makes.
 		{412, 760, 1, 500, 922, 500.0 / 412, true},
+		// A phone on its side: the stage leaves about 915x236 points, the whole monitor's width at 1.4x.
+		{915, 236, 2.625, 1280, 330, 1280.0 / 915, true},
+		{800, 300, 3.5, 1280, 480, 1.6, true},
+		// Too short even so (the keyboard up in landscape).
+		{915, 120, 2.625, 0, 0, 0, false},
 		{200, 800, 2, 0, 0, 0, false},
 		{412, 870, 0, 0, 0, 0, false},
 	} {

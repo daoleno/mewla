@@ -465,12 +465,23 @@ describe("Screen: the live viewer", () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
     await goLive(app);
     expect(app.shows("id:screen-rail")).toBe(false);
+    const shapeOf = (url: string) => new URL(url).searchParams.get("shape");
+    const first = shapeOf((opened(app)[0].data as { url: string }).url);
+    expect(first).toBe("390x712");
+    // Turned: the computer lays its own screen out in the new shape, which is a new view (a desktop is made once per view).
     await app.setViewport(844, 390);
+    await app.waitUntil(() => opened(app).length === 2);
+    expect(shapeOf((opened(app)[1].data as { url: string }).url)).toBe("844x390");
+    await goLive(app);
     await app.waitFor("id:screen-rail");
     expect(app.shows("id:screen-rail-options")).toBe(true);
+    // The keyboard in the same orientation never asks again.
+    await app.setViewport(844, 200);
+    await app.wait(150);
+    expect(opened(app)).toHaveLength(2);
     await app.setViewport(390, 844);
-    await app.waitUntil(() => !app.shows("id:screen-rail"));
-    expect(opened(app)).toHaveLength(1);
+    await app.waitUntil(() => opened(app).length === 3);
+    expect(shapeOf((opened(app)[2].data as { url: string }).url)).toBe("390x712");
   });
 
   test("the menu disconnects while live and reconnects after", async () => {
@@ -585,11 +596,25 @@ describe("Screen: Linux agent displays", () => {
     await app.host.send("app.viewer", { type: "size", width: 412, height: 430, dpr: 2.625 });
     await app.wait(100);
     expect(sent(app).filter((m) => (m as { type?: string }).type === "fit")).toHaveLength(1);
-    // Turned sideways: laid out again.
-    await app.host.send("app.viewer", { type: "size", width: 760, height: 412, dpr: 2.625 });
+    // Turned sideways: laid out again, though the stage leaves a page only about 236 points high (11-30).
+    await app.host.send("app.viewer", { type: "size", width: 915, height: 236, dpr: 2.625 });
     await app.waitUntil(() => sent(app).filter((m) => (m as { type?: string }).type === "fit").length === 2);
     await app.press("label:Give back");
     await app.waitUntil(() => !app.shows("id:stage-domain"));
+  });
+
+  test("a phone on its side keeps Take over in the header and gives the picture the bar's room; upright it keeps the bar", async () => {
+    const network = { [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1", { browser: 1, apps: 0 })], available: true, video: "webrtc" }) };
+    const side = await open(HARNESS, options(network, { platform: "android", width: 915, height: 411 }));
+    await side.waitUntil(() => opened(side, DISPLAY_VIEWER).length === 1);
+    await side.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+    await side.waitFor("id:stage-take-over-bar");
+    expect(side.shows("id:stage-bar")).toBe(false);
+    const upright = await open(HARNESS, options(network, { platform: "android", width: 412, height: 760 }));
+    await upright.waitUntil(() => opened(upright, DISPLAY_VIEWER).length === 1);
+    await upright.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+    await upright.waitFor("id:stage-bar");
+    expect(upright.shows("id:stage-take-over-bar")).toBe(false);
   });
 
   test("leaving the page closes the display, which lets a held agent go on; only the agent shown streams", async () => {

@@ -15,6 +15,10 @@ const (
 	maxReflowHeight = 2400
 	// reflowChrome is room left above the page for the window's own tabs and toolbar.
 	reflowChrome = 160
+	// minReflowViewWidth and minReflowViewHeight are the smallest view, in points, a page is laid out for (the client's
+	// MIN_FIT_WIDTH and MIN_FIT_HEIGHT): a phone on its side leaves the stage about 915x236.
+	minReflowViewWidth  = 240
+	minReflowViewHeight = 160
 	// minReflowWidth is the narrowest window Chrome makes: a phone's page is zoomed to at least this wide.
 	minReflowWidth = 500
 	// maxReflowPixels is the most pixels a reflowed page is drawn in: a monitor's. The agent's Chrome
@@ -29,7 +33,7 @@ const (
 // pixels, less where it does not. The size is even, as the video needs. ok is
 // false for a screen too small to lay a page out on.
 func reflowSize(width, height int, dpr float64) (w, h int, zoom float64, ok bool) {
-	if width < 240 || height < 240 || dpr <= 0 || math.IsNaN(dpr) || math.IsInf(dpr, 0) {
+	if width < minReflowViewWidth || height < minReflowViewHeight || dpr <= 0 || math.IsNaN(dpr) || math.IsInf(dpr, 0) {
 		return 0, 0, 0, false
 	}
 	zoom = math.Min(dpr, 4)
