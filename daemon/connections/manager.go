@@ -682,6 +682,10 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 		_ = json.Unmarshal(before, r)
 		return Response{}, err
 	}
+	if r.Account.Integration == "mail" && (q.Action == "disable" || q.Action == "disconnect") && m.mail != nil {
+		// Off means off: nothing keeps arriving for a feature the person switched off.
+		m.mail.TurnedOff()
+	}
 	if q.Action == "disconnect" {
 		if r.OAuth != nil {
 			if err := m.revokeOAuth(ctx, r); err != nil {

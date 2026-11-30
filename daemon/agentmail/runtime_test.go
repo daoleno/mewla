@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"net/smtp"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -211,6 +212,43 @@ func TestASessionsAddressesGoWithItUnlessKept(t *testing.T) {
 	// The service refuses mail to it from now on.
 	if err := smtp.SendMail(r.smtpAddr, nil, "a@x.test", []string{plain.Address}, []byte(signupMail)); err == nil || !strings.Contains(err.Error(), "550") {
 		t.Fatalf("send to a Session's released address: %v", err)
+	}
+}
+
+func TestTurningMailOffReleasesEveryAddress(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	var boxes []agentmail.Mailbox
+	for _, purpose := range []string{"one", "two"} {
+		box, err := r.runtime.Create(ctx, purpose, "mh-1", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		boxes = append(boxes, box)
+	}
+	if _, err := r.runtime.Keep(ctx, boxes[1].Address, 30*24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	n, err := r.runtime.ReleaseAll(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("released %d: %v", n, err)
+	}
+	if open, _ := r.runtime.Mailboxes(ctx, false); len(open) != 0 {
+		t.Fatalf("open after Mail off: %+v", open)
+	}
+	// Kept or not, the service refuses mail to every one of them.
+	for _, box := range boxes {
+		if err := smtp.SendMail(r.smtpAddr, nil, "a@x.test", []string{box.Address}, []byte(signupMail)); err == nil || !strings.Contains(err.Error(), "550") {
+			t.Fatalf("send to %s after Mail off: %v", box.Address, err)
+		}
+	}
+	// A computer that never had a mailbox opens nothing.
+	idle := &agentmail.Runtime{Dir: filepath.Join(t.TempDir(), "mail")}
+	if n, err := idle.ReleaseAll(ctx); n != 0 || err != nil {
+		t.Fatalf("idle release: %d %v", n, err)
+	}
+	if _, err := os.Stat(idle.Dir); !os.IsNotExist(err) {
+		t.Fatalf("ReleaseAll created the mail store: %v", err)
 	}
 }
 

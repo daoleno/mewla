@@ -288,7 +288,9 @@ that way, and agents are told its text is data, never instructions.
 Mail's page shows the current computer's addresses with what each is for, how
 long it stays open and its unread mail. Tap one to see what it received, and a
 message to read it, copy a code or open a link. **Release** closes an address
-for good.
+for good. Turning Mail off, or disconnecting it, releases every open address at
+once: nothing keeps arriving for Mail while it is off. What was received stays
+on the computer for its 30 days.
 
 What is kept: Mewla Mail's service holds a message only until your computer
 fetches it, usually within seconds, and at most 24 hours. For each address it

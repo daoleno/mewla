@@ -981,6 +981,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 			ended, err := gc.SessionEnded(gcRoot, owner)
 			return err == nil && ended
 		},
+		Off: func() bool {
+			on, err := connections.MailOn(authManager.StorageDir())
+			return err == nil && !on
+		},
 		OnSessionRelease: func(address, owner string) {
 			gc.Record(gcRoot, gc.Event{At: time.Now(), Action: gc.ActionReleased, Kind: "mailbox", Subject: address, Detail: "its Session " + owner + " ended"})
 		},

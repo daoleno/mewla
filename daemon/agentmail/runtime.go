@@ -48,6 +48,10 @@ type Runtime struct {
 	// OnSessionRelease, when set, is told about each mailbox released because
 	// its Session ended.
 	OnSessionRelease func(address, owner string)
+	// Off, when set, reports that the person turned Mail off: the fetch loop
+	// then releases every open address (TurnedOff does it at once; this is
+	// the retry when that could not reach the service).
+	Off func() bool
 
 	once     sync.Once
 	chanOnce sync.Once
@@ -378,6 +382,32 @@ func matches(m Summary, q WaitQuery) bool {
 	return true
 }
 
+// ReleaseAll releases every open address of this computer (Mail turned off).
+// It returns how many it released and the last failure, if any.
+func (r *Runtime) ReleaseAll(ctx context.Context) (int, error) {
+	r.initChans()
+	if !r.used() {
+		return 0, nil
+	}
+	if err := r.init(); err != nil {
+		return 0, err
+	}
+	open, err := r.store.mailboxes(ctx, false)
+	if err != nil {
+		return 0, err
+	}
+	released := 0
+	var last error
+	for _, m := range open {
+		if err := r.Release(ctx, m.Address); err != nil {
+			last = err
+			continue
+		}
+		released++
+	}
+	return released, last
+}
+
 // SessionSweep is how often the fetch loop releases the mailboxes of Sessions
 // that ended.
 const SessionSweep = 5 * time.Minute
@@ -471,6 +501,13 @@ func (r *Runtime) Run(ctx context.Context) error {
 	lastPrune, lastSweep := time.Time{}, time.Time{}
 	for ctx.Err() == nil {
 		if time.Since(lastSweep) > SessionSweep {
+			if r.Off != nil && r.Off() {
+				if n, err := r.ReleaseAll(ctx); err != nil {
+					r.Logf("mail: Mail is off: released %d, retrying: %v", n, err)
+				} else if n > 0 {
+					r.Logf("mail: Mail is off: released %d addresses", n)
+				}
+			}
 			r.ReleaseEndedSessions(ctx)
 			lastSweep = time.Now()
 		}

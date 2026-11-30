@@ -20,6 +20,9 @@ type MailBackend interface {
 	SignedIn() bool
 	// Invoke runs one Mail tool with its arguments and returns its JSON result.
 	Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error)
+	// TurnedOff is told that the person turned Mail off (or disconnected it):
+	// every open address is released at once. It must not block.
+	TurnedOff()
 }
 
 // ErrMailSignIn means Mail was turned on on a computer not signed in to a

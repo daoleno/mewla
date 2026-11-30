@@ -11,11 +11,14 @@ import (
 
 type fakeMail struct {
 	signedIn bool
+	off      int
 	calls    []string
 	block    chan struct{}
 }
 
 func (f *fakeMail) SignedIn() bool { return f.signedIn }
+
+func (f *fakeMail) TurnedOff() { f.off++ }
 
 func (f *fakeMail) Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error) {
 	f.calls = append(f.calls, tool)
@@ -118,5 +121,27 @@ func TestAnOlderAppsConnectTurnsMailOn(t *testing.T) {
 	}
 	if on, err := MailOn(dir); err != nil || !on {
 		t.Fatalf("MailOn after connect_start: %v %v", on, err)
+	}
+}
+
+func TestTurningMailOffTellsTheRuntime(t *testing.T) {
+	m, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &fakeMail{signedIn: true}
+	m.SetMail(backend)
+	added := mustHandle(t, m, Request{Action: "add", Input: &Input{Integration: "mail"}})
+	mustHandle(t, m, Request{Action: "disable", ID: added.Account.ID})
+	if backend.off != 1 {
+		t.Fatalf("off after disable: %d", backend.off)
+	}
+	mustHandle(t, m, Request{Action: "enable", ID: added.Account.ID})
+	if backend.off != 1 {
+		t.Fatalf("turning on told the runtime it was off: %d", backend.off)
+	}
+	mustHandle(t, m, Request{Action: "disconnect", ID: added.Account.ID})
+	if backend.off != 2 {
+		t.Fatalf("off after disconnect: %d", backend.off)
 	}
 }

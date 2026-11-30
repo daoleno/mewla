@@ -18,6 +18,19 @@ type Backend struct {
 }
 
 // SignedIn reports whether this computer is signed in to a Mewla account.
+// TurnedOff releases every open address in the background: Mail was turned off.
+func (b Backend) TurnedOff() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if n, err := b.Runtime.ReleaseAll(ctx); err != nil {
+			b.Runtime.Logf("mail: turned off: released %d, the rest when the fetch loop tries again: %v", n, err)
+		} else if n > 0 {
+			b.Runtime.Logf("mail: turned off: released %d addresses", n)
+		}
+	}()
+}
+
 func (b Backend) SignedIn() bool {
 	_, ok, err := remote.LoadAccount(b.StateDir)
 	return err == nil && ok

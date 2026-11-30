@@ -350,7 +350,7 @@ the service forgets its account and computer; only the bare address stays, so
 it is never given out twice. Deleting your Mewla account does not reach the
 mail service: its open addresses close by their dates (90 days at most) and are
 forgotten 30 days later. An address goes with the Session that made it unless
-an agent kept it. It keeps a per-address
+an agent kept it, and turning Mail off releases every open address at once. It keeps a per-address
 daily count for limits. Its logs carry the sending server's IP, the addresses
 and the size, never a subject or text. It accepts mail only for open addresses,
 never relays, and sends nothing.
