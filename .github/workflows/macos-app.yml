@@ -566,7 +566,7 @@ jobs:
   # restarted onto it (`mewla restart -if-older`). The identity, the paired device and Sessions' daemon stay one.
   # The release's key and source are the real ones; here a throwaway key and a loopback URL stand in for them.
   update:
-    name: Mewla updates itself, and its daemon with it, and puts back one that does not start
+    name: Mewla 0.4.38 takes the fix once, then updates itself and puts back one that does not start
     if: ${{ !inputs.takeover_run }}
     runs-on: macos-26
     timeout-minutes: 75
@@ -596,50 +596,40 @@ jobs:
             client/macos/target
           key: macos-app-v1-${{ hashFiles('client/macos/Cargo.toml', 'client/macos/Cargo.lock') }}
           restore-keys: macos-app-v1-
-      - name: Two versions of the app, a signed manifest for the newer
+      - name: Mewla 0.4.38 as people have it, the fixed version, the next one, and a broken one after it
         env:
           MEWLA_BUILD_TMPDIR: ${{ runner.temp }}/mewla-build
         run: |
           set -euo pipefail
           export MEWLA_GHOSTTY_DESKTOP_CACHE="$HOME/.cache/mewla/ghostty-release/darwin_arm64"
-          old=$(python3 scripts/lib/release_identity.py version)
-          new=$(python3 -I -c 'import sys; a,b,c=sys.argv[1].split("."); print(f"{a}.{b}.{int(c)+1}")' "$old")
-          echo "old=$old" >> "$GITHUB_ENV"; echo "new=$new" >> "$GITHUB_ENV"
-          # The daemon is built at each version: the older app's daemon is the one the update leaves running.
-          MEWLA_VERSION=$old ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon-old" --targets darwin-arm64 --web-ui build
+          # old: the released source most Macs run (its LaunchAgent sets MEWLA_NO_AUTOUPDATE=1, its daemon never updates
+          # the app); new: this branch, which old's own updater takes; next: this branch again, which must arrive with
+          # nobody touching the Mac; broken: signed and whole, but its daemon cannot serve.
+          base=v0.4.38; old=0.4.38
+          new=$(python3 -I -c 'import sys; a,b,c=sys.argv[1].split("."); print(f"{a}.{b}.{int(c)+1}")' "$(python3 scripts/lib/release_identity.py version)")
+          next=$(python3 -I -c 'import sys; a,b,c=sys.argv[1].split("."); print(f"{a}.{b}.{int(c)+1}")' "$new")
+          broken=$(python3 -I -c 'import sys; a,b,c=sys.argv[1].split("."); print(f"{a}.{b}.{int(c)+1}")' "$next")
+          printf 'old=%s\nnew=%s\nnext=%s\nbroken=%s\n' "$old" "$new" "$next" "$broken" | tee -a "$GITHUB_ENV"
+          git fetch --no-tags --depth=1 origin "+refs/tags/$base:refs/tags/$base"
+          git worktree add --detach "$RUNNER_TEMP/base" "$base"
           MEWLA_VERSION=$new ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon-new" --targets darwin-arm64 --web-ui build
-          "$RUNNER_TEMP/daemon-old/mewla-darwin-arm64" --version; "$RUNNER_TEMP/daemon-new/mewla-darwin-arm64" --version
-          # A throwaway key; the manifest is signed with it, and the app that checks trusts only its public half.
+          MEWLA_VERSION=$next ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon-next" --targets darwin-arm64 --web-ui prebuilt
+          # The old daemon from its own source, with this checkout's web page (the page is not what is proven).
+          mkdir -p "$RUNNER_TEMP/base/daemon/webui/dist"; cp -R daemon/webui/dist/. "$RUNNER_TEMP/base/daemon/webui/dist/"
+          (cd "$RUNNER_TEMP/base" && MEWLA_VERSION=$old ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon-old" --targets darwin-arm64 --web-ui prebuilt)
+          for v in old new next; do "$RUNNER_TEMP/daemon-$v/mewla-darwin-arm64" --version; done
+          # A throwaway key; the manifests are signed with it, and the apps that check trust only its public half.
           mkdir -p "$RUNNER_TEMP/proof-key"; chmod 700 "$RUNNER_TEMP/proof-key"
           "$HOME/.nsh/bin/nsh" keygen "$RUNNER_TEMP/proof-key/update" >/dev/null
           pub=$(cat "$RUNNER_TEMP/proof-key/update.pub")
           url=http://127.0.0.1:8765/latest.json
-          client/macos/package.sh --daemon "$RUNNER_TEMP/daemon-old/mewla-darwin-arm64" --out "$RUNNER_TEMP/old" --updater-url "$url" --updater-key "$pub"
+          # The old host and its app from the old source; the Rust build shares this checkout's target directory.
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/client/macos/target" "$RUNNER_TEMP/base/client/macos/package.sh" --daemon "$RUNNER_TEMP/daemon-old/mewla-darwin-arm64" --out "$RUNNER_TEMP/old" --updater-url "$url" --updater-key "$pub"
+          grep -q MEWLA_NO_AUTOUPDATE "$RUNNER_TEMP/old/Mewla.app/Contents/Library/LaunchAgents/com.daoleno.mewla.daemon.plist"
           client/macos/package.sh --daemon "$RUNNER_TEMP/daemon-new/mewla-darwin-arm64" --out "$RUNNER_TEMP/new" --version "$new" --updater-url "$url" --updater-key "$pub"
-          # The old app's LaunchAgents as Mewla for Mac 0.4.39 and earlier shipped them, with MEWLA_NO_AUTOUPDATE=1 for the
-          # app's own daemon: launchd keeps that job until the next login, and its daemon must update all the same.
-          for plist in "$RUNNER_TEMP"/old/Mewla.app/Contents/Library/LaunchAgents/*.plist; do
-            plutil -insert EnvironmentVariables -json '{"MEWLA_NO_AUTOUPDATE":"1"}' "$plist"
-            plutil -lint "$plist"
-          done
-          codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$RUNNER_TEMP/old/Mewla.app"
-          codesign --verify --deep --strict "$RUNNER_TEMP/old/Mewla.app"
-          rm -f "$RUNNER_TEMP/old/Mewla-$old-macos-aarch64.zip"
-          (cd "$RUNNER_TEMP/old" && ditto -c -k --keepParent Mewla.app "Mewla-$old-macos-aarch64.zip")
-          # What `nsh update-manifest` reads the id and version from; the archive is the new app's zip.
-          mkdir -p "$RUNNER_TEMP/entry" "$RUNNER_TEMP/serve"
-          python3 -I -c 'import json,sys; json.dump({"id":"com.daoleno.mewla","version":sys.argv[1],"updater":{"url":sys.argv[2],"publicKey":sys.argv[3]}}, open(sys.argv[4],"w"))' "$new" "$url" "$pub" "$RUNNER_TEMP/entry/nsh.json"
-          # NSH 0.7 wants the entry's module beside its nsh.json; a stub stands for the app's.
-          echo 'export default function App() { return null; }' > "$RUNNER_TEMP/entry/App.tsx"
-          cp "$RUNNER_TEMP/new/Mewla-$new-macos-aarch64.zip" "$RUNNER_TEMP/serve/"
-          "$HOME/.nsh/bin/nsh" update-manifest --entry "$RUNNER_TEMP/entry" --key "$RUNNER_TEMP/proof-key/update.secret" --out "$RUNNER_TEMP/serve" "$RUNNER_TEMP/serve/Mewla-$new-macos-aarch64.zip"
-          cat "$RUNNER_TEMP/serve/latest.json"
-          # A newer one still, signed and whole, whose daemon cannot serve: it says its version and exits. Published
-          # later, its update must be put back by itself.
-          broken=$(python3 -I -c 'import sys; a,b,c=sys.argv[1].split("."); print(f"{a}.{b}.{int(c)+1}")' "$new")
-          echo "broken=$broken" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/broken" "$RUNNER_TEMP/serve2" "$RUNNER_TEMP/entry2"
-          ditto "$RUNNER_TEMP/new/Mewla.app" "$RUNNER_TEMP/broken/Mewla.app"
+          client/macos/package.sh --daemon "$RUNNER_TEMP/daemon-next/mewla-darwin-arm64" --out "$RUNNER_TEMP/next" --version "$next" --updater-url "$url" --updater-key "$pub"
+          mkdir -p "$RUNNER_TEMP/broken"
+          ditto "$RUNNER_TEMP/next/Mewla.app" "$RUNNER_TEMP/broken/Mewla.app"
           app="$RUNNER_TEMP/broken/Mewla.app"
           printf '#!/bin/sh\n[ "$1" = version ] && { echo %s; exit 0; }\necho "broken on purpose: cannot serve" >&2\nexit 3\n' "'{\"version\":\"$broken\"}'" > "$app/Contents/Helpers/mewla"
           chmod 755 "$app/Contents/Helpers/mewla"
@@ -647,22 +637,30 @@ jobs:
           python3 -I -c 'import json,sys; p=sys.argv[1]; c=json.load(open(p)); c["version"]=sys.argv[2]; json.dump(c, open(p,"w"))' "$app/Contents/Resources/nsh/assets/nsh-updater.json" "$broken"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $broken" "$app/Contents/Info.plist"
           codesign --force --sign - --identifier com.daoleno.mewla.daemon "$app/Contents/Helpers/mewla"
-          codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$app"
+          codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
-          (cd "$RUNNER_TEMP/broken" && ditto -c -k --keepParent Mewla.app "$RUNNER_TEMP/serve2/Mewla-$broken-macos-aarch64.zip")
-          python3 -I -c 'import json,sys; json.dump({"id":"com.daoleno.mewla","version":sys.argv[1],"updater":{"url":sys.argv[2],"publicKey":sys.argv[3]}}, open(sys.argv[4],"w"))' "$broken" "$url" "$pub" "$RUNNER_TEMP/entry2/nsh.json"
-          cp "$RUNNER_TEMP/entry/App.tsx" "$RUNNER_TEMP/entry2/"
-          "$HOME/.nsh/bin/nsh" update-manifest --entry "$RUNNER_TEMP/entry2" --key "$RUNNER_TEMP/proof-key/update.secret" --out "$RUNNER_TEMP/serve2" "$RUNNER_TEMP/serve2/Mewla-$broken-macos-aarch64.zip"
+          (cd "$RUNNER_TEMP/broken" && ditto -c -k --keepParent Mewla.app "Mewla-$broken-macos-aarch64.zip")
+          # One served folder per release, each with its signed manifest; the server serves "serve", which each step fills.
+          echo 'export default function App() { return null; }' > "$RUNNER_TEMP/App.tsx"
+          for v in new next broken; do
+            ver=${!v}
+            mkdir -p "$RUNNER_TEMP/entry-$v" "$RUNNER_TEMP/serve-$v"
+            python3 -I -c 'import json,sys; json.dump({"id":"com.daoleno.mewla","version":sys.argv[1],"updater":{"url":sys.argv[2],"publicKey":sys.argv[3]}}, open(sys.argv[4],"w"))' "$ver" "$url" "$pub" "$RUNNER_TEMP/entry-$v/nsh.json"
+            cp "$RUNNER_TEMP/App.tsx" "$RUNNER_TEMP/entry-$v/"
+            cp "$RUNNER_TEMP/$v/Mewla-$ver-macos-aarch64.zip" "$RUNNER_TEMP/serve-$v/"
+            "$HOME/.nsh/bin/nsh" update-manifest --entry "$RUNNER_TEMP/entry-$v" --key "$RUNNER_TEMP/proof-key/update.secret" --out "$RUNNER_TEMP/serve-$v" "$RUNNER_TEMP/serve-$v/Mewla-$ver-macos-aarch64.zip"
+            cat "$RUNNER_TEMP/serve-$v/latest.json"; echo
+          done
           rm -f "$RUNNER_TEMP/proof-key/update.secret"
-      - name: The old Mewla, installed and paired
+          mkdir -p "$RUNNER_TEMP/serve"; cp "$RUNNER_TEMP"/serve-new/* "$RUNNER_TEMP/serve/"
+      - name: Mewla 0.4.38, installed and paired, its LaunchAgent with the old opt-out
         run: |
           set -euo pipefail
           ditto -x -k "$RUNNER_TEMP/old/Mewla-$old-macos-aarch64.zip" /Applications
           mkdir -p "$RUNNER_TEMP/data"
-          # The manifest the app checks is served on loopback for the whole run.
           python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/serve" > "$RUNNER_TEMP/serve.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/serve.pid"
-          # The app as a program of its own, so its environment (the log directory) is its own; it registers the daemon.
+          echo "$(date -u +%T) old app $old opened (nothing published newer yet than $new)" | tee -a "$RUNNER_TEMP/timeline.txt"
           MEWLA_APP_DATA_DIR="$RUNNER_TEMP/data" /Applications/Mewla.app/Contents/MacOS/Mewla > "$RUNNER_TEMP/app-old.out" 2>&1 &
           echo $! > "$RUNNER_TEMP/app.pid"
           for i in $(seq 1 200); do
@@ -671,98 +669,109 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:9876/health > "$RUNNER_TEMP/health-before.json"
-          jq -r '"Installed CLI daemon: " + .version' "$RUNNER_TEMP/health-before.json"
           python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1]))["version"]; assert v==sys.argv[2], (v, sys.argv[2])' "$RUNNER_TEMP/health-before.json" "$old"
+          # The job launchd loaded carries the opt-out, as on every Mac that installed 0.4.39 or earlier.
+          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep "MEWLA_NO_AUTOUPDATE => 1"
           cli=/Applications/Mewla.app/Contents/Helpers/mewla
           link=$("$cli" pair -details http://127.0.0.1:9876 2>&1 | grep -o 'mewla://settings?p=[A-Za-z0-9_-]*' | head -1)
           (cd client && bun macos/scripts/pair-proof.ts "$link")
           "$cli" devices list | tee "$RUNNER_TEMP/devices-before.txt"
-          # The job launchd loaded carries the old opt-out (as on every Mac that installed 0.4.39 or earlier).
-          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep "MEWLA_NO_AUTOUPDATE => 1"
-          grep -h "update: " "$HOME"/.mewla/logs/*.log | head -5
-          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | awk '/^\tpid = / {print $3}' | tee "$RUNNER_TEMP/daemon-pid-before.txt"
-          test -s "$RUNNER_TEMP/daemon-pid-before.txt"
-          # The release's first run starts at login by default (the app's log says what the system answered).
-          for i in $(seq 1 30); do grep -q "start at login" "$RUNNER_TEMP"/data/logs/* 2>/dev/null && break; sleep 1; done
-          grep -h "start at login" "$RUNNER_TEMP"/data/logs/* || echo "start at login: no line in the app's log"
-          # The app quits; its daemon, the LaunchAgent's, goes on.
           kill -TERM "$(cat "$RUNNER_TEMP/app.pid")"
           for i in $(seq 1 30); do kill -0 "$(cat "$RUNNER_TEMP/app.pid")" 2>/dev/null || break; sleep 1; done
-      - name: Its daemon updates the whole app by itself, with no window open
+      - name: The one step 0.4.38 needs, its own Update, brings the fixed version
+        run: |
+          set -euo pipefail
+          script='{"settings":"general","update":true}'
+          MEWLA_APP_DATA_DIR="$RUNNER_TEMP/data" MEWLA_APP_DEV_SCRIPT="$script" /Applications/Mewla.app/Contents/MacOS/Mewla > "$RUNNER_TEMP/app-update.out" 2>&1 &
+          echo $! > "$RUNNER_TEMP/app.pid"
+          for i in $(seq 1 120); do cat "$RUNNER_TEMP"/data/logs/* 2>/dev/null | grep -q "dev script: update found" && break; sleep 1; done
+          grep -q "dev script: update found $new" "$RUNNER_TEMP"/data/logs/*
+          echo "$(date -u +%T) old app $old: Update pressed for $new" | tee -a "$RUNNER_TEMP/timeline.txt"
+          for i in $(seq 1 240); do
+            v=$(curl -fsS http://127.0.0.1:9876/health 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' || true)
+            [ "$v" = "$new" ] && break
+            sleep 1
+          done
+          test "$(curl -fsS http://127.0.0.1:9876/health | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["version"])')" = "$new"
+          # The next release is out now, with nobody at the Mac from here on.
+          rm -f "$RUNNER_TEMP"/serve/*; cp "$RUNNER_TEMP"/serve-next/* "$RUNNER_TEMP/serve/"
+          echo "$(date -u +%T) daemon $new answers; $next published" | tee -a "$RUNNER_TEMP/timeline.txt"
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist)" = "$new"
+          # The job launchd runs it under is still the one 0.4.38 loaded (no login since), opt-out and all.
+          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "MEWLA_NO_AUTOUPDATE|program identifier" || true
+          grep -h "update: " "$HOME"/.mewla/logs/*.log | tail -5
+          grep -q "update: updates Mewla for Mac at /Applications/Mewla.app" "$HOME"/.mewla/logs/*.log
+          # Nobody uses the window either: it quits.
+          pkill -TERM -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" || true
+          for i in $(seq 1 30); do pgrep -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" >/dev/null || break; sleep 1; done
+      - name: The next one arrives by itself, the whole app, with nothing touched
         run: |
           set -euo pipefail
           cli=/Applications/Mewla.app/Contents/Helpers/mewla
-          # The daemon looks two minutes after it starts, stages the app beside the installed one and swaps it in at a
-          # quiet point; launchd then starts the job from the new app. Nobody quits, clicks or opens anything.
           started=$(date +%s)
-          for i in $(seq 1 480); do
+          for i in $(seq 1 600); do
             v=$(curl -fsS http://127.0.0.1:9876/health 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' || true)
-            [ "$v" = "$new" ] && [ ! -e "$HOME/.mewla/app-update.json" ] && break
+            [ "$v" = "$next" ] && [ ! -e "$HOME/.mewla/app-update.json" ] && break
             sleep 1
           done
-          echo "updated by itself after $(( $(date +%s) - started )) s"
-          grep -h "update: " "$HOME"/.mewla/logs/*.log | tail -12
-          grep -q "update: updates Mewla for Mac at /Applications/Mewla.app" "$HOME"/.mewla/logs/*.log
+          echo "$(date -u +%T) daemon $next answers, adopted (after $(( $(date +%s) - started )) s, nobody touched the Mac)" | tee -a "$RUNNER_TEMP/timeline.txt"
+          grep -h -E "update: |Mewla.app is now|started as" "$HOME"/.mewla/logs/*.log | tail -12
           curl -fsS http://127.0.0.1:9876/health > "$RUNNER_TEMP/health-after.json"
-          python3 -I -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:3]); assert a["daemon_id"]==b["daemon_id"], (a,b); assert b["version"]==sys.argv[3], b; print("same daemon_id", a["daemon_id"], "now", b["version"])' "$RUNNER_TEMP/health-before.json" "$RUNNER_TEMP/health-after.json" "$new"
-          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist)" = "$new"
+          python3 -I -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:3]); assert a["daemon_id"]==b["daemon_id"], (a,b); assert b["version"]==sys.argv[3], b; print("same daemon_id", a["daemon_id"], "now", b["version"])' "$RUNNER_TEMP/health-before.json" "$RUNNER_TEMP/health-after.json" "$next"
+          # The broken one is out now; the new daemon looks two minutes after it starts.
+          rm -f "$RUNNER_TEMP"/serve/*; cp "$RUNNER_TEMP"/serve-broken/* "$RUNNER_TEMP/serve/"
+          echo "$(date -u +%T) broken $broken published" | tee -a "$RUNNER_TEMP/timeline.txt"
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist)" = "$next"
           codesign --verify --deep --strict /Applications/Mewla.app
-          # The job runs the new app's own executable (a new host, the one macOS charges the permissions to).
           pid=$(launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | awk '/^\tpid = / {print $3}')
           lsof -p "$pid" | awk '$4=="txt"{print $9; exit}' | tee "$RUNNER_TEMP/host-exe.txt"
           grep -q "^/Applications/Mewla.app/Contents/MacOS/" "$RUNNER_TEMP/host-exe.txt"
           "$cli" devices list | tee "$RUNNER_TEMP/devices-after.txt"
           while read -r id _; do grep -q "^$id" "$RUNNER_TEMP/devices-after.txt" || { echo "device $id is gone"; exit 1; }; done < "$RUNNER_TEMP/devices-before.txt"
           [[ $(pgrep -f "mewla serve" | wc -l) -eq 1 ]] || { pgrep -fl "mewla serve"; exit 1; }
-          # The previous app stayed beside it until the new daemon answered, then went; nothing else is left.
           cat "$HOME/.mewla/logs/app-update-guard.log"
-          grep -q "Mewla $new answers" "$HOME/.mewla/logs/app-update-guard.log"
+          grep -q "Mewla $next answers" "$HOME/.mewla/logs/app-update-guard.log"
           ls -la /Applications | grep -i -E "mewla|nsh" || true
           test "$(ls -A /Applications | grep -c -E '^\.(mewla-update|nsh-updater)')" -eq 0
           test ! -e "$HOME/.mewla/update-failed.json"
           test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw /Applications/Mewla.app/Contents/Info.plist)" = mewla
-      - name: The app opens as the new version, with nothing to install
+      - name: A broken one after it is put back by itself
         run: |
           set -euo pipefail
-          script='{"settings":"general","update":true}'
-          MEWLA_APP_DATA_DIR="$RUNNER_TEMP/data" MEWLA_APP_DEV_SCRIPT="$script" /Applications/Mewla.app/Contents/MacOS/Mewla > "$RUNNER_TEMP/app-update.out" 2>&1 &
-          echo $! > "$RUNNER_TEMP/app.pid"
-          for i in $(seq 1 120); do cat "$RUNNER_TEMP"/data/logs/* 2>/dev/null | grep -q "dev script: update none" && break; sleep 1; done
-          cat "$RUNNER_TEMP"/data/logs/* | grep "dev script: update" || true
-          grep -q "dev script: update none (current)" "$RUNNER_TEMP"/data/logs/*
-          sleep 4
-          client/macos/scripts/capture-windows.sh "Mewla" "$RUNNER_TEMP/captures/update-done" "update-done-" || true
-          kill -TERM "$(cat "$RUNNER_TEMP/app.pid")"
-          for i in $(seq 1 30); do kill -0 "$(cat "$RUNNER_TEMP/app.pid")" 2>/dev/null || break; sleep 1; done
-      - name: A newer Mewla whose daemon does not start is put back by itself
-        run: |
-          set -euo pipefail
-          # Published now; the daemon looks two minutes after a start, so it starts again to look at once.
-          rm -f "$RUNNER_TEMP"/serve/*
-          cp "$RUNNER_TEMP"/serve2/* "$RUNNER_TEMP/serve/"
-          cat "$RUNNER_TEMP/serve/latest.json"
-          launchctl kickstart -k "gui/$(id -u)/com.daoleno.mewla.daemon"
           started=$(date +%s); swapped=""
           for i in $(seq 1 900); do
             v=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist 2>/dev/null || true)
-            [ "$v" = "$broken" ] && [ -z "$swapped" ] && { swapped=$(( $(date +%s) - started )); echo "swapped in after $swapped s"; }
-            if [ -n "$swapped" ] && [ "$v" = "$new" ] && [ -e "$HOME/.mewla/update-failed.json" ]; then
+            if [ "$v" = "$broken" ] && [ -z "$swapped" ]; then swapped=1; echo "$(date -u +%T) $broken swapped in" | tee -a "$RUNNER_TEMP/timeline.txt"; fi
+            if [ -n "$swapped" ] && [ "$v" = "$next" ] && [ -e "$HOME/.mewla/update-failed.json" ]; then
               h=$(curl -fsS http://127.0.0.1:9876/health 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' || true)
-              [ "$h" = "$new" ] && break
+              [ "$h" = "$next" ] && break
             fi
             sleep 1
           done
-          echo "back on $new after $(( $(date +%s) - started )) s"
+          echo "$(date -u +%T) back on $next, answering" | tee -a "$RUNNER_TEMP/timeline.txt"
           test -n "$swapped"
-          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist)" = "$new"
-          curl -fsS http://127.0.0.1:9876/health | python3 -I -c 'import json,sys; v=json.load(sys.stdin)["version"]; assert v==sys.argv[1], v; print("running", v)' "$new"
-          cat "$HOME/.mewla/update-failed.json"
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist)" = "$next"
+          curl -fsS http://127.0.0.1:9876/health | python3 -I -c 'import json,sys; v=json.load(sys.stdin)["version"]; assert v==sys.argv[1], v; print("running", v)' "$next"
+          cat "$HOME/.mewla/update-failed.json"; echo
           python3 -I -c 'import json,sys; f=json.load(open(sys.argv[1])); assert f["version"]==sys.argv[2], f; assert f.get("retry_after","0001").startswith("0001"), f; print("remembered:", f["reason"])' "$HOME/.mewla/update-failed.json" "$broken"
           cat "$HOME/.mewla/logs/app-update-guard.log"
           test "$(ls -A /Applications | grep -c -E '^\.(mewla-update|nsh-updater)')" -eq 0
           codesign --verify --deep --strict /Applications/Mewla.app
           "/Applications/Mewla.app/Contents/Helpers/mewla" devices list | tee "$RUNNER_TEMP/devices-final.txt"
           while read -r id _; do grep -q "^$id" "$RUNNER_TEMP/devices-final.txt" || { echo "device $id is gone"; exit 1; }; done < "$RUNNER_TEMP/devices-before.txt"
+      - name: The app opens as the newest version, with nothing to install
+        run: |
+          set -euo pipefail
+          script='{"settings":"general","update":true}'
+          MEWLA_APP_DATA_DIR="$RUNNER_TEMP/data" MEWLA_APP_DEV_SCRIPT="$script" /Applications/Mewla.app/Contents/MacOS/Mewla > "$RUNNER_TEMP/app-final.out" 2>&1 &
+          echo $! > "$RUNNER_TEMP/app.pid"
+          for i in $(seq 1 120); do cat "$RUNNER_TEMP"/data/logs/* 2>/dev/null | grep -q "dev script: update none" && break; sleep 1; done
+          cat "$RUNNER_TEMP"/data/logs/* | grep "dev script: update" | tail -4 || true
+          sleep 4
+          client/macos/scripts/capture-windows.sh "Mewla" "$RUNNER_TEMP/captures/update-done" "update-done-" || true
+          kill -TERM "$(cat "$RUNNER_TEMP/app.pid")"
+          for i in $(seq 1 30); do kill -0 "$(cat "$RUNNER_TEMP/app.pid")" 2>/dev/null || break; sleep 1; done
+          tail -n +1 "$RUNNER_TEMP"/data/logs/* | grep -q "dev script: update none"
       - name: What the app and its daemon said
         if: always()
         run: |
