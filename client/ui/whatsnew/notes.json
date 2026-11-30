@@ -1,6 +1,28 @@
 {
   "releases": [
     {
+      "version": "0.4.38",
+      "date": "2026-11-30",
+      "highlights": [
+        {
+          "id": "0.4.38-screen-behind-vpn",
+          "title": "Screen works behind a VPN",
+          "line": "Remote control now opens and stays smooth on Wi-Fi even when your VPN blocks UDP.",
+          "media": {
+            "scene": "screen-pointer"
+          },
+          "try": {
+            "kind": "open",
+            "target": "screen"
+          }
+        }
+      ],
+      "fixes": [
+        "A Screen view that drops before its picture shows now tries again by itself.",
+        "Triggers no longer pause themselves past the hourly limit; they deliver a little later."
+      ]
+    },
+    {
       "version": "0.4.37",
       "date": "2026-11-29",
       "highlights": [
