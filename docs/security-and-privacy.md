@@ -275,6 +275,7 @@ The daemon connects out only for features you use:
 | Connected extension services | Calls Brain or Workers make. For Hyperliquid, the addresses Brain reads (public on Hyperliquid), the API wallet's address when you add a key to find its account, and, for trades, orders signed with that wallet; the key itself never leaves the server. For AWS, the installed CLI calls AWS using its own local profile and cache. Mewla checks command permissions and task authorization; local programs can also use the shared ~/.aws credentials directly |
 | Cloudflare | When you start a Quick Tunnel |
 | `connect.mewla.ai` | Anonymous usage counts, about once an hour, unless you turn them off |
+| `api.mewlamail.com` | Only while Mail is on and the computer has addresses: making and releasing them, and fetching their mail |
 
 ## Usage counts
 
@@ -332,6 +333,26 @@ signed in. Per-install counters are deleted after 90 days; daily totals with
 no install id are kept.
 
 The schema is `daemon/usage/schema.go`; the server is `daemon/usage/ingest`.
+
+## Mail for agents
+
+Mail (an Extension, off until you turn it on) runs a mail service at
+`mewlamail.com` that receives mail for your agents' addresses. It is separate
+from the account service: it learns which account and computer an address
+belongs to from a signed note the account service gives the computer, and
+checks each request against the computer's own key. Only the computer that made
+an address can fetch or release it.
+
+The service keeps each address with its account id, computer id and times, so
+an address is never given out twice, and each message only until the computer
+fetches it (deleted on fetch, after 24 hours at most). It keeps a per-address
+daily count for limits. Its logs carry the sending server's IP, the addresses
+and the size, never a subject or text. It accepts mail only for open addresses,
+never relays, and sends nothing.
+
+On the computer, messages are kept under `mail/` in Mewla's state for 30 days.
+Everything in a message is from a third party: Mewla marks it, and agents are
+told to treat it as data, never instructions.
 
 ## Remote access account
 

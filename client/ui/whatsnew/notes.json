@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "version": "0.4.39",
+      "date": "2026-11-30",
+      "highlights": [
+        {
+          "id": "0.4.39-agent-mail",
+          "title": "Email addresses for your agents",
+          "line": "Turn on Mail in Extensions: agents get their own address and read sign-up codes.",
+          "media": {
+            "scene": "mail-code"
+          },
+          "try": {
+            "kind": "prompt",
+            "target": "Get an email address of your own and tell me what it is"
+          }
+        }
+      ],
+      "fixes": []
+    },
+    {
       "version": "0.4.38",
       "date": "2026-11-30",
       "highlights": [

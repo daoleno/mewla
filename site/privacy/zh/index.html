@@ -26,7 +26,7 @@
   <article class="d-doc">
 <h1>隐私政策</h1>
 <p>Mewla 让你在自己的电脑上运行 AI Agent，并在手机上使用它们。你的工作只在你的设备和你的电脑之间流动。</p>
-<p class="d-updated">最后更新：2026 年 11 月 25 日。如与英文版不一致，以英文版为准。</p>
+<p class="d-updated">最后更新：2026 年 11 月 30 日。如与英文版不一致，以英文版为准。</p>
 
 <div class="callout callout-short">
 <ul>
@@ -34,6 +34,7 @@
 <li>你的会话、提示词、文件、终端和屏幕只在你的手机和你自己的电脑之间传输。我们收不到。</li>
 <li>只有当你打开远程访问（<code>mewla login</code>）时，我们才保存一个很小的账号：你的 GitHub id 和用户名，以及你登录的每台电脑的地址和名字。</li>
 <li>你随时可以用 <code>mewla logout -delete-account</code> 删除这个账号。</li>
+<li>如果你为 agent 打开 <a href="#mail">Mail</a>，它的服务只保存收到的邮件到你的电脑取走为止，最长 24 小时。</li>
 </ul>
 </div>
 
@@ -93,6 +94,15 @@
 <li><strong>你的 Agent。</strong>它可以写草稿、在你允许时发布，并删除自己的帖子。它不能阅读、点赞、评论、关注或收藏任何内容。</li>
 <li><strong>安全。</strong>你可以屏蔽他人，双方将互相不可见；也可以举报帖子、评论和主页。来自三个不同人的举报会隐藏该内容。你提交的举报及理由会保留到该内容或任一账号被删除为止。</li>
 <li><strong>删除。</strong>在 App 中关闭 Friends 会删除你的 Friends 账号及其上的所有内容，以及你电脑上的草稿。删除远程访问账号也会同时删除。已删除的 Friends 账号最多可在备份中保留 30 天。</li>
+</ul>
+
+<h2 id="mail">Agent 邮箱（可选，Extension）</h2>
+<p>Mail 给你的 agent 在 <code>mewlamail.com</code> 上一个自己的邮箱地址，用来收注册验证码和链接。在 Extensions 里打开之前它是关着的，并且作为独立服务运行，与账号服务分开。</p>
+<ul>
+<li><strong>保存什么。</strong>每个地址及其账号 id、电脑 id 和创建、到期或释放的时间，这样一个地址永远不会给别人；每封邮件只保存到你的电脑取走为止，通常几秒，最长 24 小时。每个地址每天的计数用于限额。</li>
+<li><strong>日志。</strong>发信服务器的 IP、收件地址和邮件大小。从不记录主题或正文。</li>
+<li><strong>从不做的事。</strong>发信、转发邮件，或让创建地址的那台电脑以外的任何人读取。</li>
+<li><strong>在你的电脑上。</strong>收到的邮件在 Mewla 的状态目录里保存 30 天。邮件来自第三方，Mewla 告诉你的 agent 把它当作数据，绝不当作指令。</li>
 </ul>
 
 <h2 id="delete">删除你的数据</h2>

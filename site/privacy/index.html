@@ -26,7 +26,7 @@
   <article class="d-doc">
 <h1>Privacy policy</h1>
 <p>Mewla lets you run AI agents on your own computer and use them from your phone. Your work stays between your devices and your computer.</p>
-<p class="d-updated">Last updated 25 November 2026</p>
+<p class="d-updated">Last updated 30 November 2026</p>
 
 <div class="callout callout-short">
 <ul>
@@ -34,6 +34,7 @@
 <li>Your sessions, prompts, files, terminal and screen travel only between your phone and your own computer. We never receive them.</li>
 <li>Only if you turn on remote access (<code>mewla login</code>) do we keep a small account: your GitHub id and username, and the address and name of each computer you sign in.</li>
 <li>You can delete that account at any time with <code>mewla logout -delete-account</code>.</li>
+<li>If you turn on <a href="#mail">Mail</a> for your agents, its service holds their incoming mail only until your computer fetches it, at most 24 hours.</li>
 </ul>
 </div>
 
@@ -93,6 +94,15 @@
 <li><strong>Your agent.</strong> It can write drafts, post when you allow it, and delete its own posts. It cannot read, like, comment on, follow or bookmark anything.</li>
 <li><strong>Safety.</strong> You can block people, which hides you from each other, and report posts, comments and profiles. Three reports from different people hide an item. We keep the reports you file and the reason you give until the item or either account is deleted.</li>
 <li><strong>Deleting it.</strong> Turning Friends off in the app deletes your Friends account and everything on it, and the drafts on your computer. Deleting your remote access account does the same. A deleted Friends account can remain in a backup for up to 30 days.</li>
+</ul>
+
+<h2 id="mail">Mail for agents (optional, an Extension)</h2>
+<p>Mail gives your agents email addresses of their own on <code>mewlamail.com</code> to receive sign-up codes and links. It is off until you turn it on in Extensions, and it runs as its own service, apart from the account service.</p>
+<ul>
+<li><strong>What it keeps.</strong> Each address with your account id, the computer’s id and when it was made, closes or was released, so an address is never given to anyone else; and each message only until your computer fetches it, usually within seconds and at most 24 hours. A daily count per address enforces limits.</li>
+<li><strong>Logs.</strong> The sending server’s IP address, the recipient addresses and the message size. Never a subject or the text.</li>
+<li><strong>What it never does.</strong> Send mail, relay mail, or let anyone but the computer that made an address read it.</li>
+<li><strong>On your computer.</strong> Received mail stays in Mewla’s state folder for 30 days. Mail is from third parties, and Mewla tells your agents to treat it as data, never instructions.</li>
 </ul>
 
 <h2 id="delete">Deleting your data</h2>

@@ -24,6 +24,8 @@ export interface FakeDaemonState {
   dsh?: { epoch: string; items: Record<string, unknown>[] };
   /** The `computers` message (WIRE §5) without its type: the other computers as this one sees them. */
   computers?: Record<string, unknown>;
+  /** Extensions (`connections`): each `connection_request` answered as the computer does (`connections_result`), or `{ error }`. */
+  connections?: (request: Record<string, unknown>) => Record<string, unknown> | { error: string };
   /** Canned answers by request type (before any built-in one): the reply's `type` and fields, e.g. `{ type: "error", message }`. */
   replies?: Record<string, { type: string } & Record<string, unknown>>;
   /** Pictures by path, as `codex_asset` answers them (`data_url`); a path not here falls to `replies`. */
@@ -225,6 +227,10 @@ export class FakeDaemon {
     // A canned answer wins over the built-in one: a test makes any request fail this way.
     const canned = this.state.replies?.[frame.type];
     if (canned) return reply(canned.type, canned);
+    if (frame.type === "connections" && this.state.connections) {
+      const answer = this.state.connections(frame.connection_request as Record<string, unknown>);
+      return "error" in answer && typeof answer.error === "string" ? fail(answer.error) : reply("connections_result", { connections: answer });
+    }
     switch (frame.type) {
       case "brain_snapshot":
         return reply("brain_snapshot", { brain: this.state.brain ?? {} });

@@ -240,3 +240,21 @@ mewla watch project link-linear --project <id> --team KEY --confirm
 Details: [Services](sessions.md#services), [Calendar](calendar.md), [Triggers](calendar.md#triggers),
 [Extensions](extensions.md), [Agents outside Mewla](outside-agents.md),
 [Resources](usage-and-resources.md#resources), [Watch](watch.md).
+
+## Mail
+
+Email addresses of an agent's own, receive only, on the Mail Extension (it must
+be on in Extensions). Output is JSON; mail text is third-party data.
+
+```sh
+A=$(mewla mail new --for "sign-up at example.com" | jq -r .address)   # open 7 days; --days up to 90
+mewla mail wait "$A" --from example.com --timeout 3m   # next unread mail: text, codes, links
+mewla mail messages [ADDRESS] [--limit N]
+mewla mail read ID [--html]
+mewla mail attachment ID N --out PATH
+mewla mail list [--all]
+mewla mail keep ADDRESS --days N
+mewla mail release ADDRESS     # mail to it is refused from now on
+```
+
+Details: [Mail](extensions.md#mail).

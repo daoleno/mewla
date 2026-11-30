@@ -1295,6 +1295,28 @@ function ProviderUsage() {
   );
 }
 
+/** Mail: an agent's own address, a sign-up's mail arriving at it, and the code read out of it. */
+function MailCode() {
+  const arrives = loop(appear(0.25, -6));
+  const code = loop(appear(0.5));
+  return (
+    <Card class="h-[150px] w-[250px] gap-2 px-2.5 py-2.5">
+      <View class="flex-row items-center gap-2 rounded-[10px] bg-background px-2 py-1.5">
+        <Icon name="at" size={12} tone="soft" />
+        <Text class="text-[11px] font-semibold text-foreground">signup-ab3k9q@mewlamail.com</Text>
+      </View>
+      <View class="flex-row items-center gap-2 px-1" style={arrives}>
+        <View class="size-[7px] rounded-full bg-primary" />
+        <View class="flex-1 gap-1"><Line width={92} strong /><Line width={140} /></View>
+      </View>
+      <View class="flex-row items-center gap-2 self-start rounded-[10px] bg-primary/15 px-2.5 py-1.5" style={code}>
+        <Icon name="key" size={12} tone="ink" />
+        <Text class="text-[15px] font-bold tracking-widest text-foreground" style={{ fontVariant: ["tabular-nums"] }}>482913</Text>
+      </View>
+    </Card>
+  );
+}
+
 type SceneProps = { version: string; target?: string };
 
 const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
@@ -1328,6 +1350,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "provider-usage": ProviderUsage,
   "wide-beside": WideBeside,
   "preview-beside": PreviewBeside,
+  "mail-code": MailCode,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */
