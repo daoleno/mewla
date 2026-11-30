@@ -204,15 +204,11 @@ export function TriggerPage(props: { id: string; nav: NavStackState<Route> }) {
             <View testID="trigger-ask" class={`flex-row gap-2.5 bg-card p-[14px] ${dense({ phone: "rounded-(--radius-group)", window: "rounded-[14px]" })}`}>
               <View class="pt-1.5"><SealDot size={9} /></View>
               <View class="min-w-0 flex-1">
-                <Text class="text-[15px] font-semibold">{attention() === "runaway" ? "It paused itself" : "Its check keeps failing"}</Text>
+                <Text class="text-[15px] font-semibold">Its check keeps failing</Text>
                 <Text testID="trigger-attention" class="mt-0.5 text-sm leading-[19px] text-muted-foreground">{askDetail(trigger()!, (at) => clock().format.time(at, clock().zones.device))}</Text>
                 <View class="mt-3 flex-row gap-2">
-                  <If when={attention() === "runaway"} else={<View class="flex-row gap-2">
-                    <Pill testID="trigger-ask-check" label="Check now" primary disabled={actions.busy()} onPress={actions.checkNow} />
-                    <Pill testID="trigger-ask-pause" label="Pause" disabled={actions.busy()} onPress={actions.pause} />
-                  </View>}>
-                    <Pill testID="trigger-ask-resume" label="Resume" primary disabled={actions.busy()} onPress={actions.resume} />
-                  </If>
+                  <Pill testID="trigger-ask-check" label="Check now" primary disabled={actions.busy()} onPress={actions.checkNow} />
+                  <Pill testID="trigger-ask-pause" label="Pause" disabled={actions.busy()} onPress={actions.pause} />
                 </View>
               </View>
             </View>

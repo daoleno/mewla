@@ -370,7 +370,7 @@ func TestNoticeWaitsForTheOpenFiringThenReachesBrain(t *testing.T) {
 	}
 }
 
-func TestRunawayPausesAndSaysSo(t *testing.T) {
+func TestOverTheHourlyBudgetMergesAndDeliversLater(t *testing.T) {
 	h := newHarness(t)
 	for index := range WakesPerHour {
 		h.now = h.now.Add(-9 * time.Minute) // six wakes inside an hour
@@ -380,30 +380,74 @@ func TestRunawayPausesAndSaysSo(t *testing.T) {
 	if len(h.sink.wakes()) != WakesPerHour {
 		t.Fatalf("wakes %d", len(h.sink.wakes()))
 	}
-	h.now = h.now.Add(-9 * time.Minute)
-	item := h.check("NEW 7")
-	if !item.Paused || item.PauseReason != PauseRunaway {
-		t.Fatalf("not paused: %+v", item)
+	// Past the budget Brain is not woken, the Trigger stays on, and the
+	// outputs wait together.
+	for _, out := range []string{"NEW 7", "NEW 8"} {
+		h.now = h.now.Add(-9 * time.Minute)
+		item := h.check(out)
+		if item.Paused {
+			t.Fatalf("paused over the budget: %+v", item)
+		}
 	}
-	got := h.sink.kinds()
-	if got[len(got)-1] != KindPaused+"!" || len(h.sink.wakes()) != WakesPerHour {
-		t.Fatalf("events %v", got)
+	if len(h.sink.wakes()) != WakesPerHour {
+		t.Fatalf("woke over the budget: %v", h.sink.kinds())
 	}
-	view := ViewOf(item, h.now)
-	if view.Attention != AttentionRunaway || !strings.Contains(view.Line, "paused: woke Brain 6 times in an hour") {
-		t.Fatalf("view %+v", view)
-	}
-	if _, _, err := h.engine.CheckNow(context.Background(), h.id); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("a paused Trigger checked: %v", err)
-	}
-	h.sink.handleAll()
-	if _, err := h.engine.Resume(h.id); err != nil {
+	view, err := h.engine.View(h.id)
+	if err != nil {
 		t.Fatal(err)
 	}
-	h.check("NEW 7")
+	if view.State != StateWatching || view.Attention != AttentionNone || view.PendingChanges != 2 {
+		t.Fatalf("view %+v", view)
+	}
+	if _, _, err := h.engine.CheckNow(context.Background(), h.id); err != nil {
+		t.Fatalf("a Trigger over its budget stopped checking: %v", err)
+	}
+	// The first check after the oldest wake aged out delivers all of it as
+	// one firing.
+	h.now = h.now.Add(44 * time.Minute)
+	h.check("NEW 9")
 	wakes := h.sink.wakes()
-	if len(wakes) != WakesPerHour+1 || !strings.Contains(h.payload(wakes[len(wakes)-1]), "NEW 7") {
-		t.Fatalf("resume did not deliver the held output: %v", h.sink.kinds())
+	if len(wakes) != WakesPerHour+1 {
+		t.Fatalf("the merged firing did not go out: %v", h.sink.kinds())
+	}
+	payload := h.payload(wakes[len(wakes)-1])
+	for _, want := range []string{"NEW 7", "NEW 8", "NEW 9"} {
+		if !strings.Contains(payload, want) {
+			t.Fatalf("merged firing lacks %q: %s", want, payload)
+		}
+	}
+	if item, _ := h.store.Get(h.id); item.Pending != nil || item.Paused {
+		t.Fatalf("after delivery: %+v", item)
+	}
+	for _, kind := range h.sink.kinds() {
+		if strings.Contains(kind, "paused") {
+			t.Fatalf("a pause notice went out: %v", h.sink.kinds())
+		}
+	}
+}
+
+func TestRunawayCheckStaysWithinTheBudgetAndLosesNothing(t *testing.T) {
+	h := newHarness(t)
+	// A check that prints something new every minute for 2.5 hours, with
+	// Brain handling each firing at once.
+	const checks = 150
+	for index := range checks {
+		h.now = h.now.Add(-9 * time.Minute)
+		item := h.check(fmt.Sprintf("NEW %d", index))
+		if item.Paused || len(item.Wakes) > WakesPerHour {
+			t.Fatalf("check %d: paused %v, %d wakes in the hour", index, item.Paused, len(item.Wakes))
+		}
+		h.sink.handleAll()
+	}
+	seen := 0
+	for _, event := range h.sink.wakes() {
+		seen += strings.Count(h.payload(event), "# checked ")
+	}
+	if item, _ := h.store.Get(h.id); item.Pending != nil {
+		seen += len(item.Pending.Outputs)
+	}
+	if seen != checks {
+		t.Fatalf("%d of %d outputs reached Brain or still wait", seen, checks)
 	}
 }
 

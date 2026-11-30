@@ -73,7 +73,7 @@ func NewEngine(store *Store, sink Sink, run RunFunc) *Engine {
 }
 
 // retryPausedNotice retries a paused Trigger's held notice at most once a
-// minute, so the runaway notice reaches Brain once the Work is free.
+// minute, so a failing notice reaches Brain once the Work is free.
 func (e *Engine) retryPausedNotice(id string, now time.Time) {
 	e.mu.Lock()
 	if last, ok := e.noticeTried[id]; ok && now.Sub(last) < time.Minute {
@@ -256,9 +256,6 @@ func mergeRuntime(current *Trigger, next Trigger) {
 	current.Wakes = next.Wakes
 	current.NoticeSeq = next.NoticeSeq
 	current.HeldNotice = next.HeldNotice
-	if next.Paused && next.PauseReason == PauseRunaway {
-		current.Paused, current.PauseReason = true, PauseRunaway
-	}
 }
 
 // apply records one check's result on t, appending the events it causes.
@@ -387,9 +384,9 @@ func (e *Engine) flush(t *Trigger, at time.Time) {
 		return
 	}
 	if len(t.Wakes) >= WakesPerHour {
-		t.Paused, t.PauseReason = true, PauseRunaway
-		e.notice(t, KindPaused, true, "",
-			fmt.Sprintf("Trigger %q paused itself: it woke Brain %d times within an hour. Its latest output waits until it is resumed (mewla trigger resume -id %s).", t.Title, WakesPerHour, t.ID))
+		// Over the hour's budget: the outputs keep merging into Pending and
+		// go out as one firing at the first check after the oldest wake ages
+		// out. Nothing is lost and nobody has to resume anything.
 		return
 	}
 	t.FireSeq++
@@ -444,8 +441,8 @@ func (e *Engine) deliver(t *Trigger, firing *Firing, at time.Time) {
 	t.Wakes = append(t.Wakes, at)
 }
 
-// notice tells Brain about the watching itself: failing and paused are
-// actionable and retried until they reach Brain; recovered is a record.
+// notice tells Brain about the watching itself: failing is actionable and
+// retried until it reaches Brain; recovered is a record.
 func (e *Engine) notice(t *Trigger, kind string, actionable bool, payload, summary string) {
 	if !actionable {
 		e.sendNotice(t, Notice{Kind: kind, Seq: t.NoticeSeq, Payload: payload, Summary: summary}, false)
@@ -551,22 +548,22 @@ func (e *Engine) prune(t *Trigger) {
 // Pause stops checking until Resume.
 func (e *Engine) Pause(id string) (Trigger, error) {
 	return e.store.Update(id, func(t *Trigger) (bool, bool, error) {
-		if t.Paused && t.PauseReason == "" {
+		if t.Paused {
 			return false, false, nil
 		}
-		t.Paused, t.PauseReason = true, ""
+		t.Paused = true
 		return true, true, nil
 	})
 }
 
-// Resume checks again at once; a runaway's hour starts over.
+// Resume checks again at once; the hour's wake budget starts over.
 func (e *Engine) Resume(id string) (Trigger, error) {
 	return e.store.Update(id, func(t *Trigger) (bool, bool, error) {
 		if !t.Paused {
 			return false, false, nil
 		}
 		now := e.now().UTC()
-		t.Paused, t.PauseReason, t.ResumedAt, t.Wakes = false, "", &now, nil
+		t.Paused, t.ResumedAt, t.Wakes = false, &now, nil
 		return true, true, nil
 	})
 }

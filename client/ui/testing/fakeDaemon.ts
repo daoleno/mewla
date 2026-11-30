@@ -239,8 +239,8 @@ export class FakeDaemon {
         if (!existing) return fail("trigger not found");
         const now = new Date().toISOString();
         const patch: Record<string, unknown> =
-          frame.type === "pause_trigger" ? { paused: true, pause_reason: undefined, state: "paused" }
-          : frame.type === "resume_trigger" ? { paused: false, pause_reason: undefined, state: "watching", resumed_at: now }
+          frame.type === "pause_trigger" ? { paused: true, state: "paused" }
+          : frame.type === "resume_trigger" ? { paused: false, state: "watching", resumed_at: now }
           : { last_checked_at: now, failing: false, failures: 0, state: "watching" };
         const next: Record<string, unknown> = { ...existing, ...patch, revision: ++this.revision, updated_at: now };
         this.state.triggers = (this.state.triggers ?? []).map((t) => (t.id === next.id ? next : t));

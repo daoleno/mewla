@@ -25,8 +25,6 @@ export interface Trigger {
   instruction?: string;
   work_id: string;
   paused?: boolean;
-  /** "runaway": it paused itself for waking Brain too often. */
-  pause_reason?: string;
   created_at: string;
   updated_at: string;
   revision: number;
@@ -47,12 +45,10 @@ export interface Trigger {
 }
 
 /** Why a Trigger needs the person; null when it does not. */
-export type TriggerAttention = "failing" | "runaway" | "not_handled" | null;
+export type TriggerAttention = "failing" | "not_handled" | null;
 
 /** A firing Brain has not picked up after this long needs the person (daemon/trigger NotHandledAfter). */
 export const NOT_HANDLED_AFTER_MS = 3 * 3_600_000;
-/** The runaway pause's threshold (daemon/trigger WakesPerHour). */
-export const WAKES_PER_HOUR = 6;
 
 export function latestFiring(trigger: Pick<Trigger, "firings">): TriggerFiring | undefined {
   const firings = trigger.firings ?? [];
@@ -64,7 +60,6 @@ function open(firing: TriggerFiring | undefined): boolean {
 }
 
 export function triggerAttention(trigger: Trigger, now: number): TriggerAttention {
-  if (trigger.paused && trigger.pause_reason === "runaway") return "runaway";
   // Paused by the person, a failing check no longer asks for them.
   if (trigger.failing && !trigger.paused) return "failing";
   const latest = latestFiring(trigger);
@@ -120,8 +115,7 @@ export function firingState(firing: TriggerFiring, now: number): string {
 /** The row's line under the title, the most important fact first. */
 export function triggerLine(trigger: Trigger, now: number): string {
   const parts: string[] = [];
-  if (trigger.paused && trigger.pause_reason === "runaway") parts.push(`Paused: woke Brain ${WAKES_PER_HOUR} times in an hour`);
-  else if (trigger.paused) parts.push("Paused");
+  if (trigger.paused) parts.push("Paused");
   else if (trigger.failing) parts.push(`Failing: ${failureLine(trigger.last_failure)}`);
   else parts.push(everyWords(trigger));
   const latest = latestFiring(trigger);
@@ -142,7 +136,6 @@ export function gapLine(trigger: Trigger, now: number): string {
 /** Why it needs the person, in words, for its page and its Needs you row. */
 export function attentionWords(trigger: Trigger, now: number): string {
   switch (triggerAttention(trigger, now)) {
-    case "runaway": return `It paused itself after waking Brain ${WAKES_PER_HOUR} times in an hour. Its latest change waits until you resume it.`;
     case "failing": return `Its check keeps failing (${trigger.failures ?? 0} in a row): ${failureLine(trigger.last_failure)}`;
     case "not_handled": {
       const latest = latestFiring(trigger)!;
@@ -155,7 +148,6 @@ export function attentionWords(trigger: Trigger, now: number): string {
 /** The Needs you row's short ask. */
 export function attentionAsk(attention: TriggerAttention): string {
   switch (attention) {
-    case "runaway": return "Paused itself";
     case "failing": return "Check keeps failing";
     case "not_handled": return "Not handled";
     default: return "";
@@ -163,11 +155,11 @@ export function attentionAsk(attention: TriggerAttention): string {
 }
 
 /**
- * Whether only the person can move it on: a check that keeps failing, or a Trigger that paused itself. A firing Brain
+ * Whether only the person can move it on: a check that keeps failing. A firing Brain
  * has not handled is Brain's to handle, never the person's (owner 2026-11-19); its page still says so.
  */
 export function triggerNeedsPerson(attention: TriggerAttention): boolean {
-  return attention === "failing" || attention === "runaway";
+  return attention === "failing";
 }
 
 /** The Triggers that need the person, as the tray lists them. */
@@ -192,7 +184,7 @@ export interface TriggerListRow {
 }
 
 export interface TriggerGroups {
-  /** It needs the person (its check keeps failing, or it paused itself). */
+  /** It needs the person (its check keeps failing). */
   needs: TriggerListRow[];
   /** It noticed something today, newest first. */
   today: TriggerListRow[];
@@ -220,7 +212,7 @@ export function triggerGroups(list: readonly Trigger[], now: number, day: (at: n
     const latestAt = latest ? Date.parse(latest.at) : NaN;
     const todays = (trigger.firings ?? []).filter((firing) => day(Date.parse(firing.at)) === today).length;
     if (triggerNeedsPerson(attention)) {
-      groups.needs.push({ trigger, line: attention === "runaway" ? "It paused itself" : "Its check keeps failing", needsPerson: true });
+      groups.needs.push({ trigger, line: "Its check keeps failing", needsPerson: true });
     } else if (trigger.paused) {
       groups.quiet.push({ trigger, line: "Paused", needsPerson: false });
     } else if (todays > 0) {
@@ -237,11 +229,10 @@ export function triggerGroups(list: readonly Trigger[], now: number, day: (at: n
 }
 
 /**
- * The ask card's detail under its title ("Its check keeps failing"): how long and why, or what pausing itself holds
- * back. `time` says an instant on the device's clock.
+ * The ask card's detail under its title ("Its check keeps failing"): how long and why. `time` says an instant on the
+ * device's clock.
  */
 export function askDetail(trigger: Trigger, time: (at: number) => string): string {
-  if (trigger.paused && trigger.pause_reason === "runaway") return `It woke Brain ${WAKES_PER_HOUR} times in an hour. Its latest change waits until you resume it.`;
   const failures = trigger.failures ?? 0;
   const since = trigger.failing_since ? ` since ${time(Date.parse(trigger.failing_since))}` : "";
   const why = failureLine(trigger.last_failure);

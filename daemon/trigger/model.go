@@ -6,8 +6,8 @@
 //
 // The daemon owns every Trigger, so a Trigger keeps running across Brain
 // Session replacement, daemon restarts and reboots. A Trigger whose checks
-// keep failing, that paused itself for waking Brain too often, or whose firing
-// nobody handled says so: watching that stopped is never silent.
+// keep failing, or whose firing nobody handled says so: watching that
+// stopped is never silent.
 package trigger
 
 import (
@@ -44,8 +44,9 @@ const (
 	FailAfter       = 30 * time.Minute
 	FailReminder    = 24 * time.Hour
 
-	// WakesPerHour is the most a Trigger wakes Brain in an hour; the next
-	// firing pauses it instead (runaway).
+	// WakesPerHour is the most a Trigger wakes Brain in an hour; past it,
+	// outputs keep merging into Pending and go out as one firing when the
+	// oldest wake of the hour ages out.
 	WakesPerHour = 6
 
 	// NotHandledAfter is how long a delivered firing may wait for Brain before
@@ -65,10 +66,7 @@ const (
 	KindFired     = "trigger.fired"
 	KindFailing   = "trigger.failing"
 	KindRecovered = "trigger.recovered"
-	KindPaused    = "trigger.paused"
 )
-
-const PauseRunaway = "runaway"
 
 var (
 	ErrNotFound = errors.New("trigger not found")
@@ -90,13 +88,12 @@ type Trigger struct {
 	// WorkID is the Work the Trigger's events land on. OwnsWork says the
 	// Trigger created it (and closes it when deleted) rather than adopting
 	// one the caller named.
-	WorkID      string    `json:"work_id"`
-	OwnsWork    bool      `json:"owns_work,omitempty"`
-	Paused      bool      `json:"paused,omitempty"`
-	PauseReason string    `json:"pause_reason,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	Revision    int64     `json:"revision"`
+	WorkID    string    `json:"work_id"`
+	OwnsWork  bool      `json:"owns_work,omitempty"`
+	Paused    bool      `json:"paused,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Revision  int64     `json:"revision"`
 
 	LastCheckedAt *time.Time `json:"last_checked_at,omitempty"`
 	ResumedAt     *time.Time `json:"resumed_at,omitempty"`
@@ -122,14 +119,14 @@ type Trigger struct {
 	Pending *Pending `json:"pending,omitempty"`
 	// Wakes are the times this Trigger woke Brain within the last hour.
 	Wakes []time.Time `json:"wakes,omitempty"`
-	// NoticeSeq numbers the failing and paused notices (their dedupe keys).
+	// NoticeSeq numbers the failing notices (their dedupe keys).
 	NoticeSeq int `json:"notice_seq,omitempty"`
-	// HeldNotice is a failing or paused notice the Work could not take as
+	// HeldNotice is a failing notice the Work could not take as
 	// its Review yet (a firing was still with Brain); each check retries it.
 	HeldNotice *Notice `json:"held_notice,omitempty"`
 }
 
-// Notice is a failing or paused notice waiting to reach Brain.
+// Notice is a failing notice waiting to reach Brain.
 type Notice struct {
 	Kind    string `json:"kind"`
 	Seq     int    `json:"seq"`
@@ -268,7 +265,6 @@ type Attention string
 const (
 	AttentionNone       Attention = ""
 	AttentionFailing    Attention = "failing"
-	AttentionRunaway    Attention = "runaway"
 	AttentionNotHandled Attention = "not_handled"
 )
 
@@ -313,8 +309,6 @@ func ViewOf(t Trigger, now time.Time) View {
 		v.Handled = &handled
 	}
 	switch {
-	case t.Paused && t.PauseReason == PauseRunaway:
-		v.Attention = AttentionRunaway
 	case t.Failing && !t.Paused:
 		// Paused by the person, a failing check no longer asks for them.
 		v.Attention = AttentionFailing
@@ -328,8 +322,6 @@ func ViewOf(t Trigger, now time.Time) View {
 func line(v View, now time.Time) string {
 	parts := []string{"Every " + words(v.Interval())}
 	switch {
-	case v.Paused && v.PauseReason == PauseRunaway:
-		parts = append(parts, fmt.Sprintf("paused: woke Brain %d times in an hour", WakesPerHour))
 	case v.Paused:
 		parts = append(parts, "paused")
 	case v.Failing:

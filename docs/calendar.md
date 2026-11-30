@@ -186,8 +186,10 @@ The watching itself never stops silently:
 - **Failing:** a check that keeps failing (3 failed checks in a row over at
   least 30 minutes) tells Brain once with the error, and again once a day while
   it keeps failing.
-- **Paused itself:** a Trigger that would wake Brain more than 6 times in an
-  hour pauses and tells Brain; its latest output waits until it is resumed.
+- **Busy:** a Trigger wakes Brain at most 6 times an hour. Past that it stays
+  on: what it notices keeps merging into one pending change and goes out as a
+  single firing at the first check after the hour's oldest wake ages out.
+  Nothing is lost and nobody has to resume it.
 - **Not handled:** a firing Brain has not picked up after 3 hours (Brain was
   not running, for example) shows as not handled.
 

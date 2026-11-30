@@ -175,7 +175,7 @@ func (a *controlApp) createTrigger(item trigger.Trigger) (trigger.Trigger, error
 		SourceThreadID:   item.SourceThreadID,
 		CompletionPolicy: brain.CompletionBounded,
 		NextAction:       "On a trigger.fired event: " + item.Instruction,
-		WaitFor:          "trigger.fired / trigger.failing / trigger.paused events",
+		WaitFor:          "trigger.fired / trigger.failing events",
 	})
 	if err != nil {
 		return trigger.Trigger{}, err

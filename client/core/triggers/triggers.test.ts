@@ -62,22 +62,16 @@ describe("a Trigger's row", () => {
     expect(triggerAttention(fired({ lost: true }), NOW)).toBe("not_handled");
   });
 
-  test("failing and the runaway pause lead the row and need you", () => {
+  test("failing leads the row and needs you", () => {
     const failing = trigger("a", { failing: true, failures: 4, last_failure: "exit status 1\ngh: HTTP 502", state: "failing", last_checked_at: ago(MIN) });
     expect(triggerLine(failing, NOW)).toBe("Failing: gh: HTTP 502 · checked 1 min ago");
     expect(triggerAttention(failing, NOW)).toBe("failing");
     expect(attentionWords(failing, NOW)).toBe("Its check keeps failing (4 in a row): gh: HTTP 502");
-    const runaway = trigger("b", { paused: true, pause_reason: "runaway", state: "paused" });
-    expect(triggerLine(runaway, NOW)).toBe("Paused: woke Brain 6 times in an hour");
-    expect(triggerAttention(runaway, NOW)).toBe("runaway");
     const paused = trigger("c", { paused: true, state: "paused" });
     expect(triggerLine(paused, NOW)).toBe("Paused");
     expect(triggerAttention(paused, NOW)).toBeNull();
     expect(triggerAttention({ ...failing, paused: true, state: "paused" }, NOW)).toBeNull();
-    expect(triggersNeedingYou([failing, runaway, paused], NOW)).toEqual([
-      { id: "a", title: "a", ask: "Check keeps failing" },
-      { id: "b", title: "b", ask: "Paused itself" },
-    ]);
+    expect(triggersNeedingYou([failing, paused], NOW)).toEqual([{ id: "a", title: "a", ask: "Check keeps failing" }]);
   });
 
   test("a gap shows for a day after it ended", () => {
@@ -147,12 +141,11 @@ describe("the Triggers page", () => {
       trigger("failing", { failing: true, failures: 3, last_failure: "the disk did not answer" }),
       trigger("busy", { firings: [firing(1, "2026-11-17T09:00:00Z"), firing(2, "2026-11-18T08:00:00Z"), firing(3, "2026-11-18T11:30:00Z")] }),
       trigger("once", { firings: [firing(1, "2026-11-18T11:50:00Z")] }),
-      trigger("runaway", { paused: true, pause_reason: "runaway" }),
       trigger("paused", { paused: true }),
       trigger("quiet-new", { firings: [firing(1, "2026-11-17T09:00:00Z")] }),
     ];
     const groups = triggerGroups(list, NOW, day, shortDate);
-    expect(groups.needs.map((row) => [row.trigger.id, row.line])).toEqual([["failing", "Its check keeps failing"], ["runaway", "It paused itself"]]);
+    expect(groups.needs.map((row) => [row.trigger.id, row.line])).toEqual([["failing", "Its check keeps failing"]]);
     expect(groups.today.map((row) => [row.trigger.id, row.line])).toEqual([["once", "Noticed something today"], ["busy", "Noticed something twice today"]]);
     expect(groups.quiet.map((row) => [row.trigger.id, row.line])).toEqual([["quiet-new", "Last noticed 11-17"], ["quiet-old", "Last noticed 11-16"], ["never", "Nothing noticed yet"], ["paused", "Paused"]]);
     expect(groups.watching).toBe(6);
@@ -178,6 +171,5 @@ describe("the Triggers page", () => {
     expect(triggerLine({ ...silent, last_checked_at: undefined }, NOW)).toMatch(/^Failing: it stopped without saying why/);
     const slow = trigger("t", { failing: true, failures: 3, failing_since: "2026-11-18T15:02:00Z", last_failure: "timed out after 30s" });
     expect(askDetail(slow, time)).toBe("3 times in a row since 15:02: timed out after 30s");
-    expect(askDetail(trigger("r", { paused: true, pause_reason: "runaway" }), () => "")).toBe("It woke Brain 6 times in an hour. Its latest change waits until you resume it.");
   });
 });
