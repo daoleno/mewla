@@ -7,6 +7,7 @@ import (
 	"image"
 	"log"
 	"runtime"
+	"sync"
 
 	"github.com/daoleno/mewla/daemon/screencast"
 )
@@ -15,7 +16,23 @@ import (
 // (package screencast): its pictures, and the person's input as RFB client
 // messages, the same bytes the RFB viewer sent.
 type Cast struct {
+	// mu guards what a re-layout swaps: the session and the picture numbering that runs across sessions.
+	mu      sync.Mutex
 	session Session
+	// swapped is closed (and replaced) when a re-layout ends: a picture or input waiting for the new session
+	// stops waiting. Nil when none is under way.
+	swapping chan struct{}
+	// base is added to a session's picture numbers, so the numbers keep rising across sessions; last is the
+	// newest one handed out; gen counts the sessions.
+	base, last, gen uint64
+	// failed is why the cast can no longer show a screen (a re-layout and the fallback both failed); closed, that
+	// the view ended (a session a re-layout made after that is put away at once).
+	failed error
+	closed bool
+	// backend, start and shaper re-lay the screen out for a turned phone (zero for a cast that can't).
+	backend Backend
+	start   context.Context
+	shaper  shapedStarter
 	release context.CancelFunc
 	// cursor: the pictures carry the computer's cursor.
 	cursor bool
@@ -32,7 +49,11 @@ var ErrShapeDisplayAsleep = errors.New("this computer's display is off and didn'
 
 // ShapeProblem says why the screen was not laid out for the phone that asked for it ("layout": the layout failed;
 // "asleep": the display is off and didn't wake), and shows as it is; "" when it was, or nothing was asked.
-func (c *Cast) ShapeProblem() string { return c.shapeProblem }
+func (c *Cast) ShapeProblem() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.shapeProblem
+}
 
 // capturesCursor says whether this computer's screen captures carry its
 // cursor: macOS's do (ScreenCaptureKit), Windows' and X11's do not.
@@ -88,7 +109,8 @@ func (s *Service) OpenCast(ctx context.Context, deviceID string, obs *Observer, 
 	var session Session
 	var err error
 	shapeProblem := ""
-	if shaper, ok := s.backend.(shapedStarter); ok && shape.X > 0 && shape.Y > 0 {
+	shaper, canShape := s.backend.(shapedStarter)
+	if canShape && shape.X > 0 && shape.Y > 0 {
 		if session, err = shaper.StartShaped(start, shape.X, shape.Y); err != nil {
 			log.Printf("screen: couldn't lay the screen out for the phone (%dx%d): %v", shape.X, shape.Y, err)
 			shapeProblem = "layout"
@@ -104,7 +126,11 @@ func (s *Service) OpenCast(ctx context.Context, deviceID string, obs *Observer, 
 	}
 	hold, release := context.WithCancel(ctx)
 	s.holdWhileViewing(hold, obs)
-	return &Cast{session: session, release: release, cursor: capturesCursor && !drawsPointer, shapeProblem: shapeProblem}, nil
+	cast := &Cast{session: session, release: release, cursor: capturesCursor && !drawsPointer, shapeProblem: shapeProblem, backend: s.backend, start: start}
+	if canShape {
+		cast.shaper = shaper
+	}
+	return cast, nil
 }
 
 // WatchWorkerCast lets an allowed device watch a Worker's agent using the
@@ -123,14 +149,124 @@ func (s *Service) WatchWorkerCast(ctx context.Context, deviceID, worker string) 
 	return &Cast{session: &agentWatch{agent: agent}, release: func() {}, cursor: capturesCursor}, nil
 }
 
-// Next is the screen's next picture.
+// Next is the screen's next picture. A re-layout (Reshape) does not end the stream: the pictures that follow are
+// the new session's, numbered on from the last.
 func (c *Cast) Next(ctx context.Context, after uint64) (screencast.Picture, error) {
-	frame, err := c.session.Frame(ctx, after)
-	if err != nil {
-		return screencast.Picture{}, err
+	for {
+		session, base, gen, err := c.waitSession(ctx)
+		if err != nil {
+			return screencast.Picture{}, err
+		}
+		var rel uint64
+		if after > base {
+			rel = after - base
+		}
+		frame, err := session.Frame(ctx, rel)
+		if err != nil {
+			c.mu.Lock()
+			swapped := c.gen != gen
+			c.mu.Unlock()
+			if swapped {
+				continue // the session ended because the screen was laid out again
+			}
+			return screencast.Picture{}, err
+		}
+		seq := base + frame.Seq
+		c.mu.Lock()
+		if c.gen != gen {
+			c.mu.Unlock()
+			continue // a picture of the screen before the layout, no longer the screen
+		}
+		if seq > c.last {
+			c.last = seq
+		}
+		c.mu.Unlock()
+		img := frame.Image
+		return screencast.Picture{Pix: img.Pix, Width: img.Rect.Dx(), Height: img.Rect.Dy(), Stride: img.Stride, RGB: true, Seq: seq}, nil
 	}
-	img := frame.Image
-	return screencast.Picture{Pix: img.Pix, Width: img.Rect.Dx(), Height: img.Rect.Dy(), Stride: img.Stride, RGB: true, Seq: frame.Seq}, nil
+}
+
+// waitSession is the session now showing the screen, once a re-layout under way is done.
+func (c *Cast) waitSession(ctx context.Context) (Session, uint64, uint64, error) {
+	for {
+		c.mu.Lock()
+		if c.failed != nil {
+			err := c.failed
+			c.mu.Unlock()
+			return nil, 0, 0, err
+		}
+		wait := c.swapping
+		if wait == nil {
+			session, base, gen := c.session, c.base, c.gen
+			c.mu.Unlock()
+			return session, base, gen, nil
+		}
+		c.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, 0, 0, ctx.Err()
+		}
+	}
+}
+
+// current is the session input goes to; nil while the screen is being laid out again (that input is dropped, as
+// the pointer's would be by a screen that changes under it).
+func (c *Cast) current() Session {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.swapping != nil || c.failed != nil {
+		return nil
+	}
+	return c.session
+}
+
+// Reshape lays the computer's own screen out again for a phone view of w x h points (the phone turned): the
+// desktop made for the old shape is put back, then a new one made; the pictures go on in the new size without the
+// view ending. It returns why the screen is not laid out for the phone ("layout", "asleep"), or "" when it is. A
+// cast that cannot lay its screen out (not a Mac, an agent's watch) does nothing. Not for two callers at once.
+func (c *Cast) Reshape(w, h int) string {
+	if c.shaper == nil || w <= 0 || h <= 0 {
+		return c.ShapeProblem()
+	}
+	c.mu.Lock()
+	if c.failed != nil {
+		c.mu.Unlock()
+		return "layout"
+	}
+	old := c.session
+	c.swapping = make(chan struct{})
+	c.gen++
+	c.mu.Unlock()
+	// One desktop at a time: the old one is put back before the new one is made.
+	_ = old.Close()
+	problem := ""
+	next, err := c.shaper.StartShaped(c.start, w, h)
+	if err != nil {
+		log.Printf("screen: couldn't lay the screen out for the phone (%dx%d): %v", w, h, err)
+		problem = "layout"
+		if errors.Is(err, ErrShapeDisplayAsleep) {
+			problem = "asleep"
+		}
+		next, err = c.backend.Start(c.start)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	done := c.swapping
+	c.swapping = nil
+	defer close(done)
+	if err != nil {
+		c.failed = err
+		return "layout"
+	}
+	if c.closed {
+		_ = next.Close()
+		return problem
+	}
+	c.session = next
+	c.base = c.last
+	c.shapeProblem = problem
+	return problem
 }
 
 // Input takes one RFB client message: a key, the pointer or the clipboard
@@ -139,7 +275,11 @@ func (c *Cast) Input(msg []byte) error {
 	if len(msg) == 6 && msg[0] == 5 {
 		c.mask = msg[1] &^ (8 | 16 | 32 | 64)
 	}
-	_, err := sessionInput{c.session}.Write(msg)
+	session := c.current()
+	if session == nil {
+		return nil
+	}
+	_, err := sessionInput{session}.Write(msg)
 	return err
 }
 
@@ -149,15 +289,22 @@ func (c *Cast) Cursor() bool { return c.cursor }
 // FineScroll says whether this screen scrolls by pixels (Scroll goes to the
 // system as such), so the viewer should send pixels rather than notches.
 func (c *Cast) FineScroll() bool {
-	_, ok := scrollerOf(c.session)
+	c.mu.Lock()
+	session := c.session
+	c.mu.Unlock()
+	_, ok := scrollerOf(session)
 	return ok
 }
 
 // Scroll scrolls by (dx, dy) picture pixels at (x, y): by pixels where the
 // system takes them, else as wheel notches of 120 pixels, the rest kept.
 func (c *Cast) Scroll(x, y, dx, dy int) error {
-	if fine, ok := scrollerOf(c.session); ok {
-		if w, watched := c.session.(*agentWatch); watched {
+	session := c.current()
+	if session == nil {
+		return nil
+	}
+	if fine, ok := scrollerOf(session); ok {
+		if w, watched := session.(*agentWatch); watched {
 			w.agent.watchInput(InputScroll)
 		}
 		return fine.Scroll(x, y, dx, dy)
@@ -177,10 +324,10 @@ func (c *Cast) Scroll(x, y, dx, dy int) error {
 			} else {
 				c.rest[axis.i] -= notch
 			}
-			if err := c.session.Pointer(x, y, c.mask|bit); err != nil {
+			if err := session.Pointer(x, y, c.mask|bit); err != nil {
 				return err
 			}
-			if err := c.session.Pointer(x, y, c.mask); err != nil {
+			if err := session.Pointer(x, y, c.mask); err != nil {
 				return err
 			}
 		}
@@ -218,7 +365,11 @@ func (s sessionInput) Write(msg []byte) (int, error) {
 // Close ends the capture and lets the display go.
 func (c *Cast) Close() {
 	c.release()
-	_ = c.session.Close()
+	c.mu.Lock()
+	c.closed = true
+	session := c.session
+	c.mu.Unlock()
+	_ = session.Close()
 }
 
 // CastEncoder is this computer's own H.264 encoder for pushed video

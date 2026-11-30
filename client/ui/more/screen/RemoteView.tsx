@@ -10,7 +10,7 @@ import { parseScreenViewerMessage, type ScreenHostMessage, type ScreenKey, type 
 import type { ScreenStreamStats } from "../../../core/screen/screenStream";
 import { keyboardLift } from "../../../core/shell/belowStack";
 import { belowSections } from "../../shell/below";
-import { echoLine, echoNextChange, fitMessage, NO_REFLOW, pushEcho, shouldFit, type EchoEntry, type StageReflow, type StageSize } from "../../../core/screen/stage";
+import { echoLine, echoNextChange, fitMessage, NO_REFLOW, pushEcho, RESHAPE_SETTLE_MS, shapeMessage, shapeTurned, shouldFit, type EchoEntry, type StageReflow, type StageSize } from "../../../core/screen/stage";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { SCREEN_VIEWER_SOURCE } from "./viewerSource";
 import { screenWebViewScrolls } from "../../../core/screen/viewerHost";
@@ -118,6 +118,9 @@ export class RemoteSession {
   readonly reflow = signal<StageReflow>(NO_REFLOW, { equals: (a, b) => a.on === b.on && a.host === b.host });
   /** The view's size as the viewer measured it. */
   readonly viewSize = signal<StageSize | null>(null);
+  /** The shape the computer's own screen was last asked to be laid out in (when this view opened, or after a turn). */
+  private shaped: { width: number; height: number } | null = null;
+  private reshapeTimer: ReturnType<typeof setTimeout> | null = null;
   /** The size the window was last laid out for, while held. */
   private fitted: StageSize | null = null;
   private connection: ScreenConnection | null = null;
@@ -245,6 +248,8 @@ export class RemoteSession {
         },
       });
     }
+    const shaped = this.options.shape?.() ?? null;
+    this.shaped = shaped;
     const connection = new ScreenConnection(
       this.server,
       {
@@ -277,13 +282,30 @@ export class RemoteSession {
       this.options.worker,
       this.options.route,
       needsSoftKeyboard(),
-      this.options.shape?.() ?? null,
+      shaped,
     );
     this.connection = connection;
     // Signing or opening the socket failed: say why now, not after the deadline.
     connection.connect().catch((error: unknown) => {
       if (attempt === this.attempt) this.lose(error instanceof Error && error.message ? error.message : String(error));
     });
+  }
+
+  /**
+   * The phone turned: a Mac's own screen, laid out in the view's shape, is laid out again in the new one, in this
+   * same view (the computer puts the old desktop back and makes the new one; the picture goes on in the new size).
+   * It waits for the window to keep its shape a moment, so a phone turned back and forth lays out what it ends in.
+   * Another computer shows its screen as it is, so a turn tells it nothing.
+   */
+  reshape(): void {
+    if (this.reshapeTimer) clearTimeout(this.reshapeTimer);
+    this.reshapeTimer = setTimeout(() => {
+      this.reshapeTimer = null;
+      const now = this.options.shape?.() ?? null;
+      if (!this.mac || !this.connection || !now || !shapeTurned(this.shaped, now)) return;
+      this.shaped = now;
+      this.connection.control(shapeMessage(now));
+    }, RESHAPE_SETTLE_MS);
   }
 
   /** The web view could not show the viewer page (not granted, no web views, a load error). */
@@ -346,6 +368,8 @@ export class RemoteSession {
   disconnect(cause = "closed", reason: string | null = null): void {
     if (this.connection) this.reportUnopened(this.connection, cause, reason);
     this.attempt++;
+    if (this.reshapeTimer) clearTimeout(this.reshapeTimer);
+    this.reshapeTimer = null;
     this.stopDeadline?.();
     this.stopDeadline = null;
     this.stopViewerWatch?.();

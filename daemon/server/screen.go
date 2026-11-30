@@ -216,6 +216,15 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 	if problem := cast.ShapeProblem(); problem != "" {
 		sendJSON(map[string]string{"type": "shape", "problem": problem})
 	}
+	// The phone turned: its desktop is made again in the new shape, in the same view. A turn that comes while
+	// that is under way replaces the one waiting (never a queue of them), and the shape the screen has now is
+	// not made again.
+	shapes := newReshaper()
+	if !watch {
+		go shapes.run(ctx, phoneShape(r.URL.Query().Get("shape")), func(want image.Point) {
+			sendJSON(map[string]string{"type": "shape", "problem": cast.Reshape(want.X, want.Y)})
+		})
+	}
 	name := device.Name
 	if name == "" {
 		name = "A paired device"
@@ -272,8 +281,10 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 				continue // input rides the data channels
 			}
 			var msg struct {
-				Type string          `json:"type"`
-				T    json.RawMessage `json:"t"`
+				Type   string          `json:"type"`
+				T      json.RawMessage `json:"t"`
+				Width  int             `json:"width"`
+				Height int             `json:"height"`
 			}
 			if json.Unmarshal(data, &msg) != nil {
 				continue
@@ -281,6 +292,10 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 			switch msg.Type {
 			case "ping":
 				sendJSON(map[string]any{"type": "pong", "t": msg.T})
+			case "shape":
+				if want := phoneShapeOf(msg.Width, msg.Height); want != (image.Point{}) {
+					shapes.offer(want)
+				}
 			case "seen":
 				summary.seenMessage(data)
 			case "rtc", "ice":
@@ -362,6 +377,11 @@ func phoneShape(value string) image.Point {
 	if n, err := fmt.Sscanf(value, "%dx%d", &w, &h); err != nil || n != 2 {
 		return image.Point{}
 	}
+	return phoneShapeOf(w, h)
+}
+
+// phoneShapeOf is a phone's view of w x h points, or none when it is out of a phone's range.
+func phoneShapeOf(w, h int) image.Point {
 	if w < 240 || h < 240 || w > 1400 || h > 1400 {
 		return image.Point{}
 	}

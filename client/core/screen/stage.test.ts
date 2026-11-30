@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentDisplay } from "./screen";
-import { echoLine, echoNextChange, fitMessage, hostLabel, parseReflow, pickStageAgent, pushEcho, shouldFit, stageAgents, stageName } from "./stage";
+import { echoLine, echoNextChange, fitMessage, hostLabel, parseReflow, pickStageAgent, pushEcho, shapeMessage, shapeTurned, shouldFit, stageAgents, stageName } from "./stage";
 
 const display = (id: string, more: Partial<AgentDisplay> = {}): AgentDisplay => ({ id, width: 1280, height: 800, control: "agent", apps: 0, browser: 1, ...more });
 
@@ -54,6 +54,21 @@ describe("laying the page out for the phone", () => {
   test("a view too small for a page (a float) is never laid out for", () => {
     expect(shouldFit(null, { width: 168, height: 300, dpr: 3 })).toBe(false);
     expect(shouldFit(null, { width: 412, height: 760, dpr: 0 })).toBe(false);
+  });
+
+  test("a computer's own screen is asked again only when the phone turned between taller and wider", () => {
+    expect(shapeTurned({ width: 412, height: 760 }, { width: 915, height: 411 })).toBe(true);
+    expect(shapeTurned({ width: 915, height: 411 }, { width: 412, height: 760 })).toBe(true);
+    // the keyboard, a status bar: the same side up
+    expect(shapeTurned({ width: 412, height: 760 }, { width: 412, height: 430 })).toBe(false);
+    expect(shapeTurned({ width: 915, height: 279 }, { width: 915, height: 411 })).toBe(false);
+    // no shape asked for (an agent's display, watching, a desktop): never
+    expect(shapeTurned(null, { width: 915, height: 411 })).toBe(false);
+    expect(shapeTurned({ width: 412, height: 760 }, null)).toBe(false);
+  });
+
+  test("the shape message is whole points", () => {
+    expect(shapeMessage({ width: 914.6, height: 411.2 })).toEqual({ type: "shape", width: 915, height: 411 });
   });
 
   test("the fit message is whole points", () => {

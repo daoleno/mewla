@@ -441,6 +441,12 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
     untracked(() => session()?.setAlign(centered ? "center" : "top"));
   });
 
+  // The phone turned: a computer that laid its own screen out in the view's shape does it again in the new one.
+  effect(() => {
+    windowSize();
+    untracked(() => session()?.reshape());
+  });
+
   const readout = (): StreamReadout => {
     const s = session();
     const viewer = s?.viewerStats() ?? null;
@@ -967,5 +973,7 @@ const STAGE_CHROME = 132;
 
 /** The stage a phone's window leaves for the picture, in points (its desktop's shape on a computer that lays itself out). */
 export function stageShape(window: { width: number; height: number }): { width: number; height: number } {
+  // Held sideways the picture owns the whole window (Screen's immersive mode), not what a bar and controls leave.
+  if (window.height < ROOMY_MIN_HEIGHT) return { width: window.width, height: Math.max(240, window.height) };
   return { width: window.width, height: Math.max(240, window.height - STAGE_CHROME) };
 }

@@ -473,6 +473,47 @@ describe("Screen: the live viewer", () => {
     expect(opened(app)).toHaveLength(1);
   });
 
+  const shapesSent = (app: App) => sent(app).filter((m) => (m as { type?: string }).type === "shape");
+
+  test("a turn asks the Mac for a desktop of the new shape in the same view, and turning back asks again", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
+    await goLive(app);
+    expect(new URL((opened(app)[0].data as { url: string }).url).searchParams.get("shape")).toBe("390x712");
+    await app.setViewport(844, 390);
+    await app.waitUntil(() => shapesSent(app).length === 1);
+    // Sideways the picture owns the whole window.
+    expect(shapesSent(app)[0]).toEqual({ type: "shape", width: 844, height: 390 });
+    // The keyboard in the same orientation asks nothing.
+    await app.setViewport(844, 200);
+    await app.wait(600);
+    expect(shapesSent(app)).toHaveLength(1);
+    await app.setViewport(390, 844);
+    await app.waitUntil(() => shapesSent(app).length === 2);
+    expect(shapesSent(app)[1]).toEqual({ type: "shape", width: 390, height: 712 });
+    // Never a new view.
+    expect(opened(app)).toHaveLength(1);
+  });
+
+  test("a phone turned and back within a moment asks the Mac for nothing", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
+    await goLive(app);
+    await app.setViewport(844, 390);
+    await app.setViewport(390, 844);
+    await app.setViewport(844, 390);
+    await app.setViewport(390, 844);
+    await app.wait(900);
+    expect(shapesSent(app)).toHaveLength(0);
+  });
+
+  test("a turn does not ask a computer that shows its screen as it is", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json({ ...base, platform: "windows" }) }));
+    await goLive(app);
+    await app.setViewport(844, 390);
+    await app.wait(900);
+    expect(shapesSent(app)).toHaveLength(0);
+    expect(opened(app)).toHaveLength(1);
+  });
+
   test("a Mac that couldn't lay its screen out for the phone says so, and the view stays up with its picture", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
     await goLive(app);
