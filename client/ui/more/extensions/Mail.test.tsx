@@ -219,6 +219,55 @@ describe("Mail", () => {
     await again.waitFor("id:mail-none");
   });
 
+  test("the line under the title and the Extensions row say what is true: never Connected while signed out or out of reach", async () => {
+    let account: Record<string, unknown> = { ...mailAccount, status: "authorization_required" };
+    let status: Record<string, unknown> = { signed_out: true };
+    const ops: string[] = [];
+    const c = computer((request) => {
+      if (request.action === "list") return { catalog, accounts: [account] };
+      if (request.tool === "list_mailboxes") return { result: { mailboxes: [], status } };
+      return {};
+    });
+    const options = {
+      ...c.options,
+      host: { ...c.options.host, params: { page: { name: "extensions" } } },
+      network: {
+        "POST http://desk.test:9877/friends": (request: { body?: string | null }) => {
+          const op = JSON.parse(request.body ?? "{}") as { op: string };
+          ops.push(op.op);
+          if (op.op === "login_start") return { body: { login_id: "L1", user_code: "WXYZ", verification_uri: "https://mewla.test/device", interval_seconds: 1, expires_at_ms: Date.now() + 600_000 } };
+          return { body: { status: "pending" } };
+        },
+      },
+    };
+    const app = await open(HARNESS, options);
+    await app.waitFor("id:connect-mail");
+    expect(app.texts()).toContain("Needs fixing");
+    expect(app.texts()).toContain("Sign in");
+    expect(app.texts()).not.toContain("Reconnect");
+    // The row's Sign in opens Mail's page with the sign-in already started.
+    await app.press("id:connect-mail");
+    await app.waitFor("id:mail-sign-in-code");
+    expect(ops).toContain("login_start");
+    expect(app.texts()).toContain("Needs sign-in again");
+    expect(app.texts()).not.toContain("Connected");
+
+    account = { ...mailAccount, status: "error", unavailable: "Agent Mail can't be reached right now" };
+    status = { last_error: "reach mail service: connection refused" };
+    const page = await open(HARNESS, c.options);
+    await page.waitFor("id:mail-unreachable");
+    expect(page.texts()).toContain("Unavailable");
+    expect(page.texts()).not.toContain("Connected");
+    expect(page.texts()).not.toContain("Check now"); // Mail keeps trying by itself: its page has no OAuth recovery
+
+    account = mailAccount;
+    status = {};
+    await page.host.send("app.daemonPush", { type: "connections_changed", connections: { catalog, accounts: [account] } });
+    await page.host.send("app.daemonPush", { type: "mail_changed" });
+    await page.waitUntil(() => page.texts().includes("Connected"));
+    expect(page.texts()).not.toContain("Unavailable");
+  });
+
   test("a sign-in answer that does not come leaves the code up, says so, and the approval still turns Agent Mail on", async () => {
     let signedIn = false;
     let accounts: unknown[] = [];

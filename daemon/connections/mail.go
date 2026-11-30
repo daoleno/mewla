@@ -31,6 +31,23 @@ type MailBackend interface {
 	// TurnedOn is told that Mail was turned on (or on again after a sign-in):
 	// fetching starts at once. It must not block.
 	TurnedOn()
+	// Health is what stands between Mail and new mail: "signed_out" (the
+	// computer must sign in to its Mewla account), "unreachable" (the mail
+	// service did not answer the last fetch) or "". It must not block.
+	Health() string
+}
+
+// MailUnreachable is what Agent Mail's account says while the mail service
+// does not answer (the app shows it as Unavailable).
+const MailUnreachable = MailName + " can't be reached right now"
+
+// MailChanged is told that Mail's health may have changed: the account list
+// is made again and every paired app hears it when it did.
+func (m *Manager) MailChanged() {
+	m.mu.Lock()
+	m.cacheListLocked()
+	m.mu.Unlock()
+	m.pushConnections()
 }
 
 // ErrMailSignIn means Mail was turned on on a computer not signed in to a

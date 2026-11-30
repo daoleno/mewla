@@ -16,9 +16,11 @@ const catalog = [
   { id: "mail", name: "Agent Mail", available: true, setup_url: "", description: "Email addresses of their own for your agents: sign-ups, codes and links" },
   { id: "github", name: "GitHub", available: true, setup_url: "", description: "Repositories, issues and pull requests" },
 ];
+// The computer's account says what stands between Mail and new mail, as daemon/connections does.
 const account = (enabled: boolean) => ({
   id: "mail-1", integration: "mail", name: "Agent Mail", identity: "Addresses on mewlamail.com for your agents",
-  enabled, status: "connected", history: [], access: { read: "allowed", write: "none", allowed: 7, tools: 7 },
+  enabled, history: [], access: { read: "allowed", write: "none", allowed: 7, tools: 7 },
+  ...(!enabled ? { status: "connected" } : scene.status.signed_out ? { status: "authorization_required" } : scene.status.last_error ? { status: "error", unavailable: "Agent Mail can't be reached right now" } : { status: "connected" }),
 });
 const box = { address: "sign-up-at-example-k7m2qa@mewlamail.com", purpose: "sign-up at example.com", owner: "worker-1", created_at_ms: now - 60_000, expires_at_ms: now + 7 * DAY, messages: 0, unread: 0 };
 const arrived = { id: "m1", address: box.address, received_at_ms: now, from: "Example <no-reply@example.com>", subject: "Your sign-in code", size: 4200, codes: ["305718"], seen: false };
@@ -72,6 +74,8 @@ installPlatform({
     if (op.op === "login_start") return json({ login_id: "L1", user_code: "K7QD-2MXP", verification_uri: "https://connect.mewla.ai/device", interval_seconds: 2, expires_at_ms: Date.now() + 900_000 });
     if (!scene.approved) return json({ status: "pending", unreachable: true });
     scene.signedIn = true;
+    scene.status = {};
+    daemon.push({ type: "connections_changed", connections: { catalog, accounts: [account(scene.on)] } });
     return json({ status: "done", account: "owner" });
   },
 });

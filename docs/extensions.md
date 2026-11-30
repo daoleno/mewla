@@ -295,7 +295,9 @@ Agent Mail's page shows the current computer's addresses with what each is for, 
 long it stays open and its unread mail, and follows them while it is open: an
 address an agent makes and the mail it receives appear by themselves. When Agent
 Mail is off, the page offers **Turn on**; when the computer is signed out of its
-Mewla account, **Sign in**. Tap one to see what it received, and a
+Mewla account, it reads **Needs sign-in again** and offers **Sign in** (so does
+its row in Extensions); when Agent Mail's service can't be reached, it reads
+**Unavailable** and keeps trying by itself. Tap an address to see what it received, and a
 message to read it, copy a code or open a link. **Release** closes an address
 for good. Turning Agent Mail off, or disconnecting it, releases every open
 address at once: nothing keeps arriving while it is off. What was received stays

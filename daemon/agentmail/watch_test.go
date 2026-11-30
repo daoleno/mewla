@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -81,5 +82,43 @@ func TestWatchTellsTurnedOnAndAnEmptyDirIsUnused(t *testing.T) {
 	case <-changes:
 	case <-time.After(5 * time.Second):
 		t.Fatal("turned on was not told")
+	}
+}
+
+// Signing in or out (here or with `mewla logout`) is told, though the account
+// lives outside the watched mail directory.
+func TestWatchTellsASignInOrOut(t *testing.T) {
+	saved := watchAccountEvery
+	watchAccountEvery = 50 * time.Millisecond
+	defer func() { watchAccountEvery = saved }()
+	var mu sync.Mutex
+	signedIn := false
+	runtime := &Runtime{Dir: filepath.Join(t.TempDir(), "mail"), SignedIn: func() bool { mu.Lock(); defer mu.Unlock(); return signedIn }}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	changes := make(chan struct{}, 8)
+	go func() { _ = runtime.Watch(ctx, func() { changes <- struct{}{} }) }()
+	time.Sleep(100 * time.Millisecond)
+	for _, now := range []bool{true, false} {
+		mu.Lock()
+		signedIn = now
+		mu.Unlock()
+		select {
+		case <-changes:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("signed in = %v was not told", now)
+		}
+	}
+}
+
+func TestHealthSaysWhatStandsBetweenMailAndNewMail(t *testing.T) {
+	state := t.TempDir()
+	b := Backend{Runtime: &Runtime{Dir: filepath.Join(state, "mail")}, StateDir: state}
+	if got := b.Health(); got != "signed_out" {
+		t.Fatalf("no account = %q", got)
+	}
+	b.Runtime.setStatus(func(s *Status) { s.LastError = "reach mail service: connection refused" })
+	if got := b.Health(); got != "signed_out" {
+		t.Fatalf("signed out comes first = %q", got)
 	}
 }

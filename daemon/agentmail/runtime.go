@@ -53,6 +53,9 @@ type Runtime struct {
 	// then releases every open address (TurnedOff does it at once; this is
 	// the retry when that could not reach the service).
 	Off func() bool
+	// SignedIn, when set, reports whether this computer is signed in to its
+	// Mewla account; Watch tells a change (a sign-out elsewhere, `mewla logout`).
+	SignedIn func() bool
 
 	once     sync.Once
 	chanOnce sync.Once

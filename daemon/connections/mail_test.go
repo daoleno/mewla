@@ -13,6 +13,7 @@ type fakeMail struct {
 	signedIn bool
 	off      int
 	on       int
+	health   string
 	calls    []string
 	block    chan struct{}
 }
@@ -22,6 +23,8 @@ func (f *fakeMail) SignedIn() bool { return f.signedIn }
 func (f *fakeMail) TurnedOff() { f.off++ }
 
 func (f *fakeMail) TurnedOn() { f.on++ }
+
+func (f *fakeMail) Health() string { return f.health }
 
 func (f *fakeMail) Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error) {
 	f.calls = append(f.calls, tool)
@@ -211,5 +214,57 @@ func TestMailAccountSavedUnderTheOldNameShowsTheNewOne(t *testing.T) {
 	}
 	if third.renameMail() {
 		t.Fatal("the new name was not saved")
+	}
+}
+
+// On is not Connected while no mail can come: Agent Mail's account says why in
+// the words every Extension uses, and every paired app hears the change. Its
+// tools still answer (the page reads its addresses to offer Sign in).
+func TestMailAccountSaysItsHealth(t *testing.T) {
+	m, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &fakeMail{signedIn: true}
+	m.SetMail(backend)
+	var told []string
+	m.SetChanged(func(r Response) {
+		for _, a := range r.Accounts {
+			if a.Integration == "mail" {
+				told = append(told, a.Status+"|"+a.Unavailable)
+			}
+		}
+	})
+	added := mustHandle(t, m, Request{Action: "add", Input: &Input{Integration: "mail"}})
+	status := func() string {
+		for _, a := range mustHandle(t, m, Request{Action: "list"}).Accounts {
+			if a.ID == added.Account.ID {
+				return a.Status + "|" + a.Unavailable
+			}
+		}
+		return "missing"
+	}
+	if got := status(); got != "connected|" {
+		t.Fatalf("healthy = %q", got)
+	}
+	backend.health = "signed_out"
+	m.MailChanged()
+	if got := status(); got != "authorization_required|" {
+		t.Fatalf("signed out = %q", got)
+	}
+	backend.health = "unreachable"
+	m.MailChanged()
+	if got := status(); got != "error|"+MailUnreachable {
+		t.Fatalf("unreachable = %q", got)
+	}
+	if _, err := m.Handle(context.Background(), Request{Action: "invoke", ID: added.Account.ID, Tool: "list_mailboxes"}); err != nil {
+		t.Fatalf("its tools stop answering while unreachable: %v", err)
+	}
+	backend.health = ""
+	m.MailChanged()
+	m.MailChanged() // nothing changed: nothing told
+	want := []string{"connected|", "authorization_required|", "error|" + MailUnreachable, "connected|"}
+	if strings.Join(told, ",") != strings.Join(want, ",") {
+		t.Fatalf("told %v, want %v", told, want)
 	}
 }

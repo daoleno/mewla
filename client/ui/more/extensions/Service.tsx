@@ -3,7 +3,7 @@ import type { JSX } from "nsh";
 import { accountRow, openAccountId } from "../../../core/extensions/accountListModel";
 import { AWS_SESSION_LENGTHS, cloudProfileGroups, sessionLengthLabel } from "../../../core/extensions/cloudProfilesModel";
 import { showMenu } from "../../kit/Menu";
-import { type ConnectionRequest, type PluginAccount, type PluginIntegration } from "../../../core/extensions/connections";
+import { accountStatus, type ConnectionRequest, type PluginAccount, type PluginIntegration } from "../../../core/extensions/connections";
 import {
   accessControl,
   accountRecovery,
@@ -84,9 +84,16 @@ export function ServicePage(props: { id: string; nav: PageNav }) {
   );
 }
 
-/** The detail's top block (SPEC §15 Collection): a 64 pt tile, the name in display type, the state line. */
+/**
+ * The detail's top block (SPEC §15 Collection): a 64 pt tile, the name in display type, the state line. An account
+ * to sign in again says so on its card; Agent Mail has no card, so its line says it.
+ */
 function Header(props: { plugin: PluginIntegration; accounts: PluginAccount[] }) {
-  const state = () => serviceState(props.plugin, props.accounts);
+  const state = () => {
+    const s = serviceState(props.plugin, props.accounts);
+    if (s.kind === "reconnect" && props.plugin.id === "mail") return { kind: "status" as const, label: accountStatus(s.account), tone: accountTone(s.account) };
+    return s;
+  };
   return (
     <View testID="service-header" class="gap-3 px-1 pb-2 pt-3">
       <LeadHero testID="service-hero-lead" lead={serviceRowLead(props.plugin.id, 40)} />

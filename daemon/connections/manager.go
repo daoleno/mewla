@@ -394,6 +394,17 @@ func (m *Manager) projection(r *record) Account {
 			}
 		}
 	}
+	if r.Account.Integration == "mail" && r.Account.Enabled && r.Account.Status != "disconnected" && m.mail != nil {
+		// On is not Connected while no mail can come: the account says why, in
+		// the words every Extension uses (its tools still answer; the record
+		// is not changed).
+		switch m.mail.Health() {
+		case "signed_out":
+			a.Status = "authorization_required"
+		case "unreachable":
+			a.Status, a.Unavailable = "error", MailUnreachable
+		}
+	}
 	a.Access = &Access{Read: groupState(a.Tools, "read"), Write: groupState(a.Tools, "write"), WriteConsent: writeConsent(r), ReadConsent: readConsent(r), WriteUpgrade: writeUpgrade(r), Tools: len(a.Tools)}
 	for _, t := range a.Tools {
 		if t.Allowed {

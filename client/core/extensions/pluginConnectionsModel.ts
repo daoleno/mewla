@@ -285,6 +285,8 @@ export function accountRecovery(account: PluginAccount, serviceName: string): Ac
   }
   // Off is a choice, not a fault: the account's own switch turns it back on.
   if (!account.enabled) return null;
+  // Agent Mail's page says what stands between it and new mail, with its own Sign in; no OAuth Reconnect.
+  if (account.integration === "mail") return null;
   if (account.status === "authorization_required" && account.integration === "aws") {
     // AWS ends a sign-in after 12 hours; signing in again renews this account.
     return { title: "Needs sign-in again", detail: "AWS stopped accepting this session.", action: "reconnect", actionLabel: "Sign in to AWS", tone: "warning" };

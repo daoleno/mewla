@@ -16,13 +16,17 @@ import (
 // new address or message is several writes.
 const watchSettle = 250 * time.Millisecond
 
+// watchAccountEvery is how often Watch looks whether the computer signed in or
+// out (a stat and a small read).
+var watchAccountEvery = 15 * time.Second
+
 // Watch tells changed about every change to this computer's mailboxes and
 // mail, by whichever process made it: the daemon's fetch loop, a tool call,
 // or an agent's own `mewla mail` command (its own process, writing the same
 // store). A change also wakes the fetch loop, so mail to an address an agent
 // just made from the command line is fetched at once. A change of the fetch
-// status the page shows (signed out, out of reach, fetching again) and Agent
-// Mail turned on are told too. It returns when ctx ends; changed is called
+// status the page shows (signed out, out of reach, fetching again), Agent Mail
+// turned on and the computer signing in or out are told too. It returns when ctx ends; changed is called
 // from one goroutine at a time.
 //
 // Only the mail directory is watched (made here when it is not there yet; an
@@ -44,10 +48,22 @@ func (r *Runtime) Watch(ctx context.Context, changed func()) error {
 	dir := filepath.Clean(r.Dir)
 	last := r.digest(ctx)
 	var settle <-chan time.Time
+	// The account's sign-in lives outside the mail directory (and on macOS a
+	// whole state directory is too dear to watch): it is looked at now and then.
+	signedIn := r.SignedIn != nil && r.SignedIn()
+	account := time.NewTicker(watchAccountEvery)
+	defer account.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-account.C:
+			if r.SignedIn != nil {
+				if now := r.SignedIn(); now != signedIn {
+					signedIn = now
+					changed()
+				}
+			}
 		case event, ok := <-watcher.Events:
 			if !ok {
 				return nil

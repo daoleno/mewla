@@ -1004,12 +1004,19 @@ func runDaemon(args []string, stderr io.Writer) error {
 			gc.Record(gcRoot, gc.Event{At: time.Now(), Action: gc.ActionReleased, Kind: "mailbox", Subject: address, Detail: "its Session " + owner + " ended"})
 		},
 	}
-	connectionManager.SetMail(agentmail.Backend{Runtime: mailRuntime, StateDir: authManager.StorageDir()})
+	mailBackend := agentmail.Backend{Runtime: mailRuntime, StateDir: authManager.StorageDir()}
+	mailRuntime.SignedIn = mailBackend.SignedIn
+	connectionManager.SetMail(mailBackend)
 	go func() { _ = mailRuntime.Run(ctx) }()
 	// An open Agent Mail page follows its addresses and mail as they change,
 	// whichever process changed them (an agent's own `mewla mail` too).
 	go func() {
-		if err := mailRuntime.Watch(ctx, srv.NotifyMailChanged); err != nil && ctx.Err() == nil {
+		changed := func() {
+			srv.NotifyMailChanged()
+			// The Extensions row and the page's status line say Mail's health too.
+			connectionManager.MailChanged()
+		}
+		if err := mailRuntime.Watch(ctx, changed); err != nil && ctx.Err() == nil {
 			log.Printf("mail: not watching for changes: %v", err)
 		}
 	}()

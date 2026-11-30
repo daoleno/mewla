@@ -38,9 +38,17 @@ function failure(reason: unknown, fallback: string): string {
 
 let turnOnAtOnce = false;
 
-/** The Extensions row's Turn on found the computer signed out: Mail's page starts the sign-in when it shows. */
+/**
+ * The Extensions row's Turn on found the computer signed out, or its Sign in was pressed: Mail's page starts the
+ * sign-in when it shows.
+ */
 export function turnOnMailWhenShown(): void {
   turnOnAtOnce = true;
+}
+
+/** Mail's page read that nothing needs signing in: a Sign in pressed on the row has nothing left to start. */
+function forgetTurnOnAtOnce(): void {
+  turnOnAtOnce = false;
 }
 
 function computerName(): string {
@@ -94,7 +102,7 @@ export function MailOffer(props: { signIn?: boolean }) {
       }
     }
   };
-  if (turnOnAtOnce && !props.signIn) {
+  if (turnOnAtOnce) {
     turnOnAtOnce = false;
     void turnOn();
   }
@@ -157,7 +165,9 @@ export function MailPanel(props: { accountId: string }) {
 
   const load = async () => {
     try {
-      list.set(await listMailboxes(request, id));
+      const read = await listMailboxes(request, id);
+      if (mailTrouble(read.status) !== "signed_out") forgetTurnOnAtOnce();
+      list.set(read);
       loadError.set(null);
     } catch (reason) {
       // A computer out of reach is the wait's own state (it says so); this is what it answered.

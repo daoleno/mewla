@@ -223,14 +223,18 @@ function ServiceRowView(props: { row: ServiceRow; nav: PageNav; custom?: boolean
   const press = () => {
     const state = row().state;
     if (state.kind === "reconnect" && several()) open();
-    else if (state.kind === "reconnect") void plugins()?.recover(state.account, "reconnect");
+    else if (state.kind === "reconnect" && id === "mail") {
+      // Agent Mail signed out: its page signs the computer in at once.
+      turnOnMailWhenShown();
+      open();
+    } else if (state.kind === "reconnect") void plugins()?.recover(state.account, "reconnect");
     else connect();
   };
   const connecting = () => connectingService() === id;
   // A button waits only while the computer answers a request. A sign-in left waiting for another service doesn't
   // hold it (owner 11-14: every Reconnect read as disabled): starting this one ends that one.
   const blocked = () => flowState().running !== null;
-  const label = () => (kind() === "reconnect" ? (several() ? "Fix" : "Reconnect") : props.custom ? "Add" : id === "mail" ? "Turn on" : "Connect");
+  const label = () => (kind() === "reconnect" ? (several() ? "Fix" : id === "mail" ? "Sign in" : "Reconnect") : props.custom ? "Add" : id === "mail" ? "Turn on" : "Connect");
   // Under Connected the section says it: a row adds a word only when it is something else (Off, Read only, a warning).
   const stateLabel = () => {
     const state = row().state;
@@ -256,7 +260,9 @@ function ServiceRowView(props: { row: ServiceRow; nav: PageNav; custom?: boolean
               label={label()}
               accessibilityLabel={(() => {
                 const state = row().state;
-                return several() ? `Fix ${row().plugin.name}: ${expiredAccounts(row()).length} accounts to sign in again` : state.kind === "reconnect" ? `Reconnect ${state.account.name}` : label();
+                if (several()) return `Fix ${row().plugin.name}: ${expiredAccounts(row()).length} accounts to sign in again`;
+                if (state.kind === "reconnect" && id === "mail") return `Sign in for ${row().plugin.name}`;
+                return state.kind === "reconnect" ? `Reconnect ${state.account.name}` : label();
               })()}
               disabled={blocked()}
               onPress={press}

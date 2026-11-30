@@ -40,6 +40,19 @@ func (b Backend) TurnedOn() {
 	b.Runtime.tell()
 }
 
+// Health is what stands between Mail and new mail: "signed_out", "unreachable"
+// (the last fetch failed; the fetch loop keeps trying) or "".
+func (b Backend) Health() string {
+	status := b.Runtime.CurrentStatus()
+	switch {
+	case status.SignedOut || !b.SignedIn():
+		return "signed_out"
+	case status.LastError != "":
+		return "unreachable"
+	}
+	return ""
+}
+
 // SignedIn reports whether this computer is signed in to a Mewla account.
 func (b Backend) SignedIn() bool {
 	_, ok, err := remote.LoadAccount(b.StateDir)
