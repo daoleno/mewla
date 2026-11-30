@@ -484,6 +484,15 @@ describe("Screen: the live viewer", () => {
     expect(shapeOf((opened(app)[2].data as { url: string }).url)).toBe("390x712");
   });
 
+  test("a turn does not restart the view of a computer that shows its screen as it is", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json({ ...base, platform: "windows" }) }));
+    await goLive(app);
+    await app.setViewport(844, 390);
+    await app.wait(300);
+    expect(opened(app)).toHaveLength(1);
+    expect(app.shows("id:screen-rail")).toBe(true);
+  });
+
   test("the menu disconnects while live and reconnects after", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }));
     await goLive(app);

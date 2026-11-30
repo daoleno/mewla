@@ -18,9 +18,10 @@ import { canShowFullSize, modifiersFor, needsSoftKeyboard, RemoteSession, Remote
 /**
  * Take over and Stop sit in the header, not in a bar under the picture, on a wide window, a desktop and a phone turned on
  * its side: there the bar and the header leave the picture 236 of 411 points, and the page laid out for it a thin strip
- * (11-30). A phone upright keeps the bar at the thumb.
+ * (11-30). A phone upright keeps the bar at the thumb; a tablet and a browser window keep what they have.
  */
 const sideways = computed(() => {
+  if (platform.idiom !== "phone") return false;
   const size = windowSize();
   return size.width > size.height;
 });

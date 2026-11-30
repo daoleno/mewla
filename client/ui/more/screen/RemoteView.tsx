@@ -287,11 +287,12 @@ export class RemoteSession {
   }
 
   /**
-   * The phone turned: a computer's own screen laid out in the view's shape when the view opened is asked again, in the
-   * new shape (the desktop is made once per view, so a turn is a new view; an agent's display is laid out by `fit`).
+   * The phone turned: a Mac's own screen, laid out in the view's shape when the view opened, is asked again in the new
+   * shape (the desktop is made once per view, so a turn is a new view; an agent's display is laid out by `fit`). Another
+   * computer shows its screen as it is, so a turn does not restart its view.
    */
   reshape(): void {
-    if (!this.connection || !shapeTurned(this.shaped, this.options.shape?.() ?? null)) return;
+    if (!this.mac || !this.connection || !shapeTurned(this.shaped, this.options.shape?.() ?? null)) return;
     this.connect();
   }
 
