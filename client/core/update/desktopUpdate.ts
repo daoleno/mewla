@@ -244,7 +244,10 @@ export class DesktopUpdateController {
         return;
       case "app":
         this.daemonOwns = false;
-        if (this.current.kind !== "downloading") await this.stage(update);
+        if (this.current.kind === "downloading") return;
+        await this.stage(update);
+        // The person pressed Update for the daemon, which could not: the app's own updater finishes it now.
+        if (this.relaunchWanted && this.staged) await this.restart(update);
     }
   }
 

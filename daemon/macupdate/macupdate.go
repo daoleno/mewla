@@ -379,6 +379,11 @@ func stage(bundle, archive, version, dir string, run Run) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// An ad hoc signed app (a local or CI build) is required to be that very
+	// build (its cdhash): no update can be, and it has no grants to keep.
+	if strings.HasPrefix(requirement, "cdhash ") {
+		return app, nil
+	}
 	if _, err := run("/usr/bin/codesign", "--verify", "-R", "="+requirement, app); err != nil {
 		return "", fmt.Errorf("it is not signed as the installed app is (%s): %w", requirement, err)
 	}

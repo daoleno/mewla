@@ -422,6 +422,19 @@ describe("Mewla for Mac's update, installed by This Mac's daemon", () => {
     expect(updater.restarts).toBe(1);
   });
 
+  test("Update pressed for a daemon that then could not install it: the app's own updater installs it and restarts at once", async () => {
+    const updater = new DaemonOwnedUpdater();
+    updater.found = newer;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    await controller.press();
+    expect(updater.daemonInstalls).toBe(1);
+    updater.mac = { version: "0.4.17", updatesApp: true, failedVersion: "0.4.18", failedToStart: false };
+    await controller.follow();
+    expect(updater.staged).toBe(1);
+    expect(updater.restarts).toBe(1);
+  });
+
   test("a daemon that cannot install says so on the button's row, and a click asks it again", async () => {
     const updater = new DaemonOwnedUpdater();
     updater.found = newer;

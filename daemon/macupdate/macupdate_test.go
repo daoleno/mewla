@@ -188,6 +188,9 @@ func (f *fakeMac) run(name string, args ...string) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
+			if string(team) == "adhoc" {
+				return []byte("Executable=x\ndesignated => cdhash H\"0123\"\n"), nil
+			}
 			return []byte("Executable=x\ndesignated => team " + string(team) + "\n"), nil
 		case args[1] == "--deep":
 			if f.badSignature != "" && strings.HasPrefix(args[3], f.badSignature) {
@@ -313,6 +316,24 @@ func TestStageSwapAndRestore(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(apps); len(entries) != 1 {
 		t.Fatalf("after restore: %v, want the app only", entries)
+	}
+}
+
+// An ad hoc signed app (a CI or local build) is required to be that very
+// build; its update is taken on the signature's validity alone, as the app's
+// own updater takes it.
+func TestAnAdHocAppTakesAnyValidlySignedUpdate(t *testing.T) {
+	apps := t.TempDir()
+	bundle := filepath.Join(apps, "Mewla.app")
+	writeApp(t, bundle, appFiles("com.daoleno.mewla", "0.4.39", "adhoc"))
+	mac := &fakeMac{}
+	if _, err := Stage(bundle, zipApp(t, appFiles("com.daoleno.mewla", "0.4.40", "adhoc2")), "0.4.40", mac.run); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	for _, call := range mac.calls {
+		if strings.Contains(call, " -R ") {
+			t.Fatalf("checked a cdhash requirement no update can meet: %s", call)
+		}
 	}
 }
 

@@ -109,6 +109,14 @@ func (u *daemonUpdater) stageMacApp(ctx context.Context) (*stagedUpdate, error) 
 	}
 	app, err := macupdate.Stage(u.mac.bundle, archive, release.Version, u.mac.run)
 	if err != nil {
+		// What was downloaded cannot replace the app here: said on the
+		// computer page, tried again in a day, and the app's own updater may
+		// take it meanwhile (failed_version without failed_to_start).
+		failure := selfupdate.Failure{Version: release.Version, Reason: err.Error(), At: time.Now()}
+		failure.RetryAfter = failure.At.Add(transientRetryAfter)
+		if recordErr := selfupdate.RecordFailure(u.stateDir, failure); recordErr != nil {
+			log.Printf("update: remember the refused update: %v", recordErr)
+		}
 		return nil, fmt.Errorf("stage update: %w", err)
 	}
 	return &stagedUpdate{Version: release.Version, Path: app, At: u.now()}, nil
