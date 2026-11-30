@@ -78,6 +78,9 @@ runs [`mewla boot install`](#keep-it-running): Mewla starts now and each time
 you log in. Nothing needs administrator rights. Running it again installs over
 the existing copy, even while Mewla is running, but the running Mewla keeps its
 old version until it restarts; the next `mewla` command you type restarts it.
+It waits a few seconds for a program holding `mewla.exe` (an antivirus scan);
+if the new copy still cannot take its place, or does not run there, the
+installed one is put back exactly as it was and the installer says why.
 To update, use `mewla update`.
 
 Install an agent the same way, in PowerShell, with its own installer:

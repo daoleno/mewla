@@ -6,6 +6,7 @@ on:
     paths:
       - 'site/**'
       - 'install.sh'
+      - 'install.ps1'
       - 'docs/**'
       - 'scripts/site-docs/**'
       - '.github/workflows/pages.yml'
@@ -13,6 +14,7 @@ on:
     paths:
       - 'site/**'
       - 'install.sh'
+      - 'install.ps1'
       - 'docs/**'
       - 'scripts/site-docs/**'
       - '.github/workflows/pages.yml'

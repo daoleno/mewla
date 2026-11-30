@@ -179,6 +179,24 @@ namespace MewlaInstall {
 }
 '@
 
+  # Renames a file and nothing else (never deletes or overwrites). Another
+  # program can hold a fresh or just-run exe for a moment (an antivirus scan,
+  # a program that just exited), so a held file is waited out for $HoldSeconds.
+  $HoldSeconds = 20
+  function Move-Waiting([string]$From, [string]$To) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($HoldSeconds)
+    while ($true) {
+      try { [IO.File]::Move($From, $To); return }
+      catch {
+        $e = $_.Exception
+        while ($e -is [Management.Automation.MethodInvocationException] -and $e.InnerException) { $e = $e.InnerException }
+        $held = ($e -is [IO.IOException] -or $e -is [UnauthorizedAccessException]) -and -not ($e -is [IO.FileNotFoundException] -or $e -is [IO.DirectoryNotFoundException])
+        if (-not $held -or [DateTime]::UtcNow -ge $deadline) { throw $e }
+        Start-Sleep -Milliseconds 250
+      }
+    }
+  }
+
   function Get-Official([string]$Url, [string]$OutFile) {
     if (-not $Url.StartsWith("$GitHubWeb/releases/download/")) { Fail "refusing non-official download URL: $Url" }
     try { Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $OutFile }
@@ -244,18 +262,34 @@ namespace MewlaInstall {
 
     try {
       if ((Invoke-Native $staged @('--help') -Quiet) -ne 0) { Fail 'the staged executable failed its safe --help check; the previous installation is unchanged' }
-      if (Test-Path -LiteralPath $Target) {
-        # A running mewla.exe cannot be overwritten, but it can be renamed:
-        # move it aside, and the next Mewla start removes the old copy.
-        try { Move-Item -LiteralPath $staged -Destination $Target -Force }
-        catch {
-          $aside = "$Target.old-" + [DateTime]::UtcNow.Ticks
-          Move-Item -LiteralPath $Target -Destination $aside
-          try { Move-Item -LiteralPath $staged -Destination $Target }
-          catch { Move-Item -LiteralPath $aside -Destination $Target; throw }
-        }
+      # The new mewla.exe ends up in place and running, or the installed one
+      # stays exactly as it was: only renames, and the old copy goes last.
+      if (-not (Test-Path -LiteralPath $Target)) {
+        try { Move-Waiting $staged $Target }
+        catch { Fail "could not put mewla.exe in place ($($_.Exception.Message)); nothing was installed" }
       } else {
-        Move-Item -LiteralPath $staged -Destination $Target
+        # A running mewla.exe (the daemon, a terminal in mewla) cannot be
+        # overwritten or deleted, but it can be renamed.
+        $aside = "$Target.old-" + [DateTime]::UtcNow.Ticks
+        try { Move-Waiting $Target $aside }
+        catch { Fail "could not move the installed mewla.exe aside ($($_.Exception.Message)); the installed Mewla is unchanged" }
+        $why = $null
+        $failed = "$Target.failed-" + [DateTime]::UtcNow.Ticks
+        try { Move-Waiting $staged $Target }
+        catch { $why = $_.Exception.Message }
+        if (-not $why -and (Invoke-Native $Target @('--help') -Quiet) -ne 0) {
+          $why = 'the new mewla.exe did not run where it was installed'
+          try { Move-Waiting $Target $failed }
+          catch { $why += " and could not be moved away ($($_.Exception.Message))" }
+        }
+        if ($why) {
+          try { Move-Waiting $aside $Target }
+          catch { Fail "could not install the new mewla.exe ($why), and the previous one could not be put back ($($_.Exception.Message)): it is $aside; rename it to $Target" }
+          Remove-Item -LiteralPath $failed -Force -ErrorAction SilentlyContinue
+          Fail "could not install the new mewla.exe ($why); the installed Mewla is unchanged"
+        }
+        # A copy something still runs stays until the next Mewla start removes it.
+        Remove-Item -LiteralPath $aside -Force -ErrorAction SilentlyContinue
       }
     } finally {
       if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue }
