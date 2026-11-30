@@ -119,10 +119,14 @@ type notificationRecorder interface {
 
 // Server handles WebSocket connections from the Mewla mobile app.
 type Server struct {
-	browsers           *browser.Manager
-	displays           Displays
-	screen             *screen.Service
-	screenLoopbackOnly bool
+	// gitTouches keeps what each Session's recent calls said, for the worktree its Git review follows.
+	gitTouches gitTouchCache
+	// sessionActionsOverride stands in for reading a Session's transcript; a test seam.
+	sessionActionsOverride func(targetID string) []work.ConversationAction
+	browsers               *browser.Manager
+	displays               Displays
+	screen                 *screen.Service
+	screenLoopbackOnly     bool
 	// videoReady says whether this computer can encode agents' displays as
 	// video (screencast.EncoderReady); tests replace it.
 	videoReady     func() error
@@ -467,6 +471,7 @@ type clientMessage struct {
 	WorkerID             string                  `json:"worker_id"`
 	TargetID             string                  `json:"target_id"`
 	Cwd                  string                  `json:"cwd"`
+	Worktree             string                  `json:"worktree"`        // git requests: the worktree of the repository to act on
 	RepositoryOnly       bool                    `json:"repository_only"` // git_diff_status: only whether cwd is a repository
 	Command              string                  `json:"command"`
 	Name                 string                  `json:"name"`
@@ -1762,11 +1767,17 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 func (s *Server) handleRepositoryMessage(conn *websocket.Conn, raw clientMessage) {
 	switch raw.Type {
 	case "git_diff_status":
-		build := s.buildGitDiffStatus
+		var payload gitDiffStatusPayload
+		var err error
 		if raw.RepositoryOnly {
-			build = s.buildGitRepositoryStatus
+			payload, err = s.buildGitRepositoryStatus(raw.TargetID, raw.Cwd)
+		} else {
+			folder := s.gitFolder(raw.TargetID, raw.Cwd, raw.Worktree)
+			payload, err = s.buildGitDiffStatus(raw.TargetID, folder)
+			if err == nil {
+				s.attachWorktrees(&payload, raw.TargetID, folder)
+			}
 		}
-		payload, err := build(raw.TargetID, raw.Cwd)
 		if err != nil {
 			s.sendErrorWithRequestID(conn, raw.RequestID, "git_diff_status_failed", err.Error())
 			return
@@ -1777,7 +1788,7 @@ func (s *Server) handleRepositoryMessage(conn *websocket.Conn, raw clientMessage
 			"status":     payload,
 		})
 	case "git_diff_patch":
-		payload, err := s.buildGitDiffPatch(raw.TargetID, raw.Cwd, raw.Path)
+		payload, err := s.buildGitDiffPatch(raw.TargetID, s.gitFolder(raw.TargetID, raw.Cwd, raw.Worktree), raw.Path)
 		if err != nil {
 			s.sendErrorWithRequestID(conn, raw.RequestID, "git_diff_patch_failed", err.Error())
 			return
@@ -1788,7 +1799,7 @@ func (s *Server) handleRepositoryMessage(conn *websocket.Conn, raw clientMessage
 			"patch":      payload,
 		})
 	case "git_diff_file_content":
-		payload, err := s.buildGitDiffFileContent(raw.TargetID, raw.Cwd, raw.Path, raw.Scope)
+		payload, err := s.buildGitDiffFileContent(raw.TargetID, s.gitFolder(raw.TargetID, raw.Cwd, raw.Worktree), raw.Path, raw.Scope)
 		if err != nil {
 			s.sendErrorWithRequestID(conn, raw.RequestID, "git_diff_file_content_failed", err.Error())
 			return
@@ -1799,7 +1810,7 @@ func (s *Server) handleRepositoryMessage(conn *websocket.Conn, raw clientMessage
 			"content":    payload,
 		})
 	case "git_repo_paths":
-		payload, err := s.buildGitRepoPaths(raw.TargetID, raw.Cwd)
+		payload, err := s.buildGitRepoPaths(raw.TargetID, s.gitFolder(raw.TargetID, raw.Cwd, raw.Worktree))
 		if err != nil {
 			s.sendErrorWithRequestID(conn, raw.RequestID, "git_repo_paths_failed", err.Error())
 			return
@@ -1810,7 +1821,7 @@ func (s *Server) handleRepositoryMessage(conn *websocket.Conn, raw clientMessage
 			"browser":    payload,
 		})
 	case "git_repo_file_content":
-		payload, err := s.buildGitRepoFileContent(raw.TargetID, raw.Cwd, raw.Path)
+		payload, err := s.buildGitRepoFileContent(raw.TargetID, s.gitFolder(raw.TargetID, raw.Cwd, raw.Worktree), raw.Path)
 		if err != nil {
 			s.sendErrorWithRequestID(conn, raw.RequestID, "git_repo_file_content_failed", err.Error())
 			return

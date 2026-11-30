@@ -287,7 +287,7 @@ func gitPathspecs(paths []string) []string {
 
 // resolveGitActionRepo finds the repository and applies the repo_root guard.
 func (s *Server) resolveGitActionRepo(raw clientMessage) (string, error) {
-	repoRoot, reason, err := s.resolveGitRepoRoot(raw.TargetID, raw.Cwd)
+	repoRoot, reason, err := s.resolveGitRepoRoot(raw.TargetID, s.gitFolder(raw.TargetID, raw.Cwd, raw.Worktree))
 	if err != nil {
 		return "", err
 	}

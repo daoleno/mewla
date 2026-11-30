@@ -370,8 +370,16 @@ Cancel. A file that fails stays as a chip with the reason, Retry and ×.
 ## Git review
 
 **Git** in the Session's header, or the changed-files card in the chat, opens
-the Session's repository:
+the Session's repository, in the worktree the Session last ran a command or
+wrote a file in (a Worker is launched in the shared checkout and often works in
+its own worktree), else the folder it was launched in:
 
+- When the repository has more than one worktree, a pill under its name shows
+  the one you are reading, by branch (the folder's name when detached), with
+  its changed files. It opens the list: the worktrees the Session worked in
+  first, each with its changes. Changes, History, staging, commit and push are
+  then that worktree's. A worktree that is removed leaves the list; the
+  main checkout is read in its place.
 - **Changes** lists the files in **Staged** and **Not staged**, with their
   added and removed lines. The branch pill opens **Branches**; beside it, how
   many commits wait to be pushed.

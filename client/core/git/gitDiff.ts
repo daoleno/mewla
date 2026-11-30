@@ -28,6 +28,20 @@ export interface GitDiffFileInfo {
   working_deletions?: number;
 }
 
+/** One worktree of the Session's repository, as the status lists them. */
+export interface GitWorktreeInfo {
+  path: string;
+  /** The branch, the folder's name when HEAD is detached. */
+  name: string;
+  detached?: boolean;
+  /** The main checkout. */
+  main?: boolean;
+  /** The Session ran a command or wrote a file here. */
+  touched?: boolean;
+  /** Changed files; absent when the computer did not count them in time. */
+  changes?: number;
+}
+
 export interface GitDiffStatusSnapshot {
   available: boolean;
   reason?: GitDiffUnavailableReason | string;
@@ -53,6 +67,11 @@ export interface GitDiffStatusSnapshot {
   has_commits?: boolean;
   /** A merge, rebase, cherry-pick or revert is in progress. */
   operation?: "" | "merge" | "rebase" | "cherry-pick" | "revert" | string;
+  /**
+   * The repository's worktrees when it has more than one, the ones the Session worked in first. `repo_root` is the one
+   * this status is of: the one the person chose, else the one the Session last worked in.
+   */
+  worktrees?: GitWorktreeInfo[];
 }
 
 export interface GitDiffPatchSection {

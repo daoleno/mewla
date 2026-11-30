@@ -42,6 +42,9 @@ type gitDiffStatusPayload struct {
 	Additions          int               `json:"additions"`
 	Deletions          int               `json:"deletions"`
 	Files              []gitDiffFileInfo `json:"files,omitempty"`
+	// Worktrees lists the repository's worktrees, the ones the Session worked in first, when
+	// it has more than one. RepoRoot is the one this status is of.
+	Worktrees []gitWorktreeInfo `json:"worktrees,omitempty"`
 	// Truncated: Files holds the first gitDiffStatusMaxFiles of FileCount (tracked
 	// changes before untracked ones); the counts and totals above are over all of them.
 	Truncated bool `json:"truncated,omitempty"`

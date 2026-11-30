@@ -84,6 +84,8 @@ export class GitReview {
   readonly commits = signal<Record<string, Loaded<GitCommitDetail>>>({});
   readonly paths = signal<Loaded<GitRepoPathsPayload>>({ value: null, loading: false, error: "" });
   readonly files = signal<Record<string, Loaded<GitRepoFileContentPayload>>>({});
+  /** The worktree the person chose; null follows the one the Session last worked in. */
+  readonly worktree = signal<string | null>(null);
   private epoch = 0;
 
   constructor(
@@ -120,6 +122,38 @@ export class GitReview {
     return this.status()?.repo_root ?? "";
   }
 
+  /**
+   * What every read and change after the status asks of: the worktree read, held, so the Session moving to another
+   * meanwhile changes nothing under the page. Only the status read follows the Session.
+   */
+  get request(): GitTarget {
+    const worktree = this.worktree() ?? this.status()?.repo_root;
+    return worktree ? { ...this.target, worktree } : this.target;
+  }
+
+  /** The worktree's own state is not another's: its history, commits, files and discard. */
+  private resetWorktreeState(): void {
+    this.historyEpoch++;
+    this.history.set({ commits: [], hasMore: false, loaded: false, loading: false, error: "", moreError: "" });
+    this.commits.set({});
+    this.paths.set({ value: null, loading: false, error: "" });
+    this.files.set({});
+    this.collapsed.set(new Set());
+    this.shown.set({});
+    this.lastDiscard.set(null);
+  }
+
+  /** Reads another worktree of the repository: Changes, History, staging, commit and push are then its. */
+  chooseWorktree(path: string): void {
+    if (path === this.worktree() || (this.worktree() === null && path === this.repoRoot())) {
+      this.worktree.set(path);
+      return;
+    }
+    this.worktree.set(path);
+    this.resetWorktreeState();
+    void this.refresh();
+  }
+
   /** Reads the status again; the newest answer wins. */
   async refresh(): Promise<void> {
     const d = this.daemon();
@@ -127,8 +161,13 @@ export class GitReview {
     const mine = ++this.epoch;
     this.loading.set(true);
     try {
-      const next = await getGitStatus(d, this.target);
+      const chosen = this.worktree();
+      const next = await getGitStatus(d, chosen ? { ...this.target, worktree: chosen } : this.target);
       if (mine === this.epoch && this.live()) {
+        // Another worktree than the one read before (the Session moved, or the chosen one is gone): its own state.
+        const moved = this.status()?.repo_root !== undefined && next.repo_root !== this.status()?.repo_root;
+        if (chosen && next.repo_root && next.repo_root !== chosen) this.worktree.set(next.repo_root);
+        if (moved) this.resetWorktreeState();
         this.status.set(next);
         this.error.set("");
       }
@@ -148,7 +187,7 @@ export class GitReview {
     void this.refresh().then(() => {
       const d = this.daemon();
       if (d && this.status()?.available && this.status()?.upstream) {
-        runGitAction(d, this.target, this.repoRoot(), "fetch")
+        runGitAction(d, this.request, this.repoRoot(), "fetch")
           .then(() => this.refresh())
           .catch(() => {});
       }
@@ -160,7 +199,7 @@ export class GitReview {
     const d = this.daemon();
     if (!d) throw new Error("Server disconnected. Reconnect to check the result.");
     try {
-      return await runGitAction<T>(d, this.target, this.repoRoot(), action, fields);
+      return await runGitAction<T>(d, this.request, this.repoRoot(), action, fields);
     } finally {
       await this.refresh();
     }
@@ -292,7 +331,7 @@ export class GitReview {
   branches(): Promise<GitBranchesPayload> {
     const d = this.daemon();
     if (!d) return Promise.reject(new Error("Could not load branches."));
-    return getGitBranches(d, this.target);
+    return getGitBranches(d, this.request);
   }
 
   async switchBranch(branch: string, create: boolean): Promise<void> {
@@ -314,7 +353,7 @@ export class GitReview {
     const before = this.history();
     this.history.set({ ...before, loading: true, ...(skip === 0 ? { error: "" } : { moreError: "" }) });
     try {
-      const page = await getGitLog(d, this.target, skip);
+      const page = await getGitLog(d, this.request, skip);
       if (mine !== this.historyEpoch || !this.live()) return;
       const commits = skip === 0 ? page.commits : [...this.history().commits, ...page.commits.filter((c) => !this.history().commits.some((o) => o.sha === c.sha))];
       this.history.set({ commits, hasMore: page.has_more, loaded: true, loading: false, error: "", moreError: "" });
@@ -330,7 +369,7 @@ export class GitReview {
     if (!d) return;
     this.commits.set({ ...this.commits(), [sha]: { value: this.commits()[sha]?.value ?? null, loading: true, error: "" } });
     try {
-      const detail = await getGitCommit(d, this.target, sha);
+      const detail = await getGitCommit(d, this.request, sha);
       if (this.live()) this.commits.set({ ...this.commits(), [sha]: { value: detail, loading: false, error: "" } });
     } catch (reason) {
       if (this.live()) this.commits.set({ ...this.commits(), [sha]: { value: null, loading: false, error: reason instanceof Error ? reason.message : "Could not load the commit." } });
@@ -342,7 +381,7 @@ export class GitReview {
     if (!d) return;
     this.paths.set({ ...this.paths(), loading: true, error: "" });
     try {
-      const value = await getGitRepoPaths(d, this.target);
+      const value = await getGitRepoPaths(d, this.request);
       if (this.live()) this.paths.set({ value, loading: false, error: "" });
     } catch (reason) {
       if (this.live()) this.paths.set({ value: this.paths().value, loading: false, error: reason instanceof Error ? reason.message : "Could not load repository files." });
@@ -354,7 +393,7 @@ export class GitReview {
     if (!d) return;
     this.files.set({ ...this.files(), [path]: { value: this.files()[path]?.value ?? null, loading: true, error: "" } });
     try {
-      const value = await getGitRepoFile(d, this.target, path);
+      const value = await getGitRepoFile(d, this.request, path);
       if (this.live()) this.files.set({ ...this.files(), [path]: { value, loading: false, error: "" } });
     } catch (reason) {
       if (this.live()) this.files.set({ ...this.files(), [path]: { value: null, loading: false, error: reason instanceof Error ? reason.message : "Could not load the file." } });

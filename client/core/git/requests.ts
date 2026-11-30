@@ -12,7 +12,7 @@ import type {
 
 /**
  * Git review asks the current computer about one Session's repository: the
- * Session (`targetId`) and the folder it reported (`cwd`). A mutation also names
+ * Session (`targetId`), the folder it reported (`cwd`) and, once there is one, the worktree being read. A mutation also names
  * the repository the person is looking at (`repoRoot`); the computer refuses it
  * when the terminal has since moved to another one. Git's own words pass through.
  */
@@ -20,12 +20,17 @@ import type {
 export interface GitTarget {
   targetId: string;
   cwd: string;
+  /**
+   * The worktree of the Session's repository to act on. Left out, the computer follows where the Session works;
+   * one that is gone is the main checkout.
+   */
+  worktree?: string;
 }
 
 const DISCONNECTED = "Server disconnected. Reconnect to check the result.";
 
 function body(target: GitTarget, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { target_id: target.targetId, cwd: target.cwd, ...extra };
+  return { target_id: target.targetId, cwd: target.cwd, ...(target.worktree ? { worktree: target.worktree } : {}), ...extra };
 }
 
 async function read<T>(daemon: Daemon, type: string, fields: Record<string, unknown>, field: string, timeoutMs: number, what: string): Promise<T> {

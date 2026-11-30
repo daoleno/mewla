@@ -219,6 +219,7 @@ function ReviewPage(props: { review: GitReview; title?: string; nav: PageNav }) 
               <View class="w-full max-w-[720px] self-center">
                 <DisplayTitle title={title()} />
                 <FlashLine />
+                <WorktreeSwitch review={review} />
                 <View class="mt-3">
                   <Segmented testID="git-tab" value={tab()} onChange={(next) => tab.set(next)} pager={pager} options={[{ key: "changes", label: "Changes" }, { key: "history", label: "History" }]} />
                 </View>
@@ -282,9 +283,9 @@ function CommitBar(props: { review: GitReview; onCommit: () => void }) {
  * action with its arrow and count ("↓ 1", "↑ 2", or Publish for a branch with no upstream), and shows only when
  * there is something to pull or push.
  */
-function StripPill(props: { testID: string; icon: IconName; label: string; accessibilityLabel: string; busy?: boolean; mono?: boolean; onPress: () => void; grow?: boolean }) {
+function StripPill(props: { testID: string; icon: IconName; label: string; accessibilityLabel: string; busy?: boolean; mono?: boolean; onPress: () => void; grow?: boolean; ref?: (node: ViewRef) => void }) {
   return (
-    <Button testID={props.testID} accessibilityLabel={props.accessibilityLabel} disabled={props.busy} onPress={props.onPress} hitSlop={4}
+    <Button ref={props.ref} testID={props.testID} accessibilityLabel={props.accessibilityLabel} disabled={props.busy} onPress={props.onPress} hitSlop={4}
       class={`h-9 flex-row items-center gap-1.5 rounded-full bg-card px-3 active:opacity-70 ${props.grow ? "min-w-0 shrink" : "shrink-0"}`}>
       <If when={props.busy} else={<Icon name={props.icon} size={18} tone="soft" />}><Spinner size={16} /></If>
       <Text class="min-w-0 shrink text-sub font-semibold line-clamp-1" style={{ fontVariant: ["tabular-nums"] }}>{props.label}</Text>
@@ -299,6 +300,46 @@ function syncPill(sync: { kind: "pull" | "push" | string; label: string }, snaps
   return sync.kind === "pull"
     ? { icon: "arrow-down" as IconName, label: `${n}`, spoken: `Pull ${commits}` }
     : { icon: "arrow-up" as IconName, label: `${n}`, spoken: `Push ${commits}` };
+}
+
+/**
+ * The repository's worktrees, when it has more than one (a Worker works in its own, away from the shared checkout):
+ * the one read, as a pill under the title, and the list as a menu: by branch (the folder's name when detached), the ones
+ * the Session worked in first, each with its changed files. Choosing one makes Changes, History, staging, commit and
+ * push its own.
+ */
+/** A worktree by its branch, with how many files changed in it (a phone's action sheet has no second column). */
+function worktreeLabel(worktree: { name: string; changes?: number }): string {
+  return worktree.changes ? `${worktree.name} · ${worktree.changes}` : worktree.name;
+}
+
+function WorktreeSwitch(props: { review: GitReview }) {
+  const review = props.review;
+  const anchor = createMenuAnchor();
+  const list = () => review.status()?.worktrees ?? [];
+  const current = () => list().find((worktree) => worktree.path === review.repoRoot());
+  const choose = async () => {
+    const chosen = await showMenu({
+      items: list().map((worktree) => ({
+        id: worktree.path,
+        label: worktreeLabel(worktree),
+        checked: worktree.path === review.repoRoot(),
+      })),
+      anchor: anchor.node(),
+      testID: "git-worktrees-popover",
+    });
+    if (chosen) review.chooseWorktree(chosen);
+  };
+  return (
+    <If when={list().length > 1 ? current() : undefined}>{(worktree) => {
+      const label = () => worktreeLabel(worktree());
+      return (
+        <View class="mt-3 flex-row">
+          <StripPill ref={anchor.ref} testID="git-worktree" icon="git-network" label={label()} accessibilityLabel={`Worktree ${worktree().name}. Switch worktree`} onPress={() => void choose()} grow />
+        </View>
+      );
+    }}</If>
+  );
 }
 
 /** The branch pill and the sync pill beside it, and a merge or rebase in progress. */

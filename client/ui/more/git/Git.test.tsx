@@ -199,7 +199,7 @@ describe("Git review", () => {
     await answering(app, () => app.longPress("id:git-row-changes:app.ts"), 1);
     await app.waitFor("id:git-row-staged:app.ts");
     const stage = repo.asked.find((r) => r.type === "git_stage");
-    expect(stage?.body).toEqual({ target_id: "w1", cwd: "/repo", repo_root: "/repo", paths: ["app.ts"] });
+    expect(stage?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo", repo_root: "/repo", paths: ["app.ts"] });
     expect(repo.asked.filter((r) => r.type === "git_diff_status").length).toBeGreaterThan(before);
     expect(app.shows("label:Staged, 1 file")).toBe(true);
     expect(app.shows("label:Not staged, 1 file")).toBe(true);
@@ -228,7 +228,7 @@ describe("Git review", () => {
     app.onDialog((dialog) => (dialog.sheet ? "Discard changes" : "Discard"));
     await answering(app, () => app.longPress("id:git-row-changes:app.ts"), 2);
     await app.waitFor("id:git-flash-action");
-    expect(repo.asked.find((r) => r.type === "git_discard")?.body).toEqual({ target_id: "w1", cwd: "/repo", repo_root: "/repo", paths: ["app.ts"], scope: "working" });
+    expect(repo.asked.find((r) => r.type === "git_discard")?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo", repo_root: "/repo", paths: ["app.ts"], scope: "working" });
     expect(app.texts()).toContain("Changes discarded");
     await app.waitFor("id:git-clean");
 
@@ -237,6 +237,7 @@ describe("Git review", () => {
     expect(repo.asked.find((r) => r.type === "git_discard_undo")?.body).toEqual({
       target_id: "w1",
       cwd: "/repo",
+      worktree: "/repo",
       repo_root: "/repo",
       undo: [{ path: "app.ts", blob: "b10b", after: "", mode: "100644", staged: false }],
     });
@@ -253,7 +254,7 @@ describe("Git review", () => {
     await app.type("id:commit-message", "Tidy the parser");
     await app.press("id:commit-submit");
     await app.waitFor("text:Committed");
-    expect(repo.asked.find((r) => r.type === "git_commit")?.body).toEqual({ target_id: "w1", cwd: "/repo", repo_root: "/repo", message: "Tidy the parser" });
+    expect(repo.asked.find((r) => r.type === "git_commit")?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo", repo_root: "/repo", message: "Tidy the parser" });
     expect(repo.asked.some((r) => r.type === "git_push")).toBe(false);
     await app.waitUntil(() => !app.shows("id:git-group-staged"));
     expect(app.shows("label:Not staged, 1 file")).toBe(true);
@@ -265,7 +266,7 @@ describe("Git review", () => {
     await app.waitFor("id:git-row-changes:app.ts");
     await app.press("id:git-row-changes:app.ts");
     await app.waitFor("id:git-diff-view");
-    expect(repo.asked.find((r) => r.type === "git_diff_patch")?.body).toEqual({ target_id: "w1", cwd: "/repo", path: "app.ts" });
+    expect(repo.asked.find((r) => r.type === "git_diff_patch")?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo", path: "app.ts" });
     expect(app.texts()).toContain("1 hunk");
     expect(app.texts()).toContain("Stage file");
     expect(app.enabled("id:git-diff-previous")).toBe(false);
@@ -321,14 +322,14 @@ describe("Git review", () => {
     await app.waitFor("id:git-tab-history");
     await app.press("id:git-tab-history");
     await app.waitFor("text:Add the parser");
-    expect(repo.asked.find((r) => r.type === "git_log")?.body).toEqual({ target_id: "w1", cwd: "/repo", limit: 40, skip: 0 });
+    expect(repo.asked.find((r) => r.type === "git_log")?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo", limit: 40, skip: 0 });
     expect(app.texts()).toContain("First commit");
     // A screen reader hears the age in words (FINAL-VERIFY gitfiles H3: "now ago").
     expect(app.shows("label:Add the parser, Ada, 1 hour ago")).toBe(true);
     expect(app.shows("label:First commit, Ada, 1 day ago")).toBe(true);
     await app.press("id:git-commit-a1b2c3d");
     await app.waitFor("id:git-commit-file-app.ts");
-    expect(repo.asked.find((r) => r.type === "git_show")?.body).toEqual({ target_id: "w1", cwd: "/repo", sha: "a1b2c3d4e5f6" });
+    expect(repo.asked.find((r) => r.type === "git_show")?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo", sha: "a1b2c3d4e5f6" });
     await app.press("id:git-commit-file-app.ts");
     await app.waitFor("id:git-diff-view");
     expect(app.shows("id:git-stage-toggle")).toBe(false);
@@ -427,12 +428,12 @@ describe("Git review: the reader", () => {
   test("a file that can expand asks for both whole sides with its patch", async () => {
     const { app, repo } = await openReview([app_ts]);
     await openDiffOf(app, "changes:app.ts");
-    expect(repo.asked.find((r) => r.type === "git_diff_file_content")?.body).toEqual({ target_id: "w1", cwd: "/repo", path: "app.ts" });
+    expect(repo.asked.find((r) => r.type === "git_diff_file_content")?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo", path: "app.ts" });
     // A file staged and changed again has the index between: each group asks for its own pair
     // (FINAL-VERIFY gitfiles D4: the bare patch it showed instead was drawn plain).
     const both = await openReview([{ ...app_ts, staged: true, staged_additions: 1 }]);
     await openDiffOf(both.app, "changes:app.ts");
-    expect(both.repo.asked.find((r) => r.type === "git_diff_file_content")?.body).toEqual({ target_id: "w1", cwd: "/repo", path: "app.ts", scope: "unstaged" });
+    expect(both.repo.asked.find((r) => r.type === "git_diff_file_content")?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo", path: "app.ts", scope: "unstaged" });
   });
 
   test("staging the last unstaged file moves the reader on to the same file in Staged, instead of out", async () => {
@@ -744,4 +745,81 @@ describe("a big change (owner 11-14: Git on a checkout with 14,883 untracked fil
     for (const not of ["View diff", "Discard changes", "Open working file"]) expect(buttons).not.toContain(not);
     expect(repo.asked.filter((r) => r.type === "git_diff_patch")).toHaveLength(0);
   }, 30_000);
+});
+
+describe("Git review of a repository with worktrees (owner 11-30: a Worker works in its own, away from the shared checkout)", () => {
+  const WORKTREES = [
+    { path: "/work/wt", name: "feature", touched: true, changes: 2 },
+    { path: "/repo", name: "main", main: true, changes: 1 },
+    { path: "/work/old", name: "old", detached: true, changes: 0 },
+  ];
+
+  /** The checkout and the worktree a Worker works in: each answers as its own, and the computer follows the Session when no worktree is asked for. */
+  function worktrees() {
+    const checkout = repository([notes_md], {}, { worktrees: WORKTREES });
+    const feature = repository([app_ts, done_ts], {}, { repo_root: "/work/wt", branch: "feature", worktrees: WORKTREES });
+    const asked: Array<{ type: string; body: Record<string, unknown> }> = [];
+    const handler = (call: { type: string; body: Record<string, unknown> }) => {
+      asked.push(call);
+      const worktree = (call.body.worktree as string | undefined) ?? "/work/wt";
+      // A worktree that is gone is the main checkout.
+      return (worktree === "/work/wt" ? feature : checkout).handler(call);
+    };
+    return { asked, options: { host: { params: { page: PAGE }, handlers: { "app.daemon": handler } } } };
+  }
+
+  test("opens on the worktree the Session works in; the pill under the title names it with its changes; every read after it is that worktree's", async () => {
+    const wt = worktrees();
+    const app = await open(HARNESS, wt.options);
+    await app.waitFor("id:git-row-changes:app.ts");
+    expect(app.texts()).toContain("repo");
+    expect(app.texts()).toContain("feature · 2");
+    expect(app.shows("id:git-row-changes:notes.md")).toBe(false);
+    // The first read follows the Session: it names no worktree. What comes after is pinned to the one read.
+    expect(wt.asked.find((r) => r.type === "git_diff_status")?.body).toEqual({ target_id: "w1", cwd: "/repo" });
+    await app.waitUntil(() => wt.asked.some((r) => r.type === "git_fetch"));
+    expect(wt.asked.find((r) => r.type === "git_fetch")?.body).toMatchObject({ worktree: "/work/wt", repo_root: "/work/wt" });
+  });
+
+  test("the switcher lists them by branch, the Session's first, each with its changes; choosing one makes Changes, staging and History its own", async () => {
+    const wt = worktrees();
+    const app = await open(HARNESS, wt.options);
+    await app.waitFor("id:git-worktree");
+    app.onDialog((dialog) => (dialog.sheet ? "main · 1" : null));
+    await answering(app, () => app.press("id:git-worktree"), 1);
+    expect(app.dialogs().at(-1)!.buttons.slice(0, 3)).toEqual(["✓ feature · 2", "main · 1", "old"]);
+    await app.waitFor("id:git-row-changes:notes.md");
+    expect(app.shows("id:git-row-changes:app.ts")).toBe(false);
+    expect(app.texts()).toContain("main · 1");
+    expect(wt.asked.filter((r) => r.type === "git_diff_status").at(-1)?.body).toEqual({ target_id: "w1", cwd: "/repo", worktree: "/repo" });
+
+    app.onDialog((dialog) => (dialog.sheet ? "Stage" : null));
+    await answering(app, () => app.longPress("id:git-row-changes:notes.md"), 1);
+    await app.waitUntil(() => wt.asked.some((r) => r.type === "git_stage"));
+    expect(wt.asked.find((r) => r.type === "git_stage")?.body).toMatchObject({ worktree: "/repo", repo_root: "/repo", paths: ["notes.md"] });
+  });
+
+  test("a chosen worktree that is gone is the main checkout, and the page goes on from there", async () => {
+    const wt = worktrees();
+    const app = await open(HARNESS, wt.options);
+    await app.waitFor("id:git-worktree");
+    app.onDialog((dialog) => (dialog.sheet ? "old" : null));
+    await answering(app, () => app.press("id:git-worktree"), 1);
+    await app.waitFor("id:git-row-changes:notes.md");
+    const statuses = () => wt.asked.filter((r) => r.type === "git_diff_status");
+    expect(statuses().at(-1)?.body).toMatchObject({ worktree: "/work/old" });
+    // The page took the answer's worktree for its own: the next read asks for it, not for the one that is gone.
+    app.onDialog((dialog) => (dialog.sheet ? "Refresh" : null));
+    const before = statuses().length;
+    await answering(app, () => app.press("id:git-more"), 1);
+    await app.waitUntil(() => statuses().length > before);
+    expect(statuses().at(-1)?.body).toMatchObject({ worktree: "/repo" });
+  });
+
+  test("a repository with one worktree has no switcher", async () => {
+    const repo = repository([app_ts]);
+    const app = await open(HARNESS, repo.options);
+    await app.waitFor("id:git-row-changes:app.ts");
+    expect(app.shows("id:git-worktree")).toBe(false);
+  });
 });

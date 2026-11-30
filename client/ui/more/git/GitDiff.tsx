@@ -377,10 +377,10 @@ export function DiffReader(props: { review: GitReview; entry: string; nav: PageN
     try {
       const scope = gitDiffContentScope(current.file, current.group);
       const [payload, content] = await Promise.all([
-        getGitPatch(d, review.target, current.file.path),
+        getGitPatch(d, review.request, current.file.path),
         // Both whole sides, when collapsed context can expand: asked with the patch, so the reader opens once.
         // They also carry the syntax colors: a bare patch was drawn plain (FINAL-VERIFY gitfiles D4).
-        canExpandGitDiffFile(current.file) ? getGitFileContent(d, review.target, current.file.path, scope).catch(() => null) : Promise.resolve(null),
+        canExpandGitDiffFile(current.file) ? getGitFileContent(d, review.request, current.file.path, scope).catch(() => null) : Promise.resolve(null),
       ]);
       if (mine !== epoch) return;
       const plan = planGitDiffReview(payload, current.file, current.group);
