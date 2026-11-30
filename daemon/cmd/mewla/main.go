@@ -900,7 +900,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	updater := newDaemonUpdater(Version, authManager.StorageDir(), cfg.addr, authManager.DaemonID(),
 		quietNow, func(h *updateHandover) { restartDaemon(h) })
 	hosts := &hostUpgrader{
-		supported: hostUpgradeSupported(),
+		supported: hostUpgradeSupported(appCLIDir(updater.installed) != ""),
 		state:     w.SessionHostState,
 		restart:   w.RestartSessionHost,
 		brainHost: func() string { id, _ := brainStore.HostSessionID(); return id },

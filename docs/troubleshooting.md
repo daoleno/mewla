@@ -231,6 +231,9 @@ lasts, a model reply at most an hour. **Update now** installs it at once. Mewla
 did not start is not tried again; the computer page says **Mewla X did not
 start; still on Y**.
 
+When nothing says it waits, the daemon's log (`~/.mewla/logs/daemon.log`) has
+one line from its start: `update: updates …` or `update: off:` with the reason.
+
 ## Codex or Claude fail outside Mewla while the daemon is stopped
 
 Mewla points both CLIs at its local gateway, which only runs with the daemon.

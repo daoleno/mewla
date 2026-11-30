@@ -126,7 +126,6 @@ if [[ $dev == 0 ]]; then
   <key>Label</key><string>com.daoleno.mewla.daemon</string>
   <key>BundleProgram</key><string>Contents/MacOS/Mewla</string>
   <key>ProgramArguments</key><array><string>Mewla</string><string>--daemon</string><string>serve</string></array>
-  <key>EnvironmentVariables</key><dict><key>MEWLA_NO_AUTOUPDATE</key><string>1</string></dict>
   <key>AssociatedBundleIdentifiers</key><array><string>com.daoleno.mewla</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

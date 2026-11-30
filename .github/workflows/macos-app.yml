@@ -616,6 +616,16 @@ jobs:
           url=http://127.0.0.1:8765/latest.json
           client/macos/package.sh --daemon "$RUNNER_TEMP/daemon-old/mewla-darwin-arm64" --out "$RUNNER_TEMP/old" --updater-url "$url" --updater-key "$pub"
           client/macos/package.sh --daemon "$RUNNER_TEMP/daemon-new/mewla-darwin-arm64" --out "$RUNNER_TEMP/new" --version "$new" --updater-url "$url" --updater-key "$pub"
+          # The old app's LaunchAgents as Mewla for Mac 0.4.39 and earlier shipped them, with MEWLA_NO_AUTOUPDATE=1 for the
+          # app's own daemon: launchd keeps that job until the next login, and its daemon must update all the same.
+          for plist in "$RUNNER_TEMP"/old/Mewla.app/Contents/Library/LaunchAgents/*.plist; do
+            plutil -insert EnvironmentVariables -json '{"MEWLA_NO_AUTOUPDATE":"1"}' "$plist"
+            plutil -lint "$plist"
+          done
+          codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$RUNNER_TEMP/old/Mewla.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/old/Mewla.app"
+          rm -f "$RUNNER_TEMP/old/Mewla-$old-macos-aarch64.zip"
+          (cd "$RUNNER_TEMP/old" && ditto -c -k --keepParent Mewla.app "Mewla-$old-macos-aarch64.zip")
           # What `nsh update-manifest` reads the id and version from; the archive is the new app's zip.
           mkdir -p "$RUNNER_TEMP/entry" "$RUNNER_TEMP/serve"
           python3 -I -c 'import json,sys; json.dump({"id":"com.daoleno.mewla","version":sys.argv[1],"updater":{"url":sys.argv[2],"publicKey":sys.argv[3]}}, open(sys.argv[4],"w"))' "$new" "$url" "$pub" "$RUNNER_TEMP/entry/nsh.json"
@@ -637,7 +647,7 @@ jobs:
           python3 -I -c 'import json,sys; p=sys.argv[1]; c=json.load(open(p)); c["version"]=sys.argv[2]; json.dump(c, open(p,"w"))' "$app/Contents/Resources/nsh/assets/nsh-updater.json" "$broken"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $broken" "$app/Contents/Info.plist"
           codesign --force --sign - --identifier com.daoleno.mewla.daemon "$app/Contents/Helpers/mewla"
-          codesign --force --sign - "$app"
+          codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$app"
           codesign --verify --deep --strict "$app"
           (cd "$RUNNER_TEMP/broken" && ditto -c -k --keepParent Mewla.app "$RUNNER_TEMP/serve2/Mewla-$broken-macos-aarch64.zip")
           python3 -I -c 'import json,sys; json.dump({"id":"com.daoleno.mewla","version":sys.argv[1],"updater":{"url":sys.argv[2],"publicKey":sys.argv[3]}}, open(sys.argv[4],"w"))' "$broken" "$url" "$pub" "$RUNNER_TEMP/entry2/nsh.json"
@@ -667,6 +677,9 @@ jobs:
           link=$("$cli" pair -details http://127.0.0.1:9876 2>&1 | grep -o 'mewla://settings?p=[A-Za-z0-9_-]*' | head -1)
           (cd client && bun macos/scripts/pair-proof.ts "$link")
           "$cli" devices list | tee "$RUNNER_TEMP/devices-before.txt"
+          # The job launchd loaded carries the old opt-out (as on every Mac that installed 0.4.39 or earlier).
+          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep "MEWLA_NO_AUTOUPDATE => 1"
+          grep -h "update: " "$HOME"/.mewla/logs/*.log | head -5
           launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | awk '/^\tpid = / {print $3}' | tee "$RUNNER_TEMP/daemon-pid-before.txt"
           test -s "$RUNNER_TEMP/daemon-pid-before.txt"
           # The release's first run starts at login by default (the app's log says what the system answered).
@@ -688,6 +701,8 @@ jobs:
             sleep 1
           done
           echo "updated by itself after $(( $(date +%s) - started )) s"
+          grep -h "update: " "$HOME"/.mewla/logs/*.log | tail -12
+          grep -q "update: updates Mewla for Mac at /Applications/Mewla.app" "$HOME"/.mewla/logs/*.log
           curl -fsS http://127.0.0.1:9876/health > "$RUNNER_TEMP/health-after.json"
           python3 -I -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:3]); assert a["daemon_id"]==b["daemon_id"], (a,b); assert b["version"]==sys.argv[3], b; print("same daemon_id", a["daemon_id"], "now", b["version"])' "$RUNNER_TEMP/health-before.json" "$RUNNER_TEMP/health-after.json" "$new"
           test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist)" = "$new"

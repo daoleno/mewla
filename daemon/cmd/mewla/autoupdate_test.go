@@ -133,8 +133,12 @@ func TestSelfUpdateOnlyForStampedStableReleaseBuilds(t *testing.T) {
 		t.Fatal("a beta must never update itself")
 	}
 	t.Setenv("MEWLA_NO_AUTOUPDATE", "1")
-	if selfUpdateSupported("0.2.87", false) || selfUpdateSupported("0.2.87", true) {
+	if selfUpdateSupported("0.2.87", false) {
 		t.Fatal("MEWLA_NO_AUTOUPDATE must switch updates off")
+	}
+	// Mewla for Mac 0.4.39's LaunchAgent sets it for the app's own daemon.
+	if !selfUpdateSupported("0.2.87", true) {
+		t.Fatal("Mewla for Mac's daemon must update its app under the LaunchAgent of 0.4.39 and earlier")
 	}
 	t.Setenv("MEWLA_NO_AUTOUPDATE", "")
 	t.Setenv(selfupdate.ChildEnv, "1")

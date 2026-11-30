@@ -329,7 +329,7 @@ conversation. Until then Brain's Chat shows **Restart terminals to finish
 updating** with how many terminals it would end, and **Restart** does it now.
 
 Development builds, betas and the macOS CLI do not update themselves; Mewla
-for Mac updates from its app ([Updates](mac-app.md#updates)). `MEWLA_NO_AUTOUPDATE=1` turns automatic updates off. Updating from
+for Mac updates from its app ([Updates](mac-app.md#updates)). `MEWLA_NO_AUTOUPDATE=1` turns a CLI daemon's automatic updates off. Updating from
 a version that predates this (0.2.87 and older) is still the manual
 `mewla update`.
 

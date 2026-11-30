@@ -63,9 +63,14 @@ const (
 // grants: there the whole app is replaced (macApp, mac_app_update.go). A
 // daemon run on a Mac outside the app does not update itself.
 func selfUpdateSupported(version string, macApp bool) bool {
+	// MEWLA_NO_AUTOUPDATE turns a CLI daemon's updates off. Mewla for Mac's
+	// LaunchAgent of 0.4.39 and earlier set it for the app's own daemon (which
+	// then updated with the app), and launchd keeps the job it loaded until
+	// the next login: the app's daemon does not read it.
+	optedOut := os.Getenv("MEWLA_NO_AUTOUPDATE") != "" && !macApp
 	return releaseBuild == "1" &&
 		os.Getenv(selfupdate.ChildEnv) == "" &&
-		os.Getenv("MEWLA_NO_AUTOUPDATE") == "" &&
+		!optedOut &&
 		!strings.Contains(version, "-") &&
 		(runtime.GOOS == "linux" || runtime.GOOS == "windows" || macApp)
 }
@@ -143,8 +148,25 @@ func newDaemonUpdater(version, stateDir, addr, daemonID string, quiet func() qui
 	// A Windows update moves the running executable aside; remove the
 	// copies nothing runs any more.
 	platform.SweepReplaced(installed)
-	mac := detectMacAppUpdate(installed)
+	mac, macOff := detectMacAppUpdate(installed)
 	supported := selfUpdateSupported(version, mac != nil) && (mac != nil || installDirWritable(installed))
+	// One line on what this daemon updates, or why nothing: the first thing
+	// to read when a computer stays behind.
+	switch {
+	case supported && mac != nil:
+		log.Printf("update: updates Mewla for Mac at %s (job %s) from %s", mac.bundle, mac.label, mac.config.ManifestURL())
+	case supported:
+		log.Printf("update: updates %s by itself", installed)
+	case macOff != "":
+		log.Printf("update: off: %s", macOff)
+	case releaseBuild != "1" || strings.Contains(version, "-"):
+		log.Printf("update: off: not a stable release build (%s)", version)
+	case os.Getenv("MEWLA_NO_AUTOUPDATE") != "":
+		log.Printf("update: off: MEWLA_NO_AUTOUPDATE is set")
+	case os.Getenv(selfupdate.ChildEnv) != "":
+	default:
+		log.Printf("update: off: %s updates by other means here", installed)
+	}
 	if mac != nil && supported {
 		// What an earlier update left beside the app, but the previous app
 		// a guard still watches.

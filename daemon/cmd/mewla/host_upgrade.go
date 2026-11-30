@@ -57,8 +57,10 @@ type hostStatus struct {
 
 // hostUpgradeSupported: only release builds restart a host on their own; a
 // development daemon never touches the host its developer works in.
-func hostUpgradeSupported() bool {
-	return releaseBuild == "1" && os.Getenv(selfupdate.ChildEnv) == "" && os.Getenv("MEWLA_NO_AUTOUPDATE") == ""
+func hostUpgradeSupported(inMacApp bool) bool {
+	// Mewla for Mac's daemon (whose LaunchAgent no longer sets
+	// MEWLA_NO_AUTOUPDATE) leaves its session host alone, as before.
+	return releaseBuild == "1" && os.Getenv(selfupdate.ChildEnv) == "" && os.Getenv("MEWLA_NO_AUTOUPDATE") == "" && !inMacApp
 }
 
 // hostBehind: a host older than minHostVersion. A version that does not

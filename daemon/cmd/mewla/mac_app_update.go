@@ -55,35 +55,35 @@ type macAppUpdate struct {
 // is one this daemon updates: run by the app's launchd job under the app's
 // host, with a signed update source in its bundle, in a folder this user may
 // write. Mewla Dev (no source), a daemon run from a terminal and a copy only
-// an administrator may replace do not.
-func detectMacAppUpdate(executable string) *macAppUpdate {
+// an administrator may replace do not; off says why (for the log), empty
+// outside Mewla.app.
+func detectMacAppUpdate(executable string) (app *macAppUpdate, off string) {
 	if runtime.GOOS != "darwin" {
-		return nil
+		return nil, ""
 	}
 	helpers := appCLIDir(executable)
 	if helpers == "" {
-		return nil
+		return nil, ""
 	}
 	if host := int(appHostPID.Load()); host <= 1 || os.Getppid() != host {
-		return nil
+		return nil, "not run by the app's launchd job"
 	}
 	bundle := filepath.Dir(filepath.Dir(helpers))
 	config, err := macupdate.ReadConfig(bundle)
+	if errors.Is(err, macupdate.ErrNoSource) {
+		return nil, "the app has no update source"
+	}
 	if err != nil {
-		if !errors.Is(err, macupdate.ErrNoSource) {
-			log.Printf("update: Mewla for Mac's update source: %v", err)
-		}
-		return nil
+		return nil, "the app's update source: " + err.Error()
 	}
 	if accessPath(filepath.Dir(bundle), accW) != nil {
-		log.Printf("update: %s is not writable by this user; Mewla for Mac updates from the app", filepath.Dir(bundle))
-		return nil
+		return nil, filepath.Dir(bundle) + " is not writable by this user; the app's own Update installs"
 	}
 	label := os.Getenv("XPC_SERVICE_NAME")
 	if label == "" || label == "0" {
 		label = installedAppLaunchdLabel
 	}
-	return &macAppUpdate{bundle: bundle, config: config, label: label, client: macupdate.NewClient(config), run: macupdate.System}
+	return &macAppUpdate{bundle: bundle, config: config, label: label, client: macupdate.NewClient(config), run: macupdate.System}, ""
 }
 
 // stageMacApp downloads the newest release's app, checks it and stages it
