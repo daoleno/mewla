@@ -1,0 +1,26 @@
+{
+  "version": "0.4.40",
+  "date": "2026-12-01",
+  "highlights": [
+    {
+      "id": "0.4.40-mac-installs-updates",
+      "title": "Mewla for Mac installs its updates",
+      "line": "From here on a new version installs itself while you're not using it. No Update to press.",
+      "media": {
+        "scene": "update-restart"
+      },
+      "try": {
+        "kind": "open",
+        "target": "settings"
+      },
+      "platforms": [
+        "macos"
+      ]
+    }
+  ],
+  "fixes": [
+    "Agent Mail sign-in takes one approval, even when the answer gets lost on the way.",
+    "The Agent Mail page shows new addresses and mail while it's open.",
+    "Agent Mail says when it is off, signed out or out of reach, and offers Turn on or Sign in."
+  ]
+}

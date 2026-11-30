@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.4.40",
+      "date": "2026-12-01",
+      "highlights": [],
+      "fixes": [
+        "Agent Mail sign-in takes one approval, even when the answer gets lost on the way.",
+        "The Agent Mail page shows new addresses and mail while it's open.",
+        "Agent Mail says when it is off, signed out or out of reach, and offers Turn on or Sign in."
+      ]
+    },
+    {
       "version": "0.4.39",
       "date": "2026-11-30",
       "highlights": [],
