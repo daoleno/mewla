@@ -57,7 +57,7 @@ export function needsSignIn(reason: unknown): boolean {
 async function invoke<T>(request: MailRequest, accountId: string, tool: string, args: Record<string, unknown> = {}): Promise<T> {
   const response = await request({ action: "invoke", id: accountId, tool, arguments: args });
   const result = response.result;
-  if (result === undefined || result === null) throw new Error("Mail sent no answer");
+  if (result === undefined || result === null) throw new Error("Agent Mail sent no answer");
   return (typeof result === "string" ? JSON.parse(result) : result) as T;
 }
 
@@ -99,7 +99,7 @@ export async function turnOnMail(deps: TurnOnDeps): Promise<string | null> {
   const add = async () => {
     const response = await deps.request({ action: "add", input: { integration: "mail" } });
     const id = response.account?.id;
-    if (!id) throw new Error("Mail did not turn on");
+    if (!id) throw new Error("Agent Mail did not turn on");
     return id;
   };
   try {

@@ -4,12 +4,12 @@ const HARNESS = "../testing/Harness.tsx";
 
 type Request = { action: string; tool?: string; arguments?: Record<string, unknown>; [key: string]: unknown };
 
-const catalog = [{ id: "mail", name: "Mail", available: true, setup_url: "", description: "Email addresses of their own for your agents" }];
+const catalog = [{ id: "mail", name: "Agent Mail", available: true, setup_url: "", description: "Email addresses of their own for your agents" }];
 
 const mailAccount = {
   id: "mail-1",
   integration: "mail",
-  name: "Mail",
+  name: "Agent Mail",
   identity: "Addresses on mewlamail.com for your agents",
   enabled: true,
   status: "connected",

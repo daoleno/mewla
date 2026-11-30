@@ -71,7 +71,7 @@ export function MailOffer() {
       });
       if (live()) await plugins()?.list();
     } catch (reason) {
-      if (live()) error.set(failure(reason, "Mail did not turn on"));
+      if (live()) error.set(failure(reason, "Agent Mail did not turn on"));
     } finally {
       if (live()) {
         working.set(false);
@@ -103,7 +103,7 @@ export function MailOffer() {
           </Section>
         )}
       </If>
-      <If when={error()}>{(text) => <Notice tone="failed" title="Mail did not turn on" detail={text()} />}</If>
+      <If when={error()}>{(text) => <Notice tone="failed" title="Agent Mail did not turn on" detail={text()} />}</If>
     </View>
   );
 }
@@ -126,7 +126,7 @@ export function MailPanel(props: { account: PluginAccount }) {
       mailboxes.set(await listMailboxes(request, id));
       error.set(null);
     } catch (reason) {
-      error.set(failure(reason, "Could not read Mail"));
+      error.set(failure(reason, "Could not read Agent Mail"));
     }
   };
   const openMailbox = async (address: string | null) => {
@@ -174,7 +174,7 @@ export function MailPanel(props: { account: PluginAccount }) {
 
   return (
     <View>
-      <If when={error()}>{(text) => <Notice tone="failed" title="Mail" detail={text()} />}</If>
+      <If when={error()}>{(text) => <Notice tone="failed" title="Agent Mail" detail={text()} />}</If>
       <If when={message()}>
         {(m) => (
           <View>
@@ -235,7 +235,7 @@ export function MailPanel(props: { account: PluginAccount }) {
         )}
       </If>
       <If when={!message() && !current()}>
-        <If when={mailboxes()} else={<EmptyState busy title="Reading Mail" />}>
+        <If when={mailboxes()} else={<EmptyState busy title="Reading Agent Mail" />}>
           {(list) => (
             <Section title="Addresses">
               <If when={list().length} else={<Row testID="mail-none" title="No addresses yet" />}>

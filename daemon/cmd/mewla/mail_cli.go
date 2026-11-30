@@ -26,7 +26,7 @@ Email addresses of your own, for this task: sign up for a site, receive its
 code or link, get notifications or replies. Each address belongs to this
 computer; nobody else reads its mail. Addresses are on mewlamail.com.
 Receiving only: nothing can be sent from them. Not the person's own mail
-(that is mewla gws). Needs Mail on in Extensions (the person's one tap).
+(that is mewla gws). Needs Agent Mail on in Extensions (the person's one tap).
 
   new [--for TEXT] [--days N]       a new address (--for says what it is for; its
                                     first words start the address). Open 7 days
@@ -199,7 +199,7 @@ func runMail(args []string, stdout, stderr io.Writer) error {
 
 // errMailOff: Mail is an Extension the person turns on (one tap, nothing to
 // fill in). Until then agents have no addresses.
-var errMailOff = errors.New("Mail is off on this computer: ask the person to turn on Mail in Extensions (one tap), then run this again")
+var errMailOff = errors.New("Agent Mail is off on this computer: ask the person to turn on Agent Mail in Extensions (one tap), then run this again")
 
 func requireMailOn(stateDir string) error {
 	dir, err := auth.ResolveStorageDir(stateDir)

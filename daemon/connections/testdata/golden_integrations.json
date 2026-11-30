@@ -182,23 +182,23 @@
     },
     "mail": {
       "credential": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       },
       "no_credential": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       },
       "spec_on_other": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       },
       "trusted": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       },
       "unnamed": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       }
     },
@@ -619,9 +619,9 @@
     },
     {
       "id": "mail",
-      "name": "Mail",
+      "name": "Agent Mail",
       "available": true,
-      "setup_url": "https://mewla.ai/docs/extensions#mail",
+      "setup_url": "https://mewla.ai/docs/extensions#agent-mail",
       "description": "Email addresses of their own for your agents: sign-ups, codes and links"
     },
     {
@@ -2148,31 +2148,31 @@
         "requests": []
       },
       "native": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       },
       "native_custom_endpoint": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       },
       "native_operator_secret": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       },
       "native_writes_publishers": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       },
       "web": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       },
       "web_bad_origin": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       },
       "web_writes_publishers": {
-        "error": "Mail is not available on this computer",
+        "error": "Agent Mail is not available on this computer",
         "requests": []
       }
     },
@@ -3730,9 +3730,9 @@
       "service": "Linear"
     },
     "mail": {
-      "account": "Mail",
-      "account_name": "Mail",
-      "service": "Mail"
+      "account": "Agent Mail",
+      "account_name": "Agent Mail",
+      "service": "Agent Mail"
     },
     "mcp": {
       "account": "The MCP service",

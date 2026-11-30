@@ -12,7 +12,12 @@ import (
 	"github.com/google/uuid"
 )
 
-// MailBackend is this computer's Mewla Mail runtime (daemon/agentmail), set by
+// MailName is what the person sees for this Extension: Agent Mail (owner, 11-30). One place, so a rename touches
+// the catalog row, the saved account and every notice at once. The CLI (`mewla mail`), the tool names, the
+// integration id "mail" and the domain keep the word.
+const MailName = "Agent Mail"
+
+// MailBackend is this computer's Mewla Agent Mail runtime (daemon/agentmail), set by
 // the daemon. The connections package only routes tool calls to it.
 type MailBackend interface {
 	// SignedIn reports whether this computer is signed in to a Mewla account,
@@ -28,7 +33,7 @@ type MailBackend interface {
 // ErrMailSignIn means Mail was turned on on a computer not signed in to a
 // Mewla account. The app signs it in (the same device sign-in Friends uses)
 // and turns Mail on again.
-var ErrMailSignIn = errors.New("mail_signin_required: sign this computer in to your Mewla account first (Extensions does this when you turn Mail on)")
+var ErrMailSignIn = errors.New("mail_signin_required: sign this computer in to your Mewla account first (Extensions does this when you turn Agent Mail on)")
 
 // SetMail connects the Mail runtime. Without it Mail cannot be turned on.
 func (m *Manager) SetMail(backend MailBackend) {
@@ -70,7 +75,7 @@ func discoverMailDriver(m *Manager, _ context.Context, _ *record, _ string) ([]T
 
 func invokeMailDriver(m *Manager, ctx context.Context, _ *record, _ string, t Tool, args map[string]any, _ ...*http.Header) ([]byte, error) {
 	if m.mail == nil {
-		return nil, errors.New("Mail is not available on this computer")
+		return nil, errors.New(MailName + " is not available on this computer")
 	}
 	return m.mail.Invoke(ctx, t.Name, args)
 }
@@ -78,7 +83,7 @@ func invokeMailDriver(m *Manager, ctx context.Context, _ *record, _ string, t To
 // addMail turns Mail on: one account, every tool on, nothing to fill in.
 func addMailDriver(m *Manager, _ context.Context, _ *Input) (Response, error) {
 	if m.mail == nil {
-		return Response{}, errors.New("Mail is not available on this computer")
+		return Response{}, errors.New(MailName + " is not available on this computer")
 	}
 	if !m.mail.SignedIn() {
 		return Response{}, ErrMailSignIn
@@ -97,7 +102,7 @@ func addMailDriver(m *Manager, _ context.Context, _ *Input) (Response, error) {
 		r = &record{Account: Account{ID: uuid.NewString(), Integration: "mail", History: []Event{}}}
 	}
 	saved := *r
-	r.Account.Name = "Mail"
+	r.Account.Name = MailName
 	r.Account.Identity = "Addresses on mewlamail.com for your agents"
 	r.Account.Enabled = true
 	r.Account.Status = "connected"
@@ -134,7 +139,7 @@ func (m *Manager) invokeMailAccount(parent context.Context, q Request) (Response
 	t, args, err := checkInvoke(r, q)
 	backend := m.mail
 	if err == nil && backend == nil {
-		err = errors.New("Mail is not available on this computer")
+		err = errors.New(MailName + " is not available on this computer")
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -177,4 +182,18 @@ func MailOn(stateDir string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// renameMail gives a saved Mail account the name people see now (it was "Mail"
+// until the owner chose Agent Mail, before 0.4.39 shipped, so only test installs
+// have the old one). It reports whether anything changed.
+func (m *Manager) renameMail() bool {
+	changed := false
+	for _, r := range m.records {
+		if r.Account.Integration == "mail" && r.Account.Name != MailName {
+			r.Account.Name = MailName
+			changed = true
+		}
+	}
+	return changed
 }

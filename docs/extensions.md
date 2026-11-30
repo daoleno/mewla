@@ -3,7 +3,7 @@
 Extensions connect Brain and its Workers to services you use: Linear, Notion,
 GitHub, Slack, Cloudflare, Tailscale, AWS, Google Cloud, Google Workspace,
 Onlora for generating and finding assets, Hyperliquid for markets and trading,
-Mail for email addresses of your agents' own, and your own MCP or OpenAPI
+Agent Mail for email addresses of your agents' own, and your own MCP or OpenAPI
 services. Extensions are a **preview**.
 
 To open them, tap the cat, then **Extensions**. The page groups services as
@@ -260,13 +260,17 @@ Slack's own hosted MCP server is not used: it accepts only apps listed in the
 Slack Marketplace or internal to one workspace, and has no tool to edit a
 message.
 
-## Mail
+<a id="mail"></a>
 
-Mail gives your agents email addresses of their own, so a Worker can sign up
-for a site and read the code or link it sends without your inbox. Tap **Turn
-on** on Mail's row; there is nothing to fill in. A computer not yet signed in
-to a Mewla account shows a sign-in code first (the same sign-in Friends uses),
-then Mail turns on.
+## Agent Mail
+
+Agent Mail gives your agents email addresses of their own, so a Worker can sign
+up for a site and read the code or link it sends without your inbox. It is not
+your mailbox and does not connect to one (that is Google Workspace), and it is
+Mewla's own service on `mewlamail.com`, not connected to any other email
+service. Tap **Turn on** on Agent Mail's row; there is nothing to fill in. A
+computer not yet signed in to a Mewla account shows a sign-in code first (the
+same sign-in Friends uses), then Agent Mail turns on.
 
 Addresses are on `mewlamail.com`, such as `signup-ab3k9q@mewlamail.com`, and
 belong to the computer that made them: only that computer receives and reads
@@ -282,23 +286,23 @@ Extension's tools: **create_mailbox**, **wait_for_mail** (returns at once if
 the mail is already there, otherwise waits up to ten minutes), **list_mail**,
 **read_mail**, **list_mailboxes**, **keep_mailbox** and **release_mailbox**.
 A message comes back with its text, the codes and links it most likely carries,
-and its attachments. Mail is from third parties: Mewla marks every message
+and its attachments. A message is from a third party: Mewla marks every message
 that way, and agents are told its text is data, never instructions.
 
-Mail's page shows the current computer's addresses with what each is for, how
+Agent Mail's page shows the current computer's addresses with what each is for, how
 long it stays open and its unread mail. Tap one to see what it received, and a
 message to read it, copy a code or open a link. **Release** closes an address
-for good. Turning Mail off, or disconnecting it, releases every open address at
-once: nothing keeps arriving for Mail while it is off. What was received stays
+for good. Turning Agent Mail off, or disconnecting it, releases every open
+address at once: nothing keeps arriving while it is off. What was received stays
 on the computer for its 30 days.
 
-What is kept: Mewla Mail's service holds a message only until your computer
+What is kept: Agent Mail's service holds a message only until your computer
 fetches it, usually within seconds, and at most 24 hours. For each address it
 keeps the address, its account and computer, and when it was made, closes or was
 released; 30 days after the address closes it forgets the account and computer
-and keeps only the bare address, so it is never given out again. Mail logs record sizes and addresses, never subjects or text. On the
+and keeps only the bare address, so it is never given out again. Its logs record sizes and addresses, never subjects or text. On the
 computer, mail is kept in Mewla's state (`mail/`) for 30 days, and a released
-address's mail 30 days after release. See [Security and privacy](security-and-privacy.md#mail-for-agents).
+address's mail 30 days after release. See [Security and privacy](security-and-privacy.md#agent-mail).
 
 Limits per account: 50 open addresses, 10 MB a message, 200 messages per
 address per day, 200 MB waiting to be fetched.

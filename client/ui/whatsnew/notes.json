@@ -7,7 +7,7 @@
         {
           "id": "0.4.39-agent-mail",
           "title": "Email addresses for your agents",
-          "line": "Turn on Mail in Extensions: agents get their own address and read sign-up codes.",
+          "line": "Turn on Agent Mail in Extensions: agents get their own address and read sign-up codes.",
           "media": {
             "scene": "mail-code"
           },

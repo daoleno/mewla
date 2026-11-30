@@ -402,7 +402,7 @@ export class ConnectionsFlow {
       if (result.account) this.set({ service: "mail", connectedId: result.account.id, phase: "connected", connectError: "" });
     } catch (failure) {
       if (needsSignIn(failure)) signIn = true;
-      else this.set({ error: failure instanceof Error ? failure.message : "Mail did not turn on. Try again." });
+      else this.set({ error: failure instanceof Error ? failure.message : "Agent Mail did not turn on. Try again." });
     } finally {
       this.mutation = false;
       this.set({ running: null });

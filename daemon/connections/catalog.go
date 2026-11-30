@@ -439,7 +439,7 @@ func buildCatalog() []*entry {
 			OAuth: &oauthSpec{Source: clientOperator, Configurable: true},
 		},
 		{
-			Integration: Integration{ID: "mail", Name: "Mail", Available: true, SetupURL: "https://mewla.ai/docs/extensions#mail", Description: "Email addresses of their own for your agents: sign-ups, codes and links"},
+			Integration: Integration{ID: "mail", Name: MailName, Available: true, SetupURL: "https://mewla.ai/docs/extensions#agent-mail", Description: "Email addresses of their own for your agents: sign-ups, codes and links"},
 			Driver:      "mail", Local: true, Tools: mailTools,
 		},
 		{

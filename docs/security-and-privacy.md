@@ -275,7 +275,7 @@ The daemon connects out only for features you use:
 | Connected extension services | Calls Brain or Workers make. For Hyperliquid, the addresses Brain reads (public on Hyperliquid), the API wallet's address when you add a key to find its account, and, for trades, orders signed with that wallet; the key itself never leaves the server. For AWS, the installed CLI calls AWS using its own local profile and cache. Mewla checks command permissions and task authorization; local programs can also use the shared ~/.aws credentials directly |
 | Cloudflare | When you start a Quick Tunnel |
 | `connect.mewla.ai` | Anonymous usage counts, about once an hour, unless you turn them off |
-| `api.mewlamail.com` | Only while Mail is on and the computer has addresses: making and releasing them, and fetching their mail |
+| `api.mewlamail.com` | Only while Agent Mail is on and the computer has addresses: making and releasing them, and fetching their mail |
 
 ## Usage counts
 
@@ -334,10 +334,13 @@ no install id are kept.
 
 The schema is `daemon/usage/schema.go`; the server is `daemon/usage/ingest`.
 
-## Mail for agents
+<a id="mail-for-agents"></a>
 
-Mail (an Extension, off until you turn it on) runs a mail service at
-`mewlamail.com` that receives mail for your agents' addresses. It is separate
+## Agent Mail
+
+Agent Mail (an Extension, off until you turn it on) is Mewla's own mail service
+at `mewlamail.com`; it receives mail for your agents' addresses and is not
+connected to any other email service. It is separate
 from the account service: it learns which account and computer an address
 belongs to from a signed note the account service gives the computer, and
 checks each request against the computer's own key. Only the computer that made
@@ -350,7 +353,7 @@ the service forgets its account and computer; only the bare address stays, so
 it is never given out twice. Deleting your Mewla account does not reach the
 mail service: its open addresses close by their dates (90 days at most) and are
 forgotten 30 days later. An address goes with the Session that made it unless
-an agent kept it, and turning Mail off releases every open address at once. It keeps a per-address
+an agent kept it, and turning Agent Mail off releases every open address at once. It keeps a per-address
 daily count for limits. Its logs carry the sending server's IP, the addresses
 and the size, never a subject or text. It accepts mail only for open addresses,
 never relays, and sends nothing.

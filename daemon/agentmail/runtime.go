@@ -21,7 +21,7 @@ var (
 	// ErrWaitTimeout means no matching mail arrived in time.
 	ErrWaitTimeout = errors.New("no matching mail arrived in time")
 	// ErrSignedOut means this computer is not signed in to a Mewla account.
-	ErrSignedOut = errors.New("this computer is not signed in to a Mewla account; turn on Mail in Extensions to sign in")
+	ErrSignedOut = errors.New("this computer is not signed in to a Mewla account; turn on Agent Mail in Extensions to sign in")
 )
 
 // LocalRetention is how long received mail, and a released mailbox, stay on

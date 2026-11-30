@@ -34,7 +34,7 @@
 <li>你的会话、提示词、文件、终端和屏幕只在你的手机和你自己的电脑之间传输。我们收不到。</li>
 <li>只有当你打开远程访问（<code>mewla login</code>）时，我们才保存一个很小的账号：你的 GitHub id 和用户名，以及你登录的每台电脑的地址和名字。</li>
 <li>你随时可以用 <code>mewla logout -delete-account</code> 删除这个账号。</li>
-<li>如果你为 agent 打开 <a href="#mail">Mail</a>，它的服务只保存收到的邮件到你的电脑取走为止，最长 24 小时。</li>
+<li>如果你为 agent 打开 <a href="#mail">Agent Mail</a>，它的服务只保存收到的邮件到你的电脑取走为止，最长 24 小时。</li>
 </ul>
 </div>
 
@@ -96,8 +96,8 @@
 <li><strong>删除。</strong>在 App 中关闭 Friends 会删除你的 Friends 账号及其上的所有内容，以及你电脑上的草稿。删除远程访问账号也会同时删除。已删除的 Friends 账号最多可在备份中保留 30 天。</li>
 </ul>
 
-<h2 id="mail">Agent 邮箱（可选，Extension）</h2>
-<p>Mail 给你的 agent 在 <code>mewlamail.com</code> 上一个自己的邮箱地址，用来收注册验证码和链接。在 Extensions 里打开之前它是关着的，并且作为独立服务运行，与账号服务分开。</p>
+<h2 id="mail">Agent Mail（可选，Extension）</h2>
+<p>Agent Mail 给你的 agent 在 <code>mewlamail.com</code> 上一个自己的邮箱地址，用来收注册验证码和链接。它是 Mewla 自己的服务，与任何其他邮件服务没有关联。在 Extensions 里打开之前它是关着的，并且独立于账号服务运行。</p>
 <ul>
 <li><strong>保存什么。</strong>每个地址及其账号 id、电脑 id 和创建、到期或释放的时间；地址关闭 30 天后只留下地址本身，这样它永远不会给别人。每封邮件只保存到你的电脑取走为止，通常几秒，最长 24 小时。每个地址每天的计数用于限额。</li>
 <li><strong>日志。</strong>发信服务器的 IP、收件地址和邮件大小。从不记录主题或正文。</li>
@@ -108,7 +108,7 @@
 <h2 id="delete">删除你的数据</h2>
 <ul>
 <li><strong>远程访问账号。</strong>在任意一台还用这个账号登录着的电脑上运行 <code>mewla logout -delete-account</code>，输入账号名确认。这会删除你的 GitHub id 和用户名，以及这个账号下的所有电脑；其他电脑会在一小时内掉线。如果已经没有登录着的电脑，用同一个 GitHub 账号登录一次（<code>mewla login</code>）再运行这个命令，或者用你 GitHub 账号的邮箱写信到 <a href="mailto:support@mewla.ai">support@mewla.ai</a>。</li>
-<li><strong>Agent 邮箱。</strong>在 Extensions 的 Mail 页面释放地址，或关闭 Mail 一次释放全部。删除远程访问账号不会影响邮件服务：已开的地址按到期日关闭（最长 90 天），再过 30 天忘掉其账号和电脑。</li>
+<li><strong>Agent Mail。</strong>在 Extensions 的 Agent Mail 页面释放地址，或关闭 Agent Mail 一次释放全部。删除远程访问账号不会影响邮件服务：已开的地址按到期日关闭（最长 90 天），再过 30 天忘掉其账号和电脑。</li>
 <li><strong>Friends。</strong>在 App 的设置 Labs 中关闭 Friends，会删除你的 Friends 账号及其上的所有内容；删除远程访问账号也会同时删除。</li>
 <li><strong>只移除一台电脑。</strong><code>mewla logout</code> 会关闭远程访问；Friends 关闭时，还会把这台电脑从账号里移除。Friends 开着时这台电脑会保持登录，因为 Friends 就是这个账号；先在 App 里关掉 Friends，再运行一次即可。</li>
 <li><strong>GitHub。</strong>如果也想撤销 Mewla 在 GitHub 上的授权，到 <a href="https://github.com/settings/applications">github.com/settings/applications</a> 撤销。</li>

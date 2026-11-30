@@ -11,12 +11,12 @@ const now = Date.now();
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const catalog = [
-  { id: "mail", name: "Mail", available: true, setup_url: "", description: "Email addresses of their own for your agents: sign-ups, codes and links" },
+  { id: "mail", name: "Agent Mail", available: true, setup_url: "", description: "Email addresses of their own for your agents: sign-ups, codes and links" },
   { id: "github", name: "GitHub", available: true, setup_url: "", description: "Repositories, issues and pull requests" },
   { id: "slack", name: "Slack", available: true, setup_url: "", description: "Channels, threads and messages" },
 ];
 const account = {
-  id: "mail-1", integration: "mail", name: "Mail", identity: "Addresses on mewlamail.com for your agents",
+  id: "mail-1", integration: "mail", name: "Agent Mail", identity: "Addresses on mewlamail.com for your agents",
   enabled: true, status: "connected", history: [], access: { read: "allowed", write: "none", allowed: 7, tools: 7 },
 };
 const boxes = [

@@ -120,7 +120,7 @@ describe("connecting a service", () => {
   });
 
   test("Mail turns on with one tap and nothing to open; a computer not signed in is sent to Mail's page", async () => {
-    const account = { id: "m1", integration: "mail", name: "Mail", identity: "Addresses", enabled: true, status: "connected", history: [] };
+    const account = { id: "m1", integration: "mail", name: "Agent Mail", identity: "Addresses", enabled: true, status: "connected", history: [] };
     let signedIn = true;
     const h = harness((request) => {
       if (request.action === "add") {

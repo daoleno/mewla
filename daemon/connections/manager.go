@@ -190,7 +190,8 @@ func newManager(path string, vault modelprofiles.CredentialStore, client *http.C
 	if err := m.moveGitHubToMCP(); err != nil {
 		return nil, err
 	}
-	if m.foldAllTwins() {
+	renamed := m.renameMail()
+	if m.foldAllTwins() || renamed {
 		if err := m.save(); err != nil {
 			return nil, err
 		}

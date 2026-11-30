@@ -145,3 +145,40 @@ func TestTurningMailOffTellsTheRuntime(t *testing.T) {
 		t.Fatalf("off after disconnect: %d", backend.off)
 	}
 }
+
+// A computer that turned Mail on before the name was chosen shows Agent Mail after the update, and the file
+// is rewritten once so the next start has nothing to change.
+func TestMailAccountSavedUnderTheOldNameShowsTheNewOne(t *testing.T) {
+	dir := t.TempDir()
+	m, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &fakeMail{signedIn: true}
+	m.SetMail(backend)
+	added := mustHandle(t, m, Request{Action: "add", Input: &Input{Integration: "mail"}})
+	if added.Account.Name != MailName || MailName != "Agent Mail" {
+		t.Fatalf("a new account is named %q, want Agent Mail", added.Account.Name)
+	}
+	m.mu.Lock()
+	m.records[added.Account.ID].Account.Name = "Mail"
+	err = m.save()
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.records[added.Account.ID].Account.Name; got != MailName {
+		t.Fatalf("after the update the account is named %q", got)
+	}
+	third, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.renameMail() {
+		t.Fatal("the new name was not saved")
+	}
+}

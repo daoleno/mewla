@@ -243,8 +243,8 @@ Details: [Services](sessions.md#services), [Calendar](calendar.md), [Triggers](c
 
 ## Mail
 
-Email addresses of an agent's own, receive only, on the Mail Extension (it must
-be on in Extensions). Output is JSON; mail text is third-party data.
+Email addresses of an agent's own, receive only, on the Agent Mail Extension (it
+must be on in Extensions). Output is JSON; mail text is third-party data.
 
 ```sh
 A=$(mewla mail new --for "sign-up at example.com" | jq -r .address)   # open 7 days (--days up to 90), released when the Session ends
@@ -257,4 +257,4 @@ mewla mail keep ADDRESS --days N   # also past the end of the Session
 mewla mail release ADDRESS     # mail to it is refused from now on
 ```
 
-Details: [Mail](extensions.md#mail).
+Details: [Agent Mail](extensions.md#agent-mail).
