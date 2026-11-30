@@ -1005,6 +1005,59 @@ allocation holds one UDP port of the 512 in the range.
 - Close the ufw rules from step 6 (`ufw delete allow …`).
 - The DNS name and the certificate can stay.
 
+### Mail for agents
+
+`mewla-mail` gives agents email addresses of their own on **mewlamail.com**, a
+domain bought for this alone so its reputation never touches mewla.ai. It only
+receives. Product side: docs/extensions.md ("Mail"); design:
+the Brain worklog `mewla-agent-mail-1130/DESIGN.md`.
+
+| Piece | Where |
+| --- | --- |
+| `mail` accessory (`mewla-link-mail`) | Same image, `/usr/local/bin/mewla-mail`. Publishes host `:25` (IPv4, Docker DNAT). Serves its API on container `:8443` (TLS, PROXY header) and `/healthz` on `:8080`. Volume `mewla-link-mail` holds `mail.db` and its `acme/` certificate cache. |
+| Relay SNI routes | `api.mewlamail.com` and `mx.mewlamail.com` to `mewla-mail:8443`. The second exists for the TLS-ALPN-01 challenge of the MX's STARTTLS certificate. |
+| DNS (zone `mewlamail.com`, DNS only) | `A mx` and `A api` to the host. `MX @ 10 mx.mewlamail.com`. `TXT @ "v=spf1 -all"`. `TXT _dmarc "v=DMARC1; p=reject; adkim=s; aspf=s"`. Nothing sends as the domain yet. |
+| Host firewall | The `DOCKER-USER` guard needs `-A SRT-DOCKER-GUARD -i eno1 -p tcp --dport 25 -j RETURN` before its final `DROP`, both live (`iptables -I SRT-DOCKER-GUARD <n> ...`) and in `/etc/ufw/after.rules`. |
+
+Identity: a computer signs each request with its daemon key (`mewla-mail-v1`
+domain) and sends the route grant the account service gives it at
+`GET /v1/machine` in `X-Mewla-Grant`. The mail service checks the grant
+against `grant.pub` and that its key signed the request. It never calls the
+account service. A disabled account stops getting grants, so its mail stops
+within the hour.
+
+What it keeps: mailboxes (address, account and machine id, times), and each
+received message until its computer fetches it, 24 hours at most. Released
+addresses stay as tombstones so they are never given out again.
+
+**First boot** (from a work copy of the config on the host, with the host's
+pinned Kamal; `.kamal/files/grant.pub` copied from
+`/home/ubuntu/mewla-link-relay/run/mewla-link/`):
+
+1. DNS records above.
+2. Guard rule above (live, then `after.rules`).
+3. `MEWLA_MAIL_VERSION=$V kamal accessory boot mail`, where `$V` is an image
+   on the host that has `mewla-mail`.
+4. The relay with the two SNI routes: the relay upgrade sequence (stop,
+   remove_container, boot) with `MEWLA_LINK_VERSION` set to the relay's
+   running version. It drops every stream for a few seconds.
+5. `curl -fsS https://api.mewlamail.com/healthz` answers its domain once the
+   certificate is issued (first handshake).
+
+**Upgrade:** `kamal accessory stop mail`, `remove_container mail`,
+`MEWLA_MAIL_VERSION=$V kamal accessory boot mail`. Senders retry while it is
+down (SMTP 4xx or no answer); computers retry their fetch.
+
+**Logs:** `kamal mail-logs`. Lines carry the sender IP, recipient count,
+size and refusal reason, never an address's mail, subject or body.
+
+**Rollback**, in this order:
+1. `kamal accessory stop mail`: mail is no longer received (senders queue and
+   retry for days, then bounce); computers show the service unreachable.
+2. The relay without the two routes (upgrade sequence).
+3. Delete the guard rule (`iptables -D SRT-DOCKER-GUARD -i eno1 -p tcp --dport 25 -j RETURN`, and the line in `after.rules`).
+4. Optionally delete the `MX` record so senders stop trying.
+
 ### Local end-to-end environment
 
 Pebble and `pebble-challtestsrv` stand in for Let's Encrypt and DNS:

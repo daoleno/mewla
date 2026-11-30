@@ -107,6 +107,8 @@ accessories:
       -turn-url=turn:turn.connect.mewla.ai:3478?transport=udp
       -turn-url=turn:turn.connect.mewla.ai:3478?transport=tcp
       -turn-url=turns:turn.connect.mewla.ai:443?transport=tcp
+      -sni-route=api.mewlamail.com=mewla-mail:8443
+      -sni-route=mx.mewlamail.com=mewla-mail:8443
     files:
       # Written by the runbook into .kamal/files/ (gitignored), mode 0600.
       - local: .kamal/files/relay.crt
@@ -137,6 +139,42 @@ accessories:
         - "0.0.0.0:443:443"
         - "0.0.0.0:8443:8443"
         - "127.0.0.1:9180:8080"
+
+  # Mail for agents (runbook: "Mail for agents"): receives mail for
+  # <address>@mewlamail.com on :25 and serves each signed-in computer the mail
+  # of its own mailboxes at https://api.mewlamail.com, through the relay's SNI
+  # routes for api. and mx.mewlamail.com (which also carry its Let's Encrypt
+  # TLS-ALPN-01 challenges). Its own process, database and volume: it never
+  # calls the account service. It trusts the account service's route grants
+  # (grant.pub) for whose mailbox a request is. It never sends mail.
+  # Its own version (MEWLA_MAIL_VERSION, else MEWLA_LINK_VERSION); upgrade
+  # with stop / remove_container / boot like the relay.
+  mail:
+    image: localhost:5555/daoleno/mewla-link:<%= ENV.fetch("MEWLA_MAIL_VERSION") { ENV.fetch("MEWLA_LINK_VERSION", "latest") } %>
+    host: 167.114.116.27
+    cmd: >-
+      /usr/local/bin/mewla-mail
+      -domain=mewlamail.com
+      -db=/var/lib/mewla-mail/mail.db
+      -grant-public-key-file=/run/mewla-link/grant.pub
+      -smtp-addr=:25
+      -addr=:8080
+      -tls-addr=:8443
+      -proxy-protocol
+    volumes:
+      # Mailboxes and messages no computer fetched yet (24 h at most).
+      - mewla-link-mail:/var/lib/mewla-mail
+    files:
+      - local: .kamal/files/grant.pub
+        remote: /run/mewla-link/grant.pub
+        mode: "0644"
+    options:
+      # The relay's SNI route target.
+      network-alias: mewla-mail
+      # IPv4 through Docker's DNAT, so the sender's address is real; the
+      # host's DOCKER-USER guard allows container port 25 (runbook).
+      publish:
+        - "0.0.0.0:25:25"
 
   # TURN for Screen's video when a view has no direct path (runbook: "TURN
   # for Screen's video"). The same image as the relay, as its own process.
@@ -231,6 +269,7 @@ retain_containers: 5
 aliases:
   logs: app logs -f --timestamps
   relay-logs: accessory logs relay -f --timestamps
+  mail-logs: accessory logs mail -f --timestamps
 
 logging:
   options:
