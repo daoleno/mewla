@@ -154,8 +154,9 @@ back on when it can.
 - Some phone makers restrict background apps, Accessibility or Wireless
   debugging more than stock Android. If **Helper** won't tick, switch Mewla's
   battery setting to unrestricted.
-- If your phone restarts or changes Wi‑Fi, Mewla brings the helper back by
-  itself while Phone use is on. The connection to your computer is Phone use's
+- If your phone restarts or changes Wi‑Fi, or Mewla updates itself, Mewla
+  brings the helper back by itself while Phone use is on. An agent using the
+  phone holds Mewla's own update until it is done. The connection to your computer is Phone use's
   own: it stays up with Mewla closed, and a drop of the app's connection no
   longer takes it down. An agent that asks while the connection is down
   waits up to 30 seconds for it to return; after that it is told the phone is
