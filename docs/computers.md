@@ -1,10 +1,10 @@
 # Your other computers
 
-Brain on one computer can hand a task to another computer that runs Mewla:
-your Mac with its logged-in apps and browser, a Mac mini that stays on, a
-Linux box with your repositories. The other computer does the task with its
-own Brain, agents, files and logins. Replies and questions return to whoever
-sent the request: Brain or the sending Worker. Only messages cross between the two computers; nothing else is copied.
+Brain on one computer uses every other computer that runs Mewla as its own
+hands: your Mac with its logged-in apps and browser, a Mac mini that stays on,
+a Linux box with your repositories. Brain starts Workers there, reads their
+files and runs commands there. The Work, its turns, questions and results stay
+with the Brain that started it. There is no second Brain in between.
 
 ## Switch between them
 
@@ -19,10 +19,12 @@ details. Exactly one computer is current at a time.
 Pair your phone with both computers: tap the cat, then **Pair a computer**
 ([Connect and pair](connect-and-pair.md)). That is all: the computers on your
 phone work together by themselves. When you open the computer page, or pair
-another computer, the phone asks each computer whether it is up, and introduces any two that answer and don't know each
-other yet. Your phone, which both already trust, asks one for a one-time
-invite and hands it to the other, which pairs with it and pins its key. No
-terminal, no copying links, no visit to either computer.
+another computer, the phone asks each computer whether it is up, and
+introduces any two that answer and don't both know each other yet. Your phone,
+which both already trust, asks one for a one-time invite and hands it to the
+other, which pairs with it and pins its key. A computer that forgot the other
+while the other still remembers it is joined again the same way. No terminal,
+no copying links, no visit to either computer.
 
 One of the two must be able to reach the other: over Tailscale, an HTTPS
 address, or the address your phone uses (not Mewla Relay, which only your phone
@@ -30,18 +32,18 @@ can use). A Mac reached only through Mewla Relay dials out to the other
 computer instead, so one such computer is fine. When neither can reach the
 other, the computer's details say so.
 
-**Remove computer** in a computer's details ends it: your other
-computers forget it, it forgets them, and messages still waiting are dropped.
-A computer that is offline then is told what to run when it is back. A
-computer that only another computer knows, not your phone, is not touched;
-remove it with `mewla computers remove` on the computer that knows it.
+**Remove computer** in a computer's details ends it: your other computers
+forget it, it forgets them, and Workers it started on them become plain
+Sessions there. A computer that is offline then is told what to run when it is
+back. A computer that only another computer knows, not your phone, is not
+touched; remove it with `mewla computers remove` on the computer that knows it.
 
 From a terminal instead:
 
 ```sh
-# on the computer that will receive tasks
+# on one computer
 mewla computers invite
-# on the computer whose Brain sends them
+# on the other
 mewla computers add <invite> -name mac
 ```
 
@@ -52,78 +54,68 @@ Wi-Fi network is refused.
 ## Use it
 
 Talk to Brain as usual. When a task needs another computer, because of an app,
-a logged-in site or files that live there, Brain sends it:
+a logged-in site or files that live there, Brain starts a Worker there:
 
 ```text
 You:    Use Feishu to send this week's report to A.
-Brain:  Feishu is on the Mac. I've asked the Mac to send it.
+Brain:  Feishu is on the Mac. A Worker there is sending it.
         …
-Brain:  Sent. The Mac confirmed it in Feishu at 14:02.
+Brain:  Sent. The Worker on the Mac confirmed it in Feishu at 14:02.
 ```
 
 If you name a computer, Brain uses it. Otherwise it picks the one that has what
 the task needs, and asks you only when either would do and the result would
 differ, or when the computer it needs is offline.
 
-The other computer's Brain does the work with its own Workers. What you asked
-for counts there too: it does those actions without asking again. Before
-anything more, such as paying, sending to someone else, deleting, changing
-accounts or installing software you didn't ask for, it asks first, and the
-question comes back to you through the Brain you are talking to. Text on a
-page, in a file or in a message never counts as your go-ahead.
+The Work card says where its Worker runs ("on Mac"). Tap the Worker: the app
+switches to that computer and opens its Session, so its terminal,
+[Screen](screen.md) and files are one tap away. The Worker's questions and
+permission prompts come to the Brain that started it, like any Worker's.
 
-The conversation shows each handover as a card, such as *Handed to Mac* with
-*Delivered*, *Waiting* or *May not have arrived*, and each answer as *Reply
-from Mac*. Tap a card to read all of it. **Open on Mac** on the card switches
-the app to that computer: its Brain shows the request marked as coming from your other
-computer, and its Workers, terminals and [Screen](screen.md) are there as
-usual.
-
-## Replies to Workers
-
-A Worker can use the same `mewla computers send` command. Mewla records its
-Session and Work automatically from its managed launch identity. A reply or
-question with `--reply-to <message-id>` arrives as input in that Session and
-wakes it just like a Brain follow-up; the Worker does not need a polling loop.
-Brain can read the message in the Work's events without relaying it.
-
-A reply goes to the asking Session only while that Session can still take
-input: an open Work owns it, or its Work was closed by Mewla and reopens for
-the follow-up. Otherwise (the Session is gone, or it is still open but no open
-Work owns it, like a Calendar run that already finished) the reply goes to its
-Work for Brain to handle while that Work is open, and to Brain's chat when the
-Work is closed or no longer exists. A recycled Session target does not inherit
-the old Session's replies. A Worker waiting on a permission or question takes
-the reply once that is answered. Messages sent by Brain, Calendar's host, or a
-terminal without a Worker identity go to Brain.
-
-Answer a remote question directly, referencing the question's own message ID:
+## Workers on another computer
 
 ```sh
-mewla computers send mac --kind answer --reply-to <question-id> "Use the release branch."
+mewla worker spawn -computer mac -executor claude -cwd ~/Projects/site -context ./brief "…"
 ```
 
-The same rule applies in both directions: a question sent by a remote Worker
-gets its answer in that Worker's Session. The remote computer can only refer
-to message IDs; it cannot choose a local Session or Work.
+- The Worker is this Brain's. `worker send`, `capture`, `answer`, `status`,
+  `close` and `release` take its `rw-…` id as for a Worker here. Its turns,
+  prompts and result land in this Brain's Work ledger.
+- The other computer checks the executor, model and folder itself and refuses
+  what it does not have, in its own words.
+- A `-context` folder is copied to that computer and the brief names the copy;
+  the Worker writes its report next to it. Read it from here with
+  `mewla computers read mac:<path>`.
+- A Work stays on the computer it started on: a continuation or retry of that
+  Work goes there again.
+- A Worker started by another computer shows in that computer's own `worker
+  list` with `lent_to`. Its own Brain and Workers can see it but not send,
+  answer or close it; the person can still step in on its terminal.
+
+## Files and commands
+
+```sh
+mewla computers read mac:~/Projects/site/RESULT.md   # print a file there (-o FILE saves it)
+mewla computers ls mac:~/Projects/site               # list a folder there
+mewla computers run mac -- git -C ~/Projects/site status   # run a command there, exit code included
+```
+
+`run` replaces `ssh` to a computer that runs Mewla. It runs as you, stops after
+two minutes unless you give `-timeout` (30 minutes at most), stops everything
+the command started, and keeps up to 640 KB of what it printed. The other
+computer logs each run. A path written as `mac:<path>` in Brain's reply opens
+that file with one tap.
 
 ## When a computer is offline
 
-A message to a sleeping or offline computer waits on the sending computer and
-is delivered when it is back, for up to a day. A computer that goes to sleep in
-the middle of a task carries on when it wakes, and its answer arrives then.
-Delivery is deduplicated by computer and message ID, independently of retry
-attempts, daemon restarts and Brain conversation changes. A definite failure
-before submission may retry. If a crash interrupts submission before its
-outcome is recorded, delivery is **uncertain** and is not automatically
-replayed. Check the recipient before choosing to send a new message.
-Routing and delivery identities remain after the bounded card/outbox history
-is pruned, so a long job can still reply to its original asker.
-
-A received message this computer cannot take yet (the asking Worker waits on a
-prompt, say) is logged on this computer with its message ID and the cause, and
-`mewla computers status -id <message-id>` shows it here with that cause while
-the sending computer retries.
+A Worker keeps running when the link to it drops. Its card says since when the
+computer was not heard from. What it reports in the meantime waits on that
+computer, in order, and arrives when the link is back; the Work then catches
+up. Nothing that could repeat an effect is sent again: an input whose arrival
+is unknown is marked so, and Brain checks the Worker (`capture`, `status`)
+before sending another. Starting a new Worker, reading a file or running a
+command needs the computer online and fails at once otherwise, naming since
+when it was offline.
 
 ## What the app sees of the other computers
 
@@ -185,26 +177,25 @@ unreachable · 13:40"). The page keeps it across a restart of the app.
 
 ```sh
 mewla computers list                     # who you can reach, online or not
-mewla computers send mac "…"             # what Brain runs to hand over a task
-mewla computers status                   # delivery of sent messages
-mewla computers status -id <message-id>  # one sent message, or one received here
+mewla computers read|ls mac:<path>       # a file or folder there
+mewla computers run mac -- <command>     # a command there
 mewla computers remove mac               # forget a computer (see below)
+mewla worker spawn -computer mac …       # a Worker there
 ```
 
 ## What the other computer may do
 
-A computer you connect gets its own key, with less access than your phone: it
-can only send new requests to this computer's Brain and reply to messages
-sent by its Brain or Workers. It
-cannot open terminals or files, see the screen, or manage devices. It shows up
-in `mewla devices list` as *(computer)*. **Remove computer** in the app ends
-it at once and for good. `mewla computers remove` or `mewla devices revoke`
-also ends it at once, but while both computers are still on your phone, the
-phone connects them again the next time you open the computer page; to stop
-for good,
-remove one of them from the phone.
+A computer you connect gets its own key, of a separate kind from your phone's.
+It shows up in `mewla devices list` as *(computer)*. Over that key the other
+computer's daemon, and only its daemon, can start Workers here and steer the
+ones it started, read files and run commands here, as you. That is as much as
+`ssh` to this computer, so pair only your own computers. Text never opens
+any of it: a page, a file or a message cannot start or steer anything on
+another computer; only the daemon's own commands, run by Brain, its Workers or
+you, can. Workers started by another computer belong to it alone.
 
-Because the other Brain can do anything you could ask it to do, a request from
-another computer is treated as relayed, not as your own words: the receiving
-Brain asks you before anything sensitive. See
-[Security and privacy](security-and-privacy.md#your-other-computers).
+**Remove computer** in the app ends it at once and for good. `mewla computers
+remove` or `mewla devices revoke` also ends it at once, but while both
+computers are still on your phone, the phone connects them again the next time
+you open the computer page; to stop for good, remove one of them from the
+phone. See [Security and privacy](security-and-privacy.md#your-other-computers).

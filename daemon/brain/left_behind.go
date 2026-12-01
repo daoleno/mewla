@@ -23,8 +23,8 @@ const (
 )
 
 // remoteCommand finds a command that runs on another computer: ssh or mosh
-// to a host, or a message to another computer's Brain (mewla computers).
-var remoteCommand = regexp.MustCompile(`(?:^|[;&|(\n]|\bthen\b|\bdo\b)\s*(?:sudo\s+|command\s+|exec\s+|timeout\s+\S+\s+)?(?:ssh|mosh|autossh)\s|\bmewla\s+computers\s+(?:send|ask|run)\b`)
+// to a host, or a command run on another computer (mewla computers run).
+var remoteCommand = regexp.MustCompile(`(?:^|[;&|(\n]|\bthen\b|\bdo\b)\s*(?:sudo\s+|command\s+|exec\s+|timeout\s+\S+\s+)?(?:ssh|mosh|autossh)\s|\bmewla\s+computers\s+run\b`)
 
 // lastRemoteCommands are the newest commands of conversation that ran on
 // another computer, oldest first.

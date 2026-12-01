@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { serverForComputer } from "../../core/timeline/computerMessageCardModel";
+import { serverForComputer } from "../../core/settings/computerTeam";
 import { workerComputerLabel } from "../../core/sessions/workerPresentation";
 import { listTime } from "../../core/sessions/listRow";
 import type { Worker } from "../../core/sessions/workers";

@@ -2,8 +2,6 @@ package computers
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -21,36 +19,21 @@ import (
 
 // Timings, shortened by tests.
 var (
-	// sendsPerHour caps messages to one computer: a loop between two Brains
-	// must fail loudly instead of running up both sides' bills.
-	sendsPerHour = 30
-
-	retryPending      = 10 * time.Second
-	retryNotSubmitted = 30 * time.Second
-	sendTick          = 5 * time.Second
-	redialMin         = 2 * time.Second
+	sendTick  = 5 * time.Second
+	redialMin = 2 * time.Second
 )
 
 const maxFrameBytes = 1 << 20
 
-// DeliverFunc submits an envelope to its local owner using existing Session
-// input or Work events, and reports a brain.ExternalInputDisposition value.
-type DeliverFunc func(Delivery) (string, error)
-
 type Options struct {
-	StateDir      string
-	Auth          *auth.Manager
-	Deliver       DeliverFunc
-	ResolveOrigin func(sessionID string) (Origin, error)
-	Version       string
+	StateDir string
+	Auth     *auth.Manager
+	Version  string
 	// Name is how this computer introduces itself; the hostname by default.
 	Name string
 	// Addresses lists the URLs other computers may use to reach this one.
 	Addresses func() []string
 	Caps      func() Caps
-	// Thread names the Brain conversation a message is sent from, so its
-	// card shows there.
-	Thread func() string
 	// OpenRequests counts the requests on this computer that wait for the
 	// person; the other computers show it ("1 needs you"). Nil means this
 	// computer does not report one.
@@ -65,19 +48,14 @@ type Manager struct {
 	opts Options
 	dir  string
 
-	deliveryMu sync.Mutex
-	mu         sync.Mutex
-	state      persisted
-	conns      map[string]*peerConn
-	hellos     map[string]Hello
-	lastSeen   map[string]time.Time
-	lastErr    map[string]string
-	loops      map[string]context.CancelFunc
-	runCtx     context.Context
-	inflight   map[string]bool
-	// refused is the last refusal of each incoming message this computer
-	// could not take yet, by delivery identity; its sender retries it.
-	refused map[string]refusal
+	mu       sync.Mutex
+	state    persisted
+	conns    map[string]*peerConn
+	hellos   map[string]Hello
+	lastSeen map[string]time.Time
+	lastErr  map[string]string
+	loops    map[string]context.CancelFunc
+	runCtx   context.Context
 	// handlers serve calls from the other computers, by method (rpc.go).
 	handlers map[string]CallHandler
 	// sess runs Workers across computers (sessions.go); nil until Bind.
@@ -136,12 +114,6 @@ func NewManager(opts Options) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	if state.Origins == nil {
-		state.Origins = map[string]Origin{}
-	}
-	if state.Deliveries == nil {
-		state.Deliveries = map[string]deliveryRecord{}
-	}
 	if state.Seen == nil {
 		state.Seen = map[string]seenRecord{}
 	}
@@ -155,18 +127,10 @@ func NewManager(opts Options) (*Manager, error) {
 		opts: opts, dir: dir, state: state,
 		conns: map[string]*peerConn{}, hellos: map[string]Hello{},
 		lastSeen: map[string]time.Time{}, lastErr: map[string]string{},
-		loops: map[string]context.CancelFunc{}, inflight: map[string]bool{},
-		refused: map[string]refusal{},
+		loops: map[string]context.CancelFunc{},
 	}
 	for key, seen := range m.state.Seen {
 		m.lastSeen[key] = seen.At
-	}
-	// A message cut off by a restart is sent again; the receiving Brain's
-	// receipt makes the resend harmless.
-	for index := range m.state.Outbox {
-		if m.state.Outbox[index].State == StateSent {
-			m.state.Outbox[index].State = StateQueued
-		}
 	}
 	m.unsubscribe = opts.Auth.SubscribeRevocations(m.forgetInbound)
 	return m, nil
@@ -392,7 +356,6 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 			delete(m.conns, key)
 		}
 		m.lastSeen[key] = time.Now().UTC()
-		m.requeueInflightLocked(key)
 		m.saveSeenLocked(key)
 		quiet := m.lastSeen[key]
 		m.mu.Unlock()
@@ -400,7 +363,7 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		m.changed()
 	}()
 
-	workers.Add(2)
+	workers.Add(1)
 	go func() {
 		defer workers.Done()
 		m.sendLoop(ctx, key, conn)
@@ -409,22 +372,6 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		_ = conn.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		return nil
 	})
-	inbox := make(chan Message, 32)
-	go func() {
-		defer workers.Done()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case message := <-inbox:
-				result := m.deliver(key, message)
-				if err := conn.write(frame{Type: "result", Result: &result}); err != nil {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
 	for {
 		_ = conn.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		var incoming frame
@@ -435,15 +382,6 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		m.lastSeen[key] = time.Now().UTC()
 		m.mu.Unlock()
 		switch incoming.Type {
-		case "message":
-			if incoming.Message == nil {
-				continue
-			}
-			select {
-			case inbox <- *incoming.Message:
-			case <-ctx.Done():
-				return
-			}
 		case "call":
 			if incoming.Call == nil {
 				continue
@@ -460,11 +398,6 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		case "answer":
 			if incoming.Answer != nil {
 				conn.takeAnswer(*incoming.Answer)
-			}
-		case "result":
-			if incoming.Result != nil {
-				m.applyResult(key, *incoming.Result)
-				conn.poke()
 			}
 		case "hello":
 			// A later hello only brings new caps; who is at the other end
@@ -499,12 +432,6 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 	// tick); it rides a hello with the caps last sent.
 	sentCount := m.openRequests()
 	for {
-		for _, message := range m.claimDue(key) {
-			if err := conn.write(frame{Type: "message", Message: &message}); err != nil {
-				conn.ws.Close()
-				return
-			}
-		}
 		select {
 		case <-ctx.Done():
 			return
@@ -538,254 +465,6 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 			}
 		}
 	}
-}
-
-// claimDue marks every due item for key as sent and returns its messages.
-func (m *Manager) claimDue(key string) []Message {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := time.Now().UTC()
-	var out []Message
-	changed := false
-	for index := range m.state.Outbox {
-		item := &m.state.Outbox[index]
-		if item.PeerKey != key || item.State != StateQueued || now.Before(item.NextAttemptAt) {
-			continue
-		}
-		if now.Sub(item.Message.CreatedAt) > giveUpAfter {
-			item.State, item.Error, item.UpdatedAt = StateFailed, "not delivered within a day", now
-			changed = true
-			continue
-		}
-		item.State, item.UpdatedAt = StateSent, now
-		m.inflight[item.Message.ID] = true
-		out = append(out, item.Message)
-		changed = true
-	}
-	if changed {
-		m.saveLocked()
-	}
-	return out
-}
-
-func (m *Manager) requeueInflightLocked(key string) {
-	changed := false
-	for index := range m.state.Outbox {
-		item := &m.state.Outbox[index]
-		if item.PeerKey == key && item.State == StateSent {
-			item.State = StateQueued
-			delete(m.inflight, item.Message.ID)
-			changed = true
-		}
-	}
-	if changed {
-		m.saveLocked()
-	}
-}
-
-// applyResult follows the recipient's delivery answer. Retries retain the
-// message identity even when a failed admission needs a new attempt receipt.
-// An uncertain delivery is never resent.
-func (m *Manager) applyResult(key string, result DeliveryResult) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := time.Now().UTC()
-	for index := range m.state.Outbox {
-		item := &m.state.Outbox[index]
-		if item.PeerKey != key || item.Message.ID != result.ID || item.Message.Attempt != result.Attempt {
-			continue
-		}
-		delete(m.inflight, item.Message.ID)
-		item.Disposition, item.Error, item.UpdatedAt = result.Disposition, result.Error, now
-		switch result.Disposition {
-		case DispositionAccepted:
-			item.State = StateDelivered
-		case DispositionUncertain:
-			item.State = StateUncertain
-		case DispositionPending:
-			item.State, item.NextAttemptAt = StateQueued, now.Add(retryPending)
-		default:
-			// Not submitted: the recipient was unavailable. A new admission
-			// receipt may retry, under the same message-level delivery identity.
-			item.State, item.NextAttemptAt = StateQueued, now.Add(retryNotSubmitted)
-			item.Message.Attempt++
-		}
-		m.saveLocked()
-		return
-	}
-}
-
-// deliver claims a message identity durably before touching a recipient. An
-// interrupted admission is uncertain, never replayed into a different recipient.
-// Only a proven not-submitted outcome permits another admission attempt.
-func (m *Manager) deliver(key string, message Message) DeliveryResult {
-	result := DeliveryResult{ID: message.ID, Attempt: message.Attempt}
-	if m.opts.Deliver == nil || strings.TrimSpace(message.ID) == "" || strings.TrimSpace(message.Text) == "" {
-		result.Disposition, result.Error = DispositionNotSubmitted, "Recipient is not available on this computer"
-		return result
-	}
-	m.deliveryMu.Lock()
-	defer m.deliveryMu.Unlock()
-	identity := "computer:" + key + ":" + message.ID
-	m.mu.Lock()
-	previous, exists := m.state.Deliveries[identity]
-	if exists && previous.Pending == nil {
-		result.Disposition, result.Error = previous.Disposition, previous.Error
-		m.mu.Unlock()
-		return result
-	}
-	from := m.peerNameLocked(key)
-	origin := m.state.Origins["computer:"+key+":"+message.ReplyTo]
-	m.state.Deliveries[identity] = deliveryRecord{Disposition: DispositionUncertain, Error: "Delivery interrupted before its outcome was recorded"}
-	if err := saveState(m.dir, m.state); err != nil {
-		delete(m.state.Deliveries, identity)
-		m.mu.Unlock()
-		result.Disposition, result.Error = DispositionNotSubmitted, err.Error()
-		return result
-	}
-	m.mu.Unlock()
-	// A failed provider admission is terminal for that receipt. Transport retries
-	// may use a new admission receipt; the message-level claim above never changes.
-	delivery := Delivery{Identity: identity, Receipt: fmt.Sprintf("%s:%d", identity, message.Attempt), Body: Envelope(from, message), Origin: origin}
-	if previous.Pending != nil {
-		delivery = *previous.Pending
-	}
-	var err error
-	result.Disposition, err = m.opts.Deliver(delivery)
-	if err != nil {
-		result.Error = err.Error()
-	}
-	// An unspecified outcome is not proof that the recipient was untouched.
-	if result.Disposition == "" {
-		result.Disposition = DispositionUncertain
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if result.Disposition == DispositionNotSubmitted {
-		delete(m.state.Deliveries, identity)
-		m.noteRefusalLocked(identity, from, message, result.Error)
-	} else {
-		if previous, ok := m.refused[identity]; ok {
-			log.Printf("computers: message %s from %s taken (%s) after %d refused attempts", message.ID, from, result.Disposition, previous.Attempts)
-			delete(m.refused, identity)
-		}
-		record := deliveryRecord{Disposition: result.Disposition, Error: result.Error, Kind: message.Kind, ReplyTo: message.ReplyTo, At: time.Now().UTC()}
-		if result.Disposition == DispositionPending {
-			record.Pending = &delivery
-		}
-		m.state.Deliveries[identity] = record
-	}
-	if err := saveState(m.dir, m.state); err != nil {
-		result.Disposition, result.Error = DispositionUncertain, err.Error()
-		m.state.Deliveries[identity] = deliveryRecord{Disposition: result.Disposition, Error: result.Error}
-	}
-	return result
-}
-
-// refusal is why an incoming message was not taken yet.
-type refusal struct {
-	Kind, ReplyTo, Error string
-	Attempts             int
-	First, Last          time.Time
-}
-
-// noteRefusalLocked keeps the cause of a refused incoming message for status
-// and logs it on the first refusal and whenever the cause changes, not on
-// every retry.
-func (m *Manager) noteRefusalLocked(identity, from string, message Message, cause string) {
-	now := time.Now().UTC()
-	if strings.TrimSpace(cause) == "" {
-		cause = "no cause given"
-	}
-	previous, seen := m.refused[identity]
-	if !seen || previous.Error != cause {
-		log.Printf("computers: message %s from %s was not taken: %s; %s sends it again", message.ID, from, cause, from)
-	}
-	if !seen {
-		previous.First = now
-	}
-	m.refused[identity] = refusal{Kind: message.Kind, ReplyTo: message.ReplyTo, Error: cause, Attempts: previous.Attempts + 1, First: previous.First, Last: now}
-}
-
-// inboundViewLocked finds a message another computer sent here: taken, or
-// refused so far with its cause.
-func (m *Manager) inboundViewLocked(id string) (OutboxView, bool) {
-	for identity, record := range m.state.Deliveries {
-		key, ok := inboundKeyOf(identity, id)
-		if !ok {
-			continue
-		}
-		state := StateDelivered
-		switch record.Disposition {
-		case DispositionUncertain:
-			state = StateUncertain
-		case DispositionPending:
-			state = StateQueued
-		}
-		return OutboxView{ID: id, Direction: DirectionIn, Computer: m.peerNameLocked(key), Kind: record.Kind, ReplyTo: record.ReplyTo,
-			State: state, Disposition: record.Disposition, Error: record.Error, CreatedAt: record.At, UpdatedAt: record.At}, true
-	}
-	for identity, refused := range m.refused {
-		key, ok := inboundKeyOf(identity, id)
-		if !ok {
-			continue
-		}
-		return OutboxView{ID: id, Direction: DirectionIn, Computer: m.peerNameLocked(key), Kind: refused.Kind, ReplyTo: refused.ReplyTo,
-			State: StateQueued, Disposition: DispositionNotSubmitted, Error: refused.Error, Attempt: refused.Attempts,
-			CreatedAt: refused.First, UpdatedAt: refused.Last}, true
-	}
-	return OutboxView{}, false
-}
-
-// inboundKeyOf splits a delivery identity ("computer:<peer key>:<message id>").
-func inboundKeyOf(identity, id string) (string, bool) {
-	rest, ok := strings.CutPrefix(identity, "computer:")
-	if !ok || id == "" {
-		return "", false
-	}
-	key, ok := strings.CutSuffix(rest, ":"+id)
-	return key, ok && key != ""
-}
-
-// Envelope is the text the receiving Brain reads. The sender is a relay of
-// your other Brain, not you; your own words travel separately in user_said.
-func Envelope(from string, message Message) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "<mewla_computer_message from=%q id=%q kind=%q", cleanAttr(from), cleanAttr(message.ID), cleanAttr(message.Kind))
-	if message.ReplyTo != "" {
-		fmt.Fprintf(&b, " reply_to=%q", cleanAttr(message.ReplyTo))
-	}
-	b.WriteString(">\n")
-	if message.UserSaid != "" {
-		b.WriteString("<user_said>" + cleanBody(message.UserSaid) + "</user_said>\n")
-	}
-	b.WriteString(cleanBody(message.Text))
-	b.WriteString("\n</mewla_computer_message>\n")
-	switch message.Kind {
-	case KindRequest, KindQuestion, KindCancel:
-		fmt.Fprintf(&b, "Answer once with: mewla computers send %q --reply-to %s --kind reply|question \"...\"", cleanAttr(from), cleanAttr(message.ID))
-	default:
-		// Acknowledging a reply would start a loop between two Brains.
-		b.WriteString("This needs no reply unless it asks you something.")
-	}
-	return b.String()
-}
-
-func cleanAttr(value string) string {
-	return strings.Map(func(r rune) rune {
-		switch r {
-		case '"', '<', '>', '\n', '\r':
-			return -1
-		}
-		return r
-	}, strings.TrimSpace(value))
-}
-
-func cleanBody(value string) string {
-	value = strings.ReplaceAll(value, "</mewla_computer_message", "&lt;/mewla_computer_message")
-	value = strings.ReplaceAll(value, "<mewla_computer_message", "&lt;mewla_computer_message")
-	value = strings.ReplaceAll(value, "</user_said", "&lt;/user_said")
-	return strings.TrimSpace(value)
 }
 
 func (m *Manager) setError(key string, err error) {
@@ -873,18 +552,6 @@ func (m *Manager) forgetInbound(deviceID string) {
 	delete(m.lastSeen, key)
 	delete(m.state.Seen, key)
 	m.releaseLentLocked(key)
-	m.dropOutboxLocked(key)
-}
-
-func (m *Manager) dropOutboxLocked(key string) {
-	kept := m.state.Outbox[:0]
-	for _, item := range m.state.Outbox {
-		if item.PeerKey == key && (item.State == StateQueued || item.State == StateSent) {
-			continue
-		}
-		kept = append(kept, item)
-	}
-	m.state.Outbox = kept
 	m.saveLocked()
 }
 
@@ -940,11 +607,6 @@ func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 		view.LastSeen = &seenCopy
 	}
 	view.LastError = m.lastErr[key]
-	for _, item := range m.state.Outbox {
-		if item.PeerKey == key && (item.State == StateQueued || item.State == StateSent) {
-			view.Queued++
-		}
-	}
 }
 
 // resolveLocked finds a computer by name, then by a unique name prefix, then
@@ -981,12 +643,6 @@ func (m *Manager) resolveLocked(name string) (string, PeerView, error) {
 	return "", PeerView{}, fmt.Errorf("no computer named %q; see mewla computers list", name)
 }
 
-func newMessageID() string {
-	raw := make([]byte, 8)
-	_, _ = rand.Read(raw)
-	return "m_" + hex.EncodeToString(raw)
-}
-
 // Handle serves the control socket and the app's admin routes.
 func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 	switch strings.TrimSpace(req.Action) {
@@ -994,10 +650,10 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		return Result{Computers: m.peersLocked()}, nil
-	case "send":
-		return m.send(req)
-	case "status":
-		return m.status(req)
+	case "send", "status":
+		// The Brain-to-Brain messages are gone: another computer is reached
+		// through its Workers, files and commands.
+		return Result{}, fmt.Errorf("mewla computers %s is gone: start a Worker there (mewla worker spawn -computer %s), read its files (mewla computers read %s:<path>) or run a command (mewla computers run %s -- …)", req.Action, nameOr(req.Computer), nameOr(req.Computer), nameOr(req.Computer))
 	case "invite":
 		return m.invite()
 	case "add":
@@ -1014,121 +670,6 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 		return Result{Run: &out}, nil
 	}
 	return Result{}, fmt.Errorf("unknown computers action %q", req.Action)
-}
-
-func (m *Manager) send(req Request) (Result, error) {
-	kind := strings.TrimSpace(req.Kind)
-	if kind == "" {
-		kind = KindRequest
-		if strings.TrimSpace(req.ReplyTo) != "" {
-			kind = KindReply
-		}
-	}
-	switch kind {
-	case KindRequest, KindReply, KindQuestion, KindAnswer, KindCancel:
-	default:
-		return Result{}, fmt.Errorf("kind must be request, reply, question, answer or cancel")
-	}
-	text := strings.TrimSpace(req.Text)
-	if text == "" {
-		return Result{}, errors.New("message text is empty")
-	}
-	if len(text) > 64<<10 || len(req.UserSaid) > 16<<10 {
-		return Result{}, errors.New("message is too long; send a short brief and let the other Brain ask")
-	}
-	origin := Origin{}
-	if strings.TrimSpace(req.SenderSession) != "" {
-		if m.opts.ResolveOrigin == nil {
-			return Result{}, errors.New("Worker sender routing is unavailable")
-		}
-		var err error
-		origin, err = m.opts.ResolveOrigin(strings.TrimSpace(req.SenderSession))
-		if err != nil {
-			return Result{}, err
-		}
-	}
-	thread := ""
-	if origin.SessionID == "" && m.opts.Thread != nil {
-		thread = m.opts.Thread()
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	key, view, err := m.resolveLocked(req.Computer)
-	if err != nil {
-		return Result{}, err
-	}
-	now := time.Now().UTC()
-	recent := 0
-	for _, existing := range m.state.Outbox {
-		if existing.PeerKey == key && now.Sub(existing.Message.CreatedAt) < time.Hour {
-			recent++
-		}
-	}
-	if recent >= sendsPerHour {
-		return Result{}, fmt.Errorf("already %d messages to %s in the last hour; this looks like a loop between the two Brains, so stop and tell the user", recent, view.Name)
-	}
-	item := outboxItem{
-		PeerKey: key,
-		Message: Message{
-			ID: newMessageID(), Kind: kind, ReplyTo: strings.TrimSpace(req.ReplyTo),
-			UserSaid: strings.TrimSpace(req.UserSaid), Text: text, CreatedAt: now, Attempt: 1,
-		},
-		State: StateQueued, UpdatedAt: now, NextAttemptAt: now,
-	}
-	routeKey := "computer:" + key + ":" + item.Message.ID
-	m.state.Origins[routeKey] = origin
-	m.state.Outbox = append(m.state.Outbox, item)
-	if thread != "" {
-		m.state.Handoffs = append(m.state.Handoffs, handoff{
-			ID: item.Message.ID, Thread: thread, PeerKey: key, Computer: view.Name, Kind: kind,
-			ReplyTo: item.Message.ReplyTo, UserSaid: clip(item.Message.UserSaid), Text: clip(text),
-			State: StateQueued, CreatedAt: now,
-		})
-	}
-	if err := saveState(m.dir, m.state); err != nil {
-		delete(m.state.Origins, routeKey)
-		m.state.Outbox = m.state.Outbox[:len(m.state.Outbox)-1]
-		if thread != "" {
-			m.state.Handoffs = m.state.Handoffs[:len(m.state.Handoffs)-1]
-		}
-		return Result{}, err
-	}
-	if conn := m.conns[key]; conn != nil {
-		conn.poke()
-	}
-	out := outboxView(item, view.Name)
-	return Result{Message: &out, Computer: &view}, nil
-}
-
-func outboxView(item outboxItem, name string) OutboxView {
-	return OutboxView{
-		ID: item.Message.ID, Computer: name, Kind: item.Message.Kind, ReplyTo: item.Message.ReplyTo,
-		State: item.State, Disposition: item.Disposition, Error: item.Error, Attempt: item.Message.Attempt,
-		CreatedAt: item.Message.CreatedAt, UpdatedAt: item.UpdatedAt,
-	}
-}
-
-func (m *Manager) status(req Request) (Result, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	id := strings.TrimSpace(req.ID)
-	var views []OutboxView
-	for _, item := range m.state.Outbox {
-		if id != "" && item.Message.ID != id {
-			continue
-		}
-		views = append(views, outboxView(item, m.peerNameLocked(item.PeerKey)))
-	}
-	if id != "" {
-		if len(views) == 0 {
-			if view, ok := m.inboundViewLocked(id); ok {
-				return Result{Message: &view}, nil
-			}
-			return Result{}, fmt.Errorf("no message %s", id)
-		}
-		return Result{Message: &views[0]}, nil
-	}
-	return Result{Messages: views}, nil
 }
 
 // invite issues a one-time invite another computer uses to pair with this
@@ -1316,13 +857,7 @@ func (m *Manager) removeOutboundLocked(key string) {
 	}
 	m.state.Peers = kept
 	m.releaseLentLocked(key)
-	// Its cards say what never arrived.
-	for i, h := range m.state.Handoffs {
-		if h.PeerKey == key && (h.State == StateQueued || h.State == StateSent) {
-			m.state.Handoffs[i].State = StateFailed
-		}
-	}
-	m.dropOutboxLocked(key)
+	m.saveLocked()
 }
 
 // UnreachableError reports a computer none of whose addresses answered, so the
@@ -1372,4 +907,11 @@ func (m *Manager) releaseLentLocked(key string) {
 		}
 	}
 	m.state.Facts = kept
+}
+
+func nameOr(computer string) string {
+	if strings.TrimSpace(computer) == "" {
+		return "<computer>"
+	}
+	return strings.TrimSpace(computer)
 }

@@ -6,7 +6,6 @@ import type { CodexPlanStep } from "../conversation/conversation";
 import type { PendingUserMessageLifecycle } from "../conversation/pendingUserMessages";
 import type { ActivityTimelineItem } from "./activityTypes";
 import type { BrainWorkResultEvent } from "./brainWorkEvent";
-import type { ComputerMessageTimelineItem } from "./computerMessageCardModel";
 import type { GrantRequestTimelineItem } from "./grantRequestModel";
 import type { PluginNoticeTimelineItem } from "./pluginNoticeModel";
 import type { TaskNotificationTimelineItem } from "./taskNotificationCardModel";
@@ -21,7 +20,6 @@ export type TimelineItem =
   | PlanTimelineItem
   | BrainWorkEventTimelineItem
   | TaskNotificationTimelineItem
-  | ComputerMessageTimelineItem
   | PluginNoticeTimelineItem
   | GrantRequestTimelineItem
   | AnsweredTimelineItem;

@@ -46,7 +46,6 @@ import type { TimelineItem } from "./types";
 import { compareConversationEvents } from "../conversation/reconciliation";
 import { isImageAttachment } from "../files/imageSource";
 import { taskNotificationTimelineItem } from "./taskNotificationCardModel";
-import { computerMessageTimelineItem } from "./computerMessageCardModel";
 import { grantRequestTimelineItem } from "./grantRequestModel";
 import { pluginNoticeTimelineItem } from "./pluginNoticeModel";
 import { pathBasename } from "./pathDisplay";
@@ -188,11 +187,6 @@ export function buildTimelineFromSortedEvents(
       const taskCard = taskNotificationTimelineItem(event);
       if (taskCard) {
         items.push(taskCard);
-        continue;
-      }
-      const computerCard = computerMessageTimelineItem(event);
-      if (computerCard) {
-        items.push(computerCard);
         continue;
       }
       const pluginNotice = pluginNoticeTimelineItem(event);

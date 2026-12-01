@@ -6,6 +6,7 @@ import {
   forgetEverywhere,
   joinComputers,
   listComputers,
+  serverForComputer,
   missedComputersMessage,
   otherComputerURLs,
   peersForDaemon,
@@ -149,5 +150,20 @@ describe("peers and addresses", () => {
     expect(peers.map((p) => p.name)).toEqual(["Studio"]);
     expect(seen[0].url).toBe("https://zen.example.com/computers");
     expect(seen[0].auth?.startsWith("Device ")).toBe(true);
+  });
+});
+
+describe("serverForComputer", () => {
+  const MAC_ID = "fdce8164daf8e28d2e8a9ca286925ccb69d9eca64b80795e3dacf771c46d3f35";
+  test("finds the other computer by its id, or the start of it", () => {
+    const servers = [
+      { id: "linux", daemonId: "aa".repeat(32) },
+      { id: "mac", daemonId: MAC_ID },
+    ] as StoredServer[];
+    expect(serverForComputer(servers, MAC_ID, "linux")?.id).toBe("mac");
+    expect(serverForComputer(servers, MAC_ID.slice(0, 16), "linux")?.id).toBe("mac");
+    expect(serverForComputer(servers, MAC_ID, "mac")).toBeNull();
+    expect(serverForComputer(servers, "fdce", "linux")).toBeNull();
+    expect(serverForComputer(servers, undefined, "linux")).toBeNull();
   });
 });

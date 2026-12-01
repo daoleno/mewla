@@ -85,15 +85,6 @@ export function timelineItemsSemanticEqual(
   ) {
     return taskNotificationItemsEqual(left, right);
   }
-  if (left.type === "computer-message" && right.type === "computer-message") {
-    return (
-      left.kindLabel === right.kindLabel &&
-      left.statusLabel === right.statusLabel &&
-      left.daemonId === right.daemonId &&
-      left.userSaid === right.userSaid &&
-      left.body === right.body
-    );
-  }
   if (left.type === "plugin-notice" && right.type === "plugin-notice") {
     return left.title === right.title && left.body === right.body && left.accountId === right.accountId;
   }

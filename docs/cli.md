@@ -207,8 +207,10 @@ mewla screen enable [-allow-sleep]
 
 mewla agent-use status|on|off|fix      # agents use your Chrome; the app's one switch
 mewla agent-use need <screen_recording|accessibility|chrome> --reason "…"   # ask for a missing permission: one card in Brain's thread
-mewla computers list|status            # other Mewla computers this Brain can hand work to
-mewla computers send mac "…"           # hand a task (or an answer) to that computer's Brain
+mewla computers list                   # other Mewla computers this Brain can use
+mewla worker spawn -computer mac …     # a Worker there; its Work stays here
+mewla computers read|ls mac:<path>     # a file or folder there
+mewla computers run mac -- <command>   # a command there (instead of ssh)
 mewla computers invite | add <invite>  # connect two computers without the app
 mewla computers remove mac
 mewla agents mcp connect [-for claude|codex]   # let Claude Code or Codex hand work to Brain (see Agents outside Mewla)

@@ -934,13 +934,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 		Auth:          authManager,
 		Version:       Version,
 		Name:          computers.ShortHostname(hostName),
-		ResolveOrigin: controlHandler.computerOrigin,
-		Deliver:       controlHandler.deliverComputerMessage,
-		// A message Brain sends shows as a card in its current conversation.
-		Thread: func() string {
-			thread, _ := brainService.ChatThreadID()
-			return thread
-		},
 		Addresses: func() []string {
 			entries, err := book.List()
 			if err != nil {

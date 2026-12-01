@@ -2602,13 +2602,11 @@ func (s *Server) publishCodexConversationSubscription(
 // of the thing that owns the data, so comparing keys reads none of it. The
 // Store's moves with every write that can change the timeline, the Work and
 // Event rows, the chat state and the Host binding; the calendar's with every
-// committed change to a scheduled result; the computers' with the handoffs of
-// the thread and the peers that name them.
+// committed change to a scheduled result.
 type brainProjectionKey struct {
-	store     uint64
-	calendar  uint64
-	computers uint64
-	answered  uint64
+	store    uint64
+	calendar uint64
+	answered uint64
 }
 
 func (s *Server) brainProjectionKey(scopeKey string) brainProjectionKey {
@@ -2616,13 +2614,9 @@ func (s *Server) brainProjectionKey(scopeKey string) brainProjectionKey {
 	if s.brain == nil || !strings.HasPrefix(strings.TrimSpace(scopeKey), prefix) {
 		return brainProjectionKey{}
 	}
-	threadID := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(scopeKey), prefix))
 	key := brainProjectionKey{store: s.brain.ConversationProjectionVersion(), answered: s.answeredLedger().Version()}
 	if s.calendar != nil {
 		key.calendar = s.calendar.Generation()
-	}
-	if s.computers != nil {
-		key.computers = s.computers.ProjectionToken(threadID)
 	}
 	return key
 }
@@ -2913,7 +2907,6 @@ func (s *Server) brainScopedConversation(scopeKey string, conversation work.Code
 	for _, result := range results {
 		appendUnique(calendarResultConversationEvent(result))
 	}
-	s.addComputerMessages(threadID, uniqueEvents, appendUnique)
 	for _, event := range s.brainThreadAnsweredRequests(threadID) {
 		appendUnique(event)
 	}
@@ -3243,16 +3236,6 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 			writeFingerprintString(w, "")
 		} else {
 			writeFingerprintInt(w, *count)
-		}
-	}
-	if computer := event.Computer; computer == nil {
-		writeFingerprintString(w, "")
-	} else {
-		for _, value := range []string{
-			computer.Direction, computer.Computer, computer.DaemonID, computer.MessageID,
-			computer.Kind, computer.ReplyTo, computer.UserSaid, computer.State,
-		} {
-			writeFingerprintString(w, value)
 		}
 	}
 	writeFingerprintTool(w, event.Tool)
@@ -4944,4 +4927,16 @@ func (s *Server) queueMessage(conn *websocket.Conn, messageType int, data []byte
 		return errOutboxClosed
 	}
 	return outbox.enqueue(messageType, data, waitForRoom)
+}
+
+// withoutWatchEvents drops what Watch put in a thread for its own runs.
+func withoutWatchEvents(events []work.CodexConversationEvent) []work.CodexConversationEvent {
+	kept := events[:0:0]
+	for _, event := range events {
+		if event.Kind == "user_message" && strings.HasPrefix(event.ID, "watch:") {
+			continue
+		}
+		kept = append(kept, event)
+	}
+	return kept
 }

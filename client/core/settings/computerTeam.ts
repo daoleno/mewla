@@ -266,3 +266,20 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     );
   });
 }
+
+/**
+ * The stored server for another computer, so its page can be opened there.
+ * The daemon may know only the start of that computer's id.
+ */
+export function serverForComputer(
+  servers: readonly StoredServer[],
+  daemonId: string | undefined,
+  currentServerId: string | null,
+): StoredServer | null {
+  const id = daemonId?.trim().toLowerCase();
+  if (!id || id.length < 16) return null;
+  const matches = servers.filter(
+    (server) => server.id !== currentServerId && server.daemonId?.toLowerCase().startsWith(id),
+  );
+  return matches.length === 1 ? matches[0] : null;
+}

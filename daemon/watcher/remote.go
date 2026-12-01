@@ -84,6 +84,7 @@ const (
 	RemoteRewind                 = "rewind"
 	RemoteProviderCommand        = "provider_command"
 	RemoteWorker                 = "worker"
+	RemoteReleaseProcess         = "release_process"
 	remoteInputReadyNoBudget     = time.Duration(0)
 	remoteSlowCall               = 3 * time.Minute
 	remoteQuickCall              = 20 * time.Second
@@ -104,6 +105,7 @@ type RemoteArgs struct {
 	Purpose    string                     `json:"purpose,omitempty"`
 	PurposeID  string                     `json:"purpose_id,omitempty"`
 	Number     int                        `json:"number,omitempty"`
+	PID        int                        `json:"pid,omitempty"`
 	At         time.Time                  `json:"at,omitempty"`
 	Budget     time.Duration              `json:"budget,omitempty"`
 	Questions  []ClaudeChoiceQuestion     `json:"questions,omitempty"`
@@ -461,6 +463,8 @@ func (w *Watcher) serveRemote(id, method string, a RemoteArgs) (RemoteReply, err
 		err = w.AnswerPromptText(id, a.PromptID, a.Text)
 	case RemoteAnswerClaudeChoice:
 		err = w.AnswerClaudeChoice(id, a.Questions, a.Answers)
+	case RemoteReleaseProcess:
+		err = w.ReleaseProcess(id, a.PID, a.Generation)
 	case RemoteOpenPromptTurn:
 		r.Text, err = w.OpenPromptTurn(id, a.WorkID)
 	case RemoteRebindProjection:
@@ -559,4 +563,14 @@ func (w *Watcher) lentLabel(worker *classifier.Worker) *classifier.Worker {
 	}
 	worker.LentTo, worker.LentID = w.lentTo(worker.ID)
 	return worker
+}
+
+// ReleaseProcess releases one process tree a delegated Worker owns, on the
+// computer it runs on (mewla worker release).
+func (w *Watcher) ReleaseProcess(sessionID string, pid int, start string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteReleaseProcess, RemoteArgs{PID: pid, Generation: start})
+		return err
+	}
+	return w.releaseLocalProcess(sessionID, pid, start)
 }

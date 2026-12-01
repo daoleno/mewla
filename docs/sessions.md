@@ -498,7 +498,7 @@ When a Worker's Session is lost instead (its session host went away, or its
 agent died and was not started again), Brain's `turn_lost` event carries a
 `left_behind` list taken at that moment: the Session's scratch and what is in
 it, the processes it started that are still running (pid, command, how long),
-and its last three commands on other computers (`ssh`, `mewla computers send`)
+and its last three commands on other computers (`ssh`, `mewla computers run`)
 from its log, exactly as the Worker typed them. Taking the list stops and moves
 nothing. What happens next is said in the list: for a Session gone from the
 session host, Mewla stops those processes and moves the scratch to the trash

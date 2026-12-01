@@ -426,7 +426,7 @@ func (m *portableDelegatedResourceManager) CaptureOwnership(unit string) error {
 
 // ReleaseProcess stops an explicitly selected owned tool tree while retaining
 // the provider and pane. The caller supplies the PID start identity from telemetry.
-func (w *Watcher) ReleaseProcess(sessionID string, pid int, start string) error {
+func (w *Watcher) releaseLocalProcess(sessionID string, pid int, start string) error {
 	worker := w.GetWorker(sessionID)
 	if worker == nil || !worker.Delegated || worker.Hidden {
 		return fmt.Errorf("a live delegated Worker is required")

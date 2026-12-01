@@ -20,7 +20,7 @@ func TestRemoteCommandsAreSshAndOtherComputersOnly(t *testing.T) {
 		"git push origin main",
 		"cd /x && ssh -p 2222 build@10.0.0.9 uptime",
 		"echo ssh is not run here",
-		"mewla computers send atlas 'start the nightly backup'",
+		"mewla computers run atlas -- systemctl --user start nightly-backup",
 		"sudo ssh box reboot",
 		"mewla computers list",
 	}
@@ -31,7 +31,7 @@ func TestRemoteCommandsAreSshAndOtherComputersOnly(t *testing.T) {
 	got := lastRemoteCommands(conversation)
 	want := []string{
 		"cd /x && ssh -p 2222 build@10.0.0.9 uptime",
-		"mewla computers send atlas 'start the nightly backup'",
+		"mewla computers run atlas -- systemctl --user start nightly-backup",
 		"sudo ssh box reboot",
 	}
 	if !slices.Equal(got, want) {

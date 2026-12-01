@@ -23,7 +23,7 @@ New here? [Get started](get-started.md) is one path from install to your first g
 - [Screen](screen.md): see and control your computer's screen from the phone.
 - [Phone use](phone.md): agents use your Android phone on a hidden screen, or your iPhone through your Mac (Labs), with you in charge.
 - [Agents in your browser](your-browser.md): agents use your own Chrome and its logins, in a tab group of their own.
-- [Your other computers](computers.md): let Brain hand a task to your Mac, Mac mini or another computer running Mewla.
+- [Your other computers](computers.md): Brain runs Workers, reads files and runs commands on your Mac, Mac mini or another computer running Mewla.
 - [Agents outside Mewla](outside-agents.md): let Claude Code or Codex in a terminal hand work to Brain over MCP.
 - [Watch](watch.md): Mewla looks over your projects and tells you which problems need you.
 

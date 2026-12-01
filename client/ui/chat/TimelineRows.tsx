@@ -22,7 +22,6 @@ import type { AgentKind, TerminalFlavor } from "../../core/sessions/workerPresen
 import { AgentIcon } from "../icons/AgentIcon";
 import { Icon as KitIcon } from "../kit/Icon";
 import { clock } from "../calendar/clock";
-import { serverForComputer, type ComputerMessageTimelineItem } from "../../core/timeline/computerMessageCardModel";
 import { grantPermissionName, grantRequestView, grantTitle, type GrantRequestTimelineItem } from "../../core/timeline/grantRequestModel";
 import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeModel";
 import { grantRequestAction, type GrantRequestAction } from "../../core/screen/grantRequest";
@@ -497,23 +496,6 @@ function MacGrantCard(props: { item: () => GrantRequestTimelineItem; view: () =>
         </View>
       </If>
       <If when={props.failed()}><Text testID="grant-request-failed" class={`${type.line} text-muted-foreground`}>{props.failed()}</Text></If>
-    </View>
-  );
-}
-
-/** A task sent to, or answered by, another computer. */
-export function ComputerMessageCard(props: { item: () => ComputerMessageTimelineItem; expansion: Expansion }) {
-  const it = props.item;
-  // "Open on <computer>": that computer becomes current, where its own Brain and Sessions show what happened.
-  const target = () => serverForComputer(servers(), it().daemonId, current()?.id ?? null);
-  return (
-    <View>
-      <Card id={it().id} expansion={props.expansion} icon="desktop" tone={it().tone} kind={`${it().direction === "to" ? "To" : "From"} ${it().computer} · ${it().kindLabel}`}
-        title={it().userSaid ? `“${it().userSaid}”` : ""} status={it().statusLabel} preview={it().preview} body={it().body} />
-      <If when={target()}><Button testID="computer-message-open" accessibilityLabel={`Open on ${it().computer}`} onPress={() => { const server = target(); if (server) switchTo(server); }}
-          class="mx-4 mb-1 self-start rounded-full border border-border px-3 py-1.5 active:bg-accent">
-          <Text class="text-sm font-semibold text-primary">Open on {it().computer}</Text>
-        </Button></If>
     </View>
   );
 }

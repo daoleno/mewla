@@ -14,17 +14,13 @@ import (
 	"github.com/daoleno/mewla/daemon/control"
 )
 
-const computersUsage = `Usage: mewla computers <list|send|status|invite|add|remove> [flags]
+const computersUsage = `Usage: mewla computers <list|read|ls|run|invite|add|remove> [flags]
 
-Hand work to your other Mewla computers. Each computer's Brain does the work
-with its own agents, files and logged-in apps; only messages cross.
+Your other Mewla computers are this Brain's hands: start Workers there with
+mewla worker spawn -computer <computer>, read their files and run commands
+there. Their Work stays here.
 
   list                         Computers this one can reach, online or not
-  send <computer> "<text>"     Send a message to that computer's Brain
-       -kind request|reply|question|answer|cancel   (default request; reply with -reply-to)
-       -reply-to <id>          The message this one answers
-       -user-said "<words>"    The user's own words, quoted for the other Brain
-  status [-id <id>]            Delivery of sent messages
   invite                       A one-time invite for another computer (15 minutes)
   add <invite> [-name NAME]    Pair with the computer that made the invite
   remove <computer>            Stop working with a computer
@@ -44,11 +40,8 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	action := args[0]
 	rest := args[1:]
 	req := computers.Request{Action: action}
-	if action == "send" {
-		req.SenderSession = strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID"))
-	}
 	// The computer (or invite) comes first so flags can follow it.
-	if (action == "send" || action == "add" || action == "remove" || action == "read" || action == "ls" || action == "run") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+	if (action == "add" || action == "remove" || action == "read" || action == "ls" || action == "run") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		if action == "add" {
 			req.Invite = rest[0]
 		} else if action == "read" || action == "ls" {
@@ -68,13 +61,6 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	fs.BoolVar(&outputJSON, "json", false, "print JSON")
 	switch action {
 	case "list", "invite", "remove":
-	case "send":
-		fs.StringVar(&req.Kind, "kind", "", "request, reply, question, answer or cancel")
-		fs.StringVar(&req.ReplyTo, "reply-to", "", "message id this answers")
-		fs.StringVar(&req.UserSaid, "user-said", "", "the user's own words")
-		fs.StringVar(&req.Text, "text", "", "message text")
-	case "status":
-		fs.StringVar(&req.ID, "id", "", "message id")
 	case "add":
 		fs.StringVar(&req.Name, "name", "", "name for the computer")
 		fs.Func("url", "an address of the other computer to try first (repeatable)", func(value string) error {
@@ -98,13 +84,8 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		if req.Computer == "" || len(req.Argv) == 0 {
 			return errors.New("usage: mewla computers run <computer> -- <command> [args...]")
 		}
-	} else if action == "send" && req.Text == "" {
-		req.Text = strings.TrimSpace(strings.Join(fs.Args(), " "))
 	} else if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-	}
-	if action == "send" && req.Text == "" {
-		return errors.New("nothing to send; give the message text")
 	}
 	cfg := cliConfig{stateDir: resolveCLIStateDir(stateDir)}
 	resp, err := callControl(cfg, control.Request{Type: "computers", ComputersRequest: &req})
@@ -166,35 +147,8 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 					line += "\tagents can use its owner's phone"
 				}
 			}
-			if peer.Queued > 0 {
-				line += fmt.Sprintf("\t%d waiting", peer.Queued)
-			}
 			if peer.LastError != "" && !peer.Online {
 				line += "\t" + peer.LastError
-			}
-			fmt.Fprintln(w, line)
-		}
-	case "send":
-		if result.Message != nil && result.Computer != nil {
-			note := "sent"
-			if !result.Computer.Online {
-				note = "queued; " + result.Computer.Name + " is offline and gets it when it is back"
-			}
-			fmt.Fprintf(w, "%s\t%s\n", result.Message.ID, note)
-		}
-	case "status":
-		messages := result.Messages
-		if result.Message != nil {
-			messages = append(messages, *result.Message)
-		}
-		for _, message := range messages {
-			computer := message.Computer
-			if message.Direction == computers.DirectionIn {
-				computer = "from " + computer
-			}
-			line := fmt.Sprintf("%s\t%s\t%s\t%s", message.ID, computer, message.Kind, message.State)
-			if message.Error != "" {
-				line += "\t" + message.Error
 			}
 			fmt.Fprintln(w, line)
 		}
