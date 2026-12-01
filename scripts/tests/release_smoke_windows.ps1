@@ -56,7 +56,7 @@ try {
   Check 'session host with the terminal engine' ($status.Code -eq 0 -and $status.Output.Contains('terminal engine libghostty-vt')) $status.Output
 
   # 3. The daemon answers /health with this version.
-  $env:MEWLA_BRAIN_HOST_EXECUTOR = 'agent'  # keeps the throwaway Brain from signing in
+  $env:MEWLA_BRAIN_HOST_EXECUTOR = 'grok'  # keeps the throwaway Brain from signing in
   $env:MEWLA_NO_AUTOUPDATE = '1'  # this binary is the one checked: it never updates itself
   $env:MEWLA_NO_COMPUTERS = '1'  # a test daemon never pairs with the person's computers
   $addr = '127.0.0.1:9879'

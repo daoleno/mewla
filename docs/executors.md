@@ -13,15 +13,14 @@ these; one installed CLI is enough:
 | --- | --- | --- |
 | `claude` | `claude` | None: Mewla adds `--permission-mode bypassPermissions` |
 | `codex` | `codex` | None: Mewla adds `--dangerously-bypass-approvals-and-sandbox` |
-| `agent` (Cursor) | `cursor-agent --force --sandbox disabled` | Bypassed |
 | `grok` | `grok --no-alt-screen --permission-mode bypassPermissions` | Bypassed |
 | `pi` | `pi` | None; Pi is always permissive |
 | `opencode` | `opencode` (OpenCode 2 only) | None: Mewla adds `--auto` |
 | `agy` (Antigravity) | `agy` | None: Mewla adds `--dangerously-skip-permissions` |
 | `dsh` | `dsh` | Opens the DSH web harness, not a terminal agent |
 
-A Session's type follows the program that actually runs: a Cursor Session using
-a Claude model is still a Cursor Session.
+A Session's type follows the program that actually runs: a Grok Session using
+a Claude model is still a Grok Session.
 
 ## Choose Brain's agent and model
 
@@ -53,10 +52,10 @@ connection's models.
 | Codex | `model/list` of the Session's own app-server, with each model's efforts | Applied to the thread, before its first message too (its first turn runs on it). Codex reads the thread's model as a turn starts, so a pick while it works is made when that turn ends; a message you send while it works joins the running turn, on the model it started with |
 | OpenCode | The service's models of the providers you signed in to, with their variants as efforts | `session.switchModel`: the next turn uses it. Until its first message OpenCode's own screen holds the model, so the choice appears once that message is sent |
 | Pi | The models Pi can use with your keys (your scoped ones when you scoped some), with the thinking levels Pi takes for each (no Default: Pi always thinks at one of them) | `pi.setModel` and `pi.setThinkingLevel` through Mewla's extension: the conversation goes on, your default stays |
-| Cursor Agent, Grok | `cursor-agent models`, `grok models` | Their own `/model <id>`, typed into the Session |
+| Grok | `grok models` | Their own `/model <id>`, typed into the Session |
 | DSH, Antigravity | The agent's own models | Applied at once |
 
-Claude, Codex, Cursor Agent and Grok take a switch between turns: a pick made while
+Claude, Codex and Grok take a switch between turns: a pick made while
 the agent works, or waits for your answer, shows with an hourglass, the Model
 sheet says "Opus 5.5 after this turn", and it is made when the turn ends. The
 sheet, if still open, then shows the new model checked. A pick the agent did
@@ -154,7 +153,6 @@ configuration says:
 | --- | --- |
 | Codex | `--dangerously-bypass-approvals-and-sandbox` |
 | Claude Code | `--permission-mode bypassPermissions`: no per-action approval, and nothing reviews what it runs. An explicit `bypassPermissions` or `--dangerously-skip-permissions` in your command is kept; `default`, `acceptEdits`, `dontAsk` and `plan` are rejected for delegated work |
-| Cursor Agent | `--force --sandbox disabled --approve-mcps`. `--trust` is not added: cursor-agent accepts it only with `--print`, and a command that carries it is refused. Mewla answers Cursor's workspace trust screen itself |
 | Grok | `--permission-mode bypassPermissions --sandbox off` |
 | Antigravity | `--dangerously-skip-permissions`, handed to `agy acp`. A command Mewla cannot run through `agy acp` (a flag beyond `--model`, `--effort`, `--mode`, `--conversation`, `--add-dir` and the permission switch) starts agy's own interface instead, with one inline `--settings` for the launch that trusts the Worker's folder and opens agy's tool and plan review gates. Nothing is written to your `~/.gemini`. A `--mode`, `--sandbox`, `-p` or `--continue` in the command is refused for delegated work |
 | OpenCode | `--auto` |

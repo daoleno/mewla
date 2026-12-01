@@ -139,7 +139,7 @@ start_daemon() { # start_daemon <scenario> <old binary>
   local unit; unit="$(unit_name "$name")"
   {
     sed '/^\[Install\]/,$d' "$dir/unit.rendered"
-    echo "Environment=\"MEWLA_BRAIN_HOST_EXECUTOR=agent\""
+    echo "Environment=\"MEWLA_BRAIN_HOST_EXECUTOR=grok\""
     echo "RestartSec=2"
   } | grep -v '^RestartSec=5' > "$dir/$unit"
   mkdir -p "$HOME/.config/systemd/user"

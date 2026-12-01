@@ -386,7 +386,6 @@ Without `-executor`, the Worker uses Brain's own agent. Mewla maps `-model` and
 | `pi` | `--model provider/id` | `--thinking`: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 | `grok` | `--model` | Not supported |
 | `agy` | `--model` (an id from `agy models`, or its family: `gemini-4-neon`) | `--effort`: `low`, `medium`, `high`, `xhigh`; refused with an id that already names a level (`gemini-4-neon-high`) |
-| `agent` (Cursor) | `--model` | Not supported |
 | `opencode` | Not supported; OpenCode 2 uses the model saved in OpenCode | Not supported |
 
 A launch value replaces the same flag in the configured command. An executor
@@ -451,7 +450,7 @@ mewla brain use claude
 The thread and its history move with Brain. First run asks which agent Brain
 uses when more than one is ready and keeps that answer. A start without a
 terminal (a service, CI) never asks: Brain takes the first installed agent in
-the order Claude Code, Codex, Cursor Agent, Grok, Pi, OpenCode, Antigravity, and the daemon
+the order Claude Code, Codex, Grok, Pi, OpenCode, Antigravity, and the daemon
 log names it and the `mewla brain use` command that changes it.
 
 When Brain has no running host, the state control reads "Can't start". The

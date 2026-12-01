@@ -48,7 +48,7 @@ recorded in each message:
 - Quota, subscription, plan, or provider-entitlement state is never inferred.
 
 The aggregated rows flow into the same per-date model, project, and activity
-aggregates as Claude Code, Codex, Grok, and Cursor Agent usage. With no
+aggregates as Claude Code, Codex, and Grok usage. With no
 OpenCode usage, nothing OpenCode-specific appears.
 
 ## Security

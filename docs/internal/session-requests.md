@@ -85,7 +85,7 @@ the thread holds the record as its own row. A record Brain answered
 
 ## Running state
 
-**A Session that is working.** A Claude, Codex or Cursor Session you started
+**A Session that is working.** A Claude or Codex Session you started
 reports `running` while its own terminal says it works (Claude's footer shows
 "esc to interrupt") and `unknown`, which apps list as idle, when it does not.
 `running_since` is the poll that first saw the run. A prompt ends the run and

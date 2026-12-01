@@ -25,11 +25,6 @@ name = "claude"
 command = "claude"
 
 [[executors]]
-name = "agent"
-command = "cursor-agent --force --sandbox disabled"
-kind = "cursor"
-
-[[executors]]
 name = "grok"
 command = "grok --no-alt-screen --permission-mode bypassPermissions"
 

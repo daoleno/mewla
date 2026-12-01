@@ -100,7 +100,7 @@ The reason comes from the provider's own structured record, not the screen:
 The record is carried as `ProviderActivity.error`. Only its code and HTTP status
 are read; the message is for people. Mewla never guesses from wording, so an error
 a provider leaves as `other` or `unknown` is tried twice more and then goes to Brain once.
-Cursor and Grok record no turn error, so they have nothing to classify.
+Grok records no turn error, so it has nothing to classify.
 
 | Shape | Action |
 | --- | --- |
@@ -332,8 +332,8 @@ with no action from the person or Brain, when all of these hold:
   named from its record ("Claude Code … no record of how this Worker was
   launched");
 - there is a conversation to resume: the Work's transcript link (Claude Code,
-  Codex, agy), else the id Mewla put on the launch (OpenCode, Pi, DSH). Cursor
-  Agent and Grok record none, so they are reported, not restarted;
+  Codex, agy), else the id Mewla put on the launch (OpenCode, Pi, DSH). Grok
+  records none, so it is reported, not restarted;
 - its provider is not refusing every request. During a provider outage
   (`providerAvailability`) the end is held back, uses no try and shows
   "Waiting for Claude Code's provider" in the waiting look (state `waiting`,

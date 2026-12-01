@@ -6,8 +6,8 @@ delegated resource ownership and structured Chat. The user guide is
 
 ## Session identity
 
-Session identity follows the live provider executable. A Cursor Worker launched
-with `cursor-agent --model claude-opus-5-5-high` is a Cursor Session; a model
+Session identity follows the live provider executable. A Grok Worker launched
+with `grok --model claude-opus-5-5-high` is a Grok Session; a model
 argument containing `claude` does not select the Claude transcript reader.
 Visible delegated Workers are included in the mobile Session index even when
 their lifecycle status is `unknown`. That status means Mewla lacks authoritative
@@ -21,7 +21,7 @@ are ignored, and `mewla doctor` prints a one-line note that they are retired.
 Delete them at any time. The `mewla worker defaults` and `mewla brain set-delegated`
 commands and the `MEWLA_DELEGATED_EXECUTOR` lock no longer exist.
 
-Claude, Cursor and Grok delegated launches reuse the existing unattended client
+Claude and Grok delegated launches reuse the existing unattended client
 adapters. Claude runs in `--permission-mode bypassPermissions` by default for Brain
 host, delegated Workers and Calendar `scheduled_action`. An explicit
 `--permission-mode bypassPermissions` or `--dangerously-skip-permissions` in
@@ -33,7 +33,7 @@ token-aware rewrite that keeps every other byte of the command) wherever Claude
 is launched: `LoadExecutors`, `HardenClaudeCommand` (Brain host),
 `ScheduledActionCommand` (Workers, Calendar, `resolveSpawnCommand`) and the
 WebSocket `create_session` handler, which still receives old app presets. The
-Brain host also hardens Cursor and Grok through `PrepareDelegatedCommand`, so a
+Brain host also hardens Grok through `PrepareDelegatedCommand`, so a
 host on any provider never stops at an approval prompt. Pi/DSH retain their native
 client behavior; extensions and authentication may still require setup.
 
@@ -272,8 +272,7 @@ Claude's undocumented `CLAUDE_CODE_SANDBOXED` environment variable also skips th
 dialog but is Anthropic's internal switch for its own hosted sandboxes and widens
 more than trust, so it is deliberately not used. Mewla never answers a Codex trust
 screen on a person's behalf either.
-Cursor's unattended execution flags are `--force --sandbox disabled --approve-mcps`; never `--trust`, which cursor-agent accepts only with `--print` (an interactive launch with it exits at once), so the readiness wait answers the workspace trust picker with `a`. Delegated launch disables its background self-updater with the
-native `--disable-auto-update` option; OpenCode uses `--auto`. Initial input still waits for the provider's
+OpenCode's delegated launch uses `--auto`. Initial input still waits for the provider's
 composer, and update menus are explicitly excluded from readiness.
 
 Claude input readiness is the pair of an empty composer (`❯`) and the
@@ -411,10 +410,10 @@ Update granularity is intentionally limited to what each current Mewla adapter r
 
 - **Genuine text delta — Grok:** `updates.jsonl` exposes native message/reasoning deltas and cumulative tool-output snapshots. Mewla follows the native `promptId + streamStartMs + kind` identity and incrementally tails that file; `chat_history.jsonl` supplies canonical final records.
 - **Block-level — Codex:** rollout JSONL exposes semantic `agent_reasoning` records plus tool/status lifecycle events. The current rollout adapter receives the final assistant answer as one completed `agent_message`, not assistant text deltas.
-- **Block-level — Claude Code and Cursor Agent:** Claude project JSONL and Cursor `agent-transcripts` contain completed semantic message/thinking/tool/turn records. Mewla publishes newly persisted blocks promptly but does not pretend that a complete block is token streaming.
+- **Block-level — Claude Code:** Claude project JSONL contains completed semantic message/thinking/tool/turn records. Mewla publishes newly persisted blocks promptly but does not pretend that a complete block is token streaming.
 - **Block-level — Pi:** Mewla owns an absolute `--session` JSONL path per live Session and projects the active parent chain after Pi's late first-assistant flush.
 - **Block-level — OpenCode:** OpenCode 2 only. A delegated launch passes its own `--session ses_*`; Mewla reads that session through the background service's API (`opencode api session.message.list`), refreshing only the newest pages when the service's database file changes, and projects text, reasoning and tool content. Sessions started outside Mewla bind by exact CWD plus start window.
 
-The CLIs themselves have richer direct protocols that the current terminal/transcript integration does not own: Codex app-server emits item-keyed assistant/reasoning/output deltas, Claude supports `stream-json` with partial message events, and Cursor supports `stream-json --stream-partial-output`. Genuine delta support for those providers requires a daemon-owned structured executor runtime that owns process or app-server I/O, translates native lifecycle notifications into this reducer, persists reconnectable snapshots, and coordinates send/interrupt/terminal attachment. Adding flags to the existing interactive command is not sufficient, and parsing raw NDJSON from terminal chrome would violate the protocol boundary.
+The CLIs themselves have richer direct protocols that the current terminal/transcript integration does not own: Codex app-server emits item-keyed assistant/reasoning/output deltas, Claude supports `stream-json` with partial message events. Genuine delta support for those providers requires a daemon-owned structured executor runtime that owns process or app-server I/O, translates native lifecycle notifications into this reducer, persists reconnectable snapshots, and coordinates send/interrupt/terminal attachment. Adding flags to the existing interactive command is not sufficient, and parsing raw NDJSON from terminal chrome would violate the protocol boundary.
 
 On Linux, managed Claude sessions read project JSONL from the owning process's `CLAUDE_CONFIG_DIR` (or its `HOME/.claude`) when available. Other hosts retain the established default-home lookup; custom per-process config roots have not been verified there. A live Claude process that registered itself in that root's `sessions/<pid>.json` (matching `procStart` and cwd) binds exactly the transcript of that record's `sessionId`, before any resume or start-time heuristic (including an explicit `--resume`, because the process can move to a new session in place with `/branch`; the Brain Host binding follows the same record): Workers launched seconds apart in one directory otherwise look like near-tie candidates and would read as lost provider evidence. Until that transcript exists the Session has no transcript, never a sibling's; a stale, missing or malformed record falls back to the lookup below. On all hosts, an explicit `--resume <id>` binds only that ID, even when its transcript is older than the ordinary discovery window; if the file is missing, Mewla does not select a different same-directory chat. Claude keeps a conversation under the project folder of the cwd it was started in, and keeps appending there when it is resumed from another folder (`claude --resume <id>` in a worktree), so a registry record's or `--resume`'s id that the cwd's project folder does not hold is looked for by that id in every project folder of the same config root (a hit is remembered; a miss is looked for again after 15 s). Likewise an unbound `codex resume <id>` (not wrapped in an app-server) reads that thread's rollout from Codex's state database by id, whatever folder the thread was started in; a rollout the process holds open still wins. Selecting a Claude Provider connection updates future launches and retargets every routed, running Claude session in the same transaction: the process keeps its loopback route URL and client model, and its next request reaches the newly selected connection. After a cross-provider switch the route stays transparent except for one thing: thinking blocks are signed by the backend that produced them, and other backends reject them. The router learns which signatures the current connection issued (from its streamed or JSON replies) and drops only thinking it did not issue. Every other byte reaches the new connection unchanged, so upstreams that verify Claude Code requests still accept them. The learned set is held in memory; after a daemon restart a switched Session drops its older thinking once and relearns. Codex Responses routes instead strip provider-side state (`previous_response_id`, reasoning items, `item_reference`). The per-session Provider/model picker stays unavailable because no native process-control owner can acknowledge a model change.

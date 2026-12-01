@@ -25,7 +25,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-AGENTS="claude,codex,opencode,pi,cursor,grok,antigravity,dsh"
+AGENTS="claude,codex,opencode,pi,grok,antigravity,dsh"
 ROUTES=0
 KEEP=0
 GATE_ARGS=()
@@ -75,11 +75,6 @@ command = "opencode"
 name = "pi"
 command = "pi"
 kind = "pi"
-
-[[executors]]
-name = "agent"
-command = "cursor-agent"
-kind = "cursor"
 
 [[executors]]
 name = "grok"

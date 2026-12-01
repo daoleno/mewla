@@ -28,7 +28,7 @@ and tap what to run:
 
 | Choice | Runs |
 | --- | --- |
-| Claude, Codex, Cursor, Grok, Pi, OpenCode, Antigravity | That agent CLI, using the command from [Agents and models](executors.md) |
+| Claude, Codex, Grok, Pi, OpenCode, Antigravity | That agent CLI, using the command from [Agents and models](executors.md) |
 | Shell | Your login shell |
 | DSH | The DSH harness, opened as a web page rather than a terminal |
 
@@ -81,7 +81,7 @@ it opens [Git review](#git-review).
   running or waiting on you stays on its own row, and so does a subagent, which
   reads as the task it was given. On Claude, tap a subagent to see the calls it
   made, folded the same way, with how many there were, how long it took and
-  whether it is still working. Chat is available for Claude, Codex, Cursor,
+  whether it is still working. Chat is available for Claude, Codex,
   Grok, Pi and OpenCode. A delegated Worker's Chat opens with the task Brain
   gave it, two lines at most; tap it to read the whole task.
 - **Terminal**: the live terminal, for any command, a Shell included. The key
@@ -427,7 +427,6 @@ the screen or the agent's files:
 | Codex | An app-server beside the Terminal, set when Mewla starts it (Codex in the Terminal starts once the app-server is listening); the conversation is read from the thread Codex announced, and the Status sheet asks the same app-server (account, usage limits, model, approvals, sandbox, token use) | Sent to Codex directly |
 | OpenCode | OpenCode's background service: one event stream for all Workers, the session id chosen at launch | Sent to the service directly; a message to a session OpenCode has not created yet (its first) is typed |
 | Pi | A small extension Mewla loads into each Pi it starts (`pi -e`), which reports Pi's turns over a local socket; the session file is chosen at launch | Handed to Pi by the extension; Stop aborts the running turn |
-| Cursor | The chat is created before Cursor starts and resumed, so its transcript is known from the first moment; turns are read from the transcript and the screen | Typed into the Terminal |
 | Grok, dsh | The agent's transcript and the screen | Typed into the Terminal |
 | Antigravity | `agy acp`, held by the Session's own program (`mewla agy-session`), which reports agy's turns, tool calls, approvals and questions over a local socket and keeps the conversation's log; an agy started by hand and adopted is replayed by `agy acp` when its file changes | Sent to agy directly; Stop cancels the turn (typed into the Terminal for an adopted agy) |
 
@@ -468,8 +467,8 @@ Chat cannot show it (it opens on "No, exit"). Your home folder and a drive root
 are never trusted this way. On Windows the key goes into the `.claude.json` in
 your user folder (`%USERPROFILE%`), where Claude reads it.
 
-Cursor and Grok can only be hooked through the user's own global
-configuration, and Mewla never writes to it. They stay on the transcript and the
+Grok can only be hooked through the user's own global
+configuration, and Mewla never writes to it. It stays on the transcript and the
 screen, and so does anything an agent offers only through such a file.
 
 ## What the daemon costs while idle

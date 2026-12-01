@@ -40,7 +40,7 @@ STUB
   printf 'delegated_executor = "claude"\n\n[[executors]]\nname = "claude"\ncommand = "claude --model claude-sonnet-5-5"\n' >"$V/home/.mewla/executors.toml"
   echo '{"virtual_screen":true}' >"$V/state/browsers/settings.json"
   ENVI="env -i HOME=$V/home PATH=$V/bin:$NODEBIN:/usr/local/bin:/usr/bin:/bin"
-  setsid $ENVI TERM=xterm-256color MEWLA_BRAIN_HOST_EXECUTOR=agent MEWLA_NO_COMPUTERS=1 "$V/mewla" serve -addr "127.0.0.1:$PORT" -state-dir "$V/state" \
+  setsid $ENVI TERM=xterm-256color MEWLA_BRAIN_HOST_EXECUTOR=grok MEWLA_NO_COMPUTERS=1 "$V/mewla" serve -addr "127.0.0.1:$PORT" -state-dir "$V/state" \
     > "$V/daemon.log" 2>&1 < /dev/null &
   for _ in $(seq 30); do grep -q "listening on" "$V/daemon.log" 2>/dev/null && break; sleep 1; done
   grep -q "listening on" "$V/daemon.log" || { echo "isolated daemon did not start; see $V/daemon.log" >&2; exit 1; }
