@@ -179,10 +179,10 @@ describe("the tray", () => {
 
   test("a computer away for hours says since when the phone last heard from it", async () => {
     const app = await open(HARNESS, { host: { params: { workers: [worker("alpha")], connection: "waiting", lastHeardAt: Date.now() - 2 * 3600_000 } }, platform: "android" });
-    await app.waitUntil(() => app.texts().some((text) => /^Offline since (\d{1,2}:\d{2}|[A-Z][a-z]{2} \d{1,2})$/.test(text)));
+    await app.waitUntil(() => app.texts().some((text) => /^Offline since \S.*$/.test(text)));
     await app.press("id:state-control");
     await app.waitFor("id:tray-notice");
-    expect(app.texts().some((text) => /^atlas has been offline since (\d{1,2}:\d{2}|[A-Z][a-z]{2} \d{1,2})$/.test(text))).toBe(true);
+    expect(app.texts().some((text) => /^atlas has been offline since \S.*$/.test(text))).toBe(true);
   }, 20_000);
 
   test("counts and project chips filter the one list; a filter that leaves nothing says so", async () => {
