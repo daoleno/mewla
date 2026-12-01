@@ -138,3 +138,28 @@ func TestRelayRouteKeepsTheComputerToOneTransport(t *testing.T) {
 		t.Fatalf("oneTURN gave %v, want the one TURN URL and the STUN kept", servers)
 	}
 }
+
+// UDP's answer is taken at once: a view does not wait on a slow TLS or a deaf port.
+func TestRelayRouteTakesUDPWithoutWaitingOnTheRest(t *testing.T) {
+	udpURL, _, deafURL := fakeRelay(t, true, false)
+	r := &relayRoute{addresses: func() string { return "a" }, probe: func(ctx context.Context, u string) (net.IP, error) {
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		return probeRelay(ctx, u)
+	}}
+	urls := []string{udpURL, deafURL}
+	r.warm(urls)
+	start := time.Now()
+	for {
+		if got, _ := r.choose(urls); len(got) == 1 {
+			if got[0] != udpURL {
+				t.Fatalf("chose %s, want UDP", got[0])
+			}
+			break
+		}
+		if time.Since(start) > time.Second {
+			t.Fatal("UDP answered, but the choice waited on the deaf port")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

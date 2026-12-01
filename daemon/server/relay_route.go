@@ -115,20 +115,55 @@ func (r *relayRoute) start(urls []string, network string) {
 				answers <- &answer{u, from}
 			}()
 		}
-		var got []*answer
+		// Recorded as soon as no transport still out could rank above the
+		// best that answered: UDP's answer at once, without waiting on TLS.
+		best := (*answer)(nil)
+		out := map[int]int{}
+		for _, u := range urls {
+			out[turnRank(u)]++
+		}
+		recorded := false
+		record := func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.urls, r.network, r.at, r.pick, r.from = strings.Join(urls, " "), network, time.Now(), "", nil
+			if best != nil {
+				r.pick, r.from = best.url, best.from
+			}
+			recorded = true
+		}
 		for range urls {
-			if a := <-answers; a != nil {
-				got = append(got, a)
+			a := <-answers
+			if a != nil && (best == nil || turnRank(a.url) < turnRank(best.url)) {
+				best = a
+			}
+			if a != nil {
+				out[turnRank(a.url)]--
+			} else {
+				// A failed probe: its rank is no longer out (which one is not known; count the lowest).
+				for rank := 0; rank <= 2; rank++ {
+					if out[rank] > 0 && (best == nil || rank < turnRank(best.url)) {
+						out[rank]--
+						break
+					}
+				}
+			}
+			if !recorded && best != nil {
+				above := 0
+				for rank := 0; rank < turnRank(best.url); rank++ {
+					above += out[rank]
+				}
+				if above == 0 {
+					record()
+				}
 			}
 		}
-		slices.SortStableFunc(got, func(a, b *answer) int { return turnRank(a.url) - turnRank(b.url) })
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.probing = false
-		r.urls, r.network, r.at, r.pick, r.from = strings.Join(urls, " "), network, time.Now(), "", nil
-		if len(got) > 0 {
-			r.pick, r.from = got[0].url, got[0].from
+		if !recorded {
+			record()
 		}
+		r.mu.Lock()
+		r.probing = false
+		r.mu.Unlock()
 	}()
 }
 
