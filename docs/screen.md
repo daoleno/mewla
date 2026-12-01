@@ -407,6 +407,13 @@ The rules that keep you in charge:
   locked Mac says so over the window, with **Unlock** (the Mac's own screen).
   When your taps and keys cannot reach the page, Screen says so with the one
   thing to do, instead of showing a picture that takes nothing.
+- **Only agents' windows on the agent display.** It holds the apps agents moved
+  there and their browser windows, nothing of yours. A window of yours that
+  lands on it anyway (macOS moves windows between displays on its own) is back
+  on your screen within a second, at the same place and size, and the daemon's
+  log says so; so is an agent's browser window that outlived its Worker. When
+  the agent display goes, what is still on it comes to your screen first. A
+  phone-shaped layout of your screen leaves the agent display as it is.
 - **Closing a window behind others.** An app's Close menu item (cmd+w) is off
   while the app is behind other windows. The agent then presses the close
   button of the app's key window instead, without bringing anything forward.
@@ -657,10 +664,16 @@ how the viewer arrived. It gives the route, the kind of path the picture took
 (`pair=`), how often it moved to a better one (`moves=`) and the path the phone
 sends over, as the phone reports it (`phone_pair=`). It gives how soon the first picture went out, and
 how soon the phone showed it after your tap. It gives the frame rate, the
-bandwidth, the key frames and the encoder. It counts the freezes and dropped
+bandwidth, the key frames and the encoder. It gives the path's longest round
+trip (`rtt_max=`) and the longest the computer's ICE waited to handle a check
+(`ice_wait_max=`): tens of milliseconds when healthy. When `ice_wait_max` is
+near `rtt_max`, the round trip was the computer's own delay, not the
+network's. It counts the freezes and dropped
 frames the phone's decoder saw, and says why the view ended. A second line
 (`screen: view ice …`) says how the path came about: the kinds of address each
-end offered, when ICE and the link came up, and every path tried. Both hold
+end offered, when ICE and the link came up, and every path tried, a TCP one
+marked `/tcp`. `udp_best=` is the UDP path that got the most answers: on a
+view that went over TCP, it says whether UDP was answered at all. Both hold
 numbers and kinds of path only, never an address.
 
 The picture takes the first path that works and keeps looking for a better

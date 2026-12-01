@@ -49,7 +49,11 @@ type viewSummary struct {
 	pair                string
 	width, height       int
 	rttMax              float64
-	seen                viewerSeen
+	// iceWaitMax is the longest a read of ICE's stats waited on the ICE
+	// agent's loop (screencast.Stats.ICEWaitMs): ICE's checks and answers
+	// waited as long, so rtt_max is only the link's when this is small.
+	iceWaitMax float64
+	seen       viewerSeen
 }
 
 // viewerSeen is the phone's own account of the picture, sent every few
@@ -99,6 +103,7 @@ func (v *viewSummary) stats(st screencast.Stats) {
 		v.width, v.height = st.Width, st.Height
 	}
 	v.rttMax = max(v.rttMax, st.RTTMs)
+	v.iceWaitMax = max(v.iceWaitMax, st.ICEWaitMs)
 }
 
 // signal notes the computer's offer as it goes out (screencast.Config.Signal).
@@ -185,7 +190,7 @@ func (v *viewSummary) line(end string) string {
 		span := v.lastVideo.Sub(v.firstVideo).Seconds() + 1
 		fmt.Fprintf(&b, " fps=%.1f kbps=%d", float64(v.frames)/span, int(float64(v.bytes)*8/1000/span))
 	}
-	fmt.Fprintf(&b, " key_frames=%d encoder=%s size=%dx%d rtt_max=%.0fms", v.keys, orDash(v.encoder), v.width, v.height, v.rttMax)
+	fmt.Fprintf(&b, " key_frames=%d encoder=%s size=%dx%d rtt_max=%.0fms ice_wait_max=%.0fms", v.keys, orDash(v.encoder), v.width, v.height, v.rttMax, v.iceWaitMax)
 	// The phone's clock: from its tap to its socket open, and to the first picture it showed.
 	phone := func(ms float64) string {
 		if ms <= 0 {

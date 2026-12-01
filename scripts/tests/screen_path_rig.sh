@@ -11,7 +11,11 @@
 # OUT gets computer.log (one RIG line per quarter second of what Chrome says, and the session's trace), turn.log,
 # chrome.log. OUT must be a fresh directory. PATHRIG_SHAPE picks the computer's way out (see below), PATHRIG_SECONDS
 # the view's length, PATHRIG_CHROME_FLAGS extra Chrome flags (its ICE log: --enable-logging=stderr
-# --vmodule=p2p_transport_channel=1,connection=1).
+# --vmodule=p2p_transport_channel=1,connection=1). The relay: PATHRIG_TURN=relay runs Mewla's own TURN
+# (daemon/relay, its peer rules and credentials) instead of a plain Pion one; PATHRIG_TURN_PERMIT=public has the plain
+# one refuse private peers; PATHRIG_RELAYS=N gives the computer N relay candidates (the owner's Mac had 4). The
+# computer also logs a stats line a second (pair, frames, round trip, ice_wait) and, at the end, how late the page's
+# stamped key events (one each 100 ms, as taps) arrived: "RIG taps n= p50= p90= max=".
 set -euo pipefail
 
 if [ "${1:-}" = inner ]; then

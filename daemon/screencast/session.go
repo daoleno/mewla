@@ -106,6 +106,10 @@ type Stats struct {
 	EncodeMs  float64 `json:"encode_ms"`
 	EncodeMax float64 `json:"encode_max_ms"`
 	RTTMs     float64 `json:"rtt_ms"`
+	// ICEWaitMs is the longest a read of ICE's stats waited for the ICE
+	// agent's loop in this second (probePath): how late ICE handled its
+	// checks and answers. Tens of ms at most on a healthy link.
+	ICEWaitMs float64 `json:"ice_wait_ms"`
 	Kbps      int     `json:"kbps"`
 	Keys      int     `json:"key_frames"`
 	Width     int     `json:"width"`
@@ -178,6 +182,12 @@ type Session struct {
 	chooser *pathChooser
 	// retired are the far ends retired this view (retire.go): one at most.
 	retired *retiredEnds
+	// path is the latest probePath reading; probing is when the probe in
+	// flight began (zero: none), iceWait the longest a probe waited since
+	// the last stats tick took it.
+	path    pathReading
+	probing time.Time
+	iceWait time.Duration
 
 	// kick asks for a picture now (the viewer connected and needs a key frame).
 	kick chan struct{}
@@ -224,7 +234,56 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		_ = s.pc.Close()
 	}()
 	go s.run()
+	go s.probePath()
 	return s, nil
+}
+
+// pathReading is what probePath last read of the picture's path.
+type pathReading struct {
+	route string
+	rtt   float64
+}
+
+// probePath reads the picture's path once a second (route) on a goroutine
+// of its own. Every read of ICE's stats waits its turn on the ICE agent's one
+// loop, and that loop can be held for seconds (a TURN write to a peer the
+// relay refuses waits a round trip to the relay, each time: 12-01). The
+// pictures never wait on it: the sending loop takes the last reading. How
+// long a read waited goes in the stats (ICEWaitMs), the loop's own delay,
+// which is also how late every ICE check and its answer were handled.
+func (s *Session) probePath() {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		start := time.Now()
+		s.mu.Lock()
+		s.probing = start
+		s.mu.Unlock()
+		route, rtt := s.route()
+		s.mu.Lock()
+		s.path = pathReading{route: route, rtt: rtt}
+		s.probing = time.Time{}
+		s.iceWait = max(s.iceWait, time.Since(start))
+		s.mu.Unlock()
+	}
+}
+
+// takePath is the last path reading and the longest a probe waited since the
+// last call (a probe still waiting counts as far as it got).
+func (s *Session) takePath() (pathReading, time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	wait := s.iceWait
+	if !s.probing.IsZero() {
+		wait = max(wait, time.Since(s.probing))
+	}
+	s.iceWait = 0
+	return s.path, wait
 }
 
 // mark tells Config.Mark, when set.
@@ -900,7 +959,8 @@ func (s *Session) run() {
 			// near it, it rises a tenth. Once the estimator hears again, the
 			// rate rises a quarter a second and the estimator, which now sees
 			// a queue grow, takes over.
-			route, rtt := s.route()
+			reading, iceWait := s.takePath()
+			route, rtt := reading.route, reading.rtt
 			if rtt > 0 && (minRTT == 0 || rtt < minRTT) {
 				minRTT = rtt
 			}
@@ -936,6 +996,7 @@ func (s *Session) run() {
 					out.Width, out.Height = last.Width&^1, last.Height&^1
 				}
 				out.Route, out.RTTMs = route, rtt
+				out.ICEWaitMs = float64(iceWait.Microseconds()) / 1000
 				s.mu.Lock()
 				out.Pair = s.pair
 				s.mu.Unlock()

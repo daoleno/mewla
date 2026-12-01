@@ -28,9 +28,15 @@ type homeWithVPN struct {
 	turnURL         string
 	user, pass      string
 	lanOpen         func()
+	// stats hears the session's stats (startVPNView), when set.
+	stats func(Stats)
 }
 
-func newHomeWithVPN(t *testing.T, oneWay time.Duration) *homeWithVPN {
+// relayRefusesPrivate has the relay's TURN refuse permissions for private
+// peers (403), as Mewla's relay did until 12-01.
+func relayRefusesPrivate(_ net.Addr, peer net.IP) bool { return !peer.IsPrivate() }
+
+func newHomeWithVPN(t *testing.T, oneWay time.Duration, permit ...func(net.Addr, net.IP) bool) *homeWithVPN {
 	t.Helper()
 	logs := logging.NewDefaultLoggerFactory()
 	logs.DefaultLogLevel = logging.LogLevelError
@@ -95,7 +101,7 @@ func newHomeWithVPN(t *testing.T, oneWay time.Duration) *homeWithVPN {
 		},
 		PacketConnConfigs: []turn.PacketConnConfig{{PacketConn: conn, RelayAddressGenerator: &turn.RelayAddressGeneratorStatic{
 			RelayAddress: net.ParseIP("1.2.3.4"), Address: "1.2.3.4", Net: relayNet,
-		}}},
+		}, PermissionHandler: append(permit, nil)[0]}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -236,6 +242,7 @@ func startVPNView(ctx context.Context, t *testing.T, h *homeWithVPN) *vpnView {
 			v.mu.Unlock()
 		},
 		ICEServers: servers,
+		Stats:      h.stats,
 		net:        h.computer,
 	}
 	session, err := Start(ctx, cfg)
@@ -329,6 +336,47 @@ func TestAViewOnAHomeLANWithAVPN(t *testing.T) {
 	}
 	if n := v.picturesAfter(lanAt + 9*time.Second); n < 5 {
 		t.Errorf("%d pictures in the last second, want the picture still coming", n)
+	}
+}
+
+// The owner's 12-01 views: the phone on the LAN, the relay far and refusing
+// the phone's LAN address. ICE's agent loop is held most of every second (the
+// computer's relay candidate writes to that address on each renomination
+// round, and each write waits for the relay's refusal), so every read of
+// ICE's stats waits on it: the pictures must not (they went at 7 fps), and the
+// stats must say how long ICE waited.
+func TestPicturesDoNotWaitOnAHeldICELoop(t *testing.T) {
+	if testing.Short() {
+		t.Skip("10 s")
+	}
+	if _, _, err := findEncoder(); err != nil {
+		t.Skip(err)
+	}
+	h := newHomeWithVPN(t, 400*time.Millisecond, relayRefusesPrivate)
+	h.lanOpen()
+	var mu sync.Mutex
+	var iceWait float64
+	h.stats = func(st Stats) {
+		mu.Lock()
+		iceWait = max(iceWait, st.ICEWaitMs)
+		mu.Unlock()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	v := startVPNView(ctx, t, h)
+	time.Sleep(9 * time.Second)
+	defer func() { v.session.Close(); t.Log(v.session.Trace()) }()
+	// The source changes every 50 ms: 20 pictures a second while it moves.
+	n := v.picturesAfter(4*time.Second) - v.picturesAfter(8*time.Second)
+	mu.Lock()
+	held := iceWait
+	mu.Unlock()
+	t.Logf("%d pictures from 4 s to 8 s; ICE waited up to %.0f ms; %s", n, held, v.story())
+	if held < 500 {
+		t.Fatalf("ICE waited at most %.0f ms: the relay's refusals did not hold its loop, so this proves nothing", held)
+	}
+	if n < 60 {
+		t.Errorf("%d pictures in 4 s while ICE's loop was held, want at least 60 (15 a second)", n)
 	}
 }
 

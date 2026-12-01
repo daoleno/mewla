@@ -12,17 +12,21 @@ package screencast
 // trace at the end.
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/relay"
 	"github.com/gorilla/websocket"
 	"github.com/pion/logging"
 	"github.com/pion/turn/v5"
@@ -30,12 +34,33 @@ import (
 
 const rigUser, rigPass = "viewer", "secret"
 
+// rigRelaySecret is the TURN secret when the rig runs Mewla's own relay
+// (PATHRIG_TURN=relay): its rules, its credentials.
+var rigRelaySecret = bytes.Repeat([]byte{7}, 32)
+
 func TestPathRigTURN(t *testing.T) {
-	conn, err := net.ListenPacket("udp4", os.Getenv("PATHRIG_TURN_ADDR"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	host, _, _ := net.SplitHostPort(os.Getenv("PATHRIG_TURN_ADDR"))
+	if os.Getenv("PATHRIG_TURN") == "relay" {
+		for i := range max(rigRelays(), 1) {
+			srv, err := relay.StartTURN(relay.TURNConfig{PublicIP: net.ParseIP(host), UDPAddr: rigTURNPort(i), Secret: rigRelaySecret, Logf: t.Logf})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer srv.Close()
+		}
+		time.Sleep(time.Duration(rigSeconds()+20) * time.Second)
+		return
+	}
+	var conns []turn.PacketConnConfig
+	for i := range max(rigRelays(), 1) {
+		conn, err := net.ListenPacket("udp4", rigTURNPort(i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, turn.PacketConnConfig{PacketConn: conn, RelayAddressGenerator: &turn.RelayAddressGeneratorStatic{
+			RelayAddress: net.ParseIP(host), Address: host,
+		}, PermissionHandler: rigPermit})
+	}
 	key := turn.GenerateAuthKey(rigUser, "mewla", rigPass)
 	logs := logging.NewDefaultLoggerFactory()
 	logs.DefaultLogLevel = logging.LogLevelWarn
@@ -45,15 +70,39 @@ func TestPathRigTURN(t *testing.T) {
 		AuthHandler: func(ra *turn.RequestAttributes) (string, []byte, bool) {
 			return ra.Username, key, ra.Username == rigUser
 		},
-		PacketConnConfigs: []turn.PacketConnConfig{{PacketConn: conn, RelayAddressGenerator: &turn.RelayAddressGeneratorStatic{
-			RelayAddress: net.ParseIP(host), Address: host,
-		}}},
+		PacketConnConfigs: conns,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer server.Close()
 	time.Sleep(time.Duration(rigSeconds()+20) * time.Second)
+}
+
+// rigRelays is PATHRIG_RELAYS: how many relay candidates the computer gathers,
+// one allocation each on its own TURN port (the owner's Mac had 4, 12-01).
+func rigRelays() int {
+	var n int
+	fmt.Sscan(os.Getenv("PATHRIG_RELAYS"), &n)
+	return n
+}
+
+// rigTURNPort is the relay's i-th address (PATHRIG_TURN_ADDR, then the ports above it).
+func rigTURNPort(i int) string {
+	host, port, _ := net.SplitHostPort(os.Getenv("PATHRIG_TURN_ADDR"))
+	var p int
+	fmt.Sscan(port, &p)
+	return net.JoinHostPort(host, fmt.Sprint(p+i))
+}
+
+// rigPermit is the relay's rule for which peers an allocation may reach:
+// PATHRIG_TURN_PERMIT=public refuses private ones (403), as Mewla's relay
+// does (relay/turn.go publicPeer); otherwise every peer.
+func rigPermit(_ net.Addr, peer net.IP) bool {
+	if os.Getenv("PATHRIG_TURN_PERMIT") != "public" {
+		return true
+	}
+	return !(peer.IsPrivate() || peer.IsLoopback() || peer.IsLinkLocalUnicast())
 }
 
 func rigSeconds() int {
@@ -69,7 +118,21 @@ func TestPathRigComputer(t *testing.T) {
 	if _, _, err := findEncoder(); err != nil {
 		t.Skip(err)
 	}
-	servers := ICEServersFor([]string{"turn:" + os.Getenv("PATHRIG_TURN_ADDR") + "?transport=udp"}, rigUser, rigPass)
+	urls := []string{"turn:" + os.Getenv("PATHRIG_TURN_ADDR") + "?transport=udp"}
+	for i := 1; i < rigRelays(); i++ {
+		urls = append(urls, "turn:"+rigTURNPort(i)+"?transport=udp")
+	}
+	user, pass := rigUser, rigPass
+	if os.Getenv("PATHRIG_TURN") == "relay" {
+		issuer, err := relay.NewTURNIssuer(rigRelaySecret, urls, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, user, pass, _, err = issuer.Credentials("0123456789abcdef0123456789abcdef"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	servers := ICEServersFor(urls, user, pass)
 	done := make(chan string, 1)
 	var once sync.Once
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
@@ -104,11 +167,26 @@ func TestPathRigComputer(t *testing.T) {
 			return time.Since(answered).Round(10 * time.Millisecond).String()
 		}
 		src := &fakeSource{w: 640, h: 400, ch: make(chan struct{}, 1)}
+		taps := &tapDelays{}
+		defer func() { fmt.Println("RIG taps " + taps.String()) }()
 		session, err := Start(ctx, Config{
 			Source:     src,
 			Signal:     send,
 			Mark:       func(name string) { fmt.Printf("RIG %s mark %s\n", since(), name) },
 			ICEServers: servers,
+			Stats: func(st Stats) {
+				fmt.Printf("RIG %s stats pair=%s video=%d kbps=%d rtt=%.0fms ice_wait=%.0fms\n", since(), strings.ReplaceAll(st.Pair, " ", ","), st.Video, st.Kbps, st.RTTMs, st.ICEWaitMs)
+			},
+			// The page stamps a key event every 100 ms (its key: the time it was
+			// sent, ms mod 2^31; the namespaces share a clock): how late a tap
+			// reaches the computer.
+			Input: func(msg []byte) error {
+				if len(msg) == 8 && msg[0] == 4 && msg[1] == 1 {
+					sent := int64(binary.BigEndian.Uint32(msg[4:]))
+					taps.add(time.Now().UnixMilli()%(1<<31) - sent)
+				}
+				return nil
+			},
 		})
 		if err != nil {
 			fmt.Printf("RIG start: %v\n", err)
@@ -170,6 +248,36 @@ func TestPathRigComputer(t *testing.T) {
 	}
 }
 
+// tapDelays are how late the page's stamped key events came in (ms).
+type tapDelays struct {
+	mu sync.Mutex
+	ms []int64
+}
+
+func (d *tapDelays) add(ms int64) {
+	d.mu.Lock()
+	d.ms = append(d.ms, ms)
+	d.mu.Unlock()
+}
+
+func (d *tapDelays) String() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.ms) == 0 {
+		return "n=0"
+	}
+	sorted := append([]int64(nil), d.ms...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	q := func(f float64) int64 { return sorted[int(f*float64(len(sorted)-1))] }
+	over := 0
+	for _, v := range sorted {
+		if v > 250 {
+			over++
+		}
+	}
+	return fmt.Sprintf("n=%d p50=%dms p90=%dms max=%dms over250ms=%d", len(sorted), q(0.5), q(0.9), sorted[len(sorted)-1], over)
+}
+
 // rigPairKind names Chrome's selected pair ("host:…>prflx:…") by the computer's end of it.
 func rigPairKind(pair string) string {
 	switch {
@@ -189,6 +297,17 @@ const pc = new RTCPeerConnection({ bundlePolicy: "max-bundle" });
 const video = document.createElement("video");
 video.muted = true; video.autoplay = true; video.playsInline = true;
 document.body.append(video);
+pc.ondatachannel = (e) => {
+  const ch = e.channel;
+  if (ch.label !== "input") return;
+  let seq = 0;
+  ch.onopen = () => setInterval(() => {
+    if (ch.readyState !== "open") return;
+    const b = new DataView(new ArrayBuffer(12));
+    b.setUint32(0, ++seq); b.setUint8(4, 4); b.setUint8(5, 1); b.setUint32(8, Date.now() % 2147483648);
+    ch.send(b.buffer);
+  }, 100);
+};
 pc.ontrack = (e) => { video.srcObject = new MediaStream([e.track]); video.play().catch(() => {}); };
 pc.onicecandidate = (e) => ws.send(JSON.stringify({ type: "ice", candidate: e.candidate ? e.candidate.toJSON() : null }));
 const pending = [];

@@ -25,7 +25,8 @@ func TestViewSummaryLine(t *testing.T) {
 	v.mark("pair")
 	v.mark("pair") // moved to a better pair
 	v.stats(screencast.Stats{Video: 0, Route: "host", Encoder: "h264_vaapi", Pair: "host/prflx near/near v4"})
-	v.stats(screencast.Stats{Video: 30, Bytes: 125_000, Keys: 1, Width: 1280, Height: 800, RTTMs: 12})
+	v.stats(screencast.Stats{Video: 30, Bytes: 125_000, Keys: 1, Width: 1280, Height: 800, RTTMs: 12, ICEWaitMs: 1900.4})
+	v.stats(screencast.Stats{RTTMs: 9, ICEWaitMs: 3})
 	v.seenMessage([]byte(`{"type":"seen","open_ms":420,"first_ms":1830,"fps":24.5,"freezes":2,"freeze_ms":1300,"dropped":3}`))
 	// A later message without the first picture's time keeps it.
 	v.seenMessage([]byte(`{"type":"seen","fps":25,"freezes":2,"freeze_ms":1300,"dropped":3,"pair":"prflx/near>host/near"}`))
@@ -34,7 +35,7 @@ func TestViewSummaryLine(t *testing.T) {
 	line := v.line("closed")
 	for _, want := range []string{
 		"device=dev1", "view=screen", "offer=10s", "answer=10s", "ice=10s", "connected=10s", "first_frame=10s", "pair=host/prflx,near/near,v4", "moves=1", "phone_pair=prflx/near>host/near", "via=lan", "route=host", "fps=30.0", "kbps=1000", "key_frames=1",
-		"encoder=h264_vaapi", "size=1280x800", "phone_open=420ms", "phone_first=1.83s", "phone_fps=25.0", "freezes=2", "freeze_time=1.3s",
+		"encoder=h264_vaapi", "size=1280x800", "rtt_max=12ms", "ice_wait_max=1900ms", "phone_open=420ms", "phone_first=1.83s", "phone_fps=25.0", "freezes=2", "freeze_time=1.3s",
 		"dropped=3", "end=closed",
 	} {
 		if !strings.Contains(line, want) {

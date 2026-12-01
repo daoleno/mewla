@@ -71,7 +71,8 @@ func (t *pathTrace) finish(pc *webrtc.PeerConnection) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "mine=%s theirs=%s events=%s", counts(t.local), counts(t.remote), orNone(strings.Join(t.events, ",")))
-	fmt.Fprintf(&b, " pairs=%s", orNone(pairTable(pc)))
+	table, udpBest := pairTable(pc)
+	fmt.Fprintf(&b, " pairs=%s udp_best=%s", orNone(table), orNone(udpBest))
 	t.final = b.String()
 	close(t.done)
 }
@@ -109,12 +110,14 @@ func orNone(s string) string {
 // pairTable is every pair's kinds and checks ("host/near>prflx/near:succeeded:nominated:12/12/14:21ms:rx340"):
 // state, nominated or not, the checks sent, answered and received, the round
 // trip, and the viewer's packets (media feedback, input) that came in on it;
-// the pairs that answered most first, at most 12.
-func pairTable(pc *webrtc.PeerConnection) string {
+// the pairs that answered most first, at most 12. udpBest is the row of the
+// UDP pair that answered most (on a view over TCP: why UDP lost, in one read).
+func pairTable(pc *webrtc.PeerConnection) (table, udpBest string) {
 	stats := pc.GetStats()
 	type row struct {
 		text      string
 		responses uint64
+		udp       bool
 	}
 	var rows []row
 	for _, v := range stats {
@@ -134,6 +137,7 @@ func pairTable(pc *webrtc.PeerConnection) string {
 			text: fmt.Sprintf("%s>%s:%s:%s:%d/%d/%d:%s:rx%d", statsKind(stats, p.LocalCandidateID), statsKind(stats, p.RemoteCandidateID),
 				p.State, nominated, p.RequestsSent, p.ResponsesReceived, p.RequestsReceived, rtt, p.PacketsReceived),
 			responses: p.ResponsesReceived,
+			udp:       statsProtocol(stats, p.LocalCandidateID) != "tcp" && statsProtocol(stats, p.RemoteCandidateID) != "tcp",
 		})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -150,13 +154,30 @@ func pairTable(pc *webrtc.PeerConnection) string {
 		}
 		parts = append(parts, r.text)
 	}
-	return strings.Join(parts, ",")
+	for _, r := range rows {
+		if r.udp {
+			udpBest = r.text
+			break
+		}
+	}
+	return strings.Join(parts, ","), udpBest
 }
 
-// statsKind is candidateKind for a candidate in a stats report, by its id.
+// statsProtocol is a candidate's transport ("udp", "tcp") in a stats report.
+func statsProtocol(stats webrtc.StatsReport, id string) string {
+	c, _ := stats[id].(webrtc.ICECandidateStats)
+	return c.Protocol
+}
+
+// statsKind is candidateKind for a candidate in a stats report, by its id,
+// with "/tcp" for one over TCP ("host/near/tcp").
 func statsKind(stats webrtc.StatsReport, id string) string {
 	if c, ok := stats[id].(webrtc.ICECandidateStats); ok {
-		return candidateKind(c.CandidateType.String(), c.IP)
+		kind := candidateKind(c.CandidateType.String(), c.IP)
+		if c.Protocol == "tcp" {
+			kind += "/tcp"
+		}
+		return kind
 	}
 	return "none"
 }
