@@ -1,5 +1,5 @@
 import { type Accessor, computed, effect, host, openUrl, platform, signal, lifecycle, Storage } from "nsh";
-import { Application } from "nsh/desktop";
+import { Application, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { appUpdatePending, type AppUpdateState, type UpdateHostInfo } from "../../core/update/appUpdate";
 import { DesktopUpdateController, desktopUpdateButton, type DesktopUpdater } from "../../core/update/desktopUpdate";
@@ -90,17 +90,28 @@ const thisMacServer = () => servers().find((server) => isThisMac(server)) ?? nul
 const RELAUNCHED_KEY = "mewla:v1:mac_relaunched_for";
 const RELAUNCH_GAP_MS = 30 * 60 * 1000;
 
-/** Starts the app again from the installed bundle, in the background (client/macos main.rs `app.relaunch`). */
-async function relaunchInstalled(version: string): Promise<boolean> {
+/** The main window is closed (only the menu bar cat): the app started again keeps it closed. */
+function mainWindowHidden(): boolean {
+  const state = Window.get("main")?.state();
+  return Boolean(state && !state.visible && !state.minimized);
+}
+
+/**
+ * Starts the app again from the installed bundle, in the background, its window as this one's (client/macos main.rs
+ * `app.relaunch`), and quits. Unless `force` (the person's Update, or an app on disk that is not this window's), once
+ * per version in half an hour, so a daemon's version that the app on disk does not match cannot loop.
+ */
+async function relaunchInstalled(version: string, force: boolean): Promise<boolean> {
   try {
     const last = JSON.parse((await Storage.getItem(RELAUNCHED_KEY)) ?? "null") as { version: string; at: number } | null;
-    if (last && last.version === version && Date.now() - last.at < RELAUNCH_GAP_MS) return false;
+    if (!force && last && last.version === version && Date.now() - last.at < RELAUNCH_GAP_MS) return false;
     await Storage.setItem(RELAUNCHED_KEY, JSON.stringify({ version, at: Date.now() }));
   } catch {
     // No storage: start again anyway; the version check still holds a loop to once a minute at most.
   }
-  console.log(`[app-update] This Mac runs Mewla ${version}: starting the window again as it`);
-  await host.call("app.relaunch", {}, { timeout: 10_000 });
+  const hidden = mainWindowHidden();
+  console.log(`[app-update] the installed Mewla is ${version}: starting the window again as it${hidden ? ", hidden" : ""}`);
+  await host.call("app.relaunch", { hidden }, { timeout: 10_000 });
   Application.quit();
   return true;
 }
@@ -131,9 +142,11 @@ const nshUpdater: DesktopUpdater = {
     await installDaemonUpdate(server);
   },
   active: () => lifecycle() === "active",
-  relaunch: async () => {
-    const status = await nshUpdater.thisMac?.();
-    return status ? relaunchInstalled(status.version) : false;
+  relaunch: (version, force) => relaunchInstalled(version, force),
+  // The app on disk is no longer this window's (client/macos instance.rs): it hands over.
+  replaced: async () => {
+    const answer = await host.call<{ replaced: boolean; version?: string | null }>("app.replaced");
+    return answer?.replaced ? { version: answer.version ?? null } : null;
   },
 };
 

@@ -358,6 +358,16 @@ describe("Mewla for Mac", () => {
     expect(app.value("id:composer")).toBe("kept across the close");
   }, 30_000);
 
+  test("started again in place of a closed window (an update's hand-over): it stays closed, no shortcut offer, and the Dock's reopen shows it", async () => {
+    const base = macHost({});
+    const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: { ...base, params: { ...base.params, startHidden: true } } });
+    await app.waitUntil(() => app.window("main").state()?.visible === false, { timeout: 15_000 });
+    expect(app.window("main").state()?.visible).toBe(false);
+    expect(app.window("shortcut-offer").state()).toBe(null);
+    await app.reopen();
+    await app.waitUntil(() => app.window("main").state()?.visible === true, { timeout: 5_000 });
+  }, 30_000);
+
   test("the close button works again after the Dock's reopen: every close hides the window", async () => {
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({}) });
     await app.waitFor("id:composer", { timeout: 15_000 });

@@ -13,6 +13,11 @@ import {
  * `ready` (the Update button asks the daemon to install now) and, once the daemon runs a newer Mewla than this window,
  * starts again as the new app while the person is not using it.
  *
+ * Whoever replaced the app on disk (This Mac's daemon, another instance's updater, a copy dragged in), a window still
+ * running the app it replaced is stale: it never installs anything itself (NSH's updater would act on the app moved
+ * aside), its Update starts it again as the app now installed, and it starts again by itself while not in use. Never a
+ * window whose Update has nothing to install (the owner's MacBook, 12-01: a 0.4.38 window on a moved-aside app for 7 h).
+ *
  * With a daemon that does not update the app (stopped, or older), NSH's updater does it the way desktop apps do:
  * downloads the newer `.app` and stages it to replace the app when it quits (`installOnQuit`); the header's Update
  * button, once it is `ready`, installs it now and starts the new app. The states are the app's update states
@@ -68,8 +73,14 @@ export interface DesktopUpdater {
   installByDaemon?(): Promise<void>;
   /** The person is using the app now (it is the active app). */
   active?(): boolean;
-  /** Starts the app again from the installed bundle, in the background; false when it chose not to (it just did). */
-  relaunch?(): Promise<boolean>;
+  /**
+   * Starts the app again from the installed bundle as `version`, in the background, and this window quits; false when
+   * it chose not to: it just did for that version, unless `force` (the person pressed Update, or the app on disk is
+   * not this window's, which a new start cannot repeat).
+   */
+  relaunch?(version: string, force: boolean): Promise<boolean>;
+  /** The app on disk is no longer this window's (an update replaced it), with the version there; null while it is. */
+  replaced?(): Promise<{ version: string | null } | null>;
 }
 
 /** The update as a row shows it: the version, and the fields an installer of another platform needs left empty. */
@@ -118,6 +129,8 @@ export class DesktopUpdateController {
   /** The person pressed Update: the window starts again as soon as the new app runs, in use or not. */
   private relaunchWanted = false;
   private relaunchedFor: string | null = null;
+  /** The version of the app that replaced this window's on disk; null while it is this window's own. */
+  private replacement: string | null = null;
   private readonly listeners = new Set<(state: AppUpdateState) => void>();
 
   constructor(private readonly deps: DesktopUpdater) {}
@@ -146,7 +159,7 @@ export class DesktopUpdateController {
 
   async foreground(): Promise<void> {
     await this.started;
-    if (!this.installed) return;
+    if (!this.installed || this.replacement !== null) return;
     const state = this.current;
     // A download that failed is tried again when a check would be due, as the next check is.
     if (state.kind === "failed") {
@@ -158,6 +171,11 @@ export class DesktopUpdateController {
 
   /** The row's tap or button: Update (restart into the downloaded app), Retry, or check again. */
   async press(): Promise<void> {
+    // A stale window's Update: it starts again as the app now installed, at once (never NSH's install).
+    if (this.replacement !== null) {
+      this.relaunchWanted = true;
+      return this.relaunchAs(this.replacement, true, true);
+    }
     const state = this.current;
     switch (state.kind) {
       case "current":
@@ -184,14 +202,47 @@ export class DesktopUpdateController {
   async follow(): Promise<void> {
     await this.started;
     if (!this.installed) return;
+    // The app on disk replaced this window's: by the file, whether or not This Mac's daemon answers.
+    const replaced = this.deps.replaced ? await this.deps.replaced().catch(() => null) : null;
+    if (replaced) return this.handOver(replaced.version ?? this.installed);
+    if (this.replacement !== null) {
+      // The app this window runs is back (the daemon's guard put it back): it is current again.
+      this.replacement = null;
+      this.set({ kind: "idle" });
+      await this.check(true);
+    }
     await this.decide();
-    if (!this.deps.relaunch) return;
     const mac = await this.readThisMac();
-    if (!mac || !isNewerVersion(mac.version, this.installed) || this.relaunchedFor === mac.version) return;
-    if (!this.relaunchWanted && this.deps.active?.()) return;
-    this.relaunchedFor = mac.version;
+    if (!mac || !isNewerVersion(mac.version, this.installed)) return;
+    await this.relaunchAs(mac.version, false, false);
+  }
+
+  /**
+   * This window's app was replaced on disk by `version`: the row offers it (the Update button starts the window again
+   * as it), whatever was found or staged before is dropped, and the window starts again as it while not in use.
+   */
+  private async handOver(version: string): Promise<void> {
+    if (this.replacement !== version) {
+      this.replacement = version;
+      this.offered = null;
+      this.staged = false;
+      this.daemonOwns = false;
+      this.set({ kind: "ready", update: desktopArtifact(version), fileName: "" });
+    }
+    await this.relaunchAs(version, false, true);
+  }
+
+  /**
+   * Starts the window again as the installed app `version`: when asked, or while the person is not using it; once per
+   * version. `replaced`: the app on disk is not this window's (no new start can be).
+   */
+  private async relaunchAs(version: string, asked: boolean, replaced: boolean): Promise<void> {
+    if (!this.deps.relaunch) return;
+    if (!asked && this.relaunchedFor === version) return;
+    if (!asked && !this.relaunchWanted && this.deps.active?.()) return;
+    this.relaunchedFor = version;
     try {
-      if (!(await this.deps.relaunch())) this.warn("relaunch skipped", `already started again for ${mac.version}`);
+      if (!(await this.deps.relaunch(version, asked || replaced))) this.warn("relaunch skipped", `already started again for ${version}`);
     } catch (error) {
       this.relaunchedFor = null;
       this.warn("relaunch failed", error);
@@ -228,7 +279,7 @@ export class DesktopUpdateController {
   /** Settles who installs the offered release, once known: `ready` for the daemon, staged for the app's quit. */
   private async decide(): Promise<void> {
     const update = this.offered;
-    if (!update || this.staged || this.restarting) return;
+    if (!update || this.staged || this.restarting || this.replacement !== null) return;
     const installer = await this.installer(update.version);
     switch (installer) {
       case "unknown":
@@ -268,12 +319,14 @@ export class DesktopUpdateController {
   }
 
   async check(manual = false): Promise<void> {
-    if (!this.installed) return;
+    if (!this.installed || this.replacement !== null) return;
     if (!shouldCheckForUpdate(this.current, this.lastCheckAt, this.deps.now(), manual, DESKTOP_CHECK_INTERVAL_MS)) return;
     this.lastCheckAt = this.deps.now();
     this.set({ kind: "checking" });
     try {
       const found = await this.deps.check();
+      // Replaced meanwhile: the row is the hand-over's.
+      if (this.replacement !== null) return;
       this.found = found;
       this.offered = null;
       if (!found || !isNewerVersion(found.version, this.installed)) {
@@ -305,6 +358,7 @@ export class DesktopUpdateController {
 
   /** Downloads the update and stages it for the app's quit; `ready` once it waits. */
   private async stage(update: AndroidUpdateArtifact): Promise<void> {
+    if (this.replacement !== null) return;
     this.staged = false;
     this.set({ kind: "downloading", update, progress: 0 });
     try {
@@ -312,6 +366,8 @@ export class DesktopUpdateController {
         if (this.current.kind === "downloading" && total && total > 0) this.set({ kind: "downloading", update, progress: Math.min(received / total, 1) });
       });
       await this.deps.installOnQuit();
+      // Replaced meanwhile: what was staged is dropped as the window hands over (client/macos `app.relaunch`).
+      if (this.replacement !== null) return;
       this.staged = true;
       this.set({ kind: "ready", update, fileName: "" });
     } catch (error) {

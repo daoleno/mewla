@@ -75,6 +75,15 @@ Workers keep running, the paired devices, Triggers and the login item stay as
 they were, and Brain's Chat shows **Updated to X · What's new**. The window
 starts again as the new version the next time you are not using Mewla.
 
+Whatever replaced the app (the daemon, **Update** in the window, a new copy
+dragged into Applications), a window still running the old copy does the same:
+it starts again as the installed app the next time you are not using it, or at
+once with its **Update**, where it was, and still closed if you had closed it.
+If the app was not open, nothing opens. There is only ever one Mewla: starting
+it again while it runs leaves the running one, and
+`Mewla.app/Contents/MacOS/mewla <command>` runs the command line
+(`Contents/Helpers/mewla`), not a second app.
+
 The previous app stays beside the new one until the new daemon answers. If it
 does not within three minutes, Mewla puts the previous app back by itself,
 the computer page says **Mewla X did not start; still on Y**, and that version

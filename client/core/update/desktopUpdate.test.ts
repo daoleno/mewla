@@ -282,8 +282,10 @@ class DaemonOwnedUpdater extends FakeUpdater {
   active() {
     return this.usingIt;
   }
-  async relaunch() {
-    this.relaunches.push(this.mac?.version ?? "");
+  forced: boolean[] = [];
+  async relaunch(version: string, force: boolean) {
+    this.relaunches.push(version);
+    this.forced.push(force);
     return true;
   }
 }
@@ -314,6 +316,7 @@ describe("Mewla for Mac's update, installed by This Mac's daemon", () => {
     updater.mac = { version: "0.4.18", updatesApp: true };
     await controller.follow();
     expect(updater.relaunches).toEqual(["0.4.18"]);
+    expect(updater.forced).toEqual([false]);
   });
 
   test("updated by itself, the window starts again only while the person is not using it, once per version", async () => {
@@ -447,5 +450,96 @@ describe("Mewla for Mac's update, installed by This Mac's daemon", () => {
     await controller.press();
     expect(updater.daemonInstalls).toBe(2);
     expect(updater.downloads).toBe(0);
+  });
+});
+
+/** A window whose app on disk was replaced (the daemon's update, another instance's, a copy dragged in). */
+class ReplacedUpdater extends DaemonOwnedUpdater {
+  onDisk: { version: string | null } | null = null;
+  async replaced() {
+    return this.onDisk;
+  }
+}
+
+describe("Mewla for Mac's window after its app was replaced on disk", () => {
+  test("with This Mac's daemon silent, the window offers the new app and starts again as it once not in use, once", async () => {
+    const updater = new ReplacedUpdater();
+    updater.mac = null;
+    updater.usingIt = true;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    updater.onDisk = { version: "0.4.19" };
+    await controller.follow();
+    expect(controller.state).toEqual({ kind: "ready", update: desktopArtifact("0.4.19"), fileName: "" });
+    expect(desktopUpdateButton(controller.state)).toBe(true);
+    expect(updater.relaunches).toEqual([]);
+    updater.usingIt = false;
+    await controller.follow();
+    await controller.follow();
+    expect(updater.relaunches).toEqual(["0.4.19"]);
+    // Not held to once per half hour: a window on a replaced app cannot come back as one.
+    expect(updater.forced).toEqual([true]);
+    expect(updater.restarts).toBe(0);
+  });
+
+  test("its Update starts it again as the installed app at once, every press, never NSH's install", async () => {
+    const updater = new ReplacedUpdater();
+    updater.usingIt = true;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    updater.onDisk = { version: "0.4.19" };
+    await controller.follow();
+    await controller.press();
+    await controller.press();
+    expect(updater.relaunches).toEqual(["0.4.19", "0.4.19"]);
+    expect(updater.forced).toEqual([true, true]);
+    expect(updater.restarts).toBe(0);
+    expect(updater.daemonInstalls).toBe(0);
+  });
+
+  test("what the window found or staged before is dropped: it checks, downloads and stages nothing more", async () => {
+    const updater = new ReplacedUpdater();
+    updater.mac = { version: "0.4.17", updatesApp: false };
+    updater.found = newer;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    expect(updater.staged).toBe(1);
+    expect(controller.state.kind).toBe("ready");
+    updater.usingIt = true;
+    updater.onDisk = { version: "0.4.19" };
+    await controller.follow();
+    expect(controller.state).toEqual({ kind: "ready", update: desktopArtifact("0.4.19"), fileName: "" });
+    updater.time += DESKTOP_CHECK_INTERVAL_MS;
+    await controller.foreground();
+    await controller.check(true);
+    expect(updater.checks).toBe(1);
+    expect(updater.downloads).toBe(1);
+    await controller.press();
+    expect(updater.restarts).toBe(0);
+    expect(updater.relaunches).toEqual(["0.4.19"]);
+  });
+
+  test("an app that does not say its version is still handed over to, as the window's own version", async () => {
+    const updater = new ReplacedUpdater();
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    updater.onDisk = { version: null };
+    await controller.follow();
+    expect(updater.relaunches).toEqual(["0.4.17"]);
+  });
+
+  test("the app the window runs put back (the daemon's guard): it is current again and checks", async () => {
+    const updater = new ReplacedUpdater();
+    updater.usingIt = true;
+    const controller = new DesktopUpdateController(updater);
+    await controller.start();
+    expect(updater.checks).toBe(1);
+    updater.onDisk = { version: "0.4.19" };
+    await controller.follow();
+    updater.onDisk = null;
+    await controller.follow();
+    expect(controller.state.kind).toBe("current");
+    expect(updater.checks).toBe(2);
+    expect(updater.relaunches).toEqual([]);
   });
 });

@@ -564,6 +564,8 @@ jobs:
   # paired, its daemon a LaunchAgent; a signed latest.json served on loopback offers the next version; the running app
   # finds it, shows its row in Settings, takes it, and restarts as the new app; its daemon, older than the app now, is
   # restarted onto it (`mewla restart -if-older`). The identity, the paired device and Sessions' daemon stay one.
+  # After every update there is one app, the installed one, shown if it was and closed if it was, and none opened when
+  # none was (apps.sh; the owner's MacBook 12-01). `MacOS/mewla version` is the CLI, a second start ends.
   # The release's key and source are the real ones; here a throwaway key and a loopback URL stand in for them.
   update:
     name: Mewla 0.4.38 takes the fix once, then updates itself and puts back one that does not start
@@ -656,6 +658,36 @@ jobs:
       - name: Mewla 0.4.38, installed and paired, its LaunchAgent with the old opt-out
         run: |
           set -euo pipefail
+          # One Mewla, the current one, after every update (the owner's MacBook 12-01: a window left on the app an
+          # update moved aside, and a second one nobody could reach): what the legs below check.
+          cat > "$RUNNER_TEMP/apps.sh" <<'EOF'
+          # The app's processes, not its daemon's host: "<pid> <command>".
+          apps() { ps -axo pid=,args= | grep -E 'Mewla\.app/Contents/MacOS/Mewla( |$)' | grep -v -- ' --daemon' || true; }
+          # Waits up to $2 s for exactly one app process, running the installed app's own executable, the app at
+          # version $1 (a window on an app moved aside reads its moved path in lsof).
+          one_app() {
+            local want=$1 limit=${2:-300} i list pid exe v
+            for ((i = 0; i < limit; i++)); do
+              list=$(apps)
+              if [ "$(printf '%s\n' "$list" | grep -c .)" = 1 ]; then
+                pid=$(awk '{print $1}' <<<"$list")
+                exe=$(lsof -p "$pid" 2>/dev/null | awk '$4=="txt"{print $9; exit}' || true)
+                v=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist 2>/dev/null || true)
+                if [[ "$exe" == /Applications/Mewla.app/Contents/MacOS/* ]] && [ "$v" = "$want" ]; then echo "one app: pid $pid, $exe, $v"; return 0; fi
+              fi
+              sleep 1
+            done
+            echo "not one app on $want after $limit s:"; apps
+            for p in $(apps | awk '{print $1}'); do lsof -p "$p" 2>/dev/null | awk '$4=="txt"{print $9; exit}' || true; done
+            return 1
+          }
+          # The app's windows on screen (layer 0), one line each.
+          app_windows() { swift "$GITHUB_WORKSPACE/client/macos/scripts/windows.swift" | grep '^Mewla|0|' || true; }
+          # Waits up to $1 s for an app window on screen.
+          shown() { local i; for ((i = 0; i < ${1:-60}; i++)); do [ -n "$(app_windows)" ] && { app_windows; return 0; }; sleep 1; done; echo "no Mewla window on screen"; return 1; }
+          # The installed app's own log (a window Launch Services started has no MEWLA_APP_DATA_DIR).
+          app_log() { cat "$HOME/Library/Application Support/com.daoleno.mewla/logs/"* "$RUNNER_TEMP"/data/logs/* 2>/dev/null || true; }
+          EOF
           ditto -x -k "$RUNNER_TEMP/old/Mewla-$old-macos-aarch64.zip" /Applications
           mkdir -p "$RUNNER_TEMP/data"
           python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/serve" > "$RUNNER_TEMP/serve.log" 2>&1 &
@@ -676,6 +708,21 @@ jobs:
           link=$("$cli" pair -details http://127.0.0.1:9876 2>&1 | grep -o 'mewla://settings?p=[A-Za-z0-9_-]*' | head -1)
           (cd client && bun macos/scripts/pair-proof.ts "$link")
           "$cli" devices list | tee "$RUNNER_TEMP/devices-before.txt"
+          # What happened on the owner's MacBook 12-01, on 0.4.38: `MacOS/mewla version` (APFS is case-insensitive)
+          # starts a second app beside the open one. Recorded, never failing; the extra one is killed outright so that
+          # nothing it downloaded installs as it quits.
+          (
+            set +e
+            /Applications/Mewla.app/Contents/MacOS/mewla version > "$RUNNER_TEMP/old-version.out" 2>&1 &
+            extra=$!
+            sleep 15
+            source "$RUNNER_TEMP/apps.sh"
+            echo "$(date -u +%T) 0.4.38: MacOS/mewla version left $(apps | grep -c .) app processes running (the incident: 2)" | tee -a "$RUNNER_TEMP/timeline.txt"
+            apps
+            kill -KILL "$extra" 2>/dev/null
+            wait "$extra" 2>/dev/null
+            true
+          )
           kill -TERM "$(cat "$RUNNER_TEMP/app.pid")"
           for i in $(seq 1 30); do kill -0 "$(cat "$RUNNER_TEMP/app.pid")" 2>/dev/null || break; sleep 1; done
       - name: The one step 0.4.38 needs, its own Update, brings the fixed version
@@ -701,6 +748,27 @@ jobs:
           launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "MEWLA_NO_AUTOUPDATE|program identifier" || true
           grep -h "update: " "$HOME"/.mewla/logs/*.log | tail -5
           grep -q "update: updates Mewla for Mac at /Applications/Mewla.app" "$HOME"/.mewla/logs/*.log
+          # 0.4.38's restart started the new app: it is the one app, from the installed bundle, its window shown.
+          source "$RUNNER_TEMP/apps.sh"
+          one_app "$new" 120
+          shown 60
+          # The incident: the app's executable run with a command (`MacOS/mewla version`; APFS is case-insensitive)
+          # is the CLI now, never a second app.
+          out=$(perl -e 'alarm 30; exec @ARGV' /Applications/Mewla.app/Contents/MacOS/mewla version)
+          echo "MacOS/mewla version: $out"
+          grep -q "$new" <<<"$out"
+          sleep 3
+          one_app "$new" 5
+          # A second start of the same app (no command) leaves the one that runs and ends at once.
+          mkdir -p "$RUNNER_TEMP/dup"
+          MEWLA_APP_DATA_DIR="$RUNNER_TEMP/dup" /Applications/Mewla.app/Contents/MacOS/Mewla > "$RUNNER_TEMP/app-dup.out" 2>&1 &
+          dup=$!
+          for i in $(seq 1 30); do kill -0 "$dup" 2>/dev/null || break; sleep 1; done
+          if kill -0 "$dup" 2>/dev/null; then echo "a second start of the app is still running"; kill "$dup"; exit 1; fi
+          wait "$dup"
+          grep -h "instance: " "$RUNNER_TEMP"/dup/logs/* 2>/dev/null || true
+          one_app "$new" 5
+          echo "$(date -u +%T) one app ($new) after 0.4.38's Update; MacOS/mewla version is the CLI; a second start ended" | tee -a "$RUNNER_TEMP/timeline.txt"
           # Nobody uses the window either: it quits.
           pkill -TERM -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" || true
           for i in $(seq 1 30); do pgrep -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" >/dev/null || break; sleep 1; done
@@ -715,12 +783,19 @@ jobs:
             sleep 1
           done
           echo "$(date -u +%T) daemon $next answers, adopted (after $(( $(date +%s) - started )) s, nobody touched the Mac)" | tee -a "$RUNNER_TEMP/timeline.txt"
+          # The app was not open when the update landed: nothing opened by itself.
+          source "$RUNNER_TEMP/apps.sh"
+          if [ -n "$(apps)" ]; then echo "an app opened by itself:"; apps; exit 1; fi
+          # The broken one is out now, at once: the new daemon looks two minutes after it starts, then hourly.
+          rm -f "$RUNNER_TEMP"/serve/*; cp "$RUNNER_TEMP"/serve-broken/* "$RUNNER_TEMP/serve/"
+          echo "$(date -u +%T) nothing opened by itself; broken $broken published" | tee -a "$RUNNER_TEMP/timeline.txt"
+          # The window is open, shown and not in use (another app in front) when it lands.
+          MEWLA_APP_DATA_DIR="$RUNNER_TEMP/data" /Applications/Mewla.app/Contents/MacOS/Mewla > "$RUNNER_TEMP/app-next.out" 2>&1 &
+          one_app "$next" 60
+          open -a Finder
           grep -h -E "update: |Mewla.app is now|started as" "$HOME"/.mewla/logs/*.log | tail -12
           curl -fsS http://127.0.0.1:9876/health > "$RUNNER_TEMP/health-after.json"
           python3 -I -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:3]); assert a["daemon_id"]==b["daemon_id"], (a,b); assert b["version"]==sys.argv[3], b; print("same daemon_id", a["daemon_id"], "now", b["version"])' "$RUNNER_TEMP/health-before.json" "$RUNNER_TEMP/health-after.json" "$next"
-          # The broken one is out now; the new daemon looks two minutes after it starts.
-          rm -f "$RUNNER_TEMP"/serve/*; cp "$RUNNER_TEMP"/serve-broken/* "$RUNNER_TEMP/serve/"
-          echo "$(date -u +%T) broken $broken published" | tee -a "$RUNNER_TEMP/timeline.txt"
           test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist)" = "$next"
           codesign --verify --deep --strict /Applications/Mewla.app
           pid=$(launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | awk '/^\tpid = / {print $3}')
@@ -735,6 +810,8 @@ jobs:
           test "$(ls -A /Applications | grep -c -E '^\.(mewla-update|nsh-updater)')" -eq 0
           test ! -e "$HOME/.mewla/update-failed.json"
           test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw /Applications/Mewla.app/Contents/Info.plist)" = mewla
+          shown 60
+          echo "$(date -u +%T) the $next window open and shown, Finder in front" | tee -a "$RUNNER_TEMP/timeline.txt"
       - name: A broken one after it is put back by itself
         run: |
           set -euo pipefail
@@ -759,6 +836,39 @@ jobs:
           codesign --verify --deep --strict /Applications/Mewla.app
           "/Applications/Mewla.app/Contents/Helpers/mewla" devices list | tee "$RUNNER_TEMP/devices-final.txt"
           while read -r id _; do grep -q "^$id" "$RUNNER_TEMP/devices-final.txt" || { echo "device $id is gone"; exit 1; }; done < "$RUNNER_TEMP/devices-before.txt"
+          # The window open through both swaps followed the app on disk each time: one app on $next, shown.
+          source "$RUNNER_TEMP/apps.sh"
+          one_app "$next" 240
+          shown 60
+          app_log | grep -E "\[app-update\]|relaunch: |instance: " | tail -12 || true
+          echo "$(date -u +%T) one app ($next), shown, after the broken one came and went" | tee -a "$RUNNER_TEMP/timeline.txt"
+      - name: A closed window whose app is replaced on disk starts again as it, still closed
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/apps.sh"
+          pkill -TERM -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" || true
+          for i in $(seq 1 30); do [ -z "$(apps)" ] && break; sleep 1; done
+          script='{"close":2}'
+          MEWLA_APP_DATA_DIR="$RUNNER_TEMP/data" MEWLA_APP_DEV_SCRIPT="$script" /Applications/Mewla.app/Contents/MacOS/Mewla > "$RUNNER_TEMP/app-closed.out" 2>&1 &
+          for i in $(seq 1 120); do cat "$RUNNER_TEMP"/data/logs/* 2>/dev/null | grep -q "dev script: closed" && break; sleep 1; done
+          cat "$RUNNER_TEMP"/data/logs/* | grep -q "dev script: closed"
+          open -a Finder
+          sleep 3
+          if [ -n "$(app_windows)" ]; then echo "the window is not closed:"; app_windows; exit 1; fi
+          # The same app dragged over it, as the Finder replaces an app: the window now runs the app moved aside.
+          mkdir -p "$RUNNER_TEMP/copy"
+          ditto /Applications/Mewla.app "$RUNNER_TEMP/copy/Mewla.app"
+          mv /Applications/Mewla.app /Applications/.proof-replaced-Mewla.app
+          mv "$RUNNER_TEMP/copy/Mewla.app" /Applications/Mewla.app
+          echo "$(date -u +%T) the closed window's app replaced by a copy" | tee -a "$RUNNER_TEMP/timeline.txt"
+          one_app "$next" 180
+          app_log | grep "window: main kept hidden"
+          sleep 5
+          if [ -n "$(app_windows)" ]; then echo "the window came back shown:"; app_windows; exit 1; fi
+          echo "$(date -u +%T) one app ($next), its window still closed" | tee -a "$RUNNER_TEMP/timeline.txt"
+          pkill -TERM -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" || true
+          for i in $(seq 1 30); do [ -z "$(apps)" ] && break; sleep 1; done
+          rm -rf /Applications/.proof-replaced-Mewla.app
       - name: The app opens as the newest version, with nothing to install
         run: |
           set -euo pipefail
@@ -780,6 +890,9 @@ jobs:
           grep -h "restart" "$HOME"/.mewla/logs/*.log 2>/dev/null | tail -20 || true
           grep -h -E "update|updated|Mewla.app is now" "$HOME"/.mewla/logs/*.log 2>/dev/null | tail -40 || true
           cat "$HOME/.mewla/logs/app-update-guard.log" 2>/dev/null || true
+          # The windows' own: hand-overs, second starts, the timeline.
+          cat "$HOME/Library/Application Support/com.daoleno.mewla/logs/"* 2>/dev/null | grep -E "\[app-update\]|relaunch: |instance: |window: main" | tail -40 || true
+          cat "$RUNNER_TEMP/timeline.txt" 2>/dev/null || true
           if [ -f "$RUNNER_TEMP/serve.pid" ]; then kill "$(cat "$RUNNER_TEMP/serve.pid")" 2>/dev/null || true; fi
       - uses: actions/upload-artifact@v4
         if: always()

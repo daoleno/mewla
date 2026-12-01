@@ -36,6 +36,8 @@ mod daemon;
 mod dropped;
 #[cfg(target_os = "macos")]
 mod host;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod instance;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(target_os = "macos")]
@@ -51,11 +53,38 @@ fn main() -> std::process::ExitCode {
     if args.next().is_some_and(|first| first == host::FLAG) {
         return host::run(args.collect());
     }
+    // Started directly with a command (`…/MacOS/mewla version`: APFS is case-insensitive), this is the CLI, never a
+    // second app (instance.rs, the owner's MacBook 12-01). Launch Services starting the app is the app.
+    let installed = instance::Installed::at_launch();
+    let by_system = installed.as_ref().and_then(|i| instance::app_id(i.exe())).is_some_and(|id| {
+        instance::launched_by_system(std::env::var("XPC_SERVICE_NAME").ok().as_deref(), std::os::unix::process::parent_id(), &id)
+    });
+    if let instance::Launch::Cli(args) = instance::launch(&std::env::args_os().skip(1).collect::<Vec<_>>(), by_system) {
+        return run_cli(args);
+    }
+    // Started again in place of a window that was hidden (`app.relaunch {hidden}`): the window stays hidden. Read once;
+    // nothing the app starts inherits it.
+    let start_hidden = std::env::var("MEWLA_APP_START_HIDDEN").as_deref() == Ok("1");
+    // SAFETY: no other thread runs yet.
+    unsafe { std::env::remove_var("MEWLA_APP_START_HIDDEN") };
     // Every part of `nsh/base` the app's code imports (the stock host serves only its core part to a Rust app).
     nsh_platform_macos::set_ui_sets(vec![nsh_base::registry()]);
     // The terminal's native view (`mewla.terminal`, terminal/), as client/ios and client/android register theirs.
     nsh_platform_macos::set_components(terminal::register);
     let (dir, mut options) = setup();
+    // One app per installation: a second start of this very executable (a script running the app again, `open -n`)
+    // leaves the one that runs and ends. One that runs a moved or deleted copy is not this installation: it hands over
+    // by itself (`app.replaced`).
+    if let Some(ours) = &installed
+        && let Some(pid) = instance::already_running(&options.app_id, ours)
+    {
+        let shown = !options.background && instance::activate(pid);
+        log::warn!("instance: Mewla already runs from {} (pid {pid}, brought forward: {shown}); this start ends", ours.exe().display());
+        return std::process::ExitCode::SUCCESS;
+    }
+    if let Some(app) = installed.as_ref().and_then(instance::Installed::app) {
+        instance::release_held(&app, instance::process_alive);
+    }
     let contents = dir.parent().and_then(|p| p.parent()).map(std::path::Path::to_path_buf).unwrap_or_default();
     // SAFETY: the bytecode is a resource of this app's own bundle, which the code signature covers.
     let bundle = match unsafe { Bundle::read_trusted(&dir.join("bundle.nshc")) } {
@@ -110,7 +139,7 @@ fn main() -> std::process::ExitCode {
         options.data_dir.clone().or_else(|| nsh_engine::logging::log_dir(&options.app_id).and_then(|d| d.parent().map(Into::into))),
         keychain.then(|| options.app_id.clone()),
     );
-    install_host(&options.host, config, secrets, release, dropped::Copies::in_caches(&options.app_id));
+    install_host(&options.host, config, secrets, release, dropped::Copies::in_caches(&options.app_id), installed, start_hidden);
 
     let code = run_app(AppSource::Bundle(launch.bundle), options);
     daemon::stop(child);
@@ -118,7 +147,15 @@ fn main() -> std::process::ExitCode {
 }
 
 #[cfg(target_os = "macos")]
-fn install_host(host: &nsh_engine::HostChannel, config: daemon::Config, secrets: secure::Store, release: bool, copies: Option<dropped::Copies>) {
+fn install_host(
+    host: &nsh_engine::HostChannel,
+    config: daemon::Config,
+    secrets: secure::Store,
+    release: bool,
+    copies: Option<dropped::Copies>,
+    installed: Option<instance::Installed>,
+    start_hidden: bool,
+) {
     use serde_json::{Map, Value, json};
 
     let mut params = Map::new();
@@ -131,6 +168,10 @@ fn install_host(host: &nsh_engine::HostChannel, config: daemon::Config, secrets:
     }
     if let Some(script) = std::env::var("MEWLA_APP_DEV_SCRIPT").ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
         params.insert("devScript".into(), script);
+    }
+    // The window this start replaces was hidden (`app.relaunch {hidden}`): ui/mac/mac.ts keeps the new one hidden.
+    if start_hidden {
+        params.insert("startHidden".into(), json!(true));
     }
     host.set_params(params);
 
@@ -178,32 +219,57 @@ fn install_host(host: &nsh_engine::HostChannel, config: daemon::Config, secrets:
         call.reply(Ok::<Value, String>(Value::Null));
     });
 
-    // `app.relaunch`: once This Mac's daemon has replaced the app (daemon/macupdate), the window starts again as the
-    // new one (ui/update/update.ts quits right after): a shell waits for this process to end and opens the app at the
-    // path it started from, in the background (`open -g`, so it does not take the person's keyboard). The path is
-    // taken now, at launch: afterwards this process's own executable is the old app, moved aside.
-    let installed_app = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.canonicalize().ok())
-        .and_then(|exe| Some(exe.parent()?.parent()?.parent()?.to_path_buf()))
-        .filter(|app| app.extension().is_some_and(|ext| ext == "app"));
+    // `app.replaced` → {replaced, version?}: the app on disk is no longer the one this process runs (This Mac's daemon
+    // updated it, another instance's updater did, a new copy was dragged in; instance.rs). The window then starts
+    // again as it (ui/update/update.ts): never a window running a replaced app, whose Update has nothing to install.
+    {
+        let installed = installed.clone();
+        host.handle("app.replaced", move |call| {
+            let answer = match &installed {
+                Some(installed) if installed.replaced() => {
+                    // What this process staged for its quit would go over the newer app, by a Quit as by the hand-over.
+                    if let Some(held) = installed.app().and_then(|app| instance::hold_staged_update(&app, std::process::id())) {
+                        log::warn!("replaced: dropped the update this process staged for its quit; {} held until it ends", held.display());
+                    }
+                    json!({ "replaced": true, "version": installed.version_now() })
+                }
+                _ => json!({ "replaced": false }),
+            };
+            call.reply(Ok::<Value, String>(answer));
+        });
+    }
+
+    // `app.relaunch {hidden?}`: the window starts again as the app now installed where this one started (This Mac's
+    // daemon or another instance replaced it; ui/update/update.ts quits right after): a shell waits for this process
+    // to end and opens the app at that path, in the background (`open -g`, so it does not take the person's keyboard),
+    // its window hidden when this one's was (`hidden`). The path is the one taken at launch: afterwards this process's
+    // own executable is the old app, moved aside.
+    let installed_app = installed.as_ref().and_then(instance::Installed::app);
     host.handle("app.relaunch", move |call| {
         use std::os::unix::process::CommandExt as _;
         let Some(app) = installed_app.clone() else {
             call.reply(Err::<Value, String>("not run from an app bundle".into()));
             return;
         };
+        let hidden = call.data().get("hidden").and_then(Value::as_bool).unwrap_or(false);
+        // An update this process staged for its quit would go over the app installed meanwhile (instance.rs).
+        let pid = std::process::id();
+        let held = instance::hold_staged_update(&app, pid).or_else(|| instance::held(&app, pid));
+        if let Some(held) = &held {
+            log::warn!("relaunch: what this process staged for its quit is dropped; {} held until it ends", held.display());
+        }
         let spawned = std::process::Command::new("/bin/sh")
             .arg("-c")
-            .arg("while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open -g \"$1\"")
+            .arg(relaunch_script(hidden))
             .arg(std::process::id().to_string())
             .arg(&app)
+            .arg(held.unwrap_or_default())
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .process_group(0)
             .spawn();
-        log::warn!("relaunch: {} once this process ends: {:?}", app.display(), spawned.as_ref().map(|child| child.id()));
+        log::warn!("relaunch: {} (hidden: {hidden}) once this process ends: {:?}", app.display(), spawned.as_ref().map(|child| child.id()));
         call.reply(spawned.map(|_| Value::Null).map_err(|err| err.to_string()));
     });
 
@@ -348,6 +414,30 @@ fn install_host(host: &nsh_engine::HostChannel, config: daemon::Config, secrets:
     });
 }
 
+/// The `app.relaunch` shell (`$0` the process to wait for, `$1` the app, `$2` what it held for its quit or ""): once
+/// that process ended, it removes what was held and opens the app, in the background, its window hidden when `hidden`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn relaunch_script(hidden: bool) -> String {
+    let env = if hidden { "--env MEWLA_APP_START_HIDDEN=1 " } else { "" };
+    format!(
+        "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; [ -n \"$2\" ] && rm -rf \"$2\"; exec /usr/bin/open -g {env}\"$1\""
+    )
+}
+
+/// The CLI in this app (`Contents/Helpers/mewla`), run with `args` in place of this process: this executable started
+/// directly with a command (instance.rs).
+#[cfg(target_os = "macos")]
+fn run_cli(args: Vec<std::ffi::OsString>) -> std::process::ExitCode {
+    use std::os::unix::process::CommandExt as _;
+    let Some(cli) = host::helper().filter(|cli| cli.is_file()) else {
+        eprintln!("mewla: this is Mewla's app; its command line (Contents/Helpers/mewla) is missing");
+        return std::process::ExitCode::from(78);
+    };
+    let err = std::process::Command::new(&cli).args(args).exec();
+    eprintln!("mewla: {}: {err}", cli.display());
+    std::process::ExitCode::from(126)
+}
+
 /// Shows or hides the app's Dock icon (Regular or Accessory); an app that never activates (Mewla Dev in the background,
 /// Prohibited) is left as it is.
 #[cfg(target_os = "macos")]
@@ -473,6 +563,39 @@ mod tests {
         std::fs::write(root.join("brain/brain.db"), b"").unwrap();
         assert_eq!(first_size(&root), MAIN_SIZE, "Brain's database");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_relaunch_opens_the_app_once_this_process_ended_and_hidden_only_when_asked() {
+        assert_eq!(
+            relaunch_script(false),
+            r#"while kill -0 "$0" 2>/dev/null; do sleep 0.2; done; [ -n "$2" ] && rm -rf "$2"; exec /usr/bin/open -g "$1""#
+        );
+        assert_eq!(
+            relaunch_script(true),
+            r#"while kill -0 "$0" 2>/dev/null; do sleep 0.2; done; [ -n "$2" ] && rm -rf "$2"; exec /usr/bin/open -g --env MEWLA_APP_START_HIDDEN=1 "$1""#
+        );
+    }
+
+    #[test]
+    fn the_relaunch_shell_waits_removes_what_was_held_and_then_opens() {
+        // The script as the shell runs it, `open` swapped for a marker: nothing before the process ends.
+        let dir = std::env::temp_dir().join(format!("mewla-relaunch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("held/held")).unwrap();
+        let opened = dir.join("opened");
+        let script = relaunch_script(true).replace("exec /usr/bin/open -g ", &format!("echo >{} ", opened.display()));
+        let mut old = std::process::Command::new("/bin/sh").args(["-c", "sleep 0.6"]).spawn().unwrap();
+        let mut shell = std::process::Command::new("/bin/sh")
+            .args(["-c", &script, &old.id().to_string(), "/Applications/Mewla.app", &dir.join("held").to_string_lossy()])
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        assert!(!opened.exists() && dir.join("held").exists(), "acted while the process ran");
+        old.wait().unwrap();
+        assert!(shell.wait().unwrap().success());
+        assert!(opened.exists() && !dir.join("held").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

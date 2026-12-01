@@ -40,7 +40,7 @@ const perchShortcut = macShortcut;
 
 const LOGIN_DEFAULT_KEY = "mewla:mac:start_at_login_default";
 
-type MacParams = { release?: boolean; quickChatShortcut?: string; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; relay?: string; allow?: "screen_recording" | "accessibility" } };
+type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; relay?: string; allow?: "screen_recording" | "accessibility" } };
 
 /** The menu bar cat's clip playing: the arc while Brain's turn runs, or a reaction once; its frame and its time. */
 type Playing = { clip: "arc" | MenuBarReaction; frame: number; ms: number };
@@ -85,9 +85,17 @@ export function startMac(): void {
     if (!main) return;
     untracked(() => {
       if (main !== wired) {
+        const first = wired === null;
         wired = main;
         main.set({ titleBar: MAC_TITLE_BAR, transparent: true, closeOnPress: false });
-        reenterFullScreen(main);
+        // Started again in place of a window that was closed (an update's hand-over, ui/update/update.ts): it stays
+        // closed, only the menu bar cat, as before.
+        if (first && params.startHidden) {
+          console.log("window: main kept hidden, as the window this start replaced was");
+          main.hide();
+        } else {
+          reenterFullScreen(main);
+        }
       }
       // The close press's listener goes with this run of the effect, which runs again as the window hides and shows:
       // registered on every run, so every close hides it (registered once, the Dock's reopen left the close button
@@ -309,6 +317,8 @@ export function startMac(): void {
           if (script.relay && !params.release) void relayProof(script.relay);
           if (script.allow) void allowProof(script.allow);
           if (script.minimize) setTimeout(() => { Window.get("main")?.minimize(); console.log("dev script: minimized"); }, script.minimize * 1000);
+          // `close` seconds later the window closes as its close button closes it (macos-app.yml: a hand-over keeps it closed).
+          if (script.close) setTimeout(() => { Window.get("main")?.hide(); console.log("dev script: closed"); }, script.close * 1000);
         }
         // Brain's host's terminal in the window (the Mac's terminal view: libghostty-vt in an AppKit view, client/macos/src/terminal).
         if (!terminal && script.terminal && hostId) {
