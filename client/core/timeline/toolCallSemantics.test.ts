@@ -37,7 +37,7 @@ image(r.image_url);`,
   codexEscaped: `const r = await tools.exec_command({"cmd":"echo \\"hello\\" && rg -n 'token'"});`,
   codexMalformed: `const r = await tools.exec_command({"cmd":"unterminated`,
   grokGrep: `{"pattern":"codex","path":"app"}`,
-  cursorShell: `{"command":"go test ./work","description":"Run work tests"}`,
+  shellCommand: `{"command":"go test ./work","description":"Run work tests"}`,
 };
 
 describe("parseExecWrapperCalls", () => {
@@ -171,7 +171,7 @@ describe("semantic action model", () => {
     expect(
       primarySemanticAction({
         toolName: "Shell",
-        input: FIXTURES.cursorShell,
+        input: FIXTURES.shellCommand,
         status: "done",
       }).kind,
     ).toBe("test_app");
@@ -217,7 +217,7 @@ describe("semantic action model", () => {
 });
 
 describe("timeline presentation", () => {
-  test("buildTimeline uses semantic titles for Codex/Grok/Cursor shapes", () => {
+  test("buildTimeline uses semantic titles for Codex/Grok shapes", () => {
     const events: CodexConversationEvent[] = [
       {
         id: "1",

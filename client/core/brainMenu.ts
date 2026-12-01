@@ -12,8 +12,6 @@ export function brainProviderLabel(value?: string): string {
   switch (value?.trim().toLowerCase()) {
     case "codex":
       return "Codex";
-    case "cursor":
-      return "Cursor Agent";
     case "grok":
       return "Grok";
     case "claude":
@@ -32,7 +30,7 @@ export function brainProviderLabel(value?: string): string {
 }
 
 /**
- * An executor's name: the product it runs (Codex, Claude Code, Cursor Agent…)
+ * An executor's name: the product it runs (Codex, Claude Code, Grok…)
  * unless the computer gave it a name of its own; the raw id ("codex", "agent")
  * is not one.
  */

@@ -10,7 +10,7 @@ import { toolPictures } from "./threadPictures";
 
 // The daemon's reading of recorded real turns of every agent (daemon/work/testdata/tooldisplay, owner 11-27).
 const GOLDEN = join(import.meta.dir, "../../../daemon/work/testdata/tooldisplay");
-const AGENTS = ["claude", "brain", "codex", "cursor", "grok", "opencode", "pi", "antigravity"];
+const AGENTS = ["claude", "brain", "codex", "grok", "opencode", "pi", "antigravity"];
 const recorded = (agent: string): { call: string; tool: ConversationTool }[] =>
   JSON.parse(readFileSync(join(GOLDEN, `${agent}.golden.json`), "utf8"));
 

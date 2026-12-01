@@ -59,7 +59,7 @@ export interface Worker {
   command?: string;
   /** The executors.toml entry the daemon launched this Worker from. */
   executor_id?: string;
-  /** Adapter family of that executor (claude, codex, cursor, ...); absent for a plain terminal. */
+  /** Adapter family of that executor (claude, codex, grok, ...); absent for a plain terminal. */
   provider?: string;
   /** Decisions the agent is waiting on; absent when it waits on none. */
   approvals?: WorkerApproval[];

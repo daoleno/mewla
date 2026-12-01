@@ -17,7 +17,6 @@ import { Icon } from "./Icon";
  * - grok.svg     @lobehub/icons-rn 2.21.0 `Grok` (GrokMono)
  * - opencode.svg @lobehub/icons-rn 2.21.0 `OpenCode` (OpenCodeMono)
  * - dsh.svg      @lobehub/icons-rn 2.21.0 `DeepSeek` (DeepSeekMono); Expo draws DSH as DeepSeek
- * - cursor.svg   app/components/icons/CursorMark.tsx (CURSOR_MONO_PATH)
  * - pi.svg       app/components/icons/PiMark.tsx (PI_MARK_PATHS)
  * The lobehub paths live in node_modules/@lobehub/icons-rn/dist/index.js under
  * `displayName = "<Name>Mono|Color"`. Mono marks are filled #000 and tinted
@@ -37,7 +36,7 @@ export function AgentIcon(props: { kind: AgentKind; flavor?: TerminalFlavor; siz
   );
 }
 
-const TINTED = new Set<AgentKind>(["antigravity", "cursor", "grok", "pi", "opencode", "dsh"]);
+const TINTED = new Set<AgentKind>(["antigravity", "grok", "pi", "opencode", "dsh"]);
 
 const LETTER_FLAVORS: Partial<Record<TerminalFlavor, { letter: string; background: string; text: string }>> = {
   bun: { letter: "B", background: "#141414", text: "#F9F1E1" },

@@ -7,7 +7,7 @@ import {
   type TerminalFlavor,
 } from './terminalFlavor';
 
-export type AgentKind = 'terminal' | 'claude' | 'codex' | 'cursor' | 'grok' | 'pi' | 'opencode' | 'dsh' | 'antigravity';
+export type AgentKind = 'terminal' | 'claude' | 'codex' | 'grok' | 'pi' | 'opencode' | 'dsh' | 'antigravity';
 export type WorkerTitleSource = 'alias' | 'explicit_name' | 'default';
 export type { TerminalFlavor };
 
@@ -63,7 +63,7 @@ export function presentWorker(agent: Pick<Worker, 'name' | 'project' | 'cwd' | '
   };
 }
 
-const AGENT_KINDS: ReadonlySet<string> = new Set<AgentKind>(['claude', 'codex', 'cursor', 'grok', 'pi', 'opencode', 'dsh', 'antigravity']);
+const AGENT_KINDS: ReadonlySet<string> = new Set<AgentKind>(['claude', 'codex', 'grok', 'pi', 'opencode', 'dsh', 'antigravity']);
 
 /**
  * The kind to present a Worker as. The daemon names the provider of the
@@ -85,7 +85,6 @@ function isGenericWorkerTitle(name: string, kind: AgentKind): boolean {
     )
   ) return true;
   if (kind === 'codex' && (lower === 'codex' || lower === 'openai codex')) return true;
-  if (kind === 'cursor' && (lower === 'agent' || lower === 'cursor' || lower === 'cursor agent')) return true;
   if (kind === 'grok' && (lower === 'grok' || lower === 'grok cli' || lower === 'xai grok')) return true;
   if (kind === 'antigravity' && (lower === 'agy' || lower === 'antigravity' || lower === 'antigravity cli')) return true;
   if (kind === 'pi' && (lower === 'pi' || lower === 'pi coding agent')) return true;
@@ -122,8 +121,6 @@ function defaultTitle(kind: AgentKind): string {
       return 'Claude';
     case 'codex':
       return 'Codex';
-    case 'cursor':
-      return 'Cursor Agent';
     case 'grok':
       return 'Grok';
     case 'pi':
@@ -143,8 +140,6 @@ function shortDefaultTitle(kind: AgentKind): string {
       return 'Claude';
     case 'codex':
       return 'Codex';
-    case 'cursor':
-      return 'Cursor';
     case 'grok':
       return 'Grok';
     case 'pi':
@@ -165,8 +160,6 @@ export function typeLabel(kind: AgentKind, terminalFlavor: TerminalFlavor): stri
       return 'Claude Code';
     case 'codex':
       return 'OpenAI Codex';
-    case 'cursor':
-      return 'Cursor Agent';
     case 'grok':
       return 'Grok';
     case 'pi':

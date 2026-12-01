@@ -34,11 +34,10 @@ const ROLES = {
   meter: "meter",
   /** The one neutral tile under a generic row's ink glyph (§10.4). */
   tile: "tile",
-  /** The agent series (§10.4): Claude, Codex, OpenCode, Cursor (and the fourth agent), Other. */
+  /** The agent series (§10.4): Claude, Codex, OpenCode, Other. */
   seriesClaude: "chart-1",
   seriesCodex: "chart-2",
   seriesOpencode: "chart-3",
-  seriesCursor: "chart-4",
   seriesOther: "chart-5",
 } as const satisfies Record<string, keyof Tokens>;
 

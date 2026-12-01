@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { agentInstalled, missingAgentSentence } from "./agentAvailability";
-import { ANTIGRAVITY_COMMAND, CLAUDE_CODE_COMMAND, CURSOR_AGENT_COMMAND } from "./agentCommands";
+import { ANTIGRAVITY_COMMAND, CLAUDE_CODE_COMMAND, GROK_COMMAND } from "./agentCommands";
 
 const executors = [
   { id: "claude", name: "claude", provider: "claude", command: "claude" },
-  { id: "agent", name: "agent", provider: "cursor", command: "cursor-agent --force --sandbox disabled" },
+  { id: "grok", name: "grok", provider: "grok", command: "grok --no-alt-screen --permission-mode bypassPermissions" },
   { id: "agy", name: "agy", provider: "antigravity", command: "agy" },
 ];
 
 describe("an agent the computer found", () => {
   test("is told by the executor that runs its program", () => {
-    const states = { claude: { installed: true }, agent: { installed: true } };
+    const states = { claude: { installed: true }, grok: { installed: true } };
     expect(agentInstalled(CLAUDE_CODE_COMMAND, executors, states)).toBe(true);
-    expect(agentInstalled(CURSOR_AGENT_COMMAND, executors, states)).toBe(true);
+    expect(agentInstalled(GROK_COMMAND, executors, states)).toBe(true);
     expect(agentInstalled(ANTIGRAVITY_COMMAND, executors, states)).toBe(false);
   });
 

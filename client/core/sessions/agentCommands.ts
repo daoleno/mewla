@@ -5,7 +5,6 @@ const QUOTE_TRIM_RE = /^['"]|['"]$/g;
 
 export const CLAUDE_CODE_COMMAND = "claude --permission-mode bypassPermissions";
 export const CODEX_COMMAND = "codex --dangerously-bypass-approvals-and-sandbox";
-export const CURSOR_AGENT_COMMAND = "cursor-agent --force --sandbox disabled";
 export const GROK_COMMAND =
   "grok --no-alt-screen --permission-mode bypassPermissions";
 export const ANTIGRAVITY_COMMAND = "agy --dangerously-skip-permissions";
@@ -54,7 +53,6 @@ export const LAUNCH_PRESETS: readonly NewTerminalLaunchPreset[] = [
     command: CLAUDE_CODE_COMMAND,
   },
   { key: "codex", kind: "codex", label: "Codex", command: CODEX_COMMAND },
-  { key: "cursor", kind: "cursor", label: "Cursor", command: CURSOR_AGENT_COMMAND },
   { key: "grok", kind: "grok", label: "Grok", command: GROK_COMMAND },
   { key: "pi", kind: "pi", label: "Pi", command: PI_COMMAND },
   { key: "opencode", kind: "opencode", label: "OpenCode", command: OPENCODE_AUTO_COMMAND },

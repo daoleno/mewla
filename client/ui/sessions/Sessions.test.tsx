@@ -417,10 +417,10 @@ describe("a Session", () => {
   }, 20_000);
 
   test("a Session whose agent gives no model list shows no model control, focused or not", async () => {
-    const cursor = session("w7", { name: "cursor run", status: "done", provider: "cursor", command: "cursor-agent", capabilities: { structured_events: true, model_profile_managed: true, model_profile_active_switch: true } });
-    const app = await sessionsApp({ worker_sessions: [cursor], conversations: { w7: [] }, replies: { get_thread_runtime: { type: "error", code: "binding_not_found", message: "Cursor Agent: Error: Authentication required." } } });
-    await app.waitFor("text:cursor run", { timeout: 10_000 });
-    await app.press("text:cursor run");
+    const grok = session("w7", { name: "grok run", status: "done", provider: "grok", command: "grok", capabilities: { structured_events: true, model_profile_managed: true, model_profile_active_switch: true } });
+    const app = await sessionsApp({ worker_sessions: [grok], conversations: { w7: [] }, replies: { get_thread_runtime: { type: "error", code: "binding_not_found", message: "Grok: not signed in." } } });
+    await app.waitFor("text:grok run", { timeout: 10_000 });
+    await app.press("text:grok run");
     await app.waitFor("id:composer");
     await focusComposer(app);
     await app.wait(800);

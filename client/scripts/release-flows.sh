@@ -43,16 +43,16 @@ if [[ -z "${MEWLA:-}" ]]; then
 fi
 
 mkdir -p "$state/home" "$state/bin"
-# A daemon of its own: own state, nothing from this shell, an inert Brain host (a cursor-agent that answers nothing, so Brain
+# A daemon of its own: own state, nothing from this shell, an inert Brain host (a grok that answers nothing, so Brain
 # starts and its composer shows) and no systemd-run (the session host is then its own child, never a user unit).
-printf '#!/bin/sh\n[ "$1" = --version ] && { echo 0.0.0-flows; exit 0; }\nexec sleep 86400\n' > "$state/bin/cursor-agent"
+printf '#!/bin/sh\n[ "$1" = --version ] && { echo 0.0.0-flows; exit 0; }\nexec sleep 86400\n' > "$state/bin/grok"
 printf '#!/bin/sh\necho "systemd-run is off for the release flows daemon" >&2\nexit 1\n' > "$state/bin/systemd-run"
-chmod +x "$state/bin/cursor-agent" "$state/bin/systemd-run"
+chmod +x "$state/bin/grok" "$state/bin/systemd-run"
 # The Brain host runs the stub by its absolute path: by name, a login shell's PATH can find the owner's real
-# cursor-agent first (0.4.28 gate: it ran signed out and wrote ~/.cursor/projects/<scratch state>).
+# grok first (0.4.28 gate: a real agent ran signed out and wrote into the scratch state).
 mkdir -p "$state/mewla"
-printf '[[executors]]\nname = "agent"\ncommand = "%s"\nkind = "cursor"\n' "$state/bin/cursor-agent" > "$state/mewla/executors.toml"
-env -i HOME="$state/home" PATH="$state/bin:$PATH" TERM=xterm-256color MEWLA_BRAIN_HOST_EXECUTOR=agent MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
+printf '[[executors]]\nname = "grok"\ncommand = "%s"\nkind = "grok"\n' "$state/bin/grok" > "$state/mewla/executors.toml"
+env -i HOME="$state/home" PATH="$state/bin:$PATH" TERM=xterm-256color MEWLA_BRAIN_HOST_EXECUTOR=grok MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
   "$MEWLA" serve -addr "127.0.0.1:$PORT" -loopback-only -state-dir "$state/mewla" > "$OUT/daemon.log" 2>&1 &
 daemon=$!
 stop_host() {

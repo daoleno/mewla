@@ -3,10 +3,9 @@
 import antigravity from "./antigravity.svg";
 import claude from "./claude.svg";
 import codex from "./codex.svg";
-import cursor from "./cursor.svg";
 import dsh from "./dsh.svg";
 import grok from "./grok.svg";
 import opencode from "./opencode.svg";
 import pi from "./pi.svg";
 
-export const AGENT_ASSETS = { antigravity, claude, codex, cursor, dsh, grok, opencode, pi } as const;
+export const AGENT_ASSETS = { antigravity, claude, codex, dsh, grok, opencode, pi } as const;

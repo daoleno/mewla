@@ -3,7 +3,7 @@ import { activeExecutorMentionAtEnd, executorMentionChoices, insertExecutorMenti
 
 const claude = { id: "claude", name: "claude", provider: "claude" };
 const codex = { id: "codex", name: "codex", provider: "codex" };
-const agent = { id: "agent", name: "", provider: "cursor" };
+const agent = { id: "agent", name: "", provider: "grok" };
 
 describe("Brain's @ agent picker (the Expo app's BrainExecutorMentionPicker)", () => {
   test("reads the @word being typed at the end of the draft", () => {
@@ -18,8 +18,8 @@ describe("Brain's @ agent picker (the Expo app's BrainExecutorMentionPicker)", (
   test("offers the agents whose id, name or provider starts with the query", () => {
     expect(executorMentionChoices([claude, codex, agent], "").map((e) => e.id)).toEqual(["claude", "codex", "agent"]);
     expect(executorMentionChoices([claude, codex, agent], "co").map((e) => e.id)).toEqual(["codex"]);
-    // Cursor Agent, by its provider's name.
-    expect(executorMentionChoices([claude, codex, agent], "cur").map((e) => e.id)).toEqual(["agent"]);
+    // Grok, by its provider's name.
+    expect(executorMentionChoices([claude, codex, agent], "gro").map((e) => e.id)).toEqual(["agent"]);
   });
 
   test("a pick replaces the @word with the handle and a space", () => {

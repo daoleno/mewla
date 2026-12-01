@@ -132,7 +132,6 @@ const PLUGIN_OPERATIONS = new Set<PluginMutationOperation>([
 const KNOWN_PLUGIN_AGENTS = new Set<ManagedSkillAgent>([
   "codex",
   "claude-code",
-  "cursor",
   "grok",
   "opencode",
   "pi",

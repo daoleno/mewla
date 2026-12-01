@@ -26,7 +26,6 @@ export function supportsChatInterface(
     capabilities?.structured_events === true ||
     kind === "claude" ||
     kind === "codex" ||
-    kind === "cursor" ||
     kind === "grok" ||
     kind === "pi" ||
     kind === "opencode"

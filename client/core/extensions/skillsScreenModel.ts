@@ -8,7 +8,6 @@ import { skillAgentLabel } from "./skillsManagement";
 export const MANAGED_SKILL_AGENTS: readonly ManagedSkillAgent[] = [
   "codex",
   "claude-code",
-  "cursor",
   "grok",
   "opencode",
   "pi",

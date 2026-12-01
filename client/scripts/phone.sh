@@ -122,23 +122,23 @@ daemon_build() {
 daemon_up() {
   [[ -x "$lane/mewla" ]] || daemon_build
   if alive "$lane/daemon.pid"; then return 0; fi
-  # An inert Brain host (a cursor-agent that answers nothing) and no systemd-run: the daemon's session host is then
+  # An inert Brain host (a grok that answers nothing) and no systemd-run: the daemon's session host is then
   # its own child, never a user unit that could outlive it holding what its caller held (the emulator lock).
-  printf '#!/bin/sh\n[ "$1" = --version ] && { echo 0.0.0-lane; exit 0; }\nexec sleep 86400\n' > "$lane/bin/cursor-agent"
+  printf '#!/bin/sh\n[ "$1" = --version ] && { echo 0.0.0-lane; exit 0; }\nexec sleep 86400\n' > "$lane/bin/grok"
   printf '#!/bin/sh\necho "systemd-run is off for the lane daemon" >&2\nexit 1\n' > "$lane/bin/systemd-run"
-  chmod +x "$lane/bin/cursor-agent" "$lane/bin/systemd-run"
+  chmod +x "$lane/bin/grok" "$lane/bin/systemd-run"
   # The Brain host runs the stub by its absolute path: by name, a login shell's PATH can find the owner's real
-  # cursor-agent first (0.4.28 gate: it ran signed out and wrote ~/.cursor/projects/<scratch state>).
+  # grok first (0.4.28 gate: a real agent ran signed out and wrote into the scratch state).
   mkdir -p "$lane/state"
   # The lane's state lasts from run to run: the entry is added once, beside whatever else a proof put there.
-  grep -qs '^name = "agent"$' "$lane/state/executors.toml" ||
-    printf '\n[[executors]]\nname = "agent"\ncommand = "%s"\nkind = "cursor"\n' "$lane/bin/cursor-agent" >> "$lane/state/executors.toml"
+  grep -qs '^name = "grok"$' "$lane/state/executors.toml" ||
+    printf '\n[[executors]]\nname = "grok"\ncommand = "%s"\nkind = "grok"\n' "$lane/bin/grok" >> "$lane/state/executors.toml"
   touch "$lane/home/.zshrc"
   # setsid may fork: the shell that execs the daemon writes its own pid, which stays the daemon's.
   # `setsid -f` forks and returns at once: a backgrounded subshell would stay behind as the server's parent and hold the
   # caller's stdout (a `| tail` of this script then never ends). The shell that execs the server writes its own pid.
   (cd "$lane/home" && exec setsid -f sh -c 'exec 9>&-; echo $$ > "$0"; exec "$@"' "$lane/daemon.pid" env -i HOME="$lane/home" PATH="$lane/bin:$PATH" TERM=xterm-256color \
-    MEWLA_BRAIN_HOST_EXECUTOR=agent MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
+    MEWLA_BRAIN_HOST_EXECUTOR=grok MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
     "$lane/mewla" serve -addr "127.0.0.1:$daemon_port" -loopback-only -state-dir "$lane/state" \
     > "$lane/daemon.log" 2>&1 < /dev/null)
   for _ in $(seq 1 60); do (exec 3<>"/dev/tcp/127.0.0.1/$daemon_port") 2>/dev/null && return 0; sleep 1; done

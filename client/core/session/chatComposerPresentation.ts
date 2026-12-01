@@ -24,8 +24,6 @@ export function buildChatComposerPlaceholder({
       return 'Message Codex';
     case 'grok':
       return 'Message Grok';
-    case 'cursor':
-      return 'Message Cursor';
     case 'claude':
       return 'Message Claude';
     case 'antigravity':

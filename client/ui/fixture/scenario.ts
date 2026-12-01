@@ -39,7 +39,7 @@ export const storage = {
   "mewla:onboarded": "true",
 };
 
-const AGENT = { claude: "claude", codex: "codex", cursor: "cursor-agent", opencode: "opencode", antigravity: "agy" } as const;
+const AGENT = { claude: "claude", codex: "codex", opencode: "opencode", antigravity: "agy" } as const;
 type Agent = keyof typeof AGENT;
 
 /** Ids the sheet and its test open. */
@@ -69,7 +69,7 @@ const SESS: Sess[] = [
   { id: "i18n", agent: "opencode", name: "German translation", proj: "landing-site", st: "run", act: "Translating 38 strings", t: 8 },
   { id: "deps", agent: "codex", name: "Dependency audit", proj: "atlas-api", st: "run", act: "Checking 212 packages", t: 5 },
   { id: "a11y", agent: "claude", name: "Accessibility pass", proj: "landing-site", st: "run", act: "Fixing button contrast", t: 15 },
-  { id: "logs", agent: "cursor", name: "Structured logging", proj: "atlas-api", st: "run", act: "Replacing 41 log calls", t: 11 },
+  { id: "logs", agent: "claude", name: "Structured logging", proj: "atlas-api", st: "run", act: "Replacing 41 log calls", t: 11 },
   { id: "perf", agent: "claude", name: "Cart page speed", proj: "shop-web", st: "run", act: "Profiling the first render", t: 7 },
   { id: "mail", agent: "codex", name: "Order email templates", proj: "shop-web", st: "run", act: "Rendering previews", t: 2 },
   { id: "backup", agent: "opencode", name: "Backup drill script", proj: "atlas-api", st: "run", act: "Restoring to a scratch database", t: 18 },
@@ -80,7 +80,7 @@ const SESS: Sess[] = [
     brief: "Move atlas-api to Node 22 and keep CI green.", reply: "Upgraded, two deprecated calls replaced, CI green. Merged at 11:20." },
   { id: "migrate", agent: "antigravity", name: "Schema migration plan", proj: "atlas-api", st: "done", act: "Plan written, 4 steps", t: "10:05",
     brief: "Plan the zero-downtime migration of the orders table and list the risky steps.", reply: "Plan written: four steps, the backfill is the risky one. It is in migration-plan.md." },
-  { id: "tokens", agent: "cursor", name: "Dark-mode tokens", proj: "landing-site", st: "done", act: "11 files, review passed", t: "Yesterday",
+  { id: "tokens", agent: "antigravity", name: "Dark-mode tokens", proj: "landing-site", st: "done", act: "11 files, review passed", t: "Yesterday",
     brief: "Replace hard-coded colours on landing-site with the dark-mode tokens.", reply: "11 files moved to tokens. Review passed yesterday." },
 ];
 

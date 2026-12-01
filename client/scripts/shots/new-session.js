@@ -1,5 +1,5 @@
 // The New session sheet on a computer that has some agents and not others (--entry ui/fixture/NewSessionAgentsApp.tsx):
-// the sheet with Cursor, Pi and Antigravity missing, the refusal of Antigravity's launch, and a normal launch of Codex.
+// the sheet with Pi and Antigravity missing, the refusal of Antigravity's launch, and a normal launch of Codex.
 // Phone 390, light then dark: agents-missing.light.png ... launch.dark.png.
 const both = async (name) => {
   for (const scheme of ["light", "dark"]) {

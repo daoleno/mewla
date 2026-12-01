@@ -57,7 +57,7 @@ describe("Switch executor", () => {
 
   test("one line per agent: its product name, no runtime, no sign-in; a second line only to tell rows apart", () => {
     expect(brainExecutorLabel({ id: "codex", name: "codex", provider: "codex" })).toBe("Codex");
-    expect(brainExecutorLabel({ id: "agent", name: "agent", provider: "cursor" })).toBe("Cursor Agent");
+    expect(brainExecutorLabel({ id: "agent", name: "agent", provider: "grok" })).toBe("Grok");
     expect(brainExecutorLabel({ id: "oc", name: "", provider: "opencode" })).toBe("OpenCode");
     expect(brainExecutorLabel({ id: "work", name: "Work Codex", provider: "codex" })).toBe("Work Codex");
     expect(brainExecutorMeta(claude, [claude, codex])).toBe("");

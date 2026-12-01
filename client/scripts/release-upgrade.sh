@@ -86,18 +86,18 @@ devices() { env -i HOME="$state/home" PATH="$PATH" "$MEWLA" devices list -json -
 log "emulator ABIs: $(adb shell getprop ro.product.cpu.abilist | tr -d '\r'); daemon: $("$MEWLA" version 2>/dev/null | head -1)"
 mkdir -p "$state/home" "$state/bin"
 # A daemon of its own: own state, nothing from this shell, and an inert Brain host:
-# a cursor-agent that answers nothing, so Brain starts (its composer shows) and never replies.
-printf '#!/bin/sh\n[ "$1" = --version ] && { echo 0.0.0-upgrade; exit 0; }\nexec sleep 86400\n' > "$state/bin/cursor-agent"
+# a grok that answers nothing, so Brain starts (its composer shows) and never replies.
+printf '#!/bin/sh\n[ "$1" = --version ] && { echo 0.0.0-upgrade; exit 0; }\nexec sleep 86400\n' > "$state/bin/grok"
 # No systemd-run: the daemon's session host is then its own child, never a mewla-session-host-* user unit.
 printf '#!/bin/sh\necho "systemd-run is off for the release upgrade daemon" >&2\nexit 1\n' > "$state/bin/systemd-run"
-chmod +x "$state/bin/cursor-agent" "$state/bin/systemd-run"
+chmod +x "$state/bin/grok" "$state/bin/systemd-run"
 # The Brain host runs the stub by its absolute path: by name, a login shell's PATH can find the owner's real
-# cursor-agent first (0.4.28 gate: it ran signed out and wrote ~/.cursor/projects/<scratch state>).
+# grok first (0.4.28 gate: a real agent ran signed out and wrote into the scratch state).
 mkdir -p "$state/mewla"
-printf '[[executors]]\nname = "agent"\ncommand = "%s"\nkind = "cursor"\n' "$state/bin/cursor-agent" > "$state/mewla/executors.toml"
+printf '[[executors]]\nname = "grok"\ncommand = "%s"\nkind = "grok"\n' "$state/bin/grok" > "$state/mewla/executors.toml"
 # On loopback: the emulator reaches it as 10.0.2.2. MEWLA_NO_AUTOUPDATE: a released daemon older than
 # Latest would update itself and restart in the middle of the check.
-env -i HOME="$state/home" PATH="$state/bin:$PATH" TERM=xterm-256color MEWLA_BRAIN_HOST_EXECUTOR=agent MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
+env -i HOME="$state/home" PATH="$state/bin:$PATH" TERM=xterm-256color MEWLA_BRAIN_HOST_EXECUTOR=grok MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
   "$MEWLA" serve -addr "127.0.0.1:$PORT" -state-dir "$state/mewla" > "$OUT/daemon.log" 2>&1 &
 daemon=$!
 # The session host outlives its daemon: stop it and its Sessions by the pids it reports.

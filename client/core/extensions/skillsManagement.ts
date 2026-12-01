@@ -1,7 +1,6 @@
 export type SkillAgent =
   | "codex"
   | "claude-code"
-  | "cursor"
   | "grok"
   | "opencode"
   | "pi"
@@ -158,7 +157,6 @@ export interface SkillDeleteIdentity {
 const AGENTS = new Set<SkillAgent>([
   "codex",
   "claude-code",
-  "cursor",
   "grok",
   "opencode",
   "pi",
@@ -650,7 +648,6 @@ export function skillAgentLabel(agent: SkillAgent): string {
   switch (agent) {
     case "codex": return "Codex";
     case "claude-code": return "Claude Code";
-    case "cursor": return "Cursor";
     case "grok": return "Grok";
     case "opencode": return "OpenCode";
     case "pi": return "Pi";

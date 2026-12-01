@@ -18,7 +18,8 @@
         }
       ],
       "fixes": [
-        "Screen from far away stays smooth, and the picture sharpens again once the connection recovers."
+        "Screen from far away stays smooth, and the picture sharpens again once the connection recovers.",
+        "Cursor Agent is no longer offered: Cursor now lives in Grok."
       ]
     },
     {

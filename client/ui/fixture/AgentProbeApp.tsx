@@ -14,12 +14,12 @@ const daemon = new FakeDaemon({
     host_executor: { id: "codex", name: "Codex", provider: "codex", command: "codex" },
     executors: [
       { id: "codex", name: "Codex", provider: "codex", command: "codex" },
-      { id: "agent", name: "Cursor Agent", provider: "cursor", command: "cursor-agent" },
+      { id: "grok", name: "Grok", provider: "grok", command: "grok" },
       { id: "claude", name: "Claude Code", provider: "claude", command: "claude" },
     ],
     executor_states: {
       codex: { installed: true },
-      agent: { installed: true },
+      grok: { installed: true },
     },
   },
 });

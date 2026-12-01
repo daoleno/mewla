@@ -61,7 +61,6 @@ describe("what Edit does per executor", () => {
     { executor: "Codex", rewind: true, brain: false, edit: "rewind" },
     { executor: "pi", rewind: true, brain: false, edit: "rewind" },
     { executor: "DSH", rewind: false, brain: false, edit: "copy" },
-    { executor: "Cursor", rewind: false, brain: false, edit: "copy" },
     { executor: "OpenCode", rewind: false, brain: false, edit: "copy" },
     { executor: "Brain on Claude Code", rewind: true, brain: true, edit: "copy" },
     { executor: "Brain on Codex", rewind: true, brain: true, edit: "copy" },

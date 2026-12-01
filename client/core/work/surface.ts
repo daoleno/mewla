@@ -507,7 +507,6 @@ export function brainWorkCalendarOrigins(
 export function providerLabel(value?: string): string {
   switch (value?.trim().toLowerCase()) {
     case "codex": return "Codex";
-    case "cursor": return "Cursor Agent";
     case "grok": return "Grok";
     case "antigravity": return "Antigravity";
     case "claude": return "Claude Code";

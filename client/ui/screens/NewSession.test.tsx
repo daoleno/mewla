@@ -5,7 +5,7 @@ import { parentDirectoryPath } from "./NewSession";
 const EXECUTORS = [
   { id: "claude", name: "claude", provider: "claude", command: "claude" },
   { id: "codex", name: "codex", provider: "codex", command: "codex" },
-  { id: "agent", name: "agent", provider: "cursor", command: "cursor-agent --force --sandbox disabled" },
+  { id: "grok", name: "grok", provider: "grok", command: "grok --no-alt-screen --permission-mode bypassPermissions" },
   { id: "agy", name: "agy", provider: "antigravity", command: "agy" },
 ];
 const AGY = { agent: "Antigravity", install: "curl -fsSL https://antigravity.google/cli/install.sh | bash" };
@@ -83,17 +83,16 @@ const created = (app: Awaited<ReturnType<typeof newSessionOn>>) => framesOf(app.
 
 describe("New session on a computer with some agents missing", () => {
   test("a missing agent's tile is dimmed and says so, and the others are as before", async () => {
-    const app = await newSessionOn({ brain: { executors: EXECUTORS, executor_states: found("claude", "codex", "agent") } });
+    const app = await newSessionOn({ brain: { executors: EXECUTORS, executor_states: found("claude", "codex", "grok") } });
     expect(app.shows("label:Antigravity, not installed")).toBe(true);
     expect(app.shows("label:Codex")).toBe(true);
     expect(app.shows("label:Shell")).toBe(true);
-    expect(app.shows("label:Cursor, not installed")).toBe(false);
     // No command and no URL in the sheet: the dimmed tiles are the whole message.
     expect(app.texts().some((text) => /mewla deps|curl|https?:/.test(text))).toBe(false);
   }, 30_000);
 
   test("on a computer that has them all there is no mark", async () => {
-    const app = await newSessionOn({ brain: { executors: EXECUTORS, executor_states: found("claude", "codex", "agent", "agy") } });
+    const app = await newSessionOn({ brain: { executors: EXECUTORS, executor_states: found("claude", "codex", "grok", "agy") } });
     expect(app.texts().some((text) => text.includes("not installed"))).toBe(false);
   }, 30_000);
 

@@ -1,5 +1,5 @@
 // The app on a computer that has some agents and not others, for the New session sheet's shots
-// (client/scripts/shots/new-session.js, with --entry): Cursor Agent, Pi and Antigravity are missing, and a launch of one
+// (client/scripts/shots/new-session.js, with --entry): Pi and Antigravity are missing, and a launch of one
 // is refused as the daemon refuses it. Never bundled: App.tsx is the app's entry and does not import this.
 import "./seed";
 import { host } from "nsh";
@@ -16,7 +16,7 @@ const daemon = new FakeDaemon({
   brain: {
     ...base.brain,
     executors: [
-      executor("claude", "claude", "claude"), executor("codex", "codex", "codex"), executor("agent", "cursor", "cursor-agent --force --sandbox disabled"),
+      executor("claude", "claude", "claude"), executor("codex", "codex", "codex"),
       executor("grok", "grok", "grok"), executor("pi", "pi", "pi"), executor("opencode", "opencode", "opencode"),
       executor("agy", "antigravity", "agy"), executor("dsh", "dsh", "dsh"),
     ],

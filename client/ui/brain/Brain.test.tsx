@@ -7,7 +7,7 @@ const HARNESS = "./testing/Harness.tsx";
 
 const claude = { id: "claude", name: "claude", provider: "claude", capabilities: { interactive_tty: true, structured_events: true } };
 const codex = { id: "codex", name: "codex", provider: "codex", capabilities: { interactive_tty: true, structured_events: true } };
-const agent = { id: "agent", name: "agent", provider: "cursor", capabilities: { interactive_tty: true, structured_events: true } };
+const pi = { id: "pi", name: "pi", provider: "pi", capabilities: { interactive_tty: true, structured_events: true } };
 const grok = { id: "grok", name: "grok", provider: "grok", capabilities: { interactive_tty: true, structured_events: true } };
 const switchable = { structured_events: true, model_profile_managed: true, model_profile_active_switch: true };
 const hostWorker = { id: "brain-host", name: "Brain", status: "running", provider: "claude", cwd: "/home/me/brain", command: "claude", process_id: 42, started_at: 1_700_000_000_000, capabilities: switchable };
@@ -15,11 +15,11 @@ const brain = {
   chat_thread_id: "t-now",
   host_worker: hostWorker,
   host_executor: claude,
-  executors: [claude, codex, agent, grok],
+  executors: [claude, codex, pi, grok],
   executor_states: {
     claude: { installed: true },
     codex: { installed: true },
-    agent: { installed: true },
+    pi: { installed: true },
     grok: { installed: false },
   },
 };
@@ -88,11 +88,11 @@ describe("Brain's menu (§1.6)", () => {
     expect(app.texts()).toContain("Brain host");
     expect(app.shows("id:brain-executor-claude")).toBe(true);
     expect(app.shows("id:brain-executor-codex")).toBe(true);
-    expect(app.shows("id:brain-executor-agent")).toBe(true);
+    expect(app.shows("id:brain-executor-pi")).toBe(true);
     expect(app.shows("id:brain-executor-grok")).toBe(false);
     expect(app.shows("id:brain-executor-install")).toBe(true);
     // One line per agent, by product name; nothing about its sign-in.
-    for (const text of ["Claude Code", "Codex", "Cursor Agent"]) expect(app.texts()).toContain(text);
+    for (const text of ["Claude Code", "Codex", "Pi"]) expect(app.texts()).toContain(text);
     expect(app.texts().some((t) => /sign/i.test(t))).toBe(false);
     await app.press("id:brain-executor-codex");
     await app.waitFor("id:brain-executor-error");
@@ -138,8 +138,8 @@ describe("Brain's menu (§1.6)", () => {
 });
 
 describe("Brain's states (§1.3)", () => {
-  const problem = { code: "not_ready", executor: "agent", detail: "Brain's agent session is open but not ready; Brain continues once it is. It shows: Please log in / Press Enter to open the browser", installed_executors: ["claude", "codex"] };
-  const cantStart = { ...brain, host_worker: null, host_executor: agent, host_problem: { ...problem, suggest_executor: "claude" } };
+  const problem = { code: "not_ready", executor: "pi", detail: "Brain's agent session is open but not ready; Brain continues once it is. It shows: Please log in / Press Enter to open the browser", installed_executors: ["claude", "codex"] };
+  const cantStart = { ...brain, host_worker: null, host_executor: pi, host_problem: { ...problem, suggest_executor: "claude" } };
 
   test("Brain can't start: the computer's reason, Use {suggested} switches to it, and Switch executor is there too", async () => {
     const c = computer({ view: "cant-start", brain: cantStart }, { brain_set_executor: () => ({ brain: cantStart }) });
@@ -209,7 +209,7 @@ describe("Brain's composer (§1.4)", () => {
     await app.waitFor("id:brain-mention-panel");
     expect(app.shows("id:brain-mention-claude")).toBe(true);
     expect(app.shows("id:brain-mention-codex")).toBe(true);
-    expect(app.shows("id:brain-mention-agent")).toBe(true);
+    expect(app.shows("id:brain-mention-pi")).toBe(true);
     expect(app.shows("id:brain-mention-grok")).toBe(false);
     expect(app.texts()).toContain("@codex");
     await app.type("id:composer", "co");

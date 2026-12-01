@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
  * for the person. RemoteViews and a notification's large icon can only show bitmaps, so it is drawn here.
  */
 internal object LiveArt {
-  private val KINDS = setOf("claude", "codex", "cursor", "grok", "pi", "opencode", "dsh", "antigravity")
+  private val KINDS = setOf("claude", "codex", "grok", "pi", "opencode", "dsh", "antigravity")
 
   /** The logo for a provider: an agent's mark, Brain's mark, or the terminal glyph. */
   fun agentDrawable(agent: String): Int = when {
@@ -26,7 +26,6 @@ internal object LiveArt {
     agent in KINDS -> when (agent) {
       "claude" -> R.drawable.mewla_agent_claude
       "codex" -> R.drawable.mewla_agent_codex
-      "cursor" -> R.drawable.mewla_agent_cursor
       "grok" -> R.drawable.mewla_agent_grok
       "pi" -> R.drawable.mewla_agent_pi
       "opencode" -> R.drawable.mewla_agent_opencode

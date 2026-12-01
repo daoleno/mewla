@@ -12,7 +12,6 @@ describe("supportsChatInterface", () => {
   test("Claude is eligible for Open Chat / Open terminal like other structured agents", () => {
     expect(supportsChatInterface("claude")).toBe(true);
     expect(supportsChatInterface("codex")).toBe(true);
-    expect(supportsChatInterface("cursor")).toBe(true);
     expect(supportsChatInterface("grok")).toBe(true);
     expect(supportsChatInterface("pi")).toBe(true);
     expect(supportsChatInterface("opencode")).toBe(true);
@@ -39,7 +38,7 @@ describe("supportsChatInterface", () => {
 
 describe("defaultInterfaceRenderModeForKind", () => {
   test("structured chat agents default to chat", () => {
-    for (const kind of ["claude", "codex", "cursor", "grok"] as const) {
+    for (const kind of ["claude", "codex", "grok"] as const) {
       expect(defaultInterfaceRenderModeForKind(kind)).toBe("chat");
     }
   });
@@ -70,7 +69,7 @@ describe("resolveInterfaceRenderMode", () => {
   });
 
   test("structured providers default to chat when unset", () => {
-    for (const kind of ["claude", "codex", "cursor", "grok"] as const) {
+    for (const kind of ["claude", "codex", "grok"] as const) {
       expect(
         resolveInterfaceRenderMode({
           kind,
