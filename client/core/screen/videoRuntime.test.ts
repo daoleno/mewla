@@ -57,3 +57,31 @@ describe("video runtime", () => {
     picture.close();
   });
 });
+
+describe("press stamps", () => {
+  test("a press carries this device's time where the offer says stamps, never otherwise", async () => {
+    (globalThis as Record<string, unknown>).RTCPeerConnection = class extends FakePeer {
+      setRemoteDescription() { return Promise.resolve(); }
+      createAnswer() { return Promise.resolve({ type: "answer", sdp: "" }); }
+      setLocalDescription() { return Promise.resolve(); }
+      getConfiguration() { return {}; }
+      setConfiguration() {}
+      addIceCandidate() { return Promise.resolve(); }
+      get localDescription() { return { type: "answer", sdp: "" }; }
+    };
+    const { createVideoPicture } = await import("../../ui/more/screen/runtime/video.js");
+    const run = async (offer: Record<string, unknown>) => {
+      const picture = createVideoPicture(fakeDoc, { signal() {}, failed() {} });
+      await picture.signal({ type: "rtc", sdp_type: "offer", sdp: "", ...offer });
+      const input = new FakeChannel("input");
+      FakePeer.last.ondatachannel?.({ channel: input });
+      input.open();
+      picture.sendPointer(10, 20, 1);
+      picture.sendPointer(10, 20, 0);
+      picture.close();
+      return input.sent.map((m) => m[4]);
+    };
+    expect(await run({ stamps: true })).toEqual([249, 5, 5]);
+    expect(await run({})).toEqual([5, 5]);
+  });
+});

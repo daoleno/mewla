@@ -96,7 +96,7 @@ your own screen and on an agent's:
 | Gesture | On the computer |
 | --- | --- |
 | Tap | Click there, with a ring where it landed |
-| Tap twice | Double click (three times: triple click) |
+| Tap twice | Double click (three times: triple click). Taps you make apart stay apart, even when a slow connection delivers them together |
 | Drag | Scroll what is under your finger; flick it and it keeps going |
 | Press and hold, then lift | Right click |
 | Press and hold, then drag | Drag with the button held: select text, move things |

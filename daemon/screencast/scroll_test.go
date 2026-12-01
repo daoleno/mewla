@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A pixel scroll (message 250) goes to Scroll, whole and signed, and never to
@@ -57,6 +58,60 @@ func TestOfferSaysFineScrollAndCursor(t *testing.T) {
 	}
 	b, _ = json.Marshal(Signal{Type: "rtc", SDPType: "offer", Cursor: &no})
 	if strings.Contains(string(b), "fine_scroll") || !strings.Contains(string(b), `"cursor":false`) {
+		t.Fatalf("offer = %s", b)
+	}
+}
+
+// stamped is a press stamped at ms on the viewer, then its release, in one reliable message.
+func stamped(seq uint32, ms uint32) []byte {
+	data := binary.BigEndian.AppendUint32(nil, seq)
+	data = append(data, 249, 0, 0, 0)
+	data = binary.BigEndian.AppendUint32(data, ms)
+	return append(data, 5, 1, 0, 10, 0, 20, 5, 0, 0, 10, 0, 20)
+}
+
+// 12-01, the owner's phone: taps made a second apart arrived 4–12 ms apart
+// after the link stalled, and a Mac counted them as one triple click. Presses
+// the person made apart are passed on as far apart (up to apartUpTo); a
+// double tap stays a double tap; the stamp never reaches Input.
+func TestBunchedTapsArriveAsFarApartAsTheyWereMade(t *testing.T) {
+	var at []time.Time
+	var kinds []byte
+	s := &Session{cfg: Config{Input: func(msg []byte) error {
+		kinds = append(kinds, msg[0])
+		if msg[0] == 5 && msg[1] == 1 {
+			at = append(at, time.Now())
+		}
+		return nil
+	}}}
+	start := time.Now()
+	s.reliable(stamped(1, 1_000))
+	s.reliable(stamped(2, 2_000)) // a second later on the phone: kept apartUpTo apart
+	s.reliable(stamped(3, 2_150)) // a double tap's second press: at once
+	s.reliable(stamped(4, 2_450)) // 300 ms after it: 300 ms
+	if len(at) != 4 {
+		t.Fatalf("presses %d, inputs %v", len(at), kinds)
+	}
+	for _, k := range kinds {
+		if k != 5 {
+			t.Fatalf("a stamp reached Input: %v", kinds)
+		}
+	}
+	gaps := []time.Duration{at[1].Sub(at[0]), at[2].Sub(at[1]), at[3].Sub(at[2])}
+	if gaps[0] < apartUpTo-20*time.Millisecond || gaps[1] < 130*time.Millisecond || gaps[1] > 250*time.Millisecond || gaps[2] < 280*time.Millisecond || gaps[2] > 400*time.Millisecond {
+		t.Fatalf("gaps %v (from %v)", gaps, at[0].Sub(start))
+	}
+	// A press without a stamp (an older viewer) goes at once.
+	before := time.Now()
+	s.reliable(append([]byte{0, 0, 0, 5}, 5, 1, 0, 1, 0, 1, 5, 0, 0, 1, 0, 1))
+	if d := time.Since(before); d > 50*time.Millisecond {
+		t.Fatalf("an unstamped press waited %v", d)
+	}
+}
+
+func TestOfferSaysStamps(t *testing.T) {
+	b, _ := json.Marshal(Signal{Type: "rtc", SDPType: "offer", Stamps: true})
+	if !strings.Contains(string(b), `"stamps":true`) {
 		t.Fatalf("offer = %s", b)
 	}
 }

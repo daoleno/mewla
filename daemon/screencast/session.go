@@ -132,6 +132,10 @@ type Signal struct {
 	// cursor, and its video may carry one); nil elsewhere.
 	FineScroll bool  `json:"fine_scroll,omitempty"`
 	Cursor     *bool `json:"cursor,omitempty"`
+	// Stamps, on the offer: the computer takes the viewer's time of a press
+	// (Mewla's message 249) and keeps presses that arrive bunched as far
+	// apart as the person made them.
+	Stamps bool `json:"stamps,omitempty"`
 }
 
 const (
@@ -181,6 +185,14 @@ type Session struct {
 	inMu    sync.Mutex
 	mask    byte
 	lastSeq uint32
+	// stamp is the viewer's time of the press that comes next (Mewla's
+	// message 249), and press the last press passed on: its viewer time and
+	// when it was passed on here (keepApart).
+	stamp     uint32
+	stamped   bool
+	press     uint32
+	pressAt   time.Time
+	pressSeen bool
 }
 
 // Start makes the peer, its video track and data channels, and sends the
@@ -442,7 +454,7 @@ func (s *Session) setup() error {
 	if viewerServers == nil {
 		viewerServers = s.cfg.ICEServers
 	}
-	s.cfg.Signal(Signal{Type: "rtc", SDPType: "offer", SDP: offerSDP, ICEServers: viewerServers, Assertion: assertion, FineScroll: s.cfg.Scroll != nil && s.cfg.Input != nil, Cursor: &s.cfg.Cursor})
+	s.cfg.Signal(Signal{Type: "rtc", SDPType: "offer", SDP: offerSDP, ICEServers: viewerServers, Assertion: assertion, FineScroll: s.cfg.Scroll != nil && s.cfg.Input != nil, Cursor: &s.cfg.Cursor, Stamps: s.cfg.Input != nil})
 	return nil
 }
 
@@ -566,7 +578,15 @@ func (s *Session) reliable(data []byte) {
 		}
 		msg := msgs[:n]
 		msgs = msgs[n:]
+		if msg[0] == stampMessage {
+			// Mewla's own: never passed on as an RFB message.
+			s.stamp, s.stamped = binary.BigEndian.Uint32(msg[4:]), true
+			continue
+		}
 		if msg[0] == 5 {
+			if msg[1]&^s.mask&0b111 != 0 {
+				s.keepApart()
+			}
 			s.mask = msg[1]
 		}
 		if msg[0] == scrollMessage {
@@ -608,6 +628,46 @@ func (s *Session) move(data []byte) {
 	}
 }
 
+// stampMessage is Mewla's client message for the viewer's time of the press
+// that follows it: type, 3 bytes of padding, milliseconds (uint32, the
+// viewer's own clock, wrapping), big-endian. A viewer sends it only when the
+// offer says stamps.
+const stampMessage = 249
+
+// apartUpTo is how far apart, at most, presses that arrive bunched are kept,
+// as the person made them: more than any double-click time, so taps the
+// person made a second apart never land as one double or triple click after
+// the link stalled and let them through at once (12-01: the owner's taps
+// on a Mac reached the page in bursts 4–12 ms apart).
+const apartUpTo = 600 * time.Millisecond
+
+// keepApart waits, before a press is passed on, until it is as far from the
+// last press as the viewer made them, up to apartUpTo: what is on the other
+// end (an app counting a double click, the X server, macOS) sees the
+// person's timing, not the link's. A press without a stamp goes at once.
+func (s *Session) keepApart() {
+	stamp, stamped := s.stamp, s.stamped
+	s.stamped = false
+	now := time.Now()
+	if stamped && s.pressSeen {
+		apart := min(time.Duration(stamp-s.press)*time.Millisecond, apartUpTo)
+		if wait := apart - now.Sub(s.pressAt); wait > 0 {
+			var ended <-chan struct{}
+			if s.ctx != nil {
+				ended = s.ctx.Done()
+			}
+			t := time.NewTimer(wait)
+			select {
+			case <-t.C:
+			case <-ended:
+				t.Stop()
+			}
+			now = time.Now()
+		}
+	}
+	s.press, s.pressAt, s.pressSeen = stamp, now, stamped
+}
+
 // scrollMessage is Mewla's client message for a scroll by picture pixels:
 // type, padding, x, y (uint16), dx, dy (int16), big-endian. RFB leaves message
 // types from 128 to vendors; a viewer sends it only when the offer says
@@ -619,6 +679,8 @@ func rfbLength(msg []byte) int {
 	switch msg[0] {
 	case scrollMessage:
 		return 10
+	case stampMessage:
+		return 8
 	case 4: // KeyEvent
 		return 8
 	case 5: // PointerEvent

@@ -6,8 +6,9 @@
 //
 // Input goes back as RFB client messages, each led by a sequence number:
 // "input" (reliable, ordered) carries keys, button changes, the wheel, pixel
-// scrolls (Mewla's message 250, where the offer says fine_scroll) and the
-// clipboard; "pointer" (unordered, never resent) carries moves only, which
+// scrolls (Mewla's message 250, where the offer says fine_scroll), each
+// press's time on this device (Mewla's message 249, where the offer says
+// stamps) and the clipboard; "pointer" (unordered, never resent) carries moves only, which
 // the computer drops when they arrive after a later reliable message.
 
 export function createVideoPicture(doc, handlers) {
@@ -29,6 +30,8 @@ export function createVideoPicture(doc, handlers) {
   let pointer = null;
   let seq = 0;
   let lastMask = 0;
+  // The computer takes each press's time on this device (its offer's stamps).
+  let stamps = false;
   let width = 0;
   let height = 0;
   let closed = false;
@@ -93,6 +96,7 @@ export function createVideoPicture(doc, handlers) {
     if (closed || !message) return;
     try {
       if (message.type === "rtc" && message.sdp_type === "offer") {
+        stamps = message.stamps === true;
         // An older computer's offer does not say whether its video carries the cursor (undefined): the viewer decides.
         handlers.offered?.({ fineScroll: message.fine_scroll === true, cursor: typeof message.cursor === "boolean" ? message.cursor : undefined });
         // The relay's TURN (and STUN), for when there is no direct path.
@@ -133,6 +137,14 @@ export function createVideoPicture(doc, handlers) {
       view.setUint16(6, y);
       pointer.send(out);
       return;
+    }
+    // A press carries this device's time: taps that a stalled link lets through at once still reach the computer as far
+    // apart as the person made them, never as one double or triple click (12-01, the owner's phone on a Mac).
+    if (stamps && mask & ~lastMask & 7) {
+      const stamp = new Uint8Array(8);
+      stamp[0] = 249;
+      new DataView(stamp.buffer).setUint32(4, Math.round(performance.now()) >>> 0);
+      sendReliable(stamp);
     }
     lastMask = mask;
     sendReliable(new Uint8Array([5, mask, x >> 8, x & 255, y >> 8, y & 255]));
