@@ -80,6 +80,9 @@ type SpawnRequest struct {
 	Reasoning string `json:"reasoning,omitempty"`
 	Cwd       string `json:"cwd"`
 	Profile   string `json:"profile,omitempty"`
+	// Context names a brief folder shipped first (ShipContext).
+	Context     string `json:"context,omitempty"`
+	ContextName string `json:"context_name,omitempty"`
 }
 
 // Spawned is what the other computer started.
@@ -92,6 +95,8 @@ type Spawned struct {
 	Cwd      string `json:"cwd"`
 	Executor string `json:"executor,omitempty"`
 	Computer string `json:"computer,omitempty"`
+	// ContextDir is where the brief folder is on that computer.
+	ContextDir string `json:"context_dir,omitempty"`
 }
 
 // SpawnFunc starts a delegated Session on this computer for another
@@ -109,8 +114,16 @@ type sessionCall struct {
 // sessionEvent is one event of a Worker the caller owns, from the computer
 // that runs it, in order (Seq).
 type sessionEvent struct {
+	// Epoch names the running computer's daemon run: Seq starts again with
+	// each one.
+	Epoch string               `json:"epoch,omitempty"`
 	Seq   uint64               `json:"seq"`
 	Event watcher.SessionEvent `json:"event"`
+}
+
+type appliedSeq struct {
+	epoch string
+	seq   uint64
 }
 
 // ledgerCall applies one call to the owner's Work ledger.
@@ -140,8 +153,9 @@ type sessions struct {
 	spawn   SpawnFunc
 
 	eventMu sync.Mutex
-	seq     map[string]uint64 // next event seq per owner
-	applied map[string]uint64 // last event seq applied per running computer
+	epoch   string                // this daemon run, for the events it sends
+	seq     map[string]uint64     // next event seq per owner
+	applied map[string]appliedSeq // last event applied per running computer
 }
 
 // Bind connects the Workers to this computer's watcher (which runs lent
@@ -149,15 +163,18 @@ type sessions struct {
 // computer's Workers wherever they run) and how this computer starts a
 // Session for another one. Call before Run.
 func (m *Manager) Bind(w *watcher.Watcher, ledger watcher.TurnLedger, spawn SpawnFunc) {
-	m.sess = &sessions{watcher: w, ledger: ledger, spawn: spawn, seq: map[string]uint64{}, applied: map[string]uint64{}}
+	m.sess = &sessions{watcher: w, ledger: ledger, spawn: spawn, epoch: newContextToken(), seq: map[string]uint64{}, applied: map[string]appliedSeq{}}
 	w.SetRemoteSessions(remoteRouter{m: m})
 	w.ObserveSessions(m.forwardLentEvent)
+	w.SetLentOwner(m.LentOwner)
 	m.SetHandler(methodSpawn, m.serveSpawn)
 	m.SetHandler(methodSession, m.serveSession)
 	m.SetHandler(methodEvent, m.serveEvent)
 	m.SetHandler(methodLedger, m.serveLedger)
 	m.SetHandler(methodRead, m.serveRead)
 	m.SetHandler(methodStat, m.serveStat)
+	m.SetHandler(methodRun, m.serveRun)
+	m.SetHandler(methodContextPut, m.serveContextPut)
 }
 
 // LedgerRouter is the Work ledger this computer's watcher uses: lent Sessions
@@ -264,13 +281,14 @@ func (m *Manager) serveEvent(_ context.Context, peer Peer, raw json.RawMessage) 
 	}
 	m.sess.eventMu.Lock()
 	defer m.sess.eventMu.Unlock()
-	// Events of one computer come in order; an old one after a newer one is
-	// a retry and is dropped.
-	if last := m.sess.applied[peer.Key]; in.Seq != 0 && in.Seq <= last && in.Event.Type != "worker_resync" {
+	// Events of one computer's run come in order; an old one after a newer
+	// one is a retry and is dropped. A new run starts counting again.
+	last := m.sess.applied[peer.Key]
+	if in.Seq != 0 && in.Epoch == last.epoch && in.Seq <= last.seq {
 		return nil, nil
 	}
-	if in.Seq > m.sess.applied[peer.Key] {
-		m.sess.applied[peer.Key] = in.Seq
+	if in.Seq != 0 {
+		m.sess.applied[peer.Key] = appliedSeq{epoch: in.Epoch, seq: in.Seq}
 	}
 	if in.Event.Type == "worker_resync" {
 		in.Event.Type = "worker_metadata_change"
@@ -278,6 +296,7 @@ func (m *Manager) serveEvent(_ context.Context, peer Peer, raw json.RawMessage) 
 	if in.Event.Worker != nil {
 		in.Event.Worker.Computer = peer.Name
 		in.Event.Worker.LentTo = ""
+		in.Event.Worker.ComputerQuietSince = nil
 	}
 	m.sess.watcher.ApplyRemoteEvent(in.Event)
 	return nil, nil
@@ -316,6 +335,10 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 	if m.sess == nil || m.sess.spawn == nil {
 		return nil, CodedError("unavailable", "this computer does not run Workers for other computers")
 	}
+	contextDir, err := m.lentContextDir(peer, req.Context, req.ContextName)
+	if err != nil {
+		return nil, err
+	}
 	spawned, err := m.sess.spawn(ctx, peer.Name, req)
 	if err != nil {
 		return nil, err
@@ -337,6 +360,7 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 	}
 	log.Printf("computers: %s started Worker %s here as Session %s (%s in %s)", peer.Name, record.ID, spawned.Session, spawned.Command, spawned.Cwd)
 	spawned.ID = record.ID
+	spawned.ContextDir = contextDir
 	return spawned, nil
 }
 
@@ -432,7 +456,7 @@ func (m *Manager) forwardLentEvent(event watcher.SessionEvent) {
 		defer cancel()
 		// An event that cannot be told now is not queued: the owner gets the
 		// current projection when the channel is back (resyncLent).
-		_ = m.Call(ctx, record.PeerKey, methodEvent, sessionEvent{Seq: seq, Event: event}, nil)
+		_ = m.Call(ctx, record.PeerKey, methodEvent, sessionEvent{Epoch: m.sess.epoch, Seq: seq, Event: event}, nil)
 	}()
 }
 
@@ -442,6 +466,11 @@ func (m *Manager) resyncLent(key string) {
 	if m.sess == nil {
 		return
 	}
+	// What the owner hears is the projection after this computer's first
+	// full look at its Sessions, never the blank one of a fresh start.
+	ready, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	_ = m.sess.watcher.WaitForSnapshot(ready)
+	cancel()
 	m.mu.Lock()
 	var records []lentSession
 	for _, record := range m.state.Lent {
@@ -490,6 +519,9 @@ func (m *Manager) LentOwner(session string) string {
 	return m.PeerName(record.PeerKey)
 }
 
+// minSwapInText is the shortest id swapped inside text.
+const minSwapInText = 12
+
 // swapIDs returns a copy of v with every string equal to from replaced by to:
 // a Session's id on one computer becomes its id on the other. Ids are opaque
 // tokens ("%12", "rw-…"), so an exact match is the Session and nothing else.
@@ -522,6 +554,12 @@ func swapTree(node any, from, to string) any {
 	case string:
 		if value == from {
 			return to
+		}
+		// A long random id ("mh-…", "rw-…") is also replaced inside text: a
+		// hint like "mewla worker answer -id <id>" must name the id the reader
+		// can use. A short one ("%12") could be part of anything else.
+		if len(from) >= minSwapInText && strings.Contains(value, from) {
+			return strings.ReplaceAll(value, from, to)
 		}
 	case []any:
 		for i := range value {
@@ -566,4 +604,30 @@ func sessionIDs(v any) []string {
 	}
 	walk(reflect.ValueOf(v))
 	return out
+}
+
+// markRemoteQuiet says on every Worker of this computer that runs on key's
+// computer since when that computer has not been heard from. They keep
+// running there; their next event clears it.
+func (m *Manager) markRemoteQuiet(key string, since time.Time) {
+	if m.sess == nil {
+		return
+	}
+	m.mu.Lock()
+	var ids []string
+	for id, worker := range m.state.Remote {
+		if worker.PeerKey == key {
+			ids = append(ids, id)
+		}
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		worker := m.sess.watcher.GetWorker(id)
+		if worker == nil {
+			continue
+		}
+		at := since
+		worker.ComputerQuietSince = &at
+		m.sess.watcher.ApplyRemoteEvent(watcher.SessionEvent{Type: "worker_metadata_change", WorkerID: id, Worker: worker})
+	}
 }

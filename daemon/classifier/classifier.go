@@ -48,6 +48,10 @@ type Worker struct {
 	// runs here. Both are empty for an ordinary local Worker.
 	Computer string `json:"computer,omitempty"`
 	LentTo   string `json:"lent_to,omitempty"`
+	// ComputerQuietSince is when the computer a remote Worker runs on was
+	// last heard from, set while it is not connected. The Worker keeps
+	// running there; what it does arrives in order when it is back.
+	ComputerQuietSince *time.Time `json:"computer_quiet_since,omitempty"`
 	// AgentControl is the socket of the agent's own control server, when the
 	// launch started one for Mewla. It is never sent to a phone.
 	AgentControl string      `json:"-"`

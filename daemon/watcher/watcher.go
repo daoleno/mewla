@@ -448,8 +448,11 @@ type Watcher struct {
 	backend        sessionBackend // runs the Sessions; see sessionBackend
 	// remote runs this computer's Sessions on other computers; remoteWorkers
 	// is their projection, as the other computer last reported it (remote.go).
-	remote                RemoteSessions
-	remoteWorkers         map[string]*classifier.Worker
+	remote        RemoteSessions
+	remoteWorkers map[string]*classifier.Worker
+	// lentTo names the computer whose Brain owns a Session this computer
+	// runs for it ("" for this computer's own); see SetLentOwner.
+	lentTo                func(sessionID string) string
 	sessionInput          *sessionInputOwner
 	screens               *paneScreens
 	targetProcessResolver func(string) (targetProcessIdentity, bool)
@@ -1142,7 +1145,19 @@ const pendingEventsWarnAt = 1000
 func (w *Watcher) publish(events ...SessionEvent) {
 	w.mu.RLock()
 	observers := w.sessionObservers
+	lentTo := w.lentTo
 	w.mu.RUnlock()
+	if lentTo != nil {
+		for i := range events {
+			if worker := events[i].Worker; worker != nil && worker.Computer == "" {
+				if owner := lentTo(worker.ID); owner != "" && worker.LentTo != owner {
+					labelled := cloneWorker(worker)
+					labelled.LentTo = owner
+					events[i].Worker = labelled
+				}
+			}
+		}
+	}
 	for _, event := range events {
 		for _, observe := range observers {
 			observe(event)
@@ -1201,7 +1216,7 @@ func (w *Watcher) Workers() []*classifier.Worker {
 		if !ok {
 			continue
 		}
-		result = append(result, cloneWorker(a))
+		result = append(result, w.lentLabel(cloneWorker(a)))
 	}
 	for _, a := range w.remoteWorkers {
 		result = append(result, cloneWorker(a))
@@ -1249,7 +1264,7 @@ func (w *Watcher) GetWorker(id string) *classifier.Worker {
 		}
 		return nil
 	}
-	return cloneWorker(a)
+	return w.lentLabel(cloneWorker(a))
 }
 
 // UpdateWorkerProgress applies a control-plane lifecycle progress update to a

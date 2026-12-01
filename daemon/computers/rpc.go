@@ -199,9 +199,13 @@ func (m *Manager) serveCall(ctx context.Context, key string, conn *peerConn, inc
 	m.mu.Lock()
 	handler := m.handlers[incoming.Method]
 	peer := Peer{Key: key, Name: m.peerNameLocked(key), DaemonID: m.peerDaemonIDLocked(key)}
+	known := m.knownKeyLocked(key)
 	m.mu.Unlock()
 	out := answer{ID: incoming.ID}
-	if handler == nil {
+	if !known {
+		// Removed or revoked while its channel was still closing.
+		out.Code, out.Error = "not_paired", "this computer is no longer paired with that one"
+	} else if handler == nil {
 		out.Code, out.Error = "unknown_method", fmt.Sprintf("this computer does not know %q; update Mewla on it", incoming.Method)
 	} else {
 		result, err := handler(ctx, peer, incoming.Args)

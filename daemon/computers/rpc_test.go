@@ -13,7 +13,7 @@ import (
 // a call can call back while it is being served, and a dropped channel fails
 // the waiting call as offline, not as an answer.
 func TestCallsRunBothWaysOverOneChannel(t *testing.T) {
-	defer computers.FastTimings()()
+	t.Cleanup(computers.FastTimings())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	linux := newComputer(t, ctx, "linux")

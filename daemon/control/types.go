@@ -296,6 +296,9 @@ type Worker struct {
 	// whose Brain owns this Worker running here.
 	Computer string `json:"computer,omitempty"`
 	LentTo   string `json:"lent_to,omitempty"`
+	// ComputerQuietSince is when Computer was last heard from, while it is
+	// not connected.
+	ComputerQuietSince *time.Time `json:"computer_quiet_since,omitempty"`
 	// PromptID is the id of the blocking prompt open in the Worker's terminal,
 	// the one `mewla worker answer -prompt` takes. PromptUnidentified says why
 	// a dialog that is open has none.

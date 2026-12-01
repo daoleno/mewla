@@ -221,17 +221,26 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		}
 		return control.Response{OK: true, Approvals: a.agentEvents.approvals(strings.TrimSpace(req.WorkerID), false)}
 	case "worker_approve":
+		if refused := a.refuseLentWorker(req); refused != nil {
+			return *refused
+		}
 		if a.agentEvents == nil {
 			return control.ErrorResponse("agent_events_unavailable", "Agent events are not running.")
 		}
 		return a.agentEvents.decide(strings.TrimSpace(req.WorkerID), strings.TrimSpace(req.ApprovalID), strings.TrimSpace(req.OptionID), answeredByOperator, req.ApprovalBasis)
 	case "worker_answer":
+		if refused := a.refuseLentWorker(req); refused != nil {
+			return *refused
+		}
 		return a.handleWorkerAnswer(req)
 	case "worker_list":
 		return a.handleWorkerList()
 	case "worker_spawn":
 		return a.handleWorkerSpawn(req)
 	case "worker_send":
+		if refused := a.refuseLentWorker(req); refused != nil {
+			return *refused
+		}
 		return a.handleWorkerSend(req)
 	case "worker_capture":
 		return a.handleWorkerCapture(req)
@@ -253,6 +262,9 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		}
 		return control.Response{OK: true}
 	case "worker_close":
+		if refused := a.refuseLentWorker(req); refused != nil {
+			return *refused
+		}
 		return a.handleWorkerClose(req)
 	case "gc_why":
 		return a.handleGCWhy(req)
@@ -2026,6 +2038,7 @@ func controlWorker(worker *classifier.Worker) control.Worker {
 		Delegated:           worker.Delegated,
 		Computer:            worker.Computer,
 		LentTo:              worker.LentTo,
+		ComputerQuietSince:  worker.ComputerQuietSince,
 	}
 }
 

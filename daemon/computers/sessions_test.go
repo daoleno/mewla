@@ -1,0 +1,156 @@
+package computers_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/computers"
+	"github.com/daoleno/mewla/daemon/watcher"
+)
+
+// fakeLedger is an owner's Work ledger: it records what reaches it.
+type fakeLedger struct {
+	mu    sync.Mutex
+	facts []watcher.TurnFact
+}
+
+func (l *fakeLedger) Turn(sessionID string) (watcher.TurnSnapshot, bool, error) {
+	return watcher.TurnSnapshot{SessionID: sessionID, TurnID: "turn:1"}, true, nil
+}
+
+func (l *fakeLedger) ApplyTurnFact(fact watcher.TurnFact) (watcher.TurnSnapshot, bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.facts = append(l.facts, fact)
+	return watcher.TurnSnapshot{SessionID: fact.SessionID, TurnID: fact.TurnID}, true, nil
+}
+
+func (l *fakeLedger) ApplyDelegatedTurnProgress(fact watcher.TurnFact) (watcher.TurnProgressResult, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.facts = append(l.facts, fact)
+	return watcher.TurnProgressResult{Owned: true, Matched: true, Turn: watcher.TurnSnapshot{SessionID: fact.SessionID, TurnID: fact.TurnID}}, nil
+}
+
+func (l *fakeLedger) summaries() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for _, fact := range l.facts {
+		out = append(out, fact.SessionID+" "+fact.Summary)
+	}
+	return out
+}
+
+const lentSession = "mh-0123456789abcdef01234567"
+
+// bind gives a test computer Workers across computers: a watcher with no
+// session host, a fake ledger, and a spawn that only says what it started.
+func bind(c *computer, started *[]string) *fakeLedger {
+	ledger := &fakeLedger{}
+	c.manager.Bind(watcher.New(time.Second), ledger, func(_ context.Context, from string, req computers.SpawnRequest) (computers.Spawned, error) {
+		if req.Executor == "missing" {
+			return computers.Spawned{}, computers.CodedError("executor_not_ready", "missing is not installed on %s", c.name)
+		}
+		*started = append(*started, from+" "+req.Cwd)
+		return computers.Spawned{Session: lentSession, Name: req.Name, Command: "claude", Cwd: req.Cwd}, nil
+	})
+	return ledger
+}
+
+// A Worker started from one computer runs on the other, which checks the
+// request itself; only the computer that started it can act on it there; its
+// ledger facts reach the owner with the owner's id, wait in order while the
+// owner cannot be told, and arrive when it is back.
+func TestWorkerOnAnotherComputerBelongsToItsStarter(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "linux")
+	mac := newComputer(t, ctx, "mac")
+	other := newComputer(t, ctx, "other")
+	var started []string
+	linuxLedger := bind(linux, &started)
+	bind(mac, &started)
+	bind(other, &started)
+	p := pairPhone(t, linux, mac, other)
+	connectWithPhone(t, p, linux, mac)
+	connectWithPhone(t, p, other, mac)
+	eventually(t, "channels up", func() bool { return linux.peer("mac").Online && other.peer("mac").Online })
+
+	callCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	if _, err := linux.manager.Spawn(callCtx, "mac", computers.SpawnRequest{Executor: "missing", Cwd: "/w"}); computers.ErrorCode(err) != "executor_not_ready" || !strings.Contains(err.Error(), "on mac") {
+		t.Fatalf("spawn with an executor mac lacks = %v", err)
+	}
+	spawned, err := linux.manager.Spawn(callCtx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w", Name: "w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !computers.IsRemoteWorkerID(spawned.ID) || strings.ContainsAny(spawned.ID, ":.%@") || spawned.Computer != "mac" {
+		t.Fatalf("spawned = %+v", spawned)
+	}
+	if len(started) != 1 || started[0] != "linux /w" {
+		t.Fatalf("mac started %v", started)
+	}
+	if linux.manager.WorkerComputer(spawned.ID) != "mac" || mac.manager.LentOwner(lentSession) != "linux" {
+		t.Fatalf("owner views: %q %q", linux.manager.WorkerComputer(spawned.ID), mac.manager.LentOwner(lentSession))
+	}
+
+	// Another computer paired with the Mac cannot reach linux's Worker there.
+	var reply watcher.RemoteReply
+	err = other.manager.CallComputer(callCtx, "mac", "worker.session", map[string]any{"id": spawned.ID, "method": watcher.RemoteCapture}, &reply)
+	if computers.ErrorCode(err) != "not_found" {
+		t.Fatalf("a third computer acting on linux's Worker = %v", err)
+	}
+	// Nor write linux's ledger for it.
+	err = other.manager.CallComputer(callCtx, "mac", "worker.ledger", map[string]any{"method": "apply_fact", "args": map[string]any{"session_id": spawned.ID}}, nil)
+	if err == nil {
+		t.Fatal("mac served a ledger call meant for the owner")
+	}
+
+	// The Mac's watcher reports progress for the Session it runs: linux's
+	// ledger gets it under linux's id.
+	router := mac.manager.LedgerRouter(&fakeLedger{})
+	if _, err := router.ApplyDelegatedTurnProgress(watcher.TurnFact{SessionID: lentSession, TurnID: "turn:1", Summary: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := linuxLedger.summaries(); len(got) != 1 || got[0] != spawned.ID+" one" {
+		t.Fatalf("linux ledger = %v", got)
+	}
+
+	// The owner goes away: facts wait on the Mac, in order, and the Worker is
+	// told so.
+	mac.stop()
+	eventually(t, "linux gone from mac", func() bool { return !mac.peer("linux").Online })
+	result, err := router.ApplyDelegatedTurnProgress(watcher.TurnFact{SessionID: lentSession, TurnID: "turn:1", Summary: "two"})
+	if err != nil || !strings.Contains(result.Notice, "not connected") || result.Turn.SessionID != lentSession {
+		t.Fatalf("progress while away = %+v, %v", result, err)
+	}
+	if _, _, err := router.ApplyTurnFact(watcher.TurnFact{SessionID: lentSession, TurnID: "turn:1", Summary: "three"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := linuxLedger.summaries(); len(got) != 1 {
+		t.Fatalf("facts reached linux while it was away: %v", got)
+	}
+	mac.restart()
+	eventually(t, "facts delivered in order", func() bool {
+		got := linuxLedger.summaries()
+		return len(got) == 3 && got[1] == spawned.ID+" two" && got[2] == spawned.ID+" three"
+	})
+
+	// Removing linux on the Mac ends its door at once.
+	if _, err := mac.auth.RevokeDevice(mac.peer("linux").DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := router.ApplyDelegatedTurnProgress(watcher.TurnFact{SessionID: lentSession, TurnID: "turn:1", Summary: "after removal"}); err == nil {
+		// Queued for nobody is acceptable only if it never reaches linux.
+		time.Sleep(200 * time.Millisecond)
+	}
+	if got := linuxLedger.summaries(); len(got) != 3 {
+		t.Fatalf("a removed computer still got facts: %v", got)
+	}
+}

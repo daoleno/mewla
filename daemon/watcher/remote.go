@@ -536,3 +536,21 @@ func (w *Watcher) remoteProjection(id string, worker *classifier.Worker) *classi
 	w.ApplyRemoteEvent(SessionEvent{Type: "worker_metadata_change", WorkerID: id, Worker: worker})
 	return w.GetWorker(id)
 }
+
+// SetLentOwner tells the watcher which of its Sessions it runs for another
+// computer's Brain, so every view of them names their owner.
+func (w *Watcher) SetLentOwner(owner func(sessionID string) string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.lentTo = owner
+}
+
+// lentLabel names the owner on a snapshot of a lent Session. Callers hold mu
+// (read) or nothing; lentTo takes no watcher lock.
+func (w *Watcher) lentLabel(worker *classifier.Worker) *classifier.Worker {
+	if worker == nil || w.lentTo == nil || worker.Computer != "" {
+		return worker
+	}
+	worker.LentTo = w.lentTo(worker.ID)
+	return worker
+}

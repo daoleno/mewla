@@ -139,6 +139,10 @@ type Request struct {
 	ExpectedDaemonID string `json:"expected_daemon_id,omitempty"`
 	// Path is "<computer>:<path>" for read and ls.
 	Path string `json:"path,omitempty"`
+	// Argv, Dir and TimeoutSeconds are what run runs on Computer.
+	Argv           []string `json:"argv,omitempty"`
+	Dir            string   `json:"dir,omitempty"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
 }
 
 type Result struct {
@@ -153,6 +157,7 @@ type Result struct {
 	File      *FileInfo `json:"file,omitempty"`
 	Data      []byte    `json:"data,omitempty"`
 	Truncated bool      `json:"truncated,omitempty"`
+	Run       *RunResult `json:"run,omitempty"`
 }
 
 type PeerView struct {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
+	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/gorilla/websocket"
 )
 
@@ -81,6 +82,10 @@ type Manager struct {
 	handlers map[string]CallHandler
 	// sess runs Workers across computers (sessions.go); nil until Bind.
 	sess *sessions
+	// snapshots is the last turn each lent Session's owner reported, for the
+	// watcher while the owner cannot be asked (ledger.go).
+	snapMu    sync.Mutex
+	snapshots map[string]watcher.TurnSnapshot
 	// running tracks every live channel and outbound loop so Run returns
 	// only after they stop touching the state file.
 	running sync.WaitGroup
@@ -362,8 +367,13 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	m.saveSeenLocked(key)
 	m.mu.Unlock()
 	m.changed()
-	// The owner of Workers here hears how they are now.
-	go m.resyncLent(key)
+	// The owner of Workers here hears first what they did while it could not
+	// be told, in order, then how they are now; Workers of this computer
+	// there are heard from again.
+	go func() {
+		m.flushFacts(key)
+		m.resyncLent(key)
+	}()
 
 	ctx, cancel := context.WithCancel(ctx)
 	// Closing the socket is what unblocks the read below.
@@ -384,7 +394,9 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		m.lastSeen[key] = time.Now().UTC()
 		m.requeueInflightLocked(key)
 		m.saveSeenLocked(key)
+		quiet := m.lastSeen[key]
 		m.mu.Unlock()
+		m.markRemoteQuiet(key, quiet)
 		m.changed()
 	}()
 
@@ -988,6 +1000,12 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 		return m.remove(req)
 	case "read", "ls":
 		return m.handleFile(ctx, req)
+	case "run":
+		out, err := m.RunCommand(ctx, req.Computer, RunRequest{Argv: req.Argv, Dir: req.Dir, Timeout: time.Duration(req.TimeoutSeconds) * time.Second})
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{Run: &out}, nil
 	}
 	return Result{}, fmt.Errorf("unknown computers action %q", req.Action)
 }
@@ -1306,3 +1324,6 @@ func (e *UnreachableError) Error() string {
 }
 
 func (e *UnreachableError) Unwrap() error { return e.Cause }
+
+// Name is how this computer introduces itself to the others.
+func (m *Manager) Name() string { return m.name() }

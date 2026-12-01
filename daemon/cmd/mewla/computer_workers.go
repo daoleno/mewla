@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -111,11 +112,25 @@ func (a *controlApp) handleRemoteWorkerSpawn(req control.Request, computer strin
 		return brainWorkControlError(err)
 	}
 	autoCreated := strings.TrimSpace(req.WorkID) == ""
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	spawned, err := a.computers.Spawn(ctx, computer, computers.SpawnRequest{
+	spawn := computers.SpawnRequest{
 		Name: name, Executor: req.Executor, Model: req.ModelID, Reasoning: req.ReasoningEffort, Cwd: cwd, Profile: req.Profile,
-	})
+	}
+	// The brief folder travels with the Worker; its brief then names the copy.
+	briefDir := a.contextFolder(req, ownedWork)
+	if briefDir != "" {
+		spawn.Context, spawn.ContextName, err = a.computers.ShipContext(ctx, computer, briefDir)
+		if err != nil {
+			a.recordSpawnWorkFailure(ownedWork, err, autoCreated)
+			code := computers.ErrorCode(err)
+			if code == "" {
+				code = "context_failed"
+			}
+			return control.ErrorResponse(code, fmt.Sprintf("could not copy the brief folder %s to %s: %v", briefDir, computer, err))
+		}
+	}
+	spawned, err := a.computers.Spawn(ctx, computer, spawn)
 	if err != nil {
 		a.recordSpawnWorkFailure(ownedWork, err, autoCreated)
 		code := computers.ErrorCode(err)
@@ -126,6 +141,9 @@ func (a *controlApp) handleRemoteWorkerSpawn(req control.Request, computer strin
 			}
 		}
 		return control.ErrorResponse(code, err.Error())
+	}
+	if spawned.ContextDir != "" && briefDir != "" {
+		prompt = remoteBrief(prompt, briefDir, spawned.ContextDir, a.computers.Name(), spawned.Computer)
 	}
 	if prompt != "" {
 		_, sendErr := a.submitWorkerHandoff(spawned.ID, spawned.Command, prompt, ownedWork.ID, true)
@@ -155,3 +173,55 @@ func (a *controlApp) handleRemoteWorkerSpawn(req control.Request, computer strin
 }
 
 var _ = brain.WorkOpen
+
+// refuseLentWorker keeps a Worker that runs here for another computer's Brain
+// that Brain's: this computer's Brain sees it, but only its owner sends,
+// answers or closes it. The person can always step in (the app, its terminal,
+// or -force here).
+func (a *controlApp) refuseLentWorker(req control.Request) *control.Response {
+	if a == nil || a.computers == nil || req.Force {
+		return nil
+	}
+	owner := a.computers.LentOwner(strings.TrimSpace(req.WorkerID))
+	if owner == "" {
+		return nil
+	}
+	response := control.ErrorResponse("worker_owned_elsewhere", fmt.Sprintf(
+		"Worker %s runs on this computer for %s's Brain; only that Brain sends, answers or closes it. A person can step in from the app, the Worker's terminal, or with -force.",
+		strings.TrimSpace(req.WorkerID), owner))
+	return &response
+}
+
+// contextFolder is the brief folder of a spawn: -context, absolute or in the
+// Brain workspace; a file stands for its folder's copy of that one file.
+func (a *controlApp) contextFolder(req control.Request, item brain.Work) string {
+	ref := ""
+	if req.BrainWork != nil {
+		ref = strings.TrimSpace(req.BrainWork.ContextRef)
+	}
+	if ref == "" {
+		ref = strings.TrimSpace(item.ContextRef)
+	}
+	if ref == "" {
+		return ""
+	}
+	if !filepath.IsAbs(ref) && a.brainStore != nil {
+		ref = filepath.Join(a.brainStore.WorkspacePath(), ref)
+	}
+	if _, err := os.Stat(ref); err != nil {
+		return ""
+	}
+	return filepath.Clean(ref)
+}
+
+// remoteBrief points a brief at the copy of its folder on the computer the
+// Worker runs on, and says how its report comes back.
+func remoteBrief(prompt, local, remote, here, there string) string {
+	folder := local
+	if info, err := os.Stat(local); err == nil && !info.IsDir() {
+		folder = filepath.Dir(local)
+	}
+	prompt = strings.ReplaceAll(prompt, folder, remote)
+	note := fmt.Sprintf("You run on %s for the Brain on %s. Your brief folder (%s on %s) is copied here: %s. Write your report and evidence in that folder; %s reads it from there by path.", there, here, folder, here, remote, here)
+	return note + "\n\n" + prompt
+}

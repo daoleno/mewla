@@ -30,6 +30,8 @@ with its own agents, files and logged-in apps; only messages cross.
   remove <computer>            Stop working with a computer
   read <computer>:<path>       Print a file on that computer (-o FILE saves it)
   ls <computer>:<path>         List a folder on that computer, or describe a file
+  run <computer> [-dir D] [-timeout 2m] -- <command> [args...]
+                               Run a command there and print what it printed
 
 The app joins your computers by itself once your phone is paired with each one.
 `
@@ -46,7 +48,7 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		req.SenderSession = strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID"))
 	}
 	// The computer (or invite) comes first so flags can follow it.
-	if (action == "send" || action == "add" || action == "remove" || action == "read" || action == "ls") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+	if (action == "send" || action == "add" || action == "remove" || action == "read" || action == "ls" || action == "run") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		if action == "add" {
 			req.Invite = rest[0]
 		} else if action == "read" || action == "ls" {
@@ -61,6 +63,7 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	var stateDir string
 	var outputJSON bool
 	var outputFile string
+	var runTimeout time.Duration
 	fs.StringVar(&stateDir, "state-dir", "", "state directory (default: ~/.mewla)")
 	fs.BoolVar(&outputJSON, "json", false, "print JSON")
 	switch action {
@@ -80,13 +83,22 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		})
 	case "read", "ls":
 		fs.StringVar(&outputFile, "o", "", "save the file here instead of printing it")
+	case "run":
+		fs.StringVar(&req.Dir, "dir", "", "folder to run in on that computer (default: home)")
+		fs.DurationVar(&runTimeout, "timeout", 2*time.Minute, "stop the command after this long (at most 30m)")
 	default:
 		return fmt.Errorf("unknown computers command %q; see mewla computers --help", action)
 	}
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
-	if action == "send" && req.Text == "" {
+	if action == "run" {
+		req.Argv = fs.Args()
+		req.TimeoutSeconds = int(runTimeout / time.Second)
+		if req.Computer == "" || len(req.Argv) == 0 {
+			return errors.New("usage: mewla computers run <computer> -- <command> [args...]")
+		}
+	} else if action == "send" && req.Text == "" {
 		req.Text = strings.TrimSpace(strings.Join(fs.Args(), " "))
 	} else if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
@@ -98,6 +110,22 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	resp, err := callControl(cfg, control.Request{Type: "computers", ComputersRequest: &req})
 	if err != nil {
 		return err
+	}
+	if action == "run" && resp.OK && resp.Computers != nil && resp.Computers.Run != nil && !outputJSON {
+		out := resp.Computers.Run
+		os.Stdout.Write(out.Stdout)
+		os.Stderr.Write(out.Stderr)
+		if out.Truncated {
+			fmt.Fprintln(stderr, "(output cut short)")
+		}
+		if out.TimedOut {
+			return fmt.Errorf("stopped on %s after %s", req.Computer, out.Ran.Round(time.Second))
+		}
+		if out.ExitCode != 0 {
+			// The command's own exit code, as ssh would give it.
+			os.Exit(out.ExitCode)
+		}
+		return nil
 	}
 	if (action == "read" || action == "ls") && resp.OK && resp.Computers != nil && !outputJSON {
 		return writeComputerFile(os.Stdout, stderr, *resp.Computers, outputFile)

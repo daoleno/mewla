@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -77,17 +78,18 @@ func applyLedger(ledger watcher.TurnLedger, method string, raw json.RawMessage, 
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return nil, err
 	}
-	ids := sessionIDs(a)
-	if len(ids) == 0 {
-		return nil, CodedError("not_found", "the ledger call names no Worker")
-	}
-	for _, id := range ids {
+	named := 0
+	for _, id := range sessionIDs(a) {
 		if strings.TrimSpace(id) == "" {
 			continue
 		}
+		named++
 		if err := owns(id); err != nil {
 			return nil, err
 		}
+	}
+	if named == 0 {
+		return nil, CodedError("not_found", "the ledger call names no Worker")
 	}
 	var r ledgerReply
 	var err error
@@ -223,27 +225,50 @@ func (l *ledgerRouter) owner(sessionID string) (lentSession, bool) {
 	return l.m.lentBySession(sessionID)
 }
 
-// call asks the owner. A computer that is not connected cannot be asked: the
-// watcher holds the Session as it is and asks again later.
+// call asks the owner. A computer that is not connected cannot be asked: a
+// read fails (the watcher holds the Session as it is and asks again), a fact
+// waits here in order (queueable) and the caller gets queued=true.
 func (l *ledgerRouter) call(record lentSession, method string, args ledgerArgs) (ledgerReply, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), ledgerCallTimeout)
-	defer cancel()
+	reply, _, err := l.callOrQueue(record, method, args, false)
+	return reply, err
+}
+
+// fact sends a ledger fact, or keeps it here, in order, while the owner
+// cannot be told. Facts carry deterministic ids, so one that reached the owner
+// before the channel dropped is a no-op when it arrives again.
+func (l *ledgerRouter) fact(record lentSession, method string, args ledgerArgs) (ledgerReply, bool, error) {
+	return l.callOrQueue(record, method, args, true)
+}
+
+func (l *ledgerRouter) callOrQueue(record lentSession, method string, args ledgerArgs, queueable bool) (ledgerReply, bool, error) {
 	raw, err := json.Marshal(swapIDs(args, record.Session, record.ID))
 	if err != nil {
-		return ledgerReply{}, err
+		return ledgerReply{}, false, err
 	}
+	if queueable && l.m.factsWaiting(record.PeerKey) {
+		// Earlier facts are still waiting: this one goes behind them.
+		return ledgerReply{}, true, l.m.queueFact(record, method, raw)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), ledgerCallTimeout)
+	defer cancel()
 	var reply ledgerReply
 	if err := l.m.Call(ctx, record.PeerKey, methodLedger, ledgerCall{Method: method, Args: raw}, &reply); err != nil {
 		if IsOffline(err) || errors.Is(err, context.DeadlineExceeded) {
-			return ledgerReply{}, fmt.Errorf("%s: %w", ledgerUnavailableSentence, err)
+			if queueable {
+				return ledgerReply{}, true, l.m.queueFact(record, method, raw)
+			}
+			return ledgerReply{}, false, fmt.Errorf("%s: %w", ledgerUnavailableSentence, err)
 		}
-		return ledgerReply{}, err
+		return ledgerReply{}, false, err
 	}
 	reply = swapIDs(reply, record.ID, record.Session)
-	if reply.Fault != "" {
-		return reply, errors.New(reply.Fault)
+	if reply.Snapshot != nil {
+		l.m.noteSnapshot(record.ID, *reply.Snapshot)
 	}
-	return reply, nil
+	if reply.Fault != "" {
+		return reply, false, errors.New(reply.Fault)
+	}
+	return reply, false, nil
 }
 
 func (l *ledgerRouter) Turn(sessionID string) (watcher.TurnSnapshot, bool, error) {
@@ -252,8 +277,17 @@ func (l *ledgerRouter) Turn(sessionID string) (watcher.TurnSnapshot, bool, error
 		return l.local.Turn(sessionID)
 	}
 	reply, err := l.call(record, ledgerTurn, ledgerArgs{SessionID: sessionID})
-	if err != nil || reply.Snapshot == nil {
+	if err != nil {
+		// While the owner cannot be asked, the turn is what it last said,
+		// with the facts kept here still to come.
+		if snapshot, ok := l.m.lastSnapshot(record.ID); ok {
+			snapshot.SessionID = sessionID
+			return snapshot, true, nil
+		}
 		return watcher.TurnSnapshot{}, false, err
+	}
+	if reply.Snapshot == nil {
+		return watcher.TurnSnapshot{}, false, nil
 	}
 	return *reply.Snapshot, reply.Found, nil
 }
@@ -263,9 +297,11 @@ func (l *ledgerRouter) ApplyTurnFact(fact watcher.TurnFact) (watcher.TurnSnapsho
 	if !lent {
 		return l.local.ApplyTurnFact(fact)
 	}
-	reply, err := l.call(record, ledgerApplyFact, ledgerArgs{SessionID: fact.SessionID, Fact: &fact})
-	if err != nil || reply.Snapshot == nil {
-		return watcher.TurnSnapshot{}, false, err
+	reply, queued, err := l.fact(record, ledgerApplyFact, ledgerArgs{SessionID: fact.SessionID, Fact: &fact})
+	if queued || err != nil || reply.Snapshot == nil {
+		snapshot, _ := l.m.lastSnapshot(record.ID)
+		snapshot.SessionID = fact.SessionID
+		return snapshot, false, err
 	}
 	return *reply.Snapshot, reply.Changed, nil
 }
@@ -275,7 +311,15 @@ func (l *ledgerRouter) ApplyDelegatedTurnProgress(fact watcher.TurnFact) (watche
 	if !lent {
 		return l.local.ApplyDelegatedTurnProgress(fact)
 	}
-	reply, err := l.call(record, ledgerDelegatedProgress, ledgerArgs{SessionID: fact.SessionID, Fact: &fact})
+	reply, queued, err := l.fact(record, ledgerDelegatedProgress, ledgerArgs{SessionID: fact.SessionID, Fact: &fact})
+	if queued && err == nil {
+		snapshot, _ := l.m.lastSnapshot(record.ID)
+		snapshot.SessionID = fact.SessionID
+		return watcher.TurnProgressResult{
+			Turn: snapshot, Owned: true, Matched: true, CurrentTurnID: fact.TurnID,
+			Notice: fmt.Sprintf("%s is not connected now; this report is kept here and reaches it, in order, when it is back. Keep working.", l.m.PeerName(record.PeerKey)),
+		}, nil
+	}
 	if err != nil || reply.Progress == nil {
 		return watcher.TurnProgressResult{}, err
 	}
@@ -370,7 +414,7 @@ func (l *ledgerRouter) MarkInputAdmissionAmbiguous(sessionID, proposedTurnID, re
 		}
 		return local.MarkInputAdmissionAmbiguous(sessionID, proposedTurnID, reason)
 	}
-	_, err := l.call(record, ledgerMarkAmbiguous, ledgerArgs{SessionID: sessionID, ProposedTurnID: proposedTurnID, Reason: reason})
+	_, _, err := l.fact(record, ledgerMarkAmbiguous, ledgerArgs{SessionID: sessionID, ProposedTurnID: proposedTurnID, Reason: reason})
 	return err
 }
 
@@ -396,7 +440,7 @@ func (l *ledgerRouter) MarkInputAdmissionTransportStarted(sessionID, turnID stri
 		}
 		return local.MarkInputAdmissionTransportStarted(sessionID, turnID)
 	}
-	_, err := l.call(record, ledgerTransportStarted, ledgerArgs{SessionID: sessionID, TurnID: turnID})
+	_, _, err := l.fact(record, ledgerTransportStarted, ledgerArgs{SessionID: sessionID, TurnID: turnID})
 	return err
 }
 
@@ -422,7 +466,7 @@ func (l *ledgerRouter) RecordTurnRecovery(recovery watcher.TurnRecovery) error {
 		}
 		return local.RecordTurnRecovery(recovery)
 	}
-	_, err := l.call(record, ledgerRecordRecovery, ledgerArgs{SessionID: recovery.SessionID, Recovery: &recovery})
+	_, _, err := l.fact(record, ledgerRecordRecovery, ledgerArgs{SessionID: recovery.SessionID, Recovery: &recovery})
 	return err
 }
 
@@ -435,7 +479,7 @@ func (l *ledgerRouter) EscalateStalledTurn(stall watcher.TurnStall) error {
 		}
 		return local.EscalateStalledTurn(stall)
 	}
-	_, err := l.call(record, ledgerEscalateStall, ledgerArgs{SessionID: stall.SessionID, Stall: &stall})
+	_, _, err := l.fact(record, ledgerEscalateStall, ledgerArgs{SessionID: stall.SessionID, Stall: &stall})
 	return err
 }
 
@@ -466,7 +510,7 @@ func (l *ledgerRouter) RecordAgentRelaunch(relaunch watcher.AgentRelaunch) error
 		}
 		return local.RecordAgentRelaunch(relaunch)
 	}
-	_, err := l.call(record, ledgerRecordRelaunch, ledgerArgs{SessionID: relaunch.SessionID, Relaunch: &relaunch})
+	_, _, err := l.fact(record, ledgerRecordRelaunch, ledgerArgs{SessionID: relaunch.SessionID, Relaunch: &relaunch})
 	return err
 }
 
@@ -479,7 +523,7 @@ func (l *ledgerRouter) ReportAgentEnd(end watcher.AgentEnd, plan watcher.AgentRe
 		}
 		return local.ReportAgentEnd(end, plan)
 	}
-	reply, err := l.call(record, ledgerReportAgentEnd, ledgerArgs{SessionID: end.SessionID, End: &end, Plan: &plan})
+	reply, _, err := l.fact(record, ledgerReportAgentEnd, ledgerArgs{SessionID: end.SessionID, End: &end, Plan: &plan})
 	return reply.Found, err
 }
 
@@ -497,4 +541,102 @@ func (l *ledgerRouter) ActiveWorkOfSession(sessionID string) (string, bool) {
 		return "", false
 	}
 	return reply.WorkID, reply.Found
+}
+
+// queuedFact is a ledger fact of a lent Session that waits for its owner.
+type queuedFact struct {
+	PeerKey  string          `json:"peer_key"`
+	Worker   string          `json:"worker"`
+	Method   string          `json:"method"`
+	Args     json.RawMessage `json:"args"`
+	QueuedAt time.Time       `json:"queued_at"`
+}
+
+// maxQueuedFacts bounds what waits for one owner; beyond it the oldest
+// running-state facts would be the least useful, but nothing is dropped
+// silently: the queue refuses and the watcher sees the error.
+const maxQueuedFacts = 5000
+
+func (m *Manager) factsWaiting(key string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, fact := range m.state.Facts {
+		if fact.PeerKey == key {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) queueFact(record lentSession, method string, raw json.RawMessage) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.state.Facts) >= maxQueuedFacts {
+		return fmt.Errorf("%s: %d facts already wait for it", ledgerUnavailableSentence, len(m.state.Facts))
+	}
+	m.state.Facts = append(m.state.Facts, queuedFact{PeerKey: record.PeerKey, Worker: record.ID, Method: method, Args: raw, QueuedAt: time.Now().UTC()})
+	return saveState(m.dir, m.state)
+}
+
+// flushFacts tells an owner whose channel just opened the facts that waited
+// for it, oldest first, and stops at the first it cannot tell. A fact the
+// owner refuses is dropped with a log line: its turn moved on there.
+func (m *Manager) flushFacts(key string) {
+	for {
+		m.mu.Lock()
+		index := -1
+		for i, fact := range m.state.Facts {
+			if fact.PeerKey == key {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			m.mu.Unlock()
+			return
+		}
+		fact := m.state.Facts[index]
+		m.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), ledgerCallTimeout)
+		var reply ledgerReply
+		err := m.Call(ctx, key, methodLedger, ledgerCall{Method: fact.Method, Args: fact.Args}, &reply)
+		cancel()
+		if err != nil && (IsOffline(err) || errors.Is(err, context.DeadlineExceeded)) {
+			return
+		}
+		if err == nil && reply.Fault != "" {
+			err = errors.New(reply.Fault)
+		}
+		if err != nil {
+			log.Printf("computers: %s refused a kept %s fact of Worker %s: %v", m.PeerName(key), fact.Method, fact.Worker, err)
+		}
+		if reply.Snapshot != nil {
+			m.noteSnapshot(fact.Worker, *reply.Snapshot)
+		}
+		m.mu.Lock()
+		for i := range m.state.Facts {
+			if m.state.Facts[i].PeerKey == key && m.state.Facts[i].Worker == fact.Worker && m.state.Facts[i].QueuedAt.Equal(fact.QueuedAt) && m.state.Facts[i].Method == fact.Method {
+				m.state.Facts = append(m.state.Facts[:i:i], m.state.Facts[i+1:]...)
+				break
+			}
+		}
+		m.saveLocked()
+		m.mu.Unlock()
+	}
+}
+
+func (m *Manager) noteSnapshot(worker string, snapshot watcher.TurnSnapshot) {
+	m.snapMu.Lock()
+	defer m.snapMu.Unlock()
+	if m.snapshots == nil {
+		m.snapshots = map[string]watcher.TurnSnapshot{}
+	}
+	m.snapshots[worker] = snapshot
+}
+
+func (m *Manager) lastSnapshot(worker string) (watcher.TurnSnapshot, bool) {
+	m.snapMu.Lock()
+	defer m.snapMu.Unlock()
+	snapshot, ok := m.snapshots[worker]
+	return snapshot, ok
 }

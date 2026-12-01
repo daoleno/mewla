@@ -73,6 +73,9 @@ type persisted struct {
 	// Sessions this computer runs for other computers' Brains (sessions.go).
 	Remote map[string]remoteWorker `json:"remote,omitempty"`
 	Lent   map[string]lentSession  `json:"lent,omitempty"`
+	// Facts are ledger facts of lent Sessions whose owner could not be told
+	// yet, in the order they happened (ledger.go).
+	Facts []queuedFact `json:"facts,omitempty"`
 }
 
 type seenRecord struct {
