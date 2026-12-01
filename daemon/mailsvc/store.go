@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_machine ON messages(machine_id, received_ms);
 CREATE INDEX IF NOT EXISTS messages_received ON messages(received_ms);
+CREATE TABLE IF NOT EXISTS standing_acks (
+	message_id TEXT NOT NULL,
+	machine_id TEXT NOT NULL,
+	PRIMARY KEY (message_id, machine_id)
+);
 CREATE TABLE IF NOT EXISTS daily_counts (
 	address TEXT NOT NULL,
 	day INTEGER NOT NULL,
@@ -217,15 +222,22 @@ func (s *Store) dailyCount(ctx context.Context, address string, day int64) (int,
 	return n, err
 }
 
-func (s *Store) pendingBytesForAccount(ctx context.Context, accountID string) (int64, error) {
+// pendingBytesForAccount sums the account's unfetched bytes: its computers'
+// mail, or with standing true the standing addresses' mail (kept apart so a
+// flood to postmaster@ never starves the account's ordinary mailboxes).
+func (s *Store) pendingBytesForAccount(ctx context.Context, accountID string, standing bool) (int64, error) {
 	var n sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT SUM(size) FROM messages WHERE account_id = ?`, accountID).Scan(&n)
+	clause := `machine_id != ''`
+	if standing {
+		clause = `machine_id = ''`
+	}
+	err := s.db.QueryRowContext(ctx, `SELECT SUM(size) FROM messages WHERE account_id = ? AND `+clause, accountID).Scan(&n)
 	return n.Int64, err
 }
 
-// mineClause selects the messages a computer may fetch or acknowledge: its
-// own, and, for the operator's account, the standing addresses' mail nobody
-// routed to one computer. It returns the SQL and its arguments.
+// mineClause selects the messages a computer may fetch: its own, and, for the
+// operator's account, the standing addresses' mail it has not acknowledged
+// (that mail is one copy every computer of the account reads for itself).
 func mineClause(machineID, accountID string, standing []string) (string, []any) {
 	if len(standing) == 0 || accountID == "" {
 		return `machine_id = ?`, []any{machineID}
@@ -234,8 +246,10 @@ func mineClause(machineID, accountID string, standing []string) (string, []any) 
 	for _, address := range standing {
 		args = append(args, address)
 	}
+	args = append(args, machineID)
 	return `(machine_id = ? OR (machine_id = '' AND account_id = ? AND address IN (` +
-		strings.TrimSuffix(strings.Repeat("?,", len(standing)), ",") + `)))`, args
+		strings.TrimSuffix(strings.Repeat("?,", len(standing)), ",") +
+		`) AND NOT EXISTS (SELECT 1 FROM standing_acks a WHERE a.message_id = messages.id AND a.machine_id = ?)))`, args
 }
 
 // pending returns a computer's waiting messages, oldest first, up to limit
@@ -265,33 +279,64 @@ func (s *Store) pending(ctx context.Context, machineID, accountID string, standi
 	return out, rows.Err()
 }
 
-// ack deletes fetched messages of one computer (and, for the operator's
-// account, of the standing addresses).
+// ack deletes fetched messages of one computer. A standing message is not
+// deleted: the computer is recorded as having it, so the others still get
+// their copy until the message's retention ends.
 func (s *Store) ack(ctx context.Context, machineID, accountID string, standing []string, ids []string) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	clause, args := mineClause(machineID, accountID, standing)
-	for _, id := range ids {
-		args = append(args, id)
-	}
-	result, err := s.db.ExecContext(ctx,
-		`DELETE FROM messages WHERE `+clause+` AND id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)`, args...)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	n, err := result.RowsAffected()
-	return int(n), err
+	defer tx.Rollback()
+	idList := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := []any{machineID}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE machine_id = ? AND id IN (`+idList+`)`, args...)
+	if err != nil {
+		return 0, err
+	}
+	total, _ := result.RowsAffected()
+	if len(standing) > 0 && accountID != "" {
+		args = []any{machineID, accountID}
+		for _, address := range standing {
+			args = append(args, address)
+		}
+		for _, id := range ids {
+			args = append(args, id)
+		}
+		result, err = tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO standing_acks(message_id, machine_id) SELECT id, ? FROM messages
+			 WHERE machine_id = '' AND account_id = ? AND address IN (`+strings.TrimSuffix(strings.Repeat("?,", len(standing)), ",")+`) AND id IN (`+idList+`)`, args...)
+		if err != nil {
+			return 0, err
+		}
+		n, _ := result.RowsAffected()
+		total += n
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return int(total), nil
 }
 
-// expire deletes messages received before cutoffMS that no computer fetched,
+// expire deletes messages no computer fetched: those received before
+// cutoffMS, and standing ones (no computer) received before standingCutoffMS;
 // and day counts older than oldestDay.
-func (s *Store) expire(ctx context.Context, cutoffMS, oldestDay int64) (int64, error) {
-	result, err := s.db.ExecContext(ctx, `DELETE FROM messages WHERE received_ms < ?`, cutoffMS)
+func (s *Store) expire(ctx context.Context, cutoffMS, standingCutoffMS, oldestDay int64) (int64, error) {
+	result, err := s.db.ExecContext(ctx,
+		`DELETE FROM messages WHERE (machine_id != '' AND received_ms < ?) OR (machine_id = '' AND received_ms < ?)`, cutoffMS, standingCutoffMS)
 	if err != nil {
 		return 0, err
 	}
 	n, _ := result.RowsAffected()
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM standing_acks WHERE message_id NOT IN (SELECT id FROM messages)`); err != nil {
+		return n, err
+	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM daily_counts WHERE day < ?`, oldestDay); err != nil {
 		return n, err
 	}

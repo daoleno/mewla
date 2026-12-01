@@ -61,6 +61,14 @@ func (c *Client) Create(ctx context.Context, hint string, ttl time.Duration) (ma
 	return out, err
 }
 
+// Standing returns the standing addresses (postmaster@, abuse@) this
+// computer's account reads: none unless it is the service operator's.
+func (c *Client) Standing(ctx context.Context) ([]string, error) {
+	var out mailsvc.StandingResponse
+	err := c.do(ctx, http.MethodGet, "/v1/standing", nil, &out)
+	return out.Addresses, err
+}
+
 // List returns this computer's mailboxes the service has open.
 func (c *Client) List(ctx context.Context) ([]mailsvc.Mailbox, error) {
 	var out struct {

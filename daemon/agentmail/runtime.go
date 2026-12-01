@@ -513,13 +513,28 @@ func (r *Runtime) tell() {
 // it makes no requests at all.
 func (r *Runtime) Run(ctx context.Context) error {
 	r.initChans()
-	// A computer that never had a mailbox opens nothing and asks nothing.
+	// A computer that never had a mailbox asks nothing, except which standing
+	// addresses its account reads (once Agent Mail is on and it is signed in):
+	// the operator's computer opens them with no other mailbox, so the mail to
+	// postmaster@ is fetched without anyone having opened an address first.
+	var nextStanding time.Time
 	for !r.used() {
+		if time.Now().After(nextStanding) {
+			if r.syncStanding(ctx) {
+				nextStanding = time.Now().Add(standingEvery)
+			} else {
+				nextStanding = time.Now().Add(standingRetry)
+			}
+			if r.used() {
+				break
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-r.kick:
-		case <-time.After(10 * time.Minute):
+			nextStanding = time.Time{}
+		case <-time.After(standingRetry):
 		}
 	}
 	if err := r.init(); err != nil {
@@ -528,6 +543,13 @@ func (r *Runtime) Run(ctx context.Context) error {
 	failures := 0
 	lastPrune, lastSweep := time.Time{}, time.Time{}
 	for ctx.Err() == nil {
+		if time.Now().After(nextStanding) {
+			if r.syncStanding(ctx) {
+				nextStanding = time.Now().Add(standingEvery)
+			} else {
+				nextStanding = time.Now().Add(standingRetry)
+			}
+		}
 		if time.Since(lastSweep) > SessionSweep {
 			if r.Off != nil && r.Off() {
 				if n, err := r.ReleaseAll(ctx); err != nil {
@@ -604,7 +626,7 @@ func (r *Runtime) fetchOnce(ctx context.Context, wait time.Duration) error {
 	kept := make([]string, 0, len(fetched))
 	var fresh []Summary
 	for _, f := range fetched {
-		r.adoptStanding(ctx, f)
+		r.openStanding(ctx, f.Address)
 		parsed := Parse(f.Raw)
 		isNew, err := r.store.putMessage(ctx, f, parsed)
 		if err != nil {
@@ -633,25 +655,67 @@ func (r *Runtime) fetchOnce(ctx context.Context, wait time.Duration) error {
 // the service never closes the address itself.
 const standingExpiry = 10 * 365 * 24 * time.Hour
 
-// adoptStanding gives a standing address (postmaster@, abuse@) a mailbox of
-// its own on this computer when its mail arrives, so the mail shows in Agent
-// Mail like any other and the fetch loop keeps running. Only the operator's
-// account is ever handed such mail.
-func (r *Runtime) adoptStanding(ctx context.Context, f Fetched) {
-	if !mailsvc.StandingLocal(f.Address) {
+// standingEvery is how often a computer asks the service which standing
+// addresses its account reads; standingRetry is the wait after a failure.
+const (
+	standingEvery = 6 * time.Hour
+	standingRetry = 10 * time.Minute
+)
+
+// openStanding gives a standing address (postmaster@, abuse@) a mailbox of its
+// own on this computer, so its mail shows in Agent Mail like any other and the
+// fetch loop keeps running. Only the operator's account is ever handed such
+// mail or told such addresses.
+func (r *Runtime) openStanding(ctx context.Context, address string) {
+	address = normalizeAddress(address)
+	if !mailsvc.StandingLocal(address) {
 		return
 	}
-	if m, err := r.store.mailbox(ctx, f.Address); err == nil && m.ReleasedMS == 0 && m.ExpiresMS > r.nowMS() {
+	if m, err := r.store.mailbox(ctx, address); err == nil && m.ReleasedMS == 0 && m.ExpiresMS > r.nowMS()+standingExpiry.Milliseconds()/2 {
 		return
 	}
 	now := r.Now()
 	err := r.store.putMailbox(ctx, Mailbox{
-		Address: f.Address, Purpose: "Mail to the Mewla operator", CreatedMS: now.UnixMilli(),
+		Address: address, Purpose: "Mail to the Mewla operator", CreatedMS: now.UnixMilli(),
 		ExpiresMS: now.Add(standingExpiry).UnixMilli(),
 	})
 	if err != nil {
-		r.Logf("mail: open %s: %v", f.Address, err)
+		r.Logf("mail: open %s: %v", address, err)
 	}
+}
+
+// syncStanding asks the service which standing addresses this computer's
+// account reads and opens each locally, with no other mailbox needed. It
+// reports whether the service answered. Nothing is asked of a computer that
+// is signed out or has Agent Mail off.
+func (r *Runtime) syncStanding(ctx context.Context) bool {
+	if r.Off != nil && r.Off() {
+		return false
+	}
+	client, err := r.NewClient(ctx)
+	if err != nil {
+		return false
+	}
+	addresses, err := client.Standing(ctx)
+	if err != nil {
+		var serviceErr *ServiceError
+		// An older service has no such call: nothing to learn, ask again later.
+		if !errors.As(err, &serviceErr) && ctx.Err() == nil {
+			r.Logf("mail: standing addresses: %v", err)
+		}
+		return false
+	}
+	if len(addresses) == 0 {
+		return true
+	}
+	if err := r.init(); err != nil {
+		return false
+	}
+	for _, address := range addresses {
+		r.openStanding(ctx, address)
+	}
+	r.wakeFetcher()
+	return true
 }
 
 func normalizeAddress(address string) string {

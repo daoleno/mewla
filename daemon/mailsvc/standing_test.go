@@ -53,15 +53,77 @@ func TestStandingAddressesReachTheOperatorsComputers(t *testing.T) {
 	if err := stranger.Ack(ctx, ids); err != nil {
 		t.Fatal(err)
 	}
-	// Both computers of the operator's account can fetch it, until one acks.
+	// Every computer of the operator's account gets its own copy: another
+	// computer's ack (or a stranger's) never takes it from the rest.
 	if again, _ := server.Inbox(ctx, 0); len(again) != 3 {
 		t.Fatalf("stranger's ack removed standing mail: %d left", len(again))
 	}
 	if err := server.Ack(ctx, ids); err != nil {
 		t.Fatal(err)
 	}
+	if again, _ := server.Inbox(ctx, 0); len(again) != 0 {
+		t.Fatalf("acked standing mail still waits for the computer that acked it: %d", len(again))
+	}
+	if again, _ := laptop.Inbox(ctx, 0); len(again) != 3 {
+		t.Fatalf("the server's ack took the laptop's copy: %d left", len(again))
+	}
+	// A computer that signs in later still reads what is kept.
+	if late, _ := h.computer(operatorAccount, "op-new").Inbox(ctx, 0); len(late) != 3 {
+		t.Fatalf("a new computer of the account sees %d of 3", len(late))
+	}
+	if err := laptop.Ack(ctx, ids); err != nil {
+		t.Fatal(err)
+	}
 	if again, _ := laptop.Inbox(ctx, 0); len(again) != 0 {
 		t.Fatalf("acked standing mail still waits: %d", len(again))
+	}
+}
+
+func TestStandingRetentionIsLongerThanOrdinary(t *testing.T) {
+	h := newHarness(t, withOperator)
+	ctx := context.Background()
+	operator := h.computer(operatorAccount, "op-laptop")
+	box, err := operator.Create(ctx, "", 30*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []string{"postmaster@" + domain, box.Address} {
+		if err := h.send("a@sender.test", []string{to}, message(to, "n", "y")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A weekend with the computers off: ordinary mail is gone, standing mail waits.
+	h.now.Add(int64(72 * time.Hour / time.Millisecond))
+	h.service.Expire(ctx)
+	got, _ := operator.Inbox(ctx, 0)
+	if len(got) != 1 || got[0].Address != "postmaster@"+domain {
+		t.Fatalf("after 72 h: %+v", got)
+	}
+	h.now.Add(int64(26 * 24 * time.Hour / time.Millisecond))
+	h.service.Expire(ctx)
+	if got, _ := operator.Inbox(ctx, 0); len(got) != 1 {
+		t.Fatalf("after 29 days: %d", len(got))
+	}
+	h.now.Add(int64(2 * 24 * time.Hour / time.Millisecond))
+	h.service.Expire(ctx)
+	if got, _ := operator.Inbox(ctx, 0); len(got) != 0 {
+		t.Fatalf("standing mail outlived its 30 days: %d", len(got))
+	}
+}
+
+func TestStandingAddressesAreToldToTheOperatorsComputersOnly(t *testing.T) {
+	h := newHarness(t, withOperator)
+	ctx := context.Background()
+	got, err := h.computer(operatorAccount, "op-new").Standing(ctx)
+	if err != nil || len(got) != 2 || got[0] != "postmaster@"+domain || got[1] != "abuse@"+domain {
+		t.Fatalf("operator told %v, %v", got, err)
+	}
+	if got, err := h.computer("acct-9", "m9").Standing(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("stranger told %v, %v", got, err)
+	}
+	none := newHarness(t)
+	if got, err := none.computer(operatorAccount, "m").Standing(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("no operator set, told %v, %v", got, err)
 	}
 }
 
@@ -195,7 +257,7 @@ func TestStandingMailKeepsTheOrdinaryLimits(t *testing.T) {
 	}
 }
 
-func TestStandingMailCountsAgainstTheOperatorsStorage(t *testing.T) {
+func TestStandingMailHasItsOwnStorageBudget(t *testing.T) {
 	h := newHarness(t, withOperator, func(c *mailsvc.Config) { c.MaxPendingPerAccount = 600 })
 	to := "postmaster@" + domain
 	body := message(to, "n", strings.Repeat("x", 300))
@@ -206,15 +268,15 @@ func TestStandingMailCountsAgainstTheOperatorsStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := h.send("a@sender.test", []string{to}, body); !isSMTP(err, "451") {
-		t.Fatalf("over the account's storage: %v (want 451)", err)
+		t.Fatalf("over the standing mail's storage: %v (want 451)", err)
 	}
-	// The same budget holds the operator's ordinary mailboxes.
+	// A flood to postmaster@ never starves the operator's ordinary mailboxes.
 	box, err := h.computer(operatorAccount, "op-laptop").Create(context.Background(), "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.send("a@sender.test", []string{box.Address}, body); !isSMTP(err, "451") {
-		t.Fatalf("ordinary mailbox of a full account: %v (want 451)", err)
+	if err := h.send("a@sender.test", []string{box.Address}, body); err != nil {
+		t.Fatalf("ordinary mailbox while standing mail is full: %v", err)
 	}
 }
 

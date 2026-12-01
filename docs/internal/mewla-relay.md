@@ -1034,15 +1034,20 @@ addresses stay as tombstones so they are never given out again.
 of the GitHub `daoleno` account, which owns this service): a site operator who
 complains about a sign-up writes there, and RFC 5321 wants postmaster taken. They
 are not mailboxes (no row, nothing to release or extend, the other role names
-stay refused): mail to either, any case, is stored with the operator's account
-and no computer, under the ordinary size, daily and storage limits, and the first
-computer of that account to fetch gets it (until one acks, every computer of the
-account is handed it). The computer opens a local mailbox for the address when
-its mail arrives, so it shows in Agent Mail; the fetch loop only runs while a
-computer has an open mailbox, and unfetched mail goes after 24 hours, so keep an
-address open on the computer you read (`mewla mail keep ADDRESS --days 90`).
-A bare `RCPT TO:<Postmaster>` (no domain) is refused by the SMTP library. With no
-`-operator-account` all of these names are refused.
+stay refused): mail to either, any case, is stored once with the operator's
+account and no computer, under the ordinary size and daily limits (its unfetched
+bytes count apart from the account's ordinary mailboxes, against the same cap).
+Every computer of that account reads its own copy: an ack records that computer
+and deletes nothing, so a throwaway daemon or a stranger's ack never takes it
+from the rest, and a computer that signs in later still reads what is kept.
+Unfetched standing mail is kept 30 days (`-standing-retention`), ordinary mail
+24 hours. A computer with Agent Mail on learns the addresses from
+`GET /v1/standing` (at start, after a sign-in or turning Mail on, then every 6
+hours; nothing is asked while Mail is off or the computer is signed out), opens
+them as local mailboxes and keeps fetching with no other mailbox open, so the
+mail shows in Agent Mail. With no `-operator-account` all of these names are
+refused. A bare `RCPT TO:<Postmaster>` (no domain) is refused by the SMTP
+library.
 
 **First boot** (from a work copy of the config on the host, with the host's
 pinned Kamal; `.kamal/files/grant.pub` copied from

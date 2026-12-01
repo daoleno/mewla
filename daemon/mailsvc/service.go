@@ -45,6 +45,9 @@ const (
 	DefaultMaxPerMailboxDay       = 200
 	DefaultMaxPendingPerAccount   = 200 << 20
 	DefaultRetention              = 24 * time.Hour
+	// DefaultStandingRetention is how long mail to a standing address waits
+	// for the operator's computers (a weekend with them off loses nothing).
+	DefaultStandingRetention = 30 * 24 * time.Hour
 	// ForgetAfter is how long after a mailbox closes the service still knows
 	// whose it was; then only the bare address stays (never given out again).
 	ForgetAfter       = 30 * 24 * time.Hour
@@ -72,6 +75,8 @@ type Config struct {
 	MaxPendingPerAccount   int64
 	// Retention is how long a message no computer fetched is kept.
 	Retention time.Duration
+	// StandingRetention is how long mail to a standing address is kept.
+	StandingRetention time.Duration
 	// OperatorAccountID is the Mewla account that owns the service. Mail to
 	// the standing addresses (postmaster@, abuse@) goes to its computers, with
 	// the same limits as any mailbox. Empty: those addresses are refused.
@@ -119,6 +124,9 @@ func New(config Config) (*Service, error) {
 	}
 	if config.Retention <= 0 {
 		config.Retention = DefaultRetention
+	}
+	if config.StandingRetention <= 0 {
+		config.StandingRetention = DefaultStandingRetention
 	}
 	return &Service{
 		config: config,
@@ -198,6 +206,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/mailboxes", s.signed(s.handleList))
 	mux.HandleFunc("PUT /v1/mailboxes/{address}/expiry", s.signed(s.handleExpiry))
 	mux.HandleFunc("DELETE /v1/mailboxes/{address}", s.signed(s.handleRelease))
+	mux.HandleFunc("GET /v1/standing", s.signed(s.handleStanding))
 	mux.HandleFunc("POST /v1/inbox", s.signed(s.handleInbox))
 	mux.HandleFunc("POST /v1/inbox/ack", s.signed(s.handleAck))
 	return mux
@@ -332,6 +341,21 @@ func (s *Service) handleRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	s.config.Logf("mail: mailbox released machine=%s", shortID(callerOf(r).MachineID))
 	writeJSON(w, http.StatusOK, map[string]any{"released": address})
+}
+
+// StandingResponse answers GET /v1/standing.
+type StandingResponse struct {
+	Addresses []string `json:"addresses"`
+}
+
+// handleStanding tells a computer which standing addresses its account reads:
+// postmaster@ and abuse@ for the operator's, none for anyone else's.
+func (s *Service) handleStanding(w http.ResponseWriter, r *http.Request) {
+	addresses := s.standingFor(callerOf(r).AccountID)
+	if addresses == nil {
+		addresses = []string{}
+	}
+	writeJSON(w, http.StatusOK, StandingResponse{Addresses: addresses})
 }
 
 func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
@@ -469,7 +493,7 @@ func (s *Service) Accept(ctx context.Context, address string) (Recipient, error)
 		if s.config.OperatorAccountID == "" {
 			return Recipient{}, &Refusal{Reason: "no such mailbox"}
 		}
-		if refusal := s.roomFor(ctx, address, s.config.OperatorAccountID); refusal != nil {
+		if refusal := s.roomFor(ctx, address, s.config.OperatorAccountID, true); refusal != nil {
 			return Recipient{}, refusal
 		}
 		return Recipient{Address: address, AccountID: s.config.OperatorAccountID}, nil
@@ -484,15 +508,15 @@ func (s *Service) Accept(ctx context.Context, address string) (Recipient, error)
 	if !row.activeAt(s.now().UnixMilli()) {
 		return Recipient{}, &Refusal{Reason: "mailbox is closed"}
 	}
-	if refusal := s.roomFor(ctx, address, row.AccountID); refusal != nil {
+	if refusal := s.roomFor(ctx, address, row.AccountID, false); refusal != nil {
 		return Recipient{}, refusal
 	}
 	return Recipient{Address: address, AccountID: row.AccountID, MachineID: row.MachineID}, nil
 }
 
 // roomFor checks the limits every address shares: mail today for the address
-// and unfetched bytes for the account.
-func (s *Service) roomFor(ctx context.Context, address, accountID string) *Refusal {
+// and unfetched bytes for the account (its standing mail counted apart).
+func (s *Service) roomFor(ctx context.Context, address, accountID string, standing bool) *Refusal {
 	count, err := s.config.Store.dailyCount(ctx, address, dayOf(s.now()))
 	if err != nil {
 		return &Refusal{Temporary: true, Reason: "try again later"}
@@ -500,7 +524,7 @@ func (s *Service) roomFor(ctx context.Context, address, accountID string) *Refus
 	if count >= s.config.MaxPerMailboxDay {
 		return &Refusal{Temporary: true, Reason: "mailbox has had enough mail today"}
 	}
-	pending, err := s.config.Store.pendingBytesForAccount(ctx, accountID)
+	pending, err := s.config.Store.pendingBytesForAccount(ctx, accountID, standing)
 	if err != nil {
 		return &Refusal{Temporary: true, Reason: "try again later"}
 	}
@@ -567,7 +591,7 @@ func (s *Service) RunMaintenance(ctx context.Context) {
 // Expire runs one maintenance pass.
 func (s *Service) Expire(ctx context.Context) {
 	now := s.now()
-	n, err := s.config.Store.expire(ctx, now.Add(-s.config.Retention).UnixMilli(), dayOf(now)-2)
+	n, err := s.config.Store.expire(ctx, now.Add(-s.config.Retention).UnixMilli(), now.Add(-s.config.StandingRetention).UnixMilli(), dayOf(now)-2)
 	if err != nil {
 		s.config.Logf("mail: expire: %v", err)
 		return

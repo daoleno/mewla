@@ -52,6 +52,7 @@ func run(args []string) error {
 		maxMessage    int64
 		retention     time.Duration
 		operator      string
+		standingKeep  time.Duration
 	)
 	flags := flag.NewFlagSet("mewla-mail", flag.ContinueOnError)
 	flags.StringVar(&domain, "domain", "", "mail domain; addresses are <local>@<domain>")
@@ -67,6 +68,7 @@ func run(args []string) error {
 	flags.StringVar(&checkURL, "check", "", "check a health URL and exit")
 	flags.Int64Var(&maxMessage, "max-message-bytes", mailsvc.DefaultMaxMessageBytes, "largest message accepted")
 	flags.DurationVar(&retention, "retention", mailsvc.DefaultRetention, "how long a message no computer fetched is kept")
+	flags.DurationVar(&standingKeep, "standing-retention", mailsvc.DefaultStandingRetention, "how long mail to postmaster@ and abuse@ is kept for the operator's computers")
 	flags.StringVar(&operator, "operator-account", "", "Mewla account id of the service's operator: mail to postmaster@ and abuse@ goes to its computers (refused when empty)")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -102,6 +104,8 @@ func run(args []string) error {
 		GrantKeys:       keys,
 		MaxMessageBytes: maxMessage,
 		Retention:       retention,
+
+		StandingRetention: standingKeep,
 
 		OperatorAccountID: strings.TrimSpace(operator),
 	})

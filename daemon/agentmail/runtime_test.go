@@ -305,19 +305,24 @@ func TestCodesPreferTheLineThatNamesThem(t *testing.T) {
 	}
 }
 
-// The operator's computer shows mail to postmaster@ in Agent Mail like any
-// other mailbox, and it keeps fetching once that mail has arrived.
-func TestStandingAddressShowsAsAMailbox(t *testing.T) {
+// The operator's computer learns its standing addresses from the service, with
+// no mailbox ever opened, and fetches the mail to them by itself.
+func TestOperatorComputerFetchesStandingMailWithNoOtherMailbox(t *testing.T) {
 	r := newRigWith(t, func(c *mailsvc.Config) { c.OperatorAccountID = "acct-1" })
 	ctx := context.Background()
-	// A first mailbox starts the fetch loop, as on any computer that uses Mail.
-	if _, err := r.runtime.Create(ctx, "anything", "", 0); err != nil {
-		t.Fatal(err)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if boxes, _ := r.runtime.Mailboxes(ctx, false); len(boxes) == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the standing addresses were never opened")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	if err := smtp.SendMail(r.smtpAddr, nil, "owner@site.test", []string{"Postmaster@mail.test"}, []byte(signupMail)); err != nil {
 		t.Fatalf("send: %v", err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
 	for {
 		boxes, _ := r.runtime.Mailboxes(ctx, false)
 		for _, box := range boxes {
@@ -330,8 +335,26 @@ func TestStandingAddressShowsAsAMailbox(t *testing.T) {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("postmaster@ never showed as a mailbox with its mail: %+v", boxes)
+			t.Fatalf("postmaster@ mail never arrived: %+v", boxes)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// A computer of any other account, with no mailbox, opens nothing.
+func TestOtherComputerOpensNothingWithoutAMailbox(t *testing.T) {
+	r := newRigWith(t, func(c *mailsvc.Config) { c.OperatorAccountID = "someone-else" })
+	time.Sleep(500 * time.Millisecond)
+	if _, err := os.Stat(r.runtime.Dir); !os.IsNotExist(err) {
+		t.Fatalf("a non-operator computer opened a local store: %v", err)
+	}
+}
+
+// Mail turned off asks nothing, not even for the standing addresses.
+func TestMailOffAsksForNoStandingAddresses(t *testing.T) {
+	r := newRigWith(t, func(c *mailsvc.Config) { c.OperatorAccountID = "acct-1" }, func(rt *agentmail.Runtime) { rt.Off = func() bool { return true } })
+	time.Sleep(500 * time.Millisecond)
+	if _, err := os.Stat(r.runtime.Dir); !os.IsNotExist(err) {
+		t.Fatalf("Mail off opened a local store: %v", err)
 	}
 }
