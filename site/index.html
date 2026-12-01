@@ -27,12 +27,12 @@
 </head>
 <body>
 <!--
-  Every screen here is a screenshot of the Mewla app (Android, and the web app
-  for the browser) with made-up sample content. Two things in the Agent Mail
-  band are not made up: the address in its second screen is a real one on
-  mewlamail.com and the two mails in it are real (Onlora's sign-in mail, sent to
-  it); the Session in its first screen is sample content, drawn by the app from a
-  fixture (client/ui/fixture/MailSessionApp.tsx).
+  Every screen here is a screenshot of the Mewla app (Android, and the web app)
+  with made-up sample content. Work, Model Providers, Triggers and What's New
+  are drawn by the app from its fixtures (client/ui/fixture,
+  client/ui/whatsnew/testing); the Agent Mail Session too
+  (client/ui/fixture/MailSessionApp.tsx). The Screen picture is not made up: the
+  web app at phone size viewing a real agent's Chrome on a real computer.
   Agent logos: LobeHub Icons (MIT); other product marks: Simple Icons (CC0). The
   cat is Dango, Mewla's own art. See docs/third-party-assets.md.
 -->
@@ -86,35 +86,24 @@
   </div>
 </section>
 
-<section class="band" id="ask">
+<section class="band" id="team">
   <div class="wrap split">
     <div class="head">
-      <h2 class="display">One question.<br>Answer it anywhere.</h2>
-      <p>On the lock screen, in the tray or in the chat. Answer once and it's answered everywhere.</p>
+      <h2 class="display">Tell Brain the&nbsp;goal.</h2>
+      <p>It plans, runs agents side by side on your computer, and reviews their work.</p>
     </div>
-    <figure class="phone rise"><picture><source srcset="shots/ask-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/ask-light.webp" alt="A question in Brain's chat: the pricing copy promises a 14-day trial, billing is set to 7, which one ships, with three answers" width="720" height="1557" loading="lazy"></picture></figure>
-  </div>
-</section>
-
-<section class="band" id="glance">
-  <div class="wrap">
-    <div class="head">
-      <h2 class="display">Glance. Don't&nbsp;open.</h2>
-      <p>Widgets on your home screen, and a Live Activity on iPhone. A ring shows how far each Work has come.</p>
-    </div>
-    <div class="desk rise">
-      <picture class="w-run"><source srcset="shots/widget-running-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/widget-running-light.webp" alt="A home-screen widget: 3 running, each with its progress ring and time" width="720" height="336" loading="lazy"></picture>
-      <picture class="w-needs"><source srcset="shots/widget-needs-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/widget-needs-light.webp" alt="A home-screen widget: 1 needs you, with an Answer button" width="720" height="338" loading="lazy"></picture>
-      <picture class="w-small"><source srcset="shots/widget-small-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/widget-small-light.webp" alt="A small widget: the cat asleep, 1 queued" width="360" height="363" loading="lazy"></picture>
+    <div class="pair">
+      <figure class="phone rise"><picture><source srcset="shots/work-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/work-light.webp" alt="A Work, Docs refresh: 3 running since 10:24 PM, its goal, and three Workers on Claude Code, Codex and Cursor" width="720" height="1557" loading="lazy"></picture></figure>
+      <figure class="phone rise later"><picture><source srcset="shots/session-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/session-light.webp" alt="A Claude Code Session as a chat: a code block, the edited files and a push to approve" width="720" height="1557" loading="lazy"></picture></figure>
     </div>
   </div>
 </section>
 
-<section class="band" id="running">
+<section class="band" id="models">
   <div class="wrap split rev">
     <div class="head">
-      <h2 class="display">Everything running, two&nbsp;taps away.</h2>
-      <p>Each agent works in a real terminal on your computer. Read it as a chat, take the keyboard, or pick its model.</p>
+      <h2 class="display">Your agents. Your&nbsp;models.</h2>
+      <p>Run Claude Code and Codex on Kimi, GLM, MiniMax, your own gateway or a local model.</p>
       <ul class="agents" aria-label="Agents Mewla runs">
         <li><svg class="ag"><use href="#a-claude"/></svg>Claude Code</li>
         <li><svg class="ag"><use href="#a-codex"/></svg>Codex</li>
@@ -125,56 +114,60 @@
         <li><svg class="ag"><use href="#a-antigravity"/></svg>Antigravity</li>
       </ul>
     </div>
-    <div class="pair">
-      <figure class="phone rise"><picture><source srcset="shots/tray-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/tray-light.webp" alt="The tray: 3 need you, 11 running" width="720" height="1557" loading="lazy"></picture></figure>
-      <figure class="phone rise later"><picture><source srcset="shots/session-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/session-light.webp" alt="A Claude Code Session as a chat: a code block, the edited files and a push to approve" width="720" height="1557" loading="lazy"></picture></figure>
+    <figure class="phone rise"><picture><source srcset="shots/providers-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/providers-light.webp" alt="Model Providers: Codex and Claude Code each on a team gateway; four Providers, one a local GLM" width="720" height="1557" loading="lazy"></picture></figure>
+  </div>
+</section>
+
+<section class="band" id="away">
+  <div class="wrap">
+    <div class="head">
+      <h2 class="display">It keeps going while you're&nbsp;away.</h2>
+      <p>Book Work for later, or have Brain watch a build, a page or a feed.</p>
+    </div>
+    <div class="stack">
+      <figure class="sheet rise"><picture><source srcset="shots/calendar-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/calendar-light.webp" alt="Calendar: reminders and scheduled Work for today, tomorrow and later" width="720" height="771" loading="lazy"></picture></figure>
+      <figure class="phone rise later"><picture><source srcset="shots/triggers-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/triggers-light.webp" alt="Triggers: 18 watching, one needs you because its check keeps failing" width="720" height="1557" loading="lazy"></picture></figure>
     </div>
   </div>
 </section>
 
-<section class="band" id="pages">
+<section class="band" id="asks">
   <div class="wrap split">
     <div class="head">
-      <h2 class="display">Reports open as&nbsp;pages.</h2>
-      <p>An agent writes an HTML report. Tap it in the chat: charts, tables and all.</p>
+      <h2 class="display">It calls you only when it&nbsp;matters.</h2>
+      <p>A question or an approval. Answer once, on the lock screen or in Chat.</p>
     </div>
-    <figure class="phone rise"><picture><source srcset="shots/page-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/page-light.webp" alt="An agent's HTML report open as a page in Mewla: a chart drawn in full" width="720" height="1557" loading="lazy"></picture></figure>
+    <figure class="phone rise"><picture><source srcset="shots/ask-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/ask-light.webp" alt="A question in Brain's chat: the pricing copy promises a 14-day trial, billing is set to 7, which one ships, with three answers" width="720" height="1557" loading="lazy"></picture></figure>
+  </div>
+</section>
+
+<section class="band" id="glance">
+  <div class="wrap">
+    <div class="head">
+      <h2 class="display">Glance. Step in with two&nbsp;taps.</h2>
+      <p>Widgets show what's running and what needs you. Tap in to answer, or take the keyboard.</p>
+    </div>
+    <div class="glance">
+      <div class="desk rise">
+      <picture class="w-run"><source srcset="shots/widget-running-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/widget-running-light.webp" alt="A home-screen widget: 3 running, each with its progress ring and time" width="720" height="336" loading="lazy"></picture>
+      <picture class="w-needs"><source srcset="shots/widget-needs-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/widget-needs-light.webp" alt="A home-screen widget: 1 needs you, with an Answer button" width="720" height="338" loading="lazy"></picture>
+      <picture class="w-small"><source srcset="shots/widget-small-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/widget-small-light.webp" alt="A small widget: the cat asleep, 1 queued" width="360" height="363" loading="lazy"></picture>
+    </div>
+    </div>
   </div>
 </section>
 
 <section class="band" id="hands">
-  <div class="wrap split">
-    <div class="head">
-      <h2 class="display">Hands on your computers.</h2>
-      <p>Agents use the apps on your Mac, Windows PC or Linux box, and your Android phone. Watch, or take over.</p>
-      <ul class="links">
-        <li><a href="docs/screen/">Screen<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li>
-        <li><a href="docs/your-browser/">Chrome<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li>
-        <li><a href="docs/phone/">Phone use<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li>
-        <li><a href="docs/computers/">Other computers<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li>
-      </ul>
-    </div>
-    <figure class="phone rise"><picture><source srcset="shots/computer-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/computer-light.webp" alt="The computer page: workbench in use, studio online, laptop offline, then Screen and Extensions" width="720" height="1557" loading="lazy"></picture></figure>
-  </div>
-</section>
-
-<section class="band" id="share">
-  <div class="wrap split">
-    <div class="head">
-      <h2 class="display">Share it to&nbsp;Mewla.</h2>
-      <p>Tap + for a photo, the camera or a file, or share one from any Android app. It lands in Brain's chat, ready to send.</p>
-    </div>
-    <figure class="sheet rise"><picture><source srcset="shots/share-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/share-light.webp" alt="Brain's chat with a picture and a PDF shared from another app, each ready to send" width="720" height="253" loading="lazy"></picture></figure>
-  </div>
-</section>
-
-<section class="band" id="later">
   <div class="wrap split rev">
     <div class="head">
-      <h2 class="display">Booked. It runs by&nbsp;itself.</h2>
-      <p>Tell Brain when. At that time it starts the Work and brings you the result.</p>
+      <h2 class="display">Hands on every computer.</h2>
+      <p>Apps and browsers on all your computers and your Android phone. Watch from your phone, or take over.</p>
+      <ul class="links"><li><a href="docs/screen/">Screen<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li><li><a href="docs/your-browser/">Chrome<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li><li><a href="docs/phone/">Phone use<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li><li><a href="docs/computers/">Other computers<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li></ul>
     </div>
-    <figure class="sheet rise"><picture><source srcset="shots/calendar-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/calendar-light.webp" alt="Calendar: reminders and scheduled Work for today, tomorrow and later" width="720" height="771" loading="lazy"></picture></figure>
+    <div class="pair">
+      <figure class="phone rise"><picture><source srcset="shots/screen-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/screen-light.webp" alt="Screen on a phone: an agent's Chrome on the computer, live, with Take over" width="720" height="1557" loading="lazy"></picture></figure>
+      <figure class="phone rise later"><picture><source srcset="shots/computer-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/computer-light.webp" alt="The computer page: workbench in use, studio online, laptop offline, then Screen and Extensions" width="720" height="1557" loading="lazy"></picture></figure>
+    </div>
   </div>
 </section>
 
@@ -182,51 +175,35 @@
   <div class="wrap split">
     <div class="head">
       <h2 class="display">Your tools. Changes only with your&nbsp;yes.</h2>
-      <p>Brain reads GitHub, Linear, Notion, Slack and any MCP or OpenAPI service. It changes them only where you allow it.</p>
+      <p>Brain uses GitHub, Linear, Notion, Slack or any MCP, and changes them only where you allow.</p>
     </div>
     <figure class="phone rise"><picture><source srcset="shots/extensions-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/extensions-light.webp" alt="Extensions: Linear, GitHub and Notion connected; Slack, Cloudflare and an MCP server available" width="720" height="1557" loading="lazy"></picture></figure>
   </div>
 </section>
 
-<section class="band" id="mail">
-  <div class="wrap split rev">
+<section class="band" id="more">
+  <div class="wrap">
     <div class="head">
-      <p class="eyebrow with-mark"><svg class="ag sm" aria-hidden="true"><use href="#lg-agentmail"/></svg>Agent Mail</p>
-      <h2 class="display">An inbox of their&nbsp;own.</h2>
-      <p>Sign-in links and codes go to the agent, not to you.</p>
-      <ul class="links">
-        <li><a href="docs/extensions/#agent-mail">Agent Mail docs<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li>
-      </ul>
+      <h2 class="display">And the small&nbsp;things.</h2>
     </div>
-    <div class="pair">
-      <figure class="phone rise"><picture><source srcset="shots/mail-session-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/mail-session-light.webp" alt="A Worker's Session: it took an address of its own for Onlora, waited for the mail and reports it is in" width="720" height="1557" loading="lazy"></picture></figure>
-      <figure class="phone rise later"><picture><source srcset="shots/mail-address-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/mail-address-light.webp" alt="The address open: two sign-in mails from Onlora in Received" width="720" height="1557" loading="lazy"></picture></figure>
-    </div>
+    <ul class="tiles">
+      <li class="tile rise"><div class="tile-t"><h3>Reports open as pages</h3><p>Charts and tables, a tap away in Chat.</p></div><div class="tile-pic"><picture><source srcset="shots/page-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/page-light.webp" alt="An agent's HTML report open as a page in Mewla: a chart drawn in full" width="720" height="1557" loading="lazy"></picture></div></li>
+      <li class="tile rise"><div class="tile-t"><h3>Share it to Mewla</h3><p>A photo, file or link from any app.</p></div><div class="tile-pic mid"><picture><source srcset="shots/share-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/share-light.webp" alt="Brain's chat with a picture and a PDF shared from another app, each ready to send" width="720" height="253" loading="lazy"></picture></div></li>
+      <li class="tile rise"><div class="tile-t"><h3>An inbox of their own</h3><p>Agents get their own address for sign-in codes.</p></div><div class="tile-pic"><picture><source srcset="shots/mail-session-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/mail-session-light.webp" alt="A Worker's Session: it took an address of its own for Onlora, waited for the mail and reports it is in" width="720" height="1557" loading="lazy"></picture></div></li>
+      <li class="tile rise"><div class="tile-t"><h3>Every update, told</h3><p>What changed shows in Chat after each update.</p></div><div class="tile-pic"><picture><source srcset="shots/whatsnew-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/whatsnew-light.webp" alt="What's New after an update: the fixes in this version" width="720" height="820" loading="lazy"></picture></div></li>
+    </ul>
   </div>
 </section>
 
-<section class="band" id="mac">
+<section class="band" id="everywhere">
   <div class="wrap">
     <div class="head">
-      <h2 class="display">Now on your&nbsp;Mac.</h2>
-      <p>With a native terminal: your input method at the cursor, ⌘C, ⌘V and right&#8209;click.</p>
-      <ul class="links">
-        <li><a href="https://github.com/daoleno/mewla/releases/latest/download/Mewla-macos-arm64.dmg">Download for Mac<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li>
-        <li><a href="docs/mac-app/">Mewla for Mac<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li>
-      </ul>
-    </div>
-    <figure class="mac-desk rise"><picture><source srcset="shots/mac-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/mac-light.webp" alt="Brain’s first window on a Mac, ready for a message" width="1440" height="1120" loading="lazy"></picture></figure>
-  </div>
-</section>
-
-<section class="band" id="wide">
-  <div class="wrap">
-    <div class="head">
-      <h2 class="display">Phone, foldable, browser. One&nbsp;app.</h2>
-      <p>Open it wide and what's running stays on the left.</p>
+      <h2 class="display">Phone, Mac, browser. One&nbsp;app.</h2>
+      <p>iPhone, Android and foldables, Mewla for Mac, and any browser.</p>
+      <ul class="links"><li><a href="https://github.com/daoleno/mewla/releases/latest/download/Mewla-macos-arm64.dmg">Download for Mac<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li><li><a href="docs/mac-app/">Mewla for Mac<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li><li><a href="docs/connect-and-pair/#in-a-browser">In a browser<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li></ul>
     </div>
     <div class="wide-shots">
-      <figure class="browser rise"><span class="chrome" aria-hidden="true"><i></i><i></i><i></i></span><picture><source srcset="shots/browser-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/browser-light.webp" alt="Mewla in a browser: what's running and what needs you on the left, Brain's chat on the right" width="1600" height="1000" loading="lazy"></picture></figure>
+      <figure class="mac-desk rise"><picture><source srcset="shots/mac-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/mac-light.webp" alt="Brain’s first window on a Mac, ready for a message" width="1440" height="1120" loading="lazy"></picture></figure>
       <figure class="fold rise later"><picture><source srcset="shots/fold-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/fold-light.webp" alt="Mewla on an open Android foldable, in two panes" width="1400" height="1126" loading="lazy"></picture></figure>
     </div>
   </div>
