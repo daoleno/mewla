@@ -201,7 +201,7 @@ func TestPathRigComputer(t *testing.T) {
 			// PATHRIG_WAIT_PERMISSIONS=1: the TURN client waits for each permission (before 12-01).
 			waitPermissions: os.Getenv("PATHRIG_WAIT_PERMISSIONS") == "1",
 			Stats: func(st Stats) {
-				fmt.Printf("RIG %s stats pair=%s video=%d kbps=%d rtt=%.0fms ice_wait=%.0fms\n", since(), strings.ReplaceAll(st.Pair, " ", ","), st.Video, st.Kbps, st.RTTMs, st.ICEWaitMs)
+				fmt.Printf("RIG %s stats pair=%s video=%d keys=%d kbps=%d rtt=%.0fms ice_wait=%.0fms\n", since(), strings.ReplaceAll(st.Pair, " ", ","), st.Video, st.Keys, st.Kbps, st.RTTMs, st.ICEWaitMs)
 			},
 			// The page stamps a key event every 100 ms (its key: the time it was
 			// sent, ms mod 2^31; the namespaces share a clock): how late a tap
