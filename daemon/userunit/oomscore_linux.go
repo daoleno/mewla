@@ -40,8 +40,9 @@ func LowerOwnOOMScore() (int, error) {
 }
 
 // RaiseChildrenOOMScore puts every process in this process's own cgroup,
-// except itself and its ancestors (a dev runner whose death would take it
-// down), at least childOOMScoreRaise above this process's oom_score_adj. It
+// except itself, its ancestors (a dev runner whose death would take it down)
+// and those running its own executable (the session host), at least
+// childOOMScoreRaise above this process's oom_score_adj. It
 // returns how many it raised. A process that exits meanwhile is skipped.
 func RaiseChildrenOOMScore() (int, error) {
 	own, err := readOOMScore("self")
@@ -70,11 +71,19 @@ func RaiseChildrenOOMScore() (int, error) {
 	for pid := os.Getppid(); pid > 1 && !keep[pid]; pid = parentPID(pid) {
 		keep[pid] = true
 	}
+	// The daemon's own program in another role (the session host, whose end
+	// would end every Session; its helpers) stays as safe as the daemon.
+	self, _ := os.Readlink("/proc/self/exe")
 	var pids []int
 	for _, field := range strings.Fields(string(procs)) {
-		if pid, err := strconv.Atoi(field); err == nil && !keep[pid] {
-			pids = append(pids, pid)
+		pid, err := strconv.Atoi(field)
+		if err != nil || keep[pid] {
+			continue
 		}
+		if exe, err := os.Readlink("/proc/" + field + "/exe"); err == nil && self != "" && exe == self {
+			continue
+		}
+		pids = append(pids, pid)
 	}
 	return raiseOOMScores(pids, target), nil
 }
