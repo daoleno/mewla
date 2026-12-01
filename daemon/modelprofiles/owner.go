@@ -1671,7 +1671,7 @@ func TeardownSession(
 			case live == SessionLivenessUnknown:
 				err = joinErrors(err, ErrSessionLivenessUnknown)
 			case live == SessionLivenessPresent:
-				err = joinErrors(err, ErrSessionStillLive)
+				err = joinErrors(err, fmt.Errorf("Session %s: %w; its model route is kept", sessionID, ErrSessionStillLive))
 				// Absent: still do not release — kill/resource cleanup incomplete.
 			}
 		}
@@ -1755,7 +1755,7 @@ func CleanupFailedLaunch(
 				case live == SessionLivenessUnknown:
 					err = joinErrors(err, ErrSessionLivenessUnknown)
 				case live == SessionLivenessPresent:
-					err = joinErrors(err, ErrSessionStillLive)
+					err = joinErrors(err, fmt.Errorf("Session %s: %w; its model route is kept", workerID, ErrSessionStillLive))
 				}
 			}
 			return LaunchCleanupResult{

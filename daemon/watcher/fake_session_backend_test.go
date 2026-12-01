@@ -22,7 +22,10 @@ const (
 // with what a backend reports: present or absent, owned or not, readable or
 // not. It runs nothing; kills and keys are recorded.
 type fakeSessionBackend struct {
-	mu       sync.Mutex
+	mu sync.Mutex
+	// exited holds the exit status of a Session whose program has ended
+	// (its pane kept by the host); captureState reports it dead.
+	exited   map[string]int
 	states   map[string]fakeSessionState
 	panes    []sessionPane
 	listErr  error
@@ -130,6 +133,12 @@ func (b *fakeSessionBackend) currentPath(id string) (string, error) {
 func (b *fakeSessionBackend) delegatedResource(string) (bool, string) { return false, "" }
 
 func (b *fakeSessionBackend) captureState(id string) (string, bool, int) {
+	b.mu.Lock()
+	status, exited := b.exited[id]
+	b.mu.Unlock()
+	if exited {
+		return "", false, status
+	}
 	return "", b.state(id) == fakeOwned, -1
 }
 

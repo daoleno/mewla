@@ -2478,7 +2478,7 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 		s.reclaimLastErr = err.Error()
 		s.reclaimMu.Unlock()
 		if !repeat {
-			log.Printf("brain completed Session cleanup: %v", err)
+			log.Printf("brain completed Session cleanup: %s", strings.ReplaceAll(err.Error(), "\n", "; "))
 		}
 	}
 	_, _ = s.ReconcileHostLane()

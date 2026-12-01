@@ -132,6 +132,29 @@ func TestCompletedCleanupOfAnUnreportedTurnWaitsForIdle(t *testing.T) {
 	}
 }
 
+// 12-01: a Worker's agent exited while the machine was out of memory and
+// Brain closed its Work. Its program is gone (the host recorded the exit), so
+// the Session is torn down on the first pass after the restart instead of
+// waiting for a rest its dead screen can never show, or failing startup
+// reconciliation on its unprovable identity every 10 s.
+func TestCompletedCleanupOfASessionWhoseProgramExitedSettlesAtOnce(t *testing.T) {
+	w := New(0)
+	backend := useFakeSessionBackend(w, newFakeSessionBackend())
+	backend.set("%1", fakeOwned)
+	backend.exited = map[string]int{"%1": 0}
+	w.SetTurnLedger(&fakeTurnLedger{turns: map[string]TurnSnapshot{
+		"%1": {SessionID: "%1", TurnID: "turn", Status: TurnUnknown, SignalProtocol: true, ProcessIdentity: "recorded", PaneGeneration: "pane-1"},
+	}})
+	w.SetPollSources(PollSources{PaneGeneration: func(string) string { return "" }})
+	w.targetProcessResolver = func(string) (targetProcessIdentity, bool) { return targetProcessIdentity{}, false }
+	if err := w.KillCompletedSession("%1", "turn"); err != nil {
+		t.Fatalf("an exited Session did not settle: %v", err)
+	}
+	if kills := backend.kills(); len(kills) != 1 {
+		t.Fatalf("kills = %v", kills)
+	}
+}
+
 // An open Work's Session is closed only once it rests, even when its turn
 // reported done: a Worker that went on after its report is never cut off.
 func TestRestingCleanupWaitsEvenForAReportedTurn(t *testing.T) {

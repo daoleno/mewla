@@ -4112,7 +4112,8 @@ func (s *Server) runBrainSessionReconcile(ctx context.Context) {
 					// ownership probes) forever, so report it once and stop.
 					log.Printf("brain signal-system startup reconciliation finished; left alone: %v", err)
 				case err != nil:
-					log.Printf("brain signal-system startup reconciliation failed: %v", err)
+					// Joined errors print one per line; the log keeps one line each.
+					log.Printf("brain signal-system startup reconciliation failed: %s", strings.ReplaceAll(err.Error(), "\n", "; "))
 				case done:
 					log.Printf("brain signal-system startup reconciliation complete")
 				}

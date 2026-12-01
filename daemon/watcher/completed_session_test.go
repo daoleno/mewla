@@ -193,8 +193,14 @@ func TestBDD_019_PresentOwnedCleanupRequiresProvenIdentity(t *testing.T) {
 		wantKill        bool
 		wantUnavailable bool
 		wantChanged     bool
+		// exited: the program ended with status 0 (the pane is kept).
+		exited bool
 	}{
 		{name: "unknown-process", known: false, pane: "", wantUnavailable: true},
+		// 12-01: the Worker's agent exited while the machine ran out of
+		// memory; its dead pane can hold no other process, so it settles
+		// instead of failing startup reconciliation on every restart.
+		{name: "unknown-process-exited", known: false, pane: "", wantKill: true, exited: true},
 		{name: "unknown-mismatched-pane", known: false, pane: "other-pane", wantUnavailable: true},
 		{name: "dead-pane-matching-generation", known: false, pane: "pane-1", wantKill: true},
 		{name: "known-mismatch", known: true, current: targetProcessIdentity{Command: "other", ProcessID: 9, ProcessStart: 9}, pane: "pane-1", wantChanged: true},
@@ -212,6 +218,9 @@ func TestBDD_019_PresentOwnedCleanupRequiresProvenIdentity(t *testing.T) {
 			w := New(0)
 			backend := useFakeSessionBackend(w, newFakeSessionBackend())
 			backend.set("%1", fakeOwned)
+			if tc.exited {
+				backend.exited = map[string]int{"%1": 0}
+			}
 			w.resources = manager
 			w.SetTurnLedger(ledger)
 			w.targetProcessResolver = func(string) (targetProcessIdentity, bool) {

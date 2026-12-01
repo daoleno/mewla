@@ -34,6 +34,10 @@ type sessionRest struct {
 	// reason says what keeps a Session that is not idle.
 	reason  string
 	content string
+	// ended: the Session's program has exited (the session host recorded
+	// its status) and nothing starts it again. Nothing can run in it: it is
+	// at rest at once.
+	ended bool
 }
 
 // SessionIdleAtPrompt reports whether a Worker Session has nothing running
@@ -47,6 +51,9 @@ func (w *Watcher) SessionIdleAtPrompt(sessionID string) bool {
 
 func (w *Watcher) lookAtRest(sessionID string) sessionRest {
 	sessionID = strings.TrimSpace(sessionID)
+	if _, alive, status := w.sessions().captureState(sessionID); !alive && status >= 0 && !w.agentRelaunch().holds(sessionID, "") {
+		return sessionRest{idle: true, ended: true}
+	}
 	worker := w.GetWorker(sessionID)
 	if worker == nil {
 		return sessionRest{reason: "the Session is not listed"}
@@ -138,6 +145,10 @@ func (t *idleTracker) observe(sessionID string, rest sessionRest, now time.Time)
 	if !rest.idle {
 		delete(t.seen, sessionID)
 		return false
+	}
+	if rest.ended {
+		delete(t.seen, sessionID)
+		return true
 	}
 	if !rest.settledAt.IsZero() {
 		delete(t.seen, sessionID)

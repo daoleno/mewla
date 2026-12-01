@@ -4922,6 +4922,14 @@ func (w *Watcher) guardCompletedOwnedIdentity(sessionID string, turn TurnSnapsho
 	if turn.PaneGeneration != "" && paneGeneration != "" && paneGeneration == turn.PaneGeneration {
 		return nil
 	}
+	// Its program has exited (the session host recorded how) and nothing is
+	// starting it again: no process can have taken its place, so there is
+	// nothing to protect and the Session settles. Refusing it kept every
+	// restart's startup reconciliation failing on a Worker that died with
+	// the machine (12-01) until someone closed it by hand.
+	if _, alive, status := w.sessions().captureState(sessionID); !alive && status >= 0 && !w.agentRelaunch().holds(sessionID, "") {
+		return nil
+	}
 	return fmt.Errorf("%w: completed Session %s identity is unproven", ErrOwnershipProbeUnavailable, sessionID)
 }
 
