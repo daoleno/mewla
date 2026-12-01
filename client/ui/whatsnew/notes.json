@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.42",
+      "date": "2026-12-01",
+      "highlights": [],
+      "fixes": [
+        "Screen from far away stays smooth: the picture no longer outruns a slow connection."
+      ]
+    },
+    {
       "version": "0.4.41",
       "date": "2026-12-01",
       "highlights": [],
