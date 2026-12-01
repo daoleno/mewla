@@ -6,12 +6,29 @@ name: Mac Screen on a real Mac
 # the phone-shaped desktop and its capture (phonedisplay_proof_darwin_test.go), a view turned from portrait to
 # landscape and back laying the Mac out again in the same view, a view whose layout helper dies falling back to the
 # screen as it is and closing in time, and windows (one with a Save sheet) put back as they were
-# (shapedview_darwin_test.go). Not part of the per-push gate: on demand, and when daemon/screen changes.
+# (shapedview_darwin_test.go).
+#
+# Never on a push to main: a hosted runner's display is a test fixture that can hiccup, and main's runs are the ones
+# that page. It runs on demand (count repeats each test, to measure a rate), on a pull request that touches
+# daemon/screen, and on a push to a mac-screen/ branch (where a change to these tests is tried first).
 
 on:
   workflow_dispatch:
+    inputs:
+      count:
+        description: "How many times to run each test (go test -count)"
+        type: number
+        default: 1
+      run:
+        description: "Which tests (go test -run)"
+        type: string
+        default: "PhoneView|PhoneDisplayLaysTheMacOutAndPutsItBack"
+  pull_request:
+    paths:
+      - "daemon/screen/**"
+      - ".github/workflows/macos-screen.yml"
   push:
-    branches: [main, "mac-screen/**"]
+    branches: ["mac-screen/**"]
     paths:
       - "daemon/screen/**"
       - ".github/workflows/macos-screen.yml"
@@ -27,7 +44,7 @@ jobs:
   phone-views:
     name: Phone views of a Mac
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -40,4 +57,15 @@ jobs:
         working-directory: daemon
         env:
           MEWLA_PHONE_DISPLAY: "1"
-        run: go test ./screen -run 'PhoneView|PhoneDisplayLaysTheMacOutAndPutsItBack' -count=1 -v -timeout 20m
+          RUN: ${{ inputs.run || 'PhoneView|PhoneDisplayLaysTheMacOutAndPutsItBack' }}
+          COUNT: ${{ inputs.count || 1 }}
+        run: |
+          go test ./screen -run "$RUN" -count="$COUNT" -v -timeout 30m 2>&1 | tee "$RUNNER_TEMP/test.log"
+          status=${PIPESTATUS[0]}
+          {
+            echo "### Phone views of a Mac (count $COUNT)"
+            echo '```'
+            grep -E '^\s*--- (PASS|FAIL)' "$RUNNER_TEMP/test.log" | sed 's/ (.*//' | sort | uniq -c
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
