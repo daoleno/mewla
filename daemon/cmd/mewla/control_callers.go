@@ -35,6 +35,17 @@ func refuseManagedCaller(req control.Request) *control.Response {
 		return refuse("Pairing a device")
 	case "device_revoke":
 		return refuse("Removing a device")
+	case "enrollment_decide":
+		// An approved device key opens every app route, consent included (re-review N2).
+		return refuse("Approving or turning down a device")
+	case "agents":
+		if req.AgentsRequest == nil {
+			return nil
+		}
+		switch action := strings.TrimSpace(req.AgentsRequest.Action); action {
+		case "connect", "approve", "deny", "revoke":
+			return refuse("mewla agents mcp " + action)
+		}
 	case "computers":
 		if req.ComputersRequest == nil {
 			return nil
