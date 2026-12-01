@@ -83,10 +83,10 @@ func explain(outage Outage, pid int, kernel, unit []byte) Outage {
 		outage.Cause = "out of memory: the kernel killed " + strings.Join(inUnit, ", ") + " in Mewla's systemd unit " + outage.Unit + ", and systemd stopped the whole unit"
 	case result == "oom-kill":
 		outage.Cause = "out of memory: the kernel killed a process in Mewla's systemd unit " + outage.Unit + ", and systemd stopped the whole unit"
-	case killed != "":
-		outage.Cause = "the computer ran out of memory then (the kernel killed " + killed + ")"
 	case result != "" && result != "success":
 		outage.Cause = "its systemd unit " + outage.Unit + " ended with result " + result
+	case killed != "":
+		outage.Cause = "the computer ran out of memory then (the kernel killed " + killed + ")"
 	}
 	return outage
 }

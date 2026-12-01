@@ -54,6 +54,9 @@ func (s *ResourceSampler) samplePlatform(now time.Time) MachineResourceSnapshot 
 	}
 	if raw, err := os.ReadFile("/proc/meminfo"); err == nil {
 		m := parseMemoryInfo(string(raw))
+		if cgroup, err := os.ReadFile("/proc/self/cgroup"); err == nil {
+			m = cgroupMemoryView(string(cgroup), m)
+		}
 		snap.Memory = &m
 	} else {
 		snap.Unavailable = append(snap.Unavailable, "memory")
