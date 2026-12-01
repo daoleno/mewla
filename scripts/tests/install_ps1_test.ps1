@@ -53,6 +53,48 @@ function Check([string]$Name, [bool]$Ok, [string]$Detail) {
   if ($Ok) { Write-Host "ok   $Name" } else { Write-Host "FAIL $Name`n$Detail"; $script:failures++ }
 }
 
+# A program that holds a file the way an antivirus scan does (open, no
+# delete sharing, so it cannot be renamed): `hold <path> <seconds>` writes
+# <path>.held once it holds it. As a release's mewla.exe, its --help leaves
+# such a hold on itself, so the install's last rename cannot happen.
+$holderSource = @'
+using System; using System.Diagnostics; using System.IO; using System.Threading;
+public static class Holder {
+  public static int Main(string[] args) {
+    if (args.Length == 3 && args[0] == "hold") {
+      using (var f = new FileStream(args[1], FileMode.Open, FileAccess.Read, FileShare.Read)) {
+        File.WriteAllText(args[1] + ".held", "");
+        Thread.Sleep(int.Parse(args[2]) * 1000);
+      }
+      return 0;
+    }
+    if (args.Length == 1 && args[0] == "--help") {
+      string self = Process.GetCurrentProcess().MainModule.FileName;
+      var start = new ProcessStartInfo(self, "hold \"" + self + "\" 120");
+      start.UseShellExecute = true; start.WindowStyle = ProcessWindowStyle.Hidden;
+      Process.Start(start);
+      for (int i = 0; i < 200 && !File.Exists(self + ".held"); i++) Thread.Sleep(50);
+    }
+    return 0;
+  }
+}
+'@
+$holder = Join-Path $root 'holder.exe'
+Add-Type -TypeDefinition $holderSource -OutputAssembly $holder -OutputType ConsoleApplication
+function Hold([string]$Path, [int]$Seconds) {
+  Remove-Item -LiteralPath "$Path.held" -ErrorAction SilentlyContinue
+  $p = Start-Process -FilePath $holder -ArgumentList 'hold', "`"$Path`"", $Seconds -PassThru -WindowStyle Hidden
+  for ($i = 0; $i -lt 200 -and -not (Test-Path -LiteralPath "$Path.held"); $i++) { Start-Sleep -Milliseconds 50 }
+  return $p
+}
+function Same([string]$A, [string]$B) { (Test-Path -LiteralPath $A) -and (Get-FileHash -LiteralPath $A).Hash -eq (Get-FileHash -LiteralPath $B).Hash }
+function Runs([string]$Exe) {
+  if (-not (Test-Path -LiteralPath $Exe)) { return $false }
+  $null = & $Exe version 2>&1
+  return $LASTEXITCODE -eq 0
+}
+function Asides([string]$Dir) { @(Get-ChildItem -LiteralPath $Dir -Filter 'mewla.exe.old-*').Count }
+
 try {
   $good = @{ 'LICENSE' = 'l'; 'NOTICE' = 'n'; 'TRADEMARKS.md' = 't'; 'mewla.exe' = $Binary }
   $dir = Stage 'good' $good $null
@@ -98,6 +140,57 @@ try {
   $userPath = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
   Check 'PATH entry is not duplicated' (@(@($userPath -split ';') | Where-Object { $_ -ieq $installDir }).Count -eq 1) $userPath
 
+  # A newer release: the same program with bytes appended, so which one is in
+  # place shows in its hash.
+  $newer = Join-Path $root 'newer.exe'
+  Copy-Item $Binary $newer
+  [IO.File]::AppendAllText($newer, 'newer build')
+  $next = Stage 'next' @{ 'LICENSE' = 'l'; 'NOTICE' = 'n'; 'TRADEMARKS.md' = 't'; 'mewla.exe' = $newer } $null
+
+  # Over a mewla.exe that just ran (the person ran it a moment ago).
+  $null = & $exe version 2>&1
+  $r = Install @{ MEWLA_INSTALL_FROM = $next; MEWLA_INSTALL_DIR = $installDir }
+  Check 'reinstalls over a mewla.exe that just ran' ($r.Code -eq 0 -and (Same $exe $newer) -and (Runs $exe)) $r.Output
+
+  # While Mewla itself runs from the installed mewla.exe (an install folder and
+  # a state root of its own).
+  $daemonDir = Join-Path $root 'daemon'
+  $r = Install @{ MEWLA_INSTALL_FROM = $dir; MEWLA_INSTALL_DIR = $daemonDir }
+  $daemonExe = Join-Path $daemonDir 'mewla.exe'
+  $daemonRoot = Join-Path $root 'daemon-root'
+  [Environment]::SetEnvironmentVariable('MEWLA_STATE_ROOT', $daemonRoot, 'Process')
+  [Environment]::SetEnvironmentVariable('MEWLA_NO_AUTOUPDATE', '1', 'Process')
+  $daemon = Start-Process -FilePath $daemonExe -ArgumentList 'serve', '-state-dir', "`"$daemonRoot\state`"", '-addr', '127.0.0.1:19876', '-loopback-only' -PassThru -WindowStyle Hidden
+  [Environment]::SetEnvironmentVariable('MEWLA_STATE_ROOT', $null, 'Process')
+  [Environment]::SetEnvironmentVariable('MEWLA_NO_AUTOUPDATE', $null, 'Process')
+  $up = $false
+  for ($i = 0; $i -lt 120 -and -not $up -and -not $daemon.HasExited; $i++) {
+    try { Invoke-RestMethod -Uri 'http://127.0.0.1:19876/health' -TimeoutSec 2 | Out-Null; $up = $true } catch { Start-Sleep -Milliseconds 500 }
+  }
+  $r = Install @{ MEWLA_INSTALL_FROM = $next; MEWLA_INSTALL_DIR = $daemonDir }
+  Check 'reinstalls while Mewla runs from mewla.exe' ($up -and $r.Code -eq 0 -and (Same $daemonExe $newer) -and (Runs $daemonExe) -and -not $daemon.HasExited -and (Asides $daemonDir) -eq 1) "$($r.Output) up=$up exited=$($daemon.HasExited) asides=$(Asides $daemonDir)"
+  # Mewla and what it started (its session host runs from the same file).
+  Get-Process -Name mewla -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -like (Join-Path $daemonDir 'mewla.exe*') } | Stop-Process -Force -ErrorAction SilentlyContinue
+
+  # An antivirus scanning the installed mewla.exe for a few seconds.
+  $scan = Hold $exe 3
+  $r = Install @{ MEWLA_INSTALL_FROM = $dir; MEWLA_INSTALL_DIR = $installDir }
+  Check 'waits out a scan holding the installed mewla.exe' ($r.Code -eq 0 -and (Same $exe $Binary)) $r.Output
+  Stop-Process -Id $scan.Id -Force -ErrorAction SilentlyContinue
+  Wait-Process -Id $scan.Id -Timeout 15 -ErrorAction SilentlyContinue
+  # A file deleted while held disappears when the hold ends.
+  if (-not (Test-Path -LiteralPath $exe)) { Check 'a reinstall never leaves no mewla.exe' $false "$exe is gone"; Copy-Item $Binary $exe }
+
+  # Failure half way: the installed mewla.exe is already aside when the new one
+  # cannot take its name. The old one goes back, exactly as it was, and runs.
+  $before = (Get-FileHash -LiteralPath $exe).Hash
+  $asidesBefore = Asides $installDir
+  $stuck = Stage 'stuck' @{ 'LICENSE' = 'l'; 'NOTICE' = 'n'; 'TRADEMARKS.md' = 't'; 'mewla.exe' = $holder } $null
+  $r = Install @{ MEWLA_INSTALL_FROM = $stuck; MEWLA_INSTALL_DIR = $installDir }
+  $after = if (Test-Path -LiteralPath $exe) { (Get-FileHash -LiteralPath $exe).Hash } else { "gone" }
+  Check 'a failure half way leaves the installed mewla.exe as it was' ($r.Code -ne 0 -and $r.Output -match 'the installed Mewla is unchanged' -and $after -eq $before -and (Runs $exe) -and (Asides $installDir) -eq $asidesBefore) "$($r.Output) before=$before after=$after asides=$asidesBefore->$(Asides $installDir)"
+  Get-Process -Name holder, '.mewla-install-*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
   $bad = Stage 'badsum' $good ("0" * 64 + "  mewla-windows-amd64.zip`n")
   $r = Install @{ MEWLA_INSTALL_FROM = $bad; MEWLA_INSTALL_DIR = (Join-Path $root 'bad1') }
   Check 'refuses a SHA-256 mismatch' ($r.Code -ne 0 -and $r.Output -match 'SHA-256 mismatch' -and -not (Test-Path (Join-Path $root 'bad1\mewla.exe'))) $r.Output
@@ -129,6 +222,9 @@ try {
 
   $r = Install @{ MEWLA_INSTALL_DIR = $env:SystemRoot; MEWLA_DRY_RUN = '1' }
   Check 'refuses a system folder' ($r.Code -ne 0 -and $r.Output -match 'system folder') $r.Output
+} catch {
+  Write-Host "FAIL the test itself stopped: $($_.Exception.Message)`n$($_.ScriptStackTrace)"
+  $failures++
 } finally {
   $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
   $key.SetValue('Path', $savedPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
