@@ -2,8 +2,8 @@ package com.daoleno.mewla.phone
 
 /**
  * How long the link to the computer has been down. An agent acts on the phone only through that link, so once it
- * has stayed down for [graceMs] the agent holds nothing: the floating window closes and the app's own update stops
- * waiting for it. A short blip (a restart of the computer's daemon, a Wi-Fi change) is shorter than the grace and
+ * has stayed down for [graceMs] the agent holds nothing: the floating window closes and the app no longer shows
+ * it as on the phone. A short blip (a restart of the computer's daemon, a Wi-Fi change) is shorter than the grace and
  * changes nothing; when the link is back the computer's own state decides again (a request or a release).
  */
 internal class DeadLink(private val graceMs: Long) {

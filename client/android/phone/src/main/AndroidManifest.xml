@@ -74,10 +74,5 @@
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
       </intent-filter>
     </receiver>
-
-    <!-- An agent using the phone holds the app's own update (appupdate's SilentUpdate asks this class). -->
-    <meta-data
-      android:name="com.daoleno.mewla.appupdate.QUIET"
-      android:value="com.daoleno.mewla.phone.PhoneQuietProbe" />
   </application>
 </manifest>

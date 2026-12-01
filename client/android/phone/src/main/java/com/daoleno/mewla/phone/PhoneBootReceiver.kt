@@ -6,7 +6,7 @@ import android.content.Intent
 import android.util.Log
 
 /**
- * After a reboot, or after the app updated itself (which stops its process, the service with it),
+ * After a reboot, or after an update of the app (which stops its process, the service with it),
  * brings Phone use back when the person had it on: the service keeps the process, the keeper starts
  * the helper again through the already paired Wireless debugging, and the link reconnects to the
  * computer it last followed.

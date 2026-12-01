@@ -6,7 +6,6 @@ import android.os.Looper
 import android.util.Log
 import com.daoleno.mewla.BuildConfig
 import com.daoleno.mewla.appupdate.AppUpdater
-import com.daoleno.mewla.appupdate.SilentUpdate
 import com.daoleno.mewla.appupdate.UpdateRequest
 import com.longbridge.nsh.NshHostReply
 import com.longbridge.nsh.NshView
@@ -17,10 +16,7 @@ import java.util.concurrent.Executors
  * of the release APK with its progress as the event `update.progress {received, total}`, cancelling it,
  * whether it may install packages, the "install unknown apps" settings, and the system installer.
  * The app checks the release manifest's signature; this checks the file against it.
- *
- * On Android 12+ with "install unknown apps" allowed, `update.auto` hands the verified release to the silent path
- * (appupdate's SilentUpdate), which installs it with no tap once the person has left the app; `update.silent`
- * says where that stands. A proof build's test channel (`-Pmewla.updateChannel`) is named in `update.info`.
+ * A proof build's test channel (`-Pmewla.updateChannel`) is named in `update.info`.
  */
 class UpdateHost(private val activity: Activity, private val nsh: NshView) {
   private val updater = AppUpdater(activity)
@@ -30,8 +26,6 @@ class UpdateHost(private val activity: Activity, private val nsh: NshView) {
   @Volatile private var destroyed = false
 
   init {
-    // The version that just started settles an install it committed (and logs it).
-    SilentUpdate.settle(activity)
     nsh.handle("update.info") { _, reply ->
       answer(reply) {
         val test = BuildConfig.UPDATE_CHANNEL.split('|').takeIf { it.size == 2 }
@@ -47,15 +41,6 @@ class UpdateHost(private val activity: Activity, private val nsh: NshView) {
             put("publicKey", test[1])
           }
         }
-      }
-    }
-    // Quick (preferences and the package's info): answered at once, never behind a download on the worker.
-    nsh.handle("update.silent") { _, reply -> answer(reply) { silentMap(SilentUpdate.status(activity)) } }
-    nsh.handle("update.auto") { data, reply ->
-      answer(reply) {
-        val request = request(data)
-        SilentUpdate.want(activity, field(data, "version"), request)
-        null
       }
     }
     nsh.handle("update.download") { data, reply ->
@@ -87,23 +72,10 @@ class UpdateHost(private val activity: Activity, private val nsh: NshView) {
     }
   }
 
-  fun onStop() {
-    SilentUpdate.schedule(activity, SilentUpdate.LEAVE_DELAY_MS)
-  }
-
   fun onDestroy() {
-    // A download in progress goes on (the silent path's job may be the one waiting for it); only the replies stop.
     destroyed = true
+    updater.cancel()
     worker.shutdownNow()
-  }
-
-  private fun silentMap(status: SilentUpdate.Status): Map<String, Any?> = buildMap {
-    put("capable", status.capable)
-    status.wanted?.let { put("wanted", it) }
-    status.staged?.let { put("staged", it) }
-    status.needsTap?.let { put("needsTap", it) }
-    status.failed?.let { put("failed", mapOf("version" to it.version, "reason" to it.reason, "permanent" to it.permanent, "at" to it.at)) }
-    status.updated?.let { put("updated", mapOf("from" to it.from, "to" to it.to, "at" to it.at)) }
   }
 
   private fun onMain(work: () -> Unit) {

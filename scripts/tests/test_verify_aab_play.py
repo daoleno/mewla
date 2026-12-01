@@ -58,10 +58,9 @@ class PlayManifestTests(unittest.TestCase):
     def test_rejects_self_update_and_overlay_permissions(self):
         errors = self.check(manifest([
             "android.permission.REQUEST_INSTALL_PACKAGES",
-            "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION",
             "android.permission.SYSTEM_ALERT_WINDOW",
         ]))
-        self.assertEqual(len(errors), 3)
+        self.assertEqual(len(errors), 2)
 
     def test_rejects_update_provider_by_name_or_authority(self):
         self.assertTrue(self.check(manifest(providers=[(verify_aab.UPDATE_PROVIDER, "x")])))

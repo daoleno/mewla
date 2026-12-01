@@ -24,11 +24,6 @@ class ChannelHosts(private val activity: MainActivity, private val nsh: NshView)
     phone.onNewIntent(intent)
   }
 
-  /** The app left the screen: a release that waits is installed at the next quiet moment. */
-  fun onStop() {
-    update.onStop()
-  }
-
   fun onUserLeaveHint() {
     phone.onUserLeaveHint()
   }

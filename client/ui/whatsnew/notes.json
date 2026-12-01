@@ -3,23 +3,7 @@
     {
       "version": "0.4.41",
       "date": "2026-12-01",
-      "highlights": [
-        {
-          "id": "0.4.41-android-installs-updates",
-          "title": "Mewla for Android updates itself",
-          "line": "On Android 12+, allow installs once in Update and new versions install while you're away.",
-          "media": {
-            "scene": "update-restart"
-          },
-          "try": {
-            "kind": "open",
-            "target": "settings"
-          },
-          "platforms": [
-            "android"
-          ]
-        }
-      ],
+      "highlights": [],
       "fixes": [
         "Phone use's floating window closes by itself, and the app says since when a computer is offline.",
         "Linux: Mewla survives the computer running out of memory. Windows: a reinstall keeps Mewla working.",

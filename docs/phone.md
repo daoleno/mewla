@@ -97,9 +97,8 @@ use page.
   agent lets go of the phone, the window closes by itself a few seconds later;
   with Mewla open full screen, nothing moves. The same
   happens when the phone's link to the computer has been down for a minute: no
-  agent can act through it, so the window closes and Mewla's own update no
-  longer waits for that agent. A shorter drop changes nothing, and when the link
-  returns the computer's state decides again.
+  agent can act through it, so the window closes. A shorter drop changes
+  nothing, and when the link returns the computer's state decides again.
 
 You always come first: while you are driving or after you Stop, agents wait.
 
@@ -160,11 +159,10 @@ back on when it can.
 - Some phone makers restrict background apps, Accessibility or Wireless
   debugging more than stock Android. If **Helper** won't tick, switch Mewla's
   battery setting to unrestricted.
-- If your phone restarts or changes Wi‑Fi, or Mewla updates itself, Mewla
-  brings the helper back by itself while Phone use is on. An agent using the
-  phone holds Mewla's own update until it is done. The connection to your computer is Phone use's
-  own: it stays up with Mewla closed, and a drop of the app's connection no
-  longer takes it down. An agent that asks while the connection is down
+- If your phone restarts or changes Wi‑Fi, or you update Mewla, Mewla brings
+  the helper back by itself while Phone use is on. The connection to your
+  computer is Phone use's own: it stays up with Mewla closed, and a drop of
+  the app's connection no longer takes it down. An agent that asks while the connection is down
   waits up to 30 seconds for it to return; after that it is told the phone is
   not connected rather than left waiting.
 - After you update or reinstall Mewla over a paired phone, nothing is paired

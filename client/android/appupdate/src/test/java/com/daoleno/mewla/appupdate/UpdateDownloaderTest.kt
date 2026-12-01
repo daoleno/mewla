@@ -157,19 +157,6 @@ class UpdateDownloaderTest {
   }
 
   @Test
-  fun aSecondDownloadWaitsForTheFirstAndReusesItsFile() {
-    val dir = tempDir()
-    val served = Served(200, apk)
-    val d = downloader(dir, served)
-    val first = Thread { d.download(request) { _, _ -> } }.also { it.start() }
-    val second = d.download(request) { _, _ -> }
-    first.join()
-    assertEquals(File(dir, name), second)
-    assertEquals(1, served.opened)
-    assertEquals(second, d.verified(request))
-  }
-
-  @Test
   fun plainHttpOnlyToLoopbackAndOnlyForATestChannel() {
     val loopback = request.copy(url = "http://127.0.0.1:8766/releases/download/v0.2.9/$name")
     failsWith("HTTPS") { downloader(tempDir(), Served(200, apk)).download(loopback) { _, _ -> } }

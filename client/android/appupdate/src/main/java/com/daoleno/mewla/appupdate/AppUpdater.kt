@@ -17,7 +17,7 @@ class AppUpdateFileProvider : FileProvider()
  * downloaded file through [AppUpdateFileProvider] (authority `<applicationId>.appupdate`).
  */
 class AppUpdater(private val context: Context) {
-  private val downloader = downloader(context)
+  private val downloader = UpdateDownloader(File(context.cacheDir, UPDATES_DIR), loopbackHttp = loopbackHttp(context))
 
   /** Blocks until the APK is downloaded and verified; call it off the main thread. */
   fun download(request: UpdateRequest, progress: (received: Long, total: Long) -> Unit): File =
@@ -45,17 +45,13 @@ class AppUpdater(private val context: Context) {
   }
 
   companion object {
-    @Volatile private var shared: UpdateDownloader? = null
-
-    /** This process's one downloader: the app's Update and the silent path's job share its file and its turn. */
-    fun downloader(context: Context): UpdateDownloader = shared ?: synchronized(this) {
-      shared ?: UpdateDownloader(File(context.applicationContext.cacheDir, UPDATES_DIR), loopbackHttp = loopbackHttp(context)).also { shared = it }
-    }
+    /** "true" only on a proof build of a test channel on this phone's loopback (`-Pmewla.updateChannel`). */
+    const val LOOPBACK_META = "com.daoleno.mewla.appupdate.LOOPBACK_HTTP"
 
     private fun loopbackHttp(context: Context): Boolean = runCatching {
       val info = context.packageManager.getApplicationInfo(context.packageName, android.content.pm.PackageManager.GET_META_DATA)
       // A manifest "true" reads back as a Boolean.
-      info.metaData?.get(SilentUpdate.LOOPBACK_META)?.toString() == "true"
+      info.metaData?.get(LOOPBACK_META)?.toString() == "true"
     }.getOrDefault(false)
 
     const val UPDATES_DIR = "app-updates"

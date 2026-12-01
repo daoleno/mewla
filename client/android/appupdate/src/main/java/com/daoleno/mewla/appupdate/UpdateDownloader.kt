@@ -32,34 +32,11 @@ class UpdateDownloader(
   private val loopbackHttp: Boolean = false,
 ) {
   private val lock = Any()
-  // One download at a time: the app's Update and the silent path's job wait for each other, then reuse the file.
-  private val running = java.util.concurrent.locks.ReentrantLock()
   private var active: UpdateSource? = null
   private var cancelled = false
 
-  /** The verified file a download left for [request], or null. */
-  fun verified(request: UpdateRequest): File? {
-    if (!APK_NAME.matches(request.fileName)) return null
-    val target = File(dir, request.fileName)
-    return target.takeIf { it.isFile && it.length() == request.size && sha256(it) == request.sha256.lowercase() }
-  }
-
-  /** Removes every download: an installed release's file is never needed again. */
-  fun clear() {
-    dir.listFiles()?.forEach { it.delete() }
-  }
-
   /** Blocks until the file is verified, reporting progress about every 200 ms; throws with what went wrong. */
   fun download(request: UpdateRequest, progress: (received: Long, total: Long) -> Unit): File {
-    running.lock()
-    try {
-      return downloadLocked(request, progress)
-    } finally {
-      running.unlock()
-    }
-  }
-
-  private fun downloadLocked(request: UpdateRequest, progress: (received: Long, total: Long) -> Unit): File {
     val url = URL(request.url)
     require(url.protocol == "https" || (loopbackHttp && url.protocol == "http" && url.host == "127.0.0.1")) { "Update URL must use HTTPS." }
     require(APK_NAME.matches(request.fileName)) { "Update file name is invalid." }
@@ -77,7 +54,10 @@ class UpdateDownloader(
     target.delete()
 
     val partial = File(dir, "${request.fileName}.part")
-    synchronized(lock) { cancelled = false }
+    synchronized(lock) {
+      check(active == null) { "An update is already downloading." }
+      cancelled = false
+    }
     val source = open(url)
     synchronized(lock) {
       if (cancelled) {

@@ -459,35 +459,22 @@ C2:FC:5B:09:B3:86:92:EE:70:59:71:1F:E7:ED:B8:79:
 #### Update the app
 
 Mewla looks for a newer release on its own, at launch and when you come back to
-it (at most hourly). **Settings › About** shows the version and an update row
-under it: **Check for updates** says **Up to date** and checks again when you
-tap it, and offers **Retry** if it can't reach GitHub.
+it (at most every six hours). **Settings › About** shows the version and an
+update row under it: **Check for updates** says **Up to date** and checks again
+when you tap it, and offers **Retry** if it can't reach GitHub. When a newer
+release exists, the row moves to the top of **Settings** and reads **Update
+available** with the version and an **Update** button, and the computer
+page's **Settings** row carries a small dot until the update is installed.
 
-On Android 12 and later, once you have let Mewla install apps, a new release
-installs by itself: Mewla downloads it on Wi-Fi, checks it, and installs it
-after you have left the app, never while it is open, its screen float shows, or
-an agent is using the phone. Mewla then opens where you left it, still paired,
-with your conversation and draft, and Brain's chat says **Updated to X · What's
-new**. Meanwhile the row reads **Update ready** with **Install**, which installs
-it now. Android itself installs it: the release must be Mewla's, newer, and
-signed with Mewla's key, or it refuses. The row then reads **Update failed**
-with the reason, and that release is not tried by itself again.
-
-Otherwise (Android 11 and earlier, or before you have allowed installs), the row
-moves to the top of **Settings** and reads **Update available** with the
-version and an **Update** button, and the computer page's **Settings** row
-carries a small dot until the update is installed. Tap **Update** to download
-the APK, with progress in the row. Mewla checks the release's signed manifest
-and the APK's SHA-256, then opens the Android installer. The first time, Android
-asks you to let Mewla install apps: allow it, come back, and the installer
-opens. That is the only time it asks; on Android 12 and later every later
-release installs by itself. If you close the installer, the row offers
-**Install** again; if a download fails, it offers **Retry**. Turning **Install
-unknown apps** off for Mewla brings back the **Update** button.
+Tap **Update** to download the APK, with progress in the row. Mewla checks the
+release's signed manifest and the APK's SHA-256, then opens the Android
+installer. The first time, Android asks you to let Mewla install apps: the row
+reads **Allow app installs** with **Continue**. Allow it, come back, and the
+installer opens. If you close the installer, the row offers **Install** again;
+if a download fails, it offers **Retry**.
 
 Only the GitHub APK updates itself. A Play Store build (`-Pmewla.channel=play`)
-leaves updates to the store and carries neither install permission (Google
-Play's policy: a Play app updates only through Play).
+leaves updates to the store and shows the version only.
 
 ### iOS
 

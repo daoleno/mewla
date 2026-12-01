@@ -5,7 +5,7 @@ Checks, all on the built AAB (client/android, -Pmewla.channel=play):
   - bundletool validate
   - merged base manifest: package / versionName / versionCode from
     client/ui/nsh.json (scripts/lib/release_identity.py), targetSdk 36, no
-    REQUEST_INSTALL_PACKAGES, UPDATE_PACKAGES_WITHOUT_USER_ACTION, SYSTEM_ALERT_WINDOW or RECORD_AUDIO, no
+    REQUEST_INSTALL_PACKAGES, SYSTEM_ALERT_WINDOW or RECORD_AUDIO, no
     self-update FileProvider
   - nothing of the GitHub channel: no Phone use services, receivers or
     permissions (WRITE_SECURE_SETTINGS, the accessibility service) and no
@@ -48,8 +48,6 @@ PAGE_ALIGN = 16 * 1024
 ALLOWED_ABIS = {"arm64-v8a"}
 FORBIDDEN_PERMISSIONS = (
     "android.permission.REQUEST_INSTALL_PACKAGES",
-    # The GitHub APK's silent self-update (client/android/appupdate): a Play app updates only through Play.
-    "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION",
     "android.permission.SYSTEM_ALERT_WINDOW",
     "android.permission.RECORD_AUDIO",
     # Phone use grants it to itself over Wireless debugging (client/android/phone).
@@ -281,7 +279,7 @@ def main() -> int:
             print(f"  - {error}", file=sys.stderr)
         return 1
     print(f"ok: AAB package={package} versionName={version_name} versionCode={version_code} targetSdk={TARGET_SDK}")
-    print("ok: no REQUEST_INSTALL_PACKAGES / UPDATE_PACKAGES_WITHOUT_USER_ACTION / SYSTEM_ALERT_WINDOW / RECORD_AUDIO, no update FileProvider")
+    print("ok: no REQUEST_INSTALL_PACKAGES / SYSTEM_ALERT_WINDOW / RECORD_AUDIO, no update FileProvider")
     print("ok: no Phone use or in-app update component (Play channel)")
     print("ok: arm64-v8a only; every .so 16 KB LOAD-aligned; split APKs pass zipalign -P 16")
     print("ok: upload certificate SHA-256 matches public identity")

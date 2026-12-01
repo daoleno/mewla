@@ -281,8 +281,6 @@ export type AppUpdateState =
   | { kind: "downloading"; update: AndroidUpdateArtifact; progress: number }
   | { kind: "needsPermission"; update: AndroidUpdateArtifact; fileName: string }
   | { kind: "ready"; update: AndroidUpdateArtifact; fileName: string }
-  /** Android 12+: the phone installs it by itself once the person has left the app; Install does it now. */
-  | { kind: "auto"; update: AndroidUpdateArtifact }
   | { kind: "failed"; update: AndroidUpdateArtifact; message: string };
 
 /**
@@ -373,10 +371,7 @@ export function appUpdateRow(state: AppUpdateState): AppUpdateRowModel | null {
       return { title: "Allow app installs", action: "Continue", actionable: true };
     case "ready":
       return { title: "Ready to install", subtitle: `v${state.update.version}`, action: "Install", actionable: true };
-    case "auto":
-      return { title: "Update ready", subtitle: `v${state.update.version}`, action: "Install", actionable: true };
     case "failed":
-      // What went wrong, said where the person looks: a refused release says why.
-      return { title: "Update failed", ...(state.message ? { subtitle: state.message } : {}), action: "Retry", actionable: true };
+      return { title: "Update failed", action: "Retry", actionable: true };
   }
 }
