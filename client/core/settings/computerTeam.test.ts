@@ -2,9 +2,13 @@ import { describe, expect, test } from "bun:test";
 import type { StoredServer } from "../storedServerContract";
 import { installMemoryPlatform } from "../testing/memoryPlatform";
 import {
+  allowPair,
   computersApartFrom,
+  computersWaitingFor,
   forgetEverywhere,
-  joinComputers,
+  pairKey,
+  reviewComputers,
+  waitingPairs,
   listComputers,
   serverForComputer,
   missedComputersMessage,
@@ -27,73 +31,92 @@ const mac: StoredServer = {
 const linux: StoredServer = { id: "linux", name: "Linux", url: "wss://zen.example.com/ws", daemonId: "b".repeat(64), daemonPublicKey: "4".repeat(64), transportKind: "manual" };
 const studio: StoredServer = { ...linux, id: "studio", name: "Studio", url: "wss://studio.example.com/ws", daemonId: "c".repeat(64) };
 
-const deps = (peers: Record<string, ComputerPeer[]>, connect: (from: StoredServer, to: StoredServer) => Promise<void>, now = 0) => ({
+const deps = (peers: Record<string, ComputerPeer[]>, log: string[] = [], failConnect = false) => ({
   list: async (server: StoredServer) => {
     if (!peers[server.id]) throw new Error("offline");
     return peers[server.id];
   },
-  connect,
-  now: () => now,
+  connect: async (from: StoredServer, to: StoredServer) => {
+    log.push(`${from.id}->${to.id}`);
+    if (failConnect) throw new Error("no address");
+  },
+  allow: async (server: StoredServer, other: string) => void log.push(`${server.id} allows ${other.slice(0, 1)}`),
+  now: () => 0,
 });
 
-describe("introducing computers", () => {
-  test("a computer reached only through Mewla Link dials the other", async () => {
+const macOnLinux = (allowed?: boolean): ComputerPeer => ({ name: "Mac", device_id: `computer-${mac.daemonId.slice(0, 16)}`, direction: "inbound", online: true, allowed });
+const linuxOnMac = (allowed?: boolean): ComputerPeer => ({ name: "Linux", daemon_id: linux.daemonId, direction: "outbound", online: true, allowed });
+
+describe("computers work as one only after the person's yes", () => {
+  test("two computers that never met are not joined: they wait for the yes", async () => {
     resetComputerTeamForTests();
-    const dialed: string[] = [];
-    await joinComputers([mac, linux], deps({ mac: [], linux: [] }, async (from, to) => void dialed.push(`${from.id}->${to.id}`)));
-    expect(dialed).toEqual(["mac->linux"]);
+    const log: string[] = [];
+    await reviewComputers([mac, linux], deps({ mac: [], linux: [] }, log));
+    expect(log).toEqual([]);
+    expect(waitingPairs()).toEqual([{ key: pairKey(mac.daemonId, linux.daemonId), daemonIds: [mac.daemonId, linux.daemonId], joined: false }]);
+    expect(computersWaitingFor(linux)).toEqual([mac.daemonId]);
   });
 
-  test("a pair where one dials the other is left alone", async () => {
+  test("a joined pair without the yes on both sides waits; nothing is joined or allowed", async () => {
     resetComputerTeamForTests();
-    const dialed: string[] = [];
-    const inbound: ComputerPeer = { name: "Mac", device_id: `computer-${mac.daemonId.slice(0, 16)}`, direction: "inbound", online: true };
-    const outbound: ComputerPeer = { name: "Linux", daemon_id: linux.daemonId, direction: "outbound", online: true };
-    await joinComputers([mac, linux], deps({ mac: [outbound], linux: [inbound] }, async (from, to) => void dialed.push(`${from.id}->${to.id}`)));
-    expect(dialed).toEqual([]);
+    const log: string[] = [];
+    await reviewComputers([mac, linux], deps({ mac: [linuxOnMac(true)], linux: [macOnLinux(false)] }, log));
+    expect(log).toEqual([]);
+    expect(waitingPairs().map((pair) => pair.joined)).toEqual([true]);
   });
 
-  test("a key one side forgot is joined again: nobody dials it", async () => {
+  test("a joined pair with the yes on both sides works as one", async () => {
     resetComputerTeamForTests();
-    const dialed: string[] = [];
+    await reviewComputers([mac, linux], deps({ mac: [linuxOnMac(true)], linux: [macOnLinux(true)] }));
+    expect(waitingPairs()).toEqual([]);
+  });
+
+  test("a key one side forgot is not joined again by itself", async () => {
+    resetComputerTeamForTests();
+    const log: string[] = [];
     // The owner's Manjaro and Mac since 11-23: the Mac forgot Linux, Linux
-    // still holds the Mac's old key.
-    const stale: ComputerPeer = { name: "Mac", device_id: `computer-${mac.daemonId.slice(0, 16)}`, direction: "inbound", online: false };
-    await joinComputers([mac, linux], deps({ mac: [], linux: [stale] }, async (from, to) => void dialed.push(`${from.id}->${to.id}`)));
-    expect(dialed).toEqual(["mac->linux"]);
+    // still holds the Mac's old key. Nobody dials: it waits for the yes.
+    await reviewComputers([mac, linux], deps({ mac: [], linux: [{ ...macOnLinux(false), online: false }] }, log));
+    expect(log).toEqual([]);
+    expect(computersWaitingFor(mac)).toEqual([linux.daemonId]);
   });
 
   test("a computer that does not answer is skipped", async () => {
     resetComputerTeamForTests();
-    const dialed: string[] = [];
-    await joinComputers([mac, linux, studio], deps({ linux: [], studio: [] }, async (from, to) => void dialed.push(`${from.id}->${to.id}`)));
-    expect(dialed).toEqual(["linux->studio"]);
+    await reviewComputers([mac, linux, studio], deps({ linux: [], studio: [] }));
+    expect(waitingPairs().map((pair) => pair.key)).toEqual([pairKey(linux.daemonId, studio.daemonId)]);
   });
 
-  test("the other direction is tried, and a pair that cannot meet waits ten minutes", async () => {
+  test("the yes introduces the two (a Link-only computer dials) and tells both", async () => {
     resetComputerTeamForTests();
-    const dialed: string[] = [];
-    const fail = async (from: StoredServer, to: StoredServer) => {
-      dialed.push(`${from.id}->${to.id}`);
-      throw new Error("no address");
-    };
-    await joinComputers([linux, studio], deps({ linux: [], studio: [] }, fail, 1_000));
-    expect(dialed).toEqual(["linux->studio", "studio->linux"]);
+    const log: string[] = [];
+    await reviewComputers([mac, linux], deps({ mac: [], linux: [] }));
+    await allowPair(mac, linux, deps({ mac: [], linux: [] }, log));
+    expect(log).toEqual(["mac->linux", "mac allows b", "linux allows a"]);
+    expect(waitingPairs()).toEqual([]);
+  });
+
+  test("the yes to a joined pair only tells both", async () => {
+    resetComputerTeamForTests();
+    const log: string[] = [];
+    await allowPair(mac, linux, deps({ mac: [linuxOnMac(false)], linux: [macOnLinux(false)] }, log));
+    expect(log).toEqual(["mac allows b", "linux allows a"]);
+  });
+
+  test("a yes to two that cannot meet says so and allows nothing", async () => {
+    resetComputerTeamForTests();
+    const log: string[] = [];
+    await expect(allowPair(linux, studio, deps({ linux: [], studio: [] }, log, true))).rejects.toThrow("no address");
+    expect(log).toEqual(["linux->studio", "studio->linux"]);
     expect(computersApartFrom(linux)).toEqual([studio.daemonId]);
     expect(computersApartFrom(mac)).toEqual([]);
-
-    await joinComputers([linux, studio], deps({ linux: [], studio: [] }, fail, 60_000));
-    expect(dialed).toHaveLength(2);
-
-    await joinComputers([linux, studio], deps({ linux: [], studio: [] }, async () => undefined, 11 * 60_000));
-    expect(computersApartFrom(linux)).toEqual([]);
   });
 
-  test("one round at a time: a second call joins the first", async () => {
+  test("one look at a time: a second call joins the first", async () => {
     resetComputerTeamForTests();
     let lists = 0;
-    const slow = { list: async () => (lists++, []), connect: async () => undefined, now: () => 0 };
-    await Promise.all([joinComputers([linux, studio], slow), joinComputers([linux, studio], slow)]);
+    const slow = { ...deps({}), list: async () => (lists++, []) };
+    await Promise.all([reviewComputers([linux, studio], slow), reviewComputers([linux, studio], slow)]);
     expect(lists).toBe(2);
   });
 });

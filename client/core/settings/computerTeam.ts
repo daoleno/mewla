@@ -3,9 +3,11 @@ import { answerError, bodyPurpose, signedFetch } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
 
 /**
- * The computers paired with this phone, working as one team: the phone, trusted by
- * every one of them, introduces each two that answer so they can hand each other
- * work, and when one is removed, tells the others to forget it.
+ * The computers paired with this phone, working as one team once the person says yes
+ * to each two: then each can start Workers, read files and run commands on the other,
+ * as the person. The phone, trusted by every one of them, asks that question once per
+ * pair, introduces the two on a yes and tells both; it never joins two by itself. When
+ * one is removed, it tells the others to forget it.
  */
 
 /** A computer another one works with, as that one lists it (GET /computers). */
@@ -18,6 +20,10 @@ export interface ComputerPeer {
   last_seen?: string;
   version?: string;
   last_error?: string;
+  /** The person said yes to this pair here: that computer may start Workers, read files and run commands on this one. */
+  allowed?: boolean;
+  /** What the other computer last said of the same yes, when it said. */
+  allowed_there?: boolean;
 }
 
 /** A computer's entries in a peer list, either way: an inbound one may know only the start of the daemon id, from its device id. */
@@ -126,51 +132,66 @@ export async function forgetComputer(current: StoredServer, otherDaemonId: strin
   if (other) await forgetOn(other, current.daemonId).catch(() => {});
 }
 
-/** Two computers on this phone that could not be introduced. */
+/** Allows (or, with `deny`, stops) the computer `otherDaemonId` on `server`: the person's yes, said there. */
+export async function allowComputer(server: StoredServer, otherDaemonId: string, deny = false): Promise<void> {
+  const response = await signedFetch(server, "POST", "/computers/allow", bodyPurpose("mewla-computer-admin:allow:POST:/computers/allow"), {
+    body: deny ? { expected_daemon_id: otherDaemonId, deny: true } : { expected_daemon_id: otherDaemonId },
+  });
+  if (!response.ok) throw await answerError(server, response);
+}
+
+/** Two computers on this phone that could not be introduced after the person said yes. */
 interface ComputersApart {
   daemonIds: [string, string];
   at: number;
 }
 
+/** Two computers on this phone that do not work as one yet: they wait for the person's yes. */
+export interface WaitingPair {
+  key: string;
+  daemonIds: [string, string];
+  /** One already dials the other: only the yes is missing. */
+  joined: boolean;
+}
+
 export interface TeamDeps {
   list: (server: StoredServer) => Promise<ComputerPeer[]>;
   connect: (from: StoredServer, to: StoredServer) => Promise<void>;
+  allow: (server: StoredServer, otherDaemonId: string) => Promise<void>;
   now: () => number;
 }
 
-const defaultDeps: TeamDeps = { list: listComputers, connect: connectComputers, now: () => Date.now() };
+const defaultDeps: TeamDeps = { list: listComputers, connect: connectComputers, allow: allowComputer, now: () => Date.now() };
 
-/** A pair that could not meet is not tried again on every visit to Settings. */
-export const RETRY_APART_MS = 10 * 60_000;
 const apart = new Map<string, ComputersApart>();
+const waiting = new Map<string, WaitingPair>();
 let running: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
-const pairKey = (left: string, right: string) => [left, right].sort().join(":");
+export const pairKey = (left: string, right: string) => [left, right].sort().join(":");
 
 /**
- * Introduces every two of `servers` (computers that answer now) to each other. One
- * connection in either direction carries work both ways, so a pair already connected
- * either way is left alone. One run at a time; a second call joins the first.
+ * Looks at every two of `servers` (computers that answer now): a pair works as one when
+ * one dials the other and both hold the person's yes; any other pair waits for it.
+ * Nothing is joined or allowed here. One run at a time; a second call joins the first.
  */
-export function joinComputers(servers: readonly StoredServer[], deps: TeamDeps = defaultDeps): Promise<void> {
+export function reviewComputers(servers: readonly StoredServer[], deps: TeamDeps = defaultDeps): Promise<void> {
   if (running) return running;
-  running = joinAll(servers, deps).finally(() => {
+  running = reviewAll(servers, deps).finally(() => {
     running = null;
     listeners.forEach((listener) => listener());
   });
   return running;
 }
 
-async function joinAll(servers: readonly StoredServer[], deps: TeamDeps): Promise<void> {
-  if (servers.length < 2) return;
+async function reviewAll(servers: readonly StoredServer[], deps: TeamDeps): Promise<void> {
   const peers = new Map<string, ComputerPeer[]>();
   await Promise.all(
     servers.map(async (server) => {
       try {
         peers.set(server.id, await deps.list(server));
       } catch {
-        // It does not answer now; its pairs wait for a later visit.
+        // It does not answer now; its pairs keep what the last look found.
       }
     }),
   );
@@ -183,43 +204,74 @@ async function joinAll(servers: readonly StoredServer[], deps: TeamDeps): Promis
       if (!leftPeers || !rightPeers || left.daemonId === right.daemonId) continue;
       const key = pairKey(left.daemonId, right.daemonId);
       // Joined means one of the two dials the other. An inbound entry alone is
-      // a key the other computer forgot: nobody dials, so introduce them again.
-      if (dials(leftPeers, right.daemonId) || dials(rightPeers, left.daemonId)) {
+      // a key the other computer forgot: nobody dials.
+      const joined = dials(leftPeers, right.daemonId) || dials(rightPeers, left.daemonId);
+      // A computer from before the question says nothing of it (it has no door to open).
+      const said = (list: readonly ComputerPeer[], id: string) => peersForDaemon(list, id).some((peer) => peer.allowed !== false);
+      if (joined && said(leftPeers, right.daemonId) && said(rightPeers, left.daemonId)) {
+        waiting.delete(key);
         apart.delete(key);
         continue;
       }
-      const failed = apart.get(key);
-      if (failed && deps.now() - failed.at < RETRY_APART_MS) continue;
-      // The one with an address another computer can reach is dialled; a computer
-      // reached only through Mewla Link can still dial out.
-      const [from, to] = otherComputerURLs(right).length === 0 && otherComputerURLs(left).length > 0 ? [right, left] : [left, right];
-      try {
-        await deps.connect(from, to);
-        apart.delete(key);
-        continue;
-      } catch {
-        // The other way round, next.
-      }
-      try {
-        await deps.connect(to, from);
-        apart.delete(key);
-      } catch {
-        apart.set(key, { daemonIds: [left.daemonId, right.daemonId], at: deps.now() });
-      }
+      waiting.set(key, { key, daemonIds: [left.daemonId, right.daemonId], joined });
     }
   }
 }
 
-/** Runs `listener` after every introduction round. */
+/**
+ * The person's yes to `left` and `right` working as one: introduces them when neither
+ * dials the other, then tells both. Throws when it could not; that pair then says it.
+ */
+export async function allowPair(left: StoredServer, right: StoredServer, deps: TeamDeps = defaultDeps): Promise<void> {
+  const key = pairKey(left.daemonId, right.daemonId);
+  const [leftPeers, rightPeers] = await Promise.all([deps.list(left), deps.list(right)]);
+  if (!dials(leftPeers, right.daemonId) && !dials(rightPeers, left.daemonId)) {
+    // The one with an address another computer can reach is dialled; a computer
+    // reached only through Mewla Link can still dial out.
+    const [from, to] = otherComputerURLs(right).length === 0 && otherComputerURLs(left).length > 0 ? [right, left] : [left, right];
+    try {
+      await deps.connect(from, to);
+    } catch {
+      try {
+        await deps.connect(to, from);
+      } catch (error) {
+        apart.set(key, { daemonIds: [left.daemonId, right.daemonId], at: deps.now() });
+        listeners.forEach((listener) => listener());
+        throw error;
+      }
+    }
+  }
+  apart.delete(key);
+  await deps.allow(left, right.daemonId);
+  await deps.allow(right, left.daemonId);
+  waiting.delete(key);
+  listeners.forEach((listener) => listener());
+}
+
+/** Runs `listener` after every look and every yes. */
 export function onComputersJoined(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
+/** The pairs that wait for the person's yes. */
+export function waitingPairs(): WaitingPair[] {
+  return [...waiting.values()];
+}
+
+/** The daemon ids of the computers that wait for the person's yes to work with `server`. */
+export function computersWaitingFor(server: StoredServer): string[] {
+  return idsWith(waiting.values(), server);
+}
+
 /** The daemon ids of the computers `server` could not be introduced to. */
 export function computersApartFrom(server: StoredServer): string[] {
+  return idsWith(apart.values(), server);
+}
+
+function idsWith(entries: Iterable<{ daemonIds: [string, string] }>, server: StoredServer): string[] {
   const ids: string[] = [];
-  for (const entry of apart.values()) {
+  for (const entry of entries) {
     const [left, right] = entry.daemonIds;
     if (left === server.daemonId) ids.push(right);
     else if (right === server.daemonId) ids.push(left);
@@ -266,6 +318,7 @@ export function missedComputersMessage(removed: StoredServer, missed: readonly S
 
 export function resetComputerTeamForTests(): void {
   apart.clear();
+  waiting.clear();
   running = null;
 }
 

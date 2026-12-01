@@ -4,11 +4,11 @@ import nacl from "../../core/vendor/nacl";
 import { bytesToHex } from "../../core/protocolCrypto";
 import { buildServerAssertionPayload } from "../../core/deviceAuthContract";
 
-export function testComputer(address = "http://10.0.0.5:9876", seed = 7) {
+export function testComputer(address = "http://10.0.0.5:9876", seed = 7, daemonId = "a1".repeat(32)) {
   const keys = nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(seed));
   const publicKey = bytesToHex(keys.publicKey);
-  const daemonId = "a1".repeat(32);
   return {
+    daemonId,
     publicKey,
     pairURL: `POST ${address}/pair`,
     link: (name = "Desk") => `mewla://settings?u=${encodeURIComponent(address)}&k=${publicKey}&t=${"c".repeat(64)}&n=${name}`,

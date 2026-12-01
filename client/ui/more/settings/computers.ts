@@ -1,9 +1,10 @@
-import { effect, platform, signal, untracked } from "nsh";
+import { effect, platform, signal, Storage, untracked } from "nsh";
 import { getServers, removeServer as forgetServer, serverNamedByAddress, updateServer, type StoredServer } from "../../../core/servers";
 import { checkComputer, revokeThisDevice, type ComputerCheck } from "../../../core/settings/computer";
 import { computerStatusWord } from "../../../core/settings/computerModel";
 import { invalidateStoredServerTransport } from "../../../core/link/pinnedTransport";
-import { computersApartFrom, forgetEverywhere, joinComputers, missedComputersMessage, onComputersJoined } from "../../../core/settings/computerTeam";
+import { allowPair, computersApartFrom, computersWaitingFor, forgetEverywhere, missedComputersMessage, onComputersJoined, pairKey, reviewComputers, waitingPairs } from "../../../core/settings/computerTeam";
+import { showAlert } from "../../shell/alert";
 import { diagnoseConnectionIssue, type ConnectionIssue } from "../../../core/settings/connectionIssue";
 import { pathMark, pathOfConnection, type PathMark } from "../../../core/settings/connectionPath";
 import { clearCalendarAlerts } from "../../calendar/state";
@@ -16,8 +17,8 @@ let probing: Promise<void> | null = null;
 
 /**
  * Asks every computer whether it is up and still trusts this phone. A computer still
- * named by its address takes the name it reports; then the ones that answered are
- * introduced to each other, so they can hand each other work.
+ * named by its address takes the name it reports; then the phone looks at which of the
+ * ones that answered work as one, and asks the person once about each two that wait.
  */
 export function probeComputers(): Promise<void> {
   if (probing) return probing;
@@ -46,7 +47,7 @@ async function probeAll(): Promise<void> {
   checks.set(next);
   if (renamed) await reloadServers();
   const online = servers().filter((server) => next[server.id]?.state === "online");
-  void joinComputers(online).catch(() => {});
+  void reviewComputers(online).then(askWaitingPairs).catch(() => {});
 }
 
 /** Asks one computer again (its Computer page), keeping what the others answered. */
@@ -74,6 +75,76 @@ export async function reloadServers(): Promise<void> {
 /** Bumped after each introduction round, so the "Can't reach" rows follow it. */
 const teamRound = signal(0);
 onComputersJoined(() => teamRound.set(teamRound() + 1));
+
+/** The pairs the person answered "Not now" (or was asked about and left), by pair key: never asked again by itself. */
+const ASKED_KEY = "mewla:computer-pairs-asked:v1";
+const asked = signal<string[] | null>(null);
+
+async function askedPairs(): Promise<string[]> {
+  const known = untracked(asked);
+  if (known) return known;
+  let list: string[] = [];
+  try {
+    const raw = await Storage.getItem(ASKED_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) list = parsed.filter((key): key is string => typeof key === "string");
+  } catch {
+    // Unreadable: ask again.
+  }
+  asked.set(list);
+  return list;
+}
+
+function rememberAsked(key: string): void {
+  const list = [...(untracked(asked) ?? []).filter((known) => known !== key), key];
+  asked.set(list);
+  void Storage.setItem(ASKED_KEY, JSON.stringify(list)).catch(() => {});
+}
+
+let asking = false;
+
+/** One question per pair that waits and was never asked; one at a time. */
+async function askWaitingPairs(): Promise<void> {
+  if (asking) return;
+  asking = true;
+  try {
+    const done = await askedPairs();
+    for (const pair of waitingPairs()) {
+      if (done.includes(pair.key)) continue;
+      const left = servers().find((server) => server.daemonId === pair.daemonIds[0]);
+      const right = servers().find((server) => server.daemonId === pair.daemonIds[1]);
+      if (!left || !right) continue;
+      rememberAsked(pair.key);
+      if (await askPair(left, right)) await allowPair(left, right).catch(() => {});
+    }
+  } finally {
+    asking = false;
+  }
+}
+
+/** The question itself, in plain words; true on a yes. "Not now" is remembered: never asked again by itself. */
+export async function askPair(left: StoredServer, right: StoredServer): Promise<boolean> {
+  const answer = await showAlert({
+    title: `Let ${left.name} and ${right.name} work as one?`,
+    description: "Each can then start Workers, read files and run commands on the other, as you.",
+    actions: [
+      { id: "cancel", label: "Not now", role: "cancel" },
+      { id: "yes", label: "Yes" },
+    ],
+  });
+  if (answer.action === "yes") return true;
+  rememberAsked(pairKey(left.daemonId, right.daemonId));
+  return false;
+}
+
+/** The other computers that wait for the person's yes to work with `server`. */
+export function waitingWith(server: StoredServer): StoredServer[] {
+  teamRound();
+  const others = servers().filter((other) => other.id !== server.id);
+  return computersWaitingFor(server)
+    .map((daemonId) => others.find((other) => other.daemonId === daemonId))
+    .filter((other): other is StoredServer => Boolean(other));
+}
 
 /** The names of the computers `server` could not be introduced to. */
 export function apartNames(server: StoredServer): string[] {

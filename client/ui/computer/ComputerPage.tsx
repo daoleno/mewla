@@ -17,7 +17,7 @@ import { followFriends, friendsEnabled, unread } from "../more/friends/state";
 import { flowState } from "../more/extensions/plugins";
 import type { MorePage, PageNav } from "../more/routes";
 import type { Route } from "../shell/routes";
-import { checks, currentPathMark, forgetConnectionIssue, probeComputers, removedNotice, statusWord } from "../more/settings/computers";
+import { checks, currentPathMark, forgetConnectionIssue, probeComputers, removedNotice, statusWord, waitingWith } from "../more/settings/computers";
 import { otherState } from "./computers";
 import { pet } from "../pets/pets";
 import { tray } from "../tray/state";
@@ -291,7 +291,13 @@ export function ComputerPage(props: {
             }}
           /></If>
         {others().map((server) => {
-          const state = () => (isThisMac(server) ? { ...otherState(server), word: thisMacSays({ problem: localProblem(), state: { entry: "other", check: checks()[server.id]?.state }, words: otherState(server).word }) } : otherState(server));
+          const own = () => {
+            const base = otherState(server);
+            // Paired with this phone, not yet working with the current computer: the person's yes is missing.
+            const now = current();
+            return now && waitingWith(now).some((other) => other.id === server.id) ? { ...base, word: "Paired · waiting for your yes" } : base;
+          };
+          const state = () => (isThisMac(server) ? { ...own(), word: thisMacSays({ problem: localProblem(), state: { entry: "other", check: checks()[server.id]?.state }, words: own().word }) } : own());
           return (
             <View class={state().dim ? "opacity-[0.55]" : ""}>
               <Row

@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
-import { answering, expoTokenService, item, paired, phoneHost, pressUntil } from "../testing/fixtures";
+import { answering, expoTokenService, item, paired, phoneHost, pressUntil, stepUntil } from "../testing/fixtures";
+import { testComputer } from "../testing/pairing";
 
 const HARNESS = "./testing/Harness.tsx";
 const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -303,4 +304,56 @@ describe("Calendar on the computer page", () => {
     await app.press("id:computer-calendar");
     await app.waitFor("id:calendar-page");
   }, 30_000);
+});
+
+describe("two computers work as one only after the person's yes", () => {
+  // Both answer the phone's probe with their own key, so the phone looks at the pair.
+  const deskKey = testComputer("http://desk.test:9877", 7, "a".repeat(64));
+  const studioKey = testComputer("http://studio.test:9877", 9, "c".repeat(64));
+  const deskSigned = { ...desk, daemonPublicKey: deskKey.publicKey };
+  const studioSigned = { ...studio, daemonPublicKey: studioKey.publicKey };
+  const joined = (allowedOnDesk: boolean) => ({
+    storage: { "mewla:v3:servers": JSON.stringify([deskSigned, studioSigned]) },
+    network: {
+      [deskKey.probeURL]: deskKey.probe("Desk"),
+      [studioKey.probeURL]: studioKey.probe("Studio"),
+      // Joined before the question existed: Desk dials Studio, neither holds a yes.
+      "GET http://desk.test:9877/computers": json({ computers: [{ name: "Studio", daemon_id: studio.daemonId, direction: "outbound", online: true, allowed: allowedOnDesk }] }),
+      "GET http://studio.test:9877/computers": json({ computers: [{ name: "Desk", device_id: `computer-${desk.daemonId.slice(0, 16)}`, direction: "inbound", online: true, allowed: false }] }),
+      "POST http://desk.test:9877/computers/allow": json({}),
+      "POST http://studio.test:9877/computers/allow": json({}),
+    },
+  });
+  const posts = (app: Awaited<ReturnType<typeof open>>) =>
+    app.requests().filter((r) => r.method === "POST" && r.url.includes("/computers")).map((r) => r.url);
+
+  test("the phone asks once, in plain words; Not now joins nothing, and the row says it waits", async () => {
+    const app = await open(HARNESS, setup({ server: { daemonPublicKey: deskKey.publicKey }, servers: [studioSigned] }, joined(true)));
+    const asked: string[] = [];
+    app.onDialog((dialog) => {
+      asked.push(`${dialog.title} | ${dialog.message}`);
+      return "Not now";
+    });
+    await stepUntil(app, () => asked.length === 1);
+    expect(asked[0]).toBe("Let Desk and Studio work as one? | Each can then start Workers, read files and run commands on the other, as you.");
+    await app.waitFor("text:Paired · waiting for your yes");
+    expect(posts(app)).toEqual([]);
+    // Back on the page: the answer is kept, no second question.
+    await app.press("id:computer-settings");
+    await app.waitFor("id:settings");
+    await app.back();
+    await app.wait(500);
+    expect(asked).toHaveLength(1);
+    expect(posts(app)).toEqual([]);
+  }, 20_000);
+
+  test("a yes tells both computers", async () => {
+    const app = await open(HARNESS, setup({ server: { daemonPublicKey: deskKey.publicKey }, servers: [studioSigned] }, joined(false)));
+    app.onDialog((dialog) => (dialog.title === "Let Desk and Studio work as one?" ? "Yes" : null));
+    await stepUntil(app, () => posts(app).length === 2);
+    expect(posts(app).sort()).toEqual(["http://desk.test:9877/computers/allow", "http://studio.test:9877/computers/allow"]);
+    const bodies = app.requests().filter((r) => r.url.endsWith("/computers/allow")).map((r) => String(r.body));
+    expect(bodies.some((body) => body.includes(studio.daemonId))).toBe(true);
+    expect(bodies.some((body) => body.includes(desk.daemonId))).toBe(true);
+  }, 20_000);
 });
