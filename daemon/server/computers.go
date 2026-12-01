@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
@@ -173,4 +174,48 @@ func (s *Server) handleComputerRules(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"rules": rules})
+}
+
+// handleComputerAllow is the person's yes (POST {"expected_daemon_id": …}) to
+// this computer working with another one, or its withdrawal ("deny": true),
+// asked once per pair on the phone. Only a phone or browser the person paired
+// can say it: a computer's key opens /computer alone.
+func (s *Server) handleComputerAllow(w http.ResponseWriter, r *http.Request) {
+	if s.computers == nil {
+		http.Error(w, "computers unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<10))
+	if err != nil {
+		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	sum := sha256.Sum256(body)
+	device, ok := s.authenticateRequest(w, r, "mewla-computer-admin:allow:POST:/computers/allow:sha256="+hex.EncodeToString(sum[:]))
+	if !ok {
+		return
+	}
+	var in struct {
+		DaemonID string `json:"expected_daemon_id"`
+		Deny     bool   `json:"deny"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil || strings.TrimSpace(in.DaemonID) == "" {
+		http.Error(w, "send {\"expected_daemon_id\": \"…\"}", http.StatusBadRequest)
+		return
+	}
+	req := computers.Request{Action: "allow", ExpectedDaemonID: in.DaemonID, Deny: in.Deny, Asker: "the app"}
+	if device != nil {
+		req.Asker = fmt.Sprintf("%s (%s)", device.Name, device.ID)
+	}
+	result, err := s.computers.Handle(r.Context(), req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
 }

@@ -38,6 +38,9 @@ type Options struct {
 	// person; the other computers show it ("1 needs you"). Nil means this
 	// computer does not report one.
 	OpenRequests func() int
+	// NoComputers: a daemon started for tests, which never pairs with,
+	// dials or lets in another computer (also MEWLA_NO_COMPUTERS).
+	NoComputers bool
 	// OnChange is called, outside the Manager's lock, when what PeerViews
 	// show changes: a channel opens or closes, a computer reports new caps or
 	// a new open-request count, a peer is added or removed.
@@ -159,7 +162,7 @@ func outboundKey(daemonID string) string { return "out:" + daemonID }
 func inboundKey(deviceID string) string  { return "in:" + deviceID }
 
 func (m *Manager) startLoopLocked(peer outboundPeer) {
-	if m.runCtx == nil {
+	if m.runCtx == nil || m.computersOff() {
 		return
 	}
 	key := outboundKey(peer.DaemonID)
@@ -185,7 +188,7 @@ func (m *Manager) outboundLoop(ctx context.Context, daemonID string) {
 		if !ok {
 			return
 		}
-		ws, remote, url, err := dial(ctx, peer, m.hello())
+		ws, remote, url, err := dial(ctx, peer, m.helloFor(key), m.opts.Auth)
 		if err != nil {
 			m.setError(key, err)
 			if !sleepCtx(ctx, backoff) {
@@ -239,13 +242,28 @@ func (m *Manager) ServeInbound(w http.ResponseWriter, r *http.Request, device *a
 	}
 	_ = ws.SetReadDeadline(time.Time{})
 	conn := newPeerConn(ws, "")
+	if m.computersOff() {
+		_ = conn.write(frame{Type: "error", Error: ErrNoComputers.Error()})
+		ws.Close()
+		return
+	}
 	if first.Hello.Protocol != ProtocolVersion {
 		_ = conn.write(frame{Type: "error", Error: versionMismatch(ProtocolVersion, m.opts.Version).Error()})
 		ws.Close()
 		return
 	}
-	hello := m.hello()
-	assertion, err := m.opts.Auth.CreateServerAssertion(helloPurpose)
+	// The dialling computer proves the identity its device id names; that
+	// proven id, never the one its hello states, is the computer's id here.
+	daemonID, proven := auth.VerifyComputerBinding(first.Hello.DaemonPublicKey, m.opts.Auth.DaemonID(), device.ID, device.PublicKeyHex, first.Hello.Binding)
+	if !proven || m.opts.Auth.PinComputerIdentity(device.ID, daemonID, first.Hello.DaemonPublicKey) != nil {
+		_ = conn.write(frame{Type: "error", Error: "this computer did not prove its identity; add it again"})
+		ws.Close()
+		return
+	}
+	first.Hello.DaemonID = daemonID
+	hello := m.helloFor(inboundKey(device.ID))
+	// Signed over the nonce the dialler chose: a recorded answer is no use.
+	assertion, err := m.opts.Auth.CreateChallengeAssertionFor(auth.ComputerHelloPurpose, first.Hello.Nonce)
 	if err != nil {
 		ws.Close()
 		return
@@ -288,6 +306,16 @@ func (m *Manager) hello() Hello {
 		Caps:         caps,
 		OpenRequests: m.openRequests(),
 	}
+}
+
+// helloFor is the hello for the computer behind key: whether the person
+// allowed it here rides along, so the other side can say it too.
+func (m *Manager) helloFor(key string) Hello {
+	hello := m.hello()
+	m.mu.Lock()
+	hello.AllowsYou = m.allowedLocked(m.peerDaemonIDLocked(key))
+	m.mu.Unlock()
+	return hello
 }
 
 func (m *Manager) openRequests() *int {
@@ -409,7 +437,8 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 				m.mu.Lock()
 				moved := false
 				if hello, ok := m.hellos[key]; ok {
-					moved = !reflect.DeepEqual(hello.Caps, incoming.Hello.Caps) || !sameCount(hello.OpenRequests, incoming.Hello.OpenRequests)
+					moved = !reflect.DeepEqual(hello.Caps, incoming.Hello.Caps) || !sameCount(hello.OpenRequests, incoming.Hello.OpenRequests) || hello.AllowsYou != incoming.Hello.AllowsYou
+					hello.AllowsYou = incoming.Hello.AllowsYou
 					hello.Caps = incoming.Hello.Caps
 					hello.OpenRequests = incoming.Hello.OpenRequests
 					m.hellos[key] = hello
@@ -434,6 +463,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 	// The open-request count is told as soon as it moves (checked every
 	// tick); it rides a hello with the caps last sent.
 	sentCount := m.openRequests()
+	sentAllows := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -442,7 +472,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 		case <-ticker.C:
 			pings++
 			if pings%6 != 0 && !sameCount(m.openRequests(), sentCount) {
-				hello := m.hello()
+				hello := m.helloFor(key)
 				if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
 					conn.ws.Close()
 					return
@@ -450,13 +480,14 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 				sentCaps, sentCount = hello.Caps, hello.OpenRequests
 			}
 			if pings%6 == 0 {
-				if hello := m.hello(); !reflect.DeepEqual(hello.Caps, sentCaps) || !sameCount(hello.OpenRequests, sentCount) {
+				if hello := m.helloFor(key); !reflect.DeepEqual(hello.Caps, sentCaps) || !sameCount(hello.OpenRequests, sentCount) || hello.AllowsYou != sentAllows {
 					if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
 						conn.ws.Close()
 						return
 					}
 					sentCaps = hello.Caps
 					sentCount = hello.OpenRequests
+					sentAllows = hello.AllowsYou
 				}
 				conn.writeMu.Lock()
 				err := conn.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(10*time.Second))
@@ -484,10 +515,7 @@ func (m *Manager) saveSeenLocked(key string) {
 		delete(m.lastSeen, key)
 		return
 	}
-	record := seenRecord{At: m.lastSeen[key], DaemonID: m.state.Seen[key].DaemonID}
-	if hello, ok := m.hellos[key]; ok && hello.DaemonID != "" {
-		record.DaemonID = hello.DaemonID
-	}
+	record := seenRecord{At: m.lastSeen[key], DaemonID: m.peerDaemonIDLocked(key)}
 	m.state.Seen[key] = record
 	m.saveLocked()
 }
@@ -547,14 +575,13 @@ func (m *Manager) forgetInbound(deviceID string) {
 	if conn := m.conns[key]; conn != nil {
 		conn.ws.Close()
 	}
-	if m.knownKeyLocked(key) {
-		// Paired again with a new key: the same computer, whose old channel
-		// ends; its Workers here stay its own.
-		return
-	}
-	delete(m.lastSeen, key)
-	delete(m.state.Seen, key)
+	// Its Workers here stop being its own, also when it paired again with a
+	// new key: whatever holds the new key starts afresh (review fix 1).
 	m.releaseLentLocked(key)
+	if !m.knownKeyLocked(key) {
+		delete(m.lastSeen, key)
+		delete(m.state.Seen, key)
+	}
 	m.saveLocked()
 }
 
@@ -572,7 +599,7 @@ func (m *Manager) peersLocked() []PeerView {
 			continue
 		}
 		key := inboundKey(device.ID)
-		view := PeerView{Name: device.Name, DeviceID: device.ID, Direction: DirectionInbound, added: device.AddedAt}
+		view := PeerView{Name: device.Name, DeviceID: device.ID, DaemonID: device.DaemonID, Direction: DirectionInbound, added: device.AddedAt}
 		if !device.LastSeenAt.IsZero() {
 			seen := device.LastSeenAt
 			view.LastSeen = &seen
@@ -645,18 +672,19 @@ func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 		}
 		view.Version = hello.Version
 		view.Protocol = hello.Protocol
-		if view.DaemonID == "" {
-			view.DaemonID = hello.DaemonID
-		}
+
 	}
-	if view.DaemonID == "" {
-		view.DaemonID = m.state.Seen[key].DaemonID
-	}
+
 	if seen, ok := m.lastSeen[key]; ok {
 		seenCopy := seen
 		view.LastSeen = &seenCopy
 	}
 	view.LastError = m.lastErr[key]
+	view.Allowed = m.allowedLocked(view.DaemonID)
+	if hello, ok := m.hellos[key]; ok && view.Online {
+		there := hello.AllowsYou
+		view.AllowedThere = &there
+	}
 }
 
 // resolveLocked finds a computer by name, then by a unique name prefix, then
@@ -730,6 +758,12 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 		// The Brain-to-Brain messages are gone: another computer is reached
 		// through its Workers, files and commands.
 		return Result{}, fmt.Errorf("mewla computers %s is gone: start a Worker there (mewla worker spawn -computer %s), read its files (mewla computers read %s:<path>) or run a command (mewla computers run %s -- …)", req.Action, nameOr(req.Computer), nameOr(req.Computer), nameOr(req.Computer))
+	case "invite", "add", "allow":
+		if m.computersOff() {
+			return Result{}, ErrNoComputers
+		}
+	}
+	switch strings.TrimSpace(req.Action) {
 	case "invite":
 		return m.invite()
 	case "add":
@@ -740,6 +774,8 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 		return m.handleFile(ctx, req)
 	case "rules":
 		return m.handleRules(ctx, req)
+	case "allow":
+		return m.allow(req)
 	case "run":
 		out, err := m.RunCommand(ctx, req.Computer, RunRequest{Argv: req.Argv, Dir: req.Dir, Timeout: time.Duration(req.TimeoutSeconds) * time.Second})
 		if err != nil {
@@ -807,7 +843,7 @@ func (m *Manager) add(ctx context.Context, req Request) (Result, error) {
 			continue
 		}
 		pairCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		lastErr = pair(pairCtx, base, invite, deviceID, m.name(), key)
+		lastErr = pair(pairCtx, base, invite, deviceID, m.name(), key, m.opts.Auth)
 		cancel()
 		if lastErr == nil {
 			reached = base

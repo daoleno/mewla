@@ -97,7 +97,7 @@ mkdir -p "$state/mewla"
 printf '[[executors]]\nname = "agent"\ncommand = "%s"\nkind = "cursor"\n' "$state/bin/cursor-agent" > "$state/mewla/executors.toml"
 # On loopback: the emulator reaches it as 10.0.2.2. MEWLA_NO_AUTOUPDATE: a released daemon older than
 # Latest would update itself and restart in the middle of the check.
-env -i HOME="$state/home" PATH="$state/bin:$PATH" TERM=xterm-256color MEWLA_BRAIN_HOST_EXECUTOR=agent MEWLA_NO_AUTOUPDATE=1 \
+env -i HOME="$state/home" PATH="$state/bin:$PATH" TERM=xterm-256color MEWLA_BRAIN_HOST_EXECUTOR=agent MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
   "$MEWLA" serve -addr "127.0.0.1:$PORT" -state-dir "$state/mewla" > "$OUT/daemon.log" 2>&1 &
 daemon=$!
 # The session host outlives its daemon: stop it and its Sessions by the pids it reports.

@@ -27,6 +27,7 @@ func TestReadOfAPipeIsRefusedAtOnce(t *testing.T) {
 	bind(mac, &spawns)
 	p := pairPhone(t, linux, mac)
 	connectWithPhone(t, p, linux, mac)
+	sayYes(t, p, linux, mac)
 	eventually(t, "channel up", func() bool { return linux.peer("mac").Online })
 	fifo := filepath.Join(t.TempDir(), "pipe")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
@@ -64,6 +65,7 @@ func TestAStuckCallDoesNotHoldShutdown(t *testing.T) {
 	})
 	p := pairPhone(t, linux, mac)
 	connectWithPhone(t, p, linux, mac)
+	sayYes(t, p, linux, mac)
 	eventually(t, "channel up", func() bool { return linux.peer("mac").Online })
 	go func() {
 		key, _, _ := linux.manager.PeerKey("mac")

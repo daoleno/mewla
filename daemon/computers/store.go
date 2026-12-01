@@ -35,6 +35,9 @@ type persisted struct {
 	// Facts are ledger facts of lent Sessions whose owner could not be told
 	// yet, in the order they happened (ledger.go).
 	Facts []queuedFact `json:"facts,omitempty"`
+	// Allowed is the person's yes per computer, by its pinned daemon id
+	// (consent.go).
+	Allowed map[string]allowRecord `json:"allowed,omitempty"`
 }
 
 type seenRecord struct {

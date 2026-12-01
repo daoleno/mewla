@@ -127,7 +127,7 @@ up() {
   (cd "$S/work" || exit 1
   env -i HOME="$HOME" USER="$USER" LANG=en_US.UTF-8 TERM=xterm-256color SHELL=/bin/zsh \
     PATH="$AGENT_PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
-    TMUX_TMPDIR="$S/tmux" MEWLA_STATE_ROOT="$S/state" MEWLA_NO_AUTOUPDATE=1 MEWLA_BRAIN_HOST_EXECUTOR=brainstub \
+    TMUX_TMPDIR="$S/tmux" MEWLA_STATE_ROOT="$S/state" MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 MEWLA_BRAIN_HOST_EXECUTOR=brainstub \
     MEWLA_NO_CONFIG_TAKEOVER=1 ${CODEX_HOME:+CODEX_HOME="$CODEX_HOME"} \
     "$S/bin/mewla" serve -addr "127.0.0.1:$PORT" -loopback-only -state-dir "$S/state" >> "$S/daemon.log" 2>&1 < /dev/null &
     echo $! > "$S/daemon.pid")

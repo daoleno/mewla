@@ -239,15 +239,25 @@ func TestComputerKeyOnlyOpensComputerRoute(t *testing.T) {
 	}
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
 	token, _ := manager.IssuePairingTokenForKind(time.Minute, auth.DeviceKindComputer)
-	if _, err := manager.EnrollDevice(token.Value, "", "", "computer-x", "other", hex.EncodeToString(public)); err != nil {
+	other, err := auth.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	deviceID := "computer-" + other.DaemonID()[:16]
+	if _, err := manager.EnrollDevice(token.Value, "", "", deviceID, "other", hex.EncodeToString(public)); err == nil {
+		t.Fatal("a computer paired without proving its identity")
+	}
+	token, _ = manager.IssuePairingTokenForKind(time.Minute, auth.DeviceKindComputer)
+	if _, err := manager.EnrollComputer(token.Value, "", "", deviceID, "other", hex.EncodeToString(public), auth.ComputerIdentity{
+		DaemonPublicKeyHex: other.PublicKeyHex(), BindingHex: other.CreateComputerBinding(manager.DaemonID(), deviceID, hex.EncodeToString(public))}); err != nil {
 		t.Fatal(err)
 	}
 	sign := func(purpose string) string {
 		nonce := make([]byte, 16)
 		_, _ = rand.Read(nonce)
 		timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
-		signature := ed25519.Sign(private, auth.BuildSignaturePayload(purpose, manager.DaemonID(), "computer-x", timestamp, hex.EncodeToString(nonce)))
-		return auth.AuthorizationHeaderPrefix + "v1:computer-x:" + manager.DaemonID() + ":" + timestamp + ":" + hex.EncodeToString(nonce) + ":" + hex.EncodeToString(signature)
+		signature := ed25519.Sign(private, auth.BuildSignaturePayload(purpose, manager.DaemonID(), deviceID, timestamp, hex.EncodeToString(nonce)))
+		return auth.AuthorizationHeaderPrefix + "v1:" + deviceID + ":" + manager.DaemonID() + ":" + timestamp + ":" + hex.EncodeToString(nonce) + ":" + hex.EncodeToString(signature)
 	}
 	for _, purpose := range []string{"mewla-connect", "mewla-probe", auth.DeviceListPurpose, "mewla-screen"} {
 		if _, err := manager.VerifyAuthorization(sign(purpose), purpose, time.Minute, nil); err == nil {

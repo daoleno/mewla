@@ -65,6 +65,16 @@ type Hello struct {
 	// is "unknown", never zero.
 	OpenRequests *int                  `json:"open_requests,omitempty"`
 	Assertion    *auth.ServerAssertion `json:"assertion,omitempty"`
+	// AllowsYou: the sender's person said yes to the computer it is sent to.
+	AllowsYou bool `json:"allows_you,omitempty"`
+	// Nonce is the dialling computer's fresh 16 bytes (hex): the answering
+	// computer's Assertion signs it, so a recorded hello proves nothing.
+	Nonce string `json:"nonce,omitempty"`
+	// DaemonPublicKey and Binding are the dialling computer's identity and
+	// its binding of the device key it dialled with (auth.ComputerBinding):
+	// the answering computer takes its id from them, never from DaemonID.
+	DaemonPublicKey string `json:"daemon_public_key,omitempty"`
+	Binding         string `json:"binding,omitempty"`
 }
 
 type frame struct {
@@ -77,7 +87,7 @@ type frame struct {
 
 // Request is the control-socket and admin-route request.
 type Request struct {
-	Action   string   `json:"action"` // list, read, ls, run, rules, invite, add, remove
+	Action   string   `json:"action"` // list, read, ls, run, rules, allow, invite, add, remove
 	Computer string   `json:"computer,omitempty"`
 	Invite   string   `json:"invite,omitempty"`
 	Name     string   `json:"name,omitempty"`
@@ -99,6 +109,8 @@ type Request struct {
 	Rules *string `json:"rules,omitempty"`
 	// All lists replaced identities too.
 	All bool `json:"all,omitempty"`
+	// Deny takes back the person's yes (allow).
+	Deny bool `json:"deny,omitempty"`
 }
 
 type Result struct {
@@ -135,6 +147,11 @@ type PeerView struct {
 	// computer under a new identity (a reinstall, a new state), paired after
 	// this one was last heard from. list leaves it out unless asked (All).
 	ReplacedBy string `json:"replaced_by,omitempty"`
+	// Allowed: the person said yes to this pair here, so that computer may
+	// start Workers, read files and run commands on this one. AllowedThere is
+	// the same on the other computer, as it last said (absent: unknown).
+	Allowed      bool  `json:"allowed"`
+	AllowedThere *bool `json:"allowed_there,omitempty"`
 	// added is when this entry was paired.
 	added time.Time
 }

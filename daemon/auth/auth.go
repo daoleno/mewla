@@ -38,6 +38,9 @@ const (
 	DeviceKindComputer = "computer"
 
 	computerInviteSignatureDomain = "mewla-computer-invite-v1\x00"
+	// computerBindingDomain separates a computer's binding of its device key
+	// to its daemon identity from every other signed payload.
+	computerBindingDomain = "mewla-computer-binding-v1\x00"
 )
 
 var (
@@ -49,15 +52,24 @@ var (
 	// ErrDeviceKeyMismatch: the device id is already paired with another key.
 	ErrDeviceKeyMismatch   = errors.New("device id already paired with a different key")
 	ErrExpiredPairingToken = errors.New("expired pairing token")
+	// ErrComputerIdentity refuses a computer whose binding does not prove the
+	// identity its device id names.
+	ErrComputerIdentity = errors.New("the computer did not prove its identity for this device")
 )
 
 type TrustedDevice struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	PublicKeyHex string    `json:"public_key_hex"`
-	Kind         string    `json:"kind,omitempty"`
-	AddedAt      time.Time `json:"added_at"`
-	LastSeenAt   time.Time `json:"last_seen_at"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	PublicKeyHex string `json:"public_key_hex"`
+	Kind         string `json:"kind,omitempty"`
+	// DaemonID and DaemonPublicKeyHex pin the identity of the Mewla computer
+	// behind a computer-kind device, proven by its binding (ComputerBinding)
+	// when it paired or, for a pairing older than that, the first time it
+	// connected since. Nothing else names that computer.
+	DaemonID           string    `json:"daemon_id,omitempty"`
+	DaemonPublicKeyHex string    `json:"daemon_public_key,omitempty"`
+	AddedAt            time.Time `json:"added_at"`
+	LastSeenAt         time.Time `json:"last_seen_at"`
 	ClientApp
 }
 
@@ -77,9 +89,11 @@ type ClientApp struct {
 }
 
 type DeviceInfo struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	Kind       string    `json:"kind,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind,omitempty"`
+	// DaemonID is the pinned identity of a computer-kind device.
+	DaemonID   string    `json:"daemon_id,omitempty"`
 	AddedAt    time.Time `json:"added_at"`
 	LastSeenAt time.Time `json:"last_seen_at"`
 	ClientApp
@@ -225,6 +239,7 @@ func (m *Manager) ListDevices() []DeviceInfo {
 				ID:         device.ID,
 				Name:       device.Name,
 				Kind:       device.Kind,
+				DaemonID:   device.DaemonID,
 				AddedAt:    device.AddedAt,
 				LastSeenAt: device.LastSeenAt,
 				ClientApp:  device.ClientApp,
@@ -368,6 +383,26 @@ func (m *Manager) IssuePairingTokenForKind(ttl time.Duration, kind string) (Pair
 }
 
 func (m *Manager) EnrollDevice(token, expectedDaemonID, expectedPublicKeyHex, deviceID, deviceName, devicePublicKeyHex string) (*TrustedDevice, error) {
+	return m.enroll(token, expectedDaemonID, expectedPublicKeyHex, deviceID, deviceName, devicePublicKeyHex, nil)
+}
+
+// ComputerIdentity is a Mewla computer's proof, at pairing, that its device
+// key is its own: its daemon public key and its binding of the device key.
+type ComputerIdentity struct {
+	DaemonPublicKeyHex string
+	BindingHex         string
+}
+
+// EnrollComputer pairs another Mewla computer. Its device id must be the one
+// its identity names ("computer-" + the first 16 of its daemon id) and its
+// binding must sign this daemon, that device id and that device key, so a
+// fresh invite in anyone's hands can pair a new computer but never take the
+// place of one already paired.
+func (m *Manager) EnrollComputer(token, expectedDaemonID, expectedPublicKeyHex, deviceID, deviceName, devicePublicKeyHex string, identity ComputerIdentity) (*TrustedDevice, error) {
+	return m.enroll(token, expectedDaemonID, expectedPublicKeyHex, deviceID, deviceName, devicePublicKeyHex, &identity)
+}
+
+func (m *Manager) enroll(token, expectedDaemonID, expectedPublicKeyHex, deviceID, deviceName, devicePublicKeyHex string, identity *ComputerIdentity) (*TrustedDevice, error) {
 	token = strings.TrimSpace(token)
 	deviceID = strings.TrimSpace(deviceID)
 	deviceName = strings.TrimSpace(deviceName)
@@ -386,6 +421,14 @@ func (m *Manager) EnrollDevice(token, expectedDaemonID, expectedPublicKeyHex, de
 	}
 	if expectedPublicKeyHex != "" && expectedPublicKeyHex != m.PublicKeyHex() {
 		return nil, ErrWrongDaemon
+	}
+	var provenDaemonID, provenDaemonKey string
+	if identity != nil {
+		id, ok := VerifyComputerBinding(identity.DaemonPublicKeyHex, m.daemonID, deviceID, devicePublicKeyHex, identity.BindingHex)
+		if !ok {
+			return nil, ErrComputerIdentity
+		}
+		provenDaemonID, provenDaemonKey = id, normalizeHex(identity.DaemonPublicKeyHex)
 	}
 
 	// A computer that pairs again with a fresh invite replaces the key it had
@@ -421,12 +464,19 @@ func (m *Manager) EnrollDevice(token, expectedDaemonID, expectedPublicKeyHex, de
 	if deviceName == "" {
 		deviceName = deviceID
 	}
+	if pairing.Kind == DeviceKindComputer && provenDaemonID == "" {
+		// A computer pairs only with its identity (EnrollComputer).
+		return nil, ErrComputerIdentity
+	}
 	existing, ok := m.devices[deviceID]
 	if ok && existing.PublicKeyHex != devicePublicKeyHex {
-		// Another Mewla computer that forgot this one (its key is gone) joins
-		// again with a fresh one-time invite: the invite is the person's
-		// say-so, and the computer has one key here, the new one.
+		// The same Mewla computer, which forgot this one (its key is gone),
+		// joins again with a fresh one-time invite and a new device key. Its
+		// binding proves it is that computer; anyone else is refused.
 		if existing.Kind != DeviceKindComputer || pairing.Kind != DeviceKindComputer {
+			return nil, ErrDeviceKeyMismatch
+		}
+		if existing.DaemonPublicKeyHex != "" && existing.DaemonPublicKeyHex != provenDaemonKey {
 			return nil, ErrDeviceKeyMismatch
 		}
 		replaced = true
@@ -436,12 +486,14 @@ func (m *Manager) EnrollDevice(token, expectedDaemonID, expectedPublicKeyHex, de
 		return nil, fmt.Errorf("device id already paired as a different kind")
 	}
 	device := &TrustedDevice{
-		ID:           deviceID,
-		Name:         deviceName,
-		PublicKeyHex: devicePublicKeyHex,
-		Kind:         pairing.Kind,
-		AddedAt:      now,
-		LastSeenAt:   now,
+		ID:                 deviceID,
+		Name:               deviceName,
+		PublicKeyHex:       devicePublicKeyHex,
+		Kind:               pairing.Kind,
+		AddedAt:            now,
+		LastSeenAt:         now,
+		DaemonID:           provenDaemonID,
+		DaemonPublicKeyHex: provenDaemonKey,
 	}
 	if existing != nil {
 		device.AddedAt = existing.AddedAt
@@ -688,6 +740,9 @@ const (
 	// ConnectProofPurpose is the first frame on a paired device's socket; the
 	// challenge is the nonce of the device's own signed connect.
 	ConnectProofPurpose ChallengePurpose = "mewla-connect-proof"
+	// ComputerHelloPurpose answers the hello of another Mewla computer that
+	// dialled this one; the challenge is the nonce it chose.
+	ComputerHelloPurpose ChallengePurpose = "mewla-computer-hello-challenge"
 )
 
 // CreateChallengeAssertion proves this daemon is alive and holds its identity
@@ -1277,4 +1332,80 @@ func writeFileAtomicWithParentSync(
 		return PersistenceResult{}, fmt.Errorf("replace persisted file: %w", err)
 	}
 	return PersistenceResult{Applied: true, Durable: true}, nil
+}
+
+// CreateComputerBinding signs, with this daemon's identity, that deviceID with
+// devicePublicKeyHex is this computer's key on the computer serverDaemonID.
+// It is static: only the holder of the device key can use the channel it
+// binds, so a copy of it proves nothing to anyone else.
+func (m *Manager) CreateComputerBinding(serverDaemonID, deviceID, devicePublicKeyHex string) string {
+	return hex.EncodeToString(ed25519.Sign(m.privateKey, computerBindingPayload(serverDaemonID, deviceID, devicePublicKeyHex)))
+}
+
+// VerifyComputerBinding checks a binding and answers the daemon id it proves:
+// the device id must be "computer-" + the first 16 of that id.
+func VerifyComputerBinding(daemonPublicKeyHex, serverDaemonID, deviceID, devicePublicKeyHex, bindingHex string) (string, bool) {
+	publicKey, err := decodeFixedHex(normalizeHex(daemonPublicKeyHex), ed25519.PublicKeySize)
+	if err != nil {
+		return "", false
+	}
+	signature, err := decodeFixedHex(normalizeHex(bindingHex), ed25519.SignatureSize)
+	if err != nil {
+		return "", false
+	}
+	sum := sha256.Sum256(publicKey)
+	daemonID := hex.EncodeToString(sum[:])
+	if strings.TrimSpace(deviceID) != "computer-"+daemonID[:16] {
+		return "", false
+	}
+	if !ed25519.Verify(ed25519.PublicKey(publicKey), computerBindingPayload(serverDaemonID, deviceID, devicePublicKeyHex), signature) {
+		return "", false
+	}
+	return daemonID, true
+}
+
+func computerBindingPayload(serverDaemonID, deviceID, devicePublicKeyHex string) []byte {
+	return []byte(computerBindingDomain + normalizeHex(serverDaemonID) + "\x00" + strings.TrimSpace(deviceID) + "\x00" + normalizeHex(devicePublicKeyHex))
+}
+
+// PinComputerIdentity records the proven identity of a computer-kind device
+// paired before bindings existed, the first time it proves one; a device
+// already pinned keeps its identity and a different one is refused.
+func (m *Manager) PinComputerIdentity(deviceID, daemonID, daemonPublicKeyHex string) error {
+	daemonPublicKeyHex = normalizeHex(daemonPublicKeyHex)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	device, ok := m.devices[deviceID]
+	if !ok || device.Kind != DeviceKindComputer {
+		return ErrComputerIdentity
+	}
+	if device.DaemonPublicKeyHex != "" {
+		if device.DaemonPublicKeyHex != daemonPublicKeyHex {
+			return ErrComputerIdentity
+		}
+		return nil
+	}
+	next := make(map[string]*TrustedDevice, len(m.devices))
+	for id, d := range m.devices {
+		next[id] = d
+	}
+	pinned := *device
+	pinned.DaemonID, pinned.DaemonPublicKeyHex = daemonID, daemonPublicKeyHex
+	next[deviceID] = &pinned
+	persistence, err := m.saveDevicesSnapshotLocked(next)
+	if persistence.Applied {
+		m.devices = next
+	}
+	return err
+}
+
+// Device is the trusted device deviceID, or false.
+func (m *Manager) Device(deviceID string) (TrustedDevice, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	device, ok := m.devices[deviceID]
+	if !ok || device == nil {
+		return TrustedDevice{}, false
+	}
+	return *device, true
 }

@@ -45,16 +45,31 @@ func safeName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00")
 }
 
-// contextRoot is where a peer's brief folders land on this computer.
+// contextRoot is where a peer's brief folders land on this computer: a folder
+// named by the channel key, which the pairing pinned (never by what the peer
+// says), made of hex and one dash only, so it cannot leave from/.
 func (m *Manager) contextRoot(peer Peer) string {
-	who := peer.DaemonID
-	if len(who) > 16 {
-		who = who[:16]
+	return filepath.Join(m.dir, "from", keyFolder(peer.Key))
+}
+
+// keyFolder is a channel key as one safe path element: "out-<hex16>" or
+// "in-<hex16>".
+func keyFolder(key string) string {
+	side, id, _ := strings.Cut(key, ":")
+	id = strings.TrimPrefix(id, "computer-")
+	clean := make([]byte, 0, 16)
+	for i := 0; i < len(id) && len(clean) < 16; i++ {
+		if c := id[i]; (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
+			clean = append(clean, c)
+		}
 	}
-	if who == "" {
-		who = strings.NewReplacer(":", "-", "/", "-").Replace(peer.Key)
+	if side != "out" {
+		side = "in"
 	}
-	return filepath.Join(m.dir, "from", who)
+	if len(clean) == 0 {
+		clean = []byte("unknown")
+	}
+	return side + "-" + string(clean)
 }
 
 func (m *Manager) contextDir(peer Peer, token, name string) (string, error) {

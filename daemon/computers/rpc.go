@@ -200,6 +200,7 @@ func (m *Manager) serveCall(ctx context.Context, key string, conn *peerConn, inc
 	handler := m.handlers[incoming.Method]
 	peer := Peer{Key: key, Name: m.peerNameLocked(key), DaemonID: m.peerDaemonIDLocked(key)}
 	known := m.knownKeyLocked(key)
+	allowed := m.allowedLocked(peer.DaemonID)
 	m.mu.Unlock()
 	out := answer{ID: incoming.ID}
 	if !known {
@@ -207,6 +208,9 @@ func (m *Manager) serveCall(ctx context.Context, key string, conn *peerConn, inc
 		out.Code, out.Error = "not_paired", "this computer is no longer paired with that one"
 	} else if handler == nil {
 		out.Code, out.Error = "unknown_method", fmt.Sprintf("this computer does not know %q; update Mewla on it", incoming.Method)
+	} else if gatedMethods[incoming.Method] && !allowed {
+		err := m.notAllowed(peer)
+		out.Code, out.Error = ErrorCode(err), err.Error()
 	} else {
 		result, err := handler(ctx, peer, incoming.Args)
 		if err != nil {
@@ -239,10 +243,14 @@ func (m *Manager) peerDaemonIDLocked(key string) string {
 	if daemonID, ok := strings.CutPrefix(key, "out:"); ok {
 		return daemonID
 	}
-	if hello, ok := m.hellos[key]; ok && hello.DaemonID != "" {
-		return hello.DaemonID
+	// An inbound computer is the identity its pairing pinned (proven by its
+	// binding), never the id its hello states.
+	if deviceID, ok := strings.CutPrefix(key, "in:"); ok {
+		if device, ok := m.opts.Auth.Device(deviceID); ok {
+			return device.DaemonID
+		}
 	}
-	return m.state.Seen[key].DaemonID
+	return ""
 }
 
 // PeerKey finds the channel key of a computer by name, as Call takes it.

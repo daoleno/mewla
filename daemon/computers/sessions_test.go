@@ -81,6 +81,7 @@ func TestWorkerOnAnotherComputerBelongsToItsStarter(t *testing.T) {
 	bind(other, &started)
 	p := pairPhone(t, linux, mac, other)
 	connectWithPhone(t, p, linux, mac)
+	sayYes(t, p, linux, mac)
 	connectWithPhone(t, p, other, mac)
 	eventually(t, "channels up", func() bool { return linux.peer("mac").Online && other.peer("mac").Online })
 
@@ -170,6 +171,7 @@ func TestWorkerOnAnotherComputerBelongsToItsStarter(t *testing.T) {
 	}
 	// Paired again, linux gets nothing back of what was released.
 	connectWithPhone(t, p, linux, mac)
+	sayYes(t, p, linux, mac)
 	eventually(t, "joined again", func() bool { return linux.peer("mac").Online })
 	if owner := mac.manager.LentOwner(lentSession); owner != "" {
 		t.Fatalf("a re-pair gave the released Session back to %s", owner)
@@ -189,6 +191,7 @@ func TestAComputersRulesTravelWithIt(t *testing.T) {
 	bind(mac, &started)
 	p := pairPhone(t, linux, mac)
 	connectWithPhone(t, p, linux, mac)
+	sayYes(t, p, linux, mac)
 	eventually(t, "channel up", func() bool { return linux.peer("mac").Online })
 
 	rules := "Ask before anything on the screen while he is in a call."
@@ -244,6 +247,7 @@ func TestTwoComputersEachRunningTheOthersWorkerKeepMoving(t *testing.T) {
 	bind(mac, &started)
 	p := pairPhone(t, linux, mac)
 	connectWithPhone(t, p, linux, mac)
+	sayYes(t, p, linux, mac)
 	eventually(t, "channels up", func() bool { return linux.peer("mac").Online && mac.peer("linux").Online })
 	if _, err := linux.manager.Spawn(ctx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w"}); err != nil {
 		t.Fatal(err)
@@ -304,6 +308,7 @@ func TestAWorkerItsOwnerDoesNotKnowBecomesThisComputersOwn(t *testing.T) {
 	bind(mac, &started)
 	p := pairPhone(t, linux, mac)
 	connectWithPhone(t, p, linux, mac)
+	sayYes(t, p, linux, mac)
 	eventually(t, "channel up", func() bool { return linux.peer("mac").Online })
 	// The start reaches the Mac, but linux never records it (as when its
 	// call timed out first).
@@ -334,6 +339,7 @@ func TestOneNameForTwoComputersReachesNeither(t *testing.T) {
 	bind(test, &started)
 	p := pairPhone(t, linux, real, test)
 	connectWithPhone(t, p, linux, real)
+	sayYes(t, p, linux, real)
 	connectWithPhone(t, p, linux, test)
 	online := func() int {
 		n := 0

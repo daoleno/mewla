@@ -62,14 +62,17 @@ var httpClient = &http.Client{Timeout: 20 * time.Second}
 // pair enrolls this computer's client key with the computer behind base,
 // using the invite's one-time token, and checks the signed answer against
 // the key the invite pinned.
-func pair(ctx context.Context, base string, invite Invite, deviceID, deviceName string, key ed25519.PrivateKey) error {
+func pair(ctx context.Context, base string, invite Invite, deviceID, deviceName string, key ed25519.PrivateKey, identity *auth.Manager) error {
+	devicePublic := hex.EncodeToString(key.Public().(ed25519.PublicKey))
 	body, _ := json.Marshal(map[string]string{
 		"enrollment_token":           invite.Token,
 		"expected_daemon_id":         invite.DaemonID,
 		"expected_daemon_public_key": invite.DaemonPublicKey,
 		"device_id":                  deviceID,
 		"device_name":                deviceName,
-		"device_public_key":          hex.EncodeToString(key.Public().(ed25519.PublicKey)),
+		"device_public_key":          devicePublic,
+		"daemon_public_key":          identity.PublicKeyHex(),
+		"computer_binding":           identity.CreateComputerBinding(invite.DaemonID, deviceID, devicePublic),
 	})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/pair", bytes.NewReader(body))
 	if err != nil {
@@ -114,11 +117,14 @@ func websocketURL(base string) string {
 
 // dial opens the /computer channel to an outbound peer on the first address
 // that answers, and checks that the computer behind it holds the pinned key.
-func dial(ctx context.Context, peer outboundPeer, hello Hello) (*websocket.Conn, Hello, string, error) {
+func dial(ctx context.Context, peer outboundPeer, hello Hello, identity *auth.Manager) (*websocket.Conn, Hello, string, error) {
 	key, err := clientKey(peer.ClientSeedHex)
 	if err != nil {
 		return nil, Hello{}, "", err
 	}
+	devicePublic := hex.EncodeToString(key.Public().(ed25519.PublicKey))
+	hello.DaemonPublicKey = identity.PublicKeyHex()
+	hello.Binding = identity.CreateComputerBinding(peer.DaemonID, peer.DeviceID, devicePublic)
 	var lastErr error = errors.New("no address to reach this computer")
 	for _, base := range peer.URLs {
 		if _, err := checkTransport(base); err != nil {
@@ -142,6 +148,12 @@ func dial(ctx context.Context, peer outboundPeer, hello Hello) (*websocket.Conn,
 			continue
 		}
 		conn.SetReadLimit(maxFrameBytes)
+		nonce := make([]byte, 16)
+		if _, err := rand.Read(nonce); err != nil {
+			conn.Close()
+			return nil, Hello{}, "", err
+		}
+		hello.Nonce = hex.EncodeToString(nonce)
 		remote, err := exchangeHello(conn, hello)
 		if err != nil {
 			conn.Close()
@@ -149,7 +161,7 @@ func dial(ctx context.Context, peer outboundPeer, hello Hello) (*websocket.Conn,
 			continue
 		}
 		if remote.DaemonID != peer.DaemonID || remote.Assertion == nil ||
-			!auth.VerifyServerAssertion(peer.DaemonPublicKey, helloPurpose, *remote.Assertion) {
+			!auth.VerifyChallengeAssertionFor(peer.DaemonPublicKey, auth.ComputerHelloPurpose, hello.Nonce, *remote.Assertion) {
 			conn.Close()
 			lastErr = errors.New("the computer at this address is not the paired one")
 			continue
@@ -158,8 +170,6 @@ func dial(ctx context.Context, peer outboundPeer, hello Hello) (*websocket.Conn,
 	}
 	return nil, Hello{}, "", lastErr
 }
-
-const helloPurpose = "mewla-computer-hello"
 
 func exchangeHello(conn *websocket.Conn, hello Hello) (Hello, error) {
 	_ = conn.SetWriteDeadline(time.Now().Add(15 * time.Second))

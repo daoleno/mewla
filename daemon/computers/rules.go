@@ -73,13 +73,13 @@ func (m *Manager) SetRules(text string) error {
 // list what changed now rather than at the next minute's check.
 func (m *Manager) tellCaps() {
 	m.mu.Lock()
-	conns := make([]*peerConn, 0, len(m.conns))
-	for _, conn := range m.conns {
-		conns = append(conns, conn)
+	conns := make(map[string]*peerConn, len(m.conns))
+	for key, conn := range m.conns {
+		conns[key] = conn
 	}
 	m.mu.Unlock()
-	hello := m.hello()
-	for _, conn := range conns {
+	for key, conn := range conns {
+		hello := m.helloFor(key)
 		if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
 			conn.ws.Close()
 		}

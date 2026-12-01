@@ -611,6 +611,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/computer", s.handleComputer)
 	mux.HandleFunc("/computers/invite", s.handleComputersInvite)
 	mux.HandleFunc("/computers/rules", s.handleComputerRules)
+	mux.HandleFunc("/computers/allow", s.handleComputerAllow)
 	mux.HandleFunc("/computers", s.handleComputers)
 	mux.HandleFunc("/agents", s.handleAgents)
 	mux.HandleFunc("/usage", s.handleUsage)
@@ -1035,6 +1036,10 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		// Challenge is the app's own 16 bytes (hex): the answer signs it, so a
 		// recorded answer proves nothing to the next app. Older apps send none.
 		Challenge string `json:"challenge"`
+		// A Mewla computer pairs with its identity: its daemon key and its
+		// binding of the device key to it (auth.EnrollComputer).
+		DaemonPublicKey string `json:"daemon_public_key"`
+		ComputerBinding string `json:"computer_binding"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	decoder := json.NewDecoder(r.Body)
@@ -1053,14 +1058,14 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		proof = signed
 	}
 
-	device, err := s.auth.EnrollDevice(
-		raw.EnrollmentToken,
-		raw.ExpectedDaemonID,
-		raw.ExpectedPublicKey,
-		raw.DeviceID,
-		raw.DeviceName,
-		raw.DevicePublicKey,
-	)
+	var device *auth.TrustedDevice
+	var err error
+	if raw.DaemonPublicKey != "" || raw.ComputerBinding != "" {
+		device, err = s.auth.EnrollComputer(raw.EnrollmentToken, raw.ExpectedDaemonID, raw.ExpectedPublicKey, raw.DeviceID, raw.DeviceName, raw.DevicePublicKey,
+			auth.ComputerIdentity{DaemonPublicKeyHex: raw.DaemonPublicKey, BindingHex: raw.ComputerBinding})
+	} else {
+		device, err = s.auth.EnrollDevice(raw.EnrollmentToken, raw.ExpectedDaemonID, raw.ExpectedPublicKey, raw.DeviceID, raw.DeviceName, raw.DevicePublicKey)
+	}
 	if err != nil {
 		s.recordUsage("pair_failed", map[string]string{"reason": pairFailureClass(err)})
 		http.Error(w, err.Error(), pairErrorStatus(err))
