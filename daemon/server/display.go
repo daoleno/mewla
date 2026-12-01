@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -329,8 +328,9 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 			_, err := inputWriter.Write(msg)
 			return err
 		},
-		// A Mac's agent display is captured with its cursor (the agent's own capture): the viewer draws no second arrow.
-		Cursor: runtime.GOOS == "darwin",
+		// No display's video carries a cursor: a Mac's agent windows are captured without it (their input moves no
+		// pointer) and a Linux agent screen has none, so the viewer draws the pointer where the person taps.
+		Cursor: false,
 		Signal: func(v any) { summary.signal(v); sendJSON(v) },
 		Mark:   summary.mark,
 		Stats: func(st screencast.Stats) {

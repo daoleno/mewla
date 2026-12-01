@@ -6,6 +6,9 @@ import (
 	"context"
 	"errors"
 	"image"
+	"os"
+
+	"github.com/ebitengine/purego/objc"
 )
 
 // ViewAgentDisplay holds the agent display under key and starts a capture of
@@ -69,6 +72,35 @@ func (b *macBackend) WindowPlace(rect image.Rectangle) (image.Rectangle, bool) {
 	return windowPlace(onScreen, display, rect, func(pid int) bool { return appBundle(pid).chromium })
 }
 
+// LeaveOut is what a view of the browser window at place leaves out of its
+// picture (leaveOut): apps' windows over it, by their activation policy (a
+// regular or accessory app is the person's or a parked one; a process that is
+// no app, as the open and save panel's service, draws the page's own sheets).
+func (b *macBackend) LeaveOut(place image.Rectangle) []uint32 {
+	onScreen, err := windowInfos(cgWindowListOnScreenOnly | cgWindowListExcludeDesktop)
+	if err != nil {
+		return nil
+	}
+	self := os.Getpid()
+	return leaveOut(onScreen, place, func(pid int) bool { return appBundle(pid).chromium }, func(pid int) bool {
+		return pid != self && isApp(pid)
+	})
+}
+
+// isApp says whether pid is an app with a Dock icon or a menu bar item of its
+// own (NSApplicationActivationPolicyRegular or Accessory).
+func isApp(pid int) bool {
+	app := false
+	withPool(func() {
+		running := objc.ID(objc.GetClass("NSRunningApplication")).Send(objc.RegisterName("runningApplicationWithProcessIdentifier:"), int32(pid))
+		if running == 0 {
+			return
+		}
+		app = objc.Send[int64](running, objc.RegisterName("activationPolicy")) <= 1
+	})
+	return app
+}
+
 // FocusWindow makes window its app's key window without raising it.
 func (b *macBackend) FocusWindow(pid int, window AppWindow) error {
 	k := loadSkyLight()
@@ -103,5 +135,7 @@ func (s *macSession) ScrollTo(pid int, window AppWindow, x, y, dx, dy int) error
 
 var (
 	_ agentDisplayViewer = (*macBackend)(nil)
+	_ windowLeaver       = (*macBackend)(nil)
 	_ appScroller        = (*macSession)(nil)
+	_ pictureExcluder    = (*macSession)(nil)
 )

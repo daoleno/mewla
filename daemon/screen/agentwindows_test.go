@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,9 +33,10 @@ type fakeWindowViewer struct {
 	viewErr  error
 	place    image.Rectangle
 	lastRect image.Rectangle
+	cursor   []bool // whether each view's capture shows the cursor
 }
 
-func (f *fakeWindowViewer) ViewAgentDisplay(_ context.Context, key string) (Session, image.Rectangle, func(), error) {
+func (f *fakeWindowViewer) ViewAgentDisplay(ctx context.Context, key string) (Session, image.Rectangle, func(), error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.viewErr != nil {
@@ -44,6 +46,7 @@ func (f *fakeWindowViewer) ViewAgentDisplay(_ context.Context, key string) (Sess
 		f.holds = map[string]bool{}
 	}
 	f.holds[key] = true
+	f.cursor = append(f.cursor, cursorShown(ctx))
 	if f.session == nil {
 		f.session = newFakeWindowSession(testAgentDisplay.Dx()*2, testAgentDisplay.Dy()*2)
 	}
@@ -653,5 +656,141 @@ func TestTheVideoViewGivesPicturesAndTakesInput(t *testing.T) {
 	a.mu.Unlock()
 	if told == (vdisplay.Input{}) {
 		t.Fatal("the agent is not told the person used its window")
+	}
+}
+
+// 12-01, the owner's phone: a Finder window lay over two thirds of the agent's
+// page on the agent display, and the view, a crop of that display, showed it.
+func TestAViewLeavesOutWhatLiesOverTheAgentsWindow(t *testing.T) {
+	browser := func(pid int) bool { return pid == 10 }
+	app := func(pid int) bool { return pid == 30 || pid == 40 }
+	place := testCell.Add(image.Pt(0, 30))
+	own := windowInfo{PID: 10, ID: 2, OnScreen: true, Bounds: place}
+	finder := windowInfo{PID: 30, ID: 5, OnScreen: true, Bounds: image.Rect(2526, 33, 3112, 893)}
+	popup := windowInfo{PID: 10, ID: 6, OnScreen: true, Bounds: image.Rect(2412, 80, 2912, 480)}
+	otherAgent := windowInfo{PID: 10, ID: 7, OnScreen: true, Bounds: place.Add(image.Pt(40, 59))}
+	panel := windowInfo{PID: 50, ID: 8, OnScreen: true, Bounds: image.Rect(2330, 60, 3090, 500)} // the open and save panel's service: no app
+	menubar := windowInfo{PID: 60, ID: 9, Layer: 24, OnScreen: true, Bounds: image.Rect(1512, 0, 3112, 30)}
+	elsewhere := windowInfo{PID: 40, ID: 11, OnScreen: true, Bounds: image.Rect(0, 33, 1512, 893)}
+	behind := windowInfo{PID: 40, ID: 12, OnScreen: true, Bounds: image.Rect(1552, 60, 3064, 920)}
+	got := leaveOut([]windowInfo{menubar, finder, popup, otherAgent, panel, elsewhere, own, behind}, place, browser, app)
+	if want := []uint32{5, 7}; !slices.Equal(got, want) {
+		t.Fatalf("left out %v, want the Finder window and the other agent's window (%v)", got, want)
+	}
+	if got := leaveOut([]windowInfo{finder, popup}, place, browser, app); got != nil {
+		t.Fatalf("left out %v when the agent's window is not on the screen", got)
+	}
+}
+
+type leavingViewer struct {
+	*fakeWindowViewer
+	mu    sync.Mutex
+	over  []uint32
+	asked []image.Rectangle
+}
+
+func (l *leavingViewer) LeaveOut(place image.Rectangle) []uint32 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.asked = append(l.asked, place)
+	return append([]uint32(nil), l.over...)
+}
+
+type excludingSession struct {
+	*fakeWindowSession
+	mu       sync.Mutex
+	excluded [][]uint32
+}
+
+func (e *excludingSession) Exclude(windows []uint32) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.excluded = append(e.excluded, windows)
+	return nil
+}
+
+func (e *excludingSession) last() ([]uint32, int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.excluded) == 0 {
+		return nil, 0
+	}
+	return e.excluded[len(e.excluded)-1], len(e.excluded)
+}
+
+// The view keeps leaving out what comes over the window, and lets it back
+// when it goes, without a new frame: a still page gets none.
+func TestAViewLeavesOutAWindowThatComesOverItLater(t *testing.T) {
+	inner := &fakeWindowViewer{pid: 4242, window: AppWindow{ID: 77, Bounds: testCell}, place: testCell.Add(image.Pt(0, 25))}
+	session := &excludingSession{fakeWindowSession: newFakeWindowSession(testAgentDisplay.Dx()*2, testAgentDisplay.Dy()*2)}
+	inner.session = session.fakeWindowSession
+	viewer := &leavingViewer{fakeWindowViewer: inner}
+	a := newAgentWindows(viewer)
+	t.Cleanup(a.Close)
+	// The viewer hands the view a capture that can leave windows out.
+	a.viewer = excludingViewer{leavingViewer: viewer, session: session}
+	a.Opened("c1-1", "mh-signin", testCell)
+	view, err := a.View("mh-signin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.Close()
+	if _, err := view.Next(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := func(want []uint32) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			got, n := session.last()
+			if n > 0 && slices.Equal(got, want) || n == 0 && want == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("left out %v (%d changes), want %v", got, n, want)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	viewer.mu.Lock()
+	viewer.over = []uint32{96051}
+	viewer.mu.Unlock()
+	waitFor([]uint32{96051})
+	viewer.mu.Lock()
+	viewer.over = nil
+	asked := viewer.asked[len(viewer.asked)-1]
+	viewer.mu.Unlock()
+	if asked != testCell.Add(image.Pt(0, 25)) {
+		t.Fatalf("asked about %v, want where the window really is", asked)
+	}
+	waitFor([]uint32{})
+}
+
+// excludingViewer is a leavingViewer whose views capture with session.
+type excludingViewer struct {
+	*leavingViewer
+	session *excludingSession
+}
+
+func (e excludingViewer) ViewAgentDisplay(ctx context.Context, key string) (Session, image.Rectangle, func(), error) {
+	_, bounds, release, err := e.leavingViewer.ViewAgentDisplay(ctx, key)
+	return e.session, bounds, release, err
+}
+
+// The person's taps reach the window without the pointer, so the Mac's cursor
+// is never where they land: the view's capture leaves it out and the phone
+// draws its own arrow (12-01: the owner saw only the handle's white ring).
+func TestAViewOfAnAgentWindowLeavesTheCursorOut(t *testing.T) {
+	a, viewer, _ := newTestWindows(t)
+	a.Opened("c1-1", "mh-signin", testCell)
+	view, err := a.View("mh-signin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.Close()
+	viewer.mu.Lock()
+	defer viewer.mu.Unlock()
+	if len(viewer.cursor) != 1 || viewer.cursor[0] {
+		t.Fatalf("captures showing the cursor: %v, want one without", viewer.cursor)
 	}
 }

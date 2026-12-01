@@ -666,6 +666,9 @@ type macSession struct {
 	// displayID is the display captured; 0 is the main one.
 	displayID uint32
 	input     *macInput
+	// filtering is held while what the capture shows changes (Exclude), so the
+	// stream is not stopped under it.
+	filtering sync.Mutex
 
 	mu     sync.Mutex
 	seq    uint64
@@ -985,7 +988,82 @@ func (s *macSession) Key(keysym uint32, down bool) error {
 	return nil
 }
 
+// Exclude leaves the windows with these numbers out of the picture from now
+// on (none: the whole display again); what lies behind them shows instead.
+func (s *macSession) Exclude(windows []uint32) error {
+	s.filtering.Lock()
+	defer s.filtering.Unlock()
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed || s.stream == 0 {
+		return errors.New("the capture has ended")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	content, err := shareableContent(ctx)
+	if err != nil {
+		return err
+	}
+	defer content.Send(selRelease)
+	want := map[uint32]bool{}
+	for _, id := range windows {
+		want[id] = true
+	}
+	id := s.displayID
+	if id == 0 {
+		id = captureDisplayID()
+	}
+	done := make(chan objc.ID, 1)
+	var handler objc.Block
+	withPool(func() {
+		var display objc.ID
+		displays := content.Send(objc.RegisterName("displays"))
+		for i := uint64(0); i < objc.Send[uint64](displays, selCount); i++ {
+			if d := displays.Send(selObjectAt, i); objc.Send[uint32](d, objc.RegisterName("displayID")) == id {
+				display = d
+			}
+		}
+		if display == 0 {
+			err = errors.New("the display isn't available for capture")
+			return
+		}
+		leave := objc.ID(objc.GetClass("NSMutableArray")).Send(objc.RegisterName("array"))
+		all := content.Send(objc.RegisterName("windows"))
+		for i := uint64(0); i < objc.Send[uint64](all, selCount); i++ {
+			if w := all.Send(selObjectAt, i); want[objc.Send[uint32](w, objc.RegisterName("windowID"))] {
+				leave.Send(objc.RegisterName("addObject:"), w)
+			}
+		}
+		filter := objc.ID(objc.GetClass("SCContentFilter")).Send(selAlloc).Send(objc.RegisterName("initWithDisplay:excludingWindows:"), display, leave)
+		defer filter.Send(selRelease)
+		handler = objc.NewBlock(func(_ objc.Block, err objc.ID) {
+			if err != 0 {
+				err.Send(selRetain)
+			}
+			done <- err
+		})
+		s.stream.Send(objc.RegisterName("updateContentFilter:completionHandler:"), filter, handler)
+	})
+	if err != nil {
+		return err
+	}
+	defer handler.Release()
+	select {
+	case failed := <-done:
+		if failed != 0 {
+			defer failed.Send(selRelease)
+			return fmt.Errorf("change what the capture shows: %s", nsErrorText(failed))
+		}
+		return nil
+	case <-time.After(3 * time.Second):
+		return errors.New("the capture did not confirm what it shows")
+	}
+}
+
 func (s *macSession) Close() error {
+	s.filtering.Lock()
+	defer s.filtering.Unlock()
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()

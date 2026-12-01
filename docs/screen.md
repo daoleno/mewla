@@ -392,7 +392,14 @@ The rules that keep you in charge:
   from **⋯**), the same way a Linux computer shows its agents' displays: a live
   view of just that window, typing and clicks that reach that window only
   (never another of your Chrome windows, and without the pointer), **Take
-  over**, **Give back** and Stop. A page it leaves open for you (a sign-in)
+  over**, **Give back** and Stop. Another app's window that lies over it on
+  the agent display, or another agent's, is left out of the picture; what the
+  browser opens over the page (a popup, a passkey dialog) and the Mac's own
+  sheets stay. The picture carries no cursor of the Mac's: your phone draws
+  the pointer where your tap lands, with its handle. Your taps reach the page
+  while you watch as well; **Take over** holds the agent off. The page keeps
+  the window's desktop size on a Mac (it is not laid out for the phone as on
+  Linux). A page it leaves open for you (a sign-in)
   stays after its turn; its Work card in Brain's thread has a **Take over**
   button that opens Screen at that window with the agent held. It goes when its Worker
   closes, when you close it, or after an hour nobody used it, and you are told.

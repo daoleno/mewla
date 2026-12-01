@@ -7,6 +7,7 @@ import (
 	"image"
 	"io"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -82,6 +83,57 @@ type agentDisplayViewer interface {
 // appScroller is a session that can scroll in one app's window behind others.
 type appScroller interface {
 	ScrollTo(pid int, window AppWindow, x, y, dx, dy int) error
+}
+
+// windowLeaver is an agent display that can say which windows lie over an
+// agent's browser window without being part of it (leaveOut).
+type windowLeaver interface {
+	// LeaveOut is what a view of the browser window at place (global points,
+	// where it really is) leaves out of its picture.
+	LeaveOut(place image.Rectangle) []uint32
+}
+
+// pictureExcluder is a capture that can leave windows out of its picture from
+// now on: the windows behind them show instead.
+type pictureExcluder interface {
+	Exclude(windows []uint32) error
+}
+
+// leaveOut is what a view of the agent's browser window at place leaves out
+// of its picture, from the windows on the screen (front to back): every window
+// in front of it, over it, that is an app's (the person's Finder or Mewla, an
+// app an agent parked on the display: app says which pids are apps), and
+// another browser window of its size (another agent's window). The browser's
+// own windows over it (a popup, a sign-in, its passkey dialog) and the
+// system's sheets (an open or save panel, the system's passkey sheet) stay:
+// they belong to the page. Nil when the window is not found.
+func leaveOut(onScreen []windowInfo, place image.Rectangle, browser, app func(pid int) bool) []uint32 {
+	own := -1
+	for i, w := range onScreen {
+		if w.Layer == 0 && w.OnScreen && w.Bounds == place && browser(w.PID) {
+			own = i
+			break
+		}
+	}
+	if own < 0 {
+		return nil
+	}
+	var out []uint32
+	for _, w := range onScreen[:own] {
+		if !w.OnScreen || w.ID == 0 || !w.Bounds.Overlaps(place) {
+			continue
+		}
+		if browser(w.PID) {
+			if w.Layer == 0 && abs(w.Bounds.Dx()-place.Dx()) <= 4 && abs(w.Bounds.Dy()-place.Dy()) <= 4 {
+				out = append(out, w.ID)
+			}
+			continue
+		}
+		if app(w.PID) {
+			out = append(out, w.ID)
+		}
+	}
+	return out
 }
 
 type agentWindow struct {
@@ -577,7 +629,12 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 		a.mu.Unlock()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	session, bounds, release, err := a.viewer.ViewAgentDisplay(ctx, "view:"+worker)
+	// The person's input reaches the window without the pointer, so the Mac's
+	// cursor is never where they tap: the picture leaves it out (one that
+	// strayed onto the agent display would be a second, wrong arrow) and the
+	// viewer draws its own pointer where the tap lands (12-01: the owner saw
+	// only the pointer's round handle and asked where the arrow was).
+	session, bounds, release, err := a.viewer.ViewAgentDisplay(withoutCursor(ctx), "view:"+worker)
 	if err != nil {
 		cancel()
 		let()
@@ -615,6 +672,22 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 		gone:   owner.gone,
 		viewer: a.viewer,
 	}
+	// What lies over the window is looked at again every second, not only
+	// with a new frame: a still page gets no frames while a window comes over it.
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if rect, ok := view.rect(); ok {
+					view.windowPart(rect)
+				}
+			}
+		}
+	}()
 	a.mu.Lock()
 	send := a.page
 	a.mu.Unlock()
@@ -741,6 +814,10 @@ type windowView struct {
 	clicks  int
 	mods    int             // the DevTools modifiers the person holds
 	noted   map[string]bool // what this view has logged once
+	// leftOut are the windows the picture leaves out now (leaveOut);
+	// leaving is true while a change of them is on its way to the capture.
+	leftOut []uint32
+	leaving bool
 }
 
 // note logs a delivery problem once per view.
@@ -864,13 +941,54 @@ func (v *windowView) windowPart(rect image.Rectangle) image.Rectangle {
 	}
 	v.mu.Unlock()
 	place := rect
-	if found, ok := v.viewer.WindowPlace(rect); ok {
+	found, ok := v.viewer.WindowPlace(rect)
+	if ok {
 		place = found
 	}
 	v.mu.Lock()
 	v.place, v.placeOf, v.placeAt = place, rect, time.Now()
 	v.mu.Unlock()
+	if ok {
+		v.leaveOutOver(place)
+	}
 	return place
+}
+
+// leaveOutOver keeps what lies over the window at place out of the picture:
+// the view is of that window only, never of the person's windows or another
+// agent's over it (12-01: a Finder window on the agent display covered two
+// thirds of the page the person was to press a button on). A change goes to
+// the capture off the frame's way.
+func (v *windowView) leaveOutOver(place image.Rectangle) {
+	leaver, ok := v.viewer.(windowLeaver)
+	if !ok {
+		return
+	}
+	excluder, ok := v.inner.(pictureExcluder)
+	if !ok {
+		return
+	}
+	ids := leaver.LeaveOut(place)
+	slices.Sort(ids)
+	v.mu.Lock()
+	if v.leaving || slices.Equal(ids, v.leftOut) {
+		v.mu.Unlock()
+		return
+	}
+	v.leaving = true
+	v.mu.Unlock()
+	go func() {
+		err := excluder.Exclude(ids)
+		v.mu.Lock()
+		v.leaving = false
+		if err == nil {
+			v.leftOut = ids
+		}
+		v.mu.Unlock()
+		if err != nil {
+			v.note("windows over the agent's window could not be left out of the picture: %v", err)
+		}
+	}()
 }
 
 // target is the window under the view and its app, and where the view's
