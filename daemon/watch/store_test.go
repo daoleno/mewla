@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -75,18 +76,29 @@ func TestFlushAndCursorsLeaveUnchangedFilesAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !before[name].ModTime().Equal(info.ModTime()) {
+		if !before[name].ModTime().Equal(info.ModTime()) || !os.SameFile(before[name], info) {
 			t.Errorf("%s was written again with the same content", name)
 		}
 	}
 	if err := store.SetCursor("human:a", map[string]int{"offset": 11}); err != nil {
 		t.Fatal(err)
 	}
+	// Not by modification time: a file system that stamps files with a coarse
+	// clock gives two writes within a tick the same time. A write replaces the
+	// file through a rename, so the file is a new one, and it holds the cursor.
 	info, err := os.Stat(filepath.Join(store.dir, cursorsFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before[cursorsFile].ModTime().Equal(info.ModTime()) {
+	if os.SameFile(before[cursorsFile], info) {
 		t.Error("a moved cursor was not written")
+	}
+	raw, err := os.ReadFile(filepath.Join(store.dir, cursorsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]map[string]int
+	if err := json.Unmarshal(raw, &saved); err != nil || saved["human:a"]["offset"] != 11 {
+		t.Errorf("cursors.json holds %s (%v), want offset 11", raw, err)
 	}
 }
