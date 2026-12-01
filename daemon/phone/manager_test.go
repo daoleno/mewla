@@ -351,8 +351,8 @@ func TestOneAgentUsesThePhoneAtATime(t *testing.T) {
 	if _, err := tap(m, "w1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tap(m, "w2"); code(err) != CodeBusy || !strings.Contains(err.Error(), "Writer") && !strings.Contains(err.Error(), "w1") {
-		t.Fatalf("a second agent: %v", err)
+	if _, err := tap(m, "w2"); code(err) != CodeBusy || !strings.Contains(err.Error(), "Writer") && !strings.Contains(err.Error(), "w1") || !strings.Contains(err.Error(), ", since ") {
+		t.Fatalf("a second agent is not told who and since when: %v", err)
 	}
 }
 

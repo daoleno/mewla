@@ -97,6 +97,7 @@ type workerDisplay struct {
 	screen *sharedScreen
 	slot   int             // the monitor's place along the screen, from 1
 	rect   image.Rectangle // the monitor, in the screen's pixels
+	since  time.Time       // when its agent got it (or this daemon took it back)
 
 	mu       sync.Mutex
 	apps     []*App
@@ -314,6 +315,35 @@ func (s *Service) makeRoom(now time.Time) bool {
 // errAllInUse is what an agent hears when every display is in active use.
 var errAllInUse = fmt.Errorf("All %d agent displays on this computer are in use: their agents are working, or the person is watching or using them. Tell the person, and try again once one of those agents is done.", maxDisplays)
 
+// allInUse is errAllInUse naming who holds each display and since when.
+func (s *Service) allInUse() error {
+	s.mu.Lock()
+	all := make([]*workerDisplay, 0, len(s.displays))
+	for _, w := range s.displays {
+		all = append(all, w)
+	}
+	s.mu.Unlock()
+	sort.Slice(all, func(i, j int) bool { return all[i].slot < all[j].slot })
+	holders := make([]string, 0, len(all))
+	for _, w := range all {
+		name := s.nameOf(w.worker)
+		if name == "" {
+			name = w.worker
+		}
+		w.mu.Lock()
+		holder := fmt.Sprintf("%s since %s", name, w.since.Local().Format("15:04"))
+		if w.person > 0 {
+			holder += ", the person holding it"
+		}
+		w.mu.Unlock()
+		holders = append(holders, holder)
+	}
+	if len(holders) == 0 {
+		return errAllInUse
+	}
+	return fmt.Errorf("%w Held by: %s.", errAllInUse, strings.Join(holders, "; "))
+}
+
 func (s *Service) nameOf(worker string) string {
 	if s.names == nil {
 		return ""
@@ -407,7 +437,7 @@ func (s *Service) Begin(worker string) error {
 		// No window yet: the Worker's first tool call opens one, on a display
 		// it gets now; with none to be had it hears why instead of a timeout.
 		if !s.makeRoom(time.Now()) {
-			return errAllInUse
+			return s.allInUse()
 		}
 		return nil
 	}
@@ -537,11 +567,11 @@ func (s *Service) get(ctx context.Context, worker string, create bool) (*workerD
 	if errors.Is(err, errFull) {
 		// Freed outside s.starting: closing a display takes it too.
 		if !s.makeRoom(time.Now()) {
-			return nil, errAllInUse
+			return nil, s.allInUse()
 		}
 		w, err = s.create(ctx, worker)
 		if errors.Is(err, errFull) {
-			return nil, errAllInUse
+			return nil, s.allInUse()
 		}
 	}
 	return w, err
@@ -577,7 +607,7 @@ func (s *Service) create(ctx context.Context, worker string) (*workerDisplay, er
 	if slot == 0 {
 		return nil, errFull
 	}
-	w := &workerDisplay{worker: worker, screen: scr, slot: slot, rect: image.Rect(slot*MonitorWidth, 0, (slot+1)*MonitorWidth, MonitorHeight), used: time.Now()}
+	w := &workerDisplay{worker: worker, screen: scr, slot: slot, rect: image.Rect(slot*MonitorWidth, 0, (slot+1)*MonitorWidth, MonitorHeight), used: time.Now(), since: time.Now()}
 	s.mu.Lock()
 	s.displays[worker] = w
 	s.mu.Unlock()
@@ -1290,7 +1320,7 @@ func (s *Service) Adopt() int {
 		if m.Worker == "" || m.Slot < 1 || m.Slot > maxDisplays {
 			continue
 		}
-		s.displays[m.Worker] = &workerDisplay{worker: m.Worker, screen: scr, slot: m.Slot, rect: image.Rect(m.Slot*MonitorWidth, 0, (m.Slot+1)*MonitorWidth, MonitorHeight), used: now, restored: now}
+		s.displays[m.Worker] = &workerDisplay{worker: m.Worker, screen: scr, slot: m.Slot, rect: image.Rect(m.Slot*MonitorWidth, 0, (m.Slot+1)*MonitorWidth, MonitorHeight), used: now, restored: now, since: now}
 	}
 	n := len(s.displays)
 	s.mu.Unlock()

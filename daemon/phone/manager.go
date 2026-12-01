@@ -816,7 +816,7 @@ func (m *Manager) gateLocked(worker string) error {
 		if name == "" {
 			name = m.active.Worker
 		}
-		return &Error{CodeBusy, "Another agent (" + name + ") is using the phone. Stop and report; it is free once that agent finishes, or " + quietFor(m.idleLocked()) + " after its last action."}
+		return &Error{CodeBusy, "Another agent (" + name + ") is using the phone, since " + m.active.Since.Local().Format("15:04") + ". Stop and report; it is free once that agent finishes, or " + quietFor(m.idleLocked()) + " after its last action."}
 	}
 	return nil
 }

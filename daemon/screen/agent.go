@@ -478,7 +478,7 @@ func (s *Service) act(ctx context.Context, worker string, action AgentAction) (r
 	// The pointer and keyboard are one set: one agent at a time acts on the
 	// screen itself. Work on an app that isn't in front doesn't wait for it.
 	if !background {
-		release, err := s.screenSlot(ctx)
+		release, err := s.screenSlot(ctx, worker)
 		if err != nil {
 			s.audit(worker, action, AgentResult{}, started, err)
 			return AgentResult{}, err
@@ -2566,6 +2566,9 @@ func (s *Service) claimApp(pid int, worker string) error {
 	if s.appOwners == nil {
 		s.appOwners = map[int]string{}
 	}
+	if s.appSince == nil {
+		s.appSince = map[int]time.Time{}
+	}
 	if owner, ok := s.appOwners[pid]; ok && owner != worker {
 		held := false
 		if hold := s.parkHolds[owner]; hold != nil {
@@ -2578,8 +2581,11 @@ func (s *Service) claimApp(pid int, worker string) error {
 					name = n
 				}
 			}
-			return fmt.Errorf("Another agent (%s) is working in that app. Work in another app, or wait until it is done.", name)
+			return fmt.Errorf("Another agent (%s) is working in that app, since %s. Work in another app, or wait until it is done.", name, s.appSince[pid].Local().Format("15:04"))
 		}
+	}
+	if s.appOwners[pid] != worker {
+		s.appSince[pid] = time.Now()
 	}
 	s.appOwners[pid] = worker
 	return nil
@@ -2590,11 +2596,13 @@ func (s *Service) freeApp(pid int, worker string) {
 	defer s.agentMu.Unlock()
 	if s.appOwners[pid] == worker {
 		delete(s.appOwners, pid)
+		delete(s.appSince, pid)
 	}
 }
 
-// screenSlot is the right to act on the screen itself (see screenSem).
-func (s *Service) screenSlot(ctx context.Context) (release func(), err error) {
+// screenSlot is the right to act on the screen itself (see screenSem). A
+// worker that waited too long is told who held it and since when.
+func (s *Service) screenSlot(ctx context.Context, worker string) (release func(), err error) {
 	s.agentMu.Lock()
 	if s.screenSem == nil {
 		s.screenSem = make(chan struct{}, 1)
@@ -2603,8 +2611,29 @@ func (s *Service) screenSlot(ctx context.Context) (release func(), err error) {
 	s.agentMu.Unlock()
 	select {
 	case sem <- struct{}{}:
-		return func() { <-sem }, nil
+		s.agentMu.Lock()
+		s.slotHolder, s.slotSince = worker, time.Now()
+		s.agentMu.Unlock()
+		return func() {
+			s.agentMu.Lock()
+			s.slotHolder, s.slotSince = "", time.Time{}
+			s.agentMu.Unlock()
+			<-sem
+		}, nil
 	case <-ctx.Done():
-		return nil, fmt.Errorf("another agent was acting on the screen itself and did not finish in time: %w", context.Cause(ctx))
+		s.agentMu.Lock()
+		holder, since := s.slotHolder, s.slotSince
+		s.agentMu.Unlock()
+		who := "another agent"
+		if holder != "" {
+			name := holder
+			if s.workerName != nil {
+				if n := s.workerName(holder); n != "" {
+					name = n
+				}
+			}
+			who = fmt.Sprintf("another agent (%s, since %s)", name, since.Local().Format("15:04:05"))
+		}
+		return nil, fmt.Errorf("%s was acting on the screen itself and did not finish in time: %w", who, context.Cause(ctx))
 	}
 }

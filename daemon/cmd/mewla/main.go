@@ -1090,11 +1090,18 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	browserManager.SetSwitchHook(func() { go agentUse.Refresh() })
 	srv.SetBrowser(browserManager)
+	// What the screen, the displays, Chrome and the phone call a Worker
+	// when another one is refused: a Worker another computer's Brain started
+	// here says whose it is.
 	workerName := func(id string) string {
-		if worker := w.GetWorker(id); worker != nil {
-			return worker.Name
+		worker := w.GetWorker(id)
+		if worker == nil {
+			return ""
 		}
-		return ""
+		if worker.LentTo != "" {
+			return worker.Name + ", for " + worker.LentTo + "'s Brain"
+		}
+		return worker.Name
 	}
 	displayService.SetNames(workerName)
 	// A display (and the browser window on it) Mewla closes, because nobody
@@ -1187,18 +1194,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// Agents use the screen through the daemon, which holds the permissions;
 	// a person viewing it always comes first.
 	screenService.SetAgentGate(agentUse.Enabled)
-	screenService.SetWorkerNames(func(id string) string {
-		if worker := w.GetWorker(id); worker != nil {
-			return worker.Name
-		}
-		return ""
-	})
-	agentUse.SetWorkerNames(func(id string) string {
-		if worker := w.GetWorker(id); worker != nil {
-			return worker.Name
-		}
-		return ""
-	})
+	screenService.SetWorkerNames(workerName)
+	agentUse.SetWorkerNames(workerName)
 	agentUse.SetComputer(agentuse.ComputerHooks{
 		Status: func() agentuse.ComputerStatus { return computerStatus(ctx, screenService) },
 		OpenSettings: func(permission string) error {

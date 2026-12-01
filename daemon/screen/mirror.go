@@ -231,7 +231,8 @@ func (s *Service) withMirror(ctx context.Context, worker string, fn func(t mirro
 		return ErrMirrorInFront
 	}
 	if err := s.claimApp(app.PID, worker); err != nil {
-		return errors.New(strings.Replace(err.Error(), "is working in that app. Work in another app, or wait until it is done.", "is using the iPhone. Wait until it is done.", 1))
+		msg := strings.Replace(err.Error(), "is working in that app,", "is using the iPhone,", 1)
+		return errors.New(strings.Replace(msg, "Work in another app, or wait until it is done.", "Wait until it is done.", 1))
 	}
 	if !mirrorNoPark {
 		if _, err := agent.maybePark(ctx, AgentAction{Action: "left_click", App: strconv.Itoa(app.PID)}); err != nil {

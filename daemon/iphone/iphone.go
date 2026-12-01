@@ -165,9 +165,9 @@ var (
 type mirrorState int
 
 const (
-	stateScreen       mirrorState = iota // the iPhone's screen
-	stateInUse                           // the person unlocked the iPhone
-	stateMirror                          // maybe the mirror's own screen: sign-in, Try Again
+	stateScreen mirrorState = iota // the iPhone's screen
+	stateInUse                     // the person unlocked the iPhone
+	stateMirror                    // maybe the mirror's own screen: sign-in, Try Again
 )
 
 // The mirror's own words for its states, English and Chinese, lower case. Its
@@ -342,7 +342,7 @@ func (p *Phone) claim(worker, name string) error {
 		if who == "" {
 			who = a.Worker
 		}
-		return &phone.Error{Code: phone.CodeBusy, Message: fmt.Sprintf("Another agent (%s) is using the iPhone. Wait until it is done, or work on something else.", who)}
+		return &phone.Error{Code: phone.CodeBusy, Message: fmt.Sprintf("Another agent (%s) is using the iPhone, since %s. Wait until it is done, or work on something else.", who, a.Since.Local().Format("15:04"))}
 	}
 	if p.active == nil || p.active.Worker != worker || p.activeLocked() == nil {
 		if p.active != nil && p.active.Worker != worker {

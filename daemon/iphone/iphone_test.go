@@ -243,8 +243,8 @@ func TestOneWorkerAtATime(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := a.Act(ctx, "%8", "", phone.AgentAction{Action: phone.ActScreen})
-	if !errors.Is(err, &phone.Error{Code: phone.CodeBusy}) || !strings.Contains(err.Error(), "Shopper") {
-		t.Fatalf("second: %v", err)
+	if !errors.Is(err, &phone.Error{Code: phone.CodeBusy}) || !strings.Contains(err.Error(), "Shopper") || !strings.Contains(err.Error(), "since "+now.Local().Format("15:04")) {
+		t.Fatalf("second is not told who and since when: %v", err)
 	}
 	if st := p.Status(); st.Active == nil || st.Active.Worker != "%7" {
 		t.Fatalf("status %+v", st)

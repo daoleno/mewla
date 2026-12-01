@@ -4,6 +4,7 @@ package vdisplay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -397,5 +398,30 @@ func TestRestartKeepsTheScreen(t *testing.T) {
 	second.SweepIdle(time.Now().Add(restoreGrace + time.Second))
 	if l := second.List(); len(l) != 1 || l[0].ID != "w1" {
 		t.Fatalf("after the grace = %+v", l)
+	}
+}
+
+// With every display taken, the refusal names who holds each and since when.
+func TestAllInUseSaysWhoHoldsEachDisplay(t *testing.T) {
+	since := time.Date(2026, 12, 1, 9, 30, 0, 0, time.Local)
+	s := &Service{
+		names: func(worker string) string {
+			if worker == "w2" {
+				return "Packer, for manjaro's Brain"
+			}
+			return "Writer"
+		},
+		displays: map[string]*workerDisplay{
+			"w1": {worker: "w1", slot: 1, since: since},
+			"w2": {worker: "w2", slot: 2, since: since.Add(time.Hour), person: 1},
+		},
+	}
+	err := s.allInUse()
+	if !errors.Is(err, errAllInUse) {
+		t.Fatalf("not the all-in-use refusal: %v", err)
+	}
+	want := "Held by: Writer since 09:30; Packer, for manjaro's Brain since 10:30, the person holding it."
+	if !strings.HasSuffix(err.Error(), want) {
+		t.Fatalf("refusal = %q", err.Error())
 	}
 }

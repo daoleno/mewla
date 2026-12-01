@@ -157,6 +157,11 @@ type Service struct {
 	// as a person's.
 	posts     sharedPosts
 	appOwners map[int]string
+	// appSince is when each app's owner took it; slotHolder and slotSince
+	// who acts on the screen itself now, and since when (screenSlot).
+	appSince   map[int]time.Time
+	slotHolder string
+	slotSince  time.Time
 	// parkHolds are the apps an idle agent left on the agent display, by Worker
 	// (see parking.go); parkLease is how long, 0 for the default.
 	parkHolds map[string]*parkHold
