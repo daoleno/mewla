@@ -1,0 +1,43 @@
+name: Mac Screen on a real Mac
+
+# Screen's phone views of a Mac on a macOS runner, which has a display and grants Screen Recording and Accessibility
+# to what this job's shell starts (probe 12-01: the daemon built from main read both as granted, and its layout
+# helper made the phone-shaped desktop in both shapes). The tests are the env-gated real-Mac ones in daemon/screen:
+# the phone-shaped desktop and its capture (phonedisplay_proof_darwin_test.go), a view turned from portrait to
+# landscape and back laying the Mac out again in the same view, a view whose layout helper dies falling back to the
+# screen as it is and closing in time, and windows (one with a Save sheet) put back as they were
+# (shapedview_darwin_test.go). Not part of the per-push gate: on demand, and when daemon/screen changes.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "mac-screen/**"]
+    paths:
+      - "daemon/screen/**"
+      - ".github/workflows/macos-screen.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-screen-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  phone-views:
+    name: Phone views of a Mac
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - name: The runner's displays
+        run: system_profiler SPDisplaysDataType | grep -E "Resolution|Main Display|Mirror" || true
+      - name: Phone views of this Mac
+        working-directory: daemon
+        env:
+          MEWLA_PHONE_DISPLAY: "1"
+        run: go test ./screen -run 'PhoneView|PhoneDisplayLaysTheMacOutAndPutsItBack' -count=1 -v -timeout 20m
