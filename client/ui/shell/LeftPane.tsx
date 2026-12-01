@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { brainRowLine, paneSelection, paneStateLine, paneTrayTitle } from "../../core/tray/pane";
 import { thisMacSays } from "../../core/mac/thisMac";
 import { stepPaneWidth } from "../../core/web/places";
-import { currentDiagnosis } from "../computer/computers";
+import { currentDiagnosis, offlineSince } from "../computer/computers";
 import { HomeCat } from "../home/Cat";
 import { openBrainHost, showRequestCard } from "../home/Home";
 import { Icon } from "../kit/Icon";
@@ -39,7 +39,7 @@ const selected = computed(() => paneSelection(shown() as readonly { name: string
 
 /** The pane header (68): the cat (the computer page), the computer's name and its state line. */
 function PaneHeader() {
-  const line = () => paneStateLine({ kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined });
+  const line = () => paneStateLine({ kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined, since: offlineSince() });
   return (
     <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}>
       <View class="overflow-hidden rounded-full">

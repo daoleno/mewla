@@ -7,7 +7,7 @@ import type { StoredServer } from "../../core/servers";
 import { clock } from "../calendar/clock";
 import { daemon } from "../more/daemon";
 import { checks, currentConnectionIssue } from "../more/settings/computers";
-import { current, problem } from "../session";
+import { current, lastHeardAt, problem } from "../session";
 
 /**
  * The other computers as the current computer sees them, and its relay connection (daemon WIRE §5):
@@ -72,6 +72,12 @@ export function when(at: number): string {
 /** Another computer's row: its state, its dot. */
 export function otherState(server: StoredServer): OtherComputerState {
   return otherComputerState({ check: checks()[server.id], peer: peerOf(computersView(), server), when });
+}
+
+/** Offline: when this phone last heard from the current computer ("06:47", "Nov 30"); undefined while connected or never heard. */
+export function offlineSince(): string | undefined {
+  const at = lastHeardAt();
+  return at ? when(at) : undefined;
 }
 
 /** The current computer's own dated word on its relay ("Relay unreachable · 13:40"), for a relay-paired phone. */

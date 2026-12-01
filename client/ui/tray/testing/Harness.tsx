@@ -10,7 +10,7 @@ import { bindDaemon } from "../../more/daemon";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { NavPage } from "../../shell/NavPage";
 import { nav } from "../../shell/nav";
-import { brain, connection, current, servers, workers } from "../../session";
+import { brain, connection, current, lastHeardAt, servers, workers } from "../../session";
 import { linkState } from "../../kit/wait";
 import { StateControl } from "../StateControl";
 import { Tray } from "../Tray";
@@ -23,7 +23,7 @@ import { Tray } from "../Tray";
  */
 installPlatform(nshPlatform());
 
-const params = host.params as { workers?: Worker[]; brain?: BrainSnapshot; connection?: ConnectionState; server?: Partial<StoredServer>; computers?: Record<string, unknown> };
+const params = host.params as { workers?: Worker[]; brain?: BrainSnapshot; connection?: ConnectionState; server?: Partial<StoredServer>; computers?: Record<string, unknown>; lastHeardAt?: number };
 const server = testServer({ name: "atlas", ...params.server });
 // The computer answers `computers` (WIRE §5) when the test gives its message.
 bindDaemon(new FakeDaemon(params.computers ? { computers: params.computers } : {}, server, "connected"));
@@ -34,6 +34,7 @@ const told = (state: ConnectionState) => linkState.set(state === "connected" ? "
 connection.set(params.connection ?? "connected");
 told(params.connection ?? "connected");
 workers.set(params.workers ?? []);
+if (params.lastHeardAt) lastHeardAt.set(params.lastHeardAt);
 // Brain is running unless the test says otherwise: its host and chat thread are known.
 brain.set(params.brain ?? { host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1" });
 host.on("app.workers", (list) => workers.set(list as unknown as Worker[]));

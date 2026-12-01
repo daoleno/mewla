@@ -177,6 +177,14 @@ describe("the tray", () => {
     await app.waitUntil(() => !app.shows("id:tray"));
   }, 20_000);
 
+  test("a computer away for hours says since when the phone last heard from it", async () => {
+    const app = await open(HARNESS, { host: { params: { workers: [worker("alpha")], connection: "waiting", lastHeardAt: Date.now() - 2 * 3600_000 } }, platform: "android" });
+    await app.waitUntil(() => app.texts().some((text) => /^Offline since (\d{1,2}:\d{2}|[A-Z][a-z]{2} \d{1,2})$/.test(text)));
+    await app.press("id:state-control");
+    await app.waitFor("id:tray-notice");
+    expect(app.texts().some((text) => /^atlas has been offline since (\d{1,2}:\d{2}|[A-Z][a-z]{2} \d{1,2})$/.test(text))).toBe(true);
+  }, 20_000);
+
   test("counts and project chips filter the one list; a filter that leaves nothing says so", async () => {
     const brain = { host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work: [
       { work_id: "w1", revision: 1, title: "w1", status: "running", unread_result: false, attempt_session_id: "alpha", attempt_delegated: true, shown: { title: "Ship the docs", line: "Two pages left", project: "Docs", changed_at: new Date(NOW - 60_000).toISOString() } },

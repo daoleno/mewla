@@ -170,6 +170,8 @@ export interface TrayInput {
   pairAgain: boolean;
   /** Why it can't connect, as the diagnosis names it ("Relay unreachable"), with when it was seen. */
   diagnosis?: string;
+  /** Offline: when this phone last heard from the computer ("06:47", "Nov 30"), so the words say since when. */
+  offlineSince?: string;
   surface: BrainSurface;
   hostProblem?: BrainHostProblem;
   /** Brain's host Session, when the computer has one open (`brain.host_worker.id`). */
@@ -425,7 +427,7 @@ function stateOf(input: TrayInput, needs: number, running: number, quiet = ""): 
   if (!input.hasServer) return s("none", "", null, false, false);
   if (input.pairAgain) return s("pair", "Pair again", "seal", true, false);
   if (input.connection === "connecting") return s("connecting", "Connecting…", "ring", false);
-  if (input.connection !== "connected") return s("offline", "Offline", "ring", false);
+  if (input.connection !== "connected") return s("offline", input.offlineSince ? `Offline since ${input.offlineSince}` : "Offline", "ring", false);
   if (input.surface === "host_down") return s("cant_start", "Can't start", "seal", true);
   // What waits on you outranks Brain still starting: a Session's request can be answered meanwhile.
   if (needs > 0) return { ...s("needs", needs === 1 ? "1 needs you" : `${needs} need you`, "seal", true), count: needs };
@@ -452,7 +454,8 @@ function noticeOf(input: TrayInput): TrayNotice | null {
   const name = input.computerName || "Your computer";
   if (input.pairAgain) return { kind: "pair", title: "Device not paired", detail: `${name} forgot this phone.`, actions: [{ id: "pair_again", label: "Pair again" }] };
   if (input.connection === "waiting" || input.connection === "idle") {
-    return { kind: "offline", title: `${name} is offline`, detail: input.diagnosis || "Can't reach it", actions: [{ id: "try_again", label: "Try again" }, { id: "details", label: "Details" }] };
+    const title = input.offlineSince ? `${name} has been offline since ${input.offlineSince}` : `${name} is offline`;
+    return { kind: "offline", title, detail: input.diagnosis || "Can't reach it", actions: [{ id: "try_again", label: "Try again" }, { id: "details", label: "Details" }] };
   }
   if (input.connection === "connected" && input.surface === "host_down" && !input.installsOffered) {
     const suggested = input.hostProblem?.suggest_executor;

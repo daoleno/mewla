@@ -42,6 +42,29 @@ export const shownConnection = computed<ConnectionState>(() => {
   return linkState() === "away" ? "waiting" : "connecting";
 });
 linkHooks.computer = () => current()?.name ?? "";
+
+/**
+ * When this phone last heard from the current computer, while it is not connected (null while it is): the
+ * Offline words say since when it is unreachable. Kept per computer, so an app opened while the computer is
+ * away still says since when.
+ */
+export const lastHeardAt = signal<number | null>(null);
+const LAST_HEARD_KEY = "mewla:last-heard:";
+
+function noteLink(server: StoredServer, next: Transport, state: ConnectionState): void {
+  if (state === "connected") {
+    if (untracked(lastHeardAt) !== null) {
+      lastHeardAt.set(null);
+      void Storage.removeItem(LAST_HEARD_KEY + server.id).catch(() => {});
+    }
+    return;
+  }
+  // The drop: the last frame is when it was last heard from. A start that never connected keeps what was stored.
+  if (next.lastHeardAt > 0 && untracked(lastHeardAt) === null) {
+    lastHeardAt.set(next.lastHeardAt);
+    void Storage.setItem(LAST_HEARD_KEY + server.id, String(next.lastHeardAt)).catch(() => {});
+  }
+}
 linkHooks.reconnect = () => resumeConnection();
 export const ready = signal(false);
 /** `brain_snapshot.brain` of the current computer; null until the first one. */
@@ -164,6 +187,14 @@ export function switchTo(server: StoredServer | null): void {
   connection.set("idle");
   linkWatch.reset();
   problem.set("");
+  lastHeardAt.set(null);
+  if (server) {
+    const id = server.id;
+    void Storage.getItem(LAST_HEARD_KEY + id).then((raw) => {
+      const at = Number(raw);
+      if (raw && Number.isFinite(at) && at > 0 && untracked(current)?.id === id && untracked(connection) !== "connected" && untracked(lastHeardAt) === null) lastHeardAt.set(at);
+    }).catch(() => {});
+  }
   forgetInterfaceConversationsOutsideServer(server?.id ?? "");
   if (!server) return;
   void setCurrentServerId(server.id);
@@ -189,6 +220,7 @@ export function switchTo(server: StoredServer | null): void {
       connection.set(state);
       linkWatch.update(state);
       problem.set(next.problem);
+      noteLink(server, next, state);
     }),
     // Each connection starts with the computer's brain_snapshot; asking again only sent it twice.
     // A message written before the app went out of sight still goes out then (`whileAway`).

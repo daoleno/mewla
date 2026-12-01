@@ -162,6 +162,10 @@ export class Transport {
   /** The check that the live socket still works on the phone's new network (`networkChanged`). */
   private networkProof: ReturnType<typeof setTimeout> | null = null;
   private lastFrameAt = 0;
+  /** When this phone last heard from the computer (a frame, or its socket opening); 0 before the first time. */
+  get lastHeardAt(): number {
+    return this.lastFrameAt;
+  }
   /** When the live socket opened, and on which path: what a drop report says (`reportLost`). */
   private openedAt = 0;
   private openedPath = "";

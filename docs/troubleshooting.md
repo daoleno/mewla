@@ -19,7 +19,7 @@ The state control next to **Brain** says how the computer is, and the tray
 | State control | What it means | What to do |
 | --- | --- | --- |
 | **Connecting…** | The app is reaching the computer. Messages you send wait and go when it connects | Wait |
-| **Offline** | The app can't reach the computer. The tray names the problem, such as **Relay unreachable**, or **It may be asleep** | **Try again** in the tray, or **Details** for the computer page. If it stays offline, see [The phone cannot connect](#the-phone-cannot-connect) |
+| **Offline since 06:47** | The app can't reach the computer, and last heard from it at that time. The tray names the problem, such as **Relay unreachable**, or **It may be asleep** | **Try again** in the tray, or **Details** for the computer page. If it stays offline, see [The phone cannot connect](#the-phone-cannot-connect) |
 | **Pair again** | This computer no longer trusts the phone | Tap it for the pairing sheet; run `mewla pair` on the computer and scan the new code |
 | **Starting…** | Brain is starting | Wait |
 | **Can't start** | Brain can't start; the tray says why | **Open terminal** answers the agent's own screen (a sign-in, a question); **Use …** moves Brain to the installed agent it names; **Switch executor** picks another. See [It paired, but no Sessions appear or agents fail to start](#it-paired-but-no-sessions-appear-or-agents-fail-to-start) |

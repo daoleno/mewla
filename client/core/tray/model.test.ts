@@ -265,6 +265,10 @@ describe("tray model", () => {
     expect(offline.notice!.actions.map((a) => a.id)).toEqual(["try_again", "details"]);
     expect(offline.dimmed).toBe(true);
     expect(trayModel(input({ connection: "connecting" })).state.words).toBe("Connecting…");
+    // Down for hours (12-01): it says since when the phone last heard from it.
+    const since = trayModel(input({ connection: "waiting", offlineSince: "06:47" }));
+    expect(since.state.words).toBe("Offline since 06:47");
+    expect(since.notice).toMatchObject({ kind: "offline", title: "atlas has been offline since 06:47", detail: "Can't reach it" });
     const pair = trayModel(input({ connection: "waiting", pairAgain: true }));
     expect(pair.state).toMatchObject({ kind: "pair", words: "Pair again", dot: "seal", chevron: false });
     expect(pair.notice).toMatchObject({ kind: "pair", title: "Device not paired" });

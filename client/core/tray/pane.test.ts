@@ -13,6 +13,7 @@ describe("the left pane's header (SPEC §14.1)", () => {
     expect(paneStateLine({ kind: "connecting" })).toEqual({ words: "Connecting…", dot: "ring", ink: false });
     expect(paneStateLine({ kind: "offline", diagnosis: "Relay unreachable" })).toEqual({ words: "Offline · Relay unreachable", dot: "ring", ink: false });
     expect(paneStateLine({ kind: "offline" }).words).toBe("Offline");
+    expect(paneStateLine({ kind: "offline", since: "06:47", diagnosis: "Relay unreachable" }).words).toBe("Offline since 06:47 · Relay unreachable");
     expect(paneStateLine({ kind: "pair" })).toEqual({ words: "Pair again", dot: "seal", ink: true });
     expect(paneStateLine({ kind: "starting" })).toEqual({ words: "Brain is starting", dot: null, ink: false });
     expect(paneStateLine({ kind: "cant_start" })).toEqual({ words: "Brain can't start", dot: "seal", ink: false });

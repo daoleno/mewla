@@ -17,7 +17,7 @@ import { triggers } from "../calendar/triggerState";
 import { triggersNeedingYou } from "../../core/triggers/model";
 import { deviceRequests } from "../enrollment/state";
 import { currentIssue } from "../more/settings/computers";
-import { currentDiagnosis } from "../computer/computers";
+import { currentDiagnosis, offlineSince } from "../computer/computers";
 import { brain, brainThread, connection, current, onTransport, shownConnection, workers } from "../session";
 import { grantRequestTimelineItem, grantTitle } from "../../core/timeline/grantRequestModel";
 
@@ -151,6 +151,7 @@ export const tray = computed(() => {
     connection: shownConnection(),
     pairAgain: issue === "device_not_paired",
     diagnosis: currentDiagnosis(),
+    offlineSince: offlineSince(),
     surface: brainSurface({ hasServer: Boolean(server), connected: connection() === "connected", snapshot }),
     hostProblem: snapshot?.host_problem,
     hostWorkerId: snapshot?.host_worker?.id,

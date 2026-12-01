@@ -15,16 +15,19 @@ export interface PaneStateLine {
 }
 
 /**
- * "● Online", "○ Connecting…", "○ Offline · Relay unreachable", "● Pair again", "Brain is
+ * "● Online", "○ Connecting…", "○ Offline since 06:47 · Relay unreachable", "● Pair again", "Brain is
  * starting", "Brain can't start". What waits on you is the tray's, not the connection's: needs and
  * running read Online here.
  */
-export function paneStateLine(input: { kind: StateKind; diagnosis?: string }): PaneStateLine {
+export function paneStateLine(input: { kind: StateKind; diagnosis?: string; since?: string }): PaneStateLine {
   switch (input.kind) {
     case "none": return { words: "", dot: null, ink: false };
     case "pair": return { words: "Pair again", dot: "seal", ink: true };
     case "connecting": return { words: "Connecting…", dot: "ring", ink: false };
-    case "offline": return { words: input.diagnosis ? `Offline · ${input.diagnosis}` : "Offline", dot: "ring", ink: false };
+    case "offline": {
+      const offline = input.since ? `Offline since ${input.since}` : "Offline";
+      return { words: input.diagnosis ? `${offline} · ${input.diagnosis}` : offline, dot: "ring", ink: false };
+    }
     case "starting": return { words: "Brain is starting", dot: null, ink: false };
     case "cant_start": return { words: "Brain can't start", dot: "seal", ink: false };
     default: return { words: "Online", dot: "ink", ink: false };
