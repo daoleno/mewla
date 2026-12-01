@@ -598,7 +598,7 @@ jobs:
           # line; lsof names where its executable is now. The window starts again while it is not in use: Finder in front.
           open -a Finder
           for i in $(seq 1 240); do
-            apps=$(ps -axo pid=,args= | grep -E 'Mewla\.app/Contents/MacOS/Mewla( |$)' | grep -v -- ' --daemon' || true)
+            apps=$(ps -axo pid=,args= | grep -i -E 'Mewla\.app/Contents/MacOS/Mewla( |$)' | grep -v -- ' --daemon' || true)
             exe=""
             if [ "$(printf '%s\n' "$apps" | grep -c .)" = 1 ]; then
               exe=$(lsof -p "$(awk '{print $1}' <<<"$apps")" 2>/dev/null | awk '$4=="txt"{print $9; exit}' || true)
