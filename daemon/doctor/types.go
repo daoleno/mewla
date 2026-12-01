@@ -92,6 +92,9 @@ type NetworkCheck struct {
 // platforms need nothing installed for Screen (no check).
 type ScreenCheck struct {
 	Missing []string `json:"missing,omitempty"`
+	// Late names what did not answer within the probe budget: unknown, asked
+	// again next check, never counted as missing.
+	Late    []string `json:"late,omitempty"`
 	Status  Status   `json:"status"`
 	Summary string   `json:"summary"`
 }
@@ -178,4 +181,7 @@ type ExecutorCheck struct {
 	// run or failed ambiguously; never includes model lists or secrets.
 	ModelsStatus  Status `json:"models_status,omitempty"`
 	ServiceStatus Status `json:"service_status,omitempty"`
+	// LateChecks names OpenCode probes that did not answer in time; their
+	// status stays unknown rather than failed.
+	LateChecks []string `json:"late_checks,omitempty"`
 }
