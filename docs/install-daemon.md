@@ -462,9 +462,11 @@ Mewla looks for a newer release on its own, at launch and when you come back to
 it (at most every six hours). **Settings › About** shows the version and an
 update row under it: **Check for updates** says **Up to date** and checks again
 when you tap it, and offers **Retry** if it can't reach GitHub. When a newer
-release exists, the row moves to the top of **Settings** and reads **Update
-available** with the version and an **Update** button, and the computer
-page's **Settings** row carries a small dot until the update is installed.
+release exists, the cat on home carries a small ink dot; tap the cat and
+**Settings** opens with the update first: **Update available**, the version
+and an **Update** button. Once you have seen that row the cat's dot goes until
+the next release, and the computer page's **Settings** row keeps a small dot
+until the update is installed.
 
 Tap **Update** to download the APK, with progress in the row. Mewla checks the
 release's signed manifest and the APK's SHA-256, then opens the Android

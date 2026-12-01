@@ -38,6 +38,7 @@ import { UpdateButton } from "../update/UpdateButton";
 import { clock } from "../calendar/clock";
 import { Icon } from "../kit/Icon";
 import { linkHooks } from "../kit/wait";
+import { openCatPage } from "../update/hint";
 import { HomeCat } from "./Cat";
 import { isMacApp } from "../mac/app";
 import { MacNoAgent } from "../mac/NoAgent";
@@ -337,7 +338,7 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
       {/* The tray hangs from this row's bottom (HOME_HEADER_HEIGHT). */}
       <View class="flex-row items-center gap-1" style={{ height: mac ? 46 : HOME_HEADER_HEIGHT }}>
         <If when={wide()} else={<Button testID="home-cat" accessibilityLabel={`Computer, ${current()?.name ?? ""}`}
-            onPress={() => openPage({ name: "computer" })} class="min-h-[48px] min-w-0 shrink flex-row items-center pr-2 active:opacity-70">
+            onPress={openCatPage} class="min-h-[48px] min-w-0 shrink flex-row items-center pr-2 active:opacity-70">
             <HomeCat />
             <View class="min-w-0 shrink justify-center">
               <Text role="header" class="text-title font-bold tracking-title">Brain</Text>
@@ -373,7 +374,7 @@ function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
   const computerName = () => (servers().length > 1 ? current()?.name ?? "" : "");
   return (
     <Capsule testID="home-header" collapsed={collapsed} alone={() => Boolean(rail())} twoLines={() => Boolean(computerName())}>
-      <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={() => openPage({ name: "computer" })} />
+      <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatPage} />
       <If when={!collapsed()}><>
           <View testID="home-title" class="min-w-0 shrink justify-center" style={{ marginLeft: 2 }}>
             <Text role="header" class="font-semibold text-foreground line-clamp-1" style={{ fontSize: CAPSULE.brain.size, lineHeight: CAPSULE.brain.line }}>Brain</Text>

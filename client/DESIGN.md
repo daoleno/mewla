@@ -141,11 +141,16 @@ preference.
   on iOS and Android the page's own Back stands in for the system's while the
   mark shows). No page, chat or list carries a connection banner. A page that
   can't work at all says so in its empty state.
-- **An update waits** (owner, 2026-11-14, changed 2026-11-28). The cat carries
-  only the red "your move" dot; an update has none on it. On a phone the
-  computer page's Settings row carries a 10 pt ink dot (`primary`) while this
-  app's update waits, until it is installed, and the row sits first in Settings
-  instead of in About; the computer's own update is its page's row and Brain's
+- **An update waits** (owner, 2026-11-14, changed 2026-11-28 and 2026-12-01;
+  `core/update/hint.ts`, `ui/update/hint.ts`). On a phone the cat carries a
+  12 pt ink dot (`primary`) on its top-right while this app's update waits and
+  has not been looked at, and a tap on the cat then opens Settings (the
+  computer page under it, one Back away), where the update's row sits first
+  instead of in About. The cat's dot goes once that row has been shown and
+  comes back with the next version; the computer page's Settings row keeps a
+  10 pt ink dot until the update is installed. Red stays "your move": the red
+  dot wins over the ink one, and the cat then opens the computer page. The
+  computer's own update has no dot on the cat: it is its page's row and Brain's
   chat row. Mewla for Mac downloads its update on its own and shows one
   **Update** button (`ui/update/UpdateButton.tsx`, About's action style, no
   words around it) once it is ready: in the title bar at the left pane's right,

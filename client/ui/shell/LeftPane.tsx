@@ -19,6 +19,7 @@ import { paneRange, paneWidth, setPaneWidth } from "./layout";
 import { closeBeside, goHome, nav, openPage, shown } from "./nav";
 import { MaterialTint } from "../mac/materials";
 import { UpdateButton } from "../update/UpdateButton";
+import { openCatPage } from "../update/hint";
 
 /** A left-pane row replaces the right pane's page above Brain (SPEC §14.1): Brain › that page › what it pushed. */
 const REPLACE: TrayOpeners = {
@@ -44,7 +45,7 @@ function PaneHeader() {
     <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}>
       <View class="overflow-hidden rounded-full">
         <If when={selected() === "computer"}><SelectedWell /></If>
-        <HomeCat onPress={REPLACE.computer} size={MAC ? 40 : undefined} box={MAC ? 44 : undefined} />
+        <HomeCat onPress={openCatPage} size={MAC ? 40 : undefined} box={MAC ? 44 : undefined} />
       </View>
       <View class="min-w-0 flex-1">
         <Text testID="pane-computer" role="header" class={MAC ? "text-[15px] leading-[19px] font-bold line-clamp-1" : "text-title font-bold tracking-title line-clamp-1"}>{current()?.name || "Mewla"}</Text>

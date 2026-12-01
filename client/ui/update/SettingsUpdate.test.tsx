@@ -17,16 +17,13 @@ function setup(options: { appUpdate?: unknown; computer?: unknown } = {}) {
   };
 }
 
-// Home's cat carries only the red "needs you" dot: an update is found in Settings, where its row is first.
+// This app's update (owner, 12-01: 「头像上提示点击引导去更新」): an ink dot on home's cat that leads straight to Settings,
+// whose first row is the update; the red "needs you" dot wins over it, and a computer's update stays on its page.
 describe("where a phone finds an update", () => {
-  test("this app's update: the computer page's Settings row carries a dot, Settings puts its row first, and home's cat has none", async () => {
+  test("this app's update: the cat's dot leads straight to Settings and its Update; the dot goes once seen, the rows once installed", async () => {
     const app = await open(APP, setup({ appUpdate: { kind: "available", update: apk } }));
-    await app.waitFor("id:home-cat", { timeout: 10_000 });
-    await app.wait(300);
-    expect(app.shows("id:home-cat-update")).toBe(false);
+    await app.waitFor("id:home-cat-update", { timeout: 10_000 });
     await app.press("id:home-cat");
-    await app.waitFor("id:computer-settings-update");
-    await app.press("id:computer-settings");
     await app.waitFor("id:settings-update");
     expect(app.shows("text:Update available")).toBe(true);
     expect(app.shows("text:v0.4.4")).toBe(true);
@@ -34,11 +31,32 @@ describe("where a phone finds an update", () => {
     expect(app.texts().indexOf("Update available")).toBeLessThan(app.texts().indexOf("Agents"));
     await app.press("id:app-update-action");
     await app.waitUntil(() => app.host.posts().some((post) => post.name === "app.appUpdatePressed"));
+    // Back is the computer page (the cat's own page), its Settings row still dotted; home's cat lets it go, seen.
+    await app.press("id:page-back");
+    await app.waitFor("id:computer-settings-update");
+    await app.press("id:page-back");
+    await app.waitFor("id:home-cat");
+    await app.waitUntil(() => !app.shows("id:home-cat-update"));
+    // Seen: the cat opens its computer page again.
+    await app.press("id:home-cat");
+    await app.waitFor("id:computer-settings-update");
     // Installed (the new build is current): the row's dot goes, and Settings' row is About's again.
     await app.host.send("app.appUpdate", { kind: "current" });
-    await app.press("id:page-back");
-    await app.waitFor("id:computer-settings");
     await app.waitUntil(() => !app.shows("id:computer-settings-update"));
+  }, 40_000);
+
+  test("a newer release lights the cat again; none, or one installed, leaves it plain", async () => {
+    const app = await open(APP, setup({ appUpdate: { kind: "current" } }));
+    await app.waitFor("id:home-cat", { timeout: 10_000 });
+    await app.wait(300);
+    expect(app.shows("id:home-cat-update")).toBe(false);
+    await app.host.send("app.appUpdate", { kind: "available", update: apk });
+    await app.waitFor("id:home-cat-update");
+    await app.host.send("app.appUpdate", { kind: "current" });
+    await app.waitUntil(() => !app.shows("id:home-cat-update"));
+    // Without a dot the cat is the computer page, as ever.
+    await app.press("id:home-cat");
+    await app.waitFor("id:computer-settings");
   }, 30_000);
 
   test("an update found after the page is open lights Settings' row, and a newer one lights it again", async () => {
