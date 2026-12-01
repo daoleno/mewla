@@ -166,6 +166,9 @@ const (
 	startKbps = 6000
 	minKbps   = 300
 	maxKbps   = 20000
+	// riseAfterLoss is how long after the viewer lost a picture an encoder
+	// whose rate costs a key frame may rise in motion.
+	riseAfterLoss = 5 * time.Second
 	// blindBytes is a second's video that the estimator should have heard
 	// about (a still screen sends less).
 	blindBytes = 20_000
@@ -187,6 +190,8 @@ type Session struct {
 	pending   []webrtc.ICECandidateInit
 	needKey   bool
 	lastKey   time.Time
+	// lostAt is when the viewer last asked for a picture it lost (PLI, FIR).
+	lostAt time.Time
 	// linked: the link to the viewer has been up (Config.Mark "connected").
 	linked bool
 	// pair names the pair the picture goes over (pairName), for Stats.
@@ -614,6 +619,7 @@ func (s *Session) readRTCP(sender *webrtc.RTPSender) {
 			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
 				s.mu.Lock()
 				s.needKey = true
+				s.lostAt = time.Now()
 				s.mu.Unlock()
 			}
 		}
@@ -983,6 +989,7 @@ func (s *Session) run() {
 			s.needKey = false
 			s.lastKey = now
 		}
+		lostAt := s.lostAt
 		s.mu.Unlock()
 		// Follow the link: a lower rate at once, a higher one when it holds;
 		// never over the ceiling (the relay's, when the picture goes through it).
@@ -994,16 +1001,24 @@ func (s *Session) run() {
 		if estimator != nil {
 			target := held()
 			// An encoder that changes its rate only with a key frame (ffmpeg)
-			// drops at most every 2 s, and rises only when a key frame is due
-			// anyway or the screen is still: a big key frame in the middle of
-			// motion on a link that just lost packets loses more.
+			// drops at most every 2 s. It rises at once when a key frame is due
+			// anyway or the screen is still; in motion, it pays a key frame for
+			// it, so only on a link the estimator hears and that lost no
+			// picture for a while (a big key frame on a link that just lost
+			// packets loses more), and to twice its rate at most.
 			restarts := rateCostsKey(s.enc)
-			dropAfter, quiet := 500*time.Millisecond, true
+			dropAfter, quiet, step := 500*time.Millisecond, true, target
 			if restarts {
 				dropAfter, quiet = 2*time.Second, key || now.Sub(changedAt) > stillFor
+				if !quiet && !deaf && now.Sub(lostAt) > riseAfterLoss {
+					quiet, step = true, min(target, kbps*2)
+				}
 			}
 			drop := target < kbps*6/10 && now.Sub(rateAt) > dropAfter
 			rise := target > kbps*14/10 && now.Sub(rateAt) > 3*time.Second && quiet
+			if rise {
+				target = step
+			}
 			if drop || rise {
 				kbps = target
 				rateAt = now

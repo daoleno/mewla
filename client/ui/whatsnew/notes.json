@@ -5,7 +5,7 @@
       "date": "2026-12-01",
       "highlights": [],
       "fixes": [
-        "Screen from far away stays smooth: the picture no longer outruns a slow connection."
+        "Screen from far away stays smooth, and the picture sharpens again once the connection recovers."
       ]
     },
     {
