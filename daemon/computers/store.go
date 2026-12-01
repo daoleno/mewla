@@ -61,7 +61,7 @@ func loadState(dir string) (persisted, error) {
 	return state, nil
 }
 
-// saveState writes the peers (with their client keys) and the outbox. The
+// saveState writes the peers (with their client keys) and the Workers. The
 // file holds credentials, so it is private to this user.
 func saveState(dir string, state persisted) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {

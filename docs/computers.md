@@ -106,6 +106,32 @@ the command started, and keeps up to 640 KB of what it printed. The other
 computer logs each run. A path written as `mac:<path>` in Brain's reply opens
 that file with one tap.
 
+## A computer's own rules
+
+Each computer keeps its own rules for agents, in one place on it: "ask before
+using the screen while I'm in a call", "no builds on battery". Write them in
+the app (the computer's details, **Rules**), or have Brain write them:
+
+```sh
+mewla computers rules -set "No builds on battery."     # this computer
+mewla computers rules mac -file mac-rules.md           # another one
+mewla computers rules mac -clear
+```
+
+Every Worker started on that computer gets them in its brief, whichever
+computer's Brain started it. `mewla computers list` shows each computer's
+rules, its executors and the sign-in each one uses, so Brain picks a computer
+and an executor that are there. The rules are kept to 4,000 characters.
+
+## Two entries of one name
+
+A computer that comes back under a new identity (reinstalled, or its Mewla
+state reset) and is paired again replaces its old entry: the old one, not
+heard from since before the new pairing, is left out of `computers list`
+(`-all` shows it, marked *replaced by*). Two computers of one name that are
+both in use stay apart: naming one by that name is refused, and the start of
+its id picks it.
+
 ## When a computer is offline
 
 A Worker keeps running when the link to it drops. Its card says since when the
@@ -176,7 +202,8 @@ unreachable · 13:40"). The page keeps it across a restart of the app.
 ## Commands
 
 ```sh
-mewla computers list                     # who you can reach, online or not
+mewla computers list [-all]              # who you can reach, their executors and rules
+mewla computers rules [mac] [-set …]     # a computer's own rules
 mewla computers read|ls mac:<path>       # a file or folder there
 mewla computers run mac -- <command>     # a command there
 mewla computers remove mac               # forget a computer (see below)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -145,6 +146,7 @@ func (a *controlApp) handleRemoteWorkerSpawn(req control.Request, computer strin
 	if spawned.ContextDir != "" && briefDir != "" {
 		prompt = remoteBrief(prompt, briefDir, spawned.ContextDir, a.computers.Name(), spawned.Computer)
 	}
+	prompt = computers.WithRules(prompt, spawned.Rules, spawned.Computer)
 	if prompt != "" {
 		_, sendErr := a.submitWorkerHandoff(spawned.ID, spawned.Command, prompt, ownedWork.ID, true)
 		if sendErr != nil && watcher.InputOutcomeFromError(sendErr) != watcher.InputAmbiguous {
@@ -171,8 +173,6 @@ func (a *controlApp) handleRemoteWorkerSpawn(req control.Request, computer strin
 	}
 	return response
 }
-
-var _ = brain.WorkOpen
 
 // refuseLentWorker keeps a Worker that runs here for another computer's Brain
 // that Brain's: this computer's Brain sees it, but only its owner sends,
@@ -229,4 +229,32 @@ func remoteBrief(prompt, local, remote, here, there string) string {
 	prompt = strings.ReplaceAll(prompt, folder, remote)
 	note := fmt.Sprintf("You run on %s for the Brain on %s. Your brief folder (%s on %s) is copied here: %s. Write your report and evidence in that folder; %s reads it from there by path.", there, here, folder, here, remote, here)
 	return note + "\n\n" + prompt
+}
+
+// executorCaps lists this computer's executors for the other computers'
+// Brains: which -executor a Worker here can take, and the sign-in it uses.
+func (a *controlApp) executorCaps() []computers.ExecutorCap {
+	if a == nil || a.execs == nil {
+		return nil
+	}
+	executors := a.execs.WorkerExecutors()
+	out := make([]computers.ExecutorCap, 0, len(executors))
+	for _, executor := range executors {
+		entry := computers.ExecutorCap{ID: executor.ID, Name: executor.Name, Provider: executor.Provider}
+		if executor.ConfigDir != "" {
+			entry.SignIn = filepath.Base(executor.ConfigDir)
+		}
+		program := executor.BareCommand
+		if program == "" {
+			program = executor.Command
+		}
+		if word := firstWord(program); word != "" {
+			if _, err := work.AgentLookPath(word); err != nil {
+				entry.Missing = true
+			}
+		}
+		out = append(out, entry)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }

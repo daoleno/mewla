@@ -14,13 +14,15 @@ import (
 	"github.com/daoleno/mewla/daemon/control"
 )
 
-const computersUsage = `Usage: mewla computers <list|read|ls|run|invite|add|remove> [flags]
+const computersUsage = `Usage: mewla computers <list|read|ls|run|rules|invite|add|remove> [flags]
 
 Your other Mewla computers are this Brain's hands: start Workers there with
 mewla worker spawn -computer <computer>, read their files and run commands
 there. Their Work stays here.
 
-  list                         Computers this one can reach, online or not
+  list [-all]                  Computers this one can reach, online or not, with
+                               their executors, sign-ins and rules (-all: also
+                               identities a computer has replaced)
   invite                       A one-time invite for another computer (15 minutes)
   add <invite> [-name NAME]    Pair with the computer that made the invite
   remove <computer>            Stop working with a computer
@@ -28,6 +30,10 @@ there. Their Work stays here.
   ls <computer>:<path>         List a folder on that computer, or describe a file
   run <computer> [-dir D] [-timeout 2m] -- <command> [args...]
                                Run a command there and print what it printed
+  rules [<computer>] [-set TEXT | -file F | -clear]
+                               Show or write a computer's own rules (this one
+                               when none is named); every Worker started there
+                               gets them
 
 The app joins your computers by itself once your phone is paired with each one.
 `
@@ -41,7 +47,7 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	rest := args[1:]
 	req := computers.Request{Action: action}
 	// The computer (or invite) comes first so flags can follow it.
-	if (action == "add" || action == "remove" || action == "read" || action == "ls" || action == "run") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+	if (action == "add" || action == "remove" || action == "read" || action == "ls" || action == "run" || action == "rules") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		if action == "add" {
 			req.Invite = rest[0]
 		} else if action == "read" || action == "ls" {
@@ -57,10 +63,18 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	var outputJSON bool
 	var outputFile string
 	var runTimeout time.Duration
+	var rulesText, rulesFile string
+	var rulesClear bool
 	fs.StringVar(&stateDir, "state-dir", "", "state directory (default: ~/.mewla)")
 	fs.BoolVar(&outputJSON, "json", false, "print JSON")
 	switch action {
-	case "list", "invite", "remove":
+	case "list":
+		fs.BoolVar(&req.All, "all", false, "also list identities a computer has replaced")
+	case "invite", "remove":
+	case "rules":
+		fs.StringVar(&rulesText, "set", "", "replace the rules with this text")
+		fs.StringVar(&rulesFile, "file", "", "replace the rules with this file's text")
+		fs.BoolVar(&rulesClear, "clear", false, "remove the rules")
 	case "add":
 		fs.StringVar(&req.Name, "name", "", "name for the computer")
 		fs.Func("url", "an address of the other computer to try first (repeatable)", func(value string) error {
@@ -86,6 +100,31 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		}
 	} else if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	if action == "rules" {
+		set := 0
+		for _, given := range []bool{rulesText != "", rulesFile != "", rulesClear} {
+			if given {
+				set++
+			}
+		}
+		if set > 1 {
+			return errors.New("give one of -set, -file or -clear")
+		}
+		switch {
+		case rulesFile != "":
+			raw, err := os.ReadFile(rulesFile)
+			if err != nil {
+				return err
+			}
+			text := string(raw)
+			req.Rules = &text
+		case rulesText != "":
+			req.Rules = &rulesText
+		case rulesClear:
+			empty := ""
+			req.Rules = &empty
+		}
 	}
 	cfg := cliConfig{stateDir: resolveCLIStateDir(stateDir)}
 	resp, err := callControl(cfg, control.Request{Type: "computers", ComputersRequest: &req})
@@ -150,7 +189,27 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 			if peer.LastError != "" && !peer.Online {
 				line += "\t" + peer.LastError
 			}
+			if peer.ReplacedBy != "" {
+				line += "\treplaced by " + peer.ReplacedBy
+			}
 			fmt.Fprintln(w, line)
+			if peer.Caps != nil {
+				if executors := executorLine(peer.Caps.Executors); executors != "" {
+					fmt.Fprintln(w, "\texecutors: "+executors)
+				}
+				if peer.Caps.Rules != "" {
+					fmt.Fprintln(w, "\trules: "+indentRules(peer.Caps.Rules))
+				}
+			}
+		}
+		if result.Rules != nil && *result.Rules != "" {
+			fmt.Fprintln(w, "This computer's rules: "+indentRules(*result.Rules))
+		}
+	case "rules":
+		if result.Rules == nil || *result.Rules == "" {
+			fmt.Fprintln(w, "No rules.")
+		} else {
+			fmt.Fprintln(w, *result.Rules)
 		}
 	case "invite":
 		fmt.Fprintln(w, result.Invite)
@@ -193,4 +252,28 @@ func writeComputerFile(stdout, stderr io.Writer, result computers.Result, output
 		fmt.Fprintf(stderr, "only the first %d of %d bytes\n", len(result.Data), result.File.Size)
 	}
 	return nil
+}
+
+// executorLine is "claude, codex (sign-in work), cursor (not installed)".
+func executorLine(executors []computers.ExecutorCap) string {
+	parts := make([]string, 0, len(executors))
+	for _, executor := range executors {
+		part := executor.ID
+		var notes []string
+		if executor.SignIn != "" {
+			notes = append(notes, "sign-in "+executor.SignIn)
+		}
+		if executor.Missing {
+			notes = append(notes, "not installed")
+		}
+		if len(notes) > 0 {
+			part += " (" + strings.Join(notes, ", ") + ")"
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func indentRules(rules string) string {
+	return strings.ReplaceAll(strings.TrimSpace(rules), "\n", "\n\t       ")
 }

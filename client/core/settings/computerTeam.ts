@@ -68,6 +68,24 @@ export async function listComputers(server: StoredServer): Promise<ComputerPeer[
   return body.computers ?? [];
 }
 
+/** The computer's own rules: every Worker started there gets them, whichever Brain started it. */
+export async function getComputerRules(server: StoredServer): Promise<string> {
+  const response = await signedFetch(server, "GET", "/computers/rules", "mewla-computer-admin:rules:GET:/computers/rules");
+  if (!response.ok) throw await answerError(server, response);
+  const body = (await response.json()) as { rules?: string };
+  return body.rules ?? "";
+}
+
+/** Replaces the computer's own rules ("" clears them); answers what it now holds. */
+export async function setComputerRules(server: StoredServer, rules: string): Promise<string> {
+  const response = await signedFetch(server, "PUT", "/computers/rules", bodyPurpose("mewla-computer-admin:rules:PUT:/computers/rules"), {
+    body: { rules },
+  });
+  if (!response.ok) throw await answerError(server, response);
+  const body = (await response.json()) as { rules?: string };
+  return body.rules ?? "";
+}
+
 /**
  * Lets `from` hand work to `to`: the phone asks `to` for a one-time invite and gives it
  * to `from`, which pairs with `to` itself and pins the key this phone pinned.

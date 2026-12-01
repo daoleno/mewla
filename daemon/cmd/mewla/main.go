@@ -931,9 +931,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	srv.SetComputerName(computers.FriendlyName())
 	hostName, _ := os.Hostname()
 	computerManager, err := computers.NewManager(computers.Options{
-		Auth:          authManager,
-		Version:       Version,
-		Name:          computers.ShortHostname(hostName),
+		Auth:    authManager,
+		Version: Version,
+		Name:    computers.ShortHostname(hostName),
 		Addresses: func() []string {
 			entries, err := book.List()
 			if err != nil {
@@ -949,6 +949,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			caps := computers.DetectCaps()
 			caps.BrowserUse = agentUse.BrowserReady()
 			caps.ComputerUse = agentUse.ComputerReady()
+			caps.Executors = controlHandler.executorCaps()
 			return caps
 		},
 		// What waits for the person here, for the other computers' pages;

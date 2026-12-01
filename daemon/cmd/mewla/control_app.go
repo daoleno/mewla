@@ -820,6 +820,10 @@ func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {
 		}
 	}
 	admissionPending := false
+	if !req.Hidden && a.computers != nil {
+		// Every Worker started here gets this computer's own rules.
+		prompt = computers.WithRules(prompt, a.computers.Rules(), a.computers.Name())
+	}
 	if prompt != "" {
 		_, sendErr := a.submitWorkerHandoff(workerID, createOpts.Command, prompt, ownedWork.ID, true)
 		if sendErr != nil {

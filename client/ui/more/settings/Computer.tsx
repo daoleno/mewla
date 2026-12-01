@@ -12,6 +12,7 @@ import {
   type AgentUseStatus,
   type DaemonUpdateStatus,
 } from "../../../core/settings/computer";
+import { getComputerRules, setComputerRules } from "../../../core/settings/computerTeam";
 import { computerProblems, computerProblemsMayChange, computerUpdateProblem, type ComputerAction, type ComputerProblem } from "../../../core/settings/computerModel";
 import { issueCardDetail } from "../../../core/settings/connectionIssue";
 import { effectiveMinComputerVersion } from "../../../core/update/version";
@@ -44,6 +45,9 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
   const notice = signal<{ title: string; detail: string } | null>(null);
   const name = signal(server()?.name ?? "");
   const address = signal(server() ? serverAddressForDisplay(server()!.url) : "");
+  /** The computer's own rules as it holds them (null until read), and what is typed. */
+  const rules = signal<string | null>(null);
+  const rulesTyped = signal("");
 
   const isCurrent = () => current()?.id === props.id;
   const reachable = () => (isCurrent() && connection() === "connected") || checks()[props.id]?.state === "online";
@@ -105,6 +109,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
     untracked(() => {
       void readAgentUse(s);
       void readUpdate(s);
+      if (rules() === null) void getComputerRules(s).then((v) => { rules.set(v); rulesTyped.set(v); }).catch(() => {});
     });
   });
   effect(() => {
@@ -175,6 +180,20 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
     } catch (error) {
       name.set(s.name);
       notice.set({ title: "Check the address", detail: failureText(error, "The computer could not be saved.") });
+    }
+  }
+
+  async function saveRules(): Promise<void> {
+    const s = server();
+    const next = rulesTyped().trim();
+    if (!s || rules() === null || next === rules()) return;
+    try {
+      const saved = await setComputerRules(s, next);
+      rules.set(saved);
+      rulesTyped.set(saved);
+      note("rules", "");
+    } catch (error) {
+      note("rules", failureText(error, "The rules were not saved."));
     }
   }
 
@@ -277,6 +296,11 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
 
           <If when={reachable() && update()?.version}><Section>
               <Row title="Mewla" value={`Version ${update()!.version}`} accessibilityLabel={`Mewla on this computer, Version ${update()!.version}`} />
+            </Section></If>
+
+          <If when={rules() !== null}><Section title="Rules" footer={notes().rules || undefined}>
+              <Field testID="computer-rules" accessibilityLabel="Rules for agents on this computer" multiline value={rulesTyped()} placeholder="Ask before using the screen while I'm in a call."
+                onChange={(v) => rulesTyped.set(v)} onCommit={() => void saveRules()} />
             </Section></If>
 
           <Section title="Name">

@@ -152,3 +152,51 @@ func TestRunKeepsTheExitCodeAndStopsAtItsTimeout(t *testing.T) {
 		t.Fatal("clip")
 	}
 }
+
+// A computer that came back under a new identity hides its old entry; two
+// live computers of one name are both kept and the name alone is refused.
+func TestReplacedIdentitiesAndOneNameForTwo(t *testing.T) {
+	day := time.Date(2026, 11, 23, 15, 0, 0, 0, time.UTC)
+	seen := day.Add(time.Hour)
+	views := []PeerView{
+		{Name: "mac", DaemonID: "aaaaaaaaaaaaaaaa1111", Direction: DirectionInbound, LastSeen: &seen, added: day},
+		{Name: "mac", DaemonID: "bbbbbbbbbbbbbbbb2222", Direction: DirectionInbound, Online: true, added: day.Add(48 * time.Hour)},
+		{Name: "manjaro", DaemonID: "cccccccccccccccc", Online: true, added: day},
+		{Name: "manjaro", DaemonID: "dddddddddddddddd", Online: true, added: day.Add(time.Hour)},
+		{Name: "studio", DaemonID: "eeeeeeeeeeeeeeee", added: day.Add(72 * time.Hour)},
+	}
+	markReplaced(views)
+	if views[0].ReplacedBy != "bbbbbbbbbbbb" || views[1].ReplacedBy != "" {
+		t.Fatalf("mac entries = %+v / %+v", views[0], views[1])
+	}
+	if views[2].ReplacedBy != "" || views[3].ReplacedBy != "" || views[4].ReplacedBy != "" {
+		t.Fatalf("live or unique entries marked replaced: %+v", views[2:])
+	}
+	if got := listed(views, false); len(got) != 4 {
+		t.Fatalf("list = %d entries", len(got))
+	}
+	if got := listed(views, true); len(got) != 5 {
+		t.Fatalf("list -all = %d entries", len(got))
+	}
+
+	// An old entry seen after the new one was paired is not replaced: both
+	// were in use.
+	later := day.Add(72 * time.Hour)
+	both := []PeerView{
+		{Name: "mac", DaemonID: "aaaa", LastSeen: &later, added: day},
+		{Name: "mac", DaemonID: "bbbb", Online: true, added: day.Add(48 * time.Hour)},
+	}
+	markReplaced(both)
+	if both[0].ReplacedBy != "" {
+		t.Fatalf("an entry in use after the new pairing was hidden: %+v", both[0])
+	}
+}
+
+func TestWithRules(t *testing.T) {
+	if got := WithRules("brief", "  ", "mac"); got != "brief" {
+		t.Fatalf("no rules changed the brief: %q", got)
+	}
+	if got := WithRules("", "No builds on battery.", "mac"); !strings.HasPrefix(got, "Rules of this computer (mac)") {
+		t.Fatalf("rules alone = %q", got)
+	}
+}

@@ -207,7 +207,8 @@ mewla screen enable [-allow-sleep]
 
 mewla agent-use status|on|off|fix      # agents use your Chrome; the app's one switch
 mewla agent-use need <screen_recording|accessibility|chrome> --reason "…"   # ask for a missing permission: one card in Brain's thread
-mewla computers list                   # other Mewla computers this Brain can use
+mewla computers list [-all]            # other Mewla computers this Brain can use: executors, sign-ins, rules
+mewla computers rules [mac] [-set TEXT | -file F | -clear]   # a computer's own rules; every Worker started there gets them
 mewla worker spawn -computer mac …     # a Worker there; its Work stays here
 mewla computers read|ls mac:<path>     # a file or folder there
 mewla computers run mac -- <command>   # a command there (instead of ssh)

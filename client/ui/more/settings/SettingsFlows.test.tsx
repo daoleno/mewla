@@ -96,6 +96,31 @@ describe("Computer page", () => {
     expect(app.texts()).toContain("This computer no longer knows this phone.");
   });
 
+  test("the computer's own rules show, and what is typed is saved there", async () => {
+    let saved = "No builds on battery.";
+    const puts: unknown[] = [];
+    const s = setup({ page: { name: "settings-computer", id: "s1" } }, none, {
+      network: {
+        "GET http://desk.test:9877/computers/rules": () => json({ rules: saved }),
+        "PUT http://desk.test:9877/computers/rules": (request: unknown) => {
+          puts.push(request);
+          saved = "Ask before using the screen.";
+          return json({ rules: saved });
+        },
+      },
+    });
+    const app = await open(HARNESS, s.options);
+    await app.waitFor("id:computer-rules");
+    expect(app.value("id:computer-rules")).toBe("No builds on battery.");
+    await app.clear("id:computer-rules");
+    await app.type("id:computer-rules", "Ask before using the screen.");
+    // Leaving the field saves it (a multi-line field has no Return to send).
+    await app.type("id:computer-name", "");
+    await app.waitUntil(() => puts.length === 1);
+    expect(JSON.stringify(puts[0])).toContain("Ask before using the screen.");
+    expect(app.value("id:computer-rules")).toBe("Ask before using the screen.");
+  });
+
   test("an address that is not one says so and keeps what was typed", async () => {
     const s = setup({ page: { name: "settings-computer", id: "s1" } }, none, { network: { "GET http://desk.test:9877/auth-check": { status: 503 } } });
     const app = await open(HARNESS, s.options);

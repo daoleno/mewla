@@ -279,6 +279,7 @@ func (m *Manager) hello() Hello {
 	if m.opts.Caps != nil {
 		caps = m.opts.Caps()
 	}
+	caps.Rules = m.Rules()
 	return Hello{
 		Protocol:     ProtocolVersion,
 		Version:      m.opts.Version,
@@ -560,7 +561,7 @@ func (m *Manager) peersLocked() []PeerView {
 	var views []PeerView
 	for _, peer := range m.state.Peers {
 		key := outboundKey(peer.DaemonID)
-		view := PeerView{Name: peer.Name, DaemonID: peer.DaemonID, Direction: DirectionOutbound}
+		view := PeerView{Name: peer.Name, DaemonID: peer.DaemonID, Direction: DirectionOutbound, added: peer.AddedAt}
 		m.fillLiveLocked(key, &view)
 		views = append(views, view)
 	}
@@ -569,7 +570,7 @@ func (m *Manager) peersLocked() []PeerView {
 			continue
 		}
 		key := inboundKey(device.ID)
-		view := PeerView{Name: device.Name, DeviceID: device.ID, Direction: DirectionInbound}
+		view := PeerView{Name: device.Name, DeviceID: device.ID, Direction: DirectionInbound, added: device.AddedAt}
 		if !device.LastSeenAt.IsZero() {
 			seen := device.LastSeenAt
 			view.LastSeen = &seen
@@ -578,7 +579,54 @@ func (m *Manager) peersLocked() []PeerView {
 		views = append(views, view)
 	}
 	sort.SliceStable(views, func(i, j int) bool { return strings.ToLower(views[i].Name) < strings.ToLower(views[j].Name) })
+	markReplaced(views)
 	return views
+}
+
+// markReplaced marks an offline entry that another entry of the same name
+// and system took over: that one was paired after this one was last heard
+// from, so it is the same computer under a new identity. Two live computers
+// of one name are both kept (a test daemon beside the real one); resolving
+// that name then asks for an id.
+func markReplaced(views []PeerView) {
+	for i := range views {
+		old := &views[i]
+		if old.Online {
+			continue
+		}
+		last := old.added
+		if old.LastSeen != nil && old.LastSeen.After(last) {
+			last = *old.LastSeen
+		}
+		for j := range views {
+			newer := views[j]
+			if i == j || !strings.EqualFold(newer.Name, old.Name) || newer.added.IsZero() || !newer.added.After(last) {
+				continue
+			}
+			if newer.DaemonID != "" && newer.DaemonID == old.DaemonID {
+				continue
+			}
+			if old.Caps != nil && newer.Caps != nil && old.Caps.OS != newer.Caps.OS {
+				continue
+			}
+			old.ReplacedBy = shortID(newer.DaemonID + newer.DeviceID)
+			break
+		}
+	}
+}
+
+// listed leaves out replaced identities unless all are asked for.
+func listed(views []PeerView, all bool) []PeerView {
+	if all {
+		return views
+	}
+	out := views[:0:0]
+	for _, view := range views {
+		if view.ReplacedBy == "" {
+			out = append(out, view)
+		}
+	}
+	return out
 }
 
 func (m *Manager) fillLiveLocked(key string, view *PeerView) {
@@ -624,11 +672,41 @@ func (m *Manager) resolveLocked(name string) (string, PeerView, error) {
 		return inboundKey(view.DeviceID)
 	}
 	lower := strings.ToLower(name)
-	var prefix []PeerView
+	// One name can stand for more than one entry: an identity the computer
+	// replaced (left out), or two live daemons of one name, which only an id
+	// tells apart; never the first one by chance.
+	var exact []PeerView
 	for _, view := range views {
 		if strings.ToLower(view.Name) == lower {
-			return keyOf(view), view, nil
+			exact = append(exact, view)
 		}
+	}
+	if len(exact) > 1 {
+		exact = listed(exact, false)
+	}
+	if len(exact) > 1 {
+		var online []PeerView
+		for _, view := range exact {
+			if view.Online {
+				online = append(online, view)
+			}
+		}
+		if len(online) == 1 {
+			exact = online
+		}
+	}
+	if len(exact) == 1 {
+		return keyOf(exact[0]), exact[0], nil
+	}
+	if len(exact) > 1 {
+		ids := make([]string, 0, len(exact))
+		for _, view := range exact {
+			ids = append(ids, shortID(view.DaemonID+view.DeviceID))
+		}
+		return "", PeerView{}, fmt.Errorf("more than one computer is named %q (%s); name it by the start of its id", name, strings.Join(ids, ", "))
+	}
+	var prefix []PeerView
+	for _, view := range views {
 		if strings.HasPrefix(strings.ToLower(view.Name), lower) ||
 			(len(lower) >= 6 && (strings.HasPrefix(view.DaemonID, lower) || strings.HasPrefix(view.DeviceID, lower))) {
 			prefix = append(prefix, view)
@@ -649,7 +727,8 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 	case "list", "":
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return Result{Computers: m.peersLocked()}, nil
+		rules := m.Rules()
+		return Result{Computers: listed(m.peersLocked(), req.All), Rules: &rules}, nil
 	case "send", "status":
 		// The Brain-to-Brain messages are gone: another computer is reached
 		// through its Workers, files and commands.
@@ -662,6 +741,8 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 		return m.remove(req)
 	case "read", "ls":
 		return m.handleFile(ctx, req)
+	case "rules":
+		return m.handleRules(ctx, req)
 	case "run":
 		out, err := m.RunCommand(ctx, req.Computer, RunRequest{Argv: req.Argv, Dir: req.Dir, Timeout: time.Duration(req.TimeoutSeconds) * time.Second})
 		if err != nil {

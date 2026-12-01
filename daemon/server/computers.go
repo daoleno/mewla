@@ -1,11 +1,11 @@
 package server
 
 import (
-	"fmt"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -125,4 +125,52 @@ func (s *Server) handleComputers(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
+}
+
+// handleComputerRules shows (GET) or replaces (PUT {"rules": "…"}) this
+// computer's own rules from the app. Every Worker started here gets them.
+func (s *Server) handleComputerRules(w http.ResponseWriter, r *http.Request) {
+	if s.computers == nil {
+		http.Error(w, "computers unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	req := computers.Request{Action: "rules"}
+	switch r.Method {
+	case http.MethodGet:
+		if _, ok := s.authenticateRequest(w, r, "mewla-computer-admin:rules:GET:/computers/rules"); !ok {
+			return
+		}
+	case http.MethodPut:
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+		if err != nil {
+			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		sum := sha256.Sum256(body)
+		if _, ok := s.authenticateRequest(w, r, "mewla-computer-admin:rules:PUT:/computers/rules:sha256="+hex.EncodeToString(sum[:])); !ok {
+			return
+		}
+		var in struct {
+			Rules *string `json:"rules"`
+		}
+		if err := json.Unmarshal(body, &in); err != nil || in.Rules == nil {
+			http.Error(w, "send {\"rules\": \"…\"}", http.StatusBadRequest)
+			return
+		}
+		req.Rules = in.Rules
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	result, err := s.computers.Handle(r.Context(), req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	rules := ""
+	if result.Rules != nil {
+		rules = *result.Rules
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"rules": rules})
 }

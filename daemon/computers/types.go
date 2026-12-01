@@ -34,6 +34,24 @@ type Caps struct {
 	BrowserUse  bool     `json:"browser_use"`
 	// PhoneUse is set only while the person has Phone use on.
 	PhoneUse bool `json:"phone_use,omitempty"`
+	// Rules are the person's rules for this computer (rules.go); every
+	// Worker started there gets them.
+	Rules string `json:"rules,omitempty"`
+	// Executors are the agents a Worker there can be started with
+	// (-executor), each with the sign-in it uses.
+	Executors []ExecutorCap `json:"executors,omitempty"`
+}
+
+// ExecutorCap is one executor of a computer, as another Brain picks it.
+type ExecutorCap struct {
+	ID       string `json:"id"`
+	Name     string `json:"name,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	// SignIn names a separate sign-in (its config folder); empty is the
+	// agent's own default sign-in.
+	SignIn string `json:"sign_in,omitempty"`
+	// Missing: its program is not installed there.
+	Missing bool `json:"missing,omitempty"`
 }
 
 type Hello struct {
@@ -59,7 +77,7 @@ type frame struct {
 
 // Request is the control-socket and admin-route request.
 type Request struct {
-	Action   string   `json:"action"` // list, read, ls, run, invite, add, remove
+	Action   string   `json:"action"` // list, read, ls, run, rules, invite, add, remove
 	Computer string   `json:"computer,omitempty"`
 	Invite   string   `json:"invite,omitempty"`
 	Name     string   `json:"name,omitempty"`
@@ -76,6 +94,11 @@ type Request struct {
 	Argv           []string `json:"argv,omitempty"`
 	Dir            string   `json:"dir,omitempty"`
 	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+	// Rules, when set, replaces the rules of Computer (this one when empty);
+	// "" clears them.
+	Rules *string `json:"rules,omitempty"`
+	// All lists replaced identities too.
+	All bool `json:"all,omitempty"`
 }
 
 type Result struct {
@@ -89,6 +112,8 @@ type Result struct {
 	Data      []byte     `json:"data,omitempty"`
 	Truncated bool       `json:"truncated,omitempty"`
 	Run       *RunResult `json:"run,omitempty"`
+	// Rules answers rules, and list for this computer.
+	Rules *string `json:"rules,omitempty"`
 }
 
 type PeerView struct {
@@ -106,4 +131,10 @@ type PeerView struct {
 	// OpenRequests is the count the computer last reported over its live
 	// channel; only while Online. Absent when offline or not reported.
 	OpenRequests *int `json:"open_requests,omitempty"`
+	// ReplacedBy names the entry that took this one's place: the same
+	// computer under a new identity (a reinstall, a new state), paired after
+	// this one was last heard from. list leaves it out unless asked (All).
+	ReplacedBy string `json:"replaced_by,omitempty"`
+	// added is when this entry was paired.
+	added time.Time
 }

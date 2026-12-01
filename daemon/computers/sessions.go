@@ -107,6 +107,9 @@ type Spawned struct {
 	Computer string `json:"computer,omitempty"`
 	// ContextDir is where the brief folder is on that computer.
 	ContextDir string `json:"context_dir,omitempty"`
+	// Rules are that computer's rules as it holds them now; the brief
+	// carries them (WithRules).
+	Rules string `json:"rules,omitempty"`
 }
 
 // SpawnFunc starts a delegated Session on this computer for another
@@ -268,6 +271,7 @@ func (m *Manager) Bind(w *watcher.Watcher, ledger watcher.TurnLedger, spawn Spaw
 	m.SetHandler(methodStat, m.serveStat)
 	m.SetHandler(methodRun, m.serveRun)
 	m.SetHandler(methodContextPut, m.serveContextPut)
+	m.SetHandler(methodRules, m.serveRules)
 	// This computer's Workers elsewhere are listed from the start, as last
 	// heard, until their computer says how they are now.
 	m.mu.Lock()
@@ -554,6 +558,7 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 	log.Printf("computers: %s started Worker %s here as Session %s (%s in %s)", peer.Name, record.ID, spawned.Session, spawned.Command, spawned.Cwd)
 	spawned.ID = record.ID
 	spawned.ContextDir = contextDir
+	spawned.Rules = m.Rules()
 	return spawned, nil
 }
 

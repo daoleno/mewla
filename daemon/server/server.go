@@ -610,6 +610,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/devices", s.handleDevices)
 	mux.HandleFunc("/computer", s.handleComputer)
 	mux.HandleFunc("/computers/invite", s.handleComputersInvite)
+	mux.HandleFunc("/computers/rules", s.handleComputerRules)
 	mux.HandleFunc("/computers", s.handleComputers)
 	mux.HandleFunc("/agents", s.handleAgents)
 	mux.HandleFunc("/usage", s.handleUsage)

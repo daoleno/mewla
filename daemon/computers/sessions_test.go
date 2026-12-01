@@ -157,3 +157,57 @@ func TestWorkerOnAnotherComputerBelongsToItsStarter(t *testing.T) {
 		t.Fatalf("the Session still belongs to the removed %s", owner)
 	}
 }
+
+// A computer's rules live on it: written here or from a paired computer,
+// shown to the others, and handed to every Worker started there.
+func TestAComputersRulesTravelWithIt(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "linux")
+	mac := newComputer(t, ctx, "mac")
+	var started []string
+	bind(linux, &started)
+	bind(mac, &started)
+	p := pairPhone(t, linux, mac)
+	connectWithPhone(t, p, linux, mac)
+	eventually(t, "channel up", func() bool { return linux.peer("mac").Online })
+
+	rules := "Ask before anything on the screen while he is in a call."
+	result, err := linux.manager.Handle(ctx, computers.Request{Action: "rules", Computer: "mac", Rules: &rules})
+	if err != nil || result.Rules == nil || *result.Rules != rules {
+		t.Fatalf("set mac's rules from linux = %+v, %v", result, err)
+	}
+	if got := mac.manager.Rules(); got != rules {
+		t.Fatalf("mac holds %q", got)
+	}
+	eventually(t, "linux lists mac's rules", func() bool {
+		peer := linux.peer("mac")
+		return peer.Caps != nil && peer.Caps.Rules == rules
+	})
+	shown, err := linux.manager.Handle(ctx, computers.Request{Action: "rules", Computer: "mac"})
+	if err != nil || *shown.Rules != rules {
+		t.Fatalf("mac's rules as linux shows them = %+v, %v", shown, err)
+	}
+	spawned, err := linux.manager.Spawn(ctx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w"})
+	if err != nil || spawned.Rules != rules {
+		t.Fatalf("a Worker started on mac got rules %q, %v", spawned.Rules, err)
+	}
+	brief := computers.WithRules("Do it.", spawned.Rules, spawned.Computer)
+	if !strings.HasPrefix(brief, "Do it.\n\nRules of this computer (mac)") || !strings.HasSuffix(brief, rules) {
+		t.Fatalf("brief = %q", brief)
+	}
+
+	long := strings.Repeat("x", computers.MaxRules+1)
+	if _, err := mac.manager.Handle(ctx, computers.Request{Action: "rules", Rules: &long}); err == nil {
+		t.Fatal("rules over the cap were kept")
+	}
+	empty := ""
+	if _, err := mac.manager.Handle(ctx, computers.Request{Action: "rules", Rules: &empty}); err != nil || mac.manager.Rules() != "" {
+		t.Fatalf("clear = %v, left %q", err, mac.manager.Rules())
+	}
+	eventually(t, "linux sees them cleared", func() bool {
+		peer := linux.peer("mac")
+		return peer.Caps != nil && peer.Caps.Rules == ""
+	})
+}
