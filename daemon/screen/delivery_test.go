@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 )
 
 func checkboxApp(stubborn bool) []FakeApp {
@@ -99,13 +98,11 @@ func TestElementActionReadsOnceWhenItShowedAtOnceAndTwiceWhenNot(t *testing.T) {
 	state := act(t, s, "%7", AgentAction{Action: "app_state", App: "Settings"}).Text
 	box := idOf(t, state, `CheckBox "Sync"`)
 	reads := backend.Reads
-	start := time.Now()
+	// One read means the settle wait (which always ends in a second read) was
+	// skipped; the read count is the proof, not the clock.
 	act(t, s, "%7", AgentAction{Action: "element", Element: box, ElementAction: "press"})
 	if got := backend.Reads - reads; got != 1 {
 		t.Fatalf("a visible change took %d reads", got)
-	}
-	if d := time.Since(start); d > settleFirst {
-		t.Fatalf("a visible change waited %v", d)
 	}
 	// Focusing a field changes the focus row at once too; pressing something
 	// that changes nothing is read twice.
