@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/platform"
@@ -13,6 +15,32 @@ import (
 // ErrNotRunning means no Mewla answers on the control socket: it was never
 // started, or it stopped and left the socket behind.
 var ErrNotRunning = errors.New("Mewla is not running")
+
+// Caller marks: who asks, as the environment of the process says. The daemon
+// refuses what only the person does to either (cmd/mewla refuseManagedCaller).
+const (
+	// PeerCallerPrefix marks what another computer runs here: its commands
+	// (MEWLA_CALLER=computer:<name>) and the Workers it started.
+	PeerCallerPrefix = "computer:"
+	// SessionCallerPrefix marks a Session Mewla manages (MEWLA_WORKER_ID).
+	SessionCallerPrefix = "session:"
+)
+
+// WithCallerMarks puts the caller's mark on req: every request the CLI sends
+// goes through here, so no command can leave it out (re-check N2b). It sets
+// Caller only; CallerSession stays what each command chose, since it also
+// decides whose Worker a request acts for.
+func WithCallerMarks(req Request) Request {
+	if strings.TrimSpace(req.Caller) != "" {
+		return req
+	}
+	if caller := strings.TrimSpace(os.Getenv("MEWLA_CALLER")); caller != "" {
+		req.Caller = caller
+	} else if session := strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID")); session != "" {
+		req.Caller = SessionCallerPrefix + session
+	}
+	return req
+}
 
 type CallResult struct {
 	Response              Response
