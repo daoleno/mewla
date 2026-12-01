@@ -11,14 +11,14 @@ import (
 
 func TestDefaultActivityProbe_RegistersOnlyPaneAndProcessAdapters(t *testing.T) {
 	probe := DefaultActivityProbe()
-	if probe == nil || len(probe.adapters) != 3 {
-		t.Fatalf("adapters = %d, want 3", len(probe.adapters))
+	if probe == nil || len(probe.adapters) != 2 {
+		t.Fatalf("adapters = %d, want 2", len(probe.adapters))
 	}
 	names := map[string]bool{}
 	for _, adapter := range probe.adapters {
 		names[adapter.Name()] = true
 	}
-	for _, want := range []string{"cursor", "codex", "claude"} {
+	for _, want := range []string{"codex", "claude"} {
 		if !names[want] {
 			t.Fatalf("missing adapter %q in %#v", want, names)
 		}
@@ -63,13 +63,6 @@ func TestDefaultActivityProbe_TranscriptOnlyEvidenceStaysUnknown(t *testing.T) {
 			cwd:     "/repo/claude",
 			pane:    "Claude Code\n❯ ",
 			write:   writeIgnoredClaudeTranscript,
-		},
-		{
-			name:    "cursor active transcript",
-			command: "cursor-agent",
-			cwd:     "/repo/cursor",
-			pane:    "Cursor Agent\n→ Add a follow-up",
-			write:   writeIgnoredCursorTranscript,
 		},
 		{
 			name:    "grok failed updates",
@@ -183,30 +176,6 @@ func TestProviderAdapters_RetainPaneAndProcessEvidence(t *testing.T) {
 			wantState:  StateRunning,
 			wantSource: "claude_pane_working",
 		},
-		{
-			name:       "cursor workspace trust",
-			input:      ActivityInput{Worker: Worker{Command: "cursor-agent"}, PaneContent: "Cursor Agent\nWorkspace Trust Required\nTrust this workspace?"},
-			wantState:  StateBlocked,
-			wantSource: "cursor_pane_trust",
-		},
-		{
-			name:       "cursor permission",
-			input:      ActivityInput{Worker: Worker{Command: "cursor-agent"}, PaneContent: "Cursor Agent\nPermission required"},
-			wantState:  StateBlocked,
-			wantSource: "cursor_pane_permission",
-		},
-		{
-			name:       "cursor stop marker",
-			input:      ActivityInput{Worker: Worker{Command: "cursor-agent"}, PaneContent: "Cursor Agent\nctrl+c to stop"},
-			wantState:  StateRunning,
-			wantSource: "cursor_pane_stop_marker",
-		},
-		{
-			name:       "cursor non MCP child",
-			input:      ActivityInput{Worker: Worker{Command: "cursor-agent"}, PaneContent: "Cursor Agent", ToolChildActive: true},
-			wantState:  StateRunning,
-			wantSource: "cursor_tool_child",
-		},
 	}
 
 	for _, testCase := range tests {
@@ -263,7 +232,7 @@ func TestResolveSessionStatus_ProgressAndStickyFactsOutrankPaneEvidence(t *testi
 			name:       "pane blocked beats running signal",
 			worker:     &Worker{PaneAlive: true, State: StateUnknown},
 			classified: StateBlocked,
-			signal:     ActivitySignal{State: StateRunning, Source: "cursor_pane_stop_marker"},
+			signal:     ActivitySignal{State: StateRunning, Source: "claude_pane_stop_marker"},
 			want:       StateBlocked,
 		},
 		{
@@ -312,13 +281,6 @@ func writeIgnoredClaudeTranscript(t *testing.T, home, cwd string, now time.Time)
 	return writeIgnoredTranscript(t, filepath.Join(home, ".claude", "projects", project, "blocked.jsonl"), now,
 		`{"type":"assistant","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"ask","name":"AskUserQuestion"}]}}`,
 	)
-}
-
-func writeIgnoredCursorTranscript(t *testing.T, home, cwd string, now time.Time) string {
-	t.Helper()
-	project := strings.Trim(strings.ReplaceAll(filepath.Clean(cwd), string(filepath.Separator), "-"), "-")
-	path := filepath.Join(home, ".cursor", "projects", project, "agent-transcripts", "active", "active.jsonl")
-	return writeIgnoredTranscript(t, path, now, `{"role":"user","message":{"content":[{"type":"text","text":"work"}]}}`)
 }
 
 func writeIgnoredGrokUpdates(t *testing.T, home, cwd string, now time.Time) string {

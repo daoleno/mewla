@@ -18,10 +18,8 @@ func TestLoadExecutors_Defaults(t *testing.T) {
 	if _, ok := cfg.ByName["claude"]; !ok {
 		t.Fatal("claude missing")
 	}
-	if worker, ok := cfg.ByName["agent"]; !ok {
-		t.Fatal("agent missing")
-	} else if worker.Command != "cursor-agent --force --sandbox disabled" || worker.Kind != "cursor" {
-		t.Fatalf("agent = %+v", worker)
+	if _, ok := cfg.ByName["agent"]; ok {
+		t.Fatal("agent is not a built-in executor")
 	}
 	if _, ok := cfg.ByName["codex"]; !ok {
 		t.Fatal("codex missing")

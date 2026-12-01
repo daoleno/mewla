@@ -9,7 +9,6 @@ type Agent string
 const (
 	AgentCodex      Agent = "codex"
 	AgentClaudeCode Agent = "claude-code"
-	AgentCursor     Agent = "cursor"
 	AgentGrok       Agent = "grok"
 	AgentOpenCode   Agent = "opencode"
 	AgentPi         Agent = "pi"

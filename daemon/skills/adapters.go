@@ -40,11 +40,6 @@ var Adapters = map[Agent]Adapter{
 		},
 		Project: func(cwd string) string { return filepath.Join(cwd, ".claude", "skills") },
 	},
-	AgentCursor: {
-		Agent: AgentCursor, Name: "Cursor",
-		Global:  func(home string, _ EnvResolver) string { return filepath.Join(home, ".cursor", "skills") },
-		Project: func(cwd string) string { return filepath.Join(cwd, ".cursor", "skills") },
-	},
 	AgentGrok: {
 		Agent: AgentGrok, Name: "Grok",
 		Global:  func(home string, _ EnvResolver) string { return filepath.Join(home, ".grok", "skills") },
@@ -76,7 +71,7 @@ var Adapters = map[Agent]Adapter{
 	},
 }
 
-var supportedAgents = []Agent{AgentCodex, AgentClaudeCode, AgentCursor, AgentGrok, AgentOpenCode, AgentPi, AgentAntigravity}
+var supportedAgents = []Agent{AgentCodex, AgentClaudeCode, AgentGrok, AgentOpenCode, AgentPi, AgentAntigravity}
 
 func globalSkillsDir(adapter Adapter, home string, env EnvResolver) string {
 	return filepath.Clean(adapter.Global(home, env))
@@ -131,8 +126,6 @@ func executorKindAgent(kind string) Agent {
 		return AgentCodex
 	case "claude", "claude-code":
 		return AgentClaudeCode
-	case "cursor":
-		return AgentCursor
 	case "grok":
 		return AgentGrok
 	case "opencode":
@@ -153,8 +146,6 @@ func inferAgentFromToken(value string) Agent {
 			base = base[index+1:]
 		}
 		switch {
-		case strings.Contains(base, "cursor-agent"):
-			return AgentCursor
 		case strings.Contains(base, "codex"):
 			return AgentCodex
 		case strings.Contains(base, "grok"):

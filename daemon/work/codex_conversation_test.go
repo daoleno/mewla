@@ -102,7 +102,6 @@ func TestProviderConversationReaderSelectsOnlyExplicitKnownProvider(t *testing.T
 	for _, provider := range []string{
 		WorkerProviderCodex,
 		WorkerProviderClaude,
-		WorkerProviderCursor,
 		WorkerProviderGrok,
 	} {
 		t.Run(provider, func(t *testing.T) {

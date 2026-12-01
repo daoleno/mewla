@@ -503,8 +503,9 @@ func workerCommandFromProcess(proc processInfo) string {
 		}
 		return claudeProcessCommand(lowerComm, proc.args)
 	}
-	// Provider identity comes from the executable, not option values. Cursor
-	// can run --model claude-opus-5-5-high without becoming a Claude process.
+	// Provider identity comes from the executable, not option values. A
+	// provider can run --model claude-opus-5-5-high without becoming a Claude
+	// process.
 	argsExecutable := processArgsExecutableBase(lowerArgs)
 	if argsExecutable == "claude" || argsExecutable == "claude-code" || argsExecutable == "cc" {
 		return claudeProcessCommand("claude", proc.args)
@@ -517,9 +518,6 @@ func workerCommandFromProcess(proc processInfo) string {
 			return "codex resume"
 		}
 		return "codex"
-	}
-	if lowerComm == "cursor-agent" || strings.Contains(lowerArgs, "/bin/cursor-agent") || strings.Contains(lowerArgs, " cursor-agent ") || strings.HasPrefix(lowerArgs, "cursor-agent ") {
-		return "cursor-agent"
 	}
 	if lowerComm == "grok" || strings.Contains(lowerArgs, "/bin/grok") || strings.Contains(lowerArgs, " grok ") || strings.HasPrefix(lowerArgs, "grok ") {
 		if resume, sessionID := commandResumeArg(lowerArgs); resume {
@@ -603,11 +601,6 @@ func workerProcessScore(proc processInfo, detected string) int {
 			}
 		}
 		return score
-	case detectedName == "cursor-agent":
-		if lowerComm == "cursor-agent" {
-			return 100
-		}
-		return 50
 	case detectedName == "claude" || detectedName == "claude-code" || detectedName == "cc":
 		if lowerComm == detectedName {
 			return 100

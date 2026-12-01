@@ -112,8 +112,6 @@ func TestScheduledActionCommandRecognizesExactUnattendedArgv(t *testing.T) {
 		{"Claude explicit auto equals migrated", "claude", "claude --permission-mode=auto --model m", "", "claude --permission-mode=bypassPermissions --model m"},
 		{"Claude quoted auto migrated", "claude", `env PROFILE=calendar -- claude "--permission-mode=auto"`, "", `env PROFILE=calendar -- claude --permission-mode=bypassPermissions`},
 		{"Claude default is bypassPermissions", "claude", "claude --model m", "", "claude --model m --permission-mode bypassPermissions"},
-		{"Cursor substrings", "cursor", "env FORCE=--force cursor-agent --forceful --sandbox=disabled --distrust --approve-mcps-extra", "cursor", "env FORCE=--force cursor-agent --forceful --sandbox=disabled --distrust --approve-mcps-extra --force --approve-mcps"},
-		{"Cursor quoted exact", "cursor", `cursor-agent '--yolo' "--sandbox=disabled" "--approve-mcps"`, "cursor", `cursor-agent '--yolo' "--sandbox=disabled" "--approve-mcps"`},
 		{"Grok env spoof", "grok", "env APPROVAL=--always-approve grok --sandbox=off", "", "env APPROVAL=--always-approve grok --sandbox=off --permission-mode bypassPermissions"},
 		{"Grok quoted equals", "grok", `grok '--permission-mode=bypassPermissions' "--sandbox=off"`, "", `grok '--permission-mode=bypassPermissions' "--sandbox=off"`},
 	}
@@ -153,12 +151,6 @@ func TestScheduledActionCommandRejectsExplicitNonUnattendedModes(t *testing.T) {
 		{"Claude acceptEdits", "claude", "claude --permission-mode acceptEdits", ""},
 		{"Claude default mode", "claude", "claude --permission-mode default", ""},
 		{"Claude plan mode", "claude", "claude --permission-mode plan", ""},
-		{"Cursor auto review", "agent", "cursor-agent --auto-review --sandbox disabled", "cursor"},
-		{"Cursor equals plan", "agent", "cursor-agent --mode=plan", "cursor"},
-		{"Cursor quoted ask", "agent", `cursor-agent "--mode" "ask"`, "cursor"},
-		{"Cursor restricted sandbox", "agent", "cursor-agent --sandbox=enabled", "cursor"},
-		{"Cursor trust is print-only", "agent", "cursor-agent --force --sandbox disabled --trust", "cursor"},
-		{"Cursor quoted trust is print-only", "agent", `cursor-agent "--trust"`, "cursor"},
 		{"Grok permission", "grok", "grok --permission-mode default", ""},
 		{"Grok quoted sandbox", "grok", `grok "--sandbox=strict"`, ""},
 	}
@@ -175,7 +167,6 @@ func TestScheduledActionCommandRejectsExplicitNonUnattendedModes(t *testing.T) {
 
 func TestWorkerExecutorInfersProviderRuntimeAndCapabilities(t *testing.T) {
 	cfg := NewExecutorConfig(map[string]Executor{
-		"agent":  {Name: "agent", Command: "cursor-agent --force --sandbox disabled", Kind: "cursor"},
 		"claude": {Name: "claude", Command: "claude"},
 		"codex":  {Name: "codex", Command: "/opt/codex --no-alt-screen"},
 		"other":  {Name: "other", Command: "my-agent"},
@@ -213,38 +204,12 @@ func TestWorkerExecutorInfersProviderRuntimeAndCapabilities(t *testing.T) {
 		t.Fatalf("claude should not claim Codex-native capabilities: %+v", claude.Capabilities)
 	}
 
-	cursor, ok := cfg.WorkerExecutor("agent")
-	if !ok {
-		t.Fatal("agent executor missing")
-	}
-	if cursor.Provider != WorkerProviderCursor || !cursor.Capabilities.InteractiveTTY || !cursor.Capabilities.StructuredEvents {
-		t.Fatalf("cursor executor = %+v", cursor)
-	}
-	if cursor.Capabilities.NativeThreads || cursor.Capabilities.NativeSearch {
-		t.Fatalf("cursor should not claim unsupported native thread/search capabilities: %+v", cursor.Capabilities)
-	}
-
 	other, ok := cfg.WorkerExecutor("other")
 	if !ok {
 		t.Fatal("other executor missing")
 	}
 	if other.Provider != WorkerProviderCustom || !other.Capabilities.InteractiveTTY {
 		t.Fatalf("custom executor = %+v", other)
-	}
-}
-
-func TestInferAgentProviderRecognizesCursorAgent(t *testing.T) {
-	for _, value := range []string{
-		"cursor",
-		"cursor-agent",
-		"/home/daoleno/.local/bin/cursor-agent --force",
-	} {
-		if got := InferWorkerProvider(value); got != WorkerProviderCursor {
-			t.Fatalf("InferAgentProvider(%q) = %q, want %q", value, got, WorkerProviderCursor)
-		}
-	}
-	if got := InferWorkerProvider("agent"); got != "" {
-		t.Fatalf("InferAgentProvider(%q) = %q, want empty", "agent", got)
 	}
 }
 
@@ -258,7 +223,6 @@ func TestProfileClientExecutorSeparatesAliasFromCanonicalClient(t *testing.T) {
 		{name: "codex kind", in: []string{"codex", "env X=1 -- mybin"}, want: WorkerProviderCodex},
 		{name: "claude wrapper", in: []string{"desk", "claude --permission-mode bypassPermissions"}, want: WorkerProviderClaude},
 		{name: "custom raw", in: []string{"custom", "my-custom-agent"}, want: ""},
-		{name: "cursor unsupported", in: []string{"cursor-agent --force"}, want: ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -373,12 +337,11 @@ func TestDefaultWorkerCommandsCarryFullAuthority(t *testing.T) {
 	for provider, want := range map[string]string{
 		WorkerProviderClaude: "--permission-mode bypassPermissions",
 		WorkerProviderCodex:  CodexFullAuthorizationFlag,
-		WorkerProviderCursor: "--force",
 		WorkerProviderGrok:   "--permission-mode bypassPermissions",
 	} {
 		got, err := PrepareDelegatedCommand(provider, map[string]string{
 			WorkerProviderClaude: "claude", WorkerProviderCodex: "codex",
-			WorkerProviderCursor: "cursor-agent", WorkerProviderGrok: "grok",
+			WorkerProviderGrok: "grok",
 		}[provider])
 		if err != nil || !strings.Contains(got, want) {
 			t.Fatalf("%s default Worker command = %q err=%v, want %q", provider, got, err, want)

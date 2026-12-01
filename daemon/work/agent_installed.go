@@ -31,7 +31,6 @@ func SetAgentLookPath(look func(name string) (string, error)) (restore func()) {
 var agentProductNames = map[string]string{
 	WorkerProviderClaude:      "Claude Code",
 	WorkerProviderCodex:       "Codex",
-	WorkerProviderCursor:      "Cursor Agent",
 	WorkerProviderGrok:        "Grok",
 	WorkerProviderPi:          "Pi",
 	WorkerProviderOpenCode:    "OpenCode",

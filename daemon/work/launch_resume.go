@@ -35,7 +35,7 @@ func ProviderResumeToken(provider, command string) (token string, present bool, 
 		return codexResumeTokenFromArgv(options.argv)
 	case WorkerProviderClaude:
 		return exclusiveResumeFlagToken(options.argv, "--resume", "-r", "--session-id")
-	case WorkerProviderGrok, WorkerProviderCursor:
+	case WorkerProviderGrok:
 		return exclusiveResumeFlagToken(options.argv, "--resume")
 	case WorkerProviderOpenCode:
 		return exclusiveOpenCodeSessionToken(options.argv)
@@ -120,7 +120,7 @@ func WithProviderResumeToken(provider, command, token string) (string, error) {
 	switch provider {
 	case WorkerProviderCodex:
 		return appendCommandOptions(command, "resume", quoted), nil
-	case WorkerProviderClaude, WorkerProviderGrok, WorkerProviderCursor:
+	case WorkerProviderClaude, WorkerProviderGrok:
 		return appendCommandOptions(command, "--resume", quoted), nil
 	case WorkerProviderOpenCode:
 		if !strings.HasPrefix(token, "ses_") {

@@ -45,12 +45,12 @@ func TestDetectCapsReportsTheAgentsMewlaCanLaunch(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin)
 	installFake(t, bin, "codex")
-	installFake(t, bin, "cursor-agent")
+	installFake(t, bin, "grok")
 	installFake(t, filepath.Join(home, ".local", "bin"), "claude")
 	installFake(t, filepath.Join(home, ".opencode", "bin"), "opencode")
 
 	got := freshCaps(t).Agents
-	want := []string{"claude", "codex", "agent", "opencode"}
+	want := []string{"claude", "codex", "grok", "opencode"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("agents = %v, want %v", got, want)
 	}
@@ -60,7 +60,7 @@ func TestDetectCapsDoesNotReportAnAgentUnderItsExecutableName(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", bin)
-	// An unrelated "agent" program must not make the computer offer Cursor.
+	// An unrelated "agent" program must not make the computer offer an agent.
 	installFake(t, bin, "agent")
 
 	if got := freshCaps(t).Agents; len(got) != 0 {

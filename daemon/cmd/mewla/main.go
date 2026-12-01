@@ -29,7 +29,6 @@ import (
 	antigravityadapter "github.com/daoleno/mewla/daemon/agentevents/antigravity"
 	claudeadapter "github.com/daoleno/mewla/daemon/agentevents/claude"
 	codexadapter "github.com/daoleno/mewla/daemon/agentevents/codex"
-	cursoradapter "github.com/daoleno/mewla/daemon/agentevents/cursor"
 	opencodeadapter "github.com/daoleno/mewla/daemon/agentevents/opencode"
 	piadapter "github.com/daoleno/mewla/daemon/agentevents/pi"
 	"github.com/daoleno/mewla/daemon/agentmail"
@@ -580,7 +579,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 		w.ObserveSessions(codexFollow.Observe)
 	}
 	adapters.Register(opencodeadapter.Provider, opencodeadapter.Adapter{})
-	adapters.Register(cursoradapter.Provider, cursoradapter.Adapter{})
 	opencodeFollow := newOpencodeEvents(ctx, eventHub, func(worker *classifier.Worker) string {
 		return providerOf(execs, worker.ExecutorID, worker.Command)
 	})
@@ -791,7 +789,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 		}
 	}
 	srv.SetSessionModels(work.WorkerProviderClaude, claudeMenu)
-	srv.SetSessionModels(work.WorkerProviderCursor, newTypedModels(work.WorkerProviderCursor, w, eventHub))
 	srv.SetSessionModels(work.WorkerProviderGrok, newTypedModels(work.WorkerProviderGrok, w, eventHub))
 	answeredRequests, err := answered.Open(stateDir)
 	if err != nil {

@@ -4108,7 +4108,7 @@ func (s *Service) hostProviderResumeToken(host HostSession, executor work.Worker
 			return sid, true, true
 		}
 		return path, true, false
-	case work.WorkerProviderClaude, work.WorkerProviderGrok, work.WorkerProviderCursor:
+	case work.WorkerProviderClaude, work.WorkerProviderGrok:
 		if id != "" {
 			return id, true, true
 		}
@@ -4649,7 +4649,7 @@ func (s *Service) hostLaunchCommand(executor work.WorkerExecutor, resumeSessionI
 			command = strings.TrimSpace(command + " --add-dir " + shellquote.Quote(workspace))
 		}
 		return withCLIOnPath(command), nil
-	case work.WorkerProviderGrok, work.WorkerProviderCursor, work.WorkerProviderAntigravity:
+	case work.WorkerProviderGrok, work.WorkerProviderAntigravity:
 		// The Brain host gets the same full-authority launch as a Worker, so it
 		// never stops at an approval prompt.
 		hardened, err := work.PrepareDelegatedCommand(provider, command)

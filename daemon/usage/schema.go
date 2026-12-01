@@ -86,7 +86,7 @@ var (
 	OSes          = []string{"darwin", "linux", "windows", "other"}
 	Arches        = []string{"amd64", "arm64", "other"}
 	InstallVia    = []string{"script", "mac_app", "source", "other"}
-	AgentKinds    = []string{"antigravity", "claude", "codex", "cursor", "gemini", "grok", "opencode", "pi", "other"}
+	AgentKinds    = []string{"antigravity", "claude", "codex", "gemini", "grok", "opencode", "pi", "other"}
 	Features      = []string{"brain", "browser", "calendar", "computer_use", "files", "friends", "phone", "relay", "screen", "skills", "terminal", "triggers", "watch", "work"}
 	Transports    = []string{"lan", "relay", "tailscale", "tunnel", "loopback", "other"}
 	Platforms     = []string{"android", "ios", "mac", "web", "other"}

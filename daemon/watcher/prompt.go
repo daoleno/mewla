@@ -801,7 +801,7 @@ func (w *Watcher) currentPrompt(pane claudeChoicePane, sessionID string) (*class
 	if worker == nil {
 		return nil, refusePrompt("unknown Session")
 	}
-	signal := withChoicePrompt(w.activitySignal(*worker, content, 0, nil), content)
+	signal := withChoicePrompt(w.activitySignal(*worker, content), content)
 	if signal.State != classifier.StateBlocked {
 		return nil, nil
 	}

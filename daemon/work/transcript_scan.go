@@ -94,15 +94,6 @@ func DiscoverTranscripts(home string, since time.Time) ([]TranscriptSource, erro
 		add(WorkerProviderPi, path, "", "")
 	}
 
-	cursorProjects, _ := filepath.Glob(filepath.Join(home, cursorProjectDirPrefix, "*"))
-	for _, projectDir := range cursorProjects {
-		cwd, _ := readCursorWorkspaceTrustedPath(filepath.Join(projectDir, cursorWorkspaceTrustedMarker))
-		files, _ := filepath.Glob(filepath.Join(projectDir, cursorTranscriptDir, "*", "*.jsonl"))
-		for _, path := range files {
-			add(WorkerProviderCursor, path, cursorTranscriptIDFromPath(path), cwd)
-		}
-	}
-
 	grokSessions, _ := filepath.Glob(filepath.Join(home, ".grok", "sessions", "*", "*"))
 	for _, sessionDir := range grokSessions {
 		summary, _ := readGrokSummary(sessionDir)
@@ -266,12 +257,6 @@ func parseWholeTranscript(source TranscriptSource, visit func(TranscriptMessage)
 			return scan, err
 		}
 		events = builder.result().Events
-	case WorkerProviderCursor:
-		builder := newCursorConversationBuilder(source.SessionID)
-		if err := consumeCursorJSONL(source.Path, builder.consumeLine); err != nil {
-			return scan, err
-		}
-		events = builder.events
 	case WorkerProviderGrok:
 		builder := newGrokConversationBuilder(source.SessionID)
 		if err := consumeGrokJSONL(source.Path, builder.consumeChatHistoryLine); err != nil {

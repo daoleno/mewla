@@ -533,7 +533,7 @@ func (e env) checkExecutors() ExecutorsCheck {
 	} else {
 		check.Status = StatusFail
 		check.Remediation = RemediationInstallExecutor
-		check.Summary = "no usable executor found; install at least one of Claude Code, Codex, Cursor Agent, Grok, Pi, OpenCode, or Antigravity"
+		check.Summary = "no usable executor found; install at least one of Claude Code, Codex, Grok, Pi, OpenCode, or Antigravity"
 	}
 	return check
 }
@@ -788,7 +788,6 @@ func recommendHost(usable []ExecutorCheck) string {
 var agentProviders = map[string]string{
 	"claude":   work.WorkerProviderClaude,
 	"codex":    work.WorkerProviderCodex,
-	"agent":    work.WorkerProviderCursor,
 	"grok":     work.WorkerProviderGrok,
 	"pi":       work.WorkerProviderPi,
 	"opencode": work.WorkerProviderOpenCode,

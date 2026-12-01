@@ -72,7 +72,7 @@ var (
 // Every agent that reports turn errors does so structurally: Claude (StopFailure
 // hook, or the API error record's code and status), Codex (app-server
 // error classes, or codex_error_info and its status), OpenCode and Pi (typed
-// error events). Cursor and Grok record no turn error at all, so there is no
+// error events). Grok records no turn error at all, so there is no
 // text for a fallback to read.
 func ClassifyProviderError(failure ProviderActivityError) ProviderErrorClass {
 	code := strings.ToLower(strings.TrimSpace(failure.Code))

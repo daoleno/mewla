@@ -221,7 +221,7 @@ var (
 	liveGeneratedName = regexp.MustCompile(`^mh-[0-9a-f]{24}$`)
 	liveGenericNames  = map[string]bool{
 		"claude": true, "claude code": true, "claude-code": true, "codex": true, "openai codex": true,
-		"cursor": true, "cursor agent": true, "agent": true, "grok": true, "grok cli": true, "pi": true,
+		"grok": true, "grok cli": true, "pi": true,
 		"opencode": true, "open code": true, "zsh": true, "bash": true, "sh": true, "fish": true,
 		"shell": true, "terminal": true,
 	}

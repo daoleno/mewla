@@ -191,7 +191,6 @@ func InputOutcomeFromError(err error) InputOutcome {
 
 type sessionInputProvider struct {
 	submitKey       string
-	prepare         time.Duration
 	settle          time.Duration
 	delegatedIntent bool
 }
@@ -199,7 +198,6 @@ type sessionInputProvider struct {
 func sessionInputProviderForCommand(command string) sessionInputProvider {
 	return sessionInputProvider{
 		submitKey: "Enter",
-		prepare:   prepareDelay(command),
 		settle:    submitDelay(command),
 	}
 }

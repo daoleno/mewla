@@ -74,7 +74,7 @@ func TestInspectFileRejectsTraversalAndSymlinks(t *testing.T) {
 
 func TestInspectPreviewClassifiesBinaryAndTruncatesLargeText(t *testing.T) {
 	f := newFixture(t)
-	path := f.writeSkill(f.agentGlobalDir(AgentCursor), "formats", "body")
+	path := f.writeSkill(f.agentGlobalDir(AgentGrok), "formats", "body")
 	large := strings.Repeat("x", maxInspectPreviewBytes+100)
 	if err := os.WriteFile(filepath.Join(path, "large.txt"), []byte(large), 0o600); err != nil {
 		t.Fatal(err)
@@ -140,7 +140,7 @@ func TestInspectRejectsStaleOrMismatchedCopy(t *testing.T) {
 
 func TestInspectImageUsesExactPackageCopyBoundary(t *testing.T) {
 	f := newFixture(t)
-	root := f.writeSkill(f.agentGlobalDir(AgentCursor), "images", "body")
+	root := f.writeSkill(f.agentGlobalDir(AgentGrok), "images", "body")
 	data, err := os.ReadFile("../testdata/reading-normal.png")
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestInspectImageUsesExactPackageCopyBoundary(t *testing.T) {
 
 func TestInspectSVGUsesExactPackageCopyBoundary(t *testing.T) {
 	f := newFixture(t)
-	root := f.writeSkill(f.agentGlobalDir(AgentCursor), "vector", "body")
+	root := f.writeSkill(f.agentGlobalDir(AgentGrok), "vector", "body")
 	data := []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"/>`)
 	if err := os.WriteFile(filepath.Join(root, "logo.svg"), data, 0600); err != nil {
 		t.Fatal(err)

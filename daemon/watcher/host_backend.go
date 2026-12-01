@@ -719,9 +719,6 @@ func submitSteps(payload string, adapter sessionInputProvider) []sessionhost.Inp
 	for _, key := range draftClearKeys() {
 		steps = append(steps, sessionhost.InputStep{Key: key})
 	}
-	if adapter.prepare > 0 {
-		steps = append(steps, sessionhost.InputStep{SleepMS: int(adapter.prepare / time.Millisecond)})
-	}
 	if adapter.delegatedIntent {
 		steps = append(steps, sessionhost.InputStep{Bytes: []byte(DelegatedInputPrefix)}, sessionhost.InputStep{SleepMS: 50})
 	}

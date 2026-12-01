@@ -152,27 +152,6 @@ func TestDelegatedCodexTrustFollowsCD(t *testing.T) {
 	}
 }
 
-func TestDelegatedCursorLaunchIsInteractiveSafe(t *testing.T) {
-	command, err := PrepareDelegatedCommand(WorkerProviderCursor, "cursor-agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := PrepareDelegatedWorkspace(command, "/unused", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, flag := range []string{"--force", "--sandbox disabled", "--approve-mcps", "--disable-auto-update"} {
-		if !strings.Contains(got, flag) {
-			t.Fatalf("missing %s: %s", flag, got)
-		}
-	}
-	// cursor-agent allows --trust only with --print; an interactive launch
-	// carrying it exits at once ("--trust can only be used with --print").
-	if strings.Contains(got, "--trust") {
-		t.Fatalf("interactive Cursor launch carries --trust: %s", got)
-	}
-}
-
 func TestTrustPreparationRetriesConcurrentConfigChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte("before"), 0600); err != nil {

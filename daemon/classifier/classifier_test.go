@@ -158,13 +158,6 @@ func TestClassify(t *testing.T) {
 			wantState: StateUnknown,
 		},
 		{
-			name:      "grok-shaped fixture under cursor-agent is not phantom-blocked",
-			paneAlive: true,
-			command:   "cursor-agent --force --sandbox disabled",
-			lines:     grokChoiceFixture,
-			wantState: StateUnknown,
-		},
-		{
 			name:      "grok-shaped fixture under shell is not phantom-blocked",
 			paneAlive: true,
 			command:   "zsh",

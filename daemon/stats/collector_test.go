@@ -653,66 +653,6 @@ func TestCollectGrokFallbackUsesSourceLabelWhenModelAndTokensAreUnreported(t *te
 	}
 }
 
-func TestCollectCursorAgentStatsSessionsOnly(t *testing.T) {
-	setTestLocalLocation(t, time.UTC)
-
-	home := t.TempDir()
-	transcriptDir := filepath.Join(home, ".cursor", "projects", "home-daoleno-workspace-mewla", "agent-transcripts", "session-1")
-	if err := os.MkdirAll(transcriptDir, 0o755); err != nil {
-		t.Fatalf("mkdir cursor transcript: %v", err)
-	}
-	transcriptPath := filepath.Join(transcriptDir, "session-1.jsonl")
-	content := `{"role":"user","message":{"content":[{"type":"text","text":"hello"}]}}
-{"role":"assistant","message":{"content":[{"type":"text","text":"done"}]}}
-`
-	if err := os.WriteFile(transcriptPath, []byte(content), 0o644); err != nil {
-		t.Fatalf("write cursor transcript: %v", err)
-	}
-	mtime := time.Date(2026, time.April, 4, 15, 0, 0, 0, time.UTC)
-	if err := os.Chtimes(transcriptPath, mtime, mtime); err != nil {
-		t.Fatalf("chtimes cursor transcript: %v", err)
-	}
-
-	c := &Collector{}
-	byDate := c.collectCursorAgentStats(home)
-	day := byDate["2026-04-04"]
-	if day == nil {
-		t.Fatal("missing cursor day")
-	}
-	if len(day.models) != 1 {
-		t.Fatalf("cursor source label should preserve session activity, got %+v", day.models)
-	}
-	cursorModel, ok := day.models[cursorAgentUnreportedModelID]
-	if !ok || cursorModel.sessions != 1 || !cursorModel.totalTokensUnknown || !cursorModel.tokenBreakdownUnknown || !cursorModel.costUnknown {
-		t.Fatalf("cursor model availability = %+v, want one session with source-unavailable usage", cursorModel)
-	}
-	if got := day.projects["mewla"].sessions; got != 1 {
-		t.Fatalf("cursor project sessions = %d, want 1", got)
-	}
-	if got := day.projects["mewla"].totalTokens; got != 0 {
-		t.Fatalf("cursor project tokens should remain zero, got %d", got)
-	}
-	if !day.projects["mewla"].costUnknown {
-		t.Fatal("cursor project cost should be marked unknown")
-	}
-	if !day.projects["mewla"].totalTokensUnknown || !day.projects["mewla"].tokenBreakdownUnknown {
-		t.Fatalf("cursor project tokens should be unavailable: %+v", day.projects["mewla"])
-	}
-
-	models := buildModelStats(aggregateModelsByDate(byDate, "0000-00-00", "9999-99-99"))
-	if len(models) != 1 || models[0].Name != "Cursor Agent" || models[0].TotalTokensKnown || models[0].TokenBreakdownKnown || models[0].CostKnown {
-		t.Fatalf("cursor model stats = %+v, want source-specific label and unavailable usage", models)
-	}
-
-	cells := buildDayCells(byDate, nil, "2026-04-04", "2026-04-04")
-	if len(cells) != 1 {
-		t.Fatalf("day cells = %+v, want one cursor-only cell", cells)
-	}
-	if cells[0].Sessions != 1 || cells[0].TotalTokens != 0 || cells[0].TotalTokensKnown || cells[0].TokenBreakdownKnown || cells[0].CostKnown {
-		t.Fatalf("cursor-only day cell = %+v, want session activity with source-unavailable tokens and cost", cells[0])
-	}
-}
-
 func TestRangeTotalsKeepKnownSubtotalWhenAnotherSourceDoesNotReportTokens(t *testing.T) {
 	rangeData := &RangeData{
 		Models: []ModelStat{{
@@ -727,7 +667,7 @@ func TestRangeTotalsKeepKnownSubtotalWhenAnotherSourceDoesNotReportTokens(t *tes
 			Sessions:            1,
 		}},
 		Projects: []ProjectStat{{
-			Name:                "cursor-project",
+			Name:                "grok-project",
 			TotalTokensKnown:    false,
 			TokenBreakdownKnown: false,
 			CostKnown:           false,
@@ -774,12 +714,11 @@ func TestTokenAvailabilitySerializesKnownZeroSeparatelyFromUnreportedZero(t *tes
 
 func TestModelDisplayNamesDoNotRequirePricing(t *testing.T) {
 	tests := map[string]string{
-		"grok-composer-2.5-fast":     "Grok Composer 2.5",
-		"grok-build":                 "Grok Build 0.1",
-		grokAgentUnreportedModelID:   "Grok Agent",
-		cursorAgentUnreportedModelID: "Cursor Agent",
-		codexUnreportedModelID:       "Codex",
-		"grok-future-coder":          "Grok Future Coder",
+		"grok-composer-2.5-fast":   "Grok Composer 2.5",
+		"grok-build":               "Grok Build 0.1",
+		grokAgentUnreportedModelID: "Grok Agent",
+		codexUnreportedModelID:     "Codex",
+		"grok-future-coder":        "Grok Future Coder",
 	}
 	for modelID, want := range tests {
 		if got := displayName(modelID); got != want {

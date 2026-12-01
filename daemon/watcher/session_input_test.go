@@ -81,8 +81,8 @@ func (p *transportAdmissionProbe) ObserveProviderActivity(
 		ID:              activityID,
 		Status:          "running",
 		StartedAt:       at,
-		AdmissionStream: "cursor-session",
-		AdmissionID:     fmt.Sprintf("cursor-user-%d", step),
+		AdmissionStream: "provider-session",
+		AdmissionID:     fmt.Sprintf("provider-user-%d", step),
 		AdmissionCursor: uint64(step + 1),
 		AdmissionAt:     at,
 		InputSHA256:     digest,
@@ -328,7 +328,7 @@ func watcherWithAdmissionProbe(probe ProviderActivityProbe) *Watcher {
 	w := New(time.Second)
 	w.workers["agent:@1"] = &classifier.Worker{
 		ID:        "agent:@1",
-		Command:   "cursor-agent --force",
+		Command:   "grok --no-alt-screen",
 		Cwd:       "/repo/mewla",
 		PaneAlive: true,
 	}
@@ -713,7 +713,6 @@ func TestSessionInputProviderQueueUsesCanonicalSubmitDelay(t *testing.T) {
 	}{
 		{command: "codex --no-alt-screen", settle: "sleep 2.000"},
 		{command: "claude --permission-mode bypassPermissions", settle: "sleep 0.250"},
-		{command: "cursor-agent --force", settle: "sleep 2.000"},
 		{command: "grok --no-alt-screen", settle: "sleep 0.300"},
 	}
 	for _, test := range tests {
@@ -737,14 +736,6 @@ func TestSessionInputProviderQueueUsesCanonicalSubmitDelay(t *testing.T) {
 			assertSingleSubmitQueue(t, io.queues[0], "Enter")
 			if indexOf(io.queues[0], test.settle) < 0 {
 				t.Fatalf("queue %q does not contain provider settle %q", io.queues[0], test.settle)
-			}
-			if strings.HasPrefix(test.command, "cursor-agent") {
-				clearIndex := indexOf(io.queues[0], "C-u")
-				prepareIndex := indexOf(io.queues[0], "sleep 0.400")
-				pasteIndex := indexOf(io.queues[0], "paste")
-				if clearIndex < 0 || prepareIndex <= clearIndex || pasteIndex <= prepareIndex {
-					t.Fatalf("Cursor clear/prepare/paste order = %q", io.queues[0])
-				}
 			}
 		})
 	}
@@ -1464,7 +1455,7 @@ func TestSessionInputRunningBaselineMissingConfirmedActivityStaysCandidateAmbigu
 func TestDelegatedInputConfirmerNeverSubstitutesAdmissionIDForMissingActivityID(t *testing.T) {
 	io := newFakeSessionInputIO()
 	ledger := newFakeTurnLedger()
-	identity := testSessionInputIdentity("cursor-agent --force")
+	identity := testSessionInputIdentity("grok --no-alt-screen")
 	acceptedAt := time.Now().UTC()
 	payload := "follow-up"
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
@@ -1545,13 +1536,13 @@ func TestSessionInputSteeringFailsClosedWithoutExactRunningProviderActivity(t *t
 	}
 }
 
-func TestSessionInputCursorInitialPreservesExactUTF8AndAcceptsAfterProviderStart(t *testing.T) {
+func TestSessionInputGrokInitialPreservesExactUTF8AndAcceptsAfterProviderStart(t *testing.T) {
 	io := newFakeSessionInputIO()
 	ledger := newFakeTurnLedger()
-	identity := testSessionInputIdentity("cursor-agent --force")
+	identity := testSessionInputIdentity("grok --no-alt-screen")
 	payload := "Concrete task prefix 你好\n\nMewla lifecycle protocol:\n- preserve the task\n"
 	turn := delegatedTurnDraft{
-		ID:              "cursor-initial",
+		ID:              "grok-initial",
 		AcceptedAt:      time.Date(2026, 8, 5, 1, 1, 0, 0, time.UTC),
 		ProcessIdentity: delegatedTurnIdentity(identity),
 	}
@@ -1568,17 +1559,17 @@ func TestSessionInputCursorInitialPreservesExactUTF8AndAcceptsAfterProviderStart
 		scriptedCorrelatedAdmission(payload),
 	)
 	if err != nil || result.Outcome != InputAccepted {
-		t.Fatalf("Cursor initial submit = (%+v, %v)", result, err)
+		t.Fatalf("Grok initial submit = (%+v, %v)", result, err)
 	}
 	if !reflect.DeepEqual(io.submissions, []string{payload}) {
-		t.Fatalf("Cursor initial payload = %q, want exact %q", io.submissions, payload)
+		t.Fatalf("Grok initial payload = %q, want exact %q", io.submissions, payload)
 	}
 	if ledger.snapshot("agent:@1").Status != TurnAccepted {
-		t.Fatalf("Cursor initial accepted before provider start: %+v", ledger.snapshot("agent:@1"))
+		t.Fatalf("Grok initial accepted before provider start: %+v", ledger.snapshot("agent:@1"))
 	}
 }
 
-func TestWatcherDelegatedAdmissionConfirmsCursorInitialAndActiveSteering(t *testing.T) {
+func TestWatcherDelegatedAdmissionConfirmsGrokInitialAndActiveSteering(t *testing.T) {
 	io := newFakeSessionInputIO()
 	ledger := newFakeTurnLedger()
 	initialPayload := "initial 你好\n\nexact"
@@ -1600,7 +1591,7 @@ func TestWatcherDelegatedAdmissionConfirmsCursorInitialAndActiveSteering(t *test
 	w := watcherWithAdmissionProbe(probe)
 	owner := newSessionInputOwner(io)
 	owner.ledger = ledger
-	identity := testSessionInputIdentity("cursor-agent --force")
+	identity := testSessionInputIdentity("grok --no-alt-screen")
 	initial := delegatedTurnDraft{
 		ID:              "initial-turn",
 		AcceptedAt:      time.Now().UTC(),
@@ -1643,7 +1634,7 @@ func TestWatcherDelegatedAdmissionConfirmsCursorInitialAndActiveSteering(t *test
 	}
 }
 
-func TestWatcherDelegatedAdmissionRejectsUncorrelatedCursorEvidence(t *testing.T) {
+func TestWatcherDelegatedAdmissionRejectsUncorrelatedProviderEvidence(t *testing.T) {
 	payload := "exact payload\n\nwith blanks "
 	wrongPayloads := []string{
 		"old nonce",
@@ -1677,7 +1668,7 @@ func TestWatcherDelegatedAdmissionRejectsUncorrelatedCursorEvidence(t *testing.T
 				staleAt: staleAt,
 			}
 			w := watcherWithAdmissionProbe(probe)
-			identity := testSessionInputIdentity("cursor-agent --force")
+			identity := testSessionInputIdentity("grok --no-alt-screen")
 			turn := testTurnDraft("receipt-"+test.name, time.Now().UTC(), identity)
 			result, err := newLedgerSessionInputOwner(io, newFakeTurnLedger()).submitDelegated(
 				"agent:@1", identity, fixedSessionInputResolver(identity),
@@ -1795,7 +1786,7 @@ func TestDelegatedAdmissionRejectsEmbeddedMarkerPrefixCollision(t *testing.T) {
 		staleAt: map[int]time.Time{},
 	}
 	w := watcherWithAdmissionProbe(probe)
-	identity := testSessionInputIdentity("cursor-agent --force")
+	identity := testSessionInputIdentity("grok --no-alt-screen")
 	turn := testTurnDraft("embedded-marker-prefix-collision", time.Now().UTC(), identity)
 	result, err := newLedgerSessionInputOwner(io, newFakeTurnLedger()).submitDelegated(
 		"agent:@1",
@@ -1851,8 +1842,8 @@ func TestWatcherDelegatedAdmissionIgnoresStaleActivityAndPaneRunning(t *testing.
 		fixedStep: &fixed,
 	}
 	w := watcherWithAdmissionProbe(probe)
-	w.activityProbe = classifier.NewActivityProbe(classifier.NewCursorActivityAdapter())
-	identity := testSessionInputIdentity("cursor-agent --force")
+	w.activityProbe = classifier.NewActivityProbe()
+	identity := testSessionInputIdentity("grok --no-alt-screen")
 	turn := testTurnDraft("ignored-submit", time.Now().UTC(), identity)
 	result, err := newLedgerSessionInputOwner(io, newFakeTurnLedger()).submitDelegated(
 		"agent:@1", identity, fixedSessionInputResolver(identity),
@@ -1877,7 +1868,7 @@ func TestWatcherDelegatedAdmissionSerializesConcurrentSamePayloadBaselines(t *te
 	w := watcherWithAdmissionProbe(probe)
 	owner := newSessionInputOwner(io)
 	owner.ledger = newFakeTurnLedger()
-	identity := testSessionInputIdentity("cursor-agent --force")
+	identity := testSessionInputIdentity("grok --no-alt-screen")
 	results := make(chan InputResult, 2)
 	errs := make(chan error, 2)
 	for _, id := range []string{"concurrent-a", "concurrent-b"} {
@@ -1908,12 +1899,12 @@ func TestWatcherDelegatedAdmissionSerializesConcurrentSamePayloadBaselines(t *te
 	}
 }
 
-func TestSessionInputCursorFollowUpIsNotAcceptedWithoutProviderStart(t *testing.T) {
+func TestSessionInputGrokFollowUpIsNotAcceptedWithoutProviderStart(t *testing.T) {
 	io := newFakeSessionInputIO()
 	ledger := newFakeTurnLedger()
-	identity := testSessionInputIdentity("cursor-agent --force")
+	identity := testSessionInputIdentity("grok --no-alt-screen")
 	turn := delegatedTurnDraft{
-		ID:              "cursor-follow-up",
+		ID:              "grok-follow-up",
 		AcceptedAt:      time.Date(2026, 8, 5, 1, 2, 0, 0, time.UTC),
 		ProcessIdentity: delegatedTurnIdentity(identity),
 	}
@@ -1947,9 +1938,9 @@ func TestSessionInputDefiniteQueueNonStartRollsBackAndIsRetryable(t *testing.T) 
 	io.runErr = errors.New("input queue did not start")
 	io.runStarted = false
 	ledger := newFakeTurnLedger()
-	identity := testSessionInputIdentity("cursor-agent --force")
+	identity := testSessionInputIdentity("grok --no-alt-screen")
 	turn := delegatedTurnDraft{
-		ID:              "cursor-retryable",
+		ID:              "grok-retryable",
 		AcceptedAt:      time.Date(2026, 8, 5, 1, 3, 0, 0, time.UTC),
 		ProcessIdentity: delegatedTurnIdentity(identity),
 	}
@@ -1977,7 +1968,7 @@ func TestSessionInputDefiniteQueueNonStartRollsBackAndIsRetryable(t *testing.T) 
 
 	io.runErr = nil
 	retry := turn
-	retry.ID = "cursor-retryable-new-payload"
+	retry.ID = "grok-retryable-new-payload"
 	result, err = owner.submitDelegated(
 		"agent:@1", identity, fixedSessionInputResolver(identity),
 		identity.Command, "retry me with different payload", retry,
@@ -2249,7 +2240,7 @@ func TestSessionInputSteeringWhileRunningRetainsDelegatedTurnIdentity(t *testing
 func TestSessionInputActiveSteeringWithoutAdmissionIsAmbiguousAndNeverReplayed(t *testing.T) {
 	io := newFakeSessionInputIO()
 	ledger := newFakeTurnLedger()
-	identity := testSessionInputIdentity("cursor-agent --force")
+	identity := testSessionInputIdentity("grok --no-alt-screen")
 	ledger.seed("agent:@1", TurnSnapshot{
 		SessionID:  "agent:@1",
 		TurnID:     "active-turn",
@@ -2702,14 +2693,9 @@ func TestCodexInitialReadinessIsSeparateFromOrdinarySubmit(t *testing.T) {
 
 func TestSessionInputProviderAdapterSurfaceStaysThin(t *testing.T) {
 	adapter := sessionInputProviderForCommand("claude")
-	if adapter.submitKey != "Enter" || adapter.prepare != 0 ||
+	if adapter.submitKey != "Enter" ||
 		adapter.settle != 250*time.Millisecond {
 		t.Fatalf("Claude adapter = %+v", adapter)
-	}
-	cursor := sessionInputProviderForCommand("cursor-agent --force")
-	if cursor.submitKey != "Enter" || cursor.prepare != 400*time.Millisecond ||
-		cursor.settle != 2*time.Second {
-		t.Fatalf("Cursor adapter = %+v", cursor)
 	}
 }
 

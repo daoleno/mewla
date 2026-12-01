@@ -91,7 +91,7 @@ func TestBrainScopedConversationShowsOneBubblePerSendOnUnboundHost(t *testing.T)
 			send("receipt-steer", "继续", steer, userEvent("2", "继续", steer.Add(2480*time.Millisecond)), true)
 			// Terminal typing into the Brain Session has no admission.
 			live.Events = append(live.Events, userEvent("3", "typed in the terminal", steer.Add(time.Minute)))
-			// A provider without exact user timestamps (Cursor) is live-only.
+			// A provider without exact user timestamps is live-only.
 			untimestamped := userEvent("4", "hi again", time.Time{})
 			untimestamped.Timestamp = ""
 			send("receipt-untimestamped", "hi again", steer.Add(2*time.Minute), untimestamped, false)

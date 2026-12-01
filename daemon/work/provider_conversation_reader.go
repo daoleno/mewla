@@ -19,11 +19,6 @@ type ProviderConversationReader struct {
 	binding providerConversationBinding
 	source  providerConversationSource
 
-	// cursorProjectRoots caches only the CWD→project-root resolution for this
-	// subscription. Transcript files are still enumerated on every poll.
-	cursorProjectRootsCWD string
-	cursorProjectRoots    []cursorProjectRoot
-
 	// openCodeOwnedSessionID retains the unambiguously bound OpenCode ses_* for
 	// this subscription so later polls never cross-bind another same-CWD row.
 	openCodeOwnedSessionID string
@@ -137,8 +132,6 @@ func (r *ProviderConversationReader) Load(
 	r.bind(worker, provider)
 
 	switch provider {
-	case WorkerProviderCursor:
-		return r.loadCursorConversationForWorker(worker, now)
 	case WorkerProviderGrok:
 		return r.loadGrokConversationForWorker(worker, now)
 	case WorkerProviderClaude:
@@ -176,10 +169,6 @@ func (r *ProviderConversationReader) bind(worker classifier.Worker, provider str
 	}
 	if r.bound && r.binding.equal(next) {
 		return
-	}
-	if !r.bound || r.binding.cwd != next.cwd {
-		r.cursorProjectRootsCWD = ""
-		r.cursorProjectRoots = nil
 	}
 	if !r.bound || r.binding.provider != next.provider || r.binding.workerID != next.workerID ||
 		r.binding.command != next.command || r.binding.cwd != next.cwd {

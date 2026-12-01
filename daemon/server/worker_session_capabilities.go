@@ -26,7 +26,7 @@ type workerSessionWireCapabilities struct {
 type workerSessionWire struct {
 	*classifier.Worker
 	// Provider is the adapter family of the Worker's executor (claude, codex,
-	// cursor, ...), empty for a plain terminal. The app presents the Worker by
+	// grok, ...), empty for a plain terminal. The app presents the Worker by
 	// it instead of reading the agent out of the command line.
 	Provider string `json:"provider,omitempty"`
 	// Approvals are the decisions the agent is waiting on right now.

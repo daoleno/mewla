@@ -20,7 +20,6 @@ func TestProviderAdmissionDigestPreservesEmbeddedWrapperMarkers(t *testing.T) {
 		"trailing spaces and tabs \t",
 	}
 	for _, provider := range []string{
-		WorkerProviderCursor,
 		WorkerProviderClaude,
 		WorkerProviderGrok,
 		WorkerProviderPi,
@@ -46,23 +45,6 @@ func providerAdmissionFixtureEvent(
 ) CodexConversationEvent {
 	t.Helper()
 	switch provider {
-	case WorkerProviderCursor:
-		path := filepath.Join(t.TempDir(), "cursor-admission.jsonl")
-		writeJSONL(t, path, map[string]any{
-			"role": "user",
-			"message": map[string]any{
-				"content": []map[string]any{{
-					"type": "text",
-					"text": "<timestamp>ignored</timestamp>\n<user_query>\n" +
-						payload + "\n</user_query>",
-				}},
-			},
-		})
-		conversation, err := parseCursorConversation(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return firstAdmissionFixtureEvent(t, conversation.Events)
 	case WorkerProviderClaude:
 		path := filepath.Join(t.TempDir(), "claude-admission.jsonl")
 		writeJSONL(t, path, map[string]any{

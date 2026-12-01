@@ -22,8 +22,6 @@ func commandForProvider(provider, id, existingCommand string) (command, kind str
 		return "codex", ""
 	case work.WorkerProviderClaude:
 		return "claude", ""
-	case work.WorkerProviderCursor:
-		return "cursor-agent --force --sandbox disabled", "cursor"
 	case work.WorkerProviderGrok:
 		return "grok --no-alt-screen --permission-mode bypassPermissions", ""
 	case work.WorkerProviderPi:

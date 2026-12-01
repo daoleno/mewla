@@ -2622,7 +2622,6 @@ func TestBrainHostAndDefaultWorkerCommandsCarryFullAuthority(t *testing.T) {
 		{"claude", "claude", "--permission-mode bypassPermissions"},
 		{"claude", "claude --permission-mode auto", "--permission-mode bypassPermissions"},
 		{"codex", "codex", "--dangerously-bypass-approvals-and-sandbox"},
-		{"cursor", "cursor-agent", "--force"},
 		{"grok", "grok --no-alt-screen", "--permission-mode bypassPermissions"},
 	} {
 		host, err := service.hostCommand(work.NewWorkerExecutor(tc.executor, work.Executor{Name: tc.executor, Command: tc.command}))

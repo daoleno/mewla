@@ -923,7 +923,7 @@ func toolOutput(event CodexConversationEvent) string {
 		return event.Output
 	}
 	// Codex keeps a command's output in Body; Claude keeps its description there.
-	if event.Kind == "command" && event.Source != claudeConversationSource && event.Source != cursorConversationSource && event.Body != event.Command {
+	if event.Kind == "command" && event.Source != claudeConversationSource && event.Body != event.Command {
 		return event.Body
 	}
 	return ""

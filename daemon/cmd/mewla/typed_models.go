@@ -14,7 +14,7 @@ import (
 )
 
 // typedModels is the model menu of an agent whose terminal UI is all Mewla
-// has (Cursor Agent, Grok): the list its own `models` command prints with the
+// has (Grok): the list its own `models` command prints with the
 // person's sign-in, and a switch typed as its documented `/model <id>`, which
 // takes effect in the conversation from the next turn. Typed while the agent
 // works, /model would be queued as a message, so such a choice is held until

@@ -28,7 +28,7 @@ type relaunchFixture struct {
 }
 
 // newRelaunchFixture is an open Work whose Worker "worker" was spawned as a
-// Claude Code Worker; claude and cursor-agent are installed and older than any
+// Claude Code Worker; claude and grok are installed and older than any
 // Session.
 func newRelaunchFixture(t *testing.T) *relaunchFixture {
 	t.Helper()
@@ -59,7 +59,7 @@ func newRelaunchFixture(t *testing.T) *relaunchFixture {
 	}
 	t.Cleanup(work.SetAgentLookPath(func(name string) (string, error) {
 		switch filepath.Base(name) {
-		case "claude", "cursor-agent", "codex":
+		case "claude", "grok", "codex":
 			return bin, nil
 		}
 		return "", errors.New("not found")
@@ -298,15 +298,15 @@ func TestAgentRelaunchIsNotDoneFor(t *testing.T) {
 	})
 	t.Run("an agent with no conversation recorded", func(t *testing.T) {
 		f := newRelaunchFixture(t)
-		if _, err := f.store.RecordWorkWorker(WorkWorkerRecord{WorkID: f.item.ID, SessionID: "cursor", Name: "Cursor", ExecutorID: "agent",
-			Provider: "cursor", LaunchCommand: "cursor-agent --force --sandbox disabled"}); err != nil {
+		if _, err := f.store.RecordWorkWorker(WorkWorkerRecord{WorkID: f.item.ID, SessionID: "grok-worker", Name: "Grok", ExecutorID: "grok",
+			Provider: "grok", LaunchCommand: "grok --no-alt-screen --permission-mode bypassPermissions"}); err != nil {
 			t.Fatal(err)
 		}
 		end := killedEnd(time.Now())
-		end.SessionID, end.Command = "cursor", "cursor-agent"
+		end.SessionID, end.Command = "grok-worker", "grok"
 		plan, err := f.service.PlanAgentRelaunch(end)
 		if err != nil || plan.Action != watcher.AgentEndReport ||
-			plan.Words != "Cursor Agent was killed (SIGKILL); not started again: Mewla has no conversation of it to resume." {
+			plan.Words != "Grok was killed (SIGKILL); not started again: Mewla has no conversation of it to resume." {
 			t.Fatalf("plan = %+v, %v", plan, err)
 		}
 	})

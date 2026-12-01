@@ -23,7 +23,7 @@ type CLIModel struct {
 var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]")
 
 // ReadCLIModels runs the `models` command of the agent a launch command runs
-// (Cursor Agent, Grok) and reads its list. A refusal is the agent's own words.
+// (Grok) and reads its list. A refusal is the agent's own words.
 func ReadCLIModels(ctx context.Context, provider, command, cwd string) ([]CLIModel, error) {
 	program := launchProgram(command)
 	if program == "" {
@@ -37,8 +37,6 @@ func ReadCLIModels(ctx context.Context, provider, command, cwd string) ([]CLIMod
 	runErr := cmd.Run()
 	var models []CLIModel
 	switch provider {
-	case WorkerProviderCursor:
-		models = ParseCursorModels(stdout.String())
 	case WorkerProviderGrok:
 		// Signed out, Grok still lists its models; none of them can run.
 		if strings.Contains(stdout.String()+stderr.String(), "You are not authenticated") {
@@ -57,33 +55,6 @@ func ReadCLIModels(ctx context.Context, provider, command, cwd string) ([]CLIMod
 		reason = "it listed no models"
 	}
 	return nil, fmt.Errorf("%s: %s", AgentProductName(provider, command), modelsReasonLine(reason))
-}
-
-var cursorModelLine = regexp.MustCompile(`^(\S+)(?: - (.*?))?(?: \(((?:current|default)(?:, (?:current|default))?)\))?$`)
-
-// ParseCursorModels reads `cursor-agent models`: after "Available models",
-// one "<id> - <name> (current, default)" line per model, then a tip.
-func ParseCursorModels(out string) []CLIModel {
-	var models []CLIModel
-	listing := false
-	for _, raw := range strings.Split(ansiEscape.ReplaceAllString(out, ""), "\n") {
-		line := strings.TrimSpace(raw)
-		switch {
-		case line == "Available models":
-			listing = true
-			continue
-		case !listing || line == "":
-			continue
-		case strings.HasPrefix(line, "Tip:"):
-			return models
-		}
-		match := cursorModelLine.FindStringSubmatch(line)
-		if match == nil {
-			continue
-		}
-		models = append(models, CLIModel{ID: match[1], Name: match[2], Current: strings.Contains(match[3], "current"), Default: strings.Contains(match[3], "default")})
-	}
-	return models
 }
 
 var grokModelLine = regexp.MustCompile(`^[*-]\s+(\S+)(?:\s+\((default)\))?$`)

@@ -95,7 +95,7 @@ func TestCompletedCleanupRejectsReusedOwnedGeneration(t *testing.T) {
 		},
 	}})
 	w.targetProcessResolver = func(string) (targetProcessIdentity, bool) {
-		return targetProcessIdentity{Command: "cursor-agent", ProcessID: 99, ProcessStart: 99}, true
+		return targetProcessIdentity{Command: "grok", ProcessID: 99, ProcessStart: 99}, true
 	}
 	w.SetPollSources(PollSources{PaneGeneration: func(string) string { return "new-pane" }})
 	if err := w.KillCompletedSession("%1", "old"); err == nil || !strings.Contains(err.Error(), "generation changed") {
@@ -181,7 +181,7 @@ func TestCompletedCleanupRaceDoesNotKillAppearingUnownedTarget(t *testing.T) {
 
 func TestBDD_019_PresentOwnedCleanupRequiresProvenIdentity(t *testing.T) {
 	identity := targetProcessIdentity{
-		Command: "cursor-agent", ProcessID: 7, ProcessStart: 7,
+		Command: "grok", ProcessID: 7, ProcessStart: 7,
 		PanePID: 7, PaneStart: 7, ForegroundID: 7, ForegroundStart: 7,
 	}
 	recorded := delegatedTurnIdentity(identity)
@@ -256,7 +256,7 @@ func TestBDD_019_PresentOwnedCleanupRequiresProvenIdentity(t *testing.T) {
 }
 
 func TestCompletedCleanupKnownMatchAndAbsentSucceedRepeatedly(t *testing.T) {
-	identity := targetProcessIdentity{Command: "cursor-agent", ProcessID: 3, ProcessStart: 3}
+	identity := targetProcessIdentity{Command: "grok", ProcessID: 3, ProcessStart: 3}
 	w := New(0)
 	backend := useFakeSessionBackend(w, newFakeSessionBackend())
 	backend.set("%1", fakeOwned)

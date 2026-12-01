@@ -56,7 +56,6 @@ var retiredExecutorKeys = []string{"delegated_executor", "delegated_model", "del
 func LoadExecutors(path string) (*ExecutorConfig, error) {
 	cfg := &ExecutorConfig{
 		ByName: map[string]Executor{
-			"agent":    {Name: "agent", Command: "cursor-agent --force --sandbox disabled", Kind: "cursor"},
 			"claude":   {Name: "claude", Command: "claude"},
 			"codex":    {Name: "codex", Command: "codex"},
 			"grok":     {Name: "grok", Command: "grok --no-alt-screen --permission-mode bypassPermissions"},

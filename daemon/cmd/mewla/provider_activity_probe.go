@@ -168,9 +168,7 @@ func (p *workProviderActivityProbe) ObserveProviderActivity(
 		if event.Seq > 0 {
 			observation.AdmissionCursor = uint64(event.Seq)
 		}
-		if provider != work.WorkerProviderCursor {
-			observation.AdmissionAt = parseProviderActivityTime(event.Timestamp)
-		}
+		observation.AdmissionAt = parseProviderActivityTime(event.Timestamp)
 		observation.InputSHA256 = strings.TrimSpace(event.AdmissionSHA256)
 		observation.InputUnwrappedSHA256 = strings.TrimSpace(event.AdmissionUnwrappedSHA256)
 		break

@@ -105,12 +105,6 @@ func TestLauncher_StartDedicatedUsesFreshConfiguredExecutor(t *testing.T) {
 			wantCommand: "codex --flag --dangerously-bypass-approvals-and-sandbox",
 		},
 		{
-			name:        "Cursor direct",
-			role:        "agent",
-			executor:    Executor{Name: "agent", Command: "cursor-agent --force --sandbox disabled", Kind: "cursor"},
-			wantCommand: "cursor-agent --force --sandbox disabled --approve-mcps",
-		},
-		{
 			name:        "Grok direct",
 			role:        "grok",
 			executor:    Executor{Name: "grok", Command: "grok --no-alt-screen --permission-mode bypassPermissions"},
@@ -127,12 +121,6 @@ func TestLauncher_StartDedicatedUsesFreshConfiguredExecutor(t *testing.T) {
 			role:        "codex",
 			executor:    Executor{Name: "codex", Command: "env PROFILE=calendar codex -anever -sdanger-full-access"},
 			wantCommand: "env PROFILE=calendar codex -anever -sdanger-full-access",
-		},
-		{
-			name:        "Cursor env",
-			role:        "agent",
-			executor:    Executor{Name: "agent", Command: "env PROFILE=calendar -- cursor-agent --force --sandbox=disabled --approve-mcps", Kind: "cursor"},
-			wantCommand: "env PROFILE=calendar -- cursor-agent --force --sandbox=disabled --approve-mcps",
 		},
 		{
 			name:        "Grok env alias",
@@ -199,11 +187,6 @@ func TestLauncher_StartDedicatedRejectsProviderExecutableMismatchBeforeSpawn(t *
 			name:     "Claude through bash",
 			role:     "claude",
 			executor: Executor{Name: "claude", Kind: WorkerProviderClaude, Command: "bash -lc claude"},
-		},
-		{
-			name:     "Cursor through other executable",
-			role:     "cursor",
-			executor: Executor{Name: "cursor", Kind: WorkerProviderCursor, Command: "other cursor-agent --force --sandbox=disabled --approve-mcps"},
 		},
 		{
 			name:     "Grok through other executable",

@@ -1170,7 +1170,7 @@ func TestControlAppWorkerSendAllowsSubmitOnlyEnter(t *testing.T) {
 }
 
 func TestControlAppWorkerSendUsesStructuredSubmitForEveryProvider(t *testing.T) {
-	for _, command := range []string{"cursor-agent --force", "claude", "grok", "custom-agent --interactive"} {
+	for _, command := range []string{"claude", "grok", "custom-agent --interactive"} {
 		t.Run(command, func(t *testing.T) {
 			fw := newFakeControlWatcher()
 			fw.workers["mewla-worker-worker:@1"] = &classifier.Worker{
@@ -2085,7 +2085,7 @@ func TestControlAppBrainExecutorsFallbackToCodexNotGeneralDefault(t *testing.T) 
 	app := &controlApp{
 		brainStore: store,
 		execs: work.NewExecutorConfig(map[string]work.Executor{
-			"agent": {Name: "agent", Command: "cursor-agent --force --sandbox disabled", Kind: "cursor"},
+			"grok":  {Name: "grok", Command: "grok --no-alt-screen --permission-mode bypassPermissions"},
 			"codex": {Name: "codex", Command: "codex"},
 		}),
 	}

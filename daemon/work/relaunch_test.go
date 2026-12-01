@@ -45,11 +45,6 @@ func TestRelaunchCommandResumesEachAgentsConversation(t *testing.T) {
 			want: []string{"agy --dangerously-skip-permissions", "--conversation 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"},
 		},
 		{
-			name: "cursor", provider: WorkerProviderCursor,
-			launch: "cursor-agent --force --sandbox disabled", token: "chat-1",
-			want: []string{"cursor-agent --force --sandbox disabled", "--resume chat-1"},
-		},
-		{
 			name: "grok", provider: WorkerProviderGrok,
 			launch: "grok --no-alt-screen --permission-mode bypassPermissions", token: "grok-session-1",
 			want: []string{"grok --no-alt-screen", "--resume grok-session-1"},

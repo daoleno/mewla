@@ -36,7 +36,6 @@ const sendInputChunkBytes = 1024
 
 const initialInputReadyTimeout = 8 * time.Second
 const codexInputStartupStallTimeout = 30 * time.Second
-const cursorInputReadyTimeout = 25 * time.Second
 
 // Claude Code can spend several seconds rendering its first TUI (especially
 // after a cold install/update). Keep this bounded, but long enough that the
@@ -45,9 +44,6 @@ const claudeInputReadyTimeout = 20 * time.Second
 const grokInputReadyTimeout = 15 * time.Second
 const piInputReadyTimeout = 15 * time.Second
 const openCodeInputReadyTimeout = 15 * time.Second
-
-var cursorInputReadyRe = regexp.MustCompile(`(?im)\b(run\s+everything|composer\s+[0-9][^\n]*\n\s*~?[/\w.-].*)\b`)
-var cursorWorkspaceTrustRe = regexp.MustCompile(`(?im)\bworkspace\s+trust\s+required\b`)
 
 // Recent Codex panes keep the current composer and model/context footer
 // visible after the one-time banner has scrolled away. The pair is current UI
@@ -2375,8 +2371,7 @@ func (w *Watcher) collectPollEvidence(prepared []preparedPollWorker, processes m
 	for _, item := range prepared {
 		activity := classifier.ActivitySignal{}
 		if probe != nil {
-			toolChild := isCursorAgentCommand(item.workerSnap.Command) && cursorToolChildActive(item.panePID, processes)
-			activity = probe.Infer(classifier.ActivityInput{Worker: item.workerSnap, PaneContent: item.content, ToolChildActive: toolChild})
+			activity = probe.Infer(classifier.ActivityInput{Worker: item.workerSnap, PaneContent: item.content})
 			activity = w.withDialogCapture(item.id, item.workerSnap, activity)
 			activity = w.enrichPrompt(item.id, withChoicePrompt(activity, item.content))
 		}
@@ -3560,7 +3555,7 @@ func (w *Watcher) InputReceiptResult(sessionID, receipt string) (InputResult, bo
 }
 
 // SendInputWhenReady waits for a newly started agent UI to be ready, then sends
-// text. Unknown executors are treated as ready immediately. Known Codex, Cursor,
+// text. Unknown executors are treated as ready immediately. Known Codex,
 // Claude, Grok, Pi, and OpenCode UIs must reach an input prompt so Mewla does not
 // paste a task into a startup screen before the composer can accept Enter-to-send.
 func (w *Watcher) SendInputWhenReady(sessionID, command, text string) error {
@@ -4145,10 +4140,6 @@ func isCodexCommand(command string) bool {
 	return commandExecutableBase(command) == "codex"
 }
 
-func isCursorAgentCommand(command string) bool {
-	return commandExecutableBase(command) == "cursor-agent"
-}
-
 func isGrokCommand(command string) bool {
 	base := commandExecutableBase(command)
 	return base == "grok" || strings.HasPrefix(base, "grok-")
@@ -4274,104 +4265,14 @@ func (w *Watcher) activitySignalCaptured(worker classifier.Worker, paneContent s
 	return probe.Infer(classifier.ActivityInput{Worker: worker, PaneContent: paneContent, Capture: capture})
 }
 
-func (w *Watcher) activitySignal(worker classifier.Worker, paneContent string, panePID int, processes map[int]processInfo) classifier.ActivitySignal {
+func (w *Watcher) activitySignal(worker classifier.Worker, paneContent string) classifier.ActivitySignal {
 	w.mu.RLock()
 	probe := w.activityProbe
 	w.mu.RUnlock()
 	if probe == nil {
 		return classifier.ActivitySignal{}
 	}
-	toolChild := false
-	if isCursorAgentCommand(worker.Command) {
-		// Cursor-specific process hint until a shared process observer exists.
-		toolChild = cursorToolChildActive(panePID, processes)
-	}
-	return probe.Infer(classifier.ActivityInput{
-		Worker:          worker,
-		PaneContent:     paneContent,
-		ToolChildActive: toolChild,
-	})
-}
-
-// cursorToolChildActive reports a non-MCP worker under the Cursor agent process.
-// Long-lived MCP servers (playwright/context7/etc.) stay attached while idle, so
-// they must not count as turn activity.
-func cursorToolChildActive(panePID int, processes map[int]processInfo) bool {
-	if panePID <= 0 || len(processes) == 0 {
-		return false
-	}
-	scan := descendantProcesses(panePID, processes)
-	if proc, ok := processes[panePID]; ok {
-		scan = append([]processInfo{proc}, scan...)
-	}
-	cursorPID := 0
-	for _, proc := range scan {
-		if isCursorAgentProcess(proc) {
-			cursorPID = proc.pid
-			break
-		}
-	}
-	if cursorPID == 0 {
-		return false
-	}
-	for _, proc := range descendantProcesses(cursorPID, processes) {
-		if isCursorMCPProcess(proc) {
-			continue
-		}
-		if isCursorToolWorkerProcess(proc) {
-			return true
-		}
-	}
-	return false
-}
-
-func isCursorAgentProcess(proc processInfo) bool {
-	lowerComm := strings.ToLower(normalizeCommand(proc.comm))
-	lowerArgs := strings.ToLower(proc.args)
-	if lowerComm == "cursor-agent" || strings.Contains(lowerArgs, "cursor-agent") {
-		return true
-	}
-	return strings.Contains(lowerArgs, ".local/share/cursor-agent") && strings.Contains(lowerArgs, "index.js")
-}
-
-func isCursorMCPProcess(proc processInfo) bool {
-	lower := strings.ToLower(proc.comm + " " + proc.args)
-	if strings.Contains(lower, "mcp") {
-		return true
-	}
-	if strings.Contains(lower, "code-mode-host") {
-		return true
-	}
-	if strings.Contains(lower, "playwright") && strings.Contains(lower, "npx") {
-		return true
-	}
-	return false
-}
-
-func isCursorToolWorkerProcess(proc processInfo) bool {
-	comm := strings.ToLower(normalizeCommand(proc.comm))
-	switch comm {
-	case "zsh", "bash", "sh", "dash", "fish", "python", "python3", "node", "go", "ruby", "perl", "deno", "bun":
-		return true
-	}
-	lowerArgs := strings.ToLower(proc.args)
-	if strings.Contains(lowerArgs, "cursor sandbox") || strings.Contains(lowerArgs, "__cursor_sandbox") {
-		return true
-	}
-	return false
-}
-
-func latestCursorPaneContent(content string) string {
-	normalized := strings.ReplaceAll(content, "\r\n", "\n")
-	lower := strings.ToLower(normalized)
-	if idx := strings.LastIndex(lower, "cursor agent"); idx >= 0 {
-		return normalized[idx:]
-	}
-	lines := strings.Split(normalized, "\n")
-	if len(lines) > 60 {
-		return strings.Join(lines[len(lines)-60:], "\n")
-	}
-	return normalized
+	return probe.Infer(classifier.ActivityInput{Worker: worker, PaneContent: paneContent})
 }
 
 func (w *Watcher) sendLiteralInputGuarded(sessionID, body string, guard func() error) error {
@@ -5229,8 +5130,6 @@ func workerProviderFamily(command string) string {
 		return "claude"
 	case "codex":
 		return "codex"
-	case "cursor-agent":
-		return "cursor-agent"
 	case "grok":
 		return "grok"
 	case "dsh":
@@ -5426,7 +5325,7 @@ func isGrokResumeCommandLine(command string) bool {
 
 func isWorkerCommand(command string) bool {
 	name := workerCommandName(command)
-	return name == "claude" || name == "claude-code" || name == "codex" || name == "cursor-agent" || name == "grok" || name == "cc" || name == "pi" || name == "opencode" || name == "dsh" || name == "agy" || name == "agy-session"
+	return name == "claude" || name == "claude-code" || name == "codex" || name == "grok" || name == "cc" || name == "pi" || name == "opencode" || name == "dsh" || name == "agy" || name == "agy-session"
 }
 
 func workerCommandName(command string) string {

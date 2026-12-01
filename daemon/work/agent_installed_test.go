@@ -26,7 +26,6 @@ func TestMissingAgentFor(t *testing.T) {
 		{"claude --permission-mode bypassPermissions", "claude"},
 		{"env CLAUDE_CONFIG_DIR=/tmp/x claude", "claude"},
 		{"CODEX_HOME=/tmp/x agy --dangerously-skip-permissions", "agy"},
-		{"cursor-agent --force", "cursor-agent"},
 		{"grok --no-alt-screen", "grok"},
 		{"pi", "pi"},
 		{"opencode --auto", "opencode"},

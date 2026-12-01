@@ -24,7 +24,7 @@ import (
 	"github.com/daoleno/mewla/daemon/providerpaths"
 )
 
-// Collector scans local Claude Code, Codex CLI, Grok, Cursor Agent, OpenCode,
+// Collector scans local Claude Code, Codex CLI, Grok, OpenCode,
 // Pi and Antigravity data files and builds aggregated stats. All reads are read-only —
 // it never modifies source files.
 type Collector struct {
@@ -258,17 +258,15 @@ var retiredPricing = map[string]modelPricing{
 }
 
 const (
-	cursorAgentUnreportedModelID = "cursor-agent-unreported-model"
-	grokAgentUnreportedModelID   = "grok-agent-unreported-model"
-	codexUnreportedModelID       = "codex-unreported-model"
+	grokAgentUnreportedModelID = "grok-agent-unreported-model"
+	codexUnreportedModelID     = "codex-unreported-model"
 )
 
 var modelDisplayNames = map[string]string{
-	"grok-build":                 "Grok Build 0.1",
-	"grok-composer-2.5-fast":     "Grok Composer 2.5",
-	cursorAgentUnreportedModelID: "Cursor Agent",
-	grokAgentUnreportedModelID:   "Grok Agent",
-	codexUnreportedModelID:       "Codex",
+	"grok-build":               "Grok Build 0.1",
+	"grok-composer-2.5-fast":   "Grok Composer 2.5",
+	grokAgentUnreportedModelID: "Grok Agent",
+	codexUnreportedModelID:     "Codex",
 }
 
 func computeCost(modelID string, input, output, reasoning, cacheRead, cacheCreate int64) float64 {
@@ -419,7 +417,6 @@ func (c *Collector) refresh() {
 	// Collect range-scoped agent usage from timestamped local data files.
 	workerByDate := c.collectClaudeSessionStats(home)
 	mergeDateAgg(workerByDate, c.collectGrokStats(home))
-	mergeDateAgg(workerByDate, c.collectCursorAgentStats(home))
 	mergeDateAgg(workerByDate, c.collectOpenCodeStats())
 	mergeDateAgg(workerByDate, c.collectPiStats(home))
 	mergeDateAgg(workerByDate, c.collectAntigravityStats(home))
@@ -1012,7 +1009,7 @@ func decodeProjectDir(name string) string {
 	return name
 }
 
-// ── Grok and Cursor Agent collection ───────────────────────
+// ── Grok collection ───────────────────────
 
 type grokStatsSummary struct {
 	Info struct {
@@ -1345,67 +1342,6 @@ func grokFallbackSessionDate(summary grokStatsSummary, sessionDir string) string
 		return info.ModTime().In(time.Local).Format("2006-01-02")
 	}
 	return ""
-}
-
-func (c *Collector) collectCursorAgentStats(home string) map[string]*dateAgg {
-	byDate := make(map[string]*dateAgg)
-
-	projectsRoot := filepath.Join(home, ".cursor", "projects")
-	err := filepath.WalkDir(projectsRoot, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
-			return nil
-		}
-		rel, err := filepath.Rel(projectsRoot, path)
-		if err != nil {
-			return nil
-		}
-		parts := strings.Split(rel, string(os.PathSeparator))
-		if len(parts) != 4 || parts[1] != "agent-transcripts" {
-			return nil
-		}
-		sessionID := parts[2]
-		if sessionID == "" || d.Name() != sessionID+".jsonl" {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-
-		projectName := decodeCursorProjectDir(parts[0])
-		if projectName == "" {
-			return nil
-		}
-		date := info.ModTime().In(time.Local).Format("2006-01-02")
-		agg := ensureDateAgg(byDate, date)
-		incrementProjectSession(agg, projectName)
-		project := agg.projects[projectName]
-		project.costUnknown = true
-		project.totalTokensUnknown = true
-		project.tokenBreakdownUnknown = true
-		key := modelAggKey("cursor", cursorAgentUnreportedModelID)
-		model := agg.models[key]
-		model.provider, model.modelID = "cursor", cursorAgentUnreportedModelID
-		model.costUnknown = true
-		model.totalTokensUnknown = true
-		model.tokenBreakdownUnknown = true
-		model.sessions++
-		agg.models[key] = model
-		return nil
-	})
-	if err != nil {
-		return byDate
-	}
-	return byDate
-}
-
-func decodeCursorProjectDir(name string) string {
-	for _, part := range strings.Split(strings.Trim(name, "-"), "-") {
-		if strings.TrimSpace(part) != "" {
-			name = part
-		}
-	}
-	return strings.TrimSpace(name)
 }
 
 // ── Codex CLI collection ───────────────────────────────────

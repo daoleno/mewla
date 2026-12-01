@@ -20,7 +20,7 @@ import (
 //	                          one a /clear started, takes Claude's resume flag)
 //	codex …                 → codex … resume <token>
 //	agy …                   → agy … --conversation <token>
-//	cursor-agent / grok …   → … --resume <token>
+//	grok …                  → … --resume <token>
 //	opencode … --session S  → unchanged (OpenCode continues S)
 //	pi … --session P        → unchanged (Pi continues P)
 //	dsh                     → mewla dsh-session --dsh-session <token>

@@ -61,7 +61,6 @@ func TestRewindMessage_RefusesWhatItCannotProve(t *testing.T) {
 		"a missing event":         {work.WorkerProviderClaude, "gone", rewindConversation()},
 		"a running turn":          {work.WorkerProviderCodex, "u1", running},
 		"an agent without rewind": {work.WorkerProviderDSH, "u1", rewindConversation()},
-		"cursor":                  {work.WorkerProviderCursor, "u1", rewindConversation()},
 	} {
 		called := false
 		srv := &Server{rewindMessageOverride: func(string, watcher.MessageRewindRequest) error { called = true; return nil }}
@@ -119,7 +118,7 @@ func TestWorkerSessionWireAdvertisesMessageRewindOnlyForRewindableAgents(t *test
 		"codex":           true,
 		"pi":              true,
 		"opencode --auto": false,
-		"cursor-agent":    false,
+		"grok":            false,
 	} {
 		wire := srv.workerSessionWire(&classifier.Worker{ID: command, Command: command})
 		if wire == nil || wire.Capabilities.MessageRewind != want {

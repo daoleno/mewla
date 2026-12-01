@@ -103,7 +103,6 @@ var agentCommands = map[string][]string{
 	"opencode":    {"opencode"},
 	"gemini":      {"gemini"},
 	"grok":        {"grok"},
-	"cursor":      {"cursor-agent"},
 	"pi":          {"pi"},
 	"antigravity": {"agy", "antigravity"},
 }

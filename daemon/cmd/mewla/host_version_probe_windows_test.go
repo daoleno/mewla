@@ -14,8 +14,8 @@ import (
 	"github.com/daoleno/mewla/daemon/work"
 )
 
-// The disposable Windows runner executes real PowerShell launchers. Cursor's
-// script stands in for an installed cursor-agent wrapper. A launch is counted
+// The disposable Windows runner executes real PowerShell launchers. Grok's
+// script stands in for an installed grok wrapper. A launch is counted
 // when doctor asks to run an agent, not when its script gets to run a line: a
 // cold powershell.exe on a fresh runner can outlast doctor's probe budget and
 // be killed first, which hid a launch (CI flaked on exactly that).
@@ -34,7 +34,7 @@ func TestBrainRefreshDoesNotLaunchUnusedWindowsAgents(t *testing.T) {
 func checkWindowsAgentLaunches(t *testing.T, budget time.Duration, slowStart string) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "executors.toml")
-	config := "[[executors]]\nname = 'cursor-alias'\ncommand = 'cursor-agent'\nkind = 'cursor'\n"
+	config := "[[executors]]\nname = 'grok-alias'\ncommand = 'grok'\nkind = 'grok'\n"
 	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func checkWindowsAgentLaunches(t *testing.T, budget time.Duration, slowStart str
 exit 1
 `
 	paths := map[string]string{}
-	for name, file := range map[string]string{"codex": "codex.ps1", "cursor-agent": "cursor-agent.ps1"} {
+	for name, file := range map[string]string{"codex": "codex.ps1", "grok": "grok.ps1"} {
 		path := filepath.Join(dir, file)
 		if err := os.WriteFile(path, []byte(script), 0600); err != nil {
 			t.Fatal(err)
@@ -67,7 +67,7 @@ exit 1
 		return out
 	}
 	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		agent := "cursor"
+		agent := "grok"
 		if name == paths["codex"] {
 			agent = "codex"
 		}
@@ -125,10 +125,10 @@ exit 1
 	if got := counts(); len(got) != 0 {
 		t.Fatalf("Brain refresh launched agents: %v", got)
 	}
-	// Codex is the deliberate host. Its scoped probe must not launch Cursor.
+	// Codex is the deliberate host. Its scoped probe must not launch Grok.
 	probe("codex")
 	refresh()
-	if got := counts(); got["codex"] == 0 || got["cursor"] != 0 {
+	if got := counts(); got["codex"] == 0 || got["grok"] != 0 {
 		t.Fatalf("selected host probe = %v", got)
 	}
 	if !last.Usable || unsupported("codex") != "" {
@@ -144,15 +144,15 @@ exit 1
 	refresh()
 	// A version that answered settles; a late one (a cold launcher, also on a
 	// fresh runner) is asked again.
-	if got := counts(); (got["codex"] != before) != late || got["cursor"] != 0 {
+	if got := counts(); (got["codex"] != before) != late || got["grok"] != 0 {
 		t.Fatalf("after the short TTL (late %v, %d Codex launches before): %v", late, before, got)
 	}
 	// Past the settled TTL the probe asks again, still only for Codex (doctor
 	// keeps a build's version, so Codex itself need not start again).
 	now = now.Add(hostVersionSettledTTL)
 	probe("codex")
-	if got := counts(); got["cursor"] != 0 {
-		t.Fatalf("selected host settled refresh launched Cursor: %v", got)
+	if got := counts(); got["grok"] != 0 {
+		t.Fatalf("selected host settled refresh launched Grok: %v", got)
 	}
 	t.Logf("Windows PowerShell launches: Brain refresh 0; after selected Codex %v", counts())
 }

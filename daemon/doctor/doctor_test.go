@@ -213,9 +213,9 @@ command = "claude"
 	if order := hostdeps.AgentOrder(); recommendHost([]ExecutorCheck{{ID: "opencode"}, {ID: order[1]}}) != order[1] {
 		t.Fatalf("recommendHost does not follow hostdeps.AgentOrder %v", order)
 	}
-	custom := []ExecutorCheck{{ID: "my-grok", Provider: work.WorkerProviderGrok}, {ID: "my-cursor", Provider: work.WorkerProviderCursor}}
-	if got := recommendHost(custom); got != "my-cursor" {
-		t.Fatalf("custom ids rank by provider: got %q, want my-cursor (Cursor Agent before Grok)", got)
+	custom := []ExecutorCheck{{ID: "my-grok", Provider: work.WorkerProviderGrok}, {ID: "my-claude", Provider: work.WorkerProviderClaude}}
+	if got := recommendHost(custom); got != "my-claude" {
+		t.Fatalf("custom ids rank by provider: got %q, want my-claude (Claude Code before Grok)", got)
 	}
 	for _, id := range hostdeps.AgentOrder() {
 		if agentProviders[id] == "" {

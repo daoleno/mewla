@@ -32,21 +32,21 @@ func TestMultiActivityProbe_FirstMatchWins(t *testing.T) {
 		match:  false,
 		signal: ActivitySignal{State: StateRunning, Source: "codex_stub"},
 	}
-	cursor := &stubAdapter{
-		name:   "cursor",
+	claude := &stubAdapter{
+		name:   "claude",
 		match:  true,
-		signal: ActivitySignal{State: StateRunning, Source: "cursor_stub"},
+		signal: ActivitySignal{State: StateRunning, Source: "claude_stub"},
 	}
-	probe := NewActivityProbe(codex, cursor)
+	probe := NewActivityProbe(codex, claude)
 	got := probe.Infer(ActivityInput{
-		Worker:      Worker{Command: "cursor-agent"},
-		PaneContent: "Cursor Agent",
+		Worker:      Worker{Command: "claude"},
+		PaneContent: "Claude Code",
 	})
-	if got.Source != "cursor_stub" || got.Provider != "cursor" {
+	if got.Source != "claude_stub" || got.Provider != "claude" {
 		t.Fatalf("got %#v", got)
 	}
-	if codex.inferN != 0 || cursor.inferN != 1 {
-		t.Fatalf("infer counts codex=%d cursor=%d", codex.inferN, cursor.inferN)
+	if codex.inferN != 0 || claude.inferN != 1 {
+		t.Fatalf("infer counts codex=%d claude=%d", codex.inferN, claude.inferN)
 	}
 }
 
@@ -55,16 +55,5 @@ func TestMultiActivityProbe_NoMatchEmpty(t *testing.T) {
 	got := probe.Infer(ActivityInput{Worker: Worker{Command: "zsh"}, PaneContent: "$ ls"})
 	if got.State != "" || got.Source != "" {
 		t.Fatalf("got %#v, want empty", got)
-	}
-}
-
-func TestDefaultActivityProbe_IncludesCursor(t *testing.T) {
-	probe := DefaultActivityProbe()
-	got := probe.Infer(ActivityInput{
-		Worker:      Worker{Command: "cursor-agent"},
-		PaneContent: "Cursor Agent\nctrl+c to stop\n",
-	})
-	if got.State != StateRunning || got.Provider != "cursor" {
-		t.Fatalf("got %#v", got)
 	}
 }

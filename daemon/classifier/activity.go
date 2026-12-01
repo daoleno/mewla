@@ -11,8 +11,8 @@ import (
 type ActivitySignal struct {
 	State    WorkerState
 	Summary  string
-	Source   string // stable machine tag, e.g. "cursor_pane_stop_marker"
-	Provider string // adapter name, e.g. "cursor", "codex"
+	Source   string // stable machine tag, e.g. "claude_pane_stop_marker"
+	Provider string // adapter name, e.g. "claude", "codex"
 	// Prompt is the structured prompt behind a Blocked signal, when the
 	// adapter could read it; nil when the pane proves a prompt but not its
 	// shape.
@@ -26,9 +26,8 @@ type ActivitySignal struct {
 // ActivityInput is the provider-neutral observation bundle passed to adapters.
 // Watcher fills shared fields; adapters ignore hints they do not use.
 type ActivityInput struct {
-	Worker          Worker
-	PaneContent     string
-	ToolChildActive bool // optional process-tree hint (non-idle worker child)
+	Worker      Worker
+	PaneContent string
 	// Capture says how PaneContent was captured. A dialog that asks to run
 	// something is answerable only from a capture that says what it can prove;
 	// without one the dialog is reported blocked, with no prompt id.
@@ -100,7 +99,6 @@ func NewActivityProbe(adapters ...ActivityAdapter) *MultiActivityProbe {
 // Watcher wires this explicitly via SetActivityProbe.
 func DefaultActivityProbe() *MultiActivityProbe {
 	return NewActivityProbe(
-		NewCursorActivityAdapter(),
 		NewCodexActivityAdapter(),
 		NewClaudeActivityAdapter(),
 	)

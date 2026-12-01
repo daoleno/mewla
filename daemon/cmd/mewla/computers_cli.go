@@ -271,7 +271,7 @@ func writeComputerFile(stdout, stderr io.Writer, result computers.Result, output
 	return nil
 }
 
-// executorLine is "claude, codex (sign-in work), cursor (not installed)".
+// executorLine is "claude, codex (sign-in work), grok (not installed)".
 func executorLine(executors []computers.ExecutorCap) string {
 	parts := make([]string, 0, len(executors))
 	for _, executor := range executors {

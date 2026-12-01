@@ -52,13 +52,6 @@ func executorConformanceFixtures() []conformanceFixture {
 			sourceID: "provider\x00claude\x00jsonl\x00assistant-record-2\x002",
 		},
 		{
-			provider:      "cursor",
-			admission:     watcher.TurnAdmission{Stream: stream("cursor", "55555555-5555-4555-8555-555555555555"), ID: "request-1", Cursor: 1, SHA256: "payload"},
-			activityID:    "turn_ended-1",
-			runningStatus: "running", doneStatus: "completed", failedStatus: "failed",
-			sourceID: "provider\x00cursor\x00transcript\x00turn_ended-1\x001",
-		},
-		{
 			provider:      "grok",
 			admission:     watcher.TurnAdmission{Stream: stream("grok", "66666666-6666-7666-8666-666666666666"), ID: "prompt-1", Cursor: 1, SHA256: "payload"},
 			activityID:    "event-66666666-6666-7666-8666-666666666666-1",

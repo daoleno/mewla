@@ -16,7 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// P0 regression: non-OpenCode providers (Codex, Claude, Cursor, Grok, Pi) and
+// P0 regression: non-OpenCode providers (Codex, Claude, Grok, Pi) and
 // Brain-thread scopes have no authoritative content version, so every poll
 // must use the full fingerprint and delta path. A stable-ID in-place update
 // (streaming text, tool state, partial flags, Brain work-card changes) must
@@ -30,7 +30,6 @@ func TestNonOpenCodeProvidersFlowStableIDInPlaceDeltas(t *testing.T) {
 	}{
 		{command: "codex", source: "codex_rollout"},
 		{command: "claude", source: "claude_transcript"},
-		{command: "cursor", source: "cursor_transcript"},
 		{command: "grok", source: "grok_session"},
 		{command: "pi", source: "pi_session"},
 	}

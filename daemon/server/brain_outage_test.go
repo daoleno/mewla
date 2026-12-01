@@ -45,7 +45,7 @@ func (*chatOutageWatcher) ProviderProbe(string, time.Time) (bool, time.Time) {
 
 func TestChatHostOutageUsesObservedExecutorForOpaqueCommands(t *testing.T) {
 	for _, tc := range []struct{ kind, family string }{
-		{"claude", "claude"}, {"codex", "codex"}, {"cursor", "cursor-agent"}, {"agy", "agy-session"},
+		{"claude", "claude"}, {"codex", "codex"}, {"agy", "agy-session"},
 	} {
 		srv := &Server{execs: work.NewExecutorConfig(map[string]work.Executor{
 			"alias": {Command: "/bin/launcher", Kind: tc.kind},

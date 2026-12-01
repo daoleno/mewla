@@ -102,7 +102,7 @@ func TestWorkerSessionWireDoesNotInferStructuredProviderFromShellTitle(t *testin
 			Kind:    work.WorkerProviderCodex,
 		},
 	}}}
-	for _, name := range []string{"Codex notes", "Claude research", "Cursor Agent scratch", "Grok shell"} {
+	for _, name := range []string{"Codex notes", "Claude research", "Grok shell"} {
 		wire := srv.workerSessionWire(&classifier.Worker{
 			ID:      "shell-title",
 			Name:    name,

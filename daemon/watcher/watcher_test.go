@@ -318,28 +318,6 @@ func TestCreatedSessionNameFallsBackToCommandExecutable(t *testing.T) {
 	}
 }
 
-func TestDetectAgentProcessRecognizesCursorAgent(t *testing.T) {
-	now := time.Date(2026, 7, 4, 12, 0, 0, 0, time.UTC)
-	gotCommand, gotStarted, gotPID := detectWorkerProcess("zsh", 100, map[int]processInfo{
-		100: {
-			pid:       100,
-			comm:      "zsh",
-			args:      "zsh",
-			startedAt: now.Add(-2 * time.Minute),
-		},
-		101: {
-			pid:       101,
-			ppid:      100,
-			comm:      "cursor-agent",
-			args:      "cursor-agent --force --sandbox disabled",
-			startedAt: now.Add(-30 * time.Second),
-		},
-	}, now)
-	if gotCommand != "cursor-agent" || gotPID != 101 || !gotStarted.Equal(now.Add(-30*time.Second)) {
-		t.Fatalf("detectAgentProcess = %q %s %d", gotCommand, gotStarted, gotPID)
-	}
-}
-
 func TestRegisterCreatedSessionSeedsWorkerSnapshotAndEvent(t *testing.T) {
 	w := New(time.Second)
 	startedAt := time.Date(2026, 5, 23, 10, 0, 0, 0, time.UTC)
@@ -976,28 +954,6 @@ func TestCodexContentInferenceStillRequiresIdentity(t *testing.T) {
 	}
 }
 
-func TestCursorAgentInputReadyRequiresComposerPrompt(t *testing.T) {
-	starting := "Cursor Agent\nv2026.07.01-41b2de7\nTip: Use /mcp to connect Cursor to your tools and data sources.\n"
-	if isWorkerInputReady("cursor-agent --force --sandbox disabled", starting) {
-		t.Fatal("Cursor Agent startup screen should not be input-ready")
-	}
-
-	ready := starting + "\n\nComposer 2.5 Fast           Run Everything\n~/workspace/mewla · main\n"
-	if !isWorkerInputReady("cursor-agent --force --sandbox disabled", ready) {
-		t.Fatal("Cursor Agent composer prompt should be input-ready")
-	}
-}
-
-func TestCursorWorkspaceTrustPromptIsNotInputReady(t *testing.T) {
-	trust := "╭────╮\n⚠ Workspace Trust Required\n\nCursor Agent can execute code and access files in this directory.\nDo you trust the contents of this directory?\n\n▶ [a] Trust this workspace\n  [q] Quit\n╰────╯\n"
-	if !isCursorWorkspaceTrustPrompt("cursor-agent --force --sandbox disabled", trust) {
-		t.Fatal("Cursor Agent workspace trust prompt should be detected")
-	}
-	if isWorkerInputReady("cursor-agent --force --sandbox disabled", trust) {
-		t.Fatal("Cursor Agent workspace trust prompt should not be treated as task input-ready")
-	}
-}
-
 func TestPiProjectTrustPromptAdvancesSessionOnly(t *testing.T) {
 	trust := `
 ────────────────────────────────────────────────────────────────────────
@@ -1112,23 +1068,6 @@ func TestCodexStartupReadyHeaderlessComposerStillFailsClosedOnBlockingScreens(t 
 				t.Fatalf("blocking %s screen was treated as input-ready", test.name)
 			}
 		})
-	}
-}
-
-func TestCursorAgentInputReadyIgnoresStaleStartupInScrollback(t *testing.T) {
-	content := "Cursor Agent\nv2026.07.01\nTip: loading\n\n" +
-		"Cursor Agent\nv2026.07.01\n\nComposer 2.5 Fast           Run Everything\n~/workspace/mewla · main\n"
-	if !isWorkerInputReady("cursor-agent --force --sandbox disabled", content) {
-		t.Fatal("current Cursor Agent prompt should be ready even when scrollback contains older startup text")
-	}
-}
-
-func TestCursorAgentCommandNeedsInputReadinessWait(t *testing.T) {
-	if !needsInputReadinessWait("cursor-agent --force --sandbox disabled", "") {
-		t.Fatal("Cursor Agent should wait for composer readiness")
-	}
-	if !isCursorAgentCommand("/home/me/bin/cursor-agent --force") {
-		t.Fatal("absolute Cursor Agent path should be detected")
 	}
 }
 
@@ -1326,7 +1265,6 @@ func TestProviderCommandDetectionDirectAndEnvWrapped(t *testing.T) {
 		name    string
 		command string
 		codex   bool
-		cursor  bool
 		grok    bool
 		claude  bool
 	}{
@@ -1335,11 +1273,6 @@ func TestProviderCommandDetectionDirectAndEnvWrapped(t *testing.T) {
 		{name: "env-wrapped codex", command: mewlaPathWrap + " codex --dangerously-bypass-approvals-and-sandbox", codex: true},
 		{name: "env-wrapped absolute codex", command: mewlaPathWrap + " /usr/local/bin/codex", codex: true},
 		{name: "env-wrapped spaced PATH codex", command: mewlaPathWrapSpaced + " codex --dangerously-bypass-approvals-and-sandbox", codex: true},
-
-		{name: "direct cursor-agent", command: "cursor-agent --force --sandbox disabled", cursor: true},
-		{name: "env-wrapped cursor-agent", command: mewlaPathWrap + " cursor-agent --force --sandbox disabled", cursor: true},
-		{name: "env-wrapped absolute cursor-agent", command: mewlaPathWrap + " /home/me/bin/cursor-agent --force", cursor: true},
-		{name: "env-wrapped spaced PATH cursor-agent", command: mewlaPathWrapSpaced + " cursor-agent --force --sandbox disabled", cursor: true},
 
 		{name: "direct grok", command: "grok --no-alt-screen", grok: true},
 		{name: "direct grok prefix", command: "grok-cli --yolo", grok: true},
@@ -1372,9 +1305,6 @@ func TestProviderCommandDetectionDirectAndEnvWrapped(t *testing.T) {
 			if got := isCodexCommand(tc.command); got != tc.codex {
 				t.Fatalf("isCodexCommand(%q) = %v, want %v", tc.command, got, tc.codex)
 			}
-			if got := isCursorAgentCommand(tc.command); got != tc.cursor {
-				t.Fatalf("isCursorAgentCommand(%q) = %v, want %v", tc.command, got, tc.cursor)
-			}
 			if got := isGrokCommand(tc.command); got != tc.grok {
 				t.Fatalf("isGrokCommand(%q) = %v, want %v", tc.command, got, tc.grok)
 			}
@@ -1382,21 +1312,6 @@ func TestProviderCommandDetectionDirectAndEnvWrapped(t *testing.T) {
 				t.Fatalf("isClaudeCommand(%q) = %v, want %v", tc.command, got, tc.claude)
 			}
 		})
-	}
-}
-
-func TestCursorAgentUsesLongerSubmitDelay(t *testing.T) {
-	if got := submitDelay("cursor-agent --force --sandbox disabled"); got < 350*time.Millisecond {
-		t.Fatalf("Cursor Agent submit delay = %s, want at least 350ms", got)
-	}
-	if got := submitDelay("codex"); got != 2*time.Second {
-		t.Fatalf("Codex submit delay = %s", got)
-	}
-	if got := submitDelay("grok"); got < 250*time.Millisecond {
-		t.Fatalf("Grok submit delay = %s, want at least 250ms", got)
-	}
-	if got := submitDelay("claude"); got < 200*time.Millisecond {
-		t.Fatalf("Claude submit delay = %s, want at least 200ms", got)
 	}
 }
 
@@ -2063,37 +1978,6 @@ func TestDetectWorkerProcessUsesFallbackForCodexWithoutProcessMatch(t *testing.T
 	}
 }
 
-func TestCursorToolChildActive_IgnoresCodeModeHost(t *testing.T) {
-	processes := map[int]processInfo{
-		10: {pid: 10, ppid: 1, comm: "cursor-agent", args: "node .../cursor-agent/versions/x/index.js"},
-		20: {pid: 20, ppid: 10, comm: "node", args: "node .../code-mode-host"},
-	}
-	if cursorToolChildActive(10, processes) {
-		t.Fatal("code-mode-host must not count as tool activity")
-	}
-}
-
-func TestCursorToolChildActive_DetectsShellWorker(t *testing.T) {
-	processes := map[int]processInfo{
-		10: {pid: 10, ppid: 1, comm: "cursor-agent", args: "node .../cursor-agent/versions/x/index.js"},
-		20: {pid: 20, ppid: 10, comm: "npm", args: "npm exec @playwright/mcp@latest"},
-		40: {pid: 40, ppid: 10, comm: "zsh", args: "zsh -c sandbox tool"},
-	}
-	if !cursorToolChildActive(10, processes) {
-		t.Fatal("shell worker under cursor-agent should count as tool activity")
-	}
-}
-
-func TestCursorActivitySignal_StopMarker(t *testing.T) {
-	w := New(time.Second)
-	w.SetActivityProbe(classifier.NewActivityProbe(classifier.NewCursorActivityAdapter()))
-	worker := classifier.Worker{Command: "cursor-agent", Cwd: "/tmp"}
-	got := w.activitySignal(worker, "Cursor Agent\n→ Add a follow-up\nctrl+c to stop\n", 0, nil)
-	if got.State != classifier.StateRunning {
-		t.Fatalf("got %#v", got)
-	}
-}
-
 func TestActivityProbe_IdleProviderPanesWithoutProcessFactsStayUnknown(t *testing.T) {
 	w := New(time.Second)
 	w.SetActivityProbe(classifier.DefaultActivityProbe())
@@ -2104,12 +1988,11 @@ func TestActivityProbe_IdleProviderPanesWithoutProcessFactsStayUnknown(t *testin
 	}{
 		{command: "codex", pane: "OpenAI Codex\n› "},
 		{command: "claude", pane: "Claude Code\n❯ "},
-		{command: "cursor-agent", pane: "Cursor Agent\n→ Add a follow-up"},
 		{command: "grok", pane: "Grok\n❯ "},
 	}
 	for _, testCase := range tests {
 		worker := classifier.Worker{ID: testCase.command, Command: testCase.command, Cwd: "/tmp", PaneAlive: true, State: classifier.StateUnknown}
-		signal := w.activitySignal(worker, testCase.pane, 0, nil)
+		signal := w.activitySignal(worker, testCase.pane)
 		state, _ := classifier.ResolveSessionStatus(&worker, classifier.StateUnknown, "Session idle", time.Now().UTC(), signal)
 		if state != classifier.StateUnknown {
 			t.Fatalf("%s state = %q from signal %#v, want unknown", testCase.command, state, signal)

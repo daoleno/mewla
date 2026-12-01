@@ -33,7 +33,6 @@ func TestProviderResumeTokenContracts(t *testing.T) {
 		{name: "claude resume and -r", provider: WorkerProviderClaude, command: "claude --resume a -r b", present: true, wantErr: ErrResumeAmbiguous},
 		{name: "claude missing value", provider: WorkerProviderClaude, command: "claude --resume", present: true, wantErr: ErrResumeMissingValue},
 		{name: "grok duplicate", provider: WorkerProviderGrok, command: "grok --resume a --resume b", present: true, wantErr: ErrResumeAmbiguous},
-		{name: "cursor duplicate", provider: WorkerProviderCursor, command: "cursor-agent --resume a --resume b", present: true, wantErr: ErrResumeAmbiguous},
 		{name: "opencode ses", provider: WorkerProviderOpenCode, command: "opencode -s ses_abc", want: "ses_abc", present: true},
 		{name: "opencode -s and --session", provider: WorkerProviderOpenCode, command: "opencode -s ses_a --session ses_b", present: true, wantErr: ErrResumeAmbiguous},
 		{name: "opencode duplicate -s", provider: WorkerProviderOpenCode, command: "opencode -s ses_a -s ses_b", present: true, wantErr: ErrResumeAmbiguous},

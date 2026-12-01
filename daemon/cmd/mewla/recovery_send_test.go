@@ -62,7 +62,7 @@ int main(int argc, char **argv) { signal(SIGINT,SIG_IGN); FILE *f=fopen(argv[1],
 	socket, _ := attachTestHostSocket(t)
 	bin := filepath.Join(root, "bin")
 	os.MkdirAll(bin, 0700)
-	for _, name := range []string{"codex", "claude", "pi", "opencode", "cursor-agent", "amp", "grok"} {
+	for _, name := range []string{"codex", "claude", "pi", "opencode", "amp", "grok"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nprintf blocked > '"+filepath.Join(root, "unexpected-provider")+"'\nexit 98\n"), 0700); err != nil {
 			t.Fatal(err)
 		}

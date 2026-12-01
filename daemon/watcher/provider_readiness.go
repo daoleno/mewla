@@ -69,8 +69,8 @@ func lastNonEmptyLines(content string, n int) []string {
 }
 
 // advanceStartupTrustPromptOnce answers a startup trust picker that Mewla's own
-// launch of a Worker could not answer on its command line: Pi's (session-only)
-// and Cursor's. Codex's is not here. Delegated Codex launches carry their folder
+// launch of a Worker could not answer on its command line: Pi's (session-only).
+// Codex's is not here. Delegated Codex launches carry their folder
 // trust and show no screen, and a person's own Codex session is theirs to
 // answer, not Mewla's.
 func advanceStartupTrustPromptOnce(
@@ -87,8 +87,6 @@ func advanceStartupTrustPromptOnce(
 	switch {
 	case isPiProjectTrustPrompt(command, content):
 		key = piProjectTrustSessionKey
-	case isCursorWorkspaceTrustPrompt(command, content):
-		key = "a"
 	default:
 		return false, false, true
 	}
@@ -147,11 +145,6 @@ func isWorkerInputReady(command, content string) bool {
 	explicitCodex := isCodexCommand(command)
 	if explicitCodex {
 		return isCodexStartupReady(content)
-	}
-	if isCursorAgentCommand(command) || strings.Contains(strings.ToLower(content), "cursor agent") {
-		current := latestCursorPaneContent(content)
-		return strings.Contains(strings.ToLower(current), "cursor agent") &&
-			cursorInputReadyRe.MatchString(current)
 	}
 	if isClaudeCommand(command) {
 		return isClaudeInputReady(content)
@@ -314,16 +307,6 @@ func latestGrokPaneContent(content string) string {
 	return normalized
 }
 
-func isCursorWorkspaceTrustPrompt(command, content string) bool {
-	if !isCursorAgentCommand(command) && !strings.Contains(strings.ToLower(content), "cursor agent") {
-		return false
-	}
-	normalized := strings.ReplaceAll(content, "\r\n", "\n")
-	lower := strings.ToLower(normalized)
-	return cursorWorkspaceTrustRe.MatchString(normalized) &&
-		strings.Contains(lower, "trust this workspace")
-}
-
 // HoldsFirstMessage reports whether a Session started with command can be
 // handed a first message: its agent UI has a known input prompt to wait for.
 // A shell (or an unknown program) has none, so text sent at start would run
@@ -338,14 +321,12 @@ func needsInputReadinessWait(command, content string) bool {
 	}
 	lowerContent := strings.ToLower(content)
 	return isCodexCommand(command) ||
-		isCursorAgentCommand(command) ||
 		isClaudeCommand(command) ||
 		isGrokCommand(command) ||
 		isPiCommand(command) ||
 		isOpenCodeCommand(command) ||
 		isAntigravityCommand(command) ||
 		strings.Contains(lowerContent, "openai codex") ||
-		strings.Contains(lowerContent, "cursor agent") ||
 		looksLikeGrokPane(content) ||
 		looksLikeOpenCodePane(content)
 }
@@ -466,12 +447,6 @@ func submitDelay(command string) time.Duration {
 		// leaves a visible "[Pasted Content ...]" draft without a provider turn.
 		return 2 * time.Second
 	}
-	if isCursorAgentCommand(command) {
-		// Large pastes become a composer attachment asynchronously. Enter sent
-		// before that attachment is ready is ignored and leaves bytes sitting
-		// in the composer.
-		return 2 * time.Second
-	}
 	if isGrokCommand(command) {
 		// Large spawn briefs need a settle window before Enter or Grok keeps the draft unsent.
 		return 300 * time.Millisecond
@@ -483,21 +458,9 @@ func submitDelay(command string) time.Duration {
 	return 120 * time.Millisecond
 }
 
-func prepareDelay(command string) time.Duration {
-	if isCursorAgentCommand(command) {
-		// Cursor applies composer edits asynchronously. Give its clear action
-		// one render boundary before atomically pasting the new payload.
-		return 400 * time.Millisecond
-	}
-	return 0
-}
-
 func inputReadyTimeout(command string) time.Duration {
 	if isCodexCommand(command) {
 		return codexInputStartupStallTimeout
-	}
-	if isCursorAgentCommand(command) {
-		return cursorInputReadyTimeout
 	}
 	if isClaudeCommand(command) {
 		return claudeInputReadyTimeout

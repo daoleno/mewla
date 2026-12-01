@@ -29,7 +29,6 @@ func TestRecordedToolCallsReadTheSameWayForEveryAgent(t *testing.T) {
 			return parseClaudeConversationFull(filepath.Join(dir, "brain.jsonl"))
 		}},
 		{"codex", func() (CodexConversation, error) { return parseCodexConversation(filepath.Join(dir, "codex.jsonl")) }},
-		{"cursor", func() (CodexConversation, error) { return parseCursorConversation(filepath.Join(dir, "cursor.jsonl")) }},
 		{"pi", func() (CodexConversation, error) { return parsePiConversation(filepath.Join(dir, "pi.jsonl")) }},
 		{"grok", func() (CodexConversation, error) { return buildGrokConversation(filepath.Join(dir, "grok"), nil) }},
 		{"opencode", func() (CodexConversation, error) {

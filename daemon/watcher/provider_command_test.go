@@ -17,7 +17,7 @@ func TestProviderCommandIsOnlyCompaction(t *testing.T) {
 		{"claude", "/clear", false},
 		{"claude", "/compact\nrm -rf x", false},
 		{"claude", "compact", false},
-		{"cursor-agent", "/compact", false},
+		{"grok", "/compact", false},
 		{"claude", "", false},
 	} {
 		got, err := ValidateProviderCommand(tc.command, tc.text)

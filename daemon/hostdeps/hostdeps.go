@@ -97,17 +97,10 @@ type Agent struct {
 // agentOrder lists executor ids in the one order Mewla uses everywhere: the
 // install menu, doctor's recommended host and the Brain host picked when more
 // than one agent CLI is ready. Claude Code comes first, as on mewla.ai.
-var agentOrder = []string{"claude", "codex", "agent", "grok", "pi", "opencode", "agy"}
+var agentOrder = []string{"claude", "codex", "grok", "pi", "opencode", "agy"}
 
-// agentCommands names the executable each agent id runs, where it differs from
-// the id: Cursor's CLI is installed as cursor-agent.
-var agentCommands = map[string]string{"agent": "cursor-agent"}
-
-// AgentCommand is the executable the agent id launches.
+// AgentCommand is the executable the agent id launches: the id itself.
 func AgentCommand(id string) string {
-	if command := agentCommands[id]; command != "" {
-		return command
-	}
 	return id
 }
 

@@ -152,8 +152,6 @@ func (r *ProviderConversationReader) LoadByIdentity(identity HostTranscriptIdent
 		return r.loadBoundGrokConversation(identity)
 	case WorkerProviderClaude:
 		return r.loadBoundFileConversation(identity, claudeConversationSource, r.loadClaudeConversation)
-	case WorkerProviderCursor:
-		return r.loadBoundFileConversation(identity, cursorConversationSource, r.loadCursorConversation)
 	case WorkerProviderDSH:
 		return r.loadBoundFileConversation(identity, dshConversationSource, r.loadDSHConversation)
 	case WorkerProviderPi:

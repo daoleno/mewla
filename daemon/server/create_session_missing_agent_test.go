@@ -35,7 +35,6 @@ func TestCreateSessionRefusesAMissingAgentBeforeAnythingIsMade(t *testing.T) {
 		{"r-claude", "claude --permission-mode bypassPermissions", "", "Claude Code (claude) is not installed on this computer.", "Claude Code", "claude", "curl -fsSL https://claude.ai/install.sh | bash"},
 		// A first message does not change the answer: the agent is the reason.
 		{"r-agy", "agy --dangerously-skip-permissions", "Fix it", "Antigravity (agy) is not installed on this computer.", "Antigravity", "agy", "curl -fsSL https://antigravity.google/cli/install.sh | bash"},
-		{"r-cursor", "cursor-agent --force --sandbox disabled", "", "Cursor Agent (cursor-agent) is not installed on this computer.", "Cursor Agent", "cursor-agent", ""},
 	} {
 		frame := map[string]any{"type": "create_session", "request_id": tc.id, "cwd": folder, "command": tc.command}
 		if tc.text != "" {

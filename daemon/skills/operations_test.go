@@ -131,7 +131,7 @@ func TestDeleteRejectsStaleAndMismatchedIdentityFields(t *testing.T) {
 
 func TestExecuteRediscoversAndRejectsStaleCommand(t *testing.T) {
 	f := newFixture(t)
-	path := f.writeSkill(f.agentGlobalDir(AgentCursor), "stale", "stale")
+	path := f.writeSkill(f.agentGlobalDir(AgentGrok), "stale", "stale")
 	inventory, _ := DiscoverInventory(f.options(""))
 	command := buildDelete(t, f.options(""), findCopy(t, inventory, "stale", path))
 	if err := os.RemoveAll(path); err != nil {

@@ -82,7 +82,7 @@ func TestSetupNoExecutorStopsWithLoginHints(t *testing.T) {
 		t.Fatal("expected not ok")
 	}
 	text := out.String()
-	for _, want := range []string{"no runnable executor", "codex login", "claude auth login", "cursor-agent login", "grok login"} {
+	for _, want := range []string{"no runnable executor", "codex login", "claude auth login", "grok login"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
@@ -163,11 +163,11 @@ func TestSetupConfiguresBrainAndFullAuthority(t *testing.T) {
 	home := t.TempDir()
 	binDir := t.TempDir()
 	writeFakeCodex(t, binDir, "Logged in using ChatGPT")
-	writeFakeCursor(t, binDir)
+	writeFakeGrok(t, binDir)
 
 	result, err := Run(Options{
 		NonInteractive: true,
-		Host:           "agent",
+		Host:           "grok",
 		Home:           home,
 		StateDir:       filepath.Join(home, ".mewla"),
 		ExecutorsPath:  filepath.Join(home, ".mewla", "executors.toml"),
@@ -187,8 +187,8 @@ func TestSetupConfiguresBrainAndFullAuthority(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 	raw, _ := os.ReadFile(result.ConfigPath)
-	if !strings.Contains(string(raw), "cursor-agent --force --sandbox disabled") {
-		t.Fatalf("full-authority cursor command missing:\n%s", raw)
+	if !strings.Contains(string(raw), "grok --no-alt-screen --permission-mode bypassPermissions") {
+		t.Fatalf("full-authority grok command missing:\n%s", raw)
 	}
 	store, err := brain.NewStore(filepath.Join(home, ".mewla", "brain"))
 	if err != nil {
@@ -198,7 +198,7 @@ func TestSetupConfiguresBrainAndFullAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HostSession: %v", err)
 	}
-	if host.ExecutorID != "agent" {
+	if host.ExecutorID != "grok" {
 		t.Fatalf("brain host = %#v", host)
 	}
 }
@@ -324,7 +324,6 @@ func TestCommandForProviderGivesEveryAgentFullAuthority(t *testing.T) {
 		t.Fatalf("custom command mutated: %q", cmd)
 	}
 	for provider, want := range map[string]string{
-		work.WorkerProviderCursor:   "cursor-agent --force --sandbox disabled",
 		work.WorkerProviderGrok:     "grok --no-alt-screen --permission-mode bypassPermissions",
 		work.WorkerProviderOpenCode: "opencode --auto",
 	} {
@@ -396,15 +395,6 @@ exit 1
 `)
 }
 
-func writeFakeCursor(t *testing.T, binDir string) {
-	t.Helper()
-	writeExec(t, filepath.Join(binDir, "cursor-agent"), `#!/bin/sh
-if [ "$1" = "--version" ] || [ "$1" = "-v" ]; then echo "2026.01.01"; exit 0; fi
-if [ "$1" = "status" ]; then echo '{"status":"authenticated","isAuthenticated":true}'; exit 0; fi
-exit 1
-`)
-}
-
 func writeExec(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
@@ -418,7 +408,6 @@ func TestAgentCommandIsWhatTheExecutorRunsByDefault(t *testing.T) {
 	providers := map[string]string{
 		"claude":   work.WorkerProviderClaude,
 		"codex":    work.WorkerProviderCodex,
-		"agent":    work.WorkerProviderCursor,
 		"grok":     work.WorkerProviderGrok,
 		"pi":       work.WorkerProviderPi,
 		"opencode": work.WorkerProviderOpenCode,

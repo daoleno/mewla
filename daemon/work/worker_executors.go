@@ -16,7 +16,6 @@ import (
 
 const (
 	WorkerProviderCodex    = "codex"
-	WorkerProviderCursor   = "cursor"
 	WorkerProviderGrok     = "grok"
 	WorkerProviderClaude   = "claude"
 	WorkerProviderPi       = "pi"
@@ -136,7 +135,7 @@ func PrepareDelegatedCommand(provider, command string) (string, error) {
 			return "", err
 		}
 		return EnsureClaudeSessionLaunchCommand(prepared)
-	case WorkerProviderCursor, WorkerProviderGrok, WorkerProviderAntigravity:
+	case WorkerProviderGrok, WorkerProviderAntigravity:
 		return ScheduledActionCommand(provider, Executor{Name: provider, Kind: provider, Command: command})
 	case WorkerProviderOpenCode:
 		hardened, err := HardenOpenCodeDelegatedCommand(command)
@@ -316,38 +315,6 @@ func ScheduledActionCommand(executorID string, executor Executor) (string, error
 			return command, nil
 		}
 		return appendScheduledOptions(executorID, command, options, "--permission-mode", "bypassPermissions")
-	case WorkerProviderCursor:
-		autoReviewPresent, _ := options.option("", "--auto-review")
-		planPresent, _ := options.option("", "--plan")
-		modePresent, _ := options.option("", "--mode")
-		sandboxPresent, sandboxCompatible := options.option("disabled", "--sandbox")
-		if autoReviewPresent || planPresent || modePresent || !sandboxCompatible {
-			return "", fmt.Errorf("%w: executor %q has an interactive or read-only Cursor mode", ErrScheduledActionUnattended, executorID)
-		}
-		forcePresent, forceEnabled := options.option("", "--force")
-		yoloPresent, yoloEnabled := options.option("", "--yolo")
-		// cursor-agent accepts --trust only with --print, and every launch here
-		// is the interactive TUI Mewla types into, so the flag makes it exit at
-		// once. The workspace trust picker is answered by the readiness wait
-		// instead (advanceStartupTrustPromptOnce).
-		if trustPresent, _ := options.option("", "--trust"); trustPresent {
-			return "", fmt.Errorf("%w: executor %q uses Cursor --trust, which cursor-agent allows only with --print", ErrScheduledActionUnattended, executorID)
-		}
-		approveMCPsPresent, approveMCPsEnabled := options.option("", "--approve-mcps")
-		if forcePresent && !forceEnabled || yoloPresent && !yoloEnabled || approveMCPsPresent && !approveMCPsEnabled {
-			return "", fmt.Errorf("%w: executor %q has an invalid Cursor unattended option", ErrScheduledActionUnattended, executorID)
-		}
-		appendArgs := make([]string, 0, 4)
-		if !forceEnabled && !yoloEnabled {
-			appendArgs = append(appendArgs, "--force")
-		}
-		if !sandboxPresent {
-			appendArgs = append(appendArgs, "--sandbox", "disabled")
-		}
-		if !approveMCPsEnabled {
-			appendArgs = append(appendArgs, "--approve-mcps")
-		}
-		return appendScheduledOptions(executorID, command, options, appendArgs...)
 	case WorkerProviderGrok:
 		permissionPresent, permissionCompatible := options.option("bypassPermissions", "--permission-mode")
 		sandboxPresent, sandboxCompatible := options.option("off", "--sandbox")
@@ -498,8 +465,6 @@ func scheduledProviderExecutable(provider, executable string) bool {
 		return executable == "codex"
 	case WorkerProviderClaude:
 		return executable == "claude" || executable == "cc"
-	case WorkerProviderCursor:
-		return executable == "cursor-agent"
 	case WorkerProviderGrok:
 		return executable == "grok" || strings.HasPrefix(executable, "grok-")
 	case WorkerProviderPi:
@@ -781,12 +746,8 @@ func inferWorkerProviderOne(value string) string {
 	for _, candidate := range candidates {
 		base := filepath.Base(strings.Trim(candidate, `"'`))
 		switch {
-		case base == WorkerProviderCursor:
-			return WorkerProviderCursor
 		case strings.Contains(base, "codex"):
 			return WorkerProviderCodex
-		case base == "cursor-agent" || strings.Contains(base, "cursor-agent"):
-			return WorkerProviderCursor
 		case strings.Contains(base, "grok"):
 			return WorkerProviderGrok
 		case strings.Contains(base, "claude") || base == "cc":
@@ -833,10 +794,6 @@ func workerCapabilities(provider string) WorkerCapabilities {
 	case WorkerProviderClaude:
 		// Claude Code exposes structured chat via local JSONL transcripts under
 		// ~/.claude/projects. It does not offer Codex-style native thread APIs.
-		caps.StructuredEvents = true
-	case WorkerProviderCursor:
-		// Cursor Agent appends provider-structured message, tool, and turn rows
-		// under agent-transcripts. It does not expose Codex-style native APIs.
 		caps.StructuredEvents = true
 	case WorkerProviderDSH:
 		caps.StructuredEvents = true

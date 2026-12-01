@@ -13,15 +13,15 @@ import (
 
 func TestProviderConversationReaderOwnsOneIndependentSource(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "cursor.jsonl")
-	writeCursorReaderTranscript(t, path, "first source")
+	path := filepath.Join(dir, "claude.jsonl")
+	writeClaudeReaderTranscript(t, path, "/repo", "src", "first source")
 
 	reader := NewProviderConversationReader()
-	first, err := reader.loadCursorConversation(path)
+	first, err := reader.loadClaudeConversation(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	unchanged, err := reader.loadCursorConversation(path)
+	unchanged, err := reader.loadClaudeConversation(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestProviderConversationReaderOwnsOneIndependentSource(t *testing.T) {
 		t.Fatalf("unchanged source was reparsed instead of reused: first=%#v unchanged=%#v", first.Events, unchanged.Events)
 	}
 
-	independent, err := NewProviderConversationReader().loadCursorConversation(path)
+	independent, err := NewProviderConversationReader().loadClaudeConversation(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,12 +38,11 @@ func TestProviderConversationReaderOwnsOneIndependentSource(t *testing.T) {
 	}
 
 	appendJSONL(t, path, map[string]any{
-		"role": "assistant",
-		"message": map[string]any{
-			"content": []map[string]any{{"type": "text", "text": "appended reply"}},
-		},
+		"type": "assistant", "cwd": "/repo", "sessionId": "src",
+		"uuid": "assistant-src", "timestamp": "2026-07-17T00:00:02Z",
+		"message": map[string]any{"role": "assistant", "content": []map[string]any{{"type": "text", "text": "appended reply"}}},
 	})
-	appended, err := reader.loadCursorConversation(path)
+	appended, err := reader.loadClaudeConversation(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,9 +50,9 @@ func TestProviderConversationReaderOwnsOneIndependentSource(t *testing.T) {
 		t.Fatalf("append did not advance reader state: %#v", appended.Events)
 	}
 
-	writeCursorReaderTranscript(t, path, "truncated replacement")
+	writeClaudeReaderTranscript(t, path, "/repo", "src", "truncated replacement")
 	forceReaderFixtureModTime(t, path, time.Now().Add(2*time.Second))
-	truncated, err := reader.loadCursorConversation(path)
+	truncated, err := reader.loadClaudeConversation(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,16 +62,16 @@ func TestProviderConversationReaderOwnsOneIndependentSource(t *testing.T) {
 	}
 
 	replacedPath := filepath.Join(dir, "replace.jsonl")
-	writeCursorReaderTranscript(t, replacedPath, "same stamp old")
+	writeClaudeReaderTranscript(t, replacedPath, "/repo", "src", "same stamp old")
 	oldInfo, err := os.Stat(replacedPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reader.loadCursorConversation(replacedPath); err != nil {
+	if _, err := reader.loadClaudeConversation(replacedPath); err != nil {
 		t.Fatal(err)
 	}
 	replacement := filepath.Join(dir, "replacement.jsonl")
-	writeCursorReaderTranscript(t, replacement, "same stamp new")
+	writeClaudeReaderTranscript(t, replacement, "/repo", "src", "same stamp new")
 	forceReaderFixtureModTime(t, replacement, oldInfo.ModTime())
 	replacementInfo, err := os.Stat(replacement)
 	if err != nil {
@@ -84,7 +83,7 @@ func TestProviderConversationReaderOwnsOneIndependentSource(t *testing.T) {
 	if err := os.Rename(replacement, replacedPath); err != nil {
 		t.Fatal(err)
 	}
-	replaced, err := reader.loadCursorConversation(replacedPath)
+	replaced, err := reader.loadClaudeConversation(replacedPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,8 +92,8 @@ func TestProviderConversationReaderOwnsOneIndependentSource(t *testing.T) {
 	}
 
 	newPath := filepath.Join(dir, "new-source.jsonl")
-	writeCursorReaderTranscript(t, newPath, "selected new path")
-	selected, err := reader.loadCursorConversation(newPath)
+	writeClaudeReaderTranscript(t, newPath, "/repo", "src", "selected new path")
+	selected, err := reader.loadClaudeConversation(newPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,37 +157,23 @@ func TestProviderConversationReaderGrokTrackersAreIndependent(t *testing.T) {
 	}
 }
 
-func TestProviderConversationReaderSelectsNewSessionAndProviderWithoutPriorState(t *testing.T) {
+func TestProviderConversationReaderSelectsNewSessionWithoutPriorState(t *testing.T) {
 	home := t.TempDir()
 	cwd := "/repo/provider-reader"
 	now := time.Now().UTC()
 	t.Setenv("HOME", home)
 
-	oldCursorPath := cursorReaderTranscriptPath(home, cwd, "cursor-old")
-	writeCursorReaderTranscript(t, oldCursorPath, "cursor old session")
-	forceReaderFixtureModTime(t, oldCursorPath, now.Add(-time.Minute))
-
 	reader := NewProviderConversationReader()
-	worker := classifier.Worker{ID: "agent", Cwd: cwd, Command: "cursor-agent --resume cursor-old"}
-	oldCursor, err := reader.Load(worker, WorkerProviderCursor, now)
+	oldPath := claudeReaderTranscriptPath(home, cwd, "claude-old")
+	writeClaudeReaderTranscript(t, oldPath, cwd, "claude-old", "claude old session")
+	forceReaderFixtureModTime(t, oldPath, now.Add(-time.Minute))
+	worker := classifier.Worker{ID: "agent", Cwd: cwd, Command: "claude --resume claude-old"}
+	oldConversation, err := reader.Load(worker, WorkerProviderClaude, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if oldCursor.SessionID != "cursor-old" || !conversationContainsBody(oldCursor, "cursor old session") {
-		t.Fatalf("initial Cursor source = %#v", oldCursor)
-	}
-
-	newCursorPath := cursorReaderTranscriptPath(home, cwd, "cursor-new")
-	writeCursorReaderTranscript(t, newCursorPath, "cursor new session")
-	forceReaderFixtureModTime(t, newCursorPath, now.Add(time.Second))
-	worker.Command = "cursor-agent --resume cursor-new"
-	newCursor, err := reader.Load(worker, WorkerProviderCursor, now.Add(2*time.Second))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if newCursor.SessionID != "cursor-new" || !conversationContainsBody(newCursor, "cursor new session") ||
-		conversationContainsBody(newCursor, "cursor old session") {
-		t.Fatalf("new-session selection retained prior Cursor state: %#v", newCursor)
+	if oldConversation.SessionID != "claude-old" || !conversationContainsBody(oldConversation, "claude old session") {
+		t.Fatalf("initial Claude source = %#v", oldConversation)
 	}
 
 	claudePath := claudeReaderTranscriptPath(home, cwd, "claude-session")
@@ -201,8 +186,8 @@ func TestProviderConversationReaderSelectsNewSessionAndProviderWithoutPriorState
 		t.Fatal(err)
 	}
 	if claudeConversation.SessionID != "claude-session" || !conversationContainsBody(claudeConversation, "claude provider") ||
-		conversationContainsBody(claudeConversation, "cursor new session") {
-		t.Fatalf("provider switch retained prior Cursor state: %#v", claudeConversation)
+		conversationContainsBody(claudeConversation, "claude old session") {
+		t.Fatalf("new-session selection retained prior state: %#v", claudeConversation)
 	}
 }
 
@@ -240,22 +225,6 @@ func TestProviderConversationReaderResumeSwitchCannotReusePriorSession(t *testin
 	}
 }
 
-func writeCursorReaderTranscript(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeJSONL(t, path, map[string]any{
-		"role": "user",
-		"message": map[string]any{
-			"content": []map[string]any{{
-				"type": "text",
-				"text": "<timestamp>2026-07-17T00:00:00Z</timestamp><user_query>" + body + "</user_query>",
-			}},
-		},
-	})
-}
-
 func writeClaudeReaderTranscript(t *testing.T, path, cwd, sessionID, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -272,10 +241,6 @@ func writeClaudeReaderTranscript(t *testing.T, path, cwd, sessionID, body string
 			"message": map[string]any{"role": "user", "content": body},
 		},
 	)
-}
-
-func cursorReaderTranscriptPath(home, cwd, sessionID string) string {
-	return filepath.Join(home, cursorProjectDirPrefix, encodeCursorProjectDir(cwd), cursorTranscriptDir, sessionID, sessionID+".jsonl")
 }
 
 func claudeReaderTranscriptPath(home, cwd, sessionID string) string {

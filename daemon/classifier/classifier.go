@@ -194,7 +194,7 @@ var timestampedLogLineRe = regexp.MustCompile(`^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d
 //
 // command is the live pane process command line. Grok radio/footer menus are
 // only classified when that command is Grok; the same painted lines under
-// Codex/Claude/Cursor/shell must not phantom-block another provider.
+// Codex/Claude/shell must not phantom-block another provider.
 func Classify(paneAlive bool, lines []string, command string) (WorkerState, string) {
 	if len(lines) == 0 {
 		if !paneAlive {

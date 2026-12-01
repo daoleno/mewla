@@ -269,7 +269,7 @@ var defaultTargets = map[string][2]choice{
 
 var defaultCommands = map[string]string{
 	"claude": "claude --model haiku", "codex": "codex", "opencode": "opencode", "pi": "pi",
-	"cursor": "cursor-agent", "grok": "grok", "antigravity": "agy", "dsh": "dsh",
+	"grok": "grok", "antigravity": "agy", "dsh": "dsh",
 }
 
 type cell struct {
@@ -305,7 +305,7 @@ func run(args []string) error {
 	server := fs.String("server", "", "http://host:port of the isolated daemon")
 	key := fs.String("key", "", "identity file from pair")
 	cwd := fs.String("cwd", "", "a scratch folder the Sessions start in")
-	agents := fs.String("agents", "claude,codex,opencode,pi,cursor,grok,antigravity,dsh", "agents to walk")
+	agents := fs.String("agents", "claude,codex,opencode,pi,grok,antigravity,dsh", "agents to walk")
 	restart := fs.String("restart", "", "shell command that restarts the isolated daemon (adds the after-restart moment)")
 	out := fs.String("out", "", "also write the table here")
 	ask := fs.Bool("ask", false, "start Claude asking before it runs a command, so its busy moment is a wait for an answer")
@@ -625,7 +625,7 @@ func (g *gate) claudeLabels(s *session, view runtimeView) {
 func (g *gate) targets(s *session, view runtimeView) [2]choice {
 	t, ok := defaultTargets[s.agent]
 	if !ok {
-		// Agents without efforts (Cursor, Grok): two models of the menu.
+		// Agents without efforts (Grok): two models of the menu.
 		var picks []choice
 		for _, id := range view.order {
 			if id != view.current.model {

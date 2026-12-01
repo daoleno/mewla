@@ -31,23 +31,13 @@ var errTrustConfigChanged = errors.New("provider config changed while preparing 
 // folder without the dialog, so that one key is written (see docs/sessions.md).
 func PrepareDelegatedWorkspace(command, cwd string, env map[string]string) (string, error) {
 	provider := InferWorkerProvider(command)
-	if provider != WorkerProviderCodex && provider != WorkerProviderClaude && provider != WorkerProviderCursor &&
+	if provider != WorkerProviderCodex && provider != WorkerProviderClaude &&
 		provider != WorkerProviderAntigravity {
 		return command, nil
 	}
 	options, ok := inspectLaunchCommandOptions(command)
 	if !ok || options.terminated {
 		return "", fmt.Errorf("cannot establish delegated workspace for %q", provider)
-	}
-	if provider == WorkerProviderCursor {
-		present, enabled := options.option("", "--disable-auto-update")
-		if present && !enabled {
-			return "", fmt.Errorf("delegated Cursor requires exact --disable-auto-update")
-		}
-		if !enabled {
-			command += " --disable-auto-update"
-		}
-		return command, nil
 	}
 	if provider == WorkerProviderCodex {
 		present, dir := options.optionValue("--cd")

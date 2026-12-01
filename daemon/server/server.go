@@ -2483,7 +2483,7 @@ func (s *Server) publishCodexConversationSubscription(
 	// Memoized fingerprints/deltas are only sound when the provider reader
 	// proves an authoritative nonzero content version AND the conversation is
 	// not a Brain-thread overlay (which appends independently of the provider
-	// source). Codex, Claude, Cursor, Grok, and Pi return version 0 and must
+	// source). Codex, Claude, Grok, and Pi return version 0 and must
 	// retain the full pre-existing fingerprint and delta behavior: their
 	// stable-ID in-place updates change event content without any changed-id
 	// report, and a memoized fingerprint would suppress the delta forever.
@@ -3690,8 +3690,6 @@ func (s *Server) chatHostOutages(snapshot brain.Snapshot) []watcher.ProviderOuta
 	if family == "" {
 		_, provider := s.workerExecutor(host)
 		switch provider {
-		case work.WorkerProviderCursor:
-			family = "cursor-agent"
 		case work.WorkerProviderAntigravity:
 			family = "agy-session"
 		default:
