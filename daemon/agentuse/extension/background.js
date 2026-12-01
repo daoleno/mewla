@@ -126,6 +126,8 @@ class AgentWindow {
     this.groupId = undefined;
     this.connection = undefined;
     this.closed = false;
+    // The windows this agent's pages opened (a popup, a sign-in, a popup's own popup): they close with it.
+    this.opened = new Set();
     // The person's input runs one event at a time, in the order it came: a click's page offset takes a moment,
     // and the keys typed right after it must not reach the page before it.
     this._inputs = Promise.resolve();
@@ -149,12 +151,13 @@ class AgentWindow {
         void chrome.tabs.group({ groupId: this.groupId, tabIds: [tab.id] }).catch(() => {});
       // A window the page opened (a popup, a sign-in) appears at the screen's
       // corner, which is not this agent's monitor: it goes there.
-      else if (tab.windowId !== this.windowId && tab.openerTabId !== undefined && this.bounds)
+      else if (tab.windowId !== this.windowId && tab.openerTabId !== undefined)
         void this._follow(tab);
     };
     this._onRemoved = windowId => {
       if (windowId === this.windowId)
         this.close('The agent window was closed');
+      this.opened.delete(windowId);
       this.reflowed?.popups.delete(windowId);
     };
     // While the window is laid out for the phone, a tab that comes to the front is zoomed the same way.
@@ -173,10 +176,18 @@ class AgentWindow {
     };
   }
 
-  /** Puts a window that one of this agent's pages opened where the agent's window is. */
+  /**
+   * A window that one of this agent's pages opened (or a window they opened did) is the agent's: it closes with
+   * the agent's window, and it is put where the agent's window is.
+   */
   async _follow(tab) {
     const opener = await chrome.tabs.get(tab.openerTabId).catch(() => undefined);
-    if (opener?.windowId !== this.windowId || !this.bounds)
+    if (opener === undefined || (opener.windowId !== this.windowId && !this.opened.has(opener.windowId)))
+      return;
+    if (tab.windowId === this.windowId || this.closed)
+      return;
+    this.opened.add(tab.windowId);
+    if (!this.bounds)
       return;
     await chrome.windows.update(tab.windowId, { ...(this.reflowed?.window ?? this.bounds), state: 'normal' }).catch(() => {});
     if (this.reflowed) {
@@ -293,6 +304,12 @@ class AgentWindow {
     let window;
     try {
       window = await chrome.windows.create(options);
+      // The daemon let go of this agent while Chrome made its window (a disconnect that came meanwhile found
+      // no window to close): it goes at once, and nothing of the agent is left (12-01).
+      if (this.closed) {
+        await chrome.windows.remove(window.id).catch(() => {});
+        throw new Error('The daemon asked to disconnect');
+      }
       this.windowId = window.id;
       if (bounds) {
         // A new window ignores the position it is created at on a screen with
@@ -314,6 +331,14 @@ class AgentWindow {
       await chrome.windows.update(personWindowId, { focused: true }).catch(() => {});
     const tab = window.tabs?.[0] ?? (await chrome.tabs.query({ windowId: window.id }))[0];
     await this._group(tab, label);
+    // Closed meanwhile: close() took the window, perhaps before it was listed here; its listeners are not to come back.
+    if (this.closed) {
+      agentWindowIds.delete(window.id);
+      minimizeAgentWindows.delete(window.id);
+      createdAt.delete(window.id);
+      await chrome.windows.remove(window.id).catch(() => {});
+      throw new Error('The daemon asked to disconnect');
+    }
     chrome.tabs.onCreated.addListener(this._onCreated);
     chrome.tabs.onUpdated.addListener(this._onUpdated);
     chrome.windows.onRemoved.addListener(this._onRemoved);
@@ -324,6 +349,10 @@ class AgentWindow {
     } catch (error) {
       await this.close(error.message, true);
       throw error;
+    }
+    if (this.closed) {
+      this.connection.close('The daemon asked to disconnect');
+      throw new Error('The daemon asked to disconnect');
     }
     this.connection.onclose = () => void this.close('The agent finished');
     this.connection.attachTab(tab);
@@ -407,6 +436,10 @@ class AgentWindow {
     createdAt.delete(this.windowId);
     if (this.windowId !== undefined)
       await chrome.windows.remove(this.windowId).catch(() => {});
+    // Every window its pages opened goes with it (12-01: a sign-in popup outlived its agent on the agent display).
+    for (const windowId of [...this.opened])
+      await chrome.windows.remove(windowId).catch(() => {});
+    this.opened.clear();
     if (!quiet)
       tell({ type: 'closed', id: this.id, reason });
     reloadWhenIdle();

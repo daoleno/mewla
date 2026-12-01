@@ -40,6 +40,8 @@ const pageOf = tab => {
   return { ...tab, width: window.width, height: window.height - TOP_BAR };
 };
 
+// While set, a window being made waits for it (Chrome takes a moment to make one).
+let holdCreate = null;
 const port = { sent: [], onMessage: event(), onDisconnect: event(), postMessage(message) { this.sent.push(message); } };
 let manifestVersion = '0.4.1';
 let refuseInput = '';
@@ -62,6 +64,7 @@ globalThis.chrome = {
     onRemoved: chromeEvents.windowsRemoved,
     getLastFocused: async () => ({ focused: false }),
     create: async options => {
+      if (holdCreate) await holdCreate;
       const window = { id: nextWindow++, left: options.left ?? 0, top: options.top ?? 0, width: options.width ?? 1000, height: options.height ?? 800 };
       windows.set(window.id, window);
       return { ...window, tabs: [makeTab(window.id)] };
@@ -278,6 +281,43 @@ assert.equal(callsOf('tabs.setZoom').length, 0, 'a window let go of was zoomed a
 // A reflow of a window that is gone says so.
 await hostMessage({ type: 'reflow', id: 'nobody', req: 6, ...phone() });
 assert.deepEqual(lastTold('reflowed'), { type: 'reflowed', id: 'nobody', req: 6, message: 'the agent window is gone' });
+
+// ---- every window an agent or its pages opened goes with it ----------------------------------------------
+// 12-01 (the agent display's stray Chrome #95639): a window the agent's page opened (a sign-in popup), put
+// at the agent's place, stayed open with no session after the agent's window closed.
+const opener = await connect('opener', { left: 1600, top: 0, width: 800, height: 500 });
+const popupWindow = await chrome.windows.create({});
+const popupTab = { ...tabs.get(popupWindow.tabs[0].id), openerTabId: opener.tabId };
+chromeEvents.tabsCreated.fire(popupTab);
+await settle();
+// A popup the popup opened (the next step of a sign-in) is the agent's too.
+const nextWindow_ = await chrome.windows.create({});
+chromeEvents.tabsCreated.fire({ ...tabs.get(nextWindow_.tabs[0].id), openerTabId: popupTab.id });
+await settle();
+assert.ok(callsOf('windows.update').some(call => call.args[0] === popupWindow.id), "the page's popup was not put at the agent's place");
+calls.length = 0;
+await hostMessage({ type: 'disconnect', id: 'opener' });
+const removed = callsOf('windows.remove').map(call => call.args[0]);
+assert.ok(removed.includes(opener.windowId), "the agent's window outlived it");
+assert.ok(removed.includes(popupWindow.id), "a window the agent's page opened outlived the agent");
+assert.ok(removed.includes(nextWindow_.id), 'a window its popup opened outlived the agent');
+
+// A disconnect that comes while the window is being made: the window, once made, goes at once, and nothing
+// of the agent is left (12-01: a window made after its session was closed stayed for good).
+let letCreate;
+holdCreate = new Promise(resolve => { letCreate = resolve; });
+const before_ = new Set(windows.keys());
+port.onMessage.fire({ type: 'connect', id: 'racing', relayUrl: 'ws://127.0.0.1:1/relay', worker: 'racing', label: 'racing', bounds: { left: 0, top: 0, width: 800, height: 500 } });
+await settle();
+await hostMessage({ type: 'disconnect', id: 'racing' });
+holdCreate = null;
+letCreate();
+await settle();
+await settle();
+const left = [...windows.keys()].filter(id => !before_.has(id));
+assert.deepEqual(left, [], 'a window made while its agent disconnected outlived it');
+await hostMessage({ type: 'ping' });
+assert.ok(!lastTold('pong').sessions.includes('racing'), 'the disconnected agent still has a session');
 
 // ---- Mewla goes away while a window is laid out ---------------------------------------------------------
 // Nobody holds the window for a phone any more: it is put back, and in the person's own Chrome the agent's
