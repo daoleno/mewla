@@ -439,7 +439,11 @@ func MemoryWarning(event ResourcePressureEvent) string {
 	available, low := crossed["memory.available_percent"]
 	switch {
 	case headroom || low && available.State == PressureCritical:
-		return "Only " + gib(memory.Headroom()) + " of memory and swap is left: the next emulator or VM start (2-5 GiB) will likely make the kernel's OOM killer kill a process, possibly a Worker's. Start nothing heavy until memory is freed."
+		left := " of memory and swap is left"
+		if memory.SwapTotalBytes == 0 {
+			left = " of memory is left"
+		}
+		return "Only " + gib(memory.Headroom()) + left + ": the next emulator or VM start (2-5 GiB) will likely make the kernel's OOM killer kill a process, possibly a Worker's. Start nothing heavy until memory is freed."
 	case crossed["memory.swap_free_percent"].Name != "":
 		return "Swap is used up: the " + gib(memory.AvailableBytes) + " of memory available is all that is left before the kernel's OOM killer kills a process. An emulator or VM start takes 2-5 GiB of it."
 	}

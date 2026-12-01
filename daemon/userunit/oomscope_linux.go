@@ -77,9 +77,15 @@ func KeepThroughOOM(prefix, description string) (OOMPlacement, error) {
 			}
 		}
 	}
+	// The same slice, or the move would leave the bounds and the Session
+	// stop the slice carries (a nested Mewla in a Session's slice).
 	slice := ""
-	if value, err := object.GetProperty("org.freedesktop.systemd1.Unit.Slice"); err == nil {
+	if value, err := property("Slice"); err == nil {
 		slice, _ = value.Value().(string)
+	}
+	if slice == "" {
+		placement.Kept = "its slice could not be read"
+		return placement, nil
 	}
 	var suffix [4]byte
 	_, _ = rand.Read(suffix[:])
@@ -90,14 +96,9 @@ func KeepThroughOOM(prefix, description string) (OOMPlacement, error) {
 	}{
 		{"Description", dbus.MakeVariant(description)},
 		{"PIDs", dbus.MakeVariant([]uint32{uint32(os.Getpid())})},
+		{"Slice", dbus.MakeVariant(slice)},
 		{"OOMPolicy", dbus.MakeVariant("continue")},
 		{"CollectMode", dbus.MakeVariant("inactive-or-failed")},
-	}
-	if slice != "" {
-		props = append(props, struct {
-			Name  string
-			Value dbus.Variant
-		}{"Slice", dbus.MakeVariant(slice)})
 	}
 	aux := []struct {
 		Name  string
