@@ -2415,6 +2415,21 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 				}
 			}
 		}
+		// A turn the provider's own error record ended (a model call refused or
+		// cut off: an overloaded upstream, a dropped stream, this daemon's model
+		// relay away while it was down) belongs to turn recovery
+		// (watcher/turn_recovery.go), which continues it once the provider
+		// answers or tells Brain itself. Its check-in running out meanwhile is
+		// no loss: a daemon back after hours down finds every such lease run
+		// out, and releasing them first left Works in needs_input (12-01).
+		if probedOK && probed.Error != nil && item.AttemptDelegated && turn.SignalProtocol &&
+			watcher.ClassifyProviderError(*probed.Error) != watcher.ProviderErrorPersistent {
+			if _, _, ownerErr := s.store.reassertTurnOwnership(item.ID, item.AttemptSessionID, turn.TurnID,
+				"its provider turn was cut off by a provider error; it is continued automatically"); ownerErr != nil {
+				log.Printf("brain provider-error Work ownership renewal failed for %s: %v", item.ID, ownerErr)
+			}
+			continue
+		}
 		// A Worker that ended its provider turn on purpose while its own
 		// background shell, agent or monitor runs will be woken by that work and
 		// cannot check in meanwhile: its Work is waiting, not lost. Only a

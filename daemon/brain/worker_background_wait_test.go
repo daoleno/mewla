@@ -181,3 +181,55 @@ func TestWorkerDoneReportIsTurnDoneNeverTurnLost(t *testing.T) {
 		})
 	}
 }
+
+// 12-01: the daemon was down two hours after an OOM kill. Workers whose model
+// call it refused meanwhile sat at their prompts with Claude's own error
+// record (server_error / connection_failed) and check-ins long run out. The
+// first sweep after the restart released four of them as lost before turn
+// recovery's first poll; their Works sat in needs_input until Brain re-sent
+// "continue" by hand. A turn a transient provider error ended stays with
+// turn recovery however long ago its check-in ran out.
+func TestProviderErrorTurnSurvivesTheSweepAfterADaemonOutage(t *testing.T) {
+	f := newIdleWorkerFixture(t, 300)
+	f.fake.providerEvidence["worker"] = watcher.ProviderActivityObservation{
+		ID: "activity", Status: "completed", StartedAt: f.now, ProgressAt: f.now, SettledAt: f.now.Add(15 * time.Second),
+		Error: &watcher.ProviderActivityError{Code: "server_error", Message: "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"},
+	}
+	f.advance(2 * time.Hour) // the first sweep of the daemon that came back
+	for i := 0; i < 12; i++ {
+		if st := f.state(t); st.Attempt == nil || st.Review != nil {
+			t.Fatalf("sweep %d released the provider-error turn: attempt=%v review=%+v", i, st.Attempt != nil, st.Review)
+		}
+		f.advance(5 * time.Minute)
+	}
+	// Turn recovery still finds the live Attempt to continue.
+	workID, _, found, err := f.store.TurnRecoveries("worker", "worker-turn")
+	if err != nil || !found || workID != f.item.ID {
+		t.Fatalf("turn recovery cannot continue it: work=%q found=%v err=%v", workID, found, err)
+	}
+	events, err := f.store.ListWorkEvents(f.item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Kind == "turn_lost" || event.Kind == workEventKindStalled {
+			t.Fatalf("lost/stalled event recorded: %+v", event)
+		}
+	}
+}
+
+// A persistent provider error (credentials, billing, request shape) is no
+// outage: its lapsed check-in is released to Brain as before.
+func TestPersistentProviderErrorTurnIsStillReleasedAsLost(t *testing.T) {
+	f := newIdleWorkerFixture(t, 300)
+	f.fake.providerEvidence["worker"] = watcher.ProviderActivityObservation{
+		ID: "activity", Status: "completed", StartedAt: f.now, ProgressAt: f.now, SettledAt: f.now.Add(15 * time.Second),
+		Error: &watcher.ProviderActivityError{Code: "authentication_failed", HTTPStatus: 401, Message: "Invalid API key"},
+	}
+	for i := 0; i < 20 && f.state(t).Attempt != nil; i++ {
+		f.advance(5 * time.Minute)
+	}
+	if st := f.state(t); st.Attempt != nil || st.Review == nil || st.Review.Reason != "turn_lost" {
+		t.Fatalf("persistent provider error must still escalate: %+v", st)
+	}
+}
