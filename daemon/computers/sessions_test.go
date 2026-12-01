@@ -274,3 +274,32 @@ func TestTwoComputersEachRunningTheOthersWorkerKeepMoving(t *testing.T) {
 		return true
 	})
 }
+
+// A start the owner gave up on (its answer never came) leaves a Worker the
+// owner does not know: when the owner says so, it becomes the running
+// computer's own Session.
+func TestAWorkerItsOwnerDoesNotKnowBecomesThisComputersOwn(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "linux")
+	mac := newComputer(t, ctx, "mac")
+	var started []string
+	bind(linux, &started)
+	bind(mac, &started)
+	p := pairPhone(t, linux, mac)
+	connectWithPhone(t, p, linux, mac)
+	eventually(t, "channel up", func() bool { return linux.peer("mac").Online })
+	// The start reaches the Mac, but linux never records it (as when its
+	// call timed out first).
+	var spawned computers.Spawned
+	if err := linux.manager.CallComputer(ctx, "mac", "worker.spawn", computers.SpawnRequest{Executor: "claude", Cwd: "/w"}, &spawned); err != nil {
+		t.Fatal(err)
+	}
+	if mac.manager.LentOwner(lentSession) != "linux" {
+		t.Fatal("the Mac did not record the start")
+	}
+	mac.watcher.ApplyRemoteEvent(watcher.SessionEvent{Type: "worker_metadata_change", WorkerID: lentSession,
+		Worker: &classifier.Worker{ID: lentSession, Name: "w", State: classifier.StateRunning}})
+	eventually(t, "the Mac keeps it as its own", func() bool { return mac.manager.LentOwner(lentSession) == "" })
+}

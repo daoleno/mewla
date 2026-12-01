@@ -210,7 +210,9 @@ func (s *sessions) drain(m *Manager, key string, queue *eventQueue) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		err := m.Call(ctx, key, methodEvent, event, nil)
 		cancel()
-		if err != nil && ErrorCode(err) == "" {
+		if ErrorCode(err) == "not_found" {
+			m.disowned(event.Event.WorkerID)
+		} else if err != nil && ErrorCode(err) == "" {
 			failed = true
 		}
 	}
@@ -702,12 +704,29 @@ func (m *Manager) resyncLent(key string) {
 			event.Worker = swapIDs(worker, record.Session, record.ID)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		_ = m.Call(ctx, key, methodEvent, withHidden(sessionEvent{Event: event}), nil)
+		err := m.Call(ctx, key, methodEvent, withHidden(sessionEvent{Event: event}), nil)
 		cancel()
 		if event.Type == "worker_removed" {
 			m.dropLent(record.ID)
+		} else if ErrorCode(err) == "not_found" {
+			m.disowned(record.ID)
 		}
 	}
+}
+
+// disowned releases a Worker whose owner answers that it has no such Worker:
+// a start it gave up on before the answer came (its Work says the start
+// failed), or its state was reset. The Session keeps running here as this
+// computer's own, as when its owner is removed.
+func (m *Manager) disowned(id string) {
+	m.mu.Lock()
+	record, ok := m.state.Lent[id]
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	log.Printf("computers: %s has no Worker %s; Session %s keeps running here as this computer's own", m.PeerName(record.PeerKey), id, record.Session)
+	m.dropLent(id)
 }
 
 func (m *Manager) dropLent(id string) {
