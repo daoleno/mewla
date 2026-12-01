@@ -1,0 +1,93 @@
+name: Mac agent window
+
+# An agent's browser window on a Mac's agent display, used as a person uses it from a phone, on a macOS runner (which
+# grants Screen Recording and Accessibility to what this job's shell starts): Chrome for Testing carrying Mewla's
+# extension, the pinned Playwright browser tools (daemon/agentuse/playwright), the daemon's bridge and agent display.
+# One step taps, through the person's view of an agent's window, on what lies in front of it (a popup, Chrome's passkey
+# dialog, a file field's open panel); the e2e step runs the extension's whole chain with the window on the agent
+# display, Take over from a phone included. On demand (run picks the tests, probe=false skips the probe) and on a push to a
+# mac-agent-window/ branch, where a change to these tests is tried first. Never on main.
+
+on:
+  push:
+    branches: ["mac-agent-window/**"]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "Which agent-window tests (go test -run, in daemon/agentuse)"
+        type: string
+        default: "MewlaExtensionE2E"
+      probe:
+        description: "Run the taps in front of an agent's window (daemon/screen)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-agent-window-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  agent-window:
+    name: Agent window on a Mac
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Browser tools and Chrome for Testing
+        working-directory: daemon/agentuse/playwright
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install playwright install chromium
+          cft=$(find "$HOME/Library/Caches/ms-playwright" -path "*Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" | head -1)
+          [ -n "$cft" ] || cft=$(find "$HOME/Library/Caches/ms-playwright" -path "*Chromium.app/Contents/MacOS/Chromium" | head -1)
+          echo "Chrome: $cft"
+          echo "CFT=$cft" >> "$GITHUB_ENV"
+          echo "MCP=$PWD/node_modules/@playwright/mcp/cli.js" >> "$GITHUB_ENV"
+      - name: Build mewla
+        working-directory: daemon
+        run: go build -o "$RUNNER_TEMP/mewla" ./cmd/mewla
+      - name: Taps on what lies in front of an agent's window
+        if: ${{ github.event_name == 'push' || inputs.probe }}
+        working-directory: daemon
+        continue-on-error: true
+        env:
+          MEWLA_PROMPT_PROBE: ${{ env.CFT }}
+        run: |
+          go test ./screen -run PhoneTapsReachWhatLiesInFrontOfAnAgentWindow -count=1 -v -timeout 10m 2>&1 | tee "$RUNNER_TEMP/front.log"
+          status=${PIPESTATUS[0]}
+          { echo "### Taps in front of an agent's window (exit $status)"; echo '```'; grep -E "fronttaps|--- |screen:" "$RUNNER_TEMP/front.log" | sed 's/^ *//' | cut -c1-300 | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: The agent's window on the agent display
+        working-directory: daemon
+        continue-on-error: true
+        env:
+          MEWLA_E2E_CHROME: ${{ env.CFT }}
+          MEWLA_E2E_MCP: ${{ env.MCP }}
+          MEWLA_E2E_BIN: ${{ runner.temp }}/mewla
+          MEWLA_E2E_AGENT_DISPLAY: "1"
+          MEWLA_E2E_SHOTS: ${{ runner.temp }}
+          RUN: ${{ inputs.run || 'MewlaExtensionE2E' }}
+        run: |
+          go test ./agentuse -run "$RUN" -count=1 -v -timeout 20m 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+          status=${PIPESTATUS[0]}
+          { echo "### Agent window (exit $status)"; echo '```'; grep -E "^\s*--- |FAIL|ok |extension connected|navigate|agent display|window" "$RUNNER_TEMP/e2e.log" | sed 's/^ *//' | cut -c1-300 | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-window-logs
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/view-*.png
+          if-no-files-found: ignore

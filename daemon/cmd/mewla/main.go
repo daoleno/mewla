@@ -1080,9 +1080,13 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// Taking over an agent's display from a phone lays its window out for the
 	// phone: the extension makes it the phone's shape and zoom.
 	displayService.SetReflower(windowReflower{bridge: agentUse.Bridge(), browser: browserManager})
+	var pageHost atomic.Pointer[func(key, host string)]
 	agentUse.Bridge().PageHost = func(key, host string) {
 		if worker := browserManager.WorkerOf(key); worker != "" {
 			displayService.PageHost(worker, host)
+		}
+		if also := pageHost.Load(); also != nil {
+			(*also)(key, host)
 		}
 	}
 	browserManager.SetSwitchHook(func() { go agentUse.Refresh() })
@@ -1131,6 +1135,18 @@ func runDaemon(args []string, stderr io.Writer) error {
 		})
 		// What the extension cannot deliver is said in Screen, not dropped.
 		agentUse.Bridge().SetInputProblem(agentWindows.InputProblem)
+		// Taking over an agent's window from a phone lays it out for the
+		// phone, as on Linux: the extension makes it the phone's shape and zoom.
+		agentWindows.SetReflow(func(key string, content image.Rectangle, zoom float64) (image.Rectangle, string, error) {
+			got, err := agentUse.Bridge().Reflow(key, agentuse.WindowBounds{Left: content.Min.X, Top: content.Min.Y, Width: content.Dx(), Height: content.Dy()}, zoom)
+			if err != nil {
+				return image.Rectangle{}, "", err
+			}
+			c := got.Content
+			return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), got.Host, nil
+		})
+		hear := agentWindows.PageHost
+		pageHost.Store(&hear)
 		agentWindows.SetIdleClose(vdisplay.IdleClose, screenClosed)
 		defer agentWindows.Close()
 		srv.SetDisplays(agentWindows)

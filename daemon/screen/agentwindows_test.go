@@ -673,11 +673,11 @@ func TestAViewLeavesOutWhatLiesOverTheAgentsWindow(t *testing.T) {
 	menubar := windowInfo{PID: 60, ID: 9, Layer: 24, OnScreen: true, Bounds: image.Rect(1512, 0, 3112, 30)}
 	elsewhere := windowInfo{PID: 40, ID: 11, OnScreen: true, Bounds: image.Rect(0, 33, 1512, 893)}
 	behind := windowInfo{PID: 40, ID: 12, OnScreen: true, Bounds: image.Rect(1552, 60, 3064, 920)}
-	got := leaveOut([]windowInfo{menubar, finder, popup, otherAgent, panel, elsewhere, own, behind}, place, browser, app)
+	got := leaveOut([]windowInfo{menubar, finder, popup, otherAgent, panel, elsewhere, own, behind}, place, nil, browser, app)
 	if want := []uint32{5, 7}; !slices.Equal(got, want) {
 		t.Fatalf("left out %v, want the Finder window and the other agent's window (%v)", got, want)
 	}
-	if got := leaveOut([]windowInfo{finder, popup}, place, browser, app); got != nil {
+	if got := leaveOut([]windowInfo{finder, popup}, place, nil, browser, app); got != nil {
 		t.Fatalf("left out %v when the agent's window is not on the screen", got)
 	}
 }
@@ -689,7 +689,7 @@ type leavingViewer struct {
 	asked []image.Rectangle
 }
 
-func (l *leavingViewer) LeaveOut(place image.Rectangle) []uint32 {
+func (l *leavingViewer) LeaveOut(place image.Rectangle, _ []image.Rectangle) []uint32 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.asked = append(l.asked, place)

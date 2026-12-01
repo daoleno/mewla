@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -112,17 +113,40 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	// On a Mac, with MEWLA_E2E_AGENT_DISPLAY=1, the agent's window opens on the
 	// agent display, as the daemon does for it.
 	var displayBounds *WindowBounds
+	var agentWins *screen.AgentWindows
+	var workerOf sync.Map // window key → Worker, as the daemon lists agents' windows
 	if os.Getenv("MEWLA_E2E_AGENT_DISPLAY") == "1" {
-		hold, release, ok := screen.NewService(root).AgentDisplay()
+		scr := screen.NewService(root)
+		hold, release, ok := scr.AgentDisplay()
 		if !ok {
 			t.Fatal("this computer has no agent display")
 		}
-		svc.SetAgentDisplay(AgentDisplayHooks{Hold: func(key string) (WindowBounds, error) {
-			r, err := hold(key)
-			b := WindowBounds{Left: r.Min.X, Top: r.Min.Y, Width: r.Dx(), Height: r.Dy()}
-			displayBounds = &b
-			return b, err
-		}, Release: release})
+		// The agent display's guard keeps an agent's window there only once it
+		// is listed, as the daemon lists it (cmd/mewla): when its page connects.
+		agentWins = scr.AgentWindows()
+		scr.GuardAgentWindows(agentWins)
+		var heldAt sync.Map
+		svc.SetAgentDisplay(AgentDisplayHooks{
+			Hold: func(key string) (WindowBounds, error) {
+				heldAt.Store(key, time.Now())
+				r, err := hold(key)
+				b := WindowBounds{Left: r.Min.X, Top: r.Min.Y, Width: r.Dx(), Height: r.Dy()}
+				displayBounds = &b
+				return b, err
+			},
+			Release: release,
+			Opened: func(key, worker string, cell WindowBounds) {
+				if worker == "" {
+					worker = "e2e"
+				}
+				if at, ok := heldAt.Load("browser:" + key); ok {
+					t.Logf("agent window %s listed %v after it was asked for (the guard's grace is 3 s)", key, time.Since(at.(time.Time)).Round(time.Millisecond))
+				}
+				workerOf.Store(key, worker)
+				agentWins.Opened(key, worker, image.Rect(cell.Left, cell.Top, cell.Left+cell.Width, cell.Top+cell.Height))
+			},
+			Closed: func(key string) { agentWins.Closed(key) },
+		})
 	}
 	svc.executable = func() (string, error) { return mewla, nil }
 	extDir, err := svc.ExtensionDir()
@@ -154,6 +178,14 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	// The person's Chrome, with a window of their own on a page.
 	chromeArgs := []string{"--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
 		"--remote-debugging-port=9334", "--load-extension=" + extDir, "--window-size=900,700", site.URL + "/person"}
+	// No "Save password?" bubble over the pages: the sign-ins below type passwords, and Take over from the
+	// phone then taps fields the bubble would lie over (a tap on it goes to it, as it should).
+	if err := os.MkdirAll(filepath.Join(profile, "Default"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, "Default", "Preferences"), []byte(`{"credentials_enable_service":false,"profile":{"password_manager_enabled":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	chrome := exec.Command(chromeBin, chromeArgs...)
 	if runtime.GOOS == "linux" {
 		chrome.Args = append(chrome.Args, "--no-sandbox")
@@ -207,6 +239,10 @@ func TestMewlaExtensionE2E(t *testing.T) {
 		_ = exec.Command("/usr/bin/open", "-b", "com.apple.finder").Run()
 		time.Sleep(time.Second)
 	}
+	if runtime.GOOS == "darwin" {
+		// The person's page lost the focus to Finder: that is the "before".
+		person = observePersonWindow(t)
+	}
 	frontBefore := frontAppPID()
 	t.Logf("app in front before: %d (Chrome is %d)", frontBefore, chrome.Process.Pid)
 
@@ -222,7 +258,12 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	if !strings.Contains(strings.Join(argv, " "), "chrome-for-tools.sh") {
 		t.Fatalf("the tools weren't pointed at Mewla's stand-in for Chrome: %v", argv)
 	}
-	mcp := startMCP(t, argv, env)
+	first := env
+	if agentWins != nil {
+		// On the agent display a window is listed (and the display's guard leaves it there) as a Worker's.
+		first = append(append([]string(nil), env...), "MEWLA_WORKER_ID=%e2e0")
+	}
+	mcp := startMCP(t, argv, first)
 	defer mcp.close()
 
 	start := time.Now()
@@ -371,7 +412,7 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	personType("s3cret")
 	waitTyped("pw", "s3cret")
-	t.Logf("the person's click and keys reached the left sign-in page (window %s)", windowKey)
+	t.Logf("the person's click and keys reached the left sign-in page (window %s, app in front %d)", windowKey, frontAppPID())
 
 	// A sign-in whose form is a frame of another site (Apple's is), isolated
 	// in a process of its own: the click and the keys reach the frame's field.
@@ -418,7 +459,7 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	if framed != "fr4me" {
 		t.Fatalf("the person typed %q into a password field in a frame of another site; it has %q", "fr4me", framed)
 	}
-	t.Logf("the person's click and keys reached a password field in a cross-site frame")
+	t.Logf("the person's click and keys reached a password field in a cross-site frame (app in front %d)", frontAppPID())
 
 	if displayBounds != nil {
 		got := agentWindowBounds(t)
@@ -426,6 +467,15 @@ func TestMewlaExtensionE2E(t *testing.T) {
 		if got.Left < displayBounds.Left || got.Left >= displayBounds.Left+displayBounds.Width {
 			t.Fatalf("the agent's window is not on the agent display: %+v", got)
 		}
+	}
+	if displayBounds != nil && runtime.GOOS == "darwin" {
+		// 12-01: the person takes the agent's window over from a phone.
+		worker, _ := workerOf.Load(windowKey)
+		takeOverFromThePhone(t, agentWins, fmt.Sprint(worker), bridge, windowKey, site.URL, func(url string) {
+			if out := mcp.call(t, "browser_navigate", map[string]any{"url": url}); !strings.Contains(out, "signin") {
+				t.Fatalf("navigate to %s: %s", url, out)
+			}
+		})
 	}
 	if frontAfter := frontAppPID(); frontAfter != frontBefore {
 		t.Fatalf("the app in front changed from %d to %d", frontBefore, frontAfter)

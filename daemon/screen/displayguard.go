@@ -171,5 +171,11 @@ func (a *AgentWindows) places() []image.Rectangle {
 	for _, w := range a.windows {
 		out = append(out, w.rect)
 	}
+	// A window laid out for the phone is where its page is now.
+	for _, owner := range a.owners {
+		if !owner.fit.content.Empty() {
+			out = append(out, owner.fit.content)
+		}
+	}
 	return out
 }

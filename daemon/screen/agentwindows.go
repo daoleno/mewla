@@ -7,6 +7,7 @@ import (
 	"image"
 	"io"
 	"log"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -46,6 +47,10 @@ type AgentWindows struct {
 	// (the extension); without it, or for an older one, input goes in the
 	// background through the window server, which Chrome may not take.
 	page func(key string, in PageInput) error
+	// reflow lays a window out for a phone through its browser: its page
+	// takes content (global points), zoomed by zoom; zoom 0 puts it back.
+	// It answers where the page is and its host.
+	reflow func(key string, content image.Rectangle, zoom float64) (image.Rectangle, string, error)
 	// viewing keeps the display on for one view until ctx ends, except while
 	// the computer is locked, and tells obs the lock (Service.holdWhileViewing).
 	viewing func(ctx context.Context, obs *Observer)
@@ -89,8 +94,41 @@ type appScroller interface {
 // agent's browser window without being part of it (leaveOut).
 type windowLeaver interface {
 	// LeaveOut is what a view of the browser window at place (global points,
-	// where it really is) leaves out of its picture.
-	LeaveOut(place image.Rectangle) []uint32
+	// where it really is) leaves out of its picture; others are where other
+	// agents' windows were put.
+	LeaveOut(place image.Rectangle, others []image.Rectangle) []uint32
+}
+
+// frontReacher is an agent display whose views can reach a window in front of
+// the agent's page: a tap goes to what lies under it there, not to the page.
+type frontReacher interface {
+	// TapTarget is what a tap at p (global points) on a view of the window
+	// at place reaches (tapTarget); leftOut are the windows its picture
+	// leaves out.
+	TapTarget(place image.Rectangle, others []image.Rectangle, leftOut []uint32, p image.Point) (windowInfo, tapRoute)
+	// OnScreen says whether a window is still on the screen.
+	OnScreen(id uint32) bool
+	// PressInFront presses, by Accessibility, the control at p in window w when
+	// it is a sheet's or a system prompt's (a background click reaches
+	// neither): a button is pressed, a row chosen. False when nothing there
+	// was pressed, for a background click to try.
+	PressInFront(w windowInfo, p image.Point) (string, bool)
+}
+
+// pageFinder is an agent display that can say where a browser window's page
+// lies in it, below the window's tabs, toolbar and infobars.
+type pageFinder interface {
+	// PageArea is the page's area (global points) of the browser window at
+	// place; false when it cannot be told.
+	PageArea(place image.Rectangle) (image.Rectangle, bool)
+}
+
+// windowArounder is an agent display that can find the browser window around
+// a page laid out for the phone.
+type windowArounder interface {
+	// WindowAround is the browser window holding the page at content (global
+	// points): as wide, its bottom the page's. False when none is there.
+	WindowAround(content image.Rectangle) (image.Rectangle, bool)
 }
 
 // pictureExcluder is a capture that can leave windows out of its picture from
@@ -103,11 +141,12 @@ type pictureExcluder interface {
 // of its picture, from the windows on the screen (front to back): every window
 // in front of it, over it, that is an app's (the person's Finder or Mewla, an
 // app an agent parked on the display: app says which pids are apps), and
-// another browser window of its size (another agent's window). The browser's
+// another browser window of its size or at one of others (another agent's
+// window, as its own or as laid out for the phone). The browser's
 // own windows over it (a popup, a sign-in, its passkey dialog) and the
 // system's sheets (an open or save panel, the system's passkey sheet) stay:
 // they belong to the page. Nil when the window is not found.
-func leaveOut(onScreen []windowInfo, place image.Rectangle, browser, app func(pid int) bool) []uint32 {
+func leaveOut(onScreen []windowInfo, place image.Rectangle, others []image.Rectangle, browser, app func(pid int) bool) []uint32 {
 	own := -1
 	for i, w := range onScreen {
 		if w.Layer == 0 && w.OnScreen && w.Bounds == place && browser(w.PID) {
@@ -124,7 +163,7 @@ func leaveOut(onScreen []windowInfo, place image.Rectangle, browser, app func(pi
 			continue
 		}
 		if browser(w.PID) {
-			if w.Layer == 0 && abs(w.Bounds.Dx()-place.Dx()) <= 4 && abs(w.Bounds.Dy()-place.Dy()) <= 4 {
+			if w.Layer == 0 && (sameSize(w.Bounds, place) || slices.ContainsFunc(others, func(r image.Rectangle) bool { return near(w.Bounds, r) })) {
 				out = append(out, w.ID)
 			}
 			continue
@@ -134,6 +173,95 @@ func leaveOut(onScreen []windowInfo, place image.Rectangle, browser, app func(pi
 		}
 	}
 	return out
+}
+
+// tapRoute is how a tap reaches what lies under it in a view of an agent's
+// window.
+type tapRoute int
+
+const (
+	// tapPage: the agent's page, through its browser.
+	tapPage tapRoute = iota
+	// tapFront: a window in front of the page (the browser's popup or
+	// dialog, a sheet on the window, a system prompt): Accessibility presses
+	// what lies there, or a background click reaches the window.
+	tapFront
+	// tapAtTheMac: a prompt only the Mac itself answers (Touch ID).
+	tapAtTheMac
+)
+
+// touchIDNote is said on a view while a tap lands on Touch ID's prompt.
+const touchIDNote = "This asks for Touch ID: answer it at the Mac"
+
+// tapTarget is what a tap at p (global points) on a view of the agent's
+// window at place reaches, from the windows on the screen (front to back):
+// the front window at p that the picture shows, when it lies in front of the
+// agent's own window, or the page. What the picture leaves out (leaveOut: an
+// app's window, another agent's) is judged here again, not taken from the
+// picture's last change, so the person's own app never gets a tap that came
+// over the picture before the window left it. The agent's own window is the
+// back-most browser window at place: a window its page opens is put at the
+// same place, in front of it (12-01: the owner's GitHub passkey prompt took
+// no tap, which went to the page under it).
+func tapTarget(onScreen []windowInfo, place image.Rectangle, others []image.Rectangle, leftOut []uint32, p image.Point, browser, app func(pid int) bool) (windowInfo, tapRoute) {
+	own := -1
+	for i, w := range onScreen {
+		if w.Layer == 0 && w.OnScreen && w.Bounds == place && browser(w.PID) {
+			own = i
+		}
+	}
+	if own < 0 {
+		return windowInfo{}, tapPage
+	}
+	for _, w := range onScreen[:own] {
+		if !w.OnScreen || w.ID == 0 || w.PID <= 0 || !p.In(w.Bounds) || slices.Contains(leftOut, w.ID) {
+			continue
+		}
+		if w.Layer == 24 || w.Layer == 25 || w.Layer >= 1000 {
+			continue // the menu bar and what sits on it, the cursor
+		}
+		if browser(w.PID) {
+			if w.Layer == 0 && w.Bounds != place && (sameSize(w.Bounds, place) || slices.ContainsFunc(others, func(r image.Rectangle) bool { return near(w.Bounds, r) })) {
+				continue // another agent's window
+			}
+		} else if app(w.PID) {
+			continue // the person's app, or one parked on the display
+		}
+		if w.Name == "coreautha" {
+			return w, tapAtTheMac
+		}
+		return w, tapFront
+	}
+	return onScreen[own], tapPage
+}
+
+// sameSize says whether two windows are of one size, within a few points.
+func sameSize(a, b image.Rectangle) bool {
+	return abs(a.Dx()-b.Dx()) <= 4 && abs(a.Dy()-b.Dy()) <= 4
+}
+
+// near says whether a window is at r, within a few points (macOS keeps a
+// window below the menu bar, lower than it was put).
+func near(w, r image.Rectangle) bool {
+	return sameSize(w, r) && abs(w.Min.X-r.Min.X) <= 4 && w.Min.Y >= r.Min.Y-4 && w.Min.Y-r.Min.Y <= macMenuBar+4
+}
+
+// windowAround is the front browser window on the agent display holding the
+// page at content: as wide (a Mac's Chrome draws nothing beside its page),
+// its bottom the page's, its top above it.
+func windowAround(onScreen []windowInfo, display, content image.Rectangle, browser func(pid int) bool) (image.Rectangle, bool) {
+	for _, w := range onScreen {
+		if w.Layer != 0 || !w.OnScreen || w.PID <= 0 || !w.Bounds.In(display) {
+			continue
+		}
+		if abs(w.Bounds.Min.X-content.Min.X) > 4 || abs(w.Bounds.Max.X-content.Max.X) > 4 || abs(w.Bounds.Max.Y-content.Max.Y) > 4 || w.Bounds.Min.Y > content.Min.Y {
+			continue
+		}
+		if browser(w.PID) {
+			return w.Bounds, true
+		}
+	}
+	return image.Rectangle{}, false
 }
 
 type agentWindow struct {
@@ -161,6 +289,54 @@ type windowOwner struct {
 	problem   string
 	troubles  map[int]func(string)
 	nextTrack int
+	// fit is the window laid out for the person's phone (zero when it is
+	// not); fits are the views that hear it change.
+	fit  windowFit
+	fits map[int]func(vdisplay.Reflow)
+}
+
+// A window laid out for a phone on a Mac's agent display: the page takes the
+// phone's shape at the phone's sharpness where the display has room, within
+// the display below its menu bar and the window's own tabs and toolbar.
+const (
+	macMenuBar = 30
+	// macReflowChrome is room left above the page for the window's tabs,
+	// toolbar and an infobar.
+	macReflowChrome = 160
+	// macMinReflowWidth is the narrowest window Chrome makes on a Mac: a
+	// phone's page is zoomed to at least this wide.
+	macMinReflowWidth = 500
+)
+
+// macReflowSize is the page's size in points and its zoom for a person's
+// view of width x height points at dpr pixels a point, on an agent display
+// at display: the phone's own sharpness where the display has room, less
+// where it has not, never narrower than Chrome's narrowest window. A page
+// that cannot be as tall as the view at the width Chrome allows is as tall
+// as the display allows (the view shows it from the top). ok is false for a
+// view too small to lay a page out for.
+func macReflowSize(width, height int, dpr float64, display image.Rectangle) (w, h int, zoom float64, ok bool) {
+	if width < 240 || height < 160 || !(dpr > 0) || math.IsInf(dpr, 0) {
+		return 0, 0, 0, false
+	}
+	roomW, roomH := display.Dx(), display.Dy()-macMenuBar-macReflowChrome
+	if roomW < macMinReflowWidth || roomH < 160 {
+		return 0, 0, 0, false
+	}
+	zoom = min(dpr, 4, float64(roomW)/float64(width), float64(roomH)/float64(height))
+	zoom = max(zoom, 1, min(float64(macMinReflowWidth)/float64(width), float64(roomW)/float64(width)))
+	w = min(int(math.Round(float64(width)*zoom)), roomW) &^ 1
+	h = min(int(math.Round(float64(height)*zoom)), roomH) &^ 1
+	return w, h, zoom, true
+}
+
+// windowFit is a window laid out for a phone: its page's place (global
+// points), the page's zoom and host, and which window it is.
+type windowFit struct {
+	key     string
+	content image.Rectangle
+	zoom    float64
+	host    string
 }
 
 type windowsClosed struct {
@@ -233,6 +409,134 @@ func (a *AgentWindows) SetPageInput(send func(key string, in PageInput) error) {
 	a.mu.Lock()
 	a.page = send
 	a.mu.Unlock()
+}
+
+// SetReflow is how a window is laid out for the person's phone while they
+// hold it, and put back: the bridge asks the extension.
+func (a *AgentWindows) SetReflow(reflow func(key string, content image.Rectangle, zoom float64) (image.Rectangle, string, error)) {
+	a.mu.Lock()
+	a.reflow = reflow
+	a.mu.Unlock()
+}
+
+// PageHost hears that the page in the window with key, laid out for the
+// phone, moved to another host: its views show it.
+func (a *AgentWindows) PageHost(key, host string) {
+	a.mu.Lock()
+	w := a.windows[key]
+	var owner *windowOwner
+	if w != nil {
+		owner = a.owners[w.worker]
+	}
+	if owner == nil || owner.fit.key != key || owner.fit.content.Empty() {
+		a.mu.Unlock()
+		return
+	}
+	owner.fit.host = host
+	a.mu.Unlock()
+	a.tellFit(owner)
+}
+
+// tellFit tells an owner's views how its window is shown now.
+func (a *AgentWindows) tellFit(owner *windowOwner) {
+	a.mu.Lock()
+	state := vdisplay.Reflow{On: !owner.fit.content.Empty(), Host: owner.fit.host}
+	var hear []func(vdisplay.Reflow)
+	for _, f := range owner.fits {
+		hear = append(hear, f)
+	}
+	a.mu.Unlock()
+	for _, f := range hear {
+		f(state)
+	}
+}
+
+// fitOf is how the Worker's window is laid out for the phone now (zero when
+// it is not, or the laid-out window is no longer the one shown).
+func (a *AgentWindows) fitOf(worker string) windowFit {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	owner := a.owners[worker]
+	if owner == nil {
+		return windowFit{}
+	}
+	if list := a.windowsOfLocked(worker); len(list) == 0 || list[0].key != owner.fit.key {
+		return windowFit{}
+	}
+	return owner.fit
+}
+
+// othersOf are the places of every other Worker's windows: another agent's
+// window over this one is never part of its picture.
+func (a *AgentWindows) othersOf(worker string) []image.Rectangle {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []image.Rectangle
+	for _, w := range a.windows {
+		if w.worker != worker {
+			out = append(out, w.rect)
+		}
+	}
+	return out
+}
+
+// fitWindow lays the Worker's window out for a phone's view of width x
+// height points at dpr pixels a point, on the agent display at display, and
+// says how it is shown now.
+func (a *AgentWindows) fitWindow(worker string, owner *windowOwner, display image.Rectangle, width, height int, dpr float64) vdisplay.Reflow {
+	a.mu.Lock()
+	reflow := a.reflow
+	var key string
+	var rect image.Rectangle
+	if list := a.windowsOfLocked(worker); len(list) > 0 {
+		key, rect = list[0].key, list[0].rect
+	}
+	a.mu.Unlock()
+	w, h, zoom, ok := macReflowSize(width, height, dpr, display)
+	if reflow == nil || key == "" || !ok {
+		return vdisplay.Reflow{}
+	}
+	// The window's top left: its own place, moved left as far as the
+	// display needs, at the display's top (macOS keeps a window below the
+	// menu bar).
+	left := max(min(rect.Min.X, display.Max.X-w), display.Min.X)
+	content, host, err := reflow(key, image.Rect(left, display.Min.Y, left+w, display.Min.Y+h), zoom)
+	if err != nil || content.Empty() {
+		if err != nil {
+			log.Printf("screen: couldn't lay %s's window out for the phone: %v", worker, err)
+		}
+		// Whatever the browser did of it is put back.
+		a.mu.Lock()
+		owner.fit = windowFit{key: key}
+		a.mu.Unlock()
+		a.unfit(owner)
+		return vdisplay.Reflow{}
+	}
+	log.Printf("screen: laid %s's window out for a %dx%d view at %.3fx: page %v", worker, width, height, zoom, content)
+	a.mu.Lock()
+	owner.fit = windowFit{key: key, content: content, zoom: zoom, host: host}
+	a.mu.Unlock()
+	a.tellFit(owner)
+	return vdisplay.Reflow{On: true, Host: host}
+}
+
+// unfit puts a window laid out for the phone back as the agent left it.
+func (a *AgentWindows) unfit(owner *windowOwner) {
+	a.mu.Lock()
+	fit := owner.fit
+	owner.fit = windowFit{}
+	reflow := a.reflow
+	_, open := a.windows[fit.key]
+	a.mu.Unlock()
+	if fit.key == "" {
+		return
+	}
+	if reflow != nil && open {
+		if _, _, err := reflow(fit.key, image.Rectangle{}, 0); err != nil {
+			log.Printf("screen: couldn't put a window back after the phone: %v", err)
+		}
+	}
+	a.tellFit(owner)
 }
 
 // keyOf is the Worker's newest window, which its view shows.
@@ -671,6 +975,8 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 		rect:   func() (image.Rectangle, bool) { return a.rectOf(worker) },
 		gone:   owner.gone,
 		viewer: a.viewer,
+		fit:    func() windowFit { return a.fitOf(worker) },
+		others: func() []image.Rectangle { return a.othersOf(worker) },
 	}
 	// What lies over the window is looked at again every second, not only
 	// with a new frame: a still page gets no frames while a window comes over it.
@@ -683,7 +989,7 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 				return
 			case <-tick.C:
 				if rect, ok := view.rect(); ok {
-					view.windowPart(rect)
+					view.part(rect)
 				}
 			}
 		}
@@ -703,11 +1009,12 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 	// Input that cannot reach the page (the window server's events are not
 	// taken by a window behind others) is said, not dropped in silence.
 	view.trouble = func(problem string) { a.setProblem(worker, problem) }
-	track := 0
+	a.mu.Lock()
+	owner.nextTrack++
+	track := owner.nextTrack
+	a.mu.Unlock()
 	trouble := func(hear func(string)) {
 		a.mu.Lock()
-		owner.nextTrack++
-		track = owner.nextTrack
 		if owner.troubles == nil {
 			owner.troubles = map[int]func(string){}
 		}
@@ -719,13 +1026,23 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 		}
 	}
 	holding := false // guarded by a.mu
+	var fitMu sync.Mutex
 	hold := func(on bool) {
 		a.mu.Lock()
-		defer a.mu.Unlock()
 		if on == holding {
+			a.mu.Unlock()
 			return
 		}
 		holding = on
+		if !on {
+			a.mu.Unlock()
+			// Letting go puts the window back as the agent left it.
+			fitMu.Lock()
+			a.unfit(owner)
+			fitMu.Unlock()
+			a.mu.Lock()
+		}
+		defer a.mu.Unlock()
 		if on {
 			if owner.person == 0 {
 				owner.held = a.now()
@@ -748,6 +1065,7 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 			hold(false)
 			a.mu.Lock()
 			delete(owner.troubles, track)
+			delete(owner.fits, track)
 			a.mu.Unlock()
 			let()
 		})
@@ -776,8 +1094,36 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 		Input: func(src io.Reader) error {
 			return vdisplay.Relay(sessionInput{view}, src, observe)
 		},
-		Hold:    hold,
-		Close:   closeView,
+		Hold:  hold,
+		Close: closeView,
+		// While held, the window is laid out for the person's phone, as a
+		// Linux agent's is: the page at the phone's width and sharpness, the
+		// view its page alone (11-30 on Linux; 12-01 on a Mac).
+		Fit: func(width, height int, dpr float64) vdisplay.Reflow {
+			fitMu.Lock()
+			defer fitMu.Unlock()
+			a.mu.Lock()
+			held := holding
+			now := vdisplay.Reflow{On: !owner.fit.content.Empty(), Host: owner.fit.host}
+			a.mu.Unlock()
+			if !held {
+				// Only the view that holds the window lays it out or puts it back.
+				return now
+			}
+			if width <= 0 {
+				a.unfit(owner)
+				return vdisplay.Reflow{}
+			}
+			return a.fitWindow(worker, owner, bounds, width, height, dpr)
+		},
+		Notify: func(hear func(vdisplay.Reflow)) {
+			a.mu.Lock()
+			if owner.fits == nil {
+				owner.fits = map[int]func(vdisplay.Reflow){}
+			}
+			owner.fits[track] = hear
+			a.mu.Unlock()
+		},
 		Trouble: trouble,
 		Locked:  lockListen,
 	}, nil
@@ -797,6 +1143,10 @@ type windowView struct {
 	page func(PageInput) error
 	// trouble says why the person's input cannot reach the page.
 	trouble func(problem string)
+	// fit is the window's layout for the person's phone now (zero when it
+	// is not laid out); others are the places of other Workers' windows.
+	fit    func() windowFit
+	others func() []image.Rectangle
 	// refused: the last send to the page failed here (not in the browser).
 	refused bool
 
@@ -807,17 +1157,34 @@ type windowView struct {
 	img     *image.RGBA
 	crop    image.Rectangle // the last frame's part, in display pixels
 	scale   float64         // display pixels per point
-	buttons uint8
-	down    image.Point // where the button went down, in view pixels
-	lastAt  time.Time   // the last click
-	lastPt  image.Point
-	clicks  int
-	mods    int             // the DevTools modifiers the person holds
-	noted   map[string]bool // what this view has logged once
+	// shown is the layout for the phone the last frame showed (its page
+	// alone), shownPlace the window around that page and shownArea what the
+	// frame showed of it (the page alone when it can be told).
+	shown      windowFit
+	shownPlace image.Rectangle
+	shownArea  image.Rectangle
+	// pageRect is the window's page area, looked up for pageOf at most
+	// every two seconds (an infobar comes and goes).
+	pageRect image.Rectangle
+	pageOf   image.Rectangle
+	pageAt   time.Time
+	buttons  uint8
+	down     image.Point // where the button went down, in view pixels
+	lastAt   time.Time   // the last click
+	lastPt   image.Point
+	clicks   int
+	mods     int             // the DevTools modifiers the person holds
+	noted    map[string]bool // what this view has logged once
 	// leftOut are the windows the picture leaves out now (leaveOut);
 	// leaving is true while a change of them is on its way to the capture.
 	leftOut []uint32
 	leaving bool
+	// front is the window in front of the page the last tap went to: the
+	// person's keys go there until a tap goes to the page again.
+	front *windowInfo
+	// atMac: the last tap landed on a prompt only the Mac answers, and the
+	// view says so.
+	atMac bool
 }
 
 // note logs a delivery problem once per view.
@@ -872,7 +1239,8 @@ func (v *windowView) Frame(ctx context.Context, after uint64) (Frame, error) {
 	if v.bounds.Dx() > 0 {
 		scale = float64(f.Image.Rect.Dx()) / float64(v.bounds.Dx())
 	}
-	part := v.windowPart(rect).Sub(v.bounds.Min)
+	fit, place, shown := v.part(rect)
+	part := shown.Sub(v.bounds.Min)
 	crop := image.Rect(int(float64(part.Min.X)*scale), int(float64(part.Min.Y)*scale), int(float64(part.Max.X)*scale), int(float64(part.Max.Y)*scale)).Intersect(f.Image.Rect)
 	if crop.Empty() {
 		return Frame{}, errors.New("the window isn't on the agent display")
@@ -886,7 +1254,7 @@ func (v *windowView) Frame(ctx context.Context, after uint64) (Frame, error) {
 		at := f.Image.PixOffset(crop.Min.X, crop.Min.Y+y)
 		copy(v.img.Pix[y*v.img.Stride:y*v.img.Stride+crop.Dx()*4], f.Image.Pix[at:at+crop.Dx()*4])
 	}
-	v.crop, v.scale = crop, scale
+	v.crop, v.scale, v.shown, v.shownPlace, v.shownArea = crop, scale, fit, place, shown
 	return Frame{Seq: f.Seq, Image: v.img, At: f.At}, nil
 }
 
@@ -919,15 +1287,101 @@ func (v *windowView) toPage(events ...PageInput) bool {
 	return true
 }
 
-// points is a view pixel in points from the window's top left.
+// points is a view pixel as the window's page takes it through its browser:
+// points from the window's top left, which the extension makes the page's
+// own by taking off what lies above and beside the page, as the page
+// measures it (outerHeight less innerHeight). A view of a window laid out for
+// the phone shows its page alone, zoomed: the point in the page is in the
+// page's own pixels, and the window's height is in points where the page's
+// is in its own pixels, so what the extension takes off is made up here.
 func (v *windowView) points(p image.Point) (float64, float64) {
 	v.mu.Lock()
-	scale := v.scale
+	scale, fit, place, area := v.scale, v.shown, v.shownPlace, v.shownArea
 	v.mu.Unlock()
 	if scale <= 0 {
 		scale = 1
 	}
-	return float64(p.X) / scale, float64(p.Y) / scale
+	x, y := float64(p.X)/scale, float64(p.Y)/scale
+	if fit.content.Empty() || !(fit.zoom > 0) {
+		// The view shows the page alone where it can: the window's bars are above it.
+		if !place.Empty() && !area.Empty() {
+			x, y = x+float64(area.Min.X-place.Min.X), y+float64(area.Min.Y-place.Min.Y)
+		}
+		return x, y
+	}
+	if place.Empty() {
+		// The window was not found: it is where it was put, below the menu bar.
+		place = image.Rect(fit.content.Min.X, min(v.bounds.Min.Y+macMenuBar, fit.content.Min.Y), fit.content.Max.X, fit.content.Max.Y)
+	}
+	z := fit.zoom
+	return x/z + float64(place.Dx()) - float64(fit.content.Dx())/z, y/z + float64(place.Dy()) - float64(fit.content.Dy())/z
+}
+
+// part is what the view shows of the display (global points): the window's
+// page alone, as a Linux agent's laid-out view shows it, and the window around
+// it. A tap on the picture then always reaches something: the browser's own
+// bars, which no tap from the view reaches (the extension takes a point above
+// the page for the window's own controls and drops it), are not in it. A window
+// laid out for the phone has its page where the extension said; another's page
+// is where Accessibility says, or the view is of the whole window when it
+// cannot be told. Also the layout for the phone, if there is one.
+func (v *windowView) part(rect image.Rectangle) (fit windowFit, place, shown image.Rectangle) {
+	if v.fit != nil {
+		fit = v.fit()
+	}
+	if fit.content.Empty() {
+		place = v.windowPart(rect)
+		if page := v.pageArea(place); !page.Empty() {
+			return windowFit{}, place, page
+		}
+		return windowFit{}, place, place
+	}
+	return fit, v.fittedPart(fit.content), fit.content
+}
+
+// pageArea is the page's area of the window at place, looked up at most
+// every two seconds; empty when it cannot be told.
+func (v *windowView) pageArea(place image.Rectangle) image.Rectangle {
+	finder, ok := v.viewer.(pageFinder)
+	if !ok || place.Empty() {
+		return image.Rectangle{}
+	}
+	v.mu.Lock()
+	if v.pageOf == place && time.Since(v.pageAt) < 2*time.Second {
+		defer v.mu.Unlock()
+		return v.pageRect
+	}
+	v.mu.Unlock()
+	page, found := finder.PageArea(place)
+	if !found || !page.In(place) || page.Dx() < place.Dx()/2 || page.Dy() < 40 {
+		page = image.Rectangle{}
+	}
+	v.mu.Lock()
+	v.pageRect, v.pageOf, v.pageAt = page, place, time.Now()
+	v.mu.Unlock()
+	return page
+}
+
+// fittedPart is the window around a page laid out for the phone, looked up at
+// most once a second; empty when it is not found.
+func (v *windowView) fittedPart(content image.Rectangle) image.Rectangle {
+	v.mu.Lock()
+	if v.placeOf == content && time.Since(v.placeAt) < time.Second {
+		defer v.mu.Unlock()
+		return v.place
+	}
+	v.mu.Unlock()
+	var place image.Rectangle
+	if around, ok := v.viewer.(windowArounder); ok {
+		place, _ = around.WindowAround(content)
+	}
+	v.mu.Lock()
+	v.place, v.placeOf, v.placeAt = place, content, time.Now()
+	v.mu.Unlock()
+	if !place.Empty() {
+		v.leaveOutOver(place)
+	}
+	return place
 }
 
 // windowPart is what the view shows of the display: the window itself, where
@@ -968,7 +1422,11 @@ func (v *windowView) leaveOutOver(place image.Rectangle) {
 	if !ok {
 		return
 	}
-	ids := leaver.LeaveOut(place)
+	var others []image.Rectangle
+	if v.others != nil {
+		others = v.others()
+	}
+	ids := leaver.LeaveOut(place, others)
 	slices.Sort(ids)
 	v.mu.Lock()
 	if v.leaving || slices.Equal(ids, v.leftOut) {
@@ -998,6 +1456,11 @@ func (v *windowView) target() (pid int, window AppWindow, origin image.Point, er
 	if !ok {
 		return 0, AppWindow{}, image.Point{}, errWindowClosed
 	}
+	v.mu.Lock()
+	if !v.shown.content.Empty() && !v.shownPlace.Empty() {
+		rect = v.shownPlace // laid out for the phone: the window is there now
+	}
+	v.mu.Unlock()
 	pid, window, ok = v.viewer.AgentWindowAt(rect)
 	if !ok {
 		v.note("no browser window lies at %v on the agent display; the person's input there is dropped", rect)
@@ -1052,6 +1515,9 @@ func (v *windowView) Pointer(x, y int, buttons uint8) error {
 	if released&7 == 0 {
 		return nil
 	}
+	if abs(at.X-down.X) <= clickSlop && abs(at.Y-down.Y) <= clickSlop && v.tapInFront(down, released) {
+		return nil
+	}
 	button := 0
 	switch {
 	case released&4 != 0:
@@ -1098,9 +1564,114 @@ func (v *windowView) Pointer(x, y int, buttons uint8) error {
 	return nil
 }
 
+// tapInFront sends a tap to the window in front of the page where it lies
+// (tapTarget), and says whether it went there: the page gets it otherwise.
+func (v *windowView) tapInFront(down image.Point, released uint8) bool {
+	reach, ok := v.viewer.(frontReacher)
+	if !ok {
+		return false
+	}
+	v.mu.Lock()
+	place, leftOut, crop, scale := v.shownPlace, slices.Clone(v.leftOut), v.crop, v.scale
+	v.mu.Unlock()
+	if place.Empty() || scale <= 0 {
+		return false
+	}
+	pixel := crop.Min.Add(down)
+	p := v.bounds.Min.Add(image.Pt(int(float64(pixel.X)/scale), int(float64(pixel.Y)/scale)))
+	var others []image.Rectangle
+	if v.others != nil {
+		others = v.others()
+	}
+	w, route := reach.TapTarget(place, others, leftOut, p)
+	v.mu.Lock()
+	wasAtMac := v.atMac
+	v.atMac = route == tapAtTheMac
+	if route == tapPage {
+		v.front = nil
+	}
+	v.mu.Unlock()
+	if wasAtMac && route != tapAtTheMac && v.trouble != nil {
+		v.trouble("")
+	}
+	switch route {
+	case tapPage:
+		return false
+	case tapAtTheMac:
+		v.note("a tap landed on Touch ID's prompt (%s), which only the Mac answers", w.Name)
+		if v.trouble != nil {
+			v.trouble(touchIDNote)
+		}
+		return true
+	}
+	v.mu.Lock()
+	v.front = &w
+	v.mu.Unlock()
+	if what, pressed := reach.PressInFront(w, p); pressed {
+		log.Printf("screen: agent window view: a tap pressed %s in %s's window in front of the page", what, w.Name)
+		return true
+	}
+	button := 0
+	switch {
+	case released&4 != 0:
+		button = 2
+	case released&2 != 0:
+		button = 1
+	}
+	clicker, ok := v.inner.(appClicker)
+	if !ok {
+		return true
+	}
+	v.note("a tap at %v went to %s's window %d (%v, layer %d) in front of the page at %v", p, w.Name, w.ID, w.Bounds, w.Layer, place)
+	if err := clicker.ClickTo(w.PID, AppWindow{ID: w.ID, Bounds: w.Bounds}, pixel.X, pixel.Y, button, 1); err != nil {
+		v.note("a click did not reach the window in front of the page: %v", err)
+	}
+	return true
+}
+
+// keyInFront sends a key to the window in front of the page the last tap
+// went to (a popup's field), while it is there; once it is gone (a dialog
+// answered), keys go to the page again.
+func (v *windowView) keyInFront(keysym uint32, down bool) bool {
+	v.mu.Lock()
+	front := v.front
+	v.mu.Unlock()
+	if front == nil {
+		return false
+	}
+	reach, ok := v.viewer.(frontReacher)
+	keyer, canKey := v.inner.(appKeyer)
+	window := AppWindow{ID: front.ID, Bounds: front.Bounds}
+	gone := !ok || !canKey || down && !reach.OnScreen(front.ID)
+	if !gone && down {
+		if err := v.viewer.FocusWindow(front.PID, window); err != nil {
+			v.note("the window in front could not be made its app's key window: %v", err)
+			gone = true
+		}
+	}
+	if !gone {
+		if err := keyer.KeyTo(front.PID, keysym, down); err != nil {
+			v.note("a key did not reach the window in front: %v", err)
+			gone = true
+		}
+	}
+	if gone {
+		v.mu.Lock()
+		if v.front == front {
+			v.front = nil
+		}
+		v.mu.Unlock()
+		return false
+	}
+	return true
+}
+
 // Key sends the person's key to the window: it is made its app's key window
 // before each press, so a key never lands in another of the app's windows.
 func (v *windowView) Key(keysym uint32, down bool) error {
+	if v.keyInFront(keysym, down) {
+		return nil
+	}
 	if v.page != nil {
 		v.mu.Lock()
 		in, known := pageKey(keysym, down, &v.mods)

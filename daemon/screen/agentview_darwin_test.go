@@ -129,7 +129,7 @@ func TestPhoneViewOfAnAgentWindowLeavesOutAWindowOverIt(t *testing.T) {
 		t.Log("(the test process itself counts as an app)")
 	}
 	browser := func(pid int) bool { return pid == agentApp.Process.Pid }
-	ids := leaveOut(list, agent.Bounds, browser, func(pid int) bool { return pid != os.Getpid() && isApp(pid) })
+	ids := leaveOut(list, agent.Bounds, nil, browser, func(pid int) bool { return pid != os.Getpid() && isApp(pid) })
 	if !slices.Equal(ids, []uint32{over.ID}) {
 		t.Fatalf("left out %v, want the other app's window %d", ids, over.ID)
 	}

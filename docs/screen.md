@@ -390,16 +390,21 @@ The rules that keep you in charge:
   display, off your screen. Screen shows it at once under the agent's name,
   before your Mac's own screen (in the list of agents and in **⋯**, and back
   from **⋯**), the same way a Linux computer shows its agents' displays: a live
-  view of just that window, typing and clicks that reach that window only
+  view of just that window's page (without Chrome's tabs and toolbar, which a
+  tap could not reach), typing and clicks that reach that window only
   (never another of your Chrome windows, and without the pointer), **Take
   over**, **Give back** and Stop. Another app's window that lies over it on
   the agent display, or another agent's, is left out of the picture; what the
   browser opens over the page (a popup, a passkey dialog) and the Mac's own
-  sheets stay. The picture carries no cursor of the Mac's: your phone draws
-  the pointer where your tap lands, with its handle. Your taps reach the page
-  while you watch as well; **Take over** holds the agent off. The page keeps
-  the window's desktop size on a Mac (it is not laid out for the phone as on
-  Linux). A page it leaves open for you (a sign-in)
+  sheets stay, and a tap on one reaches it: a button in a file field's open
+  panel, Cancel in a passkey dialog, a popup's page. Touch ID asks for a
+  finger on the Mac itself; a tap on its prompt says so. The picture carries
+  no cursor of the Mac's: your phone draws the pointer where your tap lands,
+  with its handle. Your taps reach the page while you watch as well; **Take
+  over** holds the agent off and, on a phone, lays the window out for it as
+  on Linux: the page at your phone's width, shown alone with its site's name,
+  as tall as the agent display leaves room for. **Give back** puts the window
+  back as the agent left it. A page it leaves open for you (a sign-in)
   stays after its turn; its Work card in Brain's thread has a **Take over**
   button that opens Screen at that window with the agent held. It goes when its Worker
   closes, when you close it, or after an hour nobody used it, and you are told.
