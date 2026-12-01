@@ -38,6 +38,31 @@ var (
 	phoneLayoutCloseWait = 20 * time.Second
 )
 
+// displaysSettleWait is how long a failed helper's layout may take to undo before the screen is shown as it is anyway.
+var displaysSettleWait = 3 * time.Second
+
+// settleDisplays waits, at most wait, for the window server to show the displays it showed before the helper
+// started (want). A helper that dies part way leaves it undoing the layout for a moment (a macOS runner, 12-01:
+// the main display at 1920x1080 and the dead helper's display still there for about 0.1 s), and a capture started
+// in that moment keeps its size: the screen as it is came out stretched.
+func settleDisplays(want []displayInfo, wait time.Duration) {
+	if want == nil {
+		return
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		now, err := activeDisplays()
+		if err != nil || sameDisplays(now, want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			log.Printf("screen: the displays didn't settle in %v after the layout helper failed: %s", wait, describeDisplays())
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // phoneHello is the helper's one line of news.
 type phoneHello struct {
 	ID      uint32   `json:"id,omitempty"`
@@ -68,6 +93,8 @@ func newPhoneDisplay(w, h int) (*phoneDisplay, error) {
 	if err != nil {
 		return nil, err
 	}
+	// What the window server shows now, to wait for again should the helper fail part way.
+	before, _ := activeDisplays()
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%dx%d", phoneLayoutEnv, w, h))
 	cmd.Stderr = os.Stderr
@@ -105,17 +132,20 @@ func newPhoneDisplay(w, h int) (*phoneDisplay, error) {
 			stdin.Close()
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
+			settleDisplays(before, displaysSettleWait)
 			return nil, fmt.Errorf("the layout helper ended without a layout: %w", a.err)
 		}
 		hello = a.hello
 	case <-time.After(phoneLayoutStartWait):
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		settleDisplays(before, displaysSettleWait)
 		return nil, errors.New("the layout helper took too long")
 	}
 	if hello.Error != "" {
 		stdin.Close()
 		_ = cmd.Wait()
+		settleDisplays(before, displaysSettleWait)
 		if hello.Asleep {
 			return nil, ErrShapeDisplayAsleep
 		}
