@@ -182,12 +182,30 @@ func TestAgentDisplayPutsBackAWindowThatIsNotAnAgents(t *testing.T) {
 	b.SetAgentWindowPlaces(nil)
 	guardBrowser = oldBrowser
 
-	// The display going: a window on it is put back first, at its size.
+	// The display going: a window on it is put back first, at its size. (A window moved off a display by
+	// Accessibility still belongs to it for the window server, which places it again when the display goes, runner
+	// 12-01. Whether raising it after the move, a public call, makes it the main display's: logged, raised is a second
+	// window put back the same way.)
 	agentDisplayGuardOff.Store(true)
 	last := openColorWindow(t, bin, place, 0, 0, 0)
 	lw, _ := colorWindowOf(t, last.Process.Pid)
+	raisedApp := openColorWindow(t, bin, place.Add(image.Pt(300, 300)), 0, 0, 0)
+	rw, _ := colorWindowOf(t, raisedApp.Process.Pid)
+	raisedAt := strayHome(rw.Bounds, bounds, home.Bounds)
+	if err := moveNumberedWindow(raisedApp.Process.Pid, rw.ID, raisedAt); err != nil {
+		t.Fatalf("moving the second window: %v", err)
+	}
+	if err := withNumberedWindow(raisedApp.Process.Pid, rw.ID, raiseWindow); err != nil {
+		t.Logf("raising the second window: %v", err)
+	}
+	time.Sleep(500 * time.Millisecond)
 	agentDisplayGuardOff.Store(false)
 	b.ReleaseAgentDisplay("guard-test")
+	defer func() {
+		time.Sleep(time.Second)
+		r, _ := windowNow(t, rw.ID)
+		t.Logf("moved and raised before the display went: at %v, put at %v (stayed: %t)", r, raisedAt, r.Min == raisedAt)
+	}()
 	r, took, back = waitWindow(t, lw.ID, 3*time.Second, mostlyOn(home.Bounds))
 	if !back {
 		t.Fatalf("after the display went the window is at %v", r)
@@ -195,7 +213,9 @@ func TestAgentDisplayPutsBackAWindowThatIsNotAnAgents(t *testing.T) {
 	if r.Size() != lw.Bounds.Size() {
 		t.Fatalf("after the display went the window is %v, it was %v", r.Size(), lw.Bounds.Size())
 	}
-	t.Logf("the display went: its window came back at %v in %v, size kept", r, took.Round(time.Millisecond))
+	time.Sleep(time.Second)
+	r, _ = windowNow(t, lw.ID)
+	t.Logf("the display went: its window is at %v, size kept (moved by the guard to %v first: stayed %t)", r, strayHome(lw.Bounds, bounds, home.Bounds), r.Min == strayHome(lw.Bounds, bounds, home.Bounds))
 }
 
 // The window server takes a made display's identity for a monitor's. Two displays of one identity: the second is
@@ -337,6 +357,12 @@ func TestAgentDisplayStaysOutOfThePhoneLayout(t *testing.T) {
 	t.Logf("before: %s; agent display %d at %v (vendor %#x model %#x, taken for the agent display: %t)", before, agentID, bounds, pdLib.vendor(agentID), pdLib.model(agentID), taken)
 	logBars("before")
 
+	// Where the person's window is now, with the agent display there, is where it must come back to. (Making the
+	// agent display can itself move a window on the main display, runner 12-01: logged.)
+	opened := pw.Bounds
+	pw.Bounds, _ = windowNow(t, pw.ID)
+	t.Logf("the person's window opened at %v, is at %v with the agent display there", opened, pw.Bounds)
+
 	display, err := newPhoneDisplay(portraitW, portraitH)
 	if err != nil {
 		t.Fatalf("a phone layout with the agent display there: %v", err)
@@ -366,17 +392,31 @@ func TestAgentDisplayStaysOutOfThePhoneLayout(t *testing.T) {
 	display.Close()
 	waitLayout(t, before, "after the layout")
 	logBars("after")
-	// On the person's screen at its size. Where: the window server may put it in the middle of the main display some
-	// time after the layout put it back (runner 12-01, with the agent display there), which is logged, not failed.
-	r, _, ok := waitWindow(t, pw.ID, 5*time.Second, func(r image.Rectangle) bool { return r == pw.Bounds })
-	if !mostlyOn(home.Bounds)(r) || r.Size() != pw.Bounds.Size() {
+	// Where it was, and still there a while after.
+	if r, _, ok := waitWindow(t, pw.ID, 5*time.Second, func(r image.Rectangle) bool { return r == pw.Bounds }); !ok {
 		t.Fatalf("the person's window is at %v after the layout, was %v", r, pw.Bounds)
 	}
-	t.Logf("after: the person's window at %v (was %v, where it was: %t)", r, pw.Bounds, ok)
+	time.Sleep(3 * time.Second)
+	if r, _ := windowNow(t, pw.ID); r != pw.Bounds {
+		t.Fatalf("the person's window is at %v 3s after the layout, was %v", r, pw.Bounds)
+	}
 	after, _ := listedDisplay(agentID)
 	ar, _ = windowNow(t, aw.ID)
 	t.Logf("after: the agent display at %v (was %v), the parked app's window at %v (was %v)", after, bounds, ar, aw.Bounds)
 	if !mostlyOn(after)(ar) {
 		t.Fatalf("the parked app's window is at %v after the layout, off the agent display %v", ar, after)
 	}
+}
+
+// raiseWindow is Accessibility's AXRaise of a window.
+func raiseWindow(window uintptr) error {
+	raise := axLib.createString(0, "AXRaise", cfStringEncodingUTF8)
+	if raise == 0 {
+		return errorString("couldn't make AXRaise")
+	}
+	defer axLib.release(raise)
+	if code := appsLib.performAction(window, raise); code != 0 {
+		return errorString("AXRaise refused")
+	}
+	return nil
 }

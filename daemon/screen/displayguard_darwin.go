@@ -178,6 +178,22 @@ func (d *agentDisplay) homeLocked() (image.Rectangle, bool) {
 // moveNumberedWindow moves the app's window with that number (the window
 // server's) to at, through Accessibility, at its size.
 func moveNumberedWindow(pid int, number uint32, at image.Point) error {
+	return withNumberedWindow(pid, number, func(window uintptr) error {
+		p := cgPoint{float64(at.X), float64(at.Y)}
+		value := vdLib.valueCreate(axValueCGPoint, unsafe.Pointer(&p))
+		if value == 0 {
+			return errors.New("couldn't make a position")
+		}
+		defer axLib.release(value)
+		if code := appsLib.setAttribute(window, axLib.attrs["AXPosition"], value); code != 0 {
+			return fmt.Errorf("the app refused the move (accessibility error %d)", code)
+		}
+		return nil
+	})
+}
+
+// withNumberedWindow runs fn on the app's window with that number.
+func withNumberedWindow(pid int, number uint32, fn func(window uintptr) error) error {
 	if !loadOwnWindow() {
 		return errors.New("window numbers are unavailable")
 	}
@@ -202,16 +218,7 @@ func moveNumberedWindow(pid int, number uint32, at image.Point) error {
 			if ownWindowLib.getWindow(window, &id) != 0 || id != number {
 				continue
 			}
-			p := cgPoint{float64(at.X), float64(at.Y)}
-			value := vdLib.valueCreate(axValueCGPoint, unsafe.Pointer(&p))
-			if value == 0 {
-				err = errors.New("couldn't make a position")
-				return
-			}
-			defer axLib.release(value)
-			if code := appsLib.setAttribute(window, axLib.attrs["AXPosition"], value); code != 0 {
-				err = fmt.Errorf("the app refused the move (accessibility error %d)", code)
-			}
+			err = fn(window)
 			return
 		}
 		err = errors.New("the app doesn't list that window")

@@ -360,10 +360,29 @@ app.run()
 // the window, not its sheet, so only the window is fitted and put back and the sheet goes where it goes. (On a
 // MacBook, 12-01, Chrome's Save panel came back 58 points narrower: the panel cut itself to the 822-point phone
 // desktop, which Mewla never fitted, and did not grow back; this sheet, of an AppKit app, keeps its size.)
-func TestPhoneViewPutsBackAWindowWithASheetAsItWas(t *testing.T) {
+func TestPhoneViewPutsBackAWindowWithASheetAsItWas(t *testing.T) { putsBackAWindowWithASheet(t, false) }
+
+// The same with the agent display there, which the layout leaves out: the windows come back exactly as without it.
+func TestPhoneViewPutsBackAWindowWithASheetAsItWasWithTheAgentDisplay(t *testing.T) {
+	putsBackAWindowWithASheet(t, true)
+}
+
+func putsBackAWindowWithASheet(t *testing.T, agentDisplay bool) {
 	phoneViewGate(t)
 	if !axTrusted() || !loadApps() || !loadAX() {
 		t.Skip("windows are put back by Accessibility, and this process has none")
+	}
+	if agentDisplay {
+		b, ok := newBackend().(*macBackend)
+		if !ok || !b.AgentDisplayAvailable() {
+			t.Skip("no agent display on this Mac")
+		}
+		bounds, err := b.HoldAgentDisplay("sheet-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer b.ReleaseAgentDisplay("sheet-test")
+		t.Logf("the agent display at %v", bounds)
 	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "sheet.swift")
@@ -436,7 +455,15 @@ func TestPhoneViewPutsBackAWindowWithASheetAsItWas(t *testing.T) {
 			}
 		}
 		if moved == "" {
-			t.Logf("after: %d windows where they were", len(frames))
+			// And still there a while after: the window server can move a window again once the layout is undone.
+			const still = 3 * time.Second
+			time.Sleep(still)
+			for id, is := range windowFrames(t) {
+				if was, ok := frames[id]; ok && was != is {
+					t.Fatalf("%v after the windows were back: window %d %s (was %s)", still, id, is, was)
+				}
+			}
+			t.Logf("after: %d windows where they were, and still %v later", len(frames), still)
 			return
 		}
 		if time.Now().After(deadline) {
