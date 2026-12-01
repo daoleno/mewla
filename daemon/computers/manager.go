@@ -61,6 +61,8 @@ type Manager struct {
 	runCtx   context.Context
 	// handlers serve calls from the other computers, by method (rpc.go).
 	handlers map[string]CallHandler
+	// approvals connect held approvals to their Workers' owners.
+	approvals ApprovalHooks
 	// sess runs Workers across computers (sessions.go); nil until Bind.
 	sess *sessions
 	// snapshots is the last turn each lent Session's owner reported, for the

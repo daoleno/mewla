@@ -224,6 +224,15 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		}
 		return a.agentEvents.Handle(context.Background(), *req.AgentEvent)
 	case "worker_approvals":
+		if a.computers != nil {
+			var held []control.Approval
+			if remote, err := a.computers.ApprovalsRemote(strings.TrimSpace(req.WorkerID), &held); remote {
+				if err != nil {
+					return control.ErrorResponse("computer_unreachable", err.Error())
+				}
+				return control.Response{OK: true, Approvals: held}
+			}
+		}
 		if a.agentEvents == nil {
 			return control.ErrorResponse("agent_events_unavailable", "Agent events are not running.")
 		}
@@ -231,6 +240,16 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 	case "worker_approve":
 		if refused := a.refuseLentWorker(req); refused != nil {
 			return *refused
+		}
+		if a.computers != nil {
+			// A Worker of this computer elsewhere: its held action is
+			// answered there, as this computer's Brain decided.
+			if remote, err := a.computers.DecideRemote(strings.TrimSpace(req.WorkerID), strings.TrimSpace(req.ApprovalID), strings.TrimSpace(req.OptionID), req.ApprovalBasis); remote {
+				if err != nil {
+					return control.ErrorResponse("approval_failed", err.Error())
+				}
+				return control.Response{OK: true}
+			}
 		}
 		if a.agentEvents == nil {
 			return control.ErrorResponse("agent_events_unavailable", "Agent events are not running.")

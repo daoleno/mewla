@@ -969,6 +969,25 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// the Brain that started it.
 	computerManager.Bind(w, brainService, controlHandler.spawnForComputer)
 	w.SetTurnLedger(computerManager.LedgerRouter(brainService))
+	// A held approval of a Worker another computer started here is that
+	// computer's Brain's to decide; this computer's Brain is never told.
+	tellHere := agentEvents.gate.tellBrain
+	if tellHere != nil {
+		agentEvents.gate.tellBrain = func(workerID, summary string, details map[string]any) error {
+			if lent, err := computerManager.TellOwner(workerID, summary, details); lent {
+				return err
+			}
+			return tellHere(workerID, summary, details)
+		}
+	}
+	computerManager.SetApprovalHooks(computers.ApprovalHooks{
+		Tell: tellHere,
+		Decide: func(session, approvalID, optionID, basis string) error {
+			resp := agentEvents.decide(session, approvalID, optionID, answeredByOperator, basis)
+			return controlResponseError(resp)
+		},
+		List: func(session string) any { return agentEvents.approvals(session, false) },
+	})
 	outsideAgents, err := outsideagents.New(authManager.StorageDir())
 	if err != nil {
 		return fmt.Errorf("initialize outside agents: %w", err)

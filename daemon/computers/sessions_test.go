@@ -377,3 +377,85 @@ func TestOneNameForTwoComputersReachesNeither(t *testing.T) {
 		t.Fatalf("run on a shared name with one offline = %v", err)
 	}
 }
+
+// A held approval of a Worker linux started on the Mac goes to linux's Brain
+// and is answered from there; the Mac's own Brain is not told, and another
+// computer cannot answer it.
+func TestAHeldApprovalGoesToTheWorkersOwner(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "linux")
+	mac := newComputer(t, ctx, "mac")
+	other := newComputer(t, ctx, "other")
+	var started []string
+	bind(linux, &started)
+	bind(mac, &started)
+	bind(other, &started)
+	type told struct {
+		worker, summary string
+		details         map[string]any
+	}
+	tells := make(chan told, 4)
+	decided := make(chan string, 4)
+	for _, c := range []*computer{linux, mac, other} {
+		name := c.name
+		c.manager.SetApprovalHooks(computers.ApprovalHooks{
+			Tell: func(worker, summary string, details map[string]any) error {
+				tells <- told{name + ":" + worker, summary, details}
+				return nil
+			},
+			Decide: func(session, approvalID, optionID, basis string) error {
+				decided <- name + ":" + session + ":" + approvalID + ":" + optionID
+				return nil
+			},
+			List: func(session string) any { return []map[string]string{{"id": "a1", "worker_id": session}} },
+		})
+	}
+	p := pairPhone(t, linux, mac, other)
+	connectWithPhone(t, p, linux, mac)
+	sayYes(t, p, linux, mac)
+	connectWithPhone(t, p, other, mac)
+	sayYes(t, p, other, mac)
+	eventually(t, "channels up", func() bool { return linux.peer("mac").Online && other.peer("mac").Online })
+	spawned, err := linux.manager.Spawn(ctx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lent, err := mac.manager.TellOwner(lentSession, "Waiting on a permission prompt: Bash rm", map[string]any{"worker_id": lentSession, "approval_id": "a1"})
+	if !lent || err != nil {
+		t.Fatalf("tell owner = %v, %v", lent, err)
+	}
+	select {
+	case got := <-tells:
+		if got.worker != "linux:"+spawned.ID || got.details["worker_id"] != spawned.ID || got.details["approval_id"] != "a1" {
+			t.Fatalf("told %+v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("linux's Brain was not told")
+	}
+	if local, _ := linux.manager.TellOwner("mh-own", "x", nil); local {
+		t.Fatal("a Session of linux's own was taken for a lent one")
+	}
+	remote, err := linux.manager.DecideRemote(spawned.ID, "a1", "allow", "the brief allows it")
+	if !remote || err != nil {
+		t.Fatalf("decide = %v, %v", remote, err)
+	}
+	if got := <-decided; got != "mac:"+lentSession+":a1:allow" {
+		t.Fatalf("decided %q", got)
+	}
+	var held []map[string]string
+	if remote, err := linux.manager.ApprovalsRemote(spawned.ID, &held); !remote || err != nil || len(held) != 1 || held[0]["worker_id"] != spawned.ID {
+		t.Fatalf("approvals = %v, %v, %v", held, remote, err)
+	}
+	if err := other.manager.CallComputer(ctx, "mac", "worker.decide", map[string]string{"id": spawned.ID, "approval_id": "a1", "option_id": "allow"}, nil); err == nil {
+		t.Fatal("another computer answered linux's Worker's approval")
+	}
+	select {
+	case got := <-tells:
+		t.Fatalf("someone else was told: %+v", got)
+	case got := <-decided:
+		t.Fatalf("someone else decided: %q", got)
+	default:
+	}
+}
