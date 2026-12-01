@@ -51,3 +51,20 @@ func ReplaceFile(source, target string) error {
 	}
 	return nil
 }
+
+// OpenShared opens a file for reading while letting another process remove
+// or replace it meanwhile, as on Unix. os.Open opens without delete sharing,
+// so a removal that meets such a reader fails with a sharing violation.
+func OpenShared(path string) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	handle, err := windows.CreateFile(name, windows.GENERIC_READ,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(handle), path), nil
+}

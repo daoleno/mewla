@@ -2,6 +2,8 @@ package control
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"time"
@@ -38,14 +40,33 @@ func MarkRestarting(socketPath string, pid int, until time.Time) error {
 	return atomicfile.Write(socketPath+restartMarkerSuffix, raw, 0o600)
 }
 
-// ClearRestarting removes the marker: the daemon is listening again.
-func ClearRestarting(socketPath string) {
-	_ = os.Remove(socketPath + restartMarkerSuffix)
+// ClearRestarting removes the marker: the daemon is listening again. A marker
+// left behind makes every command wait out the restart's whole allowance
+// (minutes) if this daemon later stops, instead of saying at once that Mewla
+// is not running. Commands read it with delete sharing (restartPending); one
+// from an older Mewla may still hold it for a moment while it reads, so a
+// removal refused that way is tried again briefly.
+func ClearRestarting(socketPath string) error {
+	path := socketPath + restartMarkerSuffix
+	deadline := time.Now().Add(clearRestartingFor)
+	for {
+		err := os.Remove(path)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("clear the restart marker: %w", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
+
+// clearRestartingFor bounds how long a removal waits for a reader to let go.
+const clearRestartingFor = 2 * time.Second
 
 // restartPending is the deadline of a restart in progress for socketPath.
 func restartPending(socketPath string, now time.Time) (time.Time, bool) {
-	raw, err := os.ReadFile(socketPath + restartMarkerSuffix)
+	raw, err := platform.ReadFileShared(socketPath + restartMarkerSuffix)
 	if err != nil {
 		return time.Time{}, false
 	}
