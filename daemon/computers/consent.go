@@ -1,12 +1,17 @@
 package computers
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
 	"os"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/auth"
 )
 
 // Two paired computers work as one only once the person said yes to that
@@ -22,6 +27,10 @@ import (
 type allowRecord struct {
 	At time.Time `json:"at"`
 	By string    `json:"by"`
+	// Pairing is the pairing the yes was said for (pairingOfLocked). A pair
+	// removed on either side and paired again is a new pairing: it waits for
+	// a new yes (re-review N1).
+	Pairing string `json:"pairing,omitempty"`
 }
 
 // gatedMethods are what a computer serves only to one the person allowed.
@@ -48,8 +57,54 @@ func (m *Manager) allowedLocked(daemonID string) bool {
 	if daemonID == "" {
 		return false
 	}
-	_, ok := m.state.Allowed[daemonID]
-	return ok
+	record, ok := m.state.Allowed[daemonID]
+	return ok && record.Pairing != "" && record.Pairing == m.pairingOfLocked(daemonID)
+}
+
+// pairingOfLocked names this computer's present pairing with one computer:
+// the entry it dials (its own device there and when it was added) and that
+// computer's key here. Removing either, or pairing again (a new device key on
+// the side that made the invite, a new entry on the side that added it),
+// changes it.
+func (m *Manager) pairingOfLocked(daemonID string) string {
+	var marks []string
+	for _, peer := range m.state.Peers {
+		if peer.DaemonID == daemonID {
+			marks = append(marks, "out:"+peer.DeviceID+":"+peer.AddedAt.UTC().Format(time.RFC3339Nano))
+		}
+	}
+	if m.opts.Auth != nil {
+		for _, info := range m.opts.Auth.ListDevices() {
+			if info.Kind != auth.DeviceKindComputer || info.DaemonID != daemonID {
+				continue
+			}
+			if device, ok := m.opts.Auth.Device(info.ID); ok {
+				marks = append(marks, "in:"+device.ID+":"+device.PublicKeyHex)
+			}
+		}
+	}
+	if len(marks) == 0 {
+		return ""
+	}
+	sort.Strings(marks)
+	sum := sha256.Sum256([]byte(strings.Join(marks, "\n")))
+	return hex.EncodeToString(sum[:16])
+}
+
+// dropYesLocked forgets the person's yes for every computer whose id starts
+// with prefix (a full id, or the 16 hex a computer's device id carries): a
+// removed, forgotten or revoked computer is asked again if it comes back.
+func (m *Manager) dropYesLocked(prefix string) {
+	prefix = strings.ToLower(strings.TrimSpace(prefix))
+	if len(prefix) < 16 {
+		return
+	}
+	for id := range m.state.Allowed {
+		if strings.HasPrefix(id, prefix) {
+			delete(m.state.Allowed, id)
+			log.Printf("computers: the yes for %s ends with its pairing", shortID(id))
+		}
+	}
 }
 
 // notAllowed is what a computer the person has not said yes to hears.
@@ -89,7 +144,11 @@ func (m *Manager) allow(req Request) (Result, error) {
 		delete(m.state.Allowed, view.DaemonID)
 		log.Printf("computers: %s no longer works with %s (%s), asked by %s", m.name(), view.Name, shortID(view.DaemonID), askerOf(req))
 	} else {
-		m.state.Allowed[view.DaemonID] = allowRecord{At: time.Now().UTC(), By: askerOf(req)}
+		pairing := m.pairingOfLocked(view.DaemonID)
+		if pairing == "" {
+			return Result{}, fmt.Errorf("%s is not paired with %s", view.Name, m.name())
+		}
+		m.state.Allowed[view.DaemonID] = allowRecord{At: time.Now().UTC(), By: askerOf(req), Pairing: pairing}
 		log.Printf("computers: the person said yes: %s works with %s (%s), asked by %s", m.name(), view.Name, shortID(view.DaemonID), askerOf(req))
 	}
 	m.saveLocked()

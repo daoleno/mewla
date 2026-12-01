@@ -592,6 +592,7 @@ func (m *Manager) forgetInbound(deviceID string) {
 	// Its Workers here stop being its own, also when it paired again with a
 	// new key: whatever holds the new key starts afresh (review fix 1).
 	m.releaseLentLocked(key)
+	m.dropYesLocked(strings.TrimPrefix(deviceID, "computer-"))
 	if !m.knownKeyLocked(key) {
 		delete(m.lastSeen, key)
 		delete(m.state.Seen, key)
@@ -993,6 +994,7 @@ func (m *Manager) removeOutboundLocked(key string) {
 	}
 	m.state.Peers = kept
 	m.releaseLentLocked(key)
+	m.dropYesLocked(strings.TrimPrefix(key, "out:"))
 	m.saveLocked()
 }
 
