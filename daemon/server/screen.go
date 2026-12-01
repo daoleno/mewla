@@ -349,6 +349,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		ICEServers:       iceServers,
 		ViewerICEServers: viewerICE,
 		RelayFrom:        relayFrom,
+		NoRelay:          s.relayRoute.forget,
 		RelayMaxKbps:     relayMaxKbps,
 	})
 	close(castReady)

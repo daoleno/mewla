@@ -80,6 +80,10 @@ type Config struct {
 	// does not gather on it: a proxy's TUN). nil (not probed yet): every
 	// address ICE gathers on binds one.
 	RelayFrom net.IP
+	// NoRelay hears that gathering ended without a relay candidate though
+	// ICEServers has a TURN server (the server's choice of transport to the
+	// relay was wrong: it asks again).
+	NoRelay func()
 	// RelayMaxKbps is the most the relay's TURN carries for one allocation
 	// (0: no cap): while the picture goes through it, the video stays under.
 	RelayMaxKbps int
@@ -456,9 +460,17 @@ func (s *Session) setup() error {
 			s.cancel(errors.New("closed"))
 		}
 	})
+	relayed := false
 	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
 		if c == nil {
+			// Gathering done: no relay candidate through a TURN server given is the server's to hear.
+			if !relayed && s.cfg.NoRelay != nil && hasTURN(s.cfg.ICEServers) {
+				s.cfg.NoRelay()
+			}
 			return
+		}
+		if c.Typ == webrtc.ICECandidateTypeRelay {
+			relayed = true
 		}
 		init := c.ToJSON()
 		s.trace.candidate(true, candidateKind(c.Typ.String(), c.Address))
@@ -605,6 +617,18 @@ func (s *Session) readRTCP(sender *webrtc.RTPSender) {
 	}
 }
 
+// hasTURN is whether servers has a TURN server.
+func hasTURN(servers []webrtc.ICEServer) bool {
+	for _, server := range servers {
+		for _, u := range server.URLs {
+			if strings.HasPrefix(u, "turn:") || strings.HasPrefix(u, "turns:") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // turnPasswords gives the TURN servers' passwords by username.
 func turnPasswords(servers []webrtc.ICEServer) func(string) (string, bool) {
 	passwords := map[string]string{}
@@ -619,17 +643,18 @@ func turnPasswords(servers []webrtc.ICEServer) func(string) (string, bool) {
 	}
 }
 
-// relayBindAddress is the local address the UDP socket to the relay binds
-// to: the one the relay probe left from when ICE gathers on it, else (a
-// proxy's TUN address, which takes what any address sends) a private IPv4
-// address of a gathered interface, else any IPv4 one but a carrier-grade NAT
-// one (a tailnet's). nil: none, every address binds one.
-func relayBindAddress(from net.IP) net.IP {
+// RelayBindAddresses are the addresses a view's UDP socket to the relay can
+// bind to, best first: the IPv4 addresses of the interfaces ICE gathers on
+// (not a proxy's TUN, which ICE leaves out), private ones first, no
+// link-local or carrier-grade NAT one (a tailnet's). The server's relay probe
+// asks the relay over UDP from these, as ICE will: a proxy's TUN can take what
+// an unbound socket sends and drop what one bound here sends (mihomo, 12-01).
+func RelayBindAddresses() []net.IP {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil
 	}
-	var private, other net.IP
+	var private, other []net.IP
 	for _, iface := range ifaces {
 		if skippedInterface(iface.Name) || iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
@@ -640,27 +665,28 @@ func relayBindAddress(from net.IP) net.IP {
 			if !ok || proxyTUN(n.IP) {
 				continue
 			}
-			if from != nil && n.IP.Equal(from) {
-				return from
-			}
 			v4 := n.IP.To4()
 			switch {
 			case v4 == nil || v4.IsLinkLocalUnicast() || cgnat.Contains(v4):
 			case v4.IsPrivate():
-				if private == nil {
-					private = v4
-				}
+				private = append(private, v4)
 			default:
-				if other == nil {
-					other = v4
-				}
+				other = append(other, v4)
 			}
 		}
 	}
-	if private != nil {
-		return private
+	return append(private, other...)
+}
+
+// relayBindAddress is from when ICE gathers on it (the probe's answer), else
+// nil: every address binds a socket to the relay.
+func relayBindAddress(from net.IP) net.IP {
+	for _, ip := range RelayBindAddresses() {
+		if ip.Equal(from) {
+			return ip
+		}
 	}
-	return other
+	return nil
 }
 
 var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}

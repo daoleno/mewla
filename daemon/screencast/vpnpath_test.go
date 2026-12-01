@@ -33,6 +33,8 @@ type homeWithVPN struct {
 	// waitPermissions: the computer's TURN client waits for each permission
 	// (as before turnpermit.go).
 	waitPermissions bool
+	// noRelay hears a view gather no relay candidate, when set.
+	noRelay func()
 }
 
 // relayRefusesPrivate has the relay's TURN refuse permissions for private
@@ -248,6 +250,7 @@ func startVPNView(ctx context.Context, t *testing.T, h *homeWithVPN) *vpnView {
 		Stats:           h.stats,
 		net:             h.computer,
 		waitPermissions: h.waitPermissions,
+		NoRelay:         h.noRelay,
 	}
 	session, err := Start(ctx, cfg)
 	if err != nil {
@@ -457,5 +460,36 @@ func TestICEDoesNotWaitOnTheRelaysPermissions(t *testing.T) {
 	}
 	if !strings.Contains(trace, "relay/udp>srflx/public:succeeded") {
 		t.Errorf("no relay pair succeeded: the relay did not carry what followed its permission: %s", trace)
+	}
+}
+
+// A TURN server the computer cannot reach: the view goes on without a relay
+// candidate, and the server hears so (it then gathers through every transport).
+func TestNoRelayCandidateIsTold(t *testing.T) {
+	if _, _, err := findEncoder(); err != nil {
+		t.Skip(err)
+	}
+	for _, reachable := range []bool{false, true} {
+		h := newHomeWithVPN(t, 20*time.Millisecond)
+		h.lanOpen()
+		if !reachable {
+			h.turnURL = "turn:1.2.3.4:9?transport=udp" // nothing there
+		}
+		told := make(chan struct{}, 1)
+		h.noRelay = func() { told <- struct{}{} }
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		v := startVPNView(ctx, t, h)
+		select {
+		case <-told:
+			if reachable {
+				t.Errorf("told of no relay candidate though the relay was there: %s", v.session.Trace())
+			}
+		case <-time.After(10 * time.Second):
+			if !reachable {
+				t.Errorf("not told of a view without a relay candidate: %s", v.session.Trace())
+			}
+		}
+		v.session.Close()
+		cancel()
 	}
 }

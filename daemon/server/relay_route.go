@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/screencast"
 	"github.com/pion/stun/v4"
 	"github.com/pion/webrtc/v4"
 )
@@ -45,6 +46,9 @@ type relayRoute struct {
 	pick    string // the TURN URL to gather through; "" none answered
 	from    net.IP // the local address its UDP leaves from
 	probing bool
+	// distrusted is the addresses a view gathered no relay candidate on
+	// through the transport found (forget): every transport there.
+	distrusted string
 	// probe asks the relay over one TURN URL and gives the local address it
 	// left from (probeRelay; tests replace it). addresses gives the
 	// computer's addresses (localNetwork).
@@ -59,11 +63,24 @@ func (r *relayRoute) choose(urls []string) ([]string, net.IP) {
 	network := r.network0()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.distrusted != "" && r.distrusted == network {
+		return urls, nil
+	}
 	if r.urls == strings.Join(urls, " ") && r.network == network && time.Since(r.at) < relayRouteFresh && r.pick != "" {
 		return []string{r.pick}, r.from
 	}
 	r.start(urls, network)
 	return urls, nil
+}
+
+// forget drops the transport found: a view through it gathered no relay
+// candidate. Views gather through every transport until the computer's
+// addresses change.
+func (r *relayRoute) forget() {
+	network := r.network0()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pick, r.from, r.distrusted = "", nil, network
 }
 
 // warm probes when what is known is not for these URLs and addresses.
@@ -95,7 +112,9 @@ func (r *relayRoute) start(urls []string, network string) {
 	r.probing = true
 	probe := r.probe
 	if probe == nil {
-		probe = probeRelay
+		probe = func(ctx context.Context, u string) (net.IP, error) {
+			return probeRelay(ctx, u, screencast.RelayBindAddresses())
+		}
 	}
 	go func() {
 		type answer struct {
@@ -195,7 +214,10 @@ func localNetwork() string {
 
 // probeRelay sends a STUN Binding to a TURN URL's server over its transport
 // and waits for the answer; it gives the local address the request left from.
-func probeRelay(ctx context.Context, turnURL string) (net.IP, error) {
+// Over UDP it asks from each of from (ICE binds its socket to the relay to one
+// of the computer's addresses) and gives the first that is answered; with
+// none, from an unbound socket. Over TCP and TLS it dials unbound, as ICE does.
+func probeRelay(ctx context.Context, turnURL string, from []net.IP) (net.IP, error) {
 	scheme, rest, ok := strings.Cut(turnURL, ":")
 	if !ok || (scheme != "turn" && scheme != "turns") {
 		return nil, errors.New("not a TURN URL")
@@ -228,6 +250,8 @@ func probeRelay(ctx context.Context, turnURL string) (net.IP, error) {
 	var dialer net.Dialer
 	var conn net.Conn
 	switch {
+	case transport == "udp" && scheme == "turn" && len(from) > 0:
+		return probeUDPFrom(ctx, address, from)
 	case transport == "udp" && scheme == "turn":
 		conn, err = dialer.DialContext(ctx, "udp4", address)
 	case transport == "tcp" && scheme == "turn":
@@ -242,35 +266,12 @@ func probeRelay(ctx context.Context, turnURL string) (net.IP, error) {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(deadline)
-	from := localIP(conn.LocalAddr())
+	local := localIP(conn.LocalAddr())
 	if transport == "udp" {
-		// Sent again each half second, as a lost datagram is.
-		stop := make(chan struct{})
-		defer close(stop)
-		go func() {
-			for {
-				if _, err := conn.Write(request.Raw); err != nil {
-					return
-				}
-				select {
-				case <-stop:
-					return
-				case <-ctx.Done():
-					return
-				case <-time.After(500 * time.Millisecond):
-				}
-			}
-		}()
-		buf := make([]byte, 1500)
-		for {
-			n, err := conn.Read(buf)
-			if err != nil {
-				return nil, err
-			}
-			if bindingAnswer(buf[:n], request) {
-				return from, nil
-			}
+		if err := udpBinding(ctx, conn); err != nil {
+			return nil, err
 		}
+		return local, nil
 	}
 	if _, err := conn.Write(request.Raw); err != nil {
 		return nil, err
@@ -287,7 +288,72 @@ func probeRelay(ctx context.Context, turnURL string) (net.IP, error) {
 	if !bindingAnswer(append(header, body...), request) {
 		return nil, errors.New("not the relay's answer")
 	}
-	return from, nil
+	return local, nil
+}
+
+// probeUDPFrom asks the relay over UDP from each local address at once, and
+// gives the first answered.
+func probeUDPFrom(ctx context.Context, address string, from []net.IP) (net.IP, error) {
+	answered := make(chan net.IP, len(from))
+	for _, ip := range from {
+		go func() {
+			dialer := net.Dialer{LocalAddr: &net.UDPAddr{IP: ip}}
+			conn, err := dialer.DialContext(ctx, "udp4", address)
+			if err != nil {
+				answered <- nil
+				return
+			}
+			defer conn.Close()
+			deadline, _ := ctx.Deadline()
+			_ = conn.SetDeadline(deadline)
+			if udpBinding(ctx, conn) == nil {
+				answered <- ip
+				return
+			}
+			answered <- nil
+		}()
+	}
+	for range from {
+		if ip := <-answered; ip != nil {
+			return ip, nil
+		}
+	}
+	return nil, errors.New("the relay answered no local address over UDP")
+}
+
+// udpBinding sends a STUN Binding on conn, again each half second, until the
+// relay answers it.
+func udpBinding(ctx context.Context, conn net.Conn) error {
+	request, err := stun.Build(stun.TransactionID, stun.BindingRequest, stun.Fingerprint)
+	if err != nil {
+		return err
+	}
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			if _, err := conn.Write(request.Raw); err != nil {
+				return
+			}
+			select {
+			case <-stop:
+				return
+			case <-ctx.Done():
+				return
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+	}()
+	buf := make([]byte, 1500)
+	for {
+		n, err := conn.Read(buf)
+		if err != nil {
+			return err
+		}
+		if bindingAnswer(buf[:n], request) {
+			return nil
+		}
+	}
 }
 
 func bindingAnswer(b []byte, request *stun.Message) bool {

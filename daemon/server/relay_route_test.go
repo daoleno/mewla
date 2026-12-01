@@ -80,7 +80,7 @@ func TestProbeRelayNeedsTheRelaysAnswer(t *testing.T) {
 	udpURL, tcpURL, deafURL := fakeRelay(t, true, true)
 	for _, u := range []string{udpURL, tcpURL} {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		from, err := probeRelay(ctx, u)
+		from, err := probeRelay(ctx, u, nil)
 		cancel()
 		if err != nil || !from.IsLoopback() {
 			t.Errorf("%s: from %v, %v; want the relay's answer from a loopback address", u, from, err)
@@ -88,7 +88,7 @@ func TestProbeRelayNeedsTheRelaysAnswer(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	if _, err := probeRelay(ctx, deafURL); err == nil {
+	if _, err := probeRelay(ctx, deafURL, nil); err == nil {
 		t.Error("a TCP port that took the connection and never answered counted as the relay")
 	}
 }
@@ -104,7 +104,7 @@ func TestRelayRouteKeepsTheComputerToOneTransport(t *testing.T) {
 	r := &relayRoute{addresses: func() string { return network }, probe: func(ctx context.Context, u string) (net.IP, error) {
 		ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 		defer cancel()
-		return probeRelay(ctx, u)
+		return probeRelay(ctx, u, nil)
 	}}
 	if got, _ := r.choose(urls); len(got) != 3 {
 		t.Fatalf("before the probe: %v, want every URL", got)
@@ -122,6 +122,14 @@ func TestRelayRouteKeepsTheComputerToOneTransport(t *testing.T) {
 			t.Fatalf("still %v after the probe", got)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	// A view through it gathered no relay candidate: every transport, until the addresses change.
+	r.forget()
+	for range 3 {
+		if got, _ := r.choose(urls); len(got) != 3 {
+			t.Fatalf("after a view without a relay candidate: %v, want every URL", got)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 	network = "b"
 	if got, _ := r.choose(urls); len(got) != 3 {
@@ -145,7 +153,7 @@ func TestRelayRouteTakesUDPWithoutWaitingOnTheRest(t *testing.T) {
 	r := &relayRoute{addresses: func() string { return "a" }, probe: func(ctx context.Context, u string) (net.IP, error) {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		return probeRelay(ctx, u)
+		return probeRelay(ctx, u, nil)
 	}}
 	urls := []string{udpURL, deafURL}
 	r.warm(urls)
