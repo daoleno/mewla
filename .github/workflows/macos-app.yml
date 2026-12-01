@@ -661,8 +661,9 @@ jobs:
           # One Mewla, the current one, after every update (the owner's MacBook 12-01: a window left on the app an
           # update moved aside, and a second one nobody could reach): what the legs below check.
           cat > "$RUNNER_TEMP/apps.sh" <<'EOF'
-          # The app's processes, not its daemon's host: "<pid> <command>".
-          apps() { ps -axo pid=,args= | grep -E 'Mewla\.app/Contents/MacOS/Mewla( |$)' | grep -v -- ' --daemon' || true; }
+          # The app's processes, not its daemon's host: "<pid> <command>". Any case: the incident's second app was
+          # started as `MacOS/mewla version` and keeps that argv (APFS is case-insensitive).
+          apps() { ps -axo pid=,args= | grep -i -E 'Mewla\.app/Contents/MacOS/Mewla( |$)' | grep -v -- ' --daemon' || true; }
           # Waits up to $2 s for exactly one app process, running the installed app's own executable, the app at
           # version $1 (a window on an app moved aside reads its moved path in lsof).
           one_app() {
