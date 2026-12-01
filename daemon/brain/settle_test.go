@@ -33,6 +33,12 @@ func endedHandlingFixture(t *testing.T, judge WorkJudge) (*Store, *Service, Work
 	if _, ended, err := store.EndReviewDelivery(item.ID, claimed.HandlingID, claimed.ProviderTurnID); err != nil || !ended {
 		t.Fatalf("end handling = %v, %v", ended, err)
 	}
+	// The Worker's turn facts record its Session against the Work in the
+	// background (recordTurnEndTranscript). The judge's open-screen check
+	// finds a Work's Sessions through that record: judged before it landed,
+	// a Work with a page open had no Session to ask about and closed (macOS
+	// CI, 11-17 and 11-22: Status done, asked=[]).
+	service.waitBackground()
 	service.SetWorkJudge(judge)
 	later := time.Now().Add(settleDebounce + time.Minute)
 	service.now = func() time.Time { return later }
