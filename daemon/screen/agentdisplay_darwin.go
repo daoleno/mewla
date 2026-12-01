@@ -28,6 +28,10 @@ type agentDisplay struct {
 	// capture is a stream of the display, started when a picture of a window
 	// on it is first asked for.
 	capture Session
+	// places are where the agents' browser windows are, for the guard
+	// (displayguard_darwin.go), which runs until guardStop closes.
+	places    func() []image.Rectangle
+	guardStop chan struct{}
 }
 
 const (
@@ -47,13 +51,14 @@ func (d *agentDisplay) ensureLocked() error {
 		}
 		d.closeLocked()
 	}
-	vd, err := newVirtualDisplay(agentDisplayName, agentDisplayW, agentDisplayH, 60, false)
+	vd, err := newVirtualDisplay(agentDisplayName, agentDisplayProduct, agentDisplayW, agentDisplayH, 60, false)
 	if err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		if bounds, ok := listedDisplay(vd.ID); ok {
 			d.vd, d.bounds = vd, bounds
+			d.startGuardLocked()
 			return nil
 		}
 	}
@@ -75,6 +80,7 @@ func listedDisplay(id uint32) (image.Rectangle, bool) {
 }
 
 func (d *agentDisplay) closeLocked() {
+	d.stopGuardLocked()
 	if d.capture != nil {
 		_ = d.capture.Close()
 		d.capture = nil
@@ -211,6 +217,7 @@ func (b *macBackend) ParkApp(ctx context.Context, pid int) error {
 		d.releaseIfIdleLocked()
 		return errors.New("the app wouldn't let its windows be moved")
 	}
+	log.Printf("screen: agent display: parked pid %d (%d of %d windows on it)", pid, moved, len(positions))
 	// Check where they are now: an app can accept a move and not make it.
 	time.Sleep(150 * time.Millisecond)
 	if after, ok, err := windowPositions(pid); err == nil {
@@ -243,7 +250,10 @@ func (b *macBackend) RestoreApp(pid int) error {
 	defer d.releaseIfIdleLocked()
 	positions, ok, err := windowPositions(pid)
 	if err != nil {
-		return nil // the app quit: nothing to put back
+		// The app quit, or its windows can't be read now: what is left on the
+		// display is the guard's to put back.
+		log.Printf("screen: agent display: pid %d's windows can't be read to put back: %v", pid, err)
+		return nil
 	}
 	displays, _ := activeDisplays()
 	onSomeDisplay := func(p image.Point) bool {
@@ -266,6 +276,11 @@ func (b *macBackend) RestoreApp(pid int) error {
 		if err := setWindowPosition(pid, i, target); err != nil {
 			failed = err
 		}
+	}
+	if failed != nil {
+		log.Printf("screen: agent display: pid %d's windows weren't all put back (the guard will): %v", pid, failed)
+	} else {
+		log.Printf("screen: agent display: put back pid %d", pid)
 	}
 	return failed
 }

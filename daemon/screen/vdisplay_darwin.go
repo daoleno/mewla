@@ -95,8 +95,20 @@ type virtualDisplay struct {
 
 func sel(name string) objc.SEL { return objc.RegisterName(name) }
 
-// newVirtualDisplay makes a display of w x h points that refreshes at hz.
-func newVirtualDisplay(name string, w, h int, hz float64, hiDPI bool) (*virtualDisplay, error) {
+// The identity a made display shows the window server: its vendor, and a product (and serial) number per kind of display. The
+// window server takes the identity for the monitor's: it refuses a second display with the identity of one already
+// there, and it moves back onto a display the windows that were on one of the same identity when that went (as onto
+// an external monitor plugged in again). With one identity for both, a phone layout was refused while the agent
+// display was there, and the person's windows that had been on a phone-shaped desktop were moved onto the next
+// agent display, where they cannot be seen (a MacBook, 12-01: a Finder and Mewla's window, for an hour).
+const (
+	madeDisplayVendor   = 0x4d57 // "MW"
+	agentDisplayProduct = 0x4d41 // "MA", the agent display
+	phoneDisplayProduct = 0x4d50 // "MP", a phone-shaped desktop
+)
+
+// newVirtualDisplay makes a display of w x h points that refreshes at hz, with the identity of product.
+func newVirtualDisplay(name string, product uint32, w, h int, hz float64, hiDPI bool) (*virtualDisplay, error) {
 	if err := loadVDisplay(); err != nil {
 		return nil, err
 	}
@@ -112,9 +124,9 @@ func newVirtualDisplay(name string, w, h int, hz float64, hiDPI bool) (*virtualD
 	desc.Send(sel("setMaxPixelsHigh:"), uint32(h))
 	// About 110 pixels per inch.
 	desc.Send(sel("setSizeInMillimeters:"), cgSize{float64(w) * 25.4 / 110, float64(h) * 25.4 / 110})
-	desc.Send(sel("setProductID:"), uint32(0x4d45))
-	desc.Send(sel("setVendorID:"), uint32(0x4d57))
-	desc.Send(sel("setSerialNum:"), uint32(1))
+	desc.Send(sel("setProductID:"), product)
+	desc.Send(sel("setVendorID:"), uint32(madeDisplayVendor))
+	desc.Send(sel("setSerialNum:"), product)
 
 	display := objc.ID(objc.GetClass("CGVirtualDisplay")).Send(sel("alloc")).Send(sel("initWithDescriptor:"), desc)
 	if display == 0 {

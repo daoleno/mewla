@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"log"
 	"sync"
 	"time"
@@ -32,6 +33,8 @@ var pdLib struct {
 	complete func(config uintptr, option uint32) int32
 	cancel   func(config uintptr) int32
 	restore  func()
+	vendor   func(display uint32) uint32
+	model    func(display uint32) uint32
 }
 
 const (
@@ -66,6 +69,8 @@ func loadPhoneDisplay() error {
 			{&pdLib.complete, "CGCompleteDisplayConfiguration"},
 			{&pdLib.cancel, "CGCancelDisplayConfiguration"},
 			{&pdLib.restore, "CGRestorePermanentDisplayConfiguration"},
+			{&pdLib.vendor, "CGDisplayVendorNumber"},
+			{&pdLib.model, "CGDisplayModelNumber"},
 		} {
 			if _, err := purego.Dlsym(cg, fn.name); err != nil {
 				pdLib.err = fmt.Errorf("no %s", fn.name)
@@ -87,7 +92,11 @@ type phoneLayout struct {
 	// fitted is how many of them were shrunk to fit it.
 	windows []placed
 	fitted  int
-	once    sync.Once
+	// agents are those of windows that were on an agent display, which the
+	// layout leaves as it is: kept there while it lasts (keepAgents).
+	agents []placed
+	stop   chan struct{}
+	once   sync.Once
 }
 
 // layOutPhone makes the desktop w x h points of the phone's view (each
@@ -111,7 +120,7 @@ func layOutPhone(w, h int) (*phoneLayout, error) {
 		return nil, err
 	}
 	windows := rememberWindows()
-	vd, err := newVirtualDisplay("Mewla Phone", w*phoneDisplayScale, h*phoneDisplayScale, 60, false)
+	vd, err := newVirtualDisplay("Mewla Phone", phoneDisplayProduct, w*phoneDisplayScale, h*phoneDisplayScale, 60, false)
 	if err != nil {
 		putBackWindows(windows)
 		return nil, err
@@ -129,7 +138,14 @@ func layOutPhone(w, h int) (*phoneLayout, error) {
 	if code := pdLib.begin(&config); code != 0 {
 		return fail(fmt.Errorf("couldn't change the display layout (%d)", code))
 	}
+	var agentDisplays []image.Rectangle
 	for _, d := range others {
+		// The agent display stays as it is: the agents' windows on it would
+		// otherwise come onto the person's desktop and the phone with it.
+		if isAgentDisplay(d.ID) {
+			agentDisplays = append(agentDisplays, d.Bounds)
+			continue
+		}
 		if d.ID == vd.ID {
 			continue
 		}
@@ -145,6 +161,12 @@ func layOutPhone(w, h int) (*phoneLayout, error) {
 	// The window server moves the windows onto the new desktop a moment
 	// later; then those too large for it are fitted.
 	time.Sleep(phoneSettle)
+	// The window server sometimes takes a window off a display that is not in
+	// the mirror set onto the new main one too (an app parked on the agent
+	// display, runner 12-01, two times in three): those go back at once, and
+	// for as long as the layout lasts.
+	p.agents = onDisplays(p.windows, agentDisplays)
+	putBackMoved(p.agents)
 	if displays, err := activeDisplays(); err == nil {
 		for _, d := range displays {
 			if d.ID == vd.ID {
@@ -152,7 +174,33 @@ func layOutPhone(w, h int) (*phoneLayout, error) {
 			}
 		}
 	}
+	if len(p.agents) > 0 {
+		p.stop = make(chan struct{})
+		go p.keepAgents()
+	}
 	return p, nil
+}
+
+// keepAgents puts back the agent displays' windows the window server moves
+// while the layout lasts.
+func (p *phoneLayout) keepAgents() {
+	t := time.NewTicker(500 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-p.stop:
+			return
+		case <-t.C:
+			if n := putBackMoved(p.agents); n > 0 {
+				log.Printf("screen: phone layout: put %d window(s) back on the agent display", n)
+			}
+		}
+	}
+}
+
+// isAgentDisplay says whether the display is an agent display (this process's or the daemon's), by its identity.
+func isAgentDisplay(id uint32) bool {
+	return loadPhoneDisplay() == nil && pdLib.vendor(id) == madeDisplayVendor && pdLib.model(id) == agentDisplayProduct
 }
 
 // describeDisplays says what the window server shows, for a log line when a layout is refused.
@@ -181,6 +229,9 @@ func (p *phoneLayout) ID() uint32 { return p.vd.ID }
 // windows back, each is put where it was, at its size.
 func (p *phoneLayout) Close() {
 	p.once.Do(func() {
+		if p.stop != nil {
+			close(p.stop)
+		}
 		pdLib.restore()
 		p.vd.Close()
 		if len(p.windows) > 0 {

@@ -98,6 +98,11 @@ func TestPhoneViewOfAnAgentWindowLeavesOutAWindowOverIt(t *testing.T) {
 		t.Fatalf("swiftc: %v: %s", err, out)
 	}
 
+	// Both windows are a plain app's, which the agent display's guard would put back on the person's screen
+	// (agentdisplayguard_darwin_test.go); here they stand for an agent's window and one that got over it.
+	agentDisplayGuardOff.Store(true)
+	defer agentDisplayGuardOff.Store(false)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	session, bounds, release, err := b.ViewAgentDisplay(withoutCursor(ctx), "test")

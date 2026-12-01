@@ -291,7 +291,7 @@ func TestAcceptBackgroundClick(t *testing.T) {
 	defer cancel()
 	var origin image.Point
 	if os.Getenv("MEWLA_ACCEPT_VDISPLAY") == "1" {
-		vd, err := newVirtualDisplay("Mewla Agent", 1600, 1000, 60, false)
+		vd, err := newVirtualDisplay("Mewla Agent", agentDisplayProduct, 1600, 1000, 60, false)
 		if err != nil {
 			t.Fatalf("virtual display: %v", err)
 		}

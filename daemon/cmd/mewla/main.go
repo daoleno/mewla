@@ -1134,6 +1134,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 		agentWindows.SetIdleClose(vdisplay.IdleClose, screenClosed)
 		defer agentWindows.Close()
 		srv.SetDisplays(agentWindows)
+		// The agent display puts back on the person's screen what lands on it and is not an agent's; the agents'
+		// browser windows it leaves where they are.
+		screenService.GuardAgentWindows(agentWindows)
 		controlHandler.agentWindows = agentWindows
 	} else {
 		bindAgentScreenLifetime(controlHandler, browserManager, displayService)

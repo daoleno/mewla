@@ -64,15 +64,19 @@ func rememberWindows() []placed {
 	return out
 }
 
-// fitWindows shrinks and moves each window now larger than bounds (the phone
-// desktop, global points) to fit inside it below the menu bar, and says how
-// many it fitted.
+// fitWindows shrinks and moves each window on the phone desktop (bounds,
+// global points) now larger than it to fit inside it below the menu bar, and
+// says how many it fitted. A window elsewhere (an agent's, on the agent
+// display, which the layout leaves alone) is not the desktop's.
 func fitWindows(windows []placed, bounds image.Rectangle) int {
 	room := cgSize{float64(bounds.Dx()), float64(bounds.Dy() - phoneMenuBar)}
 	n := 0
 	for _, p := range windows {
-		_, size, ok := windowFrame(p.window)
+		at, size, ok := windowFrame(p.window)
 		if !ok || size.W <= room.W && size.H <= room.H {
+			continue
+		}
+		if !image.Rect(int(at.X), int(at.Y), int(at.X+size.W), int(at.Y+size.H)).Overlaps(bounds) {
 			continue
 		}
 		fit := cgSize{min(size.W, room.W), min(size.H, room.H)}
@@ -90,13 +94,44 @@ func fitWindows(windows []placed, bounds image.Rectangle) int {
 // short, runner 11-29), then sizes it, then moves it again (a window sized
 // from its corner can shift).
 func putBackWindows(windows []placed) {
+	putBackMoved(windows)
+	releaseWindows(windows)
+}
+
+// putBackMoved returns each window that moved or changed size to the frame it
+// had, and says how many it moved.
+func putBackMoved(windows []placed) int {
+	n := 0
 	for _, p := range windows {
 		if at, size, ok := windowFrame(p.window); ok && (at != p.position || size != p.size) {
 			moveWindow(p.window, p.position)
 			setWindowFrame(p.window, p.position, p.size)
+			n++
 		}
+	}
+	return n
+}
+
+func releaseWindows(windows []placed) {
+	for _, p := range windows {
 		axLib.release(p.window)
 	}
+}
+
+// onDisplays are the windows whose frame was mostly on one of displays.
+func onDisplays(windows []placed, displays []image.Rectangle) []placed {
+	var out []placed
+	for _, p := range windows {
+		r := image.Rect(int(p.position.X), int(p.position.Y), int(p.position.X+p.size.W), int(p.position.Y+p.size.H))
+		for _, d := range displays {
+			on := r.Intersect(d)
+			if on.Dx()*on.Dy()*2 > r.Dx()*r.Dy() {
+				out = append(out, p)
+				break
+			}
+		}
+	}
+	return out
 }
 
 func moveWindow(w uintptr, at cgPoint) {

@@ -39,7 +39,7 @@ func TestVirtualDisplayStage1(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	vd, err := newVirtualDisplay("Mewla Agent", 1600, 1000, 60, false)
+	vd, err := newVirtualDisplay("Mewla Agent", agentDisplayProduct, 1600, 1000, 60, false)
 	if err != nil {
 		t.Fatalf("virtual display: %v", err)
 	}
