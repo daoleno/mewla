@@ -569,6 +569,25 @@ describe("the zoom button and fit", () => {
     expect(c.fitted()).toBe(true);
   });
 
+  test("a phone-shaped desktop that goes away mid-view: the wide screen after it fits, and a tap lands where it is made on it", () => {
+    // 6b8c4b666: a Mac's desktop laid out in the phone's shape (780×1688) ends with its layout helper; the view goes on
+    // with the Mac's own screen (1512×982).
+    const c = new TouchControl({ handle: true });
+    c.viewport(390, 844);
+    c.picture(780, 1688);
+    const d = driver(c);
+    d.tap(195, 400);
+    expect(d.take().find((a) => a.type === "click")).toMatchObject({ x: 390, y: 800 });
+    c.picture(1512, 982);
+    const s = 390 / 1512;
+    expect(c.view.s).toBeCloseTo(s);
+    // Centered on the wide picture: its middle under the view's middle, a point a quarter in where it shows.
+    expect(remote(c, 195, 422)).toMatchObject({ x: expect.closeTo(756, 0), y: expect.closeTo(491, 0) });
+    d.wait(1000);
+    d.tap(195 / 2, 422);
+    expect(d.take().find((a) => a.type === "click")).toMatchObject({ x: expect.closeTo(378, 0), y: expect.closeTo(491, 0) });
+  });
+
   test("a new picture size fits it and forgets the pointer and the last tap", () => {
     const c = desk();
     const d = driver(c);
