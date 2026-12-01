@@ -22,11 +22,11 @@ export type PresentedWorker = {
   titleSource: WorkerTitleSource;
 };
 
-export function presentWorker(agent: Pick<Worker, 'name' | 'project' | 'cwd' | 'command' | 'provider' | 'summary' | 'last_output_lines'>, alias?: string): PresentedWorker {
+export function presentWorker(agent: Pick<Worker, 'name' | 'project' | 'cwd' | 'command' | 'provider' | 'summary' | 'last_output_lines'> & Partial<Pick<Worker, 'computer' | 'lent_to'>>, alias?: string): PresentedWorker {
   const kind = agentKindFromProvider(agent.provider);
   const terminalFlavor =
     kind === 'terminal' ? detectTerminalFlavor(agent) : 'shell';
-  const label = typeLabel(kind, terminalFlavor);
+  const label = [typeLabel(kind, terminalFlavor), workerComputerLabel(agent)].filter(Boolean).join(' · ');
   const cwd = normalize(agent.cwd);
   const cwdBase = pathBasename(cwd);
   const project = normalize(agent.project);
@@ -183,4 +183,11 @@ export function typeLabel(kind: AgentKind, terminalFlavor: TerminalFlavor): stri
 function buildSubtitle(label: string, location: string): string {
   const compactLocation = displayPathSubtitle(location);
   return [label, compactLocation].filter(Boolean).join(' · ');
+}
+
+/** Where a Worker runs, when that is not simply here: "on Mac" for this computer's Worker on another one, "for Mac's Brain" for another Brain's Worker running here. */
+export function workerComputerLabel(agent: Partial<Pick<Worker, 'computer' | 'lent_to'>>): string {
+  if (agent.computer) return `on ${agent.computer}`;
+  if (agent.lent_to) return `for ${agent.lent_to}'s Brain`;
+  return '';
 }

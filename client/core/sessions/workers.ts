@@ -91,6 +91,21 @@ export interface Worker {
   file_run?: WorkerFileRun;
   delegated?: boolean;
   capabilities?: WorkerCapabilities;
+  /** The other computer this Worker runs on for this computer's Brain; absent for one that runs here. */
+  computer?: string;
+  /** While `computer` is not connected: when it was last heard from (ms). The Worker keeps running there. */
+  computer_quiet_since?: number;
+  /** The computer whose Brain owns this Worker, which runs here; absent for this computer's own. */
+  lent_to?: string;
+  /** `computer`'s daemon id, to open it there. */
+  computer_id?: string;
+  /** The id the owning computer knows this lent Worker by ("rw-…"). */
+  lent_id?: string;
+}
+
+/** The Worker a route names on this computer: by its own id, or (opened from the computer that owns it) by the id that computer knows it by. */
+export function workerForRoute(workers: readonly Worker[], id: string): Worker | undefined {
+  return workers.find((worker) => worker.id === id) ?? (id.startsWith('rw-') ? workers.find((worker) => worker.lent_id === id) : undefined);
 }
 
 /** A run of a Session, as the file routes take it: its process and its start in milliseconds. */
@@ -165,6 +180,11 @@ export type RawWorker = {
   process_id?: number;
   file_run?: { process_id?: unknown; started_at?: unknown };
   delegated?: boolean;
+  computer?: unknown;
+  computer_quiet_since?: string | number | Date;
+  lent_to?: unknown;
+  computer_id?: unknown;
+  lent_id?: unknown;
   capabilities?: {
     structured_events?: unknown;
     model_profile_managed?: unknown;
@@ -471,6 +491,11 @@ function agentsEqual(left: Worker, right: Worker): boolean {
       left.file_run?.process_id === right.file_run?.process_id &&
       left.file_run?.started_at === right.file_run?.started_at &&
       left.delegated === right.delegated &&
+      left.computer === right.computer &&
+      left.computer_quiet_since === right.computer_quiet_since &&
+      left.lent_to === right.lent_to &&
+      left.computer_id === right.computer_id &&
+      left.lent_id === right.lent_id &&
       left.capabilities?.structured_events ===
         right.capabilities?.structured_events &&
       left.capabilities?.model_profile_managed ===
@@ -543,6 +568,11 @@ function normalizeWorker(
     file_run: normalizeFileRun(agent.file_run),
     delegated: agent.delegated === true,
     capabilities: normalizeWorkerCapabilities(agent.capabilities),
+    computer: typeof agent.computer === 'string' && agent.computer.trim() ? agent.computer.trim() : undefined,
+    computer_quiet_since: typeof agent.computer === 'string' && agent.computer.trim() ? normalizeTimestamp(agent.computer_quiet_since) : undefined,
+    lent_to: typeof agent.lent_to === 'string' && agent.lent_to.trim() ? agent.lent_to.trim() : undefined,
+    computer_id: typeof agent.computer_id === 'string' && agent.computer_id.trim() ? agent.computer_id.trim() : undefined,
+    lent_id: typeof agent.lent_id === 'string' && agent.lent_id.trim() ? agent.lent_id.trim() : undefined,
   };
 }
 

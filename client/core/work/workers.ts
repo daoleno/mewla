@@ -33,6 +33,8 @@ export interface WorkWorkerLine {
   openable: boolean;
   /** Its Session's project ("perpetuo"), while the list has the Session. */
   project?: string;
+  /** "on Mac": the other computer it runs on; with "· not heard from since 14:02" while that computer is away. */
+  computer?: string;
 }
 
 /** The card shows this many; the rest are "N more". */
@@ -106,6 +108,7 @@ export function workWorkerLines(rows: readonly WorkWorkerSession[] | undefined, 
       since: Number.isFinite(turn) ? turn : Number.isFinite(joined) ? joined : undefined,
       openable: Boolean(session),
       project: projectName(session?.cwd) || undefined,
+      computer: computerLine(session, now),
     };
   });
 }
@@ -149,7 +152,7 @@ export function workDetailWorkerRow(worker: WorkWorkerLine, now: number, workPro
     key: `worker:${worker.sessionId}`,
     title: named ? worker.name : worker.agentLabel,
     // The project only where the page's eyebrow ("Work · mewla") does not already say it.
-    line: [said, worker.summary || (worker.project !== workProject ? worker.project : "")].filter(Boolean).join(" · "),
+    line: [worker.computer, said, worker.summary || (worker.project !== workProject ? worker.project : "")].filter(Boolean).join(" · "),
     end: live ? elapsedShort(worker.since, now) : needs ? "Needs you" : worker.state === "waiting" ? "Waiting" : worker.time,
     live: live || undefined,
     needs: needs || undefined,
@@ -157,4 +160,11 @@ export function workDetailWorkerRow(worker: WorkWorkerLine, now: number, workPro
     target: { open: "session", workerId: worker.sessionId },
     done: worker.state === "done" || undefined,
   };
+}
+
+/** Where a Work's Worker runs when that is another computer, and since when that computer is not heard from. */
+function computerLine(session: Worker | undefined, now: Date): string | undefined {
+  if (!session?.computer) return undefined;
+  const on = `on ${session.computer}`;
+  return session.computer_quiet_since ? `${on} · not heard from since ${listTime(session.computer_quiet_since, now)}` : on;
 }

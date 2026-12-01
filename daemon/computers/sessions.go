@@ -129,6 +129,25 @@ type sessionEvent struct {
 	Epoch string               `json:"epoch,omitempty"`
 	Seq   uint64               `json:"seq"`
 	Event watcher.SessionEvent `json:"event"`
+	// Window and PaneAlive are the Worker's fields its JSON leaves out.
+	Window    string `json:"window,omitempty"`
+	PaneAlive bool   `json:"pane_alive,omitempty"`
+}
+
+// withHidden carries what the Worker's JSON leaves out.
+func withHidden(event sessionEvent) sessionEvent {
+	if event.Event.Worker != nil {
+		event.Window, event.PaneAlive = event.Event.Worker.Window, event.Event.Worker.PaneAlive
+	}
+	return event
+}
+
+// restoreHidden puts it back.
+func restoreHidden(event sessionEvent) sessionEvent {
+	if event.Event.Worker != nil {
+		event.Event.Worker.Window, event.Event.Worker.PaneAlive = event.Window, event.PaneAlive
+	}
+	return event
 }
 
 // eventQueue sends one owner its Workers' events, one at a time and in order.
@@ -240,7 +259,7 @@ func (m *Manager) Bind(w *watcher.Watcher, ledger watcher.TurnLedger, spawn Spaw
 	m.sess = &sessions{watcher: w, ledger: ledger, spawn: spawn, epoch: newContextToken(), seq: map[string]uint64{}, applied: map[string]appliedSeq{}}
 	w.SetRemoteSessions(remoteRouter{m: m})
 	w.ObserveSessions(m.forwardLentEvent)
-	w.SetLentOwner(m.LentOwner)
+	w.SetLentOwner(m.lentLabel)
 	m.SetHandler(methodSpawn, m.serveSpawn)
 	m.SetHandler(methodSession, m.serveSession)
 	m.SetHandler(methodEvent, m.serveEvent)
@@ -258,7 +277,7 @@ func (m *Manager) Bind(w *watcher.Watcher, ledger watcher.TurnLedger, spawn Spaw
 			continue
 		}
 		last := *worker.Last
-		last.ID, last.Computer = id, m.peerNameLocked(worker.PeerKey)
+		last.ID, last.Computer, last.ComputerID = id, m.peerNameLocked(worker.PeerKey), m.peerDaemonIDLocked(worker.PeerKey)
 		quiet := m.lastSeen[worker.PeerKey]
 		if quiet.IsZero() {
 			quiet = worker.CreatedAt
@@ -345,7 +364,9 @@ func (m *Manager) Spawn(ctx context.Context, computer string, req SpawnRequest) 
 	// The first projection, so the Worker is listed before its first event.
 	var reply watcher.RemoteReply
 	if err := (remoteRouter{m: m}).Invoke(spawned.ID, watcher.RemoteWorker, watcher.RemoteArgs{}, &reply); err == nil && reply.Worker != nil {
-		reply.Worker.Computer = view.Name
+		reply.Worker.Computer, reply.Worker.ComputerID = view.Name, view.DaemonID
+		reply.Worker.LentTo, reply.Worker.LentID = "", ""
+		reply.Worker.PaneAlive = true
 		last := *reply.Worker
 		m.mu.Lock()
 		if record, ok := m.state.Remote[spawned.ID]; ok {
@@ -377,6 +398,7 @@ func (m *Manager) serveEvent(_ context.Context, peer Peer, raw json.RawMessage) 
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err
 	}
+	in = restoreHidden(in)
 	m.mu.Lock()
 	worker, ok := m.state.Remote[in.Event.WorkerID]
 	m.mu.Unlock()
@@ -398,8 +420,8 @@ func (m *Manager) serveEvent(_ context.Context, peer Peer, raw json.RawMessage) 
 		in.Event.Type = "worker_metadata_change"
 	}
 	if in.Event.Worker != nil {
-		in.Event.Worker.Computer = peer.Name
-		in.Event.Worker.LentTo = ""
+		in.Event.Worker.Computer, in.Event.Worker.ComputerID = peer.Name, peer.DaemonID
+		in.Event.Worker.LentTo, in.Event.Worker.LentID = "", ""
 		in.Event.Worker.ComputerQuietSince = nil
 	}
 	m.mu.Lock()
@@ -632,7 +654,7 @@ func (m *Manager) forwardLentEvent(event watcher.SessionEvent) {
 	m.sess.seq[record.PeerKey]++
 	seq := m.sess.seq[record.PeerKey]
 	m.sess.eventMu.Unlock()
-	m.sess.enqueue(m, record.PeerKey, sessionEvent{Epoch: m.sess.epoch, Seq: seq, Event: event})
+	m.sess.enqueue(m, record.PeerKey, withHidden(sessionEvent{Epoch: m.sess.epoch, Seq: seq, Event: event}))
 }
 
 // resyncLent tells an owner whose channel just opened what its Workers here
@@ -667,7 +689,7 @@ func (m *Manager) resyncLent(key string) {
 			event.Worker = swapIDs(worker, record.Session, record.ID)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		_ = m.Call(ctx, key, methodEvent, sessionEvent{Event: event}, nil)
+		_ = m.Call(ctx, key, methodEvent, withHidden(sessionEvent{Event: event}), nil)
 		cancel()
 		if event.Type == "worker_removed" {
 			m.dropLent(record.ID)
@@ -682,6 +704,15 @@ func (m *Manager) dropLent(id string) {
 		delete(m.state.Lent, id)
 		m.saveLocked()
 	}
+}
+
+// lentLabel names the owner of a lent Session and the id it knows it by.
+func (m *Manager) lentLabel(session string) (string, string) {
+	record, ok := m.lentBySession(session)
+	if !ok {
+		return "", ""
+	}
+	return m.PeerName(record.PeerKey), record.ID
 }
 
 // LentOwner names the computer a local Session runs for, or "" when it is

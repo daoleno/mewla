@@ -1,0 +1,123 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// A Worker that runs on another computer names files there. The app opens
+// them through this computer, which reads each one from that computer over
+// the paired channel into a private cache and serves it as it serves a local
+// Session's file: the app talks to one computer only.
+
+// remoteFileWait bounds one fetch of a file from the other computer.
+const remoteFileWait = 2 * time.Minute
+
+// remoteWorkerComputer names the computer a Worker of this computer runs on,
+// or "" for a local one.
+func (s *Server) remoteWorkerComputer(workerID string) string {
+	if s == nil || s.computers == nil {
+		return ""
+	}
+	return s.computers.WorkerComputer(workerID)
+}
+
+// remotePath resolves a reference against the Worker's folder there. The
+// other computer's paths are its own (a Mac's /Users/…), so they are joined
+// as slash paths, not as this computer's.
+func remotePath(cwd, reference string) string {
+	reference = strings.TrimSpace(reference)
+	if strings.HasPrefix(reference, "/") || strings.HasPrefix(reference, "~") {
+		return reference
+	}
+	return path.Join(cwd, reference)
+}
+
+// openRemoteSessionFile fetches a file of a Worker on computer and opens the
+// copy, keeping the file's own path and folder for what the app shows.
+func (s *Server) openRemoteSessionFile(computer, cwd, reference string) (*resolvedSessionFile, error) {
+	target := remotePath(cwd, reference)
+	ctx, cancel := context.WithTimeout(context.Background(), remoteFileWait)
+	defer cancel()
+	info, err := s.computers.Stat(ctx, computer, target)
+	if err != nil {
+		if strings.Contains(err.Error(), "no such file") {
+			return nil, errSessionFileMissing
+		}
+		return nil, fmt.Errorf("read %s on %s: %w", target, computer, err)
+	}
+	if info.Dir {
+		return nil, fmt.Errorf("file reference is not a regular file")
+	}
+	if info.Size > maxSessionFileBinaryBytes {
+		return nil, errSessionFileTooLarge
+	}
+	sum := sha256.Sum256([]byte(computer + "\x00" + info.Path))
+	dir := filepath.Join(s.auth.StorageDir(), "computers", "files", hex.EncodeToString(sum[:8]))
+	copyPath := filepath.Join(dir, path.Base(info.Path))
+	if cached, err := os.Stat(copyPath); err != nil || cached.Size() != info.Size || !cached.ModTime().Equal(info.ModTime) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+		temp, err := os.CreateTemp(dir, ".fetch-*")
+		if err != nil {
+			return nil, err
+		}
+		_, _, readErr := s.computers.ReadFile(ctx, computer, info.Path, temp, maxSessionFileBinaryBytes)
+		closeErr := temp.Close()
+		if readErr != nil || closeErr != nil {
+			os.Remove(temp.Name())
+			return nil, fmt.Errorf("read %s on %s: %w", info.Path, computer, firstError(readErr, closeErr))
+		}
+		_ = os.Chtimes(temp.Name(), info.ModTime, info.ModTime)
+		if err := os.Rename(temp.Name(), copyPath); err != nil {
+			os.Remove(temp.Name())
+			return nil, err
+		}
+	}
+	resolved, err := openSessionFile(dir, path.Base(info.Path))
+	if err != nil {
+		return nil, err
+	}
+	resolved.canonicalPath = info.Path
+	if rel, ok := strings.CutPrefix(info.Path, strings.TrimSuffix(cwd, "/")+"/"); ok && cwd != "" {
+		resolved.relativePath = rel
+	} else {
+		resolved.relativePath = info.Path
+	}
+	return resolved, nil
+}
+
+// existingRemoteFiles answers which references name a file on the Worker's
+// computer.
+func (s *Server) existingRemoteFiles(computer, cwd string, references []string) []string {
+	existing := []string{}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for i, reference := range references {
+		if i >= maxSessionFileExistsPaths {
+			break
+		}
+		info, err := s.computers.Stat(ctx, computer, remotePath(cwd, reference))
+		if err == nil && !info.Dir {
+			existing = append(existing, reference)
+		}
+	}
+	return existing
+}
+
+func firstError(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

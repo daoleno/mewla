@@ -144,8 +144,16 @@ func (s *Server) handleSessionFileExists(conn *websocket.Conn, raw clientMessage
 	s.sendJSON(conn, map[string]any{
 		"type":       "session_file_exists",
 		"request_id": raw.RequestID,
-		"existing":   existingSessionFiles(worker.Cwd, raw.GitPaths),
+		"existing":   s.existingFilesOf(worker.ID, worker.Cwd, raw.GitPaths),
 	})
+}
+
+// existingFilesOf answers for a local or a remote Worker.
+func (s *Server) existingFilesOf(workerID, cwd string, references []string) []string {
+	if computer := s.remoteWorkerComputer(workerID); computer != "" {
+		return s.existingRemoteFiles(computer, cwd, references)
+	}
+	return existingSessionFiles(cwd, references)
 }
 
 // existingSessionFiles: the references (at most maxSessionFileExistsPaths) that name a regular file.
@@ -188,6 +196,9 @@ func (s *Server) resolveCurrentSessionFile(raw clientMessage) (*resolvedSessionF
 	worker, err := s.sessionFileWorker(raw)
 	if err != nil {
 		return nil, err
+	}
+	if computer := s.remoteWorkerComputer(worker.ID); computer != "" {
+		return s.openRemoteSessionFile(computer, worker.Cwd, raw.Path)
 	}
 	return openSessionFile(worker.Cwd, raw.Path)
 }

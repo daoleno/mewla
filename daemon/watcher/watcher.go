@@ -452,7 +452,7 @@ type Watcher struct {
 	remoteWorkers map[string]*classifier.Worker
 	// lentTo names the computer whose Brain owns a Session this computer
 	// runs for it ("" for this computer's own); see SetLentOwner.
-	lentTo                func(sessionID string) string
+	lentTo                func(sessionID string) (owner, sharedID string)
 	sessionInput          *sessionInputOwner
 	screens               *paneScreens
 	targetProcessResolver func(string) (targetProcessIdentity, bool)
@@ -1150,9 +1150,9 @@ func (w *Watcher) publish(events ...SessionEvent) {
 	if lentTo != nil {
 		for i := range events {
 			if worker := events[i].Worker; worker != nil && worker.Computer == "" {
-				if owner := lentTo(worker.ID); owner != "" && worker.LentTo != owner {
+				if owner, shared := lentTo(worker.ID); owner != "" && (worker.LentTo != owner || worker.LentID != shared) {
 					labelled := cloneWorker(worker)
-					labelled.LentTo = owner
+					labelled.LentTo, labelled.LentID = owner, shared
 					events[i].Worker = labelled
 				}
 			}

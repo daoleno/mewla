@@ -48,6 +48,10 @@ type Worker struct {
 	// runs here. Both are empty for an ordinary local Worker.
 	Computer string `json:"computer,omitempty"`
 	LentTo   string `json:"lent_to,omitempty"`
+	// ComputerID is Computer's daemon id, so the app opens it there.
+	// LentID is the id the owning computer knows a lent Worker by.
+	ComputerID string `json:"computer_id,omitempty"`
+	LentID     string `json:"lent_id,omitempty"`
 	// ComputerQuietSince is when the computer a remote Worker runs on was
 	// last heard from, set while it is not connected. The Worker keeps
 	// running there; what it does arrives in order when it is back.

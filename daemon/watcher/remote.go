@@ -533,13 +533,19 @@ func (w *Watcher) remoteProjection(id string, worker *classifier.Worker) *classi
 	if worker == nil {
 		return w.GetWorker(id)
 	}
+	// What a reply's JSON leaves out stays as the last event said.
+	if previous := w.GetWorker(id); previous != nil {
+		worker.Window, worker.PaneAlive = previous.Window, previous.PaneAlive
+		worker.Computer, worker.ComputerID, worker.ComputerQuietSince = previous.Computer, previous.ComputerID, previous.ComputerQuietSince
+		worker.LentTo, worker.LentID = "", ""
+	}
 	w.ApplyRemoteEvent(SessionEvent{Type: "worker_metadata_change", WorkerID: id, Worker: worker})
 	return w.GetWorker(id)
 }
 
 // SetLentOwner tells the watcher which of its Sessions it runs for another
 // computer's Brain, so every view of them names their owner.
-func (w *Watcher) SetLentOwner(owner func(sessionID string) string) {
+func (w *Watcher) SetLentOwner(owner func(sessionID string) (owner, sharedID string)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.lentTo = owner
@@ -551,6 +557,6 @@ func (w *Watcher) lentLabel(worker *classifier.Worker) *classifier.Worker {
 	if worker == nil || w.lentTo == nil || worker.Computer != "" {
 		return worker
 	}
-	worker.LentTo = w.lentTo(worker.ID)
+	worker.LentTo, worker.LentID = w.lentTo(worker.ID)
 	return worker
 }

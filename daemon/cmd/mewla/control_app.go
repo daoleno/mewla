@@ -2063,6 +2063,8 @@ func controlWorker(worker *classifier.Worker) control.Worker {
 		Computer:            worker.Computer,
 		LentTo:              worker.LentTo,
 		ComputerQuietSince:  worker.ComputerQuietSince,
+		ComputerID:          worker.ComputerID,
+		LentID:              worker.LentID,
 	}
 }
 

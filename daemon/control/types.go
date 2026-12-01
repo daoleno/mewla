@@ -297,8 +297,10 @@ type Worker struct {
 	Delegated           bool       `json:"delegated,omitempty"`
 	// Computer is the other computer this Worker runs on; LentTo the computer
 	// whose Brain owns this Worker running here.
-	Computer string `json:"computer,omitempty"`
-	LentTo   string `json:"lent_to,omitempty"`
+	Computer   string `json:"computer,omitempty"`
+	LentTo     string `json:"lent_to,omitempty"`
+	ComputerID string `json:"computer_id,omitempty"`
+	LentID     string `json:"lent_id,omitempty"`
 	// ComputerQuietSince is when Computer was last heard from, while it is
 	// not connected.
 	ComputerQuietSince *time.Time `json:"computer_quiet_since,omitempty"`

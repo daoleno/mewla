@@ -24,6 +24,8 @@ import { calendarRoute } from "../calendar/routes";
 import { WorkDetail } from "../work/WorkPage";
 import { workLinks } from "../work/links";
 import { Session } from "../screens/Session";
+import { ElsewhereSession } from "../screens/ElsewhereSession";
+import { workerForRoute } from "../../core/sessions/workers";
 import { AllSessions } from "../sessions/AllSessions";
 import { NewSession } from "../screens/NewSession";
 import { WhatsNewSheet } from "../whatsnew/WhatsNewSheet";
@@ -145,8 +147,17 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
   const nav = on.nav;
   switch (route.name) {
     case "home": return <Home />;
-    case "session":
-      return <Session nav={nav} workerId={route.workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} pageWidth={on.width} />;
+    case "session": {
+      // A Worker that runs on another computer opens there; one this computer runs for another's Brain opens by the id that Brain knows it by.
+      const found = () => workerForRoute(workers(), route.workerId);
+      const elsewhere = () => (found()?.computer ? found() : undefined);
+      const workerId = untracked(found)?.id ?? route.workerId;
+      return (
+        <If when={Boolean(elsewhere())} else={<Session nav={nav} workerId={workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} pageWidth={on.width} />}>
+          <ElsewhereSession worker={() => elsewhere()!} />
+        </If>
+      );
+    }
     case "allSessions": return <AllSessions nav={nav} />;
     case "computer": return <ComputerPage nav={pageNav} onSwitchExecutor={openBrainHost} />;
     case "pair": return <PairPage onScreen={() => isTop(index())} onPaired={() => goHome()} />;
