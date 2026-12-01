@@ -1319,6 +1319,45 @@ function MailCode() {
 
 type SceneProps = { version: string; target?: string };
 
+/** Two computers paired with the phone wait for the person's yes; one question, a Yes, and they work as one. */
+function ComputersYes() {
+  const question = loop(appear(0.04, 10));
+  const chosen = loop([{ offset: 0, opacity: 0 }, { offset: 0.42, opacity: 0 }, { offset: 0.48, opacity: 1 }, { offset: 1, opacity: 1 }]);
+  const waiting = loop([{ offset: 0, opacity: 1 }, { offset: 0.5, opacity: 1 }, { offset: 0.56, opacity: 0 }, { offset: 0.96, opacity: 0 }, { offset: 1, opacity: 1 }]);
+  const together = loop([{ offset: 0, opacity: 0 }, { offset: 0.5, opacity: 0 }, { offset: 0.56, opacity: 1 }, { offset: 0.96, opacity: 1 }, { offset: 1, opacity: 0 }]);
+  return (
+    <View class="w-[256px] gap-2">
+      <Card class="flex-row items-center gap-2.5 border border-border px-3 py-2">
+        <Icon name="desktop" size={14} tone="soft" />
+        <View class="flex-1 gap-0.5">
+          <Text class="text-[12px] font-semibold text-foreground">Mac</Text>
+          <View class="relative h-[13px]">
+            <Text class="absolute text-[10px] text-muted-foreground" style={waiting}>Paired · waiting for your yes</Text>
+            <View class="absolute flex-row items-center gap-1" style={together}>
+              <Dot tone="ok" />
+              <Text class="text-[10px] text-muted-foreground">Online · works with Linux</Text>
+            </View>
+          </View>
+        </View>
+      </Card>
+      <Card class="gap-1 border border-border p-2" style={question}>
+        <View class="gap-1 px-2 pb-1 pt-1">
+          <Text class="text-[13px] font-semibold text-foreground">Let Mac and Linux work as one?</Text>
+          <Text class="text-[11px] text-muted-foreground">Each can then start Workers, read files and run commands on the other, as you.</Text>
+        </View>
+        <View class="flex-row gap-2 px-1 pb-1">
+          <View class="flex-1 items-center rounded-[10px] bg-muted py-1.5"><Text class="text-[12px] text-muted-foreground">Not now</Text></View>
+          <View class="relative flex-1 items-center rounded-[10px] bg-muted py-1.5">
+            <View class="absolute inset-0 rounded-[10px] bg-accent" style={chosen} />
+            <Text class="text-[12px] font-semibold text-foreground">Yes</Text>
+            <Press at={0.4} style={{ right: 36, top: 2 }} />
+          </View>
+        </View>
+      </Card>
+    </View>
+  );
+}
+
 const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "chat-card": ChatCard,
   "update-restart": UpdateRestart,
@@ -1351,6 +1390,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "wide-beside": WideBeside,
   "preview-beside": PreviewBeside,
   "mail-code": MailCode,
+  "computers-yes": ComputersYes,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

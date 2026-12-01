@@ -1,15 +1,15 @@
 {
   "releases": [
     {
-      "version": "0.4.41",
+      "version": "0.4.42",
       "date": "2026-12-01",
       "highlights": [
         {
-          "id": "0.4.41-computers-as-one",
+          "id": "0.4.42-computers-as-one",
           "title": "Your computers work as one",
           "line": "Say yes once, and Brain runs Workers, reads files and runs commands on each.",
           "media": {
-            "scene": "chat-card"
+            "scene": "computers-yes"
           },
           "try": {
             "kind": "open",
@@ -17,6 +17,12 @@
           }
         }
       ],
+      "fixes": []
+    },
+    {
+      "version": "0.4.41",
+      "date": "2026-12-01",
+      "highlights": [],
       "fixes": [
         "Phone use's floating window closes by itself, and the app says since when a computer is offline.",
         "Linux: Mewla survives the computer running out of memory. Windows: a reinstall keeps Mewla working.",

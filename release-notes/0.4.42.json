@@ -1,0 +1,19 @@
+{
+  "version": "0.4.42",
+  "date": "2026-12-01",
+  "highlights": [
+    {
+      "id": "0.4.42-computers-as-one",
+      "title": "Your computers work as one",
+      "line": "Say yes once, and Brain runs Workers, reads files and runs commands on each.",
+      "media": {
+        "scene": "computers-yes"
+      },
+      "try": {
+        "kind": "open",
+        "target": "computer"
+      }
+    }
+  ],
+  "fixes": []
+}
