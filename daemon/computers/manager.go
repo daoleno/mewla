@@ -77,6 +77,10 @@ type Manager struct {
 	// refused is the last refusal of each incoming message this computer
 	// could not take yet, by delivery identity; its sender retries it.
 	refused map[string]refusal
+	// handlers serve calls from the other computers, by method (rpc.go).
+	handlers map[string]CallHandler
+	// sess runs Workers across computers (sessions.go); nil until Bind.
+	sess *sessions
 	// running tracks every live channel and outbound loop so Run returns
 	// only after they stop touching the state file.
 	running sync.WaitGroup
@@ -89,6 +93,15 @@ type peerConn struct {
 	writeMu sync.Mutex
 	url     string
 	wake    chan struct{}
+	// closed ends with the channel, failing the calls still waiting on it.
+	closed chan struct{}
+	callMu sync.Mutex
+	calls  map[string]chan answer
+	slots  callSlots
+}
+
+func newPeerConn(ws *websocket.Conn, url string) *peerConn {
+	return &peerConn{ws: ws, url: url, wake: make(chan struct{}, 1), closed: make(chan struct{})}
 }
 
 func (c *peerConn) write(f frame) error {
@@ -126,6 +139,12 @@ func NewManager(opts Options) (*Manager, error) {
 	}
 	if state.Seen == nil {
 		state.Seen = map[string]seenRecord{}
+	}
+	if state.Remote == nil {
+		state.Remote = map[string]remoteWorker{}
+	}
+	if state.Lent == nil {
+		state.Lent = map[string]lentSession{}
 	}
 	m := &Manager{
 		opts: opts, dir: dir, state: state,
@@ -209,7 +228,7 @@ func (m *Manager) outboundLoop(ctx context.Context, daemonID string) {
 			continue
 		}
 		backoff = redialMin
-		m.serve(ctx, key, &peerConn{ws: ws, url: url, wake: make(chan struct{}, 1)}, remote)
+		m.serve(ctx, key, newPeerConn(ws, url), remote)
 		if !sleepCtx(ctx, redialMin) {
 			return
 		}
@@ -250,7 +269,7 @@ func (m *Manager) ServeInbound(w http.ResponseWriter, r *http.Request, device *a
 		return
 	}
 	_ = ws.SetReadDeadline(time.Time{})
-	conn := &peerConn{ws: ws, wake: make(chan struct{}, 1)}
+	conn := newPeerConn(ws, "")
 	if first.Hello.Protocol != ProtocolVersion {
 		_ = conn.write(frame{Type: "error", Error: versionMismatch(ProtocolVersion, m.opts.Version).Error()})
 		ws.Close()
@@ -343,16 +362,21 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	m.saveSeenLocked(key)
 	m.mu.Unlock()
 	m.changed()
+	// The owner of Workers here hears how they are now.
+	go m.resyncLent(key)
 
 	ctx, cancel := context.WithCancel(ctx)
 	// Closing the socket is what unblocks the read below.
 	stopClose := context.AfterFunc(ctx, func() { conn.ws.Close() })
 	defer stopClose()
 	var workers sync.WaitGroup
+	var calls sync.WaitGroup
 	defer func() {
 		cancel()
 		conn.ws.Close()
+		close(conn.closed)
 		workers.Wait()
+		calls.Wait()
 		m.mu.Lock()
 		if m.conns[key] == conn {
 			delete(m.conns, key)
@@ -407,6 +431,23 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 			case inbox <- *incoming.Message:
 			case <-ctx.Done():
 				return
+			}
+		case "call":
+			if incoming.Call == nil {
+				continue
+			}
+			if !conn.slots.acquire(ctx) {
+				return
+			}
+			calls.Add(1)
+			go func(incoming call) {
+				defer calls.Done()
+				defer conn.slots.release()
+				m.serveCall(ctx, key, conn, incoming)
+			}(*incoming.Call)
+		case "answer":
+			if incoming.Answer != nil {
+				conn.takeAnswer(*incoming.Answer)
 			}
 		case "result":
 			if incoming.Result != nil {
@@ -945,6 +986,8 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 		return m.add(ctx, req)
 	case "remove":
 		return m.remove(req)
+	case "read", "ls":
+		return m.handleFile(ctx, req)
 	}
 	return Result{}, fmt.Errorf("unknown computers action %q", req.Action)
 }

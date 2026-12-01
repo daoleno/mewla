@@ -43,6 +43,9 @@ type sessionRest struct {
 // SessionIdleAtPrompt reports whether a Worker Session has nothing running
 // now (sessionRest) and no prompt on its way in.
 func (w *Watcher) SessionIdleAtPrompt(sessionID string) bool {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteBool(remote, sessionID, RemoteIdleAtPrompt, RemoteArgs{}, false)
+	}
 	if pending, err := w.pendingInputAdmissions(strings.TrimSpace(sessionID)); err != nil || len(pending) != 0 {
 		return false // a prompt is on its way in
 	}
@@ -134,6 +137,9 @@ func (w *Watcher) sessionSettled(sessionID string, now time.Time) error {
 
 // SessionSettledIdle is sessionSettled as a yes or no.
 func (w *Watcher) SessionSettledIdle(sessionID string, now time.Time) bool {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteBool(remote, sessionID, RemoteSettledIdle, RemoteArgs{At: now}, false)
+	}
 	return w.sessionSettled(sessionID, now) == nil
 }
 
@@ -170,6 +176,10 @@ func (t *idleTracker) observe(sessionID string, rest sessionRest, now time.Time)
 // finished with (a Calendar run whose result is in) once it has rested.
 // ErrSessionNotIdle means look again later.
 func (w *Watcher) ReclaimIdleSession(sessionID string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteReclaimIdle, RemoteArgs{})
+		return err
+	}
 	return w.sessionInputOwner().serialized(sessionID, func() error {
 		worker := w.GetWorker(sessionID)
 		if worker == nil {

@@ -679,6 +679,9 @@ func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {
 	if a == nil || a.watcher == nil {
 		return control.ErrorResponse("watcher_unavailable", "Worker watcher is not running.")
 	}
+	if computer := strings.TrimSpace(req.Computer); computer != "" {
+		return a.handleRemoteWorkerSpawn(req, computer)
+	}
 
 	command, err := a.resolveSpawnCommand(req)
 	if err != nil {
@@ -2021,6 +2024,8 @@ func controlWorker(worker *classifier.Worker) control.Worker {
 		LastSeenAt:          lastSeenAt,
 		Hidden:              worker.Hidden,
 		Delegated:           worker.Delegated,
+		Computer:            worker.Computer,
+		LentTo:              worker.LentTo,
 	}
 }
 

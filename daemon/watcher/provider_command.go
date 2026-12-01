@@ -55,6 +55,10 @@ func ValidateProviderCommand(command, text string) (string, error) {
 // not working and submits it. An agent at work is refused rather than given a
 // command it would queue as a message.
 func (w *Watcher) SendProviderCommand(sessionID, text string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteProviderCommand, RemoteArgs{Text: text})
+		return err
+	}
 	identity, known := w.targetForSession(sessionID)
 	if !known {
 		return definitelyNotSubmitted("", fmt.Errorf("target provider could not be proven"))

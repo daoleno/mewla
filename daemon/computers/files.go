@@ -1,0 +1,207 @@
+package computers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Files cross by path: "mac:/Users/me/RESULT.md" names a file on the computer
+// called mac, and Brain, its Workers and the app read it from here with no
+// copy made by hand. The other computer reads it as its own user, the person
+// whose computers both are, as ssh would.
+
+// readChunk keeps one answer well under the channel's frame limit after
+// base64.
+const readChunk = 512 << 10
+
+// FileInfo describes a path on another computer.
+type FileInfo struct {
+	Path    string    `json:"path"`
+	Size    int64     `json:"size"`
+	Dir     bool      `json:"dir,omitempty"`
+	Mode    string    `json:"mode,omitempty"`
+	ModTime time.Time `json:"mod_time"`
+	// Entries lists a directory's names (a trailing "/" marks a directory).
+	Entries []string `json:"entries,omitempty"`
+}
+
+type readArgs struct {
+	Path   string `json:"path"`
+	Offset int64  `json:"offset,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+}
+
+type readReply struct {
+	Data []byte `json:"data,omitempty"`
+	EOF  bool   `json:"eof,omitempty"`
+	Size int64  `json:"size"`
+}
+
+// SplitComputerPath splits "mac:/path" into its computer and path. A plain
+// path, a Windows drive ("C:\…") and a URL are not computer paths.
+func SplitComputerPath(value string) (computer, path string, ok bool) {
+	name, rest, found := strings.Cut(value, ":")
+	if !found || name == "" || len(name) == 1 || strings.HasPrefix(rest, "//") || strings.ContainsAny(name, "/\\ ") {
+		return "", "", false
+	}
+	if !strings.HasPrefix(rest, "/") && !strings.HasPrefix(rest, "~") && !(len(rest) > 2 && rest[1] == ':') {
+		return "", "", false
+	}
+	return name, rest, true
+}
+
+func cleanLocalPath(path string) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", errors.New("name a file")
+	}
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		path = filepath.Join(home, strings.TrimPrefix(path, "~"))
+	}
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("%s is not an absolute path", path)
+	}
+	return filepath.Clean(path), nil
+}
+
+func (m *Manager) serveStat(_ context.Context, _ Peer, raw json.RawMessage) (any, error) {
+	var in readArgs
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, err
+	}
+	path, err := cleanLocalPath(in.Path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, CodedError("not_found", "%v", err)
+	}
+	out := FileInfo{Path: path, Size: info.Size(), Dir: info.IsDir(), Mode: info.Mode().String(), ModTime: info.ModTime().UTC()}
+	if info.IsDir() {
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return nil, err
+		}
+		for i, entry := range entries {
+			if i == 2000 {
+				break
+			}
+			name := entry.Name()
+			if entry.IsDir() {
+				name += "/"
+			}
+			out.Entries = append(out.Entries, name)
+		}
+	}
+	return out, nil
+}
+
+func (m *Manager) serveRead(_ context.Context, _ Peer, raw json.RawMessage) (any, error) {
+	var in readArgs
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, err
+	}
+	path, err := cleanLocalPath(in.Path)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, CodedError("not_found", "%v", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, CodedError("is_dir", "%s is a folder", path)
+	}
+	limit := in.Limit
+	if limit <= 0 || limit > readChunk {
+		limit = readChunk
+	}
+	buf := make([]byte, limit)
+	n, err := file.ReadAt(buf, in.Offset)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return readReply{Data: buf[:n], EOF: in.Offset+int64(n) >= info.Size(), Size: info.Size()}, nil
+}
+
+// Stat describes a path on another computer.
+func (m *Manager) Stat(ctx context.Context, computer, path string) (FileInfo, error) {
+	var info FileInfo
+	err := m.CallComputer(ctx, computer, methodStat, readArgs{Path: path}, &info)
+	return info, err
+}
+
+// ReadFile copies a file on another computer to w, up to max bytes (0: no
+// limit), and returns how many bytes it wrote and the file's size.
+func (m *Manager) ReadFile(ctx context.Context, computer, path string, w io.Writer, max int64) (int64, int64, error) {
+	key, _, err := m.PeerKey(computer)
+	if err != nil {
+		return 0, 0, err
+	}
+	var written, size int64
+	for {
+		limit := readChunk
+		if max > 0 && max-written < int64(limit) {
+			limit = int(max - written)
+		}
+		if limit <= 0 {
+			return written, size, nil
+		}
+		var chunk readReply
+		if err := m.Call(ctx, key, methodRead, readArgs{Path: path, Offset: written, Limit: limit}, &chunk); err != nil {
+			return written, size, err
+		}
+		size = chunk.Size
+		if _, err := w.Write(chunk.Data); err != nil {
+			return written, size, err
+		}
+		written += int64(len(chunk.Data))
+		if chunk.EOF || len(chunk.Data) == 0 {
+			return written, size, nil
+		}
+	}
+}
+
+// maxControlRead bounds what one read hands back over the control socket.
+const maxControlRead = 32 << 20
+
+func (m *Manager) handleFile(ctx context.Context, req Request) (Result, error) {
+	computer, path, ok := SplitComputerPath(req.Path)
+	if !ok {
+		return Result{}, fmt.Errorf("name a file as <computer>:<path>, like mac:/Users/me/RESULT.md")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	info, err := m.Stat(ctx, computer, path)
+	if err != nil {
+		return Result{}, err
+	}
+	if req.Action == "ls" || info.Dir {
+		return Result{File: &info}, nil
+	}
+	var buf bytes.Buffer
+	written, size, err := m.ReadFile(ctx, computer, path, &buf, maxControlRead)
+	if err != nil {
+		return Result{}, err
+	}
+	info.Size = size
+	return Result{File: &info, Data: buf.Bytes(), Truncated: written < size}, nil
+}

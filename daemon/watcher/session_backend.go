@@ -129,6 +129,10 @@ type TerminalTarget struct {
 // TerminalTarget says how to open a Terminal view of a Session this watcher
 // owns; ok is false for any other id.
 func (w *Watcher) TerminalTarget(id string) (TerminalTarget, bool) {
+	if remote, ok := w.remoteFor(id); ok {
+		_ = remote
+		return TerminalTarget{}, false
+	}
 	id = strings.TrimSpace(id)
 	w.mu.RLock()
 	_, owned := w.workers[id]

@@ -968,6 +968,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	srv.SetComputers(computerManager)
 	controlHandler.computers = computerManager
+	// Workers run on every paired computer for this computer's Brain, and
+	// this computer runs Workers for theirs; each Worker's ledger stays with
+	// the Brain that started it.
+	computerManager.Bind(w, brainService, controlHandler.spawnForComputer)
+	w.SetTurnLedger(computerManager.LedgerRouter(brainService))
 	outsideAgents, err := outsideagents.New(authManager.StorageDir())
 	if err != nil {
 		return fmt.Errorf("initialize outside agents: %w", err)
@@ -2151,6 +2156,7 @@ func parseWorkerSpawnArgs(args []string, stderr io.Writer) (cliConfig, control.R
 	fs.StringVar(&req.Profile, "profile", "implementation", "Worker lifecycle profile: quick, research, implementation, or long_running")
 	fs.StringVar(&req.ProfileID, "model-profile", "", "optional Model Profile id override; omit to use the selected executor default")
 	fs.StringVar(&req.WorkID, "work", "", "existing Brain Work id to own this delegated Session")
+	fs.StringVar(&req.Computer, "computer", "", "run the Worker on another of your computers (see mewla computers list); its Work stays here")
 	var completionPolicy string
 	var doneCriteriaRef string
 	var contextRef string

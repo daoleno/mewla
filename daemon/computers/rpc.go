@@ -1,0 +1,290 @@
+package computers
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"time"
+)
+
+// A call asks the computer at the other end of a live channel to do one thing
+// for this one: run a Worker, read a file, apply a fact to the Work ledger.
+// Either end may call; the answer comes back on the same channel. Calls are
+// typed (Method names a handler registered on the receiving side) and carry
+// no free text that could steer anything: what a page, a file or a message
+// says never becomes a call.
+type call struct {
+	ID     string          `json:"id"`
+	Method string          `json:"method"`
+	Args   json.RawMessage `json:"args,omitempty"`
+}
+
+type answer struct {
+	ID     string          `json:"id"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  string          `json:"error,omitempty"`
+	// Code is the remote error's kind ("executor_not_ready", "not_found"),
+	// so a caller can act on it without reading text.
+	Code string `json:"code,omitempty"`
+}
+
+// Peer is who made a call: the computer at the other end of the channel.
+type Peer struct {
+	// Key names the channel ("out:<daemon id>" or "in:<device id>"). It is
+	// the identity authority checks use: it is settled by the pinned key or
+	// the paired device, never by what the peer says about itself.
+	Key      string
+	DaemonID string
+	Name     string
+}
+
+// CallHandler serves one method for a peer. A returned *RemoteError keeps its
+// code across the channel.
+type CallHandler func(ctx context.Context, peer Peer, args json.RawMessage) (any, error)
+
+// RemoteError is an error the other computer answered with.
+type RemoteError struct {
+	Code    string
+	Message string
+}
+
+func (e *RemoteError) Error() string { return e.Message }
+
+// ErrorCode returns the code of a remote or local coded error, or "".
+func ErrorCode(err error) string {
+	var remote *RemoteError
+	if errors.As(err, &remote) {
+		return remote.Code
+	}
+	return ""
+}
+
+// CodedError builds an error whose code crosses the channel.
+func CodedError(code, format string, args ...any) error {
+	return &RemoteError{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// OfflineError means the computer has no live channel now. It is an
+// observation gap, never proof that anything there is gone.
+type OfflineError struct {
+	Name  string
+	Since time.Time
+	// Sent is set when the call left this computer before the channel
+	// dropped: what it asked for may have happened there.
+	Sent bool
+}
+
+// RemoteCallSent says the call may have reached the other computer.
+func (e *OfflineError) RemoteCallSent() bool { return e.Sent }
+
+func (e *OfflineError) Error() string {
+	if e.Since.IsZero() {
+		return fmt.Sprintf("%s is not connected", e.Name)
+	}
+	return fmt.Sprintf("%s is not connected (last heard from %s)", e.Name, e.Since.Local().Format("Jan 2 15:04"))
+}
+
+// IsOffline reports whether err says the other computer could not be asked.
+func IsOffline(err error) bool {
+	var offline *OfflineError
+	return errors.As(err, &offline)
+}
+
+// maxConcurrentCalls bounds the calls one channel serves at once; a slow
+// handler (a Worker waiting to be ready) must not starve the ledger calls it
+// itself depends on, so the bound is generous.
+const maxConcurrentCalls = 64
+
+// SetHandler registers what this computer does for one method. Handlers are
+// set before Run.
+func (m *Manager) SetHandler(method string, handler CallHandler) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.handlers == nil {
+		m.handlers = map[string]CallHandler{}
+	}
+	m.handlers[method] = handler
+}
+
+func newCallID() string {
+	raw := make([]byte, 8)
+	_, _ = rand.Read(raw)
+	return "c_" + hex.EncodeToString(raw)
+}
+
+// Call asks the computer behind key to run method and decodes its result into
+// reply (nil skips it). It fails with *OfflineError when that computer has no
+// live channel, and when the channel drops before the answer comes.
+func (m *Manager) Call(ctx context.Context, key, method string, args, reply any) error {
+	m.mu.Lock()
+	conn := m.conns[key]
+	name := m.peerNameLocked(key)
+	since := m.lastSeen[key]
+	m.mu.Unlock()
+	if conn == nil {
+		return &OfflineError{Name: name, Since: since}
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	id := newCallID()
+	waiting := make(chan answer, 1)
+	conn.callMu.Lock()
+	if conn.calls == nil {
+		conn.calls = map[string]chan answer{}
+	}
+	conn.calls[id] = waiting
+	conn.callMu.Unlock()
+	defer func() {
+		conn.callMu.Lock()
+		delete(conn.calls, id)
+		conn.callMu.Unlock()
+	}()
+	if len(raw)+len(method)+256 > maxFrameBytes {
+		return fmt.Errorf("%s: request too large for the channel", method)
+	}
+	if err := conn.write(frame{Type: "call", Call: &call{ID: id, Method: method, Args: raw}}); err != nil {
+		conn.ws.Close()
+		return &OfflineError{Name: name, Since: time.Now().UTC(), Sent: true}
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-conn.closed:
+		return &OfflineError{Name: name, Since: time.Now().UTC(), Sent: true}
+	case got := <-waiting:
+		if got.Error != "" || got.Code != "" {
+			return &RemoteError{Code: got.Code, Message: got.Error}
+		}
+		if reply == nil || len(got.Result) == 0 {
+			return nil
+		}
+		return json.Unmarshal(got.Result, reply)
+	}
+}
+
+// CallComputer is Call by computer name (see mewla computers list).
+func (m *Manager) CallComputer(ctx context.Context, computer, method string, args, reply any) error {
+	m.mu.Lock()
+	key, _, err := m.resolveLocked(computer)
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return m.Call(ctx, key, method, args, reply)
+}
+
+// takeAnswer hands an answer to the call waiting for it.
+func (conn *peerConn) takeAnswer(got answer) {
+	conn.callMu.Lock()
+	waiting := conn.calls[got.ID]
+	conn.callMu.Unlock()
+	if waiting != nil {
+		select {
+		case waiting <- got:
+		default:
+		}
+	}
+}
+
+// serveCall runs one incoming call and writes its answer.
+func (m *Manager) serveCall(ctx context.Context, key string, conn *peerConn, incoming call) {
+	m.mu.Lock()
+	handler := m.handlers[incoming.Method]
+	peer := Peer{Key: key, Name: m.peerNameLocked(key), DaemonID: m.peerDaemonIDLocked(key)}
+	m.mu.Unlock()
+	out := answer{ID: incoming.ID}
+	if handler == nil {
+		out.Code, out.Error = "unknown_method", fmt.Sprintf("this computer does not know %q; update Mewla on it", incoming.Method)
+	} else {
+		result, err := handler(ctx, peer, incoming.Args)
+		if err != nil {
+			var remote *RemoteError
+			if errors.As(err, &remote) {
+				out.Code = remote.Code
+			}
+			out.Error = err.Error()
+			if out.Error == "" {
+				out.Error = "failed"
+			}
+		} else if result != nil {
+			raw, err := json.Marshal(result)
+			if err != nil {
+				out.Error = err.Error()
+			} else {
+				out.Result = raw
+			}
+		}
+	}
+	if len(out.Result) > maxFrameBytes-1024 {
+		out.Result, out.Code, out.Error = nil, "too_large", incoming.Method+": answer too large for the channel"
+	}
+	if err := conn.write(frame{Type: "answer", Answer: &out}); err != nil {
+		log.Printf("computers: answer %s to %s: %v", incoming.Method, peer.Name, err)
+	}
+}
+
+func (m *Manager) peerDaemonIDLocked(key string) string {
+	if daemonID, ok := strings.CutPrefix(key, "out:"); ok {
+		return daemonID
+	}
+	if hello, ok := m.hellos[key]; ok && hello.DaemonID != "" {
+		return hello.DaemonID
+	}
+	return m.state.Seen[key].DaemonID
+}
+
+// PeerKey finds the channel key of a computer by name, as Call takes it.
+func (m *Manager) PeerKey(computer string) (string, PeerView, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.resolveLocked(computer)
+}
+
+// PeerName is the name of the computer behind key.
+func (m *Manager) PeerName(key string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.peerNameLocked(key)
+}
+
+// Known reports whether key is still a paired computer. A removed or revoked
+// computer is not, and loses every door at once.
+func (m *Manager) Known(key string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.knownKeyLocked(key)
+}
+
+// Online reports whether key has a live channel, and when it was last heard
+// from.
+func (m *Manager) Online(key string) (bool, time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.conns[key] != nil, m.lastSeen[key]
+}
+
+// callSlots bounds concurrent incoming calls per channel.
+type callSlots struct {
+	once sync.Once
+	ch   chan struct{}
+}
+
+func (s *callSlots) acquire(ctx context.Context) bool {
+	s.once.Do(func() { s.ch = make(chan struct{}, maxConcurrentCalls) })
+	select {
+	case s.ch <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (s *callSlots) release() { <-s.ch }

@@ -430,6 +430,10 @@ func answerWith(sessionID string, prompt *classifier.Prompt) string {
 // way the Worker's own first report promotes its prompt-carried turn. The
 // returned id is the turn that fact must name.
 func (w *Watcher) OpenPromptTurn(sessionID, workID string) (string, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		reply, err := w.invokeRemote(remote, sessionID, RemoteOpenPromptTurn, RemoteArgs{WorkID: workID})
+		return reply.Text, err
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	owner := w.sessionInputOwner()
 	if owner == nil {
@@ -553,6 +557,9 @@ func (w *Watcher) hookHoldsPrompt(sessionID string, prompt *classifier.Prompt) b
 // the permission dialog open in a Session, so the hook that holds its decision
 // does not tell Brain again.
 func (w *Watcher) PanePromptFiled(sessionID string) bool {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteBool(remote, sessionID, RemotePromptFiled, RemoteArgs{}, false)
+	}
 	w.mu.RLock()
 	gate, filed := w.gates[sessionID]
 	w.mu.RUnlock()
@@ -564,6 +571,10 @@ func (w *Watcher) PanePromptFiled(sessionID string) bool {
 // composed for. A choice prompt (AskUserQuestion) is answered through
 // AnswerClaudeChoice instead.
 func (w *Watcher) AnswerPrompt(sessionID, promptID string, number int) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteAnswerPrompt, RemoteArgs{PromptID: promptID, Number: number})
+		return err
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" || strings.TrimSpace(promptID) == "" {
 		return refusePrompt("name the Session and the prompt")
@@ -637,6 +648,10 @@ const promptTextMax = 4096
 // AnswerPromptText answers a prompt that takes text (a sign-in screen's code)
 // with text, then Enter. The text is a credential: it is never logged.
 func (w *Watcher) AnswerPromptText(sessionID, promptID, text string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteAnswerPromptText, RemoteArgs{PromptID: promptID, Text: text})
+		return err
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" || strings.TrimSpace(promptID) == "" {
 		return refusePrompt("name the Session and the prompt")
@@ -755,6 +770,10 @@ func refusePrompt(format string, args ...any) error {
 
 // CurrentPrompt reads the prompt open in a Session's pane right now.
 func (w *Watcher) CurrentPrompt(sessionID string) (*classifier.Prompt, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		reply, err := w.invokeRemote(remote, sessionID, RemoteCurrentPrompt, RemoteArgs{})
+		return reply.Prompt, err
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	identity, known := w.targetForSession(sessionID)
 	if !known {

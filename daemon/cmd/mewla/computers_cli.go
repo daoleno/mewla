@@ -28,6 +28,8 @@ with its own agents, files and logged-in apps; only messages cross.
   invite                       A one-time invite for another computer (15 minutes)
   add <invite> [-name NAME]    Pair with the computer that made the invite
   remove <computer>            Stop working with a computer
+  read <computer>:<path>       Print a file on that computer (-o FILE saves it)
+  ls <computer>:<path>         List a folder on that computer, or describe a file
 
 The app joins your computers by itself once your phone is paired with each one.
 `
@@ -44,9 +46,11 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		req.SenderSession = strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID"))
 	}
 	// The computer (or invite) comes first so flags can follow it.
-	if (action == "send" || action == "add" || action == "remove") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+	if (action == "send" || action == "add" || action == "remove" || action == "read" || action == "ls") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		if action == "add" {
 			req.Invite = rest[0]
+		} else if action == "read" || action == "ls" {
+			req.Path = rest[0]
 		} else {
 			req.Computer = rest[0]
 		}
@@ -56,6 +60,7 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	var stateDir string
 	var outputJSON bool
+	var outputFile string
 	fs.StringVar(&stateDir, "state-dir", "", "state directory (default: ~/.mewla)")
 	fs.BoolVar(&outputJSON, "json", false, "print JSON")
 	switch action {
@@ -69,6 +74,12 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		fs.StringVar(&req.ID, "id", "", "message id")
 	case "add":
 		fs.StringVar(&req.Name, "name", "", "name for the computer")
+		fs.Func("url", "an address of the other computer to try first (repeatable)", func(value string) error {
+			req.URLs = append(req.URLs, value)
+			return nil
+		})
+	case "read", "ls":
+		fs.StringVar(&outputFile, "o", "", "save the file here instead of printing it")
 	default:
 		return fmt.Errorf("unknown computers command %q; see mewla computers --help", action)
 	}
@@ -87,6 +98,9 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	resp, err := callControl(cfg, control.Request{Type: "computers", ComputersRequest: &req})
 	if err != nil {
 		return err
+	}
+	if (action == "read" || action == "ls") && resp.OK && resp.Computers != nil && !outputJSON {
+		return writeComputerFile(os.Stdout, stderr, *resp.Computers, outputFile)
 	}
 	if outputJSON || !resp.OK || resp.Computers == nil {
 		return writeControlResponse(os.Stdout, resp, outputJSON)
@@ -172,4 +186,29 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 	default:
 		_ = json.NewEncoder(w).Encode(result)
 	}
+}
+
+// writeComputerFile prints what read or ls answered.
+func writeComputerFile(stdout, stderr io.Writer, result computers.Result, outputFile string) error {
+	if result.File != nil && result.File.Dir {
+		for _, entry := range result.File.Entries {
+			fmt.Fprintln(stdout, entry)
+		}
+		return nil
+	}
+	if result.Data == nil && result.File != nil {
+		fmt.Fprintf(stdout, "%s\t%d bytes\t%s\t%s\n", result.File.Path, result.File.Size, result.File.Mode, result.File.ModTime.Local().Format(time.RFC3339))
+		return nil
+	}
+	if outputFile != "" {
+		if err := os.WriteFile(outputFile, result.Data, 0o600); err != nil {
+			return err
+		}
+	} else if _, err := stdout.Write(result.Data); err != nil {
+		return err
+	}
+	if result.Truncated && result.File != nil {
+		fmt.Fprintf(stderr, "only the first %d of %d bytes\n", len(result.Data), result.File.Size)
+	}
+	return nil
 }

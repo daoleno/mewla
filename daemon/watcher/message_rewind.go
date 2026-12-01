@@ -55,6 +55,10 @@ type rewindPane interface {
 // Every key is preceded by a capture proving the CLI is on the expected
 // screen, so a mismatch stops before anything further is pressed.
 func (w *Watcher) RewindMessage(sessionID string, request MessageRewindRequest) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteRewind, RemoteArgs{Rewind: &request})
+		return err
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		return refuseMessageRewind("missing session id")

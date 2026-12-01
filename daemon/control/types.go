@@ -109,7 +109,10 @@ type Request struct {
 	BrainWorkEvent       *brain.WorkEvent                    `json:"brain_work_event,omitempty"`
 	BrainWorkDisposition *brain.WorkReviewDispositionRequest `json:"brain_work_disposition,omitempty"`
 	WorkID               string                              `json:"work_id,omitempty"`
-	WorkFields           []string                            `json:"work_fields,omitempty"`
+	// Computer starts the Worker on another of the person's computers (worker
+	// spawn -computer); its Work stays here.
+	Computer   string   `json:"computer,omitempty"`
+	WorkFields []string `json:"work_fields,omitempty"`
 	// WorkWaitUntil is when the named wait a work update sets ends (-until).
 	WorkWaitUntil     *time.Time                        `json:"work_wait_until,omitempty"`
 	Service           *watcher.ManagedServiceDescriptor `json:"service,omitempty"`
@@ -289,6 +292,10 @@ type Worker struct {
 	LastSeenAt          *time.Time `json:"last_seen_at,omitempty"`
 	Hidden              bool       `json:"hidden,omitempty"`
 	Delegated           bool       `json:"delegated,omitempty"`
+	// Computer is the other computer this Worker runs on; LentTo the computer
+	// whose Brain owns this Worker running here.
+	Computer string `json:"computer,omitempty"`
+	LentTo   string `json:"lent_to,omitempty"`
 	// PromptID is the id of the blocking prompt open in the Worker's terminal,
 	// the one `mewla worker answer -prompt` takes. PromptUnidentified says why
 	// a dialog that is open has none.

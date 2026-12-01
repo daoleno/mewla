@@ -11,8 +11,9 @@ import (
 )
 
 // ProtocolVersion is exchanged in hello. A peer with a different version is
-// told which side to update and receives no messages.
-const ProtocolVersion = 1
+// told which side to update and receives nothing else. 2 added calls (Workers,
+// files and commands on the other computer).
+const ProtocolVersion = 2
 
 // Message kinds. The receiving Brain reads the kind; Mewla only routes it.
 const (
@@ -99,6 +100,8 @@ type frame struct {
 	Hello   *Hello          `json:"hello,omitempty"`
 	Message *Message        `json:"message,omitempty"`
 	Result  *DeliveryResult `json:"result,omitempty"`
+	Call    *call           `json:"call,omitempty"`
+	Answer  *answer         `json:"answer,omitempty"`
 	Error   string          `json:"error,omitempty"`
 }
 
@@ -134,6 +137,8 @@ type Request struct {
 	// ExpectedDaemonID pins the invite to the computer the caller already
 	// trusts (the app passes the key it pinned when it paired).
 	ExpectedDaemonID string `json:"expected_daemon_id,omitempty"`
+	// Path is "<computer>:<path>" for read and ls.
+	Path string `json:"path,omitempty"`
 }
 
 type Result struct {
@@ -143,6 +148,11 @@ type Result struct {
 	Messages  []OutboxView `json:"messages,omitempty"`
 	Invite    string       `json:"invite,omitempty"`
 	ExpiresAt *time.Time   `json:"expires_at,omitempty"`
+	// File and Data answer ls and read; Truncated says Data stops before the
+	// end of the file.
+	File      *FileInfo `json:"file,omitempty"`
+	Data      []byte    `json:"data,omitempty"`
+	Truncated bool      `json:"truncated,omitempty"`
 }
 
 type PeerView struct {

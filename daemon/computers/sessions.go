@@ -1,0 +1,569 @@
+package computers
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"reflect"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/watcher"
+)
+
+// One Brain, every computer its hands.
+//
+// A Worker this computer's Brain starts on another computer is this
+// computer's Worker: its Work, turns, prompts and results live in this
+// computer's ledger, and Brain sends, answers, captures and closes it with
+// the same commands as a local one. The other computer runs it: its watcher
+// classifies the screen, reads the agent's transcript and pastes input,
+// because those are files and processes there. It never hands the Worker to
+// its own Brain; every turn fact its watcher derives goes back to the owner's
+// ledger (ledgerProxy).
+//
+// Both sides know the Worker by one opaque id ("rw-…"), chosen by the
+// computer that runs it and bound there to the pane and its generation. The
+// id holds none of ": . % @", so it can never name a local tmux target.
+//
+// Who may do what:
+//   - Only the computer that started a Worker (its channel key, settled by
+//     the pinned key or the paired device) can act on it there; the running
+//     computer answers anyone else as if it did not exist.
+//   - Only this computer's local control socket (Brain, its managed Workers,
+//     the person's shell) starts a call; nothing a page, a file or a message
+//     says becomes one.
+//   - A removed computer loses every door at once: its calls are refused and
+//     its Workers here can no longer be steered by it.
+
+// Methods between computers.
+const (
+	methodSpawn   = "worker.spawn"
+	methodSession = "worker.session"
+	methodEvent   = "worker.event"
+	methodLedger  = "worker.ledger"
+	methodRead    = "file.read"
+	methodStat    = "file.stat"
+)
+
+// remoteWorker is a Worker of this computer that runs on another one.
+type remoteWorker struct {
+	ID        string    `json:"id"`
+	PeerKey   string    `json:"peer_key"`
+	Computer  string    `json:"computer"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// lentSession is a Session this computer runs for another computer's Brain.
+type lentSession struct {
+	ID             string    `json:"id"`
+	PeerKey        string    `json:"peer_key"`
+	Session        string    `json:"session"`
+	PaneGeneration string    `json:"pane_generation,omitempty"`
+	Command        string    `json:"command,omitempty"`
+	Cwd            string    `json:"cwd,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// SpawnRequest asks another computer to start a Worker for this one. The
+// executor, model and directory are checked there, against that computer's
+// own agents and files.
+type SpawnRequest struct {
+	Name      string `json:"name,omitempty"`
+	Executor  string `json:"executor,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Reasoning string `json:"reasoning,omitempty"`
+	Cwd       string `json:"cwd"`
+	Profile   string `json:"profile,omitempty"`
+}
+
+// Spawned is what the other computer started.
+type Spawned struct {
+	// ID is the Worker's id on both computers.
+	ID       string `json:"id"`
+	Session  string `json:"-"`
+	Name     string `json:"name"`
+	Command  string `json:"command"`
+	Cwd      string `json:"cwd"`
+	Executor string `json:"executor,omitempty"`
+	Computer string `json:"computer,omitempty"`
+}
+
+// SpawnFunc starts a delegated Session on this computer for another
+// computer's Brain: no Work here, the turn contract kept. It returns this
+// computer's Session id.
+type SpawnFunc func(ctx context.Context, from string, req SpawnRequest) (Spawned, error)
+
+// sessionCall acts on one Worker the caller owns there.
+type sessionCall struct {
+	ID     string             `json:"id"`
+	Method string             `json:"method"`
+	Args   watcher.RemoteArgs `json:"args"`
+}
+
+// sessionEvent is one event of a Worker the caller owns, from the computer
+// that runs it, in order (Seq).
+type sessionEvent struct {
+	Seq   uint64               `json:"seq"`
+	Event watcher.SessionEvent `json:"event"`
+}
+
+// ledgerCall applies one call to the owner's Work ledger.
+type ledgerCall struct {
+	Method string          `json:"method"`
+	Args   json.RawMessage `json:"args"`
+}
+
+func newWorkerID() string {
+	raw := make([]byte, 9)
+	_, _ = rand.Read(raw)
+	return "rw-" + hex.EncodeToString(raw)
+}
+
+// IsRemoteWorkerID reports whether id has the shape of a Worker on another
+// computer.
+func IsRemoteWorkerID(id string) bool {
+	id = strings.TrimSpace(id)
+	return strings.HasPrefix(id, "rw-") && !strings.ContainsAny(id, ":.%@ ")
+}
+
+// sessions holds both sides: Workers of this computer elsewhere, and
+// Sessions this computer runs for others.
+type sessions struct {
+	watcher *watcher.Watcher
+	ledger  watcher.TurnLedger
+	spawn   SpawnFunc
+
+	eventMu sync.Mutex
+	seq     map[string]uint64 // next event seq per owner
+	applied map[string]uint64 // last event seq applied per running computer
+}
+
+// Bind connects the Workers to this computer's watcher (which runs lent
+// Sessions and projects remote ones), the Work ledger (which owns this
+// computer's Workers wherever they run) and how this computer starts a
+// Session for another one. Call before Run.
+func (m *Manager) Bind(w *watcher.Watcher, ledger watcher.TurnLedger, spawn SpawnFunc) {
+	m.sess = &sessions{watcher: w, ledger: ledger, spawn: spawn, seq: map[string]uint64{}, applied: map[string]uint64{}}
+	w.SetRemoteSessions(remoteRouter{m: m})
+	w.ObserveSessions(m.forwardLentEvent)
+	m.SetHandler(methodSpawn, m.serveSpawn)
+	m.SetHandler(methodSession, m.serveSession)
+	m.SetHandler(methodEvent, m.serveEvent)
+	m.SetHandler(methodLedger, m.serveLedger)
+	m.SetHandler(methodRead, m.serveRead)
+	m.SetHandler(methodStat, m.serveStat)
+}
+
+// LedgerRouter is the Work ledger this computer's watcher uses: lent Sessions
+// go to the computer that owns them, every other Session to local.
+func (m *Manager) LedgerRouter(local watcher.TurnLedger) watcher.TurnLedger {
+	return &ledgerRouter{m: m, local: local}
+}
+
+// ---- The owning side ----
+
+// remoteRouter is the watcher's way to the other computers' Sessions.
+type remoteRouter struct{ m *Manager }
+
+func (r remoteRouter) Owns(id string) bool {
+	if !IsRemoteWorkerID(id) {
+		return false
+	}
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	_, ok := r.m.state.Remote[strings.TrimSpace(id)]
+	return ok
+}
+
+func (r remoteRouter) Invoke(id, method string, args watcher.RemoteArgs, reply *watcher.RemoteReply) error {
+	r.m.mu.Lock()
+	worker, ok := r.m.state.Remote[strings.TrimSpace(id)]
+	r.m.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("Worker %s is not this computer's", id)
+	}
+	timeout := 20 * time.Second
+	switch method {
+	case watcher.RemoteSendInputReady, watcher.RemoteSendInputReceiptReady, watcher.RemoteSubmitDelegatedReady,
+		watcher.RemoteSubmitDelegated, watcher.RemoteSubmitDelegatedWork, watcher.RemoteKill,
+		watcher.RemoteKillCompleted, watcher.RemoteKillResting, watcher.RemoteReclaimIdle:
+		timeout = 3 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	err := r.m.Call(ctx, worker.PeerKey, methodSession, sessionCall{ID: worker.ID, Method: method, Args: args}, reply)
+	if err != nil && ErrorCode(err) == "" && !IsOffline(err) && errors.Is(err, context.DeadlineExceeded) {
+		return &OfflineError{Name: worker.Computer, Since: time.Now().UTC(), Sent: true}
+	}
+	return err
+}
+
+// Spawn starts a Worker of this computer's Brain on another computer. Its
+// Work is created and kept here by the caller.
+func (m *Manager) Spawn(ctx context.Context, computer string, req SpawnRequest) (Spawned, error) {
+	if m.sess == nil {
+		return Spawned{}, errors.New("Workers on other computers are not available here")
+	}
+	key, view, err := m.PeerKey(computer)
+	if err != nil {
+		return Spawned{}, err
+	}
+	var spawned Spawned
+	if err := m.Call(ctx, key, methodSpawn, req, &spawned); err != nil {
+		return Spawned{}, err
+	}
+	if !IsRemoteWorkerID(spawned.ID) {
+		return Spawned{}, fmt.Errorf("%s answered with an unusable Worker id %q", view.Name, spawned.ID)
+	}
+	m.mu.Lock()
+	m.state.Remote[spawned.ID] = remoteWorker{ID: spawned.ID, PeerKey: key, Computer: view.Name, CreatedAt: time.Now().UTC()}
+	err = saveState(m.dir, m.state)
+	m.mu.Unlock()
+	if err != nil {
+		return Spawned{}, err
+	}
+	spawned.Computer = view.Name
+	// The first projection, so the Worker is listed before its first event.
+	var reply watcher.RemoteReply
+	if err := (remoteRouter{m: m}).Invoke(spawned.ID, watcher.RemoteWorker, watcher.RemoteArgs{}, &reply); err == nil && reply.Worker != nil {
+		reply.Worker.Computer = view.Name
+		m.sess.watcher.ApplyRemoteEvent(watcher.SessionEvent{Type: "worker_added", WorkerID: spawned.ID, Worker: reply.Worker})
+	}
+	return spawned, nil
+}
+
+// WorkerComputer names the computer a Worker of this computer runs on, or
+// "" for a local one.
+func (m *Manager) WorkerComputer(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if worker, ok := m.state.Remote[strings.TrimSpace(id)]; ok {
+		return m.peerNameLocked(worker.PeerKey)
+	}
+	return ""
+}
+
+// serveEvent takes an event of one of this computer's Workers from the
+// computer that runs it.
+func (m *Manager) serveEvent(_ context.Context, peer Peer, raw json.RawMessage) (any, error) {
+	var in sessionEvent
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	worker, ok := m.state.Remote[in.Event.WorkerID]
+	m.mu.Unlock()
+	if !ok || worker.PeerKey != peer.Key {
+		return nil, CodedError("not_found", "no such Worker")
+	}
+	m.sess.eventMu.Lock()
+	defer m.sess.eventMu.Unlock()
+	// Events of one computer come in order; an old one after a newer one is
+	// a retry and is dropped.
+	if last := m.sess.applied[peer.Key]; in.Seq != 0 && in.Seq <= last && in.Event.Type != "worker_resync" {
+		return nil, nil
+	}
+	if in.Seq > m.sess.applied[peer.Key] {
+		m.sess.applied[peer.Key] = in.Seq
+	}
+	if in.Event.Type == "worker_resync" {
+		in.Event.Type = "worker_metadata_change"
+	}
+	if in.Event.Worker != nil {
+		in.Event.Worker.Computer = peer.Name
+		in.Event.Worker.LentTo = ""
+	}
+	m.sess.watcher.ApplyRemoteEvent(in.Event)
+	return nil, nil
+}
+
+// serveLedger applies a ledger call from the computer that runs one of this
+// computer's Workers. Every Session it names must be one of this computer's
+// Workers that runs there.
+func (m *Manager) serveLedger(_ context.Context, peer Peer, raw json.RawMessage) (any, error) {
+	var in ledgerCall
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, err
+	}
+	if m.sess == nil || m.sess.ledger == nil {
+		return nil, errors.New("this computer has no Work ledger")
+	}
+	return applyLedger(m.sess.ledger, in.Method, in.Args, func(sessionID string) error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		worker, ok := m.state.Remote[strings.TrimSpace(sessionID)]
+		if !ok || worker.PeerKey != peer.Key {
+			return CodedError("not_found", "no such Worker")
+		}
+		return nil
+	})
+}
+
+// ---- The running side ----
+
+// serveSpawn starts a Session here for the calling computer's Brain.
+func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage) (any, error) {
+	var req SpawnRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, err
+	}
+	if m.sess == nil || m.sess.spawn == nil {
+		return nil, CodedError("unavailable", "this computer does not run Workers for other computers")
+	}
+	spawned, err := m.sess.spawn(ctx, peer.Name, req)
+	if err != nil {
+		return nil, err
+	}
+	record := lentSession{
+		ID: newWorkerID(), PeerKey: peer.Key, Session: spawned.Session, Command: spawned.Command,
+		Cwd: spawned.Cwd, CreatedAt: time.Now().UTC(),
+	}
+	if owned, err := m.sess.watcher.ResolveOwnedGeneration(spawned.Session); err == nil {
+		record.PaneGeneration = owned.PaneGeneration
+	}
+	m.mu.Lock()
+	m.state.Lent[record.ID] = record
+	err = saveState(m.dir, m.state)
+	m.mu.Unlock()
+	if err != nil {
+		_ = m.sess.watcher.KillSession(spawned.Session)
+		return nil, err
+	}
+	log.Printf("computers: %s started Worker %s here as Session %s (%s in %s)", peer.Name, record.ID, spawned.Session, spawned.Command, spawned.Cwd)
+	spawned.ID = record.ID
+	return spawned, nil
+}
+
+// lentFor finds the Session a caller's Worker runs in here. Anyone but its
+// owner is answered as if it did not exist.
+func (m *Manager) lentFor(peer Peer, id string) (lentSession, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record, ok := m.state.Lent[strings.TrimSpace(id)]
+	if !ok || record.PeerKey != peer.Key || !m.knownKeyLocked(peer.Key) {
+		return lentSession{}, CodedError("not_found", "no such Worker on this computer")
+	}
+	return record, nil
+}
+
+// lentBySession finds the lent record of a local Session.
+func (m *Manager) lentBySession(session string) (lentSession, bool) {
+	session = strings.TrimSpace(session)
+	if session == "" {
+		return lentSession{}, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, record := range m.state.Lent {
+		if record.Session == session {
+			return record, true
+		}
+	}
+	return lentSession{}, false
+}
+
+// replaced reports whether the pane behind a lent Session is no longer the
+// one started for it (a recycled id after the session host restarted).
+func (m *Manager) replaced(record lentSession) bool {
+	if record.PaneGeneration == "" {
+		return false
+	}
+	owned, err := m.sess.watcher.ResolveOwnedGeneration(record.Session)
+	return err == nil && owned.PaneGeneration != "" && owned.PaneGeneration != record.PaneGeneration
+}
+
+func (m *Manager) serveSession(_ context.Context, peer Peer, raw json.RawMessage) (any, error) {
+	var in sessionCall
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, err
+	}
+	record, err := m.lentFor(peer, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if m.replaced(record) {
+		switch in.Method {
+		case watcher.RemoteProbe:
+			return watcher.RemoteReply{Presence: watcher.SessionPresenceAbsent}, nil
+		case watcher.RemoteAbsence:
+			return watcher.RemoteReply{OK: true}, nil
+		}
+		return watcher.RemoteReply{Fault: watcher.EncodeRemoteFault(watcher.ErrSessionEnded)}, nil
+	}
+	args := in.Args
+	if in.Method == watcher.RemoteSendInputReady || in.Method == watcher.RemoteSendInputReceiptReady || in.Method == watcher.RemoteSubmitDelegatedReady {
+		// The agent here is what this computer started, whatever the owner
+		// thinks its command is.
+		args.Command = record.Command
+	}
+	rawArgs, err := json.Marshal(swapIDs(args, record.ID, record.Session))
+	if err != nil {
+		return nil, err
+	}
+	reply := m.sess.watcher.ServeRemote(record.Session, in.Method, rawArgs)
+	return swapIDs(reply, record.Session, record.ID), nil
+}
+
+// forwardLentEvent sends an event of a lent Session to its owner.
+func (m *Manager) forwardLentEvent(event watcher.SessionEvent) {
+	if m.sess == nil {
+		return
+	}
+	record, ok := m.lentBySession(event.WorkerID)
+	if !ok {
+		return
+	}
+	event = swapIDs(event, record.Session, record.ID)
+	m.sess.eventMu.Lock()
+	m.sess.seq[record.PeerKey]++
+	seq := m.sess.seq[record.PeerKey]
+	m.sess.eventMu.Unlock()
+	if event.Type == "worker_removed" {
+		m.dropLent(record.ID)
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		// An event that cannot be told now is not queued: the owner gets the
+		// current projection when the channel is back (resyncLent).
+		_ = m.Call(ctx, record.PeerKey, methodEvent, sessionEvent{Seq: seq, Event: event}, nil)
+	}()
+}
+
+// resyncLent tells an owner whose channel just opened what its Workers here
+// look like now, and that the ones it does not hear of are gone.
+func (m *Manager) resyncLent(key string) {
+	if m.sess == nil {
+		return
+	}
+	m.mu.Lock()
+	var records []lentSession
+	for _, record := range m.state.Lent {
+		if record.PeerKey == key {
+			records = append(records, record)
+		}
+	}
+	m.mu.Unlock()
+	for _, record := range records {
+		worker := m.sess.watcher.GetWorker(record.Session)
+		event := watcher.SessionEvent{Type: "worker_resync", WorkerID: record.ID}
+		if worker == nil || m.replaced(record) {
+			if presence, err := m.sess.watcher.ProbeSession(record.Session); err == nil && presence == watcher.SessionPresenceAbsent {
+				event.Type = "worker_removed"
+			} else {
+				continue
+			}
+		} else {
+			event.Worker = swapIDs(worker, record.Session, record.ID)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		_ = m.Call(ctx, key, methodEvent, sessionEvent{Event: event}, nil)
+		cancel()
+		if event.Type == "worker_removed" {
+			m.dropLent(record.ID)
+		}
+	}
+}
+
+func (m *Manager) dropLent(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.state.Lent[id]; ok {
+		delete(m.state.Lent, id)
+		m.saveLocked()
+	}
+}
+
+// LentOwner names the computer a local Session runs for, or "" when it is
+// this computer's own.
+func (m *Manager) LentOwner(session string) string {
+	record, ok := m.lentBySession(session)
+	if !ok {
+		return ""
+	}
+	return m.PeerName(record.PeerKey)
+}
+
+// swapIDs returns a copy of v with every string equal to from replaced by to:
+// a Session's id on one computer becomes its id on the other. Ids are opaque
+// tokens ("%12", "rw-…"), so an exact match is the Session and nothing else.
+func swapIDs[T any](v T, from, to string) T {
+	if from == "" || from == to {
+		return v
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var tree any
+	if err := json.Unmarshal(raw, &tree); err != nil {
+		return v
+	}
+	tree = swapTree(tree, from, to)
+	raw, err = json.Marshal(tree)
+	if err != nil {
+		return v
+	}
+	var out T
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return v
+	}
+	return out
+}
+
+func swapTree(node any, from, to string) any {
+	switch value := node.(type) {
+	case string:
+		if value == from {
+			return to
+		}
+	case []any:
+		for i := range value {
+			value[i] = swapTree(value[i], from, to)
+		}
+	case map[string]any:
+		for key, child := range value {
+			value[key] = swapTree(child, from, to)
+		}
+	}
+	return node
+}
+
+// sessionIDs lists every Session id field in v, for the owner's check that a
+// ledger call names only its own Workers.
+func sessionIDs(v any) []string {
+	var out []string
+	var walk func(reflect.Value)
+	walk = func(value reflect.Value) {
+		switch value.Kind() {
+		case reflect.Pointer, reflect.Interface:
+			if !value.IsNil() {
+				walk(value.Elem())
+			}
+		case reflect.Struct:
+			for i := 0; i < value.NumField(); i++ {
+				field := value.Type().Field(i)
+				if !field.IsExported() {
+					continue
+				}
+				if field.Name == "SessionID" && value.Field(i).Kind() == reflect.String {
+					out = append(out, value.Field(i).String())
+					continue
+				}
+				walk(value.Field(i))
+			}
+		case reflect.Slice, reflect.Array:
+			for i := 0; i < value.Len(); i++ {
+				walk(value.Index(i))
+			}
+		}
+	}
+	walk(reflect.ValueOf(v))
+	return out
+}

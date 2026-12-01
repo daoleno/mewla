@@ -359,6 +359,9 @@ func paneShowsBackgroundWork(pane string) bool {
 // the Work is waiting on it, not lost. The pane is structural evidence of the
 // Worker's own process, never a claim about what the work is.
 func (w *Watcher) WorkerWaitingOnBackgroundWork(sessionID string) bool {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteBool(remote, sessionID, RemoteBackgroundWait, RemoteArgs{}, false)
+	}
 	content, err := w.CapturePaneContent(sessionID)
 	if err != nil {
 		return false
@@ -371,6 +374,9 @@ func (w *Watcher) WorkerWaitingOnBackgroundWork(sessionID string) bool {
 // interrupt hint in its footer). A turn whose agent is visibly at work is not
 // lost, whatever its check-in lease says.
 func (w *Watcher) WorkerShowsAgentWorking(sessionID string) bool {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteBool(remote, sessionID, RemoteShowsWorking, RemoteArgs{}, true)
+	}
 	content, err := w.CapturePaneContent(sessionID)
 	if err != nil {
 		return false

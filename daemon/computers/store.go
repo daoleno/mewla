@@ -69,6 +69,10 @@ type persisted struct {
 	// key, and the daemon id it said hello with, so "last seen" (and which
 	// computer an inbound peer is) outlive a restart of this daemon.
 	Seen map[string]seenRecord `json:"seen,omitempty"`
+	// Remote are this computer's Workers on other computers; Lent the
+	// Sessions this computer runs for other computers' Brains (sessions.go).
+	Remote map[string]remoteWorker `json:"remote,omitempty"`
+	Lent   map[string]lentSession  `json:"lent,omitempty"`
 }
 
 type seenRecord struct {

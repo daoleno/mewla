@@ -441,11 +441,15 @@ type Watcher struct {
 	events             chan SessionEvent
 	// pending holds events that found events full, in order. A pump drains
 	// it, so publishing never waits on the consumer.
-	pendingMu             sync.Mutex
-	pending               []SessionEvent
-	pendingPumping        bool
-	resources             delegatedResourceManager
-	backend               sessionBackend // runs the Sessions; see sessionBackend
+	pendingMu      sync.Mutex
+	pending        []SessionEvent
+	pendingPumping bool
+	resources      delegatedResourceManager
+	backend        sessionBackend // runs the Sessions; see sessionBackend
+	// remote runs this computer's Sessions on other computers; remoteWorkers
+	// is their projection, as the other computer last reported it (remote.go).
+	remote                RemoteSessions
+	remoteWorkers         map[string]*classifier.Worker
 	sessionInput          *sessionInputOwner
 	screens               *paneScreens
 	targetProcessResolver func(string) (targetProcessIdentity, bool)
@@ -699,6 +703,9 @@ func (w *Watcher) targetForSessionProbe(sessionID string) (targetProcessIdentity
 // current Turn because sending input to it would be unsafe. A Turn whose own
 // process is proven to still be the Session's keeps (or gets back) control.
 func (w *Watcher) ResolveOwnedGeneration(sessionID string) (OwnedGeneration, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteGeneration(remote, sessionID, RemoteOwnedGeneration)
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		return OwnedGeneration{}, fmt.Errorf("missing session id")
@@ -814,6 +821,9 @@ func (w *Watcher) reproveOwnership(sessionID string, turn TurnSnapshot, observed
 // SessionReclaimed says whether Mewla closed sessionID after its Work was
 // completed. It only reads the ledger.
 func (w *Watcher) SessionReclaimed(sessionID string) bool {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteBool(remote, sessionID, RemoteReclaimed, RemoteArgs{}, false)
+	}
 	turn, found, err := w.ledgerTurn(strings.TrimSpace(sessionID))
 	return err == nil && found && turn.Reclaimed
 }
@@ -832,6 +842,9 @@ func (w *Watcher) ledgerTurn(sessionID string) (TurnSnapshot, bool, error) {
 // concerns owned by sessionInputOwner.submitDelegated, which has the exact
 // receipt and mutation-boundary ledger needed for that decision.
 func (w *Watcher) ResolveDelegatedControl(sessionID string) (OwnedGeneration, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteGeneration(remote, sessionID, RemoteDelegatedControl)
+	}
 	return w.resolveOwnedTarget(sessionID)
 }
 
@@ -840,6 +853,10 @@ func (w *Watcher) ResolveDelegatedControl(sessionID string) (OwnedGeneration, er
 // authority. Provider activity and Host-lane serialization are proved at the
 // subsequent Host admission boundary.
 func (w *Watcher) ResolveBrainHostGeneration(sessionID string) (OwnedGeneration, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_ = remote
+		return OwnedGeneration{}, ErrNotOwnedDelegatedWorker
+	}
 	return w.resolveOwnedTarget(sessionID)
 }
 
@@ -1186,6 +1203,9 @@ func (w *Watcher) Workers() []*classifier.Worker {
 		}
 		result = append(result, cloneWorker(a))
 	}
+	for _, a := range w.remoteWorkers {
+		result = append(result, cloneWorker(a))
+	}
 	return result
 }
 
@@ -1224,6 +1244,9 @@ func (w *Watcher) GetWorker(id string) *classifier.Worker {
 	defer w.mu.RUnlock()
 	a, ok := w.workers[id]
 	if !ok {
+		if remote, found := w.remoteWorkerLocked(id); found {
+			return cloneWorker(remote)
+		}
 		return nil
 	}
 	return cloneWorker(a)
@@ -1238,6 +1261,10 @@ func (w *Watcher) GetWorker(id string) *classifier.Worker {
 // terminal states then share the one canonical reducer. Markerless and
 // pre-contract Sessions retain their existing projection behavior.
 func (w *Watcher) UpdateWorkerProgress(id string, progress classifier.WorkerProgress) (*classifier.Worker, error) {
+	if remote, ok := w.remoteFor(id); ok {
+		reply, err := w.invokeRemote(remote, id, RemoteReportProgress, RemoteArgs{Progress: &progress})
+		return w.remoteProjection(id, reply.Worker), err
+	}
 	worker, _, err := w.ReportWorkerProgress(id, progress)
 	return worker, err
 }
@@ -1246,6 +1273,10 @@ func (w *Watcher) UpdateWorkerProgress(id string, progress classifier.WorkerProg
 // be told about an accepted report (for example that it was recorded on the
 // Session's current turn rather than the superseded one it named).
 func (w *Watcher) ReportWorkerProgress(id string, progress classifier.WorkerProgress) (*classifier.Worker, string, error) {
+	if remote, ok := w.remoteFor(id); ok {
+		reply, err := w.invokeRemote(remote, id, RemoteReportProgress, RemoteArgs{Progress: &progress})
+		return w.remoteProjection(id, reply.Worker), reply.Text, err
+	}
 	notice := ""
 	worker, err := w.updateWorkerProgress(id, progress, &notice)
 	if err != nil {
@@ -1478,6 +1509,10 @@ func progressCriteriaMet(detailsJSON string) bool {
 // never inherits the previous turn's done projection while its new provider
 // turn is live or admitted.
 func (w *Watcher) RebindDelegatedTurnProjection(id string) (*classifier.Worker, error) {
+	if remote, ok := w.remoteFor(id); ok {
+		reply, err := w.invokeRemote(remote, id, RemoteRebindProjection, RemoteArgs{})
+		return w.remoteProjection(id, reply.Worker), err
+	}
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, fmt.Errorf("missing agent id")
@@ -1593,6 +1628,11 @@ var ErrOwnedGenerationMismatch = errors.New("owned Session generation mismatch")
 // Probe failures collapse to false for backward-compatible callers; prefer
 // ProbeSession when absence must be proven.
 func (w *Watcher) HasSession(target string) bool {
+	if remote, ok := w.remoteFor(target); ok {
+		// Unknown is not absent.
+		reply, err := w.invokeRemote(remote, target, RemoteProbe, RemoteArgs{})
+		return err != nil || reply.Presence != SessionPresenceAbsent
+	}
 	presence, err := w.ProbeSession(target)
 	return err == nil && presence == SessionPresencePresent
 }
@@ -1601,6 +1641,13 @@ func (w *Watcher) HasSession(target string) bool {
 // Mewla-owned target. An ambient target with the same name is absent from Mewla's
 // lifecycle, not present. Transport/probe failures return Unknown with an error.
 func (w *Watcher) ProbeSession(target string) (SessionPresence, error) {
+	if remote, ok := w.remoteFor(target); ok {
+		reply, err := w.invokeRemote(remote, target, RemoteProbe, RemoteArgs{})
+		if err != nil {
+			return SessionPresenceUnknown, err
+		}
+		return reply.Presence, nil
+	}
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return SessionPresenceAbsent, nil
@@ -1618,6 +1665,9 @@ func (w *Watcher) ProbeSession(target string) (SessionPresence, error) {
 // SessionExited reports a Session whose program has ended: the host keeps
 // it, with its last screen, until it is closed.
 func (w *Watcher) SessionExited(id string) bool {
+	if remote, ok := w.remoteFor(id); ok {
+		return w.remoteBool(remote, id, RemoteExited, RemoteArgs{}, false)
+	}
 	host := w.host()
 	if host == nil || !host.validID(strings.TrimSpace(id)) {
 		return false
@@ -1630,6 +1680,13 @@ func (w *Watcher) SessionExited(id string) bool {
 // about itself (OSC 7501: working, blocked, idle, done, error) and when. agy
 // reports it; a program that does not has none.
 func (w *Watcher) SessionProgressStatus(id string) (state string, at time.Time, ok bool) {
+	if remote, ok := w.remoteFor(id); ok {
+		reply, err := w.invokeRemote(remote, id, RemoteProgressStatus, RemoteArgs{})
+		if err != nil {
+			return "", time.Time{}, false
+		}
+		return reply.Text, reply.At, reply.OK
+	}
 	host := w.host()
 	if host == nil || !host.validID(strings.TrimSpace(id)) {
 		return "", time.Time{}, false
@@ -1731,6 +1788,13 @@ func (e SessionExit) TailLine(lines, max int) string {
 // host still keeps it. ok is false for a live Session or a Session the host
 // no longer has.
 func (w *Watcher) SessionExitReport(id string) (SessionExit, bool) {
+	if remote, ok := w.remoteFor(id); ok {
+		reply, err := w.invokeRemote(remote, id, RemoteExitReport, RemoteArgs{})
+		if err != nil || reply.Exit == nil {
+			return SessionExit{}, false
+		}
+		return *reply.Exit, reply.OK
+	}
 	id = strings.TrimSpace(id)
 	host := w.host()
 	if host == nil || !host.validID(id) {
@@ -1759,6 +1823,13 @@ func (w *Watcher) SessionExitReport(id string) (SessionExit, bool) {
 // callers must treat that as Unknown and retain the canonical Turn. ProbeSession
 // keeps its long-standing absent-on-no-server semantics for cleanup callers.
 func (w *Watcher) ResolveDelegatedAbsence(target string) (bool, error) {
+	if remote, ok := w.remoteFor(target); ok {
+		reply, err := w.invokeRemote(remote, target, RemoteAbsence, RemoteArgs{})
+		if err != nil {
+			return false, err
+		}
+		return reply.OK, nil
+	}
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return false, fmt.Errorf("missing session id")
@@ -1774,6 +1845,13 @@ func (w *Watcher) ResolveDelegatedAbsence(target string) (bool, error) {
 // session. The brain service uses it for the Host foreground gate and the
 // delegated provider admission window.
 func (w *Watcher) ProbeProviderEvidence(sessionID string) (ProviderActivityObservation, bool, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		reply, err := w.invokeRemote(remote, sessionID, RemoteProviderEvidence, RemoteArgs{})
+		if reply.Observation == nil {
+			return ProviderActivityObservation{}, false, err
+		}
+		return *reply.Observation, reply.OK, err
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		return ProviderActivityObservation{}, false, fmt.Errorf("missing session id")
@@ -1797,6 +1875,13 @@ func (w *Watcher) ProbeProviderEvidence(sessionID string) (ProviderActivityObser
 // transcript (ProviderTranscriptProbe); a probe that reads nothing else
 // answers as ProbeProviderEvidence does.
 func (w *Watcher) ProbeProviderTranscript(sessionID string) (ProviderActivityObservation, bool) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		reply, err := w.invokeRemote(remote, sessionID, RemoteProviderTranscript, RemoteArgs{})
+		if err != nil || reply.Observation == nil {
+			return ProviderActivityObservation{}, false
+		}
+		return *reply.Observation, reply.OK
+	}
 	worker := w.GetWorker(strings.TrimSpace(sessionID))
 	if worker == nil {
 		return ProviderActivityObservation{}, false
@@ -3184,6 +3269,10 @@ func (w *Watcher) capturePaneContent(target string) (string, bool, int) {
 
 // CapturePaneContent returns a plain-text snapshot of an owned Session.
 func (w *Watcher) CapturePaneContent(sessionID string) (string, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		reply, err := w.invokeRemote(remote, sessionID, RemoteCapture, RemoteArgs{})
+		return reply.Text, err
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		return "", fmt.Errorf("missing session id")
@@ -3203,6 +3292,10 @@ func (w *Watcher) CapturePaneContent(sessionID string) (string, error) {
 
 // SendKey sends a single named key to the owned Session.
 func (w *Watcher) SendKey(sessionID, key string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteSendKey, RemoteArgs{Key: key})
+		return err
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	key = strings.TrimSpace(key)
 	if sessionID == "" {
@@ -3300,6 +3393,10 @@ func allowedLiteralKeyByte(key byte) bool {
 
 // SendInput sends text to an owned Session and treats trailing newlines as submit.
 func (w *Watcher) SendInput(sessionID, text string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteSendInput, RemoteArgs{Text: text})
+		return err
+	}
 	identity, known := w.targetForSession(sessionID)
 	if !known {
 		return definitelyNotSubmitted("", fmt.Errorf("target provider could not be proven"))
@@ -3333,6 +3430,9 @@ func (w *Watcher) SendInputWithReceipt(sessionID, text, receipt string) error {
 }
 
 func (w *Watcher) SendInputWithReceiptResult(sessionID, text, receipt string) (InputResult, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteInput(remote, sessionID, RemoteSendInputReceipt, receipt, RemoteArgs{Text: text, Receipt: receipt})
+	}
 	receipt = strings.TrimSpace(receipt)
 	if receipt == "" {
 		return InputResult{Outcome: InputNotSubmitted}, definitelyNotSubmitted("", fmt.Errorf("input receipt is required"))
@@ -3368,6 +3468,9 @@ func (w *Watcher) SendInputWithReceiptWhenReadyResult(
 	sessionID, command, payload string,
 	receiptFor InputReceiptForGeneration,
 ) (InputResult, OwnedGeneration, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteSendInputReceiptReady(remote, sessionID, command, payload, receiptFor)
+	}
 	if receiptFor == nil {
 		err := definitelyNotSubmitted("", fmt.Errorf("input receipt authority is required"))
 		return InputResult{Outcome: InputNotSubmitted}, OwnedGeneration{}, err
@@ -3418,6 +3521,13 @@ func (w *Watcher) SendInputWithReceiptWhenReadyResult(
 // process and pane generation still match the current target; replacement is
 // returned as an error so callers hold without replay.
 func (w *Watcher) InputReceiptResult(sessionID, receipt string) (InputResult, bool, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		reply, err := w.invokeRemote(remote, sessionID, RemoteInputReceipt, RemoteArgs{Receipt: receipt})
+		if reply.Input == nil {
+			return InputResult{Receipt: receipt}, false, err
+		}
+		return *reply.Input, reply.OK, err
+	}
 	receipt = strings.TrimSpace(receipt)
 	if receipt == "" {
 		return InputResult{Outcome: InputNotSubmitted}, false, fmt.Errorf("input receipt is required")
@@ -3439,6 +3549,10 @@ func (w *Watcher) InputReceiptResult(sessionID, receipt string) (InputResult, bo
 // Claude, Grok, Pi, and OpenCode UIs must reach an input prompt so Mewla does not
 // paste a task into a startup screen before the composer can accept Enter-to-send.
 func (w *Watcher) SendInputWhenReady(sessionID, command, text string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteSendInputReady, RemoteArgs{Command: command, Text: text})
+		return err
+	}
 	return w.sendInputWhenReadyAttempt(sessionID, command, text, inputReadyTimeout(command))
 }
 
@@ -3456,6 +3570,10 @@ const inputReadyRetryInterval = 250 * time.Millisecond
 // and is never replayed blindly. A non-positive budget keeps the legacy
 // single-attempt behavior.
 func (w *Watcher) SendInputWhenReadyBudgeted(sessionID, command, text string, budget time.Duration) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteSendInputReady, RemoteArgs{Command: command, Text: text, Budget: budget})
+		return err
+	}
 	if budget <= 0 {
 		return w.SendInputWhenReady(sessionID, command, text)
 	}
@@ -3525,6 +3643,9 @@ func (w *Watcher) SubmitDelegatedInputWhenReady(
 	sessionID, command, payload, workID, turnID string,
 	acceptedAt time.Time,
 ) (InputResult, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteInput(remote, sessionID, RemoteSubmitDelegatedReady, turnID, RemoteArgs{Command: command, Text: payload, WorkID: workID, TurnID: turnID, At: acceptedAt})
+	}
 	return w.submitDelegatedInputWhenReadyAttempt(
 		sessionID, command, payload, workID, turnID, acceptedAt, inputReadyTimeout(command),
 	)
@@ -3539,6 +3660,9 @@ func (w *Watcher) SubmitDelegatedInputWhenReadyBudgeted(
 	acceptedAt time.Time,
 	budget time.Duration,
 ) (InputResult, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteInput(remote, sessionID, RemoteSubmitDelegatedReady, turnID, RemoteArgs{Command: command, Text: payload, WorkID: workID, TurnID: turnID, At: acceptedAt, Budget: budget})
+	}
 	if budget <= 0 {
 		return w.SubmitDelegatedInputWhenReady(sessionID, command, payload, workID, turnID, acceptedAt)
 	}
@@ -3614,6 +3738,9 @@ func (w *Watcher) SubmitDelegatedInput(
 	sessionID, payload, turnID string,
 	acceptedAt time.Time,
 ) (InputResult, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteInput(remote, sessionID, RemoteSubmitDelegated, turnID, RemoteArgs{Text: payload, TurnID: turnID, At: acceptedAt})
+	}
 	if _, ownershipErr := w.ResolveOwnedGeneration(sessionID); ownershipErr != nil {
 		return InputResult{Outcome: InputNotSubmitted, Receipt: turnID},
 			definitelyNotSubmitted(turnID, ownershipErr)
@@ -3662,6 +3789,9 @@ func (w *Watcher) SubmitDelegatedWorkInput(
 	sessionID, payload, workID, turnID, purpose, purposeID string,
 	acceptedAt time.Time,
 ) (InputResult, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		return w.remoteInput(remote, sessionID, RemoteSubmitDelegatedWork, turnID, RemoteArgs{Text: payload, WorkID: workID, TurnID: turnID, Purpose: purpose, PurposeID: purposeID, At: acceptedAt})
+	}
 	if _, ownershipErr := w.ResolveOwnedGeneration(sessionID); ownershipErr != nil {
 		return InputResult{Outcome: InputNotSubmitted, Receipt: turnID},
 			definitelyNotSubmitted(turnID, ownershipErr)
@@ -3694,6 +3824,11 @@ func (w *Watcher) SubmitBrainHostInput(
 	sessionID, payload, claimToken, workID, providerTurnID string,
 	acceptedAt time.Time,
 ) (InputResult, error) {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_ = remote
+		return InputResult{Outcome: InputNotSubmitted, Receipt: providerTurnID, TurnID: providerTurnID},
+			definitelyNotSubmitted(providerTurnID, fmt.Errorf("Brain's own Session never runs on another computer"))
+	}
 	if _, ownershipErr := w.ResolveBrainHostGeneration(sessionID); ownershipErr != nil {
 		return InputResult{Outcome: InputNotSubmitted, Receipt: providerTurnID, TurnID: providerTurnID},
 			definitelyNotSubmitted(providerTurnID, ownershipErr)
@@ -4304,6 +4439,10 @@ func commandOutputSuffix(output []byte) string {
 // production action is "pause", sent by the app's stop control: an agent with a
 // typed way to stop its turn is stopped there, any other gets Ctrl-C.
 func (w *Watcher) SendAction(sessionID, action string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteSendAction, RemoteArgs{Action: action})
+		return err
+	}
 	var keys []string
 	switch action {
 	case "pause":
@@ -4845,6 +4984,10 @@ func loginShellFromPasswd() string {
 // KillCompletedSession shares the input lock with sends, so acceptance cleanup
 // cannot kill a newer turn admitted between its eligibility read and teardown.
 func (w *Watcher) KillCompletedSession(sessionID, turnID string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteKillCompleted, RemoteArgs{TurnID: turnID})
+		return err
+	}
 	return w.killOwnedSession(sessionID, turnID, false)
 }
 
@@ -4853,6 +4996,10 @@ func (w *Watcher) KillCompletedSession(sessionID, turnID string) error {
 // that reported its end is torn down only once the Session has rested, so a
 // Worker that went on after its report is never cut off.
 func (w *Watcher) KillRestingSession(sessionID, turnID string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteKillResting, RemoteArgs{TurnID: turnID})
+		return err
+	}
 	return w.killOwnedSession(sessionID, turnID, true)
 }
 
@@ -4976,6 +5123,9 @@ func (w *Watcher) completedTargetIdentity(sessionID string) (targetProcessIdenti
 // ledger turn is not settled, or, without one, it is running or blocked on an
 // answer. A long quiet tool call (a build, a wait) is still a turn running.
 func (w *Watcher) WorkerTurnActive(id string) bool {
+	if remote, ok := w.remoteFor(id); ok {
+		return w.remoteBool(remote, id, RemoteTurnActive, RemoteArgs{}, true)
+	}
 	if w == nil {
 		return false
 	}
@@ -4997,6 +5147,10 @@ func (w *Watcher) WorkerTurnActive(id string) bool {
 // resources. Missing panes are idempotent; resource release errors remain
 // retryable as ErrDelegatedResourceRelease.
 func (w *Watcher) KillSession(sessionID string) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteKill, RemoteArgs{})
+		return err
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		return nil

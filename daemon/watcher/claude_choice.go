@@ -51,6 +51,10 @@ type claudeChoicePane interface {
 // given answers. Every key is preceded by a fresh capture that proves the
 // prompt is still the expected one; any mismatch stops before the next key.
 func (w *Watcher) AnswerClaudeChoice(sessionID string, questions []ClaudeChoiceQuestion, answers []ClaudeChoiceAnswer) error {
+	if remote, ok := w.remoteFor(sessionID); ok {
+		_, err := w.invokeRemote(remote, sessionID, RemoteAnswerClaudeChoice, RemoteArgs{Questions: questions, Answers: answers})
+		return err
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		return refuseClaudeChoice("missing session id")

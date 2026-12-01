@@ -43,6 +43,11 @@ type Worker struct {
 	// ExecutorID names the executors.toml entry the Worker was launched from.
 	// Empty for a Worker Mewla did not launch.
 	ExecutorID string `json:"executor_id,omitempty"`
+	// Computer names the other computer this Worker runs on for this
+	// computer's Brain; LentTo the computer whose Brain owns this Worker that
+	// runs here. Both are empty for an ordinary local Worker.
+	Computer string `json:"computer,omitempty"`
+	LentTo   string `json:"lent_to,omitempty"`
 	// AgentControl is the socket of the agent's own control server, when the
 	// launch started one for Mewla. It is never sent to a phone.
 	AgentControl string      `json:"-"`

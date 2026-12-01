@@ -170,5 +170,9 @@ func ParseLeftBehind(details string) *LeftBehind {
 // the session host, left on this computer ("" for nothing): for a loss Brain
 // finds itself (a Session absent after a restart).
 func (w *Watcher) LeftBehindDetails(id string) string {
+	if remote, ok := w.remoteFor(id); ok {
+		reply, _ := w.invokeRemote(remote, id, RemoteLeftBehind, RemoteArgs{})
+		return reply.Text
+	}
 	return leftBehindDetails(w.leftBehind(id, true, time.Now()))
 }
