@@ -2967,6 +2967,9 @@ func controlError(stateDir string, err error) error {
 }
 
 func callControl(cfg cliConfig, req control.Request) (control.Response, error) {
+	if req.CallerSession == "" {
+		req.CallerSession = strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID"))
+	}
 	socketPath, err := control.DefaultSocketPath(cfg.stateDir)
 	if err != nil {
 		return control.Response{}, err

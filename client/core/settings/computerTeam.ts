@@ -31,6 +31,11 @@ export function peersForDaemon(peers: readonly ComputerPeer[], daemonId: string)
   });
 }
 
+/** Whether a computer whose peer list is `peers` dials the computer `daemonId`. */
+export function dials(peers: readonly ComputerPeer[], daemonId: string): boolean {
+  return peersForDaemon(peers, daemonId).some((peer) => peer.direction === "outbound");
+}
+
 /** The addresses of `other` another computer could dial. The phone's own Link tunnel is never passed on. */
 export function otherComputerURLs(other: StoredServer): string[] {
   const urls: string[] = [];
@@ -159,7 +164,9 @@ async function joinAll(servers: readonly StoredServer[], deps: TeamDeps): Promis
       const rightPeers = peers.get(right.id);
       if (!leftPeers || !rightPeers || left.daemonId === right.daemonId) continue;
       const key = pairKey(left.daemonId, right.daemonId);
-      if (peersForDaemon(leftPeers, right.daemonId).length > 0 || peersForDaemon(rightPeers, left.daemonId).length > 0) {
+      // Joined means one of the two dials the other. An inbound entry alone is
+      // a key the other computer forgot: nobody dials, so introduce them again.
+      if (dials(leftPeers, right.daemonId) || dials(rightPeers, left.daemonId)) {
         apart.delete(key);
         continue;
       }

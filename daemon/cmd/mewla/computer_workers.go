@@ -154,7 +154,7 @@ func (a *controlApp) handleRemoteWorkerSpawn(req control.Request, computer strin
 		}
 	}
 	if ownedWork.ID != "" {
-		a.recordSpawnWorkWorker(ownedWork.ID, spawned.ID, name, spawned.Cwd, spawned.Executor, spawned.Command)
+		a.recordSpawnWorkWorkerOn(ownedWork.ID, spawned.ID, name, spawned.Cwd, spawned.Executor, spawned.Command, spawned.Computer)
 		if refreshed, err := a.brainStore.Work(ownedWork.ID); err == nil {
 			ownedWork = refreshed
 		}
@@ -179,7 +179,12 @@ var _ = brain.WorkOpen
 // answers or closes it. The person can always step in (the app, its terminal,
 // or -force here).
 func (a *controlApp) refuseLentWorker(req control.Request) *control.Response {
-	if a == nil || a.computers == nil || req.Force {
+	if a == nil || a.computers == nil {
+		return nil
+	}
+	// -force is the person's, from their own shell; Brain or a Worker here
+	// never takes over another Brain's Worker.
+	if req.Force && strings.TrimSpace(req.CallerSession) == "" {
 		return nil
 	}
 	owner := a.computers.LentOwner(strings.TrimSpace(req.WorkerID))

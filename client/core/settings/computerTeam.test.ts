@@ -43,12 +43,23 @@ describe("introducing computers", () => {
     expect(dialed).toEqual(["mac->linux"]);
   });
 
-  test("a pair connected either way is left alone", async () => {
+  test("a pair where one dials the other is left alone", async () => {
     resetComputerTeamForTests();
     const dialed: string[] = [];
-    const inbound: ComputerPeer = { name: "Mac", device_id: `computer-${"a".repeat(16)}`, direction: "inbound", online: true };
-    await joinComputers([mac, linux], deps({ mac: [], linux: [inbound] }, async (from, to) => void dialed.push(`${from.id}->${to.id}`)));
+    const inbound: ComputerPeer = { name: "Mac", device_id: `computer-${mac.daemonId.slice(0, 16)}`, direction: "inbound", online: true };
+    const outbound: ComputerPeer = { name: "Linux", daemon_id: linux.daemonId, direction: "outbound", online: true };
+    await joinComputers([mac, linux], deps({ mac: [outbound], linux: [inbound] }, async (from, to) => void dialed.push(`${from.id}->${to.id}`)));
     expect(dialed).toEqual([]);
+  });
+
+  test("a key one side forgot is joined again: nobody dials it", async () => {
+    resetComputerTeamForTests();
+    const dialed: string[] = [];
+    // The owner's Manjaro and Mac since 11-23: the Mac forgot Linux, Linux
+    // still holds the Mac's old key.
+    const stale: ComputerPeer = { name: "Mac", device_id: `computer-${mac.daemonId.slice(0, 16)}`, direction: "inbound", online: false };
+    await joinComputers([mac, linux], deps({ mac: [], linux: [stale] }, async (from, to) => void dialed.push(`${from.id}->${to.id}`)));
+    expect(dialed).toEqual(["mac->linux"]);
   });
 
   test("a computer that does not answer is skipped", async () => {

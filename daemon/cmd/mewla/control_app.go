@@ -159,7 +159,12 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		if a.computers == nil {
 			return control.ErrorResponse("computers_unavailable", "Computers are not running")
 		}
-		result, err := a.computers.Handle(context.Background(), *req.ComputersRequest)
+		asked := *req.ComputersRequest
+		asked.Asker = "this computer's shell"
+		if caller := strings.TrimSpace(req.CallerSession); caller != "" {
+			asked.Asker = "Session " + caller
+		}
+		result, err := a.computers.Handle(context.Background(), asked)
 		if err != nil {
 			return control.ErrorResponse("computers_failed", err.Error())
 		}
@@ -691,6 +696,19 @@ func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {
 	if a == nil || a.watcher == nil {
 		return control.ErrorResponse("watcher_unavailable", "Worker watcher is not running.")
 	}
+	// A Work stays on its computer: a continuation or retry goes where its
+	// Worker ran, never silently elsewhere.
+	if workID := strings.TrimSpace(req.WorkID); workID != "" && a.brainStore != nil {
+		if workComputer, err := a.brainStore.WorkComputer(workID); err == nil && workComputer != "" {
+			asked := strings.TrimSpace(req.Computer)
+			if asked == "" {
+				req.Computer = workComputer
+			} else if !strings.EqualFold(asked, workComputer) {
+				return control.ErrorResponse("work_on_other_computer", fmt.Sprintf(
+					"Work %s runs on %s; continue it there (-computer %s) or start a new Work for %s.", workID, workComputer, workComputer, asked))
+			}
+		}
+	}
 	if computer := strings.TrimSpace(req.Computer); computer != "" {
 		return a.handleRemoteWorkerSpawn(req, computer)
 	}
@@ -926,6 +944,12 @@ func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {
 // command (before any Model Profile route), so an agent that ends is started
 // again the same way in its conversation.
 func (a *controlApp) recordSpawnWorkWorker(workID, sessionID, name, cwd, executorID, launch string) {
+	a.recordSpawnWorkWorkerOn(workID, sessionID, name, cwd, executorID, launch, "")
+}
+
+// recordSpawnWorkWorkerOn is recordSpawnWorkWorker for a Worker on another
+// computer (computer names it).
+func (a *controlApp) recordSpawnWorkWorkerOn(workID, sessionID, name, cwd, executorID, launch, computer string) {
 	if a == nil || a.brainStore == nil {
 		return
 	}
@@ -937,7 +961,7 @@ func (a *controlApp) recordSpawnWorkWorker(workID, sessionID, name, cwd, executo
 	}
 	if _, err := a.brainStore.RecordWorkWorker(brain.WorkWorkerRecord{
 		WorkID: workID, SessionID: sessionID, Name: name, ExecutorID: executorID, Provider: provider, Cwd: cwd,
-		LaunchCommand: launch,
+		LaunchCommand: launch, Computer: computer,
 	}); err != nil {
 		log.Printf("brain Work %s Worker %s record failed: %v", workID, sessionID, err)
 	}

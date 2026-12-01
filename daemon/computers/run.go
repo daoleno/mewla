@@ -130,7 +130,6 @@ func (m *Manager) RunCommand(ctx context.Context, computer string, req RunReques
 	return out, nil
 }
 
-
 func clipText(value string, n int) string {
 	if len(value) <= n {
 		return value

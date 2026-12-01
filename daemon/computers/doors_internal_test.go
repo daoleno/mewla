@@ -20,6 +20,14 @@ func TestSwapIDsReplacesTheSessionOnly(t *testing.T) {
 	if got.ID != "rw-aa" || got.Hint != "mewla worker answer -id rw-aa -prompt p" || got.Tags[0] != "rw-aa" || got.Tags[1] != "x" {
 		t.Fatalf("swap = %+v", got)
 	}
+	type cursor struct {
+		ID     string
+		Cursor uint64
+	}
+	big := swapIDs(cursor{ID: "mh-0123456789abcdef", Cursor: 1<<63 + 12345}, "mh-0123456789abcdef", "rw-aa")
+	if big.Cursor != 1<<63+12345 || big.ID != "rw-aa" {
+		t.Fatalf("a large number changed: %+v", big)
+	}
 	short := swapIDs(view{ID: "%12", Hint: "%123 and %12"}, "%12", "rw-bb")
 	if short.ID != "rw-bb" || short.Hint != "%123 and %12" {
 		t.Fatalf("a short id is swapped only whole: %+v", short)
@@ -28,9 +36,16 @@ func TestSwapIDsReplacesTheSessionOnly(t *testing.T) {
 
 func TestLedgerCallsNameOnlyTheCallersWorkers(t *testing.T) {
 	ledger := &recordingLedger{}
-	owns := func(id string) error {
-		if id != "rw-mine" {
-			return CodedError("not_found", "no such Worker")
+	owns := func(sessions, works []string) error {
+		for _, id := range sessions {
+			if id != "rw-mine" {
+				return CodedError("not_found", "no such Worker")
+			}
+		}
+		for _, id := range works {
+			if id != "work-mine" {
+				return CodedError("not_found", "no such Work")
+			}
 		}
 		return nil
 	}
@@ -43,6 +58,11 @@ func TestLedgerCallsNameOnlyTheCallersWorkers(t *testing.T) {
 	if _, err := applyLedger(ledger, ledgerApplyFact, mixed, owns); err == nil || ledger.calls != 1 {
 		t.Fatalf("mixed fact reached the ledger: %v", err)
 	}
+	// The admission names my Worker but someone else's Work.
+	otherWork, _ := json.Marshal(ledgerArgs{SessionID: "rw-mine", Admission: &watcher.InputAdmission{SessionID: "rw-mine", WorkID: "work-other"}})
+	if _, err := applyLedger(ledger, ledgerPrepareAdmission, otherWork, owns); err == nil {
+		t.Fatal("an admission for another Work was served")
+	}
 	none, _ := json.Marshal(ledgerArgs{})
 	if _, err := applyLedger(ledger, ledgerTurn, none, owns); err == nil {
 		t.Fatal("a call naming no Worker was served")
@@ -51,7 +71,9 @@ func TestLedgerCallsNameOnlyTheCallersWorkers(t *testing.T) {
 
 type recordingLedger struct{ calls int }
 
-func (l *recordingLedger) Turn(string) (watcher.TurnSnapshot, bool, error) { return watcher.TurnSnapshot{}, false, nil }
+func (l *recordingLedger) Turn(string) (watcher.TurnSnapshot, bool, error) {
+	return watcher.TurnSnapshot{}, false, nil
+}
 func (l *recordingLedger) ApplyTurnFact(watcher.TurnFact) (watcher.TurnSnapshot, bool, error) {
 	l.calls++
 	return watcher.TurnSnapshot{}, true, nil

@@ -139,6 +139,9 @@ type Request struct {
 	ExpectedDaemonID string `json:"expected_daemon_id,omitempty"`
 	// Path is "<computer>:<path>" for read and ls.
 	Path string `json:"path,omitempty"`
+	// Asker says who asked, for the log of joins and removals; set by this
+	// daemon, never taken from the request.
+	Asker string `json:"-"`
 	// Argv, Dir and TimeoutSeconds are what run runs on Computer.
 	Argv           []string `json:"argv,omitempty"`
 	Dir            string   `json:"dir,omitempty"`
@@ -154,9 +157,9 @@ type Result struct {
 	ExpiresAt *time.Time   `json:"expires_at,omitempty"`
 	// File and Data answer ls and read; Truncated says Data stops before the
 	// end of the file.
-	File      *FileInfo `json:"file,omitempty"`
-	Data      []byte    `json:"data,omitempty"`
-	Truncated bool      `json:"truncated,omitempty"`
+	File      *FileInfo  `json:"file,omitempty"`
+	Data      []byte     `json:"data,omitempty"`
+	Truncated bool       `json:"truncated,omitempty"`
 	Run       *RunResult `json:"run,omitempty"`
 }
 

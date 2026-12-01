@@ -103,8 +103,8 @@ func TestWorkerOnAnotherComputerBelongsToItsStarter(t *testing.T) {
 	// Another computer paired with the Mac cannot reach linux's Worker there.
 	var reply watcher.RemoteReply
 	err = other.manager.CallComputer(callCtx, "mac", "worker.session", map[string]any{"id": spawned.ID, "method": watcher.RemoteCapture}, &reply)
-	if computers.ErrorCode(err) != "not_found" {
-		t.Fatalf("a third computer acting on linux's Worker = %v", err)
+	if err != nil || reply.Fault == nil || reply.Text != "" || !strings.Contains(reply.Fault.Message, "ended") {
+		t.Fatalf("a third computer acting on linux's Worker = %+v, %v", reply, err)
 	}
 	// Nor write linux's ledger for it.
 	err = other.manager.CallComputer(callCtx, "mac", "worker.ledger", map[string]any{"method": "apply_fact", "args": map[string]any{"session_id": spawned.ID}}, nil)

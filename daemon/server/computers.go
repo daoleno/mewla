@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -95,7 +96,8 @@ func (s *Server) handleComputers(w http.ResponseWriter, r *http.Request) {
 			action = "remove"
 		}
 		purpose := "mewla-computer-admin:" + action + ":" + r.Method + ":/computers:sha256=" + hex.EncodeToString(sum[:])
-		if _, ok := s.authenticateRequest(w, r, purpose); !ok {
+		device, ok := s.authenticateRequest(w, r, purpose)
+		if !ok {
 			return
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
@@ -103,6 +105,10 @@ func (s *Server) handleComputers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Action = action
+		req.Asker = "the app"
+		if device != nil {
+			req.Asker = fmt.Sprintf("%s (%s)", device.Name, device.ID)
+		}
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return

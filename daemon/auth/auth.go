@@ -388,6 +388,14 @@ func (m *Manager) EnrollDevice(token, expectedDaemonID, expectedPublicKeyHex, de
 		return nil, ErrWrongDaemon
 	}
 
+	// A computer that pairs again with a fresh invite replaces the key it had
+	// here: its old key is revoked once the new one is saved (after the lock).
+	replaced := false
+	defer func() {
+		if replaced {
+			m.publishRevocation(deviceID)
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	pairing, ok := m.pairings[token]
@@ -415,7 +423,13 @@ func (m *Manager) EnrollDevice(token, expectedDaemonID, expectedPublicKeyHex, de
 	}
 	existing, ok := m.devices[deviceID]
 	if ok && existing.PublicKeyHex != devicePublicKeyHex {
-		return nil, ErrDeviceKeyMismatch
+		// Another Mewla computer that forgot this one (its key is gone) joins
+		// again with a fresh one-time invite: the invite is the person's
+		// say-so, and the computer has one key here, the new one.
+		if existing.Kind != DeviceKindComputer || pairing.Kind != DeviceKindComputer {
+			return nil, ErrDeviceKeyMismatch
+		}
+		replaced = true
 	}
 
 	if ok && existing.Kind != pairing.Kind {

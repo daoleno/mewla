@@ -72,24 +72,29 @@ type ledgerReply struct {
 	Fault      string                      `json:"fault,omitempty"`
 }
 
-// applyLedger runs one ledger call on the owner. owns checks a Session id.
-func applyLedger(ledger watcher.TurnLedger, method string, raw json.RawMessage, owns func(string) error) (any, error) {
+// applyLedger runs one ledger call on the owner. check is given every Session
+// and Work the call names; it refuses any that is not the caller's.
+func applyLedger(ledger watcher.TurnLedger, method string, raw json.RawMessage, check func(sessions, works []string) error) (any, error) {
 	var a ledgerArgs
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return nil, err
 	}
-	named := 0
+	var sessions, works []string
 	for _, id := range sessionIDs(a) {
-		if strings.TrimSpace(id) == "" {
-			continue
-		}
-		named++
-		if err := owns(id); err != nil {
-			return nil, err
+		if id = strings.TrimSpace(id); id != "" {
+			sessions = append(sessions, id)
 		}
 	}
-	if named == 0 {
+	for _, id := range fieldValues(a, "WorkID") {
+		if id = strings.TrimSpace(id); id != "" {
+			works = append(works, id)
+		}
+	}
+	if len(sessions) == 0 {
 		return nil, CodedError("not_found", "the ledger call names no Worker")
+	}
+	if err := check(sessions, works); err != nil {
+		return nil, err
 	}
 	var r ledgerReply
 	var err error

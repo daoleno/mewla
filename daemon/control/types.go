@@ -111,8 +111,11 @@ type Request struct {
 	WorkID               string                              `json:"work_id,omitempty"`
 	// Computer starts the Worker on another of the person's computers (worker
 	// spawn -computer); its Work stays here.
-	Computer   string   `json:"computer,omitempty"`
-	WorkFields []string `json:"work_fields,omitempty"`
+	Computer string `json:"computer,omitempty"`
+	// CallerSession is the Mewla Session the CLI runs in (MEWLA_WORKER_ID): a
+	// managed identity, Brain or one of its Workers, not a person's shell.
+	CallerSession string   `json:"caller_session,omitempty"`
+	WorkFields    []string `json:"work_fields,omitempty"`
 	// WorkWaitUntil is when the named wait a work update sets ends (-until).
 	WorkWaitUntil     *time.Time                        `json:"work_wait_until,omitempty"`
 	Service           *watcher.ManagedServiceDescriptor `json:"service,omitempty"`

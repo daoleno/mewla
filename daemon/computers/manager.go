@@ -1226,6 +1226,7 @@ func (m *Manager) add(ctx context.Context, req Request) (Result, error) {
 		return Result{}, err
 	}
 	m.startLoopLocked(peer)
+	log.Printf("computers: added %s (%s) at %s, asked by %s (replaced an entry: %v)", peer.Name, shortID(peer.DaemonID), reached, askerOf(req), replaced)
 	view := PeerView{Name: peer.Name, DaemonID: peer.DaemonID, Direction: DirectionOutbound}
 	m.fillLiveLocked(outboundKey(peer.DaemonID), &view)
 	return Result{Computer: &view}, nil
@@ -1238,8 +1239,13 @@ func (m *Manager) add(ctx context.Context, req Request) (Result, error) {
 // pair from each side, and either side may already be done.
 func (m *Manager) remove(req Request) (Result, error) {
 	if daemonID := strings.ToLower(strings.TrimSpace(req.ExpectedDaemonID)); daemonID != "" {
-		return m.forget(daemonID)
+		result, err := m.forget(daemonID)
+		log.Printf("computers: forgot %s (%d entries), asked by %s: %v", shortID(daemonID), len(result.Computers), askerOf(req), err)
+		return result, err
 	}
+	defer func() {
+		log.Printf("computers: removed %q, asked by %s", req.Computer, askerOf(req))
+	}()
 	m.mu.Lock()
 	key, view, err := m.resolveLocked(req.Computer)
 	if err != nil {
@@ -1327,3 +1333,17 @@ func (e *UnreachableError) Unwrap() error { return e.Cause }
 
 // Name is how this computer introduces itself to the others.
 func (m *Manager) Name() string { return m.name() }
+
+func shortID(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}
+
+func askerOf(req Request) string {
+	if strings.TrimSpace(req.Asker) == "" {
+		return "an unnamed caller"
+	}
+	return req.Asker
+}

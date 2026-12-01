@@ -34,6 +34,9 @@ type WorkWorkerRecord struct {
 	// what a relaunch resumes its conversation with (agent_relaunch.go).
 	LaunchCommand string    `json:"launch_command,omitempty"`
 	JoinedAt      time.Time `json:"joined_at"`
+	// Computer names the other computer the Worker runs on; empty for this
+	// one. A Work's continuations and retries stay on it (WorkComputer).
+	Computer string `json:"computer,omitempty"`
 }
 
 // WorkWorkerState is where one Worker Session of a Work stands.
@@ -92,6 +95,7 @@ func (s *Store) RecordWorkWorker(record WorkWorkerRecord) (bool, error) {
 	record.Provider = strings.TrimSpace(record.Provider)
 	record.Cwd = ghosttyvt.StoredDir(strings.TrimSpace(record.Cwd))
 	record.LaunchCommand = strings.TrimSpace(record.LaunchCommand)
+	record.Computer = strings.TrimSpace(record.Computer)
 	if s == nil || record.WorkID == "" || record.SessionID == "" {
 		return false, nil
 	}
@@ -123,6 +127,9 @@ func (s *Store) RecordWorkWorker(record WorkWorkerRecord) (bool, error) {
 		}
 		if merged.LaunchCommand == "" {
 			merged.LaunchCommand = record.LaunchCommand
+		}
+		if merged.Computer == "" {
+			merged.Computer = record.Computer
 		}
 		if merged == existing {
 			return false, nil
@@ -439,4 +446,22 @@ func PersonBrief(objective string) string {
 		return ""
 	}
 	return objective
+}
+
+// WorkComputer names the computer a Work's newest Worker ran on: empty when it
+// is this one. A continuation or a retry of the Work goes there and nowhere
+// else.
+func (s *Store) WorkComputer(workID string) (string, error) {
+	records, err := s.workWorkerRecords()
+	if err != nil {
+		return "", err
+	}
+	workID = strings.TrimSpace(workID)
+	var newest WorkWorkerRecord
+	for _, record := range records {
+		if record.WorkID == workID && !record.JoinedAt.Before(newest.JoinedAt) {
+			newest = record
+		}
+	}
+	return newest.Computer, nil
 }
