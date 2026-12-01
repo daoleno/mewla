@@ -128,9 +128,10 @@ and an executor that are there. The rules are kept to 4,000 characters.
 A computer that comes back under a new identity (reinstalled, or its Mewla
 state reset) and is paired again replaces its old entry: the old one, not
 heard from since before the new pairing, is left out of `computers list`
-(`-all` shows it, marked *replaced by*). Two computers of one name that are
-both in use stay apart: naming one by that name is refused, and the start of
-its id picks it.
+(`-all` shows it, marked *replaced by*). A name that more than one entry
+carries never picks one, whether the other is offline, replaced or a test
+daemon beside the real one: Brain names it by the start of its id, or you
+remove the one you no longer use.
 
 ## When a computer is offline
 

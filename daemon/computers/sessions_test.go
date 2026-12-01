@@ -159,6 +159,21 @@ func TestWorkerOnAnotherComputerBelongsToItsStarter(t *testing.T) {
 	if owner := mac.manager.LentOwner(lentSession); owner != "" {
 		t.Fatalf("the Session still belongs to the removed %s", owner)
 	}
+	// The release is kept: a fresh start of the Mac's computers reads it so.
+	reloaded, err := computers.NewManager(computers.Options{Auth: mac.auth, Version: "test", Name: "mac"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded.Bind(watcher.New(time.Second), &fakeLedger{}, nil)
+	if owner := reloaded.LentOwner(lentSession); owner != "" {
+		t.Fatalf("after a restart the Session belongs to the removed %s again", owner)
+	}
+	// Paired again, linux gets nothing back of what was released.
+	connectWithPhone(t, p, linux, mac)
+	eventually(t, "joined again", func() bool { return linux.peer("mac").Online })
+	if owner := mac.manager.LentOwner(lentSession); owner != "" {
+		t.Fatalf("a re-pair gave the released Session back to %s", owner)
+	}
 }
 
 // A computer's rules live on it: written here or from a paired computer,
@@ -302,4 +317,49 @@ func TestAWorkerItsOwnerDoesNotKnowBecomesThisComputersOwn(t *testing.T) {
 	mac.watcher.ApplyRemoteEvent(watcher.SessionEvent{Type: "worker_metadata_change", WorkerID: lentSession,
 		Worker: &classifier.Worker{ID: lentSession, Name: "w", State: classifier.StateRunning}})
 	eventually(t, "the Mac keeps it as its own", func() bool { return mac.manager.LentOwner(lentSession) == "" })
+}
+
+// Two computers of one name (a test daemon beside the real one): the name
+// alone reaches neither; the start of an id reaches the one it names.
+func TestOneNameForTwoComputersReachesNeither(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "linux")
+	real := newComputer(t, ctx, "mac")
+	test := newComputer(t, ctx, "mac")
+	var started []string
+	bind(linux, &started)
+	bind(real, &started)
+	bind(test, &started)
+	p := pairPhone(t, linux, real, test)
+	connectWithPhone(t, p, linux, real)
+	connectWithPhone(t, p, linux, test)
+	online := func() int {
+		n := 0
+		for _, peer := range linux.do(computers.Request{Action: "list"}).Computers {
+			if peer.Name == "mac" && peer.Online {
+				n++
+			}
+		}
+		return n
+	}
+	eventually(t, "both up", func() bool { return online() == 2 })
+	if _, err := linux.manager.Spawn(ctx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w"}); err == nil || !strings.Contains(err.Error(), "more than one computer is named") {
+		t.Fatalf("spawn on a shared name = %v", err)
+	}
+	if len(started) != 0 {
+		t.Fatalf("started on %v", started)
+	}
+	id := real.auth.DaemonID()[:12]
+	spawned, err := linux.manager.Spawn(ctx, id, computers.SpawnRequest{Executor: "claude", Cwd: "/w"})
+	if err != nil || len(started) != 1 || real.manager.LentOwner(lentSession) != "linux" || test.manager.LentOwner(lentSession) != "" {
+		t.Fatalf("spawn by id = %+v, %v; real lent to %q, test lent to %q", spawned, err, real.manager.LentOwner(lentSession), test.manager.LentOwner(lentSession))
+	}
+	// One of them offline picks the other no more than before.
+	test.stop()
+	eventually(t, "one offline", func() bool { return online() == 1 })
+	if _, err := linux.manager.Handle(ctx, computers.Request{Action: "run", Computer: "mac", Argv: []string{"true"}}); err == nil || !strings.Contains(err.Error(), "more than one computer is named") {
+		t.Fatalf("run on a shared name with one offline = %v", err)
+	}
 }

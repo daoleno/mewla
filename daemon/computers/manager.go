@@ -673,26 +673,14 @@ func (m *Manager) resolveLocked(name string) (string, PeerView, error) {
 	}
 	lower := strings.ToLower(name)
 	// One name can stand for more than one entry: an identity the computer
-	// replaced (left out), or two live daemons of one name, which only an id
-	// tells apart; never the first one by chance.
+	// replaced, or two daemons of one name (a test daemon beside the real
+	// one). Only an id tells them apart; neither being online nor being newer
+	// picks one, since the wrong one would get the Worker, the file or the
+	// command.
 	var exact []PeerView
 	for _, view := range views {
 		if strings.ToLower(view.Name) == lower {
 			exact = append(exact, view)
-		}
-	}
-	if len(exact) > 1 {
-		exact = listed(exact, false)
-	}
-	if len(exact) > 1 {
-		var online []PeerView
-		for _, view := range exact {
-			if view.Online {
-				online = append(online, view)
-			}
-		}
-		if len(online) == 1 {
-			exact = online
 		}
 	}
 	if len(exact) == 1 {
@@ -701,14 +689,21 @@ func (m *Manager) resolveLocked(name string) (string, PeerView, error) {
 	if len(exact) > 1 {
 		ids := make([]string, 0, len(exact))
 		for _, view := range exact {
-			ids = append(ids, shortID(view.DaemonID+view.DeviceID))
+			id := shortID(view.DaemonID)
+			if id == "" {
+				id = view.DeviceID
+			}
+			if view.ReplacedBy != "" {
+				id += " (replaced, remove it)"
+			}
+			ids = append(ids, id)
 		}
-		return "", PeerView{}, fmt.Errorf("more than one computer is named %q (%s); name it by the start of its id", name, strings.Join(ids, ", "))
+		return "", PeerView{}, fmt.Errorf("more than one computer is named %q (%s); name it by the start of its id, or remove the one you no longer use (mewla computers remove <id>)", name, strings.Join(ids, ", "))
 	}
 	var prefix []PeerView
 	for _, view := range views {
 		if strings.HasPrefix(strings.ToLower(view.Name), lower) ||
-			(len(lower) >= 6 && (strings.HasPrefix(view.DaemonID, lower) || strings.HasPrefix(view.DeviceID, lower))) {
+			(len(lower) >= 6 && (strings.HasPrefix(view.DaemonID, lower) || strings.HasPrefix(view.DeviceID, lower) || strings.HasPrefix(view.DeviceID, "computer-"+lower))) {
 			prefix = append(prefix, view)
 		}
 	}
