@@ -15,7 +15,7 @@ func (p peerAddress) AddTo(m *stun.Message) error {
 	return (&stun.XORMappedAddress{IP: p.addr.IP, Port: p.addr.Port}).AddToAs(m, stun.AttrXORPeerAddress)
 }
 
-func permissionRequest(t *testing.T, peers ...*net.UDPAddr) *stun.Message {
+func buildPermissionRequest(t *testing.T, peers ...*net.UDPAddr) *stun.Message {
 	t.Helper()
 	setters := []stun.Setter{stun.TransactionID, stun.NewType(stun.MethodCreatePermission, stun.ClassRequest)}
 	for _, p := range peers {
@@ -48,7 +48,7 @@ func TestTURNSocketAnswersFirstPermissions(t *testing.T) {
 	defer c.Close()
 	peer := &net.UDPAddr{IP: net.ParseIP("192.168.1.3"), Port: 5000}
 
-	first := permissionRequest(t, peer)
+	first := buildPermissionRequest(t, peer)
 	if _, err := c.WriteTo(first.Raw, relay.LocalAddr()); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestTURNSocketAnswersFirstPermissions(t *testing.T) {
 	}
 
 	// A refresh of the same address, and one of several: the relay's.
-	for _, m := range []*stun.Message{permissionRequest(t, peer), permissionRequest(t, peer, &net.UDPAddr{IP: net.ParseIP("1.2.3.100"), Port: 1})} {
+	for _, m := range []*stun.Message{buildPermissionRequest(t, peer), buildPermissionRequest(t, peer, &net.UDPAddr{IP: net.ParseIP("1.2.3.100"), Port: 1})} {
 		if _, err := c.WriteTo(m.Raw, relay.LocalAddr()); err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func TestTURNSocketAnswersFirstPermissions(t *testing.T) {
 		}
 	}
 	// A credential it does not hold: the relay's.
-	other := permissionRequest(t, &net.UDPAddr{IP: net.ParseIP("10.0.0.9"), Port: 1})
+	other := buildPermissionRequest(t, &net.UDPAddr{IP: net.ParseIP("10.0.0.9"), Port: 1})
 	c.password = func(string) (string, bool) { return "", false }
 	if _, err := c.WriteTo(other.Raw, relay.LocalAddr()); err != nil {
 		t.Fatal(err)

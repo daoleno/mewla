@@ -27,10 +27,8 @@ import (
 // permission (its allocation's socket keeps it off peers it may not reach), so
 // the answer is the one the relay gives. The request is sent again until the
 // relay answers it. Refreshes (the client's own timer, off ICE's loop) pass
-// untouched, so one the relay refuses lapses the permission as before. TCP and
-// TLS connections to the relay are streams this does not touch: the computer
-// keeps to one transport to its relay, UDP where it reaches it (the server's
-// relay probe), and there the wait is one relay candidate's.
+// untouched, so one the relay refuses lapses the permission as before.  TCP and
+// TLS connections to the relay get the same (turnstream.go).
 
 // permitResend is how long a request this socket answered waits for the
 // relay's own answer before it is sent again (pion/turn's RTO is 200 ms; the
@@ -92,12 +90,41 @@ func newPermitConn(conn net.PacketConn, password func(string) (string, bool), re
 // answerFor is the answer this socket gives to b, a packet to addr, when b is
 // the first CreatePermission for a single peer address; nil otherwise.
 func (c *permitConn) answerFor(b []byte, addr net.Addr) []byte {
-	if !stun.IsMessage(b) {
+	req, ok := firstPermission(b, c.password)
+	if !ok {
 		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.asked[req.peer] {
+		return nil // a refresh
+	}
+	c.asked[req.peer] = true
+	ask := &permitAsk{raw: req.raw, to: addr, tries: 1}
+	c.pending[req.id] = ask
+	ask.timer = time.AfterFunc(permitResend, func() { c.resend(req.id) })
+	return req.answer
+}
+
+// permissionRequest is a CreatePermission for one peer and the answer the
+// relay gives it (Mewla's relay grants every permission).
+type permissionRequest struct {
+	id     [stun.TransactionIDSize]byte
+	peer   string // its peer's IP
+	raw    []byte
+	answer []byte
+}
+
+// firstPermission reads b as a CreatePermission request for a single peer,
+// signed with a credential password knows, and builds the relay's success
+// answer to it, signed the same way.
+func firstPermission(b []byte, password func(string) (string, bool)) (permissionRequest, bool) {
+	if !stun.IsMessage(b) {
+		return permissionRequest{}, false
 	}
 	m := &stun.Message{Raw: append([]byte(nil), b...)}
 	if m.Decode() != nil || m.Type != stun.NewType(stun.MethodCreatePermission, stun.ClassRequest) {
-		return nil
+		return permissionRequest{}, false
 	}
 	peers := 0
 	for _, a := range m.Attributes {
@@ -106,35 +133,47 @@ func (c *permitConn) answerFor(b []byte, addr net.Addr) []byte {
 		}
 	}
 	if peers != 1 {
-		return nil // a refresh of several
+		return permissionRequest{}, false // a refresh of several
 	}
 	var peer stun.XORMappedAddress
 	var user stun.Username
 	var realm stun.Realm
 	if peer.GetFromAs(m, stun.AttrXORPeerAddress) != nil || user.GetFrom(m) != nil || realm.GetFrom(m) != nil {
-		return nil
+		return permissionRequest{}, false
 	}
-	password, ok := c.password(user.String())
+	pass, ok := password(user.String())
 	if !ok {
-		return nil
-	}
-	ip := peer.IP.String()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.asked[ip] {
-		return nil // a refresh
+		return permissionRequest{}, false
 	}
 	answer, err := stun.Build(stun.NewTransactionIDSetter(m.TransactionID),
 		stun.NewType(stun.MethodCreatePermission, stun.ClassSuccessResponse),
-		stun.NewLongTermIntegrity(user.String(), realm.String(), password), stun.Fingerprint)
+		stun.NewLongTermIntegrity(user.String(), realm.String(), pass), stun.Fingerprint)
 	if err != nil {
-		return nil
+		return permissionRequest{}, false
 	}
-	c.asked[ip] = true
-	ask := &permitAsk{raw: m.Raw, to: addr, tries: 1}
-	c.pending[m.TransactionID] = ask
-	ask.timer = time.AfterFunc(permitResend, func() { c.resend(m.TransactionID) })
-	return answer.Raw
+	return permissionRequest{id: m.TransactionID, peer: peer.IP.String(), raw: m.Raw, answer: answer.Raw}, true
+}
+
+// permissionAnswer reads b as the relay's answer to a CreatePermission: its
+// transaction, and its error code (0: granted).
+func permissionAnswer(b []byte) ([stun.TransactionIDSize]byte, int, bool) {
+	if len(b) < 20 || !stun.IsMessage(b) {
+		return [stun.TransactionIDSize]byte{}, 0, false
+	}
+	m := &stun.Message{Raw: append([]byte(nil), b...)}
+	if m.Decode() != nil || m.Type.Method != stun.MethodCreatePermission || m.Type.Class == stun.ClassRequest {
+		return [stun.TransactionIDSize]byte{}, 0, false
+	}
+	code := 0
+	if m.Type.Class == stun.ClassErrorResponse {
+		var attr stun.ErrorCodeAttribute
+		_ = attr.GetFrom(m)
+		code = int(attr.Code)
+		if code == 0 {
+			code = -1
+		}
+	}
+	return m.TransactionID, code, true
 }
 
 // resend sends a request answered here again, until the relay answers it.
@@ -174,25 +213,20 @@ func (c *permitConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 
 // heard takes the relay's answer to a request answered here out of the way.
 func (c *permitConn) heard(b []byte) {
-	if len(b) < 20 || !stun.IsMessage(b) {
-		return
-	}
-	m := &stun.Message{Raw: append([]byte(nil), b...)}
-	if m.Decode() != nil || m.Type.Method != stun.MethodCreatePermission || m.Type.Class == stun.ClassRequest {
+	id, code, ok := permissionAnswer(b)
+	if !ok {
 		return
 	}
 	c.mu.Lock()
-	ask := c.pending[m.TransactionID]
-	delete(c.pending, m.TransactionID)
+	ask := c.pending[id]
+	delete(c.pending, id)
 	c.mu.Unlock()
 	if ask == nil {
 		return
 	}
 	ask.timer.Stop()
-	if m.Type.Class == stun.ClassErrorResponse && c.refused != nil {
-		var code stun.ErrorCodeAttribute
-		_ = code.GetFrom(m)
-		c.refused(int(code.Code))
+	if code != 0 && c.refused != nil {
+		c.refused(code)
 	}
 }
 

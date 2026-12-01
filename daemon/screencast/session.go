@@ -398,8 +398,14 @@ func (s *Session) setup() error {
 	if err := pathSettings(&se, s.chooser); err != nil {
 		return err
 	}
-	if s.cfg.dialTURN != nil {
-		se.SetICEProxyDialer(s.cfg.dialTURN)
+	// TURN over TCP and TLS, dialed here, its first permissions answered (turnstream.go).
+	var passwords func(string) (string, bool)
+	if !s.cfg.waitPermissions {
+		passwords = turnPasswords(s.cfg.ICEServers)
+	}
+	refused := func(code int) { s.trace.event(fmt.Sprintf("relay_refused:%d", code)) }
+	if passwords != nil || s.cfg.dialTURN != nil {
+		se.SetICEProxyDialer(newTURNDialer(s.cfg.ICEServers, passwords, refused, s.cfg.dialTURN))
 	}
 	// The system's network (or a test's), with retired ends' checks dropped (retire.go).
 	netw, err := newRetiringNet(s.cfg.net, s.retired)
@@ -407,10 +413,7 @@ func (s *Session) setup() error {
 		return err
 	}
 	// One relay candidate, whose permissions never hold ICE (turnpermit.go).
-	if !s.cfg.waitPermissions {
-		netw.password = turnPasswords(s.cfg.ICEServers)
-	}
-	netw.refused = func(code int) { s.trace.event(fmt.Sprintf("relay_refused:%d", code)) }
+	netw.password, netw.refused = passwords, refused
 	if s.cfg.net != nil {
 		netw.relayFrom = s.cfg.RelayFrom // a test's
 	} else if s.cfg.RelayFrom != nil && !s.cfg.LoopbackOnly {

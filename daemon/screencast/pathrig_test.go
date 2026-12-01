@@ -42,7 +42,11 @@ func TestPathRigTURN(t *testing.T) {
 	host, _, _ := net.SplitHostPort(os.Getenv("PATHRIG_TURN_ADDR"))
 	if os.Getenv("PATHRIG_TURN") == "relay" {
 		for i := range max(rigRelays(), 1) {
-			srv, err := relay.StartTURN(relay.TURNConfig{PublicIP: net.ParseIP(host), UDPAddr: rigTURNPort(i), Secret: rigRelaySecret, Logf: t.Logf})
+			cfg := relay.TURNConfig{PublicIP: net.ParseIP(host), UDPAddr: rigTURNPort(i), Secret: rigRelaySecret, Logf: t.Logf}
+			if rigTCP() {
+				cfg.TCPAddr = rigTURNPort(i)
+			}
+			srv, err := relay.StartTURN(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,6 +120,10 @@ func rigRelayFrom() net.IP {
 	return c.LocalAddr().(*net.UDPAddr).IP
 }
 
+// rigTCP is PATHRIG_TURN_TCP=1: the computer reaches the relay (Mewla's) over
+// TCP only, as behind a proxy's TUN.
+func rigTCP() bool { return os.Getenv("PATHRIG_TURN_TCP") == "1" }
+
 func rigSeconds() int {
 	var n int
 	fmt.Sscan(os.Getenv("PATHRIG_SECONDS"), &n)
@@ -129,9 +137,13 @@ func TestPathRigComputer(t *testing.T) {
 	if _, _, err := findEncoder(); err != nil {
 		t.Skip(err)
 	}
-	urls := []string{"turn:" + os.Getenv("PATHRIG_TURN_ADDR") + "?transport=udp"}
+	transport := "udp"
+	if rigTCP() {
+		transport = "tcp"
+	}
+	urls := []string{"turn:" + os.Getenv("PATHRIG_TURN_ADDR") + "?transport=" + transport}
 	for i := 1; i < rigRelays(); i++ {
-		urls = append(urls, "turn:"+rigTURNPort(i)+"?transport=udp")
+		urls = append(urls, "turn:"+rigTURNPort(i)+"?transport="+transport)
 	}
 	user, pass := rigUser, rigPass
 	if os.Getenv("PATHRIG_TURN") == "relay" {
@@ -186,6 +198,8 @@ func TestPathRigComputer(t *testing.T) {
 			Mark:       func(name string) { fmt.Printf("RIG %s mark %s\n", since(), name) },
 			ICEServers: servers,
 			RelayFrom:  rigRelayFrom(),
+			// PATHRIG_WAIT_PERMISSIONS=1: the TURN client waits for each permission (before 12-01).
+			waitPermissions: os.Getenv("PATHRIG_WAIT_PERMISSIONS") == "1",
 			Stats: func(st Stats) {
 				fmt.Printf("RIG %s stats pair=%s video=%d kbps=%d rtt=%.0fms ice_wait=%.0fms\n", since(), strings.ReplaceAll(st.Pair, " ", ","), st.Video, st.Kbps, st.RTTMs, st.ICEWaitMs)
 			},

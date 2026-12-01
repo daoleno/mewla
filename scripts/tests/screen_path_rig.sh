@@ -13,7 +13,9 @@
 # the view's length, PATHRIG_CHROME_FLAGS extra Chrome flags (its ICE log: --enable-logging=stderr
 # --vmodule=p2p_transport_channel=1,connection=1). The relay: PATHRIG_TURN=relay runs Mewla's own TURN
 # (daemon/relay, its peer rules and credentials) instead of a plain Pion one; PATHRIG_TURN_PERMIT=public has the plain
-# one refuse private peers; PATHRIG_RELAYS=N gives the computer N relay candidates (the owner's Mac had 4). The
+# one refuse private peers; PATHRIG_RELAYS=N gives the computer N relay candidates (the owner's Mac had 4);
+# PATHRIG_TURN_TCP=1 has it reach Mewla's relay over TCP (as behind a proxy's TUN); PATHRIG_WAIT_PERMISSIONS=1 has its
+# TURN client wait for each permission, as before 12-01. The
 # computer also logs a stats line a second (pair, frames, round trip, ice_wait) and, at the end, how late the page's
 # stamped key events (one each 100 ms, as taps) arrived: "RIG taps n= p50= p90= max=".
 set -euo pipefail
