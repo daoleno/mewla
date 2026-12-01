@@ -7,7 +7,7 @@
         {
           "id": "0.4.41-android-installs-updates",
           "title": "Mewla for Android updates itself",
-          "line": "Allow installs once in Update, and new versions install while you're away from the app.",
+          "line": "On Android 12+, allow installs once in Update and new versions install while you're away.",
           "media": {
             "scene": "update-restart"
           },
