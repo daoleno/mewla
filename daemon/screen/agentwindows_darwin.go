@@ -73,9 +73,11 @@ func (b *macBackend) WindowPlace(rect image.Rectangle) (image.Rectangle, bool) {
 }
 
 // LeaveOut is what a view of the browser window at place leaves out of its
-// picture (leaveOut): apps' windows over it, by their activation policy (a
-// regular or accessory app is the person's or a parked one; a process that is
-// no app, as the open and save panel's service, draws the page's own sheets).
+// picture (leaveOut): apps' windows over it, by their activation policy. A
+// regular app (one in the Dock) is the person's or a parked one; the system's
+// prompts come from processes that are not (on a MacBook, 12-01: the open and
+// save panel's service and AuthenticationServicesAgent are prohibited,
+// coreautha, which asks for Touch ID, is an accessory), and they stay.
 func (b *macBackend) LeaveOut(place image.Rectangle) []uint32 {
 	onScreen, err := windowInfos(cgWindowListOnScreenOnly | cgWindowListExcludeDesktop)
 	if err != nil {
@@ -87,8 +89,8 @@ func (b *macBackend) LeaveOut(place image.Rectangle) []uint32 {
 	})
 }
 
-// isApp says whether pid is an app with a Dock icon or a menu bar item of its
-// own (NSApplicationActivationPolicyRegular or Accessory).
+// isApp says whether pid is an app with a Dock icon
+// (NSApplicationActivationPolicyRegular).
 func isApp(pid int) bool {
 	app := false
 	withPool(func() {
@@ -96,7 +98,7 @@ func isApp(pid int) bool {
 		if running == 0 {
 			return
 		}
-		app = objc.Send[int64](running, objc.RegisterName("activationPolicy")) <= 1
+		app = objc.Send[int64](running, objc.RegisterName("activationPolicy")) == 0
 	})
 	return app
 }
