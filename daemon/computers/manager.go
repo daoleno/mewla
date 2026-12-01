@@ -276,8 +276,15 @@ func (m *Manager) ServeInbound(w http.ResponseWriter, r *http.Request, device *a
 	}
 	first.Hello.DaemonID = daemonID
 	hello := m.helloFor(inboundKey(device.ID))
-	// Signed over the nonce the dialler chose: a recorded answer is no use.
-	assertion, err := m.opts.Auth.CreateChallengeAssertionFor(auth.ComputerHelloPurpose, first.Hello.Nonce)
+	// Signed over the nonce the dialler chose and the identity it proved: a
+	// recorded answer is no use, and neither is one relayed by another
+	// computer paired with both (re-review N3).
+	if len(normalizeNonce(first.Hello.Nonce)) != 32 {
+		_ = conn.write(frame{Type: "error", Error: "the hello has no nonce"})
+		ws.Close()
+		return
+	}
+	assertion, err := m.opts.Auth.CreateChallengeAssertionFor(auth.ComputerHelloPurpose, helloChallenge(first.Hello.Nonce, daemonID))
 	if err != nil {
 		ws.Close()
 		return
@@ -1080,4 +1087,12 @@ func isHex(s string) bool {
 		}
 	}
 	return s != ""
+}
+
+func normalizeNonce(nonce string) string {
+	nonce = strings.ToLower(strings.TrimSpace(nonce))
+	if !isHex(nonce) {
+		return ""
+	}
+	return nonce
 }

@@ -161,7 +161,7 @@ func dial(ctx context.Context, peer outboundPeer, hello Hello, identity *auth.Ma
 			continue
 		}
 		if remote.DaemonID != peer.DaemonID || remote.Assertion == nil ||
-			!auth.VerifyChallengeAssertionFor(peer.DaemonPublicKey, auth.ComputerHelloPurpose, hello.Nonce, *remote.Assertion) {
+			!auth.VerifyChallengeAssertionFor(peer.DaemonPublicKey, auth.ComputerHelloPurpose, helloChallenge(hello.Nonce, identity.DaemonID()), *remote.Assertion) {
 			conn.Close()
 			lastErr = errors.New("the computer at this address is not the paired one")
 			continue
@@ -200,4 +200,13 @@ func versionMismatch(protocol int, version string) error {
 		return fmt.Errorf("the other computer runs Mewla %s; update it", version)
 	}
 	return fmt.Errorf("the other computer runs a newer Mewla (%s); update this one", version)
+}
+
+// helloChallenge is what a computer signs in answer to a hello: the nonce the
+// dialler chose, bound to the dialler's proven daemon id. A computer paired
+// with both that relays one's nonce in its own hello gets an answer for
+// itself, which the other does not accept (re-review N3).
+func helloChallenge(nonce, diallerDaemonID string) string {
+	sum := sha256.Sum256([]byte("mewla-computer-hello-for\x00" + strings.ToLower(strings.TrimSpace(nonce)) + "\x00" + strings.ToLower(strings.TrimSpace(diallerDaemonID))))
+	return hex.EncodeToString(sum[:16])
 }
