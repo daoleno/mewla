@@ -25,14 +25,22 @@ func (e env) checkScreen() *ScreenCheck {
 	} else {
 		ctx, cancel := context.WithTimeout(context.Background(), e.opts.ProbeTimeout)
 		out, err := e.opts.RunCommand(ctx, ffmpeg, "-hide_banner", "-encoders")
+		late := err != nil && ranOutOfTime(ctx, err)
 		cancel()
-		if err != nil || !hasH264Encoder(string(out)) {
+		switch {
+		case late:
+			check.Late = append(check.Late, "ffmpeg")
+		case err != nil || !hasH264Encoder(string(out)):
 			check.Missing = append(check.Missing, "an ffmpeg with an H.264 encoder (libx264, libopenh264 or VA-API)")
 		}
 	}
-	if len(check.Missing) > 0 {
+	switch {
+	case len(check.Missing) > 0:
 		check.Status = StatusWarn
 		check.Summary = "Screen cannot show agents' displays without " + joinAnd(check.Missing) + "; install them (agents work without)"
+	case len(check.Late) > 0:
+		check.Status = StatusWarn
+		check.Summary = joinAnd(check.Late) + " did not answer in time; Screen is checked again next time"
 	}
 	return check
 }

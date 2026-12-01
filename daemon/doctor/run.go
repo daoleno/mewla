@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -215,7 +216,10 @@ func (e env) checkAddresses(stateDir string) []AddressCheck {
 	checks := make([]AddressCheck, 0, len(entries))
 	for _, entry := range entries {
 		started := time.Now()
-		status, _, probeErr := e.opts.HTTPGet(context.Background(), strings.TrimRight(entry.URL, "/")+"/health")
+		ctx, cancel := context.WithTimeout(context.Background(), e.opts.ProbeTimeout)
+		status, _, probeErr := e.opts.HTTPGet(ctx, strings.TrimRight(entry.URL, "/")+"/health")
+		late := probeErr != nil && ranOutOfTime(ctx, probeErr)
+		cancel()
 		check := AddressCheck{URL: entry.URL, LatencyMS: time.Since(started).Milliseconds()}
 		parsedTLS := strings.HasPrefix(entry.URL, "https://")
 		check.TLS = parsedTLS
@@ -227,6 +231,9 @@ func (e env) checkAddresses(stateDir string) []AddressCheck {
 			} else {
 				check.Summary = "reachable over local HTTP"
 			}
+		} else if late {
+			check.Status = StatusWarn
+			check.Summary = "did not answer in time; checked again next time"
 		} else {
 			check.Status = StatusWarn
 			check.Summary = "unreachable"
@@ -400,7 +407,8 @@ func (e env) resolveStateDir() (string, bool, error) {
 
 func (e env) checkListen(stateDir string) ListenCheck {
 	check := ListenCheck{Addr: e.opts.Addr}
-	if daemonID, ok := e.detectRunningDaemon(stateDir); ok {
+	daemonID, ok, late := e.detectRunningDaemon(stateDir)
+	if ok {
 		check.DaemonRunning = true
 		check.DaemonID = daemonID
 		check.Available = false
@@ -419,40 +427,50 @@ func (e env) checkListen(stateDir string) ListenCheck {
 	}
 
 	check.Available = false
+	if late {
+		// Something holds the address but did not answer in time: a busy
+		// Mewla looks the same, so nothing is concluded.
+		check.Status = StatusWarn
+		check.Summary = fmt.Sprintf("listen address %s is in use and did not answer in time; run mewla doctor again", e.opts.Addr)
+		return check
+	}
 	check.Status = StatusFail
 	check.Remediation = RemediationPortInUse
 	check.Summary = fmt.Sprintf("listen address %s is in use by a non-Mewla process", e.opts.Addr)
 	return check
 }
 
-func (e env) detectRunningDaemon(stateDir string) (string, bool) {
+// detectRunningDaemon is the running Mewla's id, whether one runs, and
+// whether its address ran out of time instead of answering.
+func (e env) detectRunningDaemon(stateDir string) (string, bool, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), e.opts.ProbeTimeout)
 	defer cancel()
 
 	url := "http://" + e.opts.Addr + "/health"
 	status, body, err := e.opts.HTTPGet(ctx, url)
+	late := err != nil && ranOutOfTime(ctx, err)
 	if err == nil && status == http.StatusOK {
 		var payload struct {
 			Status   string `json:"status"`
 			DaemonID string `json:"daemon_id"`
 		}
 		if json.Unmarshal(body, &payload) == nil && payload.Status == "ok" && strings.TrimSpace(payload.DaemonID) != "" {
-			return payload.DaemonID, true
+			return payload.DaemonID, true, false
 		}
 	}
 
 	socketPath, err := control.DefaultSocketPath(stateDir)
 	if err != nil {
-		return "", false
+		return "", false, late
 	}
 	if _, err := os.Stat(socketPath); err != nil {
-		return "", false
+		return "", false, late
 	}
 	resp, err := control.Call(socketPath, control.Request{Type: "worker_list"})
 	if err == nil && resp.OK {
-		return "", true
+		return "", true, false
 	}
-	return "", false
+	return "", false, late
 }
 
 func (e env) checkExecutors() ExecutorsCheck {
@@ -582,7 +600,7 @@ func (e env) probeExecutor(name string, executor work.Executor) ExecutorCheck {
 	item.Status = StatusOK
 	item.Summary = fmt.Sprintf("%s ready (%s)", item.ID, item.Provider)
 	if worker.Provider == work.WorkerProviderOpenCode {
-		item.Summary = appendOpenCodeProbeSummary(item.Summary, item.ModelsStatus, item.ServiceStatus)
+		item.Summary = appendOpenCodeProbeSummary(item.Summary, item.ModelsStatus, item.ServiceStatus, item.LateChecks)
 	}
 	return item
 }
@@ -605,11 +623,19 @@ func (e env) probeOpenCodeRuntime(binaryPath string, item *ExecutorCheck) {
 	defer cancel()
 	modelsOut, modelsErr := e.opts.RunCommand(ctx, binaryPath, "models")
 	item.ModelsStatus = parseOpenCodeModelsProbe(modelsOut, modelsErr)
+	if modelsErr != nil && ranOutOfTime(ctx, modelsErr) {
+		item.ModelsStatus = StatusUnknown
+		item.LateChecks = append(item.LateChecks, "models")
+	}
 
 	ctx2, cancel2 := context.WithTimeout(context.Background(), e.opts.ProbeTimeout)
 	defer cancel2()
 	serviceOut, serviceErr := e.opts.RunCommand(ctx2, binaryPath, "service", "status")
 	item.ServiceStatus = parseOpenCodeServiceProbe(serviceOut, serviceErr)
+	if serviceErr != nil && ranOutOfTime(ctx2, serviceErr) {
+		item.ServiceStatus = StatusUnknown
+		item.LateChecks = append(item.LateChecks, "service status")
+	}
 }
 
 func parseOpenCodeModelsProbe(out []byte, err error) Status {
@@ -647,22 +673,26 @@ func parseOpenCodeServiceProbe(out []byte, err error) Status {
 	return StatusUnknown
 }
 
-func appendOpenCodeProbeSummary(summary string, models, service Status) string {
+func appendOpenCodeProbeSummary(summary string, models, service Status, late []string) string {
 	parts := make([]string, 0, 2)
-	switch models {
-	case StatusOK:
+	switch {
+	case slices.Contains(late, "models"):
+		parts = append(parts, "models did not answer in time")
+	case models == StatusOK:
 		parts = append(parts, "models ok")
-	case StatusFail:
+	case models == StatusFail:
 		parts = append(parts, "models probe failed")
-	case StatusUnknown:
+	case models == StatusUnknown:
 		parts = append(parts, "models unknown")
 	}
-	switch service {
-	case StatusOK:
+	switch {
+	case slices.Contains(late, "service status"):
+		parts = append(parts, "service did not answer in time")
+	case service == StatusOK:
 		parts = append(parts, "service running")
-	case StatusFail:
+	case service == StatusFail:
 		parts = append(parts, "service probe failed")
-	case StatusUnknown:
+	case service == StatusUnknown:
 		parts = append(parts, "service not running")
 	}
 	if len(parts) == 0 {
@@ -714,7 +744,7 @@ func (e env) askVersion(binaryPath string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), e.opts.ProbeTimeout)
 	defer cancel()
 	out, err := e.opts.RunCommand(ctx, binaryPath, "--version")
-	if err != nil && ctx.Err() != nil {
+	if err != nil && ranOutOfTime(ctx, err) {
 		// A cold launcher (the first start after boot or install) can take
 		// longer than the budget: late, not unsupported.
 		return "", true
@@ -723,7 +753,7 @@ func (e env) askVersion(binaryPath string) (string, bool) {
 		// Some CLIs use -v.
 		out, err = e.opts.RunCommand(ctx, binaryPath, "-v")
 		if err != nil {
-			return "", ctx.Err() != nil
+			return "", ranOutOfTime(ctx, err)
 		}
 	}
 	return normalizeVersion(string(out)), false
@@ -832,6 +862,20 @@ func (e env) defaultRunCommand(ctx context.Context, name string, args ...string)
 // probeWaitDelay bounds how long a finished or killed probe waits for its
 // output to close.
 const probeWaitDelay = 2 * time.Second
+
+// ranOutOfTime reports that a check stopped at its budget rather than
+// answering: a cold program or a busy server. Such a check says it did not
+// answer in time and is asked again; it is never a verdict.
+func ranOutOfTime(ctx context.Context, err error) bool {
+	if ctx != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return true
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
 
 func (e env) defaultHTTPGet(ctx context.Context, url string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

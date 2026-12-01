@@ -7,7 +7,9 @@ mewla doctor
 ```
 
 It checks the platform, the state directory, the listen port, your agent CLIs
-and the network, and says what to fix.
+and the network, and says what to fix. A check that gets no answer within a
+few seconds (a program's first start after boot, a busy Mewla) says it did not
+answer in time; run `mewla doctor` again rather than acting on it.
 
 ## What the app tells you
 
