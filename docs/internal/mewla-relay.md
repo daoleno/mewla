@@ -768,10 +768,16 @@ do (`daemon/relay/turn.go`, proven by `TestTURNOneCredentialReachesLittle`):
 - UDP allocations only: an RFC 6062 TCP allocation is refused, so it is no TCP
   proxy.
 - Peers: public unicast addresses, and this relay's own address only at the
-  relayed port range (the other side's allocation). Refused: loopback, RFC 1918,
+  relayed port range (the other side's allocation). Packets to and from every
+  other peer are dropped by the allocation's socket: loopback, RFC 1918,
   100.64.0.0/10, link-local and metadata, 0/8, 192.0.0/24, the test and
   benchmark nets, multicast, 240/4, and the IPv6 equivalents (ULA, link-local,
-  NAT64, 6to4, Teredo, documentation).
+  NAT64, 6to4, Teredo, documentation). A permission for one is granted all the
+  same (`TestTURNPrivatePeerGetsNothing`). A refused permission is asked for
+  again on every write (pion/turn), each write waiting a round trip to the
+  relay. A computer's ICE writes to the phone's LAN addresses through its
+  relay candidates every second, and until 12-01 those waits held every view's
+  ICE: a second or more of round trip on a LAN, 2 fps, taps bunched.
 - Quotas: `-turn-allocations-per-credential` 4, `-turn-allocations-per-route`
   32 (five views at six each, or fewer with a phone's stale ones after a
   network switch, which live up to 10 minutes), `-turn-allocations` 512, each taken when the

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pion/logging"
+	"github.com/pion/stun/v4"
 	"github.com/pion/turn/v5"
 )
 
@@ -145,9 +146,11 @@ func TestTURNOneCredentialReachesLittle(t *testing.T) {
 	if n, _, err := hostService.ReadFrom(buf); err == nil {
 		t.Fatalf("the relay host's own port %v got %q", hostService.LocalAddr(), buf[:n])
 	}
+	// Peers outside public unicast space get a permission and nothing else
+	// (TestTURNPrivatePeerGetsNothing watches one).
 	for _, peer := range []string{"100.100.100.200", "100.64.0.1", "10.0.0.1", "192.168.1.1", "172.16.0.1", "169.254.169.254", "198.18.0.1", "192.0.0.1", "0.0.0.1", "240.0.0.1"} {
-		if _, err := relayedB.WriteTo([]byte("x"), &net.UDPAddr{IP: net.ParseIP(peer), Port: 9}); err == nil {
-			t.Errorf("a permission for %s was granted", peer)
+		if _, err := relayedB.WriteTo([]byte("x"), &net.UDPAddr{IP: net.ParseIP(peer), Port: 9}); err != nil {
+			t.Errorf("a write to %s: %v", peer, err)
 		}
 	}
 
@@ -186,6 +189,87 @@ func TestTURNOneCredentialReachesLittle(t *testing.T) {
 			t.Fatalf("an idle connection stayed open: %v", err)
 		}
 	}
+}
+
+// A peer outside public unicast space (here the relay host's loopback, the
+// relay's public address being another) gets a permission at once and once,
+// and no packet either way. A refused permission is asked again on every
+// write, each a round trip the client waits on (pion/turn), and a computer's
+// ICE writes to a phone's LAN addresses through its relay candidates every
+// second: every ICE answer of the view waited behind those (12-01).
+func TestTURNPrivatePeerGetsNothing(t *testing.T) {
+	probe, err := net.ListenPacket("udp4", "127.0.0.2:0")
+	if err != nil {
+		t.Skip("no 127.0.0.2 on this system:", err)
+	}
+	_ = probe.Close()
+	srv, err := StartTURN(TURNConfig{PublicIP: net.IPv4(127, 0, 0, 2), UDPAddr: anyPort, Secret: testTURNSecret, MinPort: 61000, MaxPort: 61200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	udpAddr, _, _ := srv.Addrs()
+	user, pass := credential(t, "0123456789abcdef0123456789abcdef")
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted := &permissionCounter{PacketConn: pc}
+	logs := logging.NewDefaultLoggerFactory()
+	logs.DefaultLogLevel = logging.LogLevelError
+	client, err := turn.NewClient(&turn.ClientConfig{STUNServerAddr: udpAddr, TURNServerAddr: udpAddr, Username: user, Password: pass, Realm: "mewla", LoggerFactory: logs, Conn: counted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	relayed, err := client.Allocate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+
+	for i := range 5 {
+		if _, err := relayed.WriteTo([]byte("check"), peer.LocalAddr()); err != nil {
+			t.Fatalf("write %d to a private peer: %v", i, err)
+		}
+	}
+	if n := counted.requests.Load(); n != 1 {
+		t.Errorf("%d permission requests for five writes to one peer, want 1", n)
+	}
+	buf := make([]byte, 64)
+	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	if n, _, err := peer.ReadFrom(buf); err == nil {
+		t.Fatalf("a private peer got %q", buf[:n])
+	}
+	// And nothing of it comes in.
+	if _, err := peer.WriteTo([]byte("in"), relayed.LocalAddr()); err != nil {
+		t.Fatal(err)
+	}
+	_ = relayed.SetReadDeadline(time.Now().Add(time.Second))
+	if n, _, err := relayed.ReadFrom(buf); err == nil {
+		t.Fatalf("the allocation got %q from a private peer", buf[:n])
+	}
+}
+
+// permissionCounter counts the CreatePermission requests a TURN client sends.
+type permissionCounter struct {
+	net.PacketConn
+	requests atomic.Int32
+}
+
+func (c *permissionCounter) WriteTo(p []byte, addr net.Addr) (int, error) {
+	m := &stun.Message{Raw: append([]byte(nil), p...)}
+	if stun.IsMessage(p) && m.Decode() == nil && m.Type == stun.NewType(stun.MethodCreatePermission, stun.ClassRequest) {
+		c.requests.Add(1)
+	}
+	return c.PacketConn.WriteTo(p, addr)
 }
 
 // Allocations asked at once, each over its own TCP connection (the server

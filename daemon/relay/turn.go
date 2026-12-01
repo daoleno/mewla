@@ -225,7 +225,15 @@ func StartTURN(config TURNConfig) (*TURNServer, error) {
 			own:                            public, allocated: allocated, kbps: limits.Kbps, total: total,
 		}
 	}
-	permit := func(_ net.Addr, peer net.IP) bool { return peer.Equal(public) || publicPeer(peer) }
+	// Every permission is granted; the allocation's socket (policedConn) is
+	// what keeps it off peers it may not reach, both ways. A refused
+	// permission cost every viewer: a computer's ICE pairs its relay
+	// candidates with the phone's LAN addresses too, and pion/turn asks again
+	// on each write to a refused peer, waiting a round trip to the relay
+	// each time on the ICE agent's one loop, which Screen's renomination
+	// pings every pair from once a second. Every ICE answer waited behind
+	// it: views on a LAN ran at 2 fps with taps a second late (12-01).
+	permit := func(net.Addr, net.IP) bool { return true }
 	conns := &connLimiter{total: limits.Conns, perIP: limits.ConnsPerIP, byIP: map[string]int{}}
 
 	var packetConns []turn.PacketConnConfig
