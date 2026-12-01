@@ -14,6 +14,7 @@ describe("an extension's mark (SPEC §10.4)", () => {
     expect(serviceLead("aws")).toEqual({ kind: "service", id: "aws" });
     expect(serviceLead("onlora")).toEqual({ kind: "service", id: "onlora" });
     expect(serviceLead("hyperliquid")).toEqual({ kind: "service", id: "hyperliquid" });
+    expect(serviceLead("mail")).toEqual({ kind: "service", id: "mail" });
   });
 
   test("a multicolour mark is the vendor's own: Slack's, Google's G for Workspace, Google Cloud's", () => {

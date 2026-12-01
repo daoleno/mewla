@@ -11,6 +11,10 @@ describe("service marks", () => {
     expect(hasServiceMark("slack")).toBe(true);
   });
 
+  test("Agent Mail draws its own cat with a letter, not the generic @ tile", () => {
+    expect(hasServiceMark("mail")).toBe(true);
+  });
+
   test("Hyperliquid draws its own mark, not the generic chart glyph", () => {
     expect(hasServiceMark("hyperliquid")).toBe(true);
   });

@@ -7,7 +7,7 @@ import type { Lead } from "../../kit/RowTile";
 const paths = new Map<string, Path2D>();
 
 /**
- * A service's own one-colour mark (AWS, Hyperliquid, Onlora), drawn in ink so it flips in dark. The marks the
+ * A service's own one-colour mark (AWS, Hyperliquid, Onlora, Agent Mail), drawn in ink so it flips in dark. The marks the
  * kit has in their real colours, and the generic tiles, come from `serviceRowLead`.
  */
 export function ServiceMark(props: { id: string; size?: number }) {
