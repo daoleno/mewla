@@ -76,6 +76,7 @@ var commandGroups = map[string]bool{
 	"computers":      true,
 	"connections":    true,
 	"devices":        true,
+	"heavy":          true,
 	"memory":         true,
 	"providers":      true,
 	"screen":         true,

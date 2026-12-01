@@ -260,6 +260,8 @@ func run(args []string, stderr io.Writer) error {
 			return runAgentsCommand(args[1:], stderr)
 		case "computers":
 			return runComputersCommand(args[1:], stderr)
+		case "heavy":
+			return runHeavyCommand(args[1:], stderr)
 		case "agent-use":
 			return runAgentUseCommand(args[1:], stderr)
 		case "screen":
