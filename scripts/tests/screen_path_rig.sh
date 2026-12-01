@@ -15,8 +15,13 @@
 # (daemon/relay, its peer rules and credentials) instead of a plain Pion one; PATHRIG_TURN_PERMIT=public has the plain
 # one refuse private peers; PATHRIG_RELAYS=N gives the computer N relay candidates (the owner's Mac had 4);
 # PATHRIG_TURN_TCP=1 has it reach Mewla's relay over TCP (as behind a proxy's TUN); PATHRIG_WAIT_PERMISSIONS=1 has its
-# TURN client wait for each permission, as before 12-01. The
-# computer also logs a stats line a second (pair, frames, round trip, ice_wait) and, at the end, how late the page's
+# TURN client wait for each permission, as before 12-01. Mewla's relay holds each allocation to 8000 kbit/s and tells
+# the computer so, as production's does; PATHRIG_RELAY_KBPS=0 tells it nothing (the encoder may then go over what
+# the relay passes). PATHRIG_TCP_TRACE=1 logs every TCP connection to the relay (ss: window, queues, retransmits) four
+# times a second into tcp.log, and the computer's writes to it ("RIG tcpw": how many, how slow).
+# PATHRIG_SQUEEZE=FROM-TO:KBIT narrows the way to the phone for a while (seconds after Chrome starts). The
+# computer also logs a stats line a second (pair, frames, rate, round trip, ice_wait), Chrome's video counters
+# (received, dropped, lost, resends and key frames asked, freezes) and, at the end, how late the page's
 # stamped key events (one each 100 ms, as taps) arrived: "RIG taps n= p50= p90= max=".
 set -euo pipefail
 
@@ -118,6 +123,28 @@ if [ "${1:-}" = inner ]; then
     --autoplay-policy=no-user-gesture-required ${PATHRIG_CHROME_FLAGS:-} http://192.168.1.2:8800/ > "$out/chrome.log" 2>&1 &
   CHROME=$!
   echo "chrome started $(date +%T.%N)" >> "$out/rig.log"
+  if [ "${PATHRIG_TCP_TRACE:-}" = 1 ]; then
+    # Every TCP connection to the relay, both ends (the relay here, the computer, the phone), four times a second.
+    ( t0=$(date +%s%N); while kill -0 "$CHROME" 2>/dev/null; do
+        t=$(( ($(date +%s%N) - t0) / 1000000 ))
+        for side in "relay ." "computer $C" "phone $P"; do
+          set -- $side
+          if [ "$2" = . ]; then ss -tinmH 'sport = :3478' 2>/dev/null; else ns "$2" ss -tinmH 'dport = :3478' 2>/dev/null; fi | paste - - | sed "s/^/$t $1 /"
+        done
+        sleep 0.25
+      done ) > "$out/tcp.log" 2>&1 &
+  fi
+  if [ -n "${PATHRIG_SQUEEZE:-}" ]; then
+    # PATHRIG_SQUEEZE=FROM-TO:KBIT: from FROM to TO seconds after Chrome starts, the internet carries at most KBIT
+    # toward the phone's exit (whatever path the picture takes), behind a 300 ms queue; then as before.
+    ( span=${PATHRIG_SQUEEZE%%:*} kbit=${PATHRIG_SQUEEZE##*:}
+      sleep "${span%%-*}"
+      tc qdisc change dev r-np root netem delay "${oneway}ms" rate "${kbit}kbit" limit $((kbit * 1000 / 8 * 3 / 10 / 1200 + 2))
+      echo "squeeze ${kbit}kbit $(date +%T.%N)" >> "$out/rig.log"
+      sleep "$(echo "${span#*-} - ${span%%-*}" | bc)"
+      tc qdisc change dev r-np root netem delay "${oneway}ms" limit 10000
+      echo "squeeze lifted $(date +%T.%N)" >> "$out/rig.log" ) &
+  fi
   if [ "$lan_at" != never ]; then
     sleep "$lan_at"
     ns "$C" nft delete table inet lan

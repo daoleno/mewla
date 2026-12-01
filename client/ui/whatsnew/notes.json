@@ -17,7 +17,9 @@
           }
         }
       ],
-      "fixes": []
+      "fixes": [
+        "Screen from far away stays smooth, and the picture sharpens again once the connection recovers."
+      ]
     },
     {
       "version": "0.4.41",

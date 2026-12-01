@@ -166,6 +166,9 @@ const (
 	startKbps = 6000
 	minKbps   = 300
 	maxKbps   = 20000
+	// riseAfterLoss is how long after the viewer lost a picture an encoder
+	// whose rate costs a key frame may rise in motion.
+	riseAfterLoss = 5 * time.Second
 	// blindBytes is a second's video that the estimator should have heard
 	// about (a still screen sends less).
 	blindBytes = 20_000
@@ -187,6 +190,8 @@ type Session struct {
 	pending   []webrtc.ICECandidateInit
 	needKey   bool
 	lastKey   time.Time
+	// lostAt is when the viewer last asked for a picture it lost (PLI, FIR).
+	lostAt time.Time
 	// linked: the link to the viewer has been up (Config.Mark "connected").
 	linked bool
 	// pair names the pair the picture goes over (pairName), for Stats.
@@ -614,6 +619,7 @@ func (s *Session) readRTCP(sender *webrtc.RTPSender) {
 			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
 				s.mu.Lock()
 				s.needKey = true
+				s.lostAt = time.Now()
 				s.mu.Unlock()
 			}
 		}
@@ -983,6 +989,7 @@ func (s *Session) run() {
 			s.needKey = false
 			s.lastKey = now
 		}
+		lostAt := s.lostAt
 		s.mu.Unlock()
 		// Follow the link: a lower rate at once, a higher one when it holds;
 		// never over the ceiling (the relay's, when the picture goes through it).
@@ -994,16 +1001,24 @@ func (s *Session) run() {
 		if estimator != nil {
 			target := held()
 			// An encoder that changes its rate only with a key frame (ffmpeg)
-			// drops at most every 2 s, and rises only when a key frame is due
-			// anyway or the screen is still: a big key frame in the middle of
-			// motion on a link that just lost packets loses more.
+			// drops at most every 2 s. It rises at once when a key frame is due
+			// anyway or the screen is still; in motion, it pays a key frame for
+			// it, so only on a link the estimator hears and that lost no
+			// picture for a while (a big key frame on a link that just lost
+			// packets loses more), and to twice its rate at most.
 			restarts := rateCostsKey(s.enc)
-			dropAfter, quiet := 500*time.Millisecond, true
+			dropAfter, quiet, step := 500*time.Millisecond, true, target
 			if restarts {
 				dropAfter, quiet = 2*time.Second, key || now.Sub(changedAt) > stillFor
+				if !quiet && !deaf && now.Sub(lostAt) > riseAfterLoss {
+					quiet, step = true, min(target, kbps*2)
+				}
 			}
 			drop := target < kbps*6/10 && now.Sub(rateAt) > dropAfter
 			rise := target > kbps*14/10 && now.Sub(rateAt) > 3*time.Second && quiet
+			if rise {
+				target = step
+			}
 			if drop || rise {
 				kbps = target
 				rateAt = now
@@ -1061,33 +1076,43 @@ func (s *Session) run() {
 		case e := <-s.bwe:
 			estimator = e
 		case <-statsTick.C:
-			// The estimator learns the link from the viewer's feedback on
-			// the last few hundred packets. A link that is thin from the start
-			// queues the video until the feedback comes too late for it to
-			// read, and after heavy loss it can stop reading for seconds: it
-			// then holds its rate while the picture freezes. While it hears
-			// nothing new as the video goes out, the round trip says instead:
-			// well over its lowest (a queue), the rate halves each second;
-			// near it, it rises a tenth. Once the estimator hears again, the
-			// rate rises a quarter a second and the estimator, which now sees
-			// a queue grow, takes over.
+			// The estimator learns the link from the viewer's feedback, but
+			// only on the last 250 packets sent (Pion keeps no more): when
+			// more are on the way (a long path at a high rate, or a queue: a
+			// relay over TCP, 600 ms and 600 KB, holds 900), every report is
+			// on packets it has forgotten; after heavy loss it can stop
+			// reading for seconds too. It then holds its rate while the
+			// picture freezes. While it hears nothing new as the video goes
+			// out, the round trip says instead, from the rate the link was
+			// held to: well over its lowest (a queue), the rate halves each
+			// second; near it, it rises a tenth, to half again the encoder's
+			// rate at most; with no reading yet, it holds. Once the estimator
+			// hears again, the rate rises a quarter a second and the
+			// estimator, which now sees a queue grow, takes over.
 			reading, iceWait := s.takePath()
 			route, rtt := reading.route, reading.rtt
 			if rtt > 0 && (minRTT == 0 || rtt < minRTT) {
 				minRTT = rtt
 			}
 			if estimator != nil {
+				was := held()
 				m := estimator.GetStats()
 				now := fmt.Sprint(m["delayMeasurement"], m["delayEstimate"], m["averageLoss"])
-				deaf = now == heard && st.bytes > blindBytes
+				// Pictures from before the link was up went nowhere: nothing
+				// to hear about.
+				deaf = now == heard && shown && st.bytes > blindBytes
 				switch {
 				case now != heard:
 					blindCap = min(maxKbps, blindCap*5/4+1)
 				case !deaf:
-				case rtt > 0 && rtt < minRTT+max(30, minRTT/4):
-					blindCap = min(maxKbps, blindCap*11/10+1)
+				case rtt == 0:
+					blindCap = was
+				case rtt < minRTT+max(30, minRTT/4):
+					// A step at a time: never half again over the rate the
+					// encoder is at, which the link has carried.
+					blindCap = min(maxKbps, kbps*3/2, was*11/10+1)
 				default:
-					blindCap = max(minKbps, held()/2)
+					blindCap = max(minKbps, was/2)
 				}
 				heard = now
 			}

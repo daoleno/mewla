@@ -30,6 +30,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/pion/logging"
 	"github.com/pion/turn/v5"
+	"golang.org/x/net/proxy"
 )
 
 const rigUser, rigPass = "viewer", "secret"
@@ -124,6 +125,82 @@ func rigRelayFrom() net.IP {
 // TCP only, as behind a proxy's TUN.
 func rigTCP() bool { return os.Getenv("PATHRIG_TURN_TCP") == "1" }
 
+// rigRelayKbps is the per-allocation rate the relay tells the computer: 8000,
+// as production's (-turn-kbps, and the rate the relay holds each allocation
+// to); PATHRIG_RELAY_KBPS=0 tells none, and the encoder may go up to maxKbps
+// through a relay that drops what goes over 8000.
+func rigRelayKbps() int {
+	n := 8000
+	if v := os.Getenv("PATHRIG_RELAY_KBPS"); v != "" {
+		fmt.Sscan(v, &n)
+	}
+	return n
+}
+
+// rigTURNDialer, with PATHRIG_TCP_TRACE=1, dials TURN over TCP and prints a
+// line a second of the writes to it: how many, their bytes, the slowest.
+func rigTURNDialer() proxy.Dialer {
+	if os.Getenv("PATHRIG_TCP_TRACE") != "1" {
+		return nil
+	}
+	return rigTracingDialer{}
+}
+
+type rigTracingDialer struct{}
+
+func (rigTracingDialer) Dial(network, addr string) (net.Conn, error) {
+	conn, err := net.Dial(network, addr)
+	if err != nil {
+		return nil, err
+	}
+	c := &rigTracedConn{Conn: conn, start: time.Now()}
+	go c.report()
+	return c, nil
+}
+
+type rigTracedConn struct {
+	net.Conn
+	start            time.Time
+	mu               sync.Mutex
+	writes, bytes    int
+	slowest, blocked time.Duration
+	closed           bool
+}
+
+func (c *rigTracedConn) Write(b []byte) (int, error) {
+	at := time.Now()
+	n, err := c.Conn.Write(b)
+	took := time.Since(at)
+	c.mu.Lock()
+	c.writes++
+	c.bytes += n
+	c.slowest = max(c.slowest, took)
+	c.blocked += took
+	c.mu.Unlock()
+	return n, err
+}
+
+func (c *rigTracedConn) Close() error {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+	return c.Conn.Close()
+}
+
+func (c *rigTracedConn) report() {
+	for range time.Tick(time.Second) {
+		c.mu.Lock()
+		if c.closed {
+			c.mu.Unlock()
+			return
+		}
+		fmt.Printf("RIG tcpw t=%.0fs writes=%d kbps=%d slowest=%s blocked=%s\n", time.Since(c.start).Seconds(), c.writes, c.bytes*8/1000,
+			c.slowest.Round(time.Millisecond), c.blocked.Round(time.Millisecond))
+		c.writes, c.bytes, c.slowest, c.blocked = 0, 0, 0, 0
+		c.mu.Unlock()
+	}
+}
+
 func rigSeconds() int {
 	var n int
 	fmt.Sscan(os.Getenv("PATHRIG_SECONDS"), &n)
@@ -147,7 +224,7 @@ func TestPathRigComputer(t *testing.T) {
 	}
 	user, pass := rigUser, rigPass
 	if os.Getenv("PATHRIG_TURN") == "relay" {
-		issuer, err := relay.NewTURNIssuer(rigRelaySecret, urls, 0, 0)
+		issuer, err := relay.NewTURNIssuer(rigRelaySecret, urls, 0, rigRelayKbps())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,10 +275,14 @@ func TestPathRigComputer(t *testing.T) {
 			Mark:       func(name string) { fmt.Printf("RIG %s mark %s\n", since(), name) },
 			ICEServers: servers,
 			RelayFrom:  rigRelayFrom(),
+			// The relay's per-allocation rate, told as production's relay tells it (PATHRIG_RELAY_KBPS=0: not told).
+			RelayMaxKbps: rigRelayKbps(),
+			// PATHRIG_TCP_TRACE=1: how long each write to the relay's TCP connection took.
+			dialTURN: rigTURNDialer(),
 			// PATHRIG_WAIT_PERMISSIONS=1: the TURN client waits for each permission (before 12-01).
 			waitPermissions: os.Getenv("PATHRIG_WAIT_PERMISSIONS") == "1",
 			Stats: func(st Stats) {
-				fmt.Printf("RIG %s stats pair=%s video=%d keys=%d kbps=%d rtt=%.0fms ice_wait=%.0fms\n", since(), strings.ReplaceAll(st.Pair, " ", ","), st.Video, st.Keys, st.Kbps, st.RTTMs, st.ICEWaitMs)
+				fmt.Printf("RIG %s stats enc=%s pair=%s video=%d keys=%d kbps=%d sent_kbps=%d encode_max=%.0fms rtt=%.0fms ice_wait=%.0fms\n", since(), st.Encoder, strings.ReplaceAll(st.Pair, " ", ","), st.Video, st.Keys, st.Kbps, st.Bytes*8/1000, st.EncodeMax, st.RTTMs, st.ICEWaitMs)
 			},
 			// The page stamps a key event every 100 ms (its key: the time it was
 			// sent, ms mod 2^31; the namespaces share a clock): how late a tap
@@ -242,11 +323,12 @@ func TestPathRigComputer(t *testing.T) {
 				Pair    string `json:"pair"`
 				Frames  int    `json:"frames"`
 				ICE     string `json:"ice"`
+				Video   string `json:"video"`
 			}
 			_ = json.Unmarshal(data, &msg)
 			switch msg.Type {
 			case "stat":
-				fmt.Printf("RIG %s chrome ice=%s pair=%s frames=%d\n", since(), msg.ICE, rigPairKind(msg.Pair), msg.Frames)
+				fmt.Printf("RIG %s chrome ice=%s pair=%s frames=%d %s\n", since(), msg.ICE, rigPairKind(msg.Pair), msg.Frames, msg.Video)
 			default:
 				if msg.Type == "rtc" && msg.SDPType == "answer" && answered.IsZero() {
 					answered = time.Now()
@@ -360,16 +442,22 @@ setInterval(async () => {
   const stats = await pc.getStats();
   const byId = new Map();
   stats.forEach((r) => byId.set(r.id, r));
-  let pair = null, frames = 0;
+  let pair = null, frames = 0, video = "";
   stats.forEach((r) => {
     if (r.type === "transport" && r.selectedCandidatePairId) pair = byId.get(r.selectedCandidatePairId);
-    if (r.type === "inbound-rtp" && r.kind === "video") frames = r.framesDecoded || 0;
+    if (r.type === "inbound-rtp" && r.kind === "video") {
+      frames = r.framesDecoded || 0;
+      // Where frames stop: received, dropped, lost packets, resends asked, key frames asked, freezes, bytes.
+      video = "recv=" + (r.framesReceived || 0) + " dropped=" + (r.framesDropped || 0) + " lost=" + (r.packetsLost || 0) +
+        " nack=" + (r.nackCount || 0) + " pli=" + (r.pliCount || 0) + " freezes=" + (r.freezeCount || 0) +
+        " bytes=" + (r.bytesReceived || 0) + " jb_ms=" + Math.round(1000 * (r.jitterBufferDelay || 0) / Math.max(1, r.jitterBufferEmittedCount || 0));
+    }
   });
   let desc = "";
   if (pair) {
     const l = byId.get(pair.localCandidateId), r = byId.get(pair.remoteCandidateId);
     desc = l.candidateType + ":" + (l.address || "?") + ">" + r.candidateType + ":" + (r.address || "?") + "/" + (r.protocol || "?") + " rtt=" + pair.currentRoundTripTime;
   }
-  ws.send(JSON.stringify({ type: "stat", pair: desc, frames, ice: pc.iceConnectionState }));
+  ws.send(JSON.stringify({ type: "stat", pair: desc, frames, ice: pc.iceConnectionState, video }));
 }, 250);
 </script>`

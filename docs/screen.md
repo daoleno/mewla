@@ -195,7 +195,11 @@ The picture is H.264 video over WebRTC, played by the phone's or browser's own
 video decoder the moment it is decoded, with no playout buffer. The computer
 encodes with its own hardware where it has an encoder (VideoToolbox on a Mac,
 Media Foundation on Windows) and with `ffmpeg` on Linux (VA-API first, then
-x264), without B-frames, so each picture leaves as soon as it is encoded.
+x264), without B-frames, so each picture leaves as soon as it is encoded. The
+rate follows what the connection carries. On a Mac or Windows it changes in
+place. On Linux, a new rate is a new `ffmpeg` that starts with a key frame, so
+in motion it rises at most every 3 s, to twice the rate at most, and only while
+the connection loses no pictures.
 
 Your input goes back on the same connection, in two channels: keys, clicks,
 the wheel and paste in order and never lost, and pointer moves unordered and

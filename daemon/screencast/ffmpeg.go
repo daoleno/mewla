@@ -409,7 +409,11 @@ func (e *ffmpegEncoder) Encode(p Picture, key bool) ([]byte, error) {
 func (e *ffmpegEncoder) encode(p Picture, key bool) ([]byte, error) {
 	p = even(p)
 	w, h := p.Width, p.Height
-	if e.cur == nil || e.cur.w != w || e.cur.h != h || e.cur.rgb != p.RGB || key || e.cur.kbps != e.kbps {
+	same := e.cur != nil && e.cur.w == w && e.cur.h == h && e.cur.rgb == p.RGB && !key
+	// A new rate alone waits for its process to have started (warm): the
+	// pictures meanwhile go out at the old one, none held behind ffmpeg's start.
+	starting := same && e.spare != nil && len(e.spare) == 0
+	if !same || (e.cur.kbps != e.kbps && !starting) {
 		next, err := e.takeSpare(w, h, p.RGB)
 		if err != nil {
 			return nil, err
@@ -429,8 +433,8 @@ func (e *ffmpegEncoder) encode(p Picture, key bool) ([]byte, error) {
 	return au, nil
 }
 
-// SetBitrate takes effect with the next key frame the stream needs, or at once
-// on the next Encode when it differs enough from the rate in use.
+// SetBitrate takes effect with the next key frame the stream needs, or once a
+// process at the new rate has started (its first picture is a key frame).
 func (e *ffmpegEncoder) SetBitrate(kbps int) {
 	if kbps == e.kbps {
 		return
