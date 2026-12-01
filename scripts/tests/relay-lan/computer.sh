@@ -3,7 +3,7 @@
 # service with remote access on, and its pairing as `mewla pair -json` prints it, in $E/<name>-pair.json.
 set -euo pipefail
 E="$1"; n="$2"; port="$3"; bin="$4"; H="$E/$n"; mkdir -p "$H/.mewla"; touch "$H/.zshrc"
-run=(env -i HOME="$H" PATH="$E/stubs:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" TERM=xterm-256color MEWLA_NO_AUTOUPDATE=1
+run=(env -i HOME="$H" PATH="$E/stubs:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" TERM=xterm-256color MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1
   MEWLA_BRAIN_HOST_EXECUTOR=agent MEWLA_REMOTE_SERVICE_URL=http://127.0.0.1:18090)
 bg() { local name=$1; shift; if command -v setsid >/dev/null; then setsid "$@" > "$E/logs/$name.log" 2>&1 < /dev/null & else nohup "$@" > "$E/logs/$name.log" 2>&1 < /dev/null & fi; echo $! > "$E/pids/$name"; }
 cd "$H"
