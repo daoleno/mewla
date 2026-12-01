@@ -2,11 +2,13 @@ package computers_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/computers"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
@@ -51,7 +53,8 @@ const lentSession = "mh-0123456789abcdef01234567"
 // session host, a fake ledger, and a spawn that only says what it started.
 func bind(c *computer, started *[]string) *fakeLedger {
 	ledger := &fakeLedger{}
-	c.manager.Bind(watcher.New(time.Second), ledger, func(_ context.Context, from string, req computers.SpawnRequest) (computers.Spawned, error) {
+	c.watcher = watcher.New(time.Second)
+	c.manager.Bind(c.watcher, ledger, func(_ context.Context, from string, req computers.SpawnRequest) (computers.Spawned, error) {
 		if req.Executor == "missing" {
 			return computers.Spawned{}, computers.CodedError("executor_not_ready", "missing is not installed on %s", c.name)
 		}
@@ -209,5 +212,65 @@ func TestAComputersRulesTravelWithIt(t *testing.T) {
 	eventually(t, "linux sees them cleared", func() bool {
 		peer := linux.peer("mac")
 		return peer.Caps != nil && peer.Caps.Rules == ""
+	})
+}
+
+// Two computers that each run a Worker for the other publish at once: one
+// computer's watcher forwards its lent Session's events while it takes the
+// other's events for its own Worker there. Neither waits on itself.
+func TestTwoComputersEachRunningTheOthersWorkerKeepMoving(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "linux")
+	mac := newComputer(t, ctx, "mac")
+	var started []string
+	bind(linux, &started)
+	bind(mac, &started)
+	p := pairPhone(t, linux, mac)
+	connectWithPhone(t, p, linux, mac)
+	eventually(t, "channels up", func() bool { return linux.peer("mac").Online && mac.peer("linux").Online })
+	if _, err := linux.manager.Spawn(ctx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mac.manager.Spawn(ctx, "linux", computers.SpawnRequest{Executor: "claude", Cwd: "/w"}); err != nil {
+		t.Fatal(err)
+	}
+	// Each watcher publishes its lent Session the way its poll does: with
+	// its event lock held, the event goes to the other computer.
+	publish := func(c *computer, n int) {
+		for i := 0; i < n; i++ {
+			c.watcher.ApplyRemoteEvent(watcher.SessionEvent{Type: "worker_metadata_change", WorkerID: lentSession,
+				Worker: &classifier.Worker{ID: lentSession, Name: fmt.Sprintf("w%d", i), State: classifier.StateRunning}})
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); publish(linux, 300) }()
+		go func() { defer wg.Done(); publish(mac, 300) }()
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the two computers stopped: each waits on itself")
+	}
+	// What each published reached the other.
+	eventually(t, "the last name arrives both ways", func() bool {
+		for _, pair := range [][2]*computer{{linux, mac}, {mac, linux}} {
+			found := false
+			for _, worker := range pair[0].watcher.Workers() {
+				if worker.Computer == pair[1].name && worker.Name == "w299" {
+					found = true
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+		return true
 	})
 }

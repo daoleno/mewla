@@ -247,11 +247,19 @@ type sessions struct {
 	ledger  watcher.TurnLedger
 	spawn   SpawnFunc
 
+	// eventMu guards what this computer sends (seq, queues). The watcher
+	// publishes with its own event lock held and its observers take this
+	// one, so nothing may hold it while calling into the watcher.
 	eventMu sync.Mutex
-	epoch   string                // this daemon run, for the events it sends
-	seq     map[string]uint64     // next event seq per owner
-	applied map[string]appliedSeq // last event applied per running computer
+	epoch   string            // this daemon run, for the events it sends
+	seq     map[string]uint64 // next event seq per owner
 	queues  map[string]*eventQueue
+	// applyMu orders what this computer receives (applied), and is held
+	// while an event goes into the watcher: only serveEvent takes it, so a
+	// computer that both runs Workers for the other and has Workers there
+	// never waits on itself.
+	applyMu sync.Mutex
+	applied map[string]appliedSeq // last event applied per running computer
 }
 
 // Bind connects the Workers to this computer's watcher (which runs lent
@@ -409,8 +417,8 @@ func (m *Manager) serveEvent(_ context.Context, peer Peer, raw json.RawMessage) 
 	if !ok || worker.PeerKey != peer.Key {
 		return nil, CodedError("not_found", "no such Worker")
 	}
-	m.sess.eventMu.Lock()
-	defer m.sess.eventMu.Unlock()
+	m.sess.applyMu.Lock()
+	defer m.sess.applyMu.Unlock()
 	// Events of one computer's run come in order; an old one after a newer
 	// one is a retry and is dropped. A new run starts counting again.
 	last := m.sess.applied[peer.Key]

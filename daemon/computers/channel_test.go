@@ -31,6 +31,8 @@ type computer struct {
 	name    string
 	auth    *auth.Manager
 	manager *computers.Manager
+	// watcher is what bind gave the manager (sessions_test.go).
+	watcher *watcher.Watcher
 	handler http.Handler
 	addr    string
 	http    *http.Server
