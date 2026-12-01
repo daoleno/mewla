@@ -63,25 +63,40 @@ computer closes every viewer and forgets every allowed device.
 
 ## Your other computers
 
-Computers paired with the same phone are connected to each other
-automatically, by that phone, which both already trust (or by hand with
-`mewla computers add`). A connected computer gets its own device key of a
-separate kind, which opens only the computer channel. Each side pins the
-other's key, and plain HTTP outside Tailscale or loopback is refused.
+Two computers paired with the same phone work as one only after you say yes
+to that pair, once, in the app ("Let Mac and Linux work as one?"), or with
+`mewla computers allow` in a terminal of your own on each. Then each is your
+shell on the other: that is the feature. Before the yes, nothing crosses but
+whether the other is online. The phone, which both already trust, introduces
+them on that yes and never by itself. A connected computer gets its own device
+key of a separate kind, which opens only the computer channel and is bound to
+that computer's identity key. Each side pins the other's key, each connection
+is checked with a fresh challenge the dialling side chose, and plain HTTP
+outside Tailscale or loopback is refused.
 
-Over that channel the other computer's daemon can start Workers here and steer
-only the Workers it started, read files here and run commands here, as you:
-as much as `ssh`. Pair only your own computers. A call is answered only while
-the caller's key is paired here; it is checked on every call. Calls start only
-from the daemon's own commands (`mewla worker spawn -computer`, `mewla
-computers read|ls|run`, and the actions on a Worker that runs elsewhere), run
-by Brain, its Workers or you. Text on a page, in a file or in a message never
-becomes a call. A Worker started by another computer belongs to it: this
-computer's own Brain and Workers see it but cannot send to, answer or close
-it. Removing a computer from the phone ends its access on your other computers
-at once, and its Workers there become plain Sessions. `mewla computers remove`
-or `mewla devices revoke` ends it at once too, but the phone connects two
-computers it holds again the next time it checks them.
+After the yes, the other computer's daemon can start Workers here and steer
+only the Workers it started, read regular files here and run commands here, as
+you: as much as `ssh`. Say yes only for your own computers. A call is answered
+only while the caller's key is paired here and your yes stands; both are
+checked on every call. Calls start only from the daemon's own commands
+(`mewla worker spawn -computer`, `mewla computers read|ls|run`, and the actions
+on a Worker that runs elsewhere), run by Brain, its Workers or you. Text on a
+page, in a file or in a message never becomes a call. A Worker started by
+another computer belongs to it: this computer's own Brain and Workers see it
+but cannot send to, answer, approve, release or close it, and a prompt its hook
+holds goes to the Brain that owns its Work.
+
+A command another computer runs here gets a plain login environment and a mark
+naming that computer; with the mark, `mewla` refuses `-force`, pairing,
+devices, joining or allowing computers, writing rules and reaching a further
+computer, as for any Session Mewla manages. The mark is cooperative: a program
+that clears its environment looks like your own shell. A computer's rules for
+agents are written only by you, in the app or a terminal of your own, and
+every Worker's brief says who wrote them. Removing a computer from the phone,
+`mewla computers remove`, `mewla computers allow -no` or `mewla devices
+revoke` ends its access at once, and its Workers there become plain Sessions.
+A Mewla started for tests (`MEWLA_NO_COMPUTERS=1`) never pairs with another
+computer.
 See [Your other computers](computers.md).
 
 ## Agents outside Mewla

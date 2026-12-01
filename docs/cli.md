@@ -208,7 +208,8 @@ mewla screen enable [-allow-sleep]
 mewla agent-use status|on|off|fix      # agents use your Chrome; the app's one switch
 mewla agent-use need <screen_recording|accessibility|chrome> --reason "…"   # ask for a missing permission: one card in Brain's thread
 mewla computers list [-all]            # other Mewla computers this Brain can use: executors, sign-ins, rules
-mewla computers rules [mac] [-set TEXT | -file F | -clear]   # a computer's own rules; every Worker started there gets them
+mewla computers rules [mac] [-set TEXT | -file F | -clear]   # a computer's own rules; every Worker started there gets them (-set: yours, this computer only)
+mewla computers allow mac [-no]        # your yes on this computer: mac may start Workers, read files and run commands here
 mewla worker spawn -computer mac …     # a Worker there; its Work stays here
 mewla computers read|ls mac:<path>     # a file or folder there
 mewla computers run mac -- <command>   # a command there (instead of ssh)
@@ -222,6 +223,8 @@ mewla connections import-gh   # copy your current gh login into the daemon's vau
 
 mewla resources               # one resource sample as JSON
 mewla gc status [--all]       # what this Session holds and what happens to it when it ends; collected today; held Sessions; the trash
+mewla heavy run [-wait 60m] -- <command>   # one heavy job at a time here (VM, emulator, release build); while another runs, says who and since when
+mewla heavy status            # who holds the heavy lock now, and since when
 mewla gc keep PATH --until DATE --why REASON   # keep a path in this Session's TMPDIR past it (30 days at most); from Brain's host: a path in t/, trashed when the keep ends
 mewla gc release PATH|<id>    # trash a path in this Session's TMPDIR (Brain: in t/) now, or end one of its keeps
 mewla gc restore <id>         # put a trashed item back where it was (in t/: unmarked, 48 h from now)

@@ -17,14 +17,22 @@ details. Exactly one computer is current at a time.
 ## Connect two computers
 
 Pair your phone with both computers: tap the cat, then **Pair a computer**
-([Connect and pair](connect-and-pair.md)). That is all: the computers on your
-phone work together by themselves. When you open the computer page, or pair
-another computer, the phone asks each computer whether it is up, and
-introduces any two that answer and don't both know each other yet. Your phone,
-which both already trust, asks one for a one-time invite and hands it to the
-other, which pairs with it and pins its key. A computer that forgot the other
-while the other still remembers it is joined again the same way. No terminal,
-no copying links, no visit to either computer.
+([Connect and pair](connect-and-pair.md)). The next time you open the computer
+page with both online, the app asks you once:
+
+> **Let Mac and Linux work as one?**
+> Each can then start Workers, read files and run commands on the other, as you.
+
+Two computers that work as one are your shell on both: that is the feature.
+Nothing crosses between them before your yes. On **Yes**, your phone, which
+both already trust, asks one for a one-time invite and hands it to the other,
+which pairs with it and pins its key; then it tells both that you said yes.
+No terminal, no copying links, no visit to either computer.
+
+**Not now** is kept: the app does not ask about that pair again by itself.
+The other computer's row then reads "Paired · waiting for your yes", and
+**Answer** in the computer's details asks again. The app never joins two
+computers without asking, and never joins again a pair you took apart.
 
 One of the two must be able to reach the other: over Tailscale, an HTTPS
 address, or the address your phone uses (not Mewla Relay, which only your phone
@@ -45,7 +53,14 @@ From a terminal instead:
 mewla computers invite
 # on the other
 mewla computers add <invite> -name mac
+# then your yes, on each of the two
+mewla computers allow mac      # on linux: mac may work here
+mewla computers allow linux    # on mac: linux may work here
 ```
+
+`mewla computers allow <computer> -no` takes a yes back on that computer.
+Only you, in a terminal of your own, can say it: Brain, a Worker or a command
+another computer runs is refused.
 
 The computers reach each other over the same addresses your phone uses:
 Tailscale, an HTTPS address, or Mewla remote access. Plain HTTP on a shared
@@ -70,7 +85,10 @@ differ, or when the computer it needs is offline.
 The Work card says where its Worker runs ("on Mac"). Tap the Worker: the app
 switches to that computer and opens its Session, so its terminal,
 [Screen](screen.md) and files are one tap away. The Worker's questions and
-permission prompts come to the Brain that started it, like any Worker's.
+permission prompts come to the Brain that started it, like any Worker's: a
+prompt a hook holds on the Mac is decided by the Brain that owns the Work (or
+by you there), never by the Mac's own Brain. Only when that computer cannot be
+reached does the Mac's app ask you.
 
 ## Workers on another computer
 
@@ -109,19 +127,24 @@ that file with one tap.
 ## A computer's own rules
 
 Each computer keeps its own rules for agents, in one place on it: "ask before
-using the screen while I'm in a call", "no builds on battery". Write them in
-the app (the computer's details, **Rules**), or have Brain write them:
+using the screen while I'm in a call", "no builds on battery". Only you write
+them: in the app (the computer's details, **Rules**), or in a terminal of your
+own on that computer:
 
 ```sh
-mewla computers rules -set "No builds on battery."     # this computer
-mewla computers rules mac -file mac-rules.md           # another one
-mewla computers rules mac -clear
+mewla computers rules -set "No builds on battery."
+mewla computers rules -file rules.md
+mewla computers rules -clear
+mewla computers rules mac          # read another computer's rules
 ```
 
+Brain, its Workers and other computers can read the rules but not write them.
 Every Worker started on that computer gets them in its brief, whichever
-computer's Brain started it. `mewla computers list` shows each computer's
-rules, its executors and the sign-in each one uses, so Brain picks a computer
-and an executor that are there. The rules are kept to 4,000 characters.
+computer's Brain started it, with who wrote them ("written by you, in the app
+(Pixel)" or "…, in a terminal on this computer"). `mewla computers list` shows
+each computer's rules, its executors and the sign-in each one uses, so Brain
+picks a computer and an executor that are there. The rules are kept to 4,000
+characters.
 
 ## Two entries of one name
 
@@ -204,7 +227,8 @@ unreachable · 13:40"). The page keeps it across a restart of the app.
 
 ```sh
 mewla computers list [-all]              # who you can reach, their executors and rules
-mewla computers rules [mac] [-set …]     # a computer's own rules
+mewla computers rules [mac] [-set …]     # a computer's own rules (-set: yours, here only)
+mewla computers allow mac [-no]          # your yes: mac may work here
 mewla computers read|ls mac:<path>       # a file or folder there
 mewla computers run mac -- <command>     # a command there
 mewla computers remove mac               # forget a computer (see below)
@@ -213,17 +237,34 @@ mewla worker spawn -computer mac …       # a Worker there
 
 ## What the other computer may do
 
-A computer you connect gets its own key, of a separate kind from your phone's.
-It shows up in `mewla devices list` as *(computer)*. Over that key the other
-computer's daemon, and only its daemon, can start Workers here and steer the
-ones it started, read files and run commands here, as you. That is as much as
-`ssh` to this computer, so pair only your own computers. Text never opens
-any of it: a page, a file or a message cannot start or steer anything on
-another computer; only the daemon's own commands, run by Brain, its Workers or
-you, can. Workers started by another computer belong to it alone.
+A computer you connect gets its own key, of a separate kind from your phone's,
+bound to that computer's own identity key: a fresh invite cannot put another
+computer in its place. It shows up in `mewla devices list` as *(computer)*.
+After your yes, over that key the other computer's daemon, and only its
+daemon, can start Workers here and steer the ones it started, read regular
+files and run commands here, as you. That is as much as `ssh` to this
+computer, so say yes only for your own computers. Before the yes the two only
+see each other come and go.
+
+Text never opens any of it: a page, a file or a message cannot start or steer
+anything on another computer; only the daemon's own commands, run by Brain,
+its Workers or you, can. Workers started by another computer belong to it
+alone.
+
+A command another computer runs here gets a plain login environment (home,
+user, path, language), not this daemon's, plus a mark naming that computer
+(`MEWLA_CALLER=computer:mac`). With that mark, as from any Session Mewla
+manages, `mewla` refuses what only you do: `-force`, pairing, devices, joining
+or allowing computers, writing rules, and reaching a further computer. This is
+cooperative, like the mark of a Worker: a program that clears its environment
+before calling `mewla` looks like your own shell. The run is logged with the
+program's name and the length of its arguments, not the arguments.
+
+A Mewla started for tests (`MEWLA_NO_COMPUTERS=1`, set by Mewla's own test
+scripts) never pairs with, dials or lets in another computer.
 
 **Remove computer** in the app ends it at once and for good. `mewla computers
-remove` or `mewla devices revoke` also ends it at once, but while both
-computers are still on your phone, the phone connects them again the next time
-you open the computer page; to stop for good, remove one of them from the
-phone. See [Security and privacy](security-and-privacy.md#your-other-computers).
+remove`, `mewla computers allow <computer> -no` or `mewla devices revoke` also
+end it at once; the app shows the pair as waiting for your yes and does not
+join it again by itself. See
+[Security and privacy](security-and-privacy.md#your-other-computers).

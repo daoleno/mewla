@@ -14,7 +14,7 @@ import (
 	"github.com/daoleno/mewla/daemon/control"
 )
 
-const computersUsage = `Usage: mewla computers <list|read|ls|run|rules|invite|add|remove> [flags]
+const computersUsage = `Usage: mewla computers <list|read|ls|run|rules|allow|invite|add|remove> [flags]
 
 Your other Mewla computers are this Brain's hands: start Workers there with
 mewla worker spawn -computer <computer>, read their files and run commands
@@ -26,6 +26,10 @@ there. Their Work stays here.
   invite                       A one-time invite for another computer (15 minutes)
   add <invite> [-name NAME]    Pair with the computer that made the invite
   remove <computer>            Stop working with a computer
+  allow <computer> [-no]       The person's yes on this computer: that computer
+                               may start Workers, read files and run commands
+                               here, as you (-no takes it back). Each of the two
+                               says it; the app asks once for both
   read <computer>:<path>       Print a file on that computer (-o FILE saves it)
   ls <computer>:<path>         List a folder on that computer, or describe a file
   run <computer> [-dir D] [-timeout 2m] -- <command> [args...]
@@ -37,7 +41,8 @@ there. Their Work stays here.
                                a terminal of their own (or the app), never from
                                a Worker, Brain or another computer
 
-The app joins your computers by itself once your phone is paired with each one.
+With your phone paired to both, the app asks you once whether two computers
+work as one; nothing crosses between them before that yes.
 `
 
 func runComputersCommand(args []string, stderr io.Writer) error {
@@ -49,7 +54,7 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	rest := args[1:]
 	req := computers.Request{Action: action}
 	// The computer (or invite) comes first so flags can follow it.
-	if (action == "add" || action == "remove" || action == "read" || action == "ls" || action == "run" || action == "rules") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+	if (action == "add" || action == "remove" || action == "allow" || action == "read" || action == "ls" || action == "run" || action == "rules") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		if action == "add" {
 			req.Invite = rest[0]
 		} else if action == "read" || action == "ls" {
@@ -73,6 +78,8 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	case "list":
 		fs.BoolVar(&req.All, "all", false, "also list identities a computer has replaced")
 	case "invite", "remove":
+	case "allow":
+		fs.BoolVar(&req.Deny, "no", false, "take the yes back")
 	case "rules":
 		fs.StringVar(&rulesText, "set", "", "replace the rules with this text")
 		fs.StringVar(&rulesFile, "file", "", "replace the rules with this file's text")
@@ -163,7 +170,7 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 	switch action {
 	case "list":
 		if len(result.Computers) == 0 {
-			fmt.Fprintln(w, "No other computers yet. Pair your phone with another computer and the app joins them.")
+			fmt.Fprintln(w, "No other computers yet. Pair your phone with another computer and the app asks whether they work as one.")
 		}
 		for _, peer := range result.Computers {
 			state := "offline"
@@ -194,6 +201,9 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 			if peer.ReplacedBy != "" {
 				line += "\treplaced by " + peer.ReplacedBy
 			}
+			if peer.ReplacedBy == "" && (!peer.Allowed || (peer.AllowedThere != nil && !*peer.AllowedThere)) {
+				line += "\tpaired, waiting for your yes (the app's computer page)"
+			}
 			fmt.Fprintln(w, line)
 			if peer.Caps != nil {
 				if executors := executorLine(peer.Caps.Executors); executors != "" {
@@ -218,11 +228,16 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 		if result.ExpiresAt != nil {
 			fmt.Fprintf(os.Stderr, "On the other computer: mewla computers add <invite>. Expires %s.\n", result.ExpiresAt.Local().Format(time.Kitchen))
 		}
-	case "add", "remove":
+	case "add", "remove", "allow":
 		if result.Computer != nil {
 			verb := "Added"
 			if action == "remove" {
 				verb = "Removed"
+			} else if action == "allow" {
+				verb = "Works as one with"
+				if !result.Computer.Allowed {
+					verb = "No longer works with"
+				}
 			}
 			fmt.Fprintf(w, "%s %s\n", verb, result.Computer.Name)
 		}
