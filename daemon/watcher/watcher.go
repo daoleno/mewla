@@ -4814,7 +4814,11 @@ func workerLaunchEnvironment(opts CreateSessionOptions) []string {
 	baseEnv := make([]string, 0, len(os.Environ()))
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if !strings.HasPrefix(key, "MEWLA_WORKER_") {
+		// The caller's mark marks only what another computer starts here,
+		// given in opts.Env (computers.PeerCallerEnv), never every Session of a
+		// daemon that inherited one: dropped from the daemon's own environment
+		// only, before opts.Env is merged (re-check N5).
+		if !strings.HasPrefix(key, "MEWLA_WORKER_") && key != "MEWLA_CALLER" {
 			baseEnv = append(baseEnv, entry)
 		}
 	}
@@ -4913,9 +4917,6 @@ func sessionEnvironment(base []string) []string {
 		// The session host sets it to the Session's own id; one inherited
 		// from where the daemon runs would name another Session.
 		"MEWLA_SESSION_ID": true,
-		// Marks only what another computer starts here (computers.PeerCallerEnv),
-		// never every Session of a daemon that inherited it.
-		"MEWLA_CALLER": true,
 		// They describe the login the daemon was started from, not the
 		// Session. A shell startup file that attaches tmux for SSH logins
 		// would otherwise take the Session over before its program starts.
