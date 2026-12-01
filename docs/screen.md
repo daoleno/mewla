@@ -224,7 +224,11 @@ allocation on the same relay: never to the relay's own other ports, private or
 shared networks such as a tailnet's, or cloud metadata. It holds
 each credential to a few allocations, each computer to a few more, and each
 allocation to a bit rate; the computer keeps its video under that rate while
-the picture goes through the relay.
+the picture goes through the relay. The computer reaches the relay over one
+transport, the first that answers it: UDP, then TCP, then TLS on port 443. It
+asks again when its network changes. A phone gets every transport. A view on
+the same network never waits on the relay: the relay joins every view from the
+start, and its permissions never hold the computer's checks of the other paths.
 
 An agent's own use of the screen (`mewla_computer`, screenshots, Watch) never
 goes through any of this.
@@ -677,7 +681,8 @@ network's. It counts the freezes and dropped
 frames the phone's decoder saw, and says why the view ended. A second line
 (`screen: view ice …`) says how the path came about: the kinds of address each
 end offered, when ICE and the link came up, and every path tried, a TCP one
-marked `/tcp`. `udp_best=` is the UDP path that got the most answers: on a
+marked `/tcp`, a relay one by how the computer reaches the relay
+(`relay/udp`, `relay/tcp`, `relay/tls`). `udp_best=` is the UDP path that got the most answers: on a
 view that went over TCP, it says whether UDP was answered at all. Both hold
 numbers and kinds of path only, never an address.
 
