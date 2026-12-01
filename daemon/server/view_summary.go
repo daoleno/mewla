@@ -53,7 +53,13 @@ type viewSummary struct {
 	// agent's loop (screencast.Stats.ICEWaitMs): ICE's checks and answers
 	// waited as long, so rtt_max is only the link's when this is small.
 	iceWaitMax float64
-	seen       viewerSeen
+	// retired is the pair the picture went over when it was retired (too
+	// dear: screencast retire.go), retiredAt when, left how long the picture
+	// stayed on it after (0: still there).
+	retired   string
+	retiredAt time.Time
+	left      time.Duration
+	seen      viewerSeen
 }
 
 // viewerSeen is the phone's own account of the picture, sent every few
@@ -130,6 +136,11 @@ func (v *viewSummary) mark(name string) {
 		v.ice = time.Now()
 	case name == "pair":
 		v.pairs++
+		if !v.retiredAt.IsZero() && v.left == 0 {
+			v.left = time.Since(v.retiredAt)
+		}
+	case name == "retire" && v.retiredAt.IsZero():
+		v.retiredAt, v.retired = time.Now(), v.pair
 	}
 }
 
@@ -185,6 +196,14 @@ func (v *viewSummary) line(end string) string {
 	}
 	fmt.Fprintf(&b, " offer=%s answer=%s ice=%s connected=%s first_frame=%s", at(v.offer), at(v.answer), at(v.ice), at(v.linked), at(v.shown))
 	fmt.Fprintf(&b, " pair=%s moves=%d phone_pair=%s", strings.ReplaceAll(orDash(v.pair), " ", ","), max(v.pairs-1, 0), orDash(v.seen.Pair))
+	if !v.retiredAt.IsZero() {
+		// The far pair retired as too dear, and how long the picture stayed on it after.
+		left := "never"
+		if v.left > 0 {
+			left = v.left.Round(100 * time.Millisecond).String()
+		}
+		fmt.Fprintf(&b, " retired=%s left_after=%s", strings.ReplaceAll(orDash(v.retired), " ", ","), left)
+	}
 	if !v.firstVideo.IsZero() {
 		// The rate while the picture went out: from the first frame to the last tick that carried one.
 		span := v.lastVideo.Sub(v.firstVideo).Seconds() + 1

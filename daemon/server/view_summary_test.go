@@ -85,3 +85,22 @@ func TestPhoneShape(t *testing.T) {
 		}
 	}
 }
+
+// A retired far pair, and how long the picture stayed on it: the line says
+// which path a view was stuck on.
+func TestViewSummaryRetired(t *testing.T) {
+	v := newViewSummary("dev1", "screen", "relay")
+	v.stats(screencast.Stats{Pair: "host/srflx near/public v4"})
+	v.mark("retire")
+	if line := v.line("closed"); !strings.Contains(line, "retired=host/srflx,near/public,v4 left_after=never") {
+		t.Errorf("still on the retired pair: %s", line)
+	}
+	v.retiredAt = v.retiredAt.Add(-3 * time.Second)
+	v.mark("pair")
+	if line := v.line("closed"); !strings.Contains(line, "retired=host/srflx,near/public,v4 left_after=3s") {
+		t.Errorf("left the retired pair after 3 s: %s", line)
+	}
+	if line := newViewSummary("dev1", "screen", "lan").line("closed"); strings.Contains(line, "retired=") {
+		t.Errorf("no retire, yet: %s", line)
+	}
+}

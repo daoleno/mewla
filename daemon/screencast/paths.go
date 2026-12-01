@@ -262,7 +262,11 @@ func end(address string, port int) string { return net.JoinHostPort(address, str
 // one that is not the same direct route to that end. stats are the session's
 // last; sel the selected pair.
 func (s *Session) retireIfDear(stats webrtc.StatsReport, sel *webrtc.ICECandidatePair) {
-	if s.retired.count() > 0 || sel.Local.Typ == webrtc.ICECandidateTypeRelay || sel.Remote.Typ == webrtc.ICECandidateTypeRelay {
+	if s.retired.count() > 0 {
+		return
+	}
+	if sel.Local.Typ == webrtc.ICECandidateTypeRelay || sel.Remote.Typ == webrtc.ICECandidateTypeRelay {
+		s.retireAhead(stats, sel)
 		return
 	}
 	if addressPath(sel.Local.Address) == pathNear && addressPath(sel.Remote.Address) == pathNear {
@@ -311,6 +315,59 @@ func (s *Session) retireIfDear(stats webrtc.StatsReport, sel *webrtc.ICECandidat
 	s.retired.add(selRemote)
 	s.trace.event(fmt.Sprintf("retire:%s:%.0fms>2x%.0fms:%s", strings.ReplaceAll(pairName(sel.Local, sel.Remote), " ", ","), current*1000, best*1000, bestName))
 	s.mark("retire")
+}
+
+// retireAhead retires, while the picture goes through the relay, the far ends
+// of working direct pairs (not on the LAN) that cost over twice the relay's
+// pair, before Pion's renomination moves the picture onto one: it ranks a
+// direct pair above a relay pair whatever their costs, and once the picture
+// is there the viewer's browser drops its relay pairs and leaves only when
+// the far pair fails its checks, about 10 s on (rig S1, 12-01: on the relay at
+// 2.1 s, moved to a far pair at 2 s round trips at 5.1 s, back at 16 s).
+func (s *Session) retireAhead(stats webrtc.StatsReport, sel *webrtc.ICECandidatePair) {
+	candidate := func(id string) (webrtc.ICECandidateStats, bool) {
+		c, ok := stats[id].(webrtc.ICECandidateStats)
+		return c, ok
+	}
+	type far struct {
+		end, name string
+		cost      float64
+	}
+	var current float64
+	var dear []far
+	for _, v := range stats {
+		p, ok := v.(webrtc.ICECandidatePairStats)
+		if !ok || p.State != webrtc.StatsICECandidatePairStateSucceeded {
+			continue
+		}
+		l, okL := candidate(p.LocalCandidateID)
+		r, okR := candidate(p.RemoteCandidateID)
+		if !okL || !okR {
+			continue
+		}
+		cost := pathCost(p.CurrentRoundTripTime, p.RequestsSent, p.ResponsesReceived)
+		if cost <= 0 {
+			continue
+		}
+		if l.IP == sel.Local.Address && int(l.Port) == int(sel.Local.Port) && r.IP == sel.Remote.Address && int(r.Port) == int(sel.Remote.Port) {
+			current = cost
+			continue
+		}
+		if l.CandidateType == webrtc.ICECandidateTypeRelay || r.CandidateType == webrtc.ICECandidateTypeRelay ||
+			addressPath(l.IP) == pathNear && addressPath(r.IP) == pathNear {
+			continue
+		}
+		dear = append(dear, far{end(r.IP, int(r.Port)), candidateKind(l.CandidateType.String(), l.IP) + ">" + candidateKind(r.CandidateType.String(), r.IP), cost})
+	}
+	if current == 0 {
+		return
+	}
+	for _, f := range dear {
+		if f.cost > 2*current && !s.retired.hasEnd(f.end) {
+			s.retired.add(f.end)
+			s.trace.event(fmt.Sprintf("retire_ahead:%s:%.0fms>2x%.0fms", f.name, f.cost*1000, current*1000))
+		}
+	}
 }
 
 // The LAN over TCP. A VPN app on the phone (the owner's, 11-30) can send every

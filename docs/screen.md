@@ -675,7 +675,10 @@ sends over, as the phone reports it (`phone_pair=`). It gives how soon the first
 how soon the phone showed it after your tap. It gives the frame rate, the
 bandwidth, the key frames and the encoder. It gives the path's longest round
 trip (`rtt_max=`) and the longest the computer's ICE waited to handle a check
-(`ice_wait_max=`): tens of milliseconds when healthy. When `ice_wait_max` is
+(`ice_wait_max=`): tens of milliseconds when healthy. When the picture went
+over a far direct path that cost over twice another and was retired, it names
+that path (`retired=`) and how long the picture stayed on it after
+(`left_after=`, `never` when it did not leave). When `ice_wait_max` is
 near `rtt_max`, the round trip was the computer's own delay, not the
 network's. It counts the freezes and dropped
 frames the phone's decoder saw, and says why the view ended. A second line
@@ -687,7 +690,10 @@ view that went over TCP, it says whether UDP was answered at all. Both hold
 numbers and kinds of path only, never an address.
 
 The picture takes the first path that works and keeps looking for a better
-one. A phone on the computer's own Wi-Fi with a VPN app on (or a computer with
+one. While it goes through the relay, a far direct path that costs over twice
+the relay's is set aside before the picture can move onto it: once a phone's
+browser is on a path it leaves only when that path stops answering, about ten
+seconds of a late picture. A phone on the computer's own Wi-Fi with a VPN app on (or a computer with
 one) may first get the picture through the VPN's far route or through Mewla
 Relay; when the Wi-Fi path works, the view moves to it without a break. A
 direct path that turns out slow or lossy (a VPN that sends the phone's traffic
