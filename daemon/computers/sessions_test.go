@@ -194,17 +194,22 @@ func TestAComputersRulesTravelWithIt(t *testing.T) {
 	sayYes(t, p, linux, mac)
 	eventually(t, "channel up", func() bool { return linux.peer("mac").Online })
 
-	rules := "Ask before anything on the screen while he is in a call."
-	result, err := linux.manager.Handle(ctx, computers.Request{Action: "rules", Computer: "mac", Rules: &rules})
-	if err != nil || result.Rules == nil || *result.Rules != rules {
-		t.Fatalf("set mac's rules from linux = %+v, %v", result, err)
+	rules := "Ask before anything on the screen while I'm in a call."
+	// Another computer cannot write them, nor a Worker through it.
+	if _, err := linux.manager.Handle(ctx, computers.Request{Action: "rules", Computer: "mac", Rules: &rules}); err == nil {
+		t.Fatal("linux wrote the Mac's rules")
 	}
-	if got := mac.manager.Rules(); got != rules {
-		t.Fatalf("mac holds %q", got)
+	if err := linux.manager.CallComputer(ctx, "mac", "rules.set", map[string]string{"text": rules}, nil); err == nil {
+		t.Fatal("the Mac took rules from linux over the channel")
 	}
-	eventually(t, "linux lists mac's rules", func() bool {
+	// The person writes them on the Mac.
+	result, err := mac.manager.Handle(ctx, computers.Request{Action: "rules", Rules: &rules, Asker: "this computer's shell"})
+	if err != nil || result.Rules == nil || *result.Rules != rules || !strings.Contains(result.RulesBy, "the person, in a terminal on this computer") {
+		t.Fatalf("set the Mac's rules = %+v, %v", result, err)
+	}
+	eventually(t, "linux lists mac's rules and who wrote them", func() bool {
 		peer := linux.peer("mac")
-		return peer.Caps != nil && peer.Caps.Rules == rules
+		return peer.Caps != nil && peer.Caps.Rules == rules && strings.HasPrefix(peer.Caps.RulesBy, "the person")
 	})
 	shown, err := linux.manager.Handle(ctx, computers.Request{Action: "rules", Computer: "mac"})
 	if err != nil || *shown.Rules != rules {
@@ -214,8 +219,8 @@ func TestAComputersRulesTravelWithIt(t *testing.T) {
 	if err != nil || spawned.Rules != rules {
 		t.Fatalf("a Worker started on mac got rules %q, %v", spawned.Rules, err)
 	}
-	brief := computers.WithRules("Do it.", spawned.Rules, spawned.Computer)
-	if !strings.HasPrefix(brief, "Do it.\n\nRules of this computer (mac)") || !strings.HasSuffix(brief, rules) {
+	brief := computers.WithRules("Do it.", spawned.Rules, spawned.RulesBy, spawned.Computer)
+	if !strings.HasPrefix(brief, "Do it.\n\nRules of this computer (mac), written by the person, in a terminal on this computer") || !strings.HasSuffix(brief, rules) {
 		t.Fatalf("brief = %q", brief)
 	}
 
@@ -356,6 +361,9 @@ func TestOneNameForTwoComputersReachesNeither(t *testing.T) {
 	}
 	if len(started) != 0 {
 		t.Fatalf("started on %v", started)
+	}
+	if _, _, err := linux.manager.PeerKey(real.auth.DaemonID()); err != nil {
+		t.Fatalf("the full id of one of two computers of one name = %v", err)
 	}
 	id := real.auth.DaemonID()[:12]
 	spawned, err := linux.manager.Spawn(ctx, id, computers.SpawnRequest{Executor: "claude", Cwd: "/w"})

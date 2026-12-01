@@ -147,6 +147,18 @@ func (m *Manager) Run(ctx context.Context) {
 		m.startLoopLocked(peer)
 	}
 	m.mu.Unlock()
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			m.collectContext(time.Now())
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	<-ctx.Done()
 	if m.unsubscribe != nil {
 		m.unsubscribe()
@@ -297,7 +309,7 @@ func (m *Manager) hello() Hello {
 	if m.opts.Caps != nil {
 		caps = m.opts.Caps()
 	}
-	caps.Rules = m.Rules()
+	caps.Rules, caps.RulesBy = m.Rules(), m.RulesBy()
 	return Hello{
 		Protocol:     ProtocolVersion,
 		Version:      m.opts.Version,
@@ -702,6 +714,14 @@ func (m *Manager) resolveLocked(name string) (string, PeerView, error) {
 		return inboundKey(view.DeviceID)
 	}
 	lower := strings.ToLower(name)
+	// A full id names one computer whatever the names say (review fix 4).
+	if len(lower) == 64 && isHex(lower) {
+		view, err := m.viewByDaemonIDLocked(lower)
+		if err != nil {
+			return "", PeerView{}, err
+		}
+		return keyOf(view), view, nil
+	}
 	// One name can stand for more than one entry: an identity the computer
 	// replaced, or two daemons of one name (a test daemon beside the real
 	// one). Only an id tells them apart; neither being online nor being newer
@@ -1047,4 +1067,13 @@ func waitAtMost(wg *sync.WaitGroup, d time.Duration) {
 	case <-timer.C:
 		log.Printf("computers: a call still runs after its channel ended; not waiting for it")
 	}
+}
+
+func isHex(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return s != ""
 }

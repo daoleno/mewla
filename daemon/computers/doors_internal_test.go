@@ -3,6 +3,9 @@ package computers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -193,10 +196,53 @@ func TestReplacedIdentitiesAndOneNameForTwo(t *testing.T) {
 }
 
 func TestWithRules(t *testing.T) {
-	if got := WithRules("brief", "  ", "mac"); got != "brief" {
+	if got := WithRules("brief", "  ", "", "mac"); got != "brief" {
 		t.Fatalf("no rules changed the brief: %q", got)
 	}
-	if got := WithRules("", "No builds on battery.", "mac"); !strings.HasPrefix(got, "Rules of this computer (mac)") {
+	if got := WithRules("", "No builds on battery.", "", "mac"); !strings.HasPrefix(got, "Rules of this computer (mac)") {
 		t.Fatalf("rules alone = %q", got)
+	}
+}
+
+// Review fix 7: a brief folder is held to this computer's own limits, and
+// one no Worker uses goes after contextKeep.
+func TestBriefFoldersAreHeldToThisComputersLimits(t *testing.T) {
+	m := &Manager{dir: t.TempDir()}
+	m.state.Lent = map[string]lentSession{}
+	peer := Peer{Key: "in:computer-0123456789abcdef", Name: "linux"}
+	put := func(token, path string, offset int64, size int) error {
+		raw, _ := json.Marshal(contextPut{Token: token, Name: "brief", Path: path, Offset: offset, Data: make([]byte, size)})
+		_, err := m.serveContextPut(context.Background(), peer, raw)
+		return err
+	}
+	if err := put("0123456789abcdef", "a", maxContextBytes, 1); ErrorCode(err) != "too_large" {
+		t.Fatalf("a write past the size limit = %v", err)
+	}
+	if err := put("0123456789abcdef", "a", 1<<40, 0); ErrorCode(err) != "too_large" {
+		t.Fatalf("an offset far past the limit = %v", err)
+	}
+	if err := put("0123456789abcdef", "a", 0, 1024); err != nil {
+		t.Fatal(err)
+	}
+	if err := put("0123456789abcdef", "b", 0, maxContextBytes-1023); ErrorCode(err) != "too_large" {
+		t.Fatalf("a folder past its total = %v", err)
+	}
+	for i := 1; i < maxContextFolders; i++ {
+		if err := put(fmt.Sprintf("%016x", i), "a", 0, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := put("ffffffffffffffff", "a", 0, 1); ErrorCode(err) != "too_large" {
+		t.Fatalf("folder %d = %v", maxContextFolders+1, err)
+	}
+	// One a lent Worker uses stays; the others go once old.
+	kept := filepath.Join(m.contextRoot(peer), "0123456789abcdef", "brief")
+	m.state.Lent["rw-1"] = lentSession{ContextDir: kept}
+	m.collectContext(time.Now().Add(contextKeep + time.Hour))
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatalf("the folder a Worker uses went: %v", err)
+	}
+	if folders, _ := os.ReadDir(m.contextRoot(peer)); len(folders) != 1 {
+		t.Fatalf("%d folders left; want the used one", len(folders))
 	}
 }

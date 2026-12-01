@@ -148,7 +148,8 @@ func (s *Server) handleComputerRules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sum := sha256.Sum256(body)
-		if _, ok := s.authenticateRequest(w, r, "mewla-computer-admin:rules:PUT:/computers/rules:sha256="+hex.EncodeToString(sum[:])); !ok {
+		deviceFromAuth, ok := s.authenticateRequest(w, r, "mewla-computer-admin:rules:PUT:/computers/rules:sha256="+hex.EncodeToString(sum[:]))
+		if !ok {
 			return
 		}
 		var in struct {
@@ -159,6 +160,10 @@ func (s *Server) handleComputerRules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Rules = in.Rules
+		req.Asker = "in the app"
+		if device := deviceFromAuth; device != nil {
+			req.Asker = "in the app (" + device.Name + ")"
+		}
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return

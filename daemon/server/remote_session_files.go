@@ -26,6 +26,13 @@ func (s *Server) remoteWorkerComputer(workerID string) string {
 	if s == nil || s.computers == nil {
 		return ""
 	}
+	// By the computer's pinned id: a second computer of the same name never
+	// serves this Worker's files (review fix 4).
+	if id := s.computers.WorkerComputerID(workerID); id != "" {
+		return id
+	}
+	// Not proven yet (it has not connected since it paired): its calls
+	// fail until it does, and it is never taken for a local Worker.
 	return s.computers.WorkerComputer(workerID)
 }
 
@@ -51,7 +58,7 @@ func (s *Server) openRemoteSessionFile(computer, cwd, reference string) (*resolv
 		if strings.Contains(err.Error(), "no such file") {
 			return nil, errSessionFileMissing
 		}
-		return nil, fmt.Errorf("read %s on %s: %w", target, computer, err)
+		return nil, fmt.Errorf("read %s on %s: %w", target, s.computers.NameOf(computer), err)
 	}
 	if info.Dir || !info.Regular {
 		return nil, fmt.Errorf("file reference is not a regular file")
@@ -74,7 +81,7 @@ func (s *Server) openRemoteSessionFile(computer, cwd, reference string) (*resolv
 		closeErr := temp.Close()
 		if readErr != nil || closeErr != nil {
 			os.Remove(temp.Name())
-			return nil, fmt.Errorf("read %s on %s: %w", info.Path, computer, firstError(readErr, closeErr))
+			return nil, fmt.Errorf("read %s on %s: %w", info.Path, s.computers.NameOf(computer), firstError(readErr, closeErr))
 		}
 		_ = os.Chtimes(temp.Name(), info.ModTime, info.ModTime)
 		if err := os.Rename(temp.Name(), copyPath); err != nil {

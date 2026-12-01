@@ -37,6 +37,8 @@ type WorkWorkerRecord struct {
 	// Computer names the other computer the Worker runs on; empty for this
 	// one. A Work's continuations and retries stay on it (WorkComputer).
 	Computer string `json:"computer,omitempty"`
+	// ComputerID is that computer's pinned id, which the Work goes back to.
+	ComputerID string `json:"computer_id,omitempty"`
 }
 
 // WorkWorkerState is where one Worker Session of a Work stands.
@@ -96,6 +98,7 @@ func (s *Store) RecordWorkWorker(record WorkWorkerRecord) (bool, error) {
 	record.Cwd = ghosttyvt.StoredDir(strings.TrimSpace(record.Cwd))
 	record.LaunchCommand = strings.TrimSpace(record.LaunchCommand)
 	record.Computer = strings.TrimSpace(record.Computer)
+	record.ComputerID = strings.TrimSpace(record.ComputerID)
 	if s == nil || record.WorkID == "" || record.SessionID == "" {
 		return false, nil
 	}
@@ -130,6 +133,9 @@ func (s *Store) RecordWorkWorker(record WorkWorkerRecord) (bool, error) {
 		}
 		if merged.Computer == "" {
 			merged.Computer = record.Computer
+		}
+		if merged.ComputerID == "" {
+			merged.ComputerID = record.ComputerID
 		}
 		if merged == existing {
 			return false, nil
@@ -452,9 +458,17 @@ func PersonBrief(objective string) string {
 // is this one. A continuation or a retry of the Work goes there and nowhere
 // else.
 func (s *Store) WorkComputer(workID string) (string, error) {
+	name, _, err := s.WorkComputerOf(workID)
+	return name, err
+}
+
+// WorkComputerOf is the name and pinned id of the computer a Work's newest
+// Worker ran on (both empty for this one; the id empty for a record older
+// than it).
+func (s *Store) WorkComputerOf(workID string) (string, string, error) {
 	records, err := s.workWorkerRecords()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	workID = strings.TrimSpace(workID)
 	var newest WorkWorkerRecord
@@ -463,5 +477,5 @@ func (s *Store) WorkComputer(workID string) (string, error) {
 			newest = record
 		}
 	}
-	return newest.Computer, nil
+	return newest.Computer, newest.ComputerID, nil
 }

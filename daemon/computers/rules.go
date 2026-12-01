@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,38 +14,64 @@ import (
 	"github.com/daoleno/mewla/daemon/atomicfile"
 )
 
-// A computer's own rules ("ask before anything on the screen while he is in a
+// A computer's own rules ("ask before anything on the screen while I'm in a
 // call", "no builds on battery") live in one place on that computer, travel
 // with it (every other computer sees them in its caps), and reach every
-// Worker started there, whoever started it. They are the person's words,
-// written here, through this computer's Brain, the app, or a paired computer
-// of the same person; text a Worker reads elsewhere never writes them.
+// Worker started there, whoever started it. Only the person writes them: in
+// the app, or in a terminal of their own on that computer. Never another
+// computer, a Worker or Brain (review fix 8). They carry who wrote them and
+// when, and a Worker reads them as that, not as permission.
 
 const (
-	rulesFile = "rules.md"
+	rulesFile = "rules.json"
 	// MaxRules keeps the rules short enough to ride every hello and every
 	// Worker's brief.
-	MaxRules     = 4000
-	methodRules  = "rules.set"
-	rulesTimeout = 30 * time.Second
+	MaxRules = 4000
 )
 
-type rulesArgs struct {
-	Text string `json:"text"`
+// RulesRecord is the rules and where they came from.
+type RulesRecord struct {
+	Text string    `json:"text"`
+	By   string    `json:"by,omitempty"`
+	At   time.Time `json:"at,omitempty"`
+}
+
+func (m *Manager) rulesRecord() RulesRecord {
+	raw, err := os.ReadFile(filepath.Join(m.dir, rulesFile))
+	if err != nil {
+		return RulesRecord{}
+	}
+	var record RulesRecord
+	if json.Unmarshal(raw, &record) != nil {
+		return RulesRecord{}
+	}
+	record.Text = strings.TrimSpace(record.Text)
+	return record
 }
 
 // Rules is this computer's rules, as last written; empty when none.
-func (m *Manager) Rules() string {
-	raw, err := os.ReadFile(filepath.Join(m.dir, rulesFile))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(raw))
+func (m *Manager) Rules() string { return m.rulesRecord().Text }
+
+// RulesBy says who wrote the rules, as a brief shows it.
+func (m *Manager) RulesBy() string {
+	record := m.rulesRecord()
+	return rulesSource(record.By, record.At)
 }
 
-// SetRules replaces this computer's rules (empty clears them) and tells the
-// connected computers at once.
-func (m *Manager) SetRules(text string) error {
+func rulesSource(by string, at time.Time) string {
+	if by == "" {
+		return ""
+	}
+	if at.IsZero() {
+		return by
+	}
+	return by + ", " + at.Local().Format("Jan 2")
+}
+
+// SetRules replaces this computer's rules (empty clears them), as written by
+// by ("the person, in the app (Pixel)", "the person, in a terminal here"), and
+// tells the connected computers at once.
+func (m *Manager) SetRules(text, by string) error {
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 	if !utf8.ValidString(text) {
 		return errors.New("rules must be text")
@@ -62,15 +87,16 @@ func (m *Manager) SetRules(text string) error {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-	} else if err := atomicfile.Write(path, []byte(text+"\n"), 0o600); err != nil {
-		return err
+	} else {
+		raw, _ := json.Marshal(RulesRecord{Text: text, By: by, At: time.Now().UTC()})
+		if err := atomicfile.Write(path, raw, 0o600); err != nil {
+			return err
+		}
 	}
 	m.tellCaps()
 	return nil
 }
 
-// tellCaps sends a fresh hello on every open channel, so the other computers
-// list what changed now rather than at the next minute's check.
 func (m *Manager) tellCaps() {
 	m.mu.Lock()
 	conns := make(map[string]*peerConn, len(m.conns))
@@ -89,62 +115,57 @@ func (m *Manager) tellCaps() {
 
 // serveRules lets a paired computer of the same person write this
 // computer's rules (the person's Brain lives there; see policies).
-func (m *Manager) serveRules(_ context.Context, peer Peer, raw json.RawMessage) (any, error) {
-	var in rulesArgs
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return nil, err
-	}
-	if err := m.SetRules(in.Text); err != nil {
-		return nil, CodedError("invalid_rules", "%v", err)
-	}
-	log.Printf("computers: %s set this computer's rules (%d bytes)", peer.Name, len(strings.TrimSpace(in.Text)))
-	return map[string]string{"rules": m.Rules()}, nil
-}
 
-// handleRules shows or writes the rules of this computer (no computer named)
-// or of another one.
-func (m *Manager) handleRules(ctx context.Context, req Request) (Result, error) {
+// handleRules shows the rules of this computer (no computer named) or of
+// another one, and writes this computer's: the control socket lets only the
+// person's own shell write, and the app route only a device the person paired.
+func (m *Manager) handleRules(_ context.Context, req Request) (Result, error) {
 	computer := strings.TrimSpace(req.Computer)
 	if computer == "" || strings.EqualFold(computer, m.name()) {
 		if req.Rules != nil {
-			if err := m.SetRules(*req.Rules); err != nil {
+			by := "the person, " + strings.TrimSpace(req.Asker)
+			switch strings.TrimSpace(req.Asker) {
+			case "":
+				by = "the person"
+			case "this computer's shell":
+				by = "the person, in a terminal on this computer"
+			}
+			if err := m.SetRules(*req.Rules, by); err != nil {
 				return Result{}, err
 			}
 		}
 		rules := m.Rules()
-		return Result{Rules: &rules}, nil
+		return Result{Rules: &rules, RulesBy: m.RulesBy()}, nil
 	}
-	if req.Rules == nil {
-		m.mu.Lock()
-		key, _, err := m.resolveLocked(computer)
-		var rules string
-		if err == nil {
-			rules = m.hellos[key].Caps.Rules
-		}
-		m.mu.Unlock()
-		if err != nil {
-			return Result{}, err
-		}
-		return Result{Rules: &rules}, nil
+	if req.Rules != nil {
+		return Result{}, fmt.Errorf("%s's rules are written on %s: in the app with %s as the current computer, or in a terminal there", computer, computer, computer)
 	}
-	ctx, cancel := context.WithTimeout(ctx, rulesTimeout)
-	defer cancel()
-	var out map[string]string
-	if err := m.CallComputer(ctx, computer, methodRules, rulesArgs{Text: *req.Rules}, &out); err != nil {
+	m.mu.Lock()
+	key, _, err := m.resolveLocked(computer)
+	var caps Caps
+	if err == nil {
+		caps = m.hellos[key].Caps
+	}
+	m.mu.Unlock()
+	if err != nil {
 		return Result{}, err
 	}
-	rules := out["rules"]
-	return Result{Rules: &rules}, nil
+	rules := caps.Rules
+	return Result{Rules: &rules, RulesBy: caps.RulesBy}, nil
 }
 
-// WithRules puts this computer's rules in a Worker's brief, so every Worker
-// started here knows them whoever started it.
-func WithRules(prompt, rules, computer string) string {
+// WithRules puts a computer's rules in a Worker's brief, so every Worker
+// started there knows them whoever started it, with who wrote them.
+func WithRules(prompt, rules, by, computer string) string {
 	rules = strings.TrimSpace(rules)
 	if rules == "" {
 		return prompt
 	}
-	section := fmt.Sprintf("Rules of this computer (%s), set by its owner; they hold for everything you do here:\n%s", computer, rules)
+	source := "its owner"
+	if by != "" {
+		source = by
+	}
+	section := fmt.Sprintf("Rules of this computer (%s), written by %s; follow them for everything you do here:\n%s", computer, source, rules)
 	if strings.TrimSpace(prompt) == "" {
 		return section
 	}

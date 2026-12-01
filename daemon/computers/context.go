@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // A Worker's brief folder (worker spawn -context) travels with it: before
@@ -95,6 +96,15 @@ func (m *Manager) serveContextPut(_ context.Context, peer Peer, raw json.RawMess
 		return nil, CodedError("invalid_request", "bad path in brief folder")
 	}
 	target := filepath.Join(dir, rel)
+	// This computer's own limits, whatever the sender keeps to (review
+	// fix 7): one brief folder holds at most maxContextFiles files and
+	// maxContextBytes, and a computer keeps at most maxContextFolders here.
+	if in.Offset < 0 || in.Offset+int64(len(in.Data)) > maxContextBytes {
+		return nil, CodedError("too_large", "a brief folder file is kept to %d MB here", maxContextBytes>>20)
+	}
+	if err := m.contextRoom(peer, dir, target, in.Offset+int64(len(in.Data))); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return nil, err
 	}
@@ -207,4 +217,87 @@ func (m *Manager) lentContextDir(peer Peer, token, name string) (string, error) 
 		return "", errors.New("the brief folder did not arrive; start the Worker again")
 	}
 	return dir, nil
+}
+
+// maxContextFolders is how many brief folders one computer keeps here.
+const maxContextFolders = 64
+
+// contextKeep is how long a brief folder no Worker here uses is kept.
+const contextKeep = 14 * 24 * time.Hour
+
+// contextRoom refuses a write that would take dir past its limits.
+func (m *Manager) contextRoom(peer Peer, dir, target string, end int64) error {
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		folders, _ := os.ReadDir(m.contextRoot(peer))
+		if len(folders) >= maxContextFolders {
+			return CodedError("too_large", "%s already keeps %d brief folders from %s; older ones go after %d days", m.name(), len(folders), peerNameOr(peer), int(contextKeep.Hours()/24))
+		}
+		return nil
+	}
+	var files int
+	var total int64
+	exists := false
+	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return nil
+		}
+		files++
+		if info, err := entry.Info(); err == nil {
+			if path == target {
+				exists = true
+				if info.Size() > end {
+					end = info.Size()
+				}
+				return nil
+			}
+			total += info.Size()
+		}
+		return nil
+	})
+	if !exists && files >= maxContextFiles {
+		return CodedError("too_large", "a brief folder holds at most %d files here", maxContextFiles)
+	}
+	if total+end > maxContextBytes {
+		return CodedError("too_large", "a brief folder holds at most %d MB here", maxContextBytes>>20)
+	}
+	return nil
+}
+
+// collectContext removes brief folders no lent Worker here uses that were
+// last written over contextKeep ago (review fix 7).
+func (m *Manager) collectContext(now time.Time) {
+	m.mu.Lock()
+	used := map[string]bool{}
+	for _, record := range m.state.Lent {
+		if record.ContextDir != "" {
+			used[filepath.Dir(record.ContextDir)] = true
+		}
+	}
+	m.mu.Unlock()
+	from := filepath.Join(m.dir, "from")
+	peers, _ := os.ReadDir(from)
+	for _, peer := range peers {
+		if !peer.IsDir() {
+			continue
+		}
+		folders, _ := os.ReadDir(filepath.Join(from, peer.Name()))
+		for _, folder := range folders {
+			path := filepath.Join(from, peer.Name(), folder.Name())
+			if used[path] || !folder.IsDir() {
+				continue
+			}
+			newest := time.Time{}
+			_ = filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
+				if err == nil {
+					if info, err := entry.Info(); err == nil && info.ModTime().After(newest) {
+						newest = info.ModTime()
+					}
+				}
+				return nil
+			})
+			if now.Sub(newest) > contextKeep {
+				_ = os.RemoveAll(path)
+			}
+		}
+	}
 }

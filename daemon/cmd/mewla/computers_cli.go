@@ -30,10 +30,12 @@ there. Their Work stays here.
   ls <computer>:<path>         List a folder on that computer, or describe a file
   run <computer> [-dir D] [-timeout 2m] -- <command> [args...]
                                Run a command there and print what it printed
-  rules [<computer>] [-set TEXT | -file F | -clear]
-                               Show or write a computer's own rules (this one
-                               when none is named); every Worker started there
-                               gets them
+  rules [<computer>]           Show a computer's own rules (this one when none
+                               is named); every Worker started there gets them
+  rules -set TEXT | -file F | -clear
+                               Write this computer's rules: the person's, from
+                               a terminal of their own (or the app), never from
+                               a Worker, Brain or another computer
 
 The app joins your computers by itself once your phone is paired with each one.
 `

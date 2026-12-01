@@ -37,6 +37,8 @@ type Caps struct {
 	// Rules are the person's rules for this computer (rules.go); every
 	// Worker started there gets them.
 	Rules string `json:"rules,omitempty"`
+	// RulesBy says who wrote them and when ("the person, in the app, Dec 1").
+	RulesBy string `json:"rules_by,omitempty"`
 	// Executors are the agents a Worker there can be started with
 	// (-executor), each with the sign-in it uses.
 	Executors []ExecutorCap `json:"executors,omitempty"`
@@ -124,8 +126,9 @@ type Result struct {
 	Data      []byte     `json:"data,omitempty"`
 	Truncated bool       `json:"truncated,omitempty"`
 	Run       *RunResult `json:"run,omitempty"`
-	// Rules answers rules, and list for this computer.
-	Rules *string `json:"rules,omitempty"`
+	// Rules answers rules, and list for this computer; RulesBy who wrote them.
+	Rules   *string `json:"rules,omitempty"`
+	RulesBy string  `json:"rules_by,omitempty"`
 }
 
 type PeerView struct {

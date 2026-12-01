@@ -78,6 +78,8 @@ type lentSession struct {
 	Command        string    `json:"command,omitempty"`
 	Cwd            string    `json:"cwd,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
+	// ContextDir is the brief folder shipped for it, kept while it runs.
+	ContextDir string `json:"context_dir,omitempty"`
 }
 
 // SpawnRequest asks another computer to start a Worker for this one. The
@@ -105,11 +107,15 @@ type Spawned struct {
 	Cwd      string `json:"cwd"`
 	Executor string `json:"executor,omitempty"`
 	Computer string `json:"computer,omitempty"`
+	// ComputerID is that computer's pinned id: what its Work goes back to,
+	// whatever another computer is named (review fix 4).
+	ComputerID string `json:"computer_id,omitempty"`
 	// ContextDir is where the brief folder is on that computer.
 	ContextDir string `json:"context_dir,omitempty"`
 	// Rules are that computer's rules as it holds them now; the brief
 	// carries them (WithRules).
-	Rules string `json:"rules,omitempty"`
+	Rules   string `json:"rules,omitempty"`
+	RulesBy string `json:"rules_by,omitempty"`
 }
 
 // SpawnFunc starts a delegated Session on this computer for another
@@ -281,7 +287,6 @@ func (m *Manager) Bind(w *watcher.Watcher, ledger watcher.TurnLedger, spawn Spaw
 	m.SetHandler(methodStat, m.serveStat)
 	m.SetHandler(methodRun, m.serveRun)
 	m.SetHandler(methodContextPut, m.serveContextPut)
-	m.SetHandler(methodRules, m.serveRules)
 	// This computer's Workers elsewhere are listed from the start, as last
 	// heard, until their computer says how they are now.
 	m.mu.Lock()
@@ -374,7 +379,7 @@ func (m *Manager) Spawn(ctx context.Context, computer string, req SpawnRequest) 
 	if err != nil {
 		return Spawned{}, err
 	}
-	spawned.Computer = view.Name
+	spawned.Computer, spawned.ComputerID = view.Name, view.DaemonID
 	// The first projection, so the Worker is listed before its first event.
 	var reply watcher.RemoteReply
 	if err := (remoteRouter{m: m}).Invoke(spawned.ID, watcher.RemoteWorker, watcher.RemoteArgs{}, &reply); err == nil && reply.Worker != nil {
@@ -396,6 +401,27 @@ func (m *Manager) Spawn(ctx context.Context, computer string, req SpawnRequest) 
 
 // WorkerComputer names the computer a Worker of this computer runs on, or
 // "" for a local one.
+// WorkerComputerID is the pinned id of the computer a Worker of this
+// computer runs on, or "" for a local one: calls about it go there by id.
+func (m *Manager) WorkerComputerID(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if worker, ok := m.state.Remote[strings.TrimSpace(id)]; ok {
+		return m.peerDaemonIDLocked(worker.PeerKey)
+	}
+	return ""
+}
+
+// NameOf is the name of the computer with the full id daemonID.
+func (m *Manager) NameOf(daemonID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if view, err := m.viewByDaemonIDLocked(strings.ToLower(daemonID)); err == nil {
+		return view.Name
+	}
+	return shortID(daemonID)
+}
+
 func (m *Manager) WorkerComputer(id string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -552,12 +578,19 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 	}
 	record := lentSession{
 		ID: newWorkerID(), PeerKey: peer.Key, Session: spawned.Session, Command: spawned.Command,
-		Cwd: spawned.Cwd, CreatedAt: time.Now().UTC(),
+		Cwd: spawned.Cwd, CreatedAt: time.Now().UTC(), ContextDir: contextDir,
 	}
 	if owned, err := m.sess.watcher.ResolveOwnedGeneration(spawned.Session); err == nil {
 		record.PaneGeneration = owned.PaneGeneration
 	}
 	m.mu.Lock()
+	// The caller was removed, or its channel ended, while the Session
+	// started: nobody would own it, so it does not stay (review fix 5).
+	if !m.knownKeyLocked(peer.Key) || !m.allowedLocked(peer.DaemonID) || ctx.Err() != nil {
+		m.mu.Unlock()
+		_ = m.sess.watcher.KillSession(spawned.Session)
+		return nil, CodedError("not_paired", "%s was removed or went away while its Worker started; the Worker was stopped", peerNameOr(peer))
+	}
 	m.state.Lent[record.ID] = record
 	err = saveState(m.dir, m.state)
 	m.mu.Unlock()
@@ -568,7 +601,7 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 	log.Printf("computers: %s started Worker %s here as Session %s (%s in %s)", peer.Name, record.ID, spawned.Session, spawned.Command, spawned.Cwd)
 	spawned.ID = record.ID
 	spawned.ContextDir = contextDir
-	spawned.Rules = m.Rules()
+	spawned.Rules, spawned.RulesBy = m.Rules(), m.RulesBy()
 	return spawned, nil
 }
 
@@ -592,8 +625,14 @@ func (m *Manager) lentBySession(session string) (lentSession, bool) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, record := range m.state.Lent {
+	for id, record := range m.state.Lent {
 		if record.Session == session {
+			if !m.knownKeyLocked(record.PeerKey) {
+				// Its computer is gone: the Session is this computer's own.
+				delete(m.state.Lent, id)
+				m.saveLocked()
+				return lentSession{}, false
+			}
 			return record, true
 		}
 	}

@@ -148,7 +148,7 @@ func (a *controlApp) handleRemoteWorkerSpawn(req control.Request, computer strin
 	if spawned.ContextDir != "" && briefDir != "" {
 		prompt = remoteBrief(prompt, briefDir, spawned.ContextDir, a.computers.Name(), spawned.Computer)
 	}
-	prompt = computers.WithRules(prompt, spawned.Rules, spawned.Computer)
+	prompt = computers.WithRules(prompt, spawned.Rules, spawned.RulesBy, spawned.Computer)
 	if prompt != "" {
 		_, sendErr := a.submitWorkerHandoff(spawned.ID, spawned.Command, prompt, ownedWork.ID, true)
 		if sendErr != nil && watcher.InputOutcomeFromError(sendErr) != watcher.InputAmbiguous {
@@ -158,7 +158,7 @@ func (a *controlApp) handleRemoteWorkerSpawn(req control.Request, computer strin
 		}
 	}
 	if ownedWork.ID != "" {
-		a.recordSpawnWorkWorkerOn(ownedWork.ID, spawned.ID, name, spawned.Cwd, spawned.Executor, spawned.Command, spawned.Computer)
+		a.recordSpawnWorkWorkerOn(ownedWork.ID, spawned.ID, name, spawned.Cwd, spawned.Executor, spawned.Command, spawned.Computer, spawned.ComputerID)
 		if refreshed, err := a.brainStore.Work(ownedWork.ID); err == nil {
 			ownedWork = refreshed
 		}
@@ -187,6 +187,10 @@ func (a *controlApp) refuseLentWorker(req control.Request) *control.Response {
 	// -force is the person's, from their own shell; Brain or a Worker here
 	// never takes over another Brain's Worker.
 	if req.Force && strings.TrimSpace(req.CallerSession) == "" {
+		return nil
+	}
+	// The Worker itself (its own receipt, its own processes) is not another.
+	if caller := strings.TrimSpace(req.CallerSession); caller != "" && caller == strings.TrimSpace(req.WorkerID) {
 		return nil
 	}
 	owner := a.computers.LentOwner(strings.TrimSpace(req.WorkerID))

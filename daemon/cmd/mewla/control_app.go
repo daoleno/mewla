@@ -255,10 +255,16 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 	case "worker_status":
 		return a.handleWorkerStatus(req)
 	case "worker_receipt":
+		if refused := a.refuseLentWorker(req); refused != nil {
+			return *refused
+		}
 		return a.handleWorkerReceipt(req)
 	case "worker_progress":
 		return a.handleWorkerProgress(req)
 	case "worker_release":
+		if refused := a.refuseLentWorker(req); refused != nil {
+			return *refused
+		}
 		releaser, ok := a.watcher.(interface {
 			ReleaseProcess(string, int, string) error
 		})
@@ -702,11 +708,17 @@ func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {
 	// A Work stays on its computer: a continuation or retry goes where its
 	// Worker ran, never silently elsewhere.
 	if workID := strings.TrimSpace(req.WorkID); workID != "" && a.brainStore != nil {
-		if workComputer, err := a.brainStore.WorkComputer(workID); err == nil && workComputer != "" {
+		if workComputer, workComputerID, err := a.brainStore.WorkComputerOf(workID); err == nil && workComputer != "" {
 			asked := strings.TrimSpace(req.Computer)
-			if asked == "" {
+			sameAsked := strings.EqualFold(asked, workComputer) || (workComputerID != "" && len(asked) >= 6 && strings.HasPrefix(workComputerID, strings.ToLower(asked)))
+			if asked == "" || sameAsked {
+				// Back by its pinned id, never by a name another computer
+				// could carry now (review fix 4).
 				req.Computer = workComputer
-			} else if !strings.EqualFold(asked, workComputer) {
+				if workComputerID != "" {
+					req.Computer = workComputerID
+				}
+			} else {
 				return control.ErrorResponse("work_on_other_computer", fmt.Sprintf(
 					"Work %s runs on %s; continue it there (-computer %s) or start a new Work for %s.", workID, workComputer, workComputer, asked))
 			}
@@ -825,7 +837,7 @@ func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {
 	admissionPending := false
 	if !req.Hidden && a.computers != nil {
 		// Every Worker started here gets this computer's own rules.
-		prompt = computers.WithRules(prompt, a.computers.Rules(), a.computers.Name())
+		prompt = computers.WithRules(prompt, a.computers.Rules(), a.computers.RulesBy(), a.computers.Name())
 	}
 	if prompt != "" {
 		_, sendErr := a.submitWorkerHandoff(workerID, createOpts.Command, prompt, ownedWork.ID, true)
@@ -956,7 +968,7 @@ func (a *controlApp) recordSpawnWorkWorker(workID, sessionID, name, cwd, executo
 
 // recordSpawnWorkWorkerOn is recordSpawnWorkWorker for a Worker on another
 // computer (computer names it).
-func (a *controlApp) recordSpawnWorkWorkerOn(workID, sessionID, name, cwd, executorID, launch, computer string) {
+func (a *controlApp) recordSpawnWorkWorkerOn(workID, sessionID, name, cwd, executorID, launch, computer string, computerID ...string) {
 	if a == nil || a.brainStore == nil {
 		return
 	}
@@ -968,7 +980,7 @@ func (a *controlApp) recordSpawnWorkWorkerOn(workID, sessionID, name, cwd, execu
 	}
 	if _, err := a.brainStore.RecordWorkWorker(brain.WorkWorkerRecord{
 		WorkID: workID, SessionID: sessionID, Name: name, ExecutorID: executorID, Provider: provider, Cwd: cwd,
-		LaunchCommand: launch, Computer: computer,
+		LaunchCommand: launch, Computer: computer, ComputerID: firstNonEmptyString(computerID...),
 	}); err != nil {
 		log.Printf("brain Work %s Worker %s record failed: %v", workID, sessionID, err)
 	}
