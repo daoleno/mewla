@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -93,6 +94,9 @@ func (m *Manager) serveRun(ctx context.Context, peer Peer, raw json.RawMessage) 
 	defer cancel()
 	cmd := exec.CommandContext(ctx, req.Argv[0], req.Argv[1:]...)
 	cmd.Dir = dir
+	// Not this daemon's environment: only what a login shell needs, and the
+	// mark that another computer runs it (review M2).
+	cmd.Env = peerEnv(os.Environ(), peer)
 	cmd.Stdin = bytes.NewReader(req.Stdin)
 	stdout := &cappedBuffer{n: maxRunOutput / 2}
 	stderr := &cappedBuffer{n: maxRunOutput / 2}
@@ -100,7 +104,9 @@ func (m *Manager) serveRun(ctx context.Context, peer Peer, raw json.RawMessage) 
 	cmd.WaitDelay = 5 * time.Second
 	setRunProcessGroup(cmd)
 	started := time.Now()
-	log.Printf("computers: %s runs %s in %s", peer.Name, clipText(strings.Join(req.Argv, " "), 200), dir)
+	// The program's name and the length of what it was given, never its
+	// arguments: they can hold a token (review fix 9).
+	log.Printf("computers: %s runs %s (%d bytes of arguments) in %s", peer.Name, filepath.Base(req.Argv[0]), len(strings.Join(req.Argv[1:], " ")), dir)
 	err := cmd.Run()
 	out := RunResult{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes(), Truncated: stdout.dropped || stderr.dropped, Ran: time.Since(started)}
 	var exit *exec.ExitError
@@ -135,4 +141,32 @@ func clipText(value string, n int) string {
 		return value
 	}
 	return value[:n] + "…"
+}
+
+// peerEnvKeep are the variables a command another computer runs here keeps.
+var peerEnvKeep = map[string]bool{
+	"HOME": true, "USER": true, "LOGNAME": true, "SHELL": true, "PATH": true, "LANG": true, "LANGUAGE": true,
+	"LC_ALL": true, "LC_CTYPE": true, "TZ": true, "TMPDIR": true, "TERM": true,
+	// Windows
+	"SYSTEMROOT": true, "SYSTEMDRIVE": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true, "USERPROFILE": true,
+	"USERNAME": true, "HOMEDRIVE": true, "HOMEPATH": true, "APPDATA": true, "LOCALAPPDATA": true, "PROGRAMDATA": true,
+	"PROGRAMFILES": true, "PROGRAMFILES(X86)": true, "TEMP": true, "TMP": true,
+}
+
+// PeerCallerEnv is the variable that marks what another computer runs here.
+const PeerCallerEnv = "MEWLA_CALLER"
+
+// PeerCaller is the mark's value for the computer named name.
+func PeerCaller(name string) string { return "computer:" + name }
+
+// peerEnv is env reduced to peerEnvKeep, plus the mark of the calling computer.
+func peerEnv(env []string, peer Peer) []string {
+	out := make([]string, 0, len(peerEnvKeep)+1)
+	for _, entry := range env {
+		name, _, ok := strings.Cut(entry, "=")
+		if ok && peerEnvKeep[strings.ToUpper(name)] {
+			out = append(out, entry)
+		}
+	}
+	return append(out, PeerCallerEnv+"="+PeerCaller(peerNameOr(peer)))
 }

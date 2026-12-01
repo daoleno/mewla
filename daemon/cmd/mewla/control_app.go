@@ -107,6 +107,9 @@ type controlApp struct {
 const delegatedInitialReadinessBudget = 45 * time.Second
 
 func (a *controlApp) HandleControlRequest(req control.Request) control.Response {
+	if refused := refuseManagedCaller(req); refused != nil {
+		return *refused
+	}
 	switch strings.TrimSpace(req.Type) {
 	case "mac_lan":
 		return a.macLAN.set(req.Operation)

@@ -114,8 +114,14 @@ type Request struct {
 	Computer string `json:"computer,omitempty"`
 	// CallerSession is the Mewla Session the CLI runs in (MEWLA_WORKER_ID): a
 	// managed identity, Brain or one of its Workers, not a person's shell.
-	CallerSession string   `json:"caller_session,omitempty"`
-	WorkFields    []string `json:"work_fields,omitempty"`
+	CallerSession string `json:"caller_session,omitempty"`
+	// Caller marks a command another computer runs here, or a Worker another
+	// computer started here (MEWLA_CALLER, "computer:<name>"). Like a managed
+	// Session it gets no -force and no pairing, device, consent or rules
+	// writes, and it reaches no further computer. Cooperative: a process that
+	// clears its environment is not stopped by it.
+	Caller     string   `json:"caller,omitempty"`
+	WorkFields []string `json:"work_fields,omitempty"`
 	// WorkWaitUntil is when the named wait a work update sets ends (-until).
 	WorkWaitUntil     *time.Time                        `json:"work_wait_until,omitempty"`
 	Service           *watcher.ManagedServiceDescriptor `json:"service,omitempty"`

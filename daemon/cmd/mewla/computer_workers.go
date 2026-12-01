@@ -66,8 +66,10 @@ func (a *controlApp) spawnForComputer(ctx context.Context, from string, req comp
 		ProgressEnv:      true,
 		PrepareWorkspace: work.PrepareDelegatedWorkspace,
 		Delegated:        true,
-		Env:              progressEnvForStateDir(a.stateDir),
-		ExecutorID:       executorID,
+		// Marked as another computer's: no -force, pairing or consent here,
+		// and no further computer from it (review M2).
+		Env:        mergeControlEnv(progressEnvForStateDir(a.stateDir), map[string]string{computers.PeerCallerEnv: computers.PeerCaller(from)}),
+		ExecutorID: executorID,
 	})
 	if err != nil {
 		return computers.Spawned{}, computers.CodedError("spawn_failed", "%s: %v", host, err)
