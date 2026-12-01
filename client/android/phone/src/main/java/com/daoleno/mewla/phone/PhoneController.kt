@@ -187,9 +187,20 @@ object PhoneController {
         setLinkState("off")
     }
 
+    private val deadLink = DeadLink(DeadLink.GRACE_MS)
+
+    /** Told whenever the link goes up or down (true = online), from any thread. */
+    val linkListeners = CopyOnWriteArraySet<(Boolean) -> Unit>()
+
+    /** The agent holding the phone, or null: none once the link to the computer has been down for the grace (see [DeadLink]). */
+    fun holder(): String? = deadLink.holder(activeWorker, android.os.SystemClock.elapsedRealtime())
+
     private fun setLinkState(state: String) {
         if (linkState == state) return
+        val wasOnline = linkState == "online"
         linkState = state
+        deadLink.changed(state == "online", android.os.SystemClock.elapsedRealtime())
+        if ((state == "online") != wasOnline) linkListeners.forEach { runCatching { it(state == "online") } }
         if (::app.isInitialized) publish()
     }
 
@@ -351,7 +362,7 @@ object PhoneController {
             .put("w", pictureSize()?.get(0) ?: 0)
             .put("h", pictureSize()?.get(1) ?: 0)
             .put("display_info", displayInfo ?: JSONObject.NULL)
-            .put("agent", activeWorker ?: JSONObject.NULL)
+            .put("agent", holder() ?: JSONObject.NULL)
             .put("drawn", drawn)
             .put("opening", opening ?: JSONObject.NULL)
             .put("launch_failed", launchFailed ?: JSONObject.NULL)

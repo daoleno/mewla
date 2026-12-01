@@ -146,13 +146,22 @@ object PhoneUse {
         return { PhoneController.releaseListeners.remove(listener) }
     }
 
+    /** How long after the link goes down [closeIdleFloat] runs (a window with no way to the computer has nothing to show). */
+    const val LINK_GRACE_MS = DeadLink.GRACE_MS
+
+    /** Called whenever the link to the computer goes up or down (true = online), from any thread; returns how to stop. */
+    fun watchLink(listener: (Boolean) -> Unit): () -> Unit {
+        PhoneController.linkListeners.add(listener)
+        return { PhoneController.linkListeners.remove(listener) }
+    }
+
     /**
-     * The agent let go: a floating window with nobody on the phone has nothing to show, and a forgotten one keeps the
+     * The agent let go, or the link to the computer has been down for good: a floating window with nobody on the phone has nothing to show, and a forgotten one keeps the
      * app "open" for the silent update. Closes it by sending the app to the back, never to the front; nothing happens
      * when the app is full screen or an agent holds the phone again. Main thread.
      */
     fun closeIdleFloat(activity: Activity) {
-        if (!PipClose.due(activity.isInPictureInPictureMode, PhoneController.activeWorker != null)) return
+        if (!PipClose.due(activity.isInPictureInPictureMode, PhoneController.holder() != null)) return
         activity.moveTaskToBack(true)
     }
 

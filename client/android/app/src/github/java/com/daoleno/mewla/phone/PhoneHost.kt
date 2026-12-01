@@ -22,7 +22,13 @@ class PhoneHost(private val activity: MainActivity, private val nsh: NshView) {
   private val main = Handler(Looper.getMainLooper())
   private val stopWatching: () -> Unit
   private val stopWatchingRelease: () -> Unit
+  private val stopWatchingLink: () -> Unit
   private val closeFloat = Runnable { PhoneUse.closeIdleFloat(activity) }
+  // The link to the computer has been down for the grace: no agent holds the phone any more, so the window closes and the app is told.
+  private val linkDead = Runnable {
+    PhoneUse.closeIdleFloat(activity)
+    nsh.send("phone.status", plain(PhoneUse.status()))
+  }
 
   init {
     PhoneUse.init(context)
@@ -33,6 +39,13 @@ class PhoneHost(private val activity: MainActivity, private val nsh: NshView) {
       main.post {
         main.removeCallbacks(closeFloat)
         main.postDelayed(closeFloat, PhoneUse.FLOAT_GRACE_MS)
+      }
+    }
+
+    stopWatchingLink = PhoneUse.watchLink { online ->
+      main.post {
+        main.removeCallbacks(linkDead)
+        if (!online) main.postDelayed(linkDead, PhoneUse.LINK_GRACE_MS)
       }
     }
 
@@ -90,6 +103,8 @@ class PhoneHost(private val activity: MainActivity, private val nsh: NshView) {
 
   fun onDestroy() {
     main.removeCallbacks(closeFloat)
+    main.removeCallbacks(linkDead)
+    stopWatchingLink()
     stopWatchingRelease()
     stopWatching()
   }

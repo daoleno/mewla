@@ -95,7 +95,11 @@ use page.
   picture-in-picture), still live and showing only the agent's screen; tap it
   for Take over and Stop. Coming back returns it to the in-app float. When the
   agent lets go of the phone, the window closes by itself a few seconds later;
-  with Mewla open full screen, nothing moves.
+  with Mewla open full screen, nothing moves. The same
+  happens when the phone's link to the computer has been down for a minute: no
+  agent can act through it, so the window closes and Mewla's own update no
+  longer waits for that agent. A shorter drop changes nothing, and when the link
+  returns the computer's state decides again.
 
 You always come first: while you are driving or after you Stop, agents wait.
 
