@@ -207,6 +207,14 @@ func loadMacFunctions() error {
 func withPool(fn func()) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	// The first caller may come before anything loaded the functions (12-01:
+	// the agent display's guard, right as the display is made, crashed on a
+	// nil push).
+	_ = loadMac()
+	if mac.poolPush == nil || mac.poolPop == nil {
+		fn()
+		return
+	}
 	pool := mac.poolPush()
 	defer mac.poolPop(pool)
 	fn()
