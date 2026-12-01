@@ -593,6 +593,21 @@ jobs:
           grep -h "secrets:" "$RUNNER_TEMP"/data/logs/* | sort -u
           if grep -E "Keychain:" "$RUNNER_TEMP"/data/logs/*; then echo "the Keychain refused the updated build"; exit 1; fi
           [[ $(pgrep -f "mewla serve" | wc -l) -eq 1 ]] || { pgrep -fl "mewla serve"; exit 1; }
+          # One app after the update, B's own executable: A's window started again as B, none is left on the app the
+          # update moved aside, no second one (the owner's MacBook 12-01). A window on a moved app keeps its command
+          # line; lsof names where its executable is now. The window starts again while it is not in use: Finder in front.
+          open -a Finder
+          for i in $(seq 1 240); do
+            apps=$(ps -axo pid=,args= | grep -E 'Mewla\.app/Contents/MacOS/Mewla( |$)' | grep -v -- ' --daemon' || true)
+            exe=""
+            if [ "$(printf '%s\n' "$apps" | grep -c .)" = 1 ]; then
+              exe=$(lsof -p "$(awk '{print $1}' <<<"$apps")" 2>/dev/null | awk '$4=="txt"{print $9; exit}' || true)
+              [[ "$exe" == /Applications/Mewla.app/Contents/MacOS/* ]] && break
+            fi
+            sleep 1
+          done
+          echo "apps: $apps"; echo "its executable: $exe"
+          [[ "$exe" == /Applications/Mewla.app/Contents/MacOS/* ]] || { echo "not one app on B"; exit 1; }
       - name: Why the app did not come up (a stuck launch)
         if: failure()
         run: |
