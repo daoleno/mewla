@@ -865,8 +865,14 @@ func (m *Manager) forgetInbound(deviceID string) {
 	if conn := m.conns[key]; conn != nil {
 		conn.ws.Close()
 	}
+	if m.knownKeyLocked(key) {
+		// Paired again with a new key: the same computer, whose old channel
+		// ends; its Workers here stay its own.
+		return
+	}
 	delete(m.lastSeen, key)
 	delete(m.state.Seen, key)
+	m.releaseLentLocked(key)
 	m.dropOutboxLocked(key)
 }
 
@@ -1309,6 +1315,7 @@ func (m *Manager) removeOutboundLocked(key string) {
 		}
 	}
 	m.state.Peers = kept
+	m.releaseLentLocked(key)
 	// Its cards say what never arrived.
 	for i, h := range m.state.Handoffs {
 		if h.PeerKey == key && (h.State == StateQueued || h.State == StateSent) {
@@ -1346,4 +1353,23 @@ func askerOf(req Request) string {
 		return "an unnamed caller"
 	}
 	return req.Asker
+}
+
+// releaseLentLocked ends a removed computer's hold on the Workers it started
+// here: they keep running as this computer's plain Sessions, which the person
+// can use or close, and what they did that never reached it is dropped.
+func (m *Manager) releaseLentLocked(key string) {
+	for id, record := range m.state.Lent {
+		if record.PeerKey == key {
+			log.Printf("computers: Worker %s (Session %s) no longer belongs to the removed computer; it keeps running here", id, record.Session)
+			delete(m.state.Lent, id)
+		}
+	}
+	kept := m.state.Facts[:0]
+	for _, fact := range m.state.Facts {
+		if fact.PeerKey != key {
+			kept = append(kept, fact)
+		}
+	}
+	m.state.Facts = kept
 }

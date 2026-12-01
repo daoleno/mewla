@@ -153,4 +153,7 @@ func TestWorkerOnAnotherComputerBelongsToItsStarter(t *testing.T) {
 	if got := linuxLedger.summaries(); len(got) != 3 {
 		t.Fatalf("a removed computer still got facts: %v", got)
 	}
+	if owner := mac.manager.LentOwner(lentSession); owner != "" {
+		t.Fatalf("the Session still belongs to the removed %s", owner)
+	}
 }
