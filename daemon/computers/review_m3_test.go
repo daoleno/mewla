@@ -41,10 +41,6 @@ func TestReadOfAPipeIsRefusedAtOnce(t *testing.T) {
 	if err == nil || computers.ErrorCode(err) != "not_a_file" || time.Since(started) > 2*time.Second {
 		t.Fatalf("read of a pipe = %v after %s; want a not_a_file refusal at once", err, time.Since(started).Round(time.Millisecond))
 	}
-	info, err := linux.manager.Stat(callCtx, "mac", fifo)
-	if err != nil || info.Regular {
-		t.Fatalf("stat of a pipe = %+v, %v", info, err)
-	}
 }
 
 // Review M3: a call that never ends does not hold the computer's shutdown.

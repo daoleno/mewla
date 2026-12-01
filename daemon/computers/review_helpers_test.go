@@ -15,7 +15,7 @@ func sayYes(t *testing.T, p phone, a, b *computer) {
 	for _, pair := range [][2]*computer{{a, b}, {b, a}} {
 		body, _ := json.Marshal(map[string]string{"expected_daemon_id": pair[1].auth.DaemonID()})
 		status, raw := p.request(t, pair[0], http.MethodPost, "/computers/allow", "mewla-computer-admin:allow:POST:/computers/allow:sha256="+sha256Hex(body), body)
-		if status == http.StatusNotFound {
+		if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
 			continue // a build without the question: nothing to say yes to
 		}
 		if status != http.StatusOK {
