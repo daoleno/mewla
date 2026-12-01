@@ -260,6 +260,17 @@ trigger at or above the value; low-water signals trigger at or below it.
 | Memory PSI full avg60 (%) | 3 | 15 |
 | IO PSI full avg10 (%) | 15 | 40 |
 | Free disk (% capacity, low) | 10 | 3 |
+| Free swap (% of swap, low; only while at most half of RAM is available) | 10 | — |
+| Headroom: available memory + free swap (GiB, low; only with swap) | — | 6, or a fifth of RAM if less |
+
+Swap used up is elevated on its own: what is still available in memory is then
+all there is before the kernel's out-of-memory killer. Headroom under one heavy
+start (an emulator takes 2–3 GiB, a VM its `-m`) is critical. A memory signal
+that turns critical is told on the next sample (about 5 seconds), not after the
+20 seconds below, and a climb from elevated to critical keeps the time it
+began: on 12-01 the last of the memory went in seconds. The event's `warning`
+says plainly what the next heavy start is likely to do, and the Brain payload
+carries `headroom_gib` and `commit_percent` (Committed_AS of RAM plus swap).
 
 Memory PSI signals are reported under their `avg60` names and are skipped
 unless available memory is at or below the elevated availability threshold or
@@ -269,8 +280,9 @@ A higher state requires 20 seconds of continuous pressure. Recovery/downgrade
 requires 30 seconds and 20% headroom beyond the active threshold. Re-entry into
 the same elevated/critical state has a 60-second cooldown; recovery always gets
 one event. Continued pressure in the same state produces no repeat events.
-Threshold state, cooldown timestamps and pending events persist under the daemon
-state directory, so hot reload cannot repeatedly notify the same sustained state.
+Threshold state, cooldown timestamps, a climb's start and pending events persist
+under the daemon state directory, so hot reload cannot repeatedly notify the
+same sustained state or start a climb's wait over.
 
 Override defaults with the `MEWLA_RESOURCE_THRESHOLDS` JSON environment variable,
 or an optional `resource-telemetry.json` file in the daemon state directory
@@ -288,6 +300,8 @@ fields must be avoided. Example (partial overrides are supported):
   "memory_full": { "elevated": 3, "critical": 15 },
   "io_full": { "elevated": 15, "critical": 40 },
   "disk_free_percent": { "elevated": 10, "critical": 3 },
+  "swap_free_percent": 10,
+  "headroom_gib": 6,
   "sustain_seconds": 20,
   "recovery_seconds": 30,
   "cooldown_seconds": 60
@@ -295,6 +309,7 @@ fields must be avoided. Example (partial overrides are supported):
 ```
 
 Sustain/recovery durations accept 15–600 seconds; cooldown accepts 30–3600 seconds.
+`swap_free_percent` accepts 0–100 and `headroom_gib` 0–1024; 0 turns either off.
 Thresholds must be positive and at most 100, with ordered elevated/critical
 values. Notifications are `mewla_work_event` envelopes with `kind=resource_pressure`
 and an embedded `resource_pressure` object. They use the durable Work review

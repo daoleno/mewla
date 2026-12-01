@@ -2,8 +2,10 @@ package watcher
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,6 +50,9 @@ type MemoryResource struct {
 	SharedBytes    uint64 `json:"shared_bytes"`
 	SwapTotalBytes uint64 `json:"swap_total_bytes"`
 	SwapUsedBytes  uint64 `json:"swap_used_bytes"`
+	// CommittedBytes is what processes have been promised (Committed_AS,
+	// Linux); past RAM plus swap, touching it all would need the OOM killer.
+	CommittedBytes uint64 `json:"committed_bytes,omitempty"`
 }
 type DiskResource struct {
 	Mount               string   `json:"mount"`
@@ -158,6 +163,9 @@ type ResourcePressureEvent struct {
 	Queued           int                     `json:"queued"`
 	InFlight         int                     `json:"in_flight"`
 	SnapshotEndpoint string                  `json:"snapshot_endpoint"`
+	// Warning says plainly what memory running out means for the next
+	// heavy start (MemoryWarning); "" when memory is not the trouble.
+	Warning string `json:"warning,omitempty"`
 }
 
 type ResourceSampler struct {
@@ -197,8 +205,13 @@ func (s *ResourceSampler) Sample(w *Watcher, now time.Time) (MachineResourceSnap
 	snap.SampledAt = now
 	snap.Endpoint = "get_resource_telemetry"
 	snap.Consumers = attributeConsumers(snap.Consumers, w)
-	previous := s.machine.State
+	previous, climbing := s.machine.State, s.machine.candidate
 	state, signals, notify := s.machine.Step(snap, now)
+	if !notify && s.machine.candidate != climbing {
+		if err := s.saveResourceState(); err != nil {
+			log.Printf("resource pressure state persistence: %v", err)
+		}
+	}
 	snap.State = state
 	snap.Signals = signals
 	point := TelemetryHistoryPoint{SampledAt: now, State: state}
@@ -265,6 +278,7 @@ func (s *ResourceSampler) Sample(w *Watcher, now time.Time) (MachineResourceSnap
 		trend = append(trend, s.history[i])
 	}
 	event := ResourcePressureEvent{State: state, PreviousState: previous, SampledAt: now, Crossed: signals, Trend: trend, CPU: snap.CPU, Memory: snap.Memory, PSI: snap.PSI, MemoryPressure: snap.MemoryPressure, Consumers: top, Orphaned: orphans, SnapshotEndpoint: "get_resource_telemetry"}
+	event.Warning = MemoryWarning(event)
 	s.pending = append(s.pending, event)
 	if err := s.saveResourceState(); err != nil {
 		log.Printf("resource pressure event persistence: %v", err)
@@ -284,9 +298,18 @@ type ResourceThresholds struct {
 	MemoryFull             ThresholdPair `json:"memory_full"`
 	IOFull                 ThresholdPair `json:"io_full"`
 	DiskFreePercent        ThresholdPair `json:"disk_free_percent"`
-	SustainSeconds         int           `json:"sustain_seconds"`
-	RecoverySeconds        int           `json:"recovery_seconds"`
-	CooldownSeconds        int           `json:"cooldown_seconds"`
+	// SwapFreePercent: swap this nearly used up is elevated on its own (0
+	// turns it off). What is still available in memory is then all there is
+	// before the kernel's OOM killer: on 12-01 swap was full from 05:15 and
+	// the kill came at 06:47 with nothing said in between.
+	SwapFreePercent float64 `json:"swap_free_percent"`
+	// HeadroomGiB: memory available plus swap free at or under this (or a
+	// fifth of RAM, whichever is less) is critical: one more emulator or VM
+	// start (2-5 GiB) is likely to make the kernel kill a process.
+	HeadroomGiB     float64 `json:"headroom_gib"`
+	SustainSeconds  int     `json:"sustain_seconds"`
+	RecoverySeconds int     `json:"recovery_seconds"`
+	CooldownSeconds int     `json:"cooldown_seconds"`
 }
 
 // Memory PSI counts as pressure only while host memory is actually scarce.
@@ -296,7 +319,7 @@ type ResourceThresholds struct {
 const memoryPressureAvailableFloorBytes = 4 << 30
 
 func DefaultResourceThresholds() ResourceThresholds {
-	return ResourceThresholds{ThresholdPair{15, 7}, ThresholdPair{90, 98}, ThresholdPair{20, 60}, ThresholdPair{2, 10}, ThresholdPair{3, 15}, ThresholdPair{15, 40}, ThresholdPair{10, 3}, 20, 30, 60}
+	return ResourceThresholds{ThresholdPair{15, 7}, ThresholdPair{90, 98}, ThresholdPair{20, 60}, ThresholdPair{2, 10}, ThresholdPair{3, 15}, ThresholdPair{15, 40}, ThresholdPair{10, 3}, 10, 6, 20, 30, 60}
 }
 
 // A single JSON override keeps configuration typed and the complete default
@@ -314,6 +337,9 @@ func ResourceThresholdsFromEnv() ResourceThresholds {
 }
 func (c ResourceThresholds) Valid() bool {
 	if c.SustainSeconds < 15 || c.SustainSeconds > 600 || c.RecoverySeconds < 15 || c.RecoverySeconds > 600 || c.CooldownSeconds < 30 || c.CooldownSeconds > 3600 {
+		return false
+	}
+	if c.SwapFreePercent < 0 || c.SwapFreePercent > 100 || c.HeadroomGiB < 0 || c.HeadroomGiB > 1024 {
 		return false
 	}
 	for _, p := range []ThresholdPair{c.CPUBusyPercent, c.CPUSome, c.MemorySome, c.MemoryFull, c.IOFull} {
@@ -348,9 +374,13 @@ func (m *PressureMachine) Step(s MachineResourceSnapshot, now time.Time) (Pressu
 		return m.State, signals, false
 	}
 	desired := PressureNormal
+	memoryCritical := false
 	for _, sig := range signals {
 		if sig.State.rank() > desired.rank() {
 			desired = sig.State
+		}
+		if sig.State == PressureCritical && strings.HasPrefix(sig.Name, "memory.") {
+			memoryCritical = true
 		}
 	}
 	if desired == m.State {
@@ -358,13 +388,22 @@ func (m *PressureMachine) Step(s MachineResourceSnapshot, now time.Time) (Pressu
 		return m.State, signals, false
 	}
 	if desired != m.candidate {
+		// A climb that goes on climbing (elevated, then critical) keeps the
+		// time it started: memory collapsing in seconds must not restart
+		// the wait at every step.
+		if m.candidate == "" || m.candidate.rank() <= m.State.rank() || desired.rank() <= m.State.rank() {
+			m.since = now
+		}
 		m.candidate = desired
-		m.since = now
 		return m.State, signals, false
 	}
 	duration := time.Duration(m.Config.SustainSeconds) * time.Second
 	if desired.rank() < m.State.rank() {
 		duration = time.Duration(m.Config.RecoverySeconds) * time.Second
+	} else if desired == PressureCritical && memoryCritical {
+		// Memory running out is told on the next sample: on 12-01 the last
+		// of it went in 17 s, under the ordinary wait.
+		duration = memoryCriticalSustain
 	}
 	if now.Sub(m.since) < duration {
 		return m.State, signals, false
@@ -379,6 +418,91 @@ func (m *PressureMachine) Step(s MachineResourceSnapshot, now time.Time) (Pressu
 	m.lastNotification[desired] = now
 	return m.State, signals, true
 }
+
+// MemoryWarning is the plain sentence a pressure event carries when memory is
+// what runs out: how much is left and what the next heavy start (an emulator
+// takes 2-3 GiB, a VM its -m) is likely to do. "" otherwise.
+func MemoryWarning(event ResourcePressureEvent) string {
+	crossed := map[string]PressureSignal{}
+	for _, signal := range event.Crossed {
+		crossed[signal.Name] = signal
+	}
+	gib := func(bytes uint64) string { return fmt.Sprintf("%.1f GiB", float64(bytes)/(1<<30)) }
+	switch {
+	case event.MemoryPressure != nil && event.MemoryPressure.Level == "critical":
+		return "macOS reports critical memory pressure: the next emulator or VM start will likely make it end a process. Start nothing heavy until memory is freed."
+	case event.Memory == nil:
+		return ""
+	}
+	memory := *event.Memory
+	_, headroom := crossed["memory.headroom_gib"]
+	available, low := crossed["memory.available_percent"]
+	switch {
+	case headroom || low && available.State == PressureCritical:
+		return "Only " + gib(memory.Headroom()) + " of memory and swap is left: the next emulator or VM start (2-5 GiB) will likely make the kernel's OOM killer kill a process, possibly a Worker's. Start nothing heavy until memory is freed."
+	case crossed["memory.swap_free_percent"].Name != "":
+		return "Swap is used up: the " + gib(memory.AvailableBytes) + " of memory available is all that is left before the kernel's OOM killer kills a process. An emulator or VM start takes 2-5 GiB of it."
+	}
+	return ""
+}
+
+// memoryCriticalSustain is how long critical memory must hold before it is
+// told: one more sample, so one bad reading is not an event.
+const memoryCriticalSustain = 5 * time.Second
+
+// Headroom is what is left before the kernel's OOM killer: memory available
+// plus swap still free.
+func (r MemoryResource) Headroom() uint64 {
+	return r.AvailableBytes + (r.SwapTotalBytes - min(r.SwapUsedBytes, r.SwapTotalBytes))
+}
+
+// HeadroomCriticalBytes is the headroom at which one heavy start is likely to
+// set off the OOM killer: HeadroomGiB, or a fifth of RAM on a small machine.
+func (c ResourceThresholds) HeadroomCriticalBytes(total uint64) uint64 {
+	return min(uint64(c.HeadroomGiB*(1<<30)), total/5)
+}
+
+// SwapExhausted is swap nearly used up (SwapFreePercent of it or less) while
+// no more than half of RAM is available.
+func (c ResourceThresholds) SwapExhausted(r MemoryResource) bool {
+	if c.SwapFreePercent <= 0 || r.SwapTotalBytes == 0 || r.AvailableBytes > r.TotalBytes/2 {
+		return false
+	}
+	free := r.SwapTotalBytes - min(r.SwapUsedBytes, r.SwapTotalBytes)
+	return 100*float64(free)/float64(r.SwapTotalBytes) <= c.SwapFreePercent
+}
+
+// headroomSignals: swap used up is elevated; headroom under one heavy start
+// is critical. Leaving either needs a fifth more room than entering it.
+func (m *PressureMachine) headroomSignals(r MemoryResource) []PressureSignal {
+	var out []PressureSignal
+	c := m.Config
+	// Full swap matters once memory is no longer plentiful: a large machine
+	// with a small swap used up long ago still has half its RAM to spare.
+	if r.SwapTotalBytes > 0 && c.SwapFreePercent > 0 && r.AvailableBytes <= r.TotalBytes/2 {
+		free := 100 * float64(r.SwapTotalBytes-min(r.SwapUsedBytes, r.SwapTotalBytes)) / float64(r.SwapTotalBytes)
+		threshold := c.SwapFreePercent
+		if m.State.rank() >= 1 {
+			threshold *= 1.2
+		}
+		if free <= threshold {
+			out = append(out, PressureSignal{"memory.swap_free_percent", free, threshold, PressureElevated})
+		}
+	}
+	// Without swap, headroom is what is available, which
+	// memory.available_percent already judges.
+	if limit := c.HeadroomCriticalBytes(r.TotalBytes); limit > 0 && r.SwapTotalBytes > 0 {
+		threshold := float64(limit) / (1 << 30)
+		if m.State == PressureCritical {
+			threshold *= 1.2
+		}
+		if headroom := float64(r.Headroom()) / (1 << 30); headroom <= threshold {
+			out = append(out, PressureSignal{"memory.headroom_gib", headroom, threshold, PressureCritical})
+		}
+	}
+	return out
+}
+
 func (m *PressureMachine) signals(s MachineResourceSnapshot) []PressureSignal {
 	signals := []PressureSignal{}
 	check := func(name string, value float64, p ThresholdPair, low bool) {
@@ -423,6 +547,7 @@ func (m *PressureMachine) signals(s MachineResourceSnapshot) []PressureSignal {
 		}
 	} else if s.Memory != nil && s.Memory.TotalBytes > 0 {
 		check("memory.available_percent", 100*float64(s.Memory.AvailableBytes)/float64(s.Memory.TotalBytes), c.AvailableMemoryPercent, true)
+		signals = append(signals, m.headroomSignals(*s.Memory)...)
 	}
 	if s.CPU != nil && s.CPU.UtilizationPercent != nil {
 		check("cpu.busy_percent", *s.CPU.UtilizationPercent, c.CPUBusyPercent, false)

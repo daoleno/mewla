@@ -210,7 +210,7 @@ func parseMemoryInfo(raw string) MemoryResource {
 	if swapFree > vals["SwapTotal"] {
 		swapFree = vals["SwapTotal"]
 	}
-	return MemoryResource{TotalBytes: total, AvailableBytes: avail, UsedBytes: total - avail, CacheBytes: vals["Cached"] + vals["SReclaimable"], SharedBytes: vals["Shmem"], SwapTotalBytes: vals["SwapTotal"], SwapUsedBytes: vals["SwapTotal"] - swapFree}
+	return MemoryResource{TotalBytes: total, AvailableBytes: avail, UsedBytes: total - avail, CacheBytes: vals["Cached"] + vals["SReclaimable"], SharedBytes: vals["Shmem"], SwapTotalBytes: vals["SwapTotal"], SwapUsedBytes: vals["SwapTotal"] - swapFree, CommittedBytes: vals["Committed_AS"]}
 }
 func parseDiskStats(raw string) map[string]ioCounters {
 	out := map[string]ioCounters{}

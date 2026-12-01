@@ -64,7 +64,10 @@ When pressure turns elevated or critical, Brain is told and decides what to do,
 such as waiting before it starts more Workers or closing one. Mewla itself never
 kills or throttles a process.
 
-A state change needs 20 seconds of sustained pressure. To change a threshold,
+Swap used up is elevated; memory and swap left under one emulator or VM start
+(6 GiB) is critical, and the event says the next heavy start will likely make
+the kernel kill a process. A state change needs 20 seconds of sustained
+pressure; memory running out is told within about 5 seconds. To change a threshold,
 put the values you want in `~/.mewla/resource-telemetry.json`; it is reread on
 every sample, no restart needed:
 

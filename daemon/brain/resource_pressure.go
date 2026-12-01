@@ -110,7 +110,7 @@ func (s *Service) RouteResourcePressure(event watcher.ResourcePressureEvent) err
 	if err != nil {
 		return err
 	}
-	recorded, _, err := s.store.AppendWorkEvent(WorkEvent{WorkID: id, Kind: "resource_pressure", DedupeKey: id, SourceName: "machine resource telemetry", Summary: fmt.Sprintf("Machine pressure changed from %s to %s.", event.PreviousState, event.State), DetailsJSON: string(payload), PayloadRef: resourceSnapshotCommand, Actionable: true})
+	recorded, _, err := s.store.AppendWorkEvent(WorkEvent{WorkID: id, Kind: "resource_pressure", DedupeKey: id, SourceName: "machine resource telemetry", Summary: strings.TrimSpace(fmt.Sprintf("Machine pressure changed from %s to %s. %s", event.PreviousState, event.State, event.Warning)), DetailsJSON: string(payload), PayloadRef: resourceSnapshotCommand, Actionable: true})
 	if err != nil {
 		return err
 	}
@@ -147,15 +147,22 @@ type resourcePressureBrief struct {
 	MemoryGiB     float64                  `json:"memory_total_gib,omitempty"`
 	// MemoryPressure is the kernel's normal/warn/critical verdict on a Mac,
 	// where there is no PSI.
-	MemoryPressure string                  `json:"memory_pressure,omitempty"`
-	SwapUsedGiB    float64                 `json:"swap_used_gib,omitempty"`
-	CPUPercent     float64                 `json:"cpu_percent,omitempty"`
-	Load15         float64                 `json:"load15,omitempty"`
-	Consumers      []resourceConsumerBrief `json:"consumers,omitempty"`
-	Orphaned       []resourceConsumerBrief `json:"orphaned,omitempty"`
-	Queued         int                     `json:"queued"`
-	InFlight       int                     `json:"in_flight"`
-	Snapshot       string                  `json:"snapshot"`
+	MemoryPressure string  `json:"memory_pressure,omitempty"`
+	SwapUsedGiB    float64 `json:"swap_used_gib,omitempty"`
+	// HeadroomGiB is memory available plus swap free: what is left before
+	// the kernel's OOM killer.
+	HeadroomGiB float64 `json:"headroom_gib,omitempty"`
+	// CommitPercent is what processes were promised, of RAM plus swap.
+	CommitPercent float64 `json:"commit_percent,omitempty"`
+	// Warning is the plain sentence about the next heavy start.
+	Warning    string                  `json:"warning,omitempty"`
+	CPUPercent float64                 `json:"cpu_percent,omitempty"`
+	Load15     float64                 `json:"load15,omitempty"`
+	Consumers  []resourceConsumerBrief `json:"consumers,omitempty"`
+	Orphaned   []resourceConsumerBrief `json:"orphaned,omitempty"`
+	Queued     int                     `json:"queued"`
+	InFlight   int                     `json:"in_flight"`
+	Snapshot   string                  `json:"snapshot"`
 }
 
 type resourceConsumerBrief struct {
@@ -171,7 +178,7 @@ type resourceConsumerBrief struct {
 }
 
 func compactResourcePressureEvent(event watcher.ResourcePressureEvent) resourcePressureBrief {
-	brief := resourcePressureBrief{State: event.State, PreviousState: event.PreviousState, SampledAt: event.SampledAt, Queued: event.Queued, InFlight: event.InFlight, Snapshot: resourceSnapshotCommand}
+	brief := resourcePressureBrief{State: event.State, PreviousState: event.PreviousState, SampledAt: event.SampledAt, Queued: event.Queued, InFlight: event.InFlight, Snapshot: resourceSnapshotCommand, Warning: event.Warning}
 	for _, signal := range event.Crossed {
 		signal.Value = roundTo(signal.Value, 2)
 		brief.Crossed = append(brief.Crossed, signal)
@@ -180,6 +187,10 @@ func compactResourcePressureEvent(event watcher.ResourcePressureEvent) resourceP
 		brief.MemoryFreeGiB = roundTo(float64(memory.AvailableBytes)/(1<<30), 1)
 		brief.MemoryGiB = roundTo(float64(memory.TotalBytes)/(1<<30), 1)
 		brief.SwapUsedGiB = roundTo(float64(memory.SwapUsedBytes)/(1<<30), 1)
+		brief.HeadroomGiB = roundTo(float64(memory.Headroom())/(1<<30), 1)
+		if memory.CommittedBytes > 0 && memory.TotalBytes+memory.SwapTotalBytes > 0 {
+			brief.CommitPercent = roundTo(100*float64(memory.CommittedBytes)/float64(memory.TotalBytes+memory.SwapTotalBytes), 0)
+		}
 	}
 	if event.MemoryPressure != nil {
 		brief.MemoryPressure = event.MemoryPressure.Level

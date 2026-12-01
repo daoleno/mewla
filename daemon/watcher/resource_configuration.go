@@ -26,6 +26,11 @@ func (s *ResourceSampler) ConfigureResourceFiles(stateDir string) {
 			if state.LastNotification != nil {
 				s.machine.lastNotification = state.LastNotification
 			}
+			// A restart (a dev reload, an update) keeps how long a climb
+			// has held: it must not start the wait over.
+			if state.Candidate.Valid() && !state.CandidateSince.IsZero() {
+				s.machine.candidate, s.machine.since = state.Candidate, state.CandidateSince
+			}
 		}
 	}
 }
@@ -34,6 +39,8 @@ type resourcePressureState struct {
 	Pending          []ResourcePressureEvent     `json:"pending,omitempty"`
 	State            PressureState               `json:"state"`
 	LastNotification map[PressureState]time.Time `json:"last_notification"`
+	Candidate        PressureState               `json:"candidate,omitempty"`
+	CandidateSince   time.Time                   `json:"candidate_since,omitempty"`
 }
 
 func (s *ResourceSampler) reloadResourceConfig() error {
@@ -80,7 +87,11 @@ func (s *ResourceSampler) saveResourceState() error {
 	if err := os.MkdirAll(filepath.Dir(s.statePath), 0700); err != nil {
 		return err
 	}
-	raw, err := json.Marshal(resourcePressureState{State: s.machine.State, LastNotification: s.machine.lastNotification, Pending: s.pending})
+	state := resourcePressureState{State: s.machine.State, LastNotification: s.machine.lastNotification, Pending: s.pending}
+	if s.machine.candidate != "" {
+		state.Candidate, state.CandidateSince = s.machine.candidate, s.machine.since
+	}
+	raw, err := json.Marshal(state)
 	if err != nil {
 		return err
 	}
