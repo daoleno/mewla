@@ -19,7 +19,7 @@ import {
 import { serverDisplayName } from "../../../core/extensions/serverDisplayName";
 import { daemonName } from "../daemon";
 import { confirmDestructive, DisplayTitle, EmptyState, Field, Notice, Row, RowButton, Section, Spinner, SwitchRow } from "../../kit/kit";
-import { LeadHero, StateLine, tile } from "../../kit/RowTile";
+import { LeadHero, StateLine, tile, type Lead } from "../../kit/RowTile";
 import { Icon } from "../../kit/Icon";
 import { connectionStateTone } from "../../../core/extensions/colour";
 import type { PageNav } from "../routes";
@@ -29,7 +29,8 @@ import { ProfileName } from "./ProfileName";
 import { flowState, plugins } from "./plugins";
 import { serviceRowLead } from "./ServiceMark";
 import { writeClipboard } from "../../kit/clipboard";
-import { MailOffer, MailPanel } from "./Mail";
+import { MailOffer, MailPanel, mailArrivals } from "./Mail";
+import { AgentMailMark } from "./AgentMailMark";
 
 const API_WALLETS = "https://app.hyperliquid.xyz/API";
 const CLI_NAMES: Record<string, string> = { aws: "AWS CLI", gws: "Google Workspace CLI", gcp: "Google Cloud CLI" };
@@ -84,6 +85,12 @@ export function ServicePage(props: { id: string; nav: PageNav }) {
   );
 }
 
+/** The 40 pt mark on a service's page: its own, and for Agent Mail the one that moves when mail comes in. */
+function heroLead(id: string): Lead {
+  if (id !== "mail") return serviceRowLead(id, 40);
+  return { kind: "logo", node: <AgentMailMark size={40} arrivals={mailArrivals} /> };
+}
+
 /**
  * The detail's top block (SPEC §15 Collection): a 64 pt tile, the name in display type, the state line. An account
  * to sign in again says so on its card; Agent Mail has no card, so its line says it.
@@ -94,9 +101,11 @@ function Header(props: { plugin: PluginIntegration; accounts: PluginAccount[] })
     if (s.kind === "reconnect" && props.plugin.id === "mail") return { kind: "status" as const, label: accountStatus(s.account), tone: accountTone(s.account) };
     return s;
   };
+  // Made once, so Agent Mail's moving mark keeps what it has already shown.
+  const lead = heroLead(untracked(() => props.plugin.id));
   return (
     <View testID="service-header" class="gap-3 px-1 pb-2 pt-3">
-      <LeadHero testID="service-hero-lead" lead={serviceRowLead(props.plugin.id, 40)} />
+      <LeadHero testID="service-hero-lead" lead={lead} />
       <View class="gap-1">
         <Text class="text-display font-bold tracking-display" role="header" style={{ numberOfLines: 2 }}>{props.plugin.name}</Text>
         <If when={(() => {

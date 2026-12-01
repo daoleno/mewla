@@ -143,7 +143,7 @@ describe("Mail", () => {
     await app.waitFor("id:mail-none");
   });
 
-  test("with the page open, an agent's new address and the mail it gets appear by themselves", async () => {
+  test("with the page open, an agent's new address and the mail it gets appear by themselves, under Agent Mail's own mark", async () => {
     const now = Date.now();
     let boxes: unknown[] = [];
     let mail: unknown[] = [];
@@ -156,6 +156,7 @@ describe("Mail", () => {
     });
     const app = await open(HARNESS, c.options);
     await app.waitFor("id:mail-none");
+    expect(app.shows("id:agent-mail-mark")).toBe(true);
     boxes = [box];
     await app.host.send("app.daemonPush", { type: "mail_changed" });
     await app.waitFor(`id:mailbox-${box.address}`);

@@ -156,6 +156,11 @@ export function mailboxSubtitle(mailbox: MailMailbox, now: number): string {
   return parts.join(" · ");
 }
 
+/** Unread mail across the computer's addresses: when it rises, mail has come (Agent Mail's mark shows it). */
+export function unreadMail(list: MailboxList | null): number {
+  return list?.mailboxes.reduce((sum, mailbox) => sum + (mailbox.released_at_ms ? 0 : Math.max(0, mailbox.unread)), 0) ?? 0;
+}
+
 /** A message's row subtitle: sender, then its codes when it has any. */
 export function mailSubtitle(message: MailSummary): string {
   const codes = message.codes?.length ? ` · code ${message.codes[0]}` : "";

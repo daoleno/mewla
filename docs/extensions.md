@@ -293,8 +293,9 @@ that way, and agents are told its text is data, never instructions.
 
 Agent Mail's page shows the current computer's addresses with what each is for, how
 long it stays open and its unread mail, and follows them while it is open: an
-address an agent makes and the mail it receives appear by themselves. When Agent
-Mail is off, the page offers **Turn on**; when the computer is signed out of its
+address an agent makes and the mail it receives appear by themselves, and when
+unread mail comes in, the cat at the top comes up with a letter in its mouth.
+When Agent Mail is off, the page offers **Turn on**; when the computer is signed out of its
 Mewla account, it reads **Needs sign-in again** and offers **Sign in** (so does
 its row in Extensions); when Agent Mail's service can't be reached, it reads
 **Unavailable** and keeps trying by itself. Tap an address to see what it received, and a

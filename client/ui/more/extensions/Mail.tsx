@@ -12,6 +12,7 @@ import {
   mailTrouble,
   readMail,
   releaseMailbox,
+  unreadMail,
   turnOnMail,
   type MailboxList,
   type MailMailbox,
@@ -144,6 +145,9 @@ export function MailOffer(props: { signIn?: boolean }) {
   );
 }
 
+/** Counts up each time Agent Mail's page sees its unread mail rise (and when it opens on unread mail): its mark plays it. */
+export const mailArrivals = signal(0);
+
 /**
  * Mail is on: the current computer's addresses, the mail each received, one message. It follows them while it is
  * open: the computer tells every change (an agent's new address, mail arriving, a release), and a reconnect reads
@@ -167,7 +171,9 @@ export function MailPanel(props: { accountId: string }) {
     try {
       const read = await listMailboxes(request, id);
       if (mailTrouble(read.status) !== "signed_out") forgetTurnOnAtOnce();
+      const before = unreadMail(list());
       list.set(read);
+      if (unreadMail(read) > before) mailArrivals.set(mailArrivals() + 1);
       loadError.set(null);
     } catch (reason) {
       // A computer out of reach is the wait's own state (it says so); this is what it answered.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ConnectionRequest, ConnectionResponse } from "./connections";
-import { listMailboxes, mailboxSubtitle, mailboxTerm, mailSubtitle, mailTrouble, needsSignIn, readMail, turnOnMail } from "./mail";
+import { listMailboxes, mailboxSubtitle, mailboxTerm, mailSubtitle, mailTrouble, needsSignIn, readMail, turnOnMail, unreadMail } from "./mail";
 
 const DAY = 86_400_000;
 const NOW = 1_000 * DAY;
@@ -102,5 +102,13 @@ describe("what stands between Agent Mail and new mail", () => {
       true,
     );
     expect([id, steps]).toEqual(["acct", ["sign-in", "add"]]);
+  });
+});
+
+describe("mail coming in", () => {
+  const box = (unread: number, released?: number) => ({ address: "a@mewlamail.com", created_at_ms: 0, expires_at_ms: 1, messages: unread + 1, unread, released_at_ms: released });
+  test("unread adds up across open addresses; a released one does not count", () => {
+    expect(unreadMail(null)).toBe(0);
+    expect(unreadMail({ mailboxes: [box(1), box(2), box(4, 10)], status: {} })).toBe(3);
   });
 });
