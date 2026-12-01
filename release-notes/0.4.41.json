@@ -1,0 +1,26 @@
+{
+  "version": "0.4.41",
+  "date": "2026-12-01",
+  "highlights": [
+    {
+      "id": "0.4.41-android-installs-updates",
+      "title": "Mewla for Android updates itself",
+      "line": "Allow installs once in Update, and new versions install while you're away from the app.",
+      "media": {
+        "scene": "update-restart"
+      },
+      "try": {
+        "kind": "open",
+        "target": "settings"
+      },
+      "platforms": [
+        "android"
+      ]
+    }
+  ],
+  "fixes": [
+    "Phone use's floating window closes by itself, and the app says since when a computer is offline.",
+    "Linux: Mewla survives the computer running out of memory. Windows: a reinstall keeps Mewla working.",
+    "Agent Mail has its own mark. Screen on a Mac follows your phone turning; agent browsers show alone."
+  ]
+}

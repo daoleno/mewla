@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.4.41",
+      "date": "2026-12-01",
+      "highlights": [],
+      "fixes": [
+        "Phone use's floating window closes by itself, and the app says since when a computer is offline.",
+        "Linux: Mewla survives the computer running out of memory. Windows: a reinstall keeps Mewla working.",
+        "Agent Mail has its own mark. Screen on a Mac follows your phone turning; agent browsers show alone."
+      ]
+    },
+    {
       "version": "0.4.40",
       "date": "2026-12-01",
       "highlights": [],
