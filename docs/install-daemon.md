@@ -372,11 +372,17 @@ back by itself:
 - **Linux**: the service restarts after any failure (5 seconds), and its unit
   has `OOMPolicy=continue`, so the kernel's out-of-memory kill of one process
   Mewla started (a browser, a display) no longer stops Mewla with it. A unit
-  installed before 0.4.41 lacks that line: run `mewla boot install` again. A
+  an earlier version installed gets that line by itself: when Mewla starts
+  (after every update too) it rewrites its own unit and reloads systemd,
+  without restarting. A unit you edited by hand is left as it is and the
+  daemon log says what it would add; `mewla boot install` writes the current
+  one (and replaces your edits). Settings of your own belong in a drop-in
+  (`systemctl --user edit mewla`), which Mewla never touches. A
   `mewla` run in a terminal or tmux pane moves itself into a systemd scope of
   its own that keeps going the same way. Mewla lowers its own
-  `oom_score_adj` as far as the kernel allows and puts what it starts 200
-  above it, so the kernel picks those first.
+  `oom_score_adj` as far as the kernel allows an unprivileged process (the
+  value its login session started with, usually 0) and puts what it starts
+  200 above it, so the kernel picks those first.
 - **macOS**: launchd starts Mewla again after any exit.
 
 A Mewla that comes back after it was killed tells Brain once: when it was down,

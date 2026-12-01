@@ -645,6 +645,9 @@ func TestBootInstallWritesManagedUnitAndEnables(t *testing.T) {
 	if !metadata.same(config) {
 		t.Fatalf("metadata does not record the installed config: %+v", metadata)
 	}
+	if metadata.UnitSHA256 != bootUnitHash(unit) {
+		t.Fatalf("metadata records unit hash %q, want the written unit's", metadata.UnitSHA256)
+	}
 	if !runner.called(bootReload) {
 		t.Fatal("daemon-reload not called")
 	}

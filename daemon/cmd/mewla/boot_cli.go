@@ -470,6 +470,10 @@ type bootMetadata struct {
 	Home     string `json:"home"`
 	// Signing says how macOS Mewla.app was signed, for boot status.
 	Signing string `json:"signing,omitempty"`
+	// UnitSHA256 is the hash of the systemd unit Mewla last wrote, so a
+	// later version can tell its own unit from one edited by hand
+	// (boot_refresh.go).
+	UnitSHA256 string `json:"unit_sha256,omitempty"`
 }
 
 func bootMetadataFor(config bootConfig) bootMetadata {
@@ -1220,7 +1224,7 @@ func bootInstall(config bootConfig, runner bootRunner, out io.Writer) error {
 
 	previous, previousErr := readBootMetadata(metadataPath)
 	writeUnit := readErr != nil || string(existingUnit) != unit
-	writeMetadata := writeUnit || previousErr != nil || !previous.same(config)
+	writeMetadata := writeUnit || previousErr != nil || !previous.same(config) || previous.UnitSHA256 != bootUnitHash(unit)
 	// Any runtime-context change restarts explicitly; a first install or a unit
 	// whose previous contract cannot be attributed also restarts. Only an
 	// unchanged, verified contract is left running.
@@ -1242,7 +1246,9 @@ func bootInstall(config bootConfig, runner bootRunner, out io.Writer) error {
 		}
 	}
 	if writeMetadata {
-		if err := writeBootMetadata(metadataPath, bootMetadataFor(config)); err != nil {
+		metadata := bootMetadataFor(config)
+		metadata.UnitSHA256 = bootUnitHash(unit)
+		if err := writeBootMetadata(metadataPath, metadata); err != nil {
 			return fmt.Errorf("write boot metadata: %w", err)
 		}
 	}

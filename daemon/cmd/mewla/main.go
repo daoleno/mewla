@@ -417,6 +417,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 			_ = logWriter.Close()
 		}()
 	}
+	// The unit first: once it carries OOMPolicy=continue, the guard below
+	// finds nothing to move.
+	refreshOwnBootUnit(stateDir)
 	keepThroughOOM()
 	// The mark of this daemon being alive; the one before it left its own.
 	outageKeeper, outages := startOutageMark(stateDir)
