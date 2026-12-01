@@ -366,6 +366,24 @@ itself.
 on a state directory that is already in use; stop the running `mewla` first.
 Restarting the service never stops your Sessions or agents.
 
+When the computer runs out of memory, Mewla is the last thing to go and comes
+back by itself:
+
+- **Linux**: the service restarts after any failure (5 seconds), and its unit
+  has `OOMPolicy=continue`, so the kernel's out-of-memory kill of one process
+  Mewla started (a browser, a display) no longer stops Mewla with it. A unit
+  installed before 0.4.41 lacks that line: run `mewla boot install` again. A
+  `mewla` run in a terminal or tmux pane moves itself into a systemd scope of
+  its own that keeps going the same way. Mewla lowers its own
+  `oom_score_adj` as far as the kernel allows and puts what it starts 200
+  above it, so the kernel picks those first.
+- **macOS**: launchd starts Mewla again after any exit.
+
+A Mewla that comes back after it was killed tells Brain once: when it was down,
+why if the system says (an out-of-memory kill), and which Workers resumed by
+themselves and which did not. A Worker whose model call was refused while
+Mewla was away is continued automatically once Mewla answers again.
+
 - **Linux**: to start it before you log in, enable lingering with
   `loginctl enable-linger` (the command tells you when this is needed).
 - **macOS**: it starts when you log in and runs in your login session, the one

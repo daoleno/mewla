@@ -498,6 +498,7 @@ func TestRenderBootUnitContract(t *testing.T) {
 		"Restart=on-failure",
 		"RestartSec=5",
 		"KillMode=process",
+		"OOMPolicy=continue",
 		"[Install]",
 		"WantedBy=default.target",
 	} {

@@ -450,6 +450,10 @@ func renderBootUnit(config bootConfig) (string, error) {
 	// not kill the whole cgroup (the session host and its Sessions survive;
 	// systemd still terminates and restarts the daemon itself).
 	builder.WriteString("KillMode=process\n")
+	// systemd's default OOMPolicy=stop stops the whole unit, the daemon with
+	// it, when the kernel kills any one process in it (a Chrome the daemon
+	// started): only the OOM killer's own victim dies.
+	builder.WriteString("OOMPolicy=continue\n")
 	builder.WriteString("\n[Install]\n")
 	builder.WriteString("WantedBy=default.target\n")
 	return builder.String(), nil

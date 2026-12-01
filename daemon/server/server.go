@@ -158,6 +158,7 @@ type Server struct {
 	brain                      *brain.Service
 	holdsCache                 holdsCache
 	resourceSampler            *watcher.ResourceSampler
+	oomGuard                   bool
 	profiles                   *modelprofiles.Owner
 	calendar                   *calendar.Store
 	calendarScheduler          *calendar.Scheduler

@@ -7,11 +7,17 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/userunit"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/gorilla/websocket"
 )
 
 func (s *Server) SetResourceSampler(sampler *watcher.ResourceSampler) { s.resourceSampler = sampler }
+
+// GuardChildrenFromOOM has every resource sample raise the oom_score_adj of
+// what the daemon started above its own (userunit.RaiseChildrenOOMScore).
+// Only the daemon itself turns it on: a test's cgroup is its runner's.
+func (s *Server) GuardChildrenFromOOM() { s.oomGuard = true }
 
 func (s *Server) resourceTelemetryPayload(requestID string) map[string]any {
 	snap := s.resourceSampler.Snapshot()
@@ -89,6 +95,11 @@ func (s *Server) runResourceTelemetry(ctx context.Context) {
 	}()
 	defer func() { <-done }()
 	for {
+		// What the daemon started (its browser, display, judges, builds) goes
+		// before it when memory runs out; a new child is raised within a tick.
+		if s.oomGuard {
+			_, _ = userunit.RaiseChildrenOOMScore()
+		}
 		s.resourceSampler.Sample(s.watcher, time.Now().UTC())
 		select {
 		case wake <- struct{}{}:

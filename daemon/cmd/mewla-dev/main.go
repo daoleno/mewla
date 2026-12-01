@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/userunit"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -109,6 +110,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 		pprofAddr:  devPprofAddr(),
 	}
 	runner.upgrade = runner.requestInPlaceRestart
+	// The runner holds the daemon (PR_SET_PDEATHSIG) and starts every build:
+	// out of the shell's scope, where systemd's OOMPolicy=stop ended the
+	// runner and with it the daemon when the kernel killed one process there.
+	if placement, err := userunit.KeepThroughOOM("mewla-dev", "Mewla dev runner"); err != nil {
+		fmt.Fprintf(stderr, "  Dev     Out-of-memory guard: %v\n", err)
+	} else if placement.To != "" || placement.Kept != "" {
+		fmt.Fprintf(stderr, "  Dev     %s\n", placement)
+	}
 
 	buildStarted := time.Now()
 	if err := runner.rebuild(); err != nil {

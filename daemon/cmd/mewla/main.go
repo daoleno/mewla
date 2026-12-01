@@ -417,6 +417,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 			_ = logWriter.Close()
 		}()
 	}
+	keepThroughOOM()
+	// The mark of this daemon being alive; the one before it left its own.
+	outageKeeper, outage := startOutageMark(stateDir)
+	defer outageKeeper.Stop()
 	eventHub := agentevents.NewHub()
 	registerDebugHandler("/debug/agent-events", jsonDebugHandler(func() any { return eventHub.Snapshot() }))
 	if err := startPprof(ctx); err != nil {
@@ -752,6 +756,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// delivers what was held and clears the line.
 	w.SetProviderAvailabilityListener(srv.ProviderAvailabilityChanged)
 	srv.SetResourceSampler(resourceSampler)
+	srv.GuardChildrenFromOOM()
 	// What is news to this person since an update (the app's What's New); an existing install is
 	// one someone already paired with.
 	if whatsNewStore, whatsNewErr := whatsnew.Open(stateDir, Version, len(authManager.ListDevices()) > 0, time.Now()); whatsNewErr != nil {
@@ -919,6 +924,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	go updater.Run(ctx)
 	srv.SetPhone(phoneManager)
 	go srv.RunFriendsNotifier(ctx)
+	go reportOutage(ctx, outage, brainService)
 	srv.SetComputerName(computers.FriendlyName())
 	hostName, _ := os.Hostname()
 	computerManager, err := computers.NewManager(computers.Options{
