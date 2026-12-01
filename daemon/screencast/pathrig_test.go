@@ -105,6 +105,17 @@ func rigPermit(_ net.Addr, peer net.IP) bool {
 	return !(peer.IsPrivate() || peer.IsLoopback() || peer.IsLinkLocalUnicast())
 }
 
+// rigRelayFrom is the address the computer leaves from toward the relay, as
+// the server's relay probe finds it.
+func rigRelayFrom() net.IP {
+	c, err := net.Dial("udp4", os.Getenv("PATHRIG_TURN_ADDR"))
+	if err != nil {
+		return nil
+	}
+	defer c.Close()
+	return c.LocalAddr().(*net.UDPAddr).IP
+}
+
 func rigSeconds() int {
 	var n int
 	fmt.Sscan(os.Getenv("PATHRIG_SECONDS"), &n)
@@ -174,6 +185,7 @@ func TestPathRigComputer(t *testing.T) {
 			Signal:     send,
 			Mark:       func(name string) { fmt.Printf("RIG %s mark %s\n", since(), name) },
 			ICEServers: servers,
+			RelayFrom:  rigRelayFrom(),
 			Stats: func(st Stats) {
 				fmt.Printf("RIG %s stats pair=%s video=%d kbps=%d rtt=%.0fms ice_wait=%.0fms\n", since(), strings.ReplaceAll(st.Pair, " ", ","), st.Video, st.Kbps, st.RTTMs, st.ICEWaitMs)
 			},
