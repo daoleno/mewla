@@ -88,8 +88,9 @@ holds goes to the Brain that owns its Work.
 
 A command another computer runs here gets a plain login environment and a mark
 naming that computer; with the mark, `mewla` refuses `-force`, pairing,
-devices, joining or allowing computers, writing rules and reaching a further
-computer, as for any Session Mewla manages. The mark is cooperative: a program
+approving or removing devices, connecting or approving outside agents, joining
+or allowing computers, writing rules and reaching a further computer, as for
+any Session Mewla manages. The mark is cooperative: a program
 that clears its environment looks like your own shell. A computer's rules for
 agents are written only by you, in the app or a terminal of your own, and
 every Worker's brief says who wrote them. Removing a computer from the phone,

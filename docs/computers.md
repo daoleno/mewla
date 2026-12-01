@@ -259,8 +259,10 @@ alone.
 A command another computer runs here gets a plain login environment (home,
 user, path, language), not this daemon's, plus a mark naming that computer
 (`MEWLA_CALLER=computer:mac`). With that mark, as from any Session Mewla
-manages, `mewla` refuses what only you do: `-force`, pairing, devices, joining
-or allowing computers, writing rules, and reaching a further computer. This is
+manages, `mewla` refuses what only you do: `-force`, pairing, approving or
+removing devices, connecting or approving outside agents, joining or allowing
+computers, writing rules, and reaching a further computer. Every request
+`mewla` sends carries the mark, whatever the command. This is
 cooperative, like the mark of a Worker: a program that clears its environment
 before calling `mewla` looks like your own shell. The run is logged with the
 program's name and the length of its arguments, not the arguments.
