@@ -59,6 +59,11 @@ mewla computers allow linux    # on mac: linux may work here
 ```
 
 `mewla computers allow <computer> -no` takes a yes back on that computer.
+It stops new Workers, file reads and commands from that computer at once;
+Workers it already started there keep running and stay its own, and a command
+already running finishes, until you close them or remove the computer.
+Removing a computer, on either side, also ends the yes: paired again, the two
+wait for a new one.
 Only you, in a terminal of your own, can say it: Brain, a Worker or a command
 another computer runs is refused.
 
