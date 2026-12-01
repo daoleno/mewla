@@ -726,6 +726,16 @@ jobs:
           )
           kill -TERM "$(cat "$RUNNER_TEMP/app.pid")"
           for i in $(seq 1 30); do kill -0 "$(cat "$RUNNER_TEMP/app.pid")" 2>/dev/null || break; sleep 1; done
+          # No app process of 0.4.38's left before its Update (anything the extra one started under its lowercase path
+          # outlives its kill, and apps() counts it): each is named, then ended by pid.
+          source "$RUNNER_TEMP/apps.sh"
+          left=$(apps | awk '{print $1}')
+          if [ -n "$left" ]; then
+            echo "left from 0.4.38:"; apps
+            for p in $left; do kill -KILL "$p" 2>/dev/null || true; done
+            for i in $(seq 1 30); do [ -z "$(apps)" ] && break; sleep 1; done
+          fi
+          test -z "$(apps)"
       - name: The one step 0.4.38 needs, its own Update, brings the fixed version
         run: |
           set -euo pipefail
