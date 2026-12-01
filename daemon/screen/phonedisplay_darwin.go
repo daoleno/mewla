@@ -203,6 +203,12 @@ func (s *shapedSession) Close() error {
 	return err
 }
 
+// Settle waits, after Close, until the displays are back as they were before the phone-shaped desktop (a desktop
+// whose helper died is put back by the system, part way for a moment).
+func (s *shapedSession) Settle() {
+	settleDisplays(s.display.before, displaysSettleWait)
+}
+
 // StartShaped captures this Mac's screen laid out as a phone's view of w x h
 // points (phoneDisplay). An error leaves the desktop as it was.
 func (b *macBackend) StartShaped(ctx context.Context, w, h int) (Session, error) {

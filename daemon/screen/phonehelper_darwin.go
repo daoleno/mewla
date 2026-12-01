@@ -81,6 +81,8 @@ type phoneDisplay struct {
 	stdin   io.WriteCloser
 	done    chan struct{}
 	once    sync.Once
+	// before is what the window server showed before this layout, to wait for again once it has gone.
+	before []displayInfo
 }
 
 // newPhoneDisplay has a helper make the desktop w x h points of the phone's view (each doubled) and every other
@@ -151,7 +153,7 @@ func newPhoneDisplay(w, h int) (*phoneDisplay, error) {
 		}
 		return nil, errors.New(hello.Error)
 	}
-	p := &phoneDisplay{id: hello.ID, mirrors: hello.Mirrors, fitted: hello.Fitted, cmd: cmd, stdin: stdin, done: make(chan struct{})}
+	p := &phoneDisplay{id: hello.ID, mirrors: hello.Mirrors, fitted: hello.Fitted, cmd: cmd, stdin: stdin, done: make(chan struct{}), before: before}
 	go func() {
 		_, _ = io.Copy(io.Discard, reader)
 		_ = cmd.Wait()

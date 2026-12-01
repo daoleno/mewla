@@ -4,7 +4,6 @@ package screen
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"image"
 	"os"
@@ -270,12 +269,15 @@ func TestPhoneViewWhoseLayoutHelperDiesShowsTheScreenAsItIsAndTheNextLaysOut(t *
 	}
 }
 
-// The helper dies while the view shows the phone-shaped Mac (the system puts the layout back by itself): the view
-// still closes in time, and the next one lays out.
-func TestPhoneViewWhoseLayoutHelperDiesWhileItShowsClosesInTime(t *testing.T) {
+// The helper dies while the view shows the phone-shaped Mac (the system puts the layout back by itself): the same
+// view goes on with the screen as it is, at its real size, and says so; the next turn lays the Mac out again, and
+// the view still closes in time.
+func TestPhoneViewWhoseLayoutHelperDiesWhileItShowsGoesOn(t *testing.T) {
 	phoneViewGate(t)
 	before := layout(t)
 	online := len(proofCG().online())
+	main, _ := mainDisplay(t)
+	plainW, plainH := proofCG().pixels(main.ID)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	service := phoneViewService(t)
@@ -283,6 +285,8 @@ func TestPhoneViewWhoseLayoutHelperDiesWhileItShowsClosesInTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var heard []string
+	cast.OnShapeProblem(func(problem string) { heard = append(heard, problem) })
 	wantPhoneShape(t, portraitW, portraitH, online)
 	pic := nextSized(t, cast, 0, portraitW*phoneDisplayScale, portraitH*phoneDisplayScale)
 	helpers := layoutHelpers(t)
@@ -291,27 +295,31 @@ func TestPhoneViewWhoseLayoutHelperDiesWhileItShowsClosesInTime(t *testing.T) {
 		t.Fatalf("layout helpers %v, want one", helpers)
 	}
 	_ = syscall.Kill(helpers[0], syscall.SIGKILL)
+	died := time.Now()
 	t.Logf("killed the layout helper %d while the view showed picture #%d", helpers[0], pic.Seq)
 	waitLayout(t, before, "after the helper died")
-	// The capture of the phone's display, gone, stops: the view ends (the phone shows it lost and can open another,
-	// which lays out again); it neither hangs nor goes on blank. A picture taken just before the display went may
-	// still come first (1 run in 10 on a runner, 12-01).
-	nextCtx, nextCancel := context.WithTimeout(ctx, 5*time.Second)
-	stale := 0
-	for {
-		after, err := cast.Next(nextCtx, pic.Seq)
-		if err == nil {
-			stale++
-			pic = after
-			continue
+
+	// The same view goes on: pictures of the screen as it is, at its real size, numbered on (a picture taken just
+	// before the display went may still come first; nextSized passes over it).
+	for i := 0; i < 3; i++ {
+		next := nextSized(t, cast, pic.Seq, plainW, plainH)
+		if next.Seq <= pic.Seq {
+			t.Fatalf("after the helper died: picture #%d after #%d", next.Seq, pic.Seq)
 		}
-		if !errors.Is(err, ErrCaptureStopped) {
-			t.Errorf("after the helper died the view's pictures ended with %v, want the capture stopped", err)
-		}
-		t.Logf("after the helper died: %d picture(s) from before, then %v", stale, err)
-		break
+		pic = next
 	}
-	nextCancel()
+	t.Logf("went on with the screen as it is %v after the helper died: pictures up to #%d at %dx%d", time.Since(died).Round(time.Millisecond), pic.Seq, pic.Width, pic.Height)
+	if p := cast.ShapeProblem(); p != "layout" || len(heard) != 1 || heard[0] != "layout" {
+		t.Errorf("shape problem %q, the phone heard %v; want layout, told once", p, heard)
+	}
+
+	// The next turn lays the Mac out again, in the same view.
+	if p := cast.Reshape(landscapeW, landscapeH); p != "" {
+		t.Fatalf("the turn after: shape problem %q", p)
+	}
+	wantPhoneShape(t, landscapeW, landscapeH, online)
+	pic = nextSized(t, cast, pic.Seq, landscapeW*phoneDisplayScale, landscapeH*phoneDisplayScale)
+	t.Logf("the turn after laid the Mac out again: picture #%d %dx%d", pic.Seq, pic.Width, pic.Height)
 	t.Logf("closed in %v", closeView(t, cast, 30*time.Second).Round(time.Millisecond))
 	waitLayout(t, before, "after the view closed")
 

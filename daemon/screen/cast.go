@@ -8,6 +8,7 @@ import (
 	"log"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/screencast"
 )
@@ -38,6 +39,10 @@ type Cast struct {
 	cursor bool
 	// shapeProblem: why the screen is not laid out for the phone that asked ("layout", "asleep"), or "".
 	shapeProblem string
+	// recovered: the view has once gone on showing the screen as it is after its phone-shaped desktop went away
+	// (recover); onShape hears a shape problem the view comes to by itself, for the phone's note.
+	recovered bool
+	onShape   func(problem string)
 	// mask is the RFB button mask the viewer last sent; rest the part of a
 	// pixel scroll short of a wheel notch, on a computer that only has notches.
 	mask byte
@@ -169,6 +174,9 @@ func (c *Cast) Next(ctx context.Context, after uint64) (screencast.Picture, erro
 			if swapped {
 				continue // the session ended because the screen was laid out again
 			}
+			if errors.Is(err, ErrCaptureStopped) && c.recover(session, gen) {
+				continue // the phone-shaped desktop went away; the screen as it is is shown now
+			}
 			return screencast.Picture{}, err
 		}
 		seq := base + frame.Seq
@@ -230,6 +238,13 @@ func (c *Cast) Reshape(w, h int) string {
 		return c.ShapeProblem()
 	}
 	c.mu.Lock()
+	// A view going on by itself after its desktop went away (recover) finishes that first.
+	for c.swapping != nil {
+		swapping := c.swapping
+		c.mu.Unlock()
+		<-swapping
+		c.mu.Lock()
+	}
 	if c.failed != nil {
 		c.mu.Unlock()
 		return "layout"
@@ -267,6 +282,93 @@ func (c *Cast) Reshape(w, h int) string {
 	c.base = c.last
 	c.shapeProblem = problem
 	return problem
+}
+
+// shapedCapture is a capture of a desktop laid out for a phone (StartShaped). Settle waits, after Close, until the
+// computer's displays are back as they were before that layout.
+type shapedCapture interface {
+	Session
+	Settle()
+}
+
+// recoverStartWait is how long a view whose phone-shaped desktop went away has to start showing the screen as it
+// is before it ends.
+var recoverStartWait = 5 * time.Second
+
+// OnShapeProblem sets who hears a shape problem the view comes to by itself (recover): the phone's note.
+func (c *Cast) OnShapeProblem(f func(problem string)) {
+	c.mu.Lock()
+	c.onShape = f
+	c.mu.Unlock()
+}
+
+// recover is for a capture of a phone-shaped desktop that stopped by itself, as it does when its layout helper died
+// and the system put the desktop back. Once a view, the screen is then shown as it is in the same view, the way a
+// layout that failed shows it, once the displays are back as they were (the next turn, or the next view, lays it out
+// again). It says whether the view goes on; when the screen as it is doesn't start in time, the view ends.
+func (c *Cast) recover(old Session, gen uint64) bool {
+	shaped, ok := old.(shapedCapture)
+	if !ok || c.backend == nil {
+		return false
+	}
+	c.mu.Lock()
+	if c.recovered || c.closed || c.failed != nil || c.gen != gen || c.swapping != nil {
+		c.mu.Unlock()
+		return false
+	}
+	c.recovered = true
+	c.swapping = make(chan struct{})
+	c.gen++
+	c.mu.Unlock()
+	log.Printf("screen: the phone-shaped desktop went away during the view; showing the screen as it is")
+	_ = shaped.Close()
+	shaped.Settle()
+	type started struct {
+		session Session
+		err     error
+	}
+	got := make(chan started, 1)
+	go func() {
+		session, err := c.backend.Start(c.start)
+		got <- started{session, err}
+	}()
+	var next Session
+	var err error
+	select {
+	case r := <-got:
+		next, err = r.session, r.err
+	case <-time.After(recoverStartWait):
+		err = errors.New("the screen as it is didn't start in time")
+		go func() {
+			if r := <-got; r.session != nil {
+				_ = r.session.Close()
+			}
+		}()
+	}
+	c.mu.Lock()
+	done := c.swapping
+	c.swapping = nil
+	defer close(done)
+	if err != nil {
+		c.failed = err
+		c.mu.Unlock()
+		log.Printf("screen: couldn't show the screen as it is after the phone-shaped desktop went away: %v", err)
+		return false
+	}
+	if c.closed {
+		c.mu.Unlock()
+		_ = next.Close()
+		return false
+	}
+	c.session = next
+	c.base = c.last
+	c.shapeProblem = "layout"
+	onShape := c.onShape
+	c.mu.Unlock()
+	if onShape != nil {
+		onShape("layout")
+	}
+	return true
 }
 
 // Input takes one RFB client message: a key, the pointer or the clipboard

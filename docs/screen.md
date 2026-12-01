@@ -130,7 +130,11 @@ holds it, so one view's layout never carries into the next. A Mac whose display
 sleeps is woken first. If the desktop
 can't be laid out for the phone, you see the screen as it is and a note says so;
 a display that is off and doesn't wake (a closed lid with no external display)
-says that. When the view ends, or Mewla stops, the Mac's displays and every
+says that. If the layout goes away while you view (its helper ended), the same
+view goes on with the screen as it is and the same note, once the Mac's
+displays are back as they were; your next turn, or the next view, lays it out
+again. This happens once a view: if it happens again, or the screen can't be
+shown within a few seconds, the view ends. When the view ends, or Mewla stops, the Mac's displays and every
 window go back as they were. Wide view and the browser keep the Mac's
 screen as it is.
 

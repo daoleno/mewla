@@ -221,6 +221,10 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 	// not made again.
 	shapes := newReshaper()
 	if !watch {
+		// A view whose phone-shaped desktop went away goes on by itself showing the screen as it is: the phone is told.
+		cast.OnShapeProblem(func(problem string) {
+			sendJSON(map[string]string{"type": "shape", "problem": problem})
+		})
 		go shapes.run(ctx, phoneShape(r.URL.Query().Get("shape")), func(want image.Point) {
 			sendJSON(map[string]string{"type": "shape", "problem": cast.Reshape(want.X, want.Y)})
 		})
