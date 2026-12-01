@@ -1,6 +1,7 @@
 package screencast
 
 import (
+	"errors"
 	"net"
 	"sync"
 
@@ -66,6 +67,14 @@ func (r *retiredEnds) hasEnd(end string) bool {
 type retiringNet struct {
 	transport.Net
 	retired *retiredEnds
+	// password gives a TURN username's password (the view's credential), for
+	// the TURN socket's permissions (turnpermit.go); refused hears of the
+	// relay refusing one.
+	password func(username string) (string, bool)
+	refused  func(code int)
+	// relayFrom, when set, is the one local address a UDP socket to the
+	// relay binds to (one relay candidate, not one per address).
+	relayFrom net.IP
 }
 
 func newRetiringNet(base transport.Net, retired *retiredEnds) (*retiringNet, error) {
@@ -77,6 +86,34 @@ func newRetiringNet(base transport.Net, retired *retiredEnds) (*retiringNet, err
 		base = std
 	}
 	return &retiringNet{Net: base, retired: retired}, nil
+}
+
+// ListenPacket is ICE's for a TURN server over UDP (its host candidates take
+// ListenUDP): one local address of the computer's gets one (relayFrom), and
+// its socket answers first permissions (turnpermit.go).
+func (n *retiringNet) ListenPacket(network, address string) (net.PacketConn, error) {
+	if !n.relayBind(address) {
+		return nil, errOneRelay
+	}
+	conn, err := n.Net.ListenPacket(network, address)
+	if err != nil || n.password == nil {
+		return conn, err
+	}
+	return newPermitConn(conn, n.password, n.refused), nil
+}
+
+var errOneRelay = errors.New("one relay candidate: not this address")
+
+func (n *retiringNet) relayBind(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return true
+	}
+	if n.relayFrom == nil {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || ip.IsUnspecified() || ip.Equal(n.relayFrom)
 }
 
 func (n *retiringNet) ListenUDP(network string, laddr *net.UDPAddr) (transport.UDPConn, error) {

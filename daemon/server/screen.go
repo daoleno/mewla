@@ -320,7 +320,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 	defer reads.stop()
 
 	signOffer, verifyAnswer := s.screenBinding(device.ID)
-	iceServers, viewerICE, relayMaxKbps := s.screenICE(ctx)
+	iceServers, viewerICE, relayFrom, relayMaxKbps := s.screenICE(ctx)
 	// Where the system scrolls by pixels (a Mac, Windows), the page follows the finger, not wheel notches.
 	var scroll func(x, y, dx, dy int) error
 	if cast.FineScroll() {
@@ -348,6 +348,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		LoopbackOnly:     s.screenLoopbackOnly,
 		ICEServers:       iceServers,
 		ViewerICEServers: viewerICE,
+		RelayFrom:        relayFrom,
 		RelayMaxKbps:     relayMaxKbps,
 	})
 	close(castReady)

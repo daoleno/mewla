@@ -30,6 +30,9 @@ type homeWithVPN struct {
 	lanOpen         func()
 	// stats hears the session's stats (startVPNView), when set.
 	stats func(Stats)
+	// waitPermissions: the computer's TURN client waits for each permission
+	// (as before turnpermit.go).
+	waitPermissions bool
 }
 
 // relayRefusesPrivate has the relay's TURN refuse permissions for private
@@ -241,9 +244,10 @@ func startVPNView(ctx context.Context, t *testing.T, h *homeWithVPN) *vpnView {
 			v.marks = append(v.marks, fmt.Sprintf("%s@%s", name, v.since(time.Now())))
 			v.mu.Unlock()
 		},
-		ICEServers: servers,
-		Stats:      h.stats,
-		net:        h.computer,
+		ICEServers:      servers,
+		Stats:           h.stats,
+		net:             h.computer,
+		waitPermissions: h.waitPermissions,
 	}
 	session, err := Start(ctx, cfg)
 	if err != nil {
@@ -353,6 +357,7 @@ func TestPicturesDoNotWaitOnAHeldICELoop(t *testing.T) {
 		t.Skip(err)
 	}
 	h := newHomeWithVPN(t, 400*time.Millisecond, relayRefusesPrivate)
+	h.waitPermissions = true // the hold this proves the pictures do not wait on
 	h.lanOpen()
 	var mu sync.Mutex
 	var iceWait float64
@@ -404,5 +409,53 @@ func TestAViewWithAVPNAndNoLAN(t *testing.T) {
 	}
 	if n := v.picturesAfter(13 * time.Second); n < 5 {
 		t.Errorf("%d pictures in the last second, want the picture still coming", n)
+	}
+}
+
+// The start of every view after 12-01: the phone on the LAN, the relay far
+// and granting every permission. Each first write of the computer's relay
+// candidate to a phone address waited a relay round trip for its permission
+// on ICE's one loop (4.6 s on this machine's views). The TURN socket answers
+// those itself now (turnpermit.go): ICE never waits, and the relay's pairs
+// still work.
+func TestICEDoesNotWaitOnTheRelaysPermissions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("2 × 7 s")
+	}
+	if _, _, err := findEncoder(); err != nil {
+		t.Skip(err)
+	}
+	run := func(wait bool) (float64, string) {
+		h := newHomeWithVPN(t, 400*time.Millisecond)
+		h.waitPermissions = wait
+		h.lanOpen()
+		var mu sync.Mutex
+		var iceWait float64
+		h.stats = func(st Stats) {
+			mu.Lock()
+			iceWait = max(iceWait, st.ICEWaitMs)
+			mu.Unlock()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		v := startVPNView(ctx, t, h)
+		time.Sleep(7 * time.Second)
+		v.session.Close()
+		trace := v.session.Trace()
+		mu.Lock()
+		defer mu.Unlock()
+		t.Logf("wait=%v: ICE waited up to %.0f ms; %s; %s", wait, iceWait, v.story(), trace)
+		return iceWait, trace
+	}
+	before, _ := run(true)
+	after, trace := run(false)
+	if before < 500 {
+		t.Fatalf("ICE waited at most %.0f ms with the client's own permissions: the relay's round trip did not hold it, so this proves nothing", before)
+	}
+	if after > 150 {
+		t.Errorf("ICE waited up to %.0f ms with the socket's answers, want under 150 (it waited %.0f ms without)", after, before)
+	}
+	if !strings.Contains(trace, "relay/udp>srflx/public:succeeded") {
+		t.Errorf("no relay pair succeeded: the relay did not carry what followed its permission: %s", trace)
 	}
 }

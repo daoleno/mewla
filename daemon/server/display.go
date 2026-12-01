@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -321,7 +322,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	}()
 	path := clientaddr.Path(r)
 	signOffer, verifyAnswer := s.screenBinding(device.ID)
-	iceServers, viewerICE, relayMaxKbps := s.screenICE(ctx)
+	iceServers, viewerICE, relayFrom, relayMaxKbps := s.screenICE(ctx)
 	cast, err = screencast.Start(ctx, screencast.Config{
 		Source: displaySource{view},
 		Input: func(msg []byte) error {
@@ -347,6 +348,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 		LoopbackOnly:     s.screenLoopbackOnly,
 		ICEServers:       iceServers,
 		ViewerICEServers: viewerICE,
+		RelayFrom:        relayFrom,
 		RelayMaxKbps:     relayMaxKbps,
 	})
 	close(castReady)
@@ -405,9 +407,9 @@ func (s *Server) screenBinding(deviceID string) (func([]string) (any, error), fu
 // (none: direct paths only), and the most the relay carries for one
 // allocation. A credential holds a few allocations and a peer takes one per
 // TURN address, so no credential is shared between peers or views.
-func (s *Server) screenICE(ctx context.Context) (computer, viewer []webrtc.ICEServer, relayMaxKbps int) {
+func (s *Server) screenICE(ctx context.Context) (computer, viewer []webrtc.ICEServer, relayFrom net.IP, relayMaxKbps int) {
 	if s.screenLoopbackOnly {
-		return nil, nil, 0
+		return nil, nil, nil, 0
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -426,10 +428,16 @@ func (s *Server) screenICE(ctx context.Context) (computer, viewer []webrtc.ICESe
 		return screencast.ICEServersFor(both[i].URLs, both[i].Username, both[i].Password)
 	}
 	computer, viewer = servers(0), servers(1)
+	if computer != nil {
+		// One relay candidate: the transport this computer reaches the relay over (relay_route.go).
+		var turnURLs []string
+		turnURLs, relayFrom = s.relayRoute.choose(both[0].URLs)
+		computer = oneTURN(computer, turnURLs)
+	}
 	if viewer == nil {
 		viewer = []webrtc.ICEServer{} // not the computer's credential
 	}
-	return computer, viewer, relayMaxKbps
+	return computer, viewer, relayFrom, relayMaxKbps
 }
 
 // keepTrusted ends a view (cancel) within 2 s of its device being revoked,
@@ -469,5 +477,6 @@ func (d displaySource) Next(ctx context.Context, after uint64) (screencast.Pictu
 func (s *Server) warmTURN() {
 	if !s.screenLoopbackOnly {
 		s.turnPool.warm()
+		s.relayRoute.warm(s.turnPool.urls())
 	}
 }

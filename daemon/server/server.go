@@ -256,7 +256,9 @@ type Server struct {
 	// parkedViews are the agent displays a person held when their phone left (display.go).
 	parkedViews viewParking
 	// turnPool keeps TURN credentials asked for ahead of a view (turn_pool.go).
-	turnPool           turnPool
+	turnPool turnPool
+	// relayRoute is the one TURN transport a view's computer gathers through (relay_route.go).
+	relayRoute         relayRoute
 	skillsInventories  map[*websocket.Conn]skillsInventoryRequest
 	skillsMutations    map[*websocket.Conn]skillsMutationRequest
 	skillsInspects     map[*websocket.Conn]skillsInspectRequest
@@ -457,6 +459,7 @@ func New(authManager *auth.Manager, w *watcher.Watcher, pusher *push.Client, sc 
 	}
 	srv.terminal.SetCleanupSubmitter(srv.terminalCleanup.Submit)
 	srv.terminalTarget = srv.openableTerminal
+	srv.turnPool.fetched = srv.relayRoute.warm
 	return srv
 }
 

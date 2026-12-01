@@ -177,6 +177,9 @@ func statsKind(stats webrtc.StatsReport, id string) string {
 		if c.Protocol == "tcp" {
 			kind += "/tcp"
 		}
+		if c.CandidateType == webrtc.ICECandidateTypeRelay && c.RelayProtocol != "" {
+			kind += "/" + c.RelayProtocol // how this end reaches its relay: udp, tcp, tls
+		}
 		return kind
 	}
 	return "none"

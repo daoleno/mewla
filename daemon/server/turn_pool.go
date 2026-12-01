@@ -31,6 +31,18 @@ type turnPool struct {
 	filling bool
 	// fetch asks the relay for one credential (link.TURN; tests replace it).
 	fetch func(context.Context) (link.TURNCredentials, error)
+	// fetched hears the TURN URLs of each credential asked ahead.
+	fetched func(urls []string)
+}
+
+// urls are the TURN URLs of a credential kept ready (nil: none).
+func (p *turnPool) urls() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.ready) == 0 {
+		return nil
+	}
+	return p.ready[0].URLs
 }
 
 func (p *turnPool) ask(ctx context.Context) (link.TURNCredentials, error) {
@@ -93,7 +105,11 @@ func (p *turnPool) warm() {
 			}
 			p.mu.Lock()
 			p.ready = append(p.ready, creds)
+			fetched := p.fetched
 			p.mu.Unlock()
+			if fetched != nil {
+				fetched(creds.URLs)
+			}
 		}
 	}()
 }

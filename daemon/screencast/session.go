@@ -74,6 +74,12 @@ type Config struct {
 	// ICEServers): a TURN credential of its own, since one holds only a few
 	// allocations and each peer takes one per TURN address.
 	ViewerICEServers []webrtc.ICEServer
+	// RelayFrom is the local address this computer reached its relay from
+	// over UDP (the server's relay probe): its UDP TURN socket binds there
+	// only, one relay candidate (relayBindAddress picks another when ICE
+	// does not gather on it: a proxy's TUN). nil (not probed yet): every
+	// address ICE gathers on binds one.
+	RelayFrom net.IP
 	// RelayMaxKbps is the most the relay's TURN carries for one allocation
 	// (0: no cap): while the picture goes through it, the video stays under.
 	RelayMaxKbps int
@@ -87,6 +93,9 @@ type Config struct {
 
 	// net replaces the computer's network (tests: a virtual, lossy one).
 	net transport.Net
+	// waitPermissions has the TURN socket leave its permissions to the relay
+	// (tests: the wait turnpermit.go takes away).
+	waitPermissions bool
 	// dialTURN dials TURN over TCP and TLS (tests: a turns: name that
 	// resolves to a local relay with a test certificate).
 	dialTURN proxy.Dialer
@@ -393,6 +402,16 @@ func (s *Session) setup() error {
 	if err != nil {
 		return err
 	}
+	// One relay candidate, whose permissions never hold ICE (turnpermit.go).
+	if !s.cfg.waitPermissions {
+		netw.password = turnPasswords(s.cfg.ICEServers)
+	}
+	netw.refused = func(code int) { s.trace.event(fmt.Sprintf("relay_refused:%d", code)) }
+	if s.cfg.net != nil {
+		netw.relayFrom = s.cfg.RelayFrom // a test's
+	} else if s.cfg.RelayFrom != nil && !s.cfg.LoopbackOnly {
+		netw.relayFrom = relayBindAddress(s.cfg.RelayFrom)
+	}
 	se.SetNet(netw)
 	if s.cfg.net != nil {
 		// A test's virtual network: its own addresses, no filters.
@@ -400,14 +419,7 @@ func (s *Session) setup() error {
 		se.SetIncludeLoopbackCandidate(true)
 		se.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
 	} else {
-		se.SetInterfaceFilter(func(name string) bool {
-			for _, skip := range []string{"docker", "br-", "veth", "virbr", "vmnet", "vboxnet"} {
-				if strings.HasPrefix(name, skip) {
-					return false
-				}
-			}
-			return true
-		})
+		se.SetInterfaceFilter(func(name string) bool { return !skippedInterface(name) })
 		se.SetIPFilter(func(ip net.IP) bool { return !proxyTUN(ip) })
 		// The LAN over TCP too, for a phone whose VPN takes its UDP (paths.go).
 		if mux := sharedTCPMux(); mux != nil {
@@ -591,6 +603,77 @@ func (s *Session) readRTCP(sender *webrtc.RTPSender) {
 			}
 		}
 	}
+}
+
+// turnPasswords gives the TURN servers' passwords by username.
+func turnPasswords(servers []webrtc.ICEServer) func(string) (string, bool) {
+	passwords := map[string]string{}
+	for _, server := range servers {
+		if password, ok := server.Credential.(string); ok && server.Username != "" {
+			passwords[server.Username] = password
+		}
+	}
+	return func(username string) (string, bool) {
+		password, ok := passwords[username]
+		return password, ok
+	}
+}
+
+// relayBindAddress is the local address the UDP socket to the relay binds
+// to: the one the relay probe left from when ICE gathers on it, else (a
+// proxy's TUN address, which takes what any address sends) a private IPv4
+// address of a gathered interface, else any IPv4 one but a carrier-grade NAT
+// one (a tailnet's). nil: none, every address binds one.
+func relayBindAddress(from net.IP) net.IP {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var private, other net.IP
+	for _, iface := range ifaces {
+		if skippedInterface(iface.Name) || iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := iface.Addrs()
+		for _, a := range addrs {
+			n, ok := a.(*net.IPNet)
+			if !ok || proxyTUN(n.IP) {
+				continue
+			}
+			if from != nil && n.IP.Equal(from) {
+				return from
+			}
+			v4 := n.IP.To4()
+			switch {
+			case v4 == nil || v4.IsLinkLocalUnicast() || cgnat.Contains(v4):
+			case v4.IsPrivate():
+				if private == nil {
+					private = v4
+				}
+			default:
+				if other == nil {
+					other = v4
+				}
+			}
+		}
+	}
+	if private != nil {
+		return private
+	}
+	return other
+}
+
+var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+
+// skippedInterface is an interface ICE does not gather on: containers' and
+// virtual machines' bridges.
+func skippedInterface(name string) bool {
+	for _, skip := range []string{"docker", "br-", "veth", "virbr", "vmnet", "vboxnet"} {
+		if strings.HasPrefix(name, skip) {
+			return true
+		}
+	}
+	return false
 }
 
 // ICEServersFor turns a relay's TURN URLs and credential into the servers both
