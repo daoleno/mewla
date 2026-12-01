@@ -71,6 +71,7 @@ func CallWithTimeoutResult(
 	if timeout <= 0 {
 		return CallResult{}, fmt.Errorf("control request timeout required")
 	}
+	req = WithCallerMarks(req)
 	conn, err := dial(socketPath)
 	if err != nil {
 		if platform.NoListener(err) {
