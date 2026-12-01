@@ -137,6 +137,25 @@ object PhoneUse {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) enterPip(activity, shape[0], shape[1])
     }
 
+    /** How long after the agent lets go [closeIdleFloat] runs. */
+    const val FLOAT_GRACE_MS = PipClose.GRACE_MS
+
+    /** Called whenever an agent gives the phone back, from any thread; returns how to stop. */
+    fun watchRelease(listener: () -> Unit): () -> Unit {
+        PhoneController.releaseListeners.add(listener)
+        return { PhoneController.releaseListeners.remove(listener) }
+    }
+
+    /**
+     * The agent let go: a floating window with nobody on the phone has nothing to show, and a forgotten one keeps the
+     * app "open" for the silent update. Closes it by sending the app to the back, never to the front; nothing happens
+     * when the app is full screen or an agent holds the phone again. Main thread.
+     */
+    fun closeIdleFloat(activity: Activity) {
+        if (!PipClose.due(activity.isInPictureInPictureMode, PhoneController.activeWorker != null)) return
+        activity.moveTaskToBack(true)
+    }
+
     /** The window started or stopped floating: only the agent's screen is shown in it. */
     fun pipChanged(activity: Activity, floating: Boolean) = PipOverlay.sync(activity, floating)
 

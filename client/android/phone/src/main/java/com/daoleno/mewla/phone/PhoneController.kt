@@ -879,6 +879,9 @@ object PhoneController {
         return result
     }
 
+    /** Told when an agent has given the phone back, from a worker thread (the app closes a floating window that has nothing left to show). */
+    val releaseListeners = CopyOnWriteArraySet<() -> Unit>()
+
     /** The agent is done: its display goes, and the App stops showing it, whether or not the helper is up. */
     private fun release(id: String): JSONObject {
         client?.takeIf { !it.isClosed }?.let { runCatching { it.call("display_release") } }
@@ -886,6 +889,7 @@ object PhoneController {
         resetPicture()
         activeWorker = null
         publish()
+        releaseListeners.forEach { runCatching(it) }
         return JSONObject().put("type", "result").put("id", id).put("ok", true)
     }
 

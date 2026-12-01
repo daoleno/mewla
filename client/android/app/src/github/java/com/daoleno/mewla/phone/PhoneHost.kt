@@ -21,11 +21,20 @@ class PhoneHost(private val activity: MainActivity, private val nsh: NshView) {
   private val context = activity.applicationContext
   private val main = Handler(Looper.getMainLooper())
   private val stopWatching: () -> Unit
+  private val stopWatchingRelease: () -> Unit
+  private val closeFloat = Runnable { PhoneUse.closeIdleFloat(activity) }
 
   init {
     PhoneUse.init(context)
     nsh.registerComponent("mewla.phoneLive") { _ -> PhoneLiveComponent(activity) }
     stopWatching = PhoneUse.watch { status -> main.post { nsh.send("phone.status", plain(status)) } }
+    // An agent let go: a floating window that is still there closes itself a moment later.
+    stopWatchingRelease = PhoneUse.watchRelease {
+      main.post {
+        main.removeCallbacks(closeFloat)
+        main.postDelayed(closeFloat, PhoneUse.FLOAT_GRACE_MS)
+      }
+    }
 
     nsh.handle("phone.status") { _, reply -> answer(reply) { plain(PhoneUse.status()) } }
     nsh.handle("phone.setEnabled") { data, reply ->
@@ -79,7 +88,11 @@ class PhoneHost(private val activity: MainActivity, private val nsh: NshView) {
 
   fun onPictureInPictureModeChanged(inPip: Boolean) = PhoneUse.pipChanged(activity, inPip)
 
-  fun onDestroy() = stopWatching()
+  fun onDestroy() {
+    main.removeCallbacks(closeFloat)
+    stopWatchingRelease()
+    stopWatching()
+  }
 
   private fun target(data: Any?): LinkTarget? {
     val m = data as? Map<*, *> ?: return null

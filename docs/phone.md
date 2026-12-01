@@ -93,7 +93,9 @@ use page.
 - Leave Mewla from any page while an agent works, or tap **Float** on the Phone
   use page, and its screen floats in a small window over other apps (Android's
   picture-in-picture), still live and showing only the agent's screen; tap it
-  for Take over and Stop. Coming back returns it to the in-app float.
+  for Take over and Stop. Coming back returns it to the in-app float. When the
+  agent lets go of the phone, the window closes by itself a few seconds later;
+  with Mewla open full screen, nothing moves.
 
 You always come first: while you are driving or after you Stop, agents wait.
 
