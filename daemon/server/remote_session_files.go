@@ -53,7 +53,7 @@ func (s *Server) openRemoteSessionFile(computer, cwd, reference string) (*resolv
 		}
 		return nil, fmt.Errorf("read %s on %s: %w", target, computer, err)
 	}
-	if info.Dir {
+	if info.Dir || !info.Regular {
 		return nil, fmt.Errorf("file reference is not a regular file")
 	}
 	if info.Size > maxSessionFileBinaryBytes {

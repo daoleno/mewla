@@ -24,9 +24,12 @@ const readChunk = 512 << 10
 
 // FileInfo describes a path on another computer.
 type FileInfo struct {
-	Path    string    `json:"path"`
-	Size    int64     `json:"size"`
-	Dir     bool      `json:"dir,omitempty"`
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+	Dir  bool   `json:"dir,omitempty"`
+	// Regular is a plain file, the only kind read hands out: never a pipe,
+	// a socket or a device, whose read could wait forever or never end.
+	Regular bool      `json:"regular,omitempty"`
 	Mode    string    `json:"mode,omitempty"`
 	ModTime time.Time `json:"mod_time"`
 	// Entries lists a directory's names (a trailing "/" marks a directory).
@@ -89,7 +92,7 @@ func (m *Manager) serveStat(_ context.Context, _ Peer, raw json.RawMessage) (any
 	if err != nil {
 		return nil, CodedError("not_found", "%v", err)
 	}
-	out := FileInfo{Path: path, Size: info.Size(), Dir: info.IsDir(), Mode: info.Mode().String(), ModTime: info.ModTime().UTC()}
+	out := FileInfo{Path: path, Size: info.Size(), Dir: info.IsDir(), Regular: info.Mode().IsRegular(), Mode: info.Mode().String(), ModTime: info.ModTime().UTC()}
 	if info.IsDir() {
 		entries, err := os.ReadDir(path)
 		if err != nil {
@@ -118,7 +121,17 @@ func (m *Manager) serveRead(_ context.Context, _ Peer, raw json.RawMessage) (any
 	if err != nil {
 		return nil, err
 	}
-	file, err := os.Open(path)
+	// Only a plain file is read: a pipe, a socket or a device could hold the
+	// call (and the channel's end, and shutdown) forever. Checked before the
+	// open, and again on what was opened, which never waits (openPlain).
+	if info, err := os.Stat(path); err != nil {
+		return nil, CodedError("not_found", "%v", err)
+	} else if info.IsDir() {
+		return nil, CodedError("is_dir", "%s is a folder", path)
+	} else if !info.Mode().IsRegular() {
+		return nil, CodedError("not_a_file", "%s is not a plain file (%s)", path, info.Mode().Type())
+	}
+	file, err := openPlain(path)
 	if err != nil {
 		return nil, CodedError("not_found", "%v", err)
 	}
@@ -127,8 +140,8 @@ func (m *Manager) serveRead(_ context.Context, _ Peer, raw json.RawMessage) (any
 	if err != nil {
 		return nil, err
 	}
-	if info.IsDir() {
-		return nil, CodedError("is_dir", "%s is a folder", path)
+	if !info.Mode().IsRegular() {
+		return nil, CodedError("not_a_file", "%s is not a plain file", path)
 	}
 	limit := in.Limit
 	if limit <= 0 || limit > readChunk {

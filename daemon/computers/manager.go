@@ -351,7 +351,9 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		conn.ws.Close()
 		close(conn.closed)
 		workers.Wait()
-		calls.Wait()
+		// A call that ignores its ended context does not hold the channel's
+		// end: its answer has nowhere to go, and the computer is offline now.
+		waitAtMost(&calls, callDrain)
 		m.mu.Lock()
 		if m.conns[key] == conn {
 			delete(m.conns, key)
@@ -990,4 +992,23 @@ func nameOr(computer string) string {
 		return "<computer>"
 	}
 	return strings.TrimSpace(computer)
+}
+
+// callDrain is how long a channel that ended waits for its calls to finish.
+var callDrain = 5 * time.Second
+
+// waitAtMost waits for wg, or for d, whichever comes first.
+func waitAtMost(wg *sync.WaitGroup, d time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		log.Printf("computers: a call still runs after its channel ended; not waiting for it")
+	}
 }
