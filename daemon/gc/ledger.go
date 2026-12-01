@@ -257,6 +257,20 @@ func SessionOfUnit(stateRoot, unit string) (LedgerSession, bool, error) {
 	return s, found, err
 }
 
+// UnitOfSession is the resource unit the ledger last bound to sessionID
+// that has not ended, "" when it knows none.
+func UnitOfSession(stateRoot, sessionID string) string {
+	unit := ""
+	noteLedger(readLedger(stateRoot, func(db *sql.DB) error {
+		err := db.QueryRow(`SELECT unit FROM session WHERE session_id = ? AND ended_at = '' ORDER BY bound_at DESC LIMIT 1`, sessionID).Scan(&unit)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}))
+	return unit
+}
+
 // SessionEnded reports whether the ledger knows sessionID and every resource
 // unit it had has ended. A Session the ledger never saw has not ended.
 func SessionEnded(stateRoot, sessionID string) (bool, error) {

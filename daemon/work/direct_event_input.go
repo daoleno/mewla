@@ -17,7 +17,11 @@ const (
 type DirectWorkEventInput struct {
 	ResourcePressure json.RawMessage `json:"resource_pressure,omitempty"`
 	// OverdueWaits lists the Works whose wait has run out (brain/wait_end.go).
-	OverdueWaits       json.RawMessage `json:"overdue_waits,omitempty"`
+	OverdueWaits json.RawMessage `json:"overdue_waits,omitempty"`
+	// LeftBehind is what a Session settled as lost left on this computer
+	// (watcher.LeftBehind): its scratch, processes still running, its last
+	// commands on other computers.
+	LeftBehind         json.RawMessage `json:"left_behind,omitempty"`
 	EventID            string          `json:"event_id"`
 	WorkID             string          `json:"work_id"`
 	WorkRevision       uint64          `json:"work_revision"`

@@ -1766,7 +1766,7 @@ var (
 )
 
 func (s *Store) ApplyTurnFact(fact watcher.TurnFact) (watcher.TurnSnapshot, bool, error) {
-	return s.applyTurnFact(fact, false)
+	return s.applyTurnFact(s.withRemoteCommands(fact), false)
 }
 
 // ApplyDelegatedTurnProgress is the identity-gated Control entry point. It

@@ -2337,6 +2337,7 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 					SourceID:    "liveness\x00" + turn.ProcessIdentity + "\x00process-dead",
 					At:          now,
 					Summary:     "Delegated Session is absent after restart; outcome is unknown",
+					DetailsJSON: s.absentLeftBehind(item.AttemptSessionID, turn),
 				})
 			}
 			_, changed, reconcileErr := s.store.ReconcileAbsentWorkAttempt(item.ID, item.AttemptSessionID)

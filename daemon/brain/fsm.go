@@ -322,6 +322,10 @@ func canonicalReviewEvent(database presentationDatabase, workID string, st *life
 			continue
 		}
 		projected.Summary = firstNonEmpty(evidence.Summary, projected.Summary)
+		if lossReview {
+			// What the lost Session left behind (brain/left_behind.go).
+			projected.DetailsJSON = evidence.DetailsJSON
+		}
 		if !evidence.CreatedAt.IsZero() {
 			projected.CreatedAt = evidence.CreatedAt
 		}

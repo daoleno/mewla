@@ -2688,6 +2688,7 @@ func (w *Watcher) applyPollFacts(
 				At:          now,
 				Summary:     "Delegated provider process exited; outcome is unknown",
 				Ended:       ended,
+				DetailsJSON: w.lossDetails(id, turn, false, now),
 			})
 		}
 		// PaneAbsent (no dead status readable): transient absence never
@@ -2779,8 +2780,19 @@ func (w *Watcher) resolveRemovedTurnFacts(
 		SourceID:    "liveness\x00" + turn.ProcessIdentity + "\x00process-dead",
 		At:          now,
 		Summary:     "Delegated Session disappeared; outcome is unknown",
+		DetailsJSON: w.lossDetails(id, turn, true, now),
 	})
 	return err
+}
+
+// lossDetails is what a Session being settled as lost left behind, taken
+// once: only while its turn is not Unknown yet (a dead pane is seen again on
+// every poll, and the reducer acts on the first fact only).
+func (w *Watcher) lossDetails(id string, turn TurnSnapshot, gone bool, now time.Time) string {
+	if turn.Status == TurnUnknown {
+		return ""
+	}
+	return leftBehindDetails(w.leftBehind(id, gone, now))
 }
 
 func providerFactRelevant(provider ProviderActivityObservation) bool {
