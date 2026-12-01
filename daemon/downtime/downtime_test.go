@@ -112,3 +112,28 @@ func journalLines(records ...map[string]any) []byte {
 	}
 	return []byte(strings.Join(lines, "\n") + "\n")
 }
+
+// A daemon that restarts again before telling (a dev reload inside the wait)
+// still has the outage to tell; once told it is gone.
+func TestOutageStaysPendingUntilTold(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Now().Add(-time.Hour).UTC()
+	writeMark(t, dir, Mark{PID: 999999, AliveAt: at, BootID: BootID()})
+	keeper, outage, err := Start(dir, time.Now().UTC(), nil)
+	if err != nil || outage == nil {
+		t.Fatalf("outage=%+v err=%v", outage, err)
+	}
+	keeper.Stop() // the reload: a clean stop before telling
+	keeper, again, err := Start(dir, time.Now().UTC(), nil)
+	if err != nil || again != nil {
+		t.Fatalf("a clean stop is no new outage: %+v %v", again, err)
+	}
+	defer keeper.Stop()
+	pending := Pending(dir)
+	if len(pending) != 1 || !pending[0].From.Equal(at) {
+		t.Fatalf("pending = %+v", pending)
+	}
+	if err := Told(dir, pending[0]); err != nil || len(Pending(dir)) != 0 {
+		t.Fatalf("after telling: %+v %v", Pending(dir), err)
+	}
+}

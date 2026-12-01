@@ -38,6 +38,7 @@ if (params.lastHeardAt) lastHeardAt.set(params.lastHeardAt);
 // Brain is running unless the test says otherwise: its host and chat thread are known.
 brain.set(params.brain ?? { host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1" });
 host.on("app.workers", (list) => workers.set(list as unknown as Worker[]));
+host.on("app.lastHeardAt", (at) => lastHeardAt.set(typeof at === "number" ? at : null));
 host.on("app.connection", (state) => {
   connection.set(state as unknown as ConnectionState);
   told(state as unknown as ConnectionState);

@@ -419,7 +419,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	keepThroughOOM()
 	// The mark of this daemon being alive; the one before it left its own.
-	outageKeeper, outage := startOutageMark(stateDir)
+	outageKeeper, outages := startOutageMark(stateDir)
 	defer outageKeeper.Stop()
 	eventHub := agentevents.NewHub()
 	registerDebugHandler("/debug/agent-events", jsonDebugHandler(func() any { return eventHub.Snapshot() }))
@@ -924,7 +924,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	go updater.Run(ctx)
 	srv.SetPhone(phoneManager)
 	go srv.RunFriendsNotifier(ctx)
-	go reportOutage(ctx, outage, brainService)
+	go reportOutage(ctx, stateDir, outages, brainService)
 	srv.SetComputerName(computers.FriendlyName())
 	hostName, _ := os.Hostname()
 	computerManager, err := computers.NewManager(computers.Options{

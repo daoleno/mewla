@@ -67,6 +67,54 @@ type Keeper struct {
 // Path is where a state directory keeps the mark.
 func Path(stateDir string) string { return filepath.Join(stateDir, "run", "daemon-alive.json") }
 
+// pendingPath keeps outages found but not yet told: a daemon that restarts
+// again before telling (a dev reload in the wait) tells them next time.
+func pendingPath(stateDir string) string {
+	return filepath.Join(stateDir, "run", "daemon-outages-pending.json")
+}
+
+// Pending is the outages found and not yet told, oldest first.
+func Pending(stateDir string) []Outage {
+	raw, err := os.ReadFile(pendingPath(stateDir))
+	if err != nil {
+		return nil
+	}
+	var outages []Outage
+	if json.Unmarshal(raw, &outages) != nil {
+		return nil
+	}
+	return outages
+}
+
+// Told removes an outage from the pending ones once it was told.
+func Told(stateDir string, told Outage) error {
+	var left []Outage
+	for _, outage := range Pending(stateDir) {
+		if !outage.From.Equal(told.From) {
+			left = append(left, outage)
+		}
+	}
+	return writePending(stateDir, left)
+}
+
+func writePending(stateDir string, outages []Outage) error {
+	if len(outages) == 0 {
+		err := os.Remove(pendingPath(stateDir))
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(pendingPath(stateDir)), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(outages)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(pendingPath(stateDir), raw, 0o600)
+}
+
 // Start reads what the previous daemon left, writes this one's mark and
 // renews it every Interval until Stop. The Outage is nil when the previous
 // daemon stopped (or there was none). cause, when set, is asked why an
@@ -88,6 +136,15 @@ func Start(stateDir string, now time.Time, cause func(Mark, Outage) Outage) (*Ke
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err
+	}
+	if outage != nil {
+		pending := Pending(stateDir)
+		if len(pending) > 8 {
+			pending = pending[len(pending)-8:]
+		}
+		if err := writePending(stateDir, append(pending, *outage)); err != nil {
+			return nil, outage, err
+		}
 	}
 	k := &Keeper{path: path, mark: Mark{PID: os.Getpid(), StartedAt: now, AliveAt: now, Unit: OwnUnit(), BootID: BootID()},
 		stop: make(chan struct{}), done: make(chan struct{})}

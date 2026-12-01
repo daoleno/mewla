@@ -34,9 +34,10 @@ func keepThroughOOM() {
 // polls) before telling Brain what resumed and what did not.
 const outageReportDelay = 3 * time.Minute
 
-// startOutageMark starts this daemon's alive mark and returns what the one
-// before it left: an outage when it ended without stopping.
-func startOutageMark(stateDir string) (*downtime.Keeper, *downtime.Outage) {
+// startOutageMark starts this daemon's alive mark and returns the outages to
+// tell Brain: the one the daemon before it left by ending without stopping,
+// and any found earlier but not told yet (a reload inside the wait).
+func startOutageMark(stateDir string) (*downtime.Keeper, []downtime.Outage) {
 	keeper, outage, err := downtime.Start(stateDir, time.Now().UTC(), downtime.JournalCause)
 	if err != nil {
 		log.Printf("WARN alive mark: %v", err)
@@ -44,14 +45,14 @@ func startOutageMark(stateDir string) (*downtime.Keeper, *downtime.Outage) {
 	if outage != nil {
 		log.Printf("%s", outage.Summary(time.Local))
 	}
-	return keeper, outage
+	return keeper, downtime.Pending(stateDir)
 }
 
-// reportOutage tells Brain about an outage worth telling: one a person
+// reportOutage tells Brain about each outage worth telling: one a person
 // noticed (two minutes or more), or one the OS explains. A dev reload's
-// killed daemon back in seconds is not one.
-func reportOutage(ctx context.Context, outage *downtime.Outage, service *brain.Service) {
-	if outage == nil || service == nil || (outage.Down() < 2*time.Minute && outage.Cause == "" && !outage.Rebooted) {
+// killed daemon back in seconds is not one. Each stays pending until told.
+func reportOutage(ctx context.Context, stateDir string, outages []downtime.Outage, service *brain.Service) {
+	if len(outages) == 0 || service == nil {
 		return
 	}
 	select {
@@ -59,7 +60,15 @@ func reportOutage(ctx context.Context, outage *downtime.Outage, service *brain.S
 		return
 	case <-time.After(outageReportDelay):
 	}
-	if err := service.RouteDaemonOutage(*outage, outage.To); err != nil {
-		log.Printf("WARN telling Brain about the outage: %v", err)
+	for _, outage := range outages {
+		if outage.Down() >= 2*time.Minute || outage.Cause != "" || outage.Rebooted {
+			if err := service.RouteDaemonOutage(outage, outage.To); err != nil {
+				log.Printf("WARN telling Brain about the outage: %v", err)
+				continue
+			}
+		}
+		if err := downtime.Told(stateDir, outage); err != nil {
+			log.Printf("WARN outage told, but still marked pending: %v", err)
+		}
 	}
 }
