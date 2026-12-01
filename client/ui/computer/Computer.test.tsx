@@ -347,6 +347,17 @@ describe("two computers work as one only after the person's yes", () => {
     expect(posts(app)).toEqual([]);
   }, 20_000);
 
+  test("a yes that does not reach both says so on the pair's row, never silence", async () => {
+    const options = joined(false);
+    options.network["POST http://studio.test:9877/computers/allow"] = { status: 503, body: "busy" } as never;
+    const app = await open(HARNESS, setup({ server: { daemonPublicKey: deskKey.publicKey }, servers: [studioSigned] }, options));
+    app.onDialog((dialog) => (dialog.title === "Let Desk and Studio work as one?" ? "Yes" : null));
+    await stepUntil(app, () => posts(app).length === 2);
+    await app.press("id:computer-s2-info");
+    await app.waitFor("id:computer-waiting-s1", { timeout: 10_000 });
+    await app.waitUntil(() => app.texts().some((text) => text.startsWith("Your yes didn't reach both")));
+  }, 20_000);
+
   test("a yes tells both computers", async () => {
     const app = await open(HARNESS, setup({ server: { daemonPublicKey: deskKey.publicKey }, servers: [studioSigned] }, joined(false)));
     app.onDialog((dialog) => (dialog.title === "Let Desk and Studio work as one?" ? "Yes" : null));

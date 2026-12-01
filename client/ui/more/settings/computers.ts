@@ -5,6 +5,7 @@ import { computerStatusWord } from "../../../core/settings/computerModel";
 import { invalidateStoredServerTransport } from "../../../core/link/pinnedTransport";
 import { allowPair, computersApartFrom, computersWaitingFor, forgetEverywhere, missedComputersMessage, onComputersJoined, pairKey, reviewComputers, waitingPairs } from "../../../core/settings/computerTeam";
 import { showAlert } from "../../shell/alert";
+import { failureText } from "../../../core/more/daemon";
 import { diagnoseConnectionIssue, type ConnectionIssue } from "../../../core/settings/connectionIssue";
 import { pathMark, pathOfConnection, type PathMark } from "../../../core/settings/connectionPath";
 import { clearCalendarAlerts } from "../../calendar/state";
@@ -115,7 +116,7 @@ async function askWaitingPairs(): Promise<void> {
       const right = servers().find((server) => server.daemonId === pair.daemonIds[1]);
       if (!left || !right) continue;
       rememberAsked(pair.key);
-      if (await askPair(left, right)) await allowPair(left, right).catch(() => {});
+      if (await askPair(left, right)) await sayYes(left, right).catch(() => {});
     }
   } finally {
     asking = false;
@@ -135,6 +136,27 @@ export async function askPair(left: StoredServer, right: StoredServer): Promise<
   if (answer.action === "yes") return true;
   rememberAsked(pairKey(left.daemonId, right.daemonId));
   return false;
+}
+
+/** Why a yes did not reach both computers, by pair key, until the pair works as one or the next yes. */
+const yesFailures = signal<Record<string, string>>({});
+
+/** The person's yes to `left` and `right`; when it cannot reach both, the pair's details say why. */
+export async function sayYes(left: StoredServer, right: StoredServer): Promise<void> {
+  const key = pairKey(left.daemonId, right.daemonId);
+  const { [key]: _old, ...rest } = untracked(yesFailures);
+  yesFailures.set(rest);
+  try {
+    await allowPair(left, right);
+  } catch (error) {
+    yesFailures.set({ ...untracked(yesFailures), [key]: `Your yes didn't reach both: ${failureText(error, "no answer")}` });
+    throw error;
+  }
+}
+
+/** Why the last yes to `server` and `other` did not reach both, if it did not. */
+export function yesFailure(server: StoredServer, other: StoredServer): string | undefined {
+  return yesFailures()[pairKey(server.daemonId, other.daemonId)];
 }
 
 /** The other computers that wait for the person's yes to work with `server`. */

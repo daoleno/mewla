@@ -12,7 +12,7 @@ import {
   type AgentUseStatus,
   type DaemonUpdateStatus,
 } from "../../../core/settings/computer";
-import { allowPair, getComputerRules, setComputerRules } from "../../../core/settings/computerTeam";
+import { getComputerRules, setComputerRules } from "../../../core/settings/computerTeam";
 import { computerProblems, computerProblemsMayChange, computerUpdateProblem, type ComputerAction, type ComputerProblem } from "../../../core/settings/computerModel";
 import { issueCardDetail } from "../../../core/settings/connectionIssue";
 import { effectiveMinComputerVersion } from "../../../core/update/version";
@@ -25,7 +25,9 @@ import { linkPathText } from "../../../core/link/directAddresses";
 import {
   apartNames,
   askPair,
+  sayYes,
   waitingWith,
+  yesFailure,
   checks,
   currentConnectionIssue,
   forgetConnectionIssue,
@@ -298,9 +300,9 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
                 <Row
                   testID={`computer-waiting-${other.id}`}
                   title={`Paired with ${other.name} · waiting for your yes`}
-                  trailing={<PillButton title="Answer" busy={busy() === `yes:${other.id}`} disabled={Boolean(busy())} onPress={() => void askPair(server()!, other).then((yes) => (yes ? act(`yes:${other.id}`, () => allowPair(server()!, other)) : undefined))} />}
+                  trailing={<PillButton title="Answer" busy={busy() === `yes:${other.id}`} disabled={Boolean(busy())} onPress={() => void askPair(server()!, other).then((yes) => (yes ? act(`yes:${other.id}`, () => sayYes(server()!, other)) : undefined))} />}
                 />
-                <If when={notes()[`yes:${other.id}`]}><View class="px-4 pb-3"><Text class="text-sm text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[`yes:${other.id}`]}</Text></View></If>
+                <If when={notes()[`yes:${other.id}`] || yesFailure(server()!, other)}><View class="px-4 pb-3"><Text class="text-sm text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[`yes:${other.id}`] || yesFailure(server()!, other)}</Text></View></If>
               </View>
             ))}
             <If when={notes()["agent-use"]}><View class="px-4 pb-3"><Text class="text-sm text-destructive" android={{ accessibilityLiveRegion: "polite" }}>{notes()["agent-use"]}</Text></View></If>
