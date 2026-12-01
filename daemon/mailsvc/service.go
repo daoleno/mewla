@@ -72,6 +72,10 @@ type Config struct {
 	MaxPendingPerAccount   int64
 	// Retention is how long a message no computer fetched is kept.
 	Retention time.Duration
+	// OperatorAccountID is the Mewla account that owns the service. Mail to
+	// the standing addresses (postmaster@, abuse@) goes to its computers, with
+	// the same limits as any mailbox. Empty: those addresses are refused.
+	OperatorAccountID string
 }
 
 // Service is the mail service.
@@ -80,7 +84,7 @@ type Service struct {
 	verifier *reqsign.Verifier
 
 	mu      sync.Mutex
-	signals map[string]chan struct{} // machine id -> closed on new mail
+	signals map[string]chan struct{} // machine id, or accountSignal(account id), -> closed on new mail
 }
 
 // New checks config and returns the service.
@@ -254,6 +258,9 @@ func (s *Service) handleCreate(w http.ResponseWriter, r *http.Request) {
 			s.internalError(w, "address", err)
 			return
 		}
+		if Reserved(local) {
+			continue
+		}
 		row := mailboxRow{
 			Address:   local + "@" + s.config.Domain,
 			AccountID: c.AccountID,
@@ -336,7 +343,9 @@ func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
 	if wait > maxWait {
 		wait = maxWait
 	}
-	machineID := callerOf(r).MachineID
+	c := callerOf(r)
+	machineID := c.MachineID
+	standing := s.standingFor(c.AccountID)
 	var deadline <-chan time.Time
 	if wait > 0 {
 		timer := time.NewTimer(wait)
@@ -347,7 +356,11 @@ func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
 		// Take the signal before reading, so mail stored between the read and
 		// the wait still wakes this request.
 		signal := s.signal(machineID)
-		rows, err := s.config.Store.pending(r.Context(), machineID, maxBatchMessages, maxBatchBytes)
+		var standingSignal chan struct{}
+		if len(standing) > 0 {
+			standingSignal = s.signal(accountSignal(c.AccountID))
+		}
+		rows, err := s.config.Store.pending(r.Context(), machineID, c.AccountID, standing, maxBatchMessages, maxBatchBytes)
 		if err != nil {
 			s.internalError(w, "read inbox", err)
 			return
@@ -365,6 +378,7 @@ func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
 		}
 		select {
 		case <-signal:
+		case <-standingSignal:
 		case <-deadline:
 			writeJSON(w, http.StatusOK, InboxResponse{Messages: []Message{}})
 			return
@@ -383,7 +397,8 @@ func (s *Service) handleAck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "too_many_ids")
 		return
 	}
-	n, err := s.config.Store.ack(r.Context(), callerOf(r).MachineID, request.IDs)
+	c := callerOf(r)
+	n, err := s.config.Store.ack(r.Context(), c.MachineID, c.AccountID, s.standingFor(c.AccountID), request.IDs)
 	if err != nil {
 		s.internalError(w, "ack", err)
 		return
@@ -402,6 +417,19 @@ func (s *Service) signal(machineID string) chan struct{} {
 	}
 	return ch
 }
+
+// standingFor lists the standing addresses whose mail accountID may fetch: all
+// of them for the operator's account, none for any other.
+func (s *Service) standingFor(accountID string) []string {
+	if accountID == "" || accountID != s.config.OperatorAccountID {
+		return nil
+	}
+	return standingAddresses(s.config.Domain)
+}
+
+// accountSignal names the signal for mail waiting for any computer of an
+// account (the standing addresses). Machine ids are hex, so it cannot collide.
+func accountSignal(accountID string) string { return "account:" + accountID }
 
 func (s *Service) wake(machineID string) {
 	s.mu.Lock()
@@ -429,12 +457,22 @@ type Recipient struct {
 }
 
 // Accept decides whether mail for address is taken: the address must be on
-// the mail domain and name an active mailbox with room today. A plus part
-// ("name+tag@") goes to the mailbox "name@".
+// the mail domain and name an active mailbox with room today, or be a standing
+// address while an operator account is set. A plus part ("name+tag@") goes to
+// the mailbox "name@".
 func (s *Service) Accept(ctx context.Context, address string) (Recipient, error) {
 	address = canonicalAddress(address, s.config.Domain)
 	if address == "" {
 		return Recipient{}, &Refusal{Reason: "no such mailbox here"}
+	}
+	if StandingAddress(address, s.config.Domain) {
+		if s.config.OperatorAccountID == "" {
+			return Recipient{}, &Refusal{Reason: "no such mailbox"}
+		}
+		if refusal := s.roomFor(ctx, address, s.config.OperatorAccountID); refusal != nil {
+			return Recipient{}, refusal
+		}
+		return Recipient{Address: address, AccountID: s.config.OperatorAccountID}, nil
 	}
 	row, err := s.config.Store.mailbox(ctx, address)
 	if errors.Is(err, errNotFound) {
@@ -443,25 +481,33 @@ func (s *Service) Accept(ctx context.Context, address string) (Recipient, error)
 	if err != nil {
 		return Recipient{}, &Refusal{Temporary: true, Reason: "try again later"}
 	}
-	now := s.now()
-	if !row.activeAt(now.UnixMilli()) {
+	if !row.activeAt(s.now().UnixMilli()) {
 		return Recipient{}, &Refusal{Reason: "mailbox is closed"}
 	}
-	count, err := s.config.Store.dailyCount(ctx, address, dayOf(now))
-	if err != nil {
-		return Recipient{}, &Refusal{Temporary: true, Reason: "try again later"}
-	}
-	if count >= s.config.MaxPerMailboxDay {
-		return Recipient{}, &Refusal{Temporary: true, Reason: "mailbox has had enough mail today"}
-	}
-	pending, err := s.config.Store.pendingBytesForAccount(ctx, row.AccountID)
-	if err != nil {
-		return Recipient{}, &Refusal{Temporary: true, Reason: "try again later"}
-	}
-	if pending >= s.config.MaxPendingPerAccount {
-		return Recipient{}, &Refusal{Temporary: true, Reason: "mailbox is full"}
+	if refusal := s.roomFor(ctx, address, row.AccountID); refusal != nil {
+		return Recipient{}, refusal
 	}
 	return Recipient{Address: address, AccountID: row.AccountID, MachineID: row.MachineID}, nil
+}
+
+// roomFor checks the limits every address shares: mail today for the address
+// and unfetched bytes for the account.
+func (s *Service) roomFor(ctx context.Context, address, accountID string) *Refusal {
+	count, err := s.config.Store.dailyCount(ctx, address, dayOf(s.now()))
+	if err != nil {
+		return &Refusal{Temporary: true, Reason: "try again later"}
+	}
+	if count >= s.config.MaxPerMailboxDay {
+		return &Refusal{Temporary: true, Reason: "mailbox has had enough mail today"}
+	}
+	pending, err := s.config.Store.pendingBytesForAccount(ctx, accountID)
+	if err != nil {
+		return &Refusal{Temporary: true, Reason: "try again later"}
+	}
+	if pending >= s.config.MaxPendingPerAccount {
+		return &Refusal{Temporary: true, Reason: "mailbox is full"}
+	}
+	return nil
 }
 
 // Deliver stores raw once for every recipient and wakes their computers. It
@@ -494,7 +540,11 @@ func (s *Service) Deliver(ctx context.Context, mailFrom string, recipients []Rec
 		return err
 	}
 	for _, row := range rows {
-		s.wake(row.MachineID)
+		if row.MachineID == "" {
+			s.wake(accountSignal(row.AccountID))
+		} else {
+			s.wake(row.MachineID)
+		}
 	}
 	return nil
 }

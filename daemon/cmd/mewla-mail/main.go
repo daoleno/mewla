@@ -51,6 +51,7 @@ func run(args []string) error {
 		checkURL      string
 		maxMessage    int64
 		retention     time.Duration
+		operator      string
 	)
 	flags := flag.NewFlagSet("mewla-mail", flag.ContinueOnError)
 	flags.StringVar(&domain, "domain", "", "mail domain; addresses are <local>@<domain>")
@@ -66,6 +67,7 @@ func run(args []string) error {
 	flags.StringVar(&checkURL, "check", "", "check a health URL and exit")
 	flags.Int64Var(&maxMessage, "max-message-bytes", mailsvc.DefaultMaxMessageBytes, "largest message accepted")
 	flags.DurationVar(&retention, "retention", mailsvc.DefaultRetention, "how long a message no computer fetched is kept")
+	flags.StringVar(&operator, "operator-account", "", "Mewla account id of the service's operator: mail to postmaster@ and abuse@ goes to its computers (refused when empty)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -100,6 +102,8 @@ func run(args []string) error {
 		GrantKeys:       keys,
 		MaxMessageBytes: maxMessage,
 		Retention:       retention,
+
+		OperatorAccountID: strings.TrimSpace(operator),
 	})
 	if err != nil {
 		return err
@@ -176,7 +180,7 @@ func run(args []string) error {
 	servers = append(servers, smtpServer)
 	go func() { errorsCh <- smtpServer.Serve(mailsvc.LimitListener(smtpListener, 200, 10)) }()
 
-	log.Printf("mewla-mail ready: domain=%s smtp=%s (%s) api=%s tls=%s grant_keys=%d", domain, smtpListener.Addr(), smtpHostname, plainListener.Addr(), tlsAddress, len(keys))
+	log.Printf("mewla-mail ready: domain=%s smtp=%s (%s) api=%s tls=%s grant_keys=%d operator=%t", domain, smtpListener.Addr(), smtpHostname, plainListener.Addr(), tlsAddress, len(keys), strings.TrimSpace(operator) != "")
 	select {
 	case <-ctx.Done():
 	case err := <-errorsCh:

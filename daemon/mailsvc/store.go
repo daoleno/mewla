@@ -223,12 +223,28 @@ func (s *Store) pendingBytesForAccount(ctx context.Context, accountID string) (i
 	return n.Int64, err
 }
 
+// mineClause selects the messages a computer may fetch or acknowledge: its
+// own, and, for the operator's account, the standing addresses' mail nobody
+// routed to one computer. It returns the SQL and its arguments.
+func mineClause(machineID, accountID string, standing []string) (string, []any) {
+	if len(standing) == 0 || accountID == "" {
+		return `machine_id = ?`, []any{machineID}
+	}
+	args := []any{machineID, accountID}
+	for _, address := range standing {
+		args = append(args, address)
+	}
+	return `(machine_id = ? OR (machine_id = '' AND account_id = ? AND address IN (` +
+		strings.TrimSuffix(strings.Repeat("?,", len(standing)), ",") + `)))`, args
+}
+
 // pending returns a computer's waiting messages, oldest first, up to limit
 // messages and about maxBytes (always at least one message when any wait).
-func (s *Store) pending(ctx context.Context, machineID string, limit int, maxBytes int64) ([]messageRow, error) {
+func (s *Store) pending(ctx context.Context, machineID, accountID string, standing []string, limit int, maxBytes int64) ([]messageRow, error) {
+	clause, args := mineClause(machineID, accountID, standing)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, address, account_id, machine_id, received_ms, mail_from, size, raw FROM messages WHERE machine_id = ? ORDER BY received_ms, id LIMIT ?`,
-		machineID, limit)
+		`SELECT id, address, account_id, machine_id, received_ms, mail_from, size, raw FROM messages WHERE `+clause+` ORDER BY received_ms, id LIMIT ?`,
+		append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -249,18 +265,18 @@ func (s *Store) pending(ctx context.Context, machineID string, limit int, maxByt
 	return out, rows.Err()
 }
 
-// ack deletes fetched messages of one computer.
-func (s *Store) ack(ctx context.Context, machineID string, ids []string) (int, error) {
+// ack deletes fetched messages of one computer (and, for the operator's
+// account, of the standing addresses).
+func (s *Store) ack(ctx context.Context, machineID, accountID string, standing []string, ids []string) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	args := make([]any, 0, len(ids)+1)
-	args = append(args, machineID)
+	clause, args := mineClause(machineID, accountID, standing)
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	result, err := s.db.ExecContext(ctx, `DELETE FROM messages WHERE machine_id = ? AND id IN (`+placeholders+`)`, args...)
+	result, err := s.db.ExecContext(ctx,
+		`DELETE FROM messages WHERE `+clause+` AND id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)`, args...)
 	if err != nil {
 		return 0, err
 	}

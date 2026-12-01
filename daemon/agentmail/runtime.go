@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/mailsvc"
 )
 
 // ThirdPartyNotice goes with every message shown to an agent.
@@ -602,6 +604,7 @@ func (r *Runtime) fetchOnce(ctx context.Context, wait time.Duration) error {
 	kept := make([]string, 0, len(fetched))
 	var fresh []Summary
 	for _, f := range fetched {
+		r.adoptStanding(ctx, f)
 		parsed := Parse(f.Raw)
 		isNew, err := r.store.putMessage(ctx, f, parsed)
 		if err != nil {
@@ -624,6 +627,31 @@ func (r *Runtime) fetchOnce(ctx context.Context, wait time.Duration) error {
 		}
 	}
 	return client.Ack(context.WithoutCancel(ctx), kept)
+}
+
+// standingExpiry is how far ahead a standing address's local mailbox closes;
+// the service never closes the address itself.
+const standingExpiry = 10 * 365 * 24 * time.Hour
+
+// adoptStanding gives a standing address (postmaster@, abuse@) a mailbox of
+// its own on this computer when its mail arrives, so the mail shows in Agent
+// Mail like any other and the fetch loop keeps running. Only the operator's
+// account is ever handed such mail.
+func (r *Runtime) adoptStanding(ctx context.Context, f Fetched) {
+	if !mailsvc.StandingLocal(f.Address) {
+		return
+	}
+	if m, err := r.store.mailbox(ctx, f.Address); err == nil && m.ReleasedMS == 0 && m.ExpiresMS > r.nowMS() {
+		return
+	}
+	now := r.Now()
+	err := r.store.putMailbox(ctx, Mailbox{
+		Address: f.Address, Purpose: "Mail to the Mewla operator", CreatedMS: now.UnixMilli(),
+		ExpiresMS: now.Add(standingExpiry).UnixMilli(),
+	})
+	if err != nil {
+		r.Logf("mail: open %s: %v", f.Address, err)
+	}
 }
 
 func normalizeAddress(address string) string {

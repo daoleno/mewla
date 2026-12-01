@@ -44,13 +44,22 @@ type rig struct {
 
 func newRig(t *testing.T, options ...func(*agentmail.Runtime)) *rig {
 	t.Helper()
+	return newRigWith(t, nil, options...)
+}
+
+func newRigWith(t *testing.T, configure func(*mailsvc.Config), options ...func(*agentmail.Runtime)) *rig {
+	t.Helper()
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
 	store, err := mailsvc.OpenStore(filepath.Join(t.TempDir(), "svc.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	service, err := mailsvc.New(mailsvc.Config{Store: store, Domain: "mail.test", GrantKeys: []ed25519.PublicKey{public}, Logf: t.Logf})
+	config := mailsvc.Config{Store: store, Domain: "mail.test", GrantKeys: []ed25519.PublicKey{public}, Logf: t.Logf}
+	if configure != nil {
+		configure(&config)
+	}
+	service, err := mailsvc.New(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,5 +302,36 @@ func TestCodesPreferTheLineThatNamesThem(t *testing.T) {
 		if strings.Join(got, ",") != strings.Join(c.want, ",") {
 			t.Errorf("%q / %q: codes %v, want %v", c.subject, c.text, got, c.want)
 		}
+	}
+}
+
+// The operator's computer shows mail to postmaster@ in Agent Mail like any
+// other mailbox, and it keeps fetching once that mail has arrived.
+func TestStandingAddressShowsAsAMailbox(t *testing.T) {
+	r := newRigWith(t, func(c *mailsvc.Config) { c.OperatorAccountID = "acct-1" })
+	ctx := context.Background()
+	// A first mailbox starts the fetch loop, as on any computer that uses Mail.
+	if _, err := r.runtime.Create(ctx, "anything", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := smtp.SendMail(r.smtpAddr, nil, "owner@site.test", []string{"Postmaster@mail.test"}, []byte(signupMail)); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		boxes, _ := r.runtime.Mailboxes(ctx, false)
+		for _, box := range boxes {
+			if box.Address == "postmaster@mail.test" && box.Messages == 1 && box.Unread == 1 {
+				messages, err := r.runtime.Messages(ctx, box.Address, 10)
+				if err != nil || len(messages) != 1 || messages[0].Subject != "Your sign-in code" {
+					t.Fatalf("messages = %+v, %v", messages, err)
+				}
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("postmaster@ never showed as a mailbox with its mail: %+v", boxes)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

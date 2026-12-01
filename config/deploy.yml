@@ -147,6 +147,8 @@ accessories:
   # TLS-ALPN-01 challenges). Its own process, database and volume: it never
   # calls the account service. It trusts the account service's route grants
   # (grant.pub) for whose mailbox a request is. It never sends mail.
+  # postmaster@ and abuse@ go to the operator's Mewla account
+  # (-operator-account: the GitHub daoleno account, which owns this service).
   # Its own version (MEWLA_MAIL_VERSION, else MEWLA_LINK_VERSION); upgrade
   # with stop / remove_container / boot like the relay.
   mail:
@@ -161,6 +163,7 @@ accessories:
       -addr=:8080
       -tls-addr=:8443
       -proxy-protocol
+      -operator-account=eecd93a7bd784317646512f761ca6a3a
     volumes:
       # Mailboxes and messages no computer fetched yet (24 h at most).
       - mewla-link-mail:/var/lib/mewla-mail

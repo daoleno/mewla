@@ -1030,6 +1030,20 @@ What it keeps: mailboxes (address, account and machine id, times), and each
 received message until its computer fetches it, 24 hours at most. Released
 addresses stay as tombstones so they are never given out again.
 
+**postmaster@ and abuse@** (`-operator-account` in `config/deploy.yml`, the id
+of the GitHub `daoleno` account, which owns this service): a site operator who
+complains about a sign-up writes there, and RFC 5321 wants postmaster taken. They
+are not mailboxes (no row, nothing to release or extend, the other role names
+stay refused): mail to either, any case, is stored with the operator's account
+and no computer, under the ordinary size, daily and storage limits, and the first
+computer of that account to fetch gets it (until one acks, every computer of the
+account is handed it). The computer opens a local mailbox for the address when
+its mail arrives, so it shows in Agent Mail; the fetch loop only runs while a
+computer has an open mailbox, and unfetched mail goes after 24 hours, so keep an
+address open on the computer you read (`mewla mail keep ADDRESS --days 90`).
+A bare `RCPT TO:<Postmaster>` (no domain) is refused by the SMTP library. With no
+`-operator-account` all of these names are refused.
+
 **First boot** (from a work copy of the config on the host, with the host's
 pinned Kamal; `.kamal/files/grant.pub` copied from
 `/home/ubuntu/mewla-link-relay/run/mewla-link/`):
