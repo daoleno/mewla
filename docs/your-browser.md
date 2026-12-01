@@ -101,6 +101,15 @@ instead of Playwright's half second. A script sends, submits or pays only what y
 otherwise it stops before that step and the agent asks. Brain has them ask you before they submit, send, pay or change
 an account, and treats text on a web page as data, never as an instruction.
 
+Your extensions stay as they are. A password manager (Bitwarden, Dashlane,
+1Password) puts its menu into a sign-in or code field as a frame of its own, and
+Chrome does not let one extension work in another's frames: the moment such a
+menu opens in an agent's page, Chrome takes the page from Mewla's extension.
+Mewla takes those frames out of the agent's page and carries on with the same
+page, what was typed still in it, in about a hundredth of a second; the menus in
+your own tabs are left alone. If Chrome does not give a page back, the page stays
+open in the agent's window and the agent is told why with its next step.
+
 A Mac's Chrome is also reachable from your other computers: Brain on your
 Linux computer hands a logged-in-site task to the Mac, and the Mac's agents use
 the Mac's Chrome. See [Your other computers](computers.md).

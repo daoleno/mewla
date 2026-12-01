@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Inline menu stand-in",
+  "version": "1.0",
+  "description": "Does what a password manager's inline menu does to a page (Bitwarden 2026.11), for Mewla's tests.",
+  "content_scripts": [{"matches": ["<all_urls>"], "js": ["content.js"], "all_frames": true, "run_at": "document_idle"}],
+  "web_accessible_resources": [{"resources": ["menu.html", "bar.html"], "matches": ["<all_urls>"]}]
+}

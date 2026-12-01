@@ -116,6 +116,36 @@ func (b *Bridge) SetInputProblem(hear func(id, problem string)) {
 	b.mu.Unlock()
 }
 
+// maxNotes bounds what a Worker that makes no browser call piles up.
+const maxNotes = 5
+
+func (b *Bridge) addNote(worker, text string) {
+	if worker == "" || strings.TrimSpace(text) == "" {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.notes == nil {
+		b.notes = map[string][]string{}
+	}
+	list := append(b.notes[worker], text)
+	if len(list) > maxNotes {
+		list = list[len(list)-maxNotes:]
+	}
+	b.notes[worker] = list
+}
+
+// TakeNotes returns, once, what the extension said a Worker should hear about
+// its pages since its last browser call: that Chrome took a page from the
+// browser tools and did not give it back, and why.
+func (b *Bridge) TakeNotes(worker string) []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	list := b.notes[worker]
+	delete(b.notes, worker)
+	return list
+}
+
 // openWindow is an agent's window the extension has open.
 type openWindow struct {
 	ID       string `json:"id"`
@@ -219,6 +249,9 @@ type Bridge struct {
 	// inputProblem hears why the person's input from Screen cannot reach a
 	// window's page (SetInputProblem).
 	inputProblem func(id, problem string)
+	// notes are what the extension said each Worker should hear about its
+	// pages, until its next browser call takes them (TakeNotes).
+	notes map[string][]string
 	// replies wait for the extension's answers to reflows, by request.
 	replies map[string]chan hostMessage
 	// open are the agent browser's windows, by connection id, with the Worker.
@@ -462,6 +495,8 @@ func (b *Bridge) serveHost(conn net.Conn, r *bufio.Reader, agent bool) {
 			if hear != nil {
 				hear(m.ID, m.Message)
 			}
+		case "note":
+			b.addNote(m.Worker, m.Message)
 		case "connected", "error", "closed":
 			if m.Type != "connected" {
 				b.release(m.ID)

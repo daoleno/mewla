@@ -5,7 +5,8 @@
  * The daemon asks over Chrome's native messaging (only this extension's ID is
  * allowed by the host manifest, so there is no key to copy or leak):
  *   {type: "connect", id, relayUrl, client, label?, bounds?: {left, top, width, height}}
- * and gets back {type: "connected" | "closed" | "error", id, ...}.
+ * and gets back {type: "connected" | "closed" | "error", id, ...}; {type: "note", id, worker, message}
+ * is something the Worker should hear about its pages.
  * Each connection gets a new, unfocused window, placed on its bounds (the
  * agent's monitor on the agent screen; minimized when there are none), and a
  * window its pages open goes to the same place; the person's own windows and
@@ -355,6 +356,8 @@ class AgentWindow {
       throw new Error('The daemon asked to disconnect');
     }
     this.connection.onclose = () => void this.close('The agent finished');
+    // What the agent should hear about its pages (Chrome took one and did not give it back), with its next call.
+    this.connection.onnote = text => tell({ type: 'note', id: this.id, worker: this.worker, message: text });
     this.connection.attachTab(tab);
     this.connection.didInitialize();
   }

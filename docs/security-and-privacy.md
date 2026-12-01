@@ -145,7 +145,10 @@ Worker (the extension's *tab groups* permission is for that), which the
 extension creates for it and closes when the agent is done; any number of
 agents can work this way at once; the extension
 attaches only to tabs in that window and never reads, moves or focuses your
-own. The switch turns it off for new agents at once.
+own. Its small script in pages does nothing unless the extension asks, and it
+asks only in an agent's tab that Chrome took from it: the script then takes
+other extensions' frames (a password manager's menu) out of that page. The
+switch turns it off for new agents at once.
 
 The extension has no key to copy or leak. Chrome starts Mewla's helper
 (`com.mewla.browser`, registered in your Chrome profile's own

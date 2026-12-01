@@ -4,7 +4,8 @@
  *
  * Derived from the Playwright Extension's relayConnection.ts, in plain
  * JavaScript. Changed: tabs the relay creates go to the agent's own window,
- * and an agent may remove cookies and site data only of sites it works on.
+ * an agent may remove cookies and site data only of sites it works on, and a
+ * page Chrome takes from the debugger while it is still open stays the agent's.
  */
 
 import { SiteDataGuard } from './sitedata.js';
@@ -32,9 +33,47 @@ const CHROME_EVENT_METHODS = [
   'chrome.tabs.onCreated',
   'chrome.tabs.onRemoved',
 ];
-const REATTACH_DELAY_MS = 150;
-const REATTACH_VERIFY_MS = 2500;
-const REATTACH_COOLDOWN_MS = 3000;
+
+// Chrome takes a tab's debugger from this extension the moment a frame of
+// another extension starts loading in it (an extension may not debug another's
+// pages), and refuses it back while one is there. A password manager's inline
+// menu is such a frame, put into a sign-in when a field gets the focus
+// (Bitwarden, 1Password); so is its "save this login?" bar. Chrome reports it
+// as target_closed, as it does a closed tab. When the tab is still open, the
+// page stays the agent's (heal): the frames are taken out (frames.js), the
+// debugger attached again, and what Playwright had turned on in the tab put
+// back, while its commands wait; the same Playwright page goes on with its
+// state. A heal that cannot get the page back says so to the agent, and the
+// window stays.
+const HEAL_MS = 8000;
+const HEAL_RETRY_MS = 100;
+// A page a heal gave up on is tried every second for a minute, then every five, while the agent is connected.
+const WATCH_EVERY_MS = 1000;
+const WATCH_LATER_MS = 5000;
+const WATCH_SOON_MS = 60_000;
+const CHILD_DETACH_MS = 50;
+const FOREIGN_FRAME = /chrome-extension:\/\/ URL of different extension/;
+// A command that failed because Chrome took the tab while it ran.
+const TAKEN = /Detached while handling command|Debugger is not attached|chrome-extension:\/\/ URL of different extension/;
+// What Playwright turns on in a tab that a new debugger session no longer has
+// (besides every Domain.enable): put back after a heal, in the order sent.
+const SESSION_STATE = new Set([
+  'Page.setLifecycleEventsEnabled', 'Page.setInterceptFileChooserDialog', 'Page.setBypassCSP', 'Page.setDownloadBehavior',
+  'Target.setAutoAttach', 'Security.setIgnoreCertificateErrors', 'Log.startViolationsReport',
+  'Network.setExtraHTTPHeaders', 'Network.setUserAgentOverride', 'Network.setCacheDisabled', 'Network.setBypassServiceWorker',
+  'Network.setBlockedURLs', 'Network.emulateNetworkConditions', 'Network.emulateNetworkConditionsByRule', 'Network.overrideNetworkState',
+]);
+const CLEARS = {
+  'Emulation.clearDeviceMetricsOverride': 'Emulation.setDeviceMetricsOverride',
+  'Emulation.clearGeolocationOverride': 'Emulation.setGeolocationOverride',
+  'Emulation.clearIdleOverride': 'Emulation.setIdleOverride',
+};
+// The last heals, for a look from DevTools or a test (self.mewlaHeals).
+export const heals = [];
+globalThis.mewlaHeals = heals;
+const HEALS_KEPT = 20;
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export class RelayConnection {
   /** @param {WebSocket} ws @param {{windowId: number}} home the agent's window: tabs the server opens go there */
@@ -45,13 +84,18 @@ export class RelayConnection {
     this._hasEverAttached = false;
     this._eventListeners = [];
     this._closed = false;
-    this._pendingReattach = new Set();
-    this._recentReattach = new Set();
+    // Per attached tab: the session state to put back after a heal, and its child sessions.
+    this._sessions = new Map();
+    // Tabs being healed (tabId → {promise, again, started}), each tab's last heal, and open tabs a heal gave up
+    // on, watched to be offered again.
+    this._healing = new Map();
+    this._lastHeal = new Map();
+    this._watching = new Set();
     // The sites this agent works on: only their cookies and data may it remove.
     this.siteData = new SiteDataGuard();
     this.onclose = undefined;
-    this.ontabattached = undefined;
-    this.ontabdetached = undefined;
+    // onnote(text) tells the agent something about its pages with the answer to its next browser call.
+    this.onnote = undefined;
     this._installEventForwarders();
     this._ws.onmessage = event => this._onMessage(event);
     this._ws.onclose = () => this._onClose();
@@ -84,13 +128,14 @@ export class RelayConnection {
   _notifyTabAttached(tabId) {
     this.attachedTabs.add(tabId);
     this._hasEverAttached = true;
-    this._pendingReattach.delete(tabId);
-    this.ontabattached?.(tabId);
+    this._watching.delete(tabId);
+    this._sessions.set(tabId, { state: new Map(), children: new Map(), scripts: new Map() });
   }
 
   _notifyTabDetached(tabId) {
     this.attachedTabs.delete(tabId);
-    this.ontabdetached?.(tabId);
+    this._sessions.delete(tabId);
+    this._lastHeal.delete(tabId);
   }
 
   _installEventForwarders() {
@@ -106,8 +151,7 @@ export class RelayConnection {
     if (this._closed)
       return;
     this._closed = true;
-    this._pendingReattach.clear();
-    this._recentReattach.clear();
+    this._watching.clear();
     for (const l of this._eventListeners)
       l.remove();
     this._eventListeners = [];
@@ -119,7 +163,7 @@ export class RelayConnection {
   }
 
   _checkLastTabDetached() {
-    if (this._hasEverAttached && this.attachedTabs.size === 0 && this._pendingReattach.size === 0)
+    if (this._hasEverAttached && this.attachedTabs.size === 0 && this._healing.size === 0 && this._watching.size === 0)
       this.close('All controlled tabs detached');
   }
 
@@ -127,60 +171,225 @@ export class RelayConnection {
     const tabId = tabIdForEventArgs(fullMethod, args);
     if (tabId === undefined || !this.attachedTabs.has(tabId))
       return;
-    if (fullMethod === 'chrome.debugger.onEvent' && args[1] === 'Page.frameNavigated' && !args[2]?.frame?.parentId)
-      this.siteData.workedOn(args[2]?.frame?.url);
-    this._sendMessage({ method: fullMethod, params: args });
     if (fullMethod === 'chrome.debugger.onDetach') {
-      this._notifyTabDetached(tabId);
-      if (args[1] === 'target_closed' && this._maybeScheduleReattach(tabId))
+      // Chrome took the tab (or it closed): it is healed or let go, and Playwright hears only the outcome.
+      if (args[1] === 'target_closed') {
+        void this._heal(tabId);
         return;
+      }
+      this._sendMessage({ method: fullMethod, params: args });
+      this._notifyTabDetached(tabId);
       this._checkLastTabDetached();
+      return;
+    }
+    if (fullMethod === 'chrome.debugger.onEvent') {
+      const [source, method, params] = args;
+      if (method === 'Page.frameNavigated' && !params?.frame?.parentId)
+        this.siteData.workedOn(params?.frame?.url);
+      const children = this._sessions.get(tabId)?.children;
+      if (method === 'Target.attachedToTarget' && params?.sessionId)
+        children?.set(params.sessionId, { targetId: params.targetInfo?.targetId, type: params.targetInfo?.type, parent: source.sessionId });
+      else if (method === 'Target.detachedFromTarget' && params?.sessionId) {
+        const child = children?.get(params.sessionId);
+        children?.delete(params.sessionId);
+        // Chrome says an out-of-process frame's session is gone just before it takes the whole tab for a frame of
+        // another extension. Playwright hears it a moment later, and not at all if the tab is being given back
+        // (the frame is attached again; see _forgetSession).
+        if (child?.type === 'iframe') {
+          const at = Date.now();
+          setTimeout(() => {
+            if (this._healing.has(tabId) || (this._lastHeal.get(tabId)?.started ?? 0) >= at)
+              return;
+            this._sendMessage({ method: fullMethod, params: args });
+          }, CHILD_DETACH_MS);
+          return;
+        }
+      }
+    }
+    this._sendMessage({ method: fullMethod, params: args });
+  }
+
+  /** Gets the page back after Chrome took its debugger; resolves to whether it did. One heal per tab at a time. */
+  _heal(tabId) {
+    const running = this._healing.get(tabId);
+    if (running) {
+      // Chrome took it again while it was being given back: the heal starts over.
+      running.again = true;
+      return running.promise;
+    }
+    const job = { again: false, started: Date.now() };
+    job.promise = this._healRun(tabId, job).catch(error => {
+      debugLog('heal', error);
+      return this._letGo(tabId, String(error?.message || error), '');
+    }).finally(() => {
+      this._healing.delete(tabId);
+      this._checkLastTabDetached();
+    });
+    this._healing.set(tabId, job);
+    this._lastHeal.set(tabId, job);
+    return job.promise;
+  }
+
+  async _healRun(tabId, job) {
+    const started = Date.now();
+    const record = { at: new Date(started).toISOString(), tabId, url: '', frames: 0, tries: 0, ms: 0, outcome: 'healing' };
+    heals.push(record);
+    heals.splice(0, heals.length - HEALS_KEPT);
+    const done = (outcome, why) => {
+      Object.assign(record, { outcome, ms: Date.now() - started }, why ? { why } : {});
+      debugLog('heal', JSON.stringify(record));
+    };
+    const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+    if (!tab) {
+      done('closed');
+      return this._letGo(tabId);
+    }
+    record.url = tab.url ?? '';
+    // What the old session had is gone: Playwright drops its child sessions and execution contexts now, and makes
+    // them again from what the new session reports.
+    this._forgetSession(tabId);
+    let why = 'Chrome took the page from the browser tools';
+    let restored = false;
+    let otherPage = false;
+    while (!this._closed && Date.now() - started < HEAL_MS) {
+      // Taken again after a restore began: what that restore made is gone too.
+      if (restored)
+        this._forgetSession(tabId);
+      record.tries++;
+      job.again = false;
+      record.frames += await dropForeignFrames(tabId);
+      try {
+        await chrome.debugger.attach({ tabId }, '1.3');
+      } catch (error) {
+        why = String(error?.message || error);
+        if (!FOREIGN_FRAME.test(why))
+          break;
+        // The page itself is another extension's (the tab went to one): no frame to take out. Chrome hides the
+        // address of such a page from this extension (it has no "tabs" permission), and shows it of a web page.
+        const now = await chrome.tabs.get(tabId).catch(() => undefined);
+        if (now && (isOtherExtensionPage(now.pendingUrl || now.url) || !(now.pendingUrl || now.url))) {
+          record.url = now.pendingUrl || now.url || '';
+          otherPage = true;
+          break;
+        }
+        await sleep(HEAL_RETRY_MS);
+        continue;
+      }
+      restored = true;
+      try {
+        await this._restore(tabId);
+      } catch (error) {
+        why = String(error?.message || error);
+        continue;
+      }
+      if (job.again)
+        continue;
+      done('healed');
+      return true;
+    }
+    done(this._closed ? 'relay closed' : 'lost', why);
+    return this._letGo(tabId, why, record.url, otherPage);
+  }
+
+  // Tells Playwright the session's execution contexts and child workers are gone, and forgets the children. An
+  // out-of-process frame is not said to be gone: Playwright would take the frame out of the page after a round trip
+  // that waits for the heal, by then attached again; the frame attached again is a frame swap to Playwright.
+  _forgetSession(tabId) {
+    const session = this._sessions.get(tabId);
+    if (!session)
+      return;
+    const children = [...session.children].reverse();
+    session.children.clear();
+    for (const [sessionId, child] of children) {
+      if (child.type !== 'iframe')
+        this._sendMessage({ method: 'chrome.debugger.onEvent', params: [{ tabId, sessionId: child.parent }, 'Target.detachedFromTarget', { sessionId, targetId: child.targetId }] });
+    }
+    this._sendMessage({ method: 'chrome.debugger.onEvent', params: [{ tabId }, 'Runtime.executionContextsCleared', {}] });
+  }
+
+  // Puts back on a new debugger session what Playwright had turned on in the tab, and the focus emulation this
+  // extension turns on. It throws only when Chrome takes the tab again.
+  async _restore(tabId) {
+    const target = { tabId };
+    const session = this._sessions.get(tabId);
+    const commands = [{ method: 'Emulation.setFocusEmulationEnabled', params: { enabled: true } }, ...(session?.state.values() ?? [])];
+    for (const command of commands) {
+      let result;
+      try {
+        result = await chrome.debugger.sendCommand(target, command.method, command.params);
+      } catch (error) {
+        // A frame an isolated world was made in may be gone; Chrome taking the tab again is not for skipping.
+        if (TAKEN.test(String(error?.message || error)))
+          throw error;
+        continue;
+      }
+      if (command.method === 'Page.addScriptToEvaluateOnNewDocument' && result?.identifier)
+        session.scripts.set(command.identifier, result.identifier);
     }
   }
 
-  _maybeScheduleReattach(tabId) {
+  // A tab the heal could not get back: Playwright lets go of the page. A closed tab may end the connection, as
+  // ever; an open one keeps the window, the agent hears why, and the tab is offered to it again once Chrome lets it.
+  _letGo(tabId, why, url, otherPage = false) {
     if (this._closed)
       return false;
-    if (this._recentReattach.has(tabId)) {
-      debugLog(`Not re-attaching tab ${tabId}: re-detached within ${REATTACH_COOLDOWN_MS}ms`);
+    this._sendMessage({ method: 'chrome.debugger.onDetach', params: [{ tabId }, 'target_closed'] });
+    this._notifyTabDetached(tabId);
+    if (why === undefined)
       return false;
-    }
-    this._recentReattach.add(tabId);
-    setTimeout(() => this._recentReattach.delete(tabId), REATTACH_COOLDOWN_MS);
-    this._pendingReattach.add(tabId);
-    setTimeout(() => void this._tryReattach(tabId), REATTACH_DELAY_MS);
-    return true;
+    const cause = !FOREIGN_FRAME.test(why) ? why
+      : otherPage ? 'the tab went to another extension\'s own page, and Chrome does not let one extension work in the pages of another'
+      : 'another extension in this Chrome (most likely a password manager showing its menu in a field) put a frame of its own into the page, and Chrome does not let one extension work in the frames of another';
+    this.onnote?.(`Chrome took the page ${url ? url + ' ' : ''}from your browser tools and did not give it back: ${cause}. The page is still open in your window, with what you typed; Mewla hands it to you again as a new tab when Chrome lets it. List the tabs (browser_tabs) and take a snapshot before you go on.`);
+    this._watch(tabId);
+    return false;
   }
 
-  _reattachAborted(tabId) {
-    return this._closed || !this._pendingReattach.has(tabId);
-  }
-
-  async _tryReattach(tabId) {
-    if (this._reattachAborted(tabId))
-      return;
-    let tab;
-    try {
-      tab = await chrome.tabs.get(tabId);
-    } catch {
-      this._pendingReattach.delete(tabId);
-      this._checkLastTabDetached();
-      return;
-    }
-    if (this._reattachAborted(tabId))
-      return;
-    if (this.attachedTabs.has(tabId)) {
-      this._pendingReattach.delete(tabId);
-      return;
-    }
-    this.attachTab(tab);
-    setTimeout(() => {
-      if (this._reattachAborted(tabId))
+  async _watch(tabId) {
+    this._watching.add(tabId);
+    const started = Date.now();
+    while (this._watching.has(tabId) && !this._closed) {
+      await sleep(Date.now() - started < WATCH_SOON_MS ? WATCH_EVERY_MS : WATCH_LATER_MS);
+      const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+      if (!tab || tab.windowId !== this._home.windowId)
+        break;
+      await dropForeignFrames(tabId);
+      const free = await chrome.debugger.attach({ tabId }, '1.3').then(() => chrome.debugger.detach({ tabId })).then(() => true, () => false);
+      if (free && this._watching.has(tabId)) {
+        this._watching.delete(tabId);
+        this.attachTab(tab);
+        this.onnote?.(`The page ${tab.url || ''} is yours again, as a new tab: list the tabs (browser_tabs) and select it.`);
         return;
-      this._pendingReattach.delete(tabId);
-      if (!this.attachedTabs.has(tabId))
-        this._checkLastTabDetached();
-    }, REATTACH_VERIFY_MS);
+      }
+    }
+    this._watching.delete(tabId);
+    this._checkLastTabDetached();
+  }
+
+  // Keeps what a command turned on in a tab, to put back after a heal.
+  _remember(tabId, method, params, result) {
+    const state = this._sessions.get(tabId)?.state;
+    if (!state)
+      return;
+    const domain = method.slice(0, method.indexOf('.'));
+    if (method.endsWith('.enable'))
+      state.set(method, { method, params });
+    else if (method.endsWith('.disable'))
+      state.delete(`${domain}.enable`);
+    else if (SESSION_STATE.has(method) || method.startsWith('Emulation.set'))
+      state.set(method, { method, params });
+    else if (CLEARS[method])
+      state.delete(CLEARS[method]);
+    else if (method === 'Page.addScriptToEvaluateOnNewDocument' && result?.identifier)
+      state.set(`${method}:${result.identifier}`, { method, params, identifier: result.identifier });
+    else if (method === 'Page.removeScriptToEvaluateOnNewDocument')
+      state.delete(`Page.addScriptToEvaluateOnNewDocument:${params?.identifier}`);
+    else if (method === 'Runtime.addBinding')
+      state.set(`${method}:${params?.name}`, { method, params });
+    else if (method === 'Runtime.removeBinding')
+      state.delete(`Runtime.addBinding:${params?.name}`);
+    else if (method === 'Page.createIsolatedWorld')
+      state.set(`${method}:${params?.frameId}:${params?.worldName}`, { method, params });
   }
 
   async _onMessage(event) {
@@ -206,11 +415,8 @@ export class RelayConnection {
       throw new Error(`Unknown method: ${message.method}`);
     const args = [...(message.params ?? [])];
     drivenAt.set(this._home.windowId, Date.now());
-    if (message.method === 'chrome.debugger.sendCommand') {
-      const refusal = this.siteData.check(args[1], args[2] ?? {});
-      if (refusal)
-        throw new Error(refusal);
-    }
+    if (message.method === 'chrome.debugger.sendCommand')
+      return await this._sendCommand(args);
     if (message.method === 'chrome.tabs.create') {
       this.siteData.workedOn(args[0]?.url);
       // The server opens its tabs in the agent's window, never the person's.
@@ -238,9 +444,67 @@ export class RelayConnection {
     return result ?? {};
   }
 
+  // A DevTools command from Playwright: it waits while its tab is being healed, and one that Chrome cut short by
+  // taking the tab says so.
+  async _sendCommand(args) {
+    const [target, method] = args;
+    const params = { ...(args[2] ?? {}) };
+    const refusal = this.siteData.check(method, params);
+    if (refusal)
+      throw new Error(refusal);
+    const tabId = target?.tabId;
+    const root = target?.sessionId === undefined;
+    const healing = this._healing.get(tabId);
+    if (healing && !(await healing.promise))
+      throw new Error(lostMessage());
+    const session = this._sessions.get(tabId);
+    if (root && method === 'Page.removeScriptToEvaluateOnNewDocument' && session?.scripts.has(params.identifier))
+      args[2] = { ...params, identifier: session.scripts.get(params.identifier) };
+    let result;
+    const sentAt = Date.now();
+    try {
+      result = await chrome.debugger.sendCommand(...args);
+    } catch (error) {
+      if (!TAKEN.test(String(error?.message || error)))
+        throw error;
+      // Chrome says the command failed a moment before it says it took the tab, and a heal may be over already.
+      await sleep(50);
+      const heal = this._healing.get(tabId) ?? this._lastHeal.get(tabId);
+      if (!heal || heal.started < sentAt)
+        throw error;
+      throw new Error(await heal.promise ? cutShortMessage(method) : lostMessage());
+    }
+    if (root)
+      this._remember(tabId, method, params, result);
+    return result;
+  }
+
   _sendMessage(message) {
     if (this._ws.readyState === WebSocket.OPEN)
       this._ws.send(JSON.stringify(message));
+  }
+}
+
+function isOtherExtensionPage(url) {
+  return !!url && url.startsWith('chrome-extension://') && !url.startsWith(`chrome-extension://${chrome.runtime.id}/`);
+}
+
+function cutShortMessage(method) {
+  return `${method} was cut short: Chrome took this page from the browser tools for a moment (another extension, most likely a password manager's menu, put a frame of its own into it). The page is still open and yours again; this step may not have happened, so check the page and do it again.`;
+}
+
+function lostMessage() {
+  return 'Chrome took this page from the browser tools and did not give it back (another extension, most likely a password manager\'s menu, put a frame of its own into it). The page is still open in your window; list the tabs before going on.';
+}
+
+// Asks every frame of the tab (frames.js) to take out the frames of other extensions; resolves to how many the
+// first frame that took some out took (0 when none did). A tab opened before this extension was (re)loaded has no
+// frames.js and answers nothing.
+async function dropForeignFrames(tabId) {
+  try {
+    return Number(await chrome.tabs.sendMessage(tabId, { type: 'mewla-drop-foreign-frames' })) || 0;
+  } catch {
+    return 0;
   }
 }
 

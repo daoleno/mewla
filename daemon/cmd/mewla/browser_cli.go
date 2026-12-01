@@ -7,7 +7,8 @@ import (
 
 // handleBrowserControl is the daemon's say over each browser tool call a Worker
 // makes (see agentuse.Gate): begin, which the person's take over or Stop can
-// refuse, and end, which tells the Worker what the person did on its monitor.
+// refuse, and end, which tells the Worker what the person did on its monitor
+// and what the browser said about its pages.
 // The Worker's browser is a window on its monitor of the agent screen, so the
 // say is the screen's: the same Hold and Stop that govern its display.
 // Local control is owner-UID access, not a sandbox against arbitrary shell.
@@ -15,17 +16,27 @@ import (
 // and the say is its entry in Screen's list (screen.AgentWindows).
 func (a *controlApp) handleBrowserControl(req control.Request) control.Response {
 	gate := a.browserGate()
-	if gate == nil || req.BrowserRequest == nil || req.WorkerID == "" {
+	if req.BrowserRequest == nil || req.WorkerID == "" {
 		return control.ErrorResponse("browser_unavailable", "A managed task is required")
 	}
 	switch req.BrowserRequest.Action {
 	case "begin":
-		if err := gate.Begin(req.WorkerID); err != nil {
-			return control.ErrorResponse("browser_denied", err.Error())
+		if gate != nil {
+			if err := gate.Begin(req.WorkerID); err != nil {
+				return control.ErrorResponse("browser_denied", err.Error())
+			}
 		}
 		return control.Response{OK: true, Browser: &browser.Response{}}
 	case "end":
-		return control.Response{OK: true, Browser: &browser.Response{Notes: gate.End(req.WorkerID)}}
+		var notes []string
+		if gate != nil {
+			notes = gate.End(req.WorkerID)
+		}
+		// What the browser said about the Worker's pages (a page Chrome took from it and did not give back).
+		if a.agentUse != nil {
+			notes = append(notes, a.agentUse.Bridge().TakeNotes(req.WorkerID)...)
+		}
+		return control.Response{OK: true, Browser: &browser.Response{Notes: notes}}
 	}
 	return control.ErrorResponse("browser_denied", "Agents may only begin and end a browser call")
 }

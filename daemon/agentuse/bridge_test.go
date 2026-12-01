@@ -707,3 +707,42 @@ func TestPageInputGoesToTheExtensionForThatWindow(t *testing.T) {
 		conn.Close()
 	}
 }
+
+// What the extension says a Worker should hear about its pages (a page Chrome
+// took from the browser tools and did not give back) reaches that Worker once,
+// with its next browser call, and only that Worker.
+func TestTheExtensionsNotesReachTheirWorkerOnce(t *testing.T) {
+	b, dir := startBridge(t)
+	conn, err := DialBridgeHost(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	enc := json.NewEncoder(conn)
+	_ = enc.Encode(hostMessage{Type: "hello", Version: "9.9"})
+	for i := 0; i < maxNotes+2; i++ {
+		_ = enc.Encode(hostMessage{Type: "note", ID: "c1-1", Worker: "mh-a", Message: fmt.Sprintf("Chrome took the page %d", i)})
+	}
+	_ = enc.Encode(hostMessage{Type: "note", ID: "c1-2", Message: "a connection that is no Worker's"})
+	_ = enc.Encode(hostMessage{Type: "hello", Version: "9.9"})
+	last := fmt.Sprintf("Chrome took the page %d", maxNotes+1)
+	noted := func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		list := b.notes["mh-a"]
+		return len(list) > 0 && list[len(list)-1] == last
+	}
+	for i := 0; i < 200 && !noted(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := b.TakeNotes("mh-a")
+	if len(got) != maxNotes || got[0] != "Chrome took the page 2" || got[maxNotes-1] != last {
+		t.Fatalf("notes %q", got)
+	}
+	if again := b.TakeNotes("mh-a"); len(again) != 0 {
+		t.Fatalf("notes heard twice: %q", again)
+	}
+	if other := b.TakeNotes("mh-b"); len(other) != 0 {
+		t.Fatalf("another Worker heard %q", other)
+	}
+}
