@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,4 +28,15 @@ func SweepReplaced(target string) {
 func IsReplacedCopy(path, target string) bool {
 	return filepath.Dir(path) == filepath.Dir(target) &&
 		strings.HasPrefix(filepath.Base(path), filepath.Base(target)+replacedMarker)
+}
+
+// ReadFileShared reads a small file without stopping another process from
+// removing or replacing it meanwhile (see OpenShared).
+func ReadFileShared(path string) ([]byte, error) {
+	file, err := OpenShared(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)
 }
