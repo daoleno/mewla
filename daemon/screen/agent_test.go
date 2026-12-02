@@ -211,6 +211,28 @@ func TestStopTellsTheAgentOnceAndLocksNothing(t *testing.T) {
 	act(t, s, "%7", AgentAction{Action: "screenshot"})
 }
 
+// A held Stop (Brain in Quick Chat) refuses every action an agent already sent, not just the first, and
+// starts no session for them, until the person asks again.
+func TestAHeldStopRefusesEveryActionUntilReleased(t *testing.T) {
+	s, _, _ := newAgentService(t)
+	act(t, s, "%7", AgentAction{Action: "screenshot"})
+	s.HoldStop("%7")
+	s.StopAgentFor("%7")
+	waitFor(t, func() bool { return len(s.Agents()) == 0 })
+	for range 3 {
+		if _, err := s.Act(context.Background(), "%7", AgentAction{Action: "type", Text: "1"}); !errors.Is(err, ErrStoppedByPerson) {
+			t.Fatalf("an action after a held Stop: %v", err)
+		}
+	}
+	if agents := s.Agents(); len(agents) != 0 {
+		t.Fatalf("a refused action started a session: %+v", agents)
+	}
+	// Another Worker is not held.
+	act(t, s, "%8", AgentAction{Action: "screenshot"})
+	s.ReleaseStop("%7")
+	act(t, s, "%7", AgentAction{Action: "screenshot"})
+}
+
 // A Stop for a Worker that is not using the screen says nothing to it later: its next action runs.
 func TestStopForAWorkerWithNoSessionTellsItNothing(t *testing.T) {
 	s, _, _ := newAgentService(t)

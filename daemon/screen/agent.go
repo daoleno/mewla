@@ -401,6 +401,25 @@ func (s *Service) tellStoppedLocked(worker string) {
 	s.stopTold[worker] = true
 }
 
+// HoldStop keeps refusing a Worker's actions, each saying the person pressed Stop, until ReleaseStop: the
+// actions an agent already sent in one batch end there too, not only the first.
+func (s *Service) HoldStop(worker string) {
+	s.agentMu.Lock()
+	defer s.agentMu.Unlock()
+	if s.stopHeld == nil {
+		s.stopHeld = map[string]bool{}
+	}
+	s.stopHeld[worker] = true
+}
+
+// ReleaseStop lets a held Worker act again: the person asked it to.
+func (s *Service) ReleaseStop(worker string) {
+	s.agentMu.Lock()
+	defer s.agentMu.Unlock()
+	delete(s.stopHeld, worker)
+	delete(s.stopTold, worker)
+}
+
 // SetStopHook tells what else a Worker uses through this screen (the
 // iPhone) when the person stops it here. Taking over needs no hook: no agent
 // acts while a person views the screen.
@@ -517,9 +536,9 @@ func (s *Service) act(ctx context.Context, worker string, action AgentAction) (r
 // a person's viewer and leaves an audit line without typed text. What the
 // person did at the computer since the agent last heard is added to the text.
 func (s *Service) Act(ctx context.Context, worker string, action AgentAction) (AgentResult, error) {
-	// Stopped with no action under way: this one says so, and the next runs.
+	// Stopped with no action under way: this one says so, and the next runs (held: none runs).
 	s.agentMu.Lock()
-	told := s.stopTold[worker]
+	told := s.stopTold[worker] || s.stopHeld[worker]
 	delete(s.stopTold, worker)
 	s.agentMu.Unlock()
 	if told {

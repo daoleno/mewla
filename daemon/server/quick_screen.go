@@ -30,8 +30,10 @@ type QuickScreen interface {
 	Read(ctx context.Context) (screen.Glance, error)
 	// Acting is Brain on the person's screen now, nil when it isn't.
 	Acting() *QuickScreenActing
-	// Stop ends Brain's use of the screen: the person's Stop.
+	// Stop ends Brain's use of the screen: the person's Stop, which holds until Asked.
 	Stop()
+	// Asked hears that the person sent worker a message (Brain's Host: it may use the screen again).
+	Asked(worker string)
 }
 
 // QuickScreenActing is Brain using the person's screen.
@@ -211,6 +213,13 @@ func (s *Server) glanceMade(path string, add bool) bool {
 		s.saveUnsentGlancesLocked()
 	}
 	return made
+}
+
+// personAsked tells Screen in Quick Chat that the person sent worker a message.
+func (s *Server) personAsked(worker string) {
+	if s.quickScreen != nil {
+		s.quickScreen.Asked(strings.TrimSpace(worker))
+	}
 }
 
 // glancesSent forgets the glance files a message carried: they are the person's message now, kept like any upload.

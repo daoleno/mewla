@@ -58,7 +58,8 @@ Mewla asks for **Accessibility** and **Screen Recording** if it lacks them.
   as "reply to this" or "fill this in", in the app you see. It works through
   the app's buttons and fields, so your pointer stays yours. Using your
   keyboard or mouse doesn't stop it. A card at the top right shows that Brain
-  is on your screen, and its **■** stops it. Brain leaves drafts unsent and
+  is on your screen, and its **■** stops it until your next message to Brain.
+  Brain leaves drafts unsent and
   asks before sending, paying or deleting. Longer jobs still go to a Worker.
 
 ## What runs

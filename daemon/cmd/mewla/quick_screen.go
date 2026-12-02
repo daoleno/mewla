@@ -68,6 +68,8 @@ func (q *quickScreen) SetEnabled(on bool) (bool, error) {
 	if was != on {
 		if !on {
 			q.Stop()
+		} else if host := q.host(); q.screen != nil && host != "" {
+			q.screen.ReleaseStop(host)
 		}
 		if changed != nil {
 			changed(on)
@@ -102,9 +104,19 @@ func (q *quickScreen) Acting() *server.QuickScreenActing {
 	return nil
 }
 
+// Stop is the person's Stop of Brain on their screen: it holds, so the rest of what Brain already sent doesn't
+// run either, until the person asks Brain again (Asked) or turns the switch on again.
 func (q *quickScreen) Stop() {
 	if host := q.host(); q.screen != nil && host != "" {
+		q.screen.HoldStop(host)
 		q.screen.StopAgentFor(host)
+	}
+}
+
+// Asked hears that the person sent worker a message: to Brain, that lets it use the screen again.
+func (q *quickScreen) Asked(worker string) {
+	if host := q.host(); q.screen != nil && host != "" && worker == host {
+		q.screen.ReleaseStop(host)
 	}
 }
 

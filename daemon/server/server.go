@@ -1596,6 +1596,8 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 			})
 			break
 		}
+		// The person asking again lets Brain use their screen after a Stop in Quick Chat.
+		s.personAsked(raw.WorkerID)
 		brainSteering := false
 		if s.brain != nil {
 			var steeringErr error
