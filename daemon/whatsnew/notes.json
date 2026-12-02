@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.4.43",
+      "date": "2026-12-02",
+      "highlights": [],
+      "fixes": [
+        "On the Mac, text no longer goes blank after an update or when the window comes back.",
+        "On the Mac, the Dock icon stays while Mewla runs, with the window closed too."
+      ]
+    },
+    {
       "version": "0.4.42",
       "date": "2026-12-01",
       "highlights": [],
