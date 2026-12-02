@@ -31,7 +31,12 @@ func (a *controlApp) handleComputerControl(req control.Request) control.Response
 		a.screen.StopAgent()
 		return control.ErrorResponse("computer_off", "Agents can't use this computer: it is turned off in the app")
 	}
-	if !a.liveWorker(req.WorkerID) {
+	// Brain's Host uses the person's screen only with Screen in Quick Chat on (Settings → Labs).
+	if a.quickScreen != nil && a.quickScreen.host() == req.WorkerID {
+		if !a.quickScreen.Enabled() {
+			return control.ErrorResponse("computer_off", "Brain can't use this Mac's screen: Screen in Quick Chat is off in Settings → Labs")
+		}
+	} else if !a.liveWorker(req.WorkerID) {
 		return control.ErrorResponse("computer_denied", "Only a running Mewla Worker can use this computer")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)

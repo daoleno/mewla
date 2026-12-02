@@ -1,3 +1,4 @@
+import type { ComposerAttachment } from "../../core/conversation/thread";
 import { cleanup, computed, signal, untracked } from "nsh";
 import { brainExecutorChoices } from "../../core/brainMenu";
 import { writeIntoDraft, type ComposerText } from "../chat/Composer";
@@ -58,9 +59,9 @@ export function createBrainComposer(options: {
       enabled: () => source.connected(),
       onError: (message) => source.onNotice?.(message),
     } satisfies ComposerAttach,
-    /** The Composer's `onSend`: the text as typed, with the files. */
-    send: (value: string): void => {
-      source.chat()?.send(value, uploads.ready());
+    /** The Composer's `onSend`: the text as typed, with the files (`before` them: Quick Chat's glance). */
+    send: (value: string, before: ComposerAttachment[] = []): void => {
+      source.chat()?.send(value, [...before, ...uploads.ready()]);
       uploads.clear();
       options.onSent?.();
     },

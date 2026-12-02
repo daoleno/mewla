@@ -89,6 +89,7 @@ type controlApp struct {
 	calendarScheduler *calendar.Scheduler
 	triggers          *trigger.Engine
 	screen            *screen.Service
+	quickScreen       *quickScreen // Screen in Quick Chat on a Mac; nil elsewhere
 	displays          *vdisplay.Service
 	agentWindows      *screen.AgentWindows // a Mac's agents' browser windows on the agent display; nil elsewhere
 	phone             *phone.Agent

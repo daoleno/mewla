@@ -1,4 +1,4 @@
-import { colorScheme, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, colorScheme, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { createNavStack, NavStack } from "nsh/base";
 import { currentWindow, displays, Window } from "nsh/desktop";
@@ -13,6 +13,7 @@ import { brainChat, current } from "../session";
 import { showMainWindow } from "./local";
 import { goHome, openPage, shown } from "../shell/nav";
 import { newSessionOpen } from "../screens/NewSession";
+import { dropGlance, glanceNow } from "./glance";
 
 /** The perch's id among the app's windows (DESIGN-MAC.md §2.2). */
 export const PERCH = "perch";
@@ -114,6 +115,15 @@ function Perch() {
     before = key;
     if (opensPage(now) && untracked(() => self.state()?.focused)) untracked(toWindow);
   });
+  // Screen in Quick Chat (mac/glance.ts): the window it came up over, read once each time it comes up (opened, or
+  // a detached one focused again); gone when it closes.
+  let wasFocused = false;
+  effect(() => {
+    const focused = Boolean(self.state()?.focused);
+    if (focused && !wasFocused) untracked(glanceNow);
+    wasFocused = focused;
+  });
+  cleanup(dropGlance);
   keymap.bind({
     "mod+o": openInWindow,
     escape: () => (untracked(perchTrayOpen) ? perchTrayOpen.set(false) : untracked(() => Window.get(PERCH))?.close()),

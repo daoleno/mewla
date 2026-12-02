@@ -38,6 +38,26 @@ bar. If another app already holds ⌥Space, Mewla takes **⇧⌘Space** instead 
 registers a key first keeps it. You can record another key there; a key you
 record stays yours and never falls back.
 
+### Screen in Quick Chat (Labs)
+
+Turn it on in **Settings → Labs → Screen in Quick Chat** (off by default).
+Mewla asks for **Accessibility** and **Screen Recording** if it lacks them.
+
+- **What Brain sees.** Each time quick chat comes up, Mewla reads the window
+  you opened it over, once, through accessibility: its title, address,
+  selected text and text. A chip above the box names it, such as
+  **Safari · Rotating access keys**. It goes with your next message only, as a
+  file Brain reads, so "summarise this" or "what does this error mean" needs
+  no copying. **×** sends without it. Password fields are never read, and no
+  other window is read unless you ask. A picture of that window alone is
+  added only when its text says almost nothing.
+- **What Brain does.** Brain can act on your screen for short requests, such
+  as "reply to this" or "fill this in", in the app you see. It works through
+  the app's buttons and fields, so your pointer stays yours. Using your
+  keyboard or mouse doesn't stop it. A card at the top right shows that Brain
+  is on your screen, and its **■** stops it. Brain leaves drafts unsent and
+  asks before sending, paying or deleting. Longer jobs still go to a Worker.
+
 ## What runs
 
 - The daemon is a login item (shown in **System

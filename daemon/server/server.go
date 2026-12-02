@@ -139,6 +139,7 @@ type Server struct {
 	auth           *auth.Manager
 	watcher        *watcher.Watcher
 	watchSwitch    WatchSwitch
+	quickScreen    QuickScreen
 	terminal       *terminal.Manager
 	hostTerminal   *terminal.HostBackend // opens session host Sessions; SetVersion names the daemon to the host
 	terminalTarget func(id string) (watcher.TerminalTarget, error)
@@ -618,6 +619,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/mcp", s.handleMCP)
 	mux.HandleFunc("/agent-use", s.handleAgentUse)
 	mux.HandleFunc("/watch", s.handleWatch)
+	mux.HandleFunc("/quick-screen", s.handleQuickScreen)
+	mux.HandleFunc("/quick-screen/read", s.handleQuickScreenRead)
 	mux.HandleFunc("/brain/grant-request", s.handleGrantRequest)
 	mux.HandleFunc("/daemon-update", s.handleDaemonUpdate)
 	mux.HandleFunc("/daemon-update/terminals", s.handleRestartTerminals)

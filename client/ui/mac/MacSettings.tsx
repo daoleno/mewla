@@ -23,6 +23,7 @@ import { atLogin, readStartAtLogin, setStartAtLogin } from "./login";
 import { ShortcutRecorder } from "./QuickChatShortcut";
 import { daemonPairing, isThisMac, MAC_TITLE_BAR, setMacLAN, showMainWindow, type DaemonPairing } from "./local";
 import { MaterialTint } from "./materials";
+import { quickScreen, readQuickScreenState, setQuickScreen } from "./glance";
 
 /**
  * Settings (⌘,; DESIGN-MAC.md §2.5, `m-settings`, `m-access`): a window of its own, 720 × 560, with a 190 sidebar in
@@ -32,12 +33,13 @@ export const MAC_SETTINGS = "mewla-settings";
 const SIZE = { width: 720, height: 560 };
 const SIDEBAR = 190;
 
-export type MacSettingsPage = "general" | "connections" | "agents" | "access" | "pet";
+export type MacSettingsPage = "general" | "connections" | "agents" | "access" | "labs" | "pet";
 const PAGES: ReadonlyArray<{ key: MacSettingsPage; label: string; icon: IconName }> = [
   { key: "general", label: "General", icon: "settings" },
   { key: "connections", label: "Connections", icon: "link" },
   { key: "agents", label: "Agents", icon: "brain" },
   { key: "access", label: "Privacy & access", icon: "shield-check" },
+  { key: "labs", label: "Labs", icon: "flask" },
   { key: "pet", label: "Pet", icon: "paw" },
 ];
 
@@ -302,6 +304,65 @@ function Access() {
   );
 }
 
+/**
+ * Labs: trials, each off until turned on. Screen in Quick Chat (mac/glance.ts): Quick Chat reads the window it opens
+ * over, and Brain may act on the screen. Turned on, Mewla takes the person to the first permission it lacks
+ * (System Settings at its list, with the panel), so only the switch there is left; the rows stay until both count.
+ */
+function Labs() {
+  const agentUse = signal<AgentUseStatus | null>(null);
+  const read = () => {
+    const server = untracked(current);
+    if (!server || !isThisMac(server)) return;
+    void readQuickScreenState();
+    void getAgentUse(server).then((status) => agentUse.set(status)).catch(() => agentUse.set(null));
+  };
+  effect(() => {
+    if (connection() !== "connected" || !isThisMac(current())) return;
+    untracked(read);
+    // macOS gives no event for a grant: read again while the page is open.
+    const timer = setInterval(read, 3_000);
+    cleanup(() => clearInterval(timer));
+  });
+  const grants = ["accessibility", "screen_recording"] as const;
+  const row = (id: string) => grantRow(grantOf(agentUse()?.computer?.permissions, id)?.state);
+  const missing = () => grants.filter((id) => row(id) !== "allowed");
+  const allow = (id: string) => {
+    const server = untracked(current);
+    if (!server) return;
+    const state = grantOf(untracked(agentUse)?.computer?.permissions, id)?.state;
+    void allowGrant(server, id, state).then((next) => agentUse.set(next)).catch((error) => console.warn("allow:", error));
+  };
+  const restart = () => {
+    const server = untracked(current);
+    if (server) void changeAgentUse(server, { restart: true }).then(read).catch((error) => console.warn("restart:", error));
+  };
+  const turn = (on: boolean) => {
+    void setQuickScreen(on).then(() => {
+      const first = untracked(missing)[0];
+      if (on && first && untracked(() => row(first)) === "allow") allow(first);
+    }).catch((error) => {
+      console.warn("quick screen:", error);
+      read();
+    });
+  };
+  return (
+    <View>
+      <Heading title="Labs" />
+      <ThisMacOnly />
+      <If when={isThisMac(current()) && quickScreen()}><>
+        <Section>
+          <SwitchRow testID="mac-labs-quick-screen" title="Screen in Quick Chat" checked={quickScreen()?.enabled === true} onChange={turn} />
+        </Section>
+        <If when={quickScreen()?.enabled && agentUse() && missing().length > 0}><Section>
+          <Grant testID="mac-labs-accessibility" title="Accessibility" row={row("accessibility")} onAllow={() => allow("accessibility")} onRestart={restart} />
+          <Grant testID="mac-labs-screen" title="Screen recording" row={row("screen_recording")} onAllow={() => allow("screen_recording")} onRestart={restart} />
+        </Section></If>
+      </></If>
+    </View>
+  );
+}
+
 function Pet() {
   return (
     <View>
@@ -330,6 +391,7 @@ export function MacSettings() {
         <If when={macSettingsPage() === "connections"}><Connections /></If>
         <If when={macSettingsPage() === "agents"}><Agents /></If>
         <If when={macSettingsPage() === "access"}><Access /></If>
+        <If when={macSettingsPage() === "labs"}><Labs /></If>
         <If when={macSettingsPage() === "pet"}><Pet /></If>
       </Scroll>
     </View>

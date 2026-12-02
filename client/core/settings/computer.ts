@@ -101,6 +101,40 @@ export function setWatch(server: StoredServer, enabled: boolean): Promise<WatchS
   return signedJSON<WatchSwitch>(server, "POST", "/watch", bodyPurpose("mewla-watch:POST:/watch"), { body: { enabled } });
 }
 
+/** Screen in Quick Chat on a Mac (Settings › Labs): the switch, and Brain on the person's screen now. */
+export interface QuickScreenState {
+  enabled: boolean;
+  acting?: { since: string };
+}
+
+/** One glance at the person's front window, as files for the next message; `nothing` when only Mewla was in front. */
+export interface QuickScreenRead {
+  app: string;
+  bundle_id?: string;
+  window?: string;
+  url?: string;
+  attachments: { name: string; path: string; content_type?: string }[];
+  nothing?: boolean;
+}
+
+/** The switch, or null where there is none (not a Mac, or a Mewla older than it). */
+export async function getQuickScreen(server: StoredServer): Promise<QuickScreenState | null> {
+  const response = await signedFetch(server, "GET", "/quick-screen", "mewla-quick-screen:GET:/quick-screen");
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error((await response.text().catch(() => "")).trim() || `${server.name} answered ${response.status}`);
+  return (await response.json()) as QuickScreenState;
+}
+
+/** Turns Screen in Quick Chat on or off, or stops Brain on the screen (the person's Stop). */
+export function changeQuickScreen(server: StoredServer, change: { enabled?: boolean; stop?: boolean }): Promise<QuickScreenState> {
+  return signedJSON<QuickScreenState>(server, "POST", "/quick-screen", bodyPurpose("mewla-quick-screen:POST:/quick-screen"), { body: change });
+}
+
+/** Reads the window in front of the person once (this Mac's own app only). */
+export function readQuickScreen(server: StoredServer): Promise<QuickScreenRead> {
+  return signedJSON<QuickScreenRead>(server, "POST", "/quick-screen/read", bodyPurpose("mewla-quick-screen:POST:/quick-screen/read"), { body: {} });
+}
+
 /** The computer's version and update, or null when it is too old to report one. */
 export async function getDaemonUpdate(server: StoredServer): Promise<DaemonUpdateStatus | null> {
   const response = await signedFetch(server, "GET", "/daemon-update", "mewla-daemon-update:GET:/daemon-update");

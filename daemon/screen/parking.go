@@ -44,7 +44,7 @@ type appParker interface {
 // returns a line to put before the answer, or "".
 func (a *agentSession) maybePark(ctx context.Context, action AgentAction) (string, error) {
 	parker, ok := a.apps.(appParker)
-	if !ok || a.apps == nil || !parker.AgentDisplayAvailable() {
+	if !ok || a.apps == nil || a.onScreen || !parker.AgentDisplayAvailable() {
 		return "", nil
 	}
 	name := action.App

@@ -1121,6 +1121,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// when another one is refused: a Worker another computer's Brain started
 	// here says whose it is.
 	workerName := func(id string) string {
+		if id != "" && id == brainService.CurrentHostSessionID() {
+			return "Brain"
+		}
 		worker := w.GetWorker(id)
 		if worker == nil {
 			return ""
@@ -1283,6 +1286,23 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// the apps it left on the agent display.
 	screenService.SetWorkerAlive(controlHandler.liveWorker)
 	screenService.SetWorkerTurnActive(w.WorkerTurnActive)
+	// Screen in Quick Chat (a Mac, Settings → Labs): Quick Chat reads the window the person opened it over, and
+	// Brain's Host gets the person's screen, where it acts in the apps they see (never moved to the agent display).
+	if runtime.GOOS == "darwin" {
+		quick := newQuickScreen(authManager.StorageDir(), screenService, brainService.CurrentHostSessionID)
+		screenService.SetOnScreen(quick.onScreen)
+		controlHandler.quickScreen = quick
+		brainService.SetHostTools(func(command string) string {
+			if !quick.Enabled() || !agentUse.ComputerReady() {
+				return command
+			}
+			return work.WithAgentTools(command, watcher.ExecutablePath(), authManager.StorageDir(), work.AgentTools{Computer: true})
+		})
+		quick.changed = func(on bool) {
+			brainService.RelaunchHostWhenQuiet(fmt.Sprintf("Screen in Quick Chat turned %s", map[bool]string{true: "on", false: "off"}[on]))
+		}
+		srv.SetQuickScreen(quick)
+	}
 	controlHandler.browsers = browserManager
 	srv.SetConnections(connectionManager)
 	controlHandler.connections = connectionManager

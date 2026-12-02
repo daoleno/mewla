@@ -33,6 +33,8 @@ import { sessionRowModel } from "../../core/sessions/listRow";
 import { workWorkerLines } from "../../core/work/workers";
 import { presentWorker } from "../../core/sessions/workerPresentation";
 import { Sheet } from "../kit/Sheet";
+import { GlanceChipRow } from "../mac/GlanceChip";
+import { dropGlance, glance } from "../mac/glance";
 import { PillButton } from "../kit/kit";
 import { UpdateButton } from "../update/UpdateButton";
 import { clock } from "../calendar/clock";
@@ -478,7 +480,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
   );
 }
 
-function Composer(props: { text: ReturnType<typeof createComposerText>; editor: ReturnType<typeof createMessageEdit>; dropInto: DropInto }) {
+function Composer(props: { text: ReturnType<typeof createComposerText>; editor: ReturnType<typeof createMessageEdit>; dropInto: DropInto; perch?: boolean }) {
   const editor = props.editor;
   const tools = createBrainComposer({ text: props.text, onNotice: (text) => notice.set(text), onSent: () => brainSends.set(untracked(brainSends) + 1) });
   // Pasted into the field or dropped on the thread: chips, as picked ones.
@@ -486,6 +488,13 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
   props.dropInto.set({ attach });
   cleanup(() => props.dropInto.set(null));
   const block = () => brainComposerBlock({ surface: surface(), snapshot: brain(), chat: chatState() });
+  // Quick Chat's glance (mac/glance.ts) goes with the next message only, before any files.
+  const sendWithGlance = (value: string) => {
+    const chip = props.perch ? untracked(glance) : null;
+    const sent = tools.send(value, chip?.attachments ?? []);
+    if (chip) dropGlance();
+    return sent;
+  };
   const pairAgain = () => tray().state.kind === "pair";
   // While Brain wakes on the Mac the composer says so (`m-waking`: "Connecting…").
   const placeholder = () => brainComposerPlaceholder({ waking: isMacApp() && surface() === "waking", connection: connection(), shown: shownConnection() });
@@ -493,7 +502,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
     <>
       <ChatComposer text={props.text} placeholder={placeholder} canSend={tools.canSend} attached={() => tools.uploads.ready().length > 0}
         disabled={() => Boolean(block()) || pairAgain()} disabledReason={() => (pairAgain() ? `Pair ${current()?.name || "your computer"} again` : block() ?? "")}
-        onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : tools.send(value))}
+        onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : sendWithGlance(value))}
         running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"} onStop={() => void stop()}
         active={() => homeShown() && !trayOpen()} pickerOpen={tools.pickerOpen}
         onFiles={attach}
@@ -503,6 +512,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
           if (item) editor.open(item);
         }}>
         <MentionPanel text={props.text.text} executors={tools.executors} onPick={(draft) => props.text.set(draft)} />
+        <If when={props.perch}><GlanceChipRow /></If>
         <If when={tools.uploads.items().length > 0}><AttachmentTray uploads={tools.uploads} /></If>
         <If when={editor.edit()}><EditChip editor={editor} /></If>
         <If when={notice()}><Text testID="brain-toast" class="pb-1.5 text-center text-sm text-muted-foreground" onPress={() => notice.set("")}>{notice()}</Text></If>
@@ -575,7 +585,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
           <ThreadColumn on={macColumn}>
             <If when={routedBrainThread()}><View style={{ paddingTop: capsuled() ? inset() : 0 }}><PastThread /></View></If>
             <Body handlers={handlers} capsule={phone ? { top: () => (capsuled() && !routedBrainThread() ? inset() : 0), reading: capsule.reading } : undefined} />
-            <If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} /></If>
+            <If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} perch={Boolean(props.perch)} /></If>
           </ThreadColumn>
         </FileDrop>
         <If when={capsuled()}><BrainCapsule capsule={capsule} /></If>

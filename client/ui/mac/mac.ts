@@ -30,6 +30,7 @@ import { offerShortcutOnce, openShortcutOffer, startQuickChatShortcut } from "./
 import { openPairPhone } from "./PairPhone";
 import { openPerch, PERCH, sendToBrain, togglePerch } from "./Perch";
 import { relayProof } from "./relayProof";
+import { startRunCard } from "./RunCard";
 
 /** The perch's shortcut until the person picks another (DESIGN-MAC.md §2.2): ⌥Space, else ⇧⌘Space while another app
  * holds ⌥Space (owner 12-02). The host may name one of its own (`host.params.quickChatShortcut`), with no fallback. */
@@ -264,6 +265,7 @@ export function startMac(): void {
   });
 
   startMacMenus(perchShortcut);
+  startRunCard();
 
   void startQuickChatShortcut(params.quickChatShortcut ? [params.quickChatShortcut] : DEFAULT_PERCH_SHORTCUTS, () => togglePerch());
 

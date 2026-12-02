@@ -71,6 +71,10 @@ type Watcher interface {
 
 type Service struct {
 	store *Store
+	// hostTools adds what the Host's launch gains on this computer now
+	// (SetHostTools); nil adds nothing.
+	hostToolsMu sync.Mutex
+	hostTools   func(command string) string
 	// noteCheckedAt is when the note budgets were last looked at
 	// (note_budget.go).
 	noteCheckMu   sync.Mutex
@@ -4665,6 +4669,54 @@ func firstNonZeroTime(values ...time.Time) time.Time {
 	return time.Time{}
 }
 
+// SetHostTools sets what the Host's launch gains on this computer: on a Mac with Screen in Quick Chat on (Settings
+// → Labs), the person's screen (mewla_computer), so Brain answers "reply to this" itself without starting a Worker.
+// A Claude or Codex Host has it from its next launch (RelaunchHostWhenQuiet).
+func (s *Service) SetHostTools(tools func(command string) string) {
+	s.hostToolsMu.Lock()
+	defer s.hostToolsMu.Unlock()
+	s.hostTools = tools
+}
+
+func (s *Service) withHostTools(command string) string {
+	s.hostToolsMu.Lock()
+	tools := s.hostTools
+	s.hostToolsMu.Unlock()
+	if tools == nil {
+		return command
+	}
+	return tools(command)
+}
+
+// RelaunchHostWhenQuiet ends the Host's Session once no turn of it is running (checked every few seconds, for up
+// to an hour), and the Host comes back in the same conversation (native resume, as after a lost terminal), with
+// what its launch gives now. why goes to the log.
+func (s *Service) RelaunchHostWhenQuiet(why string) {
+	if s == nil || s.store == nil || s.watcher == nil {
+		return
+	}
+	go func() {
+		for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
+			if turn, err := s.CurrentHostForegroundTurn(); err != nil || turn != nil {
+				continue
+			}
+			id := s.CurrentHostSessionID()
+			if id == "" {
+				return
+			}
+			log.Printf("brain: starting the Host again in its conversation (%s)", why)
+			if err := s.watcher.KillSession(id); err != nil {
+				log.Printf("brain: couldn't end the Host's Session %s: %v", id, err)
+				return
+			}
+			if _, err := s.ReconcileHostContinuity(); err != nil {
+				log.Printf("brain: the Host is coming back: %v", err)
+			}
+			return
+		}
+	}()
+}
+
 func (s *Service) hostCommand(executor work.WorkerExecutor) (string, error) {
 	return s.hostLaunchCommand(executor, "")
 }
@@ -4707,7 +4759,7 @@ func (s *Service) hostLaunchCommand(executor work.WorkerExecutor, resumeSessionI
 		if workspace != "" && !strings.Contains(command, " -C ") && !strings.Contains(command, " --cd ") {
 			command = strings.TrimSpace(command + " -C " + shellquote.Quote(workspace))
 		}
-		return withCLIOnPath(command), nil
+		return withCLIOnPath(s.withHostTools(command)), nil
 	case work.WorkerProviderClaude:
 		command = work.HardenClaudeCommand(command)
 		// The model and effort the person picked for Brain: Claude keeps a
@@ -4723,7 +4775,7 @@ func (s *Service) hostLaunchCommand(executor work.WorkerExecutor, resumeSessionI
 		if workspace != "" && !strings.Contains(command, " --add-dir ") {
 			command = strings.TrimSpace(command + " --add-dir " + shellquote.Quote(workspace))
 		}
-		return withCLIOnPath(command), nil
+		return withCLIOnPath(s.withHostTools(command)), nil
 	case work.WorkerProviderGrok, work.WorkerProviderAntigravity:
 		// The Brain host gets the same full-authority launch as a Worker, so it
 		// never stops at an approval prompt.

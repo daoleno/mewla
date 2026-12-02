@@ -176,7 +176,11 @@ type Service struct {
 	// turnActive says whether a Worker has a turn running (SetWorkerTurnActive).
 	turnActive func(worker string) bool
 	workerName func(id string) string
-	agentGate  func() bool
+	// onScreen says a Worker acts on the person's own screen, where they see
+	// it (Brain in Quick Chat): the apps it works in are never moved to the
+	// agent display.
+	onScreen  func(worker string) bool
+	agentGate func() bool
 	// stopHook hears of each Worker the person stops (SetStopHook).
 	stopHook func(worker string)
 	// stopTold holds the Workers the person stopped that have not heard so

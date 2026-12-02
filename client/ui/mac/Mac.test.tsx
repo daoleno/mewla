@@ -57,6 +57,99 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => app.window("perch").state() === null, { timeout: 5_000 });
   }, 30_000);
 
+  // Screen in Quick Chat (Settings › Labs): the window the perch came up over, read once, as a chip that goes with
+  // the next message only; × sends without it.
+  const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const safari = { app: "Safari", bundle_id: "com.apple.Safari", window: "Rotating access keys", url: "https://docs.example.dev/keys",
+    attachments: [{ name: "Screen — Safari.md", path: "/uploads/glance-1.md", content_type: "text/markdown" }] };
+
+  test("the perch: with Screen in Quick Chat on, the window it opened over is a chip, sent with the next message only", async () => {
+    let reads = 0;
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ perch: true }),
+      network: {
+        "GET http://127.0.0.1:1/quick-screen": json({ enabled: true }),
+        "POST http://127.0.0.1:1/quick-screen/read": () => (reads++, json(safari)),
+      },
+    });
+    await app.waitUntil(() => app.window("perch").state()?.visible === true, { timeout: 15_000 });
+    await app.waitFor("id:perch >> id:glance-chip", { timeout: 10_000 });
+    expect(app.shows("id:perch >> text:Safari · Rotating access keys")).toBe(true);
+    expect(reads).toBe(1);
+    await app.type("id:perch >> id:composer", "summarise this");
+    await app.submit("id:perch >> id:composer");
+    await app.waitUntil(() => framesOf(app.host.posts(), "send_input").some((frame) => JSON.stringify(frame).includes("summarise this")), { timeout: 10_000 });
+    const sent = framesOf(app.host.posts(), "send_input").find((frame) => JSON.stringify(frame).includes("summarise this")) as { attachments?: { path: string }[] };
+    expect(sent.attachments?.map((file) => file.path)).toEqual(["/uploads/glance-1.md"]);
+    await app.waitUntil(() => !app.shows("id:perch >> id:glance-chip"), { timeout: 5_000 });
+    // Gone with that message: the next one goes without it.
+  }, 30_000);
+
+  test("the perch: × on the chip sends the message without the screen; off, nothing is read", async () => {
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ perch: true }),
+      network: { "GET http://127.0.0.1:1/quick-screen": json({ enabled: true }), "POST http://127.0.0.1:1/quick-screen/read": json(safari) },
+    });
+    await app.waitFor("id:perch >> id:glance-chip", { timeout: 15_000 });
+    await app.press("id:perch >> id:glance-chip-drop");
+    await app.waitUntil(() => !app.shows("id:perch >> id:glance-chip"), { timeout: 5_000 });
+    await app.type("id:perch >> id:composer", "just a question");
+    await app.submit("id:perch >> id:composer");
+    await app.waitUntil(() => framesOf(app.host.posts(), "send_input").some((frame) => JSON.stringify(frame).includes("just a question")), { timeout: 10_000 });
+    const sent = framesOf(app.host.posts(), "send_input").find((frame) => JSON.stringify(frame).includes("just a question")) as { attachments?: unknown[] };
+    expect(sent.attachments ?? []).toEqual([]);
+
+    let reads = 0;
+    const off = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ perch: true }),
+      network: { "GET http://127.0.0.1:1/quick-screen": json({ enabled: false }), "POST http://127.0.0.1:1/quick-screen/read": () => (reads++, json(safari)) },
+    });
+    await off.waitFor("id:perch >> id:composer", { timeout: 15_000 });
+    await off.wait(1_000);
+    expect(off.shows("id:perch >> id:glance-chip")).toBe(false);
+    expect(reads).toBe(0);
+  }, 40_000);
+
+  test("Brain on the screen: a card at the top right that takes no focus, with Stop; it goes when Brain lets go", async () => {
+    let acting = true;
+    let stopped = "";
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({}),
+      network: {
+        "GET http://127.0.0.1:1/quick-screen": () => json(acting ? { enabled: true, acting: { since: "2026-12-02T15:00:00Z" } } : { enabled: true }),
+        "POST http://127.0.0.1:1/quick-screen": (request: { body?: string | null }) => { stopped = request.body ?? ""; acting = false; return json({ enabled: true }); },
+      },
+    });
+    await app.waitUntil(() => app.window("quick-run").state()?.visible === true, { timeout: 15_000 });
+    expect(app.window("quick-run").state()?.focused).not.toBe(true);
+    await app.press("id:run-card >> id:run-card-stop");
+    await app.waitUntil(() => stopped.includes('"stop":true'), { timeout: 5_000 });
+    await app.waitUntil(() => app.window("quick-run").state() === null, { timeout: 8_000 });
+  }, 30_000);
+
+  test("Settings › Labs: Screen in Quick Chat is off until turned on; on, a missing permission is opened for the person", async () => {
+    let enabled = false;
+    const posts: string[] = [];
+    const status = { enabled: true, browser: { state: "ready", summary: "x" }, computer: { state: "permission", summary: "x", permissions: [
+      { id: "screen_recording", state: "granted" }, { id: "accessibility", state: "off" }] } };
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "labs" }),
+      network: {
+        "GET http://127.0.0.1:1/quick-screen": () => json({ enabled }),
+        "POST http://127.0.0.1:1/quick-screen": (request: { body?: string | null }) => { enabled = (request.body ?? "").includes('"enabled":true'); return json({ enabled }); },
+        "GET http://127.0.0.1:1/agent-use": () => json(status),
+        "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => { posts.push(request.body ?? ""); return json(status); },
+      },
+    });
+    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
+    await app.waitFor("id:mac-settings >> id:mac-labs-quick-screen", { timeout: 10_000 });
+    expect(app.shows("id:mac-settings >> id:mac-labs-accessibility")).toBe(false);
+    await app.press("id:mac-settings >> id:mac-labs-quick-screen");
+    await app.waitUntil(() => enabled, { timeout: 5_000 });
+    await app.waitFor("id:mac-settings >> id:mac-labs-accessibility-allow", { timeout: 8_000 });
+    await app.waitUntil(() => posts.some((body) => body.includes("accessibility")), { timeout: 5_000 });
+  }, 30_000);
+
   // The owner's 12-02 perch: the window 1280 wide behind other apps, a Session waiting on him ("1 needs you").
   const waiting = { id: "w-wait", name: "release notes", status: "blocked", needs_attention: true, cwd: "/home/me/mewla", command: "claude", provider: "claude", updated_at: Date.now() };
 

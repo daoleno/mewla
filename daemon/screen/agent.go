@@ -194,6 +194,15 @@ func (s *Service) SetWorkerNames(name func(id string) string) {
 	s.workerName = name
 }
 
+// SetOnScreen names the Workers that act on the person's own screen, in the
+// apps where they see them (Brain answering in Quick Chat): those apps are
+// never moved to the agent display. A session asks once, as it starts.
+func (s *Service) SetOnScreen(onScreen func(worker string) bool) {
+	s.agentMu.Lock()
+	defer s.agentMu.Unlock()
+	s.onScreen = onScreen
+}
+
 // SetWorkerAlive tells the screen whether a Worker is still running. A Worker
 // that is closed or whose Work ends gives back what it holds here at once:
 // its control of the screen, and the apps it left on the agent display.
@@ -232,12 +241,14 @@ type agentSession struct {
 	// releaseDisplay lets go of this agent's display hold.
 	releaseDisplay func()
 	worker         string
-	label          string
-	since          time.Time
-	session        Session
-	control        *Control
-	cancel         context.CancelCauseFunc
-	ctx            context.Context
+	// onScreen: this agent works where the person sees it; nothing is parked.
+	onScreen bool
+	label    string
+	since    time.Time
+	session  Session
+	control  *Control
+	cancel   context.CancelCauseFunc
+	ctx      context.Context
 	// stopped is set when the person stopped the agent or took the screen,
 	// whatever ended the session first.
 	stopped *atomic.Bool
@@ -595,6 +606,7 @@ func (s *Service) agentFor(worker string) (*agentSession, error) {
 		cancel: cancel, ctx: ctx, ready: make(chan struct{}), changed: make(chan struct{}), lastUse: time.Now(),
 		inflight: 1, // the caller's use, see agentFor
 		stopped:  stopped,
+		onScreen: s.onScreen != nil && s.onScreen(worker),
 	}
 	if reader, ok := s.backend.(elementReader); ok {
 		agent.readElements = reader.Elements
