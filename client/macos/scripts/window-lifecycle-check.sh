@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Mewla for Mac's window as a person meets it, on NSH 0.7's windows (macos-app.yml: a runner's screen, real input):
-#   1. the main window's close button hides it: the app (the menu bar cat) and its daemon run on, and the cat offers the
-#      quick chat's shortcut;
+#   1. the main window's close button hides it: the app (its Dock icon, the menu bar cat) and its daemon run on, and the
+#      cat offers the quick chat's shortcut;
 #   2. the Dock's reopen (`open` of the running app) shows the same window again;
 #   3. a click in Brain's composer gives it the keys, and what is typed lands in it (NSH 0.7: a press no longer moves
 #      the keyboard focus to a control); closed and reopened from the Dock, that draft is still there;
@@ -38,6 +38,8 @@ start_app() {
     "$D/$APP.app/Contents/MacOS/$APP" >> "$W/app.out" 2>&1 &
   pid=$!
 }
+# The app's kind as Launch Services holds it: Foreground is a Dock icon (Regular), UIElement none (Accessory).
+app_kind() { local asn; asn=$(lsappinfo find pid="$pid" 2>/dev/null); [ -n "$asn" ] && lsappinfo info -only ApplicationType "$asn" 2>/dev/null | sed -n 's/.*"ApplicationType"="\(.*\)".*/\1/p'; }
 # The app's windows on screen (Core Graphics, whatever its Space): "<width>x<height>" each.
 on_screen() { swift -e 'import CoreGraphics; import Foundation; let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]; for w in l where (w[kCGWindowOwnerName as String] as? String) == CommandLine.arguments[1] && (w[kCGWindowLayer as String] as? Int) == 0 { let b = w[kCGWindowBounds as String] as! [String: Any]; print("\((b["Width"] as! NSNumber).intValue)x\((b["Height"] as! NSNumber).intValue)") }' "$APP"; }
 start_app '{}'
@@ -52,6 +54,8 @@ shot open
 wait_more "window: main hidden" 0 15 && echo "1. closed: the window hid" || fail "the window did not hide on its close button"
 sleep 3
 kill -0 "$pid" 2>/dev/null && echo "1. the app runs on" || fail "the app ended with its window"
+for _ in $(seq 1 10); do [ "$(app_kind)" = Foreground ] && break; sleep 1; done
+[ "$(app_kind)" = Foreground ] && echo "1. the Dock icon stays with the window closed" || fail "the window is closed and the app left the Dock (application type: $(app_kind))"
 daemon_up && echo "1. its daemon runs on" || fail "the daemon stopped with the window"
 "$W/ax" windows "$APP" | tee "$W/closed.txt"
 grep -q "^280x134" "$W/closed.txt" && echo "1. the shortcut offer is up" || fail "no shortcut offer after the first close"
