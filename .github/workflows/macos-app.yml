@@ -107,6 +107,10 @@ jobs:
       # The thumbnail's unlistable folder itself shows only on a Mac with SIP on (this runner reads it): the owner's.
       - name: Dropped files are copied for the app and let go
         run: "cargo test --release --manifest-path client/macos/Cargo.toml dropped:: -- --nocapture"
+      # NSH's texts painted off the main thread (an IOSurface each) are drawn again when the window can be seen again;
+      # nothing else is marked (text_heal.rs).
+      - name: Texts painted off the main thread draw again, nothing else does
+        run: "cargo test --release --manifest-path client/macos/Cargo.toml text_heal:: -- --nocapture"
       - name: The bundles carry their daemon and CLI
         run: |
           set -euo pipefail
@@ -249,6 +253,36 @@ jobs:
           grep -iE "terminal|attach" "$D/state/logs/app-daemon.log" | tail -40 || true
           echo "--- the daemon's log, last 120 lines"; tail -120 "$D/state/logs/app-daemon.log" || true
           if grep -E "ERROR (js|nsh)" "$D"/data/logs/*; then exit 1; fi
+      # The owner's light-mode sidebar with no ink (12-02): Mewla Dev in light, its texts' pictures painted off the main
+      # thread cleared once it shows (MEWLA_APP_PROOF_BLANK_TEXT), captured; then Finder and Mewla Dev in front again,
+      # which draws them again (text_heal.rs), captured. A proof for the captures, never a gate.
+      - name: Texts cleared after their first paint come back when the app is in front again
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/dev-run"; P="$RUNNER_TEMP/heal-run"; mkdir -p "$P/data"
+          printf '%s' '{"mewla:theme_preference":"classic-light"}' > "$P/data/storage.json"
+          env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" SHELL=/bin/bash LANG=en_US.UTF-8 TMPDIR="$TMPDIR" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            MEWLA_APP_STATE_ROOT="$P/state" MEWLA_APP_DATA_DIR="$P/data" MEWLA_APP_ADDR=127.0.0.1:19878 \
+            MEWLA_APP_PHONE_ADDRESS=http://127.0.0.1:19878 MEWLA_APP_DEV_SCRIPT='{}' MEWLA_APP_PROOF_BLANK_TEXT=25 \
+            "$D/Mewla Dev.app/Contents/MacOS/Mewla Dev" > "$P/app.out" 2>&1 &
+          pid=$!
+          # Whatever happens here, nothing of this run is left for the next step (one Mewla Dev at a time).
+          finish() {
+            kill -TERM "$pid" 2>/dev/null || true
+            for i in $(seq 1 120); do pgrep -f "$P" >/dev/null || return 0; sleep 1; done
+            pkill -KILL -f "$P" || true
+          }
+          trap finish EXIT
+          for i in $(seq 1 60); do cat "$P"/data/logs/* 2>/dev/null | grep -q "text heal proof: cleared" && break; sleep 1; done
+          sleep 3
+          client/macos/scripts/capture-windows.sh "Mewla Dev" "$D/captures/heal" "light-cleared-" || true
+          osascript -e 'tell application "Finder" to activate'
+          sleep 2
+          osascript -e 'tell application id "com.daoleno.mewla.dev" to activate'
+          sleep 4
+          client/macos/scripts/capture-windows.sh "Mewla Dev" "$D/captures/heal" "light-healed-" || true
+          grep -h "text heal" "$P"/data/logs/* || true
       # NSH 0.7's windows: the close button hides the main window and the app and its daemon run on; the Dock's reopen
       # shows it again; a click in the composer gives it the keys; ⇧⌘Space opens the perch; Quit ends the app.
       - name: The window hides on close, the Dock brings it back, and Quit ends the app

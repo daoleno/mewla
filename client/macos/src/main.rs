@@ -23,7 +23,7 @@
 //! (the app's storage and logs), `MEWLA_APP_PHONE_ADDRESS` (the address the phone QR names),
 //! `MEWLA_APP_QUICK_CHAT_SHORTCUT`, `MEWLA_APP_BRAIN_HOST_EXECUTOR` (Brain held to one agent),
 //! `MEWLA_APP_DEV_SCRIPT` (a JSON proof script the app runs once connected) and
-//! `MEWLA_APP_BACKGROUND=1` (never the active app).
+//! `MEWLA_APP_BACKGROUND=1` (never the active app) and `MEWLA_APP_PROOF_BLANK_TEXT=<seconds>` (text_heal.rs's proof).
 
 #[cfg(target_os = "macos")]
 mod agent;
@@ -43,6 +43,8 @@ mod permissions;
 #[cfg(target_os = "macos")]
 mod secure;
 mod terminal;
+#[cfg(target_os = "macos")]
+mod text_heal;
 
 #[cfg(target_os = "macos")]
 fn main() -> std::process::ExitCode {
@@ -141,6 +143,13 @@ fn main() -> std::process::ExitCode {
     );
     install_host(&options.host, config, secrets, release, dropped::Copies::in_caches(&options.app_id), installed, start_hidden);
 
+    // NSH's texts painted off the main thread drawn again whenever the window can be seen again (text_heal.rs).
+    if let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() {
+        text_heal::install(mtm);
+    }
+    if let Some(seconds) = std::env::var("MEWLA_APP_PROOF_BLANK_TEXT").ok().and_then(|s| s.parse().ok()) {
+        text_heal::blank_for_proof(seconds);
+    }
     let code = run_app(AppSource::Bundle(launch.bundle), options);
     daemon::stop(child);
     code
