@@ -179,6 +179,10 @@ export function openPerch(): void {
   Window.open(Perch, {
     id: PERCH,
     kind: "popup",
+    // A panel that takes the keyboard without making Mewla the active app (as Spotlight's): activating the app brought
+    // its every window forward, the main window behind the person's apps with the perch (owner 12-02). `focus()` below
+    // still makes it key; the main window stays where it was, behind, hidden or closed.
+    activate: false,
     title: "Mewla",
     defaultSize: SIZE,
     defaultPosition: origin(lastItem),
