@@ -6,7 +6,6 @@
 //! - `secure.get` / `secure.set` / `secure.remove`: the device key and other secrets;
 //! - `app.pairing`: `mewla pair -json` of this computer's daemon (the phone QR, and the link the app pairs itself
 //!   with, silently: it is this computer);
-//! - `app.dock`: the Dock icon shown while the window is, hidden with only the menu bar cat;
 //! - `app.stop`: Stop Mewla on this Mac… (the LaunchAgent unregistered, then `mewla boot give-back`);
 //! - `link.start` / `link.stop` / `link.stopAll` / `link.events`: Mewla Relay's pinned tunnels (link.rs);
 //! - `app.permissionGuide`: System Settings on a permission's list with the panel to drag Mewla in (permissions.rs);
@@ -286,14 +285,6 @@ fn install_host(
     host.handle("app.legacyStorage", |call| call.reply(Ok(Value::Null)));
     host.handle("app.legacyStorageCopied", |call| call.reply(Ok(Value::Null)));
 
-    // `app.dock {shown}`: the Dock icon while a window of the app is shown, none with only the menu bar cat
-    // (DESIGN-MAC.md §2.4); the stock host sets the activation policy once, at launch.
-    host.handle("app.dock", move |call| {
-        let shown = call.data().get("shown").and_then(Value::as_bool).unwrap_or(true);
-        dispatch2::DispatchQueue::main().exec_async(move || set_dock_icon(shown));
-        call.reply(Ok::<Value, String>(Value::Null));
-    });
-
     // `app.permissionGuide {permission, state?}`: System Settings on the permission's list and the panel beside it with
     // Mewla's icon to drag in (permissions.rs), after clearing Mewla's own rows that do not count (`state`: the
     // daemon's); `{given}`: the daemon reads that grant as given, so the panel asking for it closes and Mewla comes to
@@ -447,32 +438,11 @@ fn run_cli(args: Vec<std::ffi::OsString>) -> std::process::ExitCode {
     std::process::ExitCode::from(126)
 }
 
-/// Shows or hides the app's Dock icon (Regular or Accessory); an app that never activates (Mewla Dev in the background,
-/// Prohibited) is left as it is.
-#[cfg(target_os = "macos")]
-fn set_dock_icon(shown: bool) {
-    use nsh_platform_macos::objc2::MainThreadMarker;
-    use nsh_platform_macos::objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
-
-    let Some(mtm) = MainThreadMarker::new() else { return };
-    let app = NSApplication::sharedApplication(mtm);
-    if app.activationPolicy() == NSApplicationActivationPolicy::Prohibited {
-        return;
-    }
-    let policy = if shown { NSApplicationActivationPolicy::Regular } else { NSApplicationActivationPolicy::Accessory };
-    let before = app.activationPolicy();
-    if before != policy {
-        app.setActivationPolicy(policy);
-    }
-    // What macOS holds now, not what was asked: the Mac run reads it (a Dock icon is Regular).
-    log::warn!("dock: shown {shown}: activation policy {:?} -> {:?}", before.0, app.activationPolicy().0);
-}
-
 /// The app's `nsh` resources and its window's options, read as NSH's release runner reads them
 /// (nsh-macos-app `setup`, NSH 0.7.1, Apache-2.0), with the app's data directory from `MEWLA_APP_DATA_DIR`.
 #[cfg(target_os = "macos")]
 fn setup() -> (std::path::PathBuf, nsh_platform_macos::AppOptions) {
-    use nsh_platform_macos::{ActivationPolicy, AppOptions, Appearance, AssetBase, Limits};
+    use nsh_platform_macos::{AppOptions, Appearance, AssetBase, Limits};
 
     let dir = std::env::current_exe()
         .and_then(|exe| exe.canonicalize())
@@ -503,15 +473,12 @@ fn setup() -> (std::path::PathBuf, nsh_platform_macos::AppOptions) {
         Some("dark") => options.appearance = Appearance::Dark,
         _ => {}
     }
-    if field("activationPolicy").as_deref() == Some("accessory") {
-        options.activation_policy = ActivationPolicy::Accessory;
-    }
     // The design's Brain frame (DESIGN-MAC.md `w-home`); `main` picks the first size (`first_size`).
     options.size = MAIN_SIZE;
-    // ⌘W hides the window; the app (the menu bar cat, the perch) keeps running until Quit.
+    // ⌘W hides the window; the app (the Dock icon, the menu bar cat, the perch) keeps running until Quit.
     options.keep_alive_on_close = true;
     // Mewla Dev on a Mac someone is using: never the active app, so its windows come up without taking the keyboard
-    // (NSApplicationActivationPolicyProhibited, as `nsh test --target macos` runs apps).
+    // (NSApplicationActivationPolicyProhibited, as `nsh test --target macos` runs apps); the one run with no Dock icon.
     options.background = std::env::var("MEWLA_APP_BACKGROUND").as_deref() == Ok("1");
     install_logger(&options.app_id, options.data_dir.as_deref());
     (dir, options)

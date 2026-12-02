@@ -25,7 +25,7 @@ import { isMacApp, isThisMac, joinLocalDaemon, localProblem, MAC_TITLE_BAR, show
 import { MENU_BAR_CLIPS, MENU_BAR_IMAGES } from "./menubarImages";
 import { startMacMenus } from "./menus";
 import { atLogin, readStartAtLogin, setStartAtLogin, toggleStartAtLogin } from "./login";
-import { MAC_SETTINGS, macShortcut, openMacSettings, type MacSettingsPage } from "./MacSettings";
+import { macShortcut, openMacSettings, type MacSettingsPage } from "./MacSettings";
 import { offerShortcutOnce, openShortcutOffer, startQuickChatShortcut } from "./QuickChatShortcut";
 import { openPairPhone } from "./PairPhone";
 import { openPerch, PERCH, sendToBrain, togglePerch } from "./Perch";
@@ -74,8 +74,8 @@ async function stopMewla(): Promise<void> {
 export function startMac(): void {
   if (!isMacApp()) return;
   const params = host.params as MacParams;
-  // The app runs with no window shown (the menu bar cat, the perch) until Quit; the Dock's reopen brings the window
-  // back. NSH 0.7's window model: the main window is the implicit first window `mount` opens (after this runs), and
+  // The app runs with no window shown (the menu bar cat, the perch, its Dock icon) until Quit; the Dock's reopen
+  // brings the window back. NSH 0.7's window model: the main window is the implicit first window `mount` opens (after this runs), and
   // a close press would close it for good, so it hides instead, as ⌘W does (menus.ts).
   Application.setQuitMode("explicit");
   Application.on("reopen", showMainWindow);
@@ -108,15 +108,11 @@ export function startMac(): void {
       });
     });
   });
-  // The Dock icon while the window shows; with it closed (⌘W hides it) only the menu bar cat stays.
+  // The window's shown/hidden state in the log (the lifecycle checks read it).
   let wasVisible: boolean | undefined;
   effect(() => {
     const visible = Window.get("main")?.state()?.visible;
     if (visible === undefined) return;
-    // The Dock icon shows while a window is open (§2.4): the window or Settings, minimized ones too (they live in the
-    // Dock; without its icon a minimized window had no way back: the Mac run saw Accessory after a minimize, 11-21).
-    const open = (state: { visible: boolean; minimized: boolean } | null | undefined) => Boolean(state && (state.visible || state.minimized));
-    void host.call("app.dock", { shown: open(Window.get("main")?.state()) || open(Window.get(MAC_SETTINGS)?.state()) }).catch(() => {});
     if (visible !== wasVisible) console.log(`window: main ${visible ? "shown" : "hidden"}`);
     wasVisible = visible;
   });
@@ -308,7 +304,7 @@ export function startMac(): void {
           if (script.session) openSession(script.session);
           if (script.size) Window.get("main")?.setBounds({ size: { width: script.size[0], height: script.size[1] } });
           if (script.fullScreen) Window.get("main")?.setMode("fullScreen");
-          // `minimize` seconds later the window goes to the Dock, which keeps the app's icon (the run reads the policy).
+          // `minimize` seconds later the window goes to the Dock.
           // The app's own update (macos-app.yml, `update`): once a newer release is found it is taken, as the row's button takes it.
           if (script.update) void updateProof();
           if (script.grant) void grantProof(script.grant);

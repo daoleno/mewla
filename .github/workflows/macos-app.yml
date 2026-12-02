@@ -165,7 +165,7 @@ jobs:
           # Terminal attach (w-attach): on Brain's terminal the header's Attach path with three files: one that goes up
           # (its path typed at the prompt), one whose name is too long to upload (a failed chip), one still uploading at the capture.
           # Then the pages and sizes the designer had no capture of: home, Calendar, Screen, This Mac, the window at
-          # 760 and in full screen. Last, the window minimized: the Dock keeps the app's icon (Regular, not Accessory).
+          # 760 and in full screen. Last, the window minimized.
           scripts=('main={"perch":true,"pairPhone":true}' 'general={"settings":"general","shortcutOffer":true}' 'access={"settings":"access"}' 'terminal={"terminal":true}' 'attach={"terminal":true,"attach":true}' 'noagent={}' \
             'home={}' 'calendar={"open":"calendar"}' 'screen={"open":"screen"}' 'mac={"open":"computer"}' 'small={"size":[760,720]}' 'full={"fullScreen":true}' 'minimize={"minimize":6}' 'grant={"grant":"asked"}' 'grantno={"grant":"not_now"}')
           for theme in light dark; do for entry in "${scripts[@]}"; do
@@ -232,8 +232,6 @@ jobs:
           cat "$D"/data/logs/* | grep "dev script: grant" || true
           grep -q 'dev script: grant card asked chrome' "$D"/data/logs/*
           grep -q 'dev script: grant pressed not_now: card declined' "$D"/data/logs/*
-          # Minimized, the window kept the app in the Dock: after each "minimized" no "dock: shown false" until the next launch.
-          cat "$D"/data/logs/* | awk '/dev script: minimized/ { on = 1; seen++ } /secrets:/ { on = 0 } on && /dock: shown false/ { print "the Dock icon went with the minimized window: " $0; bad = 1 } END { exit (bad || seen < 2) }'
           # Mewla Dev keeps its secrets in its scratch file, never the Keychain.
           grep -h "secrets:" "$D"/data/logs/* | sort -u
           grep -q "secrets: secure.json" "$D"/data/logs/*

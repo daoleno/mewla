@@ -126,5 +126,5 @@ shot fullscreen-again
 kill -TERM "$pid"; for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
 pkill -TERM -f "$W/state" || true
 
-log | grep -E "window: main|dock: shown" || true
+log | grep -E "window: main" || true
 [ -z "$failed" ]
