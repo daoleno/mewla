@@ -106,8 +106,10 @@ async function relaunchInstalled(version: string, force: boolean): Promise<boole
     // No storage: start again anyway; the version check still holds a loop to once a minute at most.
   }
   const hidden = mainWindowHidden();
-  console.log(`[app-update] the installed Mewla is ${version}: starting the window again as it${hidden ? ", hidden" : ""}`);
-  await host.call("app.relaunch", { hidden }, { timeout: 10_000 });
+  // Not in use (another app in front, or the window covered or hidden): the new window does not take the focus either.
+  const inactive = lifecycle() !== "active";
+  console.log(`[app-update] the installed Mewla is ${version}: starting the window again as it${hidden ? ", hidden" : ""}${inactive ? ", not in use" : ""}`);
+  await host.call("app.relaunch", { hidden, inactive }, { timeout: 10_000 });
   Application.quit();
   return true;
 }
@@ -138,6 +140,7 @@ const nshUpdater: DesktopUpdater = {
     await installDaemonUpdate(server);
   },
   active: () => lifecycle() === "active",
+  note: (message) => console.log(`[app-update] ${message}`),
   relaunch: (version, force) => relaunchInstalled(version, force),
   // The app on disk is no longer this window's (client/macos instance.rs): it hands over.
   replaced: async () => {

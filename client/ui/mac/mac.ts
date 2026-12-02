@@ -40,7 +40,7 @@ const perchShortcut = macShortcut;
 
 const LOGIN_DEFAULT_KEY = "mewla:mac:start_at_login_default";
 
-type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; relay?: string; allow?: "screen_recording" | "accessibility" } };
+type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; relay?: string; allow?: "screen_recording" | "accessibility" } };
 
 /** The menu bar cat's clip playing: the arc while Brain's turn runs, or a reaction once; its frame and its time. */
 type Playing = { clip: "arc" | MenuBarReaction; frame: number; ms: number };
@@ -78,7 +78,21 @@ export function startMac(): void {
   // brings the window back. NSH 0.7's window model: the main window is the implicit first window `mount` opens (after this runs), and
   // a close press would close it for good, so it hides instead, as ⌘W does (menus.ts).
   Application.setQuitMode("explicit");
-  Application.on("reopen", showMainWindow);
+  Application.on("reopen", () => {
+    console.log("app: reopen");
+    showMainWindow();
+  });
+  // When the app is the one in front, in the log: what an update's hand-over waits on (ui/update/update.ts).
+  effect(() => console.log(`app: lifecycle ${lifecycle()}`));
+  // Started again for an update while the person used another app: NSH takes the focus as the window shows (the
+  // activation lands a moment after the start, so it is given back once the app reports it active, not before); the
+  // person's app gets it back, so this window is as not in use as the one it replaces was (update.ts).
+  let gaveFocusBack = false;
+  effect(() => {
+    if (!params.startInactive || gaveFocusBack || lifecycle() !== "active") return;
+    gaveFocusBack = true;
+    void host.call("app.deactivate").catch(() => {});
+  });
   let wired: WindowRef | null = null;
   effect(() => {
     const main = Window.get("main");

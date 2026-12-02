@@ -81,6 +81,8 @@ export interface DesktopUpdater {
   relaunch?(version: string, force: boolean): Promise<boolean>;
   /** The app on disk is no longer this window's (an update replaced it), with the version there; null while it is. */
   replaced?(): Promise<{ version: string | null } | null>;
+  /** A line for the app's log: what the window waits for. */
+  note?(message: string): void;
 }
 
 /** The update as a row shows it: the version, and the fields an installer of another platform needs left empty. */
@@ -129,6 +131,7 @@ export class DesktopUpdateController {
   /** The person pressed Update: the window starts again as soon as the new app runs, in use or not. */
   private relaunchWanted = false;
   private relaunchedFor: string | null = null;
+  private waitingFor: string | null = null;
   /** The version of the app that replaced this window's on disk; null while it is this window's own. */
   private replacement: string | null = null;
   private readonly listeners = new Set<(state: AppUpdateState) => void>();
@@ -239,7 +242,11 @@ export class DesktopUpdateController {
   private async relaunchAs(version: string, asked: boolean, replaced: boolean): Promise<void> {
     if (!this.deps.relaunch) return;
     if (!asked && this.relaunchedFor === version) return;
-    if (!asked && !this.relaunchWanted && this.deps.active?.()) return;
+    if (!asked && !this.relaunchWanted && this.deps.active?.()) {
+      if (this.waitingFor !== version) this.deps.note?.(`Mewla ${version} is installed; this window is in use, so it starts again as it once it is not`);
+      this.waitingFor = version;
+      return;
+    }
     this.relaunchedFor = version;
     try {
       if (!(await this.deps.relaunch(version, asked || replaced))) this.warn("relaunch skipped", `already started again for ${version}`);

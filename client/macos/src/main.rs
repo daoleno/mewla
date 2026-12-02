@@ -68,6 +68,12 @@ fn main() -> std::process::ExitCode {
     let start_hidden = std::env::var("MEWLA_APP_START_HIDDEN").as_deref() == Ok("1");
     // SAFETY: no other thread runs yet.
     unsafe { std::env::remove_var("MEWLA_APP_START_HIDDEN") };
+    // Started again while the person was not using the window (`app.relaunch {inactive}`): the app that was in front
+    // (its pid; 0 when none was) gets the focus back as the new window shows (NSH activates every window it shows at
+    // launch, `open -g` or not). Read once, as the above.
+    let start_inactive = std::env::var("MEWLA_APP_START_INACTIVE").ok().and_then(|pid| pid.parse::<u32>().ok());
+    // SAFETY: no other thread runs yet.
+    unsafe { std::env::remove_var("MEWLA_APP_START_INACTIVE") };
     // Every part of `nsh/base` the app's code imports (the stock host serves only its core part to a Rust app). NSH 0.8's
     // runner reaches the parts through link-time gates so `nsh package` can drop unused ones; this host links them all.
     nsh_platform_macos::set_ui_sets(vec![nsh_base::registry()]);
@@ -141,7 +147,7 @@ fn main() -> std::process::ExitCode {
         options.data_dir.clone().or_else(|| nsh_engine::logging::log_dir(&options.app_id).and_then(|d| d.parent().map(Into::into))),
         keychain.then(|| options.app_id.clone()),
     );
-    install_host(&options.host, config, secrets, release, installed, start_hidden);
+    install_host(&options.host, config, secrets, release, installed, start_hidden, start_inactive);
 
     // NSH's texts painted off the main thread drawn again whenever the window can be seen again (text_heal.rs).
     if let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() {
@@ -163,6 +169,7 @@ fn install_host(
     release: bool,
     installed: Option<instance::Installed>,
     start_hidden: bool,
+    start_inactive: Option<u32>,
 ) {
     use serde_json::{Map, Value, json};
 
@@ -180,6 +187,9 @@ fn install_host(
     // The window this start replaces was hidden (`app.relaunch {hidden}`): ui/mac/mac.ts keeps the new one hidden.
     if start_hidden {
         params.insert("startHidden".into(), json!(true));
+    }
+    if start_inactive.is_some() {
+        params.insert("startInactive".into(), json!(true));
     }
     host.set_params(params);
 
@@ -233,6 +243,8 @@ fn install_host(
             return;
         };
         let hidden = call.data().get("hidden").and_then(Value::as_bool).unwrap_or(false);
+        // The window is not in use: the app in front now is the one the new window gives the focus back to.
+        let inactive = call.data().get("inactive").and_then(Value::as_bool).unwrap_or(false).then(front_app_pid);
         // An update this process staged for its quit would go over the app installed meanwhile (instance.rs).
         let pid = std::process::id();
         let held = instance::hold_staged_update(&app, pid).or_else(|| instance::held(&app, pid));
@@ -241,7 +253,7 @@ fn install_host(
         }
         let spawned = std::process::Command::new("/bin/sh")
             .arg("-c")
-            .arg(relaunch_script(hidden))
+            .arg(relaunch_script(hidden, inactive))
             .arg(std::process::id().to_string())
             .arg(&app)
             .arg(held.unwrap_or_default())
@@ -250,13 +262,22 @@ fn install_host(
             .stderr(std::process::Stdio::null())
             .process_group(0)
             .spawn();
-        log::warn!("relaunch: {} (hidden: {hidden}) once this process ends: {:?}", app.display(), spawned.as_ref().map(|child| child.id()));
+        log::warn!("relaunch: {} (hidden: {hidden}, inactive: {inactive:?}) once this process ends: {:?}", app.display(), spawned.as_ref().map(|child| child.id()));
         call.reply(spawned.map(|_| Value::Null).map_err(|err| err.to_string()));
     });
 
     // The Expo app's storage the phone hosts hand over once: a Mac never had one.
     host.handle("app.legacyStorage", |call| call.reply(Ok(Value::Null)));
     host.handle("app.legacyStorageCopied", |call| call.reply(Ok(Value::Null)));
+
+    // `app.deactivate`: the app gives the focus back to the app that was in front when the window it replaces was
+    // started again (ui/mac/mac.ts), on a later turn of the main queue. macOS lets an app give up the focus only to
+    // another: it yields to that app and asks it to come forward; with none known it just deactivates.
+    host.handle("app.deactivate", move |call| {
+        let front = start_inactive.unwrap_or(0);
+        dispatch2::DispatchQueue::main().exec_async(move || give_focus_back(front));
+        call.reply(Ok::<Value, String>(Value::Null));
+    });
 
     // `app.share {url}`: the link in the Mac's share menu over the window (share.rs), on a later turn of the main queue.
     host.handle("app.share", |call| {
@@ -403,11 +424,51 @@ fn install_host(
     });
 }
 
+/// The pid of the app in front (this one when it is; 0 when none is).
+#[cfg(target_os = "macos")]
+fn front_app_pid() -> u32 {
+    use nsh_platform_macos::objc2_app_kit::NSWorkspace;
+    NSWorkspace::sharedWorkspace().frontmostApplication().map_or(0, |app| u32::try_from(app.processIdentifier()).unwrap_or(0))
+}
+#[cfg(not(target_os = "macos"))]
+fn front_app_pid() -> u32 {
+    0
+}
+
+/// This app gives the focus to the app `pid` (`app.deactivate`), on the main thread: it yields its activation to it
+/// and asks it to come forward; with no such app it only deactivates.
+#[cfg(target_os = "macos")]
+fn give_focus_back(pid: u32) {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::{NSApplication, NSApplicationActivationOptions, NSRunningApplication};
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    let target = i32::try_from(pid).ok().filter(|pid| *pid > 0).and_then(NSRunningApplication::runningApplicationWithProcessIdentifier);
+    match target {
+        Some(target) => {
+            app.yieldActivationToApplication(&target);
+            let came = target.activateFromApplication_options(&NSRunningApplication::currentApplication(), NSApplicationActivationOptions::empty());
+            log::warn!("deactivate: the focus goes back to pid {pid}: {came}");
+        }
+        None => {
+            app.deactivate();
+            log::warn!("deactivate: no app to give the focus to (pid {pid}); deactivated");
+        }
+    }
+}
+#[cfg(not(target_os = "macos"))]
+fn give_focus_back(_pid: u32) {}
+
 /// The `app.relaunch` shell (`$0` the process to wait for, `$1` the app, `$2` what it held for its quit or ""): once
-/// that process ended, it removes what was held and opens the app, in the background, its window hidden when `hidden`.
+/// that process ended, it removes what was held and opens the app, in the background, its window hidden when `hidden`,
+/// and giving the focus back to the app `inactive` names (by pid) as it shows (the window it replaces was not in use).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn relaunch_script(hidden: bool) -> String {
-    let env = if hidden { "--env MEWLA_APP_START_HIDDEN=1 " } else { "" };
+fn relaunch_script(hidden: bool, inactive: Option<u32>) -> String {
+    let env = format!(
+        "{}{}",
+        if hidden { "--env MEWLA_APP_START_HIDDEN=1 ".to_string() } else { String::new() },
+        inactive.map(|pid| format!("--env MEWLA_APP_START_INACTIVE={pid} ")).unwrap_or_default()
+    );
     format!(
         "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; [ -n \"$2\" ] && rm -rf \"$2\"; exec /usr/bin/open -g {env}\"$1\""
     )
@@ -533,12 +594,16 @@ mod tests {
     #[test]
     fn a_relaunch_opens_the_app_once_this_process_ended_and_hidden_only_when_asked() {
         assert_eq!(
-            relaunch_script(false),
+            relaunch_script(false, None),
             r#"while kill -0 "$0" 2>/dev/null; do sleep 0.2; done; [ -n "$2" ] && rm -rf "$2"; exec /usr/bin/open -g "$1""#
         );
         assert_eq!(
-            relaunch_script(true),
+            relaunch_script(true, None),
             r#"while kill -0 "$0" 2>/dev/null; do sleep 0.2; done; [ -n "$2" ] && rm -rf "$2"; exec /usr/bin/open -g --env MEWLA_APP_START_HIDDEN=1 "$1""#
+        );
+        assert_eq!(
+            relaunch_script(false, Some(321)),
+            r#"while kill -0 "$0" 2>/dev/null; do sleep 0.2; done; [ -n "$2" ] && rm -rf "$2"; exec /usr/bin/open -g --env MEWLA_APP_START_INACTIVE=321 "$1""#
         );
     }
 
@@ -549,7 +614,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("held/held")).unwrap();
         let opened = dir.join("opened");
-        let script = relaunch_script(true).replace("exec /usr/bin/open -g ", &format!("echo >{} ", opened.display()));
+        let script = relaunch_script(true, None).replace("exec /usr/bin/open -g ", &format!("echo >{} ", opened.display()));
         let mut old = std::process::Command::new("/bin/sh").args(["-c", "sleep 0.6"]).spawn().unwrap();
         let mut shell = std::process::Command::new("/bin/sh")
             .args(["-c", &script, &old.id().to_string(), "/Applications/Mewla.app", &dir.join("held").to_string_lossy()])
