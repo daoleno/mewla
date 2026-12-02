@@ -30,23 +30,24 @@ cc = "1"
 # runtime must be the same version. The features are those of NSH's release runner (nsh-macos-app): the app uses
 # zlib, crypto, WebSocket, the terminal, SVG and the rest.
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "=0.7.2", features = ["js", "shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "zlib", "crypto", "websocket", "updater", "svg"] }
-nsh-platform-apple = "=0.7.2"
-nsh-engine = "=0.7.2"
+nsh-platform-macos = { version = "=0.8.0", features = ["js", "shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "zlib", "crypto", "websocket", "updater", "svg"] }
+nsh-platform-apple = "=0.8.0"
+nsh-engine = "=0.8.0"
 # The main window's launch options (MainWindowOptions: its title bar and kept placement, main.rs).
-nsh-core = "=0.7.2"
-nsh-base = "=0.7.2"
+nsh-core = "=0.8.0"
+nsh-base = "=0.8.0"
 dispatch2 = "0.3.1"
 core-foundation = "0.10.1"
 objc2-foundation = { version = "0.3.2", features = ["NSString", "NSError", "NSArray", "NSBundle", "NSDictionary", "NSValue", "NSURL", "NSGeometry", "NSObject", "NSEnumerator", "NSAttributedString", "NSRange", "NSNotification"] }
 objc2-service-management = { version = "0.3.2", features = ["SMAppService", "objc2-foundation"] }
-# The permission panel beside System Settings (permissions.rs); already in the lock through NSH.
+# The permission panel beside System Settings (permissions.rs) and the share menu (share.rs); already in the lock
+# through NSH.
 objc2 = "0.6.5"
 # The terminal view (terminal/): CoreText runs on CoreGraphics; already in the lock through NSH.
 objc2-core-foundation = { version = "0.3.2", features = ["CFAttributedString", "CFCGTypes", "CFData", "CFString"] }
 objc2-core-graphics = { version = "0.3.2", features = ["CGContext", "CGBitmapContext", "CGColorSpace", "CGImage", "CGPath"] }
 objc2-core-text = { version = "0.3.2", features = ["CTLine", "CTFont", "CTFontDescriptor", "CTFontManager", "CTStringAttributes", "objc2-core-graphics"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "objc2-core-foundation", "NSFontDescriptor", "NSApplication", "NSResponder", "NSView", "NSControl", "NSImageView", "NSImage", "NSPanel", "NSWindow", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSFont", "NSRunningApplication", "NSScreen", "NSText", "NSTextField", "NSWorkspace", "NSPasteboard", "NSGraphics", "NSAccessibility", "NSAccessibilityProtocols", "NSGraphicsContext", "NSTextInputClient", "NSTextInputContext", "NSAttributedString", "NSMenu", "NSMenuItem", "NSCursor", "NSTrackingArea", "objc2-core-graphics", "objc2-quartz-core"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "objc2-core-foundation", "NSFontDescriptor", "NSApplication", "NSResponder", "NSView", "NSControl", "NSImageView", "NSImage", "NSPanel", "NSWindow", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSFont", "NSRunningApplication", "NSScreen", "NSText", "NSTextField", "NSWorkspace", "NSPasteboard", "NSGraphics", "NSAccessibility", "NSAccessibilityProtocols", "NSGraphicsContext", "NSTextInputClient", "NSTextInputContext", "NSAttributedString", "NSMenu", "NSMenuItem", "NSCursor", "NSTrackingArea", "NSSharingService", "objc2-core-graphics", "objc2-quartz-core"] }
 # NSH's text layers drawn again when the window can be seen again (text_heal.rs); already in the lock through NSH.
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "objc2-core-foundation"] }
 # The release's secrets in the Keychain (secure.rs); already in the lock through NSH's networking.

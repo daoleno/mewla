@@ -6,6 +6,7 @@
 //! - `secure.get` / `secure.set` / `secure.remove`: the device key and other secrets;
 //! - `app.pairing`: `mewla pair -json` of this computer's daemon (the phone QR, and the link the app pairs itself
 //!   with, silently: it is this computer);
+//! - `app.share`: a link handed to the Mac's share menu (share.rs);
 //! - `app.stop`: Stop Mewla on this Mac… (the LaunchAgent unregistered, then `mewla boot give-back`);
 //! - `link.start` / `link.stop` / `link.stopAll` / `link.events`: Mewla Relay's pinned tunnels (link.rs);
 //! - `app.permissionGuide`: System Settings on a permission's list with the panel to drag Mewla in (permissions.rs);
@@ -41,6 +42,8 @@ mod instance;
 mod permissions;
 #[cfg(target_os = "macos")]
 mod secure;
+#[cfg(target_os = "macos")]
+mod share;
 mod terminal;
 #[cfg(target_os = "macos")]
 mod text_heal;
@@ -68,7 +71,8 @@ fn main() -> std::process::ExitCode {
     let start_hidden = std::env::var("MEWLA_APP_START_HIDDEN").as_deref() == Ok("1");
     // SAFETY: no other thread runs yet.
     unsafe { std::env::remove_var("MEWLA_APP_START_HIDDEN") };
-    // Every part of `nsh/base` the app's code imports (the stock host serves only its core part to a Rust app).
+    // Every part of `nsh/base` the app's code imports (the stock host serves only its core part to a Rust app). NSH 0.8's
+    // runner reaches the parts through link-time gates so `nsh package` can drop unused ones; this host links them all.
     nsh_platform_macos::set_ui_sets(vec![nsh_base::registry()]);
     // The terminal's native view (`mewla.terminal`, terminal/), as client/ios and client/android register theirs.
     nsh_platform_macos::set_components(terminal::register);
@@ -285,6 +289,22 @@ fn install_host(
     host.handle("app.legacyStorage", |call| call.reply(Ok(Value::Null)));
     host.handle("app.legacyStorageCopied", |call| call.reply(Ok(Value::Null)));
 
+    // `app.share {url}`: the link in the Mac's share menu over the window (share.rs), on a later turn of the main queue.
+    host.handle("app.share", |call| {
+        let url = call.data().get("url").and_then(Value::as_str).unwrap_or_default().to_owned();
+        if let Err(error) = share::parse(&url) {
+            call.reply(Err::<Value, String>(error));
+            return;
+        }
+        dispatch2::DispatchQueue::main().exec_async(move || {
+            let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() else { return };
+            if let Ok(url) = share::parse(&url) {
+                share::show(mtm, url);
+            }
+        });
+        call.reply(Ok::<Value, String>(Value::Null));
+    });
+
     // `app.permissionGuide {permission, state?}`: System Settings on the permission's list and the panel beside it with
     // Mewla's icon to drag in (permissions.rs), after clearing Mewla's own rows that do not count (`state`: the
     // daemon's); `{given}`: the daemon reads that grant as given, so the panel asking for it closes and Mewla comes to
@@ -439,7 +459,7 @@ fn run_cli(args: Vec<std::ffi::OsString>) -> std::process::ExitCode {
 }
 
 /// The app's `nsh` resources and its window's options, read as NSH's release runner reads them
-/// (nsh-macos-app `setup`, NSH 0.7.1, Apache-2.0), with the app's data directory from `MEWLA_APP_DATA_DIR`.
+/// (nsh-macos-app `setup`, NSH 0.8.0, Apache-2.0), with the app's data directory from `MEWLA_APP_DATA_DIR`.
 #[cfg(target_os = "macos")]
 fn setup() -> (std::path::PathBuf, nsh_platform_macos::AppOptions) {
     use nsh_platform_macos::{AppOptions, Appearance, AssetBase, Limits};

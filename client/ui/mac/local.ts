@@ -49,6 +49,14 @@ export async function daemonPairing(): Promise<DaemonPairing> {
   return (await host.call("app.pairing", {}, { timeout: 120_000 })) as DaemonPairing;
 }
 
+/**
+ * Hands a link to the Mac's share menu (AppKit's `NSSharingServicePicker`, client/macos `app.share`): AirDrop,
+ * Messages, Mail. The host answers once the menu is scheduled; what the user picks is not reported.
+ */
+export async function shareLink(url: string): Promise<void> {
+  await host.call("app.share", { url });
+}
+
 export async function setMacLAN(enabled: boolean): Promise<void> {
   await host.call("app.setLAN", { enabled }, { timeout: 100_000 });
 }
