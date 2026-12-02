@@ -22,8 +22,8 @@ const pairing = {
   local_link: "mewla://settings?p=local",
 };
 
-function macHost(devScript: Record<string, unknown>, daemon: Record<string, unknown> = {}) {
-  const host = phoneHost({ brain, conversations: { "brain-host": [] }, ...daemon }, { "app.pairing": () => pairing });
+function macHost(devScript: Record<string, unknown>, daemon: Record<string, unknown> = {}, calls: Record<string, (data: any) => unknown> = {}) {
+  const host = phoneHost({ brain, conversations: { "brain-host": [] }, ...daemon }, { "app.pairing": () => pairing, ...calls });
   return { ...host, params: { ...host.params, devScript } };
 }
 
@@ -99,6 +99,17 @@ describe("Mewla for Mac", () => {
     expect(app.shows("text:Send to phone")).toBe(true);
     await app.press("id:pair-phone-close");
     await app.waitUntil(() => !app.shows("id:pair-phone-qr"), { timeout: 5_000 });
+  }, 30_000);
+
+  test("Send to phone hands the shown code's link to the Mac's share menu (the host's app.share)", async () => {
+    const shared: unknown[] = [];
+    const host = macHost({ pairPhone: true }, {}, { "app.share": (data) => void shared.push(data) });
+    const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host });
+    await app.waitFor("id:pair-phone-dialog >> id:pair-phone-qr", { timeout: 15_000 });
+    await app.press("text:This Wi‑Fi");
+    await app.press("id:pair-phone-send");
+    await app.waitUntil(() => shared.length === 1, { timeout: 5_000 });
+    expect(shared[0]).toEqual({ url: "mewla://settings?p=wifi" });
   }, 30_000);
 
   test("the menu bar's Go menu goes to a place by its shortcut: ⌘2 is All Sessions", async () => {
