@@ -19,7 +19,7 @@
     }
   ],
   "fixes": [
-    "A file on another computer, named in a reply, opens with one tap, even if its name has spaces.",
+    "A file on another computer, named in a reply, opens with one tap, whatever the computer is called.",
     "A network blip, timeout or server error no longer shows a connected account as broken."
   ]
 }
