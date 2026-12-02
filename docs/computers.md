@@ -120,6 +120,7 @@ mewla worker spawn -computer mac -executor claude -cwd ~/Projects/site -context 
 ```sh
 mewla computers read mac:~/Projects/site/RESULT.md   # print a file there (-o FILE saves it)
 mewla computers ls mac:~/Projects/site               # list a folder there
+mewla computers read "Paul's MacBook Pro:~/x/RESULT.md"   # a name with spaces or an apostrophe: quote it
 mewla computers run mac -- git -C ~/Projects/site status   # run a command there, exit code included
 ```
 

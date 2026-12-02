@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -87,22 +88,72 @@ func (l *recordingLedger) ApplyDelegatedTurnProgress(watcher.TurnFact) (watcher.
 }
 
 func TestComputerPaths(t *testing.T) {
+	known := []string{"mac", "Mac mini", "Mac", "daoleno的MacBook Pro", "Paul’s MacBook Pro", "Paul's Mac", "win", "Lab: east"}
 	for value, want := range map[string]string{
 		"mac:/Users/me/RESULT.md": "mac|/Users/me/RESULT.md",
 		"mac:~/x":                 "mac|~/x",
 		"win:C:\\Users\\me":       "win|C:\\Users\\me",
-		"/home/me/x":              "",
-		"C:\\Users":               "",
-		"https://example.com/x":   "",
-		"mac:relative":            "",
+		"win:D:/out/q3":           "win|D:/out/q3",
+		"daoleno的MacBook Pro:/Users/daoleno/tmp/x.md": "daoleno的MacBook Pro|/Users/daoleno/tmp/x.md",
+		"daoleno的macbook pro:/Users/me":               "daoleno的macbook pro|/Users/me",
+		"Paul’s MacBook Pro:/Users/paul":              "Paul’s MacBook Pro|/Users/paul",
+		"Paul's Mac:~/x y.md":                         "Paul's Mac|~/x y.md",
+		"Mac mini:/Users/me/a:b.md":                   "Mac mini|/Users/me/a:b.md",
+		"Mac:/Users/me/Mac mini:/x":                   "Mac|/Users/me/Mac mini:/x",
+		"Lab: east:/srv/x":                            "Lab: east|/srv/x",
+		// Not a known name: split at the first ":" for the caller to
+		// resolve (a unique name prefix, an id), as it always was.
+		"work:/srv/x":           "work|/srv/x",
+		"Mac m:/srv":            "Mac m|/srv",
+		"/home/me/x":            "",
+		"C:\\Users":             "",
+		"C:/Users":              "",
+		"https://example.com/x": "",
+		"mac:relative":          "",
+		"mac:\\Users":           "",
+		"mac:":                  "",
+		":/x":                   "",
 	} {
-		computer, path, ok := SplitComputerPath(value)
+		computer, path, ok := SplitComputerPath(value, known)
 		got := ""
 		if ok {
 			got = computer + "|" + path
 		}
 		if got != want {
 			t.Errorf("%q = %q, want %q", value, got, want)
+		}
+	}
+}
+
+func TestManagerSplitsPathsByKnownNames(t *testing.T) {
+	authManager, err := auth.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{opts: Options{Auth: authManager}}
+	for i, name := range []string{"daoleno的MacBook Pro", "Mac", "Mac mini"} {
+		m.state.Peers = append(m.state.Peers, outboundPeer{Name: name, DaemonID: fmt.Sprintf("%064x", i+1)})
+	}
+	for value, want := range map[string]string{
+		"daoleno的MacBook Pro:/Users/daoleno/tmp/x/RESULT.md": "daoleno的MacBook Pro|/Users/daoleno/tmp/x/RESULT.md",
+		"Mac mini:/srv/x": "Mac mini|/srv/x",
+		"Mac:/srv/x":      "Mac|/srv/x",
+		// A name prefix that is unique still names its computer.
+		"daoleno:/srv/x": "daoleno|/srv/x",
+	} {
+		computer, path, err := m.SplitPath(value)
+		if err != nil {
+			t.Errorf("%q: %v", value, err)
+			continue
+		}
+		if got := computer + "|" + path; got != want {
+			t.Errorf("%q = %q, want %q", value, got, want)
+		}
+	}
+	for _, value := range []string{"nobody:/srv/x", "Not a Mac:/srv/x", "/srv/x"} {
+		_, _, err := m.SplitPath(value)
+		if err == nil || !strings.Contains(err.Error(), "daoleno的MacBook Pro, Mac, Mac mini") && !strings.Contains(err.Error(), "known computers") {
+			t.Errorf("%q: error %v does not list the known computers", value, err)
 		}
 	}
 }

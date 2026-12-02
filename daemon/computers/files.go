@@ -48,17 +48,83 @@ type readReply struct {
 	Size int64  `json:"size"`
 }
 
-// SplitComputerPath splits "mac:/path" into its computer and path. A plain
-// path, a Windows drive ("C:\…") and a URL are not computer paths.
-func SplitComputerPath(value string) (computer, path string, ok bool) {
-	name, rest, found := strings.Cut(value, ":")
-	if !found || name == "" || len(name) == 1 || strings.HasPrefix(rest, "//") || strings.ContainsAny(name, "/\\ ") {
-		return "", "", false
+// SplitComputerPath splits "<computer>:<path>" into its computer and path.
+// The computer is the longest of known (names; ids are not listed) that the
+// value starts with, then ":", then an absolute path, so a name may hold
+// spaces, apostrophes, CJK, even ":" ("daoleno的MacBook Pro:/Users/me/x",
+// "Paul's MacBook Pro:/Users/me/x") and the path may be a Windows drive
+// ("win:C:\Users\me"). A value no known name opens is split at its first
+// ":" instead, when that cannot be a plain path, a drive or a URL, and the
+// name is left for the caller to resolve (a unique name prefix or an id).
+func SplitComputerPath(value string, known []string) (computer, path string, ok bool) {
+	value = strings.TrimSpace(value)
+	for i := len(value) - 1; i > 1; i-- {
+		if value[i] != ':' {
+			continue
+		}
+		name, rest := value[:i], value[i+1:]
+		if !absoluteRemotePath(rest) {
+			continue
+		}
+		for _, candidate := range known {
+			if len(candidate) > 1 && strings.EqualFold(name, candidate) {
+				return name, rest, true
+			}
+		}
 	}
-	if !strings.HasPrefix(rest, "/") && !strings.HasPrefix(rest, "~") && !(len(rest) > 2 && rest[1] == ':') {
+	name, rest, found := strings.Cut(value, ":")
+	if !found || len(name) < 2 || strings.HasPrefix(rest, "//") || strings.ContainsAny(name, "/\\") || !absoluteRemotePath(rest) {
 		return "", "", false
 	}
 	return name, rest, true
+}
+
+// absoluteRemotePath is a path another computer reads as its own: rooted, in
+// its home, or on a Windows drive.
+func absoluteRemotePath(path string) bool {
+	if strings.HasPrefix(path, "//") {
+		return false
+	}
+	if strings.HasPrefix(path, "/") || strings.HasPrefix(path, "~") {
+		return true
+	}
+	if len(path) > 2 && path[1] == ':' && path[2] != ':' {
+		letter := path[0] | 0x20
+		return letter >= 'a' && letter <= 'z' && (path[2] == '\\' || path[2] == '/')
+	}
+	return false
+}
+
+// SplitPath splits "<computer>:<path>" against the computers this one knows,
+// the one parse every surface of this form shares (read, ls, the brief copy's
+// reading back). A name no computer has is refused with the names there are.
+func (m *Manager) SplitPath(value string) (computer, path string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	views := m.peersLocked()
+	known := make([]string, 0, len(views))
+	seen := map[string]bool{}
+	for _, view := range views {
+		if view.Name != "" && !seen[view.Name] {
+			seen[view.Name] = true
+			known = append(known, view.Name)
+		}
+	}
+	list := "no computer is paired yet; see mewla computers invite"
+	if len(known) > 0 {
+		list = "known computers: " + strings.Join(known, ", ")
+	}
+	computer, path, ok := SplitComputerPath(value, known)
+	if !ok {
+		return "", "", fmt.Errorf("name a file as <computer>:<path>, like mac:/Users/me/RESULT.md (%s)", list)
+	}
+	if _, _, err := m.resolveLocked(computer); err != nil {
+		if strings.HasPrefix(err.Error(), "no computer named") {
+			return "", "", fmt.Errorf("no computer named %q (%s)", computer, list)
+		}
+		return "", "", err
+	}
+	return computer, path, nil
 }
 
 func cleanLocalPath(path string) (string, error) {
@@ -197,9 +263,9 @@ func (m *Manager) ReadFile(ctx context.Context, computer, path string, w io.Writ
 const maxControlRead = 32 << 20
 
 func (m *Manager) handleFile(ctx context.Context, req Request) (Result, error) {
-	computer, path, ok := SplitComputerPath(req.Path)
-	if !ok {
-		return Result{}, fmt.Errorf("name a file as <computer>:<path>, like mac:/Users/me/RESULT.md")
+	computer, path, err := m.SplitPath(req.Path)
+	if err != nil {
+		return Result{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
