@@ -73,7 +73,7 @@ export function BrainCantStartNotice(props: { onSwitchExecutor?: () => void; sou
           <View class="flex-row items-start gap-3.5">
             <Icon name="alert-circle" size={24} tone="soft" />
             <View class="flex-1">
-              <Text class="text-body font-semibold">Brain can't start</Text>
+              <Text class="text-body font-semibold">{problem()!.code === "off" ? "Brain is off" : "Brain can't start"}</Text>
               <Text class="mt-0.5 text-sub text-muted-foreground">{problem()!.detail}</Text>
             </View>
           </View>

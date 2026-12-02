@@ -14,6 +14,7 @@ import { refreshOpened, tray } from "../tray/state";
 import { homeHeaderInset, SelectedWell, TrayBody, type TrayOpeners } from "../tray/Tray";
 import { currentBrain } from "../brain";
 import { isMacApp, isThisMac, localProblem, macLightsRow } from "../mac/local";
+import { DevBadge } from "../mac/DevBadge";
 import { paletteOpen } from "./desktop/Overlays";
 import { paneRange, paneWidth, setPaneWidth } from "./layout";
 import { closeBeside, goHome, nav, openPage, shown } from "./nav";
@@ -56,7 +57,7 @@ function PaneHeader() {
             <Text testID="pane-state" class={`${MAC ? "text-[12px] leading-[16px]" : "text-sub"} line-clamp-1 ${line().ink ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{MAC && isThisMac(current()) ? `This Mac · ${thisMacSays({ problem: localProblem(), state: { entry: "current", kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined }, words: line().words })}` : line().words}</Text>
           </View></If>
       </View>
-      <If when={macLightsRow() === 0}><UpdateButton /></If>
+      <If when={macLightsRow() === 0}><DevBadge /><UpdateButton /></If>
     </View>
   );
 }
@@ -172,7 +173,7 @@ export function LeftPane() {
       style={{ width: paneWidth(), paddingTop: homeHeaderInset() + macLightsRow() }}>
       <If when={isMacApp()}><MaterialTint material="sidebar" /></If>
       {/* The Mac's title bar, right of the traffic lights: the one place the Update button waits (full screen has no such row: the pane header's). */}
-      <If when={macLightsRow() > 0}><View testID="title-bar-update" class="absolute right-2.5 flex-row items-center" style={{ top: homeHeaderInset(), height: macLightsRow() }}><UpdateButton /></View></If>
+      <If when={macLightsRow() > 0}><View testID="title-bar-update" class="absolute right-2.5 flex-row items-center" style={{ top: homeHeaderInset(), height: macLightsRow() }}><DevBadge /><UpdateButton /></View></If>
       <PaneHeader />
       <SearchOrRun />
       <BrainRow />

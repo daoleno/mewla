@@ -35,7 +35,7 @@ export type BrainExecutorState = { installed: boolean };
 
 /** Why Brain has no running host, said by the computer (daemon brain.HostProblem). */
 export type BrainHostProblem = {
-  /** not_installed, unsupported, start_failed, not_started or not_ready; a newer computer may say more. */
+  /** not_installed, unsupported, start_failed, not_started, not_ready, off (a test copy with no Brain) or not_configured; a newer computer may say more. */
   code: string;
   executor: string;
   detail: string;

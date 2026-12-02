@@ -157,6 +157,17 @@ describe("Brain's states (§1.3)", () => {
     await app.waitUntil(() => said(app) === "switch-executor | switched");
   }, 20_000);
 
+  test("a test copy's Brain is off: it says so, and offers no agent to switch to", async () => {
+    const off = { ...brain, host_worker: null, host_executor: { id: "none", name: "none" }, host_problem: { code: "off", executor: "none", detail: "Brain is off in this test copy: it has no agent and answers nothing.", installed_executors: [] } };
+    const c = computer({ view: "cant-start", brain: off });
+    const app = await open(HARNESS, { platform: "android", host: c.host });
+    await app.waitFor("text:Brain is off");
+    expect(app.texts()).toContain(off.host_problem.detail);
+    expect(app.texts()).not.toContain("Brain can't start");
+    expect(app.shows("id:brain-switch-executor")).toBe(false);
+    expect(app.shows("id:brain-use-suggested")).toBe(false);
+  }, 20_000);
+
   test("Brain can't start, a refused switch: the computer's words under the buttons", async () => {
     const c = computer({ view: "cant-start", brain: cantStart }, { brain_set_executor: () => ({ error: "claude is not installed" }) });
     const app = await open(HARNESS, { platform: "android", host: c.host });

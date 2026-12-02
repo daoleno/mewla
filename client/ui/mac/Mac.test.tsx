@@ -411,6 +411,17 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => app.window("main").state()?.visible === true, { timeout: 5_000 });
   }, 30_000);
 
+  test("Mewla Dev says so in its title bar; the release does not", async () => {
+    const dev = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({}) });
+    await dev.waitFor("id:composer", { timeout: 15_000 });
+    expect(dev.shows("id:dev-badge")).toBe(true);
+    expect(dev.texts()).toContain("Mewla Dev");
+    const base = macHost({});
+    const release = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: { ...base, params: { ...base.params, release: true } } });
+    await release.waitFor("id:composer", { timeout: 15_000 });
+    expect(release.shows("id:dev-badge")).toBe(false);
+  }, 30_000);
+
   test("the close button works again after the Dock's reopen: every close hides the window", async () => {
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({}) });
     await app.waitFor("id:composer", { timeout: 15_000 });

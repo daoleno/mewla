@@ -20,7 +20,7 @@
 //! host and the cloud CLIs to that Mewla: `MEWLA_BESIDE_INSTALLED`), named by the environment:
 //! `MEWLA_APP_STATE_ROOT` (the daemon's state root), `MEWLA_APP_ADDR` (`127.0.0.1:<port>`), `MEWLA_APP_DATA_DIR`
 //! (the app's storage and logs), `MEWLA_APP_PHONE_ADDRESS` (the address the phone QR names),
-//! `MEWLA_APP_QUICK_CHAT_SHORTCUT`, `MEWLA_APP_BRAIN_HOST_EXECUTOR` (Brain held to one agent),
+//! `MEWLA_APP_QUICK_CHAT_SHORTCUT`, `MEWLA_APP_BRAIN_HOST_EXECUTOR` (Brain held to one agent, or `none`: no Brain host),
 //! `MEWLA_APP_DEV_SCRIPT` (a JSON proof script the app runs once connected) and
 //! `MEWLA_APP_BACKGROUND=1` (never the active app) and `MEWLA_APP_PROOF_BLANK_TEXT=<seconds>` (text_heal.rs's proof).
 

@@ -56,8 +56,11 @@ A Worker that Brain on that Mac starts for the task:
 - builds Mewla Dev (`package.sh --dev`: com.daoleno.mewla.dev, its own state and port, its daemon its child) beside
   the installed Mewla.app, then rebuilds incrementally as above. It signs every rebuild with one fixed local identity,
   never ad hoc: a new identity loses Mewla Dev's grants and prompts on the owner's screen;
-- runs Mewla Dev with `MEWLA_APP_BACKGROUND=1` (never the active app) and an inert Brain executor
-  (`MEWLA_APP_BRAIN_HOST_EXECUTOR`), never the owner's `claude` login.
+- runs Mewla Dev with `MEWLA_APP_BACKGROUND=1` (never the active app) and no Brain host at all
+  (`MEWLA_APP_BRAIN_HOST_EXECUTOR=none`: no agent starts and nothing answers), never the owner's `claude` login.
+  Any other value must be a configured executor; the daemon refuses to start on a name that matches none (the old
+  `agent` did, and ran a real Claude as Brain on the owner's Mac, 12-02). Mewla Dev's windows say "Mewla Dev" in the
+  title bar.
 
 **Input: elements only, always.** No pointer or keyboard events at all, whether or not the owner is at the Mac. That
 means no CGEvent, no System Events keystrokes, no `activate` or `frontmost`. The Worker acts through Accessibility

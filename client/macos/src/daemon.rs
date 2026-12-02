@@ -55,8 +55,9 @@ impl Config {
             // It runs beside the Mewla installed here, which owns the computer-wide setup: Chrome's native host, the
             // cloud CLIs and the computer's cloud profiles are left to that one.
             command.env("MEWLA_BESIDE_INSTALLED", "1");
-            // Mewla Dev on someone's Mac may hold Brain to one agent (`MEWLA_APP_BRAIN_HOST_EXECUTOR`, e.g. codex,
-            // which is told its folder trust per launch and so writes nothing into the person's agent config).
+            // Mewla Dev on someone's Mac holds Brain to `none` (`MEWLA_APP_BRAIN_HOST_EXECUTOR=none`: no Brain host, no agent
+            // started, nothing answers) or to one configured agent (e.g. codex, which is told its folder trust per launch and
+            // so writes nothing into the person's agent config). The daemon refuses a name that matches no executor.
             if let Ok(executor) = std::env::var("MEWLA_APP_BRAIN_HOST_EXECUTOR") {
                 command.env("MEWLA_BRAIN_HOST_EXECUTOR", executor);
             }
