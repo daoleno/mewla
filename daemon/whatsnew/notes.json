@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.4.44",
+      "date": "2026-12-03",
+      "highlights": [],
+      "fixes": [
+        "A file on another computer, named in a reply, opens with one tap, even if its name has spaces.",
+        "A network blip, timeout or server error no longer shows a connected account as broken."
+      ]
+    },
+    {
       "version": "0.4.43",
       "date": "2026-12-02",
       "highlights": [],

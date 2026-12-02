@@ -1,6 +1,31 @@
 {
   "releases": [
     {
+      "version": "0.4.44",
+      "date": "2026-12-03",
+      "highlights": [
+        {
+          "id": "0.4.44-mac-option-space",
+          "title": "Quick Chat on ⌥Space",
+          "line": "Press ⌥Space on your Mac to talk to Brain; ⇧⌘Space if another app holds it.",
+          "media": {
+            "scene": "mac-app"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          },
+          "platforms": [
+            "macos"
+          ]
+        }
+      ],
+      "fixes": [
+        "A file on another computer, named in a reply, opens with one tap, even if its name has spaces.",
+        "A network blip, timeout or server error no longer shows a connected account as broken."
+      ]
+    },
+    {
       "version": "0.4.43",
       "date": "2026-12-02",
       "highlights": [
