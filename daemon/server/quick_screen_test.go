@@ -39,7 +39,7 @@ func (f *fakeQuickScreen) SetEnabled(on bool) (bool, error) {
 func (f *fakeQuickScreen) Read(context.Context) (screen.Glance, error) { return f.glance, f.err }
 func (f *fakeQuickScreen) Acting() *QuickScreenActing                  { return f.acting }
 func (f *fakeQuickScreen) Stop()                                       { f.stopped++ }
-func (f *fakeQuickScreen) Asked(worker string)                         { f.asked = append(f.asked, worker) }
+func (f *fakeQuickScreen) Asked(worker, text string)                   { f.asked = append(f.asked, worker+": "+text) }
 
 func TestQuickScreenSwitchStopAndRead(t *testing.T) {
 	manager, privateKey, deviceID := sessionFileAuthFixture(t)

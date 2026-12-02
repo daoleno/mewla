@@ -13,7 +13,7 @@ import { brainChat, current } from "../session";
 import { showMainWindow } from "./local";
 import { goHome, openPage, shown } from "../shell/nav";
 import { newSessionOpen } from "../screens/NewSession";
-import { dropGlance, glanceNow } from "./glance";
+import { dropGlance, glanceNow, quickRun, stopBrainOnScreen } from "./glance";
 
 /** The perch's id among the app's windows (DESIGN-MAC.md §2.2). */
 export const PERCH = "perch";
@@ -85,6 +85,40 @@ function PerchHeader() {
 }
 
 /**
+ * Quick Chat while Brain is on the person's screen (⌥Space during a run, DIRECTIONS A · Glance): Stop first, the
+ * default button (⏎), with what Brain works on; the chat a press away. The run ending brings the chat back.
+ */
+function RunPanel(props: { onChat: () => void }) {
+  const stopping = signal(false);
+  const stop = () => {
+    if (untracked(stopping) || !untracked(quickRun)) return;
+    stopping.set(true);
+    void stopBrainOnScreen().catch((error) => console.warn("stop:", error)).finally(() => stopping.set(false));
+  };
+  keymap.bind({ enter: stop });
+  return (
+    <View testID="perch-run" class="flex-1">
+      <PerchHeader />
+      <View class="flex-1 items-center justify-center" style={{ gap: 10, paddingLeft: 28, paddingRight: 28, paddingBottom: 24 }}>
+        <Text role="header" class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>Brain is on your screen</Text>
+        <If when={quickRun()?.task}>
+          <Text testID="perch-run-task" class="text-muted-foreground text-center line-clamp-2" style={{ fontSize: 13 }}>{quickRun()?.task ?? ""}</Text>
+        </If>
+        <Button testID="perch-run-stop" accessibilityLabel="Stop Brain on your screen" disabled={stopping()} onPress={stop}
+          class="flex-row items-center justify-center rounded-full bg-primary active:opacity-80" style={{ height: 36, paddingLeft: 18, paddingRight: 16, gap: 8, marginTop: 8 }}>
+          <View class="bg-primary-foreground" style={{ width: 10, height: 10, borderRadius: 2 }} />
+          <Text class="text-primary-foreground" style={{ fontSize: 14, fontWeight: "600" }}>Stop</Text>
+          <Text class="text-primary-foreground" style={{ fontSize: 13, opacity: 0.7 }}>⏎</Text>
+        </Button>
+        <Button testID="perch-run-chat" onPress={props.onChat} class="items-center justify-center rounded-md hover:bg-accent active:bg-accent" style={{ height: 28, paddingLeft: 10, paddingRight: 10 }}>
+          <Text class="text-muted-foreground" style={{ fontSize: 13 }}>Show chat</Text>
+        </Button>
+      </View>
+    </View>
+  );
+}
+
+/**
  * The perch (DESIGN-MAC.md §2.2): the phone's Brain home in a panel under the menu bar cat, with its own header, the
  * end of the thread and the composer, and the person's pet perched on its top edge. The window is transparent: the
  * panel draws the Mac's edge and rim, the system its shadow. Esc closes the tray when it is open, else the perch; a
@@ -124,6 +158,8 @@ function Perch() {
     wasFocused = focused;
   });
   cleanup(() => dropGlance());
+  // During a run Quick Chat opens on Stop; "Show chat" shows the thread for the rest of it.
+  const chatDuringRun = signal(false);
   keymap.bind({
     "mod+o": openInWindow,
     escape: () => (untracked(perchTrayOpen) ? perchTrayOpen.set(false) : untracked(() => Window.get(PERCH))?.close()),
@@ -134,8 +170,11 @@ function Perch() {
       <View testID="perch-panel" class="flex-1 overflow-hidden bg-background"
         style={{ marginTop: FRAME.overhang, borderRadius: FRAME.radius, borderWidth: 0.5, borderColor: dark() ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.12)" }}>
         <DensityContext.Provider value="perch">
-          <NavStack state={stack} style={{ flex: 1 }}>{() => <Home perch={{ header: () => <PerchHeader />, tray: perchTrayOpen, trayTop: FRAME.header,
-            onNewSession: () => { perchTrayOpen.set(false); newSessionOpen.set(true); toWindow(); } }} />}</NavStack>
+          <If when={quickRun() !== null && !chatDuringRun()} else={
+            <NavStack state={stack} style={{ flex: 1 }}>{() => <Home perch={{ header: () => <PerchHeader />, tray: perchTrayOpen, trayTop: FRAME.header,
+              onNewSession: () => { perchTrayOpen.set(false); newSessionOpen.set(true); toWindow(); } }} />}</NavStack>}>
+            <RunPanel onChat={() => chatDuringRun.set(true)} />
+          </If>
         </DensityContext.Provider>
         <View class="absolute inset-0"
           style={{ pointerEvents: "none", borderRadius: FRAME.radius - 0.5, borderWidth: 1, borderColor: dark() ? "rgba(255,255,255,0.1)" : "rgba(255,255,255,0.7)" }} />

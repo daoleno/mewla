@@ -1,7 +1,7 @@
-import { signal, untracked } from "nsh";
+import { computed, signal, untracked } from "nsh";
 import type { ComposerAttachment } from "../../core/conversation/thread";
-import { changeQuickScreen, getQuickScreen, readQuickScreen, type QuickScreenState } from "../../core/settings/computer";
-import { connection, current } from "../session";
+import { changeQuickScreen, decodeQuickScreenPush, getQuickScreen, readQuickScreen, type QuickScreenRun, type QuickScreenState } from "../../core/settings/computer";
+import { connection, current, onTransport } from "../session";
 import { isThisMac } from "./local";
 
 /**
@@ -23,6 +23,22 @@ export const glance = signal<GlanceChip | null>(null);
 /** This Mac's switch and Brain on its screen, as last read; null where there is none. */
 export const quickScreen = signal<QuickScreenState | null>(null);
 
+/** Brain on This Mac's screen now (a run), null when it isn't: the run card, the outline and the cat's dot show it. */
+export const quickRun = computed<QuickScreenRun | null>(() => (isThisMac(current()) ? quickScreen()?.acting ?? null : null));
+
+// The daemon tells each change as it happens (`quick_screen`): the card comes and goes with the run, and the outline
+// follows what Brain acts on. Read once on connecting, for what was there before.
+onTransport((transport) => {
+  const stops = [
+    transport.on("quick_screen", (frame) => {
+      const state = decodeQuickScreenPush(frame as Record<string, unknown>);
+      if (state && isThisMac(untracked(current))) quickScreen.set(state);
+    }),
+    transport.on("connected", () => void readQuickScreenState()),
+  ];
+  return () => stops.forEach((stop) => stop());
+});
+
 /** The read in flight: a newer one replaces what an older one answers. */
 let reading = 0;
 
@@ -32,6 +48,8 @@ export function glanceNow(): void {
   dropGlance();
   const asked = reading;
   if (!server || !isThisMac(server) || untracked(connection) !== "connected") return;
+  // During a run the window in front is the one Brain works in: nothing is read (Quick Chat shows Stop instead).
+  if (untracked(quickRun)) return;
   // The switch as last read; read first when it never was (Quick Chat opened before it came).
   const known = untracked(quickScreen);
   void (known ? Promise.resolve() : readQuickScreenState())
@@ -78,7 +96,8 @@ export async function setQuickScreen(on: boolean): Promise<void> {
   quickScreen.set(await changeQuickScreen(server, { enabled: on }));
 }
 
-/** The run card's Stop: Brain lets go of the screen and is told the person stopped it. */
+/** The person's Stop (the run card, Quick Chat during a run, the cat's menu): Brain lets go of the screen and is told
+ * the person stopped it; it holds until they ask Brain again. */
 export async function stopBrainOnScreen(): Promise<void> {
   const server = untracked(current);
   if (!server) return;

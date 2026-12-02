@@ -32,13 +32,46 @@ type QuickScreen interface {
 	Acting() *QuickScreenActing
 	// Stop ends Brain's use of the screen: the person's Stop, which holds until Asked.
 	Stop()
-	// Asked hears that the person sent worker a message (Brain's Host: it may use the screen again).
-	Asked(worker string)
+	// Asked hears that the person sent worker a message, text (Brain's Host: it may use the screen again, and
+	// text is the run's task).
+	Asked(worker, text string)
 }
 
-// QuickScreenActing is Brain using the person's screen.
+// QuickScreenActing is Brain using the person's screen: since when, the person's ask it works on (one line), how
+// many steps it took, and what it acts on now, in points on the screen (the app outlines it).
 type QuickScreenActing struct {
-	Since time.Time `json:"since"`
+	Since  time.Time        `json:"since"`
+	Task   string           `json:"task,omitempty"`
+	Steps  int              `json:"steps"`
+	Target *QuickScreenRect `json:"target,omitempty"`
+}
+
+// QuickScreenRect is a frame in points from the primary display's top left.
+type QuickScreenRect struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// QuickScreenChanged tells the connected apps Screen in Quick Chat's state when it changed since last told: the
+// run card, the outline and the menu bar cat follow it at once.
+func (s *Server) QuickScreenChanged() {
+	if s.quickScreen == nil {
+		return
+	}
+	state := quickScreenState{Type: "quick_screen", Enabled: s.quickScreen.Enabled(), Acting: s.quickScreen.Acting()}
+	data, err := json.Marshal(state)
+	if err != nil {
+		return
+	}
+	s.glanceMu.Lock()
+	same := bytes.Equal(data, s.quickScreenTold)
+	s.quickScreenTold = data
+	s.glanceMu.Unlock()
+	if !same {
+		s.broadcast(data)
+	}
 }
 
 // SetQuickScreen installs Screen in Quick Chat; without it /quick-screen answers 404, and the app shows no switch.
@@ -49,6 +82,7 @@ func (s *Server) SetQuickScreen(q QuickScreen) {
 }
 
 type quickScreenState struct {
+	Type    string             `json:"type,omitempty"`
 	Enabled bool               `json:"enabled"`
 	Acting  *QuickScreenActing `json:"acting,omitempty"`
 }
@@ -114,6 +148,9 @@ func (s *Server) handleQuickScreen(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
+	}
+	if r.Method == http.MethodPost {
+		s.QuickScreenChanged()
 	}
 	writeNoStoreJSON(w, quickScreenState{Enabled: s.quickScreen.Enabled(), Acting: s.quickScreen.Acting()})
 }
@@ -215,10 +252,10 @@ func (s *Server) glanceMade(path string, add bool) bool {
 	return made
 }
 
-// personAsked tells Screen in Quick Chat that the person sent worker a message.
-func (s *Server) personAsked(worker string) {
+// personAsked tells Screen in Quick Chat that the person sent worker a message, text.
+func (s *Server) personAsked(worker, text string) {
 	if s.quickScreen != nil {
-		s.quickScreen.Asked(strings.TrimSpace(worker))
+		s.quickScreen.Asked(strings.TrimSpace(worker), text)
 	}
 }
 

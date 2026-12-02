@@ -162,6 +162,12 @@ type AgentState struct {
 	Worker string    `json:"worker"`
 	Name   string    `json:"name,omitempty"`
 	Since  time.Time `json:"since"`
+	// Target is what it last acted on, in points on the screen: an element's frame, or a box around a point it
+	// clicked; empty until it acts on one. Steps counts its actions that change something.
+	Target image.Rectangle `json:"-"`
+	Steps  int             `json:"-"`
+	// LastUse is when it last asked for an action.
+	LastUse time.Time `json:"-"`
 }
 
 // SetAgentGate is the app's switch for agents on this computer. Turned off,
@@ -314,6 +320,65 @@ type agentSession struct {
 	apps    appReader
 	tree    *ElementTree
 	treeApp App
+
+	// markMu guards target, steps and used (AgentState's), apart from mu, which Agents can't take under agentMu.
+	markMu sync.Mutex
+	target image.Rectangle
+	steps  int
+	used   time.Time
+}
+
+// noteTarget records what the agent is acting on now, in points on the screen.
+func (a *agentSession) noteTarget(r image.Rectangle) {
+	if r.Empty() {
+		return
+	}
+	a.markMu.Lock()
+	a.target = r
+	a.markMu.Unlock()
+}
+
+func (a *agentSession) noteStep() {
+	a.markMu.Lock()
+	a.steps++
+	a.markMu.Unlock()
+}
+
+// targetBox is the least a clicked point outlines when no element read holds it.
+const targetBox = 12
+
+// hitTarget is the element of the agent's last read under a point (the smallest that holds it), else a small box
+// around the point.
+func (a *agentSession) hitTarget(p image.Point) image.Rectangle {
+	a.appMu.Lock()
+	var best image.Rectangle
+	if a.tree != nil {
+		for _, e := range a.tree.Elements {
+			if e.Frame.Empty() || !p.In(e.Frame) {
+				continue
+			}
+			if best.Empty() || e.Frame.Dx()*e.Frame.Dy() < best.Dx()*best.Dy() {
+				best = e.Frame
+			}
+		}
+	}
+	a.appMu.Unlock()
+	// A window or a page is no outline of what was clicked.
+	if best.Empty() || best.Dx() > 900 || best.Dy() > 600 {
+		return image.Rect(p.X-targetBox, p.Y-targetBox, p.X+targetBox, p.Y+targetBox)
+	}
+	return best
+}
+
+// changesSomething says whether an action may change what is on the screen (a read or a wait doesn't).
+func changesSomething(action AgentAction) bool {
+	switch action.Action {
+	case "screenshot", "elements", "apps", "app_state", "wait_for", "expect", "cursor_position", "wait":
+		return false
+	case "element":
+		return !strings.EqualFold(strings.TrimSpace(action.ElementAction), "read")
+	}
+	return true
 }
 
 // Agent reports the agent using the screen, if any.
@@ -334,7 +399,9 @@ func (s *Service) Agents() []AgentState {
 		if agent.ctx.Err() != nil {
 			continue
 		}
-		state := AgentState{Worker: agent.worker, Since: agent.since}
+		agent.markMu.Lock()
+		state := AgentState{Worker: agent.worker, Since: agent.since, Target: agent.target, Steps: agent.steps, LastUse: agent.used}
+		agent.markMu.Unlock()
 		if s.workerName != nil {
 			state.Name = s.workerName(agent.worker)
 		}
@@ -399,6 +466,17 @@ func (s *Service) tellStoppedLocked(worker string) {
 		s.stopTold = map[string]bool{}
 	}
 	s.stopTold[worker] = true
+}
+
+// EndAgentFor ends a Worker's use of the screen as going quiet does, with nothing said to it: its run is over
+// (Brain's turn in Quick Chat ended). Not a Stop: its next action begins a new session.
+func (s *Service) EndAgentFor(worker string) {
+	s.agentMu.Lock()
+	agent := s.agents[worker]
+	s.agentMu.Unlock()
+	if agent != nil && agent.ctx.Err() == nil {
+		agent.cancel(errAgentIdle)
+	}
 }
 
 // HoldStop keeps refusing a Worker's actions, each saying the person pressed Stop, until ReleaseStop: the
@@ -1171,6 +1249,7 @@ func (a *agentSession) actOnElement(ctx context.Context, action AgentAction) (Ag
 	if err != nil {
 		return AgentResult{}, err
 	}
+	a.noteTarget(e.Frame)
 	chosen := ""
 	// Listen to the app before acting, so its first notification isn't missed.
 	var watch AppWatch
@@ -1739,6 +1818,9 @@ func (a *agentSession) act(ctx context.Context, action AgentAction, background b
 	if err := context.Cause(a.ctx); err != nil {
 		return AgentResult{}, err
 	}
+	a.markMu.Lock()
+	a.used = time.Now()
+	a.markMu.Unlock()
 	a.mu.Lock()
 	a.lastUse = time.Now()
 	if a.frameErr != nil {
@@ -1761,6 +1843,20 @@ func (a *agentSession) act(ctx context.Context, action AgentAction, background b
 				result.Text = note + " " + result.Text
 			}
 		}()
+	}
+
+	if changesSomething(action) {
+		defer func() {
+			if err == nil {
+				a.noteStep()
+			}
+		}()
+	}
+	if _, click := appClicks[action.Action]; click && len(action.Coordinate) == 2 {
+		a.mu.Lock()
+		p := image.Pt(int(float64(action.Coordinate[0])*a.scale+0.5), int(float64(action.Coordinate[1])*a.scale+0.5))
+		a.mu.Unlock()
+		a.noteTarget(a.hitTarget(p))
 	}
 
 	switch action.Action {

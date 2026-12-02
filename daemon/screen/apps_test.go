@@ -1428,3 +1428,52 @@ func TestANewTurnReArmsTheHold(t *testing.T) {
 	}
 	waitHeld(t, backend, false)
 }
+
+// What an agent acts on is kept, in points on the screen, for an outline (Screen in Quick Chat): the element it
+// pressed, or the smallest element of its last read under a point it clicked, else a box around the point; reads
+// count no step.
+func TestAnAgentsTargetIsWhatItActsOn(t *testing.T) {
+	s, backend, _ := newAgentService(t)
+	apps := fakeApps()
+	apps[1].Hidden = false
+	apps[1].Windows = []AppWindow{{ID: 7, Bounds: image.Rect(0, 0, 800, 600)}}
+	cancel := image.Rect(180, 180, 240, 220)
+	apps[1].Elements = append(apps[1].Elements, Element{Depth: 1, Role: "AXButton", Title: "Cancel", Frame: cancel, Enabled: true, Actions: []string{"AXPress"}})
+	backend.RunningApps = apps
+	backend.SkyLight, backend.HitTest = true, true
+	state := act(t, s, "%7", AgentAction{Action: "app_state", App: "Safari"}).Text
+	target := func() (image.Rectangle, int) {
+		agent, ok := s.Agent()
+		if !ok {
+			t.Fatal("no session")
+		}
+		return agent.Target, agent.Steps
+	}
+	if r, steps := target(); !r.Empty() || steps != 0 {
+		t.Fatalf("after a read: %v %d", r, steps)
+	}
+	// The screenshot is half the screen's size: (100, 100) is (200, 200), inside Cancel.
+	act(t, s, "%7", AgentAction{Action: "left_click", Coordinate: []int{100, 100}, App: "Safari"})
+	if r, steps := target(); r != cancel || steps != 1 {
+		t.Fatalf("a click on Cancel: %v %d", r, steps)
+	}
+	act(t, s, "%7", AgentAction{Action: "left_click", Coordinate: []int{300, 250}, App: "Safari"})
+	if r, _ := target(); r != image.Rect(588, 488, 612, 512) {
+		t.Fatalf("a click on nothing read: %v", r)
+	}
+	act(t, s, "%7", AgentAction{Action: "element", Element: idOf(t, state, `Button "Cancel"`), ElementAction: "press"})
+	if r, steps := target(); r != cancel || steps != 3 {
+		t.Fatalf("a press: %v %d", r, steps)
+	}
+	act(t, s, "%7", AgentAction{Action: "app_state", App: "Safari"})
+	if _, steps := target(); steps != 3 {
+		t.Fatalf("a read counted as a step: %d", steps)
+	}
+	// Over: a new session starts with nothing outlined, and nothing was said to the agent.
+	s.EndAgentFor("%7")
+	waitFor(t, func() bool { _, ok := s.Agent(); return !ok })
+	act(t, s, "%7", AgentAction{Action: "app_state", App: "Safari"})
+	if r, steps := target(); !r.Empty() || steps != 0 {
+		t.Fatalf("a new session: %v %d", r, steps)
+	}
+}

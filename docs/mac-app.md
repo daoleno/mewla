@@ -57,10 +57,17 @@ Mewla asks for **Accessibility** and **Screen Recording** if it lacks them.
 - **What Brain does.** Brain can act on your screen for short requests, such
   as "reply to this" or "fill this in", in the app you see. It works through
   the app's buttons and fields, so your pointer stays yours. Using your
-  keyboard or mouse doesn't stop it. A card at the top right shows that Brain
-  is on your screen, and its **■** stops it until your next message to Brain.
-  Brain leaves drafts unsent and
-  asks before sending, paying or deleting. Longer jobs still go to a Worker.
+  keyboard or mouse doesn't stop it. Brain leaves drafts unsent and asks
+  before sending, paying or deleting. Longer jobs still go to a Worker.
+- **While it works.** Quick chat shrinks to a card at the top right: what you
+  asked, a bar of the steps so far, and **■**. What Brain is working on has a
+  blue outline with a **Brain** tag; clicks go straight through it. The menu
+  bar cat has a blue dot. The card, the outline and the dot go as soon as
+  Brain's turn ends.
+- **Stopping it.** Any of these stops Brain until your next message to it:
+  the card's **■**; your quick chat shortcut, which opens quick chat on
+  **Stop** (press Return); or **Stop Brain on your screen** at the top of the
+  cat's menu.
 
 ## What runs
 

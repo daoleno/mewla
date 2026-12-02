@@ -35,7 +35,7 @@
     "share": true,
     "picker": true,
     "application": true,
-    "windows": { "kinds": ["normal", "dialog", "popup"], "max": 4 },
+    "windows": { "kinds": ["normal", "dialog", "popup", "overlay"], "overlay": true, "max": 6 },
     "statusBar": true,
     "webview": {
       "hosts": [

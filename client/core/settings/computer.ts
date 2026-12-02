@@ -104,7 +104,38 @@ export function setWatch(server: StoredServer, enabled: boolean): Promise<WatchS
 /** Screen in Quick Chat on a Mac (Settings › Labs): the switch, and Brain on the person's screen now. */
 export interface QuickScreenState {
   enabled: boolean;
-  acting?: { since: string };
+  acting?: QuickScreenRun;
+}
+
+/**
+ * Brain on the person's screen: since when, the person's ask it works on (one line), the steps it took, and what it
+ * acts on now (points from the primary display's top left), which the app outlines.
+ */
+export interface QuickScreenRun {
+  since: string;
+  task?: string;
+  steps?: number;
+  target?: { x: number; y: number; width: number; height: number };
+}
+
+/** A `quick_screen` push: the state whenever it changes. */
+export function decodeQuickScreenPush(frame: Record<string, unknown>): QuickScreenState | null {
+  if (frame.type !== "quick_screen" || typeof frame.enabled !== "boolean") return null;
+  const acting = frame.acting as Record<string, unknown> | undefined;
+  if (!acting || typeof acting.since !== "string") return { enabled: frame.enabled };
+  const target = acting.target as Record<string, unknown> | undefined;
+  const box = target && ["x", "y", "width", "height"].every((key) => typeof target[key] === "number")
+    ? { x: target.x as number, y: target.y as number, width: target.width as number, height: target.height as number }
+    : undefined;
+  return {
+    enabled: frame.enabled,
+    acting: {
+      since: acting.since,
+      ...(typeof acting.task === "string" && acting.task ? { task: acting.task } : {}),
+      ...(typeof acting.steps === "number" ? { steps: acting.steps } : {}),
+      ...(box ? { target: box } : {}),
+    },
+  };
 }
 
 /** One glance at the person's front window, as files for the next message; `nothing` when only Mewla was in front. */

@@ -87,3 +87,14 @@ export function peekOf(seen: ReadonlySet<string>, needs: readonly { key: string;
   const words = `${request.source} · ${request.ask || request.title}`;
   return { key: request.key, words: words.length > PEEK_CHARS ? `${words.slice(0, PEEK_CHARS - 1).trimEnd()}…` : words };
 }
+
+/** A row of the cat's menu, as `Tray.set` takes it. */
+export type MenuBarRow = { label: string; onSelect: () => void; shortcut?: string; checked?: boolean } | { type: "separator" };
+
+/**
+ * The cat's menu while Brain is on the person's screen (Screen in Quick Chat): Stop heads it, so a right-click on the
+ * cat stops the run. Its label is in the tray's key, so the menu is set again as a run starts and ends.
+ */
+export function withRunStop(rows: MenuBarRow[], run: boolean, stop: () => void): MenuBarRow[] {
+  return run ? [{ label: "Stop Brain on your screen", onSelect: stop }, { type: "separator" }, ...rows] : rows;
+}

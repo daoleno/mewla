@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { menuBarItem, menuBarReaction, peekOf, perchOrigin, stopWords } from "./menuBar";
+import { menuBarItem, menuBarReaction, peekOf, perchOrigin, stopWords, withRunStop } from "./menuBar";
 
 describe("the menu bar cat", () => {
   test("away is hollow, whatever else waits", () => {
@@ -59,5 +59,18 @@ describe("the peek", () => {
     const words = peekOf(new Set(), [need("b", "ResearchAnalytics", "looper#109 已合并。Perpetuo 现在就打开 pending_since，还是等周一发版？")])!.words;
     expect(words.length).toBe(48);
     expect(words.endsWith("…")).toBe(true);
+  });
+});
+
+describe("the cat's menu while Brain is on the screen", () => {
+  test("Stop heads it during a run, and the menu's key changes so the tray is set again", () => {
+    let stopped = 0;
+    const rows = [{ label: "Open Mewla", onSelect: () => {} }];
+    const during = withRunStop(rows, true, () => stopped++);
+    expect(during.map((row) => ("label" in row ? row.label : "—"))).toEqual(["Stop Brain on your screen", "—", "Open Mewla"]);
+    (during[0] as { onSelect: () => void }).onSelect();
+    expect(stopped).toBe(1);
+    expect(withRunStop(rows, false, () => {})).toEqual(rows);
+    expect(JSON.stringify(during)).not.toBe(JSON.stringify(withRunStop(rows, false, () => {})));
   });
 });

@@ -1329,6 +1329,13 @@ func runDaemon(args []string, stderr io.Writer) error {
 			}
 		}()
 		srv.SetQuickScreen(quick)
+		// A run of Brain's on the screen ends with its turn; the apps hear of each change at once.
+		quick.turn = func() bool {
+			turn, err := brainService.CurrentHostForegroundTurn()
+			return err == nil && turn != nil
+		}
+		quick.notify = srv.QuickScreenChanged
+		go quick.run()
 	}
 	controlHandler.browsers = browserManager
 	srv.SetConnections(connectionManager)

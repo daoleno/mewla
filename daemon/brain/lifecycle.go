@@ -2759,14 +2759,13 @@ func (s *Store) CurrentHostForegroundTurn() (*HostForegroundTurn, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return nil, err
-	}
-	if database.HostForegroundTurn == nil {
+	// Only looks, and Screen in Quick Chat asks several times a second while Brain is on the person's screen:
+	// the committed image, with the one turn copied.
+	turn := s.readPresentationLocked().HostForegroundTurn
+	if turn == nil {
 		return nil, nil
 	}
-	copy := *database.HostForegroundTurn
+	copy := *turn
 	return &copy, nil
 }
 

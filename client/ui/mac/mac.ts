@@ -1,7 +1,7 @@
 import { cleanup, colorScheme, computed, effect, host, lifecycle, reduceMotion, signal, Storage, untracked } from "nsh";
 import { newestTerminalAttach } from "../terminal/attach";
 import { Application, GlobalShortcut, Tray, Window, type WindowRef } from "nsh/desktop";
-import { ARRIVE_COUNT_MS, menuBarItem, menuBarReaction, PEEK_MS, peekOf, stopWords, type MenuBarItem, type MenuBarReaction } from "../../core/mac/menuBar";
+import { ARRIVE_COUNT_MS, menuBarItem, menuBarReaction, PEEK_MS, peekOf, stopWords, withRunStop, type MenuBarItem, type MenuBarReaction } from "../../core/mac/menuBar";
 import type { PetState } from "../../core/settings/petPreview";
 import { catNow } from "../home/Cat";
 import { brain, brainChat, connection, current, ready, workers } from "../session";
@@ -31,6 +31,9 @@ import { openPairPhone } from "./PairPhone";
 import { openPerch, PERCH, sendToBrain, togglePerch } from "./Perch";
 import { relayProof } from "./relayProof";
 import { startRunCard } from "./RunCard";
+import { quickRun, stopBrainOnScreen } from "./glance";
+import iRunLight from "./assets/menubar-run/run-light.png";
+import iRunDark from "./assets/menubar-run/run-dark.png";
 
 /** The perch's shortcut until the person picks another (DESIGN-MAC.md §2.2): ⌥Space, else ⇧⌘Space while another app
  * holds ⌥Space (owner 12-02). The host may name one of its own (`host.params.quickChatShortcut`), with no fallback. */
@@ -41,7 +44,7 @@ const perchShortcut = macShortcut;
 
 const LOGIN_DEFAULT_KEY = "mewla:mac:start_at_login_default";
 
-type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; relay?: string; allow?: "screen_recording" | "accessibility" } };
+type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; relay?: string; allow?: "screen_recording" | "accessibility" } };
 
 /** The menu bar cat's clip playing: the arc while Brain's turn runs, or a reaction once; its frame and its time. */
 type Playing = { clip: "arc" | MenuBarReaction; frame: number; ms: number };
@@ -223,13 +226,15 @@ export function startMac(): void {
     const still = { quiet: MENU_BAR_IMAGES.quiet, offline: MENU_BAR_IMAGES.offline, arc: MENU_BAR_CLIPS.arc.frames[3], needs: dark ? MENU_BAR_IMAGES["needs-dark"] : MENU_BAR_IMAGES["needs-light"] };
     const counting = now.needs > 0 && (play?.clip !== "arrive" || play.ms >= ARRIVE_COUNT_MS);
     const frame = clip ? Math.min(play!.frame, clip.frames.length - 1) : 0;
+    // Brain on the screen (Screen in Quick Chat): the cat with a blue dot, still, for the whole run; Stop heads its menu.
+    const run = quickRun() !== null;
     return {
-      iconName: clip ? `${clipName}:${frame}` : `${now.image}:${dark ? "dark" : "light"}`,
-      icon: clip ? clip.frames[frame] : still[now.image],
+      iconName: run ? `run:${dark ? "dark" : "light"}` : clip ? `${clipName}:${frame}` : `${now.image}:${dark ? "dark" : "light"}`,
+      icon: run ? (dark ? iRunDark : iRunLight) : clip ? clip.frames[frame] : still[now.image],
       tooltip: connection() === "connected" ? "Mewla" : "Mewla: connecting",
       title: peek() ? [{ text: peek()! }] : counting ? [{ text: String(now.needs) }] : undefined,
       // The cat's menu as the design draws it (DESIGN-MAC.md §2.1, `m-menu`).
-      menu: [
+      menu: withRunStop([
         { label: "Open Mewla", shortcut: "mod+0", onSelect: showMainWindow },
         { label: "Quick chat", shortcut: perchShortcut() ?? undefined, onSelect: () => openPerch() },
         { type: "separator" as const },
@@ -245,7 +250,7 @@ export function startMac(): void {
         { type: "separator" as const },
         { label: "Stop Mewla on this Mac…", onSelect: () => void stopMewla() },
         { label: "Quit Mewla", shortcut: "mod+q", onSelect: () => Application.quit() },
-      ],
+      ], run, () => void stopBrainOnScreen().catch((error) => console.warn("stop:", error))),
     };
   };
   // Set again only when what it shows changes. Each Tray.set gives the menu's rows new ids and drops the old ones'
@@ -331,6 +336,8 @@ export function startMac(): void {
           if (script.minimize) setTimeout(() => { Window.get("main")?.minimize(); console.log("dev script: minimized"); }, script.minimize * 1000);
           // `close` seconds later the window closes as its close button closes it (macos-app.yml: a hand-over keeps it closed).
           if (script.close) setTimeout(() => { Window.get("main")?.hide(); console.log("dev script: closed"); }, script.close * 1000);
+          // `perchAt` seconds later the perch opens as its shortcut opens it (a run on the screen: on Stop).
+          if (script.perchAt) setTimeout(() => { togglePerch(); console.log("dev script: perch opened"); }, script.perchAt * 1000);
         }
         // Brain's host's terminal in the window (the Mac's terminal view: libghostty-vt in an AppKit view, client/macos/src/terminal).
         if (!terminal && script.terminal && hostId) {

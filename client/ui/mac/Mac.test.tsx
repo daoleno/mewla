@@ -116,26 +116,66 @@ describe("Mewla for Mac", () => {
     expect(reads).toBe(0);
   }, 40_000);
 
-  test("Brain on the screen: a card at the top right that takes no focus, with Stop; it goes when Brain lets go", async () => {
+  // Brain on the person's screen (DIRECTIONS A · Glance): what the daemon pushes (`quick_screen`) as it happens.
+  const run = (acting?: Record<string, unknown>) => ({ type: "quick_screen", enabled: true, ...(acting ? { acting } : {}) });
+  const field = { x: 400, y: 200, width: 300, height: 24 };
+
+  test("Brain on the screen: Quick Chat shrinks to a run card (the ask, its steps, Stop) and what Brain acts on is outlined; both go the moment the run ends", async () => {
+    let reads = 0;
+    let stopped = "";
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ perch: true }),
+      network: {
+        "GET http://127.0.0.1:1/quick-screen": () => (reads++, json({ enabled: true })),
+        "POST http://127.0.0.1:1/quick-screen": (request: { body?: string | null }) => { stopped = request.body ?? ""; return json({ enabled: true }); },
+      },
+    });
+    await app.waitUntil(() => app.window("perch").state()?.visible === true, { timeout: 15_000 });
+    await app.host.send("app.daemonPush", run({ since: "2026-12-03T10:00:00Z", task: "Fill this form from the error in Terminal", steps: 2, target: field }));
+    await app.waitUntil(() => app.window("quick-run").state()?.visible === true, { timeout: 5_000 });
+    expect(app.window("perch").state()).toBeNull();
+    expect(app.window("quick-run").state()?.focused).not.toBe(true);
+    expect(app.shows("id:run-card >> text:Fill this form from the error in Terminal")).toBe(true);
+    expect(app.shows("id:run-card >> id:run-card-steps")).toBe(true);
+    // The outline: 4 pt round the field, its Brain tag above it; it never takes the focus.
+    await app.waitUntil(() => app.window("quick-outline").state()?.visible === true, { timeout: 5_000 });
+    const outline = () => app.window("quick-outline").state()!.bounds;
+    expect([outline().origin.x, outline().origin.y, outline().size.width, outline().size.height]).toEqual([396, 178, 308, 50]);
+    expect(app.window("quick-outline").state()?.focused).not.toBe(true);
+    // Brain moves on to another field: the outline follows.
+    await app.host.send("app.daemonPush", run({ since: "2026-12-03T10:00:00Z", steps: 3, target: { ...field, y: 260 } }));
+    await app.waitUntil(() => outline().origin.y === 238, { timeout: 5_000 });
+    await app.press("id:run-card >> id:run-card-stop");
+    await app.waitUntil(() => stopped.includes('"stop":true'), { timeout: 5_000 });
+    // The run ends: card and outline go at once, as the push says, no poll needed.
+    await app.host.send("app.daemonPush", run());
+    await app.waitUntil(() => app.window("quick-run").state() === null && app.window("quick-outline").state() === null, { timeout: 1_000 });
+    const before = reads;
+    await app.wait(4_000);
+    expect(reads - before).toBe(0);
+  }, 40_000);
+
+  test("⌥Space during a run opens Quick Chat on Stop: ⏎ stops Brain, sends nothing, and the chat comes back", async () => {
     let acting = true;
     let stopped = "";
-    let reads = 0;
     const app = await open(APP, {
-      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({}),
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ perchAt: 2 }),
       network: {
-        "GET http://127.0.0.1:1/quick-screen": () => (reads++, json(acting ? { enabled: true, acting: { since: "2026-12-02T15:00:00Z" } } : { enabled: true })),
-        "POST http://127.0.0.1:1/quick-screen": (request: { body?: string | null }) => { stopped = request.body ?? ""; acting = false; return json({ enabled: true }); },
+        "GET http://127.0.0.1:1/quick-screen": () => json(acting ? run({ since: "2026-12-03T10:00:00Z", task: "Reply to this", steps: 1 }) : run()),
+        "POST http://127.0.0.1:1/quick-screen": (request: { body?: string | null }) => { stopped = request.body ?? ""; acting = false; return json(run()); },
+        "POST http://127.0.0.1:1/quick-screen/read": () => { throw new Error("read during a run"); },
       },
     });
     await app.waitUntil(() => app.window("quick-run").state()?.visible === true, { timeout: 15_000 });
-    expect(app.window("quick-run").state()?.focused).not.toBe(true);
-    await app.press("id:run-card >> id:run-card-stop");
+    // As ⌥Space opens it (headless runs hear no global shortcut; the dev script's `perchAt` takes the same path).
+    await app.waitFor("id:perch >> id:perch-run-stop", { timeout: 8_000 });
+    expect(app.shows("id:perch >> text:Reply to this")).toBe(true);
+    expect(app.shows("id:perch >> id:composer")).toBe(false);
+    await app.keyboard.press("enter");
     await app.waitUntil(() => stopped.includes('"stop":true'), { timeout: 5_000 });
-    await app.waitUntil(() => app.window("quick-run").state() === null, { timeout: 8_000 });
-    // Every 2 s while on, never a read on each answer.
-    const before = reads;
-    await app.wait(4_000);
-    expect(reads - before).toBeLessThanOrEqual(3);
+    await app.waitFor("id:perch >> id:composer", { timeout: 5_000 });
+    expect(app.window("quick-run").state()).toBeNull();
+    expect(framesOf(app.host.posts(), "send_input")).toEqual([]);
   }, 30_000);
 
   test("Settings › Labs: Screen in Quick Chat is off until turned on; on, a missing permission is opened for the person", async () => {

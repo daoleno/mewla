@@ -141,18 +141,20 @@ type Server struct {
 	watchSwitch WatchSwitch
 	quickScreen QuickScreen
 	// glanceFiles are the files Quick Chat's glances made, which a drop may remove (quick_screen.go).
-	glanceMu       sync.Mutex
-	glanceFiles    map[string]bool
-	terminal       *terminal.Manager
-	hostTerminal   *terminal.HostBackend // opens session host Sessions; SetVersion names the daemon to the host
-	terminalTarget func(id string) (watcher.TerminalTarget, error)
-	pusher         notificationPusher
-	deviceHook     func(timeZone, locale string)
-	notifications  notificationRecorder
-	appStates      map[*websocket.Conn]string
-	doneNotified   map[string]bool        // Work ID -> its done push already went out this run
-	workerPushed   map[string]*workerPush // Worker -> its last blocked or failed push; see worker_push_dedupe.go
-	workerPushPath string
+	glanceMu    sync.Mutex
+	glanceFiles map[string]bool
+	// quickScreenTold is the Screen in Quick Chat state the apps were last told (QuickScreenChanged, glanceMu).
+	quickScreenTold []byte
+	terminal        *terminal.Manager
+	hostTerminal    *terminal.HostBackend // opens session host Sessions; SetVersion names the daemon to the host
+	terminalTarget  func(id string) (watcher.TerminalTarget, error)
+	pusher          notificationPusher
+	deviceHook      func(timeZone, locale string)
+	notifications   notificationRecorder
+	appStates       map[*websocket.Conn]string
+	doneNotified    map[string]bool        // Work ID -> its done push already went out this run
+	workerPushed    map[string]*workerPush // Worker -> its last blocked or failed push; see worker_push_dedupe.go
+	workerPushPath  string
 	// sessionRuns: each Session run's folder, so an ended run's files still open (session_runs.go).
 	sessionRuns                *sessionRuns
 	workerPushNow              func() time.Time
@@ -1597,7 +1599,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 			break
 		}
 		// The person asking again lets Brain use their screen after a Stop in Quick Chat.
-		s.personAsked(raw.WorkerID)
+		s.personAsked(raw.WorkerID, raw.Text)
 		brainSteering := false
 		if s.brain != nil {
 			var steeringErr error
