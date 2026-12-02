@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/attachment"
+	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/screen"
 )
 
@@ -54,23 +54,9 @@ type quickScreenRead struct {
 	Nothing bool `json:"nothing,omitempty"`
 }
 
-// localOnly says the request comes from this computer's own app: over loopback, to a loopback host, not through a
-// proxy. A paired phone or a tunnel never reads what is on this computer's screen.
-func localOnly(r *http.Request) bool {
-	if !isLoopbackRemote(r.RemoteAddr) || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" {
-		return false
-	}
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	host = strings.Trim(host, "[]")
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
+// localOnly says the request comes from this computer's own app (clientaddr.Local: over loopback, to a loopback host,
+// not through Mewla Relay, a proxy or a tunnel). A paired phone never reads what is on this computer's screen.
+func localOnly(r *http.Request) bool { return clientaddr.Local(r) }
 
 // handleQuickScreen: GET the switch and whether Brain is on the screen; POST {"enabled": bool} sets the switch,
 // {"stop": true} is the person's Stop. A change binds its signature to the body, like /watch.
@@ -90,12 +76,21 @@ func (s *Server) handleQuickScreen(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var change struct {
-			Enabled *bool `json:"enabled"`
-			Stop    bool  `json:"stop"`
+			Enabled *bool             `json:"enabled"`
+			Stop    bool              `json:"stop"`
+			Drop    []attachment.File `json:"drop"`
 		}
-		if err := json.Unmarshal(body, &change); err != nil || (change.Enabled == nil && !change.Stop) {
-			http.Error(w, "send enabled or stop", http.StatusBadRequest)
+		if err := json.Unmarshal(body, &change); err != nil || (change.Enabled == nil && !change.Stop && len(change.Drop) == 0) {
+			http.Error(w, "send enabled, stop or drop", http.StatusBadRequest)
 			return
+		}
+		// A glance the person dropped (×, or Quick Chat closed unsent) is not kept: only its own files go.
+		for _, file := range change.Drop {
+			if s.glanceMade(file.Path, false) {
+				if confined, err := s.uploadStore.Confine(file); err == nil {
+					_ = s.uploadStore.Remove(confined)
+				}
+			}
 		}
 		if change.Stop {
 			s.quickScreen.Stop()
@@ -156,10 +151,11 @@ func (s *Server) handleQuickScreenRead(w http.ResponseWriter, r *http.Request) {
 			attachment.Limits{FileBytes: limits.fileBytes, StoreBytes: limits.storeBytes, Retention: limits.retention})
 		if err == nil {
 			out.Attachments = append(out.Attachments, file)
+			s.glanceMade(file.Path, true)
 		}
 		return err
 	}
-	name := "Screen — " + glanceFileName(glance.App)
+	name := glancePrefix + glanceFileName(glance.App)
 	if err := save(name+".md", "text/markdown", []byte(glance.Markdown())); err != nil {
 		http.Error(w, err.Error(), http.StatusInsufficientStorage)
 		return
@@ -175,7 +171,7 @@ func (s *Server) handleQuickScreenRead(w http.ResponseWriter, r *http.Request) {
 
 // quickScreenBody reads a small body and checks the signature over it.
 func (s *Server) quickScreenBody(w http.ResponseWriter, r *http.Request, purpose string) ([]byte, bool) {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<10))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
 	if err != nil {
 		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 		return nil, false
@@ -186,6 +182,26 @@ func (s *Server) quickScreenBody(w http.ResponseWriter, r *http.Request, purpose
 	}
 	return body, true
 }
+
+// glanceMade records a file a glance made (add), or says whether path is one and forgets it: a drop removes only
+// those, never another upload.
+func (s *Server) glanceMade(path string, add bool) bool {
+	s.glanceMu.Lock()
+	defer s.glanceMu.Unlock()
+	if add {
+		if s.glanceFiles == nil {
+			s.glanceFiles = map[string]bool{}
+		}
+		s.glanceFiles[path] = true
+		return true
+	}
+	made := s.glanceFiles[path]
+	delete(s.glanceFiles, path)
+	return made
+}
+
+// glancePrefix starts the name of every file a glance makes.
+const glancePrefix = "Screen — "
 
 // glanceFileName is an app's name fit for a file name.
 func glanceFileName(app string) string {

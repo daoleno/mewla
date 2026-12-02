@@ -35,8 +35,15 @@ type Glance struct {
 }
 
 // ErrGlanceNothing is a front window there is nothing to read in: none at
-// all, or Mewla's own.
+// all, or Mewla's own; or secure input is on (a password is being typed
+// somewhere), when nothing is read at all.
 var ErrGlanceNothing = errors.New("no window of another app is in front")
+
+// secureInputReader is a backend that knows whether the system's secure input
+// is on (a password field has the keyboard, in any app).
+type secureInputReader interface {
+	SecureInput() bool
+}
 
 const (
 	// glanceTextMax is the most text a glance carries.
@@ -87,6 +94,9 @@ func (s *Service) Glance(ctx context.Context) (Glance, error) {
 	g, canGlance := s.backend.(glancer)
 	if !ok || !canGlance {
 		return Glance{}, ErrNoElements
+	}
+	if secure, ok := s.backend.(secureInputReader); ok && secure.SecureInput() {
+		return Glance{}, ErrGlanceNothing
 	}
 	apps, err := reader.Apps(ctx)
 	if err != nil {

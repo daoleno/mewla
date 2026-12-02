@@ -492,7 +492,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
   const sendWithGlance = (value: string) => {
     const chip = props.perch ? untracked(glance) : null;
     const sent = tools.send(value, chip?.attachments ?? []);
-    if (chip) dropGlance();
+    if (chip) dropGlance(true);
     return sent;
   };
   const pairAgain = () => tray().state.kind === "pair";

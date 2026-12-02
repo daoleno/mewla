@@ -132,14 +132,17 @@ type Server struct {
 	screenLoopbackOnly bool
 	// videoReady says whether this computer can encode agents' displays as
 	// video (screencast.EncoderReady); tests replace it.
-	videoReady     func() error
-	phone          *phone.Manager
-	phonePing      time.Duration // the phone's ping interval; zero is the default
-	connections    *connections.Manager
-	auth           *auth.Manager
-	watcher        *watcher.Watcher
-	watchSwitch    WatchSwitch
-	quickScreen    QuickScreen
+	videoReady  func() error
+	phone       *phone.Manager
+	phonePing   time.Duration // the phone's ping interval; zero is the default
+	connections *connections.Manager
+	auth        *auth.Manager
+	watcher     *watcher.Watcher
+	watchSwitch WatchSwitch
+	quickScreen QuickScreen
+	// glanceFiles are the files Quick Chat's glances made, which a drop may remove (quick_screen.go).
+	glanceMu       sync.Mutex
+	glanceFiles    map[string]bool
 	terminal       *terminal.Manager
 	hostTerminal   *terminal.HostBackend // opens session host Sessions; SetVersion names the daemon to the host
 	terminalTarget func(id string) (watcher.TerminalTarget, error)

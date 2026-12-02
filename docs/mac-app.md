@@ -48,7 +48,9 @@ Mewla asks for **Accessibility** and **Screen Recording** if it lacks them.
   selected text and text. A chip above the box names it, such as
   **Safari · Rotating access keys**. It goes with your next message only, as a
   file Brain reads, so "summarise this" or "what does this error mean" needs
-  no copying. **×** sends without it. Password fields are never read, and no
+  no copying. **×** sends without it, and a reading you drop, or don't send
+  before quick chat closes, is deleted. Password fields are never read,
+  nothing is read while you type a password anywhere (secure input), and no
   other window is read unless you ask. A picture of that window alone is
   added only when its text says almost nothing.
 - **What Brain does.** Brain can act on your screen for short requests, such

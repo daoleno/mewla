@@ -123,7 +123,7 @@ function Perch() {
     if (focused && !wasFocused) untracked(glanceNow);
     wasFocused = focused;
   });
-  cleanup(dropGlance);
+  cleanup(() => dropGlance());
   keymap.bind({
     "mod+o": openInWindow,
     escape: () => (untracked(perchTrayOpen) ? perchTrayOpen.set(false) : untracked(() => Window.get(PERCH))?.close()),

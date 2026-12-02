@@ -1291,6 +1291,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 	if runtime.GOOS == "darwin" {
 		quick := newQuickScreen(authManager.StorageDir(), screenService, brainService.CurrentHostSessionID)
 		screenService.SetOnScreen(quick.onScreen)
+		// Brain's Host is no delegated Worker: it stays alive on the screen while it is the Host.
+		screenService.SetWorkerAlive(func(worker string) bool { return quick.onScreen(worker) || controlHandler.liveWorker(worker) })
 		controlHandler.quickScreen = quick
 		brainService.SetHostTools(func(command string) string {
 			if !quick.Enabled() || !agentUse.ComputerReady() {

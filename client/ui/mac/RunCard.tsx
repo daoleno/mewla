@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { displays, Window } from "nsh/desktop";
 import { HomeCat } from "../home/Cat";
@@ -43,24 +43,27 @@ function corner(): { x: number; y: number } | "center" {
  * is on the screen), and shows the run card while Brain is.
  */
 export function startRunCard(): void {
+  // Only the switch: each read sets quickScreen anew, which must not read again at once.
+  const on = computed(() => quickScreen()?.enabled === true);
   effect(() => {
     const server = current();
     if (!server || !isThisMac(server) || connection() !== "connected") return;
     untracked(() => void readQuickScreenState());
-    if (!quickScreen()?.enabled) return;
+    if (!on()) return;
     const timer = setInterval(() => void readQuickScreenState(), 2_000);
     cleanup(() => clearInterval(timer));
   });
+  const acting = computed(() => Boolean(quickScreen()?.acting) && isThisMac(current()));
   effect(() => {
-    const acting = Boolean(quickScreen()?.acting) && isThisMac(current());
+    const show = acting();
     untracked(() => {
       const open = Window.get(RUN_CARD);
-      if (acting && !open) {
+      if (show && !open) {
         Window.open(RunCard, {
           id: RUN_CARD, kind: "popup", activate: false, title: "Brain", defaultSize: SIZE, defaultPosition: corner(),
           resizable: false, workspaces: "all", level: "floating", closeOnBlur: false, closeOnEscape: false, transparent: true, shadow: true,
         });
-      } else if (!acting && open) {
+      } else if (!show && open) {
         open.close();
       }
     });

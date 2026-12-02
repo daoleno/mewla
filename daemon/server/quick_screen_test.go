@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/attachment"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/screen"
 )
@@ -34,8 +35,8 @@ func (f *fakeQuickScreen) SetEnabled(on bool) (bool, error) {
 	return on, nil
 }
 func (f *fakeQuickScreen) Read(context.Context) (screen.Glance, error) { return f.glance, f.err }
-func (f *fakeQuickScreen) Acting() *QuickScreenActing                   { return f.acting }
-func (f *fakeQuickScreen) Stop()                                        { f.stopped++ }
+func (f *fakeQuickScreen) Acting() *QuickScreenActing                  { return f.acting }
+func (f *fakeQuickScreen) Stop()                                       { f.stopped++ }
 
 func TestQuickScreenSwitchStopAndRead(t *testing.T) {
 	manager, privateKey, deviceID := sessionFileAuthFixture(t)
@@ -111,6 +112,23 @@ func TestQuickScreenSwitchStopAndRead(t *testing.T) {
 	}
 	if _, err := srv.uploadStore.Confine(file); err != nil {
 		t.Fatalf("not a file a message may carry: %v", err)
+	}
+
+	// Dropped unsent (× or Quick Chat closed): the glance's file goes; another upload named in a drop stays.
+	other, err := srv.uploadStore.Save(context.Background(), strings.NewReader("mine"), attachment.File{Name: "Screen — notes.md", ContentType: "text/markdown", Size: 4},
+		attachment.Limits{FileBytes: 1 << 20, StoreBytes: 1 << 30, Retention: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drop, _ := json.Marshal(map[string]any{"drop": []attachment.File{file, other}})
+	if r := do(http.MethodPost, "/quick-screen", bodyPurpose("mewla-quick-screen:POST:/quick-screen", drop), local, localHost, drop); r.Code != http.StatusOK {
+		t.Fatalf("drop: %d %s", r.Code, r.Body)
+	}
+	if _, err := os.Stat(file.Path); !os.IsNotExist(err) {
+		t.Fatalf("the dropped glance is still on disk: %v", err)
+	}
+	if _, err := os.Stat(other.Path); err != nil {
+		t.Fatalf("a drop removed an upload no glance made: %v", err)
 	}
 
 	// A thin window comes with its picture.

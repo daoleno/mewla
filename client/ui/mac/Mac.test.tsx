@@ -86,13 +86,19 @@ describe("Mewla for Mac", () => {
   }, 30_000);
 
   test("the perch: × on the chip sends the message without the screen; off, nothing is read", async () => {
+    let dropped = "";
     const app = await open(APP, {
       platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ perch: true }),
-      network: { "GET http://127.0.0.1:1/quick-screen": json({ enabled: true }), "POST http://127.0.0.1:1/quick-screen/read": json(safari) },
+      network: {
+        "GET http://127.0.0.1:1/quick-screen": json({ enabled: true }), "POST http://127.0.0.1:1/quick-screen/read": json(safari),
+        "POST http://127.0.0.1:1/quick-screen": (request: { body?: string | null }) => { dropped = request.body ?? ""; return json({ enabled: true }); },
+      },
     });
     await app.waitFor("id:perch >> id:glance-chip", { timeout: 15_000 });
     await app.press("id:perch >> id:glance-chip-drop");
     await app.waitUntil(() => !app.shows("id:perch >> id:glance-chip"), { timeout: 5_000 });
+    // What was read and not sent is not kept: its file is dropped.
+    await app.waitUntil(() => dropped.includes("/uploads/glance-1.md"), { timeout: 5_000 });
     await app.type("id:perch >> id:composer", "just a question");
     await app.submit("id:perch >> id:composer");
     await app.waitUntil(() => framesOf(app.host.posts(), "send_input").some((frame) => JSON.stringify(frame).includes("just a question")), { timeout: 10_000 });
@@ -113,10 +119,11 @@ describe("Mewla for Mac", () => {
   test("Brain on the screen: a card at the top right that takes no focus, with Stop; it goes when Brain lets go", async () => {
     let acting = true;
     let stopped = "";
+    let reads = 0;
     const app = await open(APP, {
       platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({}),
       network: {
-        "GET http://127.0.0.1:1/quick-screen": () => json(acting ? { enabled: true, acting: { since: "2026-12-02T15:00:00Z" } } : { enabled: true }),
+        "GET http://127.0.0.1:1/quick-screen": () => (reads++, json(acting ? { enabled: true, acting: { since: "2026-12-02T15:00:00Z" } } : { enabled: true })),
         "POST http://127.0.0.1:1/quick-screen": (request: { body?: string | null }) => { stopped = request.body ?? ""; acting = false; return json({ enabled: true }); },
       },
     });
@@ -125,6 +132,10 @@ describe("Mewla for Mac", () => {
     await app.press("id:run-card >> id:run-card-stop");
     await app.waitUntil(() => stopped.includes('"stop":true'), { timeout: 5_000 });
     await app.waitUntil(() => app.window("quick-run").state() === null, { timeout: 8_000 });
+    // Every 2 s while on, never a read on each answer.
+    const before = reads;
+    await app.wait(4_000);
+    expect(reads - before).toBeLessThanOrEqual(3);
   }, 30_000);
 
   test("Settings › Labs: Screen in Quick Chat is off until turned on; on, a missing permission is opened for the person", async () => {

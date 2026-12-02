@@ -23,6 +23,8 @@ var glanceLib struct {
 	ok    bool
 	urlOf func(url uintptr) uintptr // CFURLGetString: not the caller's to release
 	attrs map[string]uintptr
+	// secure is Carbon's IsSecureEventInputEnabled; nil where it can't load.
+	secure func() bool
 }
 
 var selSubstringFromIndex = objc.RegisterName("substringFromIndex:")
@@ -37,6 +39,11 @@ func loadGlance() bool {
 			return
 		}
 		purego.RegisterLibFunc(&glanceLib.urlOf, cf, "CFURLGetString")
+		if carbon, err := purego.Dlopen("/System/Library/Frameworks/Carbon.framework/Carbon", purego.RTLD_NOW|purego.RTLD_GLOBAL); err == nil {
+			if _, err := purego.Dlsym(carbon, "IsSecureEventInputEnabled"); err == nil {
+				purego.RegisterLibFunc(&glanceLib.secure, carbon, "IsSecureEventInputEnabled")
+			}
+		}
 		glanceLib.attrs = map[string]uintptr{}
 		for _, name := range []string{"AXMainWindow", "AXDocument", "AXURL", "AXSelectedText"} {
 			ref := axLib.createString(0, name, cfStringEncodingUTF8)
@@ -208,4 +215,14 @@ func (b *macBackend) WindowPNG(ctx context.Context, window uint32) ([]byte, erro
 	return os.ReadFile(path)
 }
 
+// SecureInput says whether secure input is on: a password field anywhere has
+// the keyboard. Unknown reads as on, so nothing is read then.
+func (b *macBackend) SecureInput() bool {
+	if !loadGlance() || glanceLib.secure == nil {
+		return true
+	}
+	return glanceLib.secure()
+}
+
 var _ glancer = (*macBackend)(nil)
+var _ secureInputReader = (*macBackend)(nil)

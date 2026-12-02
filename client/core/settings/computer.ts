@@ -125,8 +125,8 @@ export async function getQuickScreen(server: StoredServer): Promise<QuickScreenS
   return (await response.json()) as QuickScreenState;
 }
 
-/** Turns Screen in Quick Chat on or off, or stops Brain on the screen (the person's Stop). */
-export function changeQuickScreen(server: StoredServer, change: { enabled?: boolean; stop?: boolean }): Promise<QuickScreenState> {
+/** Turns Screen in Quick Chat on or off, stops Brain on the screen (the person's Stop), or drops an unsent glance's files. */
+export function changeQuickScreen(server: StoredServer, change: { enabled?: boolean; stop?: boolean; drop?: { name: string; path: string }[] }): Promise<QuickScreenState> {
   return signedJSON<QuickScreenState>(server, "POST", "/quick-screen", bodyPurpose("mewla-quick-screen:POST:/quick-screen"), { body: change });
 }
 

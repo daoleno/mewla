@@ -29,8 +29,8 @@ let reading = 0;
 /** Reads the window in front of the person now, when the switch is on: Quick Chat came up (opened, or refocused). */
 export function glanceNow(): void {
   const server = untracked(current);
-  const asked = ++reading;
-  glance.set(null);
+  dropGlance();
+  const asked = reading;
   if (!server || !isThisMac(server) || untracked(connection) !== "connected") return;
   // The switch as last read; read first when it never was (Quick Chat opened before it came).
   const known = untracked(quickScreen);
@@ -48,10 +48,15 @@ export function glanceNow(): void {
     .catch((error) => console.warn("glance:", error instanceof Error ? error.message : error));
 }
 
-/** Drops the chip (×, a send, Quick Chat closing). */
-export function dropGlance(): void {
+/** Drops the chip (×, a send, Quick Chat closing). Unsent, its files go too: what was read is not kept. */
+export function dropGlance(sent = false): void {
   reading++;
+  const chip = untracked(glance);
   glance.set(null);
+  const server = untracked(current);
+  if (sent || !chip || !server) return;
+  const drop = chip.attachments.map((file) => ({ name: file.name, path: file.path }));
+  void changeQuickScreen(server, { drop }).catch(() => {});
 }
 
 /** The switch and whether Brain is on the screen, read again. */
