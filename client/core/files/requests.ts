@@ -2,6 +2,7 @@ import { codedRequest, type Daemon } from "../more/daemon";
 import {
   normalizeSessionFileMetadata,
   normalizeSessionFileText,
+  sessionFileOwnerFields,
   type SessionFileIdentity,
   type SessionFileMetadata,
   type SessionFileRequest,
@@ -14,7 +15,7 @@ import { normalizeBrainWorkspaceFile, normalizeBrainWorkspaceTree, type BrainWor
 const DISCONNECTED = "Server disconnected. Reconnect and try again.";
 
 function sessionFileFields(request: SessionFileRequest): Record<string, unknown> {
-  return { worker_id: request.workerId, process_id: request.processId, started_at: request.startedAt, path: request.path };
+  return { ...sessionFileOwnerFields(request), path: request.path };
 }
 
 export async function getSessionFileMetadata(daemon: Daemon, request: SessionFileRequest): Promise<SessionFileMetadata> {

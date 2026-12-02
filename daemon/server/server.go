@@ -468,18 +468,20 @@ func New(authManager *auth.Manager, w *watcher.Watcher, pusher *push.Client, sc 
 }
 
 type clientMessage struct {
-	ConnectionRequest    *connections.Request    `json:"connection_request"`
-	DSHAnswer            json.RawMessage         `json:"dsh_answer"`
-	DSHAfterRev          *int64                  `json:"dsh_after_rev"`
-	ChoiceAnswer         json.RawMessage         `json:"choice_answer"`
-	PromptAnswer         json.RawMessage         `json:"prompt_answer"`
-	MessageRewind        json.RawMessage         `json:"message_rewind"`
-	ServiceID            string                  `json:"service_id"`
-	ServiceGeneration    string                  `json:"service_generation"`
-	TunnelAction         string                  `json:"tunnel_action"`
-	Type                 string                  `json:"type"`
-	RequestID            string                  `json:"request_id"`
-	WorkerID             string                  `json:"worker_id"`
+	ConnectionRequest *connections.Request `json:"connection_request"`
+	DSHAnswer         json.RawMessage      `json:"dsh_answer"`
+	DSHAfterRev       *int64               `json:"dsh_after_rev"`
+	ChoiceAnswer      json.RawMessage      `json:"choice_answer"`
+	PromptAnswer      json.RawMessage      `json:"prompt_answer"`
+	MessageRewind     json.RawMessage      `json:"message_rewind"`
+	ServiceID         string               `json:"service_id"`
+	ServiceGeneration string               `json:"service_generation"`
+	TunnelAction      string               `json:"tunnel_action"`
+	Type              string               `json:"type"`
+	RequestID         string               `json:"request_id"`
+	WorkerID          string               `json:"worker_id"`
+	// Computer is a paired computer's daemon id: a file preview names a file there instead of a Session's.
+	Computer             string                  `json:"computer"`
 	TargetID             string                  `json:"target_id"`
 	Cwd                  string                  `json:"cwd"`
 	Worktree             string                  `json:"worktree"`        // git requests: the worktree of the repository to act on

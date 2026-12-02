@@ -17,6 +17,8 @@
  * reply named is asked about in that folder first.
  */
 
+import { splitComputerPath } from "./computerPath";
+
 const HOME_PATH = /^(?:~\/|\/(?:home|Users)\/[^/\s]+\/|\/root\/|[A-Za-z]:[\\/]Users[\\/][^\\/\s]+[\\/])/;
 /** The file name's extension, at the end of the path or before a `:line(:col)` / `#Lline` suffix. */
 const NAMED_FILE = /[^\\/]\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?|#L\d+(?:C\d+)?)?$/;
@@ -96,10 +98,10 @@ function inFolder(path: string, inCode: boolean, folder: string | null): string 
  * The reply with the files it names as links: home paths, and the other paths in `existing` (by `fileKey`);
  * the same string when it names none.
  */
-export function linkFilePaths(markdown: string, existing: ReadonlySet<string> = NONE): string {
+export function linkFilePaths(markdown: string, existing: ReadonlySet<string> = NONE, computers: readonly string[] = []): string {
   if (!markdown) return markdown;
-  if (!existing.size && !HOME_HINT.test(markdown)) return markdown;
-  return walk(markdown, (path, inCode, folder) => {
+  if (!existing.size && !HOME_HINT.test(markdown) && !computers.length) return markdown;
+  return walk(markdown, computers, (path, inCode, folder) => {
     if (namedHomeFile(path)) return path;
     const joined = inFolder(path, inCode, folder);
     if (joined && existing.has(fileKey(joined))) return joined;
@@ -117,7 +119,7 @@ export function chatFileCandidates(markdown: string): string[] {
   const add = (path: string) => {
     if (found.size < MAX_CHAT_FILE_CANDIDATES) found.add(fileKey(path));
   };
-  walk(markdown, (path, inCode, folder) => {
+  walk(markdown, [], (path, inCode, folder) => {
     const joined = inFolder(path, inCode, folder);
     if (joined) add(joined);
     const other = otherFile(path, inCode);
@@ -128,11 +130,11 @@ export function chatFileCandidates(markdown: string): string[] {
 }
 
 /** What a reply has named so far, in reading order. */
-type Context = { folder: string | null };
+type Context = { folder: string | null; computers: readonly string[] };
 
-function walk(markdown: string, accept: Accept): string {
+function walk(markdown: string, computers: readonly string[], accept: Accept): string {
   const lines = markdown.split("\n");
-  const context: Context = { folder: null };
+  const context: Context = { folder: null, computers };
   let fence: string | null = null;
   let blank = true;
   let inList = false;
@@ -193,7 +195,7 @@ function linkLine(line: string, accept: Accept, context: Context): string {
       flush(i);
       const span = line.slice(i, close + run);
       const content = stripCodeSpan(line.slice(i + run, close)).trim();
-      const linked = content ? accept(content, true, context.folder) : null;
+      const linked = content ? (computerFile(content, context.computers) ? content : accept(content, true, context.folder)) : null;
       out += linked ? `[${span}](${destination(linked)})` : span;
       if (content && namedFolder(content)) context.folder = content;
       i = close + run;
@@ -278,6 +280,64 @@ function linkEnd(line: string, start: number): number {
 
 /** File paths in running text: after a space, a bracket, a quote or a non-ASCII letter (Chinese has no spaces). */
 function linkBare(text: string, accept: Accept, context: Context): string {
+  const found = context.computers.length ? computerSpans(text, context.computers) : [];
+  if (!found.length) return linkPlain(text, accept, context);
+  let out = "";
+  let at = 0;
+  for (const span of found) {
+    out += linkPlain(text.slice(at, span.start), accept, context);
+    const value = text.slice(span.start, span.end);
+    out += `[${value}](${destination(value)})`;
+    at = span.end;
+  }
+  return out + linkPlain(text.slice(at), accept, context);
+}
+
+/** `value` when it is one `<computer>:<path>` naming a file (an extension at its end) on a known computer. */
+function computerFile(value: string, computers: readonly string[]): string | null {
+  if (!computers.length || value.length > 4096 || /[\n\0]/.test(value)) return null;
+  const split = splitComputerPath(value, computers);
+  return split && NAMED_FILE.test(split.path) ? value : null;
+}
+
+/**
+ * The `<computer>:<path>` files in running text, where a path may follow a name with spaces (`Paul's MacBook
+ * Pro:/Users/me/a.md`): each known name (longest first) at a word start, then the file path that follows it.
+ */
+function computerSpans(text: string, computers: readonly string[]): { start: number; end: number }[] {
+  if (!text.includes(":")) return [];
+  const spans: { start: number; end: number }[] = [];
+  const lower = text.toLowerCase();
+  if (lower.length !== text.length) return [];
+  const names = [...computers].filter((name) => name.length > 1).sort((a, b) => b.length - a.length);
+  let at = 0;
+  while (at < text.length) {
+    let hit: { start: number; end: number } | null = null;
+    for (let i = at; i < text.length && !hit; i++) {
+      const before = i === 0 ? "" : text[i - 1];
+      if (before && /[A-Za-z0-9_./\\:~@%+=-]/.test(before)) continue;
+      for (const name of names) {
+        const lowered = name.toLowerCase();
+        if (!lower.startsWith(lowered, i) || text[i + name.length] !== ":") continue;
+        const from = i + name.length + 1;
+        let end = from;
+        while (end < text.length && !BARE_STOP.test(text[end])) end++;
+        const path = fileEnd(text.slice(from, end));
+        const value = path && `${text.slice(i, from)}${path}`;
+        if (value && computerFile(value, computers)) {
+          hit = { start: i, end: from + path.length };
+          break;
+        }
+      }
+    }
+    if (!hit) break;
+    spans.push(hit);
+    at = hit.end;
+  }
+  return spans;
+}
+
+function linkPlain(text: string, accept: Accept, context: Context): string {
   if (!text.includes("/") && !text.includes("\\")) return text;
   let out = "";
   let copied = 0;

@@ -33,13 +33,13 @@ const capability = () => ({ status: 200, headers: { "content-type": "application
 type Asked = { type: string; body: Record<string, unknown> };
 
 /** A Session file preview against a computer whose answers come from `files`. */
-function preview(metadata: Record<string, unknown>, extra: { handlers?: Record<string, unknown>; network?: Record<string, StubResponse | (() => StubResponse)> } = {}) {
+function preview(metadata: Record<string, unknown>, extra: { handlers?: Record<string, unknown>; network?: Record<string, StubResponse | (() => StubResponse)>; identity?: Record<string, unknown> } = {}) {
   const asked: Asked[] = [];
   return {
     asked,
     options: {
       host: {
-        params: { page: { name: "files-preview", reference: String(metadata.relative_path), identity } },
+        params: { page: { name: "files-preview", reference: String(metadata.relative_path), identity: extra.identity ?? identity } },
         handlers: {
           ...secureStore(),
           "app.daemon": ({ type, body }: Asked) => {
@@ -97,6 +97,25 @@ describe("File preview", () => {
     // The source still copies, through the file stream.
     await app.press("id:file-copy");
     await app.waitUntil(() => app.clipboard() === "<h1>Quarterly</h1>");
+  });
+
+  test("a file named as <computer>:<path> is asked for by the computer's id, with no Session behind it, and an HTML one is read as text", async () => {
+    const mac = "a".repeat(64);
+    const c = preview(meta({ name: "RESULT.md", path: "/Users/daoleno/tmp/x/RESULT.md", relative_path: "/Users/daoleno/tmp/x/RESULT.md", kind: "text", content_type: "text/plain" }), {
+      identity: { workerId: "", processId: 0, startedAt: 0, computer: mac },
+    });
+    (c.options.host.params.page as Record<string, unknown>).reference = "/Users/daoleno/tmp/x/RESULT.md";
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:file-text");
+    expect(c.asked.map((a) => a.type)).toEqual(["session_file_metadata", "session_file_text"]);
+    expect(c.asked[0]!.body).toEqual({ computer: mac, path: "/Users/daoleno/tmp/x/RESULT.md" });
+    expect(c.asked[1]!.body).toEqual({ computer: mac, path: "/Users/daoleno/tmp/x/RESULT.md", file_generation: "g1" });
+
+    const html = preview(htmlMeta(), { identity: { workerId: "", processId: 0, startedAt: 0, computer: mac } });
+    const other = await open(HARNESS, html.options);
+    await other.waitFor("id:file-text");
+    expect(html.asked.map((a) => a.type)).toEqual(["session_file_metadata", "session_file_text"]);
+    expect(other.requests().filter((r) => r.url.endsWith("/session-page-grant"))).toEqual([]);
   });
 
   test("on a phone paired by its address, the page shows in the app's own web view, granted its computer's origin", async () => {

@@ -128,7 +128,9 @@ mewla computers run mac -- git -C ~/Projects/site status   # run a command there
 two minutes unless you give `-timeout` (30 minutes at most), stops everything
 the command started, and keeps up to 640 KB of what it printed. The other
 computer logs each run. A path written as `mac:<path>` in Brain's reply opens
-that file with one tap.
+that file with one tap, by the computer's name as the computer page shows it
+(a name with spaces, an apostrophe or Chinese works the same; two computers
+with one name are not linked).
 
 ## A computer's own rules
 

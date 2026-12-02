@@ -1214,3 +1214,49 @@ func TestSessionFileReadCapabilityIsIssuedForAFileOfAnySize(t *testing.T) {
 		t.Fatalf("disposition=%q", got.Header().Get("Content-Disposition"))
 	}
 }
+
+func TestComputerFileCapabilityIsBoundToTheComputer(t *testing.T) {
+	manager, _, deviceID := sessionFileAuthFixture(t)
+	server := New(manager, nil, nil, nil, nil, nil, nil)
+	a := strings.Repeat("a", 64)
+	b := strings.Repeat("b", 64)
+	payload := func(computer, path string) string {
+		raw, err := server.sessionFileCapabilityPayload(deviceID, http.MethodGet, clientMessage{Computer: computer, Path: path, FileGeneration: "g"}, time.Now().Add(time.Minute).UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if payload(a, "/Users/me/x.md") == payload(b, "/Users/me/x.md") {
+		t.Fatal("a capability for one computer's path covers another computer's same path")
+	}
+	// Another expiry makes another payload, so compare with a fixed one.
+	fixed := func(raw clientMessage) string {
+		out, err := server.sessionFileCapabilityPayload(deviceID, http.MethodGet, raw, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	if fixed(clientMessage{Computer: a, Path: "/x", FileGeneration: "g"}) == fixed(clientMessage{WorkerID: "w", ProcessID: 1, StartedAt: json.RawMessage("5"), Path: "/x", FileGeneration: "g"}) {
+		t.Fatal("a computer's capability covers a Session's file")
+	}
+}
+
+func TestComputerFileRefusals(t *testing.T) {
+	manager, _, _ := sessionFileAuthFixture(t)
+	server := New(manager, nil, nil, nil, nil, nil, nil)
+	id := strings.Repeat("a", 64)
+	for name, raw := range map[string]clientMessage{
+		"neither":      {Path: "/x.md"},
+		"both":         {WorkerID: "w", Computer: id, Path: "/x.md"},
+		"a name":       {Computer: "MacBook Pro", Path: "/x.md"},
+		"relative":     {Computer: id, Path: "x.md"},
+		"no computers": {Computer: id, Path: "/x.md"},
+	} {
+		if resolved, err := server.resolveCurrentSessionFile(raw); err == nil {
+			resolved.file.Close()
+			t.Errorf("%s: opened", name)
+		}
+	}
+}

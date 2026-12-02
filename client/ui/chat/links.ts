@@ -1,5 +1,7 @@
 import { openUrl, untracked } from "nsh";
-import { recognizeSessionFileReference, sessionFileStartedAt, type SessionFileIdentity } from "../../core/files/sessionFilePreview";
+import { resolveComputerPath } from "../../core/files/computerPath";
+import { computerFileIdentity, recognizeSessionFileReference, sessionFileStartedAt, type SessionFileIdentity } from "../../core/files/sessionFilePreview";
+import { computersView } from "../computer/computers";
 import { filePreviewRoute } from "../more/files/routes";
 import { push } from "../shell/nav";
 import { brain } from "../session";
@@ -43,8 +45,26 @@ export function openChatPath(path: string, files: ChatFiles): void {
   push(filePreviewRoute(reference, identity));
 }
 
+/** A `<computer>:<path>` link: the file on that paired computer, read through this one (no Session behind it). */
+export function openComputerPath(value: string): boolean {
+  const computers = untracked(computersView)?.computers ?? [];
+  const link = value.trim().replace(/^<(.*)>$/, "$1");
+  let decoded = link;
+  try {
+    decoded = decodeURIComponent(link);
+  } catch {
+    // Not percent-encoded: the link as it is.
+  }
+  const target = resolveComputerPath(link, computers) ?? resolveComputerPath(decoded, computers);
+  if (!target) return false;
+  push(filePreviewRoute(target.path, computerFileIdentity(target.daemonId)));
+  return true;
+}
+
 /** A link pressed in a reply: a file path previews; a web page opens in the browser; anything else does nothing. */
 export function openChatLink(url: string, files: ChatFiles): void {
+  // Before the file form: `Mac:/Users/me/x.md` would pass for a URL with a scheme, and is read on Mac.
+  if (openComputerPath(url)) return;
   if (recognizeSessionFileReference(url)) return openChatPath(url, files);
   if (/^https?:\/\//i.test(url)) void openUrl(url).catch(() => files.notice(LINK_FAILED));
 }

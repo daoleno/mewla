@@ -10,6 +10,9 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -523,4 +526,108 @@ func TestAppReadsTheOtherComputersOverItsWebSocket(t *testing.T) {
 		list, _ := m["computers"].([]any)
 		return m["request_id"] == nil && len(list) == 1 && list[0].(map[string]any)["open_requests"] == float64(0)
 	})
+}
+
+// The app opens a file named <computer>:<path> through this computer: its
+// metadata over the socket, a signed capability, then the bytes, all by the
+// other computer's daemon id and with no Session behind it.
+func TestTheAppOpensAFileOnTheOtherComputerByItsID(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "manjaro")
+	mac := newComputer(t, ctx, "studio")
+	var started []string
+	bind(linux, &started)
+	bind(mac, &started)
+	p := pairPhone(t, linux, mac)
+	connectWithPhone(t, p, linux, mac)
+	eventually(t, "online", func() bool { return linux.peer("mac").Online && mac.peer("manjaro").Online })
+	sayYes(t, p, linux, mac)
+	file := filepath.Join(t.TempDir(), "RESULT.md")
+	if err := os.WriteFile(file, []byte("# done\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The CLI's form reads and lists it.
+	callCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	got, err := linux.manager.Handle(callCtx, computers.Request{Action: "read", Path: "mac:" + file})
+	if err != nil || string(got.Data) != "# done\n" {
+		t.Fatalf("read mac:%s = %q, %v", file, got.Data, err)
+	}
+	if _, err := linux.manager.Handle(callCtx, computers.Request{Action: "read", Path: "nobody:" + file}); err == nil || !strings.Contains(err.Error(), "known computers: mac") {
+		t.Fatalf("an unknown name = %v", err)
+	}
+
+	nonce := make([]byte, 16)
+	_, _ = rand.Read(nonce)
+	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
+	signature := ed25519.Sign(p.key, auth.BuildSignaturePayload("mewla-connect", linux.auth.DaemonID(), p.id, timestamp, hex.EncodeToString(nonce)))
+	header := http.Header{}
+	header.Set("Authorization", auth.AuthorizationHeaderPrefix+"v1:"+p.id+":"+linux.auth.DaemonID()+":"+timestamp+":"+hex.EncodeToString(nonce)+":"+hex.EncodeToString(signature))
+	ws, _, err := websocket.DefaultDialer.Dial("ws://"+linux.addr+"/ws", header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	macID := mac.auth.DaemonID()
+	if err := ws.WriteJSON(map[string]any{"type": "session_file_metadata", "request_id": "m1", "computer": macID, "path": file}); err != nil {
+		t.Fatal(err)
+	}
+	var metadata map[string]any
+	_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for metadata == nil {
+		var message map[string]any
+		if err := ws.ReadJSON(&message); err != nil {
+			t.Fatalf("no metadata: %v", err)
+		}
+		if message["request_id"] == "m1" {
+			if message["type"] != "session_file_metadata" {
+				t.Fatalf("metadata answer = %v", message)
+			}
+			metadata, _ = message["metadata"].(map[string]any)
+		}
+	}
+	generation, _ := metadata["generation"].(string)
+	if metadata["name"] != "RESULT.md" || metadata["kind"] != "markdown" || generation == "" {
+		t.Fatalf("metadata = %v", metadata)
+	}
+
+	body, _ := json.Marshal(map[string]any{"computer": macID, "path": file, "generation": generation})
+	status, raw := p.request(t, linux, http.MethodPost, "/session-file-capability", "mewla-session-file", body)
+	if status != http.StatusOK {
+		t.Fatalf("capability status %d: %s", status, raw)
+	}
+	var capability struct {
+		DeviceID    string `json:"device_id"`
+		ExpiresAtMS int64  `json:"expires_at_ms"`
+		GetSig      string `json:"get_signature"`
+		HeadSig     string `json:"head_signature"`
+	}
+	_ = json.Unmarshal(raw, &capability)
+	fileURL := func(computerID string) string {
+		query := url.Values{"computer": {computerID}, "path": {file}, "generation": {generation}, "file_cap_device": {capability.DeviceID},
+			"file_cap_expires": {strconv.FormatInt(capability.ExpiresAtMS, 10)}, "file_cap_get": {capability.GetSig}, "file_cap_head": {capability.HeadSig}}
+		return linux.url() + "/session-file?" + query.Encode()
+	}
+	response, err := http.Get(fileURL(macID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var data bytes.Buffer
+	_, _ = data.ReadFrom(response.Body)
+	if response.StatusCode != http.StatusOK || data.String() != "# done\n" {
+		t.Fatalf("file status %d: %q", response.StatusCode, data.String())
+	}
+	// The capability was signed for the Mac: it opens nothing under another id.
+	other, err := http.Get(fileURL(strings.Repeat("e", 64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.Body.Close()
+	if other.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("another computer's id with the Mac's capability = %d", other.StatusCode)
+	}
 }

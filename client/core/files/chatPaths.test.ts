@@ -230,3 +230,34 @@ describe("Windows paths are asked about and link like their / forms", () => {
     expect(chatFileCandidates("`D:\\` and `\\` and `C:\\a\\…\\b.html` and a bare a.html in text, a\\b without a name")).toEqual([]);
   });
 });
+
+describe("<computer>:<path> in a reply (the Mac's name has spaces, an apostrophe or CJK)", () => {
+  const MAC = "daoleno的MacBook Pro";
+  const RESULT = `${MAC}:/Users/daoleno/tmp/google-dev-status/RESULT.md`;
+  const names = [MAC, "Paul's MacBook Pro", "Mac", "Mac mini", "win"];
+
+  test("in inline code, the whole value is the link", () => {
+    expect(linkFilePaths(`结果在 \`${RESULT}\``, undefined, names)).toBe(`结果在 [\`${RESULT}\`](<${RESULT}>)`);
+    expect(destinations(linkFilePaths(`\`Paul's MacBook Pro:~/x/RESULT.md\``, undefined, names))).toEqual(["Paul's MacBook Pro:~/x/RESULT.md"]);
+    expect(destinations(linkFilePaths("`win:C:\\Users\\me\\out.txt`", undefined, names))).toEqual(["win:C:\\Users\\me\\out.txt"]);
+  });
+
+  test("in running text, around Chinese and punctuation, a longer name before a name it starts with", () => {
+    expect(destinations(linkFilePaths(`读了${RESULT}。`, undefined, names))).toEqual([RESULT]);
+    expect(destinations(linkFilePaths(`See Mac mini:/srv/a.md, and Mac:/srv/b.md.`, undefined, names))).toEqual(["Mac mini:/srv/a.md", "Mac:/srv/b.md"]);
+    expect(destinations(linkFilePaths(`(Paul's MacBook Pro:/Users/p/a.pdf)`, undefined, names))).toEqual(["Paul's MacBook Pro:/Users/p/a.pdf"]);
+  });
+
+  test("only a known name linking a file: an unknown one, a folder and no names stay text", () => {
+    expect(linkFilePaths(`Elsewhere:/Users/me/a.md`, undefined, names)).toBe(`Elsewhere:/Users/me/a.md`);
+    expect(linkFilePaths(`${MAC}:/Users/me/folder/`, undefined, names)).toBe(`${MAC}:/Users/me/folder/`);
+    expect(linkFilePaths(`\`${RESULT}\``)).toBe(`\`${RESULT}\``);
+    // The path half alone is still a home path, as before.
+    expect(destinations(linkFilePaths("see /Users/daoleno/a.md", undefined, names))).toEqual(["/Users/daoleno/a.md"]);
+  });
+
+  test("a link in a code block or a Markdown link is left alone", () => {
+    expect(linkFilePaths(`\`\`\`\n${RESULT}\n\`\`\``, undefined, names)).toBe(`\`\`\`\n${RESULT}\n\`\`\``);
+    expect(linkFilePaths(`[the result](${RESULT.replace(/ /g, "%20")})`, undefined, names)).toBe(`[the result](${RESULT.replace(/ /g, "%20")})`);
+  });
+});

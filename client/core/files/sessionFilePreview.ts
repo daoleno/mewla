@@ -24,6 +24,25 @@ export interface SessionFileIdentity {
   workerId: string;
   processId: number;
   startedAt: number;
+  /** A file on this paired computer (its daemon id) instead of a Session's: the Session fields are then empty. */
+  computer?: string;
+}
+
+/** The identity of a file named as `<computer>:<path>`: no Session, the computer's own daemon id. */
+export function computerFileIdentity(daemonId: string): SessionFileIdentity {
+  return { workerId: "", processId: 0, startedAt: 0, computer: daemonId };
+}
+
+/** What names the file's owner in a request: a computer, or a Session's run. */
+export function sessionFileOwnerFields(identity: SessionFileIdentity): Record<string, string | number> {
+  return identity.computer
+    ? { computer: identity.computer }
+    : { worker_id: identity.workerId, process_id: identity.processId, started_at: identity.startedAt };
+}
+
+/** A computer's file, or a Session's run that is known. */
+export function hasSessionFileOwner(identity: SessionFileIdentity): boolean {
+  return Boolean(identity.computer) || Boolean(identity.workerId && identity.processId && identity.startedAt);
 }
 
 export interface SessionFileRequest extends SessionFileIdentity {
@@ -196,9 +215,7 @@ export function buildSessionFileBinaryUrl(
     url.pathname = "/session-file";
     url.search = "";
     url.hash = "";
-    url.searchParams.set("worker_id", request.workerId);
-    url.searchParams.set("process_id", String(request.processId));
-    url.searchParams.set("started_at", String(request.startedAt));
+    for (const [key, value] of Object.entries(sessionFileOwnerFields(request))) url.searchParams.set(key, String(value));
     url.searchParams.set("path", request.path);
     url.searchParams.set("generation", request.generation);
     return url.toString();
@@ -223,9 +240,7 @@ export async function buildSessionFileBinarySource(
   }
   const response = await signedFetch(server, "POST", "/session-file-capability", "mewla-session-file", {
     body: {
-      worker_id: request.workerId,
-      process_id: request.processId,
-      started_at: request.startedAt,
+      ...sessionFileOwnerFields(request),
       path: request.path,
       generation: request.generation,
     },

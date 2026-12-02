@@ -87,40 +87,37 @@ func (l *recordingLedger) ApplyDelegatedTurnProgress(watcher.TurnFact) (watcher.
 	return watcher.TurnProgressResult{}, nil
 }
 
+// TestComputerPaths reads testdata/computer_paths.json, the table the app's
+// parse (client/core/files/computerPath.ts) is held to as well.
 func TestComputerPaths(t *testing.T) {
-	known := []string{"mac", "Mac mini", "Mac", "daoleno的MacBook Pro", "Paul’s MacBook Pro", "Paul's Mac", "win", "Lab: east"}
-	for value, want := range map[string]string{
-		"mac:/Users/me/RESULT.md": "mac|/Users/me/RESULT.md",
-		"mac:~/x":                 "mac|~/x",
-		"win:C:\\Users\\me":       "win|C:\\Users\\me",
-		"win:D:/out/q3":           "win|D:/out/q3",
-		"daoleno的MacBook Pro:/Users/daoleno/tmp/x.md": "daoleno的MacBook Pro|/Users/daoleno/tmp/x.md",
-		"daoleno的macbook pro:/Users/me":               "daoleno的macbook pro|/Users/me",
-		"Paul’s MacBook Pro:/Users/paul":              "Paul’s MacBook Pro|/Users/paul",
-		"Paul's Mac:~/x y.md":                         "Paul's Mac|~/x y.md",
-		"Mac mini:/Users/me/a:b.md":                   "Mac mini|/Users/me/a:b.md",
-		"Mac:/Users/me/Mac mini:/x":                   "Mac|/Users/me/Mac mini:/x",
-		"Lab: east:/srv/x":                            "Lab: east|/srv/x",
-		// Not a known name: split at the first ":" for the caller to
-		// resolve (a unique name prefix, an id), as it always was.
-		"work:/srv/x":           "work|/srv/x",
-		"Mac m:/srv":            "Mac m|/srv",
-		"/home/me/x":            "",
-		"C:\\Users":             "",
-		"C:/Users":              "",
-		"https://example.com/x": "",
-		"mac:relative":          "",
-		"mac:\\Users":           "",
-		"mac:":                  "",
-		":/x":                   "",
-	} {
-		computer, path, ok := SplitComputerPath(value, known)
-		got := ""
-		if ok {
-			got = computer + "|" + path
+	raw, err := os.ReadFile("testdata/computer_paths.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Known []string `json:"known"`
+		Cases []struct {
+			Value    string `json:"value"`
+			Computer string `json:"computer"`
+			Path     string `json:"path"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	if len(table.Cases) < 10 {
+		t.Fatalf("table has %d cases", len(table.Cases))
+	}
+	for _, c := range table.Cases {
+		computer, path, ok := SplitComputerPath(c.Value, table.Known)
+		if c.Computer == "" {
+			if ok {
+				t.Errorf("%q = %q|%q, want none", c.Value, computer, path)
+			}
+			continue
 		}
-		if got != want {
-			t.Errorf("%q = %q, want %q", value, got, want)
+		if !ok || computer != c.Computer || path != c.Path {
+			t.Errorf("%q = %q|%q (%v), want %q|%q", c.Value, computer, path, ok, c.Computer, c.Path)
 		}
 	}
 }

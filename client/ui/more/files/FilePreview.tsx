@@ -22,6 +22,7 @@ import {
   bindSessionFileRequestToGeneration,
   buildSessionFileBinarySource,
   classifySessionFileRenderer,
+  hasSessionFileOwner,
   isMissingSessionFileError,
   isStaleSessionFileError,
   sessionFileTooLargeMessage,
@@ -105,14 +106,14 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
       loading.set(false);
     };
     if (!d) return fail(new Error("Connect to this computer to open the file."));
-    if (!props.identity.workerId || !props.identity.processId || !props.identity.startedAt) return fail(new Error(SESSION_FILE_NO_IDENTITY));
+    if (!hasSessionFileOwner(props.identity)) return fail(new Error(SESSION_FILE_NO_IDENTITY));
     try {
       const found = await getSessionFileMetadata(d, request());
       if (mine !== epoch) return;
       metadata.set(found);
       if (found.tooLarge) return fail(new Error(sessionFileTooLargeMessage(found)), true);
       const renderer = classifySessionFileRenderer(found.kind);
-      if (renderer === "text" && isHtmlSessionFile(found)) {
+      if (renderer === "text" && isHtmlSessionFile(found) && !props.identity.computer) {
         // Served as a page by the computer, under a grant for its folder: never read in as text.
         const granted = await grantSessionPage(d.server, bindSessionFileRequestToGeneration(request(), found));
         if (mine !== epoch) return;

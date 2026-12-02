@@ -75,6 +75,38 @@ describe("files Brain names in a reply (owner 11-15)", () => {
   }, 20_000);
 });
 
+describe("a file on another computer, named <computer>:<path> (the Mac's default name has spaces and CJK)", () => {
+  const MAC = "a".repeat(64);
+  const NAME = "daoleno的MacBook Pro";
+  const RESULT = `${NAME}:/Users/daoleno/tmp/google-dev-status/RESULT.md`;
+  const computers = { computers: { computers: [{ daemon_id: MAC, name: NAME, online: true, open_requests: 0 }], open_requests: 0 } };
+
+  for (const [how, body] of [["in code", `结果：\`${RESULT}\``], ["in the text", `结果在 ${RESULT}。`]] as const) {
+    test(`${how}, one tap opens it by the computer's id, no Session behind it`, async () => {
+      const app = await brainWith([reply("a1", 1, body)], computers);
+      const link = `text:/^${RESULT.replace(/[/.]/g, "\\$&")}$/`;
+      await app.waitFor(link, { timeout: 10_000 });
+      await app.wait(300);
+      await app.press(link);
+      await app.waitFor("id:file-preview", { timeout: 10_000 });
+      await app.waitUntil(() => framesOf(app.host.posts(), "session_file_metadata").length > 0);
+      const asked = framesOf(app.host.posts(), "session_file_metadata")[0] as Record<string, unknown>;
+      expect(asked).toMatchObject({ computer: MAC, path: "/Users/daoleno/tmp/google-dev-status/RESULT.md" });
+      expect(asked.worker_id).toBeUndefined();
+      expect(app.openedUrls()).toEqual([]);
+    }, 20_000);
+  }
+
+  test("a name no paired computer has stays text", async () => {
+    const app = await brainWith([reply("a1", 1, `结果：\`Other Mac:/Users/me/RESULT.md\``)], computers);
+    await app.waitFor("text:/Other Mac:/", { timeout: 10_000 });
+    await app.wait(300);
+    await app.press("text:/Other Mac:/").catch(() => {});
+    await app.wait(300);
+    expect(app.shows("id:file-preview")).toBe(false);
+  }, 20_000);
+});
+
 describe("a path relative to Brain's workspace (owner 11-16: Brain's DESIGN-v2.md could not be opened)", () => {
   const DESIGN = "worklog/freeride-data-search-1115/DESIGN-v2.md";
   const text = `I rewrote it as v2 (\`${DESIGN}\`), and \`client/core/transport.ts\` is not here.`;

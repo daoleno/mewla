@@ -1,0 +1,27 @@
+{
+  "note": "One table for the <computer>:<path> parse, read by daemon/computers (Go) and client/core/files/computerPath.ts (TS). `fallback`: Go only splits at the first ':' for a name no known computer has (a unique name prefix or an id, resolved after); the app links only known names.",
+  "known": ["mac", "Mac mini", "Mac", "daoleno的MacBook Pro", "Paul’s MacBook Pro", "Paul's Mac", "win", "Lab: east"],
+  "cases": [
+    { "value": "mac:/Users/me/RESULT.md", "computer": "mac", "path": "/Users/me/RESULT.md" },
+    { "value": "mac:~/x", "computer": "mac", "path": "~/x" },
+    { "value": "win:C:\\Users\\me", "computer": "win", "path": "C:\\Users\\me" },
+    { "value": "win:D:/out/q3", "computer": "win", "path": "D:/out/q3" },
+    { "value": "daoleno的MacBook Pro:/Users/daoleno/tmp/x.md", "computer": "daoleno的MacBook Pro", "path": "/Users/daoleno/tmp/x.md" },
+    { "value": "daoleno的macbook pro:/Users/me", "computer": "daoleno的macbook pro", "path": "/Users/me" },
+    { "value": "Paul’s MacBook Pro:/Users/paul", "computer": "Paul’s MacBook Pro", "path": "/Users/paul" },
+    { "value": "Paul's Mac:~/x y.md", "computer": "Paul's Mac", "path": "~/x y.md" },
+    { "value": "Mac mini:/Users/me/a:b.md", "computer": "Mac mini", "path": "/Users/me/a:b.md" },
+    { "value": "Mac:/Users/me/Mac mini:/x", "computer": "Mac", "path": "/Users/me/Mac mini:/x" },
+    { "value": "Lab: east:/srv/x", "computer": "Lab: east", "path": "/srv/x" },
+    { "value": "work:/srv/x", "computer": "work", "path": "/srv/x", "fallback": true },
+    { "value": "Mac m:/srv", "computer": "Mac m", "path": "/srv", "fallback": true },
+    { "value": "/home/me/x" },
+    { "value": "C:\\Users" },
+    { "value": "C:/Users" },
+    { "value": "https://example.com/x" },
+    { "value": "mac:relative" },
+    { "value": "mac:\\Users" },
+    { "value": "mac:" },
+    { "value": ":/x" }
+  ]
+}

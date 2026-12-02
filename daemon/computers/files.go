@@ -63,7 +63,7 @@ func SplitComputerPath(value string, known []string) (computer, path string, ok 
 			continue
 		}
 		name, rest := value[:i], value[i+1:]
-		if !absoluteRemotePath(rest) {
+		if !AbsoluteRemotePath(rest) {
 			continue
 		}
 		for _, candidate := range known {
@@ -73,15 +73,15 @@ func SplitComputerPath(value string, known []string) (computer, path string, ok 
 		}
 	}
 	name, rest, found := strings.Cut(value, ":")
-	if !found || len(name) < 2 || strings.HasPrefix(rest, "//") || strings.ContainsAny(name, "/\\") || !absoluteRemotePath(rest) {
+	if !found || len(name) < 2 || strings.HasPrefix(rest, "//") || strings.ContainsAny(name, "/\\") || !AbsoluteRemotePath(rest) {
 		return "", "", false
 	}
 	return name, rest, true
 }
 
-// absoluteRemotePath is a path another computer reads as its own: rooted, in
+// AbsoluteRemotePath is a path another computer reads as its own: rooted, in
 // its home, or on a Windows drive.
-func absoluteRemotePath(path string) bool {
+func AbsoluteRemotePath(path string) bool {
 	if strings.HasPrefix(path, "//") {
 		return false
 	}

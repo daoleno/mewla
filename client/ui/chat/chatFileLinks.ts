@@ -1,9 +1,11 @@
 import { signal, untracked } from "nsh";
 import { createChatFileExistence } from "../../core/files/chatFileExistence";
 import { chatFileCandidates, linkFilePaths } from "../../core/files/chatPaths";
+import { linkableComputers } from "../../core/files/computerPath";
 import { getExistingSessionFiles } from "../../core/files/requests";
 import type { SessionFileIdentity } from "../../core/files/sessionFilePreview";
 import { DaemonError } from "../../core/more/daemon";
+import { computersView } from "../computer/computers";
 import { daemon, daemonState } from "../more/daemon";
 
 /**
@@ -45,10 +47,12 @@ export function createReplyLinks(identity: () => SessionFileIdentity | null): (b
     // A streaming reply is asked about once its words stop.
     if (!streaming && !candidates) candidates = chatFileCandidates(body);
     const known = streaming || !candidates ? NONE : knownChatFiles(candidates, identity());
-    const key = [...known].join("\n");
+    // The paired computers' names, for `<computer>:<path>` files: read here, so a row links again once they are known.
+    const computers = linkableComputers(computersView()?.computers ?? []).map((c) => c.name);
+    const key = [...known, "\0", ...computers].join("\n");
     if (changed || key !== lastKey) {
       lastKey = key;
-      lastLinked = linkFilePaths(body, known);
+      lastLinked = linkFilePaths(body, known, computers);
     }
     return lastLinked;
   };

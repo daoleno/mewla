@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/computers"
 )
 
 // A Worker that runs on another computer names files there. The app opens
@@ -100,6 +102,28 @@ func (s *Server) openRemoteSessionFile(computer, cwd, reference string) (*resolv
 		resolved.relativePath = info.Path
 	}
 	return resolved, nil
+}
+
+// openComputerFile opens a file named by a paired computer's daemon id and an
+// absolute path there, the form a "<computer>:<path>" link in a reply takes: no
+// Session is behind it. The id names one computer (never a name, which two
+// computers can share); the path is that computer's own.
+func (s *Server) openComputerFile(raw clientMessage) (*resolvedSessionFile, error) {
+	computer := strings.ToLower(strings.TrimSpace(raw.Computer))
+	if strings.TrimSpace(raw.WorkerID) != "" {
+		return nil, fmt.Errorf("name a Session or a computer, not both")
+	}
+	if len(computer) != 64 || strings.Trim(computer, "0123456789abcdef") != "" {
+		return nil, fmt.Errorf("computer must be a paired computer's daemon id")
+	}
+	if s == nil || s.computers == nil {
+		return nil, fmt.Errorf("no computers are paired")
+	}
+	target := strings.TrimSpace(raw.Path)
+	if !computers.AbsoluteRemotePath(target) {
+		return nil, fmt.Errorf("%s is not an absolute path", target)
+	}
+	return s.openRemoteSessionFile(computer, "", target)
 }
 
 // existingRemoteFiles answers which references name a file on the Worker's

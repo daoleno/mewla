@@ -66,6 +66,7 @@ type sessionFileTextPreview struct {
 
 type sessionFileCapabilityRequest struct {
 	WorkerID   string `json:"worker_id"`
+	Computer   string `json:"computer,omitempty"`
 	ProcessID  int    `json:"process_id"`
 	StartedAt  int64  `json:"started_at"`
 	Path       string `json:"path"`
@@ -78,6 +79,7 @@ type sessionFileCapabilityClaims struct {
 	DeviceID    string `json:"device_id"`
 	Method      string `json:"method"`
 	WorkerID    string `json:"worker_id"`
+	Computer    string `json:"computer,omitempty"`
 	ProcessID   int    `json:"process_id"`
 	StartedAt   int64  `json:"started_at"`
 	Path        string `json:"path"`
@@ -189,6 +191,9 @@ func (s *Server) sendSessionFileError(conn *websocket.Conn, requestID, fallbackC
 }
 
 func (s *Server) resolveCurrentSessionFile(raw clientMessage) (*resolvedSessionFile, error) {
+	if strings.TrimSpace(raw.Computer) != "" {
+		return s.openComputerFile(raw)
+	}
 	if strings.TrimSpace(raw.WorkerID) == "" {
 		return nil, fmt.Errorf("worker_id is required")
 	}
@@ -601,6 +606,7 @@ func (s *Server) handleSessionFileCapability(
 
 	raw := clientMessage{
 		WorkerID:       request.WorkerID,
+		Computer:       request.Computer,
 		ProcessID:      request.ProcessID,
 		StartedAt:      json.RawMessage(strconv.FormatInt(request.StartedAt, 10)),
 		Path:           request.Path,
@@ -722,6 +728,14 @@ func (s *Server) handleSessionFileBinary(w http.ResponseWriter, r *http.Request)
 }
 
 func sessionFileMessageFromRequest(r *http.Request) (clientMessage, error) {
+	if computer := strings.TrimSpace(r.URL.Query().Get("computer")); computer != "" {
+		return clientMessage{
+			WorkerID:       r.URL.Query().Get("worker_id"),
+			Computer:       computer,
+			Path:           r.URL.Query().Get("path"),
+			FileGeneration: r.URL.Query().Get("generation"),
+		}, nil
+	}
 	processID, err := strconv.Atoi(
 		strings.TrimSpace(r.URL.Query().Get("process_id")),
 	)
@@ -834,13 +848,17 @@ func (s *Server) sessionFileCapabilityPayload(
 	raw clientMessage,
 	expiresAtMS int64,
 ) ([]byte, error) {
-	startedAtMS, err := strconv.ParseInt(
-		strings.TrimSpace(string(raw.StartedAt)),
-		10,
-		64,
-	)
-	if err != nil || startedAtMS <= 0 {
-		return nil, errors.New("started_at is invalid")
+	var startedAtMS int64
+	if strings.TrimSpace(raw.Computer) == "" {
+		var err error
+		startedAtMS, err = strconv.ParseInt(
+			strings.TrimSpace(string(raw.StartedAt)),
+			10,
+			64,
+		)
+		if err != nil || startedAtMS <= 0 {
+			return nil, errors.New("started_at is invalid")
+		}
 	}
 	return json.Marshal(sessionFileCapabilityClaims{
 		Version:     1,
@@ -848,6 +866,7 @@ func (s *Server) sessionFileCapabilityPayload(
 		DeviceID:    strings.TrimSpace(deviceID),
 		Method:      method,
 		WorkerID:    raw.WorkerID,
+		Computer:    strings.TrimSpace(raw.Computer),
 		ProcessID:   raw.ProcessID,
 		StartedAt:   startedAtMS,
 		Path:        raw.Path,
