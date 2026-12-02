@@ -156,7 +156,10 @@ is under **Needs fixing**, and the account's card on the service page shows one
 action: **Reconnect** when sign-in expired, **Check now** while the service
 can't be reached, **Check again** after a failed call, or **Retry** when
 removing its credentials did not finish. An account that is off is turned back
-on with its own switch. When a service stops renewing an account's sign-in,
+on with its own switch. A dropped connection, a timeout or a 5xx from the
+service never changes an account's status: it goes to the account's history,
+and the account stays **Connected** until the service refuses it. Any later
+call that gets through clears a failure mark by itself. When a service stops renewing an account's sign-in,
 Chat also says so once, naming the account.
 
 To add a second account, use **Add another Linear account** (named for the
