@@ -10,7 +10,6 @@
 //! - `app.stop`: Stop Mewla on this Mac… (the LaunchAgent unregistered, then `mewla boot give-back`);
 //! - `link.start` / `link.stop` / `link.stopAll` / `link.events`: Mewla Relay's pinned tunnels (link.rs);
 //! - `app.permissionGuide`: System Settings on a permission's list with the panel to drag Mewla in (permissions.rs);
-//! - `files.localCopy` / `files.localCopyDone`: a dropped or pasted Finder file, read for the app (dropped.rs).
 //!
 //! The daemon: the app (`com.daoleno.mewla`) registers it as a LaunchAgent with SMAppService, run through this
 //! executable (`Mewla --daemon serve`, host.rs) so that macOS charges its permissions to the app, after taking over
@@ -32,8 +31,6 @@ mod launchjob;
 mod link;
 #[cfg(target_os = "macos")]
 mod daemon;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-mod dropped;
 #[cfg(target_os = "macos")]
 mod host;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -144,7 +141,7 @@ fn main() -> std::process::ExitCode {
         options.data_dir.clone().or_else(|| nsh_engine::logging::log_dir(&options.app_id).and_then(|d| d.parent().map(Into::into))),
         keychain.then(|| options.app_id.clone()),
     );
-    install_host(&options.host, config, secrets, release, dropped::Copies::in_caches(&options.app_id), installed, start_hidden);
+    install_host(&options.host, config, secrets, release, installed, start_hidden);
 
     // NSH's texts painted off the main thread drawn again whenever the window can be seen again (text_heal.rs).
     if let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() {
@@ -164,7 +161,6 @@ fn install_host(
     config: daemon::Config,
     secrets: secure::Store,
     release: bool,
-    copies: Option<dropped::Copies>,
     installed: Option<instance::Installed>,
     start_hidden: bool,
 ) {
@@ -203,33 +199,6 @@ fn install_host(
             call.reply(result);
         });
     }
-
-    // `files.localCopy {path, maxBytes}` / `files.localCopyDone {path}`: a dropped or pasted file read by its full
-    // path, as NSH 0.7's `fs/promises` cannot read every one (the screenshot thumbnail's folder; dropped.rs).
-    let copies = std::sync::Arc::new(copies);
-    {
-        let copies = copies.clone();
-        host.handle("files.localCopy", move |call| {
-            let path = call.data().get("path").and_then(Value::as_str).map(std::path::PathBuf::from);
-            let max = call.data().get("maxBytes").and_then(Value::as_u64).unwrap_or(u64::MAX);
-            let Some(reply) = call.into_reply() else { return };
-            let copies = copies.clone();
-            // A large file takes a moment even cloned: never on the engine's thread.
-            std::thread::spawn(move || {
-                reply.reply(match (copies.as_ref(), path) {
-                    (Some(copies), Some(path)) => Ok(copies.copy(&path, max)),
-                    (None, _) => Err("no folder for dropped files (HOME is not set)".to_string()),
-                    (_, None) => Err("expected a path".to_string()),
-                });
-            });
-        });
-    }
-    host.handle("files.localCopyDone", move |call| {
-        if let (Some(copies), Some(path)) = (copies.as_ref(), call.data().get("path").and_then(Value::as_str)) {
-            copies.release(std::path::Path::new(path));
-        }
-        call.reply(Ok::<Value, String>(Value::Null));
-    });
 
     // `app.replaced` → {replaced, version?}: the app on disk is no longer the one this process runs (This Mac's daemon
     // updated it, another instance's updater did, a new copy was dragged in; instance.rs). The window then starts

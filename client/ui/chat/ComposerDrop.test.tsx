@@ -18,27 +18,11 @@ function secureStore() {
   };
 }
 
-/**
- * Mewla for Mac's host reading a dropped or pasted file (client/macos/src/dropped.rs): the file itself stands for its
- * copy here (`fs/promises` reads it in the test), a path with no file is `missing`, a folder `folder`. `refused`
- * paths are files macOS would not let Mewla read.
- */
-function macFiles(refused: readonly string[] = []) {
-  return {
-    "files.localCopy": ({ path }: { path: string }) => {
-      if (refused.includes(path)) return { failed: "denied" };
-      if (path.startsWith("/.file/id=")) return { failed: "missing" };
-      return path.endsWith("/") ? { folder: true } : { copy: path, size: 1 };
-    },
-    "files.localCopyDone": () => null,
-  };
-}
-
 /** The computer takes each upload and names where it keeps it. */
 function computer(state: "connected" | "waiting" = "connected", handlers: Record<string, (data: never) => unknown> = {}) {
   let n = 0;
   return {
-    host: { params: { state }, handlers: { ...secureStore(), ...macFiles(), ...handlers } },
+    host: { params: { state }, handlers: { ...secureStore(), ...handlers } },
     network: { [`POST ${BASE}/upload`]: () => ({ status: 200, body: JSON.stringify({ path: `/state/uploads/${(n += 1)}.webp`, name: "working.webp" }) }) },
   };
 }
@@ -68,22 +52,19 @@ describe("dropping files on a conversation (Mewla for Mac)", () => {
     expect(app.shows("text:Ready")).toBe(false);
   });
 
-  // The screenshot thumbnail dragged out after ⌘⇧4 (owner 11-27): read through the host, never `fs/promises` on the
-  // way to it, and the copy let go once read.
-  test("a dropped file is read through Mac's host, which lets its copy go", async () => {
+  // The screenshot thumbnail dragged out after ⌘⇧4 (owner 11-27) is read with `fs/promises` by its path (NSH 0.8,
+  // longbridge/nsh#3488): the Mac's host no longer reads and copies it.
+  test("a dropped file is read by the app itself, not through the Mac's host", async () => {
     const app = await open(COMPOSER, { ...computer(), platform: "macos" });
     await app.dropFiles("id:composer", [PICTURE]);
     await app.waitFor("text:Ready");
-    const calls = app.host.calls().map((call) => call.name).filter((name) => name.startsWith("files.localCopy"));
-    expect(calls).toEqual(["files.localCopy", "files.localCopyDone"]);
+    expect(app.host.calls().some((call) => call.name.startsWith("files."))).toBe(false);
   });
 
-  test("a dropped file macOS won't let Mewla read is a chip that says so", async () => {
-    const path = new URL(PICTURE).pathname;
-    const app = await open(COMPOSER, { ...computer("connected", macFiles([path])), platform: "macos" });
-    await app.dropFiles("id:composer", [PICTURE]);
-    await app.waitFor("text:macOS didn't let Mewla read this file.");
-    await app.waitUntil(() => shows(app, "working.webp"));
+  test("a dropped file that is gone before it is read is a chip that says so", async () => {
+    const app = await open(COMPOSER, { ...computer(), platform: "macos" });
+    await app.dropFiles("id:composer", [local("../assets/pets/p13/gone-before-the-drop.webp")]);
+    await app.waitFor("text:Mewla can't find this file.");
     expect(app.shows("text:Ready")).toBe(false);
   });
 
@@ -106,7 +87,7 @@ describe("pasting files into the composer (Mewla for Mac)", () => {
     await app.waitUntil(() => app.texts().includes("look at  /state/uploads/1.webp"));
   });
 
-  test("a file copied in Finder that came without its contents (NSH 0.7) is read and is a chip", async () => {
+  test("a file copied in Finder that came without its contents (NSH 0.7, 0.8) is read and is a chip", async () => {
     const app = await open(COMPOSER, { ...computer(), platform: "macos" });
     await app.type("id:composer", "look at ");
     await app.paste("id:composer", { text: "working.webp", uris: [PICTURE] });

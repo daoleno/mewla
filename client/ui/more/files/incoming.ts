@@ -2,7 +2,6 @@ import { host, platform } from "nsh";
 import { readFile, stat } from "fs/promises";
 import type { UploadDocumentAsset } from "../../../core/files/uploads";
 import { fileTypeOf, localFileContents, localFileName, localFilePath } from "../../../core/files/pastedFiles";
-import { isMacApp } from "../../mac/app";
 import { keepAppFiles } from "./appFiles";
 import { pickedAssets, type PickedFileEntry } from "./host";
 import type { AttachmentUploads } from "./upload";
@@ -14,8 +13,8 @@ import type { AttachmentUploads } from "./upload";
  * - `dropped`: files dropped on the conversation with their contents (an NSH whose `onFileDrop` has `files`, the
  *   shape of a pick), uploaded the same way, one past what a drop reads a failed chip that says so;
  * - `uris`: the local files a drop or a Finder copy named (`file:` URLs, the desktops), matched with the contents
- *   that came (`localFileContents`). NSH 0.7 hands over a local file's URL only, so those that came without contents are
- *   read here (`readLocalFiles`); one that cannot be read is a failed chip that says why;
+ *   that came (`localFileContents`). NSH (0.7, 0.8) hands over a local file's URL only, so those that came without contents
+ *   are read here (`readLocalFiles`); one that cannot be read is a failed chip that says why;
  * - `assets`: files dropped in a browser, which the page host keeps as it keeps picked ones (web/host.js
  *   `files.dropped`), uploaded by it with progress, as the browser's Attach does.
  */
@@ -44,7 +43,7 @@ export async function attachIncoming(uploads: AttachmentUploads, incoming: Incom
   uploads.addAssets([...assets, ...read]);
 }
 
-/** `fs/promises` reads at most this much of a file (NSH 0.7); a larger one is a failed chip that says so. */
+/** `fs/promises` reads at most this much of a file (NSH 0.7, 0.8); a larger one is a failed chip that says so. */
 const READ_MAX = 64 * 1024 * 1024;
 
 /** What reading a local file gave: its bytes, a folder (left out), or why it can't be read. */
@@ -52,6 +51,14 @@ type LocalRead = { bytes: Uint8Array } | { folder: true } | { failed: string; si
 
 const CANT_READ = "Mewla can't read this file.";
 const TOO_LARGE = "This file is larger than 64 MB.";
+
+/** Why a local file could not be read, by its error's code: gone (a Finder copy of a deleted file too), or refused. */
+const FAILED: Record<string, string> = {
+  ENOENT: "Mewla can't find this file.",
+  ENOTDIR: "Mewla can't find this file.",
+  EACCES: "macOS didn't let Mewla read this file.",
+  EPERM: "macOS didn't let Mewla read this file.",
+};
 
 /** The local files `uris` name, read for upload; folders are left out, an unreadable file is a failed chip. */
 export async function readLocalFiles(uris: readonly string[]): Promise<UploadDocumentAsset[]> {
@@ -64,9 +71,10 @@ export async function readLocalFiles(uris: readonly string[]): Promise<UploadDoc
     const type = fileTypeOf(name);
     let read: LocalRead;
     try {
-      read = isMacApp() ? await readOnMac(path) : await readHere(path);
-    } catch {
-      read = { failed: CANT_READ };
+      // A Finder copy's file reference whose file is gone stays unresolved (`/.file/id=…`, no path to grant).
+      read = path.startsWith("/.file/id=") ? { failed: FAILED.ENOENT! } : await readHere(path);
+    } catch (error) {
+      read = { failed: FAILED[(error as { code?: string } | null)?.code ?? ""] ?? CANT_READ };
     }
     if ("folder" in read) continue;
     if ("failed" in read) {
@@ -79,40 +87,15 @@ export async function readLocalFiles(uris: readonly string[]): Promise<UploadDoc
   return assets;
 }
 
-/** A local file read with `fs/promises` (nsh.json `fs.read`). */
+/**
+ * A local file read with `fs/promises` (nsh.json `fs.read`; a dropped or pasted file is granted by its exact path). Since
+ * NSH 0.8 (longbridge/nsh#3488) that opens its folder for search only, so a file in a folder macOS lets no app list is
+ * read too: the screenshot thumbnail dragged out after ⌘⇧4 lives in screencaptureui's own (owner 11-27). Mewla for
+ * Mac's host read and copied such files itself before.
+ */
 async function readHere(path: string): Promise<LocalRead> {
   const info = await stat(path);
   if (info.isDirectory()) return { folder: true };
   if (info.size > READ_MAX) return { failed: TOO_LARGE, size: info.size };
   return { bytes: await readFile(path) };
-}
-
-/** Mewla for Mac's host's answer to `files.localCopy` (client/macos/src/dropped.rs). */
-type MacCopy = { copy?: string; size?: number; folder?: boolean; failed?: "missing" | "denied" | "large" | "unreadable" };
-
-const MAC_FAILED: Record<string, string> = {
-  missing: "Mewla can't find this file.",
-  denied: "macOS didn't let Mewla read this file.",
-  large: TOO_LARGE,
-};
-
-/**
- * A dropped or pasted file on Mewla for Mac, read through its host: NSH 0.7's `fs/promises` opens every folder on
- * the way for reading, and macOS lets no app list some of them, though the drag gave Mewla the file (the screenshot
- * thumbnail dragged out after ⌘⇧4 lives in screencaptureui's own folder; owner 11-27). The host opens the file by
- * its path, as a Mac app reads a drop, and hands over a copy in Mewla's own folder, read here and let go. Phones and
- * the browser never get a local file's URL (a browser's drop comes with its contents, web/host.js), so this is the
- * Mac's alone.
- */
-async function readOnMac(path: string): Promise<LocalRead> {
-  const answer = await host.call<MacCopy>("files.localCopy", { path, maxBytes: READ_MAX }, { timeout: 60_000 });
-  if (answer?.folder) return { folder: true };
-  if (!answer?.copy) return { failed: MAC_FAILED[answer?.failed ?? ""] ?? CANT_READ, size: answer?.size };
-  const copy = answer.copy;
-  try {
-    return { bytes: await readFile(copy) };
-  } finally {
-    // What is not let go here, the host clears at its next launch.
-    void host.call("files.localCopyDone", { path: copy }).catch(() => undefined);
-  }
 }
