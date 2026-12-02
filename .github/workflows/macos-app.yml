@@ -653,8 +653,11 @@ jobs:
           "$HOME/.nsh/bin/nsh" keygen "$RUNNER_TEMP/proof-key/update" >/dev/null
           pub=$(cat "$RUNNER_TEMP/proof-key/update.pub")
           url=http://127.0.0.1:8765/latest.json
-          # The old host and its app from the old source; the Rust build shares this checkout's target directory.
-          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/client/macos/target" "$RUNNER_TEMP/base/client/macos/package.sh" --daemon "$RUNNER_TEMP/daemon-old/mewla-darwin-arm64" --out "$RUNNER_TEMP/old" --updater-url "$url" --updater-key "$pub"
+          # The old host and its app from the old source, its bundle built by the NSH it pinned (the bytecode and the
+          # runtime are one version; NSH 0.8 no longer builds 0.4.38's UI); the Rust build shares this checkout's target
+          # directory. The manifests stay this checkout's NSH's, as a real update's are.
+          NSH_HOME="$RUNNER_TEMP/nsh-old" "$RUNNER_TEMP/base/client/scripts/fetch-nsh.sh" >/dev/null
+          NSH="$RUNNER_TEMP/nsh-old/bin/nsh" CARGO_TARGET_DIR="$GITHUB_WORKSPACE/client/macos/target" "$RUNNER_TEMP/base/client/macos/package.sh" --daemon "$RUNNER_TEMP/daemon-old/mewla-darwin-arm64" --out "$RUNNER_TEMP/old" --updater-url "$url" --updater-key "$pub"
           grep -q MEWLA_NO_AUTOUPDATE "$RUNNER_TEMP/old/Mewla.app/Contents/Library/LaunchAgents/com.daoleno.mewla.daemon.plist"
           client/macos/package.sh --daemon "$RUNNER_TEMP/daemon-new/mewla-darwin-arm64" --out "$RUNNER_TEMP/new" --version "$new" --updater-url "$url" --updater-key "$pub"
           client/macos/package.sh --daemon "$RUNNER_TEMP/daemon-next/mewla-darwin-arm64" --out "$RUNNER_TEMP/next" --version "$next" --updater-url "$url" --updater-key "$pub"
