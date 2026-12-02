@@ -278,7 +278,7 @@ jobs:
           client/macos/scripts/capture-windows.sh "Mewla Dev" "$D/captures/heal" "light-healed-" || true
           grep -h "text heal" "$P"/data/logs/* || true
       # NSH 0.7's windows: the close button hides the main window and the app and its daemon run on; the Dock's reopen
-      # shows it again; a click in the composer gives it the keys; ⇧⌘Space opens the perch; Quit ends the app.
+      # shows it again; a click in the composer gives it the keys; ⌥Space opens the perch; Quit ends the app.
       - name: The window hides on close, the Dock brings it back, and Quit ends the app
         run: client/macos/scripts/window-lifecycle-check.sh "$RUNNER_TEMP/dev-run" "$RUNNER_TEMP/dev-run/captures/window"
       - uses: actions/upload-artifact@v4

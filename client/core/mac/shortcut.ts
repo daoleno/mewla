@@ -74,7 +74,6 @@ export function shortcutOf(heard: HeardKey): string | null {
 const EVERY_APP = "every app (Edit and File menus)";
 const KNOWN_HOLDERS: Record<string, string> = {
   "mod+space": "Spotlight or Raycast",
-  "alt+space": "ChatGPT",
   "ctrl+space": "Input Sources",
   "ctrl+mod+space": "the Character Viewer",
   "mod+tab": "the app switcher",
@@ -105,4 +104,22 @@ export function normalise(shortcut: string): string {
   const key = parts.pop() ?? "";
   const has = (name: string) => parts.includes(name);
   return [has("ctrl") && "ctrl", has("alt") && "alt", has("shift") && "shift", (has("mod") || has("cmd") || has("meta")) && "mod", key].filter(Boolean).join("+");
+}
+
+/**
+ * The quick chat's shortcut at start (owner 12-02): the one the person recorded, else the first of `defaults` the
+ * system gives (⌥Space, else ⇧⌘Space while another app holds it: the first app to register a keystroke keeps it).
+ * A recorded one never falls back. `passedOver` is the default another app held, for the recorder to name.
+ */
+export async function takeShortcut(
+  recorded: string | null,
+  defaults: readonly string[],
+  register: (shortcut: string) => Promise<boolean>,
+): Promise<{ wanted: string; registered: string | null; passedOver: string | null }> {
+  const choices = recorded ? [recorded] : defaults;
+  const first = choices[0] ?? "";
+  for (const choice of choices) {
+    if (await register(choice)) return { wanted: choice, registered: choice, passedOver: choice === first ? null : first };
+  }
+  return { wanted: first, registered: null, passedOver: null };
 }

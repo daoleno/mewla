@@ -1,13 +1,14 @@
 import { keymap, signal, Storage, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { GlobalShortcut, Window } from "nsh/desktop";
-import { heldBy, knownHolder, normalise, shortcutOf, type HeardKey } from "../../core/mac/shortcut";
+import { heldBy, knownHolder, normalise, shortcutOf, takeShortcut, type HeardKey } from "../../core/mac/shortcut";
 import { macShortcut } from "./MacSettings";
 import { underItem } from "./Perch";
 
 /**
- * The quick chat's shortcut (DESIGN-MAC.md §2.2, §2.4): ⇧⌘Space until the person records another. A shortcut another
- * app holds shows as taken and is never set silently; the one that works stays until a new one is taken.
+ * The quick chat's shortcut (DESIGN-MAC.md §2.2, §2.4): ⌥Space until the person records another, ⇧⌘Space while another
+ * app holds ⌥Space (the first to register a keystroke keeps it), and the recorder says which ⌥Space it passed over. A
+ * shortcut another app holds shows as taken and is never set silently; the one that works stays until a new one is taken.
  */
 const SHORTCUT_KEY = "mewla:mac:quick_chat_shortcut";
 const OFFERED_KEY = "mewla:mac:shortcut_offered";
@@ -21,16 +22,24 @@ let registered: string | null = null;
 /** The one asked for, also while another app holds it (the offer names it as taken). */
 export const wantedShortcut = signal<string>("");
 
-/** Registers the stored shortcut (else `fallback`) once at start. */
-export async function startQuickChatShortcut(fallback: string, press: () => void): Promise<void> {
+/** The default another app held at start, so the one after it is in use (the recorder names it); null otherwise. */
+export const passedOver = signal<string | null>(null);
+
+/** Registers the shortcut once at start (core/mac/shortcut.ts `takeShortcut`). */
+export async function startQuickChatShortcut(defaults: readonly string[], press: () => void): Promise<void> {
   onPress = press;
-  const stored = await Storage.getItem(SHORTCUT_KEY).catch(() => null);
-  const wanted = stored || fallback;
-  wantedShortcut.set(wanted);
-  const taken = await GlobalShortcut.register(wanted, () => onPress());
-  registered = taken ? wanted : null;
-  macShortcut.set(registered);
-  console.log(taken ? `perch: ${wanted} registered` : `perch: ${wanted} is held by another app`);
+  const recorded = await Storage.getItem(SHORTCUT_KEY).catch(() => null);
+  // Shown from the start, while the system is asked.
+  wantedShortcut.set(recorded || defaults[0] || "");
+  const took = await takeShortcut(recorded || null, defaults, async (shortcut) => {
+    const ok = await GlobalShortcut.register(shortcut, () => onPress());
+    console.log(ok ? `perch: ${shortcut} registered` : `perch: ${shortcut} is held by another app`);
+    return ok;
+  });
+  registered = took.registered;
+  passedOver.set(took.passedOver);
+  wantedShortcut.set(took.wanted);
+  macShortcut.set(took.registered);
 }
 
 /** Takes `next` for the quick chat: Mewla's once the system gives it, else why not (and the old one stays). */
@@ -43,6 +52,7 @@ export async function changeQuickChatShortcut(next: string): Promise<{ ok: true 
   if (!taken) return { ok: false, heldBy: heldBy(next) };
   if (registered) GlobalShortcut.unregister(registered);
   registered = next;
+  passedOver.set(null);
   macShortcut.set(next);
   wantedShortcut.set(next);
   await Storage.setItem(SHORTCUT_KEY, next).catch(() => {});
@@ -66,6 +76,11 @@ export function ShortcutRecorder(props: { recording: () => boolean; onRecording:
       if (result.ok) props.onRecording(false);
     });
   };
+  // The keystroke another app holds: the one asked for, or the default passed over for the one in use.
+  const taken = () => {
+    const held = macShortcut() ? passedOver() : wantedShortcut();
+    return held ? `${keymap.label(held)} is held by ${heldBy(held)}` : "";
+  };
   const words = () => (props.recording() ? "Type a shortcut" : shown() ? keymap.label(shown()) : "None");
   return (
     <View class="gap-1.5" onKeyDown={heard} captureKeys={props.recording() ? "all" : "none"}>
@@ -74,8 +89,8 @@ export function ShortcutRecorder(props: { recording: () => boolean; onRecording:
         style={props.compact ? { height: 24 } : { height: 30, borderRadius: 10, borderWidth: 1.5 }}>
         <Text class={props.compact ? "text-sub text-muted-foreground" : "text-foreground"} style={props.compact ? undefined : { fontSize: 15, fontWeight: "600" }}>{words()}</Text>
       </Button>
-      <If when={problem() || (!macShortcut() && wantedShortcut())}>
-        <Text testID={props.testID ? `${props.testID}-taken` : undefined} class="text-caption text-muted-foreground">{problem() || `${keymap.label(wantedShortcut())} is held by ${heldBy(wantedShortcut())}`}</Text>
+      <If when={problem() || (!macShortcut() && wantedShortcut()) || passedOver()}>
+        <Text testID={props.testID ? `${props.testID}-taken` : undefined} class="text-caption text-muted-foreground">{problem() || taken()}</Text>
       </If>
     </View>
   );

@@ -31,9 +31,9 @@ import { openPairPhone } from "./PairPhone";
 import { openPerch, PERCH, sendToBrain, togglePerch } from "./Perch";
 import { relayProof } from "./relayProof";
 
-/** The perch's shortcut until the person picks another (DESIGN-MAC.md §2.2): ⇧⌘Space, which neither Spotlight,
- * Raycast (⌘Space) nor ChatGPT (⌥Space) holds. The host may name another (`host.params.quickChatShortcut`). */
-export const DEFAULT_PERCH_SHORTCUT = "mod+shift+space";
+/** The perch's shortcut until the person picks another (DESIGN-MAC.md §2.2): ⌥Space, else ⇧⌘Space while another app
+ * holds ⌥Space (owner 12-02). The host may name one of its own (`host.params.quickChatShortcut`), with no fallback. */
+export const DEFAULT_PERCH_SHORTCUTS = ["alt+space", "mod+shift+space"] as const;
 
 /** The shortcut the system gave the perch, or null while another app holds it (Settings › General shows it). */
 const perchShortcut = macShortcut;
@@ -265,7 +265,7 @@ export function startMac(): void {
 
   startMacMenus(perchShortcut);
 
-  void startQuickChatShortcut(params.quickChatShortcut || DEFAULT_PERCH_SHORTCUT, () => togglePerch());
+  void startQuickChatShortcut(params.quickChatShortcut ? [params.quickChatShortcut] : DEFAULT_PERCH_SHORTCUTS, () => togglePerch());
 
   // Mewla Dev's proof script (host.params.devScript, set only by the Dev host): once this Mac's daemon answers, the
   // perch opens as the shortcut opens it (perch) and the phone pairing window opens (pairPhone); once Brain's chat is

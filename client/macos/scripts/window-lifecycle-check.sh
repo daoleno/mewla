@@ -5,7 +5,7 @@
 #   2. the Dock's reopen (`open` of the running app) shows the same window again;
 #   3. a click in Brain's composer gives it the keys, and what is typed lands in it (NSH 0.7: a press no longer moves
 #      the keyboard focus to a control); closed and reopened from the Dock, that draft is still there;
-#   4. the quick chat's shortcut (⇧⌘Space) opens the perch;
+#   4. the quick chat's shortcut (⌥Space, free on a runner) opens the perch;
 #   5. Quit (as the app menu's) ends the app and its daemon (`mewla serve`). Its session host and Sessions run on, as on
 #      any daemon stop (the daemon takes them down only when the app is gone without a Quit); this run stops them after.
 #   6. Quit in full screen and opened again: on screen, in full screen.
@@ -93,11 +93,11 @@ fi
 
 # 4. The quick chat's shortcut.
 before=$("$W/ax" windows "$APP" | wc -l)
-osascript -e 'tell application "System Events" to key code 49 using {command down, shift down}'
+osascript -e 'tell application "System Events" to key code 49 using {option down}'
 sleep 3
 after=$("$W/ax" windows "$APP" | wc -l)
 "$W/ax" windows "$APP"
-[ "$after" -gt "$before" ] && echo "4. ⇧⌘Space opened the perch" || fail "⇧⌘Space opened no perch ($before windows, then $after)"
+[ "$after" -gt "$before" ] && echo "4. ⌥Space opened the perch" || fail "⌥Space opened no perch ($before windows, then $after)"
 shot perch
 osascript -e 'tell application "System Events" to key code 53'
 sleep 1

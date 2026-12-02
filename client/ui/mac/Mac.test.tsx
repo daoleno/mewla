@@ -381,9 +381,9 @@ describe("Mewla for Mac", () => {
     const bounds = app.window("shortcut-offer").state()!.bounds;
     expect([bounds.size.width, bounds.size.height]).toEqual([280, 134]);
     await app.waitFor("id:shortcut-offer >> id:shortcut-recorder");
-    expect(app.shows("id:shortcut-offer >> text:⇧⌘Space")).toBe(true);
-    // Headless, the system gives no global shortcut: it is never set silently, and says so.
-    expect(app.shows("id:shortcut-offer >> text:⇧⌘Space is held by another app")).toBe(true);
+    expect(app.shows("id:shortcut-offer >> text:⌥Space")).toBe(true);
+    // Headless, the system gives no global shortcut, ⌥Space nor ⇧⌘Space: it is never set silently, and says so.
+    expect(app.shows("id:shortcut-offer >> text:⌥Space is held by another app")).toBe(true);
     await app.press("id:shortcut-offer >> id:shortcut-change");
     await app.waitFor("id:shortcut-offer >> text:Type a shortcut");
     await app.press("id:shortcut-offer >> id:shortcut-done");

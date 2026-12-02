@@ -30,6 +30,14 @@ Connections → Turn off LAN**, including after you close the dialog or restart.
 The QR expires after 15 minutes. Devices that have paired keep their keys.
 An existing phone route works without changing LAN access. See [Connect and pair](connect-and-pair.md).
 
+## Quick chat
+
+**⌥Space**, or a click on the cat, opens Brain in a small panel under the menu
+bar. If another app already holds ⌥Space, Mewla takes **⇧⌘Space** instead and
+**Settings → General → Quick chat** names the key it passed over. Whichever app
+registers a key first keeps it. You can record another key there; a key you
+record stays yours and never falls back.
+
 ## What runs
 
 - The daemon is a login item (shown in **System
