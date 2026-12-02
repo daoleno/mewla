@@ -9,9 +9,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/attachment"
 	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/screen"
@@ -36,7 +40,11 @@ type QuickScreenActing struct {
 }
 
 // SetQuickScreen installs Screen in Quick Chat; without it /quick-screen answers 404, and the app shows no switch.
-func (s *Server) SetQuickScreen(q QuickScreen) { s.quickScreen = q }
+// Readings left unsent when Mewla last stopped (it quit with Quick Chat open) are deleted now.
+func (s *Server) SetQuickScreen(q QuickScreen) {
+	s.quickScreen = q
+	s.dropUnsentGlances()
+}
 
 type quickScreenState struct {
 	Enabled bool               `json:"enabled"`
@@ -184,7 +192,8 @@ func (s *Server) quickScreenBody(w http.ResponseWriter, r *http.Request, purpose
 }
 
 // glanceMade records a file a glance made (add), or says whether path is one and forgets it: a drop removes only
-// those, never another upload.
+// those, never another upload. The files not yet sent or dropped are kept on disk too, so a reading left when
+// Mewla stops is deleted when it starts.
 func (s *Server) glanceMade(path string, add bool) bool {
 	s.glanceMu.Lock()
 	defer s.glanceMu.Unlock()
@@ -193,11 +202,68 @@ func (s *Server) glanceMade(path string, add bool) bool {
 			s.glanceFiles = map[string]bool{}
 		}
 		s.glanceFiles[path] = true
+		s.saveUnsentGlancesLocked()
 		return true
 	}
 	made := s.glanceFiles[path]
-	delete(s.glanceFiles, path)
+	if made {
+		delete(s.glanceFiles, path)
+		s.saveUnsentGlancesLocked()
+	}
 	return made
+}
+
+// glancesSent forgets the glance files a message carried: they are the person's message now, kept like any upload.
+func (s *Server) glancesSent(files []attachment.File) {
+	for _, file := range files {
+		s.glanceMade(file.Path, false)
+	}
+}
+
+// unsentGlancesPath lists the glance files neither sent nor dropped, beside the upload directory.
+func (s *Server) unsentGlancesPath() string {
+	if s.uploadDir == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(s.uploadDir), "quick-screen-unsent.json")
+}
+
+func (s *Server) saveUnsentGlancesLocked() {
+	path := s.unsentGlancesPath()
+	if path == "" {
+		return
+	}
+	if len(s.glanceFiles) == 0 {
+		_ = os.Remove(path)
+		return
+	}
+	paths := make([]string, 0, len(s.glanceFiles))
+	for file := range s.glanceFiles {
+		paths = append(paths, file)
+	}
+	sort.Strings(paths)
+	data, _ := json.Marshal(paths)
+	_ = atomicfile.Write(path, data, 0600)
+}
+
+// dropUnsentGlances deletes the readings a previous run left unsent; only upload-store files are removed.
+func (s *Server) dropUnsentGlances() {
+	path := s.unsentGlancesPath()
+	if path == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var paths []string
+	_ = json.Unmarshal(data, &paths)
+	for _, file := range paths {
+		if confined, err := s.uploadStore.Confine(attachment.File{Path: file}); err == nil {
+			_ = s.uploadStore.Remove(confined)
+		}
+	}
+	_ = os.Remove(path)
 }
 
 // glancePrefix starts the name of every file a glance makes.

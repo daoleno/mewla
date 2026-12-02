@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -155,5 +156,50 @@ func TestQuickScreenSwitchStopAndRead(t *testing.T) {
 	}
 	if r := do(http.MethodPost, "/quick-screen", bodyPurpose("mewla-quick-screen:POST:/quick-screen", []byte(`{}`)), local, localHost, stop); r.Code != http.StatusUnauthorized {
 		t.Fatalf("body swapped under a signature: %d", r.Code)
+	}
+}
+
+func TestQuickScreenUnsentReadingGoesAtTheNextStart(t *testing.T) {
+	manager, privateKey, deviceID := sessionFileAuthFixture(t)
+	dir := filepath.Join(t.TempDir(), "uploads")
+	start := func() *Server {
+		srv := New(manager, nil, nil, nil, nil, nil, nil)
+		srv.uploadStore.Dir, srv.uploadDir = dir, dir
+		srv.SetQuickScreen(&fakeQuickScreen{on: true, glance: screen.Glance{App: "Mail", Window: "Run failed", Text: "Some jobs were not successful"}})
+		return srv
+	}
+	read := func(srv *Server) attachment.File {
+		sum := sha256.Sum256(nil)
+		nonce := make([]byte, 16)
+		_, _ = rand.Read(nonce)
+		timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
+		purpose := "mewla-quick-screen:POST:/quick-screen/read:sha256=" + hex.EncodeToString(sum[:])
+		signature := ed25519.Sign(privateKey, auth.BuildSignaturePayload(purpose, manager.DaemonID(), deviceID, timestamp, hex.EncodeToString(nonce)))
+		request := httptest.NewRequest(http.MethodPost, "/quick-screen/read", nil)
+		request.RemoteAddr, request.Host = "127.0.0.1:50000", "127.0.0.1:7777"
+		request.Header.Set("Authorization", auth.AuthorizationHeaderPrefix+"v1:"+deviceID+":"+manager.DaemonID()+":"+timestamp+":"+hex.EncodeToString(nonce)+":"+hex.EncodeToString(signature))
+		response := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(response, request)
+		var got quickScreenRead
+		if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil || len(got.Attachments) != 1 {
+			t.Fatalf("read: %d %s", response.Code, response.Body)
+		}
+		return got.Attachments[0]
+	}
+
+	srv := start()
+	sent, unsent := read(srv), read(srv)
+	srv.glancesSent([]attachment.File{sent})
+
+	// Mewla quit with Quick Chat open: the unsent reading is still on disk until the next start.
+	start()
+	if _, err := os.Stat(unsent.Path); !os.IsNotExist(err) {
+		t.Fatalf("a reading left unsent survived a restart: %v", err)
+	}
+	if _, err := os.Stat(sent.Path); err != nil {
+		t.Fatalf("a sent reading was deleted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "quick-screen-unsent.json")); !os.IsNotExist(err) {
+		t.Fatalf("the list of unsent readings stays after they went: %v", err)
 	}
 }

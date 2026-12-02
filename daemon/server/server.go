@@ -1587,6 +1587,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 			})
 			break
 		}
+		s.glancesSent(files)
 		message := attachment.Message{Text: raw.Text, Files: files}.Render()
 		if message == "" {
 			s.sendJSON(conn, map[string]any{
@@ -3635,6 +3636,7 @@ func (s *Server) handleBrainWorkAction(conn *websocket.Conn, raw clientMessage) 
 		s.sendErrorWithRequestID(conn, raw.RequestID, "attachment_not_uploaded", confineErr.Error())
 		return
 	}
+	s.glancesSent(files)
 	asked, _ := s.workQuestionBefore(raw.ID)
 	result, err := s.brain.ActOnWork(brain.WorkUserActionRequest{
 		WorkID: strings.TrimSpace(raw.ID), Kind: brain.WorkUserActionKind(strings.TrimSpace(raw.Action)),

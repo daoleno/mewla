@@ -69,6 +69,7 @@ func (s *Server) prepareFirstMessage(command, text string, attachments []attachm
 	if err != nil {
 		return nil, &firstMessageError{code: "attachment_not_uploaded", message: err.Error()}
 	}
+	s.glancesSent(files)
 	rendered := attachment.Message{Text: text, Files: files}.Render()
 	if strings.TrimSpace(rendered) == "" {
 		return nil, &firstMessageError{code: "first_message_empty", message: "Message is empty."}
