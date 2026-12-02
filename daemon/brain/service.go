@@ -75,6 +75,8 @@ type Service struct {
 	// (SetHostTools); nil adds nothing.
 	hostToolsMu sync.Mutex
 	hostTools   func(command string) string
+	// hostRelaunching: a RelaunchHostWhenQuiet waits for its quiet moment.
+	hostRelaunching atomic.Bool
 	// noteCheckedAt is when the note budgets were last looked at
 	// (note_budget.go).
 	noteCheckMu   sync.Mutex
@@ -4695,7 +4697,12 @@ func (s *Service) RelaunchHostWhenQuiet(why string) {
 	if s == nil || s.store == nil || s.watcher == nil {
 		return
 	}
+	// One at a time: asked again while one waits for a quiet moment, that one does it.
+	if !s.hostRelaunching.CompareAndSwap(false, true) {
+		return
+	}
 	go func() {
+		defer s.hostRelaunching.Store(false)
 		for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
 			if turn, err := s.CurrentHostForegroundTurn(); err != nil || turn != nil {
 				continue

@@ -1294,15 +1294,40 @@ func runDaemon(args []string, stderr io.Writer) error {
 		// Brain's Host is no delegated Worker: it stays alive on the screen while it is the Host.
 		screenService.SetWorkerAlive(func(worker string) bool { return quick.onScreen(worker) || controlHandler.liveWorker(worker) })
 		controlHandler.quickScreen = quick
+		// The Host has the screen when the switch is on and this Mac's grants are there, as of its launch. Either
+		// may change later (the switch first, the grants after the person gives them): the Host then starts again
+		// in its conversation at a quiet moment.
+		var hostHasScreen atomic.Bool
+		// The grants as this process holds them (no child process, and steady while the display sleeps or the
+		// Mac locks, unlike the screen's state): a grant given later counts once macOS applies it here.
+		hostScreen := func() bool {
+			grants := screen.ProcessPermissions()
+			return quick.Enabled() && agentUse.Enabled() && grants["screen_recording"] && grants["accessibility"]
+		}
 		brainService.SetHostTools(func(command string) string {
-			if !quick.Enabled() || !agentUse.ComputerReady() {
+			has := hostScreen()
+			hostHasScreen.Store(has)
+			if !has {
 				return command
 			}
 			return work.WithAgentTools(command, watcher.ExecutablePath(), authManager.StorageDir(), work.AgentTools{Computer: true})
 		})
-		quick.changed = func(on bool) {
-			brainService.RelaunchHostWhenQuiet(fmt.Sprintf("Screen in Quick Chat turned %s", map[bool]string{true: "on", false: "off"}[on]))
+		follow := func() {
+			if want := hostScreen(); want != hostHasScreen.Load() {
+				brainService.RelaunchHostWhenQuiet(fmt.Sprintf("Screen in Quick Chat: the Host's screen goes %s", map[bool]string{true: "on", false: "off"}[want]))
+			}
 		}
+		quick.changed = func(bool) { follow() }
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(15 * time.Second):
+					follow()
+				}
+			}
+		}()
 		srv.SetQuickScreen(quick)
 	}
 	controlHandler.browsers = browserManager
