@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX } from "nsh";
+import { cleanup, computed, effect, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
 import { CAPSULE, capsuleInset, capsuleRailInset } from "../../core/shell/capsule";
 import { brainThreadReadingScope } from "../../core/timeline/readingPlace";
 import { Capsule, CapsulePage, createCapsule, type CapsuleReading } from "../shell/Capsule";
@@ -278,8 +278,12 @@ export function openBrainHost(): void {
 /** Brain's ⋯: where its menu's popover sits on wide. */
 const menuAnchor = createMenuAnchor();
 
-/** Brain's home in the Mac's perch (mac/Perch.tsx): the perch's own header in place of the home header. */
-export type PerchHome = { header: () => JSX.Element };
+/**
+ * Brain's home in the Mac's perch (mac/Perch.tsx): the perch's own header in place of the home header, and its own
+ * tray under it (`tray`, the header's state control opens it), whatever the window's width: the window's tray is its
+ * left pane from 1024, which the perch does not have. `onNewSession`: New Session's sheet is the window's.
+ */
+export type PerchHome = { header: () => JSX.Element; tray: Signal<boolean>; trayTop: number; onNewSession: () => void };
 
 /**
  * Home's header (SPEC §11): the cat (the computer page), "Brain" with the computer's name under
@@ -575,7 +579,13 @@ export function Home(props: { perch?: PerchHome } = {}) {
           </ThreadColumn>
         </FileDrop>
         <If when={capsuled()}><BrainCapsule capsule={capsule} /></If>
-        <If when={!wide()}><Tray top={capsuled() ? inset : undefined} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={() => newSessionOpen.set(true)} onShowCard={showRequestCard}
+        <If when={props.perch}>{(perch) => <Tray opened={perch().tray} top={() => perch().trayTop} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={perch().onNewSession} onShowCard={showRequestCard}
+          onUseExecutor={(id) => {
+            const executor = (brain()?.executors ?? []).find((ref) => ref.id === id);
+            if (executor) void currentBrain.hostSwitch.switchTo(executor);
+          }}
+          onSwitchExecutor={() => hostSheetOpen.set(true)} />}</If>
+        <If when={!wide() && !props.perch}><Tray top={capsuled() ? inset : undefined} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={() => newSessionOpen.set(true)} onShowCard={showRequestCard}
           onUseExecutor={(id) => {
             const executor = (brain()?.executors ?? []).find((ref) => ref.id === id);
             if (executor) void currentBrain.hostSwitch.switchTo(executor);

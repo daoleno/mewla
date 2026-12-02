@@ -57,6 +57,38 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => app.window("perch").state() === null, { timeout: 5_000 });
   }, 30_000);
 
+  // The owner's 12-02 perch: the window 1280 wide behind other apps, a Session waiting on him ("1 needs you").
+  const waiting = { id: "w-wait", name: "release notes", status: "blocked", needs_attention: true, cwd: "/home/me/mewla", command: "claude", provider: "claude", updated_at: Date.now() };
+
+  test("the perch: Return in its composer sends to Brain, as in the window's", async () => {
+    const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ perch: true }, { worker_sessions: [waiting] }) });
+    await app.waitUntil(() => app.window("perch").state()?.visible === true, { timeout: 15_000 });
+    await app.waitFor("id:perch >> id:composer", { timeout: 10_000 });
+    await app.type("id:perch >> id:composer", "From the perch's field");
+    await app.submit("id:perch >> id:composer");
+    await app.waitUntil(() => framesOf(app.host.posts(), "send_input").some((frame) => JSON.stringify(frame).includes("From the perch's field")), { timeout: 10_000 });
+    expect(app.value("id:perch >> id:composer")).toBe("");
+  }, 30_000);
+
+  test("the perch: its state control opens the tray in the perch; a Session's row there brings the window up on it", async () => {
+    // The window closed before (its shortcut offer was made then), the perch opened over the other apps.
+    const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: { ...paired, "mewla:mac:shortcut_offered": "1" }, host: macHost({ perch: true }, { worker_sessions: [waiting] }) });
+    await app.waitUntil(() => app.window("perch").state()?.visible === true, { timeout: 15_000 });
+    await app.window("main").pressClose();
+    await app.waitUntil(() => app.window("main").state()?.visible === false, { timeout: 5_000 });
+    expect(app.window("perch").state()?.visible).toBe(true);
+    await app.waitFor("id:perch >> text:1 needs you", { timeout: 10_000 });
+    await app.press("id:perch >> id:state-control");
+    await app.waitFor("id:perch >> id:tray", { timeout: 5_000 });
+    // The window stays as it was while the tray is open in the perch.
+    expect(app.window("main").state()?.visible).toBe(false);
+    await app.press("id:perch >> id:tray >> text:release notes");
+    await app.waitUntil(() => app.window("main").state()?.visible === true, { timeout: 5_000 });
+    await app.waitUntil(() => app.window("perch").state() === null, { timeout: 5_000 });
+    // The window on that Session (its page's own actions), not on Brain.
+    await app.waitFor("id:session-menu", { timeout: 5_000 });
+  }, 30_000);
+
   test("Pair a phone shows the daemon's QR, the time it has left, and This Wi‑Fi's code", async () => {
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ pairPhone: true }) });
     await app.waitFor("id:pair-phone-dialog >> id:pair-phone-qr", { timeout: 15_000 });

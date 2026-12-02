@@ -11,7 +11,8 @@ import { StateControl } from "../tray/StateControl";
 import { Home } from "../home/Home";
 import { brainChat, current } from "../session";
 import { showMainWindow } from "./local";
-import { goHome, openPage, trayOpen } from "../shell/nav";
+import { goHome, openPage, shown } from "../shell/nav";
+import { newSessionOpen } from "../screens/NewSession";
 
 /** The perch's id among the app's windows (DESIGN-MAC.md §2.2). */
 export const PERCH = "perch";
@@ -38,10 +39,24 @@ export function detachPerch(): void {
 
 /** ⌘O and ⤢: the window on Brain's thread, where the perch was (one thread, one draft); the perch closes. */
 export function openInWindow(): void {
-  untracked(() => Window.get(PERCH))?.close();
   goHome();
+  toWindow();
+}
+
+/** The window in front, on whatever it shows now (a page the perch opened there); the perch closes. */
+function toWindow(): void {
+  untracked(() => Window.get(PERCH))?.close();
   showMainWindow();
 }
+
+/**
+ * The perch's tray: its own, opened by its header's state control ("2 need you"), so the window's (its overlay under
+ * 1024 pt) stays as it was.
+ */
+export const perchTrayOpen = signal(false);
+
+/** A page opened in the window: anything over Brain's home, on the stack or beside it. */
+const opensPage = (routes: readonly { name: string }[]) => routes.some((route) => route.name !== "home");
 
 /** The perch's header (50, the popover material, a hairline under it): "Brain" and the computer, the state control, ⤢. */
 function PerchHeader() {
@@ -56,7 +71,7 @@ function PerchHeader() {
       </View>
       <View class="flex-1" />
       {/* The words with their dot, no pill (as in the phone's capsule header). */}
-      <StateControl capsule={{ short: () => false }} onPairAgain={() => { openInWindow(); openPage({ name: "computer" }, { name: "pair" }); }} />
+      <StateControl capsule={{ short: () => false }} opened={perchTrayOpen} onPairAgain={() => { openInWindow(); openPage({ name: "computer" }, { name: "pair" }); }} />
       <If when={perchDetached()} else={<Button testID="perch-open-window" accessibilityLabel="Open in window" onPress={openInWindow}
           class="items-center justify-center rounded-md hover:bg-accent active:bg-accent" style={{ width: 26, height: 26 }}>
           <Icon name="expand" size={16} tone="ink" />
@@ -85,9 +100,23 @@ function Perch() {
     if (!opened) return void (opened = at);
     if (Math.abs(at.x - opened.x) + Math.abs(at.y - opened.y) > 8) untracked(detachPerch);
   });
+  // What a press in the perch opens in the window (a tray row, a request card's Open, a Work card: the pages live in
+  // the window's stack) brings the window up on it, and the perch closes (owner 12-02: "2 needs you" did nothing).
+  // Only while the perch has the focus, so it is the person's press here: a detached perch stays beside the window
+  // they use; a computer switch going back to Brain's home opens nothing.
+  perchTrayOpen.set(false);
+  const self = currentWindow();
+  let before = JSON.stringify(untracked(shown));
+  effect(() => {
+    const now = shown();
+    const key = JSON.stringify(now);
+    if (key === before) return;
+    before = key;
+    if (opensPage(now) && untracked(() => self.state()?.focused)) untracked(toWindow);
+  });
   keymap.bind({
     "mod+o": openInWindow,
-    escape: () => (untracked(trayOpen) ? trayOpen.set(false) : untracked(() => Window.get(PERCH))?.close()),
+    escape: () => (untracked(perchTrayOpen) ? perchTrayOpen.set(false) : untracked(() => Window.get(PERCH))?.close()),
   });
   const dark = () => colorScheme() === "dark";
   return (
@@ -95,7 +124,8 @@ function Perch() {
       <View testID="perch-panel" class="flex-1 overflow-hidden bg-background"
         style={{ marginTop: FRAME.overhang, borderRadius: FRAME.radius, borderWidth: 0.5, borderColor: dark() ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.12)" }}>
         <DensityContext.Provider value="perch">
-          <NavStack state={stack} style={{ flex: 1 }}>{() => <Home perch={{ header: () => <PerchHeader /> }} />}</NavStack>
+          <NavStack state={stack} style={{ flex: 1 }}>{() => <Home perch={{ header: () => <PerchHeader />, tray: perchTrayOpen, trayTop: FRAME.header,
+            onNewSession: () => { perchTrayOpen.set(false); newSessionOpen.set(true); toWindow(); } }} />}</NavStack>
         </DensityContext.Provider>
         <View class="absolute inset-0"
           style={{ pointerEvents: "none", borderRadius: FRAME.radius - 0.5, borderWidth: 1, borderColor: dark() ? "rgba(255,255,255,0.1)" : "rgba(255,255,255,0.7)" }} />

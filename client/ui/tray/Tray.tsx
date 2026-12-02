@@ -1,5 +1,5 @@
 import { cleanup, createMotion, Easing, platform, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
-import type { JSX } from "nsh";
+import type { JSX, Signal } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler, isAvailable as mobile } from "nsh/mobile";
 import { forgetConnectionIssue } from "../more/settings/computers";
@@ -440,16 +440,17 @@ function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilt
  * (tray-light-390.png), so the index always opens at the same place under the control that opened it.
  * On wide the tray is the left pane instead (ui/shell/LeftPane.tsx).
  */
-export function Tray(props: TrayProps) {
+export function Tray(props: TrayProps & { /** Its own open state (the Mac's perch), else home's `trayOpen`. */ opened?: Signal<boolean> }) {
+  const opened = props.opened ?? trayOpen;
   // Back closes the tray only while home is the page shown: a pushed page's Back is its stack's.
   onAndroidBack(() => {
-    if (!untracked(trayOpen) || !untracked(homeShown)) return false;
-    trayOpen.set(false);
+    if (!untracked(opened) || !untracked(homeShown)) return false;
+    opened.set(false);
     return true;
   });
-  const close = () => trayOpen.set(false);
+  const close = () => opened.set(false);
   // Read in the JSX: a component runs once.
-  return <><If when={trayOpen()}><View testID="tray-overlay" class="absolute inset-0">
+  return <><If when={opened()}><View testID="tray-overlay" class="absolute inset-0">
       <View testID="tray-scrim" class="absolute inset-0 bg-scrim" onPress={close} accessibilityLabel="Close the tray" role="button" />
       <TrayPanel {...props} onClose={close} />
     </View></If></>;

@@ -1,4 +1,4 @@
-import { computed, Text, View } from "nsh";
+import { computed, Text, View, type Signal } from "nsh";
 import { stateShortWords, type StateDot } from "../../core/tray/model";
 import { dense } from "../kit/density";
 import { Icon } from "../kit/Icon";
@@ -27,25 +27,28 @@ export function StateControl(props: {
    * dot 7 before the words. `short`: collapsed, need you and running give way to their dot and number ("● 3").
    */
   capsule?: { short: () => boolean };
+  /** The tray it opens: home's (`trayOpen`) unless it has its own (the Mac's perch). */
+  opened?: Signal<boolean>;
 }) {
   const state = () => tray().state;
+  const opened = props.opened ?? trayOpen;
   const press = () => {
     if (state().kind === "pair") return props.onPairAgain();
-    if (!trayOpen()) refreshOpened();
-    trayOpen.set(!trayOpen());
+    if (!opened()) refreshOpened();
+    opened.set(!opened());
   };
   // No computer, no state control. Read in the JSX (a component runs once); a computed so the pill is made once.
   const hidden = computed(() => state().kind === "none");
   // Mewla for Mac: the capsule's words 13/600, the dot 7 and 6 before them (RESULT-DESIGN-PAIRS #10).
   const size = dense({ phone: { words: "text-[15px]", gap: 7, small: false }, window: { words: "text-[13px] leading-[17px]", gap: 6, small: true } });
   return <><If when={!hidden()}><View testID="state-control" role="button" accessible onPress={press} accessibilityLabel={state().words}
-      accessibilityHint={state().kind === "pair" ? "Pairs this phone again" : trayOpen() ? "Closes the tray" : "Opens the tray"}
-      accessibilityState={{ expanded: state().kind === "pair" ? undefined : trayOpen() }}
+      accessibilityHint={state().kind === "pair" ? "Pairs this phone again" : opened() ? "Closes the tray" : "Opens the tray"}
+      accessibilityState={{ expanded: state().kind === "pair" ? undefined : opened() }}
       class={props.capsule ? "min-h-[44px] min-w-[44px] shrink-0 justify-center rounded-full active:bg-accent" : "min-h-[44px] shrink justify-center active:opacity-70"}>
       <If when={props.capsule} else={<View class="h-[36px] flex-row items-center gap-1.5 rounded-full bg-card pl-[13px] pr-[9px]">
           <StateDotMark dot={state().dot} />
           <Text testID="state-words" class={`text-sub font-semibold line-clamp-1 ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>{state().words}</Text>
-          <If when={state().chevron} else={<View class="w-1" />}><Icon name={trayOpen() ? "chevron-up" : "chevron-down"} size={16} tone="faint" /></If>
+          <If when={state().chevron} else={<View class="w-1" />}><Icon name={opened() ? "chevron-up" : "chevron-down"} size={16} tone="faint" /></If>
         </View>}>{(capsule) => <View class="h-[44px] flex-row items-center justify-center pl-2 pr-2.5" style={{ gap: size.gap }}>
           <StateDotMark dot={state().dot} small={size.small} />
           <Text testID="state-words" class={`${size.words} font-semibold ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>
