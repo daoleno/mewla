@@ -175,6 +175,37 @@ func (o *outages) problem(r *record) (string, time.Time) {
 	return "", time.Time{}
 }
 
+// transientError is a service's own answer that it is failing for now. It
+// wraps errNetwork so every caller treats it like the failure it stands for.
+type transientError struct{ msg string }
+
+func (e transientError) Error() string { return e.msg }
+func (e transientError) Unwrap() error { return errNetwork }
+
+// transientFailure reports a call that failed for a reason that is not the
+// account's: no answer (network, DNS, a timeout, a backing-off outage) or a
+// 5xx/429 from the service. The account stays as it was and the failure goes
+// to its history; the next call that gets through is the proof it works, so
+// nothing ever needs a person to refresh it. An expired sign-in is not
+// transient (errAuth), nor is an answer like 400 or 403.
+func transientFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	var timedOut timeoutError
+	var status StatusError
+	var hl hlHTTPError
+	switch {
+	case isTransportError(err, errNetwork), isTransportError(err, errRequestTimedOut), errors.Is(err, context.DeadlineExceeded), errors.As(err, &timedOut):
+		return true
+	case errors.As(err, &status):
+		return status.Status >= 500 || status.Status == http.StatusTooManyRequests
+	case errors.As(err, &hl):
+		return hl.status >= 500 || hl.status == http.StatusTooManyRequests
+	}
+	return false
+}
+
 // netCause names the failure of a request that got no HTTP answer, in words
 // that carry no address, URL or vendor text.
 func netCause(err error) string {

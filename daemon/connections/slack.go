@@ -115,8 +115,25 @@ const slackReconnect = "This Slack sign-in was made before Mewla could read file
 // slackRejected is a Slack Web API answer of {"ok": false}. Slack's error
 // code is a short fixed word (missing_scope, channel_not_found), never the
 // request's content, so it travels on; anything else is dropped.
+// slackAuthCodes are the Web API errors that say the token no longer works.
+var slackAuthCodes = map[string]bool{
+	"invalid_auth": true, "not_authed": true, "token_revoked": true, "token_expired": true, "account_inactive": true,
+}
+
+// slackTransientCodes are the Web API errors that say Slack, not the account,
+// is the problem.
+var slackTransientCodes = map[string]bool{
+	"ratelimited": true, "rate_limited": true, "service_unavailable": true, "internal_error": true, "fatal_error": true, "request_timeout": true,
+}
+
 func slackRejected(code string) error {
 	switch {
+	case slackAuthCodes[code]:
+		// The sign-in itself is refused: only the person fixes that.
+		return fmt.Errorf("Slack rejected the call (%s): %w", code, errAuth)
+	case slackTransientCodes[code]:
+		// Slack is busy or failing, not refusing this account.
+		return transientError{fmt.Sprintf("Slack could not answer right now (%s); try again", code)}
 	case code == "missing_scope":
 		return errors.New("Slack refused the call: " + slackReconnect)
 	case code != "" && oauthCode(code) == code:

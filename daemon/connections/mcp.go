@@ -396,7 +396,7 @@ func mcpCallError(r *record, err error) error {
 	}
 	log.Printf("plugins: %s MCP call failed: %.300s", r.Account.Integration, err)
 	if isTransportError(err, errNetwork) || wire != nil {
-		return fmt.Errorf("the connection to %s broke during the call; the request may already have run there. Mewla did not retry it. Check its state before calling it again", accountService(r))
+		return transientError{fmt.Sprintf("the connection to %s broke during the call; the request may already have run there. Mewla did not retry it. Check its state before calling it again", accountService(r))}
 	}
 	return fmt.Errorf("%s returned an answer Mewla could not read; the request may already have run there. Check its state before calling it again", accountService(r))
 }
@@ -563,6 +563,9 @@ func (m *Manager) finishMCP(id, tool string, sensitive []string, out mcpOutcome,
 		r.Account.Status = "authorization_required"
 	case errors.As(err, &service), errors.As(err, &updated), errors.As(err, &timedOut):
 		// The service answered, or is still working: not an account fault.
+	case err != nil && transientFailure(err):
+		// No answer, or a 5xx: the account is as it was; the outage gate
+		// and the next call that gets through carry the recovery.
 	case err != nil:
 		r.Account.Status = "error"
 	default:

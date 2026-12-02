@@ -687,9 +687,11 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 		previous := r.Account.Tools
 		err = m.discover(ctx, r, secret)
 		if err != nil {
-			r.Account.Status = "error"
-			if errors.Is(err, errAuth) {
+			switch {
+			case errors.Is(err, errAuth):
 				r.Account.Status = "authorization_required"
+			case !transientFailure(err):
+				r.Account.Status = "error"
 			}
 			m.event(r, "refresh", err)
 			_ = m.save()
@@ -1001,7 +1003,7 @@ func (m *Manager) invoke(ctx context.Context, r *record, q Request) (Response, e
 	}
 	if errors.Is(err, errAuth) {
 		r.Account.Status = "authorization_required"
-	} else if err != nil && !answeredNotFailed(err) {
+	} else if err != nil && !answeredNotFailed(err) && !transientFailure(err) {
 		r.Account.Status = "error"
 	} else if err == nil {
 		r.Account.Status = "connected"

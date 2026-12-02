@@ -22,6 +22,10 @@ var errAuth = errors.New("authorization expired or revoked; reconnect this accou
 // not returned: transport errors carry URLs.
 var errNetwork = errors.New("integration network request failed")
 
+// errRequestTimedOut is a request that ran out of time. Like errNetwork it
+// says nothing about the account.
+var errRequestTimedOut = errors.New("integration request timed out; writes may have completed; inspect before retrying")
+
 // StatusError is a service's non-2xx HTTP answer other than 401.
 type StatusError struct{ Status int }
 
@@ -281,7 +285,7 @@ func safeError(err error) error {
 		return nil
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return errors.New("integration request timed out; writes may have completed; inspect before retrying")
+		return errRequestTimedOut
 	}
 	// Only our fixed messages cross the public boundary. Vendor error bodies,
 	// transport URLs and schema validation values can contain credentials.

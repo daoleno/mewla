@@ -139,6 +139,16 @@ func (m *Manager) ReadTool(ctx context.Context, accountID, tool string, args map
 		m.mu.Unlock()
 	} else {
 		body, err = m.invokeTool(ctx, &snapshot, secret, t, checked)
+		if err == nil && ctx.Err() == nil {
+			// A routine read leaves history alone, but an answer proves the
+			// account works: a failure or expiry it was marked with is over.
+			m.mu.Lock()
+			if r := m.records[accountID]; r != nil && (r.Account.Status == "error" || r.Account.Status == "authorization_required") {
+				r.Account.Status = "connected"
+				_ = m.save()
+			}
+			m.mu.Unlock()
+		}
 	}
 	if ctx.Err() != nil {
 		return out, safeError(ctx.Err())
