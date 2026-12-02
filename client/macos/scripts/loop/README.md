@@ -54,8 +54,9 @@ A Worker that Brain on that Mac starts for the task:
   folder prompts). The tools (Xcode command-line tools, Rust, Go, NSH), about 5 GB of caches and a few minutes of CPU
   for the first build are fine;
 - builds Mewla Dev (`package.sh --dev`: com.daoleno.mewla.dev, its own state and port, its daemon its child) beside
-  the installed Mewla.app, then rebuilds incrementally as above. It signs every rebuild with one fixed local identity,
-  never ad hoc: a new identity loses Mewla Dev's grants and prompts on the owner's screen;
+  the installed Mewla.app, then rebuilds incrementally as above. It signs every build with that Mac's one Mewla Dev
+  identity, `client/macos/scripts/dev-sign.sh "Mewla Dev.app"` (made on the first run), never ad hoc: an ad hoc
+  build is a new app to TCC each time, which loses Mewla Dev's grants and prompts on the owner's screen;
 - runs Mewla Dev with `MEWLA_APP_BACKGROUND=1` (never the active app) and no Brain host at all
   (`MEWLA_APP_BRAIN_HOST_EXECUTOR=none`: no agent starts and nothing answers), never the owner's `claude` login.
   Any other value must be a configured executor; the daemon refuses to start on a name that matches none (the old
