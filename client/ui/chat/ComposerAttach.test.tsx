@@ -5,6 +5,15 @@ const BASE = "http://desk.test:9877";
 /** An invented picture: `onPick` hands its bytes as the photo the person picked. */
 const PHOTO = { name: "Screenshot_20261124.png", type: "image/png", data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]) };
 
+/**
+ * The composer's + once the attach sheet of the last pick has gone: a pick can answer while the sheet still slides
+ * away over the composer (NSH 0.8), and a press then would reach the sheet, as a person's finger would.
+ */
+async function plus(app: { shows(target: string): boolean; waitUntil(check: () => boolean): Promise<void>; press(target: string): Promise<unknown> }): Promise<void> {
+  await app.waitUntil(() => !app.shows("id:attach-sheet"));
+  await app.press("id:composer-plus");
+}
+
 function secureStore() {
   const secure = new Map<string, string>();
   return {
@@ -36,7 +45,7 @@ function phone(options: { camera?: boolean } = {}) {
 describe("the composer's +", () => {
   test("on a phone it opens the sheet: Photos and Files, Camera only when the host can take one", async () => {
     const app = await open(COMPOSER, { ...phone(), platform: "android" });
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.waitFor("id:attach-sheet");
     expect(app.shows("id:attach-photos")).toBe(true);
     expect(app.shows("id:attach-files")).toBe(true);
@@ -45,17 +54,18 @@ describe("the composer's +", () => {
     expect(app.texts().filter((text) => text.trim())).toEqual(["Photos", "Files"]);
 
     const withCamera = await open(COMPOSER, { ...phone({ camera: true }), platform: "ios" });
-    await withCamera.press("id:composer-plus");
+    await plus(withCamera);
     await withCamera.waitFor("id:attach-camera");
   });
 
   test("Photos asks the system photo picker for the room left, several at once, as JPEG-or-as-is; the photo is a chip", async () => {
     const app = await open(COMPOSER, { ...phone(), platform: "android" });
     app.onPick(() => [PHOTO]);
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-photos");
     await app.waitFor("text:Ready");
-    expect(app.shows("id:attach-sheet")).toBe(false);
+    // The sheet goes once the pick is done (Composer.tsx `pick`), a moment after its chip can show.
+    await app.waitUntil(() => !app.shows("id:attach-sheet"));
     const pick = app.picks()[0]!;
     expect(pick).toMatchObject({ kind: "images", multiple: true, limit: 8, format: "compatible" });
   });
@@ -67,7 +77,7 @@ describe("the composer's +", () => {
       sheetAtPick.push(app.shows("id:attach-sheet"));
       return [PHOTO];
     });
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-photos");
     await app.waitFor("text:Ready");
     expect(sheetAtPick).toEqual([true]);
@@ -83,13 +93,13 @@ describe("the composer's +", () => {
     });
     let photos = 0;
     app.onPick(() => (photos += 1) === 1 ? null : [PHOTO]);
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-camera");
     await app.waitFor("text:The camera could not open.");
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-photos");
     await app.waitUntil(() => app.picks().length === 1);
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-photos");
     await app.waitFor("text:Ready");
     expect(app.picks()).toHaveLength(2);
@@ -98,7 +108,7 @@ describe("the composer's +", () => {
   test("a closed picker attaches nothing and says nothing", async () => {
     const app = await open(COMPOSER, { ...phone(), platform: "android" });
     app.onPick(() => null);
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-photos");
     await app.waitUntil(() => app.picks().length === 1);
     await app.wait(100);
@@ -109,13 +119,13 @@ describe("the composer's +", () => {
   test("a photo, a camera shot and a file are three chips; one removed, Send carries the other two", async () => {
     const app = await open(COMPOSER, { ...phone({ camera: true }), platform: "android" });
     app.onPick(() => [PHOTO]);
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-photos");
     await app.waitFor("text:Ready");
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-camera");
     await app.waitUntil(() => app.texts().filter((text) => text === "Ready").length === 2);
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-files");
     await app.waitUntil(() => app.texts().filter((text) => text === "Ready").length === 3);
     await app.press("id:attachment-upload-2-remove");
@@ -128,10 +138,10 @@ describe("the composer's +", () => {
   test("the room left bounds the pick, and a full composer says so in the upload's words", async () => {
     const app = await open(COMPOSER, { ...phone(), platform: "android" });
     app.onPick((pick) => Array.from({ length: pick.limit }, (_, i) => ({ ...PHOTO, name: `p${i}.png` })));
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-photos");
     await app.waitUntil(() => app.texts().filter((text) => text === "Ready").length === 8);
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-photos");
     await app.waitFor("text:Remove an attachment before selecting more files.");
     expect(app.picks()).toHaveLength(1);
@@ -144,7 +154,7 @@ describe("the composer's +", () => {
       host: { ...shape.host, handlers: { ...shape.host.handlers, "files.capture": () => Promise.reject(new Error("Camera permission denied.")) } },
       platform: "android",
     });
-    await app.press("id:composer-plus");
+    await plus(app);
     await app.press("id:attach-camera");
     await app.waitFor("text:Camera permission denied.");
   });
@@ -152,7 +162,7 @@ describe("the composer's +", () => {
   test("on a desktop or the web + is the file dialog at once: no sheet", async () => {
     for (const platform of ["web", "linux"] as const) {
       const app = await open(COMPOSER, { ...phone(), platform });
-      await app.press("id:composer-plus");
+      await plus(app);
       await app.waitFor("text:Ready");
       expect(app.shows("id:attach-sheet")).toBe(false);
     }
