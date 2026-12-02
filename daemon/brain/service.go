@@ -3442,6 +3442,15 @@ func (s *Service) ensureHostContinuity(executor work.WorkerExecutor, automatic b
 	if s == nil || s.store == nil || s.watcher == nil {
 		return WorkerRef{}, nil
 	}
+	// The override names no Brain host to run (none, or nothing configured):
+	// nothing is discovered, resumed or launched, and nothing else starts in
+	// its place.
+	if code, detail := s.hostOverrideProblem(executor); code != "" {
+		if code == "off" {
+			return WorkerRef{}, nil
+		}
+		return WorkerRef{}, fmt.Errorf("%w: %s", ErrHostNotRunnable, detail)
+	}
 	s.hostMu.Lock()
 	defer s.hostMu.Unlock()
 	if automatic {
@@ -4184,6 +4193,18 @@ func (s *Service) recordHostReplacement(event HostReplacementEvent) {
 
 func (s *Service) hostExecutor() work.WorkerExecutor {
 	preferred := brainHostExecutorOverride()
+	if preferred == HostExecutorNone {
+		return work.WorkerExecutor{ID: preferred, Name: preferred}
+	}
+	if preferred != "" && s != nil && s.execs != nil {
+		// An override is the whole answer. A name that is not configured is a
+		// placeholder nothing can launch, never the first installed agent
+		// below, which is for a Brain nobody told.
+		if executor, ok := s.execs.WorkerExecutor(preferred); ok {
+			return executor
+		}
+		return work.WorkerExecutor{ID: preferred, Name: preferred}
+	}
 	var hostSession HostSession
 	if preferred == "" && s != nil && s.store != nil {
 		if session, err := s.store.HostSession(); err == nil {
@@ -4323,7 +4344,10 @@ func (s *Service) projectHostProblem(host WorkerRef, executor work.WorkerExecuto
 	}
 	key := ""
 	if problem != nil {
-		problem.InstalledExecutors = s.installedAlternativeHosts(problem.Executor)
+		if problem.Code != "off" {
+			// Brain that is off has no agent to switch to: nothing is offered.
+			problem.InstalledExecutors = s.installedAlternativeHosts(problem.Executor)
+		}
 		key = problem.Code + ":" + problem.Executor
 	}
 	s.hostProblemMu.Lock()
@@ -4351,6 +4375,9 @@ func (s *Service) projectHostProblem(host WorkerRef, executor work.WorkerExecuto
 // an agent can run on an API key or its own provider while its login status
 // says signed out, so only what the launched agent does counts.
 func (s *Service) hostProblem(executor work.WorkerExecutor) *HostProblem {
+	if code, detail := s.hostOverrideProblem(executor); code != "" {
+		return &HostProblem{Code: code, Executor: executor.ID, Detail: detail}
+	}
 	command := strings.TrimSpace(executor.Command)
 	if command == "" {
 		command = executor.ID
@@ -4497,8 +4524,56 @@ func (s *Service) HostExecutorID() string {
 	return s.hostExecutor().ID
 }
 
-func brainHostExecutorOverride() string {
+// HostExecutorNone is the value of MEWLA_BRAIN_HOST_EXECUTOR that runs no
+// Brain host at all: a test copy (Mewla Dev, a lane daemon) that must never
+// start an agent of its own and never answer anyone.
+const HostExecutorNone = "none"
+
+// HostExecutorOverride is the Brain host the environment names, "" when it
+// names none. It is the only reader of MEWLA_BRAIN_HOST_EXECUTOR.
+func HostExecutorOverride() string {
 	return strings.TrimSpace(os.Getenv("MEWLA_BRAIN_HOST_EXECUTOR"))
+}
+
+// HostOff reports that this daemon runs no Brain host (override "none").
+func HostOff() bool { return HostExecutorOverride() == HostExecutorNone }
+
+func brainHostExecutorOverride() string { return HostExecutorOverride() }
+
+// CheckHostExecutorOverride is the daemon's start-up check of the override:
+// it must be "none" or an executor that is configured, so a name that matches
+// nothing (the removed "agent") stops the daemon instead of quietly running
+// some other agent as Brain.
+func CheckHostExecutorOverride(execs *work.ExecutorConfig) error {
+	override := HostExecutorOverride()
+	if override == "" || override == HostExecutorNone {
+		return nil
+	}
+	var names []string
+	if execs != nil {
+		if _, ok := execs.WorkerExecutor(override); ok {
+			return nil
+		}
+		for _, executor := range execs.WorkerExecutors() {
+			names = append(names, executor.ID)
+		}
+	}
+	return fmt.Errorf("MEWLA_BRAIN_HOST_EXECUTOR=%q names no configured executor (configured: %s). Use one of them, or %q to run no Brain host", override, strings.Join(names, ", "), HostExecutorNone)
+}
+
+// hostOverrideProblem says why the override leaves no Brain host to run: it is
+// "none", or it names an executor that is not configured. "" otherwise.
+func (s *Service) hostOverrideProblem(executor work.WorkerExecutor) (code, detail string) {
+	override := HostExecutorOverride()
+	switch {
+	case override == "":
+		return "", ""
+	case override == HostExecutorNone:
+		return "off", "Brain is off in this test copy: it has no agent and answers nothing."
+	case strings.TrimSpace(executor.Command) == "" && executor.ID == override:
+		return "not_configured", fmt.Sprintf("MEWLA_BRAIN_HOST_EXECUTOR=%q names no configured executor, so Brain does not start.", override)
+	}
+	return "", ""
 }
 
 func (s *Service) workerExecutors(hostExecutorID string) []work.WorkerExecutor {

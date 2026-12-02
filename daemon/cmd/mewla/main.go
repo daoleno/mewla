@@ -511,6 +511,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 		return on
 	})
 	installHostVersionProbe()
+	// A Brain override that names nothing configured stops here, loudly: it
+	// must never fall back to some other agent running as Brain.
+	if err := brain.CheckHostExecutorOverride(execs); err != nil {
+		return err
+	}
 	brainService := brain.NewService(brainStore, w, execs)
 	// No agent here: an app offers the installs, each this daemon's own mewla
 	// deps -agent on this state, in a terminal Session (never another mewla on
@@ -522,17 +527,21 @@ func runDaemon(args []string, stderr io.Writer) error {
 		})
 	}
 	brainService.SetWorkJudge(brain.NewHeadlessJudge(brainService.HostExecutor, filepath.Join(brainRoot, "judge")))
-	// A Work's progress is judged by the model routing.md's "Work progress"
-	// row names, asked the way Watch asks its own.
-	progressAsker := watch.NewAsker(watch.AskerOptions{
-		Task: "Work progress", RoutingPath: brainStore.RoutingGuidePath(), Workdir: filepath.Join(brainRoot, "judge-progress"),
-		Preferred: func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) },
-		BudgetUSD: "0.5", Effort: "low",
-	})
-	brainService.SetProgressAsker(func(ctx context.Context, system, prompt, schema string) (json.RawMessage, float64, error) {
-		answer, usage, err := progressAsker.Ask(ctx, system, prompt, schema)
-		return answer, usage.CostUSD, err
-	})
+	// With no Brain host (MEWLA_BRAIN_HOST_EXECUTOR=none) no Work is judged:
+	// without an asker the progress judge runs nothing, and Watch is off below.
+	if !brain.HostOff() {
+		// A Work's progress is judged by the model routing.md's "Work progress"
+		// row names, asked the way Watch asks its own.
+		progressAsker := watch.NewAsker(watch.AskerOptions{
+			Task: "Work progress", RoutingPath: brainStore.RoutingGuidePath(), Workdir: filepath.Join(brainRoot, "judge-progress"),
+			Preferred: func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) },
+			BudgetUSD: "0.5", Effort: "low",
+		})
+		brainService.SetProgressAsker(func(ctx context.Context, system, prompt, schema string) (json.RawMessage, float64, error) {
+			answer, usage, err := progressAsker.Ask(ctx, system, prompt, schema)
+			return answer, usage.CostUSD, err
+		})
+	}
 	// A Worker whose agent ended is started again with the environment it
 	// was spawned with (agent relaunch).
 	brainService.SetWorkerLaunchEnv(func() map[string]string { return progressEnvForStateDir(authManager.StorageDir()) })
@@ -1320,7 +1329,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 		Handler: controlHandler,
 	}
 	var watchCollector *watch.Collector
-	if watchStore, watchErr := watch.OpenStore(filepath.Join(stateDir, "watch")); watchErr != nil {
+	if brain.HostOff() {
+		// Watch asks an agent for each brief; a copy with no Brain host has none to ask.
+		log.Printf("Watch off: MEWLA_BRAIN_HOST_EXECUTOR=none")
+	} else if watchStore, watchErr := watch.OpenStore(filepath.Join(stateDir, "watch")); watchErr != nil {
 		log.Printf("WARN Watch unavailable: %v", watchErr)
 	} else {
 		watchCollector = watch.NewCollector(watch.Options{

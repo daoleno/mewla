@@ -48,6 +48,11 @@ func (s *Service) NewChat() (Snapshot, error) {
 	// but another installed one can, the person still gets the new chat and
 	// the Host comes up on that agent (the default pick, below).
 	if err := s.hostRunnable(executor); err != nil {
+		// An override that runs no host is not "Brain's agent cannot run":
+		// there is no other agent to bring up in its place.
+		if code, _ := s.hostOverrideProblem(executor); code != "" {
+			return Snapshot{}, err
+		}
 		if _, ok := s.installedHostExecutor(); !ok {
 			return Snapshot{}, err
 		}

@@ -35,6 +35,9 @@ func SetHostUnsupportedProbe(probe func(executorID string) string) {
 // host that sits at its own sign-in or first-run screen is reported, with what
 // it shows, once it has been open and unready for a while.
 func (s *Service) hostRunnable(executor work.WorkerExecutor) error {
+	if code, detail := s.hostOverrideProblem(executor); code != "" {
+		return fmt.Errorf("%w: %s", ErrHostNotRunnable, detail)
+	}
 	command := strings.TrimSpace(executor.Command)
 	if command == "" {
 		command = executor.ID

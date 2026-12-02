@@ -65,7 +65,7 @@ func newDepsPrompt(in *bufio.Reader, w io.Writer, interactive bool) *depsPrompt 
 // currentBrainHost reads the agent Brain uses from the environment override
 // or the Brain host binding mewla brain use writes.
 func currentBrainHost() (string, bool) {
-	if id := strings.TrimSpace(os.Getenv("MEWLA_BRAIN_HOST_EXECUTOR")); id != "" {
+	if id := brain.HostExecutorOverride(); id != "" {
 		return id, true
 	}
 	root, err := brain.DefaultRoot()

@@ -2047,9 +2047,7 @@ func (a *controlApp) resolveSpawnCommand(req control.Request) (string, error) {
 	return a.execs.ResolveWorkerCommand(executor, req.Command, req.ModelID, req.ReasoningEffort, !req.Hidden)
 }
 
-func brainHostExecutorOverride() string {
-	return strings.TrimSpace(os.Getenv("MEWLA_BRAIN_HOST_EXECUTOR"))
-}
+func brainHostExecutorOverride() string { return brain.HostExecutorOverride() }
 
 func visibleControlWorkers(workers []*classifier.Worker) []control.Worker {
 	out := make([]control.Worker, 0, len(workers))
