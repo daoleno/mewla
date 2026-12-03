@@ -297,6 +297,7 @@ Claude Code removes its own transcripts after about 30 days.
 
 | Row | Does |
 | --- | --- |
+| **Find** | Search every Brain chat, this one and earlier ones ([below](#find-in-brain)) |
 | **Open terminal** | Brain's own Session, on its terminal. A prompt Brain is blocked on can be answered there. |
 | **Browse workspace** | Brain's notes ([below](#brains-workspace)); a file opens in the preview |
 | **Switch executor** | The agent Brain runs on ([below](#switch-brains-agent)) |
@@ -304,7 +305,29 @@ Claude Code removes its own transcripts after about 30 days.
 | **New chat** | After you confirm, a fresh thread. Open requests stay open in it. If Brain's agent cannot run, Brain comes up on another installed agent; with none installed, the current chat stays. |
 
 A row that does not apply right now is dimmed. Earlier threads have no list: a
-notification about one opens it read-only, with **Current chat** to return.
+notification about one opens it read-only, with **Current chat** to return, and
+**Find** reaches any of them by what was said.
+
+## Find in Brain
+
+**⋯ › Find** on a phone, **⌘F** (Ctrl F) on a desktop or wide window. Type a
+word or phrase, Chinese or English; matches come as you type, across every Brain
+chat, newest first.
+
+- The newest match opens where it is, lit, in its chat. A match in an earlier
+  chat opens that chat read-only, marked **Earlier chat**, and pages older and
+  newer as you scroll.
+- **⌃** and **⌄** step to the older or newer match; "4 of 25" counts from the
+  newest. On a keyboard, Enter steps older and ⇧Enter newer.
+- **☰** lists every match by day, who said it and when, with the matched words
+  marked. **From me** and **Brain** narrow it when both sides matched. A tap
+  shows that match in its chat.
+- **Cancel** (Esc, Android Back) closes Find. The live chat never moved, so you
+  are back where you were.
+
+Find searches what you and Brain wrote and Work results, as `mewla memory
+search` does ([below](#brains-memory-of-the-chat)), without the `context` rows.
+Sessions are not searched.
 
 ## Brain's memory of the chat
 
