@@ -296,7 +296,7 @@ function HitList() {
       <If when={filtersOffered(result()?.hits ?? [])}><View class="flex-row gap-2 py-2">{chip("all", "All")}{chip("user", "From me")}{chip("brain", "Brain")}</View></If>
       {days().map((day) => (
         <View>
-          <Text class="px-1 pb-1.5 pt-3 text-caption font-semibold text-muted-foreground">{day.label}</Text>
+          <View class="px-1"><Text class="pb-1.5 pt-3 text-caption font-semibold text-muted-foreground">{day.label}</Text></View>
           <View class="overflow-hidden rounded-(--radius-group) bg-card">
             {day.hits.map(({ hit, index: at }) => (
               <Button testID="find-hit" accessibilityLabel={`${whoLabel(hit.who)}, ${hitTime(hit)}`} onPress={() => {
