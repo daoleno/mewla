@@ -51,6 +51,7 @@ import (
 	"github.com/daoleno/mewla/daemon/launchsh"
 	"github.com/daoleno/mewla/daemon/link"
 	"github.com/daoleno/mewla/daemon/listenhandoff"
+	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/logfile"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/daoleno/mewla/daemon/outsideagents"
@@ -684,8 +685,12 @@ func runDaemon(args []string, stderr io.Writer) error {
 		return fmt.Errorf("initialize provider credentials: %w", err)
 	}
 	codexConfigPath, claudeSettingsPath := machineConfigPaths()
+	// Brain Chat's live text: the replies the gateway streams to the Brain
+	// host, read while Claude writes them (off unless its flag file exists).
+	liveText := livetext.NewHub(authManager.StorageDir())
 	profileOwner, err := modelprofiles.StartOwner(modelprofiles.OwnerConfig{
 		DetectUpstreamAPI:  true,
+		ReplyTap:           liveText,
 		ProfilesPath:       profilesPath,
 		RoutesPath:         routesPath,
 		ListenerPath:       listenerPath,
@@ -789,6 +794,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	w.SetExecutorResolver(execs.IDForCommand)
 	w.SetLaunchAdapter(countSessionStarts(authManager.StorageDir(), launchAdapterFor(execs, adapters)))
 	w.SetRelaunchAdapter(relaunchAdapterFor(execs, adapters))
+	srv.SetLiveText(liveText)
 	srv.SetAgentLevels(agentLevelsFor(execs, adapters, eventHub))
 	srv.SetAgentActivity(hubActivity(eventHub))
 	srv.SetAgentApprovals(appApprovals{service: agentEvents})
@@ -1948,6 +1954,8 @@ func runBrainCommand(args []string, stderr io.Writer) error {
 		return runBrainUse(args[1:], stderr)
 	case "objective":
 		return runBrainObjective(args[1:], stderr)
+	case "live-text":
+		return runBrainLiveText(args[1:], stderr)
 	default:
 		return fmt.Errorf("unknown brain command: %s", args[0])
 	}
@@ -2171,7 +2179,7 @@ func printWorkerUsage(w io.Writer) {
 }
 
 func printBrainUsage(w io.Writer) {
-	fmt.Fprintln(w, "Usage: mewla brain <workspace|context|playbooks|gc|work|objective|executors|use> [flags]")
+	fmt.Fprintln(w, "Usage: mewla brain <workspace|context|playbooks|gc|work|objective|executors|use|live-text> [flags]")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Subcommands:")
 	fmt.Fprintln(w, "  workspace      Print the Brain workspace path")
@@ -2183,6 +2191,7 @@ func printBrainUsage(w io.Writer) {
 	fmt.Fprintln(w, "  objective      Show, set, or clear the current chat's objective (the App's goal line)")
 	fmt.Fprintln(w, "  executors      List configured executors and the Brain host")
 	fmt.Fprintln(w, "  use            Switch the Brain host executor")
+	fmt.Fprintln(w, "  live-text      Show a Claude Brain's reply in Chat while it is written: on, off or status")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Examples:")
 	fmt.Fprintln(w, "  mewla brain workspace --json")

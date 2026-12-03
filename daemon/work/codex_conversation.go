@@ -267,6 +267,15 @@ type CodexConversationEvent struct {
 	// isApiErrorMessage): the words are the provider refusing the request,
 	// not the agent's reply. Daemon-internal; it is not on the wire.
 	ProviderError *ProviderActivityError `json:"-"`
+	// StreamKey names the reply text block an assistant message is, the same
+	// while it streams (Brain Chat's live text) and once final, so a client
+	// keeps one row across the swap. Claude: "<message id>:<text block>".
+	StreamKey string `json:"stream_key,omitempty"`
+	// BodyFrom and BodyAppend are a delta's short form of Body, sent only to a
+	// subscriber that asked for it: Body is the body of the event BodyFrom
+	// names, as the subscriber holds it, followed by BodyAppend.
+	BodyFrom   string `json:"body_from,omitempty"`
+	BodyAppend string `json:"body_append,omitempty"`
 	// Partial means the provider may update this same logical event ID again.
 	// It does not imply or permit client-side splitting of completed text.
 	Partial bool `json:"partial,omitempty"`

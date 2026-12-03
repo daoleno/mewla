@@ -1,0 +1,405 @@
+// Package livetext keeps the text of the model replies that are streaming
+// through Mewla's own gateway to a Session's agent, so Brain Chat can show a
+// Claude reply while it is being written instead of only once Claude writes
+// it to its transcript. Nothing here is durable: it is the live tail of a
+// reply, read by the Brain Chat subscription and gone a minute after the
+// reply ends. It is off unless the flag file exists.
+package livetext
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// FlagFile is the file, in the daemon's state directory, whose presence turns
+// live text on. `mewla brain live-text on` writes it.
+const FlagFile = "brain-live-text"
+
+// keep is how long an ended reply stays, for its final transcript row to land.
+const keep = time.Minute
+
+// maxReplies bounds the replies kept per Session (the main thread's and the
+// side calls running beside it).
+const maxReplies = 6
+
+// Hub holds the streaming replies by Session.
+type Hub struct {
+	flagPath string
+	now      func() time.Time
+
+	flagMu      sync.Mutex
+	flagChecked time.Time
+	flagOn      bool
+
+	mu       sync.Mutex
+	sessions map[string][]*reply
+	seq      uint64
+	version  atomic.Uint64
+}
+
+// NewHub returns a Hub whose flag lives in stateDir. An empty stateDir keeps it
+// off.
+func NewHub(stateDir string) *Hub {
+	h := &Hub{now: time.Now, sessions: map[string][]*reply{}}
+	if strings.TrimSpace(stateDir) != "" {
+		h.flagPath = stateDir + string(os.PathSeparator) + FlagFile
+	}
+	return h
+}
+
+// SetClock replaces the Hub's clock (tests).
+func (h *Hub) SetClock(now func() time.Time) { h.now = now }
+
+// Enabled reports the flag, read at most once a second.
+func (h *Hub) Enabled() bool {
+	if h == nil || h.flagPath == "" {
+		return false
+	}
+	h.flagMu.Lock()
+	defer h.flagMu.Unlock()
+	now := h.now()
+	if now.Sub(h.flagChecked) < time.Second && !h.flagChecked.IsZero() {
+		return h.flagOn
+	}
+	_, err := os.Stat(h.flagPath)
+	h.flagOn, h.flagChecked = err == nil, now
+	return h.flagOn
+}
+
+// Version moves whenever a reply's text or state changes.
+func (h *Hub) Version() uint64 {
+	if h == nil {
+		return 0
+	}
+	return h.version.Load()
+}
+
+// LastUser names the request's last message: the digests of its text blocks
+// and the tool_use ids its tool results answer. The main thread's request is
+// the one whose last message is the latest user record of the transcript.
+type LastUser struct {
+	TextSHA256    []string
+	ToolResultIDs []string
+}
+
+// Block is one text block of a reply.
+type Block struct {
+	// Ordinal is the block's place among the reply's text blocks, from 1.
+	Ordinal int
+	// Text is what may show now (Shown, with the hold-back applied).
+	Text string
+	// Streamed is all of the block's text received so far.
+	Streamed string
+	// At is when the last shown text arrived.
+	At time.Time
+}
+
+// Reply is a snapshot of one streaming reply.
+type Reply struct {
+	ID        uint64
+	MessageID string
+	LastUser  LastUser
+	Started   time.Time
+	Ended     bool
+	Complete  bool
+	Blocks    []Block
+}
+
+type arrival struct {
+	at  time.Time
+	end int
+}
+
+type block struct {
+	ordinal  int
+	text     strings.Builder
+	arrivals []arrival
+	done     bool
+}
+
+type reply struct {
+	id        uint64
+	session   string
+	lastUser  LastUser
+	started   time.Time
+	messageID string
+	blocks    map[int]*block // by content block index
+	order     []int
+	ended     time.Time
+	complete  bool
+}
+
+// Replies returns the Session's replies as they may show now, oldest first.
+func (h *Hub) Replies(sessionID string) []Reply {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := h.now()
+	list := h.sessions[sessionID]
+	kept := list[:0]
+	for _, r := range list {
+		if !r.ended.IsZero() && now.Sub(r.ended) > keep {
+			continue
+		}
+		kept = append(kept, r)
+	}
+	if len(kept) == 0 {
+		delete(h.sessions, sessionID)
+		return nil
+	}
+	h.sessions[sessionID] = kept
+	out := make([]Reply, 0, len(kept))
+	for _, r := range kept {
+		out = append(out, r.snapshot(now))
+	}
+	return out
+}
+
+func (r *reply) snapshot(now time.Time) Reply {
+	snap := Reply{ID: r.id, MessageID: r.messageID, LastUser: r.lastUser, Started: r.started, Ended: !r.ended.IsZero(), Complete: r.complete}
+	horizon := now.Add(-HoldBack)
+	if !r.ended.IsZero() {
+		// An ended reply shows nothing that came after it stopped being read.
+		if end := r.ended.Add(-HoldBack); end.Before(horizon) {
+			horizon = end
+		}
+	}
+	for _, index := range r.order {
+		b := r.blocks[index]
+		all := b.text.String()
+		visible, at := 0, time.Time{}
+		if r.complete {
+			visible = len(all)
+			if n := len(b.arrivals); n > 0 {
+				at = b.arrivals[n-1].at
+			}
+		} else {
+			for _, a := range b.arrivals {
+				if a.at.After(horizon) {
+					break
+				}
+				visible, at = a.end, a.at
+			}
+		}
+		snap.Blocks = append(snap.Blocks, Block{Ordinal: b.ordinal, Text: Shown(all[:visible], r.complete), Streamed: all, At: at})
+	}
+	return snap
+}
+
+// OpenReply starts reading one model reply streaming to the Session's agent:
+// header and body are the agent's request. It returns nil, and nothing is
+// read, unless live text is on and the request is a main-thread candidate: a
+// streamed Messages request with tools, not a subagent's.
+func (h *Hub) OpenReply(sessionID string, header http.Header, body []byte) io.WriteCloser {
+	sessionID = strings.TrimSpace(sessionID)
+	if h == nil || sessionID == "" || !h.Enabled() {
+		return nil
+	}
+	if strings.TrimSpace(header.Get("X-Claude-Code-Agent-Id")) != "" {
+		return nil
+	}
+	lastUser, ok := mainThreadCandidate(body)
+	if !ok {
+		return nil
+	}
+	h.mu.Lock()
+	h.seq++
+	r := &reply{id: h.seq, session: sessionID, lastUser: lastUser, started: h.now(), blocks: map[int]*block{}}
+	list := append(h.sessions[sessionID], r)
+	if len(list) > maxReplies {
+		list = list[len(list)-maxReplies:]
+	}
+	h.sessions[sessionID] = list
+	h.mu.Unlock()
+	h.version.Add(1)
+	return &replyWriter{hub: h, reply: r}
+}
+
+// mainThreadCandidate reads what of the request decides whether its reply may
+// be the main thread's.
+func mainThreadCandidate(body []byte) (LastUser, bool) {
+	var req struct {
+		Stream   bool              `json:"stream"`
+		Tools    []json.RawMessage `json:"tools"`
+		System   json.RawMessage   `json:"system"`
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if json.Unmarshal(body, &req) != nil || !req.Stream || len(req.Tools) == 0 || len(req.Messages) == 0 {
+		return LastUser{}, false
+	}
+	if bytes.Contains(req.System, []byte("cc_is_subagent=true")) {
+		return LastUser{}, false
+	}
+	last := req.Messages[len(req.Messages)-1]
+	if last.Role != "user" {
+		return LastUser{}, false
+	}
+	var out LastUser
+	var text string
+	if json.Unmarshal(last.Content, &text) == nil {
+		out.TextSHA256 = append(out.TextSHA256, digest(text))
+		return out, true
+	}
+	var blocks []struct {
+		Type      string `json:"type"`
+		Text      string `json:"text"`
+		ToolUseID string `json:"tool_use_id"`
+	}
+	if json.Unmarshal(last.Content, &blocks) != nil {
+		return LastUser{}, false
+	}
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			out.TextSHA256 = append(out.TextSHA256, digest(b.Text))
+		case "tool_result":
+			if id := strings.TrimSpace(b.ToolUseID); id != "" {
+				out.ToolResultIDs = append(out.ToolResultIDs, id)
+			}
+		}
+	}
+	if len(out.TextSHA256) == 0 && len(out.ToolResultIDs) == 0 {
+		return LastUser{}, false
+	}
+	return out, true
+}
+
+func digest(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// replyWriter takes the reply's bytes as the agent gets them (after any
+// translation) and reads the server-sent events out of them.
+type replyWriter struct {
+	hub     *Hub
+	reply   *reply
+	pending []byte
+	off     bool
+}
+
+func (w *replyWriter) Write(p []byte) (int, error) {
+	if w.off {
+		return len(p), nil
+	}
+	w.pending = append(w.pending, p...)
+	for {
+		end, skip := eventEnd(w.pending)
+		if end < 0 {
+			break
+		}
+		w.event(w.pending[:end])
+		w.pending = w.pending[end+skip:]
+	}
+	if len(w.pending) > 1<<20 {
+		// Not a stream of events: stop reading it.
+		w.off, w.pending = true, nil
+	}
+	return len(p), nil
+}
+
+func eventEnd(b []byte) (int, int) {
+	if i := bytes.Index(b, []byte("\n\n")); i >= 0 {
+		if j := bytes.Index(b, []byte("\r\n\r\n")); j >= 0 && j < i {
+			return j, 4
+		}
+		return i, 2
+	}
+	if j := bytes.Index(b, []byte("\r\n\r\n")); j >= 0 {
+		return j, 4
+	}
+	return -1, 0
+}
+
+func (w *replyWriter) event(raw []byte) {
+	var data []byte
+	for _, line := range bytes.Split(raw, []byte("\n")) {
+		line = bytes.TrimRight(line, "\r")
+		if rest, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			data = append(data, bytes.TrimPrefix(rest, []byte(" "))...)
+		}
+	}
+	if len(data) == 0 {
+		return
+	}
+	var ev struct {
+		Type    string `json:"type"`
+		Index   int    `json:"index"`
+		Message struct {
+			ID string `json:"id"`
+		} `json:"message"`
+		ContentBlock struct {
+			Type string `json:"type"`
+		} `json:"content_block"`
+		Delta struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"delta"`
+	}
+	if json.Unmarshal(data, &ev) != nil {
+		return
+	}
+	h, r := w.hub, w.reply
+	now := h.now()
+	h.mu.Lock()
+	changed := false
+	switch ev.Type {
+	case "message_start":
+		if r.messageID == "" {
+			r.messageID = strings.TrimSpace(ev.Message.ID)
+			changed = true
+		}
+	case "content_block_start":
+		if ev.ContentBlock.Type == "text" && r.blocks[ev.Index] == nil {
+			r.blocks[ev.Index] = &block{ordinal: len(r.order) + 1}
+			r.order = append(r.order, ev.Index)
+			changed = true
+		}
+	case "content_block_delta":
+		if b := r.blocks[ev.Index]; b != nil && ev.Delta.Type == "text_delta" && ev.Delta.Text != "" {
+			b.text.WriteString(ev.Delta.Text)
+			b.arrivals = append(b.arrivals, arrival{at: now, end: b.text.Len()})
+			changed = true
+		}
+	case "content_block_stop":
+		if b := r.blocks[ev.Index]; b != nil {
+			b.done = true
+		}
+	case "message_stop":
+		r.complete = true
+		changed = true
+	case "error":
+		w.off = true
+	}
+	h.mu.Unlock()
+	if changed {
+		h.version.Add(1)
+	}
+}
+
+// Close ends the reply: complete when the model finished it, otherwise cut
+// off (Esc, a lost connection, an error) and frozen at what came before.
+func (w *replyWriter) Close() error {
+	h := w.hub
+	h.mu.Lock()
+	if w.reply.ended.IsZero() {
+		w.reply.ended = h.now()
+	}
+	h.mu.Unlock()
+	h.version.Add(1)
+	return nil
+}

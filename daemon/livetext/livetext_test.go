@@ -1,0 +1,207 @@
+package livetext
+
+import (
+	"fmt"
+	"math/rand"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestShownHoldsBackWhatCanStillChange(t *testing.T) {
+	cases := []struct {
+		name, text, want string
+	}{
+		{"unfinished word", "The bicycle began with a mach", ""},
+		{"finished sentence then more", "The bicycle began. It had no ped", "The bicycle began."},
+		{"stop without the space after it yet", "It cost 3.", ""},
+		{"decimal goes on", "It cost 3.14 marks and", ""},
+		{"finished line", "First line.\nSecond li", "First line."},
+		{"CJK sentence", "自行车最早出现在德国。它没有踏", "自行车最早出现在德国。"},
+		{"open code span", "Run `go test. ./...` now", ""},
+		{"open strong", "This is **very. important", ""},
+		{"closed strong", "This is **very** important. Next", "This is **very** important."},
+		{"open link", "See [the wiki](https://wiki.archlinux.org/. more", ""},
+		{"open fence", "Here:\n\n```go\nfunc main() {}\n", "Here:"},
+		{"closed fence", "Here:\n\n```go\nfunc main() {}\n```\n\nThen. x", "Here:\n\n```go\nfunc main() {}\n```\n\nThen."},
+		{"mermaid even closed", "Flow:\n\n```mermaid\ngraph TD\n```\n\nDone.\n", "Flow:"},
+		{"table still writing", "Compare:\n\n| A | B |\n|---|---|\n| 1 | 2 |\n", "Compare:"},
+		{"table done", "Compare:\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nSo. x", "Compare:\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nSo."},
+		{"heading in progress", "## Inst", ""},
+		{"list item lines", "- one.\n- two.\n- thr", "- one.\n- two."},
+	}
+	for _, c := range cases {
+		if got := Shown(c.text, false); got != c.want {
+			t.Errorf("%s: Shown(%q) = %q, want %q", c.name, c.text, got, c.want)
+		}
+	}
+	if got := Shown("Done. Half", true); got != "Done. Half" {
+		t.Errorf("a finished reply shows whole, got %q", got)
+	}
+}
+
+// Whatever the text and wherever it is cut, Shown is a prefix of it, and
+// grows only by more text arriving.
+func TestShownIsAGrowingPrefix(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	pieces := []string{"Hello", " world", ".", " ", "\n", "\n\n", "**", "`", "| a |", "```", "```go", "。", "中文", "[x](y)", "- ", "1. ", "e.g.", "3.14"}
+	for round := 0; round < 3000; round++ {
+		var b strings.Builder
+		for n := rng.Intn(40); n > 0; n-- {
+			b.WriteString(pieces[rng.Intn(len(pieces))])
+		}
+		text := b.String()
+		previous := ""
+		for cut := 0; cut <= len(text); cut++ {
+			got := Shown(text[:cut], false)
+			if !strings.HasPrefix(text, got) {
+				t.Fatalf("Shown(%q) = %q is not a prefix", text[:cut], got)
+			}
+			_ = previous
+			previous = got
+		}
+	}
+}
+
+func sse(events ...string) string {
+	var b strings.Builder
+	for _, e := range events {
+		fmt.Fprintf(&b, "event: x\ndata: %s\n\n", e)
+	}
+	return b.String()
+}
+
+func newTestHub(t *testing.T, on bool) (*Hub, *time.Time) {
+	t.Helper()
+	dir := t.TempDir()
+	if on {
+		if err := os.WriteFile(filepath.Join(dir, FlagFile), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := NewHub(dir)
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	h.now = func() time.Time { return now }
+	return h, &now
+}
+
+const mainRequest = `{"stream":true,"tools":[{"name":"Bash"}],"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.335; cc_entrypoint=cli;"}],"messages":[{"role":"user","content":[{"type":"text","text":"<system-reminder>r</system-reminder>"},{"type":"text","text":"Write about bicycles"}]}]}`
+
+func TestOpenReplyReadsOnlyMainThreadCandidates(t *testing.T) {
+	off, _ := newTestHub(t, false)
+	if off.OpenReply("mh-1", http.Header{}, []byte(mainRequest)) != nil {
+		t.Fatal("off: a reply was read")
+	}
+	h, _ := newTestHub(t, true)
+	agent := http.Header{}
+	agent.Set("X-Claude-Code-Agent-Id", "a9b63726d73bf0ec8")
+	cases := map[string]struct {
+		header http.Header
+		body   string
+	}{
+		"subagent header":  {agent, mainRequest},
+		"subagent billing": {http.Header{}, strings.Replace(mainRequest, "cc_entrypoint=cli;", "cc_entrypoint=cli; cc_is_subagent=true;", 1)},
+		"title call":       {http.Header{}, `{"stream":true,"messages":[{"role":"user","content":"Write about bicycles"}]}`},
+		"not streamed":     {http.Header{}, strings.Replace(mainRequest, `"stream":true`, `"stream":false`, 1)},
+		"no session":       {http.Header{}, mainRequest},
+	}
+	for name, c := range cases {
+		session := "mh-1"
+		if name == "no session" {
+			session = ""
+		}
+		if h.OpenReply(session, c.header, []byte(c.body)) != nil {
+			t.Errorf("%s: read", name)
+		}
+	}
+	w := h.OpenReply("mh-1", http.Header{}, []byte(mainRequest))
+	if w == nil {
+		t.Fatal("main thread request not read")
+	}
+	replies := h.Replies("mh-1")
+	if len(replies) != 1 || len(replies[0].LastUser.TextSHA256) != 2 || replies[0].LastUser.TextSHA256[1] != digest("Write about bicycles") {
+		t.Fatalf("last user = %+v", replies)
+	}
+}
+
+func TestReplyTextHeldBackThenFrozenAtTheCut(t *testing.T) {
+	h, now := newTestHub(t, true)
+	w := h.OpenReply("mh-1", http.Header{}, []byte(mainRequest))
+	stream := sse(
+		`{"type":"message_start","message":{"id":"msg_1"}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}`,
+		`{"type":"content_block_start","index":1,"content_block":{"type":"text"}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"First sentence. Sec"}}`,
+	)
+	// Split anywhere: the events are read the same.
+	for i := 0; i < len(stream); i += 7 {
+		end := min(i+7, len(stream))
+		_, _ = w.Write([]byte(stream[i:end]))
+	}
+	r := h.Replies("mh-1")[0]
+	if r.MessageID != "msg_1" || len(r.Blocks) != 1 || r.Blocks[0].Ordinal != 1 {
+		t.Fatalf("reply = %+v", r)
+	}
+	if r.Blocks[0].Text != "" {
+		t.Fatalf("text shown before it is %s old: %q", HoldBack, r.Blocks[0].Text)
+	}
+	*now = now.Add(HoldBack)
+	if got := h.Replies("mh-1")[0].Blocks[0].Text; got != "First sentence." {
+		t.Fatalf("shown = %q", got)
+	}
+	_, _ = w.Write([]byte(sse(`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ond sentence. Third"}}`)))
+	// Esc: the reply is cut off right away; what came in the last
+	// HoldBack never shows.
+	_ = w.Close()
+	*now = now.Add(time.Hour / 120)
+	r = h.Replies("mh-1")[0]
+	if got := r.Blocks[0].Text; got != "First sentence." || !r.Ended || r.Complete {
+		t.Fatalf("after the cut shown = %q ended=%v complete=%v", got, r.Ended, r.Complete)
+	}
+	*now = now.Add(keep + time.Second)
+	if h.Replies("mh-1") != nil {
+		t.Fatal("an ended reply outlived keep")
+	}
+}
+
+func TestCompleteReplyShowsWhole(t *testing.T) {
+	h, _ := newTestHub(t, true)
+	w := h.OpenReply("mh-1", http.Header{}, []byte(mainRequest))
+	_, _ = w.Write([]byte(sse(
+		`{"type":"message_start","message":{"id":"msg_2"}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"| a |\n|---|\n| 1 |"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use"}}`,
+		`{"type":"content_block_start","index":2,"content_block":{"type":"text"}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Done"}}`,
+		`{"type":"message_stop"}`,
+	)))
+	_ = w.Close()
+	r := h.Replies("mh-1")[0]
+	if !r.Complete || len(r.Blocks) != 2 || r.Blocks[0].Text != "| a |\n|---|\n| 1 |" || r.Blocks[1].Ordinal != 2 || r.Blocks[1].Text != "Done" {
+		t.Fatalf("reply = %+v", r)
+	}
+}
+
+func TestFlagIsReadWithoutRestart(t *testing.T) {
+	h, now := newTestHub(t, false)
+	if h.Enabled() {
+		t.Fatal("on without the flag")
+	}
+	if err := os.WriteFile(h.flagPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(2 * time.Second)
+	if !h.Enabled() {
+		t.Fatal("flag not seen")
+	}
+	var nilHub *Hub
+	if nilHub.Enabled() || nilHub.OpenReply("mh-1", http.Header{}, []byte(mainRequest)) != nil || nilHub.Replies("mh-1") != nil {
+		t.Fatal("a nil hub did something")
+	}
+}

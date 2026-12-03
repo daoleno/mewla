@@ -86,6 +86,8 @@ export function subscribeConversation(
       started_at: target.startedAt,
       process_id: target.processId,
       conversation_scope_key: target.conversationScopeKey,
+      // Takes partial reply rows, stream_key and short-form bodies (Brain Chat's live text).
+      live_text: true,
       first_events: options.firstEvents,
       resume_generation: options.resume?.generation,
       resume_revision: options.resume?.revision,

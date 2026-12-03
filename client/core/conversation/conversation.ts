@@ -117,6 +117,14 @@ export interface CodexConversationEvent {
   status?: string;
   partial?: boolean;
   transient?: boolean;
+  /**
+   * The reply text block a message is, the same while it streams (a partial row) and once final: the row keeps one
+   * identity across the swap (Brain Chat's live text).
+   */
+  stream_key?: string;
+  /** A delta's short form of `body`: the body of the held event `body_from`, then `body_append` (`resolveShortBodies`). */
+  body_from?: string;
+  body_append?: string;
   files?: string[];
   file_changes?: CodexConversationFileChange[];
   explanation?: string;
@@ -358,6 +366,10 @@ function normalizeCodexConversationEvent(
         : undefined,
     status: typeof event.status === "string" ? event.status : undefined,
     partial: typeof event.partial === "boolean" ? event.partial : undefined,
+    stream_key: typeof event.stream_key === "string" && event.stream_key ? event.stream_key : undefined,
+    // Kept raw: it is the end of a body, and only the whole body is cleaned (resolveShortBodies).
+    body_from: typeof event.body_from === "string" && event.body_from ? event.body_from : undefined,
+    body_append: typeof event.body_append === "string" ? event.body_append : undefined,
     transient:
       typeof event.transient === "boolean" ? event.transient : undefined,
     files: Array.isArray(event.files)
@@ -433,7 +445,9 @@ function normalizeCodexConversationEvent(
     (normalized.kind === "user_message" ||
       normalized.kind === "assistant_message") &&
     !normalized.body &&
-    !normalized.attachments
+    !normalized.attachments &&
+    // A short-form body is made whole once the delta meets the events held (resolveShortBodies).
+    !normalized.body_from
   ) {
     return null;
   }
@@ -534,6 +548,31 @@ function normalizeWorkSessionState(
 
 const CODEX_GOAL_INTERNAL_CONTEXT_RE =
   /<codex_internal_context\b[^>]*\bsource\s*=\s*["']goal["'][^>]*>.*?<\/codex_internal_context\s*>|<codex_internal_context\b[^>]*\bsource\s*=\s*["']goal["'][^>]*\/\s*>/gis;
+
+/**
+ * A delta's upserts with their short-form bodies made whole against the events the chat held before it: a growing
+ * partial reply, or the final reply taking over its partial row, comes as the held body's id and the text after it.
+ * null when a body is built on an event the chat does not hold (it must ask for the snapshot again).
+ */
+export function resolveShortBodies(
+  held: readonly CodexConversationEvent[],
+  upserts: readonly CodexConversationEvent[],
+): CodexConversationEvent[] | null {
+  if (!upserts.some((event) => event.body_from)) return upserts as CodexConversationEvent[];
+  const byId = new Map(held.map((event) => [event.id, event]));
+  const out: CodexConversationEvent[] = [];
+  for (const event of upserts) {
+    if (!event.body_from) {
+      out.push(event);
+      continue;
+    }
+    const base = byId.get(event.body_from);
+    if (!base) return null;
+    const { body_from: _from, body_append: append, ...rest } = event;
+    out.push({ ...rest, body: sanitizeGoalInternalContext((base.body ?? "") + (append ?? "")) });
+  }
+  return out;
+}
 
 function sanitizeGoalInternalContext(value: unknown): string | undefined {
   if (typeof value !== "string") {

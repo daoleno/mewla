@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ProviderActivity } from "./conversation";
 import { mergePendingUserMessagesIntoTimeline } from "../timeline/model";
 import { projectTimeline } from "../timeline/projectTimeline";
+import { deltaPayload } from "./subscription";
 
 import {
   interfaceChatThreadReducer,
@@ -1501,5 +1502,51 @@ describe("Brain echo claim across mixed seq spaces", () => {
     );
     expect(current.pendingUserMessages).toEqual([]);
     expect(visibleUsers(current).map((item) => item.id)).toEqual(["h1", receiptId]);
+  });
+});
+
+describe("Brain Chat live text", () => {
+  // A reply streams as a partial row, grows by short-form deltas and is taken over by its final row: the client
+  // ends holding exactly the final body, and the timeline keeps one row id throughout (no remount at the swap).
+  test("partial row grows and swaps to its final in place", () => {
+    let current = streamingState(activity("running"));
+    let revision = 7;
+    const step = (upserts: Record<string, unknown>[], deletes: string[] = []) => {
+      // Through the frame parser the socket uses (a short-form upsert has no body until it is resolved).
+      current = interfaceChatThreadReducer(current, {
+        type: "delta",
+        generation: 1,
+        delta: deltaPayload({ type: "codex_conversation_delta", request_id: "stream-a", conversation_id: "thread-a", base_revision: revision, revision: revision + 1, upserts, deletes }),
+      });
+      revision += 1;
+      expect(current.awaitingSnapshot).toBe(false);
+      return projectTimeline(current.conversation?.events ?? [], null).items.filter((item) => item.type === "message");
+    };
+    const live = { id: "live:msg_1:1", seq: 0, timestamp: "2026-12-03T12:00:01.000Z", kind: "assistant_message", role: "assistant", partial: true, stream_key: "msg_1:1" };
+    const first = step([{ ...live, body: "The bicycle began in 1817." }]);
+    expect(first.map((item) => [item.id, item.body, item.streaming])).toEqual([["reply:msg_1:1", "The bicycle began in 1817.", true]]);
+    const grown = step([{ ...live, timestamp: "2026-12-03T12:00:02.000Z", body_from: "live:msg_1:1", body_append: " It had no pedals." }]);
+    expect(grown.map((item) => [item.id, item.body])).toEqual([["reply:msg_1:1", "The bicycle began in 1817. It had no pedals."]]);
+    const final = step(
+      [{ id: "s:rec:assistant", seq: 400, timestamp: "2026-12-03T12:00:03.000Z", kind: "assistant_message", role: "assistant", stream_key: "msg_1:1", body_from: "live:msg_1:1", body_append: "\n\nDrais called it a **running machine**." }],
+      ["live:msg_1:1"],
+    );
+    expect(final.map((item) => [item.id, item.body, Boolean(item.streaming)])).toEqual([
+      ["reply:msg_1:1", "The bicycle began in 1817. It had no pedals.\n\nDrais called it a **running machine**.", false],
+    ]);
+    expect(current.conversation?.events.map((event) => [event.id, event.body_from, event.body_append])).toEqual([["s:rec:assistant", undefined, undefined]]);
+  });
+
+  test("a short-form body on an event the chat does not hold asks for the snapshot", () => {
+    const next = interfaceChatThreadReducer(streamingState(), {
+      type: "delta",
+      generation: 1,
+      delta: {
+        request_id: "stream-a", conversation_id: "thread-a", base_revision: 7, revision: 8,
+        upserts: [{ id: "live:m:1", seq: 0, kind: "assistant_message", body_from: "live:gone:1", body_append: "x", partial: true }],
+        deletes: [],
+      },
+    });
+    expect(next.awaitingSnapshot).toBe(true);
   });
 });

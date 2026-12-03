@@ -47,6 +47,8 @@ type Router struct {
 	// ws tracks hijacked Responses WebSocket connections so shutdown tears
 	// them down deterministically.
 	ws *wsConnRegistry
+	// replyTap sees the Anthropic Messages replies (Brain Chat's live text).
+	replyTap ReplyTap
 	// thinking remembers which Anthropic thinking signatures each upstream
 	// issued, so switched routes forward only thinking the new upstream can
 	// verify.
@@ -280,6 +282,22 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
 		return
+	}
+	if parsed.Endpoint == EndpointAnthropicMessages && r.replyTap != nil {
+		if out := r.replyTap.OpenReply(binding.SessionID, req.Header, body); out != nil {
+			// Under the usage recorder, which failover finds by its type.
+			var under http.ResponseWriter = w
+			if usage != nil {
+				under = usage.ResponseWriter
+			}
+			tee := newReplyTee(under, req.Context(), out)
+			if usage != nil {
+				usage.ResponseWriter = tee
+			} else {
+				w = tee
+			}
+			defer tee.watch()()
+		}
 	}
 	rewritten := body
 	agentModel := "" // as the agent asked, before any stand-in

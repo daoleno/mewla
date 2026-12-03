@@ -597,6 +597,8 @@ type claudeConversationBuilder struct {
 	// firstTimestamp and lastTimestamp bracket a sidechain's records.
 	firstTimestamp string
 	lastTimestamp  string
+	// textBlocks counts the text blocks seen per API message id.
+	textBlocks map[string]int
 	// evicted counts the oldest events compactEvents dropped from a builder
 	// that keeps consuming a growing transcript.
 	evicted int
@@ -677,6 +679,7 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 		} `json:"commandOutcome"`
 		Content json.RawMessage `json:"content"`
 		Message struct {
+			ID         string          `json:"id"`
 			Role       string          `json:"role"`
 			Content    json.RawMessage `json:"content"`
 			StopReason string          `json:"stop_reason"`
@@ -767,7 +770,7 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 				Message:    claudeAPIErrorText(envelope.Message.Content),
 			}
 		}
-		b.consumeAssistantContent(lineNumber, recordID, timestamp, envelope.ThinkingDisplay, envelope.Message.Content)
+		b.consumeAssistantContent(lineNumber, recordID, timestamp, envelope.ThinkingDisplay, envelope.Message.ID, envelope.Message.Content)
 		if apiError := b.apiError; apiError != nil {
 			b.apiError = nil
 			// The error record ends Claude's turn whatever its stop reason.
@@ -982,7 +985,7 @@ func claudeVisibleUserText(text string) bool {
 	return text != "" && !isTranscriptBoilerplate(text)
 }
 
-func (b *claudeConversationBuilder) consumeAssistantContent(lineNumber int, recordID, timestamp, thinkingDisplay string, raw json.RawMessage) {
+func (b *claudeConversationBuilder) consumeAssistantContent(lineNumber int, recordID, timestamp, thinkingDisplay, messageID string, raw json.RawMessage) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return
 	}
@@ -1007,12 +1010,38 @@ func (b *claudeConversationBuilder) consumeAssistantContent(lineNumber int, reco
 			b.addThinking(lineNumber, recordID, thinkingIndex, timestamp, item.Thinking, thinkingDisplay == claudeThinkingDisplayUpdates)
 		case "text":
 			textIndex++
+			before := len(b.events)
 			b.addMessage(lineNumber, recordID, textIndex, timestamp, "assistant", "", item.Text)
+			b.keyStreamedText(messageID, before)
 		case "tool_use":
 			toolIndex++
 			b.addToolUse(lineNumber, recordID, toolIndex, timestamp, item)
 		}
 	}
+}
+
+// keyStreamedText names the text block an assistant record just added by the
+// API message it came in and its place among that message's text blocks
+// (Claude writes one record per block, in order), the key Brain Chat's live
+// text gives the same block while it streams.
+func (b *claudeConversationBuilder) keyStreamedText(messageID string, before int) {
+	messageID = strings.TrimSpace(messageID)
+	if messageID == "" {
+		return
+	}
+	if b.textBlocks == nil {
+		b.textBlocks = map[string]int{}
+	}
+	b.textBlocks[messageID]++
+	if len(b.events) > before {
+		b.events[len(b.events)-1].StreamKey = ClaudeStreamKey(messageID, b.textBlocks[messageID])
+	}
+}
+
+// ClaudeStreamKey is the stream key of a reply's text block: the API message
+// id and the block's place among its text blocks, from 1.
+func ClaudeStreamKey(messageID string, ordinal int) string {
+	return fmt.Sprintf("%s:%d", strings.TrimSpace(messageID), ordinal)
 }
 
 type claudeContentBlock struct {

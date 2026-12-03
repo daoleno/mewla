@@ -2,6 +2,7 @@ import {
   conversationChoicesEqual,
   conversationSubagentsEqual,
   conversationToolsEqual,
+  resolveShortBodies,
   type CodexConversation,
 } from "./conversation";
 import {
@@ -680,13 +681,23 @@ function applyCodexConversationDelta(
     }
     return state;
   }
+  // A short-form body is the held body and what came after it; one built on
+  // an event the chat does not hold asks for the snapshot again.
+  const upserts = resolveShortBodies(baseConversation.events, delta.upserts);
+  if (!upserts) {
+    return {
+      ...state,
+      awaitingSnapshot: true,
+      resyncToken: state.resyncToken + 1,
+    };
+  }
   // Delta upserts are the only events that can differ from the previous
   // state; the base events are already filtered/cleaned. Cleaning just the
   // upserts keeps the per-delta cost proportional to the change instead of
   // the whole history.
   const filteredUpserts = filterCodexConversationEventsForChat(
     delta.source ?? baseConversation.source,
-    delta.upserts,
+    upserts,
   );
   // An upsert that cleans to droppable means the provider's authoritative
   // update is invisible in the Interface; leaving the stale base event in the

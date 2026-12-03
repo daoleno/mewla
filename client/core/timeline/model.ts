@@ -158,7 +158,8 @@ export function buildTimelineFromSortedEvents(
       }
       items.push({
         type: "message",
-        id: event.id || `${event.kind}:${event.seq}`,
+        // A reply text block is one row from its first streamed words to its final text (the same stream_key).
+        id: event.kind === "assistant_message" && event.stream_key ? `reply:${event.stream_key}` : event.id || `${event.kind}:${event.seq}`,
         role: event.kind === "user_message" ? "user" : "assistant",
         timestamp: event.timestamp,
         body,

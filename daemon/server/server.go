@@ -46,6 +46,7 @@ import (
 	"github.com/daoleno/mewla/daemon/diag"
 	"github.com/daoleno/mewla/daemon/enrollment"
 	"github.com/daoleno/mewla/daemon/ghosttyvt"
+	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/daoleno/mewla/daemon/outsideagents"
 	"github.com/daoleno/mewla/daemon/pairlink"
@@ -119,6 +120,12 @@ type notificationRecorder interface {
 
 // Server handles WebSocket connections from the Mewla mobile app.
 type Server struct {
+	// liveText holds the replies streaming to the Brain host (Brain Chat's
+	// live text); nil, or off, shows none.
+	liveText *livetext.Hub
+	// liveAdmitted keeps the replies once seen to be the Brain host's main
+	// thread, so a later transcript line never takes a showing reply back.
+	liveAdmitted sync.Map
 	// gitTouches keeps what each Session's recent calls said, for the worktree its Git review follows.
 	gitTouches gitTouchCache
 	// sessionActionsOverride stands in for reading a Session's transcript; a test seam.
@@ -538,6 +545,10 @@ type clientMessage struct {
 	// snapshot in two parts: the newest FirstEvents events, then the rest as
 	// the next revision's delta (codexConversationFirstPage).
 	FirstEvents int `json:"first_events,omitempty"`
+	// LiveText, on codex_conversation_subscribe, says the client takes Brain
+	// Chat's live text: partial reply rows, stream_key and the body_from /
+	// body_append short form of a delta's bodies.
+	LiveText bool `json:"live_text,omitempty"`
 	// ResumeGeneration and ResumeRevision, on codex_conversation_subscribe,
 	// are the generation of the subscription this device had on its last
 	// socket and the revision it holds: the daemon goes on from there when it
@@ -2234,6 +2245,9 @@ const (
 	brainTickBrain brainTick = "brain"
 	// brainTickProvider: the provider conversation had moved.
 	brainTickProvider brainTick = "provider"
+	// brainTickLive: only Brain Chat's live rows had moved; the last
+	// projection took them.
+	brainTickLive brainTick = "live"
 )
 
 func (s *Server) observeBrainTick(tick brainTick) {
@@ -2266,6 +2280,12 @@ type codexConversationSubscriptionSnapshot struct {
 	// answered requests) this snapshot was projected with.
 	overlayVersion uint64
 	attached       bool
+	// liveBase is the projection before Brain Chat's live rows went on,
+	// liveProvider the host conversation they were checked against, and
+	// liveSig the rows themselves (liveRowsSignature).
+	liveBase     work.CodexConversation
+	liveProvider []work.CodexConversationEvent
+	liveSig      string
 }
 
 func (s *Server) runCodexConversationSubscription(
@@ -2419,7 +2439,12 @@ func (s *Server) publishCodexConversationSubscription(
 		brainKey            brainProjectionKey
 		providerFingerprint string
 		reusedProvider      bool
+		// liveBase is set when only Brain Chat's live rows moved: the last
+		// projection, without its live rows, is the answer to put them on.
+		liveBase     *work.CodexConversation
+		liveProvider []work.CodexConversationEvent
 	)
+	live := brainScoped && raw.LiveText && s.liveText != nil
 	if brainScoped {
 		// The keys are read before anything is projected: a write that lands
 		// while the projection runs is then newer than its key and the next tick
@@ -2428,17 +2453,21 @@ func (s *Server) publishCodexConversationSubscription(
 		brainKey = s.brainProjectionKey(raw.ConversationScopeKey)
 		if last := *previous; last != nil && providerKey.stamp != 0 && last.providerKey == providerKey {
 			if last.brainKey == brainKey {
-				s.observeBrainTick(brainTickIdle)
-				return
+				if !s.liveRowsMoved(live, last) {
+					s.observeBrainTick(brainTickIdle)
+					return
+				}
+				liveBase, liveProvider = &last.liveBase, last.liveProvider
+			} else {
+				// Only the Brain side moved: the provider conversation is the one
+				// the last projection sanitized.
+				conversation = last.providerConversation
+				providerFingerprint = last.providerFingerprint
+				reusedProvider = true
 			}
-			// Only the Brain side moved: the provider conversation is the one
-			// the last projection sanitized.
-			conversation = last.providerConversation
-			providerFingerprint = last.providerFingerprint
-			reusedProvider = true
 		}
 	}
-	if !reusedProvider {
+	if liveBase == nil && !reusedProvider {
 		conversation = projectProviderConversation(conversation, brainScoped)
 		conversation = conversationForProviderAttachment(conversation, resolved.fromWatcher)
 		// A Brain-scoped provider conversation with no parse stamp can only be
@@ -2451,24 +2480,44 @@ func (s *Server) publishCodexConversationSubscription(
 			last.providerFingerprint == providerFingerprint &&
 			last.brainKey == brainKey && last.attached == resolved.fromWatcher {
 			last.providerKey = providerKey
-			s.observeBrainTick(brainTickSame)
-			return
+			if !s.liveRowsMoved(live, last) {
+				s.observeBrainTick(brainTickSame)
+				return
+			}
+			liveBase, liveProvider = &last.liveBase, last.liveProvider
 		}
 	}
-	providerConversation := conversation
-	if !brainScoped {
-		// Answered requests join the Session's thread after its projection;
-		// Brain's thread takes its own in brainScopedConversation.
-		conversation = s.withAnsweredRequests(resolved.targetID, conversation)
-		conversation = s.withStoppedCommands(resolved.targetID, conversation)
-	}
-	if brainScoped {
-		conversation = s.brainScopedConversation(raw.ConversationScopeKey, conversation, now)
-		if reusedProvider {
-			s.observeBrainTick(brainTickBrain)
-		} else {
-			s.observeBrainTick(brainTickProvider)
+	var providerConversation work.CodexConversation
+	if liveBase != nil {
+		conversation = *liveBase
+		providerConversation = (*previous).providerConversation
+		s.observeBrainTick(brainTickLive)
+	} else {
+		providerConversation = conversation
+		if !brainScoped {
+			// Answered requests join the Session's thread after its projection;
+			// Brain's thread takes its own in brainScopedConversation.
+			conversation = s.withAnsweredRequests(resolved.targetID, conversation)
+			conversation = s.withStoppedCommands(resolved.targetID, conversation)
 		}
+		if brainScoped {
+			conversation, liveProvider = s.brainScopedConversationWithHost(raw.ConversationScopeKey, conversation, now)
+			if reusedProvider {
+				s.observeBrainTick(brainTickBrain)
+			} else {
+				s.observeBrainTick(brainTickProvider)
+			}
+		}
+	}
+	// Brain Chat's live text goes on the projection last, and only for a
+	// subscriber that takes it: nothing above (the durable timeline, the
+	// materialized rows) ever sees a live row.
+	liveBaseConversation := conversation
+	liveSig := ""
+	if live {
+		rows := s.brainLiveRows(liveProvider)
+		liveSig = liveRowsSignature(rows)
+		conversation.Events = withLiveRows(conversation.Events, rows)
 	}
 	if took := time.Since(projectionStart); took >= slowSessionInputLog {
 		// The other half of a slow first snapshot: the load above is logged
@@ -2527,6 +2576,7 @@ func (s *Server) publishCodexConversationSubscription(
 			last.providerKey, last.brainKey = providerKey, brainKey
 			last.providerFingerprint, last.providerConversation = providerFingerprint, providerConversation
 			last.attached = resolved.fromWatcher
+			last.liveBase, last.liveProvider, last.liveSig = liveBaseConversation, liveProvider, liveSig
 		}
 		return
 	}
@@ -2543,6 +2593,9 @@ func (s *Server) publishCodexConversationSubscription(
 		readerVersion:        readerVersion,
 		overlayVersion:       rewoundVersion,
 		attached:             resolved.fromWatcher,
+		liveBase:             liveBaseConversation,
+		liveProvider:         liveProvider,
+		liveSig:              liveSig,
 	}
 	if (*previous) != nil {
 		next.revision = (*previous).revision + 1
@@ -2604,6 +2657,9 @@ func (s *Server) publishCodexConversationSubscription(
 			(*previous).eventsByID,
 			conversation.Events,
 		)
+	}
+	if raw.LiveText {
+		upserts = shortBodies((*previous).eventsByID, upserts, deletes)
 	}
 	if !s.isCurrentCodexSubscription(conn, subscriptionID, generation) {
 		return
@@ -2831,32 +2887,40 @@ func projectProviderConversation(conversation work.CodexConversation, brainScope
 }
 
 func (s *Server) brainScopedConversation(scopeKey string, conversation work.CodexConversation, now time.Time) work.CodexConversation {
+	merged, _ := s.brainScopedConversationWithHost(scopeKey, conversation, now)
+	return merged
+}
+
+// brainScopedConversationWithHost is brainScopedConversation that also returns
+// the current host's own conversation events it laid over the timeline (none
+// for another thread): what Brain Chat's live text is checked against.
+func (s *Server) brainScopedConversationWithHost(scopeKey string, conversation work.CodexConversation, now time.Time) (work.CodexConversation, []work.CodexConversationEvent) {
 	const prefix = "brain-thread:"
 	if s.brain == nil || !strings.HasPrefix(strings.TrimSpace(scopeKey), prefix) {
-		return conversation
+		return conversation, nil
 	}
 	threadID := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(scopeKey), prefix))
 	if threadID == "" {
-		return conversation
+		return conversation, nil
 	}
 	known, err := s.brain.HasChatThread(threadID)
 	if err != nil {
 		conversation.Available = false
 		conversation.Reason = "brain_threads_unavailable"
-		return conversation
+		return conversation, nil
 	}
 	if !known {
 		conversation.Available = false
 		conversation.Reason = "brain_thread_unknown"
 		conversation.Events = []work.CodexConversationEvent{}
 		conversation.Activity = nil
-		return conversation
+		return conversation, nil
 	}
 	currentThreadID, currentThreadErr := s.brain.ChatThreadID()
 	if currentThreadErr != nil {
 		conversation.Available = false
 		conversation.Reason = "brain_threads_unavailable"
-		return conversation
+		return conversation, nil
 	}
 	isCurrentThread := currentThreadErr == nil && strings.TrimSpace(currentThreadID) != "" &&
 		threadID == strings.TrimSpace(currentThreadID)
@@ -2881,7 +2945,7 @@ func (s *Server) brainScopedConversation(scopeKey string, conversation work.Code
 	if timelineErr != nil {
 		conversation.Available = false
 		conversation.Reason = "brain_timeline_unavailable"
-		return conversation
+		return conversation, nil
 	}
 	eventsByID := make(map[string]int, len(timelineItems)+len(providerEvents)+8)
 	uniqueEvents := make([]work.CodexConversationEvent, 0, len(timelineItems)+len(providerEvents)+8)
@@ -2938,7 +3002,7 @@ func (s *Server) brainScopedConversation(scopeKey string, conversation work.Code
 	if lifecycleErr := s.brain.AnnotateWorkResultEvents(uniqueEvents); lifecycleErr != nil {
 		conversation.Available = false
 		conversation.Reason = "brain_work_lifecycle_unavailable"
-		return conversation
+		return conversation, nil
 	}
 
 	sort.SliceStable(uniqueEvents, func(left, right int) bool {
@@ -2951,7 +3015,7 @@ func (s *Server) brainScopedConversation(scopeKey string, conversation work.Code
 	conversation.Source = "brain_chat"
 	conversation.SessionID = prefix + threadID
 	conversation.Updated = &now
-	return conversation
+	return conversation, providerEvents
 }
 
 // timelineItemsToConversationEventsForServer adapts brain timeline rows without
@@ -3218,6 +3282,9 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 	writeFingerprintString(w, event.GrantPermission)
 	writeFingerprintBool(w, event.Partial)
 	writeFingerprintBool(w, event.Transient)
+	writeFingerprintString(w, event.StreamKey)
+	writeFingerprintString(w, event.BodyFrom)
+	writeFingerprintString(w, event.BodyAppend)
 	writeFingerprintStrings(w, event.Files)
 	writeFingerprintFileChanges(w, event.FileChanges)
 	writeFingerprintString(w, event.Explanation)
