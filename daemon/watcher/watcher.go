@@ -939,7 +939,10 @@ func (w *Watcher) resolveTargetProcessIdentity(target string) (targetProcessIden
 	if err != nil {
 		return targetProcessIdentity{}, err
 	}
-	processes, err := snapshotProcessesNearErr(w.screens.paneRoots(), panePID)
+	// Only this pane's tree is read afresh: the other panes' trees are the
+	// poll loop's to refresh, and rereading them made every Worker CLI call
+	// from inside a Session cost a walk of every Session's processes.
+	processes, err := snapshotProcessesNearErr(nil, panePID)
 	if err != nil {
 		return targetProcessIdentity{}, err
 	}
