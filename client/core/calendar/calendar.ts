@@ -29,6 +29,9 @@ const TIMEOUT_MS = 15_000;
 /** Alert actions taken from the host that wait for their computer: shared, so a switch does not lose them. */
 const waitingActions: NativeAlertAction[] = [];
 
+/** The computer whose alerts each alert host (the phone) was armed with last; none before it armed any. */
+const armedFor = new WeakMap<AlertHost, string>();
+
 /**
  * The current computer's Calendar: its items as the daemon last sent them, the actions on
  * them, and the phone's alerts armed from them. One per computer: a switch closes it, and
@@ -57,6 +60,13 @@ export class CalendarModel {
     private readonly now: () => number = Date.now,
   ) {
     this.took = alertHost === null;
+    const armed = alertHost ? armedFor.get(alertHost) : undefined;
+    if (alertHost && armed !== undefined && armed !== serverId) {
+      // Another computer is current: its alerts go now, not when this one's list comes (it may be offline for
+      // days). A start on the same computer keeps what it armed, so alerts fire with the computer away.
+      armedFor.set(alertHost, serverId);
+      void alertHost.schedule([]).catch(() => {});
+    }
     this.stops.push(
       // Each connection starts with the computer's calendar_items_snapshot (asking again only sent it twice);
       // what was done on alerts while the app was closed still goes to the computer.
@@ -211,8 +221,12 @@ export class CalendarModel {
           const minutes = remainingSnoozeMinutes(action, this.now());
           if (minutes >= 1) await this.snooze(action.itemId, minutes);
         }
-      } catch {
-        // Gone, or already answered on another phone.
+      } catch (error) {
+        // The computer said no (gone, or already answered on another phone): that answer is final. No answer at
+        // all (a switch closed this computer, the link dropped, the request timed out) keeps it waiting for its
+        // computer: a Done or Snooze is never lost to a switch (SERVER-ONE). Answered twice it is the same answer.
+        const message = error instanceof Error ? error.message : "";
+        if (this.closed || this.transport.state !== "connected" || /timed out|not connected/i.test(message)) waitingActions.push(action);
       } finally {
         this.answering.delete(action.itemId);
         this.changed();
@@ -231,8 +245,9 @@ export class CalendarModel {
     if (!this.alertHost || this.armTimer) return;
     this.armTimer = setTimeout(() => {
       this.armTimer = null;
-      if (this.closed) return;
-      void this.alertHost?.schedule(alertPlan(this.serverId, this.items, this.now())).catch(() => {});
+      if (this.closed || !this.alertHost) return;
+      armedFor.set(this.alertHost, this.serverId);
+      void this.alertHost.schedule(alertPlan(this.serverId, this.items, this.now())).catch(() => {});
     }, 0);
   }
 }
