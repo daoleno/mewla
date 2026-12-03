@@ -66,7 +66,9 @@ func runFriends(args []string, stdin io.Reader, stdout, stderr io.Writer) error 
 func friendsFlags(name string, stderr io.Writer) (*flag.FlagSet, *string) {
 	fs := flag.NewFlagSet("mewla friends "+name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	stateDir := fs.String("state-dir", "", "state directory (default ~/.mewla)")
+	// A Session Mewla started carries its daemon's state directory, so Brain's
+	// commands reach the Friends of the Mewla it runs under, not ~/.mewla.
+	stateDir := fs.String("state-dir", strings.TrimSpace(os.Getenv("MEWLA_STATE_DIR")), "state directory (default $MEWLA_STATE_DIR, else ~/.mewla)")
 	return fs, stateDir
 }
 

@@ -88,3 +88,37 @@ func TestFriendsUsageOffersNoSocialAbilities(t *testing.T) {
 		}
 	}
 }
+
+func TestFriendsCommandsFollowTheSessionsStateDirAndTunePrompt(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MEWLA_STATE_DIR", dir)
+	t.Setenv("HOME", t.TempDir())
+	if err := friends.NewStore(dir).SaveState(friends.State{Handle: "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(stdin string, args ...string) string {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if err := runFriends(args, strings.NewReader(stdin), &stdout, &stderr); err != nil {
+			t.Fatalf("%v: %v %s", args, err, stderr.String())
+		}
+		return stdout.String()
+	}
+	if out := run("", "status", "-json"); !strings.Contains(out, `"linked":true`) {
+		t.Fatalf("status under MEWLA_STATE_DIR = %s", out)
+	}
+	if out := run("", "prompt", "show"); out != friends.DefaultPrompt {
+		t.Fatal("show is not the default")
+	}
+	run("Write in Chinese.\n", "prompt", "set", "-file", "-")
+	if text, custom, _ := friends.NewStore(dir).Prompt(); !custom || text != "Write in Chinese.\n" {
+		t.Fatalf("prompt = %q %v", text, custom)
+	}
+	run("", "prompt", "reset")
+	if _, custom, _ := friends.NewStore(dir).Prompt(); custom {
+		t.Fatal("reset kept the custom prompt")
+	}
+	if out := run("", "log"); !strings.Contains(out, "Nothing yet") {
+		t.Fatalf("log = %s", out)
+	}
+}
