@@ -220,7 +220,7 @@ func validateWorkReview(database presentationDatabase, item Work) error {
 	if review.RequiredAt.IsZero() || strings.TrimSpace(review.EventID) == "" {
 		return fmt.Errorf("review requires required_at and event_id")
 	}
-	fact, found := workEventByID(database.BrainWorkEvents, review.EventID)
+	fact, found := database.eventByID(review.EventID)
 	if !found || fact.WorkID != item.ID {
 		return fmt.Errorf("review event_id %q does not name a fact of Work %s", review.EventID, item.ID)
 	}

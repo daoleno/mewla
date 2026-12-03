@@ -614,6 +614,11 @@ func validatePresentationDatabase(database presentationDatabase) error {
 }
 
 func validatePresentationDatabaseWithSourceThread(database presentationDatabase, requireSourceThread bool) error {
+	// Every write validates the whole image: this copy gets indexes of its
+	// own rows, so per-Work lookups below are not scans of every event and
+	// Turn (about half of a write's cost on a long-lived Brain).
+	database.indexForSync()
+	database.currentTurns = currentTurnsOf(database.BrainTurns)
 	if err := validateBrainInputAdmissions(database.BrainInputAdmissions); err != nil {
 		return err
 	}

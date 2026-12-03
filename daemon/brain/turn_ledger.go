@@ -921,6 +921,20 @@ func turnRecordKey(sessionID, turnID string) string {
 	return sessionID + "\x00" + turnID
 }
 
+// currentTurnsOf is each Session's current Turn, as currentTurnForSession
+// picks it.
+func currentTurnsOf(turns []TurnRecord) map[string]TurnRecord {
+	current := make(map[string]TurnRecord)
+	for _, turn := range turns {
+		best, found := current[turn.SessionID]
+		if !found || turn.AcceptedAt.After(best.AcceptedAt) ||
+			(turn.AcceptedAt.Equal(best.AcceptedAt) && turn.TurnID > best.TurnID) {
+			current[turn.SessionID] = turn
+		}
+	}
+	return current
+}
+
 func currentTurnForSession(database presentationDatabase, sessionID string) (TurnRecord, bool) {
 	if database.currentTurns != nil {
 		turn, ok := database.currentTurns[sessionID]

@@ -905,12 +905,13 @@ func fsmProjectionChanged(before, after Work) bool {
 		!workWakeEqual(before.Wake, after.Wake) || (before.Kept == nil) != (after.Kept == nil)
 }
 
-// presentationSyncIndex finds Works and events by identity while
-// rebuildFSMProjections projects every Work of a long-lived Brain: the
-// projector otherwise scans every event once per Work (twice per restart),
-// which held a daemon start for seconds. It belongs to the one image the
-// rebuild owns; copies and commits drop it, and any change in the number of
-// rows it did not record (an append elsewhere) rebuilds it before use.
+// presentationSyncIndex finds Works, events and Turns by identity in one
+// image that is projected or validated as a whole (rebuildFSMProjections, and
+// every write's validation): the per-Work lookups otherwise scan every event
+// or Turn once per Work. Each map is built on its first lookup. It belongs to
+// the one image copy that set it; copies and commits drop it, and any change
+// in the number of rows it did not record (an append elsewhere) drops its maps
+// before the next lookup.
 type presentationSyncIndex struct {
 	works, events, turns int
 	workAt               map[string]int
@@ -920,35 +921,11 @@ type presentationSyncIndex struct {
 }
 
 func (d *presentationDatabase) indexForSync() {
-	idx := &presentationSyncIndex{
-		works: len(d.BrainWork), events: len(d.BrainWorkEvents), turns: len(d.BrainTurns),
-		workAt:   make(map[string]int, len(d.BrainWork)),
-		eventAt:  make(map[string]int, len(d.BrainWorkEvents)),
-		eventsOf: make(map[string][]int, len(d.BrainWork)),
-		turnAt:   make(map[string]int, len(d.BrainTurns)),
-	}
-	for index := range d.BrainTurns {
-		key := turnRecordKey(d.BrainTurns[index].SessionID, d.BrainTurns[index].TurnID)
-		if _, ok := idx.turnAt[key]; !ok {
-			idx.turnAt[key] = index
-		}
-	}
-	for index := range d.BrainWork {
-		if _, ok := idx.workAt[d.BrainWork[index].ID]; !ok {
-			idx.workAt[d.BrainWork[index].ID] = index
-		}
-	}
-	for index := range d.BrainWorkEvents {
-		event := &d.BrainWorkEvents[index]
-		if _, ok := idx.eventAt[event.ID]; !ok {
-			idx.eventAt[event.ID] = index
-		}
-		idx.eventsOf[event.WorkID] = append(idx.eventsOf[event.WorkID], index)
-	}
-	d.syncIndex = idx
+	d.syncIndex = &presentationSyncIndex{works: len(d.BrainWork), events: len(d.BrainWorkEvents), turns: len(d.BrainTurns)}
 }
 
-// freshSyncIndex is the index when there is one and it still covers every row.
+// freshSyncIndex is the index when there is one, emptied of maps that may no
+// longer cover every row.
 func (d *presentationDatabase) freshSyncIndex() *presentationSyncIndex {
 	if d.syncIndex == nil {
 		return nil
@@ -961,87 +938,139 @@ func (d *presentationDatabase) freshSyncIndex() *presentationSyncIndex {
 }
 
 func (d *presentationDatabase) workIndexOf(workID string) int {
-	if idx := d.freshSyncIndex(); idx != nil {
-		if index, ok := idx.workAt[workID]; ok {
-			return index
-		}
-		return -1
+	idx := d.freshSyncIndex()
+	if idx == nil {
+		return workIndex(d.BrainWork, workID)
 	}
-	return workIndex(d.BrainWork, workID)
-}
-
-func (d *presentationDatabase) eventIndexOf(eventID string) int {
-	if idx := d.freshSyncIndex(); idx != nil {
-		if index, ok := idx.eventAt[eventID]; ok {
-			return index
-		}
-		return -1
-	}
-	return workEventIndex(d.BrainWorkEvents, eventID)
-}
-
-// eventsOfWork lists the positions of workID's events in order.
-func (d *presentationDatabase) eventsOfWork(workID string) []int {
-	if idx := d.freshSyncIndex(); idx != nil {
-		return idx.eventsOf[workID]
-	}
-	var out []int
-	for index := range d.BrainWorkEvents {
-		if d.BrainWorkEvents[index].WorkID == workID {
-			out = append(out, index)
+	if idx.workAt == nil {
+		idx.workAt = make(map[string]int, len(d.BrainWork))
+		for index := range d.BrainWork {
+			if _, ok := idx.workAt[d.BrainWork[index].ID]; !ok {
+				idx.workAt[d.BrainWork[index].ID] = index
+			}
 		}
 	}
-	return out
-}
-
-// noteWorkAppended records the Work just appended to the indexed image.
-func (d *presentationDatabase) noteWorkAppended() {
-	if idx := d.syncIndex; idx != nil && idx.works == len(d.BrainWork)-1 {
-		index := len(d.BrainWork) - 1
-		if _, ok := idx.workAt[d.BrainWork[index].ID]; !ok {
-			idx.workAt[d.BrainWork[index].ID] = index
-		}
-		idx.works++
-	}
-}
-
-// noteEventAppended records the event just appended to the indexed image.
-func (d *presentationDatabase) noteEventAppended() {
-	if idx := d.syncIndex; idx != nil && idx.events == len(d.BrainWorkEvents)-1 {
-		index := len(d.BrainWorkEvents) - 1
-		event := &d.BrainWorkEvents[index]
-		if _, ok := idx.eventAt[event.ID]; !ok {
-			idx.eventAt[event.ID] = index
-		}
-		idx.eventsOf[event.WorkID] = append(idx.eventsOf[event.WorkID], index)
-		idx.events++
-	}
-}
-
-// turnIndexOf finds one exact Turn of a Session, or -1.
-func (d *presentationDatabase) turnIndexOf(sessionID, turnID string) int {
-	if idx := d.freshSyncIndex(); idx != nil {
-		if index, ok := idx.turnAt[turnRecordKey(sessionID, turnID)]; ok {
-			return index
-		}
-		return -1
-	}
-	for index := range d.BrainTurns {
-		if d.BrainTurns[index].SessionID == sessionID && d.BrainTurns[index].TurnID == turnID {
-			return index
-		}
+	if index, ok := idx.workAt[workID]; ok {
+		return index
 	}
 	return -1
 }
 
+func (d *presentationDatabase) eventIndexOf(eventID string) int {
+	idx := d.freshSyncIndex()
+	if idx == nil {
+		return workEventIndex(d.BrainWorkEvents, eventID)
+	}
+	if idx.eventAt == nil {
+		idx.eventAt = make(map[string]int, len(d.BrainWorkEvents))
+		for index := range d.BrainWorkEvents {
+			if _, ok := idx.eventAt[d.BrainWorkEvents[index].ID]; !ok {
+				idx.eventAt[d.BrainWorkEvents[index].ID] = index
+			}
+		}
+	}
+	if index, ok := idx.eventAt[eventID]; ok {
+		return index
+	}
+	return -1
+}
+
+// eventsOfWork lists the positions of workID's events in order.
+func (d *presentationDatabase) eventsOfWork(workID string) []int {
+	idx := d.freshSyncIndex()
+	if idx == nil {
+		var out []int
+		for index := range d.BrainWorkEvents {
+			if d.BrainWorkEvents[index].WorkID == workID {
+				out = append(out, index)
+			}
+		}
+		return out
+	}
+	if idx.eventsOf == nil {
+		idx.eventsOf = make(map[string][]int, len(d.BrainWork))
+		for index := range d.BrainWorkEvents {
+			idx.eventsOf[d.BrainWorkEvents[index].WorkID] = append(idx.eventsOf[d.BrainWorkEvents[index].WorkID], index)
+		}
+	}
+	return idx.eventsOf[workID]
+}
+
+// turnIndexOf finds one exact Turn of a Session, or -1.
+func (d *presentationDatabase) turnIndexOf(sessionID, turnID string) int {
+	idx := d.freshSyncIndex()
+	if idx == nil {
+		for index := range d.BrainTurns {
+			if d.BrainTurns[index].SessionID == sessionID && d.BrainTurns[index].TurnID == turnID {
+				return index
+			}
+		}
+		return -1
+	}
+	if idx.turnAt == nil {
+		idx.turnAt = make(map[string]int, len(d.BrainTurns))
+		for index := range d.BrainTurns {
+			key := turnRecordKey(d.BrainTurns[index].SessionID, d.BrainTurns[index].TurnID)
+			if _, ok := idx.turnAt[key]; !ok {
+				idx.turnAt[key] = index
+			}
+		}
+	}
+	if index, ok := idx.turnAt[turnRecordKey(sessionID, turnID)]; ok {
+		return index
+	}
+	return -1
+}
+
+// noteWorkAppended records the Work just appended to the indexed image.
+func (d *presentationDatabase) noteWorkAppended() {
+	idx := d.syncIndex
+	if idx == nil || idx.works != len(d.BrainWork)-1 {
+		return
+	}
+	index := len(d.BrainWork) - 1
+	if _, ok := idx.workAt[d.BrainWork[index].ID]; idx.workAt != nil && !ok {
+		idx.workAt[d.BrainWork[index].ID] = index
+	}
+	idx.works++
+}
+
+// noteEventAppended records the event just appended to the indexed image.
+func (d *presentationDatabase) noteEventAppended() {
+	idx := d.syncIndex
+	if idx == nil || idx.events != len(d.BrainWorkEvents)-1 {
+		return
+	}
+	index := len(d.BrainWorkEvents) - 1
+	event := &d.BrainWorkEvents[index]
+	if _, ok := idx.eventAt[event.ID]; idx.eventAt != nil && !ok {
+		idx.eventAt[event.ID] = index
+	}
+	if idx.eventsOf != nil {
+		idx.eventsOf[event.WorkID] = append(idx.eventsOf[event.WorkID], index)
+	}
+	idx.events++
+}
+
 // noteTurnAppended records the Turn just appended to the indexed image.
 func (d *presentationDatabase) noteTurnAppended() {
-	if idx := d.syncIndex; idx != nil && idx.turns == len(d.BrainTurns)-1 {
-		index := len(d.BrainTurns) - 1
-		key := turnRecordKey(d.BrainTurns[index].SessionID, d.BrainTurns[index].TurnID)
-		if _, ok := idx.turnAt[key]; !ok {
-			idx.turnAt[key] = index
-		}
-		idx.turns++
+	idx := d.syncIndex
+	if idx == nil || idx.turns != len(d.BrainTurns)-1 {
+		return
 	}
+	index := len(d.BrainTurns) - 1
+	key := turnRecordKey(d.BrainTurns[index].SessionID, d.BrainTurns[index].TurnID)
+	if _, ok := idx.turnAt[key]; idx.turnAt != nil && !ok {
+		idx.turnAt[key] = index
+	}
+	idx.turns++
+}
+
+// eventByID is the first event with eventID, as workEventByID finds it.
+func (d *presentationDatabase) eventByID(eventID string) (WorkEvent, bool) {
+	index := d.eventIndexOf(eventID)
+	if index < 0 {
+		return WorkEvent{}, false
+	}
+	return d.BrainWorkEvents[index], true
 }
