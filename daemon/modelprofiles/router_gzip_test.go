@@ -16,139 +16,139 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// Defect regression: Codex >= 0.147 sends POST /v1/responses bodies with
-// Content-Encoding: gzip. The router must decompress at the boundary, rewrite
-// the model on plain JSON, and forward without the original encoding header.
-func TestRouterGzipResponsesBodyForwarded(t *testing.T) {
-	for _, encoding := range []string{"gzip", "x-gzip"} {
-		t.Run(encoding, func(t *testing.T) {
-			upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-				if got := r.Header.Get("Content-Encoding"); got != "" {
-					t.Errorf("upstream must not see Content-Encoding, got %q", got)
-				}
-				body, _ := io.ReadAll(r.Body)
-				var obj map[string]any
-				if err := json.Unmarshal(body, &obj); err != nil {
-					t.Fatalf("upstream body is not plain JSON: %v", err)
-				}
-				if obj["model"] != "gpt-5.6-sol" {
-					t.Errorf("model=%v", obj["model"])
-				}
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte(`{"ok":true}`))
-			})
-			defer upstream.Close()
-
-			table := NewRouteTable()
-			profile := routedCodex(upstream.URL, "gpt-5.6-sol", "gpt-5.6-sol")
-			state, err := table.BindLaunch("s1", profile, 1, verifiedAuth(profile))
-			if err != nil {
-				t.Fatal(err)
-			}
-			router := NewRouter(table)
-			srv := httptest.NewServer(router.Handler())
-			defer srv.Close()
-			base, err := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			var buf bytes.Buffer
-			zw := gzip.NewWriter(&buf)
-			if _, err := zw.Write([]byte(`{"model":"gpt-5.6-sol","input":"hi"}`)); err != nil {
-				t.Fatal(err)
-			}
-			if err := zw.Close(); err != nil {
-				t.Fatal(err)
-			}
-
-			req, err := http.NewRequest(http.MethodPost, base+"/responses", &buf)
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Content-Encoding", encoding)
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer resp.Body.Close()
-			raw, _ := io.ReadAll(resp.Body)
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("status=%d body=%s", resp.StatusCode, raw)
-			}
-		})
+// codedRouteBase starts a router with one routed Codex session in front of
+// upstream and returns the session's loopback base URL.
+func codedRouteBase(t *testing.T, upstream func(http.ResponseWriter, *http.Request), opts ...RouterOption) string {
+	t.Helper()
+	up := newFakeUpstream(t, upstream)
+	t.Cleanup(up.Close)
+	table := NewRouteTable()
+	profile := routedCodex(up.URL, "gpt-5.6-sol", "gpt-5.6-sol")
+	state, err := table.BindLaunch("s1", profile, 1, verifiedAuth(profile))
+	if err != nil {
+		t.Fatal(err)
 	}
+	srv := httptest.NewServer(NewRouter(table, opts...).Handler())
+	t.Cleanup(srv.Close)
+	base, err := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base
 }
 
-// The decompressed size is bounded independently of the compressed size: a
-// small gzip bomb past MaxRouteRequestBodyBytes must yield 413, not OOM.
-func TestRouterGzipBombDecompressedBounded(t *testing.T) {
-	upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-		t.Error("bomb must not reach upstream")
-	})
-	defer upstream.Close()
-	table := NewRouteTable()
-	profile := routedCodex(upstream.URL, "gpt-5", "up-m")
-	state, err := table.BindLaunch("s", profile, 1, verifiedAuth(profile))
+func postCoded(t *testing.T, base, encoding string, body []byte) (int, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, base+"/responses", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := NewRouter(table, WithRouterMaxBody(1024))
-	srv := httptest.NewServer(router.Handler())
-	defer srv.Close()
-	base, _ := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	if _, err := zw.Write([]byte(`{"model":"x","input":"` + strings.Repeat("a", 4096) + `"}`)); err != nil {
-		t.Fatal(err)
-	}
-	_ = zw.Close()
-
-	req, _ := http.NewRequest(http.MethodPost, base+"/responses", &buf)
-	req.Header.Set("Content-Encoding", "gzip")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("status=%d want 413", resp.StatusCode)
-	}
-}
-
-// A gzip Content-Encoding with non-gzip bytes is malformed, not a pass-through.
-func TestRouterGzipMalformedBodyRejected(t *testing.T) {
-	upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-		t.Error("malformed body must not reach upstream")
-	})
-	defer upstream.Close()
-	table := NewRouteTable()
-	profile := routedCodex(upstream.URL, "gpt-5", "up-m")
-	state, err := table.BindLaunch("s", profile, 1, verifiedAuth(profile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	router := NewRouter(table)
-	srv := httptest.NewServer(router.Handler())
-	defer srv.Close()
-	base, _ := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-
-	req, _ := http.NewRequest(http.MethodPost, base+"/responses", strings.NewReader(`{"model":"x"}`))
-	req.Header.Set("Content-Encoding", "gzip")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Encoding", encoding)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("status=%d body=%s", resp.StatusCode, raw)
+	return resp.StatusCode, raw
+}
+
+// plainJSONUpstream answers 200 after checking the router decoded the body at
+// the boundary: no Content-Encoding, plain JSON, the routed model.
+func plainJSONUpstream(t *testing.T) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Content-Encoding"); got != "" {
+			t.Errorf("upstream must not see Content-Encoding, got %q", got)
+		}
+		body, _ := io.ReadAll(r.Body)
+		var obj map[string]any
+		if err := json.Unmarshal(body, &obj); err != nil {
+			t.Fatalf("upstream body is not plain JSON: %v", err)
+		}
+		if obj["model"] != "gpt-5.6-sol" {
+			t.Errorf("model=%v", obj["model"])
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
 	}
-	if !strings.Contains(string(raw), "request_body_malformed") {
-		t.Fatalf("error code missing: %s", raw)
+}
+
+// Defect regressions: Codex >= 0.147 sends POST /v1/responses bodies with
+// Content-Encoding gzip, and later zstd. The router decodes gzip/x-gzip, zstd
+// (and its zst alias), deflate (zlib-wrapped and raw) and brotli at the
+// boundary, and stacked codings ("gzip, zstd" = gzip applied first) in reverse
+// order with the JSON rewrite after the final stage; the upstream sees plain
+// rewritten JSON with no Content-Encoding header.
+func TestRouterDecodedBodiesAreForwarded(t *testing.T) {
+	cases := []struct {
+		header  string
+		codings []string
+	}{
+		{"gzip", []string{"gzip"}},
+		{"x-gzip", []string{"x-gzip"}},
+		{"zstd", []string{"zstd"}},
+		{"zst", []string{"zst"}},
+		{"deflate", []string{"deflate"}},
+		{"deflate", []string{"deflate-raw"}},
+		{"br", []string{"br"}},
+		{"gzip, zstd", []string{"gzip", "zstd"}},
+		{"br, zstd", []string{"br", "zstd"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.header+"/"+strings.Join(tc.codings, "+"), func(t *testing.T) {
+			base := codedRouteBase(t, plainJSONUpstream(t))
+			status, raw := postCoded(t, base, tc.header, compressStackedForTest(t, tc.codings, `{"model":"gpt-5.6-sol","input":"hi"}`))
+			if status != http.StatusOK {
+				t.Fatalf("status=%d body=%s", status, raw)
+			}
+		})
+	}
+}
+
+// The decompressed size is bounded independently of the compressed size, for
+// every codec: a small bomb past the body limit yields 413, not OOM. Stacked
+// bombs are bounded at each stage, so the gzip stage of "gzip, zstd" trips it.
+func TestRouterCodecBombDecompressedBounded(t *testing.T) {
+	cases := []struct {
+		header  string
+		codings []string
+	}{
+		{"gzip", []string{"gzip"}},
+		{"zstd", []string{"zstd"}},
+		{"zst", []string{"zst"}},
+		{"deflate", []string{"deflate"}},
+		{"deflate", []string{"deflate-raw"}},
+		{"br", []string{"br"}},
+		{"gzip, zstd", []string{"gzip", "zstd"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.header+"/"+strings.Join(tc.codings, "+"), func(t *testing.T) {
+			base := codedRouteBase(t, func(http.ResponseWriter, *http.Request) { t.Error("bomb must not reach upstream") }, WithRouterMaxBody(1024))
+			payload := `{"model":"x","input":"` + strings.Repeat("a", 4096) + `"}`
+			if status, _ := postCoded(t, base, tc.header, compressStackedForTest(t, tc.codings, payload)); status != http.StatusRequestEntityTooLarge {
+				t.Fatalf("status=%d want 413", status)
+			}
+		})
+	}
+}
+
+// Fail closed: a body whose bytes do not match its Content-Encoding, or whose
+// coding the router cannot decode, is malformed, never a pass-through to JSON
+// rewriting or the upstream.
+func TestRouterRejectsBodiesItCannotDecode(t *testing.T) {
+	for _, encoding := range []string{"gzip", "zstd", "zst", "deflate", "br", "snappy", "compress", "gzip, snappy", "lz4"} {
+		t.Run(encoding, func(t *testing.T) {
+			base := codedRouteBase(t, func(http.ResponseWriter, *http.Request) { t.Error("an undecodable body must not reach upstream") })
+			status, raw := postCoded(t, base, encoding, []byte(`{"model":"x"}`))
+			if status != http.StatusBadRequest {
+				t.Fatalf("status=%d body=%s", status, raw)
+			}
+			if !strings.Contains(string(raw), "request_body_malformed") {
+				t.Fatalf("error code missing: %s", raw)
+			}
+		})
 	}
 }
 
@@ -156,21 +156,7 @@ func TestRouterGzipMalformedBodyRejected(t *testing.T) {
 // loopback listener (what Codex >= 0.147 does) reaches the upstream as plain
 // rewritten JSON and returns 200.
 func TestOwnerRouterServesGzipResponsesBody(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if got := r.Header.Get("Content-Encoding"); got != "" {
-			t.Errorf("upstream Content-Encoding=%q", got)
-		}
-		body, _ := io.ReadAll(r.Body)
-		var obj map[string]any
-		if err := json.Unmarshal(body, &obj); err != nil {
-			t.Fatalf("upstream body not plain JSON: %v", err)
-		}
-		if obj["model"] != "gpt-5.6-sol" {
-			t.Errorf("upstream model=%v", obj["model"])
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
+	upstream := httptest.NewServer(http.HandlerFunc(plainJSONUpstream(t)))
 	t.Cleanup(upstream.Close)
 
 	owner := startTestOwner(t, readyLookup("x"))
@@ -193,27 +179,8 @@ func TestOwnerRouterServesGzipResponsesBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	if _, err := zw.Write([]byte(`{"model":"gpt-5.6-sol","input":"hi"}`)); err != nil {
-		t.Fatal(err)
-	}
-	_ = zw.Close()
-	req, err := http.NewRequest(http.MethodPost, base+"/responses", &buf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Content-Encoding", "gzip")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status=%d body=%s", resp.StatusCode, raw)
+	if status, raw := postCoded(t, base, "gzip", compressBodyForTest(t, "gzip", `{"model":"gpt-5.6-sol","input":"hi"}`)); status != http.StatusOK {
+		t.Fatalf("status=%d body=%s", status, raw)
 	}
 }
 
@@ -291,292 +258,25 @@ func compressStackedForTest(t *testing.T, codings []string, payload string) []by
 	return data
 }
 
-// Real Codex 0.147 sends zstd-compressed /v1/responses bodies; the router must
-// decode zstd (and its zst alias), deflate (zlib-wrapped and raw), and brotli
-// exactly like gzip at the boundary: upstream sees plain rewritten JSON with
-// no Content-Encoding header.
-func TestRouterCodecResponsesBodyForwarded(t *testing.T) {
+// readBoundedBody itself must decode every supported codec (plus raw-DEFLATE
+// fallback and stacked codings) so non-router consumers share the fix.
+func TestReadBoundedBodyDecodesCodecs(t *testing.T) {
 	cases := []struct {
-		header  string
-		compact string
-	}{
-		{"zstd", "zstd"},
-		{"zst", "zst"},
-		{"deflate", "deflate"},
-		{"deflate", "deflate-raw"},
-		{"br", "br"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.header+"/"+tc.compact, func(t *testing.T) {
-			upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-				if got := r.Header.Get("Content-Encoding"); got != "" {
-					t.Errorf("upstream must not see Content-Encoding, got %q", got)
-				}
-				body, _ := io.ReadAll(r.Body)
-				var obj map[string]any
-				if err := json.Unmarshal(body, &obj); err != nil {
-					t.Fatalf("upstream body is not plain JSON: %v", err)
-				}
-				if obj["model"] != "gpt-5.6-sol" {
-					t.Errorf("model=%v", obj["model"])
-				}
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte(`{"ok":true}`))
-			})
-			defer upstream.Close()
-
-			table := NewRouteTable()
-			profile := routedCodex(upstream.URL, "gpt-5.6-sol", "gpt-5.6-sol")
-			state, err := table.BindLaunch("s1", profile, 1, verifiedAuth(profile))
-			if err != nil {
-				t.Fatal(err)
-			}
-			router := NewRouter(table)
-			srv := httptest.NewServer(router.Handler())
-			defer srv.Close()
-			base, err := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			req, err := http.NewRequest(
-				http.MethodPost,
-				base+"/responses",
-				bytes.NewReader(compressBodyForTest(t, tc.compact, `{"model":"gpt-5.6-sol","input":"hi"}`)),
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Content-Encoding", tc.header)
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer resp.Body.Close()
-			raw, _ := io.ReadAll(resp.Body)
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("status=%d body=%s", resp.StatusCode, raw)
-			}
-		})
-	}
-}
-
-// Stacked codings ("gzip, zstd" = apply gzip first, then zstd) must decode in
-// reverse order with the JSON rewrite applied only after the final stage.
-func TestRouterStackedCodingsResponsesBodyForwarded(t *testing.T) {
-	cases := []struct {
+		name    string
 		header  string
 		codings []string
 	}{
-		{"gzip, zstd", []string{"gzip", "zstd"}},
-		{"br, zstd", []string{"br", "zstd"}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.header, func(t *testing.T) {
-			upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-				if got := r.Header.Get("Content-Encoding"); got != "" {
-					t.Errorf("upstream must not see Content-Encoding, got %q", got)
-				}
-				body, _ := io.ReadAll(r.Body)
-				var obj map[string]any
-				if err := json.Unmarshal(body, &obj); err != nil {
-					t.Fatalf("upstream body is not plain JSON: %v", err)
-				}
-				if obj["model"] != "gpt-5.6-sol" {
-					t.Errorf("model=%v", obj["model"])
-				}
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte(`{"ok":true}`))
-			})
-			defer upstream.Close()
-
-			table := NewRouteTable()
-			profile := routedCodex(upstream.URL, "gpt-5.6-sol", "gpt-5.6-sol")
-			state, err := table.BindLaunch("s1", profile, 1, verifiedAuth(profile))
-			if err != nil {
-				t.Fatal(err)
-			}
-			router := NewRouter(table)
-			srv := httptest.NewServer(router.Handler())
-			defer srv.Close()
-			base, err := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			req, err := http.NewRequest(
-				http.MethodPost,
-				base+"/responses",
-				bytes.NewReader(compressStackedForTest(t, tc.codings, `{"model":"gpt-5.6-sol","input":"hi"}`)),
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Content-Encoding", tc.header)
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer resp.Body.Close()
-			raw, _ := io.ReadAll(resp.Body)
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("status=%d body=%s", resp.StatusCode, raw)
-			}
-		})
-	}
-}
-
-// Unsupported codings are rejected explicitly (fail closed): a compressed body
-// the router cannot decode must never reach JSON rewriting or the upstream.
-func TestRouterUnsupportedEncodingRejected(t *testing.T) {
-	for _, encoding := range []string{"snappy", "compress", "gzip, snappy", "lz4"} {
-		t.Run(encoding, func(t *testing.T) {
-			upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-				t.Error("unsupported encoding body must not reach upstream")
-			})
-			defer upstream.Close()
-			table := NewRouteTable()
-			profile := routedCodex(upstream.URL, "gpt-5", "up-m")
-			state, err := table.BindLaunch("s", profile, 1, verifiedAuth(profile))
-			if err != nil {
-				t.Fatal(err)
-			}
-			router := NewRouter(table)
-			srv := httptest.NewServer(router.Handler())
-			defer srv.Close()
-			base, _ := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-
-			req, _ := http.NewRequest(http.MethodPost, base+"/responses", strings.NewReader(`{"model":"x"}`))
-			req.Header.Set("Content-Encoding", encoding)
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer resp.Body.Close()
-			raw, _ := io.ReadAll(resp.Body)
-			if resp.StatusCode != http.StatusBadRequest {
-				t.Fatalf("status=%d body=%s", resp.StatusCode, raw)
-			}
-			if !strings.Contains(string(raw), "request_body_malformed") {
-				t.Fatalf("error code missing: %s", raw)
-			}
-		})
-	}
-}
-
-// The decompressed size bound applies to every codec: small zstd/zst/deflate/br
-// bombs past MaxRouteRequestBodyBytes must yield 413, not OOM. Stacked bombs
-// are bounded at each stage, so the gzip stage of "gzip, zstd" still trips 413.
-func TestRouterCodecBombDecompressedBounded(t *testing.T) {
-	cases := []struct {
-		name     string
-		encoding string
-		body     func(string) []byte
-	}{
-		{"zstd", "zstd", func(p string) []byte { return compressBodyForTest(t, "zstd", p) }},
-		{"zst", "zst", func(p string) []byte { return compressBodyForTest(t, "zst", p) }},
-		{"deflate", "deflate", func(p string) []byte { return compressBodyForTest(t, "deflate", p) }},
-		{"deflate-raw", "deflate", func(p string) []byte { return compressBodyForTest(t, "deflate-raw", p) }},
-		{"br", "br", func(p string) []byte { return compressBodyForTest(t, "br", p) }},
-		{"stacked gzip,zstd", "gzip, zstd", func(p string) []byte { return compressStackedForTest(t, []string{"gzip", "zstd"}, p) }},
+		{"gzip", "gzip", []string{"gzip"}},
+		{"zstd", "zstd", []string{"zstd"}},
+		{"zst alias", "zst", []string{"zst"}},
+		{"deflate zlib", "deflate", []string{"deflate"}},
+		{"deflate raw fallback", "deflate", []string{"deflate-raw"}},
+		{"br", "br", []string{"br"}},
+		{"stacked gzip,zstd", "gzip, zstd", []string{"gzip", "zstd"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-				t.Error("bomb must not reach upstream")
-			})
-			defer upstream.Close()
-			table := NewRouteTable()
-			profile := routedCodex(upstream.URL, "gpt-5", "up-m")
-			state, err := table.BindLaunch("s", profile, 1, verifiedAuth(profile))
-			if err != nil {
-				t.Fatal(err)
-			}
-			router := NewRouter(table, WithRouterMaxBody(1024))
-			srv := httptest.NewServer(router.Handler())
-			defer srv.Close()
-			base, _ := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-
-			payload := `{"model":"x","input":"` + strings.Repeat("a", 4096) + `"}`
-			req, _ := http.NewRequest(http.MethodPost, base+"/responses", bytes.NewReader(tc.body(payload)))
-			req.Header.Set("Content-Encoding", tc.encoding)
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode != http.StatusRequestEntityTooLarge {
-				t.Fatalf("status=%d want 413", resp.StatusCode)
-			}
-		})
-	}
-}
-
-// A zstd/zst/deflate/br Content-Encoding with non-matching bytes is malformed,
-// not a pass-through — same fail-closed contract as the gzip case.
-func TestRouterCodecMalformedBodyRejected(t *testing.T) {
-	for _, encoding := range []string{"zstd", "zst", "deflate", "br"} {
-		t.Run(encoding, func(t *testing.T) {
-			upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-				t.Error("malformed body must not reach upstream")
-			})
-			defer upstream.Close()
-			table := NewRouteTable()
-			profile := routedCodex(upstream.URL, "gpt-5", "up-m")
-			state, err := table.BindLaunch("s", profile, 1, verifiedAuth(profile))
-			if err != nil {
-				t.Fatal(err)
-			}
-			router := NewRouter(table)
-			srv := httptest.NewServer(router.Handler())
-			defer srv.Close()
-			base, _ := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-
-			req, _ := http.NewRequest(http.MethodPost, base+"/responses", strings.NewReader(`{"model":"x"}`))
-			req.Header.Set("Content-Encoding", encoding)
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer resp.Body.Close()
-			raw, _ := io.ReadAll(resp.Body)
-			if resp.StatusCode != http.StatusBadRequest {
-				t.Fatalf("status=%d body=%s", resp.StatusCode, raw)
-			}
-			if !strings.Contains(string(raw), "request_body_malformed") {
-				t.Fatalf("error code missing: %s", raw)
-			}
-		})
-	}
-}
-
-// readBoundedBody itself must decode every supported codec (plus raw-DEFLATE
-// fallback and stacked codings) so non-router consumers share the fix, and
-// must reject unsupported codings explicitly.
-func TestReadBoundedBodyDecodesCodecs(t *testing.T) {
-	cases := []struct {
-		name     string
-		header   string
-		body     func(string) []byte
-		wantBody string
-	}{
-		{"zstd", "zstd", func(p string) []byte { return compressBodyForTest(t, "zstd", p) }, `{"model":"m"}`},
-		{"zst alias", "zst", func(p string) []byte { return compressBodyForTest(t, "zst", p) }, `{"model":"m"}`},
-		{"deflate zlib", "deflate", func(p string) []byte { return compressBodyForTest(t, "deflate", p) }, `{"model":"m"}`},
-		{"deflate raw fallback", "deflate", func(p string) []byte { return compressBodyForTest(t, "deflate-raw", p) }, `{"model":"m"}`},
-		{"br", "br", func(p string) []byte { return compressBodyForTest(t, "br", p) }, `{"model":"m"}`},
-		{"stacked gzip,zstd", "gzip, zstd", func(p string) []byte { return compressStackedForTest(t, []string{"gzip", "zstd"}, p) }, `{"model":"m"}`},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(
-				http.MethodPost,
-				"/r/x/v1/responses",
-				bytes.NewReader(tc.body(tc.wantBody)),
-			)
+			req := httptest.NewRequest(http.MethodPost, "/r/x/v1/responses", bytes.NewReader(compressStackedForTest(t, tc.codings, `{"model":"m"}`)))
 			req.Header.Set("Content-Encoding", tc.header)
 			body, decoded, err := readBoundedBody(req, MaxRouteRequestBodyBytes)
 			if err != nil {
@@ -585,7 +285,7 @@ func TestReadBoundedBodyDecodesCodecs(t *testing.T) {
 			if !decoded {
 				t.Fatalf("%s body must be decoded", tc.header)
 			}
-			if string(body) != tc.wantBody {
+			if string(body) != `{"model":"m"}` {
 				t.Fatalf("body=%q", body)
 			}
 		})
@@ -628,26 +328,5 @@ func TestReadBoundedBodyRejectsUnsupportedEncoding(t *testing.T) {
 				t.Fatalf("error=%v", err)
 			}
 		})
-	}
-}
-
-// readBoundedBody itself must decode gzip so non-router consumers share the fix.
-func TestReadBoundedBodyDecodesGzip(t *testing.T) {
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	_, _ = zw.Write([]byte(`{"model":"m"}`))
-	_ = zw.Close()
-
-	req := httptest.NewRequest(http.MethodPost, "/r/x/v1/responses", &buf)
-	req.Header.Set("Content-Encoding", "gzip")
-	body, decoded, err := readBoundedBody(req, MaxRouteRequestBodyBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !decoded {
-		t.Fatal("gzip body must be decoded")
-	}
-	if string(body) != `{"model":"m"}` {
-		t.Fatalf("body=%q", body)
 	}
 }
