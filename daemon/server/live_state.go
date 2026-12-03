@@ -184,6 +184,9 @@ func (s *Server) liveInput(snapshot brain.Snapshot) live.Input {
 		if worker.LastProgressAt != nil {
 			session.ProgressAt = *worker.LastProgressAt
 		}
+		if worker.ExpectedNextCheckAt != nil {
+			session.CheckBy = *worker.ExpectedNextCheckAt
+		}
 		approvals := s.pendingApprovals(worker.ID)
 		if asksOwner(worker, len(approvals)) {
 			session.AskSince = worker.UpdatedAt
@@ -329,6 +332,9 @@ func (s *Server) handleLiveMessage(conn *websocket.Conn, msg []byte, raw clientM
 	hub := s.liveRuntime()
 	switch raw.Type {
 	case "register_push":
+		// Whether a phone registered at all, and for live state, is otherwise
+		// invisible: a phone that never does freezes its live surfaces (12-03).
+		log.Printf("push registered device=%s live_state=%t token=%t", s.deviceIDOf(conn), message.LiveState, message.PushToken != "")
 		if message.PushToken != "" {
 			if pusher, ok := s.pusher.(livePusher); ok {
 				pusher.SetLiveCapable(s.deviceIDOf(conn), message.LiveState)

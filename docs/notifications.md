@@ -117,8 +117,8 @@ What they show:
   answer once.
 - **Running**: up to three rows, each a Work as its card reads (the card's title
   and line) or a Session of yours. A finished Worker leaves. A row shows a time
-  only when its Worker has said nothing for 20 minutes ("No progress since
-  21:30").
+  only when its Worker has said nothing for 20 minutes and is past the quiet it
+  announced ("No progress since 21:30").
 - Nothing running and nothing waiting: the notification and the Live Activity
   go away.
 

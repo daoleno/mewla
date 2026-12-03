@@ -85,6 +85,9 @@ type Session struct {
 	StartedAt time.Time
 	// ProgressAt is the delegated Worker's last progress report; zero for none.
 	ProgressAt time.Time
+	// CheckBy is when the Worker said it would report next (its --lease);
+	// until then a quiet Worker is not stalled.
+	CheckBy time.Time
 	// Asks is NeedsAnswer or NeedsApprove when the Session waits for the
 	// person (server asksOwner: a delegated Worker's own report is Brain's).
 	Asks string
@@ -370,8 +373,8 @@ func workItem(work brain.CurrentWork, live []string, workers map[string]brain.Wo
 }
 
 // quietSince is a running delegated Worker's last report (else its start)
-// once StallAfter has passed since it, in unix ms; 0 while it moves, and for
-// the person's own Sessions, which report nothing.
+// once StallAfter has passed since it and its declared lease is over, in unix
+// ms; 0 while it moves, and for the person's own Sessions, which report nothing.
 func quietSince(session Session, now time.Time) int64 {
 	if !session.Delegated || !session.Running {
 		return 0
@@ -380,7 +383,7 @@ func quietSince(session Session, now time.Time) int64 {
 	if from.IsZero() {
 		from = session.StartedAt
 	}
-	if from.IsZero() || now.Sub(from) < StallAfter {
+	if from.IsZero() || now.Sub(from) < StallAfter || now.Before(session.CheckBy) {
 		return 0
 	}
 	return from.UnixMilli()

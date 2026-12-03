@@ -47,8 +47,9 @@ One projection, `live.State`, from the Brain snapshot:
   person, the Work's progress `ring` as the app draws it (`moving` or `back`
   rounded to 5 and at most 95, or `last`; never a number for the person to
   read), `started_at` (orders the rows, never shown) and, only on a running row
-  whose delegated Worker has reported nothing for 20 minutes (`live.StallAfter`),
-  `quiet_since`: its last report, else its start. A Work's row reads as its
+  whose delegated Worker has reported nothing for 20 minutes (`live.StallAfter`)
+  and is past the quiet it declared (its `--lease`), `quiet_since`: its last
+  report, else its start. A Work's row reads as its
   card: the judge's `shown` title and line, the Work's name and its Worker's
   words only until the judge has written them.
 - `running`, `queued` and `waiting` are the header's counts: a Work with several

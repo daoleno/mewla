@@ -311,3 +311,16 @@ func TestItemsBrainsQuestionBeforeASessionsRequest(t *testing.T) {
 		t.Fatalf("Brain's question first: %+v", state.Items)
 	}
 }
+
+// A Worker inside the quiet it declared (its --lease, waiting on CI) is not
+// stalled; past it, the 20-minute rule holds.
+func TestItemsAWorkerInsideItsLeaseIsNotStalled(t *testing.T) {
+	quiet := t0.Add(-StallAfter - 10*time.Minute)
+	in := Input{Sessions: []Session{{ID: "s", Title: "ci", Delegated: true, Running: true, StartedAt: t0.Add(-time.Hour), ProgressAt: quiet, CheckBy: t0.Add(5 * time.Minute)}}}
+	if got := ProjectInput(in, t0).Items[0].QuietSince; got != 0 {
+		t.Fatalf("inside its lease: quiet_since = %d", got)
+	}
+	if got := ProjectInput(in, t0.Add(6*time.Minute)).Items[0].QuietSince; got != quiet.UnixMilli() {
+		t.Fatalf("past its lease: quiet_since = %d", got)
+	}
+}
