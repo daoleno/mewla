@@ -514,7 +514,7 @@ export function ChatTimeline(props: {
     centred = true;
     if (opening.centre && opening.index === undefined) untracked(() => void centreRequest(false));
   });
-  // Find stepped to another hit in this view: the list goes there, a third down from its top.
+  // Find stepped to another hit in this view: the list goes there, the row's top at the list's.
   let seenTick = props.focus ? untracked(props.focus.tick) : 0;
   let focusPlaced = false;
   effect(() => {
@@ -527,7 +527,10 @@ export function ChatTimeline(props: {
     const go = () => untracked(() => {
       const index = focusIndex();
       trace("cmd", { by: "find", cmd: "scrollToIndex", index, first });
-      if (index !== undefined) list?.scrollToIndex({ index, viewPosition: 0.3, animated: !first });
+      // The row's top just under what floats over the list: a long reply shows from its start, where a third of the
+      // way down put the matched words above the screen (a real 11-20 reply, 12-03).
+      const under = (props.capsule?.top() ?? 0) + 12;
+      if (index !== undefined) list?.scrollToIndex({ index, viewPosition: 0, viewOffset: under, animated: !first });
     });
     // Opened: once its rows have laid out (they open at the row, at the top under the header).
     if (!first) return go();
