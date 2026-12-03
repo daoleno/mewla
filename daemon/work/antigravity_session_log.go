@@ -224,11 +224,3 @@ func filepathBase(path string) string {
 	}
 	return path
 }
-
-// antigravitySessionProvider is the provider label of a Session command.
-func antigravitySessionProvider(command string) string {
-	if IsAntigravitySessionCommand(command) {
-		return WorkerProviderAntigravity
-	}
-	return ""
-}

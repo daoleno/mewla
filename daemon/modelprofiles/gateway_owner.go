@@ -417,15 +417,6 @@ func (o *Owner) gatewayModelDisabled(connectionID, modelID string) bool {
 	return false
 }
 
-func routeProtocolFor(protocol string) string {
-	switch normalizeID(protocol) {
-	case ProtocolAnthropicMessages:
-		return GatewayProtocolAnthropic
-	default:
-		return GatewayProtocolResponses
-	}
-}
-
 func gatewayStateFilePath(stateDir string) string {
 	if strings.TrimSpace(stateDir) == "" {
 		return ""

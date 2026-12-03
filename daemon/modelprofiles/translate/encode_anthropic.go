@@ -263,5 +263,3 @@ func (a *anthropicEncoder) keepAlive() {
 		a.sse.event("ping", map[string]string{"type": "ping"})
 	}
 }
-
-func (a *anthropicEncoder) began() bool { return a.started }

@@ -316,5 +316,3 @@ func (r *responsesEncoder) keepAlive() {
 		r.sse.comment()
 	}
 }
-
-func (r *responsesEncoder) began() bool { return r.started }

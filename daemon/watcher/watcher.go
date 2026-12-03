@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/daoleno/mewla/daemon/agysession"
 	"log"
 	"net"
 	"os"
@@ -21,6 +20,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"github.com/daoleno/mewla/daemon/agysession"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/classifier"
@@ -4338,17 +4339,6 @@ func splitStringByMaxBytes(value string, maxBytes int) []string {
 		chunks = append(chunks, value[start:])
 	}
 	return chunks
-}
-
-func commandOutputSuffix(output []byte) string {
-	if len(output) == 0 {
-		return ""
-	}
-	text := strings.TrimSpace(string(output))
-	if text == "" {
-		return ""
-	}
-	return ": " + text
 }
 
 // SendAction executes a predefined action on an owned pane. The only

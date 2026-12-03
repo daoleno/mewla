@@ -138,16 +138,6 @@ func Handler() http.Handler {
 	})
 }
 
-// Label names a spawn by its subcommand, skipping any leading flags.
-func Label(program string, args []string) string {
-	for _, arg := range args {
-		if len(arg) > 0 && arg[0] != '-' {
-			return program + " " + arg
-		}
-	}
-	return program
-}
-
 // systemToolDirs are where the operating system keeps its own tools (ps,
 // lsof, caffeinate). They are searched before PATH because a daemon started
 // by launchd or systemd, or a test with a narrowed PATH, may not have them on it.

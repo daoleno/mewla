@@ -99,13 +99,6 @@ func (c *peerConn) write(f frame) error {
 	return c.ws.WriteJSON(f)
 }
 
-func (c *peerConn) poke() {
-	select {
-	case c.wake <- struct{}{}:
-	default:
-	}
-}
-
 func NewManager(opts Options) (*Manager, error) {
 	if opts.Auth == nil {
 		return nil, errors.New("computers need the daemon identity")

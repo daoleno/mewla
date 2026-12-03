@@ -40,8 +40,6 @@ var pdLib struct {
 const (
 	// configureForAppOnly: the change lasts until this process ends.
 	configureForAppOnly = 0
-	// nullDisplay (kCGNullDirectDisplay) as a master ends a display's mirroring.
-	nullDisplay = 0
 	// phoneDisplayScale is desktop points per point of the phone's view.
 	phoneDisplayScale = 2
 	// phoneSettle is how long the window server takes to move the windows

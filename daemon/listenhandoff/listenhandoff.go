@@ -111,15 +111,6 @@ func (r *registry) take(network, addr string) net.Listener {
 	return ln
 }
 
-// Inherited reports whether this process still has an inherited socket for
-// addr that it has not taken back.
-func Inherited(addr string) bool {
-	process.mu.Lock()
-	defer process.mu.Unlock()
-	_, ok := process.inherited[addr]
-	return ok
-}
-
 // Release closes every inherited socket not taken back: no listener of this
 // process serves that address any more, so a connection to it must be
 // refused rather than wait forever.
@@ -165,18 +156,6 @@ func (r *registry) hold(ln net.Listener) bool {
 		_ = previous.Close()
 	}
 	return true
-}
-
-// Held is the addresses of the sockets this process keeps for the next one.
-func Held() []string {
-	process.mu.Lock()
-	defer process.mu.Unlock()
-	addrs := make([]string, 0, len(process.held))
-	for addr := range process.held {
-		addrs = append(addrs, addr)
-	}
-	sort.Strings(addrs)
-	return addrs
 }
 
 // Drop closes the held sockets: no process follows this one, so connections

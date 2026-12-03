@@ -92,7 +92,6 @@ type encoder interface {
 	finish()
 	fail(*Error)
 	keepAlive()
-	began() bool
 }
 
 // Reply carries the upstream's response to w in the agent's API. It returns

@@ -107,15 +107,6 @@ func (s *sseWriter) event(name string, v any) {
 	s.flush()
 }
 
-// raw writes a data line as it is (Chat's "[DONE]").
-func (s *sseWriter) raw(data string) {
-	if s.err != nil {
-		return
-	}
-	_, s.err = fmt.Fprintf(s.w, "data: %s\n\n", data)
-	s.flush()
-}
-
 // comment writes a comment line, which keeps an idle stream open.
 func (s *sseWriter) comment() {
 	if s.err != nil {

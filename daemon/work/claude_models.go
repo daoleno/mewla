@@ -430,11 +430,6 @@ func ReadClaudeModelAnswerSince(path string, since time.Time) (ClaudeSwitch, boo
 	return ClaudeModelAnswerSince(readClaudeTail(path), since)
 }
 
-// ReadClaudeTranscriptState reads the end of a transcript file.
-func ReadClaudeTranscriptState(path string) ClaudeTranscriptChoice {
-	return ClaudeTranscriptState(readClaudeTail(path))
-}
-
 // ReadClaudeTranscriptStateSince is ClaudeTranscriptStateSince over the end
 // of a transcript file.
 func ReadClaudeTranscriptStateSince(path string, since time.Time) ClaudeTranscriptChoice {

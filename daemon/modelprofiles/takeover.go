@@ -737,12 +737,6 @@ func hasExactProviderLine(content []byte, projectedLine string) bool {
 	return strings.TrimSpace(strings.Split(string(content), "\n")[top.index]) == projectedLine
 }
 
-// topLevelProviderValue returns the current uncommented top-level
-// model_provider value ("" when none).
-func topLevelProviderValue(content []byte) string {
-	return readTopProvider(string(content)).value
-}
-
 func quoteTOMLValue(value string) string {
 	return `"` + strings.ReplaceAll(value, `"`, `\"`) + `"`
 }

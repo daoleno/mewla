@@ -134,16 +134,3 @@ func (l *codexModelList) refresh(ctx context.Context, now time.Time) error {
 	l.at, l.ids, l.metadata = now, ids, metadata
 	return nil
 }
-
-// refreshCodexModelsInBackground reads Codex's model list when it is missing
-// or stale. It never blocks the caller; Close cancels and joins it.
-func (o *Owner) refreshCodexModelsInBackground() {
-	if o == nil || o.backgroundCtx == nil || !o.codexModels.wanted(time.Now()) || o.backgroundCtx.Err() != nil {
-		return
-	}
-	o.background.Add(1)
-	go func() {
-		defer o.background.Done()
-		_ = o.codexModels.refresh(o.backgroundCtx, time.Now())
-	}()
-}

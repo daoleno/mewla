@@ -198,34 +198,6 @@ func (b *hostBackend) validID(id string) bool {
 	return hostSessionIDPattern.MatchString(id)
 }
 
-// ready starts the host if needed and checks it can start Sessions by
-// running a probe Session.
-func (b *hostBackend) ready() error {
-	client, err := b.conn(true)
-	if err != nil {
-		return fmt.Errorf("session host: %w", err)
-	}
-	if !client.Welcome().Engine {
-		return errors.New("the session host has no terminal engine")
-	}
-	id, err := newHostSessionID()
-	if err != nil {
-		return err
-	}
-	probe := "probe-" + strings.TrimPrefix(id, "mh-")
-	ctx, cancel := hostCtx()
-	defer cancel()
-	if _, err := client.Create(ctx, sessionhost.CreateParams{
-		ID: probe, Argv: []string{"/bin/sh", "-c", "sleep 5"}, Env: []string{"PATH=/usr/bin:/bin"}, Dir: "/", Cols: 80, Rows: 24,
-	}); err != nil {
-		return fmt.Errorf("session host probe: %w", err)
-	}
-	if _, err := client.Remove(ctx, probe); err != nil {
-		return fmt.Errorf("session host probe: %w", err)
-	}
-	return nil
-}
-
 func (b *hostBackend) terminal(string) TerminalTarget {
 	return TerminalTarget{Socket: b.cfg.SocketPath}
 }

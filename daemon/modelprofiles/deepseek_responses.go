@@ -18,15 +18,6 @@ var (
 	deepSeekRejectHook func(path string, structure map[string]any)
 )
 
-// SetDeepSeekSanitizeRejectHook installs a test-only capture for rejected
-// DeepSeek Responses requests. structure is secret-free JSON shape only
-// (keys/types/enum-ish scalars); never request text or secrets.
-func SetDeepSeekSanitizeRejectHook(hook func(path string, structure map[string]any)) {
-	deepSeekRejectMu.Lock()
-	deepSeekRejectHook = hook
-	deepSeekRejectMu.Unlock()
-}
-
 func reportDeepSeekSanitizeReject(path string, body []byte) {
 	deepSeekRejectMu.Lock()
 	hook := deepSeekRejectHook
