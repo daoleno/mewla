@@ -3,6 +3,7 @@ package watcher
 import (
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/daoleno/mewla/daemon/agysession"
 	"github.com/daoleno/mewla/daemon/lazyre"
@@ -441,11 +442,15 @@ func isClaudeInputReady(content string) bool {
 	return !claudeBlockedOverlayRe.MatchString(content[start:])
 }
 
+// submitDelay is how long a paste is given before Enter. For an agent with a
+// pasteShown signal it is only the longest wait for that signal.
 func submitDelay(command string) time.Duration {
 	if isCodexCommand(command) {
-		// Codex turns large bracketed pastes into an asynchronous composer
-		// attachment. Enter before the attachment is committed is ignored and
-		// leaves a visible "[Pasted Content ...]" draft without a provider turn.
+		// Codex takes an Enter that reaches it together with a paste as part
+		// of the paste: the message is held, nothing shows, and it leaves only
+		// with the next key (measured on Codex 0.172: pastes of 1-1.5 KB with
+		// Enter at once, every time). Codex draws a taken paste within a few
+		// milliseconds, so this is only the cap on waiting for that.
 		return 2 * time.Second
 	}
 	if isGrokCommand(command) {
@@ -476,4 +481,71 @@ func inputReadyTimeout(command string) time.Duration {
 		return openCodeInputReadyTimeout
 	}
 	return initialInputReadyTimeout
+}
+
+// pasteShownFunc reports, from the visible screen, that an agent has taken a
+// paste: the paste is drawn in its composer, so an Enter now is a key of its
+// own. typed is what was typed before the paste.
+type pasteShownFunc func(screen, typed, payload string) bool
+
+// pasteShown is the agent's signal that a paste was taken, nil for an agent
+// that shows none (Enter then waits submitDelay).
+func pasteShown(command string) pasteShownFunc {
+	if isCodexCommand(command) {
+		return codexPasteShown
+	}
+	return nil
+}
+
+// codexPasteTail is how many non-space characters of the paste's end must
+// show at the end of Codex's composer.
+const codexPasteTail = 24
+
+// codexPasteShown: Codex's composer, from its "›" row down to the first blank
+// row, shows the paste. Codex draws a paste over 1000 characters as
+// "[Pasted Content N chars]" and a shorter one as its text with the cursor
+// after it, so a composer taller than the screen still ends with the paste's
+// last characters. Spaces are left out of the comparison: Codex wraps rows.
+func codexPasteShown(screen, typed, payload string) bool {
+	lines := strings.Split(screen, "\n")
+	start := -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "›") {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return false
+	}
+	var composer strings.Builder
+	for _, line := range lines[start:] {
+		if strings.TrimSpace(line) == "" {
+			break
+		}
+		composer.WriteString(line)
+	}
+	got := strings.TrimPrefix(withoutSpace(composer.String()), "›")
+	got, ok := strings.CutPrefix(got, withoutSpace(typed))
+	if !ok {
+		return false
+	}
+	if strings.HasPrefix(got, "[PastedContent") && strings.HasSuffix(got, "chars]") {
+		return true
+	}
+	tail := []rune(withoutSpace(payload))
+	if len(tail) == 0 {
+		return false
+	}
+	tail = tail[max(0, len(tail)-codexPasteTail):]
+	return strings.HasSuffix(got, string(tail))
+}
+
+func withoutSpace(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, s)
 }

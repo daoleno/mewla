@@ -190,8 +190,11 @@ func InputOutcomeFromError(err error) InputOutcome {
 }
 
 type sessionInputProvider struct {
-	submitKey       string
+	submitKey string
+	// settle is the wait between the paste and the submit key; with shown it
+	// is only the longest wait for shown.
 	settle          time.Duration
+	shown           pasteShownFunc
 	delegatedIntent bool
 }
 
@@ -199,6 +202,7 @@ func sessionInputProviderForCommand(command string) sessionInputProvider {
 	return sessionInputProvider{
 		submitKey: "Enter",
 		settle:    submitDelay(command),
+		shown:     pasteShown(command),
 	}
 }
 

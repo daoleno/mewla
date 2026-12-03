@@ -687,27 +687,52 @@ func (io hostInputIO) pane(sessionID string) sessionInputPane {
 // submitSteps is the input script of one submission: clear the draft, wait
 // what the provider needs, paste the payload and submit it.
 func submitSteps(payload string, adapter sessionInputProvider) []sessionhost.InputStep {
-	var steps []sessionhost.InputStep
-	for _, key := range draftClearKeys() {
-		steps = append(steps, sessionhost.InputStep{Key: key})
-	}
-	if adapter.delegatedIntent {
-		steps = append(steps, sessionhost.InputStep{Bytes: []byte(DelegatedInputPrefix)}, sessionhost.InputStep{SleepMS: 50})
-	}
-	steps = append(steps, sessionhost.InputStep{Paste: payload})
+	steps := pasteSteps(payload, adapter)
 	if adapter.settle > 0 {
 		steps = append(steps, sessionhost.InputStep{SleepMS: int(adapter.settle / time.Millisecond)})
 	}
 	return append(steps, sessionhost.InputStep{Key: adapter.submitKey})
 }
 
+// pasteSteps clears the draft, types the intent prefix and pastes the payload.
+func pasteSteps(payload string, adapter sessionInputProvider) []sessionhost.InputStep {
+	var steps []sessionhost.InputStep
+	for _, key := range draftClearKeys() {
+		steps = append(steps, sessionhost.InputStep{Key: key})
+	}
+	if adapter.shown != nil {
+		// Codex 0.172 can hold a 1-3 KB paste that arrives right behind the
+		// clear keys and draw it only with the next key; a moment between
+		// them lets it take the paste at once.
+		steps = append(steps, sessionhost.InputStep{SleepMS: int(pasteAfterClear / time.Millisecond)})
+	}
+	if adapter.delegatedIntent {
+		steps = append(steps, sessionhost.InputStep{Bytes: []byte(DelegatedInputPrefix)}, sessionhost.InputStep{SleepMS: 50})
+	}
+	return append(steps, sessionhost.InputStep{Paste: payload})
+}
+
+// pasteShownPoll is how often the screen is read while waiting for an agent
+// to draw a paste.
+const pasteShownPoll = 5 * time.Millisecond
+
+// pasteAfterClear separates the clear keys from the paste for an agent with a
+// paste-shown signal.
+const pasteAfterClear = 50 * time.Millisecond
+
 // submitPaste clears the draft (every line of it), pastes the payload as one paste and submits
 // it with the adapter's timing, all in one input script the host runs with
-// nothing else in between.
+// nothing else in between. An agent that shows a taken paste (adapter.shown)
+// gets the submit key as soon as its screen does, up to adapter.settle: the
+// paste and the key are then two scripts, with the screen read in between.
 func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputProvider, beforeStart func() error) (bool, error) {
-	steps := submitSteps(payload, adapter)
 	if _, err := io.b.conn(false); err != nil {
 		return false, fmt.Errorf("start session host input: %w", err)
+	}
+	waitShown := adapter.shown != nil && !io.pasteShown(paneID, payload, adapter)
+	steps := submitSteps(payload, adapter)
+	if waitShown {
+		steps = pasteSteps(payload, adapter)
 	}
 	if beforeStart != nil {
 		if err := beforeStart(); err != nil {
@@ -721,7 +746,31 @@ func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputPr
 		}
 		return false, fmt.Errorf("start session host input: %w", err)
 	}
+	if !waitShown {
+		return true, nil
+	}
+	for deadline := time.Now().Add(adapter.settle); !io.pasteShown(paneID, payload, adapter) && time.Now().Before(deadline); {
+		time.Sleep(pasteShownPoll)
+	}
+	if _, err := io.b.input(paneID, []sessionhost.InputStep{{Key: adapter.submitKey}}); err != nil {
+		return true, fmt.Errorf("run session host input: %w", err)
+	}
 	return true, nil
+}
+
+// pasteShown: the Session's screen shows payload taken as a paste. The
+// program must have bracketed paste on: without it a paste arrives as typed
+// keys, which an agent may still be gathering when it draws them.
+func (io hostInputIO) pasteShown(paneID, payload string, adapter sessionInputProvider) bool {
+	capture, err := io.b.capture(sessionhost.CaptureParams{ID: paneID, Scope: sessionhost.ScopeScreen, Trim: true})
+	if err != nil || !capture.BracketedPaste {
+		return false
+	}
+	typed := ""
+	if adapter.delegatedIntent {
+		typed = DelegatedInputPrefix
+	}
+	return adapter.shown(capture.Text, typed, payload)
 }
 
 func (io hostInputIO) receiptLedger(target string) (sessionInputReceiptLedger, error) {
