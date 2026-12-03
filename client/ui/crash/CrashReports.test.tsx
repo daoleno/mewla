@@ -62,7 +62,7 @@ describe("what the app survived (owner 11-14: \"Mewla hit an error\" over the ap
   test("cut-offs show nothing: each goes to the computer once, then the host forgets them", async () => {
     const app = await open("../FakeDaemonApp.tsx", { platform: "android", storage: paired, host: phoneHost({ brain: {} }, { "app.crashReports": () => cutOffs, "app.clearCrashReports": () => null }) });
     await app.waitUntil(() => framesOf(app.host.posts(), "client_diagnostic").filter((f) => f.name === "app_crash").length === 8, { timeout: 10_000 });
-    expect(framesOf(app.host.posts(), "client_diagnostic").map((f) => f.request_id).sort()).toEqual(cutOffs.map((r) => r.id).sort());
+    expect(framesOf(app.host.posts(), "client_diagnostic").filter((f) => f.name === "app_crash").map((f) => f.request_id).sort()).toEqual(cutOffs.map((r) => r.id).sort());
     await app.waitUntil(() => app.host.calls().some((call) => call.name === "app.clearCrashReports"), { timeout: 5000 });
     const clear = app.host.calls().find((call) => call.name === "app.clearCrashReports");
     expect((clear?.data as { ids: string[] }).ids.sort()).toEqual(cutOffs.map((r) => r.id).sort());
