@@ -526,17 +526,51 @@ func sortTimelineItems(items []TimelineItem) {
 // events stay live-only until they finalize. Provider user echoes reconcile
 // one-to-one against Brain input admissions and never create rows.
 func (s *Store) MaterializeProviderConversation(threadID string, conversation work.CodexConversation) error {
+	var replies []HostReply
+	defer func() { s.tellHostReplies(replies) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.materializeProviderConversationLocked(threadID, conversation)
+	replies, err := s.materializeProviderConversationLocked(threadID, conversation)
+	return err
+}
+
+// HostReply is one reply of Brain's Host agent that just landed in Chat.
+type HostReply struct {
+	// ExecutorID is the Host's executor ("claude", "codex", …).
+	ExecutorID string
+	// Failure is set when the reply is the provider refusing the turn
+	// (Claude's API error record), not the agent answering.
+	Failure *work.ProviderActivityError
+}
+
+// OnHostReply calls notify, outside the Store's lock, with each Host reply
+// the first time it lands in Chat. Rows already in Chat (a restart, a
+// replay) are not told again. The Host is a hidden Session: it has no agent
+// hooks, so this is where its turns are seen to end.
+func (s *Store) OnHostReply(notify func(HostReply)) {
+	if notify == nil {
+		s.onHostReply.Store(nil)
+		return
+	}
+	s.onHostReply.Store(&notify)
+}
+
+func (s *Store) tellHostReplies(replies []HostReply) {
+	notify := s.onHostReply.Load()
+	if notify == nil {
+		return
+	}
+	for _, reply := range replies {
+		(*notify)(reply)
+	}
 }
 
 // materializeProviderConversationLocked is the timeline-locked form. Callers
-// must hold s.mu.
-func (s *Store) materializeProviderConversationLocked(threadID string, conversation work.CodexConversation) error {
+// must hold s.mu, and tell the Host replies it returns once they let it go.
+func (s *Store) materializeProviderConversationLocked(threadID string, conversation work.CodexConversation) ([]HostReply, error) {
 	threadID = strings.TrimSpace(threadID)
 	if threadID == "" {
-		return nil
+		return nil, nil
 	}
 	conversation.Events = hostChatEvents(conversation.Events)
 	sessionID := strings.TrimSpace(conversation.SessionID)
@@ -545,7 +579,7 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 	}
 	view, err := s.timelineThreadViewLocked(threadID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// Credit echoes before appending so restart/replay stays idempotent. With no
 	// admission row waiting for its echo there is nothing to credit, and the
@@ -566,21 +600,22 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 			// that changes rows already stored: it works on its own copy.
 			allItems, err := s.readAllTimelineItemsLocked()
 			if err != nil {
-				return err
+				return nil, err
 			}
 			admissions := s.readPresentationLocked().BrainInputAdmissions
 			claimed, claims, allItems = reconcileThreadAdmissionEchoes(allItems, admissions, threadID, sessionID, conversation.Events)
 			if len(claims) > 0 {
 				if err := s.rewriteTimelineLocked(allItems); err != nil {
-					return err
+					return nil, err
 				}
 				if view, err = s.timelineThreadViewLocked(threadID); err != nil {
-					return err
+					return nil, err
 				}
 			}
 		}
 	}
 	var added map[string]bool
+	var replies []HostReply
 	for _, event := range conversation.Events {
 		if !providerEventMaterializable(event) {
 			continue
@@ -597,14 +632,29 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 			continue
 		}
 		if _, err := s.appendTimelineItemLocked(item); err != nil {
-			return err
+			return s.hostRepliesLocked(replies), err
 		}
 		if added == nil {
 			added = map[string]bool{}
 		}
 		added[id] = true
+		if item.Kind == timelineKindAssistantMessage {
+			replies = append(replies, HostReply{Failure: event.ProviderError})
+		}
 	}
-	return nil
+	return s.hostRepliesLocked(replies), nil
+}
+
+// hostRepliesLocked names the Host's executor on each reply.
+func (s *Store) hostRepliesLocked(replies []HostReply) []HostReply {
+	if len(replies) == 0 {
+		return nil
+	}
+	host, _ := s.readHostSessionLocked()
+	for i := range replies {
+		replies[i].ExecutorID = strings.TrimSpace(host.ExecutorID)
+	}
+	return replies
 }
 
 // materializeProviderConversationBound appends provider events into the exact
@@ -618,6 +668,8 @@ func (s *Store) materializeProviderConversationBound(binding hostTranscriptBindi
 	if s == nil || threadID == "" {
 		return false, nil
 	}
+	var replies []HostReply
+	defer func() { s.tellHostReplies(replies) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, err := s.readChatStateLocked("")
@@ -636,7 +688,8 @@ func (s *Store) materializeProviderConversationBound(binding hostTranscriptBindi
 		strings.TrimSpace(host.ProviderDataRoot) != strings.TrimSpace(binding.ProviderDataRoot) {
 		return false, nil
 	}
-	return true, s.materializeProviderConversationLocked(threadID, conversation)
+	replies, err = s.materializeProviderConversationLocked(threadID, conversation)
+	return true, err
 }
 
 func providerEventMaterializable(event work.CodexConversationEvent) bool {

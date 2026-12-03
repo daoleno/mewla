@@ -19,6 +19,7 @@ import (
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/remote"
 	"github.com/daoleno/mewla/daemon/usage"
+	"github.com/daoleno/mewla/daemon/work"
 )
 
 // usageNoticeLine is printed once, the first time Mewla starts in a terminal.
@@ -129,26 +130,20 @@ func usageFeatures(signedIn bool) []string {
 	return features
 }
 
-// usageBrainTurn counts the first Brain reply this install ever got, and
-// Brain turns that failed for good, by error class only.
-func usageBrainTurn(host func() (brain.HostSession, error), e agentevents.Event) {
-	if usageSender == nil || e.AgentID != "" {
+// usageHostReply counts the first Brain reply this install ever got, and
+// each Brain reply the provider refused, by error class only. Brain's Host is
+// a hidden Session without agent hooks: its replies are seen as they land in
+// Chat (brain.Store.OnHostReply).
+func usageHostReply(reply brain.HostReply) {
+	if usageSender == nil {
 		return
 	}
-	session, err := host()
-	if err != nil || session.ID == "" || session.ID != e.WorkerID {
-		return
-	}
-	agent := usageAgentKind(session.ExecutorID)
-	switch e.Status {
-	case agentevents.TurnCompleted:
+	agent := usageAgentKind(reply.ExecutorID)
+	if reply.Failure == nil {
 		usageSender.FirstReply(agent)
-	case agentevents.TurnFailed:
-		if e.Error == nil || e.Error.WillRetry {
-			return
-		}
-		recordUsage(usageSender.StateDir, "reply_failed", map[string]string{"class": usageReplyFailure(e.Error.Class), "agent": agent})
+		return
 	}
+	recordUsage(usageSender.StateDir, "reply_failed", map[string]string{"class": usageProviderRefusal(*reply.Failure), "agent": agent})
 }
 
 // countSessionStarts counts each Session launch by agent kind.
@@ -176,16 +171,32 @@ func usageAgentKind(executorID string) string {
 	return "other"
 }
 
-func usageReplyFailure(class agentevents.ErrorClass) string {
-	switch class {
-	case agentevents.ErrorAuth:
+// usageRefusalCodes are the providers' structured refusal codes (Claude's
+// API error record, Codex's codex_error_info) by usage class.
+var usageRefusalCodes = map[string]string{
+	"authentication_failed": "provider_auth", "authentication_error": "provider_auth", "permission_error": "provider_auth",
+	"oauth_org_not_allowed": "provider_auth", "cloud_credential_error": "provider_auth", "unauthorized": "provider_auth",
+	"rate_limit": "quota", "rate_limit_error": "quota", "billing_error": "quota", "account_on_hold": "quota",
+	"usage_limit_exceeded": "quota", "quota_exceeded": "quota", "session_budget_exceeded": "quota",
+	"timeout": "timeout", "http_connection_failed": "timeout", "response_stream_disconnected": "timeout",
+	"response_stream_connection_failed": "timeout",
+}
+
+// usageProviderRefusal classes a provider's refusal of a Brain turn by its
+// structured code, else its HTTP status.
+func usageProviderRefusal(failure work.ProviderActivityError) string {
+	if class, ok := usageRefusalCodes[strings.ToLower(strings.TrimSpace(failure.Code))]; ok {
+		return class
+	}
+	switch status := failure.HTTPStatus; {
+	case status == 401 || status == 403:
 		return "provider_auth"
-	case agentevents.ErrorBilling, agentevents.ErrorRateLimit:
+	case status == 402 || status == 429:
 		return "quota"
-	case agentevents.ErrorOverloaded, agentevents.ErrorServer, agentevents.ErrorInvalidRequest, agentevents.ErrorContext:
-		return "model"
-	case agentevents.ErrorNetwork:
+	case status == 408 || status == 504:
 		return "timeout"
+	case status >= 400 || strings.TrimSpace(failure.Code) != "":
+		return "model"
 	default:
 		return "other"
 	}

@@ -504,7 +504,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("initialize brain store: %w", err)
 	}
-	eventHub.OnTurnFinished(func(e agentevents.Event) { usageBrainTurn(brainStore.HostSession, e) })
+	brainStore.OnHostReply(usageHostReply)
 	// Brain hears of the Friends playbook only while Friends is on.
 	brainStore.GateSeed("playbooks/friends.md", func() bool {
 		_, on := (&friends.Local{StateDir: authManager.StorageDir()}).Enabled()
