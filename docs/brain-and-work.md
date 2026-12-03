@@ -319,8 +319,8 @@ chat, newest first.
   newer as you scroll.
 - **⌃** and **⌄** step to the older or newer match; "4 of 25" counts from the
   newest. On a keyboard, Enter steps older and ⇧Enter newer.
-- **☰** lists every match by day, who said it and when, with the matched words
-  marked. **From me** and **Brain** narrow it when both sides matched. A tap
+- **☰** lists every match by day, who said it and when, the matched words in
+  bold and the match you are on shaded. **From me** and **Brain** narrow it when both sides matched. A tap
   shows that match in its chat.
 - **Cancel** (Esc, Android Back) closes Find. The live chat never moved, so you
   are back where you were.

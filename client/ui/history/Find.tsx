@@ -262,14 +262,11 @@ export function FindFloat() {
   );
 }
 
-/** A match in a hit's words: the lit row's warm wash, stronger. */
-const MARK = { backgroundColor: "rgba(255, 196, 0, 0.34)" };
-
-/** A hit's words around the match, the match lit. */
+/** A hit's words around the match: the match in bold ink, the words around it soft. */
 function Snippet(props: { hit: HistoryHit }) {
   return (
     <Text class="text-sub line-clamp-2">
-      {props.hit.segments.map((segment) => <Text class={segment.hit ? "font-semibold" : ""} style={segment.hit ? MARK : undefined}>{segment.text}</Text>)}
+      {props.hit.segments.map((segment) => <Text class={segment.hit ? "font-semibold text-foreground" : "text-muted-foreground"}>{segment.text}</Text>)}
     </Text>
   );
 }
@@ -306,7 +303,7 @@ function HitList() {
                 listing.set(false);
                 if (at === untracked(index)) show(hit);
                 else go(at);
-              }} class="gap-0.5 border-b border-border px-4 py-2.5 active:bg-accent">
+              }} class={`gap-0.5 border-b border-border px-4 py-2.5 active:bg-accent ${at === index() ? "bg-accent" : ""}`}>
                 <View class="flex-row items-center gap-2">
                   <Text class="flex-1 text-caption font-semibold">{whoLabel(hit.who)}</Text>
                   <Text class="text-caption text-muted-foreground">{hitTime(hit)}</Text>
@@ -339,12 +336,12 @@ function HitView(props: { capsuleTop: () => number }) {
   return (
     <Each of={[viewKey()]} key={(key) => String(key)}>{() => (
       <View class="flex-1">
-        <ChatTimeline testID="find-view" items={rows} handlers={handlers} empty={() => <View />}
-          capsule={{ top: () => props.capsuleTop() + (earlier() ? 40 : 0), reading: QUIET }}
-          focus={{ row: () => focusRow(), tick: () => focusTick(), onEdge }} />
-        <If when={earlier()}><View class="absolute left-0 right-0 top-2 items-center" style={{ pointerEvents: "none" }}>
-            <View testID="find-earlier" class="rounded-full bg-foreground px-3 py-1.5"><Text class="text-caption font-semibold text-background">Earlier chat</Text></View>
+        <If when={earlier()}><View class="items-center pb-1" style={{ paddingTop: props.capsuleTop() + 8 }}>
+            <View testID="find-earlier" class="rounded-full bg-card px-3 py-1"><Text class="text-caption text-muted-foreground">Earlier chat</Text></View>
           </View></If>
+        <ChatTimeline testID="find-view" items={rows} handlers={handlers} empty={() => <View />}
+          capsule={{ top: () => (earlier() ? 0 : props.capsuleTop()), reading: QUIET }}
+          focus={{ row: () => focusRow(), tick: () => focusTick(), onEdge }} />
       </View>
     )}</Each>
   );

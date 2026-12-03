@@ -106,8 +106,13 @@ export type MessageHandlers = {
   focusRow?: () => string | null;
 };
 
-/** Find's lit row (history/Find.tsx): a warm wash and edge, the same in light and dark. */
-const FOCUS_ROW = { backgroundColor: "rgba(255, 196, 0, 0.16)", borderColor: "rgba(255, 176, 0, 0.9)", borderWidth: 1.5, borderRadius: 18 };
+/**
+ * Find's lit row (history/Find.tsx): the row on a well of ink, as a hovered or pressed row is (kit/ChoiceRow), in
+ * the app's neutrals in both schemes. A layer under the row, so its text keeps its place as ⌃ ⌄ step.
+ */
+function FindWell() {
+  return <View class="absolute bottom-0 left-2 right-2 top-0 rounded-[18px] bg-foreground/[0.06]" style={{ pointerEvents: "none" }} />;
+}
 
 /** "Working" with the turn's elapsed time, on the clock the tray and Work rows read. */
 function WorkingRow(props: { since: () => string | undefined }) {
@@ -282,7 +287,8 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   const type = threadType();
   const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;
   return (
-    <View testID={lit() ? "find-lit-row" : undefined} class={lit() ? "mx-2 py-1" : "py-1"} style={lit() ? FOCUS_ROW : undefined}>
+    <View testID={lit() ? "find-lit-row" : undefined} class="py-1">
+      <If when={lit()}><FindWell /></If>
       <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "task-notification"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><WorkCard item={work} handlers={props.handlers.work} /></If>}><AnsweredRow item={answered} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><TaskNotificationCard item={task} expansion={props.expansion} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
           pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} /></If>}><View class="px-4">
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
