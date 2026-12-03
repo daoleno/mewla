@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // Tool kinds: what a call did, whichever agent made it and whatever its tool
@@ -249,7 +251,7 @@ func toolKey(name string) string {
 	return b.String()
 }
 
-var titledCommandPattern = regexp.MustCompile("(?s)^(?:Execute|Run|Running|Ran)\\s+`(.+)`\\s*$")
+var titledCommandPattern = lazyre.New("(?s)^(?:Execute|Run|Running|Ran)\\s+`(.+)`\\s*$")
 
 func titledCommand(name string) (string, bool) {
 	match := titledCommandPattern.FindStringSubmatch(strings.TrimSpace(name))
@@ -434,7 +436,7 @@ func shellSegments(line string) []shellSegment {
 	return segments
 }
 
-var shellAssignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+var shellAssignment = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
 // commandWords drops what only sets a command up: VAR=x, sudo, env, timeout
 // 30, nice -n 19, time, command, exec.
@@ -646,7 +648,7 @@ func containsWord(words []string, want string) bool {
 	return false
 }
 
-var sedRangePattern = regexp.MustCompile(`^(\d+)(?:,(\d+|\$))?p$`)
+var sedRangePattern = lazyre.New(`^(\d+)(?:,(\d+|\$))?p$`)
 
 func sedRange(script string) string {
 	match := sedRangePattern.FindStringSubmatch(strings.TrimSpace(script))
@@ -697,8 +699,8 @@ func codexCodeModeCommands(input string) []string {
 }
 
 var (
-	codeModeCmdPattern  = regexp.MustCompile(`\bcmd\s*:\s*`)
-	codeModePairPattern = regexp.MustCompile(`\[\s*["'` + "`" + `]`)
+	codeModeCmdPattern  = lazyre.New(`\bcmd\s*:\s*`)
+	codeModePairPattern = lazyre.New(`\[\s*["'` + "`" + `]`)
 )
 
 func jsStringAt(source string, at int) (string, bool) {
@@ -843,7 +845,7 @@ func commandFromInput(input string) string {
 	return ""
 }
 
-var patchFilePattern = regexp.MustCompile(`(?m)^\*\*\* (?:Update|Add|Delete) File: (.+)$`)
+var patchFilePattern = lazyre.New(`(?m)^\*\*\* (?:Update|Add|Delete) File: (.+)$`)
 
 func patchPathsTarget(input string) string {
 	text := input
@@ -930,8 +932,8 @@ func toolOutput(event CodexConversationEvent) string {
 }
 
 var (
-	foundCountPattern = regexp.MustCompile(`(?i)^\s*Found (\d+) (?:files?|matches|lines?|results?)`)
-	noMatchPattern    = regexp.MustCompile(`(?i)^\s*(?:No (?:files|matches|results)(?: found)?|0 matches)\b`)
+	foundCountPattern = lazyre.New(`(?i)^\s*Found (\d+) (?:files?|matches|lines?|results?)`)
+	noMatchPattern    = lazyre.New(`(?i)^\s*(?:No (?:files|matches|results)(?: found)?|0 matches)\b`)
 )
 
 func toolResult(tool *ConversationTool, event CodexConversationEvent) {

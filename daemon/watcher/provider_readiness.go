@@ -1,10 +1,11 @@
 package watcher
 
 import (
-	"github.com/daoleno/mewla/daemon/agysession"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/agysession"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 const piProjectTrustSessionKey = "__mewla_pi_trust_session__"
@@ -168,7 +169,7 @@ func isWorkerInputReady(command, content string) bool {
 // nothing; it never writes ~/.zshrc, and the prompt returns on the next launch.
 const zshNewUserQuitKey = "q"
 
-var zshNewUserQuitRe = regexp.MustCompile(`\(q\)\s+Quit and do nothing`)
+var zshNewUserQuitRe = lazyre.New(`\(q\)\s+Quit and do nothing`)
 
 // isZshNewUserPrompt reports whether the pane is zsh's first-run wizard, which
 // a login shell without any zsh startup file shows and then waits on, so the
@@ -242,11 +243,11 @@ const codexFooterRowsMax = 4
 // "← for agents · ? for shortcuts  ⚠ 1 warning · f2 to view"), or the lone
 // "? for shortcuts" hint. A picker's options ("2. Skip"), a draft's further
 // lines or tool output are not.
-var codexFooterRowRe = regexp.MustCompile(`(?i)\s·\s|\?\s+for\s+shortcuts|\bcontext\s+left\b`)
+var codexFooterRowRe = lazyre.New(`(?i)\s·\s|\?\s+for\s+shortcuts|\bcontext\s+left\b`)
 
 // codexPickerOptionRe is a numbered option of one of Codex's pickers (trust,
 // update, model): the selected one carries the composer's "›".
-var codexPickerOptionRe = regexp.MustCompile(`^(?:›\s*)?\d+\.\s`)
+var codexPickerOptionRe = lazyre.New(`^(?:›\s*)?\d+\.\s`)
 
 // codexFooterFollows reports that the composer line at the start of fromComposer
 // is followed only by Codex's own footer rows, and at least one of them. A

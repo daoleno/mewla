@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"github.com/daoleno/mewla/daemon/debuglog"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/modelprofiles/translate"
 )
 
@@ -129,9 +129,9 @@ func writeEstimatedTokenCount(w http.ResponseWriter, body []byte) {
 
 // plainModelIDRE is a model id as Claude Code names its own models; a
 // marked or mangled one (claude-opus-5-5[2m]) is refused, not replaced.
-var plainModelIDRE = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
+var plainModelIDRE = lazyre.New(`^[A-Za-z0-9._:-]+$`)
 
-var claudeFamilyRE = regexp.MustCompile(`^claude-(?:[0-9.-]+-)?(haiku|sonnet|opus|fable)\b`)
+var claudeFamilyRE = lazyre.New(`^claude-(?:[0-9.-]+-)?(haiku|sonnet|opus|fable)\b`)
 
 // claudeStandIn picks a served model for a Claude model id the connection
 // does not offer. Claude Code asks for its own ids on its own (a haiku for

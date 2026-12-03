@@ -8,12 +8,12 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -487,8 +487,8 @@ Also say how the Work reads in the person's list of everything they asked for. W
 const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]}},"required":["id","text","weight","state"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"}},"required":["title","line","next","project","asked","measurable","outcomes","reopened","dropped","reason"]}`
 
 var (
-	lifecycleSuffix = regexp.MustCompile(`(?s)\n*Mewla (lifecycle protocol|delegated turn contract):.*$`)
-	briefFilePath   = regexp.MustCompile("(/[^\\s`'\"()<>]+\\.md)")
+	lifecycleSuffix = lazyre.New(`(?s)\n*Mewla (lifecycle protocol|delegated turn contract):.*$`)
+	briefFilePath   = lazyre.New("(/[^\\s`'\"()<>]+\\.md)")
 )
 
 // progressBrief is what the judge sees: the brief and any file it names in the

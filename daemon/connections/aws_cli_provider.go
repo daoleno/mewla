@@ -6,9 +6,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 type awsCLI struct{}
@@ -31,7 +32,7 @@ func (awsCLI) loginArgs(profile string) []string {
 	return []string{"login", "--remote", "--profile", profile, "--region", "us-east-1", "--no-cli-auto-prompt"}
 }
 
-var cloudURL = regexp.MustCompile(`https://[^\s<>"']+`)
+var cloudURL = lazyre.New(`https://[^\s<>"']+`)
 
 func (awsCLI) loginURL(output string) string {
 	for _, s := range cloudURL.FindAllString(output, -1) {
@@ -84,7 +85,7 @@ var awsSensitiveReads = map[string]string{
 	// Returns role credentials for an account access manager entitlement.
 	"account-access-runtime": "get-role-credentials",
 }
-var awsCommandWord = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+var awsCommandWord = lazyre.New(`^[a-z][a-z0-9-]*$`)
 
 func awsSSMDecryption(args []string) bool {
 	for _, arg := range args {

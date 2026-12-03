@@ -2,8 +2,9 @@ package connections
 
 import (
 	"net/url"
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // awsSSOProfile is a profile that signs in through IAM Identity Center. Its
@@ -32,7 +33,7 @@ func (p awsCLI) loginArgsFor(m *Manager, f *connectFlow) []string {
 	return p.loginArgs(f.profile)
 }
 
-var awsUserCode = regexp.MustCompile(`^[A-Z0-9]{4,8}(-[A-Z0-9]{4,8})?$`)
+var awsUserCode = lazyre.New(`^[A-Z0-9]{4,8}(-[A-Z0-9]{4,8})?$`)
 
 // deviceCode reads the address and code `aws sso login --use-device-code`
 // prints: the code on a line of its own after "enter the code", and the

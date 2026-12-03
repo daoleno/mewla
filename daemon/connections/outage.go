@@ -8,13 +8,13 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/diag"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // A remote MCP service that cannot be reached is one outage, not one error
@@ -229,7 +229,7 @@ func networkError(err error) error {
 	return fmt.Errorf("%w (%s)", errNetwork, netCause(err))
 }
 
-var netCauseText = regexp.MustCompile(`network request failed \(([a-z ]+)\)`)
+var netCauseText = lazyre.New(`network request failed \(([a-z ]+)\)`)
 
 // setupReason says why an MCP setup step failed, from fixed words only: the
 // network cause, or the HTTP status the service answered with.

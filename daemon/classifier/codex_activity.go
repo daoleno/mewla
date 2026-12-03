@@ -1,16 +1,17 @@
 package classifier
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 var (
-	codexChromeRe    = regexp.MustCompile(`(?i)\bopenai\s+codex\b`)
-	codexWorkingRe   = regexp.MustCompile(`(?im)\bworking\b`)
-	codexInterruptRe = regexp.MustCompile(`(?i)esc\s+to\s+interrupt`)
+	codexChromeRe    = lazyre.New(`(?i)\bopenai\s+codex\b`)
+	codexWorkingRe   = lazyre.New(`(?im)\bworking\b`)
+	codexInterruptRe = lazyre.New(`(?i)esc\s+to\s+interrupt`)
 	// Interactive approval phrasing only — exclude static mode chrome like "always-approve".
-	codexApprovalPromptRe = regexp.MustCompile(`(?i)(trust this folder|enter continue.*esc quit|press enter to (continue|confirm)|would you like to run|waiting for approval|do you want to|please\s+approve|approve\s+or\s+reject|allow .+ to)`)
+	codexApprovalPromptRe = lazyre.New(`(?i)(trust this folder|enter continue.*esc quit|press enter to (continue|confirm)|would you like to run|waiting for approval|do you want to|please\s+approve|approve\s+or\s+reject|allow .+ to)`)
 )
 
 // CodexActivityAdapter detects only visible approval and Working/interrupt pane
@@ -128,7 +129,7 @@ func isCodexPane(command string, lines []string) bool {
 // in the welcome box ("│ >_ OpenAI Codex (v0.46.0) │"). A mention inside a
 // command or tool output is not one, and taking it for one would start the pane
 // window inside an open dialog.
-var codexBannerRe = regexp.MustCompile(`(?im)^[\s│|╭]*(?:>_\s*)?openai codex\b(?:\s*\(v?[^)\n]*\))?[\s│|╮]*$`)
+var codexBannerRe = lazyre.New(`(?im)^[\s│|╭]*(?:>_\s*)?openai codex\b(?:\s*\(v?[^)\n]*\))?[\s│|╮]*$`)
 
 // latestCodexPaneWindow is the pane from Codex's latest banner on, or its last
 // 80 lines when the banner has scrolled out.

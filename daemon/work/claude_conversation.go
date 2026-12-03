@@ -9,11 +9,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // Claude Code transcript assumptions (filesystem format, not a public API):
@@ -1402,7 +1402,7 @@ func claudeToolInputString(raw json.RawMessage, key string) string {
 // bytes. Decode one whole envelope only; do not trim, normalize, search for a
 // payload substring, or recursively unwrap. Both IDs must match. Unknown or
 // nested forms stay raw and therefore fail closed for an inner submission.
-var claudePasteEnvelope = regexp.MustCompile(`(?s)\A\n\n<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="([0-9a-f]{4})">\n\z`)
+var claudePasteEnvelope = lazyre.New(`(?s)\A\n\n<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="([0-9a-f]{4})">\n\z`)
 
 // claudeDelegatedInputPrefix is the intent Mewla types before it pastes a
 // delegated Worker's brief (watcher.DelegatedInputPrefix); Claude wraps only the
@@ -1443,7 +1443,7 @@ func claudePastedInput(raw string) (string, bool) {
 // absorbed mid-turn: the queued_command prompt is the bare envelope, with no
 // "\n\n" before it and no "\n" after. Only queued prompts are read this way;
 // a typed user record keeps the strict typed-submit form above.
-var claudeQueuedPasteEnvelope = regexp.MustCompile(`(?s)\A<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="([0-9a-f]{4})">\z`)
+var claudeQueuedPasteEnvelope = lazyre.New(`(?s)\A<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="([0-9a-f]{4})">\z`)
 
 // claudeQueuedPromptSource is the promptSource of a user record holding a
 // prompt Claude Code (2.1.318 to 2.1.330) took while busy. Such a send is
@@ -1470,9 +1470,9 @@ func claudeQueuedPastedInput(raw string) (string, bool) {
 
 // claudeQueuedTypedPasteEnvelope is the typed paste of a queued delegated
 // prompt after Mewla's intent prefix (Claude Code 2.1.325).
-var claudeQueuedTypedPasteEnvelope = regexp.MustCompile(`(?s)\A\n\n<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="([0-9a-f]{4})">\z`)
+var claudeQueuedTypedPasteEnvelope = lazyre.New(`(?s)\A\n\n<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="([0-9a-f]{4})">\z`)
 
-func claudeWholePasteEnvelope(envelope *regexp.Regexp, raw string) (string, bool) {
+func claudeWholePasteEnvelope(envelope *lazyre.Regexp, raw string) (string, bool) {
 	parts := envelope.FindStringSubmatch(raw)
 	if parts == nil || parts[1] != parts[3] || strings.Contains(parts[2], "<pasted_content") || strings.Contains(parts[2], "</pasted_content") {
 		return "", false
@@ -1482,7 +1482,7 @@ func claudeWholePasteEnvelope(envelope *regexp.Regexp, raw string) (string, bool
 
 // claudePasteDisplayEnvelope is the same envelope after display trimming, the
 // form durable presentation rows kept before paste envelopes were unwrapped.
-var claudePasteDisplayEnvelope = regexp.MustCompile(`(?s)\A<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="([0-9a-f]{4})">\z`)
+var claudePasteDisplayEnvelope = lazyre.New(`(?s)\A<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="([0-9a-f]{4})">\z`)
 
 // UnwrapClaudePasteDisplay recovers the submitted text from a display-trimmed
 // Claude paste envelope. It is a presentation repair for legacy rows only;
@@ -1491,7 +1491,7 @@ func UnwrapClaudePasteDisplay(body string) (string, bool) {
 	return claudeWholePasteEnvelope(claudePasteDisplayEnvelope, body)
 }
 
-var claudeEmbeddedPasteOpen = regexp.MustCompile(`<pasted_content id="([0-9a-f]{4})">\n`)
+var claudeEmbeddedPasteOpen = lazyre.New(`<pasted_content id="([0-9a-f]{4})">\n`)
 
 // stripClaudeEmbeddedPasteEnvelopes removes paste envelopes that Claude puts
 // around a paste inside typed text (for example "Execute: " followed by a

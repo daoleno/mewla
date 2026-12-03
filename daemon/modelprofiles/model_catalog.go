@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // codexCatalogBaseInstructions supplies Mewla's compact coding defaults for
@@ -69,250 +70,254 @@ type codexEffortContract struct {
 // pinned from the Codex CLI 0.147 model catalog, the OpenAI Responses reasoning
 // contract, and Codex openai_model_info context windows. The exact slug is the
 // single model identity; there is no hidden compatibility model.
-var codexModelCatalog = []CodexModelMetadata{
-	{
-		Slug: "gpt-5.6-sol", DisplayName: "GPT-5.6-Sol",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+// It is built on first use: every mewla process would otherwise build it at
+// start, hooks included.
+var codexModelCatalog = sync.OnceValue(func() []CodexModelMetadata {
+	return []CodexModelMetadata{
+		{
+			Slug: "gpt-5.6-sol", DisplayName: "GPT-5.6-Sol",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.6-terra", DisplayName: "GPT-5.6-Terra",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.6-terra", DisplayName: "GPT-5.6-Terra",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.6-luna", DisplayName: "GPT-5.6-Luna",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.6-luna", DisplayName: "GPT-5.6-Luna",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.5", DisplayName: "GPT-5.5",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.5", DisplayName: "GPT-5.5",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.4", DisplayName: "gpt-5.4",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.4", DisplayName: "gpt-5.4",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.4-mini", DisplayName: "GPT-5.4-Mini",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.4-mini", DisplayName: "GPT-5.4-Mini",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.3-codex", DisplayName: "gpt-5.3-codex",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.3-codex", DisplayName: "gpt-5.3-codex",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.3-codex-spark", DisplayName: "GPT-5.3-Codex-Spark",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 128000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.3-codex-spark", DisplayName: "GPT-5.3-Codex-Spark",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 128000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortHigh, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortHigh, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.2-codex", DisplayName: "gpt-5.2-codex",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.2-codex", DisplayName: "gpt-5.2-codex",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.2", DisplayName: "gpt-5.2",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.2", DisplayName: "gpt-5.2",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.1-codex", DisplayName: "gpt-5.1-codex",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.1-codex", DisplayName: "gpt-5.1-codex",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.1-codex-max", DisplayName: "gpt-5.1-codex-max",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 400000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.1-codex-max", DisplayName: "gpt-5.1-codex-max",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 400000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5.1", DisplayName: "gpt-5.1",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5.1", DisplayName: "gpt-5.1",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5-codex", DisplayName: "gpt-5-codex",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5-codex", DisplayName: "gpt-5-codex",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "gpt-5", DisplayName: "gpt-5",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "gpt-5", DisplayName: "gpt-5",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "o3", DisplayName: "o3",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText},
+		{
+			Slug: "o3", DisplayName: "o3",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		Slug: "o4-mini", DisplayName: "o4-mini",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText},
+		{
+			Slug: "o4-mini", DisplayName: "o4-mini",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
+			Provenance: ContractProvenanceCodexCatalog,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-		Provenance: ContractProvenanceCodexCatalog,
-	},
-	{
-		// OpenRouter canonical aliases for known OpenAI models. Same capabilities
-		// as the base model; configured-compatibility provenance.
-		Slug: "openai/gpt-5", DisplayName: "openai/gpt-5",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			// OpenRouter canonical aliases for known OpenAI models. Same capabilities
+			// as the base model; configured-compatibility provenance.
+			Slug: "openai/gpt-5", DisplayName: "openai/gpt-5",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
+			Provenance: ContractProvenanceConfiguredCompatibility,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-		Provenance: ContractProvenanceConfiguredCompatibility,
-	},
-	{
-		Slug: "openai/gpt-5.1", DisplayName: "openai/gpt-5.1",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText, ModalityImage},
+		{
+			Slug: "openai/gpt-5.1", DisplayName: "openai/gpt-5.1",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
+			Provenance: ContractProvenanceConfiguredCompatibility,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		Provenance: ContractProvenanceConfiguredCompatibility,
-	},
-	{
-		Slug: "openai/o3", DisplayName: "openai/o3",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText},
+		{
+			Slug: "openai/o3", DisplayName: "openai/o3",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
+			Provenance: ContractProvenanceConfiguredCompatibility,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-		Provenance: ContractProvenanceConfiguredCompatibility,
-	},
-	{
-		Slug: "openai/o4-mini", DisplayName: "openai/o4-mini",
-		Envelope: CapabilityEnvelope{
-			ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
-			ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-			Modalities: []string{ModalityText},
+		{
+			Slug: "openai/o4-mini", DisplayName: "openai/o4-mini",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
+			Provenance: ContractProvenanceConfiguredCompatibility,
 		},
-		Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-		Provenance: ContractProvenanceConfiguredCompatibility,
-	},
-	{
-		// DeepSeek gateway model: daemon-pinned configured-compatibility
-		// envelope (not a Codex catalog model; no Reasoning Effort contract —
-		// effort is never speculated for it). Identity is the exact slug.
-		Slug: "deepseek-v4-flash", DisplayName: "deepseek-v4-flash",
-		Envelope:   envelopeDeepSeekV4Flash(),
-		Provenance: ContractProvenanceConfiguredCompatibility,
-	},
-}
+		{
+			// DeepSeek gateway model: daemon-pinned configured-compatibility
+			// envelope (not a Codex catalog model; no Reasoning Effort contract —
+			// effort is never speculated for it). Identity is the exact slug.
+			Slug: "deepseek-v4-flash", DisplayName: "deepseek-v4-flash",
+			Envelope:   envelopeDeepSeekV4Flash(),
+			Provenance: ContractProvenanceConfiguredCompatibility,
+		},
+	}
+})
 
-var codexModelCatalogIndex = func() map[string]CodexModelMetadata {
-	index := make(map[string]CodexModelMetadata, len(codexModelCatalog))
-	for _, entry := range codexModelCatalog {
+var codexModelCatalogIndex = sync.OnceValue(func() map[string]CodexModelMetadata {
+	index := make(map[string]CodexModelMetadata, len(codexModelCatalog()))
+	for _, entry := range codexModelCatalog() {
 		index[normalizeSpace(entry.Slug)] = entry
 	}
 	return index
-}()
+})
 
 // lookupCodexModelMetadata resolves the daemon-owned metadata for one exact
 // Codex model identity. Unknown models have no daemon-owned metadata, but are
 // still valid opaque identities for launch and routing.
 func lookupCodexModelMetadata(model string) (CodexModelMetadata, bool) {
-	entry, ok := codexModelCatalogIndex[normalizeSpace(model)]
+	entry, ok := codexModelCatalogIndex()[normalizeSpace(model)]
 	return entry, ok
 }
 
 // CodexModelCatalogEntries returns a clone of the daemon-owned catalog
 // (secret-free; deterministic order).
 func CodexModelCatalogEntries() []CodexModelMetadata {
-	out := make([]CodexModelMetadata, 0, len(codexModelCatalog))
-	for _, entry := range codexModelCatalog {
+	out := make([]CodexModelMetadata, 0, len(codexModelCatalog()))
+	for _, entry := range codexModelCatalog() {
 		copyEntry := entry
 		if entry.Effort != nil {
 			effort := *entry.Effort

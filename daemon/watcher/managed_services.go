@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // Managed service discovery covers Agent-retained user services that outlive
@@ -86,7 +86,7 @@ type managedServicesFile struct {
 	Services []ManagedServiceDescriptor `json:"services"`
 }
 
-var managedServiceUnitPattern = regexp.MustCompile(`^[A-Za-z0-9_.@:-]+\.service$`)
+var managedServiceUnitPattern = lazyre.New(`^[A-Za-z0-9_.@:-]+\.service$`)
 
 // ValidateManagedServiceUnit rejects anything that is not a plain user unit
 // name. Paths, flags and template traversals never reach systemctl.

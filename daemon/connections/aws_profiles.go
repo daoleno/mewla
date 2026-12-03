@@ -9,16 +9,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
-var awsSectionHeader = regexp.MustCompile(`^\s*\[([^\]]+)\]`)
+var awsSectionHeader = lazyre.New(`^\s*\[([^\]]+)\]`)
 
 // awsIdentityProbeTimeout bounds a profile's identity check.
 var awsIdentityProbeTimeout = 15 * time.Second

@@ -8,12 +8,13 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // Screens is the agent screen the browser runs on: a display for Chrome, and
@@ -28,7 +29,7 @@ type Screens interface {
 	Windows(worker string, n int)
 }
 
-var validID = regexp.MustCompile(`^[a-f0-9-]{36}$`)
+var validID = lazyre.New(`^[a-f0-9-]{36}$`)
 
 // agentProfile is the one profile agents browse with, under the browsers directory.
 const agentProfile = "agent"

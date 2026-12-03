@@ -8,11 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/hostdeps"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/setup"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -30,7 +30,7 @@ default one. Brain routes Workers to it like any executor.
 Restart mewla after add so the new executor appears.
 `
 
-var executorNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+var executorNamePattern = lazyre.New(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // runBrainExecutorAccounts handles "add" and "login"; it reports handled=false
 // for anything else so the listing keeps working.

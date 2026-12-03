@@ -10,9 +10,10 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // Origin is where cmd/mewla-account serves Handler.
@@ -50,7 +51,7 @@ func WebState(origin, state string) string {
 	return webStatePrefix + base64.RawURLEncoding.EncodeToString([]byte(origin)) + "." + state
 }
 
-var loopbackOrigin = regexp.MustCompile(`^http://(127\.0\.0\.1|\[::1\]|localhost):([1-9][0-9]{0,4})$`)
+var loopbackOrigin = lazyre.New(`^http://(127\.0\.0\.1|\[::1\]|localhost):([1-9][0-9]{0,4})$`)
 
 // IsLoopbackOrigin reports whether origin is exactly a loopback http origin
 // with a port: no userinfo, path, other spelling of the address (decimal,
@@ -78,7 +79,7 @@ func webOrigin(state string) (string, bool) {
 	return string(raw), true
 }
 
-var errorCode = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+var errorCode = lazyre.New(`^[A-Za-z0-9_.-]{1,64}$`)
 
 // Handler forwards state with code or error (and the issuer, which keeps the
 // daemon's mix-up check) to Target. Every other parameter is dropped. It

@@ -5,17 +5,18 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 var (
-	profileIDRE     = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
-	providerSlugRE  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
-	providerIDRE    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
-	credentialEnvRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	credentialRefRE = regexp.MustCompile(`^provider:[a-z][a-z0-9_-]{0,63}(:[a-z0-9_-]{1,64})?$`)
+	profileIDRE     = lazyre.New(`^[a-z][a-z0-9_-]{0,63}$`)
+	providerSlugRE  = lazyre.New(`^[a-z][a-z0-9-]{0,47}$`)
+	providerIDRE    = lazyre.New(`^[a-z][a-z0-9_-]{0,63}$`)
+	credentialEnvRE = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	credentialRefRE = lazyre.New(`^provider:[a-z][a-z0-9_-]{0,63}(:[a-z0-9_-]{1,64})?$`)
 )
 
 func normalizeID(value string) string {

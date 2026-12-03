@@ -3,9 +3,10 @@ package classifier
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // Identity of a prompt that asks to run something.
@@ -111,10 +112,10 @@ var (
 	// so does a line Claude wraps from a long command, so a wrapped run of
 	// dashes is never taken for the rule. Lines inside the box are
 	// indented, and its inner separators are dashed (╌), so neither is it.
-	claudeBoxRuleRe = regexp.MustCompile(`^[─━]{6,}\s*$`)
+	claudeBoxRuleRe = lazyre.New(`^[─━]{6,}\s*$`)
 	// codexHeadingRe is the sentence a Codex dialog opens with.
-	codexHeadingRe = regexp.MustCompile(`(?i)^\s*(?:would you like to\b|do you trust\b|do you want to\b|allow (?:the\b.*\bmcp\b|codex\b)|update available\b)`)
-	menuCaretRe    = regexp.MustCompile(`^(\s*)[❯›>](\s*)(\d{1,2}[.)])`)
+	codexHeadingRe = lazyre.New(`(?i)^\s*(?:would you like to\b|do you trust\b|do you want to\b|allow (?:the\b.*\bmcp\b|codex\b)|update available\b)`)
+	menuCaretRe    = lazyre.New(`^(\s*)[❯›>](\s*)(\d{1,2}[.)])`)
 )
 
 // menuIdentityRows are the menu's lines as displayed, minus the moving cursor,
@@ -155,7 +156,7 @@ func dropTerminalNotice(lines []string) []string {
 
 var (
 	// codexCommandLineRe is the line a Codex request's command starts on.
-	codexCommandLineRe = regexp.MustCompile(`^\s*\$ `)
+	codexCommandLineRe = lazyre.New(`^\s*\$ `)
 )
 
 func isBlank(line string) bool { return strings.TrimSpace(line) == "" }
@@ -209,7 +210,7 @@ func codexRequestRegion(dialog []string) (from, to int, ok bool) {
 
 // codexTruncatedRe is Codex cutting a long request to fit the screen:
 // "[… 63 lines] ^a view all". The screen then never holds the whole request.
-var codexTruncatedRe = regexp.MustCompile(`\[(?:…|\.{2,3})\s*\d+ lines?\]|\bview all\b`)
+var codexTruncatedRe = lazyre.New(`\[(?:…|\.{2,3})\s*\d+ lines?\]|\bview all\b`)
 
 // interiorTrailingBlanks reports whether a non-blank line in dialog[from:to]
 // that is followed by more request text ends in blanks (see the identity notes
@@ -286,9 +287,9 @@ func claudeDialogStart(body []string, menuStart int) int {
 }
 
 // claudeHeaderRe is the tool header under the rule: text, not box drawing.
-var claudeHeaderRe = regexp.MustCompile(`^ \S*[\p{L}\p{N}]`)
+var claudeHeaderRe = lazyre.New(`^ \S*[\p{L}\p{N}]`)
 
-var separatorRowRe = regexp.MustCompile(`^[╌─━]{6,}$`)
+var separatorRowRe = lazyre.New(`^[╌─━]{6,}$`)
 
 // withoutSeparatorRows drops the provider's own separator rows from the
 // request as Brain reads it. The id does not rest on this text.
@@ -306,7 +307,7 @@ func withoutSeparatorRows(request string) string {
 // providerTipRe is a hint Claude draws inside its permission box ("Tip: auto
 // mode handles these prompts for you ..."): advice about the provider's own
 // modes, not part of what is asked.
-var providerTipRe = regexp.MustCompile(`^Tip: `)
+var providerTipRe = lazyre.New(`^Tip: `)
 
 // claudeTips are the tips Claude draws in its permission box, each whole
 // (measured on 2.1.318 to 2.1.323). On a pane narrower than one, Claude wraps

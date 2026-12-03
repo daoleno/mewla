@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/connections"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // External signals come from connected Plugins, read-only. Fetched content is
@@ -771,7 +771,7 @@ type linearIssueRecord struct {
 	UpdatedAt  string `json:"updatedAt"`
 }
 
-var linearIdentifier = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,9}-\d+$`)
+var linearIdentifier = lazyre.New(`^[A-Z][A-Z0-9]{0,9}-\d+$`)
 
 func (r linearIssueRecord) identifier() string {
 	if r.Identifier != "" {
@@ -793,7 +793,7 @@ type linearCommentRecord struct {
 	} `json:"author"`
 }
 
-var linearIssueLink = regexp.MustCompile(`linear\.app/[A-Za-z0-9_-]+/issue/([A-Z][A-Z0-9]{0,9})-\d+`)
+var linearIssueLink = lazyre.New(`linear\.app/[A-Za-z0-9_-]+/issue/([A-Z][A-Z0-9]{0,9})-\d+`)
 
 const linearCommentIssues = 20
 

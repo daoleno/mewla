@@ -9,12 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/gorilla/websocket"
 )
@@ -35,9 +35,9 @@ const (
 )
 
 var (
-	gitObjectIDPattern = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
-	gitShaPattern      = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
-	gitANSIPattern     = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+	gitObjectIDPattern = lazyre.New(`^[0-9a-f]{40,64}$`)
+	gitShaPattern      = lazyre.New(`^[0-9a-f]{7,64}$`)
+	gitANSIPattern     = lazyre.New(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 	gitRepoLocks       sync.Map // repo root -> *sync.Mutex
 )
 
@@ -703,7 +703,7 @@ func gitDiscardUndoFiles(repoRoot string, undo []gitDiscardUndo) (map[string]any
 	return map[string]any{"restored": len(steps)}, nil
 }
 
-var gitHunkHeaderPattern = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@`)
+var gitHunkHeaderPattern = lazyre.New(`^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@`)
 
 // validateGitHunks accepts only well-formed hunks, consuming exactly the line
 // counts each header declares, so nothing after a hunk can be read by git
@@ -1084,8 +1084,8 @@ type gitBranchesPayload struct {
 }
 
 var (
-	gitAheadPattern  = regexp.MustCompile(`ahead (\d+)`)
-	gitBehindPattern = regexp.MustCompile(`behind (\d+)`)
+	gitAheadPattern  = lazyre.New(`ahead (\d+)`)
+	gitBehindPattern = lazyre.New(`behind (\d+)`)
 )
 
 func gitBranches(repoRoot string) (gitBranchesPayload, error) {

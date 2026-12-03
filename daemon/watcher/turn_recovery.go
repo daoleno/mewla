@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/google/uuid"
 )
 
@@ -335,7 +335,7 @@ const TurnContinuationPrompt = "The previous response was cut off by a provider 
 // claudeBackgroundWorkRe matches Claude Code's footer count of background
 // shells or agents. A Session idle at its prompt while they run will be woken
 // by their completion and is not stalled.
-var claudeBackgroundWorkRe = regexp.MustCompile(`·\s*\d+\s+(?:background\s+)?(?:shells?|local agents?|agents?|tasks?|monitors?)\b`)
+var claudeBackgroundWorkRe = lazyre.New(`·\s*\d+\s+(?:background\s+)?(?:shells?|local agents?|agents?|tasks?|monitors?)\b`)
 
 func paneShowsBackgroundWork(pane string) bool {
 	lines := strings.Split(strings.ReplaceAll(pane, "\r\n", "\n"), "\n")

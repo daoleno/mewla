@@ -12,12 +12,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 const (
@@ -150,9 +151,9 @@ type PluginMutationCommand struct {
 }
 
 var (
-	pluginNamePattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	pluginMarketplacePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
-	pluginVersionPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
+	pluginNamePattern        = lazyre.New(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	pluginMarketplacePattern = lazyre.New(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	pluginVersionPattern     = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
 )
 
 var (

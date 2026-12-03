@@ -5,10 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -46,9 +46,9 @@ type transcriptSource struct {
 
 var defaultTranscripts = transcriptSource{discover: work.DiscoverTranscripts, scan: work.ScanTranscript}
 
-var turnTokenPattern = regexp.MustCompile(`turn:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`)
+var turnTokenPattern = lazyre.New(`turn:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`)
 
-var mewlaEnvelopePattern = regexp.MustCompile(`<[a-z]+_(?:work_event|calendar_result)>`)
+var mewlaEnvelopePattern = lazyre.New(`<[a-z]+_(?:work_event|calendar_result)>`)
 
 // classifyUserTurn decides who wrote a user-role message: the user, Brain or
 // Mewla delegating to a Worker (kept as delegated), or Mewla and the provider

@@ -1,9 +1,10 @@
 package connections
 
 import (
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // AWSDetails is what a person recognizes about the connected AWS account: its
@@ -23,7 +24,7 @@ type AWSDetails struct {
 	CheckedAt time.Time `json:"checked_at"`
 }
 
-var awsSSORoleName = regexp.MustCompile(`^AWSReservedSSO_(.+)_[0-9a-f]{16}$`)
+var awsSSORoleName = lazyre.New(`^AWSReservedSSO_(.+)_[0-9a-f]{16}$`)
 
 // parseAWSPrincipal reads an identity ARN into plain words. who is never the ARN.
 func parseAWSPrincipal(arn string) (who, session string) {

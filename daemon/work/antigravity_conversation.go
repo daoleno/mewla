@@ -7,11 +7,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	_ "modernc.org/sqlite"
 )
 
@@ -19,7 +19,7 @@ import (
 // of its --conversation flag: a lower-case UUID. agy never accepts an id a
 // caller made up (an unknown id is "not found" and starts a new conversation),
 // so Mewla reads the id agy chose instead of assigning one.
-var antigravityConversationIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var antigravityConversationIDPattern = lazyre.New(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // IsAntigravityConversationID reports whether value is an agy conversation id.
 func IsAntigravityConversationID(value string) bool {

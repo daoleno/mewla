@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // nestedCodexToolCall is one tools.* invocation recovered from a Codex
@@ -20,7 +22,7 @@ type nestedCodexToolCall struct {
 }
 
 var (
-	codexExecConstStrRe = regexp.MustCompile(`(?m)(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*("(?:\\.|[^"\\])*")`)
+	codexExecConstStrRe = lazyre.New(`(?m)(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*("(?:\\.|[^"\\])*")`)
 )
 
 func isCodexExecWrapperTool(name string) bool {

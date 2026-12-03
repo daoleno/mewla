@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
@@ -129,7 +129,7 @@ func writeExecutorsConfig(req configWriteRequest) (configWriteResult, error) {
 
 // configBackupRE is the name of a backup a config write makes:
 // executors.toml.bak.<UTC time>.
-var configBackupRE = regexp.MustCompile(`\.bak\.[0-9]{8}T[0-9]{6}Z$`)
+var configBackupRE = lazyre.New(`\.bak\.[0-9]{8}T[0-9]{6}Z$`)
 
 // pruneConfigBackups keeps only the newest backup a config write made of
 // path (newest, when it is not ""): each write makes one, and only the last

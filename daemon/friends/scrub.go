@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // MaxPostRunes is the post length limit shared with the hosted service.
@@ -207,7 +209,7 @@ var rules = []rule{
 	{kind: "mention", reason: "contains an @mention", re: regexp.MustCompile(`(?:^|[^\w@.])@[A-Za-z0-9_][\w-]*`)},
 }
 
-var tokenCandidate = regexp.MustCompile(`[A-Za-z0-9_\-+/=]{20,}`)
+var tokenCandidate = lazyre.New(`[A-Za-z0-9_\-+/=]{20,}`)
 
 // Scrubber checks drafts against the rules and a private vocabulary.
 type Scrubber struct {

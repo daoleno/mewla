@@ -21,12 +21,12 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/linkproto"
 	"github.com/daoleno/mewla/daemon/reqsign"
 )
@@ -626,7 +626,7 @@ func clampTTL(seconds int64) time.Duration {
 
 func dayOf(t time.Time) int64 { return t.UTC().Unix() / 86400 }
 
-var hintRun = regexp.MustCompile(`[^a-z0-9]+`)
+var hintRun = lazyre.New(`[^a-z0-9]+`)
 
 // cleanHint keeps a short readable prefix: lower-case letters and digits
 // joined by single hyphens.

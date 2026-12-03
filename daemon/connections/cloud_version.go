@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
-var cloudVersionNumber = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+var cloudVersionNumber = lazyre.New(`^\d+\.\d+\.\d+$`)
 
 func cloudExecutableVersion(ctx context.Context, id, path string, run func(context.Context, string, []string, []string) (cloudOutput, error), env []string) (string, error) {
 	args := []string{"--version"}
@@ -67,7 +68,7 @@ func cloudVersionLess(a, b string) bool {
 	return false
 }
 
-var gwsVersionLine = regexp.MustCompile(`^gws (\d+\.\d+\.\d+)$`)
+var gwsVersionLine = lazyre.New(`^gws (\d+\.\d+\.\d+)$`)
 
 func gwsExecutableVersion(ctx context.Context, path string, run func(context.Context, string, []string, []string) (cloudOutput, error), env []string) (string, error) {
 	out, err := run(ctx, path, []string{"--version"}, env)

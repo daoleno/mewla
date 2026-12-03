@@ -5,12 +5,12 @@ import (
 	"math"
 	"math/bits"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/workerproc"
 )
 
@@ -239,7 +239,7 @@ type macMount struct {
 	BlockSize            uint64
 }
 
-var macContainerRE = regexp.MustCompile(`^(?:/dev/)?(disk\d+)`)
+var macContainerRE = lazyre.New(`^(?:/dev/)?(disk\d+)`)
 
 // macDisks lists the startup volume and any other local volume the user
 // mounted under /Volumes. Volumes of one APFS container report the container's

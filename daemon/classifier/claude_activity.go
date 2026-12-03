@@ -1,11 +1,12 @@
 package classifier
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
-var claudeChromeRe = regexp.MustCompile(`(?i)\bclaude\s+code\b`)
+var claudeChromeRe = lazyre.New(`(?i)\bclaude\s+code\b`)
 
 // ClaudeActivityAdapter recognizes only visible permission/approval evidence.
 // Every Claude prompt is proven by its footer at the bottom of the pane; words
@@ -134,7 +135,7 @@ func (a *ClaudeActivityAdapter) Infer(in ActivityInput) ActivitySignal {
 	return ActivitySignal{State: StateUnknown, Source: "claude_idle", Provider: a.Name()}
 }
 
-var claudeInterruptRe = regexp.MustCompile(`(?i)\besc to interrupt\b`)
+var claudeInterruptRe = lazyre.New(`(?i)\besc to interrupt\b`)
 
 // claudeFooterSaysWorking reports whether the status footer (the last lines
 // of the pane; a narrow pane wraps it onto a second one) carries Claude's
@@ -162,7 +163,7 @@ func isClaudePane(command string, lines []string) bool {
 // or the auto-refusal notice ("Claude Code will automatically ...") is not
 // one, and taking it for one would start the pane window inside the open
 // dialog and cut the command above it away.
-var claudeBannerRe = regexp.MustCompile(`(?im)^[^\p{L}\p{N}\n]*claude code\b(?:[ \t]+v?\d[^\n]*)?[ \t\r]*$`)
+var claudeBannerRe = lazyre.New(`(?im)^[^\p{L}\p{N}\n]*claude code\b(?:[ \t]+v?\d[^\n]*)?[ \t\r]*$`)
 
 // latestClaudePaneWindow is the pane from Claude's latest banner on, or its
 // last 80 lines when the banner has scrolled out.

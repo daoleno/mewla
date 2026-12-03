@@ -10,10 +10,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // slackReadScopes are the user scopes a Slack sign-in asks for to read: every
@@ -153,7 +154,7 @@ const slackFileTimeout = 3 * time.Minute
 // slackFileKeep is how long a downloaded file stays in the account's folder.
 const slackFileKeep = 7 * 24 * time.Hour
 
-var slackFileIDPattern = regexp.MustCompile(`^F[A-Z0-9]{6,}$`)
+var slackFileIDPattern = lazyre.New(`^F[A-Z0-9]{6,}$`)
 
 // slackFileID reads a file id from what an agent has at hand: the id itself,
 // or one of Slack's addresses for the file (files.slack.com/files-pri/T…-F…/…,

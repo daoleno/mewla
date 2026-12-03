@@ -2,11 +2,12 @@ package modelprofiles
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
-var slugWordRE = regexp.MustCompile(`[^a-z0-9]+`)
+var slugWordRE = lazyre.New(`[^a-z0-9]+`)
 
 const (
 	// maxProviderSlugLength mirrors the providerSlugRE bound in validate.go

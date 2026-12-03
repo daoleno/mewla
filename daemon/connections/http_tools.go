@@ -13,8 +13,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/getkin/kin-openapi/openapi3"
 )
 
 func fingerprint(t Tool) string {
@@ -152,19 +150,17 @@ func openAPITools(spec json.RawMessage) ([]Tool, error) {
 		return nil, err
 	}
 	raw, _ := json.Marshal(expanded)
-	loader := openapi3.NewLoader()
-	loader.IsExternalRefsAllowed = false
-	api, err := loader.LoadFromData(raw)
-	if err != nil || api.Paths == nil || !strings.HasPrefix(api.OpenAPI, "3.0.") {
+	var api openAPIDocument
+	if err := json.Unmarshal(raw, &api); err != nil || api.Paths == nil || !strings.HasPrefix(api.OpenAPI, "3.0.") {
 		return nil, errors.New("supported document format is OpenAPI 3.0 with local, nonrecursive references")
 	}
 	tools := []Tool{}
 	names := map[string]bool{}
-	for path, item := range api.Paths.Map() {
+	for path, item := range api.Paths {
 		if !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "?#") || strings.Contains(path, "..") {
 			return nil, errors.New("invalid OpenAPI operation path")
 		}
-		for method, op := range item.Operations() {
+		for method, op := range item.operations() {
 			name := op.OperationID
 			if name == "" {
 				name = strings.ToLower(method) + " " + path
@@ -177,22 +173,21 @@ func openAPITools(spec json.RawMessage) ([]Tool, error) {
 			required := []string{}
 			groups := map[string]map[string]any{}
 			groupRequired := map[string][]string{}
-			params := append(append(openapi3.Parameters{}, item.Parameters...), op.Parameters...)
-			for _, pr := range params {
-				p := pr.Value
-				if p == nil || p.Schema == nil || p.Schema.Value == nil || (p.In != "path" && p.In != "query") {
+			params := append(append([]openAPIParameter{}, item.Parameters...), op.Parameters...)
+			for _, p := range params {
+				if p.Schema == nil || (p.In != "path" && p.In != "query") {
 					return nil, errors.New("OpenAPI adapter supports path and query parameters with schemas")
 				}
 				if p.Style != "" && p.Style != "simple" && p.Style != "form" {
 					return nil, errors.New("unsupported OpenAPI parameter serialization")
 				}
-				if p.Schema.Value.Type == nil || (!p.Schema.Value.Type.Is("string") && !p.Schema.Value.Type.Is("integer") && !p.Schema.Value.Type.Is("number") && !p.Schema.Value.Type.Is("boolean")) {
+				if !openAPIScalar(p.Schema) {
 					return nil, errors.New("OpenAPI path and query parameters must be scalar")
 				}
 				if groups[p.In] == nil {
 					groups[p.In] = map[string]any{}
 				}
-				groups[p.In][p.Name] = p.Schema.Value
+				groups[p.In][p.Name] = openAPISchema(p.Schema)
 				if p.Required {
 					groupRequired[p.In] = append(groupRequired[p.In], p.Name)
 				}
@@ -203,12 +198,12 @@ func openAPITools(spec json.RawMessage) ([]Tool, error) {
 					required = append(required, group)
 				}
 			}
-			if op.RequestBody != nil {
-				b := op.RequestBody.Value
-				if b == nil || b.Content["application/json"] == nil || b.Content["application/json"].Schema == nil {
+			if b := op.RequestBody; b != nil {
+				media := b.Content["application/json"]
+				if media == nil || media.Schema == nil {
 					return nil, errors.New("OpenAPI request bodies must use application/json")
 				}
-				fields["body"] = b.Content["application/json"].Schema.Value
+				fields["body"] = openAPISchema(media.Schema)
 				if b.Required {
 					required = append(required, "body")
 				}
@@ -403,4 +398,181 @@ func invokeOpenAPI(m *Manager, ctx context.Context, r *record, secret string, to
 		return nil, err
 	}
 	return m.invokeListed(ctx, r, tools, secret, tool, args, capture...)
+}
+
+// openAPIDocument is the part of an OpenAPI 3.0 document the adapter reads,
+// after expandRefs inlined every local reference. Schemas stay raw JSON and
+// are written out the way the OpenAPI library this replaced wrote them
+// (openAPISchema), so a refreshed plugin's tool schemas keep their bytes and
+// their confirmations.
+type openAPIDocument struct {
+	OpenAPI string                     `json:"openapi"`
+	Paths   map[string]openAPIPathItem `json:"paths"`
+}
+
+type openAPIPathItem struct {
+	Parameters []openAPIParameter `json:"parameters"`
+	Connect    *openAPIOperation  `json:"connect"`
+	Delete     *openAPIOperation  `json:"delete"`
+	Get        *openAPIOperation  `json:"get"`
+	Head       *openAPIOperation  `json:"head"`
+	Options    *openAPIOperation  `json:"options"`
+	Patch      *openAPIOperation  `json:"patch"`
+	Post       *openAPIOperation  `json:"post"`
+	Put        *openAPIOperation  `json:"put"`
+	Trace      *openAPIOperation  `json:"trace"`
+}
+
+func (item openAPIPathItem) operations() map[string]*openAPIOperation {
+	out := map[string]*openAPIOperation{}
+	for method, op := range map[string]*openAPIOperation{
+		http.MethodConnect: item.Connect, http.MethodDelete: item.Delete, http.MethodGet: item.Get,
+		http.MethodHead: item.Head, http.MethodOptions: item.Options, http.MethodPatch: item.Patch,
+		http.MethodPost: item.Post, http.MethodPut: item.Put, http.MethodTrace: item.Trace,
+	} {
+		if op != nil {
+			out[method] = op
+		}
+	}
+	return out
+}
+
+type openAPIOperation struct {
+	OperationID string             `json:"operationId"`
+	Summary     string             `json:"summary"`
+	Description string             `json:"description"`
+	Parameters  []openAPIParameter `json:"parameters"`
+	RequestBody *struct {
+		Required bool                         `json:"required"`
+		Content  map[string]*openAPIMediaType `json:"content"`
+	} `json:"requestBody"`
+}
+
+type openAPIMediaType struct {
+	Schema any `json:"schema"`
+}
+
+type openAPIParameter struct {
+	Name     string `json:"name"`
+	In       string `json:"in"`
+	Required bool   `json:"required"`
+	Style    string `json:"style"`
+	Schema   any    `json:"schema"`
+}
+
+// openAPIScalar reports a schema of exactly one scalar type.
+func openAPIScalar(schema any) bool {
+	m, ok := schema.(map[string]any)
+	if !ok {
+		return false
+	}
+	t := m["type"]
+	if list, ok := t.([]any); ok && len(list) == 1 {
+		t = list[0]
+	}
+	switch t {
+	case "string", "integer", "number", "boolean":
+		return true
+	}
+	return false
+}
+
+// Schema keywords whose value is a schema, a list of schemas, or a map of
+// schemas, for openAPISchema's walk.
+var (
+	openAPISubschema = map[string]bool{
+		"not": true, "items": true, "contains": true, "propertyNames": true,
+		"if": true, "then": true, "else": true,
+		"additionalProperties": true, "unevaluatedItems": true, "unevaluatedProperties": true,
+	}
+	openAPISubschemaList = map[string]bool{"oneOf": true, "anyOf": true, "allOf": true, "prefixItems": true}
+	openAPISubschemaMap  = map[string]bool{"properties": true, "patternProperties": true, "dependentSchemas": true, "$defs": true}
+	// Keywords written only when true, non-empty or non-zero.
+	openAPIOmitFalse = map[string]bool{
+		"uniqueItems": true, "nullable": true, "readOnly": true, "writeOnly": true,
+		"allowEmptyValue": true, "deprecated": true, "exclusiveMinimum": true, "exclusiveMaximum": true,
+	}
+	openAPIOmitEmpty = map[string]bool{
+		"oneOf": true, "anyOf": true, "allOf": true, "title": true, "format": true, "description": true,
+		"enum": true, "pattern": true, "required": true, "properties": true, "examples": true,
+		"prefixItems": true, "patternProperties": true, "dependentSchemas": true, "dependentRequired": true,
+		"$defs": true, "$schema": true, "$comment": true, "$id": true, "$anchor": true, "$dynamicRef": true,
+		"$dynamicAnchor": true, "contentMediaType": true, "contentEncoding": true,
+	}
+	openAPIOmitZero = map[string]bool{"minLength": true, "minItems": true, "minProperties": true}
+	// Keywords the library reads into a typed field, so null leaves them out.
+	openAPIKnown = map[string]bool{
+		"type": true, "default": true, "example": true, "externalDocs": true, "xml": true,
+		"minimum": true, "maximum": true, "multipleOf": true, "maxLength": true, "maxItems": true,
+		"maxProperties": true, "discriminator": true, "const": true, "minContains": true, "maxContains": true,
+	}
+)
+
+// openAPISchema copies a schema the way the OpenAPI library wrote it back:
+// keywords at their zero value are left out, a one-element type list is a
+// single type, and every other key (extensions included) is kept.
+func openAPISchema(schema any) any {
+	m, ok := schema.(map[string]any)
+	if !ok {
+		return schema
+	}
+	out := make(map[string]any, len(m))
+	for key, value := range m {
+		known := openAPIKnown[key] || openAPISubschema[key] || openAPISubschemaList[key] ||
+			openAPISubschemaMap[key] || openAPIOmitFalse[key] || openAPIOmitEmpty[key] || openAPIOmitZero[key]
+		if value == nil && known {
+			continue
+		}
+		switch {
+		case key == "type":
+			if list, ok := value.([]any); ok {
+				switch len(list) {
+				case 0:
+					continue
+				case 1:
+					value = list[0]
+				}
+			}
+		case openAPIOmitFalse[key] && value == false:
+			continue
+		case openAPIOmitZero[key] && value == float64(0):
+			continue
+		case openAPIOmitEmpty[key] && openAPIEmpty(value):
+			continue
+		}
+		switch {
+		case openAPISubschema[key]:
+			value = openAPISchema(value)
+		case openAPISubschemaList[key]:
+			if list, ok := value.([]any); ok {
+				copied := make([]any, len(list))
+				for index, item := range list {
+					copied[index] = openAPISchema(item)
+				}
+				value = copied
+			}
+		case openAPISubschemaMap[key]:
+			if schemas, ok := value.(map[string]any); ok {
+				copied := make(map[string]any, len(schemas))
+				for name, item := range schemas {
+					copied[name] = openAPISchema(item)
+				}
+				value = copied
+			}
+		}
+		out[key] = value
+	}
+	return out
+}
+
+func openAPIEmpty(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return v == ""
+	case []any:
+		return len(v) == 0
+	case map[string]any:
+		return len(v) == 0
+	}
+	return false
 }

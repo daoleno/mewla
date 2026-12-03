@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -109,7 +109,7 @@ type consoleResult struct {
 	Page   string   `json:"page"`
 }
 
-var consoleOutput = regexp.MustCompile(`MEWLA:([A-Za-z0-9+/=]+)`)
+var consoleOutput = lazyre.New(`MEWLA:([A-Za-z0-9+/=]+)`)
 
 func (c *chromeTools) script(dryRun bool) string {
 	config, _ := json.Marshal(map[string]any{"url": TailscaleCredentialsURL, "name": tailscaleClientName, "dryRun": dryRun, "scopes": consoleScopes()})

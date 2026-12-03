@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/google/uuid"
 )
 
@@ -43,7 +43,7 @@ const (
 // "all:read": the console offers that only as a preset that excludes Write.
 // Mewla still allows a change only with the person's say-so for the task.
 
-var tsClientSecret = regexp.MustCompile(`^tskey-client-([A-Za-z0-9]+)-[A-Za-z0-9]+$`)
+var tsClientSecret = lazyre.New(`^tskey-client-([A-Za-z0-9]+)-[A-Za-z0-9]+$`)
 
 // parseTailscaleCredential accepts what a person has on the Credential created
 // page: the client secret (tskey-client-<ID>-<random>, which carries the ID), or

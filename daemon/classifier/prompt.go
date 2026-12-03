@@ -3,10 +3,11 @@ package classifier
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // PromptKind names what a blocking prompt in an agent's terminal asks for.
@@ -157,11 +158,11 @@ func PromptID(kind PromptKind, parts ...string) string {
 }
 
 var (
-	promptRowRe     = regexp.MustCompile(`^\s*(?:[❯›>]\s*)?(\d{1,2})[.)]\s+(\S.*)$`)
-	promptCursorRe  = regexp.MustCompile(`^\s*[❯›>]\s*\d`)
-	cursorRowRe     = regexp.MustCompile(`^\s*[❯›]\s+(\S.*)$`)
-	promptBoxEdgeRe = regexp.MustCompile(`^[\s│┃|]+`)
-	promptRuleRe    = regexp.MustCompile(`^[\s─━╌╍┄┅┈┉-]{6,}$`)
+	promptRowRe     = lazyre.New(`^\s*(?:[❯›>]\s*)?(\d{1,2})[.)]\s+(\S.*)$`)
+	promptCursorRe  = lazyre.New(`^\s*[❯›>]\s*\d`)
+	cursorRowRe     = lazyre.New(`^\s*[❯›]\s+(\S.*)$`)
+	promptBoxEdgeRe = lazyre.New(`^[\s│┃|]+`)
+	promptRuleRe    = lazyre.New(`^[\s─━╌╍┄┅┈┉-]{6,}$`)
 )
 
 // parseNumberedMenu returns the numbered rows that end the given lines and
@@ -282,15 +283,15 @@ var (
 	// paragraph with the provider's name, says it will act on this request,
 	// and counts down. A line of a command that merely says "automatically
 	// deny" or "will automatically retry the request" is not this notice.
-	autoNoticeStartRe = regexp.MustCompile(`(?i)^(?:[⏱⚠]\x{FE0F}?\s*)?(?:claude\s+code|this\s+agent)\b`)
-	autoNoticeRe      = regexp.MustCompile(`(?i)^(?:[⏱⚠]\x{FE0F}?\s*)?(?:claude\s+code|this\s+agent)\s+will\s+auto(?:matically)?[\s-]*\w+\s+(?:this|the)\s+request\s+in\s+(?:about\s+|under\s+|less\s+than\s+)?(?:\d+:\d{2}|(?:\d+(?:\.\d+)?|an?|one)\s*(?:seconds?|secs?|minutes?|mins?|s|m))\b`)
+	autoNoticeStartRe = lazyre.New(`(?i)^(?:[⏱⚠]\x{FE0F}?\s*)?(?:claude\s+code|this\s+agent)\b`)
+	autoNoticeRe      = lazyre.New(`(?i)^(?:[⏱⚠]\x{FE0F}?\s*)?(?:claude\s+code|this\s+agent)\s+will\s+auto(?:matically)?[\s-]*\w+\s+(?:this|the)\s+request\s+in\s+(?:about\s+|under\s+|less\s+than\s+)?(?:\d+:\d{2}|(?:\d+(?:\.\d+)?|an?|one)\s*(?:seconds?|secs?|minutes?|mins?|s|m))\b`)
 	// What ends a notice's paragraph when no blank line does: the question
 	// under it or a menu row.
-	autoNoticeEndRe = regexp.MustCompile(`(?i)^(?:do you want\b|would you like\b|esc to cancel)`)
+	autoNoticeEndRe = lazyre.New(`(?i)^(?:do you want\b|would you like\b|esc to cancel)`)
 	// A remaining or elapsed time in brackets that ends a menu row: "Yes (28s)",
 	// "Yes (1m 5s)". Only a row's own trailing clock is provider UI; a clock
 	// anywhere else in a prompt may be part of the command being approved.
-	trailingClockRe = regexp.MustCompile(`\s*[(\[]\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h)(?:\s*\d+\s*s)?\s*[)\]]\s*$`)
+	trailingClockRe = lazyre.New(`\s*[(\[]\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h)(?:\s*\d+\s*s)?\s*[)\]]\s*$`)
 )
 
 // autoNoticeMaxLines bounds a notice paragraph: even a very narrow pane wraps

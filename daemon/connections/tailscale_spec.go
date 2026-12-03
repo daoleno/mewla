@@ -8,13 +8,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"gopkg.in/yaml.v3"
 )
 
@@ -57,7 +57,7 @@ type tsIndex struct {
 	list []*tsOperation
 }
 
-var tsScopePattern = regexp.MustCompile("(?i)OAuth Scope:?\\s*`([a-z_:]+)`")
+var tsScopePattern = lazyre.New("(?i)OAuth Scope:?\\s*`([a-z_:]+)`")
 
 // parseTailscaleSpec indexes the operations of Tailscale's OpenAPI document.
 // The document is YAML, OpenAPI 3.1, and refers to its own components; only

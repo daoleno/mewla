@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/sessionhost"
 	"github.com/daoleno/mewla/daemon/userunit"
 )
@@ -48,7 +48,7 @@ func (w *Watcher) SetSessionHost(cfg SessionHostConfig) {
 
 // Host Session ids are random, 96 bits, and never reused: a replaced Session
 // can never carry the id, so never the generation, of the one it replaced.
-var hostSessionIDPattern = regexp.MustCompile(`^mh-[0-9a-f]{24}$`)
+var hostSessionIDPattern = lazyre.New(`^mh-[0-9a-f]{24}$`)
 
 func newHostSessionID() (string, error) {
 	var b [12]byte

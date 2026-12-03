@@ -6,8 +6,9 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // RuntimeProjectID is the built-in project that owns the daemon's own log
@@ -83,7 +84,7 @@ func linkedCommonDir(marker string) (string, bool) {
 	return gitDir, true
 }
 
-var remoteSection = regexp.MustCompile(`^\[remote\s+"([^"]+)"\]`)
+var remoteSection = lazyre.New(`^\[remote\s+"([^"]+)"\]`)
 
 // readRemotes parses remote URLs from the repository's git config.
 func readRemotes(gitDir string) []Remote {
@@ -118,7 +119,7 @@ func readRemotes(gitDir string) []Remote {
 	return remotes
 }
 
-var remoteURL = regexp.MustCompile(`(?i)^(?:[a-z+]+://)?(?:[^@/]+@)?([^:/@]+)(?::\d+)?[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+var remoteURL = lazyre.New(`(?i)^(?:[a-z+]+://)?(?:[^@/]+@)?([^:/@]+)(?::\d+)?[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
 // githubSlug returns the owner and repository named by a GitHub remote URL.
 // hostName resolves an SSH host alias (e.g. "github-work") to its real host;

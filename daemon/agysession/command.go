@@ -7,9 +7,9 @@ package agysession
 
 import (
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/shellquote"
 )
 
@@ -20,7 +20,7 @@ const (
 	Flag = "--agy-session"
 )
 
-var idPattern = regexp.MustCompile(`^agy-[a-f0-9-]{36}$`)
+var idPattern = lazyre.New(`^agy-[a-f0-9-]{36}$`)
 
 // IsID reports a Session id Mewla made.
 func IsID(id string) bool { return idPattern.MatchString(id) }

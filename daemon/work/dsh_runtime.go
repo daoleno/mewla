@@ -13,19 +13,19 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/shellquote"
 	"github.com/daoleno/mewla/daemon/statedir"
 )
 
-var dshSessionIDPattern = regexp.MustCompile(`^session-[a-zA-Z0-9-]{1,100}$`)
+var dshSessionIDPattern = lazyre.New(`^session-[a-zA-Z0-9-]{1,100}$`)
 
 func DSHRoot() string {
 	home, _ := os.UserHomeDir()
@@ -129,7 +129,7 @@ type dshNative struct {
 	cookie  string
 }
 
-var dshLaunchURLPattern = regexp.MustCompile(`dsh web: (http://\S+)`)
+var dshLaunchURLPattern = lazyre.New(`dsh web: (http://\S+)`)
 
 // dshLaunchToken reads the launch token `dsh web` prints with its URL.
 func dshLaunchToken(output []byte) string {

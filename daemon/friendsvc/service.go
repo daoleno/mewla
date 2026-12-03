@@ -9,12 +9,12 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/friends"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/reqsign"
 )
 
@@ -39,7 +39,7 @@ const (
 	reportsToHide = 3
 )
 
-var handlePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{2,29}$`)
+var handlePattern = lazyre.New(`^[a-z0-9][a-z0-9_-]{2,29}$`)
 
 // Account is who a computer is signed in as.
 type Account struct {

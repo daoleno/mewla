@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // DefaultAnthropicMaxTokens is the output cap sent when the agent gave none:
@@ -281,7 +282,7 @@ func withoutThinking(blocks []map[string]any) []map[string]any {
 	return out
 }
 
-var notAnthropicName = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+var notAnthropicName = lazyre.New(`[^a-zA-Z0-9_-]`)
 
 // anthropicName fits a tool name or call id to what Anthropic takes.
 func anthropicName(s string) string {

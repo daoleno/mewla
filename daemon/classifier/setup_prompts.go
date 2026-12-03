@@ -1,9 +1,10 @@
 package classifier
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // Setup screens: what Claude Code and Codex show before their first
@@ -24,13 +25,13 @@ const (
 
 var (
 	// A numbered row of Claude's login menu: "❯ 1. Claude account with subscription · Individual, …".
-	claudeSetupRowRe = regexp.MustCompile(`^\s*(❯)?\s*(\d)\.\s+(\S.*)$`)
+	claudeSetupRowRe = lazyre.New(`^\s*(❯)?\s*(\d)\.\s+(\S.*)$`)
 	// A theme row: the cursor, then a check on the theme in use, then its name.
-	claudeThemeRowRe = regexp.MustCompile(`^\s*(❯)?\s*(?:✔\s*)?(\S.*)$`)
-	setupURLRe       = regexp.MustCompile(`^https://\S+$`)
-	codexDeviceRe    = regexp.MustCompile(`^[A-Z0-9]{4}-[A-Z0-9]{4,6}$`)
-	codexSetupRowRe  = regexp.MustCompile(`^\s*(>)?\s*(\d)\.\s+(\S.*)$`)
-	codexTrustRowRe  = regexp.MustCompile(`^\s*([›>])?\s*(\d)\.\s+(\S.*)$`)
+	claudeThemeRowRe = lazyre.New(`^\s*(❯)?\s*(?:✔\s*)?(\S.*)$`)
+	setupURLRe       = lazyre.New(`^https://\S+$`)
+	codexDeviceRe    = lazyre.New(`^[A-Z0-9]{4}-[A-Z0-9]{4,6}$`)
+	codexSetupRowRe  = lazyre.New(`^\s*(>)?\s*(\d)\.\s+(\S.*)$`)
+	codexTrustRowRe  = lazyre.New(`^\s*([›>])?\s*(\d)\.\s+(\S.*)$`)
 )
 
 // setupLines is the pane from Claude's latest banner (Codex: its latest

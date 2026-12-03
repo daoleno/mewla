@@ -21,12 +21,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // TrashGrace is how long a trashed item can be restored before Finalize
@@ -57,9 +57,9 @@ func (i Item) DeleteAfter() time.Time { return i.TrashedAt.Add(TrashGrace) }
 func TrashRoot(stateRoot string) string { return filepath.Join(stateRoot, "gc", "trash") }
 
 var (
-	idRE       = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[A-Za-z0-9_-]{1,40}$`)
-	dateDirRE  = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
-	idSanitize = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+	idRE       = lazyre.New(`^[0-9]{8}-[0-9]{6}-[A-Za-z0-9_-]{1,40}$`)
+	dateDirRE  = lazyre.New(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+	idSanitize = lazyre.New(`[^A-Za-z0-9_-]+`)
 )
 
 // Trash moves original into the trash and returns its record. original must

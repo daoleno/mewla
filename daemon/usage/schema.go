@@ -10,9 +10,10 @@ package usage
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // Event is one count. Props hold only schema values.
@@ -67,10 +68,10 @@ func setOf(values ...string) check {
 }
 
 var (
-	versionPattern = regexp.MustCompile(`^(dev|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,4}(-[0-9A-Za-z.]{1,20})?)$`)
-	idPattern      = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	dayPattern     = regexp.MustCompile(`^20[0-9]{2}-[01][0-9]-[0-3][0-9]$`)
-	osMajorPattern = regexp.MustCompile(`^[0-9]{1,2}$`)
+	versionPattern = lazyre.New(`^(dev|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,4}(-[0-9A-Za-z.]{1,20})?)$`)
+	idPattern      = lazyre.New(`^[0-9a-f]{32}$`)
+	dayPattern     = lazyre.New(`^20[0-9]{2}-[01][0-9]-[0-3][0-9]$`)
+	osMajorPattern = lazyre.New(`^[0-9]{1,2}$`)
 )
 
 func version(v string) bool { return versionPattern.MatchString(v) }

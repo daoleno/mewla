@@ -14,8 +14,9 @@ import (
 	"mime"
 	"net/http"
 	"path"
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 //go:embed all:dist
@@ -29,7 +30,7 @@ const (
 
 // Hashed build outputs never change content under the same name: `nsh
 // package` names each file, or the folder it is in, `<name>.<10 hex>`.
-var hashedSegment = regexp.MustCompile(`^[^.]+(\.[^.]+)*\.[0-9a-f]{10}(\.[A-Za-z0-9]+)?$`)
+var hashedSegment = lazyre.New(`^[^.]+(\.[^.]+)*\.[0-9a-f]{10}(\.[A-Za-z0-9]+)?$`)
 
 var contentTypes = map[string]string{
 	".css":         "text/css; charset=utf-8",

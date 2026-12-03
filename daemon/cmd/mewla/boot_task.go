@@ -8,11 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/platform"
 )
 
@@ -80,7 +80,7 @@ func bootTaskFind(runner bootRunner) (bootTaskRef, error) {
 	return ref, nil
 }
 
-var bootTaskUserIDRe = regexp.MustCompile(`(?s)<Principal\b.*?<UserId>([^<]*)</UserId>`)
+var bootTaskUserIDRe = lazyre.New(`(?s)<Principal\b.*?<UserId>([^<]*)</UserId>`)
 
 // bootTaskRunsAs: the task's principal is this user, by SID or account name
 // (Task Scheduler may give back either).

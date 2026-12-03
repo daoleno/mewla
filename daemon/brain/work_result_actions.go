@@ -8,11 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -44,7 +44,7 @@ const (
 	resultGitProbeTimeout = 3 * time.Second
 )
 
-var pullRequestURL = regexp.MustCompile(`https://(?:github\.com/[\w.-]+/[\w.-]+/pull/\d+|[\w.-]+(?::\d+)?(?:/[\w.-]+)+/-/merge_requests/\d+)`)
+var pullRequestURL = lazyre.New(`https://(?:github\.com/[\w.-]+/[\w.-]+/pull/\d+|[\w.-]+(?::\d+)?(?:/[\w.-]+)+/-/merge_requests/\d+)`)
 
 // workResultSource is what one result says and where its Worker worked.
 type workResultSource struct {

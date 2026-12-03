@@ -1,11 +1,12 @@
 package classifier
 
 import (
-	"github.com/daoleno/mewla/daemon/agysession"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/daoleno/mewla/daemon/agysession"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // WorkerState represents the classified state of a Worker's Session.
@@ -105,43 +106,43 @@ type Worker struct {
 // Static agent mode chrome such as Grok's "always-approve" footer must not match:
 // bare "approve|reject" previously false-positive blocked every Grok session in
 // YOLO/always-approve mode.
-var blockedPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)\(Y/n\)\s*$`),
-	regexp.MustCompile(`(?i)\(y/N\)\s*$`),
-	regexp.MustCompile(`(?i)\?\s*$`),
-	regexp.MustCompile(`(?i)Do you want to proceed`),
-	regexp.MustCompile(`(?i)Should I continue`),
+var blockedPatterns = []*lazyre.Regexp{
+	lazyre.New(`(?i)\(Y/n\)\s*$`),
+	lazyre.New(`(?i)\(y/N\)\s*$`),
+	lazyre.New(`(?i)\?\s*$`),
+	lazyre.New(`(?i)Do you want to proceed`),
+	lazyre.New(`(?i)Should I continue`),
 	// Interactive approval gates only (not "always-approve" mode chrome).
-	regexp.MustCompile(`(?i)please\s+approve`),
-	regexp.MustCompile(`(?i)approve\s+or\s+reject`),
-	regexp.MustCompile(`(?i)\breject\s+(this|the|and)\b`),
-	regexp.MustCompile(`(?i)Press enter to continue`),
-	regexp.MustCompile(`(?i)Press enter to confirm or esc to cancel`),
-	regexp.MustCompile(`(?i)Action Required`),
-	regexp.MustCompile(`(?i)Would you like`),
-	regexp.MustCompile(`(?i)Is this ok`),
-	regexp.MustCompile(`(?i)Shall I`),
+	lazyre.New(`(?i)please\s+approve`),
+	lazyre.New(`(?i)approve\s+or\s+reject`),
+	lazyre.New(`(?i)\breject\s+(this|the|and)\b`),
+	lazyre.New(`(?i)Press enter to continue`),
+	lazyre.New(`(?i)Press enter to confirm or esc to cancel`),
+	lazyre.New(`(?i)Action Required`),
+	lazyre.New(`(?i)Would you like`),
+	lazyre.New(`(?i)Is this ok`),
+	lazyre.New(`(?i)Shall I`),
 	// Antigravity (agy): its sign-in menu, which waits for a person in a browser.
-	regexp.MustCompile(`Select login method`),
+	lazyre.New(`Select login method`),
 	// Antigravity's permission dialog (agy 1.5.14): "Requesting permission for:",
 	// the action, "Run this command?" and "1. Yes, run command / 2. No, cancel".
-	regexp.MustCompile(`^Requesting permission for:?$`),
-	regexp.MustCompile(`^Run this command\?$`),
+	lazyre.New(`^Requesting permission for:?$`),
+	lazyre.New(`^Run this command\?$`),
 	// Claude Code specific
-	regexp.MustCompile(`(?i)Do you want to create`),
-	regexp.MustCompile(`(?i)Do you want to run`),
-	regexp.MustCompile(`(?i)Do you want to edit`),
-	regexp.MustCompile(`(?i)Do you want to delete`),
-	regexp.MustCompile(`(?i)Allow .+ to`),
+	lazyre.New(`(?i)Do you want to create`),
+	lazyre.New(`(?i)Do you want to run`),
+	lazyre.New(`(?i)Do you want to edit`),
+	lazyre.New(`(?i)Do you want to delete`),
+	lazyre.New(`(?i)Allow .+ to`),
 }
 
-var immediateBlockedPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)Press enter to confirm or esc to cancel`),
-	regexp.MustCompile(`(?i)Press enter to continue`),
-	regexp.MustCompile(`(?i)Action Required`),
+var immediateBlockedPatterns = []*lazyre.Regexp{
+	lazyre.New(`(?i)Press enter to confirm or esc to cancel`),
+	lazyre.New(`(?i)Press enter to continue`),
+	lazyre.New(`(?i)Action Required`),
 }
 
-var readyComposerLineRe = regexp.MustCompile(`^\s*(?:[›❯]\s*|→\s*Add a follow-up.*)$`)
+var readyComposerLineRe = lazyre.New(`^\s*(?:[›❯]\s*|→\s*Add a follow-up.*)$`)
 
 // Grok paints provider-native choice menus only in the live TUI. Canonical
 // conversation sources (updates.jsonl / chat_history.jsonl) do not carry the
@@ -149,30 +150,30 @@ var readyComposerLineRe = regexp.MustCompile(`^\s*(?:[›❯]\s*|→\s*Add a fol
 // live fact. Match structure, not one English billing string.
 // Optional ›/> prefix is Grok's selection caret; a plain-text screen has no reverse-video.
 // A screen may keep bare glyphs or parenthesize them as (○)/(●)/(O).
-var grokChoiceOptionRe = regexp.MustCompile(`(?i)^\s*[›>]?\s*[1-9]\s*(?:[○●◯◉◎]|\([○●◯◉◎Oo\s]*\))\s+\S`)
-var grokChoiceFooterRe = regexp.MustCompile(`(?i)(?:↑\s*/\s*↓|↑|↓).{0,24}navigate|(?i)\bnavigate\b.{0,40}\benter\b|(?i)\benter\s*:\s*submit\b|(?i)\benter\s+confirm\b`)
+var grokChoiceOptionRe = lazyre.New(`(?i)^\s*[›>]?\s*[1-9]\s*(?:[○●◯◉◎]|\([○●◯◉◎Oo\s]*\))\s+\S`)
+var grokChoiceFooterRe = lazyre.New(`(?i)(?:↑\s*/\s*↓|↑|↓).{0,24}navigate|(?i)\bnavigate\b.{0,40}\benter\b|(?i)\benter\s*:\s*submit\b|(?i)\benter\s+confirm\b`)
 
 // failedPatterns match output that indicates the agent has encountered an error.
-var failedPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)^error:`),
-	regexp.MustCompile(`(?i)^fatal:`),
-	regexp.MustCompile(`(?i)^panic:`),
-	regexp.MustCompile(`(?i)traceback \(most recent call last\)`),
-	regexp.MustCompile(`(?i)unhandled exception`),
-	regexp.MustCompile(`\bFAILED\b`),
-	regexp.MustCompile(`(?i)command not found`),
-	regexp.MustCompile(`(?i)permission denied`),
-	regexp.MustCompile(`(?i)segmentation fault`),
+var failedPatterns = []*lazyre.Regexp{
+	lazyre.New(`(?i)^error:`),
+	lazyre.New(`(?i)^fatal:`),
+	lazyre.New(`(?i)^panic:`),
+	lazyre.New(`(?i)traceback \(most recent call last\)`),
+	lazyre.New(`(?i)unhandled exception`),
+	lazyre.New(`\bFAILED\b`),
+	lazyre.New(`(?i)command not found`),
+	lazyre.New(`(?i)permission denied`),
+	lazyre.New(`(?i)segmentation fault`),
 	// Antigravity (agy) prints this when a turn ends on a model or API error
 	// that its own retries did not clear.
-	regexp.MustCompile(`^⚠ agent executor error`),
+	lazyre.New(`^⚠ agent executor error`),
 }
 
-var nonFatalDiagnosticStartPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)\bwork transcript lookup failed for (codex|claude)\b`),
+var nonFatalDiagnosticStartPatterns = []*lazyre.Regexp{
+	lazyre.New(`(?i)\bwork transcript lookup failed for (codex|claude)\b`),
 }
 
-var timestampedLogLineRe = regexp.MustCompile(`^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\b`)
+var timestampedLogLineRe = lazyre.New(`^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\b`)
 
 // Classify determines screen-derived state from Session output and liveness.
 //
@@ -361,7 +362,7 @@ func isAntigravityCommand(command string) bool {
 	return commandBaseName(command) == "agy"
 }
 
-var antigravityChromeRe = regexp.MustCompile(`^(?:─{8,}|>|\? for shortcuts\b.*)$`)
+var antigravityChromeRe = lazyre.New(`^(?:─{8,}|>|\? for shortcuts\b.*)$`)
 
 // withoutAntigravityChrome drops agy's composer frame (the rules, the empty
 // "> " line and the "? for shortcuts" footer), which is on screen whenever agy

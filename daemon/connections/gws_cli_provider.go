@@ -8,10 +8,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // gwsCLI is Google's official Workspace CLI (github.com/googleworkspace/cli).
@@ -87,7 +88,7 @@ func (gwsCLI) loginArgs(string) []string {
 	return []string{"auth", "login", "-s", gwsServices}
 }
 
-var gwsRedirect = regexp.MustCompile(`^http://(localhost|127\.0\.0\.1):([0-9]{2,5})/?$`)
+var gwsRedirect = lazyre.New(`^http://(localhost|127\.0\.0\.1):([0-9]{2,5})/?$`)
 
 // gwsLoopbackPort is the port of the one-shot listener gws opened for this sign-in.
 func gwsLoopbackPort(address string) (string, bool) {
@@ -110,7 +111,7 @@ func (gwsCLI) loginURL(output string) string {
 	return ""
 }
 
-var gwsAuthCode = regexp.MustCompile(`^[A-Za-z0-9/_.~-]{8,1000}$`)
+var gwsAuthCode = lazyre.New(`^[A-Za-z0-9/_.~-]{8,1000}$`)
 
 // gwsCallback reads the address the browser ended on. Only the code and scope
 // are taken from it: the pasted text never chooses the host, port or path the
@@ -178,7 +179,7 @@ func (gwsCLI) syncProfiles(m *Manager, ctx context.Context, force bool) error {
 func (gwsCLI) profileRecord(m *Manager, p string) *record { return m.gwsProfileRecord(p) }
 
 var gwsHelperReads = map[string]bool{"gmail +triage": true, "gmail +read": true, "calendar +agenda": true}
-var gwsGetMethod = regexp.MustCompile(`^get[A-Z][A-Za-z]*$`)
+var gwsGetMethod = lazyre.New(`^get[A-Z][A-Za-z]*$`)
 
 // Reads are an allowlist: list/get-style methods, free/busy and the read
 // helpers. Anything else, including sending mail, creating or changing events

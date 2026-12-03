@@ -1,10 +1,11 @@
 package watcher
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // Claude Code AskUserQuestion TUI (verified against 2.1.296, wide and narrow
@@ -72,13 +73,13 @@ type claudeChoiceScreen struct {
 }
 
 var (
-	claudeChoiceRowRe       = regexp.MustCompile(`^\s*(❯)?\s*(\d+)\.\s(.*)$`)
-	claudeChoiceCheckboxRe  = regexp.MustCompile(`^\[([ ✔])\]\s?(.*)$`)
-	claudeChoiceBoxRe       = regexp.MustCompile(`\s{2,}[│┌└├┐┘].*$`)
-	claudeChoiceSubmitRowRe = regexp.MustCompile(`^\s*(❯)?\s*Submit\s*$`)
-	claudeChoiceReviewRowRe = regexp.MustCompile(`^\s*(❯)?\s*1\.\sSubmit answers\s*$`)
-	claudeChoiceTabRe       = regexp.MustCompile(`([☐☒])\s+(.+?)(?:\s{2,}|$)`)
-	claudeChoiceGutterRe    = regexp.MustCompile(`^\s*│\s?`)
+	claudeChoiceRowRe       = lazyre.New(`^\s*(❯)?\s*(\d+)\.\s(.*)$`)
+	claudeChoiceCheckboxRe  = lazyre.New(`^\[([ ✔])\]\s?(.*)$`)
+	claudeChoiceBoxRe       = lazyre.New(`\s{2,}[│┌└├┐┘].*$`)
+	claudeChoiceSubmitRowRe = lazyre.New(`^\s*(❯)?\s*Submit\s*$`)
+	claudeChoiceReviewRowRe = lazyre.New(`^\s*(❯)?\s*1\.\sSubmit answers\s*$`)
+	claudeChoiceTabRe       = lazyre.New(`([☐☒])\s+(.+?)(?:\s{2,}|$)`)
+	claudeChoiceGutterRe    = lazyre.New(`^\s*│\s?`)
 )
 
 func isClaudeChoiceSeparator(line string) bool {

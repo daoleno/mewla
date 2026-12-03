@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -66,7 +66,7 @@ func (j *headlessJudge) Judge(ctx context.Context, brief string) (JudgeVerdict, 
 // judgeAPIErrorRe is how Claude Code prints an upstream refusal in print mode:
 // "API Error: 403 Insufficient account balance". It prefixes any 403 with
 // "Failed to authenticate.", whatever the upstream meant.
-var judgeAPIErrorRe = regexp.MustCompile(`API Error: (\d{3})\b[\s·:-]*([^\n]*)`)
+var judgeAPIErrorRe = lazyre.New(`API Error: (\d{3})\b[\s·:-]*([^\n]*)`)
 
 // judgeRunError says why the judge could not answer: the route it went
 // through and what that route answered, or that it timed out or was killed.

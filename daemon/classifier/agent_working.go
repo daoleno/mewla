@@ -1,8 +1,9 @@
 package classifier
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // AgentWorkingOnScreen reports whether an agent's own screen shows it working
@@ -40,8 +41,8 @@ const (
 )
 
 var (
-	agentInterruptRe = regexp.MustCompile(`(?i)\besc to interrupt\b`)
+	agentInterruptRe = lazyre.New(`(?i)\besc to interrupt\b`)
 	// A glyph, a verb with an ellipsis, then the running time: "(12s",
 	// "(8m 48s", "(59m", "(2h 39m 51s".
-	agentSpinnerRe = regexp.MustCompile(`^[^\p{L}\p{N}\s]\s+\p{L}[\p{L}'’-]*…\s+\(\d+[hms]\b`)
+	agentSpinnerRe = lazyre.New(`^[^\p{L}\p{N}\s]\s+\p{L}[\p{L}'’-]*…\s+\(\d+[hms]\b`)
 )

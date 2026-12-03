@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // WorkShown is how a Work reads in the person's list: a short name for the
@@ -447,7 +448,7 @@ func (s *Store) personRecent(n int, now time.Time) []personMessage {
 // language the judge writes in.
 const personLanguageRecent = 30
 
-var personMarkup = regexp.MustCompile(`(?s)<mewla_attachments>.*?</mewla_attachments>`)
+var personMarkup = lazyre.New(`(?s)<mewla_attachments>.*?</mewla_attachments>`)
 
 func personMessageOf(body []byte) (personMessage, bool) {
 	var row struct {

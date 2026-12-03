@@ -12,9 +12,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // slackUploadFiles is how many files one send_files message carries.
@@ -29,7 +30,7 @@ func slackUploadTimeout(total int64) time.Duration {
 	return slackFileTimeout + time.Duration(total>>19)*time.Second
 }
 
-var slackMimePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$`)
+var slackMimePattern = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$`)
 
 // slackUpload is one file ready to send: opened, measured and named.
 type slackUpload struct {

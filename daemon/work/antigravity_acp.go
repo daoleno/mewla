@@ -13,13 +13,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/workerproc"
 )
 
@@ -248,7 +248,7 @@ func replayAntigravityConversation(binary, cwd, id string) ([]antigravityACPUpda
 	return updates, nil
 }
 
-var antigravityExitCodePattern = regexp.MustCompile(`Command exited with code (-?\d+)`)
+var antigravityExitCodePattern = lazyre.New(`Command exited with code (-?\d+)`)
 
 // projectAntigravityConversation turns the updates of a replayed conversation
 // into the events of the Brain chat. Consecutive chunks of one kind are one
@@ -393,7 +393,7 @@ func projectAntigravityUpdates(id, cwd, path string, updates []antigravityACPUpd
 // turn.
 const antigravityWorkEventEnd = "</mewla_work_event>"
 
-var antigravityQueuedWorkEvents = regexp.MustCompile(`(?s)<mewla_work_event>.*?</mewla_work_event>`)
+var antigravityQueuedWorkEvents = lazyre.New(`(?s)<mewla_work_event>.*?</mewla_work_event>`)
 
 // splitQueuedAntigravityInputs gives each Work event that agy joined into one
 // user message its own user message again. Mewla confirms that a message

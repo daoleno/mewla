@@ -3,10 +3,11 @@ package watcher
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // ErrMessageRewindRefused marks a rewind the daemon declined before changing
@@ -212,7 +213,7 @@ type claudeRewindScreen struct {
 	Running     bool
 }
 
-var claudeConfirmOption = regexp.MustCompile(`^\s*(❯)?\s*\d+\.\s+(.+?)\s*$`)
+var claudeConfirmOption = lazyre.New(`^\s*(❯)?\s*\d+\.\s+(.+?)\s*$`)
 
 func parseClaudeRewindScreen(screen string) claudeRewindScreen {
 	lines := strings.Split(screen, "\n")
@@ -366,8 +367,8 @@ type codexRewindScreen struct {
 }
 
 var (
-	ansiSequence     = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
-	codexSelectedRow = regexp.MustCompile(`\x1b\[0;7m(.*?)\x1b\[0m`)
+	ansiSequence     = lazyre.New(`\x1b\[[0-9;?]*[a-zA-Z]`)
+	codexSelectedRow = lazyre.New(`\x1b\[0;7m(.*?)\x1b\[0m`)
 )
 
 const codexComposerPlaceholder = "Ask Codex to do anything"
@@ -468,7 +469,7 @@ type piRewindScreen struct {
 }
 
 // The "•" marks a row on the active branch; only those may be chosen.
-var piUserRow = regexp.MustCompile(`^›\s*[├└│─ ]*•\s*user:\s*(.*)$`)
+var piUserRow = lazyre.New(`^›\s*[├└│─ ]*•\s*user:\s*(.*)$`)
 
 func parsePiRewindScreen(screen string) piRewindScreen {
 	var out piRewindScreen

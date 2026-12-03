@@ -9,12 +9,12 @@ import (
 	"mime/multipart"
 	"mime/quotedprintable"
 	"net/mail"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"golang.org/x/net/html"
 	"golang.org/x/text/encoding/htmlindex"
 )
@@ -300,7 +300,7 @@ func collapseBlankLines(text string) string {
 	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
-var urlPattern = regexp.MustCompile(`https?://[^\s<>"'()\[\]]+`)
+var urlPattern = lazyre.New(`https?://[^\s<>"'()\[\]]+`)
 
 // findLinks lists the message's web links, HTML anchors first, without
 // tracking pixels' duplicates.
@@ -345,13 +345,13 @@ func findLinks(htmlSource, text string) []string {
 }
 
 var (
-	codeWords   = regexp.MustCompile(`(?i)(code|otp|one[- ]time|verif|confirm|passcode|pin|token|security|login|sign[- ]?in|验证码|校验码|动态码|認証|코드)`)
-	digitCode   = regexp.MustCompile(`(^|[^0-9A-Za-z])([0-9]{4,8})([^0-9A-Za-z]|$)`)
-	spacedCode  = regexp.MustCompile(`(^|[^0-9])([0-9]{3}[ -][0-9]{3})([^0-9]|$)`)
-	mixedCode   = regexp.MustCompile(`(^|[^0-9A-Za-z])([A-Z0-9]{6,8})([^0-9A-Za-z]|$)`)
-	hasDigit    = regexp.MustCompile(`[0-9]`)
-	hasLetter   = regexp.MustCompile(`[A-Z]`)
-	yearPattern = regexp.MustCompile(`^(19|20)[0-9]{2}$`)
+	codeWords   = lazyre.New(`(?i)(code|otp|one[- ]time|verif|confirm|passcode|pin|token|security|login|sign[- ]?in|验证码|校验码|动态码|認証|코드)`)
+	digitCode   = lazyre.New(`(^|[^0-9A-Za-z])([0-9]{4,8})([^0-9A-Za-z]|$)`)
+	spacedCode  = lazyre.New(`(^|[^0-9])([0-9]{3}[ -][0-9]{3})([^0-9]|$)`)
+	mixedCode   = lazyre.New(`(^|[^0-9A-Za-z])([A-Z0-9]{6,8})([^0-9A-Za-z]|$)`)
+	hasDigit    = lazyre.New(`[0-9]`)
+	hasLetter   = lazyre.New(`[A-Z]`)
+	yearPattern = lazyre.New(`^(19|20)[0-9]{2}$`)
 )
 
 // findCodes picks likely one-time codes: digit runs of 4 to 8 (or "123 456"),

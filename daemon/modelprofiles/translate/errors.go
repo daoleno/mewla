@@ -3,8 +3,9 @@ package translate
 import (
 	"encoding/json"
 	"net/http"
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // upstreamBody is the error object of any of the three APIs:
@@ -31,7 +32,7 @@ func (b *upstreamBody) toError(status int) *Error {
 }
 
 // contextWords are how APIs say a prompt is longer than the model's window.
-var contextWords = regexp.MustCompile(`(?i)context.?length|context.?window|maximum context|prompt is too long|too many (input )?tokens|input is too long|exceeds? the (model'?s? )?(maximum|context)|reduce the length|context_length_exceeded|上下文长度|超出.*(上下文|长度)`)
+var contextWords = lazyre.New(`(?i)context.?length|context.?window|maximum context|prompt is too long|too many (input )?tokens|input is too long|exceeds? the (model'?s? )?(maximum|context)|reduce the length|context_length_exceeded|上下文长度|超出.*(上下文|长度)`)
 
 func errorKind(status int, code, message string) string {
 	if contextWords.MatchString(code) || contextWords.MatchString(message) {

@@ -1,8 +1,9 @@
 package memorysearch
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 const redacted = "[redacted]"
@@ -36,10 +37,10 @@ func Redact(text string) string {
 }
 
 var (
-	pemBlock    = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`)
-	urlPassword = regexp.MustCompile(`(://[^\s/:@]+:)[^\s/@]+@`)
-	bearerToken = regexp.MustCompile(`(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{16,}`)
-	keyedPrefix = regexp.MustCompile(
+	pemBlock    = lazyre.New(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`)
+	urlPassword = lazyre.New(`(://[^\s/:@]+:)[^\s/@]+@`)
+	bearerToken = lazyre.New(`(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{16,}`)
+	keyedPrefix = lazyre.New(
 		`\b(?:sk-[A-Za-z0-9_-]{16,}` +
 			`|gh[pousr]_[A-Za-z0-9]{20,}` +
 			`|github_pat_[A-Za-z0-9_]{20,}` +
@@ -51,15 +52,15 @@ var (
 			`|hf_[A-Za-z0-9]{30,}` +
 			`|pk_(?:live|test)_[A-Za-z0-9]{16,}` +
 			`|sk_(?:live|test)_[A-Za-z0-9]{16,})`)
-	jwtToken = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`)
-	hexRun   = regexp.MustCompile(`\b[0-9a-fA-F]{41,}\b`)
+	jwtToken = lazyre.New(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`)
+	hexRun   = lazyre.New(`\b[0-9a-fA-F]{41,}\b`)
 	// randomRun finds candidates for base64-like secrets; looksRandom decides.
-	randomRun = regexp.MustCompile(`[A-Za-z0-9+/_]{40,}={0,2}`)
+	randomRun = lazyre.New(`[A-Za-z0-9+/_]{40,}={0,2}`)
 
 	// secretAssignment matches KEY=value, KEY: value and "key": "value" where
 	// the key name says it is a secret. redactAssignment keeps only the shapes
 	// that look like a value rather than prose.
-	secretAssignment = regexp.MustCompile(
+	secretAssignment = lazyre.New(
 		`(?i)(["']?[A-Za-z0-9_.-]*(?:secret|token|passw(?:or)?d|passwd|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth[_-]?key)[A-Za-z0-9_.-]*["']?)(\s*[=:]\s*)("[^"\n]*"|'[^'\n]*'|[^\s"',;]+)`)
 )
 

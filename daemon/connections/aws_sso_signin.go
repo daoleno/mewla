@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // IAM Identity Center (SSO) sign-in. A sign-in belongs to an sso-session, not
@@ -27,7 +28,7 @@ import (
 // account signs in to the session with a device code, then writes a profile
 // for each account and role the person may use.
 
-var awsSSOSessionHeader = regexp.MustCompile(`^\s*\[\s*sso-session\s+([^\]]+?)\s*\]`)
+var awsSSOSessionHeader = lazyre.New(`^\s*\[\s*sso-session\s+([^\]]+?)\s*\]`)
 
 // awsSSOSessions reads the [sso-session NAME] sections of the config.
 func awsSSOSessions(raw []byte) map[string]map[string]string {
@@ -56,7 +57,7 @@ var awsPortalRegion = []*regexp.Regexp{
 	regexp.MustCompile(`^[a-z0-9-]+\.portal\.([a-z]{2}(-[a-z]+)+-\d)\.app\.aws$`),
 	regexp.MustCompile(`^[a-z0-9-]+\.([a-z]{2}(-[a-z]+)+-\d)\.portal\.amazonaws\.com$`),
 }
-var awsRegionName = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`)
+var awsRegionName = lazyre.New(`^[a-z]{2}(-[a-z]+)+-\d$`)
 
 // awsPortal checks an access portal address and finds its region: newer
 // portals name it in the host; a d-… .awsapps.com portal does not, so region
@@ -261,7 +262,7 @@ func (m *Manager) listAWSAssignments(ctx context.Context, region, accessToken st
 	return out, nil
 }
 
-var awsProfileUnsafe = regexp.MustCompile(`[^a-z0-9_.-]+`)
+var awsProfileUnsafe = lazyre.New(`[^a-z0-9_.-]+`)
 
 // awsAssignmentProfile is a readable profile name: the account, and the role
 // too when the person has more than one role in that account.

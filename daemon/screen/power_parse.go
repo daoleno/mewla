@@ -1,12 +1,13 @@
 package screen
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
-var batteryPercent = regexp.MustCompile(`(\d{1,3})%`)
+var batteryPercent = lazyre.New(`(\d{1,3})%`)
 
 // parsePMSetBattery reads `pmset -g batt`, for example:
 //

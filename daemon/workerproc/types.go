@@ -5,14 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
-var resourceIDRE = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
+var resourceIDRE = lazyre.New(`^[a-zA-Z0-9_.-]+$`)
 
 type Lease struct {
 	Observed   []ProcessIdentity `json:"observed,omitempty"`

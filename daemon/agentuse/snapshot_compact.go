@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // An agent that wants to act on a busy page needs its controls, not every
@@ -23,9 +24,9 @@ var interactiveRoles = map[string]bool{
 var valueRoles = map[string]bool{"textbox": true, "combobox": true, "searchbox": true, "spinbutton": true, "slider": true}
 
 // One line of Playwright's YAML tree: - role "name" [attr] [ref=…]: rest
-var snapshotLine = regexp.MustCompile(`^\s*- ([a-z]+)(?: ("(?:[^"\\]|\\.)*"))?((?: \[[^\]]*\])*)(?::(.*))?$`)
+var snapshotLine = lazyre.New(`^\s*- ([a-z]+)(?: ("(?:[^"\\]|\\.)*"))?((?: \[[^\]]*\])*)(?::(.*))?$`)
 
-var keptAttribute = regexp.MustCompile(`\[(ref=[^\]]*|level=[^\]]*|checked|disabled|expanded|selected|pressed|required|readonly)\]`)
+var keptAttribute = lazyre.New(`\[(ref=[^\]]*|level=[^\]]*|checked|disabled|expanded|selected|pressed|required|readonly)\]`)
 
 const interactiveSchemaText = "Return only the page's controls (buttons, links, fields, options) and headings, each with its ref, instead of the whole tree. A busy page's whole tree can be hundreds of thousands of tokens."
 

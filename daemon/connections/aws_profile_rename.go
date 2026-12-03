@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/daoleno/mewla/daemon/atomicfile"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/atomicfile"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
-var awsNewProfile = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+var awsNewProfile = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 
 func renameAWSSections(raw []byte, old, name string, config bool) []byte {
 	lines := strings.SplitAfter(string(raw), "\n")

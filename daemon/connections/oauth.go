@@ -155,6 +155,7 @@ func (o *oauthSpec) acceptsRedirect(c *OAuthClientConfig) bool {
 	return o != nil && o.ExtraRedirect != nil && c.RedirectURL == o.ExtraRedirect.URL && (!o.ExtraRedirect.PublicOnly || c.ClientSecret == "")
 }
 func (m *Manager) oauthConfigured() []string {
+	ensureCatalog()
 	configured := []string{}
 	for _, e := range integrations {
 		if e.OAuth == nil || !e.OAuth.Configurable {

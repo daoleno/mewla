@@ -5,13 +5,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/daoleno/mewla/daemon/hostdeps"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // chromeInstall is the user's everyday Google Chrome on this computer.
@@ -78,7 +78,7 @@ func findChrome(home string) (chromeInstall, bool) {
 	return chromeInstall{}, false
 }
 
-var profileDirName = regexp.MustCompile(`^(Default|Profile \d+)$`)
+var profileDirName = lazyre.New(`^(Default|Profile \d+)$`)
 
 // extensionProfile picks the Chrome profile that has the extension, the
 // last-used one first, the same choice the Playwright MCP server makes.

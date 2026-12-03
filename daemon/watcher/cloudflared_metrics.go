@@ -7,8 +7,9 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"regexp"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // A Quick Tunnel's public hostname and readiness come from cloudflared's own
@@ -38,7 +39,7 @@ func reserveLoopbackAddress() (string, error) {
 	return listener.Addr().String(), nil
 }
 
-var quickTunnelHostname = regexp.MustCompile(`^[a-z0-9-]+\.trycloudflare\.com$`)
+var quickTunnelHostname = lazyre.New(`^[a-z0-9-]+\.trycloudflare\.com$`)
 
 // publicURL is the tunnel's https URL, or "" while cloudflared has not
 // published one. A hostname outside trycloudflare.com is an error.

@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/procspawn"
 	"github.com/daoleno/mewla/daemon/workerproc"
 
@@ -865,7 +865,7 @@ func CleanCodexDisplayText(value string) string {
 	return value
 }
 
-var codexGoalInternalContextPattern = regexp.MustCompile(
+var codexGoalInternalContextPattern = lazyre.New(
 	`(?is)<codex_internal_context\b[^>]*\bsource\s*=\s*["']goal["'][^>]*>.*?</codex_internal_context\s*>|<codex_internal_context\b[^>]*\bsource\s*=\s*["']goal["'][^>]*/\s*>`,
 )
 

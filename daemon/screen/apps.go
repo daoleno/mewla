@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // App is one running app with a window, as an agent targets it.
@@ -130,7 +131,7 @@ type appOpener interface {
 }
 
 // bundleID is how an app's bundle id looks, such as com.apple.Notes.
-var bundleID = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+){2,}$`)
+var bundleID = lazyre.New(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+){2,}$`)
 
 // checkAppName refuses anything but an app's name or bundle id: open_app
 // never opens a file, a URL or a command-line option.

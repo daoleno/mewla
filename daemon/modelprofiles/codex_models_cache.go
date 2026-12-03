@@ -97,8 +97,8 @@ func normalizeModelPresentationMetadata(metadata modelPresentationMetadata) mode
 // (display name, effort contract, context window) as presentation metadata.
 // Deterministic; independent of the volatile installed-CLI models cache.
 func pinnedCodexPresentationMetadata() map[string]modelPresentationMetadata {
-	out := make(map[string]modelPresentationMetadata, len(codexModelCatalog))
-	for _, entry := range codexModelCatalog {
+	out := make(map[string]modelPresentationMetadata, len(codexModelCatalog()))
+	for _, entry := range codexModelCatalog() {
 		presets := []CodexReasoningEffortPreset{}
 		defaultEffort := ""
 		if entry.Effort != nil {

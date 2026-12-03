@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // What a Provider connection was asked, kept on the daemon for its page: each
@@ -260,7 +261,7 @@ func firstRate(rate, fallback *float64) float64 {
 	return *fallback
 }
 
-var usageSecretRE = regexp.MustCompile(`\b(sk|pk|rk|key)-[A-Za-z0-9_\-]{8,}`)
+var usageSecretRE = lazyre.New(`\b(sk|pk|rk|key)-[A-Za-z0-9_\-]{8,}`)
 
 // cleanUsageMessage keeps a failure's words short and without a key an
 // upstream may have echoed back.

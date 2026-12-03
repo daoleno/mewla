@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/procspawn"
 	"github.com/daoleno/mewla/daemon/shellquote"
 )
@@ -246,13 +246,13 @@ type ClaudeTranscriptChoice struct {
 	At       time.Time
 }
 
-var claudeSwitchLine = regexp.MustCompile("^Set model to `?([^`<]+?)`?( for this session only| and saved as your default for new sessions)?(?: with `?([a-z]+)`? effort)?$")
+var claudeSwitchLine = lazyre.New("^Set model to `?([^`<]+?)`?( for this session only| and saved as your default for new sessions)?(?: with `?([a-z]+)`? effort)?$")
 
-var claudeANSI = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
+var claudeANSI = lazyre.New("\x1b\\[[0-9;]*[A-Za-z]")
 
 // claudeEffortLine is Claude's answer to /effort: "Set effort level to high
 // (saved as your default for new sessions): …".
-var claudeEffortLine = regexp.MustCompile("^Set effort level to `?([a-z]+)`?")
+var claudeEffortLine = lazyre.New("^Set effort level to `?([a-z]+)`?")
 
 // ClaudeSwitch is what Claude's /model answered, in its own words: "Set
 // model to `Sonnet 5.5` for this session only with `low` effort", "Kept
@@ -468,8 +468,8 @@ type ClaudePicker struct {
 }
 
 var (
-	claudePickerOption = regexp.MustCompile(`^\s*(❯)?\s*(\d+)\.\s+(.+?)(?:\s+✔)?(?:\s{2,}.*)?$`)
-	claudePickerEffort = regexp.MustCompile(`(?i)\b([a-z]+) effort\b(?: \(default\))?.*(?:←|to adjust)`)
+	claudePickerOption = lazyre.New(`^\s*(❯)?\s*(\d+)\.\s+(.+?)(?:\s+✔)?(?:\s{2,}.*)?$`)
+	claudePickerEffort = lazyre.New(`(?i)\b([a-z]+) effort\b(?: \(default\))?.*(?:←|to adjust)`)
 )
 
 // ParseClaudePicker reads the last model picker on a Claude Code screen.
@@ -547,7 +547,7 @@ func ClaudePromptInput(screen string) (input string, prompt bool) {
 // claudePromptPlaceholder is the dimmed text Claude shows in an empty prompt
 // (a suggestion on a new conversation, a hint after a provider error), the
 // shapes watcher's claudeComposerRe accepts as an empty composer.
-var claudePromptPlaceholder = regexp.MustCompile(`^(?:Try[\t ]+(?:"[^"\n]+"|“[^”\n]+”|'[^'\n]+')|Resend your message to try again|Once fixed, resend your message)$`)
+var claudePromptPlaceholder = lazyre.New(`^(?:Try[\t ]+(?:"[^"\n]+"|“[^”\n]+”|'[^'\n]+')|Resend your message to try again|Once fixed, resend your message)$`)
 
 // ClaudeTranscriptFor is the transcript of a Claude Worker the way its Chat
 // finds it ("" when it has none yet).

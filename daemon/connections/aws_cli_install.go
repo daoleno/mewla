@@ -13,13 +13,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"golang.org/x/crypto/openpgp"
 )
 
@@ -57,7 +57,7 @@ func awsInstallHint(goos, arch string) string {
 
 var awsInstallMu sync.Mutex
 
-var awsVersion = regexp.MustCompile(`^aws-cli/2\.(\d+)\.(\d+)\b`)
+var awsVersion = lazyre.New(`^aws-cli/2\.(\d+)\.(\d+)\b`)
 
 func validAWSVersion(value string) bool {
 	match := awsVersion.FindStringSubmatch(strings.TrimSpace(value))

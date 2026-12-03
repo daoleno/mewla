@@ -11,9 +11,10 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // macOS keeps Screen Recording and Accessibility grants for as long as an
@@ -51,7 +52,7 @@ func IdentityDir(home string) string {
 // Runner runs a command and returns its combined output.
 type Runner func(name string, args ...string) ([]byte, error)
 
-var sha1Line = regexp.MustCompile(`(?m)^SHA-1 hash: ([0-9A-F]{40})$`)
+var sha1Line = lazyre.New(`(?m)^SHA-1 hash: ([0-9A-F]{40})$`)
 
 // LocalSigner returns a Signer for this Mac's local identity, creating the
 // keychain and identity the first time. Every step is safe to repeat.

@@ -5,12 +5,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/sessionhost"
 )
 
@@ -32,7 +32,7 @@ type attachEntry struct {
 // Session, and of the hidden ones only Brain.
 func (e attachEntry) listed() bool { return e.Live && (!e.Hidden || e.Brain) }
 
-var workerNameSuffix = regexp.MustCompile(` \([^()]*\)$`)
+var workerNameSuffix = lazyre.New(` \([^()]*\)$`)
 
 // bareWorkerName drops the " (id)" the daemon appends to a Worker's name in
 // its list.

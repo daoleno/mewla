@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/daoleno/mewla/daemon/agysession"
+	"github.com/daoleno/mewla/daemon/lazyre"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/classifier"
@@ -49,8 +49,8 @@ const openCodeInputReadyTimeout = 15 * time.Second
 // Recent Codex panes keep the current composer and model/context footer
 // visible after the one-time banner has scrolled away. The pair is current UI
 // evidence; either shape alone is too easy to confuse with pane history.
-var codexComposerReadyRe = regexp.MustCompile(`(?m)^[\t \x{00A0}]*›(?:[\t \x{00A0}]|$)`)
-var codexFooterReadyRe = regexp.MustCompile(`(?im)^[\t \x{00A0}]*(?:model:\s*)?gpt-[a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?\s*[·•][^\n]*(?:\d+%\s*(?:context\s*)?left|context\s+left)\b`)
+var codexComposerReadyRe = lazyre.New(`(?m)^[\t \x{00A0}]*›(?:[\t \x{00A0}]|$)`)
+var codexFooterReadyRe = lazyre.New(`(?im)^[\t \x{00A0}]*(?:model:\s*)?gpt-[a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?\s*[·•][^\n]*(?:\d+%\s*(?:context\s*)?left|context\s+left)\b`)
 
 // Claude Code TUI ready (observed on 2.1.214 / probe @224): numeric version
 // header, empty composer line (❯), plus one permission/mode footer.
@@ -64,28 +64,28 @@ var codexFooterReadyRe = regexp.MustCompile(`(?im)^[\t \x{00A0}]*(?:model:\s*)?g
 // message` after a 403). Go regexp \s does not match NBSP, so claudeComposerRe lists it
 // explicitly while accepting only this fixed placeholder shape, not arbitrary
 // nonempty drafts.
-var claudeHeaderRe = regexp.MustCompile(`Claude Code v?\d+\.\d+\.\d+`)
-var claudeComposerRe = regexp.MustCompile(`(?m)^[\t \x{00A0}]*❯(?:[\t \x{00A0}]*(?:Try[\t ]+(?:"[^"\n]+"|“[^”\n]+”|'[^'\n]+')|Resend your message to try again|Once fixed, resend your message))?[\t \x{00A0}]*$`)
+var claudeHeaderRe = lazyre.New(`Claude Code v?\d+\.\d+\.\d+`)
+var claudeComposerRe = lazyre.New(`(?m)^[\t \x{00A0}]*❯(?:[\t \x{00A0}]*(?:Try[\t ]+(?:"[^"\n]+"|“[^”\n]+”|'[^'\n]+')|Resend your message to try again|Once fixed, resend your message))?[\t \x{00A0}]*$`)
 
 // The footer wraps at narrow worker panes, so the two footer tokens may land
 // on adjacent lines. Keep the span bounded to the current footer and require
 // a mode token plus its keyboard affordance; arbitrary pane text cannot pass.
 // Auto mode is still a mode a person can choose, so its footer must count too.
-var claudeModeFooterRe = regexp.MustCompile(`(?is)(bypass permissions|manual mode|auto mode)[\s\S]{0,160}(shift\+tab|shortcuts|\?)`)
-var claudeBlockedOverlayRe = regexp.MustCompile(`(?is)(select a model|choose a model|loading|starting claude|trust (?:this|the contents)|press enter to continue|sign[ -]?in|api key|permission required|connection refused|reconnect(?:ing|ed)?|retrying|esc to interrupt|(?:^|\n)\s*(?:working|thinking)\.{0,3})`)
+var claudeModeFooterRe = lazyre.New(`(?is)(bypass permissions|manual mode|auto mode)[\s\S]{0,160}(shift\+tab|shortcuts|\?)`)
+var claudeBlockedOverlayRe = lazyre.New(`(?is)(select a model|choose a model|loading|starting claude|trust (?:this|the contents)|press enter to continue|sign[ -]?in|api key|permission required|connection refused|reconnect(?:ing|ed)?|retrying|esc to interrupt|(?:^|\n)\s*(?:working|thinking)\.{0,3})`)
 
 // Grok TUI ready: model/footer chrome plus the empty/ready composer prompt glyph.
-var grokChromeReadyRe = regexp.MustCompile(`(?im)(\bgrok\s+[0-9]|always-approve|enter\s*:\s*send|shift\+tab:mode)`)
-var grokPromptReadyRe = regexp.MustCompile(`(?m)[│┃]\s*❯|^\s*❯`)
+var grokChromeReadyRe = lazyre.New(`(?im)(\bgrok\s+[0-9]|always-approve|enter\s*:\s*send|shift\+tab:mode)`)
+var grokPromptReadyRe = lazyre.New(`(?m)[│┃]\s*❯|^\s*❯`)
 
 // Pi TUI ready (captured 0.73.1): version header, paired empty editor rules, and
 // a footer with cwd/usage/model. Overlays and changelog floods are not ready.
-var piVersionRe = regexp.MustCompile(`(?im)\bpi\s+v\d+\.\d+\.\d+\b`)
-var piEditorBorderRe = regexp.MustCompile(`(?m)^─{16,}$`)
-var piChromeRe = regexp.MustCompile(`(?im)(escape interrupt|/ commands|! bash)`)
-var piFooterRe = regexp.MustCompile(`(?im)^\s*\d+(?:\.\d+)?%/\S+\s+\([^\n)]*\)[^\n]*[·•]\s*\S+\s*$`)
-var piProjectTrustTitleRe = regexp.MustCompile(`(?im)^\s*Trust project folder\?\s*$`)
-var piBlockedOverlayRe = regexp.MustCompile(`(?im)(select a model|choose a model|model picker|sign[ -]?in|log[ -]?in|authentication required|api key|oauth|permission required|press enter to confirm|working\.\.\.|thinking\.\.\.)`)
+var piVersionRe = lazyre.New(`(?im)\bpi\s+v\d+\.\d+\.\d+\b`)
+var piEditorBorderRe = lazyre.New(`(?m)^─{16,}$`)
+var piChromeRe = lazyre.New(`(?im)(escape interrupt|/ commands|! bash)`)
+var piFooterRe = lazyre.New(`(?im)^\s*\d+(?:\.\d+)?%/\S+\s+\([^\n)]*\)[^\n]*[·•]\s*\S+\s*$`)
+var piProjectTrustTitleRe = lazyre.New(`(?im)^\s*Trust project folder\?\s*$`)
+var piBlockedOverlayRe = lazyre.New(`(?im)(select a model|choose a model|model picker|sign[ -]?in|log[ -]?in|authentication required|api key|oauth|permission required|press enter to confirm|working\.\.\.|thinking\.\.\.)`)
 
 // OpenCode TUI ready: empty composer placeholder, agent/model line, and idle
 // footer chrome. Two footer shapes are accepted, both anchored to a filesystem
@@ -106,12 +106,12 @@ var piBlockedOverlayRe = regexp.MustCompile(`(?im)(select a model|choose a model
 //
 // Model overlays are not ready. Do not treat arbitrary pane semver (tool
 // output, deps) as OpenCode's version footer.
-var openCodeComposerPlaceholderRe = regexp.MustCompile(`(?im)Ask anything(?:\.\.\.|\x{2026})`)
-var openCodeAgentLineRe = regexp.MustCompile(`(?im)\b(Build|Plan|Ask)\b[^\n]*[·•]`)
+var openCodeComposerPlaceholderRe = lazyre.New(`(?im)Ask anything(?:\.\.\.|\x{2026})`)
+var openCodeAgentLineRe = lazyre.New(`(?im)\b(Build|Plan|Ask)\b[^\n]*[·•]`)
 var openCodeFooterPathPrefix = `(?:~|/|\.{1,2}/|[A-Za-z]:\\)`
-var openCodeVersionFooterRe = regexp.MustCompile(`(?m)^\s*` + openCodeFooterPathPrefix + `\S*(?:\s+\S+)*?\s{2,}\d+\.\d+\.\d+\s*$`)
-var openCodeIdleFooterRe = regexp.MustCompile(`(?m)^\s*` + openCodeFooterPathPrefix + `\S*(?:\s+\S+)*?\s{2,}ctrl\+p\s+commands\s*$`)
-var openCodeBlockedOverlayRe = regexp.MustCompile(`(?im)(connect provider|sign in|permission required|select a model|choose a model|trust this)`)
+var openCodeVersionFooterRe = lazyre.New(`(?m)^\s*` + openCodeFooterPathPrefix + `\S*(?:\s+\S+)*?\s{2,}\d+\.\d+\.\d+\s*$`)
+var openCodeIdleFooterRe = lazyre.New(`(?m)^\s*` + openCodeFooterPathPrefix + `\S*(?:\s+\S+)*?\s{2,}ctrl\+p\s+commands\s*$`)
+var openCodeBlockedOverlayRe = lazyre.New(`(?im)(connect provider|sign in|permission required|select a model|choose a model|trust this)`)
 
 type targetProcessIdentity struct {
 	Command         string

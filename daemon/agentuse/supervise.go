@@ -9,12 +9,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/platform"
 )
 
@@ -304,7 +304,7 @@ func (s *supervisor) asEvaluate(id json.RawMessage, line []byte) []byte {
 
 // resultText is the text of Playwright's evaluate answer: the JSON string the
 // page script returned, between the "Result" heading and the next.
-var resultText = regexp.MustCompile(`(?s)### Result\s*\n(.*?)(?:\n### |\z)`)
+var resultText = lazyre.New(`(?s)### Result\s*\n(.*?)(?:\n### |\z)`)
 
 // readAnswer turns the evaluate answer of a browser_read into the page's text.
 // An answer it can't read passes unchanged, so the agent sees what happened.
@@ -551,7 +551,7 @@ func (s *supervisor) closeTabs() {
 }
 
 // openTab is one line of Playwright's tab list: "- 0: (current) [title](url)".
-var openTab = regexp.MustCompile(`(?m)^- \d+: `)
+var openTab = lazyre.New(`(?m)^- \d+: `)
 
 var errToolFailed = errors.New("tool failed")
 

@@ -8,11 +8,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // gws signs in with an OAuth client in the person's own Google Cloud project.
@@ -120,9 +120,9 @@ func (m *Manager) runGWSProject(f *connectFlow, argv [][]string) {
 	f.AuthorizationURL, f.Message = gwsConsoleLink(""), "Couldn't create the project automatically. "+gwsSetupMessageManual
 }
 
-var gwsClientID = regexp.MustCompile(`^[0-9]{6,}-[a-z0-9]+\.apps\.googleusercontent\.com$`)
-var gwsClientSecret = regexp.MustCompile(`^[A-Za-z0-9_-]{10,200}$`)
-var gwsProjectID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+var gwsClientID = lazyre.New(`^[0-9]{6,}-[a-z0-9]+\.apps\.googleusercontent\.com$`)
+var gwsClientSecret = lazyre.New(`^[A-Za-z0-9_-]{10,200}$`)
+var gwsProjectID = lazyre.New(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
 // parseGWSClient accepts the JSON the console downloads, or the client ID and
 // secret pasted as two words.

@@ -3,9 +3,10 @@ package skills
 import (
 	"errors"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 const (
@@ -13,7 +14,7 @@ const (
 	maxCWDLength       = 4096
 )
 
-var skillPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]{0,126}[a-z0-9])?$`)
+var skillPattern = lazyre.New(`^[a-z0-9](?:[a-z0-9._-]{0,126}[a-z0-9])?$`)
 
 func ValidateSkillName(value string) error {
 	if value == "" || len(value) > maxSkillNameLength || !utf8.ValidString(value) {

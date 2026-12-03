@@ -2,14 +2,14 @@ package work
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/shellquote"
 )
 
-var safeLaunchToken = regexp.MustCompile(`^[a-zA-Z0-9_./:@+=,-]+$`)
+var safeLaunchToken = lazyre.New(`^[a-zA-Z0-9_./:@+=,-]+$`)
 
 // CodexNativeResumeCommand leaves model and effort selection to the saved
 // native Session. Executor defaults describe fresh launches, and may predate

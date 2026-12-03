@@ -11,11 +11,12 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 const (
@@ -38,7 +39,7 @@ var (
 	// the client has dropped it and reported that once.
 	ErrDeviceGone = errors.New("push device no longer registered")
 	// A summary read off a terminal can start with the log line's timestamp.
-	notificationTimestampPrefix = regexp.MustCompile(`^\d{4}[/-]\d{2}[/-]\d{2}[ T]\d{2}:\d{2}:\d{2}\s*`)
+	notificationTimestampPrefix = lazyre.New(`^\d{4}[/-]\d{2}[/-]\d{2}[ T]\d{2}:\d{2}:\d{2}\s*`)
 )
 
 // maxNotificationBodyRunes is how much of a summary a lock screen shows

@@ -1,8 +1,9 @@
 package platform
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // CmdShim is what an npm or pnpm .cmd shim runs: Program itself when Node is
@@ -17,12 +18,12 @@ type CmdShim struct {
 
 var (
 	// The shim's last word runs the target with the caller's arguments.
-	shimExeLine = regexp.MustCompile(`^"(%dp0%|%~dp0)(\\[^"%]+)"\s+%\*$`)
+	shimExeLine = lazyre.New(`^"(%dp0%|%~dp0)(\\[^"%]+)"\s+%\*$`)
 	// npm's cmd-shim for a JavaScript bin: "%_prog%" "%dp0%\…\x.js" %*,
 	// after `endLocal & goto … & ` on the same line.
-	shimNpmNodeLine = regexp.MustCompile(`^endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & "%_prog%"\s+"%dp0%(\\[^"%]+)"\s+%\*$`)
+	shimNpmNodeLine = lazyre.New(`^endLocal & goto #_undefined_# 2>NUL \|\| title %COMSPEC% & "%_prog%"\s+"%dp0%(\\[^"%]+)"\s+%\*$`)
 	// pnpm's: "%~dp0\node.exe" "%~dp0\…\x.js" %*, and node "%~dp0\…\x.js" %*.
-	shimPnpmNodeLine = regexp.MustCompile(`^("%~dp0\\node\.exe"|node)\s+"%~dp0(\\[^"%]+)"\s+%\*$`)
+	shimPnpmNodeLine = lazyre.New(`^("%~dp0\\node\.exe"|node)\s+"%~dp0(\\[^"%]+)"\s+%\*$`)
 )
 
 // ReadCmdShim recognizes the .cmd shims npm and pnpm write for a package's

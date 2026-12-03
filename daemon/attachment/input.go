@@ -3,8 +3,9 @@ package attachment
 import (
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 const (
@@ -16,7 +17,7 @@ const (
 // (and the terminal a DSH Session reads) can only be handed text, so they
 // echo the rendering back in their transcripts; Split turns that echo into the
 // typed fields again. Nothing else in Mewla reads the tag.
-var envelopePattern = regexp.MustCompile(`(?s)` + envelopeOpenTag + `\s*(.*?)\s*` + envelopeCloseTag)
+var envelopePattern = lazyre.New(`(?s)` + envelopeOpenTag + `\s*(.*?)\s*` + envelopeCloseTag)
 
 // ErrMalformedRendering reports a tag whose JSON cannot be read. The text is
 // then left exactly as it was.

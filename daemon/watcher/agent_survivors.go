@@ -3,9 +3,10 @@ package watcher
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // What a dead agent left running goes into a prompt and into Brain's Work
@@ -21,10 +22,10 @@ const (
 )
 
 var (
-	survivorEnvAssign   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-	survivorSecretName  = regexp.MustCompile(`(?i)(key|token|secret|passw|auth|cred|settings|cookie|bearer)`)
-	survivorTokenShaped = regexp.MustCompile(`^[A-Za-z0-9_\-+/=.]{24,}$`)
-	survivorTokenPrefix = regexp.MustCompile(`^(sk-|ghp_|gho_|github_pat_|xox[abp]-|AKIA|ya29\.|eyJ)`)
+	survivorEnvAssign   = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*=`)
+	survivorSecretName  = lazyre.New(`(?i)(key|token|secret|passw|auth|cred|settings|cookie|bearer)`)
+	survivorTokenShaped = lazyre.New(`^[A-Za-z0-9_\-+/=.]{24,}$`)
+	survivorTokenPrefix = lazyre.New(`^(sk-|ghp_|gho_|github_pat_|xox[abp]-|AKIA|ya29\.|eyJ)`)
 )
 
 // survivorCommand is args as one redacted line.

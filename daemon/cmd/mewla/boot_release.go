@@ -6,9 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 )
 
@@ -67,7 +67,7 @@ func bootGiveBack(stateDir string, wait time.Duration, out io.Writer) error {
 	return nil
 }
 
-var bootTaskStateDirArg = regexp.MustCompile(`-state-dir\s+(?:"([^"]*)"|(\S+))`)
+var bootTaskStateDirArg = lazyre.New(`-state-dir\s+(?:"([^"]*)"|(\S+))`)
 
 // bootTaskStateDir reads the state directory from the task's daemon arguments.
 func bootTaskStateDir(taskXML string) string {

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/debuglog"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/live"
 	"github.com/daoleno/mewla/daemon/push"
 )
@@ -217,8 +217,8 @@ func liveSessionTitle(worker *classifier.Worker) string {
 }
 
 var (
-	liveTrailingParen = regexp.MustCompile(`\s+\([^)]+\)\s*$`)
-	liveGeneratedName = regexp.MustCompile(`^mh-[0-9a-f]{24}$`)
+	liveTrailingParen = lazyre.New(`\s+\([^)]+\)\s*$`)
+	liveGeneratedName = lazyre.New(`^mh-[0-9a-f]{24}$`)
 	liveGenericNames  = map[string]bool{
 		"claude": true, "claude code": true, "claude-code": true, "codex": true, "openai codex": true,
 		"grok": true, "grok cli": true, "pi": true,

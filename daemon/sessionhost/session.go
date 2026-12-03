@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/ghosttyvt"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 // screen is a Session's terminal: ghosttyvt.Terminal, or a fake in tests.
@@ -58,8 +58,8 @@ func newEngineScreen(opts ghosttyvt.Options) (screen, error) {
 }
 
 var (
-	sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
-	metaKeyPattern   = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
+	sessionIDPattern = lazyre.New(`^[A-Za-z0-9_.:-]{1,64}$`)
+	metaKeyPattern   = lazyre.New(`^[a-z][a-z0-9_.-]{0,63}$`)
 )
 
 const (

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 
 	"golang.org/x/oauth2"
 )
@@ -226,8 +227,11 @@ type driver struct {
 	removeKey func(m *Manager, r *record) error
 }
 
-// The registries are filled in init: the drivers call back into the catalog,
-// which a package-level initializer cannot do.
+// The registries are filled on first use (ensureCatalog), not at package
+// init: the drivers call back into the catalog, which a package-level
+// initializer cannot do, and every mewla process (each hook an agent runs on
+// every tool call) would otherwise build and validate the whole catalog only
+// to never look at it.
 var drivers map[string]driver
 
 func registerDrivers() {
@@ -263,9 +267,16 @@ var (
 	hostRules    map[string]*entry
 )
 
-func init() {
+var catalogOnce sync.Once
+
+func ensureCatalog() { catalogOnce.Do(loadCatalog) }
+
+// The codecs refer to the catalog themselves, so they are set at init (a
+// small map) rather than by loadCatalog.
+func init() { codecs = map[string]tokenCodec{"slack": slackCodec} }
+
+func loadCatalog() {
 	registerDrivers()
-	codecs = map[string]tokenCodec{"slack": slackCodec}
 	integrations = buildCatalog()
 	byID = map[string]*entry{}
 	hostRules = map[string]*entry{}
@@ -547,10 +558,14 @@ func networkOrigins(e *entry) []string {
 }
 
 // lookup returns the catalog entry for an integration, or nil.
-func lookup(id string) *entry { return byID[id] }
+func lookup(id string) *entry {
+	ensureCatalog()
+	return byID[id]
+}
 
 // Catalog lists the integrations a person can connect.
 func Catalog() []Integration {
+	ensureCatalog()
 	out := make([]Integration, 0, len(integrations))
 	for _, e := range integrations {
 		out = append(out, e.Integration)
@@ -595,6 +610,7 @@ func (s *mcpSpec) group(name string) string {
 
 // requestRule returns what a request to this host carries.
 func requestRule(host string) *entry {
+	ensureCatalog()
 	return hostRules[strings.ToLower(host)]
 }
 

@@ -5,9 +5,9 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/procspawn"
 	"github.com/daoleno/mewla/daemon/shellquote"
 )
@@ -20,7 +20,7 @@ type CLIModel struct {
 	Current bool
 }
 
-var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]")
+var ansiEscape = lazyre.New("\x1b\\[[0-9;?]*[A-Za-z]")
 
 // ReadCLIModels runs the `models` command of the agent a launch command runs
 // (Grok) and reads its list. A refusal is the agent's own words.
@@ -57,7 +57,7 @@ func ReadCLIModels(ctx context.Context, provider, command, cwd string) ([]CLIMod
 	return nil, fmt.Errorf("%s: %s", AgentProductName(provider, command), modelsReasonLine(reason))
 }
 
-var grokModelLine = regexp.MustCompile(`^[*-]\s+(\S+)(?:\s+\((default)\))?$`)
+var grokModelLine = lazyre.New(`^[*-]\s+(\S+)(?:\s+\((default)\))?$`)
 
 // ParseGrokModels reads `grok models`: "Available models:" then one
 // "* <id> (default)" or "- <id>" line per model.

@@ -12,11 +12,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/friends"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/push"
 	"github.com/daoleno/mewla/daemon/remote"
 )
@@ -68,7 +68,7 @@ type friendsStatus struct {
 // the App screens, and nothing that changes whether Friends is on. Turning on,
 // turning off, deleting the account and auto-post go through their own
 // operations because this computer has to act on them too.
-var callable = regexp.MustCompile(`^/(feed|posts|comments|people|bookmarks|blocks|reports|notifications)(/[A-Za-z0-9_@.-]+)*(\?[A-Za-z0-9_=&.%-]*)?$`)
+var callable = lazyre.New(`^/(feed|posts|comments|people|bookmarks|blocks|reports|notifications)(/[A-Za-z0-9_@.-]+)*(\?[A-Za-z0-9_=&.%-]*)?$`)
 
 func friendsCallAllowed(method, path string) bool {
 	if strings.Contains(path, "..") {

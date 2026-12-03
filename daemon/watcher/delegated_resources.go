@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/gc"
+	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
 const (
@@ -22,7 +22,7 @@ const (
 )
 
 var (
-	resourceOwnerSanitizer = regexp.MustCompile(`[^a-z0-9]+`)
+	resourceOwnerSanitizer = lazyre.New(`[^a-z0-9]+`)
 )
 
 // Resource IDs are ownership tokens, including legacy .scope-shaped tokens.
