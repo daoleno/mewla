@@ -74,6 +74,9 @@ func TestUsageAgentKindAndRefusalClass(t *testing.T) {
 		// Codex's codex_error_info, OpenCode's error tag, agy's exit, Pi's
 		// bare message, and Brain with no agent at all.
 		{work.ProviderActivityError{Code: "unauthorized", HTTPStatus: 401}, "provider_auth"},
+		{work.ProviderActivityError{Code: "http_connection_failed", HTTPStatus: 401}, "provider_auth"},
+		{work.ProviderActivityError{Code: "http_connection_failed", HTTPStatus: 429}, "quota"},
+		{work.ProviderActivityError{Code: "http_connection_failed", HTTPStatus: 502}, "timeout"},
 		{work.ProviderActivityError{Code: "usage_limit_exceeded"}, "quota"},
 		{work.ProviderActivityError{Code: "ProviderAuthError"}, "provider_auth"},
 		{work.ProviderActivityError{Code: "resource_exhausted", HTTPStatus: 429}, "quota"},

@@ -186,8 +186,16 @@ var usageRefusalCodes = map[string]string{
 }
 
 // usageProviderRefusal classes a provider's refusal of a Brain turn by its
-// structured code, else its HTTP status.
+// sign-in or quota HTTP status, else its structured code, else its status.
 func usageProviderRefusal(failure work.ProviderActivityError) string {
+	// A sign-in or quota status outranks the code: Codex names a 401 from
+	// its provider http_connection_failed{http_status_code:401}.
+	switch failure.HTTPStatus {
+	case 401, 403:
+		return "provider_auth"
+	case 402, 429:
+		return "quota"
+	}
 	if class, ok := usageRefusalCodes[strings.ToLower(strings.TrimSpace(failure.Code))]; ok {
 		return class
 	}
