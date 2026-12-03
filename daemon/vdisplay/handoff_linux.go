@@ -132,9 +132,26 @@ func (s *Service) finish(w *workerDisplay) {
 		return
 	}
 	if closed != nil {
-		closed(w.worker, s.nameOf(w.worker), WhyDone)
+		closed(w.worker, s.entryName(w.worker), WhyDone)
 	}
 	s.Forget(w.worker)
+}
+
+// entryName is the display's name as Screen lists it: its Worker's, or for a
+// page left for the person, the page's.
+func (s *Service) entryName(worker string) string {
+	s.mu.Lock()
+	w := s.displays[worker]
+	s.mu.Unlock()
+	if w != nil {
+		w.mu.Lock()
+		handoff, what, page := w.handoff, w.leftWhat, w.page
+		w.mu.Unlock()
+		if handoff {
+			return handoffName(what, page)
+		}
+	}
+	return s.nameOf(worker)
 }
 
 // keepWindow tells the browser whether the Worker's window outlives its

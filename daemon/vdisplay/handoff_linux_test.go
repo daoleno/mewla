@@ -102,15 +102,24 @@ func TestLeftWindowOutlivesItsWorker(t *testing.T) {
 	if err := s.Halt("w1"); !errors.Is(err, errNoAgent) {
 		t.Fatalf("stop on a page left for the person = %v", err)
 	}
-	if _, err := s.View("w1"); err != nil {
+	view, err := s.View("w1")
+	if err != nil {
 		t.Fatalf("no view of the page left for the person: %v", err)
 	}
+	view.Close()
 	s.SweepIdle(time.Now().Add(30 * time.Minute))
 	if len(s.List()) != 1 {
 		t.Fatal("closed 30 minutes after the hand-off: the idle time did not start again")
 	}
 	if got := c.list(); len(got) != 0 {
 		t.Fatalf("closed: %v", got)
+	}
+	// An hour after the hand-off it closes, and the person is told the page's name, not an ended agent's.
+	var named string
+	s.SetIdleClose(time.Hour, func(worker, name, why string) { named = name; c.closed(worker, name, why) })
+	s.SweepIdle(time.Now().Add(61 * time.Minute))
+	if l := s.List(); len(l) != 0 || named != "Google sign-in · accounts.google.com" {
+		t.Fatalf("an hour after the hand-off: list %+v, named %q", l, named)
 	}
 }
 

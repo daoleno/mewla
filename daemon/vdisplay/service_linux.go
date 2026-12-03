@@ -271,7 +271,7 @@ func (s *Service) closeFor(worker string, now time.Time, why string) {
 	closed := s.idleClosed
 	s.mu.Unlock()
 	if closed != nil {
-		closed(worker, s.nameOf(worker), why)
+		closed(worker, s.entryName(worker), why)
 	}
 	s.Forget(worker)
 	s.mu.Lock()
