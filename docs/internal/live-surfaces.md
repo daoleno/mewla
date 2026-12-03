@@ -38,7 +38,8 @@ One projection, `live.State`, from the Brain snapshot:
 }
 ```
 
-- `items` are what the surfaces draw, at most three: what needs the person
+- `items` are what the surfaces draw, at most five (the tallest widget), their
+  text clipped so five CJK rows still fit one push: what needs the person
   (Brain's question first, then the newest), then what runs, the one that
   started last first. Each has where a tap goes (`open`: `work`, `session` or
   `brain`, and its `id`), its title and a line (what it does, or what it asks),
@@ -163,10 +164,14 @@ from this endpoint, so a revoked token stops it for good.
   a choice opens the app on that question (`mewla://live/answer?q=…&c=…`), which
   sends the answer once. A Session's approval or prompt opens its card.
 - The widgets (2x2 and 4x2) draw from the last state and repaint when one
-  arrives, by push or by socket. The small one shows the cat, the summary and
-  the first item (its title, what it does or asks, the red tag when it waits
-  for you); the medium one the cat and the summary over up to three rows that
-  share the card's height, each its mark (the progress ring in one colour, the
+  arrives, by push or by socket. Both resize in both directions. Narrower than
+  200 dp a widget shows the cat, the summary and the first item (its title,
+  what it does or asks, the red tag when it waits for you); wider, the cat and
+  the summary over as many rows as its height fits (`WidgetRender.rowsFor`:
+  46 dp plus 44 dp a row, at most five), each in an equal slot so the gap
+  between rows is always wider than the one inside a row. Android 12+ gets one
+  layout per size and picks by itself; older Android draws for the size the
+  launcher reports. Each row is its mark (the progress ring in one colour, the
   bare track, or the red dot when it waits for you; no agent logo), its title,
   its line (in the warning colour when stalled) and the red tag, and each
   opening its Session or Work. Quiet, the cat naps over "All
@@ -199,8 +204,9 @@ from this endpoint, so a revoked token stops it for good.
   until a new run key arrives.
 - Widgets read `live_state.json` from the App Group the app writes on every
   state, and, on a plain URL, fetch `/widget/snapshot` with the same revocable
-  token as Android. Small is the summary over the first item, medium the
-  summary over the tray (three rows, each a link to its Session or Work); on the
+  token as Android. Small is the summary over the first item, medium and large
+  the summary over the tray (three and five rows in equal slots, each a link to
+  its Session or Work); on the
   Lock Screen a round one shows the first item's mark and a line one the summary
   and the item. Quiet, the cat naps; a refused token or nothing heard for 12 hours shows
   the cat greyed. Mewla Relay servers show only what the app and pushes applied.

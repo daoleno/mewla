@@ -37,7 +37,7 @@ struct MewlaStatusWidget: Widget {
     }
     .configurationDisplayName("Mewla")
     .description("What needs you and what is running")
-    .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
+    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular])
   }
 }
 
@@ -54,9 +54,9 @@ private struct MewlaWidgetView: View {
       case .accessoryRectangular: RectangularView(state: state, focus: items.first)
       default:
         if let state, !items.isEmpty {
-          if family == .systemMedium { TrayView(state: state, items: items) } else { FocusView(state: state, focus: items[0]) }
+          if family == .systemSmall { FocusView(state: state, focus: items[0]) } else { TrayView(state: state, items: items, slots: family == .systemLarge ? 5 : 3) }
         } else {
-          QuietView(state: state, wide: family == .systemMedium)
+          QuietView(state: state, wide: family != .systemSmall)
         }
       }
     }
@@ -111,12 +111,15 @@ private struct FocusView: View {
   }
 }
 
-/// The medium widget: the summary over the tray, its rows sharing the card's height. The summary opens the tray;
-/// each row opens its Session or Work.
+/// The medium and large widgets: the summary over the tray (three rows medium, five large). Each row has an equal
+/// slot, so the gap between rows is always wider than the one inside a row; an empty slot keeps its height. The
+/// summary opens the tray; each row opens its Session or Work.
 private struct TrayView: View {
   let state: MewlaLiveState
   let items: [MewlaLiveItem]
+  let slots: Int
   var body: some View {
+    let shown = Array(items.prefix(slots))
     VStack(alignment: .leading, spacing: 0) {
       Link(destination: MewlaLiveView.trayURL) {
         HStack(spacing: 8) {
@@ -124,10 +127,14 @@ private struct TrayView: View {
           Text(MewlaLiveView.headerWords(state)).font(.footnote.weight(.semibold)).lineLimit(1)
         }
       }
-      ForEach(items.prefix(3), id: \.key) { item in
+      .padding(.bottom, 6)
+      ForEach(shown, id: \.key) { item in
         Link(destination: MewlaLiveView.link(item)) {
           ItemRow(item: item).frame(maxHeight: .infinity)
         }
+      }
+      ForEach(0..<max(0, slots - shown.count), id: \.self) { _ in
+        Color.clear.frame(maxHeight: .infinity)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

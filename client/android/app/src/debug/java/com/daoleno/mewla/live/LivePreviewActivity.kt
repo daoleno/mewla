@@ -20,40 +20,57 @@ class LivePreviewActivity : Activity() {
     val density = resources.displayMetrics.density
     val column = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding((16 * density).toInt(), (40 * density).toInt(), (16 * density).toInt(), (16 * density).toInt())
+      setPadding((16 * density).toInt(), (24 * density).toInt(), (16 * density).toInt(), (16 * density).toInt())
       setBackgroundColor(getColor(com.daoleno.mewla.R.color.mewla_canvas))
     }
     fun label(text: String) = column.addView(TextView(this).apply { this.text = text; setTextColor(Color.GRAY); textSize = 11f })
-    fun widget(state: LiveState?, medium: Boolean) {
+    fun widget(state: LiveState?, widthDp: Float, heightDp: Float, line: LinearLayout = column) {
       val host = FrameLayout(this)
-      val width = ((if (medium) 338 else 158) * density).toInt()
-      val height = (158 * density).toInt()
-      host.addView(WidgetRender.views(this, medium, state, "").apply(this, host), FrameLayout.LayoutParams(width, height))
-      column.addView(host, LinearLayout.LayoutParams(width, height).apply { bottomMargin = (10 * density).toInt() })
+      val width = (widthDp * density).toInt()
+      val height = (heightDp * density).toInt()
+      host.addView(WidgetRender.views(this, widthDp, heightDp, state, "").apply(this, host), FrameLayout.LayoutParams(width, height))
+      line.addView(host, LinearLayout.LayoutParams(width, height).apply { rightMargin = (10 * density).toInt(); bottomMargin = (10 * density).toInt() })
     }
-    val running = LiveState.parse(RUNNING)
-    val needs = LiveState.parse(NEEDS)
+    // `--es state64 <base64 of a live_state>`: a real state (scripts/shots of the owner's Work) instead of the samples.
+    val given = intent.getStringExtra("state64")?.let { LiveState.parse(String(android.util.Base64.decode(it, android.util.Base64.DEFAULT))) }
+    val running = given ?: LiveState.parse(RUNNING)
+    val needs = given ?: LiveState.parse(NEEDS)
     val quiet = LiveState.parse(QUIET)
-    val row = { a: LiveState?, b: LiveState? ->
-      val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-      column.addView(line)
-      for (state in listOf(a, b)) {
-        val host = FrameLayout(this)
-        val size = (158 * density).toInt()
-        host.addView(WidgetRender.views(this, false, state, "").apply(this, host), FrameLayout.LayoutParams(size, size))
-        line.addView(host, LinearLayout.LayoutParams(size, size).apply { rightMargin = (10 * density).toInt(); bottomMargin = (10 * density).toInt() })
-      }
+    val pair = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    label("small: the one thing · quiet")
+    column.addView(pair)
+    widget(needs, 158f, 158f, pair)
+    widget(quiet, 158f, 158f, pair)
+    for (rows in listOf(2, 3, 4)) {
+      label("medium: $rows rows (${WidgetRender.trayHeightFor(rows).toInt()} dp)")
+      widget(needs, 338f, WidgetRender.trayHeightFor(rows))
     }
-    label("small: running · needs you")
-    row(running, needs)
-    label("small: quiet · knows nothing")
-    row(quiet, null)
-    label("medium: running")
-    widget(running, true)
-    label("medium: needs you")
-    widget(needs, true)
-    label("medium: quiet")
-    widget(quiet, true)
+    if (given == null) {
+      label("medium: running, 3 rows")
+      widget(running, 338f, WidgetRender.trayHeightFor(3))
+    }
+    // `--ez host true`: the real medium widget through an AppWidgetHost (as a launcher hosts it), told three sizes in
+    // turn; on Android 12+ it picks its layout from WidgetRender's size map. Needs `adb shell appwidget grantbind
+    // --package <pkg>` once. The widget draws the cached state, so `given` is cached first.
+    if (intent.getBooleanExtra("host", false) && android.os.Build.VERSION.SDK_INT >= 31) {
+      given?.let { LivePrefs(this).cacheWidgetState(String(android.util.Base64.decode(intent.getStringExtra("state64"), android.util.Base64.DEFAULT)), it) }
+      val manager = android.appwidget.AppWidgetManager.getInstance(this)
+      val provider = android.content.ComponentName(this, expo.modules.mewlalive.MediumWidgetProvider::class.java)
+      val widgetHost = android.appwidget.AppWidgetHost(this, 7)
+      widgetHost.startListening()
+      for (rows in listOf(2, 3, 4)) {
+        val id = widgetHost.allocateAppWidgetId()
+        if (!manager.bindAppWidgetIdIfAllowed(id, provider)) { label("host: bind refused (appwidget grantbind)"); break }
+        val heightDp = WidgetRender.trayHeightFor(rows)
+        val view = widgetHost.createView(this, id, manager.getAppWidgetInfo(id))
+        view.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(338f, heightDp)))
+        label("hosted medium widget, $rows rows: ${heightDp.toInt()} dp inside the host's padding")
+        // The host pads the widget as a launcher does: the box is the widget's size plus that padding.
+        val box = LinearLayout.LayoutParams((338 * density).toInt() + view.paddingLeft + view.paddingRight, (heightDp * density).toInt() + view.paddingTop + view.paddingBottom)
+        column.addView(view, box.apply { bottomMargin = (10 * density).toInt() })
+      }
+      WidgetRender.renderAll(this)
+    }
     setContentView(ScrollView(this).apply { addView(column) })
 
     when (intent.getStringExtra("post")) {

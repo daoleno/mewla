@@ -29,7 +29,15 @@ const (
 // AgentBrain is Brain's mark: Brain itself, or a Work with several Workers or none.
 const AgentBrain = "brain"
 
-const maxItems = 3
+// maxItems is how many rows a state carries: what the tallest widget fits (a
+// resizable tray, 12-03). Its text is clipped to fit a push (FCM data is at most
+// 4 KB) with five rows in CJK: maxRowRunes for a title or what a row does,
+// maxAskRunes for what a row asks.
+const (
+	maxItems    = 5
+	maxRowRunes = 40
+	maxAskRunes = 60
+)
 
 // StallAfter is how long a delegated Worker may go without a progress report
 // before its row says since when it has been quiet. Time shows only then: a
@@ -192,7 +200,7 @@ func project(in Input, now time.Time) surface {
 
 	if in.HostAsk != "" {
 		out.requests++
-		out.needs = append(out.needs, Item{Key: "brain", Open: OpenBrain, Title: "Brain", Line: clip(oneLine(in.HostAsk), maxQuestionText), Agent: AgentBrain, Needs: NeedsAnswer, since: in.HostAskSince, brains: true})
+		out.needs = append(out.needs, Item{Key: "brain", Open: OpenBrain, Title: "Brain", Line: clip(oneLine(in.HostAsk), maxAskRunes), Agent: AgentBrain, Needs: NeedsAnswer, since: in.HostAskSince, brains: true})
 	}
 
 	folded := map[string]bool{}
@@ -217,7 +225,7 @@ func project(in Input, now time.Time) surface {
 			item.StartedAt = 0
 			item.QuietSince = 0
 			item.brains = true
-			item.Line = clip(oneLine(work.Question), maxQuestionText)
+			item.Line = clip(oneLine(work.Question), maxAskRunes)
 			item.since = work.UpdatedAt
 			if work.AttentionSince != nil {
 				item.since = *work.AttentionSince
@@ -259,7 +267,7 @@ func project(in Input, now time.Time) surface {
 			out.requests += requests
 			out.needs = append(out.needs, Item{
 				Key: "session:" + session.ID, Open: OpenSession, ID: session.ID,
-				Title: clip(session.Title, maxTextRunes), Line: clip(oneLine(session.Ask), maxQuestionText),
+				Title: clip(session.Title, maxRowRunes), Line: clip(oneLine(session.Ask), maxAskRunes),
 				Agent: session.Provider, Needs: session.Asks, since: session.AskSince,
 			})
 			continue
@@ -269,7 +277,7 @@ func project(in Input, now time.Time) surface {
 		}
 		out.running = append(out.running, Item{
 			Key: "session:" + session.ID, Open: OpenSession, ID: session.ID,
-			Title: clip(session.Title, maxTextRunes), Line: clip(oneLine(session.Line), maxTextRunes),
+			Title: clip(session.Title, maxRowRunes), Line: clip(oneLine(session.Line), maxRowRunes),
 			Agent: session.Provider, StartedAt: millis(session.StartedAt), QuietSince: quietSince(session, now), since: session.StartedAt,
 		})
 	}
@@ -310,7 +318,7 @@ func workItem(work brain.CurrentWork, live []string, workers map[string]brain.Wo
 		title = firstNonEmpty(work.Shown.Title, title)
 		shownLine = strings.TrimSpace(work.Shown.Line)
 	}
-	item := Item{Key: "work:" + work.ID, Open: OpenWork, ID: work.ID, Title: clip(title, maxTextRunes), Agent: AgentBrain, Ring: ringOf(work)}
+	item := Item{Key: "work:" + work.ID, Open: OpenWork, ID: work.ID, Title: clip(title, maxRowRunes), Agent: AgentBrain, Ring: ringOf(work)}
 	joined := work.WorkerSessions
 	sessionID := ""
 	switch {
@@ -363,7 +371,7 @@ func workItem(work brain.CurrentWork, live []string, workers map[string]brain.Wo
 	if shownLine != "" {
 		item.Line = shownLine
 	}
-	item.Line = clip(oneLine(item.Line), maxTextRunes)
+	item.Line = clip(oneLine(item.Line), maxRowRunes)
 	if item.StartedAt > 0 {
 		item.since = time.UnixMilli(item.StartedAt)
 	} else {

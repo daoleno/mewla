@@ -2,6 +2,8 @@ package live
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,8 +85,8 @@ func TestItemsNeedsFirstAndCountsAsTheHeader(t *testing.T) {
 	if state.Kind != KindNeedsYou || state.NeedsCount != 3 || state.Running != 2 || state.Waiting != 1 || state.Queued != 1 {
 		t.Fatalf("counts: kind=%s needs=%d running=%d waiting=%d queued=%d", state.Kind, state.NeedsCount, state.Running, state.Waiting, state.Queued)
 	}
-	if len(state.Items) != 3 {
-		t.Fatalf("at most three items, got %d", len(state.Items))
+	if len(state.Items) != 4 {
+		t.Fatalf("every request and running row up to maxItems, got %d", len(state.Items))
 	}
 	first, second, third := state.Items[0], state.Items[1], state.Items[2]
 	if first.Key != "work:q" || first.Needs != NeedsAnswer || first.Line != "14-day or 7-day trial?" || first.Ring != nil {
@@ -229,14 +231,14 @@ func TestItemsAWaitWithNothingAskedIsNotNeedsYou(t *testing.T) {
 func TestItemsWorkRowReadsAsItsCard(t *testing.T) {
 	work := brain.CurrentWork{
 		ID: "w", Title: "review-p421-r4", Status: brain.WorkRunning, AttemptSessionID: "s",
-		WorkerSessions: []brain.WorkWorkerSession{{SessionID: "s", Provider: "claude", Live: true, Summary: "#421 merged c6bfd7d0; watching release 47115032569", JoinedAt: t0.Add(-time.Hour)}},
+		WorkerSessions: []brain.WorkWorkerSession{{SessionID: "s", Provider: "claude", Live: true, Summary: "#421 merged c6bfd7d0; watching release", JoinedAt: t0.Add(-time.Hour)}},
 	}
 	in := Input{
 		Snapshot: brain.Snapshot{CurrentWork: []brain.CurrentWork{work}},
-		Sessions: []Session{{ID: "s", Title: "review-p421-r4", Provider: "claude", Line: "#421 merged c6bfd7d0; watching release 47115032569", Delegated: true, Running: true, StartedAt: t0.Add(-time.Hour), ProgressAt: t0}},
+		Sessions: []Session{{ID: "s", Title: "review-p421-r4", Provider: "claude", Line: "#421 merged c6bfd7d0; watching release", Delegated: true, Running: true, StartedAt: t0.Add(-time.Hour), ProgressAt: t0}},
 	}
 	item := ProjectInput(in, t0).Items[0]
-	if item.Title != "review-p421-r4" || item.Line != "#421 merged c6bfd7d0; watching release 47115032569" {
+	if item.Title != "review-p421-r4" || item.Line != "#421 merged c6bfd7d0; watching release" {
 		t.Fatalf("before the judge wrote the card, the Work's name and the Worker's words: %+v", item)
 	}
 	in.Snapshot.CurrentWork[0].Shown = &brain.WorkShown{Title: "Perpetuo 引文标记修复评审", Line: "修复已合并，等发布上线后冒烟测试。"}
@@ -269,8 +271,8 @@ func TestItemsStalledRowCarriesItsLastReport(t *testing.T) {
 	for _, item := range state.Items {
 		quietOf[item.Key] = item.QuietSince
 	}
-	if len(quietOf) != 3 {
-		t.Fatalf("items = %+v", state.Items)
+	if len(quietOf) != 4 || quietOf["session:mine"] != 0 {
+		t.Fatalf("the person's own Session never stalls: %+v", state.Items)
 	}
 	if quietOf["work:stuck"] != quiet.UnixMilli() {
 		t.Fatalf("a Worker quiet past StallAfter carries its last report: %+v", state.Items)
@@ -322,5 +324,36 @@ func TestItemsAWorkerInsideItsLeaseIsNotStalled(t *testing.T) {
 	}
 	if got := ProjectInput(in, t0.Add(6*time.Minute)).Items[0].QuietSince; got != quiet.UnixMilli() {
 		t.Fatalf("past its lease: quiet_since = %d", got)
+	}
+}
+
+// Five rows in CJK, every text at its longest, and a Work question with its
+// choices still fit one push (FCM data is at most 4 KB, sent as the JSON string).
+func TestFiveLongCJKRowsFitAPush(t *testing.T) {
+	long := strings.Repeat("长", 300)
+	asked := t0.Add(-time.Minute)
+	var works []brain.CurrentWork
+	var sessions []Session
+	for i := 0; i < 8; i++ {
+		id := fmt.Sprintf("w%d-0123456789abcdef0123456789abcdef", i)
+		sid := fmt.Sprintf("mh-%024d", i)
+		works = append(works, brain.CurrentWork{
+			ID: id, Title: long, Status: brain.WorkRunning, AttemptSessionID: sid,
+			Shown:          &brain.WorkShown{Title: long, Line: long},
+			Progress:       &brain.WorkProgress{Stage: brain.ProgressMoving, Percent: 40},
+			WorkerSessions: []brain.WorkWorkerSession{{SessionID: sid, Provider: "claude", Live: true, JoinedAt: t0.Add(-time.Duration(i) * time.Minute)}},
+		})
+		sessions = append(sessions, Session{ID: sid, Title: long, Provider: "claude", Line: long, Delegated: true, Running: true, StartedAt: t0.Add(-time.Hour), ProgressAt: t0.Add(-time.Hour)})
+	}
+	works[0].Question, works[0].Choices, works[0].AttentionSince = long, []string{long, long, long}, &asked
+	works[1].Question, works[1].AttentionSince = long, &asked
+	state := ProjectInput(Input{Snapshot: brain.Snapshot{CurrentWork: works}, Sessions: sessions, HostAsk: long, HostAskSince: t0}, t0)
+	if len(state.Items) != maxItems {
+		t.Fatalf("items = %d, want %d", len(state.Items), maxItems)
+	}
+	payload, _ := json.Marshal(state)
+	wire, _ := json.Marshal(map[string]string{"payload": string(payload), "epoch": "1796300000000", "seq": "123", "mewla_live": "1", "server_ref": "srv-0123456789abcdef"})
+	if len(wire) > 3800 {
+		t.Fatalf("a push of %d bytes is too close to FCM's 4 KB", len(wire))
 	}
 }

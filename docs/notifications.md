@@ -103,10 +103,11 @@ without opening the app:
   **Live updates** allowed for Mewla, it is promoted to a status-bar chip
   that says the summary ("1 needs you · 6 running") and a pinned card.
   Otherwise it is a plain ongoing notification with the same content.
-  Home-screen widgets come in 2×2 and 4×2.
+  Home-screen widgets start at 2×2 and 4×2 and can be resized: narrow, the one
+  thing that matters now; wide, the tray with as many rows as its height fits.
 - **iOS**: a Live Activity in the Dynamic Island and on the Lock Screen, with
-  the summary and what matters now. Home-screen widgets come in small and
-  medium, and need iOS 17.
+  the summary and what matters now. Home-screen widgets come in small, medium
+  (three rows) and large (five rows), and need iOS 17.
 
 What they show:
 
@@ -115,7 +116,7 @@ What they show:
 - **Needs you**: always the first row. Brain's question shows with up to three
   of its choices; tapping a choice opens the app on that question and sends the
   answer once.
-- **Running**: up to three rows, each a Work as its card reads (the card's title
+- **Running**: up to five rows, as many as the widget fits, each a Work as its card reads (the card's title
   and line) or a Session of yours. A finished Worker leaves. A row shows a time
   only when its Worker has said nothing for 20 minutes and is past the quiet it
   announced ("No progress since 21:30").

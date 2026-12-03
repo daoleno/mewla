@@ -95,7 +95,7 @@ struct ItemRow: View {
   var body: some View {
     HStack(spacing: 10) {
       RowMark(item: item, size: 14)
-      VStack(alignment: .leading, spacing: 0) {
+      VStack(alignment: .leading, spacing: 2) {
         Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
         RowLine(item: item)
       }
