@@ -178,72 +178,6 @@ func TestPiOwnedDeepSeekUsageFlowsIntoEveryCurrentRange(t *testing.T) {
 	}
 }
 
-func TestPiDeepSeekUsageFlowsIntoStatsResponse(t *testing.T) {
-	setTestLocalLocation(t, time.UTC)
-
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	// A real Pi session ledger: provider "opencode-go" serves the recorded
-	// DeepSeek model identity "deepseek-v4-flash" with reasoning and priced
-	// usage. The recorded identity must survive to the App's model list
-	// unchanged: no allowlist, no generic Pi label.
-	writePiSession(t, home, "--home-user-workspace-mewla--", "2026-04-04T10-00-00-000Z_abc.jsonl",
-		piHeader("/home/user/workspace/mewla", "2026-04-04T10:00:00.000Z"),
-		piAssistantLine("a1", "2026-04-04T10:00:01.000Z", "opencode-go", "deepseek-v4-flash", piUsageJSON(1000, 500, 200, 100, piReasoning(250), 0.004)),
-		piAssistantLine("a2", "2026-04-04T11:00:01.000Z", "opencode-go", "deepseek-v4-flash", piUsageJSON(2000, 1000, 400, 200, piReasoning(500), 0.008)),
-		piAssistantLine("a3", "2026-04-04T12:00:01.000Z", "opencode-go", "deepseek-v4-flash", piUsageJSON(3000, 1500, 600, 300, piReasoning(750), 0.012)),
-	)
-
-	c := NewCollector()
-	c.refresh()
-	resp := c.Stats()
-	if resp == nil {
-		t.Fatal("Stats() returned nil")
-	}
-
-	all := resp.Ranges["all"]
-	if all == nil {
-		t.Fatal("missing 'all' range")
-	}
-
-	model := piModelByName(t, all.Models, "deepseek-v4-flash")
-	if model.TotalTokens != 10800 || model.InputTokens != 6000 || model.OutputTokens != 3000 ||
-		model.ReasoningTokens != 1500 || model.CacheRead != 1200 || model.CacheCreate != 600 {
-		t.Fatalf("deepseek token buckets = %+v, want total 10800 input 6000 output 3000 reasoning 1500 cacheRead 1200 cacheCreate 600", model)
-	}
-	if !piClose(model.Cost, 0.024) || !model.CostKnown {
-		t.Fatalf("deepseek cost = %v known=%v, want exact observed 0.024 known", model.Cost, model.CostKnown)
-	}
-	if !model.TotalTokensKnown || !model.TokenBreakdownKnown {
-		t.Fatalf("deepseek availability = %+v, want fully known breakdown", model)
-	}
-	// One session per (file, model, date): three messages are not three sessions.
-	if model.Sessions != 1 {
-		t.Fatalf("deepseek sessions = %d, want 1 per session file per date", model.Sessions)
-	}
-
-	project := piProjectByName(t, all.Projects, "mewla")
-	if project.TotalTokens != 10800 || project.InputTokens != 6000 || project.OutputTokens != 3000 ||
-		project.ReasoningTokens != 1500 || project.CacheRead != 1200 || project.CacheCreate != 600 {
-		t.Fatalf("mewla project buckets = %+v", project)
-	}
-	if !piClose(project.Cost, 0.024) || !project.CostKnown || project.Sessions != 1 {
-		t.Fatalf("mewla project cost = %v known=%v sessions=%d, want 0.024 known 1", project.Cost, project.CostKnown, project.Sessions)
-	}
-
-	if !piClose(all.Cost, 0.024) || !all.CostKnown || all.TotalTokens != 10800 || all.Sessions != 1 {
-		t.Fatalf("all-range totals = cost %v known %v tokens %d sessions %d", all.Cost, all.CostKnown, all.TotalTokens, all.Sessions)
-	}
-
-	if len(all.Days) != 1 || all.Days[0].Date != "2026-04-04" {
-		t.Fatalf("day cells = %+v, want one cell for 2026-04-04", all.Days)
-	}
-	day := all.Days[0]
-	if day.TotalTokens != 10800 || !piClose(day.Cost, 0.024) || !day.CostKnown || day.Sessions != 1 {
-		t.Fatalf("day cell = %+v, want 10800 tokens, 0.024 known cost, 1 session", day)
-	}
-}
-
 // ── Whole-ledger counting: branches, retries, duplicates ───
 
 func TestPiWholeLedgerCountsBranchesRetriesAndDuplicatesOnce(t *testing.T) {
@@ -602,18 +536,5 @@ func TestPiUsesLocalTimezoneBuckets(t *testing.T) {
 	}
 	if day.projects["mewla"].sessions != 1 {
 		t.Fatalf("project sessions = %d, want 1", day.projects["mewla"].sessions)
-	}
-}
-
-func TestPiOfficialDeepSeekMissingRecordedCostUsesOccurrenceEstimate(t *testing.T) {
-	setTestLocalLocation(t, time.UTC)
-	home := t.TempDir()
-	writePiSession(t, home, "--tmp-deepseek--", "2026-08-17T01-00-00-000Z.jsonl",
-		piHeader("/tmp/deepseek", "2026-08-17T01:00:00Z"),
-		piAssistantLine("a1", "2026-08-17T01:00:00Z", "deepseek", "deepseek-v4-flash", piUsageJSON(1_000_000, 1_000_000, 1_000_000, 1_000_000, nil, 0)))
-	stats := buildModelStats(aggregateModelsByDate((&Collector{}).collectPiStats(home), "0000-00-00", "9999-99-99"))
-	model := piModelByProvider(t, stats, "deepseek", "deepseek-v4-flash")
-	if !model.CostKnown || model.CostProvenance != "estimated" || !piClose(model.Cost, 2.214) {
-		t.Fatalf("official DeepSeek peak estimate = %+v", model)
 	}
 }

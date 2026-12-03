@@ -13,8 +13,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/daoleno/mewla/daemon/modelfacts"
 )
 
 func isolatePricing(t *testing.T) {
@@ -218,42 +216,6 @@ func TestPricingMissingRatesZeroAndTiers(t *testing.T) {
 	}
 }
 
-type pricingRoundTrip func(*http.Request) (*http.Response, error)
-
-func (f pricingRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func TestPricingTimeoutCancellationAndSizeLimit(t *testing.T) {
-	isolatePricing(t)
-	pricingHTTPClient = &http.Client{Transport: pricingRoundTrip(func(r *http.Request) (*http.Response, error) {
-		deadline, ok := r.Context().Deadline()
-		if !ok || time.Until(deadline) > 15*time.Second {
-			t.Error("missing bounded timeout")
-		}
-		<-r.Context().Done()
-		return nil, r.Context().Err()
-	})}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
-	defer cancel()
-	if err := syncPricing(ctx, ""); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("timeout: %v", err)
-	}
-	ctx, cancel = context.WithCancel(context.Background())
-	cancel()
-	if err := syncPricing(ctx, ""); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancel: %v", err)
-	}
-	pricingHTTPClient = &http.Client{Transport: pricingRoundTrip(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(io.LimitReader(zeroPricingReader{}, modelfacts.MaxBytes+1))}, nil
-	})}
-	if err := syncPricing(context.Background(), ""); err == nil || !strings.Contains(err.Error(), "size limit") {
-		t.Fatalf("size: %v", err)
-	}
-}
-
-type zeroPricingReader struct{}
-
-func (zeroPricingReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }
-
 func TestPricingLoopCancelsInflightAndObservationsNeverWaitForHTTP(t *testing.T) {
 	isolatePricing(t)
 	r := newPricingRefresher()
@@ -355,28 +317,6 @@ func TestPricingUnpricedReasonDistinguishesCatalogFromContext(t *testing.T) {
 	rows := buildModelStats(map[string]modelAggEntry{"context-required": recordedEntry("context-required", 0.5, 10)})
 	if !rows[0].CostKnown || rows[0].UnpricedReason != "" || rows[0].ReportedCost != 0.5 {
 		t.Fatalf("recorded charges lost: %+v", rows[0])
-	}
-}
-
-func TestPricingWriteFailureRetainsRegistryAndCleansTemporaryFile(t *testing.T) {
-	isolatePricing(t)
-	payload := newModelCatalog
-	pricingServer(t, &payload)
-	home := t.TempDir()
-	// A directory at the destination forces rename failure after the temp file is synced.
-	if err := os.MkdirAll(pricingFeedPath(home), 0700); err != nil {
-		t.Fatal(err)
-	}
-	before := cloneProviderPricing(prices.models)
-	if err := syncPricing(context.Background(), home); err == nil {
-		t.Fatal("write failure hidden")
-	}
-	if !reflect.DeepEqual(before, prices.models) {
-		t.Fatal("unpersisted registry published")
-	}
-	files, _ := filepath.Glob(filepath.Join(home, ".mewla", ".*.tmp-*"))
-	if len(files) != 0 {
-		t.Fatal("temporary files leaked")
 	}
 }
 

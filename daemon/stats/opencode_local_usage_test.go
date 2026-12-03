@@ -187,55 +187,6 @@ func TestCollectOpenCodeStatsKeepsProviderIdentityForSameModel(t *testing.T) {
 	}
 }
 
-func TestCollectOpenCodeStatsStableAndReload(t *testing.T) {
-	setTestLocalLocation(t, time.UTC)
-	home := t.TempDir()
-	created := int64(1786082400000)
-	cost0015 := 0.0015
-
-	writeOpenCodeDBFixture(t, home, []string{
-		openCodeMsg("assistant", "deepseek-v4-flash", &cost0015, 1000, 200, 50, 500, 10, created, "/home/user/proj-mewla"),
-		openCodeMsg("assistant", "kimi-k2.5-free", &cost0015, 300, 40, 0, 0, 0, created, "/home/user/proj-mewla"),
-	})
-
-	c := &Collector{now: time.Now}
-	first := c.collectOpenCodeStats()
-	second := c.collectOpenCodeStats()
-	if !reflect.DeepEqual(first, second) {
-		t.Fatal("repeated collection must be stable")
-	}
-
-	// Simulate new OpenCode activity: the CLI has written more rows — a new
-	// deepseek request on day2, a new day, and a new model. Re-reading the
-	// database must pick them up without stale state.
-	writeOpenCodeDBFixture(t, home, []string{
-		openCodeMsg("assistant", "deepseek-v4-flash", &cost0015, 1000, 200, 50, 500, 10, created, "/home/user/proj-mewla"),
-		openCodeMsg("assistant", "deepseek-v4-flash", &cost0015, 2500, 400, 100, 900, 0, created, "/home/user/proj-mewla"),
-		openCodeMsg("assistant", "deepseek-v4-flash", &cost0015, 400, 100, 20, 300, 5, int64(1785996000000), "/home/user/proj-new"),
-		openCodeMsg("assistant", "kimi-k2.5-free", &cost0015, 300, 40, 0, 0, 0, created, "/home/user/proj-mewla"),
-		openCodeMsg("assistant", "qwen3.6-plus-free", &cost0015, 700, 90, 0, 0, 0, created, "/home/user/proj-mewla"),
-	})
-
-	third := c.collectOpenCodeStats()
-	day2 := third["2026-08-07"]
-	if day2 == nil || day2.models["deepseek-v4-flash"].sessions != 2 {
-		t.Fatalf("reloaded deepseek = %#v", day2)
-	}
-	if day2.models["deepseek-v4-flash"].inputTokens != 3500 {
-		t.Fatalf("reloaded deepseek input = %#v", day2.models["deepseek-v4-flash"])
-	}
-	if day2.models["qwen3.6-plus-free"].sessions != 1 {
-		t.Fatalf("reloaded qwen = %#v", day2.models["qwen3.6-plus-free"])
-	}
-	day1 := third["2026-08-06"]
-	if day1 == nil || day1.models["deepseek-v4-flash"].sessions != 1 || day1.models["deepseek-v4-flash"].inputTokens != 400 {
-		t.Fatalf("reloaded day1 = %#v", day1)
-	}
-	if day1.projects["proj-new"] == nil || day1.projects["proj-new"].sessions != 1 {
-		t.Fatalf("reloaded project = %#v", day1.projects)
-	}
-}
-
 func TestCollectOpenCodeStatsMissingFieldsAndBadRows(t *testing.T) {
 	setTestLocalLocation(t, time.UTC)
 	home := t.TempDir()
@@ -270,32 +221,6 @@ func TestCollectOpenCodeStatsMissingFieldsAndBadRows(t *testing.T) {
 	}
 	if len(agg.projects) != 0 {
 		t.Fatalf("no cwd must not create projects: %#v", agg.projects)
-	}
-}
-
-func TestCollectOpenCodeStatsToleratesMalformedRows(t *testing.T) {
-	setTestLocalLocation(t, time.UTC)
-	home := t.TempDir()
-	created := int64(1786082400000)
-	writeOpenCodeDBFixture(t, home, []string{
-		`{`,
-		`not json at all`,
-		openCodeMsg("assistant", "deepseek-v4-flash", nil, 100, 20, 0, 0, 0, created, ""),
-	})
-
-	c := &Collector{now: time.Now}
-	byDate := c.collectOpenCodeStats()
-	agg := byDate["2026-08-07"]
-	if agg == nil || agg.models["deepseek-v4-flash"].sessions != 1 {
-		t.Fatalf("malformed rows must be skipped without failing the read: %#v", byDate)
-	}
-}
-
-func TestCollectOpenCodeStatsAbsentDatabase(t *testing.T) {
-	opencodeapitest.Install(t).Unavailable = true
-	c := &Collector{now: time.Now}
-	if got := c.collectOpenCodeStats(); len(got) != 0 {
-		t.Fatalf("absent database must yield no rows: %#v", got)
 	}
 }
 

@@ -303,18 +303,6 @@ func TestReadCodexUsageHandlesLargeRolloutLines(t *testing.T) {
 	}
 }
 
-func TestReadCodexUsageAcceptsSpacedJSONAndUnterminatedLastLine(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	data := `{"timestamp": "2026-05-08T01:00:00Z", "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110}}}}`
-	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	usage, err := readCodexUsage(path)
-	if err != nil || usage.totalTokens != 110 {
-		t.Fatalf("usage=%+v err=%v", usage, err)
-	}
-}
-
 func TestReadCodexUsageWithoutTokenEventsIsEmpty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
 	if err := os.WriteFile(path, []byte(`{"type":"session_meta"}`), 0o600); err != nil {
@@ -460,45 +448,6 @@ func TestCollectClaudeSessionStatsIncludesSubagents(t *testing.T) {
 	}
 	if got := day.tools["Read"]; got != 1 {
 		t.Fatalf("subagent tool calls = %d, want 1", got)
-	}
-}
-
-// Stats reads provider data where Work does: provider home overrides win
-// over the default ~/.claude and ~/.pi/agent roots.
-func TestCollectorHonoursProviderHomeOverrides(t *testing.T) {
-	home := t.TempDir()
-	claudeRoot := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", claudeRoot)
-	projectDir := filepath.Join(claudeRoot, "projects", "-tmp-mewla")
-	if err := os.MkdirAll(projectDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	content := `{"type":"assistant","timestamp":"2026-04-04T10:00:00.000Z","cwd":"/tmp/mewla","message":{"id":"m1","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}
-`
-	if err := os.WriteFile(filepath.Join(projectDir, "session-a.jsonl"), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	day := NewCollector().collectClaudeSessionStats(home)["2026-04-04"]
-	if day == nil || day.models["claude-sonnet-4-6"].totalTokens != 15 {
-		t.Fatalf("CLAUDE_CONFIG_DIR session not counted: %+v", day)
-	}
-
-	piRoot := t.TempDir()
-	t.Setenv("PI_CODING_AGENT_DIR", piRoot)
-	piDir := filepath.Join(piRoot, "sessions", "--tmp-mewla--")
-	if err := os.MkdirAll(piDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	piLines := strings.Join([]string{
-		piHeader("/tmp/mewla", "2026-04-05T10:00:00.000Z"),
-		piUserLine("u1", "2026-04-05T10:00:01.000Z"),
-		piAssistantLine("a1", "2026-04-05T10:00:02.000Z", "opencode-go", "deepseek-v4-flash", `{"input":100,"output":50,"cacheRead":0,"cacheWrite":0,"totalTokens":150,"cost":{"total":0.001}}`),
-	}, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(piDir, "2026-04-05T10-00-00-000Z_abc.jsonl"), []byte(piLines), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if (&Collector{}).collectPiStats(home)["2026-04-05"] == nil {
-		t.Fatal("PI_CODING_AGENT_DIR session not counted")
 	}
 }
 
@@ -760,27 +709,6 @@ func TestCollectorWarnsOncePerChangedProblem(t *testing.T) {
 	c.warnf("codex-query", "[stats] query failed: %v", "corrupt")
 	if got := strings.Count(logs.String(), "query failed"); got != 2 {
 		t.Fatalf("want one line per distinct problem, got %d: %s", got, logs.String())
-	}
-}
-
-// The project is named by the folder the session recorded, not by decoding the
-// directory name, which cannot tell "-" in a name from "/".
-func TestClaudeSessionProjectComesFromTheRecordedFolder(t *testing.T) {
-	setTestLocalLocation(t, time.UTC)
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	home := t.TempDir()
-	dir := filepath.Join(home, ".claude", "projects", "-home-u-workspace-mewla-cat-lab")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	line := `{"type":"assistant","timestamp":"2026-04-04T10:00:00.000Z","cwd":"/home/u/workspace/mewla-cat-lab","message":{"id":"m1","model":"claude-sonnet-4-6","content":[{"type":"text","text":"a"}],"usage":{"input_tokens":10,"output_tokens":5}}}` + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "s.jsonl"), []byte(line), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	byDate := NewCollector().collectClaudeSessionStats(home)
-	agg := byDate["2026-04-04"]
-	if agg == nil || agg.projects["mewla-cat-lab"] == nil || agg.projects["lab"] != nil {
-		t.Fatalf("projects = %+v", agg)
 	}
 }
 

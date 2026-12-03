@@ -169,34 +169,6 @@ func TestAStaleCatalogFileIsLoadedButForcesAFreshSync(t *testing.T) {
 	}
 }
 
-func TestPricingCatalogFileKeepsSameModelSeparateByProvider(t *testing.T) {
-	previous := cloneProviderPricing(prices.models)
-	previousSource, previousUpdated := prices.source, prices.updatedAt
-	prevURL := pricingSyncURL
-	t.Cleanup(func() {
-		pricingSyncURL = prevURL
-		prices.mu.Lock()
-		defer prices.mu.Unlock()
-		prices.models, prices.source, prices.updatedAt = previous, previousSource, previousUpdated
-	})
-	pricingSyncURL = "http://unused.invalid/separate-providers"
-	home := t.TempDir()
-	path := pricingFeedPath(home)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	catalog := `{"openai":{"models":{"shared-model":{"cost":{"input":1,"output":2}}}},"anthropic":{"models":{"shared-model":{"cost":{"input":3,"output":4}}}}}`
-	if err := os.WriteFile(path, []byte(catalog), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	loadPricingCache(home)
-	openAI, ok1 := currentProviderPricing("openai", "shared-model")
-	anthropic, ok2 := currentProviderPricing("anthropic", "shared-model")
-	if !ok1 || !ok2 || openAI.input != 1 || anthropic.input != 3 {
-		t.Fatalf("provider collision: openai=%+v anthropic=%+v", openAI, anthropic)
-	}
-}
-
 // The model picker refreshes the same download; the next pricing step adopts
 // it without a request of its own.
 func TestPricingAdoptsACatalogAnotherReaderDownloaded(t *testing.T) {

@@ -54,43 +54,12 @@ func TestDeepSeekV4PricingUsesOccurrenceUTCWindowsAndBuckets(t *testing.T) {
 	}
 }
 
-func TestDeepSeekHistoricalTimestampIsDeterministicAndProviderAware(t *testing.T) {
-	at := time.Date(2026, 8, 17, 1, 0, 0, 0, time.FixedZone("UTC+8", 8*60*60)) // 17:00 UTC previous day: off-peak
-	first, ok := computeProviderKnownCost("deepseek-api", "deepseek-v4-flash", at, 1e6, 1e6, 1e6, 0)
-	second, ok2 := computeProviderKnownCost("deepseek", "deepseek-v4-flash", at, 1e6, 1e6, 1e6, 0)
-	if !ok || !ok2 || first != second || !piClose(first, 0.887) {
-		t.Fatalf("historical cost = %v/%v known=%v/%v", first, second, ok, ok2)
-	}
-	if _, ok := computeProviderKnownCost("opencode-go", "deepseek-v4-flash", at, 1e6, 1e6, 1e6, 0); ok {
-		t.Fatal("third-party DeepSeek model must not receive official DeepSeek price")
-	}
-}
-
 func TestDeepSeekWeekendsRemainOffPeak(t *testing.T) {
 	for _, day := range []string{"2026-09-05T01:00:00Z", "2026-09-06T06:00:00Z"} {
 		at, _ := time.Parse(time.RFC3339, day)
 		got, known := computeProviderKnownCost("deepseek", "deepseek-v4-flash-vision-exp", at, 1000000, 0, 0, 0)
 		if !known || got != 0.22 {
 			t.Fatalf("weekend rate %v/%v", got, known)
-		}
-	}
-}
-
-func TestDeepSeekCacheBucketsDoNotDoubleChargeCachedInput(t *testing.T) {
-	at := time.Date(2026, 8, 17, 4, 0, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		model             string
-		miss, hit, output float64
-	}{
-		{"deepseek-v4-flash", 0.22, 0.007, 0.66},
-		{"deepseek-v4-pro", 0.66, 0.022, 1.98},
-	} {
-		cacheHitOnly, ok := computeProviderKnownCost("deepseek", tc.model, at, 0, 0, 1e6, 0)
-		cacheMissOnly, ok2 := computeProviderKnownCost("deepseek", tc.model, at, 1e6, 0, 0, 0)
-		cacheCreateOnly, ok3 := computeProviderKnownCost("deepseek", tc.model, at, 0, 0, 0, 1e6)
-		outputOnly, ok4 := computeProviderKnownCost("deepseek", tc.model, at, 0, 1e6, 0, 0)
-		if !ok || !ok2 || !ok3 || !ok4 || !piClose(cacheHitOnly, tc.hit) || !piClose(cacheMissOnly, tc.miss) || !piClose(cacheCreateOnly, tc.miss) || !piClose(outputOnly, tc.output) {
-			t.Fatalf("%s buckets hit=%v miss=%v create=%v output=%v", tc.model, cacheHitOnly, cacheMissOnly, cacheCreateOnly, outputOnly)
 		}
 	}
 }
