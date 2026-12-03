@@ -7,7 +7,8 @@
 # file, its own directory so the daemon can put it first on PATH; APFS is case-insensitive, so it cannot sit
 # beside MacOS/Mewla), Contents/Resources/nsh (client/ui, built by `nsh build`), the icon and Info.plist.
 # --dev makes Mewla Dev (com.daoleno.mewla.dev), which installs beside Mewla. Signed ad hoc, inside out; Developer
-# ID and notarization come with the release job (FACTS.md §4).
+# ID and notarization come with the release job (FACTS.md §4). Mewla Dev built on a person's Mac (not in CI) is
+# signed with that Mac's one Mewla Dev identity instead (scripts/dev-sign.sh), so a rebuild keeps its grants.
 #
 # The app's own updates (NSH's updater): the release bundle names its source in nsh/assets/nsh-updater.json, the
 # manifest `latest.json` of the GitHub release (daoleno/mewla), signed with the key client/macos/update-public-key.txt
@@ -199,10 +200,15 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 
-# Inside out: the daemon first, under its own identifier, then the app.
-codesign --force --sign - --identifier "$id.daemon" "$app/Contents/Helpers/mewla"
-codesign --force --sign - "$app"
-codesign --verify --deep --strict "$app"
+# Inside out: the daemon first, under its own identifier, then the app. Ad hoc, the designated requirement is the
+# build's own cdhash: on a person's Mac every Mewla Dev rebuild would be a new app to TCC and lose its grants.
+if [[ $dev == 1 && -z "${CI:-}" ]]; then
+  "$root/client/macos/scripts/dev-sign.sh" "$app" >&2
+else
+  codesign --force --sign - --identifier "$id.daemon" "$app/Contents/Helpers/mewla"
+  codesign --force --sign - "$app"
+  codesign --verify --deep --strict "$app"
+fi
 
 zip="$out/${name// /-}-$version-macos-aarch64.zip"
 rm -f "$zip"

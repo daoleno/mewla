@@ -4,9 +4,10 @@
 #
 #   client/macos/scripts/dev-sign.sh "/path/to/Mewla Dev.app"
 #
-# Why: package.sh signs ad hoc (a runner has no identity), and an ad hoc build's designated requirement is its own
-# cdhash, which every build changes; TCC then sees a new app and the grants are gone. Signed here, the requirement is
-# `identifier "com.daoleno.mewla.dev" and certificate leaf = H"…"`, the same for every build this Mac signs.
+# Why: in CI package.sh signs ad hoc (a runner has no identity), and an ad hoc build's designated requirement is its
+# own cdhash, which every build changes; TCC then sees a new app and the grants are gone. Signed here, the requirement
+# is `identifier "com.daoleno.mewla.dev" and certificate leaf = H"…"`, the same for every build this Mac signs.
+# `package.sh --dev` run on a Mac outside CI calls this itself; a Mewla Dev from a CI artifact is signed with it by hand.
 #
 # The identity is made the first time: a self-signed code signing certificate ("Mewla Dev Code Signing", 10 years)
 # in a keychain of its own (~/Library/Keychains/mewla-dev-signing.keychain-db, not in the search list), its random
