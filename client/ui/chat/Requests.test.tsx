@@ -466,6 +466,30 @@ describe("a real question, as the owner meets it (owner 2026-11-13, shot 11)", (
     expect(framesOf(app.host.posts(), "brain_work_action").at(-1)).toMatchObject({ id: "w4", action: "reply", text: "Wait for my review" });
   }, 20_000);
 
+  test("a question's rows are one keyboard list: Tab reaches them, a digit chooses that row (owner 12-03: the rows did not read as buttons)", async () => {
+    const a = "mh-cccc";
+    const current_work = [{ work_id: "w4", revision: 1, title: "ArcAIProdCloudflare", status: "needs_input", unread_result: false, attempt_session_id: a,
+      question: QUESTION, choices: ["Add it to prod now", "Wait for my review", "Skip it"], recommended: "Wait for my review", attention_since: new Date().toISOString(),
+      worker_sessions: [{ session_id: a, name: "ArcAIProdCloudflare", provider: "claude", state: "running", summary: "Plaza fix done", live: true, joined_at: "2026-11-13T09:00:00Z", updated_at: "2026-11-13T09:01:00Z" }] }];
+    const app = await open(APP, { platform: "web", storage: paired, host: phoneHost({
+      brain: { ...brain, current_work },
+      worker_sessions: [session(a, { name: "ArcAIProdCloudflare", status: "running", delegated: true })],
+      conversations: { "brain-host": [{ id: "wr4", seq: 1, timestamp: new Date().toISOString(), kind: "status", source: "work_result", status: "session.needs_input",
+        title: "ArcAIProdCloudflare", body: "Plaza fix done", work_id: "w4", work_session_id: a, session_name: "ArcAIProdCloudflare", unread: false,
+        work_review_state: "queued", work_result_current: true, work_session_state: "open" }] },
+      replies: { brain_work_action: { type: "brain_work_action", status: "ok", admission: "accepted" } },
+    }) });
+    await app.waitFor("id:work-asks", { timeout: 10_000 });
+    // Tab until a row of the question has the focus: a digit does nothing anywhere else, so the first one sent after
+    // that is the answer. Row 3 is "Skip it".
+    for (let i = 0; i < 80 && framesOf(app.host.posts(), "brain_work_action").length === 0; i++) {
+      await app.keyboard.press("tab");
+      await app.keyboard.press("3");
+    }
+    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_action").length > 0);
+    expect(framesOf(app.host.posts(), "brain_work_action").at(-1)).toMatchObject({ id: "w4", action: "reply", text: "Skip it" });
+  }, 40_000);
+
   test("a card the computer cannot draw says Open, which opens the Session, never only its terminal (owner 11-13 19:4x)", async () => {
     // A question whose options only the agent's transcript holds, read without it: the computer cannot draw it.
     const odd = { id: "p-9", kind: "choice", provider: "claude", title: "Pick a region for the new bucket", call_id: "c-9", questions: [{ question: "Pick a region for the new bucket", options: [] }] };

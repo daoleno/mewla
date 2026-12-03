@@ -22,7 +22,8 @@ import { Composer, createComposerText, writeIntoDraft } from "../chat/Composer";
 import type { ComposerAttach } from "../chat/Attach";
 import { workFileOfWork, workSurface } from "./state";
 import { Icon, type IconName } from "../kit/Icon";
-import { delayed, RING, Spinner } from "../kit/wait";
+import { delayed } from "../kit/wait";
+import { choiceList, ChoiceMark, ChoiceRow, type ChoiceList } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
 import { Caption, DISPLAY_TITLE_AWAY } from "../kit/kit";
 import { AttachmentTray } from "../more/files/Attachments";
@@ -120,21 +121,16 @@ function actionOff(action: BrainWorkAction, slip: BrainWorkSlip): boolean {
 const actionTestID = (action: BrainWorkAction) => `work-action-${action.kind}${action.text ? `-${action.text}` : ""}`;
 const actionBusy = (action: BrainWorkAction, slip: BrainWorkSlip) => busy() === `${slip.workId}:${action.kind}:${action.text ?? ""}`;
 
-/** An answer to what the Work asks: a 54 pt row of its request card, with a ring; Brain's pick wears the request card's tag. */
-function AnswerRow(props: { action: BrainWorkAction; slip: () => BrainWorkSlip; onPress: () => void }) {
+/** An answer to what the Work asks: a 54 pt row of its request card, with a circle; Brain's pick wears the request card's tag. */
+function AnswerRow(props: { action: BrainWorkAction; slip: () => BrainWorkSlip; list: ChoiceList; onPress: () => void }) {
   // Not optimistic (SPEC §16.2 pattern 8): the press, then the ring in the row's circle after `wait.quiet`.
   const ring = delayed(() => actionBusy(props.action, props.slip()));
   return (
-    <Button testID={actionTestID(props.action)} disabled={actionOff(props.action, props.slip())} onPress={props.onPress}
-      class={`min-h-[54px] flex-row items-center gap-3 border-t border-border px-4 active:bg-accent ${actionBusy(props.action, props.slip()) ? "" : "disabled:opacity-40"}`}>
+    <ChoiceRow list={props.list} testID={actionTestID(props.action)} disabled={actionOff(props.action, props.slip())} busy={actionBusy(props.action, props.slip())} onPress={props.onPress} class="min-h-[54px]">
       <Text class="min-w-0 flex-1 text-body">{props.action.label}</Text>
       <If when={props.action.pick}><Text testID="work-pick" class="text-caption text-muted-foreground">Brain's pick</Text></If>
-      <View class="size-[22px] items-center justify-center">
-        <If when={ring()} else={<View class="size-[22px] rounded-full border-2 border-faint" />}>
-          <Spinner size={RING.button} label={props.action.label} />
-        </If>
-      </View>
-    </Button>
+      <ChoiceMark busy={ring()} pick={props.action.pick} label={props.action.label} />
+    </ChoiceRow>
   );
 }
 
@@ -295,6 +291,7 @@ function Moments(props: { testID: string; label: string; items: () => readonly {
  * free-text reply.
  */
 function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[]; worker: () => string | undefined; onAnswer: (action: BrainWorkAction) => void }) {
+  const list = choiceList();
   return (
     <View testID="work-ask" class="mt-4 overflow-hidden rounded-(--radius-group) bg-card">
       <View class="flex-row items-center gap-3 p-4">
@@ -302,7 +299,7 @@ function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[
         <View selectable class="min-w-0 flex-1"><Text testID="work-question" class={`text-body font-semibold ${SELECTION}`}>{props.slip().question!}</Text></View>
         <WorkerScreenButton worker={props.worker} />
       </View>
-      {props.answers().map((action) => <AnswerRow action={action} slip={props.slip} onPress={() => props.onAnswer(action)} />)}
+      {props.answers().map((action) => <AnswerRow action={action} slip={props.slip} list={list} onPress={() => props.onAnswer(action)} />)}
     </View>
   );
 }

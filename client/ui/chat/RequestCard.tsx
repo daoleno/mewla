@@ -24,7 +24,8 @@ import { AgentIcon } from "../icons/AgentIcon";
 import { Icon } from "../kit/Icon";
 import { brainChoice, brainHost, sealedRequests, sealRequest, tray } from "../tray/state";
 import { connection, current, currentTransport, workers } from "../session";
-import { BusyLabel, delayed, RING, Spinner } from "../kit/wait";
+import { BusyLabel, delayed } from "../kit/wait";
+import { choiceList, ChoiceMark, ChoiceRow } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
 import { density, requestCardSize, threadType } from "../kit/density";
 
@@ -162,6 +163,7 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
     draft.set(next);
     kept?.save(keptChoiceDraft(next));
   };
+  const list = choiceList();
   const step = signal(0);
   const sending = signal(false);
   const failure = signal("");
@@ -200,18 +202,14 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
         <If when={question.multi_select}><Text class="text-sub text-muted-foreground">Choose any</Text></If>
         <View class="-mx-4">
           {question.options.map((option, o) => (
-            <Button testID={`choice-option-${o}`} disabled={!props.connected()} onPress={() => pick(q.index, o)}
-              class={`${S.option} flex-row items-center gap-3 border-t border-border px-4 py-2 active:bg-accent disabled:opacity-40`}>
+            <ChoiceRow list={list} testID={`choice-option-${o}`} disabled={!props.connected()} onPress={() => pick(q.index, o)} class={S.option}>
               <OptionWords label={option.label} description={option.description} brainAsks={props.card.source === "Brain"} />
-              <View class={answer().selected.includes(o) ? "size-[22px] items-center justify-center rounded-full bg-primary" : "size-[22px] rounded-full border-2 border-faint"}>
-                <If when={answer().selected.includes(o)}><Icon name="check" size={14} tone="canvas" /></If>
-              </View>
-            </Button>
+              <ChoiceMark selected={answer().selected.includes(o)} pick={optionParts(option.label, option.description).recommended} />
+            </ChoiceRow>
           ))}
-          <If when={questionAllowsOther(question)}><If when={answer().otherActive} else={<Button testID="choice-other-open" disabled={!props.connected()} onPress={() => setDraft(toggleChoiceOther(choice, draft(), q.index))}
-                class={`${S.option} justify-center border-t border-border px-4 active:bg-accent disabled:opacity-40`}>
+          <If when={questionAllowsOther(question)}><If when={answer().otherActive} else={<ChoiceRow list={list} testID="choice-other-open" disabled={!props.connected()} onPress={() => setDraft(toggleChoiceOther(choice, draft(), q.index))} class={S.option}>
                 <Text class="text-body text-muted-foreground">Other…</Text>
-              </Button>}><View class="border-t border-border px-4 py-2">
+              </ChoiceRow>}><View class="border-t border-border px-4 py-2">
                 <Input testID="choice-other" value={answer().other} placeholder="Your answer" autoFocus
                   onChange={({ value }) => setDraft(setChoiceOtherText(draft(), q.index, value))}
                   class="min-h-[44px] rounded-(--radius-control) bg-muted px-3 text-body" />
@@ -225,10 +223,12 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
       <Text class="text-body font-semibold">Review your answers</Text>
       <View class="-mx-4">
         {choice.questions.map((question, i) => (
-          <Button onPress={() => step.set(i)} class={`${S.option} justify-center border-t border-border px-4 py-2 active:bg-accent`}>
-            <Text class="text-caption text-muted-foreground">{question.header || question.question}</Text>
-            <Text class="text-body">{choiceDraftAnswerText(question, draft()[i]!) || "No answer yet"}</Text>
-          </Button>
+          <ChoiceRow list={list} onPress={() => step.set(i)} class={S.option}>
+            <View class="min-w-0 flex-1">
+              <Text class="text-caption text-muted-foreground">{question.header || question.question}</Text>
+              <Text class="text-body">{choiceDraftAnswerText(question, draft()[i]!) || "No answer yet"}</Text>
+            </View>
+          </ChoiceRow>
         ))}
       </View>
     </View>
@@ -295,6 +295,7 @@ function ActionBody(props: { card: Card; connected: () => boolean; onDone: (opti
   const deny = prompt.options.find((option) => option.destructive);
   const yesNo = prompt.options.length === 2 && allow && deny && allow !== deny;
   const type = threadType();
+  const list = choiceList();
   return (
     <View class="gap-3">
       {/* The question at 17/600, the command in mono, what else the agent said in soft (SPEC §11 Request card). */}
@@ -304,16 +305,11 @@ function ActionBody(props: { card: Card; connected: () => boolean; onDone: (opti
       <If when={asked().notes}><Text class={`${type.line} text-muted-foreground line-clamp-3`}>{asked().notes}</Text></If>
       <If when={yesNo} else={<View class="-mx-4">
           {prompt.options.map((option) => (
-            <Button testID={`prompt-option-${option.id}`} disabled={Boolean(sending()) || !props.connected()} onPress={() => void choose(option)}
-              class={`${S.option} flex-row items-center gap-3 border-t border-border px-4 py-2 active:bg-accent ${sending() === option.id ? "" : "disabled:opacity-40"}`}>
+            <ChoiceRow list={list} testID={`prompt-option-${option.id}`} disabled={Boolean(sending()) || !props.connected()} busy={sending() === option.id} onPress={() => void choose(option)} class={S.option}>
               <OptionWords label={option.label} description={option.description} brainAsks={props.card.source === "Brain"} />
               {/* The pressed row's ring takes its circle's place after `wait.quiet`. */}
-              <View class="size-[22px] items-center justify-center">
-                <If when={ringFor() === option.id} else={<View class="size-[22px] rounded-full border-2 border-faint" />}>
-                  <Spinner size={RING.button} label={option.label} />
-                </If>
-              </View>
-            </Button>
+              <ChoiceMark busy={ringFor() === option.id} pick={optionParts(option.label, option.description).recommended} label={option.label} />
+            </ChoiceRow>
           ))}
         </View>}><View class="flex-row gap-2">
           {/* Not optimistic (SPEC §16.2 pattern 8): the press, then the ring in the pressed button; the other is disabled. */}
@@ -344,6 +340,7 @@ function SignInBody(props: { card: Card; connected: () => boolean; onDone: (verb
   const S = requestCardSize();
   const body = props.card.body as Extract<Card["body"], { kind: "signin" }>;
   const code = signal("");
+  const list = choiceList();
   const sending = signal("");
   const failed = signal(false);
   const send = async (id: string, answer: { number?: number; text?: string }, sealed: [string, string]) => {
@@ -390,13 +387,10 @@ function SignInBody(props: { card: Card; connected: () => boolean; onDone: (verb
       <If when={body.options.length > 0}>
         <View class="-mx-4">
           {body.options.map((option) => (
-            <Button testID={`prompt-option-${option.id}`} disabled={Boolean(sending()) || !props.connected()} onPress={() => void send(option.id, { number: option.number }, ["You chose", option.label])}
-              class={`${S.option} flex-row items-center gap-3 border-t border-border px-4 py-2 active:bg-accent ${sending() === option.id ? "" : "disabled:opacity-40"}`}>
+            <ChoiceRow list={list} testID={`prompt-option-${option.id}`} disabled={Boolean(sending()) || !props.connected()} busy={sending() === option.id} onPress={() => void send(option.id, { number: option.number }, ["You chose", option.label])} class={S.option}>
               <OptionWords label={option.label} />
-              <View class="size-[22px] items-center justify-center">
-                <If when={sending() === option.id} else={<View class="size-[22px] rounded-full border-2 border-faint" />}><Spinner size={RING.button} label={option.label} /></If>
-              </View>
-            </Button>
+              <ChoiceMark busy={sending() === option.id} label={option.label} />
+            </ChoiceRow>
           ))}
         </View>
       </If>

@@ -197,6 +197,12 @@ fold under **Details**. A Work Brain left waiting with nothing asked is a quiet
 **Waiting** row, never under Needs you, and its page's box reads **Tell Brain
 about this Work**, not Reply.
 
+On a computer, every answer row of a question is a button under the pointer: it
+lights, the pointer cursor shows, and a press darkens it. From the keyboard,
+Tab reaches the rows, ↑ and ↓ move between them, 1 to 9 choose the row, and
+Enter or Space presses it. The row being sent shows its ring while the others
+dim; once it is taken its circle is checked.
+
 **Who a request is for.** Needs you holds only what you can act on: a question
 Brain asked you, a prompt Brain handed to you, a sign-in or approval only you
 can give, and a Trigger whose check keeps failing or that paused itself. A

@@ -35,7 +35,8 @@ import { connection, current, currentTransport, servers, switchTo, workers } fro
 import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresentation";
 import { workAction } from "../../core/work/brainWork";
 import { brainWorkTitle } from "../../core/work/surface";
-import { delayed, RING, Spinner } from "../kit/wait";
+import { delayed, Spinner } from "../kit/wait";
+import { choiceList, ChoiceMark, ChoiceRow, type ChoiceList } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
 import { nav } from "../shell/nav";
 import { agentDisplays, displayOfWorker } from "../screenfloat/agentDisplays";
@@ -658,9 +659,12 @@ function OneSessionWork(props: { model: () => WorkCardModel; line: () => WorkWor
  */
 function WorkQuestion(props: { work: () => BrainCurrentWork; handlers?: WorkCardHandlers }) {
   const busy = signal("");
+  // What was sent and taken: its circle is checked until the Work moves on and the card goes.
+  const sent = signal("");
   const failed = signal(false);
   const offline = () => connection() !== "connected";
   const workId = () => props.work().work_id;
+  const list = choiceList();
   const answer = async (choice: string) => {
     const transport = currentTransport();
     if (!transport || transport.state !== "connected" || busy()) return;
@@ -668,6 +672,7 @@ function WorkQuestion(props: { work: () => BrainCurrentWork; handlers?: WorkCard
     failed.set(false);
     try {
       await workAction(transport, workId(), "reply", { text: choice });
+      sent.set(choice);
       // A request answered and acknowledged: the one light tick (SPEC §16.3 Haptics).
       haptic.impact("light");
     } catch {
@@ -692,31 +697,25 @@ function WorkQuestion(props: { work: () => BrainCurrentWork; handlers?: WorkCard
         <View selectable><Text testID="work-asks-question" class="text-body font-semibold">{props.work().question ?? ""}</Text></View>
         <If when={failed()} else={<If when={offline()}><Text testID="work-asks-offline" class="text-sub text-muted-foreground">{`${current()?.name || "Your computer"} is offline`}</Text></If>}><Text testID="work-asks-failed" class="text-sub">{`Didn't reach ${current()?.name || "your computer"}`}</Text></If>
       </View>
-      <Each of={choices()} key={(choice) => choice}>{(choice) => <WorkChoiceRow label={untracked(choice)} pick={untracked(choice) === props.work().recommended} busy={() => busy() === choice()} disabled={() => offline() || Boolean(busy())} onPress={() => void answer(untracked(choice))} />}</Each>
-      <Button testID="work-asks-other" disabled={!props.handlers} onPress={() => props.handlers?.onTitle(workId())}
-        class="min-h-[54px] flex-row items-center gap-3 border-t border-border px-4 active:bg-accent">
+      <Each of={choices()} key={(choice) => choice}>{(choice) => <WorkChoiceRow label={untracked(choice)} pick={untracked(choice) === props.work().recommended} busy={() => busy() === choice()} disabled={() => offline() || Boolean(busy()) || Boolean(sent())} sent={() => sent() === choice()} list={list} onPress={() => void answer(untracked(choice))} />}</Each>
+      <ChoiceRow list={list} testID="work-asks-other" disabled={!props.handlers} onPress={() => props.handlers?.onTitle(workId())} class="min-h-[54px]">
         <Text class="min-w-0 flex-1 text-body">{choices().length ? "Something else…" : "Reply"}</Text>
         <KitIcon name="chevron-right" size={16} tone="faint" />
-      </Button>
+      </ChoiceRow>
     </View>
   );
 }
 
-/** A choice of a Work's question: a 54 pt row with a ring; Brain's pick wears the request card's tag. */
-function WorkChoiceRow(props: { label: string; pick: boolean; busy: () => boolean; disabled: () => boolean; onPress: () => void }) {
-  // Not optimistic (SPEC §16.2 pattern 8): the press, then the ring in the row's circle after `wait.quiet`.
+/** A choice of a Work's question: a 54 pt row with a circle; Brain's pick wears the request card's tag. */
+function WorkChoiceRow(props: { label: string; pick: boolean; busy: () => boolean; sent: () => boolean; disabled: () => boolean; list: ChoiceList; onPress: () => void }) {
+  // Not optimistic (SPEC §16.2 pattern 8): the press, then the ring in the row's circle after `wait.quiet`; taken, a check.
   const ring = delayed(props.busy);
   return (
-    <Button testID={`work-asks-choice-${props.label}`} disabled={props.disabled()} onPress={props.onPress}
-      class={`min-h-[54px] flex-row items-center gap-3 border-t border-border px-4 py-2 active:bg-accent ${props.busy() ? "" : "disabled:opacity-40"}`}>
+    <ChoiceRow list={props.list} testID={`work-asks-choice-${props.label}`} disabled={props.disabled()} busy={props.busy() || props.sent()} onPress={props.onPress} class="min-h-[54px]">
       <Text class="min-w-0 flex-1 text-body">{props.label}</Text>
       <If when={props.pick}><Text testID="work-asks-pick" class="text-caption text-muted-foreground">Brain's pick</Text></If>
-      <View class="size-[22px] items-center justify-center">
-        <If when={ring()} else={<View class="size-[22px] rounded-full border-2 border-faint" />}>
-          <Spinner size={RING.button} label={props.label} />
-        </If>
-      </View>
-    </Button>
+      <ChoiceMark busy={ring()} selected={props.sent()} pick={props.pick} label={props.label} />
+    </ChoiceRow>
   );
 }
 
