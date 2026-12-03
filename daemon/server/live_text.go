@@ -29,11 +29,12 @@ func (s *Server) brainLiveRows(provider []work.CodexConversationEvent) []work.Co
 	if s.liveText == nil || s.brain == nil || len(provider) == 0 || !s.liveText.Enabled() {
 		return nil
 	}
-	hostID := s.brain.HostSessionID()
+	hostID := s.brain.CurrentHostSessionID()
 	if hostID == "" {
 		return nil
 	}
 	replies := s.liveText.Replies(hostID)
+	s.forgetAdmitted(replies)
 	if len(replies) == 0 {
 		return nil
 	}
@@ -70,6 +71,25 @@ func (s *Server) brainLiveRows(provider []work.CodexConversationEvent) []work.Co
 		}
 	}
 	return rows
+}
+
+// forgetAdmitted drops the admissions of replies older than the oldest the
+// hub holds: those never come back. Reply ids only grow, so a reply opened
+// after held was read (and admitted by another subscriber) is never dropped.
+func (s *Server) forgetAdmitted(held []livetext.Reply) {
+	if len(held) == 0 {
+		return
+	}
+	oldest := held[0].ID
+	for _, reply := range held[1:] {
+		oldest = min(oldest, reply.ID)
+	}
+	s.liveAdmitted.Range(func(key, _ any) bool {
+		if id, ok := key.(uint64); ok && id < oldest {
+			s.liveAdmitted.Delete(key)
+		}
+		return true
+	})
 }
 
 // liveReplyAdmitted decides once whether a reply is the main thread's and

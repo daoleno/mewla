@@ -35,6 +35,8 @@ const maxReplies = 6
 type Hub struct {
 	flagPath string
 	now      func() time.Time
+	// host names the Brain host Session, the only one whose replies are read.
+	host func() string
 
 	flagMu      sync.Mutex
 	flagChecked time.Time
@@ -55,6 +57,10 @@ func NewHub(stateDir string) *Hub {
 	}
 	return h
 }
+
+// SetHost names the Brain host Session: the only Session whose replies are
+// read. Without it none is.
+func (h *Hub) SetHost(host func() string) { h.host = host }
 
 // SetClock replaces the Hub's clock (tests).
 func (h *Hub) SetClock(now func() time.Time) { h.now = now }
@@ -200,11 +206,12 @@ func (r *reply) snapshot(now time.Time) Reply {
 
 // OpenReply starts reading one model reply streaming to the Session's agent:
 // header and body are the agent's request. It returns nil, and nothing is
-// read, unless live text is on and the request is a main-thread candidate: a
-// streamed Messages request with tools, not a subagent's.
+// read, unless live text is on, the Session is the Brain host and the request
+// is a main-thread candidate: a streamed Messages request with tools, not a
+// subagent's. A Worker's request is not even parsed.
 func (h *Hub) OpenReply(sessionID string, header http.Header, body []byte) io.WriteCloser {
 	sessionID = strings.TrimSpace(sessionID)
-	if h == nil || sessionID == "" || !h.Enabled() {
+	if h == nil || sessionID == "" || !h.Enabled() || h.host == nil || strings.TrimSpace(h.host()) != sessionID {
 		return nil
 	}
 	if strings.TrimSpace(header.Get("X-Claude-Code-Agent-Id")) != "" {

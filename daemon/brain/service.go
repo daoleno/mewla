@@ -4551,18 +4551,6 @@ func (s *Service) HostExecutorID() string {
 	return s.hostExecutor().ID
 }
 
-// HostSessionID is the Brain host Session's id, "" when Brain has none.
-func (s *Service) HostSessionID() string {
-	if s == nil || s.store == nil {
-		return ""
-	}
-	host, err := s.store.HostSession()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(host.ID)
-}
-
 // HostExecutorNone is the value of MEWLA_BRAIN_HOST_EXECUTOR that runs no
 // Brain host at all: a test copy (Mewla Dev, a lane daemon) that must never
 // start an agent of its own and never answer anyone.

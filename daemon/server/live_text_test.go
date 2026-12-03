@@ -51,6 +51,7 @@ func newLiveRig(t *testing.T, on bool) *liveRig {
 			t.Fatal(err)
 		}
 		rig.hub = livetext.NewHub(dir)
+		rig.hub.SetHost(rig.srv.brain.CurrentHostSessionID)
 		rig.hub.SetClock(func() time.Time { return rig.now })
 		rig.srv.SetLiveText(rig.hub)
 	}
@@ -459,5 +460,22 @@ func TestLiveTextOffSendsWhatEveryClientGets(t *testing.T) {
 	}
 	if sent < 4 {
 		t.Fatalf("only %d frames compared", sent)
+	}
+}
+
+// An admission goes once the hub can no longer hold its reply, and never for a
+// reply newer than the ones a subscriber read.
+func TestForgetAdmittedKeepsWhatCanStillShow(t *testing.T) {
+	s := &Server{}
+	for id := uint64(1); id <= 5; id++ {
+		s.liveAdmitted.Store(id, true)
+	}
+	s.forgetAdmitted(nil)
+	s.forgetAdmitted([]livetext.Reply{{ID: 4}, {ID: 3}})
+	var kept []uint64
+	s.liveAdmitted.Range(func(key, _ any) bool { kept = append(kept, key.(uint64)); return true })
+	sort.Slice(kept, func(i, j int) bool { return kept[i] < kept[j] })
+	if !reflect.DeepEqual(kept, []uint64{3, 4, 5}) {
+		t.Fatalf("kept %v", kept)
 	}
 }

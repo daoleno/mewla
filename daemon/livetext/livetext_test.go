@@ -83,6 +83,7 @@ func newTestHub(t *testing.T, on bool) (*Hub, *time.Time) {
 		}
 	}
 	h := NewHub(dir)
+	h.SetHost(func() string { return "mh-1" })
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	h.now = func() time.Time { return now }
 	return h, &now
@@ -107,11 +108,15 @@ func TestOpenReplyReadsOnlyMainThreadCandidates(t *testing.T) {
 		"title call":       {http.Header{}, `{"stream":true,"messages":[{"role":"user","content":"Write about bicycles"}]}`},
 		"not streamed":     {http.Header{}, strings.Replace(mainRequest, `"stream":true`, `"stream":false`, 1)},
 		"no session":       {http.Header{}, mainRequest},
+		"a Worker":         {http.Header{}, mainRequest},
 	}
 	for name, c := range cases {
 		session := "mh-1"
-		if name == "no session" {
+		switch name {
+		case "no session":
 			session = ""
+		case "a Worker":
+			session = "mh-worker"
 		}
 		if h.OpenReply(session, c.header, []byte(c.body)) != nil {
 			t.Errorf("%s: read", name)
@@ -120,6 +125,10 @@ func TestOpenReplyReadsOnlyMainThreadCandidates(t *testing.T) {
 	w := h.OpenReply("mh-1", http.Header{}, []byte(mainRequest))
 	if w == nil {
 		t.Fatal("main thread request not read")
+	}
+	hostless := NewHub(filepath.Dir(h.flagPath))
+	if hostless.OpenReply("mh-1", http.Header{}, []byte(mainRequest)) != nil {
+		t.Fatal("a hub with no Brain host read a reply")
 	}
 	replies := h.Replies("mh-1")
 	if len(replies) != 1 || len(replies[0].LastUser.TextSHA256) != 2 || replies[0].LastUser.TextSHA256[1] != digest("Write about bicycles") {

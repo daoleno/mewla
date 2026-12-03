@@ -174,7 +174,8 @@ Brain Chat live text (`mewla brain live-text on`, a flag file in the state
 directory, read at most once a second). A Claude Session on a Mewla Provider
 reaches its model through the daemon's gateway route; the route tees the
 `text/event-stream` the agent gets into `daemon/livetext`, after the agent's
-write and only for an uncompressed 200, and only for a main-thread candidate
+write and only for an uncompressed 200, only for Brain's host Session (a
+Worker's request is not parsed), and only for a main-thread candidate
 (streamed, with tools, last message from the user, no
 `x-claude-code-agent-id`, no `cc_is_subagent`). A Brain Chat subscription that
 sends `live_text: true` then gets, beside the durable thread, `live:<key>` rows

@@ -688,6 +688,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// Brain Chat's live text: the replies the gateway streams to the Brain
 	// host, read while Claude writes them (off unless its flag file exists).
 	liveText := livetext.NewHub(authManager.StorageDir())
+	liveText.SetHost(brainService.CurrentHostSessionID)
 	profileOwner, err := modelprofiles.StartOwner(modelprofiles.OwnerConfig{
 		DetectUpstreamAPI:  true,
 		ReplyTap:           liveText,
