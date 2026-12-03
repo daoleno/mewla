@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.text.format.DateFormat
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -17,7 +18,7 @@ import androidx.core.app.NotificationManagerCompat
  * The live update: an ongoing notification while something runs or needs you. On Android 16 QPR1+ it
  * asks to be promoted (status-bar chip, ColorOS's 流体云 capsule, the pinned card); everywhere else it is
  * a plain ongoing notification with the same content. Promotion allows no custom views and no colour of
- * our own, so the logo and its ring are the large icon's bitmap.
+ * our own, so the cat is the large icon's bitmap.
  */
 internal object LiveNotifier {
   private const val TAG = "MewlaLive"
@@ -51,22 +52,26 @@ internal object LiveNotifier {
   }
 
   /**
-   * Option A: the one thing that matters now. What needs you (newest) else what started last: its title,
-   * what it does or asks, its agent's logo with its progress ring as the large icon, the header's words.
-   * The status-bar chip (流体云 on ColorOS) is the system's: our mask and either the running item's clock
-   * or the request's tag ("Answer", "Approve"). Choices answer only a Work's question; a tap opens the item.
+   * Option A. The pill and the title are the summary, what waits for you first ("1 needs you · 6 running"),
+   * never one item's cut name; the text is the one thing that matters now (what needs you, else what started
+   * last) and, expanded, every row as the widget has it. The picture is the app's cat, attentive when
+   * something waits for you; no clock (a stalled row says since when). Choices answer only a Work's
+   * question; a tap opens the first item.
    */
   internal fun build(context: Context, state: LiveState): android.app.Notification {
-    val focus = LiveView.focus(state)
+    val items = LiveView.items(state)
+    val focus = items.firstOrNull()
     val needs = focus?.asks == true
-    val title = focus?.title?.ifBlank { null } ?: "Mewla"
-    val text = focus?.line.orEmpty()
+    val summary = LiveView.headerWords(state)
+    val hour24 = DateFormat.is24HourFormat(context)
+    val rows = items.map { item -> listOf(item.title, LiveView.line(item, hour24 = hour24)).filter { it.isNotBlank() }.joinToString(" · ") }
 
     val builder = NotificationCompat.Builder(context, CHANNEL_ID)
       .setSmallIcon(smallIcon(context))
-      .setContentTitle(title)
-      .setContentText(text.ifBlank { null })
-      .setSubText(LiveView.headerWords(state))
+      .setContentTitle(summary)
+      .setContentText(rows.firstOrNull())
+      .setShortCriticalText(summary)
+      .setShowWhen(false)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setSilent(true)
@@ -75,23 +80,13 @@ internal object LiveNotifier {
       .setContentIntent(openIntent(context, focus))
       .setDeleteIntent(dismissIntent(context, state))
       .setRequestPromotedOngoing(true)
-    if (focus != null) builder.setLargeIcon(LiveArt.logo(context, focus, 48f))
-
-    if (needs && focus != null) {
-      builder.setShortCriticalText(LiveView.tag(focus))
-      builder.setShowWhen(false)
-      if (text.isNotBlank()) builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
-      val question = state.question
-      if (question != null) {
-        LiveView.choices(state, focus).forEachIndexed { index, choice ->
-          builder.addAction(0, choice, answerIntent(context, question.id, index))
-        }
+      .setLargeIcon(LiveArt.cat(context, needs))
+    if (rows.size > 1 || needs) builder.setStyle(NotificationCompat.BigTextStyle().bigText(rows.joinToString("\n")))
+    val question = state.question
+    if (needs && focus != null && question != null) {
+      LiveView.choices(state, focus).forEachIndexed { index, choice ->
+        builder.addAction(0, choice, answerIntent(context, question.id, index))
       }
-    } else if (focus != null && focus.startedAt > 0) {
-      // The system ticks the clock: one post per change, never one per second.
-      builder.setShowWhen(true).setWhen(focus.startedAt).setUsesChronometer(true)
-    } else {
-      builder.setShowWhen(false)
     }
     return builder.build()
   }

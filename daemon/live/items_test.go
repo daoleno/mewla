@@ -222,3 +222,92 @@ func TestItemsAWaitWithNothingAskedIsNotNeedsYou(t *testing.T) {
 		t.Fatalf("Brain's question is Needs you, its line the question: %+v", state)
 	}
 }
+
+// A Work's row reads as its card does (owner 2026-12-03): the judge's title
+// and line, in the language the card already has; the Work's own name and
+// the Worker's words only until the judge has written them.
+func TestItemsWorkRowReadsAsItsCard(t *testing.T) {
+	work := brain.CurrentWork{
+		ID: "w", Title: "review-p421-r4", Status: brain.WorkRunning, AttemptSessionID: "s",
+		WorkerSessions: []brain.WorkWorkerSession{{SessionID: "s", Provider: "claude", Live: true, Summary: "#421 merged c6bfd7d0; watching release 47115032569", JoinedAt: t0.Add(-time.Hour)}},
+	}
+	in := Input{
+		Snapshot: brain.Snapshot{CurrentWork: []brain.CurrentWork{work}},
+		Sessions: []Session{{ID: "s", Title: "review-p421-r4", Provider: "claude", Line: "#421 merged c6bfd7d0; watching release 47115032569", Delegated: true, Running: true, StartedAt: t0.Add(-time.Hour), ProgressAt: t0}},
+	}
+	item := ProjectInput(in, t0).Items[0]
+	if item.Title != "review-p421-r4" || item.Line != "#421 merged c6bfd7d0; watching release 47115032569" {
+		t.Fatalf("before the judge wrote the card, the Work's name and the Worker's words: %+v", item)
+	}
+	in.Snapshot.CurrentWork[0].Shown = &brain.WorkShown{Title: "Perpetuo 引文标记修复评审", Line: "修复已合并，等发布上线后冒烟测试。"}
+	item = ProjectInput(in, t0).Items[0]
+	if item.Title != "Perpetuo 引文标记修复评审" || item.Line != "修复已合并，等发布上线后冒烟测试。" {
+		t.Fatalf("the card's title and line: %+v", item)
+	}
+}
+
+// Time shows only when something is stalled (owner 2026-12-03): a running
+// row whose delegated Worker has not reported for StallAfter carries when it
+// last did; a fresh one, and the person's own Session, carry nothing.
+func TestItemsStalledRowCarriesItsLastReport(t *testing.T) {
+	quiet := t0.Add(-StallAfter - time.Minute)
+	in := Input{
+		Snapshot: brain.Snapshot{CurrentWork: []brain.CurrentWork{
+			{ID: "stuck", Title: "Stuck", Status: brain.WorkRunning, AttemptSessionID: "a", WorkerSessions: []brain.WorkWorkerSession{{SessionID: "a", Provider: "claude", Live: true, JoinedAt: t0.Add(-2 * time.Hour)}}},
+			{ID: "fresh", Title: "Fresh", Status: brain.WorkRunning, AttemptSessionID: "b", WorkerSessions: []brain.WorkWorkerSession{{SessionID: "b", Provider: "claude", Live: true, JoinedAt: t0.Add(-3 * time.Hour)}}},
+			{ID: "silent", Title: "Never reported", Status: brain.WorkRunning, AttemptSessionID: "c", WorkerSessions: []brain.WorkWorkerSession{{SessionID: "c", Provider: "claude", Live: true, JoinedAt: t0.Add(-time.Hour)}}},
+		}},
+		Sessions: []Session{
+			{ID: "a", Delegated: true, Running: true, StartedAt: t0.Add(-2 * time.Hour), ProgressAt: quiet},
+			{ID: "b", Delegated: true, Running: true, StartedAt: t0.Add(-3 * time.Hour), ProgressAt: t0.Add(-5 * time.Minute)},
+			{ID: "c", Delegated: true, Running: true, StartedAt: t0.Add(-time.Hour)},
+			{ID: "mine", Title: "mewla", Running: true, StartedAt: t0.Add(-4 * time.Hour)},
+		},
+	}
+	state := ProjectInput(in, t0)
+	quietOf := map[string]int64{}
+	for _, item := range state.Items {
+		quietOf[item.Key] = item.QuietSince
+	}
+	if len(quietOf) != 3 {
+		t.Fatalf("items = %+v", state.Items)
+	}
+	if quietOf["work:stuck"] != quiet.UnixMilli() {
+		t.Fatalf("a Worker quiet past StallAfter carries its last report: %+v", state.Items)
+	}
+	if quietOf["work:silent"] != t0.Add(-time.Hour).UnixMilli() {
+		t.Fatalf("one that never reported is quiet since it started: %+v", state.Items)
+	}
+	if quietOf["work:fresh"] != 0 {
+		t.Fatalf("a fresh report carries no time: %+v", state.Items)
+	}
+}
+
+func TestItemStallingIsANewState(t *testing.T) {
+	var got []State
+	p := NewProjector(1, 0, func(state State) { got = append(got, state) })
+	in := Input{Sessions: []Session{{ID: "s", Title: "x", Delegated: true, Running: true, StartedAt: t0, ProgressAt: t0}}}
+	p.now = func() time.Time { return t0.Add(time.Minute) }
+	p.Observe(in)
+	p.now = func() time.Time { return t0.Add(StallAfter + time.Minute) }
+	p.Observe(in)
+	p.now = func() time.Time { return t0.Add(StallAfter + 5*time.Minute) }
+	p.Observe(in)
+	if len(got) != 2 || got[1].Items[0].QuietSince != t0.UnixMilli() {
+		t.Fatalf("going quiet is news once, not every tick: %d states %+v", len(got), got)
+	}
+}
+
+// Brain's question comes first among what waits for you (bbe504c36): a
+// Session's later approval does not push it down.
+func TestItemsBrainsQuestionBeforeASessionsRequest(t *testing.T) {
+	asked := t0.Add(-10 * time.Minute)
+	in := Input{
+		Snapshot: brain.Snapshot{CurrentWork: []brain.CurrentWork{{ID: "q", Title: "Pricing", Status: brain.WorkRunning, Question: "Ship it?", Choices: []string{"Ship", "Wait"}, AttentionSince: &asked}}},
+		Sessions: []Session{{ID: "ask", Title: "infra", Provider: "codex", Asks: NeedsApprove, Ask: "Run git push", AskSince: t0.Add(-time.Minute)}},
+	}
+	state := ProjectInput(in, t0)
+	if len(state.Items) != 2 || state.Items[0].Key != "work:q" || state.Items[1].Key != "session:ask" {
+		t.Fatalf("Brain's question first: %+v", state.Items)
+	}
+}

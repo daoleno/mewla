@@ -1,6 +1,10 @@
 package com.daoleno.mewla.live
 
 import java.net.URLEncoder
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * What the live surfaces show of a live state (the owner's pick 2026-11-13, option A of
@@ -27,12 +31,18 @@ internal object LiveView {
   /** The one item a live update shows: what needs you (newest), else what started last. */
   fun focus(state: LiveState): LiveItem? = items(state).firstOrNull()
 
-  /** The app header's words: "1 needs you", "3 need you", "2 running", "1 queued, 1 waiting", "All quiet". */
+  /**
+   * The summary the widget header and the live update's pill say, what waits for you first (so a cut pill
+   * still says it): "1 needs you · 6 running", "6 running", "1 queued, 1 waiting", "All quiet".
+   */
   fun headerWords(state: LiveState): String {
     val needs = if (state.needsYou) state.needsCount.coerceAtLeast(1) else state.needsCount
-    if (needs > 0) return if (needs == 1) "1 needs you" else "$needs need you"
     val running = runningCount(state)
-    if (running > 0) return "$running running"
+    val busy = listOfNotNull(
+      needs.takeIf { it > 0 }?.let { if (it == 1) "1 needs you" else "$it need you" },
+      running.takeIf { it > 0 }?.let { "$it running" },
+    )
+    if (busy.isNotEmpty()) return busy.joinToString(" · ")
     val quiet = listOfNotNull(
       state.queued.takeIf { it > 0 }?.let { "$it queued" },
       state.waiting.takeIf { it > 0 }?.let { "$it waiting" },
@@ -53,11 +63,16 @@ internal object LiveView {
     return LiveRules.actionChoices(state)
   }
 
-  /** "+2 running": the others the small widget does not show. */
-  fun othersRunning(state: LiveState, focus: LiveItem): String {
-    val others = runningCount(state) - if (focus.asks) 0 else 1
-    return if (others > 0) "+$others running" else ""
-  }
+  /** A running row whose Worker has not reported for a while (the daemon's StallAfter): the one time a row shows. */
+  fun stalled(item: LiveItem): Boolean = !item.asks && item.quietSince > 0
+
+  /** A row's second line: what it asks, since when it has been quiet when stalled, else what it does. */
+  fun line(item: LiveItem, zone: ZoneId = ZoneId.systemDefault(), hour24: Boolean = true): String =
+    if (stalled(item)) "No progress since ${clock(item.quietSince, zone, hour24)}" else item.line
+
+  /** A wall-clock time in the phone's style: "21:30" or "9:30 PM". */
+  fun clock(ms: Long, zone: ZoneId, hour24: Boolean): String =
+    DateTimeFormatter.ofPattern(if (hour24) "H:mm" else "h:mm a", Locale.US).format(Instant.ofEpochMilli(ms).atZone(zone))
 
   /** Where a tap goes: the item's Session or Work, Brain, else home. Names the computer so another one's link switches first. */
   fun link(item: LiveItem?, serverRef: String): String {

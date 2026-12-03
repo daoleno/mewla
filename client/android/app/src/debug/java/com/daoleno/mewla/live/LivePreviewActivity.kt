@@ -64,15 +64,17 @@ class LivePreviewActivity : Activity() {
 
   private companion object {
     val NOW = System.currentTimeMillis()
-    val RUNNING = """{"kind":"running","epoch":1,"seq":1,"run_key":"run:a","running":3,"items":[
-      {"key":"work:a","open":"session","id":"s1","title":"Quickstart rewrite","line":"Editing docs/quickstart.md","agent":"claude","ring":{"stage":"moving","percent":45},"started_at":${NOW - 12 * 60_000}},
-      {"key":"work:b","open":"session","id":"s2","title":"Release notes 0.4","line":"Reporting to Brain","agent":"codex","ring":{"stage":"last"},"started_at":${NOW - 31 * 60_000}},
-      {"key":"session:c","open":"session","id":"s3","title":"mewla-site","line":"Run bun run build","agent":"opencode","started_at":${NOW - 4 * 60_000}}]}"""
-    val NEEDS = """{"kind":"needs_you","epoch":1,"seq":2,"run_key":"ask:q","needs_count":1,"running":2,
-      "question":{"id":"q","kind":"work","work_id":"w-price","text":"14-day or 7-day trial?","choices":["14-day","7-day"]},"items":[
-      {"key":"work:w-price","open":"work","id":"w-price","title":"Pricing page","line":"14-day or 7-day trial?","agent":"claude","needs":"answer"},
-      {"key":"work:a","open":"session","id":"s1","title":"Quickstart rewrite","line":"Editing docs/quickstart.md","agent":"claude","ring":{"stage":"back","percent":60},"started_at":${NOW - 12 * 60_000}},
-      {"key":"work:r","open":"work","id":"r","title":"Release","line":"2 Workers","agent":"brain","started_at":${NOW - 40 * 60_000}}]}"""
+    // Shaped like the owner's evening of 2026-12-03 (six Workers running, Brain asking one thing, one Worker quiet
+    // for 26 minutes); the titles and lines are what the Work cards say.
+    val RUNNING = """{"kind":"running","epoch":1,"seq":1,"run_key":"run:a","running":6,"items":[
+      {"key":"work:a","open":"session","id":"s1","title":"Mewla 小组件与实时状态条","line":"根因已找到，正在改卡片显示。","agent":"claude","ring":{"stage":"moving","percent":40},"started_at":${NOW - 20 * 60_000}},
+      {"key":"work:b","open":"session","id":"s2","title":"0G Pay 结算服务","line":"账本索引报价发放已合并；补充资金PR等CI通过后合并。","agent":"claude","ring":{"stage":"moving","percent":65},"started_at":${NOW - 95 * 60_000}},
+      {"key":"work:c","open":"session","id":"s3","title":"精简测试套件","line":"已合入两批，其余包验证中","agent":"claude","ring":{"stage":"back","percent":30},"started_at":${NOW - 150 * 60_000},"quiet_since":${NOW - 26 * 60_000}}]}"""
+    val NEEDS = """{"kind":"needs_you","epoch":1,"seq":2,"run_key":"ask:q","needs_count":1,"running":6,
+      "question":{"id":"q","kind":"work","work_id":"w-pay","text":"#38 CI 已通过，现在合并吗？","choices":["合并","先等等"]},"items":[
+      {"key":"work:w-pay","open":"work","id":"w-pay","title":"0G Pay 结算设施","line":"#38 CI 已通过，现在合并吗？","agent":"claude","needs":"answer"},
+      {"key":"work:a","open":"session","id":"s1","title":"Mewla 小组件与实时状态条","line":"根因已找到，正在改卡片显示。","agent":"claude","ring":{"stage":"moving","percent":40},"started_at":${NOW - 20 * 60_000}},
+      {"key":"work:c","open":"session","id":"s3","title":"精简测试套件","line":"已合入两批，其余包验证中","agent":"claude","ring":{"stage":"back","percent":30},"started_at":${NOW - 150 * 60_000},"quiet_since":${NOW - 26 * 60_000}}]}"""
     val QUIET = """{"kind":"idle","epoch":1,"seq":3,"queued":1,"items":[]}"""
   }
 }

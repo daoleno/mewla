@@ -20,76 +20,58 @@ enum MewlaStyle {
   static let ok = dynamic(0x1B7F45, 0x5FCB88)
 }
 
-/// An agent's mark from the app's own logos (client/ui/icons/agents); one-colour marks follow the text colour.
-struct AgentMark: View {
-  let agent: String
-  private static let kinds: Set<String> = ["claude", "codex", "grok", "pi", "opencode", "dsh", "antigravity", "brain"]
-
+/// The cat the app's header shows: attentive when something waits for you, else at work.
+struct CatMark: View {
+  var needs: Bool
   var body: some View {
-    Image("agent-" + (Self.kinds.contains(agent) ? agent : "terminal"))
-      .resizable()
-      .scaledToFit()
-      .foregroundStyle(.primary)
+    Image(needs ? "pet-attention" : "pet-working").resizable().scaledToFit()
   }
 }
 
-/// An item's logo: inside the app's progress ring when it has one (client ui/kit/ProgressHalo.tsx: the track,
-/// from twelve o'clock an arc in meter moving, warn sent back, ok closed but for a small gap in the last
-/// stretch; never a number), or with the red dot when it waits for you.
-struct RingLogo: View {
+/// A row's mark: the app's progress ring (client ui/kit/ProgressHalo.tsx: the track, from twelve o'clock an arc
+/// as far as the Work has come, closed but for a small gap in the last stretch; never a number) in one colour,
+/// the bare track for a row with no measure, or the red dot when it waits for you. No agent logo: nearly every
+/// row is the same agent, so it told nothing apart (owner 2026-12-03).
+struct RowMark: View {
   let item: MewlaLiveItem
   var size: CGFloat
-  /// What the red dot's cut-out shows: the surface under it.
-  var behind: Color = MewlaStyle.surface
 
   var body: some View {
-    let ring = item.asks ? nil : item.ring
-    let stroke: CGFloat = size >= 44 ? 3.5 : 2.5
+    let stroke = max(2, size * 0.14)
     ZStack {
-      if let ring {
+      if item.asks {
+        Circle().fill(MewlaStyle.seal).frame(width: size * 0.6, height: size * 0.6)
+      } else {
         Circle().inset(by: stroke / 2).stroke(MewlaStyle.track, lineWidth: stroke)
-        Circle().inset(by: stroke / 2)
-          .trim(from: 0, to: sweep(ring, stroke: stroke))
-          .stroke(tone(ring), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
-          .rotationEffect(.degrees(-90))
+        if let ring = item.ring {
+          Circle().inset(by: stroke / 2)
+            .trim(from: 0, to: sweep(ring, stroke: stroke))
+            .stroke(MewlaStyle.meter, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+            .rotationEffect(.degrees(-90))
+        }
       }
-      AgentMark(agent: item.agent)
-        .frame(width: size * (ring == nil ? 0.86 : 0.62), height: size * (ring == nil ? 0.86 : 0.62))
     }
     .frame(width: size, height: size)
-    .overlay(alignment: .topTrailing) {
-      if item.asks {
-        let dot = min(10, size * 0.24)
-        Circle().fill(MewlaStyle.seal).frame(width: dot, height: dot)
-          .background(Circle().fill(behind).padding(-2))
-      }
-    }
-    .accessibilityLabel(label(ring))
+    .accessibilityHidden(true)
   }
 
   private func sweep(_ ring: MewlaLiveRing, stroke: CGFloat) -> CGFloat {
     let radius = (size - stroke) / 2
     return ring.isLast ? 1 - (stroke * 1.6 / radius) / (2 * .pi) : ring.fraction
   }
-
-  private func tone(_ ring: MewlaLiveRing) -> Color {
-    ring.isLast ? MewlaStyle.ok : ring.stage == "back" ? MewlaStyle.warn : MewlaStyle.meter
-  }
-
-  private func label(_ ring: MewlaLiveRing?) -> String {
-    guard let ring else { return item.title }
-    if ring.isLast { return "\(item.title), last stretch" }
-    return "\(item.title), \(ring.percent) percent\(ring.stage == "back" ? ", sent back" : "")"
-  }
 }
 
-/// A running row's clock: it ticks by itself, the daemon never pushes a state for it.
-struct ElapsedView: View {
-  let since: Date
+/// A row's second line: what it asks or does; a stalled one, since when it has been quiet, in the warning colour.
+struct RowLine: View {
+  let item: MewlaLiveItem
+  var font: Font = .caption
+  var lines = 1
   var body: some View {
-    Text(timerInterval: since...since.addingTimeInterval(12 * 3600), countsDown: false)
-      .monospacedDigit()
-      .multilineTextAlignment(.trailing)
+    let text = MewlaLiveView.line(item)
+    if !text.isEmpty {
+      Text(text).font(font).lineLimit(lines)
+        .foregroundStyle(item.stalled ? AnyShapeStyle(MewlaStyle.warn) : item.asks ? AnyShapeStyle(HierarchicalShapeStyle.primary) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
+    }
   }
 }
 
@@ -107,17 +89,18 @@ struct NeedsTag: View {
   }
 }
 
-/// A row's end: the red tag when it asks, else a live dot and its clock.
-struct RowEnd: View {
+/// One row as the tray has it: its mark, its card's title and line, the red tag when it waits for you; no clock.
+struct ItemRow: View {
   let item: MewlaLiveItem
   var body: some View {
-    if item.asks {
-      NeedsTag(item: item, compact: true)
-    } else if let since = item.startedDate {
-      HStack(spacing: 4) {
-        Circle().fill(.primary).frame(width: 6, height: 6)
-        ElapsedView(since: since).font(.footnote).foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+    HStack(spacing: 10) {
+      RowMark(item: item, size: 14)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+        RowLine(item: item)
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      if item.asks { NeedsTag(item: item, compact: true) }
     }
   }
 }
@@ -144,49 +127,25 @@ struct ChoiceButtons: View {
   }
 }
 
-/// The others beside the one shown: their logos and titles, one line.
-struct OthersLine: View {
-  let items: [MewlaLiveItem]
-  var behind: Color = MewlaStyle.surface
-  var body: some View {
-    HStack(spacing: 14) {
-      ForEach(items, id: \.key) { item in
-        HStack(spacing: 6) {
-          RingLogo(item: item, size: 22, behind: behind)
-          Text(item.title).font(.footnote.weight(.semibold)).lineLimit(1)
-        }
-      }
-    }
-  }
-}
-
-/// The one thing that matters now (option A): the Lock Screen card, and the Dynamic Island's expanded body.
+/// The summary over the one thing that matters now (option A): the Lock Screen card, and the Dynamic Island's
+/// expanded body. A Work question's choices answer it; else the next two rows follow.
 struct FocusCard: View {
   let state: MewlaLiveState
-  var behind: Color = MewlaStyle.surface
 
   var body: some View {
     let items = MewlaLiveView.items(state)
     if let focus = items.first {
-      VStack(alignment: .leading, spacing: 12) {
-        HStack(spacing: 12) {
-          RingLogo(item: focus, size: 44, behind: behind)
-          VStack(alignment: .leading, spacing: 1) {
-            Text(focus.title).font(.headline).lineLimit(1)
-            if !focus.line.isEmpty {
-              Text(focus.line).font(.subheadline).foregroundStyle(focus.asks ? .primary : .secondary).lineLimit(focus.asks ? 2 : 1)
-            }
-          }
-          Spacer(minLength: 4)
-          if !focus.asks, let since = focus.startedDate {
-            ElapsedView(since: since).font(.headline).frame(width: 64, alignment: .trailing)
-          }
+      VStack(alignment: .leading, spacing: 10) {
+        HStack(spacing: 8) {
+          CatMark(needs: focus.asks).frame(width: 24, height: 24)
+          Text(MewlaLiveView.headerWords(state)).font(.footnote.weight(.semibold)).lineLimit(1)
         }
+        ItemRow(item: focus)
         let choices = MewlaLiveView.choices(state, focus)
         if let question = state.question, !choices.isEmpty {
           ChoiceButtons(question: question, choices: choices)
-        } else if items.count > 1 {
-          OthersLine(items: Array(items.dropFirst().prefix(2)), behind: behind)
+        } else {
+          ForEach(items.dropFirst().prefix(2), id: \.key) { ItemRow(item: $0) }
         }
       }
     }

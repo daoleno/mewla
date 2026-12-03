@@ -26,6 +26,8 @@ data class LiveItem(
   val needs: String,
   val ring: LiveRing?,
   val startedAt: Long,
+  /** Unix ms of a stalled delegated Worker's last report (daemon live.StallAfter); 0 while it moves. */
+  val quietSince: Long = 0,
 ) {
   val asks: Boolean get() = needs.isNotEmpty()
 }
@@ -124,6 +126,7 @@ data class LiveState(
               needs = it.optString("needs"),
               ring = ring,
               startedAt = it.optLong("started_at"),
+              quietSince = it.optLong("quiet_since"),
             ),
           )
         }

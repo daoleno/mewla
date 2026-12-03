@@ -31,6 +31,11 @@ const AgentBrain = "brain"
 
 const maxItems = 3
 
+// StallAfter is how long a delegated Worker may go without a progress report
+// before its row says since when it has been quiet. Time shows only then: a
+// row that moves carries no clock (owner 2026-12-03).
+const StallAfter = 20 * time.Minute
+
 // Ring is a Work's judged progress as the app draws it (client
 // core/work/judgedProgress.ts): moving or back with a value rounded to 5 and
 // capped at 95, or the last stretch. Never a number for the person to read.
@@ -56,10 +61,17 @@ type Item struct {
 	// Needs is NeedsAnswer or NeedsApprove while it waits for the person.
 	Needs string `json:"needs,omitempty"`
 	Ring  *Ring  `json:"ring,omitempty"`
-	// StartedAt (unix ms) anchors a running row's clock; it never makes a new state.
+	// StartedAt (unix ms) is when a running row started; it orders the rows and never makes a new state.
 	StartedAt int64 `json:"started_at,omitempty"`
+	// QuietSince (unix ms) is set only on a running row whose delegated Worker
+	// has reported nothing for StallAfter: its last report, else its start.
+	// Becoming quiet, and moving again, are new states.
+	QuietSince int64 `json:"quiet_since,omitempty"`
 
 	since time.Time
+	// brains is Brain's own question (a Work's, or Brain's prompt): first
+	// among what waits for the person.
+	brains bool
 }
 
 // Session is one visible Session as the server sees it (never Brain's own).
@@ -71,6 +83,8 @@ type Session struct {
 	Delegated bool
 	Running   bool
 	StartedAt time.Time
+	// ProgressAt is the delegated Worker's last progress report; zero for none.
+	ProgressAt time.Time
 	// Asks is NeedsAnswer or NeedsApprove when the Session waits for the
 	// person (server asksOwner: a delegated Worker's own report is Brain's).
 	Asks string
@@ -175,7 +189,7 @@ func project(in Input, now time.Time) surface {
 
 	if in.HostAsk != "" {
 		out.requests++
-		out.needs = append(out.needs, Item{Key: "brain", Open: OpenBrain, Title: "Brain", Line: clip(oneLine(in.HostAsk), maxQuestionText), Agent: AgentBrain, Needs: NeedsAnswer, since: in.HostAskSince})
+		out.needs = append(out.needs, Item{Key: "brain", Open: OpenBrain, Title: "Brain", Line: clip(oneLine(in.HostAsk), maxQuestionText), Agent: AgentBrain, Needs: NeedsAnswer, since: in.HostAskSince, brains: true})
 	}
 
 	folded := map[string]bool{}
@@ -191,13 +205,15 @@ func project(in Input, now time.Time) surface {
 		if work.AttemptSessionID != "" {
 			folded[work.AttemptSessionID] = true
 		}
-		item := workItem(work, live, workers, sessions)
+		item := workItem(work, live, workers, sessions, now)
 		switch group {
 		case groupNeeds:
 			out.requests++
 			item.Needs = NeedsAnswer
 			item.Ring = nil
 			item.StartedAt = 0
+			item.QuietSince = 0
+			item.brains = true
 			item.Line = clip(oneLine(work.Question), maxQuestionText)
 			item.since = work.UpdatedAt
 			if work.AttentionSince != nil {
@@ -251,13 +267,18 @@ func project(in Input, now time.Time) surface {
 		out.running = append(out.running, Item{
 			Key: "session:" + session.ID, Open: OpenSession, ID: session.ID,
 			Title: clip(session.Title, maxTextRunes), Line: clip(oneLine(session.Line), maxTextRunes),
-			Agent: session.Provider, StartedAt: millis(session.StartedAt), since: session.StartedAt,
+			Agent: session.Provider, StartedAt: millis(session.StartedAt), QuietSince: quietSince(session, now), since: session.StartedAt,
 		})
 	}
 
-	// Needs: the newest first (what just arrived is what a glance is for).
-	// Running: the one that started last first.
-	sort.SliceStable(out.needs, func(i, j int) bool { return out.needs[i].since.After(out.needs[j].since) })
+	// Needs: Brain's question first (bbe504c36), then the newest first (what
+	// just arrived is what a glance is for). Running: the one that started last first.
+	sort.SliceStable(out.needs, func(i, j int) bool {
+		if out.needs[i].brains != out.needs[j].brains {
+			return out.needs[i].brains
+		}
+		return out.needs[i].since.After(out.needs[j].since)
+	})
 	sort.SliceStable(out.running, func(i, j int) bool { return out.running[i].since.After(out.running[j].since) })
 	return out
 }
@@ -276,9 +297,17 @@ func (s surface) items() []Item {
 }
 
 // workItem is a Work's row: its one Session's logo and target, or Brain's
-// mark and Work detail with several Workers or none.
-func workItem(work brain.CurrentWork, live []string, workers map[string]brain.WorkerRef, sessions map[string]Session) Item {
-	item := Item{Key: "work:" + work.ID, Open: OpenWork, ID: work.ID, Title: clip(strings.TrimSpace(work.Title), maxTextRunes), Agent: AgentBrain, Ring: ringOf(work)}
+// mark and Work detail with several Workers or none. It reads as the Work's
+// card (client core/tray/model.ts workRow): the judge's title and line, the
+// Work's name and its Worker's words only until the judge has written them.
+func workItem(work brain.CurrentWork, live []string, workers map[string]brain.WorkerRef, sessions map[string]Session, now time.Time) Item {
+	title := strings.TrimSpace(work.Title)
+	shownLine := ""
+	if work.Shown != nil {
+		title = firstNonEmpty(work.Shown.Title, title)
+		shownLine = strings.TrimSpace(work.Shown.Line)
+	}
+	item := Item{Key: "work:" + work.ID, Open: OpenWork, ID: work.ID, Title: clip(title, maxTextRunes), Agent: AgentBrain, Ring: ringOf(work)}
 	joined := work.WorkerSessions
 	sessionID := ""
 	switch {
@@ -303,6 +332,7 @@ func workItem(work brain.CurrentWork, live []string, workers map[string]brain.Wo
 			item.Agent = session.Provider
 			item.Line = session.Line
 			item.StartedAt = millis(session.StartedAt)
+			item.QuietSince = quietSince(session, now)
 		} else if ref, ok := workers[sessionID]; ok {
 			item.Agent = ref.Provider
 			if strings.TrimSpace(ref.Phase) != "" {
@@ -327,6 +357,9 @@ func workItem(work brain.CurrentWork, live []string, workers map[string]brain.Wo
 	if len(joined) > 1 && item.Line == "" {
 		item.Line = itoa(int64(len(joined))) + " Workers"
 	}
+	if shownLine != "" {
+		item.Line = shownLine
+	}
 	item.Line = clip(oneLine(item.Line), maxTextRunes)
 	if item.StartedAt > 0 {
 		item.since = time.UnixMilli(item.StartedAt)
@@ -334,6 +367,23 @@ func workItem(work brain.CurrentWork, live []string, workers map[string]brain.Wo
 		item.since = work.UpdatedAt
 	}
 	return item
+}
+
+// quietSince is a running delegated Worker's last report (else its start)
+// once StallAfter has passed since it, in unix ms; 0 while it moves, and for
+// the person's own Sessions, which report nothing.
+func quietSince(session Session, now time.Time) int64 {
+	if !session.Delegated || !session.Running {
+		return 0
+	}
+	from := session.ProgressAt
+	if from.IsZero() {
+		from = session.StartedAt
+	}
+	if from.IsZero() || now.Sub(from) < StallAfter {
+		return 0
+	}
+	return from.UnixMilli()
 }
 
 func liveSessions(work brain.CurrentWork) []string {

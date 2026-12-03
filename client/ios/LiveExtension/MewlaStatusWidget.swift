@@ -27,8 +27,8 @@ struct MewlaProvider: TimelineProvider {
   }
 }
 
-/// The home-screen and Lock Screen widgets (option A): the small one is the one thing that matters now,
-/// the medium one the tray; each row opens its Session or Work. Quiet, the cat naps; a widget that knows
+/// The home-screen and Lock Screen widgets (option A): the small one is the summary over the one thing that
+/// matters now, the medium one the summary over the tray; each row opens its Session or Work. Quiet, the cat naps; a widget that knows
 /// nothing (not set up, refused, or nothing heard for 12 hours) shows the cat greyed.
 struct MewlaStatusWidget: Widget {
   var body: some WidgetConfiguration {
@@ -91,78 +91,62 @@ private struct QuietView: View {
   }
 }
 
-/// The small widget: the one thing that matters now.
+/// The small widget: the summary over the one thing that matters now.
 private struct FocusView: View {
   let state: MewlaLiveState
   let focus: MewlaLiveItem
   var body: some View {
-    let line = focus.asks ? focus.line : MewlaLiveView.othersRunning(state, focus)
     VStack(alignment: .leading, spacing: 0) {
       HStack(alignment: .top) {
-        RingLogo(item: focus, size: 48)
+        CatMark(needs: focus.asks).frame(width: 36, height: 36)
         Spacer(minLength: 4)
-        RowEnd(item: focus)
+        if focus.asks { NeedsTag(item: focus) }
       }
-      Spacer(minLength: 8)
+      Text(MewlaLiveView.headerWords(state)).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 6)
+      Spacer(minLength: 6)
       Text(focus.title).font(.headline).lineLimit(2)
-      if !line.isEmpty {
-        Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-      }
+      RowLine(item: focus, font: .footnote)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
   }
 }
 
-/// The medium widget: the tray. The header's words open it; each row opens its Session or Work.
+/// The medium widget: the summary over the tray, its rows sharing the card's height. The summary opens the tray;
+/// each row opens its Session or Work.
 private struct TrayView: View {
   let state: MewlaLiveState
   let items: [MewlaLiveItem]
   var body: some View {
-    let needs = items.first?.asks ?? false
-    VStack(alignment: .leading, spacing: 4) {
+    VStack(alignment: .leading, spacing: 0) {
       Link(destination: MewlaLiveView.trayURL) {
-        HStack(spacing: 6) {
-          Image(needs ? "pet-attention" : "pet-working").resizable().scaledToFit().frame(width: 22, height: 22)
-          if needs || MewlaLiveView.runningCount(state) > 0 {
-            Circle().fill(needs ? AnyShapeStyle(MewlaStyle.seal) : AnyShapeStyle(HierarchicalShapeStyle.primary)).frame(width: 7, height: 7)
-          }
-          Text(MewlaLiveView.headerWords(state)).font(.footnote.weight(.semibold))
+        HStack(spacing: 8) {
+          CatMark(needs: items.first?.asks ?? false).frame(width: 24, height: 24)
+          Text(MewlaLiveView.headerWords(state)).font(.footnote.weight(.semibold)).lineLimit(1)
         }
       }
       ForEach(items.prefix(3), id: \.key) { item in
         Link(destination: MewlaLiveView.link(item)) {
-          HStack(spacing: 10) {
-            RingLogo(item: item, size: 28)
-            VStack(alignment: .leading, spacing: 0) {
-              Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-              if !item.line.isEmpty { Text(item.line).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-            }
-            Spacer(minLength: 4)
-            RowEnd(item: item)
-          }
-          .frame(height: 34)
+          ItemRow(item: item).frame(maxHeight: .infinity)
         }
       }
-      Spacer(minLength: 0)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
   }
 }
 
-/// Lock Screen, round: the one item's logo in its ring (the system tints it).
+/// Lock Screen, round: the one item's mark (the system tints it), else the cat.
 private struct CircularView: View {
   let focus: MewlaLiveItem?
   var body: some View {
     if let focus {
-      RingLogo(item: MewlaLiveItem(key: focus.key, open: focus.open, id: focus.id, title: focus.title, line: focus.line,
-                                   agent: "brain", needs: focus.needs, ring: focus.ring, startedAt: focus.startedAt), size: 44, behind: .clear)
+      RowMark(item: focus, size: 40)
     } else {
-      AgentMark(agent: "brain").frame(width: 26, height: 26).opacity(0.6)
+      CatMark(needs: false).frame(width: 30, height: 30).opacity(0.6)
     }
   }
 }
 
-/// Lock Screen, a line: the header's words and the one item.
+/// Lock Screen, a line: the summary and the one item.
 private struct RectangularView: View {
   let state: MewlaLiveState?
   let focus: MewlaLiveItem?
@@ -171,11 +155,7 @@ private struct RectangularView: View {
       Text(state.map(MewlaLiveView.headerWords) ?? "Mewla").font(.headline).lineLimit(1)
       if let focus {
         Text(focus.title).font(.subheadline).lineLimit(1)
-        if focus.asks {
-          Text(focus.line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        } else if let since = focus.startedDate {
-          ElapsedView(since: since).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-        }
+        RowLine(item: focus)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

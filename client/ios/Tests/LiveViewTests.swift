@@ -41,7 +41,7 @@ final class LiveViewTests: XCTestCase {
   func testFocusIsTheNewestRequestAndTheHeaderSaysTheCount() throws {
     let state = try parse(wire)
     XCTAssertEqual(MewlaLiveView.focus(state)?.key, "work:w-price")
-    XCTAssertEqual(MewlaLiveView.headerWords(state), "2 need you")
+    XCTAssertEqual(MewlaLiveView.headerWords(state), "2 need you · 2 running")
     XCTAssertEqual(MewlaLiveView.tag(state.items[0]), "Answer")
     XCTAssertEqual(MewlaLiveView.tag(state.items[1]), "Approve")
   }
@@ -63,7 +63,6 @@ final class LiveViewTests: XCTestCase {
   func testRunningAndQuietWords() throws {
     let running = try parse(#"{"kind":"running","running":3,"items":[{"key":"a","open":"session","id":"a","title":"A"}]}"#)
     XCTAssertEqual(MewlaLiveView.headerWords(running), "3 running")
-    XCTAssertEqual(MewlaLiveView.othersRunning(running, running.items[0]), "+2 running")
     XCTAssertEqual(MewlaLiveView.headerWords(try parse(#"{"kind":"idle","queued":1,"waiting":2}"#)), "1 queued, 2 waiting")
     XCTAssertEqual(MewlaLiveView.headerWords(try parse(#"{"kind":"idle"}"#)), "All quiet")
   }
@@ -77,5 +76,32 @@ final class LiveViewTests: XCTestCase {
     XCTAssertEqual(MewlaLiveView.focus(running)?.title, "perpetuo")
     XCTAssertEqual(MewlaLiveView.headerWords(running), "1 running")
     XCTAssertNil(MewlaLiveView.focus(try parse(#"{"kind":"idle"}"#)))
+  }
+
+  // 12-03: the pill said one cut name, the header "7 running" over three rows. The summary says what waits for
+  // you first, so a cut one still says it.
+  func testTheSummaryPutsWhatNeedsYouFirst() throws {
+    let state = try parse(#"{"kind":"needs_you","needs_count":1,"running":6,"items":[{"key":"brain","open":"brain","title":"Brain","line":"Ship it?","agent":"brain","needs":"answer"}]}"#)
+    XCTAssertEqual(MewlaLiveView.headerWords(state), "1 needs you · 6 running")
+  }
+
+  // Time shows only when something is stalled: a moving row's line is its card's, a stalled one says since when.
+  func testOnlyAStalledRowShowsATime() throws {
+    let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    let quiet = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 21, minute: 30)))
+    let ms = Int64(quiet.timeIntervalSince1970 * 1000)
+    let state = try parse("""
+      {"kind":"running","running":2,"items":[
+       {"key":"work:a","open":"session","id":"a","title":"0G Pay","line":"Permit2 merged","started_at":1},
+       {"key":"work:b","open":"session","id":"b","title":"Tests","line":"verifying","started_at":1,"quiet_since":\(ms)}]}
+      """)
+    let posix = Locale(identifier: "en_GB")
+    XCTAssertEqual(MewlaLiveView.line(state.items[0], timeZone: zone, locale: posix), "Permit2 merged")
+    XCTAssertFalse(state.items[0].stalled)
+    XCTAssertEqual(MewlaLiveView.line(state.items[1], timeZone: zone, locale: posix), "No progress since 21:30")
+    let again = try JSONDecoder().decode(MewlaLiveState.self, from: JSONEncoder().encode(state))
+    XCTAssertEqual(again.items[1].quietSince, ms)
   }
 }

@@ -35,15 +35,20 @@ const pushHost: PushHost = {
 };
 
 let token: Promise<string | null> | null = null;
+/** Why this install has no push token, when it has none: the phone is the only place that shows it. */
+let pushProblem = "";
+let pushProblemReported = "";
 /** This install's Expo token; asks for permission (once in the app's life) the first time a computer is connected. */
 function expoToken(): Promise<string | null> {
   token ??= (async () => {
     const allowed = await ensurePermission(pushHost, Storage);
     refreshReminders();
+    if (!allowed) pushProblem = "notification permission not granted";
     return allowed ? expoPushToken(pushHost, Storage, (input, init) => fetch(input, init)) : null;
   })()
     .catch((error) => {
-      console.warn("push not registered:", error instanceof Error ? error.message : error);
+      pushProblem = error instanceof Error ? error.message : String(error);
+      console.warn("push not registered:", pushProblem);
       return null;
     })
     .then((value) => {
@@ -59,7 +64,8 @@ const liveSupported = () => (liveCapable ??= host.call<boolean>("live.supported"
 
 async function register(transport: Transport, server: StoredServer): Promise<void> {
   const expo = await expoToken();
-  if (!expo || !os || transport.state !== "connected") return;
+  if (!expo) return reportUnregistered(transport);
+  if (!os || transport.state !== "connected") return;
   const message = registerPushMessage(server.id, expo, {
     timeZone: await deviceZone(),
     locale: locale(),
@@ -71,6 +77,20 @@ async function register(transport: Transport, server: StoredServer): Promise<voi
     transport.send(message);
   } catch {
     // Dropped meanwhile: every connection registers again.
+  }
+}
+
+/**
+ * Without a push token the computer cannot reach this phone while the app is closed: the live notification and
+ * widgets keep the last state the open app saw (12-03). The computer's log says why, once per cause.
+ */
+function reportUnregistered(transport: Transport): void {
+  if (!pushProblem || pushProblem === pushProblemReported || transport.state !== "connected") return;
+  try {
+    transport.send({ type: "client_diagnostic", name: "push_unregistered", request_id: os ?? "app", body: pushProblem });
+    pushProblemReported = pushProblem;
+  } catch {
+    // The next connection says it.
   }
 }
 

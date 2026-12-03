@@ -100,21 +100,25 @@ While Workers run, or while a question waits for you, the phone can show it
 without opening the app:
 
 - **Android**: one ongoing notification. On Android 16 QPR1 and later, with
-  **Live updates** allowed for Mewla, it is promoted to a status-bar chip (the
-  elapsed time, or how many questions are open) and a pinned card with a bar
-  for how much of the goal is done. Otherwise it is a plain ongoing
-  notification with the same content. Home-screen widgets come in 2×2 and 4×2.
+  **Live updates** allowed for Mewla, it is promoted to a status-bar chip
+  that says the summary ("1 needs you · 6 running") and a pinned card.
+  Otherwise it is a plain ongoing notification with the same content.
+  Home-screen widgets come in 2×2 and 4×2.
 - **iOS**: a Live Activity in the Dynamic Island and on the Lock Screen, with
-  the Work's title and phase, a running clock and the same bar. Home-screen
-  widgets come in small and medium, and need iOS 17.
+  the summary and what matters now. Home-screen widgets come in small and
+  medium, and need iOS 17.
 
 What they show:
 
-- **Running**: one Worker shows its Work's title and phase; several collapse to
-  "N workers". The clock counts from the earliest start.
-- **Needs you**: the question, with up to three of its choices. Tapping a
-  choice opens the app on that question and sends the answer once. A question
-  outranks running work.
+- **The summary**: what waits for you first, then how many run ("1 needs you ·
+  6 running"), counted as the app's header counts them.
+- **Needs you**: always the first row. Brain's question shows with up to three
+  of its choices; tapping a choice opens the app on that question and sends the
+  answer once.
+- **Running**: up to three rows, each a Work as its card reads (the card's title
+  and line) or a Session of yours. A finished Worker leaves. A row shows a time
+  only when its Worker has said nothing for 20 minutes ("No progress since
+  21:30").
 - Nothing running and nothing waiting: the notification and the Live Activity
   go away.
 
@@ -145,6 +149,10 @@ once the device is revoked.
   the app and pushes gave it, and says "Open Mewla" once its last state is more
   than 12 hours old. Revoking that phone stops the pushes, but the widget keeps
   its last state until then.
+- With the app closed, only a push reaches the phone. If the app could not get a
+  push token, the notification and widgets keep what the open app last saw; the
+  computer's log says so once ("no phone takes live pushes"), and the app
+  reports why it has no token (`push_unregistered`).
 - Live updates are not receipt-tracked: a newer state always follows, and a lost
   one costs nothing.
 - A question is answered only if it is still the current one; a late tap changes

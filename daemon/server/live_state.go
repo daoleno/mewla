@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -47,6 +48,10 @@ type liveHub struct {
 
 	mu       sync.Mutex
 	prevKind string
+	// unpushed is set once a change found no phone that takes live pushes
+	// (logged once until one registers): the phone's surfaces then keep the
+	// last state its open app saw.
+	unpushed bool
 	// last is the newest Brain snapshot observed, so a Session's change
 	// re-projects without building a new snapshot.
 	last    brain.Snapshot
@@ -176,6 +181,9 @@ func (s *Server) liveInput(snapshot brain.Snapshot) live.Input {
 		if worker.RunningSince != nil {
 			session.StartedAt = *worker.RunningSince
 		}
+		if worker.LastProgressAt != nil {
+			session.ProgressAt = *worker.LastProgressAt
+		}
 		approvals := s.pendingApprovals(worker.ID)
 		if asksOwner(worker, len(approvals)) {
 			session.AskSince = worker.UpdatedAt
@@ -259,7 +267,18 @@ func (s *Server) onLiveChange(state live.State) {
 		return
 	}
 	pusher, ok := s.pusher.(livePusher)
-	if !ok || !pusher.LiveCapable() {
+	capable := ok && pusher.LiveCapable()
+	hub.mu.Lock()
+	report := !capable && !hub.unpushed && s.pusher != nil
+	hub.unpushed = !capable
+	hub.mu.Unlock()
+	if report {
+		// Without a registered phone the live notification and widgets keep
+		// whatever the app last saw while it was open (12-03: closed Workers
+		// still "running" 20 minutes later). Say so once, not per change.
+		log.Printf("live state seq=%d: no phone takes live pushes; the phone's live notification and widgets keep their last state until the app is open", state.Seq)
+	}
+	if !capable {
 		return
 	}
 	payload, err := json.Marshal(state)

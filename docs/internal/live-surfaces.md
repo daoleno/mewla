@@ -38,14 +38,19 @@ One projection, `live.State`, from the Brain snapshot:
 }
 ```
 
-- `items` are what the surfaces draw, at most three: what needs the person,
-  newest first, then what runs, the one that started last first. Each has where
-  a tap goes (`open`: `work`, `session` or `brain`, and its `id`), its title, a
-  line (what it does, or what it asks), the Session's `agent` (`brain` for
-  Brain's mark: Brain itself, or a Work with several Workers), `needs`
-  (`answer` or `approve`) while it waits for the person, the Work's progress
-  `ring` as the app draws it (`moving` or `back` rounded to 5 and at most 95, or
-  `last`; never a number for the person to read) and `started_at` for its clock.
+- `items` are what the surfaces draw, at most three: what needs the person
+  (Brain's question first, then the newest), then what runs, the one that
+  started last first. Each has where a tap goes (`open`: `work`, `session` or
+  `brain`, and its `id`), its title and a line (what it does, or what it asks),
+  the Session's `agent` (`brain` for Brain's mark: Brain itself, or a Work with
+  several Workers), `needs` (`answer` or `approve`) while it waits for the
+  person, the Work's progress `ring` as the app draws it (`moving` or `back`
+  rounded to 5 and at most 95, or `last`; never a number for the person to
+  read), `started_at` (orders the rows, never shown) and, only on a running row
+  whose delegated Worker has reported nothing for 20 minutes (`live.StallAfter`),
+  `quiet_since`: its last report, else its start. A Work's row reads as its
+  card: the judge's `shown` title and line, the Work's name and its Worker's
+  words only until the judge has written them.
 - `running`, `queued` and `waiting` are the header's counts: a Work with several
   Workers is one row, and a Session the person started counts too.
   `needs_count` is the open-request count other computers show ("1 needs you"):
@@ -70,7 +75,8 @@ One projection, `live.State`, from the Brain snapshot:
 cannot make an old state look newer. Only changes a person would see produce a
 new state; the elapsed clock and bookkeeping do not, and neither does a running
 row's line (what a Worker reported it does): that shows with the next new state
-and in every fetch. A row's line is only what its Session reported, never the
+and in every fetch. A row going quiet (`quiet_since` appearing) and moving
+again are new states. A row's line is only what its Session reported, never the
 terminal's text, and a Session is titled as the app's rows title it. A burst of changes is
 coalesced for about 1.5 seconds, and a 20-second safety net catches changes no
 broadcast announced.
@@ -143,13 +149,12 @@ from this endpoint, so a revoked token stops it for good.
   closed; a calendar alert push goes to the calendar alert code, and any other
   message is drawn as a notification.
 - The live update is one ongoing notification (id 7101) that asks to be
-  promoted. It shows the first item: its title, what it does or asks, the
-  header's words ("3 running", "1 needs you") and, as the large icon, its
-  agent's logo with the progress ring or the red dot. The status-bar chip
-  (ColorOS's 流体云 capsule) is the system's: Mewla's mark and the item's clock
-  while it runs, or its tag ("Answer", "Approve") while it waits for you.
-  Promotion allows no custom views and no colour of our own, so the ring is a
-  drawn bitmap. With "Live updates" off for the app, or before Android 16 QPR1,
+  promoted. Its title and the status-bar chip's text (ColorOS's 流体云
+  capsule) are the summary, what waits for you first ("1 needs you · 6
+  running"), never one item's name; its text is the first item, and expanded
+  every row as the widget has it. The large icon is the app's cat, attentive
+  when something waits for you. No clock: a stalled row's line says "No
+  progress since 21:30". With "Live updates" off for the app, or before Android 16 QPR1,
   the same content is a plain ongoing notification. It is taken down when the
   state goes idle, and a swiped-away run stays away until a new run key arrives.
 - A tap opens that item (`mewla://sessions/<id>`, `mewla://brain/work/<id>`,
@@ -157,10 +162,13 @@ from this endpoint, so a revoked token stops it for good.
   a choice opens the app on that question (`mewla://live/answer?q=…&c=…`), which
   sends the answer once. A Session's approval or prompt opens its card.
 - The widgets (2x2 and 4x2) draw from the last state and repaint when one
-  arrives, by push or by socket. The small one shows the first item (its logo
-  and ring, title, and what it asks or "+2 running"); the medium one the header's
-  words and up to three rows, each with its logo, line and live clock or red
-  tag, and each opening its Session or Work. Quiet, the cat naps over "All
+  arrives, by push or by socket. The small one shows the cat, the summary and
+  the first item (its title, what it does or asks, the red tag when it waits
+  for you); the medium one the cat and the summary over up to three rows that
+  share the card's height, each its mark (the progress ring in one colour, the
+  bare track, or the red dot when it waits for you; no agent logo), its title,
+  its line (in the warning colour when stalled) and the red tag, and each
+  opening its Session or Work. Quiet, the cat naps over "All
   quiet" or "1 queued"; a widget that knows nothing (not set up, refused, or
   nothing heard for 12 hours) shows the cat greyed, with no words.
 - Debug builds have `live.LivePreviewActivity`, which draws every surface from
@@ -179,25 +187,23 @@ from this endpoint, so a revoked token stops it for good.
   `MewlaLiveWidgets` (`client/ios/LiveExtension`, a target of
   `client/ios/project.yml`). The app and the extension compile the same
   `MewlaLiveState.swift`, so the state has one shape.
-- The Live Activity shows the first item, as Android's live update does: on the
-  Lock Screen and in the expanded Dynamic Island its logo with the progress ring
-  (or the red dot), its title and what it does or asks, its clock, and either a
-  Work question's choices or the next two items; compact, the logo and the clock
-  or its tag ("Answer", "Approve"); minimal, the logo. A tap opens the item; a
+- The Live Activity shows the summary over the first item, as Android's live
+  update does: on the Lock Screen and in the expanded Dynamic Island the cat and
+  the summary, the first row (mark, title, line, tag), and either a Work
+  question's choices or the next two rows; compact, the cat and the running
+  count or the tag ("Answer", "Approve"); minimal, the cat. No clock. A tap opens the item; a
   choice opens `mewla://live/answer?q=…&c=…`, which sends the answer once. It
   starts while the app is in the foreground (iOS only allows that), updates in
   the background, and ends when nothing runs or waits. A removed card stays away
   until a new run key arrives.
 - Widgets read `live_state.json` from the App Group the app writes on every
   state, and, on a plain URL, fetch `/widget/snapshot` with the same revocable
-  token as Android. Small is the first item, medium the tray (the header's words
-  and three rows, each a link to its Session or Work); on the Lock Screen a round
-  one shows the first item's ring and a line one the header's words and the
-  item. Quiet, the cat naps; a refused token or nothing heard for 12 hours shows
+  token as Android. Small is the summary over the first item, medium the
+  summary over the tray (three rows, each a link to its Session or Work); on the
+  Lock Screen a round one shows the first item's mark and a line one the summary
+  and the item. Quiet, the cat naps; a refused token or nothing heard for 12 hours shows
   the cat greyed. Mewla Relay servers show only what the app and pushes applied.
-- The app's own logos (`client/ui/icons/agents`, Brain's mark and the terminal
-  glyph) and the cat's stills are vector and PNG sets in the extension's asset
-  catalog.
+- The cat's stills are PNG sets in the extension's asset catalog.
 - The extension is always built and embedded, so every iOS build needs its App ID,
   App Group and provisioning profile: see `docs/ios-ci-release.md`.
 
@@ -212,6 +218,10 @@ from this endpoint, so a revoked token stops it for good.
   shows the greyed cat once its last state is more than 12 hours old. Revoking
   that phone stops the pushes (the daemon turns live pushes off for the device
   that registered them), but the widget keeps its last state until that point.
+- With no phone registered for live pushes (the app got no push token), a closed
+  app's surfaces keep the last state the open app saw. The daemon logs that
+  once per spell ("no phone takes live pushes"); the app sends a
+  `push_unregistered` client diagnostic naming why it has no token.
 - Live pushes are not receipt-tracked: a newer state always follows, and a lost
   one costs nothing. Dead tokens and missing credentials are handled like any
   other push.

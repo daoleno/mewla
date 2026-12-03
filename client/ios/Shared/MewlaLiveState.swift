@@ -65,15 +65,18 @@ struct MewlaLiveItem: Codable, Hashable {
   /// "answer" or "approve" while it waits for the person.
   var needs: String
   var ring: MewlaLiveRing?
-  /// Unix milliseconds: its clock.
+  /// Unix milliseconds: when it started (orders the rows; never shown).
   var startedAt: Int64
+  /// Unix milliseconds of a stalled delegated Worker's last report (daemon live.StallAfter); 0 while it moves.
+  var quietSince: Int64 = 0
 
   enum CodingKeys: String, CodingKey {
     case key, open, id, title, line, agent, needs, ring
     case startedAt = "started_at"
+    case quietSince = "quiet_since"
   }
 
-  init(key: String, open: String, id: String, title: String, line: String, agent: String, needs: String, ring: MewlaLiveRing?, startedAt: Int64) {
+  init(key: String, open: String, id: String, title: String, line: String, agent: String, needs: String, ring: MewlaLiveRing?, startedAt: Int64, quietSince: Int64 = 0) {
     self.key = key
     self.open = open
     self.id = id
@@ -83,6 +86,7 @@ struct MewlaLiveItem: Codable, Hashable {
     self.needs = needs
     self.ring = ring
     self.startedAt = startedAt
+    self.quietSince = quietSince
   }
 
   init(from decoder: Decoder) throws {
@@ -96,10 +100,13 @@ struct MewlaLiveItem: Codable, Hashable {
     needs = try c.decodeIfPresent(String.self, forKey: .needs) ?? ""
     ring = (try? c.decodeIfPresent(MewlaLiveRing.self, forKey: .ring)).flatMap { $0 }.flatMap { $0.isDrawn ? $0 : nil }
     startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt) ?? 0
+    quietSince = try c.decodeIfPresent(Int64.self, forKey: .quietSince) ?? 0
   }
 
   var asks: Bool { !needs.isEmpty }
-  var startedDate: Date? { startedAt > 0 ? Date(timeIntervalSince1970: Double(startedAt) / 1000) : nil }
+  /// A running row whose Worker has not reported for a while: the one time a row shows.
+  var stalled: Bool { !asks && quietSince > 0 }
+  var quietDate: Date? { quietSince > 0 ? Date(timeIntervalSince1970: Double(quietSince) / 1000) : nil }
 }
 
 /// The daemon's live_state projection (daemon/live), field for field. An ActivityKit push carries

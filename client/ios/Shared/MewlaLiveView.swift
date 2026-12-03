@@ -3,7 +3,7 @@ import Foundation
 
 /// What the live surfaces show of a live state (the owner's pick 2026-11-13, option A of
 /// worklog/mewla-live-widgets-1113): the Live Activity and the Dynamic Island show the one thing that
-/// matters now, the widgets show the tray. The same rules as Android's `LiveView.kt`.
+/// matters now, the widgets show the tray, each under the summary. The same rules as Android's `LiveView.kt`.
 enum MewlaLiveView {
   /// The rows to draw: the daemon's items, or, from a daemon that predates them, its older fields.
   static func items(_ state: MewlaLiveState) -> [MewlaLiveItem] {
@@ -27,12 +27,13 @@ enum MewlaLiveView {
     return state.kind == MewlaLiveState.running ? 1 : 0
   }
 
-  /// The app header's words: "1 needs you", "3 need you", "2 running", "1 queued, 1 waiting", "All quiet".
+  /// The summary the widget header, the Live Activity and the Dynamic Island say, what waits for you first (so a
+  /// cut one still says it): "1 needs you · 6 running", "6 running", "1 queued, 1 waiting", "All quiet".
   static func headerWords(_ state: MewlaLiveState) -> String {
     let needs = state.needsYou ? max(state.needsCount, 1) : state.needsCount
-    if needs > 0 { return needs == 1 ? "1 needs you" : "\(needs) need you" }
     let running = runningCount(state)
-    if running > 0 { return "\(running) running" }
+    let busy = [needs > 0 ? (needs == 1 ? "1 needs you" : "\(needs) need you") : nil, running > 0 ? "\(running) running" : nil].compactMap { $0 }
+    if !busy.isEmpty { return busy.joined(separator: " · ") }
     let quiet = [state.queued > 0 ? "\(state.queued) queued" : nil, state.waiting > 0 ? "\(state.waiting) waiting" : nil].compactMap { $0 }
     return quiet.isEmpty ? "All quiet" : quiet.joined(separator: ", ")
   }
@@ -46,10 +47,14 @@ enum MewlaLiveView {
     return Array(question.choices.prefix(3))
   }
 
-  /// "+2 running": the others the small widget does not show.
-  static func othersRunning(_ state: MewlaLiveState, _ focus: MewlaLiveItem) -> String {
-    let others = runningCount(state) - (focus.asks ? 0 : 1)
-    return others > 0 ? "+\(others) running" : ""
+  /// A row's second line: what it asks, since when it has been quiet when stalled, else what it does.
+  static func line(_ item: MewlaLiveItem, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
+    guard item.stalled, let quiet = item.quietDate else { return item.line }
+    let format = DateFormatter()
+    format.timeZone = timeZone
+    format.locale = locale
+    format.setLocalizedDateFormatFromTemplate("jmm")
+    return "No progress since \(format.string(from: quiet))"
   }
 
   /// Where a tap goes: the item's Session or Work, else Brain.
