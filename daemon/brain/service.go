@@ -1720,6 +1720,22 @@ func (s *Service) reconcileReviewLeasesLocked() error {
 			}
 			continue
 		}
+		// Canonical provider acceptance is the delivery proof, whatever the
+		// transport receipt says now: a restart between AcceptAdmission and
+		// MarkReviewDelivered can leave a receipt that was since evicted from
+		// the Host's 64-entry ledger or is unreadable, and nothing else would
+		// ever end this claim (LC-HOST-ACCEPTED-CLAIM). Marking delivered
+		// never replays.
+		if st, stateErr := s.store.fsmState(claimed.WorkID); stateErr == nil {
+			if a := st.Admissions[lifecycle.TurnToken(claimed.ProviderTurnID)]; a != nil && a.Status == lifecycle.AdmissionAccepted {
+				if _, _, consumeErr := s.store.ConsumeReviewDelivery(
+					claimed.WorkID, claimed.HandlingID, claimed.ProviderTurnID,
+				); consumeErr != nil {
+					return fmt.Errorf("finalize accepted Work review %s: %w", claimed.WorkID, consumeErr)
+				}
+				continue
+			}
+		}
 		result, found, receiptErr := s.watcher.InputReceiptResult(hostID, claimed.ProviderTurnID)
 		if receiptErr != nil || !found {
 			if receiptErr != nil {

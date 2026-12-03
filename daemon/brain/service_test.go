@@ -36,6 +36,7 @@ type fakeWatcher struct {
 	captures         map[string]string
 	receipts         map[string]string
 	outcomes         map[string]watcher.InputOutcome
+	receiptErr       error
 	turnStore        *Store
 	providerEvidence map[string]watcher.ProviderActivityObservation
 	providerProbeErr map[string]error
@@ -612,6 +613,9 @@ func (w *fakeWatcher) SubmitBrainHostInput(
 }
 
 func (w *fakeWatcher) InputReceiptResult(_ string, receipt string) (watcher.InputResult, bool, error) {
+	if w.receiptErr != nil {
+		return watcher.InputResult{Outcome: watcher.InputNotSubmitted, Receipt: receipt}, false, w.receiptErr
+	}
 	outcome, found := w.outcomes[receipt]
 	return watcher.InputResult{Outcome: outcome, Receipt: receipt}, found, nil
 }
