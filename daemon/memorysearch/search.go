@@ -90,7 +90,14 @@ func (ix *Index) Search(ctx context.Context, opts SearchOptions) ([]Hit, error) 
 
 	// Real messages fill the result first across both tiers; context rows
 	// (summaries, forwarded events) only follow them, newest first per tier.
+	// Hits carry their snippet source (row and tier terms) until the end:
+	// bodies are read only for the hits returned, not for every candidate.
+	type pending struct {
+		seq   int64
+		terms []string
+	}
 	var real, contextHits []Hit
+	var realSrc, contextSrc []pending
 	seenID := map[string]bool{}
 	type slot struct {
 		context bool
@@ -127,28 +134,69 @@ func (ix *Index) Search(ctx context.Context, opts SearchOptions) ([]Hit, error) 
 			}
 			hit := Hit{
 				ID: group.rep.id, At: time.Unix(0, group.rep.at).UTC(), Who: group.rep.who,
-				Snippet: snippet(group.rep.body, terms), WorkID: group.rep.workID, Duplicates: group.count,
+				WorkID: group.rep.workID, Duplicates: group.count,
 			}
 			if isContext {
 				seenText[group.rep.dedupe] = slot{true, len(contextHits)}
 				contextHits = append(contextHits, hit)
+				contextSrc = append(contextSrc, pending{group.rep.seq, terms})
 			} else {
 				seenText[group.rep.dedupe] = slot{false, len(real)}
 				real = append(real, hit)
+				realSrc = append(realSrc, pending{group.rep.seq, terms})
 			}
 		}
 	}
 	hits := append(real, contextHits...)
+	sources := append(realSrc, contextSrc...)
 	if len(hits) > limit {
-		hits = hits[:limit]
+		hits, sources = hits[:limit], sources[:limit]
+	}
+	seqs := make([]int64, len(sources))
+	for index, source := range sources {
+		seqs[index] = source.seq
+	}
+	bodies, err := ix.bodies(ctx, seqs)
+	if err != nil {
+		return nil, err
+	}
+	for index := range hits {
+		hits[index].Snippet = snippet(bodies[sources[index].seq], sources[index].terms)
 	}
 	return hits, nil
 }
 
+// bodies reads the stored text of the given rows.
+func (ix *Index) bodies(ctx context.Context, seqs []int64) (map[int64]string, error) {
+	out := make(map[int64]string, len(seqs))
+	if len(seqs) == 0 {
+		return out, nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(seqs)), ",")
+	args := make([]any, len(seqs))
+	for index, seq := range seqs {
+		args[index] = seq
+	}
+	rows, err := ix.db.QueryContext(ctx, `SELECT seq, body FROM msg WHERE seq IN (`+marks+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var seq int64
+		var body string
+		if err := rows.Scan(&seq, &body); err != nil {
+			return nil, err
+		}
+		out[seq] = body
+	}
+	return out, rows.Err()
+}
+
 type candidate struct {
-	id, who, workID, body, dedupe string
-	at                            int64
-	backfilled                    bool
+	id, who, workID, dedupe string
+	seq, at                 int64
+	backfilled              bool
 }
 
 func (c candidate) real() bool { return !c.backfilled && c.who != WhoContext }
@@ -213,7 +261,7 @@ func (ix *Index) candidates(ctx context.Context, terms []string, filters []strin
 	args = append(args, filterArgs...)
 	args = append(args, maxCandidates)
 	rows, err := ix.db.QueryContext(ctx,
-		`SELECT m.id, m.at, m.who, m.work_id, m.body, m.dedupe, m.backfilled FROM msg m
+		`SELECT m.seq, m.id, m.at, m.who, m.work_id, m.dedupe, m.backfilled FROM msg m
 		 WHERE `+strings.Join(conds, " AND ")+`
 		 ORDER BY m.at DESC, m.seq DESC LIMIT ?`, args...)
 	if err != nil {
@@ -223,7 +271,7 @@ func (ix *Index) candidates(ctx context.Context, terms []string, filters []strin
 	var out []candidate
 	for rows.Next() {
 		var c candidate
-		if err := rows.Scan(&c.id, &c.at, &c.who, &c.workID, &c.body, &c.dedupe, &c.backfilled); err != nil {
+		if err := rows.Scan(&c.seq, &c.id, &c.at, &c.who, &c.workID, &c.dedupe, &c.backfilled); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
