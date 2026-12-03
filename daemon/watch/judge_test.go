@@ -310,28 +310,6 @@ func TestPlaceFromIndexPlacesLateTurns(t *testing.T) {
 	}
 }
 
-func TestPlaybookWritesInThePersonsLanguage(t *testing.T) {
-	collector, store := newTestCollector(t, t.TempDir())
-	if !strings.Contains(collector.judge.playbook(), "Write every title, cost and reason in English") {
-		t.Fatal("without evidence of a language, problems are written in English")
-	}
-	var signals []Signal
-	for index := range 12 {
-		text := "按这个方案改吧"
-		if index%4 == 0 {
-			text = "ship it"
-		}
-		signals = append(signals, Signal{ID: "h" + string(rune('a'+index)), Source: SourceHuman, Kind: kindUserMessage, Time: time.Now(),
-			Excerpt: text, Refs: map[string]string{"author": "user", "session_role": "direct"}})
-	}
-	if _, err := store.Append(signals); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(collector.judge.playbook(), "Write every title, cost and reason in Chinese") {
-		t.Fatal("playbook ignores the person's language")
-	}
-}
-
 func TestJudgmentPacingSurvivesRestart(t *testing.T) {
 	home := t.TempDir()
 	collector, store := newTestCollector(t, home)

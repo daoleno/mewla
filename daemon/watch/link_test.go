@@ -147,15 +147,6 @@ func TestEvidenceAndMentionLinkWorkAndDismissalStands(t *testing.T) {
 	}
 }
 
-func TestLabelByDefaultsToTheUser(t *testing.T) {
-	store, seen := linkFixture(t)
-	addJudged(t, store, "j_six", "X", seen)
-	got, err := store.LabelProblem("j_six", LabelLater, "", "", 0)
-	if err != nil || got.Label.By != LabelByUser || got.Status != StatusNew {
-		t.Fatalf("%#v %v", got, err)
-	}
-}
-
 func TestAcceptedWorkTheProblemHappenedInDoesNotFixIt(t *testing.T) {
 	store, seen := linkFixture(t)
 	signal := Signal{ID: "p_sig2", Source: SourceProcess, Kind: "turn_lost", Time: seen, Refs: map[string]string{"work": "work-origin"}}

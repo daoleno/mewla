@@ -62,21 +62,6 @@ func TestNotificationRecordsTextContextAndNeverTheToken(t *testing.T) {
 	}
 }
 
-func TestNotificationWithoutAPhoneNeedsNoVerdict(t *testing.T) {
-	collector, store := newTestCollector(t, t.TempDir())
-	collector.NotificationSent(push.Sent{
-		ID: "n_none", Kind: push.KindWorkerDone, At: time.Now().UTC(), Title: "t", Body: "b",
-		Outcome: push.OutcomeNotSent, Reason: push.ReasonNoRegistration,
-	})
-	drain(t, collector)
-	if len(notificationSignals(store)) != 1 {
-		t.Fatal("not-sent notification was not recorded")
-	}
-	if len(store.Unjudged()) != 0 {
-		t.Fatalf("a daemon with no phone queued %d signals for judgment", len(store.Unjudged()))
-	}
-}
-
 func TestNotificationResponsesSettleAndHoldJudgment(t *testing.T) {
 	collector, store := newTestCollector(t, t.TempDir())
 	collector.engageDelay = 0

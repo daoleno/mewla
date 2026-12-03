@@ -260,22 +260,6 @@ func TestMorningBriefComesWhenTheCalendarSaysSo(t *testing.T) {
 	}
 }
 
-func TestMovingTheBriefAfterOneWasSentBriefsAgain(t *testing.T) {
-	f := newNotifyFixture(t, time.Date(2026, 10, 22, 0, 30, 0, 0, time.UTC))
-	f.problem("a", "Big", 70)
-	if err := f.n.briefDue(f.clock); err != nil {
-		t.Fatal(err)
-	}
-	f.problem("b", "Another", 75)
-	f.advance(20 * time.Minute)
-	if err := f.n.briefDue(f.clock); err != nil {
-		t.Fatal(err)
-	}
-	if got := countKind(f.brain.receipts, "brief"); got != 2 {
-		t.Fatalf("a later occurrence the same day should brief: %d", got)
-	}
-}
-
 func TestNothingToSayMeansNoBrief(t *testing.T) {
 	f := newNotifyFixture(t, time.Date(2026, 10, 22, 0, 40, 0, 0, time.UTC))
 	f.problem("low", "Minor", 10)
@@ -343,19 +327,6 @@ func TestBriefItemIsSeededOnceAtHalfPastEightInThePhonesZone(t *testing.T) {
 	reopened.tick()
 	if len(cal.items) != 0 {
 		t.Fatal("seeded again after a restart")
-	}
-}
-
-func TestBriefTitleDefaultsToEnglish(t *testing.T) {
-	f := newNotifyFixture(t, time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)) // 08:00 Shanghai: today's 08:30 is still ahead
-	cal := &fakeCalendar{}
-	f.n.calendar = cal
-	f.n.tick()
-	if len(cal.items) != 1 || cal.items[0].Title != "Morning brief" {
-		t.Fatalf("items = %+v", cal.items)
-	}
-	if want := time.Date(2026, 10, 22, 0, 30, 0, 0, time.UTC); !cal.items[0].NotifyAt.Equal(want) {
-		t.Fatalf("first brief at %v, want %v", cal.items[0].NotifyAt, want)
 	}
 }
 

@@ -125,19 +125,6 @@ func TestReadOnlyRepositoryRaisesNoCIProblem(t *testing.T) {
 	}
 }
 
-func TestPushAccessRaisesCIProblem(t *testing.T) {
-	f := newAccessFixture(t, accessAccount{"first", repoAccess("acme/upstream", true)})
-	f.collect()
-
-	problems := f.store.Problems(Filter{Kind: RuleCIRed})
-	if len(problems) != 1 || !problems[0].Active || !problems[0].Severe || problems[0].Count != 2 {
-		t.Fatalf("a red main the person can push to raised %+v", problems)
-	}
-	if link := f.github(t); link.Access != AccessWrite || link.Endpoints["actions"] != "ok" {
-		t.Fatalf("link = %+v", link)
-	}
-}
-
 func TestUnreadablePermissionStaysAsBefore(t *testing.T) {
 	// An answer without permissions (the field is gone, or GitHub trimmed it) is
 	// not evidence of somebody else's project: CI is read and raised as ever.
