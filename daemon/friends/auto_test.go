@@ -521,3 +521,14 @@ func TestPromptIsSeededKeptAndReset(t *testing.T) {
 		t.Fatal("reset did not restore the default")
 	}
 }
+
+func TestTheDecisionHearsThePersonsLanguage(t *testing.T) {
+	model := &fakeModel{decide: nothingAnswer}
+	work := friends.FinishedWork{ID: "w", Title: "Poem", Voice: []string{"帮我写一首诗"}}
+	if _, err := friends.Decide(context.Background(), model.ask, friends.DefaultPrompt, work, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := model.decisions[0]; !strings.Contains(got, "帮我写一首诗") || !strings.Contains(got, "with none of their words to go by, write in English") {
+		t.Fatalf("decision input = %s", got)
+	}
+}

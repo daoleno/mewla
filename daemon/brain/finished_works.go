@@ -22,6 +22,9 @@ type FinishedWork struct {
 	Context  string
 	Names    []string
 	Media    []string
+	// Voice is the person's latest messages to Brain, for the language a
+	// post is written in.
+	Voice []string
 }
 
 // finishedMediaRe finds absolute or home-relative paths of pictures and
@@ -93,6 +96,11 @@ func (s *Service) finishedWork(item Work, closedAt time.Time) FinishedWork {
 	if thread := strings.TrimSpace(item.SourceThreadID); thread != "" {
 		if rows, err := s.store.ThreadTimeline(thread, 120); err == nil {
 			var said []TimelineItem
+			for i := len(rows) - 1; i >= 0 && len(work.Voice) < 3; i-- {
+				if rows[i].Kind == "user_message" && rows[i].Role == "user" && strings.TrimSpace(rows[i].Body) != "" {
+					work.Voice = append(work.Voice, judgeClip(rows[i].Body, 200))
+				}
+			}
 			for _, row := range rows {
 				if row.Kind == "assistant_message" && !row.CreatedAt.Before(item.CreatedAt) && mentionsWork(row.Body, item) {
 					said = append(said, row)

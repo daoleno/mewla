@@ -49,7 +49,7 @@ func runFriendsAuto(ctx context.Context, authManager *auth.Manager, brainService
 			works, err := brainService.FinishedWorks(since)
 			out := make([]friends.FinishedWork, len(works))
 			for i, w := range works {
-				out[i] = friends.FinishedWork{ID: w.ID, Title: w.Title, ClosedAt: w.ClosedAt, Card: w.Card, Asked: w.Asked, Context: w.Context, Names: w.Names, Media: w.Media}
+				out[i] = friends.FinishedWork{ID: w.ID, Title: w.Title, ClosedAt: w.ClosedAt, Card: w.Card, Asked: w.Asked, Context: w.Context, Names: w.Names, Media: w.Media, Voice: w.Voice}
 			}
 			return out, err
 		},
