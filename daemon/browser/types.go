@@ -20,8 +20,11 @@ type Capability struct {
 // Request is what the app and the Workers' tools ask of the manager.
 type Request struct {
 	// Action is "settings" (the app), or "begin" and "end" around one browser
-	// tool call of a Worker.
+	// tool call of a Worker; "leave" leaves its window for the person, and
+	// "kept" asks whether it is to stay open as the Worker's tools go.
 	Action string `json:"action"`
+	// What, for "leave", is what the page is in a few words.
+	What string `json:"what,omitempty"`
 	// Enabled is the new value for the "settings" action.
 	Enabled *bool `json:"enabled,omitempty"`
 }
@@ -36,6 +39,8 @@ type Response struct {
 	// VirtualScreenUnsupported is true on a computer whose system has no
 	// virtual screen (only Linux has one), so the app does not offer it.
 	VirtualScreenUnsupported bool `json:"virtual_screen_unsupported,omitempty"`
+	// Kept answers "kept": the window stays open when the Worker's tools go.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // Host is the computer's one browser on the one agent profile, running on

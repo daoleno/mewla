@@ -136,7 +136,8 @@ func (s *Service) endReflow(w *workerDisplay) {
 	s.tell(w, Reflow{})
 }
 
-// PageHost hears that the page in a Worker's laid-out window moved to another host.
+// PageHost hears that the page in a Worker's window moved to another host
+// (while it is laid out for a phone, or left for the person).
 func (s *Service) PageHost(worker, host string) {
 	s.mu.Lock()
 	w := s.displays[worker]
@@ -149,7 +150,14 @@ func (s *Service) PageHost(worker, host string) {
 	if on {
 		w.reflowHost = host
 	}
+	changed := host != "" && host != w.page
+	if host != "" {
+		w.page = host // what names the window once it is the person's alone
+	}
 	w.mu.Unlock()
+	if changed {
+		s.persist()
+	}
 	if on {
 		s.tell(w, Reflow{On: true, Host: host})
 	}

@@ -209,6 +209,53 @@ func TestSweepClosesWindowsOfWorkersThatEnded(t *testing.T) {
 	}
 }
 
+// handingScreens hands the windows of the Workers in left to the person.
+type handingScreens struct {
+	fakeScreens
+	left map[string]bool
+}
+
+func (s *handingScreens) HandOff(worker string) bool { return s.left[worker] }
+
+// An ended Worker's window that the screen hands to the person stays open;
+// another ended Worker's closes. Keep asks the browser by the window's key.
+func TestSweepLeavesAWindowHandedToThePerson(t *testing.T) {
+	old := sweepEvery
+	sweepEvery = 20 * time.Millisecond
+	t.Cleanup(func() { sweepEvery = old })
+	s := &handingScreens{left: map[string]bool{"w1": true}}
+	m, err := New(t.TempDir(), &fakeBackend{}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Close() })
+	var mu sync.Mutex
+	var closed, kept []string
+	m.SetWindowCloser(func(key string) { mu.Lock(); closed = append(closed, key); mu.Unlock() })
+	m.SetWindowKeeper(func(key string, on bool) { mu.Lock(); kept = append(kept, fmt.Sprintf("%s %v", key, on)); mu.Unlock() })
+	m.SetWorkerLive(func(string) bool { return false })
+	_ = m.Opened("w1", "k1")
+	_ = m.Opened("w2", "k2")
+	m.Keep("w1", true)
+	m.Keep("nobody", true)
+	deadline := time.Now().Add(2 * time.Second)
+	for s.count("w2") != 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if s.count("w2") != 0 || len(closed) != 1 || closed[0] != "k2" {
+		t.Fatalf("the ended Worker's window: count %d, closed %v", s.count("w2"), closed)
+	}
+	if s.count("w1") != 1 || m.WindowKey("w1") != "k1" {
+		t.Fatal("the window handed to the person was closed")
+	}
+	if len(kept) != 1 || kept[0] != "k1 true" {
+		t.Fatalf("kept = %v", kept)
+	}
+}
+
 func TestADeadBrowserTakesItsWindowsOffAndStartsAgain(t *testing.T) {
 	b, s := &fakeBackend{}, &fakeScreens{}
 	m := newManager(t, b, s)

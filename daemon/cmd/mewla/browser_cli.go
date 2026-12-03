@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/daoleno/mewla/daemon/browser"
 	"github.com/daoleno/mewla/daemon/control"
 )
@@ -37,8 +39,33 @@ func (a *controlApp) handleBrowserControl(req control.Request) control.Response 
 			notes = append(notes, a.agentUse.Bridge().TakeNotes(req.WorkerID)...)
 		}
 		return control.Response{OK: true, Browser: &browser.Response{Notes: notes}}
+	case "leave":
+		h, ok := gate.(windowHandoff)
+		if gate == nil || !ok || a.agentWindows != nil {
+			return control.ErrorResponse("browser_unavailable", "Mewla cannot keep a window for the person on this computer yet: keep your Session open until they are done, and tell them where the page is.")
+		}
+		if err := h.Leave(req.WorkerID, req.BrowserRequest.What); err != nil {
+			return control.ErrorResponse("browser_unavailable", err.Error())
+		}
+		name := strings.TrimSpace(req.BrowserRequest.What)
+		if name == "" {
+			name = "its page's name"
+		} else {
+			name = "“" + name + "”"
+		}
+		return control.Response{OK: true, Browser: &browser.Response{Notes: []string{"Left for the person. The window stays in Mewla's Screen after you end, as " + name + ", until they give it back, close it, or nobody uses it for an hour. Tell them what to do on it now; do not wait for them."}}}
+	case "kept":
+		h, ok := gate.(windowHandoff)
+		return control.Response{OK: true, Browser: &browser.Response{Kept: ok && h.Kept(req.WorkerID)}}
 	}
 	return control.ErrorResponse("browser_denied", "Agents may only begin and end a browser call")
+}
+
+// windowHandoff is the agent screen's say over a window an agent leaves for
+// the person (vdisplay.Service): it outlives the Worker.
+type windowHandoff interface {
+	Leave(worker, what string) error
+	Kept(worker string) bool
 }
 
 // browserWindowGate is what has the person's say over a Worker's browser calls.

@@ -619,6 +619,28 @@ describe("Screen: Linux agent displays", () => {
     expect(posted(app, DISPLAY)[0]).toEqual({ action: "halt", worker: "w1" });
   });
 
+  test("a page left for the person after its agent ended is named by its page, has no Stop, and Close tells the computer (12-03)", async () => {
+    let listed = [display("w1", { name: "Google sign-in · accounts.google.com", browser: 1, apps: 0, handoff: true, left: true, page: "accounts.google.com" })];
+    const app = await open(HARNESS, options({
+      [`GET ${SCREEN}`]: json(linux),
+      [`GET ${DISPLAY}`]: () => json({ displays: listed, available: true, video: "webrtc" }),
+      [`POST ${DISPLAY}`]: () => {
+        listed = [];
+        return json({ ok: true });
+      },
+    }, { platform: "android" }));
+    await app.waitFor("id:display-w1");
+    await app.waitFor("text:Google sign-in · accounts.google.com");
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
+    await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+    // The person can take it over and type into it; there is no agent to stop.
+    await app.waitFor("id:stage-take-over");
+    expect(app.shows("id:stage-stop")).toBe(false);
+    await pressWhenEnabled(app, "id:stage-close");
+    await app.waitFor("text:Nothing on screen");
+    expect(posted(app, DISPLAY)[0]).toEqual({ action: "close", worker: "w1" });
+  });
+
   test("taken over from a phone, the agent's page is laid out for the phone: the view's size goes once, the keyboard never re-lays it, and the real host shows", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1", { browser: 1, apps: 0 })], available: true, video: "webrtc" }) }, { platform: "android" }));
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);

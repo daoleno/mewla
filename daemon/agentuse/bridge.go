@@ -65,6 +65,9 @@ type hostMessage struct {
 	Zoom float64 `json:"zoom,omitempty"`
 	// Host, in a reflowed or page message, is the active tab's host name.
 	Host string `json:"host,omitempty"`
+	// Keep, in a keep message, keeps the window open when its agent's
+	// browser tools let go of it (a page left for the person), or not.
+	Keep bool `json:"keep,omitempty"`
 }
 
 // PageInput is one input event from the person, in Screen, to an agent
@@ -327,6 +330,21 @@ func (b *Bridge) CloseWindow(id string) {
 	b.mu.Unlock()
 	if host != nil {
 		_ = host.send(hostMessage{Type: "disconnect", ID: id})
+	}
+}
+
+// KeepWindow asks the extension to keep an agent window open when its agent's
+// browser tools let go of it (on: a page left for the person), or to close it
+// with them again (off). A disconnect still closes it.
+func (b *Bridge) KeepWindow(id string, on bool) {
+	b.mu.Lock()
+	host := b.agentHost
+	if host == nil {
+		host = b.host
+	}
+	b.mu.Unlock()
+	if host != nil {
+		_ = host.send(hostMessage{Type: "keep", ID: id, Keep: on})
 	}
 }
 

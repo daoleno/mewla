@@ -147,6 +147,15 @@ export interface AgentDisplay {
   browser?: number;
   /** Seconds since the agent last used it; 0 while it acts. */
   idle_s?: number;
+  /**
+   * A page its agent left for the person (a sign-in, a code, a payment) and then ended: no agent works on it, `name` is
+   * the page's, and it lasts until the person gives it back, closes it (`closeLeftPage`) or leaves it an hour.
+   */
+  handoff?: boolean;
+  /** The agent left its window for the person: it stays after the agent ends. */
+  left?: boolean;
+  /** The host of the window's page, when the browser said it. */
+  page?: string;
 }
 
 export interface DisplayList {
@@ -178,6 +187,11 @@ export async function listDisplays(server: StoredServer): Promise<DisplayList> {
 /** Stop: the agent may not use its display until the person resumes it. */
 export async function haltDisplay(server: StoredServer, worker: string): Promise<void> {
   await displayRequest(server, { action: "halt", worker });
+}
+
+/** Closes a page left for the person (`AgentDisplay.handoff`): they are done with it. */
+export async function closeLeftPage(server: StoredServer, worker: string): Promise<void> {
+  await displayRequest(server, { action: "close", worker });
 }
 
 /** Lifts a Stop: the agent may use its display again. */

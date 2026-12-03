@@ -1103,6 +1103,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 		Closed: browserManager.Closed,
 	}
 	browserManager.SetWindowCloser(agentUse.Bridge().CloseWindow)
+	// A page an agent left for the person, or one the person holds, stays open
+	// when the agent's tools let go of it and when its Worker ends (vdisplay's
+	// HandOff): the extension keeps the window.
+	browserManager.SetWindowKeeper(agentUse.Bridge().KeepWindow)
+	displayService.SetKeep(browserManager.Keep)
 	// Taking over an agent's display from a phone lays its window out for the
 	// phone: the extension makes it the phone's shape and zoom.
 	displayService.SetReflower(windowReflower{bridge: agentUse.Bridge(), browser: browserManager})
@@ -1139,6 +1144,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// the Worker hears it with its next result.
 	screenClosed := func(worker, name, why string) {
 		browserManager.Forget(worker)
+		if why == vdisplay.WhyDone {
+			// The person gave back or closed a page left for them: nobody to tell.
+			log.Printf("display: closed the window left for the person by %s: %s", worker, why)
+			return
+		}
 		who := strings.TrimSpace(name)
 		if who == "" {
 			who = "An agent"
@@ -1148,7 +1158,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			log.Printf("display: couldn't tell the person: %v", err)
 		}
 	}
-	displayService.SetIdleClose(vdisplay.IdleClose, screenClosed)
+	displayService.SetIdleClose(displayIdleClose(), screenClosed)
 	// When every display is taken, one whose Worker's turn ended may be given to another agent.
 	displayService.SetEvictable(func(id string) bool { return controlHandler.workerOpen(id) && !controlHandler.liveWorker(id) })
 	screenService := screen.NewPlatformService(authManager.StorageDir(), displayService)

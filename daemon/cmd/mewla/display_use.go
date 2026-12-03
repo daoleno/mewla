@@ -5,8 +5,10 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -106,4 +108,15 @@ func runDisplayMCP(args []string, stderr io.Writer) error {
 		return result, nil, nil
 	})
 	return server.Run(ctx, &mcp.StdioTransport{})
+}
+
+// displayIdleClose is how long an agent display, or a page left for the
+// person, may go unused before it closes: vdisplay.IdleClose, or for a test
+// daemon MEWLA_DISPLAY_IDLE_CLOSE (a Go duration, at least ten seconds).
+func displayIdleClose() time.Duration {
+	if d, err := time.ParseDuration(strings.TrimSpace(os.Getenv("MEWLA_DISPLAY_IDLE_CLOSE"))); err == nil && d >= 10*time.Second {
+		log.Printf("display: displays close after %s unused (MEWLA_DISPLAY_IDLE_CLOSE)", d)
+		return d
+	}
+	return vdisplay.IdleClose
 }

@@ -105,7 +105,8 @@ func SuperviseMCP(argv, env []string, gate Gate, stdin io.Reader, stdout, stderr
 		return err
 	case <-agentGone:
 	}
-	if s.usedBrowser() {
+	// A window left for the person (or one they hold) stays: they finish it in Screen.
+	if s.usedBrowser() && !s.kept() {
 		s.closeTabs()
 	}
 	_ = childIn.Close()
@@ -125,6 +126,15 @@ func SuperviseMCP(argv, env []string, gate Gate, stdin io.Reader, stdout, stderr
 type Gate interface {
 	Begin() error
 	End() []string
+}
+
+// Handoff is a Gate's say over a window the agent leaves for the person:
+// Leave marks it (what the page is, in a few words) and answers what the agent
+// is to tell them; Kept says whether the window is to stay open when the agent
+// goes (left for the person, or held by them now).
+type Handoff interface {
+	Leave(what string) (string, error)
+	Kept() bool
 }
 
 type supervisor struct {
@@ -155,6 +165,40 @@ const maxPageText = 40000
 // can be clicked, and an article, a thread or a table is read as text.
 const readTool = `{"name":"browser_read","description":"Read the current page's text, as a person would read it, with the page's address. Use it for an article, a post, a table or a long page; browser_snapshot lists the controls, this reads the words. The text is cut at 40000 characters, and says so.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"title":"Read page text","readOnlyHint":true}}`
 
+// leaveTool marks the agent's window as left for the person, so it outlives the
+// agent: Mewla's, answered by the supervisor through the daemon.
+const leaveToolName = "browser_leave_for_person"
+
+const leaveTool = `{"name":"browser_leave_for_person","description":"Leave your browser window for the person: a sign-in, a code, a captcha or a payment only they can finish. The window stays on Mewla's Screen after you end, listed by its page, until they give it back, close it, or nobody uses it for an hour. Call it with the page on the step that needs them, then tell them what to do there; do not wait for them.","inputSchema":{"type":"object","properties":{"what":{"type":"string","description":"What the page is, in a few words, as Screen shows it: \"Google sign-in\", \"Stripe payment\"."}},"required":["what"],"additionalProperties":false},"annotations":{"title":"Leave the window for the person","readOnlyHint":false,"destructiveHint":false}}`
+
+// leave answers a browser_leave_for_person call through the daemon.
+func (s *supervisor) leave(id json.RawMessage, raw json.RawMessage) {
+	var args struct {
+		What string `json:"what"`
+	}
+	_ = json.Unmarshal(raw, &args)
+	h, ok := s.gate.(Handoff)
+	if s.gate == nil || !ok {
+		s.refuse(id, "Mewla cannot keep this window for the person here: keep your Session open until they are done, and tell them where the page is.")
+		return
+	}
+	text, err := h.Leave(args.What)
+	if err != nil {
+		s.refuse(id, err.Error())
+		return
+	}
+	raw, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"content": []map[string]string{{"type": "text", "text": text}}}})
+	s.outMu.Lock()
+	_, _ = s.stdout.Write(append(raw, '\n'))
+	s.outMu.Unlock()
+}
+
+// kept says whether the agent's window is to stay open as the agent goes.
+func (s *supervisor) kept() bool {
+	h, ok := s.gate.(Handoff)
+	return s.gate != nil && ok && h.Kept()
+}
+
 // readScript is what a browser_read runs in the page.
 const readScript = `() => JSON.stringify({ url: location.href, text: document.body ? document.body.innerText : '' })`
 
@@ -175,7 +219,8 @@ type rpcMessage struct {
 	ID     json.RawMessage `json:"id,omitempty"`
 	Method string          `json:"method,omitempty"`
 	Params struct {
-		Name string `json:"name"`
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments,omitempty"`
 	} `json:"params"`
 }
 
@@ -188,6 +233,11 @@ func (s *supervisor) relayIn(r io.Reader) {
 		if len(line) > 0 {
 			var msg rpcMessage
 			if json.Unmarshal(line, &msg) == nil {
+				if msg.Method == "tools/call" && msg.Params.Name == leaveToolName && len(msg.ID) > 0 {
+					// Mewla's own: answered here, never Playwright's.
+					s.leave(msg.ID, msg.Params.Arguments)
+					continue
+				}
 				if msg.Method == "tools/call" && strings.HasPrefix(msg.Params.Name, "browser_") && len(msg.ID) > 0 && s.gate != nil {
 					if err := s.gate.Begin(); err != nil {
 						s.refuse(msg.ID, err.Error())
@@ -439,8 +489,10 @@ func (s *supervisor) advised(line []byte) []byte {
 	if !asked || json.Unmarshal(msg["result"], &result) != nil || json.Unmarshal(result["tools"], &tools) != nil {
 		return line
 	}
-	tools = append(tools, map[string]json.RawMessage{})
-	_ = json.Unmarshal([]byte(readTool), &tools[len(tools)-1])
+	for _, added := range []string{readTool, leaveTool} {
+		tools = append(tools, map[string]json.RawMessage{})
+		_ = json.Unmarshal([]byte(added), &tools[len(tools)-1])
+	}
 	for _, tool := range tools {
 		var name, description string
 		_ = json.Unmarshal(tool["name"], &name)

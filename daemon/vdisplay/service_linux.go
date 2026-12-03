@@ -78,6 +78,10 @@ type Service struct {
 
 	// reflower lays a Worker's browser window out for the person who holds it (SetReflower).
 	reflower Reflower
+
+	// keep tells the browser whether a Worker's window is to outlive its agent's
+	// tools: left for the person, or held by them (SetKeep).
+	keep func(worker string, on bool)
 }
 
 // sharedScreen is the one display, its picture client and its window mover.
@@ -116,6 +120,13 @@ type workerDisplay struct {
 	handback time.Time   // when the person last gave it back, not yet told
 	held     time.Time   // when the person began to hold it
 	pointer  image.Point // where the agent last had the pointer, on the monitor
+	// left: the agent left its window for the person (Leave), with what it said
+	// the page is; handoff: its Worker ended and the window is the person's
+	// alone (HandOff); page: the host of the window's page.
+	left     bool
+	leftWhat string
+	handoff  bool
+	page     string
 
 	// While the person holds the display from a screen of another shape, its
 	// browser window is laid out for that screen (Viewer.Fit): reflowed is the
@@ -299,7 +310,7 @@ func (s *Service) makeRoom(now time.Time) bool {
 		if person.After(since) {
 			since = person
 		}
-		ok := w.acting == 0 && w.person == 0 && w.viewers == 0 && now.Sub(person) >= EvictQuiet
+		ok := w.acting == 0 && w.person == 0 && w.viewers == 0 && now.Sub(person) >= EvictQuiet && !w.handoff
 		w.mu.Unlock()
 		if ok && evictable(w.worker) && (victim == "" || since.Before(oldest)) {
 			victim, oldest = w.worker, since
@@ -727,8 +738,7 @@ func (s *Service) relayout(scr *sharedScreen) error {
 // live is the Worker's display if it is up; one whose Worker has ended is
 // cleared away.
 func (s *Service) live(worker string) *workerDisplay {
-	if s.alive != nil && !s.alive(worker) {
-		s.Forget(worker)
+	if s.alive != nil && !s.alive(worker) && !s.HandOff(worker) {
 		return nil
 	}
 	s.mu.Lock()
@@ -976,7 +986,10 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	w.mu.Unlock()
 	holding := false // guarded by w.mu
 	var fitMu sync.Mutex
-	hold := func(on bool) {
+	// hold takes the display (on) or lets go; given says the person let go
+	// with Give back, not by closing the view. A window left for the person
+	// whose agent ended closes when they give it back: they are done with it.
+	hold := func(on, given bool) {
 		w.mu.Lock()
 		if on == holding {
 			w.mu.Unlock()
@@ -991,18 +1004,30 @@ func (s *Service) View(worker string) (*Viewer, error) {
 			fitMu.Unlock()
 			w.mu.Lock()
 		}
-		defer w.mu.Unlock()
 		if on {
 			if w.person == 0 {
 				w.held = time.Now()
 			}
 			w.person++
 			w.halted = false // holding lifts a Stop, as in the browser
-			return
+		} else {
+			w.person--
+			if w.person == 0 {
+				w.handback = time.Now()
+			}
 		}
-		w.person--
-		if w.person == 0 {
-			w.handback = time.Now()
+		// While the person holds the window it outlives its agent's tools, as
+		// one the agent left for them does: a Worker that ends meanwhile hands
+		// it to them (HandOff) instead of closing it.
+		worker, keep := w.worker, w.left || w.handoff
+		change := !keep && ((on && w.person == 1) || (!on && w.person == 0))
+		done := !on && given && w.handoff && w.person == 0
+		w.mu.Unlock()
+		if change {
+			s.keepWindow(worker, on)
+		}
+		if done {
+			go s.finish(w)
 		}
 	}
 	var once sync.Once
@@ -1027,7 +1052,7 @@ func (s *Service) View(worker string) (*Viewer, error) {
 			r := rect()
 			return client.CropInto(dst, r), r.Dx(), r.Dy()
 		}, changed),
-		Hold: hold,
+		Hold: func(on bool) { hold(on, true) },
 		Fit: func(width, height int, dpr float64) Reflow {
 			fitMu.Lock()
 			defer fitMu.Unlock()
@@ -1057,7 +1082,7 @@ func (s *Service) View(worker string) (*Viewer, error) {
 		Close: func() {
 			once.Do(func() {
 				stopWatch()
-				hold(false)
+				hold(false, false)
 				w.mu.Lock()
 				delete(w.notify, id)
 				w.viewers--
@@ -1076,6 +1101,9 @@ func (s *Service) Halt(worker string) error {
 	if err != nil {
 		return err
 	}
+	if w.isHandoff() {
+		return errNoAgent
+	}
 	w.mu.Lock()
 	w.halted = true
 	w.mu.Unlock()
@@ -1087,6 +1115,9 @@ func (s *Service) Resume(worker string) error {
 	w, err := s.get(context.Background(), worker, false)
 	if err != nil {
 		return err
+	}
+	if w.isHandoff() {
+		return errNoAgent
 	}
 	w.mu.Lock()
 	w.halted = false
@@ -1109,14 +1140,19 @@ func (s *Service) List() []Info {
 			continue
 		}
 		w.mu.Lock()
-		info := Info{ID: w.worker, Name: s.nameOf(w.worker), Control: "agent", Stopped: w.halted, Width: w.rect.Dx(), Height: w.rect.Dy(), Apps: w.liveApps(), Browser: w.windows}
+		info := Info{ID: w.worker, Control: "agent", Stopped: w.halted, Width: w.rect.Dx(), Height: w.rect.Dy(), Apps: w.liveApps(), Browser: w.windows, Left: w.left, Handoff: w.handoff, Page: w.page}
 		if w.person > 0 {
 			info.Control = "person"
 		}
 		if w.acting == 0 {
 			info.IdleS = int(time.Since(w.used).Seconds())
 		}
+		handoff, what, page := w.handoff, w.leftWhat, w.page
 		w.mu.Unlock()
+		info.Name = s.nameOf(w.worker)
+		if handoff {
+			info.Name = handoffName(what, page)
+		}
 		out = append(out, info)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -1224,6 +1260,11 @@ type savedScreen struct {
 type savedMonitor struct {
 	Worker string `json:"worker"`
 	Slot   int    `json:"slot"`
+	// A window left for the person, and whether its Worker has ended (see HandOff).
+	Left     bool   `json:"left,omitempty"`
+	LeftWhat string `json:"left_what,omitempty"`
+	Handoff  bool   `json:"handoff,omitempty"`
+	Page     string `json:"page,omitempty"`
 }
 
 func (s *Service) statePath() string {
@@ -1252,7 +1293,9 @@ func (s *Service) persist() {
 		saved = savedScreen{Number: scr.display.Number, Cookie: scr.display.Cookie()}
 		for _, w := range s.displays {
 			if w.screen == scr {
-				saved.Monitors = append(saved.Monitors, savedMonitor{Worker: w.worker, Slot: w.slot})
+				w.mu.Lock()
+				saved.Monitors = append(saved.Monitors, savedMonitor{Worker: w.worker, Slot: w.slot, Left: w.left, LeftWhat: w.leftWhat, Handoff: w.handoff, Page: w.page})
+				w.mu.Unlock()
 			}
 		}
 	}
@@ -1320,7 +1363,8 @@ func (s *Service) Adopt() int {
 		if m.Worker == "" || m.Slot < 1 || m.Slot > maxDisplays {
 			continue
 		}
-		s.displays[m.Worker] = &workerDisplay{worker: m.Worker, screen: scr, slot: m.Slot, rect: image.Rect(m.Slot*MonitorWidth, 0, (m.Slot+1)*MonitorWidth, MonitorHeight), used: now, restored: now, since: now}
+		s.displays[m.Worker] = &workerDisplay{worker: m.Worker, screen: scr, slot: m.Slot, rect: image.Rect(m.Slot*MonitorWidth, 0, (m.Slot+1)*MonitorWidth, MonitorHeight), used: now, restored: now, since: now,
+			left: m.Left, leftWhat: m.LeftWhat, handoff: m.Handoff, page: m.Page}
 	}
 	n := len(s.displays)
 	s.mu.Unlock()

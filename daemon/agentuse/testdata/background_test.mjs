@@ -319,6 +319,45 @@ assert.deepEqual(left, [], 'a window made while its agent disconnected outlived 
 await hostMessage({ type: 'ping' });
 assert.ok(!lastTold('pong').sessions.includes('racing'), 'the disconnected agent still has a session');
 
+// ---- a page left for the person outlives its agent's tools -----------------------------------------------
+// 12-03: a Google sign-in left for the person closed with its Worker. A window the daemon keeps stays open when
+// the agent's tools let go of it, says its page's host, and closes only at the daemon's word.
+const kept = await connect('kept');
+const keptSocket = sockets.at(-1);
+tabs.get(kept.tabId).url = 'https://accounts.google.com/signin';
+await hostMessage({ type: 'keep', id: 'kept', keep: true });
+assert.deepEqual(lastTold('page'), { type: 'page', id: 'kept', host: 'accounts.google.com' });
+calls.length = 0;
+keptSocket.onclose(); // the agent's tools go
+await settle();
+assert.equal(callsOf('windows.remove').length, 0, 'the window left for the person closed with its agent');
+assert.ok(!told('closed').some(message => message.id === 'kept'), 'the daemon was told the kept window closed');
+await hostMessage({ type: 'ping' });
+assert.ok(lastTold('pong').sessions.includes('kept'), 'the kept window has no session');
+// The person goes on to the next step of the sign-in: the host is said again.
+tabs.get(kept.tabId).url = 'https://myaccount.google.com/';
+chromeEvents.tabsUpdated.fire(kept.tabId, { url: 'https://myaccount.google.com/' }, pageOf(tabs.get(kept.tabId)));
+await settle();
+assert.deepEqual(lastTold('page'), { type: 'page', id: 'kept', host: 'myaccount.google.com' });
+// The person is done (Give back, Close, or an hour unused): the daemon closes it.
+await hostMessage({ type: 'disconnect', id: 'kept' });
+assert.ok(callsOf('windows.remove').some(call => call.args[0] === kept.windowId), 'the kept window stayed after the daemon closed it');
+// Kept while the person held it and let go once its tools were gone: nothing holds it open, it closes.
+const once = await connect('once');
+const onceSocket = sockets.at(-1);
+await hostMessage({ type: 'keep', id: 'once', keep: true });
+onceSocket.onclose();
+await settle();
+calls.length = 0;
+await hostMessage({ type: 'keep', id: 'once', keep: false });
+assert.ok(callsOf('windows.remove').some(call => call.args[0] === once.windowId), 'a window no longer kept, with no tools, stayed');
+// Not kept: the window goes with its agent's tools, as before.
+const plain = await connect('plain');
+calls.length = 0;
+sockets.at(-1).onclose();
+await settle();
+assert.ok(callsOf('windows.remove').some(call => call.args[0] === plain.windowId), "an agent's window outlived its tools");
+
 // ---- Mewla goes away while a window is laid out ---------------------------------------------------------
 // Nobody holds the window for a phone any more: it is put back, and in the person's own Chrome the agent's
 // window closes with the daemon.

@@ -47,7 +47,8 @@ func (s *Server) SetScreenLoopbackOnly(on bool) { s.screenLoopbackOnly = on }
 // SetDisplays installs the agents' displays.
 func (s *Server) SetDisplays(service Displays) { s.displays = service }
 
-// handleDisplay lists the agents' displays (GET) and stops or resumes one (POST).
+// handleDisplay lists the agents' displays (GET) and stops or resumes one, or
+// closes a page left for the person (POST).
 func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.authenticateRequest(w, r, "mewla-display"); !ok {
 		return
@@ -93,13 +94,22 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 		}
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
-		if dec.Decode(&q) != nil || (q.Action != "halt" && q.Action != "resume") || q.Worker == "" {
+		if dec.Decode(&q) != nil || (q.Action != "halt" && q.Action != "resume" && q.Action != "close") || q.Worker == "" {
 			http.Error(w, "Invalid display request", http.StatusBadRequest)
 			return
 		}
 		change := s.displays.Halt
-		if q.Action == "resume" {
+		switch q.Action {
+		case "resume":
 			change = s.displays.Resume
+		case "close":
+			// Close: a page left for the person, which they are done with.
+			closer, ok := s.displays.(interface{ CloseHandoff(worker string) error })
+			if !ok {
+				http.Error(w, "Invalid display request", http.StatusBadRequest)
+				return
+			}
+			change = closer.CloseHandoff
 		}
 		if err := change(q.Worker); err != nil {
 			w.WriteHeader(http.StatusConflict)

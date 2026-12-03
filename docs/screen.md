@@ -512,7 +512,18 @@ look for it. The window and the agent's monitor go when its Worker closes, when
 you close the window (Chrome's own tab or window close), or when nobody has
 used them for an hour: no action by the agent, nothing from you, and no view of
 it open in Screen. Mewla then tells you in a notification, and the agent hears
-it with its next tool result. While a page or app is open on a Worker's
+it with its next tool result.
+
+On Linux an agent can also leave the window for you outright (its
+`browser_leave_for_person` tool), and a window you have taken over counts as
+left for you while you hold it. Such a window stays when its Worker closes:
+Screen lists it on its own, named by its page ("Google sign-in ·
+accounts.google.com"), with no agent on it and so no Stop. Take it over and
+type; **Give back** or **Close** ends it and closes the window, and so does an
+hour nobody used it, counted from when its Worker closed. Leaving the app (to
+fetch a code from another app) is not giving it back. The sign-in you made stays
+in the agents' Chrome profile. `mewla screen list` shows Brain and agents what
+Screen lists, so "it's on Screen" is said only when it is. While a page or app is open on a Worker's
 display, Mewla does not close that Worker's Work as finished, so the page stays
 however the Worker reported its turn.
 

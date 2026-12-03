@@ -20,6 +20,12 @@
  * keep working, the extension reconnects, and its hello lists them again
  * ({windows: [{id, worker, windowId}]}). With no daemon back in
  * AGENT_KEEP_MS they close. The person's Chrome closes them at once.
+ *
+ * A window the daemon says to keep ({type: "keep", id, keep: true}: a page the
+ * agent left for the person, or one the person holds) stays open when its
+ * agent's tools let go of it; the person finishes it in Screen, and the
+ * daemon's disconnect closes it then. While kept, its page's host is told as
+ * it changes ({type: "page", id, host}), to name it in Screen.
  */
 import { debugLog, drivenAt, openRelayConnection } from './relay.js';
 
@@ -127,6 +133,8 @@ class AgentWindow {
     this.groupId = undefined;
     this.connection = undefined;
     this.closed = false;
+    // Kept: the window outlives its agent's tools (a page left for the person).
+    this.keep = false;
     // The windows this agent's pages opened (a popup, a sign-in, a popup's own popup): they close with it.
     this.opened = new Set();
     // The person's input runs one event at a time, in the order it came: a click's page offset takes a moment,
@@ -136,6 +144,8 @@ class AgentWindow {
     this._inputProblem = '';
     this._onUpdated = (tabId, changeInfo, tab) => {
       if (this.reflowed && changeInfo.url !== undefined && tab.active && (tab.windowId === this.windowId || this.reflowed.popups.has(tab.windowId)))
+        tell({ type: 'page', id: this.id, host: hostOf(changeInfo.url) });
+      else if (this.keep && changeInfo.url !== undefined && tab.active && tab.windowId === this.windowId)
         tell({ type: 'page', id: this.id, host: hostOf(changeInfo.url) });
       // Chrome puts a tab's own zoom back on every navigation (a reload, the next step of a sign-in): laid out
       // for the phone, the page keeps the phone's zoom.
@@ -355,7 +365,14 @@ class AgentWindow {
       this.connection.close('The daemon asked to disconnect');
       throw new Error('The daemon asked to disconnect');
     }
-    this.connection.onclose = () => void this.close('The agent finished');
+    this.connection.onclose = () => {
+      // A page left for the person stays open for them; its tools are gone.
+      if (this.keep && !this.closed) {
+        this.connection = undefined;
+        return;
+      }
+      void this.close('The agent finished');
+    };
     // What the agent should hear about its pages (Chrome took one and did not give it back), with its next call.
     this.connection.onnote = text => tell({ type: 'note', id: this.id, worker: this.worker, message: text });
     this.connection.attachTab(tab);
@@ -422,6 +439,20 @@ class AgentWindow {
     return '';
   }
 
+  /** Keeps the window open when its agent's tools let go of it (on), or not; and tells the host of its page. */
+  async setKeep(on) {
+    this.keep = !!on;
+    if (!this.keep) {
+      // Its tools already let go: nothing holds it open any more.
+      if (!this.connection)
+        await this.close('The agent finished');
+      return;
+    }
+    const [tab] = await chrome.tabs.query({ windowId: this.windowId, active: true }).catch(() => []);
+    if (tab?.url)
+      tell({ type: 'page', id: this.id, host: hostOf(tab.url) });
+  }
+
   async close(reason, quiet) {
     if (this.closed)
       return;
@@ -476,6 +507,9 @@ async function onHostMessage(message) {
       return;
     case 'disconnect':
       await sessions.get(message.id)?.close('The daemon asked to disconnect');
+      return;
+    case 'keep':
+      await sessions.get(message.id)?.setKeep(message.keep);
       return;
     case 'input': {
       const session = sessions.get(message.id);
@@ -560,7 +594,7 @@ function connectHost() {
     scheduleReconnect();
   });
   const windows = [...sessions.values()]
-    .filter(session => session.connection && !session.closed)
+    .filter(session => (session.connection || session.keep) && !session.closed)
     .map(session => ({ id: session.id, worker: session.worker, windowId: session.windowId }));
   tell({ type: 'hello', version: chrome.runtime.getManifest().version, windows });
   backoff = 1000;

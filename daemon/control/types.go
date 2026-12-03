@@ -194,14 +194,17 @@ type PairingInfo struct {
 }
 
 type Response struct {
-	Browser              *browser.Response                        `json:"browser,omitempty"`
-	Connections          *connections.Response                    `json:"connections,omitempty"`
-	Watch                *watch.Response                          `json:"watch,omitempty"`
-	Computers            *computers.Result                        `json:"computers,omitempty"`
-	Agents               *outsideagents.ControlResult             `json:"agents,omitempty"`
-	AgentUse             *agentuse.Status                         `json:"agent_use,omitempty"`
-	ComputerResult       *screen.AgentResult                      `json:"computer_result,omitempty"`
-	DisplayResult        *vdisplay.Result                         `json:"display_result,omitempty"`
+	Browser        *browser.Response            `json:"browser,omitempty"`
+	Connections    *connections.Response        `json:"connections,omitempty"`
+	Watch          *watch.Response              `json:"watch,omitempty"`
+	Computers      *computers.Result            `json:"computers,omitempty"`
+	Agents         *outsideagents.ControlResult `json:"agents,omitempty"`
+	AgentUse       *agentuse.Status             `json:"agent_use,omitempty"`
+	ComputerResult *screen.AgentResult          `json:"computer_result,omitempty"`
+	DisplayResult  *vdisplay.Result             `json:"display_result,omitempty"`
+	// ScreenList answers "screen_list": what Screen lists, the agents'
+	// displays and the pages left for the person.
+	ScreenList           []vdisplay.Info                          `json:"screen_list,omitempty"`
 	PhoneResult          *phone.AgentResult                       `json:"phone_result,omitempty"`
 	ResourceTelemetry    *watcher.MachineResourceSnapshot         `json:"resource_telemetry,omitempty"`
 	Daemon               *DaemonStatus                            `json:"daemon,omitempty"`

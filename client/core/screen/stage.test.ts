@@ -18,6 +18,16 @@ describe("stage agents", () => {
     expect(rows[1]).toMatchObject({ name: "An agent", stopped: true, browser: false });
   });
 
+  test("a page left for the person is named by its page, never its ended Worker, with no agent to stop (12-03)", () => {
+    const rows = stageAgents(
+      [display("w1", { handoff: true, left: true, name: "Google sign-in · accounts.google.com", stopped: true, idle_s: 0, page: "accounts.google.com" }), display("w2", { handoff: true })],
+      () => "claude (mh-cfd85db2)",
+    );
+    expect(rows[0]).toMatchObject({ id: "w1", name: "Google sign-in · accounts.google.com", handoff: true, stopped: false, acting: false });
+    expect(rows[1]).toMatchObject({ name: "A page left for you", handoff: true });
+    expect(stageAgents([display("w3", { left: true })], () => "Acme")[0]).toMatchObject({ name: "Acme", handoff: false });
+  });
+
   test("the stage shows the agent asked for, else the one shown, else the first", () => {
     const list = [{ id: "a" }, { id: "b" }];
     expect(pickStageAgent(list, "b", "a")).toBe("b");

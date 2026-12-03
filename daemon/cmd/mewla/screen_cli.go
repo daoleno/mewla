@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/screen"
+	"github.com/daoleno/mewla/daemon/vdisplay"
 )
 
 func runScreenCommand(args []string, stderr io.Writer) error {
@@ -29,6 +31,9 @@ device turns it on from the app; this computer then asks once whether to
 allow that device, and the operating system asks for its own permissions.
 
   status               Show support, permissions and allowed devices
+  list                 What Screen lists now: agents' displays and the pages
+                       left for the person (a sign-in, a code, a payment),
+                       which stay after their agent ends
   disable              Turn Screen off for every device and forget them
   enable               Allow devices to ask again after disable
 
@@ -52,6 +57,9 @@ Flags for enable:
 	}
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	if args[0] == "list" {
+		return printScreenList(resolveCLIStateDir(stateDir), outputJSON)
 	}
 	service := screen.NewService(resolveCLIStateDir(stateDir))
 	switch args[0] {
@@ -145,4 +153,59 @@ func daemonScreenCapability(stateDir string) (screen.Capability, bool) {
 		return screen.Capability{}, false
 	}
 	return *response.ScreenCapability, true
+}
+
+// printScreenList says what Screen lists now, as the running daemon has it:
+// say "it's on Screen" only for what is here.
+func printScreenList(stateDir string, outputJSON bool) error {
+	resp, err := callControl(cliConfig{stateDir: stateDir}, control.Request{Type: "screen_list"})
+	if err != nil {
+		return err
+	}
+	if !resp.OK {
+		if resp.Error != nil {
+			return errors.New(resp.Error.Message)
+		}
+		return errors.New("Mewla did not answer")
+	}
+	list := resp.ScreenList
+	if list == nil {
+		list = []vdisplay.Info{}
+	}
+	if outputJSON {
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"displays": list})
+	}
+	if len(list) == 0 {
+		fmt.Println("Screen lists nothing on this computer: no agent display, no page left for the person.")
+		return nil
+	}
+	for _, d := range list {
+		name := d.Name
+		if name == "" {
+			name = d.ID
+		}
+		var what []string
+		switch {
+		case d.Handoff:
+			what = append(what, "page left for the person, its agent ended")
+		case d.Left:
+			what = append(what, "browser window left for the person")
+		case d.Browser > 0:
+			what = append(what, "browser window")
+		}
+		if d.Apps > 0 {
+			what = append(what, fmt.Sprintf("%d app(s)", d.Apps))
+		}
+		if d.Page != "" {
+			what = append(what, "on "+d.Page)
+		}
+		if d.Control == "person" {
+			what = append(what, "the person has it now")
+		}
+		if d.Stopped {
+			what = append(what, "stopped")
+		}
+		fmt.Printf("%s\t%s\t%s\n", name, d.ID, strings.Join(what, ", "))
+	}
+	return nil
 }

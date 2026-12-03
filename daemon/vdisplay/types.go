@@ -18,7 +18,11 @@ const WhyIdle = "nobody used it for an hour"
 
 // WindowNote is what an agent hears once its browser window is open: who sees
 // it, and how long it lasts.
-const WindowNote = "The person sees this browser window in Mewla's Screen, under your name, and can take it over there. It stays open after your turn ends: until your Session closes, the person closes it, or nobody uses it for an hour. To hand the person a page (a sign-in, a code, a captcha, a payment), leave it open and tell them; your Work card in Mewla has a Screen button that opens it."
+const WindowNote = "The person sees this browser window in Mewla's Screen, under your name, and can take it over there. It stays open after your turn ends: until your Session closes, the person closes it, or nobody uses it for an hour. To hand the person a page (a sign-in, a code, a captcha, a payment), call browser_leave_for_person and tell them: the window then stays on Screen after your Session closes too, under the page's name, until they close it, give it back, or nobody uses it for an hour."
+
+// WhyDone is why a window left for the person closed when they gave it back
+// or closed it: nobody needs to be told.
+const WhyDone = "the person was done with it"
 
 // Action is one thing an agent asks of its display.
 type Action struct {
@@ -58,6 +62,15 @@ type Info struct {
 	Browser int `json:"browser,omitempty"`
 	// IdleS is the seconds since the agent last used the display (0 while it acts).
 	IdleS int `json:"idle_s"`
+	// Handoff is a window its agent left for the person and then ended: no
+	// agent works on it, Give back or Close ends it, and Name is the page's.
+	// ID stays the Worker's.
+	Handoff bool `json:"handoff,omitempty"`
+	// Left says the agent left the window for the person (browser_leave_for_person):
+	// it outlives the Worker.
+	Left bool `json:"left,omitempty"`
+	// Page is the host of the window's page, when the browser said it.
+	Page string `json:"page,omitempty"`
 }
 
 // Reflow is how an agent's browser window is shown to the person who holds it:

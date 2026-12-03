@@ -180,7 +180,7 @@ func TestAgentsAreToldToScriptAndReadOnlyWhatTheyNeed(t *testing.T) {
 			} `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal(s.out.Bytes(), &answer); err != nil || answer.ID != 7 || len(answer.Result.Tools) != 3 || answer.Result.Tools[2].Name != "browser_read" {
+	if err := json.Unmarshal(s.out.Bytes(), &answer); err != nil || answer.ID != 7 || len(answer.Result.Tools) != 4 || answer.Result.Tools[2].Name != "browser_read" || answer.Result.Tools[3].Name != leaveToolName {
 		t.Fatalf("answer %s (%v)", s.out.Text(), err)
 	}
 	snapshot, click := answer.Result.Tools[0], answer.Result.Tools[1]

@@ -129,6 +129,18 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		return a.handleComputerControl(req)
 	case "display":
 		return a.handleDisplayControl(req)
+	case "screen_list":
+		// What Screen lists now, for Brain and Workers to say "it's on Screen" only when it is.
+		var list []vdisplay.Info
+		if a.agentWindows != nil {
+			list = a.agentWindows.List()
+		} else if a.displays != nil {
+			list = a.displays.List()
+		}
+		if list == nil {
+			list = []vdisplay.Info{}
+		}
+		return control.Response{OK: true, ScreenList: list}
 	case "phone":
 		return a.handlePhoneControl(req)
 	case "iphone":

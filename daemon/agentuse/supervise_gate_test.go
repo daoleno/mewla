@@ -1,6 +1,7 @@
 package agentuse
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -89,4 +90,76 @@ func TestBrowserReadIsListedAndAnswersWithThePageText(t *testing.T) {
 	}
 	_ = s.in.Close()
 	s.finish(t)
+}
+
+// leavingGate is a gate that keeps the window an agent leaves for the person.
+type leavingGate struct {
+	fakeGate
+	what string
+	left bool
+}
+
+func (g *leavingGate) Leave(what string) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if what == "" {
+		return "", errors.New("say what the page is")
+	}
+	g.what, g.left = what, true
+	return "Left for the person.", nil
+}
+
+func (g *leavingGate) Kept() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.left
+}
+
+func (s *supervised) callWith(t *testing.T, id any, tool string, args map[string]any) string {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
+	if _, err := s.in.Write(append(raw, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	if !s.out.Scan() {
+		t.Fatal("no answer")
+	}
+	return s.out.Text()
+}
+
+// A window the agent left for the person keeps its tabs when the agent goes:
+// browser_leave_for_person is answered by Mewla, never Playwright, and the
+// cleanup that closes an agent's tabs is skipped.
+func TestAWindowLeftForThePersonKeepsItsTabs(t *testing.T) {
+	g := &leavingGate{}
+	s := superviseFakeGated(t, g)
+	s.call(t, 1, "browser_navigate")
+	if got := s.callWith(t, 2, leaveToolName, map[string]any{}); !strings.Contains(got, `"isError":true`) || !strings.Contains(got, "say what the page is") {
+		t.Fatalf("leave with nothing said = %s", got)
+	}
+	if got := s.callWith(t, 3, leaveToolName, map[string]any{"what": "Google sign-in"}); strings.Contains(got, "isError") || !strings.Contains(got, "Left for the person.") || !strings.Contains(got, `"id":3`) {
+		t.Fatalf("leave = %s", got)
+	}
+	if g.what != "Google sign-in" || g.begins != 1 {
+		t.Fatalf("gate saw what %q, %d begins", g.what, g.begins)
+	}
+	_ = s.in.Close()
+	log, _ := s.finish(t)
+	if log != "tabs=1 closes=0" {
+		t.Fatalf("Playwright saw %s: the tab left for the person was closed", log)
+	}
+}
+
+// A gate that cannot keep a window (an older daemon, a Mac) refuses the call
+// in words, and the tabs close as before.
+func TestLeaveWithoutAHandoffGateSaysSo(t *testing.T) {
+	s := superviseFakeGated(t, &fakeGate{})
+	s.call(t, 1, "browser_navigate")
+	if got := s.callWith(t, 2, leaveToolName, map[string]any{"what": "Google sign-in"}); !strings.Contains(got, `"isError":true`) || !strings.Contains(got, "keep your Session open") {
+		t.Fatalf("leave = %s", got)
+	}
+	_ = s.in.Close()
+	if log, _ := s.finish(t); log != "tabs=0 closes=1" {
+		t.Fatalf("Playwright saw %s", log)
+	}
 }

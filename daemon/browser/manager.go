@@ -43,6 +43,7 @@ type Manager struct {
 	screens     Screens
 	keys        map[string]string // the extension's id for a window -> the Worker it is for
 	closeWindow func(key string)
+	keepWindow  func(key string, on bool)
 	switchHook  func()
 	closed      atomic.Bool
 	done        chan struct{}
@@ -202,6 +203,27 @@ func (m *Manager) SetWindowCloser(f func(key string)) {
 	m.mu.Unlock()
 }
 
+// SetWindowKeeper tells the manager how to keep a window open in the browser
+// after its agent's browser tools let go of it (on), or not (off), by the
+// extension's id for it.
+func (m *Manager) SetWindowKeeper(f func(key string, on bool)) {
+	m.mu.Lock()
+	m.keepWindow = f
+	m.mu.Unlock()
+}
+
+// Keep keeps the Worker's window open after its agent's tools let go of it: a
+// page left for the person, or one they hold (see vdisplay's HandOff).
+func (m *Manager) Keep(worker string, on bool) {
+	key := m.WindowKey(worker)
+	m.mu.Lock()
+	keep := m.keepWindow
+	m.mu.Unlock()
+	if key != "" && keep != nil {
+		keep(key, on)
+	}
+}
+
 // EnsureHost starts the agent browser (the agent screen, Chrome and the
 // extension) when it is not running, and waits for it. Agents that ask while
 // it is starting wait for the same start.
@@ -335,7 +357,15 @@ func (m *Manager) SetWorkerLive(f func(worker string) bool) {
 	m.mu.Unlock()
 }
 
-// sweep closes the windows of Workers that have ended.
+// handedOff says whether an ended Worker's window was handed to the person
+// (vdisplay's HandOff): it stays.
+func (m *Manager) handedOff(worker string) bool {
+	h, ok := m.screens.(interface{ HandOff(worker string) bool })
+	return ok && h.HandOff(worker)
+}
+
+// sweep closes the windows of Workers that have ended, but for a window left
+// for the person, which the screen hands to them.
 func (m *Manager) sweep(every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -356,7 +386,7 @@ func (m *Manager) sweep(every time.Duration) {
 			if strings.HasPrefix(w, "window:") {
 				continue // no Worker to ask about
 			}
-			if live != nil && !live(w) {
+			if live != nil && !live(w) && !m.handedOff(w) {
 				m.Forget(w)
 			}
 		}

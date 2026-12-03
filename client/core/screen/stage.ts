@@ -19,6 +19,8 @@ export interface StageAgent {
   acting: boolean;
   /** A browser window is on it: taking it over lays the page out for the phone. */
   browser: boolean;
+  /** A page its agent left for the person and then ended: named by the page, no agent to stop; Close ends it. */
+  handoff: boolean;
 }
 
 /** An agent's name as the stage shows it: the Worker's, never the daemon's Session id. */
@@ -30,13 +32,18 @@ export function stageName(display: Pick<AgentDisplay, "id" | "name">, workerName
 export function stageAgents(displays: readonly AgentDisplay[], names: (id: string) => string | undefined): StageAgent[] {
   return displays.map((display) => ({
     id: display.id,
-    name: stageName(display, names(display.id)),
-    stopped: !!display.stopped,
+    // A page left for the person is its page's, not the Worker's that ended.
+    name: display.handoff ? display.name?.trim() || LEFT_PAGE : stageName(display, names(display.id)),
+    stopped: !display.handoff && !!display.stopped,
     held: display.control === "person",
-    acting: display.idle_s === 0,
+    acting: !display.handoff && display.idle_s === 0,
     browser: (display.browser ?? 0) > 0,
+    handoff: !!display.handoff,
   }));
 }
+
+/** A page left for the person whose page the computer could not name. */
+export const LEFT_PAGE = "A page left for you";
 
 /**
  * Which agent the stage shows: the one asked for (a Work card's Screen, the float's Open) while it has a

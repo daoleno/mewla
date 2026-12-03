@@ -2,7 +2,7 @@ import { cleanup, computed, effect, platform, Scroll, signal, Text, untracked, V
 import { Button, Menu, MenuItem } from "nsh/base";
 import { displayIssue, inputIssue, type DisplayIssue } from "../../../core/screen/displayIssue";
 import { displayRoute } from "../../../core/screen/displayRoute";
-import { haltDisplay, listDisplays, resumeDisplay, type AgentDisplay } from "../../../core/screen/screen";
+import { closeLeftPage, haltDisplay, listDisplays, resumeDisplay, type AgentDisplay } from "../../../core/screen/screen";
 import { hostLabel, pickStageAgent, stageAgents, type StageAgent } from "../../../core/screen/stage";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { workers } from "../../session";
@@ -66,6 +66,8 @@ export interface Stage {
   giveBack: () => void;
   stop: () => void;
   resume: () => void;
+  /** Closes a page left for the person (Give back does too): they are done with it. */
+  close: () => void;
   check: () => void;
 }
 
@@ -251,6 +253,11 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
       const server = untracked(opts.server);
       if (id && server) void run(() => resumeDisplay(server, id));
     },
+    close: () => {
+      const id = untracked(currentId);
+      const server = untracked(opts.server);
+      if (id && server) void run(() => closeLeftPage(server, id));
+    },
     check: () => {
       if (untracked(checking)) return;
       checking.set(true);
@@ -349,7 +356,9 @@ export function StageBarEnd(props: { stage: Stage; platform?: string; menuItems?
         <If when={stage.current()}>{(agent) => <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{agent().name}</Text></View>}</If>
         <If when={stage.live()}><MenuItem testID="stage-fit" onSelect={() => stage.session()?.fitView()} class={ITEM}><Text class="text-body">Fit</Text></MenuItem></If>
         <If when={stage.live() && canShowFullSize()}><MenuItem testID="display-full-size" onSelect={() => void stage.session()?.fullSize(`Display of ${untracked(stage.current)?.name ?? ""}`)} class={ITEM}><Text class="text-body">Full size</Text></MenuItem></If>
-        <If when={stage.current()}><If when={stage.current()?.stopped} else={<MenuItem testID="stage-stop-menu" disabled={stage.busy() || stage.heldElsewhere()} onSelect={stage.stop} class={ITEM}><Text class="text-body text-seal">Stop</Text></MenuItem>}><MenuItem disabled={stage.busy()} onSelect={stage.resume} class={ITEM}><Text class="text-body">Resume</Text></MenuItem></If></If>
+        {/* A page left for the person has no agent to stop: Close ends it. */}
+        <If when={stage.current()?.handoff}><MenuItem testID="stage-close-menu" disabled={stage.busy()} onSelect={stage.close} class={ITEM}><Text class="text-body">Close page</Text></MenuItem></If>
+        <If when={stage.current() && !stage.current()?.handoff}><If when={stage.current()?.stopped} else={<MenuItem testID="stage-stop-menu" disabled={stage.busy() || stage.heldElsewhere()} onSelect={stage.stop} class={ITEM}><Text class="text-body text-seal">Stop</Text></MenuItem>}><MenuItem disabled={stage.busy()} onSelect={stage.resume} class={ITEM}><Text class="text-body">Resume</Text></MenuItem></If></If>
         <If when={stage.session()?.phase() === "lost"}><MenuItem onSelect={() => stage.session()?.connect()} class={ITEM}><Text class="text-body">Reconnect</Text></MenuItem></If>
         <If when={props.ownScreen}>{(own) => <MenuItem testID="displays-own-screen" onSelect={() => own().open()} class={ITEM}><Text class="text-body">{`Screen of ${own().title}`}</Text></MenuItem>}</If>
         {props.menuItems ?? null}
@@ -428,13 +437,17 @@ function StagePicture(props: { stage: Stage; platform?: string; serverName: stri
       </View>
       <If when={!roomy() && !stage.typing() && stage.current()}><View testID="stage-bar" class="flex-row items-center justify-center gap-3 bg-black px-4 pt-3" style={{ paddingBottom: 12 + bottomBarInset() }}>
           <TakeOverButton holding={stage.holding()} disabled={!stage.live() || stage.heldElsewhere() || stage.busy()} onTakeOver={stage.takeOver} onGiveBack={stage.giveBack} />
-          <If when={stage.current()?.stopped} else={<Button testID="stage-stop" accessibilityLabel={`Stop ${stage.current()?.name ?? "the agent"}`} disabled={stage.busy() || stage.heldElsewhere()} onPress={stage.stop}
+          <If when={stage.current()?.handoff}><Button testID="stage-close" accessibilityLabel={`Close ${stage.current()?.name ?? "the page"}`} disabled={stage.busy()} onPress={stage.close}
+              class="size-12 items-center justify-center rounded-full bg-white/15 active:bg-white/25 disabled:opacity-40">
+              <Icon name="close" size={18} tone="onBlack" />
+            </Button></If>
+          <If when={!stage.current()?.handoff}><If when={stage.current()?.stopped} else={<Button testID="stage-stop" accessibilityLabel={`Stop ${stage.current()?.name ?? "the agent"}`} disabled={stage.busy() || stage.heldElsewhere()} onPress={stage.stop}
               class="size-12 items-center justify-center rounded-full bg-white/15 active:bg-white/25 disabled:opacity-40">
               <Icon name="stop" size={18} tone="seal" />
             </Button>}><Button testID="stage-resume" accessibilityLabel={`Resume ${stage.current()?.name ?? "the agent"}`} disabled={stage.busy()} onPress={stage.resume}
               class="size-12 items-center justify-center rounded-full bg-white/15 active:bg-white/25 disabled:opacity-40">
               <Icon name="play" size={18} tone="onBlack" />
-            </Button></If>
+            </Button></If></If>
         </View></If>
     </View>
   );
@@ -444,7 +457,7 @@ function StagePicture(props: { stage: Stage; platform?: string; serverName: stri
 function StageSwitcher(props: { stage: Stage; serverName: string; ownScreen?: { title: string; open: () => void } }) {
   const stage = props.stage;
   const state = (agent: StageAgent) =>
-    agent.stopped ? "Stopped" : agent.id === stage.current()?.id && stage.holding() ? "You have it" : agent.held ? "Held on another device" : agent.acting ? "Working" : "";
+    agent.stopped ? "Stopped" : agent.id === stage.current()?.id && stage.holding() ? "You have it" : agent.held ? "Held on another device" : agent.acting ? "Working" : agent.handoff ? "Left for you" : "";
   return (
     <Sheet testID="stage-switcher" open={stage.switcher()} onOpenChange={({ open }) => !open && stage.setSwitcher(false)} closeOnSwipe popupClass="max-h-[80%] rounded-t-(--radius-sheet) bg-sheet pb-8 pt-3 shadow-float" sidePadding={16} backdropClass="bg-scrim">
       <View class="gap-1 px-1">
