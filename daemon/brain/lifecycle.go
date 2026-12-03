@@ -3,6 +3,7 @@ package brain
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -1211,8 +1212,51 @@ func validCompletionPolicy(policy CompletionPolicy) bool {
 
 // loadPresentationLocked returns a private copy of the committed presentation
 // image for the caller to mutate and hand to persistPresentationLocked.
+//
+// The copy is of the row slices only: its rows share what they point to
+// (times, reviews, facts) with the committed image, so a write replaces a
+// row's pointer or slice to change it and never writes through one. Copying
+// every row's pointees on every write was most of a write's garbage on a
+// long-lived Brain; the commit's diff then finds the untouched rows by their
+// bytes. The Store's tests check every write keeps to this (presentationAliasCheck).
 func (s *Store) loadPresentationLocked() (presentationDatabase, error) {
-	return clonePresentationDatabase(s.presentation), nil
+	s.checkPresentationAliasLocked()
+	if presentationAliasCheck {
+		s.aliasSnapshot, s.aliasSnapshotSet = clonePresentationDatabase(s.presentation), true
+	}
+	return shallowClonePresentation(s.presentation), nil
+}
+
+// shallowClonePresentation copies the row slices of database; the rows share
+// their pointees with it.
+func shallowClonePresentation(database presentationDatabase) presentationDatabase {
+	clone := database
+	clone.currentTurns, clone.syncIndex = nil, nil
+	if database.HostForegroundTurn != nil {
+		foreground := *database.HostForegroundTurn
+		clone.HostForegroundTurn = &foreground
+	}
+	clone.BrainInputAdmissions = append([]BrainInputAdmission(nil), database.BrainInputAdmissions...)
+	clone.BrainWork = append([]Work(nil), database.BrainWork...)
+	clone.BrainWorkEvents = append([]WorkEvent(nil), database.BrainWorkEvents...)
+	clone.BrainTurns = append([]TurnRecord(nil), database.BrainTurns...)
+	return clone
+}
+
+// presentationAliasCheck makes every load and persist prove that no write
+// changed the committed image through a pointer or slice its copy shares with
+// it. Tests set it; it costs a deep copy per write.
+var presentationAliasCheck bool
+
+func (s *Store) checkPresentationAliasLocked() {
+	if !presentationAliasCheck || !s.aliasSnapshotSet {
+		return
+	}
+	// Both sides are deep copies, so they agree on nil against empty.
+	now := clonePresentationDatabase(s.presentation)
+	if !reflect.DeepEqual(s.aliasSnapshot, now) {
+		panic("brain: a write changed the committed presentation image in place, through a pointer or slice its copy shares: " + firstPresentationDifference(s.aliasSnapshot, now))
+	}
 }
 
 // readPresentationLocked is the committed presentation image itself, for a
@@ -1321,6 +1365,7 @@ func (s *Store) persistPresentationLocked(database presentationDatabase) error {
 	if database.BrainTurns == nil {
 		database.BrainTurns = []TurnRecord{}
 	}
+	s.checkPresentationAliasLocked()
 	sortPresentation(&database)
 	if err := validatePresentationDatabase(database); err != nil {
 		return err
@@ -1337,6 +1382,7 @@ func (s *Store) persistPresentationLocked(database presentationDatabase) error {
 			// stale. Fail the command and resume from what is durable.
 			if image, generation, readErr := readPresentationImage(s.db); readErr == nil {
 				s.presentation, s.presentationGen = image, generation
+				s.aliasSnapshotSet = false
 				s.presentationSeq++
 				s.turnCache = turnReadCache{}
 				s.rev.Add(1)
@@ -1345,6 +1391,7 @@ func (s *Store) persistPresentationLocked(database presentationDatabase) error {
 		return err
 	}
 	s.presentation = committed
+	s.aliasSnapshotSet = false
 	s.presentationSeq++
 	s.presentationGen++
 	s.turnCache = turnReadCache{}
@@ -3978,4 +4025,31 @@ func (s *Store) broadcastWorkChange(workID string) {
 		default:
 		}
 	}
+}
+
+func firstPresentationDifference(before, after presentationDatabase) string {
+	for index := range min(len(before.BrainWork), len(after.BrainWork)) {
+		if !reflect.DeepEqual(before.BrainWork[index], after.BrainWork[index]) {
+			return fmt.Sprintf("Work %s: %+v -> %+v", before.BrainWork[index].ID, before.BrainWork[index], after.BrainWork[index])
+		}
+	}
+	for index := range min(len(before.BrainWorkEvents), len(after.BrainWorkEvents)) {
+		if !reflect.DeepEqual(before.BrainWorkEvents[index], after.BrainWorkEvents[index]) {
+			return fmt.Sprintf("event %s: %+v -> %+v", before.BrainWorkEvents[index].ID, before.BrainWorkEvents[index], after.BrainWorkEvents[index])
+		}
+	}
+	for index := range min(len(before.BrainTurns), len(after.BrainTurns)) {
+		if !reflect.DeepEqual(before.BrainTurns[index], after.BrainTurns[index]) {
+			return fmt.Sprintf("turn %s: %+v -> %+v", before.BrainTurns[index].TurnID, before.BrainTurns[index], after.BrainTurns[index])
+		}
+	}
+	for index := range min(len(before.BrainInputAdmissions), len(after.BrainInputAdmissions)) {
+		if !reflect.DeepEqual(before.BrainInputAdmissions[index], after.BrainInputAdmissions[index]) {
+			return fmt.Sprintf("admission %s", before.BrainInputAdmissions[index].RequestID)
+		}
+	}
+	if !reflect.DeepEqual(before.HostForegroundTurn, after.HostForegroundTurn) {
+		return fmt.Sprintf("host foreground turn: %+v -> %+v", before.HostForegroundTurn, after.HostForegroundTurn)
+	}
+	return "lengths or meta"
 }

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"unsafe"
 
 	"github.com/daoleno/mewla/daemon/sqlitedb"
 )
@@ -256,7 +257,7 @@ func sortPresentation(database *presentationDatabase) {
 // decode of what was stored, so the resident image never differs from the
 // durable one in representation (nil against empty, omitted fields).
 func commitPresentation(db *sql.DB, generation int64, prev, next presentationDatabase) (presentationDatabase, error) {
-	committed := clonePresentationDatabase(next)
+	committed := shallowClonePresentation(next)
 	err := sqlitedb.Tx(db, func(tx *sql.Tx) error {
 		res, err := tx.Exec(
 			`UPDATE pres_meta SET value = ? WHERE key = ? AND value = ?`,
@@ -386,7 +387,7 @@ func diffTable[T any](
 		k := key(row)
 		if before, ok := old[k]; ok {
 			delete(old, k)
-			if reflect.DeepEqual(*before, row) {
+			if sameBytes(before, &next[index]) || reflect.DeepEqual(*before, row) {
 				continue
 			}
 		}
@@ -409,4 +410,13 @@ func diffTable[T any](
 		}
 	}
 	return nil
+}
+
+// sameBytes: the two rows are the same bytes, pointers and slice headers
+// included. A write's copy shares its rows' pointees with the committed image
+// and never writes through them (loadPresentationLocked), so a row with the
+// same bytes is an untouched row; any other row is compared by value.
+func sameBytes[T any](a, b *T) bool {
+	size := unsafe.Sizeof(*a)
+	return unsafe.String((*byte)(unsafe.Pointer(a)), size) == unsafe.String((*byte)(unsafe.Pointer(b)), size)
 }

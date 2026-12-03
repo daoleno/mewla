@@ -54,7 +54,11 @@ type Store struct {
 	// presentationSeq counts the images the Store has held, so what is derived
 	// from an image can be told from what is derived from the next one.
 	presentationSeq uint64
-	lifecycleMemo   workResultLifecycleMemo
+	// aliasSnapshot is a deep copy of the committed image taken at the last
+	// load, for presentationAliasCheck.
+	aliasSnapshot    presentationDatabase
+	aliasSnapshotSet bool
+	lifecycleMemo    workResultLifecycleMemo
 	// unprojectedMemo is the last unprojected-admission pass, valid while
 	// rev has not moved: the reconcile tick asks every few seconds and the
 	// answer only changes when the timeline or presentation image does.

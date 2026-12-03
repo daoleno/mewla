@@ -2,6 +2,7 @@ package brain
 
 import (
 	"encoding/json"
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,10 @@ func TestMain(m *testing.M) {
 	os.Setenv("USERPROFILE", home)
 	os.Unsetenv("CLAUDE_CONFIG_DIR")
 	hostLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	// Every test write proves it changed nothing the committed image shares;
+	// benchmarks time the write without that deep copy.
+	flag.Parse()
+	presentationAliasCheck = flag.Lookup("test.bench").Value.String() == ""
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

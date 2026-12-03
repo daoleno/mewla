@@ -127,7 +127,9 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 		index = len(database.BrainWork) - 1
 		database.noteWorkAppended()
 	}
-	item := database.BrainWork[index]
+	// Its own copy of what the row points to: the projection below writes
+	// through Review and its Lease, which the committed image shares.
+	item := cloneWork(database.BrainWork[index])
 	item.CompletionPolicy, item.DoneCriteriaRef = CompletionPolicy(st.Policy), st.DoneCriteriaRef
 
 	// Until the engine has admitted at least one turn for this aggregate, it
