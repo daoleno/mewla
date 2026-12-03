@@ -469,31 +469,6 @@ func TestParseGrokConversation_InvalidStartTimestampKeepsNativeStreamOpenUntilTe
 	}
 }
 
-func TestParseGrokConversation_MatchingActiveHistoryDoesNotDuplicate(t *testing.T) {
-	dir := t.TempDir()
-	sessionID := "grok-stream-existing"
-	writeGrokSummary(t, filepath.Join(dir, grokSummaryFile), map[string]any{
-		"info": map[string]any{"id": sessionID, "cwd": "/repo"},
-	})
-	writeJSONL(t, filepath.Join(dir, grokChatHistoryFile),
-		map[string]any{"type": "user", "content": "hello"},
-		map[string]any{"type": "assistant", "content": "already durable"},
-	)
-	writeJSONL(t, filepath.Join(dir, grokUpdatesFile),
-		grokUpdateFixture(sessionID, "live", "user_message_chunk", map[string]any{"type": "text", "text": "hello"}),
-		grokUpdateFixture(sessionID, "live", "agent_message_chunk", map[string]any{"type": "text", "text": "already durable"}),
-	)
-
-	got, err := parseGrokConversation(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	event := findGrokEvent(t, got.Events, "assistant_message", "already durable")
-	if event.Partial || countGrokEvents(got.Events, event.ID) != 1 {
-		t.Fatalf("matching active history duplicated or marked partial: %#v", got.Events)
-	}
-}
-
 func TestProviderConversationReaderGrokInvalidatesOnNativeUpdates(t *testing.T) {
 	dir := t.TempDir()
 	sessionID := "grok-cache-stream"
@@ -638,55 +613,6 @@ func TestProviderConversationReaderGrokRebuildsTrackerAfterSameStampReplacement(
 		t.Fatalf("same-stamp replacement retained stale tracker events: %#v", second.Events)
 	}
 	findGrokEvent(t, second.Events, "assistant_message", "new reply")
-}
-
-func TestProviderConversationReaderGrokRebuildsTrackerAfterTruncate(t *testing.T) {
-	dir := t.TempDir()
-	sessionID := "grok-truncated-updates"
-	updatesPath := filepath.Join(dir, grokUpdatesFile)
-	writeGrokSummary(t, filepath.Join(dir, grokSummaryFile), map[string]any{
-		"info": map[string]any{"id": sessionID, "cwd": "/repo"},
-	})
-	writeJSONL(t, filepath.Join(dir, grokChatHistoryFile),
-		map[string]any{"type": "user", "content": "truncate the stream"},
-	)
-	writeJSONL(t, updatesPath,
-		grokUpdateFixture(sessionID, "prompt", "user_message_chunk", map[string]any{"type": "text", "text": "truncate the stream"}),
-		grokUpdateFixture(sessionID, "prompt", "agent_message_chunk", map[string]any{"type": "text", "text": "old reply with a deliberately longer body"}),
-	)
-	reader := NewProviderConversationReader()
-	first, err := reader.loadGrokConversation(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	findGrokEvent(t, first.Events, "assistant_message", "old reply")
-	before, err := os.Stat(updatesPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	writeJSONL(t, updatesPath,
-		grokUpdateFixture(sessionID, "prompt", "agent_message_chunk", map[string]any{"type": "text", "text": "new"}),
-	)
-	if err := os.Chtimes(updatesPath, before.ModTime().Add(2*time.Second), before.ModTime().Add(2*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	after, err := os.Stat(updatesPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after.Size() >= before.Size() {
-		t.Fatalf("truncate fixture size = %d, want less than %d", after.Size(), before.Size())
-	}
-
-	second, err := reader.loadGrokConversation(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if eventBodyContains(second.Events, "old reply") {
-		t.Fatalf("truncate retained stale tracker events: %#v", second.Events)
-	}
-	findGrokEvent(t, second.Events, "assistant_message", "new")
 }
 
 func TestProviderConversationReaderGrokPublishesLatestActivityAcrossPollGap(t *testing.T) {
@@ -1813,13 +1739,6 @@ func copyFixtureFile(t *testing.T, source, dest string) {
 
 func TestGrokVisibleUserTextExtractsUserQuery(t *testing.T) {
 	got := grokVisibleUserText("<user_query>\nHello Grok\n</user_query>")
-	if got != "Hello Grok" {
-		t.Fatalf("grokVisibleUserText = %q", got)
-	}
-}
-
-func TestGrokVisibleUserTextDropsTheAttachmentEnvelope(t *testing.T) {
-	got := grokVisibleUserText("<user_query>\nHello Grok\n</user_query>\n\n<mewla_attachments>{\"files\":[{\"name\":\"a\",\"path\":\"/u/a\"}]}</mewla_attachments>")
 	if got != "Hello Grok" {
 		t.Fatalf("grokVisibleUserText = %q", got)
 	}

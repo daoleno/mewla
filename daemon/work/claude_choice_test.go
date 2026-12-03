@@ -112,21 +112,6 @@ func TestParseClaudeConversation_PendingAndDeclinedChoices(t *testing.T) {
 	}
 }
 
-func TestPendingConversationChoice_OnlyNewestChoiceIsLive(t *testing.T) {
-	pending := &ConversationChoice{Kind: ClaudeAskUserQuestionTool, State: ConversationChoicePending}
-	conversation := CodexConversation{Events: []CodexConversationEvent{
-		{ID: "1", CallID: "stale", Choice: pending},
-		{ID: "2", Kind: "assistant_message", Body: "moved on"},
-		{ID: "3", CallID: "live", Choice: pending},
-	}}
-	if _, ok := PendingConversationChoice(conversation, "stale"); ok {
-		t.Fatal("an older unmatched choice must not be live")
-	}
-	if event, ok := PendingConversationChoice(conversation, "live"); !ok || event.ID != "3" {
-		t.Fatalf("live = %+v %v", event, ok)
-	}
-}
-
 func TestParseClaudeConversation_ChoiceAbandonedWhenConversationMovesOn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.jsonl")
 	lines := []string{

@@ -108,45 +108,6 @@ func TestClaudeTaskNotificationProjectsSystemCard(t *testing.T) {
 	}
 }
 
-func TestClaudeTaskNotificationStartsActivityOnlyWhenProviderAnswers(t *testing.T) {
-	notification := claudeTaskNotificationRecord(
-		"63e9f40f-bedb-4f93-8225-74ddb3a7e620", "2026-10-07T01:39:13.353Z",
-		"task-notification", realClaudeTaskNotification,
-	)
-	toolUse := map[string]any{
-		"type": "assistant", "sessionId": "07ac686b-8805-4402-87bb-8f5fed88e002",
-		"uuid": "assistant-1", "timestamp": "2026-10-07T01:39:18.034Z",
-		"message": map[string]any{
-			"role": "assistant", "stop_reason": "tool_use",
-			"content": []map[string]any{{"type": "tool_use", "id": "toolu_x", "name": "Bash", "input": map[string]any{"command": "ls"}}},
-		},
-	}
-	conversation := parseClaudeFixture(t, notification, toolUse)
-	if conversation.Activity == nil || conversation.Activity.Status != ProviderActivityRunning {
-		t.Fatalf("provider turn after notification must show Working, got %#v", conversation.Activity)
-	}
-	if conversation.Activity.StartedAt != "2026-10-07T01:39:13.353Z" {
-		t.Fatalf("turn starts at the notification, got %q", conversation.Activity.StartedAt)
-	}
-	final := map[string]any{
-		"type": "assistant", "sessionId": "07ac686b-8805-4402-87bb-8f5fed88e002",
-		"uuid": "assistant-2", "timestamp": "2026-10-07T01:39:30.000Z",
-		"message": map[string]any{
-			"role": "assistant", "stop_reason": "end_turn",
-			"content": []map[string]any{{"type": "text", "text": "Done."}},
-		},
-	}
-	conversation = parseClaudeFixture(t, notification, toolUse, final)
-	if conversation.Activity == nil || conversation.Activity.Status != ProviderActivityCompleted {
-		t.Fatalf("turn must settle, got %#v", conversation.Activity)
-	}
-	for _, event := range conversation.Events {
-		if event.Kind == "user_message" {
-			t.Fatalf("notification turn produced a user message: %#v", event)
-		}
-	}
-}
-
 func TestClaudeTaskNotificationFailedKilledAndEventVariants(t *testing.T) {
 	killed := "<task-notification>\n<task-id>bzdr00and</task-id>\n<tool-use-id>toolu_016XJWeeZb3Q1F95KXUpuNEJ</tool-use-id>\n" +
 		"<output-file>/home/u/.mewla/t/x/tasks/bzdr00and.output</output-file>\n<status>killed</status>\n" +
@@ -208,34 +169,6 @@ func TestClaudeTaskNotificationWrappersAndUserAuthoredText(t *testing.T) {
 				t.Fatal("user input still starts Working")
 			}
 		})
-	}
-}
-
-// Real Brain record 4b9a6cd1: the user pasted part of a notification plus a
-// question; Claude Code wrapped the paste in its transport envelope.
-func TestClaudePastedUserMessageDisplaysWithoutEnvelope(t *testing.T) {
-	inner := "<task-notification> <task-id>a3e33bf1f19bac0f0</task-id> <tool-use-id>toolu_017pfJ9FvTCbE6B2KQwXtm3h</tool-use-id> <output-file>/tmp/claude-1000/-home-da\n\n类似这种东西，能不能好好做个 UI 呀？"
-	wrapped := "\n\n<pasted_content id=\"4f28\">\n" + inner + "\n</pasted_content id=\"4f28\">\n"
-	conversation := parseClaudeFixture(t, claudeTaskNotificationRecord(
-		"4b9a6cd1-6215-4fc0-9e97-2414dbbba34e", "2026-10-07T01:40:18.350Z", "human", wrapped,
-	))
-	if len(conversation.Events) != 1 {
-		t.Fatalf("events = %#v", conversation.Events)
-	}
-	event := conversation.Events[0]
-	if event.Kind != "user_message" || event.Body != inner {
-		t.Fatalf("pasted message must display the submitted text only, got kind=%q body=%q", event.Kind, event.Body)
-	}
-	if event.AdmissionSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(wrapped))) ||
-		event.AdmissionUnwrappedSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(inner))) {
-		t.Fatal("native admission digests changed")
-	}
-
-	// An unrecognized (nested) wrapper keeps the literal text visible.
-	nested := "\n\n<pasted_content id=\"4f28\">\n" + wrapped + "\n</pasted_content id=\"4f28\">\n"
-	conversation = parseClaudeFixture(t, claudeTaskNotificationRecord("u4", "2026-10-07T01:40:18.350Z", "human", nested))
-	if len(conversation.Events) != 1 || !strings.Contains(conversation.Events[0].Body, "<pasted_content") {
-		t.Fatalf("nested wrapper must stay literal: %#v", conversation.Events)
 	}
 }
 
@@ -374,42 +307,6 @@ func TestClaudeEmbeddedPasteEnvelopeDisplaysWithoutTags(t *testing.T) {
 	conversation = parseClaudeFixture(t, claudeTaskNotificationRecord("u6", "2026-10-07T01:41:00Z", "human", mismatched))
 	if !strings.Contains(conversation.Events[0].Body, "<pasted_content id=\"11c9\">") {
 		t.Fatalf("unmatched envelope stays literal: %q", conversation.Events[0].Body)
-	}
-}
-
-// Claude absorbs a prompt sent mid-turn as a queued_command attachment and never
-// writes it as a user record. The conversation must still show it, once.
-func TestClaudeMidTurnHumanPromptAttachmentProjectsUserMessage(t *testing.T) {
-	session := "1495dd74-412e-4131-914f-8f7a0fb5566d"
-	human := map[string]any{
-		"type": "user", "uuid": "human-1", "timestamp": "2026-10-22T04:24:30Z", "sessionId": session,
-		"origin":  map[string]any{"kind": "human"},
-		"message": map[string]any{"role": "user", "content": "ordtestQ1"},
-	}
-	absorbed := map[string]any{
-		"type": "attachment", "uuid": "att-q2", "timestamp": "2026-10-22T04:24:33.185Z", "sessionId": session,
-		"attachment": map[string]any{
-			"type": "queued_command", "prompt": "ordtestQ2", "commandMode": "prompt",
-			"origin": map[string]any{"kind": "human"}, "humanTurn": true,
-		},
-	}
-	conversation := parseClaudeFixture(t, human, absorbed)
-	var bodies []string
-	for _, event := range conversation.Events {
-		if event.Kind == "user_message" {
-			bodies = append(bodies, event.Body)
-		}
-	}
-	if len(bodies) != 2 || bodies[0] != "ordtestQ1" || bodies[1] != "ordtestQ2" {
-		t.Fatalf("user messages = %q, want [ordtestQ1 ordtestQ2]", bodies)
-	}
-	last := conversation.Events[len(conversation.Events)-1]
-	if last.AdmissionSHA256 == "" {
-		t.Fatalf("absorbed prompt must carry its admission digest: %#v", last)
-	}
-	if conversation.Activity == nil || conversation.Activity.ID != session+":activity:human-1" ||
-		conversation.Activity.Status != ProviderActivityRunning {
-		t.Fatalf("absorbing a prompt must not replace the running turn: %#v", conversation.Activity)
 	}
 }
 

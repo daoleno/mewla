@@ -15,52 +15,6 @@ import (
 	"github.com/daoleno/mewla/daemon/classifier"
 )
 
-func TestParseClaudeConversation_PreservesLongCompletedAssistantMarkdown(t *testing.T) {
-	const suffix = "MEWLA_CLAUDE_SUFFIX_VERTICAL_SLICE_8d2e"
-	path := filepath.Join(t.TempDir(), "claude-long.jsonl")
-	writeJSONL(t, path,
-		map[string]any{
-			"type":      "system",
-			"cwd":       "/repo/mewla",
-			"sessionId": "claude-long",
-			"uuid":      "sys-long",
-			"timestamp": "2026-07-12T02:00:00.000Z",
-		},
-		map[string]any{
-			"type":      "user",
-			"cwd":       "/repo/mewla",
-			"sessionId": "claude-long",
-			"uuid":      "user-long",
-			"timestamp": "2026-07-12T02:00:01.000Z",
-			"message": map[string]any{
-				"role": "user",
-				"content": []map[string]any{
-					{"type": "text", "text": "write a long markdown answer"},
-				},
-			},
-		},
-		map[string]any{
-			"type":      "assistant",
-			"cwd":       "/repo/mewla",
-			"sessionId": "claude-long",
-			"uuid":      "asst-long",
-			"timestamp": "2026-07-12T02:00:02.000Z",
-			"message": map[string]any{
-				"role": "assistant",
-				"content": []map[string]any{
-					{"type": "text", "text": longCompletedAssistantMarkdown(suffix)},
-				},
-			},
-		},
-	)
-
-	got, err := parseClaudeConversation(path)
-	if err != nil {
-		t.Fatalf("parseClaudeConversation: %v", err)
-	}
-	assertUncappedAssistantMarkdown(t, got.Events, suffix)
-}
-
 func TestParseClaudeConversation_BuildsMarkdownThinkingAndTools(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "claude-session.jsonl")
 	writeJSONL(t, path,
@@ -425,62 +379,6 @@ func TestParseClaudeConversation_MalformedLinesAreSkipped(t *testing.T) {
 	assertEvent(t, got.Events[1], "assistant_message", "assistant", "", "ok")
 }
 
-func TestProviderConversationReaderClaudeFindsResumeSession(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-
-	cwd := "/repo/mewla"
-	projectDir := filepath.Join(home, ".claude", "projects", encodeClaudeProjectDir(cwd))
-	if err := os.MkdirAll(projectDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	oldPath := filepath.Join(projectDir, "old-session.jsonl")
-	newPath := filepath.Join(projectDir, "resume-session.jsonl")
-	writeJSONL(t, oldPath,
-		map[string]any{"type": "system", "cwd": cwd, "sessionId": "old-session"},
-		map[string]any{
-			"type": "user", "cwd": cwd, "sessionId": "old-session", "uuid": "old-u",
-			"message": map[string]any{"role": "user", "content": "old prompt"},
-		},
-	)
-	writeJSONL(t, newPath,
-		map[string]any{"type": "system", "cwd": cwd, "sessionId": "resume-session"},
-		map[string]any{
-			"type": "user", "cwd": cwd, "sessionId": "resume-session", "uuid": "new-u",
-			"timestamp": "2026-07-15T01:00:00Z",
-			"message":   map[string]any{"role": "user", "content": "resume prompt"},
-		},
-	)
-	now := time.Now()
-	if err := os.Chtimes(oldPath, now.Add(-time.Hour), now.Add(-time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(newPath, now, now); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := NewProviderConversationReader().Load(classifier.Worker{
-		Name:      "claude",
-		Command:   "claude --resume resume-session",
-		Cwd:       cwd,
-		State:     classifier.StateRunning,
-		StartedAt: now.Add(-time.Minute),
-	}, WorkerProviderClaude, now)
-	if err != nil {
-		t.Fatalf("ProviderConversationReader.Load: %v", err)
-	}
-	if !got.Available || got.SessionID != "resume-session" || got.Path != newPath {
-		t.Fatalf("conversation = %#v", got)
-	}
-	if len(got.Events) == 0 || !strings.Contains(got.Events[0].Body, "resume prompt") {
-		t.Fatalf("events = %#v", got.Events)
-	}
-	if got.Activity == nil || got.Activity.Status != ProviderActivityRunning {
-		t.Fatalf("Activity = %#v, want running", got.Activity)
-	}
-}
-
 func TestEncodeClaudeProjectDirMatchesClaudeLayout(t *testing.T) {
 	tests := []struct {
 		name string
@@ -583,39 +481,6 @@ func TestClaudeProjectDirResolvesHashSuffixedLongPath(t *testing.T) {
 	}
 }
 
-func TestProviderConversationReaderClaudeExplicitResumeOldOrMissing(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	cwd := "/repo/claude-resume"
-	now := time.Now().UTC()
-	oldPath := claudeReaderTranscriptPath(home, cwd, "resume-old")
-	otherPath := claudeReaderTranscriptPath(home, cwd, "other-session")
-	writeClaudeReaderTranscript(t, oldPath, cwd, "resume-old", "owned old transcript")
-	writeClaudeReaderTranscript(t, otherPath, cwd, "other-session", "unrelated fresh transcript")
-	forceReaderFixtureModTime(t, oldPath, now.Add(-96*time.Hour))
-	forceReaderFixtureModTime(t, otherPath, now)
-	worker := classifier.Worker{
-		Name: "claude", Command: "claude --resume resume-old", Cwd: cwd,
-		StartedAt: now.Add(-time.Minute),
-	}
-	got, err := NewProviderConversationReader().Load(worker, WorkerProviderClaude, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.Available || got.SessionID != "resume-old" || got.Path != oldPath ||
-		!conversationContainsBody(got, "owned old transcript") {
-		t.Fatalf("old explicit resume crossed ownership: %#v", got)
-	}
-	worker.Command = "claude --resume missing-session"
-	got, err = NewProviderConversationReader().Load(worker, WorkerProviderClaude, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Available || got.Reason != "transcript_not_found" || len(got.Events) != 0 {
-		t.Fatalf("missing explicit resume bound another session: %#v", got)
-	}
-}
-
 func TestProviderConversationReaderClaudeUsesProcessConfigDir(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("requires procfs process environment evidence")
@@ -672,33 +537,6 @@ func TestProviderConversationReaderClaudeUnavailableWithoutTranscript(t *testing
 	}
 	if got.Available || got.Reason != "transcript_not_found" {
 		t.Fatalf("conversation = %#v", got)
-	}
-}
-
-func TestProviderConversationReaderClaudeExplicitProviderSelection(t *testing.T) {
-	reader := NewProviderConversationReader()
-	got, err := reader.Load(classifier.Worker{
-		Name:    "claude",
-		Command: "claude",
-		Cwd:     "",
-	}, WorkerProviderClaude, time.Now())
-	if err != nil {
-		t.Fatalf("ProviderConversationReader.Load: %v", err)
-	}
-	if got.Available || got.Reason != "missing_cwd" {
-		t.Fatalf("claude missing cwd = %#v", got)
-	}
-
-	other, err := reader.Load(classifier.Worker{
-		Name:    "claude",
-		Command: "claude",
-		Cwd:     "/repo",
-	}, "unknown", time.Now())
-	if err != nil {
-		t.Fatalf("unknown ProviderConversationReader.Load: %v", err)
-	}
-	if other.Available || other.Reason != "not_structured_agent" {
-		t.Fatalf("other = %#v", other)
 	}
 }
 

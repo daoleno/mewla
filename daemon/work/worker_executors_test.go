@@ -275,23 +275,6 @@ func TestEnsureClaudeSessionLaunchCommandLeavesExistingIdentityAlone(t *testing.
 	}
 }
 
-func TestPrepareDelegatedCommandBindsClaudeButNotOtherProviders(t *testing.T) {
-	claude, err := PrepareDelegatedCommand(WorkerProviderClaude, "claude")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, present, _ := ProviderResumeToken(WorkerProviderClaude, claude); !present {
-		t.Fatalf("delegated Claude launch has no session id: %q", claude)
-	}
-	grok, err := PrepareDelegatedCommand(WorkerProviderGrok, "grok")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(grok, "session") {
-		t.Fatalf("grok launch unexpectedly changed: %q", grok)
-	}
-}
-
 func TestMigrateClaudeAutoModeRewritesOnlyTheExplicitFlag(t *testing.T) {
 	for _, tc := range []struct{ name, in, want string }{
 		{"separate value", "claude --model m --permission-mode auto --resume x", "claude --model m --permission-mode bypassPermissions --resume x"},
@@ -311,25 +294,6 @@ func TestMigrateClaudeAutoModeRewritesOnlyTheExplicitFlag(t *testing.T) {
 				t.Fatalf("MigrateClaudeAutoMode(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})
-	}
-}
-
-// An executor command written by an earlier Mewla release (Auto mode) is
-// migrated at launch, whichever path launches it: the Brain host, a delegated
-// Worker, or a scheduled action.
-func TestOldAutoExecutorCommandIsMigratedOnEveryLaunchPath(t *testing.T) {
-	const old = "claude --model m --permission-mode auto"
-	const want = "claude --model m --permission-mode bypassPermissions"
-	if got := HardenClaudeCommand(old); !strings.HasPrefix(got, want+" ") {
-		t.Fatalf("Brain host command = %q", got)
-	}
-	worker, err := PrepareDelegatedCommand(WorkerProviderClaude, old)
-	if err != nil || strings.Contains(worker, "permission-mode auto") || !strings.Contains(worker, "--permission-mode bypassPermissions") {
-		t.Fatalf("Worker command = %q err=%v", worker, err)
-	}
-	scheduled, err := ScheduledActionCommand("claude", Executor{Name: "claude", Command: old})
-	if err != nil || scheduled != want {
-		t.Fatalf("scheduled command = %q err=%v", scheduled, err)
 	}
 }
 

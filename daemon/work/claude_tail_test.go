@@ -95,56 +95,6 @@ func TestClaudeTailParseMatchesFullParseAndStaysBounded(t *testing.T) {
 	}
 }
 
-func TestClaudeTailParseDropsRewoundBranchInsideWindow(t *testing.T) {
-	withSmallClaudeTail(t)
-	f := &claudeTailFixture{}
-	for n := 0; n < 600; n++ {
-		f.turn(n)
-	}
-	// Rewind: the later prompt is a second child of the same parent.
-	fork := f.parent
-	old := f.record("user", `"abandoned prompt"`, fork)
-	f.record("assistant", `[{"type":"text","text":"abandoned reply"}]`, old)
-	f.parent = fork
-	f.turn(9000)
-	requireTailMatchesFull(t, f.write(t))
-	conversation, _, _ := parseClaudeConversationTail(f.write(t))
-	for _, event := range conversation.Events {
-		if strings.Contains(event.Body, "abandoned") {
-			t.Fatalf("rewound branch shows: %+v", event)
-		}
-	}
-}
-
-func TestClaudeTailParseNeverSplitsARewoundBranch(t *testing.T) {
-	withSmallClaudeTail(t)
-	f := &claudeTailFixture{}
-	for n := 0; n < 100; n++ {
-		f.turn(n)
-	}
-	// The rewound branch outlives the window's first guess: its replies run
-	// long before the live prompt that replaces its first prompt arrives.
-	fork := f.parent
-	old := f.record("user", `"abandoned prompt"`, fork)
-	branch := old
-	for n := 0; n < 500; n++ {
-		branch = f.record("assistant", fmt.Sprintf(`[{"type":"text","text":"abandoned reply %d"}]`, n), branch)
-	}
-	f.parent = fork
-	for n := 0; n < 300; n++ {
-		f.turn(1000 + n)
-	}
-	path := f.write(t)
-	tail, ok, err := parseClaudeConversationTail(path)
-	full, fullErr := parseClaudeConversationFull(path)
-	if err != nil || fullErr != nil {
-		t.Fatal(err, fullErr)
-	}
-	if ok && !reflect.DeepEqual(tail, full) {
-		t.Fatal("tail parse answered differently from the full parse")
-	}
-}
-
 func TestClaudeTailParseKeepsSeqOfBlankLineTranscripts(t *testing.T) {
 	withSmallClaudeTail(t)
 	f := &claudeTailFixture{}

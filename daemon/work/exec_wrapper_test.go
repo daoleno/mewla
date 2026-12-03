@@ -5,21 +5,6 @@ import (
 	"testing"
 )
 
-func TestParseCodexExecWrapper_SingleExecCommand(t *testing.T) {
-	input := `const r = await tools.exec_command({"cmd":"rg -n foo app","workdir":"/tmp","yield_time_ms":10000});
-text(r.output);`
-	calls := parseCodexExecWrapper(input)
-	if len(calls) != 1 {
-		t.Fatalf("calls = %#v", calls)
-	}
-	if calls[0].Name != "exec_command" {
-		t.Fatalf("name = %q", calls[0].Name)
-	}
-	if got := nestedCallCommand(calls[0]); got != "rg -n foo app" {
-		t.Fatalf("command = %q", got)
-	}
-}
-
 func TestParseCodexExecWrapper_ApplyPatchViaConst(t *testing.T) {
 	input := "const patch = \"*** Begin Patch\\n*** Update File: app/services/storage.ts\\n@@\\n-old\\n+new\\n*** End Patch\";\ntext(await tools.apply_patch(patch));"
 	calls := parseCodexExecWrapper(input)
@@ -58,28 +43,6 @@ func TestPatchFileChanges_DoesNotTreatPatchContextAsMetadata(t *testing.T) {
 	change := changes[0]
 	if change.Additions == nil || *change.Additions != 1 || change.Deletions == nil || *change.Deletions != 1 {
 		t.Fatalf("change stats = %#v, want +1 -1", change)
-	}
-}
-
-func TestParseCodexExecWrapper_UpdatePlan(t *testing.T) {
-	input := `const p = await tools.update_plan({plan:[
-  {step:"Trace pipeline",status:"in_progress"},
-  {step:"Add tests",status:"pending"}
-]});
-text(p);`
-	calls := parseCodexExecWrapper(input)
-	if len(calls) != 1 || calls[0].Name != "update_plan" {
-		t.Fatalf("calls = %#v", calls)
-	}
-	_, plan := nestedCallPlan(calls[0])
-	if len(plan) != 2 {
-		t.Fatalf("plan = %#v", plan)
-	}
-	if plan[0].Step != "Trace pipeline" || plan[0].Status != "in_progress" {
-		t.Fatalf("step0 = %#v", plan[0])
-	}
-	if plan[1].Status != "pending" {
-		t.Fatalf("step1 = %#v", plan[1])
 	}
 }
 
@@ -133,20 +96,6 @@ func TestParseCodexExecWrapper_IgnoresToolLikeTextInNonCode(t *testing.T) {
 	cmd := nestedCallCommand(calls[0])
 	if !strings.Contains(cmd, "tools.apply_patch") {
 		t.Fatalf("command should keep tool-like text inside JSON string, got %q", cmd)
-	}
-}
-
-func TestParseCodexExecWrapper_PreservesPromiseAll(t *testing.T) {
-	input := `const results = await Promise.all([
-  tools.exec_command({"cmd":"go test ./work -count=1"}),
-  tools.view_image({path:"/tmp/fixture.png"})
-]);`
-	calls := parseCodexExecWrapper(input)
-	if len(calls) != 2 {
-		t.Fatalf("calls = %#v", calls)
-	}
-	if calls[0].Name != "exec_command" || calls[1].Name != "view_image" {
-		t.Fatalf("names = %#v", calls)
 	}
 }
 

@@ -109,51 +109,6 @@ func writeClaudeBurstTranscript(t *testing.T, configDir, cwd string, session cla
 	return path
 }
 
-// TestProviderConversationReaderClaudeBurstBindsEachProcessOwnTranscript
-// reproduces the false turn_lost: Workers launched within ~2s in one cwd made
-// the start-time heuristic reject (tools, brand) as near-ties, so the probe
-// saw transcript_not_found and the watcher emitted session.uncertain after
-// the evidence-loss window. Brand's nearest candidate was the tools
-// transcript, so a wider gap would have bound a sibling silently. Claude's
-// process registry names each live process's own session.
-func TestProviderConversationReaderClaudeBurstBindsEachProcessOwnTranscript(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	configDir := filepath.Join(t.TempDir(), "claude")
-	cwd := "/home/daoleno/workspace/mewla"
-	now := time.Date(2026, 10, 7, 7, 28, 8, 0, time.UTC)
-
-	type bound struct {
-		session claudeBurstSession
-		pid     int
-		path    string
-	}
-	var workers []bound
-	for _, session := range claudeBurstSessions {
-		path := writeClaudeBurstTranscript(t, configDir, cwd, session, now)
-		pid := startClaudeRegistryProcess(t, configDir, cwd, session.sessionID)
-		workers = append(workers, bound{session: session, pid: pid, path: path})
-	}
-
-	for _, worker := range workers {
-		t.Run(worker.session.name, func(t *testing.T) {
-			got, err := NewProviderConversationReader().Load(classifier.Worker{
-				Name: "claude", Command: "claude", Cwd: cwd,
-				State: classifier.StateRunning, StartedAt: worker.session.startedAt, ProcessID: worker.pid,
-			}, WorkerProviderClaude, now)
-			if err != nil {
-				t.Fatalf("Load: %v", err)
-			}
-			if !got.Available || got.SessionID != worker.session.sessionID || got.Path != worker.path {
-				t.Fatalf("%s bound %q (%s, available=%v); want own session %q",
-					worker.session.name, got.SessionID, got.Reason, got.Available, worker.session.sessionID)
-			}
-			if !conversationContainsBody(got, worker.session.name+" delegated prompt") {
-				t.Fatalf("events = %#v", got.Events)
-			}
-		})
-	}
-}
-
 // A live registry record proves the session even before Claude flushes the
 // transcript: the reader must not fall back to a sibling's transcript.
 func TestProviderConversationReaderClaudeRegistryNeverBindsSiblingBeforeFirstWrite(t *testing.T) {

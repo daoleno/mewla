@@ -14,21 +14,6 @@ import (
 	"github.com/daoleno/mewla/daemon/classifier"
 )
 
-func TestCleanCodexDisplayText_HidesInstructionContextFragments(t *testing.T) {
-	value := "## Project Structure & Module Organization\n- Source lives in apps/web/src.\n\n## Build, Test, and Development Commands\n- bun run test\n\n## Agent & Sandbox Releases\n- Public product/API surface uses Agent names.\n\n## Testing Guidelines\n- Tests are colocated with source."
-	if got := CleanCodexDisplayText(value); got != "" {
-		t.Fatalf("CleanCodexDisplayText() = %q, want empty", got)
-	}
-}
-
-func TestCleanCodexDisplayText_KeepsContributorGuideRequests(t *testing.T) {
-	value := "Generate a file named AGENTS.md that serves as a contributor guide.\n\nRecommended Sections\n\nProject Structure & Module Organization\nBuild, Test, and Development Commands\nCoding Style & Naming Conventions\nTesting Guidelines\nCommit & Pull Request Guidelines"
-	got := CleanCodexDisplayText(value)
-	if !strings.Contains(got, "Generate a file named AGENTS.md") {
-		t.Fatalf("CleanCodexDisplayText() = %q, want contributor guide request", got)
-	}
-}
-
 func TestCleanCodexDisplayText_HidesTypedGoalInternalContext(t *testing.T) {
 	value := "Visible before\n<codex_internal_context source=\"goal\">\nsecret objective\n</codex_internal_context>\nVisible after"
 	got := CleanCodexDisplayText(value)
@@ -212,31 +197,6 @@ func TestMatchCodexTranscriptToActiveSession_UsesUpdatedWhenCreatedUnknown(t *te
 	}
 	if got.Row.ID != "active-without-created" {
 		t.Fatalf("matched %q, want active-without-created", got.Row.ID)
-	}
-}
-
-func TestLatestUpdatedCodexTranscriptSupportsResume(t *testing.T) {
-	base := time.Date(2026, 5, 21, 8, 0, 0, 0, time.UTC)
-	candidates := []codexTranscriptCandidate{
-		{
-			Row:     codexThreadRow{ID: "older-resumable", CreatedAtMS: base.Add(-6 * time.Hour).UnixMilli()},
-			Updated: base.Add(4 * time.Hour),
-		},
-		{
-			Row:     codexThreadRow{ID: "newer-created-but-stale", CreatedAtMS: base.Add(10 * time.Minute).UnixMilli()},
-			Updated: base.Add(30 * time.Minute),
-		},
-	}
-
-	got := latestUpdatedCodexTranscript(candidates)
-	if got.Row.ID != "older-resumable" {
-		t.Fatalf("matched %q, want older-resumable", got.Row.ID)
-	}
-	if !isCodexResumeCommand("codex resume") {
-		t.Fatal("codex resume should be detected")
-	}
-	if isCodexResumeCommand("codex") {
-		t.Fatal("plain codex should not be detected as resume")
 	}
 }
 

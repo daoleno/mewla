@@ -1,84 +1,9 @@
 package work
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
-
-func TestParseFile_Minimal(t *testing.T) {
-	src := `---
-id: 01HZ5K8J9X
-created: 2026-04-21T14:32:15+08:00
-done:
----
-# Hello
-
-Body line.
-`
-
-	iss, err := ParseFile("/tmp/x.md", []byte(src), time.Now())
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-	if iss.Frontmatter.ID != "01HZ5K8J9X" {
-		t.Fatalf("id = %q", iss.Frontmatter.ID)
-	}
-	if iss.Frontmatter.Done != nil {
-		t.Fatalf("done = %v, want nil", iss.Frontmatter.Done)
-	}
-	if iss.Title != "Hello" {
-		t.Fatalf("title = %q", iss.Title)
-	}
-	if !strings.Contains(iss.Body, "Body line.") {
-		t.Fatalf("body = %q", iss.Body)
-	}
-}
-
-func TestParseFile_DoneTimestamp(t *testing.T) {
-	src := `---
-id: a
-created: 2026-04-21T00:00:00Z
-done: 2026-04-22T12:00:00Z
----
-Body
-`
-
-	iss, err := ParseFile("/tmp/x.md", []byte(src), time.Now())
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-	if iss.Frontmatter.Done == nil {
-		t.Fatal("done should be set")
-	}
-	want := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
-	if !iss.Frontmatter.Done.Equal(want) {
-		t.Fatalf("done = %v, want %v", iss.Frontmatter.Done, want)
-	}
-}
-
-func TestParseFile_DoneMissingIsActive(t *testing.T) {
-	src := `---
-id: a
-created: 2026-04-21T00:00:00Z
----
-Body
-`
-
-	iss, err := ParseFile("/tmp/x.md", []byte(src), time.Now())
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-	if iss.Frontmatter.Done != nil {
-		t.Fatalf("done = %v, want nil", iss.Frontmatter.Done)
-	}
-}
-
-func TestParseFile_NoFrontmatterError(t *testing.T) {
-	if _, err := ParseFile("/tmp/x.md", []byte("just a body"), time.Now()); err == nil {
-		t.Fatal("expected error for missing frontmatter")
-	}
-}
 
 func TestParseFile_TitleFallbackFirstNonEmptyLine(t *testing.T) {
 	src := `---

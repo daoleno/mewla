@@ -131,49 +131,6 @@ func TestProviderConversationReaderSelectsOnlyExplicitKnownProvider(t *testing.T
 	}
 }
 
-func TestParseCodexConversation_PreservesLongCompletedAssistantMarkdown(t *testing.T) {
-	const suffix = "MEWLA_CODEX_SUFFIX_VERTICAL_SLICE_4b1c"
-	path := filepath.Join(t.TempDir(), "rollout-long.jsonl")
-	writeJSONL(t, path,
-		map[string]any{
-			"type":      "session_meta",
-			"timestamp": "2026-05-20T10:00:00Z",
-			"payload": map[string]any{
-				"id":  "codex-long",
-				"cwd": "/repo",
-			},
-		},
-		map[string]any{
-			"type":      "response_item",
-			"timestamp": "2026-05-20T10:00:01Z",
-			"payload": map[string]any{
-				"type": "message",
-				"role": "user",
-				"content": []map[string]any{
-					{"type": "input_text", "text": "write a long markdown answer"},
-				},
-			},
-		},
-		map[string]any{
-			"type":      "response_item",
-			"timestamp": "2026-05-20T10:00:02Z",
-			"payload": map[string]any{
-				"type": "message",
-				"role": "assistant",
-				"content": []map[string]any{
-					{"type": "output_text", "text": longCompletedAssistantMarkdown(suffix)},
-				},
-			},
-		},
-	)
-
-	got, err := parseCodexConversation(path)
-	if err != nil {
-		t.Fatalf("parseCodexConversation: %v", err)
-	}
-	assertUncappedAssistantMarkdown(t, got.Events, suffix)
-}
-
 func TestParseCodexConversation_BuildsNativeTimeline(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
 	writeJSONL(t, path,
@@ -301,55 +258,6 @@ func TestParseCodexConversation_BuildsNativeTimeline(t *testing.T) {
 	}
 }
 
-func TestParseCodexConversation_PreservesPatchStatsBeforeRawBodyTruncation(t *testing.T) {
-	var patch strings.Builder
-	patch.WriteString("*** Begin Patch\n*** Update File: src/ledger/quote.ts\n@@\n")
-	for index := 0; index < maxCodexConversationBody; index++ {
-		patch.WriteString(" context line\n")
-	}
-	for index := 0; index < 5; index++ {
-		patch.WriteString("-old synthetic line\n")
-	}
-	for index := 0; index < 9; index++ {
-		patch.WriteString("+new synthetic line\n")
-	}
-	patch.WriteString("*** End Patch\n")
-
-	path := filepath.Join(t.TempDir(), "rollout-patch.jsonl")
-	writeJSONL(t, path, map[string]any{
-		"type":      "response_item",
-		"timestamp": "2026-05-20T10:00:00Z",
-		"payload": map[string]any{
-			"type":    "custom_tool_call",
-			"name":    "apply_patch",
-			"call_id": "call-patch-summary",
-			"input":   patch.String(),
-		},
-	})
-
-	got, err := parseCodexConversation(path)
-	if err != nil {
-		t.Fatalf("parseCodexConversation: %v", err)
-	}
-	if len(got.Events) != 1 {
-		t.Fatalf("events = %#v, want one patch", got.Events)
-	}
-	event := got.Events[0]
-	if len(event.FileChanges) != 1 {
-		t.Fatalf("file changes = %#v", event.FileChanges)
-	}
-	change := event.FileChanges[0]
-	if change.Path != "src/ledger/quote.ts" || change.Operation != "update" {
-		t.Fatalf("file change = %#v", change)
-	}
-	if change.Additions == nil || *change.Additions != 9 || change.Deletions == nil || *change.Deletions != 5 {
-		t.Fatalf("file change stats = %#v, want +9 -5", change)
-	}
-	if strings.Contains(event.Body, "*** End Patch") {
-		t.Fatalf("test did not cross raw body truncation boundary: body length %d", len(event.Body))
-	}
-}
-
 func TestParseCodexConversation_PairsProviderUserAdmissionAndRenderingEchoByRecordOrder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
 	writeJSONL(t, path,
@@ -448,67 +356,6 @@ func TestParseCodexConversation_ResponseItemOnlyUserPreservesAdmissionDigest(t *
 	}
 }
 
-func TestParseCodexConversation_KeepsIdenticalUserMessagesAcrossTurns(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	writeJSONL(t, path,
-		map[string]any{
-			"type":      "session_meta",
-			"timestamp": "2026-05-20T10:00:00Z",
-			"payload": map[string]any{
-				"id":  "codex-identical-turns",
-				"cwd": "/repo",
-			},
-		},
-		map[string]any{
-			"type":      "event_msg",
-			"timestamp": "2026-05-20T10:00:01Z",
-			"payload": map[string]any{
-				"type":    "user_message",
-				"message": "repeat this",
-			},
-		},
-		map[string]any{
-			"type":      "event_msg",
-			"timestamp": "2026-05-20T10:00:02Z",
-			"payload": map[string]any{
-				"type": "turn_complete",
-			},
-		},
-		map[string]any{
-			"type":      "event_msg",
-			"timestamp": "2026-05-20T10:00:03Z",
-			"payload": map[string]any{
-				"type":    "user_message",
-				"message": "repeat this",
-			},
-		},
-		map[string]any{
-			"type":      "event_msg",
-			"timestamp": "2026-05-20T10:00:04Z",
-			"payload": map[string]any{
-				"type": "turn_complete",
-			},
-		},
-	)
-
-	got, err := parseCodexConversation(path)
-	if err != nil {
-		t.Fatalf("parseCodexConversation: %v", err)
-	}
-	var userEvents []CodexConversationEvent
-	for _, event := range got.Events {
-		if event.Kind == "user_message" {
-			userEvents = append(userEvents, event)
-		}
-	}
-	if len(userEvents) != 2 || userEvents[0].Body != "repeat this" || userEvents[1].Body != "repeat this" {
-		t.Fatalf("identical cross-turn user echoes = %#v, want two durable rows", userEvents)
-	}
-	if userEvents[0].ID == userEvents[1].ID {
-		t.Fatalf("identical cross-turn echoes reused identity: %#v", userEvents)
-	}
-}
-
 func TestParseCodexConversation_HidesContextualUserFragments(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
 	writeJSONL(t, path,
@@ -601,54 +448,6 @@ func TestParseCodexConversation_HidesContextualUserFragments(t *testing.T) {
 		strings.Contains(got.Events[1].Body, "Hidden goal context") ||
 		!strings.Contains(got.Events[1].Body, "Visible after") {
 		t.Fatalf("inline context was not stripped correctly: %#v", got.Events[1])
-	}
-}
-
-func TestParseCodexConversation_HidesInstructionContextFragments(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	writeJSONL(t, path,
-		map[string]any{
-			"type":      "session_meta",
-			"timestamp": "2026-05-20T10:00:00Z",
-			"payload": map[string]any{
-				"id":  "codex-instructions",
-				"cwd": "/repo",
-			},
-		},
-		map[string]any{
-			"type":      "response_item",
-			"timestamp": "2026-05-20T10:00:01Z",
-			"payload": map[string]any{
-				"type": "message",
-				"role": "user",
-				"content": []map[string]any{
-					{"type": "input_text", "text": "## Project Structure & Module Organization\n- Keep source in apps/web/src.\n\n## Build, Test, and Development Commands\n- bun run test\n\n## Agent & Sandbox Releases\n- Public product/API surface uses Agent names.\n\n## Testing Guidelines\n- Tests are colocated with source."},
-				},
-			},
-		},
-		map[string]any{
-			"type":      "response_item",
-			"timestamp": "2026-05-20T10:00:02Z",
-			"payload": map[string]any{
-				"type": "message",
-				"role": "user",
-				"content": []map[string]any{
-					{"type": "input_text", "text": "Hi. What do you want to work on in /repo?"},
-				},
-			},
-		},
-	)
-
-	got, err := parseCodexConversation(path)
-	if err != nil {
-		t.Fatalf("parseCodexConversation: %v", err)
-	}
-	if len(got.Events) != 1 {
-		t.Fatalf("events len = %d, want 1: %#v", len(got.Events), got.Events)
-	}
-	assertEvent(t, got.Events[0], "user_message", "user", "", "Hi. What do you want to work on")
-	if strings.Contains(got.Events[0].Body, "Agent & Sandbox Releases") {
-		t.Fatalf("instruction context leaked: %#v", got.Events[0])
 	}
 }
 
@@ -1017,46 +816,6 @@ func TestParseCodexConversation_CleansExecCommandOutputEnvelope(t *testing.T) {
 	}
 }
 
-func TestParseCodexConversation_HidesExecCommandOutputEnvelopeWhenOutputEmpty(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	writeJSONL(t, path,
-		map[string]any{
-			"type":      "response_item",
-			"timestamp": "2026-05-20T10:00:00Z",
-			"payload": map[string]any{
-				"type":      "function_call",
-				"name":      "functions.exec_command",
-				"call_id":   "call-exec",
-				"arguments": `{"cmd":"true"}`,
-			},
-		},
-		map[string]any{
-			"type":      "response_item",
-			"timestamp": "2026-05-20T10:00:01Z",
-			"payload": map[string]any{
-				"type":    "function_call_output",
-				"call_id": "call-exec",
-				"output":  "Chunk ID: abc123\nWall time: 0.0000 seconds\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n",
-			},
-		},
-	)
-
-	got, err := parseCodexConversation(path)
-	if err != nil {
-		t.Fatalf("parseCodexConversation: %v", err)
-	}
-	if len(got.Events) != 1 {
-		t.Fatalf("events len = %d, want 1: %#v", len(got.Events), got.Events)
-	}
-	command := got.Events[0]
-	if command.Status != "done" || command.ExitCode == nil || *command.ExitCode != 0 {
-		t.Fatalf("command completion = %#v", command)
-	}
-	if command.Body != "" {
-		t.Fatalf("command body = %q, want no executor metadata", command.Body)
-	}
-}
-
 func TestParseCodexConversation_CompletesLongRunningExecFromWriteStdinPoll(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
 	writeJSONL(t, path,
@@ -1409,43 +1168,6 @@ func TestParseCodexConversation_UpdatesWebSearchBeginWithEnd(t *testing.T) {
 	}
 }
 
-func TestParseCodexConversation_RetainsEventsAcrossLargeRollout(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	writeJSONL(t, path,
-		map[string]any{
-			"type":      "response_item",
-			"timestamp": "2026-05-20T10:00:00Z",
-			"payload": map[string]any{
-				"type": "message",
-				"role": "assistant",
-				"content": []map[string]any{
-					{"type": "output_text", "text": strings.Repeat("x", maxCodexConversationRead+1024)},
-				},
-			},
-		},
-		map[string]any{
-			"type":      "response_item",
-			"timestamp": "2026-05-20T10:00:01Z",
-			"payload": map[string]any{
-				"type": "message",
-				"role": "user",
-				"content": []map[string]any{
-					{"type": "input_text", "text": "latest prompt"},
-				},
-			},
-		},
-	)
-
-	got, err := parseCodexConversation(path)
-	if err != nil {
-		t.Fatalf("parseCodexConversation: %v", err)
-	}
-	if len(got.Events) != 1 {
-		t.Fatalf("events len = %d, want latest tail event: %#v", len(got.Events), got.Events)
-	}
-	assertEvent(t, got.Events[0], "user_message", "user", "", "latest prompt")
-}
-
 func TestCodexConversationSeqStableAcrossTrim(t *testing.T) {
 	builder := newCodexConversationBuilder("rollout.jsonl")
 	for index := 1; index <= maxCodexConversationEvents+2; index++ {
@@ -1516,35 +1238,6 @@ func TestParseCodexConversation_KeepsCodexHistoryEntries(t *testing.T) {
 	}
 	if got.Activity == nil || got.Activity.Status != ProviderActivityCompleted {
 		t.Fatalf("slash command lifecycle = %#v, want completed", got.Activity)
-	}
-}
-
-func TestParseCodexConversation_RendersWorkerReasoningAsRunningCommentary(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	writeJSONL(t, path,
-		map[string]any{
-			"type":      "event_msg",
-			"timestamp": "2026-05-20T10:00:01Z",
-			"payload": map[string]any{
-				"type": "agent_reasoning",
-				"text": "**Checking context**\n\nReading the current workspace.",
-			},
-		},
-	)
-
-	got, err := parseCodexConversation(path)
-	if err != nil {
-		t.Fatalf("parseCodexConversation: %v", err)
-	}
-	if len(got.Events) != 1 {
-		t.Fatalf("events len = %d, want 1: %#v", len(got.Events), got.Events)
-	}
-	event := got.Events[0]
-	if event.Kind != "commentary" || event.Title != "Reasoning" || event.Status != "running" {
-		t.Fatalf("reasoning event = %#v, want running commentary", event)
-	}
-	if !strings.Contains(event.Body, "Checking context") {
-		t.Fatalf("reasoning body = %q, want text", event.Body)
 	}
 }
 

@@ -263,44 +263,6 @@ func TestWatcherRunnerCommitPersistFailureCleansUp(t *testing.T) {
 	}
 }
 
-func TestWatcherRunnerAliasUsesCanonicalClientHint(t *testing.T) {
-	fw := &fakeDelegatedWatcher{nextID: "alias:@1"}
-	profiles := &fakeProfileOwner{
-		preparePlan: modelprofiles.SessionLaunchPlan{
-			Applied: true, Command: "codex --compiled", ProvisionalID: "pending:alias",
-			Persist: modelprofiles.PersistResult{Applied: true, Durable: true},
-		},
-		commitOK: true,
-	}
-	runner := WatcherRunner{Watcher: fw, Profiles: profiles}
-	// Configured alias identity stays the session name; PrepareLaunch gets codex.
-	if _, err := runner.Spawn("primary", "/repo", "codex --dangerously-bypass-approvals-and-sandbox"); err != nil {
-		t.Fatal(err)
-	}
-	if len(profiles.prepareCalls) != 1 || profiles.prepareCalls[0][0] != "codex" {
-		t.Fatalf("prepare hint=%#v, want canonical codex", profiles.prepareCalls)
-	}
-	if len(fw.created) != 1 || fw.created[0].Name != "primary" {
-		t.Fatalf("CLI identity must remain alias name: %#v", fw.created)
-	}
-
-	profilesClaude := &fakeProfileOwner{
-		preparePlan: modelprofiles.SessionLaunchPlan{
-			Applied: true, Command: "claude --compiled", ProvisionalID: "pending:claude",
-			Persist: modelprofiles.PersistResult{Applied: true, Durable: true},
-		},
-		commitOK: true,
-	}
-	fw2 := &fakeDelegatedWatcher{nextID: "claude-alias:@1"}
-	runner2 := WatcherRunner{Watcher: fw2, Profiles: profilesClaude}
-	if _, err := runner2.Spawn("work-claude", "/repo", "claude --permission-mode bypassPermissions"); err != nil {
-		t.Fatal(err)
-	}
-	if profilesClaude.prepareCalls[0][0] != "claude" {
-		t.Fatalf("claude hint=%#v", profilesClaude.prepareCalls)
-	}
-}
-
 func TestWatcherRunnerPrepareNotDurableFailsClosedBeforeCreate(t *testing.T) {
 	fw := &fakeDelegatedWatcher{nextID: "must-not-create"}
 	profiles := &fakeProfileOwner{

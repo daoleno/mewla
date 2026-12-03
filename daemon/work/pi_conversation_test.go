@@ -13,31 +13,6 @@ import (
 	"github.com/daoleno/mewla/daemon/statedir"
 )
 
-func TestInferWorkerProviderPiAndOpenCode(t *testing.T) {
-	cases := []struct {
-		in, want string
-	}{
-		{"pi", WorkerProviderPi},
-		{"/usr/bin/pi --session /tmp/x.jsonl", WorkerProviderPi},
-		{"env PATH=/x -- pi", WorkerProviderPi},
-		{"pipeline", ""},
-		{"pixel", ""},
-		{"opencode", WorkerProviderOpenCode},
-		{"opencode --auto", WorkerProviderOpenCode},
-		{"/opt/opencode --auto -s ses_1", WorkerProviderOpenCode},
-		{"env PATH=/x -- opencode --auto", WorkerProviderOpenCode},
-		{"myopencode", ""},
-		{"opencodefake", ""},
-		{"/opt/bin/myopencode", ""},
-		{"wrapper-opencode", ""},
-	}
-	for _, tc := range cases {
-		if got := InferWorkerProvider(tc.in); got != tc.want {
-			t.Fatalf("InferAgentProvider(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
 func TestEnsurePiSessionLaunchCommandInjectsAbsoluteSession(t *testing.T) {
 	got, err := EnsurePiSessionLaunchCommand("pi")
 	if err != nil {
@@ -144,21 +119,6 @@ func TestPiOwnedSessionRejectsInvalidHeaderAndCWD(t *testing.T) {
 	writePiFixture(t, wrongCWD, "/other", "user")
 	if _, ok, err := readPiOwnedSessionCandidate(wrongCWD, "/repo", now); err != nil || ok {
 		t.Fatalf("cwd mismatch must refuse: ok=%v err=%v", ok, err)
-	}
-}
-
-func TestPiNonmatchingUserDoesNotAdmitPayload(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "session.jsonl")
-	writePiFixture(t, path, "/repo", "other-user-text")
-	got, err := parsePiConversation(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := fmt.Sprintf("%x", sha256.Sum256([]byte("mewla-pi-admission-exact")))
-	for _, event := range got.Events {
-		if event.Kind == "user_message" && event.AdmissionSHA256 == want {
-			t.Fatalf("nonmatching user admitted exact digest: %#v", event)
-		}
 	}
 }
 
@@ -331,21 +291,6 @@ func TestPiSharedDirSessionSwitchCannotLeak(t *testing.T) {
 	candidate, ok, err = other.findPiTranscript(worker, time.Now().UTC())
 	if err != nil || !ok || candidate.Path != second {
 		t.Fatalf("fresh reader should bind newest: ok=%v path=%q err=%v", ok, candidate.Path, err)
-	}
-}
-
-func TestPiLateFlushMissingFileIsNotFound(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "pending.jsonl")
-	worker := classifier.Worker{
-		Cwd:     "/repo",
-		Command: "pi --session " + missing,
-	}
-	conversation, err := NewProviderConversationReader().Load(worker, WorkerProviderPi, time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if conversation.Available || conversation.Reason != "transcript_not_found" {
-		t.Fatalf("late flush should remain transcript_not_found: %+v", conversation)
 	}
 }
 

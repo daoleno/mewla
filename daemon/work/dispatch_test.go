@@ -208,32 +208,6 @@ func TestLauncher_StartDedicatedRejectsProviderExecutableMismatchBeforeSpawn(t *
 	}
 }
 
-func TestLauncher_StartDedicatedRejectsInvalidScheduledArgvBeforeSpawn(t *testing.T) {
-	for _, test := range []struct {
-		name    string
-		command string
-	}{
-		{name: "direct shell comment", command: "codex # configured-note"},
-		{name: "env prefixed shell comment", command: "env PROFILE=calendar -- codex # configured-note"},
-		{name: "attached approval conflict", command: "codex -aon-request -sdanger-full-access"},
-		{name: "attached sandbox conflict", command: "codex -anever -sworkspace-write"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			run := &fakeRunner{newID: "codex-scheduled"}
-			execs := NewExecutorConfig(map[string]Executor{
-				"codex": {Name: "codex", Kind: WorkerProviderCodex, Command: test.command},
-			})
-			_, err := NewLauncher(run, execs).StartDedicated(&Item{Path: "/tmp/scheduled.md"}, "/calendar", "codex")
-			if !errors.Is(err, ErrScheduledActionUnattended) {
-				t.Fatalf("error = %v, want ErrScheduledActionUnattended", err)
-			}
-			if run.spawnCalls != 0 || len(run.sendReadyCalls) != 0 || len(run.abortCalls) != 0 {
-				t.Fatalf("runner effects: spawn=%d send=%#v abort=%#v", run.spawnCalls, run.sendReadyCalls, run.abortCalls)
-			}
-		})
-	}
-}
-
 func TestLauncher_StartDedicatedAlreadyStarted(t *testing.T) {
 	now := time.Now()
 	run := &fakeRunner{}

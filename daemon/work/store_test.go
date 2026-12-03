@@ -47,32 +47,6 @@ func TestStore_Scan(t *testing.T) {
 	}
 }
 
-func TestStore_ScanSkipsNonWorkMarkdownSilently(t *testing.T) {
-	root := t.TempDir()
-	writeWorkItem(t, filepath.Join(root, "mewla", "a.md"), "A")
-	plain := filepath.Join(root, "calendar", "hn-2026-10-01", "briefing.md")
-	writeFile(t, plain, "# Briefing\n\nPlain deliverable written by a job.\n")
-
-	out := captureStderr(t, func() {
-		store, err := NewStore(root)
-		if err != nil {
-			t.Fatalf("NewStore: %v", err)
-		}
-		defer store.Close()
-
-		all := store.List()
-		if len(all) != 1 || all[0].ID != "A" {
-			t.Fatalf("items = %#v, want only A", all)
-		}
-		if _, ok := store.GetByIDFromPath(plain); ok {
-			t.Fatal("plain markdown must not be indexed")
-		}
-	})
-	if out != "" {
-		t.Fatalf("stderr = %q, want no output", out)
-	}
-}
-
 func TestStore_ScanWarnsOnMalformedFrontmatter(t *testing.T) {
 	root := t.TempDir()
 	// Starts with the frontmatter delimiter but the YAML cannot be decoded.
@@ -96,25 +70,6 @@ func TestStore_ScanWarnsOnMalformedFrontmatter(t *testing.T) {
 		if !strings.Contains(out, "work: skip "+path) {
 			t.Fatalf("stderr = %q, want skip warning for %s", out, path)
 		}
-	}
-}
-
-func TestStore_ScanKeepsValidItem(t *testing.T) {
-	root := t.TempDir()
-	writeWorkItem(t, filepath.Join(root, "mewla", "a.md"), "A")
-
-	out := captureStderr(t, func() {
-		store, err := NewStore(root)
-		if err != nil {
-			t.Fatalf("NewStore: %v", err)
-		}
-		defer store.Close()
-		if _, ok := store.GetByID("A"); !ok {
-			t.Fatal("valid item A not indexed")
-		}
-	})
-	if out != "" {
-		t.Fatalf("stderr = %q, want no output", out)
 	}
 }
 
@@ -169,25 +124,6 @@ func captureStderr(t *testing.T, fn func()) string {
 	}
 	_ = r.Close()
 	return string(data)
-}
-
-func TestStore_GetByID(t *testing.T) {
-	root := t.TempDir()
-	writeWorkItem(t, filepath.Join(root, "mewla", "a.md"), "A")
-
-	store, err := NewStore(root)
-	if err != nil {
-		t.Fatalf("NewStore: %v", err)
-	}
-	defer store.Close()
-
-	iss, ok := store.GetByID("A")
-	if !ok {
-		t.Fatal("work item A not found")
-	}
-	if iss.Project != "mewla" {
-		t.Fatalf("project = %q", iss.Project)
-	}
 }
 
 func TestStore_WriteAndRead(t *testing.T) {

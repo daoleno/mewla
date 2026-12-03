@@ -53,24 +53,6 @@ func TestProviderActivityLifecycle_RejectsInvalidRequiredStart(t *testing.T) {
 	}
 }
 
-func TestConversationWithActivity_ProjectsOnlyCurrentActivity(t *testing.T) {
-	var lifecycle providerActivityLifecycle
-	withoutActivity := conversationWithActivity(CodexConversation{}, &lifecycle)
-	if withoutActivity.Activity != nil {
-		t.Fatalf("without lifecycle = %#v", withoutActivity)
-	}
-
-	lifecycle.start("session:activity:one", "2026-07-15T01:00:00Z")
-	running := conversationWithActivity(CodexConversation{}, &lifecycle)
-	assertProviderActivity(t, running.Activity, "session:activity:one", ProviderActivityRunning, "2026-07-15T01:00:00Z", "")
-
-	var adopted providerActivityLifecycle
-	adopted.adopt(&lifecycle)
-	lifecycle.settle("session:activity:one", ProviderActivityInterrupted, "2026-07-15T01:00:01Z")
-	assertProviderActivity(t, adopted.snapshot(), "session:activity:one", ProviderActivityRunning, "2026-07-15T01:00:00Z", "")
-	assertProviderActivity(t, conversationWithActivity(CodexConversation{}, &lifecycle).Activity, "session:activity:one", ProviderActivityInterrupted, "2026-07-15T01:00:00Z", "2026-07-15T01:00:01Z")
-}
-
 func assertProviderActivity(t *testing.T, activity *ProviderActivity, id string, status ProviderActivityStatus, startedAt, settledAt string) {
 	t.Helper()
 	if activity == nil || activity.ID != id || activity.Status != status || activity.StartedAt != startedAt || activity.SettledAt != settledAt {

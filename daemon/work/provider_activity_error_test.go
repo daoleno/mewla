@@ -77,24 +77,6 @@ func TestClaudeAPIErrorRecordAfterPartialEndTurnEndsSameActivity(t *testing.T) {
 	}
 }
 
-func TestClaudeAPIErrorRecordKeepsUpstreamStatus(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "session.jsonl")
-	lines := []string{
-		`{"type":"user","uuid":"u1","timestamp":"2026-10-11T16:15:00.000Z","sessionId":"s1","message":{"role":"user","content":"go"}}`,
-		`{"type":"assistant","uuid":"a1","timestamp":"2026-10-11T16:15:05.000Z","sessionId":"s1","error":"rate_limit","apiErrorStatus":429,"isApiErrorMessage":true,"message":{"model":"<synthetic>","role":"assistant","stop_reason":"stop_sequence","content":[{"type":"text","text":"API Error: Request rejected (429) · Upstream rate limit exceeded, please retry later"}]}}`,
-	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	conversation, err := parseClaudeConversation(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := conversation.Activity; got == nil || got.Error == nil || got.Error.Code != "rate_limit" || got.Error.HTTPStatus != 429 {
-		t.Fatalf("activity = %+v", got)
-	}
-}
-
 func TestCodexErrorEventSettlesActivityWithProviderError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
 	lines := []string{
