@@ -258,3 +258,16 @@ func BenchmarkLatencyUnprojectedAfterWrite(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkLatencyWrite is one small Work write: what every chat send, Work
+// update and progress note pays to commit the presentation image.
+func BenchmarkLatencyWrite(b *testing.B) {
+	store, _ := openLatencyStore(b)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		workID := fmt.Sprintf("work-%05d", (i*10)%latencyShape.Works)
+		if _, err := store.noteBrainEvidence(workID, fmt.Sprintf("key-%d", i)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
