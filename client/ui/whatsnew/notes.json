@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.45",
+      "date": "2026-12-03",
+      "highlights": [],
+      "fixes": [
+        "A sign-in or code page an agent leaves for you stays on Screen after the agent ends."
+      ]
+    },
+    {
       "version": "0.4.44",
       "date": "2026-12-03",
       "highlights": [
