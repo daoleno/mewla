@@ -63,6 +63,9 @@ type Store struct {
 
 	// fsm is the canonical delegated-Work lifecycle engine (docs/work-lifecycle.md).
 	fsm *lifecycle.Engine
+	// pending is PendingInputAdmissions' pass over every Work, kept per
+	// lifecycle seq.
+	pending pendingAdmissions
 
 	// onHostReply hears each Host reply as it first lands in Chat (OnHostReply).
 	onHostReply atomic.Pointer[func(HostReply)]

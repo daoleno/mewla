@@ -1490,6 +1490,16 @@ func (e *Engine) ListViews() []*State {
 	return e.listStates(false)
 }
 
+// Seq is the sequence the next committed Event will take. Every command that
+// changes an aggregate commits at least one Event, so an unchanged Seq means
+// every aggregate is as it was: a reader may keep what it derived until Seq
+// moves.
+func (e *Engine) Seq() uint64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.nextSeq
+}
+
 // Each calls visit with every aggregate, in no particular order, without
 // copying any of them. visit runs under the engine lock: it must only read,
 // must not keep the *State or anything inside it, and must not call the

@@ -2,7 +2,9 @@ package brain
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/daoleno/mewla/daemon/lifecycle"
 	"os"
 	"testing"
 	"time"
@@ -229,6 +231,29 @@ func BenchmarkLatencyContext(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		if _, err := service.Context(); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkLatencyWatcherPending is the watcher's poll: every listed Session
+// asks for its unresolved submissions.
+func BenchmarkLatencyWatcherPending(b *testing.B) {
+	store, _ := openLatencyStore(b)
+	// The live Brain has a lifecycle aggregate per Work; the fixture's image
+	// has none, so define them here.
+	for work := 0; work < latencyShape.Works; work++ {
+		if _, err := store.fsm.DefineWork(lifecycle.WorkID(fmt.Sprintf("lc-%05d", work)), lifecycle.DefineWorkInput{
+			Title: "w", Objective: "o", Policy: lifecycle.PolicyBounded, SourceThreadID: "thread-00",
+		}); err != nil && !errors.Is(err, lifecycle.ErrWorkExists) {
+			b.Fatal(err)
+		}
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for session := 0; session < 20; session++ {
+			if _, err := store.PendingInputAdmissions(fmt.Sprintf("agent:@%d", session)); err != nil {
+				b.Fatal(err)
+			}
 		}
 	}
 }

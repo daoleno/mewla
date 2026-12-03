@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/lifecycle"
@@ -407,26 +408,54 @@ func (s *Store) InputAdmission(sessionID, proposedTurnID string) (watcher.InputA
 // its own exact evidence without replaying input or consulting the Session for
 // canonical ownership. Several distinct pending transactions may coexist for
 // one Session; the caller resolves each only when its exact identity matches.
+//
+// The watcher asks for every Session on every poll; one pass over every Work
+// answers all of them and holds until the lifecycle engine commits again.
 func (s *Store) PendingInputAdmissions(sessionID string) ([]watcher.InputAdmission, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	if s == nil || sessionID == "" {
 		return nil, nil
 	}
-	out := make([]watcher.InputAdmission, 0)
+	return append(make([]watcher.InputAdmission, 0), s.pendingAdmissionsBySession()[sessionID]...), nil
+}
+
+// pendingAdmissions is every Session's unresolved submissions, as of the
+// lifecycle engine's seq.
+type pendingAdmissions struct {
+	mu        sync.Mutex
+	seq       uint64
+	valid     bool
+	bySession map[string][]watcher.InputAdmission
+}
+
+func (s *Store) pendingAdmissionsBySession() map[string][]watcher.InputAdmission {
+	s.pending.mu.Lock()
+	defer s.pending.mu.Unlock()
+	// Seq is read before the pass, so what the pass sees is at least as new
+	// as the seq it is kept under; a commit in between only makes the next
+	// call pass again.
+	seq := s.fsm.Seq()
+	if s.pending.valid && s.pending.seq == seq {
+		return s.pending.bySession
+	}
+	bySession := map[string][]watcher.InputAdmission{}
 	s.fsm.Each(func(st *lifecycle.State) {
 		admission := st.ActiveAdmission()
-		if admission != nil && admission.SessionID == sessionID &&
+		if admission != nil && admission.SessionID != "" &&
 			(admission.Status == lifecycle.AdmissionPrepared || admission.Status == lifecycle.AdmissionAmbiguous) {
-			out = append(out, admissionSnapshot(st, admission))
+			bySession[admission.SessionID] = append(bySession[admission.SessionID], admissionSnapshot(st, admission))
 		}
 	})
-	sort.SliceStable(out, func(left, right int) bool {
-		if out[left].AcceptedAt.Equal(out[right].AcceptedAt) {
-			return out[left].ProposedTurnID < out[right].ProposedTurnID
-		}
-		return out[left].AcceptedAt.Before(out[right].AcceptedAt)
-	})
-	return out, nil
+	for _, out := range bySession {
+		sort.SliceStable(out, func(left, right int) bool {
+			if out[left].AcceptedAt.Equal(out[right].AcceptedAt) {
+				return out[left].ProposedTurnID < out[right].ProposedTurnID
+			}
+			return out[left].AcceptedAt.Before(out[right].AcceptedAt)
+		})
+	}
+	s.pending.seq, s.pending.valid, s.pending.bySession = seq, true, bySession
+	return bySession
 }
 
 func admissionSnapshot(st *lifecycle.State, admission *lifecycle.AdmissionState) watcher.InputAdmission {
