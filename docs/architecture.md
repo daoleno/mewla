@@ -59,7 +59,10 @@ browser pairs as one more device and uses the same signed requests; see
    application trust anchors. A separate Relay TLS key is explicitly signed by
    the daemon identity in Pairing V2.
 5. Pairing admissions, enrollment tokens, stream tickets, auth nonces, and
-   device signatures are purpose-bound and replay resistant.
+   device signatures are purpose-bound and replay resistant. A signed device
+   request is accepted at most once, across daemon restarts too: its nonce is
+   written with the request's last-seen record and kept until the request's
+   time window has passed.
 6. Android and iOS consume the same TypeScript transport contract. Only the
    TLS/SPKI socket bridge is platform native.
 

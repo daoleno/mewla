@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -133,7 +134,7 @@ type Manager struct {
 	devices      map[string]*TrustedDevice
 	pairings     map[string]PairingToken
 	spent        map[string]spentPairing
-	usedNonces   map[string]time.Time
+	usedNonces   map[string]usedNonce
 	identityPath string
 	devicesPath  string
 	pairingsPath string
@@ -153,16 +154,44 @@ type spentPairing struct {
 	expiresAt    time.Time
 }
 
+// usedNonce is one accepted device request (AUTH-REPLAY in spec/INVARIANTS.md).
+// It is kept, on disk too, until its header's timestamp leaves the accepted
+// window (timestamp + maxAge), after which the clock check refuses the header
+// anyway. A restart reloads it, so a captured header is never accepted twice.
+type usedNonce struct {
+	firstUsed time.Time
+	expiresAt time.Time
+}
+
+type persistedNonce struct {
+	Key       string    `json:"key"`
+	FirstUsed time.Time `json:"first_used"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type persistedSpent struct {
+	Token        string    `json:"token"`
+	DeviceID     string    `json:"device_id"`
+	PublicKeyHex string    `json:"public_key_hex"`
+	ExpiresAt    time.Time `json:"expires_at"`
+}
+
 type persistedIdentity struct {
 	PrivateKeyHex string `json:"private_key_hex"`
 }
 
 type persistedDevices struct {
 	Devices []*TrustedDevice `json:"devices"`
+	// UsedNonces ride the same atomic write that records a request's
+	// LastSeenAt, so the durable replay record costs no extra sync.
+	UsedNonces []persistedNonce `json:"used_nonces,omitempty"`
 }
 
 type persistedPairings struct {
 	Pairings []PairingToken `json:"pairings"`
+	// Spent keeps a consumed token's answer for the device key that used it
+	// until the token would have expired, across restarts (AUTH-PAIR-RETRY).
+	Spent []persistedSpent `json:"spent,omitempty"`
 }
 
 func DefaultStorageDir() (string, error) {
@@ -198,7 +227,7 @@ func NewManager(storageDir string) (*Manager, error) {
 		devices:      make(map[string]*TrustedDevice),
 		pairings:     make(map[string]PairingToken),
 		spent:        make(map[string]spentPairing),
-		usedNonces:   make(map[string]time.Time),
+		usedNonces:   make(map[string]usedNonce),
 		identityPath: filepath.Join(dir, "identity.json"),
 		devicesPath:  filepath.Join(dir, "trusted-devices.json"),
 		pairingsPath: filepath.Join(dir, "pairing-tokens.json"),
@@ -518,6 +547,11 @@ func (m *Manager) enroll(token, expectedDaemonID, expectedPublicKeyHex, deviceID
 		publicKeyHex: devicePublicKeyHex,
 		expiresAt:    pairing.ExpiresAt,
 	}
+	// The device is trusted already; a failed write only costs a restart's
+	// retry its answer, so it does not fail the pairing.
+	if err := m.savePairingsLocked(); err != nil {
+		log.Printf("auth: keep spent pairing token for retries: %v", err)
+	}
 
 	copyDevice := *device
 	return &copyDevice, nil
@@ -632,11 +666,11 @@ func (m *Manager) VerifyAuthorization(headerValue, purpose string, maxAge time.D
 		return nil, err
 	}
 	nonceKey := deviceID + ":" + nonceHex
-	if firstUsed, seen := m.usedNonces[nonceKey]; seen {
+	if used, seen := m.usedNonces[nonceKey]; seen {
 		// How long ago the same request was first accepted tells a client
 		// that resent it after a lost response (moments) from an attacker
 		// replaying a capture (much later).
-		return nil, refuse(ErrReplayDetected, "replay", "first accepted "+now.Sub(firstUsed).Round(time.Millisecond).String()+" ago")
+		return nil, refuse(ErrReplayDetected, "replay", "first accepted "+now.Sub(used.firstUsed).Round(time.Millisecond).String()+" ago")
 	}
 
 	device, ok := m.devices[deviceID]
@@ -659,7 +693,9 @@ func (m *Manager) VerifyAuthorization(headerValue, purpose string, maxAge time.D
 		return nil, refuse(ErrUnauthorized, "bad-signature", "")
 	}
 
-	m.usedNonces[nonceKey] = now.UTC()
+	// The nonce is durable before the request is accepted: it is written in
+	// the same atomic replacement as LastSeenAt, and a failed write refuses.
+	m.usedNonces[nonceKey] = usedNonce{firstUsed: now.UTC(), expiresAt: timestampValue.Add(maxAge).UTC()}
 	device.LastSeenAt = now.UTC()
 	if err := m.saveDevicesLocked(); err != nil {
 		return nil, err
@@ -1071,6 +1107,7 @@ func (m *Manager) loadDevicesLocked() error {
 			copyDevice.PublicKeyHex = normalizeHex(copyDevice.PublicKeyHex)
 			m.devices[copyDevice.ID] = &copyDevice
 		}
+		m.mergeUsedNoncesLocked(persisted.UsedNonces)
 		return nil
 	}
 	if errors.Is(err, os.ErrNotExist) {
@@ -1096,11 +1133,43 @@ func (m *Manager) saveDevicesSnapshotLocked(
 	sort.Slice(devices, func(left, right int) bool {
 		return devices[left].ID < devices[right].ID
 	})
-	payload, err := json.MarshalIndent(persistedDevices{Devices: devices}, "", "  ")
+	// Another process (a CLI revoke) may have written since this one read:
+	// keep every nonce either side accepted.
+	if value, err := os.ReadFile(m.devicesPath); err == nil {
+		var onDisk persistedDevices
+		if json.Unmarshal(value, &onDisk) == nil {
+			m.mergeUsedNoncesLocked(onDisk.UsedNonces)
+		}
+	}
+	now := time.Now().UTC()
+	nonces := make([]persistedNonce, 0, len(m.usedNonces))
+	for key, used := range m.usedNonces {
+		if now.After(used.expiresAt) {
+			delete(m.usedNonces, key)
+			continue
+		}
+		nonces = append(nonces, persistedNonce{Key: key, FirstUsed: used.firstUsed, ExpiresAt: used.expiresAt})
+	}
+	sort.Slice(nonces, func(left, right int) bool { return nonces[left].Key < nonces[right].Key })
+	payload, err := json.MarshalIndent(persistedDevices{Devices: devices, UsedNonces: nonces}, "", "  ")
 	if err != nil {
 		return PersistenceResult{}, fmt.Errorf("encode trusted devices: %w", err)
 	}
 	return m.writeFile(m.devicesPath, payload, 0o600)
+}
+
+// mergeUsedNoncesLocked adds persisted, unexpired nonces to the in-memory
+// replay record; a nonce already known keeps its first use.
+func (m *Manager) mergeUsedNoncesLocked(persisted []persistedNonce) {
+	now := time.Now().UTC()
+	for _, nonce := range persisted {
+		if nonce.Key == "" || now.After(nonce.ExpiresAt) {
+			continue
+		}
+		if _, known := m.usedNonces[nonce.Key]; !known {
+			m.usedNonces[nonce.Key] = usedNonce{firstUsed: nonce.FirstUsed.UTC(), expiresAt: nonce.ExpiresAt.UTC()}
+		}
+	}
 }
 
 func (m *Manager) loadPairings() error {
@@ -1126,6 +1195,13 @@ func (m *Manager) loadPairingsLocked() error {
 			pairing.ExpiresAt = pairing.ExpiresAt.UTC()
 			m.pairings[pairing.Value] = pairing
 		}
+		m.spent = make(map[string]spentPairing)
+		for _, spent := range persisted.Spent {
+			if spent.Token == "" || time.Now().After(spent.ExpiresAt) {
+				continue
+			}
+			m.spent[spent.Token] = spentPairing{deviceID: spent.DeviceID, publicKeyHex: spent.PublicKeyHex, expiresAt: spent.ExpiresAt.UTC()}
+		}
 		return nil
 	}
 	if errors.Is(err, os.ErrNotExist) {
@@ -1150,7 +1226,12 @@ func (m *Manager) savePairingsLocked() error {
 		return pairings[left].Value < pairings[right].Value
 	})
 
-	payload, err := json.MarshalIndent(persistedPairings{Pairings: pairings}, "", "  ")
+	spent := make([]persistedSpent, 0, len(m.spent))
+	for token, record := range m.spent {
+		spent = append(spent, persistedSpent{Token: token, DeviceID: record.deviceID, PublicKeyHex: record.publicKeyHex, ExpiresAt: record.expiresAt.UTC()})
+	}
+	sort.Slice(spent, func(left, right int) bool { return spent[left].Token < spent[right].Token })
+	payload, err := json.MarshalIndent(persistedPairings{Pairings: pairings, Spent: spent}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode pairing tokens: %w", err)
 	}
@@ -1170,8 +1251,8 @@ func (m *Manager) pruneExpiredLocked() {
 			delete(m.spent, token)
 		}
 	}
-	for nonceKey, seenAt := range m.usedNonces {
-		if now.Sub(seenAt) > 10*time.Minute {
+	for nonceKey, used := range m.usedNonces {
+		if now.After(used.expiresAt) {
 			delete(m.usedNonces, nonceKey)
 		}
 	}
