@@ -1,0 +1,13 @@
+diff --git a/daemon/server/server.go b/daemon/server/server.go
+index a4ab04bef..e7f32110a 100644
+--- a/daemon/server/server.go
++++ b/daemon/server/server.go
+@@ -194,6 +194,8 @@ type Server struct {
+ 	webUIFiles                 fs.FS
+ 	webUIDir                   string
+ 	webUIOverrideSeen          atomic.Bool
++	// webPort: the field the fix adds; the pre-fix servesWebOrigin ignores it.
++	webPort atomic.Int32
+ 
+ 	workSubID                   int
+ 	workSub                     <-chan work.Event

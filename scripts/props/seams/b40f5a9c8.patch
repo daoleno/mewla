@@ -1,0 +1,41 @@
+diff --git a/daemon/relay/turn.go b/daemon/relay/turn.go
+index 338ca51aa..3cef5ab00 100644
+--- a/daemon/relay/turn.go
++++ b/daemon/relay/turn.go
+@@ -263,10 +263,12 @@ func StartTURN(config TURNConfig) (*TURNServer, error) {
+ 		PacketConnConfigs: packetConns,
+ 		ListenerConfigs:   listeners,
+ 		LoggerFactory:     logs,
+-		QuotaHandler:      func(username, _ string, _ net.Addr) bool { return t.admit(username) },
++		QuotaHandler:      func(username, _ string, client net.Addr) bool { return t.admit(username, client.String()) },
+ 		EventHandler: turn.EventHandler{
+-			OnAllocationCreated: func(_, _ net.Addr, _, username, _ string, _ net.Addr, _ int) { t.count(username, 1) },
+-			OnAllocationDeleted: func(_, _ net.Addr, _, username, _ string) { t.count(username, -1) },
++			OnAllocationCreated: func(client, _ net.Addr, _, username, _ string, _ net.Addr, _ int) {
++				t.created(username, client.String())
++			},
++			OnAllocationDeleted: func(_, _ net.Addr, _, username, _ string) { t.deleted(username) },
+ 		},
+ 	})
+ 	if err != nil {
+@@ -296,7 +298,7 @@ func turnRoute(username string) string {
+ 	return fields[1]
+ }
+ 
+-func (t *TURNServer) admit(username string) bool {
++func (t *TURNServer) admit(username, _ string) bool {
+ 	t.mu.Lock()
+ 	defer t.mu.Unlock()
+ 	return t.total < t.limits.Allocations &&
+@@ -304,6 +306,11 @@ func (t *TURNServer) admit(username string) bool {
+ 		t.byCred[username] < t.limits.AllocationsPerCredential
+ }
+ 
++// created and deleted: the pre-fix event handlers, which only counted.
++func (t *TURNServer) created(username, _ string) { t.count(username, 1) }
++
++func (t *TURNServer) deleted(username string) { t.count(username, -1) }
++
+ func (t *TURNServer) count(username string, n int) {
+ 	route := turnRoute(username)
+ 	t.mu.Lock()
