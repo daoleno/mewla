@@ -332,7 +332,7 @@ function HitView(props: { capsuleTop: () => number }) {
     const open = view();
     return open ? timeline({ ...base, conversation: normalizeCodexConversation({ available: true, events: open.events }) }) : [];
   });
-  const handlers: MessageHandlers = { focusRow: () => focusRow() };
+  const handlers: MessageHandlers = { focusRow: () => focusRow(), findQuery: () => result()?.query ?? "" };
   return (
     <Each of={[viewKey()]} key={(key) => String(key)}>{() => (
       <View class="flex-1">

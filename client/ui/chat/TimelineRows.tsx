@@ -1,5 +1,5 @@
 import { computed, signal, Text, untracked, View } from "nsh";
-import { Button, TextView } from "nsh/base";
+import { Button, TextView, type TextViewInline } from "nsh/base";
 import type { ActivityTimelineItem } from "../../core/timeline/activityTypes";
 import { activityFileRows, type ActivityFileRow } from "../../core/timeline/activityFiles";
 import { splitActivityStatusDetail } from "../../core/timeline/activityModel";
@@ -85,7 +85,7 @@ export const SELECTION = "selection:bg-foreground";
  */
 export const INLINE_CODE = "font-mono text-[15px] text-foreground bg-card rounded-[5px]";
 
-export function CodeBlock(props: { code: string; language?: string }) {
+export function CodeBlock(props: { code: string; language?: string; content?: TextViewInline[] }) {
   const copied = signal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const copy = () => {
@@ -103,24 +103,24 @@ export function CodeBlock(props: { code: string; language?: string }) {
           <Icon name={copied() ? "check" : "copy"} size={18} color="muted-foreground" />
         </Button>
       </View>
-      <TextView document={{ blocks: [{ type: "codeBlock", code: props.code, language: props.language ?? "" }] }} selectable class={SELECTION}
+      <TextView document={{ blocks: [{ type: "codeBlock", code: props.code, language: props.language ?? "", ...(props.content ? { content: props.content } : {}) }] }} selectable class={SELECTION}
         classes={{ codeBlock: "m-0 rounded-none border-0 bg-transparent p-0", codeBlockScroll: "m-0 p-0", codeBlockCode: "m-0 px-4 pb-4 pt-0" }} />
     </View>
   );
 }
 
 /** How a chat's Markdown draws its code blocks: as `CodeBlock`, a `mermaid` one as its diagram. */
-export const renderCode = (block: { code: string; language?: string }) => {
+export const renderCode = (block: { code: string; language?: string; content?: TextViewInline[] }) => {
   if (isMermaidLanguage(block.language)) return <MermaidBlock code={block.code} asCode={asChatCode} />;
-  return <CodeBlock code={block.code} language={block.language} />;
+  return <CodeBlock code={block.code} language={block.language} content={block.content} />;
 };
 
 const asChatCode = (code: string) => <CodeBlock code={code} language="mermaid" />;
 
 /** `renderCode` for a reply that may still stream: its diagrams are drawn once it stops. */
-export const renderCodeWhile = (streaming: () => boolean) => (block: { code: string; language?: string }) => {
+export const renderCodeWhile = (streaming: () => boolean) => (block: { code: string; language?: string; content?: TextViewInline[] }) => {
   if (isMermaidLanguage(block.language)) return <MermaidBlock code={block.code} streaming={streaming} asCode={asChatCode} />;
-  return <CodeBlock code={block.code} language={block.language} />;
+  return <CodeBlock code={block.code} language={block.language} content={block.content} />;
 };
 
 const Mono = (props: { text: string }) => <CodeBlock code={props.text} />;

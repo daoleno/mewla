@@ -81,3 +81,29 @@ describe("Find in Brain (history/Find.tsx)", () => {
     expect(app.shows("id:find-cover")).toBe(false);
   }, 40_000);
 });
+
+describe("Find lights the words in the thread (owner 12-04)", () => {
+  test("a word in a bullet list item with bold, in a reply and in the person's own message, is bold ink; the lit row's is shaded as well", async () => {
+    const app = await phone();
+    await findFromMenu(app);
+    await app.type("id:find-field", "宏观");
+    await app.waitFor("id:find-lit-row", { timeout: 10_000 });
+    expect(app.texts()).toContain("1 of 2");
+    // The newest hit is the person's own words, the row Find is at: the word is bold on a shade, the rest of the message is not.
+    const mine = app.spanStyle("id:find-lit-row >> text:宏观日历现在");
+    expect(mine.fontWeight).toBeGreaterThanOrEqual(600);
+    expect(mine.backgroundColor ?? null).not.toBeNull();
+    expect(app.spanStyle("text:日历现在能用").fontWeight).toBeLessThan(600);
+    expect(app.spanStyle("text:日历现在能用").backgroundColor ?? null).toBeNull();
+    // The reply above it is another row of the thread, and its word is lit in the bullet too (a span reads from its first character).
+    expect(app.spanStyle("text:宏观日历在对话里").fontWeight).toBeGreaterThanOrEqual(600);
+    expect(app.spanStyle("text:日历在对话里先读").fontWeight).toBeLessThan(600);
+    expect(app.spanStyle("text:宏观.md").fontWeight).toBeGreaterThanOrEqual(600);
+    // ⌃: the reply is the row Find is at; its word is still lit, and the person's message keeps the bold alone.
+    await app.press("id:find-older");
+    await app.waitFor("text:2 of 2");
+    expect(app.spanStyle("text:宏观日历在对话里").fontWeight).toBeGreaterThanOrEqual(600);
+    expect(app.spanStyle("text:宏观日历现在").fontWeight).toBeGreaterThanOrEqual(600);
+    expect(app.spanStyle("text:宏观日历现在").backgroundColor ?? null).toBeNull();
+  }, 40_000);
+});

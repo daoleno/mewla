@@ -345,6 +345,9 @@ chat, newest first.
 - The newest match opens where it is, lit, in its chat. A match in an earlier
   chat opens that chat read-only, marked **Earlier chat**, and pages older and
   newer as you scroll.
+- The words you searched for are bold wherever they stand in the chat's
+  messages, yours and Brain's, in lists, bold text, headings, links, tables and
+  code; on the match you are on they are shaded too.
 - **⌃** and **⌄** step to the older or newer match; "4 of 25" counts from the
   newest. On a keyboard, Enter steps older and ⇧Enter newer.
 - **☰** lists every match by day, who said it and when, the matched words in

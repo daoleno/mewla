@@ -9,7 +9,8 @@ import { noteScroll } from "../pets/hold";
 import { rail } from "../shell/layout";
 import { elapsedShort } from "../../core/sessions/activity";
 import { elapsedNow } from "../kit/elapsedClock";
-import { Button, TextView } from "nsh/base";
+import { Button, TextView, type TextViewDocument } from "nsh/base";
+import { findTerms, markDocument, markRuns, type MarkDocument } from "../../core/history/mark";
 import type { MenuItem } from "nsh/desktop";
 import { messageCopyText } from "../../core/timeline/messageCopy";
 import { isWorkingRow } from "../../core/conversation/timeline";
@@ -104,7 +105,12 @@ export type MessageHandlers = {
   openPicture?: (key: string) => void;
   /** Find's current hit: that row is lit. */
   focusRow?: () => string | null;
+  /** What Find searched for: its words are lit in every message's text, shaded in the lit row. */
+  findQuery?: () => string;
 };
+
+/** In Find's view a match is bold ink (`strong`) and, in the lit row, on a shade of ink as the row's well is (`highlight`), a step deeper than the well. */
+const findShade = () => (colorScheme() === "dark" ? "rgba(242, 243, 245, 0.2)" : "rgba(19, 20, 22, 0.12)");
 
 /**
  * Find's lit row (history/Find.tsx): the row on a well of ink, as a hovered or pressed row is (kit/ChoiceRow), in
@@ -141,8 +147,18 @@ function copyMessage(body: () => string, markdown: boolean): MenuItem[] {
 /** A long press is the text's (its selection), never a tap: on the bubble's edge it does nothing. */
 const holdIsNoTap = () => {};
 
-function UserMessage(props: { item: () => MessageTimelineItem; handlers: MessageHandlers; expansion: Expansion }) {
+/** A run of the person's message in Find's view: a match is bold ink, on a shade in the lit row. */
+function FoundRun(props: { text: string; hit: boolean; lit: () => boolean }) {
+  return (
+    <If when={props.hit} else={props.text}>
+      <Text class="font-semibold text-foreground" style={props.lit() ? { backgroundColor: findShade() } : undefined}>{props.text}</Text>
+    </If>
+  );
+}
+
+function UserMessage(props: { item: () => MessageTimelineItem; handlers: MessageHandlers; expansion: Expansion; lit: () => boolean }) {
   const it = props.item;
+  const found = computed(() => findTerms(props.handlers.findQuery?.() ?? ""));
   // A long message folds (`messageFolds`): its first lines, fading out, and a chevron that opens and closes
   // it, open or not kept by id while the thread lives. The text stays whole under the fold, so Select all
   // copies the whole message.
@@ -171,7 +187,7 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
           class={`max-w-full bg-card ${type.bubble} ${failed() ? "opacity-55" : ""}`}>
           <If when={it().body}><View testID={folded() ? "user-message-folded" : "user-message-body"} class="overflow-hidden" style={{ maxHeight: folded() ? FOLDED_TEXT_HEIGHT : undefined }}>
               <Text testID="user-message-text" onPress={tap} onLongPress={holdIsNoTap} onLayout={({ bounds }) => textHeight.set(bounds.size.height)}
-                class={`shrink-0 ${type.bubbleText} ${SELECTION}`}>{it().body}</Text>
+                class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={it().body}>{markRuns(it().body ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>
               <If when={folded()}><BubbleFade /></If>
             </View></If>
           <If when={folds()}><Button testID="user-message-fold" accessibilityLabel={open() ? "Fold the message" : "Show the whole message"} onPress={() => props.expansion.toggle(untracked(it).id)}
@@ -286,6 +302,14 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   const replyCode = renderCodeWhile(() => Boolean(reply().streaming));
   const type = threadType();
   const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;
+  // Find's words in this reply: its Markdown read into a document with every match marked, in a list, bold, a table or code.
+  const terms = () => findTerms(props.handlers.findQuery?.() ?? "");
+  const marked = computed((): TextViewDocument | null => {
+    const found = terms();
+    if (found.length === 0 || kind() !== "reply") return null;
+    const now = reply();
+    return markDocument(TextView.parse(linked(now.body ?? "", Boolean(now.streaming))) as unknown as MarkDocument, found, lit()) as unknown as TextViewDocument;
+  });
   return (
     <View testID={lit() ? "find-lit-row" : undefined} class="py-1">
       <If when={lit()}><FindWell /></If>
@@ -295,16 +319,17 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
               with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as plain text).
               One selection runs across the whole reply. */}
           <View testID="reply" selectable selectionMenu={copyMessage(() => reply().body ?? "", true)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
-            <TextView markdown={linked(reply().body ?? "", Boolean(reply().streaming))} options={{ streaming: Boolean(reply().streaming) }} selectable class={`${type.message} ${SELECTION}`}
+            <TextView markdown={marked() ? null : linked(reply().body ?? "", Boolean(reply().streaming))} document={marked()}
+              options={{ streaming: Boolean(reply().streaming) }} selectable class={`${type.message} ${SELECTION}`}
               renderCodeBlock={replyCode}
-              classes={TABLE}
+              classes={TABLE} styles={marked() ? { highlight: { backgroundColor: findShade() } } : undefined}
               onLinkPress={(event) => props.handlers.onLink?.(event.url)}
               renderImage={(image) => {
                 const key = pictureKey(reply().id, image.src);
                 return <ChatImage src={image.src} alt={image.alt} load={props.handlers.loadImage} width={textWidth} onOpen={() => props.handlers.openPicture?.(key)} />;
               }} />
           </View>
-        </View></If>}><View class="px-4"><UserMessage item={reply} handlers={props.handlers} expansion={props.expansion} /></View></If>}><View class="px-4"><DelegatedBrief item={reply} expansion={props.expansion} /></View></If>}><View testID="date-divider" class="py-2">
+        </View></If>}><View class="px-4"><UserMessage item={reply} handlers={props.handlers} expansion={props.expansion} lit={lit} /></View></If>}><View class="px-4"><DelegatedBrief item={reply} expansion={props.expansion} /></View></If>}><View testID="date-divider" class="py-2">
           {/* The whole row's width, centred, one line: sized to its own word, a release build's measure wrapped "Toda / y". */}
           <Caption plain center text={(it() as unknown as DateDividerItem).label} />
         </View></If></>}><UpdateLine item={props.item as () => UpdateLineItem} /></If>
