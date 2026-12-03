@@ -5,7 +5,7 @@
  * older than the 240 rows the chat is sent too) and paging as the person scrolls; the live chat under it never moves,
  * so Cancel is back exactly where the person was. ⌘F / Ctrl F opens it on a keyboard, Enter / ⇧Enter step, Esc closes.
  */
-import { cleanup, computed, effect, keymap, platform, Scroll, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, keyboardFrame, keymap, platform, Scroll, signal, Text, untracked, View } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { Button, Input } from "nsh/base";
 import {
@@ -36,6 +36,8 @@ import { Icon } from "../kit/Icon";
 import { ChatTimeline, type MessageHandlers } from "../chat/Timeline";
 import { brain, currentTransport } from "../session";
 import { wide } from "../shell/layout";
+import { belowSections, bottomBarInset } from "../shell/below";
+import { keyboardLift } from "../../core/shell/belowStack";
 
 /** Find is open on Brain's page. */
 export const findOpen = signal(false);
@@ -235,10 +237,11 @@ export function FindHeader(props: { top: () => number }) {
   );
 }
 
-/** Where the composer was, on a phone: "4 of 25", ⌃ ⌄ and ☰. */
+/** Where the composer was, on a phone: "4 of 25", ⌃ ⌄ and ☰; above the keyboard as the composer is (chat/Composer.tsx). */
 export function FindBar() {
   return (
-    <View testID="find-bar" class="min-h-[52px] flex-row items-center gap-1 border-t border-border bg-background px-3">
+    <View testID="find-bar" class="min-h-[52px] flex-row items-center gap-1 border-t border-border bg-background px-3"
+      style={{ marginBottom: keyboardLift(keyboardFrame().height, belowSections()), paddingBottom: keyboardFrame().height > 0 ? 0 : bottomBarInset() }}>
       <View class="flex-1"><Counter /></View>
       <Steps />
     </View>
@@ -271,9 +274,18 @@ function Snippet(props: { hit: HistoryHit }) {
   );
 }
 
+/** How many hits the list draws at first and with each More: a few hundred rows at once are slow to draw on a phone. */
+const LIST_PAGE = 40;
+
 /** ☰: every hit by day, who and when; a tap shows it in the chat. */
 function HitList() {
-  const days = computed(() => hitsByDay(hits()));
+  const shown = signal(LIST_PAGE);
+  // New hits start over, still holding the hit ⌃ ⌄ stepped to.
+  effect(() => {
+    hits();
+    shown.set(Math.max(LIST_PAGE, untracked(index) + 1));
+  });
+  const days = computed(() => hitsByDay(hits().slice(0, shown())));
   const chip = (id: HistoryFilter, label: string) => (
     <Button testID={`find-filter-${id}`} accessibilityLabel={label} selected={filter() === id} onPress={() => {
       filter.set(id);
@@ -305,6 +317,9 @@ function HitList() {
           </View>
         </View>
       ))}
+      <If when={hits().length > shown()}><Button testID="find-more" accessibilityLabel="More" onPress={() => shown.set(untracked(shown) + LIST_PAGE)} class="mt-3 min-h-[44px] items-center justify-center rounded-(--radius-group) bg-card active:bg-accent">
+          <Text class="text-sub">More</Text>
+        </Button></If>
     </Scroll>
   );
 }
