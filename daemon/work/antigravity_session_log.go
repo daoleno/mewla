@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -204,6 +205,24 @@ func projectAntigravitySessionLog(path string, records []AntigravityLogRecord) C
 			activity.Error = &ProviderActivityError{Code: "agent_exit", Message: lastExit.Error}
 		}
 		projected.Activity = activity
+		if activity.Status == ProviderActivityFailed && activity.Error != nil {
+			// The turn's failure is its reply: a row after everything else
+			// (agy's rows are numbered by position, so nothing moves), kept
+			// as the turn's reply in Brain's Chat.
+			failure := *activity.Error
+			failure.Message = firstLine(failure.Message)
+			projected.Events = append(projected.Events, CodexConversationEvent{
+				ID:            fmt.Sprintf("%s:failed:%s", id, lastTurn),
+				Seq:           len(projected.Events) + 1,
+				Timestamp:     activity.SettledAt,
+				Kind:          "status",
+				Title:         "agy error",
+				Body:          firstNonEmpty(strings.TrimSpace(activity.Error.Message), activity.Error.Code),
+				Status:        "failed",
+				Source:        antigravitySessionSource,
+				ProviderError: &failure,
+			})
+		}
 		if activity.Status == ProviderActivityRunning {
 			if last := len(projected.Events) - 1; last >= 0 && projected.Events[last].Kind == "assistant_message" {
 				projected.Events[last].Partial = true

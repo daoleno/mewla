@@ -1211,7 +1211,10 @@ func TestParseGrokConversation_UpdatesNativeRetryStatusInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	failedStatus := findGrokEvent(t, failed.Events, "status", "provider request failed")
-	if failedStatus.ID != status.ID || failedStatus.Status != "failed" || failedStatus.Partial {
+	// The failed retry is the turn's failure row: its own ID (a later turn's
+	// retry is a new row), carrying the provider's failure.
+	if failedStatus.ID == status.ID || !strings.Contains(failedStatus.ID, ":failed:") || failedStatus.Status != "failed" ||
+		failedStatus.Partial || failedStatus.ProviderError == nil || failedStatus.ProviderError.Message != "provider request failed" {
 		t.Fatalf("failed retry status = %#v, first = %#v", failedStatus, status)
 	}
 	if failed.Activity == nil || failed.Activity.Status != ProviderActivityFailed {

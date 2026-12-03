@@ -493,10 +493,12 @@ func parsePiConversation(path string) (CodexConversation, error) {
 }
 
 type piConversationBuilder struct {
-	sourceID          string
-	sessionID         string
-	cwd               string
-	entries           map[string]piSessionEntry
+	sourceID  string
+	sessionID string
+	cwd       string
+	entries   map[string]piSessionEntry
+	// turnEndsHere says the entry being projected ends its turn (see result).
+	turnEndsHere      bool
 	order             []string
 	leafID            string
 	activityLifecycle providerActivityLifecycle
@@ -559,6 +561,20 @@ func (b *piConversationBuilder) consumeLine(lineNumber int, line []byte) {
 	b.leafID = id
 }
 
+// piEntryIsUserMessage reports a message entry of the person's.
+func piEntryIsUserMessage(entry piSessionEntry) bool {
+	if entry.Type != "message" {
+		return false
+	}
+	var envelope struct {
+		Message struct {
+			Role string `json:"role"`
+		} `json:"message"`
+	}
+	return json.Unmarshal(entry.Raw, &envelope) == nil &&
+		strings.EqualFold(strings.TrimSpace(envelope.Message.Role), "user")
+}
+
 func (b *piConversationBuilder) result() CodexConversation {
 	chain := b.activeParentChain()
 	events := make([]CodexConversationEvent, 0, len(chain))
@@ -569,6 +585,9 @@ func (b *piConversationBuilder) result() CodexConversation {
 		// intermediate response: the provider recovered and continued after
 		// it. Terminal interpretation belongs only to the chain leaf.
 		hasDescendant := index < len(chain)-1
+		// An error the person answered next (or nothing did) ended its
+		// turn: it is the turn's failure, though the chain goes on.
+		b.turnEndsHere = !hasDescendant || piEntryIsUserMessage(chain[index+1])
 		switch entry.Type {
 		case "message":
 			seq = b.projectMessage(entry, &events, eventByCall, seq, hasDescendant)
@@ -787,7 +806,7 @@ func (b *piConversationBuilder) projectAssistant(
 	case "error":
 		if strings.TrimSpace(errorMessage) != "" {
 			seq++
-			*events = append(*events, CodexConversationEvent{
+			event := CodexConversationEvent{
 				ID:        firstNonEmpty(entry.ID+"-error", fmt.Sprintf("%s:error:%d", b.sourceID, seq)),
 				Seq:       seq,
 				Timestamp: timestamp,
@@ -795,7 +814,13 @@ func (b *piConversationBuilder) projectAssistant(
 				Title:     "error",
 				Body:      strings.TrimSpace(errorMessage),
 				Status:    "failed",
-			})
+			}
+			if b.turnEndsHere {
+				// The turn ended on it: the provider's refusal is the turn's
+				// reply, kept as such in Brain's Chat.
+				event.ProviderError = &ProviderActivityError{Message: firstLine(errorMessage)}
+			}
+			*events = append(*events, event)
 		}
 		settleRunningPiTools(events, "failed")
 		if hasDescendant {

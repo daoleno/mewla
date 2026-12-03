@@ -4369,6 +4369,14 @@ func (s *Service) projectHostProblem(host WorkerRef, executor work.WorkerExecuto
 	switch {
 	case key != previous && problem != nil:
 		log.Printf("brain host problem: %s (%s): %s", problem.Code, problem.Executor, problem.Detail)
+		if problem.Code != "off" && s.store != nil {
+			// Brain has no agent to answer the person: told once per problem
+			// as a failed reply (no_agent). Brain that is off was asked for.
+			s.store.tellHostReplies([]HostReply{{
+				ExecutorID: problem.Executor,
+				Failure:    &work.ProviderActivityError{Code: HostReplyNoAgent, Message: problem.Code},
+			}})
+		}
 	case key != previous:
 		log.Printf("brain host problem cleared")
 	}

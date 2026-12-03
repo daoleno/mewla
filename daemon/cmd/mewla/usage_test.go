@@ -71,6 +71,16 @@ func TestUsageAgentKindAndRefusalClass(t *testing.T) {
 		{work.ProviderActivityError{Code: "overloaded", HTTPStatus: 529}, "model"},
 		{work.ProviderActivityError{Code: "server_error"}, "model"},
 		{work.ProviderActivityError{}, "other"},
+		// Codex's codex_error_info, OpenCode's error tag, agy's exit, Pi's
+		// bare message, and Brain with no agent at all.
+		{work.ProviderActivityError{Code: "unauthorized", HTTPStatus: 401}, "provider_auth"},
+		{work.ProviderActivityError{Code: "usage_limit_exceeded"}, "quota"},
+		{work.ProviderActivityError{Code: "ProviderAuthError"}, "provider_auth"},
+		{work.ProviderActivityError{Code: "resource_exhausted", HTTPStatus: 429}, "quota"},
+		{work.ProviderActivityError{Code: "retry_failed"}, "model"},
+		{work.ProviderActivityError{Code: "agent_exit", Message: "exit status 3"}, "other"},
+		{work.ProviderActivityError{Message: "401 invalid x-api-key"}, "other"},
+		{work.ProviderActivityError{Code: brain.HostReplyNoAgent, Message: "not_installed"}, "no_agent"},
 	} {
 		if got := usageProviderRefusal(c.failure); got != c.want {
 			t.Errorf("%+v = %s, want %s", c.failure, got, c.want)
@@ -115,6 +125,10 @@ func TestBrainHostReplyInChatRecordsFirstReplyOnce(t *testing.T) {
 		work.CodexConversationEvent{ID: "a2", Timestamp: "2026-12-03T09:01:05Z", Kind: "assistant_message", Role: "assistant", Body: "Second."},
 		work.CodexConversationEvent{ID: "a3", Timestamp: "2026-12-03T09:01:06Z", Kind: "assistant_message", Role: "assistant", Body: "API Error: 429",
 			ProviderError: &work.ProviderActivityError{Code: "rate_limit", HTTPStatus: 429}},
+		// Codex's own refusal is a failure row, not an assistant message.
+		work.CodexConversationEvent{ID: "u3", Timestamp: "2026-12-03T09:02:00Z", Kind: "user_message", Role: "user", Body: "third"},
+		work.CodexConversationEvent{ID: "e3", Timestamp: "2026-12-03T09:02:01Z", Kind: "status", Title: "Codex error", Status: "failed",
+			Body: "unexpected status 401 Unauthorized", ProviderError: &work.ProviderActivityError{Code: "unauthorized", HTTPStatus: 401}},
 	)
 	if err := store.MaterializeProviderConversation("brain_thread_usage", conversation); err != nil {
 		t.Fatal(err)
@@ -129,7 +143,8 @@ func TestBrainHostReplyInChatRecordsFirstReplyOnce(t *testing.T) {
 	if replies := got["first_reply"]; len(replies) != 1 || replies[0]["agent"] != "codex" || replies[0]["after"] == "" {
 		t.Fatalf("first_reply = %v (all: %v)", replies, got)
 	}
-	if failed := got["reply_failed"]; len(failed) != 1 || failed[0]["class"] != "quota" || failed[0]["agent"] != "codex" {
+	if failed := got["reply_failed"]; len(failed) != 2 || failed[0]["class"] != "quota" || failed[0]["agent"] != "codex" ||
+		failed[1]["class"] != "provider_auth" || failed[1]["agent"] != "codex" {
 		t.Fatalf("reply_failed = %v (all: %v)", failed, got)
 	}
 }

@@ -534,12 +534,19 @@ func (s *Store) MaterializeProviderConversation(threadID string, conversation wo
 	return err
 }
 
-// HostReply is one reply of Brain's Host agent that just landed in Chat.
+// HostReplyNoAgent is the Failure code of a HostReply told when Brain has no
+// agent that can answer (its agent is not installed, cannot start, or sits
+// unready): Chat shows that as the host problem, not as a row.
+const HostReplyNoAgent = "no_agent"
+
+// HostReply is one reply of Brain's Host agent that just landed in Chat, or,
+// with Failure.Code HostReplyNoAgent, Brain having no agent to answer.
 type HostReply struct {
 	// ExecutorID is the Host's executor ("claude", "codex", …).
 	ExecutorID string
-	// Failure is set when the reply is the provider refusing the turn
-	// (Claude's API error record), not the agent answering.
+	// Failure is set when the reply is the provider refusing the turn or the
+	// agent failing it (Claude's API error record, any reader's failure
+	// row), not the agent answering.
 	Failure *work.ProviderActivityError
 }
 
@@ -639,6 +646,8 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 		}
 		added[id] = true
 		if item.Kind == timelineKindAssistantMessage {
+			// Every reader's failure row carries its ProviderError (a
+			// failure row is materialized only with it).
 			replies = append(replies, HostReply{Failure: event.ProviderError})
 		}
 	}
@@ -693,8 +702,13 @@ func (s *Store) materializeProviderConversationBound(binding hostTranscriptBindi
 }
 
 func providerEventMaterializable(event work.CodexConversationEvent) bool {
-	if event.Partial || event.Transient {
+	if event.Partial {
 		return false
+	}
+	if event.Transient {
+		// A turn's failure row is terminal even when the reader marks it
+		// transient (Grok's live-only stream): it is that turn's reply.
+		return providerFailureRow(event)
 	}
 	switch strings.TrimSpace(event.Kind) {
 	case timelineKindUserMessage:
@@ -706,8 +720,19 @@ func providerEventMaterializable(event work.CodexConversationEvent) bool {
 	case timelineKindAssistantMessage, timelineKindUpdate:
 		return strings.TrimSpace(event.Body) != ""
 	default:
-		return false
+		// A turn's failure row (the provider refused it, the agent exited)
+		// is that turn's reply.
+		return providerFailureRow(event)
 	}
+}
+
+// providerFailureRow reports a reader's failure row for a turn: what the
+// agent's provider or the agent itself said when the turn ended without an
+// answer (Codex's error, Pi's error, Grok's failed request, OpenCode's failed
+// idle, agy's exit). Claude's refusal is an assistant message already.
+func providerFailureRow(event work.CodexConversationEvent) bool {
+	return strings.TrimSpace(event.Kind) == "status" && event.ProviderError != nil &&
+		strings.TrimSpace(event.Status) == "failed" && strings.TrimSpace(event.Body) != ""
 }
 
 func timelineItemFromProviderEvent(threadID, sessionID string, event work.CodexConversationEvent) (TimelineItem, bool) {
@@ -718,6 +743,15 @@ func timelineItemFromProviderEvent(threadID, sessionID string, event work.CodexC
 	}
 	role := strings.TrimSpace(event.Role)
 	kind := strings.TrimSpace(event.Kind)
+	if providerFailureRow(event) {
+		// Kept as the turn's reply, in the agent's own words, as Claude's
+		// refusal is: Chat says why Brain did not answer, after the live row
+		// is gone too.
+		kind, role = timelineKindAssistantMessage, "assistant"
+		if title := strings.TrimSpace(event.Title); title != "" && !strings.EqualFold(title, "error") {
+			body = title + ": " + body
+		}
+	}
 	switch kind {
 	case timelineKindUserMessage:
 		if role == "" {

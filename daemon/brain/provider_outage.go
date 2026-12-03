@@ -203,7 +203,8 @@ func SuppressRefusedWorkReplies(events []work.CodexConversationEvent) []work.Cod
 		switch strings.TrimSpace(event.Kind) {
 		case "user_message":
 			answeringWork = work.IsDirectWorkEventPresentationInput(event.Body)
-		case "assistant_message":
+		case "assistant_message", "status":
+			// A failure row (status) is a refusal too: see providerFailureRow.
 			keep = !(answeringWork && transientRefusal(event.ProviderError))
 		}
 		if !keep {

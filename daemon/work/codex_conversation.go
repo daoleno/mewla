@@ -22,11 +22,9 @@ import (
 )
 
 const (
-	maxCodexConversationEvents   = 240
-	maxCodexConversationBody     = 8000
-	maxCodexConversationRead     = 4 << 20
-	codexMessageDedupeLineWindow = 12
-	codexMessageDedupeTimeWindow = 15 * time.Second
+	maxCodexConversationEvents = 240
+	maxCodexConversationBody   = 8000
+	maxCodexConversationRead   = 4 << 20
 )
 
 type CodexConversation struct {
@@ -518,7 +516,11 @@ func seekCodexConversationTail(file *os.File) error {
 type codexConversationBuilder struct {
 	// turnError is the error the current turn's chat already shows: Codex
 	// can say it twice (an error event, then the turn's own end).
-	turnError            string
+	turnError string
+	// turnFailed is set once the turn's failure row carries its
+	// ProviderError: Codex can say it twice (an error event, then the
+	// turn's end), and a turn fails once.
+	turnFailed           bool
 	sourceID             string
 	sessionID            string
 	cwd                  string
@@ -531,13 +533,21 @@ type codexConversationBuilder struct {
 	commandCallBySession map[string]string
 	eventByCall          map[string]int
 	sessionByCall        map[string]string
-	recentMessageByKey   map[string]recentCodexMessageFingerprint
-	seenStatusKeys       map[string]struct{}
-	pendingReasoningID   string
-	patchEventSeen       bool
-	pendingUserEcho      *codexPendingUserEcho
-	unpairedAdmissions   int
-	nextAdmissionPaired  bool
+	// assistantMirror is the assistant message the previous record showed,
+	// waiting for its other form (see codexAssistantForm).
+	assistantMirror *codexAssistantForm
+	// previousRecordLine and currentRecordLine number the records that can
+	// sit between a reply and its mirror: everything but token telemetry.
+	previousRecordLine int
+	currentRecordLine  int
+	// assistantItemIDs are the response_item ids already shown.
+	assistantItemIDs    map[string]struct{}
+	seenStatusKeys      map[string]struct{}
+	pendingReasoningID  string
+	patchEventSeen      bool
+	pendingUserEcho     *codexPendingUserEcho
+	unpairedAdmissions  int
+	nextAdmissionPaired bool
 }
 
 // response_item/message/user is a rendering echo in current Codex rollouts;
@@ -553,9 +563,19 @@ type codexPendingUserEcho struct {
 	exact string
 }
 
-type recentCodexMessageFingerprint struct {
+// codexAssistantForm is one record of an assistant reply. Codex rollouts
+// before 0.17x wrote each reply twice, as event_msg/agent_message and as
+// response_item/message (role assistant, with its item id), on adjacent
+// records and with the same text, in either order; current Codex writes only
+// the response_item, and some turns only the event. The second form of a
+// reply is its mirror: it is the record right after the first, of the other
+// form, with the same text. That adjacency is the reply's identity, so a
+// genuine repeat ("Done." twice, in one turn or two) is never taken for a
+// mirror, whatever its distance in lines or seconds.
+type codexAssistantForm struct {
 	lineNumber int
-	timestamp  time.Time
+	response   bool
+	text       string
 }
 
 func newCodexConversationBuilder(sourceID string) *codexConversationBuilder {
@@ -565,7 +585,7 @@ func newCodexConversationBuilder(sourceID string) *codexConversationBuilder {
 		commandCallBySession: map[string]string{},
 		eventByCall:          map[string]int{},
 		sessionByCall:        map[string]string{},
-		recentMessageByKey:   map[string]recentCodexMessageFingerprint{},
+		assistantItemIDs:     map[string]struct{}{},
 		seenStatusKeys:       map[string]struct{}{},
 	}
 }
@@ -707,6 +727,10 @@ func (b *codexConversationBuilder) consumeLine(lineNumber int, line []byte) {
 		}
 	}
 
+	if !(envelope.Type == "event_msg" && codexEventPayloadType(envelope.Payload) == "token_count") {
+		b.previousRecordLine, b.currentRecordLine = b.currentRecordLine, lineNumber
+	}
+
 	timestamp := normalizeCodexTimestamp(envelope.Timestamp)
 	switch envelope.Type {
 	case "session_meta":
@@ -802,6 +826,7 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		b.startActivity(payload.TurnID, timestamp, lineNumber)
 		if payload.Type == "task_started" || payload.Type == "turn_started" {
 			b.turnError = ""
+			b.turnFailed = false
 			b.addStatus(lineNumber, timestamp, "Task started", "")
 		}
 	case "task_complete", "turn_complete":
@@ -809,14 +834,15 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		// (Codex 0.4.28 gate: a model the route does not offer answered 404):
 		// the chat says so, never nothing.
 		if message, info, failed := codexTurnEndError(payload.Error); failed {
-			b.settleActivity(payload.TurnID, ProviderActivityFailed, timestamp, lineNumber)
-			b.activityLifecycle.recordError(timestamp, ProviderActivityError{
+			failure := ProviderActivityError{
 				Code:       codexErrorInfoCode(info),
 				HTTPStatus: codexErrorInfoStatus(info),
 				Message:    firstLine(message),
-			}, false)
+			}
+			b.settleActivity(payload.TurnID, ProviderActivityFailed, timestamp, lineNumber)
+			b.activityLifecycle.recordError(timestamp, failure, false)
 			b.finishPendingReasoning()
-			b.addTurnError(lineNumber, timestamp, message)
+			b.addTurnError(lineNumber, timestamp, message, &failure)
 			break
 		}
 		b.settleActivity(payload.TurnID, ProviderActivityCompleted, timestamp, lineNumber)
@@ -826,16 +852,18 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 			b.addStatusWithState(lineNumber, timestamp, "Turn aborted", reason, "failed")
 		}
 	case "error":
+		var failure *ProviderActivityError
 		if codexErrorAffectsTurnStatus(payload.CodexErrorInfo) {
-			b.settleActivity(payload.TurnID, ProviderActivityFailed, timestamp, lineNumber)
-			b.activityLifecycle.recordError(timestamp, ProviderActivityError{
+			failure = &ProviderActivityError{
 				Code:       codexErrorInfoCode(payload.CodexErrorInfo),
 				HTTPStatus: codexErrorInfoStatus(payload.CodexErrorInfo),
 				Message:    firstLine(payload.Message),
-			}, false)
+			}
+			b.settleActivity(payload.TurnID, ProviderActivityFailed, timestamp, lineNumber)
+			b.activityLifecycle.recordError(timestamp, *failure, false)
 			b.finishPendingReasoning()
 		}
-		b.addTurnError(lineNumber, timestamp, payload.Message)
+		b.addTurnError(lineNumber, timestamp, payload.Message, failure)
 	case "stream_error":
 		b.startActivity(payload.TurnID, timestamp, lineNumber)
 		title := cleanConversationText(payload.Message)
@@ -883,7 +911,7 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		if strings.TrimSpace(payload.Phase) != "" {
 			title = strings.TrimSpace(payload.Phase)
 		}
-		b.addMessageWithTitle(lineNumber, timestamp, "assistant", payload.Message, title)
+		b.addAssistantForm(lineNumber, timestamp, payload.Message, title, false, "")
 	case "agent_reasoning":
 		b.upsertReasoning(lineNumber, timestamp, payload.Text, false)
 	case "web_search_begin":
@@ -954,7 +982,7 @@ func (b *codexConversationBuilder) consumeResponseItem(lineNumber int, timestamp
 				exact:      codexUserInputExactText(payload.Content, text),
 			}
 		case "assistant":
-			b.addMessage(lineNumber, timestamp, payload.Role, text)
+			b.addAssistantForm(lineNumber, timestamp, text, "", true, payload.ID)
 		}
 	case "web_search_call":
 		callID := firstNonEmpty(payload.CallID, payload.ID)
@@ -1058,27 +1086,34 @@ func (b *codexConversationBuilder) addHistoryEntry(lineNumber int, timestamp, te
 	})
 }
 
+// addAssistantForm shows one record of an assistant reply unless it is the
+// mirror of the reply the previous record showed (codexAssistantForm), or a
+// response item already shown under the same id.
+func (b *codexConversationBuilder) addAssistantForm(lineNumber int, timestamp, text, title string, response bool, itemID string) {
+	text = CleanCodexDisplayText(text)
+	if text == "" || isTranscriptBoilerplate(text) {
+		return
+	}
+	if itemID = strings.TrimSpace(itemID); response && itemID != "" {
+		if _, shown := b.assistantItemIDs[itemID]; shown {
+			return
+		}
+		b.assistantItemIDs[itemID] = struct{}{}
+	}
+	if mirror := b.assistantMirror; mirror != nil && mirror.lineNumber == b.previousRecordLine &&
+		mirror.response != response && mirror.text == text {
+		b.assistantMirror = nil
+		return
+	}
+	b.addMessageWithTitle(lineNumber, timestamp, "assistant", text, title)
+	b.assistantMirror = &codexAssistantForm{lineNumber: lineNumber, response: response, text: text}
+}
+
 func (b *codexConversationBuilder) addMessageWithTitle(lineNumber int, timestamp, role, text, title string) {
 	text = CleanCodexDisplayText(text)
 	if text == "" || isTranscriptBoilerplate(text) {
 		return
 	}
-	if role != "user" {
-		key := role + ":" + text
-		currentTimestamp := parseNormalizedCodexTimestamp(timestamp)
-		if previous, exists := b.recentMessageByKey[key]; exists && shouldDedupeCodexMessage(previous, lineNumber, currentTimestamp) {
-			b.recentMessageByKey[key] = recentCodexMessageFingerprint{
-				lineNumber: lineNumber,
-				timestamp:  latestNonZeroTime(previous.timestamp, currentTimestamp),
-			}
-			return
-		}
-		b.recentMessageByKey[key] = recentCodexMessageFingerprint{
-			lineNumber: lineNumber,
-			timestamp:  currentTimestamp,
-		}
-	}
-
 	kind := "assistant_message"
 	if role == "user" {
 		kind = "user_message"
@@ -1092,37 +1127,6 @@ func (b *codexConversationBuilder) addMessageWithTitle(lineNumber int, timestamp
 		Body:      text,
 		Source:    "codex_rollout",
 	})
-}
-
-func shouldDedupeCodexMessage(
-	previous recentCodexMessageFingerprint,
-	lineNumber int,
-	timestamp time.Time,
-) bool {
-	if lineNumber-previous.lineNumber <= codexMessageDedupeLineWindow {
-		return true
-	}
-	if previous.timestamp.IsZero() || timestamp.IsZero() {
-		return false
-	}
-	delta := timestamp.Sub(previous.timestamp)
-	if delta < 0 {
-		delta = -delta
-	}
-	return delta <= codexMessageDedupeTimeWindow
-}
-
-func latestNonZeroTime(left, right time.Time) time.Time {
-	if left.IsZero() {
-		return right
-	}
-	if right.IsZero() {
-		return left
-	}
-	if right.After(left) {
-		return right
-	}
-	return left
 }
 
 func isCodexSlashCommandInvocation(value string) bool {
@@ -1604,16 +1608,31 @@ func (b *codexConversationBuilder) addStatus(lineNumber int, timestamp, title, b
 
 // addTurnError shows a turn's error in the chat once per turn: the same
 // message on a later turn is that turn's error and shows again.
-func (b *codexConversationBuilder) addTurnError(lineNumber int, timestamp, message string) {
+// addTurnError shows a Codex error. failure is set when the error ends the
+// turn: the row then carries it as ProviderError, once per turn, and Brain's
+// Chat keeps it as the turn's reply (a refusal, not an answer).
+func (b *codexConversationBuilder) addTurnError(lineNumber int, timestamp, message string, failure *ProviderActivityError) {
 	message = cleanConversationText(message)
 	if message == "" {
 		message = "Codex reported an error."
 	}
 	if b.turnError == message {
+		// The turn's end repeating a non-fatal error's words: that row is
+		// the turn's failure.
+		if failure != nil && !b.turnFailed {
+			for index := len(b.events) - 1; index >= 0; index-- {
+				if b.events[index].Kind == "status" && b.events[index].Title == "Codex error" {
+					b.turnFailed = true
+					told := *failure
+					b.events[index].ProviderError = &told
+					break
+				}
+			}
+		}
 		return
 	}
 	b.turnError = message
-	b.addEvent(CodexConversationEvent{
+	event := CodexConversationEvent{
 		ID:        b.eventID(lineNumber),
 		Timestamp: timestamp,
 		Kind:      "status",
@@ -1621,7 +1640,13 @@ func (b *codexConversationBuilder) addTurnError(lineNumber int, timestamp, messa
 		Body:      message,
 		Status:    "failed",
 		Source:    "codex_rollout",
-	})
+	}
+	if failure != nil && !b.turnFailed {
+		b.turnFailed = true
+		told := *failure
+		event.ProviderError = &told
+	}
+	b.addEvent(event)
 }
 
 // codexTurnEndError reads the error a turn's end carries: an object with its

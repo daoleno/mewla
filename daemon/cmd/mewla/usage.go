@@ -172,7 +172,8 @@ func usageAgentKind(executorID string) string {
 }
 
 // usageRefusalCodes are the providers' structured refusal codes (Claude's
-// API error record, Codex's codex_error_info) by usage class.
+// API error record, Codex's codex_error_info, OpenCode's and agy's error
+// codes) and Brain having no agent, by usage class.
 var usageRefusalCodes = map[string]string{
 	"authentication_failed": "provider_auth", "authentication_error": "provider_auth", "permission_error": "provider_auth",
 	"oauth_org_not_allowed": "provider_auth", "cloud_credential_error": "provider_auth", "unauthorized": "provider_auth",
@@ -180,6 +181,8 @@ var usageRefusalCodes = map[string]string{
 	"usage_limit_exceeded": "quota", "quota_exceeded": "quota", "session_budget_exceeded": "quota",
 	"timeout": "timeout", "http_connection_failed": "timeout", "response_stream_disconnected": "timeout",
 	"response_stream_connection_failed": "timeout",
+	"providerautherror":                 "provider_auth", "agent_exit": "other",
+	brain.HostReplyNoAgent: "no_agent",
 }
 
 // usageProviderRefusal classes a provider's refusal of a Brain turn by its

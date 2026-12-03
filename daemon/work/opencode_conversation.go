@@ -798,10 +798,27 @@ func (b *openCodeConversationBuilder) consume(message openCodeMessage) {
 		}
 		b.activityLifecycle.settle("", status, timestamp)
 		if message.Error != nil {
-			b.activityLifecycle.recordError(timestamp, ProviderActivityError{
+			failure := ProviderActivityError{
 				Code:    firstNonEmpty(message.Error.Tag, message.Error.Type),
 				Message: message.Error.Message,
-			}, false)
+			}
+			b.activityLifecycle.recordError(timestamp, failure, false)
+			if message.Outcome == "failed" {
+				// The turn's failure is its reply: shown, and kept as such in
+				// Brain's Chat, never only an Activity state nobody reads.
+				b.seq++
+				failure.Message = firstLine(failure.Message)
+				b.events = append(b.events, CodexConversationEvent{
+					ID:            firstNonEmpty(message.ID, fmt.Sprintf("%s:failed:%d", b.sessionID, b.seq)) + ":error",
+					Seq:           b.seq,
+					Timestamp:     timestamp,
+					Kind:          "status",
+					Title:         "OpenCode error",
+					Body:          firstNonEmpty(strings.TrimSpace(message.Error.Message), failure.Code, "OpenCode reported an error."),
+					Status:        "failed",
+					ProviderError: &failure,
+				})
+			}
 		}
 	}
 }

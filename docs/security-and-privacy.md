@@ -331,7 +331,7 @@ be sent even by mistake. The events:
 | `login_started`, `login_finished`, `login_failed` | why a sign-in failed: denied, expired, network, quota, conflict, other |
 | `pair_shown`, `pair_ok`, `pair_failed` | how the phone reached the computer (LAN, Relay, Tailscale, …), the phone's platform when known, why pairing failed (expired, admission, pin, denied, …) |
 | `first_reply` | how long after install the first Brain reply came (a bucket), which agent |
-| `reply_failed` | the error class (provider sign-in, quota, model, timeout, other), which agent |
+| `reply_failed` | a Brain reply the agent did not give: the error class (no agent that can run, provider sign-in, quota, model, timeout, other), which agent |
 | `session_started` | which agent |
 | `update` | from and to version, whether it worked |
 | `app_daily` (once a day per app) | a random app id, Android, iOS, Mac or web, the OS's major version, the app's version |

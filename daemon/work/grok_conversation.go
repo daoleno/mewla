@@ -957,6 +957,10 @@ func (b *grokConversationBuilder) consumeUpdatesLine(lineNumber int, line []byte
 		}
 		b.upsertStatus("retry", timestamp, title, body, status, !failed)
 		if failed {
+			b.keepTurnFailure(promptID, streamStart, lineNumber, ProviderActivityError{
+				Code:    "retry_failed",
+				Message: firstLine(body),
+			})
 			b.finishAllStreams()
 			b.finishTools("failed")
 			b.finishStatuses()
@@ -1027,6 +1031,26 @@ func (b *grokConversationBuilder) upsertStatus(key, timestamp, title, body, stat
 	if b.addEvent(event) {
 		b.statusByKey[key] = len(b.events) - 1
 	}
+}
+
+// keepTurnFailure turns the "retry" status a failed turn ended on into that
+// turn's own failure row: its own ID, carrying the provider's failure, so
+// Brain's Chat keeps it as the turn's reply. A later turn's retry starts a new
+// status row.
+func (b *grokConversationBuilder) keepTurnFailure(promptID, streamStart string, lineNumber int, failure ProviderActivityError) {
+	index, ok := b.statusByKey["retry"]
+	if !ok || index < 0 || index >= len(b.events) {
+		return
+	}
+	delete(b.statusByKey, "retry")
+	turn := strings.Trim(strings.Join([]string{strings.TrimSpace(promptID), strings.TrimSpace(streamStart)}, ":"), ":")
+	if turn == "" {
+		turn = fmt.Sprintf("line-%d", lineNumber)
+	}
+	event := &b.events[index]
+	event.ID = fmt.Sprintf("%s:failed:%s", firstNonEmpty(b.sessionID, b.sourceID, "grok"), turn)
+	event.Partial = false
+	event.ProviderError = &failure
 }
 
 func (b *grokConversationBuilder) finishStatuses() {

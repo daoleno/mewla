@@ -370,7 +370,8 @@ func TestAntigravitySessionRunsAgyOverACP(t *testing.T) {
 			t.Fatalf("event without a time: %+v", event)
 		}
 	}
-	want := []string{"user_message:hello", "assistant_message:echo: hello", "user_message:permission please", "tool_call:", "assistant_message:echo: permission please", "user_message:crash now"}
+	// agy dying ends the turn: its words are the turn's reply, a failure row.
+	want := []string{"user_message:hello", "assistant_message:echo: hello", "user_message:permission please", "tool_call:", "assistant_message:echo: permission please", "user_message:crash now", "status:agy exited: exit status 3"}
 	if strings.Join(kinds, "|") != strings.Join(want, "|") {
 		t.Fatalf("conversation = %v, want %v", kinds, want)
 	}
