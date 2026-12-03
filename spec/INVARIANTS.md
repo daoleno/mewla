@@ -20,8 +20,10 @@ at main b2a0e067e.
 
 **Running the checks.**
 
-- `cd daemon && go test ./lifecycle ./calendar` runs the rapid state machines
-  at their default size.
+- `cd daemon && go test ./lifecycle ./calendar ./brain ./auth ./trigger ./gc`
+  runs the rapid state machines at their default size (the Brain one is
+  `-run TestSessionOwnershipAndProgressInvariants`). Each test's doc comment
+  gives its deep-run flags.
 - For a deep run: `go test ./lifecycle -run TestLifecycleInvariants
   -rapid.checks=3000 -rapid.steps=100`, and the same flags with
   `./calendar -run 'TestScheduledActionInvariants|TestNextOccurrence'`.
@@ -75,15 +77,16 @@ on real SQLite) and `spec/tla/WorkAdmission.tla`.
 | ID | Invariant | Source | Status |
 |---|---|---|---|
 | LC-WAKE-TIMER | When a sweep acts, NextWakeAt had already come. The daemon sleeps on that one timer (brain/service.go `runWakeLoop`). | engine.go `NextWakeAt` | checked 3000×100 |
-| LC-WAKE-SETTLES | After a sweep, NextWakeAt is in the future. The one designed exception is an expired review claim whose handler token a live admission still owns; Sweep holds it, and runWakeLoop backs off on it (1 s→30 s). | engine.go `Sweep` | checked 3000×100 with that exception. The exception was found as a trace; it is by design. |
+| LC-WAKE-SETTLES | After a sweep, NextWakeAt is in the future. The one designed exception is an expired review claim whose handler token a live admission still owns; Sweep holds it, and runWakeLoop backs off on it (1 s→30 s). | engine.go `Sweep` | checked 3000×100 with that exception. The exception was found as a trace; it is by design while the admission is live. Its permanent form (an accepted Host admission never marked delivered) was LC-HOST-ACCEPTED-CLAIM, fixed. |
 
 ### Admission
 
 | ID | Invariant | Source | Status |
 |---|---|---|---|
 | LC-FOLLOWUP-LANDS | A review follow-up delivered to the Worker always has its own signal accepted, including after Brain resolved the review while the old Attempt was still active. | WorkAdmission `SignalNeverRejected` | counterexample (11-04 pilot, Work 616e1401) → fixed de9f6ce57. TLC MaxT=8 holds on main; the `PreFixHandover` switch still finds the 11-step trace. |
-| LC-STALE-FENCE | A prepared prompt proven stale (the provider settled after it and stayed idle for 45 s or more, and the Session is alive) is released on that watcher pass. | WorkAdmission `NoStaleFence`; watcher/turn_recovery.go | checked TLC MaxT=8 (model synced at 09e49709; only the handover was re-synced) |
-| LC-HOST-ACCEPTED-CLAIM | A Host delivery whose admission was accepted but whose `MarkReviewDelivered` never ran, for example because of a crash between the two, does not hold its review forever. | engine.go `Sweep` claim expiry (holds while the admission is not aborted) | open, suspected. Accepted is not aborted, so Sweep keeps the claim. What reconciles it after a restart was not traced. |
+| LC-STALE-FENCE | A prepared prompt proven stale (the provider settled after it and stayed idle for 45 s or more, and the Session is alive) is released on that watcher pass. | WorkAdmission `NoStaleFence`; watcher/turn_recovery.go | checked TLC MaxT=8 (model re-synced 2026-12-03 to the current watcher/settle/engine code: loss by stall and other evidence, revival, renewal without a busy provider, abort of an unsent follow-up, r-before-w ordering; `PreFixPurpose`/`PreFixStall`/`PreFixHandover` each still find their trace). Not modeled: the 10-min stale-release hold after an agent relaunch, steer with a third prompt. |
+| LC-HOST-ACCEPTED-CLAIM | A Host delivery whose admission was accepted but whose `MarkReviewDelivered` never ran, for example because of a restart between the two, does not hold its review forever. | brain/service.go `reconcileReviewLeasesLocked` | counterexample → fixed 2026-12-03. After a restart the lane released such a claim only from the Host's transport receipt; with the receipt evicted from the Session's 64-entry ledger or unreadable, nothing ever ended it (review claimed, undelivered, wake loop backing off forever). The canonical accepted admission now marks it delivered before the receipt is read. `TestAcceptedHostReviewClaimSurvivesACrashBeforeDelivery` (fails before the fix). With the Host gone, the claim is released and replayed to the new Host by design (I8). |
+| LC-REVIVE-AFTER-DONE | A lost turn that then reported done is not resumed by a later running report. | engine.go `ReviveLostAttempt` | counterexample → fixed 2026-12-03, found reading the code during the TLA+ re-sync: the revived turn's next done was deduped away (`done:` source already seen) and the Work read running until the lease lost it again. `TestALostTurnThatReportedDoneIsNotRevived`. |
 
 ## Calendar scheduled actions (daemon/calendar)
 
@@ -120,33 +123,58 @@ not started again. A skipped occurrence is by design.
 | CAL-NEXT-FORWARD | The next occurrence is strictly later. The catch-up loops and once-per-occurrence rely on it. | recurrence.go `NextOccurrence` | checked rapid 4000 over 12 hostile zones, 2009–2031 |
 | CAL-NEXT-WALL / CAL-NEXT-WEEKDAY / CAL-NEXT-NOSKIP / CAL-NEXT-OFFSET | Repeats keep the local wall clock and the weekday (weekly) or a weekday (weekdays). They skip only days on which the wall time does not exist, and keep the previous UTC offset when the wall time occurs twice. | recurrence.go doc; docs/calendar.md | checked rapid 4000 |
 
-## Elsewhere: inventoried, not yet checked
+## Sessions and Worker progress (daemon/brain)
 
-These are stated here so they can be checked next. "Example-tested" means only
-hand-written cases cover them.
+The check is `daemon/brain/session_owner_model_test.go` (rapid, the real
+Brain Store: `worker send`, `worker progress` of every kind with stale and
+current turn IDs, stall escalation, `SweepLifecycle`, close and restart, two
+Works over two Sessions).
 
-### State, files and garbage collection
+| ID | Invariant | Source | Status |
+|---|---|---|---|
+| SESS-OWNER | A Worker Session holds the active Attempt of at most one Work, and that Attempt is a prompt sent to it for that Work. The newest prompt Brain sent a Session owns it, whatever its Work: an older turn's report is refused and admits or revives nothing; the newest prompt's admission releases another Work's older Attempt still on the Session as lost, which tells Brain. | AGENTS.md; brain/work_workers.go "a reused Session that has since taken another Work's turn is finished for this one"; docs/work-lifecycle.md | counterexample → fixed 2026-12-03 (two shapes, both found by the model): a lost turn of Work A revived by its own late report after Brain sent the Session a prompt for Work B; and Work B's first report admitting B while A's unreported turn still held the Session, then refused as superseded by A's turn, sending the Worker to report B's work on A. Both left two Works' Attempts on one Session. `brain/turn_ledger.go` `claimSessionForTurnLocked`/`takeSessionLocked`; `TestALostTurnIsNotRevivedOnASessionNowRunningAnotherWork`, `TestANewerPromptForAnotherWorkTakesTheSession`. Model checked 2000×60 after the fix. |
+| PROG-REFUSED-LOUD | A report on a Session that runs delegated prompts is applied or refused with a reason, never dropped; a refusal names the turn to use when there is one. | docs/work-lifecycle.md "Refused progress reports" | checked 2000×60 |
+| PROG-REFUSED-INERT | A refused report changes no Work's Attempt or status. | turn_ledger.go | checked 2000×60 (the SESS-OWNER traces first showed here) |
+| PROG-SUPERSEDED | A heartbeat or terminal report from a turn older than the Session's newest prompt never ends or replaces the newer turn's Attempt. | turn_ledger.go | checked 2000×60 |
+| PROG-LOST-ONCE | An Attempt (turn, generation) is lost at most once, whoever reports it (stall supervisor, lease sweep). | engine.go `lostSourceID` | checked 2000×60 |
+
+## Auth and pairing (daemon/auth)
+
+The check is `daemon/auth/pairing_model_test.go` (rapid, the real Manager on
+a real storage directory: token issues, enrollments with right and wrong
+daemon, fresh, retried and foreign keys, live and expired tokens, revocations,
+fresh and replayed signed requests, restarts).
+
+| ID | Invariant | Source | Status |
+|---|---|---|---|
+| AUTH-PAIR-ONCE / AUTH-PAIR-EXPIRY / AUTH-PAIR-DAEMON / AUTH-PAIR-KEY | A pairing token pairs exactly one device key, only before it expires, only for this daemon, and never takes a paired phone's id for another key. | auth.go `enroll` | checked 3000×80 |
+| AUTH-PAIR-RETRY | The device key that consumed a token gets the same answer when it retries (its response was lost), until the token would have expired, restarts included. | auth.go `repeatedEnrollmentLocked` | counterexample → fixed 2026-12-03: the spent record was memory-only, so a restart turned the retry into "invalid pairing token" for a phone that was in fact paired. Now kept in pairing-tokens.json. |
+| AUTH-TRUST / AUTH-PERSIST | A request is accepted exactly when it is signed by the key its device is currently paired with; the trusted set across restarts is exactly what pairing granted and revocation did not take back. A revoked device is refused at once. | auth.go `VerifyAuthorization`, `RevokeDevice` | checked 3000×80 |
+| AUTH-REPLAY | A signed device request is accepted at most once, restarts included. | auth.go `VerifyAuthorization` | counterexample → fixed 2026-12-03 (Brain's decision: durable nonces): the used-nonce set was memory-only, so a captured header was accepted again after a restart within its 5-minute window. Nonces now ride the atomic trusted-devices write that already records LastSeenAt (no extra sync), with expiry = header timestamp + maxAge, merged on load and save. `TestASignedRequestIsNotAcceptedAgainAfterARestart`; isolated-daemon proof: replay after a real restart accepted before, refused after; a fresh request after restart accepted. |
+| SERVER-ONE | Exactly one server is current. On a switch, the client rebinds or clears the old server's state. | AGENTS.md; client/core | open: client-side, spread over every feature store; no model yet. |
+| TERM-RESUME | A terminal reconnect resumes from the last acknowledged output with no lost and no duplicated bytes. | daemon/terminal, client/core/terminal | open (the terminal corpus covers rendering, not resume) |
+
+## Triggers (daemon/trigger)
+
+The check is `daemon/trigger/trigger_model_test.go` (rapid, the real Engine
+and store with a fake runner and Work sink; restarts, crash windows, failing
+checks, Brain handling reviews). `wake_budget_prop_test.go` covers the plain
+budget.
+
+| ID | Invariant | Source | Status |
+|---|---|---|---|
+| TRIG-EDGE | A committed check leaves one payload block exactly when its output is non-empty and differs from the last committed success; a failing check does not move the edge. | engine.go `apply` | checked 2000×100 |
+| TRIG-BUDGET | At most 6 fired wakes in any rolling hour since the last Resume, across crashes after a wake. | engine.go; docs/calendar.md | checked 2000×100 (`-trigger.crashbudget`) |
+| TRIG-FAIL | After 3 failures in a row spanning 30 min the Trigger is Failing and raises one actionable notice, repeated every 24 h while failing; a success resets it. It never pauses itself. | engine.go | checked 2000×100. Open question: a failing notice held behind an open firing still wakes Brain after recovery (`TestCounterexampleTriggerFailingNoticeWakesBrainAfterRecovery`, skipped; may be intended). |
+| TRIG-NO-LOSS | Every committed change eventually wakes Brain. | engine.go | **open counterexample**: `apply` appends the wake to the sink and the payload file before `store.Update` commits; when the commit fails (full disk, busy database), the next output reuses the fire and is deduped as already handled, so that change never wakes Brain. `TestCounterexampleTriggerChangeLostWhenTheCommitFailsAfterTheWake` (skipped until fixed). |
+| TRIG-ONCE | One stretch of the same output never wakes Brain twice, and a payload never changes after its wake. | engine.go | **open counterexample**, same window: an uncommitted output stays in the held payload and is delivered once with the held firing and again as a change. `TestCounterexampleTriggerCrashedCheckOutputWakesBrainTwice` (skipped). |
+| ALERT-ONCE | An item's alert fires once per alert instant. A stale pass never marks a later alert as sent. | calendar/store.go `MarkAlerted` | example-tested |
+
+## State, files and garbage collection
 
 | ID | Invariant | Source | Status |
 |---|---|---|---|
 | FILE-ATOMIC | A failed write leaves the old or the new content, never a torn file. A failure before the rename keeps the old content; one after it is `ErrDirSync`. | atomicfile/atomicfile.go | checked exhaustively over all 8 fault phases (existing atomicfile_test.go). This covers error returns, not a process kill, which can leave a `.tmp-*` file behind. |
-| GC-KEEP | A kept path outlives its Session until its date, then goes to the trash. The keep record is written before the move, so a crash between them finishes the move next time. | gc/keep.go `MoveKept`, `ExpireKeeps`, `ReleaseKeep` | example-tested |
-| GC-NEVER-LIVE | The collector never trashes a live Session's scratch or a path under a keep. | gc/ | open |
-
-### Triggers and notifications
-
-| ID | Invariant | Source | Status |
-|---|---|---|---|
-| TRIG-BUDGET | A Trigger wakes Brain at most 6 times an hour; outputs over budget merge and deliver later, nothing lost. | trigger/engine.go; docs/calendar.md | example-tested (`TestOverTheHourlyBudget…`, `TestRunawayCheck…`) |
-| TRIG-ONCE | A poll Trigger fires once per new output, and outputs gathered while a firing is unhandled coalesce into one wake. | trigger/engine.go | example-tested |
-| ALERT-ONCE | An item's alert fires once per alert instant. A stale pass never marks a later alert as sent. | calendar/store.go `MarkAlerted` | example-tested |
-
-### Sessions and servers
-
-| ID | Invariant | Source | Status |
-|---|---|---|---|
-| SESS-OWNER | Exactly one Worker Session owns a delegated turn. Brain delegates and the Worker executes. | brain/turn_ledger.go, lifecycle Attempt | partly covered by LC-ONE-ATTEMPT; open beyond the lifecycle |
-| PROG-REFUSED-LOUD | A refused `worker progress` fails loudly, names the reason and the current turn ID, and never silently drops a report. | docs/work-lifecycle.md "Refused progress reports" | example-tested |
-| SERVER-ONE | Exactly one server is current. On a switch, the client rebinds or clears the old server's state. | AGENTS.md; client/core | open (client-side; no model) |
-| AUTH-PAIR | A pairing link is single-use and bound to one device key, and a revoked device cannot reconnect. | daemon/auth, daemon/pairlink | example-tested |
-| TERM-RESUME | A terminal reconnect resumes from the last acknowledged output with no lost and no duplicated bytes. | daemon/terminal, client/core/terminal | open (terminal corpus covers rendering, not resume) |
+| GC-KEEP | A kept path outlives its Session until its date, then goes to the trash; a released keep goes to the trash; a Session end interrupted after the record write or the moves finishes next time. | gc/keep.go | checked 2000×100 (`daemon/gc/gc_model_test.go`), except **open counterexample**: nested keeps (`d` for 1 day, `d/h` for 12, both accepted by the CLI) — the outer keep moves `d`, the inner is dropped as gone and `h` is trashed 11 days early. `TestCounterexampleNestedKeepGoesWithTheOuterKeep` (skipped; `-gc.nestedkeeps`). |
+| GC-NEVER-LIVE | The collector never trashes a live or ending Session's scratch, a kept path, a path in use or a pre-rule item. | gc/ | checked 2000×100 |
+| GC-SWEEP / GC-TRASH | The sweep trashes exactly the new, unmarked, unkept, unused items untouched for 48 h; trash content is unchanged until 72 h, then deleted; a restore puts the same content back and refuses an occupied path. | gc/trash.go, review.go | checked 2000×100 |
