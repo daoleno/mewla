@@ -27,7 +27,7 @@ import (
 
 // schemaVersion is stored in PRAGMA user_version. Bump it when the schema or
 // Redact changes so the next open discards the index and rebuilds it.
-const schemaVersion = 3
+const schemaVersion = 4
 
 // refreshBatch is how many chat rows one Refresh transaction reads.
 const refreshBatch = 500
@@ -132,8 +132,11 @@ func (ix *Index) createSchema() error {
 		`CREATE TABLE msg(
 			seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, at INTEGER NOT NULL,
 			who TEXT NOT NULL, work_id TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
-			dedupe TEXT NOT NULL, backfilled INTEGER NOT NULL DEFAULT 0)`,
+			dedupe TEXT NOT NULL, backfilled INTEGER NOT NULL DEFAULT 0,
+			conv TEXT NOT NULL DEFAULT '')`,
 		`CREATE INDEX msg_at ON msg(at, seq)`,
+		`CREATE INDEX msg_conv ON msg(conv, at, seq)`,
+		`CREATE INDEX msg_dedupe ON msg(dedupe)`,
 		`CREATE VIRTUAL TABLE msg_fts USING fts5(
 			body, content='msg', content_rowid='seq', tokenize='trigram')`,
 		fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion),
@@ -186,6 +189,9 @@ type timelineRow struct {
 	Body      string `json:"body"`
 	CreatedAt string `json:"created_at"`
 	WorkID    string `json:"work_id"`
+	// ThreadID is the Brain thread the row belongs to: the conversation a
+	// search hit opens in.
+	ThreadID string `json:"thread_id"`
 	// BrainAdmission marks rows written when the user sent a message through
 	// Mewla, as opposed to rows backfilled from Brain's provider transcript.
 	BrainAdmission bool `json:"brain_admission"`
@@ -252,9 +258,10 @@ func (ix *Index) refreshSource(ctx context.Context, src Source, name string) (ad
 			continue
 		}
 		res, err := conn.ExecContext(ctx,
-			`INSERT INTO msg(id, at, who, work_id, body, dedupe, backfilled) VALUES(?,?,?,?,?,?,?)
+			`INSERT INTO msg(id, at, who, work_id, body, dedupe, backfilled, conv) VALUES(?,?,?,?,?,?,?,?)
 			 ON CONFLICT(id) DO NOTHING`,
-			item.ID, at.UnixNano(), who, strings.TrimSpace(item.WorkID), body, dedupeKey(who, body), backfilled)
+			item.ID, at.UnixNano(), who, strings.TrimSpace(item.WorkID), body, dedupeKey(who, body), backfilled,
+			strings.TrimSpace(item.ThreadID))
 		if err != nil {
 			return added, false, err
 		}

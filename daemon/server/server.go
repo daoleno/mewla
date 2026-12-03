@@ -670,6 +670,7 @@ func (s *Server) RunWithReady(ctx context.Context, addr string, onReady func()) 
 	runtimeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s.startLive(runtimeCtx) // live state
+	go s.warmHistoryIndex(runtimeCtx)
 	srv := &http.Server{Handler: s.Handler()}
 
 	var runtime sync.WaitGroup
@@ -1236,6 +1237,10 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 	}
 
 	if s.handleModelProfileMessage(conn, raw) {
+		return
+	}
+
+	if s.handleHistoryMessage(conn, msg, raw) {
 		return
 	}
 

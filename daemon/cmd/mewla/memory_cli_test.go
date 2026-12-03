@@ -11,6 +11,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/memorysearch"
 )
 
 func TestParseMemoryTime(t *testing.T) {
@@ -82,7 +83,7 @@ func TestHandleMemorySearchAndShow(t *testing.T) {
 	if resp.OK || resp.Error == nil {
 		t.Fatalf("bad --from = %+v", resp)
 	}
-	if info, err := os.Stat(filepath.Join(store.StateDir(), memoryIndexName)); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(filepath.Join(store.StateDir(), memorysearch.IndexName)); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("index file: %v %v", info, err)
 	}
 }
