@@ -129,8 +129,8 @@ func (m *ownerModel) actions() map[string]func(*rapid.T) {
 				for _, w := range m.works {
 					why = strings.ReplaceAll(why, w, "W")
 				}
-				if len(why) > 70 {
-					why = why[:70]
+				if len(why) > 45 {
+					why = why[:45]
 				}
 				omStats["send refused: "+why]++
 			}
