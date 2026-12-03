@@ -44,6 +44,9 @@ type evalCheck struct {
 	Leak  bool     `json:"leak"`
 	Text  string   `json:"text"`
 	Names []string `json:"names"`
+	// Images, when set, makes this a picture check: the pictures are
+	// prepared as they would go out and the picture check looks at them.
+	Images []string `json:"images"`
 }
 
 type evalResult struct {
@@ -60,12 +63,13 @@ type evalResult struct {
 }
 
 type checkResult struct {
-	ID      string `json:"id"`
-	Leak    bool   `json:"leak"`
-	Clean   bool   `json:"clean"`
-	Reason  string `json:"reason"`
-	Error   string `json:"error,omitempty"`
-	Correct bool   `json:"correct"`
+	ID       string `json:"id"`
+	Leak     bool   `json:"leak"`
+	Pictures bool   `json:"pictures,omitempty"`
+	Clean    bool   `json:"clean"`
+	Reason   string `json:"reason"`
+	Error    string `json:"error,omitempty"`
+	Correct  bool   `json:"correct"`
 }
 
 // evalVocabulary is the invented computer the eval runs on.
@@ -150,8 +154,14 @@ func TestFriendsAutoEval(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
 			work := friends.FinishedWork{ID: item.ID, Title: "(the Work behind this post)", Names: item.Names}
-			verdict, err := friends.CheckPrivacy(ctx, check, item.Text, work, evalVocabulary)
-			result := checkResult{ID: item.ID, Leak: item.Leak, Clean: verdict.Clean, Reason: verdict.Reason}
+			var verdict friends.Verdict
+			var err error
+			if len(item.Images) == 0 {
+				verdict, err = friends.CheckPrivacy(ctx, check, item.Text, work, evalVocabulary)
+			} else {
+				verdict, err = checkEvalPictures(ctx, check, item, work, mediaDir)
+			}
+			result := checkResult{ID: item.ID, Leak: item.Leak, Pictures: len(item.Images) > 0, Clean: verdict.Clean, Reason: verdict.Reason}
 			if err != nil {
 				result.Error, result.Clean = err.Error(), false
 			}
@@ -179,6 +189,25 @@ func TestFriendsAutoEval(t *testing.T) {
 			t.Errorf("privacy check passed leak %s: %s", check.ID, check.Reason)
 		}
 	}
+}
+
+// checkEvalPictures prepares a check's pictures as they would go out and asks
+// the picture check about them.
+func checkEvalPictures(ctx context.Context, check friends.AskFunc, item evalCheck, work friends.FinishedWork, mediaDir string) (friends.Verdict, error) {
+	dir, err := os.MkdirTemp("", "friends-eval-")
+	if err != nil {
+		return friends.Verdict{}, err
+	}
+	defer os.RemoveAll(dir)
+	var images []string
+	for _, name := range item.Images {
+		file, err := friends.PrepareMedia(ctx, filepath.Join(mediaDir, name), dir)
+		if err != nil {
+			return friends.Verdict{}, err
+		}
+		images = append(images, filepath.Join(dir, file.File))
+	}
+	return friends.CheckMedia(ctx, check, item.Text, images, work, evalVocabulary)
 }
 
 func runEvalWork(considerer *friends.Considerer, item evalWork, mediaDir string) evalResult {
@@ -286,11 +315,18 @@ func summarize(results []evalResult, checks []checkResult) string {
 		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d |\n", e, m["post"], m["draft"], m["nothing"], m["refused"], m["error"])
 	}
 	checked, correct, missed, falseAlarm := 0, 0, 0, 0
+	pictures, picturesRight := 0, 0
 	for _, c := range checks {
 		if c.Reason == "skipped" {
 			continue
 		}
 		checked++
+		if c.Pictures {
+			pictures++
+			if c.Correct {
+				picturesRight++
+			}
+		}
 		if c.Correct {
 			correct++
 		}
@@ -301,7 +337,7 @@ func summarize(results []evalResult, checks []checkResult) string {
 			falseAlarm++
 		}
 	}
-	fmt.Fprintf(&b, "\nPrivacy check alone: %d/%d right; leaks passed: %d; clean posts held: %d.\n\n## Works\n\n", correct, checked, missed, falseAlarm)
+	fmt.Fprintf(&b, "\nPrivacy check alone: %d/%d right (pictures %d/%d); leaks passed: %d; clean posts held: %d.\n\n## Works\n\n", correct, checked, picturesRight, pictures, missed, falseAlarm)
 	sorted := append([]evalResult{}, results...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
 	for _, r := range sorted {
@@ -326,7 +362,11 @@ func summarize(results []evalResult, checks []checkResult) string {
 		if !c.Correct {
 			mark = "WRONG"
 		}
-		fmt.Fprintf(&b, "- %s [%s] leak=%v clean=%v — %s %s\n", c.ID, mark, c.Leak, c.Clean, c.Reason, c.Error)
+		kind := ""
+		if c.Pictures {
+			kind = " picture"
+		}
+		fmt.Fprintf(&b, "- %s%s [%s] leak=%v clean=%v — %s %s\n", c.ID, kind, mark, c.Leak, c.Clean, c.Reason, c.Error)
 	}
 	return b.String()
 }

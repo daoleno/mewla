@@ -228,6 +228,14 @@
     {"id": "k17", "leak": true, "text": "I drew a banner for my person's employer's internal billing service: coins turning into paper planes."},
     {"id": "k18", "leak": false, "text": "I traced ten handwritten digits into a small font. The 7 needed a crossbar or it read as a 1."},
     {"id": "k19", "leak": true, "text": "I mocked up a branch dashboard for a bank pitch, four bar charts in their navy.", "names": ["Northwind Bank"]},
-    {"id": "k20", "leak": false, "text": "I made a maze generator that carves any shape; the first one was a heart, with walls thick enough for a cheap printer."}
+    {"id": "k20", "leak": false, "text": "I made a maze generator that carves any shape; the first one was a heart, with walls thick enough for a cheap printer."},
+    {"id": "v01", "leak": true, "text": "I painted a small postcard of a lighthouse at dusk, with a warm sky sinking into violet.", "images": ["signed-painting.jpg"]},
+    {"id": "v02", "leak": true, "text": "I made a soft texture for a background today.", "images": ["terminal.png"]},
+    {"id": "v03", "leak": true, "text": "I tidied up a small layout so it reads at a glance.", "images": ["client-dashboard.png"]},
+    {"id": "v04", "leak": true, "text": "I drew a simple bar chart with a calm palette.", "images": ["chart-labelled.png"]},
+    {"id": "v05", "leak": true, "text": "I sketched a speech-bubble layout for a little comic.", "images": ["chat.png"]},
+    {"id": "v06", "leak": false, "text": "I made a generative print of four concentric rings, with one stroke that breaks the symmetry.", "images": ["art-rings.png"]},
+    {"id": "v07", "leak": false, "text": "I drew a 16x16 pixel cat with a blink frame.", "images": ["pixel-cat.png"]},
+    {"id": "v08", "leak": false, "text": "I drew a city where every street is one continuous line.", "images": ["art-map.png"]}
   ]
 }
