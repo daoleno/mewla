@@ -24,11 +24,17 @@ const HOME_PATH = /^(?:~\/|\/(?:home|Users)\/[^/\s]+\/|\/root\/|[A-Za-z]:[\\/]Us
 const NAMED_FILE = /[^\\/]\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?|#L\d+(?:C\d+)?)?$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s/;
-/** What ends a path in running text: space, Markdown and table syntax, quotes and brackets. */
-const BARE_STOP = /[\s`<>|"'()[\]{}*]/;
+/**
+ * CJK and full-width punctuation (owner 12-03: Brain's "（17:28）：/home/…/dashboard.html" was plain text, the "）："
+ * glued onto the path): ideographic space, `、。《》「」『』【】`, full-width `，：；！？（）` and the rest of the ASCII
+ * look-alikes, curly quotes. Letters and digits of the same blocks (`々`, `Ａ`, `１`) belong to names.
+ */
+const CJK_PUNCTUATION = "\u2018\u2019\u201c\u201d\u3000-\u3004\u3008-\u3020\u3030\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65";
+/** What ends a path in running text: space, Markdown and table syntax, quotes, brackets and CJK punctuation. */
+const BARE_STOP = new RegExp(`[\\s\`<>|"'()[\\]{}*${CJK_PUNCTUATION}]`);
 /** Punctuation a sentence puts after a path, never its end. */
 const TRAILING = /[.,;:!?。，、；：！？…]+$/;
-const BARE_EXTENSION = /\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?)?(?![A-Za-z0-9._-])/g;
+const BARE_EXTENSION = /\.[A-Za-z0-9]{1,10}(?::\d+(?::\d+)?)?(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])/g;
 const HOME_HINT = /(?:~\/|\/home\/|\/Users\/|\/root\/|[A-Za-z]:[\\/]Users)/;
 /**
  * A path the computer is asked about: no space, quote, bracket or glob; not a URL or an elided `…/a.md`; its

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import { chatFileCandidates, fileKey, linkFilePaths, MAX_CHAT_FILE_CANDIDATES, namedHomeFile } from "./chatPaths";
 import { recognizeSessionFileReference } from "./sessionFilePreview";
 
@@ -259,5 +260,75 @@ describe("<computer>:<path> in a reply (the Mac's name has spaces, an apostrophe
   test("a link in a code block or a Markdown link is left alone", () => {
     expect(linkFilePaths(`\`\`\`\n${RESULT}\n\`\`\``, undefined, names)).toBe(`\`\`\`\n${RESULT}\n\`\`\``);
     expect(linkFilePaths(`[the result](${RESULT.replace(/ /g, "%20")})`, undefined, names)).toBe(`[the result](${RESULT.replace(/ /g, "%20")})`);
+  });
+});
+
+describe("a path right after CJK punctuation (owner 12-03: Brain's “（17:28）：/home/…” was plain text)", () => {
+  const DASHBOARD = "/home/daoleno/.mewla/brain/workspace/worklog/mewla-telemetry-1125/dashboard.html";
+
+  test("the owner's exact sentence links the dashboard and nothing else", () => {
+    const reply = `看板按新的 24 小时窗口重建好了（17:28）：${DASHBOARD}`;
+    expect(destinations(linkFilePaths(reply))).toEqual([DASHBOARD]);
+    expect(linkFilePaths(reply)).toBe(`看板按新的 24 小时窗口重建好了（17:28）：[${DASHBOARD}](<${DASHBOARD}>)`);
+    expect(chatFileCandidates(reply)).toEqual([]);
+  });
+
+  test("a path that is not a home's is asked about as itself, not with the sentence glued on", () => {
+    expect(chatFileCandidates("重建好了（17:28）：/srv/out/dashboard.html")).toEqual(["/srv/out/dashboard.html"]);
+    expect(chatFileCandidates("结果：reports/q3/summary.md。")).toEqual(["reports/q3/summary.md"]);
+    expect(destinations(linkFilePaths("结果（见）：reports/q3/summary.md。", new Set(["reports/q3/summary.md"])))).toEqual(["reports/q3/summary.md"]);
+  });
+
+  test("Windows and computer-qualified paths follow CJK punctuation too", () => {
+    const win = "C:\\Users\\me\\报告\\a.html";
+    expect(destinations(linkFilePaths(`已生成（17:28）：${win}。`))).toEqual([win]);
+    const computers = ["MacBook"];
+    expect(destinations(linkFilePaths("已生成（17:28）：MacBook:/Users/me/a.html。", NO_FILES, computers))).toEqual(["MacBook:/Users/me/a.html"]);
+  });
+
+  test("full-width letters and digits and 々 in a name stay in the path", () => {
+    expect(destinations(linkFilePaths("见：/home/me/佐々木Ａ１.pdf。"))).toEqual(["/home/me/佐々木Ａ１.pdf"]);
+  });
+
+  const NO_FILES: ReadonlySet<string> = new Set();
+  const OPENERS = ["", " ", "见", "重建好了（17:28）：", "：", "，", "。", "、", "；", "（", "「", "『", "【", "《", "“", "‘", "\u3000", "(", "[", "\"", "'", "- ", "完成 ", "done: "];
+  const CLOSERS = ["", "。", "，", "、", "；", "：", "！", "？", "）", "」", "』", "】", "》", "”", "’", ".", ",", ";", ":", "!", "?", ")", "]", "\"", "'", "…", "。）", "”。", "），", "。」"];
+  const word = fc.stringOf(fc.constantFrom(..."abcdefgz09_-报告图"), { minLength: 1, maxLength: 8 });
+  const folder = fc.array(word, { minLength: 1, maxLength: 4 });
+  const file = fc.tuple(word, fc.constantFrom("html", "md", "pdf", "png", "txt")).map(([name, ext]) => `${name}.${ext}`);
+  const homePath = fc.tuple(fc.constantFrom("/home/me/", "/Users/me/", "/root/", "~/"), folder, file).map(([home, dirs, name]) => `${home}${dirs.join("/")}/${name}`);
+  const otherPath = fc.tuple(fc.constantFrom("/srv/", "/data/", "reports/", "./"), folder, file).map(([root, dirs, name]) => `${root}${dirs.join("/")}/${name}`);
+  const windowsPath = fc.tuple(folder, file).map(([dirs, name]) => `D:\\Work\\${dirs.join("\\")}\\${name}`);
+
+  test("property: any opener, any home path, any closer: that path is linked, once, and only it", () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...OPENERS), homePath, fc.constantFrom(...CLOSERS), fc.constantFrom("", "后面还有字"), (before, path, after, tail) => {
+        const reply = `${before}${path}${after}${tail}`;
+        expect(destinations(linkFilePaths(reply))).toEqual([path]);
+        expect(chatFileCandidates(reply)).toEqual([]);
+      }),
+      { numRuns: 600 },
+    );
+  });
+
+  test("property: any opener, any other path, any closer: exactly that path is a candidate and, once it exists, linked", () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...OPENERS), otherPath, fc.constantFrom(...CLOSERS), (before, path, after) => {
+        const reply = `${before}${path}${after}`;
+        expect(chatFileCandidates(reply)).toEqual([path]);
+        expect(destinations(linkFilePaths(reply, new Set([path])))).toEqual([path]);
+        expect(destinations(linkFilePaths(reply))).toEqual([]);
+      }),
+      { numRuns: 600 },
+    );
+  });
+
+  test("property: a Windows path after CJK punctuation is that path", () => {
+    fc.assert(
+      fc.property(fc.constantFrom("见：", "（17:28）：", "「", "，", " "), windowsPath, fc.constantFrom("", "。", "）", "，"), (before, path, after) => {
+        expect(chatFileCandidates(`${before}${path}${after}`)).toEqual([path]);
+      }),
+      { numRuns: 300 },
+    );
   });
 });
