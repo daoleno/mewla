@@ -1,1 +1,3 @@
 ecb4c254c	daemon/terminal/host_prop_test.go	TestPropHostOutputNeverSendsHalfACharacter	scripts/props/seams/ecb4c254c.patch
+9c4ba8dea	client/core/extensions/connectionsFlowClock.prop.test.ts	prop:	
+5b0ab38b2	daemon/terminal/manager_dedup_prop_test.go	TestPropManagerOneViewPerOwnerAndTarget	
