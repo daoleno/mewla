@@ -61,6 +61,8 @@ export class TerminalSession {
   /** The grid the view measured out of sight: the one it opens with if it never had another. */
   private hiddenGrid: { cols: number; rows: number } | null = null;
   private opening = false;
+  /** The open under way was sent (not still waiting behind another view's open on this connection). */
+  private asked = false;
   /** When the first open was asked (`terminalTiming`); null until then. */
   private firstOpen: number | null = null;
   private again: ReturnType<typeof setTimeout> | undefined;
@@ -91,7 +93,9 @@ export class TerminalSession {
       transport.on("moved", () => {
         if (this.closed || this.exited) return;
         if (this.opening) {
-          if (this.size) this.send({ type: "terminal_open", target_id: this.targetId, ...this.size });
+          // Only an open already sent is asked again: one still waiting its turn sends on the new socket by itself,
+          // and asking for it twice left an answer over for the next open on the connection, another view's.
+          if (this.asked && this.size) this.send({ type: "terminal_open", target_id: this.targetId, ...this.size });
           return;
         }
         this.sessionId = null;
@@ -276,10 +280,14 @@ export class TerminalSession {
         stopFailed();
         clearTimeout(timer);
         this.opening = false;
+        this.asked = false;
         action();
         resolve();
       };
-      const stopOpened = this.transport.on("terminal_opened", (frame) => done(() => {
+      // The computer answers opens in order, and names the Session it opened (`target_id`): an answer for another
+      // Session is another view's (an open given up on, whose answer came late), never this one's.
+      const forMe = (frame: Frame) => typeof frame.target_id !== "string" || frame.target_id === this.targetId;
+      const stopOpened = this.transport.on("terminal_opened", (frame) => forMe(frame) && done(() => {
         const id = typeof frame.session_id === "string" ? frame.session_id : "";
         if (!id) return;
         // Closed while it was opening: give the attachment back.
@@ -292,7 +300,7 @@ export class TerminalSession {
         if (this.size && (cols !== this.size.cols || rows !== this.size.rows)) this.send({ type: "terminal_resize", session_id: id, ...this.size });
       }));
       const stopFailed = this.transport.on("terminal_error", (frame) => {
-        if (frame.session_id) return;
+        if (frame.session_id || !forMe(frame)) return;
         const message = String(frame.message ?? "The terminal could not open.");
         if (NOT_YET.test(message) && Date.now() - (this.firstOpen ?? Date.now()) < terminalTiming.notYetForMs) {
           return done(() => {
@@ -303,7 +311,8 @@ export class TerminalSession {
         done(() => this.handlers.error(message));
       });
       const timer = setTimeout(() => done(() => this.handlers.error("The terminal did not open.")), OPEN_TIMEOUT_MS);
-      if (!this.send({ type: "terminal_open", target_id: this.targetId, ...this.size })) done(() => {});
+      if (this.send({ type: "terminal_open", target_id: this.targetId, ...this.size })) this.asked = true;
+      else done(() => {});
     });
   }
 

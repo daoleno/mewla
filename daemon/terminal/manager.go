@@ -219,6 +219,7 @@ func (m *Manager) Open(ownerID, backendName, targetID string, opts OpenOptions, 
 	size := session.Size()
 	send(map[string]any{
 		"type":       "terminal_opened",
+		"target_id":  targetID,
 		"session_id": session.ID(),
 		"backend":    backendName,
 		"cols":       size.Cols,

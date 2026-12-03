@@ -1948,13 +1948,13 @@ func (s *Server) handleTerminalMessage(conn *websocket.Conn, raw clientMessage) 
 		target, err := s.terminalTarget(targetID)
 		if err != nil {
 			log.Printf("terminal: cannot open %s: %v", targetID, err)
-			s.sendJSON(conn, map[string]any{"type": "terminal_error", "code": "open_failed", "message": err.Error()})
+			s.sendJSON(conn, map[string]any{"type": "terminal_error", "code": "open_failed", "target_id": targetID, "message": err.Error()})
 			return
 		}
 		_, err = s.terminal.Open(clientID(conn), terminal.HostBackendName, targetID, terminal.OpenOptions{Cols: raw.Cols, Rows: raw.Rows, Socket: target.Socket}, func(v any) { s.sendJSONWhenRoom(conn, v) })
 		if err != nil {
 			log.Printf("terminal: cannot open %s: %v", targetID, err)
-			s.sendJSON(conn, map[string]any{"type": "terminal_error", "code": "open_failed", "message": err.Error()})
+			s.sendJSON(conn, map[string]any{"type": "terminal_error", "code": "open_failed", "target_id": targetID, "message": err.Error()})
 			return
 		}
 		log.Printf("terminal: opened %s", targetID)
