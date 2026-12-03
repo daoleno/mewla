@@ -39,6 +39,16 @@ var latencyShape = latencyFixtureShape{
 	AdmissionEvery: 6, UnclaimedEvery: 32, UserEvery: 35, ResultEveryNth: 3, OpenEvery: 74,
 }
 
+// latencyPhrases vary the chat text so a search term matches a share of rows
+// like it does in a real chat: "release" one row in eighteen, "the" half.
+var latencyPhrases = []string{
+	"the build is green", "tests pass on the branch", "waiting for review", "merged into main",
+	"the worker is still running", "nothing changed since the last check", "opened a pull request",
+	"the fix is in", "rebased onto main", "the daemon restarted cleanly", "notes are in the worklog",
+	"asked for a decision", "measured it again", "the phone shows the new screen", "left a comment",
+	"the queue is empty", "release notes drafted", "one more pass before done",
+}
+
 // writeLatencyFixture builds an invented Brain under root with shape.
 func writeLatencyFixture(tb testing.TB, root string, shape latencyFixtureShape) {
 	tb.Helper()
@@ -97,7 +107,7 @@ func writeLatencyFixture(tb testing.TB, root string, shape latencyFixtureShape) 
 		thread := threadOf(i)
 		item := TimelineItem{
 			ID: fmt.Sprintf("chat-%06d", i), ThreadID: thread, SessionID: "session-" + thread,
-			Role: "assistant", Kind: "assistant_message", Body: fmt.Sprintf("Invented reply %d about the release plan", i),
+			Role: "assistant", Kind: "assistant_message", Body: fmt.Sprintf("Invented reply %d: %s", i, latencyPhrases[i%len(latencyPhrases)]),
 			CreatedAt: at(i * 5),
 		}
 		switch {

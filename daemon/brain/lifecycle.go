@@ -2307,6 +2307,19 @@ func (s *Store) unprojectedBrainInputAdmissions(limit int) ([]BrainInputAdmissio
 	return out, more, conflicts, nil
 }
 
+// threadsWithOpenAdmissions names the threads holding an admission row still
+// waiting for its provider echo: the only rows reconcileAdmissionEchoes can
+// credit, so the other threads need no echo pass.
+func threadsWithOpenAdmissions(items []TimelineItem) map[string]bool {
+	open := map[string]bool{}
+	for _, item := range items {
+		if IsBrainInputAdmission(item) && strings.TrimSpace(item.AdmissionEchoEventID) == "" {
+			open[strings.TrimSpace(item.ThreadID)] = true
+		}
+	}
+	return open
+}
+
 type unprojectedAdmissionsMemo struct {
 	valid     bool
 	rev       uint64
@@ -2335,6 +2348,7 @@ func (s *Store) unprojectedBrainInputAdmissionsLocked(limit int) ([]BrainInputAd
 	byID := timelineFirstIndexByID(allItems)
 	echoPending := map[string]bool{}
 	reconciledThreads := map[string]bool{}
+	var openThreads map[string]bool
 	out := make([]BrainInputAdmission, 0, limit)
 	var conflicts []error
 	for _, admission := range database.BrainInputAdmissions {
@@ -2356,13 +2370,12 @@ func (s *Store) unprojectedBrainInputAdmissionsLocked(limit int) ([]BrainInputAd
 		if canonicalIndex >= 0 {
 			if !reconciledThreads[admission.ThreadID] {
 				reconciledThreads[admission.ThreadID] = true
-				view, err := s.timelineThreadViewLocked(admission.ThreadID)
-				if err != nil {
-					return nil, false, nil, err
-				}
 				// Only a row still waiting for its echo can be credited one.
-				if view.openAdmissions > 0 {
-					_, claims, _ := reconcileAdmissionEchoes(view.rows, database.BrainInputAdmissions, admission.ThreadID, "", nil)
+				if openThreads == nil {
+					openThreads = threadsWithOpenAdmissions(allItems)
+				}
+				if openThreads[admission.ThreadID] {
+					_, claims, _ := reconcileThreadAdmissionEchoes(allItems, database.BrainInputAdmissions, admission.ThreadID, "", nil)
 					for rowID := range claims {
 						echoPending[rowID] = true
 					}
