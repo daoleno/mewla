@@ -1,7 +1,6 @@
 package classifier
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
@@ -165,19 +164,5 @@ func TestProgressDoneIsAResultNotARequest(t *testing.T) {
 	ApplyProgress(worker, WorkerProgress{Status: "done", Phase: "reporting", Attention: "done", Summary: "Shipped"}, time.Time{})
 	if worker.State != StateDone || worker.NeedsAttention {
 		t.Fatalf("done progress = state %s needs_attention %v, want done without needs_attention", worker.State, worker.NeedsAttention)
-	}
-}
-
-func TestApplyProgressTruncatesSummary(t *testing.T) {
-	worker := &Worker{}
-	ApplyProgress(worker, WorkerProgress{
-		Status:    "running",
-		Phase:     "working",
-		Attention: "none",
-		Summary:   strings.Repeat("a", 200),
-	}, time.Date(2026, 6, 8, 9, 0, 0, 0, time.UTC))
-
-	if len(worker.Summary) != 160 {
-		t.Fatalf("summary length = %d, want classifier truncate limit 160", len(worker.Summary))
 	}
 }

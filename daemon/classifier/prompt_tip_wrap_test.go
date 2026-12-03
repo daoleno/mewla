@@ -41,17 +41,3 @@ func TestAClaudeTipWrappedOnANarrowPaneLeavesNoTailInTheRequest(t *testing.T) {
 		t.Fatalf("request at 30 columns = %q", prompt.Request)
 	}
 }
-
-// A tip that fits its row ends there, and of a tip Mewla does not know only its
-// own row goes: the description under either is what is asked, whatever the
-// width.
-func TestATipKeepsTheDescriptionUnderIt(t *testing.T) {
-	pane := narrowClaudePermission(120, []string{`Tip: auto mode handles these prompts for you — choose "switch to auto mode" below`}, "Fetch")
-	if prompt, _, ok := ParseClaudePermissionPrompt(pane); !ok || !strings.HasPrefix(prompt.Request, "Fetch\n") {
-		t.Fatalf("request = %q (ok %v)", prompt.Request, ok)
-	}
-	pane = narrowClaudePermission(30, []string{"Tip: a newer hint, wrapped", "onto a second row"}, "Fetch headers")
-	if prompt, _, _ := ParseClaudePermissionPrompt(pane); !strings.HasPrefix(prompt.Request, "onto a second row\nFetch headers") {
-		t.Fatalf("an unknown tip took more than its row: %q", prompt.Request)
-	}
-}

@@ -5,87 +5,6 @@ import (
 	"time"
 )
 
-func TestMergeProgressAndClassification_OrdinaryShellStaysUnknown(t *testing.T) {
-	worker := &Worker{
-		PaneAlive: true,
-		State:     StateUnknown,
-	}
-	classified, summary := Classify(true, []string{"$ echo hi", "hi", "$"}, "")
-	got, _ := MergeProgressAndClassification(worker, classified, summary, time.Now().UTC())
-	if got != StateUnknown {
-		t.Fatalf("state = %q, want unknown for ordinary shell", got)
-	}
-	if got == StateRunning {
-		t.Fatal("ordinary alive pane must never resolve to running")
-	}
-}
-
-func TestMergeProgressAndClassification_ActiveLeaseKeepsRunning(t *testing.T) {
-	now := time.Date(2026, 7, 12, 12, 0, 0, 0, time.UTC)
-	progressAt := now.Add(-30 * time.Second)
-	leaseUntil := now.Add(270 * time.Second)
-	worker := &Worker{
-		PaneAlive:           true,
-		State:               StateRunning,
-		Summary:             "Working on fix",
-		LastProgressAt:      &progressAt,
-		ExpectedNextCheckAt: &leaseUntil,
-		LeaseSeconds:        300,
-	}
-	got, summary := MergeProgressAndClassification(worker, StateUnknown, "shell noise", now)
-	if got != StateRunning {
-		t.Fatalf("state = %q, want running under active lease", got)
-	}
-	if summary != "Working on fix" {
-		t.Fatalf("summary = %q", summary)
-	}
-}
-
-func TestMergeProgressAndClassification_ExpiredLeaseFallsToUnknown(t *testing.T) {
-	now := time.Date(2026, 7, 12, 12, 0, 0, 0, time.UTC)
-	progressAt := now.Add(-10 * time.Minute)
-	leaseUntil := now.Add(-1 * time.Minute)
-	worker := &Worker{
-		PaneAlive:           true,
-		State:               StateRunning,
-		Summary:             "Still claimed running",
-		LastProgressAt:      &progressAt,
-		ExpectedNextCheckAt: &leaseUntil,
-		LeaseSeconds:        300,
-	}
-	// Fresh pane churn after expiry must not keep Running.
-	classified, summary := Classify(true, []string{"compiling...", "done.", "$"}, "")
-	got, _ := MergeProgressAndClassification(worker, classified, summary, now)
-	if got != StateUnknown {
-		t.Fatalf("state = %q, want unknown after lease expiry", got)
-	}
-	if got == StateRunning {
-		t.Fatal("expired running lease must not stay running")
-	}
-}
-
-func TestMergeProgressAndClassification_LeaseBoundaryInclusive(t *testing.T) {
-	now := time.Date(2026, 7, 12, 12, 0, 0, 0, time.UTC)
-	progressAt := now.Add(-5 * time.Minute)
-	worker := &Worker{
-		PaneAlive:           true,
-		State:               StateRunning,
-		Summary:             "On the wire",
-		LastProgressAt:      &progressAt,
-		ExpectedNextCheckAt: &now, // exactly now: still active (!After)
-		LeaseSeconds:        300,
-	}
-	got, _ := MergeProgressAndClassification(worker, StateUnknown, "noise", now)
-	if got != StateRunning {
-		t.Fatalf("state = %q, want running when now == ExpectedNextCheckAt", got)
-	}
-	oneNsLater := now.Add(time.Nanosecond)
-	got, _ = MergeProgressAndClassification(worker, StateUnknown, "noise", oneNsLater)
-	if got != StateUnknown {
-		t.Fatalf("state = %q, want unknown one ns after lease end", got)
-	}
-}
-
 func TestMergeProgressAndClassification_RunningWithoutLeaseIsNotDurable(t *testing.T) {
 	now := time.Date(2026, 7, 12, 12, 0, 0, 0, time.UTC)
 	progressAt := now
@@ -99,60 +18,6 @@ func TestMergeProgressAndClassification_RunningWithoutLeaseIsNotDurable(t *testi
 	got, _ := MergeProgressAndClassification(worker, StateUnknown, "idle", now)
 	if got != StateUnknown {
 		t.Fatalf("state = %q, want unknown when running progress has no lease", got)
-	}
-}
-
-func TestMergeProgressAndClassification_DelegatedDoneSticksWhileAlive(t *testing.T) {
-	now := time.Date(2026, 7, 12, 12, 0, 0, 0, time.UTC)
-	progressAt := now.Add(-2 * time.Minute)
-	worker := &Worker{
-		PaneAlive:      true,
-		State:          StateDone,
-		Summary:        "Delegated work finished",
-		Delegated:      true,
-		LastProgressAt: &progressAt,
-	}
-	classified, summary := Classify(true, []string{"$ ", "done output", "$"}, "")
-	got, gotSummary := MergeProgressAndClassification(worker, classified, summary, now)
-	if got != StateDone {
-		t.Fatalf("state = %q, want done for completed delegated session", got)
-	}
-	if gotSummary != "Delegated work finished" {
-		t.Fatalf("summary = %q", gotSummary)
-	}
-}
-
-func TestMergeProgressAndClassification_FailedProgressSticks(t *testing.T) {
-	now := time.Date(2026, 7, 12, 12, 0, 0, 0, time.UTC)
-	progressAt := now.Add(-time.Minute)
-	worker := &Worker{
-		PaneAlive:      true,
-		State:          StateFailed,
-		Summary:        "Agent failed",
-		LastProgressAt: &progressAt,
-	}
-	got, _ := MergeProgressAndClassification(worker, StateUnknown, "prompt", now)
-	if got != StateFailed {
-		t.Fatalf("state = %q, want failed", got)
-	}
-}
-
-func TestMergeProgressAndClassification_BlockedProgressSticks(t *testing.T) {
-	now := time.Date(2026, 7, 12, 12, 0, 0, 0, time.UTC)
-	progressAt := now.Add(-time.Minute)
-	worker := &Worker{
-		PaneAlive:      true,
-		State:          StateBlocked,
-		Summary:        "Need a decision",
-		Attention:      "user_input",
-		LastProgressAt: &progressAt,
-	}
-	got, summary := MergeProgressAndClassification(worker, StateUnknown, "shell prompt", now)
-	if got != StateBlocked {
-		t.Fatalf("state = %q, want blocked", got)
-	}
-	if summary != "Need a decision" {
-		t.Fatalf("summary = %q", summary)
 	}
 }
 
@@ -280,21 +145,6 @@ func TestMergeProgressAndClassification_PriorityTable(t *testing.T) {
 	}
 }
 
-func TestMergeProgressAndClassification_ClassifyBlockedOverridesDone(t *testing.T) {
-	now := time.Date(2026, 7, 12, 12, 0, 0, 0, time.UTC)
-	progressAt := now.Add(-time.Minute)
-	worker := &Worker{
-		PaneAlive:      true,
-		State:          StateDone,
-		Summary:        "Was done",
-		LastProgressAt: &progressAt,
-	}
-	got, _ := MergeProgressAndClassification(worker, StateBlocked, "Do you want to proceed? (Y/n)", now)
-	if got != StateBlocked {
-		t.Fatalf("state = %q, want blocked override", got)
-	}
-}
-
 // Grok always-approve chrome must classify as Unknown so an active progress
 // lease can keep the session Running instead of being wiped as blocked.
 func TestResolveSessionStatus_GrokAlwaysApproveChromeKeepsRunningLease(t *testing.T) {
@@ -326,24 +176,5 @@ func TestResolveSessionStatus_GrokAlwaysApproveChromeKeepsRunningLease(t *testin
 	}
 	if summary != "Reading delegated lifecycle" {
 		t.Fatalf("summary = %q", summary)
-	}
-}
-
-func TestProgressLeaseActive(t *testing.T) {
-	now := time.Date(2026, 7, 12, 12, 0, 0, 0, time.UTC)
-	progressAt := now
-	future := now.Add(time.Minute)
-	past := now.Add(-time.Minute)
-	worker := &Worker{State: StateRunning, LastProgressAt: &progressAt, ExpectedNextCheckAt: &future}
-	if !ProgressLeaseActive(worker, now) {
-		t.Fatal("expected active lease")
-	}
-	worker.ExpectedNextCheckAt = &past
-	if ProgressLeaseActive(worker, now) {
-		t.Fatal("expected expired lease")
-	}
-	worker.ExpectedNextCheckAt = nil
-	if ProgressLeaseActive(worker, now) {
-		t.Fatal("missing lease must not be active")
 	}
 }

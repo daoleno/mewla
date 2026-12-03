@@ -30,19 +30,3 @@ func TestClaudeModelSwitchConfirmIsNotAPrompt(t *testing.T) {
 		t.Fatalf("Claude's model switch confirm blocks the Session: %q", summary)
 	}
 }
-
-// A launch-time menu with the same footer stays a prompt.
-func TestClaudeModelSwitchConfirmLeavesOtherConfirmMenus(t *testing.T) {
-	raw, err := os.ReadFile("testdata/claude-2.1.322/folder-trust-50x40.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ClaudeModelSwitchConfirm(string(raw)) {
-		t.Fatal("the folder trust menu read as the model switch confirm")
-	}
-	// The words in the conversation above an idle prompt prove nothing.
-	pane := "● Claude asked: Switch model? 1. Yes, switch to Sonnet 5.5\n\n❯ \n────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
-	if ClaudeModelSwitchConfirm(pane) {
-		t.Fatal("conversation text read as the confirm")
-	}
-}

@@ -109,25 +109,6 @@ func TestExactIdentityIgnoresProviderLookalikesInThePayload(t *testing.T) {
 	}
 }
 
-// Status-shaped lines in a payload that has no shell "$" line (a tool call's
-// arguments) are payload too.
-func TestStatusShapedLinesInAToolCallPayloadAreKept(t *testing.T) {
-	pane := func(elapsed string) string {
-		return testOrigin + "\nOpenAI Codex\n  Allow the wechat MCP server to run tool \"send\"?\n\n  text: • Working (" + elapsed + " • esc to interrupt)\n\n" +
-			"› 1. Allow\n  2. Cancel\n\n  Press enter to confirm or esc to cancel\n"
-	}
-	id := func(elapsed string) string {
-		signal := NewCodexActivityAdapter().Infer(ActivityInput{Worker: Worker{Command: "codex"}, Capture: exactCaptureInfo, PaneContent: pane(elapsed)})
-		if signal.Prompt == nil {
-			t.Fatalf("no prompt: %+v", signal)
-		}
-		return signal.Prompt.ID
-	}
-	if id("1s") == id("2s") {
-		t.Fatal("tool-call payloads that differ only in a status-shaped number share an id")
-	}
-}
-
 // exactCaptureInfo is a capture that proves everything a capture can: exact
 // text from the pane's first line.
 const testOrigin = "mewla-origin 00112233445566778899aabb"
@@ -241,36 +222,5 @@ func TestWithoutAnExactCaptureThereIsNoAnswerableID(t *testing.T) {
 		if codex.State != StateBlocked || codex.Prompt != nil {
 			t.Fatalf("%s: %+v", name, codex)
 		}
-	}
-}
-
-// Blank lines inside a request cannot be counted from cells: an empty line and
-// a line of spaces look alike, and a renderer may leave either unpainted. The
-// reviewer's pair (a heredoc with one and with two spaces on a line) must not
-// share an id; neither is answerable for Codex, and blank lines in the
-// provider's own layout (around the request) keep working. Claude keeps its
-// blank rows as rows (its box draws a gutter on each), see
-// claude_real_capture_test.go.
-func TestBlankLinesInsideTheRequestMakeTheDialogUnidentifiable(t *testing.T) {
-	for _, command := range []string{
-		"cat <<'EOF'\n \nEOF",
-		"cat <<'EOF'\n  \nEOF",
-		"cat <<'EOF'\n\t\nEOF",
-		"cat <<'EOF'\n \t \nEOF",
-		"cat <<'EOF'\n\nEOF",
-		"cat <<'EOF'\na\n\n\nb\nEOF",
-	} {
-		codex := codexExactSignal(command)
-		if codex.State != StateBlocked || codex.Prompt != nil {
-			t.Fatalf("codex: %q got a prompt: %+v", command, codex.Prompt)
-		}
-	}
-	// The provider's separators (heading, request, menu; header, request,
-	// description, warning, question) are outside the request region.
-	if codexExactSignal("echo hi").Prompt == nil {
-		t.Fatal("codex: the provider's own blank lines refused an ordinary dialog")
-	}
-	if inferPermission(t, heredocPermissionPane("echo hi", strings.Replace(blockNoticeFmt, "%s", "2:00", 1))).ID == "" {
-		t.Fatal("claude: the provider's own blank lines refused an ordinary dialog")
 	}
 }

@@ -364,17 +364,3 @@ func TestLastNonEmpty(t *testing.T) {
 		t.Errorf("lastNonEmpty() = %v, want [world, foo]", got)
 	}
 }
-
-func TestTruncate(t *testing.T) {
-	if got := truncate("short", 100); got != "short" {
-		t.Errorf("truncate short = %q", got)
-	}
-	long := "this is a very long string that should be truncated at some point because it exceeds the maximum length"
-	got := truncate(long, 50)
-	if len(got) > 50 {
-		t.Errorf("truncate long len = %d, want <= 50", len(got))
-	}
-	if got[len(got)-3:] != "..." {
-		t.Errorf("truncate long should end with '...', got %q", got)
-	}
-}

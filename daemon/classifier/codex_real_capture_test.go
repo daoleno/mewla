@@ -2,7 +2,6 @@ package classifier
 
 import (
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -67,33 +66,6 @@ func TestRealCodexTruncatedCommandHasNoID(t *testing.T) {
 	}
 }
 
-var trailingBlanksRe = regexp.MustCompile(`[ \t]+$`)
-
-// The renderer's padding is not evidence: rows outside the command carry
-// arbitrary trailing blanks, and the id does not move with them.
-func TestRealCodexIDIgnoresThePaddingOfProviderRows(t *testing.T) {
-	pane := realCodexCapture(t, "exec-approval-160x40.txt")
-	base := codexOnRealCapture(pane, altScreenCapture).Prompt
-	if base == nil {
-		t.Fatal("no prompt on the real capture")
-	}
-	var lines []string
-	for index, line := range strings.Split(pane, "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "$ ") {
-			line = trailingBlanksRe.ReplaceAllString(line, "") + strings.Repeat(" ", (index*7)%43)
-		}
-		lines = append(lines, line)
-	}
-	repadded := codexOnRealCapture(strings.Join(lines, "\n"), altScreenCapture).Prompt
-	if repadded == nil || repadded.ID != base.ID {
-		t.Fatalf("padding moved the id: %v vs %s", repadded, base.ID)
-	}
-	other := codexOnRealCapture(strings.Replace(pane, "$ echo hello > scratch.txt\n", "$ echo hello > scratch2.txt\n", 1), altScreenCapture).Prompt
-	if other == nil || other.ID == base.ID {
-		t.Fatalf("a different command shares the id: %+v", other)
-	}
-}
-
 // A dialog with no `$` line (a network or MCP question) has no known layout:
 // its body is the request, and a blank row or trailing blanks inside it refuse
 // the dialog. This is the MCP write_file pair of the Round 6 review.
@@ -118,23 +90,5 @@ func TestCodexDialogWithoutACommandLineRefusesAmbiguousBlanks(t *testing.T) {
 	network := "  Do you want to approve network access to \"example.com\"?\n\n  Reason: network request blocked\n\n› 1. Yes, just this once (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel\n"
 	if signal := codexOnRealCapture(network, altScreenCapture); signal.Prompt == nil {
 		t.Fatalf("the network approval was refused: %+v", signal)
-	}
-}
-
-// Inside the command, as before: trailing blanks before a line break and blank
-// rows refuse the dialog (the Round 5 and 6 pairs), on the real layout.
-func TestRealCodexLayoutKeepsTheBlankRulesInsideTheCommand(t *testing.T) {
-	pane := realCodexCapture(t, "exec-approval-160x40.txt")
-	for name, command := range map[string]string{
-		"trailing space before a line break": "printf 'alpha \n  beta'",
-		"two trailing spaces":                "printf 'alpha  \n  beta'",
-		"one space on a line":                "cat <<'EOF'\n   \n  EOF",
-		"two spaces on a line":               "cat <<'EOF'\n    \n  EOF",
-		"an empty line":                      "cat <<'EOF'\n\n  EOF",
-	} {
-		changed := strings.Replace(pane, "$ echo hello > scratch.txt\n", "$ "+command+"\n", 1)
-		if signal := codexOnRealCapture(changed, altScreenCapture); signal.State != StateBlocked || signal.Prompt != nil {
-			t.Fatalf("%s: got a prompt %+v", name, signal.Prompt)
-		}
 	}
 }

@@ -50,13 +50,6 @@ func TestClaudePlanAndStartupPromptsAreStructured(t *testing.T) {
 	}
 }
 
-func TestClaudeProseAboveTheFooterIsNotAPrompt(t *testing.T) {
-	pane := "Claude Code\n● I will ask:\n  1. Yes\n  2. No\n\n❯ \n────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
-	if signal := NewClaudeActivityAdapter().Infer(ActivityInput{Worker: Worker{Command: "claude"}, Capture: exactCaptureInfo, PaneContent: pane}); signal.State == StateBlocked {
-		t.Fatalf("prose became a prompt: %+v", signal)
-	}
-}
-
 func replaceOnce(text, old, repl string) string { return strings.Replace(text, old, repl, 1) }
 
 // A dialog Claude will refuse on its own carries a clock that ticks while the

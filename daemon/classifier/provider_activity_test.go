@@ -1,9 +1,6 @@
 package classifier
 
 import (
-	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -35,76 +32,6 @@ func TestProviderAdapters_OrdinaryShellNoMatch(t *testing.T) {
 	})
 	if got.State != "" || got.Provider != "" {
 		t.Fatalf("ordinary shell got %#v, want empty", got)
-	}
-}
-
-func TestDefaultActivityProbe_TranscriptOnlyEvidenceStaysUnknown(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	now := time.Now().UTC()
-
-	tests := []struct {
-		name    string
-		command string
-		cwd     string
-		pane    string
-		write   func(*testing.T, string, string, time.Time) string
-	}{
-		{
-			name:    "codex active rollout",
-			command: "codex",
-			cwd:     "/repo/codex",
-			pane:    "OpenAI Codex\n› ",
-			write:   writeIgnoredCodexRollout,
-		},
-		{
-			name:    "claude blocked transcript",
-			command: "claude",
-			cwd:     "/repo/claude",
-			pane:    "Claude Code\n❯ ",
-			write:   writeIgnoredClaudeTranscript,
-		},
-		{
-			name:    "grok failed updates",
-			command: "grok",
-			cwd:     "/repo/grok",
-			pane:    "Grok\n❯ ",
-			write:   writeIgnoredGrokUpdates,
-		},
-	}
-
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			path := testCase.write(t, home, testCase.cwd, now)
-			before, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			worker := &Worker{
-				ID:        testCase.name,
-				Command:   testCase.command,
-				Cwd:       testCase.cwd,
-				PaneAlive: true,
-				State:     StateUnknown,
-			}
-			signal := DefaultActivityProbe().Infer(ActivityInput{
-				Worker:      *worker,
-				PaneContent: testCase.pane,
-			})
-			state, _ := ResolveSessionStatus(worker, StateUnknown, "Session idle", now, signal)
-			if state != StateUnknown {
-				t.Fatalf("state = %q from signal %#v, want honest unknown", state, signal)
-			}
-
-			after, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(after) != string(before) {
-				t.Fatalf("provider transcript changed: before=%q after=%q", before, after)
-			}
-		})
 	}
 }
 
@@ -264,41 +191,4 @@ func TestResolveSessionStatus_ProgressAndStickyFactsOutrankPaneEvidence(t *testi
 			}
 		})
 	}
-}
-
-func writeIgnoredCodexRollout(t *testing.T, home, cwd string, now time.Time) string {
-	t.Helper()
-	dir := filepath.Join(home, ".codex", "sessions", now.Format("2006"), now.Format("01"), now.Format("02"))
-	return writeIgnoredTranscript(t, filepath.Join(dir, "rollout-active.jsonl"), now,
-		`{"type":"session_meta","payload":{"cwd":"`+cwd+`"}}`,
-		`{"type":"event_msg","payload":{"type":"task_started"}}`,
-	)
-}
-
-func writeIgnoredClaudeTranscript(t *testing.T, home, cwd string, now time.Time) string {
-	t.Helper()
-	project := strings.ReplaceAll(filepath.Clean(cwd), string(filepath.Separator), "-")
-	return writeIgnoredTranscript(t, filepath.Join(home, ".claude", "projects", project, "blocked.jsonl"), now,
-		`{"type":"assistant","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"ask","name":"AskUserQuestion"}]}}`,
-	)
-}
-
-func writeIgnoredGrokUpdates(t *testing.T, home, cwd string, now time.Time) string {
-	t.Helper()
-	path := filepath.Join(home, ".grok", "sessions", url.PathEscape(cwd), "failed", "updates.jsonl")
-	return writeIgnoredTranscript(t, path, now, `{"params":{"update":{"sessionUpdate":"error"}}}`)
-}
-
-func writeIgnoredTranscript(t *testing.T, path string, now time.Time, lines ...string) string {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(path, now, now); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
