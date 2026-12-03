@@ -818,6 +818,12 @@ func (e *Engine) ReviveLostAttempt(id WorkID, sessionID string, token TurnToken)
 		if !recoverableTerminal(st, token, identity.Fence) {
 			return nil, fmt.Errorf("%w: turn %s was not released as lost, or execution moved on after it", ErrStaleInput, token)
 		}
+		// A lost turn that then reported its end is over: a later running
+		// report cannot resume it (its next done would be deduped away and
+		// the Attempt held until the lease lapsed again).
+		if st.SeenSources["done:"+string(token)] {
+			return nil, fmt.Errorf("%w: turn %s already reported its end", ErrStaleInput, token)
+		}
 		own := st.AdmissionByToken(token)
 		for _, other := range st.Admissions {
 			if other == nil || other.TurnToken == token || other.ClaimToken != "" {

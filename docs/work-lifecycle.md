@@ -274,7 +274,13 @@ conversations Claude could still send (11-18).
   resolved as `continue`, and the ask opens its own review, so a Worker that
   kept working after a stall still reaches Brain. If the Turn stops again, that
   is a new loss and a new review. A newer prompt queued behind the loss keeps
-  the slot; the old Turn's report is then refused.
+  the slot; the old Turn's report is then refused. A Turn that already
+  reported done after its loss is over and is not resumed.
+- A Session belongs to the newest prompt Brain sent it, whatever its Work. A
+  report on an older Turn of another Work is refused and changes nothing.
+  When the newest prompt is admitted while another Work's older Turn still
+  holds the Session (it never reported its end), that Turn is released as
+  lost, so Brain hears it, and the Session is the new Work's.
 
 **Refused progress reports.** A `worker progress` call that cannot be applied
 fails loudly, never silently. The error names the reason (the turn was

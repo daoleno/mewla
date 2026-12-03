@@ -1663,6 +1663,9 @@ func (s *Store) prepareDelegatedSignalTurnOnce(database *presentationDatabase, f
 		return s.rejectDelegatedTurn(fact, s.latestSignalTurn(fact.SessionID), false, "was reported before its prompt was sent")
 	}
 	if admission.Status == lifecycle.AdmissionPrepared || admission.Status == lifecycle.AdmissionAmbiguous {
+		if err := s.claimSessionForTurnLocked(state, fact); err != nil {
+			return err
+		}
 		next, err := s.fsm.AcceptAdmissionBySignal(state.ID, admission.TurnToken, admission.SessionID)
 		var moved *lifecycle.SteerTargetMovedError
 		switch {
@@ -1694,6 +1697,9 @@ func (s *Store) prepareDelegatedSignalTurnOnce(database *presentationDatabase, f
 		// The supervisor released this turn as lost (a stall, a lapsed lease),
 		// but the Worker is reporting on it: it is alive. The Worker's own exact
 		// report overrides the inference and the turn resumes.
+		if err := s.claimSessionForTurnLocked(state, fact); err != nil {
+			return err
+		}
 		revived, err := s.fsm.ReviveLostAttempt(state.ID, fact.SessionID, token)
 		switch {
 		case err == nil:
@@ -1705,6 +1711,11 @@ func (s *Store) prepareDelegatedSignalTurnOnce(database *presentationDatabase, f
 	}
 	if !activeAttempt && !lateTerminal && !duplicateTerminal {
 		return s.explainInactiveTurn(state, fact)
+	}
+	if activeAttempt {
+		if err := s.takeSessionLocked(database, state, fact.SessionID, now); err != nil {
+			return err
+		}
 	}
 	if lateTerminal {
 		if current, found := currentTurnForSession(*database, fact.SessionID); !found ||
@@ -1730,6 +1741,61 @@ func (s *Store) prepareDelegatedSignalTurnOnce(database *presentationDatabase, f
 			PiFlag: admission.TranscriptFlag, PiPath: admission.TranscriptPath},
 		SignalProtocol: true, LeaseDeadline: now.Add(turnLeaseGrace).UTC(), UpdatedAt: now,
 	})
+	return nil
+}
+
+// claimSessionForTurnLocked applies SESS-OWNER before a report admits or
+// revives its turn: the newest prompt Brain sent a Session owns it, whichever
+// Work it is for ("a reused Session that has since taken another Work's turn
+// is finished for this one"). The lifecycle engine fences prompts within one
+// Work only, so a turn older than the Session's newest prompt for another
+// Work is refused here, naming that prompt, and admits or revives nothing.
+// takeSessionLocked finishes the rule once the turn holds its Attempt.
+func (s *Store) claimSessionForTurnLocked(state *lifecycle.State, fact *watcher.TurnFact) error {
+	latest := s.latestSignalTurn(fact.SessionID)
+	if latest == "" || latest == fact.TurnID {
+		return nil
+	}
+	if newer, found := s.fsm.Find(func(candidate *lifecycle.State) bool {
+		return candidate.AdmissionByToken(lifecycle.TurnToken(latest)) != nil
+	}); found && newer.ID != state.ID {
+		return s.rejectDelegatedTurn(fact, latest, false,
+			"was superseded by a newer prompt Brain sent this Session for another Work")
+	}
+	return nil
+}
+
+// takeSessionLocked runs once a turn holds the active Attempt on its
+// Session: another Work's Attempt still on that Session from an older prompt
+// (a turn that never reported its end) is released as lost, which tells
+// Brain. Only an older holder is released, so a stale report never takes the
+// Session from a newer prompt.
+func (s *Store) takeSessionLocked(database *presentationDatabase, state *lifecycle.State, sessionID string, now time.Time) error {
+	if state.Attempt == nil || state.Attempt.SessionID != sessionID {
+		return nil
+	}
+	own := state.AdmissionByToken(state.Attempt.TurnToken)
+	if own == nil {
+		return nil
+	}
+	var holders []*lifecycle.State
+	s.fsm.Each(func(candidate *lifecycle.State) {
+		if candidate.ID == state.ID || candidate.Attempt == nil || candidate.Attempt.SessionID != sessionID {
+			return
+		}
+		if theirs := candidate.AdmissionByToken(candidate.Attempt.TurnToken); theirs != nil && theirs.PreparedSeq < own.PreparedSeq {
+			holders = append(holders, candidate)
+		}
+	})
+	for _, holder := range holders {
+		identity := lifecycle.AttemptIdentity{SessionID: holder.Attempt.SessionID, TurnToken: holder.Attempt.TurnToken, Fence: holder.Attempt.Generation}
+		if _, err := s.fsm.ReportTurnLost(holder.ID, identity, "session_taken_by_newer_prompt"); err != nil {
+			return fmt.Errorf("release Work %s's turn %s from Session %s: %w", holder.ID, identity.TurnToken, sessionID, err)
+		}
+		if err := s.fsmSyncWorkLocked(database, string(holder.ID), now); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
