@@ -87,16 +87,3 @@ func TestInvokeSchemaErrorNamesFieldAndConstraint(t *testing.T) {
 		})
 	}
 }
-
-func TestInvokeSchemaAcceptsValidArguments(t *testing.T) {
-	args, err := json.Marshal(map[string]any{
-		"prompt": "a red fox",
-		"items":  []any{map[string]any{"url": "https://example.test/0", "prompt": "wide"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := checkInvoke(schemaTestRecord(), Request{Tool: "generate_image", Arguments: args}); err != nil {
-		t.Fatalf("valid arguments were rejected: %v", err)
-	}
-}

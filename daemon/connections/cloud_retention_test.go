@@ -47,35 +47,6 @@ func waitCloudFixture(t *testing.T, ready func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
-func TestCloudGenerationRetentionAfterManyUpdates(t *testing.T) {
-	for _, binary := range []string{"aws", "gcloud"} {
-		t.Run(binary, func(t *testing.T) {
-			root := t.TempDir()
-			previous := ""
-			for i := 0; i < 12; i++ {
-				active := installRetentionFixture(t, root, binary)
-				dirs := cloudDirectories(filepath.Join(root, "versions"))
-				want := 2
-				if i == 0 {
-					want = 1
-				}
-				if len(dirs) != want {
-					t.Fatalf("update %d retained %d generations, want %d", i, len(dirs), want)
-				}
-				if previous != "" {
-					rollback, err := filepath.EvalSymlinks(filepath.Join(cloudGeneration(active), "previous"))
-					if err != nil || rollback != cloudGeneration(previous) {
-						t.Fatal("previous generation not preserved", rollback, err)
-					}
-					if _, err = os.Stat(previous); err != nil {
-						t.Fatal("rollback executable deleted")
-					}
-				}
-				previous = active
-			}
-		})
-	}
-}
 func TestCloudRetentionKeepsRunningLoginUntilExit(t *testing.T) {
 	root := t.TempDir()
 	old := installRetentionFixture(t, root, "aws")

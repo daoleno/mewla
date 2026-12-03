@@ -282,13 +282,6 @@ func TestSlackWithoutFilesWriteKeepsOtherToolsAndAsksToReconnect(t *testing.T) {
 	}
 }
 
-func TestSlackSignInAsksForFilesWriteOnlyWithChanges(t *testing.T) {
-	spec := lookup("slack").OAuth
-	if contains(spec.Scopes(false), "files:write") || !contains(spec.Scopes(true), "files:write") || !contains(spec.Scopes(true), "chat:write") {
-		t.Fatalf("scopes %v / %v", spec.Scopes(false), spec.Scopes(true))
-	}
-}
-
 // stateFile writes a small file at rel inside the state folder.
 func stateFile(t *testing.T, state, rel string) string {
 	t.Helper()

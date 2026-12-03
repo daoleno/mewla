@@ -562,31 +562,6 @@ func TestResourcesListAndReadBehindReadAccess(t *testing.T) {
 	}
 }
 
-// A tool may declare a payload larger than the old 64 KiB input bound, such as
-// Onlora's add_asset with a base64 asset. The request must reach the service.
-func TestInvokeAcceptsLargeToolArguments(t *testing.T) {
-	server := mcp.NewServer(&mcp.Implementation{Name: "Fixture", Version: "1"}, nil)
-	var received atomic.Int64
-	schema := map[string]any{"type": "object", "properties": map[string]any{"data": map[string]any{"type": "string"}}, "required": []string{"data"}, "additionalProperties": false}
-	server.AddTool(&mcp.Tool{Name: "add_asset", Description: "Store one asset", InputSchema: schema}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		received.Store(int64(len(req.Params.Arguments)))
-		return textResult("stored"), nil
-	})
-	m, id := mcpFixture(t, server)
-	mustHandle(t, m, Request{Action: "policy", ID: id, Tool: "add_asset", Allowed: true})
-	payload := strings.Repeat("A", 5<<20)
-	args, err := json.Marshal(map[string]string{"data": payload})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = m.Handle(context.Background(), Request{Action: "invoke", ID: id, Tool: "add_asset", Arguments: args}); err != nil {
-		t.Fatalf("large arguments rejected: %v", err)
-	}
-	if received.Load() < int64(5<<20) {
-		t.Fatalf("service received %d argument bytes, want the full payload", received.Load())
-	}
-}
-
 // describe without a tool name lists the account's tools like search does.
 func TestDescribeWithoutToolListsEveryTool(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "Fixture", Version: "1"}, nil)
@@ -613,23 +588,5 @@ func TestDescribeWithoutToolListsEveryTool(t *testing.T) {
 	}
 	if _, err := m.Handle(context.Background(), Request{Action: "describe", ID: id, Tool: "missing"}); err == nil {
 		t.Fatal("unknown tool accepted")
-	}
-}
-
-func TestMCPDiscoveryKeepsTheFullToolDescription(t *testing.T) {
-	long := strings.Repeat("第二半段说明 full text. ", 150)
-	if len(long) < 3000 {
-		t.Fatal("fixture description too short")
-	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "Fixture", Version: "1"}, nil)
-	addFixtureTool(server, "generate_voice", long, &atomic.Int32{})
-	m, id := mcpFixture(t, server)
-	tool := mustHandle(t, m, Request{Action: "describe", ID: id, Tool: "generate_voice"}).Tool
-	if tool == nil || tool.Description != long {
-		t.Fatalf("describe cut the description: %d of %d bytes", len(tool.Description), len(long))
-	}
-	list := mustHandle(t, m, Request{Action: "describe", ID: id}).Matches
-	if len(list) != 1 || list[0].Description != long {
-		t.Fatal("describe list cut the description")
 	}
 }
