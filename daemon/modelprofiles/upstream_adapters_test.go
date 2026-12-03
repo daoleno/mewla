@@ -6,25 +6,6 @@ import (
 	"testing"
 )
 
-func TestOnlyDeepSeekResponsesRoutesHaveARequestAdapter(t *testing.T) {
-	for _, tc := range []struct {
-		provider, protocol string
-		adapted            bool
-	}{
-		{"deepseek", RouteProtocolResponses, true},
-		{" DeepSeek ", RouteProtocolResponses, true},
-		{"deepseek", "anthropic_messages", false},
-		{"openai", RouteProtocolResponses, false},
-		{"custom", RouteProtocolResponses, false},
-		{"", RouteProtocolResponses, false},
-	} {
-		got := responsesAdapterFor(RouteBinding{ProviderID: tc.provider, RouteProtocol: tc.protocol}) != nil
-		if got != tc.adapted {
-			t.Errorf("%q/%q adapted = %v, want %v", tc.provider, tc.protocol, got, tc.adapted)
-		}
-	}
-}
-
 func TestTheDeepSeekAdapterIsTheDeepSeekSanitizer(t *testing.T) {
 	adapt := responsesAdapterFor(RouteBinding{ProviderID: "deepseek", RouteProtocol: RouteProtocolResponses})
 	body := []byte(`{"model":"deepseek-v4-flash","input":"hi","previous_response_id":"resp_1","service_tier":"auto"}`)

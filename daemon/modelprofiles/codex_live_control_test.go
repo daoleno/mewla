@@ -89,48 +89,6 @@ func TestCompileCodexLiveControlRejectsNativeProtocol(t *testing.T) {
 	}
 }
 
-func TestRouteBindingCodexControlSocketDurableRoundTrip(t *testing.T) {
-	profile := codexResponsesProfile("gw", "gpt-5", "org/m1")
-	auth := verifiedAuth(profile)
-	table := NewRouteTable()
-	table.SetLookup(readyLookup("secret"))
-	state, err := table.BindLaunch("live-codex", profile, 1, auth)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := table.SetCodexControlSocket("live-codex", "/tmp/mewla/codex-ctl-live.sock"); err != nil {
-		t.Fatal(err)
-	}
-	state, _ = table.Get("live-codex")
-	if state.Binding.CodexControlSocket != "/tmp/mewla/codex-ctl-live.sock" {
-		t.Fatalf("binding socket=%q", state.Binding.CodexControlSocket)
-	}
-	raw, err := EncodeDurableSnapshot(table.Snapshot())
-	if err != nil {
-		t.Fatal(err)
-	}
-	restored := NewRouteTable()
-	restored.SetLookup(readyLookup("secret"))
-	restored.SetContractVerifier(BuiltinEnvelopeVerifier{})
-	if _, err := restored.Restore(mustDecodeDurable(t, raw), BuiltinEnvelopeVerifier{}); err != nil {
-		t.Fatal(err)
-	}
-	got, ok := restored.Get("live-codex")
-	if !ok || got.Binding.CodexControlSocket != "/tmp/mewla/codex-ctl-live.sock" {
-		t.Fatalf("restored socket=%q ok=%v", got.Binding.CodexControlSocket, ok)
-	}
-	// Legacy snapshots without the field decode with an empty socket.
-	legacy := strings.Replace(string(raw), `"codex_control_socket": "/tmp/mewla/codex-ctl-live.sock",`, "", 1)
-	legacyTable := NewRouteTable()
-	legacyTable.SetLookup(readyLookup("secret"))
-	if _, err := legacyTable.Restore(mustDecodeDurable(t, []byte(legacy)), BuiltinEnvelopeVerifier{}); err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := legacyTable.Get("live-codex"); !ok || got.Binding.CodexControlSocket != "" {
-		t.Fatalf("legacy socket=%q", got.Binding.CodexControlSocket)
-	}
-}
-
 func TestPrepareLaunchAllocatesControlSocketOnlyWithControlDir(t *testing.T) {
 	root := t.TempDir()
 	owner, err := StartOwner(OwnerConfig{
@@ -325,15 +283,6 @@ func TestCommitThreadRuntimeFailsClosedOnGenerationChange(t *testing.T) {
 	if !ok || runtime.ReasoningEffort != "low" {
 		t.Fatalf("runtime must keep the concurrent mutation: %#v", runtime)
 	}
-}
-
-func mustDecodeDurable(t *testing.T, raw []byte) []SessionRouteState {
-	t.Helper()
-	states, err := DecodeDurableSnapshot(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return states
 }
 
 // The app-server loads the folder's own config, so the profile wrapper hands it

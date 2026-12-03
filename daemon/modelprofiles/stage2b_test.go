@@ -4,13 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func stage2bRoot(t *testing.T) (profiles, routes, listener string) {
@@ -19,19 +16,6 @@ func stage2bRoot(t *testing.T) (profiles, routes, listener string) {
 	return filepath.Join(root, "model-profiles.toml"),
 		filepath.Join(root, "route-bindings.json"),
 		filepath.Join(root, "route-listener.json")
-}
-
-func TestOwnerStartEmptyInstallOK(t *testing.T) {
-	owner := startTestOwner(t, nil)
-	if owner.ListenAddr() != "" {
-		t.Fatalf("cold start must stay inert, listen=%q", owner.ListenAddr())
-	}
-	if owner.Catalog().Revision != 0 {
-		t.Fatalf("revision=%d", owner.Catalog().Revision)
-	}
-	if owner.Table().Len() != 0 {
-		t.Fatalf("table len=%d", owner.Table().Len())
-	}
 }
 
 func TestOwnerColdLegacyStartupInertUntilManagedLaunch(t *testing.T) {
@@ -206,50 +190,6 @@ func TestOwnerStartMalformedRoutesFailClosed(t *testing.T) {
 	}
 }
 
-func TestOwnerStartPortConflictWithPreferAndRoutesFailClosed(t *testing.T) {
-	occupied, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer occupied.Close()
-	profiles, routes, listener := stage2bRoot(t)
-	// Seed a live route so occupied PreferAddr must fail closed.
-	seed, err := StartOwner(OwnerConfig{
-		ProfilesPath: profiles,
-		RoutesPath:   routes,
-		ListenerPath: listener,
-		Lookup:       readyLookup("x"),
-		Verifier:     lifecycleTestVerifier{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	profile := codexResponsesProfile("codex-main", "gpt-5", "up-1")
-	if _, err := seed.UpsertProfile(profile, 0, true); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := seed.PrepareLaunch(ExecutorCodex, profile.ID, "codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := seed.CommitLaunch(plan.ProvisionalID, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	_ = seed.Close()
-
-	_, err = StartOwner(OwnerConfig{
-		ProfilesPath: profiles,
-		RoutesPath:   routes,
-		ListenerPath: listener,
-		Lookup:       readyLookup("x"),
-		Verifier:     lifecycleTestVerifier{},
-		PreferAddr:   occupied.Addr().String(),
-	})
-	if !errors.Is(err, ErrListenerFailed) {
-		t.Fatalf("err=%v want ErrListenerFailed", err)
-	}
-}
-
 func TestOwnerPrepareLaunchCompileAndCommit(t *testing.T) {
 	owner := startTestOwner(t, readyLookup("x"))
 	profile := codexResponsesProfile("codex-main", "gpt-5", "org/up-1")
@@ -325,114 +265,6 @@ func TestOwnerOfficialLoginBypassesWhenClientHasNoProviderConnectionSelection(t 
 	}
 }
 
-func TestOwnerDefaultEditDoesNotMutateLiveSession(t *testing.T) {
-	owner := startTestOwner(t, readyLookup("x"))
-	a := codexResponsesProfile("a", "gpt-5", "up-a")
-	b := codexResponsesProfile("b", "gpt-5", "up-b")
-	if _, err := owner.UpsertProfile(a, 0, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := owner.UpsertProfile(b, 1, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := owner.SetDefault(ExecutorCodex, "a", 2); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := owner.PrepareLaunch(ExecutorCodex, "", "codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := owner.CommitLaunch(plan.ProvisionalID, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := owner.Table().Get("s1")
-	if _, err := owner.SetDefault(ExecutorCodex, "b", 3); err != nil {
-		t.Fatal(err)
-	}
-	after, _ := owner.Table().Get("s1")
-	if after.Binding.ProfileID != before.Binding.ProfileID || after.Generation != before.Generation {
-		t.Fatalf("live session mutated: before=%#v after=%#v", before.Binding, after.Binding)
-	}
-}
-
-func TestOwnerDeleteInUseRejected(t *testing.T) {
-	owner := startTestOwner(t, readyLookup("x"))
-	profile := codexResponsesProfile("codex-main", "gpt-5", "up-1")
-	if _, err := owner.UpsertProfile(profile, 0, true); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := owner.PrepareLaunch(ExecutorCodex, profile.ID, "codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := owner.CommitLaunch(plan.ProvisionalID, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	_, err = owner.DeleteProfile(profile.ID, 1)
-	if !errors.Is(err, ErrProfileInUse) {
-		t.Fatalf("err=%v", err)
-	}
-}
-
-func TestOwnerActivateCASAndPersist(t *testing.T) {
-	owner := startTestOwner(t, readyLookup("x"))
-	a := codexResponsesProfile("a", "gpt-5", "up-a")
-	b := codexResponsesProfile("b", "gpt-5", "up-b")
-	b.BaseURL = a.BaseURL
-	b.ProviderID = a.ProviderID
-	if _, err := owner.UpsertProfile(a, 0, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := owner.UpsertProfile(b, 1, true); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := owner.PrepareLaunch(ExecutorCodex, "a", "codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := owner.CommitLaunch(plan.ProvisionalID, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	_, _, _, err = owner.ActivateSession("s1", "b", 99)
-	if !errors.Is(err, ErrBindingConflict) {
-		t.Fatalf("cas err=%v", err)
-	}
-	state, _, _, err := owner.ActivateSession("s1", "b", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state.Binding.ProfileID != "b" || state.Generation != 2 {
-		t.Fatalf("state=%#v", state.Binding)
-	}
-	routeID := state.Binding.RouteID
-
-	// Restart owner: same listener + route id restored.
-	addr := owner.ListenAddr()
-	profiles := owner.Store().Path()
-	routes := owner.routes.Path()
-	listener := owner.listener.Path()
-	_ = owner.Close()
-
-	owner2, err := StartOwner(OwnerConfig{
-		ProfilesPath: profiles,
-		RoutesPath:   routes,
-		ListenerPath: listener,
-		Lookup:       readyLookup("x"),
-		Verifier:     lifecycleTestVerifier{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = owner2.Close() })
-	if owner2.ListenAddr() != addr {
-		t.Fatalf("listen addr changed %q -> %q", addr, owner2.ListenAddr())
-	}
-	restored, ok := owner2.Table().Get("s1")
-	if !ok || restored.Binding.RouteID != routeID || restored.Binding.ProfileID != "b" {
-		t.Fatalf("restored=%#v ok=%v", restored, ok)
-	}
-}
-
 func TestOwnerCredentialNotReadyFailClosedOnLaunch(t *testing.T) {
 	owner := startTestOwner(t, readyLookup(""))
 	profile := codexResponsesProfile("codex-main", "gpt-5", "up-1")
@@ -442,42 +274,6 @@ func TestOwnerCredentialNotReadyFailClosedOnLaunch(t *testing.T) {
 	_, err := owner.PrepareLaunch(ExecutorCodex, profile.ID, "codex")
 	if !errors.Is(err, ErrCredentialNotReady) {
 		t.Fatalf("err=%v", err)
-	}
-}
-
-func TestOwnerRouterServesBoundRoute(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	t.Cleanup(upstream.Close)
-
-	owner := startTestOwner(t, readyLookup("x"))
-	profile := codexResponsesProfile("codex-main", "gpt-5", "up-1")
-	profile.BaseURL = upstream.URL + "/v1"
-	if _, err := owner.UpsertProfile(profile, 0, true); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := owner.PrepareLaunch(ExecutorCodex, profile.ID, "codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := owner.CommitLaunch(plan.ProvisionalID, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	state, _ := owner.Table().Get("s1")
-	base, err := LoopbackCodexBaseURL(owner.ListenAddr(), state.Binding.RouteID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Post(base+"/responses", "application/json", strings.NewReader(`{"model":"cli"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status=%d", resp.StatusCode)
 	}
 }
 

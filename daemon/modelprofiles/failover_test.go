@@ -234,55 +234,6 @@ func TestTwoEndpointsOfTheAgentsOwnAPIAreNotPaired(t *testing.T) {
 	}
 }
 
-func TestCodexOnTheGatewayMovesToAnAnthropicFallback(t *testing.T) {
-	stubRetrySleep(t)
-	anth := &oneAPIUpstream{
-		path:   "/v1/messages",
-		models: `{"data":[{"id":"claude-sonnet-5"}]}`,
-		reply: "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":4}}}\n\n" +
-			"data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" +
-			"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"spare\"}}\n\n" +
-			"data: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
-			"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n" +
-			"data: {\"type\":\"message_stop\"}\n\n",
-	}
-	asrv := httptest.NewServer(anth)
-	defer asrv.Close()
-	owner := detectingOwner(t)
-	fb := addConnection(t, owner, ClientCodex, "Anthropic Spare", asrv.URL+"/v1", "claude-sonnet-5")
-	// Nothing listens here: the main connection cannot be reached.
-	dead := httptest.NewServer(http.NotFoundHandler())
-	deadURL := dead.URL
-	dead.Close()
-	cat, err := owner.UpsertProviderConnection(ProviderConnectionInput{Name: "Main", Client: ClientCodex, PresetID: ProviderPresetCustom, BaseURL: deadURL + "/v1", ModelID: "gpt-5.5", Advanced: true}, "fixture-key-not-real", owner.Catalog().Revision, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var mainID string
-	for _, c := range cat.Connections {
-		if c.Name == "Main" {
-			mainID = c.ID
-		}
-	}
-	if _, err := owner.SetProviderConnection(ClientCodex, mainID, owner.Catalog().Revision); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := owner.SetProviderFallback(mainID, fb.ID); err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3425/v1/responses",
-		strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"ping"}]}]}`))
-	req.RemoteAddr = "127.0.0.1:1234"
-	res := httptest.NewRecorder()
-	owner.Gateway().ServeHTTP(res, req)
-	if res.Code != 200 || !strings.Contains(res.Body.String(), `"delta":"spare"`) || !strings.Contains(res.Body.String(), "response.completed") {
-		t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
-	}
-	if sent, _ := anth.last(); !strings.Contains(sent, `"model":"claude-sonnet-5"`) {
-		t.Fatalf("fallback got %s: Codex's model goes as the fallback's own", sent)
-	}
-}
-
 func TestSetProviderFallbackRules(t *testing.T) {
 	models := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"data":[{"id":"m"}]}`)

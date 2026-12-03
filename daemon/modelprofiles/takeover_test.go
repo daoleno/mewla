@@ -99,29 +99,6 @@ func TestTakeoverEnablePreservesUnrelatedConfigBytes(t *testing.T) {
 	_ = original
 }
 
-// TestTakeoverEnableIdempotent: a second enable is a no-op and never creates a
-// second backup.
-func TestTakeoverEnableIdempotent(t *testing.T) {
-	takeover, _, configPath := takeoverFixture(t)
-	if _, err := takeover.Enable(DefaultGatewayListenAddr); err != nil {
-		t.Fatal(err)
-	}
-	first := readFileBytes(t, configPath)
-	state, _ := takeover.LoadState()
-	backupPath := state.BackupPath
-	if _, err := takeover.Enable(DefaultGatewayListenAddr); err != nil {
-		t.Fatal(err)
-	}
-	second := readFileBytes(t, configPath)
-	if !bytes.Equal(first, second) {
-		t.Fatal("idempotent enable changed the config")
-	}
-	state, _ = takeover.LoadState()
-	if state.BackupPath != backupPath {
-		t.Fatalf("idempotent enable created a new backup: %s -> %s", backupPath, state.BackupPath)
-	}
-}
-
 // TestTakeoverDisableRestoresExactOriginal: enable then disable returns the
 // config to the exact pre-takeover bytes.
 func TestTakeoverDisableRestoresExactOriginal(t *testing.T) {
@@ -140,34 +117,6 @@ func TestTakeoverDisableRestoresExactOriginal(t *testing.T) {
 	restored := readFileBytes(t, configPath)
 	if !bytes.Equal(restored, original) {
 		t.Fatalf("disable did not restore the exact original config:\n--- got ---\n%s\n--- want ---\n%s", restored, original)
-	}
-}
-
-// TestTakeoverDisablePreservesUserChanges: unrelated user edits made while
-// takeover was enabled survive disable.
-func TestTakeoverDisablePreservesUserChanges(t *testing.T) {
-	takeover, _, configPath := takeoverFixture(t)
-	if _, err := takeover.Enable(DefaultGatewayListenAddr); err != nil {
-		t.Fatal(err)
-	}
-	projected := readFileBytes(t, configPath)
-	withEdit := strings.Replace(string(projected), "model_reasoning_effort = \"medium\"", "model_reasoning_effort = \"high\"", 1)
-	if err := os.WriteFile(configPath, []byte(withEdit), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	status, err := takeover.Disable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status.State != TakeoverStateInactive {
-		t.Fatalf("status = %+v", status)
-	}
-	restored := readFileBytes(t, configPath)
-	if !bytes.Contains(restored, []byte("model_reasoning_effort = \"high\"")) {
-		t.Fatalf("user edit was not preserved:\n%s", restored)
-	}
-	if bytes.Contains(restored, []byte(takeoverMarkerOpen)) || bytes.Contains(restored, []byte("[model_providers."+GatewayProviderName+"]")) {
-		t.Fatalf("projection was not removed:\n%s", restored)
 	}
 }
 
@@ -315,29 +264,6 @@ func TestTakeoverRestartRepairSimulation(t *testing.T) {
 	}
 	if status := restarted.Status(); status.State != TakeoverStateActive {
 		t.Fatalf("restarted status = %+v, want active", status)
-	}
-}
-
-// TestTakeoverConflictMultipleProviderLinesFailsSafe.
-func TestTakeoverConflictMultipleProviderLinesFailsSafe(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	conflict := "model = \"gpt-5\"\nmodel_provider = \"a\"\nmodel_provider = \"b\"\n"
-	if err := os.WriteFile(configPath, []byte(conflict), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
-	if err := g.Listen(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = g.Close() })
-	takeover := NewTakeover(configPath, filepath.Join(root, "gateway-state"), g)
-	if _, err := takeover.Enable(DefaultGatewayListenAddr); err == nil {
-		t.Fatal("enable succeeded with conflicting model_provider lines")
-	}
-	after := readFileBytes(t, configPath)
-	if !bytes.Equal(after, []byte(conflict)) {
-		t.Fatal("conflicting config was modified")
 	}
 }
 

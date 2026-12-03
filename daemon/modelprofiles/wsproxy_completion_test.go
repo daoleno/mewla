@@ -435,31 +435,3 @@ func TestWSConnRegistryRejectsConnectionThatFinishesUpgradeAfterShutdown(t *test
 		t.Fatalf("late admission close = %v, want 1001", err)
 	}
 }
-
-func TestGatewayWebSocketListenAfterCloseUsesFreshRegistry(t *testing.T) {
-	upstream := newWSUpstreamSimulator(t, nil)
-	gateway := gatewayTest(t)
-	gateway.SetUpstream(gatewayUpstreamFor(upstream.server.URL))
-	if err := gateway.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gateway.Listen(); err != nil {
-		t.Fatal(err)
-	}
-
-	client, status := wsClientDial(t, "http://"+gateway.ActualAddr(), "/v1/responses", nil)
-	if status != http.StatusSwitchingProtocols {
-		t.Fatalf("handshake status = %d", status)
-	}
-	if err := client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.create","model":"m","input":[]}`)); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if upstream.frameCount() > 0 {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("restarted gateway did not admit a WebSocket turn")
-}

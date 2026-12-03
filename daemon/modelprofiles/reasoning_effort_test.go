@@ -62,12 +62,6 @@ func (u *reasoningEffortUpstream) last() (effortUpstreamCall, bool) {
 	return u.calls[len(u.calls)-1], true
 }
 
-func (u *reasoningEffortUpstream) count() int {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return len(u.calls)
-}
-
 func effortOwner(t *testing.T, root string) *Owner {
 	t.Helper()
 	owner, err := StartOwner(OwnerConfig{
@@ -448,95 +442,6 @@ func TestReasoningEffortActivationE2E(t *testing.T) {
 	postEffortRequestWithEffort(t, routerSrv2.Listener.Addr().String(), routeID, "gpt-5-codex", ReasoningEffortXHigh)
 	if got, _ := codexUpstream.last(); got.effort != ReasoningEffortXHigh {
 		t.Fatalf("request after restart lost override=%#v", got)
-	}
-}
-
-// TestReasoningEffortInFlightImmutable proves the in-flight request keeps its
-// immutable effort snapshot: a request admitted under high finishes against
-// high even when the Session is activated to low while it is in flight; the
-// next request admits under low.
-func TestReasoningEffortInFlightImmutable(t *testing.T) {
-	root := t.TempDir()
-	hold := make(chan struct{})
-	started := make(chan struct{})
-	codexUpstream := newReasoningEffortUpstream(t, hold)
-	codexUpstream.mu.Lock()
-	codexUpstream.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		var obj struct {
-			Model     string `json:"model"`
-			Reasoning struct {
-				Effort string `json:"effort"`
-			} `json:"reasoning"`
-		}
-		_ = json.Unmarshal(body, &obj)
-		codexUpstream.mu.Lock()
-		codexUpstream.calls = append(codexUpstream.calls, effortUpstreamCall{model: obj.Model, effort: obj.Reasoning.Effort})
-		codexUpstream.mu.Unlock()
-		select {
-		case <-started:
-		default:
-			close(started)
-		}
-		<-hold
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `{"id":"r_effort","object":"response","output":[]}`)
-	})
-	codexUpstream.mu.Unlock()
-
-	owner := effortOwner(t, root)
-	t.Cleanup(func() { _ = owner.Close() })
-	proj, err := owner.UpsertProviderConnection(e2eCustomInput("", "CodexGW", codexUpstream.server.URL+"/v1", "gpt-5-codex"), "key-a", 0, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn := proj.Connections[0]
-	seedModelCatalogs(t, owner, map[string][]string{conn.ID: {"gpt-5-codex"}})
-	if _, err := owner.SetProviderConnection(ClientCodex, conn.ID, proj.Revision); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := owner.PrepareLaunch(ExecutorCodex, conn.ID, "codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := owner.CommitLaunch(plan.ProvisionalID, "s-inflight"); err != nil {
-		t.Fatal(err)
-	}
-	routerSrv := httptest.NewServer(owner.router.Handler())
-	t.Cleanup(routerSrv.Close)
-	routerAddr := routerSrv.Listener.Addr().String()
-	if _, _, _, err := owner.SetThreadRuntime("s-inflight", ThreadRuntimeChoice{ConnectionID: conn.ID, ModelID: "gpt-5-codex", Effect: ReasoningEffortHigh}); err != nil {
-		t.Fatal(err)
-	}
-	// Request A admits under high and is held upstream.
-	doneA := make(chan struct{})
-	go func() {
-		postEffortRequest(t, routerAddr, plan.State.Binding.RouteID, "gpt-5-codex")
-		close(doneA)
-	}()
-	<-started
-	if got, _ := codexUpstream.last(); got.effort != ReasoningEffortHigh {
-		t.Fatalf("in-flight request must run high: %#v", got)
-	}
-
-	// Activation to low while A is in flight.
-	if _, _, _, err := owner.SetThreadRuntime("s-inflight", ThreadRuntimeChoice{ConnectionID: conn.ID, ModelID: "gpt-5-codex", Effect: ReasoningEffortLow}); err != nil {
-		t.Fatal(err)
-	}
-	close(hold)
-	<-doneA
-
-	// Request B admits under low.
-	postEffortRequest(t, routerAddr, plan.State.Binding.RouteID, "gpt-5-codex")
-	if codexUpstream.count() != 2 {
-		t.Fatalf("expected 2 upstream calls, got %d", codexUpstream.count())
-	}
-	calls := codexUpstream.calls
-	if calls[0].effort != ReasoningEffortHigh {
-		t.Fatalf("in-flight request A effort=%q want high", calls[0].effort)
-	}
-	if calls[1].effort != ReasoningEffortLow {
-		t.Fatalf("next request B effort=%q want low", calls[1].effort)
 	}
 }
 

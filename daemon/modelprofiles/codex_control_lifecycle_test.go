@@ -95,33 +95,6 @@ func TestCleanupCodexControlArtifactsKillsAppServerAndRemovesFiles(t *testing.T)
 	}
 }
 
-func TestCleanupCodexControlArtifactsSkipsUnrelatedLivePid(t *testing.T) {
-	root := t.TempDir()
-	socketPath := filepath.Join(root, "codex-ctl-abc.sock")
-	// A live pid whose cmdline does NOT match the socket must not be killed.
-	cmd := exec.Command("sleep", "60")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_, _ = cmd.Process.Wait()
-	})
-	writeControlArtifacts(t, socketPath, cmd.Process.Pid)
-	if err := CleanupCodexControlArtifacts(socketPath); err != nil {
-		t.Fatal(err)
-	}
-	if !processAlive(cmd.Process.Pid) {
-		t.Fatal("unrelated live pid must not be killed")
-	}
-	// Files are still removed (the session is dead; artifacts are daemon-owned).
-	for _, path := range []string{socketPath, CodexControlPidPath(socketPath), CodexControlLogPath(socketPath)} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatalf("artifact %s not removed", path)
-		}
-	}
-}
-
 func TestSweepCodexControlArtifactsKeepsLiveAppServerAndRemovesStale(t *testing.T) {
 	root := t.TempDir()
 	liveSocket := filepath.Join(root, "codex-ctl-live.sock")

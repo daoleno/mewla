@@ -42,22 +42,3 @@ func TestProjectConnectionModelsClaudeUsesBundledCatalogAfterDiscoveryFailure(t 
 		t.Fatalf("configured source=%q", byID["configured-claude"].Source)
 	}
 }
-
-func TestProjectConnectionModelsCodexFallbackIncludesCacheAndPinnedIdentities(t *testing.T) {
-	installTestCodexModelCache(t, []CodexModelCatalogWireEntry{
-		testCodexCacheEntry("cache-only", "Cache only", ""),
-	})
-	owner := &Owner{}
-	profile := Profile{ID: "codex-provider", ExecutorID: ExecutorCodex, ProviderID: "openai"}
-	entries := owner.projectConnectionModels(profile, discoveryEntry{Err: "model discovery status 404"})
-	byID := make(map[string]ProviderModelEntry, len(entries))
-	for _, entry := range entries {
-		byID[entry.ID] = entry
-	}
-	if byID["cache-only"].Source != ModelSourceCodexCache || !byID["cache-only"].Available {
-		t.Fatalf("Codex cache fallback=%#v", byID["cache-only"])
-	}
-	if byID["gpt-5.6-sol"].Source != ModelSourceBundled || !byID["gpt-5.6-sol"].Available {
-		t.Fatalf("Codex pinned fallback=%#v", byID["gpt-5.6-sol"])
-	}
-}

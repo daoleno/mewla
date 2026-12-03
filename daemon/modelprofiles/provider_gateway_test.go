@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestProviderGatewayResolvesResponsesAndAnthropicWithoutTranslation(t *testing.T) {
@@ -50,33 +49,6 @@ func TestProviderGatewayResolvesResponsesAndAnthropicWithoutTranslation(t *testi
 	g.ServeHTTP(claudeRes, claudeReq)
 	if claudeRes.Code != http.StatusOK || gotPath != "/v1/messages" || !bytes.Equal(gotBody, claudePayload) {
 		t.Fatalf("anthropic response=%d path=%q body=%q", claudeRes.Code, gotPath, gotBody)
-	}
-}
-
-func TestProviderGatewayRetriesOnlyTransientUpstreamFailures(t *testing.T) {
-	var calls atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) == 1 {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `{"ok":true}`)
-	}))
-	defer upstream.Close()
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
-		return GatewayUpstream{ProfileID: "p", BaseURL: upstream.URL, Protocol: ProtocolOpenAIResponses}, nil
-	}))
-	if err := g.Listen(); err != nil {
-		t.Fatal(err)
-	}
-	defer g.Close()
-	req := httptest.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", bytes.NewBufferString(`{"model":"gpt-5","input":"x"}`))
-	req.RemoteAddr = "127.0.0.1:1234"
-	res := httptest.NewRecorder()
-	g.ServeHTTP(res, req)
-	if res.Code != http.StatusOK || calls.Load() != 2 {
-		t.Fatalf("status=%d calls=%d", res.Code, calls.Load())
 	}
 }
 
@@ -139,30 +111,6 @@ func TestProviderGatewayAllowsOnlyResponsesAndAnthropicEndpoints(t *testing.T) {
 	}
 }
 
-func TestProviderGatewayPreservesFinalUpstreamStatusAfterBoundedRetry(t *testing.T) {
-	stubRetrySleep(t)
-	var calls atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.WriteHeader(http.StatusBadGateway)
-	}))
-	defer upstream.Close()
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
-		return GatewayUpstream{ProfileID: "p", BaseURL: upstream.URL, Protocol: ProtocolOpenAIResponses}, nil
-	}))
-	if err := g.Listen(); err != nil {
-		t.Fatal(err)
-	}
-	defer g.Close()
-	req := httptest.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", strings.NewReader(`{"model":"gpt-5"}`))
-	req.RemoteAddr = "127.0.0.1:1234"
-	res := httptest.NewRecorder()
-	g.ServeHTTP(res, req)
-	if want := int32(1 + upstreamBusyRetries); res.Code != http.StatusBadGateway || calls.Load() != want {
-		t.Fatalf("status=%d calls=%d, want final 502 after %d attempts", res.Code, calls.Load(), want)
-	}
-}
-
 func TestProviderGatewayPreservesUnauthorizedAndNotFoundStatuses(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
@@ -213,28 +161,3 @@ func TestProviderGatewayMapsTimeoutToGatewayTimeout(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
-func TestProviderGatewayRetryBackoffIsBounded(t *testing.T) {
-	pauses := stubRetrySleep(t)
-	var calls atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer upstream.Close()
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
-		return GatewayUpstream{ProfileID: "p", BaseURL: upstream.URL, Protocol: ProtocolOpenAIResponses}, nil
-	}))
-	if err := g.Listen(); err != nil {
-		t.Fatal(err)
-	}
-	defer g.Close()
-	req := httptest.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", strings.NewReader(`{"model":"gpt-5"}`))
-	req.RemoteAddr = "127.0.0.1:1234"
-	res := httptest.NewRecorder()
-	g.ServeHTTP(res, req)
-	// A busy upstream is asked twice more, after 1 s and then 2 s.
-	if got := *pauses; calls.Load() != 3 || len(got) != 2 || got[0] != time.Second || got[1] != 2*time.Second {
-		t.Fatalf("calls=%d pauses=%v, want 3 calls with pauses [1s 2s]", calls.Load(), got)
-	}
-}

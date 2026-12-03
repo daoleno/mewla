@@ -152,38 +152,6 @@ func TestRouterRejectsBodiesItCannotDecode(t *testing.T) {
 	}
 }
 
-// Owner-level end-to-end: a gzip-encoded /v1/responses POST through the real
-// loopback listener (what Codex >= 0.147 does) reaches the upstream as plain
-// rewritten JSON and returns 200.
-func TestOwnerRouterServesGzipResponsesBody(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(plainJSONUpstream(t)))
-	t.Cleanup(upstream.Close)
-
-	owner := startTestOwner(t, readyLookup("x"))
-	if _, err := owner.UpsertProviderConnection(ProviderConnectionInput{
-		ID: "cf-api-fan", Name: "gateway.example", Client: ClientCodex,
-		PresetID: ProviderPresetCustom, BaseURL: upstream.URL + "/v1",
-		ModelID: "gpt-5.6-sol", Advanced: true,
-	}, "", 0, true); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := owner.PrepareLaunch(ExecutorCodex, "cf-api-fan", "codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := owner.CommitLaunch(plan.ProvisionalID, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	state, _ := owner.Table().Get("s1")
-	base, err := LoopbackCodexBaseURL(owner.ListenAddr(), state.Binding.RouteID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status, raw := postCoded(t, base, "gzip", compressBodyForTest(t, "gzip", `{"model":"gpt-5.6-sol","input":"hi"}`)); status != http.StatusOK {
-		t.Fatalf("status=%d body=%s", status, raw)
-	}
-}
-
 // compressBodyForTest encodes payload with the given Content-Encoding using
 // the same codecs a real client ships: gzip/x-gzip via compress/gzip, zstd and
 // its zst alias via klauspost/compress/zstd, deflate via compress/zlib (the

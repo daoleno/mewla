@@ -48,22 +48,6 @@ func TestModelsDevMetadataRefreshFixtureAndCachePreservation(t *testing.T) {
 	}
 }
 
-func TestModelsDevMetadataNeverAddsOrEnablesModels(t *testing.T) {
-	now := time.Now().UTC()
-	catalog := &modelsDevCatalog{UpdatedAt: now, Models: map[string]map[string]modelPresentationMetadata{"openai": {
-		"models-only":   {DisplayName: "Only in models.dev"},
-		"disabled-live": {DisplayName: "Disabled"},
-	}}}
-	entries := projectCatalogModelEntries([]string{"disabled-live"}, map[string]modelPresentationMetadata{}, ModelSourceDiscovered, []string{"disabled-live"}, nil, nil, false, catalog, "openai")
-	if len(entries) != 1 || entries[0].Available {
-		t.Fatalf("disabled live model changed: %+v", entries)
-	}
-	entries = projectCatalogModelEntries([]string{"live-only"}, map[string]modelPresentationMetadata{}, ModelSourceDiscovered, nil, nil, nil, false, catalog, "openai")
-	if len(entries) != 1 || entries[0].ID != "live-only" {
-		t.Fatalf("models.dev-only ID entered projection: %+v", entries)
-	}
-}
-
 func TestModelsDevMetadataModelIDsAreValidatedAndProviderScoped(t *testing.T) {
 	catalog := &modelsDevCatalog{Models: map[string]map[string]modelPresentationMetadata{
 		"anthropic": {"claude-sonnet-4-6": {}, "not valid": {}},

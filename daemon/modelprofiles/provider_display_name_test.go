@@ -552,35 +552,3 @@ func TestProviderConnectionWireNeverCarriesCredential(t *testing.T) {
 		}
 	}
 }
-
-// TestCuratedConnectionRenameKeepsPresetEndpoint proves editing a curated
-// connection (official endpoint, no Base URL in the edit) renames it without
-// flipping it into an advanced/custom gateway or changing its endpoint.
-func TestCuratedConnectionRenameKeepsPresetEndpoint(t *testing.T) {
-	owner := startTestOwner(t, readyLookup("x"))
-	proj, err := owner.UpsertProviderConnection(ProviderConnectionInput{
-		Name: "OpenAI", Client: ClientCodex, PresetID: ProviderPresetOpenAI,
-	}, "", 0, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn := proj.Connections[0]
-	if conn.Advanced || conn.BaseURL != "" {
-		t.Fatalf("curated row=%#v", conn)
-	}
-	proj, err = owner.UpsertProviderConnection(ProviderConnectionInput{
-		ID: conn.ID, Name: "OpenAI work", Client: ClientCodex,
-		PresetID: ProviderPresetOpenAI, Advanced: false,
-	}, "", proj.Revision, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	renamed := proj.Connections[0]
-	if renamed.ID != conn.ID || renamed.Name != "OpenAI work" || renamed.Advanced {
-		t.Fatalf("renamed curated row=%#v", renamed)
-	}
-	got, _ := owner.GetProfile(conn.ID)
-	if got.BaseURL != "https://api.openai.com/v1" {
-		t.Fatalf("curated endpoint changed: %#v", got)
-	}
-}

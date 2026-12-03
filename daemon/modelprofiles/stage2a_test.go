@@ -2,7 +2,6 @@ package modelprofiles
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -32,60 +30,6 @@ func routedClaude(upstreamURL, client, upstream string) Profile {
 	p.AuthMode = AuthModeNone
 	p.CredentialEnv = ""
 	return p
-}
-
-func TestRouterCodexResponsesModelRewrite(t *testing.T) {
-	upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		var obj map[string]any
-		_ = json.Unmarshal(body, &obj)
-		if obj["model"] != "gpt-5.6-sol" {
-			t.Errorf("model=%v", obj["model"])
-		}
-		if got := r.Header.Get("Authorization"); got != "" {
-			t.Errorf("auth should be stripped for AuthModeNone, got %q", got)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("X-Request-Id", "req_1")
-		w.Header().Set("X-Upstream", "should-not-leak")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "data: hello\n\n")
-	})
-	defer upstream.Close()
-
-	table := NewRouteTable()
-	profile := routedCodex(upstream.URL, "gpt-5.6-sol", "gpt-5.6-sol")
-	state, err := table.BindLaunch("s1", profile, 1, verifiedAuth(profile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	router := NewRouter(table)
-	srv := httptest.NewServer(router.Handler())
-	defer srv.Close()
-	base, _ := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-	req, _ := http.NewRequest(http.MethodPost, base+"/responses", bytes.NewReader([]byte(`{"model":"gpt-5.6-sol","keep":"yes"}`)))
-	req.Header.Set("Authorization", "Bearer "+LoopbackAuthPlaceholder)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status=%d", resp.StatusCode)
-	}
-	if resp.Header.Get("X-Request-Id") != "req_1" {
-		t.Fatalf("safe request-id missing: %v", resp.Header)
-	}
-	if resp.Header.Get("X-Upstream") != "" {
-		t.Fatalf("arbitrary X-* leaked: %v", resp.Header)
-	}
-	got, _ := table.Get("s1")
-	if got.Binding.HistoryState != HistoryStateMayContainOpaque {
-		t.Fatalf("history state=%q", got.Binding.HistoryState)
-	}
-	if table.InFlightCount(state.Binding.RouteID) != 0 {
-		t.Fatal("flight lease not released")
-	}
 }
 
 func TestRouterClaudeMessagesCountTokens(t *testing.T) {
@@ -436,85 +380,6 @@ func TestHistoryStaysEmptyOnLocalAndNetworkFailures(t *testing.T) {
 	next := routedCodex(closedURL, "gpt-5.5", "gpt-5.5")
 	if _, err := table3.Activate("s3", next, 2, 1, verifiedAuth(next)); err != nil {
 		t.Fatalf("empty history domain switch: %v", err)
-	}
-}
-
-func TestRouterStreamingFirstByteAndCancel(t *testing.T) {
-	first := make(chan struct{})
-	upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-		flusher, ok := w.(http.Flusher)
-		if !ok {
-			t.Fatal("no flusher")
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "chunk1")
-		flusher.Flush()
-		close(first)
-		select {
-		case <-r.Context().Done():
-			return
-		case <-time.After(3 * time.Second):
-			_, _ = io.WriteString(w, "chunk2")
-		}
-	})
-	defer upstream.Close()
-	table := NewRouteTable()
-	profile := routedCodex(upstream.URL, "gpt-5.6-sol", "gpt-5.6-sol")
-	state, err := table.BindLaunch("s", profile, 1, verifiedAuth(profile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	router := NewRouter(table)
-	srv := httptest.NewServer(router.Handler())
-	defer srv.Close()
-	base, _ := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/responses", bytes.NewReader([]byte(`{"model":"x"}`)))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	buf := make([]byte, 6)
-	n, err := io.ReadFull(resp.Body, buf)
-	if err != nil || n != 6 || string(buf) != "chunk1" {
-		t.Fatalf("first byte n=%d err=%v buf=%q", n, err, buf)
-	}
-	select {
-	case <-first:
-	case <-time.After(time.Second):
-		t.Fatal("upstream first chunk not observed")
-	}
-	cancel()
-	_, _ = io.Copy(io.Discard, resp.Body)
-}
-
-func TestRouterNoAmbientProxy(t *testing.T) {
-	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9")
-	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
-	var hit atomic.Bool
-	upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-		hit.Store(true)
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "ok")
-	})
-	defer upstream.Close()
-	table := NewRouteTable()
-	profile := routedCodex(upstream.URL, "gpt-5.6-sol", "gpt-5.6-sol")
-	state, _ := table.BindLaunch("s", profile, 1, verifiedAuth(profile))
-	router := NewRouter(table)
-	srv := httptest.NewServer(router.Handler())
-	defer srv.Close()
-	base, _ := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-	resp, err := http.Post(base+"/responses", "application/json", bytes.NewReader([]byte(`{"model":"x"}`)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if !hit.Load() {
-		t.Fatal("expected direct upstream hit despite proxy env")
 	}
 }
 

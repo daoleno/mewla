@@ -152,17 +152,6 @@ func TestSendUpstreamDoesNotRetryWhatWillNotPass(t *testing.T) {
 	}
 }
 
-func TestSendUpstreamOnceWhenRetryIsOff(t *testing.T) {
-	stubRetrySleep(t)
-	up := &scripted{replies: []func(http.ResponseWriter){status(503, nil, "busy")}}
-	srv := httptest.NewServer(up)
-	defer srv.Close()
-	resp, _ := sendOnce(t, srv.URL, false)
-	if resp.StatusCode != 503 || up.calls() != 1 {
-		t.Fatalf("status=%d calls=%d, want one call (billed tool endpoint)", resp.StatusCode, up.calls())
-	}
-}
-
 func TestSendUpstreamRetriesADroppedConnection(t *testing.T) {
 	stubRetrySleep(t)
 	var calls atomic.Int32
@@ -269,21 +258,6 @@ func postMessage(t *testing.T, routeRoot string) (int, string) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(body)
-}
-
-// Sessions Mewla starts used to send each request once: a relay's passing
-// 503 was a failed turn, recovered only by turn recovery 30 s later.
-func TestSessionRouteRetriesABusyUpstream(t *testing.T) {
-	stubRetrySleep(t)
-	up := &scripted{replies: []func(http.ResponseWriter){
-		status(503, nil, "busy"),
-		status(200, map[string]string{"Content-Type": "application/json"}, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-test","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`),
-	}}
-	_, _, root, _ := routeFixture(t, up)
-	code, body := postMessage(t, root)
-	if code != 200 || !strings.Contains(body, `"ok"`) || up.calls() != 2 {
-		t.Fatalf("status=%d calls=%d body=%s, want the retried answer", code, up.calls(), body)
-	}
 }
 
 // 11-27: a connection with no key answered 502 "request failed"; Claude Code

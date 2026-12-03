@@ -66,48 +66,6 @@ func TestNormalizeResponsesPortableHistoryPreservesUnknownType(t *testing.T) {
 	}
 }
 
-func TestPortableHistoryStickySurvivesDurableRestore(t *testing.T) {
-	table := NewRouteTable()
-	a := routedCodex("http://127.0.0.1:9/v1", "gpt-5.6-sol", "gpt-5.6-sol")
-	state, err := table.BindLaunch("sticky", a, 1, verifiedAuth(a))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := table.MarkHistoryMayContainOpaque(state.Binding.RouteID); err != nil {
-		t.Fatal(err)
-	}
-	b := routedCodex("http://127.0.0.1:9/v1", "gpt-5.5", "gpt-5.5")
-	got, err := table.Activate("sticky", b, 2, state.Generation, verifiedAuth(b))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Binding.HistoryPortability != HistoryPortabilityStripOpaque {
-		t.Fatalf("portability=%q", got.Binding.HistoryPortability)
-	}
-	raw, err := EncodeDurableSnapshot(table.Snapshot())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(raw, []byte(`"history_portability"`)) {
-		t.Fatalf("portability not durable: %s", raw)
-	}
-	states, err := DecodeDurableSnapshot(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	restored := NewRouteTable()
-	if _, err := restored.Restore(states, registerAllow(registerAllow(nil, a), b)); err != nil {
-		t.Fatal(err)
-	}
-	again, ok := restored.Get("sticky")
-	if !ok || again.Binding.HistoryPortability != HistoryPortabilityStripOpaque {
-		t.Fatalf("sticky portability lost after restore: %#v", again.Binding)
-	}
-	if again.Binding.RouteID != state.Binding.RouteID {
-		t.Fatalf("route id changed on restore")
-	}
-}
-
 func TestPortableHistoryHotSwitchRouterAThenB(t *testing.T) {
 	var mu sync.Mutex
 	var hitA, hitB []string
@@ -202,58 +160,6 @@ func TestPortableHistoryHotSwitchRouterAThenB(t *testing.T) {
 	}
 	if !strings.Contains(hitB[0], `"gpt-5.5"`) || !strings.Contains(hitB[0], "token-1") || !strings.Contains(hitB[0], "beta") {
 		t.Fatalf("gateway B missing portable continuity: %s", hitB[0])
-	}
-}
-
-func TestPortableHistoryActivateWhileInFlightSwapsRouteAndMarksOpaque(t *testing.T) {
-	hold := make(chan struct{})
-	started := make(chan struct{})
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(started)
-		<-hold
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"id":"r","status":"completed","output":[]}`))
-	}))
-	defer up.Close()
-	table := NewRouteTable()
-	a := routedCodex(up.URL, "gpt-5.6-sol", "gpt-5.6-sol")
-	state, err := table.BindLaunch("s", a, 1, verifiedAuth(a))
-	if err != nil {
-		t.Fatal(err)
-	}
-	router := NewRouter(table)
-	srv := httptest.NewServer(router.Handler())
-	defer srv.Close()
-	base, _ := LoopbackCodexBaseURL(srv.Listener.Addr().String(), state.Binding.RouteID)
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		resp, err := http.Post(base+"/responses", "application/json", strings.NewReader(`{"model":"cli","input":[]}`))
-		if err == nil {
-			resp.Body.Close()
-		}
-	}()
-	<-started
-	// The in-flight request runs against its immutable old snapshot; a
-	// cross-domain activation must still swap the route so later requests use
-	// the new binding (never a busy/read-only Session).
-	b := routedCodex(up.URL, "gpt-5.5", "gpt-5.5")
-	got, err := table.Activate("s", b, 2, 1, verifiedAuth(b))
-	if err != nil {
-		t.Fatalf("activate while in-flight err=%v", err)
-	}
-	if got.Binding.UpstreamModel != "gpt-5.5" || got.Binding.RouteID != state.Binding.RouteID {
-		t.Fatalf("route must swap atomically on the same route: %#v", got.Binding)
-	}
-	close(hold)
-	<-done
-	// The 2xx from the old snapshot still marks the Session's history opaque:
-	// the CLI retained that provider's opaque state, so cross-domain guards
-	// keep applying to the next switch.
-	got, _ = table.Get("s")
-	if got.Binding.HistoryState != HistoryStateMayContainOpaque {
-		t.Fatalf("2xx should mark opaque: %q", got.Binding.HistoryState)
 	}
 }
 

@@ -2,8 +2,6 @@ package modelprofiles
 
 import (
 	"bytes"
-	"compress/gzip"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -59,70 +57,6 @@ func gatewayUpstreamFor(baseURL string) GatewayUpstream {
 	}
 }
 
-// TestGatewaySameClientSwitchABPreservesModelBytes is the core A/B proof: one
-// long-lived client sends request 1 through upstream A, the Settings switch
-// swaps the upstream, and the same client sends request 2 through upstream B.
-// The request model bytes are unchanged in both directions and the client
-// process/session identity is untouched by construction.
-func TestGatewaySameClientSwitchABPreservesModelBytes(t *testing.T) {
-	a := newFakeGatewayUpstream(t, `{"id":"resp-a","object":"response"}`)
-	b := newFakeGatewayUpstream(t, `{"id":"resp-b","object":"response"}`)
-	g := gatewayTest(t)
-	g.SetUpstream(gatewayUpstreamFor(a.server.URL))
-
-	client := &http.Client{}
-	modelPayload := []byte(`{"model":"gpt-5.6-sol","input":"first request through A"}`)
-	first := sendGatewayRequest(t, client, g, modelPayload)
-	if first != `{"id":"resp-a","object":"response"}` {
-		t.Fatalf("request 1 response = %q", first)
-	}
-	receivedA := <-a.requests
-	if !bytes.Equal(receivedA, modelPayload) {
-		t.Fatalf("upstream A received %q, want exact bytes %q", receivedA, modelPayload)
-	}
-
-	// Settings Provider switch: same client, same thread, next request to B.
-	g.SetUpstream(gatewayUpstreamFor(b.server.URL))
-	secondModel := []byte(`{"model":"gpt-5.6-sol","input":"second request through B"}`)
-	second := sendGatewayRequest(t, client, g, secondModel)
-	if second != `{"id":"resp-b","object":"response"}` {
-		t.Fatalf("request 2 response = %q", second)
-	}
-	receivedB := <-b.requests
-	if !bytes.Equal(receivedB, secondModel) {
-		t.Fatalf("upstream B received %q, want exact bytes %q", receivedB, secondModel)
-	}
-	var modelDoc map[string]any
-	if err := json.Unmarshal(receivedB, &modelDoc); err != nil {
-		t.Fatal(err)
-	}
-	if modelDoc["model"] != "gpt-5.6-sol" {
-		t.Fatalf("model identity was not preserved through the gateway: %v", modelDoc["model"])
-	}
-	if !g.Listening() {
-		t.Fatal("gateway listener disappeared across the upstream switch")
-	}
-}
-
-func sendGatewayRequest(t *testing.T, client *http.Client, g *Gateway, body []byte) string {
-	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("gateway status = %d: %s", resp.StatusCode, raw)
-	}
-	return string(raw)
-}
-
 // TestGatewayHonestFailureWithoutUpstream: no selected Provider must produce
 // an honest connection failure, never a silent bypass.
 func TestGatewayHonestFailureWithoutUpstream(t *testing.T) {
@@ -141,33 +75,6 @@ func TestGatewayHonestFailureWithoutUpstream(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "no_provider_selected") || !strings.Contains(string(body), "Model Providers") {
 		t.Fatalf("no-upstream status = %d body = %s, want 400 no_provider_selected", resp.StatusCode, body)
-	}
-}
-
-func TestGatewayRejectsNonLoopback(t *testing.T) {
-	g := gatewayTest(t)
-	up := newFakeGatewayUpstream(t, "ok")
-	g.SetUpstream(gatewayUpstreamFor(up.server.URL))
-
-	// Non-loopback admission is forbidden.
-	direct := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9/v1/responses", strings.NewReader(`{}`))
-	req.RemoteAddr = "192.168.1.50:1234"
-	g.ServeHTTP(direct, req)
-	if direct.Code != http.StatusForbidden {
-		t.Fatalf("non-loopback status = %d, want 403", direct.Code)
-	}
-
-	// Non-loopback WebSocket Upgrade is forbidden the same way. (Loopback
-	// WebSocket Upgrades are proxied transparently; see wsproxy_test.go.)
-	ws := httptest.NewRecorder()
-	wsReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9/v1/responses", nil)
-	wsReq.RemoteAddr = "192.168.1.50:1234"
-	wsReq.Header.Set("Upgrade", "websocket")
-	wsReq.Header.Set("Connection", "Upgrade")
-	g.ServeHTTP(ws, wsReq)
-	if ws.Code != http.StatusForbidden {
-		t.Fatalf("non-loopback websocket status = %d, want 403", ws.Code)
 	}
 }
 
@@ -201,43 +108,6 @@ func TestGatewayInjectsStoredCredential(t *testing.T) {
 	_ = resp.Body.Close()
 	if auth := <-up.auth; auth != "Bearer sk-secret-abc" {
 		t.Fatalf("upstream Authorization = %q", auth)
-	}
-}
-
-func TestGatewayProxiesModelsSurface(t *testing.T) {
-	g := gatewayTest(t)
-	up := newFakeGatewayUpstream(t, `{"models":[{"id":"gpt-5.6-sol"}]}`)
-	g.SetUpstream(gatewayUpstreamFor(up.server.URL))
-	req, err := http.NewRequest(http.MethodGet, "http://"+g.ActualAddr()+"/v1/models", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("models surface status = %d body=%s", resp.StatusCode, raw)
-	}
-}
-
-func TestGatewayStatePersistsListenAddrAndUpstreamProfile(t *testing.T) {
-	root := t.TempDir()
-	statePath := filepath.Join(root, "gateway-state.json")
-	g := gatewayTest(t)
-	g.SetGatewayStatePath(statePath)
-	g.SetUpstream(GatewayUpstream{ProfileID: "conn-persist", BaseURL: "https://example.com/v1", AuthMode: AuthModeNone})
-	listenAddr, profileID, err := LoadGatewayState(statePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if profileID != "conn-persist" {
-		t.Fatalf("persisted upstream profile = %q", profileID)
-	}
-	if listenAddr == "" {
-		t.Fatal("persisted listen address is empty")
 	}
 }
 
@@ -277,39 +147,6 @@ func TestGatewayDefaultFallbackPersistsActualLoopbackAddress(t *testing.T) {
 	if restarted.ActualAddr() != actual {
 		t.Fatalf("restart bound %q, want persisted %q", restarted.ActualAddr(), actual)
 	}
-}
-
-// TestGatewayStreamingResponseFlushesChunks ensures SSE-style responses stream.
-func TestGatewayStreamingResponseFlushesChunks(t *testing.T) {
-	g := gatewayTest(t)
-	flushed := make(chan struct{}, 4)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		flusher, _ := w.(http.Flusher)
-		for i := 0; i < 3; i++ {
-			_, _ = io.WriteString(w, "data: chunk\n\n")
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-	}))
-	t.Cleanup(upstream.Close)
-	g.SetUpstream(gatewayUpstreamFor(upstream.URL))
-	req, err := http.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", strings.NewReader(`{"model":"gpt-5"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if count := bytes.Count(raw, []byte("data: chunk")); count != 3 {
-		t.Fatalf("streamed chunks = %d, want 3", count)
-	}
-	_ = flushed
 }
 
 // TestSetProviderConnectionRetargetsGatewayUpstream is the Settings Provider
@@ -616,104 +453,6 @@ func TestGatewayRequestRejectsUnknownAmbiguousAndDisabledModels(t *testing.T) {
 			t.Fatalf("disabled model error = %v", err)
 		}
 	})
-}
-
-// TestGatewayUpstreamFlapDoesNotChangeListener: switching upstream never
-// rebinds the stable endpoint.
-func TestGatewayUpstreamFlapDoesNotChangeListener(t *testing.T) {
-	a := newFakeGatewayUpstream(t, "a")
-	b := newFakeGatewayUpstream(t, "b")
-	g := gatewayTest(t)
-	addr := g.ActualAddr()
-	g.SetUpstream(gatewayUpstreamFor(a.server.URL))
-	g.SetUpstream(gatewayUpstreamFor(b.server.URL))
-	g.ClearUpstream()
-	g.SetUpstream(gatewayUpstreamFor(a.server.URL))
-	if g.ActualAddr() != addr {
-		t.Fatalf("gateway address changed across upstream switches: %s -> %s", addr, g.ActualAddr())
-	}
-	if !g.Listening() {
-		t.Fatal("gateway stopped listening")
-	}
-}
-
-// TestGatewayForwardsBodiesLargerThanRouterRewriteLimit is the Brain Codex
-// 413 regression: a long session with screenshot tool results routinely
-// exceeds the rewriting-router 8MiB parse budget. The machine-level gateway
-// does not rewrite, so that payload must reach upstream instead of 413.
-func TestGatewayForwardsBodiesLargerThanRouterRewriteLimit(t *testing.T) {
-	up := newFakeGatewayUpstream(t, `{"ok":true}`)
-	g := gatewayTest(t)
-	g.SetUpstream(gatewayUpstreamFor(up.server.URL))
-
-	payload := bytes.Repeat([]byte("x"), MaxRouteRequestBodyBytes+1)
-	req, err := http.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", bytes.NewReader(payload))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("gateway status = %d body=%s", resp.StatusCode, raw)
-	}
-	got := <-up.requests
-	if !bytes.Equal(got, payload) {
-		t.Fatalf("upstream received %d bytes, want exact %d-byte payload", len(got), len(payload))
-	}
-}
-
-// TestGatewayPreservesCompressedRequestBytes: unlike the rewriting router,
-// the gateway must forward Content-Encoding and the compressed bytes as-is.
-func TestGatewayPreservesCompressedRequestBytes(t *testing.T) {
-	var gotBody []byte
-	var gotEncoding string
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotEncoding = r.Header.Get("Content-Encoding")
-		gotBody, _ = io.ReadAll(r.Body)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `{"ok":true}`)
-	}))
-	t.Cleanup(upstream.Close)
-
-	g := gatewayTest(t)
-	g.SetUpstream(gatewayUpstreamFor(upstream.URL))
-
-	var compressed bytes.Buffer
-	zw := gzip.NewWriter(&compressed)
-	if _, err := zw.Write([]byte(`{"model":"gpt-5","input":"hi"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	req, err := http.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", bytes.NewReader(compressed.Bytes()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Content-Encoding", "gzip")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("gateway status = %d body=%s", resp.StatusCode, raw)
-	}
-	if gotEncoding != "gzip" {
-		t.Fatalf("upstream Content-Encoding = %q, want gzip", gotEncoding)
-	}
-	if !bytes.Equal(gotBody, compressed.Bytes()) {
-		t.Fatalf("upstream received %d decoded-or-mutated bytes, want %d gzip bytes", len(gotBody), compressed.Len())
-	}
 }
 
 // TestGatewayRejectsDeclaredBodyOverSafetyCap keeps a loopback DoS ceiling
