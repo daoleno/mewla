@@ -165,6 +165,7 @@ func (c *Client) dropToken(token string) {
 			log.Printf("push: %s: dropped a registered device; the app registers again when it next connects", errDeviceNotRegistered)
 		}
 	}
+	c.saveLocked()
 }
 
 func isCredentialError(code string) bool {

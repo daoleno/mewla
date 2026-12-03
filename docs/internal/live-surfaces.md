@@ -219,6 +219,14 @@ from this endpoint, so a revoked token stops it for good.
   shows the greyed cat once its last state is more than 12 hours old. Revoking
   that phone stops the pushes (the daemon turns live pushes off for the device
   that registered them), but the widget keeps its last state until that point.
+- Push registrations (token, server ref, platform, alert setting, live state)
+  are kept in `<state>/push-registrations.json` (0600) and reloaded at start,
+  dropping devices no longer paired; until 12-03 they lived in memory, and
+  every daemon restart left a closed app unreachable until it was opened. Only
+  the production identities (`com.daoleno.mewla`, `.debug`) have a Firebase
+  entry; Preview and Mewla Dev builds have no push. The proof is the lane flow
+  `client/scripts/flows/push-after-restart.sh` (run it with a production
+  debug build: `PHONE_PKG=com.daoleno.mewla.debug`).
 - With no phone registered for live pushes (the app got no push token), a closed
   app's surfaces keep the last state the open app saw. The daemon logs that
   once per spell ("no phone takes live pushes"); the app sends a

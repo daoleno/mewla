@@ -149,10 +149,11 @@ once the device is revoked.
   the app and pushes gave it, and says "Open Mewla" once its last state is more
   than 12 hours old. Revoking that phone stops the pushes, but the widget keeps
   its last state until then.
-- With the app closed, only a push reaches the phone. If the app could not get a
-  push token, the notification and widgets keep what the open app last saw; the
-  computer's log says so once ("no phone takes live pushes"), and the app
-  reports why it has no token (`push_unregistered`).
+- With the app closed, only a push reaches the phone. The computer keeps what
+  each phone registered across its own restarts, so a closed app keeps hearing
+  it. If the app could not get a push token, the notification and widgets keep
+  what the open app last saw; the computer's log says so once ("no phone takes
+  live pushes"), and the app reports why it has no token (`push_unregistered`).
 - Live updates are not receipt-tracked: a newer state always follows, and a lost
   one costs nothing.
 - A question is answered only if it is still the current one; a late tap changes

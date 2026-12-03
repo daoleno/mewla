@@ -56,7 +56,9 @@ type Client struct {
 	// liveDevices are the devices that asked for live state; a re-registration
 	// does not change it, and ForgetDevice drops it.
 	liveDevices map[string]bool
-	observer    Observer
+	// storePath keeps the registrations across restarts (store.go); "" keeps them in memory only.
+	storePath string
+	observer  Observer
 
 	receiptDelays    []time.Duration
 	credentialLogged map[string]bool
@@ -100,7 +102,9 @@ func (c *Client) SetRegistration(deviceID, token, serverRef string) {
 	if c.registrations == nil {
 		c.registrations = map[string]registration{}
 	}
-	c.registrations[deviceID] = registration{deviceID: deviceID, token: token, serverRef: serverRef}
+	previous := c.registrations[deviceID]
+	c.registrations[deviceID] = registration{deviceID: deviceID, token: token, serverRef: serverRef, platform: previous.platform, quiet: previous.quiet}
+	c.saveLocked()
 }
 
 // ForgetDevice drops a device's registration, such as a revoked one's: it must
@@ -110,6 +114,7 @@ func (c *Client) ForgetDevice(deviceID string) {
 	defer c.mu.Unlock()
 	delete(c.registrations, deviceID)
 	delete(c.liveDevices, deviceID)
+	c.saveLocked()
 }
 
 // SetDevice records what a device said about itself in its latest
@@ -124,6 +129,7 @@ func (c *Client) SetDevice(deviceID, platform string, strongAlerts bool) {
 	}
 	r.platform, r.quiet = strings.ToLower(strings.TrimSpace(platform)), !strongAlerts
 	c.registrations[deviceID] = r
+	c.saveLocked()
 }
 
 // HasToken returns true if any device has a push token registered.

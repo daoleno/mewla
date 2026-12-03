@@ -756,6 +756,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 	brainService.SetSessionRouteLifecycle(profileOwner)
 
 	pusher := push.New()
+	// What each phone registered survives a restart: a phone whose app the system stopped would otherwise hear
+	// nothing (no notification, a frozen live notification and widgets) until its app is opened again.
+	if err := pusher.Persist(filepath.Join(authManager.StorageDir(), "push-registrations.json"), authManager.IsDeviceTrusted); err != nil {
+		log.Printf("WARN push: %v; phones register again when they connect", err)
+	}
 	launcher := work.NewLauncher(work.WatcherRunner{
 		Watcher:          w,
 		Env:              progressEnvForStateDir(authManager.StorageDir()),

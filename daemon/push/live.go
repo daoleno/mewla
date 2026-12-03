@@ -18,12 +18,13 @@ func (c *Client) SetLiveCapable(deviceID string, capable bool) {
 	defer c.mu.Unlock()
 	if !capable {
 		delete(c.liveDevices, deviceID)
-		return
+	} else {
+		if c.liveDevices == nil {
+			c.liveDevices = map[string]bool{}
+		}
+		c.liveDevices[deviceID] = true
 	}
-	if c.liveDevices == nil {
-		c.liveDevices = map[string]bool{}
-	}
-	c.liveDevices[deviceID] = true
+	c.saveLocked()
 }
 
 // LiveCapable reports whether any registered device takes live state.
