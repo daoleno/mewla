@@ -141,6 +141,23 @@ interface Waiting {
  * (in 1,024 messages) wait to go out within a turn, so a bigger burst (a long
  * paste, pictures in a message) waits here instead of failing. A server switch makes a new Transport.
  */
+/**
+ * What happened to a move, for the wait before the next one: its socket did not open (`failed`), it swapped in
+ * (`swapped`), and the moved socket later died within `moveTrustMs` (`died`) or held past it (`held`).
+ */
+export type MoveOutcome = "failed" | "swapped" | "died" | "held";
+
+/**
+ * The wait before the next move after `outcome`: a failed move, or a moved socket that died soon, doubles it (up to
+ * `moveBackoffMaxMs`); one that held starts it over; the swap itself leaves it, so a path that keeps dying soon after
+ * each move is moved onto ever more rarely.
+ */
+export function nextMoveBackoffMs(backoffMs: number, outcome: MoveOutcome): number {
+  if (outcome === "held") return transportTiming.moveBackoffMs;
+  if (outcome === "swapped") return backoffMs;
+  return Math.min(backoffMs * 2, transportTiming.moveBackoffMaxMs);
+}
+
 export class Transport {
   state: ConnectionState = "idle";
   /** Why the last attempt failed, for the connection line; empty while healthy. */
@@ -595,8 +612,8 @@ export class Transport {
         // A direct path that did not hold for long after a move is not moved onto again soon, and less often each
         // time (no ping-pong); one that held earns moves at the first backoff again.
         if (this.openedByMove) {
-          if (now - this.openedAt < transportTiming.moveTrustMs) this.backOffMoves();
-          else this.moveBackoffMs = transportTiming.moveBackoffMs;
+          if (now - this.openedAt < transportTiming.moveTrustMs) this.backOffMoves("died");
+          else this.moveBackoffMs = nextMoveBackoffMs(this.moveBackoffMs, "held");
         }
       } else if (this.lost) {
         this.lost.attempts++;
@@ -951,14 +968,14 @@ export class Transport {
   /** The move's socket did not open: it is closed, the relay connection is left as it was, and moves back off. */
   private failMove(): void {
     this.abandonMove("failed");
-    this.backOffMoves();
+    this.backOffMoves("failed");
     this.scheduleMoveCheck();
   }
 
-  private backOffMoves(): void {
+  private backOffMoves(outcome: "failed" | "died"): void {
     this.healthyChecks = 0;
     this.moveBackoffUntil = Date.now() + this.moveBackoffMs;
-    this.moveBackoffMs = Math.min(this.moveBackoffMs * 2, transportTiming.moveBackoffMaxMs);
+    this.moveBackoffMs = nextMoveBackoffMs(this.moveBackoffMs, outcome);
   }
 
   /** Gives up a move under way (its socket, the tunnel found for it); the live socket is not touched. */
@@ -998,6 +1015,7 @@ export class Transport {
     this.openedPath = this.moves.current(this.server) ?? moving.path;
     // The backoff starts over only once the direct path held (`end`): a path that keeps dying soon after a move is
     // moved onto ever more rarely, up to `moveBackoffMaxMs`.
+    this.moveBackoffMs = nextMoveBackoffMs(this.moveBackoffMs, "swapped");
     this.healthyChecks = 0;
     if (this.networkProof) clearTimeout(this.networkProof);
     this.networkProof = null;

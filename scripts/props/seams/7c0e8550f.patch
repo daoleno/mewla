@@ -1,0 +1,45 @@
+diff --git a/client/core/transport.ts b/client/core/transport.ts
+index 8af53a51c..b3dc23a2e 100644
+--- a/client/core/transport.ts
++++ b/client/core/transport.ts
+@@ -139,6 +139,22 @@ interface Waiting {
+  * (in 1,024 messages) wait to go out within a turn, so a bigger burst (a long
+  * paste, pictures in a message) waits here instead of failing. A server switch makes a new Transport.
+  */
++/**
++ * What happened to a move, for the wait before the next one: its socket did not open (`failed`), it swapped in
++ * (`swapped`), and the moved socket later died within `moveTrustMs` (`died`) or held past it (`held`).
++ */
++export type MoveOutcome = "failed" | "swapped" | "died" | "held";
++
++/**
++ * The wait before the next move after `outcome`, as before the fix: a failed move, or a moved socket that died soon,
++ * doubles it (up to `moveBackoffMaxMs`); every swap starts it over; a socket that held changes nothing.
++ */
++export function nextMoveBackoffMs(backoffMs: number, outcome: MoveOutcome): number {
++  if (outcome === "swapped") return transportTiming.moveBackoffMs;
++  if (outcome === "held") return backoffMs;
++  return Math.min(backoffMs * 2, transportTiming.moveBackoffMaxMs);
++}
++
+ export class Transport {
+   state: ConnectionState = "idle";
+   /** Why the last attempt failed, for the connection line; empty while healthy. */
+@@ -755,7 +771,7 @@ export class Transport {
+   private backOffMoves(): void {
+     this.healthyChecks = 0;
+     this.moveBackoffUntil = Date.now() + this.moveBackoffMs;
+-    this.moveBackoffMs = Math.min(this.moveBackoffMs * 2, transportTiming.moveBackoffMaxMs);
++    this.moveBackoffMs = nextMoveBackoffMs(this.moveBackoffMs, "died");
+   }
+ 
+   /** Gives up a move under way (its socket, the tunnel found for it); the live socket is not touched. */
+@@ -793,7 +809,7 @@ export class Transport {
+     this.openedAt = now;
+     this.openedByMove = true;
+     this.openedPath = this.moves.current(this.server) ?? moving.path;
+-    this.moveBackoffMs = transportTiming.moveBackoffMs;
++    this.moveBackoffMs = nextMoveBackoffMs(this.moveBackoffMs, "swapped");
+     this.healthyChecks = 0;
+     if (this.networkProof) clearTimeout(this.networkProof);
+     this.networkProof = null;

@@ -1,0 +1,19 @@
+diff --git a/client/core/crash.ts b/client/core/crash.ts
+index 7b192e386..c06dff11f 100644
+--- a/client/core/crash.ts
++++ b/client/core/crash.ts
+@@ -57,6 +57,14 @@ export function crashesToShow(reports: readonly CrashReport[]): CrashReport[] {
+   return [];
+ }
+ 
++/**
++ * Whether the hosts keep a report the computer already has. Before the fix the hosts kept only what the sheet shows
++ * (CrashReports.tsx cleared every sent report the sheet did not show): none is kept for a loop.
++ */
++export function keptForLoop(_report: CrashReport, _now: number): boolean {
++  return false;
++}
++
+ /** What the sheet is titled: a crash closed the app; a JS error only broke a screen. */
+ export function crashTitle(reports: readonly CrashReport[]): string {
+   return reports.some((report) => report.kind !== "js") ? "Mewla closed unexpectedly" : "Mewla hit an error";

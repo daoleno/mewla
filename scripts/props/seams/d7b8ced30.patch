@@ -1,0 +1,17 @@
+diff --git a/client/core/terminal/session.ts b/client/core/terminal/session.ts
+index f52d7a01f..b66cb63c6 100644
+--- a/client/core/terminal/session.ts
++++ b/client/core/terminal/session.ts
+@@ -118,6 +118,12 @@ export class TerminalSession {
+     );
+   }
+ 
++  /**
++   * The view is in front of the person, or not. Before the fix the session had no notion of it: TerminalPane only
++   * claimed the size when shown, and every grid the view measured, in sight or not, went to resize.
++   */
++  setShown(_shown: boolean): void {}
++
+   /** The view's grid; the first one opens the attachment, later ones resize it. */
+   resize(cols: number, rows: number): void {
+     if (cols < 2 || rows < 2) return;

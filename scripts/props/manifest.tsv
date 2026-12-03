@@ -1,3 +1,24 @@
 ecb4c254c	daemon/terminal/host_prop_test.go	TestPropHostOutputNeverSendsHalfACharacter	scripts/props/seams/ecb4c254c.patch
 9c4ba8dea	client/core/extensions/connectionsFlowClock.prop.test.ts	prop:	
 5b0ab38b2	daemon/terminal/manager_dedup_prop_test.go	TestPropManagerOneViewPerOwnerAndTarget	
+586b93404	client/core/triggers/failureLine.prop.test.ts	prop:	
+76d4fad7b	client/core/timeline/parkedWorkCard.prop.test.ts	prop:	
+d47158985	client/core/sessions/workerTitleTmux.prop.test.ts	prop:	
+e118ab01e	client/core/update/testFlightBuild.prop.test.ts	prop:	
+40b4683a5	client/core/settings/relayIssue.prop.test.ts	prop:	
+7c0e8550f	client/core/moveBackoff.prop.test.ts	prop:	scripts/props/seams/7c0e8550f.patch
+8b0910f01	client/core/sessions/trustPrompt.prop.test.ts	prop:	
+d7b8ced30	client/core/terminal/hiddenGrid.prop.test.ts	prop:	scripts/props/seams/d7b8ced30.patch
+2f34592f7	client/core/phone/setupNotifications.prop.test.ts	prop:	
+7f558e221	client/core/crashLoop.prop.test.ts	prop:	scripts/props/seams/7f558e221.patch
+051b75dcc	client/core/crashSheet.prop.test.ts	prop:	scripts/props/seams/051b75dcc.patch
+e1cc4136f	client/core/tray/brainTurn.prop.test.ts	prop:	
+1a9f880f0	client/core/session/blockedTerminalNoPrompt.prop.test.ts	prop:	
+e603168db	client/core/terminal/dragScroll.prop.test.ts	prop:	
+ff145a139	client/core/tray/sessionRowElapsed.prop.test.ts	prop:	
+d814ca95a	client/core/terminal/historyEmptyStart.prop.test.ts	prop:	
+b3a72490d	client/core/work/slipSummary.prop.test.ts	prop:	
+0b7d342fb	client/core/timeline/delegatedBrief.prop.test.ts	prop:	
+53ae466e5	client/core/work/workerLines.prop.test.ts	prop:	
+5f70626a3	client/core/providers/testFailed.prop.test.ts	prop:	
+533b032e1	client/core/onboarding.prop.test.ts	prop:	

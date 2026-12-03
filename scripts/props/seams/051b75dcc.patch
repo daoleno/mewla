@@ -1,0 +1,19 @@
+diff --git a/client/core/crash.ts b/client/core/crash.ts
+index 0d1ade9e8..0a5d8d529 100644
+--- a/client/core/crash.ts
++++ b/client/core/crash.ts
+@@ -29,6 +29,14 @@ export function readCrashReports(value: unknown): CrashReport[] {
+   }).sort((a, b) => b.at - a.at);
+ }
+ 
++/**
++ * What the person is shown on the next start. Before the fix CrashReports.tsx showed every report the hosts kept
++ * (the sheet took `readCrashReports` as it came, newest first).
++ */
++export function crashesToShow(reports: readonly CrashReport[]): CrashReport[] {
++  return reports.slice();
++}
++
+ /** What the sheet is titled: a crash closed the app; a JS error only broke a screen. */
+ export function crashTitle(reports: readonly CrashReport[]): string {
+   return reports.some((report) => report.kind !== "js") ? "Mewla closed unexpectedly" : "Mewla hit an error";
