@@ -86,6 +86,13 @@ for y in range(max(0, top - h // 5), top, 2):
   [[ -n "$at" ]] || { echo "no selection toolbar above $y" >&2; return 1; }
   adb shell input tap $at
   sleep 1
+  # Android's "copied" preview (the ClipboardOverlay window, about 6 s) sits over the composer's left and its quick
+  # actions take a tap there: on the 320x640 phone of the release's emulator that is where the tap below lands (0.4.44
+  # candidate), on a 1080-wide one it is clear. Wait until it is gone.
+  for _ in $(seq 1 40); do
+    adb shell dumpsys window windows | grep -q 'u0 ClipboardOverlay' || break
+    sleep 0.5
+  done
   read -r l t r b < <(bounds composer)
   adb shell input tap "$((r - (r - l) / 4))" "$(((t + b) / 2))"
   sleep 1
