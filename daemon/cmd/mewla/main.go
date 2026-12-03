@@ -2693,7 +2693,11 @@ func runBrainWorkList(args []string, stderr io.Writer) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
-	resp, err := callControl(cfg, control.Request{Type: "brain_work_list", WorkID: workID})
+	req := control.Request{Type: "brain_work_list", WorkID: workID}
+	if workID == "" {
+		req.BrainWorkList = &control.BrainWorkListOptions{All: all, Full: full}
+	}
+	resp, err := callControl(cfg, req)
 	if err != nil {
 		return err
 	}

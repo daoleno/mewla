@@ -1176,6 +1176,9 @@ func (a *controlApp) handleBrainWorkList(req control.Request) control.Response {
 	if err != nil {
 		return brainWorkControlError(err)
 	}
+	if opts := req.BrainWorkList; opts != nil {
+		items = compactBrainWorkList(items, opts.All, opts.Full)
+	}
 	return control.Response{OK: true, BrainWorks: items}
 }
 

@@ -32,6 +32,12 @@ import (
 
 const SocketName = "control.sock"
 
+// BrainWorkListOptions are `mewla brain work list`'s -all and -full.
+type BrainWorkListOptions struct {
+	All  bool `json:"all,omitempty"`
+	Full bool `json:"full,omitempty"`
+}
+
 type Request struct {
 	BrowserRequest    *browser.Request              `json:"browser_request,omitempty"`
 	ConnectionRequest *connections.Request          `json:"connection_request,omitempty"`
@@ -109,6 +115,10 @@ type Request struct {
 	BrainWorkEvent       *brain.WorkEvent                    `json:"brain_work_event,omitempty"`
 	BrainWorkDisposition *brain.WorkReviewDispositionRequest `json:"brain_work_disposition,omitempty"`
 	WorkID               string                              `json:"work_id,omitempty"`
+	// BrainWorkList asks brain_work_list for the compact listing (what
+	// `mewla brain work list` prints), so terminal Work and objectives are
+	// left out by the daemon instead of shipped whole and dropped by the CLI.
+	BrainWorkList *BrainWorkListOptions `json:"brain_work_list,omitempty"`
 	// Computer starts the Worker on another of the person's computers (worker
 	// spawn -computer); its Work stays here.
 	Computer string `json:"computer,omitempty"`
