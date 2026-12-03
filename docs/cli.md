@@ -225,7 +225,7 @@ mewla resources               # one resource sample as JSON
 mewla gc status [--all]       # what this Session holds and what happens to it when it ends; collected today; held Sessions; the trash
 mewla heavy run [-wait 60m] -- <command>   # one heavy job at a time here (VM, emulator, release build); while another runs, says who and since when
 mewla heavy status            # who holds the heavy lock now, and since when
-mewla gc keep PATH --until DATE --why REASON   # keep a path in this Session's TMPDIR past it (30 days at most); from Brain's host: a path in t/, trashed when the keep ends
+mewla gc keep PATH --until DATE --why REASON   # keep a path in this Session's TMPDIR past it (30 days at most; keeps do not nest); from Brain's host: a path in t/, trashed when the keep ends
 mewla gc release PATH|<id>    # trash a path in this Session's TMPDIR (Brain: in t/) now, or end one of its keeps
 mewla gc restore <id>         # put a trashed item back where it was (in t/: unmarked, 48 h from now)
 mewla gc why PID|PATH         # what holds it: its scratch, Session and Work, or "not Mewla's"

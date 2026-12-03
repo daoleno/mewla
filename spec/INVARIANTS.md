@@ -11,8 +11,10 @@ at main b2a0e067e.
   real code (random sequences; the default `go test` run is small, and the
   number given is the deep run recorded here).
 - **counterexample → fixed**: a check found a trace and a Go test reproduced it
-  on the real code. The fix landed with that test, and the spec keeps a
-  pre-fix switch that must still find the trace.
+  on the real code. The fix landed with that test, which fails before the
+  fix and passes after it. A TLA+ spec also keeps a pre-fix switch that must
+  still find the trace; a rapid model has no switch and simply checks the
+  fixed rule.
 - **by construction**: the code makes the violation impossible in one place
   that a reader can verify.
 - **example-tested**: only hand-written cases cover it.
@@ -157,17 +159,18 @@ fresh and replayed signed requests, restarts).
 ## Triggers (daemon/trigger)
 
 The check is `daemon/trigger/trigger_model_test.go` (rapid, the real Engine
-and store with a fake runner and Work sink; restarts, crash windows, failing
-checks, Brain handling reviews). `wake_budget_prop_test.go` covers the plain
+and store with a fake runner and Work sink; restarts, crashes before a check's
+commit and between a wake and its record, failing checks, Brain handling
+reviews). `wake_budget_prop_test.go` covers the plain
 budget.
 
 | ID | Invariant | Source | Status |
 |---|---|---|---|
 | TRIG-EDGE | A committed check leaves one payload block exactly when its output is non-empty and differs from the last committed success; a failing check does not move the edge. | engine.go `apply` | checked 2000×100 |
-| TRIG-BUDGET | At most 6 fired wakes in any rolling hour since the last Resume, across crashes after a wake. | engine.go; docs/calendar.md | checked 2000×100 (`-trigger.crashbudget`) |
-| TRIG-FAIL | After 3 failures in a row spanning 30 min the Trigger is Failing and raises one actionable notice, repeated every 24 h while failing; a success resets it. It never pauses itself. | engine.go | checked 2000×100. Open question: a failing notice held behind an open firing still wakes Brain after recovery (`TestCounterexampleTriggerFailingNoticeWakesBrainAfterRecovery`, skipped; may be intended). |
-| TRIG-NO-LOSS | Every committed change eventually wakes Brain. | engine.go | **open counterexample**: `apply` appends the wake to the sink and the payload file before `store.Update` commits; when the commit fails (full disk, busy database), the next output reuses the fire and is deduped as already handled, so that change never wakes Brain. `TestCounterexampleTriggerChangeLostWhenTheCommitFailsAfterTheWake` (skipped until fixed). |
-| TRIG-ONCE | One stretch of the same output never wakes Brain twice, and a payload never changes after its wake. | engine.go | **open counterexample**, same window: an uncommitted output stays in the held payload and is delivered once with the held firing and again as a change. `TestCounterexampleTriggerCrashedCheckOutputWakesBrainTwice` (skipped). |
+| TRIG-BUDGET | At most 6 fired wakes in any rolling hour since the last Resume, across crashes after a wake. | engine.go; docs/calendar.md | checked 2000×100 (crashes before the commit and between a wake and its record are in every run) |
+| TRIG-FAIL | After 3 failures in a row spanning 30 min the Trigger is Failing and raises one actionable notice, repeated every 24 h while failing; a success resets it. It never pauses itself. A notice reaches Brain at most once, and never from the check that shows the Trigger recovered or after it; a Trigger still failing gets its latest notice to Brain. | engine.go | checked 2000×100. Counterexample → fixed (D3): a failing notice held behind an open firing woke Brain after recovery. Not by design: docs/calendar.md says the notice is there so watching never stops silently, and once checks succeed nothing is left to fix (the `trigger.recovered` record says what happened). A success now drops a held failing notice. `TestTriggerFailingNoticeDoesNotWakeBrainAfterRecovery`. |
+| TRIG-NO-LOSS | Every committed change eventually wakes Brain. | engine.go `checkOnceResult` | checked 2000×100. Counterexample → fixed (D3): `apply` appended the wake to the sink and the payload file before `store.Update` committed. When the commit failed (full disk, busy database), the next output reused the firing number and was deduped as already handled, so that change never woke Brain. Now commit-then-wake: the check is committed as state first (a new firing's number and outputs included), and its event is raised after. A try with no answer reuses its key, so a wake whose record failed resolves to the same event. `TestTriggerChangeSurvivesAFailedCommit`. |
+| TRIG-ONCE | One stretch of the same output never wakes Brain twice, and a payload never changes after its wake. | engine.go | checked 2000×100. Counterexample → fixed (D3), same window: an uncommitted output stayed in the held payload, so it was delivered once with the held firing and again as a change. Now a held firing's outputs live in the committed row (`held`), and its file is written whole from them before each try. A change joins it only after the Work has just refused it. `TestTriggerCrashedCheckOutputWakesBrainOnce`. |
 | ALERT-ONCE | An item's alert fires once per alert instant. A stale pass never marks a later alert as sent. | calendar/store.go `MarkAlerted` | example-tested |
 
 ## State, files and garbage collection
@@ -175,6 +178,6 @@ budget.
 | ID | Invariant | Source | Status |
 |---|---|---|---|
 | FILE-ATOMIC | A failed write leaves the old or the new content, never a torn file. A failure before the rename keeps the old content; one after it is `ErrDirSync`. | atomicfile/atomicfile.go | checked exhaustively over all 8 fault phases (existing atomicfile_test.go). This covers error returns, not a process kill, which can leave a `.tmp-*` file behind. |
-| GC-KEEP | A kept path outlives its Session until its date, then goes to the trash; a released keep goes to the trash; a Session end interrupted after the record write or the moves finishes next time. | gc/keep.go | checked 2000×100 (`daemon/gc/gc_model_test.go`), except **open counterexample**: nested keeps (`d` for 1 day, `d/h` for 12, both accepted by the CLI) — the outer keep moves `d`, the inner is dropped as gone and `h` is trashed 11 days early. `TestCounterexampleNestedKeepGoesWithTheOuterKeep` (skipped; `-gc.nestedkeeps`). |
+| GC-KEEP | A kept path outlives its Session until its date, then goes to the trash; a released keep goes to the trash; a Session end interrupted after the record write or the moves finishes next time. Keeps do not nest. | gc/keep.go | checked 2000×100 (`daemon/gc/gc_model_test.go`; the model tries nested keeps and expects the refusal). Counterexample → fixed (D3): nested keeps (`d` for 1 day, `d/h` for 12) were both accepted. The outer keep moved `d`, the inner was dropped as gone, and `h` was trashed 11 days early. `AddKeep` now refuses a path inside or around another unmoved keep (`ErrNestedKeep`, in `mewla gc` help). Rejecting is simpler than merging: one keep per tree, and the outer one can be kept until the later date. `TestNestedKeepIsRefused`. |
 | GC-NEVER-LIVE | The collector never trashes a live or ending Session's scratch, a kept path, a path in use or a pre-rule item. | gc/ | checked 2000×100 |
 | GC-SWEEP / GC-TRASH | The sweep trashes exactly the new, unmarked, unkept, unused items untouched for 48 h; trash content is unchanged until 72 h, then deleted; a restore puts the same content back and refuses an occupied path. | gc/trash.go, review.go | checked 2000×100 |

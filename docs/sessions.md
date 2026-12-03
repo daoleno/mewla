@@ -509,7 +509,7 @@ To keep something on purpose:
 
 | What | How |
 | --- | --- |
-| A file or directory in TMPDIR | `mewla gc keep PATH --until DATE --why REASON`: 30 days at most. When the Session ends it moves to `~/.mewla/gc/kept/<id>/`; `mewla gc status` shows where; `mewla gc release <id>` ends the keep. |
+| A file or directory in TMPDIR | `mewla gc keep PATH --until DATE --why REASON`: 30 days at most. When the Session ends it moves to `~/.mewla/gc/kept/<id>/`; `mewla gc status` shows where; `mewla gc release <id>` ends the keep. Keeping the same path again moves its date; a path inside or around another kept path is refused (keep the outer one until the later date). |
 | A cache later Sessions reuse | `$MEWLA_CACHE_DIR` (`~/.mewla/gc/cache`). It belongs to no Session. Over 64 GiB, the entries changed least recently are deleted. |
 | A process | A user `systemd` unit, registered: see [Keep a service after its Session ends](#keep-a-service-after-its-session-ends). |
 

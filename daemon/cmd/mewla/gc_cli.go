@@ -26,7 +26,10 @@ const gcUsage = `Usage: mewla gc <status|why|keep|release|restore> [flags]
                     Keep a path in this Session's scratch past the Session, until
                     DATE (YYYY-MM-DD or a number of days: 7d; 30 days at most).
                     From Brain's host: a path in the t/ root outside every
-                    Session's scratch, then trashed when the keep ends
+                    Session's scratch, then trashed when the keep ends.
+                    Keeping the same path again moves its date. Keeps do not
+                    nest: a path inside or around another kept path is
+                    refused; keep the outer one until the later date
   release PATH|ID   Move a path in this Session's scratch (Brain: in the t/ root)
                     to the trash now, or end one of its keeps
   restore ID        Put a trashed item back where it was

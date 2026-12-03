@@ -231,8 +231,33 @@ func (e *Engine) checkOnceResult(ctx context.Context, id string) (Trigger, Resul
 	}
 	at := e.now().UTC()
 	next := item
-	e.apply(&next, result, at)
+	if !result.Failed() && next.HeldNotice != nil && next.HeldNotice.Kind == KindFailing {
+		// The check works again: a failing notice that never reached Brain
+		// has nothing left for it to fix (the recovery record says what
+		// happened), so it is not raised now either.
+		next.HeldNotice = nil
+	}
+	// Commit, then wake. First what the Work already has to take: the held
+	// notice and firing, as committed. An earlier wake whose commit failed
+	// asks again under the same dedupe key, so it is the same event.
+	held := e.settle(&next, at, effects{})
+	// Then the check itself, as state only: nothing reaches the Work and no
+	// payload file changes until it is committed.
+	fx := e.apply(&next, result, at, held)
 	saved, err := e.store.Update(id, func(current *Trigger) (bool, bool, error) {
+		mergeRuntime(current, next)
+		return true, false, nil
+	})
+	if err != nil {
+		return saved, result, err
+	}
+	next = saved
+	before, _ := json.Marshal(next)
+	e.settle(&next, at, fx)
+	if after, _ := json.Marshal(next); string(after) == string(before) {
+		return saved, result, nil
+	}
+	saved, err = e.store.Update(id, func(current *Trigger) (bool, bool, error) {
 		mergeRuntime(current, next)
 		return true, false, nil
 	})
@@ -258,9 +283,30 @@ func mergeRuntime(current *Trigger, next Trigger) {
 	current.HeldNotice = next.HeldNotice
 }
 
-// apply records one check's result on t, appending the events it causes.
-// A check that prints nothing new changes only t's own row.
-func (e *Engine) apply(t *Trigger, result Result, at time.Time) {
+// effects are what a committed check still does outside the Trigger's row:
+// record the recovery, delete the payloads of pruned firings.
+type effects struct {
+	recovered bool
+	drop      []string
+}
+
+// delivery is what an attempt to hand a held firing or notice to the Work
+// came to.
+type delivery int
+
+const (
+	deliveryNone    delivery = iota // nothing held
+	deliveryOpened                  // it is (or was) Brain's Review
+	deliveryRefused                 // recorded as history: the Work could not take a wake
+	deliveryFailed                  // no answer: it may have reached the Work
+)
+
+// apply records one check's result on t as state only. A changed output
+// joins the held firing only when the Work has just refused that firing:
+// after an attempt with no answer it may be with Brain already, so the
+// output waits in Pending instead.
+func (e *Engine) apply(t *Trigger, result Result, at time.Time, held delivery) effects {
+	var fx effects
 	last := t.LastCheckedAt
 	if t.ResumedAt != nil && (last == nil || t.ResumedAt.After(*last)) {
 		last = t.ResumedAt
@@ -277,8 +323,6 @@ func (e *Engine) apply(t *Trigger, result Result, at time.Time) {
 		}
 	}
 	t.Wakes = kept
-	e.refreshLatest(t, at)
-	e.retryNotice(t)
 
 	if result.Failed() {
 		if t.Failures == 0 || t.FailingSince == nil {
@@ -293,15 +337,14 @@ func (e *Engine) apply(t *Trigger, result Result, at time.Time) {
 			t.FailingNotifiedAt = &at
 			payload := e.writeFile(t.ID, "failure.txt", fmt.Sprintf("# %s: %d failed checks in a row since %s\n# check: %s\n%s\n",
 				at.Format(time.RFC3339), t.Failures, t.FailingSince.Format(time.RFC3339), t.Check, t.LastFailure))
-			e.notice(t, KindFailing, true, payload,
-				fmt.Sprintf("Trigger %q keeps failing (%d checks in a row): %s", t.Title, t.Failures, failureLine(t.LastFailure)))
+			t.NoticeSeq++
+			t.HeldNotice = &Notice{Kind: KindFailing, Seq: t.NoticeSeq, Payload: payload,
+				Summary: fmt.Sprintf("Trigger %q keeps failing (%d checks in a row): %s", t.Title, t.Failures, failureLine(t.LastFailure))}
 		}
-		e.flush(t, at)
-		return
+		fx.drop = e.flush(t, at)
+		return fx
 	}
-	if t.Failing {
-		e.notice(t, KindRecovered, false, "", fmt.Sprintf("Trigger %q checks again.", t.Title))
-	}
+	fx.recovered = t.Failing
 	t.Failures, t.FailingSince, t.LastFailure, t.Failing, t.FailingNotifiedAt = 0, nil, "", false, nil
 
 	output := strings.TrimRight(result.Stdout, " \t\r\n")
@@ -319,9 +362,29 @@ func (e *Engine) apply(t *Trigger, result Result, at time.Time) {
 	changed := hash != "" && hash != t.LastOutputHash
 	t.LastOutputHash = hash
 	if changed {
-		e.gather(t, Output{At: at, Text: output})
+		gather(t, Output{At: at, Text: output}, held)
 	}
-	e.flush(t, at)
+	fx.drop = e.flush(t, at)
+	return fx
+}
+
+// settle hands the Work what the committed t holds for it: the held notice,
+// then the held firing, then the recovery record; then it deletes pruned
+// payloads. It reports the held firing's delivery.
+func (e *Engine) settle(t *Trigger, at time.Time, fx effects) delivery {
+	e.refreshLatest(t, at)
+	e.retryNotice(t)
+	result := deliveryNone
+	if latest := t.LatestFiring(); latest.open() && latest.EventID == "" {
+		result = e.deliver(t, latest, at)
+	}
+	if fx.recovered {
+		e.sendNotice(t, Notice{Kind: KindRecovered, Seq: t.NoticeSeq, Summary: fmt.Sprintf("Trigger %q checks again.", t.Title)}, false)
+	}
+	for _, path := range fx.drop {
+		_ = os.Remove(path)
+	}
+	return result
 }
 
 // refreshLatest asks the Work whether Brain handled the newest firing.
@@ -345,69 +408,87 @@ func (e *Engine) refreshLatest(t *Trigger, at time.Time) bool {
 	return true
 }
 
-// gather adds a changed output to the next wake. A held firing (it has not
-// reached Brain, so nobody read it) takes it; otherwise it waits in Pending
-// for the firing Brain holds now, so nothing it already read changes under
-// it and nothing gathered meanwhile is lost.
-func (e *Engine) gather(t *Trigger, output Output) {
-	if latest := t.LatestFiring(); latest.open() && latest.EventID == "" {
-		e.appendPayload(t.ID, latest, []Output{output})
+// gather adds a changed output to the next wake. A held firing the Work has
+// just refused (it has not reached Brain, so nobody read it) takes it;
+// otherwise it waits in Pending for the firing Brain holds now, so nothing it
+// already read changes under it and nothing gathered meanwhile is lost.
+func gather(t *Trigger, output Output, held delivery) {
+	if latest := t.LatestFiring(); latest.open() && latest.EventID == "" && held == deliveryRefused && len(latest.Held) > 0 {
+		latest.hold([]Output{output})
 		return
 	}
 	if t.Pending == nil {
 		t.Pending = &Pending{Since: output.At}
 	}
 	t.Pending.Outputs = append(t.Pending.Outputs, output)
-	for size := pendingSize(t.Pending); size > MaxPayloadBytes && len(t.Pending.Outputs) > 1; size = pendingSize(t.Pending) {
+	for size := outputsSize(t.Pending.Outputs); size > MaxPayloadBytes && len(t.Pending.Outputs) > 1; size = outputsSize(t.Pending.Outputs) {
 		t.Pending.Outputs = t.Pending.Outputs[1:]
 	}
 }
 
-func pendingSize(p *Pending) int {
+func outputsSize(outputs []Output) int {
 	size := 0
-	for _, output := range p.Outputs {
+	for _, output := range outputs {
 		size += len(output.Text) + 40
 	}
 	return size
 }
 
-// flush wakes Brain when there is something to wake it for: a held firing
-// is retried, and pending outputs become a firing once the previous one is
-// handled.
-func (e *Engine) flush(t *Trigger, at time.Time) {
-	latest := t.LatestFiring()
-	if latest.open() && latest.EventID == "" {
-		e.deliver(t, latest, at)
-		return
-	}
-	if t.Pending == nil || len(t.Pending.Outputs) == 0 || latest.open() {
-		return
+// flush turns pending outputs into a new firing once the previous one is
+// handled, as state: its number and outputs are committed before any event
+// carries its dedupe key. It returns the payloads of pruned firings.
+func (e *Engine) flush(t *Trigger, at time.Time) []string {
+	if t.Pending == nil || len(t.Pending.Outputs) == 0 || t.LatestFiring().open() {
+		return nil
 	}
 	if len(t.Wakes) >= WakesPerHour {
 		// Over the hour's budget: the outputs keep merging into Pending and
 		// go out as one firing at the first check after the oldest wake ages
 		// out. Nothing is lost and nobody has to resume anything.
-		return
+		return nil
 	}
 	t.FireSeq++
 	firing := Firing{Seq: t.FireSeq, At: at}
 	firing.Payload = filepath.Join(e.store.Dir(t.ID), "fires", strconv.Itoa(firing.Seq)+".txt")
-	e.appendPayload(t.ID, &firing, t.Pending.Outputs)
+	firing.hold(t.Pending.Outputs)
 	t.Pending = nil
 	t.Firings = append(t.Firings, firing)
-	e.prune(t)
-	e.deliver(t, &t.Firings[len(t.Firings)-1], at)
+	return e.prune(t)
 }
 
-func (e *Engine) deliver(t *Trigger, firing *Firing, at time.Time) {
+// hold adds outputs to a firing that has not reached Brain, up to
+// MaxPayloadBytes; past it they are counted and left out.
+func (f *Firing) hold(outputs []Output) {
+	for _, output := range outputs {
+		if f.Cut || outputsSize(f.Held)+len(output.Text)+40 > MaxPayloadBytes {
+			f.Cut = true
+		} else {
+			f.Held = append(f.Held, output)
+		}
+		f.Outputs++
+	}
+}
+
+// deliver writes the held firing's payload whole from its committed outputs
+// and raises its event. The dedupe key moves to a new try only after the
+// Work answered that it could not take the wake; after no answer the same
+// key asks again, so an event that did reach the Work is the same event.
+func (e *Engine) deliver(t *Trigger, firing *Firing, at time.Time) delivery {
+	// A firing held before its outputs were kept in the row (an older
+	// daemon) has them only in its file: that file is its payload as it is.
+	if len(firing.Held) > 0 || firing.Cut {
+		if err := writePayload(firing); err != nil {
+			log.Printf("WARN trigger %s: payload of firing %d: %v", t.ID, firing.Seq, err)
+			return deliveryFailed
+		}
+	}
 	if e.sink == nil {
-		return
+		return deliveryRefused
 	}
 	key := fmt.Sprintf("trigger:%s:fire:%d", t.ID, firing.Seq)
 	if firing.Tries > 0 {
 		key += ":try:" + strconv.Itoa(firing.Tries)
 	}
-	firing.Tries++
 	preview := ""
 	if raw, err := os.ReadFile(firing.Payload); err == nil {
 		for _, line := range strings.Split(string(raw), "\n") {
@@ -431,44 +512,37 @@ func (e *Engine) deliver(t *Trigger, firing *Firing, at time.Time) {
 	})
 	if err != nil {
 		log.Printf("WARN trigger %s: firing %d did not reach its Work: %v", t.ID, firing.Seq, err)
-		return
+		return deliveryFailed
 	}
 	if !recorded.Actionable {
 		// The Work cannot take a wake right now; the next check tries again.
-		return
+		firing.Tries++
+		return deliveryRefused
 	}
 	firing.EventID = recorded.ID
+	firing.Held, firing.Cut = nil, false // the payload file is the record now
 	t.Wakes = append(t.Wakes, at)
+	return deliveryOpened
 }
 
-// notice tells Brain about the watching itself: failing is actionable and
-// retried until it reaches Brain; recovered is a record.
-func (e *Engine) notice(t *Trigger, kind string, actionable bool, payload, summary string) {
-	if !actionable {
-		e.sendNotice(t, Notice{Kind: kind, Seq: t.NoticeSeq, Payload: payload, Summary: summary}, false)
-		return
-	}
-	t.NoticeSeq++
-	held := Notice{Kind: kind, Seq: t.NoticeSeq, Payload: payload, Summary: summary}
-	t.HeldNotice = &held
-	e.retryNotice(t)
-}
-
+// retryNotice raises the held notice unless a firing is with Brain (it is
+// the Work's Review); like a firing, it moves to a new key only after the
+// Work refused it.
 func (e *Engine) retryNotice(t *Trigger) {
 	if t.HeldNotice == nil || t.LatestFiring().open() && t.LatestFiring().EventID != "" {
-		// The firing Brain holds is the Work's Review; wait for it.
 		return
 	}
-	if e.sendNotice(t, *t.HeldNotice, true) {
+	switch e.sendNotice(t, *t.HeldNotice, true) {
+	case deliveryOpened:
 		t.HeldNotice = nil
-		return
+	case deliveryRefused:
+		t.HeldNotice.Tries++
 	}
-	t.HeldNotice.Tries++
 }
 
-func (e *Engine) sendNotice(t *Trigger, notice Notice, actionable bool) bool {
+func (e *Engine) sendNotice(t *Trigger, notice Notice, actionable bool) delivery {
 	if e.sink == nil {
-		return false
+		return deliveryFailed
 	}
 	key := fmt.Sprintf("trigger:%s:%s:%d", t.ID, strings.TrimPrefix(notice.Kind, "trigger."), notice.Seq)
 	if notice.Tries > 0 {
@@ -481,42 +555,32 @@ func (e *Engine) sendNotice(t *Trigger, notice Notice, actionable bool) bool {
 	})
 	if err != nil {
 		log.Printf("WARN trigger %s: %s notice did not reach its Work: %v", t.ID, notice.Kind, err)
-		return false
+		return deliveryFailed
 	}
-	return recorded.Actionable
+	if !recorded.Actionable {
+		return deliveryRefused
+	}
+	return deliveryOpened
 }
 
-// appendPayload adds outputs to firing's payload file, up to MaxPayloadBytes.
-func (e *Engine) appendPayload(id string, firing *Firing, outputs []Output) {
+// writePayload writes a firing's payload file whole from its held outputs,
+// replacing what an earlier attempt wrote.
+func writePayload(firing *Firing) error {
+	var b strings.Builder
+	for _, output := range firing.Held {
+		fmt.Fprintf(&b, "# checked %s\n%s\n", output.At.Format(time.RFC3339), output.Text)
+	}
+	if firing.Cut {
+		fmt.Fprintf(&b, "# more changes left out: the payload is capped at %d KiB\n", MaxPayloadBytes/1024)
+	}
 	if err := os.MkdirAll(filepath.Dir(firing.Payload), 0o700); err != nil {
-		log.Printf("WARN trigger %s: payload directory: %v", id, err)
+		return err
 	}
-	file, err := os.OpenFile(firing.Payload, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		log.Printf("WARN trigger %s: payload: %v", id, err)
-		return
+	tmp := firing.Payload + ".tmp"
+	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
+		return err
 	}
-	defer file.Close()
-	size := int64(0)
-	if info, err := file.Stat(); err == nil {
-		size = info.Size()
-	}
-	for _, output := range outputs {
-		block := fmt.Sprintf("# checked %s\n%s\n", output.At.Format(time.RFC3339), output.Text)
-		if size+int64(len(block)) > MaxPayloadBytes {
-			if size < MaxPayloadBytes {
-				note := fmt.Sprintf("# more changes left out: the payload is capped at %d KiB\n", MaxPayloadBytes/1024)
-				_, _ = file.WriteString(note)
-				size += int64(len(note))
-			}
-			firing.Outputs++
-			continue
-		}
-		if _, err := file.WriteString(block); err == nil {
-			size += int64(len(block))
-		}
-		firing.Outputs++
-	}
+	return os.Rename(tmp, firing.Payload)
 }
 
 func (e *Engine) writeFile(id, name, body string) string {
@@ -530,19 +594,21 @@ func (e *Engine) writeFile(id, name, body string) string {
 	return path
 }
 
-// prune keeps the newest KeepFirings firings and deletes older payloads.
-func (e *Engine) prune(t *Trigger) {
+// prune keeps the newest KeepFirings firings and returns the payloads of
+// the older ones, deleted once the change is committed.
+func (e *Engine) prune(t *Trigger) []string {
 	if len(t.Firings) <= KeepFirings {
-		return
+		return nil
 	}
-	drop := t.Firings[:len(t.Firings)-KeepFirings]
+	var drop []string
 	fires := filepath.Join(e.store.Dir(t.ID), "fires") + string(filepath.Separator)
-	for _, firing := range drop {
+	for _, firing := range t.Firings[:len(t.Firings)-KeepFirings] {
 		if strings.HasPrefix(firing.Payload, fires) {
-			_ = os.Remove(firing.Payload)
+			drop = append(drop, firing.Payload)
 		}
 	}
 	t.Firings = append([]Firing(nil), t.Firings[len(t.Firings)-KeepFirings:]...)
+	return drop
 }
 
 // Pause stops checking until Resume.

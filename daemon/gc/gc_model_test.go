@@ -2,7 +2,7 @@ package gc
 
 import (
 	"encoding/json"
-	"flag"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -62,11 +62,10 @@ import (
 // the model re-stamps its top with the fake now, which is what the code does
 // when its clock is the collector's.
 //
-// A Session's keeps nest only with -gc.nestedkeeps, which finds the
-// counterexample below.
+// A keep inside or around another keep's unmoved path is refused
+// (ErrNestedKeep) and changes nothing.
 //
 //	go test ./gc -run TestCollectorInvariants -rapid.checks=2000 -rapid.steps=100
-//	go test ./gc -run TestCollectorInvariants -gc.nestedkeeps   # the known counterexample
 func TestCollectorInvariantsHoldOverRandomHistories(t *testing.T) {
 	saved := readsRecorded
 	readsRecorded = func(string) bool { return true }
@@ -76,11 +75,6 @@ func TestCollectorInvariantsHoldOverRandomHistories(t *testing.T) {
 		rt.Repeat(m.actions())
 	})
 }
-
-// gcNestedKeeps lets a Session keep a path inside (or around) another of its
-// keeps. Off by default: that finds the counterexample
-// TestCounterexampleNestedKeepGoesWithTheOuterKeep.
-var gcNestedKeeps = flag.Bool("gc.nestedkeeps", false, "gc model: let a Session keep paths inside its other keeps")
 
 const gmDir = "\x00dir"
 
@@ -479,11 +473,6 @@ func (m *gcModel) actions() map[string]func(*rapid.T) {
 			unit := rapid.SampledFrom(units).Draw(rt, "unit")
 			rel := rapid.SampledFrom(gmRels).Draw(rt, "rel")
 			path := filepath.Join(m.scratch(unit), rel)
-			for _, k := range m.keeps {
-				if !*gcNestedKeeps && k.owner == unit && (within(path, k.path) || within(k.path, path)) {
-					return
-				}
-			}
 			if !m.exists(path) {
 				// The CLI resolves the path, so it must be there: the Session
 				// writes it first.
@@ -659,7 +648,19 @@ func (m *gcModel) actions() map[string]func(*rapid.T) {
 
 func (m *gcModel) addKeep(rt *rapid.T, path, owner string) {
 	until := m.now.Add(time.Duration(rapid.IntRange(1, int(KeepLimit/time.Hour)).Draw(rt, "keep-hours")) * time.Hour)
+	nested := ""
+	for _, k := range m.keeps {
+		if !k.moved && k.path != path && (within(path, k.path) || within(k.path, path)) {
+			nested = k.id
+		}
+	}
 	k, err := AddKeep(m.root, path, owner, until, "rollback", m.now)
+	if nested != "" {
+		if !errors.Is(err, ErrNestedKeep) {
+			rt.Fatalf("GC-KEEP: %s was kept around or inside keep %s: %v", path, nested, err)
+		}
+		return
+	}
 	if err != nil {
 		rt.Fatalf("keep: %v", err)
 	}
@@ -944,13 +945,13 @@ func (m *gcModel) dump() string {
 	return b.String()
 }
 
-// A Session keeps d until tomorrow and d/h, inside it, for 12 days (the CLI
-// takes both). When the Session ends MoveKept goes in keep-ID order: d moves
-// with h in it, so d/h's keep finds its path gone and is dropped as "no longer
-// there". Tomorrow d's keep ends and h goes to the trash, 11 days before its
-// own keep's date.
-func TestCounterexampleNestedKeepGoesWithTheOuterKeep(t *testing.T) {
-	t.Skip("open counterexample, spec/INVARIANTS.md GC-KEEP: a nested keep is trashed with the outer one")
+// GC-KEEP regression (D2's counterexample). A Session kept d until tomorrow
+// and d/h, inside it, for 12 days (the CLI took both). When the Session ended
+// MoveKept went in keep-ID order: d moved with h in it, so d/h's keep found
+// its path gone and was dropped as "no longer there"; the next day d's keep
+// ended and h went to the trash, 11 days before its own keep's date. Now the
+// second keep is refused, either way round, and the first keeps its term.
+func TestNestedKeepIsRefused(t *testing.T) {
 	root := t.TempDir()
 	scratch := filepath.Join(root, "t", ScratchName("mewla-worker-a"))
 	inner := filepath.Join(scratch, "d", "h")
@@ -963,31 +964,41 @@ func TestCounterexampleNestedKeepGoesWithTheOuterKeep(t *testing.T) {
 		}
 	}
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	if _, err := AddKeep(root, filepath.Dir(inner), "mewla-worker-a", now.Add(24*time.Hour), "build dir", now); err != nil {
-		t.Fatal(err)
+	for _, order := range [][2]string{{filepath.Dir(inner), inner}, {inner, filepath.Dir(inner)}} {
+		first, err := AddKeep(root, order[0], "mewla-worker-a", now.Add(24*time.Hour), "first", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := AddKeep(root, order[1], "mewla-worker-a", now.Add(12*24*time.Hour), "second", now.Add(time.Second)); !errors.Is(err, ErrNestedKeep) {
+			t.Fatalf("GC-KEEP: keeping %s with %s kept: %v, want ErrNestedKeep", order[1], order[0], err)
+		}
+		// The same path again still moves its date.
+		if _, err := AddKeep(root, order[0], "mewla-worker-a", now.Add(12*24*time.Hour), "longer", now.Add(2*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		keeps, _ := ListKeeps(root)
+		if len(keeps) != 1 || keeps[0].ID != first.ID || keeps[0].Path != order[0] || !keeps[0].Until.Equal(now.Add(12*24*time.Hour)) {
+			t.Fatalf("keeps %+v", keeps)
+		}
+		if _, err := ReleaseKeep(root, first.ID, "mewla-worker-a", now); err != nil {
+			t.Fatal(err)
+		}
 	}
-	k, err := AddKeep(root, inner, "mewla-worker-a", now.Add(12*24*time.Hour), "the evidence", now.Add(time.Second))
+	// The kept tree outlives the Session until the date it was kept to.
+	k, err := AddKeep(root, filepath.Dir(inner), "mewla-worker-a", now.Add(12*24*time.Hour), "the evidence", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	notes, err := MoveKept(root, "mewla-worker-a", scratch)
-	if err != nil {
+	if _, err := MoveKept(root, "mewla-worker-a", scratch); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Trash(root, KindScratch, scratch, "mewla-worker-a", "its Session ended", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ExpireKeeps(root, now.Add(25*time.Hour)); err != nil {
+	if _, err := ExpireKeeps(root, now.Add(11*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(KeptPath(root, k)); err == nil {
-		return
+	if raw, err := os.ReadFile(filepath.Join(KeptPath(root, k), "h")); err != nil || string(raw) != "evidence" {
+		t.Fatalf("GC-KEEP: %s gone before its date: %q %v", inner, raw, err)
 	}
-	items, _ := List(root)
-	var trashed []string
-	for _, item := range items {
-		trashed = append(trashed, item.Original)
-	}
-	t.Fatalf("GC-KEEP: the keep of %s (until %s) is gone a day after its Session ended; notes %+v; trash %v",
-		inner, k.Until.Format(time.DateOnly), notes, trashed)
 }

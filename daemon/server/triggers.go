@@ -30,8 +30,14 @@ func triggerWire(view trigger.View) trigger.View {
 		view.PendingChanges = len(view.Pending.Outputs)
 		view.Pending = nil
 	}
-	if len(view.Firings) > triggerWireFirings {
-		view.Firings = append([]trigger.Firing(nil), view.Firings[len(view.Firings)-triggerWireFirings:]...)
+	firings := view.Firings
+	if len(firings) > triggerWireFirings {
+		firings = firings[len(firings)-triggerWireFirings:]
+	}
+	view.Firings = append([]trigger.Firing(nil), firings...)
+	for index := range view.Firings {
+		// A held firing's outputs are its payload: clients get none.
+		view.Firings[index].Held = nil
 	}
 	view.Wakes = nil
 	view.LastOutputHash = ""

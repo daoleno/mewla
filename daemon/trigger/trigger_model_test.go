@@ -3,7 +3,6 @@ package trigger
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,29 +15,6 @@ import (
 
 	"pgregory.net/rapid"
 )
-
-// trgCrashWindow lets the model's crash land while the Work takes events, so a
-// crashed check can wake Brain before its row is committed. Off by default:
-// that window loses a change (TestCounterexampleTriggerChangeLostWhenTheCommitFailsAfterTheWake).
-var trgCrashWindow = flag.Bool("trigger.crashwindow", false, "trigger model: crash between the Work event and the Trigger's commit")
-
-// trgCrashBudget is the crash window with what it is known to break
-// (TRIG-ONCE, TRIG-NO-LOSS, a notice reaching Brain once) logged instead of
-// failed, so TRIG-BUDGET, TRIG-EDGE and the failing counters are checked
-// across crashes after a wake.
-var trgCrashBudget = flag.Bool("trigger.crashbudget", false, "trigger model: crash window, known TRIG-ONCE/TRIG-NO-LOSS breaks logged only")
-
-func trgWindow() bool { return *trgCrashWindow || *trgCrashBudget }
-
-// known fails, or only logs under -trigger.crashbudget, an invariant the
-// crash window is known to break.
-func known(rt *rapid.T, format string, args ...any) {
-	if *trgCrashBudget {
-		rt.Logf("known: "+format, args...)
-		return
-	}
-	rt.Fatalf(format, args...)
-}
 
 // TestTriggerInvariantsHoldOverRandomHistories drives the real Engine on a
 // real Store (t.TempDir) with a fake check runner whose result each step
@@ -64,22 +40,20 @@ func known(rt *rapid.T, format string, args ...any) {
 //     FailAfterChecks in a row spanning FailAfter it is Failing and raises one
 //     actionable notice, again every FailReminder while failing; a success
 //     resets all of it. The Trigger never pauses itself and keeps checking.
-//     Each notice reaches Brain at most once.
+//     Each notice reaches Brain at most once, and never from the check that
+//     shows the Trigger recovered or after it.
 //   - TRIG-LOAD: a clean restart reloads the same Trigger.
 //
-// At the end Brain handles everything and time passes: every change a
-// committed check saw has reached Brain in a wake (TRIG-NO-LOSS), and the
-// latest failing notice raised has reached Brain (TRIG-FAIL).
+// At the end Brain handles everything and time passes: a Trigger still
+// failing gets its latest failing notice to Brain (TRIG-FAIL), and every
+// change a committed check saw has reached Brain in a wake (TRIG-NO-LOSS).
 //
-// The crash makes the check's own commit fail, then restarts. By default it
-// only crashes a check that writes no payload, with the Work down for it, so
-// nothing the lost check did survives it; that covers lost failure counts,
-// lost notices and lost edges. With -trigger.crashwindow any check may crash
-// with the Work up, which finds the two counterexamples below.
+// A crash makes a commit of the check fail, then restarts: either the check's
+// own commit (whatever the Work took before it, from the held firing or
+// notice, stays taken), or the commit right after the Work first opens a
+// Review for it, the window between the wake and its record.
 //
 //	go test ./trigger -run TestTriggerInvariants -rapid.checks=2000 -rapid.steps=100
-//	go test ./trigger -run TestTriggerInvariants -trigger.crashwindow   # the known counterexamples
-//	go test ./trigger -run TestTriggerInvariants -trigger.crashbudget -rapid.checks=2000 -rapid.steps=100
 func TestTriggerInvariantsHoldOverRandomHistories(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
 		m := newTrgModel(t, rt)
@@ -107,6 +81,8 @@ type trgSink struct {
 	busy   bool // a typed wait or an owner: nothing actionable opens
 	down   bool // every call fails
 	now    func() time.Time
+	// onOpen runs (once) when an event opens the Review: a crash lands there.
+	onOpen func()
 }
 
 func (s *trgSink) Append(event Event) (Recorded, error) {
@@ -134,6 +110,10 @@ func (s *trgSink) Append(event Event) (Recorded, error) {
 		if event.Kind == KindFired {
 			raw, _ := os.ReadFile(event.PayloadRef)
 			ev.snapshot = string(raw)
+		}
+		if hook := s.onOpen; hook != nil {
+			s.onOpen = nil
+			hook()
 		}
 	}
 	s.events = append(s.events, ev)
@@ -210,12 +190,15 @@ type trgModel struct {
 	failing    bool
 	notifiedAt *time.Time
 	notices    int
+	// recovered is when a committed success ended the failing stretch that
+	// raised each notice.
+	recovered map[int]time.Time
 }
 
 var trgStart = time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
 
 func newTrgModel(t *testing.T, rt *rapid.T) *trgModel {
-	m := &trgModel{t: t, rt: rt, root: t.TempDir(), now: trgStart, checks: map[time.Time]trgCheck{}}
+	m := &trgModel{t: t, rt: rt, root: t.TempDir(), now: trgStart, checks: map[time.Time]trgCheck{}, recovered: map[int]time.Time{}}
 	m.sink = &trgSink{now: func() time.Time { return m.now }}
 	m.open()
 	item, err := m.store.Create(Trigger{Title: "watch", Check: "./poll.sh", IntervalSeconds: 60, WorkID: "work-1"})
@@ -314,7 +297,14 @@ func (m *trgModel) commitFailure(at time.Time) {
 	}
 }
 
-func (m *trgModel) commitSuccess() {
+func (m *trgModel) commitSuccess(at time.Time) {
+	if m.failing {
+		for seq := 1; seq <= m.notices; seq++ {
+			if _, ok := m.recovered[seq]; !ok {
+				m.recovered[seq] = at
+			}
+		}
+	}
 	m.failures, m.failSince, m.failing, m.notifiedAt = 0, nil, false, nil
 }
 
@@ -328,10 +318,16 @@ func (m *trgModel) check(rt *rapid.T, result Result, pace int) {
 	if got.Paused {
 		rt.Fatalf("TRIG-FAIL: the Trigger paused itself at %s", m.now.Format(time.RFC3339))
 	}
+	m.committedCheck(rt, result)
+}
+
+// committedCheck is the model's bookkeeping for the check at m.now, which
+// committed.
+func (m *trgModel) committedCheck(rt *rapid.T, result Result) {
 	if result.Failed() {
 		m.commitFailure(m.now.UTC())
 	} else {
-		m.commitSuccess()
+		m.commitSuccess(m.now.UTC())
 		m.saw(m.now.UTC(), strings.TrimSpace(result.Stdout), true)
 	}
 	m.collectWakes()
@@ -457,41 +453,41 @@ func (m *trgModel) actions() map[string]func(*rapid.T) {
 				return
 			}
 			result := m.draw(rt)
-			if !trgWindow() {
-				// Only a crash whose check writes no payload and reaches no
-				// Work: a payload write or a Work event before the failed
-				// commit is the known window (TestCounterexampleTrigger…).
-				item := m.get()
-				latest := item.LatestFiring()
-				out := strings.TrimSpace(result.Stdout)
-				change := !result.Failed() && out != "" && out != m.committed
-				if change || item.Pending != nil || (latest.open() && latest.EventID == "") {
-					return
-				}
-			}
 			m.now = m.now.Add(time.Duration(rapid.IntRange(1, 15).Draw(rt, "minutes")) * time.Minute)
-			m.sink.mu.Lock()
-			wasDown := m.sink.down
-			if !trgWindow() {
-				m.sink.down = true
+			afterWake := rapid.Bool().Draw(rt, "crash-after-wake")
+			injected := false
+			if afterWake {
+				m.sink.mu.Lock()
+				m.sink.onOpen = func() { failCommits(rt, m.store); injected = true }
+				m.sink.mu.Unlock()
+			} else {
+				failCommits(rt, m.store)
+				injected = true
 			}
-			m.sink.mu.Unlock()
-			failCommits(rt, m.store)
 			m.next = result
 			_, _, err := m.engine.CheckNow(context.Background(), m.id)
-			allowCommits(rt, m.store)
 			m.sink.mu.Lock()
-			m.sink.down = wasDown
+			m.sink.onOpen = nil
 			m.sink.mu.Unlock()
-			if err == nil {
-				rt.Fatalf("crash: the check's commit did not fail")
+			if injected {
+				allowCommits(rt, m.store)
+				if err == nil {
+					rt.Fatalf("crash: the check's commit did not fail")
+				}
+			} else if err != nil {
+				rt.Fatalf("check at %s: %v", m.now.Format(time.RFC3339), err)
+			}
+			_ = m.store.Close()
+			m.open()
+			// The check counts when its own commit made it before the crash.
+			if last := m.get().LastCheckedAt; last != nil && last.Equal(m.now.UTC()) {
+				m.committedCheck(rt, result)
+				return
 			}
 			if !result.Failed() {
 				m.saw(m.now.UTC(), strings.TrimSpace(result.Stdout), false)
 			}
 			m.collectWakes()
-			_ = m.store.Close()
-			m.open()
 		},
 	}
 }
@@ -549,9 +545,26 @@ func (m *trgModel) invariants(rt *rapid.T) {
 		}
 	}
 	m.sink.mu.Unlock()
+	m.sink.mu.Lock()
+	for _, ev := range m.sink.events {
+		if ev.Kind != KindFailing || !ev.opened {
+			continue
+		}
+		var seq int
+		if _, err := fmt.Sscanf(strings.TrimPrefix(ev.DedupeKey, "trigger:"+m.id+":failing:"), "%d", &seq); err != nil {
+			m.sink.mu.Unlock()
+			rt.Fatalf("failing key %q: %v", ev.DedupeKey, err)
+		}
+		if at, ok := m.recovered[seq]; ok && !ev.at.Before(at) {
+			m.sink.mu.Unlock()
+			rt.Fatalf("TRIG-FAIL: failing notice %d woke Brain at %s, after the check at %s showed the Trigger recovered\n%s",
+				seq, ev.at.Format(time.RFC3339), at.Format(time.RFC3339), m.trace())
+		}
+	}
+	m.sink.mu.Unlock()
 	for key, n := range opened {
 		if n > 1 {
-			known(rt, "TRIG-FAIL: notice %s reached Brain %d times\n%s", key, n, m.trace())
+			rt.Fatalf("TRIG-FAIL: notice %s reached Brain %d times\n%s", key, n, m.trace())
 		}
 	}
 	// TRIG-BUDGET.
@@ -582,12 +595,12 @@ func (m *trgModel) invariants(rt *rapid.T) {
 				rt.Fatalf("TRIG-EDGE: wake %s carries %q checked %s, which no check printed", ev.id, b.text, b.at.Format(time.RFC3339))
 			}
 			if other, ok := episodes[c.episode]; ok && other != ev.id {
-				known(rt, "TRIG-ONCE: output %q (episode %d) woke Brain twice: %s and %s\n%s", c.text, c.episode, other, ev.id, m.trace())
+				rt.Fatalf("TRIG-ONCE: output %q (episode %d) woke Brain twice: %s and %s\n%s", c.text, c.episode, other, ev.id, m.trace())
 			}
 			episodes[c.episode] = ev.id
 		}
 		if raw, err := os.ReadFile(ev.PayloadRef); err == nil && string(raw) != ev.snapshot {
-			known(rt, "TRIG-ONCE: the payload of wake %s changed under Brain\nwoken with %q\nnow        %q", ev.id, ev.snapshot, raw)
+			rt.Fatalf("TRIG-ONCE: the payload of wake %s changed under Brain\nwoken with %q\nnow        %q", ev.id, ev.snapshot, raw)
 		}
 	}
 }
@@ -629,6 +642,31 @@ func (m *trgModel) drain() {
 	if m.paused {
 		m.resume(rt)
 	}
+	// TRIG-FAIL: a Trigger still failing gets its notice to Brain.
+	for round := 0; m.failing && round < 8 && m.get().HeldNotice != nil; round++ {
+		m.sink.handleOpen()
+		m.now = m.now.Add(61 * time.Minute)
+		m.next = Result{Exit: 1, StderrTail: "gh: HTTP 502"}
+		if _, _, err := m.engine.CheckNow(context.Background(), m.id); err != nil {
+			rt.Fatalf("drain check: %v", err)
+		}
+		m.committedCheck(rt, m.next)
+		m.invariants(rt)
+	}
+	if m.failing {
+		key := fmt.Sprintf("trigger:%s:failing:%d", m.id, m.notices)
+		found := false
+		m.sink.mu.Lock()
+		for _, ev := range m.sink.events {
+			if ev.opened && strings.HasPrefix(ev.DedupeKey+":", key+":") {
+				found = true
+			}
+		}
+		m.sink.mu.Unlock()
+		if !found {
+			rt.Fatalf("TRIG-FAIL: failing notice %d never reached Brain\n%s", m.notices, m.trace())
+		}
+	}
 	for round := 0; round < 8; round++ {
 		m.sink.handleOpen()
 		m.now = m.now.Add(61 * time.Minute)
@@ -636,9 +674,7 @@ func (m *trgModel) drain() {
 		if _, _, err := m.engine.CheckNow(context.Background(), m.id); err != nil {
 			rt.Fatalf("drain check: %v", err)
 		}
-		m.commitSuccess()
-		m.saw(m.now.UTC(), m.lastOut, true)
-		m.collectWakes()
+		m.committedCheck(rt, m.next)
 		m.invariants(rt)
 		item := m.get()
 		latest := item.LatestFiring()
@@ -659,33 +695,19 @@ func (m *trgModel) drain() {
 	for _, at := range m.changes {
 		c := m.checks[at]
 		if !delivered[c.episode] {
-			known(rt, "TRIG-NO-LOSS: the change to %q checked %s never woke Brain", c.text, at.Format(time.RFC3339))
-		}
-	}
-	if m.notices > 0 {
-		key := fmt.Sprintf("trigger:%s:failing:%d", m.id, m.notices)
-		found := false
-		m.sink.mu.Lock()
-		for _, ev := range m.sink.events {
-			if ev.opened && strings.HasPrefix(ev.DedupeKey+":", key+":") {
-				found = true
-			}
-		}
-		m.sink.mu.Unlock()
-		if !found {
-			rt.Fatalf("TRIG-FAIL: failing notice %d never reached Brain", m.notices)
+			rt.Fatalf("TRIG-NO-LOSS: the change to %q checked %s never woke Brain", c.text, at.Format(time.RFC3339))
 		}
 	}
 }
 
-// The Trigger's commit comes after the Work event it caused. When the commit
-// fails (a crash, a full disk, a busy database) after the event woke Brain,
-// the Trigger keeps its old edge and FireSeq: the next change reuses the
-// firing's number, its payload is appended to the file Brain was already
-// woken with, and the Work's dedupe answers with the event Brain handled. The
-// change never wakes Brain.
-func TestCounterexampleTriggerChangeLostWhenTheCommitFailsAfterTheWake(t *testing.T) {
-	t.Skip("open counterexample, spec/INVARIANTS.md TRIG-NO-LOSS: the wake is appended before the commit")
+// TRIG-NO-LOSS regression (D2's counterexample). The Trigger's commit used
+// to come after the Work event it caused. When the commit failed (a crash, a
+// full disk, a busy database) after the event woke Brain, the Trigger kept
+// its old edge and FireSeq: the next change reused the firing's number, its
+// payload was appended to the file Brain was already woken with, and the
+// Work's dedupe answered with the event Brain handled, so the change never
+// woke Brain. Now the firing is committed before its event is raised.
+func TestTriggerChangeSurvivesAFailedCommit(t *testing.T) {
 	for _, restart := range []bool{true, false} {
 		t.Run(map[bool]string{true: "crash and restart", false: "failed commit, same engine"}[restart], func(t *testing.T) {
 			m := &trgModel{t: t, root: t.TempDir(), now: trgStart, checks: map[time.Time]trgCheck{}}
@@ -757,13 +779,13 @@ func TestCounterexampleTriggerChangeLostWhenTheCommitFailsAfterTheWake(t *testin
 	}
 }
 
-// The same window with nothing reaching Brain: a check whose commit fails
-// still appended its output to the held firing's payload file. The Trigger
-// comes back without that check, so the output later reaches Brain twice:
-// once from the file (the held firing goes out at the next check, here a
-// failing one) and once as the change the next committed check sees.
-func TestCounterexampleTriggerCrashedCheckOutputWakesBrainTwice(t *testing.T) {
-	t.Skip("open counterexample, spec/INVARIANTS.md TRIG-ONCE: an uncommitted output stays in the held payload")
+// TRIG-ONCE regression (D2's counterexample). The same window with nothing
+// reaching Brain: a check whose commit failed still appended its output to
+// the held firing's payload file. The Trigger came back without that check,
+// so the output reached Brain twice: once from the file (the held firing goes
+// out at the next check, here a failing one) and once as the change the next
+// committed check sees. Now the payload is written from committed state.
+func TestTriggerCrashedCheckOutputWakesBrainOnce(t *testing.T) {
 	root := t.TempDir()
 	now := trgStart
 	sink := &trgSink{now: func() time.Time { return now }}
@@ -833,12 +855,12 @@ func TestCounterexampleTriggerCrashedCheckOutputWakesBrainTwice(t *testing.T) {
 	}
 }
 
-// A failing notice raised while a firing is with Brain is held; a success
-// that follows sends "checks again" but leaves the held notice, so once
-// Brain handles the firing it is woken with "keeps failing" for a Trigger
-// that recovered.
-func TestCounterexampleTriggerFailingNoticeWakesBrainAfterRecovery(t *testing.T) {
-	t.Skip("open, spec/INVARIANTS.md TRIG-FAIL: a held failing notice outlives recovery (may be intended)")
+// TRIG-FAIL regression (D2's open case, not by design). A failing notice
+// raised while a firing is with Brain is held; a success that followed sent
+// "checks again" but left the held notice, so once Brain handled the firing
+// it was woken with "keeps failing" for a Trigger that recovered. Now a
+// success drops a failing notice that never reached Brain.
+func TestTriggerFailingNoticeDoesNotWakeBrainAfterRecovery(t *testing.T) {
 	store, err := OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -875,5 +897,69 @@ func TestCounterexampleTriggerFailingNoticeWakesBrainAfterRecovery(t *testing.T)
 		case ev.Kind == KindFailing && ev.opened && recovered:
 			t.Fatalf("TRIG-FAIL: %s %q woke Brain after the Trigger recovered", ev.id, ev.Summary)
 		}
+	}
+}
+
+// A firing an older daemon held kept its outputs only in its payload file
+// (no `held` in the row). After the upgrade it goes out with that file as it
+// is, and a change while the Work still refuses it waits in Pending rather
+// than rewriting the file.
+func TestTriggerHeldFiringFromAnOlderDaemonKeepsItsPayload(t *testing.T) {
+	root := t.TempDir()
+	now := trgStart
+	sink := &trgSink{now: func() time.Time { return now }, busy: true}
+	var next Result
+	store, err := OpenStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	item, err := store.Create(Trigger{Title: "watch", Check: "./poll.sh", IntervalSeconds: 60, WorkID: "work-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := filepath.Join(store.Dir(item.ID), "fires", "1.txt")
+	old := "# checked 2026-06-01T07:59:00Z\nX\n"
+	if err := os.MkdirAll(filepath.Dir(payload), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(payload, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	at := now.Add(-time.Minute)
+	if _, err := store.Update(item.ID, func(current *Trigger) (bool, bool, error) {
+		current.LastCheckedAt = &at
+		current.LastOutputHash = "old-x"
+		current.FireSeq = 1
+		current.Firings = []Firing{{Seq: 1, At: at, Outputs: 1, Payload: payload, Tries: 1}}
+		return true, false, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	engine := NewEngine(store, sink, func(context.Context, Trigger) Result { return next })
+	engine.SetClock(func() time.Time { return now })
+	check := func(out string) {
+		now = now.Add(time.Minute)
+		next = Result{Stdout: out + "\n"}
+		if _, _, err := engine.CheckNow(context.Background(), item.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("Y") // refused again: Y waits
+	if raw, _ := os.ReadFile(payload); string(raw) != old {
+		t.Fatalf("the held payload changed: %q", raw)
+	}
+	sink.mu.Lock()
+	sink.busy = false
+	sink.mu.Unlock()
+	check("Y")
+	sink.handleOpen()
+	check("Y")
+	var got []string
+	for _, ev := range sink.wakes() {
+		got = append(got, ev.snapshot)
+	}
+	if len(got) != 2 || got[0] != old || !strings.HasSuffix(got[1], "\nY\n") || strings.Contains(got[1], "X") {
+		t.Fatalf("wakes %q, want the old payload, then Y alone", got)
 	}
 }

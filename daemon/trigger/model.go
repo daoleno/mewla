@@ -148,6 +148,12 @@ type Firing struct {
 	HandledAt *time.Time `json:"handled_at,omitempty"`
 	// Lost says the event is gone from the Work, so it can never be handled.
 	Lost bool `json:"lost,omitempty"`
+	// Held are the outputs of a firing that has not reached Brain yet, and
+	// Cut says more were left out past MaxPayloadBytes. They are committed
+	// before its event is raised, and its payload file is written from them
+	// whole at every try; once it reaches Brain the file is the record.
+	Held []Output `json:"held,omitempty"`
+	Cut  bool     `json:"cut,omitempty"`
 }
 
 // Pending is the next firing's gathered outputs.

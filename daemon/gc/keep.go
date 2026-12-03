@@ -55,8 +55,16 @@ func KeptPath(stateRoot string, k Keep) string {
 	return filepath.Join(stateRoot, "gc", "kept", k.ID, filepath.Base(k.Path))
 }
 
+// ErrNestedKeep refuses a keep inside, or around, a path another keep holds.
+// Keeps do not nest: when the Session ends the outer path moves with the
+// inner one in it, so the inner would end on the outer's date. One keep per
+// tree: keep the outer path until the later date, or release it first.
+var ErrNestedKeep = errors.New("keeps do not nest")
+
 // AddKeep records that owner keeps path until until, for why. The caller has
-// checked that path is inside owner's scratch.
+// checked that path is inside owner's scratch. Keeping the same path again
+// moves its date and reason; a path inside or around another keep's path is
+// refused (ErrNestedKeep).
 func AddKeep(stateRoot, path, owner string, until time.Time, why string, now time.Time) (Keep, error) {
 	why = strings.TrimSpace(why)
 	switch {
@@ -70,6 +78,21 @@ func AddKeep(stateRoot, path, owner string, until time.Time, why string, now tim
 	keeps, err := ListKeeps(stateRoot)
 	if err != nil {
 		return Keep{}, err
+	}
+	for _, k := range keeps {
+		if k.Moved != "" || k.Path == path {
+			continue
+		}
+		inside, around := within(path, k.Path), within(k.Path, path)
+		if !inside && !around {
+			continue
+		}
+		where := fmt.Sprintf("%s is inside %s", path, k.Path)
+		if around {
+			where = fmt.Sprintf("%s holds %s", path, k.Path)
+		}
+		return Keep{}, fmt.Errorf("%w: %s, kept until %s (%s); keep one of them until the later date, or release %s first",
+			ErrNestedKeep, where, k.Until.Format(time.DateOnly), k.ID, k.ID)
 	}
 	for _, k := range keeps {
 		if k.Owner == owner && k.Path == path {
