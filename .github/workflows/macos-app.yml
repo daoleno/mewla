@@ -904,6 +904,8 @@ jobs:
           mv "$RUNNER_TEMP/copy/Mewla.app" /Applications/Mewla.app
           echo "$(date -u +%T) the closed window's app replaced by a copy" | tee -a "$RUNNER_TEMP/timeline.txt"
           one_app "$next" 180
+          # The line lands a moment after the one app is up; wait for it, strictly bounded.
+          for i in $(seq 1 60); do app_log | grep -q "window: main kept hidden" && break; sleep 1; done
           app_log | grep "window: main kept hidden"
           sleep 5
           if [ -n "$(app_windows)" ]; then echo "the window came back shown:"; app_windows; exit 1; fi
