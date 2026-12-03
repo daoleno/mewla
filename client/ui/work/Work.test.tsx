@@ -468,6 +468,21 @@ describe("a Calendar run's Work file", () => {
     expect(String(framesOf(app.host.posts(), "write_work_item")[1].body)).toContain("XYZQ");
   }, 25_000);
 
+  // An edit while the autosave is out leaves the page "unsaved" before the save's echo is decided: that echo is still
+  // the page's own, never a newer version (which would also hold every later save).
+  test("an edit while its autosave is out: the save's echo is still its own, and the edit saves next", async () => {
+    const app = await openWorkFile({ work_write_reply_ms: 400 });
+    await app.press("id:work-file-edit");
+    await app.waitFor("id:work-file-body");
+    await app.type("id:work-file-body", " XYZ");
+    await app.waitUntil(() => framesOf(app.host.posts(), "write_work_item").length === 1, { timeout: 10_000 });
+    await app.type("id:work-file-body", "Q");
+    await app.waitUntil(() => framesOf(app.host.posts(), "write_work_item").length === 2, { timeout: 10_000 });
+    await app.waitFor("text:Saved", { timeout: 10_000 });
+    expect(app.shows("id:work-file-newer")).toBe(false);
+    expect(String(framesOf(app.host.posts(), "write_work_item")[1].body)).toContain("XYZQ");
+  }, 25_000);
+
   test("a change made on the computer while an edit is unsaved asks before loading it", async () => {
     const app = await openWorkFile({});
     await app.press("id:work-file-edit");

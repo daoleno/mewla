@@ -9,6 +9,7 @@ import { workFiles, workFilesModel } from "./state";
 import { brainFiles, openChatLink } from "../chat/links";
 import { linkFilePaths } from "../../core/files/chatPaths";
 import { showAlert } from "../shell/alert";
+import { arrivedVersion } from "./workFileVersion";
 
 const AUTOSAVE_MS = 600;
 
@@ -34,6 +35,8 @@ export function WorkFilePage(props: { id: string; onClose: () => void; openCalen
   const newer = signal(false);
   const failure = signal("");
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** The page's own saves not answered yet: an edit while one is out leaves it "unsaved", but its echo is still ours. */
+  let savesOut = 0;
   // A link in the file: a web page opens in the browser, a path previews Brain's file (a Work file is Brain's).
   const files = brainFiles((why) => failure.set(why));
 
@@ -48,11 +51,11 @@ export function WorkFilePage(props: { id: string; onClose: () => void; openCalen
     }
     // While a save is out, the computer's echo of it can come before its answer: decide when the
     // answer is in (it moves `base`). Only a version newer than the one the text is on is theirs.
-    if (state() === "saving" || !(Date.parse(current.mtime) > Date.parse(loaded.mtime))) return;
-    if (state() === "saved") {
+    const arrived = arrivedVersion(savesOut > 0, state(), current.mtime, loaded.mtime);
+    if (arrived === "take") {
       base.set(current);
       text.set(current.body);
-    } else newer.set(true);
+    } else if (arrived === "newer") newer.set(true);
   });
 
   const save = async () => {
@@ -62,12 +65,15 @@ export function WorkFilePage(props: { id: string; onClose: () => void; openCalen
     if (newer()) return;
     if (!model || !from || text() === from.body) return state.set("saved");
     state.set("saving");
+    savesOut += 1;
     try {
       const saved = await model.save(from, { body: text() });
+      savesOut -= 1;
       base.set(saved);
       state.set(text() === saved.body ? "saved" : "unsaved");
       failure.set("");
     } catch (error) {
+      savesOut -= 1;
       state.set("unsaved");
       if (error instanceof WorkItemConflict) newer.set(true);
       else failure.set(`Save failed. ${error instanceof Error && error.message ? error.message : "Could not save work item."}`);

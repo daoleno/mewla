@@ -13,6 +13,8 @@ export interface FakeDaemonState {
   triggers?: Record<string, unknown>[];
   brain?: Record<string, unknown>;
   work_items?: Record<string, unknown>[];
+  /** `write_work_item` is answered this long (ms) after its echo: the page's save is out meanwhile. */
+  work_write_reply_ms?: number;
   live?: Record<string, unknown>;
   /** The Sessions `worker_session_list` sends; `create_session` and `kill_worker` change them. */
   worker_sessions?: Record<string, unknown>[];
@@ -319,6 +321,7 @@ export class FakeDaemon {
         this.state.work_items = [...items.filter((w) => w.id !== frame.id), written];
         // The daemon's file watcher tells every connection, often before the writer's own answer.
         this.broadcast({ type: "work_item_changed", id: frame.id, path: frame.path, work_item: written });
+        if (this.state.work_write_reply_ms) return void setTimeout(() => reply("work_item_written", { work_item: written }), this.state.work_write_reply_ms);
         return reply("work_item_written", { work_item: written });
       }
       case "delete_work_item":
