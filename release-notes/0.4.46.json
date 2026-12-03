@@ -1,0 +1,39 @@
+{
+  "version": "0.4.46",
+  "date": "2026-12-03",
+  "highlights": [
+    {
+      "id": "0.4.46-find-in-brain",
+      "title": "Find in Brain",
+      "line": "⋯ → Find, or ⌘F: every hit lit in its chat, step through them or list them by day.",
+      "media": {
+        "scene": "find-brain"
+      },
+      "try": {
+        "kind": "open",
+        "target": "brain"
+      }
+    },
+    {
+      "id": "0.4.46-live-widgets",
+      "title": "Widgets that fit and stay live",
+      "line": "What needs you comes first, rows read like Work cards, and you can stretch it to fit more.",
+      "media": {
+        "scene": "live-widget"
+      },
+      "try": {
+        "kind": "open",
+        "target": "brain"
+      },
+      "platforms": [
+        "android",
+        "ios"
+      ]
+    }
+  ],
+  "fixes": [
+    "Question cards on a computer read as buttons: hover, pointer, arrow and number keys.",
+    "Chat messages to Codex go out about two seconds sooner, and Brain is faster overall.",
+    "A failed Codex reply shows in Chat, and a path after Chinese punctuation links."
+  ]
+}

@@ -1317,6 +1317,60 @@ function MailCode() {
   );
 }
 
+/** Find in Brain: the word is typed, its hit lights in the thread, and the stepper counts the others. */
+function FindBrain() {
+  const typed = loop([{ offset: 0, opacity: 0 }, { offset: 0.14, opacity: 0 }, { offset: 0.2, opacity: 1 }, { offset: 1, opacity: 1 }]);
+  const lit = loop([{ offset: 0, opacity: 0 }, { offset: 0.34, opacity: 0 }, { offset: 0.4, opacity: 1 }, { offset: 1, opacity: 1 }]);
+  const count = loop([{ offset: 0, opacity: 0 }, { offset: 0.36, opacity: 0 }, { offset: 0.42, opacity: 1 }, { offset: 1, opacity: 1 }]);
+  const hint = loop([{ offset: 0, opacity: 1 }, { offset: 0.14, opacity: 1 }, { offset: 0.2, opacity: 0 }, { offset: 1, opacity: 0 }]);
+  const thread = loop(appear(0.02, 4));
+  return (
+    <View class="w-[256px] gap-2">
+      <Card class="flex-row items-center gap-2 border border-border px-3 py-2">
+        <Icon name="search" size={14} tone="soft" />
+        <View class="relative h-[16px] flex-1 justify-center">
+          <Text class="absolute text-[12px] text-faint" style={hint}>Find</Text>
+          <Text class="absolute text-[12px] font-semibold text-foreground" style={typed}>invoice</Text>
+        </View>
+        <Text class="text-[11px] text-muted-foreground" style={count}>1 of 4</Text>
+      </Card>
+      <Card class="gap-2 px-3 py-3" style={thread}>
+        <View class="self-start"><Line width={120} /></View>
+        <View class="self-end"><Line width={84} strong /></View>
+        <View class="relative self-start rounded-[8px] px-2 py-1.5">
+          <View class="absolute inset-0 rounded-[8px] bg-accent" style={lit} />
+          <Text class="text-[12px] text-foreground">Sent the <Text class="font-semibold">invoice</Text> to Ana</Text>
+        </View>
+        <View class="self-start"><Line width={96} /></View>
+        <View class="self-end"><Line width={110} strong /></View>
+      </Card>
+    </View>
+  );
+}
+
+/** The home-screen widget: it is stretched taller and shows one more row of Work. */
+function LiveWidget() {
+  const row = (from: number) => loop([{ offset: 0, opacity: 0 }, { offset: from, opacity: 0 }, { offset: from + 0.08, opacity: 1 }, { offset: 1, opacity: 1 }]);
+  const rows = [
+    { title: "Which branch should I ship?", line: "Answer", at: 0, ask: true },
+    { title: "Release notes", line: "Writing the summary", at: 0 },
+    { title: "Fix the sync test", line: "Running the suite", at: 0.34 },
+  ];
+  return (
+    <View class="w-[220px] gap-2">
+      <Card class="gap-1.5 border border-border px-3 py-2.5">
+        <Text class="text-[12px] font-semibold text-foreground">1 needs you · 3 running</Text>
+        {rows.map((r) => (
+          <View class="gap-[2px] rounded-[8px] px-1 py-1" style={row(r.at)}>
+            <Text class={`text-[12px] ${r.ask ? "font-semibold" : ""} text-foreground`}>{r.title}</Text>
+            <Text class="text-[10px] text-muted-foreground">{r.line}</Text>
+          </View>
+        ))}
+      </Card>
+    </View>
+  );
+}
+
 type SceneProps = { version: string; target?: string };
 
 /** Two computers paired with the phone wait for the person's yes; one question, a Yes, and they work as one. */
@@ -1391,6 +1445,8 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "preview-beside": PreviewBeside,
   "mail-code": MailCode,
   "computers-yes": ComputersYes,
+  "find-brain": FindBrain,
+  "live-widget": LiveWidget,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

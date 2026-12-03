@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.4.46",
+      "date": "2026-12-03",
+      "highlights": [],
+      "fixes": [
+        "Question cards on a computer read as buttons: hover, pointer, arrow and number keys.",
+        "Chat messages to Codex go out about two seconds sooner, and Brain is faster overall.",
+        "A failed Codex reply shows in Chat, and a path after Chinese punctuation links."
+      ]
+    },
+    {
       "version": "0.4.45",
       "date": "2026-12-03",
       "highlights": [],
