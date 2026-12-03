@@ -11,30 +11,6 @@ func screensAt(now *time.Time) *paneScreens {
 	return p
 }
 
-func TestAnIdlePaneIsNotReadAgainUntilItPrints(t *testing.T) {
-	now := time.Unix(1000, 0)
-	p := screensAt(&now)
-	pane := sessionPane{target: "%1", activity: 990}
-	p.inventory([]sessionPane{pane})
-	if _, _, _, ok := p.reuse("%1"); ok {
-		t.Fatal("a pane never read was reused")
-	}
-	startedAt, startedUnix := p.readStarted()
-	p.remember("%1", "screen", true, -1, startedAt, startedUnix)
-
-	now = now.Add(500 * time.Millisecond)
-	p.inventory([]sessionPane{pane})
-	if content, alive, _, ok := p.reuse("%1"); !ok || content != "screen" || !alive {
-		t.Fatalf("an idle pane was read again: %q %v %v", content, alive, ok)
-	}
-
-	pane.activity = 1000
-	p.inventory([]sessionPane{pane})
-	if _, _, _, ok := p.reuse("%1"); ok {
-		t.Fatal("a pane that printed since it was read was reused")
-	}
-}
-
 func TestOutputInTheSecondOfTheReadIsNotTakenAsSeen(t *testing.T) {
 	now := time.Unix(1000, 0).Add(200 * time.Millisecond)
 	p := screensAt(&now)

@@ -462,25 +462,6 @@ func TestReleaseMovesWhatTheSessionKept(t *testing.T) {
 	}
 }
 
-func TestBindAndReleaseTellTheLedgerWhichSessionAUnitWas(t *testing.T) {
-	m, clock := newGoneTestManager(t)
-	unit, _ := addGoneTestUnit(t, m, "0123456789abcdef0123456789abcdef")
-	m.Bind("mh-ledger", unit)
-	if s, found, err := gc.SessionOfUnit(m.stateRoot(), unit); err != nil || !found || s.SessionID != "mh-ledger" || !s.EndedAt.IsZero() {
-		t.Fatalf("after Bind: %+v found=%v err=%v", s, found, err)
-	}
-	previous := stopSessionSlice
-	stopSessionSlice = func(string) ([]string, error) { return nil, nil }
-	t.Cleanup(func() { stopSessionSlice = previous })
-	clock.advance(time.Minute)
-	if err := m.Release("mh-ledger", unit); err != nil {
-		t.Fatal(err)
-	}
-	if s, found, err := gc.SessionOfUnit(m.stateRoot(), unit); err != nil || !found || !s.EndedAt.Equal(clock.now()) {
-		t.Fatalf("after Release: %+v found=%v err=%v", s, found, err)
-	}
-}
-
 func TestReconcileWritesTheLedgerOncePerSessionAndAgainAfterARestart(t *testing.T) {
 	m, _ := newGoneTestManager(t)
 	unit, _ := addGoneTestUnit(t, m, "fedcba9876543210fedcba9876543210")

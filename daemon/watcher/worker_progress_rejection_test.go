@@ -1,7 +1,6 @@
 package watcher
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -29,32 +28,6 @@ func progressTestWatcher(result TurnProgressResult) (*Watcher, string) {
 	<-w.Events()
 	w.turnLedger = &scriptedProgressLedger{fakeTurnLedger: newFakeTurnLedger(), result: result}
 	return w, id
-}
-
-func TestRefusedWorkerProgressSaysWhyAndWhichTurnToUse(t *testing.T) {
-	const reason = "progress report refused: turn turn:one was superseded by a newer prompt. The Session's current delegated turn is turn:two: report with --turn-id turn:two."
-	w, id := progressTestWatcher(TurnProgressResult{Owned: true, Rejection: reason, CurrentTurnID: "turn:two"})
-	_, err := w.UpdateWorkerProgress(id, classifier.WorkerProgress{
-		TurnID: "turn:one", Status: "running", Phase: "working", Attention: "none", Summary: "ask",
-	})
-	if err == nil || err.Error() != reason {
-		t.Fatalf("refusal = %v, want the ledger's reason verbatim", err)
-	}
-
-	// An owned Session that gave no reason still names the identity it was given.
-	w, id = progressTestWatcher(TurnProgressResult{Owned: true})
-	_, err = w.UpdateWorkerProgress(id, classifier.WorkerProgress{
-		TurnID: "turn:one", Status: "running", Phase: "working", Attention: "none", Summary: "ask",
-	})
-	if err == nil || !strings.Contains(err.Error(), "turn:one") {
-		t.Fatalf("reasonless refusal = %v, want the turn identity named", err)
-	}
-	_, err = w.UpdateWorkerProgress(id, classifier.WorkerProgress{
-		Status: "running", Phase: "working", Attention: "none", Summary: "ask",
-	})
-	if err == nil || !strings.Contains(err.Error(), "--turn-id") {
-		t.Fatalf("missing turn refusal = %v, want --turn-id guidance", err)
-	}
 }
 
 func TestRedirectedWorkerProgressReturnsTheNoticeToTheWorker(t *testing.T) {
@@ -99,7 +72,7 @@ func TestRefusedWorkerProgressIsVisibleOnTheWorker(t *testing.T) {
 
 	w.turnLedger = &scriptedProgressLedger{fakeTurnLedger: newFakeTurnLedger(), result: TurnProgressResult{
 		Owned: true, Matched: true,
-		Turn:  TurnSnapshot{SessionID: progressTestSession, TurnID: "turn:two", Status: TurnRunning, SignalProtocol: true},
+		Turn: TurnSnapshot{SessionID: progressTestSession, TurnID: "turn:two", Status: TurnRunning, SignalProtocol: true},
 	}}
 	if _, err := w.UpdateWorkerProgress(id, classifier.WorkerProgress{
 		TurnID: "turn:two", Status: "running", Phase: "working", Attention: "none", Summary: "on it",

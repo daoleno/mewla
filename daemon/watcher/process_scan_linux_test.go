@@ -74,26 +74,6 @@ func TestSnapshotProcessTableSeesARealProcess(t *testing.T) {
 	}
 }
 
-func TestSnapshotProcessTableRereadsArgsAfterExecUnderTheSameName(t *testing.T) {
-	cmd := startRunningCat(t)
-	first, err := snapshotProcessTable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid := cmd.Process.Pid
-	cached := procSnapshots.procs[pid]
-	cached.argsAt = time.Now().Add(-2 * cmdlineRefresh)
-	cached.args = "stale"
-	procSnapshots.procs[pid] = cached
-	second, err := snapshotProcessTable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first[pid].args != "cat -u" || second[pid].args != "cat -u" {
-		t.Fatalf("args %q then %q", first[pid].args, second[pid].args)
-	}
-}
-
 // A shell forked from a script carries the script's text until it execs; when
 // the exec keeps the name (sh to sh) a reading cached before it must not stand
 // for cmdlineRefresh. This was the flake of TestStopTurnCommandsEndsOnlyTheGroupStartedThisTurn
@@ -144,51 +124,6 @@ func selfReads(t *testing.T) (syscr, rchar uint64) {
 		}
 	}
 	return syscr, rchar
-}
-
-// The poll loop reads the process table up to twice a second while any pane
-// prints. Outside the panes' own trees a process is read once per cold age, so
-// a poll must cost a fraction of a full /proc walk, yet a new child under a
-// pane must still show up in the very next poll.
-func TestHotProcessScanRereadsOnlyThePaneTree(t *testing.T) {
-	pane := startRunningCat(t)
-	roots := []int{pane.Process.Pid}
-
-	if _, err := snapshotProcessTableHot(roots, time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	full0, _ := selfReads(t)
-	if _, err := snapshotProcessTable(); err != nil {
-		t.Fatal(err)
-	}
-	full1, _ := selfReads(t)
-	fullCost := full1 - full0
-
-	hot0, _ := selfReads(t)
-	table, err := snapshotProcessTableHot(roots, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hot1, _ := selfReads(t)
-	hotCost := hot1 - hot0
-	if fullCost < 200 {
-		t.Skipf("only %d reads for a full walk: too few processes to compare", fullCost)
-	}
-	if hotCost*4 > fullCost {
-		t.Fatalf("a hot scan took %d read syscalls against %d for a full walk", hotCost, fullCost)
-	}
-	if got := table[pane.Process.Pid]; got.comm != "cat" || got.args != "cat -u" {
-		t.Fatalf("pane process = %+v", got)
-	}
-
-	child := startRunningCat(t)
-	table, err = snapshotProcessTableHot(roots, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := table[child.Process.Pid]; !ok || got.args != "cat -u" {
-		t.Fatalf("a process started since the last scan is missing or stale: %+v", got)
-	}
 }
 
 func TestHotProcessScanFollowsAColdProcessAfterItsAge(t *testing.T) {

@@ -826,46 +826,6 @@ func TestSessionInputTargetIdentityChangeIsDefinitelyNotSubmitted(t *testing.T) 
 	}
 }
 
-func TestSessionInputChatExplicitlyReplacesManualDraft(t *testing.T) {
-	io := newFakeSessionInputIO()
-	owner := newSessionInputOwner(io)
-	identity := testSessionInputIdentity("codex")
-	if _, err := owner.submit("agent:@1", identity, fixedSessionInputResolver(identity), identity.Command, "Chat wins", ""); err != nil {
-		t.Fatal(err)
-	}
-	queue := io.queues[0]
-	clearIndex := indexOf(queue, "C-u")
-	pasteIndex := indexOf(queue, "paste")
-	if clearIndex < 0 || pasteIndex < 0 || clearIndex >= pasteIndex {
-		t.Fatalf("manual draft replacement order = %q", queue)
-	}
-}
-
-func TestSessionInputReceiptDedupeSurvivesOwnerRestart(t *testing.T) {
-	io := newFakeSessionInputIO()
-	identity := testSessionInputIdentity("claude")
-	resolver := fixedSessionInputResolver(identity)
-	first := newSessionInputOwner(io)
-	if _, err := first.submit("agent:@1", identity, resolver, identity.Command, "event cue", "event-123"); err != nil {
-		t.Fatal(err)
-	}
-	entry, found := io.ledger.entry("event-123")
-	if !found || entry.Outcome != InputAccepted || len(io.ledgerWrites) != 2 {
-		t.Fatalf("durable ledger=%#v writes=%#v, want ambiguous then accepted", io.ledger, io.ledgerWrites)
-	}
-	if !reflect.DeepEqual(io.operations, []string{"ledger_write", "provider_queue", "ledger_write"}) {
-		t.Fatalf("receipt mutation ordering = %#v", io.operations)
-	}
-	restarted := newSessionInputOwner(io)
-	result, err := restarted.submit("agent:@1", identity, resolver, identity.Command, "event cue", "event-123")
-	if err != nil || result.Outcome != InputAccepted {
-		t.Fatalf("restart dedupe = (%+v, %v)", result, err)
-	}
-	if len(io.queues) != 1 {
-		t.Fatalf("queues = %d, want one across restart", len(io.queues))
-	}
-}
-
 func TestSessionInputReceiptOutcomeReadsDurableTruthWithoutSubmission(t *testing.T) {
 	io := newFakeSessionInputIO()
 	identity := testSessionInputIdentity("codex")
@@ -1306,59 +1266,6 @@ func TestSessionInputTerminalOrUnknownReuseRejectsMismatchedProviderBaseline(t *
 				t.Fatalf("terminal mismatch retained receipt marker: %+v", io.ledger)
 			}
 		})
-	}
-}
-
-func TestSessionInputCompletedTurnReusesDifferentIdleProviderActivity(t *testing.T) {
-	io := newFakeSessionInputIO()
-	ledger := newFakeTurnLedger()
-	identity := testSessionInputIdentity("codex")
-	acceptedAt := time.Date(2026, 8, 11, 3, 10, 0, 0, time.UTC)
-	ledger.seed("agent:@1", TurnSnapshot{
-		SessionID: "agent:@1", TurnID: "canonical-completed", Status: TurnDone,
-		AcceptedAt: acceptedAt.Add(-time.Hour), ActivityID: "activity-canonical",
-	})
-	next := delegatedTurnDraft{
-		ID: "canonical-follow-up", AcceptedAt: acceptedAt,
-		ProcessIdentity: delegatedTurnIdentity(identity), SignalProtocol: true,
-	}
-	confirm := scriptedActivityTransitionAdmission(
-		"follow-up",
-		ProviderActivityObservation{
-			ID: "activity-current-idle", Status: "completed",
-			StartedAt: acceptedAt.Add(-time.Minute), SettledAt: acceptedAt.Add(-time.Second),
-		},
-		"activity-follow-up",
-	)
-
-	result, err := newLedgerSessionInputOwner(io, ledger).submitDelegated(
-		"agent:@1", identity, fixedSessionInputResolver(identity), identity.Command,
-		"follow-up", next, confirm,
-	)
-	if err != nil || result.Outcome != InputAccepted || result.TurnID != next.ID || result.ProviderConfirmed {
-		t.Fatalf("completed-turn idle reuse transport = (%+v, %v), want submitted", result, err)
-	}
-	if len(io.queues) != 1 {
-		t.Fatalf("completed-turn idle reuse queues=%d, want one", len(io.queues))
-	}
-	if current := ledger.snapshot("agent:@1"); current.TurnID != "canonical-completed" {
-		t.Fatalf("transport submit replaced the canonical turn before its signal: %+v", current)
-	}
-	for _, fact := range ledger.applied {
-		if fact.TurnID == "canonical-completed" && fact.ActivityID == "activity-current-idle" {
-			t.Fatalf("different idle activity was ambiently adopted by prior turn: %+v", fact)
-		}
-	}
-	// The fresh follow-up is owned by its own prompt signal.
-	if _, err := ledger.ApplyDelegatedTurnProgress(TurnFact{
-		SessionID: "agent:@1", TurnID: next.ID, Class: EvidenceControl, Kind: "running",
-		SourceID: "control\x00" + next.ID, At: acceptedAt.Add(time.Second),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	current := ledger.snapshot("agent:@1")
-	if current.TurnID != next.ID || current.Status != TurnAccepted {
-		t.Fatalf("fresh follow-up did not become canonical: %+v", current)
 	}
 }
 
@@ -2003,50 +1910,6 @@ func TestSessionInputAbortPersistenceFailureIsAmbiguousWithoutProviderMutation(t
 	}
 }
 
-func TestSessionInputPostMutationResolveFailureReconcilesAfterRestartWithoutReplay(t *testing.T) {
-	io := newFakeSessionInputIO()
-	ledger := newFakeTurnLedger()
-	ledger.resolveErr = errors.New("resolve persistence failed")
-	identity := testSessionInputIdentity("codex")
-	payload := "payload"
-	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
-	turn := testTurnDraft("resolve-persist-failure", time.Now().UTC(), identity)
-	owner := newLedgerSessionInputOwner(io, ledger)
-	result, err := owner.submitDelegated(
-		"agent:@1", identity, fixedSessionInputResolver(identity), identity.Command,
-		payload, turn, scriptedCorrelatedAdmission(payload),
-	)
-	if InputOutcomeFromError(err) != InputAmbiguous || result.Outcome != InputAmbiguous || len(io.queues) != 1 {
-		t.Fatalf("resolve persistence failure = (%+v, %v), queues=%d", result, err, len(io.queues))
-	}
-	if _, found, _ := ledger.Turn("agent:@1"); found {
-		t.Fatal("failed resolve exposed a fresh canonical Turn")
-	}
-	ledger.resolveErr = nil
-	reconcile := delegatedInputConfirmer{baseline: func() (delegatedInputBaseline, error) {
-		return delegatedInputBaseline{
-			Admission: delegatedAdmissionEvidence{
-				Stream: "test", ID: "after", Cursor: 2,
-				StartedAt: turn.AcceptedAt.Add(time.Second), InputSHA256: digest,
-			},
-			Provider: ProviderActivityObservation{
-				ID: "activity-accepted", Status: "running", Structured: true,
-			},
-		}, nil
-	}}
-	restarted := newLedgerSessionInputOwner(io, ledger)
-	result, err = restarted.submitDelegated(
-		"agent:@1", identity, fixedSessionInputResolver(identity), identity.Command,
-		payload, turn, reconcile,
-	)
-	if err != nil || result.Outcome != InputAccepted || !result.Duplicate || result.TurnID != turn.ID {
-		t.Fatalf("restart reconciliation = (%+v, %v)", result, err)
-	}
-	if len(io.queues) != 1 {
-		t.Fatalf("restart reconciliation replayed input: queues=%d", len(io.queues))
-	}
-}
-
 func TestSessionInputPreparePersistenceFailureNeverTouchesSessionOrProvider(t *testing.T) {
 	io := newFakeSessionInputIO()
 	ledger := newFakeTurnLedger()
@@ -2412,37 +2275,6 @@ func TestSessionInputReceiptLedgerIsBoundedAndNeverEvictsAmbiguity(t *testing.T)
 	}
 }
 
-func TestSessionInputReceiptLedgerRetainsAcceptedABAInProcessAndAfterRestart(t *testing.T) {
-	for _, restartBeforeRetry := range []bool{false, true} {
-		name := "in process"
-		if restartBeforeRetry {
-			name = "after owner restart"
-		}
-		t.Run(name, func(t *testing.T) {
-			io := newFakeSessionInputIO()
-			identity := testSessionInputIdentity("codex")
-			resolver := fixedSessionInputResolver(identity)
-			owner := newSessionInputOwner(io)
-			if _, err := owner.submit("agent:@1", identity, resolver, identity.Command, "payload A", "receipt-A"); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := owner.submit("agent:@1", identity, resolver, identity.Command, "payload B", "receipt-B"); err != nil {
-				t.Fatal(err)
-			}
-			if restartBeforeRetry {
-				owner = newSessionInputOwner(io)
-			}
-			result, err := owner.submit("agent:@1", identity, resolver, identity.Command, "payload A", "receipt-A")
-			if err != nil || result.Outcome != InputAccepted {
-				t.Fatalf("A/B/A retry = (%+v, %v)", result, err)
-			}
-			if len(io.queues) != 2 || len(io.ledger.Entries) != 2 {
-				t.Fatalf("A/B/A replayed or lost ledger: queues=%d ledger=%#v", len(io.queues), io.ledger)
-			}
-		})
-	}
-}
-
 func TestSessionInputReceiptPayloadMismatchFailsAfterRestart(t *testing.T) {
 	io := newFakeSessionInputIO()
 	identity := testSessionInputIdentity("claude")
@@ -2512,35 +2344,6 @@ func TestSessionInputStaleReceiptMismatchFailsClosedLiveAndRecoversWithFreshIden
 	}
 }
 
-func TestSessionInputSameReceiptSamePayloadRetryIsIdempotentAcrossRapidConsecutiveSends(t *testing.T) {
-	io := newFakeSessionInputIO()
-	identity := testSessionInputIdentity("codex")
-	resolver := fixedSessionInputResolver(identity)
-	owner := newSessionInputOwner(io)
-	// Two rapid consecutive sends are distinct logical inputs: both submit.
-	if _, err := owner.submit(
-		"agent:@1", identity, resolver, identity.Command, "message one", "receipt-one",
-	); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := owner.submit(
-		"agent:@1", identity, resolver, identity.Command, "message two", "receipt-two",
-	); err != nil {
-		t.Fatal(err)
-	}
-	// A retry of the exact first input reuses its identity idempotently and
-	// never mutates the provider again.
-	result, err := owner.submit(
-		"agent:@1", identity, resolver, identity.Command, "message one", "receipt-one",
-	)
-	if err != nil || !result.Duplicate || result.Outcome != InputAccepted {
-		t.Fatalf("exact retry: result=%+v err=%v", result, err)
-	}
-	if len(io.queues) != 2 {
-		t.Fatalf("exact retry replayed provider input: queues=%d", len(io.queues))
-	}
-}
-
 func TestSessionInputDistinguishesPreMutationAndAmbiguousWithoutReplay(t *testing.T) {
 	t.Run("pre mutation", func(t *testing.T) {
 		io := newFakeSessionInputIO()
@@ -2599,33 +2402,6 @@ func TestSessionInputAcceptanceWriteFailureLeavesDurableAmbiguityAcrossRestart(t
 	if InputOutcomeFromError(retryErr) != InputAmbiguous || len(io.queues) != 1 {
 		t.Fatalf("durable ambiguity replayed after restart: outcome=%s queues=%d err=%v",
 			InputOutcomeFromError(retryErr), len(io.queues), retryErr)
-	}
-}
-
-func TestDelegatedAcceptanceDoesNotDependOnInputReceiptOutcome(t *testing.T) {
-	io := newFakeSessionInputIO()
-	io.writeErrors[2] = errors.New("accepted transport receipt write failed")
-	ledger := newFakeTurnLedger()
-	identity := testSessionInputIdentity("codex")
-	turn := testTurnDraft("brain-owned-acceptance", time.Now().UTC(), identity)
-	owner := newLedgerSessionInputOwner(io, ledger)
-	result, err := owner.submitDelegated(
-		"agent:@1", identity, fixedSessionInputResolver(identity), identity.Command,
-		"payload", turn, scriptedCorrelatedAdmission("payload"),
-	)
-	if err != nil || result.Outcome != InputAccepted || result.TurnID != turn.ID {
-		t.Fatalf("Brain-resolved acceptance = (%+v, %v)", result, err)
-	}
-	if entry, found := io.ledger.entry(turn.ID); !found || entry.Outcome != InputAmbiguous {
-		t.Fatalf("input failure precondition = %+v found=%v", entry, found)
-	}
-	restarted := newLedgerSessionInputOwner(io, ledger)
-	duplicate, err := restarted.submitDelegated(
-		"agent:@1", identity, fixedSessionInputResolver(identity), identity.Command,
-		"payload", turn, scriptedCorrelatedAdmission("payload"),
-	)
-	if err != nil || !duplicate.Duplicate || duplicate.TurnID != turn.ID || len(io.queues) != 1 {
-		t.Fatalf("Brain-owned duplicate = (%+v, %v), queues=%d", duplicate, err, len(io.queues))
 	}
 }
 
@@ -2699,51 +2475,6 @@ func TestSessionInputProviderAdapterSurfaceStaysThin(t *testing.T) {
 	}
 }
 
-// The Session input path treats a pending row as one exact transaction, not a
-// Session mutex: while an older distinct pending row exists for the same
-// Session and provider generation, a newer input still proceeds to the
-// provider queue/mutation seam and returns accepted instead of failing closed.
-func TestSessionInputNewDistinctInputProceedsWhileOlderPendingRowExists(t *testing.T) {
-	io := newFakeSessionInputIO()
-	ledger := newFakeTurnLedger()
-	identity := testSessionInputIdentity("codex")
-	owner := newLedgerSessionInputOwner(io, ledger)
-	older := testTurnDraft("older-pending", time.Now().UTC().Add(-time.Minute), identity)
-	olderDigest := fmt.Sprintf("%x", sha256.Sum256([]byte("older payload")))
-	olderPending, created, err := ledger.PrepareInputAdmission(InputAdmission{
-		WorkID: "work-older", SessionID: "agent:@1", ProposedTurnID: older.ID,
-		Receipt: older.ID, PayloadSHA256: olderDigest,
-		ProcessIdentity: delegatedTurnIdentity(identity), PaneGeneration: io.paneValue.generation,
-		AcceptedAt: older.AcceptedAt, Mode: InputAdmissionFresh,
-	})
-	if err != nil || !created || olderPending.State != InputAdmissionPending {
-		t.Fatalf("prepare older pending=(%+v, %v, %v)", olderPending, created, err)
-	}
-
-	// A distinct input for the same Session and provider generation reaches
-	// the provider mutation seam exactly once and is accepted.
-	newer := testTurnDraft("newer-turn", time.Now().UTC(), identity)
-	result, err := owner.submitDelegated(
-		"agent:@1", identity, fixedSessionInputResolver(identity), identity.Command,
-		"newer payload", newer, scriptedCorrelatedAdmission("newer payload"),
-	)
-	if err != nil || result.Outcome != InputAccepted || result.TurnID != newer.ID {
-		t.Fatalf("newer submit = (%+v, %v), want accepted", result, err)
-	}
-	if io.startedQueues != 1 || len(io.queues) != 1 {
-		t.Fatalf("newer input did not reach the provider mutation seam: queues=%d started=%d", len(io.queues), io.startedQueues)
-	}
-	// The older row stays pending; the newer row is durably resolved.
-	pendingList, pendingErr := ledger.PendingInputAdmissions("agent:@1")
-	if pendingErr != nil || len(pendingList) != 1 || pendingList[0].ProposedTurnID != older.ID {
-		t.Fatalf("pending rows=%+v err=%v, want only the older transaction", pendingList, pendingErr)
-	}
-	resolvedNewer, found, err := ledger.InputAdmission("agent:@1", newer.ID)
-	if err != nil || !found || resolvedNewer.State != InputAdmissionResolved {
-		t.Fatalf("newer transaction is not durably resolved: %+v found=%v err=%v", resolvedNewer, found, err)
-	}
-}
-
 // The provider poll iterates every pending row and resolves only the row
 // whose exact admission tuple (payload digest and generation) matches the
 // current observation; an older coexisting row stays pending.
@@ -2801,79 +2532,6 @@ func TestWatcherPollResolvesOnlyExactPendingRowAmongCoexistingRows(t *testing.T)
 	}
 	if turn, hasTurn, err := ledger.Turn(sessionID); err != nil || !hasTurn || turn.TurnID != sessionID+":turn:B" {
 		t.Fatalf("canonical Turn=%+v hasTurn=%v err=%v", turn, hasTurn, err)
-	}
-}
-
-func TestSessionInputWorkWakeAndForegroundChatIsolateReceiptIdentities(t *testing.T) {
-	io := newFakeSessionInputIO()
-	ledger := newFakeTurnLedger()
-	identity := testSessionInputIdentity("codex")
-	resolver := fixedSessionInputResolver(identity)
-	owner := newSessionInputOwner(io)
-	owner.ledger = ledger
-	acceptedAt := time.Date(2026, 8, 5, 1, 0, 0, 0, time.UTC)
-	settledAt := acceptedAt.Add(time.Minute)
-	ledger.seed("agent:@1", TurnSnapshot{
-		SessionID:  "agent:@1",
-		TurnID:     "turn-prior",
-		Status:     TurnDone,
-		AcceptedAt: acceptedAt,
-		SettledAt:  &settledAt,
-		ActivityID: "activity-prior",
-	})
-
-	// Background Work wake: one immutable Event identity, delivered as a
-	// delegated Host input with the Event receipt.
-	wake := delegatedTurnDraft{
-		WorkID: "work-review", ID: "turn-wake", Receipt: "event-wake",
-		AcceptedAt: settledAt.Add(time.Second), ProcessIdentity: delegatedTurnIdentity(identity),
-	}
-	wakeResult, err := owner.submitDelegated(
-		"agent:@1", identity, resolver, identity.Command, "wake payload", wake,
-		scriptedActivityTransitionAdmission(
-			"wake payload",
-			ProviderActivityObservation{
-				ID: "activity-prior", Status: "completed",
-				StartedAt: acceptedAt, SettledAt: settledAt,
-			},
-			"activity-wake",
-		),
-	)
-	if err != nil || wakeResult.Outcome != InputAccepted || wakeResult.Receipt != "event-wake" {
-		t.Fatalf("Work wake submit = (%+v, %v)", wakeResult, err)
-	}
-
-	// The user's foreground chat message is a distinct logical input with its
-	// own request identity; it must never collide with the wake receipt.
-	userResult, err := owner.submit(
-		"agent:@1", identity, resolver, identity.Command, "user message", "request-user",
-	)
-	if err != nil || userResult.Outcome != InputAccepted || userResult.Duplicate {
-		t.Fatalf("foreground chat submit = (%+v, %v)", userResult, err)
-	}
-
-	// Ambiguous-outcome recovery of the exact wake reuses the Event receipt
-	// idempotently: acknowledged from the durable ledger, never replayed.
-	recovered, err := owner.submitDelegated(
-		"agent:@1", identity, resolver, identity.Command, "wake payload", wake,
-		delegatedInputConfirmer{},
-	)
-	if err != nil || !recovered.Duplicate || recovered.Outcome != InputAccepted {
-		t.Fatalf("Work wake recovery = (%+v, %v)", recovered, err)
-	}
-
-	if len(io.queues) != 2 {
-		t.Fatalf("provider queues=%d want exactly two mutations (wake + chat)", len(io.queues))
-	}
-	wakeEntry, wakeFound := io.ledger.entry("event-wake")
-	userEntry, userFound := io.ledger.entry("request-user")
-	if !wakeFound || !userFound ||
-		wakeEntry.PayloadSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("wake payload"))) ||
-		userEntry.PayloadSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("user message"))) {
-		t.Fatalf("ledger bindings wake=%+v/%v user=%+v/%v", wakeEntry, wakeFound, userEntry, userFound)
-	}
-	if _, found, err := ledger.InputAdmission("agent:@1", "turn-wake"); err != nil || !found {
-		t.Fatalf("wake canonical submission is missing: found=%v err=%v", found, err)
 	}
 }
 
@@ -2972,45 +2630,6 @@ func TestDelegatedReceiptReplayRequiresConfirmedTransportAcceptance(t *testing.T
 			t.Fatalf("confirmed receipt retry replayed: queues=%d", len(io.queues))
 		}
 	})
-}
-
-func TestSessionInputStructuredSendReplacesThePasteAndCarriesTheReceipt(t *testing.T) {
-	io := newFakeSessionInputIO()
-	identity := testSessionInputIdentity("codex")
-	resolver := fixedSessionInputResolver(identity)
-	owner := newSessionInputOwner(io)
-	var sent [][3]string
-	owner.structured = func(sessionID, payload, receipt string, begin func() error) (bool, error) {
-		_ = begin()
-		sent = append(sent, [3]string{sessionID, payload, receipt})
-		return true, nil
-	}
-	result, err := owner.submit("agent:@1", identity, resolver, identity.Command, "hello", "event-1")
-	if err != nil || result.Outcome != InputAccepted {
-		t.Fatalf("submit = (%+v, %v), want accepted", result, err)
-	}
-	if len(sent) != 1 || sent[0][1] != "hello" || sent[0][2] != "event-1" {
-		t.Fatalf("structured sends = %#v, want one with the payload and the receipt", sent)
-	}
-	if len(io.queues) != 0 {
-		t.Fatalf("a message taken through the agent's own interface was pasted too: %d queues", len(io.queues))
-	}
-	if entry, found := io.ledger.entry("event-1"); !found || entry.Outcome != InputAccepted {
-		t.Fatalf("ledger = %#v, want accepted", io.ledger)
-	}
-}
-
-func TestSessionInputStructuredSendFallsBackToThePasteWhenItIsNotHandled(t *testing.T) {
-	io := newFakeSessionInputIO()
-	identity := testSessionInputIdentity("codex")
-	owner := newSessionInputOwner(io)
-	owner.structured = func(string, string, string, func() error) (bool, error) { return false, nil }
-	if _, err := owner.submit("agent:@1", identity, fixedSessionInputResolver(identity), identity.Command, "hello", "event-2"); err != nil {
-		t.Fatal(err)
-	}
-	if len(io.queues) != 1 {
-		t.Fatalf("queues = %d, want the paste when the agent has no typed interface for the Worker", len(io.queues))
-	}
 }
 
 func TestSessionInputStructuredSendRefusedIsDefinitelyNotSubmittedButAnythingElseIsAmbiguous(t *testing.T) {

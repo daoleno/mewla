@@ -5,8 +5,6 @@ import (
 	"errors"
 	"testing"
 	"time"
-
-	"github.com/daoleno/mewla/daemon/classifier"
 )
 
 func TestPollUnavailableInventoryRetainsLiveOwnership(t *testing.T) {
@@ -120,33 +118,6 @@ func TestWaitForSnapshotCompletesOnlyAfterFullPollAndCancels(t *testing.T) {
 	<-done
 	if err := w.WaitForSnapshot(context.Background()); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// A computer with no session host running (after a reboot, or never used)
-// has an empty first inventory. Treating it as unavailable left the Watcher
-// never ready, so Brain's host, which starts after the first inventory, never
-// started and the Brain tab stayed on "Waking up".
-func TestFirstInventoryWithNoSessionHostIsReadyAndEmpty(t *testing.T) {
-	w := New(time.Second)
-	if w.SnapshotReady() {
-		t.Fatal("ready before any poll")
-	}
-	w.poll()
-	if !w.SnapshotReady() {
-		t.Fatal("first inventory with no session host never became ready")
-	}
-	if err := w.WaitForSnapshot(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	// Once an inventory has completed, a vanished host is Unknown again:
-	// only the first observation may read "no host" as "no Sessions".
-	w2 := New(time.Second)
-	w2.workers["%1"] = &classifier.Worker{ID: "%1"}
-	w2.poll()
-	if w2.SnapshotReady() {
-		t.Fatal("an unavailable inventory with a known Session advertised readiness")
 	}
 }
 

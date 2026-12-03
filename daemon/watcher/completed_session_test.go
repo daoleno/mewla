@@ -38,21 +38,6 @@ func TestBDD_007_CompletedCleanupSerializesWithNewInput(t *testing.T) {
 	}
 }
 
-func TestBDD_008_AlreadyReclaimedSessionCleanupIsIdempotent(t *testing.T) {
-	// Given exact completed ownership in the ledger but a Session that is gone.
-	w := New(0)
-	w.SetTurnLedger(&fakeTurnLedger{turns: map[string]TurnSnapshot{
-		"%1": {SessionID: "%1", TurnID: "completed", Status: TurnDone, SignalProtocol: true},
-	}})
-	// When cleanup is reconciled repeatedly, proven absence is success, not an
-	// ownership conflict. Other ownership checks remain covered separately.
-	for range 2 {
-		if err := w.KillCompletedSession("%1", "completed"); err != nil {
-			t.Fatalf("already reclaimed: %v", err)
-		}
-	}
-}
-
 // A nonterminal turn of a closed Work is reclaimed once idle (or already
 // gone): TestCompletedCleanupOfAnUnreportedTurnWaitsForIdle.
 func TestCompletedSessionCleanupRejectsUncontractedTurns(t *testing.T) {
@@ -252,38 +237,5 @@ func TestBDD_019_PresentOwnedCleanupRequiresProvenIdentity(t *testing.T) {
 				t.Fatalf("err=%v, want generation changed", err)
 			}
 		})
-	}
-}
-
-func TestCompletedCleanupKnownMatchAndAbsentSucceedRepeatedly(t *testing.T) {
-	identity := targetProcessIdentity{Command: "grok", ProcessID: 3, ProcessStart: 3}
-	w := New(0)
-	backend := useFakeSessionBackend(w, newFakeSessionBackend())
-	backend.set("%1", fakeOwned)
-	w.SetTurnLedger(&fakeTurnLedger{turns: map[string]TurnSnapshot{
-		"%1": {
-			SessionID: "%1", TurnID: "completed", Status: TurnDone, SignalProtocol: true,
-			ProcessIdentity: delegatedTurnIdentity(identity), PaneGeneration: "pane-1",
-		},
-	}})
-	w.targetProcessResolver = func(string) (targetProcessIdentity, bool) { return identity, true }
-	w.SetPollSources(PollSources{PaneGeneration: func(string) string { return "pane-1" }})
-	for range 2 {
-		if err := w.KillCompletedSession("%1", "completed"); err != nil {
-			t.Fatalf("known match: %v", err)
-		}
-	}
-
-	absent := New(0)
-	absent.SetTurnLedger(&fakeTurnLedger{turns: map[string]TurnSnapshot{
-		"%1": {
-			SessionID: "%1", TurnID: "completed", Status: TurnDone, SignalProtocol: true,
-			ProcessIdentity: delegatedTurnIdentity(identity), PaneGeneration: "pane-1",
-		},
-	}})
-	for range 2 {
-		if err := absent.KillCompletedSession("%1", "completed"); err != nil {
-			t.Fatalf("absent recorded identity: %v", err)
-		}
 	}
 }

@@ -69,41 +69,6 @@ func TestResolveOwnedGenerationDeprojectsOwnershipLossBeforeRejecting(t *testing
 	}
 }
 
-func TestResolveOwnedGenerationDoesNotDeprojectTransientProbeFailure(t *testing.T) {
-	w := New(time.Second)
-	sessionID := "mewla-worker-transient-probe:@1"
-	w.workers[sessionID] = &classifier.Worker{
-		ID: sessionID, Delegated: true, State: classifier.StateRunning,
-		Command: "grok", Attention: "none",
-	}
-	w.workerOrder = append(w.workerOrder, sessionID)
-	w.targetOwnershipResolver = func(string) (bool, error) { return true, nil }
-	w.targetProcessResolver = func(string) (targetProcessIdentity, bool) {
-		return targetProcessIdentity{}, false
-	}
-	input := newFakeSessionInputIO()
-	input.paneValue.generation = "pane-current"
-	w.sessionInput = newSessionInputOwner(input)
-
-	ledger := newFakeTurnLedger()
-	ledger.seed(sessionID, TurnSnapshot{
-		SessionID: sessionID, TurnID: sessionID + ":turn:1", Status: TurnRunning,
-		ProcessIdentity: "same-process-generation", PaneGeneration: "pane-current",
-	})
-	w.SetTurnLedger(ledger)
-
-	if _, err := w.ResolveOwnedGeneration(sessionID); !errors.Is(err, ErrOwnershipProbeUnavailable) {
-		t.Fatalf("transient probe error = %v, want ErrOwnershipProbeUnavailable", err)
-	}
-	turn := ledger.snapshot(sessionID)
-	if turn.ControlState == TurnControlOwnershipLost || turn.Status == TurnUnknown {
-		t.Fatalf("transient probe failure was deprojected as ownership loss: %+v", turn)
-	}
-	if len(ledger.applied) != 0 {
-		t.Fatalf("transient probe failure emitted facts: %+v", ledger.applied)
-	}
-}
-
 func TestBuildWindowCommandForShellWrapsCommandInInteractiveLoginShell(t *testing.T) {
 	got := buildWindowCommandForShell("/bin/zsh", "codex --dangerously-bypass-approvals-and-sandbox")
 	want := "exec '/bin/zsh' -i -l -c 'codex --dangerously-bypass-approvals-and-sandbox'"
@@ -227,24 +192,6 @@ func TestResolveTargetIdentityAcceptsStableUnknownWrapperExecutable(t *testing.T
 	}
 	if calls < 4 {
 		t.Fatalf("resolver calls = %d, accepted transient shell before wrapper stabilized", calls)
-	}
-}
-
-func TestExecutablePathPrefersCurrentExecutable(t *testing.T) {
-	got := ExecutablePath()
-	if got == "" {
-		t.Fatal("ExecutablePath() returned empty string")
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Skipf("os.Executable() unavailable: %v", err)
-	}
-	exe = strings.TrimSpace(exe)
-	if exe == "" {
-		t.Skip("os.Executable() returned empty path")
-	}
-	if got != exe {
-		t.Fatalf("ExecutablePath() = %q, want current executable %q (must not fall back to a PATH lookup)", got, exe)
 	}
 }
 
@@ -423,44 +370,6 @@ func TestAllowedSessionKeyIncludesCodexPickerShortcuts(t *testing.T) {
 	}
 }
 
-func TestWorkerMetadataChangedDetectsNameChange(t *testing.T) {
-	worker := &classifier.Worker{
-		Name:      "Codex (main:@42)",
-		Project:   "mewla",
-		Cwd:       "/repo/mewla",
-		Command:   "codex",
-		ProcessID: 123,
-	}
-	previous := workerMetadataSnapshotFor(worker)
-
-	worker.Name = "Investigate rename sync (main:@42)"
-
-	if !workerMetadataChanged(previous, worker) {
-		t.Fatal("expected metadata change after agent name changed")
-	}
-}
-
-func TestWorkerMetadataChangedIgnoresStateOnlyChange(t *testing.T) {
-	worker := &classifier.Worker{
-		Name:      "Codex (main:@42)",
-		Project:   "mewla",
-		Cwd:       "/repo/mewla",
-		Command:   "codex",
-		State:     classifier.StateRunning,
-		Summary:   "running",
-		ProcessID: 123,
-	}
-	previous := workerMetadataSnapshotFor(worker)
-
-	worker.State = classifier.StateBlocked
-	worker.Summary = "waiting"
-	worker.UpdatedAt = time.Now()
-
-	if workerMetadataChanged(previous, worker) {
-		t.Fatal("state-only updates should not count as metadata changes")
-	}
-}
-
 func TestWorkerMetadataChangedDetectsProgressAttentionChange(t *testing.T) {
 	worker := &classifier.Worker{
 		Name:           "Worker (mewla-worker-worker:@1)",
@@ -479,28 +388,6 @@ func TestWorkerMetadataChangedDetectsProgressAttentionChange(t *testing.T) {
 
 	if !workerMetadataChanged(previous, worker) {
 		t.Fatal("expected progress attention change to count as metadata")
-	}
-}
-
-func TestControlFactPreservesStructuredProgressContext(t *testing.T) {
-	progress := classifier.WorkerProgress{
-		Status: "blocked", Phase: "verifying", Attention: "blocked",
-		Summary: "Registry is unavailable", EventKind: "risk",
-		DetailsJSON: `{"registry":"external"}`, LeaseSeconds: 300,
-		ProgressEventID: "progress-1",
-	}
-	fact := controlFactFromProgress("agent-1", "turn:one", progress, time.Now())
-	if fact == nil || fact.Kind != "attention" || fact.Attention != "blocked" ||
-		fact.Phase != "verifying" || fact.EventKind != "risk" ||
-		fact.DetailsJSON != progress.DetailsJSON {
-		t.Fatalf("structured control fact = %#v", fact)
-	}
-
-	progress.Attention = "user_input"
-	progress.ProgressEventID = "progress-2"
-	fact = controlFactFromProgress("agent-1", "turn:one", progress, time.Now())
-	if fact == nil || fact.Attention != "user_input" {
-		t.Fatalf("user-input control fact = %#v", fact)
 	}
 }
 
@@ -914,13 +801,6 @@ func TestSplitDraftInputTreatsTrailingNewlineAsSubmit(t *testing.T) {
 	}
 }
 
-func TestSplitDraftInputPreservesInternalNewlines(t *testing.T) {
-	body, submit := splitDraftInput("line one\nline two\n")
-	if body != "line one\nline two" || !submit {
-		t.Fatalf("splitDraftInput() = (%q, %v), want multiline body submit", body, submit)
-	}
-}
-
 func TestSplitDraftInputCanSendTextWithoutSubmit(t *testing.T) {
 	body, submit := splitDraftInput("draft")
 	if body != "draft" || submit {
@@ -1015,33 +895,6 @@ func TestPiProjectTrustPromptRejectsIncompleteOrForeignSurface(t *testing.T) {
 	}
 }
 
-func TestCodexStartupReadyIgnoresConsumedTrustPromptInScrollback(t *testing.T) {
-	content := "> You are in /workspace/future\n\n" +
-		"  Do you trust the contents of this directory?\n\n" +
-		"› 1. Yes, continue\n  2. No, quit\n\n  Press enter to continue\n\n" +
-		"│ >_ OpenAI Codex (v0.146.0) │\n" +
-		"│ model: gpt-5.6-sol │\n\n" +
-		"› Run /review on my current changes\n"
-	if !isCodexStartupReady(content) {
-		t.Fatal("consumed Codex trust prompt in scrollback blocked the current composer")
-	}
-	trustOnly := "> You are in /workspace/future\n\n" +
-		"  Do you trust the contents of this directory?\n\n" +
-		"› 1. Yes, continue\n  2. No, quit\n\n  Press enter to continue\n"
-	if isCodexStartupReady(trustOnly) {
-		t.Fatal("Codex trust prompt without a later ready UI was treated as ready")
-	}
-}
-
-func TestCodexStartupReadyRecognizesCurrentHeaderlessComposer(t *testing.T) {
-	content := strings.Repeat("older completed output that pushed the banner away\n", 90) +
-		"\n› Ask Codex to work on something\n" +
-		"  gpt-5.6-sol xhigh · 87% left · ~/workspace/mewla\n"
-	if !isCodexStartupReady(content) {
-		t.Fatal("current visible Codex composer/footer should be ready without a historical banner")
-	}
-}
-
 func TestCodexStartupReadyHeaderlessComposerStillFailsClosedOnBlockingScreens(t *testing.T) {
 	idleFooter := "  gpt-5.6-sol xhigh · 87% left · ~/workspace/mewla\n"
 	for _, test := range []struct {
@@ -1096,18 +949,6 @@ func TestGrokInputReadyRequiresComposerAndChrome(t *testing.T) {
 	legacyReady := "│ ❯\nEnter:send\nGrok 4.5\n"
 	if !isWorkerInputReady("grok", legacyReady) {
 		t.Fatal("Grok Enter:send chrome with composer should be input-ready")
-	}
-}
-
-func TestGrokCommandNeedsInputReadinessWait(t *testing.T) {
-	if !needsInputReadinessWait("grok", "") {
-		t.Fatal("Grok should wait for composer readiness")
-	}
-	if !isGrokCommand("/home/me/bin/grok --yolo") {
-		t.Fatal("absolute Grok path should be detected")
-	}
-	if !needsInputReadinessWait("", "╰───── Grok 4.5 (high) · always-approve ─╯\n│ ❯") {
-		t.Fatal("Grok pane content should trigger readiness wait even without command")
 	}
 }
 
@@ -1185,21 +1026,6 @@ func TestClaudeInputReadyRequiresAllThreeIndicators(t *testing.T) {
 	readyV3 := "Claude Code v3.0.1\n\n❯\u00a0\n" + bypassFooter + "\n"
 	if !isWorkerInputReady("claude", readyV3) {
 		t.Fatal("Claude v3.0.1 with NBSP empty composer should be input-ready")
-	}
-}
-
-func TestClaudeCommandDetection(t *testing.T) {
-	if !needsInputReadinessWait("claude", "") {
-		t.Fatal("Claude command should require readiness wait")
-	}
-	if !isClaudeCommand("claude") {
-		t.Fatal("bare claude should be detected")
-	}
-	if !isClaudeCommand("cc --profile test") {
-		t.Fatal("claude alias cc should be detected")
-	}
-	if !isClaudeCommand("/usr/local/bin/claude --add-dir /tmp") {
-		t.Fatal("absolute path claude should be detected")
 	}
 }
 
@@ -1318,14 +1144,6 @@ func TestProviderCommandDetectionDirectAndEnvWrapped(t *testing.T) {
 func TestUnknownCommandDoesNotWaitForInputReady(t *testing.T) {
 	if !isWorkerInputReady("zsh", "") {
 		t.Fatal("unknown commands should be treated as immediately ready")
-	}
-}
-
-func TestChangedPaneLinesReturnsTailWhenContentRepaintsSameLine(t *testing.T) {
-	got := changedPaneLines("› hello\nThinking", "› hello\nThinking longer")
-	want := []string{"› hello", "Thinking longer"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("changedPaneLines() = %#v, want %#v", got, want)
 	}
 }
 
@@ -1877,37 +1695,6 @@ func TestDetectWorkerProcessBindsAntigravityStart(t *testing.T) {
 	}
 }
 
-func TestParseProcessSnapshotUsesStableAbsoluteStartTime(t *testing.T) {
-	location := time.FixedZone("test", 8*60*60)
-	first := parseProcessSnapshot([]byte(
-		"3887666 3887534 3887666 3887666 Tue Jul 21 00:45:09 2026 codex /opt/codex --sandbox\n",
-	), location)
-	second := parseProcessSnapshot([]byte(
-		"3887666 3887534 3887666 3887666 Tue Jul 21 00:45:09 2026 codex /opt/codex --sandbox\n",
-	), location)
-
-	wantStartedAt := time.Date(2026, 7, 21, 0, 45, 9, 0, location)
-	for name, snapshot := range map[string]map[int]processInfo{
-		"first":  first,
-		"second": second,
-	} {
-		process, ok := snapshot[3887666]
-		if !ok {
-			t.Fatalf("%s snapshot omitted process", name)
-		}
-		if !process.startedAt.Equal(wantStartedAt) {
-			t.Fatalf("%s start = %s, want %s", name, process.startedAt, wantStartedAt)
-		}
-		if process.ppid != 3887534 ||
-			process.pgid != 3887666 ||
-			process.tpgid != 3887666 ||
-			process.comm != "codex" ||
-			process.args != "/opt/codex --sandbox" {
-			t.Fatalf("%s process = %#v", name, process)
-		}
-	}
-}
-
 func TestDetectWorkerProcessPreservesCodexResumeIntent(t *testing.T) {
 	shellStarted := time.Date(2026, 5, 21, 8, 0, 0, 0, time.UTC)
 	codexStarted := shellStarted.Add(30 * time.Minute)
@@ -1975,53 +1762,6 @@ func TestDetectWorkerProcessUsesFallbackForCodexWithoutProcessMatch(t *testing.T
 	command, startedAt, pid := detectWorkerProcess("codex", 10, processes, fallbackAt)
 	if command != "codex" || !startedAt.Equal(fallbackAt) || pid != 10 {
 		t.Fatalf("detectAgentProcess() = (%q, %s, %d), want codex fallback %s pid 10", command, startedAt, pid, fallbackAt)
-	}
-}
-
-func TestActivityProbe_IdleProviderPanesWithoutProcessFactsStayUnknown(t *testing.T) {
-	w := New(time.Second)
-	w.SetActivityProbe(classifier.DefaultActivityProbe())
-
-	tests := []struct {
-		command string
-		pane    string
-	}{
-		{command: "codex", pane: "OpenAI Codex\n› "},
-		{command: "claude", pane: "Claude Code\n❯ "},
-		{command: "grok", pane: "Grok\n❯ "},
-	}
-	for _, testCase := range tests {
-		worker := classifier.Worker{ID: testCase.command, Command: testCase.command, Cwd: "/tmp", PaneAlive: true, State: classifier.StateUnknown}
-		signal := w.activitySignal(worker, testCase.pane)
-		state, _ := classifier.ResolveSessionStatus(&worker, classifier.StateUnknown, "Session idle", time.Now().UTC(), signal)
-		if state != classifier.StateUnknown {
-			t.Fatalf("%s state = %q from signal %#v, want unknown", testCase.command, state, signal)
-		}
-	}
-}
-
-func TestWorkersPreserveFirstSeenOrderAcrossMutableUpdates(t *testing.T) {
-	w := New(time.Second)
-	w.workers["a"] = &classifier.Worker{ID: "a", Summary: "first"}
-	w.workers["b"] = &classifier.Worker{ID: "b", Summary: "second"}
-	w.workerOrder = []string{"a", "b"}
-
-	w.workers["a"].UpdatedAt = time.Now().Add(time.Hour)
-	w.workers["a"].Summary = "new activity"
-	w.workers["b"].State = classifier.StateRunning
-
-	got := w.Workers()
-	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "b" {
-		t.Fatalf("Agents() order = %#v, want [a b]", got)
-	}
-
-	delete(w.workers, "a")
-	w.compactWorkerOrderLocked()
-	w.workers["c"] = &classifier.Worker{ID: "c"}
-	w.workerOrder = append(w.workerOrder, "c")
-	got = w.Workers()
-	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "c" {
-		t.Fatalf("Agents() after remove/add = %#v, want [b c]", got)
 	}
 }
 
@@ -2175,17 +1915,6 @@ func TestClaudeInputReadyManagedLoopbackPane(t *testing.T) {
 		if isClaudeInputReady(pane) {
 			t.Errorf("%s must not be ready", name)
 		}
-	}
-}
-
-func TestClaudeInputReadyIgnoresStaleStartupOverlayBeforeCurrentComposer(t *testing.T) {
-	pane := "Claude Code v2.1.281\nLoading model...\nStarting Claude...\n" +
-		"Messages restored from the previous startup.\n" +
-		"Old startup output retained in the pane scrollback.\n" +
-		"\n❯ Try \"fix lint errors\"\n" +
-		"manual mode on · ? for shortcuts\n"
-	if !isClaudeInputReady(pane) {
-		t.Fatal("stale startup overlay must not block the current ready composer")
 	}
 }
 

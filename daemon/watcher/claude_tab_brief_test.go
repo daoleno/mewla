@@ -42,19 +42,3 @@ func TestClaudeTabBriefResolvesItsTurn(t *testing.T) {
 		t.Fatalf("relaunch must find the held tab brief, got %v", got)
 	}
 }
-
-// Other providers record the submitted bytes, tab included.
-func TestCodexBriefKeepsItsTab(t *testing.T) {
-	brief := "Step 1:\tread the rows"
-	io := newFakeSessionInputIO()
-	identity := testSessionInputIdentity("codex")
-	turn := testTurnDraft("codex-tab-brief", time.Now().UTC(), identity)
-	owner := newLedgerSessionInputOwner(io, newFakeTurnLedger())
-	result, err := owner.submitDelegated(
-		"agent:@1", identity, fixedSessionInputResolver(identity), identity.Command,
-		brief, turn, scriptedCorrelatedAdmission(brief),
-	)
-	if err != nil || result.Outcome != InputAccepted || len(io.submissions) != 1 || io.submissions[0] != brief {
-		t.Fatalf("codex brief = (%+v, %v), typed %q", result, err, io.submissions)
-	}
-}

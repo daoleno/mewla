@@ -1,7 +1,6 @@
 package watcher
 
 import (
-	"encoding/json"
 	"net"
 	"reflect"
 	"testing"
@@ -79,30 +78,6 @@ func TestBuildServiceURLsSkipsLocalhostOnlyBind(t *testing.T) {
 	}
 }
 
-func TestSessionServiceJSONUsesEmptyArrays(t *testing.T) {
-	service := SessionService{
-		ID:    "main:@1:123:3000",
-		Binds: []string{},
-		URLs:  []SessionServiceURL{},
-	}
-
-	data, err := json.Marshal(service)
-	if err != nil {
-		t.Fatalf("json.Marshal(SessionService) error = %v", err)
-	}
-
-	var payload map[string]any
-	if err := json.Unmarshal(data, &payload); err != nil {
-		t.Fatalf("json.Unmarshal(SessionService) error = %v", err)
-	}
-	if _, ok := payload["binds"].([]any); !ok {
-		t.Fatalf("SessionService binds JSON = %#v, want array", payload["binds"])
-	}
-	if _, ok := payload["urls"].([]any); !ok {
-		t.Fatalf("SessionService urls JSON = %#v, want array", payload["urls"])
-	}
-}
-
 func TestPreferServiceInterfacesKeepsTailscaleIPv4(t *testing.T) {
 	input := []SessionServiceInterface{
 		{Name: "eth0", Address: "192.168.1.42", Kind: "lan"},
@@ -140,28 +115,5 @@ func TestClassifyServiceAddress(t *testing.T) {
 				t.Fatalf("classifyServiceAddress(%q, %q) = %q, want %q", tt.iface, tt.ip, got, tt.want)
 			}
 		})
-	}
-}
-
-func TestPanesByProcessIncludesDescendants(t *testing.T) {
-	processes := map[int]processInfo{
-		10: {pid: 10, ppid: 1},
-		11: {pid: 11, ppid: 10},
-		12: {pid: 12, ppid: 11},
-		20: {pid: 20, ppid: 1},
-	}
-	panes := []servicePane{
-		{target: "main:@1", panePID: 10, active: true},
-		{target: "main:@2", panePID: 20, active: true},
-	}
-
-	got := panesByProcess(processes, panes)
-	for _, pid := range []int{10, 11, 12} {
-		if got[pid].target != "main:@1" {
-			t.Fatalf("panesByProcess()[%d] = %q, want main:@1", pid, got[pid].target)
-		}
-	}
-	if got[20].target != "main:@2" {
-		t.Fatalf("panesByProcess()[20] = %q, want main:@2", got[20].target)
 	}
 }

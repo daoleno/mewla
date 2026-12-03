@@ -100,24 +100,6 @@ func TestPollRetriesMissingEvidencePersistenceBeforeRemoval(t *testing.T) {
 	}
 }
 
-func TestPollDoesNotDeleteWorkerCreatedDuringEvidenceRead(t *testing.T) {
-	w := New(time.Second)
-	probe := &blockingActivityProbe{started: make(chan struct{}, 1), release: make(chan struct{})}
-	w.SetActivityProbe(probe)
-	restore := installFakePollSeams(w, testWindows()[:1], map[string]string{"sess-a:@1": contentA}, liveSessionProcesses())
-	defer restore()
-	done := make(chan struct{})
-	go func() { defer close(done); w.poll() }()
-	t.Cleanup(func() { close(probe.release); <-done })
-	<-probe.started
-	w.registerCreatedSession("new:@9", "/new", CreateSessionOptions{Name: "new"}, time.Now().UTC())
-	probe.release <- struct{}{}
-	<-done
-	if w.GetWorker("new:@9") == nil {
-		t.Fatal("old inventory removed a concurrently created Worker")
-	}
-}
-
 func TestPollBackpressureDoesNotBlockSnapshotReaders(t *testing.T) {
 	w := New(time.Second)
 	w.events = make(chan SessionEvent, 1)

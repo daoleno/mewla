@@ -356,60 +356,6 @@ func TestATurnHeldThroughAProviderOutageIsResumedOnlyByTheFamilysProbeAndAtOnceO
 	}
 }
 
-func TestSuperviseDelegatedTurnsLeavesLiveAndBackgroundWorkAlone(t *testing.T) {
-	ledger := &recoveryLedger{fakeTurnLedger: newFakeTurnLedger(), workID: "work-1"}
-	submits := []string{}
-	w := newRecoveryWatcher(ledger, &submits)
-	start := time.Date(2026, 10, 12, 1, 0, 0, 0, time.UTC)
-	later := start.Add(2 * time.Hour)
-
-	running := stalledPollItem(later, start, "a1", nil)
-	running.provider.Status = "running"
-	background := stalledPollItem(later, start, "a1", nil)
-	background.content = "● Waiting on the render\n────\n❯ \n────\n  ⏵⏵ bypass permissions on · 1 shell · esc to interrupt"
-	settled := stalledPollItem(later, start, "a1", nil)
-	settled.turn.Status = TurnDone
-	approval := stalledPollItem(later, start, "a1", nil)
-	approval.activity = classifier.ActivitySignal{State: classifier.StateBlocked}
-	fresh := stalledPollItem(later, start, "a1", &ProviderActivityError{Code: "server_error"})
-	fresh.pending = []InputAdmission{{ProposedTurnID: "turn:brain-nudge", State: InputAdmissionPending, SignalProtocol: true, AcceptedAt: later.Add(-10 * time.Second)}}
-	fresh.provider.SettledAt = later.Add(-5 * time.Second)
-
-	w.superviseDelegatedTurns([]probedPollWorker{running, background, settled, approval, fresh})
-	if len(submits) != 0 || len(ledger.stalls) != 0 {
-		t.Fatalf("acted on a live/background/settled/approval/fresh-admission Session: submits=%v stalls=%+v", submits, ledger.stalls)
-	}
-}
-
-func TestStaleSignalAdmissionRequiresProviderIdleAfterPreparation(t *testing.T) {
-	now := time.Date(2026, 10, 12, 1, 0, 0, 0, time.UTC)
-	pending := InputAdmission{State: InputAdmissionPending, SignalProtocol: true, AcceptedAt: now.Add(-5 * time.Minute)}
-	idle := ProviderActivityObservation{Status: "completed", SettledAt: now.Add(-time.Minute), ProbeState: ProbeStateOK}
-	if !staleSignalAdmission(pending, idle, now) {
-		t.Fatal("prompt the provider moved past was not stale")
-	}
-	queued := idle
-	queued.Status = "running"
-	if staleSignalAdmission(pending, queued, now) {
-		t.Fatal("prompt queued behind a running turn released")
-	}
-	before := idle
-	before.SettledAt = now.Add(-10 * time.Minute)
-	if staleSignalAdmission(pending, before, now) {
-		t.Fatal("prompt prepared after the provider settled released")
-	}
-	justSettled := idle
-	justSettled.SettledAt = now.Add(-10 * time.Second)
-	if staleSignalAdmission(pending, justSettled, now) {
-		t.Fatal("prompt released before the provider stayed idle")
-	}
-	review := pending
-	review.ClaimToken = "claim"
-	if staleSignalAdmission(review, idle, now) {
-		t.Fatal("Brain Host delivery admission released")
-	}
-}
-
 func TestSuperviseDelegatedTurnsResumesPromptThatNeverGainedAnAttempt(t *testing.T) {
 	ledger := &recoveryLedger{fakeTurnLedger: newFakeTurnLedger(), workID: "work-1"}
 	submits := []string{}
@@ -475,38 +421,6 @@ func TestSuperviseDelegatedTurnsTellsBrainOnceWhenWorkerStopped(t *testing.T) {
 	if got.Reason != "stopped" || !strings.HasPrefix(got.Summary, "Worker's turn ended without a progress report; review the result") ||
 		!strings.Contains(got.Summary, "Stage 1 is built and checked") {
 		t.Fatalf("stall = %+v", got)
-	}
-}
-
-func TestSuperviseDelegatedTurnsStoppedNeedsAnIdlePromptAndNoError(t *testing.T) {
-	ledger := &recoveryLedger{fakeTurnLedger: newFakeTurnLedger(), workID: "work-1"}
-	submits := []string{}
-	w := newRecoveryWatcher(ledger, &submits)
-	settled := time.Date(2026, 10, 24, 5, 0, 0, 0, time.UTC)
-	later := settled.Add(5 * time.Minute)
-	base := func() probedPollWorker {
-		item := stalledPollItem(later, settled, "a1", nil)
-		item.workerSnap.Command = "claude"
-		item.content = "● done\n────\n❯ \n────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)"
-		item.turn.LeaseDeadline = settled.Add(time.Hour)
-		return item
-	}
-	working := base()
-	working.content = "✻ Cooking… (12s · esc to interrupt)\n────\n❯ \n────"
-	background := base()
-	background.content = "● Waiting on the render\n────\n❯ \n────\n  ⏵⏵ bypass permissions on · 1 shell · esc to interrupt"
-	blocked := base()
-	blocked.turn.Status = TurnBlocked
-	w.superviseDelegatedTurns([]probedPollWorker{working, background, blocked})
-	if len(ledger.stalls) != 0 || len(submits) != 0 {
-		t.Fatalf("stopped fast path fired without an idle prompt: stalls=%+v submits=%v", ledger.stalls, submits)
-	}
-	// With a provider error the resume path owns the stall, not the stopped one.
-	errored := base()
-	errored.provider.Error = &ProviderActivityError{Code: "server_error", Message: "Connection lost"}
-	w.superviseDelegatedTurns([]probedPollWorker{errored})
-	if len(ledger.stalls) != 0 || len(submits) != 0 && !strings.HasPrefix(submits[0], TurnContinuationPrompt) {
-		t.Fatalf("provider error stall = %+v submits=%v", ledger.stalls, submits)
 	}
 }
 

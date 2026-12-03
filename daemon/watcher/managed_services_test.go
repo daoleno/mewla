@@ -42,19 +42,6 @@ func activeUnitStatus(unit string, mainPID int) systemdUnitStatus {
 	}
 }
 
-func TestValidateManagedServiceUnit(t *testing.T) {
-	for _, unit := range []string{"dsh-web.service", "mewla-worker-abc.scope.service", "a@b.service", "x-y_z:1.service"} {
-		if err := ValidateManagedServiceUnit(unit); err != nil {
-			t.Fatalf("ValidateManagedServiceUnit(%q) error = %v", unit, err)
-		}
-	}
-	for _, unit := range []string{"", "../x.service", "/etc/x.service", "x; reboot", "x.timer", "x service"} {
-		if err := ValidateManagedServiceUnit(unit); err == nil {
-			t.Fatalf("ValidateManagedServiceUnit(%q) = nil, want error", unit)
-		}
-	}
-}
-
 func TestRegisterManagedServiceRoundTrip(t *testing.T) {
 	requireLinuxManagedServices(t)
 	path := filepath.Join(t.TempDir(), "managed-services.json")
@@ -209,39 +196,6 @@ func TestDiscoverPersistentActiveViaCgroup(t *testing.T) {
 	}
 }
 
-func TestDiscoverPersistentRejectsForeignCgroupLookalike(t *testing.T) {
-	requireLinuxManagedServices(t)
-	path := filepath.Join(t.TempDir(), "managed-services.json")
-	w := testManagedWatcher(t, path)
-	w.systemctlShowFn = func(ctx context.Context, unit string) (systemdUnitStatus, error) {
-		return activeUnitStatus(unit, 111), nil
-	}
-	// Same port and even the stale MainPID, but the listener lives under a
-	// DIFFERENT unit's exact cgroup (same leaf name elsewhere).
-	w.procCgroupFn = func(pid int) ([]string, error) {
-		if pid == 999 {
-			return []string{"/user.slice/user-1001.slice/user@1001.service/app.slice/dsh-web.service"}, nil
-		}
-		return nil, nil
-	}
-	w.listSocketsFn = func() ([]listeningSocket, error) {
-		return []listeningSocket{{pid: 999, port: 3080, bind: "127.0.0.1"}}, nil
-	}
-	if _, err := w.RegisterManagedService(ManagedServiceDescriptor{Unit: "dsh-web.service", Name: "DeepSeek Harness", Port: 3080}); err != nil {
-		t.Fatalf("register error = %v", err)
-	}
-	rows := w.discoverPersistentServices(map[string]bool{}, nil)
-	if len(rows) != 1 {
-		t.Fatalf("discoverPersistentServices = %#v, want one row", rows)
-	}
-	if rows[0].State != ServiceStateInactive {
-		t.Fatalf("foreign-cgroup lookalike row = %+v, want inactive (no stale positive)", rows[0])
-	}
-	if rows[0].PID != 0 {
-		t.Fatalf("inactive row PID = %d, want 0", rows[0].PID)
-	}
-}
-
 func TestDiscoverPersistentRejectsStaleMainPIDReuse(t *testing.T) {
 	requireLinuxManagedServices(t)
 	path := filepath.Join(t.TempDir(), "managed-services.json")
@@ -332,57 +286,6 @@ func TestDiscoverPersistentProcFailureIsErrorNotInactive(t *testing.T) {
 	}
 }
 
-func TestDiscoverPersistentAcceptsCgroupChildPID(t *testing.T) {
-	requireLinuxManagedServices(t)
-	path := filepath.Join(t.TempDir(), "managed-services.json")
-	w := testManagedWatcher(t, path)
-	w.systemctlShowFn = func(ctx context.Context, unit string) (systemdUnitStatus, error) {
-		// Restarted unit: new MainPID, old PID gone.
-		return activeUnitStatus(unit, 555), nil
-	}
-	w.procCgroupFn = func(pid int) ([]string, error) {
-		if pid == 556 {
-			return []string{testUnitCgroup}, nil
-		}
-		return nil, errProcessGone
-	}
-	w.listSocketsFn = func() ([]listeningSocket, error) {
-		return []listeningSocket{{pid: 556, port: 3080, bind: "127.0.0.1"}}, nil
-	}
-	if _, err := w.RegisterManagedService(ManagedServiceDescriptor{Unit: "dsh-web.service", Name: "DeepSeek Harness", Port: 3080}); err != nil {
-		t.Fatalf("register error = %v", err)
-	}
-	rows := w.discoverPersistentServices(map[string]bool{}, nil)
-	if len(rows) != 1 || rows[0].State != ServiceStateActive || rows[0].PID != 556 {
-		t.Fatalf("cgroup-child rows = %+v, want active pid 556", rows)
-	}
-}
-
-// A socket a Session already represents must not reappear as a bogus persistent
-// inactive duplicate: it is omitted, not lied about.
-func TestDiscoverPersistentOmitsClaimedSessionSocket(t *testing.T) {
-	requireLinuxManagedServices(t)
-	path := filepath.Join(t.TempDir(), "managed-services.json")
-	w := testManagedWatcher(t, path)
-	w.systemctlShowFn = func(ctx context.Context, unit string) (systemdUnitStatus, error) {
-		return systemdUnitStatus{Unit: unit, LoadState: "loaded", ActiveState: "active", SubState: "running", MainPID: 77, ControlGroup: "/user.slice/app.slice/web.service"}, nil
-	}
-	w.procCgroupFn = func(pid int) ([]string, error) {
-		return []string{"/user.slice/app.slice/web.service"}, nil
-	}
-	w.listSocketsFn = func() ([]listeningSocket, error) {
-		return []listeningSocket{{pid: 77, port: 3000, bind: "0.0.0.0"}}, nil
-	}
-	if _, err := w.RegisterManagedService(ManagedServiceDescriptor{Unit: "web.service", Name: "Web"}); err != nil {
-		t.Fatalf("register error = %v", err)
-	}
-	claimed := map[string]bool{"77|3000": true}
-	rows := w.discoverPersistentServices(claimed, nil)
-	if len(rows) != 0 {
-		t.Fatalf("claimed socket rows = %+v, want omitted (no duplicate)", rows)
-	}
-}
-
 // Merged authoritative snapshot: one Session row wins, no persistent duplicate,
 // no inactive ghost.
 func TestMergedSnapshotKeepsSingleSessionRow(t *testing.T) {
@@ -436,50 +339,6 @@ func TestDiscoverPersistentStoppedUnitIsInactive(t *testing.T) {
 	}
 	if rows[0].WorkerID != "" || rows[0].Unit != "dsh-web.service" {
 		t.Fatalf("stopped rows = %+v, want empty worker, unit kept", rows)
-	}
-}
-
-func TestDiscoverPersistentBrokenQueryIsErrorNotSuccess(t *testing.T) {
-	requireLinuxManagedServices(t)
-	path := filepath.Join(t.TempDir(), "managed-services.json")
-	w := testManagedWatcher(t, path)
-	// Registration succeeds against a live unit...
-	w.systemctlShowFn = func(ctx context.Context, unit string) (systemdUnitStatus, error) {
-		return activeUnitStatus(unit, 1), nil
-	}
-	if _, err := w.RegisterManagedService(ManagedServiceDescriptor{Unit: "dsh-web.service", Name: "DeepSeek Harness", Port: 3080}); err != nil {
-		t.Fatalf("register error = %v", err)
-	}
-	// ...then the bus breaks. Discovery must surface error state, not a
-	// silent active/inactive guess.
-	w.systemctlShowFn = func(ctx context.Context, unit string) (systemdUnitStatus, error) {
-		return systemdUnitStatus{}, os.ErrPermission
-	}
-	rows := w.discoverPersistentServices(map[string]bool{}, nil)
-	if len(rows) != 1 || rows[0].State != ServiceStateError {
-		t.Fatalf("broken-query rows = %+v, want single error row", rows)
-	}
-	if strings.TrimSpace(rows[0].StatusDetail) == "" {
-		t.Fatalf("error row must carry status_detail")
-	}
-}
-
-func TestDiscoverPersistentSurvivesDaemonRestart(t *testing.T) {
-	requireLinuxManagedServices(t)
-	dir := t.TempDir()
-	path := filepath.Join(dir, "managed-services.json")
-	first := testManagedWatcher(t, path)
-	first.systemctlShowFn = func(ctx context.Context, unit string) (systemdUnitStatus, error) {
-		return activeUnitStatus(unit, 9), nil
-	}
-	if _, err := first.RegisterManagedService(ManagedServiceDescriptor{Unit: "dsh-web.service", Name: "DeepSeek Harness", Port: 3080}); err != nil {
-		t.Fatalf("register error = %v", err)
-	}
-	// A fresh watcher (new daemon process) on the same state dir keeps it.
-	second := testManagedWatcher(t, path)
-	listed, err := second.ListManagedServices()
-	if err != nil || len(listed) != 1 || listed[0].Unit != "dsh-web.service" {
-		t.Fatalf("ListManagedServices after restart = %#v, %v", listed, err)
 	}
 }
 

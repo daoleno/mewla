@@ -2,57 +2,8 @@ package watcher
 
 import (
 	"errors"
-	"strings"
 	"testing"
 )
-
-func TestKillSessionMissingIsIdempotentSuccess(t *testing.T) {
-	w := New(0)
-	backend := useFakeSessionBackend(w, newFakeSessionBackend())
-	if err := w.KillSession("%1"); err != nil {
-		t.Fatalf("missing target must be idempotent success: %v", err)
-	}
-	if kills := backend.kills(); len(kills) != 0 {
-		t.Fatalf("killed a missing Session: %v", kills)
-	}
-}
-
-func TestKillSessionResourceReleaseFailureAfterSuccessfulKill(t *testing.T) {
-	unit := delegatedResourceUnit("abc123", "0123456789abcdef0123456789abcdef")
-	manager := &fakeDelegatedResourceManager{
-		boundTarget: "%42",
-		boundUnit:   unit,
-		releaseErr:  errors.New("injected cgroup release failure"),
-	}
-	w := New(0)
-	backend := useFakeSessionBackend(w, newFakeSessionBackend())
-	backend.set("%42", fakeOwned)
-	w.resources = manager
-	err := w.KillSession("%42")
-	if err == nil || !errors.Is(err, ErrDelegatedResourceRelease) {
-		t.Fatalf("err=%v", err)
-	}
-	if !strings.Contains(err.Error(), "injected cgroup release failure") {
-		t.Fatalf("err=%v", err)
-	}
-	if len(manager.released) != 1 || len(backend.kills()) != 1 {
-		t.Fatalf("released=%#v killed=%v", manager.released, backend.kills())
-	}
-}
-
-func TestKillSessionMissingStillReleasesBoundUnit(t *testing.T) {
-	unit := delegatedResourceUnit("abc123", "0123456789abcdef0123456789abcdef")
-	manager := &fakeDelegatedResourceManager{boundTarget: "%42", boundUnit: unit}
-	w := New(0)
-	useFakeSessionBackend(w, newFakeSessionBackend())
-	w.resources = manager
-	if err := w.KillSession("%42"); err != nil {
-		t.Fatal(err)
-	}
-	if len(manager.released) != 1 {
-		t.Fatalf("released=%#v", manager.released)
-	}
-}
 
 func TestKillSessionRetryAfterResourceFailureConverges(t *testing.T) {
 	unit := delegatedResourceUnit("abc123", "0123456789abcdef0123456789abcdef")

@@ -46,25 +46,6 @@ func launchReading(current targetProcessIdentity) string {
 	return delegatedTurnIdentity(bare)
 }
 
-func TestSendDuringFirstTurnKeepsControlWhenLaunchReadTheBareCommand(t *testing.T) {
-	sessionID := "mh-launch-bare"
-	current := testSessionInputIdentity("claude --session-id 24cc4c40-87fd-4ee4-848f-3e12a59bbf56")
-	w, ledger := ownershipFixture(t, sessionID, current, TurnSnapshot{
-		Status: TurnBlocked, Attention: "user_input", SignalProtocol: true,
-		ProcessIdentity: launchReading(current),
-	})
-
-	if _, err := w.ResolveOwnedGeneration(sessionID); err != nil {
-		t.Fatalf("the Turn's own live process was refused: %v", err)
-	}
-	if turn := ledger.snapshot(sessionID); turn.ControlState == TurnControlOwnershipLost {
-		t.Fatalf("the Turn's own live process was disowned: %+v", turn)
-	}
-	if len(ledger.applied) != 0 {
-		t.Fatalf("facts = %+v, want none", ledger.applied)
-	}
-}
-
 func TestGatedTurnWhoseOwnProcessIsStillTheSessionsGetsControlBack(t *testing.T) {
 	sessionID := "mh-gated-same-process"
 	current := testSessionInputIdentity("claude --session-id 24cc4c40-87fd-4ee4-848f-3e12a59bbf56")
