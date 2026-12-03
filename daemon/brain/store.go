@@ -109,7 +109,7 @@ func NewStore(root string) (*Store, error) {
 	if err := os.MkdirAll(store.statePath(), 0o700); err != nil {
 		return nil, err
 	}
-	db, err := openStateDatabase(store.statePath())
+	db, err := openBrainDatabase(filepath.Join(store.statePath(), stateDatabaseName))
 	if err != nil {
 		return nil, err
 	}

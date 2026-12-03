@@ -3,9 +3,7 @@ package lifecycle
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"sort"
 
 	"github.com/daoleno/mewla/daemon/sqlitedb"
 )
@@ -219,57 +217,4 @@ func eventsOf(db *sql.DB, id WorkID, kind Kind, token TurnToken) ([]Event, error
 		out = append(out, event)
 	}
 	return out, rows.Err()
-}
-
-// Digest summarizes the durable contents of a lifecycle database so a
-// migration can prove it moved everything: row counts and a hash over every
-// row's canonical JSON, in key order.
-type Digest struct {
-	Works      int    `json:"works"`
-	Events     int    `json:"events"`
-	NextSeq    uint64 `json:"next_seq"`
-	WorksHash  string `json:"works_sha256"`
-	EventsHash string `json:"events_sha256"`
-}
-
-// ReadDigest computes the Digest of a lifecycle database from its rows.
-func ReadDigest(db *sql.DB) (Digest, error) {
-	works, nextSeq, err := loadWorks(db)
-	if err != nil {
-		return Digest{}, err
-	}
-	rows, err := db.Query(`SELECT body FROM lc_event ORDER BY seq`)
-	if err != nil {
-		return Digest{}, err
-	}
-	defer rows.Close()
-	events := newEventDigest()
-	for rows.Next() {
-		var body string
-		if err := rows.Scan(&body); err != nil {
-			return Digest{}, err
-		}
-		var event Event
-		if err := json.Unmarshal([]byte(body), &event); err != nil {
-			return Digest{}, err
-		}
-		if err := events.add(event); err != nil {
-			return Digest{}, err
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return Digest{}, err
-	}
-	return digestOf(works, nextSeq, events)
-}
-
-var errDuplicateSeq = errors.New("lifecycle: event sequence is not strictly increasing")
-
-func sortedWorkIDs(works map[WorkID]*State) []WorkID {
-	ids := make([]WorkID, 0, len(works))
-	for id := range works {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	return ids
 }

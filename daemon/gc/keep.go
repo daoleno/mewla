@@ -119,13 +119,6 @@ func ListKeeps(stateRoot string) ([]Keep, error) {
 	return keeps, nil
 }
 
-// KeepBackup gives a backup Mewla just made its term at birth: kept for
-// BackupTerm, then trashed (restorable for TrashGrace more).
-func KeepBackup(stateRoot, path, why string, now time.Time) error {
-	_, err := AddKeep(stateRoot, path, OwnerMewla, now.Add(BackupTerm), why, now)
-	return err
-}
-
 func writeKeep(stateRoot string, k Keep) error {
 	if err := os.MkdirAll(keepRoot(stateRoot), 0o700); err != nil {
 		return err

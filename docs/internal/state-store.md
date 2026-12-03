@@ -68,48 +68,11 @@ opening, transactions, schema versions and migration.
 `(item_id, seq)`. Claiming or finishing a run writes that run and the item, not
 the run history (a recurring action's history was most of the old 2.8 MB file).
 
-## Migrating from the JSON files
+## The JSON files before SQLite
 
-The first start of a daemon that finds the old files moves them in, once
-(`sqlitedb.Migration`; Brain's part is `brain/legacy_import.go`):
-
-1. Take an exclusive lock (`.migrate.lock`) on the directory.
-2. Build the database under a temporary name (`brain.db.migrating`) and fill it
-   from the decoded old files.
-3. Re-read it and compare, per table, the row counts and a SHA-256 over every
-   row's canonical JSON with the same figures computed from the old files. Any
-   mismatch aborts; the old files are untouched and the temporary database is
-   removed.
-4. Write a `migration` row (what was checked, which files, where they went),
-   checkpoint, and rename the database into place. This is the commit point.
-5. Move the old files into one dated backup directory, keeping their relative
-   paths, and write a tombstone.
-
-Backups sit beside the migrated directory: `~/.mewla/brain/legacy-state-<UTC
-time>/state/…`, `~/.mewla/calendar`'s sibling `~/.mewla/legacy-calendar-<UTC
-time>/calendar/calendar.json…`. Brain's backup also
-takes the repair copies the old store had accumulated (`*.pre-digest-repair-*`,
-`*.schema1.bak`, `messages-<n>.jsonl`, crash-left `.tmp-*`). `mewla` never reads
-one. A backup made by a migration has its term at birth: a keep (owner `mewla`)
-for 30 days, after which the collector moves it to the trash for three more
-(`mewla gc status --all` lists both). Backups from before this rule have no
-keep and stay until removed by hand.
-
-A crash at any point reruns safely: before step 4 the next start rebuilds from
-the untouched files; after it the database carries its migration record and the
-next start only finishes step 5, skipping files already moved. A database next
-to old files **without** a migration record is refused rather than guessed at.
-
-Rows that do not map one to one are reported in the record, not dropped
-silently: a repeated timeline id keeps its first row (the one every old reader
-returned), and a torn final line of `messages.jsonl` (a crash mid-append) is
-skipped. Any other malformed line fails the migration.
-
-### Rolling back
-
-The tombstone (`lifecycle/state.json` with schema 3, `calendar.json` with
-`schema_version` 3) makes an older binary stop
-at start with an unsupported-schema error instead of opening an empty store.
-To go back: stop the daemon, move the backup's files back to where they were,
-delete the tombstone and the `.db` files, and start the older binary. Anything
-written after the migration is in the database only and is lost by doing so.
+Until v0.2.49 (2026-10-23) Brain and Calendar kept whole-file JSON
+(`lifecycle/state.json`, `presentation.json`, `messages.jsonl`,
+`calendar.json`). That release moved them into the databases once and left
+dated `legacy-*` backups. The import is gone: a daemon started on a state
+directory that never ran v0.2.49 or later opens empty databases and leaves the
+old files where they are.

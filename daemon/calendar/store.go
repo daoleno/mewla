@@ -1,9 +1,7 @@
 package calendar
 
 import (
-	"bytes"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,14 +17,7 @@ import (
 	"github.com/daoleno/mewla/daemon/statedir"
 )
 
-const SchemaVersion = 2
-
 var errOwnerExists = errors.New("an item for this owner already exists")
-
-type document struct {
-	SchemaVersion int    `json:"schema_version"`
-	Items         []Item `json:"items"`
-}
 
 type Event struct {
 	Item            Item
@@ -87,7 +78,7 @@ func NewStore(root string) (*Store, error) {
 	if err := os.Chmod(root, 0o700); err != nil {
 		return nil, err
 	}
-	db, err := openRoot(root)
+	db, err := openDatabase(filepath.Join(root, databaseName))
 	if err != nil {
 		return nil, err
 	}
@@ -119,52 +110,6 @@ func cloneItems(items map[string]Item) map[string]Item {
 		out[id] = cloneItem(item)
 	}
 	return out
-}
-
-func decodeDocument(raw []byte) (document, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return document{}, fmt.Errorf("calendar document must be a JSON object")
-	}
-
-	var encoded struct {
-		SchemaVersion json.RawMessage `json:"schema_version"`
-		Items         json.RawMessage `json:"items"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(trimmed))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&encoded); err != nil {
-		return document{}, err
-	}
-	if trailing := bytes.TrimSpace(trimmed[decoder.InputOffset():]); len(trailing) != 0 {
-		return document{}, fmt.Errorf("calendar document must contain exactly one JSON value")
-	}
-
-	if encoded.SchemaVersion == nil {
-		return document{}, fmt.Errorf("schema_version is required")
-	}
-	if bytes.Equal(bytes.TrimSpace(encoded.SchemaVersion), []byte("null")) {
-		return document{}, fmt.Errorf("schema_version must be a non-null integer")
-	}
-	var schemaVersion int
-	if err := json.Unmarshal(encoded.SchemaVersion, &schemaVersion); err != nil {
-		return document{}, fmt.Errorf("schema_version must be a non-null integer: %w", err)
-	}
-	if schemaVersion != SchemaVersion {
-		return document{}, fmt.Errorf("schema_version must equal %d, got %d", SchemaVersion, schemaVersion)
-	}
-
-	if encoded.Items == nil {
-		return document{}, fmt.Errorf("items is required")
-	}
-	if bytes.Equal(bytes.TrimSpace(encoded.Items), []byte("null")) {
-		return document{}, fmt.Errorf("items must be a non-null JSON array")
-	}
-	var items []Item
-	if err := json.Unmarshal(encoded.Items, &items); err != nil {
-		return document{}, fmt.Errorf("items must be a JSON array: %w", err)
-	}
-	return document{SchemaVersion: schemaVersion, Items: items}, nil
 }
 
 func (s *Store) Path() string { return s.path }

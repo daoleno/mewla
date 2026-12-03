@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-
-	"github.com/daoleno/mewla/daemon/procspawn"
 )
 
 // Model is one entry of Codex's own model list: what the installed Codex
@@ -26,19 +24,6 @@ type Model struct {
 }
 
 const maxModelListPages = 20
-
-// ReadModelList asks a short-lived `codex app-server` for its model list
-// through `model/list`, so the list is the installed Codex's own and moves with
-// it instead of with Mewla's releases. Hidden models are not returned.
-// binary is the codex executable; env is its environment (nil inherits).
-func ReadModelList(ctx context.Context, binary string, env []string) ([]Model, error) {
-	rpc, stop, err := startStdioAppServer(ctx, binary, env, "codex app-server models", "mewla-models")
-	if err != nil {
-		return nil, err
-	}
-	defer stop()
-	return listModels(ctx, rpc.call)
-}
 
 // ListModels reads `model/list` from this app-server: the models the
 // Session's own Codex offers with the person's sign-in.
@@ -114,40 +99,4 @@ func parseModelListPage(raw json.RawMessage) ([]Model, string, error) {
 		next = *response.NextCursor
 	}
 	return models, next, nil
-}
-
-// startStdioAppServer starts a short-lived `codex app-server` on stdio and
-// completes the initialize handshake. stop kills the process and reaps it.
-func startStdioAppServer(ctx context.Context, binary string, env []string, label, clientName string) (*stdioRPC, func(), error) {
-	cmd := procspawn.CommandContext(ctx, label, binary, "app-server", "--listen", "stdio://")
-	cmd.Env = env
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrConnect, err)
-	}
-	stop := func() {
-		_ = stdin.Close()
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}
-	rpc := newStdioRPC(stdin, stdout)
-	if _, err := rpc.call(ctx, "initialize", map[string]any{
-		"capabilities": map[string]any{"experimentalApi": true},
-		"clientInfo":   map[string]any{"name": clientName, "version": "1"},
-	}); err != nil {
-		stop()
-		return nil, nil, err
-	}
-	if err := rpc.notify("initialized"); err != nil {
-		stop()
-		return nil, nil, err
-	}
-	return rpc, stop, nil
 }

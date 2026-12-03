@@ -1,7 +1,6 @@
 package calendar
 
 import (
-	"encoding/json"
 	"reflect"
 	"sort"
 	"strings"
@@ -219,12 +218,7 @@ func TestScheduledResultsSkipMalformedTerminalRunsWithoutWriting(t *testing.T) {
 			{ID: "failure", Title: "Valid failure", SourceThreadID: "thread-1", ScheduledFor: scheduledFor, Status: StatusFailed, FinishedAt: &finishedAt, FailureReason: "compact failure"},
 		},
 	}
-	raw, err := json.Marshal(document{SchemaVersion: SchemaVersion, Items: []Item{item}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw = append(raw, '\n')
-	writeCalendarFixture(t, root, raw)
+	seedCalendar(t, root, item)
 	store, err := NewStore(root)
 	if err != nil {
 		t.Fatal(err)

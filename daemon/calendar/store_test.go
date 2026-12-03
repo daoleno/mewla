@@ -3,7 +3,6 @@ package calendar
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -60,16 +59,12 @@ func TestStoreCreateUpdateCancelAndRevisionConflict(t *testing.T) {
 	}
 }
 
-func TestStoreLoadsCurrentDocumentWithoutWritingAndPreservesRunningClaim(t *testing.T) {
+func TestStoreLoadsWithoutWritingAndPreservesRunningClaim(t *testing.T) {
 	root := t.TempDir()
 	at := localTime(t, "America/New_York", 2026, time.July, 14, 9, 30)
 	started := at.Add(-time.Minute)
 	item := Item{ID: "action-1", Title: "Ship it", Kind: KindScheduledAction, Status: StatusRunning, DueAt: &at, NextAt: at, Timezone: "America/New_York", Recurrence: RecurrenceNone, ActionInstruction: "Run tests", CreatedAt: started, UpdatedAt: started, Revision: 1, Runs: []Run{{ID: "run-1", ScheduledFor: at, StartedAt: started, Status: StatusRunning}}}
-	raw, err := json.Marshal(document{SchemaVersion: SchemaVersion, Items: []Item{item}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeCalendarFixture(t, root, raw)
+	seedCalendar(t, root, item)
 
 	for load := 1; load <= 2; load++ {
 		store, err := NewStore(root)
@@ -83,17 +78,6 @@ func TestStoreLoadsCurrentDocumentWithoutWritingAndPreservesRunningClaim(t *test
 		if recovered.Status != StatusRunning || len(recovered.Runs) != 1 || recovered.Runs[0].Status != StatusRunning {
 			t.Fatalf("load %d recovered = %#v", load, recovered)
 		}
-	}
-	// The first load moved calendar.json into calendar.db and set it aside.
-	if _, err := os.Stat(filepath.Join(root, databaseName)); err != nil {
-		t.Fatal(err)
-	}
-	backups, _ := filepath.Glob(filepath.Join(filepath.Dir(root), backupPrefix+"*", filepath.Base(root), legacyFile))
-	if len(backups) != 1 {
-		t.Fatalf("calendar.json was not set aside exactly once: %v", backups)
-	}
-	if kept, err := os.ReadFile(backups[0]); err != nil || !bytes.Equal(kept, raw) {
-		t.Fatalf("backup differs from the original calendar.json: %v", err)
 	}
 }
 
@@ -119,82 +103,6 @@ func TestStoreInitializesMissingDatabaseWithPrivateModes(t *testing.T) {
 	}
 	if got := store.List(); len(got) != 0 {
 		t.Fatalf("new calendar holds items: %#v", got)
-	}
-}
-
-func TestStoreRejectsInvalidDocumentWithoutMutation(t *testing.T) {
-	tests := []struct {
-		name    string
-		raw     string
-		wantErr string
-	}{
-		{name: "bare array", raw: `[]`, wantErr: "JSON object"},
-		{name: "empty object", raw: `{}`, wantErr: "schema_version is required"},
-		{name: "missing schema", raw: `{"items":[]}`, wantErr: "schema_version is required"},
-		{name: "zero schema", raw: `{"schema_version":0,"items":[]}`, wantErr: "must equal 2, got 0"},
-		{name: "negative schema", raw: `{"schema_version":-1,"items":[]}`, wantErr: "must equal 2, got -1"},
-		{name: "future schema", raw: `{"schema_version":3,"items":[]}`, wantErr: "must equal 2, got 3"},
-		{name: "null schema", raw: `{"schema_version":null,"items":[]}`, wantErr: "non-null integer"},
-		{name: "string schema", raw: `{"schema_version":"1","items":[]}`, wantErr: "non-null integer"},
-		{name: "fractional schema", raw: `{"schema_version":2.0,"items":[]}`, wantErr: "non-null integer"},
-		{name: "missing items", raw: `{"schema_version":2}`, wantErr: "items is required"},
-		{name: "null items", raw: `{"schema_version":2,"items":null}`, wantErr: "non-null JSON array"},
-		{name: "object items", raw: `{"schema_version":2,"items":{}}`, wantErr: "items must be a JSON array"},
-		{name: "unknown field", raw: `{"schema_version":2,"items":[],"legacy":true}`, wantErr: `unknown field "legacy"`},
-		{name: "malformed", raw: `{"schema_version":2,"items":[}`, wantErr: "invalid character"},
-		{name: "non-object", raw: `null`, wantErr: "JSON object"},
-		{name: "multiple values", raw: `{"schema_version":2,"items":[]} {}`, wantErr: "exactly one JSON value"},
-		{name: "trailing garbage", raw: `{"schema_version":2,"items":[]} trailing`, wantErr: "exactly one JSON value"},
-		{name: "blank", raw: " \n\t", wantErr: "JSON object"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			root := t.TempDir()
-			raw := []byte(tt.raw)
-			path, before := writeCalendarFixture(t, root, raw)
-			if _, err := NewStore(root); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("NewStore error = %v, want containing %q", err, tt.wantErr)
-			}
-			assertCalendarFixtureUnchanged(t, path, raw, before)
-		})
-	}
-}
-
-func writeCalendarFixture(t *testing.T, root string, raw []byte) (string, os.FileInfo) {
-	t.Helper()
-	path := filepath.Join(root, "calendar.json")
-	if err := os.WriteFile(path, raw, 0o640); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return path, info
-}
-
-func assertCalendarFixtureUnchanged(t *testing.T, path string, want []byte, before os.FileInfo) {
-	t.Helper()
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Fatalf("calendar bytes changed: got %q want %q", got, want)
-	}
-	after, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after.Mode() != before.Mode() {
-		t.Fatalf("calendar mode changed: got %v want %v", after.Mode(), before.Mode())
-	}
-	if !os.SameFile(before, after) {
-		t.Fatal("calendar file was replaced")
-	}
-	if !after.ModTime().Equal(before.ModTime()) {
-		t.Fatalf("calendar mtime changed: got %v want %v", after.ModTime(), before.ModTime())
 	}
 }
 
@@ -873,5 +781,46 @@ func TestSummaryIsTrimmedAndOneLine(t *testing.T) {
 		if _, err := store.Create(invalid); err == nil {
 			t.Fatalf("summary %q was accepted", bad)
 		}
+	}
+}
+
+// seedCalendar writes items into root's calendar.db, as an earlier run of the
+// Store left them.
+func seedCalendar(t *testing.T, root string, items ...Item) {
+	t.Helper()
+	db, err := openDatabase(filepath.Join(root, databaseName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	next := map[string]Item{}
+	for _, item := range items {
+		next[item.ID] = item
+	}
+	if err := commit(db, map[string]Item{}, next); err != nil {
+		t.Fatal(err)
+	}
+}
+func assertCalendarFixtureUnchanged(t *testing.T, path string, want []byte, before os.FileInfo) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("calendar bytes changed: got %q want %q", got, want)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Mode() != before.Mode() {
+		t.Fatalf("calendar mode changed: got %v want %v", after.Mode(), before.Mode())
+	}
+	if !os.SameFile(before, after) {
+		t.Fatal("calendar file was replaced")
+	}
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Fatalf("calendar mtime changed: got %v want %v", after.ModTime(), before.ModTime())
 	}
 }

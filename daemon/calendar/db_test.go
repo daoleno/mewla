@@ -1,7 +1,6 @@
 package calendar
 
 import (
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -9,9 +8,9 @@ import (
 	"time"
 )
 
-// historyDocument is a calendar.json whose recurring action has a long run
-// history, as a long-lived one does.
-func historyDocument(t *testing.T, runs int) (document, Item) {
+// historyItems is a calendar whose recurring action has a long run history,
+// as a long-lived one does.
+func historyItems(t *testing.T, runs int) ([]Item, Item) {
 	t.Helper()
 	at := time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)
 	item := Item{
@@ -31,14 +30,13 @@ func historyDocument(t *testing.T, runs int) (document, Item) {
 		ID: "once", Title: "Once", Kind: KindReminder, Status: StatusScheduled, NotifyAt: &at,
 		NextAt: at, Timezone: "UTC", Recurrence: RecurrenceNone, CreatedAt: at, UpdatedAt: at, Revision: 1,
 	}
-	return document{SchemaVersion: SchemaVersion, Items: []Item{item, other}}, item
+	return []Item{item, other}, item
 }
 
 func TestCommitsWriteTheRunTheyTouchNotTheHistory(t *testing.T) {
 	root := t.TempDir()
-	doc, _ := historyDocument(t, 400)
-	raw, _ := json.Marshal(doc)
-	writeCalendarFixture(t, root, raw)
+	history, _ := historyItems(t, 400)
+	seedCalendar(t, root, history...)
 	store, err := NewStore(root)
 	if err != nil {
 		t.Fatal(err)

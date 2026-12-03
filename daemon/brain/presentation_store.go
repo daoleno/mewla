@@ -93,6 +93,9 @@ var errConcurrentWriter = errors.New("brain: database was changed by another pro
 
 // openBrainDatabase opens state/brain.db and brings the Brain tables to the
 // current schema. The lifecycle engine adds its own tables to the same file.
+// stateDatabaseName is Brain's database in its state directory.
+const stateDatabaseName = "brain.db"
+
 func openBrainDatabase(path string) (*sql.DB, error) {
 	db, err := sqlitedb.Open(path)
 	if err != nil {

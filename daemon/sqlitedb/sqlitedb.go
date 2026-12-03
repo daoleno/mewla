@@ -100,14 +100,3 @@ func Migrate(db *sql.DB, component string, steps []string) error {
 	}
 	return nil
 }
-
-// Seal checkpoints the write-ahead log into the main file and switches the
-// database to a single-file journal, so the file can be renamed or copied
-// alone. The database must be closed after Seal.
-func Seal(db *sql.DB) error {
-	if _, err := db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
-		return err
-	}
-	_, err := db.Exec(`PRAGMA journal_mode = DELETE`)
-	return err
-}
