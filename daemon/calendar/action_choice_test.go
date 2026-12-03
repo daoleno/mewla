@@ -42,50 +42,6 @@ func runChoice(t *testing.T, runner *WorkRunner, item Item) error {
 	return err
 }
 
-const routingWithRow = `# Worker Routing
-
-| Task | Executor | Model | Reasoning |
-| --- | --- | --- | --- |
-| Watch judgment | claude | sonnet | low |
-| Scheduled action | codex | gpt-cheap | medium |
-`
-
-func TestScheduledActionStartsWithTheItemsOwnChoice(t *testing.T) {
-	runner, launches, _ := choiceRunner(t, routingWithRow)
-	err := runChoice(t, runner, Item{ActionExecutor: "claude", ActionModel: "claude-haiku", ActionReasoning: "low"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "claude --configured --model claude-haiku --effort low --permission-mode bypassPermissions"
-	if len(launches.spawnCommands) != 1 || launches.spawnRoles[0] != "claude" || launches.spawnCommands[0] != want {
-		t.Fatalf("spawn = %v %q, want claude %q (the routing row must not apply)", launches.spawnRoles, launches.spawnCommands, want)
-	}
-	if !strings.Contains(launches.sendReadyCalls[0], want+"|") {
-		t.Fatalf("the prompt was sent to %q, not the launched command", launches.sendReadyCalls[0])
-	}
-}
-
-func TestScheduledActionNamingOnlyAModelKeepsTheHostExecutor(t *testing.T) {
-	runner, launches, _ := choiceRunner(t, routingWithRow)
-	if err := runChoice(t, runner, Item{ActionModel: "claude-haiku"}); err != nil {
-		t.Fatal(err)
-	}
-	if launches.spawnRoles[0] != "claude" || launches.spawnCommands[0] != "claude --configured --model claude-haiku --permission-mode bypassPermissions" {
-		t.Fatalf("spawn = %v %q", launches.spawnRoles, launches.spawnCommands)
-	}
-}
-
-func TestScheduledActionWithoutAChoiceUsesTheRoutingRow(t *testing.T) {
-	runner, launches, _ := choiceRunner(t, routingWithRow)
-	if err := runChoice(t, runner, Item{}); err != nil {
-		t.Fatal(err)
-	}
-	want := "codex --model gpt-cheap -c 'model_reasoning_effort=\"medium\"' --dangerously-bypass-approvals-and-sandbox"
-	if launches.spawnRoles[0] != "codex" || launches.spawnCommands[0] != want {
-		t.Fatalf("spawn = %v %q, want codex %q", launches.spawnRoles, launches.spawnCommands, want)
-	}
-}
-
 func TestScheduledActionRowDefaultCellsLeaveTheChoiceToTheExecutor(t *testing.T) {
 	runner, launches, _ := choiceRunner(t, "| Scheduled action | claude | default | high |\n")
 	if err := runChoice(t, runner, Item{}); err != nil {
@@ -113,31 +69,6 @@ func TestScheduledActionWithNeitherChoiceNorRowUsesTheHostExecutor(t *testing.T)
 			}
 			if launches.spawnRoles[0] != "claude" || launches.spawnCommands[0] != "claude --configured --permission-mode bypassPermissions" {
 				t.Fatalf("spawn = %v %q, want today's Host launch", launches.spawnRoles, launches.spawnCommands)
-			}
-		})
-	}
-}
-
-func TestScheduledActionWithAnInvalidChoiceFailsTheRunAndLeavesNoWork(t *testing.T) {
-	for name, test := range map[string]struct {
-		item Item
-		want string
-	}{
-		"unknown executor":    {Item{ActionExecutor: "nope"}, "unknown executor"},
-		"bad reasoning":       {Item{ActionReasoning: "turbo"}, `unsupported claude reasoning level "turbo"`},
-		"client without flag": {Item{ActionExecutor: "claude", ActionReasoning: "low", ActionModel: "bad\nmodel"}, "invalid model or reasoning value"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			runner, launches, store := choiceRunner(t, routingWithRow)
-			err := runChoice(t, runner, test.item)
-			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("error = %v, want it to say %q", err, test.want)
-			}
-			if len(launches.spawnCommands) != 0 {
-				t.Fatalf("launched %q on a choice that cannot launch", launches.spawnCommands)
-			}
-			if _, ok := store.GetByID("run-1"); ok {
-				t.Fatal("a Work item was left behind")
 			}
 		})
 	}

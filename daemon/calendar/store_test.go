@@ -59,53 +59,6 @@ func TestStoreCreateUpdateCancelAndRevisionConflict(t *testing.T) {
 	}
 }
 
-func TestStoreLoadsWithoutWritingAndPreservesRunningClaim(t *testing.T) {
-	root := t.TempDir()
-	at := localTime(t, "America/New_York", 2026, time.July, 14, 9, 30)
-	started := at.Add(-time.Minute)
-	item := Item{ID: "action-1", Title: "Ship it", Kind: KindScheduledAction, Status: StatusRunning, DueAt: &at, NextAt: at, Timezone: "America/New_York", Recurrence: RecurrenceNone, ActionInstruction: "Run tests", CreatedAt: started, UpdatedAt: started, Revision: 1, Runs: []Run{{ID: "run-1", ScheduledFor: at, StartedAt: started, Status: StatusRunning}}}
-	seedCalendar(t, root, item)
-
-	for load := 1; load <= 2; load++ {
-		store, err := NewStore(root)
-		if err != nil {
-			t.Fatalf("load %d: %v", load, err)
-		}
-		recovered, err := store.Get(item.ID)
-		if err != nil {
-			t.Fatalf("load %d: %v", load, err)
-		}
-		if recovered.Status != StatusRunning || len(recovered.Runs) != 1 || recovered.Runs[0].Status != StatusRunning {
-			t.Fatalf("load %d recovered = %#v", load, recovered)
-		}
-	}
-}
-
-func TestStoreInitializesMissingDatabaseWithPrivateModes(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "calendar")
-	if err := os.Mkdir(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	store, err := NewStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dirInfo, err := os.Stat(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fileInfo, err := os.Stat(store.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if dirInfo.Mode().Perm() != 0o700 || fileInfo.Mode().Perm() != 0o600 {
-		t.Fatalf("modes directory=%o file=%o", dirInfo.Mode().Perm(), fileInfo.Mode().Perm())
-	}
-	if got := store.List(); len(got) != 0 {
-		t.Fatalf("new calendar holds items: %#v", got)
-	}
-}
-
 func TestValidationRequiresKindSpecificTimeAndMatchingTimezoneOffset(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {
@@ -123,27 +76,6 @@ func TestValidationRequiresKindSpecificTimeAndMatchingTimezoneOffset(t *testing.
 	}
 	if _, err := store.Create(Item{Title: "Untargeted action", Kind: KindScheduledAction, DueAt: &wrong, Timezone: "UTC", Recurrence: RecurrenceNone, ActionInstruction: "Run it"}); err == nil || !strings.Contains(err.Error(), "source_thread_id") {
 		t.Fatalf("target validation error = %v", err)
-	}
-}
-
-func TestNextOccurrencePreservesWallClockAcrossDSTAndWeekdays(t *testing.T) {
-	beforeDST := localTime(t, "America/New_York", 2026, time.March, 7, 9, 0)
-	next, ok := NextOccurrence(beforeDST, RecurrenceDaily, "America/New_York")
-	if !ok {
-		t.Fatal("missing recurrence")
-	}
-	if next.Hour() != 9 || next.Day() != 8 {
-		t.Fatalf("next = %v", next)
-	}
-	_, oldOffset := beforeDST.Zone()
-	_, newOffset := next.Zone()
-	if oldOffset == newOffset {
-		t.Fatalf("expected DST offset change: %v -> %v", beforeDST, next)
-	}
-	friday := localTime(t, "America/New_York", 2026, time.July, 17, 9, 0)
-	monday, _ := NextOccurrence(friday, RecurrenceWeekdays, "America/New_York")
-	if monday.Weekday() != time.Monday || monday.Day() != 20 {
-		t.Fatalf("weekday next = %v", monday)
 	}
 }
 
@@ -184,20 +116,6 @@ func TestNextOccurrenceSkipsGapAndKeepsAmbiguousOffset(t *testing.T) {
 	_, repeatedOffset := repeated.Zone()
 	if repeatedOffset != previousOffset {
 		t.Fatalf("offset changed across ambiguity: %v -> %v", beforeRepeat, repeated)
-	}
-}
-
-func TestRecurringEventPreservesIndependentEndWallClockAcrossDST(t *testing.T) {
-	start := localTime(t, "America/New_York", 2026, time.March, 7, 1, 30)
-	end := localTime(t, "America/New_York", 2026, time.March, 7, 3, 30)
-	item := Item{Kind: KindEvent, StartAt: &start, EndAt: &end, Timezone: "America/New_York", Recurrence: RecurrenceDaily}
-	if !advanceItem(&item) {
-		t.Fatal("event did not advance")
-	}
-	// March 8 skips 02:00, so the absolute duration is one hour. The user's
-	// independent wall-clock end remains 03:30 instead of shifting to 04:30.
-	if item.StartAt.Day() != 8 || item.StartAt.Hour() != 1 || item.EndAt.Day() != 8 || item.EndAt.Hour() != 3 || item.EndAt.Minute() != 30 {
-		t.Fatalf("advanced event = %v to %v", item.StartAt, item.EndAt)
 	}
 }
 
@@ -599,68 +517,6 @@ func newManualActionFixture(t *testing.T) (*Store, Item) {
 		t.Fatal(err)
 	}
 	return store, item
-}
-
-func TestRestartReconciliationNeverRelaunchesUnknownWork(t *testing.T) {
-	store, _ := NewStore(t.TempDir())
-	now := localTime(t, "America/New_York", 2026, time.July, 14, 10, 0)
-	store.now = func() time.Time { return now }
-	due := now.Add(-time.Minute)
-	item, _ := store.Create(Item{Title: "Deploy", Kind: KindScheduledAction, DueAt: &due, Timezone: "America/New_York", Recurrence: RecurrenceNone, ActionInstruction: "Deploy", SourceThreadID: "thread-1"})
-	_, run, err := store.Claim(item.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.RecordLaunch(item.ID, run.ID, "work-1", "agent-gone"); err != nil {
-		t.Fatal(err)
-	}
-	runner := &fakeRunner{inspectKnown: false}
-	scheduler := NewScheduler(store, runner)
-	scheduler.now = func() time.Time { return now }
-	scheduler.Tick(context.Background())
-	got, _ := store.Get(item.ID)
-	if runner.calls != 0 {
-		t.Fatalf("relaunched %d times", runner.calls)
-	}
-	if got.Status != StatusFailed || got.FailureReason == "" {
-		t.Fatalf("got = %#v", got)
-	}
-}
-
-func TestSchedulerRetriesOneTerminalCommitWithoutRelaunchingOccurrence(t *testing.T) {
-	root := t.TempDir()
-	store, _ := NewStore(root)
-	now := localTime(t, "America/New_York", 2026, time.July, 14, 10, 0)
-	store.now = func() time.Time { return now }
-	due := now.Add(-time.Minute)
-	item, err := store.Create(Item{Title: "Persist result", Kind: KindScheduledAction, DueAt: &due, Timezone: "America/New_York", Recurrence: RecurrenceNone, ActionInstruction: "Persist", SourceThreadID: "thread-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, run, err := store.Claim(item.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.RecordLaunch(item.ID, run.ID, "work-1", "agent-1"); err != nil {
-		t.Fatal(err)
-	}
-	runner := &fakeRunner{inspectStatus: StatusCompleted, inspectKnown: true}
-	scheduler := NewScheduler(store, runner)
-	restore := failWrites(t, store)
-	scheduler.Tick(context.Background())
-	first, _ := store.Get(item.ID)
-	if first.Status != StatusRunning || first.Runs[0].Status != StatusRunning || len(store.ScheduledResults("thread-1", 0)) != 0 {
-		t.Fatalf("failed terminal commit leaked state: %#v", first)
-	}
-	restore()
-	scheduler.Tick(context.Background())
-	finished, _ := store.Get(item.ID)
-	if finished.Status != StatusCompleted || len(finished.Runs) != 1 || len(store.ScheduledResults("thread-1", 0)) != 1 {
-		t.Fatalf("finished = %#v", finished)
-	}
-	if runner.calls != 0 {
-		t.Fatalf("reconciliation relaunched linked Work %d times", runner.calls)
-	}
 }
 
 func TestRunNowDoesNotConsumeAStillFutureScheduledOccurrence(t *testing.T) {

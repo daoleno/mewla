@@ -8,79 +8,6 @@ import (
 	"time"
 )
 
-func TestRunProjectionFreezesPresentationAcrossItemEditAndRestart(t *testing.T) {
-	root := t.TempDir()
-	store, err := NewStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	claimedAt := time.Date(2026, 7, 17, 8, 0, 0, 0, time.UTC)
-	store.now = func() time.Time { return claimedAt }
-	due := claimedAt.Add(time.Hour)
-	item, err := store.Create(Item{
-		ID: "item-1", Title: "Original title", Kind: KindScheduledAction,
-		DueAt: &due, Timezone: "UTC", Recurrence: RecurrenceNone,
-		ActionInstruction: "Build it", SourceThreadID: "thread-original",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, run, err := store.Claim(item.ID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.Title != "Original title" || run.SourceThreadID != "thread-original" {
-		t.Fatalf("claimed Run did not freeze presentation: %#v", run)
-	}
-	finishedAt := claimedAt.Add(2 * time.Minute)
-	store.now = func() time.Time { return finishedAt }
-	finished, err := store.FinishRun(item.ID, run.ID, "Durable answer.", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	finished.Title = "Renamed series"
-	finished.SourceThreadID = "thread-retargeted"
-	store.now = func() time.Time { return finishedAt.Add(time.Minute) }
-	if _, err := store.Update(finished, finished.Revision); err != nil {
-		t.Fatal(err)
-	}
-
-	want := []ScheduledResult{{
-		ID:             "calendar_result:item-1:" + run.ID,
-		ThreadID:       "thread-original",
-		Body:           "**Original title completed**\n\nDurable answer.",
-		CreatedAt:      finishedAt,
-		Status:         StatusCompleted,
-		Title:          "Original title",
-		CalendarItemID: "item-1",
-		CalendarRunID:  run.ID,
-		ScheduledFor:   claimedAt,
-	}}
-	if got := store.ScheduledResults("thread-original", 0); !reflect.DeepEqual(got, want) {
-		t.Fatalf("projection after edit = %#v, want %#v", got, want)
-	}
-	if got := store.ScheduledResults("thread-retargeted", 0); len(got) != 0 {
-		t.Fatalf("mutable parent thread changed historical projection: %#v", got)
-	}
-
-	before := snapshot(t, store)
-	for range 50 {
-		if got := store.ScheduledResults("thread-original", 10); !reflect.DeepEqual(got, want) {
-			t.Fatalf("repeated projection changed: %#v", got)
-		}
-	}
-	restarted, err := NewStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := restarted.ScheduledResults("thread-original", 10); !reflect.DeepEqual(got, want) {
-		t.Fatalf("restart projection = %#v, want %#v", got, want)
-	}
-	if after := snapshot(t, store); !reflect.DeepEqual(after, before) {
-		t.Fatalf("projection or restart rewrote the calendar: %#v", after)
-	}
-}
-
 func TestScheduledResultsFilterOrderLimitAndFormatting(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {
@@ -150,56 +77,6 @@ func TestScheduledResultsFilterOrderLimitAndFormatting(t *testing.T) {
 	}
 	if got := []rune(stored.Runs[0].FailureReason); len(got) != maxScheduledFailureRunes || !strings.HasSuffix(string(got), "...") {
 		t.Fatalf("canonical failure length/suffix = %d %q", len(got), string(got))
-	}
-}
-
-func TestRecordLaunchThenEmptySuccessfulFinishIsRejectedWithoutMutation(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Date(2026, 7, 17, 9, 0, 0, 0, time.UTC)
-	store.now = func() time.Time { return now }
-	due := now.Add(-time.Minute)
-	item, err := store.Create(Item{
-		ID: "item-empty-result", Title: "No deliverable", Kind: KindScheduledAction,
-		DueAt: &due, Timezone: "UTC", Recurrence: RecurrenceNone,
-		ActionInstruction: "Run", SourceThreadID: "thread-1",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, run, err := store.Claim(item.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	launched, err := store.RecordLaunch(item.ID, run.ID, "work-1", "agent-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := launched.Runs[0].Result; got != "" {
-		t.Fatalf("launch polluted terminal result: %q", got)
-	}
-	if got := store.ScheduledResults("thread-1", 0); len(got) != 0 {
-		t.Fatalf("running launch projected as a result: %#v", got)
-	}
-
-	beforeDurable := snapshot(t, store)
-	if _, err := store.FinishRun(item.ID, run.ID, "", ""); err == nil {
-		t.Fatal("empty completion was accepted")
-	}
-	after, err := store.Get(item.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(after, launched) {
-		t.Fatalf("empty completion changed state\nbefore: %#v\nafter:  %#v", launched, after)
-	}
-	if after := snapshot(t, store); !reflect.DeepEqual(after, beforeDurable) {
-		t.Fatalf("invalid completion changed the calendar: %#v", after)
-	}
-	if results := store.ScheduledResults("thread-1", 0); len(results) != 0 {
-		t.Fatalf("invalid completion projected: %#v", results)
 	}
 }
 

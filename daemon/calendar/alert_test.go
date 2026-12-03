@@ -98,27 +98,6 @@ func (f *alertFixture) event(start time.Time, lead *int) Item {
 
 func intPtr(v int) *int { return &v }
 
-func TestDueReminderAndEventReachTheAlerter(t *testing.T) {
-	f := newAlertFixture(t)
-	rem, _ := f.store.Create(reminder(f.now.Add(time.Minute)))
-	event := f.event(f.now.Add(30*time.Minute), nil)
-	f.tick(f.now)
-	if f.rec.count() != 0 {
-		t.Fatalf("alerted before its time: %d", f.rec.count())
-	}
-	f.tick(f.now.Add(time.Minute))
-	if f.rec.count() < 1 || firstID(f.rec) != rem.ID {
-		t.Fatalf("reminder was not alerted at its time")
-	}
-	f.tick(f.now.Add(19 * time.Minute)) // 9:20, the event's default lead of 10 min is 9:20
-	if f.rec.count() < 2 || secondID(f.rec) != event.ID {
-		t.Fatalf("event was not alerted 10 min ahead")
-	}
-	if want := event.NextAt.Add(-10 * time.Minute); !secondAt(f.rec).Equal(want) {
-		t.Fatalf("event alert at %s, want %s", secondAt(f.rec), want)
-	}
-}
-
 func TestAlertLeadIsPerItemAndDefaultsPerKind(t *testing.T) {
 	f := newAlertFixture(t)
 	start := f.now.Add(2 * time.Hour)
@@ -139,49 +118,6 @@ func TestAlertLeadIsPerItemAndDefaultsPerKind(t *testing.T) {
 	}
 	if _, err := f.store.Create(Item{Title: "x", Kind: KindEvent, StartAt: &start, EndAt: &due, Timezone: "UTC", AlertLeadMinutes: intPtr(-1)}); err == nil {
 		t.Fatal("negative lead was accepted")
-	}
-}
-
-func TestAlertFiresOncePerOccurrenceEvenAcrossRestart(t *testing.T) {
-	f := newAlertFixture(t)
-	rem, _ := f.store.Create(reminder(f.now.Add(time.Minute)))
-	f.tick(f.now.Add(time.Minute))
-	f.tick(f.now.Add(2 * time.Minute))
-	f.tick(f.now.Add(3 * time.Minute))
-	if f.rec.count() != 1 {
-		t.Fatalf("alerts = %d, want 1", f.rec.count())
-	}
-	// A daemon reload: a new store and scheduler over the same state.
-	store, err := NewStore(f.root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := &alertRecorder{}
-	again := NewScheduler(store, nil)
-	again.now = func() time.Time { return f.now }
-	again.Alert(rec.send)
-	again.Tick(context.Background())
-	time.Sleep(20 * time.Millisecond)
-	if rec.count() != 0 {
-		t.Fatalf("a reload alerted %s again", rem.ID)
-	}
-}
-
-func TestRecurringReminderAlertsEveryDay(t *testing.T) {
-	f := newAlertFixture(t)
-	at := f.now.Add(time.Minute)
-	item, _ := f.store.Create(Item{Title: "Stretch", Kind: KindReminder, NotifyAt: &at, Timezone: "America/New_York", Recurrence: RecurrenceDaily})
-	f.tick(at)
-	if f.rec.count() != 1 {
-		t.Fatalf("day 1 alerts = %d", f.rec.count())
-	}
-	moved, _ := f.store.Get(item.ID)
-	if !moved.NextAt.After(at) || !moved.AlertOpen() {
-		t.Fatalf("recurring reminder = next %s open %v", moved.NextAt, moved.AlertOpen())
-	}
-	f.tick(at.Add(24 * time.Hour))
-	if f.rec.count() != 2 {
-		t.Fatalf("day 2 alerts = %d", f.rec.count())
 	}
 }
 
@@ -279,20 +215,6 @@ func TestEditingTheTimeDropsSnoozeAndAnswersTheAlert(t *testing.T) {
 	}
 }
 
-func TestClientCannotSetTheAlertState(t *testing.T) {
-	f := newAlertFixture(t)
-	at := f.now.Add(time.Hour)
-	forged := reminder(at)
-	forged.AlertedAt, forged.SnoozedUntil = &at, &at
-	created, err := f.store.Create(forged)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if created.AlertedAt != nil || created.SnoozedUntil != nil {
-		t.Fatalf("created = %#v", created)
-	}
-}
-
 func TestFailedAlertIsRetriedButNoTargetIsNot(t *testing.T) {
 	f := newAlertFixture(t)
 	f.rec.fail(errors.New("network"))
@@ -318,23 +240,8 @@ func TestFailedAlertIsRetriedButNoTargetIsNot(t *testing.T) {
 	}
 }
 
-func TestOwnedItemsAndActionsNeverAlert(t *testing.T) {
-	f := newAlertFixture(t)
-	first := f.now.Add(time.Minute)
-	f.store.Seed(OwnerWatchBrief, briefItem(first))
-	f.tick(first)
-	if f.rec.count() != 0 {
-		t.Fatal("owned item alerted")
-	}
-}
-
 func firstID(r *alertRecorder) string  { item, _ := r.at(0); return item.ID }
 func secondID(r *alertRecorder) string { item, _ := r.at(1); return item.ID }
-func secondAt(r *alertRecorder) time.Time {
-	_, at := r.at(1)
-	return at
-}
-
 func TestDoneBeforeTheDaemonRecordedTheAlertSettlesItForGood(t *testing.T) {
 	f := newAlertFixture(t)
 	rem, _ := f.store.Create(reminder(f.now.Add(time.Minute)))

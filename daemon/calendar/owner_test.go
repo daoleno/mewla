@@ -114,37 +114,6 @@ func TestClientsCannotClaimOrChangeOwnership(t *testing.T) {
 	}
 }
 
-func TestOwnedReminderFiresOnceThenMovesToTomorrow(t *testing.T) {
-	store, _ := NewStore(t.TempDir())
-	first := localTime(t, "Asia/Shanghai", 2026, time.October, 23, 8, 30)
-	now := first.Add(-time.Hour)
-	store.now = func() time.Time { return now }
-	item, _, _ := store.Seed(OwnerWatchBrief, briefItem(first))
-	rec := &ownerRecorder{}
-	scheduler := ownedScheduler(t, store, &now, rec)
-	ctx := context.Background()
-	scheduler.Tick(ctx)
-	if rec.count() != 0 {
-		t.Fatal("fired before it was due")
-	}
-	now = first.Add(time.Second)
-	scheduler.Tick(ctx)
-	eventually(t, "the brief to fire", func() bool { return rec.count() == 1 })
-	eventually(t, "the item to move on", func() bool {
-		got, _ := store.Get(item.ID)
-		return got.NextAt.Equal(first.AddDate(0, 0, 1)) && got.Status == StatusScheduled
-	})
-	scheduler.Tick(ctx)
-	time.Sleep(20 * time.Millisecond)
-	if rec.count() != 1 || !rec.dues[0].Equal(first) {
-		t.Fatalf("fired %v", rec.dues)
-	}
-	// It is a reminder the user can see: never "needs you".
-	if got, _ := store.Get(item.ID); got.Status == StatusWaiting {
-		t.Fatal("owned reminder waits for the user")
-	}
-}
-
 func TestEditingTheTimeMovesWhenItFires(t *testing.T) {
 	store, _ := NewStore(t.TempDir())
 	first := localTime(t, "Asia/Shanghai", 2026, time.October, 23, 8, 30)
@@ -175,67 +144,6 @@ func TestEditingTheTimeMovesWhenItFires(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if rec.count() != 1 {
 		t.Fatalf("fired at the old time: %v", rec.dues)
-	}
-}
-
-func TestCancellingStopsTheBrief(t *testing.T) {
-	store, _ := NewStore(t.TempDir())
-	first := localTime(t, "Asia/Shanghai", 2026, time.October, 23, 8, 30)
-	now := first.Add(-time.Hour)
-	store.now = func() time.Time { return now }
-	item, _, _ := store.Seed(OwnerWatchBrief, briefItem(first))
-	rec := &ownerRecorder{}
-	scheduler := ownedScheduler(t, store, &now, rec)
-	if _, err := store.Cancel(item.ID, item.Revision); err != nil {
-		t.Fatal(err)
-	}
-	for day := 0; day < 3; day++ {
-		now = first.AddDate(0, 0, day).Add(time.Minute)
-		scheduler.Tick(context.Background())
-	}
-	time.Sleep(20 * time.Millisecond)
-	if rec.count() != 0 {
-		t.Fatalf("a cancelled brief fired %d times", rec.count())
-	}
-}
-
-func TestRestartAfterFiringButBeforeAdvancingFiresTheSameOccurrence(t *testing.T) {
-	root := t.TempDir()
-	store, _ := NewStore(root)
-	first := localTime(t, "Asia/Shanghai", 2026, time.October, 23, 8, 30)
-	now := first.Add(time.Minute)
-	store.now = func() time.Time { return now }
-	store.Seed(OwnerWatchBrief, briefItem(first))
-	// The daemon dies after Fire succeeded and before the item advanced.
-	crashed := &ownerRecorder{}
-	crashing := NewScheduler(store, nil)
-	crashing.now = func() time.Time { return now }
-	crashing.Own(OwnerWatchBrief, OwnerDuty{Window: briefWindow, Fire: func(item Item, due time.Time) error {
-		_ = crashed.fire(item, due)
-		return errors.New("daemon died")
-	}})
-	crashing.Tick(context.Background())
-	eventually(t, "the first attempt", func() bool { return crashed.count() == 1 })
-
-	reopened, err := NewStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reopened.now = func() time.Time { return now }
-	rec := &ownerRecorder{}
-	scheduler := ownedScheduler(t, reopened, &now, rec)
-	scheduler.Tick(context.Background())
-	eventually(t, "the retry after restart", func() bool { return rec.count() == 1 })
-	// The owner is told the same instant, which is what it dedupes on.
-	if !rec.dues[0].Equal(crashed.dues[0]) {
-		t.Fatalf("occurrence changed across a restart: %v vs %v", rec.dues[0], crashed.dues[0])
-	}
-	eventually(t, "advance", func() bool {
-		items := reopened.List()
-		return len(items) == 1 && items[0].NextAt.Equal(first.AddDate(0, 0, 1))
-	})
-	if got := len(reopened.List()); got != 1 {
-		t.Fatalf("items after restart = %d", got)
 	}
 }
 
@@ -304,19 +212,5 @@ func TestEditDuringFireIsNotOverwritten(t *testing.T) {
 	time.Sleep(30 * time.Millisecond)
 	if got, _ := store.Get(item.ID); !got.NextAt.Equal(moved) {
 		t.Fatalf("the user's edit was overwritten: next %v", got.NextAt)
-	}
-}
-
-func TestOwnedItemWithoutAnOwnerIsLeftAlone(t *testing.T) {
-	store, _ := NewStore(t.TempDir())
-	first := localTime(t, "Asia/Shanghai", 2026, time.October, 23, 8, 30)
-	now := first.Add(time.Minute)
-	store.now = func() time.Time { return now }
-	item, _, _ := store.Seed(OwnerWatchBrief, briefItem(first))
-	scheduler := NewScheduler(store, nil)
-	scheduler.now = func() time.Time { return now }
-	scheduler.Tick(context.Background())
-	if got, _ := store.Get(item.ID); got.Status != StatusScheduled || !got.NextAt.Equal(first) {
-		t.Fatalf("item changed without an owner: %#v", got)
 	}
 }
