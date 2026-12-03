@@ -251,24 +251,29 @@ func workSnoozeUntil(request WorkUserActionRequest, now time.Time) (time.Time, e
 	return request.SnoozeUntil.UTC(), nil
 }
 
-// latestWorkUserAction is the user's newest decision that no newer result
-// has superseded.
-func latestWorkUserAction(database presentationDatabase, workID string) *WorkUserAction {
-	var latest *WorkEvent
+// latestWorkUserActions is, per Work, the user's newest decision that no
+// newer result has superseded. One pass over the event log serves every Work:
+// a Brain with thousands of Works and tens of thousands of events otherwise
+// rescans the whole log once per Work on every snapshot.
+func latestWorkUserActions(database presentationDatabase) map[string]*WorkEvent {
+	latest := map[string]*WorkEvent{}
 	for index := range database.BrainWorkEvents {
 		event := &database.BrainWorkEvents[index]
-		if event.WorkID != workID {
-			continue
-		}
 		if isResultEvent(event.Kind) {
-			latest = nil
+			if _, ok := latest[event.WorkID]; ok {
+				latest[event.WorkID] = nil
+			}
 			continue
 		}
 		if strings.HasPrefix(event.Kind, "user.") ||
 			(event.Kind == "brain.work_closed" && event.SourceName == WorkUserActor) {
-			latest = event
+			latest[event.WorkID] = event
 		}
 	}
+	return latest
+}
+
+func workUserActionFromEvent(latest *WorkEvent) *WorkUserAction {
 	if latest == nil {
 		return nil
 	}
@@ -279,7 +284,7 @@ func latestWorkUserAction(database presentationDatabase, workID string) *WorkUse
 		var details struct {
 			Admission string `json:"admission"`
 		}
-		if json.Unmarshal([]byte(latest.DetailsJSON), &details) == nil {
+		if latest.DetailsJSON != "" && json.Unmarshal([]byte(latest.DetailsJSON), &details) == nil {
 			action.Admission = details.Admission
 		}
 	case "user.snoozed":

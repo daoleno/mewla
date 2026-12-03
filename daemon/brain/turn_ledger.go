@@ -596,6 +596,7 @@ func (s *Store) rebuildFSMProjections() error {
 		return err
 	}
 	now := s.nowUTC()
+	database.indexForSync()
 	for _, st := range states {
 		if err := s.fsmSyncWorkLocked(&database, string(st.ID), now); err != nil {
 			return fmt.Errorf("project Work %s: %w", st.ID, err)
@@ -687,11 +688,8 @@ func projectAcceptedAdmission(database *presentationDatabase, st *lifecycle.Stat
 	if leaseFrom.IsZero() {
 		leaseFrom = now
 	}
-	for index := range database.BrainTurns {
+	if index := database.turnIndexOf(admission.SessionID, resultTurnID); index >= 0 {
 		turn := &database.BrainTurns[index]
-		if turn.SessionID != admission.SessionID || turn.TurnID != resultTurnID {
-			continue
-		}
 		before := *turn
 		turn.ActivityID, turn.Admission = resolution.ActivityID, resolution.Admission
 		turn.QueuedBehindActivityID = admission.BaselineActivityID
@@ -739,6 +737,7 @@ func projectAcceptedAdmission(database *presentationDatabase, st *lifecycle.Stat
 		SignalProtocol:    admission.SignalProtocol, HostHandling: admission.ClaimToken != "",
 		LeaseDeadline: leaseFrom.Add(turnLeaseGrace).UTC(), UpdatedAt: now,
 	})
+	database.noteTurnAppended()
 	return nil
 }
 
@@ -923,6 +922,10 @@ func turnRecordKey(sessionID, turnID string) string {
 }
 
 func currentTurnForSession(database presentationDatabase, sessionID string) (TurnRecord, bool) {
+	if database.currentTurns != nil {
+		turn, ok := database.currentTurns[sessionID]
+		return turn, ok
+	}
 	best := TurnRecord{}
 	bestSet := false
 	for _, turn := range database.BrainTurns {

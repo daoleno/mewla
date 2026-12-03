@@ -3,6 +3,7 @@ package brain
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -437,6 +438,12 @@ type presentationDatabase struct {
 	BrainWork            []Work                `json:"brain_work"`
 	BrainWorkEvents      []WorkEvent           `json:"brain_work_events"`
 	BrainTurns           []TurnRecord          `json:"brain_turns"`
+	// currentTurns, when set, is each Session's current Turn of BrainTurns
+	// (the Store's turn cache of the committed image). Only a reader's own
+	// copy of the committed image sets it; a copy for writing never has it.
+	currentTurns map[string]TurnRecord
+	// syncIndex is rebuildFSMProjections' index of its own image.
+	syncIndex *presentationSyncIndex
 }
 
 // workRecord is the on-disk Work shape during decode. Unknown never-released
@@ -1180,10 +1187,7 @@ func (s *Store) WorkHasDeliveredReview(workID string) (bool, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return false, err
-	}
+	database := s.readPresentationLocked()
 	return workHasDeliveredReview(database, workID), nil
 }
 
@@ -1233,6 +1237,18 @@ func cloneWorks(items []Work) []Work {
 	return out
 }
 
+// cloneWork copies one Work with the pointers and slices it owns.
+func cloneWork(item Work) Work {
+	return cloneWorks([]Work{item})[0]
+}
+
+// cloneBrainInputAdmission copies an admission with the times it points to.
+func cloneBrainInputAdmission(admission BrainInputAdmission) BrainInputAdmission {
+	admission.AcceptedAt = cloneTimePointer(admission.AcceptedAt)
+	admission.SettledAt = cloneTimePointer(admission.SettledAt)
+	return admission
+}
+
 // cloneWorkEvent copies a Work event with the times it points to.
 func cloneWorkEvent(event WorkEvent) WorkEvent {
 	event.HandledAt = cloneTimePointer(event.HandledAt)
@@ -1243,6 +1259,8 @@ func cloneWorkEvent(event WorkEvent) WorkEvent {
 
 func clonePresentationDatabase(database presentationDatabase) presentationDatabase {
 	clone := database
+	clone.currentTurns = nil
+	clone.syncIndex = nil
 	clone.BrainInputAdmissions = append([]BrainInputAdmission(nil), database.BrainInputAdmissions...)
 	for index := range clone.BrainInputAdmissions {
 		clone.BrainInputAdmissions[index].AcceptedAt = cloneTimePointer(database.BrainInputAdmissions[index].AcceptedAt)
@@ -1284,6 +1302,7 @@ func cloneTimePointer(value *time.Time) *time.Time {
 // loadPresentationLocked, as the new presentation image. Only rows that differ
 // from the committed image are written, in one transaction.
 func (s *Store) persistPresentationLocked(database presentationDatabase) error {
+	database.currentTurns, database.syncIndex = nil, nil
 	database.SchemaVersion = presentationSchemaVersion
 	if database.BrainInputAdmissions == nil {
 		database.BrainInputAdmissions = []BrainInputAdmission{}
@@ -1464,13 +1483,10 @@ func (s *Store) Work(id string) (Work, error) {
 	id = strings.TrimSpace(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return Work{}, err
-	}
+	database := s.readPresentationLocked()
 	for _, item := range database.BrainWork {
 		if item.ID == id {
-			return item, nil
+			return cloneWork(item), nil
 		}
 	}
 	return Work{}, ErrWorkNotFound
@@ -1827,13 +1843,10 @@ func (s *Store) WorkByContextRef(contextRef string) (Work, bool, error) {
 	contextRef = strings.TrimSpace(contextRef)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return Work{}, false, err
-	}
+	database := s.readPresentationLocked()
 	for _, item := range database.BrainWork {
 		if item.ContextRef == contextRef {
-			return item, true, nil
+			return cloneWork(item), true, nil
 		}
 	}
 	return Work{}, false, nil
@@ -2134,14 +2147,11 @@ func (s *Store) AbortBrainInputAdmission(requestID, threadID string) error {
 func (s *Store) PendingBrainInputAdmissions() ([]BrainInputAdmission, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return nil, err
-	}
+	database := s.readPresentationLocked()
 	out := make([]BrainInputAdmission, 0)
 	for _, admission := range database.BrainInputAdmissions {
 		if admission.State == BrainInputAdmissionPending {
-			out = append(out, admission)
+			out = append(out, cloneBrainInputAdmission(admission))
 		}
 	}
 	return out, nil
@@ -2255,15 +2265,12 @@ func (s *Store) BrainInputAdmission(requestID, threadID string) (BrainInputAdmis
 	threadID = strings.TrimSpace(threadID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return BrainInputAdmission{}, false, err
-	}
+	database := s.readPresentationLocked()
 	index := brainInputAdmissionIndex(database.BrainInputAdmissions, requestID, threadID)
 	if index < 0 {
 		return BrainInputAdmission{}, false, nil
 	}
-	return database.BrainInputAdmissions[index], true, nil
+	return cloneBrainInputAdmission(database.BrainInputAdmissions[index]), true, nil
 }
 
 // UnprojectedBrainInputAdmissions returns a bounded restart batch. Projection
@@ -2286,14 +2293,46 @@ func (s *Store) unprojectedBrainInputAdmissions(limit int) ([]BrainInputAdmissio
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
+	rev := s.rev.Load()
+	if memo := s.unprojectedMemo; memo.valid && memo.rev == rev && memo.limit == limit {
+		return cloneBrainInputAdmissions(memo.out), memo.more, slices.Clone(memo.conflicts), nil
+	}
+	out, more, conflicts, err := s.unprojectedBrainInputAdmissionsLocked(limit)
 	if err != nil {
 		return nil, false, nil, err
 	}
-	allItems, err := s.readAllTimelineItemsLocked()
-	if err != nil {
+	s.unprojectedMemo = unprojectedAdmissionsMemo{
+		valid: true, rev: rev, limit: limit, out: cloneBrainInputAdmissions(out), more: more, conflicts: slices.Clone(conflicts),
+	}
+	return out, more, conflicts, nil
+}
+
+type unprojectedAdmissionsMemo struct {
+	valid     bool
+	rev       uint64
+	limit     int
+	out       []BrainInputAdmission
+	more      bool
+	conflicts []error
+}
+
+func cloneBrainInputAdmissions(admissions []BrainInputAdmission) []BrainInputAdmission {
+	out := make([]BrainInputAdmission, len(admissions))
+	for index, admission := range admissions {
+		out[index] = cloneBrainInputAdmission(admission)
+	}
+	return out
+}
+
+func (s *Store) unprojectedBrainInputAdmissionsLocked(limit int) ([]BrainInputAdmission, bool, []error, error) {
+	// Only looks: the committed images, uncopied. Nothing below writes to
+	// them (reconcileThreadAdmissionEchoes works on its own copy).
+	database := s.readPresentationLocked()
+	if err := s.loadTimelineCacheLocked(); err != nil {
 		return nil, false, nil, err
 	}
+	allItems := s.timelineCache.items
+	byID := timelineFirstIndexByID(allItems)
 	echoPending := map[string]bool{}
 	reconciledThreads := map[string]bool{}
 	out := make([]BrainInputAdmission, 0, limit)
@@ -2302,7 +2341,7 @@ func (s *Store) unprojectedBrainInputAdmissions(limit int) ([]BrainInputAdmissio
 		if admission.State != BrainInputAdmissionAccepted {
 			continue
 		}
-		canonicalIndex, err := brainInputAdmissionCanonicalIndex(allItems, admission)
+		canonicalIndex, err := brainInputAdmissionCanonicalIndexIn(allItems, byID, admission)
 		if errors.Is(err, errBrainInputAdmissionReplay) {
 			continue
 		}
@@ -2317,9 +2356,16 @@ func (s *Store) unprojectedBrainInputAdmissions(limit int) ([]BrainInputAdmissio
 		if canonicalIndex >= 0 {
 			if !reconciledThreads[admission.ThreadID] {
 				reconciledThreads[admission.ThreadID] = true
-				_, claims, _ := reconcileThreadAdmissionEchoes(allItems, database.BrainInputAdmissions, admission.ThreadID, "", nil)
-				for rowID := range claims {
-					echoPending[rowID] = true
+				view, err := s.timelineThreadViewLocked(admission.ThreadID)
+				if err != nil {
+					return nil, false, nil, err
+				}
+				// Only a row still waiting for its echo can be credited one.
+				if view.openAdmissions > 0 {
+					_, claims, _ := reconcileAdmissionEchoes(view.rows, database.BrainInputAdmissions, admission.ThreadID, "", nil)
+					for rowID := range claims {
+						echoPending[rowID] = true
+					}
 				}
 			}
 			if !echoPending[AdmissionTimelineItemID(admission.RequestID)] {
@@ -2329,7 +2375,7 @@ func (s *Store) unprojectedBrainInputAdmissions(limit int) ([]BrainInputAdmissio
 		if len(out) == limit {
 			return out, true, conflicts, nil
 		}
-		out = append(out, admission)
+		out = append(out, cloneBrainInputAdmission(admission))
 	}
 	return out, false, conflicts, nil
 }
@@ -2644,10 +2690,6 @@ func (s *Store) ClaimNextReviewAction(hostSessionID string) (WorkReviewAction, b
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return WorkReviewAction{}, false, err
-	}
 	// Canonical claim: the engine owns handler leases. Oldest open event
 	// without a handler wins; fairness is a property of Work.
 	handlingID := "handling:" + uuid.NewString()
@@ -2687,6 +2729,12 @@ func (s *Store) ClaimNextReviewAction(hostSessionID string) (WorkReviewAction, b
 	if claimed == nil {
 		return WorkReviewAction{}, false, nil
 	}
+	// Copy the image only once there is a claim to project: the Host lane
+	// asks on every Session event and almost always finds nothing.
+	database, err := s.loadPresentationLocked()
+	if err != nil {
+		return WorkReviewAction{}, false, err
+	}
 	itemIndex := workIndex(database.BrainWork, string(claimed.ID))
 	if itemIndex < 0 {
 		return WorkReviewAction{}, false, ErrWorkNotFound
@@ -2707,10 +2755,7 @@ func (s *Store) ClaimNextReviewAction(hostSessionID string) (WorkReviewAction, b
 func (s *Store) HasLiveDeliveredReview() (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return false, err
-	}
+	database := s.readPresentationLocked()
 	return reviewDeliveredInFlightIndex(database) >= 0, nil
 }
 
@@ -2816,10 +2861,7 @@ func (s *Store) PendingHostInputAdmission(hostSessionID string) (bool, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return false, err
-	}
+	database := s.readPresentationLocked()
 	for _, admission := range database.BrainInputAdmissions {
 		if admission.State == BrainInputAdmissionPending && admission.HostSessionID == hostSessionID {
 			return true, nil
@@ -3149,15 +3191,12 @@ func (s *Store) WorkEvent(eventID string) (WorkEvent, bool, error) {
 	eventID = strings.TrimSpace(eventID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return WorkEvent{}, false, err
-	}
+	database := s.readPresentationLocked()
 	index := workEventIndex(database.BrainWorkEvents, eventID)
 	if index < 0 {
 		return WorkEvent{}, false, nil
 	}
-	return database.BrainWorkEvents[index], true, nil
+	return cloneWorkEvent(database.BrainWorkEvents[index]), true, nil
 }
 
 // WorkResultLifecycles derives the single visible card for each Work from
@@ -3465,9 +3504,9 @@ func (s *Store) ReconcileAbsentWorkAttempt(workID, sessionID string) (Work, bool
 func (s *Store) ActiveWork() ([]ActiveWork, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return nil, err
+	database := s.readPresentationLocked()
+	if turns, err := s.turnRecordsLocked(); err == nil {
+		database.currentTurns = turns.current
 	}
 	unread := map[string]bool{}
 	cards, err := s.readTimelineWorkCardsLocked()
@@ -3499,9 +3538,15 @@ func (s *Store) ActiveWork() ([]ActiveWork, error) {
 			UnreadResult:     hasUnread,
 		})
 	}
+	workAt := make(map[string]int, len(database.BrainWork))
+	for index, item := range database.BrainWork {
+		if _, ok := workAt[item.ID]; !ok {
+			workAt[item.ID] = index
+		}
+	}
 	sort.SliceStable(out, func(left, right int) bool {
-		leftIndex := workIndex(database.BrainWork, out[left].ID)
-		rightIndex := workIndex(database.BrainWork, out[right].ID)
+		leftIndex := workAt[out[left].ID]
+		rightIndex := workAt[out[right].ID]
 		leftWork := database.BrainWork[leftIndex]
 		rightWork := database.BrainWork[rightIndex]
 		if leftWork.UpdatedAt.Equal(rightWork.UpdatedAt) {
@@ -3525,9 +3570,17 @@ func (s *Store) ProjectWorkInventory(workers []WorkerRef) (WorkInventory, error)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return WorkInventory{}, err
+	// Only looks: the committed image, uncopied; everything returned below is
+	// built fresh or copied from it.
+	database := s.readPresentationLocked()
+	if turns, err := s.turnRecordsLocked(); err == nil {
+		database.currentTurns = turns.current
+	}
+	workAt := make(map[string]int, len(database.BrainWork))
+	for index, item := range database.BrainWork {
+		if _, ok := workAt[item.ID]; !ok {
+			workAt[item.ID] = index
+		}
 	}
 	present := presentDelegatedSessions(workers)
 	host, err := s.readHostSessionLocked()
@@ -3577,6 +3630,7 @@ func (s *Store) ProjectWorkInventory(workers []WorkerRef) (WorkInventory, error)
 
 	current := make([]CurrentWork, 0, len(database.BrainWork))
 	currentIDs := map[string]bool{}
+	userActions := latestWorkUserActions(database)
 	for _, item := range database.BrainWork {
 		mode := mustDeriveWorkProgressMode(database, item)
 		attentionState := WorkAttentionState("")
@@ -3590,7 +3644,11 @@ func (s *Store) ProjectWorkInventory(workers []WorkerRef) (WorkInventory, error)
 		// A question for the user, or a result Brain read and left without a
 		// decision, is current however old: past the queue window it would
 		// otherwise sit invisible forever.
-		userAction := latestWorkUserAction(database, item.ID)
+		// A terminal Work's action only matters when it is shown anyway.
+		var userAction *WorkUserAction
+		if !terminal || include {
+			userAction = workUserActionFromEvent(userActions[item.ID])
+		}
 		include = include || !terminal && (item.Question != "" || reviewHandlingEnded(item.Review) ||
 			userAction != nil && userAction.Kind == WorkUserReply)
 		if !terminal {
@@ -3652,8 +3710,8 @@ func (s *Store) ProjectWorkInventory(workers []WorkerRef) (WorkInventory, error)
 		if leftQueued && leftRank != rightRank {
 			return leftRank < rightRank
 		}
-		leftIndex := workIndex(database.BrainWork, current[left].ID)
-		rightIndex := workIndex(database.BrainWork, current[right].ID)
+		leftIndex := workAt[current[left].ID]
+		rightIndex := workAt[current[right].ID]
 		if database.BrainWork[leftIndex].UpdatedAt.Equal(database.BrainWork[rightIndex].UpdatedAt) {
 			return current[left].ID < current[right].ID
 		}
@@ -3859,17 +3917,18 @@ func (s *Store) MarkWorkRead(workID string) error {
 // read projection consumed by ActiveWork/ProjectWorkInventory unread labels.
 // The caller must hold s.mu.
 func (s *Store) readTimelineWorkCardsLocked() ([]TimelineItem, error) {
-	items, err := s.readAllTimelineItemsLocked()
-	if err != nil {
+	if err := s.loadTimelineCacheLocked(); err != nil {
 		return nil, err
 	}
-	out := make([]TimelineItem, 0, len(items))
-	for _, item := range items {
+	// Pick the cards from the cache and copy only them: copying every chat
+	// row first cost tens of MB per snapshot on a long-lived Brain.
+	var out []TimelineItem
+	for _, item := range s.timelineCache.items {
 		if item.Kind == timelineKindWorkCard {
 			out = append(out, item)
 		}
 	}
-	return out, nil
+	return cloneTimelineItems(out), nil
 }
 
 func (s *Store) SubscribeWork() (int, <-chan WorkChange) {

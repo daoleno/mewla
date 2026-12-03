@@ -116,7 +116,7 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 	if st == nil {
 		return nil
 	}
-	index := workIndex(database.BrainWork, workID)
+	index := database.workIndexOf(workID)
 	if index < 0 {
 		database.BrainWork = append(database.BrainWork, Work{
 			ID: workID, Revision: st.Revision, Title: st.Title, Objective: st.Objective,
@@ -125,6 +125,7 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 			NextAction: st.NextAction, CreatedAt: st.CreatedAt, UpdatedAt: st.UpdatedAt,
 		})
 		index = len(database.BrainWork) - 1
+		database.noteWorkAppended()
 	}
 	item := database.BrainWork[index]
 	item.CompletionPolicy, item.DoneCriteriaRef = CompletionPolicy(st.Policy), st.DoneCriteriaRef
@@ -177,13 +178,14 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 		if strings.TrimSpace(st.Review.EventID) == "" {
 			return fmt.Errorf("canonical review %s has no actionable event identity", st.Review.EventID)
 		}
-		canonicalIndex := workEventIndex(database.BrainWorkEvents, st.Review.EventID)
+		canonicalIndex := database.eventIndexOf(st.Review.EventID)
 		if canonicalIndex < 0 {
 			projected := canonicalReviewEvent(*database, workID, st)
 			database.NextEventSequence++
 			projected.Sequence = database.NextEventSequence
 			database.BrainWorkEvents = append(database.BrainWorkEvents, projected)
 			canonicalIndex = len(database.BrainWorkEvents) - 1
+			database.noteEventAppended()
 		}
 		// Projection may predate the terminal report or survive a torn write.
 		// Refresh content without changing event identity, ordering or delivery.
@@ -195,10 +197,8 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 		}
 		// Lifecycle owns actionability. Development-era provider rows remain
 		// audit evidence, but only the canonical review identity can be claimed.
-		for eventIndex := range database.BrainWorkEvents {
-			if database.BrainWorkEvents[eventIndex].WorkID == workID {
-				database.BrainWorkEvents[eventIndex].Actionable = eventIndex == canonicalIndex
-			}
+		for _, eventIndex := range database.eventsOfWork(workID) {
+			database.BrainWorkEvents[eventIndex].Actionable = eventIndex == canonicalIndex
 		}
 		if item.Review == nil || item.Review.EventID != st.Review.EventID {
 			// A new canonical event is a new action identity. A torn projection
@@ -250,10 +250,8 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 		// actionable. This also repairs development-era provider evidence that
 		// was independently marked actionable before EventID became the sole
 		// claim/card/disposition identity.
-		for eventIndex := range database.BrainWorkEvents {
-			if database.BrainWorkEvents[eventIndex].WorkID == workID {
-				database.BrainWorkEvents[eventIndex].Actionable = false
-			}
+		for _, eventIndex := range database.eventsOfWork(workID) {
+			database.BrainWorkEvents[eventIndex].Actionable = false
 		}
 	}
 
@@ -270,7 +268,7 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 		if !ok {
 			continue
 		}
-		resolvedIndex := workEventIndex(database.BrainWorkEvents, resolution.EventID)
+		resolvedIndex := database.eventIndexOf(resolution.EventID)
 		if resolvedIndex < 0 {
 			continue
 		}
@@ -905,4 +903,145 @@ func fsmProjectionChanged(before, after Work) bool {
 		before.Status != after.Status || before.NextAction != after.NextAction || before.WaitFor != after.WaitFor ||
 		before.AttemptSessionID != after.AttemptSessionID || before.AttemptDelegated != after.AttemptDelegated ||
 		!workWakeEqual(before.Wake, after.Wake) || (before.Kept == nil) != (after.Kept == nil)
+}
+
+// presentationSyncIndex finds Works and events by identity while
+// rebuildFSMProjections projects every Work of a long-lived Brain: the
+// projector otherwise scans every event once per Work (twice per restart),
+// which held a daemon start for seconds. It belongs to the one image the
+// rebuild owns; copies and commits drop it, and any change in the number of
+// rows it did not record (an append elsewhere) rebuilds it before use.
+type presentationSyncIndex struct {
+	works, events, turns int
+	workAt               map[string]int
+	eventAt              map[string]int
+	eventsOf             map[string][]int
+	turnAt               map[string]int
+}
+
+func (d *presentationDatabase) indexForSync() {
+	idx := &presentationSyncIndex{
+		works: len(d.BrainWork), events: len(d.BrainWorkEvents), turns: len(d.BrainTurns),
+		workAt:   make(map[string]int, len(d.BrainWork)),
+		eventAt:  make(map[string]int, len(d.BrainWorkEvents)),
+		eventsOf: make(map[string][]int, len(d.BrainWork)),
+		turnAt:   make(map[string]int, len(d.BrainTurns)),
+	}
+	for index := range d.BrainTurns {
+		key := turnRecordKey(d.BrainTurns[index].SessionID, d.BrainTurns[index].TurnID)
+		if _, ok := idx.turnAt[key]; !ok {
+			idx.turnAt[key] = index
+		}
+	}
+	for index := range d.BrainWork {
+		if _, ok := idx.workAt[d.BrainWork[index].ID]; !ok {
+			idx.workAt[d.BrainWork[index].ID] = index
+		}
+	}
+	for index := range d.BrainWorkEvents {
+		event := &d.BrainWorkEvents[index]
+		if _, ok := idx.eventAt[event.ID]; !ok {
+			idx.eventAt[event.ID] = index
+		}
+		idx.eventsOf[event.WorkID] = append(idx.eventsOf[event.WorkID], index)
+	}
+	d.syncIndex = idx
+}
+
+// freshSyncIndex is the index when there is one and it still covers every row.
+func (d *presentationDatabase) freshSyncIndex() *presentationSyncIndex {
+	if d.syncIndex == nil {
+		return nil
+	}
+	if d.syncIndex.works != len(d.BrainWork) || d.syncIndex.events != len(d.BrainWorkEvents) ||
+		d.syncIndex.turns != len(d.BrainTurns) {
+		d.indexForSync()
+	}
+	return d.syncIndex
+}
+
+func (d *presentationDatabase) workIndexOf(workID string) int {
+	if idx := d.freshSyncIndex(); idx != nil {
+		if index, ok := idx.workAt[workID]; ok {
+			return index
+		}
+		return -1
+	}
+	return workIndex(d.BrainWork, workID)
+}
+
+func (d *presentationDatabase) eventIndexOf(eventID string) int {
+	if idx := d.freshSyncIndex(); idx != nil {
+		if index, ok := idx.eventAt[eventID]; ok {
+			return index
+		}
+		return -1
+	}
+	return workEventIndex(d.BrainWorkEvents, eventID)
+}
+
+// eventsOfWork lists the positions of workID's events in order.
+func (d *presentationDatabase) eventsOfWork(workID string) []int {
+	if idx := d.freshSyncIndex(); idx != nil {
+		return idx.eventsOf[workID]
+	}
+	var out []int
+	for index := range d.BrainWorkEvents {
+		if d.BrainWorkEvents[index].WorkID == workID {
+			out = append(out, index)
+		}
+	}
+	return out
+}
+
+// noteWorkAppended records the Work just appended to the indexed image.
+func (d *presentationDatabase) noteWorkAppended() {
+	if idx := d.syncIndex; idx != nil && idx.works == len(d.BrainWork)-1 {
+		index := len(d.BrainWork) - 1
+		if _, ok := idx.workAt[d.BrainWork[index].ID]; !ok {
+			idx.workAt[d.BrainWork[index].ID] = index
+		}
+		idx.works++
+	}
+}
+
+// noteEventAppended records the event just appended to the indexed image.
+func (d *presentationDatabase) noteEventAppended() {
+	if idx := d.syncIndex; idx != nil && idx.events == len(d.BrainWorkEvents)-1 {
+		index := len(d.BrainWorkEvents) - 1
+		event := &d.BrainWorkEvents[index]
+		if _, ok := idx.eventAt[event.ID]; !ok {
+			idx.eventAt[event.ID] = index
+		}
+		idx.eventsOf[event.WorkID] = append(idx.eventsOf[event.WorkID], index)
+		idx.events++
+	}
+}
+
+// turnIndexOf finds one exact Turn of a Session, or -1.
+func (d *presentationDatabase) turnIndexOf(sessionID, turnID string) int {
+	if idx := d.freshSyncIndex(); idx != nil {
+		if index, ok := idx.turnAt[turnRecordKey(sessionID, turnID)]; ok {
+			return index
+		}
+		return -1
+	}
+	for index := range d.BrainTurns {
+		if d.BrainTurns[index].SessionID == sessionID && d.BrainTurns[index].TurnID == turnID {
+			return index
+		}
+	}
+	return -1
+}
+
+// noteTurnAppended records the Turn just appended to the indexed image.
+func (d *presentationDatabase) noteTurnAppended() {
+	if idx := d.syncIndex; idx != nil && idx.turns == len(d.BrainTurns)-1 {
+		index := len(d.BrainTurns) - 1
+		key := turnRecordKey(d.BrainTurns[index].SessionID, d.BrainTurns[index].TurnID)
+		if _, ok := idx.turnAt[key]; !ok {
+			idx.turnAt[key] = index
+		}
+		idx.turns++
+	}
 }

@@ -1070,10 +1070,7 @@ func (s *Service) Context() (BrainContext, error) {
 	if err != nil {
 		return BrainContext{}, err
 	}
-	items, err := s.store.ListWork()
-	if err != nil {
-		return BrainContext{}, err
-	}
+	progressDay := s.store.progressJudgeDay(s.nowUTC())
 	return BrainContext{
 		ThreadID:      snapshot.ChatThreadID,
 		Workspace:     snapshot.Workspace,
@@ -1089,7 +1086,7 @@ func (s *Service) Context() (BrainContext, error) {
 		Executors:     snapshot.Executors,
 		Workers:       snapshot.Workers,
 		Stale:         s.staleList(snapshot.Workers),
-		ProgressJudge: progressJudgeDay(items, s.nowUTC()),
+		ProgressJudge: progressDay,
 		WatchJudge:    s.watchJudge(),
 		GeneratedAt:   s.nowUTC(),
 	}, nil

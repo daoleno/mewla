@@ -55,6 +55,10 @@ type Store struct {
 	// from an image can be told from what is derived from the next one.
 	presentationSeq uint64
 	lifecycleMemo   workResultLifecycleMemo
+	// unprojectedMemo is the last unprojected-admission pass, valid while
+	// rev has not moved: the reconcile tick asks every few seconds and the
+	// answer only changes when the timeline or presentation image does.
+	unprojectedMemo unprojectedAdmissionsMemo
 	rev             atomic.Uint64
 
 	// fsm is the canonical delegated-Work lifecycle engine (docs/work-lifecycle.md).

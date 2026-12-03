@@ -359,6 +359,15 @@ func (s *Service) SetWatchJudgeDay(day func() WatchJudgeDay) {
 	s.watchJudgeDay = day
 }
 
+// progressJudgeDay reads the committed Works in place: Brain context asks on
+// every call, and copying thousands of Works only to count runs cost more
+// than the rest of the context.
+func (s *Store) progressJudgeDay(now time.Time) ProgressJudgeDay {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return progressJudgeDay(s.readPresentationLocked().BrainWork, now)
+}
+
 func progressJudgeDay(items []Work, now time.Time) ProgressJudgeDay {
 	var day ProgressJudgeDay
 	for _, item := range items {

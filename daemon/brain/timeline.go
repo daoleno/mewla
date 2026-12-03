@@ -132,18 +132,46 @@ func timelineItemReplaysBrainInputAdmission(item TimelineItem, admission BrainIn
 func brainInputAdmissionCanonicalIndex(allItems []TimelineItem, admission BrainInputAdmission) (int, error) {
 	canonicalID := AdmissionTimelineItemID(admission.RequestID)
 	for index, existing := range allItems {
-		if strings.TrimSpace(existing.ID) != canonicalID {
-			continue
+		if strings.TrimSpace(existing.ID) == canonicalID {
+			return canonicalAdmissionRow(allItems, index, admission)
 		}
-		if !timelineItemMatchesBrainInputAdmission(existing, admission) {
-			if timelineItemReplaysBrainInputAdmission(existing, admission) {
-				return -1, errBrainInputAdmissionReplay
-			}
-			return -1, &admissionIdentityConflict{identity: existing.ID}
-		}
-		return index, nil
 	}
 	return -1, nil
+}
+
+// timelineFirstIndexByID maps each timeline identity to its first row, for a
+// pass that looks up many admissions: thousands of admissions against tens of
+// thousands of rows is otherwise a quadratic scan held under the Store lock.
+func timelineFirstIndexByID(allItems []TimelineItem) map[string]int {
+	byID := make(map[string]int, len(allItems))
+	for index, item := range allItems {
+		id := strings.TrimSpace(item.ID)
+		if _, ok := byID[id]; !ok {
+			byID[id] = index
+		}
+	}
+	return byID
+}
+
+// brainInputAdmissionCanonicalIndexIn is brainInputAdmissionCanonicalIndex
+// over a timelineFirstIndexByID map of allItems.
+func brainInputAdmissionCanonicalIndexIn(allItems []TimelineItem, byID map[string]int, admission BrainInputAdmission) (int, error) {
+	index, ok := byID[AdmissionTimelineItemID(admission.RequestID)]
+	if !ok {
+		return -1, nil
+	}
+	return canonicalAdmissionRow(allItems, index, admission)
+}
+
+func canonicalAdmissionRow(allItems []TimelineItem, index int, admission BrainInputAdmission) (int, error) {
+	existing := allItems[index]
+	if !timelineItemMatchesBrainInputAdmission(existing, admission) {
+		if timelineItemReplaysBrainInputAdmission(existing, admission) {
+			return -1, errBrainInputAdmissionReplay
+		}
+		return -1, &admissionIdentityConflict{identity: existing.ID}
+	}
+	return index, nil
 }
 
 // ProjectBrainInputAdmission idempotently materializes the presentation row

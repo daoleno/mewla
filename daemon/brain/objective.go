@@ -200,10 +200,7 @@ func (s *Store) readObjectiveFileLocked() (objectiveFile, bool, error) {
 }
 
 func (s *Store) objectiveProgressLocked(file objectiveFile) (Objective, error) {
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return Objective{}, err
-	}
+	database := s.readPresentationLocked()
 	hasResult := map[string]bool{}
 	lastResult := map[string]time.Time{}
 	for _, event := range database.BrainWorkEvents {
