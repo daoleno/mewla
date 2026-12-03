@@ -3,6 +3,7 @@
 # so after each restart a phone whose app the system had stopped got no notification and a frozen live notification and
 # widgets until the app was opened). The app registers; the test daemon restarts; the app's process is killed as the
 # system kills it; Brain asks a question. The live notification and the widgets' cache must show it, the app never opened.
+# lane-only: restarts the lane daemon, reads the app's private files and needs the push service.
 set -euo pipefail
 lane="${MEWLA_LANE_HOME:-$HOME/.mewla/lane}"
 pkg="${PHONE_PKG:-com.daoleno.mewla.preview.debug}"
