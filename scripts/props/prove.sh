@@ -19,6 +19,10 @@ run() { # dir -> status
     daemon/*)
       local pkg=./$(dirname "${TESTFILE#daemon/}")
       ( cd "$dir/daemon" && { grep -q pgregory.net/rapid go.mod || GOFLAGS=-mod=mod go get pgregory.net/rapid@v1.2.0 >/dev/null 2>&1; } && nice -n 19 timeout 900 go test -count=1 -run "$RUN" "$pkg" ) >"$out" 2>&1 ;;
+    client/ui/*)
+      # NSH app tests (nsh/test, fast-check from the root node_modules); the same ~/.nsh/bin/nsh in both trees.
+      [ -e "$dir/node_modules" ] || ln -s "$C/node_modules" "$dir/node_modules"
+      ( cd "$dir/client/ui" && nice -n 19 timeout 600 "$HOME/.nsh/bin/nsh" test "${TESTFILE#client/ui/}" --filter "$RUN" ) >"$out" 2>&1 ;;
     client/*)
       [ -e "$dir/node_modules" ] || ln -s "$C/node_modules" "$dir/node_modules"
       ( cd "$dir/client" && nice -n 19 timeout 600 bun test "${TESTFILE#client/}" -t "$RUN" ) >"$out" 2>&1 ;;
@@ -28,7 +32,7 @@ run() { # dir -> status
 pre=$(run "$PRE" "$LOG/$SHA.pre.log"); now=$(run "$C" "$LOG/$SHA.now.log")
 # A build failure at the parent is not a fails-before.
 kind=fail
-if [ "$pre" != 0 ] && grep -qE '\[build failed\]|cannot find|undefined:|SyntaxError|Cannot find module|Export named' "$LOG/$SHA.pre.log"; then kind=BUILD; fi
+if [ "$pre" != 0 ] && grep -qE '\[build failed\]|cannot find|undefined:|SyntaxError|Cannot find module|Export named|MISSING_EXPORT|Module not found|building .* failed' "$LOG/$SHA.pre.log"; then kind=BUILD; fi
 verdict="✗"; [ "$pre" != 0 ] && [ "$kind" = fail ] && [ "$now" = 0 ] && verdict="✓"
 printf '%s\t%s\t%s\tpre=%s(%s)\tnow=%s\t%s\n' "$SHA" "$TESTFILE" "$RUN" "$pre" "$kind" "$now" "$verdict" | tee -a "$PROOFS"
 echo "logs: $LOG/$SHA.pre.log $LOG/$SHA.now.log"

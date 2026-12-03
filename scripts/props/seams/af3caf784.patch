@@ -1,0 +1,38 @@
+diff --git a/client/core/timeline/requestCards.ts b/client/core/timeline/requestCards.ts
+index 6d158677e..919565250 100644
+--- a/client/core/timeline/requestCards.ts
++++ b/client/core/timeline/requestCards.ts
+@@ -187,6 +187,11 @@ export function sealedInThread(sealed: SealedRequest, thread: RequestThread): bo
+   return thread.brain ? sealed.brain : sealed.workerId === thread.workerId;
+ }
+ 
++/** Seam (transplanted): the lines a thread's foot shows before af3caf784 (RequestCard.tsx threadSealed's filter). */
++export function footSealed(sealed: readonly SealedRequest[], thread: RequestThread, held?: ReadonlySet<string>, _newest?: number): SealedRequest[] {
++  return sealed.filter((s) => sealedInThread(s, thread) && !held?.has(s.key)).slice(-5);
++}
++
+ /**
+  * An option row's words (SPEC §11 Request card, "A row"): the label is the text up to the first " · ", the rest
+  * (else the option's description) the soft line under it. The agent's own numbering ("2. ") and a trailing "›"
+diff --git a/client/ui/chat/RequestCard.tsx b/client/ui/chat/RequestCard.tsx
+index 636288e48..6e2069be3 100644
+--- a/client/ui/chat/RequestCard.tsx
++++ b/client/ui/chat/RequestCard.tsx
+@@ -14,7 +14,7 @@ import {
+ import type { CodexConversationEvent } from "../../core/conversation/conversation";
+ import type { TerminalActionPromptOption } from "../../core/session/terminalActionPrompt";
+ import {
+-  openCardKey, optionParts, promptParts, requestCardsOf, sealAction, sealedInThread, type RequestCard as Card, type RequestThread, type SealedRequest,
++  openCardKey, optionParts, promptParts, requestCardsOf, sealAction, sealedInThread, footSealed, type RequestCard as Card, type RequestThread, type SealedRequest,
+ } from "../../core/timeline/requestCards";
+ import { AgentIcon } from "../icons/AgentIcon";
+ import { Icon } from "../kit/Icon";
+@@ -76,7 +76,7 @@ export function threadSealed(thread: RequestThread, durable?: () => ReadonlySet<
+   // A line the thread already holds as its own answered row (kept by the computer) is not repeated at the foot.
+   return computed(() => {
+     const held = durable?.();
+-    return sealedRequests().filter((s) => sealedInThread(s, thread) && !held?.has(s.key)).slice(-5);
++    return footSealed(sealedRequests(), thread, held);
+   });
+ }
+ 

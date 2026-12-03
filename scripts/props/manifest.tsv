@@ -22,3 +22,13 @@ b3a72490d	client/core/work/slipSummary.prop.test.ts	prop:
 53ae466e5	client/core/work/workerLines.prop.test.ts	prop:	
 5f70626a3	client/core/providers/testFailed.prop.test.ts	prop:	
 533b032e1	client/core/onboarding.prop.test.ts	prop:	
+85433ef87	client/ui/sessions/sessionIdName.prop.test.ts	prop:	
+0709afd25	client/ui/chat/workCardNextAction.prop.test.ts	prop:	
+b0da188ef	client/ui/chat/rowSameAcrossProjections.prop.test.ts	prop:	
+81cb2e30a	client/ui/kit/elapsedShort.prop.test.ts	prop:	
+08aa4be48	client/ui/more/extensions/mailRecovery.prop.test.ts	prop:	
+058d5ac79	client/ui/chat/brainHostStartedAt.prop.test.ts	prop:	
+4fa4dc6d0	client/ui/shell/railPageOrder.prop.test.ts	prop:	scripts/props/seams/4fa4dc6d0.patch
+af3caf784	client/ui/chat/footSealed.prop.test.ts	prop:	scripts/props/seams/af3caf784.patch
+7f9f74982	client/ui/work/workFileVersion.prop.test.ts	prop:	scripts/props/seams/7f9f74982.patch
+b0082bff7	client/ui/more/settings/computerTeam.prop.test.ts	prop:	scripts/props/seams/b0082bff7.patch

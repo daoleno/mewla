@@ -1,0 +1,36 @@
+diff --git a/client/core/settings/computerTeam.ts b/client/core/settings/computerTeam.ts
+index 9c66a5ba5..7ff3cacc2 100644
+--- a/client/core/settings/computerTeam.ts
++++ b/client/core/settings/computerTeam.ts
+@@ -210,6 +210,9 @@ async function joinAll(servers: readonly StoredServer[], deps: TeamDeps): Promis
+   }
+ }
+ 
++/** Seam (transplanted): the automatic look over the paired computers before b0082bff7, which settings/computers.ts runs on every probe. */
++export const reviewComputers = joinComputers;
++
+ /** Runs `listener` after every introduction round. */
+ export function onComputersJoined(listener: () => void): () => void {
+   listeners.add(listener);
+diff --git a/client/ui/more/settings/computers.ts b/client/ui/more/settings/computers.ts
+index f4f8fbe95..2d2fb3fad 100644
+--- a/client/ui/more/settings/computers.ts
++++ b/client/ui/more/settings/computers.ts
+@@ -3,7 +3,7 @@ import { getServers, removeServer as forgetServer, serverNamedByAddress, updateS
+ import { checkComputer, revokeThisDevice, type ComputerCheck } from "../../../core/settings/computer";
+ import { computerStatusWord } from "../../../core/settings/computerModel";
+ import { invalidateStoredServerTransport } from "../../../core/link/pinnedTransport";
+-import { computersApartFrom, forgetEverywhere, joinComputers, missedComputersMessage, onComputersJoined } from "../../../core/settings/computerTeam";
++import { computersApartFrom, forgetEverywhere, missedComputersMessage, reviewComputers, onComputersJoined } from "../../../core/settings/computerTeam";
+ import { diagnoseConnectionIssue, type ConnectionIssue } from "../../../core/settings/connectionIssue";
+ import { pathMark, pathOfConnection, type PathMark } from "../../../core/settings/connectionPath";
+ import { clearCalendarAlerts } from "../../calendar/state";
+@@ -46,7 +46,7 @@ async function probeAll(): Promise<void> {
+   checks.set(next);
+   if (renamed) await reloadServers();
+   const online = servers().filter((server) => next[server.id]?.state === "online");
+-  void joinComputers(online).catch(() => {});
++  void reviewComputers(online).catch(() => {});
+ }
+ 
+ /** Asks one computer again (its Computer page), keeping what the others answered. */

@@ -1,0 +1,44 @@
+diff --git a/client/ui/work/WorkFilePage.tsx b/client/ui/work/WorkFilePage.tsx
+index be66a9b20..ae9609642 100644
+--- a/client/ui/work/WorkFilePage.tsx
++++ b/client/ui/work/WorkFilePage.tsx
+@@ -6,6 +6,7 @@ import { readableBody, WorkItemConflict, workItemStatus, workItemStatusLabel, ty
+ import { clock } from "../calendar/clock";
+ import { calendarItems } from "../calendar/state";
+ import { workFiles, workFilesModel } from "./state";
++import { arrivedVersion } from "./workFileVersion";
+ 
+ const AUTOSAVE_MS = 600;
+ 
+@@ -33,10 +34,13 @@ export function WorkFilePage(props: { id: string; onClose: () => void; openCalen
+     if (!loaded) {
+       base.set(current);
+       text.set(current.body);
+-    } else if (current.mtime !== loaded.mtime && state() === "saved") {
+-      base.set(current);
+-      text.set(current.body);
+-    } else if (current.mtime !== loaded.mtime) newer.set(true);
++    } else {
++      const arrived = arrivedVersion(false, state(), current.mtime, loaded.mtime);
++      if (arrived === "take") {
++        base.set(current);
++        text.set(current.body);
++      } else if (arrived === "newer") newer.set(true);
++    }
+   });
+ 
+   const save = async () => {
+diff --git a/client/ui/work/workFileVersion.ts b/client/ui/work/workFileVersion.ts
+new file mode 100644
+index 000000000..1f3144aab
+--- /dev/null
++++ b/client/ui/work/workFileVersion.ts
+@@ -0,0 +1,8 @@
++/** Where a Work file page's text stands: as on the computer, edited since, or being saved. */
++export type WorkFileSaveState = "saved" | "unsaved" | "saving";
++
++/** Seam (transplanted): what a version the computer sends does to the page before 7f9f74982 (WorkFilePage's effect). */
++export function arrivedVersion(_saveOut: boolean, state: WorkFileSaveState, currentMtime: string, loadedMtime: string): "keep" | "take" | "newer" {
++  if (currentMtime === loadedMtime) return "keep";
++  return state === "saved" ? "take" : "newer";
++}
