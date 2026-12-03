@@ -321,6 +321,7 @@ func (s *Store) Update(item Item, expectedRevision int64) (Item, error) {
 	item.Runs = append([]Run(nil), current.Runs...)
 	item.Status, item.NextAt = StatusScheduled, item.TriggerAt()
 	item.CancelledAt, item.FailureReason = nil, ""
+	settleSpentOccurrence(&item)
 	// The alert state is the daemon's, whatever the client sent back. Moving
 	// the item drops its snooze and answers the alert it had open: the user is
 	// already looking at it.
@@ -466,6 +467,37 @@ func (s *Store) Snooze(id string, until time.Time) (Item, error) {
 // Done answers the item's open alert. A reminder or deadline is finished
 // (a repeating one moves to its next time); an event only stops alerting, it
 // is not over until it ends.
+// settleSpentOccurrence keeps an edit from scheduling an occurrence a run
+// already claimed. Each occurrence runs at most once, so Claim refuses it, and
+// an item left scheduled there would never run, fail or move on (CAL-SPENT in
+// spec/INVARIANTS.md). A series moves past its spent occurrences; a one-off
+// keeps the outcome of the run it had. Run now still runs either again.
+func settleSpentOccurrence(item *Item) {
+	spent := func() *Run {
+		for idx := len(item.Runs) - 1; idx >= 0; idx-- {
+			if item.Runs[idx].ScheduledFor.Equal(item.NextAt) {
+				return &item.Runs[idx]
+			}
+		}
+		return nil
+	}
+	run := spent()
+	if run == nil {
+		return
+	}
+	if item.Recurrence != RecurrenceNone {
+		for attempts := 0; attempts < 400 && spent() != nil && advanceItem(item); attempts++ {
+		}
+		if spent() == nil {
+			return
+		}
+	}
+	item.Status, item.FailureReason = run.Status, ""
+	if run.Status == StatusFailed {
+		item.FailureReason = run.FailureReason
+	}
+}
+
 func (s *Store) Done(id string) (Item, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -567,6 +599,12 @@ func (s *Store) Claim(id string, manual bool) (Item, Run, error) {
 	scheduledFor := item.NextAt
 	if manual {
 		scheduledFor = s.now().UTC()
+	}
+	// A scheduled claim takes only a due occurrence of a scheduled item: an
+	// edit between the tick that saw it due and this claim may have moved it
+	// to a later time (CAL-NO-EARLY-RUN in spec/INVARIANTS.md).
+	if !manual && (item.Status != StatusScheduled || scheduledFor.After(s.now())) {
+		return Item{}, Run{}, ErrClaimed
 	}
 	for _, previous := range item.Runs {
 		if !manual && previous.ScheduledFor.Equal(scheduledFor) {

@@ -80,7 +80,10 @@ Oct 27"), and Work detail links the item.
 
 Each occurrence runs at most once, even across daemon restarts. A recurring
 action moves on to its next time after a success or a failure; the failed run
-keeps the reason, and the item itself is simply scheduled again. If the daemon
+keeps the reason, and the item itself is simply scheduled again. Editing an
+action without moving it to a time that has not run yet keeps that run: a
+one-off keeps its outcome (**Retry now** runs it again) and a series moves on
+to its next time. If the daemon
 was down when an action was due, it runs on startup only if it is at most 15
 minutes late; older ones are marked failed so stale work does not start
 unexpectedly.
