@@ -85,6 +85,26 @@ jobs:
         working-directory: .
         run: python3 scripts/test-plugin-publisher-flags.py
 
+  # The TLA+ specs (spec/INVARIANTS.md): every config must hold, and every pre-fix switch must
+  # still find the counterexample its fix removed. TLC 1.7.4 is pinned by sha256; the runner's
+  # preinstalled Java runs it. About 2 min on 2 workers.
+  spec:
+    name: Specs (TLA+)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mewla/spec
+          key: tla2tools-${{ runner.os }}-1.7.4
+      - name: Model-check
+        env:
+          TLC_WORKERS: "4"
+        run: spec/check.sh
+
   # The session host's terminal engine (build tag ghosttyvt, libghostty-vt linked) under -race, beside
   # the daemon job rather than after it: it took 1.5 of that job's 5 min (11-16).
   daemon-engine:
