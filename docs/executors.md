@@ -372,12 +372,9 @@ agent using that Provider, and opening it asks the Provider for its list again. 
 is refused by the gateway, so a Session asking for it fails until it is turned
 back on. Turning a model off asks for confirmation first.
 
-When a provider cannot list its models, the Codex list comes from the installed
-Codex itself (its app-server answers `model/list`, so new Codex models appear
-without a Mewla update). If Codex does not answer, Mewla uses Codex's
+When a provider cannot list its models, the Codex list comes from Codex's own
 `models_cache.json`, and last a short list built into the daemon. Each model in
-the list shows which of these it came from (`codex_app_server`, `codex_cache` or
-`bundled`); the daemon logs when Codex's app-server did not answer. Context
+the list shows which of these it came from (`codex_cache` or `bundled`). Context
 windows, names and prices of other models come from the public models.dev
 catalog.
 
