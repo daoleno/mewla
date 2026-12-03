@@ -308,7 +308,9 @@ func (o *Owner) resolveGatewayRequest(protocol, modelID string) (GatewayUpstream
 		entries, _ := o.modelsForConnection(profile, false)
 		available := false
 		for _, entry := range entries {
-			if entry.ID == wantModel && entry.Available {
+			// Codex's own catalog says what Codex offers, not what this
+			// Provider serves: it makes no model reachable here (0.4.28 gate).
+			if entry.ID == wantModel && entry.Available && entry.Source != ModelSourceCodexCatalog {
 				available = true
 				break
 			}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -165,6 +166,31 @@ func (o *Owner) projectConnectionModels(profile Profile, discovered discoveryEnt
 		executorID = executorFromClient(profile.Client)
 	}
 	localIDs, localMetadata, _ := loadInstalledCodexModelCatalog()
+	var catalogIDs []string
+	if executorID == ExecutorCodex && o.codexCatalog != nil {
+		// What the installed Codex itself lists leads; its models_cache.json
+		// (volatile, often stale) adds what the catalog lacks.
+		if catalog, err := o.codexCatalog(); err == nil {
+			catalogIDs = catalog.IDs
+			// A model the catalog knows and hides stays hidden when the cache
+			// lists it.
+			listed := make([]string, 0, len(localIDs))
+			for _, id := range localIDs {
+				if _, known := catalog.Metadata[id]; !known || slices.Contains(catalog.IDs, id) {
+					listed = append(listed, id)
+				}
+			}
+			localIDs = listed
+			merged := make(map[string]modelPresentationMetadata, len(catalog.Metadata)+len(localMetadata))
+			for id, cached := range localMetadata {
+				merged[id] = cached
+			}
+			for id, listed := range catalog.Metadata {
+				merged[id] = mergeModelPresentationMetadata(listed, merged[id])
+			}
+			localMetadata = merged
+		}
+	}
 	ids := append([]string(nil), discovered.IDs...)
 	metadata := cloneModelMetadataMap(discovered.Metadata)
 	fallbackMetadata := localMetadata
@@ -178,6 +204,7 @@ func (o *Owner) projectConnectionModels(profile Profile, discovered discoveryEnt
 		appendModelIDs(&ids, sources, discovered.LastGood, ModelSourceLKG)
 		metadata = cloneModelMetadataMap(discovered.LastGoodMeta)
 		if executorID == ExecutorCodex {
+			appendModelIDs(&ids, sources, catalogIDs, ModelSourceCodexCatalog)
 			appendModelIDs(&ids, sources, localIDs, ModelSourceCodexCache)
 			for _, entry := range CodexModelCatalogEntries() {
 				appendModelIDs(&ids, sources, []string{entry.Slug}, ModelSourceBundled)

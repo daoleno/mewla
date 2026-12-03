@@ -687,6 +687,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		ListenerPath:       listenerPath,
 		DiscoveryPath:      discoveryPath,
 		ModelsDevURL:       modelprofiles.ModelsDevURL,
+		CodexCatalog:       modelprofiles.InstalledCodexCatalog(),
 		ModelsObserved:     sc.ObserveModels,
 		Credentials:        credentialStore,
 		LiveRouteEndpoints: modelprofiles.LiveClaudeRouteEndpoints,

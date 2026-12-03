@@ -372,11 +372,18 @@ agent using that Provider, and opening it asks the Provider for its list again. 
 is refused by the gateway, so a Session asking for it fails until it is turned
 back on. Turning a model off asks for confirmation first.
 
-When a provider cannot list its models, the Codex list comes from Codex's own
-`models_cache.json`, and last a short list built into the daemon. Each model in
-the list shows which of these it came from (`codex_cache` or `bundled`). Context
-windows, names and prices of other models come from the public models.dev
-catalog.
+When a provider cannot list its models, the Codex list comes from the installed
+Codex itself: the catalog inside its binary (`codex debug models --bundled`,
+offline, read again only when Codex is updated), so new Codex models appear
+without a Mewla update. Models Codex hides are not listed. Behind it come
+Codex's own `models_cache.json` (Codex rewrites it only when it talks to
+OpenAI, so it can be weeks old), and last a short list built into the daemon.
+Each model in the list shows which of these it came from (`codex_catalog`,
+`codex_cache` or `bundled`); a model only Codex's catalog lists is shown, but
+the gateway still answers it only when a Provider serves it. A running Codex
+Session's own Model sheet is separate and always live: it asks that Session's
+Codex. Context windows, names and prices of other models come from the
+public models.dev catalog.
 
 The Model Provider and Brain's executor are separate choices; changing one
 never changes the other.

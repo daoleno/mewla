@@ -55,6 +55,10 @@ type OwnerConfig struct {
 	ListenerPath      string
 	DiscoveryPath     string // secret-free TTL/LKG model id cache
 	ModelsDevURL      string // models.dev metadata feed; empty disables refresh
+	// CodexCatalog reads the installed Codex's own model catalog (see
+	// codex_binary_catalog.go). Nil leaves the Codex picker on Codex's
+	// models_cache.json and the pinned catalog.
+	CodexCatalog CodexCatalogReader
 	// ModelsObserved queues downstream metadata work without blocking discovery.
 	ModelsObserved func([]string)
 	Lookup         func(string) (string, bool)
@@ -153,6 +157,7 @@ type Owner struct {
 	discovery            *modelDiscoveryCache
 	routeRefresh         map[string]*routeRefreshCall
 	modelsDev            *modelsDevCatalog
+	codexCatalog         CodexCatalogReader
 	modelsObserved       func([]string)
 	discoveryPath        string
 	discoveryLoadWarning error
@@ -348,6 +353,7 @@ func StartOwner(cfg OwnerConfig) (*Owner, error) {
 	o.usage.prices = o.usagePrices
 	o.modelsDev = newModelsDevCatalog(modelsDevPath, cfg.ModelsDevURL)
 	_ = o.modelsDev.load()
+	o.codexCatalog = cfg.CodexCatalog
 	if err := o.recoverProviderSwitchJournal(); err != nil {
 		_ = o.Close()
 		return nil, err
