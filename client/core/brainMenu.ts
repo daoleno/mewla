@@ -82,10 +82,11 @@ export function canSwitchBrainExecutorFromProblem(problem: { installed_executors
   return (problem.installed_executors?.length ?? 0) > 0;
 }
 
-export type BrainMenuRowId = "terminal" | "workspace" | "executor" | "model" | "new-chat";
+export type BrainMenuRowId = "find" | "terminal" | "workspace" | "executor" | "model" | "new-chat";
 export type BrainMenuRow = { id: BrainMenuRowId; label: string; enabled: boolean };
 
 export const BRAIN_MENU_LABELS: Record<BrainMenuRowId, string> = {
+  find: "Find",
   terminal: "Open terminal",
   workspace: "Browse workspace",
   executor: "Switch executor",
@@ -102,6 +103,7 @@ export function brainRunning(input: { connected: boolean; snapshot: BrainSnapsho
  * Brain's menu (soft-final/SPEC.md §1.6): the rows the computer can do now, in their
  * order. A row that cannot act is not drawn (the owner, 11-13: a grey Model row
  * "seems useless"), the same rule as the Session's "Model & Effort". Each row shows when:
+ * - Find: connected (the computer searches Brain's history, every thread);
  * - Open terminal: Brain's host Session is known (also offline or connecting);
  * - Browse workspace: connected (Starting and Can't start too);
  * - Switch executor: connected, and another agent is installed;
@@ -117,6 +119,7 @@ export function brainMenuRows(input: {
   const { connected, snapshot } = input;
   const running = brainRunning({ connected, snapshot });
   const enabled: Record<BrainMenuRowId, boolean> = {
+    find: connected,
     terminal: Boolean(snapshot?.host_worker?.id),
     workspace: connected,
     executor: connected && canSwitchBrainExecutor(snapshot),

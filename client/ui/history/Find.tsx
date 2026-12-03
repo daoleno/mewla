@@ -1,0 +1,351 @@
+/**
+ * Find in Brain (owner's pick A, worklog mewla-history-search-1203): the header becomes the field, the hits light up
+ * in the thread where they are, ⌃ ⌄ step through them (older, newer) and ☰ lists them all by day. A hit is read in a
+ * view of its own thread laid over the live chat, opened at the hit from the computer's history (every Brain thread,
+ * older than the 240 rows the chat is sent too) and paging as the person scrolls; the live chat under it never moves,
+ * so Cancel is back exactly where the person was. ⌘F / Ctrl F opens it on a keyboard, Enter / ⇧Enter step, Esc closes.
+ */
+import { cleanup, computed, effect, keymap, platform, Scroll, signal, Text, untracked, View } from "nsh";
+import { BackHandler } from "nsh/mobile";
+import { Button, Input } from "nsh/base";
+import {
+  filterHits,
+  filtersOffered,
+  findCounter,
+  hitsByDay,
+  hitTime,
+  LiveHistorySearch,
+  loadNewer,
+  loadOlder,
+  openWindow,
+  reachesLive,
+  rowIdOfHit,
+  searchHistory,
+  stepNewer,
+  stepOlder,
+  whoLabel,
+  type HistoryFilter,
+  type HistoryHit,
+  type HistoryResult,
+  type HistoryWindow,
+} from "../../core/history/history";
+import { createChatTimeline } from "../../core/conversation/timeline";
+import { initialInterfaceChatThreadState } from "../../core/conversation/thread";
+import { normalizeCodexConversation } from "../../core/conversation/conversation";
+import { Icon } from "../kit/Icon";
+import { ChatTimeline, type MessageHandlers } from "../chat/Timeline";
+import { brain, currentTransport } from "../session";
+import { wide } from "../shell/layout";
+
+/** Find is open on Brain's page. */
+export const findOpen = signal(false);
+const query = signal("");
+const result = signal<HistoryResult | null>(null);
+const searching = signal(false);
+const failed = signal("");
+/** The current hit, 0 the newest of the hits shown. */
+const index = signal(0);
+/** ☰: every hit as a list, in place of the thread. */
+const listing = signal(false);
+const filter = signal<HistoryFilter>("all");
+/** The thread around the current hit, laid over the live chat. */
+const view = signal<HistoryWindow | null>(null);
+/** Each new view is a new list (it opens at its hit). */
+const viewKey = signal(0);
+const focusRow = signal<string | null>(null);
+const focusTick = signal(0);
+let jumps = 0;
+let paging = false;
+
+/** The hits shown: all, or the person's / Brain's side. */
+const hits = computed(() => filterHits(result()?.hits ?? [], filter()));
+const total = computed(() => (filter() === "all" ? Math.max(result()?.total ?? 0, hits().length) : hits().length));
+const place = () => ({ hits: hits(), total: total(), index: index() });
+
+const live = new LiveHistorySearch(
+  (text, abort) => {
+    const transport = untracked(currentTransport);
+    if (!transport) return Promise.reject(new Error("Your computer is offline."));
+    searching.set(true);
+    return searchHistory(transport, { query: text }, abort).finally(() => searching.set(false));
+  },
+  (answer, error) => {
+    failed.set(error ? "Couldn't search" : "");
+    result.set(answer);
+    filter.set("all");
+    index.set(0);
+    const first = answer?.hits[0];
+    if (first) show(first);
+    else clearView();
+  },
+);
+
+function clearView(): void {
+  jumps += 1;
+  view.set(null);
+  focusRow.set(null);
+}
+
+/** Shows the hit in its thread: in the view already open when it holds the hit, else in a view opened there. */
+function show(hit: HistoryHit): void {
+  const row = rowIdOfHit(hit);
+  const open = untracked(view);
+  if (open && open.threadId === hit.threadId && open.events.some((event) => event.id === hit.id)) {
+    focusRow.set(row);
+    focusTick.set(untracked(focusTick) + 1);
+    return;
+  }
+  const transport = untracked(currentTransport);
+  if (!transport) return void failed.set("Your computer is offline.");
+  const asked = ++jumps;
+  void openWindow(transport, hit.threadId, hit.id).then(
+    (opened) => {
+      if (asked !== jumps) return;
+      focusRow.set(row);
+      view.set(opened);
+      viewKey.set(untracked(viewKey) + 1);
+    },
+    () => asked === jumps && failed.set("Couldn't open that message"),
+  );
+}
+
+function go(next: number): void {
+  const list = untracked(hits);
+  if (next === untracked(index) || !list[next]) return;
+  index.set(next);
+  show(list[next]);
+}
+
+const older = () => go(stepOlder(untracked(place)).index);
+const newer = () => go(stepNewer(untracked(place)).index);
+
+/** Reads more of the view's thread as its first or last row comes into view. */
+function onEdge(side: "older" | "newer"): void {
+  const open = untracked(view);
+  const transport = untracked(currentTransport);
+  if (!open || !transport || paging || (side === "older" ? !open.older : !open.newer)) return;
+  paging = true;
+  const asked = jumps;
+  void (side === "older" ? loadOlder(transport, open) : loadNewer(transport, open))
+    .then((more) => asked === jumps && untracked(view) === open && view.set(more))
+    .catch(() => {})
+    .finally(() => (paging = false));
+}
+
+export function openFind(): void {
+  if (untracked(findOpen)) return;
+  findOpen.set(true);
+}
+
+/** Cancel: Find goes, and with it the view; the live chat is where it was. */
+export function closeFind(): void {
+  live.stop();
+  jumps += 1;
+  query.set("");
+  result.set(null);
+  failed.set("");
+  index.set(0);
+  listing.set(false);
+  filter.set("all");
+  view.set(null);
+  focusRow.set(null);
+  findOpen.set(false);
+}
+
+function setQuery(text: string): void {
+  query.set(text);
+  live.set(text);
+}
+
+/** The hit's thread is not the one Brain is in now. */
+const earlier = () => {
+  const open = view();
+  return Boolean(open && open.threadId !== brain()?.chat_thread_id);
+};
+
+/** Find shows something over the thread: a hit's view or the list. */
+export const findCovers = () => findOpen() && (listing() || Boolean(view()));
+
+/**
+ * Find's keys while it is open: Enter (the field's submit) older, ⇧Enter newer, Esc (the field's own key: NSH gives a
+ * focused field's Escape to the field) closes, and Android's Back closes it before it leaves the page.
+ */
+export function bindFindKeys(): void {
+  effect(() => {
+    if (!findOpen()) return;
+    keymap.bind({ "shift+enter": newer, escape: closeFind }, { when: "always" });
+  });
+  effect(() => {
+    if (!findOpen()) return;
+    if (platform.os === "web" || platform.os === "macos") return;
+    cleanup(BackHandler.on("press", () => {
+      closeFind();
+      return true;
+    }));
+  });
+}
+
+function Counter() {
+  return <Text testID="find-counter" class="text-sub text-muted-foreground line-clamp-1">{failed() || (searching() && !result() ? "Searching…" : result() ? findCounter(place()) : "")}</Text>;
+}
+
+function StepButton(props: { testID: string; label: string; icon: "chevron-up" | "chevron-down" | "list"; onPress: () => void; disabled?: boolean; on?: boolean }) {
+  return (
+    <Button testID={props.testID} accessibilityLabel={props.label} disabled={props.disabled} onPress={props.onPress}
+      class={`size-10 items-center justify-center rounded-full hover:bg-accent active:bg-accent ${props.on ? "bg-card" : ""} ${props.disabled ? "opacity-40" : ""}`}>
+      <Icon name={props.icon} size={18} tone="ink" />
+    </Button>
+  );
+}
+
+function Steps() {
+  const none = () => hits().length === 0;
+  return (
+    <>
+      <StepButton testID="find-older" label="Older match" icon="chevron-up" onPress={older} disabled={none() || index() >= hits().length - 1} />
+      <StepButton testID="find-newer" label="Newer match" icon="chevron-down" onPress={newer} disabled={none() || index() === 0} />
+      <StepButton testID="find-list" label={listing() ? "Show in chat" : "All matches"} icon="list" on={listing()} onPress={() => listing.set(!untracked(listing))} disabled={none()} />
+    </>
+  );
+}
+
+function Field(props: { class?: string }) {
+  return (
+    <View class={`min-h-[40px] flex-1 flex-row items-center gap-2 rounded-[12px] bg-card px-3 ${props.class ?? ""}`}>
+      <Icon name="search" size={16} tone="soft" />
+      <Input testID="find-field" accessibilityLabel="Find in Brain" class="min-h-[40px] flex-1 py-1.5 text-body" value={query()} placeholder="Find"
+        autoFocus autoCapitalize="none" autoCorrect={false} returnKeyType="search" submitBehavior={wide() ? "submit" : undefined}
+        onChange={({ value }) => setQuery(value)} onSubmit={older} onKeyPress={({ key }) => key === "Escape" && closeFind()} />
+      <If when={query()}><Button testID="find-clear" accessibilityLabel="Clear" onPress={() => setQuery("")} class="size-8 items-center justify-center active:opacity-60">
+          <Icon name="close-circle" size={16} tone="faint" />
+        </Button></If>
+    </View>
+  );
+}
+
+/** The header while Find is open on a phone: the field and Cancel. */
+export function FindHeader(props: { top: () => number }) {
+  return (
+    <View testID="find-header" class="flex-row items-center gap-2 bg-background px-3 pb-2" style={{ paddingTop: props.top() + 6 }}>
+      <Field />
+      <Button testID="find-cancel" accessibilityLabel="Cancel" onPress={closeFind} class="min-h-[44px] justify-center px-1 active:opacity-60">
+        <Text class="text-body">Cancel</Text>
+      </Button>
+    </View>
+  );
+}
+
+/** Where the composer was, on a phone: "4 of 25", ⌃ ⌄ and ☰. */
+export function FindBar() {
+  return (
+    <View testID="find-bar" class="min-h-[52px] flex-row items-center gap-1 border-t border-border bg-background px-3">
+      <View class="flex-1"><Counter /></View>
+      <Steps />
+    </View>
+  );
+}
+
+/** On a wide window: Find floats over the thread's top right, as a browser's does. */
+export function FindFloat() {
+  return (
+    <View testID="find-float" class="absolute right-4 top-2 w-[440px] max-w-[92%] flex-row items-center gap-1 rounded-[16px] bg-popover p-1.5 shadow-float">
+      <Field class="bg-background" />
+      <View class="min-w-[64px] items-end px-1"><Counter /></View>
+      <Steps />
+      <Button testID="find-cancel" accessibilityLabel="Close Find" onPress={closeFind} class="size-10 items-center justify-center rounded-full hover:bg-accent active:bg-accent">
+        <Icon name="close" size={18} tone="ink" />
+      </Button>
+    </View>
+  );
+}
+
+/** A match in a hit's words: the lit row's warm wash, stronger. */
+const MARK = { backgroundColor: "rgba(255, 196, 0, 0.34)" };
+
+/** A hit's words around the match, the match lit. */
+function Snippet(props: { hit: HistoryHit }) {
+  return (
+    <Text class="text-sub line-clamp-2">
+      {props.hit.segments.map((segment) => <Text class={segment.hit ? "font-semibold" : ""} style={segment.hit ? MARK : undefined}>{segment.text}</Text>)}
+    </Text>
+  );
+}
+
+/** ☰: every hit by day, who and when; a tap shows it in the chat. */
+function HitList() {
+  const days = computed(() => hitsByDay(hits()));
+  const chip = (id: HistoryFilter, label: string) => (
+    <Button testID={`find-filter-${id}`} accessibilityLabel={label} selected={filter() === id} onPress={() => {
+      filter.set(id);
+      index.set(0);
+    }} class={`h-8 justify-center rounded-full px-3 ${filter() === id ? "bg-foreground" : "bg-card"}`}>
+      <Text class={`text-sub ${filter() === id ? "text-background" : ""}`}>{label}</Text>
+    </Button>
+  );
+  return (
+    <Scroll testID="find-hits" class="flex-1" contentClass="px-3 pb-4" keyboardShouldPersistTaps="handled">
+      <If when={filtersOffered(result()?.hits ?? [])}><View class="flex-row gap-2 py-2">{chip("all", "All")}{chip("user", "From me")}{chip("brain", "Brain")}</View></If>
+      {days().map((day) => (
+        <View>
+          <Text class="px-1 pb-1.5 pt-3 text-caption font-semibold text-muted-foreground">{day.label}</Text>
+          <View class="overflow-hidden rounded-(--radius-group) bg-card">
+            {day.hits.map(({ hit, index: at }) => (
+              <Button testID="find-hit" accessibilityLabel={`${whoLabel(hit.who)}, ${hitTime(hit)}`} onPress={() => {
+                listing.set(false);
+                if (at === untracked(index)) show(hit);
+                else go(at);
+              }} class="gap-0.5 border-b border-border px-4 py-2.5 active:bg-accent">
+                <View class="flex-row items-center gap-2">
+                  <Text class="flex-1 text-caption font-semibold">{whoLabel(hit.who)}</Text>
+                  <Text class="text-caption text-muted-foreground">{hitTime(hit)}</Text>
+                </View>
+                <Snippet hit={hit} />
+              </Button>
+            ))}
+          </View>
+        </View>
+      ))}
+    </Scroll>
+  );
+}
+
+/** Find's view has no capsule header to tell of its scrolling. */
+const QUIET = { scroll: () => {}, rest: () => {}, dragStart: () => {} };
+
+/** The hit's thread around it, read-only, the hit lit; more is read as either end comes into view. */
+function HitView(props: { capsuleTop: () => number }) {
+  const timeline = createChatTimeline("brain");
+  const base = initialInterfaceChatThreadState("find");
+  const rows = computed(() => {
+    const open = view();
+    return open ? timeline({ ...base, conversation: normalizeCodexConversation({ available: true, events: open.events }) }) : [];
+  });
+  const handlers: MessageHandlers = { focusRow: () => focusRow() };
+  return (
+    <Each of={[viewKey()]} key={(key) => String(key)}>{() => (
+      <View class="flex-1">
+        <ChatTimeline testID="find-view" items={rows} handlers={handlers} empty={() => <View />}
+          capsule={{ top: () => props.capsuleTop() + (earlier() ? 40 : 0), reading: QUIET }}
+          focus={{ row: () => focusRow(), tick: () => focusTick(), onEdge }} />
+        <If when={earlier()}><View class="absolute left-0 right-0 top-2 items-center" style={{ pointerEvents: "none" }}>
+            <View testID="find-earlier" class="rounded-full bg-foreground px-3 py-1.5"><Text class="text-caption font-semibold text-background">Earlier chat</Text></View>
+          </View></If>
+      </View>
+    )}</Each>
+  );
+}
+
+/** What Find lays over the thread: the list, or the hit's view. */
+export function FindCover(props: { capsuleTop?: () => number }) {
+  return (
+    <View testID="find-cover" class="absolute inset-0 bg-background" style={{ paddingTop: wide() ? 56 : 0 }}>
+      <If when={listing()} else={<HitView capsuleTop={props.capsuleTop ?? (() => 0)} />}><HitList /></If>
+    </View>
+  );
+}
+
+/** For tests: whether the view has reached what the live chat holds. */
+export function findReachesLive(liveIds: ReadonlySet<string>): boolean {
+  const open = untracked(view);
+  return !open || reachesLive(open, liveIds);
+}

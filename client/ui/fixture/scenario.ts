@@ -144,6 +144,18 @@ const brainThread = [
   reply(ARRIVING, 1),
 ];
 
+/**
+ * An earlier Brain thread (Find's history: history/Find.tsx), two days back: 40 rows, one of them in Chinese with the
+ * word Find looks for in the scenes, and the deploy talked about in English.
+ */
+const earlierThread = Array.from({ length: 40 }, (_, i) => {
+  const minutesAgo = 2 * 24 * 60 + (40 - i) * 7;
+  if (i === 12) return user("Mac 版要不要另起一套技术栈？", minutesAgo);
+  if (i === 13) return reply("不用。同一套 TSX 直接做成 Mac 应用，不需要另起技术栈；菜单栏和快捷键由宿主提供。", minutesAgo);
+  if (i === 30) return reply("The staging deploy is green; production waits for the rate-limit fix.", minutesAgo);
+  return i % 2 === 0 ? user(`Earlier question ${i / 2 + 1}`, minutesAgo) : reply(`Earlier answer ${(i + 1) / 2}.`, minutesAgo);
+});
+
 /** The Rate-limit Session (the mock's #s-session): Brain's brief, a folded read and test run, a code block, the edited files, the push to approve. */
 const ratelimitThread = [
   brief(byId("ratelimit").brief!, 30),
@@ -230,6 +242,8 @@ export function scenario(): FakeDaemonState & { assets: Record<string, string> }
     brain,
     worker_sessions: SESS.map(workerSession),
     conversations,
+    // Find's history: Brain's current thread and the earlier one.
+    history: { "t-earlier": earlierThread, "t-now": brainThread },
     calendar_items: calendarState.calendar_items,
     ...(calendarState.triggers ? { triggers: calendarState.triggers } : {}),
     // The Work's file (its Work detail's "Work file" row), as the computer lists it.

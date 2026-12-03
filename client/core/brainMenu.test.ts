@@ -17,9 +17,9 @@ describe("Brain's menu (soft-final/SPEC.md §1.6)", () => {
   const enabled = (input: Parameters<typeof brainMenuRows>[0]) => brainMenuRows(input).filter((row) => row.enabled).map((row) => row.id);
   const running = { connected: true, snapshot, threadLoaded: true, modelSwitchable: true };
 
-  test("its rows in their order: Open terminal, Browse workspace, Switch executor, Model, New chat", () => {
-    expect(brainMenuRows(running).map((row) => row.label)).toEqual(["Open terminal", "Browse workspace", "Switch executor", "Model", "New chat"]);
-    expect(enabled(running)).toEqual(["terminal", "workspace", "executor", "model", "new-chat"]);
+  test("its rows in their order: Find, Open terminal, Browse workspace, Switch executor, Model, New chat", () => {
+    expect(brainMenuRows(running).map((row) => row.label)).toEqual(["Find", "Open terminal", "Browse workspace", "Switch executor", "Model", "New chat"]);
+    expect(enabled(running)).toEqual(["find", "terminal", "workspace", "executor", "model", "new-chat"]);
   });
 
   test("a row the computer cannot do now is not drawn", () => {
@@ -30,12 +30,12 @@ describe("Brain's menu (soft-final/SPEC.md §1.6)", () => {
     expect(enabled({ ...running, connected: false })).toEqual(["terminal"]);
     // Can't start: the workspace and the switch, no terminal, model or new chat.
     const cantStart = { ...snapshot, host_worker: null, host_problem: { code: "not_ready", executor: "codex", detail: "Not ready.", installed_executors: ["claude"] } };
-    expect(enabled({ ...running, snapshot: cantStart })).toEqual(["workspace", "executor"]);
+    expect(enabled({ ...running, snapshot: cantStart })).toEqual(["find", "workspace", "executor"]);
     // New chat waits for the thread; Model for a route that can switch.
-    expect(enabled({ ...running, threadLoaded: false, modelSwitchable: false })).toEqual(["terminal", "workspace", "executor"]);
+    expect(enabled({ ...running, threadLoaded: false, modelSwitchable: false })).toEqual(["find", "terminal", "workspace", "executor"]);
     // Only one installed executor: nothing to switch to.
     const alone = { ...snapshot, executor_states: { claude: { installed: true } } };
-    expect(enabled({ ...running, snapshot: alone })).toEqual(["terminal", "workspace", "model", "new-chat"]);
+    expect(enabled({ ...running, snapshot: alone })).toEqual(["find", "terminal", "workspace", "model", "new-chat"]);
   });
 });
 

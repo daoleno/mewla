@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
+import { cleanup, computed, effect, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
 import { CAPSULE, capsuleInset, capsuleRailInset } from "../../core/shell/capsule";
 import { brainThreadReadingScope } from "../../core/timeline/readingPlace";
 import { Capsule, CapsulePage, createCapsule, type CapsuleReading } from "../shell/Capsule";
@@ -62,6 +62,7 @@ import { brainComposing, brainNeedsPerson, lines as updateLines } from "../whats
 import { density, headerSize } from "../kit/density";
 import { FileDrop } from "../chat/FileDrop";
 import { attachIncoming, type IncomingFiles } from "../more/files/incoming";
+import { bindFindKeys, closeFind, FindBar, FindCover, findCovers, FindFloat, FindHeader, findOpen, openFind } from "../history/Find";
 
 // What a card in the thread opens: beside Brain while the split is up (in place of what stood there), else pushed.
 const openSession = (workerId: string, hint?: TerminalRouteSessionHint) => openFromBrain({ name: "session", workerId, hint });
@@ -573,6 +574,18 @@ export function Home(props: { perch?: PerchHome } = {}) {
   });
   // The composer under the thread, while there is one (a past thread has none): where dropped files go.
   const dropInto: DropInto = signal(null);
+  // ⌘F / Ctrl F on Brain's page opens Find; its own keys while it is open. Another computer's Brain is another history.
+  effect(() => {
+    if (!homeShown()) return;
+    keymap.bind("mod+f", openFind);
+  });
+  bindFindKeys();
+  let findServer = untracked(current)?.id;
+  effect(() => {
+    const id = current()?.id;
+    if (id !== findServer) untracked(closeFind);
+    findServer = id;
+  });
   return (
     <NavPage title="Brain" column="reading" frame={macColumn ? false : undefined} headerVisible={false} header={<View />} rail={[
       { id: "stop", transient: true, icon: "stop", label: stoppingFor() === activity()?.id ? "Stopping Brain" : "Stop Brain", onPress: () => void stop(), shown: () => activity()?.status === "running" && connection() === "connected" },
@@ -580,15 +593,21 @@ export function Home(props: { perch?: PerchHome } = {}) {
     ]}>
       <CapsulePage>
         {/* With the side rail up (an open iPhone Duo on its side, beside the pane) nothing is left for the header. */}
-        <If when={!capsuled() && !rail()}><If when={props.perch} else={<HomeHeader />}>{(perch) => perch().header()}</If></If>
+        <If when={findOpen() && !wide()}><FindHeader top={() => (capsuled() || rail() ? safeArea().top : homeHeaderInset())} /></If>
+        <If when={!capsuled() && !rail() && !(findOpen() && !wide())}><If when={props.perch} else={<HomeHeader />}>{(perch) => perch().header()}</If></If>
         <FileDrop testID="file-drop-brain" onFiles={() => dropInto()?.attach ?? null}>
           <ThreadColumn on={macColumn}>
             <If when={routedBrainThread()}><View style={{ paddingTop: capsuled() ? inset() : 0 }}><PastThread /></View></If>
-            <Body handlers={handlers} capsule={phone ? { top: () => (capsuled() && !routedBrainThread() ? inset() : 0), reading: capsule.reading } : undefined} />
-            <If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} perch={Boolean(props.perch)} /></If>
+            <View class="flex-1">
+              <Body handlers={handlers} capsule={phone ? { top: () => (capsuled() && !routedBrainThread() ? inset() : 0), reading: capsule.reading } : undefined} />
+              {/* Find (history/Find.tsx): a hit's thread or every hit, over the live chat, which stays where it was. */}
+              <If when={findCovers()}><FindCover /></If>
+              <If when={findOpen() && wide()}><FindFloat /></If>
+            </View>
+            <If when={findOpen() && !wide()} else={<If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} perch={Boolean(props.perch)} /></If>}><FindBar /></If>
           </ThreadColumn>
         </FileDrop>
-        <If when={capsuled()}><BrainCapsule capsule={capsule} /></If>
+        <If when={capsuled() && !findOpen()}><BrainCapsule capsule={capsule} /></If>
         <If when={props.perch}>{(perch) => <Tray opened={perch().tray} top={() => perch().trayTop} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={perch().onNewSession} onShowCard={showRequestCard}
           onUseExecutor={(id) => {
             const executor = (brain()?.executors ?? []).find((ref) => ref.id === id);
@@ -605,6 +624,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
           onOpenTerminal={(hostWorkerId: string) => openBrainTerminal(hostWorkerId)}
           onBrowseWorkspace={browseWorkspace}
           onNewChat={() => startNewChat()}
+          onFind={openFind}
           onNotice={(text) => notice.set(text)} />
         <BrainHostSheet open={hostSheetOpen} onClose={() => hostSheetOpen.set(false)} />
         <ResultSheet />

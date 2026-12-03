@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  filterHits,
+  filtersOffered,
   findCounter,
+  hitsByDay,
+  hitTime,
+  whoLabel,
   HISTORY_PAGE_SIDE,
   LiveHistorySearch,
   loadNewer,
@@ -177,5 +182,26 @@ describe("live search while typing", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(answers).toEqual([null]);
     search.stop();
+  });
+});
+
+describe("the hit list", () => {
+  const hit = (id: string, at: string, who: "user" | "brain" | "work") => ({ id, threadId: "t", at: new Date(at).getTime(), who, segments: [] });
+  const hits = [hit("a", "2026-12-03T16:55:00", "brain"), hit("b", "2026-12-03T16:24:00", "user"), hit("c", "2026-11-20T12:55:00", "brain")];
+
+  test("runs of one day, newest first, each hit keeping its place", () => {
+    const days = hitsByDay(hits);
+    expect(days.map((day) => day.hits.map((entry) => `${entry.hit.id}@${entry.index}`))).toEqual([["a@0", "b@1"], ["c@2"]]);
+    expect(days[1].label).toContain("November 20");
+    expect(hitTime(hits[0])).toBe("16:55");
+  });
+
+  test("From me / Brain only when both sides have hits; Work counts as Brain's side", () => {
+    expect(filtersOffered(hits)).toBe(true);
+    expect(filtersOffered([hits[0], hits[2]])).toBe(false);
+    expect(filterHits(hits, "user").map((h) => h.id)).toEqual(["b"]);
+    expect(filterHits([...hits, hit("w", "2026-12-01T10:00:00", "work")], "brain").map((h) => h.id)).toEqual(["a", "c", "w"]);
+    expect(filterHits(hits, "all")).toBe(hits);
+    expect([whoLabel("user"), whoLabel("brain"), whoLabel("work")]).toEqual(["You", "Brain", "Work"]);
   });
 });

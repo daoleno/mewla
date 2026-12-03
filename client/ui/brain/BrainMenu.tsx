@@ -23,6 +23,7 @@ import { showAlert } from "../shell/alert";
 export const NEW_CHAT_FAILED = "Couldn't start a new chat";
 
 const ROW_ICONS: Record<BrainMenuRowId, IconName> = {
+  find: "search",
   terminal: "terminal",
   workspace: "folder",
   executor: "swap-horizontal",
@@ -65,6 +66,8 @@ export function BrainMenu(props: {
   onNewChat?: () => Promise<unknown> | void;
   /** A short message for a toast ("Couldn't start a new chat"): without it a refusal is silent. */
   onNotice?: (text: string) => void;
+  /** Find (history/Find.tsx): the header becomes the field. */
+  onFind?: () => void;
   source?: BrainSource;
   /** ⋯, which it opens from: on wide the menu is a popover there (SPEC §14.2) and its pages are dialogs. */
   anchor?: () => ViewRef | null;
@@ -130,7 +133,10 @@ export function BrainMenu(props: {
 
   const choose = (id: BrainMenuRowId) => {
     if (!rows().find((row) => row.id === id)?.enabled) return;
-    if (id === "terminal") {
+    if (id === "find") {
+      close();
+      props.onFind?.();
+    } else if (id === "terminal") {
       const worker = hostId();
       close();
       props.onOpenTerminal?.(worker);

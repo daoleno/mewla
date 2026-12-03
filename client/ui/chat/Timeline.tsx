@@ -102,7 +102,12 @@ export type MessageHandlers = {
   work?: WorkCardHandlers;
   /** A picture pressed (its `pictureKey`): the chat's viewer opens on it. Set by the chat itself. */
   openPicture?: (key: string) => void;
+  /** Find's current hit: that row is lit. */
+  focusRow?: () => string | null;
 };
+
+/** Find's lit row (history/Find.tsx): a warm wash and edge, the same in light and dark. */
+const FOCUS_ROW = { backgroundColor: "rgba(255, 196, 0, 0.16)", borderColor: "rgba(255, 176, 0, 0.9)", borderWidth: 1.5, borderRadius: 18 };
 
 /** "Working" with the turn's elapsed time, on the clock the tray and Work rows read. */
 function WorkingRow(props: { since: () => string | undefined }) {
@@ -275,8 +280,9 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   // Its code blocks; a diagram in it is drawn once it stops streaming.
   const replyCode = renderCodeWhile(() => Boolean(reply().streaming));
   const type = threadType();
+  const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;
   return (
-    <View class="py-1">
+    <View testID={lit() ? "find-lit-row" : undefined} class={lit() ? "mx-2 py-1" : "py-1"} style={lit() ? FOCUS_ROW : undefined}>
       <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "task-notification"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><WorkCard item={work} handlers={props.handlers.work} /></If>}><AnsweredRow item={answered} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><TaskNotificationCard item={task} expansion={props.expansion} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
           pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} /></If>}><View class="px-4">
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
@@ -358,6 +364,12 @@ export function ChatTimeline(props: {
   capsule?: { top: () => number; reading: CapsuleReading };
   /** Brain's: the lines updates left (core/timeline/updateLines.ts), among the rows by their time. */
   lines?: () => readonly UpdateLineItem[];
+  /**
+   * Find's reading view (history/Find.tsx): it opens at `row` (or its middle, when the row is not one of its rows),
+   * goes to `row` again each time `tick` changes, and says when its first or last row comes into view (`onEdge`),
+   * where Find reads more of the thread.
+   */
+  focus?: { row: () => string | null; tick: () => number; onEdge?: (side: "older" | "newer") => void };
 }) {
   // A note at the foot of the chat for a moment (SPEC §11 Toast): why a link did not open.
   const notice = signal("");
@@ -443,12 +455,18 @@ export function ChatTimeline(props: {
    * once, when its first rows are in: the list is made then, at the row the person last read to or at its end.
    */
   let opening: { index?: number; centre: boolean } = { centre: false };
+  // Find's row, or the middle of a reading view opened around a row it does not draw.
+  const focusIndex = () => {
+    const all = rows();
+    const at = all.findIndex((row) => row.id === props.focus?.row());
+    return at >= 0 ? at : all.length > 0 ? Math.floor(all.length / 2) : undefined;
+  };
   const ready = signal(false);
   const openOnce = () => {
     if (untracked(ready) || untracked(rows).length === 0) return;
     // Read when the rows are in, not when the list is made: places kept from before a restart load meanwhile.
     const saved = props.scope ? readingPlaceOf(props.scope) : undefined;
-    opening = { index: untracked(() => readingPlaceIndex(rows(), saved)), centre: untracked(openRequests) };
+    opening = { index: untracked(() => (props.focus ? focusIndex() : readingPlaceIndex(rows(), saved))), centre: untracked(openRequests) };
     trace("open", { saved, index: opening.index, rows: untracked(rows).length, centre: opening.centre });
     ready.set(true);
   };
@@ -495,6 +513,26 @@ export function ChatTimeline(props: {
     if (!mounted() || !anchor() || centred) return;
     centred = true;
     if (opening.centre && opening.index === undefined) untracked(() => void centreRequest(false));
+  });
+  // Find stepped to another hit in this view: the list goes there, a third down from its top.
+  let seenTick = props.focus ? untracked(props.focus.tick) : 0;
+  let focusPlaced = false;
+  effect(() => {
+    if (!props.focus || !mounted()) return;
+    const tick = props.focus.tick();
+    const first = !focusPlaced;
+    if (!first && tick === seenTick) return;
+    focusPlaced = true;
+    seenTick = tick;
+    const go = () => untracked(() => {
+      const index = focusIndex();
+      trace("cmd", { by: "find", cmd: "scrollToIndex", index, first });
+      if (index !== undefined) list?.scrollToIndex({ index, viewPosition: 0.3, animated: !first });
+    });
+    // Opened: once its rows have laid out (they open at the row, at the top under the header).
+    if (!first) return go();
+    const timer = setTimeout(go, 60);
+    cleanup(() => clearTimeout(timer));
   });
   // The person's acts, counted by the page: each new one moves the list (a count already there when the
   // list is made is not: back in the chat from the terminal, it does not jump to the last message sent).
@@ -592,6 +630,8 @@ export function ChatTimeline(props: {
           firstShown = shownIndices.length ? Math.min(...shownIndices) : -1;
           lastShown = shownIndices.length ? Math.max(...shownIndices) : -1;
           trace("viewable", { first: firstShown, last: lastShown, firstKey: shownFirst });
+          if (props.focus?.onEdge && firstShown === 0) props.focus.onEdge("older");
+          if (props.focus?.onEdge && lastShown >= 0 && lastShown >= untracked(rows).length - 1) props.focus.onEdge("newer");
         }}
         // Following: the newest end stays in view as rows come and grow (and the keyboard takes room).
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: AT_END }} keyboardDismissMode="interactive"

@@ -7,6 +7,7 @@
  */
 import type { Frame } from "../transport";
 import { normalizeCodexConversation, type CodexConversationEvent } from "../conversation/conversation";
+import { dateFormatter, dayKeyFromTimestamp, formatDateDividerLabel } from "../timeline/dates";
 
 /** What a request needs of the connection (Transport; tests pass a stand-in). */
 export interface HistoryTransport {
@@ -224,4 +225,48 @@ export class LiveHistorySearch {
     this.abort?.abort();
     this.abort = null;
   }
+}
+
+/** The person's words for who wrote a hit. */
+export function whoLabel(who: HistoryWho): string {
+  return who === "user" ? "You" : who === "work" ? "Work" : "Brain";
+}
+
+/** "From me" / "Brain" in the hit list: offered only when both sides have hits. */
+export type HistoryFilter = "all" | "user" | "brain";
+
+export function filtersOffered(hits: readonly HistoryHit[]): boolean {
+  return hits.some((hit) => hit.who === "user") && hits.some((hit) => hit.who !== "user");
+}
+
+export function filterHits(hits: readonly HistoryHit[], filter: HistoryFilter): readonly HistoryHit[] {
+  if (filter === "all") return hits;
+  return hits.filter((hit) => (filter === "user" ? hit.who === "user" : hit.who !== "user"));
+}
+
+export interface HitDay {
+  key: string;
+  /** "Today", "Yesterday", "November 20": the chat's own day labels. */
+  label: string;
+  hits: { hit: HistoryHit; index: number }[];
+}
+
+/** Hits (newest first) in runs of one day each, keeping each hit's place in the list it came from. */
+export function hitsByDay(hits: readonly HistoryHit[]): HitDay[] {
+  const days: HitDay[] = [];
+  hits.forEach((hit, index) => {
+    const stamp = new Date(hit.at).toISOString();
+    const key = dayKeyFromTimestamp(stamp) ?? "";
+    const last = days[days.length - 1];
+    if (last && last.key === key) last.hits.push({ hit, index });
+    else days.push({ key, label: formatDateDividerLabel(stamp) ?? "", hits: [{ hit, index }] });
+  });
+  return days;
+}
+
+const clockTime = dateFormatter({ hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** A hit's time of day, "16:55". */
+export function hitTime(hit: Pick<HistoryHit, "at">): string {
+  return clockTime.format(new Date(hit.at));
 }

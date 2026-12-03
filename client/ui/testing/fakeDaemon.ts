@@ -28,6 +28,12 @@ export interface FakeDaemonState {
   computers?: Record<string, unknown>;
   /** Extensions (`connections`): each `connection_request` answered as the computer does (`connections_result`), or `{ error }`. */
   connections?: (request: Record<string, unknown>) => Record<string, unknown> | { error: string };
+  /**
+   * Brain's history by thread, each thread's rows oldest first (conversation events with `timestamp`): `brain_history_search`
+   * finds the rows holding every term (newest first, marked segments) and `brain_history_page` answers rows around one,
+   * as daemon/server/history.go does.
+   */
+  history?: Record<string, Record<string, unknown>[]>;
   /** Canned answers by request type (before any built-in one): the reply's `type` and fields, e.g. `{ type: "error", message }`. */
   replies?: Record<string, { type: string } & Record<string, unknown>>;
   /** Pictures by path, as `codex_asset` answers them (`data_url`); a path not here falls to `replies`. */
@@ -232,6 +238,11 @@ export class FakeDaemon {
     if (frame.type === "connections" && this.state.connections) {
       const answer = this.state.connections(frame.connection_request as Record<string, unknown>);
       return "error" in answer && typeof answer.error === "string" ? fail(answer.error) : reply("connections_result", { connections: answer });
+    }
+    if (frame.type === "brain_history_search" && this.state.history) return reply("brain_history_search", historySearch(this.state.history, frame));
+    if (frame.type === "brain_history_page" && this.state.history) {
+      const page = historyPage(this.state.history, frame);
+      return page ? reply("brain_history_page", page) : reply("error", { code: "brain_history_not_found", message: "That message is not in this chat." });
     }
     switch (frame.type) {
       case "brain_snapshot":
@@ -457,4 +468,46 @@ class FakeSocket implements SocketLike {
     this.daemon.closed(this);
     setTimeout(() => this.onclose?.({ code, reason }), 1);
   }
+}
+
+/** The daemon's history search (memorysearch.Find), over the fake's threads: every term, any case, newest first. */
+function historySearch(history: Record<string, Record<string, unknown>[]>, frame: Frame): Record<string, unknown> {
+  const terms = String(frame.query ?? "").trim().split(/\s+/).filter(Boolean).map((term) => term.toLowerCase());
+  const thread = typeof frame.thread_id === "string" ? frame.thread_id : "";
+  const hits: Record<string, unknown>[] = [];
+  for (const [threadId, rows] of Object.entries(history)) {
+    if (thread && thread !== threadId) continue;
+    for (const row of rows) {
+      const body = String(row.body ?? "").replace(/\s+/g, " ");
+      const kind = String(row.kind ?? "");
+      const who = kind === "user_message" ? "user" : kind === "assistant_message" ? "brain" : kind === "work_result" || row.work_id ? "work" : "";
+      if (!who || terms.length === 0 || !terms.every((term) => body.toLowerCase().includes(term))) continue;
+      hits.push({ id: row.id, conversation_id: threadId, at: row.timestamp, who, ...(row.work_id ? { work_id: row.work_id } : {}), segments: markTerms(body, terms) });
+    }
+  }
+  hits.sort((a, b) => Date.parse(String(b.at)) - Date.parse(String(a.at)));
+  return { query: frame.query, hits, total: hits.length };
+}
+
+function markTerms(body: string, terms: string[]): { text: string; hit?: boolean }[] {
+  const lower = body.toLowerCase();
+  const marked = new Array<boolean>(body.length).fill(false);
+  for (const term of terms) for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + term.length)) marked.fill(true, at, at + term.length);
+  const out: { text: string; hit?: boolean }[] = [];
+  for (let i = 0; i < body.length; ) {
+    let j = i;
+    while (j < body.length && marked[j] === marked[i]) j += 1;
+    out.push(marked[i] ? { text: body.slice(i, j), hit: true } : { text: body.slice(i, j) });
+    i = j;
+  }
+  return out;
+}
+
+function historyPage(history: Record<string, Record<string, unknown>[]>, frame: Frame): Record<string, unknown> | null {
+  const rows = history[String(frame.thread_id ?? "")] ?? [];
+  const at = rows.findIndex((row) => row.id === frame.id);
+  if (at < 0) return null;
+  const from = Math.max(at - Math.min(Number(frame.before) || 0, 200), 0);
+  const to = Math.min(at + Math.min(Number(frame.after) || 0, 200) + 1, rows.length);
+  return { thread_id: frame.thread_id, id: frame.id, events: rows.slice(from, to), older: from > 0, newer: to < rows.length };
 }
