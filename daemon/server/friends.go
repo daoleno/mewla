@@ -62,6 +62,11 @@ type friendsStatus struct {
 	Drafts       []friends.Draft `json:"drafts"`
 	MaxDrafts    int             `json:"max_drafts"`
 	ServiceError string          `json:"service_error,omitempty"`
+	// Prompt is the guidance auto-post follows, which the person tunes
+	// through Brain; PromptCustom says whether it is no longer the default.
+	// The App only shows it.
+	Prompt       string `json:"prompt,omitempty"`
+	PromptCustom bool   `json:"prompt_custom,omitempty"`
 }
 
 // callable is what the phone may ask the service for through this computer:
@@ -177,8 +182,12 @@ func (s *Server) friendsStatusNow(ctx context.Context) friendsStatus {
 		return status
 	}
 	status.Enabled = true
-	if drafts, err := friends.NewStore(local.StateDir).Drafts(); err == nil && drafts != nil {
+	store := friends.NewStore(local.StateDir)
+	if drafts, err := store.Drafts(); err == nil && drafts != nil {
 		status.Drafts = drafts
+	}
+	if prompt, custom, err := store.Prompt(); err == nil {
+		status.Prompt, status.PromptCustom = prompt, custom
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -298,6 +307,13 @@ func (s *Server) friendsAction(w http.ResponseWriter, r *http.Request, action fr
 			}
 			friendsFail(w, err)
 			return
+		}
+		if action.Method == http.MethodDelete {
+			if id, ok := strings.CutPrefix(action.Path, "/posts/"); ok && !strings.Contains(id, "/") {
+				// The person deleted a post: an auto post is marked in the
+				// log, so the next decisions avoid what was not wanted.
+				_, _, _ = friends.NewStore(local.StateDir).NoteDeleted(id)
+			}
 		}
 		writeFriendsJSON(w, http.StatusOK, map[string]any{"status": 200, "body": json.RawMessage(raw)})
 	default:

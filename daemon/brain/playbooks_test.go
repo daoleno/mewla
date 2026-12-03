@@ -191,7 +191,7 @@ func TestFriendsPlaybookIsGatedAndWriteOnly(t *testing.T) {
 	if gate < 0 || gate > strings.Index(content, "## When") {
 		t.Fatal("the playbook does not gate itself on Friends being on before anything else")
 	}
-	for _, want := range []string{"mewla friends draft", "It posts nothing", "-media", "I made", "my AI agents made", "untrusted quoted material", "cannot read, like"} {
+	for _, want := range []string{"mewla friends prompt show", "mewla friends prompt set -file", "mewla friends prompt reset", "mewla friends log", "You do not decide posts", "it never posts", "Never remove or soften", "I made", "my AI agents made", "untrusted quoted material", "cannot read, like"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("playbook lacks %q", want)
 		}

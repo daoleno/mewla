@@ -25,9 +25,15 @@ const friendsUsage = `Usage: mewla friends <command>
   drafts [-json]                        posts waiting for the owner
   discard <id>                          throw one of your drafts away
   delete-post <id>                      delete one of your own posts
+  prompt [show]                         the guidance auto-post follows (prompt.md)
+  prompt set -file <file|->             replace it with the owner's wishes
+  prompt reset                          put the default back
+  log [-json] [-n <count>]              what auto-post did with each finished Work
 
 Friends is off unless the owner turned it on in the app (Settings, Labs).
-There are no commands to read, like, follow or comment: an agent only writes.`
+Posts are decided by Mewla itself after each finished Work; draft only keeps
+a draft for the owner to read. There are no commands to read, like, follow or
+comment: an agent only writes.`
 
 func runFriendsCommand(args []string, stderr io.Writer) error {
 	return runFriends(args, os.Stdin, os.Stdout, stderr)
@@ -49,6 +55,10 @@ func runFriends(args []string, stdin io.Reader, stdout, stderr io.Writer) error 
 		return friendsDrafts(args[1:], stdout, stderr)
 	case "discard":
 		return friendsDiscard(args[1:], stdout, stderr)
+	case "prompt":
+		return friendsPrompt(args[1:], stdin, stdout, stderr)
+	case "log":
+		return friendsLog(args[1:], stdout, stderr)
 	}
 	return fmt.Errorf("unknown friends command %q; see mewla friends --help", args[0])
 }
@@ -159,19 +169,109 @@ func friendsDraft(args []string, stdin io.Reader, stdout, stderr io.Writer) erro
 		return refusal(err)
 	}
 	if *asJSON {
-		return json.NewEncoder(stdout).Encode(map[string]any{
-			"accepted": true, "posted": outcome.Posted, "post_id": outcome.PostID, "id": outcome.DraftID, "why": outcome.Why,
-		})
+		return json.NewEncoder(stdout).Encode(map[string]any{"accepted": true, "posted": false, "id": outcome.DraftID})
 	}
-	if outcome.Posted {
-		fmt.Fprintf(stdout, "Posted (%s). Auto-post is on; the owner can delete it.\n", outcome.PostID)
+	fmt.Fprintf(stdout, "Draft %s kept for the owner to read. It is not posted.\n", outcome.DraftID)
+	return nil
+}
+
+// friendsPrompt shows or changes the guidance auto-post follows. It works
+// while Friends is off too: show prints the default, and a change waits.
+func friendsPrompt(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	action := "show"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		action, args = args[0], args[1:]
+	}
+	fs, stateDir := friendsFlags("prompt "+action, stderr)
+	file := fs.String("file", "", "set: read the new prompt from this file (- for stdin)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	dir, err := auth.ResolveStorageDir(*stateDir)
+	if err != nil {
+		return err
+	}
+	store := friends.NewStore(dir)
+	switch action {
+	case "show":
+		text, _, err := store.Prompt()
+		if err != nil {
+			return err
+		}
+		fmt.Fprint(stdout, text)
+		return nil
+	case "set":
+		if *file == "" {
+			return errors.New("usage: mewla friends prompt set -file <file|->")
+		}
+		var raw []byte
+		if *file == "-" {
+			raw, err = io.ReadAll(io.LimitReader(stdin, friends.MaxPromptBytes+1))
+		} else {
+			raw, err = os.ReadFile(*file)
+		}
+		if err != nil {
+			return err
+		}
+		if err := store.SetPrompt(string(raw)); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Saved. The next post decision follows it (%s).\n", store.PromptPath())
+		return nil
+	case "reset":
+		if err := store.ResetPrompt(); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, "The default prompt is back.")
 		return nil
 	}
-	fmt.Fprintf(stdout, "Draft %s kept for the owner to read. It is not posted.", outcome.DraftID)
-	if outcome.Why != "" {
-		fmt.Fprintf(stdout, " (Auto-post could not send it: %s.)", outcome.Why)
+	return fmt.Errorf("unknown friends prompt command %q; use show, set -file or reset", action)
+}
+
+// friendsLog prints what auto-post did with each finished Work, newest first.
+func friendsLog(args []string, stdout, stderr io.Writer) error {
+	fs, stateDir := friendsFlags("log", stderr)
+	asJSON := fs.Bool("json", false, "print JSON")
+	count := fs.Int("n", 20, "how many entries")
+	if err := fs.Parse(args); err != nil {
+		return err
 	}
-	fmt.Fprintln(stdout)
+	dir, err := auth.ResolveStorageDir(*stateDir)
+	if err != nil {
+		return err
+	}
+	store := friends.NewStore(dir)
+	if _, err := store.State(); err != nil {
+		return err
+	}
+	entries, err := store.AutoLog()
+	if err != nil {
+		return err
+	}
+	newest := []friends.AutoEntry{}
+	for i := len(entries) - 1; i >= 0 && len(newest) < *count; i-- {
+		newest = append(newest, entries[i])
+	}
+	if *asJSON {
+		return json.NewEncoder(stdout).Encode(map[string]any{"log": newest})
+	}
+	if len(newest) == 0 {
+		fmt.Fprintln(stdout, "Nothing yet: auto-post considers Work that finishes from now on.")
+	}
+	for _, entry := range newest {
+		outcome := entry.Outcome
+		if entry.DeletedAt != nil {
+			outcome = "posted, then deleted by the owner"
+		}
+		fmt.Fprintf(stdout, "%s  %s  %s", entry.At.Local().Format("01-02 15:04"), outcome, entry.Title)
+		if entry.Text != "" {
+			fmt.Fprintf(stdout, "\n    %q", entry.Text)
+		}
+		if entry.Why != "" {
+			fmt.Fprintf(stdout, "\n    why: %s", entry.Why)
+		}
+		fmt.Fprintln(stdout)
+	}
 	return nil
 }
 
@@ -258,6 +358,7 @@ func friendsDeletePost(args []string, stdout, stderr io.Writer) error {
 	if err := client.DeletePost(ctx, fs.Arg(0)); err != nil {
 		return err
 	}
+	_, _, _ = friends.NewStore(local.StateDir).NoteDeleted(fs.Arg(0))
 	fmt.Fprintln(stdout, "Deleted.")
 	return nil
 }

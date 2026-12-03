@@ -30,7 +30,7 @@ import (
 //	        the prompt and checked here, tokens and cost reported
 type judgeAgent struct {
 	name string
-	run  func(ctx context.Context, j *judge, path string, route judgeRoute, system, prompt, schema string) (json.RawMessage, Usage, error)
+	run  func(ctx context.Context, j *judge, path string, route judgeRoute, system, prompt, schema string, images []string) (json.RawMessage, Usage, error)
 }
 
 var judgeAgents = []judgeAgent{
@@ -96,6 +96,12 @@ func (j *judge) expected() (string, string) {
 
 // runAgents asks each installed agent in turn until one answers.
 func (j *judge) runAgents(ctx context.Context, system, prompt, schema string) (json.RawMessage, Usage, error) {
+	return j.runAgentsWith(ctx, system, prompt, schema, nil)
+}
+
+// runAgentsWith is runAgents with pictures the model looks at. An agent that
+// cannot be shown pictures here fails, and the next one is tried.
+func (j *judge) runAgentsWith(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, Usage, error) {
 	order := j.order()
 	if len(order) == 0 {
 		return nil, Usage{}, errors.New("judgment needs Claude Code, Codex or Pi installed")
@@ -110,7 +116,7 @@ func (j *judge) runAgents(ctx context.Context, system, prompt, schema string) (j
 		if err != nil {
 			continue
 		}
-		output, usage, err := agent.run(ctx, j, path, route, system, prompt, schema)
+		output, usage, err := agent.run(ctx, j, path, route, system, prompt, schema, images)
 		if err == nil {
 			usage.Executor = agent.name
 			j.mu.Lock()
@@ -128,8 +134,13 @@ func (j *judge) runAgents(ctx context.Context, system, prompt, schema string) (j
 
 // execute runs a command in the judgment directory, bound to the daemon.
 func (j *judge) command(ctx context.Context, path string, stdin string, args ...string) (stdout, stderr string, err error) {
+	return j.commandIn(ctx, j.workdir, path, stdin, args...)
+}
+
+// commandIn is command in another directory under the judgment directory.
+func (j *judge) commandIn(ctx context.Context, dir, path string, stdin string, args ...string) (stdout, stderr string, err error) {
 	command := exec.CommandContext(ctx, path, args...)
-	command.Dir = j.workdir
+	command.Dir = dir
 	command.Stdin = strings.NewReader(stdin)
 	bindJudgeToDaemon(command)
 	var out, errOut bytes.Buffer
@@ -158,10 +169,24 @@ type claudeResult struct {
 
 // runClaude uses Claude Code in print mode. Only the user's own settings
 // load, because they carry how this person signs in.
-func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, system, prompt, schema string) (json.RawMessage, Usage, error) {
+func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, system, prompt, schema string, images []string) (json.RawMessage, Usage, error) {
+	// Pictures are copied into a directory of their own and read with the
+	// Read tool, the only tool the run gets, and only in that directory.
+	dir, tools := j.workdir, ""
+	if len(images) > 0 {
+		var names []string
+		var err error
+		dir, names, err = j.pictureDir(images)
+		if err != nil {
+			return nil, Usage{}, err
+		}
+		defer os.RemoveAll(dir)
+		tools = "Read"
+		prompt += "\n\nLook at each of these picture files with the Read tool before you answer: " + strings.Join(names, ", ")
+	}
 	args := []string{"-p",
 		"--model", firstNonEmpty(route.Model, judgeClaudeModel),
-		"--tools", "",
+		"--tools", tools,
 		"--no-session-persistence",
 		"--setting-sources", "user",
 		"--settings", `{"disableAllHooks":true}`,
@@ -171,10 +196,13 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 		"--system-prompt", system,
 		"--max-budget-usd", firstNonEmpty(j.budgetUSD, judgeBudgetUSD),
 	}
+	if tools != "" {
+		args = append(args, "--allowedTools", tools)
+	}
 	if effort := firstNonEmpty(route.Effort, j.effort); effort != "" {
 		args = append(args, "--effort", effort)
 	}
-	stdout, stderr, runErr := j.command(ctx, path, prompt, args...)
+	stdout, stderr, runErr := j.commandIn(ctx, dir, path, prompt, args...)
 	var result claudeResult
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 		if runErr != nil {
@@ -202,7 +230,7 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 // runCodex uses codex exec with the person's own sign-in but not their
 // config, so no hooks, MCP servers or custom instructions load. It runs
 // read-only in an empty directory and keeps no session.
-func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, system, prompt, schema string) (json.RawMessage, Usage, error) {
+func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, system, prompt, schema string, images []string) (json.RawMessage, Usage, error) {
 	dir, err := os.MkdirTemp(j.workdir, "codex-")
 	if err != nil {
 		return nil, Usage{}, err
@@ -219,6 +247,9 @@ func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, syst
 		"--output-schema", schemaPath, "--json", "-o", lastPath}
 	if route.Model != "" {
 		args = append(args, "-m", route.Model)
+	}
+	for _, image := range images {
+		args = append(args, "-i", image)
 	}
 	stdout, stderr, runErr := j.command(ctx, path, "# Instructions\n\n"+system+"\n\n# Input\n\n"+prompt, append(args, "-")...)
 	var usage Usage
@@ -255,7 +286,10 @@ func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, syst
 // runPi uses pi in print mode with every extension, MCP server, skill and
 // context file turned off. Pi has no schema flag, so the schema rides in the
 // system prompt and the answer is checked when it is applied.
-func runPi(ctx context.Context, j *judge, path string, route judgeRoute, system, prompt, schema string) (json.RawMessage, Usage, error) {
+func runPi(ctx context.Context, j *judge, path string, route judgeRoute, system, prompt, schema string, images []string) (json.RawMessage, Usage, error) {
+	if len(images) > 0 {
+		return nil, Usage{}, errors.New("pi is not shown pictures here")
+	}
 	system += "\n\nReply with only one JSON object that matches this JSON Schema, with no prose and no code fence:\n" + schema
 	args := []string{"-p", "--mode", "json",
 		"--no-tools", "--no-session", "--no-extensions", "--no-mcp", "--no-skills",
@@ -315,6 +349,30 @@ func runPi(ctx context.Context, j *judge, path string, route judgeRoute, system,
 	}
 	output, err := jsonObject(text)
 	return output, usage, err
+}
+
+// pictureDir copies images into a new directory under the judgment
+// directory and returns it with the copies' names.
+func (j *judge) pictureDir(images []string) (string, []string, error) {
+	dir, err := os.MkdirTemp(j.workdir, "pictures-")
+	if err != nil {
+		return "", nil, err
+	}
+	names := make([]string, 0, len(images))
+	for i, image := range images {
+		raw, err := os.ReadFile(image)
+		if err != nil {
+			os.RemoveAll(dir)
+			return "", nil, err
+		}
+		name := fmt.Sprintf("picture-%d%s", i+1, strings.ToLower(filepath.Ext(image)))
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
+			os.RemoveAll(dir)
+			return "", nil, err
+		}
+		names = append(names, name)
+	}
+	return dir, names, nil
 }
 
 // jsonObject extracts the one JSON object from an agent's final message,

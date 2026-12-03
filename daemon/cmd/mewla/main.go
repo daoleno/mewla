@@ -951,6 +951,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 	go updater.Run(ctx)
 	srv.SetPhone(phoneManager)
 	go srv.RunFriendsNotifier(ctx)
+	// With no Brain host (MEWLA_BRAIN_HOST_EXECUTOR=none) nothing decides posts.
+	if !brain.HostOff() {
+		go runFriendsAuto(ctx, authManager, brainService, brainStore, brainRoot, pusher)
+	}
 	go reportOutage(ctx, stateDir, outages, brainService)
 	srv.SetComputerName(computers.FriendlyName())
 	hostName, _ := os.Hostname()

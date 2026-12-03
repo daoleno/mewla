@@ -52,6 +52,13 @@ func (a *Asker) Ask(ctx context.Context, system, prompt, schema string) (json.Ra
 	return a.judge.runAgents(ctx, system, prompt, schema)
 }
 
+// AskImages is Ask with pictures the model looks at. Claude reads them from a
+// copy in a directory of their own; Codex is given them as images; Pi cannot
+// be shown them here and fails.
+func (a *Asker) AskImages(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, Usage, error) {
+	return a.judge.runAgentsWith(ctx, system, prompt, schema, images)
+}
+
 // Expected names the executor and model the next Ask would use first, and
 // where that choice came from.
 func (a *Asker) Expected() (executor, model string, routing Routing) {

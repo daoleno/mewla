@@ -81,16 +81,24 @@ func (l *Local) Enable(ctx context.Context, agentName, petID, tz string) (Me, er
 	}
 	store := l.store()
 	state, err := store.Account()
-	if err != nil {
+	fresh := err != nil
+	if fresh {
 		state = State{EnabledAt: time.Now().UTC()}
 	}
-	if state.Off || state.Handle != me.Handle {
+	restart := fresh || state.Off || state.Handle != me.Handle
+	if restart {
 		// What happened while it was off is not news.
 		state.NotifySeq = 0
 	}
 	state.Handle, state.Off = me.Handle, false
 	if err := store.SaveState(state); err != nil {
 		return Me{}, err
+	}
+	if restart {
+		// Auto-post considers only Work that finishes from now on.
+		if err := store.restartAuto(); err != nil {
+			return Me{}, err
+		}
 	}
 	return me, nil
 }
@@ -163,15 +171,11 @@ func (l *Local) Check(text string) error {
 	return nil
 }
 
-// Outcome is what became of a submitted text.
+// Outcome is what became of a submitted text: it is kept as a draft for the
+// owner. Posting without the owner is the daemon's own auto-post (auto.go),
+// never this path.
 type Outcome struct {
-	// Posted is true when auto-post sent it straight out.
-	Posted bool
-	PostID string
-	// DraftID is set when it was kept for the owner.
 	DraftID string
-	// Why a text that could have posted was kept instead; empty otherwise.
-	Why string
 }
 
 // Submit is what the Brain's draft command does for a text post.
@@ -180,10 +184,8 @@ func (l *Local) Submit(ctx context.Context, text, source string) (Outcome, error
 }
 
 // SubmitMedia scrubs the text, prepares the media files (checked, stripped of
-// metadata, videos re-encoded) and then either posts (the owner turned
-// auto-post on, and media too if there is any, and today's cap has room) or
-// keeps a draft for the owner to read. When auto-post cannot go through, the
-// post is kept rather than lost. Originals are never kept.
+// metadata, videos re-encoded) and keeps a draft for the owner to read.
+// Originals are never kept.
 func (l *Local) SubmitMedia(ctx context.Context, text, source string, mediaPaths []string) (Outcome, error) {
 	store := l.store()
 	if _, err := store.State(); err != nil {
@@ -193,43 +195,14 @@ func (l *Local) SubmitMedia(ctx context.Context, text, source string, mediaPaths
 	if err := l.Check(text); err != nil {
 		return Outcome{}, err
 	}
-	prepared := prepareAll
-	if l.Prepare != nil {
-		prepared = l.Prepare
-	}
-	why := ""
-	if client, err := l.client(); err == nil {
-		me, err := client.Me(ctx)
-		switch {
-		case err != nil:
-			why = "the service could not be reached"
-		case me.AutoPost && me.AutoToday >= me.DailyCap:
-			why = "today's posting limit is used up"
-		case me.AutoPost && len(mediaPaths) > 0 && !me.AutoMedia:
-			why = "auto-post is not allowed to attach media; the owner can turn that on"
-		case me.AutoPost:
-			ref, err := randomRef()
-			if err != nil {
-				return Outcome{}, err
-			}
-			post, err := l.postPrepared(ctx, client, text, "auto", ref, mediaPaths, prepared)
-			if err == nil {
-				return Outcome{Posted: true, PostID: post.ID}, nil
-			}
-			var refused *MediaRefusedError
-			if errors.As(err, &refused) {
-				return Outcome{}, err
-			}
-			why = err.Error()
-		}
-	}
+	prepare := l.prepare()
 	draft, err := store.AddDraftWithMedia(text, source, mediaPaths, func(sources []string, dir string) ([]MediaFile, error) {
-		return prepared(ctx, sources, dir)
+		return prepare(ctx, sources, dir)
 	})
 	if err != nil {
 		return Outcome{}, err
 	}
-	return Outcome{DraftID: draft.ID, Why: why}, nil
+	return Outcome{DraftID: draft.ID}, nil
 }
 
 // prepareAll prepares every source into dir and checks they make a valid set.

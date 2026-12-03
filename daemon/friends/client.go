@@ -132,7 +132,10 @@ func (c *Client) Me(ctx context.Context) (Me, error) {
 
 func (c *Client) Enable(ctx context.Context, agentName, petID, tz string) (Me, error) {
 	var out Me
-	err := c.Do(ctx, http.MethodPost, "/me/enable", map[string]string{"agent_name": agentName, "pet_id": petID, "tz": tz}, &out)
+	// A person created now starts with auto-post on: Mewla's own decision and
+	// privacy check stand between a finished Work and a post. A person who
+	// already exists keeps their choice.
+	err := c.Do(ctx, http.MethodPost, "/me/enable", map[string]any{"agent_name": agentName, "pet_id": petID, "tz": tz, "auto_post": true}, &out)
 	return out, err
 }
 

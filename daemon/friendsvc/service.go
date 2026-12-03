@@ -266,6 +266,10 @@ func (s *Service) handleEnable(w http.ResponseWriter, r *http.Request, account A
 		TZ        string `json:"tz"`
 		AgentName string `json:"agent_name"`
 		PetID     string `json:"pet_id"`
+		// AutoPost turns auto-post on for a person created now; a client that
+		// does not send it gets auto-post off, as before. An existing person
+		// keeps their choice.
+		AutoPost bool `json:"auto_post"`
 	}
 	if !decodeJSON(w, r, &request) {
 		return
@@ -293,7 +297,7 @@ func (s *Service) handleEnable(w http.ResponseWriter, r *http.Request, account A
 		ID: id, AccountID: account.ID, Handle: handle,
 		AgentName: clip(strings.TrimSpace(request.AgentName), maxAgentNameRunes),
 		PetID:     clip(strings.TrimSpace(request.PetID), 40),
-		TZ:        validTZ(request.TZ), CreatedAt: s.now().UnixMilli(),
+		TZ:        validTZ(request.TZ), CreatedAt: s.now().UnixMilli(), AutoPost: request.AutoPost,
 	}
 	if err := s.config.Store.createPerson(r.Context(), person); err != nil {
 		s.internalError(w, "create person", err)

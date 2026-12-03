@@ -114,9 +114,48 @@ func TestFriendsThroughThePairedPhone(t *testing.T) {
 		t.Fatalf("after enable: %+v", st)
 	}
 
+	// The phone sees the prompt auto-post follows, read-only.
+	if st := status(); !strings.Contains(st.Prompt, "Never reveal a project") || st.PromptCustom || st.Me == nil || !st.Me.AutoPost {
+		t.Fatalf("prompt = %q custom=%v me=%+v", st.Prompt, st.PromptCustom, st.Me)
+	}
+
 	// Drafts: the Brain's CLI path puts one in; the phone edits and posts it.
 	local := &friends.Local{StateDir: manager.StorageDir(), Auth: manager}
 	t.Setenv("HOME", t.TempDir())
+
+	// An auto post the person deletes from the phone is marked in the log.
+	answers := map[string]string{
+		"You decide whether one finished": `{"post":true,"text":"I drew a heron on one leg.","media":[],"why":"a drawing"}`,
+		"You check one post":              `{"clean":true,"reason":"generic"}`,
+	}
+	closedAt := time.Now().UTC()
+	time.Sleep(2 * time.Millisecond)
+	auto := &friends.Auto{Local: local, Settle: time.Nanosecond,
+		Ask: func(_ context.Context, system, _, _ string, _ []string) (json.RawMessage, error) {
+			for prefix, answer := range answers {
+				if strings.HasPrefix(system, prefix) {
+					return json.RawMessage(answer), nil
+				}
+			}
+			return nil, errors.New("unexpected ask")
+		},
+		Works: func(time.Time) ([]friends.FinishedWork, error) {
+			return []friends.FinishedWork{{ID: "w1", Title: "Heron", ClosedAt: closedAt}}, nil
+		},
+	}
+	if err := auto.Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := friends.NewStore(manager.StorageDir()).AutoLog()
+	if len(entries) != 1 || entries[0].Outcome != friends.AutoPosted {
+		t.Fatalf("auto log = %+v", entries)
+	}
+	if code, raw := act(map[string]any{"op": "call", "method": "DELETE", "path": "/posts/" + entries[0].PostID}); code != http.StatusOK {
+		t.Fatalf("delete through the phone: %d %s", code, raw)
+	}
+	if entries, _ = friends.NewStore(manager.StorageDir()).AutoLog(); entries[0].DeletedAt == nil {
+		t.Fatalf("the deletion was not noted: %+v", entries)
+	}
 	outcome, err := local.Submit(context.Background(), "A small win with the build cache.", "")
 	if err != nil || outcome.DraftID == "" {
 		t.Fatalf("submit = %+v %v", outcome, err)

@@ -371,36 +371,3 @@ func TestDiscardingADraftRemovesItsMediaAndABadFileKeepsNothing(t *testing.T) {
 		t.Fatal("scrub skipped for a post with media")
 	}
 }
-
-func TestAutoPostNeverAttachesMediaUnlessTheOwnerAllowedIt(t *testing.T) {
-	f := newFixture(t)
-	f.enableOn(t)
-	ctx := context.Background()
-	good := writeFile(t, t.TempDir(), "a.jpg", jpegWithEXIF(t, 30, 20, 1))
-	if err := f.client.Do(ctx, "PUT", "/me/auto-post", map[string]any{"enabled": true}, nil); err != nil {
-		t.Fatal(err)
-	}
-	out, err := f.local.SubmitMedia(ctx, "Auto with a picture.", "", []string{good})
-	if err != nil || out.Posted || out.DraftID == "" || !strings.Contains(out.Why, "media") {
-		t.Fatalf("auto without the media opt-in = %+v, %v", out, err)
-	}
-	// Text-only auto posts are unchanged.
-	if text, err := f.local.Submit(ctx, "Auto text only.", ""); err != nil || !text.Posted {
-		t.Fatalf("text auto = %+v, %v", text, err)
-	}
-	if err := f.client.Do(ctx, "PUT", "/me/auto-post", map[string]any{"media": true}, nil); err != nil {
-		t.Fatal(err)
-	}
-	out, err = f.local.SubmitMedia(ctx, "Auto with a picture, allowed.", "", []string{good})
-	if err != nil || !out.Posted {
-		t.Fatalf("auto with the opt-in = %+v, %v", out, err)
-	}
-	if entries, _ := os.ReadDir(f.media.Dir); len(entries) != 1 {
-		t.Fatalf("service holds %d objects, want 1", len(entries))
-	}
-	// Nothing of the scratch preparation stays on this computer.
-	leftovers, _ := filepath.Glob(filepath.Join(os.TempDir(), "mewla-friends-media-*"))
-	if len(leftovers) != 0 {
-		t.Fatalf("scratch left behind: %v", leftovers)
-	}
-}

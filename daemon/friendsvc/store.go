@@ -191,8 +191,8 @@ func (s *Store) handleTaken(ctx context.Context, handle string) (bool, error) {
 
 func (s *Store) createPerson(ctx context.Context, p personRecord) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO people (id, account_id, handle, agent_name, pet_id, tz, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.AccountID, p.Handle, p.AgentName, p.PetID, p.TZ, p.CreatedAt)
+		`INSERT INTO people (id, account_id, handle, agent_name, pet_id, tz, auto_post, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.AccountID, p.Handle, p.AgentName, p.PetID, p.TZ, boolInt(p.AutoPost), p.CreatedAt)
 	return err
 }
 

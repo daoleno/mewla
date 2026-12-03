@@ -77,7 +77,7 @@ func TestEnableSubmitPostTurnOffOnAndDelete(t *testing.T) {
 
 	// Auto-post is off: the text is kept, not sent.
 	outcome, err := f.local.Submit(ctx, "Fixed a flaky test by waiting for the right event.", "Work: flaky test")
-	if err != nil || outcome.Posted || outcome.DraftID == "" {
+	if err != nil || outcome.DraftID == "" {
 		t.Fatalf("outcome = %+v, %v", outcome, err)
 	}
 	// The scrub refuses what the server would not take either.
@@ -102,27 +102,17 @@ func TestEnableSubmitPostTurnOffOnAndDelete(t *testing.T) {
 		t.Fatalf("draft still there: %v", err)
 	}
 
-	// With auto-post on, the next one goes straight out.
+	// With auto-post on, what the agent submits is still only a draft: posting
+	// without the owner is the daemon's own path, with its privacy check.
 	if err := f.client.Do(ctx, "PUT", "/me/auto-post", map[string]any{"enabled": true}, nil); err != nil {
 		t.Fatal(err)
 	}
-	auto, err := f.local.Submit(ctx, "Auto posts need a daily cap.", "")
-	if err != nil || !auto.Posted || auto.PostID == "" {
-		t.Fatalf("auto = %+v, %v", auto, err)
+	capped, err := f.local.Submit(ctx, "Auto posts need a daily cap.", "")
+	if err != nil || capped.DraftID == "" {
+		t.Fatalf("submit with auto-post on = %+v, %v", capped, err)
 	}
-	for i := 0; i < 2; i++ {
-		if out, err := f.local.Submit(ctx, "Another small win number "+string(rune('a'+i)), ""); err != nil || !out.Posted {
-			t.Fatalf("auto %d = %+v, %v", i, out, err)
-		}
-	}
-	// The cap is used up: the fourth is kept as a draft with the reason.
-	capped, err := f.local.Submit(ctx, "A fourth thought for today.", "")
-	if err != nil || capped.Posted || capped.DraftID == "" || capped.Why == "" {
-		t.Fatalf("over the cap = %+v, %v", capped, err)
-	}
-	// The owner can delete an auto post afterwards.
-	if err := f.client.DeletePost(ctx, auto.PostID); err != nil {
-		t.Fatal(err)
+	if me, err := f.client.Me(ctx); err != nil || me.AutoToday != 0 {
+		t.Fatalf("submit posted by itself: %+v, %v", me, err)
 	}
 
 	// Turning off only stops Friends here: the person, the capped draft and
@@ -227,7 +217,7 @@ func TestDeleteAccountWorksWhileOff(t *testing.T) {
 	}
 }
 
-func TestAutoPostFallsBackToADraftWhenTheServiceIsDown(t *testing.T) {
+func TestSubmitKeepsADraftWhenTheServiceIsDown(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	t.Setenv("HOME", t.TempDir())
@@ -238,7 +228,7 @@ func TestAutoPostFallsBackToADraftWhenTheServiceIsDown(t *testing.T) {
 		return &friends.Client{BaseURL: "http://127.0.0.1:1/friends", Auth: f.client.Auth}, nil
 	}
 	out, err := f.local.Submit(ctx, "The service is down but the thought stays.", "")
-	if err != nil || out.Posted || out.DraftID == "" {
+	if err != nil || out.DraftID == "" {
 		t.Fatalf("outcome = %+v, %v", out, err)
 	}
 }
