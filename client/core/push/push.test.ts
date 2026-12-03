@@ -19,6 +19,9 @@ describe("a tapped push opens", () => {
     // Friends' pushes (daemon/server/friends.go) open its drafts or its notifications.
     expect(pushLink({ type: "friends", screen: "drafts" })).toBe("mewla://friends/drafts");
     expect(pushLink({ type: "friends", screen: "notifications" })).toBe("mewla://friends/notifications");
+    // An auto post opens on its own page, where it can be deleted.
+    expect(pushLink({ type: "friends", screen: "post", post_id: "p 1" })).toBe("mewla://friends/post/p%201");
+    expect(pushLink({ type: "friends", screen: "post" })).toBeNull();
   });
   test("nothing for a push it does not know", () => {
     expect(pushLink({ screen: "unknown" })).toBeNull();

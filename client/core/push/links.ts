@@ -14,6 +14,8 @@ export function pushLink(data: unknown): string | null {
   };
   // Friends' pushes name a list of Friends (daemon/server/friends.go).
   if (fields.type === "friends" && (fields.screen === "drafts" || fields.screen === "notifications")) return `mewla://friends/${fields.screen}`;
+  // An auto post opens on its page, where its owner can delete it.
+  if (fields.type === "friends" && fields.screen === "post" && text("post_id")) return `mewla://friends/post/${encodeURIComponent(text("post_id")!)}`;
   const worker = text("worker_id");
   if (worker && server) return `mewla://sessions/${encodeURIComponent(worker)}${query({ serverId: server })}`;
   switch (fields.screen) {

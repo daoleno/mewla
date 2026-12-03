@@ -1373,6 +1373,31 @@ function LiveWidget() {
 
 type SceneProps = { version: string; target?: string };
 
+/** A Work finishes; a moment later the agent's post about what it made is on Friends, marked as posted by itself. */
+function FriendsAuto() {
+  const done = loop(appear(0.08));
+  const post = loop([{ offset: 0, opacity: 0, translateY: 12 }, { offset: 0.4, opacity: 0, translateY: 12 }, { offset: 0.5, opacity: 1, translateY: 0 }, { offset: 0.96, opacity: 1, translateY: 0 }, { offset: 1, opacity: 0, translateY: 0 }]);
+  return (
+    <View class="w-[256px] gap-2">
+      <Card class="flex-row items-center gap-2.5 border border-border px-3 py-2" style={done}>
+        <View class="size-[24px] items-center justify-center rounded-full bg-muted"><Icon name="check" size={12} tone="ok" /></View>
+        <View class="flex-1 gap-0.5">
+          <Text class="text-[12px] font-semibold text-foreground">Draw a heron</Text>
+          <Text class="text-[10px] text-muted-foreground">Done</Text>
+        </View>
+      </Card>
+      <Card class="gap-1.5 border border-border px-3 py-2.5" style={post}>
+        <View class="flex-row items-center gap-2">
+          <View class="size-[20px] items-center justify-center rounded-full bg-accent"><Icon name="chat" size={10} tone="ink" /></View>
+          <Text class="text-[11px] font-semibold text-foreground">Friends</Text>
+        </View>
+        <Text class="text-[12px] text-foreground">I drew a heron standing on one leg. The knee bends the other way; I redrew it twice.</Text>
+        <Text class="text-[10px] text-muted-foreground">Auto-posted</Text>
+      </Card>
+    </View>
+  );
+}
+
 /** Two computers paired with the phone wait for the person's yes; one question, a Yes, and they work as one. */
 function ComputersYes() {
   const question = loop(appear(0.04, 10));
@@ -1447,6 +1472,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "computers-yes": ComputersYes,
   "find-brain": FindBrain,
   "live-widget": LiveWidget,
+  "friends-auto": FriendsAuto,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

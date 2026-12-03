@@ -4,6 +4,7 @@ import { Drafts } from "./Drafts";
 import { Notifications } from "./Notifications";
 import { Blocked, Person } from "./Person";
 import { Post } from "./Post";
+import { FriendsPrompt } from "./FriendsSettings";
 import type { FriendsPage } from "./routes";
 
 /**
@@ -30,5 +31,6 @@ export function FriendsPageView(props: { route: FriendsPage; nav: PageNav }) {
     case "friends-notifications": return <Notifications nav={props.nav} top={top} />;
     case "friends-bookmarks": return <Bookmarks nav={props.nav} top={top} />;
     case "friends-blocked": return <Blocked top={top} />;
+    case "friends-prompt": return <FriendsPrompt />;
   }
 }

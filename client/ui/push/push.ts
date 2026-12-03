@@ -203,7 +203,8 @@ export function openNotificationLink(url: string): void {
       if (link.path[0]) return openPage({ name: "session", workerId: link.path[0] });
       return goHome({ tray: true });
     case "friends": {
-      // Friends' own pushes: its drafts or its notifications.
+      // Friends' own pushes: its drafts, its notifications, or a post it made by itself.
+      if (link.path[0] === "post" && link.path[1]) return openPage({ name: "computer" }, { name: "friends" }, { name: "friends-post", id: link.path[1] });
       const list = link.path[0] === "drafts" ? "friends-drafts" : link.path[0] === "notifications" ? "friends-notifications" : null;
       return openPage({ name: "computer" }, { name: "friends" }, ...(list ? [{ name: list } as const] : []));
     }

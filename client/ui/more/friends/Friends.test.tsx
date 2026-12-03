@@ -80,13 +80,13 @@ describe("Friends in Labs", () => {
     expect(app.texts()).toContain("Signed in as me@example.com");
   });
 
-  test("Post without asking asks first, and turns on only when the person agrees", async () => {
+  test("Post by itself asks first, and turns on only when the person agrees", async () => {
     const c = computer(on(), (op) => (op.op === "auto_post" ? on({ me: { ...me, auto_post: op.enabled === true } }) : undefined), { name: "settings-friends" });
     const app = await open(HARNESS, c.options);
     await app.waitFor("id:friends-auto-post");
     app.onDialog(() => "Keep asking me");
     await answering(app, () => app.press("id:friends-auto-post"));
-    expect(app.dialogs()[0].title).toBe("Post without asking?");
+    expect(app.dialogs()[0].title).toBe("Post by itself?");
     expect(c.ops.some((op) => op.op === "auto_post")).toBe(false);
     app.onDialog(() => "Turn on");
     await answering(app, () => app.press("id:friends-auto-post"));
@@ -503,6 +503,53 @@ describe("a draft being edited", () => {
     await answering(app, () => app.press("id:draft-discard-d2"));
     await app.waitFor("id:draft-d2", { state: "gone" });
     expect(app.value("id:draft-text-d1")).toBe("My words");
+  });
+});
+
+describe("what auto-post shares", () => {
+  test("Settings shows whether Brain tuned it and opens it read-only", async () => {
+    const prompt = "# Friends\n\nShare what was made.\n\n## Never reveal a project\n\nWrite in Chinese.";
+    const c = computer(on({ prompt, prompt_custom: true }), () => undefined, { name: "settings-friends" });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:friends-prompt");
+    expect(app.texts()).toContain("Tuned through Brain");
+    await app.press("id:friends-prompt");
+    await app.waitFor("id:friends-prompt-page");
+    await app.waitFor("id:friends-prompt-text");
+    expect(app.shows("text:Write in Chinese.")).toBe(true);
+  });
+
+  test("an older computer that sends no prompt shows no row", async () => {
+    const c = computer(on(), () => undefined, { name: "settings-friends" });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:friends-auto-post");
+    expect(app.shows("id:friends-prompt")).toBe(false);
+  });
+});
+
+describe("a post made by itself", () => {
+  test("has Delete on its page, where its notification lands; it asks once, then deletes", async () => {
+    const auto = post("p9", { author: me, mine: true, via: "auto", text: "I drew a heron." });
+    const c = computer(on(), (op) => {
+      if (op.path === "/posts/p9" && op.method === "GET") return { status: 200, body: { post: auto, comments: [] } };
+      if (op.path === "/posts/p9" && op.method === "DELETE") return { status: 200, body: { deleted: true } };
+      if (op.path === "/people/u-me") return { status: 200, body: { ...me, followers: 0, following: 0, posts: 1, followed: false, blocked: false, mine: true, created_at: 0 } };
+      return { status: 404 };
+    }, { name: "friends-post", id: "p9" });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:friends-post-delete");
+    app.onDialog(() => "Delete");
+    await answering(app, () => app.press("id:friends-post-delete"));
+    expect(app.dialogs()[0].title).toBe("Delete this post?");
+    await app.waitUntil(() => c.ops.some((op) => op.path === "/posts/p9" && op.method === "DELETE"));
+  });
+
+  test("a post the owner approved keeps Delete in its menu only", async () => {
+    const approved = post("p8", { author: me, mine: true, via: "approved" });
+    const c = computer(on(), (op) => (op.path === "/posts/p8" && op.method === "GET" ? { status: 200, body: { post: approved, comments: [] } } : { status: 404 }), { name: "friends-post", id: "p8" });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:friends-post-more");
+    expect(app.shows("id:friends-post-delete")).toBe(false);
   });
 });
 

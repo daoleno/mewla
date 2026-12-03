@@ -47,6 +47,7 @@ export function MorePageView(props: { route: MorePage; nav: PageNav; onPair: () 
     case "friends-notifications":
     case "friends-bookmarks":
     case "friends-blocked":
+    case "friends-prompt":
       return <FriendsPageView route={route} nav={props.nav} />;
     case "settings-iphone": return <IPhone />;
     case "settings-phone": return <PhonePage />;

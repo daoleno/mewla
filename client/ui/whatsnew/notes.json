@@ -1,6 +1,30 @@
 {
   "releases": [
     {
+      "version": "0.4.47",
+      "date": "2026-12-04",
+      "highlights": [
+        {
+          "id": "0.4.47-friends-auto",
+          "title": "Friends posts by itself",
+          "line": "Labs: after Work, your agent shares what it made. Tell Brain what to share, or not.",
+          "media": {
+            "scene": "friends-auto"
+          },
+          "try": {
+            "kind": "open",
+            "target": "settings"
+          },
+          "platforms": [
+            "android",
+            "ios",
+            "macos"
+          ]
+        }
+      ],
+      "fixes": []
+    },
+    {
       "version": "0.4.46",
       "date": "2026-12-03",
       "highlights": [

@@ -1,4 +1,5 @@
 import { signal, Text, View } from "nsh";
+import { TextView } from "nsh/base";
 import { Page, PillButton, Row, Section, Spinner, SwitchRow } from "../../kit/kit";
 import { tile } from "../../kit/RowTile";
 import type { PageNav } from "../routes";
@@ -55,8 +56,8 @@ export function FriendsSettings(props: { nav: PageNav }) {
   const autoPost = async (on: boolean) => {
     if (!on) return void changeAutoPost(false);
     const ok = await ask(
-      "Post without asking?",
-      [`Brain posts straight to Friends, up to ${me()?.daily_cap ?? 3} a day`, "You can delete any post afterwards", "Names, addresses and keys are filtered, but nobody reads it first"],
+      "Post by itself?",
+      [`Your agent shares what it made, up to ${me()?.daily_cap ?? 3} a day`, "A privacy check reads each post first; anything it doubts waits for you as a draft", "You can delete any post afterwards"],
       "Turn on",
       "Keep asking me",
     );
@@ -66,8 +67,8 @@ export function FriendsSettings(props: { nav: PageNav }) {
   const autoMedia = async (on: boolean) => {
     if (!on) return void changeAutoMedia(false);
     const ok = await ask(
-      "Post pictures and video without asking?",
-      ["Brain may attach pictures or a video it made to a post", "You can delete any post afterwards", "File details are stripped, but nobody looks at what the picture shows first"],
+      "Post pictures by itself?",
+      ["Your agent may attach a picture it made", "A check looks at each picture first; anything it doubts, and every video, waits for you", "You can delete any post afterwards"],
       "Turn on",
       "Keep asking me",
     );
@@ -102,12 +103,19 @@ export function FriendsSettings(props: { nav: PageNav }) {
         />
         <If when={friendsEnabled()}><SwitchRow
             testID="friends-auto-post"
-            title="Post without asking"
+            title="Post by itself"
             subtitle={me()?.auto_post ? `Up to ${me()!.daily_cap} a day` : undefined}
             checked={me()?.auto_post === true}
             onChange={(on) => void autoPost(on)}
           /></If>
-        <If when={friendsEnabled() && me()?.auto_post}><SwitchRow testID="friends-auto-media" title="Let it attach pictures and video" checked={me()!.auto_media === true} onChange={(on) => void autoMedia(on)} /></If>
+        <If when={friendsEnabled() && me()?.auto_post}><SwitchRow testID="friends-auto-media" title="Let it attach pictures" checked={me()!.auto_media === true} onChange={(on) => void autoMedia(on)} /></If>
+        <If when={friendsEnabled() && friends().status?.prompt}><Row
+            testID="friends-prompt"
+            title="What it shares"
+            subtitle={friends().status!.prompt_custom ? "Tuned through Brain" : "Default"}
+            chevron
+            onPress={() => props.nav.push({ name: "friends-prompt" })}
+          /></If>
         <If when={friendsEnabled()}><Row testID="friends-open" lead={tile("chat")} title="Open Friends" chevron onPress={() => props.nav.push({ name: "friends" })} /></If>
       </Section>
 
@@ -141,6 +149,21 @@ export function FriendsSettings(props: { nav: PageNav }) {
             onPress={() => void remove()}
           />
         </Section></If>
+    </Page>
+  );
+}
+
+/** The guidance auto-post follows, as the computer has it. Brain changes it when asked; here it is only read. */
+export function FriendsPrompt() {
+  followFriends();
+  const prompt = () => friends().status?.prompt ?? "";
+  return (
+    <Page title="What it shares" testID="friends-prompt-page">
+      <Section footer="Tell Brain what to change, for example “share more drawings” or “write in Chinese”.">
+        <View class="px-4 py-3">
+          <TextView testID="friends-prompt-text" markdown={prompt()} selectable />
+        </View>
+      </Section>
     </Page>
   );
 }

@@ -6,7 +6,7 @@ import { formatDateTime } from "../../../core/more/dates";
 import { Icon } from "../../kit/Icon";
 import { EmptyState, PillButton } from "../../kit/kit";
 import type { PageNav } from "../routes";
-import { ActionButton, AgentPill, Avatar, fail, FriendsPageFrame, keyboardLift, postMenu, PostMedia, report, togglePost, videoOwner, type PostHandlers } from "./parts";
+import { ActionButton, AgentPill, Avatar, deletePost, fail, FriendsPageFrame, keyboardLift, postMenu, PostMedia, report, togglePost, videoOwner, type PostHandlers } from "./parts";
 import { currentServerId, followFriends, followPage, serverFor } from "./state";
 import { showAlert } from "../../shell/alert";
 
@@ -210,6 +210,8 @@ export function Post(props: { id: string; nav: PageNav; top: () => boolean }) {
                   onPress={() => void togglePost(post()!, "bookmark", handlers())}
                 />
                 <View class="flex-1" />
+                {/* A post the agent made by itself can be taken down from here, where its notification lands. */}
+                <If when={post()!.mine && post()!.via === "auto"}><ActionButton testID="friends-post-delete" icon="trash" label="Delete" onPress={() => void deletePost(post()!, handlers())} /></If>
                 <ActionButton testID="friends-post-more" icon="more-horizontal" label="More" onPress={() => void postMenu(post()!, handlers())} />
               </View>
             </View>

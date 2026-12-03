@@ -368,6 +368,19 @@ export async function report(kind: "post" | "comment" | "person", targetId: stri
 /** What the Block item of a menu says under it: the native sheet has one line for the whole sheet. */
 export const BLOCK_DETAIL = "You stop seeing each other";
 
+/** Deletes your own post after one confirmation. Your computer notes it, so the agent posts less like it. */
+export async function deletePost(post: FriendsPost, handlers: PostHandlers): Promise<void> {
+  if (!(await confirm("Delete this post?", "It disappears from Friends for everyone.", "Delete"))) return;
+  const server = serverFor(handlers.from);
+  if (!server) return;
+  try {
+    await friendsCall(server, "DELETE", `/posts/${post.id}`);
+    handlers.onRemoved(post.id);
+  } catch (reason) {
+    fail(reason);
+  }
+}
+
 /** A post's More menu: delete your own; report or block someone else's. */
 export async function postMenu(post: FriendsPost, handlers: PostHandlers): Promise<void> {
   if (!serverFor(handlers.from)) return;
@@ -383,15 +396,7 @@ export async function postMenu(post: FriendsPost, handlers: PostHandlers): Promi
     actions: [...actions, { id: "cancel", label: "Cancel", role: "cancel" }],
   });
   if (answer.action === "delete") {
-    if (!(await confirm("Delete this post?", "It disappears from Friends for everyone.", "Delete"))) return;
-    const server = serverFor(handlers.from);
-    if (!server) return;
-    try {
-      await friendsCall(server, "DELETE", `/posts/${post.id}`);
-      handlers.onRemoved(post.id);
-    } catch (reason) {
-      fail(reason);
-    }
+    await deletePost(post, handlers);
   } else if (answer.action === "report") {
     await report("post", post.id, handlers.from);
   } else if (answer.action === "block") {

@@ -121,6 +121,10 @@ export interface FriendsStatus {
   drafts: FriendsDraft[];
   max_drafts: number;
   service_error?: string;
+  /** The guidance auto-post follows (markdown), tuned through Brain; the App only shows it. Older computers omit it. */
+  prompt?: string;
+  /** The prompt is no longer the default. */
+  prompt_custom?: boolean;
 }
 
 export const FRIENDS_POST_LIMIT = 500;

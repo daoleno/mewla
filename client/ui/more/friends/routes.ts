@@ -6,4 +6,5 @@ export type FriendsPage =
   | { name: "friends-drafts" }
   | { name: "friends-notifications" }
   | { name: "friends-bookmarks" }
-  | { name: "friends-blocked" };
+  | { name: "friends-blocked" }
+  | { name: "friends-prompt" };
