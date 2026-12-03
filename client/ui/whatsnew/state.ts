@@ -203,9 +203,6 @@ const quiet = derived(() => mayOffer({
   needsPerson: brainNeedsPerson(),
 }));
 
-/** Whether Brain home is quiet enough for the sheet (exported for tests and the dev row). */
-export const quietHome = quiet;
-
 // The quiet moment: Brain home quiet for QUIET_MS with something to show. Any change restarts the wait.
 effect(() => {
   if (!quiet() || pending().length === 0) return;

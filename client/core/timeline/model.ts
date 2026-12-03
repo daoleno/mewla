@@ -1412,10 +1412,6 @@ function patchSummaryTitle(files: PatchFileSummary[]) {
     : `Edit ${files.length} files`;
 }
 
-export function patchDisplayPath(file: PatchFileSummary) {
-  return file.movePath ? `${file.path} -> ${file.movePath}` : file.path;
-}
-
 function knownPatchTotals(files: PatchFileSummary[]): {
   totalAdded?: number;
   totalRemoved?: number;

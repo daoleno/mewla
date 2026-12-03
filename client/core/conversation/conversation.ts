@@ -278,18 +278,6 @@ export function isProviderActivityRunning(
   return activity?.status === "running";
 }
 
-export function isProviderActivityTerminal(
-  activity?: ProviderActivity | null,
-): boolean {
-  return Boolean(
-    activity &&
-    (activity.status === "completed" ||
-      activity.status === "failed" ||
-      activity.status === "interrupted" ||
-      activity.status === "cancelled"),
-  );
-}
-
 function normalizeProviderActivityStatus(
   value: unknown,
 ): ProviderActivityStatus | undefined {

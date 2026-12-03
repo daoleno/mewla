@@ -105,11 +105,6 @@ function wallTime(at: number, item: CalendarItem, clock: CalendarClock): string 
   return clock.format.time(at, item.timezone, item.timezone !== clock.zones.device);
 }
 
-/** The time on an agenda row: in the item's own zone. */
-export function rowTime(item: CalendarItem, clock: CalendarClock): string {
-  return wallTime(itemInstant(item), item, clock);
-}
-
 /** "Every day at 8:30 PM", "Weekdays at 9:00 AM", "Every Monday at 9:00 AM", "Oct 28 at 8:30 PM". */
 export function scheduleLine(item: CalendarItem, clock: CalendarClock): string {
   const at = itemInstant(item);
