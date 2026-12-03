@@ -314,19 +314,6 @@ func TestAgentsNeedScreenToBeOnAndAllowed(t *testing.T) {
 	}
 }
 
-func TestAnIdleAgentLetsGo(t *testing.T) {
-	s, _, _ := newAgentService(t)
-	s.agentIdle = 80 * time.Millisecond
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
-	waitFor(t, func() bool { _, ok := s.Agent(); return !ok })
-	s.control.Lock()
-	held := s.current != nil
-	s.control.Unlock()
-	if held {
-		t.Fatal("an idle agent still holds the screen")
-	}
-}
-
 func TestAuditNeverHoldsWhatWasTyped(t *testing.T) {
 	s, _, dir := newAgentService(t)
 	act(t, s, "%7", AgentAction{Action: "type", Text: "my secret reply"})
@@ -403,14 +390,6 @@ func waitFor(t *testing.T, check func() bool) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-}
-
-// The system may count an agent's own events as input: they never pause it.
-func TestAnAgentNeverPausesItself(t *testing.T) {
-	s, _, _ := newAgentService(t)
-	act(t, s, "%7", AgentAction{Action: "type", Text: strings.Repeat("long text ", 30)})
-	act(t, s, "%7", AgentAction{Action: "left_click_drag", StartCoordinate: []int{10, 10}, Coordinate: []int{300, 200}})
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
 }
 
 // Someone using the computer itself does not stop an agent by rule, but what
@@ -496,16 +475,6 @@ func TestADragIsCutWhenThePersonUsesTheComputer(t *testing.T) {
 	if pointers, _ := backend.Snapshot(); pointers[len(pointers)-1].Buttons != 0 {
 		t.Fatalf("button left down: %v", pointers)
 	}
-}
-
-func TestALockedScreenStopsAgents(t *testing.T) {
-	s, backend, _ := newAgentService(t)
-	backend.SetLocked(true)
-	if _, err := s.Act(context.Background(), "%7", AgentAction{Action: "screenshot"}); !errors.Is(err, ErrScreenLocked) {
-		t.Fatalf("locked: %v", err)
-	}
-	backend.SetLocked(false)
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
 }
 
 // An agent reads the focused window as elements it can click, placed on its

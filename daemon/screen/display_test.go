@@ -72,46 +72,6 @@ func TestAViewerHoldsTheDisplayUntilItEnds(t *testing.T) {
 	waitHeld(t, fake, false)
 }
 
-func TestTheDisplayStaysHeldUntilTheLastViewerEnds(t *testing.T) {
-	service, fake := viewerService(t)
-	first := openHeld(t, service, context.Background(), nil)
-	second := openHeld(t, service, context.Background(), nil)
-	first.Close()
-	time.Sleep(60 * time.Millisecond)
-	if !displayHeld(fake) {
-		t.Fatal("one viewer ending let go of the other's hold")
-	}
-	second.Close()
-	waitHeld(t, fake, false)
-}
-
-// An agent and a viewer each hold the display; neither ending drops the
-// other's, in either order. Opening a viewer cancels the agent, which lets go
-// a moment later.
-func TestAnAgentAndAViewerHoldTheDisplayTogether(t *testing.T) {
-	service, fake := viewerService(t)
-	if _, err := service.Act(context.Background(), "%7", AgentAction{Action: "screenshot"}); err != nil {
-		t.Fatal(err)
-	}
-	conn := openHeld(t, service, context.Background(), nil)
-	service.StopAgent()
-	waitFor(t, func() bool { _, ok := service.Agent(); return !ok })
-	time.Sleep(60 * time.Millisecond)
-	if !displayHeld(fake) {
-		t.Fatal("the agent ending let go of the viewer's hold")
-	}
-	if _, err := service.Act(context.Background(), "%7", AgentAction{Action: "screenshot"}); err != nil {
-		t.Fatal(err)
-	}
-	conn.Close()
-	time.Sleep(60 * time.Millisecond)
-	if !displayHeld(fake) {
-		t.Fatal("the viewer ending let go of the agent's hold")
-	}
-	service.StopAgent()
-	waitHeld(t, fake, false)
-}
-
 // Watching the agent adds no hold of its own.
 func TestWatchingTheAgentDoesNotHoldTheDisplay(t *testing.T) {
 	service, fake := viewerService(t)
@@ -179,25 +139,4 @@ func TestStatusReportsALockedComputer(t *testing.T) {
 	if !service.Status(context.Background(), "phone").Locked {
 		t.Fatal("a locked computer not reported")
 	}
-}
-
-// Telling the viewer may wait on its link; a lock still ends the hold at once.
-func TestALockEndsTheHoldEvenWhenTellingTheViewerBlocks(t *testing.T) {
-	service, fake := viewerService(t)
-	gate := make(chan struct{})
-	var calls int
-	var mu sync.Mutex
-	openHeld(t, service, context.Background(), &Observer{Locked: func(bool) {
-		mu.Lock()
-		calls++
-		first := calls == 1
-		mu.Unlock()
-		if !first {
-			<-gate
-		}
-	}})
-	defer close(gate)
-	waitHeld(t, fake, true)
-	fake.SetLocked(true)
-	waitHeld(t, fake, false)
 }

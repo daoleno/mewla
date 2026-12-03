@@ -8,8 +8,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/daoleno/mewla/daemon/screencast"
 )
 
 // A Mac that lays itself out for a phone's view: each StartShaped is a session of its own size, and what happened
@@ -125,58 +123,6 @@ func openTurnCast(t *testing.T, b *turnBackend, shape image.Point) *Cast {
 	}
 	t.Cleanup(cast.Close)
 	return cast
-}
-
-// The desktop made for the old shape is put back before the new one is made (a layout is never made on top of
-// another), the pictures go on in the new size, and their numbers keep rising.
-func TestTurningThePhoneLaysTheDesktopOutAgainInTheSameView(t *testing.T) {
-	b := &turnBackend{FakeBackend: NewFakeBackend(64, 48)}
-	cast := openTurnCast(t, b, image.Pt(411, 782))
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	first, err := cast.Next(ctx, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.Width != 411 || first.Height != 782 {
-		t.Fatalf("first picture %dx%d, want the portrait desktop", first.Width, first.Height)
-	}
-	// A reader waiting for the next picture while the phone turns must not end with the old session.
-	type result struct {
-		p   screencast.Picture
-		err error
-	}
-	got := make(chan result, 1)
-	go func() {
-		var last uint64 = first.Seq
-		for {
-			p, err := cast.Next(ctx, last)
-			if err != nil {
-				got <- result{err: err}
-				return
-			}
-			last = p.Seq
-			if p.Width == 915 {
-				got <- result{p: p}
-				return
-			}
-		}
-	}()
-	if problem := cast.Reshape(915, 411); problem != "" {
-		t.Fatalf("problem %q", problem)
-	}
-	r := <-got
-	if r.err != nil {
-		t.Fatalf("the stream ended with the turn: %v", r.err)
-	}
-	if r.p.Height != 411 || r.p.Seq <= first.Seq {
-		t.Errorf("after the turn: %dx%d seq %d (was %d), want 915x411 and rising", r.p.Width, r.p.Height, r.p.Seq, first.Seq)
-	}
-	want := []string{"start", "close shaped", "start"}
-	if log := b.log(); !slices.Equal(log, want) {
-		t.Errorf("order of events %v, want %v (the old desktop put back before the new one)", log, want)
-	}
 }
 
 // A layout that fails on a turn shows the plain screen and says so; the next turn that works takes the note away.

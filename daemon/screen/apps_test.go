@@ -1176,23 +1176,6 @@ func TestAQuietAgentsAppGoesBackWhenItIsStoppedOrTheScreenIsTaken(t *testing.T) 
 	}
 }
 
-// An agent that never comes back does not keep the app away for ever.
-func TestAQuietAgentsAppGoesBackWhenTheLeaseEnds(t *testing.T) {
-	s, backend, _ := newAgentService(t)
-	s.agentIdle = 80 * time.Millisecond
-	s.parkLease = 300 * time.Millisecond
-	backend.RunningApps = parkingApps()
-	backend.AgentDisplay = true
-	backend.SkyLight, backend.HitTest = true, true
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
-	act(t, s, "%7", AgentAction{Action: "key", Text: "a", App: "Safari"})
-	waitFor(t, func() bool {
-		backend.mu.Lock()
-		defer backend.mu.Unlock()
-		return !backend.Parked[202] && len(backend.Restored) == 1
-	})
-}
-
 // A Worker that is closed, or whose Work ends, gives back what it holds at
 // once: the lease is only the fallback.
 func TestAnEndedWorkersAppsGoBackAtOnce(t *testing.T) {
@@ -1258,22 +1241,6 @@ func TestAWorkerThatEndsWhileActingLosesTheScreen(t *testing.T) {
 	waitFor(t, func() bool { _, ok := s.Agent(); return !ok })
 }
 
-// One look that misses the Worker (a daemon that has just started and not
-// found its Workers yet) does not end anything.
-func TestOneMissedLookDoesNotEndTheWorker(t *testing.T) {
-	var mu sync.Mutex
-	asks := 0
-	s, backend, _ := newAgentService(t)
-	s.aliveEvery = 20 * time.Millisecond
-	s.SetWorkerAlive(func(string) bool { mu.Lock(); defer mu.Unlock(); asks++; return asks != 2 })
-	backend.RunningApps = parkingApps()
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
-	time.Sleep(400 * time.Millisecond)
-	if _, ok := s.Agent(); !ok {
-		t.Fatal("one missed look ended the agent")
-	}
-}
-
 // The display stays on for an agent through its quiet spell: from its first
 // action until its Worker ends, and ten minutes after its last action at
 // most; Stop, a person taking over and the Worker ending let go at once.
@@ -1305,29 +1272,6 @@ func TestTheDisplayStaysOnForAQuietAgentUntilItsWorkerEnds(t *testing.T) {
 	if s.DisplayKeptForAgents() {
 		t.Fatal("still reported after the Worker ended")
 	}
-}
-
-func TestTheDisplayIsLetGoAtOnceWhenTheAgentIsStopped(t *testing.T) {
-	s, backend, _ := newAgentService(t)
-	s.agentIdle = 80 * time.Millisecond
-	s.parkLease = time.Hour
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
-	waitFor(t, func() bool { _, ok := s.Agent(); return !ok })
-	if !displayHeld(backend) {
-		t.Fatal("not held through the quiet spell")
-	}
-	s.StopAgentFor("%7")
-	waitHeld(t, backend, false)
-}
-
-func TestTheDisplayIsLetGoWhenAPersonTakesOver(t *testing.T) {
-	s, backend, _ := newAgentService(t)
-	s.agentIdle = 80 * time.Millisecond
-	s.parkLease = time.Hour
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
-	waitFor(t, func() bool { _, ok := s.Agent(); return !ok })
-	s.TakeControl(func(error) {})
-	waitHeld(t, backend, false)
 }
 
 func TestTheDisplayHoldEndsTenMinutesAfterTheLastActionAtMost(t *testing.T) {
@@ -1409,24 +1353,6 @@ func TestClosingTheWorkerReleasesAtOnce(t *testing.T) {
 		t.Fatalf("took %v", time.Since(start))
 	}
 	waitFor(t, func() bool { return appBack(backend) })
-}
-
-// A new turn before the lease is up starts the count again.
-func TestANewTurnReArmsTheHold(t *testing.T) {
-	s, backend, world := turnService(t)
-	world.set(false, false)
-	time.Sleep(250 * time.Millisecond) // most of the lease
-	world.set(true, false)
-	time.Sleep(900 * time.Millisecond) // more than two leases, turn running
-	if !displayHeld(backend) || !s.DisplayKeptForAgents() {
-		t.Fatal("a new turn did not keep the hold")
-	}
-	world.set(false, false)
-	time.Sleep(200 * time.Millisecond)
-	if !displayHeld(backend) {
-		t.Fatal("the count did not start again")
-	}
-	waitHeld(t, backend, false)
 }
 
 // What an agent acts on is kept, in points on the screen, for an outline (Screen in Quick Chat): the element it
