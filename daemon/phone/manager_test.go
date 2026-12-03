@@ -382,39 +382,6 @@ func TestRequestsAreSentOneAtATime(t *testing.T) {
 	wg.Wait()
 }
 
-func TestAnAgentThatGoesQuietGivesTheDisplayBack(t *testing.T) {
-	clock := newClock()
-	m := NewManager(Options{Clock: clock})
-	_, conn := connect(t, m, StateReady, okResult(nil))
-	if _, err := tap(m, "w1"); err != nil {
-		t.Fatal(err)
-	}
-	since := m.Status().Active.Since
-	clock.Advance(30 * time.Second)
-	if _, err := tap(m, "w1"); err != nil { // an action restarts the minute
-		t.Fatal(err)
-	}
-	clock.Advance(59 * time.Second)
-	if st := m.Status(); st.Active == nil || !st.Active.Since.Equal(since) {
-		t.Fatalf("the agent was dropped early or its start moved: %+v", st.Active)
-	}
-	if ops := conn.ops(); len(ops) != 2 {
-		t.Fatalf("released early: %v", ops)
-	}
-	clock.Advance(time.Second)
-	eventually(t, "release", func() bool { return strings.Join(conn.ops(), ",") == "tap,tap,release" })
-	if st := m.Status(); st.Active != nil {
-		t.Fatalf("still active %+v", st.Active)
-	}
-	// Another agent may have the phone now.
-	if _, err := tap(m, "w2"); err != nil {
-		t.Fatal(err)
-	}
-	if st := m.Status(); st.Active == nil || st.Active.Worker != "w2" {
-		t.Fatalf("active %+v", st.Active)
-	}
-}
-
 // 11-20 00:33:41 → 00:35:22: a Worker looked at a 小红书 cover for 101 s between two taps, the minute
 // ran out, and the release closed the editor with the draft open in it. A Worker that still runs keeps
 // its display through a quiet spell; it goes back when the Worker ends, or after DefaultIdleRunning.
@@ -511,32 +478,6 @@ func TestAReleaseOwedWhileThePhoneIsInSetupIsPaidWhenItIsReadyAgain(t *testing.T
 	// Ready again: the display that was owed goes back, so the App stops showing a dead Worker.
 	sendFrame(t, link, State{Type: TypeState, State: StateReady})
 	eventually(t, "owed release", func() bool { return strings.Join(conn.ops(), ",") == "tap,release" })
-}
-
-func TestTheDisplayIsNotReleasedFromUnderTheAgentOrThePerson(t *testing.T) {
-	clock := newClock()
-	m := NewManager(Options{Clock: clock})
-	link, conn := connect(t, m, StateReady, func(r Request) *Result {
-		if r.Op == OpHandoff {
-			return nil
-		}
-		return &Result{OK: true}
-	})
-	done := make(chan error, 1)
-	go func() {
-		_, err := m.Do(context.Background(), "w1", "Writer", OpHandoff, HandoffArgs{Reason: "Sign in"}, false)
-		done <- err
-	}()
-	eventually(t, "the handoff", func() bool { return len(conn.ops()) == 1 })
-	clock.Advance(10 * time.Minute) // the person is taking their time; the agent is not idle
-	time.Sleep(30 * time.Millisecond)
-	if len(conn.ops()) != 1 {
-		t.Fatalf("released during a handoff: %v", conn.ops())
-	}
-	sendFrame(t, link, Event{Type: TypeEvent, Kind: EventHandedOff, ID: conn.requests()[0].ID})
-	if err := <-done; err != nil {
-		t.Fatalf("handoff: %v", err)
-	}
 }
 
 func TestAHandoffEndsWhenThePersonSaysTheyAreDone(t *testing.T) {

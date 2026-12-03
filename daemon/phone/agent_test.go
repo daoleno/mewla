@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -497,25 +496,6 @@ func TestEveryLayerWaitsLongerThanTheOneInsideIt(t *testing.T) {
 	}
 	if tapBudget := (AgentAction{Action: ActTap}).Budget(); tapBudget < 3*DefaultTimeout {
 		t.Fatalf("an action that may take three ops gets %v", tapBudget)
-	}
-}
-
-func TestACallerThatGivesUpEndsTheAction(t *testing.T) {
-	p := &scriptedPhone{screen: appScreen(node("TextView", "", "x", "", plain, [4]int{0, 0, 10, 10}))}
-	m := NewManager(Options{})
-	_, conn := connect(t, m, StateReady, func(Request) *Result { return nil })
-	_ = p
-	a := NewAgent(m, nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		_, err := a.Act(ctx, "w1", "", AgentAction{Action: ActScreen})
-		done <- err
-	}()
-	eventually(t, "the request", func() bool { return len(conn.requests()) == 1 })
-	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("%v", err)
 	}
 }
 

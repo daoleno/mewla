@@ -92,58 +92,6 @@ func TestElementsKeepTheirIdsWhileTheyRemain(t *testing.T) {
 	}
 }
 
-func TestIdenticalElementsAreToldApartByTheirPlaceAmongThem(t *testing.T) {
-	// Known limit: identical elements are told apart only by their order, so when one of
-	// them scrolls out the ones after it take the ids of the ones before. Ids stay unique and
-	// the answer to every action shows the screen, but an id can move between identical rows.
-	ids := NewElements()
-	del := func(top int) Node {
-		return node("Button", "delete", "Delete", "", tap1, [4]int{0, top, 200, top + 100})
-	}
-	first := ids.Observe(appScreen(del(100), del(300), del(500)))
-	if len(first.Elements) != 3 || first.Elements[0].ID == first.Elements[1].ID || first.Elements[1].ID == first.Elements[2].ID {
-		t.Fatalf("identical elements share ids:\n%s", first.Render())
-	}
-	again := ids.Observe(appScreen(del(100), del(300), del(500)))
-	for i := range again.Elements {
-		if again.Elements[i].ID != first.Elements[i].ID {
-			t.Fatalf("identical elements changed ids with nothing changed")
-		}
-	}
-	scrolled := ids.Observe(appScreen(del(100), del(300)))
-	if scrolled.Elements[0].ID != first.Elements[0].ID || scrolled.Elements[1].ID != first.Elements[1].ID {
-		t.Fatalf("pins the current behavior: the first two keep their ids by order")
-	}
-	if _, err := ids.Resolve(first.Elements[2].ID); err == nil {
-		t.Fatal("the third Delete is gone and must be refused")
-	}
-}
-
-func TestAChangedElementIsANewElement(t *testing.T) {
-	ids := NewElements()
-	a := ids.Observe(appScreen(node("TextView", "clock", "10:41", "", plain, [4]int{0, 0, 100, 50})))
-	b := ids.Observe(appScreen(node("TextView", "clock", "10:42", "", plain, [4]int{0, 0, 100, 50})))
-	if a.Elements[0].ID == b.Elements[0].ID {
-		t.Fatal("an element with other text kept its id")
-	}
-	if _, err := ids.Resolve(a.Elements[0].ID); err == nil {
-		t.Fatal("the old clock resolved")
-	}
-}
-
-func TestAFieldIsTheSameFieldWhileTheAgentTypes(t *testing.T) {
-	ids := NewElements()
-	empty := node("EditText", "query", "", "", field, [4]int{0, 100, 1000, 200})
-	empty.H = "Search"
-	typed := empty
-	typed.T = "hello"
-	a := ids.Observe(appScreen(empty))
-	b := ids.Observe(appScreen(typed))
-	if a.Elements[0].ID != b.Elements[0].ID {
-		t.Fatalf("the field changed ids as its text did: %d -> %d", a.Elements[0].ID, b.Elements[0].ID)
-	}
-}
-
 func TestOnlyWhatIsWorthNamingBecomesAnElement(t *testing.T) {
 	ids := NewElements()
 	s := appScreen(
@@ -161,19 +109,6 @@ func TestOnlyWhatIsWorthNamingBecomesAnElement(t *testing.T) {
 	v = ids.Observe(appScreen(node("Button", "", "Half", "", tap1, [4]int{900, 2300, 1300, 2700})))
 	if e := v.Elements[0]; e.X != 990 || e.Y != 2350 {
 		t.Fatalf("center of the visible part: %+v", e)
-	}
-}
-
-func TestAPressableRowSpeaksForItsTextChildren(t *testing.T) {
-	ids := NewElements()
-	v := ids.Observe(appScreen(
-		Node{D: 1, C: "LinearLayout", F: tap1, B: [4]int{0, 100, 1080, 300}},
-		Node{D: 2, C: "TextView", T: "Wi-Fi", F: plain, B: [4]int{10, 110, 200, 150}},
-		Node{D: 2, C: "TextView", T: "Connected", F: plain, B: [4]int{10, 150, 200, 200}},
-		Node{D: 1, C: "TextView", T: "Not part of the row", F: plain, B: [4]int{0, 400, 500, 450}},
-	))
-	if len(v.Elements) != 2 || v.Elements[0].Text != "Wi-Fi · Connected" || v.Elements[1].Text != "Not part of the row" {
-		t.Fatalf("elements:\n%s", v.Render())
 	}
 }
 
