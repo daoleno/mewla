@@ -5,7 +5,9 @@
       "date": "2026-12-03",
       "highlights": [],
       "fixes": [
-        "On a Linux computer, a sign-in page an agent leaves for you stays on Screen after it ends."
+        "On a Linux computer, a sign-in page an agent leaves for you stays on Screen after it ends.",
+        "Typing in a Work file while it autosaves no longer makes every later save fail.",
+        "Editing a Calendar action that already ran no longer leaves it stuck; Retry now runs it again."
       ]
     },
     {
