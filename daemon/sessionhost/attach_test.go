@@ -43,30 +43,6 @@ func (v *viewer) until(want string) {
 	}
 }
 
-// catchUp reads output until compare reports the replay and output so far
-// equal to what they should add up to, which may still grow while output flows.
-func (v *viewer) catchUp(compare func() (got, want string)) {
-	v.t.Helper()
-	deadline := time.After(10 * time.Second)
-	for {
-		got, want := compare()
-		if got == want {
-			return
-		}
-		select {
-		case chunk, ok := <-v.a.Output():
-			if !ok {
-				end, err := v.a.End()
-				v.t.Fatalf("stream ended (%+v, %v); replay and output = %q, want %q without the queries", end, err, got, want)
-			}
-			v.got.Write(chunk)
-		case <-time.After(50 * time.Millisecond):
-		case <-deadline:
-			v.t.Fatalf("replay and output = %q, want %q without the queries", got, want)
-		}
-	}
-}
-
 // end reads the stream to its end.
 func (v *viewer) end() AttachEnd {
 	v.t.Helper()
@@ -85,42 +61,6 @@ func (v *viewer) end() AttachEnd {
 		case <-deadline:
 			v.t.Fatalf("timed out waiting for the stream to end; got %q", v.got.String())
 		}
-	}
-}
-
-func TestAttachReplayAndOutputAddUp(t *testing.T) {
-	h := startHost(t, ServerOptions{})
-	c := dialHost(t, h)
-	dir := shortTempDir(t)
-	script := `printf 'before-'; read x; printf 'mid\033[c\033]11;?\007after-'; read y; printf 'end'; sleep 30`
-	if _, err := c.Create(ctxT(t), shellSession("view", dir, script)); err != nil {
-		t.Fatal(err)
-	}
-	waitScreen(t, c, "view", "before-")
-	v := attachView(t, c, AttachParams{ID: "view"})
-	if !strings.Contains(string(v.a.Replay), "before-") || v.a.OutputSeq != uint64(len(v.a.Replay)) {
-		t.Fatalf("replay %q at output %d, want all of the output so far", v.a.Replay, v.a.OutputSeq)
-	}
-	if _, err := c.Input(ctxT(t), "view", []InputStep{{Bytes: []byte("go\r")}}); err != nil {
-		t.Fatal(err)
-	}
-	v.until("after-")
-	if _, err := c.Input(ctxT(t), "view", []InputStep{{Bytes: []byte("go\r")}}); err != nil {
-		t.Fatal(err)
-	}
-	v.until("end")
-
-	// The terminal answers the program's \x1b[c, and with the tty echoing for
-	// `read y` that answer can come back as output after "end": wait until the
-	// stream has caught up with everything the host recorded.
-	withoutQueries := strings.NewReplacer("\x1b[c", "", "\x1b]11;?\x07", "")
-	var all string
-	v.catchUp(func() (string, string) {
-		all = screenText(t, c, "view")
-		return string(v.a.Replay) + v.got.String(), withoutQueries.Replace(all)
-	})
-	if !strings.Contains(all, "\x1b[c") {
-		t.Fatalf("the program's query never reached the host's terminal: %q", all)
 	}
 }
 

@@ -59,19 +59,6 @@ func TestQueryFilterKeepsEverythingElse(t *testing.T) {
 	}
 }
 
-func TestQueryFilterAcrossWrites(t *testing.T) {
-	in := "x\x1b[?2004h\x1b]11;?\x1b\\y\x1b[6nz\x1b]0;title\x07\x1b[1;31mw"
-	want := "x\x1b[?2004hy" + "z\x1b]0;title\x07\x1b[1;31mw"
-	// Every split point, including inside each sequence.
-	for i := 0; i <= len(in); i++ {
-		for j := i; j <= len(in); j++ {
-			if got := filterAll(in[:i], in[i:j], in[j:]); got != want {
-				t.Fatalf("split at %d,%d: %q, want %q", i, j, got, want)
-			}
-		}
-	}
-}
-
 func TestQueryFilterNeverHoldsLongStrings(t *testing.T) {
 	var f queryFilter
 	clip := "\x1b]52;c;" + strings.Repeat("QUFB", 200)

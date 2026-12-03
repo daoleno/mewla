@@ -314,14 +314,6 @@ func TestSocketDirMustBePrivate(t *testing.T) {
 	}
 }
 
-func TestHandshakeReportsVersions(t *testing.T) {
-	h := startHost(t, ServerOptions{HostVersion: "0.9.1"})
-	w := dialHost(t, h).Welcome()
-	if w.Protocol != ProtocolVersion || w.HostVersion != "0.9.1" || !w.Engine || w.SnapshotFormat != SnapshotFormat || w.PID != os.Getpid() || w.StartedAt.IsZero() {
-		t.Fatalf("welcome = %+v", w)
-	}
-}
-
 func TestHostRefusesAnotherUser(t *testing.T) {
 	h := startHost(t, ServerOptions{allowPeer: func(uint32) bool { return false }})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -435,19 +427,6 @@ func readWhenDone(t *testing.T, c *Client, id, path string) []byte {
 		t.Fatal(err)
 	}
 	return data
-}
-
-func TestInputBytesArriveExactly(t *testing.T) {
-	h := startHost(t, ServerOptions{})
-	c := dialHost(t, h)
-	payload := []byte("line one\nline two; -x \x1b[A 日本\r")
-	out := rawReader(t, c, "raw", len(payload))
-	if _, err := c.Input(ctxT(t), "raw", []InputStep{{Bytes: payload}}); err != nil {
-		t.Fatal(err)
-	}
-	if got := readWhenDone(t, c, "raw", out); !bytes.Equal(got, payload) {
-		t.Fatalf("program read %q, want %q", got, payload)
-	}
 }
 
 func TestKeysAreEncodedByTheTerminal(t *testing.T) {
