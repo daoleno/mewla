@@ -373,7 +373,7 @@ func TestAskUserQuestionIsNotAPermissionQuestion(t *testing.T) {
 	hub := agentevents.NewHub()
 	svc := newAgentEventService(hub, func() []*classifier.Worker { return nil })
 	payload := claude.Payload{HookEvent: "PermissionRequest", ToolName: "AskUserQuestion", SessionID: "s"}
-	resp := svc.askPrompt(context.Background(), "%1", payload)
+	resp := svc.askPrompt(context.Background(), "%1", payload, nil)
 	if !resp.OK || resp.HookOutput != "" {
 		t.Fatalf("response: %+v", resp)
 	}

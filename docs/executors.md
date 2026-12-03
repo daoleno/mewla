@@ -164,6 +164,21 @@ written with `--permission-mode auto`, in `executors.toml` or by an older app,
 now starts in `bypassPermissions`. Nothing in your files is rewritten; Mewla
 changes the command as it loads and launches it.
 
+Even in bypass mode Claude Code still asks about an `rm` whose target comes
+from a command substitution or an empty-able variable (`rm -rf -- "$(cat
+$TMPDIR/x.path)"`: "Dangerous rm operation on possibly-empty variable path"),
+and only a PermissionRequest hook can answer it. For a delegated Worker Mewla
+answers it at once, without asking Brain, when every statement is a plain
+`rm`, `rmdir`, `unlink` or `git worktree remove` (joined by `&&`, `||`, `;` or
+newlines) and every target, after expanding `$TMPDIR` and `$(cat file)` and
+following symlinks, lies inside that Worker's own scratch (never the scratch
+directory itself) or a git worktree it started in or made with `git worktree
+add`. The Work records `permission.auto_allowed` with the resolved paths. A
+relative or `..` path, an unset variable, a glob that reaches outside, a
+symlink out, another Worker's scratch or worktree, the main checkout and any
+other command still go to Brain as before. A worktree record is kept in the
+daemon's memory, so after a restart a delete in a worktree goes to Brain again.
+
 Claude Code asks you to accept a one-time warning the first time it runs in
 bypass mode. Mewla answers it for the Claude it launches, through a settings
 file it passes with `--settings` (or, for a Claude that already gets Mewla's

@@ -28,8 +28,10 @@ var HookEvents = []string{
 type Payload struct {
 	SessionID      string `json:"session_id"`
 	TranscriptPath string `json:"transcript_path"`
-	HookEvent      string `json:"hook_event_name"`
-	PromptID       string `json:"prompt_id"`
+	// Cwd is Claude's working directory when the hook fired.
+	Cwd       string `json:"cwd"`
+	HookEvent string `json:"hook_event_name"`
+	PromptID  string `json:"prompt_id"`
 	// AgentID names the sub-agent a hook fired for; the Worker's own agent has none.
 	AgentID      string          `json:"agent_id"`
 	Prompt       string          `json:"prompt"`

@@ -168,8 +168,12 @@ type AgentEventRequest struct {
 	Source string `json:"source"`
 	// WorkerID is the Worker the hook ran under (MEWLA_WORKER_ID), when the
 	// environment carries it.
-	WorkerID string          `json:"worker_id,omitempty"`
-	Payload  json.RawMessage `json:"payload"`
+	WorkerID string `json:"worker_id,omitempty"`
+	// Env is the part of the hook's environment that names the Worker's own
+	// scratch (MEWLA_BUILD_TMPDIR and MEWLA_WORKER_RESOURCE_UNIT); the daemon
+	// checks it against the scratch directory's ownership marker.
+	Env     map[string]string `json:"env,omitempty"`
+	Payload json.RawMessage   `json:"payload"`
 }
 
 // MemoryRequest is a memory_search (Query, From, Since, Until, Limit) or

@@ -58,6 +58,16 @@ type agentEventService struct {
 	// askedAt is when a screen prompt was shown (the server's prompt watch),
 	// so an answer from here names the same showing as the app's would.
 	askedAt func(sessionID, promptID string) *time.Time
+
+	// scratchRoot is the directory the daemon makes every delegated Worker's
+	// scratch under, and worktreeRoot where Workers keep git worktrees; both
+	// are empty (nothing is answered automatically) until main sets them.
+	scratchRoot  string
+	worktreeRoot string
+	// ownedWorktrees are the worktrees each Worker made, seen in its own
+	// `git worktree add` commands. No record says more, so the list is lost
+	// with the daemon and a delete in a worktree then goes to Brain.
+	ownedWorktrees map[string][]string // guarded by mu
 }
 
 func (s *agentEventService) promptAskedAt(sessionID, promptID string) *time.Time {
@@ -71,6 +81,7 @@ func newAgentEventService(hub *agentevents.Hub, workers func() []*classifier.Wor
 	return &agentEventService{
 		hub: hub, workers: workers, approvalWait: agentApprovalWait, brainWait: agentBrainWait, now: time.Now,
 		routes: map[string]string{}, raised: map[string]bool{}, told: map[string]chan struct{}{}, notes: map[string]string{},
+		ownedWorktrees: map[string][]string{},
 	}
 }
 
@@ -96,7 +107,13 @@ func (s *agentEventService) handleClaude(ctx context.Context, req control.AgentE
 		return control.Response{OK: true}
 	}
 	if payload.HookEvent == "PermissionRequest" {
-		return s.askPrompt(ctx, workerID, payload)
+		return s.askPrompt(ctx, workerID, payload, req.Env)
+	}
+	switch payload.HookEvent {
+	case "PreToolUse":
+		s.noteWorktreeAdds(workerID, payload, req.Env)
+	case "SessionStart":
+		s.noteLaunchWorktree(workerID, payload)
 	}
 	now := s.now().UTC()
 	if event, ok := s.rebind(workerID, payload, now); ok {
@@ -177,6 +194,13 @@ func (s *agentEventService) prune() {
 			s.hub.Forget(id)
 		}
 	}
+	s.mu.Lock()
+	for id := range s.ownedWorktrees {
+		if !live[id] {
+			delete(s.ownedWorktrees, id)
+		}
+	}
+	s.mu.Unlock()
 }
 
 // claudeWorker resolves the Worker a Claude hook belongs to and whether the
@@ -267,6 +291,7 @@ func runAgentEvent(args []string, stderr io.Writer) error {
 		AgentEvent: &control.AgentEventRequest{
 			Source:   fs.Arg(0),
 			WorkerID: strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID")),
+			Env:      scratchHookEnv(os.Getenv),
 			Payload:  payload,
 		},
 	}, 595*time.Second)

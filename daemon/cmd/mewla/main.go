@@ -457,6 +457,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 	adapters := agentevents.NewRegistry()
 	agentEvents := newAgentEventService(eventHub, w.Workers)
 	agentEvents.stop = ctx.Done()
+	agentEvents.scratchRoot = filepath.Join(statedir.Default(home), "t")
+	if root, err := work.DefaultWorktreeRoot(); err == nil {
+		agentEvents.worktreeRoot = root
+	}
 	workProbe := newWorkProviderActivityProbe()
 	workProbe.SetProgressSource(w.SessionProgressStatus)
 	w.SetProviderActivityProbe(newEventActivityProbe(eventHub, workProbe))
