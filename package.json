@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@novnc/novnc": "1.7.0",
+    "fast-check": "3.23.2",
     "pele": "1.13.0"
   }
 }

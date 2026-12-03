@@ -1,0 +1,25 @@
+diff --git a/daemon/terminal/host.go b/daemon/terminal/host.go
+index d501a4b2f..a31a3a0e5 100644
+--- a/daemon/terminal/host.go
++++ b/daemon/terminal/host.go
+@@ -183,8 +183,9 @@ func (s *hostSession) pump(ctx context.Context, view *sessionhost.Attachment, do
+ 			!s.send(ctx, Event{Type: EventOutput, Data: prefix + string(view.Replay)}) {
+ 			return
+ 		}
++		var carry utf8Carry
+ 		for chunk := range view.Output() {
+-			if !s.send(ctx, Event{Type: EventOutput, Data: string(chunk)}) {
++			if !s.send(ctx, Event{Type: EventOutput, Data: string(carry.push(chunk))}) {
+ 				return
+ 			}
+ 		}
+@@ -411,3 +412,9 @@ func (s *hostSession) History() (History, error) {
+ 		}},
+ 	}, nil
+ }
++
++// Seam transplanted for the property test: the code before ecb4c254c sent
++// each chunk as it came.
++type utf8Carry struct{ tail []byte }
++
++func (c *utf8Carry) push(chunk []byte) []byte { return chunk }
