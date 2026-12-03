@@ -1,0 +1,35 @@
+diff --git a/daemon/cmd/mewla/main.go b/daemon/cmd/mewla/main.go
+index 2b8fc919d..080073dfe 100644
+--- a/daemon/cmd/mewla/main.go
++++ b/daemon/cmd/mewla/main.go
+@@ -2443,10 +2443,9 @@ func runPairCommand(args []string, stderr io.Writer) error {
+ 		return fmt.Errorf("build pairing links: %w", err)
+ 	}
+ 	if phoneAddress == "" {
+-		if connectLink, address, err := buildRemotePairingLink(stateDir, pairingInfo.DaemonID, pairingInfo.DaemonPublicKey, pairing); err != nil {
+-			fmt.Fprintf(stderr, "Remote access pairing unavailable: %v\n", err)
+-		} else if connectLink != "" {
+-			links.phoneAddress, links.phoneLink = address, connectLink
++		connectLink, address, err := buildRemotePairingLink(stateDir, pairingInfo.DaemonID, pairingInfo.DaemonPublicKey, pairing)
++		links, _ = applyRemotePairing(links, "", connectLink, address, err, stderr)
++		if err == nil && connectLink != "" {
+ 			phoneAddress = address
+ 		}
+ 	}
+@@ -3055,3 +3054,16 @@ func (values *stringListFlag) Set(value string) error {
+ 	*values = append(*values, value)
+ 	return nil
+ }
++
++// applyRemotePairing puts the remote access Link pairing in the phone QR.
++// Seam transplanted for the property test: the logic runPairCommand had
++// inline before 016934a45 (a failed admission is a note; the QR stays as the
++// address book gave it).
++func applyRemotePairing(links pairingLinks, remoteURL, connectLink, address string, admissionErr error, stderr io.Writer) (pairingLinks, error) {
++	if admissionErr != nil {
++		fmt.Fprintf(stderr, "Remote access pairing unavailable: %v\n", admissionErr)
++	} else if connectLink != "" {
++		links.phoneAddress, links.phoneLink = address, connectLink
++	}
++	return links, nil
++}

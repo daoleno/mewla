@@ -1,0 +1,16 @@
+diff --git a/daemon/screen/agent.go b/daemon/screen/agent.go
+index a6928131f..e1cab1759 100644
+--- a/daemon/screen/agent.go
++++ b/daemon/screen/agent.go
+@@ -2459,6 +2459,11 @@ func (p *sharedPosts) last() postTimes {
+ 	return postTimes{p.post, p.appKey, p.appClick}
+ }
+ 
++// Seam transplanted for the property test: before 74fd3c4a5 a key and a
++// pointer event the agent posted were both noted by notePost.
++func (p *sharedPosts) noteKeyPost(at time.Time)     { p.notePost(at) }
++func (p *sharedPosts) notePointerPost(at time.Time) { p.notePost(at) }
++
+ func (p *sharedPosts) notePost(at time.Time) {
+ 	if p != nil {
+ 		p.mu.Lock()

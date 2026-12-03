@@ -1,0 +1,19 @@
+diff --git a/daemon/modelprofiles/router.go b/daemon/modelprofiles/router.go
+index a150c4c30..31731c483 100644
+--- a/daemon/modelprofiles/router.go
++++ b/daemon/modelprofiles/router.go
+@@ -100,6 +100,14 @@ func WithRouterReliableModelCatalog(models func(profileID string) (RouteModelCat
+ 	return func(r *Router) { r.modelCatalog = models }
+ }
+ 
++// WithRouterModelRefresh is the live look the preflight takes before refusing
++// a model. Seam transplanted for the property test: before d10e15f38 the
++// preflight refused on the cached list and never looked again, so the option
++// is accepted and never used.
++func WithRouterModelRefresh(refresh func(profileID string) (RouteModelCatalog, error)) RouterOption {
++	return func(*Router) {}
++}
++
+ // WithRouterModelSwitch installs the explicit Terminal /model mutation path.
+ func WithRouterModelSwitch(apply func(routeID, modelID, effort string, effortPresent bool) error) RouterOption {
+ 	return func(r *Router) {

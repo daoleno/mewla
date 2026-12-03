@@ -1,0 +1,16 @@
+diff --git a/daemon/modelprofiles/takeover.go b/daemon/modelprofiles/takeover.go
+index 2bf0c8328..e7d1d1a9b 100644
+--- a/daemon/modelprofiles/takeover.go
++++ b/daemon/modelprofiles/takeover.go
+@@ -299,6 +299,11 @@ func (t *Takeover) Disable() (TakeoverStatus, error) {
+ 	return status, nil
+ }
+ 
++// Heal is what Mewla's watch of the Codex config does after a change.
++// Seam transplanted for the property test: before 04fa4d8b0 nothing watched
++// the config, so nothing is healed.
++func (t *Takeover) Heal() {}
++
+ // Repair re-applies the Mewla-owned projection over the current config while
+ // preserving unrelated user changes. It is used at daemon restart when the
+ // durable state claims takeover but the live config drifted (or the daemon

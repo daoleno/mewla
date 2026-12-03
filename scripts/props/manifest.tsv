@@ -88,3 +88,22 @@ d66c3e67c	daemon/classifier/truncate_prop_test.go	^TestPropTruncateKeepsWholeCha
 dc8a47794	daemon/work/grok_conversation_prop_test.go	^TestPropGrokChatEndsOnLatestMessages$	
 acce1458e	daemon/work/grok_conversation_prop_test.go	^TestPropGrokEventIDsAreUnique$	
 ddf931aca	daemon/brain/observation_digest_prop_test.go	^TestPropObservationWithTheTurnsDigestOwnsIt$	
+886007b05	daemon/phone/absorb_prop_test.go	^TestPropAbsorbStopsAtInteractiveChildren$	
+53fc9866e	daemon/vdisplay/reflow_prop_test.go	^TestPropReflowSizeEvenAndBounded$	
+fce7d38e9	daemon/modelprofiles/streamcopy_prop_test.go	^TestPropStreamCopyBreaksClientLikeUpstream$	
+95fbf7b75	daemon/statedir/statedir_prop_test.go	^TestPropSetRootResolvesSymlinks$	
+4eb1efb05	daemon/connections/tool_updates_prop_test.go	^TestPropSyncToolsWaitsOnlyForUnallowedDefinitions$	
+e4a34075f	daemon/phone/standby_trade_prop_test.go	^TestPropReadyPhoneAppsNeverTradeByThemselves$	
+c2114608c	daemon/modelprofiles/codex_context_prop_test.go	^TestPropCodexWireCatalogNeverInventsContextWindow$	
+e4ca702c5	daemon/connections/record_detached_prop_test.go	^TestPropDetachedRecordSharesNothing$	scripts/props/seams/e4ca702c5.patch
+74fd3c4a5	daemon/screen/posts_prop_test.go	^TestPropOwnInputExplainedOnlyBySameKind$	scripts/props/seams/74fd3c4a5.patch
+0fc215d4e	daemon/screen/element_ids_prop_test.go	^TestPropElementIdNeverNamesAnotherElement$	
+98756e139	daemon/connections/status_transient_prop_test.go	^TestPropTransientFailureLeavesAccountStatus$	
+7eb976ef0	daemon/stats/codex_rollout_prop_test.go	^TestPropCodexRolloutUsageSurvivesLongLines$	
+81d8e0373	daemon/doctor/late_prop_test.go	^TestPropProbeOutOfTimeIsNeverAVerdict$	
+7a990c3e5	daemon/modelprofiles/claude_context_suffix_prop_test.go	^TestPropClaudeContextSuffixRoutesToTheModel$	
+d10e15f38	daemon/modelprofiles/route_refresh_prop_test.go	^TestPropRouteRediscoversBeforeRefusing$	scripts/props/seams/d10e15f38.patch
+04fa4d8b0	daemon/modelprofiles/takeover_prop_test.go	^TestPropCodexTakeoverAndAnotherToolKeepCodexStarting$	scripts/props/seams/04fa4d8b0.patch
+016934a45	daemon/cmd/mewla/pair_remote_prop_test.go	^TestPropFailedRemoteAdmissionNeverShowsTheRemoteAddressAsDirect$	scripts/props/seams/016934a45.patch
+c3242110c	daemon/cmd/mewla/boot_scan_prop_test.go	^TestPropBootLockScanPassesOverUnreadableProcesses$	
+17cf0926f	daemon/modelprofiles/provider_blank_name_prop_test.go	^TestPropBlankProviderNameIsRefusedWithoutWrites$	
