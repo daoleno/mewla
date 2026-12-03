@@ -1,0 +1,25 @@
+diff --git a/daemon/watcher/watcher.go b/daemon/watcher/watcher.go
+index 5e0151760..87ec8346f 100644
+--- a/daemon/watcher/watcher.go
++++ b/daemon/watcher/watcher.go
+@@ -878,7 +878,9 @@ func (w *Watcher) poll() {
+ 		}
+ 		agent.Cwd = win.cwd
+ 		agent.Project = projectNameFromPath(win.cwd)
+-		agent.Command, agent.StartedAt, agent.ProcessID = detectAgentProcess(win.command, win.panePID, processes, processSnapshotAt)
++		detectedCommand, detectedStartedAt, detectedPID := detectAgentProcess(win.command, win.panePID, processes, processSnapshotAt)
++		agent.Command = mergeWorkerCommandOwnership(agent.Command, detectedCommand)
++		agent.StartedAt, agent.ProcessID = detectedStartedAt, detectedPID
+ 		if w.hidden[win.target] {
+ 			agent.Hidden = true
+ 		}
+@@ -4105,3 +4107,9 @@ func lastN(s []string, n int) []string {
+ 	}
+ 	return s[len(s)-n:]
+ }
++
++// Seam transplanted for the property test: before 1b1a9d08e each poll took
++// the detected command as it was.
++func mergeWorkerCommandOwnership(previous, detected string) string {
++	return detected
++}

@@ -85,3 +85,4 @@ daemon/webui/dist/*
 # whenever this directory exists.
 /daemon/ghostty-libs/
 /daemon/.ghostty-libs.*
+daemon/**/testdata/rapid/

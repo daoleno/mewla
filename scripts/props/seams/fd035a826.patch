@@ -1,0 +1,31 @@
+diff --git a/daemon/watcher/watcher.go b/daemon/watcher/watcher.go
+index f41878a87..652e0d8d7 100644
+--- a/daemon/watcher/watcher.go
++++ b/daemon/watcher/watcher.go
+@@ -368,8 +368,8 @@ func allowedTmuxKey(key string) bool {
+ // SendInput sends text to a tmux window and treats trailing newlines as submit.
+ func (w *Watcher) SendInput(sessionID, text string) error {
+ 	body, submit := splitTmuxInput(text)
+-	if body != "" {
+-		if err := exec.Command("tmux", "send-keys", "-l", "-t", sessionID, body).Run(); err != nil {
++	for _, chunk := range splitStringByMaxBytes(body, 1024) {
++		if err := exec.Command("tmux", "send-keys", "-l", "-t", sessionID, chunk).Run(); err != nil {
+ 			return err
+ 		}
+ 	}
+@@ -382,6 +382,15 @@ func (w *Watcher) SendInput(sessionID, text string) error {
+ 	return nil
+ }
+ 
++// Seam transplanted for the property test: before fd035a826 the whole body
++// went to the pane in one send.
++func splitStringByMaxBytes(value string, maxBytes int) []string {
++	if value == "" {
++		return nil
++	}
++	return []string{value}
++}
++
+ func splitTmuxInput(text string) (body string, submit bool) {
+ 	submit = strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
+ 	if submit {

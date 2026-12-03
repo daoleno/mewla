@@ -1,0 +1,19 @@
+diff --git a/daemon/push/live.go b/daemon/push/live.go
+index 23aa9aca9..18e747d5e 100644
+--- a/daemon/push/live.go
++++ b/daemon/push/live.go
+@@ -103,3 +103,14 @@ func (c *Client) SendLive(data map[string]any) error {
+ 	}
+ 	return fmt.Errorf("push API rejected live state%s", problem)
+ }
++
++// Build fix carried by the property-test patch: live.go at this commit still
++// calls the registration() that the commit before it replaced with snapshot(),
++// so the tree did not build. Nothing of Watch depends on it.
++func (c *Client) registration() (registration, error) {
++	registrations := c.snapshot()
++	if len(registrations) == 0 {
++		return registration{}, ErrNoRegistration
++	}
++	return registrations[0], nil
++}

@@ -1,0 +1,24 @@
+diff --git a/daemon/watch/link.go b/daemon/watch/link.go
+index 7e7de47b9..b592771a8 100644
+--- a/daemon/watch/link.go
++++ b/daemon/watch/link.go
+@@ -114,7 +114,7 @@ func (s *Store) ApplyLinks(works []brain.Work) (int, error) {
+ 			continue
+ 		}
+ 		touched := s.deriveLinksLocked(problem, works, byID, now)
+-		if applyWorkState(problem, byID, now) {
++		if applyWorkState(problem, byID, nil, now) {
+ 			touched = true
+ 		}
+ 		if touched {
+@@ -157,7 +157,9 @@ func (s *Store) deriveLinksLocked(problem *Problem, works []brain.Work, byID map
+ 
+ // applyWorkState moves a problem by the state of its linked Work. A user's
+ // dismissal always stands.
+-func applyWorkState(problem *Problem, byID map[string]brain.Work, now time.Time) bool {
++// closedAt is the seam transplanted for the property test; before 1b2a063b9
++// the acceptance time was always Work.UpdatedAt.
++func applyWorkState(problem *Problem, byID map[string]brain.Work, closedAt func(brain.Work) time.Time, now time.Time) bool {
+ 	if problem.Status == StatusDismissed {
+ 		return false
+ 	}

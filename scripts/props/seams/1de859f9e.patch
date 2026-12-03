@@ -1,0 +1,37 @@
+diff --git a/daemon/watch/collect_external.go b/daemon/watch/collect_external.go
+index cf05c07a7..e4de8d777 100644
+--- a/daemon/watch/collect_external.go
++++ b/daemon/watch/collect_external.go
+@@ -63,7 +63,9 @@ type githubCursor struct {
+ // success is one only for a workflow Watch still records as red, so the
+ // latest run of each workflow decides whether it is red, however many other
+ // workflows ran in between and however the cursor got there.
+-func ciKind(run githubRun, lastFailed, lastPassed map[string]time.Time) string {
++// lastWaiting and noRunner are the seam transplanted for the property test:
++// before 1de859f9e every failure was red and there was no wait.
++func ciKind(run githubRun, lastFailed, lastPassed, lastWaiting map[string]time.Time, noRunner func() bool) string {
+ 	switch run.Conclusion {
+ 	case "failure", "timed_out", "startup_failure":
+ 		return kindCIFailed
+@@ -459,7 +461,7 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string,
+ 				if run.UpdatedAt.After(cursor.RunsSince) {
+ 					cursor.RunsSince = run.UpdatedAt
+ 				}
+-				kind, summary := ciKind(run, lastFailed, lastPassed), ""
++				kind, summary := ciKind(run, lastFailed, lastPassed, nil, func() bool { return false }), ""
+ 				switch kind {
+ 				case kindCIFailed:
+ 					summary = fmt.Sprintf("%s %s on %s: %s", run.Name, run.Conclusion, run.HeadBranch, run.DisplayTitle)
+diff --git a/daemon/watch/watch_test.go b/daemon/watch/watch_test.go
+index 48f45d9f9..7658201b1 100644
+--- a/daemon/watch/watch_test.go
++++ b/daemon/watch/watch_test.go
+@@ -814,7 +814,7 @@ func TestCILatestRunPerWorkflowDecides(t *testing.T) {
+ 	base := time.Date(2026, 10, 15, 2, 50, 0, 0, time.UTC)
+ 	failed, passed := map[string]time.Time{}, map[string]time.Time{}
+ 	step := func(run githubRun) string {
+-		kind := ciKind(run, failed, passed)
++		kind := ciKind(run, failed, passed, nil, func() bool { return false })
+ 		switch kind {
+ 		case kindCIFailed:
+ 			failed[run.Name] = run.UpdatedAt
