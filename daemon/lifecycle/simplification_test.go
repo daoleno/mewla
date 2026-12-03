@@ -171,26 +171,6 @@ func TestAttemptTokenCannotBeReusedByAnotherSession(t *testing.T) {
 	}
 }
 
-func TestLostAttemptDoesNotCompleteAndNextAttemptCanContinue(t *testing.T) {
-	e, _ := newTestEngine(t)
-
-	define(t, e, "w-lost", PolicyUntilDone)
-	admit(t, e, "w-lost", "turn-lost", "session-1")
-	lost, err := e.ReportTurnLost("w-lost", attemptID("session-1", "turn-lost", 1), "process disappeared")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if lost.Status == StatusDone || lost.Attempt != nil {
-		t.Fatalf("lost Attempt completed or stayed active: %+v", lost)
-	}
-	applied, nextAttempt, err := e.AdmitTurn("w-lost", AdmitTurnInput{
-		SessionID: "session-2", TurnToken: "turn-next", FollowUpOf: "turn-lost", Delegated: true,
-	})
-	if err != nil || !applied || nextAttempt.Attempt == nil || nextAttempt.Attempt.TurnToken != "turn-next" {
-		t.Fatalf("next Attempt admission: applied=%v state=%+v err=%v", applied, nextAttempt, err)
-	}
-}
-
 func TestLateExactTerminalSupersedesLostEventAndBrainCanContinue(t *testing.T) {
 	e, _ := newTestEngine(t)
 

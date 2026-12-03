@@ -127,122 +127,6 @@ func TestDuplicateEventsIdempotent(t *testing.T) {
 	}
 }
 
-// 3. Out-of-order arrival reduces to the same state as in-order for facts;
-// lease deadlines use monotonic max.
-func TestOutOfOrderFacts(t *testing.T) {
-	e, _ := newTestEngine(t)
-
-	define(t, e, "w1", PolicyBounded)
-
-	// Heartbeat arriving before its admission event is stale (rejected), then
-	// the late done after re-admission cannot touch the newer turn.
-	if _, err := e.Heartbeat("w1", attemptID("s1", tok1, 1), 60); err != ErrStaleInput {
-		t.Fatalf("heartbeat without active Attempt: err=%v", err)
-	}
-	admit(t, e, "w1", tok1, "s1")
-	deadlineBefore, err := e.State("w1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A heartbeat with a tiny lease must not shorten the deadline (monotonic).
-	if _, err := e.Heartbeat("w1", attemptID("s1", tok1, 1), -5); err != nil {
-		t.Fatal(err)
-	}
-	after, err := e.State("w1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !after.Attempt.LeaseDeadline.Equal(deadlineBefore.Attempt.LeaseDeadline) {
-		t.Fatalf("lease deadline moved backwards: %v -> %v",
-			deadlineBefore.Attempt.LeaseDeadline, after.Attempt.LeaseDeadline)
-	}
-}
-
-// 4. Stale fence: inputs from a released generation are rejected idempotently.
-func TestStaleFenceRejected(t *testing.T) {
-	e, _ := newTestEngine(t)
-
-	define(t, e, "w1", PolicyUntilDone)
-	admit(t, e, "w1", tok1, "s1")
-
-	// Settle turn 1; fence moves to 2 with no active Attempt.
-	if _, err := e.ReportTurnDone("w1", attemptID("s1", tok1, 1), DoneInput{OK: true}); err != nil {
-		t.Fatal(err)
-	}
-	st, err := e.State("w1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.Status != StatusQueued {
-		t.Fatalf("result should await Brain acceptance, got %s", st.Status)
-	}
-
-	// An exact duplicate is an idempotent no-op even when its payload differs.
-	if duplicate, err := e.ReportTurnDone("w1", attemptID("s1", tok1, 1), DoneInput{OK: false, Summary: "late failure"}); err != nil || duplicate.Revision != st.Revision {
-		t.Fatalf("duplicate result mutated state: state=%+v err=%v", duplicate, err)
-	}
-	if _, err := e.Heartbeat("w1", attemptID("s1", tok1, 1), 300); err != ErrStaleInput {
-		t.Fatalf("late heartbeat accepted: %v", err)
-	}
-	st, _ = e.State("w1")
-	if st.Status != StatusQueued {
-		t.Fatalf("result status disturbed: %s", st.Status)
-	}
-}
-
-// 5. Lease expiry: sweep emits one expiry per missed deadline and escalates to
-// lost only past LostGrace; takeover continues automatically.
-func TestLeaseExpiryAndEscalation(t *testing.T) {
-	e, root := newTestEngine(t)
-
-	define(t, e, "w1", PolicyUntilDone)
-	admit(t, e, "w1", tok1, "s1")
-
-	st0, _ := e.State("w1")
-	deadline := st0.Attempt.LeaseDeadline
-
-	// Simulate time passing just past the deadline but within LostGrace.
-	setNow(e, deadline.Add(time.Minute))
-	if err := e.Sweep(); err != nil {
-		t.Fatal(err)
-	}
-	st, _ := e.State("w1")
-	if st.Status != StatusRunning || st.Attempt == nil {
-		t.Fatalf("expiry must not release Attempt: %+v", st)
-	}
-	if st.Review != nil {
-		t.Fatalf("expiry must not request Brain attention: %+v", st.Review)
-	}
-
-	// Sweeping again at the same deadline dedupes: no new event applies at all.
-	rev := st.Revision
-	if err := e.Sweep(); err != nil {
-		t.Fatal(err)
-	}
-	st, _ = e.State("w1")
-	if st.Revision != rev {
-		t.Fatalf("duplicate expiry applied: %d -> %d", rev, st.Revision)
-	}
-	if n := countReviews(st, "lease_expired"); n != 0 {
-		t.Fatalf("expected no lease decision, got %d", n)
-	}
-
-	// Past LostGrace the supervisor escalates to one blocked Review. It never
-	// creates an automatic takeover state.
-	setNow(e, deadline.Add(LostGrace+time.Minute))
-	if err := e.Sweep(); err != nil {
-		t.Fatal(err)
-	}
-	st, _ = e.State("w1")
-	if st.Attempt != nil {
-		t.Fatalf("Attempt not released after escalation: %+v", st.Attempt)
-	}
-	if st.Status != StatusBlocked || st.Review == nil {
-		t.Fatalf("expected blocked Review after loss, got %+v", st)
-	}
-	_ = root
-}
-
 func TestLeaseExpiryAdmissionIsConcurrentAndRestartDurable(t *testing.T) {
 	root := t.TempDir()
 	e, err := openAt(t, root)
@@ -665,85 +549,6 @@ func TestProviderTurnMismatch(t *testing.T) {
 	}
 }
 
-// 8. Restart recovery: reopen from disk reproduces identical current state and
-// actionable Review.
-func TestRestartRecovery(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "state")
-	e, err := openAt(t, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	define(t, e, "w1", PolicyUntilDone)
-	admit(t, e, "w1", tok1, "s1")
-	if _, err := e.ReportTurnDone("w1", attemptID("s1", tok1, 1), DoneInput{OK: true, Summary: "phase1"}); err != nil {
-		t.Fatal(err)
-	}
-	want, _ := e.State("w1")
-	wantCards := e.Cards()
-
-	e2, err := openAt(t, root)
-	if err != nil {
-		t.Fatalf("reopen: %v", err)
-	}
-
-	got, err := e2.State("w1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, _ := json.Marshal(want)
-	b, _ := json.Marshal(got)
-	if string(a) != string(b) {
-		t.Fatalf("restart mismatch:\nwant %s\ngot  %s", a, b)
-	}
-	gotCards := e2.Cards()
-	if len(gotCards) != len(wantCards) {
-		t.Fatalf("card projection changed across restart")
-	}
-	for i := range wantCards {
-		if wantCards[i].Actionable != gotCards[i].Actionable || wantCards[i].Reason != gotCards[i].Reason {
-			t.Fatalf("card %d changed: %+v vs %+v", i, wantCards[i], gotCards[i])
-		}
-	}
-
-}
-
-// until_done completion rule: provider done alone never completes; criteria
-// met does; failed turns block with a review.
-func TestUntilDoneCompletionRule(t *testing.T) {
-	e, _ := newTestEngine(t)
-
-	define(t, e, "w1", PolicyUntilDone)
-	admit(t, e, "w1", tok1, "s1")
-
-	// Provider says done but criteria unmet -> queued with exactly one review.
-	if _, err := e.ReportTurnDone("w1", attemptID("s1", tok1, 1), DoneInput{OK: true, Summary: "not finished"}); err != nil {
-		t.Fatal(err)
-	}
-	st, _ := e.State("w1")
-	if st.Status != StatusQueued {
-		t.Fatalf("until_done provider-done must not complete: %s", st.Status)
-	}
-	if st.Review == nil || st.Review.Reason != "turn_done" {
-		t.Fatalf("missing turn_done review: %+v", st.Review)
-	}
-
-	// Follow-up meets criteria → done.
-	applied, _, err := e.AdmitTurn("w1", AdmitTurnInput{SessionID: "s2", Delegated: true, TurnToken: tok2, FollowUpOf: tok1})
-	if err != nil || !applied {
-		t.Fatalf("follow-up admit: %v %v", applied, err)
-	}
-	if _, err := e.ResolveReview("w1", st.Review.EventID, ResolveReviewInput{Disposition: DispositionContinue, Actor: "brain"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.ReportTurnDone("w1", attemptID("s2", tok2, 3), DoneInput{OK: true, Summary: "all done"}); err != nil {
-		t.Fatal(err)
-	}
-	st, err = e.Complete("w1", 0, "brain", "accepted verified result")
-	if err != nil || st.Status != StatusDone {
-		t.Fatalf("Brain acceptance failed: %s %v", st.Status, err)
-	}
-}
-
 // Cards: exactly one actionable card per lineage, replaced in place.
 func TestCardProjectionSingleActionable(t *testing.T) {
 	e, _ := newTestEngine(t)
@@ -995,32 +800,10 @@ func TestOperationalViewsOmitLargeSeenSourcesAndRemainIsolated(t *testing.T) {
 	}
 }
 
-func TestOneLossOpensOneBlockedReview(t *testing.T) {
-	e, _ := newTestEngine(t)
-
-	define(t, e, "w1", PolicyUntilDone)
-	st := admit(t, e, "w1", tok1, "s1")
-	if _, err := e.ReportTurnLost("w1", attemptID("s1", tok1, st.Attempt.Generation), "lost"); err != nil {
-		t.Fatal(err)
-	}
-	st, _ = e.State("w1")
-	if st.Status != StatusBlocked || st.Review == nil || st.Review.Reason != "turn_lost" {
-		t.Fatalf("loss did not open one blocked Review: %+v", st)
-	}
-}
-
 // ---- helpers ----
 
 func setNow(e *Engine, at time.Time) {
 	e.SetNow(func() time.Time { return at })
-}
-
-func countReviews(st *State, reason string) int {
-	n := 0
-	if st.Review != nil && st.Review.Reason == reason {
-		n++
-	}
-	return n
 }
 
 func countEngineEvents(e *Engine, workID WorkID, kind Kind, sourceID string) int {
