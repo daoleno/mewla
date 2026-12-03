@@ -5,7 +5,7 @@
       "date": "2026-12-03",
       "highlights": [],
       "fixes": [
-        "A sign-in or code page an agent leaves for you stays on Screen after the agent ends."
+        "On a Linux computer, a sign-in page an agent leaves for you stays on Screen after it ends."
       ]
     },
     {
