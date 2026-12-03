@@ -37,6 +37,8 @@ const (
 	posterSide       = 640
 	videoCrf         = "26"
 	ffmpegTimeout    = 4 * time.Minute
+	svgTimeout       = time.Minute
+	maxSVGSourceSize = 10 << 20
 	jpegQuality      = 88
 	maxDecodedPixels = 64 << 20
 )
@@ -84,8 +86,12 @@ var lookFFmpeg = func() (string, string, error) {
 	return ffmpeg, ffprobe, err
 }
 
+// lookRsvg finds rsvg-convert, which turns an SVG into a PNG; tests replace it.
+var lookRsvg = func() (string, error) { return exec.LookPath("rsvg-convert") }
+
 // PrepareMedia checks the file at source, strips what identifies, and writes
-// the result into dir. The format comes from the bytes, never the name.
+// the result into dir. The format comes from the bytes, never the name. An SVG
+// is drawn into a PNG first, and only its pixels go on.
 func PrepareMedia(ctx context.Context, source, dir string) (MediaFile, error) {
 	info, err := os.Stat(source)
 	if err != nil {
@@ -97,7 +103,7 @@ func PrepareMedia(ctx context.Context, source, dir string) (MediaFile, error) {
 	if info.Size() == 0 || info.Size() > maxSourceBytes {
 		return MediaFile{}, refuse("%s is empty or larger than %d MB", filepath.Base(source), maxSourceBytes>>20)
 	}
-	head := make([]byte, 16)
+	head := make([]byte, 1024)
 	file, err := os.Open(source)
 	if err != nil {
 		return MediaFile{}, refuse("cannot read %s", filepath.Base(source))
@@ -112,8 +118,10 @@ func PrepareMedia(ctx context.Context, source, dir string) (MediaFile, error) {
 		return prepareImage(source, dir)
 	case "mp4", "webm":
 		return prepareVideo(ctx, source, dir)
+	case "svg":
+		return prepareSVG(ctx, source, dir)
 	}
-	return MediaFile{}, refuse("%s is not a JPEG, PNG, WebP, MP4 or WebM file", filepath.Base(source))
+	return MediaFile{}, refuse("%s is not a JPEG, PNG, WebP, SVG, MP4 or WebM file", filepath.Base(source))
 }
 
 func sniff(head []byte) string {
@@ -128,8 +136,70 @@ func sniff(head []byte) string {
 		return "mp4"
 	case len(head) >= 4 && head[0] == 0x1A && head[1] == 0x45 && head[2] == 0xDF && head[3] == 0xA3:
 		return "webm"
+	case looksLikeSVG(head):
+		return "svg"
 	}
 	return ""
+}
+
+// looksLikeSVG says whether the start of a file is an SVG document: an XML
+// declaration, comment, doctype or the svg element itself, with <svg in it.
+func looksLikeSVG(head []byte) bool {
+	text := bytes.TrimLeft(bytes.TrimPrefix(head, []byte("\xEF\xBB\xBF")), " \t\r\n")
+	starts := false
+	for _, prefix := range []string{"<?xml", "<!--", "<!DOCTYPE svg", "<svg"} {
+		if bytes.HasPrefix(text, []byte(prefix)) {
+			starts = true
+			break
+		}
+	}
+	return starts && bytes.Contains(text, []byte("<svg"))
+}
+
+// prepareSVG draws an SVG into a PNG with rsvg-convert and prepares that like
+// any picture. The SVG goes in on stdin, so it has no place on disk to load
+// other files from; nothing of its source (text, titles, comments) goes on,
+// only what it draws.
+func prepareSVG(ctx context.Context, source, dir string) (MediaFile, error) {
+	rsvg, err := lookRsvg()
+	if err != nil {
+		return MediaFile{}, refuse("SVG drawings need rsvg-convert (librsvg) on this computer to be turned into a picture; install it and try again")
+	}
+	info, err := os.Stat(source)
+	if err != nil || info.Size() > maxSVGSourceSize {
+		return MediaFile{}, refuse("%s is larger than %d MB", filepath.Base(source), maxSVGSourceSize>>20)
+	}
+	in, err := os.Open(source)
+	if err != nil {
+		return MediaFile{}, refuse("cannot read %s", filepath.Base(source))
+	}
+	defer in.Close()
+	ctx, cancel := context.WithTimeout(ctx, svgTimeout)
+	defer cancel()
+	side := strconv.Itoa(maxImageSide)
+	cmd := exec.CommandContext(ctx, rsvg, "--format", "png", "--keep-aspect-ratio", "--width", side, "--height", side)
+	cmd.Stdin = in
+	cmd.Dir = os.TempDir()
+	var out, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &limitedBuffer{buf: &out, left: MaxImageBytes * 4}, &limitedBuffer{buf: &stderr, left: 4 << 10}
+	if err := cmd.Run(); err != nil {
+		return MediaFile{}, refuse("%s could not be drawn: %s", filepath.Base(source), firstLine(stderr.String()))
+	}
+	return prepareImageBytes(filepath.Base(source), out.Bytes(), dir)
+}
+
+// limitedBuffer keeps at most left bytes and fails the writer after that.
+type limitedBuffer struct {
+	buf  *bytes.Buffer
+	left int
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if len(p) > b.left {
+		return 0, errors.New("output too large")
+	}
+	b.left -= len(p)
+	return b.buf.Write(p)
 }
 
 func randomName() (string, error) {
@@ -148,16 +218,20 @@ func prepareImage(source, dir string) (MediaFile, error) {
 	if err != nil {
 		return MediaFile{}, refuse("cannot read %s", filepath.Base(source))
 	}
+	return prepareImageBytes(filepath.Base(source), raw, dir)
+}
+
+func prepareImageBytes(label string, raw []byte, dir string) (MediaFile, error) {
 	config, format, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || config.Width < 1 || config.Height < 1 {
-		return MediaFile{}, refuse("%s is not an image this computer can read", filepath.Base(source))
+		return MediaFile{}, refuse("%s is not an image this computer can read", label)
 	}
 	if config.Width*config.Height > maxDecodedPixels {
-		return MediaFile{}, refuse("%s is too large (%dx%d pixels)", filepath.Base(source), config.Width, config.Height)
+		return MediaFile{}, refuse("%s is too large (%dx%d pixels)", label, config.Width, config.Height)
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
-		return MediaFile{}, refuse("%s is not an image this computer can read", filepath.Base(source))
+		return MediaFile{}, refuse("%s is not an image this computer can read", label)
 	}
 	if format == "jpeg" {
 		decoded = orient(decoded, jpegOrientation(raw))
@@ -178,7 +252,7 @@ func prepareImage(source, dir string) (MediaFile, error) {
 		return MediaFile{}, err
 	}
 	if out.Len() > MaxImageBytes {
-		return MediaFile{}, refuse("%s is still over %d MB after shrinking", filepath.Base(source), MaxImageBytes>>20)
+		return MediaFile{}, refuse("%s is still over %d MB after shrinking", label, MaxImageBytes>>20)
 	}
 	stem, err := randomName()
 	if err != nil {

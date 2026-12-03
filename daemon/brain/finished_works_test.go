@@ -19,6 +19,10 @@ func TestFinishedWorksListsDoneWorkWithItsPicturesThatStillExist(t *testing.T) {
 	if err := os.WriteFile(kept, []byte("png bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	drawing := filepath.Join(dir, "heron-line.svg")
+	if err := os.WriteFile(drawing, []byte("<svg/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	gone := filepath.Join(dir, "deleted.png")
 
 	before := time.Now().UTC().Add(-time.Second)
@@ -27,7 +31,7 @@ func TestFinishedWorksListsDoneWorkWithItsPicturesThatStillExist(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, _, err := service.AppendWorkEvent(WorkEvent{WorkID: done.ID, Kind: "worker.result", DedupeKey: "r1",
-		Summary: "Drew it: " + kept + " and an earlier try " + gone + "."}); err != nil {
+		Summary: "Drew it: " + kept + ", a line version " + drawing + " and an earlier try " + gone + "."}); err != nil {
 		t.Fatal(err)
 	}
 	cancelled, err := store.CreateWork(Work{Title: "Abandoned", Objective: "x"})
@@ -59,7 +63,7 @@ func TestFinishedWorksListsDoneWorkWithItsPicturesThatStillExist(t *testing.T) {
 	if work.ClosedAt.Before(before) || !strings.Contains(work.Context, "draw a heron") || !strings.Contains(work.Context, "Drew it") {
 		t.Fatalf("work = %+v", work)
 	}
-	if len(work.Media) != 1 || work.Media[0] != kept {
+	if len(work.Media) != 2 || work.Media[0] != kept || work.Media[1] != drawing {
 		t.Fatalf("media = %v", work.Media)
 	}
 	if later, _ := service.FinishedWorks(time.Now().UTC().Add(time.Minute)); len(later) != 0 {

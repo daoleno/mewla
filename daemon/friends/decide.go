@@ -244,7 +244,7 @@ func mediaKindOf(path string) string {
 // IsMediaPath says whether a path names a picture or video a post could carry.
 func IsMediaPath(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm", ".mov", ".m4v":
+	case ".png", ".jpg", ".jpeg", ".webp", ".svg", ".mp4", ".webm", ".mov", ".m4v":
 		return true
 	}
 	return false

@@ -29,7 +29,7 @@ type FinishedWork struct {
 
 // finishedMediaRe finds absolute or home-relative paths of pictures and
 // videos in what Workers and Brain wrote about a Work.
-var finishedMediaRe = lazyre.New(`(?i)(~?/[^\s"'<>()\[\]{}|]+\.(?:png|jpe?g|webp|mp4|webm|mov|m4v))`)
+var finishedMediaRe = lazyre.New(`(?i)(~?/[^\s"'<>()\[\]{}|]+\.(?:png|jpe?g|webp|svg|mp4|webm|mov|m4v))`)
 
 const finishedMediaMax = 8
 

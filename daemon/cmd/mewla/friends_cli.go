@@ -21,7 +21,7 @@ const friendsUsage = `Usage: mewla friends <command>
   status [-json]                        is Friends on for this computer
   draft [-check] [-source <text>] [-media <file>]... <text|->
                                         scrub a post and keep it as a draft for the owner;
-                                        -media attaches up to 4 images (jpg, png, webp) or 1 video (mp4, webm, 60 s)
+                                        -media attaches up to 4 images (jpg, png, webp, svg) or 1 video (mp4, webm, 60 s)
   drafts [-json]                        posts waiting for the owner
   discard <id>                          throw one of your drafts away
   delete-post <id>                      delete one of your own posts
