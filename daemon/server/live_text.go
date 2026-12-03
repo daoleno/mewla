@@ -15,6 +15,10 @@ func (s *Server) SetLiveText(hub *livetext.Hub) { s.liveText = hub }
 // liveRowPrefix starts the id of a reply text block's live row.
 const liveRowPrefix = "live:"
 
+// liveTextInterval is how often, at most, a reply's growth alone is sent: about
+// two updates a second, each a sentence or more.
+const liveTextInterval = 600 * time.Millisecond
+
 // brainLiveRows are the Brain host's reply text blocks still being written,
 // as partial assistant rows, for a subscriber that takes live text. provider is
 // the host's own conversation (its transcript): a reply shows only when it is
@@ -147,7 +151,7 @@ func liveRowsSignature(rows []work.CodexConversationEvent) string {
 func shortBodies(previous map[string]work.CodexConversationEvent, upserts []work.CodexConversationEvent, deletes []string) []work.CodexConversationEvent {
 	var partialByKey map[string]work.CodexConversationEvent
 	for _, id := range deletes {
-		if held, ok := previous[id]; ok && held.Partial && held.StreamKey != "" {
+		if held, ok := previous[id]; ok && isLiveRow(held) {
 			if partialByKey == nil {
 				partialByKey = map[string]work.CodexConversationEvent{}
 			}
@@ -159,7 +163,7 @@ func shortBodies(previous map[string]work.CodexConversationEvent, upserts []work
 	for index, event := range upserts {
 		var held work.CodexConversationEvent
 		var ok bool
-		if held, ok = previous[event.ID]; !ok || !held.Partial {
+		if held, ok = previous[event.ID]; !ok || !isLiveRow(held) {
 			if event.StreamKey == "" {
 				continue
 			}
@@ -181,6 +185,13 @@ func shortBodies(previous map[string]work.CodexConversationEvent, upserts []work
 	return out
 }
 
+// isLiveRow reports a Brain Chat live text row: only those, and the final row
+// that takes one's place, go in the short form. Every other row, a Codex, Grok
+// or Pi Brain's own partial included, goes whole as before.
+func isLiveRow(event work.CodexConversationEvent) bool {
+	return event.Partial && event.StreamKey != "" && strings.HasPrefix(event.ID, liveRowPrefix)
+}
+
 // liveRowsMoved reports, for a subscriber that takes live text, whether Brain
 // Chat's live rows differ from the ones last sent. Off, or with no reply to
 // show and none shown, it reads nothing.
@@ -188,8 +199,66 @@ func (s *Server) liveRowsMoved(live bool, last *codexConversationSubscriptionSna
 	if !live || last == nil {
 		return false
 	}
+	if time.Since(last.liveSentAt) < liveTextInterval {
+		// The next tick sends it: a reply's growth goes out at most this often.
+		return false
+	}
 	if last.liveSig == "" && !s.liveText.Enabled() {
 		return false
 	}
 	return liveRowsSignature(s.brainLiveRows(last.liveProvider)) != last.liveSig
+}
+
+// compactDeltaMetadata leaves out of a delta, for a subscriber that takes live
+// text, the conversation facts it already holds unchanged (the client keeps
+// what a delta does not name): a reply's growth goes out as its text and the
+// row, not the thread's path and folder every time.
+func compactDeltaMetadata(delta map[string]any, held work.CodexConversation) {
+	next := func(key string) any { return delta[key] }
+	same := map[string]bool{
+		"available": next("available") == held.Available,
+		"reason":    next("reason") == held.Reason,
+		"source":    next("source") == held.Source,
+		"path":      next("path") == held.Path,
+		"cwd":       next("cwd") == held.CWD,
+	}
+	if updated, ok := delta["updated_at"].(*time.Time); ok && held.Updated != nil && updated != nil && updated.Equal(*held.Updated) {
+		same["updated_at"] = true
+	}
+	if id, ok := delta["session_id"].(string); ok && id == held.SessionID {
+		same["session_id"] = true
+	}
+	for key, unchanged := range same {
+		if unchanged {
+			delete(delta, key)
+		}
+	}
+	if deletes, ok := delta["deletes"].([]string); ok && len(deletes) == 0 {
+		delete(delta, "deletes")
+	}
+	if id, ok := delta["conversation_id"].(string); ok && id == codexConversationIdentity(held) {
+		// The client takes the conversation it holds.
+		delete(delta, "conversation_id")
+	}
+	if upserts, ok := delta["upserts"].([]work.CodexConversationEvent); ok {
+		delta["upserts"] = growthOnly(upserts)
+	}
+}
+
+// growthOnly sends a partial row that only grew as its id, its kind and the
+// text after what the client holds; the client keeps the rest of the row.
+func growthOnly(upserts []work.CodexConversationEvent) []any {
+	out := make([]any, len(upserts))
+	for i, event := range upserts {
+		if event.BodyFrom != "" && event.BodyFrom == event.ID && isLiveRow(event) {
+			grown := map[string]any{"id": event.ID, "kind": event.Kind, "partial": true, "body_from": event.BodyFrom}
+			if event.BodyAppend != "" {
+				grown["body_append"] = event.BodyAppend
+			}
+			out[i] = grown
+			continue
+		}
+		out[i] = event
+	}
+	return out
 }

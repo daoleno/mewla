@@ -569,7 +569,14 @@ export function resolveShortBodies(
     const base = byId.get(event.body_from);
     if (!base) return null;
     const { body_from: _from, body_append: append, ...rest } = event;
-    out.push({ ...rest, body: sanitizeGoalInternalContext((base.body ?? "") + (append ?? "")) });
+    const body = sanitizeGoalInternalContext((base.body ?? "") + (append ?? ""));
+    if (event.body_from === event.id) {
+      // A row that only grew comes as its id, kind and new text: the rest is the row the chat holds.
+      const named = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined));
+      out.push({ ...base, ...named, body } as CodexConversationEvent);
+      continue;
+    }
+    out.push({ ...rest, body });
   }
   return out;
 }

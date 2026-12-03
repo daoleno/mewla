@@ -99,7 +99,8 @@ type Block struct {
 	Text string
 	// Streamed is all of the block's text received so far.
 	Streamed string
-	// At is when the last shown text arrived.
+	// At is when the block's first text arrived: the row's place in the thread,
+	// the same while it grows.
 	At time.Time
 }
 
@@ -179,17 +180,17 @@ func (r *reply) snapshot(now time.Time) Reply {
 		b := r.blocks[index]
 		all := b.text.String()
 		visible, at := 0, time.Time{}
+		if len(b.arrivals) > 0 {
+			at = b.arrivals[0].at
+		}
 		if r.complete {
 			visible = len(all)
-			if n := len(b.arrivals); n > 0 {
-				at = b.arrivals[n-1].at
-			}
 		} else {
 			for _, a := range b.arrivals {
 				if a.at.After(horizon) {
 					break
 				}
-				visible, at = a.end, a.at
+				visible = a.end
 			}
 		}
 		snap.Blocks = append(snap.Blocks, Block{Ordinal: b.ordinal, Text: Shown(all[:visible], r.complete), Streamed: all, At: at})

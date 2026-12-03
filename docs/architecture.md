@@ -170,6 +170,30 @@ few KB while the rest follows, and takes in each page in a call of its own.
 Without it, or for a thread of N events or fewer, the snapshot is the whole
 thread.
 
+Brain Chat live text (`mewla brain live-text on`, a flag file in the state
+directory, read at most once a second). A Claude Session on a Mewla Provider
+reaches its model through the daemon's gateway route; the route tees the
+`text/event-stream` the agent gets into `daemon/livetext`, after the agent's
+write and only for an uncompressed 200, and only for a main-thread candidate
+(streamed, with tools, last message from the user, no
+`x-claude-code-agent-id`, no `cc_is_subagent`). A Brain Chat subscription that
+sends `live_text: true` then gets, beside the durable thread, `live:<key>` rows
+with `partial: true` for the reply that answers the transcript's latest user
+record (its text digest, or the tool_use ids its tool results answer). Each
+row shows text at least 0.5 s old up to its last finished sentence or line,
+never inside an open fence, table, mermaid block or inline span, frozen when
+the reply is cut off, so a partial is always a prefix of the final text. The
+key is `stream_key`, `<message.id>:<text-block ordinal>`, which the final
+transcript event carries too: the client keys the row by it, so the final
+takes the partial's place without a remount, and the partial is dropped once
+the final exists. Partials live only in the subscription: never in Brain's
+store, Find, Brain context, Work events or notifications. Live rows move the
+poll at most every 600 ms. Such a client's deltas carry growth as
+`body_from` (the id whose held body this one extends) and `body_append`, a
+growing row as only `{id, kind, partial, body_from, body_append}`, and leave
+out conversation fields the client already holds; a client that does not hold
+`body_from`'s row asks for a snapshot.
+
 What goes first on a slow link: a connection starts with `brain_snapshot`
 (an app opens on Brain), then the Session list. Work, Calendar and pictures
 (`work_item*`, `calendar_item*`, `codex_asset`) wait in a bulk lane while

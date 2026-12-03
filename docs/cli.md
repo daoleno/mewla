@@ -66,6 +66,7 @@ mewla brain use <executor>            # move Brain to another agent; the thread 
 mewla brain executors add <name> -like claude|codex   # a second sign-in as its own executor
 mewla brain executors login <name>    # sign that executor in to its account
 mewla brain workspace                 # path to Brain's notes
+mewla brain live-text on|off|status   # Brain's Claude replies show as they are written (off by default)
 mewla brain objective show|clear
 mewla brain objective set "Ship atlas-notes v1.4 this week"   # the first line of the tray in the app
 mewla brain work list --json          # open Work; -all, -full, -id <work> for more (-id adds transcript paths)

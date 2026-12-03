@@ -2286,6 +2286,7 @@ type codexConversationSubscriptionSnapshot struct {
 	liveBase     work.CodexConversation
 	liveProvider []work.CodexConversationEvent
 	liveSig      string
+	liveSentAt   time.Time
 }
 
 func (s *Server) runCodexConversationSubscription(
@@ -2598,6 +2599,12 @@ func (s *Server) publishCodexConversationSubscription(
 		liveSig:              liveSig,
 	}
 	if (*previous) != nil {
+		next.liveSentAt = (*previous).liveSentAt
+		if liveSig != (*previous).liveSig {
+			next.liveSentAt = time.Now()
+		}
+	}
+	if (*previous) != nil {
 		next.revision = (*previous).revision + 1
 	}
 
@@ -2658,7 +2665,9 @@ func (s *Server) publishCodexConversationSubscription(
 			conversation.Events,
 		)
 	}
-	if raw.LiveText {
+	// With live text off the delta is the one every client gets.
+	liveOn := live && s.liveText.Enabled()
+	if liveOn {
 		upserts = shortBodies((*previous).eventsByID, upserts, deletes)
 	}
 	if !s.isCurrentCodexSubscription(conn, subscriptionID, generation) {
@@ -2673,6 +2682,9 @@ func (s *Server) publishCodexConversationSubscription(
 		upserts,
 		deletes,
 	)
+	if liveOn {
+		compactDeltaMetadata(delta, (*previous).conversation)
+	}
 	s.sendJSON(conn, delta)
 	*previous = &next
 }

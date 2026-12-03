@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -139,7 +140,9 @@ func TestLiveTextLeavesTheFinalTimelineByteIdentical(t *testing.T) {
 		interrupt := rng.Intn(3) == 0
 		prompt := fmt.Sprintf("Write round %d", round)
 		start := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
-		at := func(_ *liveRig, s int) string { return start.Add(time.Duration(s) * time.Second).Format(time.RFC3339Nano) }
+		at := func(_ *liveRig, s int) string {
+			return start.Add(time.Duration(s) * time.Second).Format(time.RFC3339Nano)
+		}
 
 		on, off := newLiveRig(t, true), newLiveRig(t, false)
 		base := func(r *liveRig) []work.CodexConversationEvent {
@@ -336,5 +339,125 @@ func TestShortBodies(t *testing.T) {
 	whole := shortBodies(held, []work.CodexConversationEvent{{ID: "s:old", Body: "Old. New."}, {ID: "s:a2", Body: "Bye.", StreamKey: "m:2"}}, nil)
 	if whole[0].BodyFrom != "" || whole[0].Body != "Old. New." || whole[1].Body != "Bye." {
 		t.Fatalf("non-partial bodies must go whole: %+v", whole)
+	}
+	// A Codex, Grok or Pi Brain's own partial rows go as they always have.
+	held["codex:p1"] = work.CodexConversationEvent{ID: "codex:p1", Body: "Thinking", Partial: true, StreamKey: "c:1"}
+	codex := shortBodies(held, []work.CodexConversationEvent{{ID: "codex:p1", Body: "Thinking more", Partial: true, StreamKey: "c:1"}}, nil)
+	if codex[0].BodyFrom != "" || codex[0].Body != "Thinking more" {
+		t.Fatalf("a host partial was shortened: %+v", codex[0])
+	}
+	taken := shortBodies(held, []work.CodexConversationEvent{{ID: "codex:f1", Body: "Thinking more.", StreamKey: "c:1"}}, []string{"codex:p1"})
+	if taken[0].BodyFrom != "" || taken[0].Body != "Thinking more." {
+		t.Fatalf("a host final was shortened: %+v", taken[0])
+	}
+}
+
+// A live-text subscriber's delta names only what changed of the conversation.
+func TestCompactDeltaMetadataLeavesOutWhatTheClientHolds(t *testing.T) {
+	at := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	held := work.CodexConversation{Available: true, Source: "brain_chat", Path: "/p", CWD: "/w", SessionID: "brain-thread:t", Updated: &at}
+	same := at
+	delta := map[string]any{"available": true, "reason": "", "source": "brain_chat", "path": "/p", "cwd": "/w", "session_id": "brain-thread:t",
+		"updated_at": &same, "deletes": []string(nil), "upserts": []work.CodexConversationEvent{}, "conversation_id": "brain-thread:t", "revision": int64(3)}
+	compactDeltaMetadata(delta, held)
+	for _, key := range []string{"available", "reason", "source", "path", "cwd", "session_id", "updated_at", "deletes", "conversation_id"} {
+		if _, ok := delta[key]; ok {
+			t.Errorf("%s sent unchanged", key)
+		}
+	}
+	for _, key := range []string{"upserts", "revision"} {
+		if _, ok := delta[key]; !ok {
+			t.Errorf("%s left out", key)
+		}
+	}
+	moved := map[string]any{"path": "/q", "available": false, "deletes": []string{"x"}, "conversation_id": "brain-thread:other"}
+	compactDeltaMetadata(moved, held)
+	if moved["path"] != "/q" || moved["available"] != false || moved["deletes"] == nil || moved["conversation_id"] != "brain-thread:other" {
+		t.Fatalf("a change was left out: %+v", moved)
+	}
+}
+
+func TestGrowthOnlySendsTheNewTextOfAGrowingRow(t *testing.T) {
+	out := growthOnly([]work.CodexConversationEvent{
+		{ID: "live:m:1", Kind: "assistant_message", Partial: true, StreamKey: "m:1", Timestamp: "t", BodyFrom: "live:m:1", BodyAppend: " more."},
+		{ID: "s:a1", Kind: "assistant_message", StreamKey: "m:1", BodyFrom: "live:m:1", BodyAppend: " end."},
+		{ID: "codex:p1", Kind: "assistant_message", Partial: true, Timestamp: "t2", BodyFrom: "codex:p1", BodyAppend: " x"},
+	})
+	if host, ok := out[2].(work.CodexConversationEvent); !ok || host.Timestamp != "t2" {
+		t.Fatalf("a row that is not live text must go whole: %#v", out[2])
+	}
+	grown, ok := out[0].(map[string]any)
+	if !ok || len(grown) != 5 || grown["body_append"] != " more." || grown["kind"] != "assistant_message" {
+		t.Fatalf("growth = %#v", out[0])
+	}
+	if final, ok := out[1].(work.CodexConversationEvent); !ok || final.StreamKey != "m:1" {
+		t.Fatalf("the final row must go whole (with its short body): %#v", out[1])
+	}
+}
+
+// With live text off (the default) a client that asks for it gets, frame for
+// frame, what a client that never asked gets: the same snapshot and the same
+// deltas, through the real subscription tick and socket.
+func TestLiveTextOffSendsWhatEveryClientGets(t *testing.T) {
+	f := newBrainTickFixture(t)
+	f.srv.SetLiveText(livetext.NewHub(t.TempDir()))
+	const plainID, takerID = "plain", "taker"
+	f.register(plainID, f.generation)
+	f.register(takerID, f.generation)
+	var plain, taker *codexConversationSubscriptionSnapshot
+	frame := func(id string, liveText bool, previous **codexConversationSubscriptionSnapshot) string {
+		t.Helper()
+		request := f.request(id)
+		request.LiveText = liveText
+		before := int64(-1)
+		if *previous != nil {
+			before = (*previous).revision
+		}
+		f.srv.publishCodexConversationSubscription(context.Background(), f.serverConn, request, id, f.generation, f.reader, previous)
+		f.takeTicks()
+		if *previous == nil || (*previous).revision == before {
+			return ""
+		}
+		message := f.nextMessage()
+		// updated_at is the projection's wall clock, read twice.
+		for _, key := range []string{"request_id", "subscription_id", "updated_at"} {
+			delete(message, key)
+		}
+		if body, ok := message["conversation"]; ok {
+			var conversation map[string]json.RawMessage
+			if err := json.Unmarshal(body, &conversation); err != nil {
+				t.Fatal(err)
+			}
+			delete(conversation, "updated_at")
+			message["conversation"], _ = json.Marshal(conversation)
+		}
+		raw, _ := json.Marshal(message)
+		return string(raw)
+	}
+	at := time.Now().UTC().Add(-time.Minute)
+	steps := []func(){
+		func() {},
+		func() { f.appendLine("user", "how long is the bicycle's history?", at) },
+		func() {
+			f.appendLine("assistant", "About two hundred years. It began as the Laufmaschine in 1817.", at.Add(time.Second))
+		},
+		func() {},
+		func() { f.appendLine("user", "和汽车比呢？", at.Add(2*time.Second)) },
+		func() { f.appendLine("assistant", "自行车早了大约七十年。", at.Add(3*time.Second)) },
+	}
+	sent := 0
+	for index, step := range steps {
+		step()
+		want := frame(plainID, false, &plain)
+		got := frame(takerID, true, &taker)
+		if got != want {
+			t.Fatalf("step %d: a live_text client got\n%s\nwant\n%s", index, got, want)
+		}
+		if want != "" {
+			sent++
+		}
+	}
+	if sent < 4 {
+		t.Fatalf("only %d frames compared", sent)
 	}
 }
