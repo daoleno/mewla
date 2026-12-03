@@ -111,6 +111,21 @@ class Daemon:
             cmd += ["-state-dir", self.state]
         return subprocess.run(cmd + list(rest), env=self.env, input=stdin, capture_output=True)
 
+    def settle(self, limit=180, at_least=15):
+        """Waits until the daemon used under 10% of a core for three seconds,
+        and at least at_least seconds: the progress judge's first pass runs
+        on its 10 s tick."""
+        hz = os.sysconf("SC_CLK_TCK")
+        started = time.perf_counter()
+        quiet = 0
+        ticks = self.cpu_ticks()
+        while time.perf_counter() - started < limit and (quiet < 3 or time.perf_counter() - started < at_least):
+            time.sleep(1)
+            now = self.cpu_ticks()
+            quiet = quiet + 1 if (now - ticks) / hz < 0.1 else 0
+            ticks = now
+        return (time.perf_counter() - started) * 1000
+
     def cpu_ticks(self):
         with open(f"/proc/{self.proc.pid}/stat") as f:
             fields = f.read().rsplit(")", 1)[1].split()
@@ -142,6 +157,10 @@ def measure(binary, root, fixture, runs, idle):
         http_ms, ctl_ms = d.start()
         rows["cold start → /health"] = [http_ms]
         rows["cold start → control socket"] = [ctl_ms]
+        # A start does background work after it answers (projections, progress
+        # notes); measure the waits on a settled daemon and report how long
+        # settling took.
+        rows["start → settled (≥15 s, then CPU < 10% for 3 s)"] = [d.settle() + ctl_ms]
         # Warm what a first call builds once (memory index, timeline cache).
         d.cli(["memory", "search"], ["release"])
         d.cli(["brain", "context"], ["--json"])

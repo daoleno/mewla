@@ -31,11 +31,12 @@ type latencyFixtureShape struct {
 	UnclaimedEvery int // every Nth of those still waits for its echo
 	UserEvery      int // every Nth chat row is a plain user message
 	ResultEveryNth int
+	OpenEvery      int // every Nth Work is still open
 }
 
 var latencyShape = latencyFixtureShape{
 	Works: 3700, EventsPerWork: 10, ChatRows: 42000, Threads: 20,
-	AdmissionEvery: 6, UnclaimedEvery: 32, UserEvery: 35, ResultEveryNth: 3,
+	AdmissionEvery: 6, UnclaimedEvery: 32, UserEvery: 35, ResultEveryNth: 3, OpenEvery: 74,
 }
 
 // writeLatencyFixture builds an invented Brain under root with shape.
@@ -66,7 +67,7 @@ func writeLatencyFixture(tb testing.TB, root string, shape latencyFixtureShape) 
 	at := func(i int) time.Time { return base.Add(time.Duration(i) * time.Second) }
 	for w := 0; w < shape.Works; w++ {
 		status, terminal := WorkDone, uint64(1)
-		if w%10 == 0 {
+		if w%shape.OpenEvery == 0 {
 			status, terminal = WorkOpen, 0
 		}
 		workID := fmt.Sprintf("work-%05d", w)
