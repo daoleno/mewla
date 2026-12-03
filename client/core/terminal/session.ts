@@ -36,6 +36,38 @@ export interface TerminalHandlers {
  */
 const openQueues = new WeakMap<Transport, Promise<void>>();
 
+/** The terminals on each connection, for the attachments nobody took (`watchOrphans`). */
+const terminalsOn = new WeakMap<Transport, Set<TerminalSession>>();
+
+/**
+ * An attachment no terminal took is given back at once: the answer to an open given up on (its 15 s ran out) that came
+ * late, for another Session or this one, or to an open whose terminal closed meanwhile. Unclosed, the computer kept it,
+ * streaming its output here, until the socket closed. One listener per connection; it looks once every listener of the
+ * frame ran, so the open it answered had its turn to take it.
+ */
+function watchOrphans(transport: Transport, terminal: TerminalSession): () => void {
+  let terminals = terminalsOn.get(transport);
+  if (!terminals) {
+    const watched = new Set<TerminalSession>();
+    terminals = watched;
+    terminalsOn.set(transport, watched);
+    transport.on("terminal_opened", (frame) => {
+      const id = typeof frame.session_id === "string" ? frame.session_id : "";
+      if (!id) return;
+      queueMicrotask(() => {
+        for (const held of watched) if (held.holds(id)) return;
+        try {
+          transport.send({ type: "terminal_close", session_id: id });
+        } catch {
+          // Not connected: the computer let the attachment go with the socket.
+        }
+      });
+    });
+  }
+  terminals.add(terminal);
+  return () => terminals.delete(terminal);
+}
+
 const OPEN_TIMEOUT_MS = 15_000;
 
 /**
@@ -87,6 +119,7 @@ export class TerminalSession {
     this.feed = new TerminalHistoryFeed(transport, { rows: (render) => handlers.history(render), notice: (text) => handlers.historyNotice(text) });
     const mine = (frame: Frame) => this.sessionId !== null && frame.session_id === this.sessionId;
     this.stops.push(
+      watchOrphans(transport, this),
       transport.on("connected", () => this.open()),
       // The connection moved onto another socket (Transport's make-before-break): the computer gave the old socket's
       // attachment up with it, so the terminal attaches again on the new one; an open under way is asked there again.
@@ -245,6 +278,11 @@ export class TerminalSession {
     return this.feed.model;
   }
 
+  /** Whether this terminal is attached to the computer's attachment `id`. */
+  holds(id: string): boolean {
+    return !this.closed && this.sessionId === id;
+  }
+
   get attached(): boolean {
     return this.sessionId !== null;
   }
@@ -290,8 +328,8 @@ export class TerminalSession {
       const stopOpened = this.transport.on("terminal_opened", (frame) => forMe(frame) && done(() => {
         const id = typeof frame.session_id === "string" ? frame.session_id : "";
         if (!id) return;
-        // Closed while it was opening: give the attachment back.
-        if (this.closed) return this.send({ type: "terminal_close", session_id: id });
+        // Closed while it was opening: nobody holds it, so it is given back (`watchOrphans`).
+        if (this.closed) return;
         this.sessionId = id;
         this.wheel.reset();
         this.handlers.reset();

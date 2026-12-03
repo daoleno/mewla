@@ -118,7 +118,11 @@ per occurrence, also across daemon restarts, and one the daemon was too late for
 Two paths carry every alert, and the phone shows it once:
 
 - **The phone's own alarm.** After a sync the app schedules each upcoming alert
-  on the phone, so it fires even when the daemon or the network is late.
+  on the phone, so it fires even when the daemon or the network is late. The
+  alarms are the current computer's: switching to another computer takes the
+  last one's off at once, and they come back when you switch back and it is
+  reached. Done or Snooze on a notification reaches its own computer, even
+  after a switch.
 - **A push from the daemon,** for what the phone has not synced yet, such as an
   item Brain just created while the app was closed.
 

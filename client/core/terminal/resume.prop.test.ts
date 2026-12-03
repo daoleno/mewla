@@ -3,6 +3,9 @@
 // computer's replay of the screen, then the program's output. So what must hold is: after its latest reset, a view
 // shows the output of one attachment, and that attachment is of the view's own Session.
 //
+// And no attachment is left on the computer that no view shows (an orphan streams to the phone until the socket
+// closes).
+//
 // The model drives real TerminalSessions (two views, of one Session or two) on one fake connection against a fake
 // computer that answers `terminal_open`s in order, as the daemon does (one at a time per connection), with an
 // attachment or an error, late or never; with timeouts (fake timers), drops, moves, retries and closes. Output of
@@ -95,6 +98,8 @@ async function check(targets: [string, string], steps: Step[]): Promise<void> {
     read();
     const target = queue.shift();
     if (target === undefined) return;
+    // daemon/terminal Manager.Open: a connection's earlier attachment of the same Session closes first.
+    for (const [id, of] of live) if (of === target) live.delete(id);
     if (ok) {
       const id = `${target}#${++opened}`;
       live.set(id, target);
@@ -104,6 +109,13 @@ async function check(targets: [string, string], steps: Step[]): Promise<void> {
     }
   };
   const invariants = (where: string) => {
+    // No attachment is left on the computer that no view shows: each live one streams to exactly one open view.
+    for (const [id] of live) {
+      const data = `${id}:${++out}`;
+      conn.emit({ type: "terminal_output", session_id: id, data });
+      const showing = views.filter((view) => !view.closed && view.shown.at(-1) === data).length;
+      expect({ where, attachment: id, shownBy: showing }).toEqual({ where, attachment: id, shownBy: 1 });
+    }
     for (const view of views) {
       if (view.closed) continue;
       const from = new Set(view.shown.map((data) => data.split(":")[0]!));
@@ -206,6 +218,31 @@ test("a move while two views open asks each open once, and each view gets its ow
     { kind: "answer", ok: true },
     { kind: "output" },
     { kind: "lost", view: 1 },
+    { kind: "answer", ok: true },
+    { kind: "output" },
+  ]);
+});
+
+// Brain 12-03: the late answer of an open given up on (another view's Session, or this view's own after it gave up)
+// was taken by nobody and kept streaming until the socket closed. It is given back at once.
+test("an attachment nobody took is closed at once", async () => {
+  await check(["t1", "t2"], [
+    { kind: "resize", view: 0, cols: 80 },
+    { kind: "late" },
+    { kind: "resize", view: 1, cols: 80 },
+    { kind: "answer", ok: true },
+    { kind: "answer", ok: true },
+    { kind: "output" },
+  ]);
+  await check(["t1", "t2"], [
+    { kind: "resize", view: 0, cols: 80 },
+    { kind: "late" },
+    { kind: "answer", ok: true },
+    { kind: "output" },
+  ]);
+  await check(["t1", "t2"], [
+    { kind: "resize", view: 0, cols: 80 },
+    { kind: "close", view: 0 },
     { kind: "answer", ok: true },
     { kind: "output" },
   ]);
