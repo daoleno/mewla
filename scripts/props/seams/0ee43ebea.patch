@@ -1,0 +1,34 @@
+diff --git a/daemon/brain/progress_judge.go b/daemon/brain/progress_judge.go
+index 4f944ef8c..af82c0f7a 100644
+--- a/daemon/brain/progress_judge.go
++++ b/daemon/brain/progress_judge.go
+@@ -101,12 +101,13 @@ func (s *Service) noteProgressFact(fact watcher.TurnFact, reported bool) {
+ 				log.Printf("brain progress report %s: %v", item.ID, err)
+ 			}
+ 		}
+-		s.requestProgress(item.ID, turnEnd)
++		s.requestProgress(item.ID, strings.TrimSpace(fact.TurnID), turnEnd)
+ 	}()
+ }
+ 
+-// requestProgress marks a Work as having new evidence.
+-func (s *Service) requestProgress(workID string, turnEnd bool) {
++// requestProgress marks a Work as having new evidence. (Seam transplanted
++// for the property test: the code before 0ee43ebea did not use turnID.)
++func (s *Service) requestProgress(workID, _ string, turnEnd bool) {
+ 	p := &s.progress
+ 	p.mu.Lock()
+ 	if p.ask == nil {
+diff --git a/daemon/brain/progress_judge_test.go b/daemon/brain/progress_judge_test.go
+index d11073b95..d9e444845 100644
+--- a/daemon/brain/progress_judge_test.go
++++ b/daemon/brain/progress_judge_test.go
+@@ -333,7 +333,7 @@ func TestAJudgmentLeavesTheWorksSlipAndThreadAlone(t *testing.T) {
+ 	before, beforeItems := snapshot()
+ 	for range 2 {
+ 		f.clock = f.clock.Add(progressMinGap + progressQuietGap)
+-		f.service.requestProgress(f.workID, true)
++		f.service.requestProgress(f.workID, "", true)
+ 		f.clock = f.clock.Add(progressQuietGap + time.Second)
+ 		if !f.judgeDue(t) {
+ 			t.Fatal("not judged")

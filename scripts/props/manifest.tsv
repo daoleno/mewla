@@ -68,3 +68,23 @@ c831858a9	daemon/server/web_origin_prop_test.go	TestPropWebOriginIsOnlyThisDaemo
 18c0e1119	daemon/computers/context_limits_prop_test.go	TestPropBriefFolderHeldToThisComputersLimit	
 bea1751b4	daemon/enrollment/decided_prop_test.go	TestPropEnrollmentDecisionIsFinal	
 bb52c9f04	daemon/phone/standby_prop_test.go	TestPropPhoneSetupNeverDisplacesReady	scripts/props/seams/bb52c9f04.patch
+516529de5	daemon/brain/host_override_prop_test.go	^TestPropHostOverrideNeverFallsBackToAnotherAgent$	
+b4ddf3125	daemon/trigger/wake_budget_prop_test.go	^TestPropTriggerWakeBudgetDelaysInsteadOfPausing$	
+323d1ddd0	daemon/work/claude_effort_prop_test.go	^TestPropClaudeEffortIsTheLatestStated$	
+e3c84474a	daemon/brain/shown_short_prop_test.go	^TestPropShownNeverShrinksToAWord$	
+b753ebe68	daemon/brain/sync_updated_at_prop_test.go	^TestPropProjectionSyncKeepsUpdatedAt$	
+2bd81a1e5	daemon/brain/signins_lost_prop_test.go	^TestPropSignInsLostNoticeNamesEverySite$	
+a7739a18a	daemon/work/executors_readonly_prop_test.go	^TestPropLoadExecutorsNeverRewritesTheFile$	
+fdbca99ec	daemon/work/claude_queued_paste_prop_test.go	^TestPropClaudeQueuedPasteKeepsSubmittedDigest$	
+cf9ea7adf	daemon/classifier/progress_done_prop_test.go	^TestPropProgressDoneAsksNothing$	
+0ee43ebea	daemon/brain/progress_wait_prop_test.go	^TestPropProgressJudgedWithinMaxWait$	scripts/props/seams/0ee43ebea.patch
+a50184b0f	daemon/brain/wake_loop_prop_test.go	^TestPropWakeLoopBacksOffAStuckWakeTime$	scripts/props/seams/a50184b0f.patch
+2fd769ba0	daemon/work/codex_trust_readonly_prop_test.go	^TestPropDelegatedCodexNeverWritesTheUserConfig$	
+e09ef2ba0	daemon/work/claude_project_dir_prop_test.go	^TestPropClaudeProjectDirMatchesClaudeSanitizer$	
+86f41bbad	daemon/brain/question_choices_prop_test.go	^TestPropNewQuestionNeverInheritsChoices$	
+02f1c4c37	daemon/work/claude_project_dir_prop_test.go	^TestPropClaudeProjectDirEncodesDots$	
+d66c3e67c	daemon/classifier/truncate_prop_test.go	^TestPropTruncateKeepsWholeCharacters$	
+4e38ec8d1	daemon/work/codex_activity_prop_test.go	^TestPropCodexActivityFollowsLatestTurn$	
+dc8a47794	daemon/work/grok_conversation_prop_test.go	^TestPropGrokChatEndsOnLatestMessages$	
+acce1458e	daemon/work/grok_conversation_prop_test.go	^TestPropGrokEventIDsAreUnique$	
+ddf931aca	daemon/brain/observation_digest_prop_test.go	^TestPropObservationWithTheTurnsDigestOwnsIt$	

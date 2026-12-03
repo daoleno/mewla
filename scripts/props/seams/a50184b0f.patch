@@ -1,0 +1,89 @@
+diff --git a/daemon/brain/service.go b/daemon/brain/service.go
+index e8428f566..15c2f2830 100644
+--- a/daemon/brain/service.go
++++ b/daemon/brain/service.go
+@@ -487,11 +487,51 @@ func (s *Service) RunLifecycleScheduler(ctx context.Context) {
+ 		return
+ 	}
+ 	engine := s.store.FSM()
++	runWakeLoop(ctx, wakeLoop{
++		next:    engine.NextWakeAt,
++		wakeups: engine.Wakeups(),
++		now:     time.Now,
++		pass:    s.lifecyclePass,
++	})
++}
++
++// lifecyclePass is one scheduler pass over the whole Work inventory.
++func (s *Service) lifecyclePass() {
++	if s.watcher != nil {
++		// Reconcile due producers before admitting clock-only exceptions.
++		s.ReconcileDelegatedSessions(s.watcher.Workers())
++		return
++	}
++	s.reconcileMu.Lock()
++	err := s.store.SweepLifecycle()
++	s.reconcileMu.Unlock()
++	if err != nil {
++		log.Printf("brain lifecycle timer: %v", err)
++	}
++	if _, err := s.ReconcileHostLane(); err != nil {
++		log.Printf("brain lifecycle event delivery: %v", err)
++	}
++}
++
++// Seam transplanted for the property test: the scheduler loop before
++// a50184b0f, which re-armed on next() after every pass with no backoff
++// (base, max and logf are unused).
++type wakeLoop struct {
++	next    func() (time.Time, bool)
++	wakeups <-chan struct{}
++	now     func() time.Time
++	pass    func()
++	base    time.Duration
++	max     time.Duration
++	logf    func(format string, args ...any)
++}
++
++func runWakeLoop(ctx context.Context, l wakeLoop) {
+ 	for {
+ 		var timer *time.Timer
+ 		var timerC <-chan time.Time
+-		if next, ok := engine.NextWakeAt(); ok {
+-			delay := time.Until(next)
++		if next, ok := l.next(); ok {
++			delay := next.Sub(l.now())
+ 			if delay < 0 {
+ 				delay = 0
+ 			}
+@@ -504,7 +544,7 @@ func (s *Service) RunLifecycleScheduler(ctx context.Context) {
+ 				timer.Stop()
+ 			}
+ 			return
+-		case <-engine.Wakeups():
++		case <-l.wakeups:
+ 			if timer != nil {
+ 				timer.Stop()
+ 			}
+@@ -512,20 +552,7 @@ func (s *Service) RunLifecycleScheduler(ctx context.Context) {
+ 		case <-timerC:
+ 		}
+ 
+-		if s.watcher != nil {
+-			// Reconcile due producers before admitting clock-only exceptions.
+-			s.ReconcileDelegatedSessions(s.watcher.Workers())
+-			continue
+-		}
+-		s.reconcileMu.Lock()
+-		err := s.store.SweepLifecycle()
+-		s.reconcileMu.Unlock()
+-		if err != nil {
+-			log.Printf("brain lifecycle timer: %v", err)
+-		}
+-		if _, err := s.ReconcileHostLane(); err != nil {
+-			log.Printf("brain lifecycle event delivery: %v", err)
+-		}
++		l.pass()
+ 	}
+ }
+ 
