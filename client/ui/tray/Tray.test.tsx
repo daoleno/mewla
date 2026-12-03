@@ -212,4 +212,31 @@ describe("the tray", () => {
     await app.waitFor("text:Ship the docs");
     expect(app.shows("id:tray-filter-empty")).toBe(false);
   }, 20_000);
+
+  // Owner 12-03: the Mac's pane said "Nothing here" under "22 running" and All 26 until the app was quit. A count
+  // picked as a filter stayed on after its number went to 0 and its button left, so nothing could show or clear it.
+  test("a count that goes to zero lets go of the list; it does not come back on by itself", async () => {
+    const work = (id: string, patch: Record<string, unknown>) => ({ work_id: id, revision: 1, title: id, status: "running", unread_result: false, ...patch });
+    const brainWith = (unread: boolean) => ({ host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work: [
+      work("w1", { attempt_session_id: "alpha", attempt_delegated: true, shown: { title: "Ship the docs", line: "Two pages left", project: "Docs", changed_at: new Date(NOW - 60_000).toISOString() } }),
+      work("w2", { attempt_session_id: "beta", attempt_delegated: true, shown: { title: "Fix sync", line: "Retry lands", project: "Sync", changed_at: new Date(NOW - 120_000).toISOString() } }),
+      work("w3", { status: "done", unread_result: unread, shown: { title: "Sync on resume", line: "Merged", project: "Sync", changed_at: new Date(NOW - 180_000).toISOString() } }),
+    ] });
+    const app = await open(HARNESS, { host: { params: { brain: brainWith(true), workers: [worker("alpha"), worker("beta")] } }, platform: "android" });
+    await app.press("id:state-control");
+    await app.waitFor("text:Ship the docs");
+    await app.press("id:tray-count-fresh");
+    await app.waitUntil(() => !app.texts().includes("Ship the docs"));
+    // The one new result is read (opened here, on another device, or by Brain): New's count and its button go.
+    app.host.send("app.brain", brainWith(false));
+    await app.waitUntil(() => !app.shows("id:tray-count-fresh"));
+    await app.waitFor("text:Ship the docs");
+    expect(app.shows("id:tray-filter-empty")).toBe(false);
+    expect(app.texts()).toContain("Fix sync");
+    // A new result later shows as New among the rest, not as New alone.
+    app.host.send("app.brain", brainWith(true));
+    await app.waitFor("id:tray-count-fresh");
+    expect(app.texts()).toContain("Ship the docs");
+    expect(app.texts()).toContain("Fix sync");
+  }, 20_000);
 });

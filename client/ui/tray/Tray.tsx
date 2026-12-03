@@ -1,4 +1,4 @@
-import { cleanup, createMotion, Easing, platform, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { cleanup, createMotion, Easing, effect, platform, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import type { JSX, Signal } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler, isAvailable as mobile } from "nsh/mobile";
@@ -8,7 +8,7 @@ import { BusyLabel, delayed, Rows, Spinner } from "../kit/wait";
 import { haptic } from "../shell/haptics";
 import { decideApproval, answerPrompt } from "../../core/conversation/turn";
 import { isPromptGoneError, PROMPT_GONE_NOTICE } from "../../core/timeline/claudeChoiceModel";
-import { filterTray, TODAY_SHOWN, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget, type TrayTile } from "../../core/tray/model";
+import { countsShown, filterTray, liveFilter, TODAY_SHOWN, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget, type TrayTile } from "../../core/tray/model";
 import { Icon } from "../kit/Icon";
 import { PillButton } from "../kit/kit";
 import { homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
@@ -279,10 +279,17 @@ export function TrayBody(props: TrayBodyProps) {
     if (picked === "opened" || picked === "activity") setTraySort(picked);
   };
   const m = () => tray();
+  // The filter as the screen shows it: a picked count or project whose button has gone no longer filters
+  // (core/tray/model `liveFilter`), and it is let go, so it does not come back on by itself when its count returns.
+  const shown = () => liveFilter(m(), filter());
+  effect(() => {
+    const next = shown();
+    if (next !== untracked(filter)) filter.set(next);
+  });
   // What the counts and the project chips leave in view (core/tray/model `filterTray`).
-  const f = () => filterTray(m(), filter());
+  const f = () => filterTray(m(), shown());
   const pick = (next: TrayFilter) => filter.set(next);
-  const counted = () => !m().notice && (m().state.kind === "needs" || m().state.kind === "running" || m().fresh.length > 0) && m().needs.length + m().fresh.length + m().runningCount > 0;
+  const counted = () => countsShown(m());
   const listed = () => m().needs.length + m().fresh.length + m().running.length + m().today.length + m().idle.length + m().done.length > 0;
   const firstRead = delayed(() => !workersHydrated() && !m().notice && !listed());
   const selected = (key: string) => props.selected?.() === key;
@@ -299,13 +306,13 @@ export function TrayBody(props: TrayBodyProps) {
     <MacPane.Provider value={mac}>
       <View class={`flex-row items-center ${mac ? "min-h-[37px] gap-0.5 pb-0 pl-[14px] pr-1.5 pt-1.5" : props.pane ? "min-h-[52px] gap-0.5 px-4 pr-2" : "gap-2 px-4 pb-1 pt-4"}`}>
         <If when={counted()} else={<Text testID="tray-title" role="header" class={`flex-1 line-clamp-1 ${mac ? "text-[13px] font-semibold text-muted-foreground" : props.pane ? "text-[17px] font-semibold" : "text-title font-bold tracking-title"}`}>{props.title()}</Text>}>
-          <TrayCounts pane={props.pane} mac={mac} filter={filter} onPick={pick} />
+          <TrayCounts pane={props.pane} mac={mac} filter={shown} onPick={pick} />
         </If>
         {/* The mock's order: the options glyph (Sort, Services), then + (New Session). */}
         <Button ref={menuAnchor.ref} testID="tray-menu" accessibilityLabel="Options" onPress={() => void menu()} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="options" size={mac ? 16 : 24} tone="ink" /></Button>
         <Button testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="add" size={mac ? 16 : 24} tone="ink" /></Button>
       </View>
-      <If when={m().projects.length}><ProjectChips filter={filter} onPick={pick} /></If>
+      <If when={m().projects.length}><ProjectChips filter={shown} onPick={pick} /></If>
       <Scroll testID="tray-scroll" class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ paddingBottom: safeArea().bottom + 16 }} keyboardShouldPersistTaps="handled">
         <If when={m().notice}><Notice onAction={noticeAction} /></If>
         {/* The first read (SPEC §16.4 Tray): three placeholder rows from `wait.quiet` until the Workers are in. */}
@@ -315,7 +322,7 @@ export function TrayBody(props: TrayBodyProps) {
         <If when={said()}><View testID="tray-said" onPress={() => said.set("")} class="mt-2 px-4"><Text class="text-sub text-muted-foreground">{said()}</Text></View></If>
         <View class={m().dimmed ? "opacity-45" : ""}>
           {/* A count and a project together can leave nothing: say so rather than show a blank tray. */}
-          <If when={(filter().kind || filter().project) && !(f().needs.length + f().fresh.length + f().running.length + f().done.length)}>
+          <If when={(shown().kind || shown().project) && !(f().needs.length + f().fresh.length + f().running.length + f().done.length)}>
             <View testID="tray-filter-empty" class="mt-6 min-h-[52px] justify-center rounded-(--radius-group) bg-sheet-surface px-4">
               <Text class="text-sub text-muted-foreground">Nothing here</Text>
             </View>
@@ -375,9 +382,10 @@ export function TrayBody(props: TrayBodyProps) {
 
 /**
  * The tray's title as its counts ("2 need you · 3 new · 17 running"): each count is a filter that keeps only its own
- * rows, and a second tap clears it. The same words the state control says, so header and tray still agree. One line,
- * never wrapped: when the words do not fit the room the line has (a narrow column, the phone's 320), needs you and
- * then running give way to their dot and number (core/tray/counts.ts), and each count's label stays whole.
+ * rows, and a second tap clears it; a count that goes to 0 takes its filter with it. The same words the state control
+ * says, so header and tray still agree. One line, never wrapped: when the words do not fit the room the line has (a
+ * narrow column, the phone's 320), needs you and then running give way to their dot and number (core/tray/counts.ts),
+ * and each count's label stays whole.
  */
 function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFilter; onPick: (next: TrayFilter) => void }) {
   const m = () => tray();

@@ -17,8 +17,8 @@ import { Tray } from "../Tray";
 
 /**
  * Home's header and tray on the one stack, for `nsh test`: `host.params` sets the computer's
- * Sessions (`workers`), Brain (`brain`) and the connection; `app.workers` / `app.connection`
- * change them; `server` and `computers` set the computer's record and its `computers` answer.
+ * Sessions (`workers`), Brain (`brain`) and the connection; `app.workers` / `app.brain` /
+ * `app.connection` change them; `server` and `computers` set the computer's record and its `computers` answer.
  * A Session page is a plain page titled by its id.
  */
 installPlatform(nshPlatform());
@@ -38,6 +38,7 @@ if (params.lastHeardAt) lastHeardAt.set(params.lastHeardAt);
 // Brain is running unless the test says otherwise: its host and chat thread are known.
 brain.set(params.brain ?? { host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1" });
 host.on("app.workers", (list) => workers.set(list as unknown as Worker[]));
+host.on("app.brain", (snapshot) => brain.set(snapshot as unknown as BrainSnapshot));
 host.on("app.lastHeardAt", (at) => lastHeardAt.set(typeof at === "number" ? at : null));
 host.on("app.connection", (state) => {
   connection.set(state as unknown as ConnectionState);
