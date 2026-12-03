@@ -929,16 +929,9 @@ func (s *Store) loadTimelineCacheLocked() error {
 	if s.timelineCache.valid {
 		return nil
 	}
-	out := []TimelineItem{}
-	if err := scanBodies(s.db, `SELECT body FROM timeline ORDER BY seq`, func(body []byte) error {
-		var item TimelineItem
-		if err := json.Unmarshal(body, &item); err != nil {
-			return fmt.Errorf("decode timeline item: %w", err)
-		}
-		out = append(out, item)
-		return nil
-	}); err != nil {
-		return err
+	out, err := decodeRows[TimelineItem](s.db, `SELECT body FROM timeline ORDER BY seq`)
+	if err != nil {
+		return fmt.Errorf("decode timeline item: %w", err)
 	}
 	s.timelineCache = timelineReadCache{valid: true, items: out}
 	return nil

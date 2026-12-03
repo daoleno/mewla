@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
+	"sync"
 	"unsafe"
 
 	"github.com/daoleno/mewla/daemon/sqlitedb"
@@ -113,49 +115,18 @@ func openBrainDatabase(path string) (*sql.DB, error) {
 // generation. The image is validated exactly as every commit validates it.
 func readPresentationImage(db *sql.DB) (presentationDatabase, int64, error) {
 	database := presentationDatabase{SchemaVersion: presentationSchemaVersion}
-	records := []workRecord{}
-	if err := scanBodies(db, `SELECT body FROM pres_work`, func(body []byte) error {
-		var record workRecord
-		if err := json.Unmarshal(body, &record); err != nil {
-			return err
-		}
-		records = append(records, record)
-		return nil
-	}); err != nil {
+	records, err := decodeRows[workRecord](db, `SELECT body FROM pres_work`)
+	if err != nil {
 		return presentationDatabase{}, 0, fmt.Errorf("read Brain Work: %w", err)
 	}
 	database.BrainWork = worksFromRecords(records)
-	database.BrainWorkEvents = []WorkEvent{}
-	if err := scanBodies(db, `SELECT body FROM pres_event`, func(body []byte) error {
-		var event WorkEvent
-		if err := json.Unmarshal(body, &event); err != nil {
-			return err
-		}
-		database.BrainWorkEvents = append(database.BrainWorkEvents, event)
-		return nil
-	}); err != nil {
+	if database.BrainWorkEvents, err = decodeRows[WorkEvent](db, `SELECT body FROM pres_event`); err != nil {
 		return presentationDatabase{}, 0, fmt.Errorf("read Brain Work events: %w", err)
 	}
-	database.BrainTurns = []TurnRecord{}
-	if err := scanBodies(db, `SELECT body FROM pres_turn`, func(body []byte) error {
-		var turn TurnRecord
-		if err := json.Unmarshal(body, &turn); err != nil {
-			return err
-		}
-		database.BrainTurns = append(database.BrainTurns, turn)
-		return nil
-	}); err != nil {
+	if database.BrainTurns, err = decodeRows[TurnRecord](db, `SELECT body FROM pres_turn`); err != nil {
 		return presentationDatabase{}, 0, fmt.Errorf("read Brain turns: %w", err)
 	}
-	database.BrainInputAdmissions = []BrainInputAdmission{}
-	if err := scanBodies(db, `SELECT body FROM pres_admission`, func(body []byte) error {
-		var admission BrainInputAdmission
-		if err := json.Unmarshal(body, &admission); err != nil {
-			return err
-		}
-		database.BrainInputAdmissions = append(database.BrainInputAdmissions, admission)
-		return nil
-	}); err != nil {
+	if database.BrainInputAdmissions, err = decodeRows[BrainInputAdmission](db, `SELECT body FROM pres_admission`); err != nil {
 		return presentationDatabase{}, 0, fmt.Errorf("read Brain input admissions: %w", err)
 	}
 	meta := map[string]string{}
@@ -183,6 +154,62 @@ func readPresentationImage(db *sql.DB) (presentationDatabase, int64, error) {
 		return presentationDatabase{}, 0, fmt.Errorf("validate Brain presentation database: %w", err)
 	}
 	return database, generation, nil
+}
+
+// decodeRows decodes the JSON body column of query's rows into a T each, in
+// row order. Each batch of rows is decoded on every core while the next batch
+// is read: a start of a long-lived Brain decodes hundreds of MB of rows, and
+// decoding, not reading, is most of it.
+func decodeRows[T any](db *sql.DB, query string) ([]T, error) {
+	const batch = 2048
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		decoded [][]T
+		failure error
+	)
+	decode := func(bodies [][]byte) {
+		out := make([]T, len(bodies))
+		decoded = append(decoded, out)
+		workers := min(runtime.GOMAXPROCS(0), (len(bodies)+63)/64)
+		for worker := range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for index := worker; index < len(bodies); index += workers {
+					if err := json.Unmarshal(bodies[index], &out[index]); err != nil {
+						mu.Lock()
+						failure = errors.Join(failure, err)
+						mu.Unlock()
+						return
+					}
+				}
+			}()
+		}
+	}
+	bodies := make([][]byte, 0, batch)
+	err := scanBodies(db, query, func(body []byte) error {
+		bodies = append(bodies, body)
+		if len(bodies) == batch {
+			decode(bodies)
+			bodies = make([][]byte, 0, batch)
+		}
+		return nil
+	})
+	decode(bodies)
+	wg.Wait()
+	if err = errors.Join(err, failure); err != nil {
+		return nil, err
+	}
+	total := 0
+	for _, part := range decoded {
+		total += len(part)
+	}
+	out := make([]T, 0, total)
+	for _, part := range decoded {
+		out = append(out, part...)
+	}
+	return out, nil
 }
 
 func scanBodies(db *sql.DB, query string, each func(body []byte) error) error {
