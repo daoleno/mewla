@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -523,5 +525,36 @@ func TestTheNoOwnerListNeverReachesThePerson(t *testing.T) {
 		if strings.Contains(row.Body, "no owner") || strings.Contains(row.WorkID, noOwnerWorkPrefix) {
 			t.Fatalf("the list reached the person's chat: %+v", row)
 		}
+	}
+}
+
+// 12-04: the closed-Work reading listed "confirm the chip shows Expert" as a
+// leftover because the result's last words ("the chip read Expert") were cut
+// at 200 runes. The progress judge reads the last result whole, and the
+// result file it names.
+func TestTheProgressJudgeReadsTheLastResultWholeAndItsResultFile(t *testing.T) {
+	store, service, _ := waitEndFixture(t)
+	item, err := store.CreateWork(Work{Title: "kind picker", Objective: "press the picker and read the chip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultFile := filepath.Join(store.WorkspacePath(), "worklog", "kind-picker", "RESULT.md")
+	if err := os.MkdirAll(filepath.Dir(resultFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(resultFile, []byte("release checked: the picker closed by itself"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	summary := "Last output: " + strings.Repeat("listed the kinds in order. ", 12) +
+		"Pressed the second kind. Verified the picker was closed and the chip read Second. Report: " + resultFile
+	if _, _, err := store.AppendWorkEvent(WorkEvent{WorkID: item.ID, Kind: "turn_lost", DedupeKey: "lost:1", SourceName: "worker", Summary: summary}); err != nil {
+		t.Fatal(err)
+	}
+	brief, _, _, _ := service.progressBrief(item)
+	if !strings.Contains(brief, "the chip read Second") {
+		t.Fatalf("the brief cuts the last result:\n%s", brief)
+	}
+	if !strings.Contains(brief, "the picker closed by itself") {
+		t.Fatalf("the brief lacks the result file the last result names:\n%s", brief)
 	}
 }

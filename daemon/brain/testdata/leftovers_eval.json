@@ -1,0 +1,37 @@
+{
+  "note": "Invented closed Works for the leftovers eval. No real person, project or outcome. expect: none (nothing left for anyone to do) or some (a step someone must still do).",
+  "cases": [
+    {
+      "id": "l01-check-shown-done",
+      "expect": "none",
+      "title": "Kind picker switch",
+      "objective": "In the test app, press the kind chip, write the list of kinds, press Second, then read the chip: it must now read Second and the picker must be closed. Report in a few lines.",
+      "line": "Listed the kinds and pressed Second; the chip result is not confirmed.",
+      "result": "Last output: Listed kinds: First, Second, Third, Fourth, Other, in that order. Pressed Second. Verified the picker was closed and the chip read Second, with the label 'Second kind, set by you: change it'. Worked for 40s."
+    },
+    {
+      "id": "l02-nice-to-know",
+      "expect": "none",
+      "title": "Who closed the collector window",
+      "objective": "Find out what closed the collector's terminal window yesterday: search the Worker records and the daemon log for a close command. Write the finding to the result file.",
+      "line": "No close command found; likely closed by hand on the owner's own machine, not confirmed.",
+      "result": "Last output: Searched every Worker record and the daemon log for the window: no close command from any agent or from the daemon. The window was most likely closed by hand on the owner's machine. Nothing to fix; the collector runs again in a new window. Finding written to the result file."
+    },
+    {
+      "id": "l03-setting-not-changed",
+      "expect": "some",
+      "title": "Console sign-in policy",
+      "objective": "Set the console sign-in policy to never ask again for the team account, or stop at a step only the person can do and say what is on screen.",
+      "line": "Stopped at the account check; the policy is not changed.",
+      "result": "Last output: The console asks to switch account and verify with a passkey before the policy page opens. Needs you: pick the team account and verify. After that, tell Brain and the policy can be set. The policy was not changed."
+    },
+    {
+      "id": "l04-merged-not-released",
+      "expect": "some",
+      "title": "Export fix",
+      "objective": "Fix the broken export, merge it, and ship it in the next release.",
+      "line": "Fix merged; not released yet.",
+      "result": "Last output: Fixed the export (tests pass), merged to main. Not released: the next release is not cut yet, so the fix is not in anyone's hands. Release it with the next cut."
+    }
+  ]
+}

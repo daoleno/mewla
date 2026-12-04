@@ -483,7 +483,7 @@ Also say how the Work reads in the person's list of everything they asked for. W
 - In title, line and next: no ids or hashes (of a Session, Work, Trigger, commit or run), no internal words (turn, lease, wake, wait_for, judged, fence, tick), and a time only as the person's local time (given below), as they would say it ("明早 11:17", "tomorrow 11:17"), never UTC.
 - project: the product or repository it belongs to, in one or two words as the person calls it. Reuse a name from the projects already in use when it fits. Empty when it belongs to no project (a one-off question).
 - asked: the numbers of the person's own messages listed below that asked for this Work or added to it, usually one or two. Many of those messages are about other Work: leave them out. Empty when none is about it.
-- leftovers: only when the Work is closed (see where it stands): what its last result or line says is still not finished, each in a few words for Brain, such as a setting not changed, a check still to run live, a step the person must take, a change not released. Empty when nothing is left, and always empty while the Work is open.`
+- leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. Read the Worker's last result and any result file first: what they show done is not a leftover, even when the line says it is unconfirmed. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. Empty when nothing is left, and always empty while the Work is open.`
 
 const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]}},"required":["id","text","weight","state"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}}},"required":["title","line","next","project","asked","measurable","outcomes","reopened","dropped","reason","leftovers"]}`
 
@@ -498,13 +498,14 @@ var (
 // scopeAdded says Brain wrote to the Worker since the last judgment.
 func (s *Service) progressBrief(item Work) (string, bool, string, []personMessage) {
 	objective := strings.TrimSpace(lifecycleSuffix.ReplaceAllString(item.Objective, ""))
+	events, _ := s.store.ListWorkEvents(item.ID)
 	files := map[string]string{}
-	for _, path := range s.briefFiles(objective) {
+	// The brief's files and those the last result names (its RESULT.md).
+	for _, path := range s.briefFiles(objective + "\n" + lastResult(events)) {
 		if raw, err := os.ReadFile(path); err == nil {
 			files[path] = string(raw)
 		}
 	}
-	events, _ := s.store.ListWorkEvents(item.ID)
 	brief, scopeAdded := buildProgressBrief(item, s.progressConversation(item), events, files, s.nowUTC())
 	all, _ := s.store.ListWork()
 	now := s.nowUTC()
@@ -614,6 +615,11 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 			fmt.Fprintf(&b, "- +%s %s: %s\n", progressDuration(event.CreatedAt.Sub(item.CreatedAt)), event.Kind, judgeClip(event.Summary, 200))
 		}
 	}
+	if result := lastResult(events); result != "" {
+		// Whole, not clipped like the events above: its end is often the
+		// part that says a check was done (12-04: "chip read Expert" was cut).
+		b.WriteString("\n## The Worker's last result, as Brain received it\n" + judgeClip(result, 2500) + "\n")
+	}
 	b.WriteString("\n## Tail of the Worker's transcript (oldest first)\n")
 	size, start := 0, len(tail)
 	for start > 0 && size+len(tail[start-1]) <= 6000 {
@@ -630,7 +636,21 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 	return b.String(), scopeAdded
 }
 
-// briefFiles lists the files in the Brain workspace the brief names.
+// lastResult is the newest Worker result on the Work: what its last turn
+// ended with, as Brain received it.
+func lastResult(events []WorkEvent) string {
+	for index := len(events) - 1; index >= 0; index-- {
+		switch events[index].Kind {
+		case "turn_done", "turn_lost", "turn_failed", "session.needs_input", "session.stale", "session.failed":
+			if summary := strings.TrimSpace(events[index].Summary); summary != "" {
+				return summary
+			}
+		}
+	}
+	return ""
+}
+
+// briefFiles lists the files in the Brain workspace the text names.
 func (s *Service) briefFiles(objective string) []string {
 	root := filepath.Clean(s.store.WorkspacePath())
 	var files []string

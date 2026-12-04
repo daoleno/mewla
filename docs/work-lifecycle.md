@@ -730,7 +730,11 @@ kept for a day (`unsettled`: the judge keeps failing, or the Host has none). A W
 undone is listed too (`leftovers`): the progress judge, which reads a closed
 Work once more for how it ended, returns them in `leftovers` (a setting not
 changed, a check still to run live, a step the person must take, a change not
-released), a model judgment with no keyword rules. They reach Brain in one Work
+released), a model judgment with no keyword rules. It reads the Worker's last
+result whole and any result file that result names, and a leftover is a step
+someone must still do: what the result shows done, a detail nobody proved or
+something nice to know is not one (eval: `MEWLA_LEFTOVERS_EVAL=1 go test
+./brain -run TestLeftoversEval`). They reach Brain in one Work
 `no-owner:<time>` ("Works with no owner") with one actionable `work.no_owner`
 event listing up to 8 (Work id, title, status, why, the person's last line,
 what the wait named, what is unmet, since, for how long); Brain's event input
