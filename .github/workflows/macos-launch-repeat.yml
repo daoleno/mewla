@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       # The account's macOS runners are few; a release or a proof gets the rest.
-      max-parallel: 4
+      max-parallel: 2
       matrix:
         sample: ${{ fromJSON(needs.plan.outputs.samples) }}
     steps:
