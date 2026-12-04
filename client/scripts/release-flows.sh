@@ -2,17 +2,26 @@
 # The release's journeys on the exact signed APK, on an Android emulator that is already booted (adb sees one device): the
 # flow files of the local phone lane (flows/*.sh: send a message, open Calendar, share a picture in) replayed against the
 # release build, paired to a test daemon of its own.
-#   1. a daemon of its own (the release's own Linux binary), loopback, own state, an inert Brain host;
-#   2. the APK installs on a fresh device and pairs by its link (Pair and grant access, Open Brain);
-#   3. `phone.sh flow all` with PHONE_EXTERNAL=1: each flow after the app is stopped and started again, PASS or FAIL per flow.
-# The first-run walk and the scanned QR stay a person's, once per release; release-launch.sh opens the scanner.
-# release-artifacts.yml runs it after release-launch.sh on the same emulator. Inputs: OUT (evidence directory); MEWLA (the daemon
-# binary) or DAEMON_ARTIFACT (this run's artifact holding mewla-linux-amd64) with DAEMON_JOB; APK, or ARTIFACT with BUILD_JOB
-# (see release-launch.sh; GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID); PKG (default com.daoleno.mewla), PORT (9943).
+#   1. a daemon of its own (the release's own Linux binary), loopback, own state, and a Brain host: inert (a grok that answers
+#      nothing, so Brain's composer shows), or with BRAIN=reply a real Codex Brain host whose model is a stand-in on loopback
+#      (lib/mock-responses.py; needs `codex` on PATH);
+#   2. the APK installs on a fresh device and pairs by its link (Pair and grant access, Open Brain): the pipeline a scanned code
+#      takes too (client/ui/pairing.ts pairFromText, camera or link);
+#   3. with BRAIN=reply, the first message typed into Brain gets Brain's reply on the screen ("ping-<word>" -> "pong-<word>");
+#   4. `phone.sh flow $FLOWS` (default all) with PHONE_EXTERNAL=1: each flow after the app is stopped and started again, PASS or
+#      FAIL per flow.
+# release-artifacts.yml runs it after release-launch.sh (fresh install, the first-run screen, the scanner) on each of its Android
+# shards. Inputs: OUT (evidence directory); MEWLA (the daemon binary) or DAEMON_ARTIFACT (this run's artifact holding
+# mewla-linux-amd64) with DAEMON_JOB; APK, or ARTIFACT with BUILD_JOB (see release-launch.sh; GH_TOKEN, GITHUB_REPOSITORY,
+# GITHUB_RUN_ID); PKG (default com.daoleno.mewla), PORT (9943), BRAIN (inert or reply), FLOWS (flow names; all; none; or rest:
+# every flow not named in FLOWS_ELSEWHERE, so a new flow file runs on a release without a workflow edit).
 set -euo pipefail
 : "${OUT:?}"
 PKG="${PKG:-com.daoleno.mewla}"
 PORT="${PORT:-9943}"
+BRAIN="${BRAIN:-inert}"
+FLOWS="${FLOWS:-all}"
+[[ "$BRAIN" == inert || "$BRAIN" == reply ]] || { echo "BRAIN is inert or reply, not $BRAIN" >&2; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 state="$(mktemp -d)"
@@ -42,29 +51,67 @@ if [[ -z "${MEWLA:-}" ]]; then
   chmod +x "$MEWLA"
 fi
 
-mkdir -p "$state/home" "$state/bin"
-# A daemon of its own: own state, nothing from this shell, an inert Brain host (a grok that answers nothing, so Brain
-# starts and its composer shows) and no systemd-run (the session host is then its own child, never a user unit).
-printf '#!/bin/sh\n[ "$1" = --version ] && { echo 0.0.0-flows; exit 0; }\nexec sleep 86400\n' > "$state/bin/grok"
+home="$state/home"
+# Codex refuses a home under /tmp (and the daemon's sockets want the short state path): its home is beside the runner's own.
+[[ "$BRAIN" != reply ]] || home="$(mktemp -d "${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}}/mewla-release-home.XXXXXX")"
+mkdir -p "$home" "$state/bin"
+# A daemon of its own: own state, nothing from this shell, and no systemd-run (the session host is then its own child, never
+# a user unit).
 printf '#!/bin/sh\necho "systemd-run is off for the release flows daemon" >&2\nexit 1\n' > "$state/bin/systemd-run"
-chmod +x "$state/bin/grok" "$state/bin/systemd-run"
-# The Brain host runs the stub by its absolute path: by name, a login shell's PATH can find the owner's real
-# grok first (0.4.28 gate: a real agent ran signed out and wrote into the scratch state).
+chmod +x "$state/bin/systemd-run"
 mkdir -p "$state/mewla"
-printf '[[executors]]\nname = "grok"\ncommand = "%s"\nkind = "grok"\n' "$state/bin/grok" > "$state/mewla/executors.toml"
-env -i HOME="$state/home" PATH="$state/bin:$PATH" TERM=xterm-256color MEWLA_BRAIN_HOST_EXECUTOR=grok MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
+denv=(HOME="$home" TERM=xterm-256color MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1)
+mock=""
+if [[ "$BRAIN" == reply ]]; then
+  # A real Codex Brain host; its model is lib/mock-responses.py on loopback (Codex's custom model provider, an API key of
+  # its own), so its turns answer without a sign-in and never reach a real model.
+  codex="$(command -v codex)" || fail "BRAIN=reply needs codex on PATH"
+  log "codex: $("$codex" --version 2>&1 | head -1)"
+  mport=$((PORT + 1))
+  python3 -I "$here/lib/mock-responses.py" "$mport" "$OUT/model.log" > /dev/null 2>&1 &
+  mock=$!
+  mkdir -p "$home/.codex"
+  printf 'model = "mock-model"\nmodel_provider = "release"\n[model_providers.release]\nname = "release"\nbase_url = "http://127.0.0.1:%s/v1"\nwire_api = "responses"\nenv_key = "MEWLA_RELEASE_MODEL_KEY"\n' "$mport" > "$home/.codex/config.toml"
+  printf '[[executors]]\nname = "codex"\ncommand = "%s"\nkind = "codex"\n' "$codex" > "$state/mewla/executors.toml"
+  # The daemon leaves this home's agent config alone: no takeover routes Codex through its gateway.
+  denv+=(MEWLA_BRAIN_HOST_EXECUTOR=codex MEWLA_RELEASE_MODEL_KEY=release-gate MEWLA_NO_CONFIG_TAKEOVER=1)
+  path="$state/bin:$(dirname "$codex"):$(dirname "$(command -v node)"):$PATH"
+else
+  # An inert Brain host (a grok that answers nothing, so Brain starts and its composer shows). The Brain host runs the stub
+  # by its absolute path: by name, a login shell's PATH can find the owner's real grok first (0.4.28 gate: a real agent ran
+  # signed out and wrote into the scratch state).
+  printf '#!/bin/sh\n[ "$1" = --version ] && { echo 0.0.0-flows; exit 0; }\nexec sleep 86400\n' > "$state/bin/grok"
+  chmod +x "$state/bin/grok"
+  printf '[[executors]]\nname = "grok"\ncommand = "%s"\nkind = "grok"\n' "$state/bin/grok" > "$state/mewla/executors.toml"
+  denv+=(MEWLA_BRAIN_HOST_EXECUTOR=grok)
+  path="$state/bin:$PATH"
+fi
+env -i "${denv[@]}" PATH="$path" \
   "$MEWLA" serve -addr "127.0.0.1:$PORT" -loopback-only -state-dir "$state/mewla" > "$OUT/daemon.log" 2>&1 &
 daemon=$!
 stop_host() {
-  env -i HOME="$state/home" PATH="$PATH" "$MEWLA" host status --state-dir "$state/mewla" --json > "$state/host.json" 2>/dev/null || return 0
+  env -i HOME="$home" PATH="$PATH" "$MEWLA" host status --state-dir "$state/mewla" --json > "$state/host.json" 2>/dev/null || return 0
   python3 -I -c 'import json, sys
 d = json.load(open(sys.argv[1]))
 print(" ".join(str(s["pid"]) for s in d.get("sessions") or []), (d.get("host") or {}).get("pid", ""))' "$state/host.json" 2>/dev/null
 }
-trap 'host_pids=$(stop_host); kill "$daemon" 2>/dev/null || true; wait "$daemon" 2>/dev/null || true; [[ -n "${host_pids// }" ]] && kill $host_pids 2>/dev/null; rm -rf "$state" 2>/dev/null || true' EXIT
+# Everything this run started carries its own HOME: the Brain host's agent too (codex), stopped with it.
+own_pids() { local p; for p in $(pgrep -u "$(id -u)" . 2>/dev/null); do { tr '\0' '\n' < "/proc/$p/environ"; } 2>/dev/null | grep -qx "HOME=$home" && echo "$p"; done; }
+cleanup() {
+  local host_pids rest
+  host_pids=$(stop_host) || true
+  kill "$daemon" 2>/dev/null || true
+  wait "$daemon" 2>/dev/null || true
+  [[ -z "${host_pids// }" ]] || kill $host_pids 2>/dev/null || true
+  rest=$(own_pids) || true
+  [[ -z "$rest" ]] || kill -9 $rest 2>/dev/null || true
+  [[ -z "$mock" ]] || kill "$mock" 2>/dev/null || true
+  rm -rf "$state" "$home" 2>/dev/null || true
+}
+trap cleanup EXIT
 for _ in $(seq 1 60); do (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break; sleep 1; done
 # The link is a credential: it never reaches a file or the log.
-link=$(env -i HOME="$state/home" PATH="$PATH" "$MEWLA" pair -details -state-dir "$state/mewla" "http://10.0.2.2:$PORT" 2>&1 | grep -o 'mewla://settings?p=[^ ]*' | head -1)
+link=$(env -i HOME="$home" PATH="$PATH" "$MEWLA" pair -details -state-dir "$state/mewla" "http://10.0.2.2:$PORT" 2>&1 | grep -o 'mewla://settings?p=[^ ]*' | head -1)
 [[ -n "$link" ]] || fail "the daemon gave no pairing link"
 
 net_wait=$SECONDS
@@ -83,16 +130,45 @@ tap "Pair and grant access" 60 || fail "the app did not ask to pair"
 tap "Open Brain" 60 || fail "pairing did not reach Open Brain"
 log "paired"
 
-log "2. the flows"
 adb unroot > /dev/null 2>&1 || true # a share started by a root adb is refused
 # The lane's phone navigates by gesture. On a 3-button bar an NSH Menu sheet on Android runs its last row under the bar (the
 # sheet is not inset by it), and a flow that taps that row's centre taps Back (provider-fallback, 0.4.33 candidate). The replay
 # pins the lane's mode so a flow does not depend on the image's default.
 adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural > /dev/null 2>&1 || true
 sleep 2
+phone() { PHONE_EXTERNAL=1 PHONE_PKG="$PKG" MEWLA_LANE_HOME="$OUT/lane" MEWLA_CONTROL_SOCK="$state/mewla/run/control.sock" "$here/phone.sh" "$@"; }
+
+if [[ "$BRAIN" == reply ]]; then
+  log "2. Brain answers the first message"
+  word="$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+  # "Brain is home." comes in with its button: a tap while it moves in can be lost, so it is pressed until Brain's page opens.
+  for _ in 1 2 3 4 5; do
+    shows '^Tell Brain$' 5 && break
+    tap "Open Brain" 5 || true
+  done
+  phone type "ping-$word" || fail "no composer on Brain's page"
+  phone tap '^send$' || fail "no send button"
+  phone shows "ping-$word" 30 || fail "the sent message is not on the screen"
+  phone shows "pong-$word" 180 || fail "no reply from Brain within 3 min (model.log, daemon.log)"
+  adb exec-out screencap -p > "$OUT/brain-reply.png" 2>/dev/null || true
+  log "Brain replied: pong-$word"
+fi
+
+[[ "$FLOWS" != none ]] || { log "PASS"; exit 0; }
+if [[ "$FLOWS" == rest ]]; then
+  FLOWS=""
+  for f in "$here"/flows/*.sh; do
+    name="$(basename "$f" .sh)"
+    [[ " ${FLOWS_ELSEWHERE:-} " == *" $name "* ]] || FLOWS="$FLOWS $name"
+  done
+  FLOWS="${FLOWS# }"
+  [[ -n "$FLOWS" ]] || { log "PASS (no flow left for this shard)"; exit 0; }
+fi
+log "3. the flows: $FLOWS"
 failed=0
 # provider-fallback reads the daemon's Providers over its control socket: this daemon's, not a lane's.
-PHONE_EXTERNAL=1 PHONE_PKG="$PKG" MEWLA_LANE_HOME="$OUT/lane" MEWLA_CONTROL_SOCK="$state/mewla/run/control.sock" "$here/phone.sh" flow all 2>&1 | tee -a "$OUT/flows.log" || failed=1
+# shellcheck disable=SC2086 # FLOWS is a list of names
+phone flow $FLOWS 2>&1 | tee -a "$OUT/flows.log" || failed=1
 for f in "$OUT"/lane/flow-*.log; do [[ -f "$f" ]] && cp "$f" "$OUT/"; done
 [[ "$failed" == 0 ]] || fail "a flow failed (flow-*.log)"
 log "PASS"

@@ -176,7 +176,26 @@ def check_release(path: Path, seen_ids: set[str]) -> dict:
     return {"version": version, "date": data["date"], "highlights": out_highlights, "fixes": out_fixes}
 
 
+SCENES_FILE = "client/ui/whatsnew/scenes.tsx"
+SCENE_ENTRY_RE = re.compile(r'^  "([a-z][a-z0-9-]{1,39})": [A-Z][A-Za-z0-9]*,$', re.M)
+
+
+def known_scenes(root: Path) -> set[str] | None:
+    """The scenes the app draws: the keys of SCENES in client/ui/whatsnew/scenes.tsx (None without that file). The
+    same rule as WhatsNew.test.tsx ("every bundled page draws a scene this app knows"), here so that a release whose
+    newest commit only edits What's New, which the release takes without its own CI run (scripts/release-green.py),
+    still never ships a page the app cannot draw."""
+    path = root / SCENES_FILE
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    start = text.find("const SCENES")
+    end = text.find("};", start)
+    return set(SCENE_ENTRY_RE.findall(text[start:end])) if start >= 0 and end > start else None
+
+
 def load(root: Path) -> list[dict]:
+    scenes = known_scenes(root)
     source = root / SOURCE_DIR
     paths = sorted(source.glob("*.json")) if source.is_dir() else []
     stray = sorted(p.name for p in source.iterdir() if p.suffix != ".json" and p.name != "README.md") \
@@ -185,6 +204,12 @@ def load(root: Path) -> list[dict]:
         raise NotesError(f"{SOURCE_DIR}/ holds only <version>.json and README.md; found {stray}")
     seen: set[str] = set()
     releases = [check_release(path, seen) for path in paths]
+    if scenes is not None:
+        for release in releases:
+            for highlight in release["highlights"]:
+                if highlight["media"]["scene"] not in scenes:
+                    raise NotesError(f"{SOURCE_DIR}/{release['version']}.json: {highlight['id']} names scene "
+                                     f"{highlight['media']['scene']!r}, which {SCENES_FILE} does not draw")
     return sorted(releases, key=lambda r: version_key(r["version"]), reverse=True)
 
 

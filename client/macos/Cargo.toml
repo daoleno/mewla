@@ -53,13 +53,16 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["
 # The release's secrets in the Keychain (secure.rs); already in the lock through NSH's networking.
 security-framework = "3.7.0"
 
+# No cross-crate LTO: with thin LTO over NSH's crates the app's last compile took 4 min 21 s of every release's
+# 11-minute Mac job (v0.4.47), the longest step between a release's dispatch and Latest. The dependencies are still
+# optimized each on its own, and this crate is a host around them (docs/ci-release.md, "Build-time baseline").
 [profile.release]
-lto = "thin"
-codegen-units = 4
+lto = false
+codegen-units = 16
 strip = true
 
-# The warm Mac loop's host builds only (client/macos/scripts/loop): release code without LTO, many codegen units and
-# incremental, so a change to this crate relinks without the thin-LTO pass. Never shipped: package.sh, the release
+# The warm Mac loop's host builds only (client/macos/scripts/loop): release code with many codegen units and
+# incremental, so a change to this crate relinks at once. Never shipped: package.sh, the release
 # workflows and every proof lane build with [profile.release] above, unchanged.
 [profile.loop]
 inherits = "release"

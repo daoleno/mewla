@@ -455,7 +455,9 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         )[0]
         self.assertIn("inputs:", dispatch)
         self.assertIn("version:", dispatch)
-        self.assertIn("required: true", dispatch)
+        # One command: an empty version is the next patch after the tracked one.
+        self.assertIn("required: false", dispatch)
+        self.assertIn('default: ""', dispatch)
         permissions = workflow.split("permissions:", 1)[1].split("jobs:", 1)[0]
         self.assertEqual(
             {
@@ -463,7 +465,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
                 for line in permissions.splitlines()
                 if line.strip()
             },
-            {"actions: write", "contents: write"},
+            {"actions: write", "contents: write", "issues: write"},
         )
         for marker in (
             "fetch-depth: 0",
@@ -475,10 +477,9 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
             'git add --pathspec-from-file="$RUNNER_TEMP/mewla-release-paths"',
             'git commit -m "Prepare $NEXT_TAG"',
             'git tag -a "$NEXT_TAG" HEAD',
-            'git rev-parse refs/remotes/origin/main)" == "$START_SHA"',
-            "git push --atomic origin",
-            '"HEAD:refs/heads/main"',
-            '"refs/tags/$NEXT_TAG"',
+            'MAIN="$(git rev-parse refs/remotes/origin/main)"',
+            'if [[ "$MAIN" == "$START_SHA" ]]; then',
+            'git push --atomic origin "$TO_MAIN:refs/heads/main" "refs/tags/$NEXT_TAG"',
             "gh workflow run release-artifacts.yml",
             '--ref "$NEXT_TAG"',
             '-f "ref=$NEXT_TAG"',

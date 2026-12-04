@@ -522,18 +522,30 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ needs.validate.outputs.mode == 'candidate' && 5 || 90 }}
 
-  # The launch smoke of the exact signed APK: on a fresh emulator it installs, reports the release's
-  # version, opens and keeps running with nothing in the crash log (client/scripts/release-launch.sh).
-  # The emulator boots while the APK builds. The upgrade from the previous release runs on main's
-  # schedule (upgrade.yml), where a failure is a bug to fix, not a held release.
+  # The exact signed APK on fresh emulators, in shards that run side by side (each boots while the APK builds, then
+  # waits for it): `first-run` is the person's first minutes (release-launch.sh: it installs, reports the release's
+  # version, opens, keeps running, its scanner opens; then release-flows.sh BRAIN=reply: a fresh install pairs with the
+  # release's own Linux daemon by its link, the pipeline a scanned code takes too, and the first message typed into
+  # Brain gets Brain's reply on the screen, from a real Codex Brain host whose model is a stand-in on loopback), then a
+  # few short flows; the other shards replay the rest of the phone lane's flows (client/scripts/flows/), `rest` taking
+  # every flow no other shard names so a new flow file is never left out. One shard red: nothing is published. The
+  # upgrade from the previous release's APK runs on main's schedule (upgrade.yml); the previous release's own update
+  # reader is run on this release's manifest in `stage` (scripts/old-updater-reaches.sh).
   android-launch:
-    name: Launch the signed APK on Android
+    name: Android ${{ matrix.shard.name }} on the signed APK
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
       contents: read
       actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - { name: first-run, launch: "1", brain: reply, flows: "send-message share-in calendar" }
+          - { name: flows-a, launch: "", brain: inert, flows: "attach-sheet copy-word" }
+          - { name: flows-b, launch: "", brain: inert, flows: rest }
     steps:
       - name: Checkout exact tag
         uses: actions/checkout@v4
@@ -547,13 +559,18 @@ jobs:
           # A candidate's APK carries main's tracked version; its daemons carry candidate_version.
           [[ "$MODE" == release ]] || VERSION="$(python3 scripts/lib/release_identity.py version)"
           echo "APK_VERSION=$VERSION" >> "$GITHUB_ENV"
+      # The first run's Brain is a real Codex Brain host (its model a stand-in on loopback): the pinned Codex CLI.
+      - name: Codex for the Brain host
+        if: matrix.shard.brain == 'reply'
+        timeout-minutes: 5
+        run: |
+          npm install --global --no-audit --no-fund @openai/codex@0.172.0
+          codex --version
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # The exact signed APK: installed, opened, its scanner run (release-launch.sh); then paired to the release's own
-      # Linux daemon and the phone lane's flows replayed on it (release-flows.sh).
       - name: Boot, wait for the APK, install, launch it and replay the flows
         uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 30
@@ -565,6 +582,11 @@ jobs:
           DAEMON_JOB: Build Linux and Windows daemons
           VERSION: ${{ env.APK_VERSION }}
           OUT: ${{ runner.temp }}/launch
+          LAUNCH: ${{ matrix.shard.launch }}
+          BRAIN: ${{ matrix.shard.brain }}
+          FLOWS: ${{ matrix.shard.flows }}
+          # What `rest` leaves to the other shards.
+          FLOWS_ELSEWHERE: send-message share-in calendar attach-sheet copy-word
         with:
           api-level: 35
           target: google_apis
@@ -572,12 +594,12 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
           script: |
-            client/scripts/release-launch.sh
+            if [ -n "$LAUNCH" ]; then client/scripts/release-launch.sh; fi
             client/scripts/release-flows.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mewla-android-launch-${{ needs.validate.outputs.tag }}
+          name: mewla-android-launch-${{ needs.validate.outputs.tag }}-${{ matrix.shard.name }}
           path: ${{ runner.temp }}/launch
           retention-days: 30
 
@@ -641,6 +663,19 @@ jobs:
           (cd "$STAGE" && sha256sum -c SHA256SUMS)
           daemon_sums() { grep -E '  mewla-(linux|darwin|windows)-[a-z0-9]+\.(tar\.gz|zip)$' "$1" | LC_ALL=C sort; }
           test "$(daemon_sums "$STAGE/SHA256SUMS" | wc -l)" -eq 4
+      - uses: oven-sh/setup-bun@v2
+      # The phones people have take this release: the previous stable release's own update reader (its appUpdate.ts and
+      # built-in key) on this stage's signed manifest, and the APK it would download (sha256, size, package, a higher
+      # versionCode, the same certificate).
+      - name: The previous release's Android update reader reaches this one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          OLD="$(git tag -l 'v*' | python3 -I -c 'import re,sys; v=sys.argv[1]; k=lambda t: tuple(map(int, t[1:].split("."))); w=tuple(map(int, re.match(r"(\d+)\.(\d+)\.(\d+)", v).groups())); s=[t for t in sys.stdin.read().split() if re.fullmatch(r"v\d+\.\d+\.\d+", t) and k(t) < w]; print(max(s, key=k) if s else "")' "$VERSION")"
+          test -n "$OLD"
+          ./scripts/old-updater-reaches.sh "$OLD" "$VERSION" "dist-download/${{ needs.validate.outputs.tag }}"
       - name: Upload complete verified stage
         uses: actions/upload-artifact@v4
         with:
@@ -850,3 +885,40 @@ jobs:
             -f "app_identity=preview" \
             -f "destination=testflight"
           echo "ios-release.yml dispatched for $TAG, build $IOS_BUILD_NUMBER"
+
+  # A release that did not reach Latest says so loudly (scripts/release-blocked.sh): one open issue per version, commented
+  # on by each attempt, that Brain's release watch reads into Chat; a released version closes it. Its token writes issues
+  # only; it holds no key and changes nothing of the release.
+  report:
+    name: Report a blocked release
+    needs: [validate, release-ready, publish, released]
+    # A release, or a tag whose validation itself failed (a build-only candidate reports nothing).
+    if: always() && (needs.validate.outputs.mode == 'release' || (needs.validate.result != 'success' && (github.event_name == 'push' || inputs.candidate_version == '')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release-blocked.sh
+          sparse-checkout-cone-mode: false
+      - name: Open or close the blocked-release issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.validate.outputs.version || (github.event_name == 'push' && github.ref_name || inputs.ref) }}
+          PUBLISH: ${{ needs.validate.outputs.publish || 'true' }}
+          READY: ${{ needs.release-ready.result }}
+          PUBLISHED: ${{ needs.publish.result }}
+          RELEASED: ${{ needs.released.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [[ "$RELEASED" == success ]]; then
+            ./scripts/release-blocked.sh released "$VERSION"
+          elif [[ "$PUBLISH" == true || "$READY" != success ]]; then
+            ./scripts/release-blocked.sh block "$VERSION" "$RUN" "every check passed: $READY, published: $PUBLISHED, released: $RELEASED (the run names the job)"
+          fi

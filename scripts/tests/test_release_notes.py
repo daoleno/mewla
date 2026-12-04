@@ -81,6 +81,19 @@ class ReleaseNotesTests(unittest.TestCase):
                 self.write("0.5.0", highlights=[item])
                 self.assertEqual(self.run_main(), 1)
 
+    def test_a_scene_the_app_does_not_draw_is_refused(self):
+        # The same rule as WhatsNew.test.tsx, for a What's New commit the release takes without its own CI run.
+        scenes = self.root / "client/ui/whatsnew/scenes.tsx"
+        scenes.parent.mkdir(parents=True)
+        scenes.write_text('const SCENES: Record<string, X> = {\n  "agent-windows": AgentWindows,\n};\n', encoding="utf-8")
+        self.write("0.4.30", highlights=[highlight("0.4.30")])
+        self.assertEqual(self.run_main(), 0)
+        self.write("0.4.31", highlights=[highlight("0.4.31", media={"scene": "no-such-scene"})])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self.run_main(), 1)
+        self.assertIn("no-such-scene", err.getvalue())
+
     def test_a_highlight_id_is_used_once_and_the_file_names_its_version(self):
         self.write("0.5.0", highlights=[highlight("0.5.0"), highlight("0.5.0")])
         self.assertEqual(self.run_main(), 1)

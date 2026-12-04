@@ -169,14 +169,56 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
         for step in ("versionName", "pidof", "-b crash", "scan-now", "While using the app", "qr-camera"):
             self.assertIn(step, script)
         flows = read("client/scripts/release-flows.sh")
-        for step in ("PHONE_EXTERNAL=1", "flow all", "Pair and grant access", "Open Brain", "adb unroot"):
+        for step in ("PHONE_EXTERNAL=1", "phone flow $FLOWS", "Pair and grant access", "Open Brain", "adb unroot",
+                     # The first run's Brain answers on the screen: a real Codex Brain host, its model on loopback.
+                     'phone shows "pong-$word"', "MEWLA_BRAIN_HOST_EXECUTOR=codex", "lib/mock-responses.py",
+                     'FLOWS_ELSEWHERE'):
             self.assertIn(step, flows)
+        # The shards: the first run with Brain's reply, and every flow file on some shard (`rest` takes the unnamed).
+        self.assertIn("{ name: first-run, launch: \"1\", brain: reply,", launch)
+        self.assertIn("flows: rest }", launch)
+        self.assertIn("if [ -n \"$LAUNCH\" ]; then client/scripts/release-launch.sh; fi", launch)
+        named = re.findall(r"flows: \"([^\"]+)\" }", launch)
+        elsewhere = re.search(r"FLOWS_ELSEWHERE: ([^\n]+)\n", launch).group(1).split()
+        self.assertEqual(sorted(" ".join(named).split()), sorted(elsewhere))
+        self.assertIn("@openai/codex@0.172.0", launch)
         # The suites ran on main: the release checks that and runs none itself.
         self.assertIn('python3 scripts/release-green.py --sha "$(git rev-parse HEAD)"', between(RELEASE, "  validate:\n", "  web-ui:\n"))
         self.assertIn("python3 scripts/release-green.py", PREPARATION)
         for suite in ("release-upgrade.sh", "nsh test", "bun test", "go test ./..."):
             self.assertNotIn(suite, RELEASE)
         self.assertNotIn("go test", PREPARATION)
+
+    def test_the_previous_releases_update_readers_reach_this_one_before_publication(self):
+        stage = between(RELEASE, "  stage:\n", "  release-ready:\n")
+        self.assertIn('./scripts/old-updater-reaches.sh "$OLD" "$VERSION" "dist-download/${{ needs.validate.outputs.tag }}"', stage)
+        macos = read(".github/workflows/macos-release.yml")
+        sign = between(macos, "  sign:\n", "  verify:\n")
+        self.assertIn('python3 scripts/verify-mac-update.py --dir "$RUNNER_TEMP/files" --version "$VERSION"', sign)
+        self.assertIn("client/macos/scripts/release-launch.sh", sign)
+        # Both come before the files are handed to publish.
+        self.assertLess(sign.index("verify-mac-update.py"), sign.index("name: ${{ matrix.build.artifact }}"))
+        self.assertLess(sign.index("release-launch.sh"), sign.index("name: ${{ matrix.build.artifact }}"))
+
+    def test_a_blocked_release_is_reported_and_a_released_one_closes_it(self):
+        report = between(RELEASE, "  report:\n")
+        self.assertIn("needs: [validate, release-ready, publish, released]", report)
+        self.assertIn("issues: write", report)
+        self.assertNotIn("secrets.", report)
+        self.assertIn("./scripts/release-blocked.sh released", report)
+        self.assertIn("./scripts/release-blocked.sh block", report)
+        self.assertIn("./scripts/release-blocked.sh block", PREPARATION)
+
+    def test_one_dispatch_releases_main_even_when_main_moved(self):
+        self.assertIn('default: ""', between(PREPARATION, "      version:\n", "concurrency:"))
+        for needle in ('git merge --no-ff --no-edit -m "Merge $NEXT_TAG into main" "$PREPARED"',
+                       'git push --atomic origin "$TO_MAIN:refs/heads/main" "refs/tags/$NEXT_TAG"',
+                       'git merge-base --is-ancestor "$START_SHA" "$MAIN"',
+                       'the release commit\'s parent is not the commit CI passed'):
+            self.assertIn(needle, PREPARATION)
+        # release-green.py walks through that merge (and the Prepare commit) to the commit CI passed.
+        green = read("scripts/release-green.py")
+        self.assertIn('RELEASE_MERGE = re.compile(r"^Merge v', green)
 
     def test_the_upgrade_from_the_latest_release_runs_on_mains_schedule(self):
         upgrade = read(".github/workflows/upgrade.yml")

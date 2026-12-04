@@ -40,8 +40,8 @@ drag into System Settings stops at the password dialog. The machine is new every
 state. The screen is 1024×768, and the runner has 3 M1 cores and 7 GB of RAM.
 
 **The host's loop profile.** `client/macos/Cargo.toml` `[profile.loop]` is release code without LTO, with 256 codegen
-units and incremental compilation. With the shipped thin-LTO profile, a one-line host change took 307–328 s to
-rebuild on the runner. The loop profile's first build is a full build of NSH (more than 11 min cold), so it starts in
+units and incremental compilation. With the shipped profile's thin LTO (until 12-04; the release profile has no LTO
+since), a one-line host change took 307–328 s to rebuild on the runner. The loop profile's first build is a full build of NSH (more than 11 min cold), so it starts in
 the background only with `start --host`, and `host` waits for it. It is never shipped.
 
 ## A real Mac through its Brain (the owner's MacBook): the rules

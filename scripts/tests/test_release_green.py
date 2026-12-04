@@ -1,6 +1,8 @@
 """scripts/release-green.py: a release ships a main commit CI passed."""
 
 import importlib.util
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -30,6 +32,51 @@ class ReleaseGreenTests(unittest.TestCase):
         self.assertEqual(release_green.verdict([red, running])[0], "running")
         self.assertEqual(release_green.verdict([red])[0], "failed")
         self.assertEqual(release_green.verdict([{"status": "completed", "conclusion": "cancelled"}])[0], "failed")
+
+    def test_whats_new_commits_and_the_release_merge_need_no_run_of_their_own(self):
+        ignored = [release_green.glob_regex(g) for g in ("docs/**", "site/**", "*.md")]
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return subprocess.run(["git", "-C", tmp, *args], check=True, capture_output=True, text=True).stdout.strip()
+
+            def commit(files, subject, author="daoleno"):
+                for name, text in files.items():
+                    path = Path(tmp, name)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text, encoding="utf-8")
+                git("add", "-A")
+                git("-c", f"user.name={author}", "-c", "user.email=a@b", "commit", "-q", "-m", subject)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q", "-b", "main")
+            base = commit({"daemon/main.go": "1"}, "Code")
+            notes = commit({"release-notes/0.9.1.json": "{}", "client/ui/whatsnew/notes.json": "{}",
+                            "daemon/whatsnew/notes.json": "{}"}, "What's New 0.9.1")
+            mixed = commit({"release-notes/0.9.1.json": "{ }", "client/ui/whatsnew/scenes.tsx": "x"}, "Notes and a scene")
+            git("checkout", "-q", "-b", "rel", notes)
+            prepare = commit({"client/ui/nsh.json": "0.9.1"}, "Prepare v0.9.1")
+            git("checkout", "-q", "main")
+            commit({"daemon/other.go": "2"}, "Someone else")
+            git("-c", "user.name=daoleno", "-c", "user.email=a@b", "merge", "-q", "--no-ff", "-m", "Merge v0.9.1 into main", prepare)
+            merge = git("rev-parse", "HEAD")
+            git("checkout", "-q", "-b", "side", base)
+            side = commit({"daemon/side.go": "3"}, "Side code")
+            git("checkout", "-q", "main")
+            git("-c", "user.name=daoleno", "-c", "user.email=a@b", "merge", "-q", "--no-ff", "-m", "Merge v0.9.1 into main", side)
+            fake = git("rev-parse", "HEAD")
+            self.assertNotEqual(fake, merge)
+            old_root = release_green.ROOT
+            release_green.ROOT = Path(tmp)
+            try:
+                self.assertEqual(release_green.needs_no_run(notes, ignored), "What's New only")
+                self.assertIsNone(release_green.needs_no_run(mixed, ignored))
+                self.assertEqual(release_green.needs_no_run(prepare, ignored), "release preparation")
+                self.assertEqual(release_green.needs_no_run(merge, ignored), "release merge")
+                # A merge with that subject whose second parent is not a release's preparation is code like any other.
+                self.assertIsNone(release_green.needs_no_run(fake, ignored))
+                self.assertIsNone(release_green.needs_no_run(base, ignored))
+            finally:
+                release_green.ROOT = old_root
 
 
 if __name__ == "__main__":

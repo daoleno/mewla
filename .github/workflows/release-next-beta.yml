@@ -1,11 +1,20 @@
 name: Release reviewed version
 
+# The one release trigger (docs/ci-release.md): `gh workflow run release-next-beta.yml --ref main`, nothing else. It takes
+# main as it is now, checks in seconds that CI passed on it (scripts/release-green.py), writes the version (the next patch
+# after the tracked one unless `version` names another) as one "Prepare vX.Y.Z" commit on it, tags that, puts it on main
+# (a fast-forward, or a "Merge vX.Y.Z into main" when main moved meanwhile, so the release is still the commit CI passed),
+# and dispatches release-artifacts.yml, which builds, gates, publishes and checks it. Nothing waits on a second CI round:
+# the commits this pushes run no workflow (GITHUB_TOKEN), and release-green.py passes them. A refusal opens or updates the
+# version's "Release blocked" issue (scripts/release-blocked.sh).
+
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Target X.Y.Z or X.Y.Z-beta.N without the v prefix"
-        required: true
+        description: "X.Y.Z or X.Y.Z-beta.N without the v prefix; empty: the next patch after the tracked version"
+        required: false
+        default: ""
         type: string
 
 concurrency:
@@ -15,6 +24,7 @@ concurrency:
 permissions:
   actions: write
   contents: write
+  issues: write
 
 jobs:
   release:
@@ -57,6 +67,12 @@ jobs:
           TARGET_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
+          if [[ -z "$TARGET_VERSION" ]]; then
+            # The next patch after the tracked version (the last release's).
+            TARGET_VERSION="$(python3 scripts/lib/release_identity.py version | python3 -I -c 'import sys; a, b, c = sys.stdin.read().strip().split("-")[0].split("."); print(f"{a}.{b}.{int(c) + 1}")')"
+            echo "version: $TARGET_VERSION (the next patch)"
+          fi
+          echo "version=$TARGET_VERSION" >> "$GITHUB_OUTPUT"
           RESULT="$(./scripts/prepare-release.py --version "$TARGET_VERSION")"
           printf '%s\n' "$RESULT"
           python3 - "$RESULT" "$RUNNER_TEMP/mewla-release-paths" >> "$GITHUB_OUTPUT" <<'PY'
@@ -128,29 +144,59 @@ jobs:
           git commit -m "Prepare $NEXT_TAG"
           git tag -a "$NEXT_TAG" HEAD -m "Mewla $NEXT_TAG"
 
-      - name: Atomically push reviewed main and annotated tag
+      # The tag is the Prepare commit, whose parent is the commit CI passed. Main gets it as a fast-forward when it has
+      # not moved; when it has (someone merged meanwhile), as a merge commit "Merge vX.Y.Z into main", so the release
+      # stays the commit CI passed and main keeps both. Tag and main go in one atomic push; a push that lost a race with
+      # another merge is tried again on the new main, a few times.
+      - name: Atomically push the tag and main
         env:
           NEXT_TAG: ${{ steps.release.outputs.next_tag }}
           START_SHA: ${{ steps.start.outputs.sha }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin \
-            +refs/heads/main:refs/remotes/origin/main
-          [[ "$(git rev-parse refs/remotes/origin/main)" == "$START_SHA" ]] || {
-            echo "error: origin/main changed during release preparation" >&2
-            exit 1
-          }
           [[ "$(git cat-file -t "refs/tags/$NEXT_TAG")" == "tag" ]] || {
             echo "error: prepared tag is not annotated" >&2
             exit 1
           }
-          [[ "$(git rev-parse "refs/tags/$NEXT_TAG^{commit}")" == "$(git rev-parse HEAD)" ]] || {
+          PREPARED="$(git rev-parse HEAD)"
+          [[ "$(git rev-parse "refs/tags/$NEXT_TAG^{commit}")" == "$PREPARED" ]] || {
             echo "error: prepared tag does not resolve to the release commit" >&2
             exit 1
           }
-          git push --atomic origin \
-            "HEAD:refs/heads/main" \
-            "refs/tags/$NEXT_TAG"
+          [[ "$(git rev-parse "$PREPARED^")" == "$START_SHA" ]] || {
+            echo "error: the release commit's parent is not the commit CI passed" >&2
+            exit 1
+          }
+          for attempt in 1 2 3 4 5; do
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            MAIN="$(git rev-parse refs/remotes/origin/main)"
+            if [[ "$MAIN" == "$START_SHA" ]]; then
+              TO_MAIN="$PREPARED"
+              echo "main has not moved: fast-forward to $NEXT_TAG"
+            else
+              git merge-base --is-ancestor "$START_SHA" "$MAIN" || {
+                echo "error: origin/main no longer contains the commit CI passed ($START_SHA)" >&2
+                exit 1
+              }
+              echo "main moved to $MAIN: merging $NEXT_TAG into it"
+              git checkout -q --detach "$MAIN"
+              git merge --no-ff --no-edit -m "Merge $NEXT_TAG into main" "$PREPARED" || {
+                echo "error: $NEXT_TAG does not merge into main cleanly (someone changed the version files)" >&2
+                git merge --abort || true
+                exit 1
+              }
+              TO_MAIN="$(git rev-parse HEAD)"
+            fi
+            if git push --atomic origin "$TO_MAIN:refs/heads/main" "refs/tags/$NEXT_TAG"; then
+              echo "main is $TO_MAIN; $NEXT_TAG is $PREPARED"
+              exit 0
+            fi
+            echo "the push lost a race with another push to main (attempt $attempt); trying again"
+            git checkout -q --detach "$PREPARED"
+            sleep 5
+          done
+          echo "error: main kept moving; nothing was pushed" >&2
+          exit 1
 
       - name: Dispatch existing build-before-publication workflow
         env:
@@ -162,3 +208,13 @@ jobs:
             --ref "$NEXT_TAG" \
             -f "ref=$NEXT_TAG" \
             -f "publish=true"
+
+      - name: Report the refusal
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.release.outputs.version || inputs.version || 'next' }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          ./scripts/release-blocked.sh block "$VERSION" "$RUN" "the release was refused before its tag (main red, no What's New, nothing new, or main kept moving; the run says which)"

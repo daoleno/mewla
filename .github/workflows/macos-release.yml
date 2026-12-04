@@ -261,6 +261,28 @@ jobs:
             cat "$out/latest.json"
           fi
           (cd "$out" && shasum -a 256 *)
+      # The Mac apps people have take this update: latest.json is signed by the key the previous stable release was
+      # built with, names this version, and its archive's sha256 and size are this zip's (scripts/verify-mac-update.py).
+      - name: The installed apps take this update
+        if: needs.gate.outputs.proof == 'false' && matrix.build.manifest
+        env:
+          VERSION: ${{ matrix.build.version }}
+        run: python3 scripts/verify-mac-update.py --dir "$RUNNER_TEMP/files" --version "$VERSION"
+      # The release's launch smoke: the quarantined .dmg passes Gatekeeper, the app installs from it, opens and its daemon
+      # answers /health as this version (client/macos/scripts/release-launch.sh). A proof checks this on a clean Mac (verify).
+      - name: The signed app installs from its .dmg, opens and its daemon answers
+        if: needs.gate.outputs.proof == 'false'
+        timeout-minutes: 8
+        env:
+          VERSION: ${{ matrix.build.version }}
+        run: client/macos/scripts/release-launch.sh "$RUNNER_TEMP/files/Mewla-$VERSION-macos-arm64.dmg" "$VERSION" "$RUNNER_TEMP/launch"
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.gate.outputs.proof == 'false'
+        with:
+          name: mewla-macos-launch-${{ inputs.tag }}
+          path: ${{ runner.temp }}/launch
+          if-no-files-found: ignore
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.build.artifact }}

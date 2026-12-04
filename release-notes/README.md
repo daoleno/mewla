@@ -55,7 +55,8 @@ version without one, so a manual tag cannot ship one either.
   has the feature.
 
 After editing, run `python3 scripts/release-notes.py`: it checks every file and writes the copies the app and the
-daemon ship. The daemon's copy has every release's line and fixes but no highlights: an app older than its computer
+daemon ship. It also refuses a scene `client/ui/whatsnew/scenes.tsx` does not draw, so a commit of What's New alone (these
+files and the two copies) can go out in a release without waiting for its own CI round (`scripts/release-green.py`). The daemon's copy has every release's line and fixes but no highlights: an app older than its computer
 cannot draw a newer release's scenes or honour its `platforms`, and the sheet it showed would mark them seen, so the
 person never saw them drawn. Such an app shows the newer release's line; its sheet comes with the app's own update. `--check` (CI) fails on a stale copy; `--require <version>` (release preparation, the release identity
 check) on a missing file.

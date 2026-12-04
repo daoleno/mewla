@@ -5,8 +5,13 @@
 
 Walks main's first-parent history back from SHA to the nearest commit with a CI run (ci.yml).
 Every commit passed on the way must need no run of its own: one whose files are all in ci.yml's
-push `paths-ignore` (docs, site, root Markdown) or a release preparation commit ("Prepare vX.Y.Z"
-by release-next-beta.yml, which only moves the version). The commits before the run's commit are
+push `paths-ignore` (docs, site, root Markdown), a release preparation commit ("Prepare vX.Y.Z"
+by release-next-beta.yml, which only moves the version), the workflow's merge of a release into a
+main that moved meanwhile ("Merge vX.Y.Z into main"), or a What's New commit: one that changes
+only release-notes/*.json and the two copies scripts/release-notes.py writes from them. That one is
+passed even while its own run goes: the release checks it itself (verify-release-identity.sh runs
+release-notes.py --check, which also refuses a scene the app does not draw), so a release whose
+notes are written last does not wait a CI round for them. The commits before the run's commit are
 in it: one push runs CI once, on its newest commit.
 
 That run must have succeeded. One still running is waited for up to --wait-minutes, so a release
@@ -30,6 +35,10 @@ ROOT = Path(__file__).resolve().parents[1]
 CI = ROOT / ".github/workflows/ci.yml"
 RELEASE_AUTHOR = "daoleno"  # release-next-beta.yml commits as daoleno, like every commit here
 PREPARE = re.compile(r"^Prepare v\d+\.\d+\.\d+(-beta\.\d+)?$")
+RELEASE_MERGE = re.compile(r"^Merge v\d+\.\d+\.\d+(-beta\.\d+)? into main$")
+# What scripts/release-notes.py reads and writes; nothing else ships from a What's New commit.
+NOTES = (re.compile(r"release-notes/[^/]+\.json\Z"), re.compile(r"client/ui/whatsnew/notes\.json\Z"),
+         re.compile(r"daemon/whatsnew/notes\.json\Z"))
 MAX_COMMITS = 200
 
 
@@ -93,10 +102,22 @@ def needs_no_run(sha: str, ignored: list[re.Pattern[str]]) -> str | None:
     author, subject = git("show", "-s", "--format=%an%x00%s", sha).rstrip("\n").split("\x00", 1)
     if author == RELEASE_AUTHOR and PREPARE.match(subject):
         return "release preparation"
+    parents = git("rev-list", "--parents", "-n", "1", sha).split()[1:]
+    if author == RELEASE_AUTHOR and RELEASE_MERGE.match(subject) and len(parents) == 2:
+        # Its second parent is the release's Prepare commit; the first is main as it was, walked next.
+        _, second = git("show", "-s", "--format=%an%x00%s", parents[1]).rstrip("\n").split("\x00", 1)
+        if PREPARE.match(second):
+            return "release merge"
     files = [f for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).splitlines() if f]
     if files and all(any(p.match(f) for p in ignored) for f in files):
         return "docs only"
+    if files and all(any(p.match(f) for p in NOTES) for f in files):
+        return "What's New only"
     return None
+
+
+# Passed on the way even when the commit has a run of its own (see the module's doc).
+WITHOUT_ITS_RUN = ("What's New only",)
 
 
 def check(repo: str, sha: str, wait_minutes: float, poll: float = 20.0) -> dict:
@@ -104,7 +125,8 @@ def check(repo: str, sha: str, wait_minutes: float, poll: float = 20.0) -> dict:
     covered: list[dict] = []
     commit = git("rev-parse", f"{sha}^{{commit}}").strip()
     for _ in range(MAX_COMMITS):
-        runs = runs_for(repo, commit)
+        reason = needs_no_run(commit, ignored)
+        runs = [] if reason in WITHOUT_ITS_RUN else runs_for(repo, commit)
         if runs:
             deadline = time.monotonic() + wait_minutes * 60
             state, run = verdict(runs)
@@ -120,7 +142,6 @@ def check(repo: str, sha: str, wait_minutes: float, poll: float = 20.0) -> dict:
                 f"CI on {commit[:12]} is {run['conclusion'] if run else 'missing'} ({run['html_url'] if run else '-'}): "
                 "a red main is a bug to fix now; release a commit with a green run"
             )
-        reason = needs_no_run(commit, ignored)
         if reason is None:
             raise NotGreen(f"{commit[:12]} changes checked files but has no CI run")
         covered.append({"commit": commit, "why": reason})
