@@ -86,6 +86,11 @@
           "source": "docs/watch.md",
           "slug": "watch",
           "title": "Watch"
+        },
+        {
+          "source": "docs/repo-map.md",
+          "slug": "repo-map",
+          "title": "Repo map"
         }
       ]
     },

@@ -26,6 +26,7 @@ New here? [Get started](get-started.md) is one path from install to your first g
 - [Your other computers](computers.md): Brain runs Workers, reads files and runs commands on your Mac, Mac mini or another computer running Mewla.
 - [Agents outside Mewla](outside-agents.md): let Claude Code or Codex in a terminal hand work to Brain over MCP.
 - [Watch](watch.md): Mewla looks over your projects and tells you which problems need you.
+- [Repo map](repo-map.md): one page that explains any repository: architecture, key flows, where to start.
 
 ## Configure it
 

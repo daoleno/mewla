@@ -419,6 +419,12 @@ each tool. Antigravity's own Skills are the ones in `~/.gemini/config/skills`
 (where agy keeps them) and a project's `.agents/skills`; Mewla changes that
 folder only when you delete a Skill there.
 
+Mewla ships one Skill itself, `repo-map` (see [Repo map](repo-map.md)). Mewla
+installs it in the global Skills folder of every agent on this computer, so
+any agent can map a repository with no setup. If you delete a copy, Mewla
+does not put it back. A copy you edited, or a Skill of your own with the same
+name, stays as it is.
+
 Open a Skill to see its description, files, the agents it is available to and
 every copy. **Delete Skill** removes exactly the copy you opened, after you
 confirm. Built-in copies and copies owned by a plugin are protected. A plugin

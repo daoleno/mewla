@@ -230,6 +230,8 @@ mewla gc keep PATH --until DATE --why REASON   # keep a path in this Session's T
 mewla gc release PATH|<id>    # trash a path in this Session's TMPDIR (Brain: in t/) now, or end one of its keeps
 mewla gc restore <id>         # put a trashed item back where it was (in t/: unmarked, 48 h from now)
 mewla gc why PID|PATH         # what holds it: its scratch, Session and Work, or "not Mewla's"
+mewla repo-map scan <folder|URL>   # observe a repository into its map folder (~/.mewla/repo-maps/…); see repo-map.md
+mewla repo-map render <map folder> # check map.json against the code and write the page, index.html
 
 mewla watch status            # signals per source and project, last pass, errors
 mewla watch projects
