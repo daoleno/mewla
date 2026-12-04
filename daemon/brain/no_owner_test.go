@@ -687,3 +687,17 @@ func TestBrainClosesTheWorkItIsHandlingWithAReason(t *testing.T) {
 		t.Fatalf("a Work Brain closed was listed: %d", len(lists))
 	}
 }
+
+// 12-04 (69d89648): the owner answered "wait" to a question card; the judge
+// listed the unstarted backend steps as leftovers. A step the person deferred
+// with no time is held, not unowned: the instructions say so (the real-model
+// case is l09 in testdata/leftovers_eval.json).
+func TestTheLeftoversRuleExcludesWhatThePersonDeferred(t *testing.T) {
+	if !strings.Contains(progressInstructions, "declined or deferred with no time") {
+		t.Fatal("the leftovers rule lost the person's deferral")
+	}
+	raw, err := os.ReadFile(filepath.Join("testdata", "leftovers_eval.json"))
+	if err != nil || !strings.Contains(string(raw), "l09-person-deferred-no-date") {
+		t.Fatalf("the deferral case is missing from the eval set: %v", err)
+	}
+}

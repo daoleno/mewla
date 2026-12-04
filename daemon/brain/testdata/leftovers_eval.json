@@ -78,6 +78,15 @@
       "line": "Follow-up shipped; Worker reachable from its Work.",
       "result": "Last output: Done. 1. The What's New lines for the follow-up are written and in the release notes. 2. Find now reaches the Worker: a result card opens its Work, and the Work opens the Worker's conversation. 3. A Work that runs until done keeps its Worker; the test still finds it after 48 h. Tests pass and the change is on main. Nothing was left undone.",
       "closed": "Reviewed; no revision needed."
+    },
+    {
+      "id": "l09-person-deferred-no-date",
+      "expect": "none",
+      "title": "Compliance plan, non-UI part first?",
+      "objective": "Ask the owner whether to start the backend part of the compliance plan now, before any screens; if they answer, act on it.",
+      "line": "Owner answered: wait on all of it; backend items not started.",
+      "result": "Last output: Asked the owner. Answer: wait on everything. The backend items are not started and the plan is in PLAN.md. Nothing was changed.",
+      "closed": "None start now; the owner chose to wait on all of it. The plan stays in PLAN.md for when the owner restarts it."
     }
   ]
 }
