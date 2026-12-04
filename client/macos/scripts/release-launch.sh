@@ -4,7 +4,7 @@
 # installed from it into /Applications, opened the way a double-click opens it (the first-launch question answered with
 # Open), and its daemon answers /health with this version. The same steps as `verify`, the proof's checks on a clean
 # Mac, without its update from A to B (main's macos-app.yml proves the updater) and without a paired device.
-#   release-launch.sh DMG VERSION OUT
+#   release-launch.sh DMG VERSION OUT     (LAUNCH_WAIT: seconds for its daemon, default 240)
 set -euo pipefail
 dmg=$1; version=$2; out=$3
 # The app's data stays off the evidence (OUT is uploaded): only its logs are copied there.
@@ -98,16 +98,30 @@ OSA
 done
 pgrep -f '/Applications/Mewla.app/Contents/MacOS/Mewla$' > /dev/null || fail "the app is not running after its first launch"
 
+# The daemon runs from the app's job: the bundle's (its program found through the app, `program identifier`), or, when
+# launchd refused that one, the installed job (its program by path; agent.rs `Registered::RefusedInApplications`).
+job=""
+which_job() {
+  local domain; domain="gui/$(id -u)"
+  if launchctl print "$domain/com.daoleno.mewla.daemon" 2>/dev/null | grep -q "program identifier = Contents/MacOS/Mewla"; then
+    echo bundle
+  elif launchctl print "$domain/com.daoleno.mewla.installed-daemon" 2>/dev/null | grep -q $'^\tprogram = /Applications/Mewla.app/Contents/MacOS/Mewla$'; then
+    echo installed
+  fi
+}
 health=""
-for _ in $(seq 1 240); do
+for _ in $(seq 1 "${LAUNCH_WAIT:-240}"); do
   health=$(curl -fsS http://127.0.0.1:9876/health 2>/dev/null || true)
-  [ -n "$health" ] && launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" 2>/dev/null | grep -q "program identifier = Contents/MacOS/Mewla" && break
+  job=$(which_job)
+  [ -n "$health" ] && [ -n "$job" ] && [[ "$health" == *"\"version\":\"$version\""* ]] && break
   sleep 1
 done
 [ -n "$health" ] || fail "the app's daemon never answered /health"
 echo "$health" > "$out/health.json"
 [[ "$health" == *"$version"* ]] || fail "/health does not report $version: $health"
-log "the app is up and its daemon answers /health as $version"
+[ -n "$job" ] || fail "/health answers, but from no job of this app's"
+echo "$job" > "$out/job.txt"
+log "the app is up and its daemon answers /health as $version (the $job job)"
 screencapture -x "$out/launched.png" 2>/dev/null || true
 keep_logs
 log "PASS"

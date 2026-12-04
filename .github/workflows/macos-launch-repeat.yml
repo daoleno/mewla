@@ -26,6 +26,11 @@ on:
         type: choice
         options: [none, build, registered]
         default: none
+      before:
+        description: "An older release (vX.Y.Z) installed and opened first, its daemon left running, so the .dmg's app is an update over it (empty: a first install)"
+        required: false
+        type: string
+        default: ""
       samples:
         description: "How many fresh Macs (1-24)"
         required: true
@@ -98,6 +103,26 @@ jobs:
             lsr=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
             "$lsr" -f -R "$RUNNER_TEMP/app/Mewla.app" "$RUNNER_TEMP/release/Mewla.app"
           fi
+      # Before 0.4.26 the app's job ran the bare helper, and launchd keeps the launch constraint of a job's first
+      # registration (its signer com.daoleno.mewla.daemon): the app after it is refused (EX_CONFIG) until its job is
+      # registered anew (the owner's Mac, 11-24).
+      - name: An older app first, its daemon left running
+        if: inputs.before != ''
+        env:
+          BEFORE: ${{ inputs.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$BEFORE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir -p "$RUNNER_TEMP/before"
+          gh release download "$BEFORE" --repo "$GITHUB_REPOSITORY" --pattern 'Mewla-macos-arm64.dmg' --dir "$RUNNER_TEMP/before"
+          LAUNCH_WAIT=60 client/macos/scripts/release-launch.sh "$RUNNER_TEMP/before/Mewla-macos-arm64.dmg" "${BEFORE#v}" "$RUNNER_TEMP/before-launch" || true
+          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "program|state =|signing-identifier|last exit" || true
+          # The update replaces the app while its daemon runs on.
+          osascript -e 'tell application id "com.daoleno.mewla" to quit' || true
+          for i in $(seq 1 20); do pgrep -f '/Applications/Mewla.app/Contents/MacOS/Mewla$' > /dev/null || break; sleep 1; done
+          pkill -f '/Applications/Mewla.app/Contents/MacOS/Mewla$' || true
+          curl -fsS http://127.0.0.1:9876/health || echo "the older daemon does not answer"
       - name: Installed from the .dmg, opened, its daemon answers
         id: smoke
         continue-on-error: ${{ !inputs.strict }}
@@ -110,9 +135,9 @@ jobs:
           SAMPLE: ${{ matrix.sample }}
         run: |
           mkdir -p "$RUNNER_TEMP/launch"
-          echo "$OUTCOME" > "$RUNNER_TEMP/launch/outcome.txt"
+          echo "$OUTCOME $(cat "$RUNNER_TEMP/launch/job.txt" 2>/dev/null || echo no)-job" > "$RUNNER_TEMP/launch/outcome.txt"
           {
-            echo "### First launch $SAMPLE: $OUTCOME (${{ inputs.dmg }}, copies ${{ inputs.copies }}, $VERSION)"
+            echo "### First launch $SAMPLE: $OUTCOME, the $(cat "$RUNNER_TEMP/launch/job.txt" 2>/dev/null || echo no) job (${{ inputs.dmg }}, copies ${{ inputs.copies }}, before ${{ inputs.before || 'none' }}, $VERSION)"
             echo '```'
             grep -h "takeover:" "$RUNNER_TEMP"/launch/logs/* 2>/dev/null | cut -c1-240 || true
             echo '```'
@@ -134,7 +159,7 @@ jobs:
           pattern: mewla-launch-repeat-${{ github.run_id }}-*
           path: samples
       - run: |
-          pass=$(grep -lx success samples/*/outcome.txt 2>/dev/null | wc -l)
+          pass=$(grep -l '^success ' samples/*/outcome.txt 2>/dev/null | wc -l)
           total=$(ls samples/*/outcome.txt 2>/dev/null | wc -l)
-          echo "### ${pass} of ${total} first launches came up (${{ inputs.dmg }}, copies ${{ inputs.copies }})" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "### ${pass} of ${total} first launches came up (${{ inputs.dmg }}, copies ${{ inputs.copies }}, before ${{ inputs.before || 'none' }})" | tee -a "$GITHUB_STEP_SUMMARY"
           for f in samples/*/outcome.txt; do echo "$(basename "$(dirname "$f")"): $(cat "$f")"; done | sort -t- -k5 -n | tee -a "$GITHUB_STEP_SUMMARY"
