@@ -490,7 +490,7 @@ Also say how the Work reads in the person's list of everything they asked for. W
 - In title, line and next: no ids or hashes (of a Session, Work, Trigger, commit or run), no internal words (turn, lease, wake, wait_for, judged, fence, tick), and a time only as the person's local time (given below), as they would say it ("明早 11:17", "tomorrow 11:17"), never UTC.
 - project: the product or repository it belongs to, in one or two words as the person calls it. Reuse a name from the projects already in use when it fits. Empty when it belongs to no project (a one-off question).
 - asked: the numbers of the person's own messages listed below that asked for this Work or added to it, usually one or two. Many of those messages are about other Work: leave them out. Empty when none is about it.
-- leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. Read the Worker's last result and any result file first: what they show done is not a leftover, even when the line says it is unconfirmed. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. Empty when nothing is left, and always empty while the Work is open.`
+- leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. Read the Worker's last result and any result file first: what they show done is not a leftover, even when the line says it is unconfirmed. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. A step that already has an owner is not a leftover either: one the close reason or the result hands to another Work (the open Works below carry their titles), card, Trigger or Worker, or that belongs to a person outside Mewla who was already told (a teammate, a customer). Only a step nobody owns yet is. Empty when nothing is left, and always empty while the Work is open.`
 
 const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]}},"required":["id","text","weight","state"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}}},"required":["title","line","next","project","asked","measurable","outcomes","reopened","dropped","reason","leftovers"]}`
 
@@ -518,7 +518,40 @@ func (s *Service) progressBrief(item Work) (string, bool, string, []personMessag
 	now := s.nowUTC()
 	language := personLanguage(s.store.personRecent(personLanguageRecent, now))
 	person := s.store.personMessagesFor(item, now)
-	return brief + buildShownContext(item, person, projectsInUse(all, item.ID), now, language), scopeAdded, language, person
+	return brief + openWorksContext(item, all) + buildShownContext(item, person, projectsInUse(all, item.ID), now, language), scopeAdded, language, person
+}
+
+// openWorkTitlesLimit bounds the titles a closed Work's judge reads.
+const openWorkTitlesLimit = 20
+
+// openWorksContext names the other Works still open, for a closed Work only:
+// a step its close reason or result says is "on its own card" has an owner,
+// and the judge can see the card exists. The runtime's own lists are not Works
+// anyone owns a step on.
+func openWorksContext(item Work, all []Work) string {
+	if item.Status != WorkDone {
+		return ""
+	}
+	var titles []string
+	for _, other := range all {
+		if other.ID == item.ID || other.Status == WorkDone || other.Status == WorkCancelled || readOnceWork(other.ID) {
+			continue
+		}
+		title := other.Title
+		if other.Shown != nil && strings.TrimSpace(other.Shown.Title) != "" {
+			title = other.Shown.Title
+		}
+		if title = judgeClip(strings.TrimSpace(title), 80); title != "" {
+			titles = append(titles, "- "+title)
+		}
+	}
+	if len(titles) > openWorkTitlesLimit {
+		titles = titles[len(titles)-openWorkTitlesLimit:]
+	}
+	if len(titles) == 0 {
+		return "\n## Other Works still open\n(none)\n"
+	}
+	return "\n## Other Works still open (titles)\n" + strings.Join(titles, "\n") + "\n"
 }
 
 // buildProgressBrief renders the judge's context. Only a message that carries

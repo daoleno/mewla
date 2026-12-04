@@ -745,8 +745,11 @@ Work once more for how it ended, returns them in `leftovers` (a setting not
 changed, a check still to run live, a step the person must take, a change not
 released), a model judgment with no keyword rules. It reads the Worker's last
 result whole and any result file that result names, and a leftover is a step
-someone must still do: what the result shows done, a detail nobody proved or
-something nice to know is not one (eval: `MEWLA_LEFTOVERS_EVAL=1 go test
+someone must still do and nobody owns yet: what the result shows done, a detail
+nobody proved, something nice to know, a step the close reason or result hands
+to another Work, card, Trigger or Worker (it also reads the titles of the other
+open Works), or one that belongs to a person outside Mewla who was already told
+is not one (eval: `MEWLA_LEFTOVERS_EVAL=1 go test
 ./brain -run TestLeftoversEval`). They reach Brain in one Work
 `no-owner:<time>` ("Works with no owner") with one actionable `work.no_owner`
 event listing up to 8 (Work id, title, status, why, the person's last line,

@@ -32,6 +32,43 @@
       "objective": "Fix the broken export, merge it, and ship it in the next release.",
       "line": "Fix merged; not released yet.",
       "result": "Last output: Fixed the export (tests pass), merged to main. Not released: the next release is not cut yet, so the fix is not in anyone's hands. Release it with the next cut."
+    },
+    {
+      "id": "l05-handed-to-open-card",
+      "expect": "none",
+      "title": "Provider account check",
+      "objective": "Check that the provider account used for the nightly summaries still works, and say what is wrong if not.",
+      "line": "Account works; its balance is low and needs a top-up.",
+      "result": "Last output: The account answers and the nightly summary ran fine. The balance is at 3 days of use. The account needs a top-up by the owner; only they can pay.",
+      "closed": "Account works; the low balance is on its own owner card (Provider balance top-up), not here.",
+      "open": [
+        "Provider balance top-up",
+        "Weekly digest layout"
+      ]
+    },
+    {
+      "id": "l06-teammate-already-told",
+      "expect": "none",
+      "title": "Release job rerun",
+      "objective": "Get the failed release job on the PER-9 board rerun, or say who must press Run.",
+      "line": "Cause found; the teammate was asked to press Run.",
+      "result": "Last output: The job failed on a missing token, now fixed in the settings. Rerunning needs the Run button in the team chat, which only the teammate who owns the board can press. Asked the teammate in the team chat to press Run; the message is sent and nothing else is needed from us.",
+      "closed": "Cause fixed; the teammate was asked to press Run in the team chat.",
+      "open": [
+        "Weekly digest layout"
+      ]
+    },
+    {
+      "id": "l07-card-not-open",
+      "expect": "some",
+      "title": "Provider account check",
+      "objective": "Check that the provider account used for the nightly summaries still works, and say what is wrong if not.",
+      "line": "Account works; its balance is low and needs a top-up.",
+      "result": "Last output: The account answers and the nightly summary ran fine. The balance is at 3 days of use. The account needs a top-up by the owner; only they can pay.",
+      "closed": "Account works; the low balance is for the owner to top up.",
+      "open": [
+        "Weekly digest layout"
+      ]
     }
   ]
 }

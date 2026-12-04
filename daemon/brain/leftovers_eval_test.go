@@ -18,7 +18,9 @@ import (
 //
 //	MEWLA_LEFTOVERS_EVAL=1 go test ./brain -run TestLeftoversEval -v -timeout 20m
 //
-// A leftover is a step someone must still do; a check the result already
+// A leftover is a step nobody owns yet: not one the close reason hands to
+// another Work, nor one a person outside Mewla was already told to do. It is
+// a step someone must still do; a check the result already
 // shows done, or something only nice to know, is not (12-04: two such cases
 // reached Brain's no-owner list).
 func TestLeftoversEval(t *testing.T) {
@@ -37,7 +39,9 @@ func TestLeftoversEval(t *testing.T) {
 			Objective string            `json:"objective"`
 			Line      string            `json:"line"`
 			Result    string            `json:"result"`
+			Closed    string            `json:"closed"` // Brain's close reason, when it gave one
 			Files     map[string]string `json:"files"`
+			Open      []string          `json:"open"` // titles of the other open Works
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(raw, &set); err != nil {
@@ -54,7 +58,10 @@ func TestLeftoversEval(t *testing.T) {
 	for _, c := range set.Cases {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		events := []brain.WorkEvent{{Kind: "turn_lost", SourceName: "worker", Summary: c.Result}}
-		leftovers, reason, err := brain.LeftoversForEval(ctx, ask, c.Title, c.Objective, c.Line, events, c.Files)
+		if c.Closed != "" {
+			events = append(events, brain.WorkEvent{Kind: "brain.work_closed", SourceName: "brain", Summary: c.Closed})
+		}
+		leftovers, reason, err := brain.LeftoversForEval(ctx, ask, c.Title, c.Objective, c.Line, events, c.Files, c.Open)
 		cancel()
 		if err != nil {
 			t.Errorf("%s: %v", c.ID, err)

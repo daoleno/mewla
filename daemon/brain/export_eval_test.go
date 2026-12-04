@@ -3,6 +3,7 @@ package brain
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/work"
@@ -10,7 +11,7 @@ import (
 
 // LeftoversForEval asks the progress judge, through ask, what a Work closed
 // done left undone, from the same brief the daemon builds (leftovers_eval_test.go).
-func LeftoversForEval(ctx context.Context, ask ProgressAskFunc, title, objective, line string, events []WorkEvent, files map[string]string) ([]string, string, error) {
+func LeftoversForEval(ctx context.Context, ask ProgressAskFunc, title, objective, line string, events []WorkEvent, files map[string]string, open []string) ([]string, string, error) {
 	now := time.Now().UTC()
 	item := Work{ID: "eval", Title: title, Objective: objective, Status: WorkDone, CreatedAt: now.Add(-time.Hour),
 		Progress: &WorkProgress{Stage: ProgressMoving, Outcomes: []ProgressOutcome{{ID: "o1", Text: title, Weight: 1, State: OutcomeDoing}}},
@@ -19,7 +20,11 @@ func LeftoversForEval(ctx context.Context, ask ProgressAskFunc, title, objective
 		events[index].CreatedAt = now.Add(-time.Duration(len(events)-index) * time.Minute)
 	}
 	brief, _ := buildProgressBrief(item, work.CodexConversation{}, events, files, now)
-	brief += buildShownContext(item, nil, nil, now, "")
+	var others []Work
+	for index, title := range open {
+		others = append(others, Work{ID: fmt.Sprintf("open-%d", index), Title: title, Status: WorkRunning})
+	}
+	brief += openWorksContext(item, others) + buildShownContext(item, nil, nil, now, "")
 	raw, _, err := ask(ctx, progressInstructions, brief, progressSchema)
 	if err != nil {
 		return nil, "", err
