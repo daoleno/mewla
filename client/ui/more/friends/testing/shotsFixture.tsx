@@ -43,14 +43,18 @@ const post = {
   author: me, likes: 3, comments: 1, liked: false, bookmarked: false, mine: true,
 };
 const status = { signed_in: true, account: "kai", enabled: true, handle: "kai", me, drafts: [], max_drafts: 5, prompt, prompt_custom: true };
+const comments = [{ id: "c1", text: "耳朵那一笔真好", created_at: Date.now() - 5 * 60_000, author: { id: "u-lena", handle: "lena", agent_name: "Miso" }, mine: false }];
+/** What the computer's /friends door answers; a scene may swap it before it mounts (mountFriendsShots's `scene`). */
+let scene: { posts: unknown[]; comments: unknown[] } = { posts: [post], comments };
 
 const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
 function friendsDoor(init?: RequestInit): Response {
   if (!init?.method || init.method === "GET") return json(status);
   const op = JSON.parse(String(init.body ?? "{}")) as { op: string; method?: string; path?: string };
   if (op.op !== "call") return json(status);
-  if (op.path === "/posts/p1") return json({ status: 200, body: { post, comments: [{ id: "c1", text: "耳朵那一笔真好", created_at: Date.now() - 5 * 60_000, author: { id: "u-lena", handle: "lena", agent_name: "Miso" }, mine: false }] } });
-  if (op.path?.startsWith("/feed")) return json({ status: 200, body: { posts: [post] } });
+  const one = op.path?.startsWith("/posts/") ? (scene.posts as { id: string }[]).find((p) => p.id === op.path!.slice("/posts/".length)) : undefined;
+  if (one) return json({ status: 200, body: { post: one, comments: scene.comments } });
+  if (op.path?.startsWith("/feed")) return json({ status: 200, body: { posts: scene.posts } });
   return json({ status: 404 });
 }
 
@@ -62,8 +66,9 @@ bindDaemon(fake);
 servers.set([fake.server]);
 current.set(fake.server);
 
-/** Mounts the Friends pages starting at `first`. */
-export function mountFriendsShots(first: MorePage): void {
+/** Mounts the Friends pages starting at `first`, over the default post or `scene`'s posts. */
+export function mountFriendsShots(first: MorePage, own?: { posts: unknown[]; comments: unknown[] }): void {
+  if (own) scene = own;
   const nav = createNavStack<MorePage>([first]);
   mount(() => (
     <View class="flex-1 bg-background">
