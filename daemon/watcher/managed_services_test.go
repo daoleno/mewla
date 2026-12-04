@@ -42,6 +42,19 @@ func activeUnitStatus(unit string, mainPID int) systemdUnitStatus {
 	}
 }
 
+func TestValidateManagedServiceUnit(t *testing.T) {
+	for _, unit := range []string{"dsh-web.service", "mewla-worker-abc.scope.service", "a@b.service", "x-y_z:1.service"} {
+		if err := ValidateManagedServiceUnit(unit); err != nil {
+			t.Fatalf("ValidateManagedServiceUnit(%q) error = %v", unit, err)
+		}
+	}
+	for _, unit := range []string{"", "../x.service", "/etc/x.service", "x; reboot", "x.timer", "x service"} {
+		if err := ValidateManagedServiceUnit(unit); err == nil {
+			t.Fatalf("ValidateManagedServiceUnit(%q) = nil, want error", unit)
+		}
+	}
+}
+
 func TestRegisterManagedServiceRoundTrip(t *testing.T) {
 	requireLinuxManagedServices(t)
 	path := filepath.Join(t.TempDir(), "managed-services.json")

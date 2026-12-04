@@ -339,6 +339,20 @@ func TestMCPDiscoveryCannotAuthorizeAnnotationsAndPinsSchema(t *testing.T) {
 	}
 }
 
+func TestEndpointBoundary(t *testing.T) {
+	for _, s := range []string{"http://example.com", "https://token@example.com", "https://example.com?token=x", "file:///etc/passwd"} {
+		if _, err := endpointURL(s); err == nil {
+			t.Fatal("unsafe endpoint")
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", "https://127.0.0.1:443", nil)
+	if _, err := newHTTPClient().Do(req); err == nil {
+		t.Fatal("private host reachable")
+	}
+}
+
 func TestNotionReadAndAuthorizedUpdateUseSameWorkspace(t *testing.T) {
 	calls := 0
 	m := testManager(t, func(r *http.Request) (*http.Response, error) {

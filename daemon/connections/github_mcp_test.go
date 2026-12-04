@@ -97,6 +97,24 @@ func toolState(a *Account, name string) (Tool, bool) {
 	return Tool{}, false
 }
 
+// A tool GitHub adds is not one Mewla has reviewed: it has no class and cannot
+// be allowed by the read or change switches.
+func TestGitHubToolsOutsideTheReviewedListHaveNoClass(t *testing.T) {
+	f := newGitHubFixture(t, "octo")
+	f.addTool("brand_new_tool", `{"type":"object","properties":{}}`, func() string { return `{}` }, nil)
+	m := f.manager(t)
+	a := addGitHub(t, m, "work", "gh-token")
+	tool, ok := toolState(a, "brand_new_tool")
+	if !ok || tool.Group != "" {
+		t.Fatalf("unreviewed tool %+v", tool)
+	}
+	mustHandle(t, m, Request{Action: "permissions", ID: a.ID, Group: "read", Allowed: true})
+	mustHandle(t, m, Request{Action: "permissions", ID: a.ID, Group: "write", Allowed: true})
+	if got := mustHandle(t, m, Request{Action: "get", ID: a.ID}).Account; func() bool { t, _ := toolState(got, "brand_new_tool"); return t.Allowed }() {
+		t.Fatal("a group switch allowed an unreviewed tool")
+	}
+}
+
 // Every tool GitHub's served toolsets offer is classified once, and the
 // identity tool is a read.
 func TestGitHubReviewedToolsAreClassifiedOnce(t *testing.T) {

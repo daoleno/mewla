@@ -78,6 +78,33 @@ func TestGatewayHonestFailureWithoutUpstream(t *testing.T) {
 	}
 }
 
+func TestGatewayRejectsNonLoopback(t *testing.T) {
+	g := gatewayTest(t)
+	up := newFakeGatewayUpstream(t, "ok")
+	g.SetUpstream(gatewayUpstreamFor(up.server.URL))
+
+	// Non-loopback admission is forbidden.
+	direct := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9/v1/responses", strings.NewReader(`{}`))
+	req.RemoteAddr = "192.168.1.50:1234"
+	g.ServeHTTP(direct, req)
+	if direct.Code != http.StatusForbidden {
+		t.Fatalf("non-loopback status = %d, want 403", direct.Code)
+	}
+
+	// Non-loopback WebSocket Upgrade is forbidden the same way. (Loopback
+	// WebSocket Upgrades are proxied transparently; see wsproxy_test.go.)
+	ws := httptest.NewRecorder()
+	wsReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9/v1/responses", nil)
+	wsReq.RemoteAddr = "192.168.1.50:1234"
+	wsReq.Header.Set("Upgrade", "websocket")
+	wsReq.Header.Set("Connection", "Upgrade")
+	g.ServeHTTP(ws, wsReq)
+	if ws.Code != http.StatusForbidden {
+		t.Fatalf("non-loopback websocket status = %d, want 403", ws.Code)
+	}
+}
+
 func TestGatewayInjectsStoredCredential(t *testing.T) {
 	store := NewMemoryCredentialStore()
 	if err := store.Set(CredentialRefFor("conn-keyed"), "sk-secret-abc"); err != nil {
