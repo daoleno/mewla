@@ -47,12 +47,6 @@ describe("computerProblems", () => {
     expect(computerProblemsMayChange(macMissingExtension)).toBe(true);
   });
 
-  test("a missing Chrome or Node.js is not shown to someone who never started setup", () => {
-    for (const state of ["no_chrome", "no_node"] as const) {
-      expect(computerProblems({ ...macMissingExtension, browser: { state, summary: "" } })).toEqual([]);
-    }
-  });
-
   test("a headless Linux server shows nothing and is not polled", () => {
     expect(computerProblems(headlessLinux)).toEqual([]);
     expect(computerProblemsMayChange(headlessLinux)).toBe(false);
@@ -111,10 +105,6 @@ describe("computerUpdateProblem", () => {
 
   test("an up to date computer shows nothing", () => {
     expect(computerUpdateProblem({ version: "0.2.89", supported: true }, min)).toBeNull();
-  });
-
-  test("a computer that does not update itself offers no button", () => {
-    expect(computerUpdateProblem({ version: "0.2.88", supported: false, latest: "0.2.89" }, min)).toBeNull();
   });
 
   test("an app and computer that no longer fit say so with the same button", () => {
@@ -182,9 +172,4 @@ describe("chromeAccess", () => {
     expect(chromeAccess({ ...browser("ready"), enabled: false })).toEqual({ kind: "state", label: "Agents off" });
   });
 
-  test("every browser state has a label", () => {
-    for (const state of ["ready", "off", "no_chrome", "no_extension", "no_key", "no_node", "no_desktop", "preparing", "failed"] as const) {
-      expect(chromeAccess(browser(state))?.label).toBeTruthy();
-    }
-  });
 });

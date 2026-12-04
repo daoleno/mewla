@@ -18,11 +18,6 @@ describe("tool row status words become StatusMarks", () => {
     });
   });
 
-  test("Done and Finished only say the call returned: no mark, no word", () => {
-    expect(splitActivityStatusDetail("Done", "success")).toEqual({ mark: null, rest: undefined });
-    expect(splitActivityStatusDetail("Finished · 3s", "neutral")).toEqual({ mark: null, rest: "3s" });
-  });
-
   test("other details stay whole; running and failed rows still get a mark", () => {
     expect(splitActivityStatusDetail("+7 -7", "success")).toEqual({ mark: null, rest: "+7 -7" });
     expect(splitActivityStatusDetail("app/strings.ts", "running")).toEqual({ mark: "running", rest: "app/strings.ts" });

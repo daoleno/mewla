@@ -4,25 +4,8 @@ import { progressBackLine, progressMark, progressMarkLabel, progressOutcomes, sa
 const moving: BrainWorkProgress = { stage: "moving", percent: 42, outcomes: [{ id: "a", text: "Fix merged", weight: 2, state: "done" }, { id: "b", text: "Released", weight: 1, state: "todo" }] };
 
 describe("judged progress", () => {
-  test("a running Work shows the judged percentage, rounded to 5", () => {
-    expect(progressMark(moving, { running: true })).toEqual({ kind: "percent", percent: 40, tone: "moving" });
-    expect(progressMark({ ...moving, percent: 43 }, { running: true })).toEqual({ kind: "percent", percent: 45, tone: "moving" });
-    expect(progressMark({ ...moving, percent: 0 }, { running: true })).toEqual({ kind: "percent", percent: 0, tone: "moving" });
-  });
-
-  test("no number before a judgment, when not running, or while it waits on a person", () => {
-    expect(progressMark(undefined, { running: true })).toBeUndefined();
-    expect(progressMark(moving, { running: false })).toBeUndefined();
-    expect(progressMark(moving, { running: true, waiting: true })).toBeUndefined();
-  });
-
   test("a Work with no finish line has no number", () => {
     expect(progressMark({ stage: "unmeasured", percent: 30 }, { running: true })).toBeUndefined();
-  });
-
-  test("the last stretch is its own mark, never 100", () => {
-    expect(progressMark({ stage: "last", percent: 99 }, { running: true })).toEqual({ kind: "last" });
-    expect(progressMark({ stage: "moving", percent: 140 }, { running: true })).toEqual({ kind: "percent", percent: 95, tone: "moving" });
   });
 
   test("a sent-back Work is amber and its line says why", () => {

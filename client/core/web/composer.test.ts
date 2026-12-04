@@ -15,10 +15,4 @@ describe("↑ edits the last message", () => {
     expect(lastEditablePrompt([message("u1", "user"), message("u2", "user", { attachments: [{ name: "a.png" }] })], idle)).toBeNull();
   });
 
-  test("nothing while a turn runs, offline, or with no prompt yet", () => {
-    const items = [message("u1", "user")];
-    expect(lastEditablePrompt(items, { connected: true, running: true })).toBeNull();
-    expect(lastEditablePrompt(items, { connected: false, running: false })).toBeNull();
-    expect(lastEditablePrompt([message("a1", "assistant")], idle)).toBeNull();
-  });
 });

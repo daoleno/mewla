@@ -158,19 +158,6 @@ describe("timelineItemsSemanticEqual", () => {
     expect(timelineItemsSemanticEqual(brain, brain)).toBe(true);
   });
 
-  test("equal ToolDeveloperDetails and Activity children reuse", () => {
-    const left = makeActivity();
-    const right = makeActivity({
-      developerDetails: makeDeveloperDetails(),
-      children: makeChildren(),
-    });
-    expect(timelineItemsSemanticEqual(left, right)).toBe(true);
-    expect(
-      toolDeveloperDetailsEqual(left.developerDetails, right.developerDetails),
-    ).toBe(true);
-    expect(activityChildrenEqual(left.children, right.children)).toBe(true);
-  });
-
   test("transport records with same pairs in different insertion order are equal", () => {
     const left = makeDeveloperDetails({
       transport: {

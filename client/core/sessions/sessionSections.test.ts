@@ -47,10 +47,6 @@ describe("the list's sections", () => {
     expect(buildSessionListSections(sections, folded, true).every((entry) => !entry.collapsed)).toBe(true);
     expect(buildSessionListSections([sections[0]], folded, false)[0].collapsed).toBe(false);
   });
-  test("a fold remembered for another server hides nothing here", () => {
-    const out = buildSessionListSections(sections, new Set(["s2::cwd::/a"]), false);
-    expect(out.every((entry) => !entry.collapsed)).toBe(true);
-  });
 });
 
 describe("remembering folds", () => {

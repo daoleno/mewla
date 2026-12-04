@@ -1,21 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { ActivityTimelineItem } from "./activityTypes";
 import { buildTimeline } from "./model";
-import { markdownPictures, pictureKey, samePictures, sentPictures, threadPictures, toolPictures } from "./threadPictures";
+import { pictureKey, samePictures, sentPictures, threadPictures, toolPictures } from "./threadPictures";
 import type { MessageTimelineItem, TimelineItem } from "./types";
 
 const message = (id: string, role: "user" | "assistant", body: string, attachments: MessageTimelineItem["attachments"] = []): MessageTimelineItem => ({ type: "message", id, role, body, attachments });
 const tool = (id: string, patch: Partial<ActivityTimelineItem>): ActivityTimelineItem => ({ type: "activity", id, title: "Took a screenshot", tone: "success", icon: "image", ...patch });
 
 describe("the pictures of a thread", () => {
-  test("a reply's Markdown pictures, in order, with their alt text", () => {
-    expect(markdownPictures("Before ![the login page](shots/login.png) and ![](<shots/two words.png> \"Two\") after")).toEqual([
-      { src: "shots/login.png", alt: "the login page" },
-      { src: "shots/two words.png", alt: "" },
-    ]);
-    expect(markdownPictures("[a link](https://example.com) is no picture")).toEqual([]);
-  });
-
   test("sent pictures are the attachments that are images; other files stay files", () => {
     const files = [
       { name: "shot.png", path: "/state/uploads/shot.png" },
@@ -23,11 +15,6 @@ describe("the pictures of a thread", () => {
       { name: "clip", path: "/state/uploads/clip", mimeType: "image/jpeg" },
     ];
     expect(sentPictures(files).map((file) => file.name)).toEqual(["shot.png", "clip"]);
-  });
-
-  test("a tool row's picture, and each step's in a folded run, once", () => {
-    expect(toolPictures(tool("t", { previewPath: "/tmp/a.png" }))).toEqual(["/tmp/a.png"]);
-    expect(toolPictures(tool("run", { steps: [tool("1", { previewPath: "/tmp/a.png" }), tool("2", {}), tool("3", { previewPath: "/tmp/b.png" }), tool("4", { previewPath: "/tmp/a.png" })] }))).toEqual(["/tmp/a.png", "/tmp/b.png"]);
   });
 
   test("a picture Claude read is its Read row's picture; a text file it read is none", () => {

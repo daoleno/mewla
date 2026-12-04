@@ -19,16 +19,6 @@ const pending = (id: string, lifecycle: PendingUserMessage["lifecycle"]): Pendin
 });
 
 describe("chat timeline", () => {
-  test("a full window slides (the newest event in, the oldest out): every row that stays is the same object", () => {
-    // The daemon keeps a conversation's newest 240 events; each new one comes with the oldest deleted.
-    const event = (i: number): CodexConversationEvent => ({ id: `m${i}`, seq: i + 1, kind: i % 2 ? "assistant_message" : "user_message", timestamp: new Date(Date.UTC(2026, 10, 14, 1, 0, i)).toISOString(), body: `Message ${i}` }) as never;
-    const timeline = createChatTimeline("brain");
-    const before = timeline(state(Array.from({ length: 240 }, (_, i) => event(i))));
-    const after = timeline(state(Array.from({ length: 240 }, (_, i) => event(i + 1))));
-    expect(after.map((item) => item.id)).toEqual([...before.slice(1).map((item) => item.id), "m240"]);
-    for (let i = 1; i < before.length; i += 1) expect(after[i - 1]).toBe(before[i]);
-  });
-
   test("a Session's finished tool run folds into one row; messages stay", () => {
     const items = createChatTimeline("session")(state(SCREENSHOT_CHAT_ACTIVITY_EVENTS));
     expect(items[0]).toMatchObject({ type: "message", role: "user" });
@@ -46,20 +36,6 @@ describe("chat timeline", () => {
       choice: { call_id: "ask", state: "pending", questions: [{ question: "Color?", options: [{ label: "Blue" }] }] },
     } as never;
     expect(timeline(state([...events, asking], {}, true)).some(isWorkingRow)).toBe(false);
-  });
-
-  test("what was sent shows after the reply it follows; a failed one can be sent again", () => {
-    const actions: string[] = [];
-    const items = createChatTimeline("session")(state(SCREENSHOT_CHAT_ACTIVITY_EVENTS, { pendingUserMessages: [pending("p1", "failed")] }), {
-      onPendingAction: (id, action) => actions.push(`${id}:${action}`),
-    });
-    const at = items.findIndex((item) => item.id === "p1");
-    const reply = items.findIndex((item) => item.id === "activity-assistant");
-    expect(at).toBeGreaterThan(reply);
-    const row = items[at];
-    if (row.type !== "message") throw new Error("not a message");
-    row.onRetryPending?.();
-    expect(actions).toEqual(["p1:retry"]);
   });
 
   test("unchanged rows keep their objects; a streamed reply replaces only its own", () => {

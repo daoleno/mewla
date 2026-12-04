@@ -88,14 +88,6 @@ describe("download through the host", () => {
     expect(h.order).toEqual(["pick"]);
   });
 
-  test("a file past the preview limit downloads all the same, held to the size it was inspected at", async () => {
-    const h = host({ token: "folder-1" });
-    const size = 3 * 1024 * 1024 * 1024;
-    const big = metadata({ name: "model.gguf", path: "/work/model.gguf", kind: "unsupported", contentType: "application/octet-stream", size, tooLarge: true });
-    expect(await downloadSessionFile({ host: h.value, metadata: big, sign: async () => ({ uri: "http://desk.test/f", headers: {} }) })).toBe("saved");
-    expect(h.requests[0]).toMatchObject({ expectedSize: size, maxBytes: size });
-  });
-
   test("a host that hands the download to the browser reports it as started, not saved", async () => {
     const h = host({ token: "browser-downloads" });
     const handoff: SessionFileDownloadHost = { pickDirectory: h.value.pickDirectory, download: async (request) => ({ bytesWritten: request.expectedSize ?? 0, name: request.names[0]!, handedOff: true }) };

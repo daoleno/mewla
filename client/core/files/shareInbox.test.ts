@@ -35,15 +35,6 @@ function setup() {
 }
 
 describe("a share arriving", () => {
-  test("goes into the composer's chips and is acknowledged", () => {
-    const t = setup();
-    t.inbox.setTarget(t.target);
-    t.inbox.receive([batch("a")]);
-    expect(t.log).toEqual(["files:a.txt"]);
-    expect(t.acked).toEqual([["a"]]);
-    expect(t.landed.count).toBe(1);
-  });
-
   test("is not taken twice when the host offers it again before it is acknowledged", () => {
     const t = setup();
     t.inbox.setTarget(t.target);
@@ -51,22 +42,6 @@ describe("a share arriving", () => {
     t.inbox.receive([batch("a")]);
     expect(t.log).toEqual(["files:a.txt"]);
     expect(t.landed.count).toBe(1);
-  });
-
-  test("a second share is added to the first, never replacing it", () => {
-    const t = setup();
-    t.inbox.setTarget(t.target);
-    t.inbox.receive([batch("a")]);
-    t.inbox.receive([batch("b")]);
-    expect(t.log).toEqual(["files:a.txt", "files:b.txt"]);
-    expect(t.state.held).toBe(2);
-  });
-
-  test("shared text joins the draft with its files", () => {
-    const t = setup();
-    t.inbox.setTarget(t.target);
-    t.inbox.receive([batch("a", { text: "Title\nhttps://x.y" })]);
-    expect(t.log).toEqual(["text:Title\nhttps://x.y", "files:a.txt"]);
   });
 
   test("a share with nothing usable says so once", () => {

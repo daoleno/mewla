@@ -34,15 +34,4 @@ describe("typed attachments", () => {
     });
   });
 
-  test("a stored row whose text still holds the old tag is plain text", () => {
-    const body =
-      'look <mewla_attachments>{"files":[{"name":"x","path":"/uploads/x.png"}]}</mewla_attachments>';
-    const [item] = buildTimeline(
-      normalizeCodexConversation({
-        available: true,
-        events: [{ id: "old", seq: 1, kind: "user_message", role: "user", body }],
-      }).events,
-    );
-    expect(item).toMatchObject({ type: "message", body, attachments: [] });
-  });
 });

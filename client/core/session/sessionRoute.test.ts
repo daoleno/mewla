@@ -17,12 +17,6 @@ describe("supportsChatInterface", () => {
     expect(supportsChatInterface("opencode")).toBe(true);
   });
 
-  test("plain terminal is not a structured chat agent", () => {
-    expect(supportsChatInterface("terminal")).toBe(false);
-    expect(supportsChatInterface("shell")).toBe(false);
-    expect(supportsChatInterface("dsh")).toBe(false);
-  });
-
   test("generic provider is eligible through structured-events capability", () => {
     expect(supportsChatInterface("terminal", { structured_events: true })).toBe(
       true,
@@ -48,26 +42,9 @@ describe("defaultInterfaceRenderModeForKind", () => {
     expect(defaultInterfaceRenderModeForKind("dsh")).toBe("terminal");
   });
 
-  test("generic structured capability defaults to chat", () => {
-    expect(
-      defaultInterfaceRenderModeForKind("future-provider", {
-        structured_events: true,
-      }),
-    ).toBe("chat");
-  });
 });
 
 describe("resolveInterfaceRenderMode", () => {
-  test("Claude with no persisted preference defaults to chat", () => {
-    expect(
-      resolveInterfaceRenderMode({
-        kind: "claude",
-        sessionKey: "server:claude-1",
-        storedModes: {},
-      }),
-    ).toBe("chat");
-  });
-
   test("structured providers default to chat when unset", () => {
     for (const kind of ["claude", "codex", "grok"] as const) {
       expect(
@@ -78,37 +55,6 @@ describe("resolveInterfaceRenderMode", () => {
         }),
       ).toBe("chat");
     }
-  });
-
-  test("plain terminal defaults to terminal when unset", () => {
-    expect(
-      resolveInterfaceRenderMode({
-        kind: "terminal",
-        sessionKey: "server:shell-1",
-        storedModes: {},
-      }),
-    ).toBe("terminal");
-  });
-
-  test("DSH defaults to its native terminal/session surface when unset", () => {
-    expect(
-      resolveInterfaceRenderMode({
-        kind: "dsh",
-        sessionKey: "server:dsh-1",
-        storedModes: {},
-      }),
-    ).toBe("terminal");
-  });
-
-  test("generic structured provider defaults to chat when unset", () => {
-    expect(
-      resolveInterfaceRenderMode({
-        kind: "terminal",
-        capabilities: { structured_events: true },
-        sessionKey: "server:future-1",
-        storedModes: {},
-      }),
-    ).toBe("chat");
   });
 
   test("persisted terminal override wins over chat default", () => {

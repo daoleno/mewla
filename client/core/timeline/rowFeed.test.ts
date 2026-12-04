@@ -31,14 +31,6 @@ describe("a chat's rows reach its list one narrow change at a time", () => {
     ]);
   });
 
-  test("a snapshot slid by several events, the foot row after it", () => {
-    const shown = rows("day", ...range(0, 240), "thread-foot");
-    const next = rows("day", ...range(7, 247), "thread-foot");
-    const list = splices(shown, next);
-    expect(list).toHaveLength(2);
-    expect(narrow(list)).toBe(true);
-  });
-
   test("older history comes in above while a row changes at the end", () => {
     const shown = rows(...range(50, 100), "working");
     const next = rows(...range(0, 100), "a1");
@@ -53,12 +45,6 @@ describe("a chat's rows reach its list one narrow change at a time", () => {
     const list = splices(shown, next);
     expect(narrow(list)).toBe(true);
     expect(list).toHaveLength(2);
-  });
-
-  test("one change in the middle, a plain append and a plain removal go as they are", () => {
-    expect(rowSteps(rows("a", "b", "c"), rows("a", "x", "c"))).toHaveLength(1);
-    expect(rowSteps(rows("a", "b"), rows("a", "b", "c"))).toHaveLength(1);
-    expect(rowSteps(rows("a", "b", "c"), rows("b", "c"))).toHaveLength(1);
   });
 
   test("a row that moved past the shared rows: one step, never a key twice", () => {

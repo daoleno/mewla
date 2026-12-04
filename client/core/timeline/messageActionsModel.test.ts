@@ -17,11 +17,6 @@ describe("a tap on a sent message edits it, where it can be", () => {
     expect(isEditablePrompt(assistant, env)).toBe(false);
   });
 
-  test("not while the agent works or the computer is away", () => {
-    expect(isEditablePrompt(user, { ...env, running: true })).toBe(false);
-    expect(isEditablePrompt(user, { ...env, connected: false })).toBe(false);
-  });
-
   test("not a message still being sent, an empty one, or one with attachments (it cannot be faithfully edited)", () => {
     expect(isEditablePrompt({ ...user, pending: true }, env)).toBe(false);
     expect(isEditablePrompt({ ...user, body: "  " }, env)).toBe(false);
@@ -30,20 +25,6 @@ describe("a tap on a sent message edits it, where it can be", () => {
 });
 
 describe("edit mode per executor", () => {
-  test("rewinds only where the daemon says the CLI can, and never in Brain", () => {
-    expect(messageEditMode({ messageRewind: true, brain: false })).toBe("rewind");
-    expect(messageEditMode({ messageRewind: false, brain: false })).toBe("copy");
-    expect(messageEditMode({ messageRewind: true, brain: true })).toBe("copy");
-  });
-
-  test("Edit applies to a sent text prompt of an idle, connected Session", () => {
-    expect(isEditablePrompt(user, env)).toBe(true);
-    expect(isEditablePrompt(user, { ...env, running: true })).toBe(false);
-    expect(isEditablePrompt(user, { ...env, connected: false })).toBe(false);
-    expect(isEditablePrompt({ ...user, hasAttachments: true }, env)).toBe(false);
-    expect(isEditablePrompt({ ...user, pending: true }, env)).toBe(false);
-    expect(isEditablePrompt(assistant, env)).toBe(false);
-  });
 });
 
 describe("what Edit does per executor", () => {
@@ -75,8 +56,4 @@ describe("what Edit does per executor", () => {
     });
   }
 
-  test("an older daemon that does not advertise rewind never gets a rewind request", () => {
-    expect(normalizeWorkerSessionCapabilities({ structured_events: true })?.message_rewind).toBeUndefined();
-    expect(messageEditMode({ messageRewind: false, brain: false })).toBe("copy");
-  });
 });

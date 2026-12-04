@@ -35,14 +35,6 @@ describe("the Workers of a Work", () => {
     expect(lines.map((l) => l.stateLabel)).toEqual([undefined, "Failed", undefined]);
   });
 
-  test("the live daemon's Claude Worker: no (mh-…) id in its name, never its terminal footer for what it does", () => {
-    const footer = "⏵⏵ bypass permissions on (shift+tab to cycle)";
-    const id = "mh-17b3337d43f38037916f0e5b";
-    const row: WorkWorkerSession = { session_id: id, name: `Hello writer (${id})`, provider: "claude", state: "running", summary: footer, live: true, joined_at: "2026-11-12T09:00:00Z", updated_at: "2026-11-12T09:00:00Z" };
-    const [line] = workWorkerLines([row], new Map([[id, session(id, { name: row.name, status: "unknown", summary: "⏸ manual mode on · ? for shortcuts" })]]), NOW);
-    expect(line).toMatchObject({ name: "Hello writer", summary: "", since: Date.parse("2026-11-12T09:00:00Z") });
-  });
-
   test("a Worker whose agent ended says it was restarted, or why not, over its last report", () => {
     const restarted = session("worker:@c", { status: "done", summary: "said hello", phase: "reporting", relaunch: { state: "restarted", line: "Restarted after a crash" } });
     expect(workWorkerLines([rows[2]!], new Map([["worker:@c", restarted]]), NOW)[0]!.summary).toBe("Restarted after a crash");

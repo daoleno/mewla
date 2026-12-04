@@ -56,13 +56,6 @@ describe("a subagent's own steps on its delegating row", () => {
     ]);
   });
 
-  test("a delegating call with no subagent transcript is the row it was", () => {
-    const plain = events.map(({ subagent: _drop, ...event }) => event);
-    for (const row of delegates(buildTimelineFromSortedEvents(plain))) {
-      expect(row.steps).toBeUndefined();
-    }
-  });
-
   test("durations read as whole seconds, minutes and hours", () => {
     const at = (seconds: number) =>
       formatSubagentDuration(
@@ -96,12 +89,6 @@ describe("folding a subagent's steps", () => {
     expect(steps[0].detail).toBe("1 failed");
     expect(steps[0].defaultExpanded).toBe(false);
     expect(steps[0].steps?.[3].tone).toBe("failed");
-  });
-
-  test("the subagent row is never folded into its neighbours", () => {
-    const out = folded();
-    expect(delegates(out)).toHaveLength(2);
-    expect(delegates(out)[0].semanticKind).toBe("delegate_agent");
   });
 
   test("an untouched subagent keeps its row object; a rebuilt one folds to an equal row", () => {

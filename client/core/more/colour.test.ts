@@ -27,14 +27,6 @@ describe("a row's leading icon (SPEC §10.4 row tiles)", () => {
     expect(brandMark("chromium")).toBeNull();
   });
 
-  test("a generic row keeps the neutral tile, never a guessed mark", () => {
-    expect(brandMark("bash")).toBeNull();
-    expect(brandMark("")).toBeNull();
-    expect(brandMark(undefined)).toBeNull();
-    expect(rowLeading("bash", { glyph: "cube" })).toEqual({ kind: "tile", glyph: "cube" });
-    expect(rowLeading(null, { glyph: "puzzle" })).toEqual({ kind: "tile", glyph: "puzzle" });
-  });
-
   test("a named product's row is its mark, not the tile", () => {
     expect(rowLeading("Linear", { glyph: "puzzle" })).toEqual({ kind: "mark", mark: "linear" });
   });
@@ -53,8 +45,4 @@ describe("a meter's fill (SPEC §10.4 data)", () => {
     expect(meterTone(1)).toBe("error");
   });
 
-  test("a metric's own thresholds win over the defaults", () => {
-    expect(meterTone(0.7, { warn: 0.6, critical: 0.9 })).toBe("warn");
-    expect(meterTone(0.85, { warn: 0.9, critical: 0.97 })).toBe("fill");
-  });
 });

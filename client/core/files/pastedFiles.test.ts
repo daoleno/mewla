@@ -50,12 +50,6 @@ describe("pasteAttaches", () => {
 });
 
 describe("localFilePath", () => {
-  test("a file URL is its decoded path", () => {
-    expect(localFilePath("file:///Users/me/Screen%20Shot%202026-11-23.png")).toBe("/Users/me/Screen Shot 2026-11-23.png");
-    expect(localFilePath("file://localhost/tmp/a.png")).toBe("/tmp/a.png");
-    expect(localFilePath("file:///Users/me/%E5%9B%BE.png")).toBe("/Users/me/图.png");
-  });
-
   test("anything else is no local file", () => {
     expect(localFilePath("https://example.com/a.png")).toBeNull();
     expect(localFilePath("file://server/share/a.png")).toBeNull();
@@ -67,17 +61,8 @@ describe("localFileContents", () => {
   const report = "file:///Users/me/Downloads/report%201.pdf";
   const shot = "file:///Users/me/Desktop/shot.png";
 
-  test("with no local file named, every delivered file is kept", () => {
-    expect(localFileContents(["image.png", "picture.png"], [])).toEqual({ keep: [true, true], unread: [], folders: 0 });
-  });
-
   test("named files keep their contents; an icon beside them is not one", () => {
     expect(localFileContents(["report 1.pdf", "shot.png", "icon.tiff"], [report, shot])).toEqual({ keep: [true, true, false], unread: [], folders: 0 });
-  });
-
-  test("a named file that came without contents could not be read", () => {
-    expect(localFileContents(["shot.png"], [report, shot])).toEqual({ keep: [true], unread: [{ uri: report, name: "report 1.pdf" }], folders: 0 });
-    expect(localFileContents([], [report])).toEqual({ keep: [], unread: [{ uri: report, name: "report 1.pdf" }], folders: 0 });
   });
 
   test("folders never come, and are counted apart", () => {

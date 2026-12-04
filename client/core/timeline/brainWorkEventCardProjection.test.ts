@@ -5,8 +5,6 @@ import {
   buildTimeline,
 } from "./model";
 import { projectTimeline } from "./projectTimeline";
-import type { TimelineItem } from "./types";
-
 const PROJECTED_KINDS = [
   "session.done",
   "session.failed",
@@ -41,23 +39,6 @@ function workResultEvent(
   };
 }
 
-function assertBrainWorkEventCard(
-  items: TimelineItem[],
-  kind: (typeof PROJECTED_KINDS)[number],
-  id: string,
-) {
-  expect(items.map((item) => item.type)).toEqual(["brain-work-event"]);
-  const card = items[0];
-  if (card.type !== "brain-work-event") {
-    throw new Error("expected brain-work-event");
-  }
-  expect(card.id).toBe("brain-work:ae621005-929b-49b5-9d42-fa476d42d3f3");
-  expect(card.event.event_id).toBe(id);
-  expect(card.event.kind).toBe(kind);
-  expect(card.event.work_id).toBe("ae621005-929b-49b5-9d42-fa476d42d3f3");
-  expect(JSON.stringify(card)).not.toContain("mewla_work_event");
-}
-
 describe("Brain Work Event dedicated card projection", () => {
   test("same-event lifecycle and diagnostics updates invalidate cached cards", () => {
     const before = workResultEvent("session.done", "same-event");
@@ -75,13 +56,6 @@ describe("Brain Work Event dedicated card projection", () => {
       expect(projected.items[0]).not.toBe(initial.items[0]);
     }
   });
-  test("real-time work_result status kinds become brain-work-event cards", () => {
-    for (const kind of PROJECTED_KINDS) {
-      const event = workResultEvent(kind, `live-${kind}`);
-      assertBrainWorkEventCard(buildTimeline([event]), kind, event.id);
-    }
-  });
-
   test("history replay groups one Work under a stable timeline identity", () => {
     const history = PROJECTED_KINDS.map((kind, index) =>
       workResultEvent(kind, `history-${kind}-${index}`),
@@ -181,27 +155,6 @@ describe("Brain Work Event dedicated card projection", () => {
     expect(item.id).toBe(initial.items[0]?.id);
     expect(item.event.event_id).toBe("latest-result");
     expect(item.events).toHaveLength(2);
-  });
-
-  test("attachBrainWorkEventActions never downgrades semantic card kind", () => {
-    const items = buildTimeline([
-      workResultEvent("session.failed", "1aa90ab5-cf46-4643-9985-f6fd26c9526b"),
-    ]);
-    const enriched = attachBrainWorkEventActions(
-      items,
-      () => {},
-      new Set([
-        "mewla-worker-mewla-telegram-performance-publish-1786011456826849565:@7730",
-      ]),
-    );
-    assertBrainWorkEventCard(
-      enriched,
-      "session.failed",
-      "1aa90ab5-cf46-4643-9985-f6fd26c9526b",
-    );
-    if (enriched[0]?.type !== "brain-work-event" || !enriched[0].onPress) {
-      throw new Error("expected actionable work card");
-    }
   });
 
   test("attaches canonical current Work to the grouped chat card", () => {

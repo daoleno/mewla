@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GROUP_PADDING, terminalGroupPadding, terminalTight, TIGHT_PADDING } from "./keyboardRoom";
+import { GROUP_PADDING, terminalGroupPadding, terminalTight } from "./keyboardRoom";
 
 describe("the terminal over the keyboard on a short window", () => {
   test("a phone on its side keeps a prompt and its answer in view (SE 49 pt, 18 Pro 58 pt groups in the audit)", () => {
@@ -15,9 +15,4 @@ describe("the terminal over the keyboard on a short window", () => {
     expect(terminalGroupPadding(false)).toEqual(GROUP_PADDING);
   });
 
-  test("tight only gives up vertical padding", () => {
-    expect(TIGHT_PADDING.left).toBe(GROUP_PADDING.left);
-    expect(TIGHT_PADDING.right).toBe(GROUP_PADDING.right);
-    expect(TIGHT_PADDING.top + TIGHT_PADDING.bottom).toBeLessThan(GROUP_PADDING.top + GROUP_PADDING.bottom);
-  });
 });

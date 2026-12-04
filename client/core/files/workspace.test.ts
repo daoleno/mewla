@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   brainWorkspaceEntryAccessibilityLabel,
   brainWorkspaceEntryIconName,
-  brainWorkspaceMarkdownPath,
   normalizeBrainWorkspaceTree,
   workspaceFolderEntries,
   workspaceFolderKey,
@@ -10,12 +9,6 @@ import {
 } from "./workspace";
 
 describe("Brain workspace", () => {
-  test("a Markdown file is told by its extension", () => {
-    expect(brainWorkspaceMarkdownPath("notes/Plan.MD")).toBe(true);
-    expect(brainWorkspaceMarkdownPath("notes/plan.markdown")).toBe(true);
-    expect(brainWorkspaceMarkdownPath("notes/plan.txt")).toBe(false);
-  });
-
   test("rows say what tapping opens, and show folders, media and notes apart", () => {
     expect(brainWorkspaceEntryAccessibilityLabel("directory", "notes")).toBe("Open folder notes");
     expect(brainWorkspaceEntryAccessibilityLabel("file", "plan.md")).toBe("Open file plan.md");

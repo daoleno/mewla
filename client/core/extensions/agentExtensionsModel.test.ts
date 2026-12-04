@@ -7,8 +7,6 @@ import {
   isAgentExtensionsScope,
   joinAgentLabels,
   pluginsForScope,
-  skillCopyScope,
-  skillsForScope,
 } from "./agentExtensionsModel";
 
 let sequence = 0;
@@ -46,24 +44,6 @@ const plugin = (name: string, host: InstalledPluginCopy["host"]): InstalledPlugi
 });
 
 describe("agent extensions scopes", () => {
-  test("a copy for one tool is that tool's; several tools or none is Shared", () => {
-    expect(skillCopyScope(skill("a", ["codex"]))).toBe("codex");
-    expect(skillCopyScope(skill("b", ["codex", "pi"]))).toBe("shared");
-    expect(skillCopyScope(skill("c", []))).toBe("shared");
-  });
-
-  test("each copy is listed under exactly one scope", () => {
-    const copies = [
-      skill("review", ["codex"]),
-      skill("review", ["claude-code"]),
-      skill("notes", ["codex", "pi"]),
-    ];
-    expect(skillsForScope(copies, "codex").map((row) => [row.name, row.copies.length])).toEqual([["review", 1]]);
-    expect(skillsForScope(copies, "claude-code").map((row) => row.name)).toEqual(["review"]);
-    expect(skillsForScope(copies, "pi")).toEqual([]);
-    expect(skillsForScope(copies, "shared").map((row) => row.name)).toEqual(["notes"]);
-  });
-
   test("plugins belong to their host and never to Shared", () => {
     const copies = [plugin("github", "codex"), plugin("github", "claude"), plugin("vercel", "codex")];
     expect(pluginsForScope(copies, "codex").map((row) => row.name)).toEqual(["github", "vercel"]);

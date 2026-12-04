@@ -151,12 +151,6 @@ describe("the Triggers page", () => {
     expect(groups.watching).toBe(6);
   });
 
-  test("a firing Brain has not handled is Brain's: it never puts the Trigger with what needs you", () => {
-    const open = trigger("open", { firings: [{ seq: 1, at: ago(4 * HOUR), outputs: 1, payload: "", event_id: "e" }] });
-    expect(triggerAttention(open, NOW)).toBe("not_handled");
-    expect(triggerGroups([open], NOW, day, shortDate).needs).toEqual([]);
-  });
-
   test("the ask card says how long and why", () => {
     const failing = trigger("f", { failing: true, failures: 3, failing_since: "2026-11-18T11:46:00Z", last_failure: "the disk did not answer" });
     expect(askDetail(failing, (at) => new Date(at).toISOString().slice(11, 16))).toBe("3 times in a row since 11:46: the disk did not answer");

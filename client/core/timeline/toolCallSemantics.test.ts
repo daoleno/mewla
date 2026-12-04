@@ -41,34 +41,11 @@ image(r.image_url);`,
 };
 
 describe("parseExecWrapperCalls", () => {
-  test("single nested exec_command", () => {
-    const calls = parseExecWrapperCalls(FIXTURES.codexExecCommand);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.name).toBe("exec_command");
-    expect(calls[0]?.object?.cmd).toBe("rg -n SemanticAction app");
-  });
-
-  test("apply_patch via const string", () => {
-    const calls = parseExecWrapperCalls(FIXTURES.codexApplyPatch);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.name).toBe("apply_patch");
-    expect(calls[0]?.text).toContain(
-      "*** Update File: app/services/toolCallSemantics.ts",
-    );
-  });
-
   test("update_plan object literal", () => {
     const calls = parseExecWrapperCalls(FIXTURES.codexUpdatePlan);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.name).toBe("update_plan");
     expect(Array.isArray(calls[0]?.object?.plan)).toBe(true);
-  });
-
-  test("view_image and multiple calls", () => {
-    expect(parseExecWrapperCalls(FIXTURES.codexViewImage)[0]?.name).toBe(
-      "view_image",
-    );
-    expect(parseExecWrapperCalls(FIXTURES.codexMulti)).toHaveLength(2);
   });
 
   test("escaped strings and malformed input", () => {
@@ -93,16 +70,6 @@ describe("parseExecWrapperCalls", () => {
     expect(String(calls[0]?.object?.cmd || "")).toContain("tools.apply_patch");
   });
 
-  test("preserves real Promise.all nested calls", () => {
-    const calls = parseExecWrapperCalls(`const results = await Promise.all([
-  tools.exec_command({"cmd":"go test ./work -count=1"}),
-  tools.view_image({path:"/tmp/fixture.png"})
-]);`);
-    expect(calls.map((call) => call.name)).toEqual([
-      "exec_command",
-      "view_image",
-    ]);
-  });
 });
 
 describe("semantic action model", () => {

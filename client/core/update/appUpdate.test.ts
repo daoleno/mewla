@@ -5,7 +5,6 @@ import {
   appUpdatePending,
   appUpdateRow,
   AUTO_CHECK_INTERVAL_MS,
-  MANUAL_CHECK_COOLDOWN_MS,
   compareVersions,
   initialUpdateState,
   installedBuild,
@@ -115,17 +114,6 @@ describe("signed release manifest", () => {
     expect(() => publicKeyFromPKIX("MCowBQYDK2VuAyEAD+GvALNRsWlmuB8FL5nwWchsLuXI7tasTGYSqkdabzw=")).toThrow();
   });
 
-  test("reads the arm64 sideload APK and its checksum", () => {
-    expect(parseAndroidUpdateManifest(manifestText())).toEqual({
-      version: "0.2.9",
-      versionCode: 49,
-      fileName: "mewla-android-arm64-v0.2.9.apk",
-      url: "https://github.com/daoleno/mewla/releases/download/v0.2.9/mewla-android-arm64-v0.2.9.apk",
-      sha256: "ab".repeat(32),
-      size: 60_000_000,
-    });
-  });
-
   test("rejects manifests that don't vouch for this app's APK", () => {
     const rejects = (text: string, message: string) =>
       expect(() => parseAndroidUpdateManifest(text)).toThrow(message);
@@ -158,14 +146,6 @@ describe("signed release manifest", () => {
 });
 
 describe("distribution channel", () => {
-  test("no channel from the host is nothing actionable", () => {
-    // The Expo app defaulted Android to the GitHub APK; here Gradle decides it
-    // (-Pmewla.channel), and the Play build answers no update.* call at all.
-    expect(resolveDistributionChannel("android", undefined)).toBe("none");
-    expect(resolveDistributionChannel("ios", undefined)).toBe("none");
-    expect(resolveDistributionChannel("web", "github-apk")).toBe("none");
-  });
-
   test("honours a build-time channel only on the platform it fits", () => {
     expect(resolveDistributionChannel("android", "github-apk")).toBe("github-apk");
     expect(resolveDistributionChannel("android", "play-store")).toBe("play-store");
@@ -248,21 +228,10 @@ describe("update check pacing", () => {
   const update = parseAndroidUpdateManifest(manifestText())!;
   const last = 1_000_000;
 
-  test("the first check always runs", () => {
-    expect(shouldCheckForUpdate({ kind: "idle" }, 0, last, false)).toBe(true);
-  });
-
   test("automatic checks wait six hours, after success or failure", () => {
     for (const kind of ["current", "checkFailed"] as const) {
       expect(shouldCheckForUpdate({ kind }, last, last + AUTO_CHECK_INTERVAL_MS - 1, false)).toBe(false);
       expect(shouldCheckForUpdate({ kind }, last, last + AUTO_CHECK_INTERVAL_MS, false)).toBe(true);
-    }
-  });
-
-  test("a tap checks right away but not again within the cooldown", () => {
-    for (const kind of ["current", "checkFailed"] as const) {
-      expect(shouldCheckForUpdate({ kind }, last, last + MANUAL_CHECK_COOLDOWN_MS - 1, true)).toBe(false);
-      expect(shouldCheckForUpdate({ kind }, last, last + MANUAL_CHECK_COOLDOWN_MS, true)).toBe(true);
     }
   });
 

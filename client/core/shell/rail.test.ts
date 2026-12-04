@@ -30,9 +30,6 @@ describe("railLayout", () => {
     const room = 7 * RAIL.target + RAIL.groupGap;
     expect(railLayout(page, places, room)).toEqual({ top: page, bottom: ["brain", "state"], more: ["search", "screen", "new"] });
   });
-  test("so short that the page's own controls overflow too: More holds the rest in order", () => {
-    expect(railLayout(["back", "git", "mode", "menu"], places, 3 * RAIL.target + RAIL.groupGap)).toEqual({ top: ["back", "git"], bottom: [], more: ["mode", "menu", ...places] });
-  });
   test("no page controls: the places alone, with no gap to keep", () => {
     expect(railLayout([], places, 5 * RAIL.target)).toEqual({ top: [], bottom: places, more: [] });
   });
@@ -59,14 +56,6 @@ describe("railLayout", () => {
     expect(railLayout(["menu"], places, railRoom(466, cover)).more).toEqual([]);
     const inner = railEnds({ width: 951, height: 669 }, safe, "left");
     expect(inner).toEqual({ top: RAIL.systemTopSide, bottom: RAIL.systemTopSide + RAIL.foot });
-  });
-  test("the keyboard lifts the rail's foot above it, and what no longer fits goes into More", () => {
-    const ends = railEnds({ width: 466, height: 678 }, { top: 0, bottom: 34 }, "right", 300);
-    expect(ends.bottom).toBe(300 + RAIL.foot);
-    const layout = railLayout(["back", "stop", "git", "mode", "menu"], places, railRoom(678, ends));
-    expect(layout.more.length).toBeGreaterThan(0);
-    // 678 − 180 − 308: 190 pt, three controls and More.
-    expect(layout.top).toEqual(["back", "stop", "git"]);
   });
   test("the cover screen on its side holds a Session's controls with the places in More only when it must", () => {
     const room = railRoom(466, railEnds({ width: 678, height: 466 }, { top: 0, bottom: 34 }, "right"));

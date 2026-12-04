@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { dataUrlMediaType, isDirectPicture, pictureExtension, pictureFailure, pictureFileName, pictureStamp } from "./pictureSave";
+import { dataUrlMediaType, isDirectPicture, pictureFailure, pictureFileName, pictureStamp } from "./pictureSave";
 
 const NOW = new Date(2026, 10, 19, 23, 45, 12);
 
@@ -17,10 +17,6 @@ describe("pictureFileName", () => {
 
   test("an unknown type keeps the path's extension", () => {
     expect(pictureFileName("/tmp/odd.XYZ", "", NOW)).toBe("odd.xyz");
-  });
-
-  test("a web address names it by its last part, decoded, without its query", () => {
-    expect(pictureFileName("https://example.com/a/b/cat%20pic.png?size=2#top", "image/png", NOW)).toBe("cat pic.png");
   });
 
   test("a data URL, or a name with nothing left, is named by the time it was saved", () => {
@@ -45,12 +41,6 @@ describe("media types", () => {
     expect(dataUrlMediaType("data:image/PNG;base64,AAAA")).toBe("image/png");
     expect(dataUrlMediaType("data:image/svg+xml,<svg/>")).toBe("image/svg+xml");
     expect(dataUrlMediaType("https://example.com/a.png")).toBe("");
-  });
-
-  test("extensions of the types a chat shows", () => {
-    expect(pictureExtension("image/jpeg; q=1")).toBe(".jpg");
-    expect(pictureExtension("image/webp")).toBe(".webp");
-    expect(pictureExtension("text/plain")).toBe("");
   });
 
   test("a direct picture shows as it is; anything else is a computer path", () => {

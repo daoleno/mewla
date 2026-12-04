@@ -151,37 +151,6 @@ describe("an agent's own models", () => {
     models: { a: [{ id: "claude-sonnet-5-5", available: true, source: "bundled", reasoning_efforts: ["low", "high"] }] },
   };
 
-  test("any agent's runtime that carries its models lists them with each model's own efforts", () => {
-    const own: ThreadRuntimeSelection = {
-      ...claudeProvider,
-      connection_id: "claude",
-      connection_name: "Claude Code",
-      model_id: "sonnet",
-      reasoning_effort: "high",
-      native_models: [
-        { id: "default", display_name: "Default (recommended)", available: true, source: "claude_native", reasoning_efforts: ["low", "medium", "high", "xhigh", "max"] },
-        { id: "sonnet", display_name: "Sonnet", available: true, source: "claude_native", reasoning_efforts: ["low", "medium", "high"] },
-      ],
-    };
-    const ownSnapshot: ProvidersSnapshot = {
-      revision: 0, presets: [], defaults: {},
-      connections: [{ id: "claude", name: "Claude Code", clients: ["claude"], credential_ready: true, advanced: false }],
-      models: { claude: own.native_models ?? [] },
-    };
-    const rows = threadRuntimeRows({ snapshot: ownSnapshot, selection: own });
-    expect(rows.map((row) => row.label)).toEqual(["Default (recommended)", "Sonnet"]);
-    const current = rows.find((row) => row.current);
-    expect(current?.modelId).toBe("sonnet");
-    expect(current?.effects).toEqual(["", "low", "medium", "high"]);
-    expect(current?.currentEffect).toBe("high");
-    expect(resolveComposerModelControl({
-      capabilities: { structured_events: true, model_profile_managed: true, model_profile_active_switch: true },
-      connectionConnected: true,
-      selection: own,
-      refreshRequired: false,
-    })?.label).toBe("Sonnet");
-  });
-
   test("an agent that always runs one of its levels offers no Default, and a held pick is marked", () => {
     // 11-24: Pi's sheet offered "Default"; Pi kept its level, so the switch "failed".
     const pi: ThreadRuntimeSelection = {

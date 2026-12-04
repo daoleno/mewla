@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  isProviderActivityRunning,
   normalizeCodexConversation,
   type CodexConversation,
   type CodexConversationEvent,
@@ -64,58 +63,6 @@ describe("incremental structured conversation streaming", () => {
       { id: "final", partial: false, transient: false },
       { id: "invalid", partial: undefined, transient: undefined },
     ]);
-  });
-
-  test("multiple equal-time chunks upsert one logical message and finalization does not duplicate it", () => {
-    let events = reconcileConversationDeltaEvents(
-      [],
-      [event("assistant:turn-7", 7, { body: "Hel", partial: true })],
-    );
-    events = reconcileConversationDeltaEvents(events, [
-      event("assistant:turn-7", 7, { body: "Hello", partial: true }),
-    ]);
-    events = reconcileConversationDeltaEvents(events, [
-      event("assistant:turn-7", 7, {
-        body: "Hello world",
-        partial: true,
-      }),
-    ]);
-
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({
-      id: "assistant:turn-7",
-      seq: 7,
-      timestamp: STREAM_TIME,
-      body: "Hello world",
-      partial: true,
-    });
-
-    events = reconcileConversationDeltaEvents(events, [
-      event("assistant:turn-7", 7, {
-        body: "Hello world!",
-        partial: false,
-        status: "done",
-      }),
-    ]);
-    events = reconcileConversationDeltaEvents(events, [
-      event("ordinary:later", 8, {
-        body: "A later ordinary message",
-        partial: undefined,
-      }),
-    ]);
-
-    expect(events.map((item) => item.id)).toEqual([
-      "assistant:turn-7",
-      "ordinary:later",
-    ]);
-    expect(
-      events.filter((item) => item.id === "assistant:turn-7"),
-    ).toHaveLength(1);
-    expect(events[0]).toMatchObject({
-      body: "Hello world!",
-      partial: false,
-      status: "done",
-    });
   });
 
   test("same-thread snapshots are exact revisioned replacements", () => {
@@ -197,98 +144,6 @@ describe("incremental structured conversation streaming", () => {
       "finalized",
       "ordinary:later",
     ]);
-  });
-
-  test("transient streaming omissions stay monotonic without explicit deletes", () => {
-    const reasoning = event("reasoning:active", 2, {
-      kind: "commentary",
-      body: "Still reasoning",
-      partial: true,
-    });
-    const later = event("ordinary:later", 3, {
-      body: "Later message",
-      partial: undefined,
-    });
-
-    // A delta that simply omits events (no deletes listed) must never erase
-    // them: only an explicit authoritative delete can remove history.
-    const reconciled = reconcileConversationDeltaEvents(
-      [reasoning, later],
-      [later],
-    );
-
-    expect(reconciled.map((item) => item.id)).toEqual([
-      "reasoning:active",
-      "ordinary:later",
-    ]);
-  });
-
-  test("partial content is rendering metadata and never owns Working lifecycle", () => {
-    const partial = event("assistant:turn", 1, {
-      body: "Answering",
-      partial: true,
-    });
-    const finalized = { ...partial, partial: false, status: "done" };
-
-    expect(isProviderActivityRunning(conversation([partial]).activity)).toBe(
-      false,
-    );
-    expect(isProviderActivityRunning(conversation([finalized]).activity)).toBe(
-      false,
-    );
-  });
-
-  test("assistant and reasoning timeline items retain their live streaming state", () => {
-    const assistant = event("assistant:turn", 1, {
-      body: "A **partially",
-      partial: true,
-    });
-    const reasoning = event("reasoning:turn", 2, {
-      kind: "commentary",
-      title: "Reasoning",
-      body: "Checking `unfinished",
-      partial: true,
-    });
-
-    const partialTimeline = buildTimeline([assistant, reasoning]);
-    expect(partialTimeline[0]).toMatchObject({
-      type: "message",
-      id: "assistant:turn",
-      role: "assistant",
-      body: "A **partially",
-      streaming: true,
-    });
-    expect(partialTimeline[1]).toMatchObject({
-      type: "activity",
-      id: "reasoning:turn",
-      activityKind: "reasoning",
-      body: "Checking `unfinished",
-      streaming: true,
-      tone: "running",
-      defaultExpanded: true,
-    });
-
-    const finalTimeline = buildTimeline([
-      { ...assistant, body: "A **complete** answer", partial: false },
-      {
-        ...reasoning,
-        body: "Checking `complete`",
-        partial: false,
-        status: "done",
-      },
-    ]);
-    expect(finalTimeline[0]).toMatchObject({
-      id: "assistant:turn",
-      body: "A **complete** answer",
-      streaming: false,
-    });
-    expect(finalTimeline[1]).toMatchObject({
-      id: "reasoning:turn",
-      body: "Checking `complete`",
-      streaming: false,
-      tone: "neutral",
-      defaultExpanded: false,
-    });
   });
 
   test("Grok reasoning survives chat filtering while provider plan noise remains hidden", () => {

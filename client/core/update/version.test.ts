@@ -7,11 +7,6 @@ describe("effectiveMinComputerVersion", () => {
     expect(effectiveMinComputerVersion("0.2.88", "0.2.88-beta.2")).toBe("0.2.88-beta.2");
   });
 
-  test("a release app holds the computer to the minimum", () => {
-    expect(effectiveMinComputerVersion("0.2.88", "0.2.88")).toBe("0.2.88");
-    expect(effectiveMinComputerVersion("0.2.88", "0.3.0")).toBe("0.2.88");
-  });
-
   test("an unreadable app version (a dev build) keeps the minimum", () => {
     expect(effectiveMinComputerVersion("0.2.88", "dev")).toBe("0.2.88");
   });

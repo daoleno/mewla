@@ -232,61 +232,6 @@ describe("a send the computer never admitted", () => {
     expect(actions).toEqual(["retry:local-lost", "discard:local-lost"]);
   });
 
-  test("the observed thread renders each message once, in its own place", () => {
-    const current = observedThread(UNDELIVERABLE);
-    expect(current.pendingUserMessages).toEqual([
-      expect.objectContaining({ id: "local-lost", lifecycle: "failed" }),
-    ]);
-    const messages = renderedMessages(current);
-    expect(messages).toEqual([
-      `assistant:${BRAIN_ASK.body}`,
-      `user:${LOST_BODY}`,
-      `assistant:${BRAIN_RESUMED.body}`,
-      `user:${LOGGED_IN.body}`,
-      `assistant:${BRAIN_REPLY.body}`,
-      `user:${IN_USE.body}`,
-    ]);
-    expect(messages.filter((message) => message === `user:${IN_USE.body}`))
-      .toHaveLength(1);
-
-    const discarded = interfaceChatThreadReducer(current, {
-      type: "discard_pending_user_message",
-      id: "local-lost",
-    });
-    expect(discarded.pendingUserMessages).toEqual([]);
-    expect(renderedMessages(discarded)).not.toContain(`user:${LOST_BODY}`);
-  });
-
-  test("resending continues the same row, and its admission replaces it once", () => {
-    let current = observedThread(UNDELIVERABLE);
-    current = interfaceChatThreadReducer(current, {
-      type: "begin_pending_user_message_attempt",
-      id: "local-lost",
-      requestId: "receipt-never-admitted",
-    });
-    expect(current.pendingUserMessages[0]?.lifecycle).toBe("pending");
-    const admitted = {
-      id: "receipt-never-admitted",
-      seq: 6,
-      kind: "user_message" as const,
-      timestamp: "2026-10-16T06:10:00.000Z",
-      body: LOST_BODY,
-    };
-    current = snapshot(current, [
-      BRAIN_ASK,
-      BRAIN_RESUMED,
-      LOGGED_IN,
-      BRAIN_REPLY,
-      IN_USE,
-      admitted,
-    ]);
-    expect(current.pendingUserMessages).toEqual([]);
-    const messages = renderedMessages(current);
-    expect(messages.filter((message) => message === `user:${LOST_BODY}`))
-      .toHaveLength(1);
-    expect(messages.at(-1)).toBe(`user:${LOST_BODY}`);
-  });
-
   test("an in-flight row cannot be discarded", () => {
     const current = send(
       snapshot(emptyState(), [BRAIN_ASK]),

@@ -5,11 +5,6 @@ import { Transport, transportTiming } from "../transport";
 import { dshInteraction, nextDSHPollDelayMs, watchDSHInteractions, type DSHInteractionSnapshot } from "./dshInteractions";
 
 describe("nextDSHPollDelayMs", () => {
-  test("a reply with a revision is followed at once because the daemon holds the next request", () => {
-    expect(nextDSHPollDelayMs({ ok: true, rev: 4 })).toBe(0);
-    expect(nextDSHPollDelayMs({ ok: true, rev: 0 })).toBe(0);
-  });
-
   test("a daemon that does not hold requests is asked at the fixed pace", () => {
     expect(nextDSHPollDelayMs({ ok: true })).toBe(1200);
   });

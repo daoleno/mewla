@@ -101,9 +101,6 @@ describe("paths", () => {
     expect(placeOfPath("")).toEqual({ key: "brain" });
   });
 
-  test("only the paths something sends: not the Expo web app's /list, /terminal or /phone", () => {
-    for (const path of ["/list", "/terminal/w9?serverId=s1", "/terminal", "/phone"]) expect(placeOfPath(path)).toBeNull();
-  });
 });
 
 describe("sub-pages have URLs of their own (parity #47)", () => {

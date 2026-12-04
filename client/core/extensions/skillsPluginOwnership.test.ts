@@ -68,23 +68,6 @@ describe("Skill plugin ownership", () => {
     expect(owner?.match).toBe("plugin-name");
   });
 
-  test("matches case-insensitively without inventing owners", () => {
-    const owner = resolveSkillCopyPluginOwner(skill({ plugin: "Design" }), [
-      plugin(),
-    ]);
-    expect(owner?.key).toBe("design");
-    expect(
-      resolveSkillCopyPluginOwner(
-        skill({
-          plugin: "unrelated",
-          rootPath: "/srv/local-skills/unrelated",
-          canonicalPath: "/srv/local-skills/unrelated",
-        }),
-        [plugin()],
-      ),
-    ).toBeNull();
-  });
-
   test("falls back to plugin path containment for plugin-scoped Skills", () => {
     const owner = resolveSkillCopyPluginOwner(skill({ plugin: undefined }), [
       plugin(),

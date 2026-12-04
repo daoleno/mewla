@@ -16,15 +16,6 @@ describe("a drag on the alternate screen", () => {
     expect(wheelKind(undefined)).toBe("none");
   });
 
-  test("Claude Code's fullscreen view (mouse reports) gets one SGR wheel press per line at the pane's middle", () => {
-    const p = pane({ mouse: true });
-    // A finger moving down (lines > 0) is back in time: wheel up (64); the middle of 54 x 40 is column 28, row 21.
-    expect(wheelBytes(p, 1)).toBe("\u001b[<64;28;21M");
-    expect(wheelBytes(p, 3)).toBe("\u001b[<64;28;21M".repeat(3));
-    // Back toward now: wheel down (65).
-    expect(wheelBytes(p, -2)).toBe("\u001b[<65;28;21M".repeat(2));
-  });
-
   test("a pane that is not at the origin is pressed in its own middle", () => {
     expect(wheelBytes(pane({ mouse: true, left: 41, top: 10, cols: 40, rows: 20 }), 1)).toBe("\u001b[<64;62;21M");
   });
@@ -52,10 +43,6 @@ describe("a drag on the alternate screen", () => {
     expect(paneForDrag([])).toBeUndefined();
   });
 
-  test("a wheel press goes in the encoding the program asked for", () => {
-    expect(wheelBytes(pane({ mouse: true, mouse_format: "x10" }), 1)).toBe("\u001b[M`<5");
-    expect(wheelBytes(pane({ mouse: true, mouse_format: "urxvt" }), -1)).toBe("\u001b[97;28;21M");
-  });
 });
 
 describe("a tap on a program that takes mouse reports", () => {

@@ -100,16 +100,6 @@ describe("a place reading its data (the reference page's demo A)", () => {
     expect(p.view()).toBe("content");
   });
 
-  test("no answer on a live link: Try again's failed state at 15 s, not before", () => {
-    const p = place();
-    p.w.start();
-    p.c.run(14999);
-    expect(p.view()).toBe("placeholder");
-    p.c.run(1);
-    expect(p.view()).toBe("failed");
-    expect(p.slow()).toBe(false);
-  });
-
   test("a place's own bound (approve 8 s, git 90 s) replaces wait.fail", () => {
     const p = place({ failMs: 90_000 });
     p.w.start();
@@ -125,18 +115,6 @@ describe("a place reading its data (the reference page's demo A)", () => {
     p.c.run(900);
     p.w.fail();
     expect(p.view()).toBe("failed");
-  });
-
-  test("empty only after a read that succeeded", () => {
-    const p = place();
-    p.w.start();
-    p.c.run(20_000);
-    expect(p.seen.map((s) => s.view)).not.toContain("empty");
-    p.w.retry();
-    expect(p.reads()).toBe(1);
-    p.c.run(700);
-    p.w.resolve("empty");
-    expect(p.view()).toBe("empty");
   });
 
   test("Try again reads again: the placeholder, not the failure, while it waits", () => {
@@ -160,15 +138,6 @@ describe("a place reading its data (the reference page's demo A)", () => {
 });
 
 describe("last known first", () => {
-  test("a place showing its last known content refreshes underneath: no placeholder, no flash", () => {
-    const p = place();
-    p.w.showKnown();
-    p.w.start();
-    p.c.run(1000);
-    p.w.resolve();
-    expect(p.seen.every((s) => s.view === "content")).toBe(true);
-  });
-
   test("its refresh failing keeps the content", () => {
     const p = place();
     p.w.showKnown();

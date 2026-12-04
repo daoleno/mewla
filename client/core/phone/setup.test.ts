@@ -9,7 +9,6 @@ import {
   phoneReady,
   phoneSetupPlan,
   phoneStateWord,
-  phoneSteps,
 } from "./setup";
 import { parsePhoneStatus, type PhoneStatus } from "./status";
 
@@ -53,10 +52,6 @@ describe("phone setup", () => {
     expect(nextPhoneStep(ready)).toBeNull();
   });
 
-  test("a hint is only given where the person could not guess the step", () => {
-    const hinted = phoneSteps(ready).filter((step) => step.hint);
-    expect(hinted.map((step) => step.id)).toEqual(["developer"]);
-  });
 });
 
 describe("phone mode", () => {

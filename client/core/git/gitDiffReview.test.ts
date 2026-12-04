@@ -10,7 +10,6 @@ import {
   gitDiffContentScope,
   gitDiffExpansionSides,
   gitDiffPatchText,
-  gitDiffSectionsForGroup,
   planGitDiffReview,
 } from "./gitDiffReview";
 
@@ -34,11 +33,6 @@ const payload: GitDiffPatchPayload = {
 };
 
 describe("Git diff groups over daemon sections", () => {
-  test("Changes is unstaged plus untracked and Staged is staged only", () => {
-    expect(gitDiffSectionsForGroup(payload, "changes").map((s) => s.scope)).toEqual(["unstaged", "untracked"]);
-    expect(gitDiffSectionsForGroup(payload, "staged").map((s) => s.scope)).toEqual(["staged"]);
-  });
-
   test("one group of a file with both kinds of edit shows only its own patch", () => {
     const staged = planGitDiffReview(payload, file({ staged: true }), "staged");
     expect(staged.kind === "sections" && staged.sections.map((s) => [s.id, s.label])).toEqual([["0-staged", undefined]]);

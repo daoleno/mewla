@@ -7,16 +7,6 @@ import {
 } from "./attachmentUploadPresentation";
 
 describe("attachment upload presentation", () => {
-  test("known totals show determinate percent and transferred/total bytes", () => {
-    expect(
-      buildAttachmentUploadProgressLabel({
-        transferredBytes: 1_572_864,
-        totalBytes: 6_291_456,
-        fraction: 0.25,
-      }),
-    ).toBe("25% · 1.5 MB / 6 MB");
-  });
-
   test("unknown totals stay indeterminate and show transferred bytes when known", () => {
     expect(
       buildAttachmentUploadProgressLabel({

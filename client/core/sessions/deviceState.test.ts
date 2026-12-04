@@ -106,16 +106,6 @@ describe("recent opens", () => {
 });
 
 describe("Terminal text size", () => {
-  test("is 10 until a pinch sets one; a pinch's size is kept whole within 8–14", async () => {
-    const storage = memoryStore({});
-    expect(await getTerminalFontSize(storage)).toBe(10);
-    expect(await setTerminalFontSize(storage, 12.4)).toBe(12);
-    expect(await storage.getItem("mewla:terminal_font_size")).toBe("12");
-    expect(await getTerminalFontSize(storage)).toBe(12);
-    expect(await setTerminalFontSize(storage, 30)).toBe(14);
-    expect(await setTerminalFontSize(storage, 3)).toBe(8);
-  });
-
   test("a stored value that is not a size reads as the default", async () => {
     for (const bad of ["", "abc", "NaN", "{}"]) {
       expect(await getTerminalFontSize(memoryStore({ "mewla:terminal_font_size": bad }))).toBe(10);

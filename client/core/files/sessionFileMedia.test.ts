@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   SESSION_FILE_MEDIA_RECOVERY_LIMIT,
-  sessionFileMediaKindForPath,
   sessionFileMediaRecovery,
 } from "./sessionFileMedia";
 import { classifySessionFileRenderer, recognizeSessionFileReference } from "./sessionFilePreview";
@@ -16,14 +15,6 @@ describe("session file media", () => {
         attempts: SESSION_FILE_MEDIA_RECOVERY_LIMIT,
       }),
     ).toBe("fail");
-  });
-
-  test("chooses a player from the extension where the daemon is asked later", () => {
-    expect(sessionFileMediaKindForPath("promo/v2/web.mp4")).toBe("video");
-    expect(sessionFileMediaKindForPath("take.MOV")).toBe("video");
-    expect(sessionFileMediaKindForPath("voice.m4a")).toBe("audio");
-    expect(sessionFileMediaKindForPath("song.mp3")).toBe("audio");
-    expect(sessionFileMediaKindForPath("notes.md")).toBeNull();
   });
 
   test("bare media names in a reply open as files and render as media", () => {

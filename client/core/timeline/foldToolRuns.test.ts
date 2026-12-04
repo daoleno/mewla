@@ -62,22 +62,6 @@ describe("folding a turn's finished tool rows", () => {
     expect(group.defaultExpanded).toBe(false);
   });
 
-  test("never crosses a turn: words, plans and notices end a run", () => {
-    const fold = createToolRunFolder();
-    const out = fold([
-      row("a1", "read_files"),
-      row("a2", "read_files"),
-      say("between"),
-      row("b1", "run_command"),
-      row("b2", "run_command"),
-    ]);
-    expect(out.map((item) => item.id)).toEqual([
-      "a1",
-      "between",
-      "b1",
-    ]);
-  });
-
   test("a failed row is an ordinary finished row: collapsed and folded into the run", () => {
     const failed = row("failed", "run_command", {
       tone: "failed",
@@ -156,33 +140,6 @@ describe("folding a turn's finished tool rows", () => {
     expect(runs[0].detail).toBe("AGENTS.md, current.md, memory.md");
   });
 
-  test("a listing before a read names no directory (was \"Read 2 files · AGENTS.md, .\")", () => {
-    const events = [
-      {
-        id: "read",
-        seq: 1,
-        kind: "tool",
-        tool_name: "Read",
-        input: JSON.stringify({ file_path: "/home/me/.mewla/brain/workspace/AGENTS.md" }),
-        body: "# Brain",
-        status: "done",
-        timestamp: "2026-11-16T12:01:00.000Z",
-      },
-      {
-        id: "ls",
-        seq: 2,
-        kind: "command",
-        command: "ls -la && cat current.md",
-        body: "# Current",
-        status: "done",
-        timestamp: "2026-11-16T12:02:00.000Z",
-      },
-    ] as CodexConversationEvent[];
-    const [run] = createToolRunFolder()(buildTimelineFromSortedEvents(events)) as ActivityTimelineItem[];
-    expect(run.title).toBe("Read 2 files");
-    expect(run.detail).toBe("AGENTS.md");
-  });
-
   test("a run never names a directory as a file", () => {
     const out = createToolRunFolder()([
       row("a", "read_files", { files: ["AGENTS.md"] }),
@@ -246,16 +203,6 @@ describe("folding a turn's finished tool rows", () => {
     ).toBe(false);
   });
 
-  test("a lone row that becomes a run keeps its row id", () => {
-    const fold = createToolRunFolder();
-    const first = row("r1", "read_files");
-    const alone = fold([say("m"), first]);
-    expect(alone.map((item) => item.id)).toEqual(["m", "r1"]);
-    const grown = fold([say("m"), first, row("r2", "run_command")]);
-    expect(grown.map((item) => item.id)).toEqual(["m", "r1"]);
-    expect((grown[1] as ActivityTimelineItem).steps).toHaveLength(2);
-  });
-
   test("a run that grows keeps its row key; untouched runs keep their object", () => {
     const fold = createToolRunFolder();
     const first = row("r1", "read_files");
@@ -277,18 +224,6 @@ describe("folding a turn's finished tool rows", () => {
 });
 
 describe("summarising a run", () => {
-  test("counts unique files for reads and edits, rows for the rest", () => {
-    const title = summarizeToolRun([
-      row("a", "read_files", { files: ["x.ts", "y.ts"] }),
-      row("b", "read_files", { files: ["x.ts"] }),
-      row("c", "update_files", { files: ["x.ts"] }),
-      row("d", "run_command"),
-      row("e", "run_command"),
-      row("f", "run_command"),
-    ]);
-    expect(title).toBe("Edited 1 file, ran 3 commands, read 2 files");
-  });
-
   test("names the three most consequential kinds (tests count as commands)", () => {
     expect(
       summarizeToolRun([

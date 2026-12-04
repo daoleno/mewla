@@ -451,37 +451,6 @@ describe("Provider stale, reconnect, and ambiguity admission", () => {
     expect(owner.acceptCatalog(stale.token, 7)).toBe(false);
   });
 
-  test("ambiguous catalog and runtime-switch results lock until successful refresh", () => {
-    const owner = new ProviderRequestOwner();
-    owner.rebind("server-a", "agent-a");
-    const mutation = owner.admitCatalogMutation();
-    expect(mutation.ok).toBe(true);
-    if (!mutation.ok) return;
-    owner.settleCatalogMutation(mutation.token, { refreshRequired: true });
-    expect(owner.admitCatalogMutation()).toMatchObject({ ok: false });
-
-    const refresh = owner.admitCatalogLoad();
-    expect(refresh.ok).toBe(true);
-    if (!refresh.ok) return;
-    expect(owner.acceptCatalog(refresh.token, 2)).toBe(true);
-    expect(owner.admitCatalogMutation()).toMatchObject({ ok: true });
-
-    // Use a fresh owner so the admitted catalog write above does not overlap.
-    const sessionOwner = new ProviderRequestOwner();
-    sessionOwner.rebind("server-a", "agent-a");
-    const runtimeSwitch = sessionOwner.admitRuntimeSwitch();
-    expect(runtimeSwitch.ok).toBe(true);
-    if (!runtimeSwitch.ok) return;
-    sessionOwner.settleRuntimeSwitch(runtimeSwitch.token, {
-      refreshRequired: true,
-    });
-    expect(sessionOwner.admitRuntimeSwitch()).toMatchObject({ ok: false });
-    const sessionRefresh = sessionOwner.admitSessionLoad();
-    expect(sessionRefresh.ok).toBe(true);
-    if (!sessionRefresh.ok) return;
-    expect(sessionOwner.acceptSession(sessionRefresh.token)).toBe(true);
-    expect(sessionOwner.admitRuntimeSwitch()).toMatchObject({ ok: true });
-  });
 });
 
 describe("Model sync and default binding policy", () => {

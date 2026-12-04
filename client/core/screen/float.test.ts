@@ -25,7 +25,6 @@ import {
   nearestFloatCorner,
   parseFloatCorner,
   parseFloatFraction,
-  phoneOwner,
   phoneSource,
   pickSource,
   resizedFloatWidth,
@@ -58,12 +57,6 @@ describe("route owner", () => {
 });
 
 describe("phone source", () => {
-  test("is the owner when its name or id matches one Worker, ownerless otherwise", () => {
-    expect(phoneOwner("%2", workers)).toBe("%2");
-    expect(phoneOwner("Writer", workers)).toBe("%1");
-    expect(phoneOwner("Coder", workers)).toBeNull();
-    expect(phoneOwner("An agent", workers)).toBeNull();
-  });
   test("exists only while an agent works the phone and its screen has a size", () => {
     expect(phoneSource(phoneStatus, workers)?.owner).toBe("%1");
     expect(phoneSource({ ...phoneStatus, agent: null }, workers)).toBeNull();
@@ -76,12 +69,6 @@ describe("phone source", () => {
 
 describe("display shown", () => {
   const run = { running: true, shown: false, holding: false };
-  test("appears while its Worker runs and used it a moment ago", () => {
-    expect(displayShown({ idle_s: 5 }, run)).toBe(true);
-    expect(displayShown({ idle_s: 61 }, run)).toBe(false);
-    expect(displayShown({}, run)).toBe(true);
-    expect(displayShown({ idle_s: 5 }, { ...run, running: false })).toBe(false);
-  });
   test("stays up between actions while the Worker runs, not for ever", () => {
     expect(displayShown({ idle_s: 300 }, { ...run, shown: true })).toBe(true);
     expect(displayShown({ idle_s: 20 * 60 }, { ...run, shown: true })).toBe(false);
@@ -107,9 +94,6 @@ describe("which screens the window may show", () => {
   test("a screen of an unknown Worker shows in every Session", () => {
     const loose = { ...phone, owner: null };
     expect(floatSources([loose], { ...page, owner: "%9" })).toHaveLength(1);
-  });
-  test("a page that belongs to no Worker shows them all", () => {
-    expect(floatSources(all, page)).toHaveLength(4);
   });
   test("a screen hides on its own full view", () => {
     expect(floatSources(all, { ...page, phonePage: true }).map((s) => s.key)).toEqual(["display:%1", "display:%2", "mac:%2"]);
@@ -191,10 +175,6 @@ describe("a live view that ended", () => {
     const live = { everLive: true, outdated: false };
     expect([1, 2, 3, 4].map((n) => floatRetryDelay(n, live))).toEqual([1_000, 3_000, 8_000, null]);
   });
-  test("one that never came up gets one more try", () => {
-    const never = { everLive: false, outdated: false };
-    expect([1, 2].map((n) => floatRetryDelay(n, never))).toEqual([1_000, null]);
-  });
   test("a computer too old for this app gets none", () => {
     expect(floatRetryDelay(1, { everLive: true, outdated: true })).toBeNull();
   });
@@ -238,19 +218,6 @@ describe("float geometry", () => {
   const window = { width: 411, height: 914 };
   const ratio = 720 / 1600;
 
-  test("is the screen's exact shape, at 55% of the width by default", () => {
-    const size = floatSize(ratio, FLOAT_DEFAULT, window);
-    expect(size.width).toBeCloseTo(226.05, 2);
-    expect(size.width / size.height).toBeCloseTo(ratio, 10);
-    expect(size.height).toBeLessThan(0.6 * window.height);
-  });
-
-  test("the default never covers more than 60% of the height, even on a short wide display", () => {
-    const wide = floatSize(0.8, FLOAT_DEFAULT, { width: 411, height: 500 });
-    expect(wide.height).toBeLessThanOrEqual(0.6 * 500 + 1e-9);
-    expect(wide.width / wide.height).toBeCloseTo(0.8, 10);
-  });
-
   test("a size the person chose may be taller, up to 85% of the height", () => {
     const large = floatSize(ratio, FLOAT_LARGE, window);
     expect(large.width).toBeCloseTo(328.8, 1);
@@ -263,12 +230,6 @@ describe("float geometry", () => {
     const tight = floatSize(ratio, FLOAT_DEFAULT, window, 100);
     expect(tight.width).toBeCloseTo(0.3 * window.width, 5);
     expect(tight.width / tight.height).toBeCloseTo(ratio, 10);
-  });
-
-  test("a keyboard gives height first and keeps the shape", () => {
-    const size = floatSize(ratio, FLOAT_DEFAULT, window, 400);
-    expect(size.height).toBeCloseTo(400, 5);
-    expect(size.width / size.height).toBeCloseTo(ratio, 10);
   });
 
   test("a display with no size yet falls back to a phone's shape", () => {

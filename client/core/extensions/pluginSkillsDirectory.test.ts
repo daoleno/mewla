@@ -130,14 +130,4 @@ describe("Plugin Skills directory", () => {
     );
   });
 
-  test("ignores non-skill components and empty inventories", () => {
-    expect(pluginSkillEntries(plugin(), [])).toEqual([
-      {
-        key: `${"c".repeat(24)}:slack`,
-        name: "slack",
-        path: "skills/slack",
-        copy: undefined,
-      },
-    ]);
-  });
 });

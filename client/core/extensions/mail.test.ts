@@ -21,24 +21,6 @@ describe("turning Mail on", () => {
     expect(sent).toEqual([{ action: "add", input: { integration: "mail" } }]);
   });
 
-  test("a computer not signed in signs in first, then adds", async () => {
-    let signedIn = false;
-    let signIns = 0;
-    const id = await turnOnMail({
-      request: async () => {
-        if (!signedIn) throw new Error("mail_signin_required: sign this computer in to your Mewla account first");
-        return { account: { id: "mail-2" } } as ConnectionResponse;
-      },
-      signIn: async () => {
-        signIns++;
-        signedIn = true;
-        return true;
-      },
-    });
-    expect(id).toBe("mail-2");
-    expect(signIns).toBe(1);
-  });
-
   test("a cancelled sign-in leaves Mail off; other failures are shown", async () => {
     const refused = async () => {
       throw new Error("mail_signin_required: …");

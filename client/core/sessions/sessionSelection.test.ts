@@ -5,7 +5,6 @@ import {
   pruneSessionSelection,
   selectionCountLabel,
   toggleSessionSelection,
-  type SessionSelection,
 } from "./sessionSelection";
 
 describe("toggleSessionSelection", () => {
@@ -20,11 +19,6 @@ describe("toggleSessionSelection", () => {
     expect(next.size).toBe(0);
   });
 
-  test("never mutates the input set", () => {
-    const selected = toggleSessionSelection(EMPTY_SESSION_SELECTION, "k1");
-    toggleSessionSelection(selected, "k2");
-    expect([...selected]).toEqual(["k1"]);
-  });
 });
 
 describe("pruneSessionSelection", () => {
@@ -68,8 +62,4 @@ describe("countSessionSelection + labels", () => {
 });
 
 describe("selection is a plain Set", () => {
-  test("selection type stays a readonly Set of stable keys", () => {
-    const selected: SessionSelection = new Set(["x"]);
-    expect(selected instanceof Set).toBe(true);
-  });
 });

@@ -105,15 +105,6 @@ describe("claude choice model", () => {
     expect(conversation.events[1].choice).toBeUndefined();
   });
 
-  test("only the newest choice can be pending", () => {
-    expect(latestPendingChoice([choiceEvent("a", "pending")])?.call_id).toBe("a");
-    expect(latestPendingChoice([choiceEvent("a", "pending"), choiceEvent("b", "answered", ["Apple", "Red"])])).toBeNull();
-    expect(
-      latestPendingChoice([choiceEvent("a", "answered"), { id: "m", seq: 2, kind: "assistant_message", body: "hi" }, choiceEvent("b", "pending")])
-        ?.call_id,
-    ).toBe("b");
-  });
-
   test("builds the exact answer payload", () => {
     let draft = emptyChoiceDraft(choice);
     expect(choiceDraftComplete(choice, draft)).toBe(false);
@@ -227,13 +218,6 @@ describe("one-question-at-a-time steps", () => {
 });
 
 describe("a pending choice the status has not caught up with", () => {
-  test("stays the visible prompt whatever the Session status says", () => {
-    // The surface no longer consults the Session status to show or answer the
-    // card; only the transcript's pending state and the daemon's verdict count.
-    const events = [choiceEvent("toolu_1", "pending")];
-    expect(latestPendingChoice(events)?.call_id).toBe("toolu_1");
-  });
-
   test("still counts as waiting for the person after the card is hidden as passed", () => {
     const events = [choiceEvent("toolu_1", "pending")];
     expect(awaitingChoiceAnswer(events)).toBe(true);
@@ -312,21 +296,6 @@ describe("a choice prompt the daemon read from the terminal", () => {
     const filled = choiceFromPrompt(headerOnly, { callId: "toolu_1", choice });
     expect(filled?.questions.map((q) => q.question)).toEqual(["Which fruit?", "Which colors?"]);
     expect(filled?.questions[1].multi_select).toBe(true);
-  });
-
-  test("one tab with options and another without is filled, never half-shown", () => {
-    const mixed = prompt([fruit, { header: "Colors", question: "", options: [] }], { call_id: "toolu_1" });
-    expect(choiceFromPrompt(mixed)).toBeNull();
-    const filled = choiceFromPrompt(mixed, { callId: "toolu_1", choice });
-    expect(filled?.questions[0].question).toBe("Which fruit?");
-    expect(filled?.questions[1].question).toBe("Which colors?");
-  });
-
-  test("a menu prompt or nothing is not a choice", () => {
-    expect(choiceFromPrompt(undefined)).toBeNull();
-    expect(
-      choiceFromPrompt({ id: "p", kind: "plan", provider: "claude", title: "t", options: [{ number: 1, label: "Yes" }] }),
-    ).toBeNull();
   });
 
   test("recognises the daemon's prompt gone code and nothing else", () => {

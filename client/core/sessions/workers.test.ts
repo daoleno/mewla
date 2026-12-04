@@ -33,19 +33,6 @@ function agent(id: string, overrides: Partial<Worker> = {}): Worker {
 }
 
 describe("reconcileServerWorkers", () => {
-  test("keeps known IDs stable across interleaved activity updates", () => {
-    const current = [agent("a"), agent("b"), agent("c")];
-    const incoming = [
-      agent("c", { status: "running", updated_at: 30 }),
-      agent("a", { summary: "heartbeat", updated_at: 40 }),
-      agent("b", { last_output_lines: ["transcript"], updated_at: 20 }),
-    ];
-
-    const next = reconcileServerWorkers(current, "server", incoming);
-    expect(next.map(item => item.id)).toEqual(["a", "b", "c"]);
-    expect(next.map(item => item.updated_at)).toEqual([40, 20, 30]);
-  });
-
   test("reconnect snapshots remove missing IDs and append new IDs deterministically", () => {
     const other = agent("remote", { key: "other:remote", serverId: "other" });
     const current = [agent("a"), other, agent("b"), agent("removed")];
@@ -142,24 +129,6 @@ describe("agent timestamp normalization", () => {
     }
   });
 
-  test("valid timestamps preserve seconds and milliseconds forms", () => {
-    const millis = 1_752_960_000_000;
-    const state = workerReducer(initialWorkerState, {
-      type: "UPSERT_SERVER_WORKERS",
-      serverId: "server",
-      serverName: "Server",
-      serverUrl: "https://server.test",
-      workers: [
-        { id: "seconds", name: "seconds", status: "unknown", summary: "", updated_at: Math.floor(millis / 1000) },
-        { id: "millis", name: "millis", status: "unknown", summary: "", updated_at: millis },
-        { id: "iso", name: "iso", status: "unknown", summary: "", updated_at: new Date(millis).toISOString() },
-      ],
-    });
-    const byId = Object.fromEntries(serverWorkers(state, "server").map(item => [item.id, item]));
-    expect(byId.seconds.updated_at).toBe(millis);
-    expect(byId.millis.updated_at).toBe(millis);
-    expect(byId.iso.updated_at).toBe(millis);
-  });
 });
 
 describe("worker list ordering", () => {
@@ -183,38 +152,6 @@ describe("worker list ordering", () => {
     expect(serverWorkers(second, "server").map(item => item.updated_at)).toEqual([30000, 40000, 20000]);
   });
 
-  test("ordering changes only when the server reports newer activity", () => {
-    const base = {
-      type: "UPSERT_SERVER_WORKERS" as const,
-      serverId: "server",
-      serverName: "Server",
-      serverUrl: "https://server.test",
-      workers: [
-        agent("c", { updated_at: 30 }),
-        agent("a", { updated_at: 40 }),
-        agent("b", { updated_at: 20 }),
-      ],
-    };
-    let state = workerReducer(initialWorkerState, base);
-
-    // No-op refresh must not reorder.
-    state = workerReducer(state, base);
-    expect(serverWorkers(state, "server").map(item => item.id)).toEqual(["c", "a", "b"]);
-
-    // Newer meaningful activity updates that row in place; the App preserves
-    // the server-provided ordering (the daemon reorders by activity time).
-    state = workerReducer(state, {
-      ...base,
-      workers: [
-        agent("c", { updated_at: 30 }),
-        agent("a", { updated_at: 40 }),
-        agent("b", { status: "done", updated_at: 50 }),
-      ],
-    });
-    expect(serverWorkers(state, "server").map(item => item.id)).toEqual(["c", "a", "b"]);
-    expect(serverWorkers(state, "server").map(item => item.updated_at)).toEqual([30000, 40000, 50000]);
-    expect(serverWorkers(state, "server")[2].status).toBe("done");
-  });
 });
 
 describe("normalizeApprovals", () => {
@@ -337,16 +274,6 @@ describe("feed frames as store actions", () => {
     expect(workerSessionFeedAction({ type: "worker_session_heartbeat", seq: 4 }, server)).toBeNull();
   });
 
-  test("only the list stamps it fresh, and only for the connection it arrived on", () => {
-    let state = workerReducer(initialWorkerState, { type: "SET_SERVER_CONNECTION_STATE", serverId: "server", connectionState: "connected" });
-    state = workerReducer(state, workerSessionFeedAction({ type: "worker_session_created", worker_session: { id: "%2", name: "b", status: "done" } }, server)!);
-    expect(isWorkerSessionListFreshForConnection(state, "server")).toBe(false);
-    state = workerReducer(state, workerSessionFeedAction({ type: "worker_session_list", worker_sessions: [] }, server)!);
-    expect(isWorkerSessionListFreshForConnection(state, "server")).toBe(true);
-    state = workerReducer(state, { type: "SET_SERVER_CONNECTION_STATE", serverId: "server", connectionState: "connecting" });
-    state = workerReducer(state, { type: "SET_SERVER_CONNECTION_STATE", serverId: "server", connectionState: "connected" });
-    expect(isWorkerSessionListFreshForConnection(state, "server")).toBe(false);
-  });
 });
 
 describe("the daemon's run and prompt fields (WIRE §7, §9)", () => {

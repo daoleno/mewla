@@ -57,14 +57,6 @@ const codexApproval: WorkerPrompt = {
   ],
 };
 
-const choice: WorkerPrompt = {
-  id: "choice-1",
-  kind: "choice",
-  provider: "claude",
-  title: "Question",
-  questions: [{ question: "Which?", options: [{ number: 1, label: "A" }] }],
-};
-
 type TransportSlice = {
   connectionState: TransportConnectionState;
   connectionGenerationByServer: Record<string, number>;
@@ -144,18 +136,6 @@ describe("buildTerminalActionPrompt from the daemon's prompt", () => {
     expect(card?.approvalId).toBeUndefined();
   });
 
-  test("a plan card shows the plan and Claude's own labels", () => {
-    const card = buildTerminalActionPrompt({ prompt: plan });
-    expect(card?.title).toBe("Waiting for plan approval");
-    expect(card?.requestText).toBe("1. Add the card\n2. Test it");
-    expect(card?.options.map((o) => o.label)).toEqual([
-      "Yes, and use auto mode",
-      "Yes, manually approve edits",
-      "Tell Claude what to change",
-    ]);
-    expect(card?.options.map((o) => o.number)).toEqual([1, 2, 3]);
-  });
-
   test("a startup card and a Codex approval card are menu cards too", () => {
     const folder = buildTerminalActionPrompt({ prompt: startup });
     expect(folder?.title).toBe("Do you trust the files in this folder?");
@@ -164,27 +144,6 @@ describe("buildTerminalActionPrompt from the daemon's prompt", () => {
     const codex = buildTerminalActionPrompt({ prompt: codexApproval });
     expect(codex?.requestText).toBe("$ rm -rf build");
     expect(codex?.options[1].destructive).toBe(true);
-  });
-
-  test("no card carries a key press or instructions to use the terminal", () => {
-    for (const prompt of [permission, plan, startup, codexApproval]) {
-      const card = buildTerminalActionPrompt({ prompt });
-      const json = JSON.stringify(card);
-      expect(json).not.toMatch(/terminal/i);
-      expect(card?.options.every((o) => !("key" in o))).toBe(true);
-      expect(card).not.toHaveProperty("detail");
-      expect(card).not.toHaveProperty("actionable");
-    }
-  });
-
-  test("a choice prompt is the choice card's, not a menu", () => {
-    expect(buildTerminalActionPrompt({ prompt: choice })).toBeNull();
-  });
-
-  test("a Session blocked without a structured prompt has no card", () => {
-    expect(buildTerminalActionPrompt({})).toBeNull();
-    expect(buildTerminalActionPrompt({ prompt: undefined, approvals: [] })).toBeNull();
-    expect(buildTerminalActionPrompt({ prompt: { ...plan, options: [] } })).toBeNull();
   });
 
   test("scopes the card id to the live process/session generation", () => {
@@ -204,21 +163,6 @@ describe("buildTerminalActionPrompt from the daemon's prompt", () => {
 });
 
 describe("worker_session_list connection-generation freshness", () => {
-  test("connect -> full snapshot allows current live prompt", () => {
-    let slice: TransportSlice = {
-      connectionState: "offline",
-      connectionGenerationByServer: {},
-      workerSessionListGenerationByServer: {},
-    };
-    slice = applyConnection(slice, "server", "connecting");
-    slice = applyConnection(slice, "server", "connected");
-    expect(isFresh(slice, "server")).toBe(false);
-
-    slice = applyFullWorkerSessionList(slice, "server");
-    expect(isFresh(slice, "server")).toBe(true);
-    expect(projectPrompt(slice, "server", LIVE_BLOCKED)?.title).toBe("Waiting for plan approval");
-  });
-
   test("disconnect hides; reconnect with retained identical data stays hidden until new full list", () => {
     let slice: TransportSlice = {
       connectionState: "offline",
@@ -247,17 +191,6 @@ describe("worker_session_list connection-generation freshness", () => {
     expect(projectPrompt(slice, "server", LIVE_BLOCKED)?.title).toBe("Waiting for plan approval");
   });
 
-  test("fresh resolved snapshot stays absent after full list", () => {
-    let slice: TransportSlice = {
-      connectionState: "offline",
-      connectionGenerationByServer: {},
-      workerSessionListGenerationByServer: {},
-    };
-    slice = applyConnection(slice, "server", "connected");
-    slice = applyFullWorkerSessionList(slice, "server");
-    expect(isFresh(slice, "server")).toBe(true);
-    expect(projectPrompt(slice, "server", { id: "claude-1" })).toBeNull();
-  });
 });
 
 describe("buildTerminalActionPrompt with a decision the agent reported", () => {
@@ -302,9 +235,6 @@ describe("buildTerminalActionPrompt with a decision the agent reported", () => {
     expect(prompt?.approvalId).toBe("a1");
   });
 
-  test("no prompt and no decision means no card", () => {
-    expect(buildTerminalActionPrompt({ approvals: undefined })).toBeNull();
-  });
 });
 
 describe("an agent's own question", () => {

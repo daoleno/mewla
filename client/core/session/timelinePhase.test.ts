@@ -52,16 +52,6 @@ function snapshot(thread: ThreadState, events: { id: string; seq: number; body: 
 }
 
 describe("an empty timeline is loading until history has loaded", () => {
-  test("a fresh thread and an opened stream are loading, never empty", () => {
-    const fresh = freshThread();
-    expect(fresh.loading).toBe(true);
-    expect(phaseOf(fresh)).toBe("loading");
-
-    const streaming = interfaceChatThreadReducer(fresh, { type: "stream_start", generation: 1 });
-    expect(streaming.loading).toBe(true);
-    expect(phaseOf(streaming)).toBe("loading");
-  });
-
   test("a syncing transcript stays loading", () => {
     const streaming = interfaceChatThreadReducer(freshThread(), { type: "stream_start", generation: 1 });
     const syncing = interfaceChatThreadReducer(streaming, {

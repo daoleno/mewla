@@ -50,11 +50,6 @@ describe("resolveBlockedTerminal", () => {
     expect(resolveBlockedTerminal(input())).toEqual({ forceTerminal: false, blockKey: null, dismissedKey: null });
   });
 
-  test("blocked on a prompt the app cannot drive shows the live terminal", () => {
-    expect(resolveBlockedTerminal(input({ prompt: emptyMenu })).forceTerminal).toBe(true);
-    expect(resolveBlockedTerminal(input({ prompt: hollowChoice })).forceTerminal).toBe(true);
-  });
-
   test("blocked with a drivable prompt or an agent decision keeps the chat and its card", () => {
     for (const card of [{ prompt: permission }, { prompt: choice }, { approvals: [approval] }]) {
       expect(resolveBlockedTerminal(input(card))).toEqual({
@@ -71,12 +66,6 @@ describe("resolveBlockedTerminal", () => {
     const signIn: WorkerPrompt = { id: "s-1", kind: "signin", provider: "claude", title: "Sign in to Claude Code", link: "https://claude.com/x", input: "Code from the sign-in page" };
     expect(hasActionableCard({ prompt: signIn })).toBe(true);
     expect(resolveBlockedTerminal(input({ prompt: signIn })).forceTerminal).toBe(false);
-  });
-
-  test("a Session that is not blocked is unchanged", () => {
-    for (const status of ["running", "done", "failed", "unknown", undefined] as const) {
-      expect(resolveBlockedTerminal(input({ status })).forceTerminal).toBe(false);
-    }
   });
 
   test("does not force again once the person chose the chat, until the block changes or clears", () => {

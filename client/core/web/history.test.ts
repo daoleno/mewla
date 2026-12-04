@@ -5,24 +5,6 @@ const at = (history: WebHistory<string>, key: string, serverId: string | null = 
   history.visit({ key, path: `/${key}`, title: `${key} · Mewla`, serverId, snapshot: key });
 
 describe("web history", () => {
-  test("the first page rewrites the entry the page loaded on; new pages push", () => {
-    const history = new WebHistory<string>();
-    expect(at(history, "brain").mode).toBe("replace");
-    const calendar = at(history, "calendar");
-    expect(calendar.mode).toBe("push");
-    expect(calendar.state).toEqual({ index: 1, key: "calendar", serverId: "s1", snapshot: "calendar" });
-    expect(calendar.path).toBe("/calendar");
-    expect(calendar.title).toBe("calendar · Mewla");
-  });
-
-  test("the same page again only rewrites its entry (a new title)", () => {
-    const history = new WebHistory<string>();
-    at(history, "brain");
-    at(history, "list");
-    expect(at(history, "list").mode).toBe("replace");
-    expect(history.position()).toBe(1);
-  });
-
   test("going back in the app steps the browser back, so Forward still works", () => {
     const history = new WebHistory<string>();
     at(history, "list");

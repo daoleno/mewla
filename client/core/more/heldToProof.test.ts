@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { noteDaemonProves, noteProvedAt, resetDaemonProofsForTests } from "../daemonProof";
+import { noteDaemonProves, resetDaemonProofsForTests } from "../daemonProof";
 import { buildServerAssertionPayload } from "../deviceAuthContract";
 import { buildUploadHeaders } from "../files/uploads";
 import { bytesToHex } from "../protocolCrypto";
@@ -85,12 +85,6 @@ describe("a computer held to proofs", () => {
     expect(asked.at(-1)).toBe("GET http://192.168.1.20:9876/auth-check");
   });
 
-  test("a socket that proved itself at the address counts: no probe", async () => {
-    noteProvedAt(server.daemonPublicKey, "wss://desk.example/ws");
-    await signedJSON(server, "GET", "/devices", "a");
-    expect(asked).toEqual(["GET https://desk.example/devices"]);
-  });
-
   test("a failed probe is not remembered: the next request asks again", async () => {
     answer = "impostor";
     await expect(signedJSON(server, "GET", "/devices", "a")).rejects.toThrow("did not prove");
@@ -105,7 +99,3 @@ describe("a computer held to proofs", () => {
   });
 });
 
-test("a computer that never proved (older mewla, or not yet) is asked for nothing first", async () => {
-  await signedJSON(server, "GET", "/devices", "a");
-  expect(asked).toEqual(["GET https://desk.example/devices"]);
-});

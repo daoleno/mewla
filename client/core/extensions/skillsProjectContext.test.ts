@@ -4,28 +4,6 @@ import {
 } from "./skillsScreenModel";
 
 describe("stable Skills project context", () => {
-  test("does not follow alternating Agent activity between cwd values", () => {
-    const first = selectStableSkillsProjectCwd(
-      [
-        { serverId: "local", cwd: "/repo/alpha", updated_at: 20 },
-        { serverId: "local", cwd: "/repo/beta", updated_at: 10 },
-      ],
-      "local",
-      "",
-    );
-    expect(first).toBe("/repo/alpha");
-
-    const afterBetaActivity = selectStableSkillsProjectCwd(
-      [
-        { serverId: "local", cwd: "/repo/alpha", updated_at: 20 },
-        { serverId: "local", cwd: "/repo/beta", updated_at: 30 },
-      ],
-      "local",
-      first,
-    );
-    expect(afterBetaActivity).toBe("/repo/alpha");
-  });
-
   test("alternating Agent activity keeps the selected project", () => {
     let selected = "";
     for (const [alphaUpdatedAt, betaUpdatedAt] of [

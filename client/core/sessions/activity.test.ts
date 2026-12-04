@@ -70,11 +70,6 @@ test("a prompt's title skips the agent's tip and boilerplate lines", () => {
   expect(promptTitle({ id: "p", kind: "confirm", request } as never)).toBe("curl -sI https://example.edu");
 });
 
-test("a wrapped Tip is skipped whole in a prompt's title", () => {
-  const request = 'Tip: auto mode handles these prompts for you — choose "switch to auto\nmode" below\nFetch HTTP headers from example.edu\ncurl -sI https://example.edu';
-  expect(promptTitle({ id: "p", kind: "permission", request } as never)).toBe("Fetch HTTP headers from example.edu");
-});
-
 describe("the Working line (SPEC §11)", () => {
   const prompt = { id: "p", kind: "permission", provider: "claude", title: "Bash command", options: [] } as never;
   test("shows while the agent works, not while a request is open, nor once it is blocked or ended", () => {

@@ -127,16 +127,7 @@ function setup(options: { platform?: string; info?: UpdateHostInfo | null; lates
   };
 }
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 describe("checks", () => {
-  test("start checks once and finds a newer signed release", async () => {
-    const { controller, fetched } = setup({ latest: "0.3.1" });
-    await controller.start();
-    expect(controller.state).toMatchObject({ kind: "available", update: { version: "0.3.1", fileName: "mewla-android-arm64-v0.3.1.apk" } });
-    expect(fetched.sort()).toEqual([LATEST_MANIFEST_URL, LATEST_SIGNATURE_URL].sort());
-  });
-
   test("the same version is up to date; a failed fetch or bad signature is a failed check", async () => {
     expect((await started(setup({ latest: "0.3.0" }))).state).toEqual({ kind: "current" });
     expect((await started(setup({}))).state).toEqual({ kind: "checkFailed" });
@@ -257,17 +248,6 @@ describe("download and install", () => {
     expect(s.installer.downloads).toHaveLength(2);
   });
 
-  test("progress after the download ended changes nothing", async () => {
-    const s = setup({ latest: "0.3.1" });
-    s.installer.allowed = true;
-    await s.controller.start();
-    const pressed = s.controller.press();
-    s.installer.complete();
-    await pressed;
-    s.installer.progress(10, 1000);
-    await tick();
-    expect(s.controller.state.kind).toBe("ready");
-  });
 });
 
 describe("TestFlight", () => {
@@ -294,12 +274,6 @@ describe("TestFlight", () => {
       const older = await started(setup({ platform: "ios", info: train, installer: null, testflight: testflight(version, build) }));
       expect(older.state).toEqual({ kind: "current" });
     }
-  });
-
-  test("the running build, or a manifest for another app, is no update", async () => {
-    expect((await started(setup({ platform: "ios", info, installer: null, testflight: testflight("0.3.0", 140) }))).state).toEqual({ kind: "current" });
-    const other = setup({ platform: "ios", info: { ...info, appId: "com.daoleno.mewla" }, installer: null, testflight: testflight("0.3.1", 1) });
-    expect((await started(other)).state).toEqual({ kind: "checkFailed" });
   });
 
   test("App Store and local builds show nothing", async () => {

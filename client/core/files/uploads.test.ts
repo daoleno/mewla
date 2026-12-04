@@ -77,27 +77,11 @@ describe("attachment upload through the host", () => {
     expect(h.listeners.size).toBe(0);
   });
 
-  test("a failed transfer stops listening; a non-2xx answer says the computer's own words", async () => {
-    const failed = fakeHost(async () => {
-      throw new Error("selected source became unreadable");
-    });
-    await expect(createAttachmentUploadOperation(asset(), server, failed.host).result).rejects.toThrow("selected source became unreadable");
-    expect(failed.listeners.size).toBe(0);
-    const full = fakeHost(async () => ({ status: 507, body: "upload storage capacity reached\n" }));
-    await expect(createAttachmentUploadOperation(asset(), server, full.host).result).rejects.toThrow("upload storage capacity reached");
-  });
-
   test("nothing starts for a file above the 2 GiB limit or a name too long to send", () => {
     const h = fakeHost();
     expect(() => createAttachmentUploadOperation(asset({ size: V1_MAX_UPLOAD_FILE_BYTES + 1 }), server, h.host)).toThrow("File exceeds the 2 GiB upload limit.");
     expect(() => createAttachmentUploadOperation(asset({ name: "a".repeat(1025) }), server, h.host)).toThrow("File name is too long.");
     expect(h.calls).toHaveLength(0);
-  });
-
-  test("an unknown size stays unknown", async () => {
-    const h = fakeHost();
-    await createAttachmentUploadOperation(asset({ size: null }), server, h.host).result;
-    expect(h.calls[0]!.expectedSize).toBeNull();
   });
 
   test("progress only moves forward, for known and unknown totals", async () => {

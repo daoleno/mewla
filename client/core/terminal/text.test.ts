@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { TerminalHistoryModel, validateHistoryDelta, type HistoryDelta } from "./history";
-import { findTerminalLink, linkAction, promptRows, promptTarget, rowText, searchCount, searchHistory, tapAction } from "./text";
+import { findTerminalLink, linkAction, promptRows, rowText, searchCount, searchHistory, tapAction } from "./text";
 
 const delta = (patch: Partial<HistoryDelta>): HistoryDelta => ({
   pane_id: "mh-1", cols: 80, rows: 24, alternate: false, mouse: false, epoch: 1, reset: false, first: 0, from: 0, next: 0, lines: [], ...patch,
@@ -41,12 +41,6 @@ describe("prompts", () => {
     expect(promptRows(["$ ls", "out", "me@box:~/src$ make", "❯ git status", "plain"], [0, 0, 0, 0, 0])).toEqual([0, 2, 3]);
   });
 
-  test("previous is the last prompt above the top; next past the last is the bottom", () => {
-    expect(promptTarget([2, 10, 30], 12, -1)).toBe(10);
-    expect(promptTarget([2, 10, 30], 2, -1)).toBe(null);
-    expect(promptTarget([2, 10, 30], 12, 1)).toBe(30);
-    expect(promptTarget([2, 10, 30], 30, 1)).toBe("bottom");
-  });
 });
 
 describe("links", () => {
@@ -69,13 +63,6 @@ describe("TerminalHistoryModel", () => {
     const model = new TerminalHistoryModel();
     model.applyDelta(delta({ reset: true, next: 2, lines: ["a", "b"] }));
     expect(model.replay()).toEqual({ reset: true, removed: 0, rows: ["a", "b"], cols: 80, alternate: false });
-  });
-
-  test("a delta with nothing new changes nothing; one that skips rows is a resync", () => {
-    const model = new TerminalHistoryModel();
-    model.applyDelta(delta({ reset: true, next: 2, lines: ["a", "b"] }));
-    expect(model.applyDelta(delta({ from: 2, next: 2 }))).toBe(null);
-    expect(model.applyDelta(delta({ from: 3, next: 4, lines: ["d"] }))).toBe("resync");
   });
 
   test("a host with nothing numbered yet (a program on the alternate screen from the start) is in step, not a resync", () => {

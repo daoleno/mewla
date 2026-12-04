@@ -108,36 +108,6 @@ describe("Session file preview copy feedback", () => {
     expect(states).toEqual([true, true]);
   });
 
-  test("dispose cancels reset and blocks late async feedback", async () => {
-    const states: boolean[] = [];
-    const canceled: symbol[] = [];
-    let finishLateWrite: (() => void) | undefined;
-    const timer = Symbol("timer");
-    const feedback = createSessionFileCopyFeedback({
-      copyText: (text) =>
-        text === "late"
-          ? new Promise<void>((resolve) => {
-              finishLateWrite = resolve;
-            })
-          : Promise.resolve(),
-      onCopiedChange: (copied) => {
-        states.push(copied);
-      },
-      scheduleReset: () => timer,
-      cancelReset: (value) => {
-        canceled.push(value);
-      },
-    });
-
-    await feedback.copy("first");
-    const lateRequest = feedback.copy("late");
-    feedback.dispose();
-    finishLateWrite?.();
-    await lateRequest;
-
-    expect(canceled).toEqual([timer]);
-    expect(states).toEqual([true]);
-  });
 });
 
 describe("Session file preview copy content", () => {

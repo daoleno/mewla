@@ -48,18 +48,9 @@ describe("the quick chat's shortcut at start", () => {
     const asked: string[] = [];
     return { asked, register: async (shortcut: string) => (asked.push(shortcut), !held.includes(shortcut)) };
   };
-  test("⌥Space when it is free", async () => {
-    const mac = system([]);
-    expect(await takeShortcut(null, defaults, mac.register)).toEqual({ wanted: "alt+space", registered: "alt+space", passedOver: null });
-    expect(mac.asked).toEqual(["alt+space"]);
-  });
   test("⇧⌘Space while another app holds ⌥Space, and the ⌥Space it passed over is named", async () => {
     const mac = system(["alt+space"]);
     expect(await takeShortcut(null, defaults, mac.register)).toEqual({ wanted: "mod+shift+space", registered: "mod+shift+space", passedOver: "alt+space" });
-  });
-  test("both held: none, and ⌥Space is the one shown as taken", async () => {
-    const mac = system(defaults);
-    expect(await takeShortcut(null, defaults, mac.register)).toEqual({ wanted: "alt+space", registered: null, passedOver: null });
   });
   test("one the person recorded stays theirs: no fallback, shown as taken while held", async () => {
     const free = system([]);

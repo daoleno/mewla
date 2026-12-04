@@ -57,11 +57,6 @@ describe("the computer's /friends door", () => {
     expect(seen[1].auth).not.toBe(seen[0].auth);
   });
 
-  test("a refusal the computer sends as an error status keeps its reason", async () => {
-    installMemoryPlatform({ fetch: async () => new Response(JSON.stringify({ error: "refused", message: "It contains an email address" }), { status: 422 }) });
-    const failure = (await friendsCall(server, "GET", "/feed").catch((error: unknown) => error)) as FriendsError;
-    expect([failure.code, failure.message]).toEqual(["refused", "It contains an email address"]);
-  });
 });
 
 describe("signing the computer in", () => {

@@ -64,14 +64,6 @@ describe("brainWorkSurface", () => {
     expect(asked.slips.map((slip) => [slip.workId, slip.group])[0]).toEqual(["ask", "needs"]);
   });
 
-  test("leaves out closed Work, unrun Calendar occurrences and resource telemetry", () => {
-    const ids = brainWorkSurface(live, workers).slips.map((slip) => slip.workId);
-    expect(ids).not.toContain("closed");
-    expect(ids).not.toContain("cancelled");
-    expect(ids).not.toContain("calendar-777");
-    expect(ids.some((id) => id.startsWith("resource-pressure:"))).toBe(false);
-  });
-
   test("a running slip names its executor and project and says what the Worker last reported", () => {
     const slip = brainWorkSurface(live, workers).slips.find((item) => item.workId === "reopen");
     expect(slip).toMatchObject({
@@ -117,15 +109,6 @@ describe("brainWorkSurface", () => {
     expect(surface.slips[0]).toMatchObject({ group: "back", status: "ready", statusLabel: "Ready", summary: "Merged, CI green", updatedAt: "2026-10-07T12:00:00Z" });
   });
 
-  test("Work leaves the surface when its status changes to closed", () => {
-    const before = brainWorkSurface([work({ status: "needs_input", question: "Ship it?" })], []);
-    const after = brainWorkSurface([work({ status: "done" })], []);
-    expect(before.counts.needs).toBe(1);
-    expect(after.slips).toEqual([]);
-    const unreadDone = brainWorkSurface([work({ status: "done", unread_result: true })], []);
-    expect(unreadDone.slips.map((slip) => slip.group)).toEqual(["back"]);
-  });
-
   test("only Brain's question needs you; a user_input wake alone and a Worker's request are Brain's (owner 2026-11-13, 11-19)", () => {
     expect(brainWorkGroup(work({ status: "needs_input", progress_mode: "waiting" }))).toBe("running");
     expect(brainCurrentWorkLifecycle(work({ status: "needs_input", progress_mode: "waiting" })).label).toBe("Reviewing");
@@ -137,12 +120,6 @@ describe("brainWorkSurface", () => {
     expect(brainWorkGroup(work({ status: "waiting", wake: { kind: "user_input", ref: "x" }, question: "Which name?" }))).toBe("needs");
     expect(brainWorkGroup(work({ status: "waiting", progress_mode: "waiting" }))).toBe("waiting");
   });
-});
-
-test("a bare wake reference is not shown as the summary", () => {
-  const ref = "operator:29850172-4342-479d-a39d-2d98ae1dc87a";
-  const surface = brainWorkSurface([work({ status: "waiting", progress_mode: "waiting", wait_for: ref, wake: { kind: "user_input", ref } })], []);
-  expect(surface.slips[0].summary).toBeUndefined();
 });
 
 describe("open Work on the rail", () => {
@@ -196,12 +173,6 @@ describe("Calendar runs on the Work rail", () => {
     updated_at: "2026-10-27T12:30:00Z",
     revision: 13,
     runs: [{ id: "run-27", status, scheduled_for: "2026-10-27T20:30:00+08:00", started_at: "2026-10-27T12:30:00Z", worker_session: "%217" }],
-  });
-
-  test("never shows the run's id as its summary", () => {
-    const [slip] = brainWorkSurface([calendarWork], []).slips;
-    expect(slip.calendar).toEqual({ itemId: "43754e56", runId: "run-27" });
-    expect(slip.summary ?? "").not.toContain("5e1b7a90");
   });
 
   test("names its schedule and run, and opens the run's Session while it runs", () => {

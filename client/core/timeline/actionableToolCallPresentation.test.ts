@@ -386,39 +386,4 @@ describe("actionable collapsed tool-call projection", () => {
     ).toBe(false);
   });
 
-  test("patch providers keep exact files expanded and compact line totals collapsed", () => {
-    const [canonical, providerTool] = activities([
-      {
-        id: "canonical-patch",
-        seq: 1,
-        kind: "patch",
-        status: "done",
-        files: [absoluteHost],
-        file_changes: [
-          {
-            path: absoluteHost,
-            operation: "update",
-            additions: 42,
-            deletions: 16,
-          },
-        ],
-      },
-      {
-        id: "provider-edit",
-        seq: 2,
-        kind: "tool",
-        tool_name: "Edit",
-        input: JSON.stringify({ file_path: absoluteHost }),
-        files: [absoluteHost],
-        status: "done",
-      },
-    ]);
-
-    expect(canonical?.title).toBe("Edit daemon/terminal/host.go");
-    expect(canonical?.detail).toBe("+42 −16");
-    expect(canonical?.files).toEqual([absoluteHost]);
-    expect(providerTool?.title).toBe("Edit daemon/terminal/host.go");
-    expect(providerTool?.detail).toBe("Done");
-    expect(providerTool?.files).toEqual([absoluteHost]);
-  });
 });

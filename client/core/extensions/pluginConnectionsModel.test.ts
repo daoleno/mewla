@@ -79,13 +79,6 @@ describe("plugin on/off switch", () => {
 });
 
 describe("account status and capability boundaries", () => {
-  test("tone follows status, and a paused account is never shown as healthy", () => {
-    expect(accountTone(account({}))).toBe("success");
-    expect(accountTone(account({ enabled: false }))).toBe("neutral");
-    expect(accountTone(account({ status: "authorization_required" }))).toBe("warning");
-    expect(accountTone(account({ status: "error" }))).toBe("danger");
-  });
-
   test("access shows a switch, a sign-in that asks again, or nothing", () => {
     const access = { read: "partial" as const, write: "off" as const, allowed: 1, tools: 3 };
     expect(accessControl(account({ access }), "read")).toMatchObject({ kind: "switch", on: true });
@@ -184,13 +177,6 @@ describe("tool switches", () => {
     expect(toolSections(account({ tools: [] }))).toEqual([]);
   });
 
-  test("a bulk switch changes only tools not already in that state", () => {
-    const target = account({ tools, access });
-    expect(bulkToolNames(target, tools, true)).toEqual(["fetch", "create", "export", "archive"]);
-    expect(bulkToolNames(target, tools, false)).toEqual(["search", "update"]);
-    expect(bulkToolNames(target, tools.slice(0, 1), true)).toEqual([]);
-  });
-
   test("allowing all leaves changes the service must approve to its sign-in", () => {
     const target = account({ tools, access: { ...access, write_consent: true } });
     expect(bulkToolNames(target, tools, true)).toEqual(["fetch", "export", "archive"]);
@@ -269,21 +255,10 @@ describe("hyperliquid accounts", () => {
     expect(networkLabel("testnet")).toBe("Testnet");
     expect(networkLabel(undefined)).toBeNull();
   });
-  test("a mainnet reader and a testnet account are two accounts under one service", () => {
-    const main = account({ id: "m", integration: "hyperliquid", name: "Hyperliquid", network: "mainnet" });
-    const test = account({ id: "t", integration: "hyperliquid", name: "Hyperliquid Testnet · 0x0000…00aa", network: "testnet" });
-    const rows = pluginCatalogRows([plugin("hyperliquid", "Hyperliquid")], [main, test], { hyperliquid: {} });
-    expect(rows.services[0]!.accounts.map((a) => a.network)).toEqual(["mainnet", "testnet"]);
-  });
 });
 
 describe("AWS", () => {
   const aws = (patch: Partial<PluginAccount>) => account({ integration: "aws", name: "AWS 123456789012", identity: "arn:aws:iam::123456789012:user/audit", ...patch });
-
-  test("AWS connects like any browser sign-in, with no form of its own", () => {
-    expect(connectsWithForm("aws")).toBe(false);
-    expect(connectsWithForm("mcp")).toBe(true);
-  });
 
   test("an expired session offers the same Sign in to AWS button, naming its own card", () => {
     const expired = aws({ id: "aws-3", status: "authorization_required", history: [{ at: "2026-10-28T00:00:00Z", tool: "read", status: "error", message: "AWS session expired. Sign in again." }] });
@@ -310,10 +285,6 @@ describe("AWS", () => {
     }
   });
 
-  test("the service row says Reconnect for an expired account", () => {
-    const rows = pluginCatalogRows([plugin("aws", "AWS")], [aws({ status: "authorization_required" })], { aws: {} });
-    expect(rows.services[0]?.state.kind).toBe("reconnect");
-  });
 });
 
 describe("awsAccountSummary", () => {

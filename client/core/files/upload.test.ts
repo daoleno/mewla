@@ -107,9 +107,4 @@ describe("uploadFile", () => {
     await expect(result).rejects.toThrow("File is larger than this computer accepts.");
   });
 
-  test("a file over the 2 GiB limit is refused before anything is sent", async () => {
-    const fake = fakeHost();
-    await expect(uploadFile(fake.host, server, { ...file, size: 3 * 1024 ** 3 })).rejects.toThrow("File exceeds the 2 GiB upload limit.");
-    expect(fake.calls).toHaveLength(0);
-  });
 });

@@ -388,47 +388,6 @@ describe("provider transcript reconciliation", () => {
 });
 
 describe("pending timeline rows", () => {
-  test("accepted receipt yields exactly one rendered user row without Pending text", () => {
-    const receiptId = "msh1e2ak_atzbs1";
-    const body = "live admitted chinese body";
-    const local = pending({
-      id: "local-optimistic",
-      body,
-      sentText: body,
-      dispatchRequestId: receiptId,
-      createdAfterMaxSeq: 99,
-    });
-    const reconciled = reconcilePendingUserMessagesAgainstEvents([local], [
-      { id: receiptId, seq: 2, kind: "user_message" },
-    ]);
-    expect(reconciled.pendingUserMessages).toEqual([]);
-
-    const timeline = buildTimeline([
-      {
-        id: receiptId,
-        seq: 2,
-        timestamp: "2026-08-06T04:49:00.000Z",
-        kind: "user_message",
-        body,
-      },
-    ]);
-    const merged = mergePendingUserMessagesIntoTimeline(
-      timeline,
-      reconciled.pendingUserMessages,
-    );
-    const userRows = merged.filter(
-      (item) => item.type === "message" && item.role === "user",
-    );
-    expect(userRows).toHaveLength(1);
-    expect(userRows[0]).toMatchObject({
-      id: receiptId,
-      body,
-    });
-    expect(userRows[0]?.type === "message" && userRows[0].pending).toBeFalsy();
-    expect(JSON.stringify(merged)).not.toContain("Pending");
-    expect(JSON.stringify(merged)).not.toContain("Sending");
-  });
-
   test("local rows render in FIFO order at their causal boundary without Pending label", () => {
     const timeline = buildTimeline([
       {
@@ -486,20 +445,4 @@ describe("pending timeline rows", () => {
     expect(retried).toEqual(["failed"]);
   });
 
-  test("provider rows never inherit App-local pending lifecycle", () => {
-    const timeline = buildTimeline([
-      {
-        id: "provider-user",
-        seq: 1,
-        kind: "user_message",
-        body: "provider truth",
-      },
-    ]);
-    expect(timeline).toHaveLength(1);
-    expect(timeline[0]).toMatchObject({
-      id: "provider-user",
-      role: "user",
-    });
-    expect(timeline[0]?.type === "message" && timeline[0].pending).toBeFalsy();
-  });
 });

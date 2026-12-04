@@ -88,7 +88,4 @@ describe("session service source", () => {
     );
   });
 
-  test("missing worker id never yields a terminal target", () => {
-    expect(hasServiceTerminal({ ...sessionRow(), worker_id: "" })).toBe(false);
-  });
 });

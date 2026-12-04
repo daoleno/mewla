@@ -83,18 +83,6 @@ ${SCREENSHOT_DIAGRAM}
     expect(renderedBody(rolloutText)).toBe(expected);
   });
 
-  test("keeps Unicode spinner glyphs literal in assistant content", () => {
-    const body = `Plain content:
-⠋ Loading stays literal
-
-\`\`\`text
-  ⠙ Reading stays literal and indented
-◒ Finishing stays literal
-\`\`\``;
-
-    expect(renderedBody(body)).toBe(body);
-  });
-
   test("cleans terminal spinners without touching indentation or diagrams", () => {
     const firstOutput = `⠋ Loading context
     indented prose

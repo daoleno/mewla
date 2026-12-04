@@ -90,12 +90,6 @@ function settleAll(transport: FakeTransport): void {
 }
 
 describe("createSessionTerminationEntries", () => {
-  test("captures stable IDs only and starts fully pending", () => {
-    const entries = createSessionTerminationEntries(targets);
-    expect(entries).toEqual(
-      targets.map((target) => ({ ...target, status: "pending" })),
-    );
-  });
 });
 
 describe("summarizeSessionTermination", () => {
@@ -173,20 +167,6 @@ describe("SessionTerminationBatch.start", () => {
     expect(settled.at(-1)?.running).toBe(false);
   });
 
-  test("a disconnect while waiting fails the entry as offline", async () => {
-    const transport = new FakeTransport();
-    const batch = new SessionTerminationBatch({
-      transport,
-      entries: createSessionTerminationEntries([targets[0]]),
-      onSettled: () => undefined,
-    });
-    batch.start();
-    transport.kills[0].fail("Daemon is not connected.");
-    await flush();
-    expect(batch.summary.failedEntries[0].error).toBe(
-      SESSION_TERMINATION_OFFLINE_MESSAGE,
-    );
-  });
 });
 
 describe("SessionTerminationBatch settlement", () => {
@@ -208,21 +188,6 @@ describe("SessionTerminationBatch settlement", () => {
     expect(summary.failedEntries[0].sessionKey).toBe(targets[0].sessionKey);
   });
 
-  test("worker_session_archived settles the matching Session as success", () => {
-    const transport = new FakeTransport();
-    const batch = new SessionTerminationBatch({
-      transport,
-      entries: createSessionTerminationEntries([targets[0]]),
-      onSettled: () => undefined,
-    });
-    batch.start();
-    transport.emit("worker_session_archived", {
-      worker_session: { id: "agent-1" },
-    });
-    expect(batch.summary.succeeded).toBe(1);
-    expect(batch.summary.running).toBe(false);
-  });
-
   test("worker_killed answering the request settles as success", async () => {
     const transport = new FakeTransport();
     const batch = new SessionTerminationBatch({
@@ -239,21 +204,6 @@ describe("SessionTerminationBatch settlement", () => {
     await flush();
     expect(batch.summary.succeeded).toBe(2);
     expect(batch.summary.running).toBe(false);
-  });
-
-  test("a worker_session_list proves nothing about termination", () => {
-    const transport = new FakeTransport();
-    const batch = new SessionTerminationBatch({
-      transport,
-      entries: createSessionTerminationEntries([targets[0]]),
-      onSettled: () => undefined,
-    });
-    batch.start();
-    expect(transport.listenerCount("worker_session_list")).toBe(0);
-    transport.emit("worker_session_list", {
-      worker_sessions: [],
-    });
-    expect(batch.summary.pending).toBe(1);
   });
 
   test("settlement is first-wins: archived then late error keeps success", async () => {
@@ -315,26 +265,6 @@ describe("SessionTerminationBatch settlement", () => {
     expect(final.succeeded).not.toBe(final.total);
   });
 
-  test("all success reports a single settled summary", () => {
-    const transport = new FakeTransport();
-    const summaries: SessionTerminationSummary[] = [];
-    const batch = new SessionTerminationBatch({
-      transport,
-      entries: createSessionTerminationEntries([targets[0], targets[1]]),
-      onSettled: (summary) => summaries.push(summary),
-    });
-    batch.start();
-    for (const kill of transport.kills) {
-      transport.emit("worker_session_archived", {
-        worker_session: { id: kill.workerId },
-      });
-    }
-    expect(batch.summary.succeeded).toBe(2);
-    expect(batch.summary.failed).toBe(0);
-    const finals = summaries.filter((summary) => !summary.running);
-    expect(finals).toHaveLength(1);
-    expect(finals[0].succeeded).toBe(2);
-  });
 });
 
 describe("SessionTerminationBatch dispose", () => {

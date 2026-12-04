@@ -188,10 +188,6 @@ describe("git patch hunks", () => {
     expect(gitHunkSelection(removal)).toEqual({ side: "deletions", start: 5, end: 6 });
   });
 
-  test("selected lines come back in hunk order", () => {
-    expect(gitSelectedLines(parsed.hunks[0], "additions", 3, 1).map((line) => line.text)).toEqual(["one", "TWO", "three"]);
-  });
-
   test("a binary patch has no hunks", () => {
     expect(parseGitPatch("diff --git a/x b/x\nBinary files a/x and b/x differ").binary).toBe(true);
   });

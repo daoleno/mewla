@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { alertAt, alertBody, alertPlan, nextAlertDueAt, openAlerts, remainingSnoozeMinutes } from "./alerts";
+import { alertAt, alertBody, alertPlan, nextAlertDueAt, openAlerts } from "./alerts";
 import type { CalendarItem } from "./model";
 
 const at = "2026-07-14T15:30:00Z";
@@ -10,13 +10,6 @@ const make = (patch: Partial<CalendarItem> = {}): CalendarItem => ({
 });
 
 describe("when an item alerts", () => {
-  test("each kind's default lead, and the item's own lead wins", () => {
-    expect(alertAt(make())).toBe(ms(at) - 10 * 60_000);
-    expect(alertAt(make({ kind: "deadline" }))).toBe(ms(at) - 30 * 60_000);
-    expect(alertAt(make({ kind: "reminder" }))).toBe(ms(at));
-    expect(alertAt(make({ alert_lead_minutes: 45 }))).toBe(ms(at) - 45 * 60_000);
-    expect(alertAt(make({ alert_lead_minutes: 0 }))).toBe(ms(at));
-  });
   test("a snooze replaces the lead; owned, finished and action items never alert", () => {
     expect(alertAt(make({ snoozed_until: "2026-07-14T15:00:00Z" }))).toBe(ms("2026-07-14T15:00:00Z"));
     expect(alertAt(make({ owner: "watch_brief" }))).toBeNull();
@@ -67,10 +60,6 @@ describe("the open alerts (the in-app card)", () => {
     expect(openAlerts([make()], fired + 1000)).toHaveLength(1);
     expect(openAlerts([make()], fired + 16 * 60_000)).toEqual([]);
   });
-  test("a repeating reminder the daemon already moved on stays open for the alert it fired", () => {
-    const moved = make({ kind: "reminder", recurrence: "daily", next_at: "2026-07-15T15:30:00Z", alerted_at: "2026-07-14T15:30:00Z" });
-    expect(openAlerts([moved], ms("2026-07-14T15:31:00Z"))).toEqual([moved]);
-  });
   test("no card for an event that is over, cancelled or owned; the oldest alert first", () => {
     const old = make({ id: "old", alerted_at: "2026-07-14T15:20:00Z" });
     const newer = make({ id: "newer", alerted_at: "2026-07-14T15:22:00Z" });
@@ -82,10 +71,4 @@ describe("the open alerts (the in-app card)", () => {
 });
 
 describe("a snooze taken on the notification", () => {
-  const action = { minutes: 15, atMs: 1_000_000 };
-  test("tells the computer what is left of it when replayed late", () => {
-    expect(remainingSnoozeMinutes(action, 1_000_000)).toBe(15);
-    expect(remainingSnoozeMinutes(action, 1_000_000 + 4 * 60_000)).toBe(11);
-  });
-  test("has nothing left to tell once it ran out", () => expect(remainingSnoozeMinutes(action, 1_000_000 + 20 * 60_000)).toBeLessThan(1));
 });

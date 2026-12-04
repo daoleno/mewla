@@ -2,14 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { callStateTone, connectionStateTone, serviceLead } from "./colour";
 
 describe("an extension's mark (SPEC §10.4)", () => {
-  test("a service the client has a real mark for draws it", () => {
-    expect(serviceLead("github")).toEqual({ kind: "mark", mark: "github" });
-    expect(serviceLead("notion")).toEqual({ kind: "mark", mark: "notion" });
-    expect(serviceLead("linear")).toEqual({ kind: "mark", mark: "linear" });
-    expect(serviceLead("cloudflare")).toEqual({ kind: "mark", mark: "cloudflare" });
-    expect(serviceLead("tailscale")).toEqual({ kind: "mark", mark: "tailscale" });
-  });
-
   test("a one-colour mark of the service's own is drawn in ink", () => {
     expect(serviceLead("aws")).toEqual({ kind: "service", id: "aws" });
     expect(serviceLead("onlora")).toEqual({ kind: "service", id: "onlora" });

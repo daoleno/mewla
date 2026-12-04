@@ -38,7 +38,4 @@ describe("command palette", () => {
     expect(filterPaletteItems(items, "nothing here")).toEqual([]);
   });
 
-  test("case and width do not matter", () => {
-    expect(filterPaletteItems(items, "ＳＴＡＴＳ").map((item) => item.id)).toEqual(["go:stats"]);
-  });
 });

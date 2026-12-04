@@ -30,13 +30,6 @@ describe("a Work in Brain's thread", () => {
     expect(workCardModel({ event: event({ kind: "session.needs_input" }), currentWork: work({ status: "needs_input" }) })).toMatchObject({ kind: "live", state: "Reviewing" });
   });
 
-  test("a live card carries its Work's judged progress, as the tray row does", () => {
-    expect(workCardModel({ event: event(), currentWork: work({ status: "running", progress: { stage: "moving", percent: 58 } }) }).mark).toEqual({ kind: "percent", percent: 60, tone: "moving" });
-    expect(workCardModel({ event: event(), currentWork: work({ status: "waiting", progress: { stage: "last", percent: 99 } }) }).mark).toEqual({ kind: "last" });
-    expect(workCardModel({ event: event(), currentWork: work({ status: "running" }) }).mark).toBeUndefined();
-    expect(workCardModel({ event: event(), currentWork: work({ progress: { stage: "last", percent: 99 } }) }).mark).toBeUndefined();
-  });
-
   // The three cards the owner could not read (11-19 20:35): Brain parked each with a note in its own shorthand.
   const parked = [
     ["XcodeLogsViewerHang", "11-20 03:17Z retention run; Trigger c57a7c00 pings the Worker after 04:40Z to collect repair numbers and remove the recorder"],

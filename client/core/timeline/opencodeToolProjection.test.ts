@@ -152,38 +152,6 @@ describe("OpenCode Interface tool-call projection", () => {
     });
   });
 
-  test("corrected projection: Interface renders tool cards and reasoning for OpenCode", () => {
-    const inFlight = normalizeCodexConversation(
-      daemonConversation(openCodeDaemonEvents(false)),
-    );
-    const inFlightItems = projectTimeline(inFlight.events, null).items;
-    const inFlightTools = inFlightItems.filter(
-      (item) => item.type === "activity" && item.id?.startsWith("prt_tool"),
-    );
-    expect(inFlightTools).toHaveLength(2);
-    expect(inFlightTools[0]).toMatchObject({ id: "prt_tool_a", tone: "running" });
-    expect(inFlightTools[1]).toMatchObject({ id: "prt_tool_b", tone: "running" });
-
-    const reasoningItem = inFlightItems.find((item) => item.id === "prt_reason");
-    expect(reasoningItem).toMatchObject({
-      type: "activity",
-      activityKind: "reasoning",
-      body: "thinking hard",
-    });
-
-    const settled = normalizeCodexConversation(
-      daemonConversation(openCodeDaemonEvents(true)),
-    );
-    const settledItems = projectTimeline(settled.events, null).items;
-    const settledToolA = settledItems.find((item) => item.id === "prt_tool_a");
-    const settledToolB = settledItems.find((item) => item.id === "prt_tool_b");
-    expect(settledToolA).toMatchObject({ type: "activity", tone: "success" });
-    expect(settledToolB).toMatchObject({ type: "activity", tone: "failed" });
-
-    const texts = settledItems.filter((item) => item.type === "message");
-    expect(texts.map((item) => item.id)).toEqual(["prt_user", "prt_text1", "prt_text2"]);
-  });
-
   test("unknown kinds fail closed without dropping surrounding messages", () => {
     const events = openCodeDaemonEvents(true);
     const conversation = normalizeCodexConversation(

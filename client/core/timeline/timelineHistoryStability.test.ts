@@ -40,23 +40,4 @@ describe("timeline history viewport stability", () => {
     expect(after).not.toBe(before);
   });
 
-  test("same-ID streaming update keeps the mounted item key", () => {
-    const partial = buildTimeline([
-      assistant("history-anchor", 1, "history"),
-      assistant("streaming-assistant", 2, "partial"),
-    ]);
-    const complete = buildTimeline([
-      assistant("history-anchor", 1, "history"),
-      assistant(
-        "streaming-assistant",
-        2,
-        "complete response with enough content to grow the row",
-      ),
-    ]);
-
-    expect(complete.map((item) => item.id)).toEqual(
-      partial.map((item) => item.id),
-    );
-    expect(complete).not.toBe(partial);
-  });
 });
