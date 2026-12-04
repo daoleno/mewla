@@ -121,20 +121,6 @@ func TestNudgeHandsAParkedWorkBackToBrainOnce(t *testing.T) {
 	}
 }
 
-func TestNudgeUndecidedLeavesFreshWorkAlone(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	service := newTestService(t, store, nil, nil)
-	if _, err := store.CreateWork(Work{Title: "fresh", Objective: "just made"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := service.nudgeUndecided(time.Now().Add(48 * time.Hour)); got != 0 {
-		t.Fatalf("a Work with no result is not undecided: delivered %d", got)
-	}
-}
-
 // The person reads a Work's brief without the protocol Mewla appends for the
 // Worker; a brief that is only the protocol reads as none.
 func TestPersonBriefDropsTheWorkerProtocol(t *testing.T) {

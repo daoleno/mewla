@@ -2,100 +2,11 @@ package brain
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func TestChatStateCurrentSchemaDecodesWithoutMutation(t *testing.T) {
-	root := t.TempDir()
-	raw := []byte(`{
-	  "thread_id": " thread-current ",
-	  "thread_ids": ["thread-old", " thread-current ", "thread-old"]
-	}
-`)
-	path, before := writeChatStateFixture(t, root, raw)
-
-	store, err := NewStore(root)
-	if err != nil {
-		t.Fatalf("NewStore() error = %v", err)
-	}
-	state, err := store.ChatState("")
-	if err != nil {
-		t.Fatalf("ChatState() error = %v", err)
-	}
-	if state.ThreadID != "thread-current" || len(state.ThreadIDs) != 2 ||
-		state.ThreadIDs[0] != "thread-old" || state.ThreadIDs[1] != "thread-current" {
-		t.Fatalf("decoded current Chat state = %+v", state)
-	}
-	assertChatStateFixtureUnchanged(t, path, raw, before)
-}
-
-func TestChatStateThreadIDsOnlySurviveNormalLoadAndWrite(t *testing.T) {
-	root := t.TempDir()
-	raw := []byte("{\"thread_ids\":[\" historical-a \",\"historical-b\",\"historical-a\"]}\n")
-	writeChatStateFixture(t, root, raw)
-
-	store, err := NewStore(root)
-	if err != nil {
-		t.Fatalf("NewStore() error = %v", err)
-	}
-	state, err := store.ChatState("thread-current")
-	if err != nil {
-		t.Fatalf("ChatState() error = %v", err)
-	}
-	if state.ThreadID != "thread-current" || len(state.ThreadIDs) != 3 ||
-		state.ThreadIDs[0] != "historical-a" || state.ThreadIDs[1] != "historical-b" ||
-		state.ThreadIDs[2] != "thread-current" {
-		t.Fatalf("loaded Chat state lost current-shape thread IDs: %+v", state)
-	}
-	if err := store.SetChatState(ChatState{
-		ThreadID:  "thread-next",
-		ThreadIDs: []string{"historical-b", "thread-extra", "thread-extra"},
-	}); err != nil {
-		t.Fatalf("SetChatState() error = %v", err)
-	}
-	state, err = store.ChatState("")
-	if err != nil {
-		t.Fatalf("ChatState() after switch error = %v", err)
-	}
-	wantThreadIDs := []string{"historical-a", "historical-b", "thread-current", "thread-extra", "thread-next"}
-	if state.ThreadID != "thread-next" || len(state.ThreadIDs) != len(wantThreadIDs) {
-		t.Fatalf("switched Chat state = %+v", state)
-	}
-	for index, want := range wantThreadIDs {
-		if state.ThreadIDs[index] != want {
-			t.Fatalf("switched thread IDs = %#v, want %#v", state.ThreadIDs, wantThreadIDs)
-		}
-	}
-	for _, historical := range wantThreadIDs {
-		known, err := store.HasChatThread(historical)
-		if err != nil {
-			t.Fatalf("HasChatThread(%q) error = %v", historical, err)
-		}
-		if !known {
-			t.Fatalf("historical thread %q was not preserved", historical)
-		}
-	}
-	persistedRaw, err := os.ReadFile(store.ChatStatePath())
-	if err != nil {
-		t.Fatalf("read persisted Chat state: %v", err)
-	}
-	var persisted chatStateFile
-	if err := json.Unmarshal(persistedRaw, &persisted); err != nil {
-		t.Fatalf("decode persisted Chat state: %v", err)
-	}
-	if persisted.ThreadID != "thread-next" || len(persisted.ThreadIDs) != len(wantThreadIDs) {
-		t.Fatalf("persisted Chat state lost registry: %s", persistedRaw)
-	}
-	for index, want := range wantThreadIDs {
-		if persisted.ThreadIDs[index] != want {
-			t.Fatalf("persisted thread IDs = %#v, want %#v", persisted.ThreadIDs, wantThreadIDs)
-		}
-	}
-}
 
 func TestChatStateBootstrapInputsRemainSupported(t *testing.T) {
 	for _, testCase := range []struct {

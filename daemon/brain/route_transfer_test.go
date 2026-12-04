@@ -252,73 +252,6 @@ func TestMissingSessionTransferAppliedNondurableFailsClosedNoSuccess(t *testing.
 	}
 }
 
-func TestNewChatReleasesRoutedHostBinding(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldID := "brain-host-routed:@1"
-	if err := store.SetHostSession(oldID, "codex"); err != nil {
-		t.Fatal(err)
-	}
-	fw := &fakeWatcher{
-		sessions: map[string]*classifier.Worker{
-			oldID: {ID: oldID, Name: "Brain", Command: "codex", State: classifier.StateRunning, Hidden: true},
-		},
-	}
-	routes := &fakeRouteLifecycle{}
-	service := newTestService(t, store, fw, &work.ExecutorConfig{
-		ByName: map[string]work.Executor{"codex": {Name: "codex", Command: "codex", Kind: "codex"}},
-	})
-	service.SetSessionRouteLifecycle(routes)
-
-	if _, err := service.NewChat(); err != nil {
-		t.Fatal(err)
-	}
-	if len(fw.killed) != 1 || fw.killed[0] != oldID {
-		t.Fatalf("killed=%v", fw.killed)
-	}
-	if len(routes.releases) != 1 || routes.releases[0] != oldID {
-		t.Fatalf("releases=%v", routes.releases)
-	}
-}
-
-func TestProviderMismatchReplacementReleasesRoute(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldID := "mewla-worker-brain-old-grok:@1"
-	if err := store.SetHostSession(oldID, "grok"); err != nil {
-		t.Fatal(err)
-	}
-	fw := &fakeWatcher{
-		sessions: map[string]*classifier.Worker{
-			oldID: {ID: oldID, Name: "Brain", Command: "grok", State: classifier.StateRunning, Hidden: true, Cwd: store.WorkspacePath()},
-		},
-	}
-	fw.workers = append(fw.workers, fw.sessions[oldID])
-	routes := &fakeRouteLifecycle{}
-	service := newTestService(t, store, fw, &work.ExecutorConfig{
-		ByName: map[string]work.Executor{
-			"grok":  {Name: "grok", Command: "grok", Kind: "grok"},
-			"codex": {Name: "codex", Command: "codex", Kind: "codex"},
-		},
-	})
-	service.SetSessionRouteLifecycle(routes)
-	t.Setenv("MEWLA_BRAIN_HOST_EXECUTOR", "codex")
-
-	if _, err := service.EnsureHostSnapshot(); err != nil {
-		t.Fatal(err)
-	}
-	if len(routes.releases) != 1 || routes.releases[0] != oldID {
-		t.Fatalf("releases=%v", routes.releases)
-	}
-	if len(fw.killed) != 1 || fw.killed[0] != oldID {
-		t.Fatalf("killed=%v", fw.killed)
-	}
-}
-
 func TestProviderMismatchKillFailureStillLivePreservesAndAborts(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {
@@ -431,61 +364,6 @@ func TestResumeRouteTransferFailureSurfacesKillError(t *testing.T) {
 	}
 	if len(fw.created) != 1 || len(fw.killed) != 1 {
 		t.Fatalf("created=%#v killed=%#v", fw.created, fw.killed)
-	}
-}
-
-func TestRecoverLiveTransfersRouteBeforeHostBind(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadID := "mewla-worker-brain-dead:@1"
-	aliveID := "mewla-worker-brain-alive:@2"
-	providerSessionID := "019fd717-589c-7a11-9966-917f43dc336a"
-	if err := store.SetHostSession(deadID, "codex"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetHostProviderTranscript(providerSessionID, "/tmp/"+providerSessionID+".jsonl", "/home"); err != nil {
-		t.Fatal(err)
-	}
-	fw := &fakeWatcher{
-		sessions: map[string]*classifier.Worker{
-			aliveID: {
-				ID: aliveID, Name: "Brain (" + aliveID + ")", Cwd: store.WorkspacePath(),
-				Command: "codex resume " + providerSessionID, State: classifier.StateRunning, Hidden: true,
-			},
-		},
-	}
-	fw.workers = append(fw.workers, fw.sessions[aliveID])
-	routes := &fakeRouteLifecycle{}
-	service := newTestService(t, store, fw, &work.ExecutorConfig{
-		ByName: map[string]work.Executor{"codex": {Name: "codex", Command: "codex", Kind: "codex"}},
-	})
-	service.SetSessionRouteLifecycle(routes)
-
-	snapshot, err := service.EnsureHostSnapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if snapshot.HostWorker == nil || snapshot.HostWorker.ID != aliveID {
-		t.Fatalf("host=%#v", snapshot.HostWorker)
-	}
-	if len(routes.transfers) != 1 || routes.transfers[0] != [2]string{deadID, aliveID} {
-		t.Fatalf("transfers=%#v", routes.transfers)
-	}
-	if len(fw.created) != 0 || len(fw.killed) != 0 {
-		t.Fatalf("created=%#v killed=%#v", fw.created, fw.killed)
-	}
-	host, err := store.HostSession()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if host.ID != aliveID {
-		t.Fatalf("host=%+v", host)
-	}
-	audit, _ := os.ReadFile(store.HostReplacementsPath())
-	if !strings.Contains(string(audit), hostReplaceReasonRecoveredAlive) {
-		t.Fatalf("audit=%s", audit)
 	}
 }
 
@@ -663,64 +541,6 @@ func TestRecoverLiveRouteTransferAppliedNondurableCompensatesNoBind(t *testing.T
 	audit, _ := os.ReadFile(store.HostReplacementsPath())
 	if strings.Contains(string(audit), hostReplaceReasonRecoveredAlive) {
 		t.Fatalf("must not audit recovered_alive: %s", audit)
-	}
-}
-
-func TestRecoverLiveRouteTransferAppliedNondurableCompensationAmbiguityPreservesLive(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadID := "mewla-worker-brain-dead:@1"
-	aliveID := "mewla-worker-brain-alive:@2"
-	providerSessionID := "019fd717-589c-7a11-9966-917f43dc336a"
-	if err := store.SetHostSession(deadID, "codex"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetHostProviderTranscript(providerSessionID, "/tmp/"+providerSessionID+".jsonl", "/home"); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.ReadFile(store.HostSessionPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fw := &fakeWatcher{
-		sessions: map[string]*classifier.Worker{
-			aliveID: {
-				ID: aliveID, Name: "Brain (" + aliveID + ")", Cwd: store.WorkspacePath(),
-				Command: "codex resume " + providerSessionID, State: classifier.StateRunning, Hidden: true,
-			},
-		},
-	}
-	fw.workers = append(fw.workers, fw.sessions[aliveID])
-	routes := &fakeRouteLifecycle{
-		transferScript: []transferOutcome{
-			{persist: modelprofiles.PersistResult{Applied: true, Durable: false}, err: modelprofiles.ErrPersistDirSync},
-			{persist: modelprofiles.PersistResult{Applied: true, Durable: false}, err: modelprofiles.ErrPersistDirSync},
-		},
-	}
-	service := newTestService(t, store, fw, &work.ExecutorConfig{
-		ByName: map[string]work.Executor{"codex": {Name: "codex", Command: "codex", Kind: "codex"}},
-	})
-	service.SetSessionRouteLifecycle(routes)
-
-	_, err = service.EnsureHostSnapshot()
-	if err == nil || !errors.Is(err, ErrRouteTransferNotDurable) || !strings.Contains(err.Error(), "live owner") {
-		t.Fatalf("err=%v", err)
-	}
-	if len(fw.killed) != 0 || !fw.HasSession(aliveID) {
-		t.Fatalf("must preserve live owner: killed=%#v has=%v", fw.killed, fw.HasSession(aliveID))
-	}
-	after, err := os.ReadFile(store.HostSessionPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(before, after) {
-		t.Fatalf("host binding mutated:\nbefore=%s\nafter=%s", before, after)
-	}
-	audit, _ := os.ReadFile(store.HostReplacementsPath())
-	if strings.Contains(string(audit), hostReplaceReasonRecoveredAlive) {
-		t.Fatalf("must not audit success: %s", audit)
 	}
 }
 

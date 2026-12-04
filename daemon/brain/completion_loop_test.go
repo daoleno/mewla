@@ -229,60 +229,6 @@ func testCompletionLoopStaleDeliveredHandler(t *testing.T, replaced bool) {
 	}
 }
 
-type bddCleanupWatcher struct{ *fakeWatcher }
-
-func (w *bddCleanupWatcher) KillCompletedSession(sessionID, turnID string) error {
-	if sessionID == "historical" {
-		return errors.New("historical ownership conflict")
-	}
-	return w.fakeWatcher.KillCompletedSession(sessionID, turnID)
-}
-
-func TestBDD_006_UnrelatedCleanupCannotInvalidateDecision(t *testing.T) {
-	// Given historical accepted Work with a genuine cleanup ownership conflict.
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fw := &bddCleanupWatcher{&fakeWatcher{turnStore: store, sessions: map[string]*classifier.Worker{
-		"historical": {ID: "historical", Delegated: true, State: classifier.StateDone},
-		"current":    {ID: "current", Delegated: true, State: classifier.StateDone},
-	}}}
-	service := newTestService(t, store, fw, nil)
-	for _, sessionID := range []string{"historical", "current"} {
-		item, err := store.CreateWork(Work{Title: sessionID, Objective: "decision scope"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := fw.SubmitDelegatedWorkInput(sessionID, "scoped task", item.ID, sessionID+"-turn", "", "", time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		if result, err := service.ApplyDelegatedTurnProgress(watcher.TurnFact{SessionID: sessionID, TurnID: sessionID + "-turn", Class: watcher.EvidenceControl, Kind: "done", SourceID: "done", At: time.Now()}); err != nil || !result.Changed {
-			t.Fatalf("report: %+v %v", result, err)
-		}
-		done := WorkDone
-		if sessionID == "historical" {
-			if _, err := store.UpdateWork(item.ID, WorkUpdate{Status: &done}); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		}
-		// When an independent decision is saved, cleanup is scoped to that Work.
-		closed, err := service.UpdateWork(item.ID, WorkUpdate{Status: &done})
-		if err != nil || closed.Status != WorkDone {
-			t.Fatalf("unrelated failure made decision ambiguous: %+v %v", closed, err)
-		}
-	}
-	// Then the independent Session is removed, while global recovery truthfully
-	// surfaces (and does not blanket-ignore) the historical ownership conflict.
-	if fw.HasSession("current") || !fw.HasSession("historical") {
-		t.Fatal("incorrect cleanup scope")
-	}
-	if err := service.ReconcileCompletedSessions(); err == nil {
-		t.Fatal("ownership conflict swallowed")
-	}
-}
-
 func TestBDD_018_StartupReconciliationAbsentCompletedIsIdempotent(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {

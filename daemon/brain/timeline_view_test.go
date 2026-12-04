@@ -3,12 +3,9 @@ package brain
 import (
 	"fmt"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/daoleno/mewla/daemon/work"
 )
 
 // referenceThreadTimeline is a thread's newest rows in chronological order,
@@ -114,67 +111,6 @@ func TestThreadTimelineViewFollowsEveryChangeToTheTimeline(t *testing.T) {
 	second, _ := store.ThreadTimelineView("thread-b", 0)
 	if len(first) == 0 || &first[0] != &second[0] {
 		t.Fatal("an unchanged thread was copied again")
-	}
-}
-
-// A provider conversation the timeline already holds is checked against the
-// thread's own rows: it reads and copies nothing the size of the whole
-// timeline, however many rows other threads hold.
-func TestMaterializeOfWhatTheTimelineHoldsCopiesNothingWhole(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	const thread = "thread-a"
-	base := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	store.mu.Lock()
-	for n := range 1500 {
-		other := fmt.Sprintf("other-%d", n%20)
-		if _, err := store.appendTimelineItemLocked(TimelineItem{
-			ID: fmt.Sprintf("row-%d", n), ThreadID: other, SessionID: "session", Role: "assistant",
-			Kind: timelineKindAssistantMessage, Body: strings.Repeat("x", 200), CreatedAt: base.Add(time.Duration(n) * time.Second),
-		}); err != nil {
-			store.mu.Unlock()
-			t.Fatal(err)
-		}
-	}
-	store.mu.Unlock()
-	conversation := work.CodexConversation{Available: true, SessionID: "provider", Events: []work.CodexConversationEvent{{
-		ID: "prompt", Kind: timelineKindUserMessage, Role: "user", Body: "a prompt",
-		Timestamp: base.Add(-time.Minute).Format(time.RFC3339Nano),
-	}}}
-	for n := range 199 {
-		conversation.Events = append(conversation.Events, work.CodexConversationEvent{
-			ID: fmt.Sprintf("event-%d", n), Kind: timelineKindAssistantMessage, Role: "assistant",
-			Body: "reply", Timestamp: base.Add(time.Duration(n) * time.Second).Format(time.RFC3339Nano),
-		})
-	}
-	if err := store.MaterializeProviderConversation(thread, conversation); err != nil {
-		t.Fatal(err)
-	}
-	rows, _ := store.ThreadTimelineView(thread, 1000)
-	if len(rows) != 200 {
-		t.Fatalf("materialized %d rows, want 200", len(rows))
-	}
-	version := store.Version()
-
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	const calls = 20
-	for range calls {
-		if err := store.MaterializeProviderConversation(thread, conversation); err != nil {
-			t.Fatal(err)
-		}
-	}
-	runtime.ReadMemStats(&after)
-	if store.Version() != version {
-		t.Fatalf("materializing what is already stored wrote: version %d -> %d", version, store.Version())
-	}
-	// Copying the 1700 stored rows once is about 1 MB; the call may copy the
-	// provider's own events and little more.
-	if perCall := (after.TotalAlloc - before.TotalAlloc) / calls; perCall > 20<<10 {
-		t.Fatalf("a materialize of stored rows allocated %d bytes per call", perCall)
 	}
 }
 

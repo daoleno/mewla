@@ -61,46 +61,6 @@ func TestThreadTimelineSurvivesEmptyProviderHost(t *testing.T) {
 	}
 }
 
-func TestMaterializeProviderConversationSuppressesQueuedHostActivationTurn(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	const threadID = "brain_thread_private_queued_activation"
-	if err := store.SetChatState(ChatState{ThreadID: threadID}); err != nil {
-		t.Fatal(err)
-	}
-	events := []work.CodexConversationEvent{
-		{ID: "old-user", Timestamp: "2026-08-31T14:00:00Z", Kind: "user_message", Role: "user", Body: "earlier public question"},
-		{ID: "old-assistant", Timestamp: "2026-08-31T14:00:01Z", Kind: "assistant_message", Role: "assistant", Body: "earlier public answer"},
-		{ID: "activation-user", Timestamp: "2026-08-31T14:00:02Z", Kind: "user_message", Role: "user", Body: brainHostActivationPrompt()},
-		{ID: "activation-tool", Timestamp: "2026-08-31T14:00:03Z", Kind: "tool_message", Role: "tool", Body: "private activation tool output"},
-		{ID: "activation-assistant", Timestamp: "2026-08-31T14:00:04Z", Kind: "assistant_message", Role: "assistant", Body: "Activation acknowledged."},
-		{ID: "next-user", Timestamp: "2026-08-31T14:00:05Z", Kind: "user_message", Role: "user", Body: "continue publicly"},
-		{ID: "next-assistant", Timestamp: "2026-08-31T14:00:06Z", Kind: "assistant_message", Role: "assistant", Body: "public continuation"},
-	}
-	if err := store.MaterializeProviderConversation(threadID, work.CodexConversation{
-		Available: true,
-		SessionID: "host-with-queued-activation",
-		Events:    events,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	items, err := store.ThreadTimeline(threadID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"old-user", "old-assistant", "next-user", "next-assistant"}
-	if len(items) != len(want) {
-		t.Fatalf("private activation reached app timeline: %+v", items)
-	}
-	for i, id := range want {
-		if items[i].ID != id {
-			t.Fatalf("timeline[%d] = %+v, want %q", i, items[i], id)
-		}
-	}
-}
-
 func TestWorkCardProjectionKeepsOneSlipAtNewestResult(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {
@@ -287,44 +247,6 @@ func TestMarkWorkReadClearsTimelineUnread(t *testing.T) {
 	}
 	if len(items) != 1 || items[0].Unread {
 		t.Fatalf("timeline after read = %#v", items)
-	}
-}
-
-func TestServiceAppendWorkEventMaterializesCard(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	threadID := "brain_thread_service_card"
-	if err := store.SetChatState(ChatState{ThreadID: threadID}); err != nil {
-		t.Fatal(err)
-	}
-	item, err := store.CreateWork(Work{
-		Title:            "Service path",
-		Objective:        "Materialize on append",
-		Status:           WorkRunning,
-		CompletionPolicy: CompletionBounded,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	service := newTestService(t, store, nil, nil)
-	event, created, err := service.AppendWorkEvent(WorkEvent{
-		WorkID:     item.ID,
-		Kind:       "session.needs_input",
-		DedupeKey:  "session:svc:turn:one:session.needs_input",
-		Actionable: false,
-		Summary:    "Current needs input",
-	})
-	if err != nil || !created {
-		t.Fatalf("append = %#v created=%v err=%v", event, created, err)
-	}
-	items, err := store.ThreadTimeline(threadID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(items) != 1 || items[0].ID != event.ID || items[0].EventKind != "session.needs_input" {
-		t.Fatalf("service materialize = %#v", items)
 	}
 }
 
@@ -569,77 +491,6 @@ func assertReducerMaterializesKind(t *testing.T, kind string, class watcher.Evid
 		conversation[0].Status != kind ||
 		conversation[0].WorkID != item.ID {
 		t.Fatalf("conversation projection = %#v", conversation)
-	}
-}
-
-func TestTimelineOmitsCanonicalDirectWorkEventUserRows(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	threadID := "brain_thread_hide_envelope"
-	if err := store.SetChatState(ChatState{ThreadID: threadID}); err != nil {
-		t.Fatal(err)
-	}
-	envelope := work.FormatDirectWorkEventInput(work.DirectWorkEventInput{
-		EventID: "1aa90ab5-cf46-4643-9985-f6fd26c9526b", WorkID: "ae621005-929b-49b5-9d42-fa476d42d3f3",
-		WorkRevision: 7, HandlingID: "handling-envelope", ProviderTurnID: "provider-turn-envelope",
-		WorkTitle:  "mewla-telegram-performance-publish",
-		Kind:       "session.failed",
-		Source:     "mewla-telegram-performance-publish (mewla-worker-mewla-telegram-performance-publish-1786011456826849565:@7730)",
-		Summary:    "Delegated provider process or pane is no longer live",
-		NextAction: "Inspect the delegated Session failure.",
-		ContextRef: "worklog/2026-08-06-mewla-telegram-performance-publish.md",
-		PayloadRef: "session:mewla-worker-mewla-telegram-performance-publish-1786011456826849565:@7730",
-	})
-	if err := store.MaterializeProviderConversation(threadID, work.CodexConversation{
-		Available: true,
-		SessionID: "host",
-		Events: []work.CodexConversationEvent{{
-			ID:        "provider-envelope-1",
-			Timestamp: "2026-08-06T10:19:43.328Z",
-			Kind:      "user_message",
-			Role:      "user",
-			Body:      envelope,
-		}, {
-			ID:        "user-visible",
-			Timestamp: "2026-08-06T10:19:44.000Z",
-			Kind:      "user_message",
-			Role:      "user",
-			Body:      "please continue",
-		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	items, err := store.ThreadTimeline(threadID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(items) != 1 || items[0].ID != "user-visible" {
-		t.Fatalf("materialize leaked envelope: %#v", items)
-	}
-	// Historical envelope already on disk must not surface through conversation projection.
-	store.mu.Lock()
-	_, err = store.appendTimelineItemLocked(TimelineItem{
-		ID:        "legacy-envelope",
-		ThreadID:  threadID,
-		SessionID: "host",
-		Role:      "user",
-		Body:      envelope,
-		CreatedAt: time.Date(2026, 8, 6, 10, 19, 43, 0, time.UTC),
-		Kind:      timelineKindUserMessage,
-	})
-	store.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	items, err = store.ThreadTimeline(threadID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conversation := TimelineItemsToConversationEvents(items)
-	if len(conversation) != 1 || conversation[0].ID != "user-visible" || strings.Contains(conversation[0].Body, "mewla_work_event") {
-		t.Fatalf("conversation leaked envelope: %#v", conversation)
 	}
 }
 

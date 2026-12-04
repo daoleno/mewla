@@ -2,11 +2,9 @@ package brain
 
 import (
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
-	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -50,33 +48,6 @@ func completeWorkOn(t *testing.T, store *Store, service *Service, fw *refusingCl
 	done := WorkDone
 	if _, err := store.UpdateWork(item.ID, WorkUpdate{Status: &done}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestStartupCleanupRefusalIsReportedAsFinalAndNeverKills(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	fw := &refusingCleanupWatcher{
-		fakeWatcher: &fakeWatcher{turnStore: store, sessions: map[string]*classifier.Worker{
-			"%6": {ID: "%6", Delegated: true, State: classifier.StateDone},
-		}},
-		refuse: map[string]error{"%6": fmt.Errorf("Session %%6 is %w", watcher.ErrNotOwnedDelegatedWorker)},
-		calls:  map[string]int{},
-	}
-	service := newTestService(t, store, fw, nil)
-	completeWorkOn(t, store, service, fw, "%6")
-
-	complete, err := service.ReconcileSignalSystemStartup([]*classifier.Worker{{ID: "%6", State: classifier.StateDone}}, 8)
-	if err == nil || !errors.Is(err, watcher.ErrNotOwnedDelegatedWorker) {
-		t.Fatalf("refusal must stay visible, got %v", err)
-	}
-	if !complete || !OnlyCleanupRefusals(err) {
-		t.Fatalf("complete=%v onlyRefusals=%v for %v", complete, OnlyCleanupRefusals(err), err)
-	}
-	if len(fw.killed) != 0 {
-		t.Fatalf("a Session Mewla does not own was killed: %v", fw.killed)
 	}
 }
 

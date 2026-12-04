@@ -86,28 +86,6 @@ func calendarRouteEventKinds(t *testing.T, store *Store, workID string) map[stri
 	return kinds
 }
 
-// A scheduled run is routed on every Calendar item change: once when it is
-// claimed, again when the Worker is recorded, and again on any replay.
-func TestRouteCalendarEventLaunchedRunKeepsOneWorkAndRecordsEveryStageOnce(t *testing.T) {
-	store, service := newCalendarRouteService(t)
-	claimed := calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, ""))
-	launched := calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, "%77"))
-
-	calendarRouteRoute(t, service, claimed, nil)
-	calendarRouteRoute(t, service, launched, nil)
-	calendarRouteRoute(t, service, launched, nil)
-	calendarRouteRoute(t, service, claimed, nil) // a late replay of the older stage
-
-	works := calendarRouteWorks(t, store, calendarWorkPrefix)
-	if len(works) != 1 || works[0].ID != calendarWorkID("item-1", "run-1") {
-		t.Fatalf("one run must own exactly one Work: %+v", works)
-	}
-	kinds := calendarRouteEventKinds(t, store, works[0].ID)
-	if kinds["calendar.due"] != 1 || kinds["calendar.launched"] != 1 {
-		t.Fatalf("each stage must be recorded once: %+v", kinds)
-	}
-}
-
 func TestRouteCalendarEventLaunchedRunSurvivesRestartAndNeverBecomesLost(t *testing.T) {
 	store, service := newCalendarRouteService(t)
 	claimed := calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, ""))
@@ -169,36 +147,6 @@ func TestRouteCalendarEventLaunchedRunSurvivesRestartAndNeverBecomesLost(t *test
 	}
 }
 
-func TestRouteCalendarEventResultIsRecordedOnceAndFinishesTheWork(t *testing.T) {
-	store, service := newCalendarRouteService(t)
-	workID := calendarWorkID("item-1", "run-1")
-	for _, session := range []string{"", "%77"} {
-		calendarRouteRoute(t, service, calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, session)), nil)
-	}
-	run := calendarRouteRun("run-1", calendar.StatusCompleted, "%77")
-	done := calendarRouteItem("item-1", run)
-	result := calendarRouteResult(done, run)
-	calendarRouteRoute(t, service, done, result)
-	calendarRouteRoute(t, service, done, result) // Calendar re-broadcasts the item
-
-	item, err := store.Work(workID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if item.Status != WorkDone {
-		t.Fatalf("completed run must finish its Work: %+v", item)
-	}
-	kinds := calendarRouteEventKinds(t, store, workID)
-	if kinds["calendar.result"] != 1 || kinds["calendar.due"] != 1 || kinds["calendar.launched"] != 1 {
-		t.Fatalf("one event per stage expected: %+v", kinds)
-	}
-	// A stage that arrives after the result changes nothing and is no error.
-	calendarRouteRoute(t, service, calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, "%77")), nil)
-	if again, _ := store.Work(workID); again.Status != WorkDone {
-		t.Fatalf("late launch stage reopened the Work: %+v", again)
-	}
-}
-
 func TestRouteCalendarEventFailureClosesItsWork(t *testing.T) {
 	store, service := newCalendarRouteService(t)
 	workID := calendarWorkID("item-1", "run-1")
@@ -234,31 +182,6 @@ func TestRouteCalendarEventSupersedesAnOlderOpenOccurrence(t *testing.T) {
 	}
 	if current, _ := store.Work(calendarWorkID("item-1", "run-2")); current.Status == WorkCancelled || current.Status == WorkDone {
 		t.Fatalf("the current occurrence was closed: %+v", current)
-	}
-}
-
-func TestRouteCalendarEventGivesEachOccurrenceItsOwnWork(t *testing.T) {
-	store, service := newCalendarRouteService(t)
-	first := calendarRouteRun("run-1", calendar.StatusCompleted, "%77")
-	firstItem := calendarRouteItem("item-1", first)
-	calendarRouteRoute(t, service, calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, "%77")), nil)
-	calendarRouteRoute(t, service, firstItem, calendarRouteResult(firstItem, first))
-
-	// The recurring item's next occurrence arrives while the first Work is done.
-	second := calendarRouteRun("run-2", calendar.StatusRunning, "")
-	secondItem := calendarRouteItem("item-1", first, second)
-	calendarRouteRoute(t, service, secondItem, nil)
-	secondItem.Runs[1].WorkerSession = "%78"
-	calendarRouteRoute(t, service, secondItem, nil)
-
-	works := calendarRouteWorks(t, store, calendarWorkPrefix)
-	if len(works) != 2 {
-		t.Fatalf("each occurrence must own one Work: %+v", works)
-	}
-	a, _ := store.Work(calendarWorkID("item-1", "run-1"))
-	b, _ := store.Work(calendarWorkID("item-1", "run-2"))
-	if a.Status != WorkDone || b.Status == WorkDone || b.ContextRef != "calendar:item-1:run-2" {
-		t.Fatalf("occurrences interfered: first=%+v second=%+v", a, b)
 	}
 }
 

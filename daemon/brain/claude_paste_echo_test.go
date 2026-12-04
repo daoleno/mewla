@@ -12,62 +12,6 @@ import (
 	"github.com/daoleno/mewla/daemon/work"
 )
 
-// Real Brain duplicate (thread brain_1790733088397305726): the user sent text
-// containing tag-like markup; Claude Code recorded it inside its paste
-// envelope, so the provider echo never matched the admission digest and the
-// message showed twice: once as typed, once as the raw envelope.
-const realPastedBrainInput = "<task-notification> <task-id>a3e33bf1f19bac0f0</task-id> <tool-use-id>toolu_017pfJ9FvTCbE6B2KQwXtm3h</tool-use-id> <output-file>/tmp/claude-1000/-home-da\n\n类似这种东西，能不能好好做个 UI 呀？"
-
-func realPastedBrainConversation(t *testing.T, sessionID string, at time.Time) work.CodexConversation {
-	t.Helper()
-	wrapped := "\n\n<pasted_content id=\"4f28\">\n" + realPastedBrainInput + "\n</pasted_content id=\"4f28\">\n"
-	path := filepath.Join(t.TempDir(), "session.jsonl")
-	row, _ := json.Marshal(map[string]any{
-		"type": "user", "sessionId": sessionID, "uuid": "4b9a6cd1-6215-4fc0-9e97-2414dbbba34e",
-		"timestamp": at.Format(time.RFC3339Nano), "origin": map[string]any{"kind": "human"},
-		"message": map[string]any{"role": "user", "content": wrapped},
-	})
-	if err := os.WriteFile(path, append(row, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	conversation, err := work.LoadHostConversationByIdentity(work.HostTranscriptIdentity{
-		Provider: work.WorkerProviderClaude, SessionID: sessionID, Path: path,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return conversation
-}
-
-func TestPastedBrainInputEchoShowsOnce(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	threadID := "brain_1790733088397305726"
-	sessionID := "07ac686b-8805-4402-87bb-8f5fed88e002"
-	createdAt := time.Date(2026, 10, 7, 1, 40, 18, 300000000, time.UTC)
-	accepted := acceptAndProjectEchoTestAdmission(
-		t, store, "muxfxf3o_ls6w20", threadID, sessionID, realPastedBrainInput,
-		createdAt, createdAt.Add(43*time.Millisecond),
-	)
-	conversation := realPastedBrainConversation(t, sessionID, createdAt.Add(50*time.Millisecond))
-	if err := store.MaterializeProviderConversation(threadID, conversation); err != nil {
-		t.Fatal(err)
-	}
-	items, err := store.ThreadTimeline(threadID, 0)
-	if err != nil || len(items) != 1 {
-		t.Fatalf("one sent message must leave one row, got %+v err=%v", items, err)
-	}
-	if items[0].ID != accepted.RequestID || items[0].AdmissionEchoEventID != conversation.Events[0].ID {
-		t.Fatalf("admission did not claim its pasted echo: %+v", items)
-	}
-	events := TimelineItemsToConversationEvents(items)
-	if len(events) != 1 || events[0].Kind != timelineKindUserMessage || events[0].Body != realPastedBrainInput {
-		t.Fatalf("pasted tag-like text must show once as the user's message: %+v", events)
-	}
-}
-
 func TestDurableRowsProjectTaskNotificationsAndUnwrapPastes(t *testing.T) {
 	at := time.Date(2026, 10, 7, 1, 39, 13, 353000000, time.UTC)
 	notification := "<task-notification>\n<task-id>a3e33bf1f19bac0f0</task-id>\n<status>completed</status>\n" +

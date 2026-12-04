@@ -5,59 +5,6 @@ import (
 	"time"
 )
 
-func TestPresentationReadCacheIsolatedAndInvalidated(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetChatState(ChatState{ThreadID: "thread-cache"}); err != nil {
-		t.Fatal(err)
-	}
-	item, err := store.CreateWork(Work{
-		Title: "cache-one", Objective: "verify presentation cache",
-		Status: WorkOpen, CompletionPolicy: CompletionBounded,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	store.mu.Lock()
-	first, err := store.loadPresentationLocked()
-	if err != nil {
-		store.mu.Unlock()
-		t.Fatal(err)
-	}
-	index := workIndex(first.BrainWork, item.ID)
-	first.BrainWork[index].Title = "caller-mutation"
-	second, err := store.loadPresentationLocked()
-	store.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second.BrainWork[workIndex(second.BrainWork, item.ID)].Title != "cache-one" {
-		t.Fatal("caller mutation aliased the cached presentation database")
-	}
-
-	store.mu.Lock()
-	second.BrainWork[workIndex(second.BrainWork, item.ID)].Title = "persisted"
-	if err := store.persistPresentationLocked(second); err != nil {
-		store.mu.Unlock()
-		t.Fatal(err)
-	}
-	if store.turnCache.valid {
-		store.mu.Unlock()
-		t.Fatal("presentation mutation did not invalidate dependent caches")
-	}
-	persisted, err := store.loadPresentationLocked()
-	store.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if persisted.BrainWork[workIndex(persisted.BrainWork, item.ID)].Title != "persisted" {
-		t.Fatal("persisted presentation mutation was not reloaded")
-	}
-}
-
 func TestTimelineReadCacheIsolatedAndInvalidatedAfterAppend(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {

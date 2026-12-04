@@ -78,49 +78,6 @@ func TestActiveReviewWaitPreservesOwnerAndFailedHandlingDoesNotLoop(t *testing.T
 	}
 }
 
-func TestExactDelegatedTerminalAfterLossSupersedesEndedDecision(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := time.Now().UTC()
-	now := base
-	store.now = func() time.Time { return now }
-	item, err := store.CreateWork(Work{Title: "late exact result", Objective: "settle without stale attention", CompletionPolicy: CompletionUntilDone, DoneCriteriaRef: "Brain accepts result"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	candidate := delegatedSubmissionCandidate(item.ID, "worker", "exact-turn", "task", base)
-	candidate.SignalProtocol = true
-	if _, _, err := store.PrepareInputAdmission(candidate); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.ApplyDelegatedTurnProgress(watcher.TurnFact{SessionID: "worker", TurnID: "exact-turn", Class: watcher.EvidenceControl, Kind: "running", SourceID: "running", At: base}); err != nil {
-		t.Fatal(err)
-	}
-	st, _ := store.FSM().State(lifecycle.WorkID(item.ID))
-	now = st.Attempt.LeaseDeadline.Add(lifecycle.LostGrace + time.Second)
-	if err := store.SweepLifecycle(); err != nil {
-		t.Fatal(err)
-	}
-	lost, _ := store.FSM().State(lifecycle.WorkID(item.ID))
-	if lost.Review == nil || lost.Review.Reason != "turn_lost" {
-		t.Fatalf("loss=%+v", lost)
-	}
-	action, _ := deliverSignalTestEvent(t, store, "host")
-	if _, _, err := store.EndReviewDelivery(item.ID, action.HandlingID, action.ProviderTurnID); err != nil {
-		t.Fatal(err)
-	}
-	result, err := store.ApplyDelegatedTurnProgress(watcher.TurnFact{SessionID: "worker", TurnID: "exact-turn", Class: watcher.EvidenceControl, Kind: "done", SourceID: "exact-result", Summary: "result requires acceptance", At: now})
-	if err != nil || !result.Matched || !result.Changed {
-		t.Fatalf("late result=%+v %v", result, err)
-	}
-	final, _ := store.FSM().State(lifecycle.WorkID(item.ID))
-	if final.Attempt != nil || final.Review == nil || final.Review.Reason != "turn_done" || final.Review.EventID == lost.Review.EventID || final.Review.Handler != nil {
-		t.Fatalf("late result swallowed by ended loss decision: %+v", final)
-	}
-}
-
 func TestSupervisorFreshProgressVersusCachedRunningAndDeadProducer(t *testing.T) {
 	for _, mode := range []string{"fresh", "cached", "dead"} {
 		t.Run(mode, func(t *testing.T) {

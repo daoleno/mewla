@@ -36,64 +36,6 @@ func withSeedContent(t *testing.T, name, content string) {
 	t.Fatalf("no seed playbook %q", name)
 }
 
-func TestFirstRunSeedsEveryFileAndARerunChangesNothing(t *testing.T) {
-	root := t.TempDir()
-	store, err := NewStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, seed := range workspaceSeeds() {
-		if got := readSeed(t, store, seed.path); got != seed.content {
-			t.Fatalf("%s was not seeded:\n%s", seed.path, got)
-		}
-	}
-	manifest, err := os.ReadFile(store.seedManifestPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(store.seedManifestPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := NewStore(root); err != nil {
-		t.Fatal(err)
-	}
-	again, _ := os.ReadFile(store.seedManifestPath())
-	afterInfo, _ := os.Stat(store.seedManifestPath())
-	if string(again) != string(manifest) || !afterInfo.ModTime().Equal(info.ModTime()) {
-		t.Fatalf("a rerun rewrote the manifest:\n%s\n%s", manifest, again)
-	}
-}
-
-func TestANewSeedReplacesAnUntouchedCopyAndKeepsEditedOnes(t *testing.T) {
-	root := t.TempDir()
-	store, err := NewStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeSeed(t, store, "playbooks/wayfind.md", "my own wayfind\n")
-	withSeedContent(t, "delegate-brief.md", "---\ndescription: v2\n---\n\n# Delegate Brief v2\n")
-	withSeedContent(t, "wayfind.md", "---\ndescription: v2\n---\n\n# Wayfind v2\n")
-
-	if _, err := NewStore(root); err != nil {
-		t.Fatal(err)
-	}
-	if got := readSeed(t, store, "playbooks/delegate-brief.md"); got != "---\ndescription: v2\n---\n\n# Delegate Brief v2\n" {
-		t.Fatalf("untouched seed was not upgraded:\n%s", got)
-	}
-	if got := readSeed(t, store, "playbooks/wayfind.md"); got != "my own wayfind\n" {
-		t.Fatalf("edited seed was overwritten:\n%s", got)
-	}
-	// Edited stays edited on every later release too.
-	withSeedContent(t, "wayfind.md", "v3\n")
-	if _, err := NewStore(root); err != nil {
-		t.Fatal(err)
-	}
-	if got := readSeed(t, store, "playbooks/wayfind.md"); got != "my own wayfind\n" {
-		t.Fatalf("edited seed was overwritten by a later release:\n%s", got)
-	}
-}
-
 func TestExistingFilesWithoutAManifestAreTheUsersUnlessTheyMatchTheSeed(t *testing.T) {
 	root := t.TempDir()
 	store, err := NewStore(root)

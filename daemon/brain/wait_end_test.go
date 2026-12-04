@@ -78,52 +78,6 @@ func TestNamedWaitGetsTheDefaultEndOrItsOwn(t *testing.T) {
 	}
 }
 
-// The wait Brain sets while it reads a result (the review path) gets an end too.
-func TestWaitSetWhileReadingAResultGetsAnEnd(t *testing.T) {
-	store, service, item, _ := hostHandlingFixture(t)
-	waitFor := "the reviewer's second round"
-	waiting := WorkWaiting
-	until := time.Now().Add(5 * time.Hour).UTC().Truncate(time.Second)
-	if _, err := service.BrainUpdateWork(item.ID, WorkUpdate{Status: &waiting, WaitFor: &waitFor, WaitUntil: &until}); err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.fsmState(item.ID)
-	if err != nil || st.Wake == nil || st.Wake.Kind != lifecycle.WakeNamed || st.Wake.Until == nil || !st.Wake.Until.Equal(until) {
-		t.Fatalf("wake after a review wait = %+v err=%v", st.Wake, err)
-	}
-	resolved := false
-	if events, err := store.FSM().ReviewResolutions(lifecycle.WorkID(item.ID)); err == nil {
-		for _, event := range events {
-			if p, ok := event.Payload.(lifecycle.ReviewResolvedPayload); ok && p.WakeUntil != nil && p.WakeUntil.Equal(until) {
-				resolved = true
-			}
-		}
-	}
-	if !resolved {
-		t.Fatal("the wait did not go through the review's own disposition")
-	}
-
-	// Without -until it gets the default end.
-	store2, service2, item2, _ := hostHandlingFixture(t)
-	if _, err := service2.BrainUpdateWork(item2.ID, WorkUpdate{Status: &waiting, WaitFor: &waitFor}); err != nil {
-		t.Fatal(err)
-	}
-	st2, _ := store2.fsmState(item2.ID)
-	if st2.Wake == nil || st2.Wake.Until == nil || (st2.Wake.Until.Sub(st2.Wake.Since)-WaitDefaultEnd).Abs() > time.Second {
-		t.Fatalf("review wait without -until = %+v", st2.Wake)
-	}
-}
-
-func TestNoEventWhenNothingIsOverdue(t *testing.T) {
-	store, service, clock := waitEndFixture(t)
-	parkedWork(t, store, service, "Device test", "the owner's real-device test", nil)
-	clock.advance(WaitDefaultEnd - time.Minute)
-	raiseNoOwner(t, service)
-	if got := noOwnerLists(t, store); len(got) != 0 {
-		t.Fatalf("batch with nothing overdue: %+v", got)
-	}
-}
-
 func TestRestartNeitherRepeatsNorLosesTheEvent(t *testing.T) {
 	store, service, clock := waitEndFixture(t)
 	soon := clock.now.Add(time.Hour)

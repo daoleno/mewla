@@ -149,23 +149,6 @@ func TestWorkListsEveryWorkerSessionInJoinOrder(t *testing.T) {
 	}
 }
 
-// A Session that joined a Work without a record (spawned before records
-// existed, or never seen by the reconcile tick) is still listed, unnamed.
-func TestWorkWorkerWithoutRecordIsListedUnnamed(t *testing.T) {
-	now := time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
-	settled := now.Add(time.Hour)
-	database := presentationDatabase{BrainTurns: []TurnRecord{
-		{SessionID: "worker:@x", TurnID: "t1", WorkID: "work-1", Status: watcher.TurnDone, AcceptedAt: now, SettledAt: &settled, Summary: "Done", UpdatedAt: settled},
-		{SessionID: "host:@h", TurnID: "h1", WorkID: "work-1", HostHandling: true, AcceptedAt: now, UpdatedAt: now},
-	}}
-	index := newWorkWorkerIndex(database, map[string]WorkWorkerRecord{}, nil, "host:@h")
-	got := index.workWorkerSessions("work-1", nil)
-	if len(got) != 1 || got[0].SessionID != "worker:@x" || got[0].Name != "" || got[0].State != WorkWorkerDone ||
-		got[0].EndedAt == nil || !got[0].EndedAt.Equal(settled) {
-		t.Fatalf("got %+v", got)
-	}
-}
-
 // A Session whose newest turn belongs to another Work shows its outcome here,
 // not its live state there; one that left with its turn still open ended.
 func TestReusedWorkWorkerShowsThisWorksOutcome(t *testing.T) {

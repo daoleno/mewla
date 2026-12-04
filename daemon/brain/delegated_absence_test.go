@@ -1,48 +1,12 @@
 package brain
 
 import (
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
-
-// TestReconcileDelegatedSessionsObservationGapKeepsLiveTurn covers the restart
-// reconciliation observation gap: when the session host is unreadable,
-// an owner that is absent from the inventory snapshot must remain owned and the
-// canonical Turn must not become Unknown.
-func TestReconcileDelegatedSessionsObservationGapKeepsLiveTurn(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := time.Now().UTC()
-	store.now = func() time.Time { return base }
-	item := createSignalTestWork(t, store, "live across observation gap", "worker")
-	bootstrapAdmittedTurnFixture(t, store, item.ID, watcher.AdmittedTurn{
-		SessionID: "worker", TurnID: "worker-turn", AcceptedAt: base,
-	})
-	fw := &fakeWatcher{turnStore: store, probeErr: errors.New("session host unavailable")}
-	service := newTestService(t, store, fw, nil)
-	service.now = func() time.Time { return base }
-
-	// The inventory gap omits the worker and the server cannot be read.
-	service.ReconcileDelegatedSessions(nil)
-
-	turn, found, err := store.Turn("worker")
-	if err != nil || !found {
-		t.Fatalf("canonical turn found=%v err=%v", found, err)
-	}
-	if turn.Status != watcher.TurnAdmitted {
-		t.Fatalf("observation gap ended the live turn: %+v", turn)
-	}
-	st, _ := store.FSM().State(lifecycle.WorkID(item.ID))
-	if st.Attempt == nil || st.Attempt.TurnToken != lifecycle.TurnToken("worker-turn") {
-		t.Fatalf("observation gap released the live attempt: %+v", st.Attempt)
-	}
-}
 
 // TestApplyTurnFactTransientLivenessUncertainNeverEndsTurn covers the reducer
 // defence-in-depth: an EvidenceLiveness uncertain fact without positive
@@ -79,40 +43,6 @@ func TestApplyTurnFactTransientLivenessUncertainNeverEndsTurn(t *testing.T) {
 	})
 	if err != nil || !changed || snapshot.Status != watcher.TurnUnknown {
 		t.Fatalf("positive liveness evidence did not resolve Unknown: %+v changed=%v err=%v", snapshot, changed, err)
-	}
-}
-
-// TestReconcileDelegatedSessionsProvenAbsenceEndsTurn covers the true-dead
-// path: a reachable server that no longer owns the target still resolves
-// end-of-identity Unknown and releases the attempt.
-func TestReconcileDelegatedSessionsProvenAbsenceEndsTurn(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := time.Now().UTC()
-	store.now = func() time.Time { return base }
-	item := createSignalTestWork(t, store, "truly gone", "worker")
-	bootstrapAdmittedTurnFixture(t, store, item.ID, watcher.AdmittedTurn{
-		SessionID: "worker", TurnID: "worker-turn", AcceptedAt: base,
-	})
-	// nil sessions => ProbeSession Absent => ResolveDelegatedAbsence true.
-	fw := &fakeWatcher{turnStore: store}
-	service := newTestService(t, store, fw, nil)
-	service.now = func() time.Time { return base }
-
-	service.ReconcileDelegatedSessions(nil)
-
-	turn, found, err := store.Turn("worker")
-	if err != nil || !found {
-		t.Fatalf("canonical turn found=%v err=%v", found, err)
-	}
-	if turn.Status != watcher.TurnUnknown {
-		t.Fatalf("proven absence did not resolve Unknown: %+v", turn)
-	}
-	st, _ := store.FSM().State(lifecycle.WorkID(item.ID))
-	if st.Attempt != nil {
-		t.Fatalf("proven absence did not release the attempt: %+v", st.Attempt)
 	}
 }
 

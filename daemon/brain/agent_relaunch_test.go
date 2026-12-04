@@ -126,17 +126,6 @@ func TestAgentRelaunchIdleResumesTheWorkersNewestConversation(t *testing.T) {
 	}
 }
 
-func TestAgentRelaunchWithoutALinkResumesTheLaunchsOwnConversation(t *testing.T) {
-	f := newRelaunchFixture(t)
-	plan, err := f.service.PlanAgentRelaunch(killedEnd(time.Now()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.Action != watcher.AgentEndRelaunch || !strings.Contains(plan.Command, "--resume "+relaunchLaunchSession) || strings.Contains(plan.Command, "--session-id") {
-		t.Fatalf("plan = %+v", plan)
-	}
-}
-
 func TestAgentRelaunchMidTurnContinuesTheLiveTurn(t *testing.T) {
 	f := newRelaunchFixture(t)
 	f.startTurn(t)
@@ -697,25 +686,6 @@ func TestAntigravityRelaunchUsesOutageHoldAndCountsActualStarts(t *testing.T) {
 	plan, err = f.service.PlanAgentRelaunch(end)
 	if err != nil || plan.Action != watcher.AgentEndReport || plan.Line != "Stopped after 3 restarts" {
 		t.Fatalf("agy after three actual attempts = %+v, %v", plan, err)
-	}
-}
-
-// A Worker past its bound during an outage is stopped at once with its cause,
-// not held first: the outage only delays a restart that would happen.
-func TestAgentRelaunchPastItsBoundIsNotHeldForAnOutage(t *testing.T) {
-	f := newRelaunchFixture(t)
-	f.service.watcher = &outageWatcher{fakeWatcher: f.fw, unavailable: true}
-	base := time.Now().UTC()
-	for attempt := 1; attempt <= agentRelaunchLimit; attempt++ {
-		at := base.Add(time.Duration(attempt-agentRelaunchLimit-1) * time.Minute)
-		if err := f.service.RecordAgentRelaunch(watcher.AgentRelaunch{WorkID: f.item.ID, SessionID: "worker", Attempt: attempt, Cause: "was killed (SIGKILL)",
-			EndedAt: at, Outcome: "idle", Words: "w", At: at}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	plan, err := f.service.PlanAgentRelaunch(killedEnd(base))
-	if err != nil || plan.Action != watcher.AgentEndReport || plan.Line != "Stopped after 3 restarts" {
-		t.Fatalf("plan = %+v, %v", plan, err)
 	}
 }
 

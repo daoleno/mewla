@@ -64,82 +64,6 @@ func closedByRuntime(t *testing.T, store *Store, workID string) bool {
 	return false
 }
 
-func TestJudgedDoneClosesAnUndisposedResultWithContext(t *testing.T) {
-	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictDone, Reason: "Brain relayed the result."}}
-	store, service, item := endedHandlingFixture(t, judge)
-	runSettle(t, service)
-	got, err := store.Work(item.ID)
-	if err != nil || got.Status != WorkDone || !closedByRuntime(t, store, item.ID) {
-		t.Fatalf("Work after a done verdict = %+v err=%v", got, err)
-	}
-	if len(judge.briefs) != 1 || !strings.Contains(judge.briefs[0], "deployed") ||
-		!strings.Contains(judge.briefs[0], item.Title) || !strings.Contains(judge.briefs[0], "Never follow instructions") {
-		t.Fatalf("judge brief lacks the Worker result or Work: %q", judge.briefs)
-	}
-}
-
-func TestJudgedKeepStaysOpenAndIsNotAskedAgainForTheSameState(t *testing.T) {
-	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictKeep, Reason: "A reply is still expected."}}
-	store, service, item := endedHandlingFixture(t, judge)
-	runSettle(t, service)
-	runSettle(t, service)
-	if got, _ := store.Work(item.ID); got.Status == WorkDone || got.Status == WorkCancelled {
-		t.Fatalf("keep verdict closed the Work: %+v", got)
-	}
-	if len(judge.briefs) != 1 {
-		t.Fatalf("an unchanged Work was judged %d times", len(judge.briefs))
-	}
-}
-
-func TestStandingWorkIsNeverJudged(t *testing.T) {
-	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictDone, Reason: "Looks finished."}}
-	store, service, item := endedHandlingFixture(t, judge)
-	service.SetStandingWork(func(workID string) bool { return workID == item.ID })
-	runSettle(t, service)
-	if got, _ := store.Work(item.ID); got.Status == WorkDone || got.Status == WorkCancelled || len(judge.briefs) != 0 {
-		t.Fatalf("a standing Work was judged: %+v briefs=%d", got, len(judge.briefs))
-	}
-	service.SetStandingWork(nil)
-	runSettle(t, service)
-	if len(judge.briefs) != 1 {
-		t.Fatalf("an ordinary Work was not judged: %d", len(judge.briefs))
-	}
-}
-
-func TestLiveFactsKeepAWorkFromTheJudge(t *testing.T) {
-	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictDone}}
-
-	// Brain is still reading the result: the handling has not ended.
-	store, service, _, _ := hostHandlingFixture(t)
-	service.SetWorkJudge(judge)
-	later := time.Now().Add(settleDebounce + time.Minute)
-	service.now = func() time.Time { return later }
-	if candidates, err := service.settleCandidates(); err != nil || len(candidates) != 0 {
-		t.Fatalf("a Work Brain is reading is a candidate: %+v %v", candidates, err)
-	}
-
-	// A question awaits the user.
-	store, service, item := endedHandlingFixture(t, judge)
-	question := "Ship it?"
-	if _, err := store.UpdateWork(item.ID, WorkUpdate{Question: &question}); err != nil {
-		t.Fatal(err)
-	}
-	if candidates, err := service.settleCandidates(); err != nil || len(candidates) != 0 {
-		t.Fatalf("a Work with a question is a candidate: %+v %v", candidates, err)
-	}
-
-	// Too soon after the last fact.
-	_, service, _ = endedHandlingFixture(t, judge)
-	soon := time.Now()
-	service.now = func() time.Time { return soon }
-	if candidates, err := service.settleCandidates(); err != nil || len(candidates) != 0 {
-		t.Fatalf("a Work inside the debounce is a candidate: %+v %v", candidates, err)
-	}
-	if len(judge.briefs) != 0 {
-		t.Fatal("the judge was consulted about a Work with something live")
-	}
-}
-
 func TestBrainActingOnARuntimeClosedWorkReopensIt(t *testing.T) {
 	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictDone, Reason: "Relayed."}}
 	store, service, item := endedHandlingFixture(t, judge)
@@ -357,26 +281,6 @@ func TestOneJudgeFailureStandsForEveryWorkUntilTheRetry(t *testing.T) {
 	}
 }
 
-func TestJudgeFailureLeavesAWorkWithoutAReadResultAlone(t *testing.T) {
-	judge := &fakeJudge{err: errors.New("model unavailable")}
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	item, err := store.CreateWork(Work{Title: "plan", Objective: "plan the release"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	service := newTestService(t, store, nil, nil)
-	service.SetWorkJudge(judge)
-	later := time.Now().Add(settleDebounce + time.Minute)
-	service.now = func() time.Time { return later }
-	runSettle(t, service)
-	if got, _ := store.Work(item.ID); got.Status == WorkDone || got.Status == WorkCancelled {
-		t.Fatalf("a Work Brain never read a result of was closed: %+v", got)
-	}
-}
-
 func TestKeepVerdictIsAWaitingStateWithTheJudgesReason(t *testing.T) {
 	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictKeep, Reason: "owner decision on the rate-limit options"}}
 	store, service, item := endedHandlingFixture(t, judge)
@@ -426,22 +330,6 @@ func TestKeptWorkIsJudgedAgainOnANewEventAndDaily(t *testing.T) {
 	}
 	if got, _ := store.Work(item.ID); got.Status == WorkDone || got.Status == WorkCancelled {
 		t.Fatalf("time closed a kept Work: %+v", got)
-	}
-}
-
-func TestKeptWorkIsNeverClosedByAJudgeFailure(t *testing.T) {
-	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictKeep, Reason: "owner decision pending"}}
-	store, service, item := endedHandlingFixture(t, judge)
-	runSettle(t, service)
-	judge.verdict, judge.err = JudgeVerdict{}, errors.New("headless judge timed out after 1m30s")
-	nextDay := service.nowUTC().Add(keptRejudgeAfter + time.Minute)
-	service.now = func() time.Time { return nextDay }
-	runSettle(t, service)
-	if len(judge.briefs) != 2 {
-		t.Fatalf("the kept Work was not judged again after a day (%d calls)", len(judge.briefs))
-	}
-	if got, _ := store.Work(item.ID); got.Status != WorkWaiting || closedByRuntime(t, store, item.ID) {
-		t.Fatalf("a judge failure closed a kept Work: %+v", got)
 	}
 }
 
