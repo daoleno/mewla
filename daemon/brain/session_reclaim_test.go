@@ -143,6 +143,36 @@ func TestUntilDoneWorkAndAnUnsettledResultKeepTheirWorker(t *testing.T) {
 	}
 }
 
+// A Worker mid-turn (its Work's Attempt) is never in the set, whatever its
+// Work's state; a restart (a new Store on the same state) neither adds it nor
+// brings back a Session already reclaimed.
+func TestMidTurnWorkerIsNeverReclaimedAcrossARestart(t *testing.T) {
+	dir := t.TempDir()
+	store, service, fw := newRefusingService(t, dir, "%live", "%gone")
+	item, err := store.CreateWork(Work{Title: "live", Objective: "mid-turn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.SubmitDelegatedWorkInput("%live", "task", item.ID, "live-turn", "", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	completeWorkOn(t, store, service, fw, "%gone")
+	if err := service.ReconcileCompletedSessions(); err != nil {
+		t.Fatal(err)
+	}
+	if fw.calls["%live"] != 0 || fw.calls["%gone"] != 1 {
+		t.Fatalf("calls = %v", fw.calls)
+	}
+	reopened, reopenedService, reopenedFw := newRefusingService(t, dir, "%live", "%gone")
+	set := reclaimSet(t, reopened)
+	if len(set) != 0 {
+		t.Fatalf("after a restart the set is %+v", set)
+	}
+	if err := reopenedService.ReconcileCompletedSessions(); err != nil || len(reopenedFw.calls) != 0 {
+		t.Fatalf("restart tore down %v (%v)", reopenedFw.calls, err)
+	}
+}
+
 func containsSession(ids []string, id string) bool {
 	for _, candidate := range ids {
 		if candidate == id {

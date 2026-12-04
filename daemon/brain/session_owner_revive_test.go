@@ -98,3 +98,30 @@ func TestANewerPromptForAnotherWorkTakesTheSession(t *testing.T) {
 		t.Fatalf("old turn's report moved turn-b: %+v", owner.Attempt)
 	}
 }
+
+// Found reading the code while re-syncing spec/tla/WorkAdmission.tla: a lost
+// turn whose Worker then reported done was revived by a later running report;
+// its next done was deduped away (the turn's "done:" source was already seen)
+// and the Work read running until the lease lost it again, ~40 min.
+func TestALostTurnThatReportedDoneIsNotRevived(t *testing.T) {
+	f := newProgressBindingFixture(t)
+	f.admitted(t, "turn-a")
+	f.stall(t, "turn-a")
+	if r, err := f.report("turn-a", "done"); err != nil || !r.Matched {
+		t.Fatalf("late done = %+v err=%v", r, err)
+	}
+	r, err := f.report("turn-a", "running")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Matched || r.Rejection == "" {
+		t.Fatalf("running after done = %+v, want refused", r)
+	}
+	st, err := f.store.FSM().State(lifecycle.WorkID(f.workID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Attempt != nil || st.Status == lifecycle.StatusRunning {
+		t.Fatalf("finished turn revived: status=%s attempt=%+v", st.Status, st.Attempt)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -88,6 +89,45 @@ func TestHostStateNoiseDoesNotEndARunningHandling(t *testing.T) {
 	}
 	if !handlingEnded(t, store2, item2.ID) {
 		t.Fatal("a Turn that ended with no disposition did not end its handling")
+	}
+}
+
+// A follow-up Brain has sent but the provider has not accepted yet is its
+// disposition in flight (live: the Worker pane accepted the prompt ~10 s after
+// Brain's turn ended). Ending the Host turn then must not report it as missing.
+func TestHostTurnEndWaitsForAFollowUpInFlight(t *testing.T) {
+	store, service, item, claimed := hostHandlingFixture(t)
+	const followUp = "turn:follow-up"
+	now := time.Now()
+	if _, _, err := store.FSM().PrepareAdmission(lifecycle.WorkID(item.ID), lifecycle.PrepareAdmissionInput{
+		SessionID: "worker", TurnToken: followUp, Receipt: followUp,
+		PayloadSHA256: pendingSubmissionDigest("follow-up"), ProcessIdentity: "process-identity",
+		PaneGeneration: "pane-generation", Mode: lifecycle.AdmissionFresh, SignalProtocol: true, AttemptedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	settleCanonicalHostTurnForTest(t, store, "host", claimed.ProviderTurnID)
+	host := &classifier.Worker{ID: "host", Hidden: true, State: classifier.StateDone}
+	if _, err := service.ObserveHostSessionEvent(watcher.SessionEvent{
+		Type: "worker_state_change", WorkerID: "host", Worker: host, TurnID: claimed.ProviderTurnID,
+		OldState: string(classifier.StateRunning), NewState: string(classifier.StateDone),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if handlingEnded(t, store, item.ID) {
+		t.Fatal("Host turn end ended the handling while a follow-up was in flight")
+	}
+	if _, err := store.FSM().AcceptAdmissionBySignal(lifecycle.WorkID(item.ID), followUp, "worker"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SyncWorkProjection(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := store.Work(item.ID); after.Review != nil {
+		t.Fatalf("accepted follow-up left the review open: %+v", after.Review)
+	}
+	if handlingEnded(t, store, item.ID) {
+		t.Fatal("accepted follow-up left an ended handling")
 	}
 }
 

@@ -116,6 +116,29 @@ func TestCleanHomeShipsAutonomousPolicyAndRepairPreservesPrivateOverlays(t *test
 	_ = store
 }
 
+func TestNewStorePreservesUnmarkedDocumentAndAppendsCanonicalBlock(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(workspace, "AGENTS.md")
+	custom := []byte("# Existing Workspace Notes\n\nKeep every old and user-authored byte.  \n")
+	if err := os.WriteFile(path, custom, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := NewStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := store.managedMarkdownSpecs()[0]
+	want := appendManagedBlock(custom, canonicalManagedBlock(spec))
+	if got := mustReadFile(t, path); !bytes.Equal(got, want) {
+		t.Fatalf("unmarked AGENTS.md was not preserved\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestNewStoreUpgradesMarkedBlockInPlaceAndSecondRunIsExact(t *testing.T) {
 	root := t.TempDir()
 	workspace := filepath.Join(root, "workspace")
@@ -154,6 +177,32 @@ func TestNewStoreUpgradesMarkedBlockInPlaceAndSecondRunIsExact(t *testing.T) {
 		t.Fatal("second NewStore changed canonical AGENTS.md bytes")
 	}
 	assertFileMtime(t, path, fixed)
+}
+
+func TestNewStoreConsolidatesMarkedBlocksAndPreservesAllExteriorBytes(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(workspace, "AGENTS.md")
+	oldBlock := []byte(managedStartMarker(brainWorkersManagedID) + "\nold\n" + managedEndMarker(brainWorkersManagedID))
+	prefix := []byte("USER BEFORE\n")
+	between := []byte("\nUSER BETWEEN BLOCKS\n")
+	suffix := []byte("\nUSER AFTER\n")
+	input := bytes.Join([][]byte{prefix, oldBlock, between, oldBlock, suffix}, nil)
+	if err := os.WriteFile(path, input, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := NewStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := bytes.Join([][]byte{prefix, canonicalManagedBlock(store.managedMarkdownSpecs()[0]), between, suffix}, nil)
+	if got := mustReadFile(t, path); !bytes.Equal(got, want) {
+		t.Fatalf("consolidation changed exterior bytes\ngot:\n%s\nwant:\n%s", got, want)
+	}
 }
 
 func TestManagedMarkerValidationRejectsCorruptionAndForeignIDs(t *testing.T) {
@@ -270,6 +319,35 @@ func TestNewStoreInitializesExactlyEmptyProfile(t *testing.T) {
 	}
 	if got := mustReadFile(t, path); string(got) != defaultProfileNotes {
 		t.Fatalf("empty profile = %q, want %q", got, defaultProfileNotes)
+	}
+}
+
+func TestNewStorePreservesEveryExistingNonEmptySoul(t *testing.T) {
+	souls := map[string][]byte{
+		"minimal heading":  []byte("# Brain Soul\n\n"),
+		"whitespace":       []byte(" \n\t\n"),
+		"old looking text": []byte("# Brain Soul\n\nKnown principles: keep this.  \n"),
+	}
+	for name, soul := range souls {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			workspace := filepath.Join(root, "workspace")
+			if err := os.MkdirAll(workspace, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(workspace, "soul.md")
+			if err := os.WriteFile(path, soul, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			fixed := time.Date(2005, 5, 6, 7, 8, 9, 0, time.UTC)
+			if err := os.Chtimes(path, fixed, fixed); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := NewStore(root); err != nil {
+				t.Fatal(err)
+			}
+			assertBytesAndMtime(t, path, soul, fixed)
+		})
 	}
 }
 

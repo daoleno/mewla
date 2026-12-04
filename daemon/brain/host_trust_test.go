@@ -100,6 +100,28 @@ func TestClaudeHostTrustsItsWorkspaceBeforeLaunch(t *testing.T) {
 	}
 }
 
+func TestClaudeHostTrustHonorsConfigDirAndWrappedCommand(t *testing.T) {
+	home := t.TempDir()
+	configDir := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+	service, fw, store := claudeHostService(t)
+
+	// The real Host command carries an env PATH wrapper and a quoted JSON
+	// --settings; the trust step must parse it rather than fail the launch.
+	service.trustHostWorkspace(`env PATH=/opt/mewla:$PATH claude --permission-mode bypassPermissions --settings '{"skipDangerousModePermissionPrompt":true}' --add-dir '/w'`, nil)
+	if projects := trustedProjects(t, filepath.Join(configDir, ".claude.json")); projects[store.WorkspacePath()]["hasTrustDialogAccepted"] != true {
+		t.Fatalf("CLAUDE_CONFIG_DIR not trusted: %#v", projects)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("HOME config written despite CLAUDE_CONFIG_DIR: %v", err)
+	}
+	if _, err := service.EnsureHostSnapshot(); err != nil || len(fw.created) != 1 {
+		t.Fatalf("host launch err=%v created=%#v", err, fw.created)
+	}
+}
+
 func TestClaudeHostTrustFailureStillLaunchesHost(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -110,6 +132,29 @@ func TestClaudeHostTrustFailureStillLaunchesHost(t *testing.T) {
 	service, fw, _ := claudeHostService(t)
 	if _, err := service.EnsureHostSnapshot(); err != nil || len(fw.created) != 1 {
 		t.Fatalf("host launch err=%v created=%#v", err, fw.created)
+	}
+}
+
+func TestNonClaudeHostLeavesClaudeConfigAlone(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("MEWLA_BRAIN_HOST_EXECUTOR", "codex")
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw := &fakeWatcher{}
+	service := newTestService(t, store, fw, work.NewExecutorConfig(map[string]work.Executor{"codex": {Name: "codex", Command: "codex"}}))
+	if _, err := service.EnsureHostSnapshot(); err != nil || len(fw.created) != 1 {
+		t.Fatalf("host launch err=%v created=%#v", err, fw.created)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude.json")); !os.IsNotExist(err) {
+		t.Fatalf("Codex host touched Claude config: %v", err)
+	}
+	// Codex's startup self-update takes the first Enter and exits: the host starts with it off, as delegated Workers do.
+	if got := fw.created[0].opts.Command; strings.Count(got, "-c check_for_update_on_startup=false") != 1 {
+		t.Fatalf("Codex host command = %q, want the update check off once", got)
 	}
 }
 

@@ -1461,6 +1461,69 @@ func TestServiceSnapshotCreatesHiddenHostSession(t *testing.T) {
 	}
 }
 
+// Grok always-approve chrome previously false-positive blocked sessions. Blocked
+// status must not by itself replace the Brain host on Snapshot/foreground re-entry.
+func TestServiceSnapshotReusesGrokHostEvenWhenClassifiedBlocked(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostID := "mewla-worker-brain-reuse:@29"
+	if err := store.SetHostSession(hostID, "grok"); err != nil {
+		t.Fatal(err)
+	}
+	fw := &fakeWatcher{
+		sessions: map[string]*classifier.Worker{
+			hostID: {
+				ID:      hostID,
+				Name:    "Brain (" + hostID + ")",
+				Cwd:     store.WorkspacePath(),
+				Command: "grok",
+				State:   classifier.StateBlocked,
+				Summary: "╰───── Grok 4.5 (high) · always-approve ─╯",
+				Hidden:  true,
+			},
+		},
+	}
+	fw.workers = append(fw.workers, fw.sessions[hostID])
+	service := newTestService(t, store, fw, &work.ExecutorConfig{
+		ByName: map[string]work.Executor{
+			"grok":  {Name: "grok", Command: "grok", Kind: "grok"},
+			"codex": {Name: "codex", Command: "codex"},
+		},
+	})
+	// Prefer the recorded grok host executor for this Snapshot path.
+	t.Setenv("MEWLA_BRAIN_HOST_EXECUTOR", "grok")
+
+	first, err := service.EnsureHostSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.EnsureHostSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fw.created) != 0 {
+		t.Fatalf("blocked chrome must not replace host, created %#v", fw.created)
+	}
+	if len(fw.killed) != 0 {
+		t.Fatalf("blocked chrome must not kill host, killed %#v", fw.killed)
+	}
+	if first.HostWorker == nil || first.HostWorker.ID != hostID {
+		t.Fatalf("first host = %#v", first.HostWorker)
+	}
+	if second.HostWorker == nil || second.HostWorker.ID != hostID {
+		t.Fatalf("second host = %#v", second.HostWorker)
+	}
+	hostSession, err := store.HostSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hostSession.ID != hostID || hostSession.ExecutorID != "grok" {
+		t.Fatalf("host session = %+v", hostSession)
+	}
+}
+
 func TestServiceSnapshotResumesCodexFromTranscriptPathOnly(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {

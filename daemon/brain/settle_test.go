@@ -333,6 +333,22 @@ func TestKeptWorkIsJudgedAgainOnANewEventAndDaily(t *testing.T) {
 	}
 }
 
+func TestKeptWorkIsNeverClosedByAJudgeFailure(t *testing.T) {
+	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictKeep, Reason: "owner decision pending"}}
+	store, service, item := endedHandlingFixture(t, judge)
+	runSettle(t, service)
+	judge.verdict, judge.err = JudgeVerdict{}, errors.New("headless judge timed out after 1m30s")
+	nextDay := service.nowUTC().Add(keptRejudgeAfter + time.Minute)
+	service.now = func() time.Time { return nextDay }
+	runSettle(t, service)
+	if len(judge.briefs) != 2 {
+		t.Fatalf("the kept Work was not judged again after a day (%d calls)", len(judge.briefs))
+	}
+	if got, _ := store.Work(item.ID); got.Status != WorkWaiting || closedByRuntime(t, store, item.ID) {
+		t.Fatalf("a judge failure closed a kept Work: %+v", got)
+	}
+}
+
 func TestJudgeRunErrorNamesTheRouteAndTheUpstreamAnswer(t *testing.T) {
 	dir := t.TempDir()
 	settings := dir + "/settings.json"

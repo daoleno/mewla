@@ -75,6 +75,94 @@ func executorConformanceFixtures() []conformanceFixture {
 	}
 }
 
+// TestAdapterConformanceSharedHarness drives every executor fixture through
+// the same canonical pipeline: correlated admission → provider running →
+// bound terminal, exactly one actionable wake per (session, turn, kind), and
+// deterministic FactIDs that dedupe on replay and across restart.
+func TestAdapterConformanceSharedHarness(t *testing.T) {
+	for _, fixture := range executorConformanceFixtures() {
+		t.Run(fixture.provider, func(t *testing.T) {
+			store, sessionID, turnID := ledgerTestStore(t)
+			acceptedAt := time.Date(2026, 8, 7, 10, 0, 0, 0, time.UTC)
+			fixture.admission.At = acceptedAt.Add(2 * time.Second)
+
+			// (a) admission tuple + (d) stable native identity: the receipt
+			// admission fact binds the turn deterministically.
+			if _, _, err := store.ApplyTurnFact(watcher.TurnFact{
+				SessionID: sessionID, TurnID: turnID,
+				Class:     watcher.EvidenceReceipt,
+				Kind:      "admission",
+				SourceID:  "receipt\x00" + turnID + "\x00accepted\x00payload",
+				Admission: fixture.admission,
+				At:        acceptedAt.Add(2 * time.Second),
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			// (b) activity status stream with start.
+			running := watcher.TurnFact{
+				SessionID: sessionID, TurnID: turnID,
+				Class:      watcher.EvidenceProvider,
+				Kind:       "running",
+				SourceID:   fixture.sourceID,
+				Cursor:     fixture.admission.Cursor,
+				Admission:  fixture.admission,
+				ActivityID: fixture.activityID,
+				StartedAt:  acceptedAt.Add(3 * time.Second),
+				At:         acceptedAt.Add(4 * time.Second),
+			}
+			snapshot, changed, err := store.ApplyTurnFact(running)
+			if err != nil || !changed || snapshot.Status != watcher.TurnRunning {
+				t.Fatalf("adapter running = (%+v, %v, %v)", snapshot, changed, err)
+			}
+
+			// (c) turn-bound terminal via activity identity / admission tuple.
+			done := running
+			done.Kind = "done"
+			done.SettledAt = acceptedAt.Add(9 * time.Second)
+			snapshot, changed, err = store.ApplyTurnFact(done)
+			if err != nil || !changed || snapshot.Status != watcher.TurnDone {
+				t.Fatalf("adapter terminal = (%+v, %v, %v)", snapshot, changed, err)
+			}
+			workItem, _, _ := store.WorkByAttemptSession(sessionID)
+			row, found := turnEvent(t, store, workItem.ID, "session:"+sessionID+":turn:"+turnID+":session.done")
+			if !found || row.Actionable {
+				t.Fatalf("adapter done row = %+v found=%v", row, found)
+			}
+
+			// Exactly one actionable wake per (session, turn, kind).
+			actionable := 0
+			events, _ := store.ListWorkEvents(workItem.ID)
+			for _, event := range events {
+				if event.Actionable && strings.HasPrefix(event.DedupeKey, "lifecycle:") {
+					actionable++
+				}
+			}
+			if actionable != 1 {
+				t.Fatalf("adapter actionable wakes = %d, want exactly one", actionable)
+			}
+
+			// Deterministic FactID: replay and restart re-read dedupe.
+			if _, changed, err := store.ApplyTurnFact(done); err != nil || changed {
+				t.Fatalf("adapter terminal replay changed state: %v err=%v", changed, err)
+			}
+			restarted, err := NewStore(store.Root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, changed, err := restarted.ApplyTurnFact(done); err != nil || changed {
+				t.Fatalf("adapter terminal restart re-read changed state: %v err=%v", changed, err)
+			}
+
+			// Terminal turns are immutable; failed/error statuses map to
+			// failed only as bound facts.
+			if _, changed, err := restarted.ApplyTurnFact(running); err != nil || changed {
+				t.Fatalf("adapter terminal turn reopened: %v err=%v", changed, err)
+			}
+		})
+	}
+}
+
 // TestAdapterConformanceFailedTerminalMapsExactlyOnce drives the failed
 // status mapping (interrupted/cancelled/error) through the shared harness.
 func TestAdapterConformanceFailedTerminalMapsExactlyOnce(t *testing.T) {
@@ -118,6 +206,26 @@ func TestAdapterConformanceFailedTerminalMapsExactlyOnce(t *testing.T) {
 				t.Fatalf("provider evidence replaced canonical review identity: work=%+v row=%+v", workItem, row)
 			}
 		})
+	}
+}
+
+// TestAdapterConformanceDeterministicFactIDs distinct fixtures never collide:
+// FactID is a hash of (session, turn, class, kind, stable source identity).
+func TestAdapterConformanceDeterministicFactIDs(t *testing.T) {
+	seen := map[string]string{}
+	for _, fixture := range executorConformanceFixtures() {
+		key := watcher.TurnFactID("session", "turn", watcher.EvidenceProvider, "running", fixture.sourceID)
+		if previous, exists := seen[key]; exists {
+			t.Fatalf("FactID collision between %s and %s: %s", previous, fixture.provider, key)
+		}
+		seen[key] = fixture.provider
+		again := watcher.TurnFactID("session", "turn", watcher.EvidenceProvider, "running", fixture.sourceID)
+		if again != key {
+			t.Fatalf("FactID not deterministic for %s", fixture.provider)
+		}
+	}
+	if len(seen) != len(executorConformanceFixtures()) {
+		t.Fatalf("FactID count = %d, want %d", len(seen), len(executorConformanceFixtures()))
 	}
 }
 
