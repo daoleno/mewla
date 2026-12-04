@@ -206,8 +206,11 @@ export function startMac(): void {
   // Start at login is on by default (it is how the cat comes back, DESIGN-MAC.md §2.4), once: the person's choice
   // stands after that. Only the release; Mewla Dev never registers a login item.
   if (params.release) {
-    void Storage.getItem(LOGIN_DEFAULT_KEY).then((done) => {
+    void Storage.getItem(LOGIN_DEFAULT_KEY).then(async (done) => {
       if (done) return;
+      // Only once the daemon's LaunchAgent is registered (client/macos agent.rs `wait_configured`): the two never
+      // write to Background Task Management at once.
+      await host.call("app.configured", {}, { timeout: 310_000 }).catch(() => false);
       // What the system says afterwards is logged: the release's first run is proven by it (macos-app.yml, `update`).
       return setStartAtLogin(true).then(() => Application.launchAtLogin()).then((on) => { console.log(`start at login: ${on ? "on" : "off"} after the first run's default`); return Storage.setItem(LOGIN_DEFAULT_KEY, "1"); });
     }).catch((error) => console.warn("start at login:", error));

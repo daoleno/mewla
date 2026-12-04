@@ -401,6 +401,16 @@ fn install_host(
         });
     }
 
+    // `app.configured` → bool: this launch's takeover and the daemon's registration are over (agent.rs), or `release`
+    // is false; ui/mac/mac.ts registers the first run's login item only after it.
+    host.handle("app.configured", move |call| {
+        let Some(reply) = call.into_reply() else { return };
+        std::thread::spawn(move || {
+            let done = !release || agent::wait_configured(std::time::Duration::from_secs(300));
+            reply.reply(Ok::<Value, String>(json!(done)));
+        });
+    });
+
     host.handle("app.pairing", move |call| {
         let Some(reply) = call.into_reply() else { return };
         let config = config.clone();

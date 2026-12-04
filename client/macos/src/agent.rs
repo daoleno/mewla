@@ -46,7 +46,25 @@ pub fn adopt_and_register(home: &Path, cli: &Path) -> Vec<String> {
     if let Err(error) = configure(home, cli, &mut said) {
         said.push(error);
     }
+    let (done, changed) = &CONFIGURED;
+    if let Ok(mut done) = done.lock() {
+        *done = true;
+    }
+    changed.notify_all();
     said
+}
+
+/// Whether this launch's takeover and registration are over (`adopt_and_register` returned).
+static CONFIGURED: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
+
+/// Waits until this launch's takeover and registration are over, `timeout` at most; true once they are. The first
+/// run's login item (`SMAppService.mainApp`, ui/mac/mac.ts) waits for it, so the two never write to Background Task
+/// Management at once: the one first launch whose agent launchd refused (EX_CONFIG, v0.4.49's launch smoke) is also
+/// the one where the login item was registered between the agent's registration and its first spawn.
+pub fn wait_configured(timeout: Duration) -> bool {
+    let (done, changed) = &CONFIGURED;
+    let Ok(guard) = done.lock() else { return false };
+    changed.wait_timeout_while(guard, timeout, |done| !*done).is_ok_and(|(done, _)| *done)
 }
 
 fn configure(home: &Path, cli: &Path, said: &mut Vec<String>) -> Result<(), String> {
@@ -148,8 +166,12 @@ fn configure(home: &Path, cli: &Path, said: &mut Vec<String>) -> Result<(), Stri
             return Err("installed daemon could not recover the previous app installation".into());
         }
         fs::write(installed, b"1").map_err(|e| e.to_string())?;
-    } else {
-        register(said);
+    } else if register(said, cli == Path::new(INSTALLED_CLI)) == Registered::RefusedInApplications {
+        // launchd finds the bundle job's program through the app's identifier, and refused what it found: the job
+        // that names its program by path instead (`mewla boot install`'s takeover uses it), from now on.
+        register_installed(said)?;
+        fs::write(installed, b"1").map_err(|e| e.to_string())?;
+        said.push("the installed job runs the daemon from now on".into());
     }
     link_cli(home, cli, said);
     refresh_daemon(cli, said);
@@ -242,8 +264,9 @@ pub const LOGIN_ITEM_OFF: &str = "Mewla is off in Login Items";
 /// Why the daemon's job cannot start, when this launch found that it cannot.
 pub fn launch_problem() -> Option<String> {
     let problem = LAUNCH_PROBLEM.lock().ok().map(|p| p.clone()).filter(|p| !p.is_empty())?;
-    // A job that started since (launchd's next try, the person's switch in Login Items) has no problem.
-    (!installed_running()).then_some(problem)
+    // A job that started since (launchd's next try, the person's switch in Login Items) has no problem: the installed
+    // job (after a CLI takeover) or the bundle's.
+    (!installed_running() && !bundle_running()).then_some(problem)
 }
 
 fn installed_target() -> String {
@@ -437,94 +460,138 @@ fn app_job_running(listing: &str) -> bool {
             .any(|line| line.trim().split(" (mode:").next() == Some(&*format!("program identifier = {APP_PROGRAM}")))
 }
 
-/// Registers the bundle's LaunchAgent and waits for launchd to load it. `status()` alone is not enough: right after
+/// Whether launchd runs the app's bundle job from this app (not an older app's program under the same label).
+fn bundle_running() -> bool {
+    launchd_listing(&format!("{}/{LABEL}", domain())).is_some_and(|listing| app_job_running(&listing))
+}
+
+/// Waits for an unregistered job to leave launchd; one Background Task Management no longer knows may outlive its
+/// unregistration, so launchd's own way follows.
+fn unload(target: &str, said: &mut Vec<String>) {
+    if wait(45, || launchd_listing(target).is_none()) {
+        return;
+    }
+    let out = launchctl(&["bootout", target]);
+    said.push(format!("still loaded after unregister; bootout: {out:?}"));
+    if !wait(15, || launchd_listing(target).is_none()) {
+        // Registered anyway: smd replaces a job it holds as it registers (the owner's Mac, 23:21).
+        said.push("still loaded after bootout; registering over it".into());
+    }
+}
+
+/// Registers the bundle's LaunchAgent and waits until launchd runs it. `status()` alone is not enough: right after
 /// a takeover, Background Task Management still holds the old install's item under the same label, and the service
-/// reads as enabled while launchd has no job; registering again (after unregistering) loads the app's.
-fn register(said: &mut Vec<String>) {
-    // SAFETY: getuid has no preconditions.
-    let target = format!("gui/{}/{LABEL}", unsafe { getuid() });
-    // The app's job runs the bundle's program (`program identifier = Contents/MacOS/Mewla`; an older app's loaded job,
-    // `Contents/Helpers/mewla`, is not ours and is registered again below); boot install's ran
-    // `~/Applications/Mewla.app/Contents/MacOS/mewla`.
-    let ours = || launchd_listing(&target).is_some_and(|listing| app_job_running(&listing));
+/// reads as enabled while launchd has no job; registering again (after unregistering) loads the app's. A job launchd
+/// cannot set up (EX_CONFIG: its program never ran) is unregistered, waited out of launchd and registered again, three
+/// rounds at most; one launchd still refuses is said in This Mac (`launch_problem`), not left as "Mewla is not
+/// running". Each step is said, for the app's log.
+#[derive(Debug, PartialEq, Eq)]
+enum Registered {
+    /// Running, starting, or refused with its reason kept for This Mac.
+    Done,
+    /// launchd refused the bundle job (EX_CONFIG) of an app in /Applications, which has the installed job instead.
+    RefusedInApplications,
+}
+
+fn register(said: &mut Vec<String>, in_applications: bool) -> Registered {
+    let target = format!("{}/{LABEL}", domain());
+    // Proof only (the launch smoke, macos-launch-repeat.yml): launchd's refusal could not be brought about on purpose, so
+    // `fallback` takes a running bundle job for a refused one, and `refuse` also as if the app were not in
+    // /Applications; everything after that is what a real refusal gets.
+    let proof = std::env::var("MEWLA_APP_PROOF_REFUSE_BUNDLE_JOB").ok().filter(|v| v == "fallback" || v == "refuse");
+    let in_applications = in_applications && proof.as_deref() != Some("refuse");
+    if let Some(proof) = &proof {
+        said.push(format!("proof: launchd's refusal of the bundle job is assumed ({proof})"));
+    }
+    let describe = |listing: Option<&str>| listing.map(|l| launchjob::describe(&launchjob::read(l))).unwrap_or_else(|| "not loaded".into());
     // SAFETY: plain calls of SMAppService with a valid string.
     unsafe {
         let service = SMAppService::agentServiceWithPlistName(&NSString::from_str(&format!("{LABEL}.plist")));
         let status = service.status();
-        if status == SMAppServiceStatus::Enabled && ours() {
+        if status == SMAppServiceStatus::Enabled && bundle_running() && proof.is_none() {
             said.push("the daemon's LaunchAgent is registered and loaded".into());
-            return;
+            set_problem("");
+            return Registered::Done;
         }
         if status == SMAppServiceStatus::Enabled {
+            // An older app's job (`Contents/Helpers/mewla`), or one launchd has not loaded: registered again below.
             let out = service.unregisterAndReturnError();
             said.push(format!(
-                "enabled but not loaded: unregistered ({:?})",
+                "enabled but not ours ({}): unregistered ({:?})",
+                describe(launchd_listing(&target).as_deref()),
                 out.err().map(|e| e.localizedDescription().to_string())
             ));
+            unload(&target, said);
         }
-        // Right after a takeover Background Task Management still holds the old install's item under this label and
-        // refuses the registration (Operation not permitted) until it collects it, about a minute after its plist went
-        // (proven on a clean macOS 26 runner: registered on the 8th try): try again until it lets go.
-        let mut tries = 0;
-        let mut repaired = false;
-        'registration: loop {
-            tries += 1;
-            match service.registerAndReturnError() {
-                Ok(()) => {
-                    said.push(format!(
-                        "registered the daemon's LaunchAgent (try {tries}; was {}, now {})",
-                        status.0,
-                        service.status().0
-                    ));
-                    for _ in 0..40 {
-                        if let Some(listing) = launchd_listing(&target) {
-                            if app_job_running(&listing) {
-                                said.push(format!("launchd runs {target} from the app"));
-                                return;
-                            }
-                            if !repaired
-                                && listing
-                                    .lines()
-                                    .any(|line| matches!(line.trim(), "last exit code = 78: EX_CONFIG" | "last exit code = 78"))
-                            {
-                                match service.unregisterAndReturnError() {
-                                    Ok(()) => {
-                                        repaired = true;
-                                        said.push("unregistered the unresolved bundle job after EX_CONFIG".into());
-                                        continue 'registration;
-                                    }
-                                    Err(err) => {
-                                        said.push(format!("unregister unresolved job: {}", err.localizedDescription()));
-                                        return;
-                                    }
-                                }
-                            }
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(500));
+        for round in 1..=3 {
+            // Right after a takeover Background Task Management still holds the old install's item under this label
+            // and refuses the registration (Operation not permitted) until it collects it, about a minute after its
+            // plist went (proven on a clean macOS 26 runner: registered on the 8th try): try again until it lets go.
+            let mut tries = 0;
+            loop {
+                tries += 1;
+                match service.registerAndReturnError() {
+                    Ok(()) => {
+                        said.push(format!(
+                            "registered the daemon's LaunchAgent (round {round}, try {tries}; was {}, now {})",
+                            status.0,
+                            service.status().0
+                        ));
+                        break;
                     }
-                    said.push(format!("launchd did not start {target}"));
-                    return;
-                }
-                Err(err) if tries < 10 => {
-                    said.push(format!(
-                        "register try {tries}: {} (code {}, status {})",
-                        err.localizedDescription(),
-                        err.code(),
-                        service.status().0
-                    ));
-                    std::thread::sleep(std::time::Duration::from_secs(10));
-                }
-                Err(err) => {
-                    said.push(format!(
-                        "the daemon's LaunchAgent: {} (code {}, status {})",
-                        err.localizedDescription(),
-                        err.code(),
-                        service.status().0
-                    ));
-                    return;
+                    Err(err) => {
+                        said.push(format!(
+                            "register round {round} try {tries}: {} (code {}, status {})",
+                            err.localizedDescription(),
+                            err.code(),
+                            service.status().0
+                        ));
+                        if tries >= 10 {
+                            let line = fail(REFUSED, said, "the daemon's LaunchAgent could not be registered");
+                            said.push(line);
+                            return Registered::Done;
+                        }
+                        std::thread::sleep(Duration::from_secs(10));
+                    }
                 }
             }
+            if service.status() == SMAppServiceStatus::RequiresApproval {
+                let line = fail(LOGIN_ITEM_OFF, said, "the daemon's LaunchAgent needs approval in Login Items");
+                said.push(line);
+                return Registered::Done;
+            }
+            // Its first spawn tells: running, or refused at once (EX_CONFIG).
+            wait(20, || launchd_listing(&target).is_some_and(|l| app_job_running(&l) || launchjob::read(&l).ex_config));
+            let listing = launchd_listing(&target);
+            said.push(format!("{target} after round {round}: {}", describe(listing.as_deref())));
+            match listing.as_deref().filter(|_| proof.is_none()) {
+                Some(listing) if app_job_running(listing) => {
+                    said.push(format!("launchd runs {target} from the app"));
+                    set_problem("");
+                    return Registered::Done;
+                }
+                Some(listing) if !launchjob::read(listing).ex_config && !launchjob::read(listing).running => {
+                    // Loaded, not refused, not running yet: launchd's throttle; the daemon follows.
+                    said.push(format!("launchd holds {target}; it starts it"));
+                    set_problem("");
+                    return Registered::Done;
+                }
+                _ => {}
+            }
+            let refused = proof.is_some() || listing.as_deref().is_some_and(|listing| launchjob::read(listing).ex_config);
+            // Refused (EX_CONFIG), not loaded, or running something not the app's: out of launchd before it is
+            // registered again, or the registration reuses the job launchd already refuses.
+            if let Err(err) = service.unregisterAndReturnError() {
+                said.push(format!("unregister round {round}: {}", err.localizedDescription()));
+            }
+            unload(&target, said);
+            if refused && in_applications {
+                return Registered::RefusedInApplications;
+            }
         }
+        let line = fail(REFUSED, said, &format!("launchd still refuses {target}"));
+        said.push(line);
+        Registered::Done
     }
 }
 

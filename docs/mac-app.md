@@ -78,8 +78,11 @@ Mewla asks for **Accessibility** and **Screen Recording** if it lacks them.
 - **This Mac** is always one of the app's computers. The app reaches it at its own
   loopback address, with no pairing step, and it cannot be removed. When its
   Mewla is not running, This Mac says so wherever it shows, and why when macOS
-  will not start it (for example, Mewla turned off in Login Items). An older
-  login item that macOS refuses to start is replaced when the app opens.
+  will not start it (for example, Mewla turned off in Login Items, or "macOS is
+  not letting Mewla start"). A login item that macOS refuses to start, an older
+  one or a new one, is registered again when the app opens; for an app in
+  **Applications** that macOS still refuses, the app switches to a login item
+  that names its daemon by path.
 - The `mewla` command ([CLI](cli.md)) is the app's own, linked into
   `~/.local/bin/mewla`.
 - The daemon's device key and other secrets are kept in your login Keychain
