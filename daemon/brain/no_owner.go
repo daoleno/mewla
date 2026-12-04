@@ -27,13 +27,18 @@ import (
 // a person or failed) is never closed by the runtime: when nothing owns it
 // once Brain has read it, it has no owner. Such Works, and Works closed done
 // whose last result names something left undone (leftovers, read by the
-// progress judge), reach Brain in one list event, each once per lifecycle
-// revision: Brain gives each an owner or closes it. The list is Brain's and
+// progress judge), reach Brain in one list event: Brain gives each an owner
+// or closes it. A Work still with no owner comes back on the list once a day
+// until it has one or is closed; leftovers are listed once. The list is Brain's and
 // never the person's. Nothing is closed or changed behind Brain's back.
 const (
 	// noOwnerListLimit bounds the event; the rest are counted and listed once
 	// Brain has read this list.
 	noOwnerListLimit = 8
+
+	// noOwnerRelistAfter is how long a Work Brain left with no owner stays
+	// off the list before it comes back.
+	noOwnerRelistAfter = 24 * time.Hour
 
 	noOwnerWorkPrefix = "no-owner:"
 	noOwnerEventKind  = "work.no_owner"
@@ -54,8 +59,8 @@ const (
 
 // WorkUnowned is what the no-owner list knows of one Work.
 type WorkUnowned struct {
-	// Listed is the lifecycle revision the Work was last listed at: a Work is
-	// listed once per revision, so only a new owner that lapses lists it again.
+	// Listed is the lifecycle revision the Work was last listed at, ListedAt
+	// when: at the same revision it is listed again only a day later.
 	Listed   uint64     `json:"listed,omitempty"`
 	ListedAt *time.Time `json:"listed_at,omitempty"`
 	// Leftovers are what the progress judge read as left undone when the Work
@@ -183,13 +188,17 @@ func (s *Service) ownerless(item Work, now time.Time) (OwnerlessWork, bool) {
 	return entry, true
 }
 
-// listedBefore says the Work was handed to Brain at this state already.
-func listedBefore(item Work, entry OwnerlessWork) bool {
+// listedBefore says the Work was handed to Brain at this state within the
+// last day. One Brain read and left with no owner comes back on the next list
+// once a day until it has an owner or is closed (Brain 12-04: otherwise
+// "Brain forgot" again). Leftovers are candidates for Brain to decide, once.
+func listedBefore(item Work, entry OwnerlessWork, now time.Time) bool {
 	unowned := item.Unowned
 	if entry.Why == NoOwnerLeftovers {
 		return unowned != nil && unowned.LeftoversListed
 	}
-	return unowned != nil && unowned.ListedAt != nil && unowned.Listed == entry.revision
+	return unowned != nil && unowned.ListedAt != nil && unowned.Listed == entry.revision &&
+		now.Sub(*unowned.ListedAt) < noOwnerRelistAfter
 }
 
 // listedWithNoOwner says the Work went on the no-owner list at its current
@@ -216,7 +225,7 @@ func (s *Service) noOwnerWorks(now time.Time, carried map[string]bool) (listed [
 			continue
 		}
 		switch {
-		case !listedBefore(item, entry):
+		case !listedBefore(item, entry, now):
 			fresh = true
 		case !carried[item.ID]:
 			continue

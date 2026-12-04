@@ -734,10 +734,11 @@ released), a model judgment with no keyword rules. They reach Brain in one Work
 `no-owner:<time>` ("Works with no owner") with one actionable `work.no_owner`
 event listing up to 8 (Work id, title, status, why, the person's last line,
 what the wait named, what is unmet, since, for how long); Brain's event input
-carries it as `no_owner`. Each Work is listed once per lifecycle revision (the
-mark is `unowned.listed` on the Work; leftovers once, `unowned.leftovers_listed`),
-so a Work that gets an owner and loses it again is listed again, and one Brain
-leaves as it is is not. While Brain has a list (delivered or being read)
+carries it as `no_owner`. A Work is listed when it loses its owner and, while
+Brain leaves it with none, again once a day on the next list until it has an
+owner or is closed (the mark is `unowned.listed`/`listed_at` on the Work, the
+lifecycle revision and time it was listed); leftovers are listed once
+(`unowned.leftovers_listed`). While Brain has a list (delivered or being read)
 nothing new is raised, unless Brain was handed it over a day ago and still
 holds it (a quarantined delivery): then the next list carries its Works. A
 list Brain has not been handed yet is replaced by a newer one carrying its
@@ -748,7 +749,7 @@ Works (and the permission-answers list) are left out of `current_work`. The list
 call) once Brain's reading ends. On the first start with ends, every open wait
 without one gets the default end from that moment (written once), so the
 upgrade raises nothing. Before 12-04 the list held only waits past their end
-(`overdue-waits:<time>`, `work.waits_overdue`) and was raised again every day.
+(`overdue-waits:<time>`, `work.waits_overdue`).
 
 **Permission answers** reach Brain by the same lane (`brain/grant_answers.go`).
 A sealed permission card (granted, or Not now) writes its one line to a Work

@@ -135,19 +135,68 @@ func TestAPartialResultBrainAnsweredInProseIsNotClosed(t *testing.T) {
 	}
 	readList(t, store, service, lists[0])
 
-	// Once: later looks, the same day or days on, raise nothing more while
-	// the Work stays as it is.
-	for _, step := range []time.Duration{30 * time.Minute, 24 * time.Hour, 72 * time.Hour} {
+	// Once a day: later looks the same day raise nothing more while the Work
+	// stays as it is.
+	for _, step := range []time.Duration{30 * time.Minute, 20 * time.Hour} {
 		later := service.nowUTC().Add(step)
 		service.now = func() time.Time { return later }
 		runSettle(t, service)
 		raiseNoOwner(t, service)
 	}
 	if got := noOwnerLists(t, store); len(got) != 1 {
-		t.Fatalf("the Work was listed again: %d lists", len(got))
+		t.Fatalf("the Work was listed again within the day: %d lists", len(got))
 	}
 	if got, _ := store.Work(item.ID); got.Status == WorkDone || len(judge.briefs) != 0 {
 		t.Fatalf("the Work closed later (%s) or was judged (%d)", got.Status, len(judge.briefs))
+	}
+}
+
+// Brain read the list and left the Work with no owner: it comes back once a
+// day, on the same single list, until it has an owner or is closed (Brain
+// 12-04: otherwise "Brain forgot" again).
+func TestAWorkLeftOwnerlessComesBackDailyUntilOwned(t *testing.T) {
+	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictDone, Reason: "x"}}
+	store, service, item := endedHandlingFixture(t, judge)
+	judgedOutcomes(t, store, item.ID, OutcomeTodo, OutcomeDone)
+	advance := func(d time.Duration) {
+		later := service.nowUTC().Add(d)
+		service.now = func() time.Time { return later }
+	}
+	openLists := func() []Work {
+		var open []Work
+		for _, list := range noOwnerLists(t, store) {
+			if list.Status != WorkDone && list.Status != WorkCancelled {
+				open = append(open, list)
+			}
+		}
+		return open
+	}
+	raiseNoOwner(t, service)
+	readList(t, store, service, openLists()[0])
+
+	for day := 1; day <= 2; day++ {
+		advance(WaitDefaultEnd)
+		raiseNoOwner(t, service)
+		raiseNoOwner(t, service)
+		open := openLists()
+		if len(noOwnerLists(t, store)) != day+1 || len(open) != 1 {
+			t.Fatalf("day %d: lists %d, open %d; want one more list", day, len(noOwnerLists(t, store)), len(open))
+		}
+		if entry, ok := listedOn(t, store, open[0])[item.ID]; !ok || entry.Why != NoOwnerNotFinished {
+			t.Fatalf("day %d: the Work is not back on the list: %+v", day, listedOn(t, store, open[0]))
+		}
+		readList(t, store, service, open[0])
+	}
+
+	// Brain closes it: it never comes back.
+	done := WorkDone
+	if _, err := service.BrainUpdateWork(item.ID, WorkUpdate{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	advance(3 * WaitDefaultEnd)
+	raiseNoOwner(t, service)
+	if got := noOwnerLists(t, store); len(got) != 3 {
+		t.Fatalf("a closed Work came back: %d lists", len(got))
 	}
 }
 
