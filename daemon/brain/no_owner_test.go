@@ -701,3 +701,109 @@ func TestTheLeftoversRuleExcludesWhatThePersonDeferred(t *testing.T) {
 		t.Fatalf("the deferral case is missing from the eval set: %v", err)
 	}
 }
+
+// 12-04 (511e45b6, a part of a shared brief): the objective named the shared
+// brief by path and part A's brief by bare name; the judge read only the shared
+// brief (every Worker's parts), and the result file named bare in Brain's close
+// reason never. A bare name resolves beside a file the text names by path, and
+// the brief's two files do not take the result file's place.
+func TestAPartBriefAndItsResultFileReachTheJudgeByBareName(t *testing.T) {
+	store, service, clock := waitEndFixture(t)
+	dir := filepath.Join(store.WorkspacePath(), "worklog", "rework")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"BRIEF-common.md": "shared: six requirements across parts A, B and C",
+		"BRIEF-A.md":      "part A: only R1 and R2",
+		"RESULT-A.md":     "migration proven on a fresh database and on a copy of the test database",
+		"BRIEF-C.md":      "part C is not this Work's",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	item, err := store.CreateWork(Work{Title: "part A", Objective: "Read " + filepath.Join(dir, "BRIEF-common.md") + ", then BRIEF-A.md, and do part A."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.now = clock.now.Add(time.Minute)
+	if _, _, err := store.AppendWorkEvent(WorkEvent{WorkID: item.ID, Kind: "turn_done", DedupeKey: "done:1", SourceName: "worker", Summary: "R1 and R2 done; RESULT-A.md written"}); err != nil {
+		t.Fatal(err)
+	}
+	clock.now = clock.now.Add(time.Minute)
+	current, _ := store.Work(item.ID)
+	if _, err := store.CloseWork(WorkCloseRequest{
+		WorkID: item.ID, ExpectedRevision: current.Revision, Status: WorkDone, Actor: "brain", Reason: "Read RESULT-A.md incl. follow-ups: R1+R2 on dev",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	closed, _ := store.Work(item.ID)
+	brief, _, _, _ := service.progressBrief(closed)
+	for _, want := range []string{"six requirements across parts A, B and C", "part A: only R1 and R2", "migration proven on a fresh database"} {
+		if !strings.Contains(brief, want) {
+			t.Fatalf("the brief lacks %q:\n%s", want, brief)
+		}
+	}
+	if strings.Contains(brief, "part C is not this Work's") {
+		t.Fatalf("a file nothing names was read:\n%s", brief)
+	}
+}
+
+// 12-04 (note-compaction:current.md:20261204T071847Z): the objective names the
+// archived previous version of the note, whose own header says "history goes to
+// the item's worklog folder"; the judge read it as a brief and listed history
+// not moved there. The archive is not a brief file; the judge is told what a
+// compaction is, with the note's measured size.
+func TestACompactionWorkIsJudgedOnItsOwnBudgetNotTheArchivedNote(t *testing.T) {
+	store, service, _ := waitEndFixture(t)
+	if err := os.MkdirAll(store.NoteArchiveDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(store.NoteArchiveDir(), "20261204T071847Z-current.md")
+	if err := os.WriteFile(archive, []byte("history goes to the item's worklog folder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	item, err := store.CreateWork(Work{
+		ID: noteCompactionPrefix + "current.md:20261204T071847Z", Title: "Compact current.md",
+		Objective: "Bring current.md under its 16 KiB budget (now 16 KiB) without losing what still matters; the full version is archived at " + archive + ".",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief, _, _, _ := service.progressBrief(item)
+	if strings.Contains(brief, "history goes to the item's worklog folder") {
+		t.Fatalf("the archived note was read as a brief file:\n%s", brief)
+	}
+	if !strings.Contains(brief, "A note compaction") || !strings.Contains(brief, noteCompactionRule) {
+		t.Fatalf("the judge is not told what a compaction is:\n%s", brief)
+	}
+	other, err := store.CreateWork(Work{Title: "not a compaction", Objective: "do something"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if brief, _, _, _ := service.progressBrief(other); strings.Contains(brief, "A note compaction") {
+		t.Fatalf("an ordinary Work got the compaction text:\n%s", brief)
+	}
+}
+
+// 12-04 (a part-brief Worker and Brain's own bookkeeping): the leftovers rule
+// says a Work is judged on the part its objective assigns, and that a step the
+// brief asked for and the result does not restate is not a leftover (the
+// real-model cases are l10-l14 in testdata/leftovers_eval.json).
+func TestTheLeftoversRuleScopesAPartAndIgnoresUnrestatedSteps(t *testing.T) {
+	for _, want := range []string{"names one part of it", "other Works' even when no card", "\"confirm that it was done\" is never a leftover"} {
+		if !strings.Contains(progressInstructions, want) {
+			t.Fatalf("the leftovers rule lost %q", want)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join("testdata", "leftovers_eval.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"l10-part-brief-judged-on-its-part", "l11-brains-own-bookkeeping", "l12-note-compaction-own-rules", "l13-part-brief-own-step-undone", "l14-bookkeeping-failed"} {
+		if !strings.Contains(string(raw), id) {
+			t.Fatalf("the eval set lacks %s", id)
+		}
+	}
+}

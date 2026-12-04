@@ -490,7 +490,7 @@ Also say how the Work reads in the person's list of everything they asked for. W
 - In title, line and next: no ids or hashes (of a Session, Work, Trigger, commit or run), no internal words (turn, lease, wake, wait_for, judged, fence, tick), and a time only as the person's local time (given below), as they would say it ("明早 11:17", "tomorrow 11:17"), never UTC.
 - project: the product or repository it belongs to, in one or two words as the person calls it. Reuse a name from the projects already in use when it fits. Empty when it belongs to no project (a one-off question).
 - asked: the numbers of the person's own messages listed below that asked for this Work or added to it, usually one or two. Many of those messages are about other Work: leave them out. Empty when none is about it.
-- leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. Read the Worker's last result and any result file first (Brain's reason for closing is added to the Worker's result, never in place of it: what the Worker's result shows done stays done even when Brain's reason does not repeat it): what they show done is not a leftover, even when the line says it is unconfirmed. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. A step that already has an owner is not a leftover either: one the close reason or the result hands to another Work (the open Works below carry their titles), card, Trigger or Worker, or that belongs to a person outside Mewla who was already told (a teammate, a customer). A step the person declined or deferred with no time ("wait", "not now", "plan stays for when they restart it") is not a leftover either: nobody owes it until the person restarts it. Only a step nobody owns yet, and nobody decided to hold, is. Empty when nothing is left, and always empty while the Work is open.`
+- leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. A Work is judged on what its own objective assigns. When the objective points to a shared or common brief and names one part of it ("do part A"), the shared brief also lists the other Workers' parts: only the assigned part, with the common rules the shared brief states for it, is this Work's, and the other parts are other Works' even when no card for them is open. Read the Worker's last result and any result file first (Brain's reason for closing is added to the Worker's result, never in place of it: what the Worker's result shows done stays done even when Brain's reason does not repeat it): what they show done is not a leftover, even when the line says it is unconfirmed. A step the brief asked of the Worker or of Brain (a record, a tick file, a state or queue entry) that the result does not restate is not a leftover either: Brain closed the Work after reading the result, and "confirm that it was done" is never a leftover unless something in the context says it was not done. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. A step that already has an owner is not a leftover either: one the close reason or the result hands to another Work (the open Works below carry their titles), card, Trigger or Worker, or that belongs to a person outside Mewla who was already told (a teammate, a customer). A step the person declined or deferred with no time ("wait", "not now", "plan stays for when they restart it") is not a leftover either: nobody owes it until the person restarts it. Only a step nobody owns yet, and nobody decided to hold, is. Empty when nothing is left, and always empty while the Work is open.`
 
 const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]}},"required":["id","text","weight","state"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}}},"required":["title","line","next","project","asked","measurable","outcomes","reopened","dropped","reason","leftovers"]}`
 
@@ -508,7 +508,7 @@ func (s *Service) progressBrief(item Work) (string, bool, string, []personMessag
 	events, _ := s.store.ListWorkEvents(item.ID)
 	files := map[string]string{}
 	// The brief's files and those the last result names (its RESULT.md).
-	for _, path := range s.briefFiles(objective + "\n" + lastResult(events)) {
+	for _, path := range s.briefFiles(objective, lastResult(events)) {
 		if raw, err := os.ReadFile(path); err == nil {
 			files[path] = string(raw)
 		}
@@ -518,7 +518,24 @@ func (s *Service) progressBrief(item Work) (string, bool, string, []personMessag
 	now := s.nowUTC()
 	language := personLanguage(s.store.personRecent(personLanguageRecent, now))
 	person := s.store.personMessagesFor(item, now)
-	return brief + openWorksContext(item, all) + buildShownContext(item, person, projectsInUse(all, item.ID), now, language), scopeAdded, language, person
+	return brief + openWorksContext(item, all) + s.noteCompactionContext(item) + buildShownContext(item, person, projectsInUse(all, item.ID), now, language), scopeAdded, language, person
+}
+
+// noteCompactionContext is noteCompactionContext with the note's size now.
+func (s *Service) noteCompactionContext(item Work) string {
+	var measured WorkspaceNote
+	if rest, ok := strings.CutPrefix(item.ID, noteCompactionPrefix); ok {
+		if cut := strings.LastIndex(rest, ":"); cut > 0 {
+			if notes, err := s.store.WorkspaceNotes(); err == nil {
+				for _, note := range notes {
+					if note.Path == rest[:cut] {
+						measured = note
+					}
+				}
+			}
+		}
+	}
+	return noteCompactionContext(item, measured)
 }
 
 // openWorkTitlesLimit bounds the titles a closed Work's judge reads.
@@ -738,22 +755,80 @@ func lastResult(events []WorkEvent) string {
 	return worker + "\n\nBrain's reason for closing: " + closeReason
 }
 
-// briefFiles lists the files in the Brain workspace the text names.
-func (s *Service) briefFiles(objective string) []string {
-	root := filepath.Clean(s.store.WorkspacePath())
-	var files []string
+// briefFiles lists the files in the Brain workspace a Work's brief and its
+// last result name, at most briefFilesPerSource from each: the brief's own
+// two cannot crowd out the result file (12-04: part A's brief and the shared
+// one used both slots, and RESULT-A.md was never read). A file is named by its
+// absolute path, or by its bare name when it sits beside one the brief names
+// by path (BRIEF-build-A.md next to BRIEF-build-common.md). A note's archived
+// previous version is not a brief file: its old instructions are not the
+// Work's.
+func (s *Service) briefFiles(objective, result string) []string {
 	seen := map[string]bool{}
-	for _, match := range briefFilePath.FindAllString(objective, -1) {
-		path := filepath.Clean(match)
-		if seen[path] || !strings.HasPrefix(path, root+string(os.PathSeparator)) {
+	var dirs []string
+	named := func(text string) []string {
+		var files []string
+		for _, path := range s.namedFiles(text, dirs) {
+			if seen[path] {
+				continue
+			}
+			seen[path] = true
+			files = append(files, path)
+			if len(files) == briefFilesPerSource {
+				break
+			}
+		}
+		return files
+	}
+	files := named(objective)
+	for _, path := range files {
+		dirs = append(dirs, filepath.Dir(path))
+	}
+	return append(files, named(result)...)
+}
+
+const briefFilesPerSource = 2
+
+// bareMarkdownName is a file name with no directory: what follows it is not a
+// path character, and what precedes it is checked by the caller.
+var bareMarkdownName = lazyre.New(`[A-Za-z0-9][A-Za-z0-9_.-]*\.md`)
+
+// namedFiles lists the existing regular files in the Brain workspace that text
+// names, in order of appearance: by absolute path, or by bare name resolved in
+// dirs.
+func (s *Service) namedFiles(text string, dirs []string) []string {
+	root := filepath.Clean(s.store.WorkspacePath())
+	archive := filepath.Clean(s.store.NoteArchiveDir())
+	type hit struct {
+		at   int
+		path string
+	}
+	var hits []hit
+	for _, span := range briefFilePath.FindAllStringIndex(text, -1) {
+		path := filepath.Clean(text[span[0]:span[1]])
+		hits = append(hits, hit{span[0], path})
+		dirs = append(dirs[:len(dirs):len(dirs)], filepath.Dir(path))
+	}
+	for _, span := range bareMarkdownName.FindAllStringIndex(text, -1) {
+		if span[0] > 0 && nameByte(text[span[0]-1]) {
+			continue // the tail of a longer name or path
+		}
+		for _, dir := range dirs {
+			path := filepath.Join(dir, text[span[0]:span[1]])
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				hits = append(hits, hit{span[0], path})
+				break
+			}
+		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].at < hits[j].at })
+	var files []string
+	for _, h := range hits {
+		if !strings.HasPrefix(h.path, root+string(os.PathSeparator)) || strings.HasPrefix(h.path, archive+string(os.PathSeparator)) {
 			continue
 		}
-		seen[path] = true
-		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-			files = append(files, path)
-		}
-		if len(files) == 2 {
-			break
+		if info, err := os.Stat(h.path); err == nil && info.Mode().IsRegular() {
+			files = append(files, h.path)
 		}
 	}
 	return files
@@ -895,4 +970,8 @@ func (s *Store) updateWorkProgressLocked(workID string, change func(*Work) (*Wor
 		s.broadcastWorkChange(workID)
 	}
 	return nil
+}
+
+func nameByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("_./-", c) >= 0
 }

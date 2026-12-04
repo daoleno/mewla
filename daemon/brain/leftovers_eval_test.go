@@ -33,15 +33,18 @@ func TestLeftoversEval(t *testing.T) {
 	}
 	var set struct {
 		Cases []struct {
-			ID        string            `json:"id"`
-			Expect    string            `json:"expect"` // none | some
-			Title     string            `json:"title"`
-			Objective string            `json:"objective"`
-			Line      string            `json:"line"`
-			Result    string            `json:"result"`
-			Closed    string            `json:"closed"` // Brain's close reason, when it gave one
-			Files     map[string]string `json:"files"`
-			Open      []string          `json:"open"` // titles of the other open Works
+			ID         string            `json:"id"`
+			Expect     string            `json:"expect"` // none | some
+			Title      string            `json:"title"`
+			Objective  string            `json:"objective"`
+			Line       string            `json:"line"`
+			Result     string            `json:"result"`
+			Closed     string            `json:"closed"` // Brain's close reason, when it gave one
+			Files      map[string]string `json:"files"`
+			Open       []string          `json:"open"`        // titles of the other open Works
+			WorkID     string            `json:"work_id"`     // a compaction Work's id, when the case is one
+			NoteBytes  int64             `json:"note_bytes"`  // its note's size now
+			NoteBudget int64             `json:"note_budget"` // and budget
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(raw, &set); err != nil {
@@ -61,7 +64,7 @@ func TestLeftoversEval(t *testing.T) {
 		if c.Closed != "" {
 			events = append(events, brain.WorkEvent{Kind: "brain.work_closed", SourceName: "brain", Summary: c.Closed})
 		}
-		leftovers, reason, err := brain.LeftoversForEval(ctx, ask, c.Title, c.Objective, c.Line, events, c.Files, c.Open)
+		leftovers, reason, err := brain.LeftoversForEval(ctx, ask, c.Title, c.Objective, c.Line, events, c.Files, c.Open, c.WorkID, brain.WorkspaceNote{Bytes: c.NoteBytes, BudgetBytes: c.NoteBudget})
 		cancel()
 		if err != nil {
 			t.Errorf("%s: %v", c.ID, err)

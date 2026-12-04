@@ -118,7 +118,7 @@ func (s *Service) raiseNoteCompaction(note WorkspaceNote, now time.Time) error {
 	if _, _, err := s.store.EnsureWork(Work{
 		ID: id, Title: "Compact " + note.Path, CompletionPolicy: CompletionBounded,
 		Objective:  fmt.Sprintf("Bring %s under its %d KiB budget (now %d KiB) without losing what still matters; the full version is archived at %s.", note.Path, budget, int64(len(raw))>>10, archive),
-		NextAction: fmt.Sprintf("Rewrite %s: drop finished, stale or superseded entries; Work, Event and worklog keep the history.", note.Path),
+		NextAction: fmt.Sprintf("Rewrite %s: %s.", note.Path, noteCompactionRule),
 	}); err != nil {
 		return err
 	}
@@ -145,4 +145,33 @@ func (s *Service) raiseNoteCompaction(note WorkspaceNote, now time.Time) error {
 	}
 	_, err = s.ReconcileHostLane()
 	return err
+}
+
+// noteCompactionRule is what a compaction keeps and drops. Brain's Work states
+// it as its next action; the progress judge reads it as the Work's own rule.
+const noteCompactionRule = "drop finished, stale or superseded entries; Work, Event and worklog keep the history"
+
+// noteCompactionContext tells the progress judge what a compaction Work is, so
+// it judges the Work on its own budget and keep rules and on nothing the note
+// itself says. note carries the note's size now and its budget (zero when not
+// measured). Empty for any other Work.
+func noteCompactionContext(item Work, note WorkspaceNote) string {
+	rest, ok := strings.CutPrefix(item.ID, noteCompactionPrefix)
+	if !ok {
+		return ""
+	}
+	path := rest
+	if cut := strings.LastIndex(rest, ":"); cut > 0 {
+		path = rest[:cut]
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n## What this Work is\nA note compaction: Brain shortens its own note %s. It is done when the note is under its budget and what still matters is kept; its rule: %s. Moving history anywhere is not part of it, and the note's own old instructions are not this Work's: the full previous version is archived (the objective names it) and Work, Event and worklog already keep the history. Judge only the budget and what was kept.\n", path, noteCompactionRule)
+	if note.BudgetBytes > 0 {
+		state := "under"
+		if note.Bytes > note.BudgetBytes {
+			state = "over"
+		}
+		fmt.Fprintf(&b, "Measured now: %s is %d bytes against its budget of %d bytes (%s).\n", path, note.Bytes, note.BudgetBytes, state)
+	}
+	return b.String()
 }

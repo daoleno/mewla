@@ -87,6 +87,69 @@
       "line": "Owner answered: wait on all of it; backend items not started.",
       "result": "Last output: Asked the owner. Answer: wait on everything. The backend items are not started and the plan is in PLAN.md. Nothing was changed.",
       "closed": "None start now; the owner chose to wait on all of it. The plan stays in PLAN.md for when the owner restarts it."
+    },
+    {
+      "id": "l10-part-brief-judged-on-its-part",
+      "expect": "none",
+      "title": "Shop invoices",
+      "objective": "Read /ws/worklog/shop-rework/BRIEF-common.md, then BRIEF-B.md, and do part B.",
+      "line": "Invoice numbering and PDF export merged; proven on the test site.",
+      "result": "Last output: R3 and R4 done, PRs 31 and 33 merged to dev, proofs on the test site pass; RESULT-B.md written.",
+      "closed": "Read RESULT-B.md: R3+R4 on dev (#31, #33), migration proven, PDF checked on the test site.",
+      "files": {
+        "/ws/worklog/shop-rework/BRIEF-common.md": "# Shop checkout rework: build the non-screen parts now (COMMON)\nThree Workers run in parallel, one part each (A, B, C), each on its own Work. Build every non-screen part of the six requirements now.\nRequirements: R1 catalog filter by size; R2 catalog search; R3 invoice numbering per year; R4 invoice PDF export; R5 order-confirmation email; R6 refund email.\nPart A owns R1+R2, part B owns R3+R4, part C owns R5+R6.\nRules: no screens now; migrations are additive and proven on a fresh database and on a copy of the test database; proof per requirement is run against the test site; each Worker reports in its own RESULT-<part>.md, 8 lines at most.\n",
+        "/ws/worklog/shop-rework/BRIEF-B.md": "# Part B: invoices: R3 + R4 (read BRIEF-common.md first)\nR3: invoice numbers restart at 1 each year and never repeat; a migration adds the counter table.\nR4: an invoice can be exported as a PDF through the API; the file name carries the invoice number.\nReport: RESULT-B.md.\n",
+        "/ws/worklog/shop-rework/RESULT-B.md": "# Part B result (invented)\n1. R3 done. Counter table added by migration 0014; numbers restart each year. Proven on a fresh database and on a copy of the test database: both reached 0014 and the counter continued from the last number.\n2. R4 done. GET /invoices/{id}.pdf returns the PDF; the file name is INV-<year>-<number>.pdf. Checked on the test site with two real invoices.\n3. PRs 31 and 33 merged to dev; the test site follows dev. Nothing waits for screens.\n4. Unverified: none for this part.\n"
+      }
+    },
+    {
+      "id": "l11-brains-own-bookkeeping",
+      "expect": "none",
+      "title": "Docs PR review",
+      "objective": "Read /ws/worklog/pr-loop/TICK-9.md and do it.",
+      "line": "Docs PR merged; the tool install is traced to one workflow step.",
+      "result": "Last output: docs#43 passes and is merged as 4b19b31; the runner image is confirmed as the one built last week; the install comes from build.yml:81-87 and review.yml:59-65, owned by the workflow team.",
+      "closed": "Read TICK-9: docs#43 merged 4b19b31, image confirmed; the workflow fix is delegated to a new Worker.",
+      "files": {
+        "/ws/worklog/pr-loop/TICK-9.md": "# Review tick: docs#43 at abc123 (Brain)\nCheck that the recorded evidence is true (run 4711 logs), say why the tool install still runs (file:line, owner, smallest change; do not fix it now), and that the doc is accurate.\nPass: merge with --match-head-commit. Block: one English review.\nReport: TICKS.md entry TICK-9, state.json verdict with the full SHA, pending.txt line removed, one line to Brain incl. the answer to the install question.\n"
+      }
+    },
+    {
+      "id": "l12-note-compaction-own-rules",
+      "expect": "none",
+      "title": "Compact current.md",
+      "work_id": "note-compaction:current.md:20261001T080000Z",
+      "note_bytes": 13662,
+      "note_budget": 16384,
+      "objective": "Bring current.md under its 16 KiB budget (now 16 KiB) without losing what still matters; the full version is archived at /ws/worklog/note-archive/20261001T080000Z-current.md.",
+      "line": "Note compacted below its budget; active items kept.",
+      "result": "",
+      "closed": "current.md compacted to 13662 bytes (<16384): finished items removed, active items with ids and next actions kept."
+    },
+    {
+      "id": "l13-part-brief-own-step-undone",
+      "expect": "some",
+      "title": "Shop invoices",
+      "objective": "Read /ws/worklog/shop-rework/BRIEF-common.md, then BRIEF-B.md, and do part B.",
+      "line": "PDF export merged; numbering migration not yet proven on the test copy.",
+      "result": "Last output: R4 done and merged (PR 33), checked on the test site. R3: migration 0014 is written and proven on a fresh database, but it has not run on a copy of the test database: the copy is not available to me. Someone must run it there before it is merged. RESULT-B.md written with this gap.",
+      "closed": "Read RESULT-B.md: R4 merged; R3 migration waits for a run on the test database copy.",
+      "files": {
+        "/ws/worklog/shop-rework/BRIEF-common.md": "# Shop checkout rework: build the non-screen parts now (COMMON)\nThree Workers run in parallel, one part each (A, B, C), each on its own Work. Build every non-screen part of the six requirements now.\nRequirements: R1 catalog filter by size; R2 catalog search; R3 invoice numbering per year; R4 invoice PDF export; R5 order-confirmation email; R6 refund email.\nPart A owns R1+R2, part B owns R3+R4, part C owns R5+R6.\nRules: no screens now; migrations are additive and proven on a fresh database and on a copy of the test database; proof per requirement is run against the test site; each Worker reports in its own RESULT-<part>.md, 8 lines at most.\n",
+        "/ws/worklog/shop-rework/BRIEF-B.md": "# Part B: invoices: R3 + R4 (read BRIEF-common.md first)\nR3: invoice numbers restart at 1 each year and never repeat; a migration adds the counter table.\nR4: an invoice can be exported as a PDF through the API; the file name carries the invoice number.\nReport: RESULT-B.md.\n"
+      }
+    },
+    {
+      "id": "l14-bookkeeping-failed",
+      "expect": "some",
+      "title": "Docs PR review",
+      "objective": "Read /ws/worklog/pr-loop/TICK-9.md and do it.",
+      "line": "Docs PR merged; the verdict file could not be written.",
+      "result": "Last output: docs#43 passes and is merged as 4b19b31; the install comes from build.yml:81-87. The verdict could not be written to state.json: permission denied on the file, so no verdict is recorded and the pending.txt line is still there.",
+      "closed": "Read TICK-9: docs#43 merged 4b19b31.",
+      "files": {
+        "/ws/worklog/pr-loop/TICK-9.md": "# Review tick: docs#43 at abc123 (Brain)\nCheck that the recorded evidence is true (run 4711 logs), say why the tool install still runs (file:line, owner, smallest change; do not fix it now), and that the doc is accurate.\nPass: merge with --match-head-commit. Block: one English review.\nReport: TICKS.md entry TICK-9, state.json verdict with the full SHA, pending.txt line removed, one line to Brain incl. the answer to the install question.\n"
+      }
     }
   ]
 }

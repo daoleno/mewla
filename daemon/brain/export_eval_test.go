@@ -11,9 +11,12 @@ import (
 
 // LeftoversForEval asks the progress judge, through ask, what a Work closed
 // done left undone, from the same brief the daemon builds (leftovers_eval_test.go).
-func LeftoversForEval(ctx context.Context, ask ProgressAskFunc, title, objective, line string, events []WorkEvent, files map[string]string, open []string) ([]string, string, error) {
+func LeftoversForEval(ctx context.Context, ask ProgressAskFunc, title, objective, line string, events []WorkEvent, files map[string]string, open []string, workID string, note WorkspaceNote) ([]string, string, error) {
 	now := time.Now().UTC()
-	item := Work{ID: "eval", Title: title, Objective: objective, Status: WorkDone, CreatedAt: now.Add(-time.Hour),
+	if workID == "" {
+		workID = "eval"
+	}
+	item := Work{ID: workID, Title: title, Objective: objective, Status: WorkDone, CreatedAt: now.Add(-time.Hour),
 		Progress: &WorkProgress{Stage: ProgressMoving, Outcomes: []ProgressOutcome{{ID: "o1", Text: title, Weight: 1, State: OutcomeDoing}}},
 		Shown:    &WorkShown{Title: title, Line: line, Status: "active"}}
 	for index := range events {
@@ -24,7 +27,7 @@ func LeftoversForEval(ctx context.Context, ask ProgressAskFunc, title, objective
 	for index, title := range open {
 		others = append(others, Work{ID: fmt.Sprintf("open-%d", index), Title: title, Status: WorkRunning})
 	}
-	brief += openWorksContext(item, others) + buildShownContext(item, nil, nil, now, "")
+	brief += openWorksContext(item, others) + buildShownContext(item, nil, nil, now, "") + noteCompactionContext(item, note)
 	raw, _, err := ask(ctx, progressInstructions, brief, progressSchema)
 	if err != nil {
 		return nil, "", err
