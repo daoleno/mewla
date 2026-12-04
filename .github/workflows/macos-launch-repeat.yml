@@ -21,10 +21,10 @@ on:
         required: true
         type: string
       copies:
-        description: "Other copies of the app on the Mac before the install: none | build | registered"
+        description: "Other copies of the app on the Mac before the install: none | build | registered | adhoc-first (the ad hoc build opened first, so it registers the job, then deleted)"
         required: true
         type: choice
-        options: [none, build, registered]
+        options: [none, build, registered, adhoc-first]
         default: none
       before:
         description: "An older release (vX.Y.Z) installed and opened first, its daemon left running, so the .dmg's app is an update over it (empty: a first install)"
@@ -103,6 +103,23 @@ jobs:
             lsr=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
             "$lsr" -f -R "$RUNNER_TEMP/app/Mewla.app" "$RUNNER_TEMP/release/Mewla.app"
           fi
+      # The first registration of the app's job, Background Task Management's first record of the app, comes from a
+      # copy that is not the signed app (a build of one's own), which is then deleted.
+      - name: The ad hoc build opened first, then deleted
+        if: inputs.copies == 'adhoc-first'
+        run: |
+          set -uo pipefail
+          data=$(mktemp -d)
+          open -n --env MEWLA_APP_DATA_DIR="$data" "$RUNNER_TEMP/app/Mewla.app"
+          for i in $(seq 1 60); do grep -q "takeover: mewla restart\|takeover: launchd" "$data"/logs/* 2>/dev/null && break; sleep 1; done
+          sleep 5
+          grep -h "takeover\|start at login" "$data"/logs/* | cut -c1-220 || true
+          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "program|parent bundle|state =|last exit|signing-identifier|team-identifier" || true
+          pkill -f "$RUNNER_TEMP/app/Mewla.app/Contents/MacOS/Mewla" || true
+          pkill -f "Mewla.app/Contents/Helpers/mewla" || true
+          sleep 2
+          rm -rf "$RUNNER_TEMP/app" "$RUNNER_TEMP/release"
+          sudo -n sfltool dumpbtm 2>/dev/null | grep -B2 -A8 "com.daoleno.mewla" | grep -E "Identifier|URL|Generation|Disposition" || true
       # Before 0.4.26 the app's job ran the bare helper, and launchd keeps the launch constraint of a job's first
       # registration (its signer com.daoleno.mewla.daemon): the app after it is refused (EX_CONFIG) until its job is
       # registered anew (the owner's Mac, 11-24).
