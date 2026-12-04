@@ -173,7 +173,8 @@ describe("Brain's Work", () => {
     expect(app.count("id:work-workers >> id:progress-mark")).toBe(0);
     // The live one ends in its live dot and how long it has worked on the Work, as a tray row does.
     expect(app.count("id:work-workers >> id:row-live")).toBe(1);
-    expect(app.enabled("id:work-worker >> nth=0")).toBe(false);
+    // One that ended opens too: its conversation (Adam 12-04, below).
+    expect(app.enabled("id:work-worker >> nth=0")).toBe(true);
     await app.press("id:work-worker >> nth=1");
     await app.waitFor("id:session-status");
   }, 20_000);
@@ -214,6 +215,26 @@ describe("Brain's Work", () => {
     await app.waitFor("id:work-workers");
     expect(app.texts()).toContain("Hello writer");
     expect(app.texts().some((text) => text.includes("(mh-") || text.includes("shift+tab") || text.includes("⏵"))).toBe(false);
+  }, 20_000);
+
+  test("a closed Work's Worker that ended and left the list opens its conversation, read only (Adam 12-04)", async () => {
+    const at = now();
+    const app = await workApp({ brain: brain(), conversations: { "%3": [
+      { id: "u1", seq: 1, kind: "user_message", timestamp: "2026-12-04T03:00:00.000Z", body: "Background: rename it in the docs too." },
+      { id: "a1", seq: 2, kind: "assistant_message", timestamp: "2026-12-04T03:00:05.000Z", body: "Renamed it in the docs as well." },
+    ] }, replies: { brain_work_detail: { type: "brain_work_detail", work: {
+      work_id: "w-old", revision: 9, title: "rename-the-app", status: "done", created_at: at, updated_at: at,
+      worker_sessions: [{ session_id: "%3", name: "renamer", provider: "claude", state: "done", summary: "Renamed everywhere", live: false, joined_at: at, ended_at: at, updated_at: at }],
+    } } } });
+    await openWork(app, "w-old");
+    await app.waitFor("id:work-workers");
+    await app.press("id:work-worker");
+    await app.waitFor("text:Renamed it in the docs as well.", { timeout: 10_000 });
+    expect(app.texts()).toContain("Background: rename it in the docs too.");
+    expect(app.texts()).toContain("renamer");
+    // The computer reads it by the Session's last run: nothing is sent to it.
+    expect(app.count("id:composer")).toBe(0);
+    expect(framesOf(app.host.posts(), "codex_conversation_subscribe").some((f) => f.worker_id === "%3")).toBe(true);
   }, 20_000);
 
   test("a closed Work's page comes from the computer: its title, how it ended, who worked on it", async () => {

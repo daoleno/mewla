@@ -29,8 +29,12 @@ export interface WorkWorkerLine {
   time: string;
   /** When its current turn began (ms), else when it joined the Work: a live row's end says how long it has worked. */
   since?: number;
-  /** Its Session is in the list: the line pushes it. */
+  /** The line pushes its Session: a live one, or once it ended and left the list, its conversation. */
   openable: boolean;
+  /** Its Session is in the computer's list now; else it ended (`noteEndedSession` before opening it). */
+  listed: boolean;
+  /** The agent it ran ("claude"), which its ended conversation is read by. */
+  provider?: string;
   /** Its Session's project ("perpetuo"), while the list has the Session. */
   project?: string;
   /** "on Mac": the other computer it runs on; with "· not heard from since 14:02" while that computer is away. */
@@ -106,7 +110,9 @@ export function workWorkerLines(rows: readonly WorkWorkerSession[] | undefined, 
       stateLabel: relaunch ? undefined : STATE_LABEL[state],
       time: working ? "live" : listTime(Number.isFinite(at) ? at : undefined, now),
       since: Number.isFinite(turn) ? turn : Number.isFinite(joined) ? joined : undefined,
-      openable: Boolean(session),
+      openable: Boolean(row.session_id),
+      listed: Boolean(session),
+      provider: session?.provider || row.provider || undefined,
       project: projectName(session?.cwd) || undefined,
       computer: computerLine(session, now),
     };

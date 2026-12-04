@@ -44,6 +44,7 @@ import { isMermaidLanguage } from "../../core/mermaid/mermaid";
 import { MermaidBlock } from "../mermaid/MermaidBlock";
 import { density, requestCardSize, threadType } from "../kit/density";
 import { writeClipboard } from "../kit/clipboard";
+import { openWorkerLine } from "../work/links";
 
 /**
  * Which rows are open. A list recycles its cells, so a row's own signal would
@@ -758,7 +759,7 @@ export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; handle
                   <KitIcon name="chevron-right" size={16} tone="faint" />
                 </Button></If>
             </>}><>
-              {lines().slice(0, WORK_CARD_WORKERS).map((line) => <WorkerLine line={line} onPress={() => props.handlers?.onSession(line.sessionId)} />)}
+              {lines().slice(0, WORK_CARD_WORKERS).map((line) => <WorkerLine line={line} onPress={() => openWorkerLine(line, (id) => props.handlers?.onSession(id))} />)}
               <If when={lines().length > WORK_CARD_WORKERS}><Button testID="work-card-more" onPress={() => props.handlers?.onTitle(model().workId)} class="min-h-[44px] flex-row items-center border-t border-border px-4 active:opacity-70">
                   <Text class="min-w-0 flex-1 text-sub text-muted-foreground">{`${lines().length - WORK_CARD_WORKERS} more`}</Text>
                   <KitIcon name="chevron-right" size={16} tone="faint" />

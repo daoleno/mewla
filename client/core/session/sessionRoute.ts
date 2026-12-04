@@ -15,6 +15,10 @@ export interface TerminalRouteSessionHint {
   focusComposer?: boolean;
   /** The computer could not confirm the new Session's provider setting is saved (shown until dismissed). */
   durabilityWarning?: string;
+  /** The agent it ran ("claude"), for a Session no longer in the list: its chat reads by it. */
+  provider?: string;
+  /** Opened from its Work after it ended and left the list (endedSessions.ts): its conversation, read only. */
+  ended?: boolean;
 }
 
 /** Agents with a structured chat surface (provider-neutral conversation UI). */
@@ -174,7 +178,8 @@ export function resolveTerminalRouteWorker({
     serverName: "",
     serverUrl: "",
     name: routeSessionHint.name || routeSessionHint.command || workerId,
-    status: "running",
+    status: routeSessionHint.ended ? "done" : "running",
+    provider: routeSessionHint.provider,
     project: undefined,
     cwd: routeSessionHint.cwd,
     command: routeSessionHint.command,
@@ -186,5 +191,5 @@ export function resolveTerminalRouteWorker({
 }
 
 function hasRouteSessionHint(hint: TerminalRouteSessionHint): boolean {
-  return Boolean(hint.name || hint.cwd || hint.command || hint.startedAt);
+  return Boolean(hint.name || hint.cwd || hint.command || hint.startedAt || hint.provider);
 }

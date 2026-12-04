@@ -28,9 +28,10 @@ describe("the Workers of a Work", () => {
       ["Builder", "codex", "failed", "Build broke on Windows"],
       ["Fixer", "claude", "running", "Windows build green, checking macOS"],
     ]);
-    expect(lines[2]).toMatchObject({ time: "live", openable: true });
+    expect(lines[2]).toMatchObject({ time: "live", openable: true, listed: true });
     expect(lines[0]!.progress).toBeUndefined();
-    expect(lines[0]!.openable).toBe(false);
+    // One that ended and left the list still opens: its conversation, by the agent it ran (Adam 12-04).
+    expect(lines[0]).toMatchObject({ openable: true, listed: false, provider: "claude" });
     expect(lines[0]!.time).not.toBe("live");
     expect(lines.map((l) => l.stateLabel)).toEqual([undefined, "Failed", undefined]);
   });

@@ -34,6 +34,7 @@ import { FileDrop } from "../chat/FileDrop";
 import { attachIncoming, type IncomingFiles } from "../more/files/incoming";
 import { markNewestUploads } from "../more/files/newestUploads";
 import { AppSheet } from "../shell/AppSheet";
+import { openWorkerLine } from "./links";
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
 export interface WorkLinks {
@@ -137,7 +138,7 @@ function AnswerRow(props: { action: BrainWorkAction; slip: () => BrainWorkSlip; 
 /**
  * The Workers (SPEC §11 Work detail): a group of tray rows, the tray's own parts (`workDetailWorkerRow`): the
  * agent's logo, the task name, what it does, its progress, its state at the end. Each pushes its Session; one
- * the list no longer has is shown but does not open.
+ * that ended and left the list opens its conversation, read only.
  */
 function Workers(props: { lines: () => WorkWorkerLine[]; project: () => string | undefined; onOpen: (sessionId: string) => void }) {
   const rows = () => props.lines().map((line) => ({ line, row: workDetailWorkerRow(line, elapsedNow(), props.project()) }));
@@ -147,7 +148,7 @@ function Workers(props: { lines: () => WorkWorkerLine[]; project: () => string |
           <Caption role="header" class="mb-2 mt-6 px-4" text="Workers" />
           <View testID="work-workers" class="overflow-hidden rounded-(--radius-group) bg-card">
             {rows().map(({ line, row }, index, list) => (
-              <Button testID="work-worker" accessibilityLabel={[row.title, row.line, row.end].filter(Boolean).join(", ")} disabled={!line.openable} onPress={() => props.onOpen(line.sessionId)}
+              <Button testID="work-worker" accessibilityLabel={[row.title, row.line, row.end].filter(Boolean).join(", ")} disabled={!line.openable} onPress={() => openWorkerLine(line, props.onOpen)}
                 class="min-h-[68px] flex-row items-center gap-3.5 px-4 py-3 active:bg-accent">
                 <RowTile tile={() => row.tile} />
                 <RowText row={() => row} />

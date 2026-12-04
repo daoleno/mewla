@@ -20,6 +20,8 @@ import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
 import { resolveBlockedTerminal } from "../../core/session/blockedTerminalSurface";
 import { shouldLeaveMissingSession } from "../../core/session/missingSession";
 import { resolveInterfaceRenderMode, resolveTerminalRouteWorker, supportsChatInterface, type TerminalRouteSessionHint } from "../../core/session/sessionRoute";
+import { endedSessionHint } from "../../core/session/endedSessions";
+import type { Worker } from "../../core/sessions/workers";
 import { getInterfaceRenderModes, getWorkerAliases, setInterfaceRenderMode, setWorkerAlias, type StoredInterfaceRenderModes } from "../../core/sessions/deviceState";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { makeSessionKey } from "../../core/sessions/sessionKeys";
@@ -85,7 +87,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const transport = untracked(currentTransport);
   if (!server || !transport) return <NavPage title="Session"><View class="flex-1 bg-background" /></NavPage>;
   const sessionKey = makeSessionKey(server.id, props.workerId);
-  const hint = props.hint ?? {};
+  // A Worker that ended and left the list, opened from its Work: what the Work said of it (endedSessions.ts).
+  const hint: TerminalRouteSessionHint = { ...endedSessionHint(props.workerId), ...(props.hint ?? {}) };
 
   const worker = computed(() => resolveTerminalRouteWorker({
     storedWorker: workers().find((w) => w.id === props.workerId),
@@ -97,9 +100,22 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     brainHostWorker: brain()?.host_worker ? { ...brain()!.host_worker!, provider: brain()!.host_worker!.provider || brain()!.host_executor?.provider } : null,
     brainHostServerId: brain() ? server.id : null,
   }));
-  const kind = computed(() => (worker() ? presentWorker(worker()!).kind : "terminal"));
-  const canChat = computed(() => supportsChatInterface(kind(), worker()?.capabilities));
-  const chosenMode = computed(() => resolveInterfaceRenderMode({ kind: kind(), capabilities: worker()?.capabilities, sessionKey, storedModes: storedModes() }));
+  // The Session as last seen: one that ends under the person (its Work closed) keeps its chat and what they typed
+  // in its composer, never turning into an empty terminal (Adam 12-04: his long message vanished with the Session).
+  const seen = signal<Worker | undefined>(untracked(worker));
+  effect(() => {
+    const w = worker();
+    if (w) seen.set(w);
+  });
+  const listed = computed(() => workers().some((w) => w.id === props.workerId));
+  // Ended: it was here (or its Work named it) and the computer's list no longer has it.
+  const ended = computed(() => !props.brain && connection() === "connected" && workersHydrated() && !listed() && (Boolean(hint.ended) || Boolean(seen()) && !worker()));
+  // Opened from its Work after it ended: its conversation is read, nothing is sent to it.
+  const readOnly = computed(() => Boolean(hint.ended) && ended());
+  const shownWorker = () => worker() ?? seen();
+  const kind = computed(() => (shownWorker() ? presentWorker(shownWorker()!).kind : "terminal"));
+  const canChat = computed(() => supportsChatInterface(kind(), shownWorker()?.capabilities));
+  const chosenMode = computed(() => resolveInterfaceRenderMode({ kind: kind(), capabilities: shownWorker()?.capabilities, sessionKey, storedModes: storedModes() }));
 
   // A Session blocked on something no card can answer shows its terminal, once per block.
   const dismissedBlock = signal<string | null>(null);
@@ -213,6 +229,25 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   cleanup(transport.on("moved", () => tellActive(props.active() ? props.workerId : "")));
   cleanup(() => tellActive(""));
 
+  // What the person typed and has not sent holds the Session on the computer: it is not torn down under them when
+  // its Work closes (daemon server/person_hold.go). Told as it changes and again on every connection.
+  const hasDraft = computed(() => !props.brain && text.text().trim() !== "");
+  let toldDraft: boolean | null = null;
+  const tellDraft = (held: boolean) => {
+    try {
+      transport.send({ type: "session_draft", worker_id: props.workerId, has_draft: held });
+      toldDraft = held;
+    } catch {
+      toldDraft = null; // Offline: told again on reconnect.
+    }
+  };
+  effect(() => {
+    const held = hasDraft();
+    if (connection() !== "connected") return void (toldDraft = null);
+    if (toldDraft !== held) tellDraft(held);
+  });
+  cleanup(transport.on("moved", () => tellDraft(untracked(hasDraft))));
+
   // An unknown Session (closed, or a stale link) goes back to the list once the computer has confirmed it.
   let everResolved = Boolean(untracked(worker));
   effect(() => {
@@ -232,7 +267,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const link = computed(() => (worker() ? workLinkOf(worker()!) : null));
   const title = computed(() => {
     if (props.brain) return "Brain";
-    const w = worker();
+    const w = shownWorker();
     return w ? sessionRowModel(w, { alias: aliasOf(props.workerId), workTitle: link()?.workTitle, calendarLabel: link()?.calendarLabel }).title : hint.name || "Session";
   });
   const openCalendarOrigin = () => {
@@ -699,9 +734,9 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
           {/* The phone's two lines; the Mac's one: the title, then its subtitle 6 after (RESULT-DESIGN-PAIRS #4). */}
           <View class={head.oneLine ? "ml-2 min-w-0 flex-1 flex-row items-baseline gap-1.5" : "ml-2.5 min-w-0 flex-1"}>
             <Text role="header" class={`${head.name} text-foreground line-clamp-1${head.oneLine ? " shrink-0" : ""}`}>{title()}</Text>
-            <If when={props.brain} else={<If when={worker()}><View testID="session-status" class={head.oneLine ? "min-w-0 shrink flex-row" : "min-w-0 flex-row"}>
+            <If when={props.brain} else={<If when={shownWorker()}><View testID="session-status" class={head.oneLine ? "min-w-0 shrink flex-row" : "min-w-0 flex-row"}>
                 <If when={projectWord()}><Text testID="session-project" class={`min-w-0 shrink ${head.sub} text-muted-foreground line-clamp-1`}>{projectWord()}</Text></If>
-                <Text testID="session-state" class={`shrink-0 ${head.sub} text-muted-foreground line-clamp-1`}>{`${projectWord() ? " · " : ""}${connection() !== "connected" ? "Offline" : sessionStateWord(worker()!)}`}</Text>
+                <Text testID="session-state" class={`shrink-0 ${head.sub} text-muted-foreground line-clamp-1`}>{`${projectWord() ? " · " : ""}${connection() !== "connected" ? "Offline" : ended() ? "Ended" : sessionStateWord(shownWorker()!)}`}</Text>
               </View></If>}><Text testID="session-status" class={`${head.oneLine ? "min-w-0 shrink " : ""}${head.sub} text-muted-foreground line-clamp-1`}>{`${worker() ? presentWorker(worker()!).typeLabel : "Brain"} · workspace`}</Text></If>
           </View>
           {actions(true)}
@@ -738,7 +773,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                   render: (anchor) => <RequestStack anchor={anchor} durable={durableHere} newest={newestHere} thread={{ workerId: props.workerId }} cards={requests} picked={pickedRequest} notice={(text) => notice.set(text)} draft={() => draft} onOpenTerminal={() => chooseMode("terminal")} />,
                 }}
                 requests={() => requestsHere().length} />
-              <Composer text={text} placeholder={placeholder} autoFocus={hint.focusComposer} canSend={() => !uploading()} attached={() => uploads.ready().length > 0} onSend={sendComposer}
+              <If when={!readOnly()}><Composer text={text} placeholder={placeholder} autoFocus={hint.focusComposer} canSend={() => !uploading()} attached={() => uploads.ready().length > 0} onSend={sendComposer}
                 running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"}
                 onStop={() => void stop()} active={() => props.active() && chatShown()} onRecall={recall}
                 onFiles={attachDropped}
@@ -757,7 +792,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                 <If when={editor.edit()}><EditChip editor={editor} /></If>
                 <Each of={dshRun() ? [dshRun()] : []} key={(run) => run}>{(run) => <DSHPanel transport={transport} run={{ workerId: props.workerId, processId: Number(run().split("|")[0]), startedAt: Number(run().split("|")[1]) }} />}</Each>
                 <If when={notice()}><Text testID="session-toast" class="pb-1.5 text-center text-sm text-muted-foreground" onPress={() => notice.set("")}>{notice()}</Text></If>
-              </Composer>
+              </Composer></If>
             </FileDrop></View></If>
         </View>
       </View>
