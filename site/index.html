@@ -32,7 +32,8 @@
   are drawn by the app from its fixtures (client/ui/fixture,
   client/ui/whatsnew/testing); the Agent Mail Session too
   (client/ui/fixture/MailSessionApp.tsx); Find and Friends too (client/scripts/shots/landing-find.js,
-  landing-friends.js, with an invented feed and a drawn picture). The Screen picture is not made up: the
+  landing-friends.js, with an invented feed and a drawn picture); the hero's reply typing out is a recording of
+  the app (client/scripts/shots/landing-live.mjs, scripts/site-live-reply.py). The Screen picture is not made up: the
   web app at phone size viewing a real agent's Chrome on a real computer.
   Agent logos: LobeHub Icons (MIT); other product marks: Simple Icons (CC0). The
   cat is Dango, Mewla's own art. See docs/third-party-assets.md.
@@ -81,7 +82,7 @@
     </div>
     <div class="hero-shots">
       <figure class="phone back rise"><picture><source srcset="shots/tray-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/tray-light.webp" alt="" width="720" height="1557" fetchpriority="high"></picture></figure>
-      <figure class="phone front rise"><picture><source srcset="shots/home-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/home-light.webp" alt="Brain's home on a phone: 3 need you, a Work with three Workers, and a push waiting for Approve" width="720" height="1557" fetchpriority="high"></picture></figure>
+      <figure class="phone front rise"><picture><source srcset="shots/home-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/home-light.webp" data-live="shots/live-light.webp" data-live-dark="shots/live-dark.webp" alt="Brain's chat on a phone: asked when tonight's deploy goes out, its reply types out, with a push waiting for Approve below" width="720" height="1557" fetchpriority="high"></picture></figure>
     </div>
   </div>
 </section>

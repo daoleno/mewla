@@ -61,6 +61,23 @@ const ua = navigator.userAgent;
 if (/Windows/.test(ua)) $('[data-os="win"]')?.click();
 else if (/Android|iPhone|iPad|iPod|Linux/.test(ua)) $('[data-os="unix"]')?.click();
 
+// The hero's reply types out: the page opens on the finished reply (the still), and once the recording has loaded
+// it takes the still's place and plays from its first frame. Nothing moves for reduced motion or Data Saver.
+const live = $('img[data-live]');
+if (live && !reduce && !navigator.connection?.saveData) {
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const play = async () => {
+    const url = dark.matches ? live.dataset.liveDark : live.dataset.live;
+    const next = new Image();
+    next.src = url;
+    try { await next.decode(); } catch { return; }
+    live.closest('picture')?.querySelector('source')?.remove();
+    live.src = url;
+  };
+  if (document.readyState === 'complete') play(); else addEventListener('load', play, { once: true });
+  dark.addEventListener?.('change', play);
+}
+
 const rises = $$('.rise');
 if (reduce || !('IntersectionObserver' in window)) {
   for (const el of rises) el.classList.add('seen');
