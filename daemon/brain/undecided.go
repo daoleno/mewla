@@ -59,8 +59,8 @@ func (s *Service) nudgeUndecided(now time.Time) int {
 	delivered := 0
 	for _, work := range snapshot.CurrentWork {
 		parked, ok := undecided(work, now)
-		if !ok || parked && s.ownedByTrigger(work.ID) {
-			continue
+		if !ok || parked && s.ownedByTrigger(work.ID) || s.listedWithNoOwner(work.ID) {
+			continue // a Work on the no-owner list reached Brain there, once
 		}
 		event := WorkEvent{
 			WorkID: work.ID, Kind: UndecidedEventKind, SourceName: "Mewla", Actionable: true,

@@ -179,9 +179,13 @@ type Work struct {
 	// Kept is the closure judge's newest keep verdict (settle.go). While the
 	// Work's lifecycle revision is the one judged, it waits on what the judge
 	// named; any lifecycle change retires it.
-	Kept      *WorkKept `json:"kept,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Kept *WorkKept `json:"kept,omitempty"`
+	// Unowned is what the no-owner list (no_owner.go) knows of the Work: the
+	// revision it was listed at, and what a done Work left undone. It is
+	// presentation state: setting it never moves Revision.
+	Unowned   *WorkUnowned `json:"unowned,omitempty"`
+	CreatedAt time.Time    `json:"created_at"`
+	UpdatedAt time.Time    `json:"updated_at"`
 }
 
 // WorkKept is a keep verdict: what the Work still waits on, in the judge's
@@ -479,6 +483,7 @@ type workRecord struct {
 	Progress     *WorkProgress `json:"progress,omitempty"`
 	Shown        *WorkShown    `json:"shown,omitempty"`
 	Kept         *WorkKept     `json:"kept,omitempty"`
+	Unowned      *WorkUnowned  `json:"unowned,omitempty"`
 	CreatedAt    time.Time     `json:"created_at"`
 	UpdatedAt    time.Time     `json:"updated_at"`
 }
@@ -522,6 +527,7 @@ func worksFromRecords(records []workRecord) []Work {
 			Progress:         cloneWorkProgress(record.Progress),
 			Shown:            cloneWorkShown(record.Shown),
 			Kept:             cloneWorkKept(record.Kept),
+			Unowned:          cloneWorkUnowned(record.Unowned),
 			CreatedAt:        record.CreatedAt,
 			UpdatedAt:        record.UpdatedAt,
 		})
@@ -1282,6 +1288,7 @@ func cloneWorks(items []Work) []Work {
 		out[index].Progress = cloneWorkProgress(items[index].Progress)
 		out[index].Shown = cloneWorkShown(items[index].Shown)
 		out[index].Kept = cloneWorkKept(items[index].Kept)
+		out[index].Unowned = cloneWorkUnowned(items[index].Unowned)
 	}
 	return out
 }

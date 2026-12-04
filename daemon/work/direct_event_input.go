@@ -16,8 +16,9 @@ const (
 // It is transport data only; Work and Event remain the durable product owners.
 type DirectWorkEventInput struct {
 	ResourcePressure json.RawMessage `json:"resource_pressure,omitempty"`
-	// OverdueWaits lists the Works whose wait has run out (brain/wait_end.go).
-	OverdueWaits json.RawMessage `json:"overdue_waits,omitempty"`
+	// NoOwner lists the Works with no live owner, and done Works that left
+	// something undone (brain/no_owner.go).
+	NoOwner json.RawMessage `json:"no_owner,omitempty"`
 	// LeftBehind is what a Session settled as lost left on this computer
 	// (watcher.LeftBehind): its scratch, processes still running, its last
 	// commands on other computers.

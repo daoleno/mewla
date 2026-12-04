@@ -1,0 +1,485 @@
+package brain
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/lifecycle"
+)
+
+// Every open Work has one live owner, enforced here and not by Brain's
+// diligence (owner 12-04: Worker tasks "没有闭环，失去管理了"). An owner is:
+//
+//   - a Worker Session on it: an Attempt, or a prompt in flight;
+//   - a Trigger, whose Work stands open by design;
+//   - a time: a wait's end (-until) or the closure judge's keep, until it passes;
+//   - a question the person has not answered;
+//   - Brain itself while an event of the Work is with it (undelivered, or
+//     being read);
+//   - the closure judge (settle.go), for a Work nothing above holds whose
+//     result is complete: it closes it or keeps it with an end, within a day.
+//
+// A result that is not finished (outcomes not done, the Worker blocked, needs
+// a person or failed) is never closed by the runtime: when nothing owns it
+// once Brain has read it, it has no owner. Such Works, and Works closed done
+// whose last result names something left undone (leftovers, read by the
+// progress judge), reach Brain in one list event, each once per lifecycle
+// revision: Brain gives each an owner or closes it. The list is Brain's and
+// never the person's. Nothing is closed or changed behind Brain's back.
+const (
+	// noOwnerListLimit bounds the event; the rest are counted and listed once
+	// Brain has read this list.
+	noOwnerListLimit = 8
+
+	noOwnerWorkPrefix = "no-owner:"
+	noOwnerEventKind  = "work.no_owner"
+	// overdueWorkPrefix and overdueEventKind are the lists before 12-04
+	// (waits past their end only): still read once if one is open.
+	overdueWorkPrefix = "overdue-waits:"
+	overdueEventKind  = "work.waits_overdue"
+)
+
+// Why a Work is on the no-owner list.
+const (
+	NoOwnerWaitEnded   = "wait_ended"   // Brain's wait ran past its end
+	NoOwnerKeepEnded   = "keep_ended"   // the closure judge's keep ran past its end
+	NoOwnerNotFinished = "not_finished" // Brain read a result that is not finished, and nothing owns the rest
+	NoOwnerLeftovers   = "leftovers"    // closed done, but its result names something left undone
+	NoOwnerUnsettled   = "unsettled"    // nothing owns it and no judgment closed or kept it for a day
+)
+
+// WorkUnowned is what the no-owner list knows of one Work.
+type WorkUnowned struct {
+	// Listed is the lifecycle revision the Work was last listed at: a Work is
+	// listed once per revision, so only a new owner that lapses lists it again.
+	Listed   uint64     `json:"listed,omitempty"`
+	ListedAt *time.Time `json:"listed_at,omitempty"`
+	// Leftovers are what the progress judge read as left undone when the Work
+	// closed done; LeftoversListed says Brain has been handed them.
+	Leftovers       []string `json:"leftovers,omitempty"`
+	LeftoversListed bool     `json:"leftovers_listed,omitempty"`
+}
+
+func cloneWorkUnowned(unowned *WorkUnowned) *WorkUnowned {
+	if unowned == nil {
+		return nil
+	}
+	copied := *unowned
+	copied.ListedAt = cloneTimePointer(unowned.ListedAt)
+	copied.Leftovers = append([]string(nil), unowned.Leftovers...)
+	return &copied
+}
+
+// OwnerlessWork is one Work as the list hands it to Brain.
+type OwnerlessWork struct {
+	WorkID string     `json:"work_id"`
+	Title  string     `json:"title"`
+	Status WorkStatus `json:"status"`
+	Why    string     `json:"why"`
+	// Line is where it stands, as the person's list last read it.
+	Line string `json:"line,omitempty"`
+	// WaitsFor is what the ended wait or keep named.
+	WaitsFor string `json:"waits_for,omitempty"`
+	// Unmet are the outcomes not done, the Worker's blocked report, or the
+	// leftovers of a done Work.
+	Unmet []string  `json:"unmet,omitempty"`
+	Since time.Time `json:"since"`
+	Age   string    `json:"for"`
+
+	revision uint64
+}
+
+// unmetResult says whether a Work's result is not finished, and what is left:
+// the Worker's turn failed, its last report said it is blocked or needs a
+// person, or outcomes on the progress checklist are not done. A Work with no
+// checklist and no such report is judged by the closure judge as before.
+func unmetResult(item Work, st *lifecycle.State) (bool, []string) {
+	var unmet []string
+	if st != nil && st.Review != nil && st.Review.Reason == "turn_failed" {
+		unmet = append(unmet, "the Worker's turn failed")
+	}
+	if p := item.Progress; p != nil {
+		if n := len(p.Reports); n > 0 && (p.Reports[n-1].Kind == "attention" || p.Reports[n-1].Kind == "failed") {
+			unmet = append(unmet, firstNonEmpty(p.Reports[n-1].Summary, "the Worker reported it is blocked"))
+		}
+		if p.Stage != ProgressUnmeasured {
+			for _, outcome := range p.Outcomes {
+				if outcome.State != OutcomeDone {
+					unmet = append(unmet, outcome.Text)
+				}
+			}
+		}
+	}
+	return len(unmet) > 0, unmet
+}
+
+// ownerless says whether a Work has no live owner (or is a done Work whose
+// leftovers Brain has not been handed), whether or not it was listed before.
+func (s *Service) ownerless(item Work, now time.Time) (OwnerlessWork, bool) {
+	if item.Status == WorkCancelled || readOnceWork(item.ID) ||
+		(s.standing != nil && s.standing(item.ID)) || s.ownedByTrigger(item.ID) {
+		return OwnerlessWork{}, false
+	}
+	entry := OwnerlessWork{WorkID: item.ID, Title: judgeClip(item.Title, 80), Status: item.Status}
+	if item.Status == WorkDone {
+		unowned := item.Unowned
+		if unowned == nil || len(unowned.Leftovers) == 0 || unowned.LeftoversListed {
+			return OwnerlessWork{}, false
+		}
+		entry.Why, entry.Unmet, entry.Since = NoOwnerLeftovers, unowned.Leftovers, item.UpdatedAt
+		return entry, true
+	}
+	st, err := s.store.fsmState(item.ID)
+	if err != nil || st == nil || st.Status.Terminal() || st.Attempt != nil || st.ActiveAdmission() != nil ||
+		strings.TrimSpace(item.Question) != "" {
+		return OwnerlessWork{}, false
+	}
+	entry.revision = st.Revision
+	switch {
+	case st.Wake != nil:
+		if st.Wake.Kind != lifecycle.WakeNamed || st.Wake.Until == nil || now.Before(*st.Wake.Until) {
+			return OwnerlessWork{}, false // a producer, or a time, owns it
+		}
+		ref := st.Wake.Ref
+		if ref == "operator:"+item.ID {
+			ref = "(nothing named)"
+		}
+		entry.Why, entry.WaitsFor, entry.Since = NoOwnerWaitEnded, ref, st.Wake.Since
+	case item.Kept != nil && item.Kept.Revision == st.Revision && item.Kept.Until != nil:
+		// A keep holds only for the revision it judged: any lifecycle change
+		// since (a result, Brain's update) retired it.
+		if now.Before(*item.Kept.Until) {
+			return OwnerlessWork{}, false
+		}
+		since := item.Kept.At
+		if item.Kept.Since != nil {
+			since = *item.Kept.Since
+		}
+		entry.Why, entry.WaitsFor, entry.Since = NoOwnerKeepEnded, item.Kept.Reason, since
+	case settleCandidate(item, st, now):
+		since := st.UpdatedAt
+		if st.Review != nil && st.Review.Handler != nil && st.Review.Handler.EndedAt != nil {
+			since = *st.Review.Handler.EndedAt
+		}
+		unmet, left := unmetResult(item, st)
+		switch {
+		case unmet:
+			entry.Why, entry.Unmet, entry.Since = NoOwnerNotFinished, left, since
+		case now.Sub(since) >= WaitDefaultEnd:
+			// The closure judge owns a complete result, but one it has not
+			// closed or kept for a day (it keeps failing, or the Host has
+			// none) has no owner either.
+			entry.Why, entry.Since = NoOwnerUnsettled, since
+		default:
+			return OwnerlessWork{}, false
+		}
+	default:
+		return OwnerlessWork{}, false
+	}
+	return entry, true
+}
+
+// listedBefore says the Work was handed to Brain at this state already.
+func listedBefore(item Work, entry OwnerlessWork) bool {
+	unowned := item.Unowned
+	if entry.Why == NoOwnerLeftovers {
+		return unowned != nil && unowned.LeftoversListed
+	}
+	return unowned != nil && unowned.ListedAt != nil && unowned.Listed == entry.revision
+}
+
+// listedWithNoOwner says the Work went on the no-owner list at its current
+// lifecycle revision.
+func (s *Service) listedWithNoOwner(workID string) bool {
+	item, err := s.store.Work(workID)
+	if err != nil || item.Unowned == nil || item.Unowned.ListedAt == nil {
+		return false
+	}
+	st, err := s.store.fsmState(workID)
+	return err == nil && st != nil && st.Revision == item.Unowned.Listed
+}
+
+// noOwnerWorks lists, oldest first, every Work the next list would carry:
+// those not listed at their state yet, and those the unread list carried.
+func (s *Service) noOwnerWorks(now time.Time, carried map[string]bool) (listed []OwnerlessWork, fresh bool) {
+	items, err := s.store.ListWork()
+	if err != nil {
+		return nil, false
+	}
+	for _, item := range items {
+		entry, ok := s.ownerless(item, now)
+		if !ok {
+			continue
+		}
+		switch {
+		case !listedBefore(item, entry):
+			fresh = true
+		case !carried[item.ID]:
+			continue
+		}
+		entry.Line = s.lastLine(item)
+		entry.Age = waitAge(now.Sub(entry.Since))
+		entry.WaitsFor = judgeClip(entry.WaitsFor, 120)
+		if len(entry.Unmet) > 3 {
+			entry.Unmet = append(entry.Unmet[:3:3], fmt.Sprintf("and %d more", len(entry.Unmet)-3))
+		}
+		for index := range entry.Unmet {
+			entry.Unmet[index] = judgeClip(entry.Unmet[index], 60)
+		}
+		listed = append(listed, entry)
+	}
+	sort.Slice(listed, func(i, j int) bool { return listed[i].Since.Before(listed[j].Since) })
+	return listed, fresh
+}
+
+// lastLine is where the Work stands in the person's list, else its newest
+// event that is not a progress note.
+func (s *Service) lastLine(item Work) string {
+	if item.Shown != nil && strings.TrimSpace(item.Shown.Line) != "" {
+		return judgeClip(item.Shown.Line, 80)
+	}
+	events, err := s.store.ListWorkEvents(item.ID)
+	if err != nil {
+		return ""
+	}
+	for index := len(events) - 1; index >= 0; index-- {
+		if !strings.HasPrefix(events[index].Kind, "progress.") && strings.TrimSpace(events[index].Summary) != "" {
+			return judgeClip(events[index].Summary, 80)
+		}
+	}
+	return ""
+}
+
+// raiseNoOwner hands Brain the Works with no owner in one event on a list
+// Work of its own (no-owner:<time>), each once per state. While Brain has a
+// list (delivered or being read) nothing new is raised; a list Brain has not
+// been handed yet is replaced by a newer one that carries its Works too. The
+// marks on the listed Works are the durable record, so a restart neither
+// repeats a Work nor loses one.
+func (s *Service) raiseNoOwner() error {
+	if s == nil || s.store == nil {
+		return nil
+	}
+	now := s.nowUTC()
+	last, found, err := s.lastNoOwnerList()
+	if err != nil {
+		return err
+	}
+	open := found && last.Status != WorkDone && last.Status != WorkCancelled
+	if open && listHandled(s, last.ID) {
+		return nil // Brain has it; what is new waits for the next list
+	}
+	carried := map[string]bool{}
+	if open {
+		brief, err := s.noOwnerBriefOf(last.ID)
+		if err != nil {
+			return err
+		}
+		for _, entry := range brief.Works {
+			carried[entry.WorkID] = true
+		}
+	}
+	listed, fresh := s.noOwnerWorks(now, carried)
+	if !fresh {
+		if open {
+			return s.deliverNoOwnerList(last.ID)
+		}
+		return nil
+	}
+	if open {
+		if _, err := s.CloseWork(WorkCloseRequest{
+			WorkID: last.ID, ExpectedRevision: last.Revision, Status: WorkCancelled,
+			Actor: lifecycle.ActorRuntime, Reason: "Replaced by a newer list of Works with no owner.",
+		}); err != nil && !errors.Is(err, ErrWorkCleanupPending) {
+			return err
+		}
+	}
+	more := 0
+	if len(listed) > noOwnerListLimit {
+		listed, more = listed[:noOwnerListLimit], len(listed)-noOwnerListLimit
+	}
+	id := noOwnerWorkPrefix + now.UTC().Format("20060102T150405Z")
+	if _, _, err := s.store.EnsureWork(Work{
+		ID: id, Title: "Works with no owner", CompletionPolicy: CompletionBounded,
+		Objective:  "Give each listed Work an owner or close it.",
+		NextAction: noOwnerNext,
+	}); err != nil {
+		return err
+	}
+	details, err := json.Marshal(noOwnerBrief{Works: listed, More: more})
+	if err != nil {
+		return err
+	}
+	if _, _, err := s.store.AppendWorkEvent(WorkEvent{
+		WorkID: id, Kind: noOwnerEventKind, DedupeKey: id, SourceName: "Work owners",
+		Summary: noOwnerSummary(len(listed) + more), DetailsJSON: string(details),
+		PayloadRef: "mewla brain work list --json", Actionable: true,
+	}); err != nil {
+		return err
+	}
+	for _, entry := range listed {
+		if err := s.store.markListed(entry, now); err != nil {
+			return err
+		}
+	}
+	return s.deliverNoOwnerList(id)
+}
+
+const noOwnerNext = "For each Work listed, give it one owner or close it: close it if it is finished (work update -status done, or cancelled); send its Worker on, or spawn one; ask the person with -question when only they can decide; set -status waiting -wait-for \"<what>\" -until <time> when something will come; or give a leftover its own Work, calendar item or question."
+
+// markListed records that Brain was handed the Work at its state.
+func (s *Store) markListed(entry OwnerlessWork, at time.Time) error {
+	return s.updateWorkProgressLocked(entry.WorkID, func(item *Work) (*WorkEvent, bool) {
+		next := cloneWorkUnowned(item.Unowned)
+		if next == nil {
+			next = &WorkUnowned{}
+		}
+		if entry.Why == NoOwnerLeftovers {
+			next.LeftoversListed = true
+		} else {
+			listedAt := at
+			next.Listed, next.ListedAt = entry.revision, &listedAt
+		}
+		item.Unowned = next
+		return nil, false
+	})
+}
+
+// noteLeftovers keeps what the progress judge read as left undone in a Work
+// that closed done, once: the first reading of how it ended is the one listed.
+func noteLeftovers(item *Work, leftovers []string) {
+	var kept []string
+	for _, leftover := range leftovers {
+		if leftover = judgeClip(leftover, 120); leftover != "" {
+			kept = append(kept, leftover)
+		}
+	}
+	if item.Status != WorkDone || len(kept) == 0 || (item.Unowned != nil && len(item.Unowned.Leftovers) > 0) {
+		return
+	}
+	next := cloneWorkUnowned(item.Unowned)
+	if next == nil {
+		next = &WorkUnowned{}
+	}
+	if len(kept) > 5 {
+		kept = kept[:5]
+	}
+	next.Leftovers = kept
+	item.Unowned = next
+}
+
+// deliverNoOwnerList opens the list's Review once its event is recorded. A
+// list with no event (a restart cut it short) is cancelled.
+func (s *Service) deliverNoOwnerList(id string) error {
+	events, err := s.store.ListWorkEvents(id)
+	if err != nil {
+		return err
+	}
+	var recorded *WorkEvent
+	for index := range events {
+		if events[index].DedupeKey == id {
+			recorded = &events[index]
+		}
+	}
+	if recorded == nil {
+		item, err := s.store.Work(id)
+		if err != nil {
+			return err
+		}
+		_, err = s.CloseWork(WorkCloseRequest{WorkID: id, ExpectedRevision: item.Revision, Status: WorkCancelled,
+			Actor: lifecycle.ActorRuntime, Reason: "The list was never written."})
+		if errors.Is(err, ErrWorkCleanupPending) {
+			err = nil
+		}
+		return err
+	}
+	if recorded.HandledAt != nil || recorded.DiscardedAt != nil {
+		return nil
+	}
+	st, err := s.store.fsmState(id)
+	if err != nil || st == nil || st.Status.Terminal() || st.Review != nil {
+		return err // an earlier event is with Brain, or this one is
+	}
+	if _, err := s.store.FSM().OpenReviewEvent(lifecycle.WorkID(id), recorded.Kind, recorded.ID, recorded.ID); err != nil {
+		return err
+	}
+	if err := s.store.SyncWorkProjection(id); err != nil {
+		return err
+	}
+	_, err = s.ReconcileHostLane()
+	return err
+}
+
+// noOwnerBrief is the list Brain reads in the event (no_owner).
+type noOwnerBrief struct {
+	Works []OwnerlessWork `json:"works"`
+	More  int             `json:"more,omitempty"`
+}
+
+func (s *Service) noOwnerBriefOf(id string) (noOwnerBrief, error) {
+	events, err := s.store.ListWorkEvents(id)
+	if err != nil {
+		return noOwnerBrief{}, err
+	}
+	var brief noOwnerBrief
+	for _, event := range events {
+		if event.DedupeKey == id && event.Kind == noOwnerEventKind {
+			if err := json.Unmarshal([]byte(event.DetailsJSON), &brief); err != nil {
+				return noOwnerBrief{}, err
+			}
+		}
+	}
+	return brief, nil
+}
+
+func noOwnerSummary(count int) string {
+	noun := "Works have"
+	if count == 1 {
+		noun = "Work has"
+	}
+	return fmt.Sprintf("%d %s no owner. Give each one an owner or close it.", count, noun)
+}
+
+// lastNoOwnerList is the newest no-owner list Work.
+func (s *Service) lastNoOwnerList() (Work, bool, error) {
+	items, err := s.store.ListWork()
+	if err != nil {
+		return Work{}, false, err
+	}
+	var last Work
+	found := false
+	for _, item := range items {
+		if strings.HasPrefix(item.ID, noOwnerWorkPrefix) && (!found || item.CreatedAt.After(last.CreatedAt)) {
+			last, found = item, true
+		}
+	}
+	return last, found, nil
+}
+
+// listHandled says Brain has the list: claimed, delivered or being read.
+func listHandled(s *Service, id string) bool {
+	st, err := s.store.fsmState(id)
+	return err == nil && st != nil && st.Review != nil && st.Review.Handler != nil
+}
+
+// listReading says Brain is reading a list right now.
+func listReading(s *Service, id string) bool {
+	st, err := s.store.fsmState(id)
+	if err != nil || st == nil || st.Review == nil || st.Review.Handler == nil {
+		return false
+	}
+	return st.Review.Handler.EndedAt == nil
+}
+
+// noOwnerDetails is the list a no-owner event carries (and, from before
+// 12-04, an overdue-waits event).
+func noOwnerDetails(kind, details string) json.RawMessage {
+	if (kind != noOwnerEventKind && kind != overdueEventKind) || !json.Valid([]byte(details)) {
+		return nil
+	}
+	return json.RawMessage(strings.TrimSpace(details))
+}

@@ -669,6 +669,18 @@ Brain is reading it right now. A prompt that never became an Attempt, whose
 Session runs no turn, stops fencing the Work after 10 minutes and is marked
 delivery-unknown; it is never replayed.
 
+**An unfinished result is never closed by the runtime** (12-04). A Work whose
+result is not finished is left out of judgment entirely: outcomes on its
+progress checklist not done (unless the checklist is `unmeasured`), the
+Worker's last progress report blocked, needing a person or failed, or a failed
+turn. It stays open until Brain closes it or gives it an owner; once Brain has
+read it and nothing owns it, it goes on the no-owner list below. Before this,
+`acelabs-gcp-reauth` (dbb37dfa) stopped at a passkey step with 0 of 3 outcomes
+done, Brain answered in prose, and the judge closed it as done 2 hours 20
+minutes later because the done criteria allowed "stopped at a person step".
+Done stays implicit only for a complete result; Brain's own `-status done`
+closes any Work.
+
 **Judgment, made by a model.** When none of those facts holds (and the last
 fact is at least 3 minutes old, so a Work Brain just created is not judged
 before its Worker starts), the Work is a candidate. A `WorkJudge` is given the
@@ -700,30 +712,40 @@ Work event, or a Brain message that names the Work by id or title. It is also
 judged again once a day. A keep is a wait with an end: `kept.since` is the
 first keep at that revision and `kept.until` is 24 hours later, and a keep
 judged again at the same revision carries both, so the end never slides.
-Nothing closes a kept Work at its end; it goes on the day's list of waits
-past their end (below), and Brain closes or continues it.
+Nothing closes a kept Work at its end; it goes once on Brain's list of Works
+with no owner (below), and Brain closes or continues it.
 
-**Waits past their end.** A Work is on the board only while a Session works on
-it or it waits for something that ends by itself: an event the runtime will
-deliver, or a time. Brain's named wait and the judge's keep have no producer,
-so each has an end (`wake.until`, `kept.until`): `-until` when Brain gave one,
-else 24 hours (`WaitDefaultEnd`, the judge's own rejudge interval). Trigger
-Works are watchers and never listed; a question waits on the person's reply,
-which the runtime delivers, and has no end. Once a minute
-`brain/wait_end.go` looks for open Works whose end has passed. When there are
-any and no list was raised in the last 24 hours, it creates one Work
-`overdue-waits:<time>` ("Waits past their end") with one actionable
-`work.waits_overdue` event that lists up to 12 of them (Work id, title, what it
-waits for, who set it: `brain` or `judge`, since, until, how long it has
-waited) and wakes Brain once; Brain's event input carries the list as
-`overdue_waits`. Brain then closes each, does the owed step, or sets a new
-wait with a time. Nothing is closed behind Brain's back and nothing is raised
-per Work. The list's own Work closes as a fact (actor `runtime`, no judge call)
-once Brain's reading ends; an unread one is replaced by the next day's. The
-newest list Work's creation time is the durable record, so a restart neither
-repeats a list nor loses one half written. On the first start with ends, every
-open wait without one gets the default end from that moment (written once),
-so the upgrade raises nothing.
+**Works with no owner** (`brain/no_owner.go`, 12-04). Every open Work has one
+live owner: a Worker Session on it (an Attempt or a prompt in flight), a
+Trigger, a time (a wait's `-until` or the judge's keep, until it passes), a
+question the person has not answered, Brain while one of its events is with
+Brain, or the closure judge for a complete result nothing else holds. Brain's
+named wait and the judge's keep have no producer, so each has an end
+(`wake.until`, `kept.until`): `-until` when Brain gave one, else 24 hours
+(`WaitDefaultEnd`). Once a minute the daemon, with no model, looks for open
+Works with none of these: a wait or keep past its end (`wait_ended`,
+`keep_ended`), an unfinished result Brain has read (`not_finished`, after
+the 3-minute quiet), and a complete result the closure judge has not closed or
+kept for a day (`unsettled`: the judge keeps failing, or the Host has none). A Work closed done whose last result names something left
+undone is listed too (`leftovers`): the progress judge, which reads a closed
+Work once more for how it ended, returns them in `leftovers` (a setting not
+changed, a check still to run live, a step the person must take, a change not
+released), a model judgment with no keyword rules. They reach Brain in one Work
+`no-owner:<time>` ("Works with no owner") with one actionable `work.no_owner`
+event listing up to 8 (Work id, title, status, why, the person's last line,
+what the wait named, what is unmet, since, for how long); Brain's event input
+carries it as `no_owner`. Each Work is listed once per lifecycle revision (the
+mark is `unowned.listed` on the Work; leftovers once, `unowned.leftovers_listed`),
+so a Work that gets an owner and loses it again is listed again, and one Brain
+leaves as it is is not. While Brain has a list (delivered or being read)
+nothing new is raised; a list Brain has not been handed yet is replaced by a
+newer one carrying its Works too. Brain gives each Work an owner or closes it;
+nothing is closed or changed behind Brain's back, and the list never reaches
+the person. The list's own Work closes as a fact (actor `runtime`, no judge
+call) once Brain's reading ends. On the first start with ends, every open wait
+without one gets the default end from that moment (written once), so the
+upgrade raises nothing. Before 12-04 the list held only waits past their end
+(`overdue-waits:<time>`, `work.waits_overdue`) and was raised again every day.
 
 **Permission answers** reach Brain by the same lane (`brain/grant_answers.go`).
 A sealed permission card (granted, or Not now) writes its one line to a Work
@@ -733,7 +755,7 @@ sealed in one go arrive as one event; a card sealed before that joins the
 unopened list (a newer Work carries the older lines and replaces it), and one
 sealed while Brain reads the list starts a list of its own. The Work closes as a
 fact (actor `runtime`, no judge call) once Brain's reading ends, like the
-overdue list, and the stale sweep, the closure judge and Objectives skip it.
+no-owner list, and the stale sweep, the closure judge and Objectives skip it.
 
 **When the judge cannot answer** (the route refuses it, it is killed, rate
 limited or times out, or its reply is not a verdict), nothing is decided: every
@@ -983,7 +1005,7 @@ release, another Worker's push), or `operator:<work>` when nothing is named.
 A `named` wake has an end, `-until` (a duration such as `36h` or `3d`, or a
 local time: `15:04`, `2006-01-02`, `2006-01-02 15:04`, RFC3339) or 24 hours;
 `-until` alone moves the end of the standing named wait and keeps its start.
-Past its end the Work goes on the day's list of waits past their end
+Past its end the Work goes once on Brain's list of Works with no owner
 ([Settlement](#settlement)). No producer ends a `named` wake. It ends when Brain sets a new status or wait
 or an empty `-wait-for`, when a follow-up Turn starts on the Work, or when an
 event opens a review for Brain (a Trigger firing on its Work, a result). Input on

@@ -1,0 +1,375 @@
+package brain
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/watcher"
+	"github.com/daoleno/mewla/daemon/work"
+)
+
+func noOwnerLists(t *testing.T, store *Store) []Work {
+	t.Helper()
+	items, err := store.ListWork()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []Work
+	for _, item := range items {
+		if strings.HasPrefix(item.ID, noOwnerWorkPrefix) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// listedOn is the list one no-owner Work's event carries, by Work id.
+func listedOn(t *testing.T, store *Store, list Work) map[string]OwnerlessWork {
+	t.Helper()
+	listed := map[string]OwnerlessWork{}
+	for _, event := range mustWorkEvents(t, store, list.ID) {
+		if event.Kind != noOwnerEventKind {
+			continue
+		}
+		var brief noOwnerBrief
+		if err := json.Unmarshal([]byte(event.DetailsJSON), &brief); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range brief.Works {
+			listed[entry.WorkID] = entry
+		}
+	}
+	return listed
+}
+
+func raiseNoOwner(t *testing.T, service *Service) {
+	t.Helper()
+	if err := service.raiseNoOwner(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// judgedOutcomes gives the Work the progress checklist the judge would have
+// written, marked as given.
+func judgedOutcomes(t *testing.T, store *Store, workID string, states ...string) {
+	t.Helper()
+	verdict := progressVerdict{Measurable: true}
+	texts := []string{"setting changed to never reauthenticate", "signed in to the admin console", "before/after screenshots saved"}
+	for index, state := range states {
+		verdict.Outcomes = append(verdict.Outcomes, ProgressOutcome{ID: "o" + string(rune('1'+index)), Text: texts[index%len(texts)], Weight: 1, State: state})
+	}
+	if err := store.applyWorkProgress(workID, verdict, false, nil, 0, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readList hands Brain the list (unless the Host lane already did) and ends
+// its reading, as a Host turn would.
+func readList(t *testing.T, store *Store, service *Service, list Work) {
+	t.Helper()
+	var handling, turn string
+	if lease := reviewLeaseOf(t, store, list.ID); lease != nil && lease.DeliveredAt != nil {
+		handling, turn = lease.HandlingID, lease.ProviderTurnID
+	} else {
+		claimed, _ := claimAndDeliverTestReview(t, store, "host")
+		if claimed.WorkID != list.ID || claimed.Kind != noOwnerEventKind {
+			t.Fatalf("Brain was handed %+v, want the no-owner list", claimed)
+		}
+		input, err := marshalDirectWorkEventInput(claimed, list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parsed, ok := work.ParseCanonicalDirectWorkEventInput(input); !ok || len(parsed.NoOwner) == 0 {
+			t.Fatalf("Brain's input does not carry the list: %s", input)
+		}
+		handling, turn = claimed.HandlingID, claimed.ProviderTurnID
+	}
+	settleCanonicalHostTurnForTest(t, store, "host", turn)
+	if _, ended, err := store.EndReviewDelivery(list.ID, handling, turn); err != nil || !ended {
+		t.Fatalf("end handling = %v, %v", ended, err)
+	}
+	later := service.nowUTC().Add(settleDebounce + time.Minute)
+	service.now = func() time.Time { return later }
+	if err := service.settleWorkLocked(); err != nil {
+		t.Fatal(err)
+	}
+	service.waitBackground()
+	if got, _ := store.Work(list.ID); got.Status != WorkDone {
+		t.Fatalf("a read list stayed %s", got.Status)
+	}
+}
+
+// 12-04 dbb37dfa (acelabs-gcp-reauth): the Worker stopped at a passkey step
+// with the setting not changed and 0 of 3 outcomes done; Brain answered in
+// prose, its turn ended, and the closure judge closed the Work as done. A
+// result that is not finished is never closed by the runtime: it stays open
+// and reaches Brain once as a Work with no owner.
+func TestAPartialResultBrainAnsweredInProseIsNotClosed(t *testing.T) {
+	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictDone, Reason: "stopped at the person step, which meets the done criteria"}}
+	store, service, item := endedHandlingFixture(t, judge)
+	judgedOutcomes(t, store, item.ID, OutcomeTodo, OutcomeDoing, OutcomeTodo)
+
+	runSettle(t, service)
+	if got, _ := store.Work(item.ID); got.Status == WorkDone || got.Status == WorkCancelled || closedByRuntime(t, store, item.ID) {
+		t.Fatalf("an unfinished result was closed: %+v", got)
+	}
+	if len(judge.briefs) != 0 {
+		t.Fatalf("the closure judge was asked about an unfinished result %d times", len(judge.briefs))
+	}
+
+	raiseNoOwner(t, service)
+	raiseNoOwner(t, service)
+	lists := noOwnerLists(t, store)
+	if len(lists) != 1 {
+		t.Fatalf("no-owner lists = %d, want 1", len(lists))
+	}
+	listed := listedOn(t, store, lists[0])
+	entry, ok := listed[item.ID]
+	if len(listed) != 1 || !ok || entry.Why != NoOwnerNotFinished || len(entry.Unmet) != 3 ||
+		!strings.Contains(strings.Join(entry.Unmet, "|"), "never reauthenticate") {
+		t.Fatalf("list = %+v", listed)
+	}
+	readList(t, store, service, lists[0])
+
+	// Once: later looks, the same day or days on, raise nothing more while
+	// the Work stays as it is.
+	for _, step := range []time.Duration{30 * time.Minute, 24 * time.Hour, 72 * time.Hour} {
+		later := service.nowUTC().Add(step)
+		service.now = func() time.Time { return later }
+		runSettle(t, service)
+		raiseNoOwner(t, service)
+	}
+	if got := noOwnerLists(t, store); len(got) != 1 {
+		t.Fatalf("the Work was listed again: %d lists", len(got))
+	}
+	if got, _ := store.Work(item.ID); got.Status == WorkDone || len(judge.briefs) != 0 {
+		t.Fatalf("the Work closed later (%s) or was judged (%d)", got.Status, len(judge.briefs))
+	}
+}
+
+// A complete result still closes itself: done stays implicit for it.
+func TestACompleteResultStillClosesItself(t *testing.T) {
+	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictDone, Reason: "Brain relayed the result."}}
+	store, service, item := endedHandlingFixture(t, judge)
+	judgedOutcomes(t, store, item.ID, OutcomeDone, OutcomeDone, OutcomeDone)
+	runSettle(t, service)
+	if got, _ := store.Work(item.ID); got.Status != WorkDone || !closedByRuntime(t, store, item.ID) || len(judge.briefs) != 1 {
+		t.Fatalf("a complete result did not close: %+v (judge calls %d)", got, len(judge.briefs))
+	}
+	raiseNoOwner(t, service)
+	if got := noOwnerLists(t, store); len(got) != 0 {
+		t.Fatalf("a closed complete Work was listed: %d", len(got))
+	}
+}
+
+// A Worker that reported it is blocked (needs a person) has not finished,
+// whatever the checklist says.
+func TestAWorkerThatReportedBlockedIsNotClosed(t *testing.T) {
+	judge := &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictDone, Reason: "x"}}
+	store, service, item := endedHandlingFixture(t, judge)
+	judgedOutcomes(t, store, item.ID, OutcomeDone, OutcomeDone)
+	if _, err := store.noteProgressEvidence(item.ID, "turn:first", true, &ProgressReport{
+		At: time.Now(), Kind: "attention", Summary: "needs the person's passkey step",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runSettle(t, service)
+	if got, _ := store.Work(item.ID); got.Status == WorkDone || len(judge.briefs) != 0 {
+		t.Fatalf("a blocked result was closed or judged: %s (%d)", got.Status, len(judge.briefs))
+	}
+	raiseNoOwner(t, service)
+	lists := noOwnerLists(t, store)
+	if len(lists) != 1 || !strings.Contains(strings.Join(listedOn(t, store, lists[0])[item.ID].Unmet, "|"), "passkey") {
+		t.Fatalf("lists = %+v", lists)
+	}
+}
+
+// Brain's explicit done still wins over an unfinished checklist.
+func TestBrainsDoneWinsOverAnUnfinishedResult(t *testing.T) {
+	store, service, item := endedHandlingFixture(t, &fakeJudge{verdict: JudgeVerdict{Outcome: VerdictKeep}})
+	judgedOutcomes(t, store, item.ID, OutcomeTodo)
+	done := WorkDone
+	if _, err := service.BrainUpdateWork(item.ID, WorkUpdate{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.Work(item.ID); got.Status != WorkDone {
+		t.Fatalf("Brain's done = %s", got.Status)
+	}
+	raiseNoOwner(t, service)
+	if got := noOwnerLists(t, store); len(got) != 0 {
+		t.Fatalf("a Work Brain closed was listed: %d", len(got))
+	}
+}
+
+// Owners keep a Work off the list: a Worker on it, a question, a wait with a
+// time to come, a Trigger. Only the lapse of each lists it.
+func TestOwnedWorkIsNeverListed(t *testing.T) {
+	store, service, clock := waitEndFixture(t)
+	until := clock.now.Add(2 * time.Hour)
+	waiting := parkedWork(t, store, service, "Release check", "the 0.4.18 release", &until)
+	asked, err := store.CreateWork(Work{Title: "Pick a plan", Objective: "pick"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	question := "Which plan?"
+	if _, err := service.BrainUpdateWork(asked.ID, WorkUpdate{Question: &question, Choices: &[]string{"A", "B"}}); err != nil {
+		t.Fatal(err)
+	}
+	trigger := parkedWork(t, store, service, "Trigger: Mac back online", "trigger.fired", &until)
+	service.SetStandingWork(func(id string) bool { return id == trigger.ID })
+
+	clock.advance(time.Hour)
+	raiseNoOwner(t, service)
+	if got := noOwnerLists(t, store); len(got) != 0 {
+		t.Fatalf("owned Works were listed: %+v", listedOn(t, store, got[0]))
+	}
+	clock.advance(2 * time.Hour)
+	raiseNoOwner(t, service)
+	lists := noOwnerLists(t, store)
+	if len(lists) != 1 {
+		t.Fatalf("lists after the wait ended = %d", len(lists))
+	}
+	listed := listedOn(t, store, lists[0])
+	if len(listed) != 1 || listed[waiting.ID].Why != NoOwnerWaitEnded || listed[waiting.ID].WaitsFor != "the 0.4.18 release" {
+		t.Fatalf("list = %+v", listed)
+	}
+}
+
+// A list Brain has not been handed yet is replaced by a newer one carrying
+// its Works too; one Brain has stops new lists until it is read.
+func TestAnUnreadListIsReplacedAndAHandledOneHoldsTheNext(t *testing.T) {
+	store, service, clock := waitEndFixture(t)
+	if err := store.SetHostSession("host", "codex"); err != nil {
+		t.Fatal(err)
+	}
+	soon := clock.now.Add(time.Hour)
+	first := parkedWork(t, store, service, "Release check", "the release", &soon)
+	later := clock.now.Add(3 * time.Hour)
+	second := parkedWork(t, store, service, "Device test", "the device test", &later)
+	third := parkedWork(t, store, service, "Docs check", "the docs", &later)
+	_ = third
+
+	clock.advance(2 * time.Hour)
+	raiseNoOwner(t, service)
+	clock.advance(2 * time.Hour)
+	raiseNoOwner(t, service)
+	lists := noOwnerLists(t, store)
+	var open []Work
+	for _, list := range lists {
+		if list.Status != WorkCancelled {
+			open = append(open, list)
+		}
+	}
+	if len(lists) != 2 || len(open) != 1 {
+		t.Fatalf("lists = %d, open %d; want the unread one replaced", len(lists), len(open))
+	}
+	listed := listedOn(t, store, open[0])
+	if _, ok := listed[first.ID]; !ok || len(listed) != 3 {
+		t.Fatalf("the newer list does not carry the older one's Works: %+v", listed)
+	}
+
+	// Brain has it now: a new lapse waits until it is read.
+	claimed, _ := claimAndDeliverTestReview(t, store, "host")
+	if claimed.WorkID != open[0].ID {
+		t.Fatalf("Brain was handed %+v", claimed)
+	}
+	end := clock.now.Add(time.Hour)
+	parkedWork(t, store, service, "Late wait", "a reply", &end)
+	clock.advance(2 * time.Hour)
+	raiseNoOwner(t, service)
+	if got := noOwnerLists(t, store); len(got) != 2 {
+		t.Fatalf("a list was raised while Brain had one: %d", len(got))
+	}
+	_ = second
+}
+
+// A Work closed done whose last result names something left undone hands
+// Brain its leftovers, once.
+func TestLeftoversOfADoneWorkReachBrainOnce(t *testing.T) {
+	store, service, clock := waitEndFixture(t)
+	item, err := store.CreateWork(Work{Title: "PDF fix", Objective: "fix the PDF export"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := WorkDone
+	if _, err := service.BrainUpdateWork(item.ID, WorkUpdate{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	verdict := progressVerdict{Measurable: true, Leftovers: []string{"PDF fix awaits a live check", "#76 is not released"}}
+	if err := store.applyWorkProgress(item.ID, verdict, false, nil, 0, clock.now); err != nil {
+		t.Fatal(err)
+	}
+	// A second reading of how it ended adds nothing.
+	verdict.Leftovers = []string{"something else"}
+	if err := store.applyWorkProgress(item.ID, verdict, false, nil, 0, clock.now); err != nil {
+		t.Fatal(err)
+	}
+	raiseNoOwner(t, service)
+	raiseNoOwner(t, service)
+	lists := noOwnerLists(t, store)
+	if len(lists) != 1 {
+		t.Fatalf("lists = %d", len(lists))
+	}
+	entry := listedOn(t, store, lists[0])[item.ID]
+	if entry.Why != NoOwnerLeftovers || strings.Join(entry.Unmet, "|") != "PDF fix awaits a live check|#76 is not released" {
+		t.Fatalf("entry = %+v", entry)
+	}
+	if got, _ := store.Work(item.ID); got.Status != WorkDone {
+		t.Fatalf("listing reopened the Work: %s", got.Status)
+	}
+	// Leftovers on a Work still open are not kept: only a done Work has them.
+	open, _ := store.CreateWork(Work{Title: "open", Objective: "open"})
+	if err := store.applyWorkProgress(open.ID, progressVerdict{Measurable: true, Leftovers: []string{"x"}}, false, nil, 0, clock.now); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.Work(open.ID); got.Unowned != nil {
+		t.Fatalf("an open Work kept leftovers: %+v", got.Unowned)
+	}
+}
+
+// Eight entries at their longest, in Chinese, still fit Brain's event input.
+func TestNoOwnerListFitsTheEventInput(t *testing.T) {
+	long := strings.Repeat("测", 600)
+	var listed []OwnerlessWork
+	for i := 0; i < noOwnerListLimit; i++ {
+		listed = append(listed, OwnerlessWork{WorkID: strings.Repeat("a", 36), Title: judgeClip(long, 80), Status: WorkWaiting,
+			Why: NoOwnerNotFinished, Line: judgeClip(long, 80), WaitsFor: judgeClip(long, 120),
+			Unmet: []string{judgeClip(long, 60), judgeClip(long, 60), judgeClip(long, 60), "and 9 more"},
+			Since: time.Now(), Age: "12d"})
+	}
+	details, _ := json.Marshal(noOwnerBrief{Works: listed, More: 30})
+	action := WorkReviewAction{EventID: "e", WorkID: "w", HandlingID: "h", ProviderTurnID: "p", DeliveryWorkRevision: 1,
+		Kind: noOwnerEventKind, Summary: noOwnerSummary(38), DetailsJSON: string(details)}
+	if _, err := marshalDirectWorkEventInput(action, Work{Title: "Works with no owner", NextAction: noOwnerNext}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var _ = watcher.EvidenceControl
+
+// A complete result the closure judge never settles (it keeps failing, or
+// the Host has none) is listed once a day has passed with nothing owning it.
+func TestAResultTheJudgeNeverSettlesIsListedAfterADay(t *testing.T) {
+	judge := &fakeJudge{err: errors.New("headless judge timed out after 1m30s")}
+	store, service, item := endedHandlingFixture(t, judge)
+	judgedOutcomes(t, store, item.ID, OutcomeDone)
+	runSettle(t, service)
+	raiseNoOwner(t, service)
+	if got := noOwnerLists(t, store); len(got) != 0 {
+		t.Fatalf("listed while the judge still owns it: %d", len(got))
+	}
+	later := service.nowUTC().Add(WaitDefaultEnd)
+	service.now = func() time.Time { return later }
+	runSettle(t, service)
+	raiseNoOwner(t, service)
+	lists := noOwnerLists(t, store)
+	if len(lists) != 1 || listedOn(t, store, lists[0])[item.ID].Why != NoOwnerUnsettled {
+		t.Fatalf("lists = %+v", lists)
+	}
+	if got, _ := store.Work(item.ID); got.Status == WorkDone {
+		t.Fatal("a judge failure closed the Work")
+	}
+}

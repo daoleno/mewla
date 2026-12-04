@@ -20,7 +20,7 @@ const (
 func marshalDirectWorkEventInput(action WorkReviewAction, item Work) (string, error) {
 	input := work.DirectWorkEventInput{
 		ResourcePressure:   resourcePressureDetails(action.Kind, action.DetailsJSON),
-		OverdueWaits:       overdueDetails(action.Kind, action.DetailsJSON),
+		NoOwner:            noOwnerDetails(action.Kind, action.DetailsJSON),
 		LeftBehind:         leftBehindDelivery(action.Kind, action.DetailsJSON),
 		EventID:            strings.TrimSpace(action.EventID),
 		WorkID:             strings.TrimSpace(action.WorkID),
@@ -38,8 +38,8 @@ func marshalDirectWorkEventInput(action WorkReviewAction, item Work) (string, er
 	}
 	payload := work.FormatDirectWorkEventInput(input)
 	limit := directWorkEventInputMaxBytes
-	if len(input.ResourcePressure) > 0 || len(input.OverdueWaits) > 0 || len(input.LeftBehind) > 0 {
-		limit = 12 * 1024
+	if len(input.ResourcePressure) > 0 || len(input.NoOwner) > 0 || len(input.LeftBehind) > 0 {
+		limit = 16 * 1024
 	}
 	if len(payload) > limit {
 		return "", fmt.Errorf("direct Work Event input exceeds %d bytes", limit)

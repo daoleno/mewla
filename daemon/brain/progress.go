@@ -158,6 +158,9 @@ type progressVerdict struct {
 	Project string `json:"project"`
 	// Asked numbers the person's messages, as listed, that asked for the Work.
 	Asked []int `json:"asked"`
+	// Leftovers are what a Work closed done left undone, as its last result
+	// or line names them (no_owner.go); empty for an open Work.
+	Leftovers []string `json:"leftovers"`
 	// language is the person's (personLanguage): an outcome written in
 	// another is said again in theirs, once.
 	language string

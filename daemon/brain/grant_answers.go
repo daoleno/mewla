@@ -13,7 +13,7 @@ import (
 )
 
 // How the person's answers to permission cards reach Brain: the lane of the
-// overdue-wait list (wait_end.go). One grant-answers Work carries one event
+// no-owner list (no_owner.go). One grant-answers Work carries one event
 // that lists every card sealed since Brain last read one; a card sealed within
 // grantAnswersQuiet of the last joins the list that has not been opened yet,
 // and a list Brain has not started reading is replaced by a newer one that
@@ -39,7 +39,7 @@ type grantAnswersBrief struct {
 // readOnceWork says a Work is one of the lists the runtime closes by fact once
 // Brain has read it, and that no judge, stale sweep or objective looks at.
 func readOnceWork(id string) bool {
-	return strings.HasPrefix(id, overdueWorkPrefix) || strings.HasPrefix(id, grantAnswersWorkPrefix)
+	return strings.HasPrefix(id, noOwnerWorkPrefix) || strings.HasPrefix(id, overdueWorkPrefix) || strings.HasPrefix(id, grantAnswersWorkPrefix)
 }
 
 // NoteGrantAnswered tells Brain, once per sealed card, how a grant request
@@ -62,7 +62,7 @@ func (s *Service) NoteGrantAnswered(card TimelineItem, line string) error {
 	if err != nil {
 		return err
 	}
-	if found && last.Status != WorkDone && last.Status != WorkCancelled && !overdueBatchReading(s, last.ID) {
+	if found && last.Status != WorkDone && last.Status != WorkCancelled && !listReading(s, last.ID) {
 		// The older list has not been read (it may not even be open yet): its
 		// lines move to the newer one, which replaces it.
 		prior, err := s.grantAnswersLines(last.ID)
@@ -184,7 +184,7 @@ func (s *Service) openGrantAnswers() error {
 // runGrantAnswers opens the list after a quiet spell: when an answer wakes it,
 // and at start and each minute (a restart that cut the wait short).
 func (s *Service) runGrantAnswers(ctx context.Context) {
-	look := time.NewTicker(overdueTick)
+	look := time.NewTicker(noOwnerTick)
 	defer look.Stop()
 	for {
 		if err := s.openGrantAnswers(); err != nil {

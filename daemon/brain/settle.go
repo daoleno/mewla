@@ -27,6 +27,11 @@ import (
 //     of those holds, is the Work finished, superseded, or still waiting on
 //     something only the conversation reveals? The runtime applies the verdict
 //     as a close by actor "runtime", which Brain's next action reopens.
+//   - A result that is not finished (unmetResult: outcomes not done, or the
+//     Worker blocked, needing a person, or failed) is never judged or closed
+//     by the runtime: once Brain has read it and nothing owns it, it goes on
+//     Brain's no-owner list (no_owner.go). Done stays implicit only for a
+//     complete result; Brain's own done still closes any Work.
 //
 // There are no per-result-kind rules and no fallback verdict: a Work whose
 // judgment fails (the model route refuses, rate limits, times out, or answers
@@ -186,12 +191,17 @@ func (s *Service) settleCandidates() ([]settleItem, error) {
 			continue
 		}
 		if readOnceWork(item.ID) {
-			// The overdue-wait list and the permission answers are read once:
+			// The no-owner list and the permission answers are read once:
 			// when Brain's reading ends it is done, a fact, never a model call.
 			if settleCandidate(item, st, now) && st.Review != nil {
 				read := item
 				s.background.Go(func() { s.closeSettled(read, WorkDone, "Brain read the list.") })
 			}
+			continue
+		}
+		if unmet, _ := unmetResult(item, st); unmet {
+			// A result that is not finished is never closed by the runtime:
+			// Brain gives it an owner or closes it (no_owner.go).
 			continue
 		}
 		if settleCandidate(item, st, now) && !s.screenOpenOn(item) && !s.keptStillHolds(item, st, now) {
@@ -222,7 +232,7 @@ type settleItem struct {
 // lifecycle revision, judged less than a day ago, and nothing has happened on
 // the Work since (no new event, no Brain message naming it). A kept Work is
 // never closed by time; it is judged again, and once its end (Kept.Until)
-// passes it is listed for Brain with the other waits past their end.
+// passes it goes once on Brain's no-owner list (no_owner.go).
 func (s *Service) keptStillHolds(item Work, st *lifecycle.State, now time.Time) bool {
 	kept := item.Kept
 	if kept == nil || kept.Revision != st.Revision || now.Sub(kept.At) >= keptRejudgeAfter {

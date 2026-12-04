@@ -236,7 +236,7 @@ func (s *Store) objectiveProgressLocked(file objectiveFile) (Objective, error) {
 }
 
 // isObjectiveChildWork leaves out Work the daemon creates on its own:
-// Calendar occurrences, machine resource telemetry and the overdue-wait list.
+// Calendar occurrences, machine resource telemetry and the no-owner list.
 func isObjectiveChildWork(workID string) bool {
 	return !strings.HasPrefix(workID, calendarWorkPrefix) &&
 		!strings.HasPrefix(workID, resourcePressureWorkPrefix) &&
