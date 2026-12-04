@@ -666,7 +666,10 @@ user, or a wait awaits a future input. A closed Calendar run closes its Work
 The run's result, or its failure reason, rides the closing event as the Work's
 last result (up to 2,500 characters), so the progress judge and the leftovers
 read it like a Worker's; a run that wrote nothing has none and the judge says
-so. A newer occurrence of the same item supersedes an older open one. A newer
+so. A scheduled run's Work closes by fact in about a minute, before the judge
+has read it once; it is still read once, within a day, so its row says what the
+run did. A newer occurrence of the same item supersedes an older open
+one. A newer
 resource-pressure sample, or recovery, supersedes an older pressure Work unless
 Brain is reading it right now. A prompt that never became an Attempt, whose
 Session runs no turn, stops fencing the Work after 10 minutes and is marked

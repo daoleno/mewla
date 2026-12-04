@@ -284,10 +284,17 @@ func (s *Service) requestChanged() {
 // closedInList says a closed Work's row is still one the person reads: the
 // judge wrote it while the Work was open, within progressClosedWindow. Only
 // such a Work is read once more for how it ended. Its updated_at says
-// nothing here: a sweep of old Work moves it.
+// nothing here: a sweep of old Work moves it. A scheduled run's Work is the
+// exception that has no row yet: Calendar closes it by fact within a minute,
+// before the judge can have read it, so it is read once, while it is young,
+// and its row is the run's result and not its brief.
 func closedInList(item Work, now time.Time) bool {
 	shown := item.Shown
-	return shown != nil && shown.Status != "done" && !shown.JudgedAt.IsZero() && now.Sub(shown.JudgedAt) <= progressClosedWindow
+	if shown == nil {
+		unjudged := item.Progress == nil || item.Progress.Judged == nil
+		return unjudged && strings.HasPrefix(item.ContextRef, "calendar:") && now.Sub(item.CreatedAt) <= progressClosedWindow
+	}
+	return shown.Status != "done" && !shown.JudgedAt.IsZero() && now.Sub(shown.JudgedAt) <= progressClosedWindow
 }
 
 // nextProgressDue picks one Work whose evidence has settled and whose gaps

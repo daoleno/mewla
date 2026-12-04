@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -369,5 +370,51 @@ func TestRouteCalendarEventResultIsBoundedAndAFailureSaysWhy(t *testing.T) {
 	events, _ = store.ListWorkEvents(calendarWorkID("item-2", "run-2"))
 	if got := lastResult(events); got != failedRun.FailureReason {
 		t.Fatalf("a failed run's last result is its failure: %q", got)
+	}
+}
+
+// 12-04 AI Team credits check: the run finished 48 s after it started, before
+// the judge had read the waiting Work once, so the Work closed with no row and
+// no judgment, and a closed Work with no row was never read at all.
+func TestAScheduledWorkClosedBeforeItsFirstJudgmentIsStillJudged(t *testing.T) {
+	store, service := newCalendarRouteService(t)
+	clock := newFixtureClock()
+	service.now = clock.now
+	model := &fakeProgressModel{answers: []string{answerShownZh}}
+	service.SetProgressAsker(model.ask)
+	service.progress.loading = func(WorkTranscriptLink) (work.CodexConversation, error) { return work.CodexConversation{}, nil }
+	workID := calendarWorkID("item-1", "run-1")
+
+	calendarRouteRoute(t, service, calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, "%77")), nil)
+	service.requestChanged() // a scan while the run works notes the Work; the judge has not run
+	service.progress.mu.Lock()
+	service.progress.pending = nil // a restart drops the queue
+	service.progress.mu.Unlock()
+	run := calendarRouteRun("run-1", calendar.StatusCompleted, "%77")
+	run.Result = "检查脚本报错：GOOGLE 查询失败；AWS 已被 credits 覆盖"
+	done := calendarRouteItem("item-1", run)
+	calendarRouteRoute(t, service, done, calendarRouteResult(done, run))
+
+	service.requestChanged()
+	clock.advance(progressQuietGap + time.Second)
+	workIDDue := service.nextProgressDue()
+	if workIDDue != workID {
+		t.Fatalf("the closed scheduled Work was not queued for its judgment: %q", workIDDue)
+	}
+	service.judgeProgress(context.Background(), workIDDue)
+	item, err := store.Work(workID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Shown == nil || item.Progress == nil || item.Progress.Judged == nil {
+		t.Fatalf("the judgment did not land on the closed Work: shown=%v progress=%+v", item.Shown, item.Progress)
+	}
+	if len(model.prompts) != 1 || !strings.Contains(model.prompts[0], "AWS 已被 credits 覆盖") {
+		t.Fatalf("the judge must read the run's result: %v", model.prompts)
+	}
+	// Judged once: another scan asks for nothing more.
+	service.requestChanged()
+	if service.nextProgressDue() != "" {
+		t.Fatal("a judged closed Work was queued again")
 	}
 }
