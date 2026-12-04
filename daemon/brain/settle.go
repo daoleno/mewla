@@ -204,7 +204,7 @@ func (s *Service) settleCandidates() ([]settleItem, error) {
 			// Brain gives it an owner or closes it (no_owner.go).
 			continue
 		}
-		if settleCandidate(item, st, now) && !s.screenOpenOn(item) && !s.keptStillHolds(item, st, now) {
+		if settleCandidate(item, st, now) && !s.screenOpenOn(item) && !s.keptStillHolds(item, st, now) && !s.personMessageUnanswered(item, now) {
 			// settleCandidate admits an open review only once Brain's handling
 			// of it ended: Brain has read that result.
 			candidate := settleItem{work: item, revision: st.Revision, readResult: st.Review != nil}
@@ -524,9 +524,18 @@ func (s *Service) releaseOrphanAdmissions(st *lifecycle.State, now time.Time) (*
 // Work and for one Brain or the user closed, which stay final. Brain's next
 // action on a settled Work (an update, or a follow-up to its Worker) calls it.
 func (s *Store) ReopenSettledWork(workID, reason string) (bool, error) {
+	return s.reopenClosedWork(workID, func(st *lifecycle.State) bool { return st.ClosedBy == lifecycle.ActorRuntime }, func(id lifecycle.WorkID) error {
+		_, err := s.fsm.Reopen(id, reason)
+		return err
+	})
+}
+
+// reopenClosedWork reopens a closed Work that reopens says may be, with the
+// lifecycle's reopen, and projects it open. It is a no-op for an open Work.
+func (s *Store) reopenClosedWork(workID string, reopens func(*lifecycle.State) bool, reopen func(lifecycle.WorkID) error) (bool, error) {
 	workID = strings.TrimSpace(workID)
 	st, err := s.fsmState(workID)
-	if err != nil || st == nil || !st.Status.Terminal() || st.ClosedBy != lifecycle.ActorRuntime {
+	if err != nil || st == nil || !st.Status.Terminal() || !reopens(st) {
 		return false, err
 	}
 	s.mu.Lock()
@@ -540,7 +549,7 @@ func (s *Store) ReopenSettledWork(workID, reason string) (bool, error) {
 		s.mu.Unlock()
 		return false, ErrWorkNotFound
 	}
-	if _, err := s.fsm.Reopen(lifecycle.WorkID(workID), reason); err != nil {
+	if err := reopen(lifecycle.WorkID(workID)); err != nil {
 		s.mu.Unlock()
 		return false, err
 	}

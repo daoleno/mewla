@@ -24,7 +24,7 @@ func TestEngineeringGuidanceGeneratedAndLazy(t *testing.T) {
 		t.Fatal(err)
 	}
 	agents := string(mustReadFile(t, store.workspaceInstructionsPath()))
-	if !strings.Contains(agents, "## Engineering Judgment") || len(agents) > 6000 { // 5780 + the file-link fact (2026-11-24, full path and any computer 11-25)
+	if !strings.Contains(agents, "## Engineering Judgment") || len(agents) > 6150 { // 5780 + the file-link fact (2026-11-24, full path and any computer 11-25) + the person's message to a Worker (12-04)
 		t.Fatalf("standing guidance missing or oversized: %d bytes", len(agents))
 	}
 	// A Windows user's 0.4.27 Brain, which had no such line, sent them to WeChat for a report it named (11-24).

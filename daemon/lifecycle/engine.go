@@ -973,6 +973,23 @@ func (e *Engine) Reopen(id WorkID, reason string) (*State, error) {
 	})
 }
 
+// ReopenForPerson returns a closed Work to the open state because the person
+// wrote to its Worker: whoever closed it, the person's follow-up reopens it.
+func (e *Engine) ReopenForPerson(id WorkID, reason string) (*State, error) {
+	return e.dispatch(id, func(st *State, now time.Time) ([]Event, error) {
+		if st == nil {
+			return nil, ErrUnknownWork
+		}
+		if !terminal(st) {
+			return nil, ErrTerminal
+		}
+		return []Event{{
+			WorkID: id, Kind: KWorkReopened, SourceID: "reopen:" + e.newID(), At: now,
+			Payload: CancelledPayload{Actor: ActorPerson, Reason: reason},
+		}}, nil
+	})
+}
+
 // SetWait parks a non-owned Work on a typed external producer.
 func (e *Engine) SetWait(id WorkID, kind WakeKind, ref string) (*State, error) {
 	return e.SetWaitUntil(id, kind, ref, nil)

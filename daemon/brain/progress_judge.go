@@ -627,6 +627,20 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 		}
 		b.WriteString("\n## Later messages to the Worker (oldest first)\n" + strings.Join(asks, "\n") + "\n")
 	}
+	// What the person wrote to the Worker in its Session: background and
+	// follow-ups that carry no turn contract (person_message.go).
+	var told []string
+	for _, event := range events {
+		if event.Kind == personMessageKind && !event.CreatedAt.After(now) {
+			told = append(told, fmt.Sprintf("- at +%s: %s", progressDuration(event.CreatedAt.Sub(item.CreatedAt)), judgeClip(event.Summary, 1500)))
+		}
+	}
+	if len(told) > 0 {
+		if len(told) > 6 {
+			told = told[len(told)-6:]
+		}
+		b.WriteString("\n## The person's messages to the Worker (oldest first)\n" + strings.Join(told, "\n") + "\n")
+	}
 
 	b.WriteString("\n## The Worker's own progress reports (oldest first)\n")
 	if prior == nil || len(prior.Reports) == 0 {

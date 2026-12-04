@@ -98,9 +98,10 @@ func Reduce(prev *State, ev Event) *State {
 		s.Wake = nil
 
 	case KWorkReopened:
-		// Only a runtime settlement is reopenable; an explicit Brain or user
-		// close stays final.
-		if !terminal(s) || s.ClosedBy != ActorRuntime {
+		// Only a runtime settlement is reopenable by Brain; an explicit Brain
+		// or user close stays final. The person's follow-up to its Worker
+		// reopens any close.
+		if !terminal(s) || (s.ClosedBy != ActorRuntime && payload[CancelledPayload](ev).Actor != ActorPerson) {
 			return noop(s, ev)
 		}
 		s.Status = StatusQueued

@@ -83,6 +83,9 @@ func (s *Store) CompletedOwnedTurns(workID string) ([]ReclaimableTurn, error) {
 			kept[item.ID] = item.Kept
 		}
 	}
+	// A person's message to a Worker counts as its last turn for the open
+	// Work cases: it keeps the Session for a day after (person_message.go).
+	spoke := lastPersonMessages(database.BrainWorkEvents)
 	var result []ReclaimableTurn
 	for _, turn := range current {
 		if workID != "" && turn.WorkID != workID {
@@ -108,7 +111,7 @@ func (s *Store) CompletedOwnedTurns(workID string) ([]ReclaimableTurn, error) {
 			// Brain does go back to an earlier Worker of the same Work (an
 			// author and a reviewer taking turns), so a Session another one
 			// took over is kept for a day after its own last turn.
-			if now.Before(lastTurnAt(turn).Add(WaitDefaultEnd)) {
+			if now.Before(lastTurnAt(turn).Add(WaitDefaultEnd)) || now.Before(spoke[turn.SessionID].Add(WaitDefaultEnd)) {
 				continue
 			}
 			entry.Open, entry.Why = true, reclaimSuperseded
@@ -116,7 +119,7 @@ func (s *Store) CompletedOwnedTurns(workID string) ([]ReclaimableTurn, error) {
 			continue
 		default:
 			end := wakeEnd(st, kept[turn.WorkID])
-			if now.Before(end) {
+			if now.Before(end) || now.Before(spoke[turn.SessionID].Add(WaitDefaultEnd)) {
 				continue
 			}
 			entry.Open, entry.Why = true, reclaimWaitEnded

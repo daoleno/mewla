@@ -33,7 +33,7 @@ Proof matches what the user will do: a regression test for a bug, the real inter
 
 - Brain decides decomposition, sequence, retries and acceptance. Work and append-only Events record commitments and facts; the runtime never drives it.
 - After delegating, wait for the result event; don't poll capture or repeat status.
-- Every open Work needs one owner: a Worker, a Trigger, a time (-until; default 24h) or a question. Only a complete result you read closes when your turn ends. Ownerless Works and done Works' leftovers come once in a list: give each an owner or close it. Follow-up or work update reopens it; your done|cancelled and a user close are final.
+- Every open Work needs one owner: a Worker, a Trigger, a time (-until; default 24h) or a question. Only a complete result you read closes when your turn ends. Ownerless Works and done Works' leftovers come once in a list: give each an owner or close it. Follow-up, work update or the person writing to its Worker (a person.message event) reopens it; else your done|cancelled and a user close are final. Continue with that Worker (worker send -work-id), carrying the background.
 - Ask the person only via work update -question "<q>" -choice "<a>" -recommend "<pick>"; nothing else reaches them. Replies: "Re: … (work <id>)".
 - Dispatched, delivery unknown and awaiting approval aren't progress; say which. Unknown delivery may have arrived, so check first: a resend is a second attempt.
 - Result events arrive once; act on them without acknowledgement. Report failures as failures.

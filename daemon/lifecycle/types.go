@@ -40,6 +40,11 @@ func (s Status) Terminal() bool {
 // or user close it can be reopened by the next Brain action on the Work.
 const ActorRuntime = "runtime"
 
+// ActorPerson reopens a Work when the person writes to its Worker in the
+// Worker's Session: a follow-up of the person's own, which reopens the Work
+// whoever closed it (Brain's and the runtime's closes stay final for Brain).
+const ActorPerson = "person"
+
 // Policy selects the completion rule applied when a turn settles ok.
 type Policy string
 
@@ -615,7 +620,8 @@ type State struct {
 	UpdatedAt       time.Time                     `json:"updated_at"`
 	TerminalAt      *time.Time                    `json:"terminal_at,omitempty"`
 	// ClosedBy names the actor of an explicit close. Only a runtime settlement
-	// (ActorRuntime) can be reopened; Brain and user closes are final.
+	// (ActorRuntime) can be reopened by Brain; Brain and user closes are final
+	// for Brain. The person's own follow-up (ActorPerson) reopens any close.
 	ClosedBy string `json:"closed_by,omitempty"`
 }
 

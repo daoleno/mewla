@@ -840,3 +840,34 @@ func TestReopenUndoesOnlyARuntimeClose(t *testing.T) {
 		t.Fatalf("an open Work accepted Reopen: %v", err)
 	}
 }
+
+// The person writing to a Work's Worker reopens it whoever closed it (12-04),
+// and the reopen survives a replay of the log.
+func TestThePersonsFollowUpReopensAnyClose(t *testing.T) {
+	dir := t.TempDir()
+	e, err := openAt(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	define(t, e, "w-brain", PolicyBounded)
+	if _, err := e.Complete("w-brain", 0, "brain", "deployed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Reopen("w-brain", "Brain acted"); !errors.Is(err, ErrTerminal) {
+		t.Fatalf("Brain reopened its own close: %v", err)
+	}
+	reopened, err := e.ReopenForPerson("w-brain", "The person wrote to its Worker.")
+	if err != nil || reopened.Status.Terminal() || reopened.ClosedBy != "" {
+		t.Fatalf("the person's follow-up did not reopen Brain's close: %+v err=%v", reopened, err)
+	}
+	if _, err := e.ReopenForPerson("w-brain", "again"); !errors.Is(err, ErrTerminal) {
+		t.Fatalf("an open Work accepted ReopenForPerson: %v", err)
+	}
+	replayed, err := openAt(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := replayed.State("w-brain"); st == nil || st.Status.Terminal() {
+		t.Fatalf("replay lost the person's reopen: %+v", st)
+	}
+}

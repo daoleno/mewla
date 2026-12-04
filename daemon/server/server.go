@@ -163,7 +163,9 @@ type Server struct {
 	workerPushed    map[string]*workerPush // Worker -> its last blocked or failed push; see worker_push_dedupe.go
 	workerPushPath  string
 	// sessionRuns: each Session run's folder, so an ended run's files still open (session_runs.go).
-	sessionRuns                *sessionRuns
+	sessionRuns *sessionRuns
+	// drafts: the Sessions whose composer holds the person's unsent text (person_hold.go).
+	drafts                     sessionDrafts
 	workerPushNow              func() time.Time
 	stats                      *stats.Collector
 	work                       *work.Store
@@ -453,6 +455,8 @@ func New(authManager *auth.Manager, w *watcher.Watcher, pusher *push.Client, sc 
 	}
 	if brainService != nil {
 		srv.brainWorkSubID, srv.brainWorkSub = brainService.SubscribeWork()
+		// A Session the person has open or has typed in is never torn down under them.
+		brainService.SetPersonHolds(srv.personHold)
 	}
 	srv.sessionModels = map[string]SessionModels{work.WorkerProviderDSH: dshSessionModels{}}
 	srv.codexLiveDial = func(ctx context.Context, socketPath string) (codexctl.LiveControl, error) {
@@ -488,7 +492,9 @@ type clientMessage struct {
 	TunnelAction      string               `json:"tunnel_action"`
 	Type              string               `json:"type"`
 	RequestID         string               `json:"request_id"`
-	WorkerID          string               `json:"worker_id"`
+	// HasDraft: session_draft, whether the Session's composer holds unsent text.
+	HasDraft bool   `json:"has_draft"`
+	WorkerID string `json:"worker_id"`
 	// Computer is a paired computer's daemon id: a file preview names a file there instead of a Session's.
 	Computer             string                  `json:"computer"`
 	TargetID             string                  `json:"target_id"`
@@ -1260,6 +1266,9 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 		s.handleConnections(conn, raw)
 	case "list_worker_sessions", "set_active_worker", "create_session", "kill_worker":
 		s.handleSessionLifecycleMessage(conn, raw)
+	case "session_draft":
+		// The person's unsent text in a Session's composer holds it from teardown (person_hold.go).
+		s.drafts.set(raw.WorkerID, raw.HasDraft, time.Now())
 	case "client_diagnostic":
 		s.handleClientDiagnostic(conn, raw)
 	case "link_ping":
@@ -1757,6 +1766,15 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 				"message":    err.Error(),
 			})
 		} else {
+			// Sent: the composer's draft no longer holds the Session. A
+			// message to a delegated Worker is a follow-up on its Work
+			// (brain/person_message.go).
+			s.drafts.set(raw.WorkerID, false, time.Now())
+			if !brainSteering && s.brain != nil {
+				if _, _, noteErr := s.brain.NotePersonMessage(raw.WorkerID, raw.RequestID, message); noteErr != nil {
+					log.Printf("brain person message worker=%s request=%s: %v", raw.WorkerID, raw.RequestID, noteErr)
+				}
+			}
 			if brainSteering {
 				if admitErr := s.brain.AdmitHostUserInput(brainAdmission); admitErr != nil {
 					// Provider already accepted. Canonical Brain persistence failed,
@@ -2052,6 +2070,20 @@ func (s *Server) resolveCodexConversationWorker(raw clientMessage) resolvedCodex
 		}
 	}
 	startedAt := clientStartedAt(raw.StartedAt)
+	if worker.ID == "" && targetID != "" && startedAt.IsZero() {
+		// A Session that ended and left the list (a Worker reclaimed after
+		// its Work closed), opened from its Work by id alone: its chat is
+		// its last recorded run's conversation (session_runs.go).
+		if run, ok := s.sessionRuns.last(targetID); ok && run.Command != "" {
+			worker = classifier.Worker{ID: run.WorkerID, Cwd: run.Cwd, Command: run.Command, StartedAt: time.UnixMilli(run.StartedAtMS), ProcessID: run.ProcessID}
+			return resolvedCodexConversationWorker{
+				targetID: targetID,
+				worker:   worker,
+				provider: s.structuredProviderForWorker(&worker),
+				ready:    true,
+			}
+		}
+	}
 	if worker.ID == "" {
 		if targetID != "" && startedAt.IsZero() {
 			return resolvedCodexConversationWorker{

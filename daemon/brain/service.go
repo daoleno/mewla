@@ -142,8 +142,12 @@ type Service struct {
 	// standing says a Work is a standing event sink (a Trigger's), which
 	// the closure judge never settles.
 	standing func(workID string) bool
-	settle   settler
-	progress progressJudge
+	// personHold says why a person holds a Session (they have it open, or
+	// its composer holds their unsent text): the cleanup waits. "" holds
+	// nothing (person_message.go).
+	personHold func(sessionID string) string
+	settle     settler
+	progress   progressJudge
 	// watchJudgeDay reports Watch's last 24 hours for the context; nil
 	// without Watch.
 	watchJudgeDay func() WatchJudgeDay
@@ -419,6 +423,15 @@ func (s *Service) reconcileCompletedSessionsWith(workID string, periodic bool) e
 		}
 		if entry.Open && resting == nil {
 			continue // only a watcher that can wait for rest may close an open Work's Session
+		}
+		if s.personHold != nil {
+			if why := s.personHold(turn.SessionID); why != "" {
+				// The person is reading it or has typed in it: never torn
+				// down under them. A later pass looks again.
+				waiting[turn.SessionID] = true
+				s.noteReclaimWait(turn.SessionID, entry.Why, fmt.Errorf("%w: %s", watcher.ErrSessionNotIdle, why))
+				continue
+			}
 		}
 		listed := s.watcher.GetWorker(turn.SessionID) != nil
 		err := s.teardownSessionWith(turn.SessionID, func(id string) error {

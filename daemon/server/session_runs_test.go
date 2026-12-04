@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/daoleno/mewla/daemon/watcher"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -123,5 +124,22 @@ func TestEndedRunWorkerTakesItsLastRunsCommand(t *testing.T) {
 	}
 	if never := srv.endedRunWorker(classifier.Worker{ID: "w-2", Cwd: "/repo"}); never.Command != "" {
 		t.Fatalf("an unrecorded Worker got %q", never.Command)
+	}
+}
+
+// Adam (12-04): a Worker reclaimed after its Work closed left the list, and its
+// conversation could not be opened again. Opened from its Work by id alone, a
+// Session no longer listed reads its last recorded run's conversation.
+func TestAReclaimedWorkersChatResolvesByItsLastRun(t *testing.T) {
+	srv := &Server{watcher: watcher.New(0), sessionRuns: &sessionRuns{loaded: true}}
+	started := time.UnixMilli(1_700_000_000_000)
+	srv.sessionRuns.note(&classifier.Worker{ID: "mh-worker", ProcessID: 41, StartedAt: started, Cwd: "/repo", Command: "claude --session-id aaa"})
+
+	resolved := srv.resolveCodexConversationWorker(clientMessage{WorkerID: "mh-worker"})
+	if !resolved.ready || resolved.provider != "claude" || resolved.worker.Command != "claude --session-id aaa" || resolved.worker.Cwd != "/repo" {
+		t.Fatalf("reclaimed Worker's chat = %#v", resolved)
+	}
+	if never := srv.resolveCodexConversationWorker(clientMessage{WorkerID: "mh-never"}); never.ready {
+		t.Fatalf("a Session never recorded resolved: %#v", never)
 	}
 }
