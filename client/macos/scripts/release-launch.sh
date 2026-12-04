@@ -12,11 +12,26 @@ data="$(mktemp -d)"
 mkdir -p "$out"
 log() { echo "[$(date +%T)] $*"; }
 keep_logs() { mkdir -p "$out/logs"; cp "$data"/logs/* "$out/logs/" 2>/dev/null || true; }
+started="$(date '+%Y-%m-%d %H:%M:%S')"
+# What launchd, smd and Background Task Management said about Mewla's jobs since this began: why a job did not start
+# (EX_CONFIG says only that launchd could not set it up).
+diagnose() {
+  local lsr=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" > "$out/launchd-job.txt" 2>&1 || true
+  log show --start "$started" --style compact --info --debug \
+    --predicate '(process IN {"launchd", "smd", "backgroundtaskmanagementd", "Mewla"} OR subsystem BEGINSWITH "com.apple.xpc" OR subsystem == "com.apple.backgroundtaskmanagement") AND eventMessage CONTAINS[c] "mewla"' \
+    > "$out/launchd.log" 2>&1 || true
+  sudo -n sfltool dumpbtm > "$out/btm-all.txt" 2>&1 || true
+  "$lsr" -dump 2>/dev/null | grep -E '^(path|identifier):' | grep -B1 -A1 -i 'mewla' > "$out/lsregister.txt" || true
+}
 fail() {
   log "FAIL: $*"
   screencapture -x "$out/fail.png" 2>/dev/null || true
   keep_logs
+  diagnose
   tail -60 "$out"/logs/* 2>/dev/null || true
+  echo "--- launchctl print"; cat "$out/launchd-job.txt"
+  echo "--- launchd/smd/BTM on mewla (last 80)"; tail -80 "$out/launchd.log"
   exit 1
 }
 

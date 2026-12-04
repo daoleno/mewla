@@ -1,0 +1,140 @@
+name: Mewla for Mac first launch, repeated
+
+# The release's Mac launch smoke (client/macos/scripts/release-launch.sh: the quarantined .dmg installed into
+# /Applications, opened as a double-click opens it, its daemon answering /health from its LaunchAgent) on many fresh
+# macOS runners at once: each runner is a Mac that has never seen Mewla, so each sample is a first install, which one
+# runner can give only once (Background Task Management keeps the app's items; `sfltool resetbtm` hangs on a runner).
+#
+# `copies` puts other copies of the app (the same bundle id and version) on the Mac before the install, as the release's
+# signing runner has them (package.sh's ad hoc signed build in $RUNNER_TEMP/app, release.sh's signed one in
+# $RUNNER_TEMP/release): `none` (a person's clean Mac), `build` (those two, as files), `registered` (those two, also
+# registered with LaunchServices). v0.4.49's first attempt failed its smoke there with launchd EX_CONFIG.
+#
+# Each sample's outcome is its job's summary and the last job's count; a sample that fails keeps its job green
+# (continue-on-error), so a baseline expected to fail mails nobody. `strict: true` fails the run on any red sample.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dmg:
+        description: "The .dmg: tag:vX.Y.Z (that release's), or run:<id> (a macos-release.yml proof run's build A)"
+        required: true
+        type: string
+      copies:
+        description: "Other copies of the app on the Mac before the install: none | build | registered"
+        required: true
+        type: choice
+        options: [none, build, registered]
+        default: none
+      samples:
+        description: "How many fresh Macs (1-24)"
+        required: true
+        type: number
+        default: 4
+      strict:
+        description: "Fail the run when any sample fails"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      samples: ${{ steps.plan.outputs.samples }}
+    steps:
+      - id: plan
+        env:
+          N: ${{ inputs.samples }}
+          DMG: ${{ inputs.dmg }}
+        run: |
+          set -euo pipefail
+          [[ "$DMG" =~ ^(tag:v[0-9]+\.[0-9]+\.[0-9]+|run:[0-9]+)$ ]] || { echo "::error::dmg is tag:vX.Y.Z or run:<id>; got '$DMG'"; exit 1; }
+          [[ "$N" =~ ^[0-9]+$ ]] && (( N >= 1 && N <= 24 )) || { echo "::error::samples is 1-24"; exit 1; }
+          echo "samples=$(python3 -c 'import json,sys; print(json.dumps(list(range(1, int(sys.argv[1]) + 1))))' "$N")" >> "$GITHUB_OUTPUT"
+
+  launch:
+    name: First launch ${{ matrix.sample }}
+    needs: plan
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      # The account's macOS runners are few; a release or a proof gets the rest.
+      max-parallel: 4
+      matrix:
+        sample: ${{ fromJSON(needs.plan.outputs.samples) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The .dmg
+        env:
+          DMG: ${{ inputs.dmg }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dmg"
+          if [[ "$DMG" == tag:* ]]; then
+            gh release download "${DMG#tag:}" --repo "$GITHUB_REPOSITORY" --pattern 'Mewla-macos-arm64.dmg' --dir "$RUNNER_TEMP/dmg"
+          else
+            gh run download "${DMG#run:}" --repo "$GITHUB_REPOSITORY" --pattern 'mewla-macos-proof-a-*' --dir "$RUNNER_TEMP/proof"
+            find "$RUNNER_TEMP/proof" -name 'Mewla-macos-arm64.dmg' -exec cp {} "$RUNNER_TEMP/dmg/" \;
+          fi
+          ls -la "$RUNNER_TEMP/dmg"
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$RUNNER_TEMP/dmg/Mewla-macos-arm64.dmg" > /dev/null
+          echo "VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$mnt/Mewla.app/Contents/Info.plist")" >> "$GITHUB_ENV"
+          if [ "${{ inputs.copies }}" != none ]; then
+            # As on the signing runner: the ad hoc signed build and the Developer ID signed copy, same id and version.
+            mkdir -p "$RUNNER_TEMP/app" "$RUNNER_TEMP/release"
+            ditto "$mnt/Mewla.app" "$RUNNER_TEMP/app/Mewla.app"
+            codesign --force --deep --sign - "$RUNNER_TEMP/app/Mewla.app"
+            ditto "$mnt/Mewla.app" "$RUNNER_TEMP/release/Mewla.app"
+          fi
+          hdiutil detach "$mnt" > /dev/null
+          if [ "${{ inputs.copies }}" = registered ]; then
+            lsr=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+            "$lsr" -f -R "$RUNNER_TEMP/app/Mewla.app" "$RUNNER_TEMP/release/Mewla.app"
+          fi
+      - name: Installed from the .dmg, opened, its daemon answers
+        id: smoke
+        continue-on-error: ${{ !inputs.strict }}
+        timeout-minutes: 8
+        run: client/macos/scripts/release-launch.sh "$RUNNER_TEMP/dmg/Mewla-macos-arm64.dmg" "$VERSION" "$RUNNER_TEMP/launch"
+      - name: The sample's outcome
+        if: always()
+        env:
+          OUTCOME: ${{ steps.smoke.outcome }}
+          SAMPLE: ${{ matrix.sample }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/launch"
+          echo "$OUTCOME" > "$RUNNER_TEMP/launch/outcome.txt"
+          {
+            echo "### First launch $SAMPLE: $OUTCOME (${{ inputs.dmg }}, copies ${{ inputs.copies }}, $VERSION)"
+            echo '```'
+            grep -h "takeover:" "$RUNNER_TEMP"/launch/logs/* 2>/dev/null | cut -c1-240 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mewla-launch-repeat-${{ github.run_id }}-${{ matrix.sample }}
+          path: ${{ runner.temp }}/launch
+          retention-days: 14
+
+  count:
+    needs: launch
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mewla-launch-repeat-${{ github.run_id }}-*
+          path: samples
+      - run: |
+          pass=$(grep -lx success samples/*/outcome.txt 2>/dev/null | wc -l)
+          total=$(ls samples/*/outcome.txt 2>/dev/null | wc -l)
+          echo "### ${pass} of ${total} first launches came up (${{ inputs.dmg }}, copies ${{ inputs.copies }})" | tee -a "$GITHUB_STEP_SUMMARY"
+          for f in samples/*/outcome.txt; do echo "$(basename "$(dirname "$f")"): $(cat "$f")"; done | sort -t- -k5 -n | tee -a "$GITHUB_STEP_SUMMARY"
