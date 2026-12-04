@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.49",
+      "date": "2026-12-04",
+      "highlights": [],
+      "fixes": [
+        "A closed Work opens the Worker that did it as its conversation, even when its card names none."
+      ]
+    },
+    {
       "version": "0.4.48",
       "date": "2026-12-04",
       "highlights": [],
