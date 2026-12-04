@@ -15,6 +15,7 @@ import {
   isWaitSessionPoll,
   toolResultStatusLine,
 } from "./toolCallDetails";
+import { timelineRowId } from "./rowId";
 import { codePointLength, commandHead, jsonAfterOutputHeader, textWindow } from "./rowBounds";
 import {
   collapsedLabelFromAction,
@@ -159,7 +160,7 @@ export function buildTimelineFromSortedEvents(
       items.push({
         type: "message",
         // A reply text block is one row from its first streamed words to its final text (the same stream_key).
-        id: event.kind === "assistant_message" && event.stream_key ? `reply:${event.stream_key}` : event.id || `${event.kind}:${event.seq}`,
+        id: timelineRowId(event),
         role: event.kind === "user_message" ? "user" : "assistant",
         timestamp: event.timestamp,
         body,
@@ -502,7 +503,8 @@ function insertPendingCurrentAtCausalBoundary(
   message: PendingUserMessage,
   placedLocalRowIDs: ReadonlySet<string>,
 ) {
-  const previousEventIds = new Set(message.createdAfterEventIds ?? []);
+  // Rows by their row id (a Claude reply's is its stream key's), events by theirs: echoes claimed by earlier sends.
+  const previousEventIds = new Set([...(message.createdAfterRowIds ?? []), ...(message.createdAfterEventIds ?? [])]);
   let lastPreviousIndex = -1;
   timelineItems.forEach((candidate, index) => {
     if (previousEventIds.has(candidate.id)) {

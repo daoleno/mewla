@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SCREENSHOT_CHAT_ACTIVITY_EVENTS } from "../timeline/chatActivityFixtures";
 import type { CodexConversationEvent } from "./conversation";
-import { initialInterfaceChatThreadState, type InterfaceChatThreadState, type PendingUserMessage } from "./thread";
+import { initialInterfaceChatThreadState, interfaceChatThreadReducer, type InterfaceChatThreadState, type PendingUserMessage } from "./thread";
 import { createChatTimeline, isWorkingRow } from "./timeline";
 
 function state(events: CodexConversationEvent[], extra: Partial<InterfaceChatThreadState> = {}, running = false): InterfaceChatThreadState {
@@ -126,5 +126,46 @@ describe("a row stays the same object while it is the same (owner 11-13: Brain's
     const card = (items: typeof first) => items.find((item) => item.type === "brain-work-event");
     expect(card(next)).not.toBe(card(first));
     expect(next[0]).toBe(first[0]);
+  });
+});
+
+describe("a message sent after a Claude reply (owner 12-04: it showed above the reply, then jumped to the bottom)", () => {
+  // A Claude reply's row is named by its stream_key (`reply:<key>`), not by its event id; the sent row used to be
+  // placed after the last row whose id was an event id it was sent after, so it landed above the reply.
+  const user: CodexConversationEvent = { id: "u1", seq: 1, kind: "user_message", role: "user", body: "hi", timestamp: "2026-12-04T07:00:00.000Z" } as CodexConversationEvent;
+  const final: CodexConversationEvent = { id: "a1", seq: 2, kind: "assistant_message", role: "assistant", body: "Hello. A long reply.", stream_key: "msg_1:1", timestamp: "2026-12-04T07:00:01.000Z" } as CodexConversationEvent;
+  const live: CodexConversationEvent = { id: "live:msg_1:1", seq: 0, kind: "assistant_message", role: "assistant", body: "Hello.", stream_key: "msg_1:1", partial: true, timestamp: "2026-12-04T07:00:01.000Z" } as CodexConversationEvent;
+  const echo: CodexConversationEvent = { id: "u2", seq: 3, kind: "user_message", role: "user", body: "and then?", timestamp: "2026-12-04T07:01:00.000Z" } as CodexConversationEvent;
+  let revision = 0;
+  const snapshot = (s: InterfaceChatThreadState, events: CodexConversationEvent[]) => interfaceChatThreadReducer(s, {
+    type: "snapshot", generation: 1,
+    payload: { request_id: "r", conversation_id: "brain", revision: ++revision, conversation: { available: true, session_id: "brain", events } },
+  } as never);
+  const send = (s: InterfaceChatThreadState) => interfaceChatThreadReducer(s, {
+    type: "add_pending_user_message",
+    message: { id: "pending:1", body: "and then?", sentText: "and then?", attachments: [], createdAt: "2026-12-04T07:01:00.000Z", lifecycle: "pending", dispatchRequestId: "req-1" },
+  } as never);
+  const start = () => interfaceChatThreadReducer(initialInterfaceChatThreadState("test:jump"), { type: "stream_start", generation: 1 } as never);
+  const rows = (items: ReturnType<ReturnType<typeof createChatTimeline>>) => items.map((item) => (item.type === "message" ? `${item.role}:${item.body}` : item.id));
+
+  test("idle Brain, reply final: the sent message is the last row at once and stays there when its echo lands", () => {
+    const timeline = createChatTimeline("brain");
+    let s = snapshot(start(), [user, final]);
+    s = send(s);
+    expect(rows(timeline(s))).toEqual(["user:hi", "assistant:Hello. A long reply.", "user:and then?"]);
+    s = snapshot(s, [user, final, echo]);
+    expect(s.pendingUserMessages).toEqual([]);
+    expect(rows(timeline(s))).toEqual(["user:hi", "assistant:Hello. A long reply.", "user:and then?"]);
+  });
+
+  test("sent while the reply's live text showed: still last after the final row takes the live row's place", () => {
+    const timeline = createChatTimeline("brain");
+    let s = snapshot(start(), [user, live]);
+    s = send(s);
+    expect(rows(timeline(s)).at(-1)).toBe("user:and then?");
+    s = snapshot(s, [user, final]);
+    expect(rows(timeline(s))).toEqual(["user:hi", "assistant:Hello. A long reply.", "user:and then?"]);
+    s = snapshot(s, [user, final, echo]);
+    expect(rows(timeline(s))).toEqual(["user:hi", "assistant:Hello. A long reply.", "user:and then?"]);
   });
 });

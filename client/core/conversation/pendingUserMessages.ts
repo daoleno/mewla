@@ -24,6 +24,12 @@ export type PendingUserMessageLifecycleFields = {
    * send never moves it.
    */
   createdAfterEventIds?: string[];
+  /**
+   * The rows the thread drew when this attempt was sent (core/timeline/rowId): the row goes after the last of them.
+   * A Claude reply's row is named by its stream key, not by any event id (owner 12-04: a message sent after a
+   * reply showed above it, then jumped below it when its echo came).
+   */
+  createdAfterRowIds?: string[];
   /** Echoes claimed by later sends: FIFO exclusion only, never a place. */
   claimedElsewhereEventIds?: string[];
 };
@@ -37,6 +43,7 @@ export function beginPendingUserMessageAttempt<
     dispatchAttemptOrder: number;
     createdAfterMaxSeq?: number;
     createdAfterEventIds?: string[];
+    createdAfterRowIds?: string[];
   },
 ): T {
   return {
@@ -48,6 +55,7 @@ export function beginPendingUserMessageAttempt<
     failureMessage: undefined,
     createdAfterMaxSeq: attempt.createdAfterMaxSeq,
     createdAfterEventIds: attempt.createdAfterEventIds,
+    createdAfterRowIds: attempt.createdAfterRowIds,
     claimedElsewhereEventIds: undefined,
   };
 }

@@ -25,6 +25,7 @@ import {
   type ConversationStreamCursor,
 } from "./reconciliation";
 import { shouldDropStructuredChatEvent } from "./visibility";
+import { timelineRowId } from "../timeline/rowId";
 
 /**
  * One chat's state: the transcript as the daemon streams it (a snapshot, then
@@ -110,6 +111,7 @@ export type PendingUserMessage = {
   failureMessage?: string;
   createdAfterMaxSeq?: number;
   createdAfterEventIds?: string[];
+  createdAfterRowIds?: string[];
   claimedElsewhereEventIds?: string[];
 };
 
@@ -120,6 +122,7 @@ export type PendingUserMessageInput = Omit<
   | "dispatchAttemptOrder"
   | "createdAfterMaxSeq"
   | "createdAfterEventIds"
+  | "createdAfterRowIds"
   | "claimedElsewhereEventIds"
 >;
 
@@ -315,6 +318,7 @@ export function interfaceChatThreadReducer(
         createdAfterEventIds: Array.from(
           conversationEventIdSet(state.conversation),
         ),
+        createdAfterRowIds: conversationRowIds(state.conversation),
       };
       return reconcileLocalPendingMessages({
         ...state,
@@ -330,6 +334,7 @@ export function interfaceChatThreadReducer(
       const createdAfterEventIds = Array.from(
         conversationEventIdSet(state.conversation),
       );
+      const createdAfterRowIds = conversationRowIds(state.conversation);
       const dispatchAttemptOrder = nextPendingDispatchAttemptOrder(
         state.pendingUserMessages,
       );
@@ -344,6 +349,7 @@ export function interfaceChatThreadReducer(
           dispatchAttemptOrder,
           createdAfterMaxSeq,
           createdAfterEventIds,
+          createdAfterRowIds,
         });
       });
       return changed
@@ -1274,6 +1280,11 @@ function isLineStartMarker(value: string, index: number) {
     return char === "\n";
   }
   return true;
+}
+
+/** The thread's rows (by core/timeline/rowId), where a message sent now goes after. */
+function conversationRowIds(conversation: CodexConversation | null): string[] {
+  return Array.from(new Set((conversation?.events ?? []).map(timelineRowId)));
 }
 
 function conversationEventIdSet(conversation: CodexConversation | null) {
