@@ -31,6 +31,12 @@ on:
         required: false
         type: string
         default: ""
+      refuse:
+        description: "Proof only: the app takes its running bundle job for one launchd refused (none | fallback: comes up from its installed job | refuse: as if outside /Applications, says why it cannot start)"
+        required: false
+        type: choice
+        options: [none, fallback, refuse]
+        default: none
       samples:
         description: "How many fresh Macs (1-24)"
         required: true
@@ -142,13 +148,27 @@ jobs:
           curl -fsS http://127.0.0.1:9876/health || echo "the older daemon does not answer"
       - name: Installed from the .dmg, opened, its daemon answers
         id: smoke
-        continue-on-error: ${{ !inputs.strict }}
+        continue-on-error: ${{ !inputs.strict || inputs.refuse == 'refuse' }}
         timeout-minutes: 8
+        env:
+          MEWLA_APP_PROOF_REFUSE_BUNDLE_JOB: ${{ inputs.refuse != 'none' && inputs.refuse || '' }}
+          LAUNCH_WAIT: ${{ inputs.refuse == 'refuse' && '150' || '240' }}
         run: client/macos/scripts/release-launch.sh "$RUNNER_TEMP/dmg/Mewla-macos-arm64.dmg" "$VERSION" "$RUNNER_TEMP/launch"
+      # `refuse`: the daemon cannot start, and the app says so (This Mac), never "Mewla is not running" alone.
+      - name: The app says why its daemon cannot start
+        id: said
+        if: always() && inputs.refuse == 'refuse'
+        continue-on-error: ${{ !inputs.strict }}
+        run: |
+          set -uo pipefail
+          sleep 20
+          screencapture -x "$RUNNER_TEMP/launch/refused.png" || true
+          grep -h "takeover:" "$RUNNER_TEMP"/launch/logs/* 2>/dev/null | cut -c1-240 || true
+          grep -q "This Mac says: macOS is not letting Mewla start" "$RUNNER_TEMP"/launch/logs/*
       - name: The sample's outcome
         if: always()
         env:
-          OUTCOME: ${{ steps.smoke.outcome }}
+          OUTCOME: ${{ inputs.refuse == 'refuse' && steps.said.outcome || steps.smoke.outcome }}
           SAMPLE: ${{ matrix.sample }}
         run: |
           mkdir -p "$RUNNER_TEMP/launch"

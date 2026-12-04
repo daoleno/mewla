@@ -66,7 +66,11 @@ log "Gatekeeper, the notary ticket and the signature accept the .dmg and the app
 
 # A person's double-click; the one thing set is the log directory, so this can read it. An app from a download asks once
 # ("Mewla is an app downloaded from the Internet. Are you sure you want to open it?"): the person presses Open; so does this.
-open -n --env MEWLA_APP_DATA_DIR="$data" /Applications/Mewla.app > "$out/open.out" 2>&1 &
+# MEWLA_APP_PROOF_REFUSE_BUNDLE_JOB (fallback | refuse), proof only: the app takes its bundle job for one launchd
+# refused (client/macos agent.rs), as no real refusal can be brought about on purpose.
+proof=()
+[ -z "${MEWLA_APP_PROOF_REFUSE_BUNDLE_JOB:-}" ] || proof=(--env "MEWLA_APP_PROOF_REFUSE_BUNDLE_JOB=$MEWLA_APP_PROOF_REFUSE_BUNDLE_JOB")
+open -n --env MEWLA_APP_DATA_DIR="$data" ${proof[@]+"${proof[@]}"} /Applications/Mewla.app > "$out/open.out" 2>&1 &
 pressed=""
 for i in $(seq 1 90); do
   state=$(ps -o state= -p "$(pgrep -f '/Applications/Mewla.app/Contents/MacOS/Mewla$' | head -1)" 2>/dev/null | tr -d ' ' || true)
