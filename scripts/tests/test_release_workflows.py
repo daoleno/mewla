@@ -105,13 +105,13 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
         self.assertIn("needs: [validate, daemon, daemon-linux-arm64, daemon-windows, daemon-darwin, android, android-launch, mac-app, stage]", gate)
         self.assertIn("if: always()", gate)
         # Cancelled or skipped is not passed; only a candidate's unsigned stage may be skipped.
-        self.assertIn('ok = result == "success" or (job == "stage" and result == "skipped" and mode == "candidate") or (job == "mac-app" and result == "skipped" and mode == "release" and beta)', gate)
+        self.assertIn('ok = result == "success" or (job == "stage" and result == "skipped" and mode == "candidate") or (job == "mac-app" and result == "skipped" and mode == "release" and beta) or (job == "daemon-darwin" and result == "skipped" and not beta)', gate)
         publish = between(RELEASE, "\n  publish:\n    name:", "  ios-testflight:\n")
         self.assertIn("needs: [validate, release-ready]\n    if: needs.validate.outputs.publish == 'true'\n", publish)
         # Nothing lets publication run past a red or missing gate.
         for override in ("always()", "failure()", "cancelled()", "!cancelled", "success() ||"):
             self.assertNotIn(override, publish)
-        self.assertRegex(RELEASE, r"stage:\s*\n\s*name: [^\n]+\n\s*needs: \[validate, daemon, daemon-linux-arm64, daemon-windows, daemon-darwin, android\]\n")
+        self.assertRegex(RELEASE, r"stage:\s*\n\s*name: [^\n]+\n\s*needs: \[validate, daemon, daemon-linux-arm64, daemon-windows, android\]\n")
         for needle in (
             'gh release create "$TAG" --verify-tag --draft',
             'gh release upload "$TAG" "${assets[@]}" --clobber',
@@ -209,6 +209,26 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
         self.assertIn("./scripts/release-blocked.sh block", report)
         self.assertIn("./scripts/release-blocked.sh block", PREPARATION)
 
+    def test_the_mac_apps_own_daemon_is_the_darwin_archive_on_one_macos_runner(self):
+        # A stable release and a candidate run one macOS job: the Mac app's signed Contents/Helpers/mewla is checked and
+        # run as every daemon is, then handed to stage under the darwin archive's name; only a beta builds it apart.
+        darwin = between(RELEASE, "  daemon-darwin:\n", "  android:\n")
+        self.assertIn("if: needs.validate.outputs.mode == 'release' && contains(needs.validate.outputs.tag, '-beta.')", darwin)
+        mac = between(RELEASE, "  mac-app:\n", "  stage:\n")
+        self.assertIn("release_track: true", mac)
+        stage = between(RELEASE, "  stage:\n", "  release-ready:\n")
+        self.assertIn('fetch_artifact "$NAME" "$JOB" "$RUNNER_TEMP/darwin"', stage)
+        self.assertIn("'Mewla for Mac, signed and notarized / Build release, sign with Developer ID, notarize'", stage)
+        macos = read(".github/workflows/macos-release.yml")
+        sign = between(macos, "  sign:\n", "  verify:\n")
+        for needle in ('cp "$RUNNER_TEMP/release/Mewla.app/Contents/Helpers/mewla" "$BIN"',
+                       'MEWLA_RELEASE_SMOKE_BINARY="$BIN" MEWLA_RELEASE_SMOKE_VERSION="$VERSION" go test -count=1 -v ./releasesmoke/',
+                       "name: mewla-daemon-binaries-darwin-${{ inputs.tag }}",
+                       '--web-ui "$WEB_UI"'):
+            self.assertIn(needle, sign)
+        # The daemon is checked and run before it is handed over.
+        self.assertLess(sign.index("./releasesmoke/"), sign.index("name: mewla-daemon-binaries-darwin-${{ inputs.tag }}"))
+
     def test_one_dispatch_releases_main_even_when_main_moved(self):
         self.assertIn('default: ""', between(PREPARATION, "      version:\n", "concurrency:"))
         for needle in ('git merge --no-ff --no-edit -m "Merge $NEXT_TAG into main" "$PREPARED"',
@@ -268,7 +288,7 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
             "runs-on: macos-26",
             "runs-on: ubuntu-24.04-arm",
             ".*statically linked",
-            "pattern: mewla-daemon-binaries-*-${{ needs.validate.outputs.tag }}",
+            "name: mewla-daemon-binaries-linux-${{ needs.validate.outputs.tag }}\n          path: dist-download/staging/bin",
         ):
             self.assertIn(needle, RELEASE)
         self.assertEqual(RELEASE.count("mewla-windows-amd64.zip"), 1)

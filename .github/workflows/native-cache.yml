@@ -185,7 +185,8 @@ jobs:
   darwin:
     name: Release macOS terminal engine
     if: github.ref == 'refs/heads/main'
-    # The image release-artifacts.yml's daemon-darwin job builds on.
+    # The image the release's Mac job (macos-release.yml `sign`, whose daemon is the darwin archive) and a beta's
+    # daemon-darwin build on.
     runs-on: macos-26
     timeout-minutes: 40
     steps:

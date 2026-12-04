@@ -69,6 +69,11 @@ on:
         required: false
         type: string
         default: ""
+      release_track:
+        description: "Called by release-artifacts.yml: the daemon embeds that run's web UI, and the app's own daemon is the release's darwin archive"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -145,6 +150,10 @@ jobs:
     runs-on: macos-26
     environment: app-store-connect-preview
     timeout-minutes: 90
+    permissions:
+      contents: read
+      # The release track's web UI is this run's artifact, waited for while it builds.
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -176,16 +185,35 @@ jobs:
             client/macos/target
           key: macos-app-v1-${{ hashFiles('client/macos/Cargo.toml', 'client/macos/Cargo.lock') }}
           restore-keys: macos-app-v1-
+      # On the release track the daemon embeds the web UI every daemon of the release embeds (its `web-ui` job, built once,
+      # waited for while it builds); a proof or a tag dispatched alone builds its own.
+      - name: The release's web UI
+        if: inputs.release_track
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEB_UI: daemon-part-web-ui-${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          log() { echo "[$(date +%T)] $*"; }
+          fail() { echo "::error::$*"; exit 1; }
+          # macOS has no GNU timeout; the step's own limit bounds the download instead.
+          command -v timeout > /dev/null || timeout() { shift; "$@"; }
+          source client/scripts/lib/artifact.sh
+          rm -rf daemon/webui/dist
+          fetch_artifact "$WEB_UI" "Build the web UI the daemons embed" daemon/webui/dist
+          ls daemon/webui/dist | head
       - name: The daemon and CLI
         env:
           MEWLA_BUILD_TMPDIR: ${{ runner.temp }}/mewla-build
           VERSION: ${{ matrix.build.version }}
+          WEB_UI: ${{ inputs.release_track && 'prebuilt' || 'build' }}
         run: |
           set -euo pipefail
           export MEWLA_GHOSTTY_DESKTOP_CACHE="$HOME/.cache/mewla/ghostty-release/darwin_arm64"
           # A proof's second build and a candidate are a version the commit does not carry: the daemon is built at it (as the app is).
           export MEWLA_VERSION="$VERSION"
-          ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon" --targets darwin-arm64 --web-ui build
+          ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon" --targets darwin-arm64 --web-ui "$WEB_UI"
           [ "$("$RUNNER_TEMP/daemon/mewla-darwin-arm64" --version | awk '{print $2}')" = "$VERSION" ]
       - name: The app
         env:
@@ -234,6 +262,36 @@ jobs:
           client/macos/release.sh --app "$RUNNER_TEMP/release/Mewla.app" --identity "$IDENTITY" --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$ASC_KEY_ID" --out "$RUNNER_TEMP/release"
           rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/developer-id.p12"
           security delete-keychain "$keychain" || true
+      # The release's darwin archive is the app's own daemon (Contents/Helpers/mewla of the signed, notarized and stapled
+      # app): checked as the release track checks every daemon (format, minimum macOS, then run from a fresh home and
+      # state: version, the session host with its engine, a shell, vi, attach, /health), then handed to `stage` under the
+      # name the release's other daemons use. One macOS runner per release, and the CLI people install is the app's.
+      - name: The app's daemon is the release's darwin daemon
+        if: inputs.release_track && needs.gate.outputs.proof == 'false'
+        env:
+          VERSION: ${{ matrix.build.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/darwin"
+          BIN="$RUNNER_TEMP/darwin/mewla-darwin-arm64"
+          cp "$RUNNER_TEMP/release/Mewla.app/Contents/Helpers/mewla" "$BIN"
+          file "$BIN" | grep -Eq 'Mach-O 64-bit.*arm64'
+          go version -m "$BIN" | grep -E '^[[:space:]]+build[[:space:]]+(-tags=|CGO_ENABLED=)'
+          # Same floor as the earlier CGO_ENABLED=0 releases.
+          [[ "$(otool -l "$BIN" | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{print $2; exit}')" == "12.0" ]]
+          codesign --verify --strict --verbose=2 "$BIN"
+          [ "$("$BIN" --version | awk '{print $2}')" = "$VERSION" ]
+          shasum -a 256 "$BIN"
+          cd daemon
+          MEWLA_RELEASE_SMOKE_BINARY="$BIN" MEWLA_RELEASE_SMOKE_VERSION="$VERSION" go test -count=1 -v ./releasesmoke/
+      - name: Hand the darwin daemon to the release
+        if: inputs.release_track && needs.gate.outputs.proof == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mewla-daemon-binaries-darwin-${{ inputs.tag }}
+          path: ${{ runner.temp }}/darwin/mewla-darwin-arm64
+          if-no-files-found: error
+          retention-days: ${{ startsWith(inputs.tag, 'candidate-') && 5 || '' }}
       - name: The update archive (the stapled app) and the signed manifest
         env:
           UPDATE_KEY: ${{ secrets.MEWLA_MAC_UPDATE_KEY }}

@@ -354,9 +354,12 @@ jobs:
           VERSION: ${{ needs.validate.outputs.version }}
         run: ./scripts/tests/release_smoke_windows.ps1 -Binary bin/mewla-windows-amd64.exe -Version $env:VERSION
 
+  # A beta's macOS daemon. A stable release's and a candidate's is the Mac app's own (mac-app, macos-release.yml: the
+  # signed app's Contents/Helpers/mewla, run there as this job runs it), so they take one macOS runner; a beta has no app.
   daemon-darwin:
     name: Build and run the macOS daemon
     needs: [validate, web-ui]
+    if: needs.validate.outputs.mode == 'release' && contains(needs.validate.outputs.tag, '-beta.')
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -614,6 +617,10 @@ jobs:
     name: Mewla for Mac, signed and notarized
     needs: validate
     if: needs.validate.outputs.mode == 'candidate' || !contains(needs.validate.outputs.tag, '-beta.')
+    permissions:
+      contents: read
+      # It waits for this run's web UI (the one every daemon embeds).
+      actions: read
     uses: ./.github/workflows/macos-release.yml
     # Its jobs read the signing secrets by name (the environment's and the repository's); a called workflow sees none
     # it is not given.
@@ -622,13 +629,19 @@ jobs:
       tag: ${{ needs.validate.outputs.tag }}
       version: ${{ needs.validate.outputs.version }}
       checkout: ${{ needs.validate.outputs.mode == 'candidate' && needs.validate.outputs.checkout || '' }}
+      # The app's own daemon is this release's darwin archive (mewla-daemon-binaries-darwin-<tag>).
+      release_track: true
 
   stage:
     name: Stage, sign, and verify the release
-    needs: [validate, daemon, daemon-linux-arm64, daemon-windows, daemon-darwin, android]
+    needs: [validate, daemon, daemon-linux-arm64, daemon-windows, android]
     if: needs.validate.outputs.mode == 'release'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # The darwin daemon is waited for while the Mac job makes it.
+      actions: read
     steps:
       - name: Checkout exact tag
         uses: actions/checkout@v4
@@ -639,12 +652,27 @@ jobs:
         run: |
           git fetch --no-tags origin main
           ./scripts/verify-release-identity.sh --tag "${{ needs.validate.outputs.tag }}"
-      - name: Download daemon binaries
+      - name: Download the Linux and Windows daemons
         uses: actions/download-artifact@v4
         with:
-          pattern: mewla-daemon-binaries-*-${{ needs.validate.outputs.tag }}
-          merge-multiple: true
+          name: mewla-daemon-binaries-linux-${{ needs.validate.outputs.tag }}
           path: dist-download/staging/bin
+      # The darwin daemon: a stable release's is the Mac app's own, handed over by mac-app once the app is notarized and
+      # the daemon has run (a beta's is daemon-darwin's). Waited for while that job runs, so staging goes on beside the
+      # rest of the Mac job; the wait ends when the job ends without it.
+      - name: The darwin daemon, from the Mac app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: mewla-daemon-binaries-darwin-${{ needs.validate.outputs.tag }}
+          JOB: ${{ contains(needs.validate.outputs.tag, '-beta.') && 'Build and run the macOS daemon' || 'Mewla for Mac, signed and notarized / Build release, sign with Developer ID, notarize' }}
+        run: |
+          set -euo pipefail
+          log() { echo "[$(date +%T)] $*"; }
+          fail() { echo "::error::$*"; exit 1; }
+          source client/scripts/lib/artifact.sh
+          fetch_artifact "$NAME" "$JOB" "$RUNNER_TEMP/darwin"
+          install -m 0755 "$RUNNER_TEMP/darwin/mewla-darwin-arm64" dist-download/staging/bin/mewla-darwin-arm64
+          sha256sum dist-download/staging/bin/*
       - name: Download signed Android APK
         uses: actions/download-artifact@v4
         with:
@@ -709,8 +737,9 @@ jobs:
           bad = []
           for job, need in sorted(needs.items()):
               result = need["result"]
-              # Skipped is allowed for a candidate's unsigned stage and for a beta's Mac app (a beta has no Mac files).
-              ok = result == "success" or (job == "stage" and result == "skipped" and mode == "candidate") or (job == "mac-app" and result == "skipped" and mode == "release" and beta)
+              # Skipped is allowed for a candidate's unsigned stage, for a beta's Mac app (a beta has no Mac files), and for
+          # daemon-darwin outside a beta (the Mac app's own daemon is the darwin archive, run in mac-app).
+              ok = result == "success" or (job == "stage" and result == "skipped" and mode == "candidate") or (job == "mac-app" and result == "skipped" and mode == "release" and beta) or (job == "daemon-darwin" and result == "skipped" and not beta)
               print(f"{'ok  ' if ok else 'FAIL'} {job}: {result}")
               if not ok:
                   bad.append(job)
