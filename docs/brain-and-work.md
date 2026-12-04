@@ -349,7 +349,7 @@ detail. A Work Brain names inside a sentence opens the same way.
 - Brain marks a part with the Work's link, `[<title>](mewla://brain/work/<work_id>)`,
   on a line of its own or at the head of the part's first line, as its
   workspace `AGENTS.md` tells it; every Brain agent (Claude, Codex, Gemini, Pi)
-  writes the same link. A link inside a sentence ("… is waiting on [Docs](…)")
+  writes the same link. A link inside a sentence (`… is waiting on [Docs](…)`)
   stays a link.
 - A part's header shows once its link is complete, also while the reply is
   written ([above](#brains-reply-as-it-is-written)); a link in code stays code.
