@@ -131,11 +131,61 @@ export function safeRevealEnd(text: string, at: number, complete = false): numbe
   const line = text.slice(lineStart, end);
   // A line the text already ends (its line break came) is whole: it shows as it will stay.
   const whole = text[end] === "\n";
-  if (!whole && (MARKER_ONLY.test(line) || FENCE.test(line))) return trimEnd(text, lineStart);
+  if (!whole && (MARKER_ONLY.test(line) || FENCE.test(line))) return holdTable(text, trimEnd(text, lineStart));
   let cut = end;
   while (cut > lineStart && "*_`~[!\\<".includes(text[cut - 1]!)) cut -= 1;
-  if (cut < end) return MARKER_ONLY.test(text.slice(lineStart, cut)) ? trimEnd(text, lineStart) : cut;
-  return end;
+  if (cut < end) return holdTable(text, MARKER_ONLY.test(text.slice(lineStart, cut)) ? trimEnd(text, lineStart) : cut);
+  return holdTable(text, end);
+}
+
+const PIPE_LINE = /^ {0,3}\|/;
+const DELIMITER_ROW = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+/** The cells of a table row: its pipes (not an escaped one) outside the row's own first and last. */
+function tableCells(row: string): number {
+  const inner = row.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
+  return inner.split(/(?<!\\)\|/).length;
+}
+
+/**
+ * A table drawn from its first line shows as a paragraph of pipes until its delimiter row (`| --- | --- |`) is whole:
+ * the header line alone was a one-frame line of plain text before the table came (Android, 12-04). So the end stays
+ * before a table's block of lines (every line starting with `|`) until its second line is a whole delimiter row with
+ * as many cells as the header. A block inside a code fence is code, shown as it comes.
+ */
+function holdTable(text: string, end: number): number {
+  // A line break at the end ends the line before it: that line is whole.
+  let last = end;
+  let whole = text[end] === "\n";
+  if (end > 0 && text[end - 1] === "\n") {
+    last = end - 1;
+    whole = true;
+  }
+  const lineStart = text.lastIndexOf("\n", last - 1) + 1;
+  if (last <= lineStart || !PIPE_LINE.test(text.slice(lineStart, last))) return end;
+  let blockStart = lineStart;
+  while (blockStart > 0) {
+    const before = text.lastIndexOf("\n", blockStart - 2) + 1;
+    if (!PIPE_LINE.test(text.slice(before, blockStart - 1))) break;
+    blockStart = before;
+  }
+  const rows = text.slice(blockStart, last).split("\n");
+  const settled = rows.length > 2 || (rows.length === 2 && whole);
+  if (settled && DELIMITER_ROW.test(rows[1]!) && tableCells(rows[1]!) === tableCells(rows[0]!)) return end;
+  if (insideFence(text.slice(0, blockStart))) return end;
+  return trimEnd(text, blockStart);
+}
+
+/** Whether the text ends inside a code fence. */
+function insideFence(text: string): boolean {
+  let open = "";
+  for (const line of text.split("\n")) {
+    const mark = FENCE.exec(line)?.[1];
+    if (!mark) continue;
+    if (!open) open = mark;
+    else if (mark.startsWith(open[0]!) && mark.length >= open.length && line.trim() === mark) open = "";
+  }
+  return open !== "";
 }
 
 function trimEnd(text: string, at: number): number {

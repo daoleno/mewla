@@ -20,8 +20,9 @@ const HoldBack = 500 * time.Millisecond
 // line that is only a block marker so far ("-", "1.", "#", "|---", "```": a
 // paragraph above a lone "-" reads as a heading) or a code fence's line not
 // yet whole, a run of "*", "_", "`",
-// "~", "[" that has not started its text, and a mermaid diagram (drawn only
-// once final) with everything after it.
+// "~", "[" that has not started its text, a table whose delimiter row is not
+// whole yet (its header line alone is a line of plain text for a frame), and
+// a mermaid diagram (drawn only once final) with everything after it.
 func Shown(text string, complete bool) string {
 	if complete {
 		return text
@@ -40,6 +41,10 @@ var markerOnly = regexp.MustCompile("^[ \\t]*(?:[-*+>#|=_`~:]+|[0-9]+[.)]?)?[ \\
 // a trailing run of inline openers, as the app's reveal does
 // (client/core/timeline/reveal.ts safeRevealEnd).
 func safeEnd(text string, cut int) int {
+	return holdTable(text, plainSafeEnd(text, cut))
+}
+
+func plainSafeEnd(text string, cut int) int {
 	lineStart := strings.LastIndexByte(text[:cut], '\n') + 1
 	if markerOnly.MatchString(text[lineStart:cut]) || fenceLine.MatchString(text[lineStart:cut]) {
 		// A fence's line shows once it is whole: "```m" may yet be "```mermaid".
@@ -80,4 +85,81 @@ func beforeMermaid(text string) int {
 		offset += len(line)
 	}
 	return len(text)
+}
+
+var (
+	pipeLine     = regexp.MustCompile(`^ {0,3}\|`)
+	delimiterRow = regexp.MustCompile(`^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$`)
+)
+
+// tableCells counts a table row's cells: its pipes (not an escaped one)
+// outside the row's own first and last.
+func tableCells(row string) int {
+	inner := strings.TrimSpace(row)
+	inner = strings.TrimPrefix(inner, "|")
+	if strings.HasSuffix(inner, "|") && !strings.HasSuffix(inner, "\\|") {
+		inner = inner[:len(inner)-1]
+	}
+	cells := 1
+	for i := 0; i < len(inner); i++ {
+		if inner[i] == '|' && (i == 0 || inner[i-1] != '\\') {
+			cells++
+		}
+	}
+	return cells
+}
+
+// holdTable keeps the end before a table's block of lines (every line
+// starting with "|") until its second line is a whole delimiter row with as
+// many cells as the header: drawn from the header alone, the table is a
+// line of plain text first (Android, 12-04). A block inside a code fence is
+// code and shows as it comes. It mirrors the app's reveal
+// (client/core/timeline/reveal.ts holdTable).
+func holdTable(text string, end int) int {
+	last := end
+	whole := end < len(text) && text[end] == '\n'
+	if end > 0 && text[end-1] == '\n' {
+		last = end - 1
+		whole = true
+	}
+	lineStart := strings.LastIndexByte(text[:last], '\n') + 1
+	if last <= lineStart || !pipeLine.MatchString(text[lineStart:last]) {
+		return end
+	}
+	blockStart := lineStart
+	for blockStart > 0 {
+		before := strings.LastIndexByte(text[:blockStart-1], '\n') + 1
+		if !pipeLine.MatchString(text[before : blockStart-1]) {
+			break
+		}
+		blockStart = before
+	}
+	rows := strings.Split(text[blockStart:last], "\n")
+	settled := len(rows) > 2 || (len(rows) == 2 && whole)
+	if settled && delimiterRow.MatchString(rows[1]) && tableCells(rows[1]) == tableCells(rows[0]) {
+		return end
+	}
+	if insideFence(text[:blockStart]) {
+		return end
+	}
+	return len(strings.TrimRight(text[:blockStart], " \t\n"))
+}
+
+// insideFence is whether the text ends inside a code fence.
+func insideFence(text string) bool {
+	open := ""
+	for _, line := range strings.Split(text, "\n") {
+		m := fenceLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		mark := m[1]
+		switch {
+		case open == "":
+			open = mark
+		case mark[0] == open[0] && len(mark) >= len(open) && strings.TrimSpace(line) == mark:
+			open = ""
+		}
+	}
+	return open != ""
 }

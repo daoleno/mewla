@@ -64,7 +64,10 @@ describe("a streaming reply's words appear steadily (owner 12-04: not a run at a
     const { shown } = run(REPLY);
     const steps = shown.slice(1).map((now, i) => now.length - shown[i]!.length);
     // The computer sends 55 characters a frame; the reveal lets out a few each screen frame.
-    expect(Math.max(...steps)).toBeLessThanOrEqual(16);
+    // The one exception is a table's header and delimiter row, which come out together (a header alone is a line of plain text).
+    const jumps = steps.filter((n) => n > 16);
+    expect(jumps.length).toBe(1);
+    expect(jumps[0]).toBeLessThanOrEqual("| step | owner |\n|---|---|\n".length + 2);
     const growing = steps.filter((n) => n > 0).length;
     expect(growing / steps.length).toBeGreaterThan(0.7);
   });
@@ -134,10 +137,37 @@ describe("safeRevealEnd", () => {
     ["a\n```mer", "a"],
     ["so **", "so "],
     ["so **bo", "so **bo"],
-    ["| a | b |\n|-", "| a | b |"],
+    ["| a | b |\n|-", ""],
     ["see [", "see "],
   ])("%j ends at %j", (text, want) => {
     expect(text.slice(0, safeRevealEnd(text, text.length))).toBe(want);
+  });
+
+  // 12-04, Android: a table's header line alone showed as a line of plain text for a frame before the table came.
+  test.each([
+    ["Results:\n\n| Check | Before |", "Results:"],
+    ["Results:\n\n| Check | Before |\n", "Results:"],
+    ["Results:\n\n| Check | Before |\n| --- | --- ", "Results:"],
+    ["Results:\n\n| Check | Before |\n| --- | --- |", "Results:"],
+    ["Results:\n\n| Check | Before |\n| --- | --- |\n", "Results:\n\n| Check | Before |\n| --- | --- |"],
+    ["Results:\n\n| Check | Before |\n| --- | --- |\n| a | 1", "Results:\n\n| Check | Before |\n| --- | --- |\n| a | 1"],
+    ["Results:\n\n| Check | Before |\n| --- |\n", "Results:"],
+    ["Results:\n\n| not a table\n\nAfter", "Results:\n\n| not a table\n\nAfter"],
+    ["Results:\n\n| not a table\nAfter", "Results:\n\n| not a table\nAfter"],
+    ["```\n| a | b |", "```\n| a | b |"],
+    ["```\n| a | b |\n```\n\n| c | d |", "```\n| a | b |\n```"],
+  ])("a table whose delimiter row is not whole yet is held back: %j", (text, want) => {
+    expect(text.slice(0, safeRevealEnd(text, text.length))).toBe(want);
+  });
+
+  test("a table comes out whole row by row once its delimiter row is there, never as a line of pipes", () => {
+    const text = "Results:\n\n| Check | Before |\n| --- | --- |\n| p95 | 41 ms |\n| 502s | 17 |\n\nDone.";
+    for (let at = 0; at <= text.length; at += 1) {
+      const end = safeRevealEnd(text, at);
+      const head = text.slice(0, end);
+      // Either no pipe line yet, or the header and its delimiter row are both out.
+      if (head.includes("|")) expect(head).toContain("| --- | --- |");
+    }
   });
 
   test("a marker or fence line the text has ended shows whole", () => {
