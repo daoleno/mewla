@@ -1,10 +1,23 @@
 {
   "version": "0.4.48",
   "date": "2026-12-04",
-  "highlights": [],
+  "highlights": [
+    {
+      "id": "0.4.48-live-reply",
+      "title": "Replies type out as written",
+      "line": "Brain's reply shows word by word while it is written, not all at once.",
+      "media": {
+        "scene": "live-reply"
+      },
+      "try": {
+        "kind": "open",
+        "target": "brain"
+      }
+    }
+  ],
   "fixes": [
-    "Friends has its Labs switch on the computer too: Mac app Settings, and a browser's Settings.",
-    "A Worker's Session stays open while you read or type in it; what you send to it reopens its Work.",
-    "A finished Worker opens from its Work: read its whole conversation after it closed."
+    "A message you send stays at the bottom of the chat at once and no longer jumps.",
+    "A Worker's Session stays open while you type in it; what you send reopens its Work.",
+    "Friends has its Labs switch on the computer too: Mac app Settings, and a browser's Settings."
   ]
 }

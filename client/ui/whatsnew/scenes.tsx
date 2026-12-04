@@ -1348,6 +1348,30 @@ function FindBrain() {
   );
 }
 
+/** Brain's reply typing out: the words come one after another while it is written, and the row stays where it is. */
+function LiveReply() {
+  const words = ["Here", "is", "the", "plan", "for", "today:", "first", "the", "release,", "then", "the", "notes."];
+  const word = (index: number) => {
+    const from = 0.12 + (index / words.length) * 0.6;
+    return loop([{ offset: 0, opacity: 0 }, { offset: from, opacity: 0 }, { offset: from + 0.03, opacity: 1 }, { offset: 1, opacity: 1 }]);
+  };
+  const asked = loop(appear(0.02, 6));
+  return (
+    <View class="w-[256px] gap-2">
+      <View class="self-end rounded-[14px] bg-accent px-3 py-2" style={asked}>
+        <Text class="text-[12px] text-foreground">What is on today?</Text>
+      </View>
+      <Card class="px-3 py-3">
+        <View class="flex-row flex-wrap gap-x-[4px]">
+          {words.map((w, index) => (
+            <Text class="text-[12px] text-foreground" style={word(index)}>{w}</Text>
+          ))}
+        </View>
+      </Card>
+    </View>
+  );
+}
+
 /** The home-screen widget: it is stretched taller and shows one more row of Work. */
 function LiveWidget() {
   const row = (from: number) => loop([{ offset: 0, opacity: 0 }, { offset: from, opacity: 0 }, { offset: from + 0.08, opacity: 1 }, { offset: 1, opacity: 1 }]);
@@ -1473,6 +1497,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "find-brain": FindBrain,
   "live-widget": LiveWidget,
   "friends-auto": FriendsAuto,
+  "live-reply": LiveReply,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */
