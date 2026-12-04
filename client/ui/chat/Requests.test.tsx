@@ -388,6 +388,60 @@ describe("a Work in Brain's thread", () => {
   }, 20_000);
 });
 
+describe("a Work whose Worker ended, in Brain's thread (an ended Worker's conversation, 12-04)", () => {
+  const ended = (id: string, name: string) => ({ session_id: id, name, provider: "claude", state: "done", summary: "Renamed everywhere", live: false, joined_at: "2026-12-04T03:00:00Z", ended_at: "2026-12-04T03:10:00Z", updated_at: "2026-12-04T03:10:00Z" });
+  const chat = (said: string) => [
+    { id: "u1", seq: 1, kind: "user_message", timestamp: "2026-12-04T03:00:00.000Z", body: "Rename it in the docs" },
+    { id: "a1", seq: 2, kind: "assistant_message", timestamp: "2026-12-04T03:00:05.000Z", body: said },
+  ];
+  const line = (patch: Record<string, unknown> = {}) => ({
+    id: "wr1", seq: 1, timestamp: "2026-12-04T03:11:00.000Z", kind: "status", source: "work_result", status: "session.done",
+    title: "Rename the app", body: "Renamed everywhere.", work_id: "w-old", work_session_id: "%3", session_name: "renamer", unread: false,
+    work_review_state: "resolved", work_session_state: "finalized", work_result_current: true, ...patch,
+  });
+
+  test("a closed Work's quiet line opens its sheet, whose Open conversation reads the Worker that ended, with no composer; the next Worker opens too", async () => {
+    const current_work = [
+      { work_id: "w-old", revision: 3, title: "Rename the app", status: "done", unread_result: false, attempt_session_id: "%3", summary: "Renamed everywhere.", worker_sessions: [ended("%3", "renamer")] },
+      { work_id: "w-two", revision: 3, title: "Fix the docs", status: "done", unread_result: false, attempt_session_id: "%4", summary: "Docs fixed.", worker_sessions: [ended("%4", "doc fixer")] },
+    ];
+    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({
+      brain: { ...brain, current_work },
+      conversations: { "brain-host": [line(), line({ id: "wr2", seq: 2, title: "Fix the docs", body: "Docs fixed.", work_id: "w-two", work_session_id: "%4", session_name: "doc fixer" })], "%3": chat("Renamed it in the docs as well."), "%4": chat("Fixed the broken link in the docs.") },
+    }) });
+    await app.waitFor("id:work-line", { timeout: 10_000 });
+    await app.wait(500);
+    await app.press("id:work-line >> nth=0");
+    await app.waitFor("id:work-result-sheet");
+    expect(app.shows("id:work-sheet-open-session")).toBe(false);
+    await app.press("id:work-sheet-open-conversation");
+    await app.waitFor("text:Renamed it in the docs as well.", { timeout: 10_000 });
+    expect(app.texts()).toContain("renamer");
+    expect(app.count("id:composer")).toBe(0);
+    // Back to Brain, and the second Work's Worker opens as its own conversation, not the first's.
+    await app.back();
+    await app.waitFor("id:work-line", { timeout: 10_000 });
+    await app.press("id:work-line >> nth=1");
+    await app.waitFor("id:work-result-sheet");
+    await app.press("id:work-sheet-open-conversation");
+    await app.waitFor("text:Fixed the broken link in the docs.", { timeout: 10_000 });
+    expect(app.texts().includes("Renamed it in the docs as well.")).toBe(false);
+    expect(app.count("id:composer")).toBe(0);
+  }, 40_000);
+
+  test("a Work that still stands but whose one Worker ended: its row opens that Worker's conversation, read only", async () => {
+    const current_work = [{ work_id: "w-wait", revision: 2, title: "Rename the app", status: "waiting", progress_mode: "waiting", unread_result: false, attempt_session_id: "%3", worker_sessions: [ended("%3", "renamer")] }];
+    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({
+      brain: { ...brain, current_work },
+      conversations: { "brain-host": [line({ work_id: "w-wait", status: "session.needs_input", work_session_state: "open" })], "%3": chat("Renamed it in the docs as well.") },
+    }) });
+    await app.waitFor("id:work-card-one", { timeout: 10_000 });
+    await app.press("id:work-card-one");
+    await app.waitFor("text:Renamed it in the docs as well.", { timeout: 10_000 });
+    expect(app.count("id:composer")).toBe(0);
+  }, 20_000);
+});
+
 describe("a parked Work in Brain's thread (owner 2026-11-19: \"看不懂这个，你需要我干啥？\")", () => {
   test("its card is the Work as the judge names it, never its Session's code name, Brain's note or its Worker's last words; it asks nothing", async () => {
     const x = "mh-e446ef4e423358b21b991722";

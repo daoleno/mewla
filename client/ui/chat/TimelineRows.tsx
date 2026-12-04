@@ -512,8 +512,8 @@ export type WorkCardHandlers = {
   workers: (rows: readonly WorkWorkerSession[] | undefined) => WorkWorkerLine[];
   /** A Worker line: its Session. */
   onSession: (sessionId: string) => void;
-  /** The quiet line: the result sheet. */
-  onLine: (model: WorkCardModel) => void;
+  /** The quiet line: the result sheet, with the Work's Workers (one that ended opens its conversation from it). */
+  onLine: (model: WorkCardModel, lines: readonly WorkWorkerLine[]) => void;
   /** A result's next step: it goes where the step names, and the card becomes its line. */
   onAction: (model: WorkCardModel, action: ResultAction) => void;
 };
@@ -637,7 +637,13 @@ function OneSessionWork(props: { model: () => WorkCardModel; line: () => WorkWor
       sending.set(false);
     }
   };
-  const press = () => (sessionId() ? props.handlers?.onSession(sessionId()!) : props.open());
+  // A Worker that ended and left the list opens its conversation (openWorkerLine), as from Work detail.
+  const press = () => {
+    const line = props.line();
+    if (line) openWorkerLine(line, (id) => props.handlers?.onSession(id));
+    else if (sessionId()) props.handlers?.onSession(sessionId()!);
+    else props.open();
+  };
   return (
     <Button testID="work-card-one" accessibilityLabel={[row().title, request()?.ask ?? row().line].filter(Boolean).join(", ")} disabled={!props.handlers} onPress={press}
       class="min-h-[68px] flex-row items-center gap-3.5 overflow-hidden rounded-(--radius-group) bg-card px-4 py-3 active:opacity-70">
@@ -777,7 +783,7 @@ export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; handle
           </Button>
           <If when={model().summary}><View selectable><Text class={`text-sub ${SELECTION}`}>{model().summary}</Text></View></If>
           <If when={model().actions.length}><ResultActions actions={model().actions} disabled={!props.handlers} onPress={(action) => props.handlers?.onAction(model(), action)} /></If>
-        </View></If>}><Button testID="work-line" accessibilityLabel={`${model().title}, ${model().state}`} disabled={!props.handlers} onPress={() => props.handlers?.onLine(model())}
+        </View></If>}><Button testID="work-line" accessibilityLabel={`${model().title}, ${model().state}`} disabled={!props.handlers} onPress={() => props.handlers?.onLine(model(), lines())}
           class="min-h-[44px] flex-row items-center gap-2.5 active:opacity-70">
           <WorkLogo agent={agent()} size={20} />
           <Text class="min-w-0 flex-1 text-sub text-muted-foreground line-clamp-1"><Text class="font-semibold text-foreground">{model().title}</Text>{model().summary ? ` · ${model().summary}` : ""}</Text>

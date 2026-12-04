@@ -30,7 +30,8 @@ import { ResultActions, type WorkCardHandlers } from "../chat/TimelineRows";
 import type { BrainOpenWork, ResultAction } from "../../core/work/types";
 import type { WorkCardModel } from "../../core/timeline/workCardModel";
 import { sessionRowModel } from "../../core/sessions/listRow";
-import { workWorkerLines } from "../../core/work/workers";
+import { workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
+import { openWorkerLine } from "../work/links";
 import { presentWorker } from "../../core/sessions/workerPresentation";
 import { Sheet } from "../kit/Sheet";
 import { GlanceChipRow } from "../mac/GlanceChip";
@@ -105,6 +106,8 @@ const openWorkEvent = (event: BrainWorkResultEvent, canOpenSession: boolean) => 
 };
 /** The result sheet a Work's quiet line opens (SPEC §1.2): who, when, the summary, Next step, Open session. */
 const resultSheet = signal<WorkCardModel | null>(null);
+/** The Workers of the Work the sheet shows: one that ended and left the list opens its conversation from here. */
+const resultLines = signal<readonly WorkWorkerLine[]>([]);
 /** A result's next step: where it names; using it reads the result, so the card becomes its line. */
 function runResultAction(model: WorkCardModel, action: ResultAction): void {
   if (model.unread) readWork(model.workId);
@@ -132,7 +135,7 @@ const workHandlers: WorkCardHandlers = {
   onTitle: (workId) => openWorkDetail(workId),
   workers: (rows) => workWorkerLines(rows, new Map(workers().map((w) => [w.id, w] as const))),
   onSession: (sessionId) => openSession(sessionId),
-  onLine: (model) => resultSheet.set(model),
+  onLine: (model, lines) => { resultLines.set(lines); resultSheet.set(model); },
   onAction: runResultAction,
 };
 // A past thread is read-only: its Work cards and messages offer no actions. Derived, not computed: an update whose
@@ -263,6 +266,19 @@ function ResultSheet() {
               const id = untracked(resultSheet)!.sessionId!;
               close();
               openSession(id);
+            }} /></If>
+          {/* Its Workers that ended and left the list: their conversations, read only. */}
+          <Each of={resultLines().filter((line) => line.openable && !line.listed)} key={(line) => line.sessionId}>{(line) => (
+            <PillButton testID="work-sheet-open-conversation" title={resultLines().length > 1 ? `Open ${line().name || "Worker"}'s conversation` : "Open conversation"} onPress={() => {
+              close();
+              openWorkerLine(untracked(line), openSession);
+            }} />
+          )}</Each>
+          {/* Nothing of it opens from here (its Session is gone and the Work names no Worker): its Work page. */}
+          <If when={!resultLines().some((line) => line.openable) && !(model()!.sessionId && workers().some((w) => w.id === model()!.sessionId))}><PillButton testID="work-sheet-open-work" title="Open Work" onPress={() => {
+              const id = untracked(resultSheet)!.workId;
+              close();
+              openWorkDetail(id);
             }} /></If>
         </View></If>
     </Sheet>
