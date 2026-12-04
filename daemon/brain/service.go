@@ -3290,6 +3290,7 @@ func (s *Service) RouteCalendarEvent(event calendar.Event) (bool, error) {
 	actionable := false
 	terminal := false
 	payloadRef := contextRef
+	summary := ""
 	update := WorkUpdate{}
 	switch run.Status {
 	case calendar.StatusRunning:
@@ -3312,6 +3313,7 @@ func (s *Service) RouteCalendarEvent(event calendar.Event) (bool, error) {
 		kind = "calendar.result"
 		actionable = true
 		terminal = true
+		summary = calendarResultSummary(run.Result)
 		if event.ScheduledResult != nil {
 			payloadRef = event.ScheduledResult.ID
 		}
@@ -3325,6 +3327,7 @@ func (s *Service) RouteCalendarEvent(event calendar.Event) (bool, error) {
 		update = WorkUpdate{Status: &status, NextAction: &empty, WaitFor: &empty, Wake: &noWake}
 		kind = "calendar.failure"
 		terminal = true
+		summary = calendarResultSummary(run.FailureReason)
 		if event.ScheduledResult != nil {
 			payloadRef = event.ScheduledResult.ID
 		}
@@ -3337,6 +3340,7 @@ func (s *Service) RouteCalendarEvent(event calendar.Event) (bool, error) {
 		DedupeKey:  fmt.Sprintf("calendar:%s:%s:%s", event.Item.ID, run.ID, kind),
 		PayloadRef: payloadRef,
 		SourceName: contextRef,
+		Summary:    summary,
 		Actionable: actionable,
 	}
 	var err error
@@ -3406,6 +3410,21 @@ func (s *Service) supersedeCalendarWork(itemID, currentID string) error {
 		}
 	}
 	return nil
+}
+
+// calendarResultSummaryRunes is as much of a run's result as the Work keeps:
+// what the progress judge reads of a Worker's last result (progress_judge.go).
+const calendarResultSummaryRunes = 2500
+
+// calendarResultSummary is a scheduled run's result as its Work's last result,
+// the way a Worker's last report is: the run's agent has no turn the Work
+// follows, so this event is the only place the Work meets what the run did.
+func calendarResultSummary(text string) string {
+	text = strings.TrimSpace(text)
+	if runes := []rune(text); len(runes) > calendarResultSummaryRunes {
+		return string(runes[:calendarResultSummaryRunes-1]) + "…"
+	}
+	return text
 }
 
 func latestCalendarRun(item calendar.Item) (calendar.Run, bool) {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/calendar"
+	"github.com/daoleno/mewla/daemon/work"
 )
 
 const calendarRouteThread = "brain-thread:calendar-route"
@@ -313,5 +314,60 @@ func TestCalendarOccurrenceWorkNamesItsScheduleAndRun(t *testing.T) {
 	}
 	if ref := workCalendarRef(Work{ID: "ordinary", ContextRef: "calendar:item-1:run-1"}); ref != nil {
 		t.Fatalf("ordinary Work got a calendar ref: %+v", ref)
+	}
+}
+
+// 12-04: the PerpLab daily review committed its journal entry and Calendar
+// kept the result, but the Work's result event named it without carrying it,
+// so the progress judge read "no result" and listed the Work as leftovers.
+// A scheduled run's result is the Work's result, read like a Worker's.
+func TestRouteCalendarEventResultIsTheWorksLastResultForTheJudge(t *testing.T) {
+	store, service := newCalendarRouteService(t)
+	workID := calendarWorkID("item-1", "run-1")
+	calendarRouteRoute(t, service, calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, "")), nil)
+	calendarRouteRoute(t, service, calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, "%77")), nil)
+	run := calendarRouteRun("run-1", calendar.StatusCompleted, "%77")
+	run.Result = "**PerpLab daily review.** Journal entry written and pushed (commit e609d3a).\n\n- paper P&L +$20.26\n- data health normal"
+	done := calendarRouteItem("item-1", run)
+	calendarRouteRoute(t, service, done, calendarRouteResult(done, run))
+
+	events, err := store.ListWorkEvents(workID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lastResult(events); got != run.Result {
+		t.Fatalf("the run's result must be the Work's last result: %q", got)
+	}
+	item, err := store.Work(workID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief, _ := buildProgressBrief(item, work.CodexConversation{}, events, nil, time.Now().UTC())
+	if !strings.Contains(brief, "## The Worker's last result, as Brain received it") || !strings.Contains(brief, "commit e609d3a") {
+		t.Fatalf("the judge must see the run's result:\n%s", brief)
+	}
+}
+
+// A result larger than a Worker report is kept to what the judge reads.
+func TestRouteCalendarEventResultIsBoundedAndAFailureSaysWhy(t *testing.T) {
+	store, service := newCalendarRouteService(t)
+	calendarRouteRoute(t, service, calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, "")), nil)
+	run := calendarRouteRun("run-1", calendar.StatusCompleted, "%77")
+	run.Result = strings.Repeat("长", calendarResultSummaryRunes*2)
+	done := calendarRouteItem("item-1", run)
+	calendarRouteRoute(t, service, done, calendarRouteResult(done, run))
+	events, _ := store.ListWorkEvents(calendarWorkID("item-1", "run-1"))
+	if got := []rune(lastResult(events)); len(got) != calendarResultSummaryRunes {
+		t.Fatalf("result summary must be bounded, got %d runes", len(got))
+	}
+
+	calendarRouteRoute(t, service, calendarRouteItem("item-2", calendarRouteRun("run-2", calendar.StatusRunning, "")), nil)
+	failedRun := calendarRouteRun("run-2", calendar.StatusFailed, "")
+	failedRun.FailureReason = "The agent finished without writing its result."
+	failed := calendarRouteItem("item-2", failedRun)
+	calendarRouteRoute(t, service, failed, calendarRouteResult(failed, failedRun))
+	events, _ = store.ListWorkEvents(calendarWorkID("item-2", "run-2"))
+	if got := lastResult(events); got != failedRun.FailureReason {
+		t.Fatalf("a failed run's last result is its failure: %q", got)
 	}
 }

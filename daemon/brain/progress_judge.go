@@ -637,11 +637,12 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 }
 
 // lastResult is the newest Worker result on the Work: what its last turn
-// ended with, as Brain received it.
+// ended with, as Brain received it. A scheduled run's result is its Work's.
 func lastResult(events []WorkEvent) string {
 	for index := len(events) - 1; index >= 0; index-- {
 		switch events[index].Kind {
-		case "turn_done", "turn_lost", "turn_failed", "session.needs_input", "session.stale", "session.failed":
+		case "turn_done", "turn_lost", "turn_failed", "session.needs_input", "session.stale", "session.failed",
+			"calendar.result", "calendar.failure":
 			if summary := strings.TrimSpace(events[index].Summary); summary != "" {
 				return summary
 			}
