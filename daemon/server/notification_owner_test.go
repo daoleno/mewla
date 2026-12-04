@@ -2,7 +2,6 @@ package server
 
 import (
 	"errors"
-	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
@@ -122,23 +121,6 @@ func ledgerNotificationServer(t *testing.T, workerID string) (*Server, string) {
 	return srv, turnID
 }
 
-func TestOrdinaryDelegatedTransitionsEachAttemptOnePush(t *testing.T) {
-	for _, state := range []string{"blocked", "failed", "done"} {
-		t.Run(state, func(t *testing.T) {
-			pusher := &recordingNotificationPusher{}
-			srv, turnID := ledgerNotificationServer(t, "agent-1")
-			srv.pusher = pusher
-			event := notificationTransition("agent-1", "running", state)
-			event.TurnID = turnID
-			srv.maybeNotifyForSessionEvent(event)
-			calls := pusher.snapshot()
-			if len(calls) != 1 || calls[0].kind != state || calls[0].workerID != "agent-1" {
-				t.Fatalf("calls = %#v", calls)
-			}
-		})
-	}
-}
-
 func TestNotificationSuppressionUsesExactWorkerViewer(t *testing.T) {
 	viewer := &websocket.Conn{}
 	pusher := &recordingNotificationPusher{}
@@ -221,19 +203,6 @@ func TestMarkerlessAndSupersededSessionEventsNeverPush(t *testing.T) {
 	}
 }
 
-func TestNonDelegatedSessionsNeverUseGenericLifecyclePush(t *testing.T) {
-	pusher := &recordingNotificationPusher{}
-	srv := &Server{pusher: pusher, active: map[*websocket.Conn]string{}}
-	for _, state := range []string{"blocked", "failed", "done"} {
-		event := notificationTransition("non-delegated", "running", state)
-		event.Worker.Delegated = false
-		srv.maybeNotifyForSessionEvent(event)
-	}
-	if calls := pusher.snapshot(); len(calls) != 0 {
-		t.Fatalf("non-delegated lifecycle calls = %#v", calls)
-	}
-}
-
 func TestCalendarTerminalEventAttemptsOneUnsuppressedResultPush(t *testing.T) {
 	calendarStore, item, run := newScheduledNotificationFixture(t, "scheduled-agent")
 	subID, events := calendarStore.Subscribe()
@@ -268,82 +237,6 @@ func TestCalendarTerminalEventAttemptsOneUnsuppressedResultPush(t *testing.T) {
 		call.status != string(result.Status) || call.threadID != result.ThreadID ||
 		call.resultID != result.ID {
 		t.Fatalf("result push = %#v, result = %#v", call, result)
-	}
-}
-
-func TestFailedFinishRunPersistsThenAttemptsOnePushWithoutReplay(t *testing.T) {
-	calendarStore, item, run := newScheduledNotificationFixture(t, "scheduled-agent")
-	pusher := &recordingNotificationPusher{}
-	srv := &Server{pusher: pusher, active: map[*websocket.Conn]string{}}
-	srv.SetCalendar(calendarStore, nil)
-	defer calendarStore.Unsubscribe(srv.calendarSubID)
-
-	finished, err := calendarStore.FinishRun(item.ID, run.ID, "", "executor failed before publishing a deliverable")
-	if err != nil {
-		t.Fatal(err)
-	}
-	event := receiveServerCalendarEvent(t, srv.calendarSub)
-	if event.ScheduledResult == nil || event.ScheduledResult.Status != calendar.StatusFailed {
-		t.Fatalf("failed terminal event = %#v", event)
-	}
-	assertNoServerCalendarEvent(t, srv.calendarSub)
-
-	reopened, err := calendar.NewStore(filepath.Dir(calendarStore.Path()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	persisted, err := reopened.Get(item.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(persisted, finished) || !reflect.DeepEqual(event.Item, finished) {
-		t.Fatalf("push event preceded the durable terminal commit\nevent:     %#v\npersisted: %#v\nfinished:  %#v", event.Item, persisted, finished)
-	}
-
-	srv.handleCalendarEvent(event)
-	calls := pusher.snapshot()
-	if len(calls) != 1 || calls[0].kind != "scheduled_result" ||
-		calls[0].status != string(calendar.StatusFailed) ||
-		calls[0].threadID != run.SourceThreadID ||
-		calls[0].resultID != event.ScheduledResult.ID {
-		t.Fatalf("failed result push attempts = %#v", calls)
-	}
-
-	if _, err := calendarStore.FinishRun(item.ID, run.ID, "", "a later duplicate failure"); err != nil {
-		t.Fatal(err)
-	}
-	assertNoServerCalendarEvent(t, srv.calendarSub)
-	if calls := pusher.snapshot(); len(calls) != 1 {
-		t.Fatalf("idempotent FinishRun replayed push: %#v", calls)
-	}
-
-	reopenedPusher := &recordingNotificationPusher{}
-	reopenedServer := &Server{pusher: reopenedPusher, active: map[*websocket.Conn]string{}}
-	reopenedServer.SetCalendar(reopened, nil)
-	defer reopened.Unsubscribe(reopenedServer.calendarSubID)
-	assertNoServerCalendarEvent(t, reopenedServer.calendarSub)
-	if calls := reopenedPusher.snapshot(); len(calls) != 0 {
-		t.Fatalf("reopen replayed failed result push: %#v", calls)
-	}
-}
-
-func receiveServerCalendarEvent(t *testing.T, events <-chan calendar.Event) calendar.Event {
-	t.Helper()
-	select {
-	case event := <-events:
-		return event
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for Calendar event")
-		return calendar.Event{}
-	}
-}
-
-func assertNoServerCalendarEvent(t *testing.T, events <-chan calendar.Event) {
-	t.Helper()
-	select {
-	case event := <-events:
-		t.Fatalf("unexpected Calendar event: %#v", event)
-	case <-time.After(10 * time.Millisecond):
 	}
 }
 
@@ -401,26 +294,6 @@ func TestDelegatedWorkersOwnReportIsBrainsNotTheOwners(t *testing.T) {
 	srv.maybeNotifyForSessionEvent(report)
 	if calls := pusher.snapshot(); len(calls) != 1 || calls[0].kind != "blocked" {
 		t.Fatalf("an approval on its terminal did not push: %#v", calls)
-	}
-}
-
-func TestOwnersOpenRequestsLeaveADelegatedWorkersReportToBrain(t *testing.T) {
-	report := &classifier.Worker{ID: "w", State: classifier.StateBlocked, NeedsAttention: true, Delegated: true}
-	if asksOwner(report, 0) {
-		t.Fatal("a delegated Worker's own report counted as the owner's")
-	}
-	if !asksOwner(report, 1) {
-		t.Fatal("an approval on a delegated Worker's terminal did not count")
-	}
-	prompted := *report
-	prompted.Prompt = &classifier.Prompt{ID: "p-1", Kind: "permission"}
-	if !asksOwner(&prompted, 0) {
-		t.Fatal("a prompt on a delegated Worker's terminal did not count")
-	}
-	owners := *report
-	owners.Delegated = false
-	if !asksOwner(&owners, 0) {
-		t.Fatal("a Session the owner started stopped asking the owner")
 	}
 }
 

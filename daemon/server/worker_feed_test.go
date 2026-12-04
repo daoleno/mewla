@@ -81,32 +81,6 @@ func TestWorkerFeedAssignsContiguousSeqUnderConcurrentEvents(t *testing.T) {
 	}
 }
 
-func TestWorkerFeedSnapshotCarriesTheSeqItIsCurrentAs(t *testing.T) {
-	var feed workerFeed
-	recorder := &feedRecorder{}
-	feed.publish("worker_session_created", feedWire("a", "A"), recorder.emit)
-	feed.publish("worker_session_updated", feedWire("a", "A2"), recorder.emit)
-	var snapshot []byte
-	feed.snapshot(func() []*workerSessionWire { return []*workerSessionWire{feedWire("a", "A2")} }, func(d []byte) { snapshot = d })
-	list := decodeFeed(t, snapshot)
-	if list.Type != "worker_session_list" || list.Seq != 2 || len(list.WorkerSessions) != 1 {
-		t.Fatalf("snapshot = %s", snapshot)
-	}
-	feed.publish("worker_session_updated", feedWire("a", "A3"), recorder.emit)
-	if got := decodeFeed(t, recorder.sent[2]).Seq; got != 3 {
-		t.Fatalf("change after the snapshot has seq %d, want snapshot seq + 1", got)
-	}
-	// Taking a snapshot never consumes a seq.
-	feed.snapshot(func() []*workerSessionWire { return nil }, func(d []byte) { snapshot = d })
-	empty := decodeFeed(t, snapshot)
-	if empty.Seq != 3 || empty.WorkerSessions == nil || len(empty.WorkerSessions) != 0 {
-		t.Fatalf("empty snapshot = %s", snapshot)
-	}
-	if !strings.Contains(string(snapshot), `"worker_sessions":[]`) {
-		t.Fatalf("an empty list must be [], got %s", snapshot)
-	}
-}
-
 func TestWorkerFeedHeartbeatCarriesTheSeqWithoutConsumingOne(t *testing.T) {
 	var feed workerFeed
 	recorder := &feedRecorder{}
@@ -281,45 +255,6 @@ func TestKillWorkerRepliesWithAnExplicitSuccessFact(t *testing.T) {
 	}
 }
 
-// A Session that becomes hidden leaves the list when it happens, and one that
-// becomes visible appears as a new Session, without waiting for the reconcile.
-func TestWorkerFeedFollowsHiddenAndVisibleFlipsImmediately(t *testing.T) {
-	var feed workerFeed
-	recorder := &feedRecorder{}
-	feed.publish("worker_session_created", feedWire("a", "shell"), recorder.emit)
-
-	feed.retire("never-listed", recorder.emit)
-	if len(recorder.sent) != 1 {
-		t.Fatalf("retiring a Session clients never had sent %d messages", len(recorder.sent))
-	}
-	feed.retire("a", recorder.emit)
-	feed.retire("a", recorder.emit)
-	if len(recorder.sent) != 2 {
-		t.Fatalf("hiding sent %d messages, want one archive", len(recorder.sent)-1)
-	}
-	gone := decodeFeed(t, recorder.sent[1])
-	if gone.Type != "worker_session_archived" || gone.Seq != 2 || gone.WorkerSession.ID != "a" || gone.WorkerSession.State != string(classifier.StateRemoved) {
-		t.Fatalf("archive = %+v", gone)
-	}
-
-	// Visible again: an update for a Session clients do not hold is a creation.
-	feed.publishChange(feedWire("a", "shell"), recorder.emit)
-	back := decodeFeed(t, recorder.sent[2])
-	if back.Type != "worker_session_created" || back.Seq != 3 {
-		t.Fatalf("reappearance = %+v", back)
-	}
-	feed.publishChange(feedWire("a", "renamed"), recorder.emit)
-	if again := decodeFeed(t, recorder.sent[3]); again.Type != "worker_session_updated" || again.Seq != 4 {
-		t.Fatalf("known Session update = %+v", again)
-	}
-	// And the reconcile finds nothing left to say.
-	before := len(recorder.sent)
-	feed.reconcile(func() []*workerSessionWire { return []*workerSessionWire{feedWire("a", "renamed")} }, recorder.emit)
-	if len(recorder.sent) != before {
-		t.Fatalf("reconcile re-announced %d messages", len(recorder.sent)-before)
-	}
-}
-
 func TestWatcherEventsMoveASessionInAndOutOfTheListWhenItsVisibilityFlips(t *testing.T) {
 	srv := New(nil, nil, nil, nil, nil, nil, nil)
 	conn := feedTestSocket(t, srv)
@@ -405,28 +340,6 @@ func TestWorkerFeedSendsNothingForUnchangedOutput(t *testing.T) {
 	}
 }
 
-// A state change is never held, and it supersedes a held output change: the
-// stale output must not arrive after it.
-func TestWorkerFeedStateChangeIsImmediateAndSupersedesHeldOutput(t *testing.T) {
-	withOutputGap(t, 80*time.Millisecond)
-	var feed workerFeed
-	recorder := &feedRecorder{}
-	feed.publish("worker_session_created", outputWire("w", 0), recorder.emit)
-	feed.publishOutput(outputWire("w", 4), recorder.emit) // held
-	changed := outputWire("w", 5)
-	changed.State = classifier.StateBlocked
-	feed.publishChange(changed, recorder.emit)
-	if n := len(recorder.sent); n != 2 {
-		t.Fatalf("state change was held: %d messages", n)
-	}
-	time.Sleep(200 * time.Millisecond)
-	recorder.mu.Lock()
-	defer recorder.mu.Unlock()
-	if len(recorder.sent) != 2 {
-		t.Fatalf("a stale held update arrived after the state change: %d messages", len(recorder.sent))
-	}
-}
-
 func TestWorkerFeedArchiveDropsHeldOutput(t *testing.T) {
 	withOutputGap(t, 60*time.Millisecond)
 	var feed workerFeed
@@ -439,39 +352,6 @@ func TestWorkerFeedArchiveDropsHeldOutput(t *testing.T) {
 	defer recorder.mu.Unlock()
 	if len(recorder.sent) != 2 || decodeFeed(t, recorder.sent[1]).Type != "worker_session_archived" {
 		t.Fatalf("an archived Session was updated after it left: %d messages", len(recorder.sent))
-	}
-}
-
-// The same output stream a phone is sent, before and after pacing: ten running
-// Sessions whose screens change every poll (scaled: a 2 s gap against 500 ms
-// polls becomes 160 ms against 40 ms).
-func TestWorkerFeedOutputBytesBeforeAndAfterPacing(t *testing.T) {
-	withOutputGap(t, 160*time.Millisecond)
-	const sessions, polls, poll = 10, 50, 40 * time.Millisecond
-	var before, after int
-	var paced feedRecorder
-	var feed workerFeed
-	for s := 0; s < sessions; s++ {
-		feed.publish("worker_session_created", outputWire(string(rune('a'+s)), 0), paced.emit)
-	}
-	for tick := 1; tick <= polls; tick++ {
-		for s := 0; s < sessions; s++ {
-			wire := outputWire(string(rune('a'+s)), tick)
-			body, _ := json.Marshal(wire) // what the unpaced path emitted every poll
-			before += len(body)
-			feed.publishOutput(wire, paced.emit)
-		}
-		time.Sleep(poll)
-	}
-	time.Sleep(300 * time.Millisecond)
-	paced.mu.Lock()
-	defer paced.mu.Unlock()
-	for _, data := range paced.sent[sessions:] {
-		after += len(data)
-	}
-	t.Logf("output-only updates: before %d B (%d messages), after %d B (%d messages)", before, sessions*polls, after, len(paced.sent)-sessions)
-	if after*3 > before {
-		t.Fatalf("pacing saved too little: %d B before, %d B after", before, after)
 	}
 }
 

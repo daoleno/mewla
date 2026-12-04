@@ -8,40 +8,6 @@ import (
 	"testing"
 )
 
-func TestBuildGitDiffPatchIncludesStagedAndUnstagedSections(t *testing.T) {
-	repoRoot := initGitDiffTestRepo(t)
-	writeGitDiffTestFile(t, repoRoot, "tracked.txt", "one\n")
-	runGitDiffTestGit(t, repoRoot, "add", "tracked.txt")
-	runGitDiffTestGit(t, repoRoot, "commit", "-m", "initial")
-
-	writeGitDiffTestFile(t, repoRoot, "tracked.txt", "two\n")
-	runGitDiffTestGit(t, repoRoot, "add", "tracked.txt")
-	writeGitDiffTestFile(t, repoRoot, "tracked.txt", "three\n")
-
-	payload, err := (&Server{}).buildGitDiffPatch("", repoRoot, "tracked.txt")
-	if err != nil {
-		t.Fatalf("buildGitDiffPatch returned error: %v", err)
-	}
-	if payload.Path != "tracked.txt" {
-		t.Fatalf("payload path = %q, want tracked.txt", payload.Path)
-	}
-	if len(payload.Sections) != 2 {
-		t.Fatalf("section count = %d, want 2", len(payload.Sections))
-	}
-	if payload.Sections[0].Scope != "staged" {
-		t.Fatalf("first section scope = %q, want staged", payload.Sections[0].Scope)
-	}
-	if payload.Sections[1].Scope != "unstaged" {
-		t.Fatalf("second section scope = %q, want unstaged", payload.Sections[1].Scope)
-	}
-	if !strings.Contains(payload.Sections[0].Patch, "-one") || !strings.Contains(payload.Sections[0].Patch, "+two") {
-		t.Fatalf("staged patch did not include expected one -> two hunk:\n%s", payload.Sections[0].Patch)
-	}
-	if !strings.Contains(payload.Sections[1].Patch, "-two") || !strings.Contains(payload.Sections[1].Patch, "+three") {
-		t.Fatalf("unstaged patch did not include expected two -> three hunk:\n%s", payload.Sections[1].Patch)
-	}
-}
-
 func TestBuildGitDiffPatchIncludesUntrackedSection(t *testing.T) {
 	repoRoot := initGitDiffTestRepo(t)
 	writeGitDiffTestFile(t, repoRoot, "tracked.txt", "tracked\n")

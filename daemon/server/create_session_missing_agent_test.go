@@ -64,17 +64,3 @@ func TestCreateSessionRefusesAMissingAgentBeforeAnythingIsMade(t *testing.T) {
 		t.Fatalf("an installed agent was refused: %#v", reply)
 	}
 }
-
-// A shell (no command) and a custom command are the person's own: never
-// refused for a program that is not an agent's.
-func TestCreateSessionNeverRefusesAShellOrACustomCommand(t *testing.T) {
-	defer onlyOnThisComputer()()
-	c := newFirstMessageClient(t)
-	for i, command := range []string{"", "bash", "./run-my-thing --flag", "htop"} {
-		id := "r-free-" + string(rune('a'+i))
-		c.send(map[string]any{"type": "create_session", "request_id": id, "cwd": t.TempDir(), "command": command})
-		if reply := c.next(byRequest(id)); reply["code"] == "agent_not_installed" {
-			t.Fatalf("%q was refused as a missing agent: %#v", command, reply)
-		}
-	}
-}

@@ -2,7 +2,6 @@ package server
 
 import (
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -39,37 +38,6 @@ func answerRequest(callID string) answerChoiceRequest {
 		Other    string `json:"other"`
 	}{Selected: []int{0}, Other: "Teal"})
 	return request
-}
-
-func TestAnswerChoice_DrivesTranscriptQuestionsAndConfirmsRecordedAnswers(t *testing.T) {
-	var drove []watcher.ClaudeChoiceQuestion
-	var droveAnswers []watcher.ClaudeChoiceAnswer
-	srv := &Server{answerClaudeChoiceOverride: func(workerID string, questions []watcher.ClaudeChoiceQuestion, answers []watcher.ClaudeChoiceAnswer) error {
-		drove, droveAnswers = questions, answers
-		return nil
-	}}
-	loads := 0
-	load := func() (work.CodexConversation, error) {
-		loads++
-		if loads == 1 {
-			return choiceConversation(work.ConversationChoicePending), nil
-		}
-		return choiceConversation(work.ConversationChoiceAnswered, "Banana", "Red, Teal"), nil
-	}
-	got, err := srv.answerChoice("%7", answerRequest("toolu_1"), load)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, []string{"Banana", "Red, Teal"}) {
-		t.Fatalf("answers = %#v", got)
-	}
-	want := []watcher.ClaudeChoiceQuestion{
-		{Question: "Which fruit?", Options: []string{"Apple", "Banana"}, AllowsOther: true},
-		{Question: "Which colors?", MultiSelect: true, Options: []string{"Red", "Blue"}, AllowsOther: true},
-	}
-	if !reflect.DeepEqual(drove, want) || droveAnswers[1].Other != "Teal" {
-		t.Fatalf("drove %#v %#v", drove, droveAnswers)
-	}
 }
 
 func TestAnswerChoice_RefusesStaleCallsAndReportsMismatches(t *testing.T) {

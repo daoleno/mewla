@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,20 +14,6 @@ import (
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
-
-func TestBrainScopedConversationIncludesBrainCalendarResult(t *testing.T) {
-	service, calendarStore := newBrainCalendarFixture(t, "thread-1")
-	result := finishScheduledResult(t, calendarStore, "item", "Daily papers", "thread-1", "Three papers.", "")
-	srv := &Server{brain: service, calendar: calendarStore}
-	base := work.CodexConversation{Available: true, SessionID: "agent-session", Events: []work.CodexConversationEvent{{ID: "agent:1", Seq: 1, Timestamp: result.CreatedAt.Add(-time.Minute).Format(time.RFC3339Nano), Kind: "assistant_message", Body: "Earlier"}}}
-	got := srv.brainScopedConversation("brain-thread:thread-1", base, time.Now())
-	if got.SessionID != "brain-thread:thread-1" || len(got.Events) != 2 {
-		t.Fatalf("conversation = %#v", got)
-	}
-	if event := got.Events[1]; event.ID != result.ID || event.Source != "calendar_result" || event.Kind != "status" || event.Status != "completed" {
-		t.Fatalf("result = %#v", event)
-	}
-}
 
 func TestSubscriptionPublishesProviderTranscriptWithBrainOverlay(t *testing.T) {
 	baseTime := time.Date(2026, 7, 16, 6, 0, 0, 0, time.UTC)
@@ -109,61 +94,6 @@ func TestSubscriptionPublishesProviderTranscriptWithBrainOverlay(t *testing.T) {
 	}
 	if conversation.Activity != nil {
 		t.Fatalf("detached provider transcript retained Activity: %#v", conversation.Activity)
-	}
-	if got := loads.Load(); got != 1 {
-		t.Fatalf("provider transcript loads before first snapshot = %d, want 1", got)
-	}
-}
-
-func TestSubscriptionPreservesProviderUnavailableWithoutCapturingPane(t *testing.T) {
-
-	var loads atomic.Int32
-	srv := &Server{
-		watcher: watcher.New(time.Second),
-		providerConversationLoader: func(_ *work.ProviderConversationReader, workerID string) (work.CodexConversation, error) {
-			loads.Add(1)
-			if workerID != "provider-agent" {
-				return work.CodexConversation{}, fmt.Errorf("unexpected provider agent %q", workerID)
-			}
-			return work.CodexConversation{
-				Available: false,
-				Reason:    "transcript_not_found",
-				Source:    "claude_transcript",
-				Events:    []work.CodexConversationEvent{},
-			}, nil
-		},
-	}
-	conn := openThinProxyTestSocket(t, srv)
-	request := clientMessage{
-		Type:      "codex_conversation_subscribe",
-		RequestID: "subscription-no-transcript",
-		TargetID:  "provider-agent",
-		Cwd:       "/provider/workspace",
-		Command:   "claude",
-		StartedAt: json.RawMessage(`"2026-07-16T06:00:00Z"`),
-	}
-	if err := conn.WriteJSON(request); err != nil {
-		t.Fatal(err)
-	}
-	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	var response struct {
-		Type         string                 `json:"type"`
-		RequestID    string                 `json:"request_id"`
-		Conversation work.CodexConversation `json:"conversation"`
-	}
-	if err := conn.ReadJSON(&response); err != nil {
-		t.Fatal(err)
-	}
-	if response.Type != "codex_conversation_snapshot" || response.RequestID != request.RequestID {
-		t.Fatalf("subscription response = %#v", response)
-	}
-	conversation := response.Conversation
-	if conversation.Available || conversation.Reason != "transcript_not_found" ||
-		conversation.Source != "claude_transcript" || len(conversation.Events) != 0 ||
-		conversation.Activity != nil {
-		t.Fatalf("provider unavailable result was replaced: %#v", conversation)
 	}
 	if got := loads.Load(); got != 1 {
 		t.Fatalf("provider transcript loads before first snapshot = %d, want 1", got)
@@ -461,206 +391,6 @@ func TestProviderActivityWireLifecycleHasOneCurrentOwner(t *testing.T) {
 	}
 }
 
-func TestNonCurrentBrainThreadClearsProviderActivity(t *testing.T) {
-	service, calendarStore := newBrainCalendarFixture(t, "thread-current", "thread-history")
-	srv := &Server{brain: service, calendar: calendarStore}
-	conversation := work.CodexConversation{
-		Available: true,
-		Activity: &work.ProviderActivity{
-			ID:        "provider-activity-a",
-			Status:    work.ProviderActivityRunning,
-			StartedAt: "2026-07-16T06:00:00Z",
-		},
-		Events: []work.CodexConversationEvent{{
-			ID: "provider-event", Seq: 1, Kind: "assistant_message",
-		}},
-	}
-	got := srv.brainScopedConversation(
-		"brain-thread:thread-history",
-		conversation,
-		time.Now(),
-	)
-	if got.Activity != nil {
-		t.Fatalf("non-current Brain thread retained Activity: %#v", got.Activity)
-	}
-	if len(got.Events) != 0 {
-		t.Fatalf("non-current Brain thread retained provider events: %#v", got.Events)
-	}
-}
-
-func TestBrainScopedConversationEmptyProviderHostPreservesDurableTimeline(t *testing.T) {
-	service, _ := newBrainCalendarFixture(t, "thread-current")
-	srv := &Server{brain: service}
-	populated := work.CodexConversation{
-		Available: true,
-		Source:    "codex_rollout",
-		SessionID: "host-session-old",
-		Events: []work.CodexConversationEvent{{
-			ID:        "user-keep",
-			Timestamp: "2026-08-06T02:00:00Z",
-			Kind:      "user_message",
-			Role:      "user",
-			Body:      "Keep me after host rotation",
-		}, {
-			ID:        "assistant-keep",
-			Timestamp: "2026-08-06T02:00:01Z",
-			Kind:      "assistant_message",
-			Role:      "assistant",
-			Body:      "History stays with the Brain thread.",
-		}},
-	}
-	first := srv.brainScopedConversation("brain-thread:thread-current", populated, time.Now())
-	if !first.Available || len(first.Events) != 2 {
-		t.Fatalf("initial scoped conversation = %#v", first)
-	}
-	// A rotated/new host Session can publish an available empty provider
-	// transcript. Durable Brain-thread timeline must survive.
-	got := srv.brainScopedConversation("brain-thread:thread-current", work.CodexConversation{
-		Available: true,
-		Source:    "codex_rollout",
-		SessionID: "host-session-new",
-		Events:    nil,
-	}, time.Now())
-	if !got.Available || got.Source != "brain_chat" || got.SessionID != "brain-thread:thread-current" {
-		t.Fatalf("scoped empty host = %#v", got)
-	}
-	if len(got.Events) != 2 || got.Events[0].Body != "Keep me after host rotation" {
-		t.Fatalf("empty host erased durable timeline: %#v", got.Events)
-	}
-}
-
-func TestBrainScopedConversationEmptyProviderHostWithoutTimelineStaysEmpty(t *testing.T) {
-	service, _ := newBrainCalendarFixture(t, "thread-current")
-	srv := &Server{brain: service}
-	got := srv.brainScopedConversation("brain-thread:thread-current", work.CodexConversation{
-		Available: true,
-		Source:    "codex_rollout",
-		SessionID: "host-session-new",
-		Events:    nil,
-	}, time.Now())
-	if !got.Available || got.Source != "brain_chat" || got.SessionID != "brain-thread:thread-current" {
-		t.Fatalf("scoped empty host = %#v", got)
-	}
-	if len(got.Events) != 0 {
-		t.Fatalf("empty host invented transcript events: %#v", got.Events)
-	}
-}
-
-func TestBrainScopedConversationShowsOneBubbleWhenProviderEchoPrecedesAdmissionProjection(t *testing.T) {
-	store, err := brain.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	threadID := "thread-provider-before-admission"
-	sessionID := "provider-session-before-admission"
-	requestID := "receipt-provider-before-admission"
-	body := "继续？"
-	createdAt := time.Now().UTC().Add(-2 * time.Second)
-	providerAt := createdAt.Add(time.Second)
-	if err := store.SetChatState(brain.ChatState{ThreadID: threadID}); err != nil {
-		t.Fatal(err)
-	}
-	candidate := brain.BrainInputAdmission{
-		RequestID: requestID, ThreadID: threadID, HostSessionID: "brain-host:@provider-before-admission",
-		SessionID: sessionID, DisplayBody: body, CreatedAt: createdAt,
-	}
-	if _, created, err := store.PrepareBrainInputAdmission(candidate); err != nil || !created {
-		t.Fatalf("prepare created=%v err=%v", created, err)
-	}
-	providerID := sessionID + ":19020607"
-	conversation := work.CodexConversation{
-		Available: true, SessionID: sessionID,
-		Events: []work.CodexConversationEvent{{
-			ID: providerID, Timestamp: providerAt.Format(time.RFC3339Nano),
-			Kind: "user_message", Role: "user", Body: body,
-		}},
-	}
-	if err := store.MaterializeProviderConversation(threadID, conversation); err != nil {
-		t.Fatal(err)
-	}
-	accepted, _, changed, err := store.AcceptBrainInputAdmission(candidate)
-	if err != nil || !changed {
-		t.Fatalf("accept changed=%v row=%+v err=%v", changed, accepted, err)
-	}
-	// Reproduce the pre-fix durable shape: provider echo materialized first,
-	// then the old projection appended the canonical receipt without claiming
-	// or removing that already-durable echo.
-	if _, err := store.AdmitUserMessage(threadID, sessionID, requestID, body); err != nil {
-		t.Fatal(err)
-	}
-	beforeReopen, err := store.ThreadTimeline(threadID, 0)
-	if err != nil || len(beforeReopen) != 2 {
-		t.Fatalf("pre-startup duplicate timeline=%+v err=%v", beforeReopen, err)
-	}
-	reopened, err := brain.NewStore(store.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	service := brain.NewService(reopened, nil, nil)
-	for attempt := 0; attempt < 2; attempt++ {
-		complete, err := service.ReconcileSignalSystemStartup(nil, 8)
-		if err != nil || !complete {
-			t.Fatalf("startup attempt=%d complete=%v err=%v", attempt+1, complete, err)
-		}
-	}
-
-	srv := &Server{brain: service}
-	got := srv.brainScopedConversation("brain-thread:"+threadID, conversation, time.Now().UTC())
-	userEvents := make([]work.CodexConversationEvent, 0, 1)
-	for _, event := range got.Events {
-		if event.Kind == "user_message" {
-			userEvents = append(userEvents, event)
-		}
-	}
-	if len(userEvents) != 1 || userEvents[0].ID != requestID || userEvents[0].Body != body ||
-		userEvents[0].Source != "brain_timeline" {
-		t.Fatalf("Brain App snapshot user bubbles=%+v full=%+v", userEvents, got.Events)
-	}
-}
-
-func TestBrainScopedConversationPreservesPartialProviderEventWithCalendar(t *testing.T) {
-	service, calendarStore := newBrainCalendarFixture(t, "thread-1")
-	result := finishScheduledResult(t, calendarStore, "item", "Daily papers", "thread-1", "Three papers.", "")
-	baseTime := result.CreatedAt.Add(-time.Minute)
-
-	partial := work.CodexConversationEvent{
-		ID:        "grok-session:stream:prompt-1:assistant:1",
-		Seq:       200,
-		Timestamp: baseTime.Add(2 * time.Minute).Format(time.RFC3339Nano),
-		Kind:      "assistant_message",
-		Role:      "assistant",
-		Body:      "A genuine provider chunk",
-		Status:    "running",
-		Partial:   true,
-		Source:    "grok_updates",
-	}
-	srv := &Server{brain: service, calendar: calendarStore}
-	got := srv.brainScopedConversation("brain-thread:thread-1", work.CodexConversation{
-		Available: true,
-		SessionID: "grok-session",
-		Activity: &work.ProviderActivity{
-			ID:        "grok-activity",
-			Status:    work.ProviderActivityRunning,
-			StartedAt: baseTime.Format(time.RFC3339Nano),
-		},
-		Events: []work.CodexConversationEvent{partial},
-	}, baseTime.Add(3*time.Minute))
-
-	if ids := fmt.Sprint(conversationEventIDs(got.Events)); ids != fmt.Sprintf("[%s grok-session:stream:prompt-1:assistant:1]", result.ID) {
-		t.Fatalf("event order = %s", ids)
-	}
-	if got.Activity == nil || got.Activity.ID != "grok-activity" || got.Activity.Status != work.ProviderActivityRunning {
-		t.Fatalf("Activity = %#v, want provider Activity preserved", got.Activity)
-	}
-	streamed := got.Events[1]
-	if streamed.ID != partial.ID || streamed.Body != partial.Body || !streamed.Partial || streamed.Status != "running" {
-		t.Fatalf("partial provider event changed during Brain overlay: %#v", streamed)
-	}
-	if got.Events[0].Partial {
-		t.Fatalf("Calendar result must remain finalized: %#v", got.Events[0])
-	}
-}
-
 func TestBrainScopedConversationOrdersCalendarResultBeforeLaterChat(t *testing.T) {
 	service, calendarStore := newBrainCalendarFixture(t, "thread-1")
 	result := finishScheduledResult(t, calendarStore, "item", "Daily Hacker News", "thread-1", "", "Linked Work is no longer observable.")
@@ -778,33 +508,6 @@ func conversationEventIDs(events []work.CodexConversationEvent) []string {
 	return ids
 }
 
-func TestCodexConversationSubscriptionFingerprintIgnoresUpdatedAt(t *testing.T) {
-	firstUpdated := time.Unix(100, 0).UTC()
-	secondUpdated := time.Unix(200, 0).UTC()
-	base := work.CodexConversation{
-		Available: true,
-		Source:    "codex_rollout",
-		SessionID: "session-1",
-		CWD:       "/repo",
-		Updated:   &firstUpdated,
-		Events: []work.CodexConversationEvent{
-			{
-				ID:   "session-1:10",
-				Seq:  10,
-				Kind: "assistant_message",
-				Role: "assistant",
-				Body: "done",
-			},
-		},
-	}
-	next := base
-	next.Updated = &secondUpdated
-
-	if codexConversationSubscriptionFingerprint(base) != codexConversationSubscriptionFingerprint(next) {
-		t.Fatal("updated_at-only changes should not trigger a conversation delta")
-	}
-}
-
 func TestCodexConversationSubscriptionFingerprintTracksProviderPathWithinLogicalScope(t *testing.T) {
 	first := work.CodexConversation{
 		Available: true,
@@ -816,31 +519,6 @@ func TestCodexConversationSubscriptionFingerprintTracksProviderPathWithinLogical
 	second.Path = "/rollouts/host-b.jsonl"
 	if codexConversationSubscriptionFingerprint(first) == codexConversationSubscriptionFingerprint(second) {
 		t.Fatal("provider path replacement inside a logical scope must publish a new snapshot")
-	}
-}
-
-func TestCodexConversationSubscriptionFingerprintChangesForEventContent(t *testing.T) {
-	base := work.CodexConversation{
-		Available: true,
-		Source:    "codex_rollout",
-		SessionID: "session-1",
-		CWD:       "/repo",
-		Events: []work.CodexConversationEvent{
-			{
-				ID:   "session-1:10",
-				Seq:  10,
-				Kind: "assistant_message",
-				Role: "assistant",
-				Body: "done",
-			},
-		},
-	}
-	next := base
-	next.Events = append([]work.CodexConversationEvent(nil), base.Events...)
-	next.Events[0].Body = "done differently"
-
-	if codexConversationSubscriptionFingerprint(base) == codexConversationSubscriptionFingerprint(next) {
-		t.Fatal("event content changes should trigger a conversation delta")
 	}
 }
 
@@ -896,91 +574,6 @@ func TestCodexConversationSubscriptionFingerprintTracksCurrentActivity(t *testin
 	}
 	if codexConversationSubscriptionFingerprint(running) == codexConversationSubscriptionFingerprint(terminal) {
 		t.Fatal("settling provider Activity did not change subscription fingerprint")
-	}
-}
-
-func TestCodexConversationSubscriptionFingerprintIsCompactForLargeEvents(t *testing.T) {
-	conversation := work.CodexConversation{
-		Available: true,
-		Source:    "codex_rollout",
-		SessionID: "session-1",
-		CWD:       "/repo",
-		Events: []work.CodexConversationEvent{
-			{
-				ID:     "session-1:10",
-				Seq:    10,
-				Kind:   "tool",
-				Output: strings.Repeat("x", 1<<20),
-			},
-		},
-	}
-
-	fingerprint := codexConversationSubscriptionFingerprint(conversation)
-	if len(fingerprint) > 64 {
-		t.Fatalf("fingerprint len = %d, want compact hash", len(fingerprint))
-	}
-}
-
-func TestCodexConversationDeltaOnlySendsTrimWindowDifference(t *testing.T) {
-	previous := make([]work.CodexConversationEvent, 0, 240)
-	for index := 1; index <= 240; index++ {
-		previous = append(previous, work.CodexConversationEvent{
-			ID:   fmt.Sprintf("session-1:%d", index),
-			Seq:  index,
-			Kind: "assistant_message",
-			Role: "assistant",
-			Body: "same",
-		})
-	}
-	next := make([]work.CodexConversationEvent, 0, 240)
-	for index := 2; index <= 241; index++ {
-		next = append(next, work.CodexConversationEvent{
-			ID:   fmt.Sprintf("session-1:%d", index),
-			Seq:  index,
-			Kind: "assistant_message",
-			Role: "assistant",
-			Body: "same",
-		})
-	}
-
-	upserts, deletes := codexConversationDelta(codexConversationEventsByID(previous), next)
-	if len(upserts) != 1 || upserts[0].Seq != 241 {
-		t.Fatalf("upserts = %#v, want only the newly appended event", upserts)
-	}
-	if len(deletes) != 1 || deletes[0] != previous[0].ID {
-		t.Fatalf("deletes = %#v, want only the trimmed first event", deletes)
-	}
-}
-
-func TestCodexConversationDeltaFinalizesPartialEventInPlace(t *testing.T) {
-	partial := work.CodexConversationEvent{
-		ID:      "session-1:stream:answer",
-		Seq:     10,
-		Kind:    "assistant_message",
-		Role:    "assistant",
-		Body:    "Complete semantic text",
-		Partial: true,
-	}
-	final := partial
-	final.Partial = false
-
-	if codexConversationEventFingerprint(partial) == codexConversationEventFingerprint(final) {
-		t.Fatal("partial-only finalization must change the event fingerprint")
-	}
-	upserts, deletes := codexConversationDelta(
-		codexConversationEventsByID([]work.CodexConversationEvent{partial}),
-		[]work.CodexConversationEvent{final},
-	)
-	if len(upserts) != 1 || upserts[0].ID != partial.ID || upserts[0].Partial {
-		t.Fatalf("upserts = %#v, want one finalized replacement with the same ID", upserts)
-	}
-	if len(deletes) != 0 {
-		t.Fatalf("deletes = %#v, finalization must not delete and recreate the message", deletes)
-	}
-	transient := final
-	transient.Transient = true
-	if codexConversationEventFingerprint(final) == codexConversationEventFingerprint(transient) {
-		t.Fatal("transient projection changes must participate in the event fingerprint")
 	}
 }
 

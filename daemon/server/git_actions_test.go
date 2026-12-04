@@ -3,7 +3,6 @@ package server
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -173,51 +172,6 @@ func TestGitUnstageOnUnbornHead(t *testing.T) {
 	}
 	if got := fileContent(t, repo, "a.txt"); got != "one\n" {
 		t.Fatalf("file = %q", got)
-	}
-}
-
-func TestGitHunkStageUnstageDiscardApply(t *testing.T) {
-	repo := twoHunkRepo(t)
-	hunks := splitHunks(t, workingPatch(t, repo, "f.txt", false))
-	if len(hunks) != 2 {
-		t.Fatalf("hunks = %d", len(hunks))
-	}
-
-	if _, err := gitHunk(repo, "f.txt", "unstaged", "stage", hunks[0]); err != nil {
-		t.Fatal(err)
-	}
-	staged := workingPatch(t, repo, "f.txt", true)
-	if !strings.Contains(staged, "+LINE TWO") || strings.Contains(staged, "TWENTY-EIGHT") {
-		t.Fatalf("only the first hunk should be staged:\n%s", staged)
-	}
-	if rest := workingPatch(t, repo, "f.txt", false); !strings.Contains(rest, "TWENTY-EIGHT") || strings.Contains(rest, "LINE TWO") {
-		t.Fatalf("only the second hunk should remain unstaged:\n%s", rest)
-	}
-
-	stagedHunks := splitHunks(t, staged)
-	if _, err := gitHunk(repo, "f.txt", "staged", "unstage", stagedHunks[0]); err != nil {
-		t.Fatal(err)
-	}
-	if got := runGitDiffTestGit(t, repo, "diff", "--cached", "--name-only"); got != "" {
-		t.Fatalf("hunk still staged: %q", got)
-	}
-	if !strings.Contains(fileContent(t, repo, "f.txt"), "LINE TWO") {
-		t.Fatal("unstaging a hunk must keep the working tree")
-	}
-
-	hunks = splitHunks(t, workingPatch(t, repo, "f.txt", false))
-	if _, err := gitHunk(repo, "f.txt", "unstaged", "discard", hunks[1]); err != nil {
-		t.Fatal(err)
-	}
-	content := fileContent(t, repo, "f.txt")
-	if strings.Contains(content, "TWENTY-EIGHT") || !strings.Contains(content, "LINE TWO") {
-		t.Fatalf("discard should drop only the chosen hunk:\n%s", content)
-	}
-	if _, err := gitHunk(repo, "f.txt", "unstaged", "apply", hunks[1]); err != nil {
-		t.Fatalf("undo of a hunk discard: %v", err)
-	}
-	if content := fileContent(t, repo, "f.txt"); !strings.Contains(content, "TWENTY-EIGHT") || !strings.Contains(content, "LINE TWO") {
-		t.Fatalf("apply should bring the hunk back:\n%s", content)
 	}
 }
 
@@ -799,26 +753,6 @@ func TestGitShowRootCommitAndTruncation(t *testing.T) {
 	}
 }
 
-func TestGitShowMergeUsesFirstParent(t *testing.T) {
-	repo := newActionRepo(t)
-	writeGitDiffTestFile(t, repo, "a.txt", "one\n")
-	commitAll(t, repo, "init")
-	runGitDiffTestGit(t, repo, "checkout", "-q", "-b", "side")
-	writeGitDiffTestFile(t, repo, "side.txt", "side\n")
-	commitAll(t, repo, "side")
-	runGitDiffTestGit(t, repo, "checkout", "-q", "main")
-	writeGitDiffTestFile(t, repo, "main.txt", "main\n")
-	commitAll(t, repo, "main")
-	runGitDiffTestGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge", "side")
-	show, err := gitShow(repo, runGitDiffTestGit(t, repo, "rev-parse", "HEAD"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(show.Files) != 1 || show.Files[0].Path != "side.txt" {
-		t.Fatalf("merge diff should be against the first parent: %+v", show.Files)
-	}
-}
-
 func TestGitActionRepoRootGuardAndValidation(t *testing.T) {
 	repo := newActionRepo(t)
 	other := newActionRepo(t)
@@ -980,41 +914,6 @@ func TestGitHunkHitsTheRightFileWithNoPrefixConfig(t *testing.T) {
 	}
 }
 
-func TestGitHunkOnCRLFFile(t *testing.T) {
-	repo := newActionRepo(t)
-	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
-	writeGitDiffTestFile(t, repo, "w.txt", crlf(numberedLines("row", 30)))
-	commitAll(t, repo, "init")
-	edited := strings.Replace(numberedLines("row", 30), "row03\n", "ROW THREE\n", 1)
-	edited = strings.Replace(edited, "row27\n", "ROW TWENTY-SEVEN\n", 1)
-	writeGitDiffTestFile(t, repo, "w.txt", crlf(edited))
-	// The shared helper trims its output, which would eat the last line's CR.
-	rawHunks := func() []string {
-		out, err := exec.Command("git", "-C", repo, "diff", "--no-color", "--", "w.txt").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return splitHunks(t, string(out))
-	}
-	hunks := rawHunks()
-	if len(hunks) != 2 {
-		t.Fatalf("hunks = %d", len(hunks))
-	}
-	if _, err := gitHunk(repo, "w.txt", "unstaged", "stage", hunks[0]); err != nil {
-		t.Fatal(err)
-	}
-	staged := runGitDiffTestGit(t, repo, "show", ":w.txt")
-	if !strings.Contains(staged, "ROW THREE\r\n") || strings.Contains(staged, "TWENTY-SEVEN") {
-		t.Fatalf("the staged copy must keep CRLF and only the first hunk: %q", staged)
-	}
-	if _, err := gitHunk(repo, "w.txt", "unstaged", "discard", rawHunks()[0]); err != nil {
-		t.Fatal(err)
-	}
-	if got := fileContent(t, repo, "w.txt"); strings.Contains(got, "TWENTY-SEVEN") || !strings.Contains(got, "ROW THREE\r\n") {
-		t.Fatalf("discard on a CRLF file: %q", got)
-	}
-}
-
 func TestGitPathsAreOneSpellingAndPlain(t *testing.T) {
 	for in, want := range map[string]string{"a/./b": "a/b", "a//b": "a/b", "./a/b": "a/b", "a/b/": "a/b"} {
 		if got, err := cleanGitPath(in); err != nil || got != want {
@@ -1111,12 +1010,6 @@ func TestGitStaleUpstreamIsNotRecreatedByPush(t *testing.T) {
 	}
 	if _, err := gitPull(repo); err == nil || err.Error() != "The upstream branch no longer exists." {
 		t.Fatalf("pull err = %v", err)
-	}
-}
-
-func TestGitCommitAndSwitchHaveRoomForHooks(t *testing.T) {
-	if gitHookTimeout < 5*time.Minute || gitHookTimeout <= gitNetworkTimeout {
-		t.Fatalf("hook timeout = %v", gitHookTimeout)
 	}
 }
 

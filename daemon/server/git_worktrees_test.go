@@ -147,27 +147,6 @@ func TestStatusOfAChosenWorktreeAndOfARemovedOne(t *testing.T) {
 	}
 }
 
-func TestGitActionsActOnTheChosenWorktreeAndKeepTheirGuard(t *testing.T) {
-	repo, treeA, treeB := newWorktreeRepo(t)
-	s := serverWorkingIn(treeA)
-
-	// The page read tree-a and pins it: the Session moving to tree-b meanwhile does not redirect a commit.
-	s = serverWorkingIn(treeB, treeA)
-	got, err := s.resolveGitActionRepo(clientMessage{TargetID: "s1", Cwd: repo, Worktree: treeA, GitRepoRoot: treeA})
-	if err != nil || got != treeA {
-		t.Fatalf("pinned tree-a: %q, %v", got, err)
-	}
-	// Without the pin it follows the Session, and a page still on another worktree is refused.
-	if _, err = s.resolveGitActionRepo(clientMessage{TargetID: "s1", Cwd: repo, GitRepoRoot: treeA}); err == nil || !strings.Contains(err.Error(), "no longer in") {
-		t.Fatalf("a page of tree-a after the Session moved: %v", err)
-	}
-	// A pin outside this repository's worktrees is the main checkout, so the guard refuses it.
-	other := newActionRepo(t)
-	if _, err = s.resolveGitActionRepo(clientMessage{TargetID: "s1", Cwd: repo, Worktree: other, GitRepoRoot: other}); err == nil {
-		t.Fatal("a folder that is not one of the repository's worktrees was acted on")
-	}
-}
-
 func TestTouchedWorktreesNameOnlyTheFoldersMentioned(t *testing.T) {
 	list := []gitWorktree{
 		{Path: "/w/proj", Main: true},

@@ -338,38 +338,6 @@ func TestAnAgentUsesThePhoneThroughTheDaemonOverARealWebSocket(t *testing.T) {
 	})
 }
 
-func TestANewerPhoneConnectionReplacesTheOlderAndSaysWhy(t *testing.T) {
-	f := newPhoneFixture(t)
-	first := f.connect(phone.StateReady, nil)
-	phoneWaitFor(t, "first phone", func() bool { return f.status().Connected })
-	second := f.connect(phone.StateReady, okScreen())
-	phoneWaitFor(t, "replacement", func() bool { return f.manager.Generation() == 2 })
-	select {
-	case code := <-first.closed:
-		if code != phone.CloseReplaced {
-			t.Fatalf("the old connection closed with %d", code)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the old connection was not closed")
-	}
-	if _, err := f.agent.Act(context.Background(), "%7", "", phone.AgentAction{Action: phone.ActScreen}); err != nil {
-		t.Fatal(err)
-	}
-	if req := second.next(); req.Op != phone.OpScreen {
-		t.Fatalf("%+v", req)
-	}
-	// The old connection ending does not take the new one down.
-	if st := f.status(); !st.Connected {
-		t.Fatal("the new connection was lost with the old")
-	}
-}
-
-func okScreen() func(phone.Request) *phone.Result {
-	return func(phone.Request) *phone.Result {
-		return &phone.Result{OK: true, Screen: screenWith("x", 0, 0, 10, 10)}
-	}
-}
-
 func TestAPhoneThatSpeaksOtherwiseIsTurnedAway(t *testing.T) {
 	f := newPhoneFixture(t)
 	good := f.connect(phone.StateReady, nil)

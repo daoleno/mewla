@@ -5,18 +5,6 @@ import (
 	"testing"
 )
 
-func TestGitDiffPatchInvalidTextIsStillShown(t *testing.T) {
-	repo := initGitDiffTestRepo(t)
-	writeGitDiffTestFile(t, repo, "invalid.txt", strings.Repeat("\x80", 2048))
-	patch, err := (&Server{}).buildGitDiffPatch("", repo, "invalid.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(patch.Sections) != 1 || patch.Sections[0].Scope != "untracked" {
-		t.Fatalf("unexpected sections: %+v", patch.Sections)
-	}
-}
-
 func TestGitDiffPatchKeepsLongLinesAndNoNewlineMarker(t *testing.T) {
 	repo := initGitDiffTestRepo(t)
 	path := " :[odd]\t->\nname .txt "

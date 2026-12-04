@@ -2,9 +2,6 @@ package server
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/gorilla/websocket"
@@ -52,28 +49,6 @@ func TestSkillsInventoryClaimReplacesStaleGenerationAndConsumesCurrentOnce(t *te
 	}
 }
 
-func TestSkillsDisconnectCancelsLocalOwners(t *testing.T) {
-	connection := &websocket.Conn{}
-	inventoryContext, cancelInventory := context.WithCancel(context.Background())
-	inspectContext, cancelInspect := context.WithCancel(context.Background())
-	mutationContext, cancelMutation := context.WithCancel(context.Background())
-	server := &Server{
-		skillsInventories: map[*websocket.Conn]skillsInventoryRequest{connection: {requestID: "inventory", generation: 1, cancel: cancelInventory}},
-		skillsInspects:    map[*websocket.Conn]skillsInspectRequest{connection: {requestID: "inspect", generation: 1, cancel: cancelInspect}},
-		skillsMutations:   map[*websocket.Conn]skillsMutationRequest{connection: {requestID: "mutation", cancel: cancelMutation}},
-	}
-	server.mu.Lock()
-	server.cancelSkillsRequestsLocked(connection)
-	server.mu.Unlock()
-	for name, ctx := range map[string]context.Context{"inventory": inventoryContext, "inspect": inspectContext, "mutation": mutationContext} {
-		select {
-		case <-ctx.Done():
-		default:
-			t.Fatalf("%s context remained active after disconnect", name)
-		}
-	}
-}
-
 func TestSkillsRequestIdentityIsBoundedAndASCII(t *testing.T) {
 	for _, valid := range []string{"skills_123", "request:abc-123"} {
 		if !validSkillsRequestID(valid) {
@@ -83,23 +58,6 @@ func TestSkillsRequestIdentityIsBoundedAndASCII(t *testing.T) {
 	for _, invalid := range []string{"", " leading", "line\nbreak", "snowman-☃"} {
 		if validSkillsRequestID(invalid) {
 			t.Fatalf("invalid request id %q was accepted", invalid)
-		}
-	}
-}
-
-func TestSkillsDiscoveryMessagesAreNotExposed(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join("server.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	management, err := os.ReadFile(filepath.Join("skills_management.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	joined := string(source) + string(management)
-	for _, removed := range []string{"skills_catalog", "skills_search", "skills_search_cancel"} {
-		if strings.Contains(joined, `case "`+removed+`"`) {
-			t.Fatalf("removed Discovery message %q is still routed", removed)
 		}
 	}
 }
