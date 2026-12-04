@@ -95,6 +95,12 @@ export function markWorkHeaders<T extends MarkDocument>(document: T, source?: st
     // A heading is a header only when the link is all of it.
     if (!link || (block.type === "heading" && link.rest.length)) return [block];
     if (source !== undefined && !source.includes(`${link.url})`) && !source.includes(`${link.url}>`) && !source.includes(`${link.url} `)) return [block];
+    // The newest line, the link alone so far: a header once its line ends, so words that carry on its sentence
+    // ("… is waiting") never take a header back.
+    if (source !== undefined && !link.rest.length && block === document.blocks[document.blocks.length - 1]) {
+      const end = source.lastIndexOf(link.url);
+      if (end < 0 || !source.slice(end + link.url.length).includes("\n")) return [block];
+    }
     changed = true;
     const node: WorkHeaderNode = { type: "custom", name: WORK_HEADER, attributes: { id: workLinkId(link.url)!, label: plain(link.content).trim() } };
     return link.rest.length ? [node as unknown as MarkBlock, { type: "paragraph", content: link.rest }] : [node as unknown as MarkBlock];

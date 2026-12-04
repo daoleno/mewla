@@ -3,10 +3,21 @@
     {
       "version": "0.4.51",
       "date": "2026-12-04",
-      "highlights": [],
-      "fixes": [
-        "Ask Brain about several Works and each answer opens with its Work; tap it to open that Work."
-      ]
+      "highlights": [
+        {
+          "id": "0.4.51-work-parts",
+          "title": "One answer per Work",
+          "line": "Ask Brain about several Works: each answer opens with its Work, a tap away.",
+          "media": {
+            "scene": "work-parts"
+          },
+          "try": {
+            "kind": "prompt",
+            "target": "What's next for each of my Works?"
+          }
+        }
+      ],
+      "fixes": []
     },
     {
       "version": "0.4.50",

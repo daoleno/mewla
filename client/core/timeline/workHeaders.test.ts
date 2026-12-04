@@ -81,6 +81,13 @@ describe("while the reply streams", () => {
     expect(markWorkHeaders(whole, `[MPF recon](${url(A)})\n`).blocks).toEqual([header(A, "MPF recon")]);
   });
 
+  test("a link that is the newest words so far waits for its line to end: what follows may carry its sentence on", () => {
+    const tail = doc(para(text("Two Works.")), para(link(A, "Deposit refund")));
+    expect(markWorkHeaders(tail, `Two Works.\n\n[Deposit refund](${url(A)})`)).toBe(tail);
+    expect(markWorkHeaders(tail, `Two Works.\n\n[Deposit refund](${url(A)})\n`).blocks).toEqual([para(text("Two Works.")), header(A, "Deposit refund")]);
+    expect(markWorkHeaders(tail).blocks).toEqual([para(text("Two Works.")), header(A, "Deposit refund")]);
+  });
+
   test("the header comes once its line closed, and the next part streams under it", () => {
     const source = `[MPF recon](${url(A)})\n\nEmail the ba`;
     const got = markWorkHeaders(doc(para(link(A, "MPF recon")), para(text("Email the ba"))), source);

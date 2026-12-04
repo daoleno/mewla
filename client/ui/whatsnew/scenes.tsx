@@ -152,6 +152,35 @@ function ChatCard() {
   );
 }
 
+/** A reply about two Works: each part opens with its Work's card (its state), and a press on one opens it. */
+function WorkParts() {
+  const first = loop(appear(0.08, 8));
+  const firstText = loop(appear(0.16, 0));
+  const second = loop(appear(0.3, 8));
+  const secondText = loop(appear(0.38, 0));
+  return (
+    <View class="w-[250px] gap-1.5">
+      <View class="self-end rounded-[14px] bg-accent px-3 py-1.5"><Text class="text-[12px] text-foreground">What's next for these two?</Text></View>
+      <View class="flex-row items-center gap-2 rounded-[12px] bg-background px-3 py-2" style={first}>
+        <Icon name="brain" size={14} tone="soft" />
+        <Text class="flex-1 text-[12px] font-semibold text-foreground">Sign-up check</Text>
+        <Dot tone="seal" />
+        <Text class="text-[11px] text-muted-foreground">Needs you</Text>
+      </View>
+      <View class="gap-1.5 px-1 py-1" style={firstText}><Line width={200} /><Line width={150} /></View>
+      <View class="relative">
+        <View class="flex-row items-center gap-2 rounded-[12px] bg-background px-3 py-2" style={second}>
+          <Icon name="brain" size={14} tone="soft" />
+          <Text class="flex-1 text-[12px] font-semibold text-foreground">Deposit refund</Text>
+          <Text class="text-[11px] text-muted-foreground">Waiting</Text>
+        </View>
+        <Press at={0.62} style={{ left: 90, top: 4 }} />
+      </View>
+      <View class="gap-1.5 px-1 py-1" style={secondText}><Line width={180} /><Line width={120} /></View>
+    </View>
+  );
+}
+
 /** Mewla restarts onto the new version; the Sessions never stop. */
 function UpdateRestart(props: { version: string }) {
   const spin = loop([{ offset: 0, rotate: 0 }, { offset: 0.5, rotate: 360 }, { offset: 1, rotate: 360 }]);
@@ -1498,6 +1527,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "live-widget": LiveWidget,
   "friends-auto": FriendsAuto,
   "live-reply": LiveReply,
+  "work-parts": WorkParts,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */
