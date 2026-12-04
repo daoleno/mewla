@@ -1524,6 +1524,54 @@ func TestServiceSnapshotReusesGrokHostEvenWhenClassifiedBlocked(t *testing.T) {
 	}
 }
 
+// Host replacement on re-entry is driven by a missing Session, not by status.
+func TestServiceSnapshotReplacesHostWhenSessionMissing(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldID := "mewla-worker-brain-missing:@1"
+	if err := store.SetHostSession(oldID, "grok"); err != nil {
+		t.Fatal(err)
+	}
+	// HasSession false: no sessions map entry and no worker list entry.
+	fw := &fakeWatcher{}
+	service := newTestService(t, store, fw, &work.ExecutorConfig{
+		ByName: map[string]work.Executor{
+			"grok": {Name: "grok", Command: "grok", Kind: "grok"},
+		},
+	})
+	t.Setenv("MEWLA_BRAIN_HOST_EXECUTOR", "grok")
+
+	snapshot, err := service.EnsureHostSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fw.created) != 1 {
+		t.Fatalf("expected replacement host when Session missing, got %#v", fw.created)
+	}
+	if snapshot.HostWorker == nil || snapshot.HostWorker.ID == oldID {
+		t.Fatalf("host agent = %#v", snapshot.HostWorker)
+	}
+	hostSession, err := store.HostSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hostSession.ID == oldID {
+		t.Fatalf("host session id should be replaced, still %q", hostSession.ID)
+	}
+	audit, err := os.ReadFile(store.HostReplacementsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(audit), hostReplaceReasonSessionMissing) {
+		t.Fatalf("expected session_missing audit, got %s", audit)
+	}
+	if !strings.Contains(string(audit), oldID) {
+		t.Fatalf("audit should name previous host, got %s", audit)
+	}
+}
+
 func TestServiceSnapshotResumesCodexFromTranscriptPathOnly(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {
@@ -2457,6 +2505,39 @@ func TestServiceBootstrapPromptReferencesPrivateWorkspaceWithoutEmbeddingIt(t *t
 		if strings.Contains(prompt, unexpected) {
 			t.Fatalf("bootstrap prompt should not include %q:\n%s", unexpected, prompt)
 		}
+	}
+}
+
+func TestServiceSetHostExecutorPersistsAndStartsSelectedHost(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw := &fakeWatcher{}
+	service := newTestService(t, store, fw, work.NewExecutorConfig(map[string]work.Executor{
+		"codex":  {Name: "codex", Command: "codex"},
+		"claude": {Name: "claude", Command: "claude"},
+	}))
+
+	snapshot, err := service.SetHostExecutor("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.HostExecutor == nil || snapshot.HostExecutor.ID != "claude" {
+		t.Fatalf("host executor = %#v", snapshot.HostExecutor)
+	}
+	if snapshot.HostWorker == nil || snapshot.HostWorker.ID == "" {
+		t.Fatalf("host agent = %#v", snapshot.HostWorker)
+	}
+	if len(fw.created) != 1 || !strings.HasPrefix(fw.created[0].opts.Command, "claude") {
+		t.Fatalf("created = %#v", fw.created)
+	}
+	hostSession, err := store.HostSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hostSession.ExecutorID != "claude" || hostSession.ID != fw.created[0].id {
+		t.Fatalf("host session = %+v", hostSession)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
+	"github.com/daoleno/mewla/daemon/work"
 	"github.com/gorilla/websocket"
 )
 
@@ -38,6 +39,92 @@ func definitelyNotSubmittedTestError(receipt string) error {
 	return &watcher.InputSubmissionError{
 		Result: watcher.InputResult{Outcome: watcher.InputNotSubmitted, Receipt: receipt},
 		Cause:  errors.New("target pane generation could not be proven"),
+	}
+}
+
+func TestInboundSendInputCallsProviderOnceAndAcknowledges(t *testing.T) {
+	calls := make(chan thinProxyInputCall, 3)
+	srv := &Server{
+		sendInputOverride: func(workerID, text string) error {
+			calls <- thinProxyInputCall{workerID: workerID, text: text}
+			return nil
+		},
+	}
+	conn := openThinProxyTestSocket(t, srv)
+	request := clientMessage{
+		Type:      "send_input",
+		RequestID: "request-1",
+		WorkerID:  "agent-1",
+		Text:      "hello",
+	}
+
+	first := sendThinProxyRequest(t, conn, request)
+	if first.Type != "input_sent" || first.RequestID != request.RequestID ||
+		first.FieldCount != 2 {
+		t.Fatalf("first response = %#v", first)
+	}
+	if call := <-calls; call != (thinProxyInputCall{workerID: "agent-1", text: "hello\n"}) {
+		t.Fatalf("first provider call = %#v", call)
+	}
+	select {
+	case extra := <-calls:
+		t.Fatalf("one inbound request caused an extra provider call: %#v", extra)
+	default:
+	}
+
+	// request_id correlates only this response; it is not a dedupe key.
+	second := sendThinProxyRequest(t, conn, request)
+	if second.Type != "input_sent" || second.RequestID != request.RequestID {
+		t.Fatalf("repeated response = %#v", second)
+	}
+	if call := <-calls; call != (thinProxyInputCall{workerID: "agent-1", text: "hello\n"}) {
+		t.Fatalf("repeated provider call = %#v", call)
+	}
+	select {
+	case extra := <-calls:
+		t.Fatalf("two inbound requests caused an extra provider call: %#v", extra)
+	default:
+	}
+}
+
+func TestInboundSendInputDoesNotReadOrGateOnBusyTranscript(t *testing.T) {
+	var transcriptReads atomic.Int32
+	var providerCalls atomic.Int32
+	srv := &Server{
+		providerConversationLoader: func(*work.ProviderConversationReader, string) (work.CodexConversation, error) {
+			transcriptReads.Add(1)
+			return work.CodexConversation{
+				Available: true,
+				Activity: &work.ProviderActivity{
+					ID:        "provider-active",
+					Status:    work.ProviderActivityRunning,
+					StartedAt: "2026-07-16T06:00:00Z",
+				},
+			}, nil
+		},
+		sendInputOverride: func(string, string) error {
+			providerCalls.Add(1)
+			return nil
+		},
+	}
+	conn := openThinProxyTestSocket(t, srv)
+
+	for _, requestID := range []string{"busy-request-1", "busy-request-2"} {
+		response := sendThinProxyRequest(t, conn, clientMessage{
+			Type:      "send_input",
+			RequestID: requestID,
+			WorkerID:  "busy-agent",
+			Text:      "provider owns native queuing",
+		})
+		if response.Type != "input_sent" || response.RequestID != requestID {
+			t.Fatalf("busy response = %#v", response)
+		}
+	}
+	if got := providerCalls.Load(); got != 2 {
+		t.Fatalf("provider calls = %d, want 2", got)
+	}
+	if got := transcriptReads.Load(); got != 0 {
+		t.Fatalf("send_input read provider transcript %d times, want 0", got)
 	}
 }
 
@@ -152,6 +239,47 @@ func TestBrainAdmissionIntentFailurePreventsProviderMutation(t *testing.T) {
 	}
 	if len(items) != 0 {
 		t.Fatalf("failed admission must not invent durable rows: %#v", items)
+	}
+}
+
+func TestBrainAdmissionProvedNonSubmissionAbortsIntent(t *testing.T) {
+	store, err := brain.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostID := "brain-host:@not-submitted"
+	threadID := "thread-not-submitted"
+	requestID := "request-not-submitted"
+	if err := store.SetChatState(brain.ChatState{ThreadID: threadID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHostSession(hostID, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	var providerCalls atomic.Int32
+	srv := &Server{
+		brain: brain.NewService(store, nil, nil),
+		sendInputWithReceiptOverride: func(_, _, receipt string) error {
+			providerCalls.Add(1)
+			return &watcher.InputSubmissionError{
+				Result: watcher.InputResult{Outcome: watcher.InputNotSubmitted, Receipt: receipt},
+				Cause:  errors.New("provider rejected before mutation"),
+			}
+		},
+	}
+	response := sendThinProxyRequest(t, openThinProxyTestSocket(t, srv), clientMessage{
+		Type: "send_input", RequestID: requestID, WorkerID: hostID, Text: "do not submit",
+		ConversationScopeKey: "brain-thread:" + threadID,
+	})
+	if response.Type != "input_failed" || response.Code != "input_not_submitted" {
+		t.Fatalf("not-submitted response=%#v", response)
+	}
+	if providerCalls.Load() != 1 {
+		t.Fatalf("provider calls=%d want 1", providerCalls.Load())
+	}
+	if admission, found, err := store.BrainInputAdmission(requestID, threadID); err != nil || !found ||
+		admission.State != brain.BrainInputAdmissionNotSubmitted || admission.SettledAt == nil {
+		t.Fatalf("proved not-submitted terminal identity found=%v admission=%+v err=%v", found, admission, err)
 	}
 }
 
@@ -742,6 +870,60 @@ func TestSendInputStaleReceiptMismatchReturnsTypedCodeAndFreesTheAdmission(t *te
 	}
 }
 
+func TestSendInputLaneErrorNeverBlocksForegroundSend(t *testing.T) {
+	store, err := brain.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostID := "brain-host:@lane-error"
+	threadID := "thread-lane-error"
+	requestID := "request-lane-error"
+	if err := store.SetChatState(brain.ChatState{ThreadID: threadID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHostSession(hostID, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	// The lane reducer fails hard (host liveness probe error) before the
+	// foreground send. Background reconciliation errors must never block an
+	// unrelated foreground user message.
+	watcherFixture := &failingLaneWatcher{
+		brainServiceTestWatcher: &brainServiceTestWatcher{
+			sessions: map[string]*classifier.Worker{
+				hostID: {ID: hostID, Hidden: true, State: classifier.StateRunning, PaneAlive: true},
+			},
+			turnStore: store,
+		},
+	}
+	service := brain.NewService(store, watcherFixture, nil)
+	var providerCalls atomic.Int32
+	srv := &Server{
+		brain: service,
+		sendInputWithReceiptOverride: func(workerID, text, receipt string) error {
+			providerCalls.Add(1)
+			if workerID != hostID || text != "user message\n" || receipt != requestID {
+				t.Fatalf("provider call=%q %q %q", workerID, text, receipt)
+			}
+			return nil
+		},
+	}
+	conn := openThinProxyTestSocket(t, srv)
+	response := sendThinProxyRequest(t, conn, clientMessage{
+		Type: "send_input", RequestID: requestID, WorkerID: hostID, Text: "user message",
+		ConversationScopeKey: "brain-thread:" + threadID,
+	})
+	if response.Type != "input_sent" || response.RequestID != requestID {
+		t.Fatalf("foreground send behind lane error response=%#v", response)
+	}
+	if providerCalls.Load() != 1 {
+		t.Fatalf("provider calls=%d want 1", providerCalls.Load())
+	}
+	admission, found, err := store.BrainInputAdmission(requestID, threadID)
+	if err != nil || !found || admission.State != brain.BrainInputAdmissionAccepted {
+		t.Fatalf("admission found=%v row=%+v err=%v", found, admission, err)
+	}
+}
+
 func TestSendInputSameIdentityRetryAfterNotSubmittedRearmsAndSubmits(t *testing.T) {
 	store, err := brain.NewStore(t.TempDir())
 	if err != nil {
@@ -805,6 +987,10 @@ func TestSendInputSameIdentityRetryAfterNotSubmittedRearmsAndSubmits(t *testing.
 	if err != nil || !found || admission.State != brain.BrainInputAdmissionAccepted {
 		t.Fatalf("retry admission found=%v row=%+v err=%v", found, admission, err)
 	}
+}
+
+type failingLaneWatcher struct {
+	*brainServiceTestWatcher
 }
 
 // A phone names attachments by path. A path outside the upload store never

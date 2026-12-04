@@ -60,6 +60,50 @@ func TestInitialBrainHostPrepareCommitUsesExecutorDefault(t *testing.T) {
 	}
 }
 
+func TestNewChatPrepareCommitFreshHost(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldID := "mewla-worker-brain-old:@1"
+	if err := store.SetHostSession(oldID, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	fw := &fakeWatcher{
+		sessions: map[string]*classifier.Worker{
+			oldID: {ID: oldID, Name: "Brain", Command: "codex", State: classifier.StateRunning, Hidden: true},
+		},
+	}
+	routes := &fakeRouteLifecycle{
+		preparePlan: &modelprofiles.SessionLaunchPlan{
+			Applied:       true,
+			Command:       "codex --newchat",
+			ProvisionalID: "pending:newchat",
+			Persist:       modelprofiles.PersistResult{Applied: true, Durable: true},
+		},
+	}
+	service := newTestService(t, store, fw, &work.ExecutorConfig{
+		ByName: map[string]work.Executor{"codex": {Name: "codex", Command: "codex", Kind: "codex"}},
+	})
+	service.SetSessionRouteLifecycle(routes)
+
+	if _, err := service.NewChat(); err != nil {
+		t.Fatal(err)
+	}
+	if len(routes.releases) != 1 || routes.releases[0] != oldID {
+		t.Fatalf("releases=%#v", routes.releases)
+	}
+	if len(routes.prepareCalls) != 1 || len(routes.commitCalls) != 1 {
+		t.Fatalf("prepare=%#v commit=%#v", routes.prepareCalls, routes.commitCalls)
+	}
+	if len(routes.resumeCalls) != 0 {
+		t.Fatalf("resumeCalls=%#v", routes.resumeCalls)
+	}
+	if len(fw.created) != 1 || fw.created[0].opts.Command != "codex --newchat" {
+		t.Fatalf("created=%#v", fw.created)
+	}
+}
+
 func TestExecutorMismatchReplacementPrepareCommit(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {

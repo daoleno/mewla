@@ -99,6 +99,25 @@ func TestWorkspaceTreeDoesNotRecursivelyLoadLargeFolders(t *testing.T) {
 	}
 }
 
+func TestNewStoreCreatesMinimalUserOwnedProfile(t *testing.T) {
+	root := t.TempDir()
+	store, err := NewStore(root)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	raw, err := os.ReadFile(store.profileNotesPath())
+	if err != nil {
+		t.Fatalf("read profile.md: %v", err)
+	}
+	if string(raw) != defaultProfileNotes {
+		t.Fatalf("profile.md = %q, want minimal profile %q", raw, defaultProfileNotes)
+	}
+	if strings.Contains(string(raw), "## Voice") || strings.Contains(string(raw), "## Response Shape") {
+		t.Fatalf("profile.md contains product communication policy:\n%s", raw)
+	}
+}
+
 func TestWorkspaceCommunicationGuidanceLivesInAgents(t *testing.T) {
 	for _, marker := range []string{"## Communication", "user's language", "Lead with the answer", "Mark what is inferred rather than observed"} {
 		if !strings.Contains(productWorkspaceInstructions, marker) {
