@@ -18,7 +18,9 @@
         }
       ],
       "fixes": [
-        "On big and ultrawide screens Mewla looks as it does on a laptop, only larger."
+        "On big and ultrawide screens Mewla looks as it does on a laptop, only larger.",
+        "A compacted conversation shows one line, not the whole summary.",
+        "If macOS refuses to start Mewla on a Mac's first run, Mewla tries again and says why."
       ]
     },
     {

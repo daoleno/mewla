@@ -6,9 +6,18 @@
       "id": "0.4.51-work-parts",
       "title": "One answer per Work",
       "line": "Ask Brain about several Works: each answer opens with its Work, a tap away.",
-      "media": {"scene": "work-parts"},
-      "try": {"kind": "prompt", "target": "What's next for each of my Works?"}
+      "media": {
+        "scene": "work-parts"
+      },
+      "try": {
+        "kind": "prompt",
+        "target": "What's next for each of my Works?"
+      }
     }
   ],
-  "fixes": ["On big and ultrawide screens Mewla looks as it does on a laptop, only larger."]
+  "fixes": [
+    "On big and ultrawide screens Mewla looks as it does on a laptop, only larger.",
+    "A compacted conversation shows one line, not the whole summary.",
+    "If macOS refuses to start Mewla on a Mac's first run, Mewla tries again and says why."
+  ]
 }
