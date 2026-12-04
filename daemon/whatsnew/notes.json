@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.50",
+      "date": "2026-12-04",
+      "highlights": [],
+      "fixes": [
+        "A table in Brain's reply no longer flashes its header as plain text while the reply is written."
+      ]
+    },
+    {
       "version": "0.4.49",
       "date": "2026-12-04",
       "highlights": [],
