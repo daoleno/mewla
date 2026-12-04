@@ -230,6 +230,14 @@ describe("Mewla for Mac", () => {
     await app.waitFor("id:mac-settings >> id:friends-auto-post", { timeout: 8_000 });
     expect(app.shows("id:mac-settings >> id:friends-delete")).toBe(true);
     expect(ops).toContain("enable");
+
+    // The phone reads the same computer: its Settings says On.
+    const phone = await open("../more/testing/Harness.tsx", {
+      host: { params: { page: { name: "settings" } }, handlers: { "secure.get": () => null, "secure.set": () => {}, "secure.remove": () => {}, "app.daemon": () => ({ error: "not used" }) } },
+      network: { "GET http://desk.test:9877/friends": () => json(status()), "GET http://desk.test:9877/auth-check": { status: 503 } },
+    });
+    await phone.waitFor("id:settings-friends");
+    await phone.waitFor("id:settings-friends >> text:On", { timeout: 8_000 });
   }, 30_000);
 
   // The owner's 12-02 perch: the window 1280 wide behind other apps, a Session waiting on him ("1 needs you").
