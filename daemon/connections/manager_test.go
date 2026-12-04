@@ -466,3 +466,44 @@ func TestBatchPolicyAppliesEveryListedToolOrNone(t *testing.T) {
 		}
 	}
 }
+
+// Saving a catalog that did not change must not rewrite it: the file is about
+// a megabyte, and a status check that found nothing new used to rewrite it
+// every few seconds (about 30 GB a day of disk writes).
+func TestSaveLeavesAnUnchangedCatalogAlone(t *testing.T) {
+	m := testManager(t, func(*http.Request) (*http.Response, error) { return reply(200, `{}`), nil })
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.records["a"] = &record{Account: Account{ID: "a", Integration: "mcp", Name: "A", Enabled: true}}
+	if err := m.save(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(m.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if err := m.save(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := os.Stat(m.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ModTime, not the inode: the file system reuses inode numbers.
+	if !before.ModTime().Equal(after.ModTime()) {
+		t.Fatal("an unchanged catalog was written again")
+	}
+	m.records["a"].Account.Name = "B"
+	if err := m.save(); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := os.Stat(m.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.ModTime().Equal(changed.ModTime()) {
+		t.Fatal("a changed catalog was not written")
+	}
+}

@@ -1,6 +1,7 @@
 package watcher
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,60 @@ import (
 )
 
 const subAgentGatePane = "Claude Code\n● Agent(recon)\n────────────\n Bash command · from the general-purpose agent\n │ cd /x && sed -i s/a/b/ y\n │ Compound command contains cd with write operation - manual approval required\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents\n"
+
+// A delegated Worker blocked on a prompt nobody sits at must tell Brain: the
+// prompt is filed to its turn once, with its options, and filed again as
+// running when it goes away. The sub-agent compound-cd permission prompt of
+// 2026-10-29 sat unseen for 30 minutes because the pane gate was only a colour.
+func TestPromptGateFilesBlockedWithOptionsAndClears(t *testing.T) {
+	w := New(0)
+	sessionID := "mewla-worker-gate:@1"
+	worker := classifier.Worker{ID: sessionID, Delegated: true, State: classifier.StateRunning, Command: "claude"}
+	w.workers[sessionID] = &worker
+	w.workerOrder = append(w.workerOrder, sessionID)
+	ledger := newFakeTurnLedger()
+	turn := TurnSnapshot{SessionID: sessionID, TurnID: "turn:gate", Status: TurnRunning, SignalProtocol: true}
+	ledger.seed(sessionID, turn)
+	w.SetTurnLedger(ledger)
+
+	adapter := classifier.NewClaudeActivityAdapter()
+	open := adapter.Infer(classifier.ActivityInput{Worker: worker, Capture: &classifier.CaptureInfo{Exact: true, Origin: "mewla-origin 00112233445566778899aabb"}, PaneContent: subAgentGatePane})
+	if open.Prompt == nil {
+		t.Fatalf("fixture has no structured prompt: %+v", open)
+	}
+
+	turn, _ = w.syncPromptGate(sessionID, worker, true, open, turn, true, nil)
+	if turn.Status != TurnBlocked || turn.Attention != "user_input" {
+		t.Fatalf("turn not blocked: %+v", turn)
+	}
+	if len(ledger.applied) != 1 || ledger.applied[0].Kind != "attention" || ledger.applied[0].Class != EvidenceControl {
+		t.Fatalf("applied: %+v", ledger.applied)
+	}
+	var details struct {
+		Event      string            `json:"event"`
+		Prompt     classifier.Prompt `json:"prompt"`
+		AnswerWith string            `json:"answer_with"`
+	}
+	if err := json.Unmarshal([]byte(ledger.applied[0].DetailsJSON), &details); err != nil {
+		t.Fatal(err)
+	}
+	if details.Event != "prompt_blocked" || details.Prompt.ID != open.Prompt.ID || len(details.Prompt.Options) != 2 ||
+		!strings.Contains(details.AnswerWith, "worker answer -id "+sessionID+" -prompt "+open.Prompt.ID) {
+		t.Fatalf("Brain would not learn the question and options: %+v", details)
+	}
+
+	// The same prompt on the next poll is not filed again.
+	w.syncPromptGate(sessionID, worker, true, open, turn, true, nil)
+	if len(ledger.applied) != 1 {
+		t.Fatalf("the same prompt was filed twice: %+v", ledger.applied)
+	}
+
+	// Answered: the pane no longer shows it.
+	syncAnswered(w, sessionID, worker, turn)
+	if len(ledger.applied) != 2 || ledger.applied[1].Kind != "running" || ledger.applied[1].Attention != "none" {
+		t.Fatalf("the answered prompt was not cleared: %+v", ledger.applied)
+	}
+}
 
 // A Worker can reach a prompt before its first progress report admitted its
 // turn (the ledger holds only the prepared prompt). The prompt must still reach

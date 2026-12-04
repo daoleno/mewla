@@ -245,6 +245,21 @@ func TestDriveClaudeChoice_TwoQuestionsWithMultiSelectAndOther(t *testing.T) {
 	}
 }
 
+// The owner's 11-24 report: two questions, each answered with typed CJK text
+// through Other, on a Claude whose review step has no "Ready to submit" line.
+func TestDriveClaudeChoice_TwoQuestionsBothOtherCJK(t *testing.T) {
+	gold := ClaudeChoiceQuestion{Question: "黄金策略接下来往哪个方向改进？", Options: []string{"换信号源（推荐）", "做稳健性检验", "先停在这里"}, AllowsOther: true}
+	value := ClaudeChoiceQuestion{Question: "华泰价值因子接下来做什么？", Options: []string{"本地重跑并补齐（推荐）", "扩展到改进型因子", "写成研报流程"}, AllowsOther: true}
+	tui := newFakeClaudeChoiceTUI(gold, value)
+	err := driveFake(t, tui, ClaudeChoiceAnswer{Other: "把当前策略画成echarts框架的html给我看看"}, ClaudeChoiceAnswer{Other: "先展示当前研究进展"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tui.done || len(tui.stray) != 0 || !reflect.DeepEqual(tui.answers, []string{"把当前策略画成echarts框架的html给我看看", "先展示当前研究进展"}) {
+		t.Fatalf("done=%v stray=%#v answers=%#v", tui.done, tui.stray, tui.answers)
+	}
+}
+
 func TestDriveClaudeChoice_SingleQuestionOtherSubmitsWithoutReview(t *testing.T) {
 	tui := newFakeClaudeChoiceTUI(ClaudeChoiceQuestion{Question: "Pick a size?", Options: []string{"Small", "Large"}, AllowsOther: true})
 	if err := driveFake(t, tui, ClaudeChoiceAnswer{Other: `Medium "M" 中`}); err != nil {

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/classifier"
+
 	"github.com/daoleno/mewla/daemon/opencodeapi/opencodeapitest"
 )
 
@@ -135,4 +137,27 @@ func semanticsEqual(left, right []providerContractSemantics) bool {
 		}
 	}
 	return true
+}
+
+// TestProviderContractPiNotCollapsedToWorking covers the shared-directory
+// binding path: a live Pi session launched without --session must produce a
+// bound, non-empty conversation through the reader (the reported Working-only
+// collapse).
+func TestProviderContractPiNotCollapsedToWorking(t *testing.T) {
+	dir := t.TempDir()
+	workerDir := filepath.Join(dir, "agent")
+	t.Setenv("PI_CODING_AGENT_DIR", workerDir)
+	sessionsDir := filepath.Join(workerDir, "sessions", encodePiSessionDirName("/repo"))
+	if err := os.MkdirAll(sessionsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	piCanonicalConversation(t, filepath.Join(sessionsDir, "2026-08-06T00-00-10-000Z_live.jsonl"))
+	worker := classifier.Worker{Cwd: "/repo", Command: "pi"}
+	conversation, err := NewProviderConversationReader().Load(worker, WorkerProviderPi, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !conversation.Available || len(conversation.Events) == 0 {
+		t.Fatalf("live Pi must bind shared dir and project events: %+v", conversation)
+	}
 }

@@ -455,6 +455,36 @@ func TestGatewayRequestRejectsUnknownAmbiguousAndDisabledModels(t *testing.T) {
 	})
 }
 
+// TestGatewayForwardsBodiesLargerThanRouterRewriteLimit is the Brain Codex
+// 413 regression: a long session with screenshot tool results routinely
+// exceeds the rewriting-router 8MiB parse budget. The machine-level gateway
+// does not rewrite, so that payload must reach upstream instead of 413.
+func TestGatewayForwardsBodiesLargerThanRouterRewriteLimit(t *testing.T) {
+	up := newFakeGatewayUpstream(t, `{"ok":true}`)
+	g := gatewayTest(t)
+	g.SetUpstream(gatewayUpstreamFor(up.server.URL))
+
+	payload := bytes.Repeat([]byte("x"), MaxRouteRequestBodyBytes+1)
+	req, err := http.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("gateway status = %d body=%s", resp.StatusCode, raw)
+	}
+	got := <-up.requests
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("upstream received %d bytes, want exact %d-byte payload", len(got), len(payload))
+	}
+}
+
 // TestGatewayRejectsDeclaredBodyOverSafetyCap keeps a loopback DoS ceiling
 // without using the rewriting-router 8MiB parse budget.
 func TestGatewayRejectsDeclaredBodyOverSafetyCap(t *testing.T) {

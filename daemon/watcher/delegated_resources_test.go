@@ -227,3 +227,26 @@ func TestPortableResourceTempDirCollisionFailsClosed(t *testing.T) {
 		t.Fatalf("createOwnedTempDir error = %v", err)
 	}
 }
+
+// A Watcher's poll starts releaseGone goroutines that write the gc ledger
+// under the manager's state root. A manager a test builds by hand and hands to
+// a Watcher has nobody joining them, and TempDir removes the root under their
+// writes ("gc: directory not empty", main CI 11-25). Managers for a Watcher
+// come from newTestPortableResourceManager, which joins them in the cleanup.
+func TestNoTestBuildsAWatcherManagerByHand(t *testing.T) {
+	files, err := filepath.Glob("*_test.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("test files: %v, %v", files, err)
+	}
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n, line := range strings.Split(string(raw), "\n") {
+			if strings.Contains(line, "resources = &portable"+"DelegatedResourceManager{") {
+				t.Errorf("%s:%d hands a hand-built manager to a Watcher; use newTestPortableResourceManager", file, n+1)
+			}
+		}
+	}
+}
