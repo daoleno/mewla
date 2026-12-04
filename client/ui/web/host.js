@@ -417,7 +417,9 @@ export function pageScale(width, height) {
 /** Keeps the root zoomed by `pageScale` of the window, as the window changes. Before the app starts, so it lays out at the scale from its first frame. */
 function keepPageScale() {
   const root = document.getElementById("app");
-  if (!root) return;
+  // Only where NSH can read the zoom the standard way (`currentCSSZoom`: Chrome 128, Edge, Firefox 126): a browser
+  // with the old non-standard `zoom` reports pointer positions its own way, and keeps the app at its size.
+  if (!root || !("currentCSSZoom" in Element.prototype)) return;
   let applied = 1;
   const apply = () => {
     const scale = pageScale(window.innerWidth, window.innerHeight);

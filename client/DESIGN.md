@@ -449,7 +449,8 @@ reports no fold, so nothing snaps to it.
    a hidden span in `<body>` and reads that rect as it is, so every word would
    measure at the zoomed width and boxes with their own width (buttons, key
    caps) would be too wide. A phone, a tablet and a laptop (≤ 1440) never get a
-   zoom: the root is untouched. The Mac window and the apps are native hosts
+   zoom: the root is untouched. A browser without `currentCSSZoom` (an older Safari) keeps
+   the app at its size: its legacy `zoom` was not proven here. The Mac window and the apps are native hosts
    that never load the page host, so they keep their sizes.
 10. **What else moves.** The floating screen stays in the right pane's
    bottom-right corner (`leftInset`). A page's toast belongs to its page, so
