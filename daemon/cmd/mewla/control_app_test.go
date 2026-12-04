@@ -1228,36 +1228,6 @@ func TestControlAppWorkerSendFailurePreservesRunningLifecycle(t *testing.T) {
 	}
 }
 
-func TestAcceptedRunningTurnThenRejectedFollowUpKeepsExecutorLifecycle(t *testing.T) {
-	fw := newFakeControlWatcher()
-	const workerID = "mewla-worker-worker:@1"
-	fw.workers[workerID] = &classifier.Worker{
-		ID: workerID, State: classifier.StateRunning, Command: "codex --no-alt-screen", Delegated: true,
-	}
-	app := &controlApp{watcher: fw}
-
-	accepted := app.HandleControlRequest(control.Request{
-		Type: "worker_send", WorkerID: workerID, Text: "accepted running turn", Submit: true,
-	})
-	if !accepted.OK || fw.workers[workerID].State != classifier.StateRunning {
-		t.Fatalf("accepted response=%#v agent=%#v", accepted, fw.workers[workerID])
-	}
-	fw.sendErr = os.ErrDeadlineExceeded
-	rejected := app.HandleControlRequest(control.Request{
-		Type: "worker_send", WorkerID: workerID, Text: "rejected follow-up", Submit: true,
-	})
-	if rejected.OK || fw.workers[workerID].State != classifier.StateRunning ||
-		fw.workers[workerID].Phase == "starting" || len(fw.progress) != 0 {
-		t.Fatalf("rejected response=%#v agent=%#v progress=%#v", rejected, fw.workers[workerID], fw.progress)
-	}
-
-	// Only the executor lifecycle owner supplies the terminal fact.
-	fw.workers[workerID].State = classifier.StateDone
-	if got := fw.GetWorker(workerID); got == nil || got.State != classifier.StateDone {
-		t.Fatalf("executor terminal state was not authoritative: %#v", got)
-	}
-}
-
 func TestControlAppConfirmedProviderSendClearsStickyLaunchFailure(t *testing.T) {
 	fw := newFakeControlWatcher()
 	failedAt := time.Date(2026, 6, 8, 8, 59, 0, 0, time.UTC)

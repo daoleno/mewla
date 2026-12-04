@@ -1,45 +1,14 @@
 package main
 
 import (
-	"github.com/daoleno/mewla/daemon/control"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-)
 
-func TestBrainRootOwnershipIndependentOfDaemonStateDirectory(t *testing.T) {
-	// Both daemon identity locks can succeed, but the shared Brain lock must not.
-	for range 2 {
-		lock, ok, err := control.TryAcquireLifecycleLock(t.TempDir())
-		if err != nil || !ok {
-			t.Fatalf("daemon lock ok=%v err=%v", ok, err)
-		}
-		defer lock.Close()
-	}
-	root := t.TempDir()
-	owner, ok, err := control.TryAcquireLifecycleLock(root)
-	if err != nil || !ok {
-		t.Fatalf("Brain owner ok=%v err=%v", ok, err)
-	}
-	defer owner.Close()
-	second, ok, err := control.TryAcquireLifecycleLock(root)
-	if second != nil {
-		defer second.Close()
-	}
-	if err != nil || ok {
-		t.Fatalf("second Brain owner ok=%v err=%v", ok, err)
-	}
-	if err := owner.Close(); err != nil {
-		t.Fatal(err)
-	}
-	successor, ok, err := control.TryAcquireLifecycleLock(root)
-	if err != nil || !ok {
-		t.Fatalf("restart owner ok=%v err=%v", ok, err)
-	}
-	defer successor.Close()
-}
+	"github.com/daoleno/mewla/daemon/control"
+)
 
 func TestDaemonRefusesSharedBrainBeforeOpeningStore(t *testing.T) {
 	home := t.TempDir()

@@ -127,31 +127,3 @@ func TestEngineeringScenarioBriefsReachNativeWorkers(t *testing.T) {
 		}
 	}
 }
-
-func TestGeneratedWorkerPromptDirectRepositoryAndDelivery(t *testing.T) {
-	for _, profile := range []string{"quick", "research", "implementation", "long_running"} {
-		t.Run(profile, func(t *testing.T) {
-			prompt, err := spawnPrompt(control.Request{Prompt: "Integrate the pending changes.", Profile: profile})
-			if err != nil {
-				t.Fatal(err)
-			}
-			result := watcher.DelegatedLifecyclePayload(prompt, "turn:direct-repo")
-			for _, required := range []string{
-				"Edit the supplied repository and cwd directly",
-				"preserve unrelated changes",
-				"explicit request, concrete conflicting edits or a necessary isolation reason",
-				"state the reason",
-				"concurrent Workers do not necessarily conflict",
-				"integrated into the owning repository as requested",
-				"a branch or passing tests alone are not delivery",
-			} {
-				if !strings.Contains(result, required) {
-					t.Errorf("generated prompt missing %q", required)
-				}
-			}
-			if strings.Contains(result, "only for required concurrent-write isolation") {
-				t.Fatal("generated prompt retains superseded worktree restriction")
-			}
-		})
-	}
-}

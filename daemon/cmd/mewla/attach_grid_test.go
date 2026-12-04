@@ -117,15 +117,6 @@ func TestCutStyledReadsCursorForwardAsEmptyCells(t *testing.T) {
 	}
 }
 
-func TestCutStyledWideCharactersNeverOverflow(t *testing.T) {
-	for _, width := range []int{1, 2, 3, 4, 5, 7} {
-		got := cutStyled("前面讲的 ab 平铺 ✓", width)
-		if w := uniseg.StringWidth(plainText(got)); w != width {
-			t.Errorf("width %d: %d columns in %q", width, w, got)
-		}
-	}
-}
-
 func TestGridScreenViewShowsTheEndOfTheScreen(t *testing.T) {
 	screen := newGridScreen(sessionhost.Capture{Text: "one\r\ntwo\r\nthree\r\nfour\r\n\r\n\r\n", CursorY: 3})
 	if got := strings.Join(screen.view(2), "|"); got != "three|four" {

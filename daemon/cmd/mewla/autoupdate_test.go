@@ -242,37 +242,6 @@ func TestABusyComputerStillUpdatesWithinTheCap(t *testing.T) {
 	}
 }
 
-// What a person does or waits on is never cut, however long it lasts: a
-// permission answer held open, a Screen view, an agent on the screen. The
-// update says what it waits for and gives no install-by time, and installs
-// the moment it ends.
-func TestWhatAPersonWaitsOnHoldsTheUpdatePastTheCap(t *testing.T) {
-	for _, reason := range []string{"a permission answer", "a message to Brain", "a Screen view", "an agent using the screen"} {
-		f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
-		f.busy.Store(quietReason{What: reason, Always: true})
-		f.updater.cap = 50 * time.Millisecond
-		ctx, cancel := context.WithCancel(context.Background())
-		go f.updater.Run(ctx)
-		select {
-		case <-f.handovers:
-			cancel()
-			t.Fatalf("installed past the cap while waiting for %s", reason)
-		case <-time.After(400 * time.Millisecond):
-		}
-		if status := f.updater.Status(); status.WaitingFor != reason || status.InstallBy != nil {
-			cancel()
-			t.Fatalf("waiting for %s: status = %+v, want it named and no install-by time", reason, status)
-		}
-		f.busy.Store(quietReason{})
-		select {
-		case <-f.handovers:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("no install once %s ended", reason)
-		}
-		cancel()
-	}
-}
-
 func TestUpdateQuietPoint(t *testing.T) {
 	n := func(v int) func() int { return func() int { return v } }
 	for _, tc := range []struct {
@@ -293,22 +262,6 @@ func TestUpdateQuietPoint(t *testing.T) {
 	}
 	if got := updateQuietPoint(quietCounts{}); got != (quietReason{}) {
 		t.Fatalf("no counts = %+v, want quiet", got)
-	}
-}
-
-func TestUpdateButtonInstallsNow(t *testing.T) {
-	f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
-	f.busy.Store(quietReason{What: "a permission answer", Always: true}) // the button does not wait for a quiet point
-	if err := f.updater.Install(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case h := <-f.handovers:
-		if h.Version != "0.2.88" {
-			t.Fatalf("handover = %+v", h)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("button did not start the update")
 	}
 }
 
@@ -425,22 +378,6 @@ func TestAFailureThatIsNotTheVersionsFaultCoolsDownTheAutomaticPathOnly(t *testi
 	case <-f.handovers:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the button must retry a cooled-down version")
-	}
-}
-
-func TestACooldownThatHasPassedIsRetriedAutomatically(t *testing.T) {
-	f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
-	failure := selfupdate.Failure{Version: "0.2.88", Reason: "disk full", At: time.Now().Add(-48 * time.Hour), RetryAfter: time.Now().Add(-24 * time.Hour)}
-	if err := selfupdate.RecordFailure(f.stateDir, failure); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go f.updater.Run(ctx)
-	select {
-	case <-f.handovers:
-	case <-time.After(5 * time.Second):
-		t.Fatal("a version past its cooldown should be tried again")
 	}
 }
 

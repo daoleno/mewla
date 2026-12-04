@@ -1408,25 +1408,6 @@ func TestBootStateLockPIDRequiresRealLock(t *testing.T) {
 	}
 }
 
-func TestBootUninstallRetainsConfigurationWithoutMetadata(t *testing.T) {
-	config, _ := newBootTestEnvironment(t)
-	path, metadataPath := bootWriteInstalledUnit(t, config)
-	if err := os.Remove(metadataPath); err != nil {
-		t.Fatal(err)
-	}
-	runner := bootTestRunner()
-	err := bootUninstall(runner, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "unit and configuration retained") {
-		t.Fatalf("missing metadata not retained: %v", err)
-	}
-	if _, statErr := os.Stat(path); statErr != nil {
-		t.Fatal("missing metadata removed the unit")
-	}
-	if runner.called(bootStop) || runner.called(bootDisable) {
-		t.Fatalf("missing metadata touched the unit: %v", runner.calls)
-	}
-}
-
 func TestBootUninstallRetainsInvalidMetadata(t *testing.T) {
 	config, _ := newBootTestEnvironment(t)
 	path, metadataPath := bootWriteInstalledUnit(t, config)

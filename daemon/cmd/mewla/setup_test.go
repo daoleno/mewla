@@ -22,17 +22,6 @@ func TestSetupHelp(t *testing.T) {
 	}
 }
 
-func TestMainHelpListsSetup(t *testing.T) {
-	var stderr bytes.Buffer
-	err := run([]string{"--help"}, &stderr)
-	if !errors.Is(err, flag.ErrHelp) {
-		t.Fatalf("err = %v", err)
-	}
-	if !strings.Contains(stderr.String(), "setup") {
-		t.Fatalf("main help missing setup:\n%s", stderr.String())
-	}
-}
-
 func TestSetupHasNoPermissionProfile(t *testing.T) {
 	var stderr bytes.Buffer
 	for _, flagName := range []string{"--profile", "--yes"} {

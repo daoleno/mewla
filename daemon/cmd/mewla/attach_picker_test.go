@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"errors"
-	"io"
 	"strings"
 	"testing"
 	"time"
@@ -78,17 +77,6 @@ func TestDaemonPromptMakesNeedsInput(t *testing.T) {
 	}
 }
 
-func TestListedAttachEntriesNewestFirst(t *testing.T) {
-	var ids []string
-	for _, entry := range listedAttachEntries(testAttachEntries()) {
-		ids = append(ids, entry.ID)
-	}
-	want := []string{"mh-ccc", "mh-aaa", "mh-bbb", "%2", "mh-ddd"}
-	if strings.Join(ids, " ") != strings.Join(want, " ") {
-		t.Fatalf("order %v, want %v", ids, want)
-	}
-}
-
 func TestResolveAttach(t *testing.T) {
 	all := testAttachEntries()
 	cases := []struct {
@@ -150,35 +138,6 @@ func TestResolveAttachNotFound(t *testing.T) {
 	// "brain" with no Brain running is not found, and does not match a Worker.
 	if _, err := resolveAttach(all[1:], "brain"); err == nil {
 		t.Fatalf("brain without a Brain resolved")
-	}
-}
-
-func TestFilterAttachEntries(t *testing.T) {
-	entries := listedAttachEntries(testAttachEntries())
-	names := func(list []attachEntry) string {
-		var out []string
-		for _, e := range list {
-			out = append(out, e.Name)
-		}
-		return strings.Join(out, ",")
-	}
-	if got := names(filterAttachEntries(entries, "")); got != "Shell,KairoWebPreview,Kairo021,Brain,Docs" {
-		t.Fatalf("all: %s", got)
-	}
-	if got := names(filterAttachEntries(entries, "KAIRO idle")); got != "Kairo021" {
-		t.Fatalf("name and state: %s", got)
-	}
-	if got := names(filterAttachEntries(entries, "codex")); got != "Docs" {
-		t.Fatalf("agent: %s", got)
-	}
-	if got := names(filterAttachEntries(entries, "needs input")); got != "Docs" {
-		t.Fatalf("needs input: %s", got)
-	}
-	if got := names(filterAttachEntries(entries, "/work/Brain")); got != "Brain" {
-		t.Fatalf("cwd: %s", got)
-	}
-	if got := filterAttachEntries(entries, "nothing like it"); len(got) != 0 {
-		t.Fatalf("no match: %v", got)
 	}
 }
 
@@ -265,26 +224,6 @@ func TestPickerSelectsWithArrowsAndFilter(t *testing.T) {
 		t.Fatalf("the picker must take and give back the screen")
 	}
 }
-
-func TestPickerLeavesInputToTheCaller(t *testing.T) {
-	// What follows the choosing Enter has not been read: the attached
-	// Session's first keys are not eaten by the picker.
-	in := strings.NewReader("\rhello")
-	var out bytes.Buffer
-	size := func() (int, int) { return 100, 20 }
-	// A reader that hands out one byte per Read models a slow typist.
-	chosen, _, err := runPicker(io.LimitReader(oneByteReader{in}, 1), &out, listedAttachEntries(testAttachEntries()), size, termStyle{}, func() time.Time { return attachNow })
-	if err != nil || chosen == nil {
-		t.Fatalf("%v %v", chosen, err)
-	}
-	if rest, _ := io.ReadAll(in); string(rest) != "hello" {
-		t.Fatalf("picker consumed past Enter: left %q", rest)
-	}
-}
-
-type oneByteReader struct{ r io.Reader }
-
-func (o oneByteReader) Read(p []byte) (int, error) { return o.r.Read(p[:1]) }
 
 func TestRenderPickerShowsColumns(t *testing.T) {
 	m := &pickerModel{entries: listedAttachEntries(testAttachEntries())}

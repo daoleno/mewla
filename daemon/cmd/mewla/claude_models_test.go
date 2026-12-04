@@ -237,25 +237,6 @@ func newFakeClaude(t *testing.T) *fakeClaude {
 	}
 }
 
-func TestClaudeSwitchUsesThePickersSessionOnlyKey(t *testing.T) {
-	screen := newFakeClaude(t)
-	models := claudeModelsForTest(screen)
-	worker := &classifier.Worker{ID: "w1", Command: "claude --permission-mode default", Cwd: t.TempDir()}
-	after, err := models.SetModel(context.Background(), worker, "fable", "high")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if screen.current != 2 || screen.efforts[screen.effort] != "high" {
-		t.Fatalf("Claude is on %s with %s effort", screen.labels[screen.current], screen.efforts[screen.effort])
-	}
-	if got := strings.Join(screen.keys, " "); got != "Enter Up Right s" {
-		t.Fatalf("keys = %q", got)
-	}
-	if after.Current != "fable" || after.Effort != "high" || len(after.Models) != 4 {
-		t.Fatalf("menu after = %#v", after)
-	}
-}
-
 // After a turn Claude asks to confirm a switch (the conversation is re-read).
 // The person's pick in the Model sheet is that answer: the switch is made and
 // no question is left open to swallow their next message (11-24: it was

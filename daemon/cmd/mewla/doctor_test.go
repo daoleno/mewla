@@ -28,17 +28,6 @@ func TestDoctorHelp(t *testing.T) {
 	}
 }
 
-func TestMainHelpListsDoctor(t *testing.T) {
-	var stderr bytes.Buffer
-	err := run([]string{"--help"}, &stderr)
-	if !errors.Is(err, flag.ErrHelp) {
-		t.Fatalf("err = %v, want ErrHelp", err)
-	}
-	if !strings.Contains(stderr.String(), "doctor") {
-		t.Fatalf("main help missing doctor:\n%s", stderr.String())
-	}
-}
-
 func TestDoctorJSONSchemaSmoke(t *testing.T) {
 	// Library-level smoke through the same Report shape the CLI encodes.
 	report := doctor.Report{

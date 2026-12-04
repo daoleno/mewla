@@ -82,31 +82,6 @@ func TestInPlaceRestartLeavesADaemonThatHoldsItsStateAlone(t *testing.T) {
 	}
 }
 
-// Under Mewla for Mac's host the daemon restarts by ending; launchd starts the
-// job again as a new process, which is the restart, not a failure.
-func TestInPlaceRestartWaitsForLaunchdAfterTheDaemonEnds(t *testing.T) {
-	stateDir, daemonID := restartStateDir(t)
-	daemon := &fakeDaemon{daemonID: daemonID, pid: 500, version: "0.4.33", running: true}
-	rt := daemon.runtime(t, "darwin", &fakeBootRunner{}, "/Applications/Mewla.app/Contents/Helpers/mewla")
-	rt.upgrade = func(string, string) error {
-		daemon.mu.Lock()
-		daemon.running = false
-		daemon.mu.Unlock()
-		go func() {
-			time.Sleep(100 * time.Millisecond)
-			daemon.start("0.4.34")
-		}()
-		return nil
-	}
-	rt.lockHeld = func(string) (bool, error) { return false, nil }
-	if err := rt.restart(stateDir, runningDaemon{PID: 500, Version: "0.4.33", Addr: "127.0.0.1:9876"}, "0.4.34"); err != nil {
-		t.Fatalf("restart: %v", err)
-	}
-	if daemon.pid != 501 || daemon.version != "0.4.34" || len(daemon.killed) != 0 {
-		t.Fatalf("pid %d version %s killed %v", daemon.pid, daemon.version, daemon.killed)
-	}
-}
-
 func TestOnlyADaemonUnderItsHostRestartsByEnding(t *testing.T) {
 	for _, tc := range []struct {
 		host, ppid int

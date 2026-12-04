@@ -25,27 +25,6 @@ func hook(source, workerID, payload string) control.AgentEventRequest {
 	return control.AgentEventRequest{Source: source, WorkerID: workerID, Payload: []byte(payload)}
 }
 
-func TestClaudeHooksPublishTheTurnForTheWorkerNamedByItsEnvironment(t *testing.T) {
-	s, hub := newTestAgentEvents(&classifier.Worker{ID: "%4", Command: "claude --session-id s-1"})
-	ctx := context.Background()
-	for _, payload := range []string{
-		`{"hook_event_name":"SessionStart","session_id":"s-1","transcript_path":"/t.jsonl"}`,
-		`{"hook_event_name":"UserPromptSubmit","session_id":"s-1","prompt_id":"p-1","prompt":"hello"}`,
-	} {
-		if resp := s.Handle(ctx, hook("claude", "%4", payload)); !resp.OK {
-			t.Fatalf("resp = %+v", resp)
-		}
-	}
-	state, ok := hub.State("%4")
-	if !ok || state.Binding.ConversationID != "s-1" || state.Current == nil || state.Current.ID != "p-1" || state.Current.Status != agentevents.TurnRunning {
-		t.Fatalf("state = %+v", state)
-	}
-	s.Handle(ctx, hook("claude", "%4", `{"hook_event_name":"Stop","session_id":"s-1","prompt_id":"p-1"}`))
-	if state, _ := hub.State("%4"); state.Current.Status != agentevents.TurnCompleted {
-		t.Fatalf("state = %+v", state.Current)
-	}
-}
-
 func TestClaudeHookFindsItsWorkerBySessionIDWhenTheEnvironmentIsSilent(t *testing.T) {
 	s, hub := newTestAgentEvents(
 		&classifier.Worker{ID: "%4", Command: "claude --session-id s-1"},

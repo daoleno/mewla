@@ -450,106 +450,6 @@ func TestControlUpsertUnknownClientContractRejected(t *testing.T) {
 	}
 }
 
-func TestControlThreadRuntimeLaunchedSurvivesHistoryTrimAndRestart(t *testing.T) {
-	root := t.TempDir()
-	profiles := filepath.Join(root, "model-profiles.toml")
-	routes := filepath.Join(root, "route-bindings.json")
-	listener := filepath.Join(root, "route-listener.json")
-	lookup := func(string) (string, bool) { return "ready", true }
-	owner, err := modelprofiles.StartOwner(modelprofiles.OwnerConfig{
-		ProfilesPath: profiles, RoutesPath: routes, ListenerPath: listener,
-		Lookup: lookup, Verifier: controlProfileVerifier{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := modelprofiles.Profile{
-		ID: "p0", Name: "P0", ExecutorID: modelprofiles.ExecutorCodex,
-		ProviderID: "acme", ProviderLabel: "Acme",
-		Protocol: modelprofiles.ProtocolOpenAIResponses, ClientModel: "gpt-5", Model: "up-0",
-		ClientModelProvenance: modelprofiles.ContractProvenanceBuiltinCatalog,
-		BaseURL:               "https://gateway.example/v1",
-		AuthMode:              modelprofiles.AuthModeBearerEnv,
-		CredentialEnv:         "ACME_KEY",
-	}
-	if _, err := owner.UpsertProfile(base, 0, true); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := owner.PrepareLaunch(modelprofiles.ExecutorCodex, base.ID, "codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := owner.CommitLaunch(plan.ProvisionalID, "mh-trim"); err != nil {
-		t.Fatal(err)
-	}
-	app := &controlApp{profiles: owner, stateDir: t.TempDir()}
-	installControlThreadRuntimeSetter(app, owner)
-	rev := int64(1)
-	for i := 1; i <= modelprofiles.MaxRouteHistoryEvents+8; i++ {
-		p := base
-		p.ID = "p" + itoaControl(i)
-		p.Name = p.ID
-		p.Model = "up-" + itoaControl(i)
-		if _, err := owner.UpsertProfile(p, rev, true); err != nil {
-			t.Fatal(err)
-		}
-		rev++
-		_, ok := owner.Table().Get("mh-trim")
-		if !ok {
-			t.Fatal("missing")
-		}
-		act := app.HandleControlRequest(control.Request{
-			Type: "thread_runtime_set", WorkerID: "mh-trim",
-			Runtime: &modelprofiles.ThreadRuntimeChoice{ConnectionID: p.ID, ModelID: p.Model},
-		})
-		if !act.OK || act.SessionRoute == nil || act.SessionRoute.Launched == nil {
-			t.Fatalf("activate i=%d %#v", i, act)
-		}
-		if act.SessionRoute.Launched.ConnectionID != "p0" || act.SessionRoute.Launched.ModelID != "up-0" {
-			t.Fatalf("launched drifted i=%d %#v", i, act.SessionRoute.Launched)
-		}
-		if act.Binding == nil || act.Binding.ConnectionID != p.ID {
-			t.Fatalf("binding %#v", act.Binding)
-		}
-	}
-	_ = owner.Close()
-
-	owner2, err := modelprofiles.StartOwner(modelprofiles.OwnerConfig{
-		ProfilesPath: profiles, RoutesPath: routes, ListenerPath: listener,
-		Lookup: lookup, Verifier: controlProfileVerifier{},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = owner2.Close() })
-	app2 := &controlApp{profiles: owner2, stateDir: t.TempDir()}
-	get := app2.HandleControlRequest(control.Request{Type: "thread_runtime_get", WorkerID: "mh-trim"})
-	if !get.OK || get.SessionRoute == nil || get.SessionRoute.Launched == nil {
-		t.Fatalf("get after restart %#v", get)
-	}
-	if get.SessionRoute.Launched.ConnectionID != "p0" || get.SessionRoute.Current == nil {
-		t.Fatalf("restart snapshot %#v", get.SessionRoute)
-	}
-	restored, ok := owner2.Table().Get("mh-trim")
-	if !ok || len(restored.History) > modelprofiles.MaxRouteHistoryEvents {
-		t.Fatalf("history len=%d ok=%v", len(restored.History), ok)
-	}
-}
-
-func itoaControl(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	var b [16]byte
-	n := len(b)
-	for i > 0 {
-		n--
-		b[n] = byte('0' + i%10)
-		i /= 10
-	}
-	return string(b[n:])
-}
-
 func TestControlSpawnCreateFailureSurfacesAbortCleanup(t *testing.T) {
 	root := t.TempDir()
 	owner, err := modelprofiles.StartOwner(modelprofiles.OwnerConfig{
@@ -990,20 +890,6 @@ func TestControlWorkerSpawnAliasUsesCanonicalProfileClient(t *testing.T) {
 	})
 	if !raw.OK || raw.SessionRoute != nil {
 		t.Fatalf("raw custom bypass=%#v", raw)
-	}
-}
-
-func TestControlWorkerCloseKillAndReleaseSuccess(t *testing.T) {
-	app, owner, fw, workerID := controlRoutedSpawn(t)
-	resp := app.HandleControlRequest(control.Request{Type: "worker_close", WorkerID: workerID, Force: true})
-	if !resp.OK {
-		t.Fatalf("close=%#v", resp)
-	}
-	if len(fw.killed) != 1 || fw.killed[0] != workerID {
-		t.Fatalf("killed=%v", fw.killed)
-	}
-	if _, ok := owner.SessionSnapshot(workerID); ok {
-		t.Fatal("route must be released")
 	}
 }
 

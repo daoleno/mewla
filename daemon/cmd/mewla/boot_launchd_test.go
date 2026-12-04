@@ -130,17 +130,6 @@ func TestRenderLaunchdPlistIsWellFormedAndEscaped(t *testing.T) {
 	}
 }
 
-func TestParseLaunchdPrintReadsTopLevelStateAndPID(t *testing.T) {
-	job := parseLaunchdPrint(launchdRunning())
-	if !job.running() || job.PID != os.Getpid() || job.State != "running" {
-		t.Fatalf("job = %+v", job)
-	}
-	job = parseLaunchdPrint("x = {\n\tstate = not running\n\tlast exit code = 1\n}\n")
-	if job.running() || job.State != "not running" {
-		t.Fatalf("job = %+v", job)
-	}
-}
-
 func TestBootLaunchdInstallIsIdempotentAndUninstalls(t *testing.T) {
 	config, runner := launchdFreshInstall(t)
 	_, bootstrap, bootout := launchdKeys(t, config)

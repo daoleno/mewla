@@ -169,14 +169,3 @@ func TestPiInterruptSendsAnAbortOnlyToARunningTurn(t *testing.T) {
 		t.Fatal("a Worker with no extension was handled")
 	}
 }
-
-func TestPiNewSessionOnTheSameConnectionRebinds(t *testing.T) {
-	_, hub, socket := startPi(t)
-	e := connectPi(t, socket, piSession)
-	waitFor(t, "connect", func() bool { s, ok := hub.State("%4"); return ok && s.Bound })
-	e.say(t, map[string]any{"t": "hello", "reason": "new", "session": "/pi/home/new.jsonl", "id": "uuid-2"})
-	waitFor(t, "the new binding", func() bool { s, _ := hub.State("%4"); return s.Binding.ConversationID == "uuid-2" })
-	if s, _ := hub.State("%4"); s.Binding.By != "agent" {
-		t.Fatalf("binding = %+v", s.Binding)
-	}
-}

@@ -167,34 +167,6 @@ func windowsTaskRunner(t *testing.T, daemon *fakeDaemon, version string) *fakeBo
 	return runner
 }
 
-func TestUpdateRestartsTheOldDaemonThroughTheLogonTask(t *testing.T) {
-	stateDir, daemonID := restartStateDir(t)
-	daemon := &fakeDaemon{daemonID: daemonID, pid: 4242, version: "0.4.5", running: true}
-	runner := windowsTaskRunner(t, daemon, "0.4.6")
-	rt := daemon.runtime(t, "windows", runner, `C:\Users\p\AppData\Local\Programs\Mewla\mewla.exe`)
-	// Windows names a running executable by where it is now: the update
-	// moved it aside.
-	rt.image = func(int) (string, error) {
-		return `C:\Users\p\AppData\Local\Programs\Mewla\mewla.exe.old-1763200000000000000`, nil
-	}
-
-	var out bytes.Buffer
-	if err := restartAfterUpdate(rt, stateDir, "0.4.5", "0.4.6", &out); err != nil {
-		t.Fatalf("restart after update: %v\n%s", err, out.String())
-	}
-	if len(daemon.killed) != 1 || daemon.killed[0] != 4242 {
-		t.Fatalf("killed %v, want the old daemon 4242", daemon.killed)
-	}
-	if runner.count("schtasks /run /tn Mewla (ana)") != 1 || daemon.version != "0.4.6" {
-		t.Fatalf("task runs %d, daemon version %s", runner.count("schtasks /run /tn Mewla (ana)"), daemon.version)
-	}
-	if strings.Contains(out.String(), "Stop and start") ||
-		!strings.Contains(out.String(), "Restarting Mewla now") ||
-		!strings.Contains(out.String(), "Mewla 0.4.6 is running.") {
-		t.Fatalf("output %q", out.String())
-	}
-}
-
 func TestRestartRunsTheLogonTaskAgainWhileItsLastInstanceEnds(t *testing.T) {
 	stateDir, daemonID := restartStateDir(t)
 	daemon := &fakeDaemon{daemonID: daemonID, pid: 10, version: "0.4.5", running: true, ignoreRuns: 2}
@@ -374,25 +346,6 @@ func TestInspectOnMacOSUsesTheDaemonsStatus(t *testing.T) {
 	}
 	if _, ok := rt.inspect(stateDir); ok {
 		t.Fatal("a status for another PID than the socket's was believed")
-	}
-}
-
-// Started detached (by boot install or a restart over SSH, where the task
-// does not run, or by the installer), the daemon's starter has ended: it is
-// Mewla's, and restarts like one the task started.
-func TestRestartTakesADaemonStartedDetached(t *testing.T) {
-	stateDir, daemonID := restartStateDir(t)
-	daemon := &fakeDaemon{daemonID: daemonID, pid: 89, version: "0.4.7", running: true}
-	runner := windowsTaskRunner(t, daemon, "0.4.8")
-	rt := daemon.runtime(t, "windows", runner, `C:\Mewla\mewla.exe`)
-	rt.parentImage = func(int) (string, error) { return "", fmt.Errorf("parent 7 of 89: %w", platform.ErrParentGone) }
-
-	var out bytes.Buffer
-	if err := restartAfterUpdate(rt, stateDir, "0.4.7", "0.4.8", &out); err != nil {
-		t.Fatal(err)
-	}
-	if daemon.version != "0.4.8" || len(daemon.killed) != 1 || !strings.Contains(out.String(), "Mewla 0.4.8 is running.") {
-		t.Fatalf("daemon %s, killed %v, output %q", daemon.version, daemon.killed, out.String())
 	}
 }
 

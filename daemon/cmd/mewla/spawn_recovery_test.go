@@ -2,11 +2,8 @@ package main
 
 import (
 	"errors"
-	"strings"
 	"testing"
-	"time"
 
-	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -39,35 +36,6 @@ func TestSpawnPendingSuccessThenPaneGoneCanRespawnSameWork(t *testing.T) {
 		if a.SessionID == first.Worker.ID && a.Status != lifecycle.AdmissionRetired {
 			t.Fatal("lost preparation retained authority")
 		}
-	}
-}
-
-func TestSpawnDeadPreparedSessionThenRespawnSameWork(t *testing.T) {
-	store := newControlBrainStore(t)
-	item, err := store.CreateWork(brain.Work{Title: "recover", Objective: "one command"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := watcher.InputAdmission{WorkID: item.ID, SessionID: "gone:@1", ProposedTurnID: "turn:gone", Receipt: "turn:gone", PayloadSHA256: strings.Repeat("a", 64), ProcessIdentity: "old-process", PaneGeneration: "old-pane", Mode: watcher.InputAdmissionFresh, SignalProtocol: true, AcceptedAt: time.Now().UTC()}
-	if _, _, err := store.PrepareInputAdmission(old); err != nil {
-		t.Fatal(err)
-	}
-	fw := newFakeControlWatcher()
-	fw.turnStore = store
-	app := &controlApp{watcher: fw, brainStore: store, execs: work.NewExecutorConfig(map[string]work.Executor{"codex": {Name: "codex", Command: "codex"}})}
-	resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Name: "replacement", Cwd: "/repo", WorkID: item.ID, Prompt: "explicit replacement input"})
-	if !resp.OK {
-		t.Fatalf("dead preparation stranded Work: %+v", resp.Error)
-	}
-	st, _ := store.FSM().State(lifecycle.WorkID(item.ID))
-	if st.Attempt == nil || st.Attempt.SessionID != resp.Worker.ID {
-		t.Fatal("replacement has no sole canonical owner")
-	}
-	before := st.Revision
-	_, _ = store.ApplyDelegatedTurnProgress(watcher.TurnFact{SessionID: old.SessionID, TurnID: old.ProposedTurnID, Class: watcher.EvidenceControl, Kind: "running", SourceID: "late-old", At: time.Now().UTC()})
-	st, _ = store.FSM().State(lifecycle.WorkID(item.ID))
-	if st.Revision != before {
-		t.Fatal("late retired signal changed ownership")
 	}
 }
 

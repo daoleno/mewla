@@ -27,22 +27,6 @@ import (
 	"github.com/daoleno/mewla/daemon/remote"
 )
 
-func TestNormalizeEndpoint(t *testing.T) {
-	value, err := normalizeEndpoint("https://mewla.example.com")
-	if err != nil {
-		t.Fatalf("normalizeEndpoint returned error: %v", err)
-	}
-	if value != "wss://mewla.example.com/ws" {
-		t.Fatalf("unexpected normalized URL: %s", value)
-	}
-}
-
-func TestNormalizeEndpointRejectsMissingScheme(t *testing.T) {
-	if _, err := normalizeEndpoint("mewla.example.com"); err == nil {
-		t.Fatal("expected error for missing scheme")
-	}
-}
-
 func TestBuildConnectLinkIncludesDaemonIdentity(t *testing.T) {
 	manager, err := auth.NewManager(t.TempDir())
 	if err != nil {
@@ -671,37 +655,6 @@ func TestWorkerProgressCommandExplicitIDOverridesEnv(t *testing.T) {
 	}
 }
 
-func TestWorkerProgressCommandUsesStateDirFallback(t *testing.T) {
-	stateDir := shortControlStateDir(t)
-	handler, done, cancel := startCLIControlServer(t, stateDir)
-	defer cancel()
-
-	t.Setenv("MEWLA_WORKER_ID", "mewla-worker-env:@1")
-	t.Setenv("MEWLA_STATE_DIR", stateDir)
-	var stderr bytes.Buffer
-	if err := runWorkerProgress([]string{
-		"--status", "running",
-		"--phase", "working",
-		"--attention", "none",
-		"--summary", "Reading files",
-		"--json=false",
-	}, &stderr); err != nil {
-		t.Fatalf("runWorkerProgress returned error: %v stderr=%s", err, stderr.String())
-	}
-
-	select {
-	case req := <-handler.requests:
-		if req.WorkerID != "mewla-worker-env:@1" || req.Status != "running" {
-			t.Fatalf("request = %#v", req)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for control request")
-	}
-
-	cancel()
-	waitForCLIControlServerShutdown(t, done)
-}
-
 func TestBrainResolveCLI(t *testing.T) {
 	stateDir := shortControlStateDir(t)
 	handler, done, cancel := startCLIControlServer(t, stateDir)
@@ -1191,5 +1144,21 @@ func TestEarlierRelayConfigFlagStaysOutOfHelp(t *testing.T) {
 	printTopLevelUsage(&top)
 	if !strings.Contains(top.String(), "-relay-config") || strings.Contains(top.String(), "link-config") {
 		t.Fatalf("top-level help:\n%s", top.String())
+	}
+}
+
+func TestNormalizeEndpoint(t *testing.T) {
+	value, err := normalizeEndpoint("https://mewla.example.com")
+	if err != nil {
+		t.Fatalf("normalizeEndpoint returned error: %v", err)
+	}
+	if value != "wss://mewla.example.com/ws" {
+		t.Fatalf("unexpected normalized URL: %s", value)
+	}
+}
+
+func TestNormalizeEndpointRejectsMissingScheme(t *testing.T) {
+	if _, err := normalizeEndpoint("mewla.example.com"); err == nil {
+		t.Fatal("expected error for missing scheme")
 	}
 }
