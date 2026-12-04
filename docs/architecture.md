@@ -194,7 +194,8 @@ takes the partial's place without a remount, and the partial is dropped once
 the final exists. Partials live only in the subscription: never in Brain's
 store, Find, Brain context, Work events or notifications. Live rows move the
 poll at most every 150 ms (so every 220 ms tick). The app types a growing row
-out at the reply's own pace (`client/core/timeline/reveal.ts`): it keeps about
+(only a `reply:<stream_key>` row, a Claude reply's; Codex, Grok and Pi partials
+show as they come) out at the reply's own pace (`client/core/timeline/reveal.ts`): it keeps about
 0.45 s of arrived text in hand and lets a few characters out each frame, never
 stopping inside a block marker, and counts the row as streaming until every
 character is out, so the final row lands as the same text. While it types,

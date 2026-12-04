@@ -314,7 +314,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   const marked = computed((): TextViewDocument | null => {
     if (kind() !== "reply") return null;
     const found = terms();
-    const typing = typed.streaming();
+    const typing = typed.paced() && typed.streaming();
     if (found.length === 0 && !typing) return null;
     const document = TextView.parse(linked(typed.body(), typing), typing ? { streaming: true } : null);
     return found.length === 0 ? document : (markDocument(document as unknown as MarkDocument, found, lit()) as unknown as TextViewDocument);

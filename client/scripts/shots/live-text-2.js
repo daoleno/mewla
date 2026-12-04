@@ -28,7 +28,8 @@ const key3 = "msg_live3:1";
 const id3 = "live:" + key3;
 const body3 = "Deployed. **All checks green**:\n\n| Check | Result |\n| --- | --- |\n| build | ok |\n| tests | 212 passed |\n\nRollback is `bun run rollback` if anything looks off.";
 await send([{ id: id3, seq: 0, timestamp: iso(40), kind: "assistant_message", role: "assistant", partial: true, stream_key: key3, body: body3 }]);
-await app.wait(700);
+// Typed out first (a row first seen with this much types it all, within about a second).
+await app.wait(2000);
 await snap("desktop-swap-before");
 await send([{ id: "s:rec-live3:assistant", seq: 99999, timestamp: iso(41), kind: "assistant_message", role: "assistant", stream_key: key3, body_from: id3, body_append: "" }], [id3]);
 await app.wait(700);

@@ -1,6 +1,6 @@
-// Brain Chat's live text: a Claude reply grows as the daemon's hold-back lets it (whole sentences and lines, a table
-// and a code block only once closed), in the daemon's short form (body_from + body_append), then its final
-// transcript row takes over the same row. Frames: live-01.. (phone 390, light) as it grows, swap-before / swap-after
+// Brain Chat's live text: a Claude reply grows in the daemon's short form (body_from + body_append), the app typing
+// each growth out at the reply's pace (core/timeline/reveal.ts), then its final transcript row takes over the same
+// row (the typing has caught up by then: swap-before is the text all out, still streaming). Frames: live-01.. (phone 390, light) as it grows, swap-before / swap-after
 // (the same text partial, then final) for a pixel diff, and one composed image, live-text (phone light | dark |
 // desktop), after the swap. Reading and the desktop swap: live-text-2.js.
 // client/scripts/shots.sh --entry ui/fixture/LiveTextApp.tsx scripts/shots/live-text.js
@@ -31,8 +31,8 @@ for (let i = 0; i < stages.length; i++) {
   await app.wait(350);
   await snap(`live-${String(i + 1).padStart(2, "0")}`);
 }
-// The reply is complete: the last live body is its whole text. Before and after its final row lands.
-await app.wait(600);
+// The reply is complete: the last live body is its whole text, all typed out. Before and after its final row lands.
+await app.wait(2000);
 await snap("swap-before");
 await send([{ id: "s:rec-live:assistant", seq: 99999, timestamp: iso(stages.length + 1), kind: "assistant_message", role: "assistant", stream_key: key, body_from: liveId, body_append: "" }], [liveId]);
 await app.wait(80);

@@ -6,5 +6,16 @@ import type { CodexConversationEvent } from "../conversation/conversation";
  * final event takes the live one's place.
  */
 export function timelineRowId(event: CodexConversationEvent): string {
-  return event.kind === "assistant_message" && event.stream_key ? `reply:${event.stream_key}` : event.id || `${event.kind}:${event.seq}`;
+  return event.kind === "assistant_message" && event.stream_key ? `${REPLY_ROW_PREFIX}${event.stream_key}` : event.id || `${event.kind}:${event.seq}`;
+}
+
+/** What starts the row id of a reply text block with a stream key: a Claude reply's (the one Brain Chat's live text grows). */
+export const REPLY_ROW_PREFIX = "reply:";
+
+/**
+ * Whether a row's streaming text is typed out at the reply's pace (core/timeline/reveal.ts): only a Claude reply's text
+ * block, which Brain Chat's live text grows in runs. Codex, Grok and Pi replies (no stream key) show as they come.
+ */
+export function typesOut(rowId: string): boolean {
+  return rowId.startsWith(REPLY_ROW_PREFIX);
 }
