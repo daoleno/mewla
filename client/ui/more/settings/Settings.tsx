@@ -56,7 +56,8 @@ function readAlertCapabilities(): void {
 
 /**
  * A browser is served by its computer and has no phone, alerts or iPhone of its own to
- * offer: Phone use, Labs and the Calendar section go there (as v0.3.1).
+ * offer: Phone use, iPhone use and the Calendar section go there (as v0.3.1). Labs stays for Friends,
+ * whose account is the computer's.
  */
 const onWeb = () => platform.os === "web";
 
@@ -144,11 +145,11 @@ export function Settings(props: { nav: PageNav }) {
         <If when={!onWeb() && phoneAvailable()}><Row testID="settings-phone" lead={tile("phone")} title="Phone use" value={phoneStateWord()} chevron onPress={() => props.nav.push({ name: "settings-phone" })} /></If>
       </Section>
 
-      {/* Labs: Friends and iPhone use, still trials. A browser offers neither, so there the section goes. */}
-      <If when={!onWeb()}><Section title="Labs">
+      {/* Labs: Friends and iPhone use, still trials. A browser has Friends only: iPhone use is never asked there. */}
+      <Section title="Labs">
         <Row testID="settings-friends" lead={tile("people")} title="Friends" value={friendsEnabled() ? "On" : "Off"} chevron onPress={() => props.nav.push({ name: "settings-friends" })} />
         <If when={iphoneOffered(iphone())}><Row testID="settings-iphone" lead={tile("phone")} title="iPhone use" value={iphoneStateWord(iphone())} chevron onPress={() => props.nav.push({ name: "settings-iphone" })} /></If>
-      </Section></If>
+      </Section>
 
       <If when={!onWeb()}><Section title="Calendar">
           <SwitchRow testID="strong-alerts" lead={tile("bell")} title="Strong calendar alerts" checked={strongAlerts()} onChange={(on) => void setStrongAlerts(on)} />

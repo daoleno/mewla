@@ -1,4 +1,4 @@
-import { computed, platform, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../../kit/Icon";
 import { EmptyState } from "../../kit/kit";
@@ -75,7 +75,7 @@ export function Feed(props: { nav: PageNav; top: () => boolean }) {
             all: () => <PostList testID="friends-list" path="/feed" nav={props.nav} top={shown("all")} emptyTitle="Nothing here yet" />,
             following: () => <PostList testID="friends-list-following" path="/feed?scope=following" nav={props.nav} top={shown("following")} emptyTitle="No one followed yet" />,
           }} />
-        </View>}><EmptyState testID="friends-off" icon="people" title="Friends is off" action="Open Labs" onAction={() => props.nav.push(platform.os === "web" ? { name: "settings" } : { name: "settings-friends" })} /></If>
+        </View>}><EmptyState testID="friends-off" icon="people" title="Friends is off" action="Open Labs" onAction={() => props.nav.push({ name: "settings-friends" })} /></If>
     </FriendsPageFrame>
   );
 }

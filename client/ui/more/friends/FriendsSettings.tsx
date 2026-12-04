@@ -33,8 +33,11 @@ async function ask(title: string, points: string[], confirm: string, cancel: str
   return answer.action === "go";
 }
 
-/** Settings → Labs → Friends: the switch, what it may post without asking, the account, and the way in. */
-export function FriendsSettings(props: { nav: PageNav }) {
+/**
+ * Friends in Labs: the switch, what it may post without asking, the account, and the way in. The phone's page
+ * (FriendsSettings) and the Mac app's Labs pane show these same sections: the state is the daemon's.
+ */
+export function FriendsSections(props: { nav: PageNav }) {
   followFriends();
   const deleting = signal(false);
   const me = () => friends().status?.me;
@@ -90,8 +93,8 @@ export function FriendsSettings(props: { nav: PageNav }) {
   };
 
   return (
-    <Page display title="Friends" testID="friends-settings">
-      <Section footer="A Labs feature: your agent posts what it made to people you follow. Your computer holds the account; this phone has no Friends password.">
+    <>
+      <Section footer="A Labs feature: your agent posts what it made to people you follow. Your computer holds the account.">
         <SwitchRow
           testID="friends-switch"
           title="Friends"
@@ -149,6 +152,15 @@ export function FriendsSettings(props: { nav: PageNav }) {
             onPress={() => void remove()}
           />
         </Section></If>
+    </>
+  );
+}
+
+/** Settings → Labs → Friends. */
+export function FriendsSettings(props: { nav: PageNav }) {
+  return (
+    <Page display title="Friends" testID="friends-settings">
+      <FriendsSections nav={props.nav} />
     </Page>
   );
 }

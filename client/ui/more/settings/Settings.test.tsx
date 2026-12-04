@@ -593,7 +593,7 @@ describe("In a browser", () => {
   const mac = { enabled: true, state: "ready", summary: "Agents on Studio can use your iPhone." };
   const alertCalls = ["calendar.alertsSetStrong", "calendar.alertsCapabilities", "calendar.alertsOpenSettings", "phone.status", "phone.follow"];
 
-  test("Virtual screen is offered; no Labs (Friends, iPhone use), Phone use or Calendar section, and nothing asks the device", async () => {
+  test("Virtual screen and Labs (Friends, no iPhone use) are offered; no Phone use or Calendar section, and nothing asks the device for them", async () => {
     const c = computer({ name: "settings" }, () => null, {
       platform: "web",
       network: {
@@ -606,9 +606,11 @@ describe("In a browser", () => {
     for (const name of alertCalls) handlers[name] = () => null;
     const app = await open(HARNESS, { ...c.options, host: { ...c.options.host, handlers } });
     await app.waitFor("id:settings-virtual-screen");
-    for (const id of ["settings-friends", "settings-phone", "settings-iphone", "strong-alerts", "full-screen-alerts"]) expect(app.shows(`id:${id}`)).toBe(false);
+    // Friends lives on the computer, so a browser on it has the switch; iPhone use is the phone's alone.
+    expect(app.shows("id:settings-friends")).toBe(true);
+    expect(app.texts()).toContain("Labs");
+    for (const id of ["settings-phone", "settings-iphone", "strong-alerts", "full-screen-alerts"]) expect(app.shows(`id:${id}`)).toBe(false);
     expect(app.texts()).not.toContain("Calendar");
-    expect(app.texts()).not.toContain("Labs");
     for (const word of ["Appearance", "Pet", "About", "Privacy Policy", "Support", "Open-source Licenses"]) expect(app.texts()).toContain(word);
     await app.wait(200);
     expect(app.requests().some((r) => r.url.startsWith("http://desk.test:9877/iphone"))).toBe(false);

@@ -154,13 +154,12 @@ describe("the Friends feed", () => {
     await app.waitFor("id:friends-switch");
   });
 
-  test("in a browser, with Friends off, Open Labs leads to Settings, which offers no Friends switch there", async () => {
+  test("in a browser, with Friends off, Open Labs leads to the Friends switch", async () => {
     const c = computer({ signed_in: true, enabled: false, handle: "me", drafts: [], max_drafts: 5 }, () => undefined, { name: "friends" });
     const app = await open(HARNESS, { ...c.options, platform: "web" });
     await app.waitFor("text:Friends is off");
     await app.press("id:friends-off-action");
-    await app.waitFor("id:settings");
-    expect(app.shows("id:friends-switch")).toBe(false);
+    await app.waitFor("id:friends-switch");
   });
 
   test("blocking someone from a post's menu asks, then their posts leave the list", async () => {

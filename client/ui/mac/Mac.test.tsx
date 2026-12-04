@@ -201,6 +201,37 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => posts.some((body) => body.includes("accessibility")), { timeout: 5_000 });
   }, 30_000);
 
+  test("Settings › Labs: Friends has its switch and settings on the Mac, the computer's own state", async () => {
+    const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const me = { id: "u-me", handle: "me", handle_changed: false, agent_name: "Dango", pet_id: "p05", bio: "", auto_post: false, daily_cap: 3, auto_today: 0, unread: 0 };
+    let enabled = false;
+    const ops: string[] = [];
+    const status = () => ({ signed_in: true, account: "me@example.com", enabled, handle: "me", me: enabled ? me : undefined, drafts: [], max_drafts: 5 });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "labs" }, {}, { "secure.get": () => null, "secure.set": () => {}, "secure.remove": () => {} }),
+      network: {
+        "GET http://127.0.0.1:1/friends": () => json(status()),
+        "POST http://127.0.0.1:1/friends": (request: { body?: string | null }) => {
+          const op = JSON.parse(request.body ?? "{}") as { op: string };
+          ops.push(op.op);
+          if (op.op === "enable") enabled = true;
+          if (op.op === "disable") enabled = false;
+          return json(status());
+        },
+        "GET http://127.0.0.1:1/quick-screen": () => json({ enabled: false }),
+        "GET http://127.0.0.1:1/agent-use": () => json({ enabled: true, browser: { state: "ready", summary: "x" }, computer: { state: "ready", summary: "x", permissions: [] } }),
+      },
+    });
+    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
+    await app.waitFor("id:mac-settings >> id:friends-switch", { timeout: 10_000 });
+    expect(app.shows("id:mac-settings >> id:friends-auto-post")).toBe(false);
+    await app.press("id:mac-settings >> id:friends-switch");
+    await app.waitUntil(() => enabled, { timeout: 5_000 });
+    await app.waitFor("id:mac-settings >> id:friends-auto-post", { timeout: 8_000 });
+    expect(app.shows("id:mac-settings >> id:friends-delete")).toBe(true);
+    expect(ops).toContain("enable");
+  }, 30_000);
+
   // The owner's 12-02 perch: the window 1280 wide behind other apps, a Session waiting on him ("1 needs you").
   const waiting = { id: "w-wait", name: "release notes", status: "blocked", needs_attention: true, cwd: "/home/me/mewla", command: "claude", provider: "claude", updated_at: Date.now() };
 

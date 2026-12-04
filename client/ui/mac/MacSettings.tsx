@@ -15,6 +15,7 @@ import { appUpdateRow } from "../../core/update/appUpdate";
 import { appUpdateOwner } from "../update/update";
 import { appearance, chooseAppearance, type Appearance } from "../more/settings/Settings";
 import type { MorePage } from "../more/routes";
+import { FriendsSections } from "../more/friends/FriendsSettings";
 import { pet } from "../pets/pets";
 import { connection, current } from "../session";
 import { runDesktopCommand } from "../shell/desktop/Overlays";
@@ -305,7 +306,7 @@ function Access() {
 }
 
 /**
- * Labs: trials, each off until turned on. Screen in Quick Chat (mac/glance.ts): Quick Chat reads the window it opens
+ * Labs: trials, each off until turned on. Friends (more/friends: the current computer's, as on the phone), then Screen in Quick Chat (mac/glance.ts): Quick Chat reads the window it opens
  * over, and Brain may act on the screen. Turned on, Mewla takes the person to the first permission it lacks
  * (System Settings at its list, with the panel), so only the switch there is left; the rows stay until both count.
  */
@@ -349,6 +350,8 @@ function Labs() {
   return (
     <View>
       <Heading title="Labs" />
+      {/* Friends: the current computer's account and switch, the same sections as the phone's Labs → Friends. */}
+      <FriendsSections nav={{ push: openInWindow, pop: () => {} }} />
       <ThisMacOnly />
       <If when={isThisMac(current()) && quickScreen()}><>
         <Section>
