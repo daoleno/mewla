@@ -23,7 +23,10 @@ import (
 //   - the closure judge leaves the Work alone until the Worker has acted on
 //     it: while its Session is at work, and for settleDebounce after it;
 //   - a Worker another one took over, or whose Work's wait ended, is kept for
-//     WaitDefaultEnd after the person last wrote to it.
+//     WaitDefaultEnd after the person last wrote to it;
+//   - a closed Work's Session the person wrote to after its turn is torn down
+//     only once it rests, even when its turn reported done (the Worker may be
+//     answering them; before 12-04 it was cut off at once).
 //
 // What a person types into the terminal goes to the agent keystroke by
 // keystroke and is not seen here; the Chat composer's message is.

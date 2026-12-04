@@ -2,7 +2,6 @@ package watcher
 
 import (
 	"errors"
-	"github.com/daoleno/mewla/daemon/classifier"
 	"strings"
 	"testing"
 	"time"
@@ -170,26 +169,5 @@ func TestRestingCleanupWaitsEvenForAReportedTurn(t *testing.T) {
 	}
 	if kills := backend.kills(); len(kills) != 0 {
 		t.Fatalf("a Session not proven at rest was killed: %v", kills)
-	}
-}
-
-// Adam (12-04): a Worker reported done, he wrote to it in its Session, and its
-// Work closed while it answered him: the Session was torn down at once, its
-// turn having reported its end. A listed Session is torn down only once it
-// has rested, however its Work closed.
-func TestCompletedCleanupOfAReportedTurnWaitsWhileTheWorkerAnswersThePerson(t *testing.T) {
-	w := New(0)
-	backend := useFakeSessionBackend(w, newFakeSessionBackend())
-	backend.set("%1", fakeOwned)
-	w.workers["%1"] = &classifier.Worker{ID: "%1", Command: "claude", Delegated: true, State: classifier.StateRunning}
-	w.SetTurnLedger(&fakeTurnLedger{turns: map[string]TurnSnapshot{
-		"%1": {SessionID: "%1", TurnID: "turn", Status: TurnDone, SignalProtocol: true},
-	}})
-	err := w.KillCompletedSession("%1", "turn")
-	if !errors.Is(err, ErrSessionNotIdle) {
-		t.Fatalf("err = %v, want ErrSessionNotIdle", err)
-	}
-	if kills := backend.kills(); len(kills) != 0 {
-		t.Fatalf("a Worker answering the person was killed: %v", kills)
 	}
 }

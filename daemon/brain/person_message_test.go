@@ -221,9 +221,40 @@ func TestBrainIsToldAboutThePersonsMessagesToWorkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	agents := string(mustReadFile(t, store.workspaceInstructionsPath()))
-	for _, want := range []string{"the person writing to its Worker (a person.message event) reopens it", "Continue with that Worker (worker send -work-id), carrying the background"} {
+	for _, want := range []string{"the person writing to its Worker (a person.message event) reopens it", "Read them before closing; continue with that Worker (worker send -work-id)"} {
 		if !strings.Contains(agents, want) {
 			t.Fatalf("AGENTS.md lacks %q", want)
 		}
+	}
+}
+
+// Adam's sent message, as the isolated daemon showed it (12-04): the Worker
+// reported done, the person wrote to it, and Brain closed the Work while the
+// Worker answered: the Session was torn down at once, its turn having reported
+// its end. A Session the person wrote to after its turn waits until it rests.
+func TestBrainsCloseWaitsForAWorkerAnsweringThePerson(t *testing.T) {
+	store, service, item, claimed := hostHandlingFixture(t)
+	endLiveCaseHostTurn(t, store, service, claimed)
+	fw := service.watcher.(*fakeWatcher)
+	if _, _, err := service.NotePersonMessage("worker", "req-1", adamBackground); err != nil {
+		t.Fatal(err)
+	}
+	fw.busy = map[string]bool{"worker": true}
+	current, err := store.Work(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CloseWork(WorkCloseRequest{WorkID: item.ID, ExpectedRevision: current.Revision, Status: WorkDone, Actor: "brain", Reason: "deployed"}); err != nil && !strings.Contains(err.Error(), "cleanup") {
+		t.Fatal(err)
+	}
+	if entry, ok := reclaimSet(t, store)["worker"]; !ok || !entry.PersonSpoke {
+		t.Fatalf("the closed Work's Session is not marked as written to: %+v", entry)
+	}
+	if err := service.ReconcileCompletedSessions(); containsSession(fw.killed, "worker") {
+		t.Fatalf("a Worker answering the person was torn down: %v %v", fw.killed, err)
+	}
+	fw.busy = nil
+	if err := service.ReconcileCompletedSessions(); err != nil || !containsSession(fw.killed, "worker") {
+		t.Fatalf("the Worker was not reclaimed once it rested: %v %v", fw.killed, err)
 	}
 }

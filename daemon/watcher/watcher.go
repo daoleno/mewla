@@ -4896,10 +4896,6 @@ func loginShellFromPasswd() string {
 
 // KillCompletedSession shares the input lock with sends, so acceptance cleanup
 // cannot kill a newer turn admitted between its eligibility read and teardown.
-// The Session is torn down only once it has rested (sessionRest), even when
-// its turn reported its end: a Worker may be answering the person, who wrote
-// to it after its report (Adam 12-04: a closed Work's Worker was torn down at
-// once, in the middle of its answer to his message).
 func (w *Watcher) KillCompletedSession(sessionID, turnID string) error {
 	if remote, ok := w.remoteFor(sessionID); ok {
 		_, err := w.invokeRemote(remote, sessionID, RemoteKillCompleted, RemoteArgs{TurnID: turnID})
@@ -4909,9 +4905,9 @@ func (w *Watcher) KillCompletedSession(sessionID, turnID string) error {
 }
 
 // KillRestingSession is KillCompletedSession for a Session whose Work may
-// still be open (a newer Worker took it over, or its wait ran out): even one
-// the list does not show waits until it has rested, so a Worker that went on
-// after its report is never cut off.
+// still be open (a newer Worker took it over, or its wait ran out): even a turn
+// that reported its end is torn down only once the Session has rested, so a
+// Worker that went on after its report is never cut off.
 func (w *Watcher) KillRestingSession(sessionID, turnID string) error {
 	if remote, ok := w.remoteFor(sessionID); ok {
 		_, err := w.invokeRemote(remote, sessionID, RemoteKillResting, RemoteArgs{TurnID: turnID})
@@ -4932,6 +4928,10 @@ func (w *Watcher) killOwnedSession(sessionID, turnID string, alwaysRest bool) er
 		if !found || turn.TurnID != turnID || !turn.SignalProtocol {
 			return fmt.Errorf("completed Session %s ownership changed", sessionID)
 		}
+		// A turn whose Worker never reported its end (it stopped silently, was
+		// released as lost, ended on a provider error, or its Work was closed
+		// under it) is removed only once the Session has rested (sessionRest).
+		reported := turn.Status == TurnDone || turn.Status == TurnFailed
 		pending, err := w.pendingInputAdmissions(sessionID)
 		if err != nil {
 			return err
@@ -4957,14 +4957,7 @@ func (w *Watcher) killOwnedSession(sessionID, turnID string, alwaysRest bool) er
 				return err
 			}
 		}
-		// Whether or not its turn reported an end (a Worker that stopped
-		// silently, was released as lost, ended on a provider error, had its
-		// Work closed under it, or answers the person after its report), a
-		// listed Session is removed only once it has rested (sessionRest).
-		// One the list does not show, whose turn reported its end, has nobody
-		// on it.
-		reported := turn.Status == TurnDone || turn.Status == TurnFailed
-		if !reported || alwaysRest || w.GetWorker(sessionID) != nil {
+		if !reported || alwaysRest {
 			if err := w.sessionSettled(sessionID, time.Now().UTC()); err != nil {
 				return err
 			}

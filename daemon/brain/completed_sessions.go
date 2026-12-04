@@ -16,6 +16,10 @@ type ReclaimableTurn struct {
 	// over, or the Work's wait has ended): its Session is torn down only once
 	// it has rested, even when the Turn reported its end.
 	Open bool
+	// PersonSpoke is true when the person wrote to this Session after its
+	// Turn last moved (person_message.go): the Worker may still be answering
+	// them, so its Session too is torn down only once it has rested.
+	PersonSpoke bool
 	// Why names the fact that makes the Session reclaimable, for the log.
 	Why string
 }
@@ -101,7 +105,7 @@ func (s *Store) CompletedOwnedTurns(workID string) ([]ReclaimableTurn, error) {
 		if st == nil {
 			continue
 		}
-		entry := ReclaimableTurn{TurnSnapshot: turn.snapshot()}
+		entry := ReclaimableTurn{TurnSnapshot: turn.snapshot(), PersonSpoke: spoke[turn.SessionID].After(lastTurnAt(turn))}
 		switch {
 		case st.Status.Terminal():
 			entry.Why = reclaimWorkClosed

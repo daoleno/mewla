@@ -636,11 +636,10 @@ readable record, the screen must sit at the agent's empty input prompt,
 unchanged for 60 s. A Session that is closed for any of these reasons, or is
 an open Work's Worker whose turn reported done, still waits for rest. Until
 then the teardown waits, which is not an error; a wait that lasts 10 minutes
-for the same reason is logged once with that reason. This holds for a closed
-Work's listed Session whose turn reported its end too: before 12-04 it was torn
-down at once, cutting off a Worker answering the person. Only a Session the
-list no longer shows, whose turn reported its end, goes without a look at its
-rest. Besides Work changes and
+for the same reason is logged once with that reason. A closed Work's Session
+whose turn reported its end goes at once, unless the person wrote to it after
+that turn: then it too waits for rest (before 12-04 it was torn down at once,
+cutting off a Worker answering the person). Besides Work changes and
 startup, the 10 s supervision pass runs this cleanup; a Session the pass was
 refused is asked again only by a later Work close or restart. A finished
 scheduled-action run (Calendar) reclaims its Worker Session the same way: once

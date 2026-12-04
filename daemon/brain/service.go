@@ -421,8 +421,11 @@ func (s *Service) reconcileCompletedSessionsWith(workID string, periodic bool) e
 		if periodic && refused {
 			continue
 		}
-		if entry.Open && resting == nil {
-			continue // only a watcher that can wait for rest may close an open Work's Session
+		// An open Work's Session, and one the person wrote to after its turn
+		// (the Worker may be answering them), go only once they rest.
+		waitRest := entry.Open || entry.PersonSpoke
+		if waitRest && resting == nil {
+			continue // only a watcher that can wait for rest may close such a Session
 		}
 		if s.personHold != nil {
 			if why := s.personHold(turn.SessionID); why != "" {
@@ -435,7 +438,7 @@ func (s *Service) reconcileCompletedSessionsWith(workID string, periodic bool) e
 		}
 		listed := s.watcher.GetWorker(turn.SessionID) != nil
 		err := s.teardownSessionWith(turn.SessionID, func(id string) error {
-			if entry.Open {
+			if waitRest {
 				return resting.KillRestingSession(id, turn.TurnID)
 			}
 			return s.watcher.KillCompletedSession(id, turn.TurnID)

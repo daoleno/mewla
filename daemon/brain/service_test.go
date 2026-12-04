@@ -638,10 +638,9 @@ func (w *fakeWatcher) KillCompletedSession(sessionID, turnID string) error {
 	if worker := w.GetWorker(sessionID); worker != nil && (worker.Hidden || !worker.Delegated) {
 		return fmt.Errorf("not a delegated Worker")
 	}
-	// As the watcher does: a listed Session waits until it sits idle at its
-	// prompt, even when its turn reported its end (the Worker may be
-	// answering the person).
-	if w.busy[sessionID] {
+	// As the watcher does: a turn that never reported its end waits until
+	// its Session sits idle at its prompt.
+	if !watcher.TurnImmutable(turn.Status) && w.busy[sessionID] {
 		return watcher.ErrSessionNotIdle
 	}
 	return w.KillSession(sessionID)
