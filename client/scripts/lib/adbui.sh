@@ -33,19 +33,32 @@ if exact or partial:
     print(exact or partial)
 ' "$1"
 }
+# A busy emulator's system can stop answering for a moment ("Pixel Launcher isn't responding", v0.4.49's first run): that
+# dialog covers the app, and is answered Wait, as a person would, while a node is waited for.
+calm() {
+  local xml="$1" at
+  [[ "$xml" == *"isn't responding"* ]] || return 1
+  at=$(printf '%s' "$xml" | find_node "Wait")
+  [[ -n "$at" ]] && adb shell input tap $at
+  return 0
+}
 tap() {
-  local deadline=$((SECONDS + ${2:-20})) at
+  local deadline=$((SECONDS + ${2:-20})) at xml
   while ((SECONDS < deadline)); do
-    at=$(screen | find_node "$1")
+    xml=$(screen)
+    calm "$xml" && { sleep 1; continue; }
+    at=$(printf '%s' "$xml" | find_node "$1")
     if [[ -n "$at" ]]; then adb shell input tap $at; return 0; fi
     sleep 1
   done
   return 1
 }
 shows() {
-  local deadline=$((SECONDS + ${2:-1}))
+  local deadline=$((SECONDS + ${2:-1})) xml
   while ((SECONDS < deadline)); do
-    [[ -n "$(screen | find_node "$1")" ]] && return 0
+    xml=$(screen)
+    calm "$xml" && { sleep 1; continue; }
+    [[ -n "$(printf '%s' "$xml" | find_node "$1")" ]] && return 0
     sleep 1
   done
   return 1
