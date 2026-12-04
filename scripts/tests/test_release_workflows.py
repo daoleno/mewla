@@ -102,10 +102,10 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
         self.assertIn("daemon:", RELEASE)
         self.assertIn("android:", RELEASE)
         gate = between(RELEASE, "  release-ready:\n", "\n  publish:\n    name:")
-        self.assertIn("needs: [validate, daemon, daemon-linux-arm64, daemon-windows, daemon-darwin, android, android-launch, mac-app, stage]", gate)
+        self.assertIn("needs: [validate, daemon, daemon-linux-arm64, daemon-windows, android, android-launch, mac-app, stage]", gate)
         self.assertIn("if: always()", gate)
         # Cancelled or skipped is not passed; only a candidate's unsigned stage may be skipped.
-        self.assertIn('ok = result == "success" or (job == "stage" and result == "skipped" and mode == "candidate") or (job == "mac-app" and result == "skipped" and mode == "release" and beta) or (job == "daemon-darwin" and result == "skipped" and not beta)', gate)
+        self.assertIn('ok = result == "success" or (job == "stage" and result == "skipped" and mode == "candidate") or (job == "mac-app" and result == "skipped" and mode == "release" and beta)', gate)
         publish = between(RELEASE, "\n  publish:\n    name:", "  ios-testflight:\n")
         self.assertIn("needs: [validate, release-ready]\n    if: needs.validate.outputs.publish == 'true'\n", publish)
         # Nothing lets publication run past a red or missing gate.
@@ -212,6 +212,9 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
     def test_the_mac_apps_own_daemon_is_the_darwin_archive_on_one_macos_runner(self):
         # A stable release and a candidate run one macOS job: the Mac app's signed Contents/Helpers/mewla is checked and
         # run as every daemon is, then handed to stage under the darwin archive's name; only a beta builds it apart.
+        # Not a need of release-ready: a skipped need skips every job below it, publish included (v0.4.50's first run).
+        gate = between(RELEASE, "  release-ready:\n", "\n  publish:\n    name:")
+        self.assertNotIn("daemon-darwin", gate.split("needs:", 1)[1].split("\n", 1)[0])
         darwin = between(RELEASE, "  daemon-darwin:\n", "  android:\n")
         self.assertIn("if: needs.validate.outputs.mode == 'release' && contains(needs.validate.outputs.tag, '-beta.')", darwin)
         mac = between(RELEASE, "  mac-app:\n", "  stage:\n")

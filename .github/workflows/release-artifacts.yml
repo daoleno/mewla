@@ -713,12 +713,15 @@ jobs:
           path: dist-download/${{ needs.validate.outputs.tag }}
           if-no-files-found: error
 
+  # daemon-darwin (a beta's only) is not among these needs: GitHub skips every job below a skipped one, so a stable
+  # release, where it is skipped, would publish nothing (v0.4.50's first run). stage gates it: it fails when that job ends
+  # without the darwin daemon, which the job hands over only after running it.
   # The one gate in front of publication: every build, run, upgrade and signing job of this run
   # succeeded. Cancelled or skipped counts as not passed; the only skip allowed is the stage of a
   # candidate, which is never signed. Publication needs this job and nothing overrides it.
   release-ready:
     name: Every check passed
-    needs: [validate, daemon, daemon-linux-arm64, daemon-windows, daemon-darwin, android, android-launch, mac-app, stage]
+    needs: [validate, daemon, daemon-linux-arm64, daemon-windows, android, android-launch, mac-app, stage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -737,9 +740,8 @@ jobs:
           bad = []
           for job, need in sorted(needs.items()):
               result = need["result"]
-              # Skipped is allowed for a candidate's unsigned stage, for a beta's Mac app (a beta has no Mac files), and for
-          # daemon-darwin outside a beta (the Mac app's own daemon is the darwin archive, run in mac-app).
-              ok = result == "success" or (job == "stage" and result == "skipped" and mode == "candidate") or (job == "mac-app" and result == "skipped" and mode == "release" and beta) or (job == "daemon-darwin" and result == "skipped" and not beta)
+              # Skipped is allowed for a candidate's unsigned stage and for a beta's Mac app (a beta has no Mac files).
+              ok = result == "success" or (job == "stage" and result == "skipped" and mode == "candidate") or (job == "mac-app" and result == "skipped" and mode == "release" and beta)
               print(f"{'ok  ' if ok else 'FAIL'} {job}: {result}")
               if not ok:
                   bad.append(job)
