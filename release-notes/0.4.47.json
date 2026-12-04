@@ -20,5 +20,7 @@
       ]
     }
   ],
-  "fixes": []
+  "fixes": [
+    "Find lights the words you searched for in the thread itself, lists, bold, links, tables and code."
+  ]
 }
