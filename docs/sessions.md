@@ -107,6 +107,13 @@ it opens [Git review](#git-review).
 When a Session is blocked on a prompt the chat cannot answer, it opens on the
 Terminal by itself.
 
+A Session that ends while you are in it (a Worker whose Work closed) keeps its
+chat, its name and whatever you typed in its composer; the header reads
+**Ended**. Your computer does not close a Worker's Session while you have it
+open, or while its composer holds text you have not sent (for up to a day), and
+what you send to a Worker is recorded on its Work
+([Brain and Work](brain-and-work.md#watch-and-steer-workers)).
+
 ### Copy and paste in the Terminal on a phone
 
 Press and hold a word to select it. Drag either handle to stretch the selection

@@ -5,7 +5,9 @@
       "date": "2026-12-04",
       "highlights": [],
       "fixes": [
-        "Friends has its Labs switch on the computer too: Mac app Settings, and a browser's Settings."
+        "Friends has its Labs switch on the computer too: Mac app Settings, and a browser's Settings.",
+        "A Worker's Session stays open while you read or type in it; what you send to it reopens its Work.",
+        "A finished Worker opens from its Work: read its whole conversation after it closed."
       ]
     },
     {

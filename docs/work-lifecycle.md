@@ -618,7 +618,12 @@ began). Until then the Work's own Worker keeps its conversation: a reviewer
 waiting for the author's push, a Worker waiting on an answer. An `until_done`
 Work keeps its Worker while it is open, and a result Brain has not settled
 keeps it too. A Session with an Attempt or a prompt on its way in is never
-reclaimed. The Turn need not have reported its end: a Worker that stopped
+reclaimed. A Session the person holds is never torn down, whatever closed its
+Work: one an app has on screen (`set_active_worker`), and one whose composer
+holds text the person typed and has not sent (`session_draft`, reported by the
+app as it changes, kept in the daemon's memory for a day at most). A Worker the
+person wrote to (below) is kept, when superseded or past its wait's end, for a
+day after that message. The Turn need not have reported its end: a Worker that stopped
 without a report, was released as lost, ended on a provider error that will
 not be retried, or had its Work closed under it is reclaimed too, once its
 Session rests. Resting is decided by the agent's own record (its hooks or
@@ -631,7 +636,11 @@ readable record, the screen must sit at the agent's empty input prompt,
 unchanged for 60 s. A Session that is closed for any of these reasons, or is
 an open Work's Worker whose turn reported done, still waits for rest. Until
 then the teardown waits, which is not an error; a wait that lasts 10 minutes
-for the same reason is logged once with that reason. Besides Work changes and
+for the same reason is logged once with that reason. This holds for a closed
+Work's listed Session whose turn reported its end too: before 12-04 it was torn
+down at once, cutting off a Worker answering the person. Only a Session the
+list no longer shows, whose turn reported its end, goes without a look at its
+rest. Besides Work changes and
 startup, the 10 s supervision pass runs this cleanup; a Session the pass was
 refused is asked again only by a later Work close or restart. A finished
 scheduled-action run (Calendar) reclaims its Worker Session the same way: once
@@ -661,7 +670,18 @@ keep it that way, and they are kept apart on purpose.
 
 **Facts, decided in code.** A Work is never touched while a Worker Attempt is
 live, a prompt is in flight, Brain is reading its result, a question awaits the
-user, or a wait awaits a future input. A closed Calendar run closes its Work
+user, a wait awaits a future input, or the person's latest message to its
+Worker has not been acted on (it arrived less than 3 minutes ago, or the
+Session it went to has not rested since).
+
+**The person writing to a Worker** (12-04, `brain/person_message.go`). What the
+person sends from a delegated Worker's Chat is a follow-up on that Session's
+Work: a `person.message` event (not actionable: Brain is not woken, the Worker
+already has it; Brain's `work list -id`, the closure judge, the progress judge
+and later Workers read it), and a closed Work reopens whoever closed it
+(`lifecycle.ActorPerson`; Brain's and the runtime's closes stay final for
+Brain). Text typed into the Terminal goes to the agent key by key and is not
+seen. A closed Calendar run closes its Work
 (a failed run cancels it; Calendar already posts the failure to the thread).
 The run's result, or its failure reason, rides the closing event as the Work's
 last result (up to 2,500 characters), so the progress judge and the leftovers

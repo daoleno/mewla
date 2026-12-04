@@ -252,7 +252,7 @@ Open its Work**. Work detail shows the state ("Needs you", "N running" or
 | --- | --- |
 | **Question** | What Brain asks, with its answers; answering here answers it everywhere |
 | **Details** | Folded while Brain asks: what it is doing, the brief (four lines until tapped), outcomes |
-| **Workers** | Each Worker; tap one for its Session |
+| **Workers** | Each Worker; tap one for its Session, or once it ended, its conversation to read |
 | **Work file** | The Work's notes, to read or edit |
 | **Ask Brain about this** | Back to Brain with the Work quoted in the composer, below anything you had typed there |
 | **Snooze 1 hour** | Takes it out of Needs you for an hour |
@@ -458,7 +458,14 @@ clients, not capabilities: no `codex-high`.
 ## Watch and steer Workers
 
 Workers are in the tray like any other Session: open one, read it as Chat or
-Terminal, type into it. From the computer:
+Terminal, type into it. What you send to a Worker from its Chat is a follow-up
+on its Work: it is recorded on the Work (Brain, the Work's judges and a later
+Worker read it), a closed Work opens again, and the Work is not judged finished
+until the Worker has answered. A Worker's Session is not closed under you while
+you have it open or have typed in its Chat and not sent (for up to a day). Text
+typed straight into its Terminal goes to the agent and is not recorded on the
+Work. Once a Worker ended, its row in Work detail opens its conversation to
+read. From the computer:
 
 ```sh
 mewla worker list --json
