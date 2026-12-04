@@ -1,6 +1,11 @@
 package work
 
-import "testing"
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
 
 // Turn recovery waits on Claude's compact_boundary after sending /compact.
 func TestClaudeConversationRecordsWhenItWasCompacted(t *testing.T) {
@@ -38,5 +43,31 @@ func TestClaudeConversationRecordsAFailedCompaction(t *testing.T) {
 			got.CompactFailure != "Compaction failed · attached media exceeds size limits" {
 			t.Fatalf("%s: compacted %q failed %q %q", name, got.CompactedAt, got.CompactFailedAt, got.CompactFailure)
 		}
+	}
+}
+
+// A real compaction (Claude Code 2.1.336 /compact, captured in testdata): the
+// summary that opens the compacted conversation is the one record that reads
+// like a message. It must stay marked as the provider's own, so Chat shows a
+// status row instead of the summary; the /compact bookkeeping records stay
+// off the conversation, and the person's and Claude's real messages stay.
+func TestClaudeConversationMarksARealCompactionSummaryAsTheProviders(t *testing.T) {
+	got, err := parseClaudeConversation(filepath.Join("testdata", "claude_compact.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shape []string
+	for _, event := range got.Events {
+		shape = append(shape, event.Kind+"/"+event.Origin)
+		if event.Origin == ConversationOriginProvider && !strings.HasPrefix(event.Body, "This session is being continued from a previous conversation") {
+			t.Fatalf("provider row is not the summary: %.80q", event.Body)
+		}
+	}
+	want := []string{"user_message/", "assistant_message/", "user_message/provider"}
+	if !slices.Equal(shape, want) {
+		t.Fatalf("events = %v, want %v", shape, want)
+	}
+	if got.CompactedAt == "" {
+		t.Fatal("compact_boundary not recorded")
 	}
 }

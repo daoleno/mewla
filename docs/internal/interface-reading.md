@@ -111,7 +111,8 @@ echo against. Rows stored before attachments were typed are not special-cased in
 the app; the retired `Uploaded files:` text list is plain text.
 
 A `user_message` says who wrote it in `origin`: empty is the person,
-`provider` is the provider itself (Claude's compaction summary), `delegated`
+`provider` is the provider itself (Claude's compaction summary: Chat shows it as one
+"Conversation compacted" row, never its text; Brain's wire row carries no body), `delegated`
 is the brief Mewla handed a delegated Worker (`work.ConversationOriginDelegated`).
 Only Claude marks `delegated`: its native record keeps the typed `Execute: `
 intent and the paste envelope (`work.UnwrapClaudeDelegatedInput`); a Codex

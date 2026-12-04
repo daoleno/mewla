@@ -676,3 +676,18 @@ func TestProviderRowsCarryTheirOriginAcrossReload(t *testing.T) {
 		}
 	}
 }
+
+// Claude's compaction summary is kept whole in the durable row (memory search
+// reads it) but reaches Chat only as a marked row without its text.
+func TestCompactionSummaryReachesChatWithoutItsText(t *testing.T) {
+	summary := "This session is being continued from a previous conversation that ran out of context.\n" + strings.Repeat("Summary line.\n", 2000)
+	item := TimelineItem{ID: "c1", Kind: timelineKindUserMessage, Role: "user", Body: summary, CreatedAt: time.Now(), Origin: TimelineOriginProvider}
+	event, ok := timelineItemToConversationEvent(item, 1)
+	if !ok || event.Kind != timelineKindUserMessage || event.Origin != work.ConversationOriginProvider || event.Body != "" {
+		t.Fatalf("event = %+v ok=%v", event, ok)
+	}
+	item.Origin = TimelineOriginTranscript
+	if event, _ := timelineItemToConversationEvent(item, 1); event.Origin != "" || event.Body == "" {
+		t.Fatalf("a message the person typed lost its text or gained an origin: %+v", event)
+	}
+}

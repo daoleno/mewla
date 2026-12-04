@@ -52,6 +52,9 @@ import { pluginNoticeTimelineItem } from "./pluginNoticeModel";
 import { pathBasename } from "./pathDisplay";
 import { choiceAnswerDetails, choiceAnsweredSummary } from "./claudeChoiceModel";
 
+/** The `origin` of a record the provider wrote itself (`work.ConversationOriginProvider`): a compaction summary. */
+const PROVIDER_ORIGIN = "provider";
+
 const COMMAND_OUTPUT_PREVIEW_LINES = 7;
 const COMMAND_OUTPUT_PREVIEW_CHARS = 1200;
 const TOOL_PAYLOAD_PREVIEW_LINES = 6;
@@ -141,6 +144,22 @@ export function buildTimelineFromSortedEvents(
   };
 
   for (const event of sortedEvents) {
+    if (event.kind === "user_message" && event.origin === PROVIDER_ORIGIN) {
+      // The summary the provider writes to open a compacted conversation is its own context, not
+      // something said in Chat: one status row, like the terminal's "Conversation compacted".
+      flushExploration();
+      items.push({
+        type: "activity",
+        id: timelineRowId(event),
+        timestamp: event.timestamp,
+        statusKey: "done",
+        title: "Conversation compacted",
+        tone: "neutral",
+        icon: "info",
+      });
+      continue;
+    }
+
     if (event.kind === "user_message" || event.kind === "assistant_message") {
       flushExploration();
       const body = cleanStructuredMessageText(event.body || "");

@@ -1080,6 +1080,12 @@ func timelineItemToConversationEvent(item TimelineItem, seq int) (work.CodexConv
 		}
 		if IsBrainInputAdmission(item) {
 			event.AdmissionSHA256 = admissionCorrelationDigest(item)
+		} else if item.Origin == TimelineOriginProvider {
+			// Claude's compaction summary: Chat shows one status row, never its
+			// text. The durable row keeps the body (memory search reads it).
+			event.Origin = work.ConversationOriginProvider
+			event.Body = ""
+			return event, true
 		} else if inner, ok := work.UnwrapClaudePasteDisplay(strings.TrimSpace(item.Body)); ok && strings.TrimSpace(inner) != "" {
 			event.Body = strings.TrimSpace(inner)
 		}
