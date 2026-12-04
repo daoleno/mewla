@@ -19,7 +19,7 @@ import { createChatTimeline } from "../../core/conversation/timeline";
 import type { BrainWorkResultEvent } from "../../core/timeline/brainWorkEvent";
 import type { BrainCurrentWork } from "../../core/timeline/types";
 import { workForCards } from "../../core/timeline/model";
-import { markWorkRead } from "../../core/work/brainWork";
+import { markWorkRead, workDetail } from "../../core/work/brainWork";
 import { goHome, homeShown, openFromBrain, openPage, trayOpen } from "../shell/nav";
 import type { TerminalRouteSessionHint } from "../../core/session/sessionRoute";
 
@@ -274,15 +274,23 @@ function ResultSheet() {
               openWorkerLine(untracked(line), openSession);
             }} />
           )}</Each>
-          {/* Nothing of it opens from here (its Session is gone and the Work names no Worker): its Work page. */}
-          <If when={!resultLines().some((line) => line.openable) && !(model()!.sessionId && workers().some((w) => w.id === model()!.sessionId))}><PillButton testID="work-sheet-open-work" title="Open Work" onPress={() => {
-              const id = untracked(resultSheet)!.workId;
-              close();
-              openWorkDetail(id);
-            }} /></If>
+          {/* Its Worker ended and the card names no Workers (a closed Work leaves the computer's current list): the
+              Work's page from the computer says who worked on it, and the Worker's conversation opens from that. */}
+          <If when={!resultLines().some((line) => line.openable) && !(model()!.sessionId && workers().some((w) => w.id === model()!.sessionId))}><PillButton testID="work-sheet-open-conversation" title={model()!.sessionId ? "Open conversation" : "Open Work"} onPress={() => void openEndedFromWork(untracked(resultSheet)!, close)} /></If>
         </View></If>
     </Sheet>
   );
+}
+
+/** A Work's Worker that ended, from a closed Work's sheet: its conversation, else the Work's page. */
+async function openEndedFromWork(model: WorkCardModel, close: () => void): Promise<void> {
+  const transport = connection() === "connected" ? currentTransport() : null;
+  const found = transport && model.sessionId
+    ? await workDetail(transport, model.workId).then((work) => workWorkerLines(work.worker_sessions, new Map(workers().map((w) => [w.id, w] as const))).find((line) => line.sessionId === model.sessionId && line.openable), () => undefined)
+    : undefined;
+  close();
+  if (found) openWorkerLine(found, openSession);
+  else openWorkDetail(model.workId);
 }
 
 /** Brain's menu is open (the header's ⋯). */

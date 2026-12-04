@@ -429,6 +429,22 @@ describe("a Work whose Worker ended, in Brain's thread (an ended Worker's conver
     expect(app.count("id:composer")).toBe(0);
   }, 40_000);
 
+  test("a closed Work the computer's current list no longer holds: Open conversation asks the computer who worked on it and opens that Worker, read only", async () => {
+    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({
+      brain,
+      conversations: { "brain-host": [line()], "%3": chat("Renamed it in the docs as well.") },
+      replies: { brain_work_detail: { type: "brain_work_detail", work: { work_id: "w-old", revision: 9, title: "Rename the app", status: "done", created_at: "2026-12-04T03:00:00Z", updated_at: "2026-12-04T03:10:00Z", worker_sessions: [ended("%3", "renamer")] } } },
+    }) });
+    await app.waitFor("id:work-line", { timeout: 10_000 });
+    await app.wait(500);
+    await app.press("id:work-line");
+    await app.waitFor("id:work-result-sheet");
+    await app.press("id:work-sheet-open-conversation");
+    await app.waitFor("text:Renamed it in the docs as well.", { timeout: 10_000 });
+    expect(app.texts()).toContain("renamer");
+    expect(app.count("id:composer")).toBe(0);
+  }, 20_000);
+
   test("a Work that still stands but whose one Worker ended: its row opens that Worker's conversation, read only", async () => {
     const current_work = [{ work_id: "w-wait", revision: 2, title: "Rename the app", status: "waiting", progress_mode: "waiting", unread_result: false, attempt_session_id: "%3", worker_sessions: [ended("%3", "renamer")] }];
     const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({

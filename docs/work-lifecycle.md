@@ -680,7 +680,12 @@ already has it; Brain's `work list -id`, the closure judge, the progress judge
 and later Workers read it), and a closed Work reopens whoever closed it
 (`lifecycle.ActorPerson`; Brain's and the runtime's closes stay final for
 Brain). Text typed into the Terminal goes to the agent key by key and is not
-seen. A closed Calendar run closes its Work
+seen.
+A Worker whose Session ended with its Work still opens in the app as its
+conversation, read only (the computer keeps it by the Session's last run): from
+Work detail's Worker row, from a closed Work's line in Brain's thread (its sheet's
+Open conversation, which asks the computer who worked on the Work), and from a
+Work card's one-Worker row. A closed Calendar run closes its Work
 (a failed run cancels it; Calendar already posts the failure to the thread).
 The run's result, or its failure reason, rides the closing event as the Work's
 last result (up to 2,500 characters), so the progress judge and the leftovers
