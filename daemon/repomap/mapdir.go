@@ -95,13 +95,28 @@ func Resolve(source, mapsRoot, out string) (Target, error) {
 		return Target{}, err
 	}
 	t.Dir = abs
-	if t.Root != "" && (t.Dir == t.Root || strings.HasPrefix(t.Dir, t.Root+string(filepath.Separator))) {
+	if canonical := canonicalPath(t.Dir); t.Root != "" && (canonical == t.Root || strings.HasPrefix(canonical, t.Root+string(filepath.Separator))) {
 		return Target{}, fmt.Errorf("the map folder %s is inside the repository; a map never writes into the repository it maps", t.Dir)
 	}
 	if t.URL != "" {
 		t.Root = filepath.Join(t.Dir, SourceDir)
 	}
 	return t, nil
+}
+
+// canonicalPath resolves the links of a path's longest existing ancestor, so
+// a folder not made yet compares with resolved paths (macOS /var is a link).
+func canonicalPath(p string) string {
+	rest := ""
+	for current := p; ; current = filepath.Dir(current) {
+		if resolved, err := filepath.EvalSymlinks(current); err == nil {
+			return filepath.Join(resolved, rest)
+		}
+		if filepath.Dir(current) == current {
+			return p
+		}
+		rest = filepath.Join(filepath.Base(current), rest)
+	}
 }
 
 func slugFor(name, identity string) string {

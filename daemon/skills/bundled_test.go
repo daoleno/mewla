@@ -3,6 +3,7 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -51,7 +52,7 @@ func TestInstallBundledOnlyIntoPresentAgentsAndRespectsThePerson(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".grok", "skills")); !os.IsNotExist(err) {
 		t.Fatalf("installed for an agent this home does not have: %v", err)
 	}
-	if info, err := os.Stat(filepath.Dir(skill)); err != nil || info.Mode().Perm() != 0o755 {
+	if info, err := os.Stat(filepath.Dir(skill)); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
 		t.Fatalf("Skill folder mode = %v, %v; want 0755", info.Mode(), err)
 	}
 	entries, _ := os.ReadDir(filepath.Join(home, ".claude", "skills"))

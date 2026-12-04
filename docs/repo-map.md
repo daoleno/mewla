@@ -15,8 +15,9 @@ minutes for a mid-size repository. Asking again later only redoes what changed.
 1. **What it is**: what the repository does and for whom, its stack, how to
    run it and how it ships, each with the file and line it comes from.
 2. **Architecture**: modules as boxes sized by their code lines, grouped into
-   layers, with the real imports between them as arrows. Tap a box to see what
-   the module does, its key files, who imports it and what it imports.
+   layers, with the real references between them as arrows: imports, and in
+   Rust the types one file uses from another. Tap a box to see what the module
+   does, its key files, what uses it and what it uses.
 3. **Key flows**: two to four journeys through the code, step by step, with
    the line where each step happens. Tap a location to read the lines.
 4. **Where change happens**: the files that are both large and often

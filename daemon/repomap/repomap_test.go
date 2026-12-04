@@ -133,6 +133,13 @@ func TestRunNeverWritesIntoTheRepositoryAndRefreshListsWhatChanged(t *testing.T)
 	if _, err := Resolve(root, t.TempDir(), filepath.Join(root, "map")); err == nil {
 		t.Fatal("a map folder inside the repository was accepted")
 	}
+	// The same check through a link to the repository (macOS TMPDIR is one).
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err == nil {
+		if _, err := Resolve(root, t.TempDir(), filepath.Join(link, "map")); err == nil {
+			t.Fatal("a map folder inside the repository, named through a link, was accepted")
+		}
+	}
 	maps := t.TempDir()
 	target, err := Resolve(root, maps, "")
 	if err != nil {

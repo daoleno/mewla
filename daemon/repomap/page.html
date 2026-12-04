@@ -323,13 +323,13 @@ footer p { margin: 4px 0; }
   (function () {
     var sec = document.getElementById("architecture");
     add(sec, [h("h2", null, "Architecture", badge("observed"), badge("inferred")),
-      h("p", { class: "lede", text: "Boxes are modules sized by code lines; arrows are real imports between them. Layers and names are read from the code. Tap a box." })]);
+      h("p", { class: "lede", text: "Boxes are modules sized by code lines; arrows are real references between them: imports, and in Rust the types one file uses from another. Layers and names are read from the code. Tap a box." })]);
     var grid = h("div", { class: "arch-grid" });
     arch = h("div", { class: "arch" });
     svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "edges");
     arch.appendChild(svg);
-    panel = h("aside", { class: "panel card empty" }, "Tap a module to see what it does, its key files, and who imports it.");
+    panel = h("aside", { class: "panel card empty" }, "Tap a module to see what it does, its key files, and what uses it.");
     var maxCode = Math.max.apply(null, D.modules.map(function (m) { return m.code; }).concat([1]));
     D.layers.forEach(function (layer, li) {
       var band = h("div", { class: "band", style: "--c:var(" + LAYER_COLORS[li % LAYER_COLORS.length] + ")" },
@@ -350,7 +350,7 @@ footer p { margin: 4px 0; }
       band.appendChild(boxes);
       arch.appendChild(band);
     });
-    add(sec, h("div", { class: "keyrow" }, h("span", { style: "--c:var(--in)" }, h("i"), "imports the selected module"), h("span", { style: "--c:var(--out)" }, h("i"), "imported by it"), h("span", { style: "--c:var(--edge)" }, h("i"), "other imports (wide screens)")));
+    add(sec, h("div", { class: "keyrow" }, h("span", { style: "--c:var(--in)" }, h("i"), "uses the selected module"), h("span", { style: "--c:var(--out)" }, h("i"), "used by it"), h("span", { style: "--c:var(--edge)" }, h("i"), "other references (wide screens)")));
     grid.appendChild(arch);
     grid.appendChild(panel);
     sec.appendChild(grid);
@@ -400,8 +400,8 @@ footer p { margin: 4px 0; }
         add(li, [c, k.why ? h("div", { style: "font-size:13px;margin-top:2px", text: k.why }) : null]);
         return li;
       }))] : null,
-      h("div", { class: "sub", text: "Imported by (" + callers.length + ")" }), rel(callers, "from"),
-      h("div", { class: "sub", text: "Imports (" + callees.length + ")" }), rel(callees, "to"),
+      h("div", { class: "sub", text: "Used by (" + callers.length + ")" }), rel(callers, "from"),
+      h("div", { class: "sub", text: "Uses (" + callees.length + ")" }), rel(callees, "to"),
       h("div", { class: "sub", text: "Largest files" }), h("div", { class: "chips" }, (m.top_files || []).map(function (f) { return h("span", { class: "chip mono", text: f }); })),
       m.authors && m.authors.length ? [h("div", { class: "sub", text: "Who works here" }), h("div", { class: "chips" }, m.authors.map(function (a) { return h("span", { class: "chip", text: a.name + " · " + a.count }); }))] : null
     ]);
