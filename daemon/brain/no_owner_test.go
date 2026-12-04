@@ -3,6 +3,7 @@ package brain
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -371,5 +372,107 @@ func TestAResultTheJudgeNeverSettlesIsListedAfterADay(t *testing.T) {
 	}
 	if got, _ := store.Work(item.ID); got.Status == WorkDone {
 		t.Fatal("a judge failure closed the Work")
+	}
+}
+
+// More Works than a list holds: the unread list is delivered as it is, not
+// replaced every minute by one with the same Works, and the rest wait for the
+// next list without being marked.
+func TestAFullListIsNotReplacedEveryMinute(t *testing.T) {
+	store, service, clock := waitEndFixture(t)
+	soon := clock.now.Add(time.Hour)
+	var all []Work
+	for i := 0; i < noOwnerListLimit+2; i++ {
+		all = append(all, parkedWork(t, store, service, fmt.Sprintf("wait %d", i), "a reply", &soon))
+	}
+	clock.advance(2 * time.Hour)
+	for range 3 {
+		raiseNoOwner(t, service)
+		clock.advance(time.Minute)
+	}
+	lists := noOwnerLists(t, store)
+	if len(lists) != 1 || lists[0].Status == WorkCancelled {
+		t.Fatalf("lists = %+v, want one open list", lists)
+	}
+	listed := listedOn(t, store, lists[0])
+	if len(listed) != noOwnerListLimit {
+		t.Fatalf("listed %d, want %d", len(listed), noOwnerListLimit)
+	}
+	unmarked := 0
+	for _, item := range all {
+		got, _ := store.Work(item.ID)
+		if got.Unowned == nil {
+			unmarked++
+		}
+	}
+	if unmarked != 2 {
+		t.Fatalf("unmarked = %d, want the 2 the list could not hold", unmarked)
+	}
+}
+
+// A list Brain was handed a day ago and still holds (a quarantined delivery)
+// no longer stops the next one, which carries its Works.
+func TestAStuckListDoesNotStopTheNext(t *testing.T) {
+	store, service, clock := waitEndFixture(t)
+	if err := store.SetHostSession("host", "codex"); err != nil {
+		t.Fatal(err)
+	}
+	soon := clock.now.Add(time.Hour)
+	first := parkedWork(t, store, service, "Release check", "the release", &soon)
+	clock.advance(2 * time.Hour)
+	raiseNoOwner(t, service)
+	if _, ok, err := store.ClaimNextReviewAction("host"); err != nil || !ok {
+		t.Fatalf("claim = %v %v", ok, err)
+	}
+	clock.advance(time.Hour)
+	raiseNoOwner(t, service)
+	if got := noOwnerLists(t, store); len(got) != 1 {
+		t.Fatalf("a list was raised while Brain had one: %d", len(got))
+	}
+	clock.advance(WaitDefaultEnd)
+	raiseNoOwner(t, service)
+	lists := noOwnerLists(t, store)
+	if len(lists) != 2 {
+		t.Fatalf("lists after a day stuck = %d, want 2", len(lists))
+	}
+	newest := lists[0]
+	if lists[1].CreatedAt.After(newest.CreatedAt) {
+		newest = lists[1]
+	}
+	if _, ok := listedOn(t, store, newest)[first.ID]; !ok {
+		t.Fatal("the next list does not carry the stuck list's Work")
+	}
+}
+
+// The list is Brain's: it never shows in the person's current Work or chat.
+func TestTheNoOwnerListNeverReachesThePerson(t *testing.T) {
+	store, service, clock := waitEndFixture(t)
+	if err := store.SetChatState(ChatState{ThreadID: "brain_thread"}); err != nil {
+		t.Fatal(err)
+	}
+	soon := clock.now.Add(time.Hour)
+	parkedWork(t, store, service, "Release check", "the release", &soon)
+	clock.advance(2 * time.Hour)
+	raiseNoOwner(t, service)
+	if len(noOwnerLists(t, store)) != 1 {
+		t.Fatal("no list raised")
+	}
+	snapshot, err := service.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, current := range snapshot.CurrentWork {
+		if strings.HasPrefix(current.ID, noOwnerWorkPrefix) {
+			t.Fatalf("the list is in the person's current Work: %+v", current)
+		}
+	}
+	rows, err := store.ThreadTimeline("brain_thread", 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if strings.Contains(row.Body, "no owner") || strings.Contains(row.WorkID, noOwnerWorkPrefix) {
+			t.Fatalf("the list reached the person's chat: %+v", row)
+		}
 	}
 }

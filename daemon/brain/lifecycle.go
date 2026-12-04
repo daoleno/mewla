@@ -3704,6 +3704,9 @@ func (s *Store) ProjectWorkInventory(workers []WorkerRef) (WorkInventory, error)
 	currentIDs := map[string]bool{}
 	userActions := latestWorkUserActions(database)
 	for _, item := range database.BrainWork {
+		if readOnceWork(item.ID) {
+			continue // Brain's own lists (no_owner.go) reach Brain by their event, never the person
+		}
 		mode := mustDeriveWorkProgressMode(database, item)
 		attentionState := WorkAttentionState("")
 		if reviewing[item.ID] {

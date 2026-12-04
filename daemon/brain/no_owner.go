@@ -257,9 +257,11 @@ func (s *Service) lastLine(item Work) string {
 // raiseNoOwner hands Brain the Works with no owner in one event on a list
 // Work of its own (no-owner:<time>), each once per state. While Brain has a
 // list (delivered or being read) nothing new is raised; a list Brain has not
-// been handed yet is replaced by a newer one that carries its Works too. The
-// marks on the listed Works are the durable record, so a restart neither
-// repeats a Work nor loses one.
+// been handed yet is replaced by a newer one that carries its Works first,
+// unless it is full. A list Brain was handed over a day ago and still holds
+// (a delivery the lane quarantined) no longer stops the next one, which
+// carries its Works. The marks on the listed Works are the durable record, so
+// a restart neither repeats a Work nor loses one.
 func (s *Service) raiseNoOwner() error {
 	if s == nil || s.store == nil {
 		return nil
@@ -270,7 +272,13 @@ func (s *Service) raiseNoOwner() error {
 		return err
 	}
 	open := found && last.Status != WorkDone && last.Status != WorkCancelled
-	if open && listHandled(s, last.ID) {
+	handled, stuck := false, false
+	if open {
+		if claimedAt, ok := listClaimedAt(s, last.ID); ok {
+			handled, stuck = true, now.Sub(claimedAt) >= WaitDefaultEnd
+		}
+	}
+	if handled && !stuck {
 		return nil // Brain has it; what is new waits for the next list
 	}
 	carried := map[string]bool{}
@@ -282,15 +290,19 @@ func (s *Service) raiseNoOwner() error {
 		for _, entry := range brief.Works {
 			carried[entry.WorkID] = true
 		}
+		if !handled && len(brief.Works) >= noOwnerListLimit {
+			return s.deliverNoOwnerList(last.ID) // full: the rest wait for the next list
+		}
 	}
 	listed, fresh := s.noOwnerWorks(now, carried)
+	fresh = fresh || (stuck && len(listed) > 0)
 	if !fresh {
-		if open {
+		if open && !handled {
 			return s.deliverNoOwnerList(last.ID)
 		}
 		return nil
 	}
-	if open {
+	if open && !handled {
 		if _, err := s.CloseWork(WorkCloseRequest{
 			WorkID: last.ID, ExpectedRevision: last.Revision, Status: WorkCancelled,
 			Actor: lifecycle.ActorRuntime, Reason: "Replaced by a newer list of Works with no owner.",
@@ -298,6 +310,9 @@ func (s *Service) raiseNoOwner() error {
 			return err
 		}
 	}
+	// What the older list carried comes first: those Works are marked listed,
+	// so one cut off here would never be listed again.
+	sort.SliceStable(listed, func(i, j int) bool { return carried[listed[i].WorkID] && !carried[listed[j].WorkID] })
 	more := 0
 	if len(listed) > noOwnerListLimit {
 		listed, more = listed[:noOwnerListLimit], len(listed)-noOwnerListLimit
@@ -460,10 +475,14 @@ func (s *Service) lastNoOwnerList() (Work, bool, error) {
 	return last, found, nil
 }
 
-// listHandled says Brain has the list: claimed, delivered or being read.
-func listHandled(s *Service, id string) bool {
+// listClaimedAt says Brain has the list (claimed, delivered or being read)
+// and since when.
+func listClaimedAt(s *Service, id string) (time.Time, bool) {
 	st, err := s.store.fsmState(id)
-	return err == nil && st != nil && st.Review != nil && st.Review.Handler != nil
+	if err != nil || st == nil || st.Review == nil || st.Review.Handler == nil {
+		return time.Time{}, false
+	}
+	return st.Review.Handler.ClaimedAt, true
 }
 
 // listReading says Brain is reading a list right now.
