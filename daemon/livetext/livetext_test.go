@@ -80,8 +80,8 @@ func sse(events ...string) string {
 func newTestHub(t *testing.T, on bool) (*Hub, *time.Time) {
 	t.Helper()
 	dir := t.TempDir()
-	if on {
-		if err := os.WriteFile(filepath.Join(dir, FlagFile), nil, 0o600); err != nil {
+	if !on {
+		if err := os.WriteFile(filepath.Join(dir, FlagFile), []byte("off\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -201,16 +201,26 @@ func TestCompleteReplyShowsWhole(t *testing.T) {
 }
 
 func TestFlagIsReadWithoutRestart(t *testing.T) {
-	h, now := newTestHub(t, false)
-	if h.Enabled() {
-		t.Fatal("on without the flag")
+	h, now := newTestHub(t, true)
+	if !h.Enabled() {
+		t.Fatal("off without a flag file: live text is on by default")
 	}
-	if err := os.WriteFile(h.flagPath, nil, 0o600); err != nil {
+	if err := os.WriteFile(h.flagPath, []byte("off\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(2 * time.Second)
+	if h.Enabled() {
+		t.Fatal("off flag not seen")
+	}
+	if err := os.WriteFile(h.flagPath, []byte("on\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	*now = now.Add(2 * time.Second)
 	if !h.Enabled() {
-		t.Fatal("flag not seen")
+		t.Fatal("on flag not seen")
+	}
+	if NewHub("").Enabled() {
+		t.Fatal("a hub with no state directory is on")
 	}
 	var nilHub *Hub
 	if nilHub.Enabled() || nilHub.OpenReply("mh-1", http.Header{}, []byte(mainRequest)) != nil || nilHub.Replies("mh-1") != nil {

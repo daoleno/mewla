@@ -314,11 +314,11 @@ A Claude Brain's reply shows only once Claude has written all of it. With live
 text on, it shows while Claude writes it, typed out word by word at the pace
 Claude writes, and the finished reply takes the place of the growing one
 without the row moving.
-It is off by default; Brain turns it on or off on the computer, and the app
-needs nothing:
+It is on by default; Brain turns it off (or on again) on the computer, and the
+app needs nothing:
 
 ```sh
-mewla brain live-text on      # or off; status says which
+mewla brain live-text off     # or on; status says which
 ```
 
 - It works when Brain's Claude runs on a Mewla Provider ([Model Providers](executors.md#model-providers)):

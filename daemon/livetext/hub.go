@@ -3,7 +3,7 @@
 // Claude reply while it is being written instead of only once Claude writes
 // it to its transcript. Nothing here is durable: it is the live tail of a
 // reply, read by the Brain Chat subscription and gone a minute after the
-// reply ends. It is off unless the flag file exists.
+// reply ends. It is on unless the flag file says off.
 package livetext
 
 import (
@@ -14,15 +14,24 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
-// FlagFile is the file, in the daemon's state directory, whose presence turns
-// live text on. `mewla brain live-text on` writes it.
+// FlagFile is the file, in the daemon's state directory, that holds a
+// machine's choice: live text is on unless it reads "off". `mewla brain
+// live-text on|off` writes it.
 const FlagFile = "brain-live-text"
+
+// FlagOn reads the flag file in stateDir: on without the file (live text is on
+// by default) and with any content but "off".
+func FlagOn(stateDir string) bool {
+	data, err := os.ReadFile(stateDir + string(os.PathSeparator) + FlagFile)
+	return err != nil || strings.TrimSpace(string(data)) != "off"
+}
 
 // keep is how long an ended reply stays, for its final transcript row to land.
 const keep = time.Minute
@@ -49,7 +58,7 @@ type Hub struct {
 }
 
 // NewHub returns a Hub whose flag lives in stateDir. An empty stateDir keeps it
-// off.
+// off (no machine to choose on).
 func NewHub(stateDir string) *Hub {
 	h := &Hub{now: time.Now, sessions: map[string][]*reply{}}
 	if strings.TrimSpace(stateDir) != "" {
@@ -76,8 +85,7 @@ func (h *Hub) Enabled() bool {
 	if now.Sub(h.flagChecked) < time.Second && !h.flagChecked.IsZero() {
 		return h.flagOn
 	}
-	_, err := os.Stat(h.flagPath)
-	h.flagOn, h.flagChecked = err == nil, now
+	h.flagOn, h.flagChecked = FlagOn(filepath.Dir(h.flagPath)), now
 	return h.flagOn
 }
 

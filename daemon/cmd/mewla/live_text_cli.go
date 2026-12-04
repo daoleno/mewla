@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -22,7 +21,7 @@ func runBrainLiveText(args []string, stderr io.Writer) error {
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: mewla brain live-text [on | off | status] [flags]")
 		fmt.Fprintln(stderr, "")
-		fmt.Fprintln(stderr, "Brain Chat shows a Claude Brain's reply while it is written (off by default).")
+		fmt.Fprintln(stderr, "Brain Chat shows a Claude Brain's reply while it is written (on by default; off turns it off).")
 		fmt.Fprintln(stderr, "")
 		fs.PrintDefaults()
 	}
@@ -43,12 +42,11 @@ func runBrainLiveText(args []string, stderr io.Writer) error {
 	}
 	path := filepath.Join(root, livetext.FlagFile)
 	switch action {
-	case "on":
-		if err := os.WriteFile(path, []byte("on\n"), 0o600); err != nil {
+	case "on", "off":
+		if err := os.MkdirAll(root, 0o700); err != nil {
 			return err
 		}
-	case "off":
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.WriteFile(path, []byte(action+"\n"), 0o600); err != nil {
 			return err
 		}
 	case "status":
@@ -56,7 +54,7 @@ func runBrainLiveText(args []string, stderr io.Writer) error {
 		fs.Usage()
 		return flag.ErrHelp
 	}
-	if _, err := os.Stat(path); err == nil {
+	if livetext.FlagOn(root) {
 		fmt.Println("on")
 	} else {
 		fmt.Println("off")

@@ -46,11 +46,7 @@ func newLiveRig(t *testing.T, on bool) *liveRig {
 	rig := &liveRig{store: store, scope: "brain-thread:" + threadID, now: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}
 	rig.srv = &Server{brain: brain.NewService(store, nil, nil)}
 	if on {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, livetext.FlagFile), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		rig.hub = livetext.NewHub(dir)
+		rig.hub = livetext.NewHub(t.TempDir())
 		rig.hub.SetHost(rig.srv.brain.CurrentHostSessionID)
 		rig.hub.SetClock(func() time.Time { return rig.now })
 		rig.srv.SetLiveText(rig.hub)
@@ -396,12 +392,16 @@ func TestGrowthOnlySendsTheNewTextOfAGrowingRow(t *testing.T) {
 	}
 }
 
-// With live text off (the default) a client that asks for it gets, frame for
+// With live text off (`mewla brain live-text off`) a client that asks for it gets, frame for
 // frame, what a client that never asked gets: the same snapshot and the same
 // deltas, through the real subscription tick and socket.
 func TestLiveTextOffSendsWhatEveryClientGets(t *testing.T) {
 	f := newBrainTickFixture(t)
-	f.srv.SetLiveText(livetext.NewHub(t.TempDir()))
+	offDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(offDir, livetext.FlagFile), []byte("off\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.srv.SetLiveText(livetext.NewHub(offDir))
 	const plainID, takerID = "plain", "taker"
 	f.register(plainID, f.generation)
 	f.register(takerID, f.generation)

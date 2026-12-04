@@ -170,8 +170,8 @@ few KB while the rest follows, and takes in each page in a call of its own.
 Without it, or for a thread of N events or fewer, the snapshot is the whole
 thread.
 
-Brain Chat live text (`mewla brain live-text on`, a flag file in the state
-directory, read at most once a second). A Claude Session on a Mewla Provider
+Brain Chat live text (on by default; `mewla brain live-text off` writes "off"
+to a flag file in the state directory, read at most once a second). A Claude Session on a Mewla Provider
 reaches its model through the daemon's gateway route; the route tees the
 `text/event-stream` the agent gets into `daemon/livetext`, after the agent's
 write and only for an uncompressed 200, only for Brain's host Session (a
