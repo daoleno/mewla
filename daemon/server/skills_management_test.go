@@ -2,6 +2,9 @@ package server
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gorilla/websocket"
@@ -58,6 +61,23 @@ func TestSkillsRequestIdentityIsBoundedAndASCII(t *testing.T) {
 	for _, invalid := range []string{"", " leading", "line\nbreak", "snowman-☃"} {
 		if validSkillsRequestID(invalid) {
 			t.Fatalf("invalid request id %q was accepted", invalid)
+		}
+	}
+}
+
+func TestSkillsDiscoveryMessagesAreNotExposed(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("server.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	management, err := os.ReadFile(filepath.Join("skills_management.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := string(source) + string(management)
+	for _, removed := range []string{"skills_catalog", "skills_search", "skills_search_cancel"} {
+		if strings.Contains(joined, `case "`+removed+`"`) {
+			t.Fatalf("removed Discovery message %q is still routed", removed)
 		}
 	}
 }

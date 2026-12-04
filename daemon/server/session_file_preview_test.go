@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -920,6 +921,40 @@ func TestSessionFileBinaryReadHasNoSizeBoundButPreviewKeepsIt(t *testing.T) {
 	}
 }
 
+func TestSessionFileBinaryReaderCannotGrowPastInspectedSize(t *testing.T) {
+	workspace := t.TempDir()
+	path := filepath.Join(workspace, "growing.pdf")
+	original := []byte("%PDF-1.7\n")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := openSessionFile(workspace, "growing.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resolved.file.Close()
+
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Write(bytes.Repeat([]byte("x"), 1024)); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := io.ReadAll(boundedSessionFileBinaryReader(resolved))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, original) {
+		t.Fatalf("bounded reader returned %d bytes, want original %d", len(got), len(original))
+	}
+}
+
 func TestSessionFileBinaryDownloadServesExactTextUnderSizeBound(t *testing.T) {
 	workspace := t.TempDir()
 	path := filepath.Join(workspace, "notes.md")
@@ -1075,6 +1110,87 @@ func TestSessionFolderNamedByItsHomeOrAbsolutePathOpensItsIndexPage(t *testing.T
 		if filepath.Base(resolved.canonicalPath) != "index.html" || resolved.kind != "text" {
 			t.Fatalf("%s resolved = %s (%s)", path, resolved.canonicalPath, resolved.kind)
 		}
+	}
+}
+
+// The read capability is what the app asks for before every preview and download: it
+// must not refuse a file for its size (an 86 MB APK was refused here) and the stream it
+// signs must serve a Range read.
+func TestSessionFileReadCapabilityIsIssuedForAFileOfAnySize(t *testing.T) {
+	workspace := t.TempDir()
+	path := filepath.Join(workspace, "model.bin")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Truncate(3 << 30); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := openSessionFile(workspace, "model.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	generation := resolved.generation
+	_ = resolved.file.Close()
+
+	manager, privateKey, deviceID := sessionFileAuthFixture(t)
+	started := time.Date(2026, 11, 26, 4, 0, 0, 0, time.UTC)
+	worker := &classifier.Worker{ID: "main:@big", Cwd: workspace, ProcessID: 913, StartedAt: started}
+	server := New(manager, nil, nil, nil, nil, nil, nil)
+	server.sessionFileWorkerLoader = func(id string) *classifier.Worker {
+		if id != worker.ID {
+			return nil
+		}
+		copy := *worker
+		return &copy
+	}
+	body, err := json.Marshal(map[string]any{
+		"worker_id": worker.ID, "process_id": worker.ProcessID, "started_at": started.UnixMilli(),
+		"path": "model.bin", "generation": generation,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := httptest.NewRequest(http.MethodPost, "/session-file-capability", bytes.NewReader(body))
+	issue.Header.Set("Authorization", sessionFileAuthorizationHeader(t, privateKey, manager.DaemonID(), deviceID))
+	issue.Header.Set("Content-Type", "application/json")
+	issued := httptest.NewRecorder()
+	server.Handler().ServeHTTP(issued, issue)
+	if issued.Code != http.StatusOK {
+		t.Fatalf("capability for a 3 GiB file status=%d body=%q", issued.Code, issued.Body.String())
+	}
+	var capability struct {
+		DeviceID     string `json:"device_id"`
+		ExpiresAtMS  int64  `json:"expires_at_ms"`
+		GETSignature string `json:"get_signature"`
+	}
+	if err := json.Unmarshal(issued.Body.Bytes(), &capability); err != nil {
+		t.Fatal(err)
+	}
+
+	query := url.Values{}
+	query.Set("worker_id", worker.ID)
+	query.Set("process_id", strconv.Itoa(worker.ProcessID))
+	query.Set("started_at", strconv.FormatInt(started.UnixMilli(), 10))
+	query.Set("path", "model.bin")
+	query.Set("generation", generation)
+	query.Set("file_cap_device", capability.DeviceID)
+	query.Set("file_cap_expires", strconv.FormatInt(capability.ExpiresAtMS, 10))
+	query.Set("file_cap_get", capability.GETSignature)
+	query.Set("disposition", "attachment")
+	read := httptest.NewRequest(http.MethodGet, "/session-file?"+query.Encode(), nil)
+	read.Header.Set("Range", "bytes=3221225468-")
+	got := httptest.NewRecorder()
+	server.Handler().ServeHTTP(got, read)
+	if got.Code != http.StatusPartialContent || got.Body.Len() != 4 {
+		t.Fatalf("signed read status=%d bytes=%d body=%q", got.Code, got.Body.Len(), got.Body.String())
+	}
+	if !strings.HasPrefix(got.Header().Get("Content-Disposition"), "attachment;") {
+		t.Fatalf("disposition=%q", got.Header().Get("Content-Disposition"))
 	}
 }
 

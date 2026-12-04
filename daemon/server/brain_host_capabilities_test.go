@@ -115,6 +115,46 @@ func TestBrainSnapshotHostWorkerCapabilitiesUnmanaged(t *testing.T) {
 	assertHostStaysHiddenFromWorkerList(t, srv, hidden)
 }
 
+func TestBrainSnapshotHostWorkerCapabilitiesFailClosedMissingWorkerOrOwner(t *testing.T) {
+	hostID := "mewla-worker-brain-hidden:@missing"
+
+	// No watcher agent and no profile owner.
+	srv := &Server{}
+	wire := mustBrainSnapshotHostWire(t, srv, hostID, "codex")
+	caps := hostCapabilitiesFromWire(t, wire)
+	if caps.StructuredEvents || caps.ModelProfileManaged || caps.ModelProfileActiveSwitch {
+		t.Fatalf("missing agent/owner must fail closed: %#v", caps)
+	}
+
+	// Profile owner present but watcher agent missing: still fail closed.
+	owner := startBrainHostCapabilityOwner(t)
+	bindRoutedCodexHost(t, owner, hostID)
+	srv2 := &Server{}
+	srv2.SetModelProfiles(owner)
+	wire2 := mustBrainSnapshotHostWire(t, srv2, hostID, "codex")
+	caps2 := hostCapabilitiesFromWire(t, wire2)
+	if caps2.StructuredEvents || caps2.ModelProfileManaged || caps2.ModelProfileActiveSwitch {
+		t.Fatalf("missing watcher agent must fail closed even with route: %#v", caps2)
+	}
+
+	// Name/command must never authorize without a route, even when agent is live.
+	srv3 := &Server{}
+	srv3.SetModelProfiles(owner)
+	srv3.getWorkerOverride = func(id string) *classifier.Worker {
+		if id == "mewla-worker-brain-hidden:@named" {
+			return &classifier.Worker{
+				ID: id, Name: "Codex Brain", Command: "codex", Hidden: true,
+			}
+		}
+		return nil
+	}
+	wire3 := mustBrainSnapshotHostWire(t, srv3, "mewla-worker-brain-hidden:@named", "codex")
+	caps3 := hostCapabilitiesFromWire(t, wire3)
+	if caps3.ModelProfileManaged || caps3.ModelProfileActiveSwitch {
+		t.Fatalf("name/command must not authorize managed/switch: %#v", caps3)
+	}
+}
+
 func TestBrainSnapshotHostWorkerCapabilitiesSharedWirePath(t *testing.T) {
 	// sendBrainSnapshot / broadcastBrainSnapshot / NewChat / executor-switch
 	// all serialize through brainSnapshotWire — prove the enrichment lives there.

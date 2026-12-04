@@ -745,6 +745,15 @@ func TestRunWithReadyCleanupDrainJoinsRacingDetach(t *testing.T) {
 	}
 }
 
+func TestRunWithReadyJoinsCleanupBeforeFailedStartDisappears(
+	t *testing.T,
+) {
+	testRunWithReadyJoinsCleanupBeforeFailedSessionDisappears(
+		t,
+		"start",
+	)
+}
+
 func TestRunWithReadyJoinsCleanupBeforeFailedBackendOpenDisappears(
 	t *testing.T,
 ) {

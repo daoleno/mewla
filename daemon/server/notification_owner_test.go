@@ -297,6 +297,26 @@ func TestDelegatedWorkersOwnReportIsBrainsNotTheOwners(t *testing.T) {
 	}
 }
 
+func TestOwnersOpenRequestsLeaveADelegatedWorkersReportToBrain(t *testing.T) {
+	report := &classifier.Worker{ID: "w", State: classifier.StateBlocked, NeedsAttention: true, Delegated: true}
+	if asksOwner(report, 0) {
+		t.Fatal("a delegated Worker's own report counted as the owner's")
+	}
+	if !asksOwner(report, 1) {
+		t.Fatal("an approval on a delegated Worker's terminal did not count")
+	}
+	prompted := *report
+	prompted.Prompt = &classifier.Prompt{ID: "p-1", Kind: "permission"}
+	if !asksOwner(&prompted, 0) {
+		t.Fatal("a prompt on a delegated Worker's terminal did not count")
+	}
+	owners := *report
+	owners.Delegated = false
+	if !asksOwner(&owners, 0) {
+		t.Fatal("a Session the owner started stopped asking the owner")
+	}
+}
+
 func newScheduledNotificationFixture(t *testing.T, workerID string) (*calendar.Store, calendar.Item, calendar.Run) {
 	t.Helper()
 	store, err := calendar.NewStore(t.TempDir())

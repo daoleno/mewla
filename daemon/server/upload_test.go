@@ -23,6 +23,23 @@ import (
 	"github.com/daoleno/mewla/daemon/auth"
 )
 
+const reportedLargeUploadBytes int64 = 1_532_564_736
+
+func TestUploadPolicyAdmitsReportedLargeFile(t *testing.T) {
+	if maxUploadFileBytes != 2<<30 {
+		t.Fatalf("file limit = %d, want %d", maxUploadFileBytes, int64(2<<30))
+	}
+	if maxUploadStoreBytes != 8<<30 {
+		t.Fatalf("store limit = %d, want %d", maxUploadStoreBytes, int64(8<<30))
+	}
+	if maxUploadFileBytes < reportedLargeUploadBytes {
+		t.Fatalf("file limit = %d, want at least %d", maxUploadFileBytes, reportedLargeUploadBytes)
+	}
+	if maxUploadStoreBytes < reportedLargeUploadBytes {
+		t.Fatalf("store limit = %d, want at least %d", maxUploadStoreBytes, reportedLargeUploadBytes)
+	}
+}
+
 func TestUploadAcceptsUnknownLengthRawStreamBeyondSyntheticFormerLimit(t *testing.T) {
 	stateDir := t.TempDir()
 	deviceID := "device-beyond-former-limit"
@@ -174,6 +191,25 @@ func TestUploadRejectsKnownOversizeRawBodyWithoutReading(t *testing.T) {
 	}
 }
 
+func TestUploadRejectsDeclaredLengthMismatchWithoutFile(t *testing.T) {
+	stateDir := t.TempDir()
+	deviceID := "device-length-mismatch"
+	authManager, privateKey := uploadAuthFixture(t, stateDir, deviceID)
+	server := New(authManager, nil, nil, nil, nil, nil, nil)
+	body := bytes.NewBufferString("short")
+	request := rawUploadRequest(t, authManager, privateKey, deviceID, body, "short.txt", "text/plain")
+	request.ContentLength = int64(body.Len() + 1)
+	response := httptest.NewRecorder()
+	server.handleUpload(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), "does not match Content-Length") {
+		t.Fatalf("body = %q, want length mismatch", response.Body.String())
+	}
+	assertUploadDirEntries(t, server.uploadDir, nil)
+}
+
 func TestUploadRejectsUnknownLengthOversizeRawStreamWithoutFile(t *testing.T) {
 	stateDir := t.TempDir()
 	deviceID := "device-unknown-oversize"
@@ -193,6 +229,85 @@ func TestUploadRejectsUnknownLengthOversizeRawStreamWithoutFile(t *testing.T) {
 		t.Fatalf("body = %q, want configured file limit", response.Body.String())
 	}
 	assertUploadDirEntries(t, server.uploadDir, nil)
+}
+
+func TestUploadRejectsRemainingStoreForKnownAndUnknownBodies(t *testing.T) {
+	for _, knownLength := range []bool{true, false} {
+		name := "unknown length"
+		if knownLength {
+			name = "known length"
+		}
+		t.Run(name, func(t *testing.T) {
+			stateDir := t.TempDir()
+			deviceID := "device-store-" + strings.ReplaceAll(name, " ", "-")
+			authManager, privateKey := uploadAuthFixture(t, stateDir, deviceID)
+			server := New(authManager, nil, nil, nil, nil, nil, nil)
+			limits := uploadLimits{fileBytes: 1 << 20, storeBytes: 1 << 20, retention: uploadRetention}
+			if err := os.MkdirAll(server.uploadDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			existingPath := filepath.Join(server.uploadDir, "existing.bin")
+			if err := os.WriteFile(existingPath, make([]byte, 768<<10), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var body io.Reader
+			var reader *io.PipeReader
+			var writeDone <-chan error
+			countedBody := &countingReadCloser{}
+			if knownLength {
+				body = countedBody
+			} else {
+				reader, writeDone = rawUploadPipe(512 << 10)
+				body = reader
+			}
+			request := rawUploadRequest(t, authManager, privateKey, deviceID, body, "does-not-fit.bin", "application/octet-stream")
+			if knownLength {
+				request.ContentLength = 512 << 10
+			}
+			response := httptest.NewRecorder()
+			server.handleUploadWithLimits(response, request, limits)
+			if reader != nil {
+				_ = reader.Close()
+				<-writeDone
+			}
+			if response.Code != http.StatusInsufficientStorage {
+				t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
+			}
+			if !strings.Contains(response.Body.String(), "remaining storage capacity") {
+				t.Fatalf("body = %q, want remaining capacity error", response.Body.String())
+			}
+			if knownLength && countedBody.reads != 0 {
+				t.Fatalf("known body reads = %d, want 0", countedBody.reads)
+			}
+			assertUploadDirEntries(t, server.uploadDir, []string{filepath.Base(existingPath)})
+		})
+	}
+}
+
+func TestUploadReadFailureAndDisconnectLeaveNoFile(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		err  error
+	}{
+		{name: "read failure", err: io.ErrUnexpectedEOF},
+		{name: "disconnect", err: context.Canceled},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			stateDir := t.TempDir()
+			deviceID := "device-" + strings.ReplaceAll(testCase.name, " ", "-")
+			authManager, privateKey := uploadAuthFixture(t, stateDir, deviceID)
+			server := New(authManager, nil, nil, nil, nil, nil, nil)
+			body := io.MultiReader(strings.NewReader("partial contents"), readError{err: testCase.err})
+			request := rawUploadRequest(t, authManager, privateKey, deviceID, body, "partial.bin", "application/octet-stream")
+			response := httptest.NewRecorder()
+			server.handleUpload(response, request)
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
+			}
+			assertUploadDirEntries(t, server.uploadDir, nil)
+		})
+	}
 }
 
 func TestUploadCancelledContextDoesNotFinalizeFile(t *testing.T) {
@@ -513,4 +628,12 @@ func TestUploadedPathIsAcceptedAsAnAttachment(t *testing.T) {
 	if err != nil || len(files) != 1 || files[0].Size != int64(len("a picture")) {
 		t.Fatalf("an uploaded file was refused as an attachment: %+v %v", files, err)
 	}
+}
+
+type readError struct {
+	err error
+}
+
+func (reader readError) Read([]byte) (int, error) {
+	return 0, reader.err
 }

@@ -37,6 +37,31 @@ func getHealth(t *testing.T, srv *Server, query string) (int, map[string]any) {
 	return recorder.Code, payload
 }
 
+func TestHealthChallengeIsSignedOverTheCallersChallenge(t *testing.T) {
+	srv, authManager := newHealthServer(t)
+	challenge := "00112233445566778899aabbccddeeff"
+
+	status, payload := getHealth(t, srv, "?challenge="+challenge)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	answer := auth.ServerAssertion{
+		Timestamp:    payload["assertion_timestamp"].(string),
+		NonceHex:     payload["assertion_nonce"].(string),
+		SignatureHex: payload["assertion_signature"].(string),
+	}
+	if payload["assertion_purpose"] != string(auth.HealthChallengePurpose) {
+		t.Fatalf("purpose = %v", payload["assertion_purpose"])
+	}
+	if !auth.VerifyChallengeAssertion(authManager.PublicKeyHex(), challenge, answer) {
+		t.Fatal("the answer must verify for the challenge that was sent")
+	}
+	// The same recorded answer is no proof against a new challenge.
+	if auth.VerifyChallengeAssertion(authManager.PublicKeyHex(), "ffeeddccbbaa99887766554433221100", answer) {
+		t.Fatal("a replayed answer verified against a different challenge")
+	}
+}
+
 func TestHealthChallengeRefusesMalformedChallenges(t *testing.T) {
 	srv, _ := newHealthServer(t)
 	for _, query := range []string{
