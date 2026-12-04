@@ -387,9 +387,53 @@ function listenForDrops(player) {
   }, true);
 }
 
+// --- The page's scale ---------------------------------------------------------------------------
+// A window wider than a laptop's (client/DESIGN.md "Scale") is the same app, larger: the page's root is zoomed by
+// one number, so type, spacing, icons, radii and hit targets keep their proportions and the layout lays out in the
+// zoomed pixels (a 3440 window is a 2293 one at 1.5). CSS `zoom` on the root, not on <html> or <body>: NSH measures
+// its text on a hidden span in <body> and reads the root's own size, and NSH undoes a CSS zoom in every pointer
+// position it reads; a zoom on the page would measure every word at the zoomed width.
+
+/** The widest window the app draws at its own size: a 1440 laptop. */
+const SCALE_FROM = 1440;
+/** The window width where the scale reaches its top (a 34" ultrawide), and the top. */
+const SCALE_TO = 3440;
+const SCALE_TOP = 1.5;
+/** The layout is never shorter than this once scaled: nothing overflows a short window. */
+const SCALE_MIN_HEIGHT = 720;
+
+/**
+ * The scale of a window of `width` x `height` CSS pixels (the page's own, so the browser's zoom is counted): 1 up to
+ * 1440, growing linearly to 1.5 at 3440 and held there, bounded by the height so the scaled layout keeps 720 of it,
+ * in steps of 0.05 (a window dragged wider does not lay out at every pixel). Never under 1.
+ */
+export function pageScale(width, height) {
+  if (!(width > SCALE_FROM)) return 1;
+  const byWidth = 1 + (SCALE_TOP - 1) * Math.min(1, (width - SCALE_FROM) / (SCALE_TO - SCALE_FROM));
+  const byHeight = height > 0 ? height / SCALE_MIN_HEIGHT : 1;
+  return Math.max(1, Math.round(Math.min(byWidth, byHeight) * 20) / 20);
+}
+
+/** Keeps the root zoomed by `pageScale` of the window, as the window changes. Before the app starts, so it lays out at the scale from its first frame. */
+function keepPageScale() {
+  const root = document.getElementById("app");
+  if (!root) return;
+  let applied = 1;
+  const apply = () => {
+    const scale = pageScale(window.innerWidth, window.innerHeight);
+    if (scale === applied) return;
+    applied = scale;
+    if (scale === 1) root.style.removeProperty("zoom");
+    else root.style.zoom = String(scale);
+  };
+  apply();
+  window.addEventListener("resize", apply);
+}
+
 export function createHost(player) {
   // `nsh test` loads this module outside a browser: the page's objects are only touched in one.
   if (typeof window !== "undefined") {
+    keepPageScale();
     takeHistory(player);
     if (player) listenForSteps(player);
     if (player) listenForDrops(player);

@@ -3,7 +3,7 @@ import { createNavStack } from "nsh/base";
 import type { TerminalRouteSessionHint } from "../../core/session/sessionRoute";
 import type { PageNav } from "../more/routes";
 import type { Route } from "./routes";
-import { beside, besideMode } from "./layout";
+import { beside } from "./layout";
 import { allBeside, besideShows, openedBeside, opensBeside, samePage, shownRoutes } from "../../core/web/beside";
 
 /**
@@ -13,19 +13,19 @@ import { allBeside, besideShows, openedBeside, opensBeside, samePage, shownRoute
  */
 export const nav = createNavStack<Route>([{ name: "home" }]);
 
-/** The beside pane's routes (core/web/beside.ts): the Work board at its root, then what was opened beside Brain. */
-export type BesideRoute = Route | { name: "board" };
-const BOARD: BesideRoute = { name: "board" };
-export const besideNav = createNavStack<BesideRoute>([BOARD]);
+/** The beside pane's routes (core/web/beside.ts): an empty root, then the previews opened beside Brain. */
+export type BesideRoute = Route | { name: "empty" };
+const EMPTY: BesideRoute = { name: "empty" };
+export const besideNav = createNavStack<BesideRoute>([EMPTY]);
 
-/** The beside pane shows: the split is up and Brain is the page on the stack (on a laptop, while a preview is open). */
+/** The beside pane shows: the split is up, Brain is the page on the stack and a preview is open. */
 export function besideShown(): boolean {
-  return besideShows(besideMode(), nav.routes().length, besideNav.routes().length - 1);
+  return besideShows(beside(), nav.routes().length, besideNav.routes().length - 1);
 }
 
-/** Whether `route`, opened now from Brain or a page beside it, goes in the beside pane (on a laptop it opens the pane). */
+/** Whether `route`, opened now from Brain or a page beside it, goes in the beside pane (a preview opens the pane). */
 function goesBeside(route: Route): boolean {
-  return untracked(nav.routes).length === 1 && opensBeside(route, untracked(besideMode));
+  return untracked(nav.routes).length === 1 && opensBeside(route, untracked(beside));
 }
 
 /** Whether the beside page at `index` is the one shown. */
@@ -33,17 +33,17 @@ export function isBesideTop(index: number): boolean {
   return besideShown() && index === besideNav.routes().length - 1;
 }
 
-/** The beside pane back to the Work board, or closed on a laptop (a computer switch: what it held was the old computer's). */
+/** The beside pane closed (a computer switch: what it held was the old computer's). */
 export function closeBeside(): void {
   if (untracked(besideNav.routes).length > 1) besideNav.popToRoot();
 }
 
-/** Puts `pages` beside Brain, over the board (the split crossed, a URL restored). */
+/** Puts `pages` beside Brain (the split crossed, a URL restored). */
 export function setBesidePages(pages: readonly Route[]): void {
-  besideNav.setRoutes([BOARD, ...pages]);
+  besideNav.setRoutes([EMPTY, ...pages]);
 }
 
-/** The pages open beside Brain, without the board. */
+/** The pages open beside Brain, without the empty root. */
 export function besidePages(): Route[] {
   return besideNav.routes().slice(1) as Route[];
 }
@@ -66,12 +66,12 @@ export function homeShown(): boolean {
 
 /** Replaces everything above home with `routes`. */
 export function openPage(...routes: Route[]): void {
-  // With the split up, what opens beside (a Session, a Work, a preview; on a laptop a preview) stands beside Brain in
-  // place of what stood there; a preview over a preview goes on top of it, so Back returns to the first.
+  // With the split up, a preview stands beside Brain in place of what stood there; a preview over a preview goes on
+  // top of it, so Back returns to the first.
   const opened = routes.filter((route) => route.name !== "home");
-  if (allBeside(opened, untracked(besideMode))) {
+  if (allBeside(opened, untracked(beside))) {
     if (untracked(nav.routes).length > 1) nav.popToRoot();
-    besideNav.setRoutes([BOARD, ...openedBeside(untracked(besidePages), opened)]);
+    besideNav.setRoutes([EMPTY, ...openedBeside(untracked(besidePages), opened)]);
     return;
   }
   // Home stays the page it is (its draft, thread scroll and tray, SPEC §3.8): only what is above it changes.
@@ -90,25 +90,17 @@ export function openSession(workerId: string, hint?: TerminalRouteSessionHint): 
 }
 
 /**
- * Pushes a page: on the beside pane while Brain shows and it opens there (a link inside it, a new Session, a file a
- * chat names; on a laptop a file opens the pane), else on the one stack. The page already on top is not pushed again.
+ * Pushes a page: on the beside pane while Brain shows and it opens there (a file a chat names, a link inside a
+ * preview), else on the one stack. The page already on top is not pushed again.
  */
 export function push(route: Route): void {
   if (!goesBeside(route)) return nav.push(route);
   if (!samePage(untracked(besideNav.routes).at(-1), route)) besideNav.push(route);
 }
 
-/** Opens what a card in Brain's thread names: in place of what stands beside Brain, or pushed over Brain. */
-export function openFromBrain(route: Route): void {
-  if (goesBeside(route)) openPage(route);
-  else nav.push(route);
-}
-
-/** A Session in place of the Session shown (New session from a Session): in the beside pane when that is where it is. */
+/** A Session in place of the Session shown (New session from a Session). */
 export function replaceSession(route: Route): void {
-  const top = untracked(besideNav.routes).at(-1);
-  if (untracked(besideShown) && top?.name === "session") besideNav.replace(route);
-  else nav.replace(route);
+  nav.replace(route);
 }
 
 /** Brain's own Session on its terminal (Brain's menu › Open terminal). */

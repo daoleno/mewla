@@ -4,8 +4,7 @@ import { railEdge } from "../../core/shell/rail";
 import { screenDockWidth } from "../../core/screen/float";
 import { clampPaneWidth, MAC_PANE_WIDTH, nextWide, WIDE_MIN_WIDTH, PANE_WIDTH, PANE_WIDTH_KEY, showsListDetail, storedPaneWidth } from "../../core/web/places";
 import { isMacApp } from "../mac/app";
-import { BESIDE_BRAIN_WIDTH, besideMode as modeOf, PREVIEW_SHARE_KEY, previewSplit, ROOMY_BRAIN_WIDTH, storedShare } from "../../core/web/beside";
-import { roomy } from "../kit/density";
+import { besideSplit, PREVIEW_SHARE_KEY, previewSplit, storedShare } from "../../core/web/beside";
 
 /**
  * The window's width less what the system draws at its sides (the iPhone Duo's 84 pt side bar, a phone's cutout
@@ -71,14 +70,10 @@ export const floatsShown = signal(0);
 export const listDetail = computed(() => showsListDetail({ wide: wide(), paneWidth: stackWidth() }));
 
 /**
- * Beside (core/web/beside.ts): a desktop or browser window splits its right pane, Brain's thread at its left and what
- * is opened at its right. From a 1480 pane the board (always split, the Work board while nothing is open); from 1028
- * the preview (split while a preview is open). Never on iOS or Android: their stack is the system's.
+ * Beside (core/web/beside.ts): a desktop or browser window with a right pane of 1028 or more splits it while a preview
+ * is open, Brain's thread at its left and the preview at its right. Never on iOS or Android: their stack is the system's.
  */
-export const besideMode = computed(() => modeOf({ desktop: !mobile, wide: wide(), rightPane: stackWidth() }));
-
-/** The right pane splits (either kind). */
-export const beside = computed(() => besideMode() !== null);
+export const beside = computed(() => besideSplit({ desktop: !mobile, wide: wide(), rightPane: stackWidth() }));
 
 /** The preview's share of the split (its handle dragged), kept on this device. */
 export const previewShare = signal<number>(storedShare(null));
@@ -99,9 +94,3 @@ export const splitRoom = computed(() => stackWidth() - (floatsShown() > 0 ? scre
 
 /** The preview split's widths: the thread's and the preview's (core/web/beside.ts previewSplit). */
 export const previewWidths = computed(() => previewSplit(splitRoom(), previewShare()));
-
-/** The beside pane's width, as laid out. */
-export const besidePaneWidth = signal(0);
-
-/** Brain's pane while the beside pane is up: 880 in a roomy window (ui/kit/density.ts `roomy`). */
-export const besideBrainWidth = () => (isMacApp() ? BESIDE_BRAIN_WIDTH.mac : roomy() ? ROOMY_BRAIN_WIDTH : BESIDE_BRAIN_WIDTH.web);

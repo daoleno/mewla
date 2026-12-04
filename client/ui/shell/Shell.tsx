@@ -11,9 +11,8 @@ import { DesktopOverlays } from "./desktop/Overlays";
 import { LeftPane, PaneHandle } from "./LeftPane";
 import { SplitHandle } from "./SplitHandle";
 import { Rail } from "./Rail";
-import { beside, besideBrainWidth, besideMode, besidePaneWidth, floatsShown, loadPaneWidth, loadPreviewShare, paneWidth, previewWidths, rightPaneWidth, screenDock, stackWidth, wide } from "./layout";
+import { beside, floatsShown, loadPaneWidth, loadPreviewShare, paneWidth, previewWidths, rightPaneWidth, screenDock, wide } from "./layout";
 import { allBeside, crossBeside } from "../../core/web/beside";
-import { WorkBoard } from "../work/WorkBoard";
 import { MenuHost } from "../kit/Menu";
 import { syncWebLocation, type PageSnapshot } from "./webLocation";
 import { Onboarding, PairPage } from "../screens/Onboarding";
@@ -93,8 +92,8 @@ function followBrainHost(host: string) {
 /** Goes to a place a URL, the palette or `G` then a letter names. */
 export function openPlace(place: WebPlace) {
   const routes = routesOfPlace(place);
-  if (allBeside(routes, untracked(besideMode))) return openPage(...routes);
-  // Brain itself (G then B, the palette): Brain alone, the beside pane back to the board.
+  if (allBeside(routes, untracked(beside))) return openPage(...routes);
+  // Brain itself (G then B, the palette): Brain alone, the beside pane closed.
   if (routes.length === 0) closeBeside();
   nav.setRoutes([{ name: "home" }, ...routes]);
 }
@@ -112,11 +111,11 @@ function restore(page: PoppedPage<PageSnapshot>) {
   if (page.kind === "place") return openPlace(page.place);
   const routes = page.snapshot.routes as Route[];
   if (!routes.length || routes[0]?.name !== "home") return goHome();
-  if (allBeside(routes.slice(1), untracked(besideMode))) {
+  if (allBeside(routes.slice(1), untracked(beside))) {
     if (untracked(nav.routes).length > 1) nav.popToRoot();
     return setBesidePages(reuseRoutes(untracked(besidePages) as unknown[], routes.slice(1)) as Route[]);
   }
-  // An entry of Brain alone (Back from what stood beside it): the pane back to the board.
+  // An entry of Brain alone (Back from what stood beside it): the pane closed.
   if (routes.length === 1) closeBeside();
   nav.setRoutes(reuseRoutes(untracked(nav.routes) as unknown[], routes) as Route[]);
 }
@@ -139,9 +138,9 @@ const besidePageNav: PageNav = {
 };
 
 /** The stack a page is made on: the one stack, or the beside pane's. */
-type PageStackOf = { nav: NavStackState<Route>; more: PageNav; top: (index: number) => boolean; width: () => number };
-const MAIN: PageStackOf = { nav, more: pageNav, top: isTop, width: () => stackWidth() };
-const BESIDE: PageStackOf = { nav: besideNav as unknown as NavStackState<Route>, more: besidePageNav, top: isBesideTop, width: () => besidePaneWidth() };
+type PageStackOf = { nav: NavStackState<Route>; more: PageNav; top: (index: number) => boolean };
+const MAIN: PageStackOf = { nav, more: pageNav, top: isTop };
+const BESIDE: PageStackOf = { nav: besideNav as unknown as NavStackState<Route>, more: besidePageNav, top: isBesideTop };
 
 function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.Element {
   const nav = on.nav;
@@ -153,7 +152,7 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
       const elsewhere = () => (found()?.computer ? found() : undefined);
       const workerId = untracked(found)?.id ?? route.workerId;
       return (
-        <If when={Boolean(elsewhere())} else={<Session nav={nav} workerId={workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} pageWidth={on.width} />}>
+        <If when={Boolean(elsewhere())} else={<Session nav={nav} workerId={workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} />}>
           <ElsewhereSession worker={() => elsewhere()!} />
         </If>
       );
@@ -202,22 +201,20 @@ function Stack() {
   );
 }
 
-/** A beside page: the board at the root (a route never changes its page; on a laptop it is not drawn), else the page the route names. */
+/** A beside page: nothing at the root (it is never drawn), else the preview the route names. */
 function besidePage(route: BesideRoute, index: () => number): JSX.Element {
-  if (route.name === "board") return <WorkBoard live={() => besideMode() === "board"} />;
+  if (route.name === "empty") return <View />;
   return page(route, index, BESIDE);
 }
 
 /**
- * The beside pane (core/web/beside.ts): the Work board at its root, then what a card, a row or a link opened. On the
- * board its pages have a Back: to the page under, and from the first one to the board. On a laptop the first preview
- * has no Back; × closes the pane (the thread takes the width again) and a later preview's Back returns to the one before.
+ * The beside pane (core/web/beside.ts): the previews opened beside Brain. The first has no Back; × closes the pane
+ * (the thread takes the width again) and a later preview's Back returns to the one before.
  */
 function BesideStack() {
-  const laptop = () => besideMode() === "preview";
-  const canGoBack = () => besideNav.routes().length > (laptop() ? 2 : 1);
+  const canGoBack = () => besideNav.routes().length > 2;
   return (
-    <PageStack.Provider value={{ canGoBack, back: () => besideNav.pop(), close: () => (laptop() ? closeBeside : null) }}>
+    <PageStack.Provider value={{ canGoBack, back: () => besideNav.pop(), close: () => closeBeside }}>
       <NavStack testID="beside-stack" state={besideNav} style={{ flex: 1 }}>
         {besidePage}
       </NavStack>
@@ -268,14 +265,13 @@ export function Shell() {
   effect(() => {
     if (wide()) untracked(() => trayOpen() && trayOpen.set(false));
   });
-  // Crossing a split's gate: the pages above Brain move beside it, and back on the stack when it closes; a Session or
-  // a Work leaving the board for a laptop's split goes back on the stack, a preview stays beside.
+  // Crossing the split's gate: the previews above Brain move beside it, and back on the stack when it closes.
   effect(() => {
-    const mode = besideMode();
+    const split = beside();
     untracked(() => {
       const main = nav.routes();
       const aside = besidePages();
-      const next = crossBeside(mode, main, aside);
+      const next = crossBeside(split, main, aside);
       const changed = (a: readonly Route[], b: readonly Route[]) => a.length !== b.length || a.some((route, i) => route !== b[i]);
       if (changed(next.beside, aside)) {
         if (next.beside.length) setBesidePages(next.beside);
@@ -305,11 +301,11 @@ export function Shell() {
           paneBottom.set(bounds.origin.y + bounds.size.height);
         }}>
           <View class="flex-1 flex-row">
-            <View class="h-full" style={!besideShown() ? { flex: 1 } : besideMode() === "board" ? { width: besideBrainWidth() } : { width: previewWidths().thread }}><Stack /></View>
-            {/* A laptop's split: the handle between the thread and the preview (the board's pane has its border). */}
-            <If when={besideShown() && besideMode() === "preview"}><SplitHandle /></If>
+            <View class="h-full" style={!besideShown() ? { flex: 1 } : { width: previewWidths().thread }}><Stack /></View>
+            {/* The handle between the thread and the preview. */}
+            <If when={besideShown()}><SplitHandle /></If>
             {/* Kept while the split is up, so what it shows keeps its state under a page that covers both (Settings). */}
-            <If when={beside()}><View testID="beside-pane" onLayout={({ bounds }) => besidePaneWidth.set(bounds.size.width)} class={`h-full flex-1 flex-row overflow-hidden ${besideMode() === "board" ? "border-l border-border" : ""}`} style={{ display: besideShown() ? "flex" : "none" }}><BesideStack /></View></If>
+            <If when={beside()}><View testID="beside-pane" class="h-full flex-1 flex-row overflow-hidden" style={{ display: besideShown() ? "flex" : "none" }}><BesideStack /></View></If>
           </View>
         </View>
       </View>

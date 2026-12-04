@@ -3,14 +3,6 @@
   "date": "2026-11-27",
   "highlights": [
     {
-      "id": "0.4.33-wide-beside",
-      "title": "Wide screens open things beside Brain",
-      "line": "From 1920 wide, a card or a row opens next to the chat, with your Work board beside it.",
-      "media": {"scene": "wide-beside"},
-      "try": {"kind": "open", "target": "brain"},
-      "platforms": ["web", "macos"]
-    },
-    {
       "id": "0.4.33-tool-ledger",
       "title": "Every step says what it did",
       "line": "Each command, read and edit shows its target and result, and its time when known.",

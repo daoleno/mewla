@@ -406,76 +406,51 @@ reports no fold, so nothing snaps to it.
    (`listDetail`: a 1280 window with the default pane): Git review › diff,
    Git's files › file, Brain's workspace › file. Below that the item pushes,
    as on the phone. It follows the pane's width live, the handle included.
-9. **Beside** (`core/web/beside.ts`, 11-26: an ultrawide showed one 760
-   column in 3440 of grey; 11-27: on a laptop a preview covered the thread
-   it came from). On a desktop or browser window (never iOS or Android,
-   whose stack is the system's) the right pane splits in one of two ways,
-   by its width (`besideMode`):
-   - **The preview split**, from a right pane of 1028 (the thread's 480,
-     the handle's 8, the preview's 540: a 1366 browser window with the 320
-     pane; the Mac at 1440, 1512 and 1728 with its 280). Brain's thread has
-     the pane until a preview opens: a file a chat names (an HTML page, a
-     picture, a PDF, a text, a folder's index.html), a Work file, or one
-     file of Brain's workspace (a Work result's file). The preview then
-     stands at the right and the thread keeps reading and typing at the
-     left. A new split gives the preview 55 % of the room; the handle
-     between them (`ui/shell/SplitHandle.tsx`) drags it within the two
-     minimums, ← and → step 16 while it has the focus, a double-click
-     resets it, and the share is kept on the device
-     (`mewla.wide.previewShare`), so the next preview opens as wide in a
-     window of any size. A second preview goes over the first: its Back
-     returns to it, and the same file again changes nothing. × at the
-     header's end closes the pane and gives the thread its width back (a
-     page's own close stands down there). A link inside a preview opens
-     a file in the pane; anything else (a Session) covers both, as below
-     1028. A Session or a Work still covers the thread here: a terminal
-     wants the whole pane. So a Work's file opened from its Work detail (or
-     a Calendar run, or a Session) covers with the page it came from; a
-     Work card's file chip in the thread opens beside. A Mac at 1280 (1000)
-     covers, as a phone does.
-   - **The board**, from a right pane of 1480 (a 1920 window with any
-     pane width). The right pane is always split: Brain's thread in an 800
-     pane (740 on the Mac; 880 on the web from a 2560 window, see Roomy),
-     and the beside pane for what you open. A Session, a Work or a preview,
-     from a card, a tray row, a link, the palette or a URL, opens there
-     instead of over Brain. The Brain row, `G` then B and Back to Brain's
-     entry return the pane to the board. Its own stack (`besideNav` in
-     `ui/shell/nav.ts`) has the Work board at its root. Back on the first
-     page returns to the board, and a row or card replaces what stands
-     there (a preview over a preview goes on top). Links inside the pane
-     push onto it.
-   Any other page (the computer page, Settings, Calendar) covers both, and
-   Back finds the pane as it was (kept, `display: none`).
-   - **The Work board** (`ui/work/WorkBoard.tsx`) shows Brain's Work by
-     group (Needs you first, with any Work the tray's Needs you names),
-     one card each. The groups stand side by side over the whole pane
-     (`core/work/board.ts`): the pane is cut into card tracks of at least
-     300, each group takes one, and the spare tracks go one at a time to the
-     longest group while that shortens it (13 Waiting take three tracks
-     beside one each). Tracks nothing needs widen every card, so two Works
-     never sit as two small cards in a corner. With more groups than tracks,
-     a column holds several. A card does not repeat its time as its line.
-   - **A Session's split.** From a 1600 pane (an ultrawide), a Session that
-     has a chat shows the chat in Brain's 800 and its terminal beside it,
-     with no view switch. The terminal still takes keys only when it is
-     focused. Its column is the real terminal: until the computer attaches
-     it, the pane's own wait well; a page served without `/terminal/`
-     (headless `nsh test`) has no renderer and is no proof of it.
-   - **Roomy** (`roomy` in `ui/kit/density.ts`, the web only, from a 2560
-     window): Brain's pane is 880, a reading page 840, the thread's type a
-     step larger (18/28) and the composer taller (60). It follows the
-     window live; a thread following its newest row stays there across the
-     step (`ui/chat/Timeline.tsx`).
-   - **Crossing the gates** (`crossBeside`). Narrowing below 1028 puts what
-     stood beside Brain on the stack over it, still open. Widening moves
-     the pages above Brain beside it again, previews into the preview
-     split. From the board to the preview split a preview stays beside; a
-     Session or a Work goes on the stack over Brain.
-     URLs, the tab title and the left pane's selection read Brain › what
-     stands beside it (`shown` in `ui/shell/nav.ts`). Headless `nsh test`
-     cannot see a beside page drawn with no width;
-     `client/scripts/shots.sh scripts/shots/beside.js` checks the layout in
-     Chrome.
+9. **Beside** (`core/web/beside.ts`, 11-27: on a laptop a preview covered
+   the thread it came from). On a desktop or browser window (never iOS or
+   Android, whose stack is the system's) from a right pane of 1028 (the
+   thread's 480, the handle's 8, the preview's 540: a 1366 browser window with
+   the 320 pane; the Mac at 1440, 1512 and 1728 with its 280) the right pane
+   splits while a preview is open (`beside` in `ui/shell/layout.ts`). Brain's
+   thread has the pane until a preview opens: a file a chat names (an HTML
+   page, a picture, a PDF, a text, a folder's index.html), a Work file, or one
+   file of Brain's workspace (a Work result's file). The preview then stands at
+   the right and the thread keeps reading and typing at the left. A new split
+   gives the preview 55 % of the room; the handle between them
+   (`ui/shell/SplitHandle.tsx`) drags it within the two minimums, ← and → step
+   16 while it has the focus, a double-click resets it, and the share is kept on
+   the device (`mewla.wide.previewShare`), so the next preview opens as wide in
+   a window of any size. A second preview goes over the first: its Back returns
+   to it, and the same file again changes nothing. × at the header's end closes
+   the pane and gives the thread its width back (a page's own close stands down
+   there). A link inside a preview opens a file in the pane; anything else (a
+   Session, a Work, Settings, Calendar) covers both, and Back finds the pane as
+   it was (kept, `display: none`). A Mac at 1280 (1000) covers, as a phone
+   does. Its own stack (`besideNav` in `ui/shell/nav.ts`) has an empty root
+   that is never drawn. Narrowing below 1028 puts a preview on the stack over
+   Brain, still open; widening moves previews over Brain beside it again
+   (`crossBeside`). URLs, the tab title and the left pane's selection read
+   Brain › what stands beside it (`shown` in `ui/shell/nav.ts`).
+   **There is no board and no wider-than-a-laptop layout** (owner, 12-04: the
+   11-26 Work board and the Session's chat-and-terminal split were the wrong
+   direction): a big window is the same app, larger (Scale, next).
+   **Scale** (`pageScale` in `ui/web/host.js`, the web only). Above a 1440
+   window the page's root is zoomed by one number: 1 up to 1440, growing
+   linearly to 1.5 at 3440 and held there, bounded by the window's height so the
+   scaled layout keeps 720 of it, in steps of 0.05, never under 1. It is the
+   window's own CSS pixels, so the browser's zoom is counted (a 3440 screen at
+   125 % is a 2752 window and scales 1.3). One scale for everything: type,
+   spacing, icons, radii and hit targets keep their proportions, and the layout
+   gates (1024, 1028, 880) read the zoomed width, so a 1920 window (scale 1.1) is
+   the 1745 layout. The mechanism is CSS `zoom` on the `#app` root, set before
+   the app starts and kept on `resize`: NSH undoes a CSS zoom in every pointer
+   position it reads and keeps the root's own size, and text stays crisp (it is
+   DOM text). On `<html>` or `<body>` it would break: NSH measures its text on
+   a hidden span in `<body>` and reads that rect as it is, so every word would
+   measure at the zoomed width and boxes with their own width (buttons, key
+   caps) would be too wide. A phone, a tablet and a laptop (≤ 1440) never get a
+   zoom: the root is untouched. The Mac window and the apps are native hosts
+   that never load the page host, so they keep their sizes.
 10. **What else moves.** The floating screen stays in the right pane's
    bottom-right corner (`leftInset`). A page's toast belongs to its page, so
    it is centred in the right pane. First run and pairing have no left pane

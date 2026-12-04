@@ -146,9 +146,13 @@ In the Mac app and in a desktop browser, a file you open from Brain's thread
 the thread once the right side is at least 1028 points wide, as on a 1366
 browser window or a MacBook. You keep reading and typing to Brain while it is open. Drag the
 line between them to give the file more or less room; **×** closes it. A
-narrower window shows the file over the thread instead. From a 1920 window,
-Sessions and Work open beside Brain too, and the Work board fills that side
-while nothing is open.
+narrower window shows the file over the thread instead.
+
+On a big or ultrawide browser window (wider than 1440 points) Mewla in a
+browser looks as it does on a laptop, only larger: type, icons, spacing and
+the chat grow together, up to one and a half times at 3440 points wide, and
+never so far that the window's height is outgrown. Nothing else changes and
+there is no setting.
 
 ## Next
 
