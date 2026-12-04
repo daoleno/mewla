@@ -566,7 +566,7 @@ func TestTheProgressJudgeReadsTheLastResultWholeAndItsResultFile(t *testing.T) {
 // last result and listed all three as unmet. Brain's reason adds to the
 // Worker's result and its file; it never replaces them.
 func TestBrainsCloseReasonAddsToTheWorkersResultAndItsFile(t *testing.T) {
-	store, service, _ := waitEndFixture(t)
+	store, service, clock := waitEndFixture(t)
 	item, err := store.CreateWork(Work{Title: "follow-up", Objective: "a person's message to a Worker lands on its Work"})
 	if err != nil {
 		t.Fatal(err)
@@ -578,10 +578,12 @@ func TestBrainsCloseReasonAddsToTheWorkersResultAndItsFile(t *testing.T) {
 	if err := os.WriteFile(resultFile, []byte("3. What's New lines added. 4. Find reaches the Worker through its Work; until_done keeps its Worker 48 h."), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	clock.now = clock.now.Add(time.Minute)
 	if _, _, err := store.AppendWorkEvent(WorkEvent{WorkID: item.ID, Kind: "turn_done", DedupeKey: "done:1", SourceName: "worker",
 		Summary: "Done: What's New lines written; the Find path to the Worker works. Report: " + resultFile}); err != nil {
 		t.Fatal(err)
 	}
+	clock.now = clock.now.Add(time.Minute)
 	current, _ := store.Work(item.ID)
 	if _, err := store.CloseWork(WorkCloseRequest{
 		WorkID: item.ID, ExpectedRevision: current.Revision, Status: WorkDone, Actor: "brain", Reason: "Reviewed; no revision needed.",
@@ -608,6 +610,7 @@ func TestBrainsCloseReasonAddsToTheWorkersResultAndItsFile(t *testing.T) {
 	}
 
 	// A Worker result after the close is newer than the close reason.
+	clock.now = clock.now.Add(time.Minute)
 	if _, _, err := store.AppendWorkEvent(WorkEvent{WorkID: item.ID, Kind: "turn_done", DedupeKey: "done:2", SourceName: "worker", Summary: "Second pass done."}); err != nil {
 		t.Fatal(err)
 	}
