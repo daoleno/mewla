@@ -2627,18 +2627,18 @@ func runBrainWorkClose(args []string, stderr io.Writer) error {
 	fs.StringVar(&cfg.stateDir, "state-dir", "", "state directory for daemon identity and control socket")
 	fs.BoolVar(&cfg.json, "json", true, "print JSON output")
 	fs.StringVar(&workID, "id", "", "Work id")
-	fs.Int64Var(&revision, "revision", 0, "exact current Work revision")
+	fs.Int64Var(&revision, "revision", 0, "exact current Work revision (default: the current one)")
 	fs.StringVar(&status, "status", "", "terminal status: done or cancelled")
-	fs.StringVar(&actor, "actor", "", "explicit actor recording the terminal decision")
-	fs.StringVar(&reason, "reason", "", "audited reason for terminalizing the Work")
+	fs.StringVar(&actor, "actor", "brain", "actor recording the terminal decision")
+	fs.StringVar(&reason, "reason", "", "what was checked: the final result the progress judge reads")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
-	if strings.TrimSpace(workID) == "" || revision <= 0 || strings.TrimSpace(actor) == "" || strings.TrimSpace(reason) == "" {
-		return fmt.Errorf("Work id, positive revision, actor, and reason are required")
+	if strings.TrimSpace(workID) == "" || strings.TrimSpace(actor) == "" || strings.TrimSpace(reason) == "" {
+		return fmt.Errorf("Work id, status and reason (what was checked) are required")
 	}
 	status = strings.TrimSpace(status)
 	if status != string(brain.WorkDone) && status != string(brain.WorkCancelled) {

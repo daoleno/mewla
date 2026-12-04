@@ -2471,3 +2471,33 @@ func TestControlAppWorkerSendMakesAHeldPickFirst(t *testing.T) {
 		t.Fatalf("response %#v, order %v, sends %d", resp, order, len(fw.sent)+len(fw.submitted))
 	}
 }
+
+// 12-04: Brain closes a Work it just checked with `work close -id X -status
+// done -reason "<what was checked>"`: no revision to look up, and the reason is
+// the close event's summary, which the progress judge reads as the result.
+func TestControlAppBrainWorkCloseWithoutRevisionClosesTheCurrentOne(t *testing.T) {
+	store := newControlBrainStore(t)
+	app := &controlApp{brainStore: store, brainService: brain.NewService(store, nil, nil)}
+	item, err := store.CreateWork(brain.Work{
+		Title: "AI Team credits check", Objective: "verify the scheduled check's card, then delete the trigger",
+		Status: brain.WorkNeedsInput, CompletionPolicy: brain.CompletionBounded,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := app.HandleControlRequest(control.Request{
+		Type: "brain_work_close", WorkID: item.ID,
+		Status: string(brain.WorkDone), Actor: "brain", Reason: "checked the card: AWS covered; trigger deleted",
+	})
+	if !closed.OK || closed.BrainWork == nil || closed.BrainWork.Status != brain.WorkDone {
+		t.Fatalf("close response = %#v", closed)
+	}
+	events, err := store.ListWorkEvents(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := events[len(events)-1]
+	if last.Kind != "brain.work_closed" || last.Summary != "checked the card: AWS covered; trigger deleted" {
+		t.Fatalf("the reason must be stored on the close event: %#v", last)
+	}
+}

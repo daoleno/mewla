@@ -1281,11 +1281,22 @@ func (a *controlApp) handleBrainWorkClose(req control.Request) control.Response 
 	if a == nil || a.brainService == nil {
 		return control.ErrorResponse("brain_unavailable", "Brain Work terminalization is not configured.")
 	}
-	if req.Revision <= 0 {
+	// Brain closes what it just checked: no revision means the current one.
+	revision := uint64(0)
+	if req.Revision > 0 {
+		revision = uint64(req.Revision)
+	} else if a.brainStore != nil {
+		current, err := a.brainStore.Work(strings.TrimSpace(req.WorkID))
+		if err != nil {
+			return brainWorkControlError(err)
+		}
+		revision = current.Revision
+	}
+	if revision == 0 {
 		return control.ErrorResponse("invalid_brain_work", "A positive expected Work revision is required.")
 	}
 	item, err := a.brainService.CloseWork(brain.WorkCloseRequest{
-		WorkID: strings.TrimSpace(req.WorkID), ExpectedRevision: uint64(req.Revision),
+		WorkID: strings.TrimSpace(req.WorkID), ExpectedRevision: revision,
 		Status: brain.WorkStatus(strings.TrimSpace(req.Status)),
 		Actor:  strings.TrimSpace(req.Actor), Reason: strings.TrimSpace(req.Reason),
 	})

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/calendar"
+	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
@@ -416,5 +417,53 @@ func TestAScheduledWorkClosedBeforeItsFirstJudgmentIsStillJudged(t *testing.T) {
 	service.requestChanged()
 	if service.nextProgressDue() != "" {
 		t.Fatal("a judged closed Work was queued again")
+	}
+}
+
+// 12-04 (3c0fb4b9): Brain checked a card, deleted the trigger and closed the
+// Work; the leftovers judge saw no evidence and listed the whole objective as
+// unmet. The reason Brain closes with is the Work's final result.
+func TestBrainsCloseReasonIsTheWorksLastResultForTheJudge(t *testing.T) {
+	store, _ := newCalendarRouteService(t)
+	item, err := store.CreateWork(Work{
+		Title: "AI Team credits check", Objective: "verify the card of the scheduled check, then delete the trigger",
+		Status: WorkNeedsInput, CompletionPolicy: CompletionBounded,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CloseWork(WorkCloseRequest{
+		WorkID: item.ID, ExpectedRevision: item.Revision, Status: WorkDone,
+		Actor: "brain", Reason: "Checked the card: AWS fully covered by credits; trigger deleted.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := store.ListWorkEvents(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lastResult(events); got != "Checked the card: AWS fully covered by credits; trigger deleted." {
+		t.Fatalf("Brain's close reason must be the last result: %q", got)
+	}
+	closed, _ := store.Work(item.ID)
+	brief, _ := buildProgressBrief(closed, work.CodexConversation{}, events, nil, time.Now().UTC())
+	if !strings.Contains(brief, "AWS fully covered by credits") {
+		t.Fatalf("the judge must see what Brain checked:\n%s", brief)
+	}
+
+	// The runtime's own close reasons are bookkeeping, not a result.
+	other, err := store.CreateWork(Work{Title: "list", Objective: "a list", Status: WorkNeedsInput, CompletionPolicy: CompletionBounded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CloseWork(WorkCloseRequest{
+		WorkID: other.ID, ExpectedRevision: other.Revision, Status: WorkDone,
+		Actor: lifecycle.ActorRuntime, Reason: "Replaced by a newer list.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events, _ = store.ListWorkEvents(other.ID)
+	if got := lastResult(events); got != "" {
+		t.Fatalf("a runtime close is not a result: %q", got)
 	}
 }
