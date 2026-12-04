@@ -45,6 +45,7 @@ import { MermaidBlock } from "../mermaid/MermaidBlock";
 import { density, requestCardSize, threadType } from "../kit/density";
 import { writeClipboard } from "../kit/clipboard";
 import { openWorkerLine } from "../work/links";
+import { workHeaderRow } from "../../core/timeline/workHeaders";
 
 /**
  * Which rows are open. A list recycles its cells, so a row's own signal would
@@ -499,6 +500,27 @@ function MacGrantCard(props: { item: () => GrantRequestTimelineItem; view: () =>
       </If>
       <If when={props.failed()}><Text testID="grant-request-failed" class={`${type.line} text-muted-foreground`}>{props.failed()}</Text></If>
     </View>
+  );
+}
+
+/**
+ * The head of a reply's part about one Work (Brain's line `[title](mewla://brain/work/<id>)`, core/timeline/workHeaders.ts;
+ * owner 12-04: two Works' answers read as one): that Work as its tray row shows it, its tile, title, what it is doing
+ * and its state, in a card that opens Work detail. A past thread's (no `onOpen`) is only read.
+ */
+export function WorkHeader(props: { id: string; label: string; onOpen?: (workId: string) => void }) {
+  const row = computed(() => {
+    const t = tray();
+    return workHeaderRow([...t.running, ...t.fresh, ...t.idle, ...t.done], t.needs, props.id, props.label);
+  });
+  return (
+    <Button testID="work-header" accessibilityLabel={[row().title, row().line, row().end].filter(Boolean).join(", ")} disabled={!props.onOpen} onPress={() => props.onOpen?.(props.id)}
+      class="mb-1 mt-3 min-h-[60px] flex-row items-center gap-3 rounded-(--radius-group) bg-card px-3.5 py-2.5 active:opacity-70">
+      <RowTile tile={() => row().tile} mark={() => row().mark} />
+      <RowText row={row} unselectable />
+      <RowEnd row={row} unselectable />
+      <If when={props.onOpen}><KitIcon name="chevron-right" size={16} tone="faint" /></If>
+    </Button>
   );
 }
 

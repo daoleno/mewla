@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.51",
+      "date": "2026-12-04",
+      "highlights": [],
+      "fixes": [
+        "Ask Brain about several Works and each answer opens with its Work; tap it to open that Work."
+      ]
+    },
+    {
       "version": "0.4.50",
       "date": "2026-12-04",
       "highlights": [],

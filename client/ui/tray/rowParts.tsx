@@ -45,13 +45,15 @@ export function RowTile(props: { tile: () => TrayTile; mark?: () => ProgressMark
 }
 
 /** The title 17/600 (400 when done) and the line 15/20 soft, each one line with an ellipsis. */
-export function RowText(props: { row: () => TrayRow }) {
+/** `unselectable`: inside selectable text (a reply's Work header), a press on its words is the row's, never a selection. */
+export function RowText(props: { row: () => TrayRow; unselectable?: boolean }) {
   const row = props.row;
   const mac = MacPane();
+  const none = props.unselectable ? " select-none" : "";
   return (
     <View class="min-w-0 flex-1">
-      <Text testID="row-title" class={`${mac ? "text-[13px] leading-[17px]" : "text-body"} line-clamp-1 ${row().done ? "" : "font-semibold"}`}>{row().title}</Text>
-      <If when={row().line}><Text testID="row-line" class={`${mac ? "text-[11.5px] leading-[15px]" : "text-sub"} text-muted-foreground line-clamp-1`}>{row().line}</Text></If>
+      <Text testID="row-title" class={`${mac ? "text-[13px] leading-[17px]" : "text-body"} line-clamp-1 ${row().done ? "" : "font-semibold"}${none}`}>{row().title}</Text>
+      <If when={row().line}><Text testID="row-line" class={`${mac ? "text-[11.5px] leading-[15px]" : "text-sub"} text-muted-foreground line-clamp-1${none}`}>{row().line}</Text></If>
     </View>
   );
 }
@@ -65,13 +67,13 @@ function Dot(props: { tone: "ink" | "seal"; testID: string }) {
  * The end, 15 soft: "● 12m" while it runs (a live 8 pt ink dot and how long); a red dot when it waits for
  * you; an unread result's ink dot, then its time and a faint check when done; else when it last changed.
  */
-export function RowEnd(props: { row: () => TrayRow }) {
+export function RowEnd(props: { row: () => TrayRow; unselectable?: boolean }) {
   const row = props.row;
   const mac = MacPane();
   return (
     <View testID="row-end" class={`flex-row items-center ${mac ? "gap-1.5" : "gap-2"}`}>
       <If when={row().needs} else={<If when={row().live} else={<If when={row().unread}><Dot tone="ink" testID="tray-unread" /></If>}><Dot tone="ink" testID="row-live" /></If>}><Dot tone="seal" testID="row-needs" /></If>
-      <If when={row().end}><Text class={`${mac ? "text-[11.5px]" : "text-sub"} text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{row().end}</Text></If>
+      <If when={row().end}><Text class={`${mac ? "text-[11.5px]" : "text-sub"} text-muted-foreground${props.unselectable ? " select-none" : ""}`} style={{ fontVariant: ["tabular-nums"] }}>{row().end}</Text></If>
       <If when={row().done}><Icon name="check" size={mac ? 14 : 18} tone="faint" /></If>
     </View>
   );

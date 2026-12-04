@@ -1,3 +1,5 @@
+import { workLinkId } from "./workHeaders";
+
 /**
  * What "Copy message" puts on the clipboard: a message whole, as plain text that reads as it showed. A reply is
  * Markdown and loses its marks: headings their `#`, emphasis its `*` and `_`, code its backticks and fences (the code
@@ -89,10 +91,10 @@ function prose(text: string): string {
 /** Where an escaped ASCII mark waits (a private-use character) while the marks are taken out. */
 const ESCAPED = 0xe000;
 
-/** A link's words, then its address unless the words already are it. */
+/** A link's words, then its address unless the words already are it, or it is a Work's (the app's own link). */
 function linkText(words: string, url: string): string {
   const plain = prose(words);
-  if (!url || url.startsWith("#")) return plain;
+  if (!url || url.startsWith("#") || workLinkId(url)) return plain;
   const bare = (s: string) => s.replace(/^(https?:\/\/|mailto:)/, "").replace(/\/$/, "");
   return bare(plain) === bare(url) ? plain : `${plain} (${url})`;
 }

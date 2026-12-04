@@ -45,6 +45,11 @@ describe("Copy message: a reply as plain text", () => {
     expect(reply(["kept aside. 👍", "next line"])).toBe("kept aside. 👍\nnext line");
   });
 
+  test("a Work's header keeps its title, not the app's link for it", () => {
+    expect(reply(["[MPF recon](mewla://brain/work/2b0c122b-2406)", "", "Waiting on [Onboarding](mewla://brain/work/9d41) too."]))
+      .toBe("MPF recon\n\nWaiting on Onboarding too.");
+  });
+
   test("the person's own message is copied as typed, marks and all", () => {
     expect(messageCopyText("1. the window\n2. `npm start` → **bun run dev**\n", false)).toBe("1. the window\n2. `npm start` → **bun run dev**\n");
   });

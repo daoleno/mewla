@@ -339,6 +339,23 @@ mewla brain live-text off     # or on; status says which
   about four times a second (about 22 KB of updates for a 3 KB reply, against
   about 6 KB for the finished reply alone).
 
+## A reply about several Works
+
+Ask Brain about two or more Works at once ("what's next for these two?") and
+its reply comes in one part per Work. Each part opens with that Work as the
+tray shows it: its name, what it is doing and its state. A tap opens Work
+detail. A Work Brain names inside a sentence opens the same way.
+
+- Brain marks a part with the Work's link, `[<title>](mewla://brain/work/<work_id>)`,
+  on a line of its own or at the head of the part's first line, as its
+  workspace `AGENTS.md` tells it; every Brain agent (Claude, Codex, Gemini, Pi)
+  writes the same link. A link inside a sentence ("… is waiting on [Docs](…)")
+  stays a link.
+- A part's header shows once its link is complete, also while the reply is
+  written ([above](#brains-reply-as-it-is-written)); a link in code stays code.
+- A Work the tray no longer lists shows the name Brain gave it. **Copy
+  message** copies the name without the link.
+
 ## Find in Brain
 
 **⋯ › Find** on a phone, **⌘F** (Ctrl F) on a desktop or wide window. Type a

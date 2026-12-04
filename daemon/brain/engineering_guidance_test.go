@@ -24,8 +24,13 @@ func TestEngineeringGuidanceGeneratedAndLazy(t *testing.T) {
 		t.Fatal(err)
 	}
 	agents := string(mustReadFile(t, store.workspaceInstructionsPath()))
-	if !strings.Contains(agents, "## Engineering Judgment") || len(agents) > 6150 { // 5780 + the file-link fact (2026-11-24, full path and any computer 11-25) + the person's message to a Worker (12-04)
+	if !strings.Contains(agents, "## Engineering Judgment") || len(agents) > 6380 { // 5780 + the file-link fact (2026-11-24, full path and any computer 11-25) + the person's message to a Worker (12-04) + a part per Work (12-04)
 		t.Fatalf("standing guidance missing or oversized: %d bytes", len(agents))
+	}
+	// A person asked a Gemini Brain about two Works and could not tell the answers apart (12-04): each Work's part opens
+	// with its link line, which the app draws as the Work.
+	if !strings.Contains(agents, "first a line holding only that Work's link, `[<title>](mewla://brain/work/<work_id>)`") {
+		t.Fatal("Brain is not told to open each Work's part with its link")
 	}
 	// A Windows user's 0.4.27 Brain, which had no such line, sent them to WeChat for a report it named (11-24).
 	if !strings.Contains(agents, "A file path named in a reply opens in Mewla with one tap, on the phone too, from any computer") || !strings.Contains(agents, "name its full path") {

@@ -34,7 +34,8 @@ import { pictureKey, samePictures, sentPictures, threadPictures } from "../../co
 import { INLINE_CODE, SELECTION } from "./TimelineRows";
 import { Caption } from "../kit/kit";
 import { FileName } from "../kit/FileName";
-import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, TaskNotificationCard, WorkCard, type Expansion, type WorkCardHandlers } from "./TimelineRows";
+import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, TaskNotificationCard, WorkCard, WorkHeader, type Expansion, type WorkCardHandlers } from "./TimelineRows";
+import { markWorkHeaders, mayNameWork, WORK_HEADER, workLinkId } from "../../core/timeline/workHeaders";
 import { AnsweredRow } from "./RequestCard";
 import { brainFiles, brainHostIdentity, openChatLink, openChatPath } from "./links";
 import { createReplyLinks } from "./chatFileLinks";
@@ -267,6 +268,13 @@ function rowKind(item: TimelineItem | DateDividerItem | UpdateLineItem): string 
   return item.type;
 }
 
+/** A link pressed in a reply: a Work's opens that Work (in Brain's thread), any other goes where the chat sends links. */
+function openReplyLink(url: string, handlers: MessageHandlers): void {
+  const work = workLinkId(url);
+  if (work && handlers.work) return handlers.work.onTitle(work);
+  handlers.onLink?.(url);
+}
+
 export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem | UpdateLineItem; expansion: Expansion; handlers: MessageHandlers }) {
   const it = props.item as () => TimelineItem;
   // The reply's width, which its pictures take.
@@ -307,7 +315,8 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;
   // Find's words in this reply: its Markdown read into a document with every match marked, in a list, bold, a table or code.
   const terms = () => findTerms(props.handlers.findQuery?.() ?? "");
-  // The reply as a document while it types out (open syntax drawn as if closed) or while Find marks it; else its Markdown.
+  // The reply as a document while it types out (open syntax drawn as if closed), while Find marks it, or when it names a
+  // Work on a line of its own (that Work's header, core/timeline/workHeaders.ts); else its Markdown.
   // Typing goes through a document because the web host draws a TextView whose `markdown` a timer or frame changed
   // only with the next other update: the words came a server frame at a time there (12-04: 5.8 growths a second,
   // 51 characters each; as a document 60 a second, 4 each).
@@ -315,9 +324,15 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
     if (kind() !== "reply") return null;
     const found = terms();
     const typing = typed.paced() && typed.streaming();
-    if (found.length === 0 && !typing) return null;
-    const document = TextView.parse(linked(typed.body(), typing), typing ? { streaming: true } : null);
-    return found.length === 0 ? document : (markDocument(document as unknown as MarkDocument, found, lit()) as unknown as TextViewDocument);
+    const body = typed.body();
+    const works = mayNameWork(body);
+    if (found.length === 0 && !typing && !works) return null;
+    const streaming = typed.streaming();
+    let document = TextView.parse(linked(body, typing), typing ? { streaming: true } : null) as unknown as MarkDocument;
+    // While it streams, a header waits for its link's address to close: a cut id never shows as a Work.
+    if (works) document = markWorkHeaders(document, streaming ? body : undefined);
+    if (found.length > 0) document = markDocument(document, found, lit());
+    return document as unknown as TextViewDocument;
   });
   return (
     <View testID={lit() ? "find-lit-row" : undefined} class="py-1">
@@ -332,7 +347,8 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
               options={{ streaming: typed.streaming() }} selectable class={`${type.message} ${SELECTION}`}
               renderCodeBlock={replyCode}
               classes={TABLE} styles={marked() ? { highlight: { backgroundColor: findShade() } } : undefined}
-              onLinkPress={(event) => props.handlers.onLink?.(event.url)}
+              onLinkPress={(event) => openReplyLink(event.url, props.handlers)}
+              renderCustom={(node) => <If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} onOpen={props.handlers.work?.onTitle} /></If>}
               renderImage={(image) => {
                 const key = pictureKey(reply().id, image.src);
                 return <ChatImage src={image.src} alt={image.alt} load={props.handlers.loadImage} width={textWidth} onOpen={() => props.handlers.openPicture?.(key)} />;
