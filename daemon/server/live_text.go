@@ -15,9 +15,15 @@ func (s *Server) SetLiveText(hub *livetext.Hub) { s.liveText = hub }
 // liveRowPrefix starts the id of a reply text block's live row.
 const liveRowPrefix = "live:"
 
-// liveTextInterval is how often, at most, a reply's growth alone is sent: about
-// two updates a second, each a sentence or more.
-const liveTextInterval = 600 * time.Millisecond
+// liveTextInterval is how often, at most, a reply's growth alone is sent: every
+// subscription tick (220 ms), a few words each; the app types them out at the
+// reply's pace (client/core/timeline/reveal.ts), so they come steadily, not a
+// run at a time (owner 12-04).
+//
+// It is below the tick with room to spare: a tick the ticker fires early (it
+// keeps its phase after a slow publish) must not skip a growth, which left
+// the app 0.44-1.1 s without words (12-04).
+const liveTextInterval = 150 * time.Millisecond
 
 // brainLiveRows are the Brain host's reply text blocks still being written,
 // as partial assistant rows, for a subscriber that takes live text. provider is
@@ -56,7 +62,14 @@ func (s *Server) brainLiveRows(provider []work.CodexConversationEvent) []work.Co
 			}
 			body := work.CleanCodexDisplayText(block.Text)
 			if body == "" || !strings.HasPrefix(work.CleanCodexDisplayText(block.Streamed), body) {
-				continue
+				// Unsure of this text: the row keeps what it showed, or does not show yet.
+				held, ok := s.liveShown.Load(key)
+				if !ok {
+					continue
+				}
+				body = held.(liveShownBody).body
+			} else {
+				s.liveShown.Store(key, liveShownBody{reply: reply.ID, body: body})
 			}
 			rows = append(rows, work.CodexConversationEvent{
 				ID:        liveRowPrefix + key,
@@ -90,6 +103,18 @@ func (s *Server) forgetAdmitted(held []livetext.Reply) {
 		}
 		return true
 	})
+	s.liveShown.Range(func(key, value any) bool {
+		if value.(liveShownBody).reply < oldest {
+			s.liveShown.Delete(key)
+		}
+		return true
+	})
+}
+
+// liveShownBody is what a live row last showed, and the reply it is of.
+type liveShownBody struct {
+	reply uint64
+	body  string
 }
 
 // liveReplyAdmitted decides once whether a reply is the main thread's and

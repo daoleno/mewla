@@ -288,7 +288,7 @@ func TestLiveRowsOnlyForTheMainThread(t *testing.T) {
 	write(mainTurnRequest(prompt), "msg_main", "Here is what changed. More")
 	rig.now = rig.now.Add(time.Second)
 	rows := rig.srv.brainLiveRows(provider)
-	if len(rows) != 1 || rows[0].ID != "live:msg_main:1" || rows[0].Body != "Here is what changed." {
+	if len(rows) != 1 || rows[0].ID != "live:msg_main:1" || rows[0].Body != "Here is what changed. More" {
 		t.Fatalf("rows = %+v", rows)
 	}
 	// A message the person sent meanwhile lands in the transcript: the row
@@ -477,5 +477,30 @@ func TestForgetAdmittedKeepsWhatCanStillShow(t *testing.T) {
 	sort.Slice(kept, func(i, j int) bool { return kept[i] < kept[j] })
 	if !reflect.DeepEqual(kept, []uint64{3, 4, 5}) {
 		t.Fatalf("kept %v", kept)
+	}
+}
+
+// A row whose text cannot be read as a prefix of the cleaned stream keeps
+// what it showed: a row never goes away for a tick and comes back.
+func TestLiveRowKeepsWhatItShowedWhenUnsure(t *testing.T) {
+	rig := newLiveRig(t, true)
+	prompt := "go on"
+	provider := []work.CodexConversationEvent{
+		{ID: "s:u1", Kind: "user_message", Role: "user", Body: prompt, Timestamp: rig.now.Format(time.RFC3339Nano), AdmissionSHA256: sum(prompt)},
+	}
+	w := rig.hub.OpenReply(liveTestHost, http.Header{}, mainTurnRequest(prompt))
+	_, _ = w.Write(sseEvent(`{"type":"message_start","message":{"id":"msg_u"}}`))
+	_, _ = w.Write(sseEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text"}}`))
+	_, _ = w.Write(textDelta(0, "Hello there"))
+	rig.now = rig.now.Add(time.Second)
+	if rows := rig.srv.brainLiveRows(provider); len(rows) != 1 || rows[0].Body != "Hello there" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	// Text just arrived (not yet shown) makes the whole streamed text read as
+	// an instruction fragment, which cleaning drops: what shows is no longer
+	// a prefix of it.
+	_, _ = w.Write(textDelta(0, ` AGENTS.md instructions for x`))
+	if rows := rig.srv.brainLiveRows(provider); len(rows) != 1 || rows[0].Body != "Hello there" {
+		t.Fatalf("the row went away or changed: %+v", rows)
 	}
 }

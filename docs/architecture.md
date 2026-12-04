@@ -181,15 +181,26 @@ Worker's request is not parsed), and only for a main-thread candidate
 sends `live_text: true` then gets, beside the durable thread, `live:<key>` rows
 with `partial: true` for the reply that answers the transcript's latest user
 record (its text digest, or the tool_use ids its tool results answer). Each
-row shows text at least 0.5 s old up to its last finished sentence or line,
-never inside an open fence, table, mermaid block or inline span, frozen when
-the reply is cut off, so a partial is always a prefix of the final text. The
+row shows all its text at least 0.5 s old, word by word, held back only where
+it would change shape once the next characters come (a last line that is only
+a block marker so far, like `-`, `1.` or `|---`, or a code fence's line not yet
+whole; a trailing `*`, `_`, `` ` ``, `[` with no text after it; a mermaid
+block and all after it), frozen when the reply is cut off, so a partial is
+always a prefix of the final text and never shrinks (a row whose text cannot
+be read as a prefix keeps what it showed). The
 key is `stream_key`, `<message.id>:<text-block ordinal>`, which the final
 transcript event carries too: the client keys the row by it, so the final
 takes the partial's place without a remount, and the partial is dropped once
 the final exists. Partials live only in the subscription: never in Brain's
 store, Find, Brain context, Work events or notifications. Live rows move the
-poll at most every 600 ms. Such a client's deltas carry growth as
+poll at most every 150 ms (so every 220 ms tick). The app types a growing row
+out at the reply's own pace (`client/core/timeline/reveal.ts`): it keeps about
+0.45 s of arrived text in hand and lets a few characters out each frame, never
+stopping inside a block marker, and counts the row as streaming until every
+character is out, so the final row lands as the same text. While it types,
+the row is drawn from a parsed document (`TextView.parse` with `streaming`):
+the web host draws a TextView whose `markdown` a frame changed only with the
+next other update. Such a client's deltas carry growth as
 `body_from` (the id whose held body this one extends) and `body_append`, a
 growing row as only `{id, kind, partial, body_from, body_append}`, and leave
 out conversation fields the client already holds; a client that does not hold

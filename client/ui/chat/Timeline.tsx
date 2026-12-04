@@ -38,6 +38,7 @@ import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanR
 import { AnsweredRow } from "./RequestCard";
 import { brainFiles, brainHostIdentity, openChatLink, openChatPath } from "./links";
 import { createReplyLinks } from "./chatFileLinks";
+import { createRevealedReply } from "./reveal";
 import type { SessionFileIdentity } from "../../core/files/sessionFilePreview";
 import { writeClipboard } from "../kit/clipboard";
 
@@ -298,17 +299,25 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   // The files a reply names as links, which preview them (`onLink`): a home path at once, any other (`worklog/a.md`)
   // once the Session's computer said it is a file there. Made again only when the text or that answer changes.
   const linked = createReplyLinks(() => props.handlers.fileIdentity?.() ?? null);
+  // Its words as they appear: a streaming reply types out steadily, and counts as streaming until all of it is out.
+  const typed = createRevealedReply(reply);
   // Its code blocks; a diagram in it is drawn once it stops streaming.
-  const replyCode = renderCodeWhile(() => Boolean(reply().streaming));
+  const replyCode = renderCodeWhile(typed.streaming);
   const type = threadType();
   const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;
   // Find's words in this reply: its Markdown read into a document with every match marked, in a list, bold, a table or code.
   const terms = () => findTerms(props.handlers.findQuery?.() ?? "");
+  // The reply as a document while it types out (open syntax drawn as if closed) or while Find marks it; else its Markdown.
+  // Typing goes through a document because the web host draws a TextView whose `markdown` a timer or frame changed
+  // only with the next other update: the words came a server frame at a time there (12-04: 5.8 growths a second,
+  // 51 characters each; as a document 60 a second, 4 each).
   const marked = computed((): TextViewDocument | null => {
+    if (kind() !== "reply") return null;
     const found = terms();
-    if (found.length === 0 || kind() !== "reply") return null;
-    const now = reply();
-    return markDocument(TextView.parse(linked(now.body ?? "", Boolean(now.streaming))) as unknown as MarkDocument, found, lit()) as unknown as TextViewDocument;
+    const typing = typed.streaming();
+    if (found.length === 0 && !typing) return null;
+    const document = TextView.parse(linked(typed.body(), typing), typing ? { streaming: true } : null);
+    return found.length === 0 ? document : (markDocument(document as unknown as MarkDocument, found, lit()) as unknown as TextViewDocument);
   });
   return (
     <View testID={lit() ? "find-lit-row" : undefined} class="py-1">
@@ -319,8 +328,8 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
               with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as plain text).
               One selection runs across the whole reply. */}
           <View testID="reply" selectable selectionMenu={copyMessage(() => reply().body ?? "", true)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
-            <TextView markdown={marked() ? null : linked(reply().body ?? "", Boolean(reply().streaming))} document={marked()}
-              options={{ streaming: Boolean(reply().streaming) }} selectable class={`${type.message} ${SELECTION}`}
+            <TextView markdown={marked() ? null : linked(typed.body(), typed.streaming())} document={marked()}
+              options={{ streaming: typed.streaming() }} selectable class={`${type.message} ${SELECTION}`}
               renderCodeBlock={replyCode}
               classes={TABLE} styles={marked() ? { highlight: { backgroundColor: findShade() } } : undefined}
               onLinkPress={(event) => props.handlers.onLink?.(event.url)}

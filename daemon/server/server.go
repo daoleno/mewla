@@ -126,6 +126,10 @@ type Server struct {
 	// liveAdmitted keeps the replies once seen to be the Brain host's main
 	// thread, so a later transcript line never takes a showing reply back.
 	liveAdmitted sync.Map
+	// liveShown keeps, by stream key, the body a live row last showed: a row
+	// whose next text cannot be read as that text grown shows it again rather
+	// than going away for a tick.
+	liveShown sync.Map
 	// gitTouches keeps what each Session's recent calls said, for the worktree its Git review follows.
 	gitTouches gitTouchCache
 	// sessionActionsOverride stands in for reading a Session's transcript; a test seam.

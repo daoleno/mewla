@@ -11,43 +11,44 @@ import (
 	"time"
 )
 
-func TestShownHoldsBackWhatCanStillChange(t *testing.T) {
+// Text shows as it comes, word by word (owner 12-04: 「不是打字机的那种流畅的流式输出效果，而是一段一段的」),
+// held back only where it would change shape once the next characters come.
+func TestShownGrowsByTheWordHoldingOnlyWhatWouldChangeShape(t *testing.T) {
 	cases := []struct {
 		name, text, want string
 	}{
-		{"unfinished word", "The bicycle began with a mach", ""},
-		{"finished sentence then more", "The bicycle began. It had no ped", "The bicycle began."},
-		{"stop without the space after it yet", "It cost 3.", ""},
-		{"decimal goes on", "It cost 3.14 marks and", ""},
-		{"finished line", "First line.\nSecond li", "First line."},
-		{"CJK sentence", "自行车最早出现在德国。它没有踏", "自行车最早出现在德国。"},
-		{"open code span", "Run `go test. ./...` now", ""},
-		{"open strong", "This is **very. important", ""},
-		{"closed strong", "This is **very** important. Next", "This is **very** important."},
-		{"open link", "See [the wiki](https://wiki.archlinux.org/. more", ""},
-		{"open fence", "Here:\n\n```go\nfunc main() {}\n", "Here:"},
-		{"closed fence", "Here:\n\n```go\nfunc main() {}\n```\n\nThen. x", "Here:\n\n```go\nfunc main() {}\n```\n\nThen."},
+		{"unfinished word", "The bicycle began with a mach", "The bicycle began with a mach"},
+		{"CJK", "自行车最早出现在德国。它没有踏", "自行车最早出现在德国。它没有踏"},
+		{"open strong shows (drawn as if closed)", "This is **very. imp", "This is **very. imp"},
+		{"strong not started", "This is **", "This is"},
+		{"code span not started", "Run `", "Run"},
+		{"link not started", "See [", "See"},
+		{"open code fence shows", "Here:\n\n```go\nfunc main() {", "Here:\n\n```go\nfunc main() {"},
+		{"fence line not whole", "Here:\n\n```g", "Here:"},
 		{"mermaid even closed", "Flow:\n\n```mermaid\ngraph TD\n```\n\nDone.\n", "Flow:"},
-		{"table still writing", "Compare:\n\n| A | B |\n|---|---|\n| 1 | 2 |\n", "Compare:"},
-		{"table done", "Compare:\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nSo. x", "Compare:\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nSo."},
-		{"heading in progress", "## Inst", ""},
-		{"list item lines", "- one.\n- two.\n- thr", "- one.\n- two."},
+		{"table still writing shows", "Compare:\n\n| A | B |\n|---|---|\n| 1 | 2", "Compare:\n\n| A | B |\n|---|---|\n| 1 | 2"},
+		{"table separator being written", "Compare:\n\n| A | B |\n|--", "Compare:\n\n| A | B |"},
+		{"lone dash under a paragraph (a setext heading)", "Intro:\n-", "Intro:"},
+		{"list item started", "Intro:\n- a", "Intro:\n- a"},
+		{"number alone", "Steps:\n12.", "Steps:"},
+		{"heading marker alone", "Text\n\n##", "Text"},
+		{"heading in progress", "## Inst", "## Inst"},
 	}
 	for _, c := range cases {
 		if got := Shown(c.text, false); got != c.want {
 			t.Errorf("%s: Shown(%q) = %q, want %q", c.name, c.text, got, c.want)
 		}
 	}
-	if got := Shown("Done. Half", true); got != "Done. Half" {
+	if got := Shown("Done. Half\n-", true); got != "Done. Half\n-" {
 		t.Errorf("a finished reply shows whole, got %q", got)
 	}
 }
 
 // Whatever the text and wherever it is cut, Shown is a prefix of it, and
-// grows only by more text arriving.
+// grows only by more text arriving: what showed never goes.
 func TestShownIsAGrowingPrefix(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
-	pieces := []string{"Hello", " world", ".", " ", "\n", "\n\n", "**", "`", "| a |", "```", "```go", "。", "中文", "[x](y)", "- ", "1. ", "e.g.", "3.14"}
+	pieces := []string{"Hello", " world", ".", " ", "\n", "\n\n", "**", "`", "| a |", "|---|", "```", "```go", "```mermaid", "。", "中文", "[x](y)", "- ", "-", "1. ", "#", "e.g.", "3.14", "=", "~~"}
 	for round := 0; round < 3000; round++ {
 		var b strings.Builder
 		for n := rng.Intn(40); n > 0; n-- {
@@ -60,7 +61,9 @@ func TestShownIsAGrowingPrefix(t *testing.T) {
 			if !strings.HasPrefix(text, got) {
 				t.Fatalf("Shown(%q) = %q is not a prefix", text[:cut], got)
 			}
-			_ = previous
+			if !strings.HasPrefix(got, previous) {
+				t.Fatalf("Shown(%q) = %q took back %q", text[:cut], got, previous)
+			}
 			previous = got
 		}
 	}
@@ -159,7 +162,7 @@ func TestReplyTextHeldBackThenFrozenAtTheCut(t *testing.T) {
 		t.Fatalf("text shown before it is %s old: %q", HoldBack, r.Blocks[0].Text)
 	}
 	*now = now.Add(HoldBack)
-	if got := h.Replies("mh-1")[0].Blocks[0].Text; got != "First sentence." {
+	if got := h.Replies("mh-1")[0].Blocks[0].Text; got != "First sentence. Sec" {
 		t.Fatalf("shown = %q", got)
 	}
 	_, _ = w.Write([]byte(sse(`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ond sentence. Third"}}`)))
@@ -168,7 +171,7 @@ func TestReplyTextHeldBackThenFrozenAtTheCut(t *testing.T) {
 	_ = w.Close()
 	*now = now.Add(time.Hour / 120)
 	r = h.Replies("mh-1")[0]
-	if got := r.Blocks[0].Text; got != "First sentence." || !r.Ended || r.Complete {
+	if got := r.Blocks[0].Text; got != "First sentence. Sec" || !r.Ended || r.Complete {
 		t.Fatalf("after the cut shown = %q ended=%v complete=%v", got, r.Ended, r.Complete)
 	}
 	*now = now.Add(keep + time.Second)

@@ -311,8 +311,9 @@ notification about one opens it read-only, with **Current chat** to return, and
 ## Brain's reply as it is written
 
 A Claude Brain's reply shows only once Claude has written all of it. With live
-text on, it shows while Claude writes it, a sentence or a line at a time, and
-the finished reply takes the place of the growing one without the row moving.
+text on, it shows while Claude writes it, typed out word by word at the pace
+Claude writes, and the finished reply takes the place of the growing one
+without the row moving.
 It is off by default; Brain turns it on or off on the computer, and the app
 needs nothing:
 
@@ -326,15 +327,17 @@ mewla brain live-text on      # or off; status says which
   as before. Codex, Grok and Pi Brains show their replies as they come either way.
 - Only Brain's answer to your latest message shows. Claude's side calls (the
   chat's title, its suggestion of what you might say next, subagents) never do.
-- Text shows half a second after it arrives, up to the last finished sentence
-  or line. A code block, a table or a diagram shows once it is closed. Nothing
-  that shows is taken back: if you stop Brain mid-reply, the reply keeps all of
-  it.
+- Text shows about a second after it arrives. Bold, lists, headings, code
+  blocks and tables take their form as they come; a list marker or a table's
+  rule line shows once its line has words, and a diagram once the reply is
+  finished. Nothing that shows is taken back: if you stop Brain mid-reply, the
+  reply keeps all of it.
 - The growing reply is never stored, searched, read back into Brain's context
   or notified; only the finished reply is. While you read earlier messages the
   list stays where you left it.
-- A growing reply costs a few KB more than the finished reply alone (about 4 KB
-  for a 3 KB reply).
+- A growing reply costs more than the finished reply alone: its growth comes
+  about four times a second (about 22 KB of updates for a 3 KB reply, against
+  about 6 KB for the finished reply alone).
 
 ## Find in Brain
 
