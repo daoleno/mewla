@@ -69,6 +69,15 @@
       "open": [
         "Weekly digest layout"
       ]
+    },
+    {
+      "id": "l08-short-close-reason-after-full-result",
+      "expect": "none",
+      "title": "Reply follow-up",
+      "objective": "Make a person's message to a Worker a follow-up on its Work: write the What's New lines, make the Worker reachable from Find through its Work, and keep the Worker while the Work runs until done. Report in a few lines.",
+      "line": "Follow-up shipped; Worker reachable from its Work.",
+      "result": "Last output: Done. 1. The What's New lines for the follow-up are written and in the release notes. 2. Find now reaches the Worker: a result card opens its Work, and the Work opens the Worker's conversation. 3. A Work that runs until done keeps its Worker; the test still finds it after 48 h. Tests pass and the change is on main. Nothing was left undone.",
+      "closed": "Reviewed; no revision needed."
     }
   ]
 }

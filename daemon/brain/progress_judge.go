@@ -490,7 +490,7 @@ Also say how the Work reads in the person's list of everything they asked for. W
 - In title, line and next: no ids or hashes (of a Session, Work, Trigger, commit or run), no internal words (turn, lease, wake, wait_for, judged, fence, tick), and a time only as the person's local time (given below), as they would say it ("明早 11:17", "tomorrow 11:17"), never UTC.
 - project: the product or repository it belongs to, in one or two words as the person calls it. Reuse a name from the projects already in use when it fits. Empty when it belongs to no project (a one-off question).
 - asked: the numbers of the person's own messages listed below that asked for this Work or added to it, usually one or two. Many of those messages are about other Work: leave them out. Empty when none is about it.
-- leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. Read the Worker's last result and any result file first: what they show done is not a leftover, even when the line says it is unconfirmed. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. A step that already has an owner is not a leftover either: one the close reason or the result hands to another Work (the open Works below carry their titles), card, Trigger or Worker, or that belongs to a person outside Mewla who was already told (a teammate, a customer). Only a step nobody owns yet is. Empty when nothing is left, and always empty while the Work is open.`
+- leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. Read the Worker's last result and any result file first (Brain's reason for closing is added to the Worker's result, never in place of it: what the Worker's result shows done stays done even when Brain's reason does not repeat it): what they show done is not a leftover, even when the line says it is unconfirmed. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. A step that already has an owner is not a leftover either: one the close reason or the result hands to another Work (the open Works below carry their titles), card, Trigger or Worker, or that belongs to a person outside Mewla who was already told (a teammate, a customer). Only a step nobody owns yet is. Empty when nothing is left, and always empty while the Work is open.`
 
 const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]}},"required":["id","text","weight","state"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}}},"required":["title","line","next","project","asked","measurable","outcomes","reopened","dropped","reason","leftovers"]}`
 
@@ -669,10 +669,20 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 			fmt.Fprintf(&b, "- +%s %s: %s\n", progressDuration(event.CreatedAt.Sub(item.CreatedAt)), event.Kind, judgeClip(event.Summary, 200))
 		}
 	}
-	if result := lastResult(events); result != "" {
+	result, closeReason := resultParts(events)
+	if result != "" {
 		// Whole, not clipped like the events above: its end is often the
 		// part that says a check was done (12-04: "chip read Expert" was cut).
 		b.WriteString("\n## The Worker's last result, as Brain received it\n" + judgeClip(result, 2500) + "\n")
+	}
+	if closeReason != "" {
+		// Beside the Worker's result, never in place of it.
+		if result != "" {
+			b.WriteString("\n## Brain's reason for closing the Work (in addition to the Worker's result above)\n")
+		} else {
+			b.WriteString("\n## The Work's last result: Brain's reason for closing it\n")
+		}
+		b.WriteString(judgeClip(closeReason, 1000) + "\n")
 	}
 	b.WriteString("\n## Tail of the Worker's transcript (oldest first)\n")
 	size, start := 0, len(tail)
@@ -690,26 +700,42 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 	return b.String(), scopeAdded
 }
 
-// lastResult is the newest Worker result on the Work: what its last turn
-// ended with, as Brain received it. A scheduled run's result is its Work's,
-// and so is the reason Brain gave closing it (what it checked); the runtime's
-// own close reasons are bookkeeping, not a result.
-func lastResult(events []WorkEvent) string {
+// resultParts is the Work's last result in its two parts: the newest Worker
+// result (what its last turn ended with, as Brain received it; a scheduled
+// run's result is its Work's) and the reason Brain gave closing the Work after
+// it (what Brain checked). The runtime's own close reasons are bookkeeping,
+// not a result. Brain's reason adds to the Worker's result and never replaces
+// it (12-04, 8f26535b: a short reason hid the Worker's RESULT.md, and the
+// no-owner list named as unmet what it showed done); with no Worker result
+// the reason stands alone.
+func resultParts(events []WorkEvent) (worker, closeReason string) {
 	for index := len(events) - 1; index >= 0; index-- {
-		if events[index].Kind == "brain.work_closed" && events[index].SourceName != lifecycle.ActorRuntime {
-			if summary := strings.TrimSpace(events[index].Summary); summary != "" {
-				return summary
-			}
+		if events[index].Kind == "brain.work_closed" && events[index].SourceName != lifecycle.ActorRuntime && closeReason == "" {
+			closeReason = strings.TrimSpace(events[index].Summary)
+			continue
 		}
 		switch events[index].Kind {
 		case "turn_done", "turn_lost", "turn_failed", "session.needs_input", "session.stale", "session.failed",
 			"calendar.result", "calendar.failure":
 			if summary := strings.TrimSpace(events[index].Summary); summary != "" {
-				return summary
+				return summary, closeReason
 			}
 		}
 	}
-	return ""
+	return "", closeReason
+}
+
+// lastResult is resultParts as one text: the Worker's result, then Brain's
+// close reason.
+func lastResult(events []WorkEvent) string {
+	worker, closeReason := resultParts(events)
+	switch {
+	case worker == "":
+		return closeReason
+	case closeReason == "":
+		return worker
+	}
+	return worker + "\n\nBrain's reason for closing: " + closeReason
 }
 
 // briefFiles lists the files in the Brain workspace the text names.

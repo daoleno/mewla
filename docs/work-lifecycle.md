@@ -689,8 +689,10 @@ so. A scheduled run's Work closes by fact in about a minute, before the judge
 has read it once; it is still read once, within a day, so its row says what the
 run did. When Brain closes a Work it checked itself, `mewla brain work close -id X
 -status done -reason "<what was checked>"` stores the reason on the close
-event, and the judge reads it as the Work's last result (revision and actor
-default to the current one and `brain`); a runtime close's reason is not one.
+event, and the judge reads it beside the Worker's last result and the result
+file that names, never in place of them (with no Worker result it is the Work's
+last result; revision and actor default to the current one and `brain`); a
+runtime close's reason is not one.
 Run while handling the Work's own Event (the Host lane is held), the same
 command ends that handling with a complete (or cancel) disposition whose
 summary is the reason, instead of being refused; a close with no handling

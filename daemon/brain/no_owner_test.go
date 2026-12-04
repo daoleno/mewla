@@ -560,6 +560,63 @@ func TestTheProgressJudgeReadsTheLastResultWholeAndItsResultFile(t *testing.T) {
 	}
 }
 
+// 12-04 (8f26535b): the Worker's result and its RESULT.md showed the What's
+// New lines, the Find path and the kept Worker done; Brain closed with a short
+// reason that did not repeat them, and the judge read only that reason as the
+// last result and listed all three as unmet. Brain's reason adds to the
+// Worker's result and its file; it never replaces them.
+func TestBrainsCloseReasonAddsToTheWorkersResultAndItsFile(t *testing.T) {
+	store, service, _ := waitEndFixture(t)
+	item, err := store.CreateWork(Work{Title: "follow-up", Objective: "a person's message to a Worker lands on its Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultFile := filepath.Join(store.WorkspacePath(), "worklog", "follow-up", "RESULT.md")
+	if err := os.MkdirAll(filepath.Dir(resultFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(resultFile, []byte("3. What's New lines added. 4. Find reaches the Worker through its Work; until_done keeps its Worker 48 h."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.AppendWorkEvent(WorkEvent{WorkID: item.ID, Kind: "turn_done", DedupeKey: "done:1", SourceName: "worker",
+		Summary: "Done: What's New lines written; the Find path to the Worker works. Report: " + resultFile}); err != nil {
+		t.Fatal(err)
+	}
+	current, _ := store.Work(item.ID)
+	if _, err := store.CloseWork(WorkCloseRequest{
+		WorkID: item.ID, ExpectedRevision: current.Revision, Status: WorkDone, Actor: "brain", Reason: "Reviewed; no revision needed.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := store.ListWorkEvents(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, reason := resultParts(events)
+	if !strings.Contains(worker, "What's New lines written") || reason != "Reviewed; no revision needed." {
+		t.Fatalf("parts = %q / %q", worker, reason)
+	}
+	if got := lastResult(events); !strings.Contains(got, "the Find path to the Worker works") || !strings.Contains(got, "no revision needed") {
+		t.Fatalf("the last result lost one part: %q", got)
+	}
+	closed, _ := store.Work(item.ID)
+	brief, _, _, _ := service.progressBrief(closed)
+	for _, want := range []string{"What's New lines written", "until_done keeps its Worker 48 h", "Reviewed; no revision needed."} {
+		if !strings.Contains(brief, want) {
+			t.Fatalf("the brief lacks %q:\n%s", want, brief)
+		}
+	}
+
+	// A Worker result after the close is newer than the close reason.
+	if _, _, err := store.AppendWorkEvent(WorkEvent{WorkID: item.ID, Kind: "turn_done", DedupeKey: "done:2", SourceName: "worker", Summary: "Second pass done."}); err != nil {
+		t.Fatal(err)
+	}
+	events, _ = store.ListWorkEvents(item.ID)
+	if got := lastResult(events); got != "Second pass done." {
+		t.Fatalf("an older close reason joined a newer result: %q", got)
+	}
+}
+
 // 12-04 (234338a0, bb138005, 1dd9b19f): Brain closes a Work while handling that
 // Work's result Event, which still holds the Host lane. The close was refused,
 // Brain fell back to a reasonless done, and the no-owner list reported the
