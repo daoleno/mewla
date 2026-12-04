@@ -37,12 +37,6 @@ source "$here/lib/adbui.sh"
 # shellcheck source=lib/artifact.sh
 source "$here/lib/artifact.sh"
 
-if [[ -z "${APK:-}" ]]; then
-  : "${ARTIFACT:?}" "${BUILD_JOB:?}"
-  fetch_artifact "$ARTIFACT" "$BUILD_JOB" "$state/apk"
-  APK="$(find "$state/apk" -name '*.apk' -print -quit)"
-  [[ -n "$APK" ]] || fail "$ARTIFACT holds no APK"
-fi
 if [[ -z "${MEWLA:-}" ]]; then
   : "${DAEMON_ARTIFACT:?}" "${DAEMON_JOB:?}"
   fetch_artifact "$DAEMON_ARTIFACT" "$DAEMON_JOB" "$state/daemon"
@@ -113,6 +107,15 @@ for _ in $(seq 1 60); do (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && bre
 # The link is a credential: it never reaches a file or the log.
 link=$(env -i HOME="$home" PATH="$PATH" "$MEWLA" pair -details -state-dir "$state/mewla" "http://10.0.2.2:$PORT" 2>&1 | grep -o 'mewla://settings?p=[^ ]*' | head -1)
 [[ -n "$link" ]] || fail "the daemon gave no pairing link"
+
+# The daemon (and its Brain host's first turn) started before the APK is waited for: the Linux binary is ready minutes
+# before the APK is built, so Brain is up by the time the app pairs.
+if [[ -z "${APK:-}" ]]; then
+  : "${ARTIFACT:?}" "${BUILD_JOB:?}"
+  fetch_artifact "$ARTIFACT" "$BUILD_JOB" "$state/apk"
+  APK="$(find "$state/apk" -name '*.apk' -print -quit)"
+  [[ -n "$APK" ]] || fail "$ARTIFACT holds no APK"
+fi
 
 net_wait=$SECONDS
 until adb shell dumpsys connectivity 2>/dev/null | grep -q 'VALIDATED' && adb shell ping -c 1 -W 2 10.0.2.2 > /dev/null 2>&1; do

@@ -593,9 +593,11 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          # The flows first: their daemon and its Brain start before the APK is built. The launch smoke reinstalls the APK
+          # afresh after them (the first-run screen and the scanner of a new install).
           script: |
-            if [ -n "$LAUNCH" ]; then client/scripts/release-launch.sh; fi
             client/scripts/release-flows.sh
+            if [ -n "$LAUNCH" ]; then client/scripts/release-launch.sh; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
