@@ -5,7 +5,6 @@
   "fixes": [
     "Friends has its Labs switch on the computer too: Mac app Settings, and a browser's Settings.",
     "A Worker's Session stays open while you read or type in it; what you send to it reopens its Work.",
-    "A finished Worker opens from its Work: read its whole conversation after it closed.",
-    "A message you send shows at the bottom of the chat at once; it no longer showed above the last reply for a moment first."
+    "A finished Worker opens from its Work: read its whole conversation after it closed."
   ]
 }
