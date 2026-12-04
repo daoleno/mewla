@@ -672,6 +672,10 @@ run did. When Brain closes a Work it checked itself, `mewla brain work close -id
 -status done -reason "<what was checked>"` stores the reason on the close
 event, and the judge reads it as the Work's last result (revision and actor
 default to the current one and `brain`); a runtime close's reason is not one.
+Run while handling the Work's own Event (the Host lane is held), the same
+command ends that handling with a complete (or cancel) disposition whose
+summary is the reason, instead of being refused; a close with no handling
+behind it is still refused while the lane is held.
 A newer occurrence of the same item supersedes an older open one. A newer
 resource-pressure sample, or recovery, supersedes an older pressure Work unless
 Brain is reading it right now. A prompt that never became an Attempt, whose

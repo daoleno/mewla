@@ -277,6 +277,10 @@ type WorkCloseRequest struct {
 	Status           WorkStatus `json:"status"`
 	Actor            string     `json:"actor"`
 	Reason           string     `json:"reason"`
+	// FromHostHandling is Brain closing the Work while handling the Event that
+	// holds the Host lane: the close ends that handling (complete or cancel,
+	// the reason as its summary) instead of being refused as an outside close.
+	FromHostHandling bool `json:"-"`
 }
 
 type ActiveWork struct {
@@ -1769,9 +1773,13 @@ func (s *Store) CloseWork(request WorkCloseRequest) (Work, error) {
 		s.mu.Unlock()
 		return Work{}, fmt.Errorf("%w: Work %s is already terminal", ErrWorkCloseConflict, item.ID)
 	}
+	endsHandling := false
 	if eventID, owned := activeHostLaneEvent(database, item.ID); owned {
-		s.mu.Unlock()
-		return Work{}, fmt.Errorf("%w: Event %s still owns the Host lane", ErrWorkCloseConflict, eventID)
+		if !request.FromHostHandling || !reviewDeliveredAwaitingDisposition(item.Review) {
+			s.mu.Unlock()
+			return Work{}, fmt.Errorf("%w: Event %s still owns the Host lane", ErrWorkCloseConflict, eventID)
+		}
+		endsHandling = true
 	}
 	// Snapshot any projected review event before canonical close: the engine
 	// clears it, and the audit row below still needs its settlement marking.
@@ -1781,7 +1789,13 @@ func (s *Store) CloseWork(request WorkCloseRequest) (Work, error) {
 	// the engine command carries no second revision pin (the projected
 	// revision and the canonical event count are different sequences).
 	var fsmErr error
-	if request.Status == WorkDone {
+	if endsHandling {
+		disposition := lifecycle.DispositionComplete
+		if request.Status == WorkCancelled {
+			disposition = lifecycle.DispositionCancel
+		}
+		fsmErr = s.fsmResolveReview(item.ID, disposition, nil)
+	} else if request.Status == WorkDone {
 		_, fsmErr = s.fsm.Complete(lifecycle.WorkID(item.ID), 0, request.Actor, request.Reason)
 	} else {
 		_, fsmErr = s.fsm.Cancel(lifecycle.WorkID(item.ID), 0, request.Actor, request.Reason)
@@ -1810,6 +1824,9 @@ func (s *Store) CloseWork(request WorkCloseRequest) (Work, error) {
 			if event.HandledAt == nil && event.DiscardedAt == nil && event.Resolution == "" {
 				event.HandledAt = &settledAt
 				event.Disposition = terminalDisposition
+				event.DispositionSummary = request.Reason
+			} else if endsHandling && event.DispositionSummary == "" {
+				// The engine settled the handling; the reason is its summary.
 				event.DispositionSummary = request.Reason
 			}
 		}

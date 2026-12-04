@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -556,5 +557,73 @@ func TestTheProgressJudgeReadsTheLastResultWholeAndItsResultFile(t *testing.T) {
 	}
 	if !strings.Contains(brief, "the picker closed by itself") {
 		t.Fatalf("the brief lacks the result file the last result names:\n%s", brief)
+	}
+}
+
+// 12-04 (234338a0, bb138005, 1dd9b19f): Brain closes a Work while handling that
+// Work's result Event, which still holds the Host lane. The close was refused,
+// Brain fell back to a reasonless done, and the no-owner list reported the
+// Work Brain had just closed. Closing from that handling ends it, keeps the
+// reason as the Work's last result and leaves nothing to list.
+func TestBrainClosesTheWorkItIsHandlingWithAReason(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const hostID = "brain-host:@close-in-handling"
+	if err := store.SetHostSession(hostID, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	host := &classifier.Worker{ID: hostID, Hidden: true, State: classifier.StateDone}
+	fw := &fakeWatcher{
+		sessions:         map[string]*classifier.Worker{hostID: host},
+		ownedGenerations: map[string]string{hostID: "host-generation"},
+		outcomes:         map[string]watcher.InputOutcome{},
+		turnStore:        store,
+	}
+	service := newTestService(t, store, fw, nil)
+	item := createSignalTestWork(t, store, "Close what Brain checked", "mewla-worker-worker:@1")
+	event := appendSignalTestEvent(t, store, item, "close-in-handling")
+	if delivered, err := service.ReconcileHostLane(); err != nil || !delivered {
+		t.Fatalf("delivery=%v err=%v", delivered, err)
+	}
+	requireReviewDelivered(t, store, item.ID)
+	current, _ := store.Work(item.ID)
+
+	// An outside close (no handling behind it) is still refused.
+	reason := "Checked the result: all three files exist and the tests pass."
+	if _, err := store.CloseWork(WorkCloseRequest{
+		WorkID: item.ID, ExpectedRevision: current.Revision, Status: WorkDone, Actor: "brain", Reason: reason,
+	}); !errors.Is(err, ErrWorkCloseConflict) {
+		t.Fatalf("an outside close while the lane is held: %v", err)
+	}
+
+	if _, err := service.CloseWork(WorkCloseRequest{
+		WorkID: item.ID, ExpectedRevision: current.Revision, Status: WorkDone, Actor: "brain", Reason: reason,
+	}); err != nil {
+		t.Fatalf("Brain's close from its own handling: %v", err)
+	}
+	closed, _ := store.Work(item.ID)
+	if closed.Status != WorkDone || closed.Review != nil {
+		t.Fatalf("the Work did not close and end its review: %+v", closed)
+	}
+	if live, ok, err := store.LiveReviewHandling(item.ID); err != nil || ok {
+		t.Fatalf("the handling is still live: %+v %v %v", live, ok, err)
+	}
+	handled, found, err := store.WorkEvent(event.ID)
+	if err != nil || !found || handled.HandledAt == nil || handled.Disposition != WorkDispositionComplete ||
+		handled.DispositionSummary != reason {
+		t.Fatalf("the Event was not handled by the close: %+v found=%v err=%v", handled, found, err)
+	}
+	events, err := store.ListWorkEvents(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lastResult(events); got != reason {
+		t.Fatalf("the judge reads %q, want Brain's reason", got)
+	}
+	raiseNoOwner(t, service)
+	if lists := noOwnerLists(t, store); len(lists) != 0 {
+		t.Fatalf("a Work Brain closed was listed: %d", len(lists))
 	}
 }

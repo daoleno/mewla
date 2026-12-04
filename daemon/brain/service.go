@@ -590,6 +590,12 @@ func (s *Service) CloseWork(request WorkCloseRequest) (Work, error) {
 	if s == nil || s.store == nil {
 		return Work{}, fmt.Errorf("brain store is not configured")
 	}
+	// Brain closing the Work it is handling right now ends that handling.
+	if _, live, err := s.store.LiveReviewHandling(request.WorkID); err != nil {
+		return Work{}, err
+	} else if live {
+		request.FromHostHandling = true
+	}
 	item, err := s.store.CloseWork(request)
 	if err != nil {
 		return item, err
