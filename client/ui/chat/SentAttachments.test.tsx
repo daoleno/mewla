@@ -14,8 +14,8 @@ const at = (s: number) => `2026-11-12T07:${String(Math.floor(s / 60)).padStart(2
 const BODIES = {
   none: "",
   short: "Look at this",
-  cjk: "把这份报表里每个渠道的数据都核对一遍，找出口径不一致的地方，整理成一套以后能直接复用的核对方法。分别交给 Codex、Claude Code 和 agy，用深挖、广撒或者递归拆解的方式各做一遍。",
-  folds: "Use every means you have to find out how this kind of number is really tracked, and settle on a method that actually gets the data rather than one that only sounds right. ".repeat(4).trim(),
+  cjk: "周末想把阳台上的花重新整理一下，先把枯掉的叶子剪掉，再换一批新的土。茉莉放到东边晒得到早上太阳的地方，薄荷单独种一盆，免得它长满整个花槽，最后在栏杆上挂两盆吊兰。",
+  folds: "The tide tables for the bay list two highs and two lows each day, and the walk across the sand to the island is only safe for about three hours around the lowest one. ".repeat(4).trim(),
 };
 const file = (name: string) => ({ name, path: `/state/uploads/${name}`, content_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 const shot = (name: string) => ({ name, path: `/state/uploads/${name}`, content_type: "image/png" });
