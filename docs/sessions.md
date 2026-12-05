@@ -334,6 +334,10 @@ down while the sheet is open and comes back after. On a desktop or in a browser
 **+** opens the file dialog directly. What you pick shows above the field as
 chips (a picture as itself, a file by name and size) with its upload progress
 and ×; Send works once they are uploaded. A message carries at most eight files.
+Once sent, what it carries shows above your words: a picture alone keeps its
+shape (a phone's screenshot stays tall), several sit in rows of two, and each
+file is a card with its name and kind (Spreadsheet, PDF, …). A tap on a picture
+opens the viewer; a tap on a file opens it in Mewla.
 Camera needs the Android or iPhone app from version 0.4.27 on; with an older app
 the sheet shows Photos and Files.
 

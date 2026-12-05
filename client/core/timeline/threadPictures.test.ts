@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ActivityTimelineItem } from "./activityTypes";
 import { buildTimeline } from "./model";
-import { pictureKey, samePictures, sentPictures, threadPictures, toolPictures } from "./threadPictures";
+import { pictureKey, samePictures, sentPictureBox, sentPictures, threadPictures, toolPictures } from "./threadPictures";
 import type { MessageTimelineItem, TimelineItem } from "./types";
 
 const message = (id: string, role: "user" | "assistant", body: string, attachments: MessageTimelineItem["attachments"] = []): MessageTimelineItem => ({ type: "message", id, role, body, attachments });
@@ -40,5 +40,16 @@ describe("the pictures of a thread", () => {
     const before = threadPictures([message("a1", "assistant", "![a](a.png) Look")]);
     expect(samePictures(before, threadPictures([message("a1", "assistant", "![a](a.png) Look here, the button")]))).toBe(true);
     expect(samePictures(before, threadPictures([message("a1", "assistant", "![a](a.png) Look ![b](b.png)")]))).toBe(false);
+  });
+});
+
+describe("sentPictureBox", () => {
+  test("a picture sent alone keeps its shape: a phone's screenshot stays tall, a wide one wide, within bounds", () => {
+    expect(sentPictureBox(null)).toEqual({ width: 168, height: 126 });
+    expect(sentPictureBox({ width: 1272, height: 2772 })).toEqual({ width: 112, height: 200 });
+    expect(sentPictureBox({ width: 900, height: 1200 })).toEqual({ width: 150, height: 200 });
+    expect(sentPictureBox({ width: 1600, height: 900 })).toEqual({ width: 232, height: 131 });
+    expect(sentPictureBox({ width: 3000, height: 500 })).toEqual({ width: 232, height: 112 });
+    expect(sentPictureBox({ width: 800, height: 800 })).toEqual({ width: 232, height: 200 });
   });
 });

@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { motion } from "../../core/motion/tokens";
 import { isDirectPicture } from "../../core/files/pictureSave";
 import { pictureRetry } from "../../core/timeline/pictureRetry";
+import { sentPictureBox } from "../../core/timeline/threadPictures";
 import { Icon } from "../icons/Icon";
 import { delayed, linkState, SlowLine } from "../kit/wait";
 import { pictureMenu } from "./pictureActions";
@@ -70,11 +71,12 @@ export function createPicture(src: () => string, load?: PictureLoader) {
   };
 }
 
-/** Where a picture sits outside a reply, which sets its frame (SPEC §1.7, §11). */
-export type PictureFrame = "sent" | "tool";
+/** Where a picture sits outside a reply, which sets its frame (SPEC §1.7, §11): one sent alone, one of several sent, a tool call's. */
+export type PictureFrame = "sent" | "sent-tile" | "tool";
+
 
 /**
- * A picture in a chat (SPEC §1.7): a reply's (the default: the text's width, 4:3), a sent one (168 × 126), or a
+ * A picture in a chat (SPEC §1.7): a reply's (the default: the text's width, 4:3), a sent one (by its shape, `sentPictureBox`), or a
  * tool call's thumbnail (96 × 170 tall, 200 × 125 wide, by the picture). A tap opens the viewer
  * (`onOpen`); a hold offers Save and Share of the original (pictureMenu). While it reads, its frame is a placeholder block (`ph`, SPEC §16.2 pattern 3); one that failed
  * to load (see createPicture) keeps its frame with a refresh glyph, and a tap loads it again.
@@ -82,8 +84,15 @@ export type PictureFrame = "sent" | "tool";
 export function ChatImage(props: { src: string; alt?: string; load?: PictureLoader; frame?: PictureFrame; width?: () => number; onOpen?: () => void }) {
   const picture = createPicture(() => props.src, props.load);
   const tall = signal(false);
+  const natural = signal<{ width: number; height: number } | null>(null);
+  // A recycled row's next picture has a shape of its own.
+  effect(() => {
+    void props.src;
+    natural.set(null);
+  });
   const box = () => {
-    if (props.frame === "sent") return { width: 168, height: 126 };
+    if (props.frame === "sent") return sentPictureBox(natural());
+    if (props.frame === "sent-tile") return { width: 120, height: 120 };
     if (props.frame === "tool") return tall() ? { width: 96, height: 170 } : { width: 200, height: 125 };
     // A text view sizes what renderImage gives it to its content, so the picture's 100% alone came out
     // 0 wide (as K9's SKILL.md pictures): it takes the text's width, measured by the page.
@@ -93,13 +102,17 @@ export function ChatImage(props: { src: string; alt?: string; load?: PictureLoad
   // Still reading at `wait.slow`: the slow line runs along the top of the picture's box (SPEC §16.2 pattern 6).
   const slow = delayed(() => !picture.url() && !picture.failed(), motion.wait.slow);
   return (
-    // A sent or tool picture is a radius-16 thumbnail on the canvas (FIDELITY-AUDIT item 18): no fill behind
-    // it and no padding round it; only a picture still loading or failed shows a quiet tint in its frame.
-    <View testID="chat-image" class={`overflow-hidden ${props.frame ? "rounded-[16px]" : "my-1 rounded-xl"}`} style={box()}>
+    // A sent or tool picture is a radius-16 thumbnail on the canvas (FIDELITY-AUDIT item 18): no padding round it;
+    // only a picture still loading or failed shows a quiet tint in its frame. A sent one has a hairline edge: a
+    // screenshot of this chat on the canvas otherwise reads as the chat itself, drawn again small (owner 12-05).
+    <View testID="chat-image" class={`overflow-hidden ${props.frame ? "rounded-[16px]" : "my-1 rounded-xl"} ${props.frame?.startsWith("sent") ? "border border-border" : ""}`} style={box()}>
       <If when={picture.failed()} else={<If when={picture.url()} else={<View testID="chat-image-loading" class="h-full w-full bg-ph"><SlowLine on={slow()} testID="chat-image-slow" /></View>}><View testID="chat-image-open" role="button" accessible accessibilityLabel={label()} onPress={() => props.onOpen?.()}
           onLongPress={() => void pictureMenu({ src: props.src, alt: props.alt }, props.load)} class="h-full w-full p-0 active:opacity-80">
           <Image src={picture.url()!} accessibilityLabel={label()} onError={picture.fail}
-            onLoad={({ size }) => tall.set(size.height > size.width)}
+            onLoad={({ size }) => {
+              tall.set(size.height > size.width);
+              natural.set({ width: size.width, height: size.height });
+            }}
             style={{ width: "100%", height: "100%", objectFit: props.frame ? "cover" : "contain" }} />
         </View></If>}><Button testID="chat-image-retry" accessibilityLabel={`Load ${label()} again`} onPress={picture.retry} class="h-full w-full items-center justify-center bg-accent p-0 active:opacity-70">
           <Icon name="refresh" size={22} />

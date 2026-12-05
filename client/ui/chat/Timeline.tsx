@@ -18,7 +18,7 @@ import type { ActivityTimelineItem } from "../../core/timeline/activityTypes";
 import type { GrantRequestTimelineItem } from "../../core/timeline/grantRequestModel";
 import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeModel";
 import type { TaskNotificationTimelineItem } from "../../core/timeline/taskNotificationCardModel";
-import type { AnsweredTimelineItem, BrainWorkEventTimelineItem, DateDividerItem, MessageTimelineItem, PlanTimelineItem, TimelineItem } from "../../core/timeline/types";
+import type { AnsweredTimelineItem, BrainWorkEventTimelineItem, DateDividerItem, DisplayAttachment, MessageTimelineItem, PlanTimelineItem, TimelineItem } from "../../core/timeline/types";
 import { withDayDividers } from "../../core/timeline/dayDividers";
 import { type UpdateLineItem, withUpdateLines } from "../../core/timeline/updateLines";
 import { openWhatsNew } from "../whatsnew/state";
@@ -26,7 +26,8 @@ import { FOLDED_TEXT_HEIGHT, messageFolds } from "../../core/timeline/messageFol
 import { readingPlace, readingPlaceIndex, readingPlaceOf, rememberReadingPlace } from "../../core/timeline/readingPlace";
 import { rowSteps } from "../../core/timeline/rowFeed";
 import { keyedSplice, scrollTraceOn, traceScroll } from "../../core/timeline/scrollTrace";
-import { Icon } from "../icons/Icon";
+import { Icon, type IconName } from "../icons/Icon";
+import { sentFileKind } from "../../core/files/sentFile";
 import { ChatImage } from "./ChatImage";
 import { PictureViewer } from "./PictureViewer";
 import { PictureNote } from "./pictureActions";
@@ -158,6 +159,38 @@ function FoundRun(props: { text: string; hit: boolean; lit: () => boolean }) {
   );
 }
 
+/** A sent file's glyph, by its kind (`sentFileKind`). */
+const FILE_GLYPH: Record<string, IconName> = {
+  Spreadsheet: "stats", PDF: "reader", Slides: "layers", Archive: "cube", Audio: "volume", Video: "play", Code: "code",
+  Markdown: "document-text", Text: "document-text", Document: "document-text",
+};
+
+/**
+ * A file the person sent (SPEC §1.7): a card of its own above the words, as the composer's chip was, 240 wide
+ * whatever its name (a long name gives way at its start, never widens anything: a name laid out at its own width
+ * made the List size the row for fewer lines of text than it drew, owner 12-05). A tap opens it in Mewla.
+ */
+function SentFile(props: { file: DisplayAttachment; onOpen: () => void }) {
+  const kind = sentFileKind(props.file);
+  return (
+    <Button testID="user-message-file" accessibilityLabel={`Open ${props.file.name}`} onPress={props.onOpen}
+      class="w-[240px] flex-row items-center gap-3 rounded-2xl bg-card py-2.5 pl-2.5 pr-3 active:opacity-70">
+      <View class="size-10 items-center justify-center rounded-xl bg-background"><Icon name={FILE_GLYPH[kind] ?? "document"} size={20} color="foreground" /></View>
+      <View class="w-0 grow gap-0.5">
+        <FileName name={props.file.name} class="text-sub font-medium text-foreground" />
+        <Text testID="user-message-file-kind" class="text-caption text-muted-foreground line-clamp-1">{kind}</Text>
+      </View>
+    </Button>
+  );
+}
+
+/** Pairs, for pictures sent together: rows of two whose height never depends on the width they are laid out at. */
+function pairs<T>(items: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += 2) out.push(items.slice(i, i + 2));
+  return out;
+}
+
 function UserMessage(props: { item: () => MessageTimelineItem; handlers: MessageHandlers; expansion: Expansion; lit: () => boolean }) {
   const it = props.item;
   const found = computed(() => findTerms(props.handlers.findQuery?.() ?? ""));
@@ -170,41 +203,44 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
   const folded = () => folds() && !open();
   const failed = () => it().pending && it().pendingLifecycle === "failed";
   const waiting = () => it().pending && !failed();
-  // SPEC §16.4 Sending: the bubble at full strength at once; a clock beside it only once it is slow (3 s);
+  // SPEC §16.4 Sending: the message at full strength at once; a clock beside it only once it is slow (3 s);
   // at the outbox's limit it dims and says "Not sent" with Try again.
   const slow = delayed(() => Boolean(waiting()), motion.wait.slow);
-  // Sent pictures show as pictures above the bubble (SPEC §1.7); other files stay rows in it.
+  // What it carries comes first, each a thing of its own (SPEC §1.7): its pictures, then its files, then the words.
   const pictures = () => sentPictures(it().attachments);
   const files = () => it().attachments.filter((file) => !pictures().includes(file));
   const tap = () => !it().pending && props.handlers.onUserMessage?.(it());
+  const openFile = (file: DisplayAttachment) => props.handlers.onFile?.(file.path);
+  const openPicture = (file: DisplayAttachment) => props.handlers.openPicture?.(pictureKey(untracked(it).id, file.path));
+  const picture = (file: DisplayAttachment, frame: "sent" | "sent-tile") => (
+    <ChatImage frame={frame} src={file.path} alt={file.name} load={props.handlers.loadImage} onOpen={() => openPicture(file)} />
+  );
   const type = threadType();
   return (
     <View class="max-w-[84%] items-end gap-1 self-end">
-      <If when={pictures().length}><View testID="sent-pictures" class={`flex-row flex-wrap justify-end gap-2 ${failed() ? "opacity-55" : ""}`}>
-          {pictures().map((file) => (
-            <ChatImage frame="sent" src={file.path} alt={file.name} load={props.handlers.loadImage} onOpen={() => props.handlers.openPicture?.(pictureKey(it().id, file.path))} />
-          ))}
-        </View></If>
-      <If when={it().body || files().length}><View testID="user-message" selectable selectionMenu={copyMessage(() => it().body ?? "", false)} onPress={tap} onLongPress={holdIsNoTap}
-          class={`max-w-full bg-card ${type.bubble} ${failed() ? "opacity-55" : ""}`}>
-          <If when={it().body}><View testID={folded() ? "user-message-folded" : "user-message-body"} class="overflow-hidden" style={{ maxHeight: folded() ? FOLDED_TEXT_HEIGHT : undefined }}>
+      <View class={`items-end gap-1.5 ${failed() ? "opacity-55" : ""}`}>
+        <If when={pictures().length}><View testID="sent-pictures" class="items-end gap-1.5">
+            <If when={pictures().length === 1} else={pairs(pictures()).map((row) => <View class="flex-row gap-1.5">{row.map((file) => picture(file, "sent-tile"))}</View>)}>
+              {picture(pictures()[0]!, "sent")}
+            </If>
+          </View></If>
+        <If when={files().length}><View testID="sent-files" class="items-end gap-1.5">
+            {files().map((file) => <SentFile file={file} onOpen={() => openFile(file)} />)}
+          </View></If>
+        <If when={it().body}><View testID="user-message" selectable selectionMenu={copyMessage(() => it().body ?? "", false)} onPress={tap} onLongPress={holdIsNoTap}
+            class={`max-w-full bg-card ${type.bubble}`}>
+            <View testID={folded() ? "user-message-folded" : "user-message-body"} class="overflow-hidden" style={{ maxHeight: folded() ? FOLDED_TEXT_HEIGHT : undefined }}>
               <Text testID="user-message-text" onPress={tap} onLongPress={holdIsNoTap} onLayout={({ bounds }) => textHeight.set(bounds.size.height)}
                 class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={it().body}>{markRuns(it().body ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>
               <If when={folded()}><BubbleFade /></If>
-            </View></If>
-          <If when={folds()}><Button testID="user-message-fold" accessibilityLabel={open() ? "Fold the message" : "Show the whole message"} onPress={() => props.expansion.toggle(untracked(it).id)}
-              class="-mb-2 -mr-2 size-11 items-center justify-center self-end active:opacity-60">
-              <Icon name={open() ? "chevron-up" : "chevron-down"} size={18} color="faint" />
-            </Button></If>
-          {/* The name gives way before the bubble does: a long one never widens it past the screen (owner 11-17). */}
-          {files().map((file) => (
-            <View testID="user-message-file" class="min-w-0 flex-row items-center gap-1.5 pt-1">
-              <Icon name="document" size={14} />
-              <FileName name={file.name} class="text-sub text-muted-foreground" />
             </View>
-          ))}
-        </View></If>
-      {/* Beside the bubble, so it takes no room in the thread when it comes. */}
+            <If when={folds()}><Button testID="user-message-fold" accessibilityLabel={open() ? "Fold the message" : "Show the whole message"} onPress={() => props.expansion.toggle(untracked(it).id)}
+                class="-mb-2 -mr-2 size-11 items-center justify-center self-end active:opacity-60">
+                <Icon name={open() ? "chevron-up" : "chevron-down"} size={18} color="faint" />
+              </Button></If>
+          </View></If>
+      </View>
+      {/* Beside the message, so it takes no room in the thread when it comes. */}
       <If when={slow()}><View testID="message-slow" class="absolute -left-5 bottom-1"><Icon name="time" size={12} /></View></If>
       <If when={failed()}><View class="flex-row items-center gap-3">
           <Text class="text-sub font-semibold">Not sent ·</Text>

@@ -29,6 +29,17 @@ export function sentPictures(attachments: readonly DisplayAttachment[]): Display
   return attachments.filter((file) => file.path && isImageAttachment(file));
 }
 
+/**
+ * A picture sent alone, by its shape once read (SPEC §1.7): a portrait one (a phone's screenshot) 200 tall and as wide
+ * as its shape gives, 112 at least; a wide one 232 wide. 168 × 126 while it reads. One of several is a 120 square.
+ */
+export function sentPictureBox(size: { width: number; height: number } | null): { width: number; height: number } {
+  if (!size || size.width <= 0 || size.height <= 0) return { width: 168, height: 126 };
+  const ratio = size.width / size.height;
+  if (ratio < 1) return { width: Math.round(Math.min(200, Math.max(112, 200 * ratio))), height: 200 };
+  return { width: 232, height: Math.round(Math.min(200, Math.max(112, 232 / ratio))) };
+}
+
 /** The pictures a tool row (or each step of a folded run) produced: an agent's screenshot, an image tool's output. */
 export function toolPictures(item: ActivityTimelineItem): string[] {
   const rows = item.steps?.length ? item.steps : [item];

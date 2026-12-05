@@ -71,7 +71,10 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   the daemon reads from its recorded hunks); a rename shows and opens its new
   path, and a folded run lists its steps' files
   (`core/timeline/activityFiles.ts`).
-- **Pictures**: sent ones at 168 × 126 above the bubble, a tool call's as
+- **Pictures**: sent ones above the bubble, framed by a hairline, one alone by
+  its shape (200 tall, or 232 wide), several as 120 squares in rows of two; a
+  sent file is a 240-wide card above the bubble (glyph, name, kind) that opens
+  it. A tool call's as
   thumbnails under its row (96 × 170 tall, 200 × 125 wide; radius 16 on the
   canvas, no fill or padding behind), a reply's at the
   text's width. A failed one keeps its frame with a refresh glyph and loads
