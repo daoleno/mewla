@@ -81,7 +81,7 @@ export function TextButton(props: { label: string; onPress: () => void; filled?:
       hitSlop={4}
       class={`h-9 flex-row items-center justify-center gap-1.5 rounded-full px-3.5 active:opacity-70 disabled:opacity-40 ${props.filled ? "bg-primary" : "bg-muted"}`}
     >
-      <If when={props.busy}><Spinner size={14} tone={props.filled ? "canvas" : "soft"} /></If>
+      <If when={props.busy}><Spinner size={16} tone={props.filled ? "canvas" : "soft"} /></If>
       <Text class={`text-sub font-semibold line-clamp-1 ${props.filled ? "text-primary-foreground" : ""}`}>{props.label}</Text>
     </Button>
   );

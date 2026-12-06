@@ -234,7 +234,7 @@ function AgentRow(props: { client: ProviderClient; nav: PageNav }) {
     <View testID={`provider-pick-${client}`} role="button" accessibilityLabel={`${label} uses ${chosenName(client)}, ${agentState(client).words}. Change`} class="min-w-0 max-w-[280px] shrink flex-row items-center gap-2 rounded-xl bg-muted px-3 py-2">
       <View testID={`provider-dot-${client}-${agentState(client).tone}`} class={`size-2 rounded-full ${DOT[agentState(client).tone]}`} />
       <Text class="shrink text-body line-clamp-1">{chosenName(client)}</Text>
-      <If when={changing().startsWith("select:")} else={<Icon name="chevron-down" size={14} tone="faint" />}><Spinner size={14} /></If>
+      <If when={changing().startsWith("select:")} else={<Icon name="chevron-down" size={14} tone="faint" />}><Spinner size={16} /></If>
     </View>
   );
 
@@ -458,7 +458,7 @@ function ProviderPanel(props: { connectionId: string; nav: PageNav; onDeleted?: 
                 trigger={
                   <View testID="provider-fallback-pick" role="button" accessibilityLabel={`Fallback ${fallbackName()}. Change`} class="min-w-0 max-w-[240px] shrink flex-row items-center gap-2 rounded-xl bg-muted px-3 py-2">
                     <Text class="shrink text-body line-clamp-1">{fallbackName()}</Text>
-                    <If when={changing().startsWith("fallback:")} else={<Icon name="chevron-down" size={14} tone="faint" />}><Spinner size={14} /></If>
+                    <If when={changing().startsWith("fallback:")} else={<Icon name="chevron-down" size={14} tone="faint" />}><Spinner size={16} /></If>
                   </View>
                 }
                 align="end"

@@ -40,9 +40,9 @@ describe("the tray's counts on a narrow column", () => {
   const SQUEEZE = "../fixture/TraySqueezeApp.tsx";
   const OWNER = { needs: 1, fresh: 1, running: 3 };
 
-  test("the web's wide pane at its least (280) and the phone's 320 hold the three as dots and numbers; 390 keeps running's word; a wider window all words", async () => {
+  test("the web's wide pane at its least (280) and the phone's 320 hold the three as dots and numbers; 390 keeps running's word; a wider window all words; needs you keeps its words first where that fits (core counts.test)", async () => {
     const wide = await open(SQUEEZE, { platform: "web", width: 1280, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
-    await wide.waitFor("text:11 running", { timeout: 15_000 });
+    await wide.waitFor("id:tray-count-running", { timeout: 15_000 });
     await wide.host.send("squeeze.set", OWNER);
     await wide.waitFor("text:1 new", { timeout: 10_000 });
     expect(owner(wide)).toEqual(["1", "1 new", "3"]);

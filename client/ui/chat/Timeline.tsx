@@ -1,4 +1,8 @@
-import { cleanup, colorScheme, computed, effect, ErrorBoundary, lifecycle, List, platform, signal, Text, untracked, View, type JSX, type ListRef, type ViewRef } from "nsh";
+import { cleanup, colorScheme, computed, createMotion, effect, ErrorBoundary, lifecycle, List, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ListRef, type ViewRef } from "nsh";
+import { PRESS, PRESSED } from "../kit/press";
+import { curve } from "../kit/moves";
+import { CanvasFade } from "../kit/CanvasFade";
+import { Toast } from "../kit/Toast";
 import { threadType } from "../kit/density";
 import { delayed } from "../kit/wait";
 import { derived } from "../kit/derived";
@@ -85,6 +89,27 @@ function HeaderFade() {
   return (
     <View testID="header-fade" class="absolute left-0 right-0 top-0" style={{ pointerEvents: "none" }}>
       {FADE.map((opacity) => <View class="h-[2px] bg-background" style={{ opacity }} />)}
+    </View>
+  );
+}
+
+/**
+ * The jump control's place (SPEC §11 Jump control, 16 from the right above the dock) and its moves: it rises 8 pt from
+ * .94 over `dur.base` and fades out over `dur.fast`. Under it a canvas band, so it sits on the canvas rather than on a
+ * card's button scrolling past (craft V04).
+ */
+/** The ids of the person's messages already drawn once: only a new one arrives with a move. */
+const arrived = new Set<string>();
+
+function JumpLayer(props: { leaving: () => boolean; children: JSX.Element }) {
+  const rise = createMotion({ enter: { keyframes: { opacity: [0, 1], translateY: [8, 0], scale: [0.94, 1] }, duration: motion.dur.base, easing: curve("enter") } });
+  effect(() => {
+    if (props.leaving()) void rise.play({ keyframes: { opacity: [1, 0] }, duration: motion.dur.fast, easing: curve("exit") });
+  });
+  return (
+    <View class="absolute bottom-0 left-0 right-0" style={{ ...rise.style, pointerEvents: "box-none" }}>
+      <CanvasFade edge="bottom" fade={64} />
+      <View class="items-end px-4 pb-3" style={{ pointerEvents: props.leaving() ? "none" : "box-none" }}>{props.children}</View>
     </View>
   );
 }
@@ -219,8 +244,17 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
     <ChatImage frame={frame} src={file.path} alt={file.name} load={props.handlers.loadImage} onOpen={() => openPicture(file)} onResize={frame === "sent" ? props.handlers.onPictureResize : undefined} />
   );
   const type = threadType();
+  // The person's message arriving at the foot as they send it rises 8 pt with its fade (SPEC §16.3 Arrive, craft V05):
+  // once per message, only while it is on its way, so a recycled cell or a scroll back never plays it.
+  const rise = createMotion();
+  effect(() => {
+    const id = it().id;
+    if (arrived.has(id)) return;
+    arrived.add(id);
+    if (untracked(waiting)) void rise.play({ keyframes: { opacity: [0, 1], translateY: [8, 0] }, duration: motion.dur.base, easing: curve("enter") });
+  });
   return (
-    <View class="max-w-[84%] items-end gap-1 self-end">
+    <View class="max-w-[84%] items-end gap-1 self-end" style={rise.style}>
       <View class={`items-end gap-1.5 ${failed() ? "opacity-55" : ""}`}>
         <If when={pictures().length}><View testID="sent-pictures" class="items-end gap-1.5">
             <If when={pictures().length === 1} else={pairs(pictures()).map((row) => <View class="flex-row gap-1.5">{row.map((file) => picture(file, "sent-tile"))}</View>)}>
@@ -423,9 +457,10 @@ function UpdateLine(props: { item: () => UpdateLineItem }) {
 
 /**
  * Within this of its end the list is at its end (following): it follows new rows there, and further up (reading) the
- * jump control shows. One distance for both: between two, the list did neither.
+ * jump control shows. One distance for both: between two, the list did neither. SPEC §16.2: 48 pt (craft S02; 120
+ * pulled a reader a line or two above the end back down).
  */
-const AT_END = 120;
+const AT_END = 48;
 
 /** The thread's foot as a row of its list. */
 type FootRow = { type: "thread-foot"; id: string };
@@ -472,7 +507,7 @@ export function ChatTimeline(props: {
   const say = (text: string) => {
     notice.set(text);
     clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => notice.set(""), 1500);
+    noticeTimer = setTimeout(() => notice.set(""), motion.toast);
   };
   cleanup(() => clearTimeout(noticeTimer));
   // The page's handlers, read live (Brain's are getters); links and paths it does not handle open as
@@ -495,6 +530,27 @@ export function ChatTimeline(props: {
   trace("make");
   // Read back from the newest row: the jump button brings it into view again.
   const away = signal(false);
+  // The jump control stays a moment after the list comes back to its end, fading out over `dur.fast` (SPEC §16.3).
+  const jumpShown = signal(false);
+  const jumpLeaving = signal(false);
+  let jumpTimer: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    const far = away();
+    untracked(() => {
+      clearTimeout(jumpTimer);
+      if (far) {
+        jumpLeaving.set(false);
+        jumpShown.set(true);
+      } else if (jumpShown() && !jumpLeaving()) {
+        jumpLeaving.set(true);
+        jumpTimer = setTimeout(() => {
+          jumpShown.set(false);
+          jumpLeaving.set(false);
+        }, reduceMotion() ? 0 : motion.dur.fast);
+      }
+    });
+  });
+  cleanup(() => clearTimeout(jumpTimer));
   // A day's label is the same object while its day and its label are: made anew on every update, each one was a new row.
   const dividers = new Map<string, DateDividerItem>();
   type Row = TimelineItem | DateDividerItem | UpdateLineItem | FootRow;
@@ -819,18 +875,20 @@ export function ChatTimeline(props: {
         }}
       </List></If>
       <If when={!props.capsule}><HeaderFade /></If>
-      <If when={away()}><If when={(props.requests?.() ?? 0) > 0} else={<Button testID="jump-latest" accessibilityLabel="Jump to latest" onPress={() => toEnd("jump")}
-            class={`absolute bottom-3 right-4 size-11 items-center justify-center rounded-full active:opacity-70 ${jumpFloat()}`}>
+      <If when={jumpShown()}><JumpLayer leaving={jumpLeaving}>
+        <If when={(props.requests?.() ?? 0) > 0} else={<Button testID="jump-latest" accessibilityLabel="Jump to latest" onPress={() => toEnd("jump")} style={PRESS} activeStyle={PRESSED}
+            class={`size-11 items-center justify-center rounded-full active:opacity-70 ${jumpFloat()}`}>
             <Icon name="arrow-down" size={18} color="foreground" />
           </Button>}><Button testID="jump-requests" accessibilityLabel={`${props.requests!()} open, jump to ${props.requests!() === 1 ? "it" : "them"}`} onPress={() => void centreRequest(true)}
-            class={`absolute bottom-3 right-4 h-[40px] flex-row items-center gap-1.5 rounded-full px-3.5 active:opacity-70 ${jumpFloat()}`}>
+            hitSlop={{ top: 2, bottom: 2 }} style={PRESS} activeStyle={PRESSED} class={`h-[40px] flex-row items-center gap-1.5 rounded-full px-3.5 active:opacity-70 ${jumpFloat()}`}>
             <View class="size-2 rounded-full bg-seal" />
             <Text class="text-sub font-semibold">{String(props.requests!())}</Text>
             <Icon name="arrow-down" size={16} color="foreground" />
-          </Button></If></If>
+          </Button></If>
+      </JumpLayer></If>
       <PictureNote class="absolute bottom-16 left-4 right-4" />
-      <If when={notice()}><View class="absolute bottom-16 left-4 right-4 items-center">
-          <View testID="chat-notice" onPress={() => notice.set("")} class="rounded-full bg-foreground px-4 py-2.5"><Text class="text-sub font-semibold text-background">{notice()}</Text></View>
+      <If when={notice()}><View class="absolute bottom-16 left-4 right-4 items-center" style={{ pointerEvents: "box-none" }}>
+          <Toast testID="chat-notice" text={notice()} onPress={() => notice.set("")} />
         </View></If>
     </View>
   );

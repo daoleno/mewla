@@ -1,4 +1,7 @@
-import { cleanup, createMotion, Easing, effect, platform, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { cleanup, createMotion, effect, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { PRESS, PRESSED } from "../kit/press";
+import { motion } from "../../core/motion/tokens";
+import { curve } from "../kit/moves";
 import type { JSX, Signal } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler, isAvailable as mobile } from "nsh/mobile";
@@ -84,7 +87,7 @@ function Label(props: { title: string; link?: string; onLink?: () => void; testI
     // Mewla for Mac (win.css `.lp .label`): 11.5/600, 10 above and 4 below, 8 in.
     <View class={`${mac ? "mb-1 mt-[10px] min-h-[15px] px-2" : "mb-2 mt-6 min-h-[18px] px-4"} flex-row items-center justify-between`}>
       <Text role="header" class={`${mac ? "text-[11.5px] leading-[15px]" : "text-caption"} font-semibold text-muted-foreground`}>{props.title}</Text>
-      <If when={props.link}>{(link) => <Button testID={props.testID} onPress={props.onLink} class={`min-h-[44px] ${mac ? "-my-[14.5px]" : "-my-3"} flex-row items-center justify-center pl-4 active:opacity-70`}>
+      <If when={props.link}>{(link) => <Button style={PRESS} activeStyle={PRESSED} testID={props.testID} onPress={props.onLink} class={`min-h-[44px] ${mac ? "-my-[14.5px]" : "-my-3"} flex-row items-center justify-center pl-4 active:opacity-70`}>
           <Text class={`${mac ? "text-[11.5px] leading-[15px]" : "text-caption"} font-semibold text-muted-foreground`}>{link()}</Text>
           <Icon name="chevron-right" size={14} tone="soft" />
         </Button>}</If>
@@ -110,13 +113,13 @@ function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: 
   const row = props.row;
   const mac = MacPane();
   return (
-    <Button testID="tray-row" accessibilityLabel={[row().title, row().line, row().end, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")} selected={props.selected} onPress={props.onPress}
+    <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" accessibilityLabel={[row().title, row().line, row().end, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")} selected={props.selected} onPress={props.onPress}
       class={`${mac ? MAC_ROW : "min-h-[68px] gap-3.5 px-4 py-3"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${row().past ? "opacity-55" : ""}`}>
       <If when={props.selected}><SelectedWell /></If>
       {/* Mewla for Mac's Today (w-home, mac.js `todayRow`): the time where the tile goes, then the title; a running one ends with the ring. */}
       <If when={mac && row().tile.kind === "calendar"} else={<>
         <If when={row().tileTarget} else={<RowTile tile={() => row().tile} mark={() => row().mark} />}>
-          {(target) => <Button testID="tray-row-session" accessibilityLabel="Open its Session" onPress={() => props.onTile(target())} class="-m-2 rounded-full p-2 active:opacity-60">
+          {(target) => <Button style={PRESS} activeStyle={PRESSED} testID="tray-row-session" accessibilityLabel="Open its Session" onPress={() => props.onTile(target())} class="-m-2 rounded-full p-2 active:opacity-60">
             <RowTile tile={() => row().tile} mark={() => row().mark} />
           </Button>}
         </If>
@@ -125,7 +128,7 @@ function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: 
       </>}>
         <Text testID="tray-today-time" class="text-[11.5px] leading-[15px] text-muted-foreground line-clamp-1" style={{ width: /[AP]M/i.test(row().time ?? row().end) ? 58 : 40, fontVariant: ["tabular-nums"] }}>{row().time ?? row().end}</Text>
         <Text class="min-w-0 flex-1 text-[13px] font-semibold leading-[17px] line-clamp-1">{row().title}</Text>
-        <If when={row().live}><Spinner size={14} label="Running" /></If>
+        <If when={row().live}><Spinner size={16} label="Running" /></If>
       </If>
       <If when={!(mac || props.selected || props.last)}><RowHair /></If>
     </Button>
@@ -144,14 +147,14 @@ function RequestRow(props: { request: () => TrayRequest; busy: boolean; selected
   const tag = () => (r().oneTap ? "Approve" : r().opens ? "Open" : "Answer");
   const mac = MacPane();
   return (
-    <Button testID="tray-request" accessibilityLabel={named() ? `${r().source}, ${r().ask}` : `${r().title}, ${r().source}`} selected={props.selected} onPress={props.onOpen} class={`${mac ? MAC_ROW : "min-h-[68px] gap-3.5 px-4 py-3"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+    <Button style={PRESS} activeStyle={PRESSED} testID="tray-request" accessibilityLabel={named() ? `${r().source}, ${r().ask}` : `${r().title}, ${r().source}`} selected={props.selected} onPress={props.onOpen} class={`${mac ? MAC_ROW : "min-h-[68px] gap-3.5 px-4 py-3"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
       <If when={props.selected}><SelectedWell /></If>
       <RowTile tile={(): TrayTile => (r().agent ? { kind: "agent", agent: r().agent!, flavor: r().flavor ?? "shell" } : r().kind === "trigger" ? { kind: "trigger" } : r().kind === "alert" ? { kind: "calendar" } : r().kind === "device" ? { kind: "device" } : { kind: "brain" })} />
       <View class="min-w-0 flex-1">
         <Text testID="tray-request-title" class={`${mac ? "text-[13px] leading-[17px]" : "text-body"} font-semibold line-clamp-1`}>{named() ? r().source : r().title}</Text>
         <Text testID="tray-request-line" class={`${mac ? "text-[11.5px] leading-[15px]" : "text-sub"} text-muted-foreground line-clamp-1`}>{named() ? r().ask : r().source}</Text>
       </View>
-      <Button testID={r().oneTap ? "tray-approve" : r().opens ? "tray-open" : "tray-answer"} disabled={props.busy} onPress={() => (r().oneTap ? props.onApprove() : props.onOpen())}
+      <Button style={PRESS} activeStyle={PRESSED} testID={r().oneTap ? "tray-approve" : r().opens ? "tray-open" : "tray-answer"} disabled={props.busy} hitSlop={mac ? 11 : 7} onPress={() => (r().oneTap ? props.onApprove() : props.onOpen())}
         class={`${mac ? "h-[22px] px-[9px]" : "h-[30px] px-3"} items-center justify-center rounded-full bg-seal active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"}`}>
         {/* SPEC §16.2 pattern 5, in a 30 pt pill: the 16 pt ring. The Mac's pane: 22 pt at 11.5 (win.css `.lp .pill`). */}
         <BusyLabel busy={props.busy} small label={tag()} tone="onSeal" testID="tray-request-ring">
@@ -309,8 +312,8 @@ export function TrayBody(props: TrayBodyProps) {
           <TrayCounts pane={props.pane} mac={mac} filter={shown} onPick={pick} />
         </If>
         {/* The mock's order: the options glyph (Sort, Services), then + (New Session). */}
-        <Button ref={menuAnchor.ref} testID="tray-menu" accessibilityLabel="Options" onPress={() => void menu()} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="options" size={mac ? 16 : 24} tone="ink" /></Button>
-        <Button testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="add" size={mac ? 16 : 24} tone="ink" /></Button>
+        <Button style={PRESS} activeStyle={PRESSED} ref={menuAnchor.ref} testID="tray-menu" accessibilityLabel="Options" onPress={() => void menu()} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="options" size={mac ? 16 : 24} tone="ink" /></Button>
+        <Button style={PRESS} activeStyle={PRESSED} testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="add" size={mac ? 16 : 24} tone="ink" /></Button>
       </View>
       <If when={m().projects.length}><ProjectChips filter={shown} onPick={pick} /></If>
       <Scroll testID="tray-scroll" class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ paddingBottom: safeArea().bottom + 16 }} keyboardShouldPersistTaps="handled">
@@ -341,7 +344,7 @@ export function TrayBody(props: TrayBodyProps) {
               <Label title="Running" />
               <Group>{rows(() => (mac && !runningOpen() ? f().running.slice(0, MAC_RUNNING_SHOWN) : f().running), () => mac && f().running.length > MAC_RUNNING_SHOWN && !runningOpen())}</Group>
               <If when={mac && f().running.length > MAC_RUNNING_SHOWN && !runningOpen()}>
-                <Button testID="tray-running-more" accessibilityLabel={`${f().running.length - MAC_RUNNING_SHOWN} more running`} onPress={() => runningOpen.set(true)}
+                <Button style={PRESS} activeStyle={PRESSED} testID="tray-running-more" accessibilityLabel={`${f().running.length - MAC_RUNNING_SHOWN} more running`} onPress={() => runningOpen.set(true)}
                   class="min-h-[24px] justify-center rounded-[9px] pb-1.5 pl-[33px] pt-1 hover:bg-accent active:bg-accent">
                   <Text class="text-[12px] leading-[16px] text-muted-foreground">{`${f().running.length - MAC_RUNNING_SHOWN} more`}</Text>
                 </Button>
@@ -358,7 +361,7 @@ export function TrayBody(props: TrayBodyProps) {
           <If when={f().done.length}><View testID="tray-done" class="mt-6">
               <Group>
                 {/* One quiet row that opens in place: what is done stays findable without filling the list. */}
-                <Button testID="tray-done-toggle" accessibilityLabel={`Done, ${f().done.length}`} onPress={() => doneOpen.set(!doneOpen())}
+                <Button style={PRESS} activeStyle={PRESSED} testID="tray-done-toggle" accessibilityLabel={`Done, ${f().done.length}`} onPress={() => doneOpen.set(!doneOpen())}
                   class={`${mac ? MAC_ROW : "min-h-[52px] gap-2 px-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
                   <Text class={`flex-1 ${mac ? "text-[13px]" : "text-body"}`}>Done</Text>
                   <Text class="text-sub text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{String(f().done.length)}</Text>
@@ -368,7 +371,7 @@ export function TrayBody(props: TrayBodyProps) {
                 <If when={doneOpen()}>{rows(() => f().done)}</If>
               </Group>
             </View></If>
-          <Button testID="tray-all-sessions" selected={selected("all")} onPress={props.open.allSessions}
+          <Button style={PRESS} activeStyle={PRESSED} testID="tray-all-sessions" selected={selected("all")} onPress={props.open.allSessions}
             class={`${mac ? `mt-3 ${MAC_ROW}` : "mt-6 min-h-[52px] overflow-hidden rounded-(--radius-group) bg-sheet-surface px-4"} flex-row items-center justify-between hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
             <If when={selected("all")}><SelectedWell /></If>
             <Text class={mac ? "text-[13px] leading-[17px]" : "text-body"}>All Sessions</Text>
@@ -403,7 +406,7 @@ function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFi
       <Each of={parts()} key={(part) => part.kind}>{(part) => {
         const on = () => props.filter().kind === part().kind;
         return (
-          <Button testID={`tray-count-${part().kind}`} accessibilityLabel={part().words} selected={on()}
+          <Button style={PRESS} activeStyle={PRESSED} testID={`tray-count-${part().kind}`} accessibilityLabel={part().words} selected={on()} hitSlop={{ top: 8, bottom: 8 }}
             onPress={() => props.onPick({ ...props.filter(), kind: on() ? undefined : part().kind })}
             class={`shrink-0 flex-row items-center gap-1.5 rounded-full px-1.5 py-0.5 active:opacity-70 ${on() ? "bg-foreground" : ""}`}>
             <If when={hasDot(part().kind, form())}>
@@ -423,7 +426,7 @@ function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilt
   const chip = (name: string | undefined, label: string, count: number) => {
     const on = () => props.filter().project === name;
     return (
-      <Button testID={name ? "tray-project" : "tray-project-all"} accessibilityLabel={`${label}, ${count}`} selected={on()}
+      <Button style={PRESS} activeStyle={PRESSED} testID={name ? "tray-project" : "tray-project-all"} accessibilityLabel={`${label}, ${count}`} selected={on()} hitSlop={{ top: 6, bottom: 6 }}
         onPress={() => props.onPick({ ...props.filter(), project: name })}
         class={`h-8 max-w-[240px] shrink-0 flex-row items-center gap-1.5 rounded-full px-3 active:opacity-70 ${on() ? "bg-foreground" : "bg-sheet-surface"}`}>
         <Text class={`shrink text-sub font-semibold line-clamp-1 ${on() ? "text-background" : ""}`}>{label}</Text>
@@ -457,17 +460,68 @@ export function Tray(props: TrayProps & { /** Its own open state (the Mac's perc
     return true;
   });
   const close = () => opened.set(false);
+  // Every way it closes (the scrim, Back, a row leaving for Brain, the rail, a link) sets `opened`; the overlay stays
+  // while it leaves (SPEC §16.3: leaving fades over `dur.base`, the panel going down along `ease.exit`), so it never cuts.
+  const shown = signal(untracked(opened));
+  const leaving = signal(false);
+  effect(() => {
+    const open = opened();
+    untracked(() => {
+      if (open) {
+        leaving.set(false);
+        shown.set(true);
+      } else if (shown()) {
+        if (reduceMotion()) shown.set(false);
+        else leaving.set(true);
+      }
+    });
+  });
+  const gone = () => {
+    if (untracked(opened)) return;
+    leaving.set(false);
+    shown.set(false);
+  };
   // Read in the JSX: a component runs once.
-  return <><If when={opened()}><View testID="tray-overlay" class="absolute inset-0">
-      <View testID="tray-scrim" class="absolute inset-0 bg-scrim" onPress={close} accessibilityLabel="Close the tray" role="button" />
-      <TrayPanel {...props} onClose={close} />
+  return <><If when={shown()}><View testID="tray-overlay" class="absolute inset-0" style={{ pointerEvents: leaving() ? "none" : "auto" }}>
+      <TrayScrim leaving={leaving} onPress={close} />
+      <TrayPanel {...props} onClose={close} leaving={leaving} onGone={gone} />
     </View></If></>;
 }
 
+/** The scrim that dims home under the tray: it fades in as the panel rises and out as it goes. */
+function TrayScrim(props: { leaving: () => boolean; onPress: () => void }) {
+  const fade = createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: motion.dur.base, easing: curve("enter") } });
+  let went = false;
+  effect(() => {
+    const going = props.leaving();
+    if (going) went = true;
+    if (going || went) void fade.play({ keyframes: { opacity: going ? [1, 0] : [0, 1] }, duration: motion.dur.base, easing: curve(going ? "exit" : "enter") });
+    if (!going) went = false;
+  });
+  return <View testID="tray-scrim" class="absolute inset-0 bg-scrim" style={fade.style} onPress={props.onPress} accessibilityLabel="Close the tray" role="button" />;
+}
+
 /** The panel: made each time the tray opens, so it rises once per opening and not when a pushed page pops back to it. */
-function TrayPanel(props: TrayProps & { onClose: () => void }) {
+function TrayPanel(props: TrayProps & { onClose: () => void; leaving: () => boolean; onGone: () => void }) {
   const top = () => props.top?.() ?? homeHeaderInset() + HOME_HEADER_HEIGHT;
-  const rise = createMotion({ enter: { keyframes: { translateY: [untracked(() => windowSize().height - top()), 0] }, duration: 280, easing: Easing.out(Easing.cubic) } });
+  const travel = untracked(() => windowSize().height - top());
+  // It rises from the bottom (`dur.move`, `ease.enter`: it travels most of the screen) and goes down the same way.
+  const rise = createMotion({ enter: { keyframes: { translateY: [travel, 0] }, duration: motion.dur.move, easing: curve("enter") } });
+  // Opened again while it goes: it comes back from where it is (a touch interrupts, never restarts, SPEC §16.3).
+  let went = false;
+  effect(() => {
+    const going = props.leaving();
+    untracked(() => {
+      const end = windowSize().height - top();
+      if (going) {
+        went = true;
+        void rise.play({ keyframes: { translateY: [0, end] }, duration: motion.dur.base, easing: curve("exit") }).then(({ finished }) => finished && props.onGone());
+      } else if (went) {
+        went = false;
+        void rise.play({ keyframes: { translateY: [end, 0] }, spring: motion.spring });
+      }
+    });
+  });
   return (
     <View testID="tray" class="absolute bottom-0 left-0 right-0 rounded-t-(--radius-sheet) bg-sheet" style={{ top: top(), transform: rise.transform }}>
       <TrayBody {...props} open={PUSH} onLeave={props.onClose} title={() => tray().title} />

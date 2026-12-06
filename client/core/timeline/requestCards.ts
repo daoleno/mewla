@@ -232,3 +232,19 @@ export function optionParts(label: string, description?: string): { label: strin
   if (at < 0) return { label: bare, detail: description?.trim() ?? "", recommended };
   return { label: bare.slice(0, at).trim(), detail: bare.slice(at + 3).trim() || description?.trim() || "", recommended };
 }
+
+/** A stacked request row's room (SPEC §11): 16 padding each side, the 8 pt dot and its 10 gap, the 16 pt logo and its 6 gap, 10 before it. */
+const STACKED = { pad: 32, dot: 18, logo: 22, between: 10 } as const;
+/** An average character of 15 pt text, as a share of its size (semibold ask, regular source). The source never shrinks, so a miss cuts only the ask. */
+const STACKED_CHAR = { ask: 0.52, source: 0.49 } as const;
+
+/**
+ * Whether a stacked request row shows its source's name beside the ask (craft V02): one line is cut in one place
+ * only. The ask keeps its room; the source's name shows whole or not at all (its logo stays). Unmeasured: it shows.
+ */
+export function stackedSourceFits(row: number | null, ask: string, source: string, size = 15): boolean {
+  if (row === null || !source) return true;
+  const askWidth = ask.length * size * STACKED_CHAR.ask;
+  const sourceWidth = source.length * size * STACKED_CHAR.source;
+  return STACKED.pad + STACKED.dot + askWidth + STACKED.between + STACKED.logo + sourceWidth <= row;
+}

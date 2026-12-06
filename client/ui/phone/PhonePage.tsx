@@ -228,7 +228,7 @@ function BigButton(props: {
       onPress={props.onPress}
       class={`h-12 flex-row items-center justify-center gap-2 rounded-full px-6 active:opacity-70 disabled:opacity-60 ${props.grow ? "flex-1" : ""} ${props.filled ? "bg-primary" : "bg-secondary"}`}
     >
-      <If when={props.busy} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={18} tone={props.filled ? "canvas" : props.destructive ? "seal" : "ink"} />}</If>}><Spinner size={18} tone={props.filled ? "canvas" : "soft"} /></If>
+      <If when={props.busy} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={18} tone={props.filled ? "canvas" : props.destructive ? "seal" : "ink"} />}</If>}><Spinner size={20} tone={props.filled ? "canvas" : "soft"} /></If>
       <Text class={`text-base font-semibold ${props.filled ? "text-primary-foreground" : props.destructive ? "text-destructive" : ""}`}>{props.label}</Text>
     </Button>
   );

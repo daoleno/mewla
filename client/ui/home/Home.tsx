@@ -1,4 +1,6 @@
 import { cleanup, computed, effect, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
+import { motion } from "../../core/motion/tokens";
+import { Toast } from "../kit/Toast";
 import { CAPSULE, capsuleInset, capsuleRailInset } from "../../core/shell/capsule";
 import { brainThreadReadingScope } from "../../core/timeline/readingPlace";
 import { Capsule, CapsulePage, createCapsule, type CapsuleReading } from "../shell/Capsule";
@@ -21,9 +23,9 @@ import type { BrainCurrentWork } from "../../core/timeline/types";
 import { workForCards } from "../../core/timeline/model";
 import { markWorkRead, workDetail } from "../../core/work/brainWork";
 import { goHome, homeShown, openBrainTerminal, openPage, openSession, openWorkDetail, trayOpen } from "../shell/nav";
+import { pageVisible } from "../web/pageVisible";
 import { lastEditablePrompt } from "../../core/web/composer";
 import { workspaceRoute } from "../more/files/routes";
-import { pageVisible } from "../web/pageVisible";
 import { brain, brainChat, brainDraft, brainThread, connection, current, currentTransport, openBrainThread, routedBrainThread, servers, shownConnection, workers } from "../session";
 import { ResultActions, type WorkCardHandlers } from "../chat/TimelineRows";
 import type { BrainOpenWork, ResultAction } from "../../core/work/types";
@@ -513,6 +515,14 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
 
 function Composer(props: { text: ReturnType<typeof createComposerText>; editor: ReturnType<typeof createMessageEdit>; dropInto: DropInto; perch?: boolean }) {
   const editor = props.editor;
+  // A toast stays `motion.toast` (SPEC §16.1), then goes; a new one starts its own time.
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    if (!notice()) return;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => notice.set(""), motion.toast);
+  });
+  cleanup(() => clearTimeout(noticeTimer));
   const tools = createBrainComposer({ text: props.text, onNotice: (text) => notice.set(text), onSent: () => brainSends.set(untracked(brainSends) + 1) });
   // Pasted into the field or dropped on the thread: chips, as picked ones.
   const attach = (incoming: IncomingFiles) => void attachIncoming(tools.uploads, incoming).catch((error) => notice.set(error instanceof Error ? error.message : "Could not attach the file."));
@@ -546,7 +556,10 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         <If when={props.perch}><GlanceChipRow /></If>
         <If when={tools.uploads.items().length > 0}><AttachmentTray uploads={tools.uploads} /></If>
         <If when={editor.edit()}><EditChip editor={editor} /></If>
-        <If when={notice()}><Text testID="brain-toast" class="pb-1.5 text-center text-sm text-muted-foreground" onPress={() => notice.set("")}>{notice()}</Text></If>
+        {/* SPEC §11 Toast: an ink pill over the composer, never a line pushing it up, gone after `motion.toast` (craft S07). */}
+        <If when={notice()}><View class="absolute -top-14 left-0 right-0 items-center" style={{ pointerEvents: "box-none" }}>
+            <Toast testID="brain-toast" text={notice()} onPress={() => notice.set("")} />
+          </View></If>
       </ChatComposer>
     </>
   );

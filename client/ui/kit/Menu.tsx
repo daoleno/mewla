@@ -1,4 +1,5 @@
 import { cleanup, effect, Overlay, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { PRESS, PRESSED } from "./press";
 import type { JSX } from "nsh";
 import { Button } from "nsh/base";
 import { wide } from "../shell/layout";
@@ -64,7 +65,7 @@ export function showMenu(request: MenuRequest): Promise<string | null> {
 function MenuRow(props: { item: MenuItem; onPress: () => void }) {
   const item = () => props.item;
   return (
-    <Button testID={`menu-item-${item().id}`} accessibilityLabel={item().label} role="menuitem" disabled={item().disabled} onPress={props.onPress}
+    <Button testID={`menu-item-${item().id}`} accessibilityLabel={item().label} role="menuitem" disabled={item().disabled} onPress={props.onPress} style={PRESS} activeStyle={PRESSED} 
       class="mx-1.5 min-h-[48px] flex-row items-center gap-3 rounded-[12px] px-3 hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40">
       <If when={item().icon}><Icon name={item().icon!} size={20} tone="ink" /></If>
       <Text class="min-w-0 flex-1 text-body line-clamp-1">{item().label}</Text>

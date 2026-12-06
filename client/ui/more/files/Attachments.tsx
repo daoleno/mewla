@@ -44,7 +44,7 @@ function Viewer(props: { uri: string; name: string; onClose: () => void }) {
         </Button>
       </View>
       <View class="flex-1">
-        <If when={src()} else={<If when={failed()} else={<View class="flex-1 items-center justify-center"><Spinner size={24} /></View>}><View class="flex-1 items-center justify-center px-6"><Text class="text-center text-sub text-muted-foreground">This picture can't be shown here.</Text></View></If>}><ZoomImage testID="attachment-viewer-image" src={src()!} name={props.name} /></If>
+        <If when={src()} else={<If when={failed()} else={<View class="flex-1 items-center justify-center"><Spinner size={20} /></View>}><View class="flex-1 items-center justify-center px-6"><Text class="text-center text-sub text-muted-foreground">This picture can't be shown here.</Text></View></If>}><ZoomImage testID="attachment-viewer-image" src={src()!} name={props.name} /></If>
       </View>
     </View>
   );
@@ -71,7 +71,7 @@ function Chip(props: { item: AttachmentQueueItem; uploads: AttachmentUploads; on
       <If when={picture}><Button testID={`attachment-${item.id}-open`} accessibilityLabel={`Open ${item.asset.name}`} onPress={props.onOpen} class="active:opacity-70">
           <Thumbnail uri={item.asset.uri} name={item.asset.name} testID={`attachment-${item.id}-thumbnail`} />
         </Button></If>
-      <If when={uploading && !picture} else={<If when={!picture}><Icon name={item.status === "failed" ? "alert-circle" : "attach"} size={16} tone={item.status === "failed" ? "seal" : "soft"} /></If>}><Spinner size={14} /></If>
+      <If when={uploading && !picture} else={<If when={!picture}><Icon name={item.status === "failed" ? "alert-circle" : "attach"} size={16} tone={item.status === "failed" ? "seal" : "soft"} /></If>}><Spinner size={16} /></If>
       <View class="min-w-0 flex-1">
         <FileName name={item.asset.name} class="text-sub" />
         <Text testID={`attachment-${item.id}-label`} class={item.status === "failed" ? "text-caption text-destructive line-clamp-2" : "text-caption text-muted-foreground line-clamp-1"}>{attachmentLabel(item)}</Text>

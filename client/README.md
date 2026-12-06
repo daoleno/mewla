@@ -8,7 +8,7 @@ so a phone keeps its pairing and its drafts. The terminal links libghostty-vt fr
 | Directory | What it is | Owns |
 |---|---|---|
 | `core/` | Plain TypeScript: pairing, device auth, the transport, stored computers, the upgrade copy. Never imports `nsh`; `bun test core`. | Protocol and state |
-| `ui/` | The NSH app (`nsh.json`, `App.tsx`): the TabBar shell (Brain · Sessions · Calendar · More), screens, `platform.ts`. `nsh check`, `nsh test`. | Everything the person sees |
+| `ui/` | The NSH app (`nsh.json`, `App.tsx`): the shell (Brain's home under its capsule header, the tray, pushed pages; no bottom tab bar), screens, `platform.ts`. `nsh check`, `nsh test`. | Everything the person sees |
 | `android/` | Gradle host: `NshView`, the Keystore secrets, the camera reader, `mewla://` links. Bundles `ui/` with `nsh build`. | Android-only capabilities |
 | `ios/` | xcodegen host: `NshAppView`, the Keychain, the camera reader, links. Bundles `ui/` the same way. | iOS-only capabilities |
 | `scripts/` | Pinned NSH install, hot reload, the upgrade gate. | |

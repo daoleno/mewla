@@ -1,4 +1,5 @@
 import { Image, signal, Text, untracked, View } from "nsh";
+import { PRESS, PRESSED } from "./press";
 import type { ImageAsset } from "nsh";
 import { Button } from "nsh/base";
 import { Icon, type IconName } from "../icons/Icon";
@@ -76,6 +77,10 @@ export function Segmented<K extends string>(props: {
           role="tab"
           accessibilityLabel={option.icon ? option.label : undefined}
           selected={props.value === option.key}
+          // 34 high on a phone, 26 on the Mac: the press reaches 44 (SPEC §10.3 touch minimum).
+          hitSlop={mac ? { top: 9, bottom: 9 } : props.inSheet ? { top: 2, bottom: 2 } : { top: 5, bottom: 5 }}
+          style={PRESS}
+          activeStyle={PRESSED}
           onPress={() => (pager ? pager.choose(option.key) : props.onChange(option.key))}
           onLayout={pager ? (e) => {
             const next = [...untracked(frames)];

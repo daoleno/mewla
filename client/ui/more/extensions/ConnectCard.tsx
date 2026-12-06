@@ -218,7 +218,7 @@ function Card(props: { title: string; detail?: string; service?: string | null; 
     <View testID={props.testID ?? "connect-card"} android={{ accessibilityLiveRegion: "polite" }} class="mt-4 gap-3 rounded-(--radius-group) bg-card px-4 py-4">
       <View class="min-h-[30px] flex-row items-center gap-3">
         <View class="size-[30px] items-center justify-center">
-          <If when={props.busy} else={<If when={props.glyph} else={<If when={service}>{(id) => <RowTile lead={serviceRowLead(id(), 28)} />}</If>}>{(glyph) => <Icon name={glyph()} size={24} tone={props.tone ?? "soft"} />}</If>}><Spinner size={18} /></If>
+          <If when={props.busy} else={<If when={props.glyph} else={<If when={service}>{(id) => <RowTile lead={serviceRowLead(id(), 28)} />}</If>}>{(glyph) => <Icon name={glyph()} size={24} tone={props.tone ?? "soft"} />}</If>}><Spinner size={20} /></If>
         </View>
         <Text class="min-w-0 flex-1 text-body font-semibold" role="header">{props.title}</Text>
         <If when={props.onClose}><IconAction testID={props.closeTestID ?? "close-sign-in"} icon="close" label={props.closeLabel ?? "Cancel sign-in"} onPress={() => props.onClose?.()} /></If>

@@ -47,9 +47,8 @@ export const CAPSULE = {
   computer: { size: 13, line: 16 },
   /** In light, a 1 pt contact shadow where white meets white; in dark none. The edge is a 1 pt hairline. */
   lightShadow: "0px 1px 2px rgba(19, 20, 22, 0.06)",
-  /** The status bar's strip: canvas down to `top` below the status bar, then a fade this long (in strips). */
-  fade: 12,
-  fadeStrips: 6,
+  /** Behind the capsule: canvas down to its bottom edge, then a fade this long (craft V01). */
+  fade: 16,
   /** The terminal is padded for the collapsed capsule, and this below it. */
   terminalGap: 4,
   /** With the keyboard up, this much window or less above it (a phone held sideways) gives the terminal the

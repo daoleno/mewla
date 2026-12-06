@@ -331,7 +331,7 @@ function PhoneContent(props: FloatProps) {
             <PhoneLiveView class="flex-1" fps={PHONE_FPS} maxWidth={Math.min(FRAME_MAX, Math.max(FRAME_MIN, Math.ceil((picture().width * 3) / FRAME_STEP) * FRAME_STEP))} />
           </View>
           <If when={placeholder()}><View testID="screen-float-placeholder" class="absolute inset-0 items-center justify-center gap-2 bg-card p-3" style={{ pointerEvents: "none" }}>
-              <If when={!placeholder()!.failed}><Spinner size={18} tone="faint" /></If>
+              <If when={!placeholder()!.failed}><Spinner size={20} tone="faint" /></If>
               <If when={placeholder()!.text}><Text class={`text-center text-xs ${placeholder()!.failed ? "text-destructive" : "text-muted-foreground"}`}>{placeholder()!.text!}</Text></If>
             </View></If>
         </View>

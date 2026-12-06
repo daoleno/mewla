@@ -47,7 +47,7 @@ function Chip(props: { item: () => AttachmentQueueItem; attach: TerminalAttach }
   return (
     <View testID={`attachment-${item().id}`} class={CHIP}
       accessibilityLabel={uploading() ? buildAttachmentUploadPresentation(name, item().progress).accessibilityLabel : `${name}, ${attachmentLabel(item())}`}>
-      <If when={failed()} else={<If when={picture} else={<If when={uploading()} else={<Icon name="attach" size={16} tone="soft" />}><Spinner size={14} /></If>}>
+      <If when={failed()} else={<If when={picture} else={<If when={uploading()} else={<Icon name="attach" size={16} tone="soft" />}><Spinner size={16} /></If>}>
           <Thumbnail uri={item().asset.uri} name={name} testID={`attachment-${item().id}-thumbnail`} />
         </If>}><Icon name="alert-circle" size={16} tone="seal" /></If>
       <View class="min-w-0 shrink">

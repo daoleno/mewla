@@ -1,4 +1,5 @@
 import { context, Text, View, untracked } from "nsh";
+import { oneLine } from "../../core/timeline/oneLine";
 import type { TrayRow, TrayTile } from "../../core/tray/model";
 import { AgentIcon } from "../icons/AgentIcon";
 import { Icon } from "../kit/Icon";
@@ -53,7 +54,7 @@ export function RowText(props: { row: () => TrayRow; unselectable?: boolean }) {
   return (
     <View class="min-w-0 flex-1">
       <Text testID="row-title" class={`${mac ? "text-[13px] leading-[17px]" : "text-body"} line-clamp-1 ${row().done ? "" : "font-semibold"}${none}`}>{row().title}</Text>
-      <If when={row().line}><Text testID="row-line" class={`${mac ? "text-[11.5px] leading-[15px]" : "text-sub"} text-muted-foreground line-clamp-1${none}`}>{row().line}</Text></If>
+      <If when={row().line}><Text testID="row-line" class={`${mac ? "text-[11.5px] leading-[15px]" : "text-sub"} text-muted-foreground line-clamp-1${none}`}>{oneLine(row().line!)}</Text></If>
     </View>
   );
 }

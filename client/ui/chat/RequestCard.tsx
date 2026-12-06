@@ -1,4 +1,5 @@
 import { cleanup, computed, openUrl, signal, Storage, Text, untracked, View } from "nsh";
+import { animateLayout } from "../kit/moves";
 import { SELECTION } from "./TimelineRows";
 import type { Signal, ViewRef } from "nsh";
 import { clock } from "../calendar/clock";
@@ -18,7 +19,7 @@ import {
 import type { CodexConversationEvent } from "../../core/conversation/conversation";
 import type { TerminalActionPromptOption } from "../../core/session/terminalActionPrompt";
 import {
-  footSealed, newestRowAt, openCardKey, optionParts, promptParts, requestCardsOf, sealAction, type RequestCard as Card, type RequestThread, type SealedRequest,
+  footSealed, newestRowAt, openCardKey, optionParts, promptParts, requestCardsOf, sealAction, stackedSourceFits, type RequestCard as Card, type RequestThread, type SealedRequest,
 } from "../../core/timeline/requestCards";
 import { AgentIcon } from "../icons/AgentIcon";
 import { Icon } from "../kit/Icon";
@@ -403,9 +404,14 @@ function SignInBody(props: { card: Card; connected: () => boolean; onDone: (verb
 function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (card: Card) => void; onOpenTerminal: (workerId: string) => void; openLabel: string; notice: RequestNotice; draft?: () => Draft | null; anchor?: (node: ViewRef) => void; onLater: () => void }) {
   const S = requestCardSize();
   const card = props.card;
+  // Answered: the card closes into its line (SPEC §16.3 "A card into its line", craft S05), not a cut.
+  const seal = (sealed: SealedRequest) => {
+    animateLayout();
+    sealRequest(sealed);
+  };
   const gone = () => {
     const command = card.body.kind === "action" ? promptParts(card.body.prompt.requestText ?? "", card.body.prompt.commandText).command : "";
-    sealRequest(sealedOf(card, "Not answered", command || card.title, Boolean(command)));
+    seal(sealedOf(card, "Not answered", command || card.title, Boolean(command)));
     props.notice(PASSED);
   };
   // What the person typed for a question that closed first goes to the thread's message box, ready to send;
@@ -414,7 +420,7 @@ function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (car
     const draft = props.draft?.();
     if (!message) return gone();
     if (draft) writeIntoDraft(draft, message);
-    sealRequest(sealedOf(card, "Not sent", message));
+    seal(sealedOf(card, "Not sent", message));
     props.notice(draft ? KEPT : PASSED);
   };
   const submit = (answers: ChoiceAnswer[]) => {
@@ -434,12 +440,12 @@ function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (car
             class={`${S.button} items-center justify-center self-start bg-muted px-4 active:opacity-70`}>
             <Text class={`${S.label} font-semibold`}>{props.openLabel}</Text>
           </Button>
-        </View>}><SignInBody card={card} connected={props.connected} onGone={gone} onDone={(verb, answer) => sealRequest(sealedOf(card, verb, answer))} /></If>}><ActionBody card={card} connected={props.connected} onGone={gone}
+        </View>}><SignInBody card={card} connected={props.connected} onGone={gone} onDone={(verb, answer) => seal(sealedOf(card, verb, answer))} /></If>}><ActionBody card={card} connected={props.connected} onGone={gone}
           onDone={(option) => {
             const words = sealAction(card, option.label, Boolean(option.destructive));
-            sealRequest(sealedOf(card, words.verb, words.answer, words.mono));
+            seal(sealedOf(card, words.verb, words.answer, words.mono));
           }} /></If>}>{(body) => <ChoiceBody card={card} choice={body().choice} connected={props.connected} submit={submit}
-          onDone={(answer) => sealRequest(sealedOf(card, "You chose", answer))} onGone={goneWithAnswer} />}</If>
+          onDone={(answer) => seal(sealedOf(card, "You chose", answer))} onGone={goneWithAnswer} />}</If>
       {/* Put aside: it leaves the thread's foot, the tray keeps it. */}
       <Button testID="request-later" onPress={props.onLater} class={`${S.later} items-center justify-center self-end px-2 active:opacity-70`}>
         <Text class={`${S.laterText} text-muted-foreground`}>Later</Text>
@@ -448,17 +454,22 @@ function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (car
   );
 }
 
-/** A stacked request under the open one: 52 pt, the dot, the ask, then the source with its 16 pt logo. Tap opens it. */
+/**
+ * A stacked request under the open one: 52 pt, the dot, the ask, then the source with its 16 pt logo. Tap opens it.
+ * Cut in one place only (craft V02): the source's name shows whole or not at all, its logo stays.
+ */
 function StackedRow(props: { card: () => Card; onPress: () => void }) {
   const c = props.card;
+  const row = signal<number | null>(null);
+  const named = () => stackedSourceFits(row(), c().ask ?? c().title, c().source);
   return (
-    <Button testID="request-stacked" accessibilityLabel={`${c().ask ?? c().title}, ${c().source}`} onPress={props.onPress}
+    <Button testID="request-stacked" accessibilityLabel={`${c().ask ?? c().title}, ${c().source}`} onPress={props.onPress} onLayout={({ bounds }) => row.set(bounds.size.width)}
       class="min-h-[52px] flex-row items-center gap-2.5 rounded-2xl bg-card px-4 active:opacity-70">
       <View class="size-2 rounded-full bg-seal" />
       <Text testID="request-stacked-ask" class="min-w-0 flex-1 text-sub font-semibold line-clamp-1">{c().ask ?? c().title}</Text>
-      <View class="max-w-[42%] flex-row items-center gap-1.5">
+      <View class="shrink-0 flex-row items-center gap-1.5">
         <If when={c().agent} else={<If when={c().source === "Brain"}><Icon name="brain" size={16} tone="soft" /></If>}><AgentIcon kind={c().agent!} flavor={c().flavor} size={16} /></If>
-        <Text class="min-w-0 shrink text-sub text-muted-foreground line-clamp-1">{c().source}</Text>
+        <If when={named()}><Text testID="request-stacked-source" class="text-sub text-muted-foreground line-clamp-1">{c().source}</Text></If>
       </View>
     </Button>
   );

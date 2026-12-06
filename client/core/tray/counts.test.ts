@@ -18,23 +18,29 @@ describe("the tray's counts form", () => {
 
   test("the owner's three counts on the Mac's narrowest column give way to dots and numbers", () => {
     // 240 less the pane's padding and its two 28 buttons.
-    expect(countsForm(owner, 160, ...MAC)).toBe(2);
+    expect(countsForm(owner, 160, ...MAC)).toBe(3);
     expect(countsForm(owner, 250, ...MAC)).toBe(0);
   });
 
-  test("needs you gives way before running does", () => {
+  test("running gives way before needs you does: the red count keeps its noun (craft V08)", () => {
     const room = (countsWidth(owner, 0, ...PHONE) + countsWidth(owner, 1, ...PHONE)) / 2;
     expect(countsForm(owner, room, ...PHONE)).toBe(1);
-    expect(countText(owner[0]!, 1)).toBe("1");
-    expect(countText(owner[2]!, 1)).toBe("3 running");
-    expect(countText(owner[2]!, 2)).toBe("3");
-    expect(countText(owner[1]!, 2)).toBe("1 new");
+    expect(countText(owner[0]!, 1)).toBe("1 needs you");
+    expect(countText(owner[2]!, 1)).toBe("3");
+    expect(countText(owner[0]!, 2)).toBe("1");
+    expect(countText(owner[2]!, 2)).toBe("3 running");
+    expect(countText(owner[2]!, 3)).toBe("3");
+    // The fixture's home (3 need you, 11 running) keeps "need you" in the wide pane at its least and on a 390 phone.
+    const home = [part("needs", 3), part("running", 11)];
+    expect(countsForm(home, 280 - 24 - 80 - 4, ...PANE)).toBe(1);
+    expect(countsForm(home, 390 - 32 - 88 - 16, ...PHONE)).toBe(1);
+    expect(countText(owner[1]!, 3)).toBe("1 new");
   });
 
   test("the shortest form of the busiest tray fits every column the app has", () => {
     // Room is the column less its padding and the two buttons: Mac 240, wide pane 280, phone 320 (the least).
-    expect(countsWidth(busy, 2, ...MAC)).toBeLessThanOrEqual(240 - 20 - 56 - 4);
-    expect(countsWidth(busy, 2, ...PANE)).toBeLessThanOrEqual(280 - 24 - 80 - 4);
-    expect(countsWidth(busy, 2, ...PHONE)).toBeLessThanOrEqual(320 - 32 - 88 - 16);
+    expect(countsWidth(busy, 3, ...MAC)).toBeLessThanOrEqual(240 - 20 - 56 - 4);
+    expect(countsWidth(busy, 3, ...PANE)).toBeLessThanOrEqual(280 - 24 - 80 - 4);
+    expect(countsWidth(busy, 3, ...PHONE)).toBeLessThanOrEqual(320 - 32 - 88 - 16);
   });
 });

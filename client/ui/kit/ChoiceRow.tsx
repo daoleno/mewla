@@ -1,4 +1,5 @@
 import { cleanup, keymap, View } from "nsh";
+import { PRESS, PRESSED } from "./press";
 import type { JSX, ViewRef } from "nsh";
 import { RING } from "../../core/motion/tokens";
 import { Icon } from "./Icon";
@@ -86,7 +87,8 @@ export function ChoiceRow(props: {
         unbind?.();
         unbind = null;
       }}
-      style={{ cursor: props.disabled ? "default" : "pointer" }}
+      style={{ ...PRESS, cursor: props.disabled ? "default" : "pointer" }}
+      activeStyle={PRESSED}
       class={`${ROW} ${props.busy ? "bg-accent disabled:opacity-100" : ""} ${props.class ?? ""}`}>
       {props.children}
     </View>

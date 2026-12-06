@@ -1,62 +1,26 @@
 # Mewla design language (app)
 
-The app follows the landing page (`site/index.html`, `site/styles.css`,
-`site/pet.js`): warm paper, warm ink and one vermilion seal with Brain's pet
-asleep in it. This file maps that language onto the app's theme system
-(`app/theme/`, `app/constants/tokens.ts`). It does not define a second one.
-The product is Mewla, and every brand asset is `assets/branding/mewla-*`.
+The look is soft-final's (the owner's pick, 11-12; its SPEC lives in the Brain worklog
+`mewla-uiux-1112/site/v/soft-final/SPEC.md`). This file does not define tokens: the numbers live
+in code, one place each, and a lint keeps the pages on them (`scripts/ui-tokens.sh`).
 
-## Principles
+| What | The one source | Notes |
+| --- | --- | --- |
+| Colour | `ui/theme.json` (light and dark) | Pages use the classes (`bg-card`, `text-muted-foreground`, `bg-seal`); a colour outside classes goes through `ui/kit/colors.ts` `color(name)`. Red is only "your move" and "work stopped"; failure is ink. |
+| Type | `ui/nsh.json` `tailwind.fontSize` | Six steps and mono: `text-display` 32, `text-title` 20, `text-body` / `text-message` 17, `text-sub` 15, `text-caption` 13, `text-code` 13 and `text-term` 12. 400 and 600 in body copy, 700 for titles. Numbers take `tabular-nums`, not mono. |
+| Radius | `ui/theme.json` `radius-*` | `rounded-(--radius-control)` 14, `rounded-(--radius-group)` 20, `rounded-(--radius-bubble)` 22, `rounded-(--radius-sheet)` 28, `rounded-full`. |
+| Waiting and motion | `core/motion/tokens.ts` (`motion.*`), `core/motion/transitions.ts` (`moves.*`) | `dur.fast` 120, `dur.base` 200, `dur.move` 300; `ease.enter`, `ease.exit`, `ease.move`; the spring 380/39. In the UI: `ui/kit/press.ts` (the press), `ui/kit/moves.ts` (`curve`, `animateLayout`), `ui/kit/Toast.tsx`, `ui/kit/CanvasFade.tsx`. |
+| Spinner | `RING` in `core/motion/tokens.ts` | 16 in a value's place, 20 in a pressed button; never for a whole page. |
+| Touch | SPEC §10.3 | 44 × 44; a smaller visual (a 30 pill, a 32 chip) takes `hitSlop` up to 44. |
 
-The chosen direction is **Seal & Slip (quiet)**: neutral paper and ink chrome,
-Work arriving as plain slips, and the red cat in exactly one meaningful place.
+Every pressable has the pressed state at touch-down and fades back over `dur.fast` (`PRESS`, `PRESSED`),
+a hover well with a pointer and a focus ring with a keyboard. A wait follows SPEC §16.2: nothing under
+`wait.quiet`, then a placeholder, a value spinner or a button spinner; named states for failed, away and empty.
 
-1. **Paper and ink.** Content sits on warm white paper with warm-ink text. Use
-   hairlines and tint for structure, not colour. Buttons, links, switches and
-   selection are ink (`accent` is ink).
-2. **Vermilion has three jobs only.** The seal (the cat and the logo), Send,
-   and "Needs you" (its pill, its dot). It is never the chrome and never a
-   failure. This is the YouTube/Netflix/Airbnb pattern; in Chinese reading a
-   vermilion seal is a sign-off (盖章), so "Needs you" reads as "this needs
-   your mark".
-3. **One focal point per screen.** On Brain it is the slip that needs you.
-4. **One cat.** The cat is Brain. It appears only where Brain is, at most once
-   per screen, and every pose reflects a real Brain state. (The Brain icon's
-   ink ears are a name, not a cat; see Iconography.)
-5. **Every state has its own glyph** (`components/ui/StatusMark.tsx`), so the
-   six Work states survive greyscale; colour only reinforces them.
-6. **Quiet motion.** Motion eases out on the landing's curve, stops when the
-   screen is hidden, and is off under reduced motion.
+## Chat
 
-## Colour
-
-All colours are `AppColors` fields built in `theme/primitives.ts`.
-`theme/contrast.test.ts` enforces WCAG AA in both schemes (4.5:1 for text,
-including every status word, 3:1 for affordances), OKLab ΔE > 0.06 between
-the six Work states, and ΔE > 0.15 between the seal and failure.
-
-| Landing token | Role | `AppColors` | Light | Dark |
-| --- | --- | --- | --- | --- |
-| `--bg` paper | canvas | `bgPrimary`, chat background | `#FBFAF7` | `#141210` (`--dark`) |
-| `--card` | slips, cards, composer | `bgSurface`, `inputBackground` | `#FFFFFF` | `#201D19` |
-| `--tint` | raised fill, quiet wells | `bgElevated`, `surfaceSubtle`, chat `surfaceMuted` | `#F5F3EE` | `#2C2823` |
-| – | pressed well | `surfacePressed` | `#ECE8DF` | `#3A3530` |
-| `--ink` | text, the chrome accent | `textPrimary`, `accent`, `accentStrong` | `#161412` | `#F4F0EA` |
-| – | text on ink buttons | `textOnAccent` | `#FBFAF7` | `#141210` |
-| – | selected row | `accentSoft`, `surfaceActive` | `#EFEBE3` | `#322D28` |
-| `--soft` | secondary text, icons | `textSecondary` / `textTertiary` | `#57514A` / `#6C665D` | `#C9C1B6` / `#A9A196` |
-| `--line` | hairline | `borderSubtle` / `border` | `#ECE7DE` / `#DDD6C9` | `#2A2622` / `#3F3933` |
-| `--faint` | decoration only | `borderStrong` (3:1) | `#857E73` | `#8A8378` |
-| `--red` | the seal | `seal` (fill) / `sealText` (words) / `onSeal` | `#C8372B` / `#BC3328` / white | `#D2412F` / `#FF9466` / white |
-| `--red-soft` | seal wash | `sealSoft` | `#FBEBE6` | `#3A1F1B` |
-
-`materials.tint` is a neutral ink wash (6% light, 8% dark), not a colour.
-Focus rings and text selection use the Running blue.
-
-**Chat.** Your messages sit on a quiet paper tint (`#F0ECE4`, dark
-`#2E2A25`) in ink; Brain's replies sit on the page. Links are ink and
-underlined. The conversation is capped at a reading width of 820 pt
-(`ChatCanvas`).
+Your messages sit in a surface bubble (`bg-card`, `radius-bubble`); Brain's replies sit on the canvas. Links are
+ink and underlined. A thread is capped at a reading width of 760, centred, at every width.
 
 Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
 
@@ -88,27 +52,6 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   it (`writeIntoDraft`). What another app shares to Mewla (Android) comes
   into Brain's composer the same way: files as chips that upload at once,
   text below the draft, nothing sent by itself (`ui/more/files/shareIn.ts`).
-
-**Work states.** Each state is a 13 pt glyph plus a word in soft type.
-
-| State | Light | Dark | Glyph | Slip |
-| --- | --- | --- | --- | --- |
-| Ready | `#2F6B4F` | `#74C79B` | filled circle with a check | plain |
-| Running | `#2C55C0` | `#9AB6FF` | spinning arc | plain |
-| Needs you | seal | seal | the seal pill | ink outline, the cat perched on it |
-| Warning | `#9A6212` | `#EDBA5A` | open triangle | plain |
-| Failed | `#7D1F35` | `#F2A0B1` | crossed box, plus the cause | plain |
-| Blocked | `#736C61` | `#9C9589` | dashed ring | dashed, unfilled |
-
-`StatusPill` renders these marks: `success` Ready, `accent` Running, `warning`,
-`danger` Failed, `blocked` the dashed ring, `needs` the seal pill, and
-`neutral` a plain paper tag.
-Brain lifecycles map onto the six states in `brainWorkLifecycleStatus`
-(Reviewing runs, Waiting and Cancelled are inert, Needs review warns, Done
-and Ready share the check).
-
-Ink is the only chrome accent; there is no accent picker or stored accent
-preference.
 
 ## Navigation
 
@@ -601,97 +544,6 @@ moves to when its newest result came back. A turn's finished tool rows fold
 into one row that says what they did ("Ran 1 command, edited 1 file") with
 its kind's icon and the files in soft, and opens onto the real rows; Brain and
 a Session fold alike (`core/timeline/foldToolRuns.ts`). The composer says "Tell Brain", with no ellipsis.
-
-## Type
-
-| Role | Face | Size / line | Use |
-| --- | --- | --- | --- |
-| `display`, `largeTitle` | Bricolage Grotesque ExtraBold | 34/40, 30/36, −0.025em | hero numbers, screen titles, wordmark |
-| `title` | Bricolage Grotesque SemiBold | 20/26, −0.3 | sheet and empty-state titles |
-| `heading` | Inter SemiBold | 17/24 | row titles |
-| `body`, `compact` | Inter Regular | 15/24, 14/22 | everything read at length |
-| `label`, `micro` | Inter Medium | 13/18, 11/15 | controls, chips |
-| `caption` | Inter Regular | 12/17 | metadata |
-| `mono` | Maple Mono (CN build, CJK removed) | 13/20 | code |
-| terminal (phones) | Maple Mono NF (bundled, CJK removed) | 8, line = the face's height | terminal grid |
-
-- **CJK on web.** Each family is a stack: Inter, then Source Han Sans SC,
-  Noto Sans CJK SC, PingFang SC, Microsoft YaHei. Only the Latin faces are
-  shipped to the browser.
-- **CJK on native.** There are no font stacks on native. Inter and Bricolage
-  fall back to the OS CJK face (PingFang SC on iOS, Noto Sans CJK on Android,
-  which is Source Han's design); no CJK UI face is bundled. Line heights are
-  fixed per role, so fallback glyphs never change a row's height. **Native
-  CJK rendering is not yet verified on a device.**
-- **Numbers are not code.** Costs, counts and percentages use the UI face
-  with `fontVariant: ["tabular-nums"]`; mono is for identifiers a person
-  might type (model ids, commands, paths) and for code.
-- **Mono.** JetBrains Mono is the landing's mono, but the app keeps Maple Mono:
-  its 0.6em cell, box drawing, braille and Powerline glyphs set the terminal
-  grid. The bundled files are the Maple Mono CN build with every CJK
-  codepoint removed by `scripts/subset-maple-mono.py` (about 340 KB per
-  weight). CJK comes from the OS face, as in the rest of the UI.
-- **The terminal on the phones.** One renderer design on Android and iOS
-  (`client/native/terminal`): cells are whole device pixels and the text size
-  is snapped so one Maple advance is exactly one cell; every glyph is placed
-  at its column. Box drawing, blocks, braille, Powerline and the media marks
-  (⏴⏵⏸⏹⏺) are drawn as shapes for the cell (`TerminalGlyphs.cpp`), so lines
-  and blocks meet across rows. Anything else not one cell wide in the face
-  (CJK, emoji, fallback symbols) is centred in its cells and scaled down if
-  it is wider. An emoji the VT gives one cell (❤️, ⚠️, 1️⃣) is drawn at full
-  size across the next cell when that one is blank, and fitted otherwise; two
-  regional indicators draw one flag across their cells. Italic is Maple's real
-  italic where it has the glyph. The size is 8 (about 83 columns on a phone,
-  the shipped app's density); no setting.
-- **CJK in chat mono.** Highlighted code blocks and inline code are RN
-  `Text`, which falls back to the OS CJK face, so Han there takes that face's
-  advance instead of exactly two cells. Plain and ASCII-art blocks already
-  render in a WebView with the system monospace stack
-  (`PreformattedCodeWebView`); neither keeps Chinese columns at 2:1.
-- **Web weights.** expo-font declares every face at weight 400, and each
-  weight here is its own family. Web therefore sets
-  `font-synthesis-weight: none` (in `appFontAssets.web.ts`) so browsers don't
-  fake bold.
-- **Added fonts.** All five are SIL OFL 1.1; see
-  `docs/third-party-assets.md`.
-
-  | File | Size |
-  | --- | --- |
-  | `Inter-Regular.ttf` | 325 KB |
-  | `Inter-Medium.ttf` | 325 KB |
-  | `Inter-SemiBold.ttf` | 326 KB |
-  | `BricolageGrotesque-SemiBold.ttf` | 82 KB |
-  | `BricolageGrotesque-ExtraBold.ttf` | 82 KB |
-
-  Total: about 1.14 MB.
-
-## Shape, borders, shadow
-
-- **Radius.** These are the existing `Radii` steps. Phone cards stay at 20,
-  with 24 for hero cards and sheets at 28. Buttons, chips and the composer
-  are pills (999), like the landing's `.btn`.
-- **Borders first.** On paper, structure comes from a hairline
-  (`borderSubtle`) or from tint. Shadows are reserved for things that float,
-  like sheets and menus (`shadow('float')`). The landing's warm shadow
-  (`0 18px 40px -18px rgba(60,40,20,.18)`) is the reference, and Android
-  stays flat for in-flow cards.
-- **Materials.** Bars use paper at 86% over a blur, matching the landing's
-  sticky header. Dark-mode separators are white at 10% (`--dline`).
-
-## Motion
-
-- **Easing.** The landing's `cubic-bezier(.2,.8,.2,1)` for UI transitions. The
-  springs in `constants/motion.ts` still apply to presses and sheets.
-- **The cat.** The cat is driven on the UI thread (Reanimated). Each standing
-  state is one to six precomputed SVG frames, flipped by opacity, so there
-  are no per-frame React renders. The sleeping seal breathes (a 3.6 s scale)
-  and lets out three z's. Kneading is six frames at 210 ms (the `sit` pose,
-  front paws treading ±0.2 rad in turn, a 14° tail swish). The waking
-  ear is one extra layer: two flicks of up to 18° in the first 0.6 s of
-  every 3.2 s.
-- **Stopping.** All cat motion stops when the screen loses focus or the app
-  is backgrounded. Under reduced motion it stops completely: the seal is
-  still and the z's are fixed, as on the landing.
 
 ## Iconography
 

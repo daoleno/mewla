@@ -52,8 +52,9 @@ describe("the wide layout (SPEC §14)", () => {
     const sessions = [running("w1", "api"), running("w2", "docs"), { ...running("w3", "release"), status: "blocked", needs_attention: true, summary: "Approve the deploy" }];
     const app = await open(APP, { ...desk, host: webHost({ brain: {}, worker_sessions: sessions }) });
     await app.waitFor("id:left-pane", { timeout: 10_000 });
-    // The title is its counts, each a filter (many Workers 11-19); in the 320 pane "needs you" is its dot and number (core/tray/counts.ts).
-    await app.waitUntil(() => app.shows("label:1 needs you") && app.texts().includes("2 running"), { timeout: 10_000 });
+    // The title is its counts, each a filter (many Workers 11-19); in the 320 pane "needs you" keeps its words and running is
+    // its dot and number (core/tray/counts.ts, craft V08).
+    await app.waitUntil(() => app.shows("id:tray-count-needs >> text:1 needs you") && app.shows("id:tray-count-running >> text:2"), { timeout: 10_000 });
     expect(app.texts()).toContain("Desk");
     expect(app.texts()).toContain("Search or run");
     expect(app.texts()).toContain("Ctrl K");

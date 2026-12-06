@@ -1,4 +1,5 @@
 import type { JSX } from "nsh";
+import { PRESS, PRESSED } from "./press";
 import { appInfo, Canvas, cleanup, createAnimatedValue, createMotion, effect, reduceMotion, signal, Text, untracked, View, type Accessor } from "nsh";
 import { motion, RING } from "../../core/motion/tokens";
 import { loops } from "../../core/motion/transitions";
@@ -206,7 +207,7 @@ export function StateView(props: { icon: IconName; title: string; detail?: strin
         <View class="mt-2 flex-row gap-2">
           <Each of={props.actions}>
             {(a) => (
-              <View testID={a().testID} role="button" accessibilityLabel={a().title} onPress={a().onPress} class="h-[44px] items-center justify-center rounded-(--radius-control) bg-card px-4 active:opacity-70">
+              <View testID={a().testID} role="button" accessibilityLabel={a().title} onPress={a().onPress} style={PRESS} activeStyle={PRESSED} class="h-[44px] items-center justify-center rounded-(--radius-control) bg-card px-4 active:opacity-70">
                 <Text class="text-body font-semibold text-foreground">{a().title}</Text>
               </View>
             )}

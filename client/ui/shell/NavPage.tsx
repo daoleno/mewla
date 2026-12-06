@@ -111,6 +111,8 @@ export function NavPage(props: AppNavPageProps) {
   /** Back's connection mark on a pushed page (SPEC §1.3); null when connected or on the stack's first page. */
   const mark = () => (stack.canGoBack() ? backMark(tray().state.kind) : null);
   const phone = mobile && platform.idiom === "phone";
+  // A header on black (Screen, SPEC §15 Full-screen remote: `tint-white`) draws its own Back in white, not ink (craft V14).
+  const backTone = (): BackTone => ((props.headerClass ?? "").includes("tint-white") ? "onBlack" : "ink");
   if (phone && "capsule" in props) {
     const [own, rest] = split(props, ["rail", "capsule", "capsuleUnder", "capsuleControls", "headerLeft", "headerTitle", "headerRight", "column", "frame", "class", "headerClass", "statusBar", "children"]);
     return (
@@ -151,7 +153,7 @@ export function NavPage(props: AppNavPageProps) {
     // The system's Back can't carry a dot: while the mark shows, the page's own Back stands in for it.
     const [slots, page] = split(props, ["headerLeft", "headerTitle"]);
     // With the side rail up, Back is the rail's: the system header's own Back and the marked one stand down.
-    const markedBack = () => (<If when={mark() && !rail()}><MarkedBack mark={mark()!} back={stack.back} /></If>);
+    const markedBack = () => (<If when={mark() && !rail()}><MarkedBack mark={mark()!} back={stack.back} tone={backTone()} /></If>);
     // Android draws the header's leading item after the title: there Back and the leading item go into
     // the title's place, ahead of the title, so they lead as on iOS. Read by key, the slots are made once.
     const android = platform.os === "android";
@@ -160,7 +162,7 @@ export function NavPage(props: AppNavPageProps) {
     // with its own title view draws Back itself, in the title's place, right before it.
     const ownTitle = "headerTitle" in props;
     const ownBack = () => android && Boolean(mark() || (ownTitle && stack.canGoBack()));
-    const back = () => (<If when={mark()} else={<If when={ownBack()}><PlainBack back={stack.back} /></If>}>{markedBack()}</If>);
+    const back = () => (<If when={mark()} else={<If when={ownBack()}><PlainBack back={stack.back} tone={backTone()} /></If>}>{markedBack()}</If>);
     const left = () => (<If when={!android}><If when={mark() && !rail()} else={<>{slots.headerLeft}</>}><View class="flex-row items-center gap-2">{markedBack()}{slots.headerLeft ?? null}</View></If></If>);
     // A page's own title view is as wide as the bar, not as its content (`nativeHeaderTitleWidth`): its
     // controls stay on screen and its text ends in "…" before them.
@@ -281,19 +283,21 @@ function MarkDot(props: { tone: "grey" | "red" }) {
 }
 
 /** Android: the page's own Back, where a custom title view needs it close (the system's has the mark's place otherwise). */
-function PlainBack(props: { back: () => void }) {
+type BackTone = "ink" | "onBlack";
+
+function PlainBack(props: { back: () => void; tone?: BackTone }) {
   return (
     <Button testID="page-back" accessibilityLabel="Back" onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
-      <View style={{ transform: [{ scaleX: -1 }] }}><Icon name="arrow-forward" size={22} tone="ink" /></View>
+      <View style={{ transform: [{ scaleX: -1 }] }}><Icon name="arrow-forward" size={22} tone={props.tone ?? "ink"} /></View>
     </Button>
   );
 }
 
 /** iOS and Android: Back with the connection mark, leading the system header while the mark shows (on Android from the title's place). */
-function MarkedBack(props: { mark: { tone: "grey" | "red"; label: string }; back: () => void }) {
+function MarkedBack(props: { mark: { tone: "grey" | "red"; label: string }; back: () => void; tone?: BackTone }) {
   return (
     <Button testID="page-back" accessibilityLabel={props.mark.label} onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
-      <If when={platform.os === "ios"} else={<View style={{ transform: [{ scaleX: -1 }] }}><Icon name="arrow-forward" size={22} tone="ink" /></View>}><Icon name="chevron-left" size={22} tone="ink" /></If>
+      <If when={platform.os === "ios"} else={<View style={{ transform: [{ scaleX: -1 }] }}><Icon name="arrow-forward" size={22} tone={props.tone ?? "ink"} /></View>}><Icon name="chevron-left" size={22} tone={props.tone ?? "ink"} /></If>
       <MarkDot tone={props.mark.tone} />
     </Button>
   );

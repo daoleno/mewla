@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="background">#141210</color>
+  <color name="background">#060708</color>
   <color name="tab_icon">#F4F0EA</color>
   <style name="Theme.Mewla" parent="android:Theme.Material.NoActionBar">
     <item name="android:windowBackground">@color/background</item>

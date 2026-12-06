@@ -1,4 +1,5 @@
 import { computed, signal, Text, untracked, View } from "nsh";
+import { oneLine } from "../../core/timeline/oneLine";
 import { Button, TextView, type TextViewInline } from "nsh/base";
 import type { ActivityTimelineItem } from "../../core/timeline/activityTypes";
 import { activityFileRows, type ActivityFileRow } from "../../core/timeline/activityFiles";
@@ -35,7 +36,8 @@ import { connection, current, currentTransport, servers, switchTo, workers } fro
 import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresentation";
 import { workAction } from "../../core/work/brainWork";
 import { brainWorkTitle } from "../../core/work/surface";
-import { delayed, Spinner } from "../kit/wait";
+import { BusyLabel, delayed, Spinner } from "../kit/wait";
+import { PRESS, PRESSED } from "../kit/press";
 import { choiceList, ChoiceMark, ChoiceRow, type ChoiceList } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
 import { nav } from "../shell/nav";
@@ -221,7 +223,7 @@ function LedgerStep(props: { item: () => ActivityTimelineItem; expansion: Expans
           <If when={target()}><Text class={`font-mono ${type.mono} text-muted-foreground`}>{`  ${target()}`}</Text></If>
           <If when={more()}><Text class="text-muted-foreground">{`  +${more()}`}</Text></If>
         </Text>
-        <If when={running()} else={<LedgerEnd item={item} />}><Spinner size={14} /></If>
+        <If when={running()} else={<LedgerEnd item={item} />}><Spinner size={16} /></If>
       </Button>
       <If when={open()}>
         <View class="gap-1.5 pb-2 pl-6">
@@ -402,7 +404,6 @@ export function PluginNoticeCard(props: { item: () => PluginNoticeTimelineItem }
   const it = props.item;
   const missing = signal(false);
   const signIn = async () => {
-    haptic.impact();
     missing.set(!(await signInFromChat(it().accountId)));
   };
   return (
@@ -437,7 +438,6 @@ export function GrantRequestCard(props: { item: () => GrantRequestTimelineItem }
   const press = async (action: GrantRequestAction) => {
     const server = current();
     if (!server || untracked(busy)) return;
-    haptic.impact();
     busy.set(true);
     failed.set("");
     try {
@@ -635,6 +635,7 @@ function OneSessionWork(props: { model: () => WorkCardModel; line: () => WorkWor
   const sessionId = () => props.line()?.sessionId ?? props.model().sessionId;
   const request = () => (sessionId() ? tray().needs.find((r) => r.workerId === sessionId()) : undefined);
   const sending = signal(false);
+  const missed = signal(false);
   const row = (): TrayRow => {
     const line = props.line();
     // The Work's judged progress, as its tray row draws it (§11 Progress); never a Worker's own. Named as the
@@ -656,11 +657,15 @@ function OneSessionWork(props: { model: () => WorkCardModel; line: () => WorkWor
     const transport = currentTransport();
     if (!tap || !transport || sending()) return;
     sending.set(true);
+    missed.set(false);
     try {
       if (tap.kind === "approval") await decideApproval(transport, tap.workerId, tap.approvalId, tap.optionId);
       else await answerPrompt(transport, tap.workerId, tap.promptId, { number: tap.number });
+      // A request answered and acknowledged: the one light tick (SPEC §16.3 Haptics).
+      haptic.impact("light");
     } catch {
-      // The card in the thread still asks; the tray says why.
+      // Its line says so in ink, in the ask's place (SPEC §16.4 Answering a request); the next press tries again.
+      missed.set(true);
     } finally {
       sending.set(false);
     }
@@ -676,11 +681,14 @@ function OneSessionWork(props: { model: () => WorkCardModel; line: () => WorkWor
     <Button testID="work-card-one" accessibilityLabel={[row().title, request()?.ask ?? row().line].filter(Boolean).join(", ")} disabled={!props.handlers} onPress={press}
       class="min-h-[68px] flex-row items-center gap-3.5 overflow-hidden rounded-(--radius-group) bg-card px-4 py-3 active:opacity-70">
       <RowTile tile={() => row().tile} mark={() => row().mark} />
-      <RowText row={() => { const r = request(); return r ? { ...row(), line: r.ask ?? r.title, mark: undefined } : row(); }} />
+      <RowText row={() => { const r = request(); return r ? { ...row(), line: missed() ? `Didn't reach ${current()?.name || "your computer"}` : r.ask ?? r.title, mark: undefined } : row(); }} />
       <WorkerScreenButton worker={sessionId} />
-      <If when={request()} else={<RowEnd row={row} />}><Button testID={request()?.oneTap ? "work-card-approve" : "work-card-answer"} disabled={sending()} onPress={() => (request()?.oneTap ? void approve() : press())}
-          class="h-[30px] items-center justify-center rounded-full bg-seal px-3 active:opacity-70 disabled:opacity-40">
-          <Text class="text-caption font-semibold text-seal-foreground">{request()?.oneTap ? "Approve" : "Answer"}</Text>
+      <If when={request()} else={<RowEnd row={row} />}><Button testID={request()?.oneTap ? "work-card-approve" : "work-card-answer"} disabled={sending()} hitSlop={7} style={PRESS} activeStyle={PRESSED} onPress={() => (request()?.oneTap ? void approve() : press())}
+          class={`h-[30px] items-center justify-center rounded-full bg-seal px-3 active:opacity-70 ${sending() ? "" : "disabled:opacity-40"}`}>
+          {/* SPEC §16.2 pattern 5 in a 30 pt pill, as the tray's: the 16 pt ring from `wait.quiet`, the pill keeps its size. */}
+          <BusyLabel busy={sending()} small label={request()?.oneTap ? "Approve" : "Answer"} tone="onSeal" testID="work-card-ring">
+            <Text class="text-caption font-semibold text-seal-foreground">{request()?.oneTap ? "Approve" : "Answer"}</Text>
+          </BusyLabel>
         </Button></If>
     </Button>
   );
@@ -814,7 +822,7 @@ export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; handle
         </View></If>}><Button testID="work-line" accessibilityLabel={`${model().title}, ${model().state}`} disabled={!props.handlers} onPress={() => props.handlers?.onLine(model(), lines())}
           class="min-h-[44px] flex-row items-center gap-2.5 active:opacity-70">
           <WorkLogo agent={agent()} size={20} />
-          <Text class="min-w-0 flex-1 text-sub text-muted-foreground line-clamp-1"><Text class="font-semibold text-foreground">{model().title}</Text>{model().summary ? ` · ${model().summary}` : ""}</Text>
+          <Text class="min-w-0 flex-1 text-sub text-muted-foreground line-clamp-1"><Text class="font-semibold text-foreground">{model().title}</Text>{model().summary ? ` · ${oneLine(model().summary)}` : ""}</Text>
           <KitIcon name="check" size={18} tone="soft" />
         </Button></If>}>{(work) => <WorkQuestion work={work} handlers={props.handlers} />}</If>
     </View>

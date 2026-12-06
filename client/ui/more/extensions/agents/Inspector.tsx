@@ -54,7 +54,7 @@ function Lifecycle(props: { sentence: string; label: string; busyLabel?: string;
         onPress={props.onPress}
         class="h-[48px] flex-row items-center justify-center gap-2 rounded-(--radius-control) bg-muted px-4 active:opacity-70 disabled:opacity-40"
       >
-        <If when={props.busy} else={<Icon name="trash" size={16} tone="ink" />}><Spinner size={14} /></If>
+        <If when={props.busy} else={<Icon name="trash" size={16} tone="ink" />}><Spinner size={16} /></If>
         <Text class="text-body font-semibold text-destructive">{props.busy && props.busyLabel ? props.busyLabel : props.label}</Text>
       </Button>
     </View>
@@ -165,7 +165,7 @@ export function FileBrowser(props: { detail: PackageDetail; loading: boolean; er
       <View class="mt-1 gap-2 border-t border-border pt-3">
         <Text class="font-mono text-code text-muted-foreground line-clamp-1">{selected() || "No file selected"}</Text>
         <If when={props.loading}><View class="flex-row items-center gap-2">
-            <Spinner size={14} />
+            <Spinner size={16} />
             <Text class="text-sub text-muted-foreground">Loading file</Text>
           </View></If>
         <If when={props.error}>{(error) => <Notice tone="failed" title="File unavailable" detail={error()} />}</If>
@@ -373,7 +373,7 @@ function PluginSkillEntryView(props: { entry: PluginSkillEntry }) {
         <If when={!props.entry.copy}><Text class="text-sub text-muted-foreground">This Skill copy was not found in the current Skills inventory, so its files cannot be shown here.</Text></If>
         <If when={error() && !detail()}><Text class="text-sub text-warning">{error()}</Text></If>
         <If when={loading() && !detail()}><View class="flex-row items-center gap-2">
-            <Spinner size={14} />
+            <Spinner size={16} />
             <Text class="text-sub text-muted-foreground">Loading Skill</Text>
           </View></If>
         {((id) =>

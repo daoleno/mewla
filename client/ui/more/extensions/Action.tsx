@@ -13,7 +13,7 @@ export function Action(props: { label: string; onPress: () => void; filled?: boo
       onPress={props.onPress}
       class={`h-[52px] flex-row items-center justify-center gap-2 rounded-2xl px-5 active:opacity-70 disabled:opacity-40 ${props.filled ? "bg-primary" : "bg-card"}`}
     >
-      <If when={props.busy}><Spinner size={14} tone={props.filled ? "canvas" : "soft"} /></If>
+      <If when={props.busy}><Spinner size={16} tone={props.filled ? "canvas" : "soft"} /></If>
       <Text class={`text-body font-semibold ${props.filled ? "text-primary-foreground" : props.destructive ? "text-destructive" : ""}`}>{props.label}</Text>
     </Button>
   );
@@ -30,7 +30,7 @@ export function GhostAction(props: { label: string; onPress: () => void; icon?: 
       hitSlop={4}
       class="h-9 flex-row items-center justify-center gap-1.5 self-start rounded-xl bg-muted px-3.5 active:opacity-70 disabled:opacity-40"
     >
-      <If when={props.busy} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={16} tone="ink" />}</If>}><Spinner size={14} /></If>
+      <If when={props.busy} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={16} tone="ink" />}</If>}><Spinner size={16} /></If>
       <Text class="text-sub font-semibold">{props.label}</Text>
     </Button>
   );

@@ -391,7 +391,7 @@ export function StageBody(props: { stage: Stage; platform?: string; serverName: 
                   <Text class="mt-1 text-center text-title font-semibold text-white">Browser needs setup on this server</Text>
                   <Text class="text-center text-sub text-white/60">{stage.reason()}</Text>
                   <Button testID="displays-check" disabled={stage.checking()} onPress={stage.check} class="mt-2 h-[52px] flex-row items-center gap-2 rounded-2xl bg-white px-5 active:opacity-70 disabled:opacity-40">
-                    <If when={stage.checking()}><Spinner size={14} tone="onBlackSoft" /></If>
+                    <If when={stage.checking()}><Spinner size={16} tone="onBlackSoft" /></If>
                     <Text class="text-body font-semibold text-black">Check again</Text>
                   </Button>
                 </View>
@@ -411,7 +411,7 @@ function StagePicture(props: { stage: Stage; platform?: string; serverName: stri
     <View class="flex-1">
       {props.notice()}
       <View class="flex-1">
-        <If when={!stage.session()}><View class="absolute inset-0 items-center justify-center"><Spinner size={28} tone="onBlackSoft" /></View></If>
+        <If when={!stage.session()}><View class="absolute inset-0 items-center justify-center"><Spinner size={20} tone="onBlackSoft" /></View></If>
         {/* One view per session: another agent is another view. */}
         <Each of={stage.session() ? [stage.session()!] : []} key={(s) => s}>{(item) => {
               const s = untracked(item);
@@ -422,7 +422,7 @@ function StagePicture(props: { stage: Stage; platform?: string; serverName: stri
                   <View class="px-4"><Notice testID="stage-locked" tone="warning" icon="lock" title={`${props.serverName} is locked`} action={props.ownScreen ? "Unlock" : undefined} onAction={() => props.ownScreen?.open()} /></View>
                 </If>
                 <RemoteView session={s} label={`Display of ${untracked(stage.current)?.name ?? ""}`} modifiers={modifiersFor(props.platform ?? "linux")} typing={stage.typing()} onTypingChange={stage.setTyping} />
-                <If when={s.phase() === "connecting"}><View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}><Spinner size={28} tone="onBlackSoft" /></View></If>
+                <If when={s.phase() === "connecting"}><View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}><Spinner size={20} tone="onBlackSoft" /></View></If>
                 <If when={s.phase() === "lost"}><View testID="stage-lost" class="absolute inset-0 items-center justify-center gap-3 bg-black px-8">
                     <Icon name="cloud-offline" size={36} tone="onBlack" />
                     <Text class="text-center text-title font-semibold text-white">Disconnected</Text>

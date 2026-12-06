@@ -22,7 +22,7 @@ function Slide(props: { picture: ThreadPicture; near: () => boolean; load?: Pict
   return (
     <View testID="picture-viewer-slide" class="flex-1">
       <If when={picture.url() && !picture.failed()} else={<View class="flex-1 items-center justify-center">
-          <If when={picture.failed() && src()} else={<Spinner size={24} />}><Button testID="picture-viewer-retry" accessibilityLabel={`Load ${props.picture.alt || "the picture"} again`} onPress={picture.retry}
+          <If when={picture.failed() && src()} else={<Spinner size={20} />}><Button testID="picture-viewer-retry" accessibilityLabel={`Load ${props.picture.alt || "the picture"} again`} onPress={picture.retry}
               class="size-14 items-center justify-center rounded-full bg-white/15 active:opacity-70">
               <Icon name="refresh" size={24} color="seal-foreground" />
             </Button></If>
@@ -85,7 +85,7 @@ export function PictureViewer(props: { pictures: () => ThreadPicture[]; open: Si
   const Act = (a: { action: PictureAction }) => (
     <Button testID={`picture-viewer-${a.action}`} accessibilityLabel={ACT[a.action].label} disabled={count() === 0 || busy() !== null} onPress={() => void act(a.action)}
       class="size-11 items-center justify-center rounded-full disabled:opacity-50 active:opacity-70">
-      <If when={busy() === a.action} else={<Icon name={done() === a.action ? "check" : ACT[a.action].icon} size={22} color="seal-foreground" />}><Spinner size={18} tone="onBlack" /></If>
+      <If when={busy() === a.action} else={<Icon name={done() === a.action ? "check" : ACT[a.action].icon} size={22} color="seal-foreground" />}><Spinner size={20} tone="onBlack" /></If>
     </Button>
   );
   const Side = (side: { step: -1 | 1 }) => (

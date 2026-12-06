@@ -430,7 +430,7 @@ export function ZoomImage(props: { src: string; name: string; testID?: string; o
           />
         </View>
       </Scroll>
-      <If when={!shown()}><View class="absolute inset-0 items-center justify-center"><Spinner size={24} /></View></If>
+      <If when={!shown()}><View class="absolute inset-0 items-center justify-center"><Spinner size={20} /></View></If>
     </View>
   );
 }
@@ -449,7 +449,7 @@ function SvgBody(props: { source: SessionFileBinarySource; onFail: (message: str
   // A view, not a fragment, holds what changes: read in a fragment, `preview` would remake the page's body.
   return (
     <View class="flex-1">
-      <If when={preview()} else={<View class="flex-1 items-center justify-center"><Spinner size={24} /></View>}><WebView
+      <If when={preview()} else={<View class="flex-1 items-center justify-center"><Spinner size={20} /></View>}><WebView
           testID="file-svg"
           class="flex-1"
           html={svgPreviewHtml(preview()!, color("canvas"))}
@@ -483,7 +483,7 @@ function PdfBody(props: { source: SessionFileBinarySource; expectedBytes: number
         onLoad={() => shown.set(true)}
         onError={(e) => props.onFail(e.message || "This PDF could not be rendered on this device.")}
       />
-      <If when={!shown()}><View class="absolute inset-0 items-center justify-center"><Spinner size={24} /></View></If>
+      <If when={!shown()}><View class="absolute inset-0 items-center justify-center"><Spinner size={20} /></View></If>
     </View>
   );
 }

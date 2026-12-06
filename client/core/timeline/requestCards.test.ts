@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Worker } from "../sessions/workers";
 import { requestsOf } from "../tray/model";
-import { openCardKey, optionParts, promptParts, requestCardsOf, sealAction, type RequestCardsInput } from "./requestCards";
+import { openCardKey, optionParts, promptParts, requestCardsOf, sealAction, stackedSourceFits, type RequestCardsInput } from "./requestCards";
 
 const NOW = Date.parse("2026-11-12T10:00:00Z");
 
@@ -125,4 +125,13 @@ test("the option an agent recommends ('(Recommended)' on its label) is a tag on 
   expect(optionParts("14 days, fix billing (Recommended)")).toEqual({ label: "14 days, fix billing", detail: "", recommended: true });
   expect(optionParts("1. Ship it (recommended) · the tests are green")).toEqual({ label: "Ship it (recommended)", detail: "the tests are green", recommended: false });
   expect(optionParts("Ship it · the tests are green (Recommended)")).toEqual({ label: "Ship it", detail: "the tests are green", recommended: true });
+});
+
+describe("a stacked request row is cut in one place only (craft V02)", () => {
+  test("a short ask keeps its source's name; a long one keeps the logo alone", () => {
+    expect(stackedSourceFits(358, "Trust this folder?", "Search service")).toBe(true);
+    expect(stackedSourceFits(358, "The pricing copy promises a 14-day trial, keep it?", "Pricing page rewrite")).toBe(false);
+    expect(stackedSourceFits(null, "anything at all, however long it is", "Somewhere")).toBe(true);
+    expect(stackedSourceFits(358, "Trust this folder?", "")).toBe(true);
+  });
 });

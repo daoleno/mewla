@@ -1,5 +1,7 @@
-import { colorScheme, LayoutAnimation, reduceMotion, safeArea, signal, untracked, View } from "nsh";
+import { colorScheme, safeArea, signal, untracked, View } from "nsh";
+import { animateLayout } from "../kit/moves";
 import type { JSX } from "nsh";
+import { CanvasFade } from "../kit/CanvasFade";
 import { CAPSULE, CAPSULE_OPEN, capsuleCollapse, capsuleDragStart, capsuleExpand, capsuleRest, capsuleScroll, type CapsuleState } from "../../core/shell/capsule";
 
 /** The person's scrolling, as a list reports it to the capsule (`ChatTimeline`'s `capsule.reading`). */
@@ -16,13 +18,7 @@ export type CapsuleReading = {
  * in as it opens. NSH runs it natively for the commit that flips the state. With reduced motion, a cut.
  */
 export function animateSwitch() {
-  if (reduceMotion()) return;
-  LayoutAnimation.configureNext({
-    duration: CAPSULE.move,
-    update: { type: "easeInEaseOut" },
-    delete: { type: "linear", property: "opacity", duration: CAPSULE.fast },
-    create: { type: "linear", property: "opacity", duration: CAPSULE.fast, delay: CAPSULE.move - CAPSULE.fast },
-  });
+  animateLayout();
 }
 
 /**
@@ -84,7 +80,9 @@ export function Capsule(props: {
   const height = () => (compact() ? CAPSULE.compactHeight : props.twoLines?.() ? CAPSULE.heightTwoLines : CAPSULE.height);
   return (
     <View testID={props.testID ?? "capsule-layer"} class="absolute left-0 right-0 top-0 flex-col" style={{ pointerEvents: "box-none", display: props.hidden?.() ? "none" : "flex" }}>
-      <StatusBarStrip top={top} />
+      {/* Canvas down to the capsule's bottom edge (its sides included), then a fade: content passing under it dissolves
+          instead of being cut at its edge with a card's top showing either side (craft V01). */}
+      <CanvasFade testID="capsule-fade" edge="top" solid={() => top() + CAPSULE.top + height()} fade={CAPSULE.fade} />
       <View style={{ paddingTop: top() + CAPSULE.top, paddingLeft: CAPSULE.side, paddingRight: CAPSULE.side, gap: 4, pointerEvents: "box-none" }}>
         {/* Its testID says which layout shows (a test reads no sizes). */}
         <View testID={props.collapsed() ? "capsule-collapsed" : "capsule"} class="flex-row items-center rounded-full border border-border bg-sheet-surface"
@@ -98,20 +96,6 @@ export function Capsule(props: {
         </View>
         {props.below ?? null}
       </View>
-    </View>
-  );
-}
-
-/**
- * Above the capsule the status bar keeps a strip: canvas down to 6 below it, then a short fade (in strips:
- * NSH draws no gradient), so the time and icons stay legible and no half line shows above the capsule.
- */
-function StatusBarStrip(props: { top: () => number }) {
-  const step = CAPSULE.fade / CAPSULE.fadeStrips;
-  return (
-    <View class="absolute left-0 right-0 top-0" style={{ pointerEvents: "none" }}>
-      <View class="bg-background" style={{ height: props.top() + CAPSULE.top }} />
-      {Array.from({ length: CAPSULE.fadeStrips }, (_, i) => <View class="bg-background" style={{ height: step, opacity: 1 - (i + 1) / (CAPSULE.fadeStrips + 1) }} />)}
     </View>
   );
 }

@@ -616,8 +616,9 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
     }
     const p = phase();
     if (p === "checking" && !status()) return <EmptyState onBlack busy />;
-    if (p === "checking") return <View class="flex-1 items-center justify-center"><Spinner size={28} tone="onBlackSoft" /></View>;
-    if (p === "failed") return <EmptyState onBlack icon="cloud-offline" title="Disconnected" detail={reason()} action="Reconnect" onAction={() => void connect()} />;
+    if (p === "checking") return <View class="flex-1 items-center justify-center"><Spinner size={20} tone="onBlackSoft" /></View>;
+    // SPEC §16.2 pattern 9: a named state, never the transport's own words (craft V14).
+    if (p === "failed") return <EmptyState testID="screen-failed" onBlack icon="cloud-offline" title={`${title() || "Your computer"} didn't answer`} action="Try again" onAction={() => void connect()} />;
     if (p === "setup")
       return (
         <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="grow items-center justify-center px-4 py-6">
@@ -638,7 +639,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
         <View class="flex-1 flex-row">
           <View class="flex-1">
             <RemoteView session={current} label={`Screen of ${title()}`} modifiers={modifiersFor(status()?.platform)} typing={typing()} onTypingChange={(on) => typing.set(on)} />
-            <If when={current.phase() === "connecting"}><View class="absolute inset-0 items-center justify-center"><Spinner size={28} tone="onBlackSoft" /></View></If>
+            <If when={current.phase() === "connecting"}><View class="absolute inset-0 items-center justify-center"><Spinner size={20} tone="onBlackSoft" /></View></If>
             <If when={shapeIssue(current.shapeProblem(), untracked(title))}>{(issue) => <View class="absolute inset-x-0 top-0 px-4 pt-2"><Notice testID="screen-shape-problem" tone="warning" title={issue().title} detail={issue().detail} /></View>}</If>
             <If when={tookOver() !== null && live() && !watching()}><View testID="screen-held-frame" class="absolute inset-0 border-[3px] border-seal" style={{ pointerEvents: "none" }} /></If>
             <If when={current.phase() === "lost"}><View testID="screen-lost" class="absolute inset-0 items-center justify-center gap-2 bg-black px-8">
