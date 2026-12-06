@@ -91,7 +91,7 @@ export function paperOf(cls: string | undefined): string {
  * again; only the width changes. On a phone and a narrow window the whole width.
  */
 function Column(props: { width: () => number | null; children: JSX.Element }) {
-  return <View class="w-full flex-1 self-center" style={{ maxWidth: wide() ? props.width() ?? undefined : undefined }}>{props.children}</View>;
+  return <View class="w-full flex-1 self-center" style={{ maxWidth: props.width() ?? undefined }}>{props.children}</View>;
 }
 
 /**
@@ -215,7 +215,7 @@ function PageHeader(props: {
   const lights = () => lightsLead(wide(), macLightsRow()) > 0;
   return (
     <View testID="page-header" class={`justify-center border-b border-border bg-background ${size.bar}`}>
-      <View class="w-full flex-row items-center gap-2 self-center" style={{ maxWidth: wide() ? props.width() ?? undefined : undefined }}>
+      <View class="w-full flex-row items-center gap-2 self-center" style={{ maxWidth: props.width() ?? undefined }}>
         <If when={lights()}><View testID="page-header-lights" style={{ width: 58 }} /></If>
         <If when={props.canGoBack()}><Button testID="page-back" accessibilityLabel={props.mark()?.label ?? "Back"} onPress={props.back} class={`${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
             <Icon name="chevron-left" size={size.backIcon} tone="ink" />
