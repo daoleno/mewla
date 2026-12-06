@@ -1,5 +1,6 @@
 import { cleanup, computed, openUrl, signal, Storage, Text, untracked, View } from "nsh";
 import { oneLine } from "../../core/timeline/oneLine";
+import { cardWaitWords } from "../../core/timeline/cardWait";
 import { animateLayout } from "../kit/moves";
 import { SELECTION } from "./TimelineRows";
 import type { Signal, ViewRef } from "nsh";
@@ -27,7 +28,7 @@ import { AgentIcon } from "../icons/AgentIcon";
 import { Icon } from "../kit/Icon";
 import { brainChoice, brainHost, sealedRequests, sealRequest, tray } from "../tray/state";
 import { connection, current, currentTransport, workers } from "../session";
-import { BusyLabel, delayed } from "../kit/wait";
+import { BusyLabel, delayed, linkState } from "../kit/wait";
 import { choiceList, ChoiceMark, ChoiceRow } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
 import { density, requestCardSize, threadType } from "../kit/density";
@@ -329,7 +330,7 @@ function ActionBody(props: { card: Card; connected: () => boolean; onDone: (opti
           </Button>
         </View></If>
       {/* One meta line, the same height either way: the answer did not arrive, or the computer is away. */}
-      <If when={failed()} else={<If when={!props.connected()}><Text testID="request-offline" class="text-sub text-muted-foreground">{`${current()?.name || "Your computer"} is offline`}</Text></If>}><Text testID="request-failed" class="text-sub">{`Didn't reach ${current()?.name || "your computer"}`}</Text></If>
+      <If when={failed()} else={<If when={!props.connected()}><Text testID="request-offline" class="text-sub text-muted-foreground">{cardWaitWords(linkState(), current()?.name)}</Text></If>}><Text testID="request-failed" class="text-sub">{`Didn't reach ${current()?.name || "your computer"}`}</Text></If>
     </View>
   );
 }
@@ -397,7 +398,7 @@ function SignInBody(props: { card: Card; connected: () => boolean; onDone: (verb
           ))}
         </View>
       </If>
-      <If when={failed()} else={<If when={!props.connected()}><Text testID="request-offline" class="text-sub text-muted-foreground">{`${current()?.name || "Your computer"} is offline`}</Text></If>}><Text testID="request-failed" class="text-sub">{`Didn't reach ${current()?.name || "your computer"}`}</Text></If>
+      <If when={failed()} else={<If when={!props.connected()}><Text testID="request-offline" class="text-sub text-muted-foreground">{cardWaitWords(linkState(), current()?.name)}</Text></If>}><Text testID="request-failed" class="text-sub">{`Didn't reach ${current()?.name || "your computer"}`}</Text></If>
     </View>
   );
 }
