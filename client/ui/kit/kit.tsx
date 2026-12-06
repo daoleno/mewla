@@ -126,7 +126,7 @@ export function DisplayTitle(props: { title: string; eyebrow?: string; testID?: 
     <View testID={props.testID ?? "display-title"} class="gap-1 px-1 pb-2 pt-3">
       <If when={props.eyebrow}>{(eyebrowValue) => <Caption testID="display-eyebrow" text={eyebrowValue()} />}</If>
       <If when={props.onPress} else={title()}>{(onPress) => (
-        <Button ref={props.pressRef} testID="display-title-menu" accessibilityLabel={props.pressLabel ?? props.title} onPress={onPress()} hitSlop={4} style={PRESS} activeStyle={PRESSED} class="flex-row items-center gap-2 self-start active:opacity-70">
+        <Button ref={props.pressRef} testID="display-title-menu" accessibilityLabel={props.pressLabel ?? props.title} onPress={onPress()} hitSlop={4} style={PRESS} activeStyle={PRESSED} class="flex-row items-center gap-2 self-start active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
           {title()}
           <Icon name="chevron-down" size={22} tone="soft" />
         </Button>
@@ -154,7 +154,7 @@ export function SectionLabel(props: { title: string; icon?: IconName; count?: nu
   if (props.trailing) {
     return (
       <View testID={props.testID ? `${props.testID}-row` : undefined} class="min-h-[44px] flex-row items-center gap-2 pb-2 pl-4 pr-2 pt-6">
-        <View testID={props.testID} role="button" accessible accessibilityLabel={props.accessibilityLabel} accessibilityState={{ expanded: !props.folded }} onPress={props.onPress} style={PRESS} activeStyle={PRESSED} class="min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70">
+        <View testID={props.testID} role="button" accessible accessibilityLabel={props.accessibilityLabel} accessibilityState={{ expanded: !props.folded }} onPress={props.onPress} style={PRESS} activeStyle={PRESSED} class="min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
           <If when={props.icon}>{(icon) => <Icon name={icon()} size={16} tone="soft" />}</If>
           <Caption role="header" inRow text={props.title} />
           <If when={props.count !== undefined}><Text class="text-caption font-semibold text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{String(props.count)}</Text></If>
@@ -165,7 +165,7 @@ export function SectionLabel(props: { title: string; icon?: IconName; count?: nu
     );
   }
   return (
-    <View testID={props.testID} role="button" accessible accessibilityLabel={props.accessibilityLabel} accessibilityState={{ expanded: !props.folded }} onPress={props.onPress} style={PRESS} activeStyle={PRESSED} class="active:opacity-70">{body}</View>
+    <View testID={props.testID} role="button" accessible accessibilityLabel={props.accessibilityLabel} accessibilityState={{ expanded: !props.folded }} onPress={props.onPress} style={PRESS} activeStyle={PRESSED} class="active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">{body}</View>
   );
 }
 
@@ -185,7 +185,7 @@ export function SearchField(props: { value: string; placeholder: string; onChang
         autoCorrect={false}
         onChange={({ value }) => props.onChange(value)}
       />
-      <If when={props.value}><Button accessibilityLabel="Clear search" onPress={() => props.onChange("")} hitSlop={6} style={PRESS} activeStyle={PRESSED} class="size-8 items-center justify-center active:opacity-60">
+      <If when={props.value}><Button accessibilityLabel="Clear search" onPress={() => props.onChange("")} hitSlop={6} style={PRESS} activeStyle={PRESSED} class="size-8 items-center justify-center active:opacity-60 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
           <Icon name="close-circle" size={16} tone="faint" />
         </Button></If>
     </View>
@@ -199,7 +199,7 @@ export function RowButton(props: { label: string; onPress: () => void; disabled?
   // Mewla for Mac (mac.css `.btn` in the window): 30 high, radius 9, 13/600, on the well, the same grey in a group and on a page.
   const size = dense({ phone: { box: "h-9 rounded-xl bg-background px-3.5", text: "text-sub" }, window: { box: "h-[30px] rounded-lg bg-accent px-[14px]", text: "text-mac-row" } });
   return (
-    <Button testID={props.testID} accessibilityLabel={props.accessibilityLabel ?? props.label} disabled={props.disabled || props.busy} onPress={props.onPress} hitSlop={4} style={PRESS} activeStyle={PRESSED} class={`${size.box} items-center justify-center active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"}`}>
+    <Button testID={props.testID} accessibilityLabel={props.accessibilityLabel ?? props.label} disabled={props.disabled || props.busy} onPress={props.onPress} hitSlop={4} style={PRESS} activeStyle={PRESSED} class={`${size.box} items-center justify-center active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"} hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
       <Text class={`${size.text} font-semibold`} style={{ opacity: ring() ? 0 : 1 }}>{props.label}</Text>
       <If when={ring()}>
         <View testID={props.testID ? `${props.testID}-ring` : undefined} class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
@@ -345,7 +345,9 @@ export function Row(props: RowProps) {
         <If when={props.subtitle}>{(subtitle) => <Text class={`mt-0.5 ${size.sub} text-muted-foreground ${props.subtitleOneLine ? "line-clamp-1" : "line-clamp-3"}`} style={props.subtitleTone ? { color: color(stateTextColor(props.subtitleTone)) } : undefined}>{subtitle()}</Text>}</If>
         {props.below ?? null}
       </View>
-      <If when={props.value}>{(value) => <Text class={`max-w-[50%] text-right ${size.text} text-muted-foreground line-clamp-1`} style={{ fontVariant: ["tabular-nums"] }}>{value()}</Text>}</If>
+      <If when={props.reading} else={<If when={props.value}>{(value) => <Text class={`max-w-[50%] text-right ${size.text} text-muted-foreground line-clamp-1`} style={{ fontVariant: ["tabular-nums"] }}>{value()}</Text>}</If>}>
+        <Delayed><Spinner size={16} tone="soft" label={`Reading ${props.title}`} /></Delayed>
+      </If>
       {props.trailing ?? null}
       <If when={props.check}><Icon name="check" tone="ink" size={20} /></If>
       <If when={props.chevron}><Icon name="chevron-right" size={18} tone="faint" /></If>
@@ -463,7 +465,7 @@ export function PillButton(props: {
   // its place; the button keeps its size, and it is disabled from the press on.
   const ring = delayed(() => Boolean(props.busy));
   return (
-    <Button testID={props.testID} disabled={props.disabled || props.busy} onPress={props.onPress} style={PRESS} activeStyle={PRESSED} class={`mt-2 flex-row items-center justify-center gap-2 active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"} ${size()} ${fill()}`}>
+    <Button testID={props.testID} disabled={props.disabled || props.busy} onPress={props.onPress} style={PRESS} activeStyle={PRESSED} class={`mt-2 flex-row items-center justify-center gap-2 active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"} ${size()} ${fill()} hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
       <Text class={`text-body font-semibold line-clamp-1 ${ink()}`} style={{ opacity: ring() ? 0 : 1, transitionProperty: "opacity", transitionDuration: motion.dur.fast }}>{props.title}</Text>
       <If when={ring()}>
         <View testID={props.testID ? `${props.testID}-ring` : undefined} class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
@@ -533,7 +535,7 @@ export function Tag(props: { label: string }) {
 /** "Show N more items" / "Show fewer items" under a long card. */
 export function ShowMore(props: { hidden: number; expanded: boolean; onToggle: () => void; testID?: string }) {
   return (
-    <Button testID={props.testID} onPress={props.onToggle} style={PRESS} activeStyle={PRESSED} class="min-h-[52px] justify-center px-4 active:bg-accent">
+    <Button testID={props.testID} onPress={props.onToggle} style={PRESS} activeStyle={PRESSED} class="min-h-[52px] justify-center px-4 active:bg-accent hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
       <Text class="text-sub text-muted-foreground">{props.expanded ? "Show fewer items" : `Show ${props.hidden} more ${props.hidden === 1 ? "item" : "items"}`}</Text>
     </Button>
   );

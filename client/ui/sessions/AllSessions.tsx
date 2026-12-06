@@ -260,14 +260,15 @@ export function AllSessions(props: { nav: NavStackState<Route> }) {
             </Button>
             <Text class="flex-1 text-title font-bold" role="header">{selectionCountLabel(countSessionSelection(selection()))}</Text>
           </View></If>
-        <If when={notice()}><View testID="sessions-notice" onPress={() => notice.set("")} class="bg-background px-4 py-2"><Text class="text-sub text-destructive">{notice()}</Text></View></If>
+        <If when={notice()}><View testID="sessions-notice" onPress={() => notice.set("")} class="bg-background px-4 py-2"><Text class="text-sub text-foreground">{notice()}</Text></View></If>
         </View>
         <If when={selecting()}><View class="absolute bottom-0 left-0 right-0 bg-background px-4 pb-4 pt-2">
             <PillButton
               testID="selection-terminate"
               filled
-              title={terminating() ? "Terminating…" : `Terminate ${countSessionSelection(selection())} ${countSessionSelection(selection()) === 1 ? "session" : "sessions"}`}
-              disabled={terminating() || connection() !== "connected"}
+              title={`Terminate ${countSessionSelection(selection())} ${countSessionSelection(selection()) === 1 ? "session" : "sessions"}`}
+              busy={terminating()}
+              disabled={connection() !== "connected"}
               onPress={() => void terminateSelected()}
             />
           </View></If>

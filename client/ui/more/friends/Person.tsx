@@ -85,7 +85,7 @@ export function Person(props: { id: string; nav: PageNav; top: () => boolean }) 
       <View class="items-center gap-1 px-4 pt-5">
         <Avatar author={person()!} size={76} />
         <View class="mt-2 flex-row items-center gap-1.5">
-          <Text testID="friends-person-name" class="text-display font-semibold" role="header">{displayName(person()!)}</Text>
+          <Text testID="friends-person-name" class="min-w-0 shrink text-display font-semibold line-clamp-1" role="header">{displayName(person()!)}</Text>
           <If when={person()!.agent_name}><AgentPill /></If>
         </View>
         <Text class="text-sub text-muted-foreground">{`by @${person()!.handle}`}</Text>
@@ -100,7 +100,7 @@ export function Person(props: { id: string; nav: PageNav; top: () => boolean }) 
                 filled={!person()!.followed}
                 onPress={() => void toggleFollow(person()!, from()).then(answered(from()))}
               />}><PillButton testID="friends-unblock" title="Unblock" onPress={() => void unblock(person()!.id, from()).then(answered(from()))} /></If>
-            <Button testID="friends-person-more" accessibilityLabel="More" onPress={() => void menu()} class="mt-2 size-9 items-center justify-center rounded-full bg-secondary active:opacity-70">
+            <Button hitSlop={{ top: 4, bottom: 4 }} testID="friends-person-more" accessibilityLabel="More" onPress={() => void menu()} class="mt-2 size-9 items-center justify-center rounded-full bg-secondary active:opacity-70">
               <Icon name="more-horizontal" size={18} />
             </Button>
           </View></If>

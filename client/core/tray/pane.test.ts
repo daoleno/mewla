@@ -7,7 +7,7 @@ const request = (key: string): TrayRequest => ({ key, kind: "prompt", where: "se
 
 describe("the left pane's header (SPEC §14.1)", () => {
   test("the state line says the connection, and Brain's own trouble", () => {
-    expect(paneStateLine({ kind: "quiet" })).toEqual({ words: "Online", dot: "ink", ink: false });
+    expect(paneStateLine({ kind: "quiet" })).toEqual({ words: "Online", dot: "ok", ink: false });
     expect(paneStateLine({ kind: "needs" }).words).toBe("Online");
     expect(paneStateLine({ kind: "running" }).words).toBe("Online");
     expect(paneStateLine({ kind: "connecting" })).toEqual({ words: "Connecting…", dot: "ring", ink: false });

@@ -79,6 +79,18 @@ describe("a place waiting, drawn (SPEC §16.2)", () => {
     expect(app.shows("id:approve-ring")).toBe(false);
   });
 
+  test("a row's value being read: the 16 pt ring in its place from 150 ms, then the value (craft S19)", async () => {
+    const app = await start();
+    await app.wait(100);
+    expect(app.shows("label:Reading Memory")).toBe(false);
+    expect(app.shows("text:12 GB")).toBe(false);
+    await app.wait(100);
+    expect(app.shows("label:Reading Memory")).toBe(true);
+    await app.press("id:memory-read");
+    expect(app.shows("label:Reading Memory")).toBe(false);
+    expect(app.shows("text:12 GB")).toBe(true);
+  });
+
   test("reduced motion: the slow line stands still; the answer still arrives", async () => {
     const app = await start(true);
     await app.wait(3200);

@@ -96,7 +96,7 @@ export function BrowserJoin(props: { onPairingLink: () => void }) {
       <View testID="browser-join" class="flex-1 items-center justify-center bg-background p-6">
         <View class="w-full max-w-[480px] gap-6">
           <Text class="text-center text-sub text-muted-foreground">Connect to Mewla</Text>
-          <Text class="text-center text-display font-semibold">{title()}</Text>
+          <Text class="text-center text-title font-semibold">{title()}</Text>
           <Text testID="join-detail" class="text-center text-body text-muted-foreground">{detail()}</Text>
           <If when={waiting() && prompt()}><Text testID="join-number" accessibilityLabel={`Verification number ${prompt()!.verificationNumber}`} class="text-center font-mono text-display tracking-[12px]">{prompt()!.verificationNumber}</Text></If>
           <If when={waiting()} else={<Button testID="join-again" onPress={() => void again()} class="items-center rounded-full bg-primary py-3 active:opacity-80">

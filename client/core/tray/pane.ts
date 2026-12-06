@@ -8,14 +8,14 @@ import type { StateDot, StateKind, TrayModel, TrayRequest, TrayRow, TrayTarget }
 /** The line under the computer's name: the connection, or Brain's own trouble. */
 export interface PaneStateLine {
   words: string;
-  /** The dot before the words: filled ink, a soft ring, red, or none. */
+  /** The dot before the words: filled ink, `ok` green, a soft ring, red, or none. */
   dot: StateDot;
   /** Ink and 600 (Pair again), else soft. */
   ink: boolean;
 }
 
 /**
- * "● Online", "○ Connecting…", "○ Offline since 06:47 · Relay unreachable", "● Pair again", "Brain is
+ * "● Online" (green), "○ Connecting…", "○ Offline since 06:47 · Relay unreachable", "● Pair again", "Brain is
  * starting", "Brain can't start". What waits on you is the tray's, not the connection's: needs and
  * running read Online here.
  */
@@ -30,7 +30,8 @@ export function paneStateLine(input: { kind: StateKind; diagnosis?: string; sinc
     }
     case "starting": return { words: "Brain is starting", dot: null, ink: false };
     case "cant_start": return { words: "Brain can't start", dot: "seal", ink: false };
-    default: return { words: "Online", dot: "ink", ink: false };
+    // Healthy and connected: the `ok` dot (SPEC §10.4 state colour), as the computer page's "● Connected".
+    default: return { words: "Online", dot: "ok", ink: false };
   }
 }
 

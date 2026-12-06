@@ -416,7 +416,6 @@ function Consumers(props: { t: ResourceTelemetry }) {
             <Text class="text-sub font-semibold text-muted-foreground">{`${filtered().length - shownCount()} more`}</Text>
           </Button></If>
       </Section>
-      <View class="mt-1.5 px-4"><Text class="text-caption text-muted-foreground">CPU 100% is one core. Memory is resident size and may count shared pages twice.</Text></View>
     </View>
   );
 }

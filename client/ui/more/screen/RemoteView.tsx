@@ -629,11 +629,11 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
           <Text class="text-sub text-white/80 line-clamp-1" style={{ fontVariant: ["tabular-nums"] }}>{echoLine(echo(), now())}</Text>
         </View></If>
       <If when={soft && props.typing}><Scroll horizontal testID="remote-key-bar" class="grow-0 bg-black" contentClass="flex-row items-center gap-1.5 px-2 py-1.5" keyboardShouldPersistTaps="always">
-          <Button testID="key-paste" accessibilityLabel="Paste from this phone" onPress={() => void paste()} class="h-11 min-w-[44px] items-center justify-center rounded-lg bg-white px-3 active:opacity-70">
+          <Button testID="key-paste" accessibilityLabel="Paste from this phone" onPress={() => void paste()} class="h-11 min-w-[44px] items-center justify-center rounded-xl bg-white px-3 active:opacity-70">
             <Text class="text-sub font-semibold text-black">Paste</Text>
           </Button>
           {EDIT_KEYS.map((key) => (
-            <Button testID={`key-${key.key}`} accessibilityLabel={key.name} onPress={() => press(key.key)} class="h-11 min-w-[44px] items-center justify-center rounded-lg bg-white/15 px-2.5 active:bg-white/30">
+            <Button testID={`key-${key.key}`} accessibilityLabel={key.name} onPress={() => press(key.key)} class="h-11 min-w-[44px] items-center justify-center rounded-xl bg-white/15 px-2.5 active:bg-white/30">
               <Text class="text-sub text-white">{key.label}</Text>
             </Button>
           ))}
@@ -646,7 +646,7 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
                 accessibilityLabel={modifier.name}
                 selected={state() !== "off"}
                 onPress={() => mods.set(tapModifier(mods(), modifier.key))}
-                class={`h-11 min-w-[44px] items-center justify-center rounded-lg px-2.5 ${state() === "locked" ? "border-2 border-white bg-white/35" : state() === "armed" ? "bg-white/35" : "bg-white/15"}`}
+                class={`h-11 min-w-[44px] items-center justify-center rounded-xl px-2.5 ${state() === "locked" ? "border-2 border-white bg-white/35" : state() === "armed" ? "bg-white/35" : "bg-white/15"}`}
               >
                 <Text class="text-sub font-semibold text-white">{modifier.label}</Text>
               </Button>
@@ -654,7 +654,7 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
           })}
           <View class="mx-1 h-5 w-px bg-white/25" />
           {KEYS.map((key) => (
-            <Button testID={`key-${key.key}`} accessibilityLabel={key.name} onPress={() => press(key.key)} class="h-11 min-w-[44px] items-center justify-center rounded-lg bg-white/15 px-2.5 active:bg-white/30">
+            <Button testID={`key-${key.key}`} accessibilityLabel={key.name} onPress={() => press(key.key)} class="h-11 min-w-[44px] items-center justify-center rounded-xl bg-white/15 px-2.5 active:bg-white/30">
               <Text class="text-sub text-white">{key.label}</Text>
             </Button>
           ))}

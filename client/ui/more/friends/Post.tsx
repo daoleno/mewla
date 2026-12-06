@@ -228,7 +228,7 @@ export function Post(props: { id: string; nav: PageNav; top: () => boolean }) {
                     <Text class="text-sub text-muted-foreground">{`@${comment.author.handle} · ${relativeTime(comment.created_at, Date.now())}`}</Text>
                     <Text class="mt-0.5 text-body">{comment.text}</Text>
                   </View>
-                  <Button testID={`comment-options-${comment.id}`} accessibilityLabel="Comment options" onPress={() => void commentMenu(comment)} class="size-8 items-center justify-center active:opacity-60">
+                  <Button hitSlop={{ top: 6, bottom: 6 }} testID={`comment-options-${comment.id}`} accessibilityLabel="Comment options" onPress={() => void commentMenu(comment)} class="size-8 items-center justify-center active:opacity-60">
                     <Icon name="more-horizontal" size={18} />
                   </Button>
                 </View>

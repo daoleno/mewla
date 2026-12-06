@@ -1,4 +1,6 @@
-import { computed, signal, Text, untracked, View } from "nsh";
+import { computed, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { bezier, motion } from "../../core/motion/tokens";
+import { animateLayout } from "../kit/moves";
 import { oneLine } from "../../core/timeline/oneLine";
 import { Button, TextView, type TextViewInline } from "nsh/base";
 import type { ActivityTimelineItem } from "../../core/timeline/activityTypes";
@@ -57,7 +59,9 @@ export function createExpansion() {
   const open = signal<ReadonlySet<string>>(new Set());
   return {
     isOpen: (id: string) => open().has(id),
+    // The row opens and folds over `dur.move` (craft S01), not in one frame.
     toggle: (id: string) => {
+      animateLayout();
       const next = new Set(open());
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -66,6 +70,15 @@ export function createExpansion() {
   };
 }
 export type Expansion = ReturnType<typeof createExpansion>;
+
+/** A fold's chevron: it turns with the row (half a turn over `dur.base`), one icon, not a swap. */
+function Fold(props: { open: () => boolean; size: number }) {
+  return (
+    <View style={{ transform: [{ rotate: props.open() ? "180deg" : "0deg" }], transitionProperty: "transform", transitionDuration: reduceMotion() ? 0 : motion.dur.base, transitionTimingFunction: bezier("move") }}>
+      <Icon name="chevron-down" size={props.size} color="faint" />
+    </View>
+  );
+}
 
 const iconOf = (name: string | undefined, fallback: IconName): IconName => (name && name in ICON_ASSETS ? (name as IconName) : fallback);
 const toneColor = (tone: string | undefined) => (tone === "failed" || tone === "danger" ? "destructive" : tone === "running" || tone === "accent" ? "foreground" : "muted-foreground");
@@ -216,7 +229,7 @@ function LedgerStep(props: { item: () => ActivityTimelineItem; expansion: Expans
   return (
     <View testID="ledger-step">
       <Button testID={failed() ? "ledger-step-failed" : "ledger-step-row"} accessibilityLabel={item().accessibilityLabel ?? item().title}
-        onPress={() => expandable() && props.expansion.toggle(stepKey(item()))} class={`${props.inRun ? "min-h-[36px]" : "min-h-[44px]"} flex-row items-center gap-2`}>
+        onPress={() => expandable() && props.expansion.toggle(stepKey(item()))} style={PRESS} activeStyle={PRESSED} class={`${props.inRun ? "min-h-[36px]" : "min-h-[44px]"} flex-row items-center gap-2 ${expandable() ? "active:opacity-60" : ""}`}>
         <Icon name={iconOf(item().icon, "construct")} color={failed() ? "del" : running() ? "foreground" : "faint"} size={16} />
         <Text class={`min-w-0 flex-1 ${type.line} line-clamp-1 text-foreground`}>
           {item().title}
@@ -246,7 +259,7 @@ function LedgerThought(props: { item: () => ActivityTimelineItem; expansion: Exp
   const open = () => props.expansion.isOpen(stepKey(props.item()));
   const firstLine = () => (props.item().body ?? "").trim().split("\n")[0];
   return (
-    <Button testID="ledger-thought" onPress={() => props.expansion.toggle(stepKey(props.item()))} class="min-h-[36px] justify-center">
+    <Button testID="ledger-thought" onPress={() => props.expansion.toggle(stepKey(props.item()))} style={PRESS} activeStyle={PRESSED} class="min-h-[36px] justify-center active:opacity-60">
       <If when={open()} else={<Text class={`${type.line} italic text-muted-foreground line-clamp-1`}>{firstLine()}</Text>}>
         <TextView markdown={props.item().body ?? ""} selectable class={`text-sub text-muted-foreground ${SELECTION}`} />
       </If>
@@ -268,14 +281,14 @@ function LedgerRun(props: { item: () => ActivityTimelineItem; expansion: Expansi
   return (
     <View testID="ledger-run">
       <Button testID="activity" accessibilityLabel={`${item().title}${failed() ? `, ${failed()} failed` : ""}`} onPress={() => props.expansion.toggle(item().id)}
-        class="min-h-[44px] flex-row items-center gap-2">
+        style={PRESS} activeStyle={PRESSED} class="min-h-[44px] flex-row items-center gap-2 active:opacity-60">
         <Icon name={iconOf(item().icon, "construct")} color="muted-foreground" size={16} />
         <Text class={`min-w-0 flex-1 ${type.line} line-clamp-1 text-foreground`}>
           {item().title}
           <If when={failed()}><Text testID="ledger-run-failed" class="text-del">{` · ${failed()} failed`}</Text></If>
         </Text>
         <Text class={`shrink-0 ${type.line} text-muted-foreground`} style={TABULAR}>{formatStepDuration(item().ledger?.durationMs)}</Text>
-        <Icon name={open() ? "chevron-up" : "chevron-down"} size={16} color="faint" />
+        <Fold open={open} size={16} />
       </Button>
       <If when={shown().length}>
         <View class="ml-2 border-l border-border pl-3.5">
@@ -322,10 +335,10 @@ function ClassicActivityRow(props: { item: () => ActivityTimelineItem; expansion
   return (
     <View class="px-4 py-0.5">
       {/* A tool row (soft-final SPEC §11): 44 tall, an 18 pt icon, what it did in 600 then where in soft, one line, a chevron. */}
-      <Button testID="activity" onPress={() => expandable() && props.expansion.toggle(item().id)} class="min-h-[44px] flex-row items-center gap-2">
+      <Button testID="activity" onPress={() => expandable() && props.expansion.toggle(item().id)} style={PRESS} activeStyle={PRESSED} class={`min-h-[44px] flex-row items-center gap-2 ${expandable() ? "active:opacity-60" : ""}`}>
         <Icon name={iconOf(item().icon, "construct")} color={toneColor(item().tone)} size={18} />
         <ToolLine title={item().title} detail={shownDetail(item())} running={item().tone === "running"} />
-        <If when={expandable()}><Icon name={open() ? "chevron-up" : "chevron-down"} size={18} color="faint" /></If>
+        <If when={expandable()}><Fold open={open} size={18} /></If>
       </Button>
       {/* The pictures the call produced, under its row whether or not it is open (SPEC §1.7). */}
       <If when={toolPictures(item()).length}><View testID="tool-pictures" class="flex-row flex-wrap items-start gap-2 pb-1.5 pl-6">
@@ -373,7 +386,7 @@ export function PlanRow(props: { item: () => PlanTimelineItem }) {
 function Card(props: { id: string; expansion: Expansion; icon: IconName; tone: string; kind: string; title: string; status?: string; preview: string; body: string; extra?: () => unknown }) {
   const open = () => props.expansion.isOpen(props.id);
   return (
-    <Button onPress={() => props.expansion.toggle(props.id)} class="mx-4 my-1 gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 active:bg-accent">
+    <Button onPress={() => props.expansion.toggle(props.id)} style={PRESS} activeStyle={PRESSED} class="mx-4 my-1 gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 active:bg-accent">
       <View class="flex-row items-center gap-2">
         <Icon name={props.icon} color={toneColor(props.tone)} size={16} />
         <Text class="flex-1 text-caption font-semibold uppercase text-muted-foreground line-clamp-1">{props.kind}</Text>
@@ -563,7 +576,7 @@ export function ResultActions(props: { actions: readonly ResultAction[]; disable
       {props.actions.map((action) => {
         const { label, icon } = resultActionLabel(action);
         return (
-          <Button testID={`work-action-${action.kind}`} accessibilityLabel={label} disabled={props.disabled} onPress={() => props.onPress(action)}
+          <Button hitSlop={{ top: 4, bottom: 4 }} testID={`work-action-${action.kind}`} accessibilityLabel={label} disabled={props.disabled} onPress={() => props.onPress(action)}
             class="h-[36px] max-w-full flex-row items-center gap-1.5 rounded-full bg-background px-3 active:opacity-70 disabled:opacity-40">
             <KitIcon name={icon} size={18} tone="ink" />
             <Text class="shrink text-sub font-semibold line-clamp-1">{label}</Text>
@@ -586,7 +599,7 @@ export function WorkerScreenButton(props: { worker: () => string | undefined }) 
     return open() && !!worker && !isWorkerActivelyRunning(worker.status);
   });
   return (
-    <If when={open()}><Button testID="work-card-screen" accessibilityLabel={left() ? "Take over its screen" : "Open its screen"} onPress={() => { const worker = props.worker(); if (worker) nav.push(left() ? { name: "screen", worker, takeOver: true } : { name: "screen", worker }); }}
+    <If when={open()}><Button hitSlop={{ top: 7, bottom: 7 }} testID="work-card-screen" accessibilityLabel={left() ? "Take over its screen" : "Open its screen"} onPress={() => { const worker = props.worker(); if (worker) nav.push(left() ? { name: "screen", worker, takeOver: true } : { name: "screen", worker }); }}
         class="h-[30px] flex-row items-center gap-1 rounded-full bg-background px-3 active:opacity-70">
         <KitIcon name={left() ? "hand" : "desktop"} size={16} tone="ink" />
         <Text class="text-caption font-semibold">{left() ? "Take over" : "Screen"}</Text>

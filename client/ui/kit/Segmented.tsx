@@ -88,7 +88,7 @@ export function Segmented<K extends string>(props: {
             next[i] = { x: e.bounds.origin.x, width: e.bounds.size.width };
             frames.set(next);
           } : undefined}
-          class={`${option.icon || props.fit ? "min-w-[44px] px-3" : "flex-1"} flex-row items-center justify-center gap-1.5 rounded-lg ${height()} ${props.value === option.key && !tracking() ? chosen : "active:opacity-70"}`}
+          class={`${option.icon || props.fit ? "min-w-[44px] px-3" : "flex-1"} flex-row items-center justify-center gap-1.5 rounded-lg ${height()} ${props.value === option.key && !tracking() ? chosen : "active:opacity-70"} hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}
         >
           {/* An agent's logo, 16 pt, at half strength while its segment is not chosen (SPEC §10.4). */}
           <If when={option.mark}>{(mark) => <Image src={mark()} style={{ width: 16, height: 16, opacity: props.value === option.key ? 1 : 0.5 }} />}</If>

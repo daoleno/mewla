@@ -50,10 +50,10 @@ export function CalendarAlertCard() {
   };
   return (
     <AppSheet open={Boolean(shownAlert())} onOpenChange={() => {}} closeOnBackdropPress={false} closeOnEscape={false}
-      popupClass="rounded-t-2xl bg-background pt-5" sidePadding={20} backdropClass="bg-black/40">
+      popupClass="rounded-t-(--radius-sheet) bg-background pt-5" sidePadding={20} backdropClass="bg-black/40">
       <View testID="calendar-alert-card" class="gap-3 pb-8">
         <Text testID="alert-kind" class="text-sub font-semibold text-primary" role="header">{kind()}</Text>
-        <Text testID="alert-title" class="text-display font-semibold">{item()?.title ?? ""}</Text>
+        <Text testID="alert-title" class="text-title font-bold">{item()?.title ?? ""}</Text>
         <Text testID="alert-when" class="text-body text-muted-foreground">{when()}</Text>
         <If when={notes()}><Text testID="alert-notes" class="text-body">{notes()}</Text></If>
         <If when={failure()}><View testID="alert-problem" class="gap-1 rounded-xl border border-border bg-card px-3 py-2.5">

@@ -24,7 +24,9 @@ export function rowSize() {
  * wraps; the title beside it gives way (gate 0.4.21: "3:35 / PM" stood on two lines at 1.3).
  */
 export function timeColumnWidth(sample: string, base: number, scale: number): number {
-  return Math.ceil((/[A-Za-z]/.test(sample) ? base + 20 : base) * Math.max(1, scale));
+  // " PM" and a two-digit hour: 20 left "10:00 PM" 2 pt wider than "7:24 PM", and its title stood 2 pt right (designer, wave 2).
+  const AM_PM = 24;
+  return Math.ceil((/[A-Za-z]/.test(sample) ? base + AM_PM : base) * Math.max(1, scale));
 }
 
 function timeWidth(sample: string): number {

@@ -263,7 +263,7 @@ function PostVideo(props: { media: FriendsMedia; postId: string; owner: string; 
               onEnd={end}
             />
             <View class="absolute left-0 right-0 top-0 flex-row items-center justify-between px-3" style={{ paddingTop: safeArea().top + 8 }}>
-              <Button testID="friends-video-close" accessibilityLabel="Close" onPress={closeFull} class="size-10 items-center justify-center rounded-full bg-primary/70 active:opacity-70">
+              <Button hitSlop={{ top: 2, bottom: 2 }} testID="friends-video-close" accessibilityLabel="Close" onPress={closeFull} class="size-10 items-center justify-center rounded-full bg-primary/70 active:opacity-70">
                 <Icon name="close" size={18} tone="canvas" />
               </Button>
               <SoundButton testID="friends-video-wide-sound" class="size-10" muted={muted()} onPress={() => muted.set(!muted())} />

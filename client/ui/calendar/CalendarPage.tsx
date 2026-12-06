@@ -110,9 +110,9 @@ function Month() {
   return (
     <View testID="calendar-month" accessibilityLabel="Month date navigator" class={`overflow-hidden bg-card px-2 pb-2.5 pt-1.5 ${dense({ phone: "rounded-(--radius-group)", window: "rounded-(--radius-control)" })}`}>
       <View class="flex-row items-center justify-between px-1 pb-1.5">
-        <Button accessibilityLabel="Previous month" onPress={() => step(-1)} class="size-9 items-center justify-center active:opacity-70"><Icon name="chevron-left" size={18} tone="ink" /></Button>
+        <Button hitSlop={{ top: 4, bottom: 4 }} accessibilityLabel="Previous month" onPress={() => step(-1)} class="size-9 items-center justify-center active:opacity-70"><Icon name="chevron-left" size={18} tone="ink" /></Button>
         <Text class="text-body font-semibold">{monthTitle(view().year, view().month)}</Text>
-        <Button accessibilityLabel="Next month" onPress={() => step(1)} class="size-9 items-center justify-center active:opacity-70"><Icon name="chevron-right" size={18} tone="ink" /></Button>
+        <Button hitSlop={{ top: 4, bottom: 4 }} accessibilityLabel="Next month" onPress={() => step(1)} class="size-9 items-center justify-center active:opacity-70"><Icon name="chevron-right" size={18} tone="ink" /></Button>
       </View>
       <View class="flex-row">{["S", "M", "T", "W", "T", "F", "S"].map((d) => <Text class="flex-1 pb-1 text-center text-caption text-muted-foreground">{d}</Text>)}</View>
       <View class="flex-row flex-wrap">

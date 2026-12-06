@@ -68,7 +68,7 @@ export function CrashReportSheet() {
   const all = () => crashReports().map((report) => report.text).join("\n\n----\n\n");
   return (
     <Sheet open={crashReports().length > 0} onOpenChange={({ open }) => { if (!open) void dismiss(); }}
-      closeOnSwipe popupClass="rounded-t-2xl bg-background pt-4 pb-6 gap-3" popupStyle={sheetSides(16)} backdropClass="bg-black/40">
+      closeOnSwipe popupClass="rounded-t-(--radius-sheet) bg-background pt-4 pb-6 gap-3" popupStyle={sheetSides(16)} backdropClass="bg-black/40">
       <View testID="crash-sheet" class="gap-1">
         <Text role="header" class="text-title font-bold text-foreground">{crashTitle(crashReports())}</Text>
         <Text class="text-sub text-muted-foreground">

@@ -2,6 +2,7 @@ import { computed, Text, View, type Signal } from "nsh";
 import { stateShortWords, type StateDot } from "../../core/tray/model";
 import { dense } from "../kit/density";
 import { Icon } from "../kit/Icon";
+import { PRESS, PRESSED } from "../kit/press";
 import { trayOpen } from "../shell/nav";
 import { refreshOpened, tray } from "./state";
 
@@ -12,7 +13,7 @@ import { refreshOpened, tray } from "./state";
  */
 export function StateDotMark(props: { dot: StateDot; /** 7 on a Mac's header (RESULT-DESIGN-PAIRS #10); 8 otherwise. */ small?: boolean }) {
   const size = props.small ? "size-[7px]" : "size-2";
-  return <><If when={props.dot === "seal"} else={<If when={props.dot === "ink"} else={<If when={props.dot === "ring"}><View testID="state-dot-ring" class={`${size} rounded-full border-[1.5px] border-muted-foreground`} /></If>}><View testID="state-dot-ink" class={`${size} rounded-full bg-foreground`} /></If>}><View testID="state-dot-seal" class={`${size} rounded-full bg-seal`} /></If></>;
+  return <><If when={props.dot === "seal"} else={<If when={props.dot === "ink"} else={<If when={props.dot === "ring"} else={<If when={props.dot === "ok"}><View testID="state-dot-ok" class={`${size} rounded-full bg-ok`} /></If>}><View testID="state-dot-ring" class={`${size} rounded-full border-[1.5px] border-muted-foreground`} /></If>}><View testID="state-dot-ink" class={`${size} rounded-full bg-foreground`} /></If>}><View testID="state-dot-seal" class={`${size} rounded-full bg-seal`} /></If></>;
 }
 
 /**
@@ -41,10 +42,10 @@ export function StateControl(props: {
   const hidden = computed(() => state().kind === "none");
   // Mewla for Mac: the capsule's words 13/600, the dot 7 and 6 before them (RESULT-DESIGN-PAIRS #10).
   const size = dense({ phone: { words: "text-sub", gap: 7, small: false }, window: { words: "text-mac-row", gap: 6, small: true } });
-  return <><If when={!hidden()}><View testID="state-control" role="button" accessible onPress={press} accessibilityLabel={state().words}
+  return <><If when={!hidden()}><View style={PRESS} activeStyle={PRESSED} testID="state-control" role="button" accessible onPress={press} accessibilityLabel={state().words}
       accessibilityHint={state().kind === "pair" ? "Pairs this phone again" : opened() ? "Closes the tray" : "Opens the tray"}
       accessibilityState={{ expanded: state().kind === "pair" ? undefined : opened() }}
-      class={props.capsule ? "min-h-[44px] min-w-[44px] shrink-0 justify-center rounded-full active:bg-accent" : "min-h-[44px] shrink justify-center active:opacity-70"}>
+      class={props.capsule ? "min-h-[44px] min-w-[44px] shrink-0 justify-center rounded-full active:bg-accent hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring" : "min-h-[44px] shrink justify-center active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"}>
       <If when={props.capsule} else={<View class="h-[36px] flex-row items-center gap-1.5 rounded-full bg-card pl-[13px] pr-[9px]">
           <StateDotMark dot={state().dot} />
           <Text testID="state-words" class={`text-sub font-semibold line-clamp-1 ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>{state().words}</Text>

@@ -139,7 +139,7 @@ function FiringRow(props: { firing: () => TriggerFiring; first: () => boolean })
 
 function Pill(props: { testID: string; label: string; primary?: boolean; disabled?: boolean; onPress: () => void }) {
   return (
-    <Button testID={props.testID} onPress={props.onPress} disabled={props.disabled}
+    <Button hitSlop={{ top: 4, bottom: 4 }} testID={props.testID} onPress={props.onPress} disabled={props.disabled}
       class={`h-9 items-center justify-center rounded-full px-4 active:opacity-70 disabled:opacity-40 ${props.primary ? "bg-primary" : "bg-accent"}`}>
       <Text class={`text-sub font-semibold ${props.primary ? "text-primary-foreground" : ""}`}>{props.label}</Text>
     </Button>

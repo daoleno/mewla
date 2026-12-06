@@ -89,7 +89,7 @@ export function ChoiceRow(props: {
       }}
       style={{ ...PRESS, cursor: props.disabled ? "default" : "pointer" }}
       activeStyle={PRESSED}
-      class={`${ROW} ${props.busy ? "bg-accent disabled:opacity-100" : ""} ${props.class ?? ""}`}>
+      class={`${ROW} ${props.busy ? "bg-accent disabled:opacity-100" : ""} ${props.class ?? ""} hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
       {props.children}
     </View>
   );

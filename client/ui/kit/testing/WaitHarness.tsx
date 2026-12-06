@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { PillButton } from "../kit";
+import { PillButton, Row } from "../kit";
 import { forceWait, linkState, Rows, states, StateView, useWait, WaitCell } from "../wait";
 
 /**
@@ -18,6 +18,7 @@ function Harness() {
   const readCount = signal(0);
   const wait = useWait({ read: () => readCount.set(++reads) });
   const busy = signal(false);
+  const reading = signal(true);
   wait.start();
   return (
     <View class="flex-1 bg-background pt-10">
@@ -43,6 +44,8 @@ function Harness() {
       </WaitCell>
       <PillButton testID="approve" title="Approve" kind="seal" busy={busy()} onPress={() => busy.set(true)} />
       <Text testID="approve-done" onPress={() => busy.set(false)}>done</Text>
+      <Row testID="memory-row" title="Memory" value="12 GB" reading={reading()} />
+      <Text testID="memory-read" onPress={() => reading.set(false)}>read</Text>
     </View>
   );
 }

@@ -171,7 +171,7 @@ export function NavPage(props: AppNavPageProps) {
       <If when={android && (ownBack() || hasLeft)} else={<If when={ownTitle} else={<>{slots.headerTitle}</>}><View class="flex-row items-center" style={{ width: titleWidth() }}>{slots.headerTitle}</View></If>}><View class={`min-w-0 flex-1 flex-row items-center ${ownTitle ? "gap-1" : "gap-4"}`} style={{ width: titleWidth() }}>
           {back()}
           {slots.headerLeft ?? null}
-          {slots.headerTitle ?? <Text role="header" class="shrink text-title font-medium text-foreground line-clamp-1">{page.title ?? ""}</Text>}
+          {slots.headerTitle ?? <Text role="header" class="shrink text-body font-semibold text-foreground line-clamp-1">{page.title ?? ""}</Text>}
         </View></If>;
     // A phone's page that keeps the system header stays the system's own, with nothing around its content, also in the
     // right pane of an open iPhone Duo (its pushed pages wear the capsule above).
@@ -287,7 +287,7 @@ type BackTone = "ink" | "onBlack";
 
 function PlainBack(props: { back: () => void; tone?: BackTone }) {
   return (
-    <Button testID="page-back" accessibilityLabel="Back" onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
+    <Button hitSlop={{ top: 2, bottom: 2 }} testID="page-back" accessibilityLabel="Back" onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
       <View style={{ transform: [{ scaleX: -1 }] }}><Icon name="arrow-forward" size={22} tone={props.tone ?? "ink"} /></View>
     </Button>
   );
@@ -296,7 +296,7 @@ function PlainBack(props: { back: () => void; tone?: BackTone }) {
 /** iOS and Android: Back with the connection mark, leading the system header while the mark shows (on Android from the title's place). */
 function MarkedBack(props: { mark: { tone: "grey" | "red"; label: string }; back: () => void; tone?: BackTone }) {
   return (
-    <Button testID="page-back" accessibilityLabel={props.mark.label} onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
+    <Button hitSlop={{ top: 2, bottom: 2 }} testID="page-back" accessibilityLabel={props.mark.label} onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
       <If when={platform.os === "ios"} else={<View style={{ transform: [{ scaleX: -1 }] }}><Icon name="arrow-forward" size={22} tone={props.tone ?? "ink"} /></View>}><Icon name="chevron-left" size={22} tone={props.tone ?? "ink"} /></If>
       <MarkDot tone={props.mark.tone} />
     </Button>

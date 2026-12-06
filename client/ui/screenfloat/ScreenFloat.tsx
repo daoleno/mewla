@@ -244,17 +244,17 @@ export function ScreenFloat(props: ScreenFloatProps) {
         <Button testID="screen-float-title" accessibilityLabel={cycles() ? `${props.title()}, ${props.index() + 1} of ${props.count()}, show the next` : props.title()} onPress={tapTitle} class="h-full flex-1 justify-center">
           <Text class="text-caption line-clamp-1" style={{ color: "#fff" }}>{cycles() ? `${props.title()}  ${props.index() + 1}/${props.count()}` : props.title()}</Text>
         </Button>
-        <If when={props.keyboard?.()}><Button testID="screen-float-keyboard" accessibilityLabel={props.keyboard!()!.open ? "Hide keyboard" : "Show keyboard"} onPress={() => props.keyboard?.()?.toggle()}
+        <If when={props.keyboard?.()}><Button hitSlop={{ top: 8, bottom: 8 }} testID="screen-float-keyboard" accessibilityLabel={props.keyboard!()!.open ? "Hide keyboard" : "Show keyboard"} onPress={() => props.keyboard?.()?.toggle()}
             class="size-7 items-center justify-center rounded-md" style={{ backgroundColor: props.keyboard!()!.open ? "rgba(255,255,255,0.22)" : "transparent" }}>
             <Icon name="keyboard" size={15} tone="canvas" />
           </Button></If>
-        <Button testID="screen-float-options" accessibilityLabel={`Options for ${props.title()}`} onPress={() => void openMenu()} class="size-7 items-center justify-center">
+        <Button hitSlop={{ top: 8, bottom: 8 }} testID="screen-float-options" accessibilityLabel={`Options for ${props.title()}`} onPress={() => void openMenu()} class="size-7 items-center justify-center">
           <Icon name="more-horizontal" size={15} tone="canvas" />
         </Button>
-        <Button testID="screen-float-open" accessibilityLabel="Open" onPress={props.onOpen} class="size-7 items-center justify-center">
+        <Button hitSlop={{ top: 8, bottom: 8 }} testID="screen-float-open" accessibilityLabel="Open" onPress={props.onOpen} class="size-7 items-center justify-center">
           <Icon name="expand" size={15} tone="canvas" />
         </Button>
-        <Button testID="screen-float-hide" accessibilityLabel="Hide" onPress={props.onHide} class="size-7 items-center justify-center">
+        <Button hitSlop={{ top: 8, bottom: 8 }} testID="screen-float-hide" accessibilityLabel="Hide" onPress={props.onHide} class="size-7 items-center justify-center">
           <Icon name="close" size={15} tone="canvas" />
         </Button>
       </View>

@@ -265,7 +265,7 @@ export function NewSession(props: { onCreated: (workerId: string, fromSession: b
   /** Start in the focused field's row while composing: the field and Start show together over the keyboard. */
   const inlineStart = (field: "task" | "command" | "name") => (
     <If when={compose() && focused() === field}>
-      <Button testID="new-launch-inline" accessibilityLabel="Start" disabled={!canStart() || busy()} onPress={start}
+      <Button hitSlop={{ top: 4, bottom: 4 }} testID="new-launch-inline" accessibilityLabel="Start" disabled={!canStart() || busy()} onPress={start}
         class="h-[36px] items-center justify-center rounded-full bg-primary px-4 active:opacity-70 disabled:opacity-40">
         <Text class="text-sub font-semibold text-primary-foreground">Start</Text>
       </Button>
@@ -285,7 +285,7 @@ export function NewSession(props: { onCreated: (workerId: string, fromSession: b
               <If when={!advanced()} else={<Section sheet title="Command">
                   <View class="flex-row flex-wrap gap-2 px-4 py-3">
                     {LAUNCH_PRESETS.filter((p) => p.command).map((item) => (
-                      <Button onPress={() => command.set(item.command)} class="h-9 justify-center rounded-full bg-background px-3 active:opacity-70"><Text class="text-sub">{item.label}</Text></Button>
+                      <Button hitSlop={{ top: 4, bottom: 4 }} onPress={() => command.set(item.command)} class="h-9 justify-center rounded-full bg-background px-3 active:opacity-70"><Text class="text-sub">{item.label}</Text></Button>
                     ))}
                   </View>
                   <Row testID="new-advanced" icon="chevron-left" title="Back to agents" onPress={() => advanced.set(false)} />

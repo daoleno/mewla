@@ -76,9 +76,11 @@ const TABLE = {
  * The jump control floats over the thread, often over a bubble, so it must read as floating: the sheet-surface
  * fill (lighter than a bubble in dark) and the full float shadow (SPEC 11 Jump control).
  */
+// The capsule's floating shape (SPEC §11): sheet-surface, a 1 pt hairline ring, and in light a 1 pt contact shadow.
+// A soft 48 pt shadow was cut square on Android at the thread's edge (designer, wave 2).
 const jumpFloat = () => colorScheme() === "dark"
-  ? "bg-sheet-surface shadow-[0_16px_48px_-12px_rgb(0_0_0_/_0.7)]"
-  : "bg-sheet-surface shadow-[0_16px_48px_-12px_rgb(19_20_22_/_0.22)]";
+  ? "border border-border bg-sheet-surface"
+  : "border border-border bg-sheet-surface shadow-[0_1px_2px_rgb(19_20_22_/_0.06)]";
 
 /**
  * The 12 pt canvas fade under the page header (SPEC §11, the mock's `.nav::after`): the thread passes under

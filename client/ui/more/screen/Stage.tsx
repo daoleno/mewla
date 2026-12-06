@@ -281,7 +281,7 @@ export function StageChip(props: { stage: Stage }) {
   const held = () => props.stage.holding();
   const several = () => props.stage.agents().length > 1;
   return (
-    <Button testID="stage-chip" accessibilityLabel={several() ? `${name()}, switch agent` : name()} onPress={() => props.stage.setSwitcher(true)}
+    <Button hitSlop={{ top: 4, bottom: 4 }} testID="stage-chip" accessibilityLabel={several() ? `${name()}, switch agent` : name()} onPress={() => props.stage.setSwitcher(true)}
       class={`h-9 max-w-full min-w-0 flex-row items-center gap-2 rounded-full pl-1.5 pr-3 active:opacity-70 ${held() ? "bg-seal" : "bg-white/15"}`}>
       <Avatar name={name()} held={held()} />
       <Text class="min-w-[64px] shrink text-body font-semibold text-white line-clamp-1">{name()}</Text>
@@ -299,7 +299,7 @@ export function StageTabs(props: { stage: Stage }) {
         const selected = () => props.stage.current()?.id === agent.id;
         const held = () => selected() && props.stage.holding();
         return (
-          <Button testID={`stage-tab-${agent.id}`} accessibilityLabel={agent.name} selected={selected()} onPress={() => props.stage.pick(agent.id)}
+          <Button hitSlop={{ top: 4, bottom: 4 }} testID={`stage-tab-${agent.id}`} accessibilityLabel={agent.name} selected={selected()} onPress={() => props.stage.pick(agent.id)}
             class={`h-9 flex-row items-center gap-2 rounded-full pl-1.5 pr-3 hover:opacity-80 ${held() ? "bg-seal" : selected() ? "bg-white/20" : "bg-transparent"}`}>
             <Avatar name={agent.name} held={held()} />
             <Text class={`text-body font-semibold line-clamp-1 ${selected() ? "text-white" : "text-white/60"}`}>{agent.name}</Text>

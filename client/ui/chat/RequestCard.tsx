@@ -11,6 +11,7 @@ import { Draft } from "../../core/conversation/draft";
 import { writeIntoDraft } from "./Composer";
 import type { ConversationChoice } from "../../core/conversation/conversation";
 import { answerChoice, answerPrompt, decideApproval } from "../../core/conversation/turn";
+import { PRESS, PRESSED } from "../kit/press";
 import {
   buildChoiceAnswers, choiceDraftAnswerText, choiceQuestionAnswered, choiceReviewStep, emptyChoiceDraft, isChoiceGoneError, isPromptGoneError,
   keptChoiceDraft, latestPendingChoice, nextChoiceStep, questionAllowsOther, restoreChoiceDraft, setChoiceOtherText, toggleChoiceOption, toggleChoiceOther,
@@ -121,8 +122,8 @@ function TopLine(props: { card: () => Card; onSource?: (card: Card) => void }) {
     <View class="min-h-[24px] flex-row items-center gap-2">
       <View class="size-2 rounded-full bg-seal" />
       <Text class="flex-1 text-caption font-semibold line-clamp-1">{card().label}</Text>
-      <If when={props.onSource && card().sourceWorkerId}><Button testID="request-source" accessibilityLabel={card().terminal ? "Open Brain's terminal" : `Open ${card().source}`} onPress={() => props.onSource?.(untracked(card))}
-          class="-my-2.5 min-h-[44px] max-w-[60%] flex-row items-center gap-1 active:opacity-70">
+      <If when={props.onSource && card().sourceWorkerId}><Button style={PRESS} activeStyle={PRESSED} testID="request-source" accessibilityLabel={card().terminal ? "Open Brain's terminal" : `Open ${card().source}`} onPress={() => props.onSource?.(untracked(card))}
+          class="-my-2.5 min-h-[44px] max-w-[60%] flex-row items-center gap-1 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
           <If when={card().agent && !card().terminal}><AgentIcon kind={card().agent!} flavor={card().flavor ?? "shell"} size={14} /></If>
           <Text class="shrink text-caption text-muted-foreground line-clamp-1">{card().terminal ? "Terminal" : card().source}</Text>
           <Icon name="chevron-right" size={14} tone="faint" />
@@ -241,14 +242,14 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
       <If when={step() === review} else={<>{choice.questions.map((_, i) => (<If when={step() === i}><Question index={i} /></If>))}</>}><Review /></If>
       <If when={failure()}><Text testID="request-failed" class="text-sub">{failure()}</Text></If>
       <If when={many || step() === review}><View class="flex-row items-center justify-between">
-          <Button onPress={() => step.set(Math.max(0, step() - 1))} disabled={step() === 0} class="min-h-[44px] justify-center px-1 disabled:opacity-40">
+          <Button style={PRESS} activeStyle={PRESSED} onPress={() => step.set(Math.max(0, step() - 1))} disabled={step() === 0} class="min-h-[44px] justify-center px-1 disabled:opacity-40 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
             <Text class="text-body text-muted-foreground">Back</Text>
           </Button>
-          <If when={step() === review} else={<Button testID="choice-next" onPress={() => step.set(nextChoiceStep(choice, step()))} disabled={!choiceQuestionAnswered(choice.questions[step()]!, draft()[step()]!)}
-              class="min-h-[44px] justify-center px-1 disabled:opacity-40">
+          <If when={step() === review} else={<Button style={PRESS} activeStyle={PRESSED} testID="choice-next" onPress={() => step.set(nextChoiceStep(choice, step()))} disabled={!choiceQuestionAnswered(choice.questions[step()]!, draft()[step()]!)}
+              class="min-h-[44px] justify-center px-1 disabled:opacity-40 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
               <Text class="text-body font-semibold">{step() + 1 < review ? "Next" : "Review"}</Text>
-            </Button>}><Button testID="choice-submit" onPress={() => void submit()} disabled={sending() || !props.connected() || unansweredChoiceQuestions(choice, draft()).length > 0}
-              class={`${S.button} items-center justify-center bg-primary px-4 active:opacity-70 ${sending() ? "" : "disabled:opacity-40"}`}>
+            </Button>}><Button style={PRESS} activeStyle={PRESSED} testID="choice-submit" onPress={() => void submit()} disabled={sending() || !props.connected() || unansweredChoiceQuestions(choice, draft()).length > 0}
+              class={`${S.button} items-center justify-center bg-primary px-4 active:opacity-70 ${sending() ? "" : "disabled:opacity-40"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
               <BusyLabel busy={sending()} label="Submit" tone="canvas" testID="request-ring"><Text class="text-body font-semibold text-primary-foreground">Submit</Text></BusyLabel>
             </Button></If>
         </View></If>
@@ -315,12 +316,12 @@ function ActionBody(props: { card: Card; connected: () => boolean; onDone: (opti
           ))}
         </View>}><View class="flex-row gap-2">
           {/* Not optimistic (SPEC §16.2 pattern 8): the press, then the ring in the pressed button; the other is disabled. */}
-          <Button testID={`prompt-option-${deny!.id}`} disabled={Boolean(sending()) || !props.connected()} onPress={() => void choose(deny!)}
-            style={{ flex: 2 }} class={`${S.button} items-center justify-center bg-muted active:opacity-70 ${sending() === deny!.id ? "" : "disabled:opacity-40"}`}>
+          <Button activeStyle={PRESSED} testID={`prompt-option-${deny!.id}`} disabled={Boolean(sending()) || !props.connected()} onPress={() => void choose(deny!)}
+            style={{ ...PRESS, flex: 2 }} class={`${S.button} items-center justify-center bg-muted active:opacity-70 ${sending() === deny!.id ? "" : "disabled:opacity-40"} hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
             <BusyLabel busy={sending() === deny!.id} label="Deny" testID="request-ring"><Text class={`${S.label} font-semibold line-clamp-1`}>Deny</Text></BusyLabel>
           </Button>
-          <Button testID={`prompt-option-${allow!.id}`} disabled={Boolean(sending()) || !props.connected()} onPress={() => void choose(allow!)}
-            style={{ flex: 3 }} class={`${S.button} items-center justify-center bg-seal active:opacity-70 ${sending() === allow!.id ? "" : "disabled:opacity-40"}`}>
+          <Button activeStyle={PRESSED} testID={`prompt-option-${allow!.id}`} disabled={Boolean(sending()) || !props.connected()} onPress={() => void choose(allow!)}
+            style={{ ...PRESS, flex: 3 }} class={`${S.button} items-center justify-center bg-seal active:opacity-70 ${sending() === allow!.id ? "" : "disabled:opacity-40"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
             <BusyLabel busy={sending() === allow!.id} label="Approve" tone="onSeal" testID="request-ring">
               <Icon name="check" size={S.check} tone="onSeal" />
               <Text class={`${S.label} font-semibold text-seal-foreground line-clamp-1`}>Approve</Text>
@@ -363,8 +364,8 @@ function SignInBody(props: { card: Card; connected: () => boolean; onDone: (verb
   };
   return (
     <View class="gap-3">
-      <Button testID="signin-open" onPress={() => void openUrl(body.link).catch(() => {})}
-        class={`${S.button} flex-row items-center justify-center gap-2 bg-seal px-4 active:opacity-70`}>
+      <Button style={PRESS} activeStyle={PRESSED} testID="signin-open" onPress={() => void openUrl(body.link).catch(() => {})}
+        class={`${S.button} flex-row items-center justify-center gap-2 bg-seal px-4 active:opacity-70 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
         <Icon name="open-external" size={18} tone="onSeal" />
         <Text class="text-body font-semibold text-seal-foreground line-clamp-1">Open sign-in page</Text>
       </Button>
@@ -379,9 +380,9 @@ function SignInBody(props: { card: Card; connected: () => boolean; onDone: (verb
           <Input testID="signin-input" value={code()} placeholder={body.input} autoCorrect={false} autoCapitalize="none"
             onChange={({ value }) => code.set(value)}
             class="min-h-[44px] rounded-(--radius-control) bg-muted px-3 text-body" />
-          <Button testID="signin-send" disabled={!code().trim() || Boolean(sending()) || !props.connected()}
+          <Button style={PRESS} activeStyle={PRESSED} testID="signin-send" disabled={!code().trim() || Boolean(sending()) || !props.connected()}
             onPress={() => void send("text", { text: code().trim() }, ["Answered", "Code sent"])}
-            class={`${S.button} items-center justify-center bg-primary px-4 active:opacity-70 ${sending() === "text" ? "" : "disabled:opacity-40"}`}>
+            class={`${S.button} items-center justify-center bg-primary px-4 active:opacity-70 ${sending() === "text" ? "" : "disabled:opacity-40"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
             <BusyLabel busy={sending() === "text"} label="Send" tone="canvas" testID="request-ring"><Text class="text-body font-semibold text-primary-foreground">Send</Text></BusyLabel>
           </Button>
         </View>
@@ -437,8 +438,8 @@ function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (car
           {/* What it waits for, whole, then one quiet button: in Brain's thread "Open", the Session (its chat when it
               has one, owner 11-13 19:4x); in the Session's own chat, its terminal, the last resort. */}
           <View selectable><Text testID="request-detail" class={`text-body font-semibold ${SELECTION}`}>{(card.body as { detail: string }).detail}</Text></View>
-          <Button testID="request-open-terminal" onPress={() => props.onOpenTerminal((card.body as { workerId: string }).workerId)}
-            class={`${S.button} items-center justify-center self-start bg-muted px-4 active:opacity-70`}>
+          <Button style={PRESS} activeStyle={PRESSED} testID="request-open-terminal" onPress={() => props.onOpenTerminal((card.body as { workerId: string }).workerId)}
+            class={`${S.button} items-center justify-center self-start bg-muted px-4 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
             <Text class={`${S.label} font-semibold`}>{props.openLabel}</Text>
           </Button>
         </View>}><SignInBody card={card} connected={props.connected} onGone={gone} onDone={(verb, answer) => seal(sealedOf(card, verb, answer))} /></If>}><ActionBody card={card} connected={props.connected} onGone={gone}
@@ -448,7 +449,7 @@ function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (car
           }} /></If>}>{(body) => <ChoiceBody card={card} choice={body().choice} connected={props.connected} submit={submit}
           onDone={(answer) => seal(sealedOf(card, "You chose", answer))} onGone={goneWithAnswer} />}</If>
       {/* Put aside: it leaves the thread's foot, the tray keeps it. */}
-      <Button testID="request-later" onPress={props.onLater} class={`${S.later} items-center justify-center self-end px-2 active:opacity-70`}>
+      <Button style={PRESS} activeStyle={PRESSED} testID="request-later" onPress={props.onLater} class={`${S.later} items-center justify-center self-end px-2 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
         <Text class={`${S.laterText} text-muted-foreground`}>Later</Text>
       </Button>
     </View>
@@ -465,8 +466,8 @@ function StackedRow(props: { card: () => Card; onPress: () => void }) {
   const row = signal<number | null>(null);
   const named = () => stackedSourceFits(row(), oneLine(c().ask ?? c().title), c().source);
   return (
-    <Button testID="request-stacked" accessibilityLabel={`${c().ask ?? c().title}, ${c().source}`} onPress={props.onPress} onLayout={({ bounds }) => row.set(bounds.size.width)}
-      class="min-h-[52px] flex-row items-center gap-2.5 rounded-2xl bg-card px-4 active:opacity-70">
+    <Button style={PRESS} activeStyle={PRESSED} testID="request-stacked" accessibilityLabel={`${c().ask ?? c().title}, ${c().source}`} onPress={props.onPress} onLayout={({ bounds }) => row.set(bounds.size.width)}
+      class="min-h-[52px] flex-row items-center gap-2.5 rounded-2xl bg-card px-4 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
       <View class="size-2 rounded-full bg-seal" />
       <Text testID="request-stacked-ask" class="min-w-0 flex-1 text-sub font-semibold line-clamp-1">{oneLine(c().ask ?? c().title)}</Text>
       <View class="shrink-0 flex-row items-center gap-1.5">
@@ -496,7 +497,7 @@ function SealedLine(props: { sealed: () => SealedRequest; open: () => boolean; o
   const type = threadType();
   // Mewla for Mac (mac.css `.sealed`): one line, an outline mark, the verb soft, the answer in ink (a command in mono).
   if (density() !== "phone") return (
-    <Button testID="request-sealed" accessibilityLabel={`${s().verb}: ${s().answer}`} onPress={props.onToggle} class="gap-1 py-1 active:opacity-70">
+    <Button style={PRESS} activeStyle={PRESSED} testID="request-sealed" accessibilityLabel={`${s().verb}: ${s().answer}`} onPress={props.onToggle} class="gap-1 py-1 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
       <View class="flex-row items-center gap-2">
         <Icon name={macSealedIcon(s().verb)} size={18} tone="soft" />
         <Text class={`${type.line} text-muted-foreground`}>{s().verb}</Text>
@@ -506,7 +507,7 @@ function SealedLine(props: { sealed: () => SealedRequest; open: () => boolean; o
     </Button>
   );
   return (
-    <Button testID="request-sealed" accessibilityLabel={`${s().verb}: ${s().answer}`} onPress={props.onToggle} class="gap-1 py-1.5 active:opacity-70">
+    <Button style={PRESS} activeStyle={PRESSED} testID="request-sealed" accessibilityLabel={`${s().verb}: ${s().answer}`} onPress={props.onToggle} class="gap-1 py-1.5 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
       {/* The mock's answered line: a 20 pt check, then the caption over the answer (a command in mono). */}
       <View class="flex-row items-start gap-2.5">
         {/* The check means yes: "Denied" takes an x-circle, and "Not answered", which nobody did, a dash-circle (SPEC §1.1). */}

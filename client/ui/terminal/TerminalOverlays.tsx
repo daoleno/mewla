@@ -34,7 +34,7 @@ export function TerminalSearchBar(props: { state: () => SearchState; onQuery(que
     timer = setTimeout(() => props.onQuery(value), QUERY_DELAY_MS);
   };
   const button = (id: string, label: string, icon: IconName, press: () => void, disabled: () => boolean) => (
-    <Button testID={`terminal-search-${id}`} accessibilityLabel={label} disabled={disabled()} onPress={press}
+    <Button hitSlop={{ top: 4, bottom: 4 }} testID={`terminal-search-${id}`} accessibilityLabel={label} disabled={disabled()} onPress={press}
       class="h-9 w-9 items-center justify-center rounded-full active:bg-accent">
       <Icon name={icon} size={18} color={disabled() ? "muted-foreground" : "foreground"} />
     </Button>
@@ -59,7 +59,7 @@ export function TerminalRendererFailure(props: { message: string; onRetry(): voi
     <View testID="terminal-renderer-failure" class="absolute inset-0 items-center justify-center bg-background px-7">
       <Text class="text-center text-sub font-semibold">Terminal renderer could not start</Text>
       <Text class="mt-2 text-center text-caption text-muted-foreground">{props.message || "The embedded terminal did not become ready."}</Text>
-      <Button testID="terminal-renderer-retry" accessibilityLabel="Retry Terminal renderer" onPress={props.onRetry}
+      <Button hitSlop={{ top: 2, bottom: 2 }} testID="terminal-renderer-retry" accessibilityLabel="Retry Terminal renderer" onPress={props.onRetry}
         class="mt-4 min-h-10 min-w-24 items-center justify-center rounded-full border border-border bg-card px-4 active:bg-accent">
         <Text class="text-caption font-semibold">Retry</Text>
       </Button>

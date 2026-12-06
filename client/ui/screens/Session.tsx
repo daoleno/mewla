@@ -775,7 +775,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                 beside={{
                   shown: () => Boolean(modelChip()),
                   // The Session's model beside Send while the composer is open: one line, cut short, never pushing Send.
-                  render: () => <If when={modelChip()}><Button testID="model-chip" accessibilityLabel={modelChip()!.accessibilityLabel} onPress={() => modelOpen.set(true)}
+                  render: () => <If when={modelChip()}><Button hitSlop={{ top: 4, bottom: 4 }} testID="model-chip" accessibilityLabel={modelChip()!.accessibilityLabel} onPress={() => modelOpen.set(true)}
                       class="h-9 max-w-full min-w-0 flex-row items-center gap-0.5 rounded-full px-2.5 active:bg-accent">
                       <If when={modelChip()!.pending}><Icon name="hourglass" size={13} color="muted-foreground" /></If>
                       <Text testID="model-chip-label" class="min-w-0 shrink text-sub text-muted-foreground line-clamp-1">{modelChip()!.label}</Text>
@@ -791,7 +791,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
         </View>
       </View>
       <ModelSheet open={modelOpen} onClose={() => modelOpen.set(false)} transport={transport} workerId={props.workerId} onRuntime={(selection) => runtime.set(selection)} />
-      <AppSheet open={renaming()} onOpenChange={({ open }) => renaming.set(open)} popupClass="rounded-t-2xl bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
+      <AppSheet open={renaming()} onOpenChange={({ open }) => renaming.set(open)} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
         <View class="gap-3 pb-6">
           <Text class="text-body font-semibold">Rename</Text>
           <Text class="text-sub text-muted-foreground">A name for this Session on this phone. Empty uses its own name.</Text>

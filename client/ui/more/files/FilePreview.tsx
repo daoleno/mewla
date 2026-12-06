@@ -490,7 +490,7 @@ function PdfBody(props: { source: SessionFileBinarySource; expectedBytes: number
 
 function Action(props: { label: string; icon: IconName; onPress: () => void; disabled?: boolean; busy?: boolean; testID?: string }) {
   return (
-    <Button testID={props.testID} accessibilityLabel={props.label} disabled={props.disabled} onPress={props.onPress} class="size-9 items-center justify-center rounded-full active:bg-accent disabled:opacity-40">
+    <Button hitSlop={{ top: 4, bottom: 4 }} testID={props.testID} accessibilityLabel={props.label} disabled={props.disabled} onPress={props.onPress} class="size-9 items-center justify-center rounded-full active:bg-accent disabled:opacity-40">
       <If when={props.busy} else={<Icon name={props.icon} size={18} tone="ink" />}><Spinner size={16} /></If>
     </Button>
   );

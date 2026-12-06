@@ -87,7 +87,7 @@ function Label(props: { title: string; link?: string; onLink?: () => void; testI
     // Mewla for Mac (win.css `.lp .label`): 11.5/600, 10 above and 4 below, 8 in.
     <View class={`${mac ? "mb-1 mt-[10px] min-h-[15px] px-2" : "mb-2 mt-6 min-h-[18px] px-4"} flex-row items-center justify-between`}>
       <Text role="header" class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`}>{props.title}</Text>
-      <If when={props.link}>{(link) => <Button style={PRESS} activeStyle={PRESSED} testID={props.testID} onPress={props.onLink} class={`min-h-[44px] ${mac ? "-my-[14.5px]" : "-my-3"} flex-row items-center justify-center pl-4 active:opacity-70`}>
+      <If when={props.link}>{(link) => <Button style={PRESS} activeStyle={PRESSED} testID={props.testID} onPress={props.onLink} class={`min-h-[44px] ${mac ? "-my-[14.5px]" : "-my-3"} flex-row items-center justify-center pl-4 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
           <Text class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`}>{link()}</Text>
           <Icon name="chevron-right" size={14} tone="soft" />
         </Button>}</If>
@@ -119,7 +119,7 @@ function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: 
       {/* Mewla for Mac's Today (w-home, mac.js `todayRow`): the time where the tile goes, then the title; a running one ends with the ring. */}
       <If when={mac && row().tile.kind === "calendar"} else={<>
         <If when={row().tileTarget} else={<RowTile tile={() => row().tile} mark={() => row().mark} />}>
-          {(target) => <Button style={PRESS} activeStyle={PRESSED} testID="tray-row-session" accessibilityLabel="Open its Session" onPress={() => props.onTile(target())} class="-m-2 rounded-full p-2 active:opacity-60">
+          {(target) => <Button style={PRESS} activeStyle={PRESSED} testID="tray-row-session" accessibilityLabel="Open its Session" onPress={() => props.onTile(target())} class="-m-2 rounded-full p-2 active:opacity-60 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
             <RowTile tile={() => row().tile} mark={() => row().mark} />
           </Button>}
         </If>
@@ -155,7 +155,7 @@ function RequestRow(props: { request: () => TrayRequest; busy: boolean; selected
         <Text testID="tray-request-line" class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground line-clamp-1`}>{named() ? r().ask : r().source}</Text>
       </View>
       <Button style={PRESS} activeStyle={PRESSED} testID={r().oneTap ? "tray-approve" : r().opens ? "tray-open" : "tray-answer"} disabled={props.busy} hitSlop={mac ? 11 : 7} onPress={() => (r().oneTap ? props.onApprove() : props.onOpen())}
-        class={`${mac ? "h-[22px] px-[9px]" : "h-[30px] px-3"} items-center justify-center rounded-full bg-seal active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"}`}>
+        class={`${mac ? "h-[22px] px-[9px]" : "h-[30px] px-3"} items-center justify-center rounded-full bg-seal active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
         {/* SPEC §16.2 pattern 5, in a 30 pt pill: the 16 pt ring. The Mac's pane: 22 pt at 11.5 (win.css `.lp .pill`). */}
         <BusyLabel busy={props.busy} small label={tag()} tone="onSeal" testID="tray-request-ring">
           <Text class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-seal-foreground`}>{tag()}</Text>
@@ -322,7 +322,7 @@ export function TrayBody(props: TrayBodyProps) {
         <If when={firstRead()}>
           <View testID="tray-placeholder" class="mt-4"><Rows count={3} /></View>
         </If>
-        <If when={said()}><View testID="tray-said" onPress={() => said.set("")} class="mt-2 px-4"><Text class="text-sub text-muted-foreground">{said()}</Text></View></If>
+        <If when={said()}><View style={PRESS} activeStyle={PRESSED} testID="tray-said" onPress={() => said.set("")} class="mt-2 px-4 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"><Text class="text-sub text-muted-foreground">{said()}</Text></View></If>
         <View class={m().dimmed ? "opacity-45" : ""}>
           {/* A count and a project together can leave nothing: say so rather than show a blank tray. */}
           <If when={(shown().kind || shown().project) && !(f().needs.length + f().fresh.length + f().running.length + f().done.length)}>
@@ -345,7 +345,7 @@ export function TrayBody(props: TrayBodyProps) {
               <Group>{rows(() => (mac && !runningOpen() ? f().running.slice(0, MAC_RUNNING_SHOWN) : f().running), () => mac && f().running.length > MAC_RUNNING_SHOWN && !runningOpen())}</Group>
               <If when={mac && f().running.length > MAC_RUNNING_SHOWN && !runningOpen()}>
                 <Button style={PRESS} activeStyle={PRESSED} testID="tray-running-more" accessibilityLabel={`${f().running.length - MAC_RUNNING_SHOWN} more running`} onPress={() => runningOpen.set(true)}
-                  class="min-h-[24px] justify-center rounded-lg pb-1.5 pl-[33px] pt-1 hover:bg-accent active:bg-accent">
+                  class="min-h-[24px] justify-center rounded-lg pb-1.5 pl-[33px] pt-1 hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
                   <Text class="text-mac-sub text-muted-foreground">{`${f().running.length - MAC_RUNNING_SHOWN} more`}</Text>
                 </Button>
               </If>
@@ -408,7 +408,7 @@ function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFi
         return (
           <Button style={PRESS} activeStyle={PRESSED} testID={`tray-count-${part().kind}`} accessibilityLabel={part().words} selected={on()} hitSlop={{ top: 8, bottom: 8 }}
             onPress={() => props.onPick({ ...props.filter(), kind: on() ? undefined : part().kind })}
-            class={`shrink-0 flex-row items-center gap-1.5 rounded-full px-1.5 py-0.5 active:opacity-70 ${on() ? "bg-foreground" : ""}`}>
+            class={`shrink-0 flex-row items-center gap-1.5 rounded-full px-1.5 py-0.5 active:opacity-70 ${on() ? "bg-foreground" : ""} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
             <If when={hasDot(part().kind, form())}>
               <View style={{ width: dot, height: dot }} class={`rounded-full ${part().kind === "needs" ? "bg-seal" : on() ? "bg-background" : "bg-foreground"}`} />
             </If>
@@ -428,7 +428,7 @@ function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilt
     return (
       <Button style={PRESS} activeStyle={PRESSED} testID={name ? "tray-project" : "tray-project-all"} accessibilityLabel={`${label}, ${count}`} selected={on()} hitSlop={{ top: 6, bottom: 6 }}
         onPress={() => props.onPick({ ...props.filter(), project: name })}
-        class={`h-8 max-w-[240px] shrink-0 flex-row items-center gap-1.5 rounded-full px-3 active:opacity-70 ${on() ? "bg-foreground" : "bg-sheet-surface"}`}>
+        class={`h-8 max-w-[240px] shrink-0 flex-row items-center gap-1.5 rounded-full px-3 active:opacity-70 ${on() ? "bg-foreground" : "bg-sheet-surface"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
         <Text class={`shrink text-sub font-semibold line-clamp-1 ${on() ? "text-background" : ""}`}>{label}</Text>
         <Text class={`shrink-0 text-caption ${on() ? "text-background opacity-70" : "text-muted-foreground"}`}>{String(count)}</Text>
       </Button>

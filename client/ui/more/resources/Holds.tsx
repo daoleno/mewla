@@ -62,7 +62,7 @@ export function Holds(props: { holds: ResourceHolds; onRestored: () => void }) {
         <Section testID="holds-restorable" flush>
           {h().today.restorable.map((item) => (
             <Row testID={`collected-${item.id}`} title={baseName(item.original)} meta={item.reason} value={formatBytes(item.bytes)}>
-              <Button
+              <Button hitSlop={{ top: 6, bottom: 6 }}
                 testID={`restore-${item.id}`}
                 accessibilityLabel={`Restore ${baseName(item.original)}`}
                 disabled={restoring() !== null}

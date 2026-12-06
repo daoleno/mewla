@@ -13,7 +13,7 @@ import { Icon } from "./Icon";
  * Where agents/*.svg come from (paths copied verbatim, root fill-rule kept):
  * - antigravity.svg @lobehub/icons-static-svg 1.104.0 `antigravity` (the one-colour mark, Google's Antigravity)
  * - claude.svg   @lobehub/icons-rn 2.21.0 `Claude.Color` (ClaudeColor), brand #D97757
- * - codex.svg    @lobehub/icons-rn 2.21.0 `Codex.Color` (CodexColor), white tile + gradient
+ * - codex.svg    @lobehub/icons-rn 2.21.0 `Codex.Color` (CodexColor), the gradient mark without its white tile (the mock's; a white tile read as a sticker in dark)
  * - grok.svg     @lobehub/icons-rn 2.21.0 `Grok` (GrokMono)
  * - opencode.svg @lobehub/icons-rn 2.21.0 `OpenCode` (OpenCodeMono)
  * - dsh.svg      @lobehub/icons-rn 2.21.0 `DeepSeek` (DeepSeekMono); Expo draws DSH as DeepSeek

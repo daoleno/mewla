@@ -274,7 +274,7 @@ export function ComputerPage(props: {
             onPress={() => props.nav.push({ name: "settings-computer", id: current()!.id })}
             trailing={
               <Button testID={`computer-${current()!.id}-info`} accessibilityLabel={`${current()!.name || "This computer"} details`} onPress={() => props.nav.push({ name: "settings-computer", id: current()!.id })}
-                class="size-11 items-center justify-center active:opacity-70">
+                class="-mr-3 size-11 items-center justify-center active:opacity-70">
                 <Icon name="info" size={22} tone="soft" />
               </Button>
             }
@@ -312,7 +312,7 @@ export function ComputerPage(props: {
                   <View class="flex-row items-center gap-1">
                     <If when={state().needsYou}><View testID={`computer-${server.id}-dot`} class="size-2.5 rounded-full bg-seal" /></If>
                     <Button testID={`computer-${server.id}-info`} accessibilityLabel={`${server.name || "Computer"} details`} onPress={() => props.nav.push({ name: "settings-computer", id: server.id })}
-                      class="size-11 items-center justify-center active:opacity-70">
+                      class="-mr-3 size-11 items-center justify-center active:opacity-70">
                       <Icon name="info" size={22} tone="soft" />
                     </Button>
                   </View>

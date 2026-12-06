@@ -546,7 +546,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
             <If when={attachFailure()}><View class="px-3 pb-1.5"><Text class="text-sub text-muted-foreground">{attachFailure()}</Text></View></If>
           </Composer></If>
       </FileDrop>
-      <AppSheet open={editing() !== null} onOpenChange={({ open }) => { if (!open) editing.set(null); }} popupClass="rounded-t-2xl bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
+      <AppSheet open={editing() !== null} onOpenChange={({ open }) => { if (!open) editing.set(null); }} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
         <If when={editing()}>{(field) => <View class="gap-3 pb-6">
             <Text class="text-body font-semibold">{EDIT_COPY[field()].heading}</Text>
             <Text class="text-sub text-muted-foreground">{EDIT_COPY[field()].note}</Text>

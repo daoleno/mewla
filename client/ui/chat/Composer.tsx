@@ -8,6 +8,7 @@ import { registerComposer } from "../shell/desktop/keys";
 import { belowSections, bottomBarInset } from "../shell/below";
 import { keyboardLift } from "../../core/shell/belowStack";
 import { composerSize } from "../kit/density";
+import { Spinner } from "../kit/wait";
 import { pasteAttaches, withoutInserted } from "../../core/files/pastedFiles";
 import { attachOffer, type AttachOffer, type AttachSource } from "../../core/files/attachSources";
 import type { IncomingFiles } from "../more/files/incoming";
@@ -275,7 +276,8 @@ export function Composer(props: {
     <If when={stops()} else={<SendButton testID="send" label="Send" onPress={send} disabled={disabled() || !props.canSend() || empty()} ready={!disabled() && props.canSend() && !empty()}>
         <Icon name="arrow-up" size={size.arrow} color={!disabled() && props.canSend() && !empty() ? "card" : "faint"} />
       </SendButton>}><SendButton testID="stop" label={props.stopping() ? "Stopping…" : "Stop"} onPress={props.onStop} disabled={props.stopping() || !props.canStop()} ready={false}>
-        <View class="size-3 rounded-sm bg-foreground" />
+        {/* Stopping: the square turns to the 16 pt ring until the turn ends (craft S04, SPEC §16.2 pattern 5). */}
+        <If when={props.stopping()} else={<View class="size-3 rounded-sm bg-foreground" />}><Spinner size={16} tone="soft" /></If>
       </SendButton></If>
   );
   const placeholder = () => (disabled() && props.disabledReason ? props.disabledReason() : typeof props.placeholder === "function" ? props.placeholder() : props.placeholder);
