@@ -252,7 +252,7 @@ func (s *Service) refreshBrowser() Status {
 		status.Browser = BrowserStatus{State: BrowserOff, Summary: "Agents can't use this computer. Turn it on to let them."}
 	}
 	if s.prepare && status.Browser.State != s.cached.Browser.State {
-		logger.Debug("your Chrome state changed", slog.String("state", string(status.Browser.State)))
+		logger.Info("your Chrome state changed", slog.String("state", string(status.Browser.State)))
 	}
 	s.cached, s.cachedAt = status, time.Now()
 	return status

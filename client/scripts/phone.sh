@@ -138,7 +138,7 @@ daemon_up() {
   # `setsid -f` forks and returns at once: a backgrounded subshell would stay behind as the server's parent and hold the
   # caller's stdout (a `| tail` of this script then never ends). The shell that execs the server writes its own pid.
   (cd "$lane/home" && exec setsid -f sh -c 'exec 9>&-; echo $$ > "$0"; exec "$@"' "$lane/daemon.pid" env -i HOME="$lane/home" PATH="$lane/bin:$PATH" TERM=xterm-256color \
-    MEWLA_BRAIN_HOST_EXECUTOR=grok MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
+    MEWLA_BRAIN_HOST_EXECUTOR=grok MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 MEWLA_LOG_LEVEL=debug \
     "$lane/mewla" serve -addr "127.0.0.1:$daemon_port" -loopback-only -state-dir "$lane/state" \
     > "$lane/daemon.log" 2>&1 < /dev/null)
   for _ in $(seq 1 60); do (exec 3<>"/dev/tcp/127.0.0.1/$daemon_port") 2>/dev/null && return 0; sleep 1; done

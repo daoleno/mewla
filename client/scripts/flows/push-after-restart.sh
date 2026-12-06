@@ -15,7 +15,8 @@ wait_for() { # SECS CMD...: until CMD succeeds
 }
 
 # 1. The app (just started by the flow runner) registers for pushes and live state.
-registered() { grep -q 'push registered device=.* live_state=true token=true' "$log"; }
+# The lane daemon logs at debug (phone.sh daemon_up): a registration is routine, not a line a person needs.
+registered() { grep -q '"msg":"push registered".*"live_state":"true".*"has_token":"true"' "$log"; }
 wait_for 60 registered || { echo "the app never registered for pushes"; exit 1; }
 
 # 2. The app is closed the way the system closes it: sent home, then its process killed (not force-stopped, which

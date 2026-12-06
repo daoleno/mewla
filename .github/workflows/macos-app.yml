@@ -219,8 +219,9 @@ jobs:
           [ -z "${menu_failed:-}" ] || { echo "the terminal's right-click menu check failed (above)"; exit 1; }
           # Mewla Dev leaves the computer-wide setup to the installed Mewla: no Chrome native host, no cloud CLIs.
           grep -q "beside the installed Mewla" "$D/state/logs/app-daemon.log"
-          grep -q "agent use: your Chrome: off" "$D/state/logs/app-daemon.log"
-          if grep -E "agent use: your Chrome: (preparing|ready)" "$D/state/logs/app-daemon.log"; then exit 1; fi
+          # The daemon's stderr is JSON here (not a terminal): msg then its pairs, in that order.
+          grep -q '"msg":"your Chrome state changed","state":"off"' "$D/state/logs/app-daemon.log"
+          if grep -E '"msg":"your Chrome state changed","state":"(preparing|ready)"' "$D/state/logs/app-daemon.log"; then exit 1; fi
           test ! -e "$D/state/cli" || { echo "Mewla Dev's daemon set up cloud CLIs:"; ls -la "$D/state/cli"; exit 1; }
           [ "$(shasum -a 256 "$chrome_hosts" 2>/dev/null || echo none)" = "$manifest_before" ] || { echo "Mewla Dev wrote Chrome's native host manifest"; exit 1; }
           echo "Mewla Dev left Chrome's native host and the cloud CLIs alone"
@@ -789,7 +790,7 @@ jobs:
           # The job launchd runs it under is still the one 0.4.38 loaded (no login since), opt-out and all.
           launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "MEWLA_NO_AUTOUPDATE|program identifier" || true
           grep -h "update: " "$HOME"/.mewla/logs/*.log | tail -5
-          grep -q "update: updates Mewla for Mac at /Applications/Mewla.app" "$HOME"/.mewla/logs/*.log
+          grep -qE "updates Mewla for Mac by itself.*/Applications/Mewla\.app" "$HOME"/.mewla/logs/*.log
           # 0.4.38's restart started the new app: it is the one app, from the installed bundle, its window shown.
           source "$RUNNER_TEMP/apps.sh"
           one_app "$new" 120
@@ -847,7 +848,7 @@ jobs:
           while read -r id _; do grep -q "^$id" "$RUNNER_TEMP/devices-after.txt" || { echo "device $id is gone"; exit 1; }; done < "$RUNNER_TEMP/devices-before.txt"
           [[ $(pgrep -f "mewla serve" | wc -l) -eq 1 ]] || { pgrep -fl "mewla serve"; exit 1; }
           cat "$HOME/.mewla/logs/app-update-guard.log"
-          grep -q "Mewla $next answers" "$HOME/.mewla/logs/app-update-guard.log"
+          grep -qE "updated Mewla answers.*$next" "$HOME/.mewla/logs/app-update-guard.log"
           ls -la /Applications | grep -i -E "mewla|nsh" || true
           test "$(ls -A /Applications | grep -c -E '^\.(mewla-update|nsh-updater)')" -eq 0
           test ! -e "$HOME/.mewla/update-failed.json"
