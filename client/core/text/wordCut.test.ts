@@ -1,0 +1,28 @@
+import { describe, expect, test } from "bun:test";
+import { wordCut } from "./wordCut";
+
+const line = (text: string, width: number) => ({ text, width });
+
+describe("one line cut at a word", () => {
+  test("a text on one line is drawn whole", () => {
+    expect(wordCut([line("Rate-limit window fix", 180)], 220, 15)).toBeNull();
+  });
+
+  test("never a space before the ellipsis: the first line's words, then …", () => {
+    expect(wordCut([line("Cache layer for the ", 150), line("catalogue", 80)], 220, 15)).toBe("Cache layer for the…");
+  });
+
+  test("a first line that filled the row gives up its last word for the …", () => {
+    expect(wordCut([line("Cache layer for the ", 214), line("catalogue", 80)], 220, 15)).toBe("Cache layer for…");
+  });
+
+  test("never after a hyphen or a stop: the cut keeps whole words", () => {
+    expect(wordCut([line("14-day or 7-", 120), line("day trial?", 80)], 220, 15)).toBe("14-day or…");
+    expect(wordCut([line("Ships tonight. ", 120), line("Then the docs", 80)], 220, 15)).toBe("Ships tonight…");
+  });
+
+  test("one word broken inside (a path) keeps the native cut", () => {
+    expect(wordCut([line("/home/me/work/a-very-long-", 210), line("path", 30)], 220, 15)).toBeNull();
+    expect(wordCut([line("0123456789abcdef", 210), line("0123", 30)], 220, 15)).toBeNull();
+  });
+});

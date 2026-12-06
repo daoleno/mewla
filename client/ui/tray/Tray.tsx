@@ -1,4 +1,5 @@
 import { cleanup, computed, createMotion, effect, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { OneLine } from "../kit/OneLine";
 import { PRESS, PRESSED } from "../kit/press";
 import { motion } from "../../core/motion/tokens";
 import { animateLayout, curve } from "../kit/moves";
@@ -154,8 +155,8 @@ function RequestRow(props: { request: () => TrayRequest; busy: boolean; selected
       <If when={props.selected}><SelectedWell /></If>
       <RowTile tile={(): TrayTile => (r().agent ? { kind: "agent", agent: r().agent!, flavor: r().flavor ?? "shell" } : r().kind === "trigger" ? { kind: "trigger" } : r().kind === "alert" ? { kind: "calendar" } : r().kind === "device" ? { kind: "device" } : { kind: "brain" })} />
       <View class="min-w-0 flex-1">
-        <Text testID="tray-request-title" class={`${mac ? "text-mac-row" : "text-body"} font-semibold line-clamp-1`}>{named() ? r().source : r().title}</Text>
-        <Text testID="tray-request-line" class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground line-clamp-1`}>{named() ? r().ask : r().source}</Text>
+        <OneLine testID="tray-request-title" size={mac ? "sub" : "body"} class={`${mac ? "text-mac-row" : "text-body"} font-semibold`} text={() => (named() ? r().source : r().title)} />
+        <OneLine testID="tray-request-line" size={mac ? "small" : "sub"} class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground`} text={() => (named() ? r().ask! : r().source)} />
       </View>
       <Button style={PRESS} activeStyle={PRESSED} testID={r().oneTap ? "tray-approve" : r().opens ? "tray-open" : "tray-answer"} disabled={props.busy} hitSlop={mac ? 11 : 7} onPress={() => (r().oneTap ? props.onApprove() : props.onOpen())}
         class={`${mac ? "h-[22px] px-[9px]" : "h-[30px] px-3"} items-center justify-center rounded-full bg-seal active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>

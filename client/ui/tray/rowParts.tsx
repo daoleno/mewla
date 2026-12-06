@@ -1,4 +1,5 @@
 import { context, Text, View, untracked } from "nsh";
+import { OneLine } from "../kit/OneLine";
 import { oneLine } from "../../core/timeline/oneLine";
 import type { TrayRow, TrayTile } from "../../core/tray/model";
 import { AgentIcon } from "../icons/AgentIcon";
@@ -53,8 +54,8 @@ export function RowText(props: { row: () => TrayRow; unselectable?: boolean }) {
   const none = props.unselectable ? " select-none" : "";
   return (
     <View class="min-w-0 flex-1">
-      <Text testID="row-title" class={`${mac ? "text-mac-row" : "text-body"} line-clamp-1 ${row().done ? "" : "font-semibold"}${none}`}>{row().title}</Text>
-      <If when={row().line}><Text testID="row-line" class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground line-clamp-1${none}`}>{oneLine(row().line!)}</Text></If>
+      <OneLine testID="row-title" size={mac ? "sub" : "body"} class={`${mac ? "text-mac-row" : "text-body"} ${row().done ? "" : "font-semibold"}${none}`} text={() => row().title} />
+      <If when={row().line}><OneLine testID="row-line" size={mac ? "small" : "sub"} class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground${none}`} text={() => oneLine(row().line ?? "")} /></If>
     </View>
   );
 }
