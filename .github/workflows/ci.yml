@@ -72,18 +72,36 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" ~/ffmpeg-debs
       - name: Test
         run: go test ./...
-      # The connections manager is written by request handlers and read by background refreshes; a
-      # record written without its lock crashed a CI run (11-21). The server joins it: websocket
-      # writers and the log, auth and outbox knobs they share with a test. brain is race clean too
-      # but costs about 105 s on a runner (connections 44 s, server about 85 s); the other packages
-      # are not measured. This step is about 2 min.
-      - name: Test connections and server (-race)
-        run: go test -race -count=1 ./connections/ ./server/
       - name: Vet
         run: go vet ./...
       - name: Verify public publisher build configuration
         working-directory: .
         run: python3 scripts/test-plugin-publisher-flags.py
+
+  # The connections manager is written by request handlers and read by background refreshes; a
+  # record written without its lock crashed a CI run (11-21). The server joins it: websocket
+  # writers and the log, auth and outbox knobs they share with a test. brain is race clean too
+  # but costs about 105 s on a runner (connections 44 s, server about 85 s); the other packages
+  # are not measured. Its own job beside the daemon's (12-07): after the daemon's Test it made
+  # that job the run's longest, 7.3 min of which this step was 2.4. No ffmpeg: the two server
+  # tests that use it skip here and run without -race in the daemon job.
+  daemon-race:
+    name: Daemon (Go, -race on connections and server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - name: Test connections and server (-race)
+        run: go test -race -count=1 ./connections/ ./server/
 
   # The TLA+ specs (spec/INVARIANTS.md): every config must hold, and every pre-fix switch must
   # still find the counterexample its fix removed. TLC 1.7.4 is pinned by sha256; the runner's

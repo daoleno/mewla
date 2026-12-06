@@ -702,6 +702,7 @@ class CIWorkflowTests(unittest.TestCase):
     def test_daemon_tests_and_vet_run_on_every_push(self):
         daemon = between(CI, "  daemon:\n", "  daemon-engine:\n")
         self.assertRegex(daemon, r"run: go test \./\.\.\.[\s\S]*run: go vet \./\.\.\.[\s\S]*run: python3 scripts/test-plugin-publisher-flags\.py")
+        self.assertIn("run: go test -race -count=1 ./connections/ ./server/", between(CI, "  daemon-race:\n", "  spec:\n"))
         self.assertIn("run: ./scripts/test-ghosttyvt.sh -race", between(CI, "  daemon-engine:\n", "  daemon-macos:\n"))
 
     def test_the_native_contract_runs_on_every_push_without_native_libraries(self):
