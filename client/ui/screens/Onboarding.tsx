@@ -107,7 +107,8 @@ export function Onboarding(props: { onContinue(): void; onSettings(): void }) {
           </>
         } actions={
           <>
-            <If when={connection() === "connected"}><FilledButton testID="open-brain" icon="arrow-forward" label="Open Brain" onPress={() => finish(props.onContinue)} /></If>
+            {/* Open Brain keeps the primary's place of the steps before it, which have a quiet button under theirs. */}
+            <If when={connection() === "connected"}><FilledButton testID="open-brain" icon="arrow-forward" label="Open Brain" onPress={() => finish(props.onContinue)} /><View testID="open-brain-room" class="min-h-11" /></If>
             <If when={connection() === "waiting"}><FilledButton testID="retry" icon="refresh" label="Retry connection" onPress={() => resumeConnection()} /></If>
             <If when={connection() !== "connected"}><PlainButton testID="server-settings" icon="settings" label="Server settings" onPress={() => finish(props.onSettings)} /></If>
           </>

@@ -152,9 +152,14 @@ describe("after pairing", () => {
     });
     await app.press("id:scan-now");
     await app.press("id:paste");
+    await app.waitFor("id:pair-confirm-yes");
+    const pairButton = app.layout("id:pair-confirm-yes")!;
     await confirmPairing(app);
     await app.waitFor("text:Brain is home.", { timeout: 10_000 });
     expect(app.texts()).toContain("Connected to Desk.");
+    // Open Brain is where Pair and grant access was: the primary keeps its place from step to step.
+    await app.waitFor("id:open-brain");
+    expect(Math.abs(app.layout("id:open-brain")!.y - pairButton.y)).toBeLessThan(2);
     // The pairing's success shows as the ok dot (SPEC §10.4).
     expect(app.shows("id:connected-ok-dot")).toBe(true);
     expect(app.storage()["mewla:onboarded"]).toBe("true");
