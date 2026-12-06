@@ -33,7 +33,7 @@ func attachTestHostSocket(t *testing.T) (string, *sessionhost.Client) {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	socket := filepath.Join(dir, "h.sock")
-	server := sessionhost.NewServer(sessionhost.ServerOptions{SocketPath: socket, HostVersion: "test", Logf: t.Logf})
+	server := sessionhost.NewServer(sessionhost.ServerOptions{SocketPath: socket, HostVersion: "test"})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

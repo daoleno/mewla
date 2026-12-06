@@ -72,7 +72,7 @@ esac
 	hostCtx, stopHost := context.WithCancel(context.Background())
 	hostDone := make(chan struct{})
 	var hostErr error
-	host := sessionhost.NewServer(sessionhost.ServerOptions{SocketPath: socket, HostVersion: "test", Logf: t.Logf})
+	host := sessionhost.NewServer(sessionhost.ServerOptions{SocketPath: socket, HostVersion: "test"})
 	go func() { hostErr = host.Run(hostCtx); close(hostDone) }()
 	t.Cleanup(func() { stopHost(); <-hostDone })
 	waitAgyOutage(t, 10*time.Second, "isolated session host", func() bool {

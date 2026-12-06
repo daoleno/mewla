@@ -37,7 +37,6 @@ func startInProcessHost(t *testing.T) *inProcessHost {
 	server := sessionhost.NewServer(sessionhost.ServerOptions{
 		SocketPath:  h.socket,
 		HostVersion: "watcher-test",
-		Logf:        func(format string, args ...any) { t.Logf("host: "+format, args...) },
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	h.stop = cancel

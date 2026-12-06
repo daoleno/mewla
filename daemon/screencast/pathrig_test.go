@@ -43,7 +43,7 @@ func TestPathRigTURN(t *testing.T) {
 	host, _, _ := net.SplitHostPort(os.Getenv("PATHRIG_TURN_ADDR"))
 	if os.Getenv("PATHRIG_TURN") == "relay" {
 		for i := range max(rigRelays(), 1) {
-			cfg := relay.TURNConfig{PublicIP: net.ParseIP(host), UDPAddr: rigTURNPort(i), Secret: rigRelaySecret, Logf: t.Logf}
+			cfg := relay.TURNConfig{PublicIP: net.ParseIP(host), UDPAddr: rigTURNPort(i), Secret: rigRelaySecret}
 			if rigTCP() {
 				cfg.TCPAddr = rigTURNPort(i)
 			}
