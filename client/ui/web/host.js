@@ -21,6 +21,8 @@
 //   out of the address bar, so a reload or Back doesn't replay it.
 // - links.openHere: opens a sign-in page in this tab ({url}, http or https); its provider returns
 //   the tab to `/plugins`.
+// - web.visible / web.visibility: whether the tab is in front of the person (the page's visibilityState and
+//   focus' absence alike never pause NSH's web lifecycle): a result read by being seen is only read in a tab shown.
 // - web.fullscreen: shows a view full size ({testID, label}: the element NSH drew for it), and locks
 //   the keyboard where the browser can (Chrome), so ⌘W, Ctrl+T and Esc reach a remote screen; a
 //   frame cannot do it itself (NSH's web views are sandboxed frames without fullscreen), and the
@@ -108,6 +110,14 @@ function setLocation(args) {
   }
   if (typeof args.title === "string" && args.title) document.title = args.title;
   return null;
+}
+
+function pageShown() {
+  return document.visibilityState === "visible";
+}
+
+function listenForVisibility(player) {
+  document.addEventListener("visibilitychange", () => player.hostEvent("web.visibility", { visible: pageShown() }));
 }
 
 function listenForSteps(player) {
@@ -438,6 +448,7 @@ export function createHost(player) {
     keepPageScale();
     takeHistory(player);
     if (player) listenForSteps(player);
+    if (player) listenForVisibility(player);
     if (player) listenForDrops(player);
     unlockKeyboardOnExit();
   }
@@ -460,6 +471,7 @@ export function createHost(player) {
     "links.initial": () => initialLink(),
     "web.initialPath": () => ({ path: here(), state: entryState(window.history.state) }),
     "web.setLocation": (args) => setLocation(args),
+    "web.visible": () => pageShown(),
     "files.pick": (args) => pickFiles(args),
     "files.upload": (args) => upload(player, args),
     "files.cancel": (args) => cancelUpload(args),

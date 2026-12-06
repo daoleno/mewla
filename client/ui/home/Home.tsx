@@ -23,6 +23,7 @@ import { markWorkRead, workDetail } from "../../core/work/brainWork";
 import { goHome, homeShown, openBrainTerminal, openPage, openSession, openWorkDetail, trayOpen } from "../shell/nav";
 import { lastEditablePrompt } from "../../core/web/composer";
 import { workspaceRoute } from "../more/files/routes";
+import { pageVisible } from "../web/pageVisible";
 import { brain, brainChat, brainDraft, brainThread, connection, current, currentTransport, openBrainThread, routedBrainThread, servers, shownConnection, workers } from "../session";
 import { ResultActions, type WorkCardHandlers } from "../chat/TimelineRows";
 import type { BrainOpenWork, ResultAction } from "../../core/work/types";
@@ -130,7 +131,7 @@ function readSeenWork(workId: string): void {
 const workHandlers: WorkCardHandlers = {
   // Brain's thread in front of the person, nothing over it: a new result's card on screen there is read (owner 12-06).
   onSeen: readSeenWork,
-  seeing: () => homeShown() && !trayOpen(),
+  seeing: () => homeShown() && !trayOpen() && pageVisible(),
   agentOf: (sessionId) => {
     const worker = sessionId ? workers().find((w) => w.id === sessionId) : undefined;
     if (!worker) return null;
