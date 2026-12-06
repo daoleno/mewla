@@ -75,7 +75,7 @@ describe("a grant request in Brain's thread", () => {
   test("the computer's news of the card's new state replaces it: asked, then granted seals it in place", async () => {
     const app = await card("asked");
     expect(app.shows("id:grant-request >> id:grant-request-open_settings")).toBe(true);
-    app.host.send("app.conversation", { worker: "brain-host", upserts: [thread("granted")[1]] });
+    await app.host.send("app.conversation", { worker: "brain-host", upserts: [thread("granted")[1]] });
     await app.waitFor("id:grant-request >> id:grant-request-sealed", { timeout: 10_000 });
     expect(app.shows("id:grant-request >> id:grant-request-open_settings")).toBe(false);
     expect(app.shows("id:grant-request >> text:Allowed")).toBe(true);

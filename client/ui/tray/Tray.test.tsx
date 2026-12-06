@@ -252,13 +252,13 @@ describe("the tray", () => {
     await app.press("id:tray-count-fresh");
     await app.waitUntil(() => !app.texts().includes("Ship the docs"));
     // The one new result is read (opened here, on another device, or by Brain): New's count and its button go.
-    app.host.send("app.brain", brainWith(false));
+    await app.host.send("app.brain", brainWith(false));
     await app.waitUntil(() => !app.shows("id:tray-count-fresh"));
     await app.waitFor("text:Ship the docs");
     expect(app.shows("id:tray-filter-empty")).toBe(false);
     expect(app.texts()).toContain("Fix sync");
     // A new result later shows as New among the rest, not as New alone.
-    app.host.send("app.brain", brainWith(true));
+    await app.host.send("app.brain", brainWith(true));
     await app.waitFor("id:tray-count-fresh");
     expect(app.texts()).toContain("Ship the docs");
     expect(app.texts()).toContain("Fix sync");

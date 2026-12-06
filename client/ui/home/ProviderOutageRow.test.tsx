@@ -16,7 +16,7 @@ describe("a model provider refusing requests says so in Brain's Chat, in one lin
     const app = await open(APP, setup({ chat_thread_id: "t-now", host_worker: HOST, provider_outages: [outage] }));
     await app.waitFor("id:chat-provider-outage", { timeout: 10_000 });
     expect(app.shows(`text:Claude hasn't answered since ${clock} (rate limit). Work is held, not lost.`)).toBe(true);
-    app.host.send("app.daemonPush", { type: "brain_snapshot", brain: { chat_thread_id: "t-now", host_worker: HOST } });
+    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: { chat_thread_id: "t-now", host_worker: HOST } });
     await app.waitUntil(() => !app.shows("id:chat-provider-outage"));
   }, 20_000);
 });

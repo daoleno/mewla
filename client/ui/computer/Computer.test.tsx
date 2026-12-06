@@ -298,7 +298,11 @@ describe("Calendar on the computer page", () => {
   }, 30_000);
 
   test("says how many items are today, and opens Calendar", async () => {
-    const app = await row({ calendar_items: [item("Call the bank", 0.01), item("Water the plants", 0.02)] });
+    // Both on the phone's today (Asia/Shanghai, +8): minutes ahead fell either side of its midnight when a run
+    // came at 16:00 UTC (11-21, 12-04), and the count said 1. In the day's last hour they are minutes back instead.
+    const intoDay = (Date.now() + 8 * 3_600_000) % 86_400_000;
+    const side = intoDay < 23 * 3_600_000 ? 1 : -1;
+    const app = await row({ calendar_items: [item("Call the bank", side * 0.01), item("Water the plants", side * 0.02)] });
     await app.waitFor("id:computer-calendar");
     await app.waitUntil(() => app.texts().includes("2"), { timeout: 10_000 });
     await app.press("id:computer-calendar");
