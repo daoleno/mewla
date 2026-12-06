@@ -309,11 +309,12 @@ export const MAC_COLUMN_WIDTH: Record<Exclude<PageColumn, "full">, number> = { p
  * its content's width, and the bar takes that size as it is: a long title made the row wider than the
  * screen, and the Session's switch and ⋯ went past its edge, the title cut there with no "…" (owner
  * 11-13). Given the bar's width instead, the title ends in "…" before the controls. Android: the toolbar
- * starts its title 16 after the edge, and the row stops 8 before the other (the mock's nav padding).
+ * starts its title 16 after the edge and shows it to 34 before the other (measured on the lane phone, 12-06:
+ * Screen's ⋯ at the row's end was cut to its first dot at 377 of 411; the 8 the mock pads was too little).
  * iOS: 16 each side, after the system's Back when it shows (not proven on a device).
  */
 export function nativeHeaderTitleWidth(options: { stackWidth: number; os: string; systemBack: boolean }): number {
-  const sides = options.os === "android" ? 16 + 8 : 16 + 16 + (options.systemBack ? 56 : 0);
+  const sides = options.os === "android" ? 16 + 34 : 16 + 16 + (options.systemBack ? 56 : 0);
   return Math.max(0, Math.floor(options.stackWidth - sides));
 }
 

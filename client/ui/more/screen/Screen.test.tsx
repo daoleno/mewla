@@ -316,6 +316,8 @@ describe("Screen: agents", () => {
     expect(app.shows("label:Stop Codex")).toBe(true);
     await app.waitFor("text:Gemini is using your iPhone");
     expect(opened(app)).toHaveLength(0);
+    // ⋯ keeps its 44 pt and its three dots: the header's controls never shrink under the title (craft: one dot on Android).
+    expect(Math.round(app.layout("id:screen-options")!.width)).toBe(44);
     await app.press("id:screen-options");
     await app.press("text:Keep this computer awake");
     await app.waitUntil(() => posted(app, SCREEN).length > 0);

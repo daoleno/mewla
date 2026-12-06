@@ -199,9 +199,9 @@ describe("the left pane's width (SPEC §14.1)", () => {
 });
 
 describe("a native header's own title view (owner 11-13: a long Session title pushed ⋯ off the screen)", () => {
-  test("is as wide as the bar, not as its text: on Android 16 after the edge to 8 before the other", () => {
-    expect(nativeHeaderTitleWidth({ stackWidth: 363, os: "android", systemBack: false })).toBe(339);
-    expect(nativeHeaderTitleWidth({ stackWidth: 363.4, os: "android", systemBack: true })).toBe(339);
+  test("is as wide as the bar, not as its text: on Android 16 after the edge to 34 before the other (the toolbar's own end)", () => {
+    expect(nativeHeaderTitleWidth({ stackWidth: 411, os: "android", systemBack: false })).toBe(361);
+    expect(nativeHeaderTitleWidth({ stackWidth: 411.4, os: "android", systemBack: true })).toBe(361);
   });
   test("on iOS, after the system's Back when it shows", () => {
     expect(nativeHeaderTitleWidth({ stackWidth: 390, os: "ios", systemBack: false })).toBe(358);
