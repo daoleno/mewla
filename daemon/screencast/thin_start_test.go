@@ -2,6 +2,7 @@ package screencast
 
 import (
 	"context"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -73,6 +74,8 @@ func TestSessionStartingOnAThinLinkKeepsMoving(t *testing.T) {
 	var mu sync.Mutex
 	var last Stats
 	var sent, encoded int
+	var settled bool
+	var encodeMs []float64
 	src := &fakeSource{w: 960, h: 600, ch: make(chan struct{}, 1)}
 	session, err := Start(ctx, Config{
 		Source: src,
@@ -82,6 +85,9 @@ func TestSessionStartingOnAThinLinkKeepsMoving(t *testing.T) {
 			last = s
 			sent += s.Bytes
 			encoded += s.Video
+			if settled && s.Video > 0 {
+				encodeMs = append(encodeMs, s.EncodeMs)
+			}
 			mu.Unlock()
 		},
 		net: computerNet,
@@ -108,6 +114,7 @@ loop:
 			mu.Lock()
 			settledBytes = sent
 			settledEncoded = encoded
+			settled = true
 			mu.Unlock()
 		case <-stop:
 			break loop
@@ -120,15 +127,24 @@ loop:
 	fps := float64(decodable.Load()-settledPictures) / 15
 	kbps := float64(sent-settledBytes) * 8 / 1000 / 15
 	out := encoded - settledEncoded
-	t.Logf("settled: %.1f decodable pictures/s of %.1f encoded, %.0f kbit/s sent, target %d kbit/s", fps, float64(out)/15, kbps, last.Kbps)
+	sort.Float64s(encodeMs)
+	encodeMedian := 0.0
+	if len(encodeMs) > 0 {
+		encodeMedian = encodeMs[len(encodeMs)/2]
+	}
+	t.Logf("settled: %.1f decodable pictures/s of %.1f encoded, %.0f kbit/s sent, target %d kbit/s, encode median %.1f ms", fps, float64(out)/15, kbps, last.Kbps, encodeMedian)
 	if kbps > 1500 {
 		t.Errorf("%.0f kbit/s sent into a 1500 kbit/s link", kbps)
 	}
-	// What the viewer decodes is measured against what went out, not against the clock: a
-	// runner busy enough to encode fewer pictures (1.9 a second at a load of 40) is not a frozen
-	// view. A frozen one decodes next to none of what it is sent.
-	if out == 0 || fps*15 < float64(out)/2 || fps < 0.5 {
+	// What the viewer decodes against what went out: a frozen view decodes next to none of it.
+	if out == 0 || fps*15 < float64(out)/2 {
 		t.Errorf("%.1f decodable pictures a second of %d encoded", fps, out)
+	}
+	// And the pace itself, two pictures a second, wherever the encoder kept up (a picture in
+	// about 4 ms here): a machine too busy to encode in 50 ms (1.9 a second at a load of 40,
+	// 12-07) measures its load, not the pacing.
+	if encodeMedian < 50 && fps < 2 {
+		t.Errorf("%.1f decodable pictures a second with a %.1f ms encoder", fps, encodeMedian)
 	}
 }
 

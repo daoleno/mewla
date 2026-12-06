@@ -166,8 +166,11 @@ loop:
 	// Held to what the estimator says the link carries (it reads this
 	// viewer's feedback cautiously: 300-450 kbit/s here), full motion comes as
 	// a few whole pictures a second rather than many broken ones.
-	// Against what went out rather than the clock, as in TestSessionStartingOnAThinLinkKeepsMoving.
-	if out == 0 || fps*10 < float64(out)/2 || fps < 0.5 {
+	if fps < 2.5 {
+		t.Errorf("%.1f pictures a second", fps)
+	}
+	// And what went out arrives: on a link this lossy, at least half of what was encoded.
+	if out == 0 || fps*10 < float64(out)/2 {
 		t.Errorf("%.1f pictures a second of %d encoded", fps, out)
 	}
 }
