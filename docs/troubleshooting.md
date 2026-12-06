@@ -37,23 +37,43 @@ has requests waiting for you.
 ## Reading the daemon's terminal output
 
 After the startup summary (version, listen address, data directory, pairing
-addresses), a healthy daemon prints nothing. Every later line reports a
-problem: a failure, a retry, a degraded state or a rejected request. Each line
-names its subsystem and the ids involved, such as `worker=`, `request=` or
-`remote=`, so you can paste it into an issue or hand it to an agent.
+addresses), the daemon prints one line for each thing worth knowing: it started
+or stopped, a Session or Work began or ended, remote access connected or
+dropped, and every problem with its cause. On a terminal a line looks like this:
 
-To also see routine events (clients connecting, stats refreshes, uploads,
-skipped pushes), start the daemon with verbose logging:
-
-```sh
-MEWLA_LOG_VERBOSE=1 mewla
+```text
+17:24:43 WARN  brain      reconciliation failed  work=w-91c2  err="the program in this Session has ended: rw-03b7… (and 14 more like it)"
 ```
 
+The columns are the time, the level (`INFO`, `WARN`, `ERROR`; `DEBUG` only when
+asked for), the part of the daemon (`brain`, `server`, `watcher`, `screen`, …),
+a plain message, and `key=value` pairs. The keys are few and the same
+everywhere: `session=`, `work=`, `computer=` and `err=` (the real cause), plus
+a few specific ones such as `device=` or `addr=`, so you can paste a line into
+an issue or hand it to an agent. A line that repeats within half a minute is
+printed once and then as `… ×N`. Tokens, keys and pairing links never appear
+in it.
+
+When the output is not a terminal (a pipe, a service's journal), or when you
+set `MEWLA_LOG_FORMAT=json`, each line is one JSON object with `time`, `level`,
+`component`, `msg` and the same keys. `NO_COLOR=1` turns the colors off.
+
+To also see the routine detail (clients connecting, stats refreshes, per-tick
+probes, skipped pushes), set the level to debug:
+
+```sh
+MEWLA_LOG_LEVEL=debug mewla
+```
+
+(`MEWLA_LOG_VERBOSE=1` still means the same. `warn` or `error` make it
+quieter.)
+
 Every line the daemon logs is also appended to `~/.mewla/logs/daemon.log`
-(under `--state-dir` when you set one), so it is still there after the terminal is
-closed or the daemon restarts as a login service. The file rotates at 10 MB
-into `daemon.log.1`, keeping at most two files. Startup details and pairing
-links go only to the terminal, never to the file.
+(under `--state-dir` when you set one), as plain text with the date and no
+color (JSON when `MEWLA_LOG_FORMAT=json`), so it is still there after the
+terminal is closed or the daemon restarts as a login service. The file rotates
+at 10 MB into `daemon.log.1`, keeping at most two files. Startup details and
+pairing links go only to the terminal, never to the file.
 
 ```sh
 tail -n 50 ~/.mewla/logs/daemon.log
@@ -204,7 +224,7 @@ Brain decides what to do with its Work.
 - Each push is a single attempt; a missed one does not come back. The state is
   in the app when you open it.
 - The daemon logs a failed or undelivered push (`push: ... failed`). Run it
-  with `MEWLA_LOG_VERBOSE=1` to see skipped ones too.
+  with `MEWLA_LOG_LEVEL=debug` to see skipped ones too.
 - Remote push on iOS is not yet available in official builds.
 - A fork's own build needs its own Expo project and Firebase app; see
   [Notifications](notifications.md).
