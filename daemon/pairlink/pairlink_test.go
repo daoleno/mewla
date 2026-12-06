@@ -9,7 +9,7 @@ import (
 
 func TestConnectLinkLeavesOutTheDefaultSocketPath(t *testing.T) {
 	key, token := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
-	link, err := ConnectLink("wss://quiet-otter.m.mewla.ai/ws", key, token)
+	link, err := ConnectLink("wss://quiet-otter.m.mewla.ai/ws", key, token, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestConnectLinkLeavesOutTheDefaultSocketPath(t *testing.T) {
 	if len(payload) != 3+len(server)+64 {
 		t.Fatalf("payload length = %d", len(payload))
 	}
-	if _, err := ConnectLink("wss://x/ws", "zz", token); err == nil {
+	if _, err := ConnectLink("wss://x/ws", "zz", token, ""); err == nil {
 		t.Fatal("bad public key accepted")
 	}
 }
@@ -45,5 +45,20 @@ func TestNormalizeEndpoint(t *testing.T) {
 	}
 	if _, err := NormalizeEndpoint("ftp://x"); err == nil {
 		t.Fatal("ftp accepted")
+	}
+}
+
+func TestConnectLinkNamesTheComputer(t *testing.T) {
+	key, token := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
+	link, err := ConnectLink("ws://10.0.2.2:9961/ws", key, token, " manjaro ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(link)
+	if err != nil || parsed.Query().Get("n") != "manjaro" || parsed.Query().Get("p") == "" {
+		t.Fatalf("link = %q (%v)", link, err)
+	}
+	if plain, _ := ConnectLink("ws://10.0.2.2:9961/ws", key, token, ""); strings.Contains(plain, "n=") {
+		t.Fatalf("unnamed link = %q", plain)
 	}
 }

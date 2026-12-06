@@ -14,6 +14,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/addressbook"
 	"github.com/daoleno/mewla/daemon/auth"
+	"github.com/daoleno/mewla/daemon/computers"
 	"github.com/daoleno/mewla/daemon/pairlink"
 	"github.com/daoleno/mewla/daemon/remote"
 	"github.com/daoleno/mewla/daemon/server"
@@ -650,7 +651,7 @@ func buildConnectLinkWithPublicKey(
 	daemonPublicKey string,
 	pairing auth.PairingToken,
 ) string {
-	link, err := pairlink.ConnectLink(serverURL, daemonPublicKey, pairing.Value)
+	link, err := pairlink.ConnectLink(serverURL, daemonPublicKey, pairing.Value, computers.FriendlyName())
 	if err != nil {
 		return "mewla://settings"
 	}

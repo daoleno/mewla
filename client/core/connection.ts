@@ -91,7 +91,10 @@ function readConnectLink(
       if (version === "3") {
         return parseCompactLinkPairingPayload(compactPayload);
       }
-      return parseCompactConnectPayload(compactPayload);
+      // n= beside the payload: what the computer calls itself, for "Pair this phone?" (craft V18).
+      const compact = parseCompactConnectPayload(compactPayload);
+      const name = readConnectLinkParam(parsed, "name")?.trim();
+      return compact && name ? { ...compact, name } : compact;
     }
 
     const url = normalizeServerURL(readConnectLinkParam(parsed, "url") || "");

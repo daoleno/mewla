@@ -108,8 +108,10 @@ describe("pairing by paste", () => {
     await app.press("id:paste");
     await app.waitFor("id:pair-confirm");
     expect(app.texts()).toContain("Pair this phone?");
-    // The computer as its code names it, over the host this phone would really talk to.
+    // The computer as its code names it, over the host this phone would really talk to; the sentence names it too.
     expect(app.texts()).toContain("10.0.0.5:9876");
+    expect(app.layout("id:pair-computer >> text:Desk")!.y).toBeLessThan(app.layout("id:pair-address")!.y);
+    expect(app.texts()).toContain("This phone will reach the Sessions, terminal, Brain, Workers and files on Desk.");
     await confirmPairing(app, false);
     await app.waitUntil(() => !app.shows("id:pair-confirm"));
     expect(app.shows("id:pair-issue")).toBe(false);

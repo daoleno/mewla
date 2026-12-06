@@ -1033,7 +1033,7 @@ func (s *Server) handleShortPairLink(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	link, err := pairlink.ConnectLink("ws://"+r.Host, s.auth.PublicKeyHex(), hex.EncodeToString(token))
+	link, err := pairlink.ConnectLink("ws://"+r.Host, s.auth.PublicKeyHex(), hex.EncodeToString(token), s.computerName)
 	if err != nil {
 		http.NotFound(w, r)
 		return

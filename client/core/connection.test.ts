@@ -140,3 +140,12 @@ test("reads the compact link the daemon prints for a plain LAN or Tailscale addr
   expect(parsed?.enrollmentToken).toHaveLength(64);
   expect(parsed?.link).toBeUndefined();
 });
+
+test("the computer's name beside the compact payload (n=) is what Pair this phone? names it by; without it, none", () => {
+  const printed =
+    "mewla://settings?p=AQAXd3M6Ly8xMDAuOTIuMTc0LjkwOjk4OTVHHP7dxlX0zaLK5et3b5-J2j8CAtWfBkaokDtuDeNf4XI0E2sWgLagbSggpg8GyjHp4XBIrZmAi12ffdjAhOoX";
+  expect(parseConnectLink(`${printed}&n=manjaro`)?.name).toBe("manjaro");
+  expect(parseConnectLink(`${printed}&n=${encodeURIComponent("Studio Mac")}`)?.name).toBe("Studio Mac");
+  expect(parseConnectLink(printed)?.name).toBeUndefined();
+  expect(parseConnectLink(`${printed}&n=manjaro`)?.url).toBe("ws://100.92.174.90:9895/ws");
+});

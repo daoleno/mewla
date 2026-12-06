@@ -71,9 +71,11 @@ function displayName(name: string | undefined): string {
  * really talk to. The name is anyone's to write, so the host is always shown with it (review round 2, P1-2).
  */
 export function pairingScopeCopy(device: "phone" | "browser" | "Mac" = "phone", target?: Pick<PairingTarget, "name" | "host">): { title: string; message: string; confirm: string; name: string; address: string } {
+  // The sentence names the computer when the code does (n=, craft V18); the card under it shows the host with the name.
+  const named = target?.name ? `the Sessions, terminal, Brain, Workers and files on ${target.name}` : "this computer's Sessions, terminal, Brain, Workers and files";
   return {
     title: `Pair this ${device}?`,
-    message: `This ${device} will reach this computer's Sessions, terminal, Brain, Workers and files.`,
+    message: `This ${device} will reach ${named}.`,
     confirm: "Pair and grant access",
     name: target?.name || target?.host || "This Mewla server",
     address: target?.name ? target.host : "",

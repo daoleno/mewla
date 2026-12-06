@@ -195,6 +195,10 @@ describe("pairing", () => {
     expect(copy.title).toBe("Pair this phone?");
     expect(copy.message).toBe("This phone will reach this computer's Sessions, terminal, Brain, Workers and files.");
     expect(copy.confirm).toBe("Pair and grant access");
+    // A code that names its computer (n=): the sentence and the card's first line name it, the host under it.
+    const named = pairingScopeCopy("phone", { name: "manjaro", host: "10.0.2.2:9961" });
+    expect(named.message).toBe("This phone will reach the Sessions, terminal, Brain, Workers and files on manjaro.");
+    expect([named.name, named.address]).toEqual(["manjaro", "10.0.2.2:9961"]);
     const code = readPairingLink(directLink())!;
     const at = { url: code.url };
     expect(alreadyPairedWith([{ daemonPublicKey: "B".repeat(64), url: "ws://10.0.0.5:9876/ws" }], code, at)).toBe(true);

@@ -55,8 +55,9 @@ func NormalizeEndpoint(rawValue string) (string, error) {
 
 // ConnectLink is the compact connect link for serverURL. A trailing /ws is
 // left out of the payload: every app version puts it back, and the shorter
-// payload keeps the QR code a size smaller.
-func ConnectLink(serverURL, daemonPublicKeyHex, tokenHex string) (string, error) {
+// payload keeps the QR code a size smaller. name, when set, is what the app's
+// "Pair this phone?" names the computer by, over the address it shows (n=).
+func ConnectLink(serverURL, daemonPublicKeyHex, tokenHex, name string) (string, error) {
 	compact := strings.TrimSuffix(strings.TrimSpace(serverURL), defaultSocketDir)
 	payload, err := EncodePayload(compact, daemonPublicKeyHex, tokenHex)
 	if err != nil {
@@ -64,7 +65,12 @@ func ConnectLink(serverURL, daemonPublicKeyHex, tokenHex string) (string, error)
 	}
 	params := url.Values{}
 	params.Set(payloadParam, payload)
-	return "mewla://settings?" + params.Encode(), nil
+	link := "mewla://settings?" + params.Encode()
+	// The payload stays first (scripts and the release gate read "settings?p=").
+	if name = strings.TrimSpace(name); name != "" {
+		link += "&" + url.Values{"n": {name}}.Encode()
+	}
+	return link, nil
 }
 
 // EncodePayload packs the version, server URL, public key and token.
