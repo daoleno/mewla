@@ -538,7 +538,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
         </MenuItem></If>,
     );
   const optionsMenu = (testID: string) => (
-    <Menu trigger={<View testID={testID} accessibilityLabel="Screen options" role="button" class="size-11 items-center justify-center rounded-full active:bg-white/15"><Icon name="more-horizontal" size={20} tone="onBlack" /></View>} popupClass={menuPopup()} backdropClass={MENU_BACKDROP}>
+    <Menu trigger={<View testID={testID} accessibilityLabel="Screen options" role="button" class="size-11 items-center justify-center rounded-full active:bg-white/15"><View style={{ width: 20, height: 20 }}><Icon name="more-horizontal" size={20} tone="onBlack" /></View></View>} popupClass={menuPopup()} backdropClass={MENU_BACKDROP}>
       <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{title()}</Text></View>
       {agentWindowsItem()}
       {keyed(menuKind, (kind) =>

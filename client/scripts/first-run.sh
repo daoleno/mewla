@@ -5,6 +5,8 @@
 # Open Brain, and a first message that Brain answers.
 #
 #   client/scripts/first-run.sh OUT
+#   APK=client/android/app/build/outputs/apk/preview/debug/app-preview-debug.apk client/scripts/first-run.sh OUT
+#                                     the Dev app uninstalled and that APK installed first (a fresh install, not a clear)
 #
 # Brain is the release gate's (release-flows.sh BRAIN=reply): a real Codex Brain host whose model is lib/mock-responses.py
 # on loopback ("ping-<word>" -> "pong-<word>"), under a daemon of its own (own state and HOME, loopback, no systemd-run),
@@ -60,8 +62,14 @@ phone() { "$here/phone.sh" "$@"; }
 shot() { adb -s "$S" exec-out screencap -p > "$out/$1.png"; log "$1.png"; }
 adb -s "$S" reverse --remove-all > /dev/null 2>&1 || true
 
-log "1. a fresh install's state: the Dev app's data cleared, notifications not allowed"
-adb -s "$S" shell pm clear "$pkg" > /dev/null
+if [[ -n "${APK:-}" ]]; then
+  log "1. a fresh install: the Dev app uninstalled, $(basename "$APK") installed, notifications not allowed"
+  adb -s "$S" uninstall "$pkg" > /dev/null 2>&1 || true
+  adb -s "$S" install "$APK" 2>&1 | tail -1 >&2
+else
+  log "1. a fresh install's state: the Dev app's data cleared, notifications not allowed"
+  adb -s "$S" shell pm clear "$pkg" > /dev/null
+fi
 adb -s "$S" shell pm revoke "$pkg" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
 phone dev-link
 sleep 5

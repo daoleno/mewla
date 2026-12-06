@@ -158,10 +158,10 @@ export function NavPage(props: AppNavPageProps) {
     // the title's place, ahead of the title, so they lead as on iOS. Read by key, the slots are made once.
     const android = platform.os === "android";
     const hasLeft = "headerLeft" in props;
-    // Android insets a custom title 72 dp after its own Back, a wide gap before a Session's logo: a page
-    // with its own title view draws Back itself, in the title's place, right before it.
+    // Android's system Back is Material's arrow, and it insets a custom title 72 dp after it: every page draws its
+    // own Back there, the chevron every other platform and the mock show (craft V12), right before the title.
     const ownTitle = "headerTitle" in props;
-    const ownBack = () => android && Boolean(mark() || (ownTitle && stack.canGoBack()));
+    const ownBack = () => android && Boolean(mark() || stack.canGoBack());
     const back = () => (<If when={mark()} else={<If when={ownBack()}><PlainBack back={stack.back} tone={backTone()} /></If>}>{markedBack()}</If>);
     const left = () => (<If when={!android}><If when={mark() && !rail()} else={<>{slots.headerLeft}</>}><View class="flex-row items-center gap-2">{markedBack()}{slots.headerLeft ?? null}</View></If></If>);
     // A page's own title view is as wide as the bar, not as its content (`nativeHeaderTitleWidth`): its
@@ -273,7 +273,7 @@ export function CapsuleBack(props: { testID?: string }) {
   const mark = () => (stack.canGoBack() ? backMark(tray().state.kind) : null);
   return (
     <Button testID={props.testID ?? "page-back"} accessibilityLabel={mark()?.label ?? "Back"} onPress={stack.back} class="size-11 items-center justify-center rounded-full active:bg-accent">
-      <If when={platform.os === "ios"} else={<View style={{ transform: [{ scaleX: -1 }] }}><Icon name="arrow-forward" size={22} tone="ink" /></View>}><Icon name="chevron-left" size={22} tone="ink" /></If>
+      <Icon name="chevron-left" size={22} tone="ink" />
       <If when={mark()}>{(m) => <MarkDot tone={m().tone} />}</If>
     </Button>
   );
@@ -290,7 +290,7 @@ type BackTone = "ink" | "onBlack";
 function PlainBack(props: { back: () => void; tone?: BackTone }) {
   return (
     <Button hitSlop={2} testID="page-back" accessibilityLabel="Back" onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
-      <View style={{ transform: [{ scaleX: -1 }] }}><Icon name="arrow-forward" size={22} tone={props.tone ?? "ink"} /></View>
+      <Icon name="chevron-left" size={22} tone={props.tone ?? "ink"} />
     </Button>
   );
 }
@@ -299,7 +299,7 @@ function PlainBack(props: { back: () => void; tone?: BackTone }) {
 function MarkedBack(props: { mark: { tone: "grey" | "red"; label: string }; back: () => void; tone?: BackTone }) {
   return (
     <Button hitSlop={2} testID="page-back" accessibilityLabel={props.mark.label} onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
-      <If when={platform.os === "ios"} else={<View style={{ transform: [{ scaleX: -1 }] }}><Icon name="arrow-forward" size={22} tone={props.tone ?? "ink"} /></View>}><Icon name="chevron-left" size={22} tone={props.tone ?? "ink"} /></If>
+      <Icon name="chevron-left" size={22} tone={props.tone ?? "ink"} />
       <MarkDot tone={props.mark.tone} />
     </Button>
   );
