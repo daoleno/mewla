@@ -16,18 +16,27 @@ func TestWaitQuietReturnsFalseWithoutEvents(t *testing.T) {
 }
 
 func TestWaitQuietWaitsForTheBurstToEnd(t *testing.T) {
+	// Measured from the burst's own events, not from the start: the first event is queued
+	// before the wait (a runner that ran the sender late once lost it to the 40 ms first
+	// window, 12-06), and the burst's 5 ms gaps leave the 250 ms quiet window a wide margin.
+	const quiet = 250 * time.Millisecond
 	events := make(chan struct{}, 16)
+	events <- struct{}{}
+	lastSent := make(chan time.Time, 1)
 	go func() {
-		for i := 0; i < 5; i++ {
-			time.Sleep(15 * time.Millisecond)
+		var sent time.Time
+		for i := 0; i < 4; i++ {
+			time.Sleep(5 * time.Millisecond)
+			sent = time.Now() // before the send: the wait cannot see the event earlier
 			events <- struct{}{}
 		}
+		lastSent <- sent
 	}()
-	start := time.Now()
-	saw, err := waitQuiet(context.Background(), events, 40*time.Millisecond, 50*time.Millisecond, time.Second)
-	// Five events 15 ms apart end at about 75 ms; quiet then needs 50 more.
-	if err != nil || !saw || time.Since(start) < 110*time.Millisecond || time.Since(start) > 400*time.Millisecond {
-		t.Fatalf("saw %v err %v after %v", saw, err, time.Since(start))
+	saw, err := waitQuiet(context.Background(), events, 40*time.Millisecond, quiet, 10*time.Second)
+	returned := time.Now()
+	last := <-lastSent
+	if err != nil || !saw || returned.Sub(last) < quiet || returned.Sub(last) > quiet+2*time.Second {
+		t.Fatalf("saw %v err %v, returned %v after the burst's last event", saw, err, returned.Sub(last))
 	}
 }
 

@@ -283,7 +283,9 @@ func TestConcurrencyAndOperatorSurfaceExposeMetadataOnly(t *testing.T) {
 
 func TestForwardKeepsOneWayTrafficAlivePastSharedIdleWindow(t *testing.T) {
 	server := newTestRelay(t)
-	server.config.IdleTimeout = 35 * time.Millisecond
+	// Twelve 40 ms gaps cross the 200 ms window more than twice; each gap leaves 160 ms for a
+	// runner's stall. 35 ms against 15 ms gaps left 20 ms, and a busy macOS runner went past it.
+	server.config.IdleTimeout = 200 * time.Millisecond
 	leftRelay, leftPeer := tcpConnectionPair(t)
 	rightRelay, rightPeer := tcpConnectionPair(t)
 	defer leftPeer.Close()
@@ -296,10 +298,10 @@ func TestForwardKeepsOneWayTrafficAlivePastSharedIdleWindow(t *testing.T) {
 		close(done)
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	_ = leftPeer.SetDeadline(deadline)
 	_ = rightPeer.SetDeadline(deadline)
-	for index := byte(0); index < 8; index++ {
+	for index := byte(0); index < 12; index++ {
 		if _, err := leftPeer.Write([]byte{index}); err != nil {
 			t.Fatalf("one-way write %d after shared activity: %v", index, err)
 		}
@@ -310,7 +312,7 @@ func TestForwardKeepsOneWayTrafficAlivePastSharedIdleWindow(t *testing.T) {
 		if received[0] != index {
 			t.Fatalf("one-way byte=%d want=%d", received[0], index)
 		}
-		time.Sleep(15 * time.Millisecond)
+		time.Sleep(40 * time.Millisecond)
 	}
 
 	cancel()

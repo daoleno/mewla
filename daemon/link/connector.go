@@ -304,8 +304,10 @@ func (connector *Connector) runRegisteredRelay(
 			case <-pingDone:
 				return
 			case <-ctx.Done():
-				_ = selected.conn.SetDeadline(time.Now())
-				_ = selected.conn.Close()
+				// The raw connection, not a deadline: the read loop below can re-arm its read
+				// deadline after a deadline set here, and tls.Conn.Close first writes close_notify
+				// for up to 5 s to a relay that may not be reading. Cancelled, nothing is owed.
+				_ = selected.conn.NetConn().Close()
 				return
 			}
 		}

@@ -3,6 +3,7 @@ package modelprofiles
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -86,8 +87,8 @@ func detectingOwner(t *testing.T) *Owner {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = owner.Close() })
-	owner.upstreamAPIDetect = func(executorID, baseURL, secret string) (string, bool) {
-		return detectUpstreamAPI(NewSafeHTTPClient(upstreamAPIProbeTimeout), executorID, baseURL, secret)
+	owner.upstreamAPIDetect = func(ctx context.Context, executorID, baseURL, secret string) (string, bool) {
+		return detectUpstreamAPI(ctx, NewSafeHTTPClient(upstreamAPIProbeTimeout), executorID, baseURL, secret)
 	}
 	return owner
 }
@@ -148,7 +149,7 @@ func TestDetectUpstreamAPIPrefersTheAgentsOwn(t *testing.T) {
 	for _, c := range cases {
 		up := &oneAPIUpstream{path: c.path}
 		srv := httptest.NewServer(up)
-		got, sure := detectUpstreamAPI(NewSafeHTTPClient(upstreamAPIProbeTimeout), c.executor, srv.URL+"/v1", "k")
+		got, sure := detectUpstreamAPI(context.Background(), NewSafeHTTPClient(upstreamAPIProbeTimeout), c.executor, srv.URL+"/v1", "k")
 		srv.Close()
 		if got != c.want || !sure {
 			t.Errorf("%s on %s: got %q sure=%v, want %q", c.executor, c.path, got, sure, c.want)
@@ -156,7 +157,7 @@ func TestDetectUpstreamAPIPrefersTheAgentsOwn(t *testing.T) {
 	}
 	busy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
 	defer busy.Close()
-	if _, sure := detectUpstreamAPI(NewSafeHTTPClient(upstreamAPIProbeTimeout), ExecutorCodex, busy.URL+"/v1", "k"); sure {
+	if _, sure := detectUpstreamAPI(context.Background(), NewSafeHTTPClient(upstreamAPIProbeTimeout), ExecutorCodex, busy.URL+"/v1", "k"); sure {
 		t.Fatalf("a 502 tells nothing about which API is served")
 	}
 }

@@ -23,7 +23,7 @@ const upstreamAPIProbeTimeout = 8 * time.Second
 // Completions: thinking and prompt caching survive it, and an Anthropic
 // endpoint often offers a lossy Chat one beside it. It returns the profile
 // protocol to store ("" for the agent's own) and whether it could tell.
-func detectUpstreamAPI(client *http.Client, executorID, baseURL, secret string) (string, bool) {
+func detectUpstreamAPI(ctx context.Context, client *http.Client, executorID, baseURL, secret string) (string, bool) {
 	var order []string
 	switch executorID {
 	case ExecutorCodex:
@@ -34,7 +34,7 @@ func detectUpstreamAPI(client *http.Client, executorID, baseURL, secret string) 
 		return "", false
 	}
 	for i, protocol := range order {
-		served, answered := probeUpstreamAPI(client, baseURL, apiOfProtocol(protocol), secret)
+		served, answered := probeUpstreamAPI(ctx, client, baseURL, apiOfProtocol(protocol), secret)
 		if !answered {
 			return "", false
 		}
@@ -48,13 +48,13 @@ func detectUpstreamAPI(client *http.Client, executorID, baseURL, secret string) 
 	return "", false
 }
 
-func probeUpstreamAPI(client *http.Client, baseURL, api, secret string) (served, answered bool) {
+func probeUpstreamAPI(ctx context.Context, client *http.Client, baseURL, api, secret string) (served, answered bool) {
 	path, body := translate.ProbeEndpoint(api)
 	target, err := UpstreamRequestURL(baseURL, "/v1"+path)
 	if err != nil {
 		return false, false
 	}
-	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(body))
 	if err != nil {
 		return false, false
 	}
@@ -100,7 +100,7 @@ func (o *Owner) detectSavedUpstreamAPIs(ctx context.Context) {
 		if secret = strings.TrimSpace(secret); secret == "" && !keyless(profile) {
 			continue
 		}
-		api, sure := o.upstreamAPIDetect(executorFromClient(profile.Client), profile.BaseURL, secret)
+		api, sure := o.upstreamAPIDetect(ctx, executorFromClient(profile.Client), profile.BaseURL, secret)
 		secret = ""
 		if !sure || api == "" || ctx.Err() != nil {
 			continue

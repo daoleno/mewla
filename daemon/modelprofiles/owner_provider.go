@@ -1,6 +1,7 @@
 package modelprofiles
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -567,7 +568,7 @@ func (o *Owner) UpsertProviderConnection(in ProviderConnectionInput, apiKey stri
 			}
 		}
 		if secret != "" || keyless(profile) {
-			detectedAPI, detected = o.upstreamAPIDetect(executorFromClient(profile.Client), profile.BaseURL, secret)
+			detectedAPI, detected = o.upstreamAPIDetect(context.Background(), executorFromClient(profile.Client), profile.BaseURL, secret)
 		}
 	}
 

@@ -141,7 +141,7 @@ type Owner struct {
 	creds         CredentialStore
 	// upstreamAPIDetect finds the API a custom endpoint speaks when it is
 	// saved (detectUpstreamAPI; tests replace it).
-	upstreamAPIDetect func(executorID, baseURL, secret string) (string, bool)
+	upstreamAPIDetect func(ctx context.Context, executorID, baseURL, secret string) (string, bool)
 	// failover moves model requests from a failing connection to its
 	// fallback, for the router and the gateway alike.
 	failover *failover
@@ -182,6 +182,9 @@ type Owner struct {
 	backgroundCtx    context.Context
 	cancelBackground context.CancelFunc
 	background       sync.WaitGroup
+	// detecting is the start's look for saved connections' APIs; Close joins it
+	// once it has let go of mu (the look's refresh takes locks Close holds).
+	detecting sync.WaitGroup
 }
 
 // SessionLaunchPlan is the secret-free result of resolving a profile for create.
@@ -340,8 +343,8 @@ func StartOwner(cfg OwnerConfig) (*Owner, error) {
 		nativeMonitors:  map[string]*codexctl.Monitor{},
 	}
 	if cfg.DetectUpstreamAPI {
-		o.upstreamAPIDetect = func(executorID, baseURL, secret string) (string, bool) {
-			return detectUpstreamAPI(NewSafeHTTPClient(upstreamAPIProbeTimeout), executorID, baseURL, secret)
+		o.upstreamAPIDetect = func(ctx context.Context, executorID, baseURL, secret string) (string, bool) {
+			return detectUpstreamAPI(ctx, NewSafeHTTPClient(upstreamAPIProbeTimeout), executorID, baseURL, secret)
 		}
 	}
 	modelsDevPath := ""
@@ -423,10 +426,13 @@ func StartOwner(cfg OwnerConfig) (*Owner, error) {
 		_ = o.Close()
 		return nil, listenErr
 	}
-	// Not joined by Close (which holds o.mu while it waits): it takes no
-	// owner lock and stops with the background context.
+	// Stops with the background context; Close joins it after letting go of o.mu.
 	if o.upstreamAPIDetect != nil {
-		go o.detectSavedUpstreamAPIs(o.backgroundCtx)
+		o.detecting.Add(1)
+		go func() {
+			defer o.detecting.Done()
+			o.detectSavedUpstreamAPIs(o.backgroundCtx)
+		}()
 	}
 	return o, nil
 }
@@ -686,6 +692,14 @@ func (o *Owner) Close() error {
 	if o == nil {
 		return nil
 	}
+	err := o.closeLocked()
+	// The start's detection writes the gateway's projection when it finds an API:
+	// nothing it writes outlives Close (a test's state directory went while it wrote).
+	o.detecting.Wait()
+	return err
+}
+
+func (o *Owner) closeLocked() error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.closed {

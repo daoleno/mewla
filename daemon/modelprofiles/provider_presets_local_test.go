@@ -81,7 +81,7 @@ func TestLocalPresetsTakeNoKeyAndFindTheirAPI(t *testing.T) {
 	owner, _ := newDurableOwner(t, t.TempDir())
 	defer owner.Close()
 	var asked []string
-	owner.upstreamAPIDetect = func(executorID, baseURL, secret string) (string, bool) {
+	owner.upstreamAPIDetect = func(_ context.Context, executorID, baseURL, secret string) (string, bool) {
 		asked = append(asked, baseURL+"|"+secret)
 		return ProtocolOpenAIChat, true
 	}
