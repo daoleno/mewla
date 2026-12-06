@@ -80,9 +80,11 @@ export function Capsule(props: {
   const height = () => (compact() ? CAPSULE.compactHeight : props.twoLines?.() ? CAPSULE.heightTwoLines : CAPSULE.height);
   return (
     <View testID={props.testID ?? "capsule-layer"} class="absolute left-0 right-0 top-0 flex-col" style={{ pointerEvents: "box-none", display: props.hidden?.() ? "none" : "flex" }}>
-      {/* Canvas down to the capsule's bottom edge (its sides included), then a fade: content passing under it dissolves
-          instead of being cut at its edge with a card's top showing either side (craft V01). */}
-      <CanvasFade testID="capsule-fade" edge="top" solid={() => top() + CAPSULE.top + height()} fade={CAPSULE.fade} />
+      {/* Expanded, the capsule spans the screen: canvas down to its bottom edge (its sides included), then a fade, so content
+          passing under it dissolves instead of being cut at its edge with a card's top showing either side (craft V01).
+          Compact, it is a small pill: canvas only under the status bar and the 6 above the pill, then the fade, so the thread
+          stays readable beside it (owner 12-07: a band behind a bar must not hide more than the bar). */}
+      <CanvasFade testID="capsule-fade" edge="top" solid={() => top() + CAPSULE.top + (compact() ? 0 : height())} fade={CAPSULE.fade} />
       <View style={{ paddingTop: top() + CAPSULE.top, paddingLeft: CAPSULE.side, paddingRight: CAPSULE.side, gap: 4, pointerEvents: "box-none" }}>
         {/* Its testID says which layout shows (a test reads no sizes). */}
         <View testID={props.collapsed() ? "capsule-collapsed" : "capsule"} class="flex-row items-center rounded-full border border-border bg-sheet-surface"
