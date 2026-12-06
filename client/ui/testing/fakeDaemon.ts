@@ -310,6 +310,13 @@ export class FakeDaemon {
         const snoozed = frame.type === "snooze_calendar_item" ? { snoozed_until: new Date(Date.now() + Number(frame.snooze_minutes) * 60_000).toISOString() } : { status: existing.kind === "event" ? existing.status : "completed" };
         return reply("calendar_item_updated", { calendar_item: this.upsert({ ...existing, ...snoozed, acked_at: existing.alerted_at }) });
       }
+      // One Work's page by its id, current or open (handleBrainWorkDetail): an id the computer does not have fails.
+      case "brain_work_detail": {
+        const brain = (this.state.brain ?? {}) as { current_work?: Record<string, unknown>[]; open_work?: Record<string, unknown>[] };
+        const work = [...(brain.current_work ?? []), ...(brain.open_work ?? [])].find((w) => w.work_id === frame.id);
+        if (!work) return reply("error", { code: "brain_work_detail_failed", message: "This Work no longer exists." });
+        return reply("brain_work_detail", { work: { worker_sessions: [], ...work } });
+      }
       case "brain_work_action": {
         const brain = (this.state.brain ?? {}) as { current_work?: Record<string, unknown>[] };
         const work = brain.current_work?.find((w) => w.work_id === frame.id);

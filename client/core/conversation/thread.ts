@@ -213,6 +213,20 @@ export function rememberInterfaceConversation(cacheKey: string, conversation: Co
   }
 }
 
+/** How many of the thread's last messages a cold start shows (SPEC §16.2: the last content first, craft wave 5). */
+export const KEPT_CONVERSATION_EVENTS = 40;
+
+/** The thread as a cold start keeps it: its last messages only, no Activity. */
+export function keptConversation(conversation: CodexConversation): CodexConversation {
+  return { ...conversation, activity: undefined, events: conversation.events.slice(-KEPT_CONVERSATION_EVENTS) };
+}
+
+/** A thread kept from the last run, shown until this run's copy comes in; never over one this run already has. */
+export function seedInterfaceConversation(cacheKey: string, conversation: CodexConversation) {
+  if (conversationCache.has(cacheKey)) return;
+  rememberInterfaceConversation(cacheKey, keptConversation(conversation));
+}
+
 export function forgetInterfaceConversationsOutsideServer(serverId: string) {
   for (const key of Array.from(conversationCache.keys())) {
     if (!key.startsWith(`${serverId}:`)) conversationCache.delete(key);

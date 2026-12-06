@@ -209,12 +209,6 @@ const brain = {
   open_work: [],
 };
 
-const DOCS_DETAIL = {
-  work_id: IDS.docsWork, revision: 4, title: "Docs refresh", status: "running", created_at: today("13:20"), updated_at: at(1),
-  summary: "Refresh the atlas-docs guides for the new API: quickstart, screenshots and the generated reference.",
-  worker_sessions: docsWorkers.map(joined),
-};
-
 /** The phone's time zone, else UTC. */
 function zone(): string {
   try { return new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
@@ -265,7 +259,6 @@ export function scenario(): FakeDaemonState & { assets: Record<string, string> }
       "/home/me/work/landing-site/shots/pricing-desktop.png": WIDE,
     },
     replies: {
-      brain_work_detail: { type: "brain_work_detail", work: DOCS_DETAIL },
       approval_decision: { type: "approval_decided" },
       // Every Session's folder is a repository (the mock's `#git/ratelimit`): the header shows its Git button.
       git_diff_status: { type: "git_diff_status", status: {

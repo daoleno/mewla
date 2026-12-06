@@ -4,7 +4,8 @@ import { Chat } from "../core/conversation/chat";
 import { chatCacheKey, Draft } from "../core/conversation/draft";
 import { brainThreadReadingScope } from "../core/timeline/readingPlace";
 import { createOutbox } from "../core/conversation/outboxRuntime";
-import { forgetInterfaceConversationsOutsideServer, initialInterfaceChatThreadState, type InterfaceChatThreadState } from "../core/conversation/thread";
+import { forgetInterfaceConversationsOutsideServer, initialInterfaceChatThreadState, keptConversation, seedInterfaceConversation, type InterfaceChatThreadState } from "../core/conversation/thread";
+import type { CodexConversation } from "../core/conversation/conversation";
 import { getCurrentServerId, getServers, markOnboarded, saveServer, setCurrentServerId, updateServer, type StoredServer } from "../core/servers";
 import { learnDirectAddresses, withDirectAddresses } from "../core/link/directAddresses";
 import { provenLinkRouteChange } from "../core/link/routeUpgrade";
@@ -315,10 +316,12 @@ function applyBrainSnapshot(server: StoredServer, owner: Transport, snapshot: Br
   });
   openHost = host.id;
   let waiting = sameThread;
+  const live = !routedBrainThread();
   const show = (state: InterfaceChatThreadState) => {
     if (waiting && !state.conversation && !state.error) return;
     waiting = false;
     brainThread.set(state);
+    if (live && state.conversation?.events.length) keepLastConversation(server.id, chat.cacheKey, state.conversation);
   };
   show(chat.current);
   stopChat = chat.onChange(show);
@@ -332,11 +335,31 @@ function applyBrainSnapshot(server: StoredServer, owner: Transport, snapshot: Br
  */
 const LAST_BRAIN_CHAT = "mewla:v1:brain_last_chat:";
 
+/**
+ * Brain's thread as it last showed (its last messages, `keptConversation`), so a cold start opens on them rather than an
+ * empty chat until the computer answers (SPEC §16.2: the last content first). Written a moment after the thread settles.
+ */
+const LAST_BRAIN_CONVERSATION = "mewla:v1:brain_last_conversation:";
+const KEEP_AFTER_MS = 1500;
+let keepTimer: ReturnType<typeof setTimeout> | null = null;
+
+function keepLastConversation(serverId: string, cacheKey: string, conversation: CodexConversation): void {
+  if (keepTimer) clearTimeout(keepTimer);
+  keepTimer = setTimeout(() => {
+    keepTimer = null;
+    void Storage.setItem(LAST_BRAIN_CONVERSATION + serverId, JSON.stringify({ key: cacheKey, conversation: keptConversation(conversation) })).catch(() => {});
+  }, KEEP_AFTER_MS);
+}
+
 async function reopenLastBrainChat(server: StoredServer, owner: Transport): Promise<void> {
   try {
     const raw = await Storage.getItem(LAST_BRAIN_CHAT + server.id);
     const last = raw ? (JSON.parse(raw) as BrainSnapshot) : null;
     if (!last?.host_worker?.id || !last.chat_thread_id || transport !== owner || brain()) return;
+    const kept = await Storage.getItem(LAST_BRAIN_CONVERSATION + server.id).catch(() => null);
+    const shown = kept ? (JSON.parse(kept) as { key?: string; conversation?: CodexConversation }) : null;
+    if (transport !== owner || brain()) return;
+    if (shown?.key && Array.isArray(shown.conversation?.events)) seedInterfaceConversation(shown.key, shown.conversation);
     applyBrainSnapshot(server, owner, last);
   } catch {
     // Nothing remembered: the first snapshot opens the chat.

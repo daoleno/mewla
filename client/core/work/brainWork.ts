@@ -70,7 +70,8 @@ export async function setWorkShown(transport: CalendarTransport, workId: string,
 export async function workDetail(transport: CalendarTransport, workId: string): Promise<BrainWorkDetail> {
   const frame = await transport.request<Frame>("brain_work_detail", { id: workId }, { reply: "brain_work_detail", errors: ["error", "brain_work_detail_failed"], timeoutMs: 15_000 });
   const work = frame.work as BrainWorkDetail | undefined;
-  if (!work?.work_id) throw new Error("This Work no longer exists.");
+  // A page is only ever this Work's: an answer about another (or none) is "not found", never borrowed (craft V10).
+  if (!work?.work_id || work.work_id !== workId) throw new Error("This Work no longer exists.");
   return { ...work, worker_sessions: work.worker_sessions ?? [] };
 }
 

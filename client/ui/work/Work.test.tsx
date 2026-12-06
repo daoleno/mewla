@@ -253,6 +253,18 @@ describe("Brain's Work", () => {
     expect(app.texts()).not.toContain("This Work is no longer open");
   }, 20_000);
 
+  test("a link to a Work the computer does not have says so, and never borrows another Work's page (craft V10)", async () => {
+    const at = now();
+    // A computer that answers with some other Work: the page is still "not found".
+    const app = await workApp({ brain: brain(), replies: { brain_work_detail: { type: "brain_work_detail", work: {
+      work_id: "w-other", revision: 1, title: "someone-else", status: "running", created_at: at, updated_at: at, worker_sessions: [],
+    } } } });
+    await openWork(app, "nope-404");
+    await app.waitFor("text:This Work no longer exists.");
+    expect(app.texts()).not.toContain("someone-else");
+    expect(app.count("id:work-workers")).toBe(0);
+  }, 20_000);
+
   test("Work detail shows the Work's brief, labelled, four lines until tapped: an open Work asks the computer for it once", async () => {
     const at = now();
     const objective = "Ship the beta: fix the checkout flake, refresh the docs screenshots, and tag 0.4.0 once CI is green.";
