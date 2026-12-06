@@ -200,9 +200,12 @@ const brain = {
   host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me/workspace", command: "claude", provider: "claude", started_at: ago(6 * HOUR) },
   current_work: [
     { work_id: IDS.docsWork, revision: 4, title: "Docs refresh", status: "running", progress_mode: "owned", unread_result: false, attempt_session_id: "quickstart", attempt_delegated: true,
+      // Judged progress (SPEC §11): the ring round the row's tile, as the mock's segments were (craft V07).
+      progress: { stage: "moving", percent: 60 },
       summary: "Refresh the atlas-docs guides for the new API: quickstart, screenshots and the generated reference.", created_at: today("13:20"), updated_at: at(1),
       worker_sessions: docsWorkers.map(joined) },
     { work_id: IDS.pricingWork, revision: 2, title: "Pricing page rework", status: "running", progress_mode: "owned", unread_result: false, attempt_session_id: "pricing", attempt_delegated: true,
+      progress: { stage: "moving", percent: 35 },
       summary: "Three plans, a comparison table and an annual toggle on landing-site, matching the new tokens.", created_at: today("12:58"), updated_at: at(1),
       worker_sessions: [joined({ ...byId("pricing"), t: 12 })] },
   ],
