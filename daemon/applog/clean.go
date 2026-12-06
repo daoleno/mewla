@@ -83,7 +83,7 @@ func ErrorText(err error) string {
 }
 
 // idLike matches the ids that differ between otherwise identical failures:
-// uuids, and prefixed hex ids such as rw-4371ae98a0b62ef56c.
+// uuids, and prefixed hex ids such as rw-4d5e6f7a8b9c0d1e2f.
 var idLike = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[a-z]{1,6}-[0-9a-f]{8,}\b`)
 
 // groupLines joins lines with "; ", folding lines that differ only by an id.

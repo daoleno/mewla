@@ -122,7 +122,7 @@ func TestComponentMadeBeforeSetupStillUsesTheLiveSink(t *testing.T) {
 
 func TestJoinedErrorFoldsToOneLine(t *testing.T) {
 	var errs []error
-	for _, id := range []string{"rw-03b74bf15868d98964", "rw-0852abb148d16b2ef3", "rw-17948578a2526f06a1"} {
+	for _, id := range []string{"rw-1a2b3c4d5e6f7a8b9c", "rw-2b3c4d5e6f7a8b9c0d", "rw-3c4d5e6f7a8b9c0d1e"} {
 		errs = append(errs, fmt.Errorf("the program in this Session has ended: %s", id))
 	}
 	errs = append(errs, errors.New("host lane stalled"))
@@ -132,7 +132,7 @@ func TestJoinedErrorFoldsToOneLine(t *testing.T) {
 	if strings.Count(got, "\n") != 1 {
 		t.Fatalf("one line expected: %q", got)
 	}
-	if !strings.Contains(got, "the program in this Session has ended: rw-03b74bf15868d98964 (and 2 more like it)") || !strings.Contains(got, "host lane stalled") {
+	if !strings.Contains(got, "the program in this Session has ended: rw-1a2b3c4d5e6f7a8b9c (and 2 more like it)") || !strings.Contains(got, "host lane stalled") {
 		t.Errorf("fold: %q", got)
 	}
 }

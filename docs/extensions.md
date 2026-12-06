@@ -34,7 +34,7 @@ expired: tap the service's **Connect** to start again.
 If a sign-in comes back without connecting, the card names the step that
 failed: the service didn't complete sign-in, didn't accept it, its tools
 couldn't be loaded, or this computer couldn't save the account. The daemon log
-has a matching `plugins:` line with the cause, never a credential. Connect again
+has a matching `plugins` line with the cause, never a credential. Connect again
 after fixing the cause.
 
 For GitHub, Mewla shows a device code in large type; tap **Copy code and open

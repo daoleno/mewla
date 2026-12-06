@@ -42,7 +42,7 @@ or stopped, a Session or Work began or ended, remote access connected or
 dropped, and every problem with its cause. On a terminal a line looks like this:
 
 ```text
-17:24:43 WARN  brain      reconciliation failed  work=w-91c2  err="the program in this Session has ended: rw-03b7… (and 14 more like it)"
+17:24:43 WARN  brain      reconciliation failed  work=w-91c2  err="the program in this Session has ended: rw-1a2b… (and 14 more like it)"
 ```
 
 The columns are the time, the level (`INFO`, `WARN`, `ERROR`; `DEBUG` only when
@@ -82,13 +82,17 @@ tail -n 50 ~/.mewla/logs/daemon.log
 ### When the phone's screen stops updating
 
 The app reports a few moments only it can see as one line each in the daemon
-log: `client diagnostic device=<id> event=<name> ...`. `stream_gap` means a live
+log: `client diagnostic device=<id> event=<name> ...`. The routine ones
+(`link_drop`, `link_move`, `chat_slow`, `ws_closed`) are debug lines, so start
+the daemon with `MEWLA_LOG_LEVEL=debug` before reproducing a stuck screen;
+the others are warnings. `stream_gap` means a live
 conversation skipped a revision and resubscribed, `snapshot_wait` means no
 snapshot came back within 8 seconds of subscribing, `send_unsettled` means a
 send was not confirmed, and `pending_unreconciled` means a confirmed send
 still had no row 45 seconds later. A connection that dropped without a clean
-close is logged as `websocket: client connection lost ... device=<id> cause=<who>`,
-and so is any connection that was sent more than 1 MiB, even when it ended cleanly.
+close is logged as `client connection lost ... device=<id> cause=<who>` (a debug
+line when the phone closed it, a warning for the other causes), and so is any
+connection that was sent more than 1 MiB, even when it ended cleanly.
 The cause says which end hung up:
 
 - `peer-closed`: the phone, or something between it and the daemon (a tunnel,
@@ -120,7 +124,7 @@ every 10 seconds per device.
 
 When a phone or browser is turned away with `401` (or `404` on the cat's
 files), the daemon says why in one line,
-`auth: refused <method> <path> purpose=<p> reason=<why> device=<id> remote=<addr>`,
+`auth refused a request method=<m> path=<p> purpose=<p> reason=<why> device=<id> addr=<addr>`,
 at most once every 30 seconds per reason and device (the line says how many
 more were held back). The reasons are `malformed-header`, `wrong-daemon`,
 `clock-skew` (the phone's clock is more than 5 minutes from the computer's;
@@ -173,7 +177,7 @@ phone reports as an SSL or TLS error; the card shows that error under its
 advice, but no certificate or proxy is at fault. Wake or start the computer,
 then run `mewla doctor` there: its remote access line says whether it is
 connected to the relay and, if not, why (also in `~/.mewla/logs/daemon.log` as
-`Remote access offline: …`). If the computer is running and connected, the
+`remote access offline`). If the computer is running and connected, the
 phone's network may be blocking the relay: try another network.
 
 ## It paired, but no Sessions appear or agents fail to start
@@ -223,7 +227,7 @@ Brain decides what to do with its Work.
 - You are not notified about the Session you are looking at.
 - Each push is a single attempt; a missed one does not come back. The state is
   in the app when you open it.
-- The daemon logs a failed or undelivered push (`push: ... failed`). Run it
+- The daemon logs a failed or undelivered push (`a device did not get the notification`). Run it
   with `MEWLA_LOG_LEVEL=debug` to see skipped ones too.
 - Remote push on iOS is not yet available in official builds.
 - A fork's own build needs its own Expo project and Firebase app; see
