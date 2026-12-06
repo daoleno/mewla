@@ -18,6 +18,8 @@ describe("one line cut at a word", () => {
 
   test("never after a hyphen or a stop: the cut keeps whole words", () => {
     expect(wordCut([line("14-day or 7-", 120), line("day trial?", 80)], 220, 15)).toBe("14-day or…");
+    // The hyphen's fragment gone is room enough: no second word goes.
+    expect(wordCut([line("Run git push origin fix/rate-", 216), line("limit-window", 80)], 220, 15)).toBe("Run git push origin…");
     expect(wordCut([line("Ships tonight. ", 120), line("Then the docs", 80)], 220, 15)).toBe("Ships tonight…");
   });
 

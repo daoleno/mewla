@@ -5,11 +5,13 @@ import { FIXTURE_NOW, storage } from "../fixture/scenario";
 // The owner's capture (11-23): on the Mac's narrowest column "1 needs you · 1 new" sat on one line and "3 running"
 // wrapped onto the project chips. The counts are one line in every column: the words while they fit, else dots and numbers.
 type Screen = { shows(selector: string): boolean };
+/** A count says `text`, with the sentence's comma after it or without ("3 running, 1 new, 1 needs you"). */
+const shows = (app: Screen, kind: string, text: string) => app.shows(`id:tray-count-${kind} >> text:${text}`) || app.shows(`id:tray-count-${kind} >> text:${text},`);
 /** What each count of the owner's set says in the tray's title, the longest form first. */
 const owner = (app: Screen) => [["needs", ["1 needs you", "1"]], ["fresh", ["1 new"]], ["running", ["3 running", "3"]]].map(([kind, forms]) =>
-  (forms as string[]).find((text) => app.shows(`id:tray-count-${kind} >> text:${text}`)) ?? "");
+  (forms as string[]).find((text) => shows(app, kind as string, text)) ?? "");
 const busy = (app: Screen) => [["needs", ["12 need you", "12"]], ["fresh", ["14 new"]], ["running", ["17 running", "17"]]].map(([kind, forms]) =>
-  (forms as string[]).find((text) => app.shows(`id:tray-count-${kind} >> text:${text}`)) ?? "");
+  (forms as string[]).find((text) => shows(app, kind as string, text)) ?? "");
 
 /** Every count drawn whole inside the title: none runs past its right edge (the title clips). */
 const fits = (app: { layout(selector: string): { x: number; width: number } | null }) => {
@@ -56,7 +58,7 @@ describe("the tray's counts on a narrow column", () => {
     const wide = await open(SQUEEZE, { platform: "web", width: 1280, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
     await wide.waitFor("id:tray-count-running", { timeout: 15_000 });
     await wide.host.send("squeeze.set", OWNER);
-    await wide.waitFor("text:1 new", { timeout: 10_000 });
+    await wide.waitUntil(() => shows(wide, "fresh", "1 new"), { timeout: 10_000 });
     expect(owner(wide)).toEqual(["1", "1 new", "3"]);
     expect(fits(wide)).toBe(true);
     for (const [width, expected] of [[320, ["1", "1 new", "3"]], [390, ["1 needs you", "1 new", "3"]], [600, ["1 needs you", "1 new", "3 running"]]] as const) {
@@ -65,7 +67,7 @@ describe("the tray's counts on a narrow column", () => {
       await phone.waitFor("text:3 running", { timeout: 15_000 });
       await phone.host.send("squeeze.set", OWNER);
       await phone.press("id:state-control");
-      await phone.waitFor("text:1 new", { timeout: 10_000 });
+      await phone.waitUntil(() => shows(phone, "fresh", "1 new"), { timeout: 10_000 });
       await phone.waitFor("id:tray-count-running", { timeout: 10_000 });
       await phone.waitUntil(() => owner(phone).every(Boolean), { timeout: 5_000 });
       expect(owner(phone)).toEqual(expected as unknown as string[]);

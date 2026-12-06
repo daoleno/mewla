@@ -22,10 +22,11 @@ export function wordCut(lines: readonly { text: string; width: number }[], room:
     const at = Math.max(words.search(/\S+$/u) - 1, 0);
     words = words.slice(0, at).replace(TRAILING, "");
   };
-  // A line that ended after a hyphen keeps whole words only: "14-day or 7-" is "14-day or".
-  if (/[\-‐–—]$/u.test(words)) dropLast();
+  // A line that ended after a hyphen keeps whole words only: "14-day or 7-" is "14-day or", which leaves room for "…".
+  const afterHyphen = /[\-‐–—]$/u.test(words);
+  if (afterHyphen) dropLast();
   // Room for "…" after the words: the line that filled the row gives up its last word (two, if that one was a letter).
-  if (lines[0]!.width + ellipsis > room) {
+  else if (lines[0]!.width + ellipsis > room) {
     const before = words.length;
     dropLast();
     if (before - words.length < 3 && words) dropLast();

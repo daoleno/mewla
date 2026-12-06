@@ -455,14 +455,17 @@ function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFi
     return r === null ? 0 : measuredForm(parts(), r, size, dot, drawn);
   };
   const textClass = props.mac ? "text-mac-row font-semibold" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title";
-  // The wide pane's title, when every word fits, is one sentence, running first (SPEC §14, the mock: "12 running,
-  // 3 need you", 17/600, no dots, craft V09); each part still filters. Short of room it takes the dotted forms.
-  const sentence = () => Boolean(props.pane && !props.mac && form() === 0);
+  // The title, when every word fits, is one sentence, running first, on the phone's tray and the wide pane alike (the
+  // mock: "12 running, 3 need you", no dots, craft V08); each part still filters. Short of room it takes the dotted
+  // forms. The Mac's pane keeps its own (DESIGN-MAC.md).
+  const sentence = () => Boolean(!props.mac && form() === 0);
   const SENTENCE_ORDER = { running: 0, fresh: 1, needs: 2 } as const;
+  // One word space after each comma: the counts are separate buttons, so the gap between them is the space.
+  const SPACE: Record<number, number> = { 17: 5, 20: 6 };
   const shownParts = () => (sentence() ? [...parts()].sort((a, b) => SENTENCE_ORDER[a.kind] - SENTENCE_ORDER[b.kind]) : parts());
   const lastKind = () => shownParts()[shownParts().length - 1]?.kind;
   return (
-    <View testID="tray-title" role="header" onLayout={({ bounds }) => room.set(bounds.size.width)} class={`min-w-0 flex-1 flex-row items-center overflow-hidden ${sentence() ? "-ml-1 gap-x-0.5" : "-ml-1.5 gap-x-1"}`}>
+    <View testID="tray-title" role="header" onLayout={({ bounds }) => room.set(bounds.size.width)} class={`min-w-0 flex-1 flex-row items-center overflow-hidden ${sentence() ? "" : "-ml-1.5 gap-x-1"}`} style={sentence() ? { columnGap: SPACE[size] ?? 5 } : undefined}>
       <Each of={shownParts()} key={(part) => part.kind}>{(part) => {
         const on = () => props.filter().kind === part().kind;
         return (
@@ -473,7 +476,7 @@ function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFi
               measured.set(untracked(measured) + 1);
             }}
             onPress={() => props.onPick({ ...props.filter(), kind: on() ? undefined : part().kind })}
-            class={`shrink-0 flex-row items-center gap-1.5 rounded-full ${sentence() && !on() ? "px-1" : "px-1.5"} py-0.5 active:opacity-70 ${on() ? "bg-foreground" : ""} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
+            class={`shrink-0 flex-row items-center gap-1.5 rounded-full ${sentence() && !on() ? "px-0" : "px-1.5"} py-0.5 active:opacity-70 ${on() ? "bg-foreground" : ""} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
             <If when={!sentence() && hasDot(part().kind, form())}>
               <View style={{ width: dot, height: dot }} class={`rounded-full ${part().kind === "needs" ? "bg-seal" : on() ? "bg-background" : "bg-foreground"}`} />
             </If>
