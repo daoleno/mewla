@@ -191,6 +191,7 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
 
     def test_the_previous_releases_update_readers_reach_this_one_before_publication(self):
         stage = between(RELEASE, "  stage:\n", "  release-ready:\n")
+        self.assertIn('gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30"', stage)
         self.assertIn('./scripts/old-updater-reaches.sh "$OLD" "$VERSION" "dist-download/${{ needs.validate.outputs.tag }}"', stage)
         macos = read(".github/workflows/macos-release.yml")
         sign = between(macos, "  sign:\n", "  verify:\n")

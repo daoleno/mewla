@@ -703,7 +703,8 @@ jobs:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
-          OLD="$(git tag -l 'v*' | python3 -I -c 'import re,sys; v=sys.argv[1]; k=lambda t: tuple(map(int, t[1:].split("."))); w=tuple(map(int, re.match(r"(\d+)\.(\d+)\.(\d+)", v).groups())); s=[t for t in sys.stdin.read().split() if re.fullmatch(r"v\d+\.\d+\.\d+", t) and k(t) < w]; print(max(s, key=k) if s else "")' "$VERSION")"
+          # Pick the highest published stable release below VERSION (not raw git tags: a blocked tag has no release).
+          OLD="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' | python3 -I -c 'import re,sys; v=sys.argv[1]; k=lambda t: tuple(map(int, t[1:].split("."))); w=tuple(map(int, re.match(r"(\d+)\.(\d+)\.(\d+)", v).groups())); s=[t for t in sys.stdin.read().split() if re.fullmatch(r"v\d+\.\d+\.\d+", t) and k(t) < w]; print(max(s, key=k) if s else "")' "$VERSION")"
           test -n "$OLD"
           ./scripts/old-updater-reaches.sh "$OLD" "$VERSION" "dist-download/${{ needs.validate.outputs.tag }}"
       - name: Upload complete verified stage
