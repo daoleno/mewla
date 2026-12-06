@@ -47,8 +47,12 @@ const shot = async (name) => {
 const snap = async (name) => { await app.screenshot(name + ".png"); }; // the current viewport only, 1 s
 JS
 cd "$out"
-printf '%s\n%s\n' "$preamble" "$body" | "$nsh" test --target web --browser "$browser" "$entry" 2>&1 | grep -v -E '^\[[0-9]+:[0-9]+:' || true
-status=${PIPESTATUS[1]}
+# nsh's own status, kept past grep (and past `set -e`): a step that failed fails the run, after the pictures it made.
+set +e
+printf '%s\n%s\n' "$preamble" "$body" | "$nsh" test --target web --browser "$browser" "$entry" 2>&1 | grep -v -E '^\[[0-9]+:[0-9]+:'
+statuses=("${PIPESTATUS[@]}")
+set -e
+status=${statuses[1]}
 python3 -I - "$out" <<'PY'
 import sys, pathlib
 try:
