@@ -86,7 +86,7 @@ export function composerSize() {
 /** A page's own header on a desktop (RESULT-DESIGN-PAIRS #4): the phone's 52; the Mac window's 46, one line. */
 export function headerSize() {
   return dense({
-    phone: { bar: "h-[52px] px-4", title: "text-xl font-semibold", back: "size-10", backIcon: 20, mark: 28, name: "text-body font-semibold", sub: "text-sub", oneLine: false, action: 0, actionIcon: 22 },
+    phone: { bar: "h-[52px] px-4", title: "text-xl font-semibold", back: "size-10", backIcon: 20, mark: 22, name: "text-body font-semibold", sub: "text-sub", oneLine: false, action: 0, actionIcon: 22 },
     window: { bar: "h-[46px] pl-[18px] pr-3", title: "text-[13.5px] leading-[18px] font-semibold", back: "size-7", backIcon: 16, mark: 18, name: "text-[13.5px] leading-[18px] font-semibold", sub: "text-[12px] leading-[16px]", oneLine: true, action: 28, actionIcon: 16 },
   });
 }

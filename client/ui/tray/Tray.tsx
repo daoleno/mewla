@@ -17,7 +17,7 @@ import { Icon } from "../kit/Icon";
 import { PillButton } from "../kit/kit";
 import { homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
 import { createMenuAnchor, showMenu } from "../kit/Menu";
-import { countsForm, countsWidth, countText, hasDot, isShort } from "../../core/tray/counts";
+import { countText, hasDot, isShort, measuredForm } from "../../core/tray/counts";
 import { requestPaneKey, rowKey } from "../../core/tray/pane";
 import { servicesOpen } from "../sessions/ServicesSheet";
 import { showDeviceRequest } from "../enrollment/state";
@@ -80,6 +80,8 @@ function onAndroidBack(listener: () => boolean): void {
 const MAC_RUNNING_SHOWN = 5;
 
 const MAC_ROW = "min-h-[40px] gap-[9px] overflow-hidden rounded-lg px-2 py-1";
+/** The longest a resting finger holds the tray's order, should its lifting never be reported. */
+const FINGER_MAX = 30_000;
 
 /** A section label (caption 600, soft) with an optional link at the right ("Calendar ›", "All ›"). */
 function Label(props: { title: string; link?: string; onLink?: () => void; testID?: string }) {
@@ -293,23 +295,42 @@ export function TrayBody(props: TrayBodyProps) {
   // What the counts and the project chips leave in view (core/tray/model `filterTray`), held in the order it had while
   // the person touches or scrolls the list and for `list.settle` after (craft S11, core/tray/settle.ts); then it takes
   // its own order once, as one move.
+  // A finger resting on the list holds it for as long as it rests: the settle counts from when it lifts or the
+  // scroll ends (SPEC §16.2: a list reorders `list.settle` after the last touch; wave-4 designer veto). A scroll that
+  // takes the finger cancels its touch while it is still down, so a cancel is no lift; a finger whose lifting is never
+  // reported holds it no longer than FINGER_MAX.
   const touchedAt = signal(0);
   const settled = signal(0);
+  let downAt = 0;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(settleTimer));
-  const touch = () => {
-    touchedAt.set(Date.now());
+  const settleLater = (after: number) => {
     clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
+      if (downAt && Date.now() - downAt < FINGER_MAX) return settleLater(motion.list.settle);
+      downAt = 0;
       animateLayout();
       settled.set(untracked(settled) + 1);
-    }, motion.list.settle);
+    }, after);
   };
+  const touch = () => {
+    touchedAt.set(Date.now());
+    settleLater(motion.list.settle);
+  };
+  const fingerDown = () => {
+    downAt = Date.now();
+    touch();
+  };
+  const fingerUp = () => {
+    downAt = 0;
+    touch();
+  };
+  const holding = () => (downAt > 0 && Date.now() - downAt < FINGER_MAX) || held(untracked(touchedAt), Date.now(), motion.list.settle);
   let lastOrder: TrayOrder | null = null;
   const f = computed(() => {
     settled();
     const lists = filterTray(m(), shown());
-    const out = lastOrder && held(untracked(touchedAt), Date.now(), motion.list.settle) ? holdLists(lists, lastOrder) : lists;
+    const out = lastOrder && holding() ? holdLists(lists, lastOrder) : lists;
     lastOrder = orderOf(out);
     return out;
   });
@@ -338,7 +359,7 @@ export function TrayBody(props: TrayBodyProps) {
         <Button style={PRESS} activeStyle={PRESSED} testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="add" size={mac ? 16 : 24} tone="ink" /></Button>
       </View>
       <If when={m().projects.length}><ProjectChips filter={shown} onPick={pick} /></If>
-      <Scroll testID="tray-scroll" onScroll={touch} onTouchStartCapture={touch} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ paddingBottom: safeArea().bottom + 16 }} keyboardShouldPersistTaps="handled">
+      <Scroll testID="tray-scroll" onScroll={touch} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ paddingBottom: safeArea().bottom + 16 }} keyboardShouldPersistTaps="handled">
         <If when={m().notice}><Notice onAction={noticeAction} /></If>
         {/* The first read (SPEC §16.4 Tray): three placeholder rows from `wait.quiet` until the Workers are in. */}
         <If when={firstRead()}>
@@ -422,28 +443,15 @@ function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFi
   ].filter((part) => part.n > 0);
   const size = props.mac ? 13 : props.pane ? 17 : 20;
   const dot = props.mac ? 7 : 8;
-  // Every count in words, measured as drawn: each count keeps the width its words took whenever it showed them, and the
-  // words are kept whenever all of them fit, so a count keeps its noun ("11 running", not "● 11") wherever the room
-  // allows. Words not drawn yet use the estimate (core/tray/counts.ts), which also picks the shorter forms.
+  // Each count priced as drawn (core/tray/counts.ts `measuredForm`): a count keeps the width its words took whenever it
+  // showed them, and the text not drawn is priced at the characters' width learnt from them, so a count keeps its noun
+  // ("11 running", "3 need you") wherever the room allows; before the first layout, every word.
   const drawn = new Map<string, number>();
   const measured = signal(0);
-  const full = () => {
-    measured();
-    const list = parts();
-    // Words not drawn yet: their characters at the width a drawn count's characters came out at (its padding and dot
-    // taken off), else the estimate, which runs wide.
-    const chrome = (part: (typeof list)[number]) => countsWidth([part], 0, size, dot) - part.words.length * size * 0.56;
-    const known = list.filter((part) => drawn.has(part.words));
-    const perChar = known.length
-      ? known.reduce((sum, part) => sum + (drawn.get(part.words)! - chrome(part)) / part.words.length, 0) / known.length
-      : size * 0.56;
-    return list.reduce((sum, part) => sum + (drawn.get(part.words) ?? chrome(part) + part.words.length * perChar), 0) + Math.max(0, list.length - 1) * 4;
-  };
   const form = () => {
-    const estimate = countsForm(parts(), room(), size, dot);
+    measured();
     const r = room();
-    if (r === null) return estimate;
-    return full() <= r ? 0 : (Math.max(1, estimate) as typeof estimate);
+    return r === null ? 0 : measuredForm(parts(), r, size, dot, drawn);
   };
   const textClass = props.mac ? "text-mac-row font-semibold" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title";
   return (

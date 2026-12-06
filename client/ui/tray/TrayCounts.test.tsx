@@ -11,15 +11,26 @@ const owner = (app: Screen) => [["needs", ["1 needs you", "1"]], ["fresh", ["1 n
 const busy = (app: Screen) => [["needs", ["12 need you", "12"]], ["fresh", ["14 new"]], ["running", ["17 running", "17"]]].map(([kind, forms]) =>
   (forms as string[]).find((text) => app.shows(`id:tray-count-${kind} >> text:${text}`)) ?? "");
 
+/** Every count drawn whole inside the title: none runs past its right edge (the title clips). */
+const fits = (app: { layout(selector: string): { x: number; width: number } | null }) => {
+  const title = app.layout("id:tray-title")!;
+  return ["needs", "fresh", "running"].every((kind) => {
+    const count = app.layout(`id:tray-count-${kind}`);
+    return !count || count.x + count.width <= title.x + title.width + 0.5;
+  });
+};
+
 describe("the tray's counts on a narrow column", () => {
-  test("the Mac's pane at its least (240) holds the owner's three counts as dots, numbers and New", async () => {
+  test("the Mac's pane at its least (240) holds the owner's three counts: needs you as its dot and number, New and running in words", async () => {
     const base = phoneHost({});
     const host = { ...base, params: { ...(base.params ?? {}), devScript: { traySqueeze: "owner" } } };
     const app = await open("../fixture/MacFixtureApp.tsx", { platform: "macos", width: 1280, height: 800, storage, host, clock: { time: FIXTURE_NOW } });
     await app.waitFor("text:1 new", { timeout: 15_000 });
     await app.waitFor("id:tray-projects");
     // Not the words that do not fit, nor a count's label cut.
-    expect(owner(app)).toEqual(["1", "1 new", "3"]);
+    // Running keeps its word where it fits as drawn; needs you is its dot and number (craft wave 4).
+    expect(owner(app)).toEqual(["1", "1 new", "3 running"]);
+    expect(fits(app)).toBe(true);
     expect(app.shows("label:1 needs you")).toBe(true);
     expect(app.shows("label:3 running")).toBe(true);
     expect(app.count("id:tray-project")).toBe(3);
@@ -35,18 +46,20 @@ describe("the tray's counts on a narrow column", () => {
     const app = await open("../fixture/MacFixtureApp.tsx", { platform: "macos", width: 1280, height: 800, storage, host, clock: { time: FIXTURE_NOW } });
     await app.waitFor("text:14 new", { timeout: 15_000 });
     expect(busy(app)).toEqual(["12", "14 new", "17"]);
+    expect(fits(app)).toBe(true);
   }, 40_000);
 
   const SQUEEZE = "../fixture/TraySqueezeApp.tsx";
   const OWNER = { needs: 1, fresh: 1, running: 3 };
 
-  test("the web's wide pane at its least (280) and the phone's 320 hold the three as dots and numbers; 390 keeps running's word; a wider window all words; needs you keeps its words first where that fits (core counts.test)", async () => {
+  test("the web's wide pane at its least (280) and the phone's 320 hold the three as dots and numbers; 390 keeps needs you's words (running gives way first); a wider window all words (core counts.test)", async () => {
     const wide = await open(SQUEEZE, { platform: "web", width: 1280, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
     await wide.waitFor("id:tray-count-running", { timeout: 15_000 });
     await wide.host.send("squeeze.set", OWNER);
     await wide.waitFor("text:1 new", { timeout: 10_000 });
     expect(owner(wide)).toEqual(["1", "1 new", "3"]);
-    for (const [width, expected] of [[320, ["1", "1 new", "3"]], [390, ["1", "1 new", "3 running"]], [600, ["1 needs you", "1 new", "3 running"]]] as const) {
+    expect(fits(wide)).toBe(true);
+    for (const [width, expected] of [[320, ["1", "1 new", "3"]], [390, ["1 needs you", "1 new", "3"]], [600, ["1 needs you", "1 new", "3 running"]]] as const) {
       const phone = await open(SQUEEZE, { platform: "android", width, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
       await phone.waitFor("id:state-control", { timeout: 15_000 });
       await phone.waitFor("text:3 running", { timeout: 15_000 });
@@ -56,6 +69,7 @@ describe("the tray's counts on a narrow column", () => {
       await phone.waitFor("id:tray-count-running", { timeout: 10_000 });
       await phone.waitUntil(() => owner(phone).every(Boolean), { timeout: 5_000 });
       expect(owner(phone)).toEqual(expected as unknown as string[]);
+      expect(fits(phone)).toBe(true);
     }
   }, 90_000);
 });

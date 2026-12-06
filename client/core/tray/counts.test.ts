@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { countsForm, countsWidth, countText, type CountPart } from "./counts";
+import { countsForm, countsWidth, countText, measuredForm, type CountPart } from "./counts";
 
 const part = (kind: CountPart["kind"], n: number): CountPart => ({ kind, n, words: kind === "needs" ? (n === 1 ? "1 needs you" : `${n} need you`) : kind === "fresh" ? `${n} new` : `${n} running` });
 // Text size and dot per surface: the Mac pane 13/7, the wide pane 17/8, the phone's tray 20/8.
@@ -42,5 +42,28 @@ describe("the tray's counts form", () => {
     expect(countsWidth(busy, 3, ...MAC)).toBeLessThanOrEqual(240 - 20 - 56 - 4);
     expect(countsWidth(busy, 3, ...PANE)).toBeLessThanOrEqual(280 - 24 - 80 - 4);
     expect(countsWidth(busy, 3, ...PHONE)).toBeLessThanOrEqual(320 - 32 - 88 - 16);
+  });
+});
+
+describe("the counts priced as drawn (craft wave 4, designer veto at 320)", () => {
+  const parts: CountPart[] = [
+    { kind: "needs", n: 3, words: "3 need you" },
+    { kind: "running", n: 11, words: "11 running" },
+  ];
+  // As a phone draws them at 20 pt: about 10.4 pt a character, under the estimate's 11.2.
+  const drawn = new Map([["3 need you", 130], ["11 running", 116]]);
+
+  test("the red count keeps its noun where the drawn words leave room for it, though the estimate would drop it", () => {
+    expect(countsForm(parts, 186, 20, 8)).toBe(2);
+    expect(measuredForm(parts, 186, 20, 8, drawn)).toBe(1);
+  });
+
+  test("every word when they fit as drawn; both short only when nothing else does", () => {
+    expect(measuredForm(parts, 250, 20, 8, drawn)).toBe(0);
+    expect(measuredForm(parts, 90, 20, 8, drawn)).toBe(3);
+  });
+
+  test("nothing drawn yet: the estimate", () => {
+    for (const room of [90, 186, 220, 300]) expect(measuredForm(parts, room, 20, 8, new Map())).toBe(countsForm(parts, room, 20, 8));
   });
 });

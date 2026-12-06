@@ -33,6 +33,13 @@ describe("pictures in a chat", () => {
     await app.waitFor("id:tool-pictures >> id:chat-image-open", { timeout: 10_000 });
   }, 20_000);
 
+  test("a tool call's thumbnail keeps one line while it reads: 96 x 125 until its shape is known (SPEC 1.7)", async () => {
+    const app = await brainWithPictures();
+    await app.waitFor("id:tool-pictures >> id:chat-image", { timeout: 10_000 });
+    const box = app.layout("id:tool-pictures >> id:chat-image")!;
+    expect([Math.round(box.width), Math.round(box.height)]).toEqual([96, 125]);
+  }, 20_000);
+
   test("a tap on a picture opens the viewer on it, which steps through every picture of the thread in order", async () => {
     const app = await brainWithPictures();
     await app.waitFor("id:tool-pictures >> id:chat-image-open", { timeout: 10_000 });

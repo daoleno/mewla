@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ActivityTimelineItem } from "./activityTypes";
 import { buildTimeline } from "./model";
-import { pictureKey, samePictures, sentPictureBox, sentPictures, threadPictures, toolPictures } from "./threadPictures";
+import { pictureKey, samePictures, sentPictureBox, sentPictures, threadPictures, toolPictureBox, toolPictures } from "./threadPictures";
 import type { MessageTimelineItem, TimelineItem } from "./types";
 
 const message = (id: string, role: "user" | "assistant", body: string, attachments: MessageTimelineItem["attachments"] = []): MessageTimelineItem => ({ type: "message", id, role, body, attachments });
@@ -40,6 +40,16 @@ describe("the pictures of a thread", () => {
     const before = threadPictures([message("a1", "assistant", "![a](a.png) Look")]);
     expect(samePictures(before, threadPictures([message("a1", "assistant", "![a](a.png) Look here, the button")]))).toBe(true);
     expect(samePictures(before, threadPictures([message("a1", "assistant", "![a](a.png) Look ![b](b.png)")]))).toBe(false);
+  });
+});
+
+describe("toolPictureBox", () => {
+  test("the mock's thumbnails: 96 x 170 tall, 200 x 125 wide; 96 x 125 while it reads, so two side by side keep one line", () => {
+    expect(toolPictureBox(true)).toEqual({ width: 96, height: 170 });
+    expect(toolPictureBox(false)).toEqual({ width: 200, height: 125 });
+    expect(toolPictureBox(undefined)).toEqual({ width: 96, height: 125 });
+    // A phone column at 390: 334 pt beside the row's 24 pt inset; two reading pictures and their 8 pt gap fit.
+    expect(toolPictureBox(undefined).width * 2 + 8).toBeLessThan(334 - 24);
   });
 });
 

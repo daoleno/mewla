@@ -40,6 +40,14 @@ export function sentPictureBox(size: { width: number; height: number } | null): 
   return { width: 232, height: Math.round(Math.min(200, Math.max(112, 232 / ratio))) };
 }
 
+/**
+ * A tool call's thumbnail (SPEC §1.7, the mock): 96 × 170 tall, 200 × 125 wide. Before its shape is known, the tall one's
+ * width and the wide one's height, so pictures side by side never wrap to a second line while they read (wave-4 veto).
+ */
+export function toolPictureBox(tall: boolean | undefined): { width: number; height: number } {
+  return tall === undefined ? { width: 96, height: 125 } : tall ? { width: 96, height: 170 } : { width: 200, height: 125 };
+}
+
 /** The pictures a tool row (or each step of a folded run) produced: an agent's screenshot, an image tool's output. */
 export function toolPictures(item: ActivityTimelineItem): string[] {
   const rows = item.steps?.length ? item.steps : [item];

@@ -769,8 +769,9 @@ export function ChatTimeline(props: {
   const seenSent = props.sent ? untracked(props.sent) : 0;
   effect(() => {
     if (!props.sent || props.sent() === seenSent) return;
-    // The rows make room for the sent message over `dur.move` instead of in one frame (craft V05; Telegram, iMessage).
-    animateLayout();
+    // The rows make room for the sent message over `dur.move` instead of in one frame (craft V05; Telegram, iMessage);
+    // the message itself is there at full strength from the first frame (SPEC §16.4 Sending, wave-4 designer veto).
+    animateLayout({ arrive: "at once" });
     untracked(() => toEnd("send"));
   });
   // Where the list was while on screen. A browser drops a hidden list's scroll (its tab is

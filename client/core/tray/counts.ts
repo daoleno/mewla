@@ -35,10 +35,31 @@ export function countText(part: CountPart, form: CountsForm): string {
   return isShort(part.kind, form) ? String(part.n) : part.words;
 }
 
+/** One count's width in a form: its padding, its dot and gap when it has one, and its text at `perChar` a character. */
+export function countWidth(part: CountPart, form: CountsForm, size: number, dot: number, perChar = size * CHAR): number {
+  return PAD + (hasDot(part.kind, form) ? dot + GAP : 0) + countText(part, form).length * perChar;
+}
+
 /** The width of the counts in a form, at `size` (the text's point size) and `dot` (the dot's). */
 export function countsWidth(parts: readonly CountPart[], form: CountsForm, size: number, dot: number): number {
-  const widths = parts.map((part) => PAD + (hasDot(part.kind, form) ? dot + GAP : 0) + countText(part, form).length * size * CHAR);
-  return widths.reduce((sum, width) => sum + width, 0) + Math.max(0, parts.length - 1) * BETWEEN;
+  return parts.reduce((sum, part) => sum + countWidth(part, form, size, dot), 0) + Math.max(0, parts.length - 1) * BETWEEN;
+}
+
+/**
+ * The fullest form that fits `room`, each count priced as drawn (craft wave 4, designer veto at 320): `drawn` gives the
+ * width a count's words took when they showed; other text is priced at the characters' width learnt from those
+ * (`perChar`), else the estimate. The shortest form when none fits.
+ */
+export function measuredForm(parts: readonly CountPart[], room: number, size: number, dot: number, drawn: ReadonlyMap<string, number>): CountsForm {
+  const known = parts.filter((part) => drawn.has(part.words));
+  const perChar = known.length
+    ? known.reduce((sum, part) => sum + (drawn.get(part.words)! - countWidth(part, 0, size, dot, 0)) / part.words.length, 0) / known.length
+    : size * CHAR;
+  const width = (form: CountsForm) =>
+    parts.reduce((sum, part) => sum + (!isShort(part.kind, form) && drawn.has(part.words) ? drawn.get(part.words)! : countWidth(part, form, size, dot, perChar)), 0) +
+    Math.max(0, parts.length - 1) * BETWEEN;
+  for (const form of [0, 1, 2] as const) if (width(form) <= room) return form;
+  return 3;
 }
 
 /** The fullest form that fits `room` points (unknown before the first layout: the fullest); the shortest when none does. */

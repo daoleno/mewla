@@ -11,7 +11,7 @@ const worker = (id: string, patch: Record<string, unknown> = {}) => ({
 const permission = (id: string) => ({ id, kind: "permission", provider: "claude", title: "Run this command?", request: "git push", options: [{ number: 1, label: "Yes" }, { number: 2, label: "No" }] });
 
 describe("the tray", () => {
-  test("a touch holds the order: rows that change place wait for list.settle, then move once (craft S11)", async () => {
+  test("a touch holds the order: rows that change place wait for the finger to lift and list.settle after, then move once (craft S11)", async () => {
     const at = (id: string, updated: number) => worker(id, { cwd: `/home/me/${id}`, updated_at: updated });
     const app = await open(HARNESS, { host: { params: { workers: [at("alpha", NOW - 60_000), at("beta", NOW - 30_000)] } }, platform: "android" });
     await app.waitFor("text:2 running");
@@ -19,10 +19,16 @@ describe("the tray", () => {
     await app.waitFor("id:tray");
     const order = () => app.texts().filter((t) => t === "alpha" || t === "beta");
     const before = order();
-    await app.dragAndHold("id:tray-running >> id:tray-row >> nth=0", { x: 0, y: 0 });
+    await app.dragAndHold("id:tray-running >> id:tray-row >> nth=0", { x: 0, y: 20 });
     // The other one becomes the newest: its own order would swap them.
     const [first, second] = before;
     await app.host.send("app.workers", [at(first!, NOW - 90_000), at(second!, NOW)]);
+    await app.wait(300);
+    expect(order()).toEqual(before);
+    // A finger resting longer than list.settle still holds it (wave-4 designer veto).
+    await app.wait(1_200);
+    expect(order()).toEqual(before);
+    await app.drop();
     await app.wait(300);
     expect(order()).toEqual(before);
     await app.wait(1_200);

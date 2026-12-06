@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { motion } from "../../core/motion/tokens";
 import { isDirectPicture } from "../../core/files/pictureSave";
 import { pictureRetry } from "../../core/timeline/pictureRetry";
-import { sentPictureBox } from "../../core/timeline/threadPictures";
+import { sentPictureBox, toolPictureBox } from "../../core/timeline/threadPictures";
 import { Icon } from "../icons/Icon";
 import { delayed, linkState, SlowLine } from "../kit/wait";
 import { pictureMenu } from "./pictureActions";
@@ -77,6 +77,8 @@ export type PictureFrame = "sent" | "sent-tile" | "tool";
 
 /** Known natural dimensions of sent pictures by source: a remount (pending → echo, recycled row) draws at its shape at once. */
 const sentSizes = new Map<string, { width: number; height: number }>();
+/** Whether a tool call's picture is tall, by source: a redraw (a recycled row, the thread again) is at its shape at once. */
+const toolTall = new Map<string, boolean>();
 
 /**
  * A picture in a chat (SPEC §1.7): a reply's (the default: the text's width, 4:3), a sent one (by its shape, `sentPictureBox`), or a
@@ -86,7 +88,7 @@ const sentSizes = new Map<string, { width: number; height: number }>();
  */
 export function ChatImage(props: { src: string; alt?: string; load?: PictureLoader; frame?: PictureFrame; width?: () => number; onOpen?: () => void; onResize?: () => void }) {
   const picture = createPicture(() => props.src, props.load);
-  const tall = signal(false);
+  const tall = signal<boolean | undefined>(props.frame === "tool" ? toolTall.get(props.src) : undefined);
   const natural = signal<{ width: number; height: number } | null>(props.frame === "sent" ? sentSizes.get(props.src) ?? null : null);
   // A recycled row's next picture has a shape of its own.
   effect(() => {
@@ -95,9 +97,7 @@ export function ChatImage(props: { src: string; alt?: string; load?: PictureLoad
   const box = () => {
     if (props.frame === "sent") return sentPictureBox(natural());
     if (props.frame === "sent-tile") return { width: 120, height: 120 };
-    // One height whatever the picture's shape: a tall one used to grow its row from 125 to 170 once it loaded, and
-    // whatever was read below it moved (craft S09). A tall one is narrower instead.
-    if (props.frame === "tool") return tall() ? { width: 70, height: 125 } : { width: 200, height: 125 };
+    if (props.frame === "tool") return toolPictureBox(tall());
     // A text view sizes what renderImage gives it to its content, so the picture's 100% alone came out
     // 0 wide (as K9's SKILL.md pictures): it takes the text's width, measured by the page.
     return { width: props.width?.() || undefined, aspectRatio: 4 / 3 };
@@ -114,7 +114,11 @@ export function ChatImage(props: { src: string; alt?: string; load?: PictureLoad
           onLongPress={() => void pictureMenu({ src: props.src, alt: props.alt }, props.load)} class="h-full w-full p-0 active:opacity-80">
           <Image src={picture.url()!} accessibilityLabel={label()} onError={picture.fail}
             onLoad={({ size }) => {
-              tall.set(size.height > size.width);
+              if (props.frame === "tool" && size.width > 0 && size.height > 0) {
+                if (toolTall.size >= 200) toolTall.delete(toolTall.keys().next().value!);
+                toolTall.set(props.src, size.height > size.width);
+                tall.set(size.height > size.width);
+              }
               if (props.frame === "sent" && size.width > 0 && size.height > 0) {
                 const before = sentPictureBox(untracked(natural));
                 const next = { width: size.width, height: size.height };

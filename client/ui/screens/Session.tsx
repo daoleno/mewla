@@ -726,7 +726,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
         <View class="min-w-0 flex-1 flex-row items-center">
           <AgentIcon kind={kind()} size={head.mark} />
           {/* The phone's two lines; the Mac's one: the title, then its subtitle 6 after (RESULT-DESIGN-PAIRS #4). */}
-          <View class={head.oneLine ? "ml-2 min-w-0 flex-1 flex-row items-baseline gap-1.5" : "ml-2.5 min-w-0 flex-1"}>
+          <View class={head.oneLine ? "ml-2 min-w-0 flex-1 flex-row items-baseline gap-1.5" : "ml-2 min-w-0 flex-1"}>
             <Text role="header" class={`${head.name} text-foreground line-clamp-1${head.oneLine ? " shrink-0" : ""}`}>{title()}</Text>
             <If when={props.brain} else={<If when={shownWorker()}><View testID="session-status" class={head.oneLine ? "min-w-0 shrink flex-row" : "min-w-0 flex-row"}>
                 <If when={projectWord()}><Text testID="session-project" class={`min-w-0 shrink ${head.sub} text-muted-foreground line-clamp-1`}>{projectWord()}</Text></If>
