@@ -18,6 +18,15 @@ export const SERVER_KEYS = {
   onboarded: "mewla:onboarded",
 } as const;
 
+/**
+ * What the phone keeps per computer, each key this prefix and the computer's id: Brain's last thread and host, and its
+ * last messages (a cold start opens on them, ui/session.ts). A computer removed takes them with it.
+ */
+export const SERVER_SCOPED_KEYS = {
+  lastBrainChat: "mewla:v1:brain_last_chat:",
+  lastBrainConversation: "mewla:v1:brain_last_conversation:",
+} as const;
+
 let writeTail: Promise<unknown> = Promise.resolve();
 function serialized<T>(action: () => Promise<T>): Promise<T> {
   const result = writeTail.then(action, action);
@@ -73,6 +82,7 @@ export function removeServer(serverId: string): Promise<void> {
     const next = (await getServers()).filter((server) => server.id !== serverId);
     await store().setItem(SERVER_KEYS.servers, JSON.stringify(next));
     await setServerAutoConnect(serverId, true);
+    for (const prefix of Object.values(SERVER_SCOPED_KEYS)) await store().removeItem(prefix + serverId);
   });
 }
 

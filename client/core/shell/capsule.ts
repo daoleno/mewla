@@ -91,9 +91,22 @@ export function crampedOverKeyboard(window: number, keyboard: number): boolean {
   return keyboard > 0 && window - keyboard <= CAPSULE.crampedAboveKeyboard;
 }
 
-/** A Session name in two balanced lines rather than one ("Daily Hacker News Briefing · Nov 13"). */
-export function capsuleNameIsLong(name: string): boolean {
-  return name.length > CAPSULE.longName;
+/** The widest a character of the name's 17/600 is, as a share of its size: wide on purpose, a miss only wraps. */
+const NAME_CHAR = 0.56;
+
+/**
+ * A Session name in two balanced lines of 15 rather than one of 17/600 ("Daily Hacker News Briefing · Nov 13"): only
+ * when one line of 17 would not fit `room`, the points the name has beside the mark and the actions (wave-5 designer
+ * veto: a name that fits keeps the mock's 17/600). Before the room is known, the mock's rule: over 16 characters.
+ */
+export function capsuleNameIsLong(name: string, room: number | null = null): boolean {
+  if (room === null || room <= 0) return name.length > CAPSULE.longName;
+  return name.length * CAPSULE.name.size * NAME_CHAR > room;
+}
+
+/** The room a capsule's name has: its button's width less the padding, the mark and the gap after it. */
+export function capsuleNameRoom(buttonWidth: number): number {
+  return buttonWidth - CAPSULE.padding - 6 - CAPSULE.mark - CAPSULE.markGap;
 }
 
 /** The collapsed name's widest. */

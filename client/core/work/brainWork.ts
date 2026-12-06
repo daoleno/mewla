@@ -66,12 +66,15 @@ export async function setWorkShown(transport: CalendarTransport, workId: string,
   }
 }
 
+/** What the computer says of a Work it does not have (daemon/server `brainWorkActionMessage`, ErrWorkNotFound). */
+export const WORK_MISSING = "This Work no longer exists.";
+
 /** One Work's page, current or closed (`brain_work_detail`): who worked on it. */
 export async function workDetail(transport: CalendarTransport, workId: string): Promise<BrainWorkDetail> {
   const frame = await transport.request<Frame>("brain_work_detail", { id: workId }, { reply: "brain_work_detail", errors: ["error", "brain_work_detail_failed"], timeoutMs: 15_000 });
   const work = frame.work as BrainWorkDetail | undefined;
   // A page is only ever this Work's: an answer about another (or none) is "not found", never borrowed (craft V10).
-  if (!work?.work_id || work.work_id !== workId) throw new Error("This Work no longer exists.");
+  if (!work?.work_id || work.work_id !== workId) throw new Error(WORK_MISSING);
   return { ...work, worker_sessions: work.worker_sessions ?? [] };
 }
 

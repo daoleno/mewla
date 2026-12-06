@@ -315,7 +315,7 @@ export function ActivityRow(props: { item: () => ActivityTimelineItem; expansion
         <If when={item().steps?.length} else={<LedgerStep item={item} expansion={props.expansion} onFile={props.onFile} />}>
           <LedgerRun item={item} expansion={props.expansion} onFile={props.onFile} />
         </If>
-        <If when={toolPictures(item()).length}><View testID="tool-pictures" class="flex-row flex-wrap items-start gap-2 pb-1.5 pl-6">
+        <If when={toolPictures(item()).length}><View testID="tool-pictures" class="flex-row flex-wrap items-start gap-2 pb-1.5">
             {toolPictures(item()).map((src) => (
               <ChatImage frame="tool" src={src} alt={item().title} load={props.pictures?.load} onOpen={() => props.pictures?.open(src)} />
             ))}
@@ -341,7 +341,7 @@ function ClassicActivityRow(props: { item: () => ActivityTimelineItem; expansion
         <If when={expandable()}><Fold open={open} size={18} /></If>
       </Button>
       {/* The pictures the call produced, under its row whether or not it is open (SPEC §1.7). */}
-      <If when={toolPictures(item()).length}><View testID="tool-pictures" class="flex-row flex-wrap items-start gap-2 pb-1.5 pl-6">
+      <If when={toolPictures(item()).length}><View testID="tool-pictures" class="flex-row flex-wrap items-start gap-2 pb-1.5">
           {toolPictures(item()).map((src) => (
             <ChatImage frame="tool" src={src} alt={item().title} load={props.pictures?.load} onOpen={() => props.pictures?.open(src)} />
           ))}

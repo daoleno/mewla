@@ -48,8 +48,8 @@ describe("toolPictureBox", () => {
     expect(toolPictureBox(true)).toEqual({ width: 96, height: 170 });
     expect(toolPictureBox(false)).toEqual({ width: 200, height: 125 });
     expect(toolPictureBox(undefined)).toEqual({ width: 96, height: 125 });
-    // A phone column at 390: 334 pt beside the row's 24 pt inset; two reading pictures and their 8 pt gap fit.
-    expect(toolPictureBox(undefined).width * 2 + 8).toBeLessThan(334 - 24);
+    // A phone column at 390 is 358 (the rows' 16 either side): two reading pictures and their 8 pt gap fit.
+    expect(toolPictureBox(undefined).width * 2 + 8).toBeLessThan(358);
   });
 });
 

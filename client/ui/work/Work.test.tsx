@@ -260,9 +260,20 @@ describe("Brain's Work", () => {
       work_id: "w-other", revision: 1, title: "someone-else", status: "running", created_at: at, updated_at: at, worker_sessions: [],
     } } } });
     await openWork(app, "nope-404");
-    await app.waitFor("text:This Work no longer exists.");
+    await app.waitFor("id:work-missing");
+    expect(app.texts()).toContain("This Work no longer exists");
     expect(app.texts()).not.toContain("someone-else");
     expect(app.count("id:work-workers")).toBe(0);
+  }, 20_000);
+
+  test("a read that fails says so in words, never the computer's raw error, and Try again reads again", async () => {
+    const app = await workApp({ brain: brain(), replies: { brain_work_detail: { type: "error", message: "database is locked (SQLITE_BUSY)" } } });
+    await openWork(app, "w-old");
+    await app.waitFor("id:work-failed");
+    expect(app.texts()).toContain("Couldn't read this Work");
+    expect(app.texts().join("\n")).not.toContain("SQLITE_BUSY");
+    await app.press("id:work-failed-action");
+    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_detail").length === 2, { timeout: 5_000 });
   }, 20_000);
 
   test("Work detail shows the Work's brief, labelled, four lines until tapped: an open Work asks the computer for it once", async () => {

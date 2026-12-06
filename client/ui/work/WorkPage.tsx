@@ -3,7 +3,7 @@ import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from
 import { Button, Input } from "nsh/base";
 import { capsuleScrollTop, NavPage } from "../shell/NavPage";
 import type { NavStackState } from "nsh/base";
-import { markWorkRead, setWorkShown, workAction, workDetail, type WorkShownField } from "../../core/work/brainWork";
+import { markWorkRead, setWorkShown, WORK_MISSING, workAction, workDetail, type WorkShownField } from "../../core/work/brainWork";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
@@ -25,7 +25,7 @@ import { Icon, type IconName } from "../kit/Icon";
 import { delayed } from "../kit/wait";
 import { choiceList, ChoiceMark, ChoiceRow, type ChoiceList } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
-import { Caption, DISPLAY_TITLE_AWAY } from "../kit/kit";
+import { Caption, DISPLAY_TITLE_AWAY, EmptyState } from "../kit/kit";
 import { AttachmentTray } from "../more/files/Attachments";
 import { showAlert } from "../shell/alert";
 import { bottomBarInset } from "../shell/below";
@@ -338,8 +338,19 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     const transport = connection() === "connected" ? currentTransport() : null;
     if (slip() || asked || !transport) return;
     asked = true;
-    workDetail(transport, props.workId).then((work) => closed.set(work), (error) => closedFailure.set(error instanceof Error ? error.message : ""));
+    workDetail(transport, props.workId).then((work) => closed.set(work), (error) => closedFailure.set(error instanceof Error ? error.message : "failed"));
   });
+  // The computer has no such Work (a link from an old notification): its own named state. Anything else is a read that
+  // failed, with Try again (SPEC §16.4; wave-5 designer).
+  const missing = () => closedFailure() === WORK_MISSING;
+  const readAgain = () => {
+    closedFailure.set("");
+    asked = false;
+    const transport = connection() === "connected" ? currentTransport() : null;
+    if (!transport) return;
+    asked = true;
+    workDetail(transport, props.workId).then((work) => closed.set(work), (error) => closedFailure.set(error instanceof Error ? error.message : "failed"));
+  };
   // The brief, So far and Asked (SPEC §11 Work detail): only the Work's own page carries them, so an open Work asks
   // for them when it opens and again when its line moves on.
   const openDetail = signal<BrainWorkDetail | null>(null);
@@ -519,9 +530,12 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
                   ))}
                 </View></If>
               <Notice />
-            </View>}><If when={closedFailure() || connection() !== "connected"}><View class="items-center gap-2 px-6 py-16">
-                <Text class="text-title font-semibold tracking-title">{closedFailure() || "This Work is no longer open"}</Text>
-              </View></If></If>}><View>
+            </View>}><If when={closedFailure() || connection() !== "connected"}><If when={!missing()}
+                else={<EmptyState testID="work-missing" icon="document" tone="soft" title="This Work no longer exists" />}>
+                <If when={closedFailure()} else={<EmptyState testID="work-offline" icon="cloud-offline" tone="soft" title="This Work is no longer open" />}>
+                  <EmptyState testID="work-failed" icon="alert-circle" tone="soft" title="Couldn't read this Work" action="Try again" onAction={readAgain} />
+                </If>
+              </If></If></If>}><View>
               <TopBlock project={project} title={title} dot={() => null} done={() => closed()!.status === "done"} state={() => CLOSED_STATUS[closed()!.status] ?? "Closed"} since={() => since(closed()!.updated_at)} />
               {/* How it ended, when the judge read it after it closed. */}
               <Paragraph testID="work-summary" label="How it ended" text={() => (closed()!.shown?.status === "done" ? closed()!.shown?.line?.trim() ?? "" : "")} />

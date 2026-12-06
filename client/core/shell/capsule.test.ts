@@ -53,6 +53,10 @@ describe("its room", () => {
   test("a long name takes two lines; collapsed, it stops at min(200, 52 % of the width)", () => {
     expect(capsuleNameIsLong("mewla")).toBe(false);
     expect(capsuleNameIsLong("Daily Hacker News Briefing · Nov 13")).toBe(true);
+    // Once the room is measured, the name keeps one line of 17/600 wherever it fits (wave-5 designer veto).
+    expect(capsuleNameIsLong("Pricing page rework", 220)).toBe(false);
+    expect(capsuleNameIsLong("Pricing page rework", 150)).toBe(true);
+    expect(capsuleNameIsLong("mewla", 60)).toBe(false);
     expect(capsuleCompactNameWidth(360)).toBe(187);
     expect(capsuleCompactNameWidth(412)).toBe(200);
   });

@@ -6,7 +6,7 @@ import { brainThreadReadingScope } from "../core/timeline/readingPlace";
 import { createOutbox } from "../core/conversation/outboxRuntime";
 import { forgetInterfaceConversationsOutsideServer, initialInterfaceChatThreadState, keptConversation, seedInterfaceConversation, type InterfaceChatThreadState } from "../core/conversation/thread";
 import type { CodexConversation } from "../core/conversation/conversation";
-import { getCurrentServerId, getServers, markOnboarded, saveServer, setCurrentServerId, updateServer, type StoredServer } from "../core/servers";
+import { getCurrentServerId, getServers, markOnboarded, saveServer, SERVER_SCOPED_KEYS, setCurrentServerId, updateServer, type StoredServer } from "../core/servers";
 import { learnDirectAddresses, withDirectAddresses } from "../core/link/directAddresses";
 import { provenLinkRouteChange } from "../core/link/routeUpgrade";
 import { WorkerSessions } from "../core/sessions/store";
@@ -333,13 +333,13 @@ function applyBrainSnapshot(server: StoredServer, owner: Transport, snapshot: Br
  * that chat at once (its draft and queued messages, the transcript once connected)
  * instead of a dead "offline" screen.
  */
-const LAST_BRAIN_CHAT = "mewla:v1:brain_last_chat:";
+const LAST_BRAIN_CHAT = SERVER_SCOPED_KEYS.lastBrainChat;
 
 /**
  * Brain's thread as it last showed (its last messages, `keptConversation`), so a cold start opens on them rather than an
  * empty chat until the computer answers (SPEC §16.2: the last content first). Written a moment after the thread settles.
  */
-const LAST_BRAIN_CONVERSATION = "mewla:v1:brain_last_conversation:";
+const LAST_BRAIN_CONVERSATION = SERVER_SCOPED_KEYS.lastBrainConversation;
 const KEEP_AFTER_MS = 1500;
 let keepTimer: ReturnType<typeof setTimeout> | null = null;
 

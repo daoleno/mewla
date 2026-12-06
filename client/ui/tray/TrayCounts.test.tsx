@@ -21,15 +21,15 @@ const fits = (app: { layout(selector: string): { x: number; width: number } | nu
 };
 
 describe("the tray's counts on a narrow column", () => {
-  test("the Mac's pane at its least (240) holds the owner's three counts: needs you as its dot and number, New and running in words", async () => {
+  test("the Mac's pane at its least (240) holds the owner's three counts as dots, numbers and New", async () => {
     const base = phoneHost({});
     const host = { ...base, params: { ...(base.params ?? {}), devScript: { traySqueeze: "owner" } } };
     const app = await open("../fixture/MacFixtureApp.tsx", { platform: "macos", width: 1280, height: 800, storage, host, clock: { time: FIXTURE_NOW } });
     await app.waitFor("text:1 new", { timeout: 15_000 });
     await app.waitFor("id:tray-projects");
     // Not the words that do not fit, nor a count's label cut.
-    // Running keeps its word where it fits as drawn; needs you is its dot and number (craft wave 4).
-    expect(owner(app)).toEqual(["1", "1 new", "3 running"]);
+    // Short of room both are dots and numbers: never needs you short beside running in words (wave-5 designer veto).
+    expect(owner(app)).toEqual(["1", "1 new", "3"]);
     expect(fits(app)).toBe(true);
     expect(app.shows("label:1 needs you")).toBe(true);
     expect(app.shows("label:3 running")).toBe(true);

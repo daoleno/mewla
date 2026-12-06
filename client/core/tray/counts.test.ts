@@ -54,7 +54,7 @@ describe("the counts priced as drawn (craft wave 4, designer veto at 320)", () =
   const drawn = new Map([["3 need you", 130], ["11 running", 116]]);
 
   test("the red count keeps its noun where the drawn words leave room for it, though the estimate would drop it", () => {
-    expect(countsForm(parts, 186, 20, 8)).toBe(2);
+    expect(countsForm(parts, 186, 20, 8)).toBe(3);
     expect(measuredForm(parts, 186, 20, 8, drawn)).toBe(1);
   });
 

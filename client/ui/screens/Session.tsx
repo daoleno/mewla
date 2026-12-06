@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, keyboardFrame, openUrl, platform, safeArea, signal, Storage, Text, untracked, View, windowSize } from "nsh";
 import { isAvailable as mobile } from "nsh/mobile";
-import { CAPSULE, capsuleCompactNameWidth, capsuleInset, capsuleNameIsLong, capsuleRailInset, capsuleTerminalInset, crampedOverKeyboard } from "../../core/shell/capsule";
+import { CAPSULE, capsuleCompactNameWidth, capsuleInset, capsuleNameIsLong, capsuleNameRoom, capsuleRailInset, capsuleTerminalInset, crampedOverKeyboard } from "../../core/shell/capsule";
 import { rail, stackWidth } from "../shell/layout";
 import { Capsule, createCapsule } from "../shell/Capsule";
 import { CapsuleBack } from "../shell/NavPage";
@@ -620,10 +620,14 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       </If>
     </View>
   );
+  // The room the expanded name has (its button grows to fill the capsule, whatever the name's style): a name that fits
+  // it in one line of 17/600 keeps that line (wave-5 designer veto).
+  const nameRoom = signal<number | null>(null);
+  const nameIsLong = () => capsuleNameIsLong(title(), nameRoom());
   const nameStyle = () => {
     if (capsule.collapsed()) return { ...CAPSULE.nameCompact, lines: 1 };
     if (rail()) return { ...CAPSULE.name, lines: 1 };
-    return capsuleNameIsLong(title()) ? { ...CAPSULE.nameLong, lines: 2 } : { ...CAPSULE.name, lines: 1 };
+    return nameIsLong() ? { ...CAPSULE.nameLong, lines: 2 } : { ...CAPSULE.name, lines: 1 };
   };
   const DurabilityWarning = () => (
     <View testID="durability-warning" class="flex-row items-start gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
@@ -690,11 +694,14 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     else if (untracked(mode) === "terminal") capsule.collapse();
   };
   const capsuleHeader = () => (
-    <Capsule collapsed={capsule.collapsed} compact={Boolean(rail())} hidden={cramped} twoLines={() => !rail() && capsuleNameIsLong(title())} below={<If when={durability()}><DurabilityWarning /></If>}>
+    <Capsule collapsed={capsule.collapsed} compact={Boolean(rail())} hidden={cramped} twoLines={() => !rail() && nameIsLong()} below={<If when={durability()}><DurabilityWarning /></If>}>
       <If when={!rail()}><CapsuleBack /></If>
       {/* The name gets the room; a long one takes two balanced lines ending in "…" before the controls. Collapsed,
           one line of 15, ending in "…" at min(200, 52 % of the width). */}
       <Button testID="capsule-name" accessibilityLabel={capsule.collapsed() ? `${title()}, show the header` : title()} onPress={pressName}
+        onLayout={({ bounds }) => {
+          if (!untracked(capsule.collapsed) && !untracked(rail)) nameRoom.set(capsuleNameRoom(bounds.size.width));
+        }}
         class="min-w-0 flex-row items-center rounded-full active:bg-accent"
         style={{ height: CAPSULE.control, gap: CAPSULE.markGap, paddingLeft: CAPSULE.padding, paddingRight: 6, flexGrow: capsule.collapsed() ? 0 : 1, flexShrink: 1 }}>
         {mark()}

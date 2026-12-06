@@ -2,13 +2,15 @@
  * The tray's title counts on one line ("1 needs you · 1 new · 3 running"): which of their forms fits the room they
  * have. The words never wrap and are never cut; when the line is too wide, "running" gives way to its dot and number
  * first ("● 3"), the way the collapsed state control reads: a red count keeps its noun while it can (a lone "● 3"
- * said nothing, craft V08). When that is still too wide, "needs you" gives way instead and "running" keeps its word;
- * then both. "New" has no dot and keeps its word.
+ * said nothing, craft V08). When that is still too wide, both are their dots and numbers: never the red count short
+ * beside running in words (wave-5 designer veto). "New" has no dot and keeps its word.
  */
 export type CountKind = "needs" | "fresh" | "running";
 
-/** 0: every count in words; 1: running as its dot and number; 2: needs you as its dot and number instead; 3: both. */
+/** 0: every count in words; 1: running as its dot and number; 3: both (2, needs you short beside running's words, is never used). */
 export type CountsForm = 0 | 1 | 2 | 3;
+/** The forms tried, fullest first; the last is taken when none fits. */
+const FORMS = [0, 1] as const;
 
 /** The widest a character of the title's semibold text is, as a share of its size: wide on purpose, a miss only shortens. */
 const CHAR = 0.56;
@@ -58,13 +60,13 @@ export function measuredForm(parts: readonly CountPart[], room: number, size: nu
   const width = (form: CountsForm) =>
     parts.reduce((sum, part) => sum + (!isShort(part.kind, form) && drawn.has(part.words) ? drawn.get(part.words)! : countWidth(part, form, size, dot, perChar)), 0) +
     Math.max(0, parts.length - 1) * BETWEEN;
-  for (const form of [0, 1, 2] as const) if (width(form) <= room) return form;
+  for (const form of FORMS) if (width(form) <= room) return form;
   return 3;
 }
 
 /** The fullest form that fits `room` points (unknown before the first layout: the fullest); the shortest when none does. */
 export function countsForm(parts: readonly CountPart[], room: number | null, size: number, dot: number): CountsForm {
   if (room === null) return 0;
-  for (const form of [0, 1, 2] as const) if (countsWidth(parts, form, size, dot) <= room) return form;
+  for (const form of FORMS) if (countsWidth(parts, form, size, dot) <= room) return form;
   return 3;
 }
