@@ -3,7 +3,8 @@ import { openedForSomething } from "./whatsnew/state";
 import { installPlatform } from "../core/platform";
 import { keepReadingPlaces, loadReadingPlaces } from "../core/timeline/readingPlace";
 import { nshPlatform } from "./platform";
-import { justPaired, linkPairing, pairFromText, pairingStatus } from "./pairing";
+import { justPaired, linkPairing, pairFromText, pairingAsk, pairingStatus } from "./pairing";
+import { PairConfirm } from "./screens/Onboarding";
 import { CrashReportSheet, loadCrashReports } from "./crash/CrashReports";
 import { brainDraft, connection, current, loadSession, networkChanged, openBrainThread, ready, resumeConnection, setConnectionAway } from "./session";
 import { FirstRun, openPhonePage, openSettingsLink, Shell } from "./shell/Shell";
@@ -137,6 +138,8 @@ mount(() => (
     {/* First run, and on a phone the connected step after any pairing. */}
     <If when={ready() && (!current() || justPaired() || thisMacChosen())}><View class="absolute inset-0 bg-background"><FirstRun /></View></If>
     <If when={ready() && current() && !justPaired()}><LinkPairingNote /></If>
+    {/* "Pair this phone?": the app's own step over whatever asked for it (craft V18). */}
+    <If when={pairingAsk()}><PairConfirm /></If>
     <CrashReportSheet />
   </View>
 ));

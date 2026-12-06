@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { framesOf, item, paired, phoneHost } from "../testing/fixtures";
+import { confirmPairing, framesOf, item, paired, phoneHost } from "../testing/fixtures";
 import { testComputer } from "../testing/pairing";
 
 // Mewla for Mac (platform macos): the app's computer is this Mac's daemon (`app.pairing`), the menu bar cat's
@@ -894,9 +894,9 @@ describe("Mewla for Mac", () => {
   test("a computer paired on the Mac is the computer at once: its Brain, not \"Waking up\" until the app is reopened", async () => {
     const lab = testComputer("http://10.0.0.8:9876", 11);
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({}), network: { [lab.pairURL]: lab.answer() } });
-    app.onDialog(() => "Pair and grant access");
     await app.waitFor("id:composer", { timeout: 15_000 });
     await app.openWithUrl(lab.link("Lab"));
+    await confirmPairing(app);
     await app.waitUntil(() => app.storage()["mewla:v1:current_server_id"] !== "s1", { timeout: 10_000 });
     await app.wait(1_500);
     expect(app.shows("id:mac-starting")).toBe(false);

@@ -214,7 +214,9 @@ function PageHeader(props: {
   // after them at 84, as Home's column header does (w-small). Two panes keep them in the left pane.
   const lights = () => lightsLead(wide(), macLightsRow()) > 0;
   return (
-    <View testID="page-header" class={`justify-center border-b border-border bg-background ${size.bar}`}>
+    // No hairline under the bar on a phone, a tablet or the web (the mock; in dark the border showed where light's did
+    // not, craft V11); the Mac's window keeps its toolbar separator.
+    <View testID="page-header" class={`justify-center bg-background ${density() === "window" ? "border-b border-border " : ""}${size.bar}`}>
       <View class="w-full flex-row items-center gap-2 self-center" style={{ maxWidth: props.width() ?? undefined }}>
         <If when={lights()}><View testID="page-header-lights" style={{ width: 58 }} /></If>
         <If when={props.canGoBack()}><Button testID="page-back" accessibilityLabel={props.mark()?.label ?? "Back"} onPress={props.back} class={`${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>

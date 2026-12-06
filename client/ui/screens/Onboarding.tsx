@@ -31,7 +31,7 @@ import { Caption, DisplayTitle, Field, Spinner } from "../kit/kit";
 import { color } from "../kit/colors";
 import { motion } from "../../core/motion/tokens";
 import { restorePet } from "../pets/pets";
-import { justPaired, pairFromField, pairFromPicture, pairingBusy, pairingIssue, pairingStatus, pairings, pasteFromClipboard } from "../pairing";
+import { justPaired, pairFromField, pairFromPicture, pairingAsk, pairingBusy, pairingIssue, pairingStatus, pairings, pasteFromClipboard } from "../pairing";
 import { PetSprite } from "../pets/PetSprite";
 import { connection, problem, resumeConnection, servers } from "../session";
 import { probeComputer } from "../more/settings/computers";
@@ -371,5 +371,41 @@ function TintedButton(props: { testID: string; label: string; icon: IconName; on
       <Icon name={props.icon} color="foreground" size={16} />
       <Text class="text-sub font-semibold text-foreground">{props.label}</Text>
     </Button>
+  );
+}
+
+/**
+ * "Pair this phone?" (SPEC §3.7, craft V18; Brain 12-06: the app's own step, not a system dialog): the title, one plain
+ * sentence, then the computer as the step's object, the name its code gives over the host it really talks to (never
+ * the name alone: anyone can write it). Pair and grant access is the ink button; Cancel, and Android's Back, change
+ * nothing.
+ */
+export function PairConfirm() {
+  const ask = () => pairingAsk();
+  onBackPress(() => {
+    ask()?.answer(false);
+    return true;
+  });
+  return (
+    <View testID="pair-confirm" class="absolute inset-0 bg-background"
+      style={{ paddingTop: safeArea().top, paddingBottom: safeArea().bottom, paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
+      <View class="w-full max-w-[480px] flex-1 self-center px-6 pb-4">
+        <View class="flex-1 justify-center gap-3">
+          <Text role="header" class="text-display font-bold tracking-display text-foreground">{ask()?.copy.title ?? ""}</Text>
+          <Text class="text-body text-muted-foreground">{ask()?.copy.message ?? ""}</Text>
+          <View testID="pair-computer" class="mt-3 flex-row items-center gap-3 rounded-(--radius-group) bg-card px-4 py-3.5">
+            <View class="size-10 items-center justify-center rounded-xl bg-background"><Icon name="desktop" color="foreground" size={22} /></View>
+            <View class="min-w-0 flex-1 gap-0.5">
+              <Text class="text-body font-semibold text-foreground line-clamp-1">{ask()?.copy.name ?? ""}</Text>
+              <If when={ask()?.copy.address}><Text testID="pair-address" class="font-mono text-caption text-muted-foreground line-clamp-1">{ask()!.copy.address}</Text></If>
+            </View>
+          </View>
+        </View>
+        <View class="gap-2">
+          <FilledButton testID="pair-confirm-yes" label={ask()?.copy.confirm ?? "Pair"} onPress={() => ask()?.answer(true)} />
+          <PlainButton testID="pair-confirm-cancel" label="Cancel" onPress={() => ask()?.answer(false)} />
+        </View>
+      </View>
+    </View>
   );
 }

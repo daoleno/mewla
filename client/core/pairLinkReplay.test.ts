@@ -60,7 +60,7 @@ describe("a link to a computer this app has, at another address (review 11-23, f
     expect(alreadyPairedWith(owned, payload, target)).toBe(false);
     const copy = pairingScopeCopy("Mac", target);
     expect(copy.title).toBe("Pair this Mac?");
-    expect(copy.message).toContain("access to evil.example (Desk),");
+    expect(copy).toMatchObject({ name: "Desk", address: "evil.example" });
 
     // And a person who confirms is not fooled: the recorded answer signs no challenge of this app's, and is stale.
     await expect(pairWith(payload)).rejects.toThrow("Pairing target failed daemon identity proof.");
@@ -114,7 +114,8 @@ describe("a link to a computer this app has, at another address (review 11-23, f
     installMemoryPlatform({ os: "android" });
     const named = (name: string) => `mewla://pair?u=${encodeURIComponent(EVIL)}&n=${encodeURIComponent(name)}&d=${DAEMON_ID}&k=${KEY}&t=${"7".repeat(64)}`;
     const target = await pairingTarget(readPairingLink(named("Desk\n\u0000at desk.example"))!);
-    expect(pairingScopeCopy("phone", target).message).toContain("access to evil.example (Desk at desk.example),");
+    // The code's name, one line, and the host it really talks to, shown with it.
+    expect(pairingScopeCopy("phone", target)).toMatchObject({ name: "Desk at desk.example", address: "evil.example" });
     const long = await pairingTarget(readPairingLink(named("D".repeat(80)))!);
     expect(long.name).toBe(`${"D".repeat(39)}…`);
     // Format characters are dropped: a right-to-left override cannot turn the line around (round 2 P1-2).

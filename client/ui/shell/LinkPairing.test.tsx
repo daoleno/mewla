@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { answering, paired, phoneHost } from "../testing/fixtures";
+import { confirmPairing, paired, phoneHost } from "../testing/fixtures";
 import { testComputer } from "../testing/pairing";
 import nacl from "../../core/vendor/nacl";
 import { buildLinkPairingTestLink } from "../../core/testing/linkPairingTestLink";
@@ -14,9 +14,9 @@ describe("a pairing link opened while the app runs (parity #36)", () => {
       host: phoneHost({ brain: {} }), storage: paired, platform: "android",
       network: { [computer.pairURL]: { status: 401, body: "pairing code already used" } },
     });
-    app.onDialog(() => "Pair and grant access");
     await app.waitFor("text:Brain is starting…", { timeout: 10_000 });
-    await answering(app, () => app.host.send("links.open", { url: computer.link("Lab") }));
+    await app.host.send("links.open", { url: computer.link("Lab") });
+    await confirmPairing(app);
     await app.waitFor("id:link-pairing", { timeout: 10_000 });
     await app.waitFor("text:Code used or expired", { timeout: 10_000 });
     await app.press("id:link-pairing");
@@ -35,17 +35,17 @@ describe("a pairing link the system opens on a Mac", () => {
 
   test("while it runs, the link pairs that computer", async () => {
     const app = await open(APP, { host: macHost(), storage: paired, platform: "macos", width: 1280, height: 800, network: { [computer.pairURL]: computer.answer() } });
-    app.onDialog(() => "Pair and grant access");
     await app.waitFor("text:Waking up", { timeout: 10_000 });
     await app.openWithUrl(computer.link("Lab"));
+    await confirmPairing(app);
     await app.waitUntil(() => pairedLab(app), { timeout: 10_000 });
   }, 20_000);
 
-  // The confirmation comes before a test can answer it (`onDialog` answers dialogs from then on): it was asked, so the
-  // link reached pairing; it is cancelled, so nothing was paired.
+  // It was asked, so the link reached pairing; nothing is paired until the person says so.
   test("the link that launched it asks to pair that computer once the app has started", async () => {
     const app = await open(APP, { host: macHost(), storage: paired, platform: "macos", width: 1280, height: 800, urlScheme: computer.link("Lab") });
-    await app.waitUntil(() => app.dialogs().some((dialog) => dialog.title?.startsWith("Pair this")), { timeout: 10_000 });
+    await app.waitFor("id:pair-confirm", { timeout: 10_000 });
+    expect(app.texts()).toContain("Pair this Mac?");
     expect(pairedLab(app)).toBe(false);
   }, 20_000);
 });
@@ -87,18 +87,16 @@ describe("a pairing link to a computer this app has, at another address", () => 
         storage: withDesk, platform, ...(platform === "macos" ? { width: 1280, height: 800 } : {}),
         network: { [deskElsewhere.pairURL]: deskElsewhere.answer() },
       });
-      const asked: string[] = [];
-      app.onDialog((dialog) => {
-        asked.push(`${dialog.title}\n${dialog.message}`);
-        return "Cancel";
-      });
       await app.waitFor(ready, { timeout: 10_000 });
       const link = deskElsewhere.link("Desk");
       if (platform === "macos") await app.openWithUrl(link);
       else await app.host.send("links.open", { url: link });
-      await app.waitUntil(() => asked.length > 0, { timeout: 10_000 });
-      expect(asked[0].startsWith(`Pair this ${word}?\n`)).toBe(true);
-      expect(asked[0]).toContain(`access to 10.9.9.9:9876 (Desk),`);
+      await app.waitFor("id:pair-confirm", { timeout: 10_000 });
+      expect(app.texts()).toContain(`Pair this ${word}?`);
+      // The name the code gives, and under it the host it really talks to.
+      expect(app.texts()).toContain("Desk");
+      expect(app.texts()).toContain("10.9.9.9:9876");
+      await confirmPairing(app, false);
       expect(servers(app).map((server) => server.url)).toEqual(["ws://127.0.0.1:1/ws", "ws://10.0.0.8:9876/ws"]);
       expect(app.storage()["mewla:v1:current_server_id"]).toBe("s1");
     }, 20_000);
@@ -106,16 +104,11 @@ describe("a pairing link to a computer this app has, at another address", () => 
 
   test("at the address this app holds, re-pairs without asking", async () => {
     const app = await open(APP, { host: phoneHost({ brain: {} }), storage: withDesk, platform: "android", network: { [desk.pairURL]: desk.answer() } });
-    const asked: string[] = [];
-    app.onDialog((dialog) => {
-      asked.push(dialog.title ?? "");
-      return "Cancel";
-    });
     await app.waitFor("text:Brain is starting…", { timeout: 10_000 });
     await app.host.send("links.open", { url: desk.link("Desk") });
     await app.waitFor("text:Connected to Desk.", { timeout: 10_000 });
     expect(app.storage()["mewla:v1:current_server_id"]).toBe("s2");
-    expect(asked).toEqual([]);
+    expect(app.shows("id:pair-confirm")).toBe(false);
     expect(servers(app).map((server) => server.id)).toEqual(["s2", "s1"]);
   }, 20_000);
 });

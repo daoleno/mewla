@@ -168,3 +168,12 @@ export function rowInView(app: Awaited<ReturnType<typeof open>>, list: string): 
   }
   return undefined;
 }
+
+/**
+ * Answers "Pair this phone?", the app's own step (screens/Onboarding.tsx `PairConfirm`, craft V18): waits for it and
+ * presses Pair and grant access, or Cancel.
+ */
+export async function confirmPairing(app: Awaited<ReturnType<typeof open>>, yes = true, timeout = 10_000): Promise<void> {
+  await app.waitFor("id:pair-confirm", { timeout });
+  await app.press(yes ? "id:pair-confirm-yes" : "id:pair-confirm-cancel");
+}

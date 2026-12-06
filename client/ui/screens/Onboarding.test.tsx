@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { answering } from "../testing/fixtures";
+import { confirmPairing } from "../testing/fixtures";
 import nacl from "../../core/vendor/nacl";
 import { buildLinkPairingTestLink } from "../../core/testing/linkPairingTestLink";
 import { readPairingLink } from "../../core/pairFlow";
@@ -104,10 +104,14 @@ describe("pairing by paste", () => {
 
   test("asks before granting access; Cancel changes nothing", async () => {
     const app = await open("../App.tsx", { host: phone(), platform: "android", clipboard: computer.link() });
-    app.onDialog(() => "Cancel");
     await app.press("id:scan-now");
-    await answering(app, () => app.press("id:paste"));
-    expect(app.dialogs()[0]).toMatchObject({ title: "Pair this phone?" });
+    await app.press("id:paste");
+    await app.waitFor("id:pair-confirm");
+    expect(app.texts()).toContain("Pair this phone?");
+    // The computer as its code names it, over the host this phone would really talk to.
+    expect(app.texts()).toContain("10.0.0.5:9876");
+    await confirmPairing(app, false);
+    await app.waitUntil(() => !app.shows("id:pair-confirm"));
     expect(app.shows("id:pair-issue")).toBe(false);
     expect(app.storage()["mewla:v3:servers"]).toBeUndefined();
   });
@@ -117,9 +121,9 @@ describe("pairing by paste", () => {
       host: phone(), platform: "android", clipboard: computer.link(),
       network: { [computer.pairURL]: { status: 401, body: "pairing code expired" } },
     });
-    app.onDialog(() => "Pair and grant access");
     await app.press("id:scan-now");
-    await answering(app, () => app.press("id:paste"));
+    await app.press("id:paste");
+    await confirmPairing(app);
     await app.waitFor("text:Code used or expired");
     expect(app.texts()).toContain("pairing code expired");
     expect(app.shows("id:finder")).toBe(true);
@@ -130,9 +134,9 @@ describe("pairing by paste", () => {
       host: phone(), platform: "android", clipboard: computer.link(),
       network: { [computer.pairURL]: { error: "Network request failed" } },
     });
-    app.onDialog(() => "Pair and grant access");
     await app.press("id:scan-now");
-    await answering(app, () => app.press("id:paste"));
+    await app.press("id:paste");
+    await confirmPairing(app);
     await app.waitFor("text:Can't reach your computer");
     expect(app.texts().join(" ")).toContain("10.0.0.5:9876");
   });
@@ -144,9 +148,9 @@ describe("after pairing", () => {
       host: phone(), platform: "android", clipboard: computer.link(),
       network: { [computer.pairURL]: () => computer.answer() },
     });
-    app.onDialog(() => "Pair and grant access");
     await app.press("id:scan-now");
-    await answering(app, () => app.press("id:paste"));
+    await app.press("id:paste");
+    await confirmPairing(app);
     await app.waitFor("text:Brain is home.", { timeout: 10_000 });
     expect(app.texts()).toContain("Connected to Desk.");
     // The pairing's success shows as the ok dot (SPEC §10.4).
@@ -164,9 +168,9 @@ describe("after pairing", () => {
       host: phone(), platform: "android", clipboard: computer.link(),
       network: { [computer.pairURL]: () => computer.answer() },
     });
-    app.onDialog(() => "Pair and grant access");
     await app.press("id:scan-now");
-    await answering(app, () => app.press("id:paste"));
+    await app.press("id:paste");
+    await confirmPairing(app);
     await app.waitFor("id:connected-title");
     await app.waitFor("text:Can't reach your computer", { timeout: 15_000 });
     expect(app.shows("id:retry")).toBe(true);
@@ -177,9 +181,9 @@ describe("after pairing", () => {
 
   test("an opened pairing link pairs the same way and shows the connected step", async () => {
     const app = await open("../FakeDaemonApp.tsx", { host: phone(), platform: "android", network: { [computer.pairURL]: () => computer.answer() } });
-    app.onDialog(() => "Pair and grant access");
     await app.waitFor("id:set-up");
-    await answering(app, () => app.host.send("links.open", { url: computer.link() }));
+    await app.host.send("links.open", { url: computer.link() });
+    await confirmPairing(app);
     await app.waitFor("text:Brain is home.", { timeout: 10_000 });
   }, 15_000);
 });
@@ -199,10 +203,10 @@ describe("Mewla Relay", () => {
       platform: "android", clipboard: link,
       network: { [relayComputer.pairURL]: () => relayComputer.answer() },
     });
-    app.onDialog(() => "Pair and grant access");
     await app.press("id:scan-now");
     await app.waitFor("id:paste");
-    await answering(app, () => app.press("id:paste"));
+    await app.press("id:paste");
+    await confirmPairing(app);
     // Each stage on its own, so a slow runner says where it stopped.
     await app.waitUntil(() => app.dialogs().length > 0 || app.host.calls().some((call) => call.name === "link.start"), { timeout: 10_000 }).catch((error) => {
       const parsed = readPairingLink(link);
@@ -234,9 +238,9 @@ describe("Settings' Pair a computer", () => {
 
   test("a link typed into the field pairs, and the connected step follows", async () => {
     const app = await pairPage({}, { network: { [computer.pairURL]: () => computer.answer() } });
-    app.onDialog(() => "Pair and grant access");
     await app.type("id:pair-link", computer.link());
     await app.press("id:pair-link-submit");
+    await confirmPairing(app);
     await app.waitFor("id:connected-title", { timeout: 10_000 });
     expect(JSON.parse(app.storage()["mewla:v3:servers"]!).map((s: { url: string }) => s.url).sort()).toEqual(["ws://10.0.0.5:9876/ws", desk.url]);
   }, 15_000);
@@ -255,9 +259,9 @@ describe("Settings' Pair a computer", () => {
 
   test("a computer paired without a name is named on the connected step by the name it reports", async () => {
     const app = await pairPage({}, { network: { [computer.pairURL]: () => computer.answer(), [computer.probeURL]: () => computer.probe("manjaro") } });
-    app.onDialog(() => "Pair and grant access");
     await app.type("id:pair-link", computer.link(""));
     await app.press("id:pair-link-submit");
+    await confirmPairing(app);
     await app.waitFor("id:connected-title", { timeout: 10_000 });
     // Connecting shows the name; unreachable (no daemon here) says "Check that mewla is running on manjaro."
     await app.waitUntil(() => app.texts().some((text) => text === "manjaro" || text.includes("running on manjaro.")), { timeout: 10_000 });
@@ -271,12 +275,13 @@ describe("Settings' Pair a computer", () => {
       storage: { "mewla:v3:servers": JSON.stringify([same]), "mewla:v1:current_server_id": "s2", "mewla:onboarded": "true" },
       network: { [computer.pairURL]: () => computer.answer() },
     });
-    app.onDialog(() => { throw new Error("no dialog for a computer already paired"); });
+
     await app.host.send("links.open", { url: "mewla://settings?addServer=1" });
     await app.waitFor("id:pair-link");
     await app.type("id:pair-link", computer.link());
     await app.press("id:pair-link-submit");
     await app.waitFor("id:connected-title", { timeout: 10_000 });
+    expect(app.shows("id:pair-confirm")).toBe(false);
   }, 15_000);
 
   test("after a pairing from the computer page, Open Brain and then the cat shows the computer page, not the Pair page", async () => {
@@ -286,7 +291,6 @@ describe("Settings' Pair a computer", () => {
       storage: { "mewla:v3:servers": JSON.stringify([same]), "mewla:v1:current_server_id": "s2", "mewla:onboarded": "true" },
       network: { [computer.pairURL]: () => computer.answer() },
     });
-    app.onDialog(() => "Pair and grant access");
     await app.host.send("links.open", { url: "mewla://settings?addServer=1" });
     await app.waitFor("id:pair-link");
     await app.type("id:pair-link", computer.link());
@@ -308,13 +312,12 @@ describe("Settings' Pair a computer", () => {
   test("Pick QR image pairs the code in the picture, and says when a picture holds none", async () => {
     let answer: unknown = { value: null };
     const app = await pairPage({ "scan.image": () => answer });
-    app.onDialog(() => "Cancel");
     await app.press("id:pick-qr-image");
     await app.waitFor("text:No QR code found");
     answer = { value: computer.link() };
     await app.press("id:pick-qr-image");
-    await app.waitUntil(() => app.dialogs().length > 0);
-    expect(app.dialogs()[0]).toMatchObject({ title: "Pair this phone?" });
+    await app.waitFor("id:pair-confirm");
+    expect(app.texts()).toContain("Pair this phone?");
   });
 });
 
@@ -338,9 +341,9 @@ describe("a Mewla Relay code on Pair a computer, on a Mac and in a browser", () 
     const app = await open("../App.tsx", { host: phone({}, { "app.pairing": () => thisMac, ...extra }), platform, width: 1280, height: 800, storage: paired, network });
     await app.host.send("links.open", { url: "mewla://settings?addServer=1" });
     await app.waitFor("id:pair-link");
-    app.onDialog(() => "Pair and grant access");
     await app.type("id:pair-link", relayCode());
     await app.press("id:pair-link-submit");
+    await confirmPairing(app);
     return app;
   }
   const saved = (app: Awaited<ReturnType<typeof open>>) => (JSON.parse(app.storage()["mewla:v3:servers"]!) as { id: string }[]).find((server) => server.id !== "s1");

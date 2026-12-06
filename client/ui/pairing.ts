@@ -1,11 +1,10 @@
-import { Clipboard, host, platform, signal } from "nsh";
+import { Clipboard, host, platform, signal, untracked } from "nsh";
 import { PairLatch } from "../core/onboarding";
 import { LINK_REQUIRED, NO_CODE_IN_PICTURE, NOTHING_TO_PASTE, pairingLinkProblem, alreadyPairedWith, pairingTarget, pairWith, pairingProblem, pairingScopeCopy, pasteRefused, clipboardRead, readPairingLink, supersededAtAddress, type PairingProblem } from "../core/pairFlow";
 import { getServers, removeServer, setServerAutoConnect, type StoredServer } from "../core/servers";
 import { addPairedServer, current, servers } from "./session";
 import { isThisMac, joinLocalDaemon } from "./mac/local";
 import { haptic } from "./shell/haptics";
-import { showAlert } from "./shell/alert";
 
 /**
  * Pairing, one pipeline for every way in: a scanned code, a pasted link, a `mewla://` link the
@@ -32,6 +31,21 @@ const deviceWord = () => (platform.os === "web" ? "browser" : platform.os === "m
 
 const latch = new PairLatch();
 
+/** The pairing waiting on the person's word ("Pair this phone?", screens/Onboarding.tsx `PairConfirm`), else null. */
+export const pairingAsk = signal<{ copy: ReturnType<typeof pairingScopeCopy>; answer: (yes: boolean) => void } | null>(null);
+
+function askToPair(copy: ReturnType<typeof pairingScopeCopy>): Promise<boolean> {
+  // A newer code asked while one waits: the older one is a no.
+  untracked(pairingAsk)?.answer(false);
+  return new Promise((resolve) => {
+    const answer = (yes: boolean) => {
+      if (untracked(pairingAsk)?.answer === answer) pairingAsk.set(null);
+      resolve(yes);
+    };
+    pairingAsk.set({ copy, answer });
+  });
+}
+
 export type PairSource = "camera" | "paste" | "link";
 
 export async function pairFromText(raw: string, source: PairSource = "link"): Promise<void> {
@@ -56,17 +70,9 @@ export async function pairFromText(raw: string, source: PairSource = "link"): Pr
   }
   const target = await pairingTarget(payload);
   if (!alreadyPairedWith(servers(), payload, target)) {
-    const copy = pairingScopeCopy(deviceWord(), target);
-    const { action } = await showAlert({
-      title: copy.title,
-      description: copy.message,
-      actions: [
-        { id: "cancel", label: "Cancel", role: "cancel" },
-        { id: "pair", label: copy.confirm },
-      ],
-    }).catch(() => ({ action: "cancel" }));
-    // Cancel changes nothing, and the same code may be scanned again.
-    if (action !== "pair") return latch.release();
+    // The app's own step, over everything (App.tsx `PairConfirm`). Cancel changes nothing, and the same code may be
+    // scanned again.
+    if (!(await askToPair(pairingScopeCopy(deviceWord(), target)))) return latch.release();
   }
   pairingBusy.set(true);
   pairingStatus.set("");

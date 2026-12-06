@@ -150,8 +150,9 @@ Android, no Time Sensitive on iOS) and the card still appears in the app. On
 Android, when the system has not allowed alerts over the lock screen, **Allow
 full-screen alerts** opens the system setting.
 
-If you deny notification permission, Calendar keeps working and its page says
-reminders are not enabled.
+Mewla asks for notification permission the first time something needs you, or
+when you tap **Enable** on Calendar's page. If you deny it, Calendar keeps
+working and its page says reminders are not enabled.
 
 ## Items Mewla acts on
 

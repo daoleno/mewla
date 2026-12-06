@@ -65,13 +65,18 @@ describe("the Calendar tab", () => {
     expect(app.texts().join(" ")).toMatch(/at \d+:\d\d (AM|PM)/);
   }, 20_000);
 
-  test("a no to the first connection's prompt: Calendar says reminders are disabled and leads to Settings, without asking again", async () => {
+  // A connection never asks (craft V19: the question waits for the first thing that needs the person); Calendar's
+  // Enable asks.
+  test("a no to Enable: Calendar says reminders are disabled and leads to Settings, without asking again", async () => {
     const calls: string[] = [];
     const app = await calendarApp({ calendar_items: [] }, {
       "push.permission": () => ({ granted: false }),
       "push.requestPermission": () => (calls.push("ask"), false),
       "push.openSettings": () => void calls.push("settings"),
     });
+    await app.waitFor("id:enable-reminders");
+    expect(calls).toEqual([]);
+    await app.press("id:enable-reminders");
     await app.waitFor("text:Reminders disabled");
     await app.press("id:reminder-settings");
     await app.waitUntil(() => calls.includes("settings"));
@@ -85,6 +90,7 @@ describe("the Calendar tab", () => {
       "push.requestPermission": () => false,
       "push.openSettings": () => void (granted = true),
     });
+    await app.press("id:enable-reminders");
     await app.waitFor("text:Reminders disabled");
     expect(framesOf(app.host.posts(), "register_push")).toHaveLength(0);
     await app.press("id:reminder-settings");

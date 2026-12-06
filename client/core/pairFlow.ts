@@ -65,12 +65,18 @@ function displayName(name: string | undefined): string {
  * What the confirmation asks: pairing grants this phone the computer's sessions, terminal, Brain, Workers and files. It
  * names the host this device will talk to first, then the name the code gives it (the code's maker chose that).
  */
-export function pairingScopeCopy(device: "phone" | "browser" | "Mac" = "phone", target?: Pick<PairingTarget, "name" | "host">): { title: string; message: string; confirm: string } {
-  const to = target ? `${target.host}${target.name ? ` (${target.name})` : ""}` : "this Mewla server";
+/**
+ * The pairing confirmation, the app's own step (SPEC §3.7 "Pair this phone?", craft V18): a display title, one plain
+ * sentence, and the computer as the step's object: the name its code gives and, under it, the host this device will
+ * really talk to. The name is anyone's to write, so the host is always shown with it (review round 2, P1-2).
+ */
+export function pairingScopeCopy(device: "phone" | "browser" | "Mac" = "phone", target?: Pick<PairingTarget, "name" | "host">): { title: string; message: string; confirm: string; name: string; address: string } {
   return {
     title: `Pair this ${device}?`,
-    message: `Pairing gives this ${device} access to ${to}, including sessions, terminal, Brain, Workers, and files. Only pair a ${device} you trust.`,
+    message: `This ${device} will reach its Sessions, terminal, Brain, Workers and files.`,
     confirm: "Pair and grant access",
+    name: target?.name || target?.host || "This Mewla server",
+    address: target?.name ? target.host : "",
   };
 }
 

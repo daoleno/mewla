@@ -1,4 +1,5 @@
-import { effect, host, locale, platform, Storage, lifecycle } from "nsh";
+import { effect, host, locale, platform, Storage, lifecycle, untracked } from "nsh";
+import { tray } from "../tray/state";
 import { openedForSomething } from "../whatsnew/state";
 import { parseLink, pushLink } from "../../core/push/links";
 import { liveAnswerOf, liveAnswerRequestId, widgetBaseUrl, type LiveAnswer } from "../../core/push/live";
@@ -38,10 +39,14 @@ let token: Promise<string | null> | null = null;
 /** Why this install has no push token, when it has none: the phone is the only place that shows it. */
 let pushProblem = "";
 let pushProblemReported = "";
-/** This install's Expo token; asks for permission (once in the app's life) the first time a computer is connected. */
-function expoToken(): Promise<string | null> {
+/**
+ * This install's Expo token, once notifications are allowed. A connection only looks: the system's question comes the
+ * first time there is something to tell the person (`askAtFirstNeed`), never over the first run's "Brain is home"
+ * (craft V19; Brain 12-06). `ask`: may ask (once in the app's life).
+ */
+function expoToken(ask = false): Promise<string | null> {
   token ??= (async () => {
-    const allowed = await ensurePermission(pushHost, Storage);
+    const allowed = ask ? await ensurePermission(pushHost, Storage) : (await pushHost.permission()).granted;
     refreshReminders();
     if (!allowed) pushProblem = "notification permission not granted";
     return allowed ? expoPushToken(pushHost, Storage, (input, init) => fetch(input, init)) : null;
@@ -62,8 +67,8 @@ function expoToken(): Promise<string | null> {
 let liveCapable: Promise<boolean> | null = null;
 const liveSupported = () => (liveCapable ??= host.call<boolean>("live.supported").then(Boolean, () => false));
 
-async function register(transport: Transport, server: StoredServer): Promise<void> {
-  const expo = await expoToken();
+async function register(transport: Transport, server: StoredServer, ask = false): Promise<void> {
+  const expo = await expoToken(ask);
   if (!expo) return reportUnregistered(transport);
   if (!os || transport.state !== "connected") return;
   const message = registerPushMessage(server.id, expo, {
@@ -211,6 +216,26 @@ export function openNotificationLink(url: string): void {
   }
 }
 
+/**
+ * The first time something needs the person while the app is in front (a request, a question: the tray's Needs you),
+ * the system asks for notifications, so the next one can reach them when the app is away; then this phone registers.
+ * Once per run; `ensurePermission` asks at most once in the app's life.
+ */
+function askAtFirstNeed(): void {
+  let asked = false;
+  effect(() => {
+    if (asked || lifecycle() !== "active" || tray().needs.length === 0) return;
+    asked = true;
+    untracked(() => {
+      token = null;
+      const transport = currentTransport();
+      const server = current();
+      if (transport && server) void register(transport, server, true);
+      else void expoToken(true);
+    });
+  });
+}
+
 export function startNotifications(): void {
   workLinks.openSession = (sessionId: string) => openNotificationLink(`mewla://sessions/${encodeURIComponent(sessionId)}`);
   workLinks.openCalendarItem = (itemId, runId) => openNotificationLink(`mewla://calendar?id=${encodeURIComponent(itemId)}${runId ? `&run=${encodeURIComponent(runId)}` : ""}`);
@@ -233,6 +258,7 @@ export function startNotifications(): void {
     openNotificationLink(url);
   });
   if (!hosted) return;
+  askAtFirstNeed();
 
   void loadStrongAlerts();
   startReminderBanner();

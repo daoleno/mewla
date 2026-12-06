@@ -89,6 +89,9 @@ On the phone:
 3. Scan the code, then tap **Pair and grant access** on **Pair this phone?**.
 4. When it says **Brain is home.**, tap **Open Brain**.
 
+Mewla asks to send notifications the first time something needs you, such as
+a request to approve, so it can reach you when the app is closed.
+
 The code works once and expires; `mewla pair` prints a fresh one. For the web
 UI on this computer, run `mewla web`: it opens the browser already paired.
 
