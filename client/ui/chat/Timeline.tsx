@@ -1,7 +1,6 @@
 import { cleanup, colorScheme, computed, createMotion, effect, ErrorBoundary, lifecycle, List, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ListRef, type ViewRef } from "nsh";
 import { PRESS, PRESSED } from "../kit/press";
 import { animateLayout, curve } from "../kit/moves";
-import { CanvasFade } from "../kit/CanvasFade";
 import { Toast } from "../kit/Toast";
 import { threadType } from "../kit/density";
 import { delayed } from "../kit/wait";
@@ -99,12 +98,10 @@ function HeaderFade() {
 
 /**
  * The jump control's place (SPEC §11 Jump control, 16 from the right above the dock) and its moves: it rises 8 pt from
- * .94 over `dur.base` and fades out over `dur.fast`. Under it a canvas band, so it sits on the canvas rather than on a
- * card's button scrolling past (craft V04).
+ * .94 over `dur.base` and fades out over `dur.fast`. It floats over the thread as its own surface (`jumpFloat`) with
+ * nothing painted behind it: the thread stays visible down to the composer. A canvas band under it (craft wave 1)
+ * read as a black screen on the owner's phone (12-07), so none comes back.
  */
-/** Under the jump control: 12 below it, its 44, 8 above it in canvas; then the fade. */
-const JUMP_BAND = { solid: 12 + 44 + 8, fade: 24 } as const;
-
 /** The ids of the person's messages already drawn once: only a new one arrives with a move. */
 const arrived = new Set<string>();
 
@@ -115,8 +112,6 @@ function JumpLayer(props: { leaving: () => boolean; children: JSX.Element }) {
   });
   return (
     <View class="absolute bottom-0 left-0 right-0" style={{ ...rise.style, pointerEvents: "box-none" }}>
-      {/* Solid canvas from 8 above the pill down to the dock, a fade above that: nothing shows through at its edge (designer veto, wave 1). */}
-      <CanvasFade edge="bottom" solid={() => JUMP_BAND.solid} fade={JUMP_BAND.fade} />
       <View class="items-end px-4 pb-3" style={{ pointerEvents: props.leaving() ? "none" : "box-none" }}>{props.children}</View>
     </View>
   );
