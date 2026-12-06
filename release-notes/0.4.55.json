@@ -1,0 +1,25 @@
+{
+  "version": "0.4.55",
+  "date": "2026-12-06",
+  "highlights": [
+    {
+      "id": "0.4.55-questions-in-a-few-words",
+      "title": "Questions in a few words",
+      "line": "A question waiting on you reads in a few words, so you see what it asks at a glance.",
+      "media": {"scene": "chat-card"},
+      "try": {"kind": "open", "target": "brain"}
+    },
+    {
+      "id": "0.4.55-opens-where-you-left",
+      "title": "Opens where you left off",
+      "line": "Mewla opens on Brain's last messages and is back within seconds when you return.",
+      "media": {"scene": "long-chat"},
+      "try": {"kind": "open", "target": "brain"}
+    }
+  ],
+  "fixes": [
+    "Red dots match on every app, and what you read on one is read on all of them.",
+    "Pairing asks in the app, and notifications are asked for when something first needs you.",
+    "Buttons answer your touch at once, and lists hold still under your finger."
+  ]
+}

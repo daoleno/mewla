@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.4.55",
+      "date": "2026-12-06",
+      "highlights": [],
+      "fixes": [
+        "Red dots match on every app, and what you read on one is read on all of them.",
+        "Pairing asks in the app, and notifications are asked for when something first needs you.",
+        "Buttons answer your touch at once, and lists hold still under your finger."
+      ]
+    },
+    {
       "version": "0.4.54",
       "date": "2026-12-06",
       "highlights": [],
