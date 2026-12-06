@@ -91,6 +91,10 @@ func (e *OfflineError) Error() string {
 	return fmt.Sprintf("%s is not connected (last heard from %s)", e.Name, e.Since.Local().Format("Jan 2 15:04"))
 }
 
+// OfflineComputer names the computer that could not be asked; callers that
+// must not import this package find it through that method.
+func (e *OfflineError) OfflineComputer() string { return e.Name }
+
 // IsOffline reports whether err says the other computer could not be asked.
 func IsOffline(err error) bool {
 	var offline *OfflineError

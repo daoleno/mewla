@@ -176,7 +176,11 @@ type Service struct {
 	reclaimRefused map[string]bool
 	// reclaimWaits are the reclaimable Sessions still kept by work of their
 	// own, for logging a lasting wait once. Guarded by reclaimMu.
-	reclaimWaits     map[string]*reclaimWait
+	reclaimWaits map[string]*reclaimWait
+	// offlineWaiting holds the computers a completed Session's cleanup is
+	// waiting for (they could not be asked), so the wait is said once and its
+	// end once. Guarded by reclaimMu.
+	offlineWaiting   map[string]int
 	hostActivationMu sync.Mutex
 	// hostLaunching holds the Sessions this daemon launched whose first
 	// activation has not been accepted. Guarded by hostActivationMu.
@@ -412,6 +416,7 @@ func (s *Service) reconcileCompletedSessionsWith(workID string, periodic bool) e
 	var result error
 	var reclaimed []watcher.TurnSnapshot
 	waiting := map[string]bool{}
+	offline := map[string]int{}
 	for _, entry := range entries {
 		turn := entry.TurnSnapshot
 		key := turn.SessionID + "\x00" + turn.TurnID
@@ -443,6 +448,13 @@ func (s *Service) reconcileCompletedSessionsWith(workID string, periodic bool) e
 			}
 			return s.watcher.KillCompletedSession(id, turn.TurnID)
 		})
+		if name, ok := offlineComputer(err); ok {
+			// That computer cannot be asked now. Its Sessions wait for it, as
+			// reported once below; this is not a failure of the pass, which goes
+			// on with every other Session, and the next pass asks again.
+			offline[name]++
+			continue
+		}
 		if errors.Is(err, watcher.ErrUnownedSession) || errors.Is(err, watcher.ErrNotOwnedDelegatedWorker) ||
 			errors.Is(err, watcher.ErrCompletedSessionGenerationChanged) {
 			err = &cleanupRefusal{sessionID: turn.SessionID, err: err}
@@ -471,10 +483,57 @@ func (s *Service) reconcileCompletedSessionsWith(workID string, periodic bool) e
 	if workID == "" {
 		s.forgetReclaimWaits(waiting)
 	}
+	s.noteOfflineWaits(offline, workID == "")
 	if err := s.store.MarkTurnsReclaimed(reclaimed); err != nil {
 		result = errors.Join(result, err)
 	}
 	return result
+}
+
+// offlineComputerError is what a call to a computer that is not connected
+// returns (computers.OfflineError).
+type offlineComputerError interface {
+	error
+	OfflineComputer() string
+}
+
+// offlineComputer: err says a computer could not be asked, and which.
+func offlineComputer(err error) (string, bool) {
+	var offline offlineComputerError
+	if errors.As(err, &offline) {
+		return offline.OfflineComputer(), true
+	}
+	return "", false
+}
+
+// noteOfflineWaits says, once per computer, that completed Sessions wait for
+// it, and once more when none do (full: the pass looked at every Session).
+func (s *Service) noteOfflineWaits(offline map[string]int, full bool) {
+	s.reclaimMu.Lock()
+	before := s.offlineWaiting
+	if full {
+		s.offlineWaiting = offline
+	} else {
+		if s.offlineWaiting == nil {
+			s.offlineWaiting = map[string]int{}
+		}
+		for name, n := range offline {
+			s.offlineWaiting[name] = n
+		}
+	}
+	s.reclaimMu.Unlock()
+	for name, n := range offline {
+		if _, was := before[name]; !was {
+			logger.Warn("completed Sessions wait for a computer that is not connected", applog.Computer(name), slog.Int("sessions", n))
+		}
+	}
+	if full {
+		for name := range before {
+			if _, still := offline[name]; !still {
+				logger.Info("completed Session cleanup no longer waits for a computer", applog.Computer(name))
+			}
+		}
+	}
 }
 
 // restingSessionKiller is the watcher's teardown that always waits until the

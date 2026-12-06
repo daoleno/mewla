@@ -362,7 +362,7 @@ func (r *Runtime) Wait(ctx context.Context, q WaitQuery) (View, error) {
 				if errors.Is(err, ErrSignedOut) {
 					return View{}, err
 				}
-				fetchChanges.Err(logger, slog.LevelWarn, "fetch", "mail fetch failed", err)
+				fetchFailures.Fail(logger, "mail fetch failed", err)
 				select {
 				case <-timer.C:
 					return View{}, ErrWaitTimeout
@@ -586,7 +586,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 			if errors.Is(err, ErrSignedOut) {
 				delay = 5 * time.Minute
 			}
-			fetchChanges.Err(logger, slog.LevelWarn, "fetch", "mail fetch failed, retrying", err, slog.Duration("retry_in", delay))
+			fetchFailures.Fail(logger, "mail fetch failed", err, slog.Duration("retry_in", delay))
 			select {
 			case <-ctx.Done():
 			case <-r.kick:
@@ -595,9 +595,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 			continue
 		}
 		failures = 0
-		if fetchChanges.Cleared("fetch") {
-			logger.Info("mail fetch works again")
-		}
+		fetchFailures.Recovered(logger, "mail fetch works again")
 		r.setStatus(func(s *Status) { s.LastError, s.SignedOut, s.LastOKMS = "", false, r.nowMS() })
 	}
 	return ctx.Err()

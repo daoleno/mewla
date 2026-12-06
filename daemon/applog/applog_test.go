@@ -2,14 +2,19 @@ package applog
 
 import (
 	"bytes"
+	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
+	"net"
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -323,5 +328,82 @@ func TestFlagsNamedLikeSecretsStayReadable(t *testing.T) {
 	Component("push").Info("registered device=d1 live_state=true token=true", slog.Bool("token_present", true))
 	if !strings.Contains(out.String(), "token=true") || !strings.Contains(out.String(), "token_present=true") {
 		t.Fatalf("flags were redacted: %q", out.String())
+	}
+}
+
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "i/o timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return true }
+
+func TestErrorClassGroupsByKindNotByText(t *testing.T) {
+	url := func(inner error) error { return &neturl{inner} }
+	for want, errs := range map[string][]error{
+		"eof":        {io.EOF, url(io.EOF), fmt.Errorf("Post \"https://mail.example/v1\": %w", io.EOF), io.ErrUnexpectedEOF},
+		"tls":        {errors.New("net/http: TLS handshake timeout"), url(errors.New("tls: handshake failure")), x509Err()},
+		"timeout":    {context.DeadlineExceeded, fmt.Errorf("get: %w", timeoutErr{}), errors.New("dial tcp: i/o timeout")},
+		"connection": {syscall.ECONNREFUSED, &net.OpError{Op: "dial", Err: syscall.ECONNRESET}, &net.DNSError{Name: "x.example", Err: "no such host"}},
+		"canceled":   {context.Canceled},
+	} {
+		for _, err := range errs {
+			if got := ErrorClass(err); got != want {
+				t.Errorf("ErrorClass(%v) = %q, want %q", err, got, want)
+			}
+		}
+	}
+	a, b := ErrorClass(errors.New("status 502 from host 10")), ErrorClass(errors.New("status 503 from host 11"))
+	if a != b || !strings.HasPrefix(a, "other:") {
+		t.Errorf("numbers must not split a class: %q %q", a, b)
+	}
+}
+
+type neturl struct{ err error }
+
+func (e *neturl) Error() string { return "Post \"https://mail.example/v1\": " + e.err.Error() }
+func (e *neturl) Unwrap() error { return e.err }
+
+func x509Err() error { return x509.UnknownAuthorityError{} }
+
+func TestEpisodeFirstSummaryEveryFiveMinutesThenRecovered(t *testing.T) {
+	out, _ := setup(t, Config{NoTime: true})
+	c := &clock{t: base}
+	e := &Episode{Now: c.now}
+	l := Component("mail")
+	fail := func(err error) bool {
+		return e.Fail(l, "mail fetch failed", err, slog.Duration("retry_in", 30*time.Second))
+	}
+	if !fail(io.EOF) {
+		t.Fatal("the first failure is written")
+	}
+	for i := 0; i < 8; i++ { // 8 failures in 4 minutes, alternating classes
+		c.add(30 * time.Second)
+		err := error(io.EOF)
+		if i%2 == 1 {
+			err = errors.New("net/http: TLS handshake timeout")
+		}
+		if fail(err) {
+			t.Fatalf("failure %d inside the window must not be written", i)
+		}
+	}
+	c.add(70 * time.Second) // 5m10s since the first line
+	if !fail(io.EOF) {
+		t.Fatal("a summary is due after five minutes")
+	}
+	got := out.String()
+	if n := strings.Count(got, "mail fetch failed"); n != 2 {
+		t.Fatalf("want first line and one summary, got %d:\n%s", n, got)
+	}
+	if !strings.Contains(got, "class=eof") || !strings.Contains(got, "still failing") || !strings.Contains(got, "failures=9") || !strings.Contains(got, "classes=\"eof=5 tls=4\"") {
+		t.Fatalf("summary content:\n%s", got)
+	}
+	if !e.Recovered(l, "mail fetch works again") || e.Recovered(l, "mail fetch works again") {
+		t.Fatal("recovered is written once")
+	}
+	if !strings.Contains(out.String(), "INFO  mail") || !strings.Contains(out.String(), "failures=10") {
+		t.Fatalf("recovered line:\n%s", out.String())
+	}
+	if !fail(io.EOF) {
+		t.Fatal("a new episode starts with a written line")
 	}
 }

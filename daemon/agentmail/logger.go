@@ -4,5 +4,6 @@ import "github.com/daoleno/mewla/daemon/applog"
 
 var logger = applog.Component("mail")
 
-// fetchChanges keeps a failing fetch loop to one line per change.
-var fetchChanges applog.Changes
+// fetchFailures keeps a failing fetch loop to a first line, a summary every
+// five minutes by kind of failure, and one line when it works again.
+var fetchFailures applog.Episode

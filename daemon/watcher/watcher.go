@@ -4896,12 +4896,23 @@ func loginShellFromPasswd() string {
 	return ""
 }
 
+// killedRemotely: asked to kill a Session on another computer, "it has ended"
+// (that computer no longer has it, or its pane is a different one) is the state
+// the kill is after, not a failure. Reporting it as one kept the cleanup of a
+// finished Session failing and being retried on every pass for good.
+func killedRemotely(err error) error {
+	if errors.Is(err, ErrSessionEnded) {
+		return nil
+	}
+	return err
+}
+
 // KillCompletedSession shares the input lock with sends, so acceptance cleanup
 // cannot kill a newer turn admitted between its eligibility read and teardown.
 func (w *Watcher) KillCompletedSession(sessionID, turnID string) error {
 	if remote, ok := w.remoteFor(sessionID); ok {
 		_, err := w.invokeRemote(remote, sessionID, RemoteKillCompleted, RemoteArgs{TurnID: turnID})
-		return err
+		return killedRemotely(err)
 	}
 	return w.killOwnedSession(sessionID, turnID, false)
 }
@@ -4913,7 +4924,7 @@ func (w *Watcher) KillCompletedSession(sessionID, turnID string) error {
 func (w *Watcher) KillRestingSession(sessionID, turnID string) error {
 	if remote, ok := w.remoteFor(sessionID); ok {
 		_, err := w.invokeRemote(remote, sessionID, RemoteKillResting, RemoteArgs{TurnID: turnID})
-		return err
+		return killedRemotely(err)
 	}
 	return w.killOwnedSession(sessionID, turnID, true)
 }
@@ -5064,7 +5075,7 @@ func (w *Watcher) WorkerTurnActive(id string) bool {
 func (w *Watcher) KillSession(sessionID string) error {
 	if remote, ok := w.remoteFor(sessionID); ok {
 		_, err := w.invokeRemote(remote, sessionID, RemoteKill, RemoteArgs{})
-		return err
+		return killedRemotely(err)
 	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
