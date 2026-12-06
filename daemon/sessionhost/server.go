@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/ghosttyvt"
 )
 
@@ -30,7 +30,6 @@ const socketCheckEvery = 10 * time.Second
 type ServerOptions struct {
 	SocketPath  string
 	HostVersion string
-	Logf        func(format string, args ...any)
 	// SessionScopes: a program started for a Session that has a resource
 	// unit runs in a systemd scope inside the Session's slice (Linux, when
 	// the user manager answers; see package userunit), so that ending the
@@ -106,14 +105,6 @@ func NewServer(opts ServerOptions) *Server {
 	return s
 }
 
-func (s *Server) logf(format string, args ...any) {
-	if s.opts.Logf != nil {
-		s.opts.Logf(format, args...)
-		return
-	}
-	log.Printf("session host: "+format, args...)
-}
-
 // Run serves until ctx ends or a shutdown request; every Session's program
 // is ended before it returns.
 func (s *Server) Run(ctx context.Context) error {
@@ -144,7 +135,7 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.opts.listening != nil {
 		s.opts.listening()
 	}
-	s.logf("listening on %s (protocol %d, engine %v %s)", s.opts.SocketPath, ProtocolVersion, s.engine, ghosttyvt.Version())
+	logger.Info("listening", "socket", s.opts.SocketPath, "protocol", ProtocolVersion, "engine", s.engine, "engine_version", ghosttyvt.Version())
 	var wg sync.WaitGroup
 	for {
 		listenerMu.Lock()
@@ -161,7 +152,7 @@ func (s *Server) Run(ctx context.Context) error {
 			if replaced {
 				continue
 			}
-			s.logf("accept: %v", err)
+			logger.Warn("accept failed", applog.Err(err))
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
@@ -183,7 +174,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.mu.Unlock()
 	wg.Wait()
 	_ = os.Remove(s.opts.SocketPath)
-	s.logf("stopped; every Session's program has ended")
+	logger.Info("stopped, every Session's program has ended")
 	return nil
 }
 
@@ -206,12 +197,12 @@ func (s *Server) keepSocket(ctx context.Context, mu *sync.Mutex, current **net.U
 			continue
 		}
 		if err := ensurePrivateDir(filepath.Dir(s.opts.SocketPath), os.Getuid()); err != nil {
-			s.logf("socket %s is gone and its directory cannot be made again: %v", s.opts.SocketPath, err)
+			logger.Error("socket is gone and its directory cannot be made again", applog.Err(err), "socket", s.opts.SocketPath)
 			continue
 		}
 		listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: s.opts.SocketPath, Net: "unix"})
 		if err != nil {
-			s.logf("listen again on %s: %v", s.opts.SocketPath, err)
+			logger.Error("cannot listen on the socket again", applog.Err(err), "socket", s.opts.SocketPath)
 			continue
 		}
 		listener.SetUnlinkOnClose(false)
@@ -221,7 +212,7 @@ func (s *Server) keepSocket(ctx context.Context, mu *sync.Mutex, current **net.U
 		*current = listener
 		mu.Unlock()
 		old.Close()
-		s.logf("socket %s was removed; listening on it again", s.opts.SocketPath)
+		logger.Warn("socket was removed, listening on it again", "socket", s.opts.SocketPath)
 	}
 }
 
@@ -252,12 +243,12 @@ func (s *Server) serveConn(ctx context.Context, conn *net.UnixConn) {
 	}()
 	uid, err := peerUID(conn)
 	if err != nil {
-		s.logf("refused a connection: peer credentials: %v", err)
+		logger.Warn("refused a connection, cannot read peer credentials", applog.Err(err))
 		return
 	}
 	if !s.allowPeer(uid) {
 		// Whoever connects can type into every agent: only this user may.
-		s.logf("refused a connection from uid %d", uid)
+		logger.Warn("refused a connection from another user", "uid", uid)
 		return
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(helloTimeout))
@@ -358,7 +349,7 @@ func (s *Server) publish(event Event) {
 		default:
 			delete(s.subscribers, ch)
 			close(ch)
-			s.logf("dropped an event subscriber that fell behind")
+			logger.Warn("dropped an event subscriber that fell behind")
 		}
 	}
 }

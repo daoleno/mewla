@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -158,7 +158,7 @@ func (o *outages) reached(r *record) {
 	if f == nil {
 		return
 	}
-	log.Printf("plugins: %s reachable again after %s (%d failed attempts)", accountService(r), o.now().Sub(f.since).Round(time.Second), f.failures)
+	logger.Info("plugin service reachable again", slog.String("service", accountService(r)), slog.Duration("after", o.now().Sub(f.since).Round(time.Second)), slog.Int("failed_attempts", f.failures))
 	if o.changed != nil {
 		o.changed(key)
 	}

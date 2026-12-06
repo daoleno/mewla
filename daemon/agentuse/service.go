@@ -15,7 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/phone"
 )
@@ -251,7 +252,7 @@ func (s *Service) refreshBrowser() Status {
 		status.Browser = BrowserStatus{State: BrowserOff, Summary: "Agents can't use this computer. Turn it on to let them."}
 	}
 	if s.prepare && status.Browser.State != s.cached.Browser.State {
-		log.Printf("agent use: your Chrome: %s", status.Browser.State)
+		logger.Debug("your Chrome state changed", slog.String("state", string(status.Browser.State)))
 	}
 	s.cached, s.cachedAt = status, time.Now()
 	return status
@@ -264,7 +265,7 @@ func (s *Service) Run(ctx context.Context) {
 	if s.prepare {
 		go func() {
 			if err := s.Bridge().Serve(ctx); err != nil {
-				log.Printf("agent use: the extension bridge stopped: %v", err)
+				logger.Error("the extension bridge stopped", applog.Err(err))
 			}
 		}()
 	}
@@ -391,12 +392,12 @@ func (s *Service) browserLocked() (BrowserStatus, launch) {
 		if s.prepare {
 			if exe, err := s.executable(); err == nil {
 				if err := s.InstallNativeHost(chrome.UserDataDir, exe, mewlaIDs); err != nil {
-					log.Printf("agent use: couldn't register Mewla's native host with Chrome: %v", err)
+					logger.Warn("couldn't register Mewla's native host with Chrome", applog.Err(err))
 				}
 				// Keep the folder Chrome loads the extension from current.
 				if _, err := os.Stat(filepath.Join(filepath.Dir(s.dir), "extension", "mewla", "manifest.json")); err == nil {
 					if _, err := s.ExtensionDir(); err != nil {
-						log.Printf("agent use: couldn't refresh the Mewla extension folder: %v", err)
+						logger.Warn("couldn't refresh the Mewla extension folder", applog.Err(err))
 					}
 				}
 			}
@@ -427,7 +428,7 @@ func (s *Service) installedLocked() bool {
 func (s *Service) install(node, npm string) {
 	err := s.runInstall(node, npm)
 	if err != nil {
-		log.Printf("agent use: couldn't fetch the browser tools: %v", err)
+		logger.Error("couldn't fetch the browser tools", applog.Err(err))
 	}
 	s.mu.Lock()
 	s.installing = false
@@ -556,9 +557,9 @@ func (s *Service) startAdding(dir string) bool {
 		reason := ""
 		if err != nil {
 			reason = err.Error()
-			log.Printf("agent use: couldn't add the Mewla extension to Chrome: %v", err)
+			logger.Warn("couldn't add the Mewla extension to Chrome", applog.Err(err))
 		} else {
-			log.Printf("agent use: added the Mewla extension to Chrome; it is connected")
+			logger.Info("added the Mewla extension to Chrome, it is connected")
 		}
 		s.mu.Lock()
 		s.adding, s.addErr = false, reason
@@ -591,7 +592,7 @@ func (s *Service) Fix(fix string) (Status, error) {
 			// moment it is loaded.
 			if exe, err := s.executable(); err == nil {
 				if err := s.InstallNativeHost(chrome.UserDataDir, exe, mewlaExtensionIDs()); err != nil {
-					log.Printf("agent use: couldn't register Mewla's native host with Chrome: %v", err)
+					logger.Warn("couldn't register Mewla's native host with Chrome", applog.Err(err))
 				}
 			}
 			// Where Mewla may use this screen, it adds the extension itself.

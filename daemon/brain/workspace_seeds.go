@@ -4,11 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"log"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // Seeded workspace files are written once, and an older seed that nobody has
@@ -66,12 +67,12 @@ func (s *Store) readSeedManifest() seedManifest {
 	raw, exists, err := readOptionalFile(s.seedManifestPath())
 	if err != nil || !exists {
 		if err != nil {
-			log.Printf("brain: read %s: %v; seeded files will not be upgraded this run", seedManifestName, err)
+			logger.Warn("seed manifest unreadable; seeded files will not be upgraded this run", "file", seedManifestName, applog.Err(err))
 		}
 		return manifest
 	}
 	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Files == nil {
-		log.Printf("brain: %s is unreadable (%v); seeded files will not be upgraded this run", seedManifestName, err)
+		logger.Warn("seed manifest is not valid; seeded files will not be upgraded this run", "file", seedManifestName, applog.Err(err))
 		manifest.Files = map[string]string{}
 	}
 	return manifest

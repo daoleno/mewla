@@ -163,7 +163,6 @@ func TestTwoRelaysADaemonOnTheNearOneIsFoundThereAndFollowsAMove(t *testing.T) {
 			{Name: "hk", ControlAddress: hk.control, ControlServerName: "relay-control.test", ControlCAPEM: caPEM,
 				ClientDomain: "hk.m.test", IP: "203.0.113.9", Feature: account.FeatureRelayDNS},
 		},
-		Logf: t.Logf,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +210,7 @@ func TestTwoRelaysADaemonOnTheNearOneIsFoundThereAndFollowsAMove(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	reporter := &relayReporter{ctx: ctx, client: client, logf: t.Logf, backoff: func(int) time.Duration { return 20 * time.Millisecond }}
+	reporter := &relayReporter{ctx: ctx, client: client, backoff: func(int) time.Duration { return 20 * time.Millisecond }}
 	connectorConfig.StateObserver = func(state link.ConnectorState) {
 		t.Logf("connector: %s relay=%s err=%s", state.Phase, state.Relay, state.LastError)
 		if state.Phase == "connected" {

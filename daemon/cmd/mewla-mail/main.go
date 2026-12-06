@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/mailsvc"
 	"github.com/daoleno/mewla/daemon/proxyproto"
 	"golang.org/x/crypto/acme"
@@ -32,7 +34,7 @@ import (
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		log.Fatalf("mewla-mail: %v", err)
+		applog.Fatal("mail", "mail service stopped on an error", err)
 	}
 }
 
@@ -184,7 +186,15 @@ func run(args []string) error {
 	servers = append(servers, smtpServer)
 	go func() { errorsCh <- smtpServer.Serve(mailsvc.LimitListener(smtpListener, 200, 10)) }()
 
-	log.Printf("mewla-mail ready: domain=%s smtp=%s (%s) api=%s tls=%s grant_keys=%d operator=%t", domain, smtpListener.Addr(), smtpHostname, plainListener.Addr(), tlsAddress, len(keys), strings.TrimSpace(operator) != "")
+	logger.Info("mail service ready",
+		slog.String("domain", domain),
+		slog.String("smtp", smtpListener.Addr().String()),
+		slog.String("smtp_host", smtpHostname),
+		slog.String("api", plainListener.Addr().String()),
+		slog.String("tls", tlsAddress),
+		slog.Int("grant_keys", len(keys)),
+		slog.Bool("operator", strings.TrimSpace(operator) != ""),
+	)
 	select {
 	case <-ctx.Done():
 	case err := <-errorsCh:

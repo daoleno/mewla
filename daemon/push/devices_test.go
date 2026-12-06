@@ -1,17 +1,17 @@
 package push
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
 // sentTo records every request's token and routing server reference, answering
@@ -203,10 +203,7 @@ func TestAllDevicesFailingReturnsEveryFailure(t *testing.T) {
 // another device keeps receiving: its credential failure is reported once, by
 // the client, and its gone token once, when dropped.
 func TestAKnownBadDeviceIsNotLoggedAgainOnEveryPush(t *testing.T) {
-	var logs bytes.Buffer
-	previous := log.Writer()
-	log.SetOutput(&logs)
-	defer log.SetOutput(previous)
+	logs := applogtest.Capture(t)
 
 	client := New()
 	rejected := `{"data":{"status":"error","message":"no credentials","details":{"error":"InvalidCredentials"}}}`

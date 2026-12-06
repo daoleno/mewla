@@ -1,13 +1,13 @@
 package connections
 
 import (
-	"bytes"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
 func TestForeignOAuthCallbackPreservesOwnerAndDoesNotLeak(t *testing.T) {
@@ -16,10 +16,7 @@ func TestForeignOAuthCallbackPreservesOwnerAndDoesNotLeak(t *testing.T) {
 		return nil, nil
 	})
 	m.pending["owned"] = &oauthFlow{ID: "own-account", Expires: time.Now().Add(time.Hour)}
-	var logs bytes.Buffer
-	previous := log.Writer()
-	log.SetOutput(&logs)
-	defer log.SetOutput(previous)
+	logs := applogtest.Capture(t)
 	// A state this daemon never issued may be another computer's: its address is kept to paste there, on a
 	// web UI host too. (One it issued and lost to a restart says expired: TestWebCallbackAfterARestartSaysExpired.)
 	for _, web := range []bool{false, true} {

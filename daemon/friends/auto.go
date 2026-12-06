@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -232,7 +232,7 @@ func (a *Auto) Run(ctx context.Context, interval time.Duration) {
 		case <-wake:
 		}
 		if err := a.Pass(ctx); err != nil && ctx.Err() == nil {
-			log.Printf("friends auto-post: %v", err)
+			autoPostChanges.Err(logger, slog.LevelWarn, "pass", "auto-post pass failed", err)
 		}
 	}
 }
@@ -275,7 +275,7 @@ func (a *Auto) Pass(ctx context.Context) error {
 	}
 	ledger.Waiting = a.expire(&ledger, now)
 	if err := a.consider(ctx, store, state, me, &ledger, due, now); err != nil {
-		log.Printf("friends auto-post: decision: %v", err)
+		autoPostChanges.Err(logger, slog.LevelWarn, "decision", "auto-post decision failed", err)
 	}
 	if err := store.saveAuto(ledger); err != nil {
 		return err

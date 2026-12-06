@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"log"
+	"log/slog"
 	"math"
 	"os"
 	"os/exec"
@@ -18,6 +18,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 )
@@ -62,7 +63,7 @@ func loadApps() bool {
 		for _, name := range []string{"ApplicationServices", "CoreFoundation", "CoreGraphics"} {
 			lib, err := purego.Dlopen(frameworks+name+".framework/"+name, purego.RTLD_NOW|purego.RTLD_GLOBAL)
 			if err != nil {
-				log.Printf("screen: reading apps unavailable: %v", err)
+				logger.Warn("reading apps unavailable", applog.Err(err))
 				return
 			}
 			libs[name] = lib
@@ -86,7 +87,7 @@ func loadApps() bool {
 			{&appsLib.equal, "CoreFoundation", "CFEqual"},
 		} {
 			if _, err := purego.Dlsym(libs[fn.lib], fn.name); err != nil {
-				log.Printf("screen: reading apps unavailable: no %s", fn.name)
+				logger.Warn("reading apps unavailable, symbol missing", slog.String("symbol", fn.name))
 				return
 			}
 			purego.RegisterLibFunc(fn.ptr, libs[fn.lib], fn.name)
@@ -271,7 +272,7 @@ func readApp(ctx context.Context, pid int, limit int) (ElementTree, error) {
 		tree.Elements = nil
 		deadline = time.Now().Add(axBudget)
 		walk()
-		log.Printf("screen: asked %s (pid %d) for its pages' accessibility again; pages now read: %v", tree.App, pid, hasWebArea(tree))
+		logger.Debug("asked an app for its pages' accessibility again", slog.String("app", tree.App), slog.Int("pid", pid), slog.Bool("pages_read", hasWebArea(tree)))
 	}
 	return tree, nil
 }

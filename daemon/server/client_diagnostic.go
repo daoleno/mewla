@@ -1,8 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -26,7 +27,7 @@ func clientMessageType(msg []byte) string {
 	return sanitizeDiagnosticToken(head.Type)
 }
 
-// handleClientDiagnostic writes one line a paired app reports about its own
+// handleClientDiagnostic logs one line a paired app reports about its own
 // state (a stream gap, a snapshot that never arrived, a send that timed out).
 // The app is the only place those moments are visible, and without a line here
 // a stuck screen leaves nothing to look at afterwards.
@@ -38,14 +39,31 @@ func (s *Server) handleClientDiagnostic(conn *websocket.Conn, raw clientMessage)
 	if owner != nil {
 		deviceID = owner.deviceID
 	}
-	log.Print(clientDiagnosticLine(deviceID, raw))
+	level := slog.LevelWarn
+	if routineClientDiagnostics[sanitizeDiagnosticToken(raw.Name)] {
+		level = slog.LevelDebug
+	}
+	clientLogger.Log(context.Background(), level, "client diagnostic", clientDiagnosticAttrs(deviceID, raw)...)
 }
 
-func clientDiagnosticLine(deviceID string, raw clientMessage) string {
-	return "client diagnostic device=" + deviceID +
-		" event=" + sanitizeDiagnosticToken(raw.Name) +
-		" stream=" + sanitizeDiagnosticToken(raw.RequestID) +
-		" detail=" + quoteDiagnosticDetail(raw.Body)
+// routineClientDiagnostics are the reports an app sends in normal use: a
+// connection that dropped and came back, one that moved to another path, a
+// chat that opened slowly. They are for tracing a stuck screen afterwards
+// (MEWLA_LOG_LEVEL=debug); the rest report a fault in the app.
+var routineClientDiagnostics = map[string]bool{
+	"link_drop": true,
+	"link_move": true,
+	"chat_slow": true,
+	"ws_closed": true,
+}
+
+func clientDiagnosticAttrs(deviceID string, raw clientMessage) []any {
+	return []any{
+		slog.String("device", deviceID),
+		slog.String("event", sanitizeDiagnosticToken(raw.Name)),
+		slog.String("stream", sanitizeDiagnosticToken(raw.RequestID)),
+		slog.String("detail", boundDiagnosticDetail(raw.Body)),
+	}
 }
 
 func sanitizeDiagnosticToken(value string) string {
@@ -61,10 +79,11 @@ func sanitizeDiagnosticToken(value string) string {
 	}, value)
 }
 
-func quoteDiagnosticDetail(value string) string {
+// boundDiagnosticDetail is the app's free-text detail cut to a bounded single line.
+func boundDiagnosticDetail(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) > maxClientDiagnosticDetail {
 		value = value[:maxClientDiagnosticDetail]
 	}
-	return strings.ReplaceAll(strings.ReplaceAll(`"`+strings.ReplaceAll(value, `"`, `'`)+`"`, "\n", " "), "\r", " ")
+	return strings.Join(strings.Fields(value), " ")
 }

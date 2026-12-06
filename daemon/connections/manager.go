@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"maps"
 	"net/http"
 	"os"
@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -216,13 +217,13 @@ func (m *Manager) removeRetired() error {
 		if r.OAuth != nil && r.OAuth.RevokeURL != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			if err := m.revokeOAuth(ctx, r); err != nil {
-				log.Printf("plugins: revoking retired %s account: %v", r.Account.Integration, err)
+				logger.Warn("could not revoke a retired plugin account", applog.Err(err), slog.String("integration", r.Account.Integration))
 			}
 			cancel()
 		}
 		// An account whose key can't be deleted yet stays until the next start.
 		if err := m.vault.Delete("integration:" + id); err != nil {
-			log.Printf("plugins: removing retired %s account: %v", r.Account.Integration, err)
+			logger.Warn("could not remove a retired plugin account", applog.Err(err), slog.String("integration", r.Account.Integration))
 			continue
 		}
 		delete(m.records, id)

@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // ClaudeTakeover projects the machine-level gateway into Claude Code's user
@@ -244,10 +245,10 @@ func (t *ClaudeTakeover) Heal() {
 		fields = setField(fields, "env", encodeFields(env))
 	}
 	if err := writeClaudeSettings(path, fields, mode); err != nil {
-		log.Printf("WARN claude settings: Claude Code points at Mewla's gateway while it is off; could not give it back: %v", err)
+		logger.Warn("claude settings point at Mewla's gateway while it is off; could not give them back", applog.Err(err))
 		return
 	}
-	log.Printf("claude settings: Claude Code pointed at Mewla's gateway while it is off (another tool put it back); gave its own values back")
+	logger.Info("claude settings pointed at Mewla's gateway while it is off (another tool put it back); gave its own values back")
 }
 
 // backupSettings keeps the exact pre-takeover bytes (0600, daemon state dir).

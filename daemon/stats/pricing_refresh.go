@@ -2,9 +2,10 @@ package stats
 
 import (
 	"context"
-	"log"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // One collector-owned loop serializes fetches. Callers only set a bounded hint.
@@ -120,7 +121,7 @@ func (r *pricingRefresher) step(ctx context.Context, home string, refreshed func
 	r.mu.Unlock()
 	if err != nil {
 		if ctx.Err() == nil {
-			log.Printf("[stats] pricing refresh: %v", err)
+			logger.Warn("pricing refresh failed", applog.Err(err))
 		}
 		return
 	}

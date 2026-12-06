@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/listenhandoff"
@@ -154,18 +155,18 @@ func newDaemonUpdater(version, stateDir, addr, daemonID string, quiet func() qui
 	// to read when a computer stays behind.
 	switch {
 	case supported && mac != nil:
-		log.Printf("update: updates Mewla for Mac at %s (job %s) from %s", mac.bundle, mac.label, mac.config.ManifestURL())
+		updateLogger.Info("updates Mewla for Mac by itself", slog.String("bundle", mac.bundle), slog.String("job", mac.label), slog.String("manifest", mac.config.ManifestURL()))
 	case supported:
-		log.Printf("update: updates %s by itself", installed)
+		updateLogger.Info("updates this binary by itself", slog.String("path", installed))
 	case macOff != "":
-		log.Printf("update: off: %s", macOff)
+		updateLogger.Info("updates are off", slog.String("reason", macOff))
 	case releaseBuild != "1" || strings.Contains(version, "-"):
-		log.Printf("update: off: not a stable release build (%s)", version)
+		updateLogger.Info("updates are off: not a stable release build", slog.String("version", version))
 	case os.Getenv("MEWLA_NO_AUTOUPDATE") != "":
-		log.Printf("update: off: MEWLA_NO_AUTOUPDATE is set")
+		updateLogger.Info("updates are off: MEWLA_NO_AUTOUPDATE is set")
 	case os.Getenv(selfupdate.ChildEnv) != "":
 	default:
-		log.Printf("update: off: %s updates by other means here", installed)
+		updateLogger.Info("updates are off: this binary updates by other means", slog.String("path", installed))
 	}
 	if mac != nil && supported {
 		// What an earlier update left beside the app, but the previous app
@@ -234,7 +235,7 @@ func (u *daemonUpdater) Run(ctx context.Context) {
 		u.mu.Unlock()
 		if due {
 			if err := u.check(ctx); err != nil {
-				log.Printf("update check: %v", err)
+				updateLogger.Warn("update check failed", applog.Err(err))
 			}
 		}
 		u.mu.Lock()
@@ -251,7 +252,7 @@ func (u *daemonUpdater) Run(ctx context.Context) {
 			wait = u.quietPoll
 			continue
 		case err != nil:
-			log.Printf("update: %v", err)
+			updateLogger.Error("update failed", applog.Err(err))
 			wait = u.interval
 			continue
 		}
@@ -276,17 +277,17 @@ func (u *daemonUpdater) installWhenQuiet(staged *stagedUpdate) bool {
 		u.mu.Unlock()
 		if changed {
 			if quiet.Always {
-				log.Printf("update: Mewla %s is ready and waits for %s to end", staged.Version, reason)
+				updateLogger.Info("update is ready and waits for work to end", slog.String("version", staged.Version), slog.String("reason", reason))
 			} else {
-				log.Printf("update: Mewla %s is ready and waits for %s; it installs by %s at the latest", staged.Version, reason, by.Local().Format("15:04"))
+				updateLogger.Info("update is ready and waits for work to end, it installs by the deadline at the latest", slog.String("version", staged.Version), slog.String("reason", reason), slog.String("deadline", by.Local().Format("15:04")))
 			}
 		}
 		return false
 	}
 	if reason != "" {
-		log.Printf("update: still waiting for %s after %s; installing Mewla %s now", reason, u.cap, staged.Version)
+		updateLogger.Info("update installs now: the wait for work to end is over", slog.String("version", staged.Version), slog.String("reason", reason), slog.Duration("waited", u.cap))
 	} else {
-		log.Printf("update: nothing in flight; installing Mewla %s now", staged.Version)
+		updateLogger.Info("update installs now: nothing in flight", slog.String("version", staged.Version))
 	}
 	return u.handOver(staged) == nil
 }
@@ -373,7 +374,7 @@ func (u *daemonUpdater) Install() error {
 				u.updating = false
 			}
 			u.mu.Unlock()
-			log.Printf("update: %v", err)
+			updateLogger.Error("update failed", applog.Err(err))
 		}
 	}()
 	return nil
@@ -617,9 +618,9 @@ func runUpdateHandover(h *updateHandover, args []string) error {
 		Healthy: func() error { return probeUpdatedDaemon(h.Addr, h.DaemonID, h.Version) },
 	}.Run(ctx)
 	if outcome.Adopted {
-		log.Printf("mewla: updated to %s", h.Version)
+		updateLogger.Info("updated", slog.String("version", h.Version))
 	} else {
-		log.Printf("mewla: update to %s did not take, staying on the current version: %s", h.Version, outcome.Reason)
+		updateLogger.Warn("update did not take, staying on the current version", slog.String("version", h.Version), slog.String("reason", outcome.Reason))
 		if ctx.Err() != nil {
 			return nil // the service is being stopped: nothing to blame, no cooldown
 		}
@@ -631,7 +632,7 @@ func runUpdateHandover(h *updateHandover, args []string) error {
 			failure.RetryAfter = failure.At.Add(transientRetryAfter)
 		}
 		if err := selfupdate.RecordFailure(h.StateDir, failure); err != nil {
-			log.Printf("mewla: remember failed update: %v", err)
+			updateLogger.Warn("could not remember the failed update", applog.Err(err))
 		}
 	}
 	markRestarting(h.StateDir)
@@ -646,6 +647,6 @@ func markRestarting(stateDir string) {
 		return
 	}
 	if err := control.MarkRestarting(socket, os.Getpid(), time.Now().Add(restartStartAllowance)); err != nil {
-		log.Printf("mewla: mark the restart for waiting commands: %v", err)
+		logger.Warn("could not mark the restart for waiting commands", applog.Err(err))
 	}
 }

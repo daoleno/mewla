@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/usage"
 )
 
@@ -20,7 +21,7 @@ const install = "0123456789abcdef0123456789abcdef"
 
 var clock = time.Date(2030, 3, 14, 15, 0, 0, 0, time.UTC)
 
-func newTestHandler(t *testing.T) (*Handler, *Store, string, *[]string) {
+func newTestHandler(t *testing.T) (*Handler, *Store, string, *applogtest.Buffer) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "usage.db")
 	store, err := OpenStore(path)
@@ -28,11 +29,9 @@ func newTestHandler(t *testing.T) (*Handler, *Store, string, *[]string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	var logs []string
-	h := New(Config{Store: store, Now: func() time.Time { return clock }, Logf: func(f string, a ...any) {
-		logs = append(logs, fmt.Sprintf(f, a...))
-	}})
-	return h, store, path, &logs
+	logs := applogtest.Capture(t)
+	h := New(Config{Store: store, Now: func() time.Time { return clock }})
+	return h, store, path, logs
 }
 
 func post(t *testing.T, h *Handler, path, body, remote string) int {
@@ -106,10 +105,8 @@ func TestContentIsRefusedAndNeverStored(t *testing.T) {
 			t.Fatal("a refused batch was stored")
 		}
 		assertNotOnDisk(t, path, sentinel)
-		for _, line := range *logs {
-			if strings.Contains(line, sentinel) {
-				t.Fatalf("log carries the sentinel: %s", line)
-			}
+		if strings.Contains(logs.String(), sentinel) {
+			t.Fatalf("log carries the sentinel: %s", logs.String())
 		}
 	}
 }

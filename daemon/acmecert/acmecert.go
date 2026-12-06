@@ -21,6 +21,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -28,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"golang.org/x/crypto/acme"
 )
@@ -78,7 +81,6 @@ type Config struct {
 	// SeedCert and SeedKey are PEM files used until the first certificate of
 	// Dir exists (the one a deploy uploaded); the later-expiring one is served.
 	SeedCert, SeedKey string
-	Logf              func(format string, args ...any)
 	// Now is the clock (tests).
 	Now func() time.Time
 	// issue replaces the ACME exchange (tests).
@@ -147,9 +149,6 @@ func New(cfg Config) (*Keeper, error) {
 	if cfg.Propagation <= 0 {
 		cfg.Propagation = 30 * time.Second
 	}
-	if cfg.Logf == nil {
-		cfg.Logf = func(string, ...any) {}
-	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -172,10 +171,10 @@ func New(cfg Config) (*Keeper, error) {
 		}
 	}
 	if storedErr != nil && !errors.Is(storedErr, os.ErrNotExist) {
-		cfg.Logf("acmecert: %s: stored certificate unreadable (renewing): %v", cfg.Domain, storedErr)
+		logger.Warn("stored certificate unreadable, renewing", applog.Err(storedErr), slog.String("domain", cfg.Domain))
 	}
 	if seedErr != nil {
-		cfg.Logf("acmecert: %s: seed certificate unreadable: %v", cfg.Domain, seedErr)
+		logger.Warn("seed certificate unreadable", applog.Err(seedErr), slog.String("domain", cfg.Domain))
 	}
 	return k, nil
 }
@@ -206,7 +205,7 @@ func (k *Keeper) report() {
 		err = atomicfile.Write(filepath.Join(k.cfg.Dir, StatusFile), append(raw, '\n'), 0o600)
 	}
 	if err != nil {
-		k.cfg.Logf("acmecert: %s: writing the status file: %v", k.cfg.Domain, err)
+		logger.Warn("could not write the status file", applog.Err(err), slog.String("domain", k.cfg.Domain))
 	}
 }
 
@@ -257,8 +256,11 @@ func (k *Keeper) Run(ctx context.Context) {
 		if until := k.due().Sub(k.cfg.Now()); until < wait {
 			wait = max(until, time.Second)
 		}
-		k.cfg.Logf("acmecert: %s valid until %s (%.0f days); next look in %s",
-			k.cfg.Domain, st.NotAfter.UTC().Format(time.RFC3339), st.DaysLeft(k.cfg.Now()), wait.Round(time.Minute))
+		logger.Info("certificate checked",
+			slog.String("domain", k.cfg.Domain),
+			slog.String("valid_until", st.NotAfter.UTC().Format(time.RFC3339)),
+			slog.Int("days_left", int(math.Round(st.DaysLeft(k.cfg.Now())))),
+			slog.Duration("next_look", wait.Round(time.Minute)))
 		if !k.wait(ctx, wait, &forced) {
 			return
 		}
@@ -280,7 +282,7 @@ func (k *Keeper) wait(ctx context.Context, d time.Duration, forced *bool) bool {
 
 // Renew issues a new certificate now, stores it and serves it.
 func (k *Keeper) Renew(ctx context.Context) error {
-	k.cfg.Logf("acmecert: %s: renewing from %s", k.cfg.Domain, k.cfg.Directory)
+	logger.Info("renewing certificate", slog.String("domain", k.cfg.Domain), slog.String("directory", k.cfg.Directory))
 	issue := k.cfg.issue
 	if issue == nil {
 		issue = k.issueACME
@@ -303,12 +305,12 @@ func (k *Keeper) Renew(ctx context.Context) error {
 	if err != nil {
 		k.failures++
 		k.lastError = err.Error()
-		k.cfg.Logf("acmecert: %s: renewal failed (%d in a row): %v", k.cfg.Domain, k.failures, err)
+		logger.Error("certificate renewal failed", applog.Err(err), slog.String("domain", k.cfg.Domain), slog.Int("failures", k.failures))
 		return err
 	}
 	k.cert, k.notAfter = &cert, cert.Leaf.NotAfter
 	k.failures, k.lastError, k.renewed = 0, "", k.cfg.Now()
-	k.cfg.Logf("acmecert: %s: renewed, serial %s, valid until %s", k.cfg.Domain, cert.Leaf.SerialNumber.Text(16), k.notAfter.UTC().Format(time.RFC3339))
+	logger.Info("certificate renewed", slog.String("domain", k.cfg.Domain), slog.String("serial", cert.Leaf.SerialNumber.Text(16)), slog.String("valid_until", k.notAfter.UTC().Format(time.RFC3339)))
 	return nil
 }
 
@@ -394,7 +396,7 @@ func (k *Keeper) authorize(ctx context.Context, client *acme.Client, authzURL st
 		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if err := k.cfg.DNS.ClearTXT(cleanup, fqdn, value); err != nil {
-			k.cfg.Logf("acmecert: %s: removing the challenge record: %v", k.cfg.Domain, err)
+			logger.Warn("could not remove the challenge record", applog.Err(err), slog.String("domain", k.cfg.Domain))
 		}
 	}()
 	select {

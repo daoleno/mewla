@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/ghosttyvt"
 	"github.com/daoleno/mewla/daemon/sessionhost"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -141,7 +141,7 @@ func writeHostStatus(out io.Writer, path string, host sessionhost.Welcome, sessi
 func configureSessionHost(w *watcher.Watcher, stateDir string) {
 	socket, err := sessionhost.SocketPath(stateDir)
 	if err != nil {
-		log.Printf("session host unavailable: %v", err)
+		hostLogger.Warn("session host unavailable", applog.Err(err))
 		return
 	}
 	w.SetSessionHost(watcher.SessionHostConfig{

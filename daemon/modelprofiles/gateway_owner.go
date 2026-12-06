@@ -3,12 +3,12 @@ package modelprofiles
 import (
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/modelprofiles/translate"
 )
 
@@ -473,7 +473,7 @@ func (o *Owner) refreshGateway(explicit string) {
 func (o *Owner) syncCodexTakeover(explicit string) {
 	state, err := o.takeover.LoadState()
 	if err != nil {
-		log.Printf("WARN codex config takeover: %v", err)
+		logger.Warn("codex config takeover state could not be read", applog.Err(err))
 		return
 	}
 	selected := o.store != nil && normalizeID(o.store.DefaultProfileID(ExecutorCodex)) != ""
@@ -485,7 +485,7 @@ func (o *Owner) syncCodexTakeover(explicit string) {
 		_, err = o.takeover.Disable()
 	}
 	if err != nil {
-		log.Printf("WARN codex config takeover: %v", err)
+		logger.Warn("codex config takeover failed", applog.Err(err))
 	}
 }
 
@@ -504,7 +504,7 @@ func (o *Owner) syncClaudeTakeover(explicit string) {
 		err = o.claudeTakeover.Release()
 	}
 	if err != nil {
-		log.Printf("WARN claude settings takeover: %v", err)
+		logger.Warn("claude settings takeover failed", applog.Err(err))
 	}
 }
 

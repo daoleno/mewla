@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/statedir"
@@ -154,7 +154,7 @@ func NewStore(root string) (*Store, error) {
 		// Lifecycle already recovered. Derived read-model repair must not
 		// prevent the daemon from starting: a stale or historical projection
 		// row is not process-fatal.
-		log.Printf("brain: repair Lifecycle projections: %v", err)
+		logger.Warn("could not repair Lifecycle projections", applog.Err(err))
 	}
 	return store, nil
 }

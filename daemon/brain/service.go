@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/calendar"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/gc"
@@ -173,7 +174,6 @@ type Service struct {
 	// tearing down (session + turn), so the periodic pass reports each once.
 	reclaimMu      sync.Mutex
 	reclaimRefused map[string]bool
-	reclaimLastErr string
 	// reclaimWaits are the reclaimable Sessions still kept by work of their
 	// own, for logging a lasting wait once. Guarded by reclaimMu.
 	reclaimWaits     map[string]*reclaimWait
@@ -258,7 +258,7 @@ func (s *Service) teardownSessionWith(sessionID string, kill func(string) error)
 		// Session confirmed dead: kill any orphaned Codex app-server and
 		// remove daemon-owned socket/pid/log artifacts.
 		if cleanupErr := modelprofiles.CleanupCodexControlArtifacts(controlSocket); cleanupErr != nil {
-			log.Printf("cleanup codex control artifacts for %s: %v", sessionID, cleanupErr)
+			logger.Warn("cleanup of codex control artifacts failed", applog.Session(sessionID), applog.Err(cleanupErr))
 		}
 	}
 	return result.Err
@@ -463,7 +463,7 @@ func (s *Service) reconcileCompletedSessionsWith(workID string, periodic bool) e
 		if err == nil {
 			reclaimed = append(reclaimed, turn)
 			if listed {
-				log.Printf("brain reclaimed Session %s: %s and it has nothing of its own running", turn.SessionID, entry.Why)
+				logger.Info("reclaimed a completed Session with nothing of its own running", applog.Session(turn.SessionID), "why", entry.Why)
 			}
 		}
 		result = errors.Join(result, err)
@@ -523,7 +523,7 @@ func (s *Service) noteReclaimWait(sessionID, why string, err error) {
 	since := wait.since
 	s.reclaimMu.Unlock()
 	if report {
-		log.Printf("brain Session %s is kept although %s: %s (since %s)", id, why, reason, since.Format(time.RFC3339))
+		logger.Info("Session kept although it could be reclaimed", applog.Session(id), "why", why, "reason", reason, "since", since)
 		s.recordHold(id, why+": "+reason, since)
 	}
 }
@@ -723,7 +723,7 @@ func (s *Service) RunLifecycleScheduler(ctx context.Context) {
 		pass:    s.lifecyclePass,
 		base:    schedulerBackoffBase,
 		max:     schedulerBackoffMax,
-		logf:    log.Printf,
+		logf:    logger.Warn,
 	})
 }
 
@@ -738,10 +738,10 @@ func (s *Service) lifecyclePass() {
 	err := s.store.SweepLifecycle()
 	s.reconcileMu.Unlock()
 	if err != nil {
-		log.Printf("brain lifecycle timer: %v", err)
+		logger.Warn("lifecycle timer failed", applog.Err(err))
 	}
 	if _, err := s.ReconcileHostLane(); err != nil {
-		log.Printf("brain lifecycle event delivery: %v", err)
+		logger.Warn("lifecycle event delivery failed", applog.Err(err))
 	}
 }
 
@@ -759,7 +759,7 @@ type wakeLoop struct {
 	pass    func()
 	base    time.Duration // first retry delay of a wake time a pass could not settle
 	max     time.Duration // cap of the doubling retry delay
-	logf    func(format string, args ...any)
+	logf    func(msg string, attrs ...any)
 }
 
 // runWakeLoop re-arms from next() after every pass. A wake time is a promise
@@ -827,8 +827,8 @@ func runWakeLoop(ctx context.Context, l wakeLoop) {
 			continue
 		}
 		notBefore = l.now().Add(delay)
-		l.logf("brain lifecycle scheduler: wake due since %s is not settled by a pass; retrying in %s",
-			next.UTC().Format(time.RFC3339), delay)
+		l.logf("lifecycle scheduler wake is not settled by a pass; retrying",
+			"due_since", next.UTC(), "retry_in", delay)
 	}
 }
 
@@ -1448,7 +1448,7 @@ func (s *Service) reconcileHostLaneLocked() (bool, error) {
 	}
 	// A settle failure retries on the next pass and never blocks delivery.
 	if err := s.settleWorkLocked(); err != nil {
-		log.Printf("brain Work settlement: %v", err)
+		logger.Warn("Work settlement failed; it retries on the next pass", applog.Err(err))
 	}
 	hostSession, err := s.store.HostSession()
 	if err != nil {
@@ -1681,7 +1681,7 @@ func (s *Service) reconcileBrainInputAdmissionsLocked(currentHostID string) erro
 			if err := s.store.ProjectBrainInputAdmission(settled); err != nil {
 				// Projection is independently retryable and is not scheduler
 				// authority. Never re-block the lane after exact settlement.
-				log.Printf("brain recovered input projection failed for %s: %v", settled.RequestID, err)
+				logger.Warn("recovered input projection failed", "request", settled.RequestID, applog.Err(err))
 			}
 		}
 	}
@@ -2203,7 +2203,7 @@ func (s *Service) NoteUserSteering(workerID string) (bool, error) {
 	_, reconcileErr := s.reconcileHostLaneLocked()
 	s.dispatchMu.Unlock()
 	if reconcileErr != nil {
-		log.Printf("brain user steering lane reconciliation failed (foreground send proceeds): %v", reconcileErr)
+		logger.Warn("user steering lane reconciliation failed; the foreground send proceeds", applog.Err(reconcileErr))
 	}
 	return true, nil
 }
@@ -2323,12 +2323,12 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 	}
 	if s.watcher != nil {
 		if _, err := s.store.ReconcileAbsentPreparedAdmissions("", s.watcher.ResolveDelegatedAbsence); err != nil {
-			log.Printf("brain prepared admission reconciliation: %v", err)
+			passChanges.Err(logger, slog.LevelWarn, "prepared admissions", "prepared admission reconciliation failed", err)
 		}
 	}
 	items, err := s.store.ListWork()
 	if err != nil {
-		log.Printf("brain Work reconciliation list failed: %v", err)
+		passChanges.Err(logger, slog.LevelWarn, "work list", "Work reconciliation list failed", err)
 		return
 	}
 	now := s.nowUTC()
@@ -2339,7 +2339,7 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 		worker := byID[item.AttemptSessionID]
 		turn, hasTurn, turnErr := s.store.Turn(item.AttemptSessionID)
 		if turnErr != nil {
-			log.Printf("brain Session canonical turn read failed for %s: %v", item.AttemptSessionID, turnErr)
+			passChanges.Err(logger, slog.LevelWarn, "turn read "+item.AttemptSessionID, "Session canonical turn read failed", turnErr, applog.Session(item.AttemptSessionID))
 			continue
 		}
 		if worker != nil && item.AttemptDelegated {
@@ -2383,12 +2383,12 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 			}
 			_, changed, reconcileErr := s.store.ReconcileAbsentWorkAttempt(item.ID, item.AttemptSessionID)
 			if reconcileErr != nil {
-				log.Printf("brain absent Work owner reconciliation failed for %s: %v", item.ID, reconcileErr)
+				passChanges.Err(logger, slog.LevelWarn, "absent owner "+item.ID, "absent Work owner reconciliation failed", reconcileErr, applog.Work(item.ID))
 			} else if changed {
 				// Owner absence is an actionable Work Event producer. Drive the
 				// canonical lane immediately after its atomic ledger write.
 				if _, dispatchErr := s.ReconcileHostLane(); dispatchErr != nil {
-					log.Printf("brain absent Work owner dispatch failed for %s: %v", item.ID, dispatchErr)
+					passChanges.Err(logger, slog.LevelWarn, "absent dispatch "+item.ID, "absent Work owner dispatch failed", dispatchErr, applog.Work(item.ID))
 				}
 			}
 			continue
@@ -2440,7 +2440,7 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 					if applyErr == nil && providerObservationOwnsTurn(snapshot, observation) &&
 						!observation.ProgressAt.After(now) && !observation.ProgressAt.Before(now.Add(-lifecycle.LeaseGrace)) {
 						if _, _, ownerErr := s.store.ReassertLiveTurnOwnership(item.ID, item.AttemptSessionID, turn.TurnID); ownerErr != nil {
-							log.Printf("brain live Work ownership repair failed for %s: %v", item.ID, ownerErr)
+							passChanges.Err(logger, slog.LevelWarn, "live owner "+item.ID, "live Work ownership repair failed", ownerErr, applog.Work(item.ID))
 						}
 						continue
 					}
@@ -2468,7 +2468,7 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 			watcher.ClassifyProviderError(*probed.Error) != watcher.ProviderErrorPersistent {
 			if _, _, ownerErr := s.store.reassertTurnOwnership(item.ID, item.AttemptSessionID, turn.TurnID,
 				"its provider turn was cut off by a provider error; it is continued automatically"); ownerErr != nil {
-				log.Printf("brain provider-error Work ownership renewal failed for %s: %v", item.ID, ownerErr)
+				passChanges.Err(logger, slog.LevelWarn, "provider-error owner "+item.ID, "provider-error Work ownership renewal failed", ownerErr, applog.Work(item.ID))
 			}
 			continue
 		}
@@ -2482,7 +2482,7 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 			waiter.WorkerWaitingOnBackgroundWork(item.AttemptSessionID) {
 			if _, _, ownerErr := s.store.reassertTurnOwnership(item.ID, item.AttemptSessionID, turn.TurnID,
 				"Worker is waiting on its own background work"); ownerErr != nil {
-				log.Printf("brain waiting Work ownership renewal failed for %s: %v", item.ID, ownerErr)
+				passChanges.Err(logger, slog.LevelWarn, "waiting owner "+item.ID, "waiting Work ownership renewal failed", ownerErr, applog.Work(item.ID))
 			}
 			continue
 		}
@@ -2494,7 +2494,7 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 			!worker.Hidden && screen.WorkerShowsAgentWorking(item.AttemptSessionID) {
 			if _, _, ownerErr := s.store.reassertTurnOwnership(item.ID, item.AttemptSessionID, turn.TurnID,
 				"the Session's screen shows its agent working"); ownerErr != nil {
-				log.Printf("brain working Work ownership renewal failed for %s: %v", item.ID, ownerErr)
+				passChanges.Err(logger, slog.LevelWarn, "working owner "+item.ID, "working Work ownership renewal failed", ownerErr, applog.Work(item.ID))
 			}
 			continue
 		}
@@ -2509,19 +2509,15 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 	// entire Work inventory. Sweeps only record lifecycle facts; they never
 	// create Sessions or infer a next delegated task.
 	if sweepErr := s.store.SweepLifecycle(); sweepErr != nil {
-		log.Printf("brain Work supervisor sweep failed: %v", sweepErr)
+		passChanges.Err(logger, slog.LevelWarn, "supervisor sweep", "Work supervisor sweep failed", sweepErr)
 	}
 	// A Session can go idle long after its Work closed (its Worker kept going,
 	// or stopped without a report): no Work change follows, so each pass
 	// looks for closed Work whose Session is left.
 	if err := s.reconcileCompletedSessionsPeriodic(); err != nil {
-		s.reclaimMu.Lock()
-		repeat := err.Error() == s.reclaimLastErr
-		s.reclaimLastErr = err.Error()
-		s.reclaimMu.Unlock()
-		if !repeat {
-			log.Printf("brain completed Session cleanup: %s", strings.ReplaceAll(err.Error(), "\n", "; "))
-		}
+		passChanges.Err(logger, slog.LevelWarn, "completed session cleanup", "completed Session cleanup failed", err)
+	} else if passChanges.Cleared("completed session cleanup") {
+		logger.Info("completed Session cleanup recovered")
 	}
 	_, _ = s.ReconcileHostLane()
 }
@@ -2556,7 +2552,7 @@ func (s *Service) recordSilence(item Work, turn watcher.TurnSnapshot, deadline t
 		PayloadRef: turn.TurnID, SourceName: item.AttemptSessionID,
 		Summary: summary, DetailsJSON: string(details), CreatedAt: s.nowUTC(),
 	}); err != nil {
-		log.Printf("brain loss evidence for %s: %v", item.ID, err)
+		passChanges.Err(logger, slog.LevelWarn, "loss evidence "+item.ID, "loss evidence not recorded", err, applog.Work(item.ID))
 	}
 }
 
@@ -2692,7 +2688,7 @@ func (s *Service) AppendWorkEvent(event WorkEvent) (WorkEvent, bool, error) {
 		// One projected card per Work lineage, replaced in place from
 		// canonical state: historical facts never materialize parallel cards.
 		if _, _, cardErr := s.store.SyncWorkCard(recorded.WorkID, &recorded); cardErr != nil {
-			log.Printf("brain work card projection failed for %s: %v", recorded.WorkID, cardErr)
+			logger.Warn("Work card projection failed", applog.Work(recorded.WorkID), applog.Err(cardErr))
 		}
 	}
 	if !created || !recorded.Actionable {
@@ -2869,7 +2865,7 @@ func (s *Service) PrepareHostUserInput(workerID, receipt, displayBody, conversat
 	// mutation.
 	s.dispatchMu.Lock()
 	if _, reconcileErr := s.reconcileHostLaneLocked(); reconcileErr != nil {
-		log.Printf("brain user input lane reconciliation failed (admission proceeds): %v", reconcileErr)
+		logger.Warn("user input lane reconciliation failed; the admission proceeds", applog.Err(reconcileErr))
 	}
 	prepared, created, err := s.store.PrepareBrainInputAdmission(admission)
 	s.dispatchMu.Unlock()
@@ -2894,7 +2890,7 @@ func (s *Service) AbortHostUserInput(requestID, threadID string) error {
 		return err
 	}
 	if _, err := s.reconcileHostLaneLocked(); err != nil {
-		log.Printf("brain post-abort lane reconciliation failed (non-submission stands): %v", err)
+		logger.Warn("post-abort lane reconciliation failed; the non-submission stands", applog.Err(err))
 	}
 	s.dispatchMu.Unlock()
 	return nil
@@ -2918,7 +2914,7 @@ func (s *Service) ReleaseHostUserInputAttempt(requestID, threadID string) error 
 		return err
 	}
 	if _, err := s.reconcileHostLaneLocked(); err != nil {
-		log.Printf("brain post-uncertain lane reconciliation failed (uncertain stands): %v", err)
+		logger.Warn("post-uncertain lane reconciliation failed; the uncertain outcome stands", applog.Err(err))
 	}
 	s.dispatchMu.Unlock()
 	return nil
@@ -2961,7 +2957,7 @@ func (s *Service) AdmitHostUserInput(prepared BrainInputAdmission) error {
 	if _, dispatchErr := s.reconcileHostLaneLocked(); dispatchErr != nil {
 		// Acceptance is already durable; the lane re-drive is background work
 		// and must not turn a successful user send into a pending outcome.
-		log.Printf("brain post-accept lane reconciliation failed (accepted input stands): %v", dispatchErr)
+		logger.Warn("post-accept lane reconciliation failed; the accepted input stands", applog.Err(dispatchErr))
 	}
 	s.dispatchMu.Unlock()
 	projectionErr := s.store.ProjectBrainInputAdmission(accepted)
@@ -4235,17 +4231,16 @@ func (s *Service) recordHostReplacement(event HostReplacementEvent) {
 			event.At = time.Now().UTC()
 		}
 	}
-	log.Printf(
-		"brain host replace reason=%s from=%q to=%q executor=%q detail=%s",
-		event.Reason,
-		strings.TrimSpace(event.FromID),
-		strings.TrimSpace(event.ToID),
-		strings.TrimSpace(event.ResolvedExecutor),
-		strings.TrimSpace(event.Detail),
+	logger.Info("host replaced",
+		"reason", event.Reason,
+		"from", strings.TrimSpace(event.FromID),
+		"to", strings.TrimSpace(event.ToID),
+		"agent", strings.TrimSpace(event.ResolvedExecutor),
+		"detail", strings.TrimSpace(event.Detail),
 	)
 	if s != nil && s.store != nil {
 		if err := s.store.AppendHostReplacement(event); err != nil {
-			log.Printf("brain host replace audit write failed: %v", err)
+			logger.Warn("host replacement audit write failed", applog.Err(err))
 		}
 	}
 }
@@ -4359,8 +4354,9 @@ func (s *Service) installedHostExecutor() (work.WorkerExecutor, bool) {
 			for _, executor := range installed[1:] {
 				others = append(others, executor.ID)
 			}
-			log.Printf("brain host: no agent chosen yet; using %s by default (also installed: %s). Change it: mewla brain use <%s>",
-				installed[0].ID, strings.Join(others, ", "), strings.Join(append([]string{installed[0].ID}, others...), "|"))
+			logger.Info("no agent chosen yet; using the first installed one by default",
+				"agent", installed[0].ID, "also_installed", strings.Join(others, ", "),
+				"change_with", "mewla brain use <"+strings.Join(append([]string{installed[0].ID}, others...), "|")+">")
 		})
 	}
 	return installed[0], true
@@ -4421,7 +4417,7 @@ func (s *Service) projectHostProblem(host WorkerRef, executor work.WorkerExecuto
 	s.hostProblemMu.Unlock()
 	switch {
 	case key != previous && problem != nil:
-		log.Printf("brain host problem: %s (%s): %s", problem.Code, problem.Executor, problem.Detail)
+		logger.Warn("host has a problem", "code", problem.Code, "agent", problem.Executor, "detail", problem.Detail)
 		if problem.Code != "off" && s.store != nil {
 			// Brain has no agent to answer the person: told once per problem
 			// as a failed reply (no_agent). Brain that is off was asked for.
@@ -4431,7 +4427,7 @@ func (s *Service) projectHostProblem(host WorkerRef, executor work.WorkerExecuto
 			}})
 		}
 	case key != previous:
-		log.Printf("brain host problem cleared")
+		logger.Info("host problem cleared")
 	}
 	return problem
 }
@@ -4578,9 +4574,9 @@ func (s *Service) healImplicitHost() bool {
 	if recent {
 		return false
 	}
-	log.Printf("brain host: %s cannot run (%s) and was not chosen by you; moving Brain to %s, which is installed. Choose your own: mewla brain use <agent>", executor.ID, reason, target)
+	logger.Warn("host agent cannot run and was not chosen by the person; moving Brain to an installed agent", "agent", executor.ID, "reason", reason, "target", target, "change_with", "mewla brain use <agent>")
 	if _, err := s.setHostExecutor(target, false); err != nil {
-		log.Printf("brain host: moving to %s failed: %v", target, err)
+		logger.Warn("moving Brain to another agent failed", "target", target, applog.Err(err))
 	}
 	return true
 }
@@ -4772,13 +4768,13 @@ func (s *Service) RelaunchHostWhenQuiet(why string) {
 			if id == "" {
 				return
 			}
-			log.Printf("brain: starting the Host again in its conversation (%s)", why)
+			logger.Info("starting the Host again in its conversation", "why", why)
 			if err := s.watcher.KillSession(id); err != nil {
-				log.Printf("brain: couldn't end the Host's Session %s: %v", id, err)
+				logger.Warn("could not end the Host's Session", applog.Session(id), applog.Err(err))
 				return
 			}
 			if _, err := s.ReconcileHostContinuity(); err != nil {
-				log.Printf("brain: the Host is coming back: %v", err)
+				logger.Warn("the Host did not come back", applog.Err(err))
 			}
 			return
 		}
@@ -5057,7 +5053,7 @@ func (s *Service) recordWorkWorker(workID string, worker *classifier.Worker) {
 		WorkID: workID, SessionID: worker.ID, Name: worker.Name,
 		ExecutorID: executorID, Provider: provider, Cwd: worker.Cwd,
 	}); err != nil {
-		log.Printf("brain Work %s Worker %s record failed: %v", workID, worker.ID, err)
+		logger.Warn("Work Worker record failed", applog.Work(workID), applog.Session(worker.ID), applog.Err(err))
 	}
 }
 
@@ -5109,7 +5105,7 @@ func (s *Service) trustHostWorkspace(command string, env map[string]string) {
 		return
 	}
 	if _, err := work.PrepareDelegatedWorkspace(command, workspace, env); err != nil {
-		log.Printf("WARN brain host folder trust: %v", err)
+		logger.Warn("host folder trust failed", applog.Err(err))
 	}
 }
 

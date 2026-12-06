@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 	"github.com/gorilla/websocket"
@@ -57,7 +58,7 @@ func (s *Server) handleAnswerChoice(conn *websocket.Conn, raw clientMessage) {
 	answers, err := s.answerChoice(resolved.targetID, request, load)
 	if err != nil {
 		code, message := "answer_choice_failed", err.Error()
-		log.Printf("answer_choice %s call=%s: %v", resolved.targetID, request.CallID, err)
+		logger.Warn("answer_choice failed", applog.Err(err), applog.Session(resolved.targetID), slog.String("call", request.CallID))
 		if errors.Is(err, watcher.ErrClaudeChoiceGone) {
 			code, message = "answer_choice_gone", "This question has already passed."
 		} else if errors.Is(err, watcher.ErrClaudeChoiceRefused) {
@@ -128,7 +129,7 @@ func driveChoiceAnswer(workerID string, request answerChoiceRequest, load func()
 		if errors.Is(err, watcher.ErrClaudeChoiceGone) && !choicePassed(load, request.CallID, choiceGoneSettle) {
 			// The transcript still waits for this answer: the question has not
 			// passed, the Terminal only does not show it as Mewla can read it.
-			log.Printf("answer_choice %s call=%s: screen says gone, transcript says pending: %v", workerID, request.CallID, err)
+			logger.Warn("answer_choice: screen says gone, transcript says pending", applog.Err(err), applog.Session(workerID), slog.String("call", request.CallID))
 			return nil, fmt.Errorf("%w: the Terminal doesn't show this question; answer it there", watcher.ErrClaudeChoiceRefused)
 		}
 		return nil, err

@@ -10,12 +10,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/reqsign"
 )
@@ -109,7 +110,7 @@ func (s *Service) signed(limit *reqsign.RateLimiter, next func(w http.ResponseWr
 		}
 		account, ok, err := s.config.Accounts.AccountForKey(r.Context(), strings.ToLower(result.Key))
 		if err != nil {
-			log.Printf("slack token: resolve account: %v", err)
+			logger.Error("could not resolve the account for a Slack token request", applog.Err(err))
 			writeError(w, http.StatusServiceUnavailable, "busy")
 			return
 		}
@@ -166,14 +167,14 @@ func (s *Service) token(w http.ResponseWriter, ctx context.Context, form url.Val
 	response, err := s.config.HTTP.Do(request)
 	if err != nil {
 		// The error names the URL and the network failure, never the form.
-		log.Printf("slack token: %s: no answer", form.Get("grant_type"))
+		logger.Warn("Slack did not answer the token request", slog.String("grant_type", form.Get("grant_type")))
 		writeError(w, http.StatusBadGateway, "slack_unreachable")
 		return
 	}
 	defer response.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 	if err != nil || response.StatusCode != http.StatusOK {
-		log.Printf("slack token: %s: Slack answered %d", form.Get("grant_type"), response.StatusCode)
+		logger.Warn("Slack refused the token request", slog.String("grant_type", form.Get("grant_type")), slog.Int("status", response.StatusCode))
 		writeError(w, http.StatusBadGateway, "slack_unreachable")
 		return
 	}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -115,7 +114,7 @@ func (o *Owner) detectSavedUpstreamAPIs(ctx context.Context) {
 		if _, err := o.store.Update(current, revision); err != nil && !errors.Is(err, ErrPersistDirSync) {
 			continue
 		}
-		log.Printf("model providers: connection %q speaks %s; requests to it are translated", current.Name, api)
+		logger.Info("connection speaks another API; requests to it are translated", "connection", current.Name, "api", api)
 		found = true
 	}
 	if found && ctx.Err() == nil {

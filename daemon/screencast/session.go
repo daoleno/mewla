@@ -20,13 +20,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/pion/interceptor"
 	"github.com/pion/interceptor/pkg/cc"
@@ -1035,7 +1035,7 @@ func (s *Session) run() {
 		au, err := s.enc.Encode(*p, key)
 		took := time.Since(start)
 		if err != nil {
-			log.Printf("screencast: encode: %v", err)
+			logger.Error("screencast encode failed", applog.Err(err))
 			s.cancel(fmt.Errorf("%w: %v", ErrEncoder, err))
 			return
 		}

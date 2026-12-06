@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -307,7 +307,7 @@ func (s *Server) handleGitMessage(conn *websocket.Conn, raw clientMessage) {
 	// These run on their own goroutine: a panic here would take the daemon down.
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			log.Printf("git action %s panicked: %v", raw.Type, recovered)
+			logger.Error("git action panicked", slog.Any("panic", recovered), slog.String("action", raw.Type))
 			s.sendErrorWithRequestID(conn, raw.RequestID, raw.Type+"_failed", "Git action failed unexpectedly.")
 		}
 	}()

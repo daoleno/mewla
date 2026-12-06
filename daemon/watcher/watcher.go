@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"os/user"
@@ -21,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/daoleno/mewla/daemon/agysession"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lazyre"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
@@ -161,7 +161,7 @@ func guardTargetIdentity(
 	current, ok := resolver(target)
 	if !ok || !current.equal(expected) {
 		// What moved, so a refused input can be explained from the log.
-		log.Printf("watcher: %s provider identity changed before input (resolved=%v): expected %+v, now %+v", target, ok, expected, current)
+		logger.Warn("provider identity changed before input", "target", target, "resolved", ok, "expected", fmt.Sprintf("%+v", expected), "now", fmt.Sprintf("%+v", current))
 		return fmt.Errorf("target provider process identity changed; terminal mutation was not sent")
 	}
 	return nil
@@ -811,9 +811,9 @@ func (w *Watcher) reproveOwnership(sessionID string, turn TurnSnapshot, observed
 	}); err != nil {
 		return turn, true, err
 	}
-	log.Printf("delegated Session %s: turn %s control proven again (its own process is still the Session's)", sessionID, turn.TurnID)
+	logger.Info("delegated turn control proven again, its own process is still the Session's", applog.Session(sessionID), "turn", turn.TurnID)
 	if _, err := w.RebindDelegatedTurnProjection(sessionID); err != nil {
-		log.Printf("delegated Session %s projection rebind after control proof failed: %v", sessionID, err)
+		logger.Warn("cannot rebind the delegated projection after the control proof", applog.Err(err), applog.Session(sessionID))
 	}
 	return w.ledgerTurnAuthoritative(sessionID, at)
 }
@@ -918,7 +918,7 @@ func (w *Watcher) deprojectOwnershipLoss(sessionID, reason, observed string) err
 	if err != nil {
 		return err
 	}
-	log.Printf("delegated Session %s: turn %s %s", sessionID, turn.TurnID, strings.ToLower(summary[:1])+summary[1:])
+	logger.Info("delegated turn ownership changed", applog.Session(sessionID), "turn", turn.TurnID, "summary", strings.ToLower(summary[:1])+summary[1:])
 	if w.GetWorker(sessionID) == nil {
 		// Nothing listed to re-project.
 		return nil
@@ -1174,8 +1174,8 @@ func (w *Watcher) publish(events ...SessionEvent) {
 			}
 		}
 		w.pending = append(w.pending, event)
-		if len(w.pending) == pendingEventsWarnAt {
-			log.Printf("watcher: %d events waiting for a slow consumer", len(w.pending))
+		if len(w.pending) == pendingEventsWarnAt && changes.Changed("slow consumer", "behind") {
+			logger.Warn("events are waiting for a slow consumer", "count", len(w.pending))
 		}
 	}
 	if len(w.pending) > 0 && !w.pendingPumping {
@@ -1192,6 +1192,9 @@ func (w *Watcher) pumpPendingEvents() {
 		if len(w.pending) == 0 {
 			w.pendingPumping = false
 			w.pendingMu.Unlock()
+			if changes.Cleared("slow consumer") {
+				logger.Info("the slow event consumer caught up")
+			}
 			return
 		}
 		event := w.pending[0]
@@ -1306,8 +1309,7 @@ func (w *Watcher) ReportWorkerProgress(id string, progress classifier.WorkerProg
 // and a Worker asking for the owner went unseen for minutes.
 func (w *Watcher) noteProgressRefused(id string, progress classifier.WorkerProgress, cause error) {
 	id = strings.TrimSpace(id)
-	log.Printf("worker progress refused worker=%s turn=%s status=%s attention=%s summary=%q: %v",
-		id, progress.TurnID, progress.Status, progress.Attention, progress.Summary, cause)
+	logger.Warn("worker progress refused", applog.Err(cause), "worker", id, "turn", progress.TurnID, "status", progress.Status, "attention", progress.Attention, "summary", progress.Summary)
 	now := time.Now().UTC()
 	w.eventMu.Lock()
 	defer w.eventMu.Unlock()

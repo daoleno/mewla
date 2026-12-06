@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/linkproto"
@@ -337,7 +338,7 @@ func (connector *Connector) runRegisteredRelay(
 					// A pairing that the phone reports as failed is otherwise
 					// invisible here: say what happened to its one-time stream.
 					if err != nil && message.Alias != "" {
-						log.Printf("Mewla Relay pairing stream via %s ended early: %v", selected.candidate.Name, err)
+						logger.Warn("relay pairing stream ended early", slog.String("relay", selected.candidate.Name), applog.Err(err))
 					}
 				}()
 			default:
@@ -499,11 +500,15 @@ func (connector *Connector) pairingAdmissionHandler(
 		recorder := &answerRecorder{ResponseWriter: writer}
 		writer = recorder
 		defer func() {
-			log.Printf(
-				"Mewla Relay pairing admission via %s: %s %s arrived %s after the stream opened, relay commit %s, answered %d (%d bytes) after %s",
-				candidate.Name, request.Method, request.URL.Path,
-				arrived.Round(time.Millisecond), commit.Round(time.Millisecond),
-				recorder.status, recorder.bytes, time.Since(streamOpened).Round(time.Millisecond),
+			logger.Info("relay pairing admission answered",
+				slog.String("relay", candidate.Name),
+				slog.String("method", request.Method),
+				slog.String("path", request.URL.Path),
+				slog.Duration("arrived", arrived.Round(time.Millisecond)),
+				slog.Duration("commit", commit.Round(time.Millisecond)),
+				slog.Int("status", recorder.status),
+				slog.Int("bytes", recorder.bytes),
+				slog.Duration("took", time.Since(streamOpened).Round(time.Millisecond)),
 			)
 		}()
 		writer.Header().Set("Connection", "close")
@@ -521,7 +526,7 @@ func (connector *Connector) pairingAdmissionHandler(
 			defer func() { commit = time.Since(committing) }()
 			consumeErr = connector.consumeAdmission(ctx, candidate, open)
 			if consumeErr != nil {
-				log.Printf("Mewla Relay pairing admission via %s was not committed: %v", candidate.Name, consumeErr)
+				logger.Warn("relay pairing admission was not committed", slog.String("relay", candidate.Name), applog.Err(consumeErr))
 			}
 		})
 		if consumeErr != nil {
@@ -1165,11 +1170,20 @@ func (trace *wireTrace) Close() error {
 	read, written, lastWrite, writeErr, readErr := trace.read, trace.written, trace.lastWrite, trace.writeErr, trace.readErr
 	trace.mu.Unlock()
 	if first {
-		log.Printf(
-			"Mewla Relay pairing stream via %s closed %s after it opened: read %d bytes (%v), wrote %d bytes (last at %s, error %v)",
-			trace.name, time.Since(trace.opened).Round(time.Millisecond),
-			read, readErr, written, lastWrite.Round(time.Millisecond), writeErr,
-		)
+		attrs := []any{
+			slog.String("relay", trace.name),
+			slog.Duration("open_for", time.Since(trace.opened).Round(time.Millisecond)),
+			slog.Int("read_bytes", read),
+			slog.Int("wrote_bytes", written),
+			slog.Duration("last_write", lastWrite.Round(time.Millisecond)),
+		}
+		if readErr != nil {
+			attrs = append(attrs, slog.String("read_err", applog.ErrorText(readErr)))
+		}
+		if writeErr != nil {
+			attrs = append(attrs, slog.String("write_err", applog.ErrorText(writeErr)))
+		}
+		logger.Info("relay pairing stream closed", attrs...)
 	}
 	return trace.lingeringClose()
 }

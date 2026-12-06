@@ -6,7 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/macupdate"
@@ -115,7 +116,7 @@ func (u *daemonUpdater) stageMacApp(ctx context.Context) (*stagedUpdate, error) 
 		failure := selfupdate.Failure{Version: release.Version, Reason: err.Error(), At: time.Now()}
 		failure.RetryAfter = failure.At.Add(transientRetryAfter)
 		if recordErr := selfupdate.RecordFailure(u.stateDir, failure); recordErr != nil {
-			log.Printf("update: remember the refused update: %v", recordErr)
+			updateLogger.Warn("could not remember the refused update", applog.Err(recordErr))
 		}
 		return nil, fmt.Errorf("stage update: %w", err)
 	}
@@ -129,12 +130,12 @@ func (u *daemonUpdater) stageMacApp(ctx context.Context) (*stagedUpdate, error) 
 // one, the update remembered as not tried for a day.
 func runMacAppHandover(h *updateHandover) error {
 	fail := func(reason string) error {
-		log.Printf("mewla: Mewla.app stays %s: %s", Version, reason)
+		updateLogger.Warn("Mewla.app stays on its version, the update was not applied", slog.String("version", Version), slog.String("reason", reason))
 		_ = os.RemoveAll(filepath.Dir(h.Staged))
 		failure := selfupdate.Failure{Version: h.Version, Reason: reason, At: time.Now()}
 		failure.RetryAfter = failure.At.Add(transientRetryAfter)
 		if err := selfupdate.RecordFailure(h.StateDir, failure); err != nil {
-			log.Printf("mewla: remember failed update: %v", err)
+			updateLogger.Warn("could not remember the failed update", applog.Err(err))
 		}
 		return errAppHostRestart
 	}
@@ -153,7 +154,7 @@ func runMacAppHandover(h *updateHandover) error {
 		// No guard, no way back: the update is undone now.
 		macupdate.RemoveMarker(h.StateDir)
 		if restoreErr := macupdate.Restore(h.MacApp.bundle, rollback, h.Version); restoreErr != nil {
-			log.Printf("mewla: put Mewla.app %s back: %v", Version, restoreErr)
+			updateLogger.Error("could not put Mewla.app back", applog.Err(restoreErr), slog.String("version", Version))
 		}
 		_ = selfupdate.RestoreDatabases(h.StateDir)
 		return fail("start the update's guard: " + err.Error())
@@ -163,10 +164,10 @@ func runMacAppHandover(h *updateHandover) error {
 	// the guard does, and the new daemon clears it as it listens.
 	if socket, err := control.DefaultSocketPath(h.StateDir); err == nil {
 		if err := control.MarkRestarting(socket, guard, time.Now().Add(macAppGate)); err != nil {
-			log.Printf("mewla: mark the restart for waiting commands: %v", err)
+			logger.Warn("could not mark the restart for waiting commands", applog.Err(err))
 		}
 	}
-	log.Printf("mewla: Mewla.app is now %s; ending so launchd starts it (%s stays beside it until it answers; guard pid %d)", h.Version, Version, guard)
+	updateLogger.Info("Mewla.app updated, ending so launchd starts it, the previous app stays beside it until it answers", slog.String("version", h.Version), slog.String("previous", Version), slog.Int("guard_pid", guard))
 	return errAppHostRestart
 }
 
@@ -195,7 +196,7 @@ func startMacAppGuard(rollback string, h *updateHandover, marker macupdate.Marke
 	_ = cmd.Process.Release()
 	marker.Guard = pid
 	if err := macupdate.WriteMarker(h.StateDir, marker); err != nil {
-		log.Printf("mewla: note the update's guard: %v", err)
+		updateLogger.Warn("could not note the update's guard", applog.Err(err))
 	}
 	return pid, nil
 }
@@ -214,14 +215,14 @@ func runAppUpdateGuard(args []string, stderr io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	log.SetOutput(stderr)
+	applog.SetConsole(stderr)
 	marker, ok := macupdate.ReadMarker(*stateDir)
 	if !ok {
 		return errors.New("no update in flight")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	log.Printf("update guard: watching Mewla %s (from %s) for %s", marker.To, marker.From, *gate)
+	updateLogger.Info("update guard is watching the new version", slog.String("version", marker.To), slog.String("from", marker.From), slog.Duration("gate", *gate))
 	outcome := macupdate.Guard{
 		StateDir: *stateDir, Marker: marker, Installer: *installer, Gate: *gate,
 		Healthy: func() error { return probeUpdatedDaemon(*addr, *daemonID, marker.To) },
@@ -232,10 +233,9 @@ func runAppUpdateGuard(args []string, stderr io.Writer) error {
 			}
 			return nil
 		},
-		Logf: log.Printf,
 	}.Run(ctx)
 	if !outcome.Adopted {
-		log.Printf("update guard: %s", outcome.Reason)
+		updateLogger.Warn("update guard rolled the update back", slog.String("reason", outcome.Reason))
 	}
 	return nil
 }
@@ -256,10 +256,10 @@ func macAppUpdateAtStart(stateDir string) (skipRecover bool) {
 		return false
 	}
 	if marker.Guard > 1 && platform.ProcessAlive(marker.Guard) && time.Since(marker.At) < time.Hour {
-		log.Printf("mewla: started as Mewla %s; its guard (pid %d) decides the update", Version, marker.Guard)
+		updateLogger.Info("started as the updated version, its guard decides the update", slog.String("version", Version), slog.Int("guard_pid", marker.Guard))
 		return true
 	}
-	log.Printf("mewla: started as Mewla %s with no guard watching; keeping the update", Version)
+	updateLogger.Info("started as the updated version with no guard watching, keeping the update", slog.String("version", Version))
 	macupdate.Adopt(stateDir, marker)
 	return true
 }

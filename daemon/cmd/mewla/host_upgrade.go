@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
 	"os"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/selfupdate"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -180,7 +180,7 @@ func (h *hostUpgrader) restartHost(now bool) {
 		return hostBehind(state.Version) && (now || h.lossOf(state) == "")
 	})
 	if err != nil {
-		log.Printf("session host: restart onto this version: %v", err)
+		hostLogger.Error("session host could not restart onto this version", applog.Err(err))
 	}
 	if restarted {
 		h.tick()

@@ -1,16 +1,14 @@
 package brain
 
 import (
-	"bytes"
 	"encoding/json"
-	"log"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -99,9 +97,7 @@ func TestSnapshotReportsAHostProblemForARecordedButUnobservedHost(t *testing.T) 
 	}
 	service.watcher = &fakeWatcher{}
 
-	var logged bytes.Buffer
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	logged := applogtest.Capture(t)
 
 	for range 3 {
 		snapshot, err := service.Snapshot()
@@ -116,7 +112,7 @@ func TestSnapshotReportsAHostProblemForARecordedButUnobservedHost(t *testing.T) 
 			t.Fatalf("host problem = %+v", snapshot.HostProblem)
 		}
 	}
-	if got := strings.Count(logged.String(), "brain host problem:"); got != 1 {
+	if got := strings.Count(logged.String(), "host has a problem"); got != 1 {
 		t.Fatalf("problem logged %d times, want once: %q", got, logged.String())
 	}
 
@@ -131,7 +127,7 @@ func TestSnapshotReportsAHostProblemForARecordedButUnobservedHost(t *testing.T) 
 	if snapshot.HostProblem != nil {
 		t.Fatalf("host problem = %+v with a running host", snapshot.HostProblem)
 	}
-	if !strings.Contains(logged.String(), "brain host problem cleared") {
+	if !strings.Contains(logged.String(), "host problem cleared") {
 		t.Fatalf("recovery not logged: %q", logged.String())
 	}
 }

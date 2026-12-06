@@ -2,10 +2,10 @@ package watcher
 
 import (
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/google/uuid"
 )
 
@@ -132,7 +132,7 @@ func (w *Watcher) compactStalledTurn(
 	compact := autoCompactCommand(command)
 	if err := supervisor.command(sessionID, compact); err != nil {
 		// Not sent: nothing is recorded and a later check tries again.
-		log.Printf("delegated turn recovery: %s for %s (work %s) not sent: %v", compact, sessionID, workID, err)
+		logger.Warn("compaction command not sent, a later check tries again", applog.Err(err), "command", compact, applog.Session(sessionID), applog.Work(workID))
 		return
 	}
 	if err := ledger.RecordTurnRecovery(TurnRecovery{
@@ -140,7 +140,7 @@ func (w *Watcher) compactStalledTurn(
 		Attempt: decision.attempt, Reason: compactReasonPrefix + ": the conversation is too large to send (" + decision.reason + "); Mewla sent " + compact,
 		Outcome: InputAccepted, At: sent,
 	}); err != nil {
-		log.Printf("delegated turn recovery: record %s for %s (work %s): %v", compact, sessionID, workID, err)
+		logger.Warn("cannot record the compaction command", applog.Err(err), "command", compact, applog.Session(sessionID), applog.Work(workID))
 	}
 	why := fmt.Sprintf("no compaction was recorded within %s", compactWait)
 	compacted := false
@@ -168,7 +168,7 @@ func (w *Watcher) compactStalledTurn(
 			WorkID: workID, SessionID: sessionID, TurnID: fromTurn,
 			Reason: "compaction_failed", Summary: summary, Attempts: decision.attempt, At: time.Now().UTC(),
 		}); err != nil {
-			log.Printf("delegated turn recovery: escalate %s turn %s: %v", sessionID, fromTurn, err)
+			logger.Warn("cannot escalate the stalled turn after a failed compaction", applog.Err(err), applog.Session(sessionID), "turn", fromTurn)
 		}
 		return
 	}

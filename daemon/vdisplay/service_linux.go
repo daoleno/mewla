@@ -14,7 +14,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/jezek/xgb"
 )
@@ -1310,7 +1311,7 @@ func (s *Service) persist() {
 		return
 	}
 	if err := atomicfile.Write(path, raw, 0o600); err != nil {
-		log.Printf("display: couldn't save the agent screen: %v", err)
+		logger.Warn("couldn't save the agent screen", applog.Err(err))
 	}
 }
 
@@ -1343,13 +1344,13 @@ func (s *Service) Adopt() int {
 	root, _ := s.rootDir()
 	d, err := Adopt(filepath.Join(root, "screen"), saved.Number, saved.Cookie, MonitorWidth, MonitorHeight)
 	if err != nil {
-		log.Printf("display: the agent screen a daemon before this one left is not there any more: %v", err)
+		logger.Info("the agent screen an earlier daemon left is not there any more", applog.Err(err))
 		_ = os.Remove(path)
 		return 0
 	}
 	c, err := d.Client()
 	if err != nil {
-		log.Printf("display: couldn't see the agent screen a daemon before this one left: %v", err)
+		logger.Warn("couldn't see the agent screen an earlier daemon left", applog.Err(err))
 		d.Stop()
 		_ = os.Remove(path)
 		return 0
@@ -1369,9 +1370,13 @@ func (s *Service) Adopt() int {
 	n := len(s.displays)
 	s.mu.Unlock()
 	if err := s.relayout(scr); err != nil {
-		log.Printf("display: couldn't lay out the agent screen taken back: %v", err)
+		logger.Warn("couldn't lay out the agent screen taken back", applog.Err(err))
 	}
-	log.Printf("display: took back the agent screen :%d with %d monitor(s) after a restart", d.Number, n)
+	level := slog.LevelDebug
+	if adoptChanges.Changed("adopt", fmt.Sprintf(":%d with %d", d.Number, n)) {
+		level = slog.LevelInfo
+	}
+	logger.Log(context.Background(), level, "took back the agent screen after a restart", slog.Int("display", d.Number), slog.Int("monitors", n))
 	return n
 }
 

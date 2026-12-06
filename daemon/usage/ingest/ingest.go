@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -26,6 +27,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/usage"
 )
 
@@ -206,8 +208,6 @@ type Config struct {
 	Store *Store
 	// Now is the clock (tests); time.Now when nil.
 	Now func() time.Time
-	// Logf reports store failures, never request contents; log.Printf when nil.
-	Logf func(string, ...any)
 }
 
 // Handler serves EventsPath and VisitPath.
@@ -221,9 +221,6 @@ type Handler struct {
 func New(config Config) *Handler {
 	if config.Now == nil {
 		config.Now = time.Now
-	}
-	if config.Logf == nil {
-		config.Logf = func(string, ...any) {}
 	}
 	return &Handler{
 		config: config,
@@ -271,9 +268,12 @@ func (h *Handler) handleEvents(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errOverCap):
 		w.WriteHeader(http.StatusTooManyRequests)
 	case err != nil:
-		h.config.Logf("usage: store failed: %v", err)
+		storeChanges.Err(logger, slog.LevelWarn, "events", "could not store usage counts", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 	default:
+		if storeChanges.Cleared("events") {
+			logger.Info("usage counts are stored again")
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -303,9 +303,12 @@ func (h *Handler) handleVisit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.config.Store.AddVisit(r.Context(), now.UTC().Format(time.DateOnly), visit); err != nil {
-		h.config.Logf("usage: store visit failed: %v", err)
+		storeChanges.Err(logger, slog.LevelWarn, "visits", "could not store a visit", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
+	}
+	if storeChanges.Cleared("visits") {
+		logger.Info("visits are stored again")
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -366,10 +369,10 @@ func (l *limiter) allow(key string, now time.Time) bool {
 }
 
 // MaintainEvery runs Maintain now and then every interval until ctx ends.
-func (s *Store) MaintainEvery(ctx context.Context, every time.Duration, logf func(string, ...any)) {
+func (s *Store) MaintainEvery(ctx context.Context, every time.Duration) {
 	for {
-		if err := s.Maintain(ctx, time.Now()); err != nil && ctx.Err() == nil && logf != nil {
-			logf("usage: maintenance failed: %v", err)
+		if err := s.Maintain(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			logger.Warn("usage maintenance failed", applog.Err(err))
 		}
 		select {
 		case <-ctx.Done():

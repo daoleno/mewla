@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"log"
+	"log/slog"
 	"math"
 	"slices"
 	"sort"
@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/vdisplay"
 )
 
@@ -503,7 +504,7 @@ func (a *AgentWindows) fitWindow(worker string, owner *windowOwner, display imag
 	content, host, err := reflow(key, image.Rect(left, display.Min.Y, left+w, display.Min.Y+h), zoom)
 	if err != nil || content.Empty() {
 		if err != nil {
-			log.Printf("screen: couldn't lay %s's window out for the phone: %v", worker, err)
+			logger.Warn("couldn't lay a window out for the phone", slog.String("worker", worker), applog.Err(err))
 		}
 		// Whatever the browser did of it is put back.
 		a.mu.Lock()
@@ -512,7 +513,7 @@ func (a *AgentWindows) fitWindow(worker string, owner *windowOwner, display imag
 		a.unfit(owner)
 		return vdisplay.Reflow{}
 	}
-	log.Printf("screen: laid %s's window out for a %dx%d view at %.3fx: page %v", worker, width, height, zoom, content)
+	logger.Debug("laid a window out for the phone", slog.String("worker", worker), slog.Int("width", width), slog.Int("height", height), slog.Float64("zoom", zoom), slog.String("page", content.String()))
 	a.mu.Lock()
 	owner.fit = windowFit{key: key, content: content, zoom: zoom, host: host}
 	a.mu.Unlock()
@@ -533,7 +534,7 @@ func (a *AgentWindows) unfit(owner *windowOwner) {
 	}
 	if reflow != nil && open {
 		if _, _, err := reflow(fit.key, image.Rectangle{}, 0); err != nil {
-			log.Printf("screen: couldn't put a window back after the phone: %v", err)
+			logger.Warn("couldn't put a window back after the phone", applog.Err(err))
 		}
 	}
 	a.tellFit(owner)
@@ -637,7 +638,7 @@ func (a *AgentWindows) setProblem(worker, problem string) {
 	}
 	a.mu.Unlock()
 	if problem != "" {
-		log.Printf("screen: the person's input does not reach the page of %s: %s", worker, problem)
+		logger.Warn("the person's input does not reach the page", slog.String("worker", worker), slog.String("problem", problem))
 	}
 	for _, f := range hear {
 		f(problem)
@@ -1188,16 +1189,21 @@ type windowView struct {
 }
 
 // note logs a delivery problem once per view.
-func (v *windowView) note(format string, args ...any) {
+func (v *windowView) note(msg string, attrs ...any) {
+	v.noteAt(slog.LevelWarn, msg, attrs...)
+}
+
+// noteAt is note at a level of its own.
+func (v *windowView) noteAt(level slog.Level, msg string, attrs ...any) {
 	v.mu.Lock()
 	if v.noted == nil {
 		v.noted = map[string]bool{}
 	}
-	seen := v.noted[format]
-	v.noted[format] = true
+	seen := v.noted[msg]
+	v.noted[msg] = true
 	v.mu.Unlock()
 	if !seen {
-		log.Printf("screen: agent window view: "+format, args...)
+		logger.Log(context.Background(), level, msg, attrs...)
 	}
 }
 
@@ -1266,7 +1272,7 @@ func (v *windowView) toPage(events ...PageInput) bool {
 	}
 	for _, in := range events {
 		if err := v.page(in); err != nil {
-			v.note("input to the page went the other way: %v", err)
+			v.note("input to the page went the other way", applog.Err(err))
 			v.mu.Lock()
 			v.refused = true
 			v.mu.Unlock()
@@ -1444,7 +1450,7 @@ func (v *windowView) leaveOutOver(place image.Rectangle) {
 		}
 		v.mu.Unlock()
 		if err != nil {
-			v.note("windows over the agent's window could not be left out of the picture: %v", err)
+			v.note("windows over the agent's window could not be left out of the picture", applog.Err(err))
 		}
 	}()
 }
@@ -1463,7 +1469,7 @@ func (v *windowView) target() (pid int, window AppWindow, origin image.Point, er
 	v.mu.Unlock()
 	pid, window, ok = v.viewer.AgentWindowAt(rect)
 	if !ok {
-		v.note("no browser window lies at %v on the agent display; the person's input there is dropped", rect)
+		v.note("no browser window lies at the person's input on the agent display, it is dropped", slog.String("rect", rect.String()))
 		return 0, AppWindow{}, image.Point{}, errors.New("no browser window lies there")
 	}
 	v.mu.Lock()
@@ -1559,7 +1565,7 @@ func (v *windowView) Pointer(x, y int, buttons uint8) error {
 		return nil
 	}
 	if err := clicker.ClickTo(pid, window, origin.X+down.X, origin.Y+down.Y, button, count); err != nil {
-		v.note("a click did not reach the window: %v", err)
+		v.note("a click did not reach the window", applog.Err(err))
 	}
 	return nil
 }
@@ -1598,7 +1604,7 @@ func (v *windowView) tapInFront(down image.Point, released uint8) bool {
 	case tapPage:
 		return false
 	case tapAtTheMac:
-		v.note("a tap landed on Touch ID's prompt (%s), which only the Mac answers", w.Name)
+		v.noteAt(slog.LevelInfo, "a tap landed on Touch ID's prompt, which only the Mac answers", slog.String("window", w.Name))
 		if v.trouble != nil {
 			v.trouble(touchIDNote)
 		}
@@ -1608,7 +1614,7 @@ func (v *windowView) tapInFront(down image.Point, released uint8) bool {
 	v.front = &w
 	v.mu.Unlock()
 	if what, pressed := reach.PressInFront(w, p); pressed {
-		log.Printf("screen: agent window view: a tap pressed %s in %s's window in front of the page", what, w.Name)
+		logger.Debug("a tap pressed a control in a window in front of the page", slog.String("control", what), slog.String("window", w.Name))
 		return true
 	}
 	button := 0
@@ -1622,9 +1628,9 @@ func (v *windowView) tapInFront(down image.Point, released uint8) bool {
 	if !ok {
 		return true
 	}
-	v.note("a tap at %v went to %s's window %d (%v, layer %d) in front of the page at %v", p, w.Name, w.ID, w.Bounds, w.Layer, place)
+	v.noteAt(slog.LevelDebug, "a tap went to a window in front of the page", slog.String("at", p.String()), slog.String("window", w.Name), slog.Int("window_id", int(w.ID)), slog.String("bounds", w.Bounds.String()), slog.Int("layer", int(w.Layer)), slog.String("page_at", fmt.Sprint(place)))
 	if err := clicker.ClickTo(w.PID, AppWindow{ID: w.ID, Bounds: w.Bounds}, pixel.X, pixel.Y, button, 1); err != nil {
-		v.note("a click did not reach the window in front of the page: %v", err)
+		v.note("a click did not reach the window in front of the page", applog.Err(err))
 	}
 	return true
 }
@@ -1645,13 +1651,13 @@ func (v *windowView) keyInFront(keysym uint32, down bool) bool {
 	gone := !ok || !canKey || down && !reach.OnScreen(front.ID)
 	if !gone && down {
 		if err := v.viewer.FocusWindow(front.PID, window); err != nil {
-			v.note("the window in front could not be made its app's key window: %v", err)
+			v.note("the window in front could not be made its app's key window", applog.Err(err))
 			gone = true
 		}
 	}
 	if !gone {
 		if err := keyer.KeyTo(front.PID, keysym, down); err != nil {
-			v.note("a key did not reach the window in front: %v", err)
+			v.note("a key did not reach the window in front", applog.Err(err))
 			gone = true
 		}
 	}
@@ -1693,12 +1699,12 @@ func (v *windowView) Key(keysym uint32, down bool) error {
 	// press; a key that cannot be aimed at the window is not sent.
 	if down {
 		if err := v.viewer.FocusWindow(pid, window); err != nil {
-			v.note("a key was not sent: the window could not be made its app's key window: %v", err)
+			v.note("a key was not sent, the window could not be made its app's key window", applog.Err(err))
 			return nil
 		}
 	}
 	if err := keyer.KeyTo(pid, keysym, down); err != nil {
-		v.note("a key did not reach the window: %v", err)
+		v.note("a key did not reach the window", applog.Err(err))
 	}
 	return nil
 }

@@ -55,7 +55,7 @@ func newRigWith(t *testing.T, configure func(*mailsvc.Config), options ...func(*
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	config := mailsvc.Config{Store: store, Domain: "mail.test", GrantKeys: []ed25519.PublicKey{public}, Logf: t.Logf}
+	config := mailsvc.Config{Store: store, Domain: "mail.test", GrantKeys: []ed25519.PublicKey{public}}
 	if configure != nil {
 		configure(&config)
 	}
@@ -81,7 +81,6 @@ func newRigWith(t *testing.T, configure func(*mailsvc.Config), options ...func(*
 	runtime := &agentmail.Runtime{
 		Dir:       filepath.Join(t.TempDir(), "mail"),
 		NewClient: func(context.Context) (*agentmail.Client, error) { return client, nil },
-		Logf:      t.Logf,
 	}
 	for _, option := range options {
 		option(runtime)

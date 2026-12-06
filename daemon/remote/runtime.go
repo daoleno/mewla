@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/addressbook"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/link"
@@ -108,7 +110,6 @@ type Runtime struct {
 	Identity    *link.TransportIdentity
 	Handler     http.Handler
 	AddressBook *addressbook.Store
-	Logf        func(format string, args ...any)
 	// OnStatus hears remote-status.json change phase or failure.
 	OnStatus func(Status)
 }
@@ -131,9 +132,14 @@ func (runtime *Runtime) Run(ctx context.Context) error {
 		config, ok, err := LoadRemote(runtime.StateDir)
 		key := ""
 		if err != nil {
-			runtime.logf("Remote access is off: %v", err)
-		} else if ok {
-			key = sessionKey(config)
+			remoteChanges.Err(logger, slog.LevelWarn, "config", "remote access is off, its configuration is unreadable", err)
+		} else {
+			if remoteChanges.Cleared("config") {
+				logger.Info("remote access configuration readable again")
+			}
+			if ok {
+				key = sessionKey(config)
+			}
 		}
 		if key != current {
 			stopSession()
@@ -191,7 +197,7 @@ func (runtime *Runtime) runSession(ctx context.Context, config Config) {
 	}
 	if runtime.AddressBook != nil {
 		if _, err := runtime.AddressBook.Add(config.URL(), addressbook.SourceRemote); err != nil {
-			runtime.logf("Remote access: could not record %s: %v", config.URL(), err)
+			logger.Warn("could not record the remote address", applog.Err(err), slog.String("host", config.Machine.Hostname))
 		}
 	}
 	grants := &grantSource{stateDir: runtime.StateDir, client: client, config: config}
@@ -217,9 +223,12 @@ func (runtime *Runtime) runSession(ctx context.Context, config Config) {
 				}
 			})
 			next := certCheckInterval
+			if err == nil && remoteChanges.Cleared("certificate") {
+				logger.Info("remote access certificate is valid again", slog.String("host", config.Machine.Hostname))
+			}
 			if err != nil {
 				if ctx.Err() == nil {
-					runtime.logf("Remote access certificate for %s: %v", config.Machine.Hostname, err)
+					remoteChanges.Err(logger, slog.LevelWarn, "certificate", "remote access certificate problem", err, slog.String("host", config.Machine.Hostname))
 				}
 				next = certRetryInterval
 			}
@@ -236,7 +245,7 @@ func (runtime *Runtime) runSession(ctx context.Context, config Config) {
 	if len(config.Machine.Relays) > 1 {
 		// With one relay there is nothing to say, and a service that predates
 		// the report has nowhere to hear it.
-		reporter = &relayReporter{ctx: ctx, client: client, logf: runtime.logf, backoff: relayReportBackoff}
+		reporter = &relayReporter{ctx: ctx, client: client, backoff: relayReportBackoff}
 	}
 	connectorConfig, err := connectorConfigFor(config, grants.Grant)
 	if err == nil {
@@ -246,10 +255,11 @@ func (runtime *Runtime) runSession(ctx context.Context, config Config) {
 			status.update(func(s *Status) { s.applyConnectorState(state) })
 			switch {
 			case state.Phase == "connected":
-				runtime.logf("Remote access connected: %s", config.URL())
+				remoteChanges.Cleared("offline")
+				logger.Info("remote access connected", slog.String("host", config.Machine.Hostname), slog.String("relay", state.Relay))
 				reporter.report(state.Relay)
 			case state.Phase == "offline" && state.LastError != "":
-				runtime.logf("Remote access offline: %s", state.LastError)
+				remoteChanges.Err(logger, slog.LevelWarn, "offline", "remote access offline", errors.New(state.LastError), slog.String("host", config.Machine.Hostname))
 			}
 		}
 		var connector *link.Connector
@@ -260,7 +270,7 @@ func (runtime *Runtime) runSession(ctx context.Context, config Config) {
 	}
 	if err != nil && ctx.Err() == nil {
 		offline(UserText(err.Error()))
-		runtime.logf("Remote access stopped: %v", err)
+		logger.Error("remote access stopped", applog.Err(err), slog.String("host", config.Machine.Hostname))
 		<-ctx.Done()
 	}
 }
@@ -381,12 +391,6 @@ func (writer *statusWriter) write() {
 	}
 }
 
-func (runtime *Runtime) logf(format string, args ...any) {
-	if runtime.Logf != nil {
-		runtime.Logf(format, args...)
-	}
-}
-
 // remote access is the product name; the transport underneath is Mewla Relay.
 // The longer keys come first: the replacer takes the first key that matches.
 var userTextReplacer = strings.NewReplacer(
@@ -407,7 +411,6 @@ func UserText(message string) string {
 type relayReporter struct {
 	ctx     context.Context
 	client  relayReporterClient
-	logf    func(format string, args ...any)
 	backoff func(attempt int) time.Duration
 
 	mu sync.Mutex
@@ -485,11 +488,11 @@ func (reporter *relayReporter) report(relay string) {
 			if errors.Is(err, ErrSignedOut) {
 				// Signed out, or the service has no such endpoint: retrying
 				// helps neither.
-				reporter.logf("Remote access: could not tell the service which relay this computer is on: %v", err)
+				logger.Warn("could not tell the service which relay this computer is on", applog.Err(err))
 				return
 			}
 			if attempt == 0 {
-				reporter.logf("Remote access: could not tell the service which relay this computer is on, retrying: %v", err)
+				logger.Warn("could not tell the service which relay this computer is on, retrying", applog.Err(err))
 			}
 			select {
 			case <-stop:

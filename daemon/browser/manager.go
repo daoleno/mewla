@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
@@ -158,7 +159,7 @@ func adoptOldProfile(root string) error {
 			return err
 		}
 		_ = os.Remove(filepath.Join(agent, "resource.json"))
-		log.Printf("browser: %s is now the agent profile", first.name)
+		logger.Info("old browser profile is now the agent profile", slog.String("profile", first.name))
 	} else if err != nil {
 		return err
 	}
@@ -426,10 +427,10 @@ func (m *Manager) withHost(ctx context.Context) error {
 		started := time.Now()
 		h, err := m.backend.Start(ctx, filepath.Join(m.root, agentProfile))
 		if err != nil {
-			log.Printf("browser: starting the agent browser failed after %s: %v", time.Since(started).Round(time.Millisecond), err)
+			logger.Error("starting the agent browser failed", slog.Duration("took", time.Since(started).Round(time.Millisecond)), applog.Err(err))
 			return err
 		}
-		log.Printf("browser: agent browser started in %s", time.Since(started).Round(time.Millisecond))
+		logger.Info("agent browser started", slog.Duration("took", time.Since(started).Round(time.Millisecond)))
 		m.host = h
 	}
 	return nil
@@ -450,7 +451,7 @@ func (m *Manager) stopIdleHost() {
 	}
 	_ = m.host.Close()
 	m.host = nil
-	log.Printf("browser: agent browser stopped, no agent has a window")
+	logger.Info("agent browser stopped, no agent has a window")
 }
 
 // AdoptHost takes back the browser a daemon before this one left running (a
@@ -472,7 +473,7 @@ func (m *Manager) AdoptHost(ctx context.Context) bool {
 	h, err := m.backend.Adopt(ctx, filepath.Join(m.root, agentProfile))
 	if err != nil || h == nil {
 		if err != nil {
-			log.Printf("browser: couldn't take back the agent browser: %v", err)
+			logger.Warn("couldn't take back the agent browser", applog.Err(err))
 		}
 		return false
 	}
@@ -480,7 +481,7 @@ func (m *Manager) AdoptHost(ctx context.Context) bool {
 	// Its windows have the idle grace to report again before it counts as unused.
 	m.ensuredAt.Store(time.Now().UnixNano())
 	time.AfterFunc(hostGrace+time.Second, func() { m.stopIdleHost() })
-	log.Printf("browser: took back the agent browser after a restart")
+	logger.Info("took back the agent browser after a restart")
 	return true
 }
 

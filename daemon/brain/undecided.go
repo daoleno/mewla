@@ -2,9 +2,10 @@ package brain
 
 import (
 	"context"
-	"log"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 const (
@@ -73,7 +74,7 @@ func (s *Service) nudgeUndecided(now time.Time) int {
 		_, opened, err := s.RaiseWorkEvent(event)
 		switch {
 		case err != nil:
-			log.Printf("brain undecided Work %s: %v", work.ID, err)
+			logger.Warn("undecided Work event not raised", applog.Work(work.ID), applog.Err(err))
 		case opened:
 			delivered++
 		}

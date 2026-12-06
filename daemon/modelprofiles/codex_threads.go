@@ -2,13 +2,13 @@ package modelprofiles
 
 import (
 	"database/sql"
-	"log"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	_ "modernc.org/sqlite"
 )
 
@@ -34,10 +34,10 @@ func (t *Takeover) moveThreads(from, to string) {
 	}
 	moved, err := moveCodexThreads(filepath.Dir(t.configPath), from, to, time.Now().Add(-codexThreadQuiet))
 	if err != nil {
-		log.Printf("WARN codex threads: moving %s's threads to %s: %v", from, to, err)
+		logger.Warn("moving codex threads failed", "from", from, "to", to, applog.Err(err))
 	}
 	if moved > 0 {
-		log.Printf("codex threads: %d thread(s) on %s moved to %s, where Codex lists and resumes them", moved, from, to)
+		logger.Info("codex threads moved to where Codex lists and resumes them", "count", moved, "from", from, "to", to)
 	}
 }
 

@@ -3,10 +3,11 @@ package push
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // The registrations file keeps what each paired phone registered (its Expo
@@ -98,7 +99,7 @@ func (c *Client) saveLocked() {
 		err = writePrivate(c.storePath, data)
 	}
 	if err != nil {
-		log.Printf("WARN push: keeping registrations across restarts failed: %v", err)
+		logger.Warn("could not keep device registrations across restarts", applog.Err(err))
 	}
 }
 

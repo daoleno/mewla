@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/statedir"
@@ -550,7 +550,7 @@ func (m *Manager) enroll(token, expectedDaemonID, expectedPublicKeyHex, deviceID
 	// The device is trusted already; a failed write only costs a restart's
 	// retry its answer, so it does not fail the pairing.
 	if err := m.savePairingsLocked(); err != nil {
-		log.Printf("auth: keep spent pairing token for retries: %v", err)
+		logger.Warn("cannot keep the spent pairing token for retries", applog.Err(err))
 	}
 
 	copyDevice := *device

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"log"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -205,13 +205,13 @@ func (e *vtEncoder) open() error {
 			continue
 		}
 		if status := vt.setProperty(e.session, p.key, p.value); status != 0 {
-			log.Printf("screen: video: could not set %s (status %d)", p.name, status)
+			logger.Warn("video encoder property could not be set", slog.String("property", p.name), slog.Int("status", int(status)))
 		}
 	}
 	// Baseline with no reordering is constrained baseline in all but the flag.
 	if status := vt.setProperty(e.session, vt.keyProfile, vt.profileCB); status != 0 {
 		if status := vt.setProperty(e.session, vt.keyProfile, vt.profileBase); status != 0 {
-			log.Printf("screen: video: could not set the baseline profile (status %d)", status)
+			logger.Warn("video encoder baseline profile could not be set", slog.Int("status", int(status)))
 		}
 	}
 	e.applyBitrate(e.kbps)
@@ -233,7 +233,7 @@ func (e *vtEncoder) open() error {
 func (e *vtEncoder) applyBitrate(kbps int) {
 	bits := int32(kbps * 1000)
 	if status := vt.setProperty(e.session, vt.keyBitrate, uintptr(nsNumber(bits))); status != 0 {
-		log.Printf("screen: video: could not set the bit rate (status %d)", status)
+		logger.Warn("video encoder bit rate could not be set", slog.Int("status", int(status)))
 	}
 	limits := objc.ID(objc.GetClass("NSMutableArray")).Send(objc.RegisterName("array"))
 	add := objc.RegisterName("addObject:")

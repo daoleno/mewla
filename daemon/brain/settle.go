@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -187,7 +187,7 @@ func (s *Service) settleCandidates() ([]settleItem, error) {
 			continue
 		}
 		if st, err = s.releaseOrphanAdmissions(st, now); err != nil {
-			log.Printf("brain release orphan admission %s: %v", item.ID, err)
+			logger.Warn("could not release an orphan admission", applog.Work(item.ID), applog.Err(err))
 			continue
 		}
 		if readOnceWork(item.ID) {
@@ -293,7 +293,7 @@ func (s *Service) judgeOne(candidate settleItem) {
 	defer cancel()
 	verdict, err := s.judge.Judge(ctx, s.settleBrief(item))
 	if err != nil {
-		log.Printf("brain closure judge could not answer (Work %s; next try in %s): %v", item.ID, judgeRetryAfter, err)
+		logger.Warn("closure judge could not answer", applog.Work(item.ID), "retry_in", judgeRetryAfter, applog.Err(err))
 		s.settle.mu.Lock()
 		s.settle.unavailableUntil, s.settle.cause = s.nowUTC().Add(judgeRetryAfter), err
 		s.settle.mu.Unlock()
@@ -313,10 +313,10 @@ func (s *Service) judgeOne(candidate settleItem) {
 		s.closeSettled(item, status, reason)
 	case VerdictKeep:
 		if err := s.store.recordSettleKept(item.ID, candidate.revision, reason, s.nowUTC()); err != nil {
-			log.Printf("brain record kept Work %s: %v", item.ID, err)
+			logger.Warn("could not record that a Work was kept", applog.Work(item.ID), applog.Err(err))
 		}
 	default:
-		log.Printf("brain Work judgment %s: unknown outcome %q", item.ID, verdict.Outcome)
+		logger.Warn("Work judgment has an unknown outcome", applog.Work(item.ID), "outcome", verdict.Outcome)
 	}
 }
 
@@ -346,7 +346,7 @@ func (s *Service) closeSettled(item Work, status WorkStatus, reason string) {
 	}); err != nil && !errors.Is(err, ErrWorkCleanupPending) {
 		// A pending Session cleanup is retried by the usual reconcile; the
 		// decision itself is saved.
-		log.Printf("brain apply Work settlement %s: %v", item.ID, err)
+		logger.Warn("could not apply a Work settlement", applog.Work(item.ID), applog.Err(err))
 	}
 }
 

@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -236,7 +236,7 @@ func (s *Service) PlanAgentRelaunch(end watcher.AgentEnd) (watcher.AgentRelaunch
 		if !inFlight {
 			// A Worker spawned before launches were recorded, idle when it
 			// ended: nothing was lost, and the person saw it end. Log only.
-			log.Printf("agent relaunch: %s %s; not started again: no launch record, and no Turn was in flight", sessionID, cause)
+			logger.Info("agent not started again: no launch record and no Turn in flight", applog.Session(sessionID), "cause", cause)
 			return watcher.AgentRelaunchPlan{}, nil
 		}
 		return reportAgentEnd(plan, name, cause, "Mewla has no record of how this Worker was launched", "Not restarted: no launch record"), nil
@@ -432,7 +432,7 @@ func (s *Service) ReportAgentEnd(end watcher.AgentEnd, plan watcher.AgentRelaunc
 		// lost; released, it no longer fences the Work's next prompt.
 		ref = pending
 		if err := store.MarkInputAdmissionAmbiguous(sessionID, pending, watcher.AgentEndedAdmissionReason); err != nil {
-			log.Printf("agent relaunch: release the prompt %s on %s: %v", pending, sessionID, err)
+			logger.Warn("could not release the prompt of an agent that ended", applog.Session(sessionID), applog.Err(err), "prompt", pending)
 		}
 	}
 	if _, err := store.appendWorkAuditEvent(WorkEvent{

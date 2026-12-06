@@ -12,6 +12,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -624,7 +625,7 @@ func (s *Service) Sweep(ctx context.Context) {
 	}
 	if _, err := s.config.Store.db.ExecContext(ctx,
 		`DELETE FROM media WHERE post_id IS NULL AND created_at < ?`, s.now().Add(-uploadTTL).UnixMilli()); err != nil {
-		s.config.Logf("friends: sweep uploads failed: %v", err)
+		sweepChanges.Err(logger, slog.LevelWarn, "uploads", "could not sweep unused uploads", err)
 	}
 	s.drainTrash(ctx)
 }
@@ -637,7 +638,7 @@ func (s *Service) drainTrash(ctx context.Context) {
 	}
 	rows, err := s.config.Store.db.QueryContext(ctx, `SELECT key FROM media_trash ORDER BY created_at LIMIT 200`)
 	if err != nil {
-		s.config.Logf("friends: read media trash failed: %v", err)
+		sweepChanges.Err(logger, slog.LevelWarn, "trash read", "could not read the media trash", err)
 		return
 	}
 	var keys []string
@@ -650,11 +651,11 @@ func (s *Service) drainTrash(ctx context.Context) {
 	rows.Close()
 	for _, key := range keys {
 		if err := s.config.Media.Delete(ctx, key); err != nil {
-			s.config.Logf("friends: delete media %s failed: %v", key, err)
+			sweepChanges.Err(logger, slog.LevelWarn, "trash delete", "could not delete a queued media object", err, slog.String("object", key))
 			continue
 		}
 		if _, err := s.config.Store.db.ExecContext(ctx, `DELETE FROM media_trash WHERE key = ?`, key); err != nil {
-			s.config.Logf("friends: clear media trash failed: %v", err)
+			sweepChanges.Err(logger, slog.LevelWarn, "trash clear", "could not clear a media trash entry", err)
 		}
 	}
 }

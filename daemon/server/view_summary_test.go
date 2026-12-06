@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func TestViewSummaryLine(t *testing.T) {
 	v.seenMessage([]byte(`{"type":"seen","fps":25,"freezes":2,"freeze_ms":1300,"dropped":3,"pair":"prflx/near>host/near"}`))
 	// A pair that names more than kinds (an address) is not taken.
 	v.seenMessage([]byte(`{"type":"seen","fps":25,"freezes":2,"freeze_ms":1300,"dropped":3,"pair":"host:192.168.1.3>host"}`))
-	line := v.line("closed")
+	line := viewLine(v.attrs("closed"))
 	for _, want := range []string{
 		"device=dev1", "view=screen", "offer=10s", "answer=10s", "ice=10s", "connected=10s", "first_frame=10s", "pair=host/prflx,near/near,v4", "moves=1", "phone_pair=prflx/near>host/near", "via=lan", "route=host", "fps=30.0", "kbps=1000", "key_frames=1",
 		"encoder=h264_vaapi", "size=1280x800", "rtt_max=12ms", "ice_wait_max=1900ms", "phone_open=420ms", "phone_first=1.83s", "phone_fps=25.0", "freezes=2", "freeze_time=1.3s",
@@ -45,7 +46,7 @@ func TestViewSummaryLine(t *testing.T) {
 }
 
 func TestViewSummaryNoPicture(t *testing.T) {
-	line := newViewSummary("dev1", "display:w1", "relay").line("socket_silent")
+	line := viewLine(newViewSummary("dev1", "display:w1", "relay").attrs("socket_silent"))
 	for _, want := range []string{"offer=none answer=none ice=none connected=none first_frame=none", "phone_first=none", "route=-", "end=socket_silent"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line lacks %q: %s", want, line)
@@ -92,15 +93,25 @@ func TestViewSummaryRetired(t *testing.T) {
 	v := newViewSummary("dev1", "screen", "relay")
 	v.stats(screencast.Stats{Pair: "host/srflx near/public v4"})
 	v.mark("retire")
-	if line := v.line("closed"); !strings.Contains(line, "retired=host/srflx,near/public,v4 left_after=never") {
+	if line := viewLine(v.attrs("closed")); !strings.Contains(line, "retired=host/srflx,near/public,v4 left_after=never") {
 		t.Errorf("still on the retired pair: %s", line)
 	}
 	v.retiredAt = v.retiredAt.Add(-3 * time.Second)
 	v.mark("pair")
-	if line := v.line("closed"); !strings.Contains(line, "retired=host/srflx,near/public,v4 left_after=3s") {
+	if line := viewLine(v.attrs("closed")); !strings.Contains(line, "retired=host/srflx,near/public,v4 left_after=3s") {
 		t.Errorf("left the retired pair after 3 s: %s", line)
 	}
-	if line := newViewSummary("dev1", "screen", "lan").line("closed"); strings.Contains(line, "retired=") {
+	if line := viewLine(newViewSummary("dev1", "screen", "lan").attrs("closed")); strings.Contains(line, "retired=") {
 		t.Errorf("no retire, yet: %s", line)
 	}
+}
+
+// viewLine is the attributes as the log line shows them: key=value pairs.
+func viewLine(attrs []any) string {
+	var parts []string
+	for _, a := range attrs {
+		attr := a.(slog.Attr)
+		parts = append(parts, attr.Key+"="+attr.Value.String())
+	}
+	return strings.Join(parts, " ")
 }

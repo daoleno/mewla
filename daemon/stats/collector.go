@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/daoleno/mewla/daemon/debuglog"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/procspawn"
 	"github.com/daoleno/mewla/daemon/providerpaths"
 )
@@ -39,8 +39,7 @@ type Collector struct {
 	codexUsageTimeout     time.Duration
 	now                   func() time.Time
 	lastCodexSubscription *CodexSubscriptionUsage
-	warningsMu            sync.Mutex
-	warnings              map[string]string
+	warnChanges           applog.Changes
 	openCodeUsageMu       sync.Mutex
 	openCodeUsage         map[string]openCodeSessionUsage
 	// claudeFiles remembers what each Claude session file contributed, so a
@@ -79,20 +78,22 @@ type claudeFileUsage struct {
 	byDate   map[string]*dateAgg
 }
 
-// warnf logs a degraded-state warning once per change. Refreshes repeat every
+// warn logs a degraded-state warning once per change. Refreshes repeat every
 // few minutes; an unchanged problem would otherwise fill the terminal.
-func (c *Collector) warnf(key, format string, args ...any) {
-	message := fmt.Sprintf(format, args...)
-	c.warningsMu.Lock()
-	defer c.warningsMu.Unlock()
-	if c.warnings == nil {
-		c.warnings = make(map[string]string)
+func (c *Collector) warn(key, msg string, err error, attrs ...any) {
+	state := msg
+	if err != nil {
+		state = applog.ErrorText(err)
+	} else if len(attrs) > 0 {
+		state = fmt.Sprint(msg, attrs)
 	}
-	if c.warnings[key] == message {
+	if !c.warnChanges.Changed(key, state) {
 		return
 	}
-	c.warnings[key] = message
-	log.Print(message)
+	if err != nil {
+		attrs = append([]any{applog.Err(err)}, attrs...)
+	}
+	logger.Warn(msg, attrs...)
 }
 
 // NewCollector creates a stats collector.
@@ -475,7 +476,7 @@ func (c *Collector) refresh() {
 	c.mu.Unlock()
 
 	c.saveSummary()
-	debuglog.Printf("[stats] refresh complete: %d days of data", len(dailyMap))
+	logger.Debug("stats refresh complete", slog.Int("days", len(dailyMap)))
 }
 
 // rangeStarts names each Stats range by the first local date it covers, today
@@ -584,7 +585,7 @@ func (c *Collector) collectClaudeSessionStats(home string) map[string]*dateAgg {
 	err := filepath.WalkDir(projectsDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			// Totals built from a partial walk must not look complete.
-			c.warnf("claude-walk", "[stats] Claude sessions could not all be read (%s): %v", path, err)
+			c.warn("claude-walk", "Claude sessions could not all be read", err, slog.String("path", path))
 			return nil
 		}
 		if d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
@@ -630,7 +631,7 @@ func (c *Collector) collectClaudeSessionStats(home string) map[string]*dateAgg {
 	}
 	c.trimClaudeScans(seen)
 	if err != nil {
-		c.warnf("claude-walk", "[stats] Claude sessions could not be listed: %v", err)
+		c.warn("claude-walk", "Claude sessions could not be listed", err)
 	}
 	// Written only when a refresh changed it, and only after a complete walk
 	// (an unreadable directory would otherwise store the files it hid as gone).
@@ -1387,7 +1388,7 @@ func (c *Collector) collectCodexStats(home string) (map[string]codexDailyEntry, 
 	// Check if sqlite3 is available
 	sqlite3, err := exec.LookPath("sqlite3")
 	if err != nil {
-		c.warnf("codex-sqlite3", "[stats] sqlite3 not found, skipping Codex stats")
+		c.warn("codex-sqlite3", "sqlite3 not found, skipping Codex stats", nil)
 		return daily, modelsByDate, projectsByDate
 	}
 
@@ -1400,7 +1401,7 @@ func (c *Collector) collectCodexStats(home string) (map[string]codexDailyEntry, 
 		out, err = procspawn.Command("sqlite3 stats", sqlite3, "-readonly", "-json", dbPath,
 			"SELECT id, cwd, model, rollout_path FROM threads WHERE tokens_used > 0").Output()
 		if err != nil {
-			c.warnf("codex-query", "[stats] Codex sqlite3 query failed: %v", err)
+			c.warn("codex-query", "Codex sqlite3 query failed", err)
 			return daily, modelsByDate, projectsByDate
 		}
 		c.codexThreads = codexThreadList{stamp: stamp, out: out}
@@ -1413,7 +1414,7 @@ func (c *Collector) collectCodexStats(home string) (map[string]codexDailyEntry, 
 		RolloutPath string `json:"rollout_path"`
 	}
 	if err := json.Unmarshal(out, &threads); err != nil {
-		c.warnf("codex-parse", "[stats] failed to parse Codex sqlite3 output: %v", err)
+		c.warn("codex-parse", "could not parse Codex sqlite3 output", err)
 		return daily, modelsByDate, projectsByDate
 	}
 
@@ -1510,11 +1511,8 @@ func (c *Collector) collectCodexStats(home string) (map[string]codexDailyEntry, 
 		}
 	}
 	if skipped > 0 {
-		detail := ""
-		if len(skippedExamples) > 0 {
-			detail = ": " + strings.Join(skippedExamples, "; ")
-		}
-		c.warnf("codex-skipped", "[stats] skipped %d Codex threads without parsable token_count rollout%s", skipped, detail)
+		c.warn("codex-skipped", "skipped Codex threads without a parsable token_count rollout", nil,
+			slog.Int("count", skipped), slog.String("examples", strings.Join(skippedExamples, "; ")))
 	}
 
 	return daily, modelsByDate, projectsByDate

@@ -2,12 +2,13 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"strconv"
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/sessionhost"
 )
 
@@ -32,7 +33,7 @@ func stopWithParent(ctx context.Context, stop context.CancelCauseFunc) {
 		return
 	}
 	go watchParent(ctx, parent, os.Getppid, time.Second, func() {
-		log.Printf("mewla: stopping: the app that started it (pid %d) is gone", parent)
+		logger.Info("stopping: the app that started the daemon is gone", slog.Int("parent_pid", parent))
 		parentGone.Store(true)
 		stop(nil)
 	})
@@ -57,7 +58,7 @@ func stopWithHost(ctx context.Context, stop context.CancelCauseFunc) {
 	}
 	noteAppHost(host)
 	go watchParent(ctx, host, os.Getppid, time.Second, func() {
-		log.Printf("mewla: stopping: the app's host (pid %d) that runs it is gone", host)
+		logger.Info("stopping: the app's host that runs the daemon is gone", slog.Int("host_pid", host))
 		stop(nil)
 	})
 }
@@ -96,13 +97,13 @@ func stopSessionHostWithParent(stateDir string) {
 	defer cancel()
 	client, err := sessionhost.Dial(ctx, path, hostVersion())
 	if err != nil {
-		log.Printf("mewla: no session host to stop at %s: %v", path, err)
+		hostLogger.Warn("no session host to stop", applog.Err(err), slog.String("path", path))
 		return
 	}
 	defer client.Close()
 	if err := client.Shutdown(ctx, true); err != nil {
-		log.Printf("mewla: the session host did not stop: %v", err)
+		hostLogger.Warn("the session host did not stop", applog.Err(err))
 		return
 	}
-	log.Printf("mewla: the session host stopped with the app")
+	hostLogger.Info("the session host stopped with the app")
 }

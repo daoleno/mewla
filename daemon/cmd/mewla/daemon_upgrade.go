@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/listenhandoff"
 	"github.com/daoleno/mewla/daemon/platform"
@@ -188,22 +189,22 @@ func restartsThroughAppHost(host, ppid int) bool {
 func runInPlaceRestart(r *daemonReexec) error {
 	select {
 	case received := <-r.stops:
-		log.Printf("mewla: stopping on %v instead of restarting", received)
+		logger.Info("stopping instead of restarting", slog.String("signal", fmt.Sprint(received)))
 		return nil
 	default:
 	}
 	if host := int(appHostPID.Load()); restartsThroughAppHost(host, os.Getppid()) {
-		log.Printf("mewla: restarting onto %s: ending so launchd starts the installed app's host (pid %d now) and its daemon", r.version, host)
+		logger.Info("restarting onto a new version: ending so launchd starts the installed app's host and its daemon", slog.String("version", r.version), slog.Int("host_pid", host))
 		return errAppHostRestart
 	}
-	log.Printf("mewla: restarting onto %s", r.version)
+	logger.Info("restarting onto a new version", slog.String("version", r.version))
 	err := execInPlace(r.startup, r.stops)
 	if err == nil {
 		return nil
 	}
 	cause := fmt.Sprintf("could not start %s: %v", r.startup.Executable, err)
 	if writeErr := os.WriteFile(inPlaceRestartFailurePath(r.stateDir), []byte(cause+"\n"), 0o600); writeErr != nil {
-		log.Printf("mewla: record restart failure: %v", writeErr)
+		logger.Warn("could not record the restart failure", applog.Err(writeErr))
 	}
 	return fmt.Errorf("restart Mewla onto %s: %s", r.version, cause)
 }

@@ -1,10 +1,11 @@
 package server
 
 import (
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/gorilla/websocket"
 )
 
@@ -73,10 +74,9 @@ func (s *Server) handleQueuedSessionInput(conn *websocket.Conn, raw clientMessag
 		started := time.Now()
 		s.handleSessionInputMessage(conn, raw)
 		if took := time.Since(started); took >= slowSessionInputLog {
-			log.Printf(
-				"websocket: slow send_input worker=%s request=%s waited=%s took=%s",
-				raw.WorkerID, raw.RequestID, started.Sub(queuedAt).Round(time.Millisecond), took.Round(time.Millisecond),
-			)
+			wsLogger.Warn("slow send_input",
+				applog.Session(raw.WorkerID), slog.String("request", raw.RequestID),
+				slog.Duration("waited", started.Sub(queuedAt).Round(time.Millisecond)), slog.Duration("took", took.Round(time.Millisecond)))
 		}
 	})
 }

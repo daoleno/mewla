@@ -4,11 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"runtime"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/downtime"
 	"github.com/daoleno/mewla/daemon/selfupdate"
 )
@@ -64,11 +65,11 @@ func refreshOwnBootUnit(stateDir string) {
 	refresh, err := refreshBootUnit(execBootRunner{}, unit, stateDir)
 	switch {
 	case err != nil:
-		log.Printf("WARN boot unit %s: %v", unit, err)
+		bootLogger.Warn("could not refresh the boot unit", applog.Err(err), slog.String("unit", unit))
 	case refresh.Outcome == "rewritten":
-		log.Printf("boot unit: rewrote %s with this version's unit (added %s) and reloaded systemd; the daemon keeps running", refresh.Path, strings.Join(refresh.Adds, ", "))
+		bootLogger.Info("rewrote the boot unit with this version's unit and reloaded systemd, the daemon keeps running", slog.String("path", refresh.Path), slog.String("added", strings.Join(refresh.Adds, ", ")))
 	case refresh.Outcome == "edited":
-		log.Printf("boot unit: %s was edited by hand, left as it is; this version's unit would add %s (mewla boot install writes it and replaces the edits)", refresh.Path, orNothing(refresh.Adds))
+		bootLogger.Info("boot unit was edited by hand and is left as it is, mewla boot install writes this version's unit and replaces the edits", slog.String("path", refresh.Path), slog.String("would_add", orNothing(refresh.Adds)))
 	}
 }
 

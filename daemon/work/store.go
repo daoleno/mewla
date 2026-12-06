@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/fsnotify/fsnotify"
 )
@@ -248,7 +249,7 @@ func (s *Store) StartWatcher() error {
 			return
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "work: stat %s: %v\n", path, err)
+			logger.Warn("cannot stat work file", applog.Err(err), "path", path)
 			return
 		}
 		if st.IsDir() || !strings.HasSuffix(path, ".md") {
@@ -261,7 +262,7 @@ func (s *Store) StartWatcher() error {
 				s.evictPath(path)
 				return
 			}
-			fmt.Fprintf(os.Stderr, "work: reload %s: %v\n", path, err)
+			logger.Warn("cannot reload work file", applog.Err(err), "path", path)
 			return
 		}
 		if iss, ok := s.GetByIDFromPath(path); ok {
@@ -296,7 +297,7 @@ func (s *Store) StartWatcher() error {
 				if !ok {
 					return
 				}
-				fmt.Fprintf(os.Stderr, "work: watch error: %v\n", err)
+				logger.Warn("work file watcher error", applog.Err(err))
 			}
 		}
 	}()
@@ -328,7 +329,7 @@ func (s *Store) scanAll() error {
 				// deliverables and scratch notes are skipped without noise.
 				return nil
 			}
-			fmt.Fprintf(os.Stderr, "work: skip %s: %v\n", path, err)
+			logger.Warn("skipped unreadable work file", applog.Err(err), "path", path)
 		}
 		return nil
 	})

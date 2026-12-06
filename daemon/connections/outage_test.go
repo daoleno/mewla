@@ -1,11 +1,9 @@
 package connections
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/diag"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -113,9 +112,7 @@ func TestUnreachableServiceIsOneOutageWithBackoff(t *testing.T) {
 
 	now := time.Date(2026, 11, 8, 4, 0, 0, 0, time.UTC)
 	m.outages.now = func() time.Time { return now }
-	var logs bytes.Buffer
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(io.Discard) })
+	logs := applogtest.Capture(t)
 
 	base := m.http.Transport
 	var down atomic.Bool

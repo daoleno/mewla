@@ -8,11 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/daoleno/mewla/daemon/answered"
 	"hash/fnv"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -28,6 +27,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/answered"
+	"github.com/daoleno/mewla/daemon/applog"
+
 	"github.com/google/uuid"
 
 	"github.com/daoleno/mewla/daemon/addressbook"
@@ -42,7 +44,6 @@ import (
 	"github.com/daoleno/mewla/daemon/codexctl"
 	"github.com/daoleno/mewla/daemon/computers"
 	"github.com/daoleno/mewla/daemon/connections"
-	"github.com/daoleno/mewla/daemon/debuglog"
 	"github.com/daoleno/mewla/daemon/diag"
 	"github.com/daoleno/mewla/daemon/enrollment"
 	"github.com/daoleno/mewla/daemon/ghosttyvt"
@@ -254,6 +255,8 @@ type Server struct {
 	brainWorkSub                <-chan brain.WorkChange
 	brainHostRecovery           chan struct{}
 	signalSystemStartupComplete bool
+	// logChanges makes a failure that repeats on every tick one line, and its end another.
+	logChanges applog.Changes
 	// brainHostReconcileFailed: the last Host continuity pass failed, so the
 	// pass that ends the failure is broadcast too.
 	brainHostReconcileFailed atomic.Bool
@@ -720,7 +723,7 @@ func (s *Server) RunWithReady(ctx context.Context, addr string, onReady func()) 
 	if onReady != nil {
 		onReady()
 	} else {
-		log.Printf("mewla listening on %s", listener.Addr())
+		logger.Info("mewla listening", slog.String("addr", listener.Addr().String()))
 	}
 	serveErr := srv.Serve(listener)
 	cancel()
@@ -748,12 +751,12 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	app := clientAppFromRequest(r)
 	if err := s.auth.RecordClientApp(device.ID, app); err != nil {
-		log.Printf("websocket: could not keep the app version of device=%s: %v", device.ID, err)
+		wsLogger.Warn("could not keep the app version", applog.Err(err), slog.String("device", device.ID))
 	}
 
 	conn, err := upgrader.Upgrade(w, r, websocketAuthResponseHeader(r))
 	if err != nil {
-		log.Printf("websocket: upgrade failed remote=%s device=%s: %v", r.RemoteAddr, device.ID, err)
+		wsLogger.Warn("websocket upgrade failed", applog.Err(err), slog.String("addr", r.RemoteAddr), slog.String("device", device.ID))
 		return
 	}
 	keepBacklogInOutbox(conn.UnderlyingConn())
@@ -780,7 +783,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	defer s.terminal.ForgetOwner(clientID(conn))
 	defer s.detachAuthenticatedClient(conn, owner)
 
-	debuglog.Printf("websocket: client connected remote=%s device=%s clients=%d", r.RemoteAddr, device.ID, s.clientCount())
+	wsLogger.Debug("client connected", slog.String("addr", r.RemoteAddr), slog.String("device", device.ID), slog.Int("clients", s.clientCount()))
 	connectedAt := time.Now()
 	link := keepWebSocketAlive(conn)
 	link.deflate = clientOffersDeflate(r)
@@ -826,7 +829,15 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 				// goodbye is quiet: a reset or an abrupt close is the phone
 				// vanishing, which is what this line is for. So is a goodbye
 				// after megabytes: types= says what the link carried.
-				log.Printf("websocket: client connection lost remote=%s device=%s age=%s cause=%s %s: %v", r.RemoteAddr, device.ID, time.Since(connectedAt).Round(time.Second), cause, link.describe(out), err)
+				// A phone that vanished (peer-closed) is routine; the daemon
+				// ending a connection, or a phone that went silent, is not.
+				level := slog.LevelWarn
+				if cause == "peer-closed" {
+					level = slog.LevelDebug
+				}
+				wsLogger.Log(context.Background(), level, "client connection lost",
+					applog.Err(err), slog.String("addr", r.RemoteAddr), slog.String("device", device.ID),
+					slog.Duration("age", time.Since(connectedAt).Round(time.Second)), slog.String("cause", cause), slog.String("link", link.describe(out)))
 			}
 			break
 		}
@@ -842,11 +853,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			// This connection reads its next message only after this one: a
 			// conversation asked for behind it waits as long (a web reload's
 			// chat came ~5 s late, 0.4.28 gate). Says which message held it.
-			log.Printf("websocket: slow message type=%s device=%s took=%s", clientMessageType(msg), device.ID, took.Round(time.Millisecond))
+			wsLogger.Warn("slow client message", slog.String("type", clientMessageType(msg)), slog.String("device", device.ID), slog.Duration("took", took.Round(time.Millisecond)))
 		}
 	}
 
-	debuglog.Printf("websocket: client disconnected remote=%s device=%s clients=%d", r.RemoteAddr, device.ID, s.clientCount())
+	wsLogger.Debug("client disconnected", slog.String("addr", r.RemoteAddr), slog.String("device", device.ID), slog.Int("clients", s.clientCount()))
 }
 
 func (s *Server) bindAuthenticatedClient(
@@ -1198,7 +1209,7 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 				)
 				return
 			}
-			log.Printf("revoke trusted device %q: %v", deviceID, err)
+			logger.Error("could not revoke trusted device", applog.Err(err), slog.String("device", deviceID))
 			writeDeviceAPIError(
 				w,
 				http.StatusInternalServerError,
@@ -1208,11 +1219,7 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
-			log.Printf(
-				"revoked trusted device %q but directory durability is uncertain: %v",
-				deviceID,
-				err,
-			)
+			logger.Warn("revoked trusted device but directory durability is uncertain", applog.Err(err), slog.String("device", deviceID))
 		}
 		s.writeJSONWithAssertion(w, http.StatusOK, purpose, map[string]any{
 			"ok":                  true,
@@ -1249,7 +1256,7 @@ func writeDeviceAPIError(
 func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 	var raw clientMessage
 	if err := json.Unmarshal(msg, &raw); err != nil {
-		log.Printf("websocket: rejected malformed message remote=%s bytes=%d: %v", conn.RemoteAddr(), len(msg), err)
+		wsLogger.Warn("rejected malformed message", applog.Err(err), slog.String("addr", conn.RemoteAddr().String()), slog.Int("bytes", len(msg)))
 		return
 	}
 
@@ -1437,7 +1444,7 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 	case "whats_new_get", "whats_new_seen", "whats_new_note":
 		s.handleWhatsNew(conn, raw, msg)
 	default:
-		log.Printf("websocket: rejected unknown message type=%q remote=%s request=%s", raw.Type, conn.RemoteAddr(), raw.RequestID)
+		wsLogger.Warn("rejected unknown message type", slog.String("type", raw.Type), slog.String("addr", conn.RemoteAddr().String()), slog.String("request", raw.RequestID))
 		if raw.RequestID != "" {
 			s.sendErrorWithRequestID(conn, raw.RequestID, "unknown_message_type", fmt.Sprintf("Unknown message type: %s", raw.Type))
 		}
@@ -1466,7 +1473,7 @@ func (s *Server) handleSessionLifecycleMessage(conn *websocket.Conn, raw clientM
 		// made (nothing is written for it, no folder is trusted), with the
 		// cause. A shell and a custom command are never refused here.
 		if missing := work.MissingAgentFor(command); missing != nil {
-			log.Printf("create_session refused: %s is not installed (command %q)", missing.Program, command)
+			logger.Warn("create_session refused, agent not installed", slog.String("program", missing.Program), slog.String("command", command))
 			payload := map[string]any{
 				"type":       "error",
 				"request_id": raw.RequestID,
@@ -1517,7 +1524,7 @@ func (s *Server) handleSessionLifecycleMessage(conn *websocket.Conn, raw clientM
 			connectionID = strings.TrimSpace(raw.ProfileID)
 		}
 		if err := work.TrustChosenFolder(command, ghosttyvt.StoredDir(strings.TrimSpace(raw.Cwd))); err != nil {
-			log.Printf("WARN create_session folder trust in %q: %v", raw.Cwd, err)
+			logger.Warn("create_session could not trust the chosen folder", applog.Err(err), slog.String("path", raw.Cwd))
 		}
 		workerID, routeSnap, persist, err := s.createSessionWithProfiles(raw.TargetID, watcher.CreateSessionOptions{
 			Cwd:     raw.Cwd,
@@ -1569,7 +1576,7 @@ func (s *Server) handleSessionLifecycleMessage(conn *websocket.Conn, raw clientM
 	case "kill_worker":
 		teardown := s.teardownWorkerSession(raw.WorkerID)
 		if teardown.Err != nil {
-			log.Printf("kill_worker failed worker=%s request=%s: %v", raw.WorkerID, raw.RequestID, teardown.Err)
+			logger.Error("kill_worker failed", applog.Err(teardown.Err), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID))
 			code := modelprofiles.ControlErrorCode(teardown.Err)
 			if code == "" || code == modelprofiles.CodeProfilesUnavailable || code == "close_failed" {
 				code = "kill_failed"
@@ -1651,7 +1658,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 			)
 			if prepareErr != nil {
 				s.brain.CancelUserSteering(raw.WorkerID)
-				log.Printf("brain prepare user input failed worker=%s request=%s: %v", raw.WorkerID, raw.RequestID, prepareErr)
+				logger.Error("Brain could not prepare user input", applog.Err(prepareErr), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID))
 				s.sendJSON(conn, map[string]any{
 					"type":       "input_failed",
 					"request_id": raw.RequestID,
@@ -1708,7 +1715,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 				// the same logical input once with a fresh identity.
 				if brainSteering {
 					if abortErr := s.brain.AbortHostUserInput(brainAdmission.RequestID, brainAdmission.ThreadID); abortErr != nil {
-						log.Printf("brain abort stale user input failed worker=%s request=%s: %v", raw.WorkerID, raw.RequestID, abortErr)
+						logger.Error("Brain could not abort stale user input", applog.Err(abortErr), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID))
 						s.brain.CancelUserSteering(raw.WorkerID)
 						s.sendJSON(conn, map[string]any{
 							"type":       "input_pending",
@@ -1729,7 +1736,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 			if inputOutcome == watcher.InputAmbiguous {
 				if brainSteering {
 					if releaseErr := s.brain.ReleaseHostUserInputAttempt(brainAdmission.RequestID, brainAdmission.ThreadID); releaseErr != nil {
-						log.Printf("brain release ambiguous user input failed worker=%s request=%s: %v", raw.WorkerID, raw.RequestID, releaseErr)
+						logger.Error("Brain could not release ambiguous user input", applog.Err(releaseErr), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID))
 					}
 				}
 				s.sendJSON(conn, map[string]any{
@@ -1744,7 +1751,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 				if abortErr := s.brain.AbortHostUserInput(brainAdmission.RequestID, brainAdmission.ThreadID); abortErr != nil {
 					// The provider proved non-submission, but failure to durably
 					// remove the intent must remain a no-replay pending outcome.
-					log.Printf("brain abort user input failed worker=%s request=%s: %v", raw.WorkerID, raw.RequestID, abortErr)
+					logger.Error("Brain could not abort user input", applog.Err(abortErr), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID))
 					s.brain.CancelUserSteering(raw.WorkerID)
 					s.sendJSON(conn, map[string]any{"type": "input_pending", "request_id": raw.RequestID})
 					break
@@ -1758,7 +1765,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 				})
 				break
 			}
-			log.Printf("send_input failed worker=%s request=%s: %v", raw.WorkerID, raw.RequestID, err)
+			logger.Error("send_input failed", applog.Err(err), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID))
 			code := "send_input_failed"
 			if errors.Is(err, watcher.ErrPromptOpen) {
 				code = "prompt_open"
@@ -1776,7 +1783,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 			s.drafts.set(raw.WorkerID, false, time.Now())
 			if !brainSteering && s.brain != nil {
 				if _, _, noteErr := s.brain.NotePersonMessage(raw.WorkerID, raw.RequestID, message); noteErr != nil {
-					log.Printf("brain person message worker=%s request=%s: %v", raw.WorkerID, raw.RequestID, noteErr)
+					logger.Warn("Brain could not note the person message", applog.Err(noteErr), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID))
 				}
 			}
 			if brainSteering {
@@ -1784,7 +1791,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 					// Provider already accepted. Canonical Brain persistence failed,
 					// so do not falsely ack input_sent. Pending preserves the local
 					// row for transcript recovery without encouraging a duplicate retry.
-					log.Printf("brain admit user input failed worker=%s request=%s: %v", raw.WorkerID, raw.RequestID, admitErr)
+					logger.Error("Brain could not admit user input", applog.Err(admitErr), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID))
 					s.sendJSON(conn, map[string]any{
 						"type":       "input_pending",
 						"request_id": raw.RequestID,
@@ -1799,7 +1806,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 		}
 	case "send_key":
 		if err := s.watcher.SendKey(raw.WorkerID, raw.Key); err != nil {
-			log.Printf("send_key failed worker=%s request=%s key=%q: %v", raw.WorkerID, raw.RequestID, raw.Key, err)
+			logger.Error("send_key failed", applog.Err(err), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID), slog.String("key", raw.Key))
 			s.sendErrorWithRequestID(conn, raw.RequestID, "send_key_failed", err.Error())
 		} else if raw.RequestID != "" {
 			s.sendJSON(conn, map[string]any{
@@ -1812,7 +1819,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 	case "send_action":
 		err := s.sendAction(raw.WorkerID, raw.Action)
 		if err != nil {
-			log.Printf("send_action failed worker=%s request=%s action=%q: %v", raw.WorkerID, raw.RequestID, raw.Action, err)
+			logger.Error("send_action failed", applog.Err(err), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID), slog.String("action", raw.Action))
 			s.sendJSON(conn, map[string]any{
 				"type":       "action_failed",
 				"request_id": raw.RequestID,
@@ -1977,20 +1984,20 @@ func (s *Server) handleTerminalMessage(conn *websocket.Conn, raw clientMessage) 
 		if targetID == "" {
 			targetID = raw.WorkerID
 		}
-		log.Printf("terminal: opening %s at %dx%d remote=%s", targetID, raw.Cols, raw.Rows, conn.RemoteAddr())
+		logger.Debug("terminal opening", applog.Session(targetID), slog.Int("cols", raw.Cols), slog.Int("rows", raw.Rows), slog.String("addr", conn.RemoteAddr().String()))
 		target, err := s.terminalTarget(targetID)
 		if err != nil {
-			log.Printf("terminal: cannot open %s: %v", targetID, err)
+			logger.Warn("terminal cannot open", applog.Err(err), applog.Session(targetID))
 			s.sendJSON(conn, map[string]any{"type": "terminal_error", "code": "open_failed", "target_id": targetID, "message": err.Error()})
 			return
 		}
 		_, err = s.terminal.Open(clientID(conn), terminal.HostBackendName, targetID, terminal.OpenOptions{Cols: raw.Cols, Rows: raw.Rows, Socket: target.Socket}, func(v any) { s.sendJSONWhenRoom(conn, v) })
 		if err != nil {
-			log.Printf("terminal: cannot open %s: %v", targetID, err)
+			logger.Warn("terminal cannot open", applog.Err(err), applog.Session(targetID))
 			s.sendJSON(conn, map[string]any{"type": "terminal_error", "code": "open_failed", "target_id": targetID, "message": err.Error()})
 			return
 		}
-		log.Printf("terminal: opened %s", targetID)
+		logger.Debug("terminal opened", applog.Session(targetID))
 	case "terminal_input":
 		// scroll: what a scroll drag made (wheel presses, cursor keys) is reading, not typing: it never takes
 		// the Session's size from another viewer.
@@ -2042,10 +2049,10 @@ func (s *Server) sendWorkerSessionList(conn *websocket.Conn) {
 		}
 		if err := s.queueFeedMessage(conn, data, lite); err != nil {
 			if errors.Is(err, errOutboxClosed) {
-				debuglog.Printf("websocket: send to closed client remote=%s: %v", conn.RemoteAddr(), err)
+				wsLogger.Debug("send to closed client", applog.Err(err), slog.String("addr", conn.RemoteAddr().String()))
 				return
 			}
-			log.Printf("websocket: send failed remote=%s: %v", conn.RemoteAddr(), err)
+			wsLogger.Warn("send to client failed", applog.Err(err), slog.String("addr", conn.RemoteAddr().String()))
 		}
 	})
 }
@@ -2433,10 +2440,9 @@ func (s *Server) publishCodexConversationSubscription(
 	if took := time.Since(now); took >= slowSessionInputLog {
 		// A snapshot cannot arrive before this load returns; the phone only
 		// sees its own "no snapshot after 8000ms".
-		log.Printf(
-			"websocket: slow conversation load target=%s scope=%q events=%d took=%s",
-			resolved.targetID, raw.ConversationScopeKey, len(conversation.Events), took.Round(time.Millisecond),
-		)
+		wsLogger.Warn("slow conversation load",
+			applog.Session(resolved.targetID), slog.String("scope", raw.ConversationScopeKey),
+			slog.Int("events", len(conversation.Events)), slog.Duration("took", took.Round(time.Millisecond)))
 	}
 	if err != nil {
 		if !s.isCurrentCodexSubscription(conn, subscriptionID, generation) {
@@ -2559,10 +2565,9 @@ func (s *Server) publishCodexConversationSubscription(
 	if took := time.Since(projectionStart); took >= slowSessionInputLog {
 		// The other half of a slow first snapshot: the load above is logged
 		// on its own, and this is the Brain overlay and sanitize after it.
-		log.Printf(
-			"websocket: slow conversation projection target=%s scope=%q events=%d took=%s",
-			resolved.targetID, raw.ConversationScopeKey, len(conversation.Events), took.Round(time.Millisecond),
-		)
+		wsLogger.Warn("slow conversation projection",
+			applog.Session(resolved.targetID), slog.String("scope", raw.ConversationScopeKey),
+			slog.Int("events", len(conversation.Events)), slog.Duration("took", took.Round(time.Millisecond)))
 	}
 
 	// Never-erase guard: an unavailable empty load (transcript miss, malformed
@@ -4030,17 +4035,17 @@ func (s *Server) sendJSONWhenRoom(conn *websocket.Conn, v any) {
 func (s *Server) sendJSONQueued(conn *websocket.Conn, v any, waitForRoom bool) {
 	data, err := json.Marshal(v)
 	if err != nil {
-		log.Printf("sendJSON marshal error: %v", err)
+		wsLogger.Error("could not encode a message for the client", applog.Err(err))
 		return
 	}
 	if err := s.queueMessage(conn, websocket.TextMessage, data, waitForRoom); err != nil {
 		// A closed outbox is the normal end of a client; failLocked already
 		// logged any abnormal drop with its remote address.
 		if errors.Is(err, errOutboxClosed) {
-			debuglog.Printf("websocket: send to closed client remote=%s: %v", conn.RemoteAddr(), err)
+			wsLogger.Debug("send to closed client", applog.Err(err), slog.String("addr", conn.RemoteAddr().String()))
 			return
 		}
-		log.Printf("websocket: send failed remote=%s: %v", conn.RemoteAddr(), err)
+		wsLogger.Warn("send to client failed", applog.Err(err), slog.String("addr", conn.RemoteAddr().String()))
 	}
 }
 
@@ -4087,7 +4092,9 @@ func (s *Server) broadcastEvents(ctx context.Context) {
 				continue
 			}
 			if err := s.brain.ReconcileWorkChange(); err != nil {
-				log.Printf("brain durable Work change reconciliation failed: %v", err)
+				s.logChanges.Err(logger, slog.LevelWarn, "work change reconcile", "Brain durable Work change reconciliation failed", err)
+			} else if s.logChanges.Cleared("work change reconcile") {
+				logger.Info("Brain durable Work change reconciliation recovered")
 			}
 			s.broadcastBrainSnapshot()
 		}
@@ -4112,8 +4119,11 @@ func (s *Server) broadcastBrainSnapshot() {
 	}
 	snapshot, err := s.brain.Snapshot()
 	if err != nil {
-		log.Printf("brain snapshot broadcast failed: %v", err)
+		s.logChanges.Err(logger, slog.LevelWarn, "snapshot broadcast", "Brain snapshot broadcast failed", err)
 		return
+	}
+	if s.logChanges.Cleared("snapshot broadcast") {
+		logger.Info("Brain snapshot broadcast recovered")
 	}
 	s.emitBrainSnapshotBroadcast(snapshot)
 }
@@ -4127,8 +4137,11 @@ func (s *Server) broadcastBrainHostCapabilityRefresh() {
 	}
 	snapshot, err := s.brain.ProjectionSnapshot()
 	if err != nil {
-		log.Printf("brain host capability refresh failed: %v", err)
+		s.logChanges.Err(logger, slog.LevelWarn, "host capability refresh", "Brain Host capability refresh failed", err)
 		return
+	}
+	if s.logChanges.Cleared("host capability refresh") {
+		logger.Info("Brain Host capability refresh recovered")
 	}
 	s.emitBrainSnapshotBroadcast(snapshot)
 }
@@ -4137,8 +4150,11 @@ func (s *Server) emitBrainSnapshotBroadcast(snapshot brain.Snapshot) {
 	s.observeLive(snapshot) // live state
 	payload, err := s.brainSnapshotWire(snapshot)
 	if err != nil {
-		log.Printf("brain snapshot projection failed: %v", err)
+		s.logChanges.Err(logger, slog.LevelWarn, "snapshot projection", "Brain snapshot projection failed", err)
 		return
+	}
+	if s.logChanges.Cleared("snapshot projection") {
+		logger.Info("Brain snapshot projection recovered")
 	}
 	message := map[string]any{
 		"type":  "brain_snapshot",
@@ -4240,12 +4256,19 @@ func (s *Server) runBrainSessionReconcile(ctx context.Context) {
 					// Every Session left is one Mewla does not own. Retrying
 					// every tick would only repeat the same refusal (and its
 					// ownership probes) forever, so report it once and stop.
-					log.Printf("brain signal-system startup reconciliation finished; left alone: %v", err)
+					logger.Info("Brain signal-system startup reconciliation finished, left alone", applog.Err(err))
 				case err != nil:
-					// Joined errors print one per line; the log keeps one line each.
-					log.Printf("brain signal-system startup reconciliation failed: %s", strings.ReplaceAll(err.Error(), "\n", "; "))
+					// A failure that lists the same Sessions every tick is one
+					// line until it changes.
+					s.logChanges.Err(logger, slog.LevelWarn, "startup reconcile", "Brain signal-system startup reconciliation failed", err)
 				case done:
-					log.Printf("brain signal-system startup reconciliation complete")
+					if s.logChanges.Cleared("startup reconcile") {
+						logger.Info("Brain signal-system startup reconciliation recovered")
+					}
+					logger.Info("Brain signal-system startup reconciliation complete")
+				}
+				if refused || done {
+					s.logChanges.Cleared("startup reconcile")
 				}
 				s.signalSystemStartupComplete = done
 			}
@@ -4269,14 +4292,22 @@ func (s *Server) reclaimFinishedCalendarSessions() {
 	}
 	for _, sessionID := range s.calendar.FinishedRunSessions(time.Now().Add(-calendarReclaimWindow)) {
 		if s.watcher.GetWorker(sessionID) == nil {
+			s.logChanges.Cleared("calendar reclaim " + sessionID)
 			continue
 		}
 		reclaimed, err := s.brain.ReclaimFinishedRunSession(sessionID)
+		scope := "calendar reclaim " + sessionID
 		switch {
 		case err != nil:
-			log.Printf("calendar: reclaim finished scheduled-action Session %s: %v", sessionID, err)
+			// Tried again every tick: one line until the failure changes.
+			s.logChanges.Err(logger, slog.LevelWarn, scope, "could not reclaim finished scheduled-action Session", err, applog.Session(sessionID))
 		case reclaimed:
-			log.Printf("calendar: reclaimed finished scheduled-action Session %s", sessionID)
+			s.logChanges.Cleared(scope)
+			logger.Info("reclaimed finished scheduled-action Session", applog.Session(sessionID))
+		default:
+			if s.logChanges.Cleared(scope) {
+				logger.Info("finished scheduled-action Session no longer fails to reclaim", applog.Session(sessionID))
+			}
 		}
 	}
 }
@@ -4293,7 +4324,7 @@ func (s *Server) handleWatcherEvent(ev watcher.SessionEvent) {
 		s.workerFeed.retire(ev.Worker.ID, s.broadcastFeed)
 		if s.brain != nil {
 			if _, err := s.brain.ObserveHostSessionEvent(ev); err != nil {
-				log.Printf("brain host event dispatch failed: %v", err)
+				logger.Warn("Brain Host event dispatch failed", applog.Err(err))
 			}
 			// Hidden hosts stay off worker_session_list. Refresh brain_snapshot
 			// only when the current Host appears or disappears so capabilities
@@ -4425,11 +4456,11 @@ func (s *Server) routeSessionEventToBrain(ev watcher.SessionEvent) {
 	}
 	woke, err := s.brain.RouteSessionEvent(ev)
 	if err != nil {
-		log.Printf("brain Work event routing failed for %s: %v", ev.WorkerID, err)
+		logger.Warn("Brain Work event routing failed", applog.Err(err), applog.Session(ev.WorkerID))
 		return
 	}
 	if woke {
-		debuglog.Printf("brain Work event dispatched for %s", ev.WorkerID)
+		logger.Debug("Brain Work event dispatched", applog.Session(ev.WorkerID))
 	}
 }
 
@@ -4438,15 +4469,15 @@ func (s *Server) routeSessionEventToBrain(ev watcher.SessionEvent) {
 // appears with MEWLA_LOG_VERBOSE.
 func logPushFailure(kind, target string, err error) {
 	if errors.Is(err, push.ErrNoRegistration) {
-		debuglog.Printf("push: %s %s skipped: %v", kind, target, err)
+		pushLogger.Debug("push skipped", applog.Err(err), slog.String("kind", kind), slog.String("target", target))
 		return
 	}
 	if errors.Is(err, push.ErrCredentials) {
 		// The push client already logged this once for the device.
-		debuglog.Printf("push: %s %s failed: %v", kind, target, err)
+		pushLogger.Debug("push failed", applog.Err(err), slog.String("kind", kind), slog.String("target", target))
 		return
 	}
-	log.Printf("push: %s %s failed: %v", kind, target, err)
+	pushLogger.Warn("push failed", applog.Err(err), slog.String("kind", kind), slog.String("target", target))
 }
 
 func (s *Server) maybeNotifyForSessionEvent(ev watcher.SessionEvent) {
@@ -4576,8 +4607,8 @@ func (s *Server) handleUploadWithLimits(w http.ResponseWriter, r *http.Request, 
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limits.fileBytes)
 	started := time.Now()
-	debuglog.Printf("upload start remote=%q content_length=%d transport=%q user_agent=%q name=%q",
-		r.RemoteAddr, r.ContentLength, r.Header.Get("X-Mewla-Upload-Transport"), r.UserAgent(), originalName)
+	logger.Debug("upload start", slog.String("addr", r.RemoteAddr), slog.Int64("content_length", r.ContentLength),
+		slog.String("transport", r.Header.Get("X-Mewla-Upload-Transport")), slog.String("user_agent", r.UserAgent()), slog.String("name", originalName))
 	file, err := s.uploadStore.Save(r.Context(), r.Body, attachment.File{
 		Name: originalName, ContentType: r.Header.Get("Content-Type"), Size: r.ContentLength,
 	}, attachment.Limits{FileBytes: limits.fileBytes, StoreBytes: limits.storeBytes, Retention: limits.retention})
@@ -4607,8 +4638,8 @@ func (s *Server) handleUploadWithLimits(w http.ResponseWriter, r *http.Request, 
 	if duration > 0 {
 		rateMiB = float64(file.Size) / (1024 * 1024) / duration.Seconds()
 	}
-	debuglog.Printf("upload complete remote=%q bytes=%d duration_ms=%d rate_mib_s=%.2f transport=%q",
-		r.RemoteAddr, file.Size, duration.Milliseconds(), rateMiB, r.Header.Get("X-Mewla-Upload-Transport"))
+	logger.Debug("upload complete", slog.String("addr", r.RemoteAddr), slog.Int64("bytes", int64(file.Size)), slog.Duration("took", duration),
+		slog.String("rate_mib_s", fmt.Sprintf("%.2f", rateMiB)), slog.String("transport", r.Header.Get("X-Mewla-Upload-Transport")))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"path": file.Path, "name": originalName})
 }

@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/link"
@@ -247,9 +247,9 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 		if cast != nil {
 			castErr = cast.Err()
 		}
-		log.Print(summary.line(viewEnd(ctx, castErr)))
+		screenLogger.Info("display view ended", summary.attrs(viewEnd(ctx, castErr))...)
 		if cast != nil {
-			log.Print(summary.iceLine(cast.Trace()))
+			screenLogger.Debug("display view ice", summary.iceAttrs(cast.Trace())...)
 		}
 	}()
 	castReady := make(chan struct{})
@@ -287,7 +287,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 				if cast != nil {
 					summary.viewerSignal(data)
 					if err := cast.HandleSignal(data); err != nil {
-						log.Printf("display: viewer for %s: signalling: %v", worker, err)
+						screenLogger.Warn("display viewer signalling failed", applog.Err(err), applog.Session(worker))
 					}
 				}
 			case "ping":
@@ -326,7 +326,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		err := view.Input(inputReader)
 		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrClosedPipe) && ctx.Err() == nil {
-			log.Printf("display: viewer for %s: input ended: %v", worker, err)
+			screenLogger.Warn("display viewer input ended", applog.Err(err), applog.Session(worker))
 		}
 		_ = inputReader.CloseWithError(err)
 	}()

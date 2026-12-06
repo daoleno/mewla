@@ -2,7 +2,10 @@
 
 package screen
 
-import "log"
+import "log/slog"
 
 // Notify records the event in the daemon log; only macOS has a banner.
-func Notify(title, body string) { log.Printf("%s: %s", title, body) }
+func Notify(title, body string) {
+	_ = body // the body is the person's content: never logged
+	logger.Debug("notification shown", slog.String("title", title))
+}

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/workerproc"
@@ -668,7 +668,7 @@ func (r *ProviderConversationReader) loadAntigravityConversationByID(id string) 
 			detail = "reading the conversation failed: " + detail
 		}
 		recordAntigravityFailure(id, detail, now)
-		log.Printf("WARN agy conversation %s cannot be read: %s", id, detail)
+		logger.Warn("agy conversation cannot be read", applog.Err(err), "conversation", id)
 		return unreadableAntigravityConversation(id, path, detail), nil
 	}
 	clearAntigravityFailure(id)

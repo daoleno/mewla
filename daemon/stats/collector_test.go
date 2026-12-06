@@ -1,16 +1,17 @@
 package stats
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
 func setTestLocalLocation(t *testing.T, loc *time.Location) {
@@ -77,16 +78,13 @@ VALUES ('bad-thread', '/tmp/onlora', 'gpt-5.5', 362727822, 1710000000, 171000360
 	}
 
 	c := &Collector{}
-	var logs bytes.Buffer
-	previousLogWriter := log.Writer()
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(previousLogWriter) })
+	logs := applogtest.Capture(t)
 	daily, modelsByDate, projectsByDate := c.collectCodexStats(home)
 	if len(daily) != 0 || len(modelsByDate) != 0 || len(projectsByDate) != 0 {
 		t.Fatalf("unparsable rollout should not create synthetic usage: daily=%v models=%v projects=%v", daily, modelsByDate, projectsByDate)
 	}
 	c.collectCodexStats(home)
-	if logs.Len() != 0 {
+	if logs.String() != "" {
 		t.Fatalf("deleted rollout is not a parsing failure: %s", logs.String())
 	}
 }
@@ -699,14 +697,11 @@ func TestComputeCostDoesNotDoubleCountReasoning(t *testing.T) {
 
 func TestCollectorWarnsOncePerChangedProblem(t *testing.T) {
 	c := &Collector{}
-	var logs bytes.Buffer
-	previousLogWriter := log.Writer()
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(previousLogWriter) })
+	logs := applogtest.Capture(t)
 
-	c.warnf("codex-query", "[stats] query failed: %v", "locked")
-	c.warnf("codex-query", "[stats] query failed: %v", "locked")
-	c.warnf("codex-query", "[stats] query failed: %v", "corrupt")
+	c.warn("codex-query", "query failed", errors.New("locked"))
+	c.warn("codex-query", "query failed", errors.New("locked"))
+	c.warn("codex-query", "query failed", errors.New("corrupt"))
 	if got := strings.Count(logs.String(), "query failed"); got != 2 {
 		t.Fatalf("want one line per distinct problem, got %d: %s", got, logs.String())
 	}

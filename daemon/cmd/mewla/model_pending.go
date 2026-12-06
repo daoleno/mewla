@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-	"log"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/server"
 )
 
@@ -140,7 +140,7 @@ func (t *turnPending) hold(workerID string, choice server.AgentChoice, apply fun
 		cancel()
 		t.done(workerID, held, err)
 		if err != nil {
-			log.Printf("model switch for %s after its turn: %v", workerID, err)
+			logger.Warn("model switch after the turn failed", applog.Err(err), applog.Session(workerID))
 		}
 	}()
 }

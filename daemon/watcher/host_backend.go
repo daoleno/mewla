@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 	"sync"
@@ -152,7 +151,7 @@ func (b *hostBackend) conn(start bool) (*sessionhost.Client, error) {
 	}
 	if started {
 		welcome := client.Welcome()
-		log.Printf("watcher: started the session host %s (pid %d, protocol %d)", welcome.HostVersion, welcome.PID, welcome.Protocol)
+		logger.Info("started the session host", "version", welcome.HostVersion, "pid", welcome.PID, "protocol", welcome.Protocol)
 	}
 	b.client = client
 	b.reached = true

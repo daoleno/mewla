@@ -186,7 +186,7 @@ func (c *Collector) collectOpenCodeStats() map[string]*dateAgg {
 	rows, err := c.openCodeUsageRows()
 	if err != nil {
 		if !errors.Is(err, opencodeapi.ErrUnavailable) {
-			c.warnf("opencode-api", "[stats] OpenCode stats read failed: %v", err)
+			c.warn("opencode-api", "OpenCode stats read failed", err)
 		}
 		return byDate
 	}

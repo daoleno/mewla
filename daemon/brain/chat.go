@@ -3,9 +3,10 @@ package brain
 import (
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 func (s *Service) ChatThreadID() (string, error) {
@@ -82,7 +83,7 @@ func (s *Service) NewChat() (Snapshot, error) {
 		}
 		// The new chat is current; its Host is started by Host continuity on
 		// an agent that can run, and shows as coming up until then.
-		log.Printf("brain new chat: %v; the Host starts on another installed agent", err)
+		logger.Warn("new chat cannot run its Host; it starts on another installed agent", applog.Err(err))
 		s.noteHostChosen()
 	}
 	return s.Snapshot()

@@ -3,8 +3,8 @@ package brain
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -119,7 +120,7 @@ func (s *Service) noteProgressFact(fact watcher.TurnFact, reported bool) {
 		}
 		due, err := s.store.noteProgressEvidence(item.ID, turnID, turnEnd, kept)
 		if err != nil {
-			log.Printf("brain progress evidence %s: %v", item.ID, err)
+			logger.Warn("progress evidence not recorded", applog.Work(item.ID), applog.Err(err))
 			return
 		}
 		if due {
@@ -270,7 +271,7 @@ func (s *Service) requestChanged() {
 		if seen.Brain != key {
 			var err error
 			if due, err = s.store.noteBrainEvidence(item.ID, key); err != nil {
-				log.Printf("brain progress evidence %s: %v", item.ID, err)
+				logger.Warn("progress evidence not recorded", applog.Work(item.ID), applog.Err(err))
 				continue
 			}
 		}
@@ -438,7 +439,11 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 		}
 	}
 	if err != nil {
-		log.Printf("brain Work progress %s: %v", workID, err)
+		if errors.Is(err, context.Canceled) {
+			logger.Debug("Work progress judge canceled", applog.Work(workID))
+		} else {
+			logger.Warn("Work progress judge failed", applog.Work(workID), applog.Err(err))
+		}
 		p.mu.Lock()
 		if p.failed == nil {
 			p.failed = map[string]time.Time{}
@@ -451,7 +456,7 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 	delete(p.failed, workID)
 	p.mu.Unlock()
 	if cost > 0 {
-		log.Printf("brain Work progress %s judged ($%.4f)", workID, cost)
+		logger.Debug("Work progress judged", applog.Work(workID), "cost_usd", cost)
 	}
 }
 

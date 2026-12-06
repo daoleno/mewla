@@ -3,8 +3,10 @@ package macupdate
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/selfupdate"
 )
 
@@ -28,8 +30,7 @@ type Guard struct {
 	// Restart has launchd start the job again now.
 	Restart func() error
 	Poll    time.Duration
-	Logf    func(format string, args ...any)
-	now     func() time.Time
+	now  func() time.Time
 }
 
 // Outcome is what the guard decided.
@@ -49,10 +50,6 @@ func (g Guard) Run(ctx context.Context) Outcome {
 	if g.now == nil {
 		g.now = time.Now
 	}
-	logf := g.Logf
-	if logf == nil {
-		logf = func(string, ...any) {}
-	}
 	sleep := func(d time.Duration) bool {
 		select {
 		case <-ctx.Done():
@@ -71,7 +68,7 @@ func (g Guard) Run(ctx context.Context) Outcome {
 	for {
 		if last = g.Healthy(); last == nil {
 			Adopt(g.StateDir, g.Marker)
-			logf("update: Mewla %s answers; the previous app (%s) is removed", g.Marker.To, g.Marker.From)
+			logger.Info("updated Mewla answers, the previous app is removed", slog.String("version", g.Marker.To), slog.String("previous", g.Marker.From))
 			return Outcome{Adopted: true}
 		}
 		if !g.now().Before(deadline) {
@@ -84,7 +81,7 @@ func (g Guard) Run(ctx context.Context) Outcome {
 		}
 	}
 	reason := fmt.Sprintf("Mewla %s did not answer within %s (%v)", g.Marker.To, g.Gate, last)
-	logf("update: %s; putting %s back", reason, g.Marker.From)
+	logger.Error("updated Mewla did not answer in time, putting the previous app back", applog.Err(last), slog.String("version", g.Marker.To), slog.Duration("gate", g.Gate), slog.String("previous", g.Marker.From))
 	// The daemon that starts from the app put back restores the databases
 	// (no marker names its version).
 	RemoveMarker(g.StateDir)
@@ -92,10 +89,10 @@ func (g Guard) Run(ctx context.Context) Outcome {
 		reason += "; putting the previous app back failed: " + err.Error()
 	}
 	if err := selfupdate.RecordFailure(g.StateDir, selfupdate.Failure{Version: g.Marker.To, Reason: reason, At: g.now()}); err != nil {
-		logf("update: remember the failed update: %v", err)
+		logger.Warn("could not remember the failed update", applog.Err(err))
 	}
 	if err := g.Restart(); err != nil {
-		logf("update: start Mewla again: %v", err)
+		logger.Error("could not start Mewla again", applog.Err(err))
 	}
 	return Outcome{Reason: reason}
 }

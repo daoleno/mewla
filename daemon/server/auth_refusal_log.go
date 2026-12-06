@@ -1,8 +1,7 @@
 package server
 
 import (
-	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -81,12 +80,17 @@ func (s *Server) logRefusedRequest(r *http.Request, purpose string, err error) {
 	if !allowed {
 		return
 	}
-	line := fmt.Sprintf("auth: refused %s %s purpose=%s reason=%s device=%s remote=%s via=%s", r.Method, r.URL.Path, purpose, reason, device, r.RemoteAddr, clientaddr.Path(r))
+	attrs := []any{
+		slog.String("method", r.Method), slog.String("path", r.URL.Path),
+		slog.String("purpose", purpose), slog.String("reason", reason),
+		slog.String("device", device), slog.String("addr", r.RemoteAddr),
+		slog.String("via", clientaddr.Path(r)),
+	}
 	if detail != "" {
-		line += " (" + detail + ")"
+		attrs = append(attrs, slog.String("detail", detail))
 	}
 	if held > 0 {
-		line += fmt.Sprintf(" [%d more since the last line]", held)
+		attrs = append(attrs, slog.Int("more_since_last", held))
 	}
-	log.Print(line)
+	logger.Warn("auth refused a request", attrs...)
 }

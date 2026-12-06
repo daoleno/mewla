@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -553,6 +553,6 @@ func (a *agyEvents) Observe(event watcher.SessionEvent) {
 
 func logAgyListen(err error) {
 	if err != nil {
-		log.Printf("WARN agent events: cannot listen for Antigravity Sessions, they are read from their log only: %v", err)
+		eventsLogger.Warn("cannot listen for Antigravity Sessions, they are read from their log only", applog.Err(err))
 	}
 }

@@ -4,11 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/answered"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -169,7 +170,7 @@ func (s *Server) handleAnswerPrompt(conn *websocket.Conn, raw clientMessage) {
 	}
 	if _, err := s.answerAppPrompt(pane, resolved.targetID, answer, s.answeredByConn(conn), s.choiceConversationLoader(resolved)); err != nil {
 		code, message := PromptAnswerCode(err)
-		log.Printf("answer_prompt %s prompt=%s: %s: %v", resolved.targetID, answer.PromptID, code, err)
+		logger.Warn("answer_prompt failed", applog.Err(err), applog.Session(resolved.targetID), slog.String("prompt", answer.PromptID), slog.String("code", code))
 		s.sendErrorWithRequestID(conn, raw.RequestID, code, message)
 		return
 	}

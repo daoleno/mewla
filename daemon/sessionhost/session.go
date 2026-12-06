@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/ghosttyvt"
 	"github.com/daoleno/mewla/daemon/lazyre"
 )
@@ -281,7 +282,7 @@ func (s *session) queueReply(reply []byte) {
 	select {
 	case s.replies <- reply:
 	default:
-		s.host.logf("session %s: dropped a %d byte terminal reply; the program is not reading its input", s.id, len(reply))
+		logger.Warn("dropped a terminal reply, the program is not reading its input", applog.Session(s.id), "bytes", len(reply))
 	}
 }
 

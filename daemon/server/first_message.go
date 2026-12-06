@@ -2,10 +2,11 @@ package server
 
 import (
 	"errors"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/attachment"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
@@ -116,7 +117,7 @@ func (s *Server) deliverFirstMessage(workerID, command, requestID string, messag
 			event["attachments"] = message.attachments
 		}
 		event["message"] = err.Error()
-		log.Printf("create_session first message %s worker=%s request=%s: %v", outcome, workerID, requestID, err)
+		logger.Warn("create_session first message not delivered", applog.Err(err), applog.Session(workerID), slog.String("request", requestID), slog.String("outcome", string(outcome)))
 	}
 	s.broadcastJSON(event)
 }

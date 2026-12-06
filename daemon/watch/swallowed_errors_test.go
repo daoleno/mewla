@@ -1,20 +1,17 @@
 package watch
 
 import (
-	"bytes"
-	"log"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
-func captureLog(t *testing.T) *bytes.Buffer {
+func captureLog(t *testing.T) *applogtest.Buffer {
 	t.Helper()
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	return &buf
+	return applogtest.Capture(t)
 }
 
 func TestCollectorDecodeReportsAChangedShapeOncePerKind(t *testing.T) {
@@ -35,7 +32,7 @@ func TestCollectorDecodeReportsAChangedShapeOncePerKind(t *testing.T) {
 	if c.decode("github issues", []byte(`[]`), &issues) != true {
 		t.Fatal("a good body after a bad one must decode")
 	}
-	c.decode("github issues", []byte(`{}`), &issues)
+	c.decode("github issues", []byte(`"changed again"`), &issues)
 	if got := strings.Count(buf.String(), "watch: github issues"); got != 2 {
 		t.Fatalf("a recovered kind must log its next failure; logged %d times", got)
 	}

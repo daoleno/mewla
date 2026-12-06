@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/platform"
 )
 
@@ -47,7 +47,7 @@ func (s *Server) Run(ctx context.Context) error {
 	defer os.Remove(s.Path)
 	// Listening again: commands waiting out a restart reach this daemon.
 	if err := ClearRestarting(s.Path); err != nil {
-		log.Printf("mewla: %v", err)
+		logger.Warn("cannot clear the restarting marker", applog.Err(err))
 	}
 
 	var connectionMu sync.Mutex
@@ -129,7 +129,7 @@ func (s *Server) handleConn(conn net.Conn) {
 	resp := s.Handler.HandleControlRequest(req)
 	if slowAuthRequests[req.Type] {
 		if took := time.Since(started); took > slowAuthRequest {
-			log.Printf("control: %s took %s", req.Type, took.Round(time.Millisecond))
+			logger.Warn("control request was slow", "type", req.Type, "took", took.Round(time.Millisecond))
 		}
 	}
 	if !resp.OK && resp.Error == nil {

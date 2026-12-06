@@ -4,8 +4,10 @@ package vdisplay
 
 import (
 	"image"
-	"log"
+	"log/slog"
 	"math"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // The most a reflowed window may take: its monitor's width, and a screen this
@@ -87,19 +89,19 @@ func (s *Service) reflow(w *workerDisplay, width, height int, dpr float64) Reflo
 	err := s.relayout(w.screen)
 	s.starting.Unlock()
 	if err != nil {
-		log.Printf("display: couldn't make room to lay out %s's window: %v", w.worker, err)
+		logger.Warn("couldn't make room to lay out a window", slog.String("worker", w.worker), applog.Err(err))
 		s.endReflow(w)
 		return Reflow{}
 	}
 	content, host, err := r.Reflow(w.worker, image.Pt(w.rect.Min.X, 0), pw, ph, zoom)
 	if err != nil || content.Empty() {
 		if err != nil {
-			log.Printf("display: couldn't lay out %s's window for the phone: %v", w.worker, err)
+			logger.Warn("couldn't lay out a window for the phone", slog.String("worker", w.worker), applog.Err(err))
 		}
 		s.endReflow(w)
 		return Reflow{}
 	}
-	log.Printf("display: laid %s's window out for a %dx%d view at %.3fx: page %v", w.worker, width, height, zoom, content)
+	logger.Debug("laid a window out for the phone", slog.String("worker", w.worker), slog.Int("width", width), slog.Int("height", height), slog.Float64("zoom", zoom), slog.String("page", content.String()))
 	w.mu.Lock()
 	w.reflowed = content.Intersect(image.Rect(w.rect.Min.X, 0, w.rect.Max.X, maxReflowHeight))
 	w.reflowHost = host
@@ -125,12 +127,12 @@ func (s *Service) endReflow(w *workerDisplay) {
 	s.mu.Unlock()
 	if r != nil {
 		if err := r.Restore(w.worker); err != nil {
-			log.Printf("display: couldn't put %s's window back: %v", w.worker, err)
+			logger.Warn("couldn't put a window back", slog.String("worker", w.worker), applog.Err(err))
 		}
 	}
 	s.starting.Lock()
 	if err := s.relayout(w.screen); err != nil {
-		log.Printf("display: couldn't lay the agent screen out again: %v", err)
+		logger.Warn("couldn't lay the agent screen out again", applog.Err(err))
 	}
 	s.starting.Unlock()
 	s.tell(w, Reflow{})

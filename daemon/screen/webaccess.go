@@ -2,9 +2,11 @@ package screen
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // An app built on Chromium (Electron apps such as Slack, VS Code and Cursor,
@@ -56,7 +58,7 @@ func (w *webAccess) noteNoPages(pid, elements int, truncated bool) {
 		return
 	}
 	w.noted[pid] = true
-	log.Printf("screen: pid %d is a browser, and a read of it (%d elements, cut short %v) holds no page", pid, elements, truncated)
+	logger.Debug("a browser's read holds no page", slog.Int("pid", pid), slog.Int("elements", elements), slog.Bool("truncated", truncated))
 }
 
 // ensure makes sure the app with pid has built its web accessibility tree,
@@ -77,16 +79,16 @@ func (w *webAccess) ensure(ctx context.Context, pid int, ops webAccessOps, clock
 	// read only once asked), so an unsupported read still gets a try: the
 	// write has to be read back as on to count.
 	if on, supported := ops.state(pid); on {
-		log.Printf("screen: web accessibility of pid %d already reads on (answered %v)", pid, supported)
+		logger.Debug("web accessibility already reads on", slog.Int("pid", pid), slog.Bool("answered", supported))
 		return ""
 	}
 	before := ops.size(ctx, pid)
 	if err := ops.enable(pid); err != nil {
-		log.Printf("screen: web accessibility of pid %d: %v", pid, err)
+		logger.Warn("couldn't turn on web accessibility", slog.Int("pid", pid), applog.Err(err))
 		return ""
 	}
 	if on, supported := ops.state(pid); !on || !supported {
-		log.Printf("screen: web accessibility of pid %d: written, reads on=%v answered=%v", pid, on, supported)
+		logger.Debug("web accessibility written but not confirmed", slog.Int("pid", pid), slog.Bool("on", on), slog.Bool("answered", supported))
 		return "" // not confirmed: don't claim it
 	}
 	// The tree fills over a second or so: wait until it has grown and
@@ -130,7 +132,7 @@ func (w *webAccess) reassert(ctx context.Context, pid int, ops webAccessOps, clo
 	w.mu.Unlock()
 	before := ops.size(ctx, pid)
 	if err := ops.enable(pid); err != nil {
-		log.Printf("screen: asking pid %d for its pages' accessibility again: %v", pid, err)
+		logger.Warn("couldn't ask an app for its pages' accessibility again", slog.Int("pid", pid), applog.Err(err))
 		return false
 	}
 	deadline := clock().Add(webAccessSettle)

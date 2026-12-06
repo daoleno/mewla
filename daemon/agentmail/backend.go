@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/remote"
 )
 
@@ -23,9 +25,9 @@ func (b Backend) TurnedOff() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		if n, err := b.Runtime.ReleaseAll(ctx); err != nil {
-			b.Runtime.Logf("mail: turned off: released %d, the rest when the fetch loop tries again: %v", n, err)
+			logger.Warn("mail turned off, some addresses are released when the fetch loop tries again", applog.Err(err), slog.Int("released", n))
 		} else if n > 0 {
-			b.Runtime.Logf("mail: turned off: released %d addresses", n)
+			logger.Info("mail turned off, addresses released", slog.Int("released", n))
 		}
 	}()
 }

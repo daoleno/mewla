@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/calendar"
 	"github.com/daoleno/mewla/daemon/classifier"
@@ -115,7 +115,7 @@ func NewCollector(options Options) *Collector {
 	if options.Brain != nil {
 		notify, err := newNotifier(options.Store, options.Brain, options.Push, options.Thread)
 		if err != nil {
-			log.Printf("WARN watch: notifications unavailable: %v", err)
+			logger.Warn("notifications unavailable", applog.Err(err))
 		} else {
 			c.notify = notify
 			notify.calendar = options.Calendar

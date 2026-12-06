@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -200,7 +201,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 			changedFiles := mapKeys(pending)
 			pending = map[string]struct{}{}
 
-			fmt.Fprintf(stderr, "\nmewla-dev detected changes: %s\n", strings.Join(changedFiles, ", "))
+			fmt.Fprintf(stderr, "\nmewla-dev detected changes: %s\n", summarizeChanges(changedFiles))
 			if onlyWebSources(changedFiles) && runner.inPlaceSince.IsZero() {
 				// The daemon serves the web UI from disk: rebuilding it is enough,
 				// and every Worker's model stream through the daemon keeps going.
@@ -403,6 +404,15 @@ func webSourcePath(rel string) bool {
 	return rel == "scripts/build-web-ui.sh"
 }
 
+// summarizeChanges names up to three changed files and counts the rest.
+func summarizeChanges(files []string) string {
+	sort.Strings(files)
+	if len(files) <= 3 {
+		return strings.Join(files, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(files[:3], ", "), len(files)-3)
+}
+
 // onlyWebSources: every changed file is web UI source, none daemon code.
 func onlyWebSources(changed []string) bool {
 	for _, rel := range changed {
@@ -430,8 +440,14 @@ func (r *devRunner) rebuildWebUI() error {
 func (r *devRunner) runWebBuild() error {
 	cmd := exec.Command("bash", filepath.Join(r.root, "..", "scripts", "build-web-ui.sh"))
 	cmd.Dir = filepath.Dir(r.root)
-	cmd.Stdout, cmd.Stderr = r.stdout, r.stderr
-	return cmd.Run()
+	// The build script is chatty (staging notes, a spinner, a warning block per
+	// run): show it only when the build fails.
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%w\n%s", err, strings.TrimSpace(out.String()))
+	}
+	return nil
 }
 
 func (r *devRunner) rebuild() error {

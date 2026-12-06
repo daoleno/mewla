@@ -8,7 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -54,7 +54,7 @@ func (f *turnCertFlags) register(flags *flag.FlagSet) {
 	flags.DurationVar(&f.checkEvery, "turn-tls-acme-check-every", 12*time.Hour, "longest wait between looks at the expiry")
 }
 
-func (f *turnCertFlags) keeper(seedCert, seedKey string, logf func(string, ...any)) (*acmecert.Keeper, error) {
+func (f *turnCertFlags) keeper(seedCert, seedKey string) (*acmecert.Keeper, error) {
 	if strings.TrimSpace(f.dir) == "" || strings.TrimSpace(f.domain) == "" {
 		return nil, errors.New("-turn-cert-renew needs -turn-tls-acme-dir and -turn-tls-acme-domain")
 	}
@@ -88,7 +88,7 @@ func (f *turnCertFlags) keeper(seedCert, seedKey string, logf func(string, ...an
 	return acmecert.New(acmecert.Config{
 		Domain: f.domain, Dir: f.dir, AccountKey: f.accountKey, Directory: f.directory, HTTPClient: client, DNS: provider,
 		RenewBefore: f.renewBefore, Propagation: f.propagation, CheckEvery: f.checkEvery,
-		SeedCert: seedCert, SeedKey: seedKey, Logf: logf,
+		SeedCert: seedCert, SeedKey: seedKey,
 	})
 }
 
@@ -97,7 +97,7 @@ func (f *turnCertFlags) keeper(seedCert, seedKey string, logf func(string, ...an
 // network. It reports through status.json, which the TURN server serves on
 // its health and metrics.
 func runTURNCertRenewer(f turnCertFlags, seedCert, seedKey string) error {
-	keeper, err := f.keeper(seedCert, seedKey, log.Printf)
+	keeper, err := f.keeper(seedCert, seedKey)
 	if err != nil {
 		return err
 	}
@@ -108,11 +108,11 @@ func runTURNCertRenewer(f turnCertFlags, seedCert, seedKey string) error {
 	defer signal.Stop(hup)
 	go func() {
 		for range hup {
-			log.Printf("turn-cert: SIGHUP: renewing now")
+			turnLogger.Info("renewing the certificate now", slog.String("reason", "SIGHUP"))
 			keeper.RenewNow()
 		}
 	}()
-	log.Printf("mewla-relay ready: TURN certificate renewer for %s into %s (no listener)", f.domain, f.dir)
+	logger.Info("relay ready", slog.String("mode", "TURN certificate renewer, no listener"), slog.String("domain", f.domain), slog.String("dir", f.dir))
 	keeper.Run(ctx)
 	return nil
 }

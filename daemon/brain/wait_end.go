@@ -3,9 +3,10 @@ package brain
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 )
 
@@ -83,14 +84,16 @@ func waitAge(d time.Duration) string {
 // looks each minute for Works with no owner (no_owner.go) until ctx ends.
 func (s *Service) RunWaitEnds(ctx context.Context) {
 	if err := s.backfillWaitEnds(); err != nil {
-		log.Printf("brain wait ends backfill: %v", err)
+		logger.Warn("wait ends backfill failed", applog.Err(err))
 	}
 	go s.runGrantAnswers(ctx)
 	ticker := time.NewTicker(noOwnerTick)
 	defer ticker.Stop()
 	for {
 		if err := s.raiseNoOwner(); err != nil {
-			log.Printf("brain no-owner list: %v", err)
+			passChanges.Err(logger, slog.LevelWarn, "no owner", "no-owner list pass failed", err)
+		} else if passChanges.Cleared("no owner") {
+			logger.Info("no-owner list pass recovered")
 		}
 		s.raiseNoteCompactionsDue()
 		select {

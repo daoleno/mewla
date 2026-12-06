@@ -3,13 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/agentevents/claude"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -138,7 +139,7 @@ func (s *agentEventService) ask(ctx context.Context, workerID string, a agenteve
 				return
 			}
 			if err := s.gate.tellBrain(workerID, summary, details); err != nil {
-				log.Printf("permission: Brain could not be told about %s: %v", a.ID, err)
+				permissionLogger.Warn("Brain could not be told about the approval", applog.Err(err), slog.String("approval", a.ID), applog.Session(workerID))
 				s.escalate(workerID, a, "Brain could not be told: "+err.Error())
 				return
 			}

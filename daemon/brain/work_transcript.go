@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -199,7 +199,7 @@ func (s *Service) recordWorkTranscript(item Work, worker *classifier.Worker, tur
 	}
 	provider, identity, ok, err := resolve(worker)
 	if err != nil {
-		log.Printf("brain Work %s transcript link for %s: %v", item.ID, worker.ID, err)
+		logger.Warn("Work transcript link not resolved", applog.Work(item.ID), applog.Session(worker.ID), applog.Err(err))
 	}
 	s.workTranscriptWatch[key] = workTranscriptWatch{checkedAt: now, recorded: ok, epoch: epoch}
 	if !ok {
@@ -210,7 +210,7 @@ func (s *Service) recordWorkTranscript(item Work, worker *classifier.Worker, tur
 		ProviderSessionID: identity.SessionID, TranscriptPath: identity.Path,
 		ProviderDataRoot: identity.DataRoot, TurnID: turnID, RecordedAt: now,
 	}); err != nil {
-		log.Printf("brain Work %s transcript link record failed: %v", item.ID, err)
+		logger.Warn("Work transcript link not recorded", applog.Work(item.ID), applog.Session(worker.ID), applog.Err(err))
 	}
 }
 

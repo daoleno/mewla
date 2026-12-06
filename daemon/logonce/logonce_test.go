@@ -1,22 +1,17 @@
 package logonce
 
 import (
-	"bytes"
 	"errors"
-	"log"
-	"os"
 	"strings"
 	"testing"
 
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/diag"
 )
 
-func capture(t *testing.T) *bytes.Buffer {
+func capture(t *testing.T) *applogtest.Buffer {
 	t.Helper()
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	return &buf
+	return applogtest.Capture(t)
 }
 
 func TestNoteLogsEachDistinctFailureOncePerScope(t *testing.T) {

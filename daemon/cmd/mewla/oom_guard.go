@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
-	"log"
+	"fmt"
+	"log/slog"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/downtime"
 	"github.com/daoleno/mewla/daemon/userunit"
@@ -20,12 +22,12 @@ import (
 func keepThroughOOM() {
 	placement, err := userunit.KeepThroughOOM("mewla-daemon", "Mewla daemon")
 	if err != nil {
-		log.Printf("WARN out-of-memory guard: %v; %s", err, placement)
+		oomLogger.Warn("out-of-memory guard could not place the daemon", applog.Err(err), slog.String("placement", fmt.Sprint(placement)))
 	} else if placement.From != "" && placement.Policy != "continue" {
-		log.Printf("out-of-memory guard: %s", placement)
+		oomLogger.Info("out-of-memory guard placed the daemon", slog.String("placement", fmt.Sprint(placement)))
 	}
 	if _, err := userunit.LowerOwnOOMScore(); err != nil {
-		log.Printf("WARN out-of-memory guard: oom_score_adj: %v", err)
+		oomLogger.Warn("out-of-memory guard could not lower the daemon's oom score", applog.Err(err))
 	}
 }
 
@@ -40,10 +42,10 @@ const outageReportDelay = 3 * time.Minute
 func startOutageMark(stateDir string) (*downtime.Keeper, []downtime.Outage) {
 	keeper, outage, err := downtime.Start(stateDir, time.Now().UTC(), downtime.JournalCause)
 	if err != nil {
-		log.Printf("WARN alive mark: %v", err)
+		oomLogger.Warn("alive mark unavailable", applog.Err(err))
 	}
 	if outage != nil {
-		log.Printf("%s", outage.Summary(time.Local))
+		oomLogger.Info("the daemon before this one ended without stopping", slog.String("summary", outage.Summary(time.Local)))
 	}
 	return keeper, downtime.Pending(stateDir)
 }
@@ -63,12 +65,12 @@ func reportOutage(ctx context.Context, stateDir string, outages []downtime.Outag
 	for _, outage := range outages {
 		if outage.Down() >= 2*time.Minute || outage.Cause != "" || outage.Rebooted {
 			if err := service.RouteDaemonOutage(outage, outage.To); err != nil {
-				log.Printf("WARN telling Brain about the outage: %v", err)
+				oomLogger.Warn("could not tell Brain about the outage", applog.Err(err))
 				continue
 			}
 		}
 		if err := downtime.Told(stateDir, outage); err != nil {
-			log.Printf("WARN outage told, but still marked pending: %v", err)
+			oomLogger.Warn("outage told but still marked pending", applog.Err(err))
 		}
 	}
 }

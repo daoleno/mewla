@@ -6,10 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/ebitengine/purego"
 )
 
@@ -31,13 +32,13 @@ func loadOwnWindow() bool {
 	ownWindowLib.once.Do(func() {
 		lib, err := purego.Dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err != nil {
-			log.Printf("screen: window numbers unavailable: %v", err)
+			logger.Warn("window numbers unavailable", applog.Err(err))
 			return
 		}
 		// Private, and what every window manager on macOS uses: the window
 		// number of an accessibility window.
 		if _, err := purego.Dlsym(lib, "_AXUIElementGetWindow"); err != nil {
-			log.Printf("screen: window numbers unavailable: no _AXUIElementGetWindow")
+			logger.Warn("window numbers unavailable, symbol missing", slog.String("symbol", "_AXUIElementGetWindow"))
 			return
 		}
 		purego.RegisterLibFunc(&ownWindowLib.getWindow, lib, "_AXUIElementGetWindow")

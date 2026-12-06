@@ -2,11 +2,11 @@ package brain
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/gc"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 )
@@ -155,6 +155,6 @@ func formatReviewBytes(n int64) string {
 // raiseTReviewDue is raiseTReview as the hourly pass calls it.
 func (s *Service) raiseTReviewDue() {
 	if err := s.raiseTReview(); err != nil {
-		log.Printf("brain t/ review: %v", err)
+		logger.Warn("t review pass failed", applog.Err(err))
 	}
 }

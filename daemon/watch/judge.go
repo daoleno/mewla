@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"math"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 )
 
@@ -59,6 +60,7 @@ const (
 type judgeExecutor func(ctx context.Context, system, prompt, schema string) (json.RawMessage, Usage, error)
 
 type judge struct {
+	changes applog.Changes // a failure that repeats every tick is logged once
 	store   *Store
 	home    string
 	workdir string
@@ -235,8 +237,12 @@ func (j *judge) loop(ctx context.Context) {
 		if !j.due(j.store.Unjudged()) {
 			continue
 		}
-		if _, err := j.batch(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			log.Printf("WARN watch: judgment failed: %v", err)
+		if _, err := j.batch(ctx); err != nil {
+			if !errors.Is(err, context.Canceled) {
+				j.changes.Err(logger, slog.LevelWarn, "judgment", "judgment failed", err)
+			}
+		} else if j.changes.Cleared("judgment") {
+			logger.Info("judgment works again")
 		}
 	}
 }

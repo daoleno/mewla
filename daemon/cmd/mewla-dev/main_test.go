@@ -372,3 +372,13 @@ func TestDevStateDirArg(t *testing.T) {
 		}
 	}
 }
+
+func TestSummarizeChangesNamesThreeFilesAndCountsTheRest(t *testing.T) {
+	if got := summarizeChanges([]string{"b.go", "a.go"}); got != "a.go, b.go" {
+		t.Fatalf("got %q", got)
+	}
+	got := summarizeChanges([]string{"e.go", "d.go", "c.go", "b.go", "a.go"})
+	if got != "a.go, b.go, c.go and 2 more" {
+		t.Fatalf("got %q", got)
+	}
+}

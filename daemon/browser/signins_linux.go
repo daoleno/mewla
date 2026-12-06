@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"golang.org/x/net/publicsuffix"
 	_ "modernc.org/sqlite"
@@ -125,7 +126,7 @@ func checkSignIns(root, profile string, now time.Time) ([]string, error) {
 	before := map[string]time.Time{}
 	if raw, err := os.ReadFile(recordPath); err == nil {
 		if err := json.Unmarshal(raw, &before); err != nil {
-			log.Printf("browser: %s is unreadable (%v); starting it again", recordPath, err)
+			logger.Warn("signed-in sites record is unreadable, starting it again", slog.String("path", recordPath), applog.Err(err))
 			before = map[string]time.Time{}
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {

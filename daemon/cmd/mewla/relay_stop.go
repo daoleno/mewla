@@ -3,7 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 )
@@ -73,7 +75,7 @@ func (r *relayStop) run(requested context.Context, endRuntime context.CancelCaus
 	}
 	if restart && socketPath != "" {
 		if err := control.MarkRestarting(socketPath, os.Getpid(), time.Now().Add(limit+restartStartAllowance)); err != nil {
-			log.Printf("mewla: mark the restart for waiting commands: %v", err)
+			logger.Warn("could not mark the restart for waiting commands", applog.Err(err))
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -88,7 +90,7 @@ func (r *relayStop) run(requested context.Context, endRuntime context.CancelCaus
 				if time.Since(started) < sameStopWindow {
 					continue
 				}
-				log.Printf("mewla: %v again; not waiting for model replies", received)
+				logger.Info("asked to stop again, not waiting for model replies", slog.String("signal", fmt.Sprint(received)))
 				cancel()
 				return
 			case <-ctx.Done():
@@ -100,8 +102,8 @@ func (r *relayStop) run(requested context.Context, endRuntime context.CancelCaus
 	signal.Stop(again)
 	cancel()
 	if result.Waited > 0 || result.Cut > 0 {
-		log.Printf("mewla: model relay drained in %s: %d replies waited for, %d cut; kept open for the next daemon: %s",
-			time.Since(started).Round(time.Millisecond), result.Waited, result.Cut, strings.Join(result.Held, ", "))
+		logger.Info("model relay drained",
+			slog.Duration("took", time.Since(started).Round(time.Millisecond)), slog.Int("waited", result.Waited), slog.Int("cut", result.Cut), slog.String("kept_open", strings.Join(result.Held, ", ")))
 	}
 	endRuntime(cause)
 }

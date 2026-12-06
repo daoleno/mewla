@@ -1,11 +1,9 @@
 package push
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -13,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/diag"
 )
 
@@ -74,10 +73,7 @@ func TestBuildNotificationBodyFallback(t *testing.T) {
 }
 
 func TestShortPushRegistrationNeverPanicsOrLogsCredential(t *testing.T) {
-	var logs bytes.Buffer
-	previousWriter := log.Writer()
-	log.SetOutput(&logs)
-	defer log.SetOutput(previousWriter)
+	logs := applogtest.Capture(t)
 
 	client := New()
 	client.httpClient.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -292,10 +288,7 @@ func pushResponse(status int, body string) *http.Response {
 }
 
 func TestTicketDeviceNotRegisteredDropsOnlyTheSentToken(t *testing.T) {
-	var logs bytes.Buffer
-	previousWriter := log.Writer()
-	log.SetOutput(&logs)
-	defer log.SetOutput(previousWriter)
+	applogtest.Capture(t)
 
 	client := New()
 	client.SetRegistration("phone", "ExponentPushToken[old]", "server-1")
@@ -337,10 +330,7 @@ func TestHTTPFailureNamesExpoErrorWithoutToken(t *testing.T) {
 }
 
 func TestReceiptErrorIsLoggedAndDropsDeadDevice(t *testing.T) {
-	logs := &lockedBuffer{}
-	previousWriter := log.Writer()
-	log.SetOutput(logs)
-	defer log.SetOutput(previousWriter)
+	logs := applogtest.Capture(t)
 
 	after := diag.Last()
 	client := New()
@@ -380,28 +370,8 @@ func TestReceiptErrorIsLoggedAndDropsDeadDevice(t *testing.T) {
 	}
 }
 
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
 func TestCredentialFailureIsReportedOncePerToken(t *testing.T) {
-	logs := &lockedBuffer{}
-	previousWriter := log.Writer()
-	log.SetOutput(logs)
-	defer log.SetOutput(previousWriter)
+	logs := applogtest.Capture(t)
 
 	after := diag.Last()
 	client := New()

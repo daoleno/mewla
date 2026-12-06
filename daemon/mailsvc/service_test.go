@@ -52,7 +52,6 @@ func newHarness(t *testing.T, mutate ...func(*mailsvc.Config)) *harness {
 		Domain:    domain,
 		GrantKeys: []ed25519.PublicKey{public},
 		Now:       func() time.Time { return time.UnixMilli(h.now.Load()) },
-		Logf:      t.Logf,
 	}
 	for _, m := range mutate {
 		m(&config)

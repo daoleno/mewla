@@ -14,7 +14,7 @@ type Log struct {
 	last map[string]string
 }
 
-// Note reports the failure through diag (a "WARN <scope>: <err>" log line and
+// Note reports the failure through diag (a warn line whose component is the scope and
 // a Watch event whose kind is the scope) when err differs from the scope's previous
 // failure. Failures are compared by their root cause, so paths and temp-file
 // names inside a wrapping message do not make every repeat look new. A nil err

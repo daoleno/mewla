@@ -2,7 +2,7 @@ package server
 
 import (
 	"encoding/json"
-	"log"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/answered"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -79,7 +80,7 @@ func (s *Server) recordAnswered(record answered.Request) {
 		return
 	}
 	if _, _, err := ledger.Record(record); err != nil {
-		log.Printf("answered request %s not recorded: %v", record.ID, err)
+		logger.Warn("answered request not recorded", applog.Err(err), slog.String("request", record.ID))
 	}
 }
 

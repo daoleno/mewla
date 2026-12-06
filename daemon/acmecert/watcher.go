@@ -7,10 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // Watcher serves the certificate a Keeper keeps in Dir, read only: it loads
@@ -21,7 +24,6 @@ import (
 type Watcher struct {
 	dir, seedCert, seedKey string
 	every                  time.Duration
-	logf                   func(string, ...any)
 	reload                 chan struct{}
 
 	mu       sync.Mutex
@@ -34,21 +36,18 @@ type Watcher struct {
 
 // NewWatcher loads what dir holds now. every is how often it looks again
 // (default one minute).
-func NewWatcher(dir, seedCert, seedKey string, every time.Duration, logf func(string, ...any)) (*Watcher, error) {
+func NewWatcher(dir, seedCert, seedKey string, every time.Duration) (*Watcher, error) {
 	if dir == "" {
 		return nil, errors.New("acmecert: a directory is required")
 	}
 	if every <= 0 {
 		every = time.Minute
 	}
-	if logf == nil {
-		logf = func(string, ...any) {}
-	}
-	w := &Watcher{dir: dir, seedCert: seedCert, seedKey: seedKey, every: every, logf: logf, reload: make(chan struct{}, 1)}
+	w := &Watcher{dir: dir, seedCert: seedCert, seedKey: seedKey, every: every, reload: make(chan struct{}, 1)}
 	if seedCert != "" {
 		seed, err := loadPair(seedCert, seedKey)
 		if err != nil {
-			logf("acmecert: seed certificate unreadable: %v", err)
+			logger.Warn("seed certificate unreadable", applog.Err(err))
 		} else {
 			w.cert, w.fromSeed = seed, true
 		}
@@ -134,9 +133,9 @@ func (w *Watcher) look() {
 	}
 	w.loaded, w.readErr = both, ""
 	if w.fromSeed && !time.Now().Before(cert.Leaf.NotAfter) {
-		w.logf("acmecert: %s holds an expired certificate; serving the seed", w.dir)
+		logger.Warn("directory holds an expired certificate, serving the seed", slog.String("dir", w.dir))
 		return
 	}
 	w.cert, w.fromSeed = &cert, false
-	w.logf("acmecert: serving %v from %s, serial %s, valid until %s", cert.Leaf.DNSNames, w.dir, cert.Leaf.SerialNumber.Text(16), cert.Leaf.NotAfter.UTC().Format(time.RFC3339))
+	logger.Info("serving certificate", slog.Any("names", cert.Leaf.DNSNames), slog.String("dir", w.dir), slog.String("serial", cert.Leaf.SerialNumber.Text(16)), slog.String("valid_until", cert.Leaf.NotAfter.UTC().Format(time.RFC3339)))
 }

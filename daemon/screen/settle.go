@@ -2,9 +2,12 @@ package screen
 
 import (
 	"context"
-	"log"
+	"fmt"
+	"log/slog"
 	"os"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // settleTrace logs what settling saw; it is for measuring on a real Mac.
@@ -70,14 +73,14 @@ func (s settler) quiet(ctx context.Context) (settled bool, err error) {
 	prints := 0
 	if settleTrace {
 		defer func() {
-			log.Printf("screen: settle after %v: %d fingerprints, settled %v, err %v", s.now().Sub(start), prints, settled, err)
+			logger.Debug("settle finished", slog.Duration("took", s.now().Sub(start)), slog.Int("fingerprints", prints), slog.Bool("settled", settled), errAttr(err))
 		}()
 	}
 	print := func(ctx context.Context) (AppPrint, error) {
 		p, err := s.print(ctx)
 		prints++
 		if settleTrace {
-			log.Printf("screen: settle fingerprint %d at %v: %+v (err %v)", prints, s.now().Sub(start), p, err)
+			logger.Debug("settle fingerprint", slog.Int("count", prints), slog.Duration("at", s.now().Sub(start)), slog.String("print", fmt.Sprintf("%+v", p)), errAttr(err))
 		}
 		return p, err
 	}
@@ -174,4 +177,12 @@ func (a *agentSession) awaitChange(ctx context.Context, pid int, before AppPrint
 			return err
 		}
 	}
+}
+
+// errAttr is err's attribute, or nothing in a line where it is nil.
+func errAttr(err error) slog.Attr {
+	if err == nil {
+		return slog.Attr{}
+	}
+	return applog.Err(err)
 }

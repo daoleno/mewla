@@ -7,13 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // Event is what a Trigger appends to its Work.
@@ -182,7 +183,7 @@ func (e *Engine) start(ctx context.Context, id string) {
 		}
 		defer func() { <-e.sem }()
 		if _, err := e.checkOnce(ctx, id); err != nil && !errors.Is(err, ErrNotFound) && ctx.Err() == nil {
-			log.Printf("WARN trigger %s: %v", id, err)
+			logger.Warn("trigger check failed", applog.Err(err), "trigger", id)
 		}
 	}()
 }
@@ -478,7 +479,7 @@ func (e *Engine) deliver(t *Trigger, firing *Firing, at time.Time) delivery {
 	// daemon) has them only in its file: that file is its payload as it is.
 	if len(firing.Held) > 0 || firing.Cut {
 		if err := writePayload(firing); err != nil {
-			log.Printf("WARN trigger %s: payload of firing %d: %v", t.ID, firing.Seq, err)
+			logger.Warn("cannot write the payload of a firing", applog.Err(err), "trigger", t.ID, "firing", firing.Seq)
 			return deliveryFailed
 		}
 	}
@@ -511,7 +512,7 @@ func (e *Engine) deliver(t *Trigger, firing *Firing, at time.Time) delivery {
 		Summary: summary, DetailsJSON: string(details), Actionable: true,
 	})
 	if err != nil {
-		log.Printf("WARN trigger %s: firing %d did not reach its Work: %v", t.ID, firing.Seq, err)
+		logger.Warn("firing did not reach its Work", applog.Err(err), "trigger", t.ID, "firing", firing.Seq, applog.Work(t.WorkID))
 		return deliveryFailed
 	}
 	if !recorded.Actionable {
@@ -554,7 +555,7 @@ func (e *Engine) sendNotice(t *Trigger, notice Notice, actionable bool) delivery
 		Summary: notice.Summary, DetailsJSON: string(details), Actionable: actionable,
 	})
 	if err != nil {
-		log.Printf("WARN trigger %s: %s notice did not reach its Work: %v", t.ID, notice.Kind, err)
+		logger.Warn("notice did not reach its Work", applog.Err(err), "trigger", t.ID, "kind", notice.Kind, applog.Work(t.WorkID))
 		return deliveryFailed
 	}
 	if !recorded.Actionable {

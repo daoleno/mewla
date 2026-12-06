@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/logonce"
 )
 
@@ -200,7 +200,7 @@ func (s *Scheduler) sendAlert(alerter Alerter, item Item, at time.Time) {
 			s.clearAlertRetry(item.ID)
 			return
 		}
-		log.Printf("WARN calendar: alert %s: %v", item.ID, err)
+		logger.Warn("cannot deliver calendar alert", applog.Err(err), "item", item.ID)
 		s.dutiesMu.Lock()
 		if s.alertRetries == nil {
 			s.alertRetries = map[string]alertRetry{}
@@ -301,7 +301,7 @@ func (s *Scheduler) tickOwned(item Item, now time.Time, next *wakePoints) {
 	go func() {
 		defer s.endLaunch(item.ID)
 		if err := duty.Fire(item, item.NextAt); err != nil {
-			log.Printf("WARN calendar: %s %s: %v", item.Owner, item.ID, err)
+			logger.Warn("scheduled duty failed", applog.Err(err), "owner", item.Owner, "item", item.ID)
 			s.dutiesMu.Lock()
 			if s.retryAt == nil {
 				s.retryAt = map[string]time.Time{}

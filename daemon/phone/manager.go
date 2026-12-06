@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -274,7 +274,7 @@ func (m *Manager) Attach(hello Hello, conn Conn) (*Link, error) {
 	m.mu.Lock()
 	if cur := m.link; cur != nil && standsBy(cur, hello.Device, state, hello.Chosen) {
 		m.mu.Unlock()
-		log.Printf("phone: device %s (state %s) waits: device %s has Phone use and is ready", hello.Device, state, cur.hello.Device)
+		logger.Debug("phone waits, another device has Phone use and is ready", slog.String("device", hello.Device), slog.String("state", state), slog.String("ready_device", cur.hello.Device))
 		return nil, ErrStandby
 	}
 	m.gen++
@@ -372,10 +372,10 @@ func (m *Manager) onState(l *Link, s State) {
 	}
 	problem := trimProblem(s.Problem)
 	if l.state != s.State {
-		log.Printf("phone: state %s -> %s%s", l.state, s.State, problemSuffix(problem))
+		logger.Info("phone state changed", slog.String("from", l.state), slog.String("to", s.State), slog.String("problem", problem))
 	} else if s.State == StateSetup && l.problem != problem {
 		// The first word of a fall into setup is often "no reason yet"; the reason that follows is what explains it.
-		log.Printf("phone: still in setup%s", problemSuffix(problem))
+		logger.Info("phone still in setup", slog.String("problem", problem))
 	}
 	if s.State == StateSetup && (l.state != StateSetup || l.setupSince.IsZero()) {
 		l.setupSince = m.opts.Clock.Now()
@@ -386,7 +386,7 @@ func (m *Manager) onState(l *Link, s State) {
 	l.problem = problem
 	if warning := trimTo(s.Warning, 400); warning != l.warning {
 		if warning != "" {
-			log.Printf("phone: warns: %s", warning)
+			logger.Warn("phone warns", slog.String("warning", warning))
 		}
 		l.warning = warning
 	}
@@ -400,7 +400,7 @@ func (m *Manager) onState(l *Link, s State) {
 		l.w, l.h = s.W, s.H
 	}
 	if s.Display != "" && s.Display != l.display {
-		log.Printf("phone: agent display %s", s.Display)
+		logger.Info("phone agent display", slog.String("display", s.Display))
 		l.display = s.Display
 	}
 	if s.State == StatePersonInCharge && l.pending != nil && l.pending.op == OpHandoff {
@@ -546,13 +546,6 @@ func trimTo(text string, runes int) string {
 		return string(r[:runes])
 	}
 	return text
-}
-
-func problemSuffix(problem string) string {
-	if problem == "" {
-		return ""
-	}
-	return " (" + problem + ")"
 }
 
 func (l *Link) effectiveLocked() string {

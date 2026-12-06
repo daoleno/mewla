@@ -6,10 +6,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/daoleno/mewla/daemon/answered"
 	"image"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +23,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/answered"
+
 	"github.com/daoleno/mewla/daemon/addressbook"
 	"github.com/daoleno/mewla/daemon/agentevents"
 	antigravityadapter "github.com/daoleno/mewla/daemon/agentevents/antigravity"
@@ -33,6 +34,7 @@ import (
 	piadapter "github.com/daoleno/mewla/daemon/agentevents/pi"
 	"github.com/daoleno/mewla/daemon/agentmail"
 	"github.com/daoleno/mewla/daemon/agentuse"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/browser"
@@ -155,7 +157,7 @@ func main() {
 		if isSetupUserError(err) || errors.Is(err, errSetupRemoteStopped) || errors.Is(err, errSetupRemoteIncomplete) {
 			os.Exit(1)
 		}
-		log.Fatalf("%v", err)
+		applog.Fatal("mewla", "command failed", err)
 	}
 }
 
@@ -404,20 +406,18 @@ func runDaemon(args []string, stderr io.Writer) error {
 	stateDir := authManager.StorageDir()
 	// The cat game was removed; its state goes with it, and only here.
 	if err := os.RemoveAll(filepath.Join(stateDir, "catpark")); err != nil {
-		log.Printf("WARN removing the old cat state: %v", err)
+		applog.Component("mewla").Warn("removing the old cat state failed", applog.Err(err))
 	}
 	// Problem lines also go to a size-rotated file so they outlive the
 	// terminal; Watch reads it as the runtime source.
 	if logWriter, logErr := logfile.Open(logfile.Path(stateDir), logfile.DefaultMaxBytes); logErr != nil {
-		log.Printf("WARN daemon log file unavailable: %v", logErr)
+		applog.Component("mewla").Warn("daemon log file unavailable", applog.Err(logErr))
 	} else {
-		if stderrCaptured {
-			log.SetOutput(logWriter)
-		} else {
-			log.SetOutput(io.MultiWriter(os.Stderr, logWriter))
-		}
+		// A daemon whose stderr is the capture file keeps the log out of it.
+		applog.AttachFile(logWriter, !stderrCaptured)
 		defer func() {
-			log.SetOutput(os.Stderr)
+			applog.Flush()
+			applog.DetachFile()
 			_ = logWriter.Close()
 		}()
 	}
@@ -576,9 +576,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	resourceSampler := watcher.NewResourceSampler()
 	resourceSampler.ConfigureResourceFiles(authManager.StorageDir())
 	if executable, exeErr := os.Executable(); exeErr != nil {
-		log.Printf("WARN agent events: cannot find this executable, Claude Workers will be followed from their transcript: %v", exeErr)
+		eventsLogger.Warn("cannot find this executable, Claude Sessions are followed from their transcript", applog.Err(exeErr))
 	} else if err := claudeadapter.WriteHookSettings(claudeSettingsPath(authManager.StorageDir()), claudeHook(runtime.GOOS, executable, authManager.StorageDir())); err != nil {
-		log.Printf("WARN agent events: cannot write the Claude hook file, Claude Workers will be followed from their transcript: %v", err)
+		eventsLogger.Warn("cannot write the Claude hook file, Claude Sessions are followed from their transcript", applog.Err(err))
 	} else {
 		adapters.Register(claudeadapter.Provider, claudeadapter.Adapter{
 			SettingsPath: claudeSettingsPath(authManager.StorageDir()),
@@ -588,7 +588,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	codexControlDir := filepath.Join(authManager.StorageDir(), "codex-ctl")
 	var codexFollow *codexEvents
 	if err := platform.MkdirPrivate(codexControlDir); err != nil {
-		log.Printf("WARN agent events: cannot create %s, Codex Workers will be followed from their transcript: %v", codexControlDir, err)
+		eventsLogger.Warn("cannot create the Codex control directory, Codex Sessions are followed from their transcript", applog.Err(err), slog.String("path", codexControlDir))
 	} else {
 		adapters.Register(codexadapter.Provider, codexadapter.Adapter{ControlDir: codexControlDir, Inline: true, ConfigPath: modelprofiles.DefaultCodexConfigPath(), Mewla: watcher.ExecutablePath()})
 		codexFollow = newCodexEvents(ctx, eventHub)
@@ -603,7 +603,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	piFollow := newPiEvents(ctx, eventHub, w.Workers)
 	piSocket, piExtension := platform.SocketPath(filepath.Join(authManager.StorageDir(), "pi-events.sock")), filepath.Join(authManager.StorageDir(), "pi-extension.js")
 	if err := piadapter.WriteExtension(piExtension, piSocket); err != nil {
-		log.Printf("WARN agent events: cannot write the Pi extension, Pi Workers will be followed from their transcript: %v", err)
+		eventsLogger.Warn("cannot write the Pi extension, Pi Sessions are followed from their transcript", applog.Err(err))
 	} else if err := piFollow.Listen(piSocket); err != nil {
 		logPiListen(err)
 	} else {
@@ -652,7 +652,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	triggerEngine, triggerErr := openTriggers(authManager.StorageDir(), brainStore, brainService)
 	if triggerErr != nil {
-		log.Printf("WARN Triggers unavailable: %v", triggerErr)
+		workLogger.Warn("Triggers unavailable", applog.Err(triggerErr))
 	} else {
 		controlHandler.triggers = triggerEngine
 		// A Trigger's Work waits on its firings: Brain's own wait, never a bare park.
@@ -753,7 +753,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	listenhandoff.Release()
 	relay.set(profileOwner.Drain, controlPath)
 	for _, n := range profileOwner.RestoreContractNotices() {
-		log.Printf("WARN model settings changed for session %s; keeping its running configuration until an explicit model switch (%s)", n.SessionID, n.Reason)
+		logger.Warn("model settings changed, the Session keeps its running configuration until an explicit model switch", applog.Session(n.SessionID), slog.String("reason", n.Reason))
 	}
 	defer func() { _ = profileOwner.Close() }()
 	if takeover := profileOwner.Takeover(); takeover != nil {
@@ -772,7 +772,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// What each phone registered survives a restart: a phone whose app the system stopped would otherwise hear
 	// nothing (no notification, a frozen live notification and widgets) until its app is opened again.
 	if err := pusher.Persist(filepath.Join(authManager.StorageDir(), "push-registrations.json"), authManager.IsDeviceTrusted); err != nil {
-		log.Printf("WARN push: %v; phones register again when they connect", err)
+		logger.Warn("push registrations not kept, phones register again when they connect", applog.Err(err))
 	}
 	launcher := work.NewLauncher(work.WatcherRunner{
 		Watcher:          w,
@@ -790,7 +790,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// What is news to this person since an update (the app's What's New); an existing install is
 	// one someone already paired with.
 	if whatsNewStore, whatsNewErr := whatsnew.Open(stateDir, Version, len(authManager.ListDevices()) > 0, time.Now()); whatsNewErr != nil {
-		log.Printf("WARN What's New record unavailable: %v", whatsNewErr)
+		logger.Warn("What's New record unavailable", applog.Err(whatsNewErr))
 	} else {
 		srv.SetWhatsNew(whatsNewStore)
 		controlHandler.whatsNew = whatsNewStore
@@ -813,7 +813,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// A switch made in Brain's own Session is kept for Brain's next host.
 	claudeMenu.onApplied = func(worker *classifier.Worker, model, effort string) {
 		if err := brainService.RecordHostModelChoice(worker.ID, model, effort); err != nil {
-			log.Printf("WARN brain host model choice not kept: %v", err)
+			brainLogger.Warn("brain host model choice not kept", applog.Err(err))
 		}
 	}
 	srv.SetSessionModels(work.WorkerProviderClaude, claudeMenu)
@@ -837,13 +837,13 @@ func runDaemon(args []string, stderr io.Writer) error {
 		return fmt.Errorf("initialize address book: %w", err)
 	}
 	if err := book.ReplaceDiscovered(startupAddresses(cfg.addr, detectPrivateNetworkAddresses())); err != nil {
-		log.Printf("WARN could not record this start's addresses: %v", err)
+		logger.Warn("could not record this start's addresses", applog.Err(err))
 	}
 	// Record the remote address before the first-device pairing prints, so
 	// its QR can use it; the remote runtime keeps it current afterwards.
 	if remoteConfig, signedIn, _ := remote.LoadRemote(authManager.StorageDir()); signedIn {
 		if _, err := book.Add(remoteConfig.URL(), addressbook.SourceRemote); err != nil {
-			log.Printf("WARN could not record the remote access address: %v", err)
+			logger.Warn("could not record the remote access address", applog.Err(err))
 		}
 	}
 	srv.SetAddressBook(book)
@@ -878,7 +878,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		printEnrollmentRequest(stderr, cfg.stateDir, request)
 	})
 	controlHandler.enrollments = enrollmentManager
-	removeTelegramState(authManager.StorageDir(), stderr)
+	removeTelegramState(authManager.StorageDir())
 	// Agents on this computer use the user's own Chrome when it is ready;
 	// nothing to configure, one switch in the app.
 	agentUse, err := agentuse.New(authManager.StorageDir(), true)
@@ -888,7 +888,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	besideInstalled := besideInstalledMewla()
 	if besideInstalled {
 		agentUse.LeaveChromeAlone()
-		log.Printf("beside the installed Mewla: Chrome's native host and the cloud CLIs are left to it")
+		logger.Info("running beside the installed Mewla, Chrome's native host and the cloud CLIs are left to it")
 	}
 	go agentUse.Refresh()
 	go agentUse.Run(ctx)
@@ -1049,7 +1049,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 	mailRuntime := &agentmail.Runtime{
 		Dir:       filepath.Join(authManager.StorageDir(), "mail"),
 		NewClient: agentmail.ClientFactory(authManager.StorageDir(), authManager),
-		Logf:      log.Printf,
 		SessionEnded: func(owner string) bool {
 			ended, err := gc.SessionEnded(gcRoot, owner)
 			return err == nil && ended
@@ -1075,7 +1074,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			connectionManager.MailChanged()
 		}
 		if err := mailRuntime.Watch(ctx, changed); err != nil && ctx.Err() == nil {
-			log.Printf("mail: not watching for changes: %v", err)
+			applog.Component("mail").Warn("not watching for changes", applog.Err(err))
 		}
 	}()
 	// The agent screen: one display for the computer with a monitor for each
@@ -1086,7 +1085,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// restart or an update keeps what agents left open for the person.
 	displayRoot, err := vdisplay.StableRoot(authManager.StorageDir())
 	if err != nil {
-		log.Printf("display: no lasting directory for the agent screen: %v", err)
+		displayLogger.Warn("no lasting directory for the agent screen", applog.Err(err))
 		displayRoot = ""
 	}
 	displayService := vdisplay.NewService(displayRoot)
@@ -1169,16 +1168,16 @@ func runDaemon(args []string, stderr io.Writer) error {
 		browserManager.Forget(worker)
 		if why == vdisplay.WhyDone {
 			// The person gave back or closed a page left for them: nobody to tell.
-			log.Printf("display: closed the window left for the person by %s: %s", worker, why)
+			displayLogger.Info("closed the window left for the person", applog.Session(worker), slog.String("reason", why))
 			return
 		}
 		who := strings.TrimSpace(name)
 		if who == "" {
 			who = "An agent"
 		}
-		log.Printf("display: closed the display and browser window of %s (%s): %s", who, worker, why)
+		displayLogger.Info("closed the display and browser window of an agent", applog.Session(worker), slog.String("agent", who), slog.String("reason", why))
 		if err := pusher.NotifyWorkerNote(worker, "Screen", who+"'s browser window closed: "+why+"."); err != nil && !errors.Is(err, push.ErrNoRegistration) {
-			log.Printf("display: couldn't tell the person: %v", err)
+			displayLogger.Warn("could not tell the person the display closed", applog.Err(err), applog.Session(worker))
 		}
 	}
 	displayService.SetIdleClose(displayIdleClose(), screenClosed)
@@ -1418,9 +1417,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	var watchCollector *watch.Collector
 	if brain.HostOff() {
 		// Watch asks an agent for each brief; a copy with no Brain host has none to ask.
-		log.Printf("Watch off: MEWLA_BRAIN_HOST_EXECUTOR=none")
+		logger.Info("Watch is off: MEWLA_BRAIN_HOST_EXECUTOR is none")
 	} else if watchStore, watchErr := watch.OpenStore(filepath.Join(stateDir, "watch")); watchErr != nil {
-		log.Printf("WARN Watch unavailable: %v", watchErr)
+		logger.Warn("Watch unavailable", applog.Err(watchErr))
 	} else {
 		watchCollector = watch.NewCollector(watch.Options{
 			Store:      watchStore,
@@ -1574,15 +1573,13 @@ func runDaemon(args []string, stderr io.Writer) error {
 		linkConfig.StateObserver = func(state link.ConnectorState) {
 			switch {
 			case state.Phase == "connected":
-				log.Printf(
-					"Mewla Relay connected via %s (registration RTT %s)",
-					state.Relay,
-					state.MeasuredRTT.Round(time.Millisecond),
+				relayLogger.Info("Mewla Relay connected",
+					slog.String("relay", state.Relay),
+					slog.Duration("rtt", state.MeasuredRTT.Round(time.Millisecond)),
 				)
 			case state.Phase == "offline" && state.LastError != "":
-				log.Printf(
-					"Mewla Relay offline: %s; check relay reachability, connector credentials, and route ownership",
-					state.LastError,
+				relayLogger.Warn("Mewla Relay offline, check relay reachability, connector credentials and route ownership",
+					applog.Err(errors.New(state.LastError)),
 				)
 			}
 		}
@@ -1614,7 +1611,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 			Identity:    transportIdentity,
 			Handler:     srv.Handler(),
 			AddressBook: book,
-			Logf:        log.Printf,
 			OnStatus:    func(remote.Status) { srv.NotifyComputers() },
 		}).Run,
 	})
@@ -1626,11 +1622,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 				return srv.RunWithReady(ctx, cfg.addr, func() {
 					paired, err := printFirstDevicePairing(stderr, authManager, book, cfg.stateDir, stderrIsPersonsTerminal())
 					if err != nil {
-						fmt.Fprintf(stderr, "Could not create first-device pairing link: %v\n", err)
+						logger.Error("could not create the first-device pairing link", applog.Err(err))
 					}
 					entries, listErr := book.List()
 					if listErr != nil {
-						fmt.Fprintf(stderr, "Could not read this computer's addresses: %v\n", listErr)
+						logger.Warn("could not read this computer's addresses", applog.Err(listErr))
 					}
 					printStartupInfo(stderr, cfg.addr, cfg.stateDir, authManager.StorageDir(), linkEnabled, entries, paired)
 				})
@@ -1676,7 +1672,7 @@ func logStopSignal(ctx context.Context) {
 		defer signal.Stop(signals)
 		select {
 		case received := <-signals:
-			log.Printf("mewla: stopping on %v", received)
+			logger.Info("stopping", slog.String("signal", fmt.Sprint(received)))
 		case <-ctx.Done():
 		}
 	}()
@@ -3589,9 +3585,9 @@ func loadOptionalLinkConfig(
 		}
 		switch moved {
 		case link.LegacyConfigMoved:
-			log.Printf("Moved %s to %s", link.LegacyConfigFilename, link.DefaultConfigFilename)
+			logger.Info("moved the legacy relay config to its new name", slog.String("from", link.LegacyConfigFilename), slog.String("to", link.DefaultConfigFilename))
 		case link.LegacyConfigIgnored:
-			log.Printf("Using %s; %s next to it is no longer read and can be removed", link.DefaultConfigFilename, link.LegacyConfigFilename)
+			logger.Info("using the relay config, the legacy one next to it is no longer read and can be removed", slog.String("config", link.DefaultConfigFilename), slog.String("legacy", link.LegacyConfigFilename))
 		}
 		path = link.DefaultConfigPath(stateDir)
 	}

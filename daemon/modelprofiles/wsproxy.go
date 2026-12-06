@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,7 +20,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/daoleno/mewla/daemon/debuglog"
 	"github.com/gorilla/websocket"
 )
 
@@ -522,9 +520,9 @@ func wsCloseDetails(err error) (int, string, string) {
 // wsProxyLog records how a proxied Codex websocket leg ended. A clean close
 // frame is routine and only appears with MEWLA_LOG_VERBOSE.
 func wsProxyLog(connectionID, leg string, code int, category string, completed bool) {
-	logf := log.Printf
+	emit := logger.Warn
 	if category == "close_frame" && (code == websocket.CloseNormalClosure || code == websocket.CloseGoingAway) {
-		logf = debuglog.Printf
+		emit = logger.Debug
 	}
-	logf("codex websocket connection=%s leg=%s close_code=%d close_category=%s response_completed_forwarded=%t", connectionID, leg, code, category, completed)
+	emit("codex websocket leg ended", "connection", connectionID, "leg", leg, "close_code", code, "close_category", category, "response_completed_forwarded", completed)
 }

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/url"
 	"os"
@@ -18,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // The bridge joins three programs on this computer, all the same user's:
@@ -465,7 +466,7 @@ func (b *Bridge) serveHost(conn net.Conn, r *bufio.Reader, agent bool) {
 		// The person's Chrome has the extension: kept for when its folder
 		// can't be read and Chrome is closed (mewlaExtensionConnectedLocked).
 		if err := os.WriteFile(filepath.Join(b.dir, connectedMarker), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
-			log.Printf("agent use: note the connected extension: %v", err)
+			logger.Warn("couldn't note the connected extension", applog.Err(err))
 		}
 	}
 	b.dropUnlistedLater(gone, grace)

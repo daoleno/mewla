@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // Run is one command on another computer, without starting a Worker there:
@@ -106,7 +107,7 @@ func (m *Manager) serveRun(ctx context.Context, peer Peer, raw json.RawMessage) 
 	started := time.Now()
 	// The program's name and the length of what it was given, never its
 	// arguments: they can hold a token (review fix 9).
-	log.Printf("computers: %s runs %s (%d bytes of arguments) in %s", peer.Name, filepath.Base(req.Argv[0]), len(strings.Join(req.Argv[1:], " ")), dir)
+	logger.Info("computer runs a program here", applog.Computer(peer.Name), "program", filepath.Base(req.Argv[0]), "arg_bytes", len(strings.Join(req.Argv[1:], " ")), "dir", dir)
 	err := cmd.Run()
 	out := RunResult{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes(), Truncated: stdout.dropped || stderr.dropped, Ran: time.Since(started)}
 	var exit *exec.ExitError

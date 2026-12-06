@@ -3,7 +3,7 @@
 package screen
 
 import (
-	"log"
+	"log/slog"
 	"os"
 	"runtime"
 	"sync"
@@ -201,7 +201,7 @@ func loadKeyGuard() string {
 			kg.why = "no run loop mode"
 			return
 		}
-		log.Printf("screen: key-focus guard variant %q", keyGuardVariant)
+		logger.Debug("key-focus guard variant", slog.String("variant", keyGuardVariant))
 		kg.targets = map[int]*keyTap{}
 		kg.guarded = map[int]*guardedApp{}
 		kg.frontCallback = purego.NewCallback(frontTapCallback)
@@ -302,7 +302,7 @@ func handBackKeyboard(thief int) {
 		}
 	}
 	kg.missed.Add(1)
-	log.Printf("screen: key-focus guard could not hand back a keyboard taken by pid %d", thief)
+	logger.Warn("key-focus guard could not hand back a keyboard taken by an app", slog.Int("pid", thief))
 }
 
 // startTap puts a tap on pid, on a run loop of its own thread.
@@ -378,7 +378,7 @@ type macKeyGuard struct {
 func (b *macBackend) GuardKey(front, target int) KeyGuard {
 	if why := loadKeyGuard(); why != "" {
 		if keyGuardWarned.CompareAndSwap(false, true) && keyGuardVariant != "off" {
-			log.Printf("screen: no key-focus guard: %s", why)
+			logger.Warn("no key-focus guard", slog.String("reason", why))
 		}
 		return nil
 	}
@@ -399,7 +399,7 @@ func (b *macBackend) GuardKey(front, target int) KeyGuard {
 		g.leases--
 		kg.mu.Unlock()
 		if keyGuardWarned.CompareAndSwap(false, true) {
-			log.Printf("screen: no key-focus guard: %s", what)
+			logger.Warn("no key-focus guard", slog.String("reason", what))
 		}
 		return nil
 	}
@@ -436,7 +436,7 @@ func (g *macKeyGuard) End() KeyGuardStats {
 	kg.mu.Unlock()
 	time.AfterFunc(keyGuardTail+time.Second, teardownKeyGuard)
 	if stats.Held > 0 {
-		log.Printf("screen: key-focus guard (%s) held back %d lost-key notice(s) for pid %d, %d missed", keyGuardVariant, stats.Held, g.target, stats.Missed)
+		logger.Debug("key-focus guard held back lost-key notices", slog.String("variant", keyGuardVariant), slog.Int("held", int(stats.Held)), slog.Int("pid", g.target), slog.Int("missed", int(stats.Missed)))
 	}
 	return stats
 }

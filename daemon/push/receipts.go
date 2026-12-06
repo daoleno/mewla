@@ -3,7 +3,7 @@ package push
 import (
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -162,7 +162,7 @@ func (c *Client) dropToken(token string) {
 	for id, existing := range c.registrations {
 		if existing.token == token {
 			delete(c.registrations, id)
-			log.Printf("push: %s: dropped a registered device; the app registers again when it next connects", errDeviceNotRegistered)
+			logger.Info("dropped a registered device, the app registers again when it next connects", slog.String("reason", errDeviceNotRegistered))
 		}
 	}
 	c.saveLocked()

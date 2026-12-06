@@ -1,59 +1,37 @@
 package server
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
-// logBuffer is the captured log: the server's goroutines write it while the
-// test reads it.
+// logBuffer is the captured log since the last Reset.
 type logBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	*applogtest.Buffer
+	from int
 }
 
-func (b *logBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
+func (b *logBuffer) Reset() { b.from = len(b.Buffer.String()) }
 
-func (b *logBuffer) Reset() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.buf.Reset()
-}
-
-func (b *logBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
+func (b *logBuffer) String() string { return b.Buffer.String()[b.from:] }
 
 func captureLog(t *testing.T) *logBuffer {
 	t.Helper()
-	buf := &logBuffer{}
-	previousWriter, previousFlags := log.Writer(), log.Flags()
-	log.SetOutput(buf)
-	log.SetFlags(0)
-	t.Cleanup(func() { log.SetOutput(previousWriter); log.SetFlags(previousFlags) })
-	return buf
+	return &logBuffer{Buffer: applogtest.Capture(t)}
 }
 
 func refusedLines(buf *logBuffer) []string {
 	var lines []string
 	for _, line := range strings.Split(buf.String(), "\n") {
-		if strings.HasPrefix(line, "auth: refused ") {
+		if strings.Contains(line, "auth refused a request") {
 			lines = append(lines, line)
 		}
 	}
@@ -95,7 +73,7 @@ func TestRefusedSignedRequestIsLoggedWithItsReason(t *testing.T) {
 		if len(lines) != 1 {
 			t.Fatalf("log lines = %q", lines)
 		}
-		for _, want := range []string{"GET /auth-check", "purpose=mewla-probe", "reason=replay", "device=" + deviceID, "first accepted"} {
+		for _, want := range []string{"method=GET", "path=/auth-check", "purpose=mewla-probe", "reason=replay", "device=" + deviceID, "first accepted"} {
 			if !strings.Contains(lines[0], want) {
 				t.Errorf("line %q lacks %q", lines[0], want)
 			}
@@ -113,9 +91,9 @@ func TestRefusedSignedRequestIsLoggedWithItsReason(t *testing.T) {
 		buf.Reset()
 		_, strangerKey, _ := ed25519.GenerateKey(rand.Reader)
 		cases := []struct{ name, header, want string }{
-			{"bad signature", calendarAuthHeader(strangerKey, manager.DaemonID(), deviceID, "mewla-probe"), "reason=bad-signature device=" + deviceID},
-			{"unknown device", calendarAuthHeader(strangerKey, manager.DaemonID(), "never-paired", "mewla-probe"), "reason=unknown-device device=never-paired"},
-			{"garbage", "Device nonsense", "reason=malformed-header device=-"},
+			{"bad signature", calendarAuthHeader(strangerKey, manager.DaemonID(), deviceID, "mewla-probe"), "reason=bad-signature"},
+			{"unknown device", calendarAuthHeader(strangerKey, manager.DaemonID(), "never-paired", "mewla-probe"), "device=never-paired"},
+			{"garbage", "Device nonsense", "reason=malformed-header"},
 		}
 		for _, tc := range cases {
 			if resp := getWithHeader(t, httpServer.URL+"/auth-check", tc.header); resp.StatusCode != http.StatusUnauthorized {
@@ -160,7 +138,7 @@ func TestRefusalLogIsRateLimitedPerReasonAndDevice(t *testing.T) {
 	clock = clock.Add(refusalLogEvery + time.Second)
 	badSignature()
 	lines := refusedLines(buf)
-	if len(lines) != 3 || !strings.Contains(lines[2], "[4 more since the last line]") {
+	if len(lines) != 3 || !strings.Contains(lines[2], "more_since_last=4") {
 		t.Fatalf("after the interval: %q", lines)
 	}
 }

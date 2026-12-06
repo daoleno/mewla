@@ -119,7 +119,6 @@ func newHarness(t *testing.T, mutate func(*Config)) *harness {
 		ACMEDirectoryURL: "https://acme.example.com/dir",
 		DeviceHandler:    h.fake,
 		Now:              clock.Now,
-		Logf:             t.Logf,
 	}
 	if mutate != nil {
 		mutate(&config)

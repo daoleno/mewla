@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/userunit"
 )
 
@@ -49,7 +50,7 @@ func (s *Server) placement(id string, env []string) func(pid int) {
 		timeout = s.opts.placeTimeout
 	}
 	if !available() {
-		s.logf("Session %s runs outside its slice %s: no systemd user manager to place it", id, slice)
+		logger.Warn("session runs outside its slice, no systemd user manager to place it", applog.Session(id), "slice", slice)
 		return nil
 	}
 	return func(pid int) {
@@ -70,12 +71,12 @@ func (s *Server) placement(id string, env []string) func(pid int) {
 		select {
 		case result := <-done:
 			if result.err != nil {
-				s.logf("Session %s runs outside its slice %s: %v", id, slice, result.err)
+				logger.Warn("session runs outside its slice", applog.Err(result.err), applog.Session(id), "slice", slice)
 				return
 			}
-			s.logf("Session %s: pid %d in %s/%s", id, pid, slice, result.scope)
+			logger.Debug("session placed in its slice", applog.Session(id), "pid", pid, "slice", slice, "scope", result.scope)
 		case <-time.After(timeout):
-			s.logf("Session %s runs outside its slice %s: the user manager did not place it within %s", id, slice, timeout)
+			logger.Warn("session runs outside its slice, the user manager did not place it in time", applog.Session(id), "slice", slice, "timeout", timeout)
 		}
 	}
 }

@@ -7,10 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/ebitengine/purego"
 )
 
@@ -127,7 +128,7 @@ func layOutPhone(w, h int) (*phoneLayout, error) {
 	fail := func(err error) (*phoneLayout, error) {
 		// What the window server showed, for the next time a layout is refused (11-30: 1001, three times, on a
 		// MacBook, each after the first layout of the process).
-		log.Printf("screen: phone layout %dx%d refused: %v; %s", w, h, err, describeDisplays())
+		logger.Warn("phone layout refused", slog.Int("width", w), slog.Int("height", h), applog.Err(err), slog.String("displays", describeDisplays()))
 		vd.Close()
 		putBackWindows(p.windows)
 		return nil, err
@@ -190,7 +191,7 @@ func (p *phoneLayout) keepAgents() {
 			return
 		case <-t.C:
 			if n := putBackMoved(p.agents); n > 0 {
-				log.Printf("screen: phone layout: put %d window(s) back on the agent display", n)
+				logger.Debug("put windows back on the agent display", slog.Int("count", n))
 			}
 		}
 	}

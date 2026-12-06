@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 )
 
@@ -136,7 +137,7 @@ func (c *cloudRuntime) refresh(id string, force bool) <-chan struct{} {
 			delete(u.failed, id)
 		} else {
 			u.failed[id] = installFailure(err)
-			log.Printf("cloud cli: installing %s failed: %s", id, u.failed[id])
+			logger.Warn("could not install the cloud CLI", applog.Err(errors.New(u.failed[id])), slog.String("cli", id))
 		}
 		u.mu.Unlock()
 		if err == nil {

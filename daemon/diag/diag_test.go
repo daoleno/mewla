@@ -1,23 +1,19 @@
 package diag
 
 import (
-	"bytes"
-	"log"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
-func reset(t *testing.T) *bytes.Buffer {
+func reset(t *testing.T) *applogtest.Buffer {
 	t.Helper()
 	mu.Lock()
 	events, next = nil, 1
 	mu.Unlock()
-	var out bytes.Buffer
-	previous := log.Writer()
-	log.SetOutput(&out)
-	t.Cleanup(func() { log.SetOutput(previous) })
-	return &out
+	return applogtest.Capture(t)
 }
 
 func TestReportKeepsTheStructuredEventAndWritesAHumanLine(t *testing.T) {
@@ -37,7 +33,7 @@ func TestReportKeepsTheStructuredEventAndWritesAHumanLine(t *testing.T) {
 		t.Errorf("second = %+v", second)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 2 || !strings.HasSuffix(lines[0], "ERROR plugins.mcp: linear: connect refused") || !strings.HasSuffix(lines[1], "WARN watch.collection: slow") {
+	if len(lines) != 2 || lines[0] != "ERROR plugins.mcp  connect refused  subject=linear" || lines[1] != "WARN  watch.collection  slow" {
 		t.Errorf("log = %q", out.String())
 	}
 }

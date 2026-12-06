@@ -5,11 +5,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
-	"log"
+	"log/slog"
 	"runtime"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/screencast"
 )
 
@@ -117,7 +118,7 @@ func (s *Service) OpenCast(ctx context.Context, deviceID string, obs *Observer, 
 	shaper, canShape := s.backend.(shapedStarter)
 	if canShape && shape.X > 0 && shape.Y > 0 {
 		if session, err = shaper.StartShaped(start, shape.X, shape.Y); err != nil {
-			log.Printf("screen: couldn't lay the screen out for the phone (%dx%d): %v", shape.X, shape.Y, err)
+			logger.Warn("couldn't lay the screen out for the phone", slog.Int("width", shape.X), slog.Int("height", shape.Y), applog.Err(err))
 			shapeProblem = "layout"
 			if errors.Is(err, ErrShapeDisplayAsleep) {
 				shapeProblem = "asleep"
@@ -258,7 +259,7 @@ func (c *Cast) Reshape(w, h int) string {
 	problem := ""
 	next, err := c.shaper.StartShaped(c.start, w, h)
 	if err != nil {
-		log.Printf("screen: couldn't lay the screen out for the phone (%dx%d): %v", w, h, err)
+		logger.Warn("couldn't lay the screen out for the phone", slog.Int("width", w), slog.Int("height", h), applog.Err(err))
 		problem = "layout"
 		if errors.Is(err, ErrShapeDisplayAsleep) {
 			problem = "asleep"
@@ -320,7 +321,7 @@ func (c *Cast) recover(old Session, gen uint64) bool {
 	c.swapping = make(chan struct{})
 	c.gen++
 	c.mu.Unlock()
-	log.Printf("screen: the phone-shaped desktop went away during the view; showing the screen as it is")
+	logger.Warn("the phone-shaped desktop went away during the view, showing the screen as it is")
 	_ = shaped.Close()
 	shaped.Settle()
 	type started struct {
@@ -352,7 +353,7 @@ func (c *Cast) recover(old Session, gen uint64) bool {
 	if err != nil {
 		c.failed = err
 		c.mu.Unlock()
-		log.Printf("screen: couldn't show the screen as it is after the phone-shaped desktop went away: %v", err)
+		logger.Error("couldn't show the screen as it is after the phone-shaped desktop went away", applog.Err(err))
 		return false
 	}
 	if c.closed {

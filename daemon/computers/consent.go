@@ -5,12 +5,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 )
 
@@ -102,7 +102,7 @@ func (m *Manager) dropYesLocked(prefix string) {
 	for id := range m.state.Allowed {
 		if strings.HasPrefix(id, prefix) {
 			delete(m.state.Allowed, id)
-			log.Printf("computers: the yes for %s ends with its pairing", shortID(id))
+			logger.Info("a computer's allowance ends with its pairing", "daemon", shortID(id))
 		}
 	}
 }
@@ -142,14 +142,14 @@ func (m *Manager) allow(req Request) (Result, error) {
 	}
 	if req.Deny {
 		delete(m.state.Allowed, view.DaemonID)
-		log.Printf("computers: %s no longer works with %s (%s), asked by %s", m.name(), view.Name, shortID(view.DaemonID), askerOf(req))
+		logger.Info("computer no longer works with this one", applog.Computer(view.Name), "daemon", shortID(view.DaemonID), "asked_by", askerOf(req))
 	} else {
 		pairing := m.pairingOfLocked(view.DaemonID)
 		if pairing == "" {
 			return Result{}, fmt.Errorf("%s is not paired with %s", view.Name, m.name())
 		}
 		m.state.Allowed[view.DaemonID] = allowRecord{At: time.Now().UTC(), By: askerOf(req), Pairing: pairing}
-		log.Printf("computers: the person said yes: %s works with %s (%s), asked by %s", m.name(), view.Name, shortID(view.DaemonID), askerOf(req))
+		logger.Info("the person allowed a computer to work with this one", applog.Computer(view.Name), "daemon", shortID(view.DaemonID), "asked_by", askerOf(req))
 	}
 	m.saveLocked()
 	view.Allowed = !req.Deny

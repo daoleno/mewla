@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/codexctl"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -873,7 +873,7 @@ func (s *Server) teardownWorkerSession(workerID string) modelprofiles.SessionTea
 		// The Session is confirmed dead: kill any orphaned Codex app-server
 		// (via its recorded pid) and remove daemon-owned socket/pid/log files.
 		if cleanupErr := modelprofiles.CleanupCodexControlArtifacts(controlSocket); cleanupErr != nil {
-			log.Printf("cleanup codex control artifacts for %s: %v", workerID, cleanupErr)
+			logger.Warn("could not clean up Codex control artifacts", applog.Err(cleanupErr), applog.Session(workerID))
 		}
 	}
 	return result

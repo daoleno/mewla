@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -180,7 +180,7 @@ func (s *Server) resumeCodexConversation(ctx context.Context, conn *websocket.Co
 	}
 	snapshot, why := s.conversationHolds.take(generation, device, codexConversationResumeKey(raw), raw.ResumeRevision, time.Now())
 	if snapshot == nil {
-		log.Printf("conversation: resume refused device=%s why=%s", device, why)
+		logger.Debug("conversation resume refused", slog.String("device", device), slog.String("reason", why))
 	}
 	return snapshot
 }

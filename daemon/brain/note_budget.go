@@ -2,12 +2,12 @@ package brain
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/gc"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 )
@@ -44,7 +44,7 @@ func (s *Service) raiseNoteCompactionsDue() {
 		return
 	}
 	if err := s.raiseNoteCompactions(); err != nil {
-		log.Printf("brain note budgets: %v", err)
+		logger.Warn("note budget pass failed", applog.Err(err))
 	}
 	s.raiseTReviewDue()
 }

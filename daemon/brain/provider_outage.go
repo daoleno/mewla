@@ -1,11 +1,11 @@
 package brain
 
 import (
-	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -88,8 +88,7 @@ func (s *Service) endHostHandling(workID, handlingID, providerTurnID, hostSessio
 			return false, err
 		}
 		if replayed {
-			log.Printf("brain: Work %s result held for redelivery: Host turn %s refused by the provider (%s)",
-				workID, providerTurnID, watcher.ProviderErrorSummary(failure))
+			logger.Warn("Work result held for redelivery: the provider refused the Host turn", applog.Work(workID), "turn", providerTurnID, "reason", watcher.ProviderErrorSummary(failure))
 			return true, nil
 		}
 	}
@@ -148,7 +147,7 @@ func (s *Service) armHostLaneAt(at time.Time) {
 	s.laneHold.at = at
 	s.laneHold.timer = time.AfterFunc(time.Until(at)+time.Second, func() {
 		if _, err := s.ReconcileHostLane(); err != nil {
-			log.Printf("brain Host lane after a provider probe wait: %v", err)
+			logger.Warn("Host lane reconcile after a provider probe wait failed", applog.Err(err))
 		}
 	})
 }
@@ -160,7 +159,7 @@ func (s *Service) ProviderAvailabilityChanged() {
 		return
 	}
 	if _, err := s.ReconcileHostLane(); err != nil {
-		log.Printf("brain Host lane after a provider availability change: %v", err)
+		logger.Warn("Host lane reconcile after a provider availability change failed", applog.Err(err))
 	}
 }
 

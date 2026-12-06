@@ -6,13 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
-	"github.com/daoleno/mewla/daemon/debuglog"
 	"github.com/daoleno/mewla/daemon/modelprofiles/translate"
 )
 
@@ -206,7 +204,7 @@ func (f *failover) fromFailure(ctx context.Context, w http.ResponseWriter, via f
 		rec.log.fail(r.from.ProfileID, UsageError{At: time.Now(), Agent: rec.agent, Model: r.model, Status: status, Message: failureMessage(status, body, err)})
 	}
 	if moved {
-		log.Printf("model providers: connection %q failed (%s); it rests %s and its requests go to its fallback", r.from.Name, failureWords(status, err), wait.Round(time.Second))
+		logger.Warn("connection failed; it rests and its requests go to its fallback", "connection", r.from.Name, "reason", failureWords(status, err), "rest", wait.Round(time.Second))
 	}
 	return moved
 }
@@ -223,7 +221,7 @@ func (f *failover) send(ctx context.Context, w http.ResponseWriter, via forwardV
 	}
 	upstreamAPI := apiOfProtocol(target.Protocol)
 	if upstreamAPI == r.clientAPI && apiOfProtocol(r.from.Protocol) == r.clientAPI {
-		debuglog.Printf("failover: %q and its fallback %q both speak the agent's own API; the request stays", r.from.Name, target.Name)
+		logger.Debug("connection and its fallback both speak the agent's own API; the request stays", "connection", r.from.Name, "fallback", target.Name)
 		return false
 	}
 	if upstreamAPI != r.clientAPI && !translate.Supported(r.clientAPI, upstreamAPI) {

@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/emersion/go-smtp"
 )
 
@@ -137,7 +139,7 @@ func (s *session) Rcpt(to string, _ *smtp.RcptOptions) error {
 	defer cancel()
 	recipient, err := s.backend.service.Accept(ctx, to)
 	if err != nil {
-		s.backend.service.config.Logf("mail: rcpt refused ip=%s reason=%q", hostOf(s.remote()), err.Error())
+		logger.Debug("recipient refused", applog.Err(err), slog.String("ip", hostOf(s.remote())))
 		return smtpError(err)
 	}
 	for _, existing := range s.recipients {
@@ -166,10 +168,10 @@ func (s *session) Data(r io.Reader) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := s.backend.service.Deliver(ctx, s.from, s.recipients, buf.Bytes()); err != nil {
-		s.backend.service.config.Logf("mail: deliver failed ip=%s: %v", hostOf(s.remote()), err)
+		logger.Warn("delivery failed", applog.Err(err), slog.String("ip", hostOf(s.remote())))
 		return smtpError(err)
 	}
-	s.backend.service.config.Logf("mail: delivered ip=%s recipients=%d size=%d", hostOf(s.remote()), len(s.recipients), buf.Len())
+	logger.Info("message delivered", slog.String("ip", hostOf(s.remote())), slog.Int("recipients", len(s.recipients)), slog.Int("size", buf.Len()))
 	return nil
 }
 

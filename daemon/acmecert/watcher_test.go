@@ -18,7 +18,7 @@ func TestWatcherServesWhatTheKeeperRenews(t *testing.T) {
 	seedC, seedK := writePair(t, t.TempDir(), "seed", now.Add(-time.Hour), now.Add(80*24*time.Hour))
 	ca := &fakeCA{t: t, life: 90 * 24 * time.Hour, done: make(chan struct{}, 4)}
 	k := newKeeper(t, ca, Config{Dir: dir, AccountKey: accountKey, SeedCert: seedC, SeedKey: seedK})
-	w, err := NewWatcher(dir, seedC, seedK, time.Hour, t.Logf)
+	w, err := NewWatcher(dir, seedC, seedK, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestWatcherKeepsServingThroughAHalfWrittenPair(t *testing.T) {
 	c1, k1 := pemPair(t, now.Add(-time.Hour), now.Add(60*24*time.Hour))
 	_ = os.WriteFile(filepath.Join(dir, CertFile), c1, 0o600)
 	_ = os.WriteFile(filepath.Join(dir, KeyFile), k1, 0o600)
-	w, err := NewWatcher(dir, "", "", time.Hour, t.Logf)
+	w, err := NewWatcher(dir, "", "", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestWatcherKeepsServingThroughAHalfWrittenPair(t *testing.T) {
 	shorter := t.TempDir()
 	_ = os.WriteFile(filepath.Join(shorter, CertFile), c1, 0o600)
 	_ = os.WriteFile(filepath.Join(shorter, KeyFile), k1, 0o600)
-	w2, _ := NewWatcher(shorter, seedC, seedK, time.Hour, t.Logf)
+	w2, _ := NewWatcher(shorter, seedC, seedK, time.Hour)
 	if d := w2.Status().DaysLeft(now); d > 61 {
 		t.Fatalf("the seed was served over the keeper's certificate: %.1f days", d)
 	}
@@ -107,7 +107,7 @@ func TestWatcherKeepsServingThroughAHalfWrittenPair(t *testing.T) {
 	c3, k3 := pemPair(t, now.Add(-48*time.Hour), now.Add(-time.Hour))
 	_ = os.WriteFile(filepath.Join(expired, CertFile), c3, 0o600)
 	_ = os.WriteFile(filepath.Join(expired, KeyFile), k3, 0o600)
-	w3, _ := NewWatcher(expired, seedC, seedK, time.Hour, t.Logf)
+	w3, _ := NewWatcher(expired, seedC, seedK, time.Hour)
 	if d := w3.Status().DaysLeft(now); d < 84 {
 		t.Fatalf("an expired certificate replaced the seed: %.1f days", d)
 	}

@@ -3,13 +3,14 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/agentevents/claude"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/scratchdelete"
 )
 
@@ -163,7 +164,7 @@ func (s *agentEventService) allowScratchDelete(workerID string, payload claude.P
 	if !ok {
 		return "", false
 	}
-	log.Printf("permission: %s: allowed a delete inside its own scratch: %s", workerID, strings.Join(verdict.Targets, ", "))
+	permissionLogger.Info("allowed a delete inside the Session's own scratch", applog.Session(workerID), slog.String("targets", strings.Join(verdict.Targets, ", ")))
 	if s.gate.audit != nil {
 		details := actionDetails(workerID, a)
 		details["outcome"] = "auto_allowed"

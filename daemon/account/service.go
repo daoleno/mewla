@@ -20,13 +20,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/account/dns"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/linkproto"
 	"github.com/daoleno/mewla/daemon/reqsign"
@@ -107,7 +108,6 @@ type Config struct {
 	// DeviceHandler, when set, is served at /device (the fake provider).
 	DeviceHandler http.Handler
 	Now           func() time.Time
-	Logf          func(format string, args ...any)
 }
 
 // Service serves the account HTTP API.
@@ -249,9 +249,6 @@ func New(config Config) (*Service, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	if config.Logf == nil {
-		config.Logf = log.Printf
-	}
 	service := &Service{config: config, verifier: newVerifier(config.Now)}
 	service.acme = reqsign.RateLimiter{Limit: config.ACMEOpsPerHour, Window: time.Hour}
 	service.renames = reqsign.RateLimiter{Limit: renamesPerDay, Window: 24 * time.Hour}
@@ -324,7 +321,7 @@ func (s *Service) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	device, err := s.config.Identity.StartDevice(ctx)
 	if err != nil {
-		s.config.Logf("account: login start failed: provider=%s error=%v", s.config.Identity.Name(), err)
+		logger.Warn("login start failed", applog.Err(err), slog.String("provider", s.config.Identity.Name()))
 		writeError(w, http.StatusBadGateway, "identity provider unavailable")
 		return
 	}
@@ -357,12 +354,11 @@ func (s *Service) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "too many pending logins")
 		return
 	}
-	s.config.Logf(
-		"account: login started: login=%s provider=%s key=%s route=%s",
-		loginID,
-		s.config.Identity.Name(),
-		shortKey(key),
-		routeID,
+	logger.Info("login started",
+		slog.String("login", loginID),
+		slog.String("provider", s.config.Identity.Name()),
+		slog.String("daemon", shortKey(key)),
+		slog.String("route", routeID),
 	)
 	writeJSON(w, http.StatusOK, LoginStartResponse{
 		LoginID:                 loginID,
@@ -438,9 +434,12 @@ func (s *Service) pollIdentity(
 	defer cancel()
 	result, err := s.config.Identity.Poll(ctx, login.ProviderHandle)
 	if err != nil {
-		s.config.Logf("account: login poll failed: login=%s provider=%s error=%v", login.ID, login.Provider, err)
+		pollChanges.Err(logger, slog.LevelWarn, "poll "+login.Provider, "login poll failed", err, slog.String("login", login.ID), slog.String("provider", login.Provider))
 		writeJSON(w, http.StatusAccepted, LoginPollResponse{Status: loginPending})
 		return "", MachineInfo{}, true
+	}
+	if pollChanges.Cleared("poll " + login.Provider) {
+		logger.Info("login poll works again", slog.String("provider", login.Provider))
 	}
 	switch result.Status {
 	case PollPending:
@@ -461,11 +460,11 @@ func (s *Service) pollIdentity(
 		return "", MachineInfo{}, true
 	case PollDenied:
 		_ = s.config.Store.finishLogin(r.Context(), login.ID, loginDenied)
-		s.config.Logf("account: login denied: login=%s provider=%s", login.ID, login.Provider)
+		logger.Info("login denied", slog.String("login", login.ID), slog.String("provider", login.Provider))
 		return loginDenied, MachineInfo{}, false
 	case PollExpired:
 		_ = s.config.Store.finishLogin(r.Context(), login.ID, loginExpired)
-		s.config.Logf("account: login expired: login=%s provider=%s", login.ID, login.Provider)
+		logger.Info("login expired", slog.String("login", login.ID), slog.String("provider", login.Provider))
 		return loginExpired, MachineInfo{}, false
 	case PollComplete:
 	default:
@@ -473,7 +472,7 @@ func (s *Service) pollIdentity(
 		return "", MachineInfo{}, true
 	}
 	if strings.TrimSpace(result.Subject.ID) == "" {
-		s.config.Logf("account: login poll failed: login=%s provider=%s error=empty subject", login.ID, login.Provider)
+		logger.Warn("login poll failed", applog.Err(errors.New("empty subject")), slog.String("login", login.ID), slog.String("provider", login.Provider))
 		_ = s.config.Store.finishLogin(r.Context(), login.ID, loginDenied)
 		return loginDenied, MachineInfo{}, false
 	}
@@ -489,34 +488,32 @@ func (s *Service) pollIdentity(
 	})
 	switch {
 	case errors.Is(err, errDisabled):
-		s.config.Logf("account: login refused: login=%s reason=disabled", login.ID)
+		logger.Info("login refused", slog.String("login", login.ID), slog.String("reason", "disabled"))
 		return loginDenied, MachineInfo{}, false
 	case errors.Is(err, errQuota):
-		s.config.Logf("account: login refused: login=%s reason=quota", login.ID)
+		logger.Info("login refused", slog.String("login", login.ID), slog.String("reason", "quota"))
 		return loginQuota, MachineInfo{}, false
 	case errors.Is(err, errRouteConflict):
-		s.config.Logf("account: login refused: login=%s reason=route-conflict", login.ID)
+		logger.Info("login refused", slog.String("login", login.ID), slog.String("reason", "route-conflict"))
 		return loginConflict, MachineInfo{}, false
 	case err != nil:
 		s.internalError(w, "complete login", err)
 		return "", MachineInfo{}, true
 	}
 	if created {
-		s.config.Logf(
-			"account: machine created: machine=%s account=%s label=%s route=%s",
-			machine.ID,
-			account.ID,
-			machine.Label,
-			machine.RouteID,
+		logger.Info("machine created",
+			slog.String("machine", machine.ID),
+			slog.String("account", account.ID),
+			slog.String("label", machine.Label),
+			slog.String("route", machine.RouteID),
 		)
 	}
-	s.config.Logf(
-		"account: login complete: login=%s account=%s login_name=%s machine=%s label=%s",
-		login.ID,
-		account.ID,
-		account.Login,
-		machine.ID,
-		machine.Label,
+	logger.Info("login complete",
+		slog.String("login", login.ID),
+		slog.String("account", account.ID),
+		slog.String("login_name", account.Login),
+		slog.String("machine", machine.ID),
+		slog.String("label", machine.Label),
 	)
 	info, err := s.machineInfo(machine, account, featuresOf(r))
 	if err != nil {
@@ -608,7 +605,7 @@ func (s *Service) handleRenameMachine(w http.ResponseWriter, r *http.Request) {
 	if reported, _ := s.config.Store.machineRelay(r.Context(), machine.ID); reported != "" {
 		if relay, ok := s.relayNamed(reported); ok {
 			if err := s.syncRelayRecord(r.Context(), machine.Label, relay); err != nil {
-				s.config.Logf("account: relay record for the new name failed: machine=%s error=%v", machine.ID, err)
+				logger.Warn("relay record for the new name failed", applog.Err(err), slog.String("machine", machine.ID))
 			}
 		}
 	}
@@ -616,7 +613,7 @@ func (s *Service) handleRenameMachine(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.config.Logf("account: machine renamed: machine=%s label=%s", machine.ID, machine.Label)
+	logger.Info("machine renamed", slog.String("machine", machine.ID), slog.String("label", machine.Label))
 	info, err := s.machineInfo(machine, account, featuresOf(r))
 	if err != nil {
 		s.internalError(w, "sign grant", err)
@@ -683,11 +680,11 @@ func (s *Service) handleMachineRelay(w http.ResponseWriter, r *http.Request) {
 	// The record is written every time, not only on a change: a report is the
 	// daemon retrying after a DNS failure as often as it is a move.
 	if err := s.syncRelayRecord(r.Context(), machine.Label, relay); err != nil {
-		s.config.Logf("account: relay record failed: machine=%s relay=%s error=%v", machine.ID, relay.Name, err)
+		logger.Warn("relay record failed", applog.Err(err), slog.String("machine", machine.ID), slog.String("relay", relay.Name))
 		writeError(w, http.StatusBadGateway, "DNS provider failed")
 		return
 	}
-	s.config.Logf("account: machine relay: machine=%s relay=%s", machine.ID, relay.Name)
+	logger.Debug("machine relay recorded", slog.String("machine", machine.ID), slog.String("relay", relay.Name))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -705,7 +702,7 @@ func (s *Service) syncRelayRecord(ctx context.Context, label string, relay Relay
 // machine is already gone, and ClearRelayRecords sweeps what is left.
 func (s *Service) clearRelayRecord(ctx context.Context, label string) {
 	if err := s.config.DNS.ClearA(ctx, s.hostname(label)); err != nil {
-		s.config.Logf("account: clearing the relay record failed: label=%s error=%v", label, err)
+		logger.Warn("clearing the relay record failed", applog.Err(err), slog.String("label", label))
 	}
 }
 
@@ -741,11 +738,10 @@ func (s *Service) handleDeleteMachine(w http.ResponseWriter, r *http.Request) {
 	s.acme.Forget(machine.ID)
 	s.relayReports.Forget(machine.ID)
 	s.clearRelayRecord(r.Context(), machine.Label)
-	s.config.Logf(
-		"account: machine deleted: machine=%s account=%s label=%s",
-		machine.ID,
-		machine.AccountID,
-		machine.Label,
+	logger.Info("machine deleted",
+		slog.String("machine", machine.ID),
+		slog.String("account", machine.AccountID),
+		slog.String("label", machine.Label),
 	)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -772,7 +768,7 @@ func (s *Service) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 		s.relayReports.Forget(machine.ID)
 		s.clearRelayRecord(r.Context(), machine.Label)
 	}
-	s.config.Logf("account: account deleted: account=%s machines=%d", account.ID, len(machines))
+	logger.Info("account deleted", slog.String("account", account.ID), slog.Int("machines", len(machines)))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -810,7 +806,7 @@ func (s *Service) handleACMEChallenge(w http.ResponseWriter, r *http.Request) {
 		err = s.config.DNS.ClearTXT(r.Context(), fqdn, request.Value)
 	}
 	if err != nil {
-		s.config.Logf("account: ACME TXT %s failed: machine=%s fqdn=%s error=%v", operation, machine.ID, fqdn, err)
+		logger.Warn("ACME TXT record change failed", applog.Err(err), slog.String("operation", operation), slog.String("machine", machine.ID), slog.String("fqdn", fqdn))
 		writeError(w, http.StatusBadGateway, "DNS provider failed")
 		return
 	}
@@ -820,10 +816,10 @@ func (s *Service) handleACMEChallenge(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		if err != nil {
 			// Answer anyway: the CA may still see it, and the daemon retries.
-			s.config.Logf("account: ACME TXT not visible yet: machine=%s fqdn=%s error=%v", machine.ID, fqdn, err)
+			logger.Warn("ACME TXT record not visible yet", applog.Err(err), slog.String("machine", machine.ID), slog.String("fqdn", fqdn))
 		}
 	}
-	s.config.Logf("account: ACME TXT %s: machine=%s fqdn=%s", operation, machine.ID, fqdn)
+	logger.Info("ACME TXT record changed", slog.String("operation", operation), slog.String("machine", machine.ID), slog.String("fqdn", fqdn))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -906,7 +902,7 @@ func (s *Service) now() time.Time {
 }
 
 func (s *Service) internalError(w http.ResponseWriter, operation string, err error) {
-	s.config.Logf("account: %s failed: %v", operation, err)
+	logger.Error("request failed", applog.Err(err), slog.String("operation", operation))
 	writeError(w, http.StatusInternalServerError, "internal error")
 }
 

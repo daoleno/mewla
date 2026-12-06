@@ -1,19 +1,17 @@
 package connections
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/pluginreturn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -400,9 +398,7 @@ func TestWebConnectNamesFailedStep(t *testing.T) {
 			defer fixture.Close()
 			base = fixture.URL
 			m.SetWebOrigins(func(origin string) bool { return origin == base })
-			var logged bytes.Buffer
-			log.SetOutput(&logged)
-			defer log.SetOutput(os.Stderr)
+			logged := applogtest.Capture(t)
 
 			start := mustHandle(t, m, Request{Action: "connect_start", Input: &Input{Integration: "mcp", Endpoint: base + "/mcp", TrustedNetworks: []string{"127.0.0.1/32"}, WebOrigin: base}}).Flow
 			browser := &http.Client{CheckRedirect: func(req *http.Request, _ []*http.Request) error {
@@ -431,13 +427,13 @@ func TestWebConnectNamesFailedStep(t *testing.T) {
 				t.Fatal("failed sign-in left an account")
 			}
 			line := logged.String()
-			if !strings.Contains(line, "sign-in failed at "+c.want) || strings.Contains(line, "secret") {
+			if !strings.Contains(line, "plugin sign-in failed") || !strings.Contains(line, "cause="+c.want) || strings.Contains(line, "secret") {
 				t.Fatalf("log line %q", line)
 			}
 			if c.want == "token" && !strings.Contains(line, "HTTP 400 invalid_grant") {
 				t.Fatalf("token failure log %q does not name the vendor code", line)
 			}
-			if c.want == "tools" && !strings.Contains(line, `"read_fixture" schema is 256 KB, over the 256 KB limit`) {
+			if c.want == "tools" && (!strings.Contains(line, `read_fixture`) || !strings.Contains(line, "schema is 256 KB, over the 256 KB limit")) {
 				t.Fatalf("tools failure log %q does not name the tool", line)
 			}
 		})

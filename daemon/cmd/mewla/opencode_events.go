@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/agentevents/opencode"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/opencodeapi"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -182,7 +183,7 @@ func (o *opencodeEvents) run(ctx context.Context) {
 			// An absent OpenCode is the normal state of a machine without one:
 			// say it once, not on every retry.
 			if msg := err.Error(); msg != lastLogged {
-				log.Printf("opencode events: %v (retrying)", err)
+				eventsLogger.Warn("cannot follow OpenCode, retrying", applog.Err(err))
 				lastLogged = msg
 			}
 		}
@@ -323,7 +324,7 @@ func (o *opencodeEvents) answers(ctx context.Context, w *opencodeWorker) {
 			}
 			callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			if err := service.Reply(callCtx, w.session, e.ApprovalID, reply); err != nil {
-				log.Printf("opencode events: %s could not answer permission %s: %v", w.id, e.ApprovalID, err)
+				eventsLogger.Warn("OpenCode permission could not be answered", applog.Err(err), applog.Session(w.id), slog.String("approval", e.ApprovalID))
 			}
 			cancel()
 		}

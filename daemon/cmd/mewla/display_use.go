@@ -5,7 +5,7 @@ import (
 	"errors"
 	"flag"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
@@ -115,7 +115,7 @@ func runDisplayMCP(args []string, stderr io.Writer) error {
 // daemon MEWLA_DISPLAY_IDLE_CLOSE (a Go duration, at least ten seconds).
 func displayIdleClose() time.Duration {
 	if d, err := time.ParseDuration(strings.TrimSpace(os.Getenv("MEWLA_DISPLAY_IDLE_CLOSE"))); err == nil && d >= 10*time.Second {
-		log.Printf("display: displays close after %s unused (MEWLA_DISPLAY_IDLE_CLOSE)", d)
+		displayLogger.Info("displays close after being unused, MEWLA_DISPLAY_IDLE_CLOSE is set", slog.Duration("after", d))
 		return d
 	}
 	return vdisplay.IdleClose

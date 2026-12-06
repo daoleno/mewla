@@ -136,9 +136,6 @@ func startHost(t *testing.T, opts ServerOptions) *testHost {
 	if opts.HostVersion == "" {
 		opts.HostVersion = "test-host"
 	}
-	if opts.Logf == nil {
-		opts.Logf = func(format string, args ...any) { t.Logf("host: "+format, args...) }
-	}
 	// Ready when the host listens, not when its socket file appears: the file
 	// is there from bind, before listen, and a client dialling then is refused
 	// (seen under a full `go test ./...` on a Mac).
@@ -762,7 +759,7 @@ func TestHostWithoutEngine(t *testing.T) {
 
 func TestOneHostPerSocket(t *testing.T) {
 	h := startHost(t, ServerOptions{})
-	second := NewServer(ServerOptions{SocketPath: h.path, newScreen: newFakeScreen, Logf: t.Logf})
+	second := NewServer(ServerOptions{SocketPath: h.path, newScreen: newFakeScreen})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := second.Run(ctx); err == nil || !strings.Contains(err.Error(), "another session host") {

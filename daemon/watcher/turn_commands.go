@@ -2,12 +2,12 @@ package watcher
 
 import (
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // A keystroke Stop (Ctrl-C into the pane) reaches only the pane's foreground
@@ -197,7 +197,7 @@ func reportUnrecognized(unknown []turnUnrecognized, scope TurnCommandScope, aliv
 			agent = named
 		}
 	}
-	log.Printf("WARN stop: %s has %d child process(es) in their own process group, started this turn, that are not commands Mewla recognizes, and none that are; it may have changed how it runs commands, so Stop left them running: %s", agent, len(left), strings.Join(left, "; "))
+	logger.Warn("stop left child processes running that Mewla does not recognize, the agent may have changed how it runs commands", "agent", agent, "count", len(left), "processes", strings.Join(left, "; "))
 	if scope.Report != nil {
 		stopped := make([]agentevents.StoppedCommand, len(left))
 		for i := range stopped {
@@ -228,7 +228,7 @@ func commandGroupMembers(leader processInfo, processes map[int]processInfo) []pr
 func (w *Watcher) stopTurnCommands(agentPID int, scope TurnCommandScope) {
 	processes, err := snapshotProcessTableNear([]int{agentPID})
 	if err != nil {
-		log.Printf("stop: cannot read the process table to end the turn's commands: %v", err)
+		logger.Warn("stop cannot read the process table to end the turn's commands", applog.Err(err))
 		return
 	}
 	groups := turnCommandGroups(agentPID, processes, scope.Since, scope.Match, preciseProcessStart)
@@ -241,7 +241,7 @@ func (w *Watcher) stopTurnCommands(agentPID int, scope TurnCommandScope) {
 	for i := range groups {
 		if err := signalCommandGroup(groups[i], false); err != nil {
 			groups[i].refused = err.Error()
-			log.Printf("stop: cannot end %q (pid %d): %v", groups[i].command, groups[i].leader.pid, err)
+			logger.Warn("stop cannot end a turn command", applog.Err(err), "command", groups[i].command, "pid", groups[i].leader.pid)
 		}
 	}
 	go func() {

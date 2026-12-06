@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -13,9 +13,9 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
-	"github.com/daoleno/mewla/daemon/debuglog"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/live"
 	"github.com/daoleno/mewla/daemon/push"
@@ -279,7 +279,7 @@ func (s *Server) onLiveChange(state live.State) {
 		// Without a registered phone the live notification and widgets keep
 		// whatever the app last saw while it was open (12-03: closed Workers
 		// still "running" 20 minutes later). Say so once, not per change.
-		log.Printf("live state seq=%d: no phone takes live pushes; the phone's live notification and widgets keep their last state until the app is open", state.Seq)
+		logger.Warn("no phone takes live pushes; the live notification and widgets keep their last state until the app is open", slog.Uint64("seq", state.Seq))
 	}
 	if !capable {
 		return
@@ -334,7 +334,7 @@ func (s *Server) handleLiveMessage(conn *websocket.Conn, msg []byte, raw clientM
 	case "register_push":
 		// Whether a phone registered at all, and for live state, is otherwise
 		// invisible: a phone that never does freezes its live surfaces (12-03).
-		log.Printf("push registered device=%s live_state=%t token=%t", s.deviceIDOf(conn), message.LiveState, message.PushToken != "")
+		pushLogger.Debug("push registered", slog.String("device", s.deviceIDOf(conn)), slog.Bool("live_state", message.LiveState), slog.Bool("has_token", message.PushToken != ""))
 		if message.PushToken != "" {
 			if pusher, ok := s.pusher.(livePusher); ok {
 				pusher.SetLiveCapable(s.deviceIDOf(conn), message.LiveState)
@@ -504,7 +504,7 @@ func (s *Server) handleWidgetSnapshot(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(map[string]any{
 		"live": state, "generated_at": time.Now().UnixMilli(),
 	}); err != nil {
-		debuglog.Printf("widget snapshot: write failed: %v", err)
+		logger.Debug("widget snapshot write failed", applog.Err(err))
 	}
 }
 

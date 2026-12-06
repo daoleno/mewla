@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"hash"
 	"hash/fnv"
-	"log"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
@@ -165,7 +165,7 @@ func (s *Service) RunHostTranscriptCapture(ctx context.Context) {
 			lastError = ""
 		case err.Error() != lastError:
 			lastError = err.Error()
-			log.Printf("brain host transcript capture: %v", err)
+			logger.Warn("host transcript capture failed", applog.Err(err))
 		}
 		select {
 		case <-ctx.Done():

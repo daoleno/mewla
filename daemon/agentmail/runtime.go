@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/mailsvc"
 )
 
@@ -39,7 +41,6 @@ type Runtime struct {
 	// NewClient returns a client for the mail service, or ErrSignedOut.
 	NewClient func(ctx context.Context) (*Client, error)
 	Now       func() time.Time
-	Logf      func(format string, args ...any)
 	// OnMail, when set, is told about each new message after it is kept.
 	OnMail func(Summary)
 	// SelfFetch: no Run loop fetches for this runtime (a command outside the
@@ -87,9 +88,6 @@ func (r *Runtime) initChans() {
 	r.chanOnce.Do(func() {
 		if r.Now == nil {
 			r.Now = time.Now
-		}
-		if r.Logf == nil {
-			r.Logf = func(string, ...any) {}
 		}
 		r.arrived = make(chan struct{})
 		r.kick = make(chan struct{}, 1)
@@ -364,7 +362,7 @@ func (r *Runtime) Wait(ctx context.Context, q WaitQuery) (View, error) {
 				if errors.Is(err, ErrSignedOut) {
 					return View{}, err
 				}
-				r.Logf("mail: fetch failed: %v", err)
+				fetchChanges.Err(logger, slog.LevelWarn, "fetch", "mail fetch failed", err)
 				select {
 				case <-timer.C:
 					return View{}, ErrWaitTimeout
@@ -436,7 +434,7 @@ func (r *Runtime) ReleaseEndedSessions(ctx context.Context) {
 	}
 	held, err := r.store.sessionHeld(ctx, r.nowMS())
 	if err != nil {
-		r.Logf("mail: list Session mailboxes: %v", err)
+		logger.Warn("could not list Session mailboxes", applog.Err(err))
 		return
 	}
 	ended := map[string]bool{}
@@ -451,10 +449,10 @@ func (r *Runtime) ReleaseEndedSessions(ctx context.Context) {
 			continue
 		}
 		if err := r.Release(ctx, address); err != nil {
-			r.Logf("mail: release %s (its Session ended): %v", address, err)
+			logger.Warn("could not release the address of an ended Session", applog.Err(err), slog.String("address", address), applog.Session(owner))
 			continue
 		}
-		r.Logf("mail: released %s: its Session %s ended", address, owner)
+		logger.Info("released the address of an ended Session", slog.String("address", address), applog.Session(owner))
 		if r.OnSessionRelease != nil {
 			r.OnSessionRelease(address, owner)
 		}
@@ -553,9 +551,9 @@ func (r *Runtime) Run(ctx context.Context) error {
 		if time.Since(lastSweep) > SessionSweep {
 			if r.Off != nil && r.Off() {
 				if n, err := r.ReleaseAll(ctx); err != nil {
-					r.Logf("mail: Mail is off: released %d, retrying: %v", n, err)
+					logger.Warn("mail is off, some addresses are released on the next sweep", applog.Err(err), slog.Int("released", n))
 				} else if n > 0 {
-					r.Logf("mail: Mail is off: released %d addresses", n)
+					logger.Info("mail is off, addresses released", slog.Int("released", n))
 				}
 			}
 			r.ReleaseEndedSessions(ctx)
@@ -563,7 +561,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		}
 		if time.Since(lastPrune) > 6*time.Hour {
 			if n, err := r.store.prune(ctx, r.Now().Add(-LocalRetention).UnixMilli()); err == nil && n > 0 {
-				r.Logf("mail: removed %d messages older than %s", n, LocalRetention)
+				logger.Info("removed old messages", slog.Int("count", n), slog.Duration("older_than", LocalRetention))
 			}
 			lastPrune = time.Now()
 		}
@@ -588,7 +586,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 			if errors.Is(err, ErrSignedOut) {
 				delay = 5 * time.Minute
 			}
-			r.Logf("mail: fetch failed (retry in %s): %v", delay, err)
+			fetchChanges.Err(logger, slog.LevelWarn, "fetch", "mail fetch failed, retrying", err, slog.Duration("retry_in", delay))
 			select {
 			case <-ctx.Done():
 			case <-r.kick:
@@ -597,6 +595,9 @@ func (r *Runtime) Run(ctx context.Context) error {
 			continue
 		}
 		failures = 0
+		if fetchChanges.Cleared("fetch") {
+			logger.Info("mail fetch works again")
+		}
 		r.setStatus(func(s *Status) { s.LastError, s.SignedOut, s.LastOKMS = "", false, r.nowMS() })
 	}
 	return ctx.Err()
@@ -630,7 +631,7 @@ func (r *Runtime) fetchOnce(ctx context.Context, wait time.Duration) error {
 		parsed := Parse(f.Raw)
 		isNew, err := r.store.putMessage(ctx, f, parsed)
 		if err != nil {
-			r.Logf("mail: keep message: %v", err)
+			logger.Error("could not keep a fetched message", applog.Err(err))
 			continue
 		}
 		kept = append(kept, f.ID)
@@ -680,7 +681,7 @@ func (r *Runtime) openStanding(ctx context.Context, address string) {
 		ExpiresMS: now.Add(standingExpiry).UnixMilli(),
 	})
 	if err != nil {
-		r.Logf("mail: open %s: %v", address, err)
+		logger.Warn("could not open a standing address", applog.Err(err), slog.String("address", address))
 	}
 }
 
@@ -701,7 +702,7 @@ func (r *Runtime) syncStanding(ctx context.Context) bool {
 		var serviceErr *ServiceError
 		// An older service has no such call: nothing to learn, ask again later.
 		if !errors.As(err, &serviceErr) && ctx.Err() == nil {
-			r.Logf("mail: standing addresses: %v", err)
+			logger.Warn("could not fetch the standing addresses", applog.Err(err))
 		}
 		return false
 	}

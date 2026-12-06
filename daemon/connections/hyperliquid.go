@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math/big"
 	"net/http"
 	"sort"
@@ -17,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/decred/dcrd/dcrec/secp256k1/v4"
 	"github.com/google/uuid"
 )
@@ -1241,7 +1241,7 @@ func (m *Manager) ensureHyperliquidReader() error {
 	if tombstone != nil && tombstone.Account.CredentialRemovalPending {
 		// The key it was disconnected from may still be in the vault.
 		if err := m.vault.Delete("integration:" + r.Account.ID); err != nil {
-			log.Printf("plugins: removing the old Hyperliquid key: %v", err)
+			logger.Warn("could not remove the old Hyperliquid key", applog.Err(err))
 		}
 	}
 	r.Account.CredentialRemovalPending = false

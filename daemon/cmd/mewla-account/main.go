@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/account"
 	"github.com/daoleno/mewla/daemon/account/dns"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/friendsvc"
 	"github.com/daoleno/mewla/daemon/pluginreturn"
 	"github.com/daoleno/mewla/daemon/proxyproto"
@@ -41,7 +43,7 @@ const letsEncryptDirectory = "https://acme-v02.api.letsencrypt.org/directory"
 // .github/workflows/account-deploy.yml (runbook: docs/internal/mewla-relay.md).
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		log.Fatalf("mewla-account: %v", err)
+		applog.Fatal("account", "account service stopped on an error", err)
 	}
 }
 
@@ -151,7 +153,7 @@ func run(args []string) error {
 		fake := &account.FakeProvider{VerificationURI: publicURL + "/device"}
 		identity = fake
 		deviceHandler = fake
-		log.Printf("WARNING: -dev-fake-login is enabled: ANYONE who can reach %s/device can sign in as ANY username. Never use this in production.", publicURL)
+		logger.Warn("dev fake login is enabled: anyone who can reach /device can sign in as any username, never use this in production", slog.String("public_url", publicURL))
 	case gitHubClientID != "":
 		identity = &account.GitHubProvider{ClientID: gitHubClientID, VerificationURI: publicURL + "/device"}
 		deviceHandler = http.RedirectHandler(account.GitHubDeviceURL, http.StatusFound)
@@ -227,8 +229,8 @@ func run(args []string) error {
 			return err
 		}
 		defer usageStore.Close()
-		go usageStore.MaintainEvery(maintenanceContext, time.Hour, log.Printf)
-		handler = withUsage(handler, ingest.New(ingest.Config{Store: usageStore, Logf: log.Printf}))
+		go usageStore.MaintainEvery(maintenanceContext, time.Hour)
+		handler = withUsage(handler, ingest.New(ingest.Config{Store: usageStore}))
 	}
 	if slackClientID == "" {
 		slackClientID = strings.TrimSpace(os.Getenv("MEWLA_ACCOUNT_SLACK_CLIENT_ID"))
@@ -278,17 +280,16 @@ func run(args []string) error {
 		go func() {
 			errorsCh <- publicServer.Serve(publicListener)
 		}()
-		log.Printf("mewla-account https: addr=%s proxy_protocol=%t cache=%s", publicListener.Addr(), proxyProtocol, tlsCacheDir)
+		logger.Info("https listening", slog.String("addr", publicListener.Addr().String()), slog.Bool("proxy_protocol", proxyProtocol), slog.String("cache", tlsCacheDir))
 	}
-	log.Printf(
-		"mewla-account ready: addr=%s public_url=%s client_domain=%s relays=%d identity=%s dns=%s grant_public_key=%s",
-		listener.Addr(),
-		publicURL,
-		clientDomain,
-		len(relayConfig),
-		identity.Name(),
-		dnsProvider,
-		publicKeyHex,
+	logger.Info("account service ready",
+		slog.String("addr", listener.Addr().String()),
+		slog.String("public_url", publicURL),
+		slog.String("client_domain", clientDomain),
+		slog.Int("relays", len(relayConfig)),
+		slog.String("identity", identity.Name()),
+		slog.String("dns", dnsProvider),
+		slog.String("grant_public", publicKeyHex),
 	)
 	select {
 	case <-ctx.Done():
@@ -299,7 +300,7 @@ func run(args []string) error {
 		}
 	}
 	stop()
-	log.Printf("mewla-account stopping: requests in flight have %s", shutdownGrace)
+	logger.Info("account service stopping", slog.Duration("grace", shutdownGrace))
 	shutdownContext, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
 	// Both listeners close at once, so the relay's next dial goes to the new
@@ -529,7 +530,7 @@ func createGrantKey(path string) (ed25519.PrivateKey, error) {
 	if err := file.Close(); err != nil {
 		return nil, fmt.Errorf("write grant key: %w", err)
 	}
-	log.Printf("created grant key %s", path)
+	logger.Info("created grant key", slog.String("path", path))
 	return privateKey, nil
 }
 

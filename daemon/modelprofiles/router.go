@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/codexctl"
-	"github.com/daoleno/mewla/daemon/debuglog"
 	"github.com/daoleno/mewla/daemon/logonce"
 	"github.com/daoleno/mewla/daemon/modelprofiles/translate"
 )
@@ -354,7 +353,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				}
 				if !served && (parsed.Endpoint == EndpointAnthropicMessages || parsed.Endpoint == EndpointAnthropicCountTokens) {
 					if standIn, ok := claudeStandIn(requestModel, standInCandidates(catalog.Entries), firstNonEmpty(binding.UpstreamModel, binding.ClientModel)); ok {
-						debuglog.Printf("model route %s: %s stands in for %s, which connection %q does not offer", binding.RouteID, standIn, requestModel, catalog.Connection)
+						logger.Debug("model stands in for one the connection does not offer", "route", binding.RouteID, "stand_in", standIn, "model", requestModel, "connection", catalog.Connection)
 						if rewritten, err = rewriteRequestModel(rewritten, standIn); err != nil {
 							writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
 							return

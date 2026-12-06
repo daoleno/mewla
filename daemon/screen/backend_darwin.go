@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +18,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/macapp"
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -317,7 +318,7 @@ func livePermissions(ctx context.Context) (own, live map[string]bool) {
 	for id, granted := range live {
 		if granted && !own[id] && !strings.HasSuffix(id, listedSuffix) {
 			if _, logged := loggedStale.LoadOrStore(id, true); !logged {
-				log.Printf("screen: %s is granted but not yet effective in this process", id)
+				logger.Warn("permission is granted but not yet effective in this process", slog.String("permission", id))
 			}
 		}
 	}
@@ -449,7 +450,7 @@ func (b *macBackend) guide() {
 			}
 			b.mu.Unlock()
 			if restart != nil {
-				log.Printf("screen: permissions granted; restarting Mewla to apply them")
+				logger.Info("permissions granted, restarting Mewla to apply them")
 				restart()
 			}
 			return
@@ -457,7 +458,7 @@ func (b *macBackend) guide() {
 		if !opened[missing] && time.Since(started) >= guidePrompt {
 			opened[missing] = true
 			if err := b.OpenSettings(ctx, missing); err != nil {
-				log.Printf("screen: open %s settings: %v", missing, err)
+				logger.Warn("couldn't open the settings for a missing permission", slog.String("permission", missing), applog.Err(err))
 			}
 		}
 		select {
@@ -651,7 +652,7 @@ func (b *macBackend) startOn(ctx context.Context, displayID uint32) (Session, er
 			b.mu.Lock()
 			b.stale[permScreenRecording] = true
 			b.mu.Unlock()
-			log.Printf("screen: capture refused until restart: %s", reason)
+			logger.Warn("capture refused until restart", slog.String("reason", reason))
 			return nil, ErrPermissions
 		}
 		return nil, fmt.Errorf("list displays: %s", reason)
@@ -776,7 +777,7 @@ func (s *macSession) start(ctx context.Context, content objc.ID) error {
 func (s *macSession) deliver(sample uintptr) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("screen: capture callback: %v", r)
+			logger.Error("capture callback panicked", slog.Any("panic", r))
 		}
 	}()
 	buffer := mac.CMSampleBufferGetImageBuffer(sample)
@@ -952,7 +953,7 @@ func eventPostToPid() func(pid int32, event uintptr) {
 			return
 		}
 		if _, err := purego.Dlsym(lib, "CGEventPostToPid"); err != nil {
-			log.Printf("screen: keys to one app unavailable: no CGEventPostToPid")
+			logger.Warn("keys to one app unavailable, symbol missing", slog.String("symbol", "CGEventPostToPid"))
 			return
 		}
 		purego.RegisterLibFunc(&postToPid.fn, lib, "CGEventPostToPid")
@@ -1095,7 +1096,7 @@ func (s *macSession) Close() error {
 		case <-done:
 		case <-time.After(3 * time.Second):
 			stopped = false
-			log.Printf("screen: capture did not confirm stop")
+			logger.Warn("capture did not confirm stop")
 		}
 		handler.Release()
 		if stopped {

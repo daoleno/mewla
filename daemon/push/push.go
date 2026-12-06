@@ -9,13 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
@@ -235,7 +236,7 @@ func (c *Client) dispatch(kind string, build func(registration) Message) error {
 		// A device whose credentials or registration is gone was logged when
 		// it was found out; saying it on every push would only repeat it.
 		if !errors.Is(err, ErrCredentials) && !errors.Is(err, ErrDeviceGone) {
-			log.Printf("push: one of %d devices did not get the notification: %v", len(registrations), err)
+			logger.Warn("a device did not get the notification", applog.Err(err), slog.Int("devices", len(registrations)))
 		}
 	}
 	return nil

@@ -2,9 +2,10 @@ package watcher
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // The person may run their own tmux, and the daemon itself may run inside it.
@@ -49,7 +50,7 @@ func (w *Watcher) privateTmuxDir() (string, error) {
 // it while Sessions run.
 func (w *Watcher) keepPrivateTmuxDir() {
 	if _, err := w.privateTmuxDir(); err != nil && !w.privateTmuxDirFailed.Swap(true) {
-		log.Printf("watcher: %v", err)
+		logger.Warn("cannot restore the private tmux directory", applog.Err(err))
 	} else if err == nil {
 		w.privateTmuxDirFailed.Store(false)
 	}

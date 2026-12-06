@@ -3,10 +3,11 @@
 package screen
 
 import (
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/ebitengine/purego"
 )
 
@@ -50,12 +51,12 @@ func loadPresence() bool {
 		const frameworks = "/System/Library/Frameworks/"
 		cf, err := purego.Dlopen(frameworks+"CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err != nil {
-			log.Printf("screen: presence unavailable: %v", err)
+			logger.Warn("presence unavailable", applog.Err(err))
 			return
 		}
 		cg, err := purego.Dlopen(frameworks+"CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err != nil {
-			log.Printf("screen: presence unavailable: %v", err)
+			logger.Warn("presence unavailable", applog.Err(err))
 			return
 		}
 		for _, fn := range []struct {
@@ -73,7 +74,7 @@ func loadPresence() bool {
 			{&presenceLib.release, cf, "CFRelease"},
 		} {
 			if _, err := purego.Dlsym(fn.lib, fn.name); err != nil {
-				log.Printf("screen: presence unavailable: no %s", fn.name)
+				logger.Warn("presence unavailable, symbol missing", slog.String("symbol", fn.name))
 				return
 			}
 			purego.RegisterLibFunc(fn.ptr, fn.lib, fn.name)

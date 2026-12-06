@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"strings"
@@ -161,8 +162,6 @@ type TURNConfig struct {
 	// 49152-65535).
 	MinPort, MaxPort uint16
 	Limits           TURNLimits
-	// Logf receives operational events.
-	Logf func(format string, args ...any)
 }
 
 // TURNServer is a running TURN server.
@@ -309,9 +308,9 @@ func StartTURN(config TURNConfig) (*TURNServer, error) {
 		return nil, err
 	}
 	t.server = server
-	if config.Logf != nil {
-		config.Logf("turn: serving udp=%q tcp=%q tls=%q on %v, ports %d-%d", config.UDPAddr, config.TCPAddr, config.TLSAddr, public, minPort, maxPort)
-	}
+	turnLogger.Info("serving TURN",
+		slog.String("udp", config.UDPAddr), slog.String("tcp", config.TCPAddr), slog.String("tls", config.TLSAddr),
+		slog.String("public_ip", public.String()), slog.Int("min_port", int(minPort)), slog.Int("max_port", int(maxPort)))
 	return t, nil
 }
 

@@ -7,12 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentuse"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/phone"
 	"github.com/gorilla/websocket"
 )
@@ -165,9 +166,15 @@ func (s *Server) handlePhoneDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer link.Detach()
-	log.Printf("phone: device %s connected (%s, Android API %d, state %s)", device.ID, hello.Model, hello.SDK, hello.State)
+	phoneLogger.Info("phone connected", slog.String("device", device.ID), slog.String("model", hello.Model), slog.Int("sdk", hello.SDK), slog.Any("state", hello.State))
 	var endedBy error
-	defer func() { log.Printf("phone: device %s disconnected (%v)", device.ID, endedBy) }()
+	defer func() {
+		attrs := []any{slog.String("device", device.ID)}
+		if endedBy != nil {
+			attrs = append(attrs, applog.Err(endedBy))
+		}
+		phoneLogger.Info("phone disconnected", attrs...)
+	}()
 
 	// Pings keep the connection honest through NATs and tunnels, and tell a dead phone from a
 	// quiet one; a phone that is unpaired meanwhile is let go.

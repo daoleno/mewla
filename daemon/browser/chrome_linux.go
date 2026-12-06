@@ -11,7 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/diag"
 	"github.com/daoleno/mewla/daemon/keeper"
@@ -54,7 +55,7 @@ func (b *LinuxBackend) noteSignIns(root string) {
 	now := time.Now().UTC()
 	lost, err := checkSignIns(root, filepath.Join(root, "profile"), now)
 	if err != nil {
-		log.Printf("browser: %v", err)
+		logger.Warn("agents' sign-ins could not be checked", applog.Err(err))
 		return
 	}
 	if len(lost) == 0 {
@@ -314,7 +315,7 @@ func (b *LinuxBackend) Adopt(ctx context.Context, root string) (Host, error) {
 	}
 	h, err := attachHost(ctx, socket)
 	if err != nil {
-		log.Printf("browser: the agent browser a daemon before this one left does not answer (%v); stopping it", err)
+		logger.Warn("the agent browser an earlier daemon left does not answer, stopping it", applog.Err(err))
 		_ = keeper.Stop(socket)
 		return nil, nil
 	}
@@ -330,7 +331,7 @@ func (b *LinuxBackend) Adopt(ctx context.Context, root string) (Host, error) {
 		return nil, err
 	}
 	if on := displayOf(h.pid); on != fmt.Sprintf(":%d", number) {
-		log.Printf("browser: the agent browser a daemon before this one left is on display %q, not the agent screen :%d; stopping it", on, number)
+		logger.Warn("the agent browser an earlier daemon left is not on the agent screen, stopping it", slog.String("display", on), slog.Int("agent_display", number))
 		h.Detach()
 		_ = keeper.Stop(socket)
 		return nil, nil
@@ -339,7 +340,7 @@ func (b *LinuxBackend) Adopt(ctx context.Context, root string) (Host, error) {
 	// profile: that names this daemon's mewla, which an update may have moved.
 	if b.Prepare != nil {
 		if _, err := b.Prepare(filepath.Join(root, "profile")); err != nil {
-			log.Printf("browser: couldn't register Mewla's native host again for the agent browser: %v", err)
+			logger.Warn("couldn't register Mewla's native host again for the agent browser", applog.Err(err))
 		}
 	}
 	h.root, h.backend = root, b
@@ -391,7 +392,7 @@ func (b *LinuxBackend) Start(ctx context.Context, root string) (Host, error) {
 	// it, or it crashed) show here, before Chrome opens the profile again.
 	b.noteSignIns(root)
 	if err := keepSessionCookies(profile); err != nil {
-		log.Printf("browser: the agents' session sign-ins may not outlast this browser: %v", err)
+		logger.Warn("the agents' session sign-ins may not outlast this browser", applog.Err(err))
 	}
 	number, xauth, err := b.Screens.DisplayEnv(ctx)
 	if err != nil {

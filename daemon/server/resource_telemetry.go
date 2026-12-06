@@ -3,10 +3,10 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"log"
 	"net/http"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/userunit"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/gorilla/websocket"
@@ -83,11 +83,11 @@ func (s *Server) runResourceTelemetry(ctx context.Context) {
 						return
 					}
 					if err := s.brain.RouteResourcePressure(event); err != nil {
-						log.Printf("brain resource pressure delivery deferred: %v", err)
+						logger.Warn("Brain resource pressure delivery deferred", applog.Err(err))
 						break
 					}
 					if err := s.resourceSampler.AcknowledgeResourceEvent(event.SampledAt); err != nil {
-						log.Printf("resource event acknowledgement persistence: %v", err)
+						logger.Warn("could not persist resource event acknowledgement", applog.Err(err))
 					}
 				}
 			}

@@ -5,12 +5,12 @@ package watcher
 import (
 	"bytes"
 	"fmt"
-	"log"
 	"os"
 	"sync"
 	"time"
 	"unsafe"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/workerproc"
 	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
@@ -74,7 +74,7 @@ func loadMacNative() (*macLib, error) {
 	macNative.once.Do(func() {
 		macNative.lib, macNative.err = openMacLib()
 		if macNative.err != nil {
-			log.Printf("resource telemetry: native macOS sampling unavailable: %v", macNative.err)
+			logger.Warn("native macOS resource sampling unavailable", applog.Err(macNative.err))
 		}
 	})
 	return macNative.lib, macNative.err
@@ -125,7 +125,7 @@ func openMacLib() (*macLib, error) {
 
 	lib.disk, err = openMacDiskLib()
 	if err != nil {
-		log.Printf("resource telemetry: disk throughput unavailable: %v", err)
+		logger.Warn("disk throughput unavailable", applog.Err(err))
 	}
 	return lib, nil
 }
@@ -301,7 +301,7 @@ func (s *ResourceSampler) samplePlatform(now time.Time) (snap MachineResourceSna
 	defer func() {
 		// A Go-side fault in a decoder must not take the daemon down with it.
 		if recovered := recover(); recovered != nil {
-			log.Printf("resource telemetry: macOS sample failed: %v", recovered)
+			logger.Error("macOS resource sample panicked", applog.Err(fmt.Errorf("%v", recovered)))
 			snap = MachineResourceSnapshot{Disks: []DiskResource{}, Consumers: []ProcessConsumer{}, Unavailable: []string{"cpu", "memory", "psi", "disks", "processes"}}
 		}
 	}()

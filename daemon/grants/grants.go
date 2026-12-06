@@ -10,11 +10,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -168,7 +169,7 @@ func (m *Manager) Follow(permission string) error {
 func (m *Manager) RestartNow() error {
 	m.afterFunc(300*time.Millisecond, func() {
 		if err := m.restarter.Process(); err != nil {
-			log.Printf("grants: restart: %v", err)
+			logger.Error("could not restart Mewla", applog.Err(err))
 		}
 	})
 	return nil
@@ -210,9 +211,9 @@ func (m *Manager) checkFollowed(ctx context.Context, permission string) {
 		m.followTried[permission] = true
 		m.reexecAt = m.now()
 		m.mu.Unlock()
-		log.Printf("grants: %s was just allowed but is not counting yet; restarting in place to apply it", permission)
+		logger.Info("permission allowed but not counting yet, restarting in place to apply it", slog.String("permission", permission))
 		if err := m.restarter.InPlace(); err != nil {
-			log.Printf("grants: restart in place: %v", err)
+			logger.Error("could not restart in place", applog.Err(err), slog.String("permission", permission))
 			m.mu.Lock()
 			m.reexecAt = time.Time{}
 			m.mu.Unlock()
@@ -255,7 +256,7 @@ func (m *Manager) Runtime(permission, reason string) {
 	}
 	go func() {
 		if _, err := m.ask(context.Background(), permission, reason, true); err != nil && !errors.Is(err, ErrUnsupported) {
-			log.Printf("grants: card for %s: %v", permission, err)
+			logger.Warn("could not ask for the permission", applog.Err(err), slog.String("permission", permission))
 		}
 	}()
 }
@@ -324,7 +325,7 @@ func (m *Manager) Act(ctx context.Context, id, action string) (work.CodexConvers
 		// After the answer is out: the process ends.
 		m.afterFunc(300*time.Millisecond, func() {
 			if err := m.restarter.Process(); err != nil {
-				log.Printf("grants: restart: %v", err)
+				logger.Error("could not restart Mewla", applog.Err(err))
 			}
 		})
 	default:
@@ -368,7 +369,7 @@ func (m *Manager) seal(id, status string) (brain.TimelineItem, error) {
 	delete(m.staleSince, id)
 	m.mu.Unlock()
 	if err := m.cards.NoteGrantAnswered(card, m.line(card)); err != nil {
-		log.Printf("grants: tell Brain about %s: %v", card.ID, err)
+		logger.Warn("could not tell Brain the permission was answered", applog.Err(err), slog.String("card", card.ID))
 	}
 	return card, nil
 }
@@ -412,8 +413,11 @@ func (m *Manager) Run(ctx context.Context) {
 func (m *Manager) open() []brain.TimelineItem {
 	cards, err := m.cards.GrantRequests()
 	if err != nil {
-		log.Printf("grants: read cards: %v", err)
+		readChanges.Err(logger, slog.LevelWarn, "read", "could not read the permission cards", err)
 		return nil
+	}
+	if readChanges.Cleared("read") {
+		logger.Info("permission cards readable again")
 	}
 	var open []brain.TimelineItem
 	for _, card := range cards {
@@ -431,7 +435,7 @@ func (m *Manager) check(ctx context.Context, card brain.TimelineItem) {
 		if _, err := m.seal(card.ID, brain.GrantGranted); err != nil {
 			var conflict *ConflictError
 			if !errors.As(err, &conflict) {
-				log.Printf("grants: seal %s: %v", card.ID, err)
+				sealChanges.Err(logger, slog.LevelWarn, "seal "+card.ID, "could not mark the permission granted", err, slog.String("card", card.ID))
 			}
 		}
 	case Stale:
@@ -470,15 +474,15 @@ func (m *Manager) stale(card brain.TimelineItem) {
 		item.GrantRestartTried = true
 		return nil
 	}); err != nil {
-		log.Printf("grants: note the restart of %s: %v", card.ID, err)
+		noteChanges.Err(logger, slog.LevelWarn, "note "+card.ID, "could not note the restart on the permission card", err, slog.String("card", card.ID))
 		return
 	}
-	log.Printf("grants: %s is allowed but not counting yet; restarting in place to apply it", card.GrantPermission)
+	logger.Info("permission allowed but not counting yet, restarting in place to apply it", slog.String("permission", card.GrantPermission))
 	m.mu.Lock()
 	m.reexecAt = m.now()
 	m.mu.Unlock()
 	if err := m.restarter.InPlace(); err != nil {
-		log.Printf("grants: restart in place: %v", err)
+		logger.Error("could not restart in place", applog.Err(err), slog.String("permission", card.GrantPermission))
 		m.mu.Lock()
 		m.reexecAt = time.Time{}
 		m.mu.Unlock()
@@ -495,7 +499,7 @@ func (m *Manager) setStatus(id, status string) {
 		return nil
 	})
 	if err != nil && !errors.Is(err, errNoChange) {
-		log.Printf("grants: set %s %s: %v", id, status, err)
+		statusChanges.Err(logger, slog.LevelWarn, "status "+id+" "+status, "could not update the permission card", err, slog.String("card", id), slog.String("status", status))
 	}
 }
 

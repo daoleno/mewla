@@ -6,11 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"log"
+	"log/slog"
 	"net/http"
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/screen"
 	"github.com/daoleno/mewla/daemon/screencast"
@@ -40,7 +41,7 @@ func (s *Server) forgetUnpairedScreenDevices() {
 		return
 	}
 	if err := s.screen.Forget(s.auth.IsDeviceTrusted); err != nil {
-		log.Printf("screen: forget revoked devices: %v", err)
+		screenLogger.Warn("could not forget revoked devices", applog.Err(err))
 	}
 }
 
@@ -257,9 +258,9 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		if session != nil {
 			sessionErr = session.Err()
 		}
-		log.Print(summary.line(viewEnd(ctx, sessionErr)))
+		screenLogger.Info("screen view ended", summary.attrs(viewEnd(ctx, sessionErr))...)
 		if session != nil {
-			log.Print(summary.iceLine(session.Trace()))
+			screenLogger.Debug("screen view ice", summary.iceAttrs(session.Trace())...)
 		}
 	}()
 
@@ -311,7 +312,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 				if session != nil {
 					summary.viewerSignal(data)
 					if err := session.HandleSignal(data); err != nil {
-						log.Printf("screen: device %s signalling: %v", device.ID, err)
+						screenLogger.Warn("screen viewer signalling failed", applog.Err(err), slog.String("device", device.ID))
 					}
 				}
 			}

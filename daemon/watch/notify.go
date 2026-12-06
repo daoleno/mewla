@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/calendar"
 	"github.com/daoleno/mewla/daemon/logonce"
@@ -113,11 +114,12 @@ type Calendar interface {
 }
 
 type notifier struct {
-	store  *Store
-	brain  Brain
-	push   PushFunc
-	thread func() string
-	now    func() time.Time
+	changes applog.Changes // a failure that repeats every tick is logged once
+	store   *Store
+	brain   Brain
+	push    PushFunc
+	thread  func() string
+	now     func() time.Time
 	// calendar and language are set by the collector. Without a calendar
 	// there is no morning brief. language gives the code of the language
 	// Watch writes to the person in.
@@ -217,7 +219,7 @@ func (n *notifier) SetDevice(device Device) {
 		return
 	}
 	if err := n.saveLocked(); err != nil {
-		log.Printf("WARN watch: save device: %v", err)
+		logger.Warn("cannot save the device settings", applog.Err(err))
 	}
 }
 
@@ -260,7 +262,7 @@ func (n *notifier) seedBrief(now time.Time) {
 	}
 	first, err := nextLocalTime(now, zone, briefSeedHour, briefSeedMinute)
 	if err != nil {
-		log.Printf("WARN watch: morning brief time: %v", err)
+		logger.Warn("cannot work out the morning brief time", applog.Err(err))
 		return
 	}
 	say := n.phrases()
@@ -274,12 +276,12 @@ func (n *notifier) seedBrief(now time.Time) {
 		Notes:      notes,
 	})
 	if err != nil {
-		log.Printf("WARN watch: seed morning brief: %v", err)
+		logger.Warn("cannot seed the morning brief", applog.Err(err))
 		return
 	}
 	n.state.BriefSeeded = true
 	if err := n.saveLocked(); err != nil {
-		log.Printf("WARN watch: save: %v", err)
+		logger.Warn("cannot save the notification state", applog.Err(err))
 	}
 }
 
@@ -600,9 +602,12 @@ func (n *notifier) sendUrgent() {
 	disposition, err := n.submit("urgent", fresh)
 	if err != nil || !delivered(disposition) {
 		if err != nil {
-			log.Printf("WARN watch: urgent event: %v", err)
+			n.changes.Err(logger, slog.LevelWarn, "urgent event", "cannot send the urgent event", err)
 		}
 		return
+	}
+	if n.changes.Cleared("urgent event") {
+		logger.Info("urgent events are sent again")
 	}
 	for _, problem := range fresh {
 		n.state.Urgent[problem.ID] = now
@@ -618,7 +623,9 @@ func (n *notifier) sendUrgent() {
 			thread = n.thread()
 		}
 		if err := n.push(thread, n.phrases().urgentTitle, body); err != nil {
-			log.Printf("WARN watch: urgent push: %v", err)
+			n.changes.Err(logger, slog.LevelWarn, "urgent push", "cannot send the urgent push", err)
+		} else if n.changes.Cleared("urgent push") {
+			logger.Info("urgent pushes are sent again")
 		}
 	}
 	n.persistLocked()
@@ -665,9 +672,12 @@ func (n *notifier) sendTriage(now time.Time, backlog bool) (sent int) {
 		disposition, err := n.submit("triage", batch)
 		if err != nil || !delivered(disposition) {
 			if err != nil {
-				log.Printf("WARN watch: triage event: %v", err)
+				n.changes.Err(logger, slog.LevelWarn, "triage event", "cannot send the triage event", err)
 			}
 			break
+		}
+		if n.changes.Cleared("triage event") {
+			logger.Info("triage events are sent again")
 		}
 		for _, problem := range batch {
 			n.state.Sent[problem.ID] = fingerprint(problem)

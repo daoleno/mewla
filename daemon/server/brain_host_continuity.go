@@ -3,9 +3,10 @@ package server
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -60,7 +61,7 @@ func (s *Server) runBrainHostContinuity(ctx context.Context) {
 			return
 		}
 		attempt++
-		log.Printf("brain Host continuity retry %d/%d in %s", attempt, len(brainHostContinuityRetryDelays), delay)
+		logger.Warn("retrying Brain Host continuity", slog.Int("attempt", attempt), slog.Int("of", len(brainHostContinuityRetryDelays)), slog.Duration("delay", delay))
 		retry = time.After(delay)
 	}
 	reconcile()
@@ -114,7 +115,7 @@ func (s *Server) reconcileBrainHostContinuity() error {
 		s.broadcastBrainHostCapabilityRefresh()
 	}
 	if err != nil {
-		log.Printf("brain Host continuity reconciliation failed: %v", err)
+		logger.Warn("Brain Host continuity reconciliation failed", applog.Err(err))
 	}
 	return err
 }

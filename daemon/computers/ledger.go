@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -613,7 +613,7 @@ func (m *Manager) flushFacts(key string) {
 			err = errors.New(reply.Fault)
 		}
 		if err != nil {
-			log.Printf("computers: %s refused a kept %s fact of Worker %s: %v", m.PeerName(key), fact.Method, fact.Worker, err)
+			logger.Warn("computer refused a kept fact of a Worker", applog.Computer(m.PeerName(key)), "method", fact.Method, "worker", fact.Worker, applog.Err(err))
 		}
 		if reply.Snapshot != nil {
 			m.noteSnapshot(fact.Worker, *reply.Snapshot)

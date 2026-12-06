@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"sort"
 	"time"
 )
@@ -90,7 +90,7 @@ func (m *Manager) adoptTools(r *record, current []Tool) {
 		r.ReadsOn = false
 	}
 	if len(updated) > 0 {
-		log.Printf("plugins: %s updated %d tools; waiting for confirmation: %d", r.Account.Integration, len(updated), len(r.Updates))
+		logger.Info("plugin updated its tools, waiting for confirmation", slog.String("integration", r.Account.Integration), slog.Int("updated", len(updated)), slog.Int("waiting", len(r.Updates)))
 	}
 	m.toolsSeen[r.Account.ID] = time.Now()
 }

@@ -2,7 +2,6 @@ package watcher
 
 import (
 	"errors"
-	"log"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/platform"
@@ -96,6 +95,6 @@ func (b *hostBackend) restart(allowed func(SessionHostState) bool) (bool, error)
 		return true, err
 	}
 	after, _ := b.state()
-	log.Printf("watcher: restarted the session host: %s (pid %d) -> %s (pid %d)", before.Version, before.PID, after.Version, after.PID)
+	logger.Info("restarted the session host", "from_version", before.Version, "from_pid", before.PID, "version", after.Version, "pid", after.PID)
 	return true, nil
 }

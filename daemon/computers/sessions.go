@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"reflect"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
@@ -598,7 +598,7 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 		_ = m.sess.watcher.KillSession(spawned.Session)
 		return nil, err
 	}
-	log.Printf("computers: %s started Worker %s here as Session %s (%s in %s)", peer.Name, record.ID, spawned.Session, spawned.Command, spawned.Cwd)
+	logger.Info("computer started a Worker here as a Session", applog.Computer(peer.Name), applog.Session(spawned.Session), "worker", record.ID, "command", spawned.Command, "cwd", spawned.Cwd)
 	spawned.ID = record.ID
 	spawned.ContextDir = contextDir
 	spawned.Rules, spawned.RulesBy = m.Rules(), m.RulesBy()
@@ -764,7 +764,7 @@ func (m *Manager) disowned(id string) {
 	if !ok {
 		return
 	}
-	log.Printf("computers: %s has no Worker %s; Session %s keeps running here as this computer's own", m.PeerName(record.PeerKey), id, record.Session)
+	logger.Info("computer has no such Worker; its Session keeps running here as this computer's own", applog.Computer(m.PeerName(record.PeerKey)), applog.Session(record.Session), "worker", id)
 	m.dropLent(id)
 }
 

@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/google/uuid"
 )
@@ -508,7 +508,7 @@ func (w *Watcher) openLatePromptTurn(id string) (string, bool) {
 	}
 	turnID, err := w.OpenPromptTurn(id, workID)
 	if err != nil {
-		log.Printf("prompt gate: could not open a turn for %s's prompt: %v", id, err)
+		logger.Warn("prompt gate could not open a turn for a prompt", applog.Err(err), applog.Session(id))
 		return "", false
 	}
 	return turnID, true

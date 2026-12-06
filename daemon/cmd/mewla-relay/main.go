@@ -8,7 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -18,13 +18,14 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/acmecert"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/linkproto"
 	"github.com/daoleno/mewla/daemon/relay"
 )
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		log.Fatalf("mewla-relay: %v", err)
+		applog.Fatal("relay", "relay stopped on an error", err)
 	}
 }
 
@@ -184,7 +185,7 @@ func run(args []string) error {
 			if strings.TrimSpace(turnTLS) == "" {
 				return errors.New("-turn-tls-cert-dir needs -turn-tls-addr")
 			}
-			w, err := acmecert.NewWatcher(dir, turnTLSCert, turnTLSKey, time.Minute, log.Printf)
+			w, err := acmecert.NewWatcher(dir, turnTLSCert, turnTLSKey, time.Minute)
 			if err != nil {
 				return err
 			}
@@ -192,7 +193,7 @@ func run(args []string) error {
 		}
 		started, err := startTURN(relay.TURNConfig{
 			PublicIP: ip, UDPAddr: turnUDP, TCPAddr: turnTCP, TLSAddr: turnTLS, ProxyProtocol: turnTLSProxy,
-			Secret: turnSecret, MinPort: uint16(turnMinPort), MaxPort: uint16(turnMaxPort), Limits: turnLimits, Logf: log.Printf,
+			Secret: turnSecret, MinPort: uint16(turnMinPort), MaxPort: uint16(turnMaxPort), Limits: turnLimits,
 		}, turnTLSCert, turnTLSKey, certificateFile, keyFile, watcher)
 		switch {
 		case err == nil:
@@ -207,7 +208,7 @@ func run(args []string) error {
 				defer signal.Stop(hup)
 				go func() {
 					for range hup {
-						log.Printf("turn: SIGHUP: reading the TLS certificate again")
+						turnLogger.Info("reading the TLS certificate again", slog.String("reason", "SIGHUP"))
 						watcher.Reload()
 					}
 				}()
@@ -217,7 +218,7 @@ func run(args []string) error {
 		default:
 			// The relay carries every computer's remote access: it runs on
 			// without TURN rather than not at all.
-			log.Printf("turn: not serving: %v", err)
+			turnLogger.Warn("TURN is not serving, the relay runs without it", applog.Err(err))
 		}
 	}
 	if turnOnly {
@@ -236,9 +237,9 @@ func run(args []string) error {
 			operator := &http.Server{Handler: turnOperatorHandler(turnServer, turnWatcher), ReadHeaderTimeout: 5 * time.Second}
 			go func() { _ = operator.Serve(listener) }()
 			defer operator.Close()
-			log.Printf("turn: operator health and metrics on %s", listener.Addr())
+			turnLogger.Info("operator health and metrics listening", slog.String("addr", listener.Addr().String()))
 		}
-		log.Printf("mewla-relay ready: TURN only")
+		logger.Info("relay ready", slog.String("mode", "turn only"))
 		<-ctx.Done()
 		return nil
 	}
@@ -259,7 +260,6 @@ func run(args []string) error {
 		GrantKeys:                grantKeys,
 		StaticRoutes:             staticRoutes,
 		StaticRouteProxyProtocol: staticRouteProxyProtocol,
-		Logf:                     log.Printf,
 		MaxRoutes:                maxRoutes,
 		MaxClients:               maxClients,
 		MaxClientsPerRoute:       maxClientsPerRoute,
@@ -338,15 +338,14 @@ func run(args []string) error {
 	if len(grantKeys) > 0 {
 		authModes = append(authModes, "hosted")
 	}
-	log.Printf(
-		"mewla-relay ready: client=%s control=%s operator=%s protocol=%d auth=%s grant_keys=%d sni_routes=%d",
-		clientListener.Addr(),
-		controlTCP.Addr(),
-		operatorListener.Addr(),
-		linkproto.CurrentVersion,
-		strings.Join(authModes, "+"),
-		len(grantKeys),
-		len(staticRoutes),
+	logger.Info("relay ready",
+		slog.String("client", clientListener.Addr().String()),
+		slog.String("control", controlTCP.Addr().String()),
+		slog.String("operator", operatorListener.Addr().String()),
+		slog.Int("protocol", int(linkproto.CurrentVersion)),
+		slog.String("auth", strings.Join(authModes, "+")),
+		slog.Int("grant_keys", len(grantKeys)),
+		slog.Int("sni_routes", len(staticRoutes)),
 	)
 	select {
 	case <-ctx.Done():

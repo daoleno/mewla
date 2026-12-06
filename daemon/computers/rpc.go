@@ -7,10 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // A call asks the computer at the other end of a live channel to do one thing
@@ -235,7 +236,7 @@ func (m *Manager) serveCall(ctx context.Context, key string, conn *peerConn, inc
 		out.Result, out.Code, out.Error = nil, "too_large", incoming.Method+": answer too large for the channel"
 	}
 	if err := conn.write(frame{Type: "answer", Answer: &out}); err != nil {
-		log.Printf("computers: answer %s to %s: %v", incoming.Method, peer.Name, err)
+		logger.Warn("answer to a computer's call was not sent", applog.Computer(peer.Name), "method", incoming.Method, applog.Err(err))
 	}
 }
 

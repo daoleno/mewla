@@ -68,7 +68,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, store: store, accounts: &fakeAccounts{accounts: map[string]Account{}},
 		clock: &clock{t: time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)}}
 	h.media = &DirMediaStore{Dir: filepath.Join(t.TempDir(), "media")}
-	service, err := New(Config{Store: store, Accounts: h.accounts, Media: h.media, TempDir: t.TempDir(), Now: h.clock.Now, Logf: t.Logf})
+	service, err := New(Config{Store: store, Accounts: h.accounts, Media: h.media, TempDir: t.TempDir(), Now: h.clock.Now})
 	if err != nil {
 		t.Fatal(err)
 	}

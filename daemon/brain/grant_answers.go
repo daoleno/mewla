@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -188,7 +188,9 @@ func (s *Service) runGrantAnswers(ctx context.Context) {
 	defer look.Stop()
 	for {
 		if err := s.openGrantAnswers(); err != nil {
-			log.Printf("brain grant answers: %v", err)
+			passChanges.Err(logger, slog.LevelWarn, "grant answers", "grant answers pass failed", err)
+		} else if passChanges.Cleared("grant answers") {
+			logger.Info("grant answers pass recovered")
 		}
 		select {
 		case <-ctx.Done():

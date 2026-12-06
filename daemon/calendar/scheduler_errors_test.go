@@ -1,39 +1,17 @@
 package calendar
 
 import (
-	"bytes"
 	"context"
-	"log"
-	"os"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-func captureLog(t *testing.T) *lockedBuffer {
+func captureLog(t *testing.T) *applogtest.Buffer {
 	t.Helper()
-	out := &lockedBuffer{}
-	log.SetOutput(out)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	return out
+	return applogtest.Capture(t)
 }
 
 // A due reminder whose status change cannot be persisted must be visible, and
@@ -57,7 +35,7 @@ func TestSchedulerReportsAStatusChangeThatCannotBePersistedOnce(t *testing.T) {
 	for range 3 {
 		scheduler.Tick(context.Background())
 	}
-	lines := strings.Count(out.String(), "WARN calendar set-status "+item.ID)
+	lines := strings.Count(out.String(), "WARN  calendar set-status "+item.ID)
 	if lines != 1 {
 		t.Fatalf("expected the failure once, got %d:\n%s", lines, out.String())
 	}
@@ -84,7 +62,7 @@ func TestSchedulerReportsATerminalRunThatCannotBePersisted(t *testing.T) {
 	scheduler := NewScheduler(store, nil)
 	scheduler.finish(claimed, run, "done", "")
 	scheduler.finish(claimed, run, "done", "")
-	if n := strings.Count(out.String(), "WARN calendar finish-run "+item.ID); n != 1 {
+	if n := strings.Count(out.String(), "WARN  calendar finish-run "+item.ID); n != 1 {
 		t.Fatalf("expected the failure once, got %d:\n%s", n, out.String())
 	}
 }

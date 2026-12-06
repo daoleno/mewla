@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/pluginreturn"
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
@@ -371,7 +372,7 @@ func (m *Manager) startOAuth(ctx context.Context, in *Input) (Response, error) {
 			renews = renews[:13]
 		}
 	}
-	log.Printf("plugins: %s sign-in started for %s, changes asked: %v, scopes: %s", in.Integration, renews, in.AllowWrites, strings.Join(r.Account.Scopes, " "))
+	logger.Info("plugin sign-in started", slog.String("integration", in.Integration), slog.String("for", renews), slog.Bool("writes", in.AllowWrites), slog.String("scopes", strings.Join(r.Account.Scopes, " ")))
 	m.records[r.Account.ID] = r
 	lifetime := 10 * time.Minute
 	if loopback {
@@ -553,7 +554,7 @@ func (m *Manager) finishOAuth(w http.ResponseWriter, req *http.Request, ctx cont
 			_ = m.vault.Delete("integration:" + pendingID)
 		}
 		_ = m.save()
-		log.Printf("plugins: %s sign-in failed at %s: %s", r.Account.Integration, cause, detail)
+		logger.Warn("plugin sign-in failed", slog.String("integration", r.Account.Integration), slog.String("cause", cause), slog.String("detail", detail))
 		if webOutcome(w, req, flow, r.Account.Integration, url.Values{"plugin_error": {cause}}) {
 			return cause
 		}
@@ -614,7 +615,7 @@ func (m *Manager) finishOAuth(w http.ResponseWriter, req *http.Request, ctx cont
 		// Scope names only: never the token or the code.
 		declined := strings.Join(r.Account.DeclinedScopes, " ")
 		r.Account.History[0].Message = "not granted: " + declined
-		log.Printf("plugins: %s sign-in granted less than it asked for; not granted: %s", r.Account.Integration, declined)
+		logger.Info("plugin sign-in granted less than it asked for", slog.String("integration", r.Account.Integration), slog.String("declined", declined))
 	}
 	if err = m.save(); err != nil {
 		return fail("storage", err.Error())
@@ -667,10 +668,10 @@ func (m *Manager) accountToken(ctx context.Context, r *record) (string, error) {
 		// service down) leaves the account as it was: marking it would show a
 		// working sign-in as expired until someone reconnects it.
 		if !refreshWasRefused(err) {
-			log.Printf("plugins: %s sign-in refresh did not get an answer: %s", r.Account.Integration, signInDetail(err))
+			logger.Warn("plugin sign-in refresh got no answer", applog.Err(errors.New(signInDetail(err))), slog.String("integration", r.Account.Integration))
 			return "", errNetwork
 		}
-		log.Printf("plugins: %s sign-in refresh refused: %s", r.Account.Integration, signInDetail(err))
+		logger.Warn("plugin sign-in refresh refused", applog.Err(errors.New(signInDetail(err))), slog.String("integration", r.Account.Integration))
 		lost := r.Account.Status != "authorization_required"
 		r.Account.Status = "authorization_required"
 		_ = m.save()

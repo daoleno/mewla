@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/agentevents/pi"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -281,6 +281,6 @@ func (p *piEvents) Observe(event watcher.SessionEvent) {
 
 func logPiListen(err error) {
 	if err != nil {
-		log.Printf("WARN agent events: cannot listen for Pi, Pi Workers will be followed from their transcript: %v", err)
+		eventsLogger.Warn("cannot listen for Pi, Pi Sessions are followed from their transcript", applog.Err(err))
 	}
 }

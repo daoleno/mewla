@@ -6,13 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"log"
+	"log/slog"
 	"os/exec"
 	"strings"
 	"sync"
 	"time"
 	"unsafe"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/ebitengine/purego"
 )
 
@@ -44,7 +45,7 @@ func loadSkyLight() *skyLightSyms {
 		sky, err := purego.Dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err != nil {
 			skyLight.why = "this macOS has no SkyLight to click behind other windows"
-			log.Printf("screen: clicks behind other windows unavailable: %v", err)
+			logger.Warn("clicks behind other windows unavailable", applog.Err(err))
 			return
 		}
 		libs := []uintptr{sky}
@@ -90,7 +91,7 @@ func loadSkyLight() *skyLightSyms {
 			skyLight.why = "this macOS's SkyLight can't find the app behind a window"
 		}
 		if skyLight.why != "" {
-			log.Printf("screen: clicks behind other windows unavailable: %s (missing %s)", skyLight.why, strings.Join(missing, ", "))
+			logger.Warn("clicks behind other windows unavailable", slog.String("reason", skyLight.why), slog.String("missing", strings.Join(missing, ", ")))
 		}
 	})
 	return &skyLight

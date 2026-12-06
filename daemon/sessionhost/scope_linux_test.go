@@ -4,12 +4,12 @@ package sessionhost
 
 import (
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
 func TestOnlyARealHostPlacesPrograms(t *testing.T) {
@@ -43,23 +43,17 @@ func TestASessionStartsWhenItsPlacementFails(t *testing.T) {
 		{"systemd refuses", true, func(int, string, string) (string, error) {
 			return "", errors.New("start x.scope: Unit x.scope was already loaded")
 		}, "already loaded"},
-		{"no answer", true, func(int, string, string) (string, error) { <-hang; return "", nil }, "did not place it within"},
+		{"no answer", true, func(int, string, string) (string, error) { <-hang; return "", nil }, "did not place it in time"},
 		{"a panic", true, func(int, string, string) (string, error) { panic("bus gone") }, "placement panicked: bus gone"},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var mu sync.Mutex
-			var lines []string
+			logs := applogtest.Capture(t)
 			h := startHost(t, ServerOptions{
 				SessionScopes: true,
-				Logf: func(format string, args ...any) {
-					mu.Lock()
-					lines = append(lines, fmt.Sprintf(format, args...))
-					mu.Unlock()
-				},
-				userUnits:    func() bool { return tc.userUnits },
-				placeInScope: tc.place,
-				placeTimeout: 200 * time.Millisecond,
+				userUnits:     func() bool { return tc.userUnits },
+				placeInScope:  tc.place,
+				placeTimeout:  200 * time.Millisecond,
 			})
 			c := dialHost(t, h)
 			id := "placed" + strconv.Itoa(i)
@@ -70,10 +64,8 @@ func TestASessionStartsWhenItsPlacementFails(t *testing.T) {
 				t.Fatalf("Create = %+v, %v: a failed placement kept the Session from starting", info, err)
 			}
 			waitScreen(t, c, id, "running "+id)
-			mu.Lock()
-			defer mu.Unlock()
 			var outside []string
-			for _, line := range lines {
+			for _, line := range strings.Split(logs.String(), "\n") {
 				if strings.Contains(line, "runs outside its slice") {
 					outside = append(outside, line)
 				}

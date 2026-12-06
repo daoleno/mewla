@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // Mewla adds its own extension to the person's Chrome the way a person would,
@@ -85,11 +86,11 @@ func (s *Service) LoadUnpackedInChrome(ctx context.Context, dir string, loaded f
 	screenReaderOff := func() {}
 	if enhanced, ok := s.backend.(enhancedUISetter); ok && pid != 0 {
 		if err := enhanced.SetEnhancedUI(pid, true); err != nil {
-			log.Printf("screen: Chrome's pages as for a screen reader: %v", err)
+			logger.Warn("couldn't put Chrome's pages in screen reader mode", applog.Err(err))
 		}
 		screenReaderOff = sync.OnceFunc(func() {
 			if err := enhanced.SetEnhancedUI(pid, false); err != nil {
-				log.Printf("screen: Chrome back from screen reader mode: %v", err)
+				logger.Warn("couldn't take Chrome back from screen reader mode", applog.Err(err))
 			}
 		})
 		defer screenReaderOff()
@@ -115,7 +116,7 @@ func (s *Service) LoadUnpackedInChrome(ctx context.Context, dir string, loaded f
 		closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		if err := s.closeMewlasWindow(closing, pid, mine, before); err != nil {
-			log.Printf("screen: Mewla's Chrome window stays open: %v", err)
+			logger.Warn("Mewla's Chrome window stays open", applog.Err(err))
 		}
 	}()
 	found := s.untilRead(ctx, "Mewla's window", 5*time.Second, func(t ElementTree) error {
@@ -130,7 +131,7 @@ func (s *Service) LoadUnpackedInChrome(ctx context.Context, dir string, loaded f
 			}
 			number, err := closer.WindowNumber(t.Elements[start])
 			if err != nil {
-				log.Printf("screen: Mewla's Chrome window has no number to close it by: %v", err)
+				logger.Warn("Mewla's Chrome window has no number to close it by", applog.Err(err))
 			}
 			mine = number
 			return 0, nil

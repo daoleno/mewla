@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -56,7 +56,7 @@ func settleDisplays(want []displayInfo, wait time.Duration) {
 			return
 		}
 		if time.Now().After(deadline) {
-			log.Printf("screen: the displays didn't settle in %v after the layout helper failed: %s", wait, describeDisplays())
+			logger.Warn("the displays didn't settle after the layout helper failed", slog.Duration("wait", wait), slog.String("displays", describeDisplays()))
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -173,7 +173,7 @@ func (p *phoneDisplay) Close() {
 		select {
 		case <-p.done:
 		case <-time.After(phoneLayoutCloseWait):
-			log.Printf("screen: the phone layout helper didn't put the desktop back in %v; stopping it", phoneLayoutCloseWait)
+			logger.Warn("the phone layout helper didn't put the desktop back, stopping it", slog.Duration("wait", phoneLayoutCloseWait))
 			_ = p.cmd.Process.Kill()
 			<-p.done
 		}

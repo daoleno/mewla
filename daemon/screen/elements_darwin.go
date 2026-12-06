@@ -7,13 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"log"
+	"log/slog"
 	"math"
 	"strconv"
 	"sync"
 	"time"
 	"unsafe"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 )
@@ -88,7 +89,7 @@ func loadAX() bool {
 		for _, name := range []string{"ApplicationServices", "CoreFoundation"} {
 			lib, err := purego.Dlopen(frameworks+name+".framework/"+name, purego.RTLD_NOW|purego.RTLD_GLOBAL)
 			if err != nil {
-				log.Printf("screen: elements unavailable: %v", err)
+				logger.Warn("screen elements unavailable", applog.Err(err))
 				return
 			}
 			libs[name] = lib
@@ -117,7 +118,7 @@ func loadAX() bool {
 			{&axLib.release, "CoreFoundation", "CFRelease"},
 		} {
 			if _, err := purego.Dlsym(libs[fn.lib], fn.name); err != nil {
-				log.Printf("screen: elements unavailable: no %s", fn.name)
+				logger.Warn("screen elements unavailable, symbol missing", slog.String("symbol", fn.name))
 				return
 			}
 			purego.RegisterLibFunc(fn.ptr, libs[fn.lib], fn.name)
@@ -168,7 +169,7 @@ func loadBatchAX(libs map[string]uintptr) {
 		{&axLib.nullTypeID, "CoreFoundation", "CFNullGetTypeID"},
 	} {
 		if _, err := purego.Dlsym(libs[fn.lib], fn.name); err != nil {
-			log.Printf("screen: reading elements one attribute at a time: no %s", fn.name)
+			logger.Warn("reading elements one attribute at a time, symbol missing", slog.String("symbol", fn.name))
 			return
 		}
 		purego.RegisterLibFunc(fn.ptr, libs[fn.lib], fn.name)
@@ -176,7 +177,7 @@ func loadBatchAX(libs map[string]uintptr) {
 	// A data symbol: its address is the callbacks structure.
 	callbacks, err := purego.Dlsym(libs["CoreFoundation"], "kCFTypeArrayCallBacks")
 	if err != nil || callbacks == 0 {
-		log.Printf("screen: reading elements one attribute at a time: no kCFTypeArrayCallBacks")
+		logger.Warn("reading elements one attribute at a time, symbol missing", slog.String("symbol", "kCFTypeArrayCallBacks"))
 		return
 	}
 	axLib.arrayCallbacks = callbacks

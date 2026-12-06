@@ -34,7 +34,7 @@ func startWindowsHost(t *testing.T) *Client {
 	dir := t.TempDir()
 	socket := filepath.Join(dir, "h.sock")
 	ctx, cancel := context.WithCancel(context.Background())
-	server := NewServer(ServerOptions{SocketPath: socket, HostVersion: "test", Logf: t.Logf})
+	server := NewServer(ServerOptions{SocketPath: socket, HostVersion: "test"})
 	done := make(chan error, 1)
 	go func() { done <- server.Run(ctx) }()
 	t.Cleanup(func() {

@@ -2,10 +2,11 @@ package main
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
@@ -46,8 +47,8 @@ func spawnExitError(workerID, command string, exit watcher.SessionExit) error {
 	if fields := strings.Fields(command); len(fields) > 0 {
 		program = fields[0]
 	}
-	log.Printf("worker launch failed: session=%s command=%q ran=%s exit=%s last output: %q",
-		workerID, command, exit.Ran.Round(time.Millisecond), exit.Status(), exit.TailLine(12, 1200))
+	logger.Error("the Session's agent exited at launch", applog.Session(workerID), slog.String("command", command),
+		slog.Duration("ran", exit.Ran.Round(time.Millisecond)), slog.String("exit", exit.Status()), slog.String("last_output", exit.TailLine(12, 1200)))
 	return &agentExitedError{message: fmt.Sprintf("the Worker's agent did not start: %s (Session %s; its terminal shows the output)",
 		strings.TrimSuffix(exit.Describe(program), "."), workerID)}
 }

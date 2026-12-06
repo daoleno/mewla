@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -65,8 +66,6 @@ type Config struct {
 	// StaticRouteProxyProtocol sends a PROXY protocol v1 header with the
 	// client's address before its bytes on every static route.
 	StaticRouteProxyProtocol bool
-	// Logf receives anonymous operational events. Nil disables logging.
-	Logf func(format string, args ...any)
 	// TURN, when set, issues TURN credentials to registered computers
 	// (turn_request), for Screen's video.
 	TURN *TURNIssuer
@@ -1061,10 +1060,10 @@ func (server *Server) registerRoute(
 		}
 		if replaced != nil {
 			_ = replaced.conn.Close()
-			server.logf("route_replaced route=%s mode=%s", routeTag(routeID), mode)
+			logger.Debug("route replaced", slog.String("route", routeTag(routeID)), slog.String("mode", mode))
 			return
 		}
-		server.logf("route_registered route=%s mode=%s", routeTag(routeID), mode)
+		logger.Debug("route registered", slog.String("route", routeTag(routeID)), slog.String("mode", mode))
 	}()
 	if server.closing {
 		return nil, newRelayRejection(
@@ -1162,7 +1161,7 @@ func (server *Server) expireRoute(session *routeSession) {
 		session.expired(time.Now())
 	server.mu.Unlock()
 	if expired {
-		server.logf("route_expired route=%s", routeTag(session.routeID))
+		logger.Debug("route expired", slog.String("route", routeTag(session.routeID)))
 		_ = session.conn.Close()
 	}
 }
@@ -1190,10 +1189,9 @@ func (server *Server) runRouteSession(ctx context.Context, session *routeSession
 				reply.ExpiresAtMS = expiresAt.UnixMilli()
 			} else {
 				reason := rejectionReasonForError(err, rejectionAuth)
-				server.logf(
-					"grant_renew_rejected route=%s reason=%s",
-					routeTag(session.routeID),
-					reason,
+				logger.Warn("grant renewal rejected",
+					slog.String("route", routeTag(session.routeID)),
+					slog.String("reason", reason),
 				)
 				reply = linkproto.Message{
 					Type:    linkproto.TypeError,
@@ -2073,16 +2071,16 @@ func (server *Server) recordCapacityRejection(reason string, routeID ...string) 
 	total := counter.Add(1)
 	if server.logAllowed(server.capacityLogged[reason]) {
 		if len(routeID) > 0 && routeID[0] != "" {
-			server.logf("capacity_rejected reason=%s route=%s total=%d", reason, routeTag(routeID[0]), total)
+			logger.Warn("capacity rejected", slog.String("reason", reason), slog.String("route", routeTag(routeID[0])), slog.Uint64("total", total))
 			return
 		}
-		server.logf("capacity_rejected reason=%s total=%d", reason, total)
+		logger.Warn("capacity rejected", slog.String("reason", reason), slog.Uint64("total", total))
 	}
 }
 
 func (server *Server) logRouteRejected(routeID, reason string) {
 	if server.logAllowed(&server.rejectionLogged) {
-		server.logf("route_rejected route=%s reason=%s", routeTag(routeID), reason)
+		logger.Warn("route rejected", slog.String("route", routeTag(routeID)), slog.String("reason", reason))
 	}
 }
 
@@ -2090,7 +2088,7 @@ func (server *Server) logRouteRejected(routeID, reason string) {
 // tickets and grants never reach the log.
 func (server *Server) logAdmissionRejected(step, routeID, reason string) {
 	if server.logAllowed(&server.admissionLogged) {
-		server.logf("admission_rejected step=%s route=%s reason=%s", step, routeTag(routeID), reason)
+		logger.Warn("admission rejected", slog.String("step", step), slog.String("route", routeTag(routeID)), slog.String("reason", reason))
 	}
 }
 
@@ -2110,7 +2108,7 @@ func (server *Server) logControlUnanswered(err error, waited time.Duration) {
 	case isTLSError(err):
 		cause = "tls"
 	}
-	server.logf("control_unanswered cause=%s waited=%s", cause, waited.Round(10*time.Millisecond))
+	logger.Warn("control connection closed before a request", slog.String("cause", cause), slog.Duration("waited", waited.Round(10*time.Millisecond)))
 }
 
 func isTLSError(err error) bool {
@@ -2122,19 +2120,13 @@ func isTLSError(err error) bool {
 // logAllowed rate-limits one log stream so a flood of rejections cannot turn
 // into log volume; metrics keep the exact counts.
 func (server *Server) logAllowed(last *atomic.Int64) bool {
-	if server.config.Logf == nil || last == nil {
+	if last == nil {
 		return false
 	}
 	now := time.Now().UnixNano()
 	previous := last.Load()
 	return now-previous >= int64(capacityLogInterval) &&
 		last.CompareAndSwap(previous, now)
-}
-
-func (server *Server) logf(format string, args ...any) {
-	if server.config.Logf != nil {
-		server.config.Logf("relay "+format, args...)
-	}
 }
 
 // routeTag is a short correlation tag that does not reveal the route ID.

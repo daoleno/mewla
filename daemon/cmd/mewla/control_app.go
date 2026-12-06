@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentuse"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/browser"
@@ -553,11 +554,7 @@ func deviceRevokeControlResponseFromResult(
 	durable := persistence.Durable
 	confirmation := "Revoked device " + deviceID + "."
 	if err != nil {
-		log.Printf(
-			"revoked device %q but directory durability is uncertain: %v",
-			deviceID,
-			err,
-		)
+		logger.Warn("revoked device but directory durability is uncertain", applog.Err(err), slog.String("device", deviceID))
 		confirmation = "Revoked device " + deviceID +
 			"; persistence was applied but directory durability is uncertain."
 	}
@@ -854,7 +851,7 @@ func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {
 				if commitErr == nil {
 					commitErr = modelprofiles.ErrPersistDirSync
 				}
-				log.Printf("model profile launch applied with uncertain durability: %v", commitErr)
+				logger.Warn("model profile launch applied with uncertain durability", applog.Err(commitErr))
 			}
 		}
 	}
@@ -918,7 +915,7 @@ func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {
 		}
 		if sendErr != nil {
 			admissionPending = true
-			log.Printf("delegated Session %s remains pending after ambiguous initial submission: %v", workerID, sendErr)
+			workLogger.Warn("delegated Session remains pending after an ambiguous initial submission", applog.Err(sendErr), applog.Session(workerID))
 		}
 		if ownedWork.ID != "" {
 			ownedWork, err = a.brainStore.Work(ownedWork.ID)
@@ -1014,7 +1011,7 @@ func (a *controlApp) recordSpawnWorkWorkerOn(workID, sessionID, name, cwd, execu
 		WorkID: workID, SessionID: sessionID, Name: name, ExecutorID: executorID, Provider: provider, Cwd: cwd,
 		LaunchCommand: launch, Computer: computer, ComputerID: firstNonEmptyString(computerID...),
 	}); err != nil {
-		log.Printf("brain Work %s Worker %s record failed: %v", workID, sessionID, err)
+		workLogger.Error("could not record the Session on its Work", applog.Err(err), applog.Work(workID), applog.Session(sessionID))
 	}
 }
 
@@ -1038,7 +1035,7 @@ func (a *controlApp) keepSpawnAdmissionPending(workerID string, sendErr error) b
 	}
 	presence, err := a.watcher.ProbeSession(workerID)
 	if err != nil {
-		log.Printf("delegated Session %s liveness probe failed after ambiguous initial submission: %v", workerID, err)
+		workLogger.Warn("liveness probe failed after an ambiguous initial submission", applog.Err(err), applog.Session(workerID))
 		return false
 	}
 	return presence == watcher.SessionPresencePresent
@@ -1110,15 +1107,15 @@ func (a *controlApp) recordSpawnWorkFailure(item brain.Work, spawnErr error, aut
 	if watcher.InputOutcomeFromError(spawnErr) == watcher.InputAmbiguous {
 		next = "Delivery is unknown; decide whether to reconcile or submit another attempt."
 		if _, err := a.brainStore.FSM().OpenReview(lifecycle.WorkID(item.ID), "submission_ambiguous", spawnErr.Error()); err != nil {
-			log.Printf("spawn work failure review: %v", err)
+			workLogger.Error("could not open a review for the launch failure", applog.Err(err), applog.Work(item.ID))
 			return
 		}
 		if _, err := a.brainStore.FSM().Amend(lifecycle.WorkID(item.ID), 0, lifecycle.AmendedPayload{NextAction: &next}); err != nil {
-			log.Printf("spawn work failure amendment: %v", err)
+			workLogger.Error("could not amend the Work after the launch failure", applog.Err(err), applog.Work(item.ID))
 			return
 		}
 		if err := a.brainStore.SyncWorkProjection(item.ID); err != nil {
-			log.Printf("spawn work failure projection: %v", err)
+			workLogger.Error("could not sync the Work projection after the launch failure", applog.Err(err), applog.Work(item.ID))
 		}
 		return
 	}
@@ -1132,24 +1129,24 @@ func (a *controlApp) recordSpawnWorkFailure(item brain.Work, spawnErr error, aut
 				WorkID: item.ID, Kind: "launch_failed", DedupeKey: "launch-failed:" + item.ID,
 				SourceName: "worker spawn", Summary: spawnErr.Error(),
 			}); err != nil {
-				log.Printf("spawn work failure event: %v", err)
+				workLogger.Error("could not record the launch failure event on the Work", applog.Err(err), applog.Work(item.ID))
 			}
 		}
 		if _, err := a.brainStore.UpdateWork(item.ID, brain.WorkUpdate{Status: &status, NextAction: &next}); err != nil {
-			log.Printf("spawn work failure update: %v", err)
+			workLogger.Error("could not update the Work after the launch failure", applog.Err(err), applog.Work(item.ID))
 		}
 		return
 	}
 	if _, err := a.brainStore.FSM().OpenReview(lifecycle.WorkID(item.ID), "submission_failed", spawnErr.Error()); err != nil {
-		log.Printf("spawn work failure review: %v", err)
+		workLogger.Error("could not open a review for the launch failure", applog.Err(err), applog.Work(item.ID))
 		return
 	}
 	if _, err := a.brainStore.FSM().Amend(lifecycle.WorkID(item.ID), 0, lifecycle.AmendedPayload{NextAction: &next}); err != nil {
-		log.Printf("spawn work failure amendment: %v", err)
+		workLogger.Error("could not amend the Work after the launch failure", applog.Err(err), applog.Work(item.ID))
 		return
 	}
 	if err := a.brainStore.SyncWorkProjection(item.ID); err != nil {
-		log.Printf("spawn work failure projection: %v", err)
+		workLogger.Error("could not sync the Work projection after the launch failure", applog.Err(err), applog.Work(item.ID))
 	}
 }
 
@@ -1557,7 +1554,7 @@ func (a *controlApp) submitWorkerHandoff(workerID, command, payload, workID stri
 	// non-fatal for the send (the watcher poll re-projects within one poll
 	// interval) but must not be swallowed silently.
 	if _, rebindErr := a.watcher.RebindDelegatedTurnProjection(workerID); rebindErr != nil {
-		log.Printf("delegated Session %s projection rebind failed after accepted input: %v", workerID, rebindErr)
+		workLogger.Warn("projection rebind failed after accepted input", applog.Err(rebindErr), applog.Session(workerID))
 	}
 	return turnID, nil
 }
@@ -1574,7 +1571,7 @@ func (a *controlApp) recordSubmissionFailure(workerID, summary string, outcome w
 	_ = summary
 	_ = outcome
 	if _, rebindErr := a.watcher.RebindDelegatedTurnProjection(workerID); rebindErr != nil {
-		log.Printf("delegated Session %s projection rebind failed after submission failure: %v", workerID, rebindErr)
+		workLogger.Warn("projection rebind failed after a submission failure", applog.Err(rebindErr), applog.Session(workerID))
 	}
 }
 
@@ -1942,12 +1939,12 @@ func setBrainHostExecutor(service *brain.Service, executorID string, wait time.D
 	select {
 	case err := <-done:
 		if err != nil && !brain.HostExitedAtStart(err) && brainHostStartTransient(err) {
-			log.Printf("brain use %s: the agent has not answered yet: %v", executorID, err)
+			brainLogger.Warn("the agent has not answered yet", applog.Err(err), slog.String("executor", executorID))
 			return nil
 		}
 		return err
 	case <-time.After(wait):
-		log.Printf("brain use %s: the agent is still opening after %s", executorID, wait)
+		brainLogger.Info("the agent is still opening", slog.String("executor", executorID), slog.Duration("waited", wait))
 		return nil
 	}
 }
@@ -2382,7 +2379,7 @@ func (a *controlApp) handleProviderSetModels(req control.Request) control.Respon
 		response.PersistenceDurable = durable
 	}
 	if err != nil {
-		log.Printf("provider model support applied with uncertain durability: %v", err)
+		logger.Warn("provider model support applied with uncertain durability", applog.Err(err))
 		response.Confirmation = "Model support updated; persistence was applied but directory durability is uncertain."
 	}
 	return response
@@ -2430,7 +2427,7 @@ func (a *controlApp) providersMutationResponse(proj modelprofiles.ProviderCatalo
 		response.PersistenceDurable = durable
 	}
 	if err != nil {
-		log.Printf("provider catalog mutation applied with uncertain durability: %v", err)
+		logger.Warn("provider catalog mutation applied with uncertain durability", applog.Err(err))
 		response.Confirmation = "Provider catalog updated; persistence was applied but directory durability is uncertain."
 	}
 	return response
@@ -2493,7 +2490,7 @@ func (a *controlApp) handleThreadRuntimeSet(req control.Request) control.Respons
 		response.PersistenceDurable = durable
 	}
 	if err != nil {
-		log.Printf("thread runtime switch applied with uncertain durability: %v", err)
+		logger.Warn("thread runtime switch applied with uncertain durability", applog.Err(err))
 	}
 	return response
 }

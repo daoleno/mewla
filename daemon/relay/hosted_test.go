@@ -9,15 +9,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"fmt"
 	"io"
 	"math/big"
 	"net"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/linkproto"
 	"github.com/daoleno/mewla/daemon/proxyproto"
@@ -811,15 +810,9 @@ func selfSignedCertificate(t *testing.T, host string) tls.Certificate {
 }
 
 func TestRelayLogsAreAnonymousAndRateLimited(t *testing.T) {
-	var mu sync.Mutex
-	var lines []string
+	logs := applogtest.Capture(t)
 	fixture := startRelayFixture(t, func(config *Config) {
 		config.MaxClientsPerIP = 1
-		config.Logf = func(format string, args ...any) {
-			mu.Lock()
-			lines = append(lines, fmt.Sprintf(format, args...))
-			mu.Unlock()
-		}
 	})
 	owner := newDaemonKey(t)
 	other := newDaemonKey(t)
@@ -838,20 +831,18 @@ func TestRelayLogsAreAnonymousAndRateLimited(t *testing.T) {
 		requireClosed(t, fixture.dialClient(t, label+".link.test"), 2*time.Second)
 	}
 
-	mu.Lock()
-	defer mu.Unlock()
-	joined := strings.Join(lines, "\n")
+	joined := logs.String()
 	counts := map[string]int{}
-	for _, line := range lines {
+	for _, line := range strings.Split(joined, "\n") {
 		for _, event := range []string{
-			"route_registered", "route_replaced", "route_rejected", "capacity_rejected",
+			"route registered", "route replaced", "route rejected", "capacity rejected",
 		} {
-			if strings.Contains(line, " "+event+" ") {
+			if strings.Contains(line, event) {
 				counts[event]++
 			}
 		}
 	}
-	for _, event := range []string{"route_registered", "route_replaced", "route_rejected", "capacity_rejected"} {
+	for _, event := range []string{"route registered", "route replaced", "route rejected", "capacity rejected"} {
 		if counts[event] != 1 {
 			t.Fatalf("%s logged %d times:\n%s", event, counts[event], joined)
 		}
@@ -899,20 +890,11 @@ func TestOneSourceIPHoldsAtMostItsShareOfARoute(t *testing.T) {
 // admission rejections were not logged at all; both must leave a line that
 // names the cause without aliases, tickets or the route ID itself.
 func TestRelayLogsUnansweredControlAndAdmissionRejections(t *testing.T) {
-	var mu sync.Mutex
-	var lines []string
-	fixture := startRelayFixture(t, func(config *Config) {
-		config.Logf = func(format string, args ...any) {
-			mu.Lock()
-			lines = append(lines, fmt.Sprintf(format, args...))
-			mu.Unlock()
-		}
-	})
-	logged := func(prefix string) string {
-		mu.Lock()
-		defer mu.Unlock()
-		for _, line := range lines {
-			if strings.HasPrefix(line, prefix) {
+	logs := applogtest.Capture(t)
+	fixture := startRelayFixture(t, nil)
+	logged := func(message string) string {
+		for _, line := range strings.Split(logs.String(), "\n") {
+			if strings.Contains(line, message) {
 				return line
 			}
 		}
@@ -925,10 +907,10 @@ func TestRelayLogsUnansweredControlAndAdmissionRejections(t *testing.T) {
 	}
 	_ = conn.Close()
 	deadline := time.Now().Add(2 * time.Second)
-	for logged("relay control_unanswered") == "" && time.Now().Before(deadline) {
+	for logged("control connection closed before a request") == "" && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if line := logged("relay control_unanswered"); !strings.Contains(line, "cause=closed_by_connector") {
+	if line := logged("control connection closed before a request"); !strings.Contains(line, "cause=closed_by_connector") {
 		t.Fatalf("unanswered control line = %q", line)
 	}
 
@@ -937,17 +919,16 @@ func TestRelayLogsUnansweredControlAndAdmissionRejections(t *testing.T) {
 	fixture.requireRejected(t, linkRequest(t, manager, linkproto.TypeAdmissionRequest, routeID, "", func(message *linkproto.Message) {
 		message.TTLSeconds = 60
 	}), "")
-	line := logged("relay admission_rejected")
-	if !strings.Contains(line, "step=request route=") || strings.Contains(line, routeID) {
+	line := logged("admission rejected")
+	if !strings.Contains(line, "step=request  route=") || strings.Contains(line, routeID) {
 		t.Fatalf("admission rejection line = %q", line)
 	}
 }
 
 // A rejection by a per-computer limit says which computer, by hash tag.
 func TestCapacityRejectionNamesTheRouteByTagOnly(t *testing.T) {
-	var lines []string
+	logs := applogtest.Capture(t)
 	config := DefaultConfig(strings.Repeat("a", 32))
-	config.Logf = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 	server, err := New(config)
 	if err != nil {
 		t.Fatal(err)
@@ -962,11 +943,11 @@ func TestCapacityRejectionNamesTheRouteByTagOnly(t *testing.T) {
 	if server.reserveRouteSource(session, "203.0.113.9") {
 		t.Fatal("source exceeded its share")
 	}
-	want := "relay capacity_rejected reason=clients_per_route_ip route=" + routeTag(routeID) + " total=1"
-	if len(lines) != 1 || lines[0] != want {
-		t.Fatalf("log = %q, want %q", lines, want)
+	want := "WARN  relay      capacity rejected  reason=clients_per_route_ip  route=" + routeTag(routeID) + "  total=1"
+	if got := strings.TrimSpace(logs.String()); got != want {
+		t.Fatalf("log = %q, want %q", got, want)
 	}
-	if strings.Contains(strings.Join(lines, "\n"), routeID) {
+	if strings.Contains(logs.String(), routeID) {
 		t.Fatal("the log carries the route ID")
 	}
 }

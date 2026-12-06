@@ -2,9 +2,9 @@ package brain
 
 import (
 	"fmt"
-	"log"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -128,7 +128,7 @@ func (s *Service) prepareHostLaunch(executor work.WorkerExecutor, id, command, r
 			if planErr == nil {
 				planErr = modelprofiles.ErrPersistDirSync
 			}
-			log.Printf("brain host profile prepare applied; Commit is durability barrier (prepare uncertain: %v)", planErr)
+			logger.Warn("host profile prepare applied but not known to be durable; commit is the durability barrier", applog.Err(planErr))
 		}
 	}
 	return p, nil

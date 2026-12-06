@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 	"unsafe"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // agentDisplay is the virtual display agents' apps wait on. It is made when
@@ -206,7 +208,7 @@ func (b *macBackend) ParkApp(ctx context.Context, pid int) error {
 		slot := d.slotLocked(pid)
 		target := d.bounds.Min.Add(image.Pt(40+(slot%2)*800+30*i, 60+(slot/2%2)*480+30*i))
 		if err := setWindowPosition(pid, i, target); err != nil {
-			log.Printf("screen: agent display: %v", err)
+			logger.Warn("couldn't move a window onto the agent display", applog.Err(err))
 			continue
 		}
 		moved++
@@ -217,7 +219,7 @@ func (b *macBackend) ParkApp(ctx context.Context, pid int) error {
 		d.releaseIfIdleLocked()
 		return errors.New("the app wouldn't let its windows be moved")
 	}
-	log.Printf("screen: agent display: parked pid %d (%d of %d windows on it)", pid, moved, len(positions))
+	logger.Debug("parked an app's windows on the agent display", slog.Int("pid", pid), slog.Int("moved", moved), slog.Int("windows", len(positions)))
 	// Check where they are now: an app can accept a move and not make it.
 	time.Sleep(150 * time.Millisecond)
 	if after, ok, err := windowPositions(pid); err == nil {
@@ -252,7 +254,7 @@ func (b *macBackend) RestoreApp(pid int) error {
 	if err != nil {
 		// The app quit, or its windows can't be read now: what is left on the
 		// display is the guard's to put back.
-		log.Printf("screen: agent display: pid %d's windows can't be read to put back: %v", pid, err)
+		logger.Warn("an app's windows can't be read to put back", slog.Int("pid", pid), applog.Err(err))
 		return nil
 	}
 	displays, _ := activeDisplays()
@@ -278,9 +280,9 @@ func (b *macBackend) RestoreApp(pid int) error {
 		}
 	}
 	if failed != nil {
-		log.Printf("screen: agent display: pid %d's windows weren't all put back (the guard will): %v", pid, failed)
+		logger.Warn("an app's windows weren't all put back, the guard will", slog.Int("pid", pid), applog.Err(failed))
 	} else {
-		log.Printf("screen: agent display: put back pid %d", pid)
+		logger.Debug("put an app's windows back", slog.Int("pid", pid))
 	}
 	return failed
 }

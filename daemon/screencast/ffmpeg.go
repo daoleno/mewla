@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // The encoder is the computer's own ffmpeg, run as a helper process: Mewla
@@ -394,7 +396,9 @@ func (e *ffmpegEncoder) takeSpare(w, h int, rgb bool) (*ffmpegProcess, error) {
 func (e *ffmpegEncoder) Encode(p Picture, key bool) ([]byte, error) {
 	au, err := e.encode(p, key)
 	for err != nil && len(e.next) > 0 {
-		log.Printf("screencast: %s encoder failed at %dx%d (%v); %s from now on", e.kind.name, p.Width, p.Height, err, e.next[0].name)
+		logger.Warn("screencast encoder failed, switching to the next",
+			slog.String("encoder", e.kind.name), slog.String("next", e.next[0].name),
+			slog.Int("width", p.Width), slog.Int("height", p.Height), applog.Err(err))
 		e.kind, e.next = e.next[0], e.next[1:]
 		e.dropSpare()
 		if e.cur != nil {

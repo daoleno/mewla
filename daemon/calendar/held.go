@@ -3,11 +3,11 @@ package calendar
 import (
 	"context"
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -176,7 +176,7 @@ func (s *Scheduler) reconcileHeld(ctx context.Context, holder ActionHolder, item
 	if refused {
 		if !sameHold(run.Held, &hold) {
 			if run.Held == nil {
-				log.Printf("calendar: %s held: its agent was refused by the provider (%s); it continues once the provider answers", item.ID, hold.Kind)
+				logger.Info("scheduled item held, its agent was refused by the provider; it continues once the provider answers", "item", item.ID, "reason", hold.Kind)
 			}
 			if _, err := s.store.SetRunHold(item.ID, run.ID, &hold); err != nil {
 				s.note("calendar set-hold "+item.ID, err)
@@ -187,7 +187,7 @@ func (s *Scheduler) reconcileHeld(ctx context.Context, holder ActionHolder, item
 			return true
 		}
 		if err := holder.ContinueScheduledAction(item, run); err != nil {
-			log.Printf("WARN calendar: continue held %s: %v", item.ID, err)
+			logger.Warn("cannot continue held scheduled item", applog.Err(err), "item", item.ID)
 			return true
 		}
 		hold.Continued = refusal.ActivityID
@@ -209,14 +209,14 @@ func (s *Scheduler) reconcileHeld(ctx context.Context, holder ActionHolder, item
 	defer s.endLaunch(item.ID)
 	result, err := s.runner.RunScheduledAction(ctx, item, run)
 	if err != nil && !result.Launched {
-		log.Printf("WARN calendar: start held %s again: %v", item.ID, err)
+		logger.Warn("cannot start held scheduled item again", applog.Err(err), "item", item.ID)
 		return true
 	}
 	if _, err := s.store.RecordLaunch(item.ID, run.ID, result.WorkID, result.WorkerSession); err != nil {
 		s.note("calendar record-relaunch "+item.ID, err)
 		return true
 	}
-	log.Printf("calendar: %s started again in %s: its first agent was refused by the provider before doing any work", item.ID, result.WorkerSession)
+	logger.Info("held scheduled item started again, its first agent was refused before doing any work", "item", item.ID, applog.Session(result.WorkerSession))
 	return true
 }
 

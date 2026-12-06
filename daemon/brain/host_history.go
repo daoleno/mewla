@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // hostSessionHistoryName is the append-only log of every provider
@@ -55,7 +56,7 @@ func archiveHostSessionBinding(path string, next *hostSessionFile) {
 	logPath := filepath.Join(filepath.Dir(path), hostSessionHistoryName)
 	existing, err := readHostSessionHistory(logPath)
 	if err != nil {
-		log.Printf("brain host session history read failed: %v", err)
+		logger.Warn("host session history read failed", applog.Err(err))
 		return
 	}
 	for _, current := range existing {
@@ -64,7 +65,7 @@ func archiveHostSessionBinding(path string, next *hostSessionFile) {
 		}
 	}
 	if err := appendJSONLine(logPath, entry); err != nil {
-		log.Printf("brain host session history append failed: %v", err)
+		logger.Warn("host session history append failed", applog.Err(err))
 	}
 }
 

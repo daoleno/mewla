@@ -19,12 +19,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/linkproto"
@@ -67,7 +68,6 @@ type Config struct {
 	// GrantKeys verify the account service's route grants.
 	GrantKeys []ed25519.PublicKey
 	Now       func() time.Time
-	Logf      func(format string, args ...any)
 
 	MaxMailboxesPerAccount int
 	MaxMessageBytes        int64
@@ -106,9 +106,6 @@ func New(config Config) (*Service, error) {
 	}
 	if config.Now == nil {
 		config.Now = time.Now
-	}
-	if config.Logf == nil {
-		config.Logf = log.Printf
 	}
 	if config.MaxMailboxesPerAccount <= 0 {
 		config.MaxMailboxesPerAccount = DefaultMaxMailboxesPerAccount
@@ -283,7 +280,7 @@ func (s *Service) handleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ok {
-			s.config.Logf("mail: mailbox created account=%s machine=%s", shortID(c.AccountID), shortID(c.MachineID))
+			logger.Info("mailbox created", slog.String("account", shortID(c.AccountID)), slog.String("machine", shortID(c.MachineID)))
 			writeJSON(w, http.StatusCreated, mailboxOf(row))
 			return
 		}
@@ -339,7 +336,7 @@ func (s *Service) handleRelease(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "release mailbox", err)
 		return
 	}
-	s.config.Logf("mail: mailbox released machine=%s", shortID(callerOf(r).MachineID))
+	logger.Info("mailbox released", slog.String("machine", shortID(callerOf(r).MachineID)))
 	writeJSON(w, http.StatusOK, map[string]any{"released": address})
 }
 
@@ -593,16 +590,16 @@ func (s *Service) Expire(ctx context.Context) {
 	now := s.now()
 	n, err := s.config.Store.expire(ctx, now.Add(-s.config.Retention).UnixMilli(), now.Add(-s.config.StandingRetention).UnixMilli(), dayOf(now)-2)
 	if err != nil {
-		s.config.Logf("mail: expire: %v", err)
+		logger.Error("could not expire old messages", applog.Err(err))
 		return
 	}
 	if n > 0 {
-		s.config.Logf("mail: expired %d unfetched messages", n)
+		logger.Info("expired unfetched messages", slog.Int64("count", n))
 	}
 	if n, err := s.config.Store.forget(ctx, now.Add(-ForgetAfter).UnixMilli()); err != nil {
-		s.config.Logf("mail: forget: %v", err)
+		logger.Error("could not forget closed mailboxes", applog.Err(err))
 	} else if n > 0 {
-		s.config.Logf("mail: forgot the owners of %d closed mailboxes", n)
+		logger.Info("forgot the owners of closed mailboxes", slog.Int64("count", n))
 	}
 }
 
@@ -713,7 +710,7 @@ func shortID(id string) string {
 }
 
 func (s *Service) internalError(w http.ResponseWriter, operation string, err error) {
-	s.config.Logf("mail: %s: %v", operation, err)
+	logger.Error("request failed", applog.Err(err), slog.String("operation", operation))
 	writeError(w, http.StatusInternalServerError, "internal")
 }
 

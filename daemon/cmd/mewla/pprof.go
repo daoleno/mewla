@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/pprof"
@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/procspawn"
 )
 
@@ -51,9 +52,9 @@ func startPprof(ctx context.Context) error {
 	}()
 	go func() {
 		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
-			log.Printf("WARN pprof listener stopped: %v", err)
+			pprofLogger.Warn("pprof listener stopped", applog.Err(err))
 		}
 	}()
-	log.Printf("pprof listening on %s", listener.Addr())
+	pprofLogger.Info("pprof listening", slog.String("addr", listener.Addr().String()))
 	return nil
 }

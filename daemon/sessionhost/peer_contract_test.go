@@ -11,10 +11,11 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
 // probeEnv makes the test binary act as another user's client: it dials the
@@ -98,16 +99,9 @@ func TestAnotherUserCannotConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var logMu sync.Mutex
-	var logs []string
+	logs := applogtest.Capture(t)
 	socket := filepath.Join(dir, "h.sock")
-	h := startHost(t, ServerOptions{SocketPath: socket, Logf: func(format string, args ...any) {
-		line := fmt.Sprintf(format, args...)
-		logMu.Lock()
-		logs = append(logs, line)
-		logMu.Unlock()
-		t.Logf("host: %s", line)
-	}})
+	h := startHost(t, ServerOptions{SocketPath: socket})
 	// Model a permission mistake: the socket file open to everyone.
 	if err := os.Chmod(socket, 0o777); err != nil {
 		t.Fatal(err)
@@ -135,14 +129,7 @@ func TestAnotherUserCannotConnect(t *testing.T) {
 		t.Fatalf("the probe ran as this user, not another one: %s", out)
 	}
 	waitFor(t, 5*time.Second, "refusal logged", func() bool {
-		logMu.Lock()
-		defer logMu.Unlock()
-		for _, line := range logs {
-			if strings.HasPrefix(line, "refused a connection from uid ") {
-				return true
-			}
-		}
-		return false
+		return strings.Contains(logs.String(), "refused a connection from another user")
 	})
 	if list, err := owner.List(ctxT(t)); err != nil || len(list) != 1 || !list[0].Alive {
 		t.Fatalf("sessions after the refusal: %+v, %v", list, err)

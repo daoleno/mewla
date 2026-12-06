@@ -5,7 +5,6 @@ package watcher
 import (
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/gc"
 	"github.com/daoleno/mewla/daemon/statedir"
 	"github.com/daoleno/mewla/daemon/userunit"
@@ -203,9 +203,9 @@ func (m *portableDelegatedResourceManager) stopLease(unit, reason string) error 
 	// First the Session's slice: it holds what the owned-process match cannot
 	// find (setsid plus env -i, tmux panes, a nested Mewla's host).
 	if slices, err := stopSessionSlice(unit); err != nil && !errors.Is(err, userunit.ErrUnsupported) {
-		log.Printf("watcher: stop the slice of %s: %v", unit, err)
+		logger.Warn("cannot stop the slice of a Session", applog.Err(err), "unit", unit)
 	} else if len(slices) > 0 {
-		log.Printf("watcher: stopped %s", strings.Join(slices, ", "))
+		logger.Info("stopped Session slices", "slices", strings.Join(slices, ", "))
 	}
 	lease, err := workerproc.ReadLease(path)
 	switch {
@@ -243,14 +243,14 @@ func (m *portableDelegatedResourceManager) moveKept(unit string) {
 	}
 	notes, err := gc.MoveKept(m.stateRoot(), unit, tempDir)
 	if err != nil {
-		log.Printf("watcher: move what %s kept: %v", unit, err)
+		logger.Warn("cannot move what a Session kept", applog.Err(err), "unit", unit)
 	}
 	for _, note := range notes {
 		if note.Gone {
-			log.Printf("watcher: keep %s dropped: %s was no longer there when its Session ended", note.Keep.ID, note.Keep.Path)
+			logger.Info("kept file dropped, it was no longer there when its Session ended", "keep", note.Keep.ID, "path", note.Keep.Path)
 			continue
 		}
-		log.Printf("watcher: kept %s as %s until %s", note.Keep.Path, note.Keep.Moved, note.Keep.Until.Format(time.RFC3339))
+		logger.Info("kept file moved out of the Session scratch", "path", note.Keep.Path, "moved", note.Keep.Moved, "until", note.Keep.Until.Format(time.RFC3339))
 	}
 }
 
@@ -366,7 +366,7 @@ func (m *portableDelegatedResourceManager) noteScratchKept(unit string, err *scr
 	m.keptLogged[unit] = line
 	m.mu.Unlock()
 	if !same {
-		log.Printf("watcher: %s", line)
+		logger.Info("kept the scratch of a closed Session, it is still in use", applog.Err(err), "unit", unit)
 	}
 }
 

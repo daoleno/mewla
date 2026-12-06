@@ -3,7 +3,7 @@ package watcher
 import (
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
@@ -198,7 +198,9 @@ func (s *ResourceSampler) Sample(w *Watcher, now time.Time) (MachineResourceSnap
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.reloadResourceConfig(); err != nil {
-		log.Printf("resource thresholds unchanged: %v", err)
+		changes.Err(logger, slog.LevelWarn, "resource thresholds", "resource thresholds unchanged", err)
+	} else if changes.Cleared("resource thresholds") {
+		logger.Info("resource thresholds load again")
 	}
 	snap := s.samplePlatform(now)
 	snap.Version = 2
@@ -209,7 +211,9 @@ func (s *ResourceSampler) Sample(w *Watcher, now time.Time) (MachineResourceSnap
 	state, signals, notify := s.machine.Step(snap, now)
 	if !notify && s.machine.candidate != climbing {
 		if err := s.saveResourceState(); err != nil {
-			log.Printf("resource pressure state persistence: %v", err)
+			changes.Err(logger, slog.LevelWarn, "resource state", "cannot save the resource pressure state", err)
+		} else if changes.Cleared("resource state") {
+			logger.Info("the resource pressure state saves again")
 		}
 	}
 	snap.State = state
@@ -281,7 +285,9 @@ func (s *ResourceSampler) Sample(w *Watcher, now time.Time) (MachineResourceSnap
 	event.Warning = MemoryWarning(event)
 	s.pending = append(s.pending, event)
 	if err := s.saveResourceState(); err != nil {
-		log.Printf("resource pressure event persistence: %v", err)
+		changes.Err(logger, slog.LevelWarn, "resource event", "cannot save the resource pressure event", err)
+	} else if changes.Cleared("resource event") {
+		logger.Info("the resource pressure event saves again")
 	}
 	return snap, &event
 }

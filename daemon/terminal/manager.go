@@ -3,9 +3,9 @@ package terminal
 import (
 	"context"
 	"fmt"
-	"log"
 	"sync"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/diag"
 )
 
@@ -61,7 +61,7 @@ func (s *managedSession) cleanup() {
 	if err := s.close(); err != nil {
 		session := s.waitForSession()
 		if session != nil {
-			log.Printf("close terminal session %s: %v", session.ID(), err)
+			logger.Warn("cannot close terminal session", applog.Err(err), "terminal", session.ID())
 		}
 	}
 }
@@ -136,7 +136,7 @@ func (m *Manager) Open(ownerID, backendName, targetID string, opts OpenOptions, 
 	m.mu.Unlock()
 	for _, id := range existing {
 		if err := m.Close(ownerID, id); err != nil {
-			log.Printf("close existing terminal session %s for target %s: %v", id, targetID, err)
+			logger.Warn("cannot close existing terminal session", applog.Err(err), "terminal", id, "target", targetID)
 		}
 	}
 

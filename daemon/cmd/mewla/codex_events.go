@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
+	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/agentevents/codex"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/codexctl"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
@@ -242,7 +244,7 @@ func (s *codexSession) run(ctx context.Context) {
 	if err == nil && len(ids) > 0 {
 		id, err := client.ResolveThread(ctx, s.cwd)
 		if err != nil {
-			log.Printf("codex events: %s could not name its thread in %q: %v", s.workerID, s.cwd, err)
+			eventsLogger.Warn("Codex Session could not name its thread", applog.Err(err), applog.Session(s.workerID), slog.String("path", s.cwd))
 		} else {
 			path, _ := client.ThreadPath(ctx, id)
 			known, _ := json.Marshal(map[string]any{"thread": map[string]any{"id": id, "ephemeral": false, "path": path}})
@@ -282,7 +284,7 @@ func (s *codexSession) run(ctx context.Context) {
 			attaching = false
 			if outcome.err != nil {
 				if outcome.tries > 1 {
-					log.Printf("codex events: %s could not attach to its thread: %v", s.workerID, outcome.err)
+					eventsLogger.Warn("Codex Session could not attach to its thread", applog.Err(outcome.err), applog.Session(s.workerID))
 				}
 				// Try again when the thread next goes active.
 				if s.mapper.Active() && outcome.tries == 1 {
@@ -307,7 +309,7 @@ func (s *codexSession) run(ctx context.Context) {
 			delete(pending, e.ApprovalID)
 			if response, ok := s.mapper.Decision(e.ApprovalID, e.OptionID); ok {
 				if err := client.Respond(id, response); err != nil {
-					log.Printf("codex events: %s could not answer approval %s: %v", s.workerID, e.ApprovalID, err)
+					eventsLogger.Warn("Codex approval could not be answered", applog.Err(err), applog.Session(s.workerID), slog.String("approval", e.ApprovalID))
 				}
 			}
 		}
@@ -382,7 +384,7 @@ func (s *codexSession) dial(ctx context.Context) *codexctl.Client {
 			return client
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
-			log.Printf("codex events: %s: no app-server at %s: %v", s.workerID, s.socket, err)
+			eventsLogger.Warn("no Codex app-server to follow the Session", applog.Err(err), applog.Session(s.workerID), slog.String("socket", s.socket))
 			return nil
 		}
 		select {
@@ -470,7 +472,7 @@ func stopCodexTurnCommands(ctx context.Context, client *codexctl.Client, thread 
 	}
 	terminals, err := client.ListBackgroundTerminals(ctx, thread)
 	if err != nil {
-		log.Printf("codex events: cannot list the background terminals of thread %s: %v", thread, err)
+		eventsLogger.Warn("cannot list the background terminals of a Codex thread", applog.Err(err), slog.String("thread", thread))
 		stopped := make([]agentevents.StoppedCommand, 0, len(open))
 		for _, command := range open {
 			stopped = append(stopped, agentevents.StoppedCommand{Command: command.command, Reason: "Codex could not list its background terminals"})
@@ -490,7 +492,7 @@ func stopCodexTurnCommands(ctx context.Context, client *codexctl.Client, thread 
 		terminated, err := client.TerminateBackgroundTerminal(ctx, thread, terminal.ProcessID)
 		switch {
 		case err != nil:
-			log.Printf("codex events: cannot terminate background terminal %s of thread %s: %v", terminal.ProcessID, thread, err)
+			eventsLogger.Warn("cannot terminate a background terminal of a Codex thread", applog.Err(err), slog.String("thread", thread), slog.String("terminal", fmt.Sprint(terminal.ProcessID)))
 			result.Reason = "Codex refused to end it"
 		case !terminated:
 			result.Reason = "Codex no longer had it"

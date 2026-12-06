@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/google/uuid"
 )
@@ -254,7 +255,7 @@ func unitSurvivors(manager delegatedResourceManager, unit, control string) ([]ag
 	}
 	survivors, err := reuser.Survivors(unit)
 	if err != nil {
-		log.Printf("agent relaunch: list what unit %s left running: %v", unit, err)
+		logger.Warn("agent relaunch cannot list what the unit left running", applog.Err(err), "unit", unit)
 	}
 	control = strings.TrimSpace(control)
 	if control == "" {
@@ -337,7 +338,7 @@ func (w *Watcher) retellAfterRelaunch(ledger AgentRelaunchLedger, report agentAf
 	supervisor := w.agentRelaunch()
 	told, err := ledger.ReportAgentEnd(report.end, report.plan)
 	if err != nil {
-		log.Printf("agent relaunch: report %s: %v", report.end.SessionID, err)
+		logger.Warn("agent relaunch cannot report the end", applog.Err(err), applog.Session(report.end.SessionID))
 	}
 	supervisor.mu.Lock()
 	defer supervisor.mu.Unlock()
@@ -423,7 +424,7 @@ func (w *Watcher) waitForControl(ledger AgentRelaunchLedger, end AgentEnd, plan 
 		return
 	}
 	if !waiting {
-		log.Printf("agent relaunch: %s %s; waiting for its app-server to finish its turn and exit", end.SessionID, end.Cause())
+		logger.Info("agent ended, waiting for its app-server to finish its turn and exit", applog.Session(end.SessionID), "cause", end.Cause())
 	}
 	supervisor.setLine(end.SessionID, agentRelaunchLine{kind: agentLineRestarting, text: "Restarting after its turn ends"})
 	supervisor.mu.Lock()
@@ -478,7 +479,7 @@ func (w *Watcher) providerTest(end AgentEnd) bool {
 		return false // it answers again: an ordinary start, and no probe taken
 	}
 	if now.Sub(wait.since) >= agentProviderWaitLimit {
-		log.Printf("agent relaunch: %s waited %s for its provider (%s); started again as the test", sessionID, agentProviderWaitLimit, wait.provider)
+		logger.Info("agent waited for its provider long enough, starting again as the test", applog.Session(sessionID), "waited", agentProviderWaitLimit, "provider", wait.provider)
 		return true
 	}
 	sends := end.TurnID != "" || (end.PendingTurnID != "" && end.PromptDelivery == PromptNotHeld)
@@ -486,7 +487,7 @@ func (w *Watcher) providerTest(end AgentEnd) bool {
 		return false
 	}
 	if granted, _ := w.ProviderProbe(wait.provider, now); granted {
-		log.Printf("agent relaunch: %s holds %s's probe; started again as the test", sessionID, wait.provider)
+		logger.Info("agent holds the provider probe, starting again as the test", applog.Session(sessionID), "provider", wait.provider)
 		return true
 	}
 	wait.asks++
@@ -754,9 +755,10 @@ func (w *Watcher) observeAgentEnd(item preparedPollWorker, turn TurnSnapshot, ha
 	end.ProviderTest = w.providerTest(end)
 	plan, err := ledger.PlanAgentRelaunch(end)
 	if err != nil {
-		log.Printf("agent relaunch: plan for %s: %v", item.id, err)
+		changes.Err(logger, slog.LevelWarn, "relaunch plan "+item.id, "agent relaunch cannot plan", err, applog.Session(item.id))
 		return false, ""
 	}
+	changes.Cleared("relaunch plan " + item.id)
 	supervisor.mu.Lock()
 	supervisor.decided[item.id] = agentEndDecision{endedAt: exit.EndedAt, plan: plan}
 	if wait, held := supervisor.providerWait[item.id]; plan.Action != AgentEndWait || (held && !wait.endedAt.Equal(exit.EndedAt)) {
@@ -777,7 +779,7 @@ func (w *Watcher) observeAgentEnd(item preparedPollWorker, turn TurnSnapshot, ha
 		supervisor.decided[item.id] = agentEndDecision{endedAt: exit.EndedAt, plan: plan, recheck: now.Add(agentEndWaitEvery)}
 		if _, held := supervisor.providerWait[item.id]; !held {
 			supervisor.providerWait[item.id] = providerWait{endedAt: exit.EndedAt, provider: plan.Provider, since: now, nextAsk: now.Add(agentProviderAsks[0])}
-			log.Printf("agent relaunch: %s %s", item.id, plan.Words)
+			logger.Info("agent relaunch waits", applog.Session(item.id), "words", plan.Words)
 		}
 		supervisor.mu.Unlock()
 		return true, ""
@@ -805,7 +807,7 @@ func (w *Watcher) tellAgentEnd(ledger AgentRelaunchLedger, end AgentEnd, plan Ag
 	supervisor := w.agentRelaunch()
 	told, err := ledger.ReportAgentEnd(end, plan)
 	if err != nil {
-		log.Printf("agent relaunch: report %s: %v", end.SessionID, err)
+		logger.Warn("agent relaunch cannot report the end", applog.Err(err), applog.Session(end.SessionID))
 	}
 	supervisor.mu.Lock()
 	defer supervisor.mu.Unlock()
@@ -874,7 +876,7 @@ func (w *Watcher) storeAgentEnd(sessionID string, record agentEndRecord) {
 		err = w.sessions().setRelaunchData(sessionID, hostDataAgentEnd, string(raw))
 	}
 	if err != nil {
-		log.Printf("agent relaunch: keep the decision on %s: %v", sessionID, err)
+		logger.Warn("agent relaunch cannot keep the decision", applog.Err(err), applog.Session(sessionID))
 	}
 }
 
@@ -900,7 +902,7 @@ func (w *Watcher) relaunchAgent(ledger AgentRelaunchLedger, end AgentEnd, plan A
 	fresh, err := ledger.PlanAgentRelaunch(end)
 	if err != nil || fresh.Action != AgentEndRelaunch {
 		if err != nil {
-			log.Printf("agent relaunch: re-plan for %s: %v", end.SessionID, err)
+			logger.Warn("agent relaunch cannot re-plan", applog.Err(err), applog.Session(end.SessionID))
 		}
 		supervisor.setLine(end.SessionID, agentRelaunchLine{})
 		supervisor.mu.Lock()
@@ -935,7 +937,7 @@ func (w *Watcher) relaunchAgent(ledger AgentRelaunchLedger, end AgentEnd, plan A
 		return
 	} else if err != nil && w.sessionClosedDuring(end.SessionID, err) {
 		// The Worker was closed while it waited: nothing to start, no try.
-		log.Printf("agent relaunch: %s was closed before it was started again", end.SessionID)
+		logger.Info("session was closed before its agent was started again", applog.Session(end.SessionID))
 		supervisor.setLine(end.SessionID, agentRelaunchLine{})
 		supervisor.mu.Lock()
 		delete(supervisor.decided, end.SessionID)
@@ -945,13 +947,13 @@ func (w *Watcher) relaunchAgent(ledger AgentRelaunchLedger, end AgentEnd, plan A
 	} else if err != nil {
 		// A start that fails is a try: it counts toward the bound, so the next
 		// poll waits its backoff, and at the bound Brain hears why.
-		log.Printf("agent relaunch: %s could not start again: %v", end.SessionID, err)
+		logger.Warn("agent could not start again", applog.Err(err), applog.Session(end.SessionID))
 		if recordErr := ledger.RecordAgentRelaunch(AgentRelaunch{
 			WorkID: plan.WorkID, SessionID: end.SessionID, Conversation: plan.Conversation, Attempt: plan.Attempt,
 			Cause: end.Cause(), ExitCode: end.Exit.Code, ExitSignal: end.Exit.Signal, EndedAt: end.Exit.EndedAt,
 			FromTurnID: plan.TurnID, Outcome: "start_failed", Error: err.Error(), Name: plan.Agent, At: supervisor.now().UTC(),
 		}); recordErr != nil {
-			log.Printf("agent relaunch: record %s: %v", end.SessionID, recordErr)
+			logger.Warn("agent relaunch cannot record the failed start", applog.Err(recordErr), applog.Session(end.SessionID))
 		}
 		supervisor.mu.Lock()
 		delete(supervisor.decided, end.SessionID)
@@ -985,7 +987,7 @@ func (w *Watcher) relaunchAgent(ledger AgentRelaunchLedger, end AgentEnd, plan A
 			record.TurnID, record.Outcome = turnID, "continuation_unknown"
 		}
 		if submitErr != nil {
-			log.Printf("agent relaunch: continuation for %s: %v", end.SessionID, submitErr)
+			logger.Warn("agent relaunch continuation was not submitted", applog.Err(submitErr), applog.Session(end.SessionID))
 		}
 	} else if plan.PendingTurnID != "" {
 		w.deliverPromptInFlight(ledger, end, plan, &record)
@@ -994,7 +996,7 @@ func (w *Watcher) relaunchAgent(ledger AgentRelaunchLedger, end AgentEnd, plan A
 	// in flight, its continuation taken.
 	record.At = supervisor.now().UTC()
 	if err := ledger.RecordAgentRelaunch(record); err != nil {
-		log.Printf("agent relaunch: record %s: %v", end.SessionID, err)
+		logger.Warn("agent relaunch cannot record the relaunch", applog.Err(err), applog.Session(end.SessionID))
 	}
 	if record.Outcome == "not_ready" {
 		// Started but never showed its input: a dead agent is seen again on the

@@ -1,13 +1,11 @@
 package brain
 
 import (
-	"bytes"
-	"log"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
@@ -31,9 +29,7 @@ func TestFirstBrainHostUsesAnInstalledExecutor(t *testing.T) {
 		"claude": {Command: "claude", Kind: "claude"},
 	}))
 
-	var logged bytes.Buffer
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	logged := applogtest.Capture(t)
 
 	if got := service.hostExecutor().ID; got != "claude" {
 		t.Fatalf("nothing installed: host = %q, want claude, the first in the shared order", got)
@@ -42,7 +38,7 @@ func TestFirstBrainHostUsesAnInstalledExecutor(t *testing.T) {
 	if got := service.hostExecutor().ID; got != "codex" {
 		t.Fatalf("only Codex installed: host = %q, want codex", got)
 	}
-	if logged.Len() != 0 {
+	if logged.String() != "" {
 		t.Fatalf("one installed agent logged a default pick: %q", logged.String())
 	}
 	installed["claude"] = true
@@ -51,10 +47,10 @@ func TestFirstBrainHostUsesAnInstalledExecutor(t *testing.T) {
 			t.Fatalf("both installed: host = %q, want claude first", got)
 		}
 	}
-	if got := strings.Count(logged.String(), "brain host:"); got != 1 {
+	if got := strings.Count(logged.String(), "no agent chosen yet"); got != 1 {
 		t.Fatalf("default pick logged %d times, want once: %q", got, logged.String())
 	}
-	if !strings.Contains(logged.String(), "using claude by default (also installed: codex)") ||
+	if !strings.Contains(logged.String(), "agent=claude  also_installed=codex") ||
 		!strings.Contains(logged.String(), "mewla brain use <claude|codex>") {
 		t.Fatalf("default pick log = %q", logged.String())
 	}

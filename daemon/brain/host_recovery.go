@@ -3,10 +3,10 @@ package brain
 import (
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -227,7 +227,7 @@ const (
 func (s *Service) noteHostRestartedFresh(hostID, executorID string) {
 	threadID, err := s.store.ChatThreadID()
 	if err != nil || strings.TrimSpace(threadID) == "" {
-		log.Printf("brain host restarted fresh as %s; no Chat thread for the notice: %v", hostID, err)
+		logger.Warn("host restarted fresh but there is no Chat thread for the notice", applog.Session(hostID), applog.Err(err))
 		return
 	}
 	if _, err := s.store.AppendTimelineItem(TimelineItem{
@@ -241,6 +241,6 @@ func (s *Service) noteHostRestartedFresh(hostID, executorID string) {
 		Title:      hostRestartNoticeTitle,
 		Body:       hostRestartNoticeBody,
 	}); err != nil {
-		log.Printf("brain host restarted fresh as %s; Chat notice failed: %v", hostID, err)
+		logger.Warn("host restarted fresh but the Chat notice failed", applog.Session(hostID), applog.Err(err))
 	}
 }

@@ -25,7 +25,7 @@ func TestPropRelayReportsLandInOrder(t *testing.T) {
 		service := newPropRelayService()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		reporter := &relayReporter{ctx: ctx, client: service, logf: func(string, ...any) {}, backoff: func(int) time.Duration { return 0 }}
+		reporter := &relayReporter{ctx: ctx, client: service, backoff: func(int) time.Duration { return 0 }}
 
 		reported := 0
 		taken := func() bool {

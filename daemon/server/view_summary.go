@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"strings"
 	"sync"
@@ -181,35 +182,49 @@ func (v *viewSummary) seenMessage(data []byte) {
 	v.seen = msg
 }
 
-// line is the log line for the view that ended for `end`.
-func (v *viewSummary) line(end string) string {
+// attrs are the log attributes for the view that ended for `end`: values are
+// already formatted, so a line reads the same as it always did.
+func (v *viewSummary) attrs(end string) []any {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	lasted := time.Since(v.started)
-	var b strings.Builder
-	fmt.Fprintf(&b, "screen: view ended device=%s view=%s via=%s route=%s for=%s", v.device, v.view, orDash(v.path), orDash(v.route), lasted.Round(time.Second))
 	at := func(t time.Time) string {
 		if t.IsZero() {
 			return "none"
 		}
 		return t.Sub(v.started).Round(10 * time.Millisecond).String()
 	}
-	fmt.Fprintf(&b, " offer=%s answer=%s ice=%s connected=%s first_frame=%s", at(v.offer), at(v.answer), at(v.ice), at(v.linked), at(v.shown))
-	fmt.Fprintf(&b, " pair=%s moves=%d phone_pair=%s", strings.ReplaceAll(orDash(v.pair), " ", ","), max(v.pairs-1, 0), orDash(v.seen.Pair))
+	attrs := []any{
+		slog.String("device", v.device),
+		slog.String("view", v.view),
+		slog.String("via", orDash(v.path)),
+		slog.String("route", orDash(v.route)),
+		slog.Duration("for", time.Since(v.started).Round(time.Second)),
+		slog.String("offer", at(v.offer)),
+		slog.String("answer", at(v.answer)),
+		slog.String("ice", at(v.ice)),
+		slog.String("connected", at(v.linked)),
+		slog.String("first_frame", at(v.shown)),
+		slog.String("pair", strings.ReplaceAll(orDash(v.pair), " ", ",")),
+		slog.Int("moves", max(v.pairs-1, 0)),
+		slog.String("phone_pair", orDash(v.seen.Pair)),
+	}
 	if !v.retiredAt.IsZero() {
 		// The far pair retired as too dear, and how long the picture stayed on it after.
 		left := "never"
 		if v.left > 0 {
 			left = v.left.Round(100 * time.Millisecond).String()
 		}
-		fmt.Fprintf(&b, " retired=%s left_after=%s", strings.ReplaceAll(orDash(v.retired), " ", ","), left)
+		attrs = append(attrs,
+			slog.String("retired", strings.ReplaceAll(orDash(v.retired), " ", ",")),
+			slog.String("left_after", left))
 	}
 	if !v.firstVideo.IsZero() {
 		// The rate while the picture went out: from the first frame to the last tick that carried one.
 		span := v.lastVideo.Sub(v.firstVideo).Seconds() + 1
-		fmt.Fprintf(&b, " fps=%.1f kbps=%d", float64(v.frames)/span, int(float64(v.bytes)*8/1000/span))
+		attrs = append(attrs,
+			slog.String("fps", fmt.Sprintf("%.1f", float64(v.frames)/span)),
+			slog.Int("kbps", int(float64(v.bytes)*8/1000/span)))
 	}
-	fmt.Fprintf(&b, " key_frames=%d encoder=%s size=%dx%d rtt_max=%.0fms ice_wait_max=%.0fms", v.keys, orDash(v.encoder), v.width, v.height, v.rttMax, v.iceWaitMax)
 	// The phone's clock: from its tap to its socket open, and to the first picture it showed.
 	phone := func(ms float64) string {
 		if ms <= 0 {
@@ -217,14 +232,24 @@ func (v *viewSummary) line(end string) string {
 		}
 		return (time.Duration(ms) * time.Millisecond).Round(10 * time.Millisecond).String()
 	}
-	fmt.Fprintf(&b, " phone_open=%s phone_first=%s", phone(v.seen.OpenMs), phone(v.seen.FirstMs))
-	fmt.Fprintf(&b, " phone_fps=%.1f freezes=%d freeze_time=%.1fs dropped=%d end=%s", v.seen.FPS, v.seen.Freezes, v.seen.FreezeMs/1000, v.seen.Dropped, end)
-	return b.String()
+	return append(attrs,
+		slog.Int("key_frames", v.keys),
+		slog.String("encoder", orDash(v.encoder)),
+		slog.String("size", fmt.Sprintf("%dx%d", v.width, v.height)),
+		slog.String("rtt_max", fmt.Sprintf("%.0fms", v.rttMax)),
+		slog.String("ice_wait_max", fmt.Sprintf("%.0fms", v.iceWaitMax)),
+		slog.String("phone_open", phone(v.seen.OpenMs)),
+		slog.String("phone_first", phone(v.seen.FirstMs)),
+		slog.String("phone_fps", fmt.Sprintf("%.1f", v.seen.FPS)),
+		slog.Int("freezes", v.seen.Freezes),
+		slog.String("freeze_time", fmt.Sprintf("%.1fs", v.seen.FreezeMs/1000)),
+		slog.Int("dropped", v.seen.Dropped),
+		slog.String("end", end))
 }
 
-// iceLine is the log line of how the view's path came about (screencast.Session.Trace).
-func (v *viewSummary) iceLine(trace string) string {
-	return fmt.Sprintf("screen: view ice device=%s view=%s %s", v.device, v.view, trace)
+// iceAttrs say how the view's path came about (screencast.Session.Trace).
+func (v *viewSummary) iceAttrs(trace string) []any {
+	return []any{slog.String("device", v.device), slog.String("view", v.view), slog.String("trace", trace)}
 }
 
 // kindsOnly reports whether a pair name from the phone holds candidate kinds

@@ -4,7 +4,7 @@ package browser
 
 import (
 	"bytes"
-	"log"
+	"log/slog"
 	"os"
 	"strconv"
 	"syscall"
@@ -40,7 +40,7 @@ func reapStrays() {
 			}
 			if err := syscall.Kill(owner, 0); err == syscall.ESRCH {
 				if syscall.Kill(pid, syscall.SIGTERM) == nil {
-					log.Printf("browser: ended process %d left by daemon %d", pid, owner)
+					logger.Info("ended a process left by an earlier daemon", slog.Int("pid", pid), slog.Int("owner", owner))
 				}
 			}
 			break

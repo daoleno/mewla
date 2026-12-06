@@ -1,10 +1,11 @@
 package main
 
 import (
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/skills"
 	"github.com/daoleno/mewla/daemon/statedir"
 )
@@ -28,9 +29,9 @@ func installBundledSkills(stateDir string) {
 	for _, result := range skills.InstallBundled(skills.BundledOptions{Home: home, StateDir: stateDir, Mewla: skills.MewlaCommand(executable)}) {
 		switch {
 		case result.Err != nil:
-			log.Printf("WARN skills: could not install %s for %s at %s: %v", result.Skill, result.Agent, result.Path, result.Err)
+			skillsLogger.Warn("could not install bundled skill", applog.Err(result.Err), slog.String("skill", result.Skill), slog.String("agent", string(result.Agent)), slog.String("path", result.Path))
 		case result.Action == "installed" || result.Action == "updated":
-			log.Printf("skills: %s %s for %s at %s", result.Action, result.Skill, result.Agent, result.Path)
+			skillsLogger.Info("bundled skill "+result.Action, slog.String("skill", result.Skill), slog.String("agent", string(result.Agent)), slog.String("path", result.Path))
 		}
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/url"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/connections"
 	"github.com/daoleno/mewla/daemon/diag"
@@ -394,8 +394,7 @@ func TestRuntimeCollectorReadsReportedProblemsAndFlagsRepeats(t *testing.T) {
 	collector, store := newTestCollector(t, home)
 	// Other tests in this package report through diag too.
 	collector.runtimeSeq = diag.Last()
-	defer log.SetOutput(log.Writer())
-	log.SetOutput(io.Discard)
+	applogtest.Capture(t)
 
 	diag.Report("test.telegram.poll", diag.SeverityWarn, "alpha", "timeout after 30s for session %12")
 	if pass := collector.Collect(context.Background(), []string{SourceRuntime}, true); pass.Added[SourceRuntime] != 1 {
@@ -439,8 +438,7 @@ func TestRuntimeCollectorKeepsReportsWhenTheCollectorStops(t *testing.T) {
 	home := t.TempDir()
 	collector, store := newTestCollector(t, home)
 	collector.runtimeSeq = diag.Last()
-	defer log.SetOutput(log.Writer())
-	log.SetOutput(io.Discard)
+	applogtest.Capture(t)
 
 	diag.Report("test.shutdown", diag.SeverityError, "beta", "reported just before stopping")
 	collector.finishRuntime()
@@ -936,8 +934,7 @@ func TestRuntimeCollectorSaysWhenReportsWereDropped(t *testing.T) {
 	home := t.TempDir()
 	collector, _ := newTestCollector(t, home)
 	collector.runtimeSeq = diag.Last()
-	defer log.SetOutput(log.Writer())
-	log.SetOutput(io.Discard)
+	applogtest.Capture(t)
 
 	for range 600 { // more than diag keeps between passes
 		diag.Report("test.flood", diag.SeverityWarn, "gamma", "again")

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/shellquote"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -394,7 +395,7 @@ func mcpCallError(r *record, err error) error {
 	if errors.As(err, &wire) && wire.Code != -32005 {
 		return ServiceError{accountService(r), cutText(fmt.Sprintf("%s (JSON-RPC %d)", wire.Message, wire.Code), maxServiceErrorBytes)}
 	}
-	log.Printf("plugins: %s MCP call failed: %.300s", r.Account.Integration, err)
+	logger.Warn("plugin call failed", applog.Err(err), slog.String("integration", r.Account.Integration))
 	if isTransportError(err, errNetwork) || wire != nil {
 		return transientError{fmt.Sprintf("the connection to %s broke during the call; the request may already have run there. Mewla did not retry it. Check its state before calling it again", accountService(r))}
 	}

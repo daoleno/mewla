@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/screen"
 )
 
@@ -111,7 +112,7 @@ func watchAppHost(ctx context.Context, stateDir string, quiet func() string, res
 	}
 	marker := filepath.Join(stateDir, "run", appHostMarker)
 	exists := func(path string) bool { _, err := os.Stat(path); return err == nil }
-	log.Printf("mewla: under the app's host (pid %d); checking it runs the installed app", host)
+	logger.Info("running under the app's host, checking it runs the installed app", slog.Int("host_pid", host))
 	go func() {
 		wait := appHostFirstCheck
 		logged, waited := false, ""
@@ -140,7 +141,7 @@ func watchAppHost(ctx context.Context, stateDir string, quiet func() string, res
 				if runs == "" {
 					runs = "an app that was deleted"
 				}
-				log.Printf("mewla: the app's host (pid %d) runs %s, not the installed %s: its permissions are not this Mewla's until it starts again", host, runs, want)
+				logger.Warn("the app's host runs another app than the installed one, its permissions are not this Mewla's until it starts again", slog.Int("host_pid", host), slog.String("runs", runs), slog.String("installed", want))
 			}
 			if !mayRestartAppHost(marker, host, time.Now()) {
 				continue // asked once already: the person's Restart Mewla does it
@@ -148,16 +149,16 @@ func watchAppHost(ctx context.Context, stateDir string, quiet func() string, res
 			if reason := quiet(); reason != "" {
 				if waited != reason {
 					waited = reason
-					log.Printf("mewla: restarting onto the installed app once %s is done", reason)
+					logger.Info("restarting onto the installed app once the work in flight is done", slog.String("reason", reason))
 				}
 				continue
 			}
 			_ = os.MkdirAll(filepath.Dir(marker), 0o700)
 			if err := os.WriteFile(marker, []byte(strconv.Itoa(host)+"\n"), 0o600); err != nil {
-				log.Printf("mewla: not restarting onto the installed app: %v", err)
+				logger.Warn("not restarting onto the installed app", applog.Err(err))
 				continue
 			}
-			log.Printf("mewla: restarting so launchd starts the installed app's host")
+			logger.Info("restarting so launchd starts the installed app's host")
 			restart()
 			return
 		}

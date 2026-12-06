@@ -90,7 +90,6 @@ func newKeeper(t *testing.T, ca *fakeCA, cfg Config) *Keeper {
 		cfg.Dir = t.TempDir()
 	}
 	cfg.issue = ca.issue
-	cfg.Logf = t.Logf
 	k, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)

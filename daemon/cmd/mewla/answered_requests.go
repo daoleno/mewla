@@ -1,12 +1,12 @@
 package main
 
 import (
-	"log"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/answered"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/server"
 )
@@ -18,7 +18,7 @@ func recordAnswered(ledger *answered.Ledger, record answered.Request) {
 		return
 	}
 	if _, _, err := ledger.Record(record); err != nil {
-		log.Printf("answered request %s not recorded: %v", record.ID, err)
+		logger.Warn("answered request not recorded", applog.Err(err))
 	}
 }
 

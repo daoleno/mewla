@@ -4,12 +4,13 @@ package watcher
 
 import (
 	"errors"
-	"log"
+	"log/slog"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/gc"
 	"github.com/daoleno/mewla/daemon/workerproc"
 )
@@ -78,8 +79,11 @@ func (m *portableDelegatedResourceManager) goneCandidates(windows []sessionPane,
 	}
 	leases, err := workerproc.ListLeases(m.leaseDir)
 	if err != nil {
-		log.Printf("watcher: read leases: %v", err)
+		changes.Err(logger, slog.LevelWarn, "read leases", "cannot read the Session leases", err)
 		return nil
+	}
+	if changes.Cleared("read leases") {
+		logger.Info("reading the Session leases works again")
 	}
 	listed := make(map[string]bool, len(leases))
 	var due []workerproc.Lease
@@ -159,13 +163,16 @@ func (m *portableDelegatedResourceManager) finalizeDue(now time.Time) bool {
 func (m *portableDelegatedResourceManager) releaseDue(due []workerproc.Lease, host sessionHostIdentity) {
 	records, err := workerproc.Processes(true)
 	if err != nil {
-		log.Printf("watcher: read processes before releasing gone Sessions: %v", err)
+		changes.Err(logger, slog.LevelWarn, "read processes", "cannot read the process table before releasing gone Sessions", err)
 		return
+	}
+	if changes.Cleared("read processes") {
+		logger.Info("reading the process table works again")
 	}
 	for _, lease := range due {
 		unit := lease.ResourceID
 		if pane, ok := livePaneOf(records, lease, host); ok {
-			log.Printf("watcher: kept lease %s: process %d is a live pane of the session host", unit, pane)
+			logger.Info("kept lease, its process is a live pane of the session host", "unit", unit, "pid", pane)
 			m.forgetGone(unit)
 			continue
 		}
@@ -177,12 +184,13 @@ func (m *portableDelegatedResourceManager) releaseDue(due []workerproc.Lease, ho
 			if errors.As(err, &inUse) {
 				m.noteScratchKept(unit, inUse)
 			} else {
-				log.Printf("watcher: release lease %s of a gone Session: %v", unit, err)
+				changes.Err(logger, slog.LevelWarn, "release "+unit, "cannot release the lease of a gone Session", err, "unit", unit)
 			}
 			continue
 		}
 		m.forgetGone(unit)
-		log.Printf("watcher: released lease %s: its Session is on no session host inventory since %s (host pid %d)", unit, evidence.firstAbsent.UTC().Format(time.RFC3339), host.PID)
+		changes.Cleared("release " + unit)
+		logger.Info("released lease, its Session is on no session host inventory", "unit", unit, "absent_since", evidence.firstAbsent.UTC().Format(time.RFC3339), "host_pid", host.PID)
 	}
 }
 
@@ -214,22 +222,22 @@ func (m *portableDelegatedResourceManager) collect() {
 	root, now := m.stateRoot(), m.clock()
 	ended, err := gc.ExpireKeeps(root, now)
 	if err != nil {
-		log.Printf("watcher: keeps: %v", err)
+		logger.Warn("cannot expire kept files", applog.Err(err))
 	}
 	for _, k := range ended {
-		log.Printf("watcher: keep %s ended (%s, kept until %s)", k.ID, k.Path, k.Until.Format(time.RFC3339))
+		logger.Info("kept file ended", "keep", k.ID, "path", k.Path, "until", k.Until.Format(time.RFC3339))
 	}
 	deleted, err := gc.Finalize(root, now)
 	if err != nil {
-		log.Printf("watcher: trash: %v", err)
+		logger.Warn("cannot empty the trash", applog.Err(err))
 	}
 	for _, item := range deleted {
-		log.Printf("watcher: trash: deleted %s (%s, trashed %s)", item.ID, item.Original, item.TrashedAt.Format(time.RFC3339))
+		logger.Info("deleted trashed item", "item", item.ID, "path", item.Original, "trashed", item.TrashedAt.Format(time.RFC3339))
 	}
 	if measured, err := gc.RecordSizes(root, now); err != nil {
-		log.Printf("watcher: sizes: %v", err)
+		logger.Warn("cannot measure sizes", applog.Err(err))
 	} else if measured {
-		log.Printf("watcher: measured today's sizes for the collector's ledger")
+		logger.Info("measured today's sizes for the collector's ledger")
 	}
 	usage, ok := gc.ReadUsage()
 	if !ok {
@@ -237,7 +245,7 @@ func (m *portableDelegatedResourceManager) collect() {
 	}
 	swept, unproven, err := gc.SweepUnmarked(root, usage, now)
 	if err != nil {
-		log.Printf("watcher: t/ sweep: %v", err)
+		logger.Warn("cannot sweep unmarked items", applog.Err(err))
 	} else {
 		// Where reads leave no trace the sweep takes nothing it cannot prove
 		// unread; what it found goes to review, and Brain is asked about it
@@ -249,7 +257,7 @@ func (m *portableDelegatedResourceManager) collect() {
 		unread = append(unread, u.Path)
 	}
 	for _, item := range swept {
-		log.Printf("watcher: moved %s to the trash (%s): %s", item.Original, item.ID, item.Reason)
+		logger.Info("moved item to the trash", "path", item.Original, "item", item.ID, "reason", item.Reason)
 	}
 	held := strings.Join(unread, ", ")
 	m.mu.Lock()
@@ -257,13 +265,13 @@ func (m *portableDelegatedResourceManager) collect() {
 	m.gone.unread = held
 	m.mu.Unlock()
 	if changed && held != "" {
-		log.Printf("watcher: t/ is mounted noatime, so reads leave no trace: %d unmarked item(s) holding files are put to review, none taken: %s", len(unread), held)
+		logger.Info("unmarked items are put to review because reads leave no trace on this mount", "count", len(unread), "paths", held)
 	}
 	evicted, err := gc.EvictCache(root, gc.CacheBudget, usage)
 	if err != nil {
-		log.Printf("watcher: cache: %v", err)
+		logger.Warn("cannot bring the cache under its budget", applog.Err(err))
 	}
 	for _, e := range evicted {
-		log.Printf("watcher: cache over its budget: deleted %s (%d MB, last changed %s)", e.Path, e.Bytes>>20, e.Changed.Format(time.RFC3339))
+		logger.Info("deleted cache entry over the budget", "path", e.Path, "mb", e.Bytes>>20, "changed", e.Changed.Format(time.RFC3339))
 	}
 }

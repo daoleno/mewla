@@ -4,7 +4,6 @@ package watcher
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,12 +11,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
 func matchTurnCmd(args string) (string, bool) {
@@ -263,9 +262,7 @@ func TestUnrecognizedTurnChildrenAreThisTurnsOwnGroupsNoMatchReads(t *testing.T)
 // and told to the chat as commands that may still be running; a hook that was
 // only passing through says nothing at all.
 func TestReportUnrecognizedNamesTheVersionAndIsNeverSilent(t *testing.T) {
-	logged := &syncBuilder{}
-	log.SetOutput(logged)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	logged := applogtest.Capture(t)
 	unknown := []turnUnrecognized{
 		{process: turnCommandProcess{pid: 301}, args: "bash -c run-v3 'sleep 300'"},
 		{process: turnCommandProcess{pid: 302}, args: "telegram-notify.sh question"},
@@ -283,42 +280,16 @@ func TestReportUnrecognizedNamesTheVersionAndIsNeverSilent(t *testing.T) {
 	if want := [][]agentevents.StoppedCommand{{{Unrecognized: true}}}; !reflect.DeepEqual(reports, want) {
 		t.Fatalf("reports = %+v, want %+v", reports, want)
 	}
-	if !strings.Contains(logged.String(), "WARN stop: claude 2.9.0 has 1 child") || !strings.Contains(logged.String(), "pid 301") || strings.Contains(logged.String(), "telegram") {
+	if !strings.Contains(logged.String(), "agent=\"claude 2.9.0\"  count=1") || !strings.Contains(logged.String(), "pid 301") || strings.Contains(logged.String(), "telegram") {
 		t.Fatalf("log = %q", logged.String())
 	}
 
-	logged.Reset()
+	before := len(logged.String())
 	reports = nil
 	reportUnrecognized(unknown[1:], scope, func(turnCommandProcess) bool { return false }, func(time.Duration) {})
-	if reports != nil || logged.Len() != 0 {
+	if reports != nil || len(logged.String()) != before {
 		t.Fatalf("a hook that ended was reported: %+v %q", reports, logged.String())
 	}
-}
-
-// syncBuilder is a strings.Builder the log can write while the test reads.
-type syncBuilder struct {
-	mu sync.Mutex
-	b  strings.Builder
-}
-
-func (s *syncBuilder) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuilder) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
-}
-
-func (s *syncBuilder) Len() int { return len(s.String()) }
-
-func (s *syncBuilder) Reset() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.b.Reset()
 }
 
 // liveGroupMembers lists the processes of group pgid that have not ended. A

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/friends"
 )
 
@@ -366,7 +367,7 @@ func (s *Service) notify(ctx context.Context, to, kind, actor, postID string) {
 	if _, err := s.config.Store.db.ExecContext(ctx,
 		`INSERT INTO notifications (person_id, kind, actor_id, post_id, created_at) VALUES (?, ?, ?, ?, ?)`,
 		to, kind, actor, postID, s.now().UnixMilli()); err != nil {
-		s.config.Logf("friends: notify failed: %v", err)
+		logger.Warn("could not record a notification", applog.Err(err))
 	}
 }
 

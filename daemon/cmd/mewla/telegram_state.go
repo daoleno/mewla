@@ -1,10 +1,11 @@
 package main
 
 import (
-	"fmt"
-	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // removeTelegramState deletes what the Telegram channel to Brain left in the
@@ -12,7 +13,7 @@ import (
 // state.db) and the sibling backups an older migration made of it. The channel
 // is gone, so nothing may keep a bot token or a chat id. A missing path is
 // silent; a path that cannot be removed is said once and left.
-func removeTelegramState(stateRoot string, stderr io.Writer) {
+func removeTelegramState(stateRoot string) {
 	if stateRoot == "" {
 		return
 	}
@@ -23,7 +24,7 @@ func removeTelegramState(stateRoot string, stderr io.Writer) {
 			continue
 		}
 		if err := os.RemoveAll(path); err != nil {
-			fmt.Fprintf(stderr, "Could not remove the old Telegram state %s: %v\n", path, err)
+			logger.Warn("could not remove the old Telegram state", applog.Err(err), slog.String("path", path))
 		}
 	}
 }

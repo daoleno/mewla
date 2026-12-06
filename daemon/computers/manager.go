@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"reflect"
 	"sort"
@@ -12,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/gorilla/websocket"
@@ -551,7 +551,7 @@ func (m *Manager) knownKeyLocked(key string) bool {
 
 func (m *Manager) saveLocked() {
 	if err := saveState(m.dir, m.state); err != nil {
-		log.Printf("computers: save state: %v", err)
+		logger.Error("computers state was not saved", applog.Err(err))
 	}
 }
 
@@ -910,7 +910,7 @@ func (m *Manager) add(ctx context.Context, req Request) (Result, error) {
 		return Result{}, err
 	}
 	m.startLoopLocked(peer)
-	log.Printf("computers: added %s (%s) at %s, asked by %s (replaced an entry: %v)", peer.Name, shortID(peer.DaemonID), reached, askerOf(req), replaced)
+	logger.Info("computer added", applog.Computer(peer.Name), "daemon", shortID(peer.DaemonID), "addr", reached, "asked_by", askerOf(req), "replaced", replaced)
 	view := PeerView{Name: peer.Name, DaemonID: peer.DaemonID, Direction: DirectionOutbound}
 	m.fillLiveLocked(outboundKey(peer.DaemonID), &view)
 	return Result{Computer: &view}, nil
@@ -924,11 +924,15 @@ func (m *Manager) add(ctx context.Context, req Request) (Result, error) {
 func (m *Manager) remove(req Request) (Result, error) {
 	if daemonID := strings.ToLower(strings.TrimSpace(req.ExpectedDaemonID)); daemonID != "" {
 		result, err := m.forget(daemonID)
-		log.Printf("computers: forgot %s (%d entries), asked by %s: %v", shortID(daemonID), len(result.Computers), askerOf(req), err)
+		if err != nil {
+			logger.Warn("computer could not be forgotten", "daemon", shortID(daemonID), "asked_by", askerOf(req), applog.Err(err))
+		} else {
+			logger.Info("computer forgotten", "daemon", shortID(daemonID), "count", len(result.Computers), "asked_by", askerOf(req))
+		}
 		return result, err
 	}
 	defer func() {
-		log.Printf("computers: removed %q, asked by %s", req.Computer, askerOf(req))
+		logger.Info("computer removed", applog.Computer(req.Computer), "asked_by", askerOf(req))
 	}()
 	m.mu.Lock()
 	key, view, err := m.resolveLocked(req.Computer)
@@ -1034,7 +1038,7 @@ func askerOf(req Request) string {
 func (m *Manager) releaseLentLocked(key string) {
 	for id, record := range m.state.Lent {
 		if record.PeerKey == key {
-			log.Printf("computers: Worker %s (Session %s) no longer belongs to the removed computer; it keeps running here", id, record.Session)
+			logger.Info("Worker no longer belongs to the removed computer; it keeps running here", applog.Session(record.Session), "worker", id)
 			delete(m.state.Lent, id)
 		}
 	}
@@ -1069,7 +1073,7 @@ func waitAtMost(wg *sync.WaitGroup, d time.Duration) {
 	select {
 	case <-done:
 	case <-timer.C:
-		log.Printf("computers: a call still runs after its channel ended; not waiting for it")
+		logger.Warn("a call still runs after its channel ended; not waiting for it")
 	}
 }
 

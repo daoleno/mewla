@@ -3,10 +3,11 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"sync"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -152,12 +153,12 @@ func permissionGateHooks(w *watcher.Watcher, store *brain.Store, service *brain.
 			}
 			err := progress(workerID, next)
 			if err != nil {
-				log.Printf("permission: could not mark %s running again: %v", workerID, err)
+				permissionLogger.Warn("could not mark the Session running again", applog.Err(err), applog.Session(workerID))
 			}
 		},
 		answered: func(workerID string) {
 			if _, err := store.ResolveAnsweredWorkerBlock(workerID); err != nil {
-				log.Printf("permission: could not record Brain's answer for %s as its disposition: %v", workerID, err)
+				permissionLogger.Warn("could not record Brain's answer as the Session's disposition", applog.Err(err), applog.Session(workerID))
 			}
 		},
 		audit: func(workerID, outcome, summary string, details map[string]any) {
@@ -176,7 +177,7 @@ func permissionGateHooks(w *watcher.Watcher, store *brain.Store, service *brain.
 				DetailsJSON: string(raw),
 			})
 			if err != nil {
-				log.Printf("permission: could not record %q on Work %s: %v", outcome, item.ID, err)
+				permissionLogger.Warn("could not record the permission outcome on the Work", applog.Err(err), applog.Work(item.ID), slog.String("outcome", outcome))
 			}
 		},
 	}

@@ -4,7 +4,7 @@ package screen
 
 import (
 	"errors"
-	"log"
+	"log/slog"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -97,7 +97,7 @@ func loadAXObserver() error {
 				default: // a slow reader loses events, never blocks the app
 				}
 				if settleTrace {
-					log.Printf("screen: ax notification %s", cfStringOf(notification))
+					logger.Debug("ax notification", slog.String("notification", cfStringOf(notification)))
 				}
 			}
 			return 0

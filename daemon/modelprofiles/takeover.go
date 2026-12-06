@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // Takeover projection markers. Everything between the two markers is
@@ -373,10 +373,10 @@ func (t *Takeover) Heal() {
 			return
 		}
 		if _, err := t.giveBack(state); err != nil {
-			log.Printf("WARN codex config: Codex names Mewla's gateway while it is off; could not give it back: %v", err)
+			logger.Warn("codex config names Mewla's gateway while it is off; could not give it back", applog.Err(err))
 			return
 		}
-		log.Printf("codex config: Codex named Mewla's gateway while it is off (another tool put it back); gave Codex %q back", providerOrOpenAI(t.restoreTarget(state, current)))
+		logger.Info("codex config named Mewla's gateway while it is off (another tool put it back); gave Codex its own provider back", "provider", providerOrOpenAI(t.restoreTarget(state, current)))
 		return
 	}
 	if top.value != GatewayProviderName || hasOwnTable(content) {
@@ -391,7 +391,7 @@ func (t *Takeover) Heal() {
 		return
 	}
 	if err := writeAtomicFile(t.configPath, projected, 0o600); err == nil {
-		log.Printf("codex config: Codex named Mewla's gateway without its table; put the table back")
+		logger.Info("codex config named Mewla's gateway without its table; put the table back")
 	}
 }
 

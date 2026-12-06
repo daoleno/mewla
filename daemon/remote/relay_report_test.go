@@ -79,7 +79,7 @@ func TestRelayReportIsRetriedUntilTheServiceAcceptsIt(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	client := &scriptedReports{fail: 3, err: errors.New("service unreachable")}
-	reporter := &relayReporter{ctx: ctx, client: client, logf: t.Logf, backoff: func(int) time.Duration { return time.Millisecond }}
+	reporter := &relayReporter{ctx: ctx, client: client, backoff: func(int) time.Duration { return time.Millisecond }}
 	reporter.report("hk")
 	// The loop ends with the report the service took.
 	reporter.mu.Lock()
@@ -95,7 +95,7 @@ func TestANewerConnectionSupersedesAnUnfinishedReport(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	client := &scriptedReports{fail: 1000, err: errors.New("service unreachable")}
-	reporter := &relayReporter{ctx: ctx, client: client, logf: t.Logf, backoff: func(int) time.Duration { return 2 * time.Millisecond }}
+	reporter := &relayReporter{ctx: ctx, client: client, backoff: func(int) time.Duration { return 2 * time.Millisecond }}
 	reporter.report("hk")
 	eventually(t, func() bool { return len(client.seen()) >= 3 })
 	reporter.report("main")
@@ -151,7 +151,7 @@ func TestAnOldReportInFlightNeverLandsAfterTheNewerOne(t *testing.T) {
 	defer cancel()
 	client := &landingReports{inFlight: make(chan struct{}), release: make(chan struct{}), main: make(chan struct{})}
 	waiting := make(chan struct{})
-	reporter := &relayReporter{ctx: ctx, client: client, logf: t.Logf, backoff: func(int) time.Duration { return 0 },
+	reporter := &relayReporter{ctx: ctx, client: client, backoff: func(int) time.Duration { return 0 },
 		superseded: func() { close(waiting) }}
 	reporter.report("hk")
 	<-client.inFlight
@@ -174,7 +174,7 @@ func TestRelayReportStopsWhenSignedOutAndIsSafeWithoutAReporter(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	client := &scriptedReports{fail: 1000, err: ErrSignedOut}
-	reporter := &relayReporter{ctx: ctx, client: client, logf: t.Logf, backoff: func(int) time.Duration { return time.Millisecond }}
+	reporter := &relayReporter{ctx: ctx, client: client, backoff: func(int) time.Duration { return time.Millisecond }}
 	reporter.report("hk")
 	time.Sleep(50 * time.Millisecond)
 	if n := len(client.seen()); n != 1 {
@@ -245,7 +245,7 @@ func TestTheServiceKeepsTheNewerRelayWhenAnOldReportIsBeingApplied(t *testing.T)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	waiting := make(chan struct{})
-	reporter := &relayReporter{ctx: ctx, client: obs, logf: t.Logf, backoff: func(int) time.Duration { return 0 },
+	reporter := &relayReporter{ctx: ctx, client: obs, backoff: func(int) time.Duration { return 0 },
 		superseded: func() { close(waiting) }}
 	reporter.report("hk")
 	<-service.hkArrived

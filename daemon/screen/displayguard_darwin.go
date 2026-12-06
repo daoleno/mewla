@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"log"
+	"log/slog"
 	"os"
 	"sync/atomic"
 	"time"
 	"unsafe"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // The guard of the agent display (see displayguard.go): while the display is
@@ -144,9 +146,9 @@ func (d *agentDisplay) sweepLocked(clock *strayClock, agentWindows []image.Recta
 		}
 		switch {
 		case err == nil:
-			log.Printf("screen: agent display: %s's window %d (%dx%d) lay on it at %v, not an agent's; put back on the person's screen at %v", w.Name, w.ID, w.Bounds.Dx(), w.Bounds.Dy(), w.Bounds.Min, at)
+			logger.Info("put a window that is not an agent's back on the person's screen", slog.String("window", w.Name), slog.Int("window_id", int(w.ID)), slog.String("was_at", w.Bounds.Min.String()), slog.String("now_at", at.String()))
 		case giveUp:
-			log.Printf("screen: agent display: %s's window %d (%dx%d) lies on it at %v, not an agent's, and couldn't be put back: %v", w.Name, w.ID, w.Bounds.Dx(), w.Bounds.Dy(), w.Bounds.Min, err)
+			logger.Warn("a window that is not an agent's lies on the agent display and couldn't be put back", slog.String("window", w.Name), slog.Int("window_id", int(w.ID)), slog.String("at", w.Bounds.Min.String()), applog.Err(err))
 		}
 	}
 }

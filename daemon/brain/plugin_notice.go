@@ -1,10 +1,11 @@
 package brain
 
 import (
-	"log"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // NotePluginSignInLost tells Chat, once per loss, that a plugin account
@@ -13,7 +14,7 @@ import (
 func (s *Service) NotePluginSignInLost(id string, at time.Time, title, body string) {
 	threadID, err := s.store.ChatThreadID()
 	if err != nil || strings.TrimSpace(threadID) == "" {
-		log.Printf("plugin %s sign-in lost; no Chat thread for the notice: %v", id, err)
+		logger.Warn("plugin sign-in lost but there is no Chat thread for the notice", "plugin", id, applog.Err(err))
 		return
 	}
 	host, _ := s.store.HostSession()
@@ -31,7 +32,7 @@ func (s *Service) NotePluginSignInLost(id string, at time.Time, title, body stri
 		// The row's Sign in renews this account.
 		PluginAccountID: id,
 	}); err != nil {
-		log.Printf("plugin %s sign-in lost; Chat notice failed: %v", id, err)
+		logger.Warn("plugin sign-in lost and the Chat notice failed", "plugin", id, applog.Err(err))
 	}
 }
 
@@ -44,7 +45,7 @@ func (s *Service) NoteAgentBrowserSignInsLost(sites []string, at time.Time) {
 	}
 	threadID, err := s.store.ChatThreadID()
 	if err != nil || strings.TrimSpace(threadID) == "" {
-		log.Printf("agent browser sign-ins lost; no Chat thread for the notice: %v", err)
+		logger.Warn("agent browser sign-ins lost but there is no Chat thread for the notice", applog.Err(err))
 		return
 	}
 	host, _ := s.store.HostSession()
@@ -59,7 +60,7 @@ func (s *Service) NoteAgentBrowserSignInsLost(sites []string, at time.Time) {
 		Title:      "Agents' browser signed out",
 		Body:       agentBrowserSignInsLostBody(sites),
 	}); err != nil {
-		log.Printf("agent browser sign-ins lost; Chat notice failed: %v", err)
+		logger.Warn("agent browser sign-ins lost and the Chat notice failed", applog.Err(err))
 	}
 }
 

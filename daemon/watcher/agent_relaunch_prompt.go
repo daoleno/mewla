@@ -3,10 +3,10 @@ package watcher
 import (
 	"encoding/json"
 	"errors"
-	"log"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/google/uuid"
 )
 
@@ -75,7 +75,7 @@ func (w *Watcher) keepDelegatedPrompt(sessionID, payload string, draft delegated
 		err = w.sessions().setRelaunchData(sessionID, hostDataDelegatedPrompt, string(raw))
 	}
 	if err != nil {
-		log.Printf("agent relaunch: keep the prompt of %s on %s: %v", kept.TurnID, sessionID, err)
+		logger.Warn("agent relaunch cannot keep the prompt", applog.Err(err), "turn", kept.TurnID, applog.Session(sessionID))
 	}
 }
 
@@ -158,9 +158,10 @@ func (w *Watcher) readPromptInFlight(end *AgentEnd, pending []InputAdmission, pr
 		}
 	}
 	end.PromptDelivery = delivery
-	log.Printf("agent relaunch: %s ended with prompt %s in flight (sent %s, digest %.12s): %s; its conversation's newest message %q at %s, digest %.12s/%.12s, read %s",
-		end.SessionID, admission.ProposedTurnID, admission.AcceptedAt.Format(time.RFC3339), admission.PayloadSHA256, delivery,
-		provider.ID, provider.AdmissionAt.Format(time.RFC3339), provider.InputSHA256, provider.InputUnwrappedSHA256, provider.ProbeState)
+	logger.Info("agent ended with a prompt in flight", applog.Session(end.SessionID), "turn", admission.ProposedTurnID,
+		"sent", admission.AcceptedAt.Format(time.RFC3339), "digest", shortDigest(admission.PayloadSHA256), "delivery", delivery,
+		"activity", provider.ID, "activity_at", provider.AdmissionAt.Format(time.RFC3339),
+		"activity_digest", shortDigest(provider.InputSHA256), "activity_unwrapped_digest", shortDigest(provider.InputUnwrappedSHA256), "read", provider.ProbeState)
 }
 
 // acceptHeldPrompt accepts the prompt the dead agent's conversation holds as
@@ -189,7 +190,7 @@ func (w *Watcher) acceptHeldPrompt(pending InputAdmission, provider ProviderActi
 		ActivityID: strings.TrimSpace(provider.ID), Admission: admission, ResolvedAt: now.UTC(),
 	})
 	if err != nil {
-		log.Printf("agent relaunch: accept the prompt %s its conversation holds on %s: %v", pending.ProposedTurnID, pending.SessionID, err)
+		logger.Warn("agent relaunch cannot accept the prompt its conversation holds", applog.Err(err), "turn", pending.ProposedTurnID, applog.Session(pending.SessionID))
 		return "", false
 	}
 	turnID := strings.TrimSpace(resolved.ResolvedTurnID)
@@ -244,7 +245,7 @@ func (w *Watcher) deliverPromptInFlight(ledger AgentRelaunchLedger, end AgentEnd
 		record.TurnID, record.Outcome = turnID, outcome
 		if err != nil {
 			record.Error = err.Error()
-			log.Printf("agent relaunch: send %s again on %s: %v", plan.PendingTurnID, end.SessionID, err)
+			logger.Warn("agent relaunch cannot send the prompt again", applog.Err(err), "turn", plan.PendingTurnID, applog.Session(end.SessionID))
 		}
 		switch outcome {
 		case "resent", "resend_unknown":
@@ -267,4 +268,13 @@ func (w *Watcher) deliverPromptInFlight(ledger AgentRelaunchLedger, end AgentEnd
 // again in the same conversation".
 func agentStartedWords(plan AgentRelaunchPlan, end AgentEnd) string {
 	return strings.TrimSpace(plan.Agent+" "+end.Cause()) + "; Mewla started it again in the same conversation"
+}
+
+// shortDigest is the first twelve characters of a digest: enough to compare
+// two lines of the log, not the whole value.
+func shortDigest(digest string) string {
+	if len(digest) > 12 {
+		return digest[:12]
+	}
+	return digest
 }

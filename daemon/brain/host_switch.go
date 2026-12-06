@@ -3,11 +3,11 @@ package brain
 import (
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/memorysearch"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -74,9 +74,9 @@ func (s *Service) noteHostExitedAtStart(id string, executor work.WorkerExecutor,
 	if repeats >= hostExitRepeats {
 		detail += fmt.Sprintf(" It ended this way %d times in a row, so Mewla stopped starting it: fix it on this computer and choose %s again, or switch Brain to another agent.", repeats, executor.ID)
 	}
-	log.Printf("brain host exited at start (%s): session=%s ran=%s exit=%s repeats=%d command=%q last output: %q", executor.ID, id, exit.Ran.Round(time.Millisecond), exit.Status(), repeats, command, exit.TailLine(12, 1200))
+	logger.Warn("host exited at start", applog.Session(id), "agent", executor.ID, "ran", exit.Ran.Round(time.Millisecond), "exit", exit.Status(), "repeats", repeats, "command", command, "last_output", exit.TailLine(12, 1200))
 	if repeats == hostExitRepeats {
-		log.Printf("brain host: %s ended at start %d times in a row the same way; Mewla stopped starting it until it is chosen again", executor.ID, repeats)
+		logger.Error("host ended at start the same way every time; Mewla stopped starting it until it is chosen again", applog.Session(id), "agent", executor.ID, "repeats", repeats)
 	}
 	s.hostStartFailure = &hostStartFailure{Executor: executor.ID, Detail: detail, ExitedAt: time.Now(), Session: id, Repeats: repeats, cause: cause}
 	return true

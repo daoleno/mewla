@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/link"
 	"github.com/daoleno/mewla/daemon/linkproto"
 	"github.com/daoleno/mewla/daemon/remote"
@@ -121,7 +121,7 @@ func (s *Server) signInStart(w http.ResponseWriter, ctx context.Context, stateDi
 		if errors.As(err, &service) && code == "signin_unreachable" {
 			status, code = http.StatusBadGateway, "signin_unavailable"
 		}
-		log.Printf("sign-in: start: %v", err)
+		logger.Warn("sign-in could not start", applog.Err(err))
 		usage.Record(stateDir, "login_failed", map[string]string{"reason": remote.LoginFailureClass(err)})
 		signInFail(w, status, code, fmt.Errorf("start sign-in: %w", err))
 		return
@@ -199,7 +199,7 @@ func (s *Server) signInPoll(w http.ResponseWriter, ctx context.Context, stateDir
 			login.unreachable = true
 			computerSignIns.Unlock()
 			if first {
-				log.Printf("sign-in: no answer from the Mewla account service yet, still waiting: %v", err)
+				logger.Warn("no answer from the Mewla account service yet, still waiting", applog.Err(err))
 			}
 			writeFriendsJSON(w, http.StatusOK, map[string]any{"status": "pending", "unreachable": true})
 			return
@@ -207,7 +207,7 @@ func (s *Server) signInPoll(w http.ResponseWriter, ctx context.Context, stateDir
 		computerSignIns.Lock()
 		delete(computerSignIns.byID, loginID)
 		computerSignIns.Unlock()
-		log.Printf("sign-in: ended: %v", err)
+		logger.Warn("sign-in ended", applog.Err(err))
 		usage.Record(stateDir, "login_failed", map[string]string{"reason": remote.LoginFailureClass(err)})
 		signInFail(w, status, code, err)
 		return

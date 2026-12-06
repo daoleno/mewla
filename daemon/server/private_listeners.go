@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 	"crypto/tls"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"sort"
@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // privateListenInterval is how often the set of private addresses is looked
@@ -150,7 +152,7 @@ func (s *Server) syncPrivateListeners() {
 		if _, keep := want[host]; !keep {
 			closePrivate(listener)
 			delete(p.open, host)
-			log.Printf("private listener closed: %s (address gone)", host)
+			logger.Info("private listener closed, address gone", slog.String("host", host))
 		}
 	}
 	for host := range p.refused {
@@ -167,7 +169,7 @@ func (s *Server) syncPrivateListeners() {
 			// Another listener (for example --lan on the same port) already
 			// serves this address. Say so once, not every interval.
 			p.refused[host] = true
-			log.Printf("private listener not opened on %s:%d: %v", host, p.port, err)
+			logger.Warn("private listener not opened", applog.Err(err), slog.String("host", host), slog.Int("port", p.port))
 			continue
 		}
 		listener := tls.NewListener(raw, s.tlsConfig.Clone())
@@ -181,7 +183,7 @@ func (s *Server) syncPrivateListeners() {
 			server:   server,
 		}
 		go func() { _ = server.Serve(listener) }()
-		log.Printf("private listener opened: %s:%d (TLS only)", host, p.port)
+		logger.Info("private listener opened, TLS only", slog.String("host", host), slog.Int("port", p.port))
 	}
 }
 

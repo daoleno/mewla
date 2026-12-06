@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/daoleno/mewla/daemon/debuglog"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/modelprofiles/translate"
 )
@@ -110,8 +110,8 @@ func (t translatedForward) serve(ctx context.Context, w http.ResponseWriter) {
 	}
 	answered(resp.StatusCode)
 	usage, replyErr := x.Reply(w, resp)
-	debuglog.Printf("translate: %s to %s status=%d in=%d out=%d cache_read=%d cache_write=%d err=%v",
-		t.clientAPI, t.upstreamAPI, resp.StatusCode, usage.Input, usage.Output, usage.CacheRead, usage.CacheWrite, replyErr)
+	logger.Debug("translated reply sent", "client_api", t.clientAPI, "upstream_api", t.upstreamAPI, "status", resp.StatusCode,
+		"input", usage.Input, "output", usage.Output, "cache_read", usage.CacheRead, "cache_write", usage.CacheWrite, applog.Err(replyErr))
 }
 
 // writeEstimatedTokenCount answers count_tokens for a Provider that cannot

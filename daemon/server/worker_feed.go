@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 )
 
@@ -188,7 +189,7 @@ func (f *workerFeed) publishLocked(kind string, wire *workerSessionWire, emit fu
 	f.dropPendingLocked(wire.ID)
 	body, err := json.Marshal(wire)
 	if err != nil {
-		log.Printf("worker feed: %s for %s not published: %v", kind, wire.ID, err)
+		logger.Error("worker feed message not published", applog.Err(err), applog.Session(wire.ID), slog.String("kind", kind))
 		return
 	}
 	data, err := json.Marshal(map[string]any{
@@ -197,7 +198,7 @@ func (f *workerFeed) publishLocked(kind string, wire *workerSessionWire, emit fu
 		"worker_session": json.RawMessage(body),
 	})
 	if err != nil {
-		log.Printf("worker feed: %s for %s not published: %v", kind, wire.ID, err)
+		logger.Error("worker feed message not published", applog.Err(err), applog.Session(wire.ID), slog.String("kind", kind))
 		return
 	}
 	// seq moves only for a message that exists, so a client never sees a hole
@@ -246,7 +247,7 @@ func (f *workerFeed) snapshot(build func() []*workerSessionWire, send func([]byt
 		"worker_sessions": sessions,
 	})
 	if err != nil {
-		log.Printf("worker feed: list not sent: %v", err)
+		logger.Error("worker feed list not sent", applog.Err(err))
 		return
 	}
 	send(data)
@@ -266,7 +267,7 @@ func (f *workerFeed) reconcile(build func() []*workerSessionWire, emit func([]by
 		present[wire.ID] = struct{}{}
 		body, err := json.Marshal(wire)
 		if err != nil {
-			log.Printf("worker feed: reconcile skipped %s: %v", wire.ID, err)
+			logger.Error("worker feed reconcile skipped a Session", applog.Err(err), applog.Session(wire.ID))
 			continue
 		}
 		previous, known := f.sent[wire.ID]

@@ -2,12 +2,13 @@ package main
 
 import (
 	"errors"
-	"log"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -196,11 +197,11 @@ func (p *workProviderActivityProbe) noteLoss(worker classifier.Worker, provider 
 	}
 	if loss {
 		p.lost[worker.ID] = key
-		log.Printf("WARN provider activity probe: %s Worker %s (%s) is %s", provider, worker.ID, worker.Name, key)
+		logger.Warn("provider activity of the Session is not readable", applog.Session(worker.ID), slog.String("provider", provider), slog.String("reason", key))
 		return
 	}
 	delete(p.lost, worker.ID)
-	log.Printf("provider activity probe: %s Worker %s is readable again", provider, worker.ID)
+	logger.Info("provider activity of the Session is readable again", applog.Session(worker.ID), slog.String("provider", provider))
 }
 
 // probeStateForConversation classifies the provider-channel health of one

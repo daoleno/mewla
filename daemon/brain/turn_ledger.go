@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -13,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/google/uuid"
@@ -2439,7 +2439,7 @@ func (s *Store) recordRefusedReport(fact watcher.TurnFact, reason string) {
 		EventKind:  fact.EventKind,
 		Actionable: ask,
 	}); err != nil {
-		log.Printf("worker progress refused worker=%s turn=%s: recording it on Work %s failed: %v", fact.SessionID, fact.TurnID, workID, err)
+		logger.Warn("refused worker progress could not be recorded on its Work", applog.Session(fact.SessionID), applog.Work(workID), "turn", fact.TurnID, applog.Err(err))
 	}
 }
 

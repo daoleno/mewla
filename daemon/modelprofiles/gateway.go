@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,7 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/daoleno/mewla/daemon/debuglog"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/listenhandoff"
 	"github.com/daoleno/mewla/daemon/modelprofiles/translate"
 )
@@ -548,7 +547,7 @@ func (g *Gateway) serveHTTP(w http.ResponseWriter, req *http.Request, registry *
 			}
 			if standIn, ok := g.claudeStandIn(upstream.ProfileID, model); ok {
 				sentModel = standIn
-				debuglog.Printf("gateway: %s stands in for %s, which %q does not offer", standIn, model, upstream.Name)
+				logger.Debug("model stands in for one the connection does not offer", "stand_in", standIn, "model", model, "connection", upstream.Name)
 				if bodyBytes, err = rewriteRequestModel(bodyBytes, standIn); err != nil {
 					writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
 					return
@@ -680,15 +679,15 @@ func (g *Gateway) serveHTTP(w http.ResponseWriter, req *http.Request, registry *
 	if protocol == GatewayProtocolCodexTools && isCodexImageModelPath(req.URL.Path) {
 		contentType := req.Header.Get("Content-Type")
 		if upstream.ImageModel == "" {
-			debuglog.Printf("gateway: codex image %s (%s) model unchanged", req.URL.Path, contentType)
+			logger.Debug("codex image model unchanged", "path", req.URL.Path, "content_type", contentType)
 		} else {
 			splice, spliceErr := imageModelSplice(bodyBytes, req.Header, upstream.ImageModel)
 			if spliceErr != nil {
-				log.Printf("gateway: codex image %s (%s) model rewrite failed: %v", req.URL.Path, contentType, spliceErr)
+				logger.Warn("codex image model rewrite failed", "path", req.URL.Path, "content_type", contentType, applog.Err(spliceErr))
 				writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
 				return
 			}
-			debuglog.Printf("gateway: codex image %s (%s) model %s -> %s", req.URL.Path, contentType, firstNonEmpty(splice.from, "(none)"), upstream.ImageModel)
+			logger.Debug("codex image model replaced", "path", req.URL.Path, "content_type", contentType, "from", firstNonEmpty(splice.from, "(none)"), "to", upstream.ImageModel)
 			body = splice.reader(bodyBytes)
 			req.ContentLength = splice.length(bodyBytes)
 		}

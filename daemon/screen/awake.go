@@ -1,9 +1,10 @@
 package screen
 
 import (
-	"log"
 	"os/exec"
 	"sync"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // Power is this computer's power state as a viewer needs it.
@@ -49,7 +50,7 @@ func (k *keeper) set(on bool) {
 		return
 	}
 	if err := cmd.Start(); err != nil {
-		log.Printf("screen: keep awake: %v", err)
+		logger.Warn("couldn't keep the screen awake", applog.Err(err))
 		return
 	}
 	k.cmd = cmd

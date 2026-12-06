@@ -7,11 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/friends"
 	"github.com/daoleno/mewla/daemon/lazyre"
@@ -69,7 +70,6 @@ type Config struct {
 	// MinAccountAge defaults to 30 days.
 	MinAccountAge time.Duration
 	Now           func() time.Time
-	Logf          func(format string, args ...any)
 }
 
 // Service serves the Friends API.
@@ -97,9 +97,6 @@ func New(config Config) (*Service, error) {
 	}
 	if config.Now == nil {
 		config.Now = time.Now
-	}
-	if config.Logf == nil {
-		config.Logf = log.Printf
 	}
 	return &Service{
 		config:   config,
@@ -514,7 +511,7 @@ func clip(text string, runes int) string {
 // ---- helpers --------------------------------------------------------------
 
 func (s *Service) internalError(w http.ResponseWriter, operation string, err error) {
-	s.config.Logf("friends: %s failed: %v", operation, err)
+	logger.Error("request failed", applog.Err(err), slog.String("operation", operation))
 	writeError(w, http.StatusInternalServerError, "internal error")
 }
 

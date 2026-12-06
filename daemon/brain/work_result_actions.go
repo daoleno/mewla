@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/work"
@@ -130,7 +130,7 @@ func (s *Service) annotateWorkResultActions(events []work.CodexConversationEvent
 			// without the Work's own context; the thread still renders.
 			found, err := s.store.Work(event.WorkID)
 			if err != nil && !errors.Is(err, ErrWorkNotFound) {
-				log.Printf("brain Work %s result actions: %v", event.WorkID, err)
+				logger.Warn("could not read Work for its result actions", applog.Work(event.WorkID), applog.Err(err))
 			}
 			item = found
 			works[event.WorkID] = item

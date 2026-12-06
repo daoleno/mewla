@@ -3,11 +3,11 @@ package watcher
 import (
 	"fmt"
 	"hash/fnv"
-	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/google/uuid"
@@ -640,7 +640,7 @@ func (w *Watcher) superviseDelegatedTurns(results []probedPollWorker) {
 				WorkID: workID, SessionID: item.id, TurnID: stall.turnID,
 				Reason: decision.reason, Summary: summary, Attempts: decision.attempt, At: item.now,
 			}); err != nil {
-				log.Printf("delegated turn recovery: escalate %s turn %s: %v", item.id, stall.turnID, err)
+				logger.Warn("cannot escalate the stalled turn", applog.Err(err), applog.Session(item.id), "turn", stall.turnID)
 			}
 		}
 	}
@@ -779,7 +779,7 @@ func (w *Watcher) releaseStaleAdmissions(sessionID string, stale []string) {
 	}
 	for _, pending := range stale {
 		if err := ambiguity.MarkInputAdmissionAmbiguous(sessionID, pending, StaleSignalAdmissionReason); err != nil {
-			log.Printf("delegated turn recovery: release stale admission %s: %v", pending, err)
+			logger.Warn("cannot release a stale input admission", applog.Err(err), applog.Session(sessionID), "admission", pending)
 		}
 	}
 }
@@ -821,14 +821,14 @@ func (w *Watcher) submitContinuation(
 	}
 	if outcome == InputNotSubmitted {
 		// Definitely not delivered: no budget consumed; the next poll retries.
-		log.Printf("delegated turn recovery: resume %s (work %s) not submitted: %v", sessionID, workID, submitErr)
+		logger.Warn("resume not submitted, the next poll retries", applog.Err(submitErr), applog.Session(sessionID), applog.Work(workID))
 		return
 	}
 	if err := ledger.RecordTurnRecovery(TurnRecovery{
 		WorkID: workID, SessionID: sessionID, FromTurnID: fromTurn, TurnID: turnID,
 		Attempt: attempt, Reason: reason, Outcome: outcome, At: at,
 	}); err != nil {
-		log.Printf("delegated turn recovery: record resume %s (work %s): %v", sessionID, workID, err)
+		logger.Warn("cannot record the resume", applog.Err(err), applog.Session(sessionID), applog.Work(workID))
 	}
 }
 

@@ -1,17 +1,20 @@
 // Package diag carries the daemon's own problems as typed events.
 //
 // An error path that Watch should know about calls Report with a stable kind,
-// a severity and a subject. Report writes the human line to the daemon log and
-// keeps the structured event for the Watch runtime collector, which reads
+// a severity and a subject. Report writes the human line to the daemon log (the
+// kind is its component, the detail its message) and keeps the structured event for the Watch runtime collector, which reads
 // events instead of grading log text. The log file stays for people: wording
 // a log line any way you like changes nothing Watch sees.
 package diag
 
 import (
-	"log"
+	"context"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
 )
 
 // Severity grades an event. The reporter decides it.
@@ -49,8 +52,9 @@ var (
 	now           = time.Now
 )
 
-// Report records a problem and logs it. The log line is
-// "WARN|ERROR kind: subject: detail" (subject omitted when empty).
+// Report records a problem and logs it: a warn or error line whose component is
+// the kind and whose message is the detail, with a subject attribute when there
+// is one.
 func Report(kind string, severity Severity, subject, detail string) {
 	kind, subject, detail = strings.TrimSpace(kind), strings.TrimSpace(subject), strings.TrimSpace(detail)
 	if severity != SeverityError {
@@ -64,15 +68,15 @@ func Report(kind string, severity Severity, subject, detail string) {
 	}
 	mu.Unlock()
 
-	level := "WARN"
+	level := slog.LevelWarn
 	if severity == SeverityError {
-		level = "ERROR"
+		level = slog.LevelError
 	}
+	var attrs []any
 	if subject != "" {
-		log.Printf("%s %s: %s: %s", level, kind, subject, detail)
-	} else {
-		log.Printf("%s %s: %s", level, kind, detail)
+		attrs = append(attrs, "subject", subject)
 	}
+	applog.Component(kind).Log(context.Background(), level, detail, attrs...)
 }
 
 // Last is the Seq of the newest event, 0 before the first. A reader that wants

@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/memorysearch"
 	"github.com/gorilla/websocket"
@@ -112,6 +112,6 @@ func (s *Server) warmHistoryIndex(ctx context.Context) {
 		return
 	}
 	if err := s.brain.WarmHistory(ctx); err != nil && ctx.Err() == nil {
-		log.Printf("history: memory index rebuild failed: %v", err)
+		logger.Warn("memory index rebuild failed", applog.Err(err))
 	}
 }

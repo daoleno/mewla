@@ -1,7 +1,6 @@
 package watcher
 
 import (
-	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -201,10 +200,9 @@ func (w *Watcher) noteProviderObservation(command string, observation ProviderAc
 		return
 	}
 	if outage, unavailable := availability.outage(family); unavailable {
-		log.Printf("provider outage: %s is refusing requests since %s; work is held: %s",
-			family, outage.Since.Format(time.RFC3339), outage.Cause)
+		logger.Warn("provider is refusing requests, work is held", "provider", family, "since", outage.Since.Format(time.RFC3339), "cause", outage.Cause)
 	} else {
-		log.Printf("provider outage: %s answers again; held work continues", family)
+		logger.Info("provider answers again, held work continues", "provider", family)
 	}
 	availability.mu.Lock()
 	listener := availability.listener
