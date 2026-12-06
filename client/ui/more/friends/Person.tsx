@@ -100,7 +100,7 @@ export function Person(props: { id: string; nav: PageNav; top: () => boolean }) 
                 filled={!person()!.followed}
                 onPress={() => void toggleFollow(person()!, from()).then(answered(from()))}
               />}><PillButton testID="friends-unblock" title="Unblock" onPress={() => void unblock(person()!.id, from()).then(answered(from()))} /></If>
-            <Button hitSlop={{ top: 4, bottom: 4 }} testID="friends-person-more" accessibilityLabel="More" onPress={() => void menu()} class="mt-2 size-9 items-center justify-center rounded-full bg-secondary active:opacity-70">
+            <Button hitSlop={4} testID="friends-person-more" accessibilityLabel="More" onPress={() => void menu()} class="mt-2 size-9 items-center justify-center rounded-full bg-secondary active:opacity-70">
               <Icon name="more-horizontal" size={18} />
             </Button>
           </View></If>

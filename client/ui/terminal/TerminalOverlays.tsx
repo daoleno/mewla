@@ -34,7 +34,7 @@ export function TerminalSearchBar(props: { state: () => SearchState; onQuery(que
     timer = setTimeout(() => props.onQuery(value), QUERY_DELAY_MS);
   };
   const button = (id: string, label: string, icon: IconName, press: () => void, disabled: () => boolean) => (
-    <Button hitSlop={{ top: 4, bottom: 4 }} testID={`terminal-search-${id}`} accessibilityLabel={label} disabled={disabled()} onPress={press}
+    <Button hitSlop={4} testID={`terminal-search-${id}`} accessibilityLabel={label} disabled={disabled()} onPress={press}
       class="h-9 w-9 items-center justify-center rounded-full active:bg-accent">
       <Icon name={icon} size={18} color={disabled() ? "muted-foreground" : "foreground"} />
     </Button>

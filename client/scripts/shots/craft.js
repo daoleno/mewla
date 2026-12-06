@@ -18,9 +18,10 @@ const scenes = {
   tray: () => each("tray", SIZES.filter(([key]) => !key.startsWith("d")), async () => {
     if (!(await app.shows("id:tray-scrim"))) { await app.press("id:state-control"); await app.wait(600); }
   }),
-  work: async () => { await go("mewla://brain/work/pricing"); await each("work"); },
+  work: async () => { await go("mewla://brain/work/w-pricing"); await each("work"); },
   sessions: async () => { await go("mewla://sessions"); await each("sessions"); },
-  session: async () => { await go("mewla://sessions/w1"); await each("session"); },
+  // The mock's Session is Pricing page rework (fixture id `pricing`).
+  session: async () => { await go("mewla://sessions/pricing"); await each("session"); },
   computer: async () => { await app.press("id:home-cat"); await app.wait(800); await each("computer"); },
   calendar: async () => { await go("mewla://calendar"); await each("calendar"); },
 };

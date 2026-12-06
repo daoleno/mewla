@@ -95,7 +95,9 @@ export function ChatImage(props: { src: string; alt?: string; load?: PictureLoad
   const box = () => {
     if (props.frame === "sent") return sentPictureBox(natural());
     if (props.frame === "sent-tile") return { width: 120, height: 120 };
-    if (props.frame === "tool") return tall() ? { width: 96, height: 170 } : { width: 200, height: 125 };
+    // One height whatever the picture's shape: a tall one used to grow its row from 125 to 170 once it loaded, and
+    // whatever was read below it moved (craft S09). A tall one is narrower instead.
+    if (props.frame === "tool") return tall() ? { width: 70, height: 125 } : { width: 200, height: 125 };
     // A text view sizes what renderImage gives it to its content, so the picture's 100% alone came out
     // 0 wide (as K9's SKILL.md pictures): it takes the text's width, measured by the page.
     return { width: props.width?.() || undefined, aspectRatio: 4 / 3 };

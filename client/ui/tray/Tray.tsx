@@ -1,7 +1,8 @@
-import { cleanup, createMotion, effect, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { cleanup, computed, createMotion, effect, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import { PRESS, PRESSED } from "../kit/press";
 import { motion } from "../../core/motion/tokens";
-import { curve } from "../kit/moves";
+import { animateLayout, curve } from "../kit/moves";
+import { held, holdLists, orderOf, type TrayOrder } from "../../core/tray/settle";
 import type { JSX, Signal } from "nsh";
 import { Button } from "nsh/base";
 import { BackHandler, isAvailable as mobile } from "nsh/mobile";
@@ -16,7 +17,7 @@ import { Icon } from "../kit/Icon";
 import { PillButton } from "../kit/kit";
 import { homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
 import { createMenuAnchor, showMenu } from "../kit/Menu";
-import { countsForm, countText, hasDot } from "../../core/tray/counts";
+import { countsForm, countsWidth, countText, hasDot, isShort } from "../../core/tray/counts";
 import { requestPaneKey, rowKey } from "../../core/tray/pane";
 import { servicesOpen } from "../sessions/ServicesSheet";
 import { showDeviceRequest } from "../enrollment/state";
@@ -289,8 +290,29 @@ export function TrayBody(props: TrayBodyProps) {
     const next = shown();
     if (next !== untracked(filter)) filter.set(next);
   });
-  // What the counts and the project chips leave in view (core/tray/model `filterTray`).
-  const f = () => filterTray(m(), shown());
+  // What the counts and the project chips leave in view (core/tray/model `filterTray`), held in the order it had while
+  // the person touches or scrolls the list and for `list.settle` after (craft S11, core/tray/settle.ts); then it takes
+  // its own order once, as one move.
+  const touchedAt = signal(0);
+  const settled = signal(0);
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(settleTimer));
+  const touch = () => {
+    touchedAt.set(Date.now());
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      animateLayout();
+      settled.set(untracked(settled) + 1);
+    }, motion.list.settle);
+  };
+  let lastOrder: TrayOrder | null = null;
+  const f = computed(() => {
+    settled();
+    const lists = filterTray(m(), shown());
+    const out = lastOrder && held(untracked(touchedAt), Date.now(), motion.list.settle) ? holdLists(lists, lastOrder) : lists;
+    lastOrder = orderOf(out);
+    return out;
+  });
   const pick = (next: TrayFilter) => filter.set(next);
   const counted = () => countsShown(m());
   const listed = () => m().needs.length + m().fresh.length + m().running.length + m().today.length + m().idle.length + m().done.length > 0;
@@ -316,7 +338,7 @@ export function TrayBody(props: TrayBodyProps) {
         <Button style={PRESS} activeStyle={PRESSED} testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="add" size={mac ? 16 : 24} tone="ink" /></Button>
       </View>
       <If when={m().projects.length}><ProjectChips filter={shown} onPick={pick} /></If>
-      <Scroll testID="tray-scroll" class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ paddingBottom: safeArea().bottom + 16 }} keyboardShouldPersistTaps="handled">
+      <Scroll testID="tray-scroll" onScroll={touch} onTouchStartCapture={touch} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ paddingBottom: safeArea().bottom + 16 }} keyboardShouldPersistTaps="handled">
         <If when={m().notice}><Notice onAction={noticeAction} /></If>
         {/* The first read (SPEC §16.4 Tray): three placeholder rows from `wait.quiet` until the Workers are in. */}
         <If when={firstRead()}>
@@ -400,19 +422,47 @@ function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFi
   ].filter((part) => part.n > 0);
   const size = props.mac ? 13 : props.pane ? 17 : 20;
   const dot = props.mac ? 7 : 8;
-  const form = () => countsForm(parts(), room(), size, dot);
+  // Every count in words, measured as drawn: each count keeps the width its words took whenever it showed them, and the
+  // words are kept whenever all of them fit, so a count keeps its noun ("11 running", not "● 11") wherever the room
+  // allows. Words not drawn yet use the estimate (core/tray/counts.ts), which also picks the shorter forms.
+  const drawn = new Map<string, number>();
+  const measured = signal(0);
+  const full = () => {
+    measured();
+    const list = parts();
+    // Words not drawn yet: their characters at the width a drawn count's characters came out at (its padding and dot
+    // taken off), else the estimate, which runs wide.
+    const chrome = (part: (typeof list)[number]) => countsWidth([part], 0, size, dot) - part.words.length * size * 0.56;
+    const known = list.filter((part) => drawn.has(part.words));
+    const perChar = known.length
+      ? known.reduce((sum, part) => sum + (drawn.get(part.words)! - chrome(part)) / part.words.length, 0) / known.length
+      : size * 0.56;
+    return list.reduce((sum, part) => sum + (drawn.get(part.words) ?? chrome(part) + part.words.length * perChar), 0) + Math.max(0, list.length - 1) * 4;
+  };
+  const form = () => {
+    const estimate = countsForm(parts(), room(), size, dot);
+    const r = room();
+    if (r === null) return estimate;
+    return full() <= r ? 0 : (Math.max(1, estimate) as typeof estimate);
+  };
+  const textClass = props.mac ? "text-mac-row font-semibold" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title";
   return (
     <View testID="tray-title" role="header" onLayout={({ bounds }) => room.set(bounds.size.width)} class="-ml-1.5 min-w-0 flex-1 flex-row items-center gap-x-1 overflow-hidden">
       <Each of={parts()} key={(part) => part.kind}>{(part) => {
         const on = () => props.filter().kind === part().kind;
         return (
           <Button style={PRESS} activeStyle={PRESSED} testID={`tray-count-${part().kind}`} accessibilityLabel={part().words} selected={on()} hitSlop={{ top: 8, bottom: 8 }}
+            onLayout={({ bounds }) => {
+              if (isShort(part().kind, untracked(form)) || drawn.get(part().words) === bounds.size.width) return;
+              drawn.set(part().words, bounds.size.width);
+              measured.set(untracked(measured) + 1);
+            }}
             onPress={() => props.onPick({ ...props.filter(), kind: on() ? undefined : part().kind })}
             class={`shrink-0 flex-row items-center gap-1.5 rounded-full px-1.5 py-0.5 active:opacity-70 ${on() ? "bg-foreground" : ""} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
             <If when={hasDot(part().kind, form())}>
               <View style={{ width: dot, height: dot }} class={`rounded-full ${part().kind === "needs" ? "bg-seal" : on() ? "bg-background" : "bg-foreground"}`} />
             </If>
-            <Text class={`${props.mac ? "text-mac-row font-semibold" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title"} ${on() ? "text-background" : ""}`}>{countText(part(), form())}</Text>
+            <Text class={`${textClass} ${on() ? "text-background" : ""}`}>{countText(part(), form())}</Text>
           </Button>
         );
       }}</Each>

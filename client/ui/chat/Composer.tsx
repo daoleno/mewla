@@ -8,7 +8,8 @@ import { registerComposer } from "../shell/desktop/keys";
 import { belowSections, bottomBarInset } from "../shell/below";
 import { keyboardLift } from "../../core/shell/belowStack";
 import { composerSize } from "../kit/density";
-import { Spinner } from "../kit/wait";
+import { delayed, Spinner } from "../kit/wait";
+import { RING } from "../../core/motion/tokens";
 import { pasteAttaches, withoutInserted } from "../../core/files/pastedFiles";
 import { attachOffer, type AttachOffer, type AttachSource } from "../../core/files/attachSources";
 import type { IncomingFiles } from "../more/files/incoming";
@@ -272,12 +273,14 @@ export function Composer(props: {
   const expanded = () => Boolean(props.beside?.shown()) && (opened() || Boolean(value()) || Boolean(props.attached?.()));
   // "+" is made anew where it shows (the field's row, or the tools row while open); the sheet is not, below.
   const leading = () => <If when={props.attach}><AttachButton enabled={() => Boolean(props.attach?.enabled())} onPress={pressPlus} /></If>;
+  const stopRing = delayed(() => props.stopping());
   const sendOrStop = () => (
     <If when={stops()} else={<SendButton testID="send" label="Send" onPress={send} disabled={disabled() || !props.canSend() || empty()} ready={!disabled() && props.canSend() && !empty()}>
         <Icon name="arrow-up" size={size.arrow} color={!disabled() && props.canSend() && !empty() ? "card" : "faint"} />
       </SendButton>}><SendButton testID="stop" label={props.stopping() ? "Stopping…" : "Stop"} onPress={props.onStop} disabled={props.stopping() || !props.canStop()} ready={false}>
-        {/* Stopping: the square turns to the 16 pt ring until the turn ends (craft S04, SPEC §16.2 pattern 5). */}
-        <If when={props.stopping()} else={<View class="size-3 rounded-sm bg-foreground" />}><Spinner size={16} tone="soft" /></If>
+        {/* Stopping: the press alone under `wait.quiet`, then the square turns to the 20 pt ring until the turn ends
+            (craft S04, SPEC §16.2 pattern 5). */}
+        <If when={stopRing()} else={<View class="size-3 rounded-sm bg-foreground" />}><Spinner size={RING.button} tone="soft" label="Stopping" /></If>
       </SendButton></If>
   );
   const placeholder = () => (disabled() && props.disabledReason ? props.disabledReason() : typeof props.placeholder === "function" ? props.placeholder() : props.placeholder);

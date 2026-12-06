@@ -827,7 +827,7 @@ function BlackHeader(props: { title: string; titleView?: JSX.Element; right: JSX
   const stack = PageStack();
   return (
     <View testID="page-header" class="h-[52px] flex-row items-center gap-2 bg-black px-4">
-      <If when={stack.canGoBack()}><Button hitSlop={{ top: 2, bottom: 2 }} testID="page-back" accessibilityLabel="Back" onPress={stack.back} class="size-10 items-center justify-center rounded-full hover:bg-white/15">
+      <If when={stack.canGoBack()}><Button hitSlop={2} testID="page-back" accessibilityLabel="Back" onPress={stack.back} class="size-10 items-center justify-center rounded-full hover:bg-white/15">
           <Icon name="chevron-left" size={20} tone="onBlack" />
         </Button></If>
       {props.titleView ?? <Text role="header" class="min-w-0 flex-1 text-title font-bold text-white line-clamp-1">{props.title}</Text>}

@@ -193,7 +193,7 @@ function Counter() {
 
 function StepButton(props: { testID: string; label: string; icon: "chevron-up" | "chevron-down" | "list"; onPress: () => void; disabled?: boolean; on?: boolean }) {
   return (
-    <Button hitSlop={{ top: 2, bottom: 2 }} testID={props.testID} accessibilityLabel={props.label} disabled={props.disabled} onPress={props.onPress}
+    <Button hitSlop={2} testID={props.testID} accessibilityLabel={props.label} disabled={props.disabled} onPress={props.onPress}
       class={`size-10 items-center justify-center rounded-full hover:bg-accent active:bg-accent ${props.on ? "bg-card" : ""} ${props.disabled ? "opacity-40" : ""}`}>
       <Icon name={props.icon} size={18} tone="ink" />
     </Button>
@@ -218,7 +218,7 @@ function Field(props: { class?: string }) {
       <Input testID="find-field" accessibilityLabel="Find in Brain" class="min-h-[40px] flex-1 py-1.5 text-body" value={query()} placeholder="Find"
         autoFocus autoCapitalize="none" autoCorrect={false} returnKeyType="search" submitBehavior={wide() ? "submit" : undefined}
         onChange={({ value }) => setQuery(value)} onSubmit={older} onKeyPress={({ key }) => key === "Escape" && closeFind()} />
-      <If when={query()}><Button hitSlop={{ top: 6, bottom: 6 }} testID="find-clear" accessibilityLabel="Clear" onPress={() => setQuery("")} class="size-8 items-center justify-center active:opacity-60">
+      <If when={query()}><Button hitSlop={6} testID="find-clear" accessibilityLabel="Clear" onPress={() => setQuery("")} class="size-8 items-center justify-center active:opacity-60">
           <Icon name="close-circle" size={16} tone="faint" />
         </Button></If>
     </View>
@@ -255,7 +255,7 @@ export function FindFloat() {
       <Field class="bg-background" />
       <View class="min-w-[64px] items-end px-1"><Counter /></View>
       <Steps />
-      <Button hitSlop={{ top: 2, bottom: 2 }} testID="find-cancel" accessibilityLabel="Close Find" onPress={closeFind} class="size-10 items-center justify-center rounded-full hover:bg-accent active:bg-accent">
+      <Button hitSlop={2} testID="find-cancel" accessibilityLabel="Close Find" onPress={closeFind} class="size-10 items-center justify-center rounded-full hover:bg-accent active:bg-accent">
         <Icon name="close" size={18} tone="ink" />
       </Button>
     </View>

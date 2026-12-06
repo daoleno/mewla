@@ -1,6 +1,6 @@
 import { cleanup, colorScheme, computed, createMotion, effect, ErrorBoundary, lifecycle, List, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ListRef, type ViewRef } from "nsh";
 import { PRESS, PRESSED } from "../kit/press";
-import { curve } from "../kit/moves";
+import { animateLayout, curve } from "../kit/moves";
 import { CanvasFade } from "../kit/CanvasFade";
 import { Toast } from "../kit/Toast";
 import { threadType } from "../kit/density";
@@ -16,6 +16,7 @@ import { elapsedShort } from "../../core/sessions/activity";
 import { elapsedNow } from "../kit/elapsedClock";
 import { Button, TextView, type TextViewDocument } from "nsh/base";
 import { findTerms, markDocument, markRuns, type MarkDocument } from "../../core/history/mark";
+import { createStreamParser } from "../../core/timeline/streamParse";
 import type { MenuItem } from "nsh/desktop";
 import { messageCopyText } from "../../core/timeline/messageCopy";
 import { isWorkingRow } from "../../core/conversation/timeline";
@@ -400,6 +401,9 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   // Typing goes through a document because the web host draws a TextView whose `markdown` a timer or frame changed
   // only with the next other update: the words came a server frame at a time there (12-04: 5.8 growths a second,
   // 51 characters each; as a document 60 a second, 4 each).
+  // While it types out, its settled blocks are parsed once and only the rest each frame (craft S08: a whole parse a
+  // frame cost more the longer the reply grew).
+  const streamParse = createStreamParser((text) => TextView.parse(text, { streaming: true }) as unknown as MarkDocument);
   const marked = computed((): TextViewDocument | null => {
     if (kind() !== "reply") return null;
     const found = terms();
@@ -408,7 +412,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
     const works = mayNameWork(body);
     if (found.length === 0 && !typing && !works) return null;
     const streaming = typed.streaming();
-    let document = TextView.parse(linked(body, typing), typing ? { streaming: true } : null) as unknown as MarkDocument;
+    let document = typing ? streamParse(linked(body, typing)) : (TextView.parse(linked(body, typing), null) as unknown as MarkDocument);
     // While it streams, a header waits for its link's address to close: a cut id never shows as a Work.
     if (works) document = markWorkHeaders(document, streaming ? body : undefined);
     if (found.length > 0) document = markDocument(document, found, lit());
@@ -765,6 +769,8 @@ export function ChatTimeline(props: {
   const seenSent = props.sent ? untracked(props.sent) : 0;
   effect(() => {
     if (!props.sent || props.sent() === seenSent) return;
+    // The rows make room for the sent message over `dur.move` instead of in one frame (craft V05; Telegram, iMessage).
+    animateLayout();
     untracked(() => toEnd("send"));
   });
   // Where the list was while on screen. A browser drops a hidden list's scroll (its tab is

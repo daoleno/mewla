@@ -39,7 +39,7 @@ function Viewer(props: { uri: string; name: string; onClose: () => void }) {
     <View class="flex-1 bg-background pt-10">
       <View class="flex-row items-center px-3">
         <Text class="min-w-0 flex-1 text-body font-semibold line-clamp-1">{props.name}</Text>
-        <Button hitSlop={{ top: 2, bottom: 2 }} testID="attachment-viewer-close" accessibilityLabel="Close" onPress={props.onClose} class="size-10 items-center justify-center rounded-full active:bg-accent">
+        <Button hitSlop={2} testID="attachment-viewer-close" accessibilityLabel="Close" onPress={props.onClose} class="size-10 items-center justify-center rounded-full active:bg-accent">
           <Icon name="close" size={20} tone="ink" />
         </Button>
       </View>

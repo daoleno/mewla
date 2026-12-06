@@ -3,10 +3,12 @@
 # mock's scenario) in the Dev app's phone layout, one PNG per stop, light and dark. Each craft wave re-shoots it for
 # its before/after sheet; `web 390` is not the phone layout.
 #
-#   client/scripts/craft-phone.sh OUT [STOP...]     stops: home jump tray tray-frames computer screen settings calendar dark gfx
+#   client/scripts/craft-phone.sh OUT [STOP...]     stops: home jump tray tray-frames computer screen settings calendar dark gfx compose send-frames
 #
 # `gfx` scrolls Brain's thread up and down 6 times each and prints dumpsys gfxinfo's janky share and p50/p95/p99 (the
 # plan's S22 baseline: janky 5.2 %, p99 73 ms). The lane phone draws with SwiftShader: compare runs, not absolutes.
+# `compose` types into Brain's composer (the keyboard comes up); `send-frames` then records the send (SEND_X/SEND_Y: the
+# send button above the keyboard) as 60 fps frames, for the scroll to the new message (craft V05).
 #
 # It brings the lane phone up (phone.sh up) and down again, serves the fixture on 8897 (never 8790, the owner's), and sets
 # the emulator's animation scales to 1 for the run (the snapshot keeps them at 0, which makes every move a cut), back to
@@ -61,6 +63,8 @@ for stop in "${stops[@]}"; do
     screen) tap 88 150 3; tap 270 1544 7; shot screen; back; back ;;
     settings) tap 88 150 3; tap 270 2192 3; shot settings; back; back ;;
     calendar) tap 88 150 3; tap 270 1396 3; shot calendar; back; back ;;
+    compose) to_end; tap 400 2230 2; adb -s "$S" shell input text "When%sdoes%sit%sship"; sleep 1; shot compose ;;
+    send-frames) frames send adb -s "$S" shell input tap "${SEND_X:-990}" "${SEND_Y:-1400}"; sleep 2; shot sent; back ;;
     gfx)
       pkg=com.daoleno.mewla.preview.debug
       adb -s "$S" shell dumpsys gfxinfo "$pkg" reset >/dev/null

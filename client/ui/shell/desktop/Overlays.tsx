@@ -165,7 +165,7 @@ function Shortcuts() {
       class={`${POPUP} w-[520px]`} style={popupTop()} backdropClass={BACKDROP}>
       <View class="min-h-[52px] flex-row items-center border-b border-border pl-[18px] pr-2">
         <Text role="header" class="flex-1 text-body font-semibold">Keyboard shortcuts</Text>
-        <Button hitSlop={{ top: 4, bottom: 4 }} testID="shortcuts-close" accessibilityLabel="Close" onPress={() => shortcutsOpen.set(false)} class="size-9 items-center justify-center rounded-full hover:bg-accent">
+        <Button hitSlop={4} testID="shortcuts-close" accessibilityLabel="Close" onPress={() => shortcutsOpen.set(false)} class="size-9 items-center justify-center rounded-full hover:bg-accent">
           <Icon name="close" size={18} />
         </Button>
       </View>

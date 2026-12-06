@@ -359,7 +359,7 @@ function MacColumnHeader() {
         <View class="flex-1" />
         <UpdateButton />
         <View class="shrink-0"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule={{ short: () => false }} /></View>
-        <Button hitSlop={{ top: 8, bottom: 8 }} ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
+        <Button hitSlop={8} ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
           class="size-7 items-center justify-center rounded-lg hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
           <Icon name="more-horizontal" size={head.actionIcon} tone="soft" />
         </Button>

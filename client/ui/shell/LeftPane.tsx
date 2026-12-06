@@ -88,7 +88,10 @@ function BrainRow() {
       }}
         class={`${MAC ? "min-h-[44px] gap-2.5 px-2.5 py-1.5" : "min-h-[68px] gap-3.5 px-4 py-3"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
         <If when={on()}><SelectedWell /></If>
-        <View class={`${MAC ? "size-[26px] rounded-md" : "size-[28px] rounded-lg"} items-center justify-center bg-foreground`}><Icon name="brain" size={MAC ? 16 : 18} tone="canvas" /></View>
+        {/* The mock's plain outline mark; an ink tile was the pane's heaviest object (designer, wave 3). The Mac window keeps its tile. */}
+        <If when={MAC} else={<View class="size-[28px] items-center justify-center"><Icon name="brain" size={22} tone="ink" /></View>}>
+          <View class="size-[26px] items-center justify-center rounded-md bg-foreground"><Icon name="brain" size={16} tone="canvas" /></View>
+        </If>
         <View class="min-w-0 flex-1">
           <Text class={MAC ? "text-mac-row font-semibold line-clamp-1" : "text-body font-semibold line-clamp-1"}>Brain</Text>
           <If when={line()}><Text testID="pane-brain-line" class={MAC ? "text-mac-sub text-muted-foreground line-clamp-1" : "text-sub text-muted-foreground line-clamp-1"}>{line()}</Text></If>

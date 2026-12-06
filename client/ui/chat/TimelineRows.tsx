@@ -71,10 +71,10 @@ export function createExpansion() {
 }
 export type Expansion = ReturnType<typeof createExpansion>;
 
-/** A fold's chevron: it turns with the row (half a turn over `dur.base`), one icon, not a swap. */
+/** A fold's chevron: it turns with the row's height (half a turn over `dur.move`, SPEC §16.3), one icon, not a swap. */
 function Fold(props: { open: () => boolean; size: number }) {
   return (
-    <View style={{ transform: [{ rotate: props.open() ? "180deg" : "0deg" }], transitionProperty: "transform", transitionDuration: reduceMotion() ? 0 : motion.dur.base, transitionTimingFunction: bezier("move") }}>
+    <View style={{ transform: [{ rotate: props.open() ? "180deg" : "0deg" }], transitionProperty: "transform", transitionDuration: reduceMotion() ? 0 : motion.dur.move, transitionTimingFunction: bezier("move") }}>
       <Icon name="chevron-down" size={props.size} color="faint" />
     </View>
   );

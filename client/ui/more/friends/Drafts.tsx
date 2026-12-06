@@ -26,7 +26,7 @@ function DraftMediaTile(props: { draftId: string; item: FriendsDraftMedia; busy:
           <Icon name="play" size={10} tone="canvas" />
           <Text class="text-micro text-primary-foreground">{durationLabel(props.item.duration_ms ?? 0)}</Text>
         </View></If>
-      <Button hitSlop={{ top: 10, bottom: 10 }}
+      <Button hitSlop={10}
         accessibilityLabel="Remove from post"
         disabled={props.busy}
         onPress={props.onRemove}
