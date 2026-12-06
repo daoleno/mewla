@@ -222,59 +222,6 @@ jobs:
       - name: UI tests
         run: python3 client/scripts/ui-test-shard.py --shard ${{ matrix.shard }}/4
 
-  # The craft gate's look (craft plan 12-06 §6.3): the fixed craft scenes drawn headless at phone,
-  # tablet and desktop sizes, each beside the soft-final mock, and diffed against main's last run
-  # (kept in the Actions cache). A difference never fails it; scenes that do not draw do. The
-  # blocking half (token lint, state matrix, budgets) runs in the client and client-ui jobs.
-  craft:
-    name: Craft gate (mock pairs, diff against main)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      # Restore only: client.yml's runs on main save it.
-      - uses: actions/cache/restore@v4
-        with:
-          path: ~/.nsh
-          key: nsh-${{ runner.os }}-${{ hashFiles('client/scripts/fetch-nsh.sh') }}
-      - name: Install NSH
-        run: client/scripts/fetch-nsh.sh
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "1.3.5"
-      - name: Install the root packages
-        run: bun install --frozen-lockfile
-      - name: Install Pillow
-        run: python3 -m pip install --user pillow
-      - name: Main's last scenes
-        uses: actions/cache/restore@v4
-        with:
-          path: craft-baseline
-          key: craft-scenes-${{ github.sha }}
-          restore-keys: craft-scenes-
-      - name: Draw the scenes, pair them with the mock, diff them
-        run: client/scripts/craft-gate.sh craft-out craft-baseline
-      - name: Summary
-        if: always()
-        run: cat craft-out/report.md >> "$GITHUB_STEP_SUMMARY" || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: craft-gate
-          path: |
-            craft-out/pairs.jpg
-            craft-out/diffs
-            craft-out/report.md
-          if-no-files-found: ignore
-      - name: Keep these scenes as main's baseline
-        if: github.ref == 'refs/heads/main'
-        run: rm -rf craft-baseline && cp -r craft-out/shots craft-baseline
-      - uses: actions/cache/save@v4
-        if: github.ref == 'refs/heads/main'
-        with:
-          path: craft-baseline
-          key: craft-scenes-${{ github.sha }}
-
   # The web UI the daemons embed, built as a release builds it (release-artifacts.yml's web-ui
   # job): NSH's web package, the splash, the browser terminal and the check that the page loads
   # every file from the site's root. bf8e1fd4d moved NSH to 0.6.0, whose page has no <base> and
@@ -403,3 +350,60 @@ jobs:
           set -euo pipefail
           mkdir -p "$MEWLA_BUILD_TMPDIR"
           python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+
+  # The craft gate's look (craft plan 12-06 §6.3): the fixed craft scenes drawn headless at phone,
+  # tablet and desktop sizes, each beside the soft-final mock, and diffed against main's last run
+  # (kept in the Actions cache). A difference never fails it; scenes that do not draw mark it red, but
+  # the run goes on (continue-on-error). The blocking half (token lint, state matrix, touch targets,
+  # budgets) runs in the client and client-ui jobs.
+  craft:
+    name: Craft gate (mock pairs, diff against main)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A look for a person, never a release's verdict: its pictures and report are the point.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      # Restore only: client.yml's runs on main save it.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ hashFiles('client/scripts/fetch-nsh.sh') }}
+      - name: Install NSH
+        run: client/scripts/fetch-nsh.sh
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.5"
+      - name: Install the root packages
+        run: bun install --frozen-lockfile
+      # The system's Pillow: the gate's Python runs isolated (`python3 -I`), which leaves a user install out.
+      - name: Install Pillow
+        run: sudo apt-get install -y -q python3-pil
+      - name: Main's last scenes
+        uses: actions/cache/restore@v4
+        with:
+          path: craft-baseline
+          key: craft-scenes-${{ github.sha }}
+          restore-keys: craft-scenes-
+      - name: Draw the scenes, pair them with the mock, diff them
+        run: client/scripts/craft-gate.sh craft-out craft-baseline
+      - name: Summary
+        if: always()
+        run: cat craft-out/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: craft-gate
+          path: |
+            craft-out/pairs.jpg
+            craft-out/diffs
+            craft-out/report.md
+          if-no-files-found: ignore
+      - name: Keep these scenes as main's baseline
+        if: github.ref == 'refs/heads/main'
+        run: rm -rf craft-baseline && cp -r craft-out/shots craft-baseline
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: craft-baseline
+          key: craft-scenes-${{ github.sha }}

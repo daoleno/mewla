@@ -14,7 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 UI = ROOT / "client/ui"
 # client/ui/terminal belongs to the terminal lane; its one padded Text (a single-line error) waits for it.
-KNOWN = {"client/ui/terminal/TerminalPane.tsx: px-3 py-1 text-xs text-destructive"}
+KNOWN = {"client/ui/terminal/TerminalPane.tsx: px-3 py-1 text-caption text-destructive"}
 PADDING = re.compile(r"(?<![\w-])-?(?:p|px|pl|pr|ps|pe)-(?:\[[^\]]+\]|[\d.]+|px)\b")
 
 
