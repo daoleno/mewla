@@ -22,7 +22,7 @@ const scenes = {
   sessions: async () => { await go("mewla://sessions"); await each("sessions"); },
   // The mock's Session is Pricing page rework (fixture id `pricing`).
   session: async () => { await go("mewla://sessions/pricing"); await each("session"); },
-  computer: async () => { await app.press("id:home-cat"); await app.wait(800); await each("computer"); },
+  computer: async () => { await go("mewla://brain"); await app.press("id:home-cat"); await app.wait(800); await each("computer"); },
   calendar: async () => { await go("mewla://calendar"); await each("calendar"); },
 };
 await app.waitFor("id:work-card", { timeout: 20000 });
