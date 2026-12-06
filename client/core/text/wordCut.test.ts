@@ -25,6 +25,8 @@ describe("one line cut at a word", () => {
 
   test("one word broken inside (a path) keeps the native cut", () => {
     expect(wordCut([line("/home/me/work/a-very-long-", 210), line("path", 30)], 220, 15)).toBeNull();
+    // One hyphenated word with room: its first part, never "landing-…".
+    expect(wordCut([line("landing-", 60), line("site", 30)], 80, 15)).toBe("landing…");
     expect(wordCut([line("0123456789abcdef", 210), line("0123", 30)], 220, 15)).toBeNull();
   });
 });

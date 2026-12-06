@@ -24,7 +24,12 @@ export function wordCut(lines: readonly { text: string; width: number }[], room:
   };
   // A line that ended after a hyphen keeps whole words only: "14-day or 7-" is "14-day or", which leaves room for "…".
   const afterHyphen = /[\-‐–—]$/u.test(words);
-  if (afterHyphen) dropLast();
+  if (afterHyphen) {
+    const line = words;
+    dropLast();
+    // One hyphenated word ("landing-site" as "landing-"): its first part, where "…" has the hyphen's room and a little.
+    if (!words && lines[0]!.width + ellipsis * 0.7 <= room) words = line.replace(TRAILING, "");
+  }
   // Room for "…" after the words: the line that filled the row gives up its last word (two, if that one was a letter).
   else if (lines[0]!.width + ellipsis > room) {
     const before = words.length;

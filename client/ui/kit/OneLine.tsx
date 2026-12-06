@@ -7,7 +7,8 @@ const ELLIPSIS_WIDTH = { body: 18, sub: 16, small: 14 } as const;
 /**
  * One line of text that, cut, ends after a whole word: "Cache layer for the…", never "for the …" or "14-…" (NSH draws the
  * platform's cut, which lands where the width runs out; core/text/wordCut.ts). An unseen copy laid out without the cut
- * gives the first line's words. Screen readers read the whole text.
+ * gives the first line's words. Screen readers read the whole text. Its box takes its width from the row (flex-1, a
+ * width), never from its text: a box that shrank to the cut would be cut again.
  */
 export function OneLine(props: { text: () => string; class: string; size: keyof typeof ELLIPSIS_WIDTH; testID?: string }) {
   const room = signal(0);
