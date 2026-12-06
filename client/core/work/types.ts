@@ -72,6 +72,9 @@ export type BrainWorkShown = {
   line?: string;
   next?: string;
   project?: string;
+  /** Brain's open question, short for one row ("14-day or 7-day trial?"), and the question it shortens (`ask_of`). */
+  ask?: string;
+  ask_of?: string;
   judged_at?: string;
   /** When what a person sees (title, line or project) last changed. */
   changed_at?: string;

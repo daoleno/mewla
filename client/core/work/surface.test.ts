@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CalendarItem } from "../calendar/model";
 import { testClock } from "../calendar/testClock";
-import { brainCurrentWorkLifecycle, brainWorkCalendarOrigins, brainWorkGroup, brainWorkSurface, foldMergedSlips } from "./surface";
+import { brainCurrentWorkLifecycle, brainWorkCalendarOrigins, brainWorkGroup, brainWorkSurface, foldMergedSlips, shortAsk } from "./surface";
 import type { BrainCurrentWork, BrainWorkerRef } from "./types";
 
 const clock = testClock("2026-10-27T14:00:00Z", "Asia/Shanghai");
@@ -216,5 +216,15 @@ describe("a Work the person merged into another", () => {
   test("keeps its own row when what it was merged into is not listed", () => {
     const slips = surface({}).filter((slip) => slip.workId === "review");
     expect(foldMergedSlips(slips).map((slip) => slip.workId)).toEqual(["review"]);
+  });
+});
+
+describe("the short ask (craft plan 12-06, wave 6)", () => {
+  test("shows the judge's ask only for the question it shortens", () => {
+    const question = "The pricing copy promises a 14-day trial. Billing is set to 7. Which one ships?";
+    expect(shortAsk({ question, shown: { ask: "14-day or 7-day trial?", ask_of: question } })).toBe("14-day or 7-day trial?");
+    expect(shortAsk({ question: "Ship on Friday?", shown: { ask: "14-day or 7-day trial?", ask_of: question } })).toBeUndefined();
+    expect(shortAsk({ question: "", shown: { ask: "14-day or 7-day trial?", ask_of: question } })).toBeUndefined();
+    expect(shortAsk({ question })).toBeUndefined();
   });
 });

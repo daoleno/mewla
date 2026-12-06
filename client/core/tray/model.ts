@@ -127,7 +127,7 @@ export interface TrayTodayInput {
   sessionId?: string;
 }
 
-export type StateDot = "seal" | "ink" | "ring" | null;
+export type StateDot = "seal" | "ink" | "ring" | "ok" | null;
 
 export type StateKind = "none" | "quiet" | "working" | "running" | "needs" | "connecting" | "offline" | "pair" | "starting" | "cant_start";
 
@@ -300,7 +300,7 @@ export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "bra
   for (const slip of brainWorkSurface(input.currentWork, workerRefs(input.workers), input.now).slips) {
     // Only Brain's question puts a Work here (owner 2026-11-19): never a row with nothing to answer.
     if (slip.group !== "needs" || !slip.question) continue;
-    out.push({ key: `work:${slip.workId}`, kind: "work", where: "work", title: slip.question, ask: slip.question, source: slip.title, workId: slip.workId, project: slip.shownProject });
+    out.push({ key: `work:${slip.workId}`, kind: "work", where: "work", title: slip.question, ask: slip.ask ?? slip.question, source: slip.title, workId: slip.workId, project: slip.shownProject });
   }
   for (const alert of input.alerts) out.push({ key: `alert:${alert.id}`, kind: "alert", where: "alert", title: alert.title, source: "Calendar", itemId: alert.id });
   for (const trigger of input.triggers ?? []) out.push({ key: `trigger:${trigger.id}:${trigger.ask}`, kind: "trigger", where: "trigger", title: trigger.title, ask: trigger.ask, source: trigger.title, triggerId: trigger.id, opens: true });
@@ -426,7 +426,11 @@ function stateOf(input: TrayInput, needs: number, running: number, quiet = ""): 
   const s = (kind: StateKind, words: string, dot: StateDot, ink: boolean, chevron = true): StateControlModel => ({ kind, words, dot, ink, chevron });
   if (!input.hasServer) return s("none", "", null, false, false);
   if (input.pairAgain) return s("pair", "Pair again", "seal", true, false);
-  if (input.connection === "connecting") return s("connecting", "Connecting…", "ring", false);
+  // Connecting with requests known: they still wait on the person, so the count stays (craft V16); the cat and Back's
+  // mark already say the link is coming back. Without any, the control says Connecting….
+  if (input.connection === "connecting") {
+    return needs > 0 ? { ...s("connecting", needs === 1 ? "1 needs you" : `${needs} need you`, "seal", true), count: needs } : s("connecting", "Connecting…", "ring", false);
+  }
   if (input.connection !== "connected") return s("offline", input.offlineSince ? `Offline since ${input.offlineSince}` : "Offline", "ring", false);
   if (input.surface === "host_down") return s("cant_start", "Can't start", "seal", true);
   // What waits on you outranks Brain still starting: a Session's request can be answered meanwhile.

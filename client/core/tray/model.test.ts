@@ -265,6 +265,9 @@ describe("tray model", () => {
     expect(offline.notice!.actions.map((a) => a.id)).toEqual(["try_again", "details"]);
     expect(offline.dimmed).toBe(true);
     expect(trayModel(input({ connection: "connecting" })).state.words).toBe("Connecting…");
+    // Connecting with a request known, the count stays in the header (craft V16): it still waits on the person.
+    const asking = worker("b", { status: "blocked", needs_attention: true, summary: "Which build command?" });
+    expect(trayModel(input({ connection: "connecting", workers: [asking] })).state).toMatchObject({ kind: "connecting", words: "1 needs you", dot: "seal", count: 1 });
     // Down for hours (12-01): it says since when the phone last heard from it.
     const since = trayModel(input({ connection: "waiting", offlineSince: "06:47" }));
     expect(since.state.words).toBe("Offline since 06:47");

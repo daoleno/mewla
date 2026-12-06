@@ -22,7 +22,7 @@ export const motion = {
   link: {
     /** Connecting for longer: the computer is Offline, and stays so between retries. */
     away: 10_000,
-    /** The retries' spacing while away (the transport's own backoff: 1 s doubling to 30 s). */
+    /** The retries' spacing (the transport's own backoff: 1 s doubling to 30 s; with the app in front at most 5 s, `transportTiming.foregroundMaxRetryMs`). */
     retries: [1_000, 2_000, 4_000, 8_000, 16_000, 30_000],
   },
   list: {

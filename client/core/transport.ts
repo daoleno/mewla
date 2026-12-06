@@ -50,6 +50,12 @@ export const transportTiming = {
   firstRetryMs: 1_000,
   maxRetryMs: 30_000,
   /**
+   * The longest wait between retries while the app is in front (craft V15): the computer back after a restart or a
+   * sleep is found within this, not after the grown 30 s (27.6 s measured on 12-06). Away, `maxRetryMs` spares the
+   * battery and the relay.
+   */
+  foregroundMaxRetryMs: 5_000,
+  /**
    * After the phone's network changed under a live socket (`networkChanged`), how long the socket has to carry
    * something before it is taken for one left on the network that went away.
    */
@@ -687,6 +693,11 @@ export class Transport {
     this.tellState();
   }
 
+  /** The longest a retry waits now: short while the app is in front, the full backoff while it is away. */
+  private retryCap(): number {
+    return this.away ? transportTiming.maxRetryMs : Math.min(transportTiming.maxRetryMs, transportTiming.foregroundMaxRetryMs);
+  }
+
   /** Sets the next state and arms the retry; the state listeners are told afterwards (`tellState`). */
   private armRetry(problem: string): void {
     this.problem = this.olderMewla || problem;
@@ -697,10 +708,11 @@ export class Transport {
       return;
     }
     this.state = "waiting";
+    const wait = Math.min(this.retryMs, this.retryCap());
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
       void this.open();
-    }, this.retryMs);
+    }, wait);
     this.retryMs = Math.min(this.retryMs * 2, transportTiming.maxRetryMs);
   }
 

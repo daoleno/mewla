@@ -140,6 +140,8 @@ export type BrainWorkSlip = {
   unread: boolean;
   /** What Brain asks, with one-tap answers. */
   question?: string;
+  /** The question short for one row (the judge's `shown.ask`), while it still shortens this question. */
+  ask?: string;
   choices?: readonly string[];
   /** The choice Brain recommends, when it is one of `choices`. */
   recommended?: string;
@@ -304,6 +306,7 @@ export function brainWorkSurface(
       stoppable: (Boolean(work.attempt_session_id) && work.attempt_delegated === true) || undefined,
       unread: work.unread_result,
       question: work.question,
+      ask: shortAsk(work),
       choices: work.choices,
       recommended: work.recommended && work.choices?.includes(work.recommended) ? work.recommended : undefined,
       waitFor: work.wait_for,
@@ -348,6 +351,13 @@ export function brainWorkSurface(
   // Stable: within a group the daemon's order (review queue, then newest) holds.
   slips.sort((left, right) => rank(left.group) - rank(right.group));
   return { slips, counts };
+}
+
+/** The judge's short ask, only for the question the Work asks now (a new question waits for its own). */
+export function shortAsk(work: { question?: string; shown?: BrainWorkShown }): string | undefined {
+  const question = work.question?.trim();
+  const ask = work.shown?.ask?.trim();
+  return question && ask && work.shown?.ask_of?.trim() === question ? ask : undefined;
 }
 
 function shownTitle(shown: BrainWorkShown | undefined): string {

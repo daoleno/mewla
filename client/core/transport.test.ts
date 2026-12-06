@@ -435,6 +435,26 @@ describe("Transport", () => {
   });
 
   describe("back in front", () => {
+    test("in front, a computer that stays away is retried at most every foregroundMaxRetryMs; away, the backoff grows to maxRetryMs (craft V15)", async () => {
+      Object.assign(transportTiming, { firstRetryMs: 10, maxRetryMs: 2_000, foregroundMaxRetryMs: 40 });
+      const { transport, socket } = await connected();
+      socket.close(1006, "computer restarted");
+      // Eight failures in front: the waits are 10, 20, 40, 40, 40 ... (without the cap they would reach 1.28 s).
+      const started = Date.now();
+      for (const count of [2, 3, 4, 5, 6, 7, 8, 9]) {
+        await socketsReach(count);
+        sockets[count - 1].close(1006, "unreachable");
+      }
+      await socketsReach(10);
+      expect(Date.now() - started).toBeLessThan(1_000);
+      // Away, the grown backoff applies: no new attempt within the capped wait.
+      transport.setAway(true);
+      sockets[9].close(1006, "unreachable");
+      await wait(120);
+      expect(sockets).toHaveLength(10);
+      transport.close();
+    });
+
     test("a socket silent past what the computer keeps is replaced at once", async () => {
       Object.assign(transportTiming, { silentLimitMs: 60_000, checkMs: 60_000, peerGivesUpMs: 20, firstRetryMs: 60_000 });
       const { transport, socket } = await connected();
