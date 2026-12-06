@@ -168,4 +168,26 @@ describe("first send in an empty short Brain chat carrying a picture and a file"
     const text = app.layout("text:attach20263")!;
     expect(text.y + text.height).toBeLessThanOrEqual(list.y + list.height + 1);
   }, 60_000);
+
+  test("scrolling up after the echoed send stays scrolled up and shows Jump to latest", async () => {
+    oldest = 0;
+    newest = 240;
+    const { app, worker } = await openChat();
+    const id = await send(app, "attach-scroll-up");
+    await app.wait(150);
+    const at = new Date().toISOString();
+    const attachments = [
+      { name: "Photo.png", path: "/state/uploads/photo-2.png", content_type: "image/png" },
+      { name: "trip-plan.pdf", path: "/state/uploads/trip-plan.pdf", content_type: "application/pdf" },
+    ];
+    await app.host.send("app.conversation", {
+      worker,
+      upserts: [{ id, seq: 500, kind: "user_message", timestamp: at, body: "attach-scroll-up", attachments }],
+      deletes: [`m${oldest++}`],
+    });
+    await app.wait(400);
+    expect(app.shows("id:jump-latest")).toBe(false);
+    await readBackUp(app, "session-chat");
+    expect(app.shows("id:jump-latest")).toBe(true);
+  }, 60_000);
 });
