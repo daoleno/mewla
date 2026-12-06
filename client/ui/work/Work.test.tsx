@@ -329,6 +329,16 @@ describe("Brain's Work", () => {
     expect(framesOf(app.host.posts(), "brain_work_shown_set")[1]).toMatchObject({ id: "w-run", name: "merged_into", text: "w-back" });
   }, 20_000);
 
+  test("⋯ › Kind sends the kind the person counts the Work under", async () => {
+    const app = await workApp({ brain: brain(), replies: { brain_work_shown_set: { type: "brain_work_shown_set", work_id: "w-run" } } });
+    await openWork(app, "w-run");
+    app.onDialog((dialog) => dialog.buttons.find((button) => button.startsWith("Kind")) ?? (dialog.buttons.includes("Fix") ? "Fix" : null));
+    await app.press("id:work-menu");
+    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_shown_set").length === 1);
+    expect(framesOf(app.host.posts(), "brain_work_shown_set")[0]).toMatchObject({ id: "w-run", name: "kind", text: "fix" });
+    await app.waitFor("text:Counted as Fix");
+  }, 20_000);
+
   test("a closed Work's page shows its brief too; a computer that sends none shows no brief", async () => {
     const at = now();
     const work = { work_id: "w-old", revision: 9, title: "rename-the-app", status: "done", created_at: at, updated_at: at, worker_sessions: [] };

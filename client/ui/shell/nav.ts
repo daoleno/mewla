@@ -127,6 +127,7 @@ export const pageNav: PageNav = {
   push: (route) => nav.push(route),
   pop: () => nav.pop(),
   routes: () => nav.routes(),
+  openWork: (workId) => openWorkDetail(workId),
 };
 
 // Leaving a page (Back, a pop) takes its field's keyboard down with it; a page pushed on top

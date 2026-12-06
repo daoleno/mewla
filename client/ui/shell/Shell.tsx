@@ -135,6 +135,7 @@ const besidePageNav: PageNav = {
   push: (route) => push(route as Route),
   pop: () => besideNav.pop(),
   routes: () => besideNav.routes(),
+  openWork: (workId) => push({ name: "workDetail", workId }),
 };
 
 /** The stack a page is made on: the one stack, or the beside pane's. */

@@ -3,7 +3,8 @@ import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from
 import { Button, Input } from "nsh/base";
 import { capsuleScrollTop, NavPage } from "../shell/NavPage";
 import type { NavStackState } from "nsh/base";
-import { markWorkRead, setWorkShown, WORK_MISSING, workAction, workDetail, type WorkShownField } from "../../core/work/brainWork";
+import { markWorkRead, setWorkShown, WORK_KINDS, WORK_MISSING, workAction, workDetail, type WorkShownField } from "../../core/work/brainWork";
+import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
@@ -388,6 +389,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const menuItems = (): MenuItem[] => [
     { id: "rename", label: "Rename" },
     { id: "move", label: "Move to project" },
+    // The kind Stats counts it under (the model names it; the person's choice stays theirs).
+    { id: "kind", label: "Kind", value: kindLabel(detail()?.shown?.kind) || undefined },
     ...(slip()?.mergedInto ? [{ id: "unmerge", label: "Show on its own" }] : mergeTargets().length && !mergedHere().length ? [{ id: "merge", label: "Merge with…" }] : []),
   ];
   const save = async (field: WorkShownField, value: string, done: string) => {
@@ -406,13 +409,22 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     const target = await showMenu({ title: "Show this Work under", items: targets.map((other) => ({ id: other.workId, label: other.title })), anchor: menuAnchor.node(), testID: "work-merge-popover" });
     if (target) await save("merged_into", target, "Merged");
   };
+  const chooseKind = async () => {
+    const mine = untracked(detail)?.shown?.by_person?.includes("kind");
+    const items: MenuItem[] = [...WORK_KINDS.map((kind) => ({ id: kind, label: kindLabel(kind) })), ...(mine ? [{ id: "auto", label: "Let Mewla choose" }] : [])];
+    const picked = await showMenu({ title: "Kind", items, anchor: menuAnchor.node(), testID: "work-kind-popover" });
+    if (!picked) return;
+    const kind = picked === "auto" ? "" : picked;
+    await save("kind", kind, kind ? `Counted as ${kindLabel(kind)}` : "Mewla chooses");
+  };
   const menu = async () => {
     const action = await showMenu({ title: untracked(title), items: untracked(menuItems), anchor: menuAnchor.node(), testID: "work-menu-popover" });
     if (action === "rename" || action === "move") {
       const field = action === "rename" ? "title" : "project";
       editValue.set(field === "title" ? untracked(title) : untracked(project) ?? "");
       editing.set(field);
-    } else if (action === "merge") await merge();
+    } else if (action === "kind") await chooseKind();
+    else if (action === "merge") await merge();
     else if (action === "unmerge") await save("merged_into", "", "Shown on its own");
   };
   const saveEdit = () => {

@@ -783,7 +783,17 @@ spend under the eyebrow "Last 14 days". The one chart is spend by day: ink
 bars, a tooltip over the day ("Today · $5.20"), moved by hovering, dragging
 or ← →, and a tap opens the day. When no day in the range has a known cost
 it draws activity instead (tokens, or sessions when tokens are unknown),
-titled Activity rather than Spend.
+titled Activity rather than Spend. Four tiles carry the range's cost, tokens,
+agent time ("4.5× at once") and the person's time. **Where it went** is one
+card with a fit Segmented in its header (Projects, Kinds, Works): a stacked
+share bar of the first five slices in steps of the meter hue over the track,
+then ranked rows whose second line starts with the share; Works open their
+detail, Brain's sessions and those in no Work are listed under projects and
+kinds only. **When** is the second chart (owner, 12-06: "时间热力"): weekday
+rows by hour cells, the meter hue in four steps of the busiest hour, Spend or
+Time in its header, the busiest hour named in an ink pill over it. One column
+at every width: the page column is 680. A daemon without the insight keeps the
+old page (Sessions tile, per-folder projects).
 
 **Resources** answers "what is using my machine, and is anything wrong". It
 leads with the pressure state (mark and word) and its freshness, never the

@@ -118,6 +118,34 @@ export interface ToolStat {
   calls: number;
 }
 
+/** One slice of a range (daemon/stats/insight.go SpendRow): a Work, a project, a kind of work, an agent or a computer. */
+export interface SpendRow {
+  key: string;
+  name: string;
+  project?: string;
+  kind?: string;
+  agent?: string;
+  cost: number;
+  costKnown: boolean;
+  tokens: number;
+  agentMinutes: number;
+  sessions: number;
+  works?: number;
+}
+
+/** Where a range's time and tokens went. Absent from a daemon older than 0.4.56. */
+export interface Insight {
+  works: SpendRow[];
+  workCount: number;
+  projects: SpendRow[];
+  kinds: SpendRow[];
+  agents: SpendRow[];
+  computers: SpendRow[];
+  /** By weekday (Monday first) and local hour. */
+  heat: { cost: number[][]; tokens: number[][]; minutes: number[][] };
+  time: { agentMinutes: number; wallMinutes: number; personMinutes: number; personMessages: number };
+}
+
 export interface RangeData extends CostBreakdown {
   cost: number;
   costKnown?: boolean;
@@ -135,6 +163,7 @@ export interface RangeData extends CostBreakdown {
   skills: SkillStat[];
   tools: ToolStat[];
   days: DayCell[];
+  insight?: Insight;
 }
 
 // Current-server snapshot normalization. Totals remain daemon-owned.
@@ -165,6 +194,7 @@ export function normalizeStatsPayload(payload: StatsPayload | null | undefined):
       skills: Array.isArray(range.skills) ? range.skills.map(row => ({ ...row, projects: Array.isArray(row.projects) ? [...row.projects] : [] })) : [],
       tools: Array.isArray(range.tools) ? range.tools.map(row => ({ ...row })) : [],
       days: Array.isArray(range.days) ? range.days.map(row => ({ ...row })) : [],
+      insight: normalizeInsight(range.insight),
     };
   }
   const subscription = payload.codexSubscription;
@@ -176,6 +206,26 @@ export function normalizeStatsPayload(payload: StatsPayload | null | undefined):
       windows: Array.isArray(subscription!.windows) ? subscription!.windows.map(window => ({ ...window })) : undefined,
       serverLabel: payload.serverId ?? payload.serverUrl,
     }] : [],
+  };
+}
+
+const rowsOf = (rows: unknown): SpendRow[] => (Array.isArray(rows) ? rows.filter((row) => row && typeof row === "object").map((row) => ({ ...row })) : []);
+const gridOf = (grid: unknown): number[][] =>
+  Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => Number((Array.isArray(grid) && Array.isArray(grid[d]) ? grid[d][h] : 0) ?? 0) || 0));
+
+/** A range's insight with every list and grid in place, or undefined when the daemon sent none. */
+export function normalizeInsight(insight: Insight | undefined | null): Insight | undefined {
+  if (!insight || typeof insight !== "object") return undefined;
+  const time = insight.time ?? { agentMinutes: 0, wallMinutes: 0, personMinutes: 0, personMessages: 0 };
+  return {
+    works: rowsOf(insight.works),
+    workCount: Number(insight.workCount) || 0,
+    projects: rowsOf(insight.projects),
+    kinds: rowsOf(insight.kinds),
+    agents: rowsOf(insight.agents),
+    computers: rowsOf(insight.computers),
+    heat: { cost: gridOf(insight.heat?.cost), tokens: gridOf(insight.heat?.tokens), minutes: gridOf(insight.heat?.minutes) },
+    time: { agentMinutes: time.agentMinutes || 0, wallMinutes: time.wallMinutes || 0, personMinutes: time.personMinutes || 0, personMessages: time.personMessages || 0 },
   };
 }
 

@@ -72,13 +72,15 @@ export type BrainWorkShown = {
   line?: string;
   next?: string;
   project?: string;
+  /** What sort of work it is, for Stats (daemon brain/kind_judge.go WorkKinds): named once by the model, or by the person. */
+  kind?: string;
   /** Brain's open question, short for one row ("14-day or 7-day trial?"), and the question it shortens (`ask_of`). */
   ask?: string;
   ask_of?: string;
   judged_at?: string;
   /** When what a person sees (title, line or project) last changed. */
   changed_at?: string;
-  by_person?: ("title" | "project")[];
+  by_person?: ("title" | "project" | "kind")[];
   /** Where the Work stood when the line was written: "done" says how it ended. */
   status?: "active" | "waiting" | "done";
   /** The Work the person merged this one into: its row shows under that Work. */

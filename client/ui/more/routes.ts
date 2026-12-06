@@ -34,6 +34,8 @@ export type MorePage =
 export interface PageNav {
   push(route: MorePage): void;
   pop(): void;
+  /** Opens a Work's detail (Stats' Works); absent where a page cannot leave its stack. */
+  openWork?(workId: string): void;
   /** The stack's routes, bottom to top (reactive): a page is on top again when the last one is its route. */
   routes?: () => readonly { name: string }[];
 }

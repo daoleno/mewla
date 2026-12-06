@@ -235,7 +235,7 @@ export function StatGrid(props: { testID?: string; children?: JSX.Element }) {
 }
 
 /** A ranked row (SPEC §15 Metrics): a glyph, the name over its second line, a 72 pt bar of its share, the value. */
-export function RankedRow(props: { title: string; subtitle?: string; share: number; value: string; icon?: IconName; lead?: Lead; tone?: ColorName; leading?: JSX.Element; testID?: string; accessibilityLabel?: string; accessibilityHint?: string; onPress?: () => void }) {
+export function RankedRow(props: { title: string; subtitle?: string; subtitleOneLine?: boolean; share: number; value: string; icon?: IconName; lead?: Lead; tone?: ColorName; leading?: JSX.Element; testID?: string; accessibilityLabel?: string; accessibilityHint?: string; onPress?: () => void }) {
   return (
     <Row
       testID={props.testID}
@@ -244,6 +244,7 @@ export function RankedRow(props: { title: string; subtitle?: string; share: numb
       leading={props.leading}
       title={props.title}
       subtitle={props.subtitle}
+      subtitleOneLine={props.subtitleOneLine}
       accessibilityLabel={props.accessibilityLabel}
       accessibilityHint={props.accessibilityHint}
       onPress={props.onPress}

@@ -55,6 +55,8 @@ import { Segmented } from "../../kit/Segmented";
 import { daemon, daemonState } from "../daemon";
 import type { PageNav } from "../routes";
 import { writeClipboard } from "../../kit/clipboard";
+import { hasInsight, messagesLabel, formatMinutes, parallelLabel } from "../../../core/stats/insight";
+import { WhenHeat, WhereItWent } from "./Insight";
 
 const MAX_LIST_ITEMS = 5;
 
@@ -178,9 +180,18 @@ export function Stats(props: { nav: PageNav }) {
         <If when={busy()} else={<If when={!view() && failure()} else={<If when={!hasRangeStats(data()) && subscriptions().length === 0} else={<View>
             {subscriptions().map((s) => <CodexCard subscription={s} />)}
             <If when={hasRangeStats(data())}><Summary data={data()} pricing={view()?.pricing} /></If>
-            <If when={data().days.length > 0}><Activity days={data().days} range={picked()} nav={props.nav} /></If>
-            <Models data={data()} pricing={view()?.pricing} nav={props.nav} />
-            <Projects data={data()} />
+            {/* Where the time and tokens went, from a daemon that says (0.4.56); an older one keeps its folders. */}
+            <If when={hasInsight(data().insight)} else={<View>
+                <If when={data().days.length > 0}><Activity days={data().days} range={picked()} nav={props.nav} /></If>
+                <Models data={data()} pricing={view()?.pricing} nav={props.nav} />
+                <Projects data={data()} />
+              </View>}><View>
+                <If when={data().days.length > 0}><Activity days={data().days} range={picked()} nav={props.nav} /></If>
+                <WhereItWent insight={data().insight!} total={data().cost} onOpenWork={props.nav.openWork} />
+                <WhenHeat insight={data().insight!} />
+              </View>
+              <Models data={data()} pricing={view()?.pricing} nav={props.nav} />
+            </If>
             <Counted section="skills" title="Skills" items={data().skills.map((s) => ({ name: s.name, calls: s.calls, detail: s.projects.join(" · ") }))} />
             <Counted section="tools" title="Tools" items={data().tools.map((t) => ({ name: t.name, calls: t.calls, detail: "" }))} />
           </View>}><EmptyState testID="stats-empty" icon="stats" title={emptyRangeTitle(rangeDays(picked()), anyStats())} detail={latestActivity(view())} /></If>}><EmptyState testID="stats-failed" icon="alert" tone="failed" title="Stats didn't load" detail={failure()} action="Try again" onAction={reload} /></If>}><EmptyState busy testID="stats-loading" /></If>
@@ -239,8 +250,15 @@ function Summary(props: { data: RangeData; pricing?: PricingStatus }) {
     <View>
       <StatGrid testID="stats-summary">
         <StatTile label="Cost" valueTestID="stats-cost" value={formatAvailableCost(props.data.cost, props.data.costKnown)} muted={unknownCost()} detail={costSourceLabel(props.data.costProvenance)} />
-        <StatTile label="Tokens" valueTestID="stats-tokens" value={formatAvailableTokens(props.data.totalTokens, props.data.totalTokensKnown)} muted={unknownTokens()} />
-        <StatTile label="Sessions" value={String(props.data.sessions)} />
+        <If when={hasInsight(props.data.insight)} else={<>
+            <StatTile label="Tokens" valueTestID="stats-tokens" value={formatAvailableTokens(props.data.totalTokens, props.data.totalTokensKnown)} muted={unknownTokens()} />
+            <StatTile label="Sessions" value={String(props.data.sessions)} />
+          </>}>
+          <StatTile label="Tokens" valueTestID="stats-tokens" value={formatAvailableTokens(props.data.totalTokens, props.data.totalTokensKnown)} muted={unknownTokens()} detail={sessionSummary(props.data.sessions)} />
+          {/* The agents' minutes added up, and how many worked at once while any did; the person's sittings with Brain. */}
+          <StatTile testID="stats-agent-time" label="Agent time" value={formatMinutes(props.data.insight!.time.agentMinutes)} detail={parallelLabel(props.data.insight!.time) || undefined} />
+          <StatTile testID="stats-your-time" label="Your time" value={formatMinutes(props.data.insight!.time.personMinutes)} detail={messagesLabel(props.data.insight!.time.personMessages)} />
+        </If>
       </StatGrid>
       <If when={props.pricing}>{(pricing) => <View class="mt-2 px-4"><Text class="text-caption text-muted-foreground">{pricingLine(pricing(), formatDate)}</Text></View>}</If>
     </View>

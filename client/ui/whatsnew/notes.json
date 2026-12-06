@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "version": "0.4.56",
+      "date": "2026-12-07",
+      "highlights": [
+        {
+          "id": "0.4.56-where-time-goes",
+          "title": "See where your time goes",
+          "line": "Stats shows which projects, kinds of work and Works took your time, and at what hours.",
+          "media": {
+            "scene": "stats-where"
+          },
+          "try": {
+            "kind": "open",
+            "target": "computer"
+          }
+        }
+      ],
+      "fixes": []
+    },
+    {
       "version": "0.4.55",
       "date": "2026-12-06",
       "highlights": [

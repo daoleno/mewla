@@ -7,7 +7,7 @@ import { nshPlatform } from "../../platform";
 import { MenuHost } from "../../kit/Menu";
 import { bindDaemon } from "../daemon";
 import { MorePageView } from "../Pages";
-import type { MorePage } from "../routes";
+import type { MorePage, PageNav } from "../routes";
 import { FakeDaemon, testServer } from "./fakeDaemon";
 import { connection, current, problem, servers } from "../../session";
 import type { StoredServer } from "../../../core/storedServerContract";
@@ -76,6 +76,8 @@ host.on("app.daemonSwitch", (server) => {
 const nav = createNavStack<MorePage>([...(params.below ? [params.below] : []), params.page ?? { name: "stats" }]);
 // `app.host.send("app.navPop")`: the page goes, whatever is open over it (as Android's Back did under a sheet).
 host.on("app.navPop", () => nav.pop());
+// A page that opens a Work (Stats' Works) asks the test's `app.openWork` handler.
+(nav as PageNav).openWork = (workId) => void Promise.resolve(host.call("app.openWork", { workId })).catch(() => {});
 
 mount(() => (
   <View class="flex-1 bg-background">

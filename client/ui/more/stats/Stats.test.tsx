@@ -49,6 +49,23 @@ function computer(stats: () => unknown, providers: unknown = { defaults: {} }) {
   };
 }
 
+const grid = (fill: (day: number, hour: number) => number) => Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => fill(d, h)));
+const spend = (key: string, name: string, cost: number, over: Record<string, unknown> = {}) => ({ key, name, cost, costKnown: true, tokens: cost * 100_000, agentMinutes: cost * 12, sessions: 2, ...over });
+
+/** Where an invented fortnight went: two projects, Brain, two kinds, two Works, busiest on Tuesdays at 22:00. */
+function insight() {
+  return {
+    works: [spend("w-sync", "Kite sync engine", 6, { project: "Kite", kind: "build", agent: "claude" }), spend("w-crash", "Lark crash on open", 3, { project: "Lark", kind: "fix", agent: "codex" }), spend("brain", "Brain", 2.5)],
+    workCount: 2,
+    projects: [spend("Kite", "Kite", 6, { works: 1 }), spend("Lark", "Lark", 3, { works: 1 }), spend("brain", "brain", 2.5)],
+    kinds: [spend("build", "build", 6, { works: 1 }), spend("fix", "fix", 3, { works: 1 }), spend("brain", "brain", 2.5)],
+    agents: [spend("claude", "claude", 8.5), spend("codex", "codex", 3)],
+    computers: [spend("desk", "desk", 11.5)],
+    heat: { cost: grid((d, h) => (d === 1 && h === 22 ? 4 : h === 10 ? 0.5 : 0)), tokens: grid(() => 0), minutes: grid((d, h) => (d === 1 && h === 22 ? 180 : h === 10 ? 30 : 0)) },
+    time: { agentMinutes: 1_380, wallMinutes: 300, personMinutes: 95, personMessages: 42 },
+  };
+}
+
 describe("Stats", () => {
   test("opens on 14 days with the total spend as its title, the models and the projects", async () => {
     const c = computer(() => ({ ranges: { day: range(), week: range({ cost: 3 }), fortnight: range(), month: range({ cost: 99 }), all: range() } }));
@@ -240,5 +257,42 @@ describe("Stats", () => {
     await app.host.send("app.daemonSwitch", { id: "s2", name: "Laptop" });
     await app.waitFor("text:$99.00");
     expect(app.texts()).not.toContain("$12.50");
+  });
+
+  test("where the time and tokens went: agent and person time, the share of each project, kind and Work, the week by hour", async () => {
+    const opened: string[] = [];
+    const c = computer(() => ({ ranges: { week: range(), fortnight: range({ insight: insight() }), month: range() } }));
+    const app = await open(HARNESS, { ...c, host: { ...c.host, handlers: { ...c.host.handlers, "app.openWork": ({ workId }: { workId: string }) => { opened.push(workId); return null; } } } });
+    await app.waitFor("id:stats-where");
+    const texts = app.texts().join(" | ");
+    expect(texts).toContain("Agent time");
+    expect(texts).toContain("23h");
+    expect(texts).toContain("4.6× at once");
+    expect(texts).toContain("Your time");
+    expect(texts).toContain("42 messages");
+    // Projects first, each with its share of the range.
+    expect(texts).toContain("Kite");
+    expect(texts).toContain("52% · 1 Work · 1.2h");
+    expect(texts).toContain("Brain");
+    // The busiest hour reads over the map.
+    expect(app.texts()).toContain("Tue 22:00 · $4.00 · 3h");
+    await app.press("id:where-dimension-kinds");
+    await app.waitFor("text:Build");
+    expect(app.texts()).toContain("Fix");
+    await app.press("id:where-dimension-works");
+    await app.waitFor("text:Kite sync engine");
+    expect(app.texts().join(" | ")).toContain("52% · Kite · Build · 1.2h");
+    await app.press("text:Kite sync engine");
+    await app.waitUntil(() => opened.length === 1);
+    expect(opened).toEqual(["w-sync"]);
+    // Brain's own sessions are under projects and kinds, not a Work.
+    expect(app.shows("id:where-works-brain")).toBe(false);
+    await app.press("id:when-metric-time");
+    await app.waitFor("id:when-grid");
+    // A range without an insight (an older computer) keeps its folders and its sessions tile.
+    await app.press("id:stats-range-week");
+    await app.waitFor("id:stats-projects");
+    expect(app.shows("id:stats-where")).toBe(false);
+    expect(app.texts()).toContain("Sessions");
   });
 });

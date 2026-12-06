@@ -1294,6 +1294,37 @@ function ProviderUsage() {
   );
 }
 
+/** Stats: where the time went, by project with each share, then the week by hour lighting up. */
+function StatsWhere() {
+  const rows = [["Kite", "34%", 1, "$480"], ["Atlas", "21%", 0.62, "$300"], ["Brain", "15%", 0.44, "$210"]] as const;
+  const heat = loop(appear(0.45, 4));
+  return (
+    <Card class="h-[150px] w-[250px] gap-1.5 px-2.5 py-2.5">
+      <View class="h-[6px] flex-row gap-[2px] overflow-hidden rounded-full">
+        {[0.34, 0.21, 0.15, 0.12].map((share, i) => <View style={{ flex: share, backgroundColor: withAlpha(color("meter"), 1 - i * 0.2) }} />)}
+        <View class="bg-track" style={{ flex: 0.18 }} />
+      </View>
+      {rows.map(([name, share, bar, cost]) => (
+        <View class="flex-row items-center gap-2">
+          <View class="flex-1"><Text class="text-[10px] font-semibold text-foreground">{name}</Text><Text class="text-[8px] text-muted-foreground">{share}</Text></View>
+          <View class="h-[3px] w-[44px] overflow-hidden rounded-full bg-track"><View class="h-full rounded-full" style={{ width: `${bar * 100}%`, backgroundColor: color("meter") }} /></View>
+          <Text class="w-[30px] text-right text-[9px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{cost}</Text>
+        </View>
+      ))}
+      <View class="gap-[2px]" style={heat}>
+        {[0, 1, 2].map((day) => (
+          <View class="flex-row gap-[2px]">
+            {Array.from({ length: 24 }, (_, hour) => {
+              const level = hour < 7 ? 0.25 : hour > 12 && hour < 23 ? (day === 1 && hour === 21 ? 1 : 0.7) : 0.45;
+              return <View class="size-[7px] rounded-[2px]" style={{ backgroundColor: withAlpha(color("meter"), level) }} />;
+            })}
+          </View>
+        ))}
+      </View>
+    </Card>
+  );
+}
+
 /** Mail: an agent's own address, a sign-up's mail arriving at it, and the code read out of it. */
 function MailCode() {
   const arrives = loop(appear(0.25, -6));
@@ -1497,6 +1528,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "friends-auto": FriendsAuto,
   "live-reply": LiveReply,
   "work-parts": WorkParts,
+  "stats-where": StatsWhere,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

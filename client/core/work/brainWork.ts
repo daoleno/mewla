@@ -50,8 +50,11 @@ export async function workAction(
   }
 }
 
-/** A field of a Work's row the person sets (⋯ › Rename, Move to project, Merge with…). */
-export type WorkShownField = "title" | "project" | "merged_into";
+/** A field of a Work's row the person sets (⋯ › Rename, Move to project, Kind, Merge with…). */
+export type WorkShownField = "title" | "project" | "kind" | "merged_into";
+
+/** The kinds a Work can be (daemon brain/kind_judge.go WorkKinds), in the menu's order. */
+export const WORK_KINDS = ["build", "fix", "review", "research", "ops", "release", "design", "other"] as const;
 
 /**
  * Sets how a Work reads in the person's list (`brain_work_shown_set`): their title or project, which the judge
