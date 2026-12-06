@@ -4,11 +4,13 @@
 # its before/after sheet; `web 390` is not the phone layout.
 #
 #   client/scripts/craft-phone.sh OUT [STOP...]     stops: home jump tray tray-frames computer screen settings calendar dark gfx compose send-frames
+#                                                   session work-missing
 #
 # `gfx` scrolls Brain's thread up and down 6 times each and prints dumpsys gfxinfo's janky share and p50/p95/p99 (the
 # plan's S22 baseline: janky 5.2 %, p99 73 ms). The lane phone draws with SwiftShader: compare runs, not absolutes.
 # `compose` types into Brain's composer (the keyboard comes up); `send-frames` then records the send (SEND_X/SEND_Y: the
-# send button above the keyboard) as 60 fps frames, for the scroll to the new message (craft V05).
+# send button above the keyboard) as 60 fps frames, for the scroll to the new message (craft V05). `session` opens the
+# mock's Session (its header); `work-missing` a link to a Work the computer does not have (craft V10).
 #
 # It brings the lane phone up (phone.sh up) and down again, serves the fixture on 8897 (never 8790, the owner's), and sets
 # the emulator's animation scales to 1 for the run (the snapshot keeps them at 0, which makes every move a cut), back to
@@ -48,6 +50,7 @@ frames() {
   adb -s "$S" pull -q "/sdcard/$n.mp4" "$out/$n.mp4"; adb -s "$S" shell rm "/sdcard/$n.mp4"
   mkdir -p "$out/$n"; ffmpeg -loglevel error -y -i "$out/$n.mp4" -vf fps=60 "$out/$n/f%04d.png"
 }
+link() { adb -s "$S" shell am start -a android.intent.action.VIEW -d "$1" com.daoleno.mewla.preview.debug >/dev/null; sleep 3; }
 to_end() { adb -s "$S" shell input swipe 540 1500 540 400 200; sleep 0.6; adb -s "$S" shell input swipe 540 1500 540 400 200; sleep 1.5; }
 
 adb -s "$S" shell am start -a android.intent.action.VIEW -d "mewla-dev://start?server=ws://10.0.2.2:$port/ws" com.daoleno.mewla.preview.debug >/dev/null
@@ -72,6 +75,8 @@ for stop in "${stops[@]}"; do
       for _ in 1 2 3 4 5 6; do adb -s "$S" shell input swipe 540 1700 540 700 250; sleep 0.5; done
       adb -s "$S" shell dumpsys gfxinfo "$pkg" > "$out/gfxinfo.txt"
       grep -E "Total frames rendered|Janky frames:|50th percentile|95th percentile|99th percentile" "$out/gfxinfo.txt" | head -5 | tee "$out/gfx-summary.txt" >&2 ;;
+    session) link "mewla://sessions/pricing"; shot session; back ;;
+    work-missing) link "mewla://brain/work/nope-404"; shot work-missing; back ;;
     dark) adb -s "$S" shell cmd uimode night yes >/dev/null; sleep 4; to_end; shot home-dark; tap 790 150 2; shot tray-dark; back; adb -s "$S" shell cmd uimode night no >/dev/null; sleep 2 ;;
     *) log "unknown stop $stop" ;;
   esac
