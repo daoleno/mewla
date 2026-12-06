@@ -24,6 +24,11 @@ type WorkShown struct {
 	Line    string `json:"line,omitempty"`
 	Next    string `json:"next,omitempty"`
 	Project string `json:"project,omitempty"`
+	// Ask is the Work's open question, short, for one row (craft plan 12-06:
+	// "14-day or 7-day trial?" for a whole paragraph). AskOf is the question it
+	// shortens: a list shows Ask only while the Work still asks that.
+	Ask   string `json:"ask,omitempty"`
+	AskOf string `json:"ask_of,omitempty"`
 	// JudgedAt is when the judge last wrote it; ChangedAt when what a person
 	// sees (title, line or project) last changed, by the judge or the person.
 	JudgedAt  time.Time `json:"judged_at,omitempty"`
@@ -78,6 +83,8 @@ const (
 	shownLineMax    = 110
 	shownNextMax    = 200
 	shownProjectMax = 24
+	// shownAskMax bounds Ask: one row beside a name (the judge aims for 24).
+	shownAskMax = 32
 	// shownAskedMax bounds Asked; the first asks are kept, as they name the Work.
 	shownAskedMax = 6
 	// shownSoFarMax is how many past lines So far keeps.
@@ -98,7 +105,7 @@ func cloneWorkShown(s *WorkShown) *WorkShown {
 // view is the shown text as lists read it, or nil when there is none. Asked
 // and So far belong to the detail only (detailView).
 func (s *WorkShown) view() *WorkShown {
-	if s == nil || (s.Title == "" && s.Line == "" && s.Project == "" && s.MergedInto == "") {
+	if s == nil || (s.Title == "" && s.Line == "" && s.Project == "" && s.MergedInto == "" && s.Ask == "") {
 		return nil
 	}
 	out := cloneWorkShown(s)
@@ -129,6 +136,9 @@ type shownVerdict struct {
 	Line    string
 	Next    string
 	Project string
+	// Ask is the short question, AskOf the question the judge read (empty: it asks nothing).
+	Ask   string
+	AskOf string
 	// Asked is the person's messages the judge says asked for the Work.
 	Asked []personMessage
 }
@@ -178,6 +188,19 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 	}
 	set("next", &next.Next, verdict.Next, shownNextMax)
 	set("project", &next.Project, verdict.Project, shownProjectMax)
+	// The ask follows the question it was written for: none asked, none kept; a judge with no word keeps the last
+	// for the same question only.
+	ask := clipShown(verdict.Ask, shownAskMax)
+	switch {
+	case verdict.AskOf == "":
+		if next.Ask != "" || next.AskOf != "" {
+			next.Ask, next.AskOf, changed = "", "", true
+		}
+	case utf8.RuneCountInString(ask) >= shownMinRunes && (ask != next.Ask || verdict.AskOf != next.AskOf):
+		next.Ask, next.AskOf, changed = ask, verdict.AskOf, true
+	case verdict.AskOf != next.AskOf:
+		next.Ask, next.AskOf, changed = "", "", changed || next.Ask != ""
+	}
 	next.JudgedAt = now
 	if changed {
 		next.ChangedAt = now

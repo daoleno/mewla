@@ -625,3 +625,37 @@ func TestAMergeIsThePersonsAndOneLevelDeep(t *testing.T) {
 		t.Fatalf("unmerge = %#v (%v)", unmerged.Shown, err)
 	}
 }
+
+// The Work's open question is shown short in one row (craft plan 12-06, V07/V02): the judge's ask is kept for the
+// question it read, goes when Brain asks nothing, and never stands for a different question.
+func TestTheShortAskFollowsItsQuestion(t *testing.T) {
+	now := time.Now()
+	question := "The pricing copy promises a 14-day trial. Billing is set to 7. Which one ships?"
+	got, changed := applyShownVerdict(nil, shownVerdict{Title: "Pricing page", Line: "Waiting on your call", Ask: "14-day or 7-day trial?", AskOf: question}, now)
+	if !changed || got.Ask != "14-day or 7-day trial?" || got.AskOf != question {
+		t.Fatalf("ask = %q of %q (changed %v)", got.Ask, got.AskOf, changed)
+	}
+	if view := got.view(); view == nil || view.Ask != got.Ask {
+		t.Fatalf("lists read no ask: %+v", view)
+	}
+	// A judge with no word for the same question keeps it.
+	kept, _ := applyShownVerdict(&got, shownVerdict{AskOf: question}, now)
+	if kept.Ask != got.Ask {
+		t.Fatalf("same question lost its ask: %q", kept.Ask)
+	}
+	// Another question with no word: the old ask is not shown for it.
+	other, _ := applyShownVerdict(&got, shownVerdict{AskOf: "Ship on Friday or Monday?"}, now)
+	if other.Ask != "" || other.AskOf != "" {
+		t.Fatalf("an ask outlived its question: %q of %q", other.Ask, other.AskOf)
+	}
+	// Brain asks nothing any more: none.
+	none, changed := applyShownVerdict(&got, shownVerdict{Ask: "stale"}, now)
+	if !changed || none.Ask != "" {
+		t.Fatalf("an ask with no question stayed: %q", none.Ask)
+	}
+	// Too long: clipped to one row.
+	long, _ := applyShownVerdict(nil, shownVerdict{Ask: "Should the pricing page ship with the fourteen day trial copy?", AskOf: question}, now)
+	if n := len([]rune(long.Ask)); n > shownAskMax {
+		t.Fatalf("ask %d runes long", n)
+	}
+}

@@ -156,6 +156,9 @@ type progressVerdict struct {
 	Line    string `json:"line"`
 	Next    string `json:"next"`
 	Project string `json:"project"`
+	// Ask is Brain's question to the person, short enough for one row (a
+	// tray row's second line, a stacked request): empty with no question.
+	Ask string `json:"ask"`
 	// Asked numbers the person's messages, as listed, that asked for the Work.
 	Asked []int `json:"asked"`
 	// Leftovers are what a Work closed done left undone, as its last result
@@ -168,8 +171,8 @@ type progressVerdict struct {
 
 // shown is how the Work reads, given the person's messages as the judge saw
 // them numbered.
-func (v progressVerdict) shown(person []personMessage) shownVerdict {
-	out := shownVerdict{Title: v.Title, Line: v.Line, Next: v.Next, Project: v.Project}
+func (v progressVerdict) shown(person []personMessage, question string) shownVerdict {
+	out := shownVerdict{Title: v.Title, Line: v.Line, Next: v.Next, Project: v.Project, Ask: v.Ask, AskOf: strings.TrimSpace(question)}
 	for _, number := range v.Asked {
 		if number >= 1 && number <= len(person) {
 			out.Asked = append(out.Asked, person[number-1])
