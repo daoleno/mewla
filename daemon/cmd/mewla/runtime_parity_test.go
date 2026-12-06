@@ -47,9 +47,9 @@ func parityModuleRoot(t *testing.T) string {
 // paritySnapshot copies the module into an owned temporary tree. Skipped
 // directories are build outputs and VCS metadata only; no file is symlinked to
 // the source repository.
-func paritySnapshot(t *testing.T, moduleDir string) string {
+func paritySnapshot(t *testing.T, root, moduleDir string) string {
 	t.Helper()
-	destination := filepath.Join(t.TempDir(), "daemon")
+	destination := filepath.Join(root, "daemon")
 	skip := map[string]bool{".git": true, "tmp": true, ".cxx": true, "build": true, "node_modules": true}
 	if err := filepath.WalkDir(moduleDir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -110,6 +110,41 @@ func paritySnapshot(t *testing.T, moduleDir string) string {
 		t.Fatal(err)
 	}
 	return destination
+}
+
+// parityShared is the one source snapshot and the one CGO_ENABLED=0 build of mewla both
+// parity tests use (each made its own: a module copy and a full build, 10–25 s apiece on a
+// runner). They run one after the other; only mewla-dev writes into the snapshot (its tmp/),
+// and only TestRuntimeParitySameIdentity starts it. TestMain removes it.
+var parityShared struct {
+	once            sync.Once
+	root            string
+	snapshot, mewla string
+}
+
+func paritySharedBuild(t *testing.T) (snapshot, mewla string) {
+	t.Helper()
+	parityShared.once.Do(func() {
+		root, err := os.MkdirTemp("", "mewla-parity-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		parityShared.root = root
+		snapshot := paritySnapshot(t, root, parityModuleRoot(t))
+		mewla := filepath.Join(root, "bin", "mewla")
+		parityBuild(t, snapshot, "./cmd/mewla", mewla, nil, []string{"CGO_ENABLED=0"})
+		parityShared.snapshot, parityShared.mewla = snapshot, mewla
+	})
+	if parityShared.mewla == "" {
+		t.Fatal("the shared parity snapshot or build failed (see the first parity test)")
+	}
+	return parityShared.snapshot, parityShared.mewla
+}
+
+func parityCleanup() {
+	if parityShared.root != "" {
+		_ = os.RemoveAll(parityShared.root)
+	}
 }
 
 func parityBuild(t *testing.T, moduleDir, pkg, out string, extraArgs, extraEnv []string) {
@@ -382,11 +417,9 @@ func parityRequireSameBuildOptions(t *testing.T, direct, dev string) {
 // healthy, and identity survives a restart for both entry points.
 func TestRuntimeParitySameIdentity(t *testing.T) {
 	realModule := parityModuleRoot(t)
-	snapshot := paritySnapshot(t, realModule)
+	snapshot, mewla := paritySharedBuild(t)
 	work := t.TempDir()
-	mewla := filepath.Join(work, "mewla")
 	dev := filepath.Join(work, "mewla-dev")
-	parityBuild(t, snapshot, "./cmd/mewla", mewla, nil, []string{"CGO_ENABLED=0"})
 	parityBuild(t, snapshot, "./cmd/mewla-dev", dev, nil, nil)
 
 	stateDir := filepath.Join(work, "state")
@@ -483,11 +516,8 @@ func TestRuntimeParitySameIdentity(t *testing.T) {
 // paths: health must observe exit, stop must not block, and no child may
 // survive the test.
 func TestRuntimeParityEarlyExitCleanup(t *testing.T) {
-	realModule := parityModuleRoot(t)
-	snapshot := paritySnapshot(t, realModule)
+	snapshot, mewla := paritySharedBuild(t)
 	work := t.TempDir()
-	mewla := filepath.Join(work, "mewla")
-	parityBuild(t, snapshot, "./cmd/mewla", mewla, nil, []string{"CGO_ENABLED=0"})
 	home := filepath.Join(work, "home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)

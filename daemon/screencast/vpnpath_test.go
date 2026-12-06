@@ -35,6 +35,8 @@ type homeWithVPN struct {
 	waitPermissions bool
 	// noRelay hears a view gather no relay candidate, when set.
 	noRelay func()
+	// gathered hears the computer's gathering end, when set.
+	gathered func()
 }
 
 // relayRefusesPrivate has the relay's TURN refuse permissions for private
@@ -251,6 +253,7 @@ func startVPNView(ctx context.Context, t *testing.T, h *homeWithVPN) *vpnView {
 		net:             h.computer,
 		waitPermissions: h.waitPermissions,
 		NoRelay:         h.noRelay,
+		gathered:        h.gathered,
 	}
 	session, err := Start(ctx, cfg)
 	if err != nil {
@@ -477,14 +480,22 @@ func TestNoRelayCandidateIsTold(t *testing.T) {
 		}
 		told := make(chan struct{}, 1)
 		h.noRelay = func() { told <- struct{}{} }
+		// The end of gathering is when the computer decides, not a fixed wait (it was 10 s).
+		gathered := make(chan struct{}, 1)
+		h.gathered = func() { gathered <- struct{}{} }
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		v := startVPNView(ctx, t, h)
+		select {
+		case <-gathered:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("gathering never ended: %s", v.session.Trace())
+		}
 		select {
 		case <-told:
 			if reachable {
 				t.Errorf("told of no relay candidate though the relay was there: %s", v.session.Trace())
 			}
-		case <-time.After(10 * time.Second):
+		default:
 			if !reachable {
 				t.Errorf("not told of a view without a relay candidate: %s", v.session.Trace())
 			}

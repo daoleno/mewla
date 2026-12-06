@@ -209,6 +209,8 @@ type Server struct {
 	killSessionOverride          func(workerID string) error
 	probeSessionOverride         func(workerID string) (watcher.SessionPresence, error)
 	getWorkerOverride            func(workerID string) *classifier.Worker
+	// modelSetBudget replaces sessionModelSetBudget (tests: the refusal without its 16 s).
+	modelSetBudget time.Duration
 	// skillsMutationExecuteOverride / pluginMutationExecuteOverride replace the
 	// production executor in handler tests so ownership and cancellation can be
 	// proven without touching real Plugin or Skill state.

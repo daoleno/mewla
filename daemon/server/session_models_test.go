@@ -151,7 +151,7 @@ func (blockingSessionModels) ModelsAvailable(*classifier.Worker) bool { return t
 // answered). Other messages are read while it waits.
 func TestASlowModelReadHoldsNoOtherMessage(t *testing.T) {
 	release := make(chan struct{})
-	worker, conn, readRequest := sessionModelsConn(t, blockingSessionModels{release: release})
+	worker, conn, readRequest := sessionModelsConn(t, blockingSessionModels{release: release}, 0)
 	if err := conn.WriteJSON(map[string]any{"type": "get_thread_runtime", "request_id": "slow", "worker_id": worker.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -172,23 +172,26 @@ func TestASlowModelReadHoldsNoOtherMessage(t *testing.T) {
 // before the app stops waiting for it (20 s): it reached the Model sheet as
 // "not acknowledged", with no reason, when the switch had 30 s (11-25).
 func TestASwitchTheAgentDoesNotFinishFailsWithinTheAppsWait(t *testing.T) {
+	// The budget itself stays under the app's wait; the refusal at its end runs on a
+	// shorter one here (the full 16 s made this the package's slowest test).
 	if sessionModelSetBudget >= 18*time.Second {
 		t.Fatalf("a switch may take %s; the app waits 20 s for it", sessionModelSetBudget)
 	}
-	worker, conn, readRequest := sessionModelsConn(t, blockingSessionModels{release: make(chan struct{})})
+	const budget = 100 * time.Millisecond
+	worker, conn, readRequest := sessionModelsConn(t, blockingSessionModels{release: make(chan struct{})}, budget)
 	started := time.Now()
 	if err := conn.WriteJSON(map[string]any{"type": "set_thread_runtime", "request_id": "pick", "worker_id": worker.ID, "runtime": map[string]any{"connection_id": "claude", "model_id": "opus"}}); err != nil {
 		t.Fatal(err)
 	}
-	reply := readRequest("pick", 25*time.Second)
-	if reply["type"] != "error" || time.Since(started) >= 18*time.Second {
-		t.Fatalf("after %s the switch answered %#v", time.Since(started).Round(time.Second), reply)
+	reply := readRequest("pick", 10*time.Second)
+	if took := time.Since(started); reply["type"] != "error" || took < budget {
+		t.Fatalf("after %s the switch answered %#v", took, reply)
 	}
 }
 
 // sessionModelsConn is a paired app connection to a daemon whose Claude
 // Sessions' menus come from models.
-func sessionModelsConn(t *testing.T, models SessionModels) (*classifier.Worker, *websocket.Conn, func(string, time.Duration) map[string]any) {
+func sessionModelsConn(t *testing.T, models SessionModels, setBudget time.Duration) (*classifier.Worker, *websocket.Conn, func(string, time.Duration) map[string]any) {
 	t.Helper()
 	authManager, err := auth.NewManager(t.TempDir())
 	if err != nil {
@@ -209,6 +212,7 @@ func sessionModelsConn(t *testing.T, models SessionModels) (*classifier.Worker, 
 		return nil
 	}
 	srv.SetSessionModels(work.WorkerProviderClaude, models)
+	srv.modelSetBudget = setBudget
 	httpServer := httptest.NewServer(http.HandlerFunc(srv.handleWS))
 	t.Cleanup(httpServer.Close)
 	header := http.Header{}

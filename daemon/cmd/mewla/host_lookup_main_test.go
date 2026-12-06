@@ -23,5 +23,6 @@ func TestMain(m *testing.M) {
 	restore := brain.SetHostLookPath(func(name string) (string, error) { return "/usr/bin/" + name, nil })
 	code := m.Run()
 	restore()
+	parityCleanup()
 	os.Exit(code)
 }

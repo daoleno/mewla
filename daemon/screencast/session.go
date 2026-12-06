@@ -97,6 +97,8 @@ type Config struct {
 
 	// net replaces the computer's network (tests: a virtual, lossy one).
 	net transport.Net
+	// gathered hears that gathering ended, after NoRelay was decided (tests).
+	gathered func()
 	// waitPermissions has the TURN socket leave its permissions to the relay
 	// (tests: the wait turnpermit.go takes away).
 	waitPermissions bool
@@ -474,6 +476,9 @@ func (s *Session) setup() error {
 			// Gathering done: no relay candidate through a TURN server given is the server's to hear.
 			if !relayed && s.cfg.NoRelay != nil && hasTURN(s.cfg.ICEServers) {
 				s.cfg.NoRelay()
+			}
+			if s.cfg.gathered != nil {
+				s.cfg.gathered()
 			}
 			return
 		}

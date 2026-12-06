@@ -177,6 +177,9 @@ func (s *Server) handleSessionModels(conn *websocket.Conn, raw clientMessage, mu
 	budget := sessionModelsBudget
 	if mutation {
 		budget = sessionModelSetBudget
+		if s.modelSetBudget > 0 {
+			budget = s.modelSetBudget
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
