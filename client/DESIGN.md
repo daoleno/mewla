@@ -318,7 +318,13 @@ reports no fold, so nothing snaps to it.
    shows the same), its title carrying the counts ("12 running, 3 need you").
    The row whose page is in the right pane has the pressed well. The pure
    parts (state line, title, selected row, Brain's line) are
-   `core/tray/pane.ts`.
+   `core/tray/pane.ts`. Its width, until the person drags its handle, follows
+   the window (`defaultPaneWidth`, craft V09, 12-06, in place of SPEC §14.1's
+   fixed 320): 320, plus what the right pane holds over the widest split it
+   already makes (the preview beside the thread on a desktop window, list and
+   detail at 880, else the thread's column), up to 400. A 1280 window gets 392,
+   so "Rate-limit window fix" reads whole beside Approve. A double click on the
+   handle goes back to that default; the Mac keeps its 280.
 3. **A left-pane row replaces the page above Brain.** The stack is never
    deeper than Brain › that page › what it pushed, and Back always leads to
    Brain. A link inside the right pane pushes, as on the phone. A request row

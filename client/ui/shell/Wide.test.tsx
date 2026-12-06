@@ -224,12 +224,14 @@ describe("the wide layout (SPEC §14)", () => {
     await app.waitUntil(() => last(app)?.path === "/computer");
   }, 20_000);
 
-  test("the handle: drag within 280–420 (saved), ← and → step 16 when focused, double-click resets to 320", async () => {
+  test("the handle: drag within 280–420 (saved), ← and → step 16 when focused, double-click goes back to the window's default", async () => {
     const app = await open(APP, { ...desk, clock: {}, host: webHost() });
     await app.waitFor("id:pane-handle");
     await settle(app);
-    await app.drag("id:pane-handle", { x: 60 });
-    await app.waitUntil(() => app.storage()["mewla.wide.paneWidth"] === "380");
+    // Nothing chosen, a 1280 window's pane is 392: its right pane keeps list and detail's 880 (craft V09).
+    expect(Math.round(app.layout("id:left-pane")!.width)).toBe(392);
+    await app.drag("id:pane-handle", { x: -60 });
+    await app.waitUntil(() => app.storage()["mewla.wide.paneWidth"] === "332");
     await app.drag("id:pane-handle", { x: 300 });
     await app.waitUntil(() => app.storage()["mewla.wide.paneWidth"] === "420");
     // The drag gave it the focus: the arrows are its.
@@ -237,10 +239,13 @@ describe("the wide layout (SPEC §14)", () => {
     await app.waitUntil(() => app.storage()["mewla.wide.paneWidth"] === "404");
     await app.keyboard.press("right");
     await app.waitUntil(() => app.storage()["mewla.wide.paneWidth"] === "420");
-    // Two presses with the clock held: a double click.
+    // Two presses with the clock held: a double click. Nothing is kept, and the pane follows the window again.
     await app.press("id:pane-handle");
     await app.press("id:pane-handle");
-    await app.waitUntil(() => app.storage()["mewla.wide.paneWidth"] === "320");
+    await app.waitUntil(() => app.storage()["mewla.wide.paneWidth"] === undefined);
+    await app.waitUntil(() => Math.round(app.layout("id:left-pane")!.width) === 392);
+    await app.setViewport(1100, 800);
+    await app.waitUntil(() => Math.round(app.layout("id:left-pane")!.width) === 320);
   }, 20_000);
 
 });
@@ -256,12 +261,12 @@ describe("list and detail follow the right pane (SPEC §14.2, §14.6)", () => {
     await app.type("label:Search commands", "browse");
     await app.waitFor("id:palette >> text:Browse workspace");
     await app.keyboard.press("enter");
-    // 1280 − 320 − the handle: a 952 pt right pane.
+    // 1280 − the 392 default pane − the handle: an 880 pt right pane.
     await app.waitFor("id:workspace-reader");
-    await app.drag("id:pane-handle", { x: 100 });
+    await app.drag("id:pane-handle", { x: 20 });
     await app.waitFor("id:workspace-reader", { state: "gone" });
     expect(app.shows("id:workspace-current.md")).toBe(true);
-    await app.drag("id:pane-handle", { x: -100 });
+    await app.drag("id:pane-handle", { x: -60 });
     await app.waitFor("id:workspace-reader");
   }, 20_000);
 });
@@ -541,7 +546,7 @@ describe("beside: a preview opens next to Brain's thread (core/web/beside.ts)", 
     await app.waitFor("text:the plan", { timeout: 10_000 });
     await app.press("text:the plan");
     await app.waitFor("id:beside-pane >> id:file-preview", { timeout: 10_000 });
-    // 1280 less the 320 pane is 960: the preview covers Brain, still open, with a Back to the thread.
+    // 1280 less the 392 pane is 880: the preview covers Brain, still open, with a Back to the thread.
     await app.setViewport(1280, 800);
     await app.waitUntil(() => !app.shows("id:beside-pane"));
     expect(app.shows("id:file-preview")).toBe(true);

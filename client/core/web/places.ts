@@ -258,10 +258,29 @@ export function clampPaneWidth(value: number, range: PaneWidthRange = PANE_WIDTH
   return Math.round(Math.min(range.max, Math.max(range.min, value)));
 }
 
-/** A saved width, or the default when nothing (or nothing numeric) was saved. */
-export function storedPaneWidth(raw: string | null | undefined, range: PaneWidthRange = PANE_WIDTH): number {
+/** The handle between the left pane and the right one (ui/shell/LeftPane.tsx, w-2). */
+export const PANE_HANDLE_WIDTH = 8;
+/** The most the left pane takes by itself: what a 1280 window's right pane leaves over its splits (craft V09). */
+export const PANE_ROOMY_WIDTH = 400;
+
+/**
+ * The left pane's width while the person has chosen none (craft V09, 12-06: at 1280 the tray's titles were cut, "Rate-limit
+ * wi…", beside a right pane whose thread left 200 pt unused). 320, plus what the right pane holds over the widest split it
+ * already makes with 320, up to 400: the preview beside the thread (`besideMin`, desktop windows), else list and detail
+ * (880), else the thread's 760 column with its 24 pt margins. A width never loses a split by it. The Mac keeps its own.
+ */
+export function defaultPaneWidth(input: { usable: number; besideMin?: number }, range: PaneWidthRange = PANE_WIDTH): number {
+  if (range !== PANE_WIDTH) return range.initial;
+  const right = input.usable - range.initial - PANE_HANDLE_WIDTH;
+  const need = [input.besideMin ?? Infinity, LIST_DETAIL_MIN_WIDTH, PAGE_COLUMN_WIDTH.reading + 48].find((min) => right >= min);
+  if (need === undefined) return range.initial;
+  return range.initial + Math.min(PANE_ROOMY_WIDTH - range.initial, Math.floor(right - need));
+}
+
+/** A width the person chose and this device kept, or null (none, or nothing numeric). */
+export function chosenPaneWidth(raw: string | null | undefined, range: PaneWidthRange = PANE_WIDTH): number | null {
   const value = raw == null || raw.trim() === "" ? NaN : Number(raw);
-  return clampPaneWidth(Number.isFinite(value) ? value : range.initial, range);
+  return Number.isFinite(value) ? clampPaneWidth(value, range) : null;
 }
 
 /** ← (-1) or → (+1) on the focused handle. */

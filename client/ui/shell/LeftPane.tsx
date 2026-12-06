@@ -16,7 +16,7 @@ import { currentBrain } from "../brain";
 import { isMacApp, isThisMac, localProblem, macLightsRow } from "../mac/local";
 import { DevBadge } from "../mac/DevBadge";
 import { paletteOpen } from "./desktop/Overlays";
-import { paneRange, paneWidth, setPaneWidth } from "./layout";
+import { dragPaneWidth, paneRange, paneWidth, resetPaneWidth, setPaneWidth } from "./layout";
 import { closeBeside, goHome, nav, openPage, shown } from "./nav";
 import { MaterialTint } from "../mac/materials";
 import { UpdateButton } from "../update/UpdateButton";
@@ -104,7 +104,7 @@ function BrainRow() {
 
 /**
  * The handle on the pane's right edge: drag to resize (280–420), double-click or double-tap to
- * reset to 320, ← and → in steps of 16 while it has the focus. Pointer and touch alike.
+ * reset to the window's default (320 to 400, `defaultPaneWidth`), ← and → in steps of 16 while it has the focus. Pointer and touch alike.
  */
 export function PaneHandle() {
   let start = 0;
@@ -117,13 +117,13 @@ export function PaneHandle() {
       // Pressed, it has the focus, as a browser gives it to what is clicked: the arrows are its.
       node?.focus();
     },
-    onPanResponderMove: (_e, g) => paneWidth.set(Math.round(Math.min(paneRange.max, Math.max(paneRange.min, start + g.dx)))),
+    onPanResponderMove: (_e, g) => dragPaneWidth(start + g.dx),
     onPanResponderRelease: (_e, g) => {
       if (Math.abs(g.dx) < 3 && Math.abs(g.dy) < 3) {
         const now = Date.now();
         if (now - lastTap < 400) {
           lastTap = 0;
-          return setPaneWidth(paneRange.initial);
+          return resetPaneWidth();
         }
         lastTap = now;
       }
@@ -140,7 +140,7 @@ export function PaneHandle() {
     <View {...drag.panHandlers} ref={(ref) => void (node = ref)} testID="pane-handle" role="adjustable" accessibilityLabel="Resize the left pane" focusable
       accessibilityValue={{ min: paneRange.min, max: paneRange.max, now: paneWidth() }}
       onPress={(e) => {
-        if (e.clickCount === 2) setPaneWidth(paneRange.initial);
+        if (e.clickCount === 2) resetPaneWidth();
       }}
       onFocus={() => {
         unbind?.();

@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { PREVIEW_BESIDE_MIN_WIDTH } from "./beside";
 import {
+  chosenPaneWidth,
   clampPaneWidth,
+  defaultPaneWidth,
+  LIST_DETAIL_MIN_WIDTH,
+  MAC_PANE_WIDTH,
+  PANE_HANDLE_WIDTH,
   documentTitle,
   isWide,
   nextWide,
@@ -10,7 +16,6 @@ import {
   placePath,
   showsListDetail,
   stepPaneWidth,
-  storedPaneWidth,
   type WebPlace,
 } from "./places";
 
@@ -150,14 +155,33 @@ describe("tab titles", () => {
 });
 
 describe("the left pane's width (SPEC §14.1)", () => {
-  test("clamped to 280–420, 320 without a saved number", () => {
-    expect(storedPaneWidth(null)).toBe(320);
-    expect(storedPaneWidth("")).toBe(320);
-    expect(storedPaneWidth("wide")).toBe(320);
-    expect(storedPaneWidth("300.4")).toBe(300);
-    expect(storedPaneWidth("80")).toBe(280);
-    expect(storedPaneWidth("9000")).toBe(420);
+  test("a chosen width is clamped to 280–420; nothing (or nothing numeric) saved is no choice", () => {
+    expect(chosenPaneWidth(null)).toBeNull();
+    expect(chosenPaneWidth("")).toBeNull();
+    expect(chosenPaneWidth("wide")).toBeNull();
+    expect(chosenPaneWidth("300.4")).toBe(300);
+    expect(chosenPaneWidth("80")).toBe(280);
+    expect(chosenPaneWidth("9000")).toBe(420);
     expect(clampPaneWidth(Number.NaN)).toBe(320);
+  });
+
+  test("unchosen, it takes what the right pane holds over its widest split, 320 to 400 (craft V09)", () => {
+    const desktop = { besideMin: PREVIEW_BESIDE_MIN_WIDTH };
+    // 1024 to about 1136: the thread's column needs the rest.
+    expect(defaultPaneWidth({ usable: 1024 })).toBe(320);
+    expect(defaultPaneWidth({ usable: 1136 })).toBe(320);
+    // A tablet in landscape: the column and its margins, the rest to the pane.
+    expect(defaultPaneWidth({ usable: 1194 })).toBe(378);
+    // 1280: list and detail keep their 880.
+    expect(defaultPaneWidth({ usable: 1280 })).toBe(392);
+    expect(defaultPaneWidth({ usable: 1280, ...desktop })).toBe(392);
+    expect(1280 - 392 - PANE_HANDLE_WIDTH).toBe(LIST_DETAIL_MIN_WIDTH);
+    // A 1366 browser keeps the preview beside the thread; a phone's stack never splits, so a tablet's pane takes 400.
+    expect(1366 - defaultPaneWidth({ usable: 1366, ...desktop }) - PANE_HANDLE_WIDTH).toBeGreaterThanOrEqual(PREVIEW_BESIDE_MIN_WIDTH);
+    expect(defaultPaneWidth({ usable: 1366 })).toBe(400);
+    expect(defaultPaneWidth({ usable: 1920, ...desktop })).toBe(400);
+    // The Mac keeps its 280.
+    expect(defaultPaneWidth({ usable: 1440 }, MAC_PANE_WIDTH)).toBe(280);
   });
 
   test("← and → step 16 and stop at the ends", () => {

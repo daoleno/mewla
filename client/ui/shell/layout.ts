@@ -2,9 +2,9 @@ import { computed, platform, safeArea, signal, Storage, windowSize } from "nsh";
 import { isAvailable as mobile } from "nsh/mobile";
 import { railEdge } from "../../core/shell/rail";
 import { screenDockWidth } from "../../core/screen/float";
-import { clampPaneWidth, MAC_PANE_WIDTH, nextWide, WIDE_MIN_WIDTH, PANE_WIDTH, PANE_WIDTH_KEY, showsListDetail, storedPaneWidth } from "../../core/web/places";
+import { chosenPaneWidth, clampPaneWidth, defaultPaneWidth, MAC_PANE_WIDTH, nextWide, WIDE_MIN_WIDTH, PANE_WIDTH, PANE_WIDTH_KEY, showsListDetail } from "../../core/web/places";
 import { isMacApp } from "../mac/app";
-import { besideSplit, PREVIEW_SHARE_KEY, previewSplit, storedShare } from "../../core/web/beside";
+import { besideSplit, PREVIEW_BESIDE_MIN_WIDTH, PREVIEW_SHARE_KEY, previewSplit, storedShare } from "../../core/web/beside";
 
 /**
  * The window's width less what the system draws at its sides (the iPhone Duo's 84 pt side bar, a phone's cutout
@@ -37,21 +37,32 @@ export const wide = computed(() => {
  */
 export const rail = computed(() => railEdge({ os: platform.os, phone: mobile && platform.idiom === "phone", safe: safeArea() }));
 
-/** The left pane's width: dragged, stepped or reset on its handle, kept on this device. */
 /** The left pane's widths: the Mac's are narrower (DESIGN-MAC.md §2.3). */
 export const paneRange = isMacApp() ? MAC_PANE_WIDTH : PANE_WIDTH;
-export const paneWidth = signal<number>(paneRange.initial);
+/** The width the person chose on the handle (dragged or stepped, kept on this device), or null: the default. */
+const paneChosen = signal<number | null>(null);
+/** The left pane's width: the one chosen, else the default for this window (`defaultPaneWidth`, craft V09). */
+export const paneWidth = computed(() => paneChosen() ?? defaultPaneWidth({ usable: usableWidth(), besideMin: mobile ? undefined : PREVIEW_BESIDE_MIN_WIDTH }, paneRange));
 let paneWidthRead = false;
 /** Reads the saved width once (the shell's first render). */
 export function loadPaneWidth(): void {
   if (paneWidthRead) return;
   paneWidthRead = true;
-  void Storage.getItem(PANE_WIDTH_KEY).then((raw) => paneWidth.set(storedPaneWidth(raw, paneRange))).catch(() => {});
+  void Storage.getItem(PANE_WIDTH_KEY).then((raw) => paneChosen.set(chosenPaneWidth(raw, paneRange))).catch(() => {});
+}
+/** The width while the handle moves: shown, not kept until it lets go (`setPaneWidth`). */
+export function dragPaneWidth(value: number): void {
+  paneChosen.set(clampPaneWidth(value, paneRange));
 }
 export function setPaneWidth(value: number): void {
   const width = clampPaneWidth(value, paneRange);
-  paneWidth.set(width);
+  paneChosen.set(width);
   void Storage.setItem(PANE_WIDTH_KEY, String(width)).catch(() => {});
+}
+/** Back to the window's default (a double click or double tap on the handle): nothing kept. */
+export function resetPaneWidth(): void {
+  paneChosen.set(null);
+  void Storage.removeItem(PANE_WIDTH_KEY).catch(() => {});
 }
 
 /** The right pane's width (the whole window on a phone), as laid out: what list + detail follows. */
