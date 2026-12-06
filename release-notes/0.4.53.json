@@ -1,0 +1,10 @@
+{
+  "version": "0.4.53",
+  "date": "2026-12-06",
+  "highlights": [],
+  "fixes": [
+    "A sent file shows as a card that opens it, and a sent picture as a framed picture above its words.",
+    "A long file name no longer draws a sent message over the next row.",
+    "Sending a picture and file keeps the message in view above the keyboard."
+  ]
+}
