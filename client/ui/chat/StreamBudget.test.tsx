@@ -17,6 +17,9 @@ describe("a streaming reply's parse per frame", () => {
     const [whole, wholeBlocks] = numbers(texts.find((t) => t.startsWith("whole "))!);
     console.log(`stream parse: split ${split} ms/frame, whole ${whole} ms/frame, ${length} chars`);
     expect(length).toBeGreaterThan(11_000);
+    // Against the whole parse on the same engine in the same run (about a third of it here): what the kept blocks
+    // save, whatever the machine's load. The 4 ms is the craft budget's ceiling, about twelve times what it costs.
+    expect(split).toBeLessThan(whole);
     expect(split).toBeLessThan(4);
     expect(splitBlocks).toBe(wholeBlocks);
     // Every frame draws what a whole parse would.
