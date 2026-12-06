@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.4.52",
+      "date": "2026-12-06",
+      "highlights": [],
+      "fixes": [
+        "A sent file shows as a card that opens it, and a sent picture as a framed picture above its words.",
+        "A long file name no longer draws a sent message over the next row."
+      ]
+    },
+    {
       "version": "0.4.51",
       "date": "2026-12-04",
       "highlights": [
