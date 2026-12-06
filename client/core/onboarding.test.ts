@@ -193,7 +193,7 @@ describe("pairing", () => {
   test("asks before granting access, except for a computer this phone already paired", () => {
     const copy = pairingScopeCopy();
     expect(copy.title).toBe("Pair this phone?");
-    expect(copy.message).toBe("This phone will reach its Sessions, terminal, Brain, Workers and files.");
+    expect(copy.message).toBe("This phone will reach this computer's Sessions, terminal, Brain, Workers and files.");
     expect(copy.confirm).toBe("Pair and grant access");
     const code = readPairingLink(directLink())!;
     const at = { url: code.url };

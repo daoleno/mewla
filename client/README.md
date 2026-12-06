@@ -71,6 +71,14 @@ runs, and `down` (or the 30-minute cap) stops it. Only the Gradle build of `phon
 message, open Calendar, share a picture in), each after a `reset`; they are the local phone lane and part of the release
 gate, not a per-push CI job. `open-with` is untested. adb must stay the shell user: a share started as root is refused ("Cannot read this file"), and the script stops with that message.
 
+**The craft gate.** `client/scripts/craft-gate.sh OUT [BASELINE]` shoots the fixture at the soft-final mock's sizes
+(`scripts/shots/craft.js`), sets each scene beside its mock (`scripts/craft/mock/`) and diffs it against a baseline; CI runs
+it last on main, never blocking. `client/scripts/craft-phone.sh OUT [STOP...]` is the same tour on the lane phone (light,
+dark, send and tray frames, gfxinfo). `client/scripts/first-run.sh OUT` walks first run on the lane phone with this
+checkout's UI: the Dev app cleared, a pairing link, Pair this phone?, Brain is home, and a first reply from a Codex Brain
+on a loopback stand-in model (needs codex). The type, radius, motion, colour, state-matrix and 44 × 44 lints are core
+tests (`core/uiTokens.test.ts`, `core/stateMatrix.test.ts`, `core/touchTargets.test.ts`).
+
 A fault the owner found gets its test in the fixing commit: headless if it can be, a scene in `scripts/shots/` if it is
 layout, a `phone.sh` flow if only Android shows it. What no lane sees (Screen, the QR camera) has its own checks, see AGENTS.md. The
 Chrome extension's service worker is run against a stand-in `chrome` in `go test ./agentuse` (`TestExtensionBackground`,

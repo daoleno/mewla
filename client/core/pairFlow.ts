@@ -73,7 +73,7 @@ function displayName(name: string | undefined): string {
 export function pairingScopeCopy(device: "phone" | "browser" | "Mac" = "phone", target?: Pick<PairingTarget, "name" | "host">): { title: string; message: string; confirm: string; name: string; address: string } {
   return {
     title: `Pair this ${device}?`,
-    message: `This ${device} will reach its Sessions, terminal, Brain, Workers and files.`,
+    message: `This ${device} will reach this computer's Sessions, terminal, Brain, Workers and files.`,
     confirm: "Pair and grant access",
     name: target?.name || target?.host || "This Mewla server",
     address: target?.name ? target.host : "",
