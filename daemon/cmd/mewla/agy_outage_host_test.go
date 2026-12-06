@@ -155,7 +155,7 @@ esac
 		})
 	}
 	waitAgyOutage(t, 10*time.Second, "provider outage", func() bool {
-		return strings.Contains(daemon.output.String(), "provider outage: antigravity is refusing requests")
+		return daemonLogged(daemon.output.String(), "provider is refusing requests, work is held", "antigravity")
 	})
 	before, err := client.Info(context.Background(), worker.ID)
 	if err != nil || !before.Alive || before.PID <= 0 {
@@ -198,7 +198,7 @@ esac
 		t.Fatalf("same-provider recovery prompt: %v", err)
 	}
 	waitAgyOutage(t, 20*time.Second, "same-family answer", func() bool {
-		return strings.Contains(daemon.output.String(), "provider outage: antigravity answers again")
+		return daemonLogged(daemon.output.String(), "provider answers again, held work continues", "antigravity")
 	})
 	waitAgyOutage(t, 30*time.Second, "one continuation", func() bool {
 		events := agyOutageEvents(t, cli, item.WorkID, stateDir)
@@ -277,4 +277,15 @@ func agyOutageEvents(t *testing.T, cli func(...string) map[string]json.RawMessag
 		results = append(results, details)
 	}
 	return results
+}
+
+// daemonLogged: some line of the daemon's output (JSON, as it is not a
+// terminal) has this message and names this provider.
+func daemonLogged(output, msg, provider string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		if strings.Contains(line, `"msg":"`+msg+`"`) && strings.Contains(line, `"provider":"`+provider+`"`) {
+			return true
+		}
+	}
+	return false
 }
