@@ -38,7 +38,7 @@ export function SkillImage(props: { path: string | null; alt?: string; problem?:
     // the picture takes the text's width, measured by the page.
     <View class="my-1" style={{ width: props.width?.() || undefined }}>
       <If when={src()} else={<If when={error()} else={<Spinner size={16} />}><Text class="text-caption text-muted-foreground">{`${props.alt ? `${props.alt}: ` : ""}${error()}`}</Text></If>}><View role="button" accessibilityLabel={props.alt || props.path || "Image"} accessibilityHint="Opens the image" onPress={() => props.path && props.onOpen(props.path)} class="active:opacity-80">
-          <Image src={src()} class="h-48 w-full rounded-[14px]" style={{ objectFit: "contain" }} accessibilityLabel={props.alt || props.path || "Image"} />
+          <Image src={src()} class="h-48 w-full rounded-(--radius-control)" style={{ objectFit: "contain" }} accessibilityLabel={props.alt || props.path || "Image"} />
         </View></If>
     </View>
   );

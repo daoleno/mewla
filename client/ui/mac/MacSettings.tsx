@@ -80,13 +80,13 @@ function SidebarRow(props: { page: (typeof PAGES)[number] }) {
     <Button testID={`mac-settings-${props.page.key}`} role="tab" accessibilityLabel={props.page.label} selected={chosen()} onPress={() => macSettingsPage.set(props.page.key)}
       class={`flex-row items-center gap-2 rounded-md px-2 ${chosen() ? "bg-accent" : "hover:bg-accent"}`} style={{ height: 28 }}>
       <Icon name={props.page.icon} size={17} tone={chosen() ? undefined : "soft"} />
-      <Text class={chosen() ? "font-semibold" : ""} style={{ fontSize: 13 }}>{props.page.label}</Text>
+      <Text class={chosen() ? "text-mac-row font-semibold" : "text-mac-row"}>{props.page.label}</Text>
     </Button>
   );
 }
 
 function Heading(props: { title: string }) {
-  return <Text role="header" class="font-bold" style={{ fontSize: 17, marginBottom: 4 }}>{props.title}</Text>;
+  return <Text role="header" class="text-body font-bold" style={{ marginBottom: 4 }}>{props.title}</Text>;
 }
 
 function General(props: { shortcut: () => string | null }) {

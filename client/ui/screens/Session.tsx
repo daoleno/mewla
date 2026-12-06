@@ -493,12 +493,12 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
             empty={() => (
               <View class="flex-1 items-center justify-center gap-2 p-8">
                 <View class="items-center gap-1.5">
-                  <Text class="text-lg font-semibold">Ready</Text>
-                  <Text class="text-sm text-muted-foreground">Send a message to start.</Text>
+                  <Text class="text-body font-semibold">Ready</Text>
+                  <Text class="text-sub text-muted-foreground">Send a message to start.</Text>
                   <If when={worker()?.cwd}>
                     <View class="mt-1 flex-row items-center gap-1.5 rounded-full bg-accent px-2.5 py-1">
                       <Icon name="folder" size={13} />
-                      <Text class="text-xs text-muted-foreground line-clamp-1">{compactPathLabel(worker()!.cwd!, { tailSegments: 2, showFullUpTo: 2 })}</Text>
+                      <Text class="text-caption text-muted-foreground line-clamp-1">{compactPathLabel(worker()!.cwd!, { tailSegments: 2, showFullUpTo: 2 })}</Text>
                     </View>
                   </If>
                 </View>
@@ -515,11 +515,11 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
           <View class="flex-1 items-center justify-center gap-2 p-8">
             <View class="items-center gap-2">
               <Icon name="layers" size={28} />
-              <Text class="text-base font-semibold">Chat view is not available here</Text>
-              <Text class="text-center text-sm text-muted-foreground">{conversationUnavailableReason(conversation()?.reason)}</Text>
+              <Text class="text-body font-semibold">Chat view is not available here</Text>
+              <Text class="text-center text-sub text-muted-foreground">{conversationUnavailableReason(conversation()?.reason)}</Text>
               <Button testID="chat-open-terminal" onPress={() => chooseMode("terminal")} class="mt-1 flex-row items-center gap-1.5 rounded-full border border-border px-3 py-1.5 active:bg-accent">
                 <Icon name="terminal" size={16} color="foreground" />
-                <Text class="text-sm font-semibold">Open Terminal</Text>
+                <Text class="text-sub font-semibold">Open Terminal</Text>
               </Button>
             </View>
           </View>
@@ -629,11 +629,11 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     <View testID="durability-warning" class="flex-row items-start gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
       <Icon name="alert-circle" size={18} color="muted-foreground" />
       <View class="flex-1 gap-0.5">
-        <Text class="text-sm font-semibold">Not confirmed durable</Text>
-        <Text class="text-sm text-muted-foreground">{durability()}</Text>
+        <Text class="text-sub font-semibold">Not confirmed durable</Text>
+        <Text class="text-sub text-muted-foreground">{durability()}</Text>
       </View>
       <Button testID="durability-dismiss" accessibilityLabel="Dismiss durability warning" onPress={() => durability.set("")} class="active:opacity-60">
-        <Text class="text-sm font-semibold text-primary">Dismiss</Text>
+        <Text class="text-sub font-semibold text-primary">Dismiss</Text>
       </Button>
     </View>
   );
@@ -747,16 +747,16 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
               program={() => (props.brain ? brain()?.host_worker?.provider || brain()?.host_executor?.provider : undefined) || (kind() === "terminal" ? undefined : kind())} />
             <View class="absolute left-3 right-3 top-3 gap-2" style={{ pointerEvents: "box-none" }}>
             <If when={fallback()}><View testID="terminal-offline" class="gap-1.5 rounded-xl border border-border bg-card px-3 py-3">
-                <Text class="text-base font-semibold">{fallback()!.title}</Text>
-                <Text class="text-sm text-muted-foreground">{fallback()!.detail}</Text>
-                <Text class="text-xs text-muted-foreground">{fallback()!.hint}</Text>
+                <Text class="text-body font-semibold">{fallback()!.title}</Text>
+                <Text class="text-sub text-muted-foreground">{fallback()!.detail}</Text>
+                <Text class="text-caption text-muted-foreground">{fallback()!.hint}</Text>
                 <If when={!fallback()!.busy}><Button testID="terminal-offline-retry" onPress={() => resumeConnection()} class="mt-1 self-start rounded-full border border-border px-3 py-1.5 active:bg-accent">
-                    <Text class="text-sm font-semibold">Retry</Text>
+                    <Text class="text-sub font-semibold">Retry</Text>
                   </Button></If>
               </View></If>
             {/* The chat shows its notes above the composer; the terminal shows them here (parity #37). */}
             <If when={notice() && mode() === "terminal"}><View testID="terminal-notice" onPress={() => notice.set("")}
-                class="rounded-xl border border-border bg-card px-3 py-2.5"><Text class="text-sm text-foreground">{notice()}</Text></View></If>
+                class="rounded-xl border border-border bg-card px-3 py-2.5"><Text class="text-sub text-foreground">{notice()}</Text></View></If>
             </View>
           </View>
           <If when={mode() === "chat"}><FileDrop testID={`file-drop-session-${props.workerId}`} class="absolute inset-0 bg-background" onFiles={() => attachDropped}>
@@ -778,14 +778,14 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                   render: () => <If when={modelChip()}><Button testID="model-chip" accessibilityLabel={modelChip()!.accessibilityLabel} onPress={() => modelOpen.set(true)}
                       class="h-9 max-w-full min-w-0 flex-row items-center gap-0.5 rounded-full px-2.5 active:bg-accent">
                       <If when={modelChip()!.pending}><Icon name="hourglass" size={13} color="muted-foreground" /></If>
-                      <Text testID="model-chip-label" class="min-w-0 shrink text-sm text-muted-foreground line-clamp-1">{modelChip()!.label}</Text>
+                      <Text testID="model-chip-label" class="min-w-0 shrink text-sub text-muted-foreground line-clamp-1">{modelChip()!.label}</Text>
                       <Icon name="chevron-down" size={14} color="muted-foreground" />
                     </Button></If>,
                 }}>
                 <If when={uploads.items().length > 0}><AttachmentTray uploads={uploads} /></If>
                 <If when={editor.edit()}><EditChip editor={editor} /></If>
                 <Each of={dshRun() ? [dshRun()] : []} key={(run) => run}>{(run) => <DSHPanel transport={transport} run={{ workerId: props.workerId, processId: Number(run().split("|")[0]), startedAt: Number(run().split("|")[1]) }} />}</Each>
-                <If when={notice()}><Text testID="session-toast" class="pb-1.5 text-center text-sm text-muted-foreground" onPress={() => notice.set("")}>{notice()}</Text></If>
+                <If when={notice()}><Text testID="session-toast" class="pb-1.5 text-center text-sub text-muted-foreground" onPress={() => notice.set("")}>{notice()}</Text></If>
               </Composer></If>
             </FileDrop></If>
         </View>
@@ -793,13 +793,13 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       <ModelSheet open={modelOpen} onClose={() => modelOpen.set(false)} transport={transport} workerId={props.workerId} onRuntime={(selection) => runtime.set(selection)} />
       <AppSheet open={renaming()} onOpenChange={({ open }) => renaming.set(open)} popupClass="rounded-t-2xl bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
         <View class="gap-3 pb-6">
-          <Text class="text-lg font-semibold">Rename</Text>
-          <Text class="text-sm text-muted-foreground">A name for this Session on this phone. Empty uses its own name.</Text>
+          <Text class="text-body font-semibold">Rename</Text>
+          <Text class="text-sub text-muted-foreground">A name for this Session on this phone. Empty uses its own name.</Text>
           <Input testID="rename-input" value={renameValue()} placeholder={title()} onChange={({ value }) => renameValue.set(value)}
-            class="rounded-xl border border-border bg-card px-3.5 py-2.5 text-base" />
+            class="rounded-xl border border-border bg-card px-3.5 py-2.5 text-body" />
           <View class="flex-row justify-end gap-4">
-            <Button onPress={() => renaming.set(false)}><Text class="text-base text-muted-foreground">Cancel</Text></Button>
-            <Button testID="rename-save" onPress={() => void saveRename()}><Text class="text-base font-semibold text-primary">Save</Text></Button>
+            <Button onPress={() => renaming.set(false)}><Text class="text-body text-muted-foreground">Cancel</Text></Button>
+            <Button testID="rename-save" onPress={() => void saveRename()}><Text class="text-body font-semibold text-primary">Save</Text></Button>
           </View>
         </View>
       </AppSheet>

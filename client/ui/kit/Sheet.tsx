@@ -53,7 +53,7 @@ export function Sheet(props: {
             </View></If>
           <If when={titled()} else={<View class="h-4" />}><View class="min-h-[44px] flex-row items-center gap-2 px-4 pb-[19px] pt-[11px]">
               {props.leading ?? null}
-              <Text class="flex-1 text-[20px] font-bold text-foreground line-clamp-1">{title()}</Text>
+              <Text class="flex-1 text-title font-bold text-foreground line-clamp-1">{title()}</Text>
               {props.trailing ?? null}
             </View></If>
         </View>

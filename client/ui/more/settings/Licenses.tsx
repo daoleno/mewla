@@ -31,9 +31,9 @@ export function License(props: { id: string; nav: PageNav }) {
         <Row title={item.name} subtitle={licenseSummary(item)} />
         <If when={item.url}>{(url) => <Row lead={tile("open-external")} title="Source" value={url().replace(/^https?:\/\//, "")} onPress={() => void openUrl(url())} />}</If>
       </Section>
-      <If when={item.note}>{(note) => <View class="mt-3 px-4"><Text class="text-sm text-muted-foreground">{note()}</Text></View>}</If>
+      <If when={item.note}>{(note) => <View class="mt-3 px-4"><Text class="text-sub text-muted-foreground">{note()}</Text></View>}</If>
       <If when={text}>{(text) => <View class="mt-4 rounded-2xl border border-border bg-card px-4 py-3" selectable>
-          <Text testID="license-text" class="font-mono text-xs leading-5 select-text">{text()}</Text>
+          <Text testID="license-text" class="font-mono text-code select-text">{text()}</Text>
         </View>}</If>
       <If when={item.includes?.length}><Section title={`Includes ${item.includes!.length} ${item.includes!.length === 1 ? "package" : "packages"}`}>
           {item.includes!.map((included, n) => <Row title={included.name} subtitle={licenseSummary(included)} chevron onPress={() => props.nav.push({ name: "settings-license", id: `${props.id.split("/").slice(0, 2).join("/")}/${n}` })} />)}

@@ -237,12 +237,12 @@ export function ScreenFloat(props: ScreenFloatProps) {
     <View
       testID="screen-float"
       accessibilityLabel={`Screen of ${props.title()}`}
-      class="absolute overflow-hidden rounded-[10px] bg-card shadow-lg"
+      class="absolute overflow-hidden rounded-lg bg-card shadow-lg"
       style={{ left: origin().x, top: origin().y, width: size().width, height: size().height, transform: settle.transform }}
     >
       <View {...bar.panHandlers} class="flex-row items-center gap-0.5 pl-2.5 pr-0.5" style={{ height: BAR, backgroundColor: "rgba(24,24,24,0.94)" }}>
         <Button testID="screen-float-title" accessibilityLabel={cycles() ? `${props.title()}, ${props.index() + 1} of ${props.count()}, show the next` : props.title()} onPress={tapTitle} class="h-full flex-1 justify-center">
-          <Text class="text-xs line-clamp-1" style={{ color: "#fff" }}>{cycles() ? `${props.title()}  ${props.index() + 1}/${props.count()}` : props.title()}</Text>
+          <Text class="text-caption line-clamp-1" style={{ color: "#fff" }}>{cycles() ? `${props.title()}  ${props.index() + 1}/${props.count()}` : props.title()}</Text>
         </Button>
         <If when={props.keyboard?.()}><Button testID="screen-float-keyboard" accessibilityLabel={props.keyboard!()!.open ? "Hide keyboard" : "Show keyboard"} onPress={() => props.keyboard?.()?.toggle()}
             class="size-7 items-center justify-center rounded-md" style={{ backgroundColor: props.keyboard!()!.open ? "rgba(255,255,255,0.22)" : "transparent" }}>
@@ -259,7 +259,7 @@ export function ScreenFloat(props: ScreenFloatProps) {
         </Button>
       </View>
       <View class="bg-popover" style={{ width: picture().width, height: picture().height + extra() }}>{props.children(picture)}</View>
-      <View class="absolute inset-0 rounded-[10px] border border-border" style={{ pointerEvents: "none" }} />
+      <View class="absolute inset-0 rounded-lg border border-border" style={{ pointerEvents: "none" }} />
       <If when={props.attention?.()}><AttentionRing /></If>
       {/* Docked, the strip sets the size. */}
       <If when={!docked()}>
@@ -288,5 +288,5 @@ function AttentionRing() {
     void breath.play({ keyframes: { opacity: [1, 0.2] }, duration: BREATH_MS, easing: "easeInOut", iterations: "infinite", direction: "alternate" });
   });
   cleanup(() => breath.stop());
-  return <View testID="screen-float-attention" class="absolute inset-0 rounded-[10px] border-[3px] border-seal" style={{ pointerEvents: "none", opacity: breath.opacity }} />;
+  return <View testID="screen-float-attention" class="absolute inset-0 rounded-lg border-[3px] border-seal" style={{ pointerEvents: "none", opacity: breath.opacity }} />;
 }

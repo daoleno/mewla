@@ -191,7 +191,7 @@ export function ModelPanel(props: {
         <If when={effectTarget()}><Button testID="model-back" accessibilityLabel="Back to Model and Effort" onPress={() => effectKey.set("")} class="rounded-lg p-1 active:bg-accent">
             <Icon name="chevron-left" size={22} color="foreground" />
           </Button></If>
-        <Text class="flex-1 text-lg font-semibold">{effectTarget() ? "Effort" : "Model & Effort"}</Text>
+        <Text class="flex-1 text-body font-semibold">{effectTarget() ? "Effort" : "Model & Effort"}</Text>
         <Button testID="model-close" accessibilityLabel="Close runtime selection" onPress={props.onClose} class="rounded-full p-1.5 active:bg-accent">
           <Icon name="close" size={20} color="foreground" />
         </Button>
@@ -204,8 +204,8 @@ export function ModelPanel(props: {
                   <Button testID={`model-row-${row.modelId}`} accessibilityLabel={`Use ${row.modelId} model`} disabled={row.disabled} onPress={() => choose(row)}
                     class={row.disabled ? "flex-row items-center gap-2 border-b border-border px-3 py-3 opacity-50" : "flex-row items-center gap-2 border-b border-border px-3 py-3 active:bg-accent"}>
                     <View class="flex-1 gap-0.5">
-                      <Text class="text-base line-clamp-1">{row.label}</Text>
-                      <If when={row.unavailableCurrent}><Text testID="model-unavailable-current" class="text-xs text-muted-foreground">Current runtime is no longer selectable.</Text></If>
+                      <Text class="text-body line-clamp-1">{row.label}</Text>
+                      <If when={row.unavailableCurrent}><Text testID="model-unavailable-current" class="text-caption text-muted-foreground">Current runtime is no longer selectable.</Text></If>
                     </View>
                     <If when={row.pending}><View testID={`model-pending-${row.modelId}`}><Icon name="hourglass" size={16} color="muted-foreground" /></View></If>
                     <If when={row.current && !row.pending}><View testID={`model-current-${row.modelId}`}><Icon name="check" size={18} color="primary" /></View></If>
@@ -213,7 +213,7 @@ export function ModelPanel(props: {
                   </Button>
                 ))}
               </View></If>}><View class="gap-2">
-                <Text class="text-xs text-muted-foreground">{effectTarget()!.label}</Text>
+                <Text class="text-caption text-muted-foreground">{effectTarget()!.label}</Text>
                 <View class="overflow-hidden rounded-xl border border-border bg-card">
                   {effectRowsForRuntime(effectTarget()!).map((entry) => (
                     <Button testID={`effect-row-${entry.key}`} accessibilityLabel={`Use ${reasoningEffortLabel(entry.effect)} effect`} disabled={activating()}
@@ -223,7 +223,7 @@ export function ModelPanel(props: {
                         if (runtime) void activate(runtime);
                       }}
                       class="flex-row items-center gap-2 border-b border-border px-3 py-3 active:bg-accent">
-                      <Text class="flex-1 text-base">{reasoningEffortLabel(entry.effect)}</Text>
+                      <Text class="flex-1 text-body">{reasoningEffortLabel(entry.effect)}</Text>
                       <If when={entry.pending}><Icon name="hourglass" size={16} color="muted-foreground" /></If>
                       <If when={entry.selected && !entry.pending}><Icon name="check" size={18} color="primary" /></If>
                     </Button>
@@ -231,16 +231,16 @@ export function ModelPanel(props: {
                 </View>
               </View></If>
 
-            <If when={activating()}><Text class="py-1 text-sm text-muted-foreground">Switching…</Text></If>
-            <If when={!activating() && note()}><Text testID="model-switch-note" class={note()!.kind === "failed" ? "py-1 text-sm text-destructive" : "py-1 text-sm text-muted-foreground"}>{note()!.text}</Text></If>
+            <If when={activating()}><Text class="py-1 text-sub text-muted-foreground">Switching…</Text></If>
+            <If when={!activating() && note()}><Text testID="model-switch-note" class={note()!.kind === "failed" ? "py-1 text-sub text-destructive" : "py-1 text-sub text-muted-foreground"}>{note()!.text}</Text></If>
             <If when={problem()}><View testID="model-problem" class="gap-2 rounded-xl border border-border bg-card px-3 py-3">
-                <Text class="text-sm font-semibold text-destructive">{problem()!.title}</Text>
-                <Text class="text-sm text-muted-foreground">{problem()!.message}</Text>
+                <Text class="text-sub font-semibold text-destructive">{problem()!.title}</Text>
+                <Text class="text-sub text-muted-foreground">{problem()!.message}</Text>
                 <Button testID="model-retry" onPress={() => void load()} class="self-start rounded-full border border-border px-3 py-1.5 active:bg-accent">
-                  <Text class="text-sm font-semibold text-primary">Retry</Text>
+                  <Text class="text-sub font-semibold text-primary">Retry</Text>
                 </Button>
               </View></If>
-            <If when={!activating() && !problem() && rows().length === 0}><Text class="text-sm text-muted-foreground">No configured runtime is available. Sync models in Settings.</Text></If>
+            <If when={!activating() && !problem() && rows().length === 0}><Text class="text-sub text-muted-foreground">No configured runtime is available. Sync models in Settings.</Text></If>
           </View>
         </Scroll>}><BusyPlace label="Reading models" testID="models-loading" rows={4} failMs={31_000 /* the runtime, then the catalog: 15 s each */} /></If>
     </View>

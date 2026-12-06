@@ -19,15 +19,15 @@ function QrCode(props: { qr: Code }) {
   const module = SIDE / props.qr.size;
   const markSide = Math.round(SIDE * 0.2);
   return (
-    <View testID="pair-phone-qr" class="items-center justify-center rounded-[20px]" style={{ width: CARD, height: CARD, backgroundColor: "#ffffff" }}>
+    <View testID="pair-phone-qr" class="items-center justify-center rounded-(--radius-group) bg-white" style={{ width: CARD, height: CARD }}>
       <View style={{ width: SIDE, height: SIDE }}>
         {props.qr.rows.map((row) => (
           <View style={{ flexDirection: "row", height: module }}>
-            {[...row].map((dark) => <View style={{ width: module, height: module, backgroundColor: dark === "1" ? "#000000" : "#ffffff" }} />)}
+            {[...row].map((dark) => <View class={dark === "1" ? "bg-black" : "bg-white"} style={{ width: module, height: module }} />)}
           </View>
         ))}
       </View>
-      <View class="absolute items-center justify-center rounded-full" style={{ width: markSide + 6, height: markSide + 6, backgroundColor: "#ffffff" }}>
+      <View class="absolute items-center justify-center rounded-full bg-white" style={{ width: markSide + 6, height: markSide + 6 }}>
         <Image src={mark} style={{ width: markSide, height: markSide }} />
       </View>
     </View>
@@ -101,7 +101,7 @@ function PairPhone() {
   return (
     <View testID="pair-phone" class="gap-4 bg-sheet-surface text-foreground" style={{ padding: 20 }}>
       <View class="flex-row items-center">
-        <Text role="header" class="flex-1 font-bold" style={{ fontSize: 17 }}>Pair a phone</Text>
+        <Text role="header" class="flex-1 text-body font-bold">Pair a phone</Text>
         <Button testID="pair-phone-close" accessibilityLabel="Close" onPress={() => pairPhoneOpen.set(false)} class="size-7 items-center justify-center rounded-full hover:bg-accent">
           <Icon name="close" size={16} tone="soft" />
         </Button>
@@ -112,19 +112,19 @@ function PairPhone() {
         <If when={code()} else={<View class="items-center justify-center" style={{ height: CARD }}><Text class="text-sub text-muted-foreground">{problem() || (pairing() ? "Phones can't reach this Mac yet." : "…")}</Text></View>}>
           <Each of={code() ? [`${pairing()!.expires_at}:${way()}`] : []} key={(key) => key}>{() => <QrCode qr={untracked(code)!} />}</Each>
         </If>
-        <Text testID="pair-phone-left" class="text-[13px] text-muted-foreground">{code() ? `Scan with the Mewla app · ${left(pairing()!.expires_at, now())}` : " "}</Text>
+        <Text testID="pair-phone-left" class="text-mac-row text-muted-foreground">{code() ? `Scan with the Mewla app · ${left(pairing()!.expires_at, now())}` : " "}</Text>
       </View>
       <If when={ways().length > 1}>
         <Segmented testID="pair-phone-way" options={ways()} value={way()} onChange={(next) => way.set(next)} accessibilityLabel="How the phone reaches this Mac" />
       </If>
       <View class="flex-row gap-2">
-        <Button testID="pair-phone-copy" onPress={copy} disabled={!link()} class="h-[30px] flex-1 flex-row items-center justify-center gap-1.5 rounded-[9px] bg-accent hover:opacity-80 active:opacity-70 disabled:opacity-40">
+        <Button testID="pair-phone-copy" onPress={copy} disabled={!link()} class="h-[30px] flex-1 flex-row items-center justify-center gap-1.5 rounded-lg bg-accent hover:opacity-80 active:opacity-70 disabled:opacity-40">
           <Icon name="copy" size={14} />
-          <Text class="text-[13px] font-semibold text-foreground">{copied() ? "Copied" : "Copy link"}</Text>
+          <Text class="text-mac-row font-semibold text-foreground">{copied() ? "Copied" : "Copy link"}</Text>
         </Button>
-        <Button testID="pair-phone-send" onPress={send} disabled={!link()} class="h-[30px] flex-1 flex-row items-center justify-center gap-1.5 rounded-[9px] bg-accent hover:opacity-80 active:opacity-70 disabled:opacity-40">
+        <Button testID="pair-phone-send" onPress={send} disabled={!link()} class="h-[30px] flex-1 flex-row items-center justify-center gap-1.5 rounded-lg bg-accent hover:opacity-80 active:opacity-70 disabled:opacity-40">
           <Icon name="share" size={14} />
-          <Text class="text-[13px] font-semibold text-foreground">Send to phone</Text>
+          <Text class="text-mac-row font-semibold text-foreground">Send to phone</Text>
         </Button>
       </View>
       </>}>
@@ -143,7 +143,7 @@ function PairPhone() {
 export function PairPhoneDialog() {
   return (
     <Dialog testID="pair-phone-dialog" open={pairPhoneOpen()} animation="fade" onOpenChange={({ open }) => pairPhoneOpen.set(open)}
-      class="w-[440px] max-w-[92%] self-center my-auto overflow-hidden rounded-[22px] shadow-float" backdropClass="bg-scrim">
+      class="w-[440px] max-w-[92%] self-center my-auto overflow-hidden rounded-(--radius-bubble) shadow-float" backdropClass="bg-scrim">
       {/* Made each time it opens: a fresh code. */}
       <If when={pairPhoneOpen()}><PairPhone /></If>
     </Dialog>

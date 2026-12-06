@@ -70,8 +70,8 @@ export function CrashReportSheet() {
     <Sheet open={crashReports().length > 0} onOpenChange={({ open }) => { if (!open) void dismiss(); }}
       closeOnSwipe popupClass="rounded-t-2xl bg-background pt-4 pb-6 gap-3" popupStyle={sheetSides(16)} backdropClass="bg-black/40">
       <View testID="crash-sheet" class="gap-1">
-        <Text role="header" class="text-xl font-bold text-foreground">{crashTitle(crashReports())}</Text>
-        <Text class="text-sm text-muted-foreground">
+        <Text role="header" class="text-title font-bold text-foreground">{crashTitle(crashReports())}</Text>
+        <Text class="text-sub text-muted-foreground">
           {current() ? `The details below were also sent to ${current()!.name || "your computer"}. ` : ""}Copy them and send them to us if this keeps happening.
         </Text>
       </View>
@@ -79,8 +79,8 @@ export function CrashReportSheet() {
         <View class="gap-3 p-3">
           {crashReports().map((report) => (
             <View class="gap-1">
-              <Text class="text-sm font-semibold text-foreground">{crashKindLabel(report.kind)}{report.at ? ` · ${when(report.at)}` : ""}</Text>
-              <TextView selectable document={{ blocks: [{ type: "codeBlock", code: report.text }] }} class="text-xs" />
+              <Text class="text-sub font-semibold text-foreground">{crashKindLabel(report.kind)}{report.at ? ` · ${when(report.at)}` : ""}</Text>
+              <TextView selectable document={{ blocks: [{ type: "codeBlock", code: report.text }] }} class="text-caption" />
             </View>
           ))}
         </View>
@@ -88,10 +88,10 @@ export function CrashReportSheet() {
       <View class="flex-row gap-2">
         <Button testID="crash-copy" onPress={() => void writeClipboard(all()).then(() => { copied.set(true); setTimeout(() => copied.set(false), 1_600); })}
           class="flex-1 rounded-xl border border-border px-4 py-3 active:bg-accent">
-          <Text class="text-center text-base font-semibold text-foreground">{copied() ? "Copied" : "Copy"}</Text>
+          <Text class="text-center text-body font-semibold text-foreground">{copied() ? "Copied" : "Copy"}</Text>
         </Button>
         <Button testID="crash-dismiss" onPress={() => void dismiss()} class="flex-1 rounded-xl bg-primary px-4 py-3 active:opacity-80">
-          <Text class="text-center text-base font-semibold text-primary-foreground">Dismiss</Text>
+          <Text class="text-center text-body font-semibold text-primary-foreground">Dismiss</Text>
         </Button>
       </View>
     </Sheet>

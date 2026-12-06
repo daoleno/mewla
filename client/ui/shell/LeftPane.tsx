@@ -49,12 +49,12 @@ function PaneHeader() {
         <HomeCat onPress={openCatPage} size={MAC ? 40 : undefined} box={MAC ? 44 : undefined} />
       </View>
       <View class="min-w-0 flex-1">
-        <Text testID="pane-computer" role="header" class={MAC ? "text-[15px] leading-[19px] font-bold line-clamp-1" : "text-title font-bold tracking-title line-clamp-1"}>{current()?.name || "Mewla"}</Text>
+        <Text testID="pane-computer" role="header" class={MAC ? "text-sub font-bold line-clamp-1" : "text-title font-bold tracking-title line-clamp-1"}>{current()?.name || "Mewla"}</Text>
         <If when={line().words}><View class="flex-row items-center gap-1.5">
             {/* On the Mac, online is the 6 pt `ok` dot (win.css `.lp .who span i`); the other states keep theirs. */}
             <If when={MAC && line().dot === "ink"} else={<StateDotMark dot={line().dot} small={MAC} />}><View testID="state-dot-ok" class="size-1.5 rounded-full bg-ok" /></If>
             {/* On the Mac it is this Mac: "This Mac · Online", 12 (RESULT-DESIGN-PAIRS #6). */}
-            <Text testID="pane-state" class={`${MAC ? "text-[12px] leading-[16px]" : "text-sub"} line-clamp-1 ${line().ink ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{MAC && isThisMac(current()) ? `This Mac · ${thisMacSays({ problem: localProblem(), state: { entry: "current", kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined }, words: line().words })}` : line().words}</Text>
+            <Text testID="pane-state" class={`${MAC ? "text-mac-sub" : "text-sub"} line-clamp-1 ${line().ink ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{MAC && isThisMac(current()) ? `This Mac · ${thisMacSays({ problem: localProblem(), state: { entry: "current", kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined }, words: line().words })}` : line().words}</Text>
           </View></If>
       </View>
       <If when={macLightsRow() === 0}><DevBadge /><UpdateButton /></If>
@@ -66,10 +66,10 @@ function PaneHeader() {
 function SearchOrRun() {
   return (
     <Button testID="pane-search" accessibilityLabel="Search or run" onPress={() => paletteOpen.set(true)}
-      class={`${MAC ? "mx-2.5 mb-2 h-[30px] rounded-[9px] bg-card/70 px-2.5" : "mx-4 mb-2 h-[44px] rounded-[14px] bg-card px-3"} flex-row items-center gap-2 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+      class={`${MAC ? "mx-2.5 mb-2 h-[30px] rounded-lg bg-card/70 px-2.5" : "mx-4 mb-2 h-[44px] rounded-(--radius-control) bg-card px-3"} flex-row items-center gap-2 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
       <Icon name="search" size={MAC ? 15 : 18} tone="soft" />
-      <Text class={`flex-1 text-muted-foreground line-clamp-1 ${MAC ? "text-[13px]" : "text-body"}`}>Search or run</Text>
-      <View class="rounded-md border border-border px-1.5 py-0.5"><Text testID="pane-search-key" class={MAC ? "text-[11px] text-muted-foreground" : "text-caption text-muted-foreground"}>{keymap.label("mod+k").replace(/\+/g, " ")}</Text></View>
+      <Text class={`flex-1 text-muted-foreground line-clamp-1 ${MAC ? "text-mac-row" : "text-body"}`}>Search or run</Text>
+      <View class="rounded-md border border-border px-1.5 py-0.5"><Text testID="pane-search-key" class={MAC ? "text-mac-small text-muted-foreground" : "text-caption text-muted-foreground"}>{keymap.label("mod+k").replace(/\+/g, " ")}</Text></View>
     </Button>
   );
 }
@@ -81,17 +81,17 @@ function BrainRow() {
   const running = () => brainThread().conversation?.activity?.status === "running";
   const line = () => brainRowLine(brainThread().conversation?.events);
   return (
-    <View class={MAC ? "mx-2.5 overflow-hidden rounded-[10px]" : "mx-4 overflow-hidden rounded-(--radius-group) bg-sheet-surface"}>
+    <View class={MAC ? "mx-2.5 overflow-hidden rounded-lg" : "mx-4 overflow-hidden rounded-(--radius-group) bg-sheet-surface"}>
       <Button testID="pane-brain" accessibilityLabel={line() ? `Brain, ${line()}` : "Brain"} selected={on()} onPress={() => {
         closeBeside();
         goHome();
       }}
         class={`${MAC ? "min-h-[44px] gap-2.5 px-2.5 py-1.5" : "min-h-[68px] gap-3.5 px-4 py-3"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
         <If when={on()}><SelectedWell /></If>
-        <View class={`${MAC ? "size-[26px] rounded-[7px]" : "size-[28px] rounded-lg"} items-center justify-center bg-foreground`}><Icon name="brain" size={MAC ? 16 : 18} tone="canvas" /></View>
+        <View class={`${MAC ? "size-[26px] rounded-md" : "size-[28px] rounded-lg"} items-center justify-center bg-foreground`}><Icon name="brain" size={MAC ? 16 : 18} tone="canvas" /></View>
         <View class="min-w-0 flex-1">
-          <Text class={MAC ? "text-[13.5px] font-semibold line-clamp-1" : "text-body font-semibold line-clamp-1"}>Brain</Text>
-          <If when={line()}><Text testID="pane-brain-line" class={MAC ? "text-[12px] text-muted-foreground line-clamp-1" : "text-sub text-muted-foreground line-clamp-1"}>{line()}</Text></If>
+          <Text class={MAC ? "text-mac-row font-semibold line-clamp-1" : "text-body font-semibold line-clamp-1"}>Brain</Text>
+          <If when={line()}><Text testID="pane-brain-line" class={MAC ? "text-mac-sub text-muted-foreground line-clamp-1" : "text-sub text-muted-foreground line-clamp-1"}>{line()}</Text></If>
         </View>
         <If when={running()}><View testID="pane-brain-live" accessibilityLabel="Working" class="size-1.5 rounded-full bg-foreground" /></If>
       </Button>

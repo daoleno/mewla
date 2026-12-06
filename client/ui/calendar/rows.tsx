@@ -13,8 +13,8 @@ import { clock } from "./clock";
  */
 export function rowSize() {
   return dense({
-    phone: { min: "min-h-[52px]", pad: "px-[14px] py-[7px]", gap: "gap-[11px]", title: "text-[15px] leading-[20px]", line: "text-[13px] leading-[18px]", time: "text-[14px]", timeWidth: 41, hair: 66, tileHair: 57 },
-    window: { min: "min-h-[44px]", pad: "px-[14px] py-1.5", gap: "gap-[11px]", title: "text-[14px] leading-[19px]", line: "text-[12px] leading-[16px]", time: "text-[13px]", timeWidth: 44, hair: 69, tileHair: 57 },
+    phone: { min: "min-h-[52px]", pad: "px-[14px] py-[7px]", gap: "gap-[11px]", title: "text-sub", line: "text-caption", time: "text-sub", timeWidth: 41, hair: 66, tileHair: 57 },
+    window: { min: "min-h-[44px]", pad: "px-[14px] py-1.5", gap: "gap-[11px]", title: "text-mac-body", line: "text-mac-sub", time: "text-mac-row", timeWidth: 44, hair: 69, tileHair: 57 },
   });
 }
 
@@ -92,7 +92,7 @@ export function NowLine(props: { first: () => boolean }) {
   return (
     <View testID="calendar-now" accessibilityLabel={`Now, ${now()}`} class="min-h-[24px] flex-row items-center gap-[11px] px-[14px]">
       <TopHairline first={props.first} left={width() + 25} />
-      <Text class={dense({ phone: "text-[13px] font-bold", window: "text-[12px] font-semibold" })} style={{ minWidth: width(), fontVariant: ["tabular-nums"] }}>{now()}</Text>
+      <Text class={dense({ phone: "text-caption font-bold", window: "text-mac-sub font-semibold" })} style={{ minWidth: width(), fontVariant: ["tabular-nums"] }}>{now()}</Text>
       <View class="flex-1 flex-row items-center">
         <View class="rounded-full bg-foreground" style={{ width: 7, height: 7, marginRight: -3 }} />
         <View class="flex-1 bg-foreground" style={{ height: 1.5 }} />
@@ -113,7 +113,7 @@ export function TileRow(props: {
     <Button testID={props.testID} onPress={props.onPress} disabled={!props.onPress} accessibilityLabel={props.accessibilityLabel?.()}
       class={`${size.min} flex-row items-center ${size.gap} ${size.pad} active:bg-accent`}>
       <TopHairline first={props.first} left={size.tileHair} />
-      <View class="size-8 items-center justify-center rounded-[10px] bg-tile">
+      <View class="size-8 items-center justify-center rounded-lg bg-tile">
         <Icon name={props.icon} size={18} tone="ink" />
         <If when={props.seal?.()}><View class="absolute -right-0.5 -top-0.5 rounded-full border-2 border-card"><SealDot testID={props.testID ? `${props.testID}-seal` : undefined} /></View></If>
       </View>

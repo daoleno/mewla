@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { createNavStack, NavStack } from "nsh/base";
 import { currentWindow, displays, Window } from "nsh/desktop";
 import { PERCH as FRAME, perchOrigin } from "../../core/mac/menuBar";
+import { PERCH_EDGE, PERCH_RIM } from "../../core/mac/materials";
 import { HomeCat } from "../home/Cat";
 import { DensityContext } from "../kit/density";
 import { Icon } from "../kit/Icon";
@@ -67,8 +68,8 @@ function PerchHeader() {
       {/* The material blurs; this tint gives it the popover's colour (bare, it read as a grey bar). */}
       <MaterialTint material="popover" />
       <View class="min-w-0 shrink flex-row items-baseline">
-        <Text role="header" class="text-foreground" style={{ fontSize: 14, fontWeight: "600" }}>Brain</Text>
-        <If when={current()?.name}><Text testID="perch-computer" class="shrink text-muted-foreground line-clamp-1" style={{ fontSize: 12, marginLeft: 6 }}>{current()!.name}</Text></If>
+        <Text role="header" class="text-mac-body font-semibold text-foreground">Brain</Text>
+        <If when={current()?.name}><Text testID="perch-computer" class="shrink text-mac-sub text-muted-foreground line-clamp-1" style={{ marginLeft: 6 }}>{current()!.name}</Text></If>
       </View>
       <View class="flex-1" />
       {/* The words with their dot, no pill (as in the phone's capsule header). */}
@@ -100,18 +101,18 @@ function RunPanel(props: { onChat: () => void }) {
     <View testID="perch-run" class="flex-1">
       <PerchHeader />
       <View class="flex-1 items-center justify-center" style={{ gap: 10, paddingLeft: 28, paddingRight: 28, paddingBottom: 24 }}>
-        <Text role="header" class="text-foreground" style={{ fontSize: 15, fontWeight: "600" }}>Brain is on your screen</Text>
+        <Text role="header" class="text-sub font-semibold text-foreground">Brain is on your screen</Text>
         <If when={quickRun()?.task}>
-          <Text testID="perch-run-task" class="text-muted-foreground text-center line-clamp-2" style={{ fontSize: 13 }}>{quickRun()?.task ?? ""}</Text>
+          <Text testID="perch-run-task" class="text-mac-row text-muted-foreground text-center line-clamp-2">{quickRun()?.task ?? ""}</Text>
         </If>
         <Button testID="perch-run-stop" accessibilityLabel="Stop Brain on your screen" disabled={stopping()} onPress={stop}
           class="flex-row items-center justify-center rounded-full bg-primary active:opacity-80" style={{ height: 36, paddingLeft: 18, paddingRight: 16, gap: 8, marginTop: 8 }}>
           <View class="bg-primary-foreground" style={{ width: 10, height: 10, borderRadius: 2 }} />
-          <Text class="text-primary-foreground" style={{ fontSize: 14, fontWeight: "600" }}>Stop</Text>
-          <Text class="text-primary-foreground" style={{ fontSize: 13, opacity: 0.7 }}>⏎</Text>
+          <Text class="text-mac-body font-semibold text-primary-foreground">Stop</Text>
+          <Text class="text-mac-row text-primary-foreground" style={{ opacity: 0.7 }}>⏎</Text>
         </Button>
         <Button testID="perch-run-chat" onPress={props.onChat} class="items-center justify-center rounded-md hover:bg-accent active:bg-accent" style={{ height: 28, paddingLeft: 10, paddingRight: 10 }}>
-          <Text class="text-muted-foreground" style={{ fontSize: 13 }}>Show chat</Text>
+          <Text class="text-mac-row text-muted-foreground">Show chat</Text>
         </Button>
       </View>
     </View>
@@ -168,7 +169,7 @@ function Perch() {
   return (
     <View testID="perch" class="flex-1">
       <View testID="perch-panel" class="flex-1 overflow-hidden bg-background"
-        style={{ marginTop: FRAME.overhang, borderRadius: FRAME.radius, borderWidth: 0.5, borderColor: dark() ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.12)" }}>
+        style={{ marginTop: FRAME.overhang, borderRadius: FRAME.radius, borderWidth: 0.5, borderColor: dark() ? PERCH_EDGE.dark : PERCH_EDGE.light }}>
         <DensityContext.Provider value="perch">
           <If when={quickRun() !== null && !chatDuringRun()} else={
             <NavStack state={stack} style={{ flex: 1 }}>{() => <Home perch={{ header: () => <PerchHeader />, tray: perchTrayOpen, trayTop: FRAME.header,
@@ -177,7 +178,7 @@ function Perch() {
           </If>
         </DensityContext.Provider>
         <View class="absolute inset-0"
-          style={{ pointerEvents: "none", borderRadius: FRAME.radius - 0.5, borderWidth: 1, borderColor: dark() ? "rgba(255,255,255,0.1)" : "rgba(255,255,255,0.7)" }} />
+          style={{ pointerEvents: "none", borderRadius: FRAME.radius - 0.5, borderWidth: 1, borderColor: dark() ? PERCH_RIM.dark : PERCH_RIM.light }} />
       </View>
       <View testID="perch-cat" class="absolute" style={{ left: FRAME.catX, top: 0, width: FRAME.cat, height: FRAME.cat }}>
         <HomeCat size={FRAME.cat} box={FRAME.cat} />

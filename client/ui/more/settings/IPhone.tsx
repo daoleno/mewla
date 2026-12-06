@@ -83,8 +83,8 @@ export function IPhone() {
               title={`${agent()!.name || agent()!.worker} is using your iPhone`}
               trailing={
                 <View class="flex-row gap-2">
-                  <View role="button" accessibilityLabel="Done: tell the agent you finished" disabled={busy()} accessibilityState={{ disabled: busy() }} onPress={() => change({ handoff_done: true })} class="rounded-full bg-secondary px-3 py-1.5 disabled:opacity-50"><Text class="text-sm font-medium">Done</Text></View>
-                  <View role="button" accessibilityLabel={`Stop ${agent()!.name || agent()!.worker}`} disabled={busy()} accessibilityState={{ disabled: busy() }} onPress={() => change({ stop_agent: true })} class="rounded-full bg-secondary px-3 py-1.5 disabled:opacity-50"><Text class="text-sm font-medium text-destructive">Stop</Text></View>
+                  <View role="button" accessibilityLabel="Done: tell the agent you finished" disabled={busy()} accessibilityState={{ disabled: busy() }} onPress={() => change({ handoff_done: true })} class="rounded-full bg-secondary px-3 py-1.5 disabled:opacity-50"><Text class="text-sub font-medium">Done</Text></View>
+                  <View role="button" accessibilityLabel={`Stop ${agent()!.name || agent()!.worker}`} disabled={busy()} accessibilityState={{ disabled: busy() }} onPress={() => change({ stop_agent: true })} class="rounded-full bg-secondary px-3 py-1.5 disabled:opacity-50"><Text class="text-sub font-medium text-destructive">Stop</Text></View>
                 </View>
               }
             />

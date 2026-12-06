@@ -31,7 +31,7 @@ export function SheetHeader(props: { title: string; detail?: string; closeLabel:
   return (
     <View class="flex-row items-start gap-3">
       <View class="min-w-0 flex-1 gap-1">
-        <Text class="text-xl font-semibold" role="header">{props.title}</Text>
+        <Text class="text-title font-semibold" role="header">{props.title}</Text>
         <If when={props.detail}>{(detail) => <Text class="text-sub text-muted-foreground line-clamp-1">{detail()}</Text>}</If>
         {props.children ?? null}
       </View>
@@ -171,7 +171,7 @@ export function FileBrowser(props: { detail: PackageDetail; loading: boolean; er
         <If when={props.error}>{(error) => <Notice tone="failed" title="File unavailable" detail={error()} />}</If>
         <If when={preview()?.notice}><Notice title={preview()!.notice!} /></If>
         <If when={preview()?.dataUrl}><View role="button" testID="skill-file-image" accessibilityLabel={preview()!.path} accessibilityHint="Opens the image" onPress={() => viewing.set(preview()!.path)} class="active:opacity-80">
-            <Image src={preview()!.dataUrl!} class="h-48 w-full rounded-[14px]" style={{ objectFit: "contain" }} accessibilityLabel={preview()!.path} />
+            <Image src={preview()!.dataUrl!} class="h-48 w-full rounded-(--radius-control)" style={{ objectFit: "contain" }} accessibilityLabel={preview()!.path} />
           </View></If>
         <If when={preview()?.status === "binary"}><EmptyState icon="attach" title="Binary file" detail={`${preview()!.mediaType} · ${preview()!.size} bytes. Content preview is unavailable.`} /></If>
         <If when={renderer() === "markdown"}><View onLayout={({ bounds }) => markdownWidth.set(bounds.size.width)}>

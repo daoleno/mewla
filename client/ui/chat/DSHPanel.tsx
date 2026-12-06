@@ -61,24 +61,24 @@ export function DSHPanel(props: { transport: Transport; run: DSHSessionRun }) {
     <View>
       <If when={first()}><View testID="dsh-banner" class="mb-2 flex-row items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
           <Icon name="lock" size={16} color="seal" />
-          <Text class="flex-1 text-sm font-semibold">{first()!.payload.type === "approval/requested" ? "Permission requested" : "Answer requested"}</Text>
-          <Button testID="dsh-review" onPress={() => open.set(true)}><Text class="text-sm font-semibold text-primary">Review</Text></Button>
+          <Text class="flex-1 text-sub font-semibold">{first()!.payload.type === "approval/requested" ? "Permission requested" : "Answer requested"}</Text>
+          <Button testID="dsh-review" onPress={() => open.set(true)}><Text class="text-sub font-semibold text-primary">Review</Text></Button>
         </View></If>
-      <If when={error()}><Text class="pb-1.5 text-sm text-destructive">{error()}</Text></If>
+      <If when={error()}><Text class="pb-1.5 text-sub text-destructive">{error()}</Text></If>
       <Sheet open={open() && Boolean(first())} onOpenChange={({ open: next }) => open.set(next)} closeOnSwipe
         popupClass="rounded-t-2xl bg-background pt-4" sidePadding={16} backdropClass="bg-black/40">
         <View class="gap-3 pb-8">
           <If when={first()?.payload.type === "approval/requested"} else={<If when={first()}><View class="gap-3">
               {(first()!.payload.questions ?? []).map((question) => (
                 <View class="gap-2">
-                  <Text class="text-lg font-semibold">{question.question}</Text>
-                  <If when={question.detail}>{(detail) => <Text class="text-sm text-muted-foreground">{detail()}</Text>}</If>
+                  <Text class="text-body font-semibold">{question.question}</Text>
+                  <If when={question.detail}>{(detail) => <Text class="text-sub text-muted-foreground">{detail()}</Text>}</If>
                   {(question.options ?? []).map((option) => (
                     <Button onPress={() => toggle(question.id, option.label, Boolean(question.multiSelect))} disabled={busy()}
                       class="flex-row items-center gap-2 rounded-xl border border-border px-3 py-2.5 active:bg-accent">
                       <View class="flex-1">
-                        <Text class="text-base">{option.label}</Text>
-                        <If when={option.description}>{(description) => <Text class="text-xs text-muted-foreground">{description()}</Text>}</If>
+                        <Text class="text-body">{option.label}</Text>
+                        <If when={option.description}>{(description) => <Text class="text-caption text-muted-foreground">{description()}</Text>}</If>
                       </View>
                       <If when={values()[question.id]?.selected.includes(option.label)}><Icon name="check" size={18} color="primary" /></If>
                     </Button>
@@ -88,12 +88,12 @@ export function DSHPanel(props: { transport: Transport; run: DSHSessionRun }) {
                       const all = untracked(values);
                       values.set({ ...all, [question.id]: { selected: question.multiSelect || !value ? all[question.id]?.selected ?? [] : [], custom: value } });
                     }}
-                    class="rounded-xl border border-border bg-card px-3 py-2 text-base" />
+                    class="rounded-xl border border-border bg-card px-3 py-2 text-body" />
                 </View>
               ))}
               <View class="flex-row gap-3 pt-2">
                 <Button testID="dsh-cancel" onPress={() => void respond({ cancel: true })} disabled={busy()} class="flex-1 items-center rounded-full border border-border py-2.5 active:bg-accent">
-                  <Text class="text-base font-semibold">Cancel request</Text>
+                  <Text class="text-body font-semibold">Cancel request</Text>
                 </Button>
                 <Button testID="dsh-send" disabled={busy() || !answerable()} class="flex-1 items-center rounded-full bg-primary py-2.5 active:opacity-80"
                   onPress={() => {
@@ -101,19 +101,19 @@ export function DSHPanel(props: { transport: Transport; run: DSHSessionRun }) {
                     const all = untracked(values);
                     void respond({ answer: { answers: questions.map((q) => ({ id: q.id, selected: all[q.id]?.selected ?? [], ...(all[q.id]?.custom?.trim() ? { custom: all[q.id]!.custom!.trim() } : {}) })) } });
                   }}>
-                  <Text class="text-base font-semibold text-primary-foreground">Send answer</Text>
+                  <Text class="text-body font-semibold text-primary-foreground">Send answer</Text>
                 </Button>
               </View>
             </View></If>}><View class="gap-2">
-              <Text class="text-lg font-semibold">{first()!.payload.toolName || "Permission requested"}</Text>
-              <If when={first()!.payload.reason}><TextView markdown={first()!.payload.reason!} selectable class={`text-base ${SELECTION}`} /></If>
-              <If when={first()!.payload.callId}><Text class="text-xs text-muted-foreground">{first()!.payload.callId!}</Text></If>
+              <Text class="text-body font-semibold">{first()!.payload.toolName || "Permission requested"}</Text>
+              <If when={first()!.payload.reason}><TextView markdown={first()!.payload.reason!} selectable class={`text-body ${SELECTION}`} /></If>
+              <If when={first()!.payload.callId}><Text class="text-caption text-muted-foreground">{first()!.payload.callId!}</Text></If>
               <View class="flex-row gap-3 pt-2">
                 <Button testID="dsh-reject" onPress={() => void respond({ outcome: "rejected" })} disabled={busy()} class="flex-1 items-center rounded-full border border-border py-2.5 active:bg-accent">
-                  <Text class="text-base font-semibold">Reject</Text>
+                  <Text class="text-body font-semibold">Reject</Text>
                 </Button>
                 <Button testID="dsh-allow" onPress={() => void respond({ outcome: "allowed-once" })} disabled={busy()} class="flex-1 items-center rounded-full bg-primary py-2.5 active:opacity-80">
-                  <Text class="text-base font-semibold text-primary-foreground">Allow once</Text>
+                  <Text class="text-body font-semibold text-primary-foreground">Allow once</Text>
                 </Button>
               </View>
             </View></If>

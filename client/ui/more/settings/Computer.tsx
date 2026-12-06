@@ -292,7 +292,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
                   title={problem.text}
                   trailing={<If when={problem.action && reachable()}><PillButton title={problem.action!.label} busy={busy() === problem.key} disabled={Boolean(busy())} onPress={() => perform(problem, problem.action!.does)} /></If>}
                 />
-                <If when={notes()[problem.key]}><View class="px-4 pb-3"><Text class="text-sm text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[problem.key]}</Text></View></If>
+                <If when={notes()[problem.key]}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[problem.key]}</Text></View></If>
               </View>
             ))}
             {(server() ? waitingWith(server()!) : []).map((other) => (
@@ -302,10 +302,10 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
                   title={`Paired with ${other.name} · waiting for your yes`}
                   trailing={<PillButton title="Answer" busy={busy() === `yes:${other.id}`} disabled={Boolean(busy())} onPress={() => void askPair(server()!, other).then((yes) => (yes ? act(`yes:${other.id}`, () => sayYes(server()!, other)) : undefined))} />}
                 />
-                <If when={notes()[`yes:${other.id}`] || yesFailure(server()!, other)}><View class="px-4 pb-3"><Text class="text-sm text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[`yes:${other.id}`] || yesFailure(server()!, other)}</Text></View></If>
+                <If when={notes()[`yes:${other.id}`] || yesFailure(server()!, other)}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[`yes:${other.id}`] || yesFailure(server()!, other)}</Text></View></If>
               </View>
             ))}
-            <If when={notes()["agent-use"]}><View class="px-4 pb-3"><Text class="text-sm text-destructive" android={{ accessibilityLiveRegion: "polite" }}>{notes()["agent-use"]}</Text></View></If>
+            <If when={notes()["agent-use"]}><View class="px-4 pb-3"><Text class="text-sub text-destructive" android={{ accessibilityLiveRegion: "polite" }}>{notes()["agent-use"]}</Text></View></If>
           </Section>
 
           <If when={reachable() && update()?.version}><Section>

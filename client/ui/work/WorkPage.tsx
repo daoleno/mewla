@@ -245,7 +245,7 @@ function Brief(props: { text: () => string }) {
   return <><If when={props.text()}><>
       <Caption role="header" class="mb-2 mt-6 px-4" text="Brief" />
       <View selectable testID="work-brief-toggle" onPress={() => whole.set(!whole())} onLongPress={() => {}} class="px-1">
-        <Text testID="work-brief" class={`text-sub leading-[22px] text-muted-foreground ${whole() ? "" : "line-clamp-4"} ${SELECTION}`}>{props.text()}</Text>
+        <Text testID="work-brief" class={`text-sub text-muted-foreground ${whole() ? "" : "line-clamp-4"} ${SELECTION}`}>{props.text()}</Text>
       </View>
     </></If></>;
 }
@@ -548,13 +548,13 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       </FileDrop>
       <AppSheet open={editing() !== null} onOpenChange={({ open }) => { if (!open) editing.set(null); }} popupClass="rounded-t-2xl bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
         <If when={editing()}>{(field) => <View class="gap-3 pb-6">
-            <Text class="text-lg font-semibold">{EDIT_COPY[field()].heading}</Text>
-            <Text class="text-sm text-muted-foreground">{EDIT_COPY[field()].note}</Text>
+            <Text class="text-body font-semibold">{EDIT_COPY[field()].heading}</Text>
+            <Text class="text-sub text-muted-foreground">{EDIT_COPY[field()].note}</Text>
             <Input testID="work-edit-input" value={editValue()} placeholder={field() === "title" ? title() : project() ?? ""} onChange={({ value }) => editValue.set(value)}
-              class="rounded-xl border border-border bg-card px-3.5 py-2.5 text-base" />
+              class="rounded-xl border border-border bg-card px-3.5 py-2.5 text-body" />
             <View class="flex-row justify-end gap-4">
-              <Button onPress={() => editing.set(null)}><Text class="text-base text-muted-foreground">Cancel</Text></Button>
-              <Button testID="work-edit-save" onPress={saveEdit}><Text class="text-base font-semibold text-primary">{EDIT_COPY[field()].button}</Text></Button>
+              <Button onPress={() => editing.set(null)}><Text class="text-body text-muted-foreground">Cancel</Text></Button>
+              <Button testID="work-edit-save" onPress={saveEdit}><Text class="text-body font-semibold text-primary">{EDIT_COPY[field()].button}</Text></Button>
             </View>
           </View>}</If>
       </AppSheet>

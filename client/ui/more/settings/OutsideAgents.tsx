@@ -58,12 +58,12 @@ export function OutsideAgents() {
   return (
     <Page display title="Outside agents" testID="outside-agents">
       <If when={!daemon()} else={<View>
-          <If when={error()}><View class="mt-4 px-1"><Text testID="agents-error" role="alert" android={{ accessibilityLiveRegion: "polite" }} class="text-sm text-destructive">{error()}</Text></View></If>
+          <If when={error()}><View class="mt-4 px-1"><Text testID="agents-error" role="alert" android={{ accessibilityLiveRegion: "polite" }} class="text-sub text-destructive">{error()}</Text></View></If>
           <If when={agents()?.pending.length}><Section title="Waiting">
               {agents()!.pending.map((a) => (
                 <View class="gap-2 px-4 py-3">
-                  <Text class="text-base">{a.name}</Text>
-                  <Text class="text-sm text-muted-foreground">{`Wants to hand work to Brain. Approve only if its terminal shows ${a.number}.`}</Text>
+                  <Text class="text-body">{a.name}</Text>
+                  <Text class="text-sub text-muted-foreground">{`Wants to hand work to Brain. Approve only if its terminal shows ${a.number}.`}</Text>
                   <View class="flex-row gap-2">
                     <PillButton testID={`deny-${a.id}`} title="Deny" busy={busy() === `deny:${a.id}`} disabled={Boolean(busy())} onPress={() => void decide("deny", a.id)} />
                     <PillButton testID={`approve-${a.id}`} filled title="Approve" busy={busy() === `approve:${a.id}`} disabled={Boolean(busy())} onPress={() => void decide("approve", a.id)} />

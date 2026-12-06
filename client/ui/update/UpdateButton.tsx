@@ -13,7 +13,7 @@ export function UpdateButton() {
     <If when={appUpdateButton()}>
       <Button testID="update-button" accessibilityLabel="Update" onPress={() => appUpdateOwner().press()}
         class="rounded-full bg-primary px-3.5 py-1.5 hover:opacity-90 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-        <Text class="text-sm font-medium text-primary-foreground">Update</Text>
+        <Text class="text-sub font-medium text-primary-foreground">Update</Text>
       </Button>
     </If>
   );

@@ -7,17 +7,18 @@ ui="$(cd "$(dirname "$0")/../ui" && pwd)"
 cd "$ui"
 files="$(mktemp "${TMPDIR:-/tmp}/ui-tokens.XXXXXX")"
 trap 'rm -f "$files"' EXIT
-find . -name "*.tsx" ! -name "*.test.tsx" ! -path "*/testing/*" ! -path "./fixture/*" ! -path "./.nsh/*" > "$files"
+# Pages only: tests, fixtures and the art core/uiTokens.test.ts allows for good (What's New's miniatures) are left out.
+find . -name "*.tsx" ! -name "*.test.tsx" ! -path "*/testing/*" ! -path "./fixture/*" ! -path "./.nsh/*" ! -path "./whatsnew/scenes.tsx" > "$files"
 gg() { xargs -a "$files" grep -ohE "$1" 2>/dev/null || true; }
 count() { gg "$1" | wc -l | tr -d ' '; }
-on=$(count '\btext-(display|title|body|message|sub|caption|code|term)\b')
+on=$(count '\btext-(display|title|body|message|sub|caption|code|term|stat|micro|mac-body|mac-row|mac-sub|mac-small)\b')
 named=$(count '\btext-(xs|sm|base|lg|xl|2xl|3xl|4xl|5xl)\b')
 arb=$(count 'text-\[[0-9.]+(px)?\]')
 inline=$(count 'fontSize: ?[0-9.]+')
 total=$((on + named + arb + inline))
 echo "TYPE on-token $on / $total ($((100 * on / (total > 0 ? total : 1)))%); off: named $named, arbitrary $arb, inline $inline"
 echo "TYPE sizes in use: $( (gg 'text-\[[0-9.]+(px)?\]' | grep -oE '[0-9.]+'; gg 'fontSize: ?[0-9.]+' | grep -oE '[0-9.]+$'; gg '\btext-(xs|sm|base|lg|xl|2xl|3xl)\b' | sed 's/text-xs/12/;s/text-sm/14/;s/text-base/16/;s/text-lg/18/;s/text-xl/20/;s/text-2xl/24/;s/text-3xl/30/'; printf '32\n20\n17\n15\n13\n12\n') | sort -un | tr '\n' ' ')"
-rad_tok=$(count 'rounded(-[tblr]{1,2})?-\(--radius-(control|group|bubble|sheet)\)')
+rad_tok=$(count 'rounded(-[tblr]{1,2})?-\(--radius-(control|group|bubble|sheet|menu)\)')
 rad_full=$(count '\brounded(-[tblr]{1,2})?-full\b')
 rad_arb=$(count 'rounded(-[tblr]{1,2})?-\[[0-9.]+px\]')
 rad_named=$(count '\brounded(-[tblr]{1,2})?(-(sm|md|lg|xl|2xl|3xl))?\b' )

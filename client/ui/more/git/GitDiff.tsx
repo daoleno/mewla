@@ -108,7 +108,7 @@ function FindBar(props: { find: Find; onDone: () => void }) {
   const f = props.find;
   return (
     <View testID="git-find" class="flex-row items-center gap-1 border-b border-border bg-background px-2 py-1">
-      <View class="min-w-0 flex-1 flex-row items-center gap-2 rounded-[14px] bg-card px-3">
+      <View class="min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-control) bg-card px-3">
         <Input
           testID="git-find-query"
           accessibilityLabel="Search this diff"

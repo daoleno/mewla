@@ -1,7 +1,7 @@
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { displays, Window } from "nsh/desktop";
-import { outlineFrame, type OutlineFrame } from "../../core/mac/outline";
+import { OUTLINE_BLUE, OUTLINE_TRACK, outlineFrame, type OutlineFrame } from "../../core/mac/outline";
 import { HomeCat } from "../home/Cat";
 import { connection, current } from "../session";
 import { isThisMac } from "./local";
@@ -15,8 +15,6 @@ export const OUTLINE = "quick-outline";
 const SIZE = { width: 300, height: 58 };
 /** The step bar's segments at most; more steps fill it. */
 const STEPS_SHOWN = 12;
-/** The outline's blue (the system's accent blue). */
-const OUTLINE_BLUE = "#0A84FF";
 
 /**
  * While Brain uses the person's screen (Screen in Quick Chat, DIRECTIONS A · Glance): Quick Chat shrinks to this
@@ -31,10 +29,10 @@ function RunCard() {
       macos={{ backdrop: { material: "popover", blending: "behindWindow" } }}>
       <HomeCat size={28} box={28} />
       <View class="min-w-0 flex-1" style={{ gap: 5 }}>
-        <Text testID="run-card-task" class="text-foreground line-clamp-1" style={{ fontSize: 13, fontWeight: "600" }}>{quickRun()?.task || "Brain is on your screen"}</Text>
+        <Text testID="run-card-task" class="text-mac-row font-semibold text-foreground line-clamp-1">{quickRun()?.task || "Brain is on your screen"}</Text>
         <View testID="run-card-steps" accessibilityLabel={`${steps()} ${steps() === 1 ? "step" : "steps"}`} class="flex-row items-center" style={{ gap: 3 }}>
           {Array.from({ length: STEPS_SHOWN }, (_, i) =>
-            <View style={{ flex: 1, height: 3, borderRadius: 1.5, backgroundColor: i < Math.min(steps(), STEPS_SHOWN) ? OUTLINE_BLUE : "rgba(127,127,127,0.25)" }} />)}
+            <View style={{ flex: 1, height: 3, borderRadius: 1.5, backgroundColor: i < Math.min(steps(), STEPS_SHOWN) ? OUTLINE_BLUE : OUTLINE_TRACK }} />)}
         </View>
       </View>
       <Button testID="run-card-stop" accessibilityLabel="Stop Brain on your screen" disabled={stopping()}
@@ -56,7 +54,7 @@ function Outline() {
     <View testID="quick-outline" class="flex-1" style={{ pointerEvents: "none" }}>
       <View class="absolute flex-row" style={{ left: 0, top: frame()?.boxTop ? 0 : 2, paddingLeft: frame()?.boxTop ? 0 : 2 }}>
         <View class="items-center justify-center" style={{ height: 18, paddingLeft: 7, paddingRight: 7, borderRadius: 5, backgroundColor: OUTLINE_BLUE }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "#ffffff" }}>Brain</Text>
+          <Text class="text-mac-small font-semibold text-white">Brain</Text>
         </View>
       </View>
       <View class="absolute" style={{ left: 0, right: 0, bottom: 0, top: frame()?.boxTop ?? 0, borderWidth: 2, borderRadius: 6, borderColor: OUTLINE_BLUE }} />

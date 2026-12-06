@@ -87,7 +87,7 @@ export function ShortcutRecorder(props: { recording: () => boolean; onRecording:
       <Button testID={props.testID} accessibilityLabel={`Quick chat shortcut, ${words()}`} onPress={() => props.onRecording(!untracked(props.recording))}
         class={props.compact ? `items-center justify-center rounded-md px-2 ${props.recording() ? "border border-foreground" : "bg-muted"}` : "items-center justify-center border-foreground"}
         style={props.compact ? { height: 24 } : { height: 30, borderRadius: 10, borderWidth: 1.5 }}>
-        <Text class={props.compact ? "text-sub text-muted-foreground" : "text-foreground"} style={props.compact ? undefined : { fontSize: 15, fontWeight: "600" }}>{words()}</Text>
+        <Text class={props.compact ? "text-sub text-muted-foreground" : "text-sub font-semibold text-foreground"}>{words()}</Text>
       </Button>
       <If when={problem() || (!macShortcut() && wantedShortcut()) || passedOver()}>
         <Text testID={props.testID ? `${props.testID}-taken` : undefined} class="text-caption text-muted-foreground">{problem() || taken()}</Text>
@@ -103,15 +103,15 @@ function ShortcutOffer() {
   return (
     <View testID="shortcut-offer" class="flex-1 overflow-hidden text-foreground" style={{ borderRadius: 16, padding: 16, gap: 0 }}
       macos={{ backdrop: { material: "popover", blending: "behindWindow" } }}>
-      <Text role="header" class="font-bold" style={{ fontSize: 17, lineHeight: 22, marginBottom: 6 }}>Quick chat</Text>
+      <Text role="header" class="text-body font-bold" style={{ marginBottom: 6 }}>Quick chat</Text>
       <ShortcutRecorder testID="shortcut-recorder" recording={recording} onRecording={(on) => recording.set(on)} />
       <View class="flex-1" />
       <View class="flex-row justify-end" style={{ gap: 8 }}>
         <Button testID="shortcut-change" onPress={() => recording.set(true)} class="items-center justify-center bg-muted px-3.5 hover:opacity-80" style={{ height: 32, borderRadius: 10 }}>
-          <Text class="font-semibold" style={{ fontSize: 14 }}>Change</Text>
+          <Text class="text-mac-body font-semibold">Change</Text>
         </Button>
         <Button testID="shortcut-done" onPress={close} class="items-center justify-center bg-primary px-3.5 hover:opacity-90" style={{ height: 32, borderRadius: 10 }}>
-          <Text class="font-semibold text-primary-foreground" style={{ fontSize: 14 }}>Done</Text>
+          <Text class="text-mac-body font-semibold text-primary-foreground">Done</Text>
         </Button>
       </View>
     </View>

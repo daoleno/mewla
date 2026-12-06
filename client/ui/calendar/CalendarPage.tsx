@@ -67,7 +67,7 @@ function DayCard(props: { testID: string; title?: string; flush?: boolean; rows:
       }}</Each>
       <If when={(props.more?.() ?? 0) > 0}>
         <Button testID={`${props.testID}-more`} onPress={props.onMore} class="border-t border-border py-3 active:bg-accent" style={{ paddingLeft: 66 }}>
-          <Text class="text-sm text-muted-foreground">{`${props.more!()} more`}</Text>
+          <Text class="text-sub text-muted-foreground">{`${props.more!()} more`}</Text>
         </Button>
       </If>
     </Section>
@@ -104,17 +104,17 @@ function Month() {
     viewedMonth.set({ year: Math.floor(index / 12), month: (index % 12) + 1 });
   };
   const dayText = (d: { key: string; inMonth: boolean; past: boolean; today: boolean }) =>
-    pickedDay() === d.key ? "text-sm font-bold text-primary-foreground" : d.today ? "text-sm font-bold" : !d.inMonth ? "text-sm text-faint" : d.past ? "text-sm text-muted-foreground" : "text-sm";
+    pickedDay() === d.key ? "text-sub font-bold text-primary-foreground" : d.today ? "text-sub font-bold" : !d.inMonth ? "text-sub text-faint" : d.past ? "text-sub text-muted-foreground" : "text-sub";
   const circle = (d: { key: string; today: boolean }) =>
     pickedDay() === d.key ? "size-[34px] items-center justify-center rounded-full bg-primary" : d.today ? "size-[34px] items-center justify-center rounded-full border-[1.5px] border-foreground" : "size-[34px] items-center justify-center";
   return (
-    <View testID="calendar-month" accessibilityLabel="Month date navigator" class={`overflow-hidden bg-card px-2 pb-2.5 pt-1.5 ${dense({ phone: "rounded-(--radius-group)", window: "rounded-[14px]" })}`}>
+    <View testID="calendar-month" accessibilityLabel="Month date navigator" class={`overflow-hidden bg-card px-2 pb-2.5 pt-1.5 ${dense({ phone: "rounded-(--radius-group)", window: "rounded-(--radius-control)" })}`}>
       <View class="flex-row items-center justify-between px-1 pb-1.5">
         <Button accessibilityLabel="Previous month" onPress={() => step(-1)} class="size-9 items-center justify-center active:opacity-70"><Icon name="chevron-left" size={18} tone="ink" /></Button>
-        <Text class="text-base font-semibold">{monthTitle(view().year, view().month)}</Text>
+        <Text class="text-body font-semibold">{monthTitle(view().year, view().month)}</Text>
         <Button accessibilityLabel="Next month" onPress={() => step(1)} class="size-9 items-center justify-center active:opacity-70"><Icon name="chevron-right" size={18} tone="ink" /></Button>
       </View>
-      <View class="flex-row">{["S", "M", "T", "W", "T", "F", "S"].map((d) => <Text class="flex-1 pb-1 text-center text-xs text-muted-foreground">{d}</Text>)}</View>
+      <View class="flex-row">{["S", "M", "T", "W", "T", "F", "S"].map((d) => <Text class="flex-1 pb-1 text-center text-caption text-muted-foreground">{d}</Text>)}</View>
       <View class="flex-row flex-wrap">
         {days().map((d) => (
           <Button testID={`day-${d.key}`} accessibilityLabel={`${d.day}${d.mark ? ", has items" : ""}`} onPress={() => pick(d)} class="items-center py-[3px]" style={{ width: "14.28%" }}>
@@ -129,9 +129,9 @@ function Month() {
 
 function Empty(props: { day: () => string | null }) {
   return (
-    <View testID="calendar-empty" class={`mt-3 items-center gap-2 bg-card px-6 py-10 ${dense({ phone: "rounded-(--radius-group)", window: "rounded-[14px]" })}`}>
-      <Text class="text-lg font-semibold">{!calendarLoaded() ? (connection() === "connected" ? "Loading calendar…" : "Calendar offline") : "Nothing on this day"}</Text>
-      <If when={!calendarLoaded() && connection() !== "connected"}><Text class="text-center text-base text-muted-foreground">It shows when your computer is back.</Text></If>
+    <View testID="calendar-empty" class={`mt-3 items-center gap-2 bg-card px-6 py-10 ${dense({ phone: "rounded-(--radius-group)", window: "rounded-(--radius-control)" })}`}>
+      <Text class="text-body font-semibold">{!calendarLoaded() ? (connection() === "connected" ? "Loading calendar…" : "Calendar offline") : "Nothing on this day"}</Text>
+      <If when={!calendarLoaded() && connection() !== "connected"}><Text class="text-center text-body text-muted-foreground">It shows when your computer is back.</Text></If>
     </View>
   );
 }
@@ -150,8 +150,8 @@ function Headline() {
   const count = () => agenda(calendarItems(), clock()).todayCount;
   return (
     <View testID="calendar-headline" class="mb-3 mt-2 flex-row flex-wrap items-baseline gap-2 px-0.5">
-      <Text role="header" class={dense({ phone: "text-[30px] font-bold tracking-display", window: "text-[32px] font-bold tracking-display" })}>{count() ? `${count()} today` : "Nothing today"}</Text>
-      <Text class="text-[15px] text-muted-foreground">{clock().format.day(clock().now, clock().zones.device)}</Text>
+      <Text role="header" class="text-display font-bold tracking-display">{count() ? `${count()} today` : "Nothing today"}</Text>
+      <Text class="text-sub text-muted-foreground">{clock().format.day(clock().now, clock().zones.device)}</Text>
     </View>
   );
 }

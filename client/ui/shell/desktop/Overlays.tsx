@@ -87,12 +87,12 @@ function bindKeys() {
 }
 
 /** SPEC §14.3: the palette 12 % from the top, a dialog's radius 28 over the scrim. */
-const POPUP = "max-w-[92%] self-center overflow-hidden rounded-[28px] bg-popover shadow-float";
+const POPUP = "max-w-[92%] self-center overflow-hidden rounded-(--radius-sheet) bg-popover shadow-float";
 const popupTop = () => ({ marginTop: Math.round(windowSize().height * 0.12) });
 const BACKDROP = "bg-scrim";
 
 function Key(props: { text: string }) {
-  return <View class="rounded-md border border-border px-1.5 py-0.5"><Text class="text-xs text-muted-foreground">{props.text}</Text></View>;
+  return <View class="rounded-md border border-border px-1.5 py-0.5"><Text class="text-caption text-muted-foreground">{props.text}</Text></View>;
 }
 
 /**
@@ -140,20 +140,20 @@ function Palette() {
         onCancel={() => paletteOpen.set(false)}
         placeholder="Go to, open a Session or Work, or run an action…"
         searchBarClass="flex-row items-center gap-2 border-b border-border px-4"
-        searchClass="h-[52px] flex-1 text-base"
+        searchClass="h-[52px] flex-1 text-body"
         searchPrefix={<Icon name="search" size={18} />}
         listClass="max-h-[420px] p-1.5"
-        groupClass="px-3 pb-1 pt-2.5 text-xs text-muted-foreground"
+        groupClass="px-3 pb-1 pt-2.5 text-caption text-muted-foreground"
         itemClass="min-h-[38px] flex-row items-center gap-3 rounded-md px-3 focus:bg-accent"
         renderItem={(entry) => (
           <View class="flex-1 flex-row items-center gap-3">
-            <Text class="shrink text-sm line-clamp-1">{entry.label}</Text>
-            <Text class="flex-1 text-xs text-muted-foreground line-clamp-1">{detail(byId().get(entry.id))}</Text>
+            <Text class="shrink text-sub line-clamp-1">{entry.label}</Text>
+            <Text class="flex-1 text-caption text-muted-foreground line-clamp-1">{detail(byId().get(entry.id))}</Text>
             <If when={byId().get(entry.id)?.shortcut}><Key text={byId().get(entry.id)!.shortcut!} /></If>
           </View>
         )}
-        empty={<View class="p-4"><Text testID="palette-empty" class="text-sm text-muted-foreground">{`Nothing matches “${query()}”.`}</Text></View>}
-        footer={<View class="border-t border-border px-4 py-2"><Text class="text-xs text-muted-foreground">{`↑↓ to move · Enter to open · Esc to close · ${mod()}+K anywhere`}</Text></View>} />
+        empty={<View class="p-4"><Text testID="palette-empty" class="text-sub text-muted-foreground">{`Nothing matches “${query()}”.`}</Text></View>}
+        footer={<View class="border-t border-border px-4 py-2"><Text class="text-caption text-muted-foreground">{`↑↓ to move · Enter to open · Esc to close · ${mod()}+K anywhere`}</Text></View>} />
     </Dialog>
   );
 }
@@ -164,7 +164,7 @@ function Shortcuts() {
     <Dialog testID="shortcuts" open={shortcutsOpen()} animation="fade" onOpenChange={({ open }) => shortcutsOpen.set(open)}
       class={`${POPUP} w-[520px]`} style={popupTop()} backdropClass={BACKDROP}>
       <View class="min-h-[52px] flex-row items-center border-b border-border pl-[18px] pr-2">
-        <Text role="header" class="flex-1 text-lg font-semibold">Keyboard shortcuts</Text>
+        <Text role="header" class="flex-1 text-body font-semibold">Keyboard shortcuts</Text>
         <Button testID="shortcuts-close" accessibilityLabel="Close" onPress={() => shortcutsOpen.set(false)} class="size-9 items-center justify-center rounded-full hover:bg-accent">
           <Icon name="close" size={18} />
         </Button>
@@ -172,7 +172,7 @@ function Shortcuts() {
       <Scroll keyboardShouldPersistTaps="handled" class="max-h-[460px]" contentClass="p-1.5">
         {desktopShortcutRows(mod()).map((row) => (
           <View class="min-h-[34px] flex-row items-center gap-3 px-3">
-            <Text class="flex-1 text-sm">{row.label}</Text>
+            <Text class="flex-1 text-sub">{row.label}</Text>
             <Key text={row.keys} />
           </View>
         ))}

@@ -213,7 +213,7 @@ function Steps() {
 
 function Field(props: { class?: string }) {
   return (
-    <View class={`min-h-[40px] flex-1 flex-row items-center gap-2 rounded-[12px] bg-card px-3 ${props.class ?? ""}`}>
+    <View class={`min-h-[40px] flex-1 flex-row items-center gap-2 rounded-xl bg-card px-3 ${props.class ?? ""}`}>
       <Icon name="search" size={16} tone="soft" />
       <Input testID="find-field" accessibilityLabel="Find in Brain" class="min-h-[40px] flex-1 py-1.5 text-body" value={query()} placeholder="Find"
         autoFocus autoCapitalize="none" autoCorrect={false} returnKeyType="search" submitBehavior={wide() ? "submit" : undefined}
@@ -251,7 +251,7 @@ export function FindBar() {
 /** On a wide window: Find floats over the thread's top right, as a browser's does. */
 export function FindFloat() {
   return (
-    <View testID="find-float" class="absolute right-4 top-2 w-[440px] max-w-[92%] flex-row items-center gap-1 rounded-[16px] bg-popover p-1.5 shadow-float">
+    <View testID="find-float" class="absolute right-4 top-2 w-[440px] max-w-[92%] flex-row items-center gap-1 rounded-2xl bg-popover p-1.5 shadow-float">
       <Field class="bg-background" />
       <View class="min-w-[64px] items-end px-1"><Counter /></View>
       <Steps />

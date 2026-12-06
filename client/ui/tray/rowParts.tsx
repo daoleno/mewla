@@ -53,8 +53,8 @@ export function RowText(props: { row: () => TrayRow; unselectable?: boolean }) {
   const none = props.unselectable ? " select-none" : "";
   return (
     <View class="min-w-0 flex-1">
-      <Text testID="row-title" class={`${mac ? "text-[13px] leading-[17px]" : "text-body"} line-clamp-1 ${row().done ? "" : "font-semibold"}${none}`}>{row().title}</Text>
-      <If when={row().line}><Text testID="row-line" class={`${mac ? "text-[11.5px] leading-[15px]" : "text-sub"} text-muted-foreground line-clamp-1${none}`}>{oneLine(row().line!)}</Text></If>
+      <Text testID="row-title" class={`${mac ? "text-mac-row" : "text-body"} line-clamp-1 ${row().done ? "" : "font-semibold"}${none}`}>{row().title}</Text>
+      <If when={row().line}><Text testID="row-line" class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground line-clamp-1${none}`}>{oneLine(row().line!)}</Text></If>
     </View>
   );
 }
@@ -74,7 +74,7 @@ export function RowEnd(props: { row: () => TrayRow; unselectable?: boolean }) {
   return (
     <View testID="row-end" class={`flex-row items-center ${mac ? "gap-1.5" : "gap-2"}`}>
       <If when={row().needs} else={<If when={row().live} else={<If when={row().unread}><Dot tone="ink" testID="tray-unread" /></If>}><Dot tone="ink" testID="row-live" /></If>}><Dot tone="seal" testID="row-needs" /></If>
-      <If when={row().end}><Text class={`${mac ? "text-[11.5px]" : "text-sub"} text-muted-foreground${props.unselectable ? " select-none" : ""}`} style={{ fontVariant: ["tabular-nums"] }}>{row().end}</Text></If>
+      <If when={row().end}><Text class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground${props.unselectable ? " select-none" : ""}`} style={{ fontVariant: ["tabular-nums"] }}>{row().end}</Text></If>
       <If when={row().done}><Icon name="check" size={mac ? 14 : 18} tone="faint" /></If>
     </View>
   );

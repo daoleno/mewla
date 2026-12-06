@@ -48,7 +48,7 @@ export function PetPage() {
           <View class="p-1" style={{ width: tile() }}>
             <Button testID={`pet-${item.id}`} role="radio" selected={pet().id === item.id} accessibilityLabel={item.id === PETS[0]!.id ? `${item.name}, default` : item.name}
               onPress={() => pick(item.id, item.name)}
-              class={`items-center gap-2 rounded-[20px] border-2 bg-card px-1 pb-3 pt-4 active:opacity-70 ${pet().id === item.id ? "border-foreground" : "border-transparent"}`}>
+              class={`items-center gap-2 rounded-(--radius-group) border-2 bg-card px-1 pb-3 pt-4 active:opacity-70 ${pet().id === item.id ? "border-foreground" : "border-transparent"}`}>
               <Image src={item.art.portrait} accessibilityElementsHidden style={{ width: 64, height: 64 }} />
               <Text class="text-sub font-semibold line-clamp-1">{item.name}</Text>
             </Button>

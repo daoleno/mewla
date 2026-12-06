@@ -172,7 +172,7 @@ export function SectionLabel(props: { title: string; icon?: IconName; count?: nu
 /** The search field under a collection's title (SPEC §15): 44 pt on the surface, radius 14, a clear button once it holds text. */
 export function SearchField(props: { value: string; placeholder: string; onChange: (value: string) => void; accessibilityLabel?: string; testID?: string; autoFocus?: boolean }) {
   return (
-    <View class="min-h-[44px] flex-row items-center gap-2 rounded-[14px] bg-card px-3">
+    <View class="min-h-[44px] flex-row items-center gap-2 rounded-(--radius-control) bg-card px-3">
       <Icon name="search" size={16} tone="soft" />
       <Input
         testID={props.testID}
@@ -197,7 +197,7 @@ export function RowButton(props: { label: string; onPress: () => void; disabled?
   // `busy`: the label fades for the 16 pt ring from `wait.quiet` (SPEC §16.2 pattern 5), the button keeps its size.
   const ring = delayed(() => Boolean(props.busy));
   // Mewla for Mac (mac.css `.btn` in the window): 30 high, radius 9, 13/600, on the well, the same grey in a group and on a page.
-  const size = dense({ phone: { box: "h-9 rounded-xl bg-background px-3.5", text: "text-sub" }, window: { box: "h-[30px] rounded-[9px] bg-accent px-[14px]", text: "text-[13px] leading-[17px]" } });
+  const size = dense({ phone: { box: "h-9 rounded-xl bg-background px-3.5", text: "text-sub" }, window: { box: "h-[30px] rounded-lg bg-accent px-[14px]", text: "text-mac-row" } });
   return (
     <Button testID={props.testID} accessibilityLabel={props.accessibilityLabel ?? props.label} disabled={props.disabled || props.busy} onPress={props.onPress} hitSlop={4} style={PRESS} activeStyle={PRESSED} class={`${size.box} items-center justify-center active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"}`}>
       <Text class={`${size.text} font-semibold`} style={{ opacity: ring() ? 0 : 1 }}>{props.label}</Text>
@@ -218,7 +218,7 @@ export function StatTile(props: { label: string; value: string; detail?: string;
   return (
     <View testID={props.testID} class="min-w-[140px] flex-1 gap-0.5 rounded-(--radius-group) bg-card p-4">
       <Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{props.label}</Text>
-      <Text testID={props.valueTestID} class={props.muted ? "text-[28px] font-bold leading-[34px] text-muted-foreground line-clamp-1" : "text-[28px] font-bold leading-[34px] line-clamp-1"} style={{ fontVariant: ["tabular-nums"] }}>{props.value}</Text>
+      <Text testID={props.valueTestID} class={props.muted ? "text-stat font-bold text-muted-foreground line-clamp-1" : "text-stat font-bold line-clamp-1"} style={{ fontVariant: ["tabular-nums"] }}>{props.value}</Text>
       <If when={props.status} else={<If when={props.detail}>{(detail) => <Text class="text-caption text-muted-foreground line-clamp-2">{detail()}</Text>}</If>}>{(statusValue) => <View class="flex-row flex-wrap items-baseline gap-x-1">
           <Text testID={props.testID ? `${props.testID}-status` : undefined} class="text-caption font-semibold line-clamp-1" style={{ color: color(stateTextColor(statusValue().tone)) }}>{statusValue().word}</Text>
           <If when={props.detail}>{(detail) => <Text class="text-caption text-muted-foreground line-clamp-1">{`· ${detail()}`}</Text>}</If>
@@ -264,7 +264,7 @@ export function RankedRow(props: { title: string; subtitle?: string; share: numb
  */
 export function Section(props: { title?: string; detail?: JSX.Element; footer?: string; testID?: string; label?: JSX.Element; sheet?: boolean; flush?: boolean; children?: JSX.Element }) {
   // Mewla for Mac: groups 12 apart, radius 14 (RESULT-DESIGN-PAIRS #8).
-  const size = dense({ phone: { gap: "mt-6", radius: "rounded-(--radius-group)" }, window: { gap: "mt-3", radius: "rounded-[14px]" } });
+  const size = dense({ phone: { gap: "mt-6", radius: "rounded-(--radius-group)" }, window: { gap: "mt-3", radius: "rounded-(--radius-control)" } });
   return (
     // Flush: right under what is above it, with no gap of its own (Calendar's Today card under its headline).
     <View class={props.label || props.flush ? "" : size.gap} testID={props.testID}>
@@ -335,7 +335,7 @@ export function Row(props: RowProps) {
   // Mewla for Mac: rows 44, 0 14 at the sides, labels 14, the hairline 14 in (RESULT-DESIGN-PAIRS #8).
   const size = dense({
     phone: { row: "min-h-[56px] px-4 py-3", text: "text-body", sub: "text-sub", inset: 16 },
-    window: { row: "min-h-[44px] px-[14px] py-1.5", text: "text-[14px] leading-[19px]", sub: "text-[12px] leading-[16px]", inset: 14 },
+    window: { row: "min-h-[44px] px-[14px] py-1.5", text: "text-mac-body", sub: "text-mac-sub", inset: 14 },
   });
   const body = (
     <View class={`${size.row} flex-row items-center ${props.lead ? "gap-3.5" : "gap-3"}`}>

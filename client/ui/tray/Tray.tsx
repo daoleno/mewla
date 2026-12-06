@@ -78,7 +78,7 @@ function onAndroidBack(listener: () => boolean): void {
 /** Running rows Mewla for Mac's pane shows before "N more" (w-home). */
 const MAC_RUNNING_SHOWN = 5;
 
-const MAC_ROW = "min-h-[40px] gap-[9px] overflow-hidden rounded-[9px] px-2 py-1";
+const MAC_ROW = "min-h-[40px] gap-[9px] overflow-hidden rounded-lg px-2 py-1";
 
 /** A section label (caption 600, soft) with an optional link at the right ("Calendar ›", "All ›"). */
 function Label(props: { title: string; link?: string; onLink?: () => void; testID?: string }) {
@@ -86,9 +86,9 @@ function Label(props: { title: string; link?: string; onLink?: () => void; testI
   return (
     // Mewla for Mac (win.css `.lp .label`): 11.5/600, 10 above and 4 below, 8 in.
     <View class={`${mac ? "mb-1 mt-[10px] min-h-[15px] px-2" : "mb-2 mt-6 min-h-[18px] px-4"} flex-row items-center justify-between`}>
-      <Text role="header" class={`${mac ? "text-[11.5px] leading-[15px]" : "text-caption"} font-semibold text-muted-foreground`}>{props.title}</Text>
+      <Text role="header" class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`}>{props.title}</Text>
       <If when={props.link}>{(link) => <Button style={PRESS} activeStyle={PRESSED} testID={props.testID} onPress={props.onLink} class={`min-h-[44px] ${mac ? "-my-[14.5px]" : "-my-3"} flex-row items-center justify-center pl-4 active:opacity-70`}>
-          <Text class={`${mac ? "text-[11.5px] leading-[15px]" : "text-caption"} font-semibold text-muted-foreground`}>{link()}</Text>
+          <Text class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`}>{link()}</Text>
           <Icon name="chevron-right" size={14} tone="soft" />
         </Button>}</If>
     </View>
@@ -126,8 +126,8 @@ function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: 
         <RowText row={row} />
         <RowEnd row={row} />
       </>}>
-        <Text testID="tray-today-time" class="text-[11.5px] leading-[15px] text-muted-foreground line-clamp-1" style={{ width: /[AP]M/i.test(row().time ?? row().end) ? 58 : 40, fontVariant: ["tabular-nums"] }}>{row().time ?? row().end}</Text>
-        <Text class="min-w-0 flex-1 text-[13px] font-semibold leading-[17px] line-clamp-1">{row().title}</Text>
+        <Text testID="tray-today-time" class="text-mac-small text-muted-foreground line-clamp-1" style={{ width: /[AP]M/i.test(row().time ?? row().end) ? 58 : 40, fontVariant: ["tabular-nums"] }}>{row().time ?? row().end}</Text>
+        <Text class="min-w-0 flex-1 text-mac-row font-semibold line-clamp-1">{row().title}</Text>
         <If when={row().live}><Spinner size={16} label="Running" /></If>
       </If>
       <If when={!(mac || props.selected || props.last)}><RowHair /></If>
@@ -151,14 +151,14 @@ function RequestRow(props: { request: () => TrayRequest; busy: boolean; selected
       <If when={props.selected}><SelectedWell /></If>
       <RowTile tile={(): TrayTile => (r().agent ? { kind: "agent", agent: r().agent!, flavor: r().flavor ?? "shell" } : r().kind === "trigger" ? { kind: "trigger" } : r().kind === "alert" ? { kind: "calendar" } : r().kind === "device" ? { kind: "device" } : { kind: "brain" })} />
       <View class="min-w-0 flex-1">
-        <Text testID="tray-request-title" class={`${mac ? "text-[13px] leading-[17px]" : "text-body"} font-semibold line-clamp-1`}>{named() ? r().source : r().title}</Text>
-        <Text testID="tray-request-line" class={`${mac ? "text-[11.5px] leading-[15px]" : "text-sub"} text-muted-foreground line-clamp-1`}>{named() ? r().ask : r().source}</Text>
+        <Text testID="tray-request-title" class={`${mac ? "text-mac-row" : "text-body"} font-semibold line-clamp-1`}>{named() ? r().source : r().title}</Text>
+        <Text testID="tray-request-line" class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground line-clamp-1`}>{named() ? r().ask : r().source}</Text>
       </View>
       <Button style={PRESS} activeStyle={PRESSED} testID={r().oneTap ? "tray-approve" : r().opens ? "tray-open" : "tray-answer"} disabled={props.busy} hitSlop={mac ? 11 : 7} onPress={() => (r().oneTap ? props.onApprove() : props.onOpen())}
         class={`${mac ? "h-[22px] px-[9px]" : "h-[30px] px-3"} items-center justify-center rounded-full bg-seal active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"}`}>
         {/* SPEC §16.2 pattern 5, in a 30 pt pill: the 16 pt ring. The Mac's pane: 22 pt at 11.5 (win.css `.lp .pill`). */}
         <BusyLabel busy={props.busy} small label={tag()} tone="onSeal" testID="tray-request-ring">
-          <Text class={`${mac ? "text-[11.5px] leading-[14px]" : "text-caption"} font-semibold text-seal-foreground`}>{tag()}</Text>
+          <Text class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-seal-foreground`}>{tag()}</Text>
         </BusyLabel>
       </Button>
       <If when={!(mac || props.selected || props.last)}><RowHair /></If>
@@ -308,7 +308,7 @@ export function TrayBody(props: TrayBodyProps) {
   return (
     <MacPane.Provider value={mac}>
       <View class={`flex-row items-center ${mac ? "min-h-[37px] gap-0.5 pb-0 pl-[14px] pr-1.5 pt-1.5" : props.pane ? "min-h-[52px] gap-0.5 px-4 pr-2" : "gap-2 px-4 pb-1 pt-4"}`}>
-        <If when={counted()} else={<Text testID="tray-title" role="header" class={`flex-1 line-clamp-1 ${mac ? "text-[13px] font-semibold text-muted-foreground" : props.pane ? "text-[17px] font-semibold" : "text-title font-bold tracking-title"}`}>{props.title()}</Text>}>
+        <If when={counted()} else={<Text testID="tray-title" role="header" class={`flex-1 line-clamp-1 ${mac ? "text-mac-row font-semibold text-muted-foreground" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title"}`}>{props.title()}</Text>}>
           <TrayCounts pane={props.pane} mac={mac} filter={shown} onPick={pick} />
         </If>
         {/* The mock's order: the options glyph (Sort, Services), then + (New Session). */}
@@ -345,8 +345,8 @@ export function TrayBody(props: TrayBodyProps) {
               <Group>{rows(() => (mac && !runningOpen() ? f().running.slice(0, MAC_RUNNING_SHOWN) : f().running), () => mac && f().running.length > MAC_RUNNING_SHOWN && !runningOpen())}</Group>
               <If when={mac && f().running.length > MAC_RUNNING_SHOWN && !runningOpen()}>
                 <Button style={PRESS} activeStyle={PRESSED} testID="tray-running-more" accessibilityLabel={`${f().running.length - MAC_RUNNING_SHOWN} more running`} onPress={() => runningOpen.set(true)}
-                  class="min-h-[24px] justify-center rounded-[9px] pb-1.5 pl-[33px] pt-1 hover:bg-accent active:bg-accent">
-                  <Text class="text-[12px] leading-[16px] text-muted-foreground">{`${f().running.length - MAC_RUNNING_SHOWN} more`}</Text>
+                  class="min-h-[24px] justify-center rounded-lg pb-1.5 pl-[33px] pt-1 hover:bg-accent active:bg-accent">
+                  <Text class="text-mac-sub text-muted-foreground">{`${f().running.length - MAC_RUNNING_SHOWN} more`}</Text>
                 </Button>
               </If>
             </View></If>
@@ -363,7 +363,7 @@ export function TrayBody(props: TrayBodyProps) {
                 {/* One quiet row that opens in place: what is done stays findable without filling the list. */}
                 <Button style={PRESS} activeStyle={PRESSED} testID="tray-done-toggle" accessibilityLabel={`Done, ${f().done.length}`} onPress={() => doneOpen.set(!doneOpen())}
                   class={`${mac ? MAC_ROW : "min-h-[52px] gap-2 px-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
-                  <Text class={`flex-1 ${mac ? "text-[13px]" : "text-body"}`}>Done</Text>
+                  <Text class={`flex-1 ${mac ? "text-mac-row" : "text-body"}`}>Done</Text>
                   <Text class="text-sub text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{String(f().done.length)}</Text>
                   <Icon name={doneOpen() ? "chevron-up" : "chevron-down"} size={18} tone="faint" />
                   <If when={doneOpen()}><RowHair left={() => 16} /></If>
@@ -374,7 +374,7 @@ export function TrayBody(props: TrayBodyProps) {
           <Button style={PRESS} activeStyle={PRESSED} testID="tray-all-sessions" selected={selected("all")} onPress={props.open.allSessions}
             class={`${mac ? `mt-3 ${MAC_ROW}` : "mt-6 min-h-[52px] overflow-hidden rounded-(--radius-group) bg-sheet-surface px-4"} flex-row items-center justify-between hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
             <If when={selected("all")}><SelectedWell /></If>
-            <Text class={mac ? "text-[13px] leading-[17px]" : "text-body"}>All Sessions</Text>
+            <Text class={mac ? "text-mac-row" : "text-body"}>All Sessions</Text>
             <Icon name="chevron-right" size={mac ? 14 : 18} tone="faint" />
           </Button>
         </View>
@@ -412,7 +412,7 @@ function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFi
             <If when={hasDot(part().kind, form())}>
               <View style={{ width: dot, height: dot }} class={`rounded-full ${part().kind === "needs" ? "bg-seal" : on() ? "bg-background" : "bg-foreground"}`} />
             </If>
-            <Text class={`${props.mac ? "text-[13px] font-semibold" : props.pane ? "text-[17px] font-semibold" : "text-title font-bold tracking-title"} ${on() ? "text-background" : ""}`}>{countText(part(), form())}</Text>
+            <Text class={`${props.mac ? "text-mac-row font-semibold" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title"} ${on() ? "text-background" : ""}`}>{countText(part(), form())}</Text>
           </Button>
         );
       }}</Each>

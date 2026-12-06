@@ -347,13 +347,13 @@ function MacColumnHeader() {
     <View testID="home-header" class="bg-background pr-3" style={{ paddingLeft: macLightsRow() > 0 ? 84 : 18, paddingTop: homeHeaderInset() }}>
       <View class="h-[46px] flex-row items-center gap-2.5">
         {/* While Brain wakes (m-waking) the row says only "Brain": the cat and the words are the page's. */}
-        <If when={surface() !== "waking"} else={<Text role="header" class="text-[13.5px] leading-[17px] font-semibold">Brain</Text>}><>
+        <If when={surface() !== "waking"} else={<Text role="header" class="text-mac-row font-semibold">Brain</Text>}><>
         <Button testID="home-cat" accessibilityLabel={`Computer, ${current()?.name ?? ""}`} onPress={() => openPage({ name: "computer" })}
           class="min-w-0 shrink flex-row items-center gap-2 active:opacity-70">
           <HomeCat size={32} box={32} dot={false} />
           <View class="min-w-0 shrink justify-center">
-            <Text role="header" class="text-[13.5px] leading-[17px] font-semibold line-clamp-1">Brain</Text>
-            <If when={current()?.name}><Text testID="home-computer" class="text-[12px] leading-[15px] text-muted-foreground line-clamp-1">{current()!.name}</Text></If>
+            <Text role="header" class="text-mac-row font-semibold line-clamp-1">Brain</Text>
+            <If when={current()?.name}><Text testID="home-computer" class="text-mac-sub text-muted-foreground line-clamp-1">{current()!.name}</Text></If>
           </View>
         </Button>
         <View class="flex-1" />

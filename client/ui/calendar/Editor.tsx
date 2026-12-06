@@ -145,13 +145,13 @@ function shownTime(time: string): string {
 function When(props: { label: string; id: string; date: Signal<string>; time: Signal<string> }) {
   return (
     <View class="flex-row items-center justify-between border-b border-border bg-card px-4 py-2.5">
-      <Text class="text-base">{props.label}</Text>
+      <Text class="text-body">{props.label}</Text>
       <If when={native} else={<View class="flex-row gap-2">
-          <Input testID={`${props.id}-date`} value={props.date()} onChange={({ value }) => props.date.set(value)} placeholder="YYYY-MM-DD" class="w-32 rounded-lg border border-border px-2 py-1.5 text-base" />
-          <Input testID={`${props.id}-time`} value={props.time()} onChange={({ value }) => props.time.set(value)} placeholder="HH:MM" class="w-20 rounded-lg border border-border px-2 py-1.5 text-base" />
+          <Input testID={`${props.id}-date`} value={props.date()} onChange={({ value }) => props.date.set(value)} placeholder="YYYY-MM-DD" class="w-32 rounded-lg border border-border px-2 py-1.5 text-body" />
+          <Input testID={`${props.id}-time`} value={props.time()} onChange={({ value }) => props.time.set(value)} placeholder="HH:MM" class="w-20 rounded-lg border border-border px-2 py-1.5 text-body" />
         </View>}><View class="flex-row gap-2">
-          <Button testID={`${props.id}-date`} onPress={() => void pick("date", props.date, props.time)} class="rounded-lg bg-secondary px-3 py-1.5"><Text class="text-base">{shownDate(props.date())}</Text></Button>
-          <Button testID={`${props.id}-time`} onPress={() => void pick("time", props.date, props.time)} class="rounded-lg bg-secondary px-3 py-1.5"><Text class="text-base">{shownTime(props.time())}</Text></Button>
+          <Button testID={`${props.id}-date`} onPress={() => void pick("date", props.date, props.time)} class="rounded-lg bg-secondary px-3 py-1.5"><Text class="text-body">{shownDate(props.date())}</Text></Button>
+          <Button testID={`${props.id}-time`} onPress={() => void pick("time", props.date, props.time)} class="rounded-lg bg-secondary px-3 py-1.5"><Text class="text-body">{shownTime(props.time())}</Text></Button>
         </View></If>
     </View>
   );
@@ -160,9 +160,9 @@ function When(props: { label: string; id: string; date: Signal<string>; time: Si
 function Field(props: { label: string; id: string; value: () => string; onChange: (value: string) => void; placeholder?: string; multiline?: boolean; maxLength?: number }) {
   return (
     <View class="gap-1 border-b border-border bg-card px-4 py-2.5">
-      <Text class="text-sm text-muted-foreground">{props.label}</Text>
+      <Text class="text-sub text-muted-foreground">{props.label}</Text>
       <Input testID={props.id} value={props.value()} onChange={({ value }) => props.onChange(value)} placeholder={props.placeholder} multiline={props.multiline} maxLength={props.maxLength}
-        class={props.multiline ? "min-h-16 text-base" : "text-base"} />
+        class={props.multiline ? "min-h-16 text-body" : "text-body"} />
     </View>
   );
 }
@@ -178,15 +178,15 @@ function Resolved() {
   return (
     <View class="gap-2 px-4 py-3">
       <If when={resolution().status === "ambiguous"}><View class="gap-2">
-          <Text class="text-sm text-muted-foreground">{(resolution() as { message: string }).message}</Text>
+          <Text class="text-sub text-muted-foreground">{(resolution() as { message: string }).message}</Text>
           <Choices testID="occurrence" value={String(occurrence()) as "0" | "1"} onChange={(v) => occurrence.set(Number(v))}
             options={(resolution() as { instants: [number, number] }).instants.map((at, i) => ({ value: String(i) as "0" | "1", label: `${i === 0 ? "First" : "Second"} · ${clock().format.time(at, zone().trim(), true)}` }))} />
         </View></If>
-      <Text class="text-sm font-semibold text-muted-foreground">Resolved time</Text>
-      <Text testID="resolved-time" class={instant() === null ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+      <Text class="text-sub font-semibold text-muted-foreground">Resolved time</Text>
+      <Text testID="resolved-time" class={instant() === null ? "text-sub text-destructive" : "text-sub text-muted-foreground"}>
         {instant() === null ? (resolution() as { message?: string }).message ?? "" : clock().format.full(instant()!, zone().trim())}
       </Text>
-      <If when={kind() === "event" && instant() !== null && endInstant() !== null}><Text testID="resolved-end" class="text-sm text-muted-foreground">{`Ends ${clock().format.full(endInstant()!, zone().trim())}`}</Text></If>
+      <If when={kind() === "event" && instant() !== null && endInstant() !== null}><Text testID="resolved-end" class="text-sub text-muted-foreground">{`Ends ${clock().format.full(endInstant()!, zone().trim())}`}</Text></If>
     </View>
   );
 }
@@ -198,13 +198,13 @@ export function CalendarEditor() {
   return (
     <Dialog testID="calendar-editor" open={open()} presentation="pageSheet" onOpenChange={({ open: next }) => open.set(next)} class="flex-1 bg-background">
       <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
-        <Button testID="editor-cancel" onPress={() => open.set(false)}><Text class="text-base text-primary">Cancel</Text></Button>
-        <Text class="text-base font-semibold">{editing() ? "Edit item" : "New item"}</Text>
-        <Button testID="editor-save" disabled={saving()} onPress={() => void save()}><Text class="text-base font-semibold text-primary">{saving() ? "Saving…" : "Save"}</Text></Button>
+        <Button testID="editor-cancel" onPress={() => open.set(false)}><Text class="text-body text-primary">Cancel</Text></Button>
+        <Text class="text-body font-semibold">{editing() ? "Edit item" : "New item"}</Text>
+        <Button testID="editor-save" disabled={saving()} onPress={() => void save()}><Text class="text-body font-semibold text-primary">{saving() ? "Saving…" : "Save"}</Text></Button>
       </View>
       <Scroll keyboardShouldPersistTaps="handled" class="flex-1">
         <View class="pb-10">
-          <If when={failure()}><View class="px-4 pt-3"><Text testID="editor-failure" class="text-base text-destructive">{failure()}</Text></View></If>
+          <If when={failure()}><View class="px-4 pt-3"><Text testID="editor-failure" class="text-body text-destructive">{failure()}</Text></View></If>
           <View class="mt-3 border-t border-border">
             <Field label="Title" id="editor-title" value={title} onChange={(v) => title.set(v)} placeholder="What is the commitment?" />
           </View>
@@ -216,7 +216,7 @@ export function CalendarEditor() {
           </View>
           <Resolved />
           <View class="px-4 pb-1 pt-2">
-            <Text class="pb-2 text-sm text-muted-foreground">Repeats</Text>
+            <Text class="pb-2 text-sub text-muted-foreground">Repeats</Text>
             <Choices testID="editor-repeat" value={recurrence()} onChange={(v) => recurrence.set(v)}
               options={[{ value: "none", label: "None" }, { value: "daily", label: "Daily" }, { value: "weekly", label: "Weekly" }, { value: "weekdays", label: "Weekdays" }]} />
           </View>

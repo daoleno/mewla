@@ -107,7 +107,7 @@ export function ChatImage(props: { src: string; alt?: string; load?: PictureLoad
     // A sent or tool picture is a radius-16 thumbnail on the canvas (FIDELITY-AUDIT item 18): no padding round it;
     // only a picture still loading or failed shows a quiet tint in its frame. A sent one has a hairline edge: a
     // screenshot of this chat on the canvas otherwise reads as the chat itself, drawn again small (owner 12-05).
-    <View testID="chat-image" class={`overflow-hidden ${props.frame ? "rounded-[16px]" : "my-1 rounded-xl"} ${props.frame?.startsWith("sent") ? "border border-border" : ""}`} style={box()}>
+    <View testID="chat-image" class={`overflow-hidden ${props.frame ? "rounded-2xl" : "my-1 rounded-xl"} ${props.frame?.startsWith("sent") ? "border border-border" : ""}`} style={box()}>
       <If when={picture.failed()} else={<If when={picture.url()} else={<View testID="chat-image-loading" class="h-full w-full bg-ph"><SlowLine on={slow()} testID="chat-image-slow" /></View>}><View testID="chat-image-open" role="button" accessible accessibilityLabel={label()} onPress={() => props.onOpen?.()}
           onLongPress={() => void pictureMenu({ src: props.src, alt: props.alt }, props.load)} class="h-full w-full p-0 active:opacity-80">
           <Image src={picture.url()!} accessibilityLabel={label()} onError={picture.fail}

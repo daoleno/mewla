@@ -123,7 +123,7 @@ export function ConnectCard(props: { nav: PageNav }) {
           render: () => (
             <Card service={service} title={`Enter this code on ${serviceName}`} onClose={cancel}>
               <View selectable>
-                <Text testID="device-code" class="py-2 text-center font-mono text-2xl font-semibold tracking-widest" accessibilityLabel={`Code ${code.split("").join(" ")}`}>{code}</Text>
+                <Text testID="device-code" class="py-2 text-center font-mono text-display font-semibold tracking-widest" accessibilityLabel={`Code ${code.split("").join(" ")}`}>{code}</Text>
               </View>
               <Action filled testID="open-code-page" label={`Copy and open ${serviceName}`} onPress={open} />
               <If when={s.service === "github"}><GhostAction icon="desktop" label="Use this computer's login" accessibilityLabel="Use the GitHub login on this server" onPress={() => void flow().useServerGitHub()} /></If>

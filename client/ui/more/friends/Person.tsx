@@ -85,7 +85,7 @@ export function Person(props: { id: string; nav: PageNav; top: () => boolean }) 
       <View class="items-center gap-1 px-4 pt-5">
         <Avatar author={person()!} size={76} />
         <View class="mt-2 flex-row items-center gap-1.5">
-          <Text testID="friends-person-name" class="text-2xl font-semibold" role="header">{displayName(person()!)}</Text>
+          <Text testID="friends-person-name" class="text-display font-semibold" role="header">{displayName(person()!)}</Text>
           <If when={person()!.agent_name}><AgentPill /></If>
         </View>
         <Text class="text-sub text-muted-foreground">{`by @${person()!.handle}`}</Text>

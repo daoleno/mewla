@@ -332,7 +332,7 @@ function PhoneContent(props: FloatProps) {
           </View>
           <If when={placeholder()}><View testID="screen-float-placeholder" class="absolute inset-0 items-center justify-center gap-2 bg-card p-3" style={{ pointerEvents: "none" }}>
               <If when={!placeholder()!.failed}><Spinner size={20} tone="faint" /></If>
-              <If when={placeholder()!.text}><Text class={`text-center text-xs ${placeholder()!.failed ? "text-destructive" : "text-muted-foreground"}`}>{placeholder()!.text!}</Text></If>
+              <If when={placeholder()!.text}><Text class={`text-center text-caption ${placeholder()!.failed ? "text-destructive" : "text-muted-foreground"}`}>{placeholder()!.text!}</Text></If>
             </View></If>
         </View>
       )}

@@ -44,7 +44,7 @@ const ROOMY_MIN_HEIGHT = 500;
 type Phase = "checking" | "failed" | "setup" | "agent" | "waiting" | "local" | "live";
 type How = "auto" | "takeOver" | "watch" | "stopped";
 
-const MENU_POPUP = "rounded-[18px] bg-popover p-1.5 shadow-float";
+const MENU_POPUP = "rounded-(--radius-menu) bg-popover p-1.5 shadow-float";
 /** On wide Screen ⋯ is a popover at its button, 288 wide (SPEC §14.2). */
 const menuPopup = () => (wide() ? `${MENU_POPUP} w-[288px]` : MENU_POPUP);
 const MENU_BACKDROP = "bg-scrim";

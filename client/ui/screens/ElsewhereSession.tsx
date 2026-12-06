@@ -24,7 +24,7 @@ export function ElsewhereSession(props: { worker: () => Worker }) {
         <Button testID="session-elsewhere-open" accessibilityLabel={`Open on ${w().computer}`}
           onPress={() => { const server = target(); if (server) openNotificationLink(`mewla://sessions/${encodeURIComponent(w().id)}?serverId=${encodeURIComponent(server.id)}`); }}
           class="rounded-full bg-primary px-5 py-2.5 active:opacity-80">
-          <Text class="text-sm font-semibold text-primary-foreground">Open on {w().computer}</Text>
+          <Text class="text-sub font-semibold text-primary-foreground">Open on {w().computer}</Text>
         </Button>
       </If>
     </View>

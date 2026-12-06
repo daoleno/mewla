@@ -7,6 +7,7 @@ import { threadType } from "../kit/density";
 import { delayed } from "../kit/wait";
 import { derived } from "../kit/derived";
 import { motion } from "../../core/motion/tokens";
+import { color, withAlpha } from "../kit/colors";
 import { brain, currentTransport } from "../session";
 import type { CapsuleReading } from "../shell/Capsule";
 import { noteScroll } from "../pets/hold";
@@ -58,15 +59,15 @@ import { writeClipboard } from "../kit/clipboard";
  * table scroll (NSH 0.5.1), and a cell's non-breaking spaces do not widen its column (the text is clipped).
  */
 const TABLE = {
-  table: "m-0 overflow-hidden rounded-[20px] border-0 bg-card",
+  table: "m-0 overflow-hidden rounded-(--radius-group) border-0 bg-card",
   tableScroll: "m-0",
   tableRow: "border-0 bg-transparent",
   tableHead: "bg-transparent",
   // No min-width of its own: NSH gives each column a floor (its cells' whole text when short, half its widest line,
   // 10–30 rem, when long) and the table scrolls past the floors. A cell wider than its column ran into the next
   // one on Android ("9,308" over "2027-03-31", owner 11-20).
-  tableCell: "border-0 border-t border-border px-4 py-3 text-[15px] leading-[22px]",
-  tableHeaderCell: "border-t-0 text-[13px] font-semibold leading-4 text-muted-foreground",
+  tableCell: "border-0 border-t border-border px-4 py-3 text-sub",
+  tableHeaderCell: "border-t-0 text-caption font-semibold leading-4 text-muted-foreground",
   code: INLINE_CODE,
 };
 
@@ -98,6 +99,9 @@ function HeaderFade() {
  * .94 over `dur.base` and fades out over `dur.fast`. Under it a canvas band, so it sits on the canvas rather than on a
  * card's button scrolling past (craft V04).
  */
+/** Under the jump control: 12 below it, its 44, 8 above it in canvas; then the fade. */
+const JUMP_BAND = { solid: 12 + 44 + 8, fade: 24 } as const;
+
 /** The ids of the person's messages already drawn once: only a new one arrives with a move. */
 const arrived = new Set<string>();
 
@@ -108,7 +112,8 @@ function JumpLayer(props: { leaving: () => boolean; children: JSX.Element }) {
   });
   return (
     <View class="absolute bottom-0 left-0 right-0" style={{ ...rise.style, pointerEvents: "box-none" }}>
-      <CanvasFade edge="bottom" fade={64} />
+      {/* Solid canvas from 8 above the pill down to the dock, a fade above that: nothing shows through at its edge (designer veto, wave 1). */}
+      <CanvasFade edge="bottom" solid={() => JUMP_BAND.solid} fade={JUMP_BAND.fade} />
       <View class="items-end px-4 pb-3" style={{ pointerEvents: props.leaving() ? "none" : "box-none" }}>{props.children}</View>
     </View>
   );
@@ -141,14 +146,14 @@ export type MessageHandlers = {
 };
 
 /** In Find's view a match is bold ink (`strong`) and, in the lit row, on a shade of ink as the row's well is (`highlight`), a step deeper than the well. */
-const findShade = () => (colorScheme() === "dark" ? "rgba(242, 243, 245, 0.2)" : "rgba(19, 20, 22, 0.12)");
+const findShade = () => withAlpha(color("ink"), colorScheme() === "dark" ? 0.2 : 0.12);
 
 /**
  * Find's lit row (history/Find.tsx): the row on a well of ink, as a hovered or pressed row is (kit/ChoiceRow), in
  * the app's neutrals in both schemes. A layer under the row, so its text keeps its place as ⌃ ⌄ step.
  */
 function FindWell() {
-  return <View class="absolute bottom-0 left-2 right-2 top-0 rounded-[18px] bg-foreground/[0.06]" style={{ pointerEvents: "none" }} />;
+  return <View class="absolute bottom-0 left-2 right-2 top-0 rounded-(--radius-menu) bg-foreground/[0.06]" style={{ pointerEvents: "none" }} />;
 }
 
 /** "Working" with the turn's elapsed time, on the clock the tray and Work rows read. */

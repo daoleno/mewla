@@ -78,7 +78,7 @@ export function EditChip(props: { editor: MessageEditor }) {
   const e = props.editor;
   return (
     <View class="mb-2 gap-1">
-      <View testID="edit-chip" class="h-14 max-w-full flex-row items-center gap-2 self-start rounded-[14px] bg-card pl-3">
+      <View testID="edit-chip" class="h-14 max-w-full flex-row items-center gap-2 self-start rounded-(--radius-control) bg-card pl-3">
         <Icon name="edit" size={18} color="muted-foreground" />
         <Text class="min-w-0 shrink text-sub text-foreground line-clamp-1">
           <Text class="font-semibold">{e.busy() ? "Rewinding…" : "Editing"}</Text>

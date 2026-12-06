@@ -110,21 +110,21 @@ export function ItemPage(props: { id: string; nav: NavStackState<Route>; openSes
         <If when={!item()} else={<View class="pb-10">
             <View class="gap-1.5 px-4 pb-2 pt-4">
               <LeadHero testID="item-lead" lead={calendarLead(item()!)} />
-              <Text testID="item-title" class="text-xl font-semibold">{item()!.title}</Text>
-              <Text testID="item-schedule" class="text-base text-muted-foreground">{header(item()!)}</Text>
+              <Text testID="item-title" class="text-title font-semibold">{item()!.title}</Text>
+              <Text testID="item-schedule" class="text-body text-muted-foreground">{header(item()!)}</Text>
               <View class="flex-row items-center gap-1.5">
                 <StatusDot status={item()!.status} />
-                <Text class="text-sm text-muted-foreground">{[item()!.status === "scheduled" ? "" : statusLabel[item()!.status], kindLabel[item()!.kind]].filter(Boolean).join(" · ")}</Text>
+                <Text class="text-sub text-muted-foreground">{[item()!.status === "scheduled" ? "" : statusLabel[item()!.status], kindLabel[item()!.kind]].filter(Boolean).join(" · ")}</Text>
               </View>
             </View>
-            <If when={itemSummary(item()!)}><View class="px-4 py-2"><Text class="text-base">{itemSummary(item()!)}</Text></View></If>
-            <If when={item()!.kind === "event" && item()!.end_at}><View class="px-4 py-1"><Text class="text-base text-muted-foreground">{`Ends ${clock().format.dateTime(Date.parse(item()!.end_at!), item()!.timezone, true)}`}</Text></View></If>
-            <If when={item()!.notes}><View class="px-4 py-2"><Text class="text-base">{item()!.notes!}</Text></View></If>
+            <If when={itemSummary(item()!)}><View class="px-4 py-2"><Text class="text-body">{itemSummary(item()!)}</Text></View></If>
+            <If when={item()!.kind === "event" && item()!.end_at}><View class="px-4 py-1"><Text class="text-body text-muted-foreground">{`Ends ${clock().format.dateTime(Date.parse(item()!.end_at!), item()!.timezone, true)}`}</Text></View></If>
+            <If when={item()!.notes}><View class="px-4 py-2"><Text class="text-body">{item()!.notes!}</Text></View></If>
             <If when={item()!.action_instruction}><View>
                 <SectionTitle title="Instructions" />
-                <View selectable class="px-4"><Text class="text-base text-muted-foreground">{item()!.action_instruction!}</Text></View>
+                <View selectable class="px-4"><Text class="text-body text-muted-foreground">{item()!.action_instruction!}</Text></View>
               </View></If>
-            <If when={itemFailure(item()!)}><View class="px-4 pt-3"><Text class="text-base text-warning">{itemFailure(item()!)}</Text></View></If>
+            <If when={itemFailure(item()!)}><View class="px-4 pt-3"><Text class="text-body text-warning">{itemFailure(item()!)}</Text></View></If>
 
             <If when={runs().length}><SectionTitle title="Runs" /></If>
             <View class="border-t border-border">
@@ -137,9 +137,9 @@ export function ItemPage(props: { id: string; nav: NavStackState<Route>; openSes
                     ? props.openSession(run().worker_session!) : props.nav.push({ name: "run", itemId: props.id, runId: run().id }))} class="gap-1 border-b border-border bg-card px-4 py-3 active:bg-accent">
                   <View class="flex-row items-center gap-1.5">
                     <RunMark run={run()} />
-                    <Text class="text-sm text-muted-foreground">{`${runWhen(run(), item()!, clock())} · ${runWord(run())}`}</Text>
+                    <Text class="text-sub text-muted-foreground">{`${runWhen(run(), item()!, clock())} · ${runWord(run())}`}</Text>
                   </View>
-                  <If when={runPreview(run())}><Text class="text-base line-clamp-2">{runPreview(run())}</Text></If>
+                  <If when={runPreview(run())}><Text class="text-body line-clamp-2">{runPreview(run())}</Text></If>
                 </Button>
               )}</Each>
               <If when={!allRuns() && runs().length > RUNS_SHOWN}><Row title={`Show all ${runs().length}`} onPress={() => allRuns.set(true)} /></If>
@@ -150,8 +150,8 @@ export function ItemPage(props: { id: string; nav: NavStackState<Route>; openSes
               <Row testID="edit-item" title="Edit" disabled={busy() || item()!.status === "running"} onPress={() => openEditor(item())} />
               <Row testID="cancel-item" title="Cancel" tone="destructive" disabled={busy() || item()!.status === "running" || item()!.status === "cancelled"} onPress={() => void cancel(item()!)} />
             </View>
-            <If when={failure()}><View class="px-4 pt-3"><Text testID="item-failure" class="text-base text-destructive">{`That did not go through. ${failure()}`}</Text></View></If>
-          </View>}><View class="items-center px-6 py-16"><Text class="text-base text-muted-foreground">This item is no longer in Calendar.</Text></View></If>
+            <If when={failure()}><View class="px-4 pt-3"><Text testID="item-failure" class="text-body text-destructive">{`That did not go through. ${failure()}`}</Text></View></If>
+          </View>}><View class="items-center px-6 py-16"><Text class="text-body text-muted-foreground">This item is no longer in Calendar.</Text></View></If>
       </Scroll>
     </NavPage>
   );
@@ -172,19 +172,19 @@ export function RunPage(props: { itemId: string; runId: string; nav: NavStackSta
         <If when={!run()} else={<View class="gap-3 px-4 pb-10 pt-4">
             <View class="flex-row items-center gap-1.5">
               <RunMark run={run()!} />
-              <Text testID="run-word" class="text-sm text-muted-foreground">{`${runWhen(run()!, item()!, clock())} · ${runWord(run()!)}${run()!.manual ? " · Run by you" : ""}`}</Text>
+              <Text testID="run-word" class="text-sub text-muted-foreground">{`${runWhen(run()!, item()!, clock())} · ${runWord(run()!)}${run()!.manual ? " · Run by you" : ""}`}</Text>
             </View>
-            <If when={run()!.status === "failed"} else={<If when={run()!.result} else={<Text class="text-base text-muted-foreground">{run()!.result_preview ? `${plainLine(run()!.result_preview)}…` : run()!.status === "running" ? "Still running." : "No result."}</Text>}><View onLayout={({ bounds }) => resultWidth.set(bounds.size.width)}>
+            <If when={run()!.status === "failed"} else={<If when={run()!.result} else={<Text class="text-body text-muted-foreground">{run()!.result_preview ? `${plainLine(run()!.result_preview)}…` : run()!.status === "running" ? "Still running." : "No result."}</Text>}><View onLayout={({ bounds }) => resultWidth.set(bounds.size.width)}>
                     <TextView testID="run-result" markdown={run()!.result!} renderImage={(image) => <ChatImage src={image.src} alt={image.alt} load={loadResultImage} width={resultWidth} onOpen={() => viewing.set(pictureKey(props.runId, image.src))} />} />
-                  </View></If>}><View selectable><Text class="text-base text-warning">{run()!.failure_reason || "It failed without saying why."}</Text></View></If>
+                  </View></If>}><View selectable><Text class="text-body text-warning">{run()!.failure_reason || "It failed without saying why."}</Text></View></If>
             {/* Its Session while the computer lists it, as the Expo app's run sheet did (parity #45). */}
             <If when={run()!.worker_session && workers().some((worker) => worker.id === run()!.worker_session)}><Button testID="open-session" onPress={() => props.openSession(run()!.worker_session!)} class="self-start rounded-full border border-border px-4 py-2 active:bg-accent">
-                <Text class="text-base">Open Session</Text>
+                <Text class="text-body">Open Session</Text>
               </Button></If>
             <If when={run()!.work_id}><Button testID="open-work-file" onPress={() => props.nav.push({ name: "workFile", id: run()!.work_id! })} class="self-start rounded-full border border-border px-4 py-2 active:bg-accent">
-                <Text class="text-base">Open its Work</Text>
+                <Text class="text-body">Open its Work</Text>
               </Button></If>
-          </View>}><View class="items-center px-6 py-16"><Text class="text-base text-muted-foreground">This run is no longer listed.</Text></View></If>
+          </View>}><View class="items-center px-6 py-16"><Text class="text-body text-muted-foreground">This run is no longer listed.</Text></View></If>
       </Scroll>
       <PictureNote class="absolute bottom-8 left-4 right-4" />
     </NavPage>

@@ -45,7 +45,7 @@ export function TriggersRow(props: { onOpen: () => void }) {
   const needs = () => groups().needs.length;
   return (
     <If when={triggers().length > 0}>
-      <View testID="triggers-row" class={`overflow-hidden bg-card ${dense({ phone: "mb-3 rounded-(--radius-group)", window: "mb-3 rounded-[14px]" })}`}>
+      <View testID="triggers-row" class={`overflow-hidden bg-card ${dense({ phone: "mb-3 rounded-(--radius-group)", window: "mb-3 rounded-(--radius-control)" })}`}>
         <TileRow testID="triggers-open" icon="eye" first={() => true} onPress={props.onOpen} seal={() => needs() > 0}
           title={() => "Triggers"}
           accessibilityLabel={() => `Triggers, ${groups().watching} watching${needs() ? `, ${needs()} needs you` : ""}`}
@@ -94,10 +94,10 @@ export function TriggersPage(props: { nav: NavStackState<Route> }) {
   return (
     <NavPage title="Triggers" testID="triggers-page">
       <Column testID="triggers-list">
-        <If when={triggers().length} else={<View class="items-center px-6 py-16"><Text class="text-base text-muted-foreground">Nothing is watching on this computer.</Text></View>}>
+        <If when={triggers().length} else={<View class="items-center px-6 py-16"><Text class="text-body text-muted-foreground">Nothing is watching on this computer.</Text></View>}>
           <View testID="triggers-headline" class="mb-1 mt-2 flex-row flex-wrap items-baseline gap-2 px-0.5">
-            <Text role="header" class={dense({ phone: "text-[30px] font-bold tracking-display", window: "text-[32px] font-bold tracking-display" })}>{`${groups().watching} watching`}</Text>
-            <If when={groups().needs.length}><Text class="text-[15px] text-muted-foreground">{`${groups().needs.length} needs you`}</Text></If>
+            <Text role="header" class="text-display font-bold tracking-display">{`${groups().watching} watching`}</Text>
+            <If when={groups().needs.length}><Text class="text-sub text-muted-foreground">{`${groups().needs.length} needs you`}</Text></If>
           </View>
           <TriggerGroup testID="triggers-needs" title="Needs you" seal rows={() => groups().needs} onOpen={open} />
           <TriggerGroup testID="triggers-today" title="Noticed today" rows={() => groups().today} onOpen={open} />
@@ -141,7 +141,7 @@ function Pill(props: { testID: string; label: string; primary?: boolean; disable
   return (
     <Button testID={props.testID} onPress={props.onPress} disabled={props.disabled}
       class={`h-9 items-center justify-center rounded-full px-4 active:opacity-70 disabled:opacity-40 ${props.primary ? "bg-primary" : "bg-accent"}`}>
-      <Text class={`text-sm font-semibold ${props.primary ? "text-primary-foreground" : ""}`}>{props.label}</Text>
+      <Text class={`text-sub font-semibold ${props.primary ? "text-primary-foreground" : ""}`}>{props.label}</Text>
     </Button>
   );
 }
@@ -194,18 +194,18 @@ export function TriggerPage(props: { id: string; nav: NavStackState<Route> }) {
   return (
     <NavPage title={trigger()?.title ?? "Trigger"} testID="trigger-page">
       <Column>
-        <If when={trigger()} else={<View class="items-center px-6 py-16"><Text class="text-base text-muted-foreground">This Trigger is no longer on this computer.</Text></View>}>
+        <If when={trigger()} else={<View class="items-center px-6 py-16"><Text class="text-body text-muted-foreground">This Trigger is no longer on this computer.</Text></View>}>
           <View class="gap-1 px-0.5 pb-3 pt-2">
             <LeadHero testID="trigger-lead" lead={TRIGGER_LEAD} />
-            <Text testID="trigger-title" class="mt-2 text-[24px] font-bold leading-[30px] tracking-display">{trigger()!.title}</Text>
-            <Text testID="trigger-line" class="text-[15px] text-muted-foreground">{trigger()!.paused ? "Paused" : `Checks ${everyWords(trigger()!).toLowerCase()}`}</Text>
+            <Text testID="trigger-title" class="mt-2 text-display font-bold tracking-display">{trigger()!.title}</Text>
+            <Text testID="trigger-line" class="text-sub text-muted-foreground">{trigger()!.paused ? "Paused" : `Checks ${everyWords(trigger()!).toLowerCase()}`}</Text>
           </View>
           <If when={needsPerson()}>
-            <View testID="trigger-ask" class={`flex-row gap-2.5 bg-card p-[14px] ${dense({ phone: "rounded-(--radius-group)", window: "rounded-[14px]" })}`}>
+            <View testID="trigger-ask" class={`flex-row gap-2.5 bg-card p-[14px] ${dense({ phone: "rounded-(--radius-group)", window: "rounded-(--radius-control)" })}`}>
               <View class="pt-1.5"><SealDot size={9} /></View>
               <View class="min-w-0 flex-1">
-                <Text class="text-[15px] font-semibold">Its check keeps failing</Text>
-                <Text testID="trigger-attention" class="mt-0.5 text-sm leading-[19px] text-muted-foreground">{askDetail(trigger()!, (at) => clock().format.time(at, clock().zones.device))}</Text>
+                <Text class="text-sub font-semibold">Its check keeps failing</Text>
+                <Text testID="trigger-attention" class="mt-0.5 text-sub text-muted-foreground">{askDetail(trigger()!, (at) => clock().format.time(at, clock().zones.device))}</Text>
                 <View class="mt-3 flex-row gap-2">
                   <Pill testID="trigger-ask-check" label="Check now" primary disabled={actions.busy()} onPress={actions.checkNow} />
                   <Pill testID="trigger-ask-pause" label="Pause" disabled={actions.busy()} onPress={actions.pause} />
@@ -216,19 +216,19 @@ export function TriggerPage(props: { id: string; nav: NavStackState<Route> }) {
           {/* A firing Brain has not handled is Brain's to handle (owner 2026-11-19): said here, never with the seal. */}
           <If when={!needsPerson() && attention()}><View class="flex-row gap-2 px-0.5 py-1">
               <Icon name="alert-circle" size={18} tone="warning" />
-              <Text testID="trigger-attention" class="flex-1 text-[15px] text-warning">{attentionWords(trigger()!, clock().now)}</Text>
+              <Text testID="trigger-attention" class="flex-1 text-sub text-warning">{attentionWords(trigger()!, clock().now)}</Text>
             </View></If>
-          <If when={gapLine(trigger()!, clock().now)}><View class="px-0.5 py-1"><Text testID="trigger-gap" class="text-sm text-muted-foreground">{gapLine(trigger()!, clock().now)}</Text></View></If>
+          <If when={gapLine(trigger()!, clock().now)}><View class="px-0.5 py-1"><Text testID="trigger-gap" class="text-sub text-muted-foreground">{gapLine(trigger()!, clock().now)}</Text></View></If>
 
           <If when={firingsNewestFirst().length}>
             <Section testID="trigger-fired" title="Noticed">
               <Each of={firingsNewestFirst()} key={(f: TriggerFiring) => String(f.seq)}>{(f: () => TriggerFiring, index: () => number) => <FiringRow firing={f} first={() => index() === 0} />}</Each>
-              <If when={pending() > 0}><View class="border-t border-border px-[14px] py-3"><Text class="text-sm text-muted-foreground">{`${pending()} more ${pending() === 1 ? "change waits" : "changes wait"} for Brain to handle the last one.`}</Text></View></If>
+              <If when={pending() > 0}><View class="border-t border-border px-[14px] py-3"><Text class="text-sub text-muted-foreground">{`${pending()} more ${pending() === 1 ? "change waits" : "changes wait"} for Brain to handle the last one.`}</Text></View></If>
             </Section>
           </If>
           <If when={trigger()!.instruction}>
             <Section title="When it notices something">
-              <View selectable class="px-[14px] py-3"><Text testID="trigger-instruction" class="text-[15px] leading-[21px] text-muted-foreground">{trigger()!.instruction!}</Text></View>
+              <View selectable class="px-[14px] py-3"><Text testID="trigger-instruction" class="text-sub text-muted-foreground">{trigger()!.instruction!}</Text></View>
             </Section>
           </If>
           <Section>
@@ -242,7 +242,7 @@ export function TriggerPage(props: { id: string; nav: NavStackState<Route> }) {
             </If>
             <Row testID="trigger-delete" title="Delete" tone="delete" disabled={actions.busy()} onPress={() => void actions.remove(trigger()!)} />
           </Section>
-          <If when={actions.failure()}><View class="px-1 pt-3"><Text testID="trigger-failure" class="text-base text-destructive">{`That did not go through. ${actions.failure()}`}</Text></View></If>
+          <If when={actions.failure()}><View class="px-1 pt-3"><Text testID="trigger-failure" class="text-body text-destructive">{`That did not go through. ${actions.failure()}`}</Text></View></If>
         </If>
       </Column>
     </NavPage>
@@ -255,13 +255,13 @@ export function TriggerCheckPage(props: { id: string }) {
   return (
     <NavPage title="How it checks" testID="trigger-check-page">
       <Column>
-        <If when={trigger()} else={<View class="items-center px-6 py-16"><Text class="text-base text-muted-foreground">This Trigger is no longer on this computer.</Text></View>}>
+        <If when={trigger()} else={<View class="items-center px-6 py-16"><Text class="text-body text-muted-foreground">This Trigger is no longer on this computer.</Text></View>}>
           <Section title={`${everyWords(trigger()!)} · stops after ${durationWords(trigger()!.timeout_seconds * 1000)}`}>
-            <View selectable class="px-[14px] py-3"><Text testID="trigger-check" class="font-mono text-sm">{trigger()!.check}</Text></View>
+            <View selectable class="px-[14px] py-3"><Text testID="trigger-check" class="font-mono text-code">{trigger()!.check}</Text></View>
           </Section>
           <If when={trigger()!.cwd}>
             <Section title="Runs in">
-              <View selectable class="px-[14px] py-3"><Text testID="trigger-cwd" class="font-mono text-sm">{trigger()!.cwd!}</Text></View>
+              <View selectable class="px-[14px] py-3"><Text testID="trigger-cwd" class="font-mono text-code">{trigger()!.cwd!}</Text></View>
             </Section>
           </If>
         </If>

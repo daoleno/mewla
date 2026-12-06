@@ -126,7 +126,7 @@ export function FriendsSections(props: { nav: PageNav }) {
           <View class="items-center gap-4 p-5">
             {/* The code can be selected and copied, to paste it on the sign-in page. */}
             <View selectable>
-              <Text testID="friends-code" class="font-mono text-3xl font-semibold tracking-widest select-text" accessibilityLabel={`Code ${friends().signIn!.user_code.split("").join(" ")}`}>
+              <Text testID="friends-code" class="font-mono text-display font-semibold tracking-widest select-text" accessibilityLabel={`Code ${friends().signIn!.user_code.split("").join(" ")}`}>
                 {friends().signIn!.user_code}
               </Text>
             </View>

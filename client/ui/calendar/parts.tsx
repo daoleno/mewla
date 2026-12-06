@@ -4,7 +4,7 @@ import type { CalendarStatus } from "../../core/calendar/model";
 
 /** A grouped list's section title, as iOS Settings and Android preferences show them. */
 export function SectionTitle(props: { title: string }) {
-  return <View class="px-4 pb-1.5 pt-5"><Text class="text-sm font-semibold text-muted-foreground">{props.title}</Text></View>;
+  return <View class="px-4 pb-1.5 pt-5"><Text class="text-sub font-semibold text-muted-foreground">{props.title}</Text></View>;
 }
 
 /** A plain row of a grouped list: a title, an optional detail at the end. `delete` is the red of removing something for good (the seal's ink); `destructive` stays the theme's ink. */
@@ -13,8 +13,8 @@ export function Row(props: { title: string; detail?: string; onPress?: () => voi
   return (
     <Button testID={props.testID} onPress={props.onPress} disabled={props.disabled || !props.onPress}
       class="flex-row items-center justify-between gap-3 border-b border-border bg-card px-4 py-3.5 active:bg-accent">
-      <Text class={`flex-1 text-base ${tone()}`}>{props.title}</Text>
-      <If when={props.detail}>{(detail) => <Text class="text-base text-muted-foreground">{detail()}</Text>}</If>
+      <Text class={`flex-1 text-body ${tone()}`}>{props.title}</Text>
+      <If when={props.detail}>{(detail) => <Text class="text-body text-muted-foreground">{detail()}</Text>}</If>
     </Button>
   );
 }
@@ -46,7 +46,7 @@ export function Choices<T extends string>(props: { value: T; options: { value: T
         // ChipGroup never did: its states differ in colour only).
         <Button testID={`${props.testID}-${option.value}`} onPress={() => props.onChange(option.value)}
           class={props.value === option.value ? "rounded-full border border-primary bg-primary px-3.5 py-1.5" : "rounded-full border border-border px-3.5 py-1.5 active:bg-accent"}>
-          <Text class={props.value === option.value ? "line-clamp-1 text-sm font-medium text-primary-foreground" : "line-clamp-1 text-sm font-medium"}>{option.label}</Text>
+          <Text class={props.value === option.value ? "line-clamp-1 text-sub font-medium text-primary-foreground" : "line-clamp-1 text-sub font-medium"}>{option.label}</Text>
         </Button>
       ))}
     </View>

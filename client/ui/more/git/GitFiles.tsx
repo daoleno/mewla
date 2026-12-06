@@ -194,7 +194,7 @@ export function FilesPage(props: { review: GitReview; nav: PageNav }) {
                 {/* Made again for each file chosen: the body loads its file once. */}
                 <Each of={chosen() ? [chosen()!] : []} key={(path) => path}>{(path) => <View class="flex-1">
                   <View class="min-h-[52px] flex-row items-center gap-2 border-b border-border px-4">
-                    <Text role="header" class="min-w-0 flex-1 text-[17px] font-semibold line-clamp-1">{path().split("/").at(-1) || path()}</Text>
+                    <Text role="header" class="min-w-0 flex-1 text-body font-semibold line-clamp-1">{path().split("/").at(-1) || path()}</Text>
                     <FileActions review={review} path={path()} />
                   </View>
                   <FileBody review={review} path={path()} />

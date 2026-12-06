@@ -52,29 +52,29 @@ export function CalendarAlertCard() {
     <AppSheet open={Boolean(shownAlert())} onOpenChange={() => {}} closeOnBackdropPress={false} closeOnEscape={false}
       popupClass="rounded-t-2xl bg-background pt-5" sidePadding={20} backdropClass="bg-black/40">
       <View testID="calendar-alert-card" class="gap-3 pb-8">
-        <Text testID="alert-kind" class="text-sm font-semibold text-primary" role="header">{kind()}</Text>
-        <Text testID="alert-title" class="text-2xl font-semibold">{item()?.title ?? ""}</Text>
-        <Text testID="alert-when" class="text-lg text-muted-foreground">{when()}</Text>
-        <If when={notes()}><Text testID="alert-notes" class="text-base">{notes()}</Text></If>
+        <Text testID="alert-kind" class="text-sub font-semibold text-primary" role="header">{kind()}</Text>
+        <Text testID="alert-title" class="text-display font-semibold">{item()?.title ?? ""}</Text>
+        <Text testID="alert-when" class="text-body text-muted-foreground">{when()}</Text>
+        <If when={notes()}><Text testID="alert-notes" class="text-body">{notes()}</Text></If>
         <If when={failure()}><View testID="alert-problem" class="gap-1 rounded-xl border border-border bg-card px-3 py-2.5">
-            <Text class="text-sm font-semibold text-destructive">That did not go through</Text>
-            <Text class="text-sm text-muted-foreground">{failure()}</Text>
+            <Text class="text-sub font-semibold text-destructive">That did not go through</Text>
+            <Text class="text-sub text-muted-foreground">{failure()}</Text>
           </View></If>
         <View class="mt-2 gap-2.5">
           <Button testID="alert-done" disabled={busy()} onPress={() => void act((id) => calendar()?.done(id))}
             class={busy() ? "items-center rounded-full bg-primary py-3 opacity-50" : "items-center rounded-full bg-primary py-3 active:opacity-80"}>
-            <Text class="text-base font-semibold text-primary-foreground">Done</Text>
+            <Text class="text-body font-semibold text-primary-foreground">Done</Text>
           </Button>
           <View class="flex-row gap-2.5">
             <Button testID="alert-snooze5" disabled={busy()} onPress={() => void act((id) => calendar()?.snooze(id, 5))} class="flex-1 items-center rounded-full border border-border py-3 active:bg-accent">
-              <Text class="text-base">Snooze 5 min</Text>
+              <Text class="text-body">Snooze 5 min</Text>
             </Button>
             <Button testID="alert-snooze15" disabled={busy()} onPress={() => void act((id) => calendar()?.snooze(id, 15))} class="flex-1 items-center rounded-full border border-border py-3 active:bg-accent">
-              <Text class="text-base">Snooze 15 min</Text>
+              <Text class="text-body">Snooze 15 min</Text>
             </Button>
           </View>
           <Button testID="alert-open" disabled={busy()} onPress={open} class="items-center py-2.5 active:opacity-70">
-            <Text class="text-base text-primary">Open in Calendar</Text>
+            <Text class="text-body text-primary">Open in Calendar</Text>
           </Button>
         </View>
       </View>

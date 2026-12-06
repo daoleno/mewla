@@ -349,11 +349,11 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
         </If>
         <If when={wait.dim()} else={<If when={problem() || exited() !== undefined} else={<If when={scrolledBack() && historyNotice() && !searching()}><Button testID="terminal-history-notice" disabled={historyNotice() !== HISTORY_FAILED} onPress={() => session.retryHistory()}
             class="absolute left-3 right-3 top-3 rounded-xl border border-border bg-card px-3 py-2">
-            <Text class="text-sm text-muted-foreground">{historyNotice()}</Text>
+            <Text class="text-sub text-muted-foreground">{historyNotice()}</Text>
           </Button></If>}><View class="absolute left-3 right-3 top-3 rounded-xl border border-border bg-card px-3 py-2">
-            <Text testID="terminal-notice" class="text-sm">{exited() !== undefined ? `The program ended${exited() === null ? "" : ` (exit ${exited()})`}.` : problem()}</Text>
+            <Text testID="terminal-notice" class="text-sub">{exited() !== undefined ? `The program ended${exited() === null ? "" : ` (exit ${exited()})`}.` : problem()}</Text>
           </View></If>}><View class="absolute left-3 right-3 top-3 rounded-xl border border-border bg-card px-3 py-2">
-            <Text testID="terminal-reconnecting" class="text-sm text-muted-foreground">Reconnecting…</Text>
+            <Text testID="terminal-reconnecting" class="text-sub text-muted-foreground">Reconnecting…</Text>
           </View></If>
         <If when={scrolledBack() && rendererFailure() === null}><TerminalJumpControls onSearch={() => searching.set(true)} onPrompt={(direction) => nav.jumpPrompt(direction)}
             onBottom={() => {
@@ -366,7 +366,7 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
         <If when={MAC}><MacAttachChips attach={attachment} /></If>
       </View>
       <If when={!MAC && uploads.items().length > 0}><AttachmentTray uploads={uploads} /></If>
-      <If when={!MAC && attachment.problem()}><Text testID="terminal-attach-problem" class="px-3 py-1 text-xs text-destructive">{attachment.problem()}</Text></If>
+      <If when={!MAC && attachment.problem()}><Text testID="terminal-attach-problem" class="px-3 py-1 text-caption text-destructive">{attachment.problem()}</Text></If>
       {/* Mewla for Mac has no key bar: a keyboard has every key, and Attach is the header's (DESIGN-MAC.md §2.3.1). */}
       <If when={!MAC}><View
         style={{
@@ -415,8 +415,8 @@ function KeyTile(props: { testID: string; label: string; icon?: IconName; text?:
   const on = () => props.on?.() ?? false;
   return (
     <Button testID={props.testID} accessibilityLabel={props.label} disabled={props.disabled} onPress={props.onPress} onPressDown={props.onPressDown} onPressUp={props.onPressUp}
-      class={`h-[44px] min-w-[46px] items-center justify-center rounded-[12px] px-3 ${on() ? "bg-primary" : "bg-card"}`}>
-      <If when={props.text} else={<Icon name={props.icon!} size={20} color={on() ? "card" : "foreground"} />}><Text class={`font-mono text-[13px] font-semibold ${on() ? "text-card" : "text-foreground"}`}>{props.label}</Text></If>
+      class={`h-[44px] min-w-[46px] items-center justify-center rounded-xl px-3 ${on() ? "bg-primary" : "bg-card"}`}>
+      <If when={props.text} else={<Icon name={props.icon!} size={20} color={on() ? "card" : "foreground"} />}><Text class={`font-mono text-code font-semibold ${on() ? "text-card" : "text-foreground"}`}>{props.label}</Text></If>
     </Button>
   );
 }

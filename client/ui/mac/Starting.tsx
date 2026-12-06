@@ -14,9 +14,9 @@ export function MacWaking(props: { problem?: () => string; onRetry?: () => void 
   return (
     <View testID="mac-waking" class="flex-1 items-center justify-center gap-3 p-6">
       <PetSprite testID="mac-starting-cat" state={() => (props.problem?.() ? "offline" : "waking")} size={120} />
-      <If when={props.problem?.()} else={<Text class="text-[15px] leading-[20px] text-muted-foreground">Waking up</Text>}>
-        <Text class="text-center text-[13px] leading-[18px] text-muted-foreground">{props.problem!()}</Text>
-        <Button onPress={() => props.onRetry?.()}><Text class="text-[13px] font-semibold">Try Again</Text></Button>
+      <If when={props.problem?.()} else={<Text class="text-sub text-muted-foreground">Waking up</Text>}>
+        <Text class="text-center text-mac-row text-muted-foreground">{props.problem!()}</Text>
+        <Button onPress={() => props.onRetry?.()}><Text class="text-mac-row font-semibold">Try Again</Text></Button>
       </If>
     </View>
   );
@@ -34,7 +34,7 @@ export function MacStarting() {
         {/* Chosen in the computers list while another computer is current: back to that one. */}
         <If when={thisMacChosen() && current()}><Button testID="mac-starting-back" accessibilityLabel={`Back to ${current()?.name || "the computer"}`} onPress={() => thisMacChosen.set(false)}
             class="mr-1 size-7 items-center justify-center active:opacity-70"><Icon name="chevron-left" size={18} tone="soft" /></Button></If>
-        <Text role="header" class="text-[13.5px] leading-[18px] font-semibold">Brain</Text>
+        <Text role="header" class="text-mac-row font-semibold">Brain</Text>
       </View>
       <MacWaking problem={localProblem} onRetry={() => void joinLocalDaemon()} />
       <View class="w-full self-center pb-4" style={{ maxWidth: 700 }}>

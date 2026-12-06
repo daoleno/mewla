@@ -30,7 +30,7 @@ export function Segmented<K extends string>(props: {
   // (RESULT-DESIGN-PAIRS #8); the phone's surface track with the canvas segment.
   const mac = density() !== "phone";
   const height = () => (mac ? "h-[26px]" : props.inSheet ? "h-[40px]" : "h-[34px]");
-  const label = () => (mac ? "text-[12.5px] font-semibold" : props.inSheet ? "text-sub font-semibold" : "text-caption font-semibold");
+  const label = () => (mac ? "text-mac-sub font-semibold" : props.inSheet ? "text-sub font-semibold" : "text-caption font-semibold");
   const chosen = mac ? "bg-card shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "bg-background";
   const pager = untracked(() => props.pager);
   // The segments as laid out in the track, for the moving shape.
@@ -69,7 +69,7 @@ export function Segmented<K extends string>(props: {
   const labelStyle = (i: number) => (pager ? { ...(props.fit ? fitStyle : {}), color: labelColor(i) } : props.fit ? fitStyle : undefined);
   return (
     <View testID={props.testID} role="tablist" accessibilityLabel={props.accessibilityLabel} class={`flex-row rounded-xl ${mac ? "bg-accent" : "bg-card"} p-[3px]`}>
-      <If when={tracking()}><View testID={props.testID ? `${props.testID}-marker` : undefined} class={`absolute left-0 top-[3px] rounded-[9px] ${chosen} ${height()}`}
+      <If when={tracking()}><View testID={props.testID ? `${props.testID}-marker` : undefined} class={`absolute left-0 top-[3px] rounded-lg ${chosen} ${height()}`}
           style={{ width: marker()?.base ?? 0, transform: marker()?.transform ?? [] }} /></If>
       {props.options.map((option, i) => (
         <Button
@@ -88,7 +88,7 @@ export function Segmented<K extends string>(props: {
             next[i] = { x: e.bounds.origin.x, width: e.bounds.size.width };
             frames.set(next);
           } : undefined}
-          class={`${option.icon || props.fit ? "min-w-[44px] px-3" : "flex-1"} flex-row items-center justify-center gap-1.5 rounded-[9px] ${height()} ${props.value === option.key && !tracking() ? chosen : "active:opacity-70"}`}
+          class={`${option.icon || props.fit ? "min-w-[44px] px-3" : "flex-1"} flex-row items-center justify-center gap-1.5 rounded-lg ${height()} ${props.value === option.key && !tracking() ? chosen : "active:opacity-70"}`}
         >
           {/* An agent's logo, 16 pt, at half strength while its segment is not chosen (SPEC §10.4). */}
           <If when={option.mark}>{(mark) => <Image src={mark()} style={{ width: 16, height: 16, opacity: props.value === option.key ? 1 : 0.5 }} />}</If>

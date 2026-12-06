@@ -204,7 +204,7 @@ export function ServicesSheet(props: { onOpenSession: (workerId: string) => void
                     {group.services.map((service) => (
                       <Row
                         testID="service-row"
-                        leading={<View class="h-9 min-w-[52px] items-center justify-center rounded-[11px] bg-background px-2"><Text class="font-mono text-code font-semibold">{String(service.port)}</Text></View>}
+                        leading={<View class="h-9 min-w-[52px] items-center justify-center rounded-xl bg-background px-2"><Text class="font-mono text-code font-semibold">{String(service.port)}</Text></View>}
                         title={serviceProcessLabel(service)}
                         subtitle={!hasServiceTerminal(service) && service.source === "persistent" ? serviceSourceLabel(service) : serviceWorkerLabel(service)}
                         trailing={<If when={service.tunnel?.status === "running"}><View class="rounded-full bg-background px-2.5 py-1"><Text class="text-caption font-semibold">Public</Text></View></If>}

@@ -3,6 +3,7 @@ import { Button, type NavStackState } from "nsh/base";
 import { DisplayTitle, PillButton, SectionLabel } from "../kit/kit";
 import { BackHandler } from "nsh/mobile";
 import { BusyPlace } from "../kit/wait";
+import { motion } from "../../core/motion/tokens";
 import { capsuleScrollTop, NavPage } from "../shell/NavPage";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { sessionRow } from "../../core/tray/model";
@@ -153,9 +154,9 @@ function SessionRow(props: { worker: () => Worker; first: () => boolean; last: (
   // Only a reachable computer can end its Sessions: offline rows can't be picked.
   const online = () => connection() === "connected";
   // A row new to the list fades in once; rows that scroll into view never do.
-  const motion = untracked(() => freshRows().has(props.worker().key)) ? createMotion({ enter: "fadeIn", duration: 220 }) : null;
+  const arrive = untracked(() => freshRows().has(props.worker().key)) ? createMotion({ enter: "fadeIn", duration: motion.dur.base }) : null;
   return (
-    <View testID="session-row" delayLongPress={400} style={motion?.style}
+    <View testID="session-row" delayLongPress={400} style={arrive?.style}
       accessibilityLabel={label()} role={selecting() ? "checkbox" : "button"}
       accessibilityState={selecting() ? { checked: selected(), disabled: !online() } : undefined}
       accessibilityHint={selecting() ? "Double tap to toggle selection" : "Opens the terminal session"}

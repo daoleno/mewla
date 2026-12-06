@@ -300,7 +300,7 @@ function Toolbar(props: { placeholder: string; label: string; query: string; onQ
       <View class="flex-1">
         <SearchField testID={`${props.testID}-search`} accessibilityLabel={props.label} placeholder={props.placeholder} value={props.query} onChange={props.onQuery} />
       </View>
-      <Button testID={`${props.testID}-filter`} accessibilityLabel={props.filterLabel} onPress={props.onFilters} class={`size-11 items-center justify-center rounded-[14px] active:bg-accent ${props.filtered ? "bg-primary" : "bg-card"}`}>
+      <Button testID={`${props.testID}-filter`} accessibilityLabel={props.filterLabel} onPress={props.onFilters} class={`size-11 items-center justify-center rounded-(--radius-control) active:bg-accent ${props.filtered ? "bg-primary" : "bg-card"}`}>
         <Icon name="options" size={18} tone={props.filtered ? "canvas" : "soft"} />
       </Button>
     </View>
@@ -556,7 +556,7 @@ function SheetButtons(props: { onReset: () => void; onDone: () => void }) {
 function SkillFilterSheet(props: { agents: ManagedSkillAgent[]; filters: SkillFilters; onChange: (next: SkillFilters) => void; onClose: () => void }) {
   return (
     <View testID="skill-filters">
-      <Text class="text-xl font-semibold" role="header">Filter Skills</Text>
+      <Text class="text-title font-semibold" role="header">Filter Skills</Text>
       <AgentChoice title="Agents" agents={props.agents} value={props.filters.agents} onChange={(agents) => props.onChange({ ...props.filters, agents })} />
       <Choice testID="filter-status" title="Status" options={["all", "enabled", "disabled"] as const} labels={STATUS_LABEL} value={props.filters.status} onChange={(status) => props.onChange({ ...props.filters, status })} />
       <Choice testID="filter-scope" title="Scope" options={["all", "global", "project"] as const} labels={SCOPE_LABEL} value={props.filters.scope} onChange={(scope) => props.onChange({ ...props.filters, scope })} />
@@ -568,7 +568,7 @@ function SkillFilterSheet(props: { agents: ManagedSkillAgent[]; filters: SkillFi
 function PluginFilterSheet(props: { agents: ManagedSkillAgent[]; filters: PluginFilters; onChange: (next: PluginFilters) => void; onClose: () => void }) {
   return (
     <View testID="plugin-filters">
-      <Text class="text-xl font-semibold" role="header">Filter Plugins</Text>
+      <Text class="text-title font-semibold" role="header">Filter Plugins</Text>
       <AgentChoice title="Available to" agents={props.agents} value={props.filters.agents} onChange={(agents) => props.onChange({ ...props.filters, agents })} />
       <Choice testID="filter-capability" title="Capability" options={["all", "uninstallable", "readonly"] as const} labels={CAPABILITY_LABEL} value={props.filters.capability} onChange={(capability) => props.onChange({ ...props.filters, capability })} />
       <SheetButtons onReset={() => props.onChange(NO_PLUGIN_FILTERS)} onDone={props.onClose} />

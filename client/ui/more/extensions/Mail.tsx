@@ -131,7 +131,7 @@ export function MailOffer(props: { signIn?: boolean }) {
           <Section title="Sign in to your Mewla account">
             <View class="items-center gap-4 p-5">
               <View selectable>
-                <Text testID="mail-sign-in-code" class="font-mono text-3xl font-semibold tracking-widest select-text" accessibilityLabel={`Code ${started().user_code.split("").join(" ")}`}>{started().user_code}</Text>
+                <Text testID="mail-sign-in-code" class="font-mono text-display font-semibold tracking-widest select-text" accessibilityLabel={`Code ${started().user_code.split("").join(" ")}`}>{started().user_code}</Text>
               </View>
               <Action filled testID="mail-open-sign-in" label="Open sign-in page" onPress={() => void openUrl(started().verification_uri_complete || started().verification_uri).catch(() => {})} />
               <GhostAction testID="mail-cancel-sign-in" label="Cancel" onPress={cancel} />

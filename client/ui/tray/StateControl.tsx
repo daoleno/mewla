@@ -40,7 +40,7 @@ export function StateControl(props: {
   // No computer, no state control. Read in the JSX (a component runs once); a computed so the pill is made once.
   const hidden = computed(() => state().kind === "none");
   // Mewla for Mac: the capsule's words 13/600, the dot 7 and 6 before them (RESULT-DESIGN-PAIRS #10).
-  const size = dense({ phone: { words: "text-[15px]", gap: 7, small: false }, window: { words: "text-[13px] leading-[17px]", gap: 6, small: true } });
+  const size = dense({ phone: { words: "text-sub", gap: 7, small: false }, window: { words: "text-mac-row", gap: 6, small: true } });
   return <><If when={!hidden()}><View testID="state-control" role="button" accessible onPress={press} accessibilityLabel={state().words}
       accessibilityHint={state().kind === "pair" ? "Pairs this phone again" : opened() ? "Closes the tray" : "Opens the tray"}
       accessibilityState={{ expanded: state().kind === "pair" ? undefined : opened() }}

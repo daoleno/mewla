@@ -286,7 +286,7 @@ export function PostMedia(props: { media: readonly FriendsMedia[]; postId: strin
     />
   );
   return (
-    <View class="mt-3 overflow-hidden rounded-[14px] bg-muted">
+    <View class="mt-3 overflow-hidden rounded-(--radius-control) bg-muted">
       <If when={first().kind === "video"} else={<If when={mediaLayout(props.media.length) === "single"} else={<If when={mediaLayout(props.media.length) === "pair"} else={<If when={mediaLayout(props.media.length) === "trio"} else={<View class="gap-0.5" style={{ width: "100%", aspectRatio: 1.25 }}>
           <View class="flex-1 flex-row gap-0.5">{props.media.slice(0, 2).map((m, i) => tile(m, i, 4))}</View>
           <View class="flex-1 flex-row gap-0.5">{props.media.slice(2, 4).map((m, i) => tile(m, i + 2, 4))}</View>

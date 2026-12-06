@@ -136,7 +136,7 @@ export function SlowLine(props: { on: boolean; testID?: string }) {
     >
       {/* The bar is a third of its line by percent, never by the measured width: a size bound to what onLayout measured
           stopped `nsh test`'s engine when a computer switch took the page away (Sessions.test, a link for the other computer). */}
-      <If when={still()} else={<View class="absolute bottom-0 top-0 rounded-[1px] bg-muted-foreground" style={{ left: 0, width: "34%", transform: [{ translateX: x }] }} />}>
+      <If when={still()} else={<View class="absolute bottom-0 top-0 rounded-sm bg-muted-foreground" style={{ left: 0, width: "34%", transform: [{ translateX: x }] }} />}>
         <View class="absolute inset-0 bg-muted-foreground opacity-50" />
       </If>
     </View>

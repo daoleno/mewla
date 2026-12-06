@@ -6,6 +6,7 @@
       "radius-group": "1.25rem",
       "radius-bubble": "1.375rem",
       "radius-sheet": "1.75rem",
+      "radius-menu": "1.125rem",
       "font-sans": "system-ui",
       "font-mono": "'Maple Mono NF', ui-monospace"
     },

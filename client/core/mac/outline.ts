@@ -27,3 +27,8 @@ export function outlineFrame(target: { x: number; y: number; width: number; heig
   }
   return { x, y: boxY, width, height: boxHeight, boxTop: 0 };
 }
+
+/** The outline's blue (the system's accent blue), its tag's and the run card's taken steps. */
+export const OUTLINE_BLUE = "#0A84FF";
+/** The run card's steps not taken yet: grey at a quarter, on either scheme. */
+export const OUTLINE_TRACK = "rgba(127,127,127,0.25)";

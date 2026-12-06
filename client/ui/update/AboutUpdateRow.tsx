@@ -40,7 +40,7 @@ function UpdateRow(props: { model: Accessor<AppUpdateRowModel>; press: () => voi
       trailing={<If when={model().action} else={<If when={model().progress !== undefined} else={<If when={model().busy}><Spinner size={16} /></If>}><View style={{ width: 64 }}>
             <Meter share={model().progress!} tone="meter" height={4} />
           </View></If>}>{(actionValue) => <Button testID="app-update-action" onPress={props.press} class="rounded-full bg-primary px-3.5 py-1.5 active:opacity-70">
-            <Text class="text-sm font-medium text-primary-foreground">{actionValue()}</Text>
+            <Text class="text-sub font-medium text-primary-foreground">{actionValue()}</Text>
           </Button>}</If>}
     />
   );

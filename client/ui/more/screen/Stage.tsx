@@ -352,7 +352,7 @@ export function StageBarEnd(props: { stage: Stage; platform?: string; menuItems?
       {/* ⋯ only while it has something in it: an agent shown, the computer's own screen, the Phone row. */}
       <View style={{ display: stage.current() || props.ownScreen || props.hasMenuItems?.() ? "flex" : "none", flexDirection: "row" }}>
       <Menu trigger={<View testID="screen-options" accessibilityLabel="Screen options" role="button" class="size-11 items-center justify-center rounded-full active:bg-white/15"><Icon name="more-horizontal" size={20} tone="onBlack" /></View>}
-        popupClass={`rounded-[18px] bg-popover p-1.5 shadow-float ${wide() ? "w-[288px]" : ""}`} backdropClass="bg-scrim">
+        popupClass={`rounded-(--radius-menu) bg-popover p-1.5 shadow-float ${wide() ? "w-[288px]" : ""}`} backdropClass="bg-scrim">
         <If when={stage.current()}>{(agent) => <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{agent().name}</Text></View>}</If>
         <If when={stage.live()}><MenuItem testID="stage-fit" onSelect={() => stage.session()?.fitView()} class={ITEM}><Text class="text-body">Fit</Text></MenuItem></If>
         <If when={stage.live() && canShowFullSize()}><MenuItem testID="display-full-size" onSelect={() => void stage.session()?.fullSize(`Display of ${untracked(stage.current)?.name ?? ""}`)} class={ITEM}><Text class="text-body">Full size</Text></MenuItem></If>

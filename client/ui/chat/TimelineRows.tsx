@@ -87,7 +87,7 @@ export const SELECTION = "selection:bg-foreground";
  * sizes it in points for the whole reply (no `em`: a heading's or a table cell's code is 15 too) and gives
  * spans no padding (longbridge/nsh#1901, #1902).
  */
-export const INLINE_CODE = "font-mono text-[15px] text-foreground bg-card rounded-[5px]";
+export const INLINE_CODE = "font-mono text-sub text-foreground bg-card rounded-md";
 
 export function CodeBlock(props: { code: string; language?: string; content?: TextViewInline[] }) {
   const copied = signal(false);
@@ -248,7 +248,7 @@ function LedgerThought(props: { item: () => ActivityTimelineItem; expansion: Exp
   return (
     <Button testID="ledger-thought" onPress={() => props.expansion.toggle(stepKey(props.item()))} class="min-h-[36px] justify-center">
       <If when={open()} else={<Text class={`${type.line} italic text-muted-foreground line-clamp-1`}>{firstLine()}</Text>}>
-        <TextView markdown={props.item().body ?? ""} selectable class={`text-sm text-muted-foreground ${SELECTION}`} />
+        <TextView markdown={props.item().body ?? ""} selectable class={`text-sub text-muted-foreground ${SELECTION}`} />
       </If>
     </Button>
   );
@@ -341,9 +341,9 @@ function ClassicActivityRow(props: { item: () => ActivityTimelineItem; expansion
             </View>
           ))}</If>
           <If when={item().commandText}><Mono text={item().commandText ?? ""} /></If>
-          <If when={item().queryText}><TextView document={{ blocks: [{ type: "paragraph", content: [{ type: "text", text: item().queryText ?? "" }] }] }} selectable class={`text-sm ${SELECTION}`} /></If>
-          <If when={item().statusLine}><Text class="text-xs text-muted-foreground">{item().statusLine}</Text></If>
-          <If when={item().body}><If when={item().bodyKind === "terminal"} else={<TextView markdown={item().body ?? ""} selectable renderCodeBlock={renderCode} class={`text-sm ${SELECTION}`} />}><Mono text={item().body ?? ""} /></If></If>
+          <If when={item().queryText}><TextView document={{ blocks: [{ type: "paragraph", content: [{ type: "text", text: item().queryText ?? "" }] }] }} selectable class={`text-sub ${SELECTION}`} /></If>
+          <If when={item().statusLine}><Text class="text-caption text-muted-foreground">{item().statusLine}</Text></If>
+          <If when={item().body}><If when={item().bodyKind === "terminal"} else={<TextView markdown={item().body ?? ""} selectable renderCodeBlock={renderCode} class={`text-sub ${SELECTION}`} />}><Mono text={item().body ?? ""} /></If></If>
           {files().map((file) => <FileRow file={file} onFile={props.onFile} />)}
         </View></If>
     </View>
@@ -357,13 +357,13 @@ export function PlanRow(props: { item: () => PlanTimelineItem }) {
     <View class="mx-4 my-1 gap-1.5 rounded-xl border border-border px-3 py-2.5">
       <View class="flex-row items-center gap-2">
         <Icon name="list" size={16} />
-        <Text class="text-sm font-semibold">Plan</Text>
+        <Text class="text-sub font-semibold">Plan</Text>
       </View>
-      <If when={props.item().explanation}><Text class="text-sm text-muted-foreground">{props.item().explanation}</Text></If>
+      <If when={props.item().explanation}><Text class="text-sub text-muted-foreground">{props.item().explanation}</Text></If>
       {props.item().steps.map((step) => (
         <View class="flex-row items-start gap-2">
           <Icon name={STEP_ICON[step.status] ?? "circle"} color={step.status === "in_progress" ? "foreground" : "muted-foreground"} size={16} />
-          <Text class={step.status === "completed" ? "flex-1 text-sm text-muted-foreground line-through" : "flex-1 text-sm"}>{step.step}</Text>
+          <Text class={step.status === "completed" ? "flex-1 text-sub text-muted-foreground line-through" : "flex-1 text-sub"}>{step.step}</Text>
         </View>
       ))}
     </View>
@@ -376,11 +376,11 @@ function Card(props: { id: string; expansion: Expansion; icon: IconName; tone: s
     <Button onPress={() => props.expansion.toggle(props.id)} class="mx-4 my-1 gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 active:bg-accent">
       <View class="flex-row items-center gap-2">
         <Icon name={props.icon} color={toneColor(props.tone)} size={16} />
-        <Text class="flex-1 text-xs font-semibold uppercase text-muted-foreground line-clamp-1">{props.kind}</Text>
-        <If when={props.status}>{(status) => <Text class="text-xs text-muted-foreground">{status()}</Text>}</If>
+        <Text class="flex-1 text-caption font-semibold uppercase text-muted-foreground line-clamp-1">{props.kind}</Text>
+        <If when={props.status}>{(status) => <Text class="text-caption text-muted-foreground">{status()}</Text>}</If>
       </View>
-      <If when={props.title}>{(title) => <Text class="text-base font-semibold">{title()}</Text>}</If>
-      <If when={open()} else={<If when={props.preview}>{(preview) => <Text class="text-sm text-muted-foreground line-clamp-3">{preview()}</Text>}</If>}><TextView markdown={props.body || props.preview} selectable class={`text-sm ${SELECTION}`} /></If>
+      <If when={props.title}>{(title) => <Text class="text-body font-semibold">{title()}</Text>}</If>
+      <If when={open()} else={<If when={props.preview}>{(preview) => <Text class="text-sub text-muted-foreground line-clamp-3">{preview()}</Text>}</If>}><TextView markdown={props.body || props.preview} selectable class={`text-sub ${SELECTION}`} /></If>
       {open() && props.extra ? (props.extra() as never) : null}
     </Button>
   );
@@ -392,7 +392,7 @@ export function TaskNotificationCard(props: { item: () => TaskNotificationTimeli
   return (
     <Card id={it().id} expansion={props.expansion} icon={iconOf(it().icon, "pulse")} tone={it().tone} kind={it().kindLabel} title={it().title}
       status={it().statusLabel} preview={[it().facts.join(" · "), it().preview].filter(Boolean).join("\n")} body={it().body}
-      extra={() => it().details.map((d) => <Text class="text-xs text-muted-foreground">{`${d.label}: ${d.value}`}</Text>)} />
+      extra={() => it().details.map((d) => <Text class="text-caption text-muted-foreground">{`${d.label}: ${d.value}`}</Text>)} />
   );
 }
 
@@ -410,15 +410,15 @@ export function PluginNoticeCard(props: { item: () => PluginNoticeTimelineItem }
     <View testID="plugin-notice" class="mx-4 my-1 gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5">
       <View class="flex-row items-center gap-2">
         <Icon name="warning" color={toneColor("failed")} size={16} />
-        <Text class="flex-1 text-base font-semibold" role="header">{it().title}</Text>
+        <Text class="flex-1 text-body font-semibold" role="header">{it().title}</Text>
       </View>
-      <If when={it().body}>{(body) => <View selectable><Text class={`text-sm text-muted-foreground ${SELECTION}`}>{body()}</Text></View>}</If>
+      <If when={it().body}>{(body) => <View selectable><Text class={`text-sub text-muted-foreground ${SELECTION}`}>{body()}</Text></View>}</If>
       <View class="flex-row items-center gap-3">
         <Button testID="plugin-notice-sign-in" accessibilityLabel={`Sign in: ${it().title}`} onPress={() => void signIn()}
           class="self-start rounded-full border border-border px-3 py-1.5 active:bg-accent">
-          <Text class="text-sm font-semibold text-primary">Sign in</Text>
+          <Text class="text-sub font-semibold text-primary">Sign in</Text>
         </Button>
-        <If when={missing()}><Text testID="plugin-notice-missing" class="text-sm text-muted-foreground">This computer no longer has that account</Text></If>
+        <If when={missing()}><Text testID="plugin-notice-missing" class="text-sub text-muted-foreground">This computer no longer has that account</Text></If>
       </View>
     </View>
   );
@@ -455,7 +455,7 @@ export function GrantRequestCard(props: { item: () => GrantRequestTimelineItem }
   if (density() !== "phone") return <MacGrantCard item={it} view={view} busy={busy} failed={failed} press={press} />;
   return (
     <View testID="grant-request" accessibilityLabel={`${grantPermissionName(it().permission)}: ${it().reason}`} class="mx-4 my-1 gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5">
-      <View selectable><Text class={`text-base ${SELECTION}`}>{it().reason}</Text></View>
+      <View selectable><Text class={`text-body ${SELECTION}`}>{it().reason}</Text></View>
       <If when={view().sealed}>
         <StateLine testID="grant-request-sealed" tone={it().state === "granted" ? "ok" : "off"} label={view().word ?? ""} />
       </If>
@@ -464,12 +464,12 @@ export function GrantRequestCard(props: { item: () => GrantRequestTimelineItem }
           <Each of={view().buttons} key={(button) => button.id}>{(button) => (
             <Button testID={`grant-request-${button().id}`} accessibilityLabel={button().label} onPress={() => void press(button().id)}
               class={`self-start rounded-full px-3.5 py-1.5 active:opacity-70 ${button().id === "not_now" ? "border border-border" : "bg-primary"}`}>
-              <Text class={`text-sm font-semibold ${button().id === "not_now" ? "text-primary" : "text-primary-foreground"}`}>{button().label}</Text>
+              <Text class={`text-sub font-semibold ${button().id === "not_now" ? "text-primary" : "text-primary-foreground"}`}>{button().label}</Text>
             </Button>
           )}</Each>
         </View>
       </If>
-      <If when={failed()}><Text testID="grant-request-failed" class="text-sm text-muted-foreground">{failed()}</Text></If>
+      <If when={failed()}><Text testID="grant-request-failed" class="text-sub text-muted-foreground">{failed()}</Text></If>
     </View>
   );
 }

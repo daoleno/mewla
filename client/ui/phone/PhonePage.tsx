@@ -151,7 +151,7 @@ function Setup() {
             onPress={primary}
           />
           <If when={plan().action === "allow" && phoneStatus()?.restricted}><Button testID="phone-app-info" onPress={() => openPhoneScreen("app")} class="items-center py-3 active:opacity-60">
-              <Text class="text-base font-medium">Open App info</Text>
+              <Text class="text-body font-medium">Open App info</Text>
             </Button></If>
         </View>
         <If when={phoneError()}><Notice tone="failed" title={phoneError()} /></If>
@@ -179,14 +179,14 @@ function Live() {
     <View class="flex-1" testID="phone-live">
       <View class="flex-row items-center justify-center gap-2 px-4 py-3">
         {/* A long name ("Phonebot2 (mh-…)") shrinks and ends in "…" on the right: unshrunk, the centred row cut it at the left (phone 15). */}
-        <Text testID="phone-live-title" class="min-w-0 shrink text-lg font-semibold line-clamp-1">{title()}</Text>
+        <Text testID="phone-live-title" class="min-w-0 shrink text-body font-semibold line-clamp-1">{title()}</Text>
         <View class="size-2 rounded-full" style={{ backgroundColor: dot() }} />
         <If when={mode() === "watching" || mode() === "driving"}><Button testID="phone-pip" accessibilityLabel="Float" hitSlop={8} onPress={floatPhone} class="p-2 active:opacity-60">
             <Icon name="expand" size={18} />
           </Button></If>
       </View>
       <View class="flex-1 items-center justify-center px-4">
-        <If when={showPicture()} else={<Icon name="check-circle" size={56} tone="faint" />}><View class="w-full max-h-full overflow-hidden rounded-[20px] border border-border bg-card" style={{ aspectRatio: ratio() }}>
+        <If when={showPicture()} else={<Icon name="check-circle" size={56} tone="faint" />}><View class="w-full max-h-full overflow-hidden rounded-(--radius-group) border border-border bg-card" style={{ aspectRatio: ratio() }}>
             <PhoneLiveView class="flex-1" interactive={driving()} accessibilityLabel="The agent's screen" />
           </View></If>
       </View>
@@ -229,7 +229,7 @@ function BigButton(props: {
       class={`h-12 flex-row items-center justify-center gap-2 rounded-full px-6 active:opacity-70 disabled:opacity-60 ${props.grow ? "flex-1" : ""} ${props.filled ? "bg-primary" : "bg-secondary"}`}
     >
       <If when={props.busy} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={18} tone={props.filled ? "canvas" : props.destructive ? "seal" : "ink"} />}</If>}><Spinner size={20} tone={props.filled ? "canvas" : "soft"} /></If>
-      <Text class={`text-base font-semibold ${props.filled ? "text-primary-foreground" : props.destructive ? "text-destructive" : ""}`}>{props.label}</Text>
+      <Text class={`text-body font-semibold ${props.filled ? "text-primary-foreground" : props.destructive ? "text-destructive" : ""}`}>{props.label}</Text>
     </Button>
   );
 }

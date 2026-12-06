@@ -1,4 +1,5 @@
 import { cleanup, computed, openUrl, signal, Storage, Text, untracked, View } from "nsh";
+import { oneLine } from "../../core/timeline/oneLine";
 import { animateLayout } from "../kit/moves";
 import { SELECTION } from "./TimelineRows";
 import type { Signal, ViewRef } from "nsh";
@@ -456,17 +457,18 @@ function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (car
 
 /**
  * A stacked request under the open one: 52 pt, the dot, the ask, then the source with its 16 pt logo. Tap opens it.
- * Cut in one place only (craft V02): the source's name shows whole or not at all, its logo stays.
+ * Cut in one place only (craft V02): the ask's first sentence (`oneLine`, never "trial. …"), and the source's name whole or
+ * not at all, its logo stays.
  */
 function StackedRow(props: { card: () => Card; onPress: () => void }) {
   const c = props.card;
   const row = signal<number | null>(null);
-  const named = () => stackedSourceFits(row(), c().ask ?? c().title, c().source);
+  const named = () => stackedSourceFits(row(), oneLine(c().ask ?? c().title), c().source);
   return (
     <Button testID="request-stacked" accessibilityLabel={`${c().ask ?? c().title}, ${c().source}`} onPress={props.onPress} onLayout={({ bounds }) => row.set(bounds.size.width)}
       class="min-h-[52px] flex-row items-center gap-2.5 rounded-2xl bg-card px-4 active:opacity-70">
       <View class="size-2 rounded-full bg-seal" />
-      <Text testID="request-stacked-ask" class="min-w-0 flex-1 text-sub font-semibold line-clamp-1">{c().ask ?? c().title}</Text>
+      <Text testID="request-stacked-ask" class="min-w-0 flex-1 text-sub font-semibold line-clamp-1">{oneLine(c().ask ?? c().title)}</Text>
       <View class="shrink-0 flex-row items-center gap-1.5">
         <If when={c().agent} else={<If when={c().source === "Brain"}><Icon name="brain" size={16} tone="soft" /></If>}><AgentIcon kind={c().agent!} flavor={c().flavor} size={16} /></If>
         <If when={named()}><Text testID="request-stacked-source" class="text-sub text-muted-foreground line-clamp-1">{c().source}</Text></If>

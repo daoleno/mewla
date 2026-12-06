@@ -31,7 +31,7 @@ export function MacNoAgent() {
       <View class="flex-row flex-wrap items-center justify-center gap-2">
         {brainAgentInstalls(brain()).map((item) => (
           <Button testID={`mac-install-${item.id}`} disabled={Boolean(starting())} onPress={() => void install(item)}
-            class="h-8 flex-row items-center gap-1.5 rounded-[9px] border border-border bg-background px-3 active:opacity-70 disabled:opacity-40">
+            class="h-8 flex-row items-center gap-1.5 rounded-lg border border-border bg-background px-3 active:opacity-70 disabled:opacity-40">
             <AgentIcon kind={agentKindFromProvider(item.id)} size={18} slot={20} />
             <Text class="text-sub font-semibold text-foreground">{`Install ${item.name}`}</Text>
           </Button>

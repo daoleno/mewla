@@ -183,7 +183,7 @@ export function Providers(props: { nav: PageNav }) {
   );
 }
 
-const MENU_POPUP = "rounded-[18px] bg-popover p-1.5 shadow-float";
+const MENU_POPUP = "rounded-(--radius-menu) bg-popover p-1.5 shadow-float";
 const MENU_ITEM = "min-h-[44px] flex-row items-center gap-3 rounded-xl px-3 py-2 hover:bg-accent active:bg-accent focus:bg-accent disabled:opacity-40";
 
 /** An agent's state as its chip's dot says it: on its Provider and ready, waiting for a key, or on its own login. */
@@ -245,7 +245,7 @@ function AgentRow(props: { client: ProviderClient; nav: PageNav }) {
         testID={`provider-agent-${client}`}
         leading={<View class="shrink-0 flex-row items-center gap-3.5">
           <RowTile lead={{ kind: "logo", node: <AgentIcon kind={client} size={28} slot={LEAD_SLOT} /> }} />
-          <Text class={dense({ phone: "text-body", window: "text-[14px] leading-[19px]" })}>{label}</Text>
+          <Text class={dense({ phone: "text-body", window: "text-mac-body" })}>{label}</Text>
         </View>}
         title=""
         trailing={
@@ -269,7 +269,7 @@ function AgentRow(props: { client: ProviderClient; nav: PageNav }) {
           </Menu>
         }
       />
-      <If when={rowNote()[`agent:${client}`]}><View class="px-4 pb-3"><Text class="text-sm text-destructive" android={{ accessibilityLiveRegion: "polite" }}>{rowNote()[`agent:${client}`]}</Text></View></If>
+      <If when={rowNote()[`agent:${client}`]}><View class="px-4 pb-3"><Text class="text-sub text-destructive" android={{ accessibilityLiveRegion: "polite" }}>{rowNote()[`agent:${client}`]}</Text></View></If>
     </View>
   );
 }
@@ -497,7 +497,7 @@ function ProviderPanel(props: { connectionId: string; nav: PageNav; onDeleted?: 
                   disabled={Boolean(changing()) && changing() !== `model:${m.id}`}
                   onChange={() => void flip(m)}
                 />
-              ))}</>}><View class="px-4 py-4"><Text class="text-sm text-muted-foreground">{search() ? "No models match." : "No models reported."}</Text></View></If>
+              ))}</>}><View class="px-4 py-4"><Text class="text-sub text-muted-foreground">{search() ? "No models match." : "No models reported."}</Text></View></If>
           </>
         </Section>
         <Section>
@@ -651,9 +651,9 @@ export function ProviderEditor(props: { client: ProviderClient; connectionId?: s
           <If when={requiresBaseUrl()}><Field testID="provider-url" label={custom() ? "Base URL" : "Address"} mono keyboardType="url" value={baseUrl()} placeholder={custom() ? "https://api.example.com/v1" : "http://localhost:8000"} onChange={(v) => edit(baseUrl, v)} /></If>
           <If when={takesKey()}><Field testID="provider-key" label="API Key" masked value={apiKey()} placeholder="Paste API key" onChange={(v) => edit(apiKey, v)} /></If>
         </Section>
-        <If when={takesKey()}><If when={existing()?.credential_hint} else={<If when={existing()?.credential_ready}><View class="mt-1.5 px-4"><Text testID="provider-key-hint" class="text-xs text-muted-foreground">Leave empty to keep the current key.</Text></View></If>}><View class="mt-1.5 px-4"><Text testID="provider-key-hint" class="text-xs text-muted-foreground line-clamp-1">{`Stored key · ${existing()!.credential_hint} — leave empty to keep it`}</Text></View></If></If>
+        <If when={takesKey()}><If when={existing()?.credential_hint} else={<If when={existing()?.credential_ready}><View class="mt-1.5 px-4"><Text testID="provider-key-hint" class="text-caption text-muted-foreground">Leave empty to keep the current key.</Text></View></If>}><View class="mt-1.5 px-4"><Text testID="provider-key-hint" class="text-caption text-muted-foreground line-clamp-1">{`Stored key · ${existing()!.credential_hint} — leave empty to keep it`}</Text></View></If></If>
         <If when={failure()}><Notice testID="provider-failure" tone="failed" title={failure()!.title} detail={failure()!.detail} /></If>
-        <If when={testLine()}><View class="mt-3 px-4"><Text testID="provider-test-line" class="text-sm text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{testLine()}</Text></View></If>
+        <If when={testLine()}><View class="mt-3 px-4"><Text testID="provider-test-line" class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{testLine()}</Text></View></If>
         <View class="mt-4 flex-row gap-3">
           <PillButton testID="provider-save" filled title={changing() === "save" ? "Saving…" : existing() ? "Save changes" : "Add Provider"} busy={changing() === "save"} disabled={!canSave()} onPress={() => void save()} />
           <If when={existing() ? takesKey() : custom()}><PillButton testID="provider-test" title="Test connection" disabled={!(baseUrl().trim() || existing()) || (!existing() && !apiKey().trim())} onPress={() => void test()} /></If>

@@ -29,6 +29,7 @@ import {
 import { Icon, type IconName } from "../icons/Icon";
 import { Caption, DisplayTitle, Field, Spinner } from "../kit/kit";
 import { color } from "../kit/colors";
+import { motion } from "../../core/motion/tokens";
 import { restorePet } from "../pets/pets";
 import { justPaired, pairFromField, pairFromPicture, pairingBusy, pairingIssue, pairingStatus, pairings, pasteFromClipboard } from "../pairing";
 import { PetSprite } from "../pets/PetSprite";
@@ -192,7 +193,7 @@ function onBackPress(listener: () => boolean | void): void {
 
 /** Welcome and connected: the cat above the text, or beside it when the window is short. */
 function HeroStep(props: { frame: Frame | null; compact: boolean; center: JSX.Element; actions: JSX.Element; live?: boolean }) {
-  const fade = createMotion({ enter: "fadeIn", delay: 140, duration: 240 });
+  const fade = createMotion({ enter: "fadeIn", delay: motion.wait.quiet, duration: motion.dur.base });
   // Components run once: the layout is chosen inside the JSX, so a rotation chooses again.
   return (
     <View class="flex-1">
@@ -214,7 +215,7 @@ function HeroStep(props: { frame: Frame | null; compact: boolean; center: JSX.El
  * brings (the scan's problem, at the content's end) scrolls into view: it came under the buttons, unseen (11-14).
  */
 function SplitStep(props: { compact: boolean; content: JSX.Element; actions: JSX.Element; reveal?: () => unknown }) {
-  const fade = createMotion({ enter: "fadeIn", delay: 140, duration: 240 });
+  const fade = createMotion({ enter: "fadeIn", delay: motion.wait.quiet, duration: motion.dur.base });
   let scroll: ScrollRef | null = null;
   effect(() => {
     if (props.reveal?.()) untracked(() => setTimeout(() => scroll?.scrollToEnd({ animated: true }), 0));

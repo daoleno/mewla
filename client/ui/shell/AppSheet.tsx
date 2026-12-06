@@ -94,7 +94,7 @@ const INK = "text-foreground";
  */
 const DIALOG = platform.os === "ios"
   ? "flex-1 overflow-hidden bg-sheet"
-  : "w-[480px] max-w-[92%] max-h-[88%] self-center my-auto overflow-hidden rounded-[28px] bg-sheet shadow-float";
+  : "w-[480px] max-w-[92%] max-h-[88%] self-center my-auto overflow-hidden rounded-(--radius-sheet) bg-sheet shadow-float";
 
 /**
  * The window's top and bottom safe areas, which a dialog stays inside of (core/shell/sheet.ts `dialogFrame`). iOS

@@ -44,8 +44,8 @@ export function TerminalSearchBar(props: { state: () => SearchState; onQuery(que
       <Icon name="search" size={16} />
       <Input testID="terminal-search-input" accessibilityLabel="Search the terminal history" autoFocus autoCapitalize="none" autoCorrect={false}
         returnKeyType="search" submitBehavior="submit" onChange={({ value }) => change(value)} onSubmit={() => props.onStep(-1)}
-        class="flex-1 px-1.5 py-1.5 text-base" />
-      <Text testID="terminal-search-count" class="min-w-9 text-right text-xs text-muted-foreground">{searchCount(props.state())}</Text>
+        class="flex-1 px-1.5 py-1.5 text-body" />
+      <Text testID="terminal-search-count" class="min-w-9 text-right text-caption text-muted-foreground">{searchCount(props.state())}</Text>
       {button("older", "Older match", "chevron-up", () => props.onStep(-1), () => !props.state().hits.length)}
       {button("newer", "Newer match", "chevron-down", () => props.onStep(1), () => !props.state().hits.length)}
       {button("close", "Close search", "close", props.onClose, () => false)}
@@ -57,11 +57,11 @@ export function TerminalSearchBar(props: { state: () => SearchState; onQuery(que
 export function TerminalRendererFailure(props: { message: string; onRetry(): void }) {
   return (
     <View testID="terminal-renderer-failure" class="absolute inset-0 items-center justify-center bg-background px-7">
-      <Text class="text-center text-[15px] font-semibold">Terminal renderer could not start</Text>
-      <Text class="mt-2 text-center text-xs text-muted-foreground">{props.message || "The embedded terminal did not become ready."}</Text>
+      <Text class="text-center text-sub font-semibold">Terminal renderer could not start</Text>
+      <Text class="mt-2 text-center text-caption text-muted-foreground">{props.message || "The embedded terminal did not become ready."}</Text>
       <Button testID="terminal-renderer-retry" accessibilityLabel="Retry Terminal renderer" onPress={props.onRetry}
         class="mt-4 min-h-10 min-w-24 items-center justify-center rounded-full border border-border bg-card px-4 active:bg-accent">
-        <Text class="text-[13px] font-semibold">Retry</Text>
+        <Text class="text-caption font-semibold">Retry</Text>
       </Button>
     </View>
   );

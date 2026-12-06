@@ -20,11 +20,11 @@ function DraftMediaTile(props: { draftId: string; item: FriendsDraftMedia; busy:
   }
   const label = props.item.kind === "video" ? "Video" : "Picture";
   return (
-    <View testID={`draft-media-${props.item.file}`} class="size-24 overflow-hidden rounded-[14px] bg-muted" accessibilityLabel={label}>
+    <View testID={`draft-media-${props.item.file}`} class="size-24 overflow-hidden rounded-(--radius-control) bg-muted" accessibilityLabel={label}>
       <If when={uri()} else={<View class="flex-1 items-center justify-center"><Spinner size={16} /></View>}><Image src={uri()!} class="absolute inset-0" style={{ objectFit: "cover" }} accessibilityLabel={label} /></If>
       <If when={props.item.kind === "video"}><View class="absolute bottom-1 left-1 flex-row items-center gap-0.5 rounded-md bg-primary/70 px-1 py-0.5">
           <Icon name="play" size={10} tone="canvas" />
-          <Text class="text-[11px] text-primary-foreground">{durationLabel(props.item.duration_ms ?? 0)}</Text>
+          <Text class="text-micro text-primary-foreground">{durationLabel(props.item.duration_ms ?? 0)}</Text>
         </View></If>
       <Button
         accessibilityLabel="Remove from post"
