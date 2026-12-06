@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -24,6 +25,9 @@ type WorkShown struct {
 	Line    string `json:"line,omitempty"`
 	Next    string `json:"next,omitempty"`
 	Project string `json:"project,omitempty"`
+	// Kind is what sort of work it is (WorkKinds), for Stats: the kind judge
+	// writes it once (kind_judge.go); the person may correct it.
+	Kind string `json:"kind,omitempty"`
 	// Ask is the Work's open question, short, for one row (craft plan 12-06:
 	// "14-day or 7-day trial?" for a whole paragraph). AskOf is the question it
 	// shortens: a list shows Ask only while the Work still asks that.
@@ -233,6 +237,8 @@ type ShownField string
 const (
 	ShownTitle   ShownField = "title"
 	ShownProject ShownField = "project"
+	// ShownKind is one of WorkKinds.
+	ShownKind ShownField = "kind"
 	// ShownMergedInto shows the Work under another one; the value is that
 	// Work's id, empty to show it on its own again.
 	ShownMergedInto ShownField = "merged_into"
@@ -256,6 +262,12 @@ func (s *Store) SetWorkShown(workID string, field ShownField, value string, now 
 		max = shownProjectMax
 	case ShownMergedInto:
 		return s.mergeWorkShown(workID, strings.TrimSpace(value))
+	case ShownKind:
+		value = strings.ToLower(strings.TrimSpace(value))
+		if value != "" && !slices.Contains(WorkKinds, value) {
+			return WorkShown{}, fmt.Errorf("%w: kind %q", ErrShownField, value)
+		}
+		max = shownProjectMax
 	default:
 		return WorkShown{}, fmt.Errorf("%w: %q", ErrShownField, field)
 	}
@@ -276,12 +288,18 @@ func (s *Store) SetWorkShown(workID string, field ShownField, value string, now 
 		if value != "" {
 			shown.ByPerson = append(shown.ByPerson, string(field))
 			sort.Strings(shown.ByPerson)
-			if field == ShownTitle {
+			switch field {
+			case ShownTitle:
 				shown.Title = value
-			} else {
+			case ShownKind:
+				shown.Kind = value
+			default:
 				shown.Project = value
 			}
 			shown.ChangedAt = now
+		} else if field == ShownKind {
+			// Handed back: the kind judge names it again.
+			shown.Kind = ""
 		}
 		item.Shown = &shown
 		out = *cloneWorkShown(&shown)

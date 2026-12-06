@@ -24,6 +24,16 @@ func projectID(root string) string {
 	return "p_" + hex.EncodeToString(sum[:])[:10]
 }
 
+// RepoRoot is the repository that owns cwd (a linked worktree's main
+// repository), or "" outside one.
+func RepoRoot(cwd string) string {
+	root, _, ok := repoRoot(cwd)
+	if !ok {
+		return ""
+	}
+	return root
+}
+
 // repoRoot finds the repository that owns cwd. A linked worktree (including
 // Mewla's own under the worktree root) maps to its main repository; a cwd
 // that no longer exists is resolved through its nearest existing ancestor.

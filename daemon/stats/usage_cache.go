@@ -119,17 +119,36 @@ func writeUsageCache(path string, raw []byte) error {
 type codexUsageWire struct {
 	Total, Input, Output, Reasoning, Cache int64
 	Context                                map[int64]codexUsage
+	// Hours is absent for a context bucket and a date with no hourly use.
+	Hours []codexHourWire `json:",omitempty"`
+}
+
+type codexHourWire struct {
+	Tokens  int64
+	Minutes uint64
 }
 
 func (u codexUsage) MarshalJSON() ([]byte, error) {
-	return json.Marshal(codexUsageWire{u.totalTokens, u.inputTokens, u.outputTokens, u.reasoningTokens, u.cacheRead, u.byContext})
+	w := codexUsageWire{Total: u.totalTokens, Input: u.inputTokens, Output: u.outputTokens, Reasoning: u.reasoningTokens, Cache: u.cacheRead, Context: u.byContext}
+	if u.hours != ([24]codexHour{}) {
+		w.Hours = make([]codexHourWire, len(u.hours))
+		for h, hour := range u.hours {
+			w.Hours[h] = codexHourWire{hour.tokens, hour.minutes}
+		}
+	}
+	return json.Marshal(w)
 }
 func (u *codexUsage) UnmarshalJSON(raw []byte) error {
 	var w codexUsageWire
 	if err := json.Unmarshal(raw, &w); err != nil {
 		return err
 	}
-	*u = codexUsage{w.Total, w.Input, w.Output, w.Reasoning, w.Cache, w.Context}
+	*u = codexUsage{totalTokens: w.Total, inputTokens: w.Input, outputTokens: w.Output, reasoningTokens: w.Reasoning, cacheRead: w.Cache, byContext: w.Context}
+	for h, hour := range w.Hours {
+		if h < len(u.hours) {
+			u.hours[h] = codexHour{hour.Tokens, hour.Minutes}
+		}
+	}
 	return nil
 }
 

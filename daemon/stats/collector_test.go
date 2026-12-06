@@ -79,7 +79,7 @@ VALUES ('bad-thread', '/tmp/onlora', 'gpt-5.5', 362727822, 1710000000, 171000360
 
 	c := &Collector{}
 	logs := applogtest.Capture(t)
-	daily, modelsByDate, projectsByDate := c.collectCodexStats(home)
+	daily, modelsByDate, projectsByDate, _ := c.collectCodexStats(home)
 	if len(daily) != 0 || len(modelsByDate) != 0 || len(projectsByDate) != 0 {
 		t.Fatalf("unparsable rollout should not create synthetic usage: daily=%v models=%v projects=%v", daily, modelsByDate, projectsByDate)
 	}

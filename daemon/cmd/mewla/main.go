@@ -823,6 +823,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		return fmt.Errorf("open answered requests: %w", err)
 	}
 	srv.SetAnsweredRequests(answeredRequests)
+	sc.SetAttribution(statsAttribution(brainStore, answeredRequests))
 	agentEvents.answered = answeredRequests
 	agentEvents.askedAt = srv.PromptAskedAt
 	eventHub.OnApprovalResolved(func(workerID string, approval agentevents.Approval, e agentevents.Event) {
@@ -1496,6 +1497,13 @@ func runDaemon(args []string, stderr io.Writer) error {
 			name: "Work progress judge",
 			run: func(ctx context.Context) error {
 				brainService.RunProgressJudge(ctx)
+				return nil
+			},
+		},
+		{
+			name: "Work kind judge",
+			run: func(ctx context.Context) error {
+				brainService.RunKindJudge(ctx)
 				return nil
 			},
 		},

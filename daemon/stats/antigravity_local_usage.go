@@ -110,6 +110,6 @@ func scanAntigravityLogCached(path string, byDate map[string]*dateAgg, cacheDir 
 		}
 	}
 	if len(records) > 0 {
-		addLedgerRecords(byDate, records, piProjectName(cwd, ""))
+		addLedgerRecords(byDate, records, piProjectName(cwd, ""), ledgerSession{key: path, agent: "antigravity", cwd: cwd})
 	}
 }

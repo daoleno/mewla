@@ -63,6 +63,19 @@ type Collector struct {
 	codexSubscriptionLast  *CodexSubscriptionUsage
 	// codexState names the state of Codex's database; tests replace it.
 	codexState func() string
+	// attribution says what the sessions served (insight.go); nil on a
+	// computer without Brain. repoRoots remembers the repository of each
+	// folder it named. Guarded by refreshMu.
+	attribution func() Attribution
+	repoRoots   map[string]string
+}
+
+// SetAttribution gives the collector what Brain knows about the sessions.
+// Call it before Start.
+func (c *Collector) SetAttribution(attribution func() Attribution) {
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	c.attribution = attribution
 }
 
 type codexThreadList struct {
@@ -99,8 +112,15 @@ func (c *Collector) warn(key, msg string, err error, attrs ...any) {
 // NewCollector creates a stats collector.
 func NewCollector() *Collector {
 	loadPricingCache(homeDir())
+	cacheDir := filepath.Join(homeDir(), ".cache", "mewla", "usage-v1")
+	// A copy of Mewla run beside the person's (an isolated proof daemon) keeps
+	// its own: the Claude cache is one file, and another shape of it would make
+	// the person's daemon read every session again.
+	if dir := strings.TrimSpace(os.Getenv("MEWLA_STATS_CACHE_DIR")); dir != "" {
+		cacheDir = dir
+	}
 	return &Collector{
-		usageCacheDir:     filepath.Join(homeDir(), ".cache", "mewla", "usage-v1"),
+		usageCacheDir:     cacheDir,
 		readCodexAccount:  readCodexAccountWithAppServer,
 		codexUsageTimeout: 15 * time.Second,
 		now:               time.Now,
@@ -131,6 +151,12 @@ func (c *Collector) Start(ctx context.Context) {
 			c.refresh()
 		}
 	}
+}
+
+// Refresh reads what changed since the last refresh and adds it all up again,
+// now. Start does it every few minutes.
+func (c *Collector) Refresh() {
+	c.refresh()
 }
 
 // Stats returns the cached stats response (nil if not yet computed).
@@ -366,6 +392,8 @@ type dateAgg struct {
 	skills   map[string]*skillEntry
 	projects map[string]*projectAggEntry
 	slots    [4]slotAgg // Night(0-5), Morning(6-11), Afternoon(12-17), Evening(18-23)
+	// sessions is the date's use per session, by hour (insight.go).
+	sessions map[string]*sessionDay
 }
 
 type slotAgg struct {
@@ -423,9 +451,25 @@ func (c *Collector) refresh() {
 	mergeDateAgg(workerByDate, c.collectAntigravityStats(home))
 
 	// Collect Codex CLI data.
-	codexDaily, codexModelsByDate, codexProjectsByDate := c.collectCodexStats(home)
+	codexDaily, codexModelsByDate, codexProjectsByDate, codexSessions := c.collectCodexStats(home)
 
 	dailyMap := buildDailySessions(workerByDate, codexDaily)
+	sessionsByDate := make(map[string]*dateAgg, len(workerByDate))
+	for _, source := range []map[string]*dateAgg{workerByDate, codexSessions} {
+		for date, agg := range source {
+			if len(agg.sessions) > 0 {
+				day := ensureDateAgg(sessionsByDate, date)
+				day.sessions = mergeSessions(day.sessions, agg.sessions)
+			}
+		}
+	}
+	attribution := Attribution{}
+	if c.attribution != nil {
+		attribution = c.attribution()
+	}
+	if c.repoRoots == nil {
+		c.repoRoots = map[string]string{}
+	}
 
 	// Build time-range aggregates
 	starts := rangeStarts(time.Now())
@@ -458,6 +502,7 @@ func (c *Collector) refresh() {
 
 		// Build per-day activity cells for this range.
 		rd.Days = buildDayCells(workerByDate, codexModelsByDate, fromDate, "9999-99-99")
+		rd.Insight = buildInsight(sessionsByDate, fromDate, attribution, c.repoRoots)
 	}
 
 	// Publish local history before the bounded network lookup so an unavailable
@@ -725,6 +770,10 @@ type claudeUsageRecord struct {
 type claudeScan struct {
 	identity    string
 	projectName string
+	// key is the session the file belongs to (sessionKey); cwd the folder it
+	// last recorded.
+	key string
+	cwd string
 	// offset is where the next read starts: after the last line consumed.
 	offset int64
 	guard  []byte
@@ -735,6 +784,8 @@ type claudeScan struct {
 	projectDates map[string]map[string]bool
 	// counted holds the tool and skill calls, which add up line by line.
 	counted map[string]*dateAgg
+	// activity holds, per date, the minutes the session was seen working.
+	activity map[string]*sessionDay
 }
 
 const claudeScanGuardBytes = 256
@@ -749,6 +800,7 @@ func newClaudeScan(identity, projectName string) *claudeScan {
 		messageUsage: make(map[string]*claudeUsageRecord),
 		projectDates: make(map[string]map[string]bool),
 		counted:      make(map[string]*dateAgg),
+		activity:     make(map[string]*sessionDay),
 	}
 }
 
@@ -767,6 +819,7 @@ func (c *Collector) scanSessionJSONL(path, projectName string, byDate map[string
 	scan := c.claudeScans[path]
 	if scan == nil || !scan.continues(f, info, projectName) {
 		scan = newClaudeScan(usageStamp(info).Identity, projectName)
+		scan.key = sessionKey(path)
 	}
 	scan.read(f, info)
 	scan.finish(byDate)
@@ -836,6 +889,19 @@ func (s *claudeScan) consume(line []byte) {
 	lineProjectName := s.projectName
 	if entry.Cwd != "" {
 		lineProjectName = filepath.Base(entry.Cwd)
+		s.cwd = entry.Cwd
+	}
+	// The agent works between a prompt or a tool's result and its answer;
+	// the bookkeeping lines Claude Code writes (titles, modes, snapshots,
+	// requests) are not work.
+	if at := parseOccurrence(entry.Timestamp); !at.IsZero() && (entry.Type == "assistant" || entry.Type == "user") {
+		local := at.In(time.Local)
+		day := s.activity[local.Format("2006-01-02")]
+		if day == nil {
+			day = &sessionDay{provider: "claude"}
+			s.activity[local.Format("2006-01-02")] = day
+		}
+		day.mark(local)
 	}
 	if lineProjectName != "" {
 		if s.projectDates[lineProjectName] == nil {
@@ -914,6 +980,13 @@ func (s *claudeScan) consume(line []byte) {
 func (s *claudeScan) finish(byDate map[string]*dateAgg) {
 	mergeDateAgg(byDate, s.counted)
 	messageUsage, projectDates := s.messageUsage, s.projectDates
+	for date, day := range s.activity {
+		agg := ensureDateAgg(byDate, date)
+		marked := agg.session(s.key, "claude", s.cwd)
+		for h := range marked.hours {
+			marked.hours[h].minutes |= day.hours[h].minutes
+		}
+	}
 
 	for name, dates := range projectDates {
 		for date := range dates {
@@ -936,6 +1009,7 @@ func (s *claudeScan) finish(byDate map[string]*dateAgg) {
 		agg := ensureDateAgg(byDate, rec.date)
 		key := modelAggKey("anthropic", rec.modelID)
 		m := agg.models[key]
+		before := useOf(m)
 		m.totalTokens += rec.totalTokens
 		m.inputTokens += rec.inputTokens
 		m.outputTokens += rec.outputTokens
@@ -951,6 +1025,7 @@ func (s *claudeScan) finish(byDate map[string]*dateAgg) {
 			modelSessionsByDate[rec.date][rec.modelID] = true
 		}
 		agg.models[key] = m
+		noteModelUse(agg, s.key, "claude", s.cwd, rec.occurredAt.In(time.Local), before, m)
 
 		// Accumulate into time-of-day slot.
 		slot := rec.hour / 6
@@ -1128,7 +1203,7 @@ func (c *Collector) scanGrokSession(sessionDir, encodedCWD string, byDate map[st
 		readGrokHistoryModel(filepath.Join(sessionDir, "chat_history.jsonl")),
 	)
 
-	if scanGrokUpdates(filepath.Join(sessionDir, "updates.jsonl"), projectName, modelID, byDate) {
+	if scanGrokUpdates(filepath.Join(sessionDir, "updates.jsonl"), projectName, modelID, byDate, ledgerSession{key: sessionDir, agent: "grok", cwd: summary.Info.CWD}) {
 		return
 	}
 	if date := grokFallbackSessionDate(summary, sessionDir); date != "" {
@@ -1208,7 +1283,7 @@ func readGrokHistoryModel(path string) string {
 	return latest
 }
 
-func scanGrokUpdates(path, projectName, fallbackModelID string, byDate map[string]*dateAgg) bool {
+func scanGrokUpdates(path, projectName, fallbackModelID string, byDate map[string]*dateAgg, session ledgerSession) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
@@ -1293,6 +1368,7 @@ func scanGrokUpdates(path, projectName, fallbackModelID string, byDate map[strin
 		agg := ensureDateAgg(byDate, date)
 		key := modelAggKey("xai", modelID)
 		m := agg.models[key]
+		before := useOf(m)
 		m.provider, m.modelID = "xai", modelID
 		m.totalTokens += delta
 		m.costUnknown = true
@@ -1303,6 +1379,7 @@ func scanGrokUpdates(path, projectName, fallbackModelID string, byDate map[strin
 			seenModelDate[modelDateKey] = true
 		}
 		agg.models[key] = m
+		noteModel(agg, session.key, session.agent, session.cwd, local, before, m)
 
 		if projectName != "" {
 			p := ensureProjectAgg(agg, projectName)
@@ -1375,21 +1452,22 @@ func codexStateStamp(dbPath string) string {
 	return stamp.String()
 }
 
-func (c *Collector) collectCodexStats(home string) (map[string]codexDailyEntry, map[string]map[string]modelAggEntry, map[string]map[string]*projectAggEntry) {
+func (c *Collector) collectCodexStats(home string) (map[string]codexDailyEntry, map[string]map[string]modelAggEntry, map[string]map[string]*projectAggEntry, map[string]*dateAgg) {
 	daily := make(map[string]codexDailyEntry)
 	modelsByDate := make(map[string]map[string]modelAggEntry)
 	projectsByDate := make(map[string]map[string]*projectAggEntry)
+	sessionsByDate := make(map[string]*dateAgg)
 
 	dbPath := providerpaths.CodexStateDB(home)
 	if _, err := os.Stat(dbPath); err != nil {
-		return daily, modelsByDate, projectsByDate
+		return daily, modelsByDate, projectsByDate, sessionsByDate
 	}
 
 	// Check if sqlite3 is available
 	sqlite3, err := exec.LookPath("sqlite3")
 	if err != nil {
 		c.warn("codex-sqlite3", "sqlite3 not found, skipping Codex stats", nil)
-		return daily, modelsByDate, projectsByDate
+		return daily, modelsByDate, projectsByDate, sessionsByDate
 	}
 
 	// The sqlite3 process reads the state database, and the daemon is charged
@@ -1402,7 +1480,7 @@ func (c *Collector) collectCodexStats(home string) (map[string]codexDailyEntry, 
 			"SELECT id, cwd, model, rollout_path FROM threads WHERE tokens_used > 0").Output()
 		if err != nil {
 			c.warn("codex-query", "Codex sqlite3 query failed", err)
-			return daily, modelsByDate, projectsByDate
+			return daily, modelsByDate, projectsByDate, sessionsByDate
 		}
 		c.codexThreads = codexThreadList{stamp: stamp, out: out}
 	}
@@ -1415,7 +1493,7 @@ func (c *Collector) collectCodexStats(home string) (map[string]codexDailyEntry, 
 	}
 	if err := json.Unmarshal(out, &threads); err != nil {
 		c.warn("codex-parse", "could not parse Codex sqlite3 output", err)
-		return daily, modelsByDate, projectsByDate
+		return daily, modelsByDate, projectsByDate, sessionsByDate
 	}
 
 	skipped := 0
@@ -1479,6 +1557,7 @@ func (c *Collector) collectCodexStats(home string) (map[string]codexDailyEntry, 
 			m.costUnknown = m.costUnknown || !known
 			m.sessions++
 			models[key] = m
+			addCodexSession(ensureDateAgg(sessionsByDate, date), t.RolloutPath, t.Cwd, usage, cost, known)
 
 			if projectName == "" {
 				continue
@@ -1515,7 +1594,7 @@ func (c *Collector) collectCodexStats(home string) (map[string]codexDailyEntry, 
 			slog.Int("count", skipped), slog.String("examples", strings.Join(skippedExamples, "; ")))
 	}
 
-	return daily, modelsByDate, projectsByDate
+	return daily, modelsByDate, projectsByDate, sessionsByDate
 }
 
 type codexUsage struct {
@@ -1525,6 +1604,13 @@ type codexUsage struct {
 	reasoningTokens int64
 	cacheRead       int64
 	byContext       map[int64]codexUsage
+	// hours is the date's tokens and working minutes by local hour.
+	hours [24]codexHour
+}
+
+type codexHour struct {
+	tokens  int64
+	minutes uint64
 }
 
 type codexRolloutCacheEntry struct {
@@ -1580,7 +1666,7 @@ func (c *Collector) readCodexUsageByDate(path string, loc *time.Location) (map[s
 	}
 	c.codexRolloutCacheMu.Unlock()
 
-	byDate, readErr := cachedUsageFile(c.usageCacheDir, "codex:"+timezone, path, func() (map[string]codexUsage, error) { return readCodexUsageByDate(path, loc) })
+	byDate, readErr := cachedUsageFile(c.usageCacheDir, "codex-hours:"+timezone, path, func() (map[string]codexUsage, error) { return readCodexUsageByDate(path, loc) })
 	c.codexRolloutCacheMu.Lock()
 	if c.codexRolloutCache == nil {
 		c.codexRolloutCache = make(map[string]codexRolloutCacheEntry)
@@ -1647,6 +1733,8 @@ func readCodexUsageByDate(path string, loc *time.Location) (map[string]codexUsag
 
 	byDate := make(map[string]codexUsage)
 	var previous *codexUsage
+	// working marks the minutes the session worked, joined as sessionDay does.
+	working := map[string]*sessionDay{}
 	reader := bufio.NewReader(f)
 	for {
 		raw, err := reader.ReadBytes('\n')
@@ -1670,10 +1758,17 @@ func readCodexUsageByDate(path string, loc *time.Location) (map[string]codexUsag
 			continue
 		}
 
-		date, _, ok := localDateHourFromTimestamp(line.Timestamp, loc)
+		date, hour, ok := localDateHourFromTimestamp(line.Timestamp, loc)
 		if !ok || date == "" {
 			continue
 		}
+		if loc == nil {
+			loc = time.Local
+		}
+		if day := working[date]; day == nil {
+			working[date] = &sessionDay{}
+		}
+		working[date].mark(parseOccurrence(line.Timestamp).In(loc))
 
 		current := codexUsageFromTotals(line.Payload.Info.TotalTokenUsage)
 		if !current.hasTokens() {
@@ -1690,6 +1785,7 @@ func readCodexUsageByDate(path string, loc *time.Location) (map[string]codexUsag
 		}
 
 		bucket := addCodexUsage(byDate[date], delta)
+		bucket.hours[hour].tokens += delta.totalTokens
 		if bucket.byContext == nil {
 			bucket.byContext = make(map[int64]codexUsage)
 		}
@@ -1707,6 +1803,16 @@ func readCodexUsageByDate(path string, loc *time.Location) (map[string]codexUsag
 		bucket.byContext[inputContext] = addCodexUsage(bucket.byContext[inputContext], delta)
 		byDate[date] = bucket
 		previous = &current
+	}
+	for date, day := range working {
+		bucket, ok := byDate[date]
+		if !ok {
+			continue
+		}
+		for h := range bucket.hours {
+			bucket.hours[h].minutes |= day.hours[h].minutes
+		}
+		byDate[date] = bucket
 	}
 	return byDate, nil
 }
@@ -1741,12 +1847,47 @@ func codexUsageFromTotals(total *struct {
 	}
 }
 
+// addCodexSession adds one rollout's use on a date to its session. Codex
+// reports tokens, not prices, per hour: the date's cost is spread over the
+// hours by their tokens.
+func addCodexSession(agg *dateAgg, rolloutPath, cwd string, usage codexUsage, cost float64, known bool) {
+	s := agg.session(rolloutPath, "codex", cwd)
+	s.tokens += usage.totalTokens
+	s.cost += cost
+	if !known {
+		s.costUnknown = true
+	}
+	placed := int64(0)
+	for h := range usage.hours {
+		placed += usage.hours[h].tokens
+	}
+	for h := range usage.hours {
+		hour := usage.hours[h]
+		s.hours[h].tokens += hour.tokens
+		s.hours[h].minutes |= hour.minutes
+		if placed > 0 {
+			s.hours[h].cost += cost * float64(hour.tokens) / float64(placed)
+		}
+	}
+	if placed != usage.totalTokens {
+		// A cache written before hours were kept: the date's use, at noon.
+		s.hours[12].tokens += usage.totalTokens - placed
+		if placed == 0 {
+			s.hours[12].cost += cost
+		}
+	}
+}
+
 func addCodexUsage(dst, src codexUsage) codexUsage {
 	dst.totalTokens += src.totalTokens
 	dst.inputTokens += src.inputTokens
 	dst.outputTokens += src.outputTokens
 	dst.reasoningTokens += src.reasoningTokens
 	dst.cacheRead += src.cacheRead
+	for h := range dst.hours {
+		dst.hours[h].tokens += src.hours[h].tokens
+		dst.hours[h].minutes |= src.hours[h].minutes
+	}
 	return dst
 }
 
@@ -2480,6 +2621,7 @@ func mergeDateAgg(dst, src map[string]*dateAgg) {
 			}
 		}
 		mergeProjectAgg(dstAgg.projects, srcAgg.projects)
+		dstAgg.sessions = mergeSessions(dstAgg.sessions, srcAgg.sessions)
 		for i := range dstAgg.slots {
 			dstAgg.slots[i].totalTokens += srcAgg.slots[i].totalTokens
 			dstAgg.slots[i].inputTokens += srcAgg.slots[i].inputTokens

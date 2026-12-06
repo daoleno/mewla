@@ -253,12 +253,17 @@ func scanPiSessionFileCached(path, fallbackProject string, byDate map[string]*da
 		return
 	}
 
-	addLedgerRecords(byDate, records, piProjectName(headerCwd, fallbackProject))
+	addLedgerRecords(byDate, records, piProjectName(headerCwd, fallbackProject), ledgerSession{key: path, agent: "pi", cwd: headerCwd})
+}
+
+// ledgerSession names the session a ledger's records belong to.
+type ledgerSession struct {
+	key, agent, cwd string
 }
 
 // addLedgerRecords adds counted usage records of one local session ledger
 // (Pi's, Antigravity's) to the per-date model, slot and project aggregates.
-func addLedgerRecords(byDate map[string]*dateAgg, records []piLedgerRecord, projectName string) {
+func addLedgerRecords(byDate map[string]*dateAgg, records []piLedgerRecord, projectName string, session ledgerSession) {
 	seenModelDate := make(map[string]bool)
 	seenProjectDate := make(map[string]bool)
 
@@ -269,6 +274,7 @@ func addLedgerRecords(byDate map[string]*dateAgg, records []piLedgerRecord, proj
 		// keeps exact charges separate from provider-tariff estimates.
 		key := modelAggKey(rec.provider, rec.modelID)
 		model := agg.models[key]
+		before := useOf(model)
 		model.totalTokens += rec.totalTokens
 		model.inputTokens += rec.inputTokens
 		model.outputTokens += rec.outputTokens
@@ -296,6 +302,7 @@ func addLedgerRecords(byDate map[string]*dateAgg, records []piLedgerRecord, proj
 			seenModelDate[modelDateKey] = true
 		}
 		agg.models[key] = model
+		noteModel(agg, session.key, session.agent, session.cwd, rec.occurredAt.In(time.Local), before, model)
 
 		// Time-of-day slot aggregation.
 		slot := rec.hour / 6

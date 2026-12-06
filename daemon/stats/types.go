@@ -67,6 +67,8 @@ type RangeData struct {
 	Skills              []SkillStat    `json:"skills"`
 	Tools               []ToolStat     `json:"tools"`
 	Days                []DayCell      `json:"days"` // Per-day activity, sorted by date ascending
+	// Insight is where the range's time and tokens went (insight.go).
+	Insight *Insight `json:"insight,omitempty"`
 }
 
 // DayCell represents a single day's aggregated activity.

@@ -219,6 +219,7 @@ func (c *Collector) collectOpenCodeStats() map[string]*dateAgg {
 		// records as separate additive components.
 		key := modelAggKey(provider, modelID)
 		model := agg.models[key]
+		before := useOf(model)
 		model.totalTokens += int64(input + output + reasoning + cacheRead + cacheWrite)
 		model.inputTokens += int64(input)
 		model.outputTokens += int64(output)
@@ -243,6 +244,8 @@ func (c *Collector) collectOpenCodeStats() map[string]*dateAgg {
 			addEstimatedCost(&model, provider, modelID, time.Unix(seconds, 0), int64(input), int64(output+reasoning), int64(cacheRead), int64(cacheWrite))
 		}
 		agg.models[key] = model
+		// OpenCode's rows name the folder, not the session: one per folder.
+		noteModel(agg, "opencode:"+row.Cwd, "opencode", row.Cwd, local, before, model)
 
 		// Per-project aggregation from the session directory.
 		if projectName := openCodeProjectName(row.Cwd); projectName != "" {
