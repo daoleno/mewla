@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { elapsedShort, promptTitle, sessionActivity, workingLineShown, workingSince } from "./activity";
+import { elapsedShort, promptAsk, promptTitle, sessionActivity, workingLineShown, workingSince } from "./activity";
 import type { Worker } from "./workers";
 
 const FOOTER = ["⏸ manual mode on · ? for shortcuts"];
@@ -83,5 +83,27 @@ describe("the Working line (SPEC §11)", () => {
   test("counts from the daemon's running_since when it has one", () => {
     expect(workingSince({ running_since: Date.parse("2026-11-12T20:47:07Z") }, "2026-11-12T18:00:00Z")).toBe("2026-11-12T20:47:07.000Z");
     expect(workingSince({}, "2026-11-12T18:00:00Z")).toBe("2026-11-12T18:00:00Z");
+  });
+});
+
+describe("a question's ask: one row under its source (craft V07)", () => {
+  const LONG = "The pricing copy promises a 14-day trial. Billing is set to 7. Which one ships?";
+  const choice = (question: string, extra: Record<string, unknown> = {}, title = "") =>
+    ({ id: "q", kind: "choice", title, questions: [{ question, options: [], ...extra }] }) as never;
+
+  test("a short question is its own ask", () => {
+    expect(promptAsk(choice("Which port?"))).toBe("Which port?");
+  });
+
+  test("a long one reads by Claude's header, else a short title, else the question", () => {
+    expect(promptAsk(choice(LONG, { header: "Trial length" }))).toBe("Trial length");
+    expect(promptAsk(choice(LONG, {}, "14-day or 7-day trial?"))).toBe("14-day or 7-day trial?");
+    expect(promptAsk(choice(LONG, {}, LONG))).toBe(LONG);
+    expect(promptAsk(choice(LONG))).toBe(LONG);
+  });
+
+  test("an answered question gives way to the next one's", () => {
+    const prompt = { id: "q", kind: "choice", title: "", questions: [{ question: LONG, header: "Trial length", answered: true, options: [] }, { question: "Ship today?", options: [] }] } as never;
+    expect(promptAsk(prompt)).toBe("Ship today?");
   });
 });

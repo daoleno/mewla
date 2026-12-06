@@ -106,9 +106,20 @@ export function isTrustPrompt(prompt: WorkerPrompt): boolean {
   return asks.test(`${prompt.title} ${prompt.request ?? ""}`) || (prompt.options ?? []).some((option) => asks.test(option.label));
 }
 
+/** The longest question a row shows whole as its ask; a longer one gives its short name instead (craft plan V07). */
+const ASK_WHOLE = 32;
+
 export function promptAsk(prompt: WorkerPrompt): string {
   if (prompt.kind === "signin") return prompt.title || "Sign in";
   if (isTrustPrompt(prompt)) return "Trust this folder?";
+  if (prompt.kind === "choice") {
+    // A question too long for one row reads by its own short name: Claude's header chip ("Trial length"), else the
+    // prompt's title when that is not the question again.
+    const open = prompt.questions?.find((q) => !q.answered);
+    const question = open?.question?.trim() ?? "";
+    const title = prompt.title?.trim() ?? "";
+    if (question && question.length > ASK_WHOLE) return open?.header?.trim() || (title && title !== question && title.length <= ASK_WHOLE ? title : question);
+  }
   if ((prompt.kind === "permission" || prompt.kind === "approval") && prompt.tool) return toolWords(prompt.tool, prompt.summary);
   return promptTitle(prompt);
 }
