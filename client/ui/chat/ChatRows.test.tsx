@@ -373,3 +373,28 @@ describe("the day caption", () => {
     expect(texts.indexOf("Today")).toBeLessThan(texts.indexOf("Run the bash command touch /tmp/proof then say done"));
   }, 20_000);
 });
+
+describe("a compaction in Brain Chat", () => {
+  test("shows one Conversation compacted row, never the summary; the replies around it stay", async () => {
+    // What the daemon sends Brain Chat for Claude's summary record (brain.timelineItemToConversationEvent).
+    const app = await brainWith([
+      { id: "u1", seq: 1, timestamp: at(1), kind: "user_message", role: "user", body: "How many entries are in /?" },
+      reply("a1", 2, "There are 21 entries in /."),
+      { id: "c1", seq: 3, timestamp: at(3), kind: "status", title: "Conversation compacted", status: "done", source: "brain_timeline", origin: "provider" },
+      reply("a2", 4, "Carrying on after the compaction."),
+    ]);
+    await app.waitFor("text:Conversation compacted", { timeout: 10_000 });
+    expect(app.texts()).toContain("There are 21 entries in /.");
+    expect(app.texts()).toContain("Carrying on after the compaction.");
+  }, 20_000);
+
+  test("while it runs, one Compacting conversation row (server/live_text.go compactingRow)", async () => {
+    const app = await brainWith([
+      { id: "u1", seq: 1, timestamp: at(1), kind: "user_message", role: "user", body: "How many entries are in /?" },
+      reply("a1", 2, "There are 21 entries in /."),
+      { id: "live:compact:1", timestamp: at(3), kind: "status", title: "Compacting conversation…", status: "running", source: "claude" },
+    ]);
+    await app.waitFor("text:Compacting conversation…", { timeout: 10_000 });
+    expect(app.texts()).toContain("There are 21 entries in /.");
+  }, 20_000);
+});

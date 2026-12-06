@@ -424,7 +424,14 @@ func SuppressPrivateHostTurns(events []CodexConversationEvent) []CodexConversati
 		keep := true
 		switch strings.TrimSpace(event.Kind) {
 		case "user_message":
-			if IsPrivateHostPrompt(event.Body) {
+			if event.Origin == ConversationOriginProvider {
+				// The agent's own record (Claude's compaction summary) is
+				// never a private prompt, though it opens with a
+				// <system-reminder> as a bootstrap does: kept, Chat shows it as
+				// "Conversation compacted". The conversation it continues is
+				// the public one, and so is what the agent says next.
+				suppressPrivateOutput = false
+			} else if IsPrivateHostPrompt(event.Body) {
 				suppressPrivateOutput = true
 				keep = false
 			} else {

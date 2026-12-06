@@ -126,7 +126,10 @@ type Reply struct {
 	Started   time.Time
 	Ended     bool
 	Complete  bool
-	Blocks    []Block
+	// Compaction marks the agent summarizing its own conversation: its text is
+	// the agent's context, never read, and Chat shows only that it runs.
+	Compaction bool
+	Blocks     []Block
 }
 
 type arrival struct {
@@ -142,15 +145,17 @@ type block struct {
 }
 
 type reply struct {
-	id        uint64
-	session   string
-	lastUser  LastUser
-	started   time.Time
-	messageID string
-	blocks    map[int]*block // by content block index
-	order     []int
-	ended     time.Time
-	complete  bool
+	id       uint64
+	session  string
+	lastUser LastUser
+	started  time.Time
+	// compaction: the request asks for the conversation's summary.
+	compaction bool
+	messageID  string
+	blocks     map[int]*block // by content block index
+	order      []int
+	ended      time.Time
+	complete   bool
 }
 
 // Replies returns the Session's replies as they may show now, oldest first.
@@ -182,7 +187,7 @@ func (h *Hub) Replies(sessionID string) []Reply {
 }
 
 func (r *reply) snapshot(now time.Time) Reply {
-	snap := Reply{ID: r.id, MessageID: r.messageID, LastUser: r.lastUser, Started: r.started, Ended: !r.ended.IsZero(), Complete: r.complete}
+	snap := Reply{ID: r.id, MessageID: r.messageID, LastUser: r.lastUser, Started: r.started, Ended: !r.ended.IsZero(), Complete: r.complete, Compaction: r.compaction}
 	horizon := now.Add(-HoldBack)
 	if !r.ended.IsZero() {
 		// An ended reply shows nothing that came after it stopped being read.
@@ -216,7 +221,8 @@ func (r *reply) snapshot(now time.Time) Reply {
 // header and body are the agent's request. It returns nil, and nothing is
 // read, unless live text is on, the Session is the Brain host and the request
 // is a main-thread candidate: a streamed Messages request with tools, not a
-// subagent's. A Worker's request is not even parsed.
+// subagent's. A Worker's request is not even parsed. A compaction is read
+// only for when it starts and ends: none of its text is kept.
 func (h *Hub) OpenReply(sessionID string, header http.Header, body []byte) io.WriteCloser {
 	sessionID = strings.TrimSpace(sessionID)
 	if h == nil || sessionID == "" || !h.Enabled() || h.host == nil || strings.TrimSpace(h.host()) != sessionID {
@@ -225,13 +231,13 @@ func (h *Hub) OpenReply(sessionID string, header http.Header, body []byte) io.Wr
 	if strings.TrimSpace(header.Get("X-Claude-Code-Agent-Id")) != "" {
 		return nil
 	}
-	lastUser, ok := mainThreadCandidate(body)
+	lastUser, compaction, ok := mainThreadCandidate(body)
 	if !ok {
 		return nil
 	}
 	h.mu.Lock()
 	h.seq++
-	r := &reply{id: h.seq, session: sessionID, lastUser: lastUser, started: h.now(), blocks: map[int]*block{}}
+	r := &reply{id: h.seq, session: sessionID, lastUser: lastUser, compaction: compaction, started: h.now(), blocks: map[int]*block{}}
 	list := append(h.sessions[sessionID], r)
 	if len(list) > maxReplies {
 		list = list[len(list)-maxReplies:]
@@ -242,9 +248,17 @@ func (h *Hub) OpenReply(sessionID string, header http.Header, body []byte) io.Wr
 	return &replyWriter{hub: h, reply: r}
 }
 
+// compactionPrompt opens each of the instructions Claude Code (2.1.337) sends
+// to have the conversation summarized (whole, its recent part, or for a
+// continuing session). The request is otherwise a turn like any other: same
+// tools, headers and system, the instructions appended to the last user
+// message, after the tool results of the latest call when compaction comes
+// mid-turn, so by its last message alone it continues the transcript.
+const compactionPrompt = "Your task is to create a detailed summary of "
+
 // mainThreadCandidate reads what of the request decides whether its reply may
-// be the main thread's.
-func mainThreadCandidate(body []byte) (LastUser, bool) {
+// be the main thread's, and whether it is a compaction.
+func mainThreadCandidate(body []byte) (LastUser, bool, bool) {
 	var req struct {
 		Stream   bool              `json:"stream"`
 		Tools    []json.RawMessage `json:"tools"`
@@ -255,20 +269,27 @@ func mainThreadCandidate(body []byte) (LastUser, bool) {
 		} `json:"messages"`
 	}
 	if json.Unmarshal(body, &req) != nil || !req.Stream || len(req.Tools) == 0 || len(req.Messages) == 0 {
-		return LastUser{}, false
+		return LastUser{}, false, false
 	}
 	if bytes.Contains(req.System, []byte("cc_is_subagent=true")) {
-		return LastUser{}, false
+		return LastUser{}, false, false
 	}
-	last := req.Messages[len(req.Messages)-1]
+	// Claude Code (2.1.337) may end a request with its own mid-conversation
+	// system messages (the deferred tools, the permission mode's notes): the
+	// request's last message is the user message before them.
+	end := len(req.Messages) - 1
+	for end > 0 && req.Messages[end].Role == "system" {
+		end--
+	}
+	last := req.Messages[end]
 	if last.Role != "user" {
-		return LastUser{}, false
+		return LastUser{}, false, false
 	}
 	var out LastUser
 	var text string
 	if json.Unmarshal(last.Content, &text) == nil {
 		out.TextSHA256 = append(out.TextSHA256, digest(text))
-		return out, true
+		return out, strings.Contains(text, compactionPrompt), true
 	}
 	var blocks []struct {
 		Type      string `json:"type"`
@@ -276,11 +297,13 @@ func mainThreadCandidate(body []byte) (LastUser, bool) {
 		ToolUseID string `json:"tool_use_id"`
 	}
 	if json.Unmarshal(last.Content, &blocks) != nil {
-		return LastUser{}, false
+		return LastUser{}, false, false
 	}
+	compaction := false
 	for _, b := range blocks {
 		switch b.Type {
 		case "text":
+			compaction = compaction || strings.Contains(b.Text, compactionPrompt)
 			out.TextSHA256 = append(out.TextSHA256, digest(b.Text))
 		case "tool_result":
 			if id := strings.TrimSpace(b.ToolUseID); id != "" {
@@ -289,9 +312,9 @@ func mainThreadCandidate(body []byte) (LastUser, bool) {
 		}
 	}
 	if len(out.TextSHA256) == 0 && len(out.ToolResultIDs) == 0 {
-		return LastUser{}, false
+		return LastUser{}, false, false
 	}
-	return out, true
+	return out, compaction, true
 }
 
 func digest(s string) string {
@@ -380,7 +403,7 @@ func (w *replyWriter) event(raw []byte) {
 			changed = true
 		}
 	case "content_block_start":
-		if ev.ContentBlock.Type == "text" && r.blocks[ev.Index] == nil {
+		if ev.ContentBlock.Type == "text" && r.blocks[ev.Index] == nil && !r.compaction {
 			r.blocks[ev.Index] = &block{ordinal: len(r.order) + 1}
 			r.order = append(r.order, ev.Index)
 			changed = true

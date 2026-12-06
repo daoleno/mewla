@@ -234,3 +234,43 @@ func TestFlagIsReadWithoutRestart(t *testing.T) {
 		t.Fatal("a nil hub did something")
 	}
 }
+
+// A compaction request (Claude Code 2.1.337's instructions appended after the
+// latest tool results) is read only for when it runs: its summary text is
+// never kept. A turn is not taken for one.
+func TestCompactionKeepsNoText(t *testing.T) {
+	h, _ := newTestHub(t, true)
+	compaction := `{"stream":true,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":[{"tool_use_id":"toolu_1","type":"tool_result","content":"done"},{"type":"text","text":"CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\nYour task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions."}]}]}`
+	w := h.OpenReply("mh-1", http.Header{}, []byte(compaction))
+	_, _ = w.Write([]byte(sse(
+		`{"type":"message_start","message":{"id":"msg_c"}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"<analysis>summary"}}`,
+	)))
+	r := h.Replies("mh-1")[0]
+	if !r.Compaction || len(r.Blocks) != 0 || r.Ended {
+		t.Fatalf("compaction = %+v", r)
+	}
+	turn := h.OpenReply("mh-1", http.Header{}, []byte(mainRequest))
+	_ = turn.Close()
+	if replies := h.Replies("mh-1"); replies[1].Compaction {
+		t.Fatalf("a turn taken for a compaction: %+v", replies[1])
+	}
+}
+
+// Claude Code ends some requests with its own system messages after the user
+// message (seen after a compaction): the user message is still the last one.
+func TestTrailingSystemMessagesAreNotTheLastMessage(t *testing.T) {
+	h, _ := newTestHub(t, true)
+	turn := strings.Replace(mainRequest, `]}]}`, `]},{"role":"system","content":[{"type":"text","text":"The following deferred tools are now available"}]}]}`, 1)
+	if h.OpenReply("mh-1", http.Header{}, []byte(turn)) == nil {
+		t.Fatal("a turn ending in a system message not read")
+	}
+	if r := h.Replies("mh-1"); len(r) != 1 || len(r[0].LastUser.TextSHA256) != 2 || r[0].LastUser.TextSHA256[1] != digest("Write about bicycles") {
+		t.Fatalf("last user = %+v", r)
+	}
+	onlySystem := `{"stream":true,"tools":[{"name":"Bash"}],"messages":[{"role":"system","content":[{"type":"text","text":"x"}]}]}`
+	if h.OpenReply("mh-1", http.Header{}, []byte(onlySystem)) != nil {
+		t.Fatal("a request with no user message read")
+	}
+}

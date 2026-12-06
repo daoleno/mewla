@@ -112,7 +112,9 @@ the app; the retired `Uploaded files:` text list is plain text.
 
 A `user_message` says who wrote it in `origin`: empty is the person,
 `provider` is the provider itself (Claude's compaction summary: Chat shows it as one
-"Conversation compacted" row, never its text; Brain's wire row carries no body), `delegated`
+"Conversation compacted" row, never its text; Brain's wire row is that `status` row,
+`origin: "provider"`, with no body, and Brain's host filter keeps the record although it
+opens with a `<system-reminder>` as a bootstrap does), `delegated`
 is the brief Mewla handed a delegated Worker (`work.ConversationOriginDelegated`).
 Only Claude marks `delegated`: its native record keeps the typed `Execute: `
 intent and the paste envelope (`work.UnwrapClaudeDelegatedInput`); a Codex

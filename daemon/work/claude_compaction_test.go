@@ -71,3 +71,24 @@ func TestClaudeConversationMarksARealCompactionSummaryAsTheProviders(t *testing.
 		t.Fatal("compact_boundary not recorded")
 	}
 }
+
+// A Brain host's compaction summary opens with a <system-reminder> (Claude Code
+// 2.1.337), the mark of a private bootstrap: it must still reach Chat (as
+// "Conversation compacted"), and so must the reply Brain goes on to write after
+// an auto-compaction mid-turn.
+func TestHostConversationKeepsTheCompactionSummaryAndTheReplyAfterIt(t *testing.T) {
+	got, err := parseClaudeConversation(filepath.Join("testdata", "claude_host_compact.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shape []string
+	for _, event := range SuppressPrivateHostTurns(got.Events) {
+		if event.Kind == "user_message" || event.Kind == "assistant_message" {
+			shape = append(shape, event.Kind+"/"+event.Origin)
+		}
+	}
+	want := []string{"user_message/", "user_message/provider", "assistant_message/"}
+	if !slices.Equal(shape, want) {
+		t.Fatalf("host chat events = %v, want %v", shape, want)
+	}
+}

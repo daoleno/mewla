@@ -534,7 +534,7 @@ func TestCompactionSummaryReachesChatWithoutItsText(t *testing.T) {
 	summary := "This session is being continued from a previous conversation that ran out of context.\n" + strings.Repeat("Summary line.\n", 2000)
 	item := TimelineItem{ID: "c1", Kind: timelineKindUserMessage, Role: "user", Body: summary, CreatedAt: time.Now(), Origin: TimelineOriginProvider}
 	event, ok := timelineItemToConversationEvent(item, 1)
-	if !ok || event.Kind != timelineKindUserMessage || event.Origin != work.ConversationOriginProvider || event.Body != "" {
+	if !ok || event.Kind != "status" || event.Title != "Conversation compacted" || event.Status != "done" || event.Origin != work.ConversationOriginProvider || event.Body != "" {
 		t.Fatalf("event = %+v ok=%v", event, ok)
 	}
 	item.Origin = TimelineOriginTranscript

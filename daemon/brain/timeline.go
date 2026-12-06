@@ -1082,10 +1082,20 @@ func timelineItemToConversationEvent(item TimelineItem, seq int) (work.CodexConv
 			event.AdmissionSHA256 = admissionCorrelationDigest(item)
 		} else if item.Origin == TimelineOriginProvider {
 			// Claude's compaction summary: Chat shows one status row, never its
-			// text. The durable row keeps the body (memory search reads it).
-			event.Origin = work.ConversationOriginProvider
-			event.Body = ""
-			return event, true
+			// text, so it goes as that row (as Codex's "Context compacted"),
+			// which every client keeps and draws: a user message without text
+			// is dropped on the way. The durable row keeps the body (memory
+			// search reads it).
+			return work.CodexConversationEvent{
+				ID:        item.ID,
+				Seq:       seq,
+				Timestamp: item.CreatedAt.Format(time.RFC3339Nano),
+				Kind:      "status",
+				Title:     "Conversation compacted",
+				Status:    "done",
+				Source:    "brain_timeline",
+				Origin:    work.ConversationOriginProvider,
+			}, true
 		} else if inner, ok := work.UnwrapClaudePasteDisplay(strings.TrimSpace(item.Body)); ok && strings.TrimSpace(inner) != "" {
 			event.Body = strings.TrimSpace(inner)
 		}

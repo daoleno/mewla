@@ -504,3 +504,54 @@ func TestLiveRowKeepsWhatItShowedWhenUnsure(t *testing.T) {
 		t.Fatalf("the row went away or changed: %+v", rows)
 	}
 }
+
+// compactionRequest is the shape of Claude Code 2.1.337's compaction request,
+// captured through a proxy: the same tools, headers and system as a turn, the
+// whole conversation, and its instructions appended to the last user message
+// after the tool results of the latest call.
+func compactionRequest(toolResultID string) []byte {
+	instructions := "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\n- Do NOT use Read, Bash, Grep, Glob, Edit, Write, or ANY other tool.\n\nYour task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions."
+	encoded, _ := json.Marshal(instructions)
+	content := `{"type":"text","text":` + string(encoded) + `}`
+	if toolResultID != "" {
+		content = `{"tool_use_id":"` + toolResultID + `","type":"tool_result","content":"done","is_error":false},` + content
+	}
+	return []byte(`{"stream":true,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":[` + content + `]}]}`)
+}
+
+// A compaction's summary streams through the gateway like a reply, but it is
+// the agent's own context (owner 12-06: 「正在进行的这个 compact 好像似乎又都全都展示出来了」):
+// Brain Chat shows one "Compacting conversation…" row while it runs, never
+// its text, whether it continues a tool call (auto-compact mid-turn) or not
+// (/compact when idle).
+func TestCompactionShowsAStatusRowNotTheSummary(t *testing.T) {
+	for _, toolResult := range []string{"toolu_1", ""} {
+		rig := newLiveRig(t, true)
+		provider := []work.CodexConversationEvent{
+			{ID: "s:u1", Kind: "user_message", AdmissionSHA256: sum("list files")},
+			{ID: "claude-tool:toolu_1", Kind: "tool", CallID: "toolu_1", Status: "completed"},
+		}
+		w := rig.hub.OpenReply(liveTestHost, http.Header{}, compactionRequest(toolResult))
+		if w == nil {
+			t.Fatalf("tool result %q: compaction not read", toolResult)
+		}
+		_, _ = w.Write(sseEvent(`{"type":"message_start","message":{"id":"msg_compact"}}`))
+		_, _ = w.Write(sseEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text"}}`))
+		_, _ = w.Write(textDelta(0, "<analysis>\nThe user asked for a list of files. Secret summary text."))
+		rig.now = rig.now.Add(time.Second)
+		rows := rig.srv.brainLiveRows(provider)
+		for _, row := range rows {
+			if strings.Contains(row.Body, "Secret summary") || row.Kind == "assistant_message" {
+				t.Fatalf("tool result %q: the summary showed: %+v", toolResult, row)
+			}
+		}
+		if len(rows) != 1 || rows[0].Kind != "status" || rows[0].Title != "Compacting conversation…" || rows[0].Status != "running" || rows[0].Body != "" {
+			t.Fatalf("tool result %q: rows = %+v", toolResult, rows)
+		}
+		_, _ = w.Write(sseEvent(`{"type":"message_stop"}`))
+		_ = w.Close()
+		if rows := rig.srv.brainLiveRows(provider); len(rows) != 0 {
+			t.Fatalf("tool result %q: rows after the compaction ended = %+v", toolResult, rows)
+		}
+	}
+}

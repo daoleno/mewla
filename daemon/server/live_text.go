@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -52,6 +53,12 @@ func (s *Server) brainLiveRows(provider []work.CodexConversationEvent) []work.Co
 	}
 	var rows []work.CodexConversationEvent
 	for _, reply := range replies {
+		if reply.Compaction {
+			if !reply.Ended {
+				rows = append(rows, compactingRow(reply))
+			}
+			continue
+		}
 		if reply.MessageID == "" || !s.liveReplyAdmitted(reply, provider) {
 			continue
 		}
@@ -84,6 +91,21 @@ func (s *Server) brainLiveRows(provider []work.CodexConversationEvent) []work.Co
 		}
 	}
 	return rows
+}
+
+// compactingRow is the one row a running compaction shows: the summary it
+// streams is the agent's own context, never Chat's text. When it ends, the
+// transcript's compacted conversation opens with the summary record, shown as
+// "Conversation compacted" (client/core/timeline/model.ts).
+func compactingRow(reply livetext.Reply) work.CodexConversationEvent {
+	return work.CodexConversationEvent{
+		ID:        fmt.Sprintf("%scompact:%d", liveRowPrefix, reply.ID),
+		Timestamp: reply.Started.UTC().Format(time.RFC3339Nano),
+		Kind:      "status",
+		Title:     "Compacting conversation…",
+		Status:    "running",
+		Source:    "claude",
+	}
 }
 
 // forgetAdmitted drops the admissions of replies older than the oldest the

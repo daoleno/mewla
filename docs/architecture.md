@@ -176,8 +176,14 @@ reaches its model through the daemon's gateway route; the route tees the
 `text/event-stream` the agent gets into `daemon/livetext`, after the agent's
 write and only for an uncompressed 200, only for Brain's host Session (a
 Worker's request is not parsed), and only for a main-thread candidate
-(streamed, with tools, last message from the user, no
-`x-claude-code-agent-id`, no `cc_is_subagent`). A Brain Chat subscription that
+(streamed, with tools, last message from the user once Claude's own trailing
+`system` messages are passed over, no `x-claude-code-agent-id`, no
+`cc_is_subagent`). A compaction request (its last user message carries Claude
+Code's "Your task is to create a detailed summary of …" instructions) is read
+only for when it runs, none of its text: while it streams, Brain Chat gets one
+`live:compact:<n>` status row, "Compacting conversation…", and once Claude
+writes the summary record the durable thread has "Conversation compacted" in
+its place. A Brain Chat subscription that
 sends `live_text: true` then gets, beside the durable thread, `live:<key>` rows
 with `partial: true` for the reply that answers the transcript's latest user
 record (its text digest, or the tool_use ids its tool results answer). Each
