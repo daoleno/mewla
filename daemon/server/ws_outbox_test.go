@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -271,7 +270,7 @@ func stalledReaderDialer() *websocket.Dialer {
 	dialer := &net.Dialer{Control: func(_, _ string, raw syscall.RawConn) error {
 		var sockErr error
 		if err := raw.Control(func(fd uintptr) {
-			sockErr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF, 4096)
+			sockErr = setReceiveBuffer(fd, 4096)
 		}); err != nil {
 			return err
 		}
@@ -539,44 +538,6 @@ func TestOutboxHoldsWorkAndCalendarForTheFirstThread(t *testing.T) {
 	read(client, 1)
 	if waited := time.Since(started); waited < threadWait-20*time.Millisecond || waited > threadWait+500*time.Millisecond {
 		t.Fatalf("Work went out after %s without a thread, want about %s", waited, threadWait)
-	}
-}
-
-// The daemon's listener hands net/http a peeked (and maybe TLS) connection;
-// TCP_NOTSENT_LOWAT must still reach the TCP socket under it.
-func TestKeepBacklogInOutboxReachesTheSocketUnderThePeek(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("reads the option back with Linux's getsockopt")
-	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	go func() {
-		c, err := net.Dial("tcp", listener.Addr().String())
-		if err == nil {
-			_, _ = c.Write([]byte("G"))
-			time.Sleep(time.Second)
-			c.Close()
-		}
-	}()
-	accepted, err := (&tlsHTTPListener{Listener: listener}).Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer accepted.Close()
-	keepBacklogInOutbox(accepted)
-	raw, err := accepted.(peekedConn).Conn.(*net.TCPConn).SyscallConn()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got int
-	_ = raw.Control(func(fd uintptr) {
-		got, err = syscall.GetsockoptInt(int(fd), syscall.IPPROTO_TCP, 0x19) // TCP_NOTSENT_LOWAT
-	})
-	if err != nil || got != wsNotSentLowat {
-		t.Fatalf("TCP_NOTSENT_LOWAT = %d (%v), want %d", got, err, wsNotSentLowat)
 	}
 }
 

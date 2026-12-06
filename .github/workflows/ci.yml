@@ -331,8 +331,10 @@ jobs:
           cache-dependency-path: daemon/go.sum
       - name: Build every package
         run: go build ./...
-      - name: Vet the Windows platform layer
-        run: go vet ./platform ./control ./sqlitedb ./selfupdate ./launchsh ./sessionhost ./hostdeps ./namedpath
+      # Every package and its tests as Windows builds them: a test file that only compiles on
+      # Unix (a syscall's fd type, a Unix-only helper) is caught here, not on someone's Windows.
+      - name: Vet every package
+        run: go vet ./...
       - name: Test the Windows platform layer
         run: go test -count=1 ./platform ./control ./sqlitedb ./selfupdate ./launchsh ./hostdeps ./namedpath
       - name: Test finding Codex conversations on Windows
