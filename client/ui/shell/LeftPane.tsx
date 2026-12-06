@@ -1,4 +1,5 @@
 import { computed, effect, keymap, PanResponder, Text, untracked, View, type ViewRef } from "nsh";
+import { OneLine } from "../kit/OneLine";
 import { Button } from "nsh/base";
 import { brainRowLine, paneSelection, paneStateLine, paneTrayTitle } from "../../core/tray/pane";
 import { thisMacSays } from "../../core/mac/thisMac";
@@ -94,7 +95,7 @@ function BrainRow() {
         </If>
         <View class="min-w-0 flex-1">
           <Text class={MAC ? "text-mac-row font-semibold line-clamp-1" : "text-body font-semibold line-clamp-1"}>Brain</Text>
-          <If when={line()}><Text testID="pane-brain-line" class={MAC ? "text-mac-sub text-muted-foreground line-clamp-1" : "text-sub text-muted-foreground line-clamp-1"}>{line()}</Text></If>
+          <If when={line()}><OneLine testID="pane-brain-line" size={MAC ? "small" : "sub"} class={MAC ? "text-mac-sub text-muted-foreground" : "text-sub text-muted-foreground"} text={() => line() ?? ""} /></If>
         </View>
         <If when={running()}><View testID="pane-brain-live" accessibilityLabel="Working" class="size-1.5 rounded-full bg-foreground" /></If>
       </Button>
