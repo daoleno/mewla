@@ -106,6 +106,8 @@ export type MessageHandlers = {
   work?: WorkCardHandlers;
   /** A picture pressed (its `pictureKey`): the chat's viewer opens on it. Set by the chat itself. */
   openPicture?: (key: string) => void;
+  /** A sent picture changed its frame height once decoded. Set by the chat itself. */
+  onPictureResize?: () => void;
   /** Find's current hit: that row is lit. */
   focusRow?: () => string | null;
   /** What Find searched for: its words are lit in every message's text, shaded in the lit row. */
@@ -213,7 +215,7 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
   const openFile = (file: DisplayAttachment) => props.handlers.onFile?.(file.path);
   const openPicture = (file: DisplayAttachment) => props.handlers.openPicture?.(pictureKey(untracked(it).id, file.path));
   const picture = (file: DisplayAttachment, frame: "sent" | "sent-tile") => (
-    <ChatImage frame={frame} src={file.path} alt={file.name} load={props.handlers.loadImage} onOpen={() => openPicture(file)} />
+    <ChatImage frame={frame} src={file.path} alt={file.name} load={props.handlers.loadImage} onOpen={() => openPicture(file)} onResize={frame === "sent" ? props.handlers.onPictureResize : undefined} />
   );
   const type = threadType();
   return (
@@ -526,19 +528,6 @@ export function ChatTimeline(props: {
     untracked(() => feeding === undefined && feed());
   });
   cleanup(() => clearTimeout(feeding));
-  // The trace: each change of the rows' keys as NSH's List splices it, and whether it covers the rows on screen.
-  let tracedKeys: string[] = [];
-  let firstShown = -1;
-  let lastShown = -1;
-  if (scrollTraceOn()) effect(() => {
-    const keys = rows().map((row) => row.id);
-    const old = tracedKeys;
-    const splice = keyedSplice(old, keys);
-    tracedKeys = keys;
-    if (!splice) return;
-    const covers = firstShown >= 0 && splice.removed > 0 && firstShown >= splice.at && firstShown < splice.at + splice.removed;
-    trace("splice", { index: splice.at, removed: splice.removed, inserted: splice.inserted, rows: keys.length, firstShown, lastShown, covers, removedKeys: old.slice(splice.at, splice.at + Math.min(splice.removed, 6)), insertedKeys: keys.slice(splice.at, splice.at + Math.min(splice.inserted, 6)) });
-  });
   /*
    * One owner of where the chat is, in two states: following (within `AT_END` of its newest end: NSH's List keeps
    * that end in view as rows come and grow) and reading (anywhere else: nothing moves it, NSH keeps the rows on
@@ -554,26 +543,85 @@ export function ChatTimeline(props: {
     return at >= 0 ? at : all.length > 0 ? Math.floor(all.length / 2) : undefined;
   };
   const ready = signal(false);
+  let following = true;
+  let touched = false;
+  let dragging = false;
+  // How far the list is from its newest end, as it last scrolled (for the capsule's rest).
+  let fromEnd = 0;
+  let viewport = 0;
+  let shownFirst: string | undefined;
+  const mounted = signal(false);
+  const anchor = signal<ViewRef | undefined>(undefined);
+  // On Android, when the newest row is taller than the keyboard-shrunk list (a sent picture + file card + bubble
+  // after aa526c907) and either resizes on image load or is replaced in place (pending → echo), RecyclerView re-anchors
+  // to the row's top and drops `fromEnd` by the row's height. Re-pin once layout settles while still following.
+  let settleUntil = 0;
+  let settleTries = 0;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  const cancelSettle = () => {
+    settleUntil = 0;
+    settleTries = 0;
+    clearTimeout(settleTimer);
+    settleTimer = undefined;
+  };
+  cleanup(cancelSettle);
+  const scheduleSettle = (by: string, delay: number) => {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settleTimer = undefined;
+      if (dragging || !following || !list || Date.now() > settleUntil) return;
+      if (viewport > 0 && fromEnd <= 2) return;
+      if (settleTries >= 4) return;
+      settleTries += 1;
+      trace("cmd", { by, cmd: "scrollToEnd", animated: false, rows: untracked(rows).length });
+      list.scrollToEnd({ animated: false });
+    }, delay);
+  };
+  const settleEnd = (by: string) => {
+    if (dragging || !following) return;
+    settleUntil = Date.now() + 250;
+    settleTries = 0;
+    scheduleSettle(by, 50);
+  };
+  handlers.onPictureResize = () => {
+    if (following && !dragging) settleEnd("picture");
+  };
+  // Track every change of the rows' keys: for scroll tracing, and so a tail change while following
+  // (such as a pending send swapped for the daemon's echo) re-pins the end if Android RecyclerView snaps up.
+  let tracedKeys: string[] = [];
+  let firstShown = -1;
+  let lastShown = -1;
+  effect(() => {
+    const keys = rows().map((row) => row.id);
+    const old = tracedKeys;
+    const splice = keyedSplice(old, keys);
+    tracedKeys = keys;
+    if (!splice) return;
+    if (scrollTraceOn()) {
+      const covers = firstShown >= 0 && splice.removed > 0 && firstShown >= splice.at && firstShown < splice.at + splice.removed;
+      trace("splice", { index: splice.at, removed: splice.removed, inserted: splice.inserted, rows: keys.length, firstShown, lastShown, covers, removedKeys: old.slice(splice.at, splice.at + Math.min(splice.removed, 6)), insertedKeys: keys.slice(splice.at, splice.at + Math.min(splice.inserted, 6)) });
+    }
+    if (old.length > 0 && splice.inserted > 0 && splice.at + splice.inserted >= keys.length && untracked(mounted)) {
+      untracked(() => settleEnd("tail"));
+    }
+  });
   const openOnce = () => {
     if (untracked(ready) || untracked(rows).length === 0) return;
     // Read when the rows are in, not when the list is made: places kept from before a restart load meanwhile.
     const saved = props.scope ? readingPlaceOf(props.scope) : undefined;
     opening = { index: untracked(() => (props.focus ? focusIndex() : readingPlaceIndex(rows(), saved))), centre: untracked(openRequests) };
+    following = opening.index === undefined && !opening.centre;
     trace("open", { saved, index: opening.index, rows: untracked(rows).length, centre: opening.centre });
     ready.set(true);
   };
-  let touched = false;
-  // How far the list is from its newest end, as it last scrolled (for the capsule's rest).
-  let fromEnd = 0;
-  let shownFirst: string | undefined;
-  const mounted = signal(false);
-  const anchor = signal<ViewRef | undefined>(undefined);
   /**
    * Brings the foot's open card to the middle of the list, as far as the content lets it (it is near the
    * end): a card taller than the list shows from its top. Measured where it is laid out; from far up the
    * foot is not, so the list goes to it first. Without an open card, the end.
    */
   const centreRequest = async (animated: boolean) => {
+    following = false;
+    cancelSettle();
     const all = untracked(rows);
     const index = all.length - 1;
     const view = untracked(anchor);
@@ -617,6 +665,8 @@ export function ChatTimeline(props: {
     focusPlaced = true;
     seenTick = tick;
     const go = () => untracked(() => {
+      following = false;
+      cancelSettle();
       const index = focusIndex();
       trace("cmd", { by: "find", cmd: "scrollToIndex", index, first });
       // The row's top just under what floats over the list: a long reply shows from its start, where a third of the
@@ -641,11 +691,12 @@ export function ChatTimeline(props: {
    * list goes there at once: an animated scroll is dropped by NSH at the first change of the rows (the send's echo
    * comes within a moment), short of the end.
    */
-  let viewport = 0;
   const toEnd = (by: string) => {
+    following = true;
     const animated = fromEnd <= viewport;
     trace("cmd", { by, cmd: "scrollToEnd", animated, rows: untracked(rows).length });
     list?.scrollToEnd({ animated });
+    settleEnd(by);
   };
   const seenSent = props.sent ? untracked(props.sent) : 0;
   effect(() => {
@@ -674,7 +725,6 @@ export function ChatTimeline(props: {
       });
     });
   }
-  let dragging = false;
   let lastTraced = Number.NaN;
   // With the side rail up (iPhone Duo) the window has no status bar at its top, yet UIKit keeps a tap region there
   // (`_addWindowTopTapRegion` → `UIStatusBarManager handleTapAction:` → scroll to top): a press on the capsule's cat
@@ -690,6 +740,7 @@ export function ChatTimeline(props: {
         }}
         onScrollDragStart={() => {
           dragging = true;
+          cancelSettle();
           trace("drag", { phase: "start" });
           touched = true;
           props.capsule?.reading.dragStart();
@@ -727,7 +778,17 @@ export function ChatTimeline(props: {
           props.capsule?.reading.scroll(offset.y, fromEnd);
           // The person's own scrolling holds the header cat still.
           if (touched) noteScroll();
-          const far = fromEnd > AT_END;
+          const settling = !dragging && following && Date.now() <= settleUntil;
+          if (settling) {
+            if (fromEnd > 2) scheduleSettle("scroll", 50);
+            else {
+              clearTimeout(settleTimer);
+              settleTimer = undefined;
+            }
+          } else {
+            following = fromEnd <= AT_END;
+          }
+          const far = !settling && fromEnd > AT_END;
           away.set(far);
           last = { offset: offset.y, atEnd: !far };
           if (!props.scope || !touched) return;

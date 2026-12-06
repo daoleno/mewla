@@ -75,20 +75,22 @@ export function createPicture(src: () => string, load?: PictureLoader) {
 export type PictureFrame = "sent" | "sent-tile" | "tool";
 
 
+/** Known natural dimensions of sent pictures by source: a remount (pending → echo, recycled row) draws at its shape at once. */
+const sentSizes = new Map<string, { width: number; height: number }>();
+
 /**
  * A picture in a chat (SPEC §1.7): a reply's (the default: the text's width, 4:3), a sent one (by its shape, `sentPictureBox`), or a
  * tool call's thumbnail (96 × 170 tall, 200 × 125 wide, by the picture). A tap opens the viewer
  * (`onOpen`); a hold offers Save and Share of the original (pictureMenu). While it reads, its frame is a placeholder block (`ph`, SPEC §16.2 pattern 3); one that failed
  * to load (see createPicture) keeps its frame with a refresh glyph, and a tap loads it again.
  */
-export function ChatImage(props: { src: string; alt?: string; load?: PictureLoader; frame?: PictureFrame; width?: () => number; onOpen?: () => void }) {
+export function ChatImage(props: { src: string; alt?: string; load?: PictureLoader; frame?: PictureFrame; width?: () => number; onOpen?: () => void; onResize?: () => void }) {
   const picture = createPicture(() => props.src, props.load);
   const tall = signal(false);
-  const natural = signal<{ width: number; height: number } | null>(null);
+  const natural = signal<{ width: number; height: number } | null>(props.frame === "sent" ? sentSizes.get(props.src) ?? null : null);
   // A recycled row's next picture has a shape of its own.
   effect(() => {
-    void props.src;
-    natural.set(null);
+    natural.set(props.frame === "sent" ? sentSizes.get(props.src) ?? null : null);
   });
   const box = () => {
     if (props.frame === "sent") return sentPictureBox(natural());
@@ -111,7 +113,16 @@ export function ChatImage(props: { src: string; alt?: string; load?: PictureLoad
           <Image src={picture.url()!} accessibilityLabel={label()} onError={picture.fail}
             onLoad={({ size }) => {
               tall.set(size.height > size.width);
-              natural.set({ width: size.width, height: size.height });
+              if (props.frame === "sent" && size.width > 0 && size.height > 0) {
+                const before = sentPictureBox(untracked(natural));
+                const next = { width: size.width, height: size.height };
+                if (sentSizes.size >= 200) sentSizes.delete(sentSizes.keys().next().value!);
+                sentSizes.set(props.src, next);
+                natural.set(next);
+                if (sentPictureBox(next).height !== before.height) props.onResize?.();
+              } else {
+                natural.set({ width: size.width, height: size.height });
+              }
             }}
             style={{ width: "100%", height: "100%", objectFit: props.frame ? "cover" : "contain" }} />
         </View></If>}><Button testID="chat-image-retry" accessibilityLabel={`Load ${label()} again`} onPress={picture.retry} class="h-full w-full items-center justify-center bg-accent p-0 active:opacity-70">

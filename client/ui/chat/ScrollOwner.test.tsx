@@ -130,3 +130,42 @@ for (const from of ["the end", "far up"] as const) {
     }, 60_000);
   });
 }
+
+const ONE_PX_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+describe("first send in an empty short Brain chat carrying a picture and a file", () => {
+  test("keeps the words bubble in view at the newest end through the daemon echo", async () => {
+    const app = await open(APP, {
+      platform: "android",
+      width: 320,
+      height: 360,
+      storage: paired,
+      clock: {},
+      host: phoneHost({
+        brain,
+        conversations: { "brain-host": [] },
+        replies: { codex_asset: { type: "codex_asset", data_url: ONE_PX_PNG } },
+      }),
+    });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.wait(300);
+    const id = await send(app, "attach20263");
+    await app.wait(150);
+    const at = new Date().toISOString();
+    const attachments = [
+      { name: "Photo.png", path: "/state/uploads/photo.png", content_type: "image/png" },
+      { name: "trip-plan.pdf", path: "/state/uploads/trip-plan.pdf", content_type: "application/pdf" },
+    ];
+    await app.host.send("app.conversation", {
+      worker: "brain-host",
+      upserts: [{ id, seq: 1, kind: "user_message", timestamp: at, body: "attach20263", attachments }],
+      deletes: [],
+    });
+    await app.wait(600);
+    expect(app.shows("id:jump-latest")).toBe(false);
+    expect(app.texts().some((t) => t.startsWith("attach20263"))).toBe(true);
+    const list = app.layout("id:brain-chat")!;
+    const text = app.layout("text:attach20263")!;
+    expect(text.y + text.height).toBeLessThanOrEqual(list.y + list.height + 1);
+  }, 60_000);
+});
