@@ -193,11 +193,16 @@ for the person on that computer. Fields:
   channel and re-sends it when it changes. The entry carries it only while
   the channel is up. An offline computer, or one older than this field, has
   none, which means unknown, not zero.
-- **The count rule.**
+- **The count rule.** It is the same rule as that computer's own **Needs
+  you** list, so a red dot always leads to a row there. One table of cases
+  holds both to it (`client/core/tray/testdata/needs-you.json`).
   - Each Brain Work that asks a question and is not closed or snoozed counts
-    one.
-  - Each visible Session counts its pending approvals. A Session with none
-    counts one if it needs you or is blocked on a prompt.
+    one, whatever kind of Work asks it (Brain's resource check too).
+  - Each visible Session counts its pending decisions. An agent's question
+    (AskUserQuestion) is not one more: it is the prompt on the Session's
+    terminal. A Session with no decision counts one if it is blocked on a
+    prompt, or if the person started it and it waits on them. A Worker Brain
+    started reports to Brain: its own report is not counted.
   - Brain's own Session counts one while it is blocked on a prompt.
   - A blocked action Brain still holds is not counted. Neither are DSH
     interactions.

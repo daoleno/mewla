@@ -4001,7 +4001,7 @@ func isResultEvent(kind string) bool {
 // MarkWorkRead clears the presentation read state for one Work. Read state
 // lives only in the timeline work-card projection; the append-only Event
 // fact never carries it, so reading can never mutate scheduler state.
-func (s *Store) MarkWorkRead(workID string) error {
+func (s *Store) MarkWorkRead(workID string) (bool, error) {
 	return s.MarkTimelineWorkCardsRead(workID)
 }
 

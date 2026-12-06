@@ -1,4 +1,4 @@
-import { cleanup, colorScheme, computed, effect, ErrorBoundary, List, platform, signal, Text, untracked, View, type JSX, type ListRef, type ViewRef } from "nsh";
+import { cleanup, colorScheme, computed, effect, ErrorBoundary, lifecycle, List, platform, signal, Text, untracked, View, type JSX, type ListRef, type ViewRef } from "nsh";
 import { threadType } from "../kit/density";
 import { delayed } from "../kit/wait";
 import { derived } from "../kit/derived";
@@ -20,6 +20,7 @@ import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeM
 import type { TaskNotificationTimelineItem } from "../../core/timeline/taskNotificationCardModel";
 import type { AnsweredTimelineItem, BrainWorkEventTimelineItem, DateDividerItem, DisplayAttachment, MessageTimelineItem, PlanTimelineItem, TimelineItem } from "../../core/timeline/types";
 import { withDayDividers } from "../../core/timeline/dayDividers";
+import { seenUnreadResults } from "../../core/timeline/workCardModel";
 import { type UpdateLineItem, withUpdateLines } from "../../core/timeline/updateLines";
 import { openWhatsNew } from "../whatsnew/state";
 import { FOLDED_TEXT_HEIGHT, messageFolds } from "../../core/timeline/messageFold";
@@ -725,6 +726,14 @@ export function ChatTimeline(props: {
       });
     });
   }
+  // The rows on screen: a new result's card among them, in front of the person, is read (owner 12-06).
+  const onScreen = signal<ReadonlySet<string>>(new Set());
+  effect(() => {
+    const work = props.handlers?.work;
+    if (!work?.onSeen || !shown() || lifecycle() !== "active" || (work.seeing && !work.seeing())) return;
+    const seen = seenUnreadResults(rows() as readonly { id: string; type?: string }[], onScreen());
+    if (seen.length) untracked(() => seen.forEach((id) => work.onSeen!(id)));
+  });
   let lastTraced = Number.NaN;
   // With the side rail up (iPhone Duo) the window has no status bar at its top, yet UIKit keeps a tap region there
   // (`_addWindowTopTapRegion` → `UIStatusBarManager handleTapAction:` → scroll to top): a press on the capsule's cat
@@ -757,6 +766,7 @@ export function ChatTimeline(props: {
           // A hidden list's rows (a browser resets its scroll) are not where the person was.
           if (untracked(shown)) shownFirst = readingPlace(viewableItems);
           const shownIndices = viewableItems.filter((token) => token.isViewable).map((token) => token.index);
+          onScreen.set(new Set(viewableItems.filter((token) => token.isViewable).map((token) => token.key)));
           firstShown = shownIndices.length ? Math.min(...shownIndices) : -1;
           lastShown = shownIndices.length ? Math.max(...shownIndices) : -1;
           trace("viewable", { first: firstShown, last: lastShown, firstKey: shownFirst });

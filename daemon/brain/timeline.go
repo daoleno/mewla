@@ -889,18 +889,18 @@ func workCardTimelineItem(workItem Work, event WorkEvent, unread bool) TimelineI
 }
 
 // MarkTimelineWorkCardsRead clears unread emphasis on materialized work cards
-// for one Work. It is the only read-state owner; Work Events never carry
-// read_at.
-func (s *Store) MarkTimelineWorkCardsRead(workID string) error {
+// for one Work and says whether any card was unread: the read is the person's,
+// so the caller tells every app at once when it changed something.
+func (s *Store) MarkTimelineWorkCardsRead(workID string) (bool, error) {
 	workID = strings.TrimSpace(workID)
 	if workID == "" {
-		return nil
+		return false, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	items, err := s.readAllTimelineItemsLocked()
 	if err != nil {
-		return err
+		return false, err
 	}
 	changed := false
 	for index := range items {
@@ -912,9 +912,9 @@ func (s *Store) MarkTimelineWorkCardsRead(workID string) error {
 		changed = true
 	}
 	if !changed {
-		return nil
+		return false, nil
 	}
-	return s.rewriteTimelineLocked(items)
+	return true, s.rewriteTimelineLocked(items)
 }
 
 func (s *Store) readAllTimelineItemsLocked() ([]TimelineItem, error) {

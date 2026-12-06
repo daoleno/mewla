@@ -1,0 +1,320 @@
+{
+  "about": "What needs the person, one table for the computer's count (daemon/server openRequestsOf: other computers' 'N needs you' and the cat's dot) and the app's Needs you list (client/core/tray/model.ts requestsOf). Sessions and the Brain host are as the computer sends them; current_work is the snapshot's. needs_you is how many requests each side must find.",
+  "now": "2026-12-06T09:00:00Z",
+  "cases": [
+    {
+      "name": "a question on Brain's resource check is the person's (the 12-06 Mac dot that led nowhere)",
+      "current_work": [
+        {
+          "work_id": "resource-pressure:20261204T062146Z",
+          "revision": 9,
+          "title": "Machine resource pressure: critical",
+          "status": "open",
+          "unread_result": false,
+          "question": "Clean the two build folders?",
+          "choices": [
+            "Clean them",
+            "Keep them"
+          ]
+        }
+      ],
+      "needs_you": 1
+    },
+    {
+      "name": "a resource check without a question asks nothing",
+      "current_work": [
+        {
+          "work_id": "resource-pressure:20261205T000000Z",
+          "revision": 1,
+          "title": "Machine resource pressure: high",
+          "status": "open",
+          "unread_result": false
+        }
+      ],
+      "needs_you": 0
+    },
+    {
+      "name": "a question on a scheduled run's Work is the person's",
+      "current_work": [
+        {
+          "work_id": "w-cal",
+          "revision": 1,
+          "title": "Morning report",
+          "status": "open",
+          "unread_result": false,
+          "wake": {
+            "kind": "calendar_result"
+          },
+          "question": "Send it to the team?"
+        }
+      ],
+      "needs_you": 1
+    },
+    {
+      "name": "a snoozed question waits",
+      "current_work": [
+        {
+          "work_id": "w-snoozed",
+          "revision": 1,
+          "title": "Pick a copy",
+          "status": "waiting",
+          "unread_result": false,
+          "question": "Keep both?",
+          "snoozed_until": "2026-12-06T10:00:00Z"
+        }
+      ],
+      "needs_you": 0
+    },
+    {
+      "name": "a snooze that ended asks again",
+      "current_work": [
+        {
+          "work_id": "w-woke",
+          "revision": 1,
+          "title": "Pick a copy",
+          "status": "waiting",
+          "unread_result": false,
+          "question": "Keep both?",
+          "snoozed_until": "2026-12-06T08:00:00Z"
+        }
+      ],
+      "needs_you": 1
+    },
+    {
+      "name": "a done Work's leftover question asks nothing; its unread result is not a request",
+      "current_work": [
+        {
+          "work_id": "w-done",
+          "revision": 3,
+          "title": "Fix login",
+          "status": "done",
+          "unread_result": true,
+          "question": "Merge it?"
+        }
+      ],
+      "needs_you": 0
+    },
+    {
+      "name": "a blank question asks nothing",
+      "current_work": [
+        {
+          "work_id": "w-blank",
+          "revision": 1,
+          "title": "Tidy",
+          "status": "waiting",
+          "unread_result": false,
+          "question": "  "
+        }
+      ],
+      "needs_you": 0
+    },
+    {
+      "name": "a Session the owner started that waits on them",
+      "sessions": [
+        {
+          "id": "s-owner",
+          "name": "fix tests",
+          "status": "blocked",
+          "summary": "Waiting for you",
+          "needs_attention": true,
+          "last_output_lines": [],
+          "updated_at": "2026-12-06T08:59:00Z"
+        }
+      ],
+      "needs_you": 1
+    },
+    {
+      "name": "a delegated Worker's own report is Brain's",
+      "sessions": [
+        {
+          "id": "s-delegated",
+          "name": "worker",
+          "status": "blocked",
+          "summary": "Need a decision",
+          "needs_attention": true,
+          "attention": "user_input",
+          "delegated": true,
+          "last_output_lines": [],
+          "updated_at": "2026-12-06T08:59:00Z"
+        }
+      ],
+      "needs_you": 0
+    },
+    {
+      "name": "a prompt on a delegated Worker's terminal is the person's",
+      "sessions": [
+        {
+          "id": "s-signin",
+          "name": "worker",
+          "status": "blocked",
+          "summary": "",
+          "delegated": true,
+          "needs_attention": true,
+          "prompt": {
+            "id": "p-trust",
+            "kind": "permission",
+            "provider": "claude",
+            "title": "Trust this folder?",
+            "options": [
+              {
+                "number": 1,
+                "label": "Yes"
+              },
+              {
+                "number": 2,
+                "label": "No"
+              }
+            ]
+          },
+          "last_output_lines": [],
+          "updated_at": "2026-12-06T08:59:00Z"
+        }
+      ],
+      "needs_you": 1
+    },
+    {
+      "name": "each pending decision is one; an agent's question beside them is its prompt, not another",
+      "sessions": [
+        {
+          "id": "s-approvals",
+          "name": "deploy",
+          "status": "blocked",
+          "summary": "",
+          "last_output_lines": [],
+          "updated_at": "2026-12-06T08:59:00Z",
+          "approvals": [
+            {
+              "id": "a1",
+              "kind": "command",
+              "tool": "Bash",
+              "summary": "git push",
+              "options": [
+                {
+                  "id": "allow",
+                  "label": "Allow"
+                }
+              ]
+            },
+            {
+              "id": "a2",
+              "kind": "command",
+              "tool": "Bash",
+              "summary": "rm -rf build",
+              "options": [
+                {
+                  "id": "allow",
+                  "label": "Allow"
+                }
+              ]
+            },
+            {
+              "id": "a3",
+              "kind": "question",
+              "tool": "AskUserQuestion",
+              "summary": "Which branch?",
+              "options": [
+                {
+                  "id": "main",
+                  "label": "main"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "needs_you": 2
+    },
+    {
+      "name": "an agent's question alone is the prompt on its terminal: one",
+      "sessions": [
+        {
+          "id": "s-ask",
+          "name": "plan",
+          "status": "blocked",
+          "summary": "",
+          "prompt": {
+            "id": "p-ask",
+            "kind": "choice",
+            "provider": "claude",
+            "title": "Which branch?",
+            "questions": [
+              {
+                "question": "Which branch?",
+                "options": [
+                  {
+                    "number": 1,
+                    "label": "main"
+                  },
+                  {
+                    "number": 2,
+                    "label": "dev"
+                  }
+                ]
+              }
+            ]
+          },
+          "last_output_lines": [],
+          "updated_at": "2026-12-06T08:59:00Z",
+          "approvals": [
+            {
+              "id": "q1",
+              "kind": "question",
+              "tool": "AskUserQuestion",
+              "summary": "Which branch?",
+              "options": [
+                {
+                  "id": "main",
+                  "label": "main"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "needs_you": 1
+    },
+    {
+      "name": "a Session that answered and sits at its prompt asks nothing",
+      "sessions": [
+        {
+          "id": "s-idle",
+          "name": "chat",
+          "status": "unknown",
+          "summary": "",
+          "last_output_lines": [],
+          "updated_at": "2026-12-06T08:59:00Z"
+        }
+      ],
+      "needs_you": 0
+    },
+    {
+      "name": "Brain blocked on a prompt in its own Session",
+      "brain_host": {
+        "id": "host",
+        "name": "brain",
+        "status": "blocked",
+        "summary": "",
+        "hidden": true,
+        "prompt": {
+          "id": "p-host",
+          "kind": "permission",
+          "provider": "claude",
+          "title": "Allow web fetch?",
+          "options": [
+            {
+              "number": 1,
+              "label": "Yes"
+            },
+            {
+              "number": 2,
+              "label": "No"
+            }
+          ]
+        },
+        "last_output_lines": [],
+        "updated_at": "2026-12-06T08:59:00Z"
+      },
+      "needs_you": 1
+    }
+  ]
+}

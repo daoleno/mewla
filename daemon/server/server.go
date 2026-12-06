@@ -3695,7 +3695,8 @@ func (s *Server) handleBrainWorkRead(conn *websocket.Conn, raw clientMessage) {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_unavailable", "Brain is not configured")
 		return
 	}
-	if err := s.brain.MarkWorkRead(strings.TrimSpace(raw.ID)); err != nil {
+	changed, err := s.brain.MarkWorkRead(strings.TrimSpace(raw.ID))
+	if err != nil {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_work_read_failed", err.Error())
 		return
 	}
@@ -3704,6 +3705,11 @@ func (s *Server) handleBrainWorkRead(conn *websocket.Conn, raw clientMessage) {
 		"request_id": raw.RequestID,
 		"work_id":    strings.TrimSpace(raw.ID),
 	})
+	// Read is one state for the person: every other app drops its unread
+	// mark now, not at Brain's next unrelated change.
+	if changed {
+		s.broadcastBrainSnapshot()
+	}
 }
 
 // handleBrainWorkShownSet records the person's correction of a Work's row:

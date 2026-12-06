@@ -25,6 +25,8 @@ type brainWorkFixture struct {
 	conn  *websocket.Conn
 	// seen are messages read past while waiting for another.
 	seen []map[string]any
+	// dial opens another WebSocket of the same device: a second app.
+	dial func(t *testing.T) *websocket.Conn
 }
 
 func newBrainWorkFixture(t *testing.T) *brainWorkFixture {
@@ -49,14 +51,18 @@ func newBrainWorkFixture(t *testing.T) *brainWorkFixture {
 	srv := New(authManager, watcher.New(time.Second), nil, nil, nil, nil, service)
 	httpServer := httptest.NewServer(http.HandlerFunc(srv.handleWS))
 	t.Cleanup(httpServer.Close)
-	header := http.Header{}
-	header.Set("Authorization", calendarAuthHeader(privateKey, authManager.DaemonID(), "device-work", "mewla-connect"))
-	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(httpServer.URL, "http"), header)
-	if err != nil {
-		t.Fatal(err)
+	dial := func(t *testing.T) *websocket.Conn {
+		t.Helper()
+		header := http.Header{}
+		header.Set("Authorization", calendarAuthHeader(privateKey, authManager.DaemonID(), "device-work", "mewla-connect"))
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(httpServer.URL, "http"), header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
 	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return &brainWorkFixture{store: store, srv: srv, conn: conn}
+	return &brainWorkFixture{store: store, srv: srv, conn: dial(t), dial: dial}
 }
 
 // request sends one message and returns the reply carrying its request_id.

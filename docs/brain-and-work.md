@@ -203,6 +203,17 @@ Tab reaches the rows, ↑ and ↓ move between them, 1 to 9 choose the row, and
 Enter or Space presses it. The row being sent shows its ring while the others
 dim; once it is taken its circle is checked.
 
+**Dots.** Every dot comes from the computer, and every app shows the same:
+- **Red** means something needs you: a row under Needs you. On the cat it means
+  this computer must be paired again or updated, or another computer has
+  something that needs you ("Online · 1 needs you" on its row). Follow it and you
+  reach the row: switch to that computer and it is under its Needs you.
+- **Ink**, on a row, means a result is back and you have not read it (**New**),
+  or that the row is running.
+- **Read is one state.** Opening a result, using one of its next steps, or
+  seeing its card arrive in Brain's open thread reads it. Every other app you
+  have open drops its mark at once.
+
 **Who a request is for.** Needs you holds only what you can act on: a question
 Brain asked you, a prompt Brain handed to you, a sign-in or approval only you
 can give, and a Trigger whose check keeps failing or that paused itself. A

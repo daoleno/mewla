@@ -84,3 +84,18 @@ export function workCardModel(item: Pick<BrainWorkEventTimelineItem, "event" | "
 
 /** The events Brain handles itself: the Work's next step is Brain's, so the thread shows the Work, not the event. */
 const BRAINS_EVENTS = new Set<BrainWorkEventKind>(["session.needs_input", "session.stale", "session.uncertain", "session.ownership_lost"]);
+
+/**
+ * The Work whose new result the person has in front of them: its result card is on screen in the open thread
+ * (`visible`, the list's viewable row keys). Watching it come back is reading it, as on every app (owner 12-06);
+ * each Work once, in the thread's order.
+ */
+export function seenUnreadResults(rows: readonly { id: string; type?: string }[], visible: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  for (const row of rows) {
+    if (!visible.has(row.id) || row.type !== "brain-work-event") continue;
+    const model = workCardModel(row as BrainWorkEventTimelineItem);
+    if (model.kind === "result" && model.unread && !out.includes(model.workId)) out.push(model.workId);
+  }
+  return out;
+}

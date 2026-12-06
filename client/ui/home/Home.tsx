@@ -118,7 +118,19 @@ function runResultAction(model: WorkCardModel, action: ResultAction): void {
       return openPage({ name: "files-workspace", trail: [action.path], hostSession: brainHostIdentity() ?? undefined });
   }
 }
+/** When each Work's read went to the computer: once, again only if it still says unread a while later (lost on the way). */
+const readSent = new Map<string, number>();
+const READ_RESEND_MS = 10_000;
+function readSeenWork(workId: string): void {
+  const at = readSent.get(workId);
+  if (at !== undefined && Date.now() - at < READ_RESEND_MS) return;
+  readSent.set(workId, Date.now());
+  readWork(workId);
+}
 const workHandlers: WorkCardHandlers = {
+  // Brain's thread in front of the person, nothing over it: a new result's card on screen there is read (owner 12-06).
+  onSeen: readSeenWork,
+  seeing: () => homeShown() && !trayOpen(),
   agentOf: (sessionId) => {
     const worker = sessionId ? workers().find((w) => w.id === sessionId) : undefined;
     if (!worker) return null;

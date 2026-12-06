@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { BrainWorkResultEvent } from "./brainWorkEvent";
 import type { BrainCurrentWork } from "./types";
-import { workCardModel } from "./workCardModel";
+import { seenUnreadResults, workCardModel } from "./workCardModel";
 import { workForCards } from "./model";
 
 const event = (patch: Partial<BrainWorkResultEvent> = {}): BrainWorkResultEvent => ({
@@ -82,5 +82,25 @@ describe("a Work in Brain's thread", () => {
     }
     expect(workCardModel({ event: lost, currentWork: work({ status: "needs_input" }) })).toMatchObject({ kind: "live", state: "Reviewing" });
     expect(workCardModel({ event: lost, currentWork: work({ status: "needs_input" }) }).summary).not.toContain("outcome is unknown");
+  });
+});
+
+describe("a result seen in the open thread is read (owner 12-06)", () => {
+  const row = (id: string, w: Partial<BrainCurrentWork>, e: Partial<BrainWorkResultEvent> = {}) =>
+    ({ id, type: "brain-work-event", event: event({ work_id: w.work_id ?? "w1", ...e }), currentWork: work(w) });
+  test("only an unread result card on screen, each Work once", () => {
+    const rows = [
+      { id: "m1", type: "message" },
+      row("c1", { work_id: "w1" }),
+      row("c2", { work_id: "w2" }),
+      row("c3", { work_id: "w3", unread_result: false }),
+      row("c4", { work_id: "w4", status: "running" }),
+      row("c5", { work_id: "w5", status: "needs_input", question: "Publish?" }),
+      row("c6", { work_id: "w1" }),
+    ];
+    // Off screen (c2) is not seen; read (c3), running (c4) and a question (c5) are not new results.
+    expect(seenUnreadResults(rows, new Set(["m1", "c1", "c3", "c4", "c5", "c6"]))).toEqual(["w1"]);
+    expect(seenUnreadResults(rows, new Set())).toEqual([]);
+    expect(seenUnreadResults(rows, new Set(["c2"]))).toEqual(["w2"]);
   });
 });

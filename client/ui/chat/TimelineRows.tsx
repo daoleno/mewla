@@ -538,6 +538,12 @@ export type WorkCardHandlers = {
   onLine: (model: WorkCardModel, lines: readonly WorkWorkerLine[]) => void;
   /** A result's next step: it goes where the step names, and the card becomes its line. */
   onAction: (model: WorkCardModel, action: ResultAction) => void;
+  /**
+   * A new result's card is on screen while `seeing` (the thread open in front of the person): that is reading it,
+   * on every app (owner 12-06). None: a thread that reads nothing by being looked at (a past one).
+   */
+  onSeen?: (workId: string) => void;
+  seeing?: () => boolean;
 };
 
 /** "Agent · Done 11:20". */

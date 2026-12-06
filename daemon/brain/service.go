@@ -2671,14 +2671,13 @@ func (s *Service) SetWorkShown(workID string, field ShownField, value string) (W
 	return item, nil
 }
 
-func (s *Service) MarkWorkRead(workID string) error {
+// MarkWorkRead records that the person read a Work's result, on any app;
+// changed says whether it was unread until now.
+func (s *Service) MarkWorkRead(workID string) (changed bool, err error) {
 	if s == nil || s.store == nil {
-		return fmt.Errorf("brain service is not configured")
+		return false, fmt.Errorf("brain service is not configured")
 	}
-	if err := s.store.MarkWorkRead(workID); err != nil {
-		return err
-	}
-	return s.store.MarkTimelineWorkCardsRead(workID)
+	return s.store.MarkWorkRead(workID)
 }
 
 func (s *Service) AppendWorkEvent(event WorkEvent) (WorkEvent, bool, error) {

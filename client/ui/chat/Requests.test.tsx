@@ -298,6 +298,16 @@ describe("a Work in Brain's thread", () => {
     expect(framesOf(app.host.posts(), "brain_work_read")[0]).toMatchObject({ id: "w1" });
   }, 20_000);
 
+  test("a new result on screen in Brain's open thread is read without a tap, once (owner 12-06: read on one app, read on all)", async () => {
+    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain, worker_sessions: [docs], conversations: { "brain-host": [result()] } }) });
+    await app.waitFor("id:work-result", { timeout: 10_000 });
+    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_read").length > 0, { timeout: 5_000 });
+    expect(framesOf(app.host.posts(), "brain_work_read")[0]).toMatchObject({ id: "w1" });
+    // The computer has not said it is read yet (this fake keeps it unread): the app does not ask again and again.
+    await app.wait(1_500);
+    expect(framesOf(app.host.posts(), "brain_work_read").length).toBe(1);
+  }, 20_000);
+
   test("live with several Workers: three Worker lines and \"N more\"; a line pushes its Session, \"more\" Work detail", async () => {
     const joined = (id: string, live: boolean) => ({ session_id: id, name: `Worker ${id}`, provider: "claude", state: live ? "running" : "done", summary: live ? `working on ${id}` : `${id} done`, live, joined_at: "2026-11-12T11:00:00Z", ended_at: live ? undefined : "2026-11-12T11:10:00Z", updated_at: "2026-11-12T11:10:00Z" });
     const current_work = [{ work_id: "w1", revision: 3, title: "Ship the docs", status: "running", unread_result: false, attempt_session_id: "d",

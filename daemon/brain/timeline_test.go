@@ -238,7 +238,7 @@ func TestMarkWorkReadClearsTimelineUnread(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := newTestService(t, store, nil, nil)
-	if err := service.MarkWorkRead(item.ID); err != nil {
+	if _, err := service.MarkWorkRead(item.ID); err != nil {
 		t.Fatal(err)
 	}
 	items, err := store.ThreadTimeline(threadID, 0)

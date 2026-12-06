@@ -100,7 +100,7 @@ func TestThreadTimelineViewFollowsEveryChangeToTheTimeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("a card")
-	if err := store.MarkTimelineWorkCardsRead("work-1"); err != nil {
+	if _, err := store.MarkTimelineWorkCardsRead("work-1"); err != nil {
 		t.Fatal(err)
 	}
 	check("a card read")

@@ -24,19 +24,10 @@ type openRequestsCache struct {
 }
 
 // OpenRequestCount is how many requests on this computer wait for the
-// person, the count other computers show beside its name ("1 needs you"):
-//
-//   - each Brain Work that asks a question and is not done, cancelled or
-//     snoozed (current_work: question set, snoozed_until absent or past);
-//   - each visible Session: its pending approvals for the app, or one when it
-//     needs you without one (blocked on an identified prompt, or
-//     needs_attention on a Session the owner started: a delegated Worker's
-//     own report is Brain's);
-//   - Brain's own Session, one while it is blocked on an identified prompt.
-//
-// A blocked action Brain holds is Brain's, not the person's, until Brain
-// hands it over. DSH interactions are not counted (they live in the
-// Session's own runtime).
+// person, the count other computers show beside its name ("1 needs you")
+// and the red dot on their cat: openRequestsOf. A blocked action Brain holds
+// is Brain's, not the person's, until Brain hands it over. DSH interactions
+// are not counted (they live in the Session's own runtime).
 func (s *Server) OpenRequestCount() int {
 	s.openRequests.mu.Lock()
 	defer s.openRequests.mu.Unlock()
@@ -50,27 +41,63 @@ func (s *Server) OpenRequestCount() int {
 }
 
 func (s *Server) countOpenRequests(now time.Time) int {
-	count := 0
+	var current []brain.CurrentWork
+	var host *classifier.Worker
 	if s.brain != nil {
 		if snapshot, err := s.liveSnapshot(); err == nil {
-			count += openWorkQuestions(snapshot.CurrentWork, now)
+			current = snapshot.CurrentWork
 		}
 		if hostID := s.brain.CurrentHostSessionID(); hostID != "" {
-			if host := s.lookupWorker(hostID); host != nil && host.State == classifier.StateBlocked && host.Prompt != nil {
-				count++
-			}
+			host = s.lookupWorker(hostID)
 		}
 	}
-	for _, worker := range s.currentVisibleWorkerSessions() {
-		approvals := len(s.pendingApprovals(worker.ID))
+	return openRequestsOf(current, host, s.currentVisibleWorkerSessions(), s.pendingApprovals, now)
+}
+
+// openRequestsOf is the needs-you count, the one rule the app's Needs you
+// list follows too (client/core/tray/model.ts requestsOf; both are held to
+// client/core/tray/testdata/needs-you.json):
+//
+//   - each Work that asks a question and is not done, cancelled or snoozed,
+//     whatever kind it is (Brain's resource checks included): a question is
+//     always the person's to answer, and the app shows it under Needs you;
+//   - Brain's own Session, one while it is blocked on an identified prompt;
+//   - each visible Session: its pending decisions (an AskUserQuestion is not
+//     one: it is the prompt on its terminal), else one when it asks the owner
+//     (asksOwner: a prompt on its terminal, or needs_attention on a Session
+//     the owner started; a delegated Worker's own report is Brain's).
+func openRequestsOf(current []brain.CurrentWork, host *classifier.Worker, workers []*classifier.Worker, approvals func(workerID string) []ApprovalWire, now time.Time) int {
+	count := openWorkQuestions(current, now)
+	if host != nil && host.State == classifier.StateBlocked && host.Prompt != nil {
+		count++
+	}
+	for _, worker := range workers {
+		if worker == nil || worker.Hidden {
+			continue
+		}
+		decisions := 0
+		if approvals != nil {
+			for _, approval := range approvals(worker.ID) {
+				if !isQuestionApprovalWire(approval) {
+					decisions++
+				}
+			}
+		}
 		switch {
-		case approvals > 0:
-			count += approvals
+		case decisions > 0:
+			count += decisions
 		case asksOwner(worker, 0):
 			count++
 		}
 	}
 	return count
+}
+
+// isQuestionApprovalWire is an agent's question to the person
+// (AskUserQuestion) listed with its decisions: the app answers it as the
+// prompt on the Session's terminal, so it is that one request, not another.
+func isQuestionApprovalWire(approval ApprovalWire) bool {
+	return strings.EqualFold(strings.TrimSpace(approval.Tool), "askuserquestion")
 }
 
 func openWorkQuestions(current []brain.CurrentWork, now time.Time) int {

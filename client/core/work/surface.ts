@@ -195,7 +195,7 @@ const RESOURCE_PRESSURE_WORK_PREFIX = "resource-pressure:";
 /**
  * Current Work as slips, needs-you first. Closed Work, Calendar occurrences
  * that have not run yet (Calendar owns those) and Brain's resource telemetry
- * are left out.
+ * are left out, unless they ask the person a question.
  */
 /**
  * A result stays under Back this long before it counts as a decision nobody took. It stays where it is, never in
@@ -263,7 +263,7 @@ export function brainWorkSurface(
       // Back, or answered, for over a day and Brain has not moved it.
       stuck = "no_decision";
     }
-    if (work.question) {
+    if (asksQuestion(work)) {
       group = "needs";
       status = "needs";
       statusLabel = "Needs you";
@@ -291,7 +291,7 @@ export function brainWorkSurface(
       title: shownTitle(work.shown) || brainWorkTitle(work.title),
       who: worker ? workerWho(worker) : undefined,
       project: projectName(worker?.cwd) || undefined,
-      summary: work.question
+      summary: asksQuestion(work)
         ? work.question
         : stuck === "outcome_unknown"
           ? "The Worker's Session ended without a result. Ask Brain to check, or close it."
@@ -413,8 +413,19 @@ function isSurfacedWork(work: BrainCurrentWork): boolean {
   // Closed Work leaves at once, unless it brought back a result you haven't read.
   if (work.status === "cancelled") return false;
   if (work.status === "done") return work.unread_result;
+  // A question is the person's whatever Work asks it, Brain's resource check included: the computer counts it for
+  // every other app's dot (daemon openRequestsOf), so it is here for that dot to lead to (owner 12-06).
+  if (asksQuestion(work)) return true;
   if (work.work_id.startsWith(RESOURCE_PRESSURE_WORK_PREFIX)) return false;
   return !(work.status === "open" && work.wake?.kind === "calendar_result");
+}
+
+/**
+ * The Work asks the person something now: a question on Work that is not closed (a done Work's leftover question
+ * asks nothing). The same rule as the computer's count (client/core/tray/testdata/needs-you.json).
+ */
+export function asksQuestion(work: Pick<BrainCurrentWork, "status" | "question">): boolean {
+  return Boolean(work.question?.trim()) && work.status !== "done" && work.status !== "cancelled";
 }
 
 /**

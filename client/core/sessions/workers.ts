@@ -522,7 +522,7 @@ function stringArraysEqual(left: string[], right: string[]): boolean {
   return true;
 }
 
-function normalizeWorker(
+export function normalizeWorker(
   agent: RawWorker,
   serverId: string,
   serverName: string,
