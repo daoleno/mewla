@@ -322,6 +322,8 @@ after_restore() {
 # offline" with a Try again cell, which is tapped. (The daemon's last_seen_at is not updated per connection.)
 wait_connected() {
   local xml
+  # A snapshot saved before the app id moved to ai.mewla has no Dev app yet (first-run.sh installs it fresh).
+  adb -s "$serial" shell pm path "$pkg" 2>/dev/null | grep -q package: || return 0
   for _ in $(seq 1 40); do
     xml="$(screen)"
     if grep -q 'Tell Brain' <<< "$xml" && ! grep -q 'is offline' <<< "$xml"; then sleep 1; return 0; fi
