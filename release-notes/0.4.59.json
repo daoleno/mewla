@@ -1,0 +1,8 @@
+{
+  "version": "0.4.59",
+  "date": "2026-12-07",
+  "highlights": [],
+  "fixes": [
+    "Mewla for Android has a new app id, ai.mewla: install it once and pair it once."
+  ]
+}
