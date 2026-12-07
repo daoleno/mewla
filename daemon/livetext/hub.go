@@ -187,6 +187,26 @@ func (h *Hub) Replies(sessionID string) []Reply {
 	return out
 }
 
+// OldestID is the id of the oldest reply the hub holds, in any Session (0 when
+// it holds none). Reply ids only grow and are shared by every Session, so what
+// a subscriber kept of replies older than this is never read again.
+func (h *Hub) OldestID() uint64 {
+	if h == nil {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var oldest uint64
+	for _, list := range h.sessions {
+		for _, r := range list {
+			if oldest == 0 || r.id < oldest {
+				oldest = r.id
+			}
+		}
+	}
+	return oldest
+}
+
 // pruneLocked drops the Session's replies that ended more than keep ago and
 // returns the rest.
 func (h *Hub) pruneLocked(sessionID string, now time.Time) []*reply {

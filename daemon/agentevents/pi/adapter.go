@@ -73,7 +73,7 @@ func (a Adapter) PrepareLaunch(command string) (agentevents.Launch, error) {
 // own, or that already names an extension, is left as it is.
 func (a Adapter) HiddenLaunch(command string) string {
 	if a.LiveExtensionPath == "" || work.InferWorkerProvider(command) != work.WorkerProviderPi ||
-		strings.Contains(command, " -e ") {
+		strings.Contains(command, " -e ") || strings.Contains(command, work.PiNoExtensionsFlag) {
 		return command
 	}
 	if _, present, err := work.ProviderResumeToken(work.WorkerProviderPi, command); err != nil || !present {

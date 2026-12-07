@@ -179,6 +179,10 @@ func TestHiddenLaunchGivesABrainHostTheLiveOnlyExtensionAndNothingElse(t *testin
 			t.Errorf("%q became %q", command, got)
 		}
 	}
+	// A run that opts out of extensions (a scheduled action) stays without them.
+	if noExt := host + " " + work.PiNoExtensionsFlag; a.HiddenLaunch(noExt) != noExt {
+		t.Errorf("a no-extensions launch gained one: %q", a.HiddenLaunch(noExt))
+	}
 	if got := (Adapter{}).HiddenLaunch(host); got != host {
 		t.Errorf("without a live extension: %q", got)
 	}

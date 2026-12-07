@@ -603,3 +603,22 @@ func TestSessionLiveRowsShowAPiReplyUntilItsFinalRowLands(t *testing.T) {
 		t.Fatalf("final row not sent as the live row's growth: %+v", out[0])
 	}
 }
+
+// Reply ids are shared by every Session: reading one Session's replies keeps
+// what another Session's older replies were admitted and shown as.
+func TestReadingOneSessionKeepsAnotherSessionsAdmittedReplies(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	hub.OpenStream("host", "pi", "pi:1").Text(0, "old reply")   // id 1: the host's
+	hub.OpenStream("worker", "pi", "pi:2").Text(0, "new reply") // id 2: a Worker's
+	srv.liveAdmitted.Store(uint64(1), true)
+	srv.liveShown.Store("pi:1:1", liveShownBody{reply: 1, body: "old reply"})
+	srv.forgetAdmitted(hub.Replies("worker")) // a Worker chat's tick: only reply 2 in hand
+	if _, ok := srv.liveAdmitted.Load(uint64(1)); !ok {
+		t.Fatal("another Session's admitted reply was forgotten")
+	}
+	if _, ok := srv.liveShown.Load("pi:1:1"); !ok {
+		t.Fatal("another Session's shown row was forgotten")
+	}
+}

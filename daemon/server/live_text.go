@@ -131,6 +131,11 @@ func (s *Server) forgetAdmitted(held []livetext.Reply) {
 	for _, reply := range held[1:] {
 		oldest = min(oldest, reply.ID)
 	}
+	// Reply ids are shared by every Session the hub holds (Brain's host and any
+	// Pi Worker): a Session's own replies alone would call the others' old.
+	if any := s.liveText.OldestID(); any != 0 {
+		oldest = min(oldest, any)
+	}
 	s.liveAdmitted.Range(func(key, _ any) bool {
 		if id, ok := key.(uint64); ok && id < oldest {
 			s.liveAdmitted.Delete(key)
