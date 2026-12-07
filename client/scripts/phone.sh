@@ -314,7 +314,7 @@ after_restore() {
   adb -s "$serial" shell "timeout 60 sh -c 'n=0; while [ \$n -lt 5 ]; do if timeout 2 nc -z -w 1 10.0.2.2 $dev_port 2>/dev/null; then n=\$((n+1)); else n=0; fi; done'" \
     || die "the guest cannot reach the dev server at 10.0.2.2:$dev_port (is the dev server up?)"
   adb -s "$serial" shell am force-stop "$pkg"
-  adb -s "$serial" shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+  adb -s "$serial" shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1 || true  # a snapshot saved before the app id moved to ai.mewla has no such app: first-run.sh installs it fresh
   sleep 4 # the screen still shows the old frame for a moment
 }
 
