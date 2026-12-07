@@ -112,7 +112,8 @@ const FOREIGN_FRAME = /chrome-extension:\/\/ URL of different extension/;
 const TAKEN = /Detached while handling command|Debugger is not attached|chrome-extension:\/\/ URL of different extension/;
 // The agent's own steps in a tab (not what Playwright sets up in every tab it is given): the tab they go to is the
 // one the agent works in, and its window shows it, so the person's view of the window is the agent's page now.
-const ACTS_IN_TAB = /^(Page\.(navigate|reload|navigateToHistoryEntry|bringToFront)|Input\.|Runtime\.callFunctionOn$|DOM\.setFileInputFiles$)/;
+// A page Playwright is given gets evaluations of its own at once (Runtime.*), so only navigation and input count.
+const ACTS_IN_TAB = /^(Page\.(navigate|reload|navigateToHistoryEntry|bringToFront)|Input\.(dispatch\w+|insertText|imeSetComposition)|DOM\.setFileInputFiles)$/;
 // What Playwright turns on in a tab that a new debugger session no longer has
 // (besides every Domain.enable): put back after a heal, in the order sent.
 const SESSION_STATE = new Set([

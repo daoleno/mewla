@@ -315,6 +315,71 @@ func TestInlineMenuE2E(t *testing.T) {
 	}
 	t.Logf("Chrome took the page %d times; each time it was the agent's again: %s", healed, raw)
 
+	// 12-07, the owner's case: the person types into a sign-in in the agent's window from Screen, and the password
+	// manager's menu comes as their click focuses the field. Their keys reach the page all the same, through the
+	// extension's own debugger in a tab the agent's tools do not hold (one Chrome took, one left for the person).
+	bridge.mu.Lock()
+	personKey := fmt.Sprintf("c%s-%d", bridge.run, bridge.nextID)
+	bridge.mu.Unlock()
+	personTab := extensionEval(t, `chrome.tabs.query({}).then(async ts => { const a = ts.find(x => x.url && x.url.startsWith('`+site.URL+`') && !x.url.endsWith('/person')); const n = await chrome.tabs.create({ windowId: a.windowId, url: '`+site.URL+`/', active: true }); return String(n.id); })`)
+	time.Sleep(1500 * time.Millisecond)
+	var personWS string
+	for _, target := range cdpTargets(t) {
+		if target["type"] == "page" && fmt.Sprint(target["url"]) == site.URL+"/" {
+			personWS = fmt.Sprint(target["webSocketDebuggerUrl"])
+		}
+	}
+	t.Logf("the person's tab %s, in the agent's window: %s", personTab, extensionEval(t, `chrome.tabs.query({}).then(ts => JSON.stringify(ts.map(x => ({id: x.id, win: x.windowId, active: x.active, url: x.url}))))`))
+	at := func(id string) (float64, float64) {
+		var xy [2]float64
+		raw := evalIn(t, personWS, `(() => { const r = document.getElementById('`+id+`').getBoundingClientRect(); return JSON.stringify([r.left + r.width/2 + (outerWidth - innerWidth), r.top + r.height/2 + (outerHeight - innerHeight)]); })()`)
+		_ = json.Unmarshal([]byte(raw), &xy)
+		return xy[0], xy[1]
+	}
+	click := func(x, y float64) {
+		for _, kind := range []string{"mousePressed", "mouseReleased"} {
+			if err := bridge.PageInput(personKey, PageInput{Method: "Input.dispatchMouseEvent", Params: map[string]any{"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1}}); err != nil {
+				t.Fatalf("the person's click: %v", err)
+			}
+		}
+	}
+	keys := func(text string) {
+		for _, r := range text {
+			for _, down := range []bool{true, false} {
+				params := map[string]any{"type": "keyUp", "key": string(r)}
+				if down {
+					params["type"], params["text"] = "keyDown", string(r)
+				}
+				if err := bridge.PageInput(personKey, PageInput{Method: "Input.dispatchKeyEvent", Params: params}); err != nil {
+					t.Fatalf("the person's key: %v", err)
+				}
+				time.Sleep(15 * time.Millisecond)
+			}
+		}
+	}
+	value := func(id string) string {
+		var v string
+		_ = json.Unmarshal([]byte(evalIn(t, personWS, `JSON.stringify(document.getElementById('`+id+`').value)`)), &v)
+		return v
+	}
+	if personWS == "" {
+		t.Fatal("the person's tab is not open")
+	}
+	beforePerson := detaches()
+	x, y := at("email")
+	click(x, y)
+	time.Sleep(wait)
+	keys("person@example.com")
+	for i := 0; i < 50 && value("email") != "person@example.com"; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := value("email"); got != "person@example.com" {
+		t.Fatalf("the person typed into the sign-in with the menu up; it has %q (detaches %d)", got, detaches()-beforePerson)
+	}
+	menus := evalIn(t, personWS, `String(document.querySelectorAll('body > div[popover]').length)`)
+	t.Logf("the person's keys reached the sign-in (the menu's frames now %s, Chrome took the tab %d times meanwhile)", menus, detaches()-beforePerson)
+	extensionEval(t, `chrome.tabs.remove(`+personTab+`).then(() => 'ok')`)
+
 	// A page that cannot be had back: the tab goes to another extension's own page. The agent's Worker is told,
 	// through the extension, its native host and the bridge, and the window stays.
 	if os.Getenv("MEWLA_E2E_EXTENSIONS") != "" {

@@ -232,9 +232,11 @@ tabs.set(8, { id: 8, windowId: 3, url: 'about:blank', active: false });
 frames = 0;
 assert.ok(!(await command('chrome.debugger.attach', [{ tabId: 8 }, '1.3'])).error);
 const tab8 = (method, params = {}) => command('chrome.debugger.sendCommand', [{ tabId: 8 }, method, params]);
-// What Playwright sets up in a tab it is given does not bring the tab up.
+// What Playwright sets up in a tab it is given does not bring the tab up, nor its evaluations there (it evaluates in
+// every new page at once: on real Chrome a Runtime.callFunctionOn brought a stale tab back to the front).
 assert.ok(!(await tab8('Page.enable')).error);
 assert.ok(!(await tab8('Runtime.evaluate', { expression: '1' })).error);
+assert.ok(!(await tab8('Runtime.callFunctionOn', { functionDeclaration: '() => 1' })).error);
 await settle();
 assert.deepEqual(tabUpdates, []);
 // The agent's own step in it does.

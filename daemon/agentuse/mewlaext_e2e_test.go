@@ -147,6 +147,15 @@ func TestMewlaExtensionE2E(t *testing.T) {
 			},
 			Closed: func(key string) { agentWins.Closed(key) },
 		})
+	} else if runtime.GOOS == "linux" && os.Getenv("MEWLA_E2E_PLACED") == "1" {
+		// The agent's window with a place of its own, as on a Mac's agent display (not minimized, as it is in the
+		// person's Chrome with no agent display): here the test's whole X display.
+		svc.SetAgentDisplay(AgentDisplayHooks{
+			Hold: func(string) (WindowBounds, error) {
+				return WindowBounds{Left: 0, Top: 0, Width: 1600, Height: 1000}, nil
+			},
+			Release: func(string) {},
+		})
 	}
 	svc.executable = func() (string, error) { return mewla, nil }
 	extDir, err := svc.ExtensionDir()
@@ -413,6 +422,55 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	personType("s3cret")
 	waitTyped("pw", "s3cret")
 	t.Logf("the person's click and keys reached the left sign-in page (window %s, app in front %d)", windowKey, frontAppPID())
+
+	// 12-07: the window showed a tab the agent no longer worked in (Chrome had taken it from the agent, which went on
+	// in another tab behind it): the person saw a stale step and their keys went there. The tab of the agent's action
+	// comes to the front, and the person's keys reach it.
+	tabsOfWindow := func() string {
+		return extensionEval(t, `chrome.tabs.query({}).then(ts => JSON.stringify(ts.filter(x => x.url && x.url.includes('/signin')).map(x => ({id: x.id, win: x.windowId, active: x.active, url: x.url}))))`)
+	}
+	staleID := extensionEval(t, `chrome.tabs.query({}).then(async ts => { const s = ts.find(x => x.url && x.url.endsWith('/signin')); const t = await chrome.tabs.create({ windowId: s.windowId, url: '`+site.URL+`/signin?stale=1', active: true }); return String(t.id); })`)
+	time.Sleep(time.Second)
+	t.Logf("a stale tab %s is in front: %s", staleID, tabsOfWindow())
+	out = mcp.call(t, "browser_navigate", map[string]any{"url": site.URL + "/signin?step=2"})
+	if !strings.Contains(out, "step=2") {
+		t.Fatalf("navigate to step 2: %s", out)
+	}
+	var front []map[string]any
+	for i := 0; i < 30; i++ {
+		_ = json.Unmarshal([]byte(tabsOfWindow()), &front)
+		ok := false
+		for _, tab := range front {
+			if tab["active"] == true && strings.Contains(fmt.Sprint(tab["url"]), "step=2") {
+				ok = true
+			}
+		}
+		if ok {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Logf("after the agent's step in its own tab: %s", tabsOfWindow())
+	var stepWS string
+	for _, target := range cdpTargets(t) {
+		if target["type"] == "page" && strings.HasSuffix(fmt.Sprint(target["url"]), "step=2") {
+			stepWS = fmt.Sprint(target["webSocketDebuggerUrl"])
+		}
+	}
+	if stepWS == "" {
+		t.Fatal("the agent's step-2 page is not open")
+	}
+	signinWS = stepWS
+	time.Sleep(time.Second)
+	x, y = fieldAt("email")
+	personClick(x, y)
+	personType("front@example.com")
+	waitTyped("email", "front@example.com")
+	t.Logf("the person's keys reached the tab the agent acts in, not the stale one in front before")
+	extensionEval(t, `chrome.tabs.remove(`+staleID+`).then(() => 'ok')`)
+	if out := mcp.call(t, "browser_navigate", map[string]any{"url": site.URL + "/signin"}); !strings.Contains(out, "signin") {
+		t.Fatalf("back to the sign-in: %s", out)
+	}
 
 	// A sign-in whose form is a frame of another site (Apple's is), isolated
 	// in a process of its own: the click and the keys reach the frame's field.
