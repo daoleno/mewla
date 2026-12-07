@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -241,4 +242,84 @@ func TestStripJSCommentsKeepsLinesAndStrings(t *testing.T) {
 	if strings.Count(out, "\n") != strings.Count(in, "\n") || !strings.Contains(out, "'//' c") || strings.Contains(out, "x") {
 		t.Fatalf("stripJSComments = %q", out)
 	}
+}
+
+// A map written for a person in Chinese says so; the page then speaks
+// Chinese in its own headings and labels, and stays English for a language
+// the renderer has no table for.
+func TestRenderChromeFollowsMapLanguage(t *testing.T) {
+	root := fixtureRepo(t)
+	target, err := Resolve(root, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(context.Background(), target, false); err != nil {
+		t.Fatal(err)
+	}
+	render := func(language string) (string, RenderResult) {
+		t.Helper()
+		judgment := Judgment{
+			Language: language,
+			Summary:  Summary{What: "一家商店。"},
+			Layers:   []Layer{{Name: "入口", Modules: []string{"cmd/shop"}}},
+			Flows:    []Flow{{Name: "下单", Steps: []FlowStep{{Text: "main 启动服务", Cite: Cite{File: "cmd/shop/main.go", Line: 6, Symbol: "server.Serve()"}}}}},
+		}
+		raw, _ := json.Marshal(judgment)
+		if err := os.WriteFile(filepath.Join(target.Dir, JudgmentFile), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		result, err := Render(target.Dir, time.Unix(0, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := os.ReadFile(result.Page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(page), result
+	}
+
+	zh, result := render("zh-CN")
+	if result.Fatal() != 0 || result.Checks["ok"] != 1 {
+		t.Fatalf("checks = %v; problems %v", result.Checks, result.Problems)
+	}
+	for _, want := range []string{`<html lang="zh-CN">`, " — 代码地图</title>", `"language":"zh-CN"`, `"tab_architecture":"架构"`, `"h_flows":"关键流程"`, `"foot_checks":"共检查 {total} 处引用`, `"layer_other":"其他"`} {
+		if !strings.Contains(zh, want) {
+			t.Fatalf("zh-CN page lacks %s", want)
+		}
+	}
+	// Modules the layers do not list land in the Chinese "other" layer.
+	if !strings.Contains(zh, `"name":"其他"`) {
+		t.Fatal("unlisted modules are not under the Chinese layer name")
+	}
+	// Every label the page asks for by key has a Chinese entry.
+	keys := append(pageLabelKeys(t), "badge_observed", "badge_inferred", "tab_overview", "tab_architecture", "tab_flows", "tab_change", "tab_start")
+	for _, key := range keys {
+		if _, ok := chromeZhCN[key]; !ok {
+			t.Errorf("page.html asks for label %q that the zh-CN table lacks", key)
+		}
+	}
+
+	for _, language := range []string{"", "fr", "xx-YY"} {
+		en, _ := render(language)
+		if !strings.Contains(en, `<html lang="en">`) || !strings.Contains(en, " — repo map</title>") || strings.Contains(en, `"chrome"`) || strings.Contains(en, "代码地图") {
+			t.Fatalf("language %q did not give the English page", language)
+		}
+	}
+	if got := pageLanguage(" zh_cn "); got != langZhCN {
+		t.Fatalf("pageLanguage(zh_cn) = %q", got)
+	}
+}
+
+// pageLabelKeys lists the keys page.html passes to L(...).
+func pageLabelKeys(t *testing.T) []string {
+	t.Helper()
+	var keys []string
+	for _, m := range regexp.MustCompile(`\bL\("([a-z_0-9]+)"\s*[,)]`).FindAllStringSubmatch(pageTemplate, -1) {
+		keys = append(keys, m[1])
+	}
+	if len(keys) < 50 {
+		t.Fatalf("found only %d label keys in page.html", len(keys))
+	}
+	return keys
 }

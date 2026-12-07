@@ -32,6 +32,15 @@ them after reading the code. Every place an agent cites is checked against
 the code before the page is written. A citation that does not hold shows as
 broken, and the page footer counts how many were checked.
 
+## Language
+
+The page is written for the person who asked. Ask in Chinese and the agent
+writes `map.json` in Chinese and sets its `language` field to `zh-CN`; the
+renderer then sets `<html lang>` and shows the page's own headings and labels
+(Architecture, Key flows, Where to start and the rest) in Chinese too. A
+missing or unknown `language` gives the English page. Code identifiers, file
+paths and commands are never translated.
+
 ## How it works
 
 Mewla installs a Skill named `repo-map` for each agent on the computer

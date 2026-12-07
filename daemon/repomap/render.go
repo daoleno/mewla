@@ -57,7 +57,11 @@ type pageData struct {
 	Repo       RepoInfo `json:"repo"`
 	Totals     Totals   `json:"totals"`
 	RenderedAt string   `json:"rendered_at"`
-	Summary    struct {
+	// Language is the language the page speaks ("en" or "zh-CN"); Chrome
+	// holds the page's own labels for it, empty for English.
+	Language string            `json:"language"`
+	Chrome   map[string]string `json:"chrome,omitempty"`
+	Summary  struct {
 		What   string     `json:"what"`
 		Who    string     `json:"who"`
 		Stack  []string   `json:"stack"`
@@ -118,8 +122,9 @@ func Render(dir string, now time.Time) (RenderResult, error) {
 	if err != nil {
 		return RenderResult{}, err
 	}
-	title := facts.Repo.Name + " — repo map"
-	page := strings.Replace(pageTemplate, "__TITLE__", html.EscapeString(title), 1)
+	title := facts.Repo.Name + " — " + chromeLabel(data.Chrome, "title_suffix", "repo map")
+	page := strings.Replace(pageTemplate, `<html lang="en">`, `<html lang="`+data.Language+`">`, 1)
+	page = strings.Replace(page, "__TITLE__", html.EscapeString(title), 1)
 	page = strings.Replace(page, "__MAP_DATA__", string(raw), 1)
 	pagePath := filepath.Join(dir, PageFile)
 	if err := writeFileAtomic(pagePath, []byte(page)); err != nil {
@@ -138,6 +143,8 @@ func buildPage(facts *Facts, j *Judgment, now time.Time) (pageData, []Problem, m
 	c.checkModules(facts, j)
 	var data pageData
 	data.Repo, data.Totals, data.RenderedAt = facts.Repo, facts.Totals, now.UTC().Format(time.RFC3339)
+	data.Language = pageLanguage(j.Language)
+	data.Chrome = chromeTable(data.Language)
 	data.Summary.What, data.Summary.Who, data.Summary.Stack = j.Summary.What, j.Summary.Who, j.Summary.Stack
 	for i, s := range j.Summary.Run {
 		data.Summary.Run = append(data.Summary.Run, pageStep{Text: s.Text, Cite: c.check(fmt.Sprintf("summary.run[%d]", i), s.Cite, false)})
@@ -170,9 +177,9 @@ func buildPage(facts *Facts, j *Judgment, now time.Time) (pageData, []Problem, m
 		}
 	}
 	if len(other) > 0 {
-		name := "Other"
+		name := chromeLabel(data.Chrome, "layer_other", "Other")
 		if len(data.Layers) == 0 {
-			name = "Modules"
+			name = chromeLabel(data.Chrome, "layer_modules", "Modules")
 		}
 		for _, id := range other {
 			layerOf[id] = len(data.Layers)

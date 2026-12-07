@@ -41,6 +41,7 @@ Write it with these exact keys; the renderer refuses unknown ones. Every citatio
 
 ```json
 {
+  "language": "en",
   "summary": {
     "what": "One or two sentences: what this is and what it does for whom.",
     "who": "Who uses it and how (one sentence).",
@@ -73,6 +74,8 @@ Write it with these exact keys; the renderer refuses unknown ones. Every citatio
   "glossary": [{"term": "Worker", "meaning": "…", "file": "…", "line": 10, "symbol": "type Worker"}]
 }
 ```
+
+**Language.** Write every sentence of `map.json` in the language of the person who asked for the map (their message, not the repository's), and set `"language"` to that language's tag, such as `"zh-CN"`. For English use `"en"` (or leave it out). The page's own headings and labels follow the tag where the renderer has a table for it (today `zh-CN`; any other tag keeps English labels). Code identifiers, file paths, symbols, commands and standard terms engineers use in English (Safe, Roles, CCTP, quote) stay as they are in the code; explain each standard term once in the glossary. Never change a citation to translate. Write short, plain sentences, not word-for-word translation. Chinese labels are wider: keep layer notes to a few words, and check the page at 390 px and 1280 px for clipped or overflowing text.
 
 What good looks like:
 

@@ -165,19 +165,20 @@ dl.gloss dd { margin: 2px 0 0; color: var(--text); font-size: 14px; }
 footer { padding: 28px 0 60px; color: var(--muted); font-size: 13px; }
 footer p { margin: 4px 0; }
 .problems { margin: 8px 0 0; padding-left: 18px; }
+:lang(zh) { --sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif; }
 .muted { color: var(--muted); }
 .empty-note { color: var(--muted); font-style: italic; font-size: 14px; }
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <div class="eyebrow">Repo map</div>
+  <div class="eyebrow" id="eyebrow">Repo map</div>
   <h1 id="name"></h1>
   <div class="meta" id="meta"></div>
 </div></header>
 <nav class="tabs"><div class="wrap">
   <a href="#overview" class="on">Overview</a><a href="#architecture">Architecture</a><a href="#flows">Flows</a><a href="#change">Change</a><a href="#start">Start here</a>
-  <button class="theme" id="theme" type="button" aria-label="Switch theme">◐</button>
+  <button class="theme" id="theme" type="button" aria-label="Switch theme" title="Switch theme">◐</button>
 </div></nav>
 <main class="wrap">
   <section id="overview"></section>
@@ -195,6 +196,23 @@ footer p { margin: 4px 0; }
   var LAYER_COLORS = ["--l0", "--l1", "--l2", "--l3", "--l4", "--l5", "--l6", "--l7"];
   var modById = {};
   D.modules.forEach(function (m) { modById[m.id] = m; });
+  // Chrome labels: English is written at the call site; D.chrome (a table the renderer fills for a known language) replaces it.
+  var C = D.chrome || {};
+  function L(key, en, vars) {
+    var out = C[key] != null ? C[key] : en;
+    if (vars) for (var k in vars) out = out.split("{" + k + "}").join(String(vars[k]));
+    return out;
+  }
+  // Text width in latin-letter units: a CJK character takes two.
+  function clipW(text, max) {
+    var w = 0, out = "";
+    for (var i = 0; i < text.length; i++) {
+      var cw = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/.test(text[i]) ? 2 : 1;
+      if (w + cw > max) return out.replace(/\s+$/, "") + "…";
+      w += cw; out += text[i];
+    }
+    return text;
+  }
 
   function h(tag, attrs) {
     var el = document.createElement(tag);
@@ -218,7 +236,7 @@ footer p { margin: 4px 0; }
   function fmt(n) { return n >= 10000 ? (n / 1000).toFixed(0) + "k" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n); }
   function day(s) { return s ? s.slice(0, 10) : ""; }
   function colorOf(m) { return "var(" + LAYER_COLORS[(m && m.layer >= 0 ? m.layer : 7) % LAYER_COLORS.length] + ")"; }
-  function badge(kind) { return h("span", { class: "badge " + (kind === "observed" ? "obs" : "inf"), text: kind }); }
+  function badge(kind) { return h("span", { class: "badge " + (kind === "observed" ? "obs" : "inf"), text: L("badge_" + kind, kind) }); }
   function shortPath(p) { var parts = p.split("/"); return parts.length > 3 ? "…/" + parts.slice(-2).join("/") : p; }
   function blobURL(c) {
     if (!D.repo.web_url || !D.repo.commit || !c || !c.file) return "";
@@ -230,7 +248,7 @@ footer p { margin: 4px 0; }
   function cite(c, host) {
     if (!c || !c.file) return null;
     var label = (window.innerWidth < 700 ? shortPath(c.file) : c.file) + (c.line ? ":" + c.line : "");
-    var btn = h("button", { class: "cite " + (c.status || ""), type: "button", title: c.file + (c.line ? ":" + c.line : "") + (c.problem ? " — " + c.problem : c.status === "moved" ? " — corrected from line " + c.was : ""), text: label });
+    var btn = h("button", { class: "cite " + (c.status || ""), type: "button", title: c.file + (c.line ? ":" + c.line : "") + (c.problem ? " — " + c.problem : c.status === "moved" ? L("cite_moved", " — corrected from line {n}", { n: c.was }) : ""), text: label });
     var open = null;
     btn.addEventListener("click", function (ev) {
       ev.stopPropagation();
@@ -244,8 +262,8 @@ footer p { margin: 4px 0; }
   function snippet(c) {
     var url = blobURL(c);
     var box = h("div", { class: "snip" },
-      h("div", { class: "hd" }, h("span", { text: c.file + (c.line ? ":" + c.line : "") }), url ? h("a", { href: url, target: "_blank", rel: "noopener", text: "open ↗" }) : null));
-    if (c.status === "broken") box.appendChild(h("div", { class: "why", text: "Not verified: " + c.problem }));
+      h("div", { class: "hd" }, h("span", { text: c.file + (c.line ? ":" + c.line : "") }), url ? h("a", { href: url, target: "_blank", rel: "noopener", text: L("open", "open ↗") }) : null));
+    if (c.status === "broken") box.appendChild(h("div", { class: "why", text: L("not_verified", "Not verified: {why}", { why: c.problem }) }));
     if (c.snippet && c.snippet.length) {
       var pre = h("pre");
       c.snippet.forEach(function (line, i) {
@@ -265,11 +283,19 @@ footer p { margin: 4px 0; }
 
   // ---------- Header
   document.getElementById("name").textContent = D.repo.name;
+  document.getElementById("eyebrow").textContent = L("eyebrow", "Repo map");
+  [["overview", "Overview"], ["architecture", "Architecture"], ["flows", "Flows"], ["change", "Change"], ["start", "Start here"]].forEach(function (t) {
+    var a = document.querySelector('nav.tabs a[href="#' + t[0] + '"]');
+    if (a) a.textContent = L("tab_" + t[0], t[1]);
+  });
+  var themeLabel = L("switch_theme", "Switch theme");
+  document.getElementById("theme").setAttribute("aria-label", themeLabel);
+  document.getElementById("theme").setAttribute("title", themeLabel);
   var meta = [];
   if (D.repo.branch) meta.push(D.repo.branch + " @ " + (D.repo.commit || "").slice(0, 9));
-  if (D.repo.date) meta.push("commit " + day(D.repo.date));
-  meta.push("mapped " + day(D.rendered_at));
-  if (D.repo.dirty) meta.push("working tree had uncommitted changes");
+  if (D.repo.date) meta.push(L("meta_commit", "commit {date}", { date: day(D.repo.date) }));
+  meta.push(L("meta_mapped", "mapped {date}", { date: day(D.rendered_at) }));
+  if (D.repo.dirty) meta.push(L("meta_dirty", "working tree had uncommitted changes"));
   var metaEl = document.getElementById("meta");
   metaEl.textContent = meta.join(" · ");
   if (D.repo.web_url) { metaEl.appendChild(document.createTextNode(" · ")); metaEl.appendChild(h("a", { href: D.repo.web_url, target: "_blank", rel: "noopener", text: D.repo.web_url.replace(/^https:\/\//, "") })); }
@@ -291,14 +317,14 @@ footer p { margin: 4px 0; }
     var langs = (t.languages || []).slice(0, 7);
     var other = t.code - langs.reduce(function (a, l) { return a + l.code; }, 0);
     var bar = h("div", { class: "langbar" }, langs.map(function (l, i) { return h("i", { style: "width:" + (100 * l.code / Math.max(t.code, 1)) + "%;background:var(" + langColors[i] + ")" }); }));
-    var legend = h("div", { class: "legend" }, langs.map(function (l, i) { return h("span", { style: "--c:var(" + langColors[i] + ")", text: l.name + " " + Math.round(100 * l.code / Math.max(t.code, 1)) + "%" }); }), other > 0 ? h("span", { style: "--c:var(--faint)", text: "other " + Math.round(100 * other / Math.max(t.code, 1)) + "%" }) : null);
-    var stats = [[fmt(t.code), "code lines"], [fmt(t.files), "source files"], [String(D.modules.length), "modules"]];
-    if (D.git) { stats.push([fmt(D.git.commits), "commits" + (D.git.shallow ? " (recent)" : "")]); stats.push([String(D.git.authors.length), "authors, " + D.git.window_days + "d"]); }
-    stats.push([fmt(t.test_code), "test lines"]);
+    var legend = h("div", { class: "legend" }, langs.map(function (l, i) { return h("span", { style: "--c:var(" + langColors[i] + ")", text: l.name + " " + Math.round(100 * l.code / Math.max(t.code, 1)) + "%" }); }), other > 0 ? h("span", { style: "--c:var(--faint)", text: L("lang_other", "other") + " " + Math.round(100 * other / Math.max(t.code, 1)) + "%" }) : null);
+    var stats = [[fmt(t.code), L("stat_code", "code lines")], [fmt(t.files), L("stat_files", "source files")], [String(D.modules.length), L("stat_modules", "modules")]];
+    if (D.git) { stats.push([fmt(D.git.commits), D.git.shallow ? L("stat_commits_recent", "commits (recent)") : L("stat_commits", "commits")]); stats.push([String(D.git.authors.length), L("stat_authors", "authors, {d}d", { d: D.git.window_days })]); }
+    stats.push([fmt(t.test_code), L("stat_tests", "test lines")]);
     function stepList(title, items) {
       if (!items || !items.length) return null;
       return [h("h3", { text: title }), h("ul", { class: "steps" }, items.map(function (st) {
-        var command = st.text.length < 100 && !/^[A-Z]/.test(st.text) && !/[.;:,]\s/.test(st.text);
+        var command = st.text.length < 100 && !/^[A-Z]/.test(st.text) && !/[.;:,]\s/.test(st.text) && !/^[\u2e80-\u9fff\uff00-\uffef]/.test(st.text) && !/[\u3002\uff1b\uff1a\uff0c]/.test(st.text);
         var li = h("li", null, h("div", { class: command ? "cmd" : "cmd prose", text: st.text }));
         var c = cite(st.cite, li);
         if (c) li.appendChild(h("div", null, c));
@@ -306,15 +332,15 @@ footer p { margin: 4px 0; }
       }))];
     }
     add(sec, [
-      h("h2", null, "What it is", badge("inferred")),
+      h("h2", null, L("h_what", "What it is"), badge("inferred")),
       h("div", { class: "card" },
-        s.what ? h("p", { class: "what", text: s.what }) : h("p", { class: "empty-note", text: "No summary written yet." }),
+        s.what ? h("p", { class: "what", text: s.what }) : h("p", { class: "empty-note", text: L("no_summary", "No summary written yet.") }),
         s.who ? h("p", { class: "who", text: s.who }) : null,
         s.stack && s.stack.length ? h("div", { class: "chips" }, s.stack.map(function (x) { return h("span", { class: "chip", text: x }); })) : null,
         h("div", { class: "stats" }, stats.map(function (x) { return h("div", { class: "stat" }, h("b", { text: x[0] }), h("span", { text: x[1] })); })),
         bar, legend,
-        stepList("How to run it", s.run),
-        stepList("How it ships", s.deploy))
+        stepList(L("h_run", "How to run it"), s.run),
+        stepList(L("h_ship", "How it ships"), s.deploy))
     ]);
   })();
 
@@ -322,14 +348,14 @@ footer p { margin: 4px 0; }
   var arch, svg, panel, selected = null, boxEls = {};
   (function () {
     var sec = document.getElementById("architecture");
-    add(sec, [h("h2", null, "Architecture", badge("observed"), badge("inferred")),
-      h("p", { class: "lede", text: "Boxes are modules sized by code lines; arrows are real references between them: imports, and in Rust the types one file uses from another. Layers and names are read from the code. Tap a box." })]);
+    add(sec, [h("h2", null, L("h_arch", "Architecture"), badge("observed"), badge("inferred")),
+      h("p", { class: "lede", text: L("arch_lede", "Boxes are modules sized by code lines; arrows are real references between them: imports, and in Rust the types one file uses from another. Layers and names are read from the code. Tap a box.") })]);
     var grid = h("div", { class: "arch-grid" });
     arch = h("div", { class: "arch" });
     svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "edges");
     arch.appendChild(svg);
-    panel = h("aside", { class: "panel card empty" }, "Tap a module to see what it does, its key files, and what uses it.");
+    panel = h("aside", { class: "panel card empty" }, L("panel_empty", "Tap a module to see what it does, its key files, and what uses it."));
     var maxCode = Math.max.apply(null, D.modules.map(function (m) { return m.code; }).concat([1]));
     D.layers.forEach(function (layer, li) {
       var band = h("div", { class: "band", style: "--c:var(" + LAYER_COLORS[li % LAYER_COLORS.length] + ")" },
@@ -343,14 +369,14 @@ footer p { margin: 4px 0; }
           onclick: function (ev) { ev.stopPropagation(); select(selected === id ? null : id); } },
           h("span", { class: "t", text: m.title || id.split("/").pop() }),
           m.title ? h("span", { class: "p", text: id }) : null,
-          h("span", { class: "n", text: fmt(m.code) + " lines · " + m.files + (m.files === 1 ? " file" : " files") }));
+          h("span", { class: "n", text: L("box_n", fmt(m.code) + " lines · " + m.files + (m.files === 1 ? " file" : " files"), { lines: fmt(m.code), files: m.files }) }));
         boxEls[id] = el;
         boxes.appendChild(el);
       });
       band.appendChild(boxes);
       arch.appendChild(band);
     });
-    add(sec, h("div", { class: "keyrow" }, h("span", { style: "--c:var(--in)" }, h("i"), "uses the selected module"), h("span", { style: "--c:var(--out)" }, h("i"), "used by it"), h("span", { style: "--c:var(--edge)" }, h("i"), "other references (wide screens)")));
+    add(sec, h("div", { class: "keyrow" }, h("span", { style: "--c:var(--in)" }, h("i"), L("key_in", "uses the selected module")), h("span", { style: "--c:var(--out)" }, h("i"), L("key_out", "used by it")), h("span", { style: "--c:var(--edge)" }, h("i"), L("key_edge", "other references (wide screens)"))));
     grid.appendChild(arch);
     grid.appendChild(panel);
     sec.appendChild(grid);
@@ -373,37 +399,37 @@ footer p { margin: 4px 0; }
     panel.className = "panel card open";
     panel.innerHTML = "";
     function rel(list, key) {
-      if (!list.length) return h("p", { class: "muted", style: "margin:0;font-size:13px", text: "None." });
+      if (!list.length) return h("p", { class: "muted", style: "margin:0;font-size:13px", text: L("none", "None.") });
       return h("ul", { class: "rel" }, list.slice(0, 14).map(function (e) {
         var li = h("li", null, modChip(e[key], function (ev) { ev.stopPropagation(); select(e[key]); }), h("span", { class: "cnt", text: "×" + e.count }));
         var c = cite(e.sample, li);
         if (c) li.appendChild(c);
         return li;
-      }), list.length > 14 ? h("li", { class: "cnt", text: "… " + (list.length - 14) + " more" }) : null);
+      }), list.length > 14 ? h("li", { class: "cnt", text: L("more", "… {n} more", { n: list.length - 14 }) }) : null);
     }
     add(panel, [
-      h("button", { class: "close", type: "button", text: "Close", onclick: function (ev) { ev.stopPropagation(); select(null); } }),
+      h("button", { class: "close", type: "button", text: L("close", "Close"), onclick: function (ev) { ev.stopPropagation(); select(null); } }),
       h("h3", { text: m.title || id }),
       h("div", { class: "mono muted", style: "overflow-wrap:anywhere", text: id + (m.layer_name ? " · " + m.layer_name : "") }),
       m.purpose ? h("p", { style: "margin:10px 0 0" }, m.purpose, " ", badge("inferred")) : null,
       h("div", { class: "kv" },
-        h("div", null, h("b", { text: fmt(m.code) }), "code lines"),
-        h("div", null, h("b", { text: String(m.files) }), "files"),
-        h("div", null, h("b", { text: fmt(m.test_code || 0) }), "test lines"),
-        h("div", null, h("b", { text: String(m.commits || 0) }), "commits " + (D.git ? D.git.window_days + "d" : "")),
-        h("div", null, h("b", { text: String(m.recent || 0) }), "last 30d"),
-        h("div", null, h("b", { text: day(m.last) || "—" }), "last change")),
-      m.kind === "rest" ? [h("div", { class: "sub", text: "Folds these small folders" }), h("div", { class: "chips" }, m.paths.map(function (p) { return h("span", { class: "chip mono", text: p }); }))] : null,
-      m.key && m.key.length ? [h("div", { class: "sub", text: "Key files" }), h("ul", { class: "rel" }, m.key.map(function (k) {
+        h("div", null, h("b", { text: fmt(m.code) }), L("kv_code", "code lines")),
+        h("div", null, h("b", { text: String(m.files) }), L("kv_files", "files")),
+        h("div", null, h("b", { text: fmt(m.test_code || 0) }), L("kv_tests", "test lines")),
+        h("div", null, h("b", { text: String(m.commits || 0) }), (D.git ? L("kv_commits_w", "commits {d}d", { d: D.git.window_days }) : L("kv_commits", "commits"))),
+        h("div", null, h("b", { text: String(m.recent || 0) }), L("kv_recent", "last 30d")),
+        h("div", null, h("b", { text: day(m.last) || "—" }), L("kv_last", "last change"))),
+      m.kind === "rest" ? [h("div", { class: "sub", text: L("folds", "Folds these small folders") }), h("div", { class: "chips" }, m.paths.map(function (p) { return h("span", { class: "chip mono", text: p }); }))] : null,
+      m.key && m.key.length ? [h("div", { class: "sub", text: L("key_files", "Key files") }), h("ul", { class: "rel" }, m.key.map(function (k) {
         var li = h("li", { style: "display:block" });
         var c = cite(k.cite, li);
         add(li, [c, k.why ? h("div", { style: "font-size:13px;margin-top:2px", text: k.why }) : null]);
         return li;
       }))] : null,
-      h("div", { class: "sub", text: "Used by (" + callers.length + ")" }), rel(callers, "from"),
-      h("div", { class: "sub", text: "Uses (" + callees.length + ")" }), rel(callees, "to"),
-      h("div", { class: "sub", text: "Largest files" }), h("div", { class: "chips" }, (m.top_files || []).map(function (f) { return h("span", { class: "chip mono", text: f }); })),
-      m.authors && m.authors.length ? [h("div", { class: "sub", text: "Who works here" }), h("div", { class: "chips" }, m.authors.map(function (a) { return h("span", { class: "chip", text: a.name + " · " + a.count }); }))] : null
+      h("div", { class: "sub", text: L("used_by", "Used by ({n})", { n: callers.length }) }), rel(callers, "from"),
+      h("div", { class: "sub", text: L("uses", "Uses ({n})", { n: callees.length }) }), rel(callees, "to"),
+      h("div", { class: "sub", text: L("largest", "Largest files") }), h("div", { class: "chips" }, (m.top_files || []).map(function (f) { return h("span", { class: "chip mono", text: f }); })),
+      m.authors && m.authors.length ? [h("div", { class: "sub", text: L("who_works", "Who works here") }), h("div", { class: "chips" }, m.authors.map(function (a) { return h("span", { class: "chip", text: a.name + " · " + a.count }); }))] : null
     ]);
     panel.scrollTop = 0;
     drawEdges();
@@ -461,9 +487,9 @@ footer p { margin: 4px 0; }
   // ---------- Flows
   (function () {
     var sec = document.getElementById("flows");
-    add(sec, [h("h2", null, "Key flows", badge("inferred")),
-      h("p", { class: "lede", text: "What happens, step by step, with the line where each step lives. Tap a location to read it." })]);
-    if (!D.flows.length) { sec.appendChild(h("p", { class: "empty-note", text: "No flows written yet." })); return; }
+    add(sec, [h("h2", null, L("h_flows", "Key flows"), badge("inferred")),
+      h("p", { class: "lede", text: L("flows_lede", "What happens, step by step, with the line where each step lives. Tap a location to read it.") })]);
+    if (!D.flows.length) { sec.appendChild(h("p", { class: "empty-note", text: L("no_flows", "No flows written yet.") })); return; }
     var wrap = h("div", { class: "flows" });
     D.flows.forEach(function (f) {
       var card = h("div", { class: "card flow" }, h("h3", { text: f.name }), f.summary ? h("p", { class: "sum", text: f.summary }) : null);
@@ -497,7 +523,7 @@ footer p { margin: 4px 0; }
       el("line", { x1: x, y1: 30, x2: x, y2: hgt - 6, stroke: "var(--border)", "stroke-dasharray": "3 4" });
       el("rect", { x: x - col / 2 + 6, y: 4, width: col - 12, height: 24, rx: 7, fill: "var(--surface-2)", stroke: colorOf(m) });
       var label = m ? (m.title || a.split("/").pop()) : a;
-      el("text", { x: x, y: 20, "text-anchor": "middle", "font-size": 11.5, fill: "var(--text)", "font-weight": 600 }, label.length > 20 ? label.slice(0, 19) + "…" : label);
+      el("text", { x: x, y: 20, "text-anchor": "middle", "font-size": 11.5, fill: "var(--text)", "font-weight": 600 }, clipW(label, 20));
     });
     var prev = null;
     f.steps.forEach(function (st, i) {
@@ -514,7 +540,7 @@ footer p { margin: 4px 0; }
       el("text", { x: x, y: y + 4, "text-anchor": "middle", "font-size": 10.5, "font-weight": 700, fill: "var(--text)" }, String(i + 1));
       var t = st.text || "";
       var lx = from === a ? x + 24 : Math.min(fx, x) + 12;
-      el("text", { x: lx, y: y - 7, "font-size": 10.5, fill: "var(--muted)" }, t.length > 34 ? t.slice(0, 33) + "…" : t);
+      el("text", { x: lx, y: y - 7, "font-size": 10.5, fill: "var(--muted)" }, clipW(t, 34));
       prev = a;
     });
     var defs = document.createElementNS(NS, "defs");
@@ -526,48 +552,48 @@ footer p { margin: 4px 0; }
   // ---------- Change
   (function () {
     var sec = document.getElementById("change");
-    add(sec, [h("h2", null, "Where change happens", badge("observed")),
-      h("p", { class: "lede", text: D.git ? "From git history: the " + D.git.window_days + " days before the mapped commit (" + D.git.window_commits + " commits)." : "Not a git repository: no history." })]);
+    add(sec, [h("h2", null, L("h_change", "Where change happens"), badge("observed")),
+      h("p", { class: "lede", text: D.git ? L("change_lede", "From git history: the {d} days before the mapped commit ({n} commits).", { d: D.git.window_days, n: D.git.window_commits }) : L("no_git", "Not a git repository: no history.") })]);
     if (!D.git) return;
     var maxScore = Math.max.apply(null, D.hotspots.map(function (x) { return x.score; }).concat([1]));
-    var hot = h("div", { class: "card" }, h("h3", { style: "margin-top:0", text: "Hotspots: changed often and large" }),
+    var hot = h("div", { class: "card" }, h("h3", { style: "margin-top:0", text: L("h_hot", "Hotspots: changed often and large") }),
       h("ul", { class: "bars" }, D.hotspots.slice(0, 10).map(function (x) {
-        return h("li", null, h("div", { class: "lbl" }, h("span", { class: "mono", text: x.path }), h("span", { text: x.commits + " commits · " + fmt(x.code) + " lines" })),
+        return h("li", null, h("div", { class: "lbl" }, h("span", { class: "mono", text: x.path }), h("span", { text: L("hot_n", "{c} commits · {l} lines", { c: x.commits, l: fmt(x.code) }) })),
           h("div", { class: "bar", style: "--c:" + colorOf(modById[x.module]) }, h("i", { style: "width:" + (100 * x.score / maxScore) + "%" })));
       })));
     var active = D.modules.slice().sort(function (a, b) { return (b.commits || 0) - (a.commits || 0); }).slice(0, 10);
     var maxC = Math.max.apply(null, active.map(function (m) { return m.commits || 0; }).concat([1]));
-    var mods = h("div", { class: "card" }, h("h3", { style: "margin-top:0", text: "Busiest modules (all / last 30 days)" }),
+    var mods = h("div", { class: "card" }, h("h3", { style: "margin-top:0", text: L("h_busy", "Busiest modules (all / last 30 days)") }),
       h("ul", { class: "bars" }, active.map(function (m) {
         var who = (m.authors || []).slice(0, 2).map(function (a) { return a.name; }).join(", ");
         return h("li", null, h("div", { class: "lbl" }, h("span", null, m.title || m.id), h("span", { text: (m.commits || 0) + " / " + (m.recent || 0) + (who ? " · " + who : "") })),
           h("div", { class: "bar", style: "--c:" + colorOf(m) }, h("i", { style: "width:" + (100 * (m.recent || 0) / maxC) + "%" }), h("i", { style: "width:" + (100 * ((m.commits || 0) - (m.recent || 0)) / maxC) + "%" })));
       })));
-    var commits = h("div", { class: "card" }, h("h3", { style: "margin-top:0", text: "Recent movement" }),
+    var commits = h("div", { class: "card" }, h("h3", { style: "margin-top:0", text: L("h_recent", "Recent movement") }),
       h("ul", { class: "commits" }, (D.git.recent || []).slice(0, 10).map(function (c) {
         return h("li", null, h("span", { text: c.subject }), h("span", { class: "m", text: day(c.date) + " · " + c.author + " · " + c.sha.slice(0, 7) }),
           c.modules && c.modules.length ? h("div", { class: "chips" }, c.modules.slice(0, 4).map(function (id) { return modChip(id); })) : null);
       })));
-    var people = h("div", { class: "card" }, h("h3", { style: "margin-top:0", text: "Who works here" }),
+    var people = h("div", { class: "card" }, h("h3", { style: "margin-top:0", text: L("who_works", "Who works here") }),
       h("div", { class: "chips" }, D.git.authors.map(function (a) { return h("span", { class: "chip", text: a.name + " · " + a.count }); })),
-      h("p", { class: "muted", style: "font-size:13px;margin:10px 0 0", text: "Commits in the window. Per module: tap a box in Architecture." }));
+      h("p", { class: "muted", style: "font-size:13px;margin:10px 0 0", text: L("people_note", "Commits in the window. Per module: tap a box in Architecture.") }));
     add(sec, h("div", { class: "two" }, hot, mods, commits, people));
   })();
 
   // ---------- Start here
   (function () {
     var sec = document.getElementById("start");
-    add(sec, [h("h2", null, "Where to start", badge("inferred")),
-      h("p", { class: "lede", text: "Read these in order." })]);
+    add(sec, [h("h2", null, L("h_start", "Where to start"), badge("inferred")),
+      h("p", { class: "lede", text: L("start_lede", "Read these in order.") })]);
     if (D.start.length) {
       sec.appendChild(h("div", { class: "card" }, h("ol", { class: "start" }, D.start.map(function (s) {
         var li = h("li");
         add(li, [cite(s.cite, li), h("div", { class: "why", text: s.text })]);
         return li;
       }))));
-    } else sec.appendChild(h("p", { class: "empty-note", text: "No reading list written yet." }));
+    } else sec.appendChild(h("p", { class: "empty-note", text: L("no_start", "No reading list written yet.") }));
     if (D.glossary.length) {
-      add(sec, [h("h3", { text: "Glossary" }), h("div", { class: "card" }, h("dl", { class: "gloss" }, D.glossary.map(function (t) {
+      add(sec, [h("h3", { text: L("h_gloss", "Glossary") }), h("div", { class: "card" }, h("dl", { class: "gloss" }, D.glossary.map(function (t) {
         var dd = h("dd", null, t.meaning, " ");
         var c = cite(t.cite, dd);
         if (c) dd.appendChild(c);
@@ -583,10 +609,10 @@ footer p { margin: 4px 0; }
     var total = (ch.ok || 0) + (ch.moved || 0) + (ch.unchecked || 0) + (ch.broken || 0);
     var methods = Object.keys(D.methods || {}).sort().map(function (k) { return k + ": " + D.methods[k]; }).join("; ");
     add(f, [
-      h("p", null, h("b", { text: "Observed" }), " facts (sizes, arrows, history) come from ", h("code", { text: "mewla repo-map scan" }), " at " + (D.repo.commit || "this working tree").slice(0, 9) + ". ",
-        h("b", { text: "Inferred" }), " text (names, layers, flows, explanations) was written by an agent reading the code; every place it cites was checked against the code."),
-      h("p", { text: total + " citations checked: " + (ch.ok || 0) + " exact, " + (ch.moved || 0) + " corrected to the line holding the symbol, " + (ch.unchecked || 0) + " without a symbol to check, " + (ch.broken || 0) + " broken." }),
-      h("p", { text: "Imports: " + D.imports.resolved + " resolved, " + D.imports.unresolved + " unresolved. " + methods }),
+      h("p", null, h("b", { text: L("foot_observed", "Observed") }), L("foot_obs_1", " facts (sizes, arrows, history) come from "), h("code", { text: "mewla repo-map scan" }), L("foot_obs_2", " at {c}. ", { c: (D.repo.commit || L("this_tree", "this working tree")).slice(0, 9) }),
+        h("b", { text: L("foot_inferred", "Inferred") }), L("foot_inf", " text (names, layers, flows, explanations) was written by an agent reading the code; every place it cites was checked against the code.")),
+      h("p", { text: L("foot_checks", "{total} citations checked: {ok} exact, {moved} corrected to the line holding the symbol, {unchecked} without a symbol to check, {broken} broken.", { total: total, ok: ch.ok || 0, moved: ch.moved || 0, unchecked: ch.unchecked || 0, broken: ch.broken || 0 }) }),
+      h("p", { text: L("foot_imports", "Imports: {r} resolved, {u} unresolved. {methods}", { r: D.imports.resolved, u: D.imports.unresolved, methods: methods }) }),
       D.problems && D.problems.filter(function (p) { return p.fatal; }).length ? h("ul", { class: "problems" }, D.problems.filter(function (p) { return p.fatal; }).slice(0, 12).map(function (p) { return h("li", { text: p.where + ": " + p.message }); })) : null
     ]);
   })();

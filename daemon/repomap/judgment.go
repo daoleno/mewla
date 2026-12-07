@@ -13,6 +13,9 @@ import (
 // Judgment is what the agent writes as map.json: the parts only reading the
 // code can give. Every place it names is a Cite the renderer checks.
 type Judgment struct {
+	// Language is the language the text below is written in (a tag such as
+	// "zh-CN"); the page's own labels follow it where it has them.
+	Language string                `json:"language,omitempty"`
 	Summary  Summary               `json:"summary"`
 	Layers   []Layer               `json:"layers"`
 	Modules  map[string]ModuleNote `json:"modules"`
