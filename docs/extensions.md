@@ -87,7 +87,7 @@ Mewla's own app registration with the provider:
 | Remote MCP | The service's own sign-in, or a token | Returns to the web UI's Extensions page |
 | GitHub | Device code, or import from `gh` | Code page opens in a new tab; Extensions updates when you're done |
 | Slack | Official Slack sign-in, in any Slack workspace. Your workspace may ask an admin to approve Mewla first. Needs this computer signed in to your Mewla account: Mewla's account service redeems and renews Slack's sign-in for it | Slack accepts only Mewla's page at `connect.mewla.ai` as its return address. On this computer (`http://localhost` or `http://127.0.0.1`) that page sends the browser straight back to Extensions. From any other web address it shows an address instead: copy it, paste it into the sign-in card in Mewla and choose **Continue** |
-| Hyperliquid | No sign-in and no setup to read; one API wallet key you paste to let Brain trade | Works everywhere; the key field is on the service's page |
+| Hyperliquid | No sign-in and no setup to read; one API wallet key you paste to let Brain trade | The key field is on the service's page in Mewla for Mac and the browser; the phone apps (Android and iOS) do not offer it, because the stores treat crypto trading as a financial feature. Reading, and keys already on the computer, work everywhere |
 
 Why Slack's return is not forwarded to every web address: the page at
 `connect.mewla.ai` receives a Slack code that only the Mewla that started the
@@ -582,7 +582,7 @@ and balances on Hyperliquid are public, so no key is involved. The account
 stays: you can switch it off, and a trading key comes and goes without
 touching it.
 
-Trading is a separate, optional step. To let Brain trade, open **Hyperliquid**
+Trading is a separate, optional step, set up in Mewla for Mac or the browser (the phone apps do not offer it). To let Brain trade, open **Hyperliquid**
 in Extensions, tap **Add API wallet key** under **Trading**, and paste one **API
 wallet key**. Create the API wallet on Hyperliquid's own site
 (`app.hyperliquid.xyz/API`; **Create an API wallet** opens it), approve it, and
