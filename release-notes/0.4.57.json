@@ -2,5 +2,7 @@
   "version": "0.4.57",
   "date": "2026-12-07",
   "highlights": [],
-  "fixes": []
+  "fixes": [
+    "A relay link that is dropped now closes at once instead of waiting up to 5 seconds on the relay."
+  ]
 }
