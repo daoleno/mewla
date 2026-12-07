@@ -45,6 +45,8 @@ type fakeControlWatcher struct {
 	// (ResolveOwnedGeneration itself), which may take a live Turn's control.
 	mutationChecks    []string
 	budgetedSubmitErr error
+	// delegatedErr is what SubmitDelegatedInput returns, submitting nothing, when set (a ledger's refusal).
+	delegatedErr error
 	// reclaimed are the Sessions Mewla closed after their Work was completed.
 	reclaimed map[string]bool
 	// idle are the Sessions that sit idle at their prompt.
@@ -368,6 +370,9 @@ func (w *fakeControlWatcher) SubmitDelegatedInput(
 	sessionID, payload, turnID string,
 	_ time.Time,
 ) (watcher.InputResult, error) {
+	if w.delegatedErr != nil {
+		return watcher.InputResult{Outcome: watcher.InputNotSubmitted, Receipt: turnID}, w.delegatedErr
+	}
 	err := w.submitInput(sessionID, payload)
 	resultTurnID := turnID
 	if w.delegatedResultID != "" {
