@@ -245,8 +245,7 @@ func TestMewlaExtensionE2E(t *testing.T) {
 		// it starts. The person is using something else: put Finder in front, so
 		// "Chrome never comes to the front" and "the front app is unchanged"
 		// mean something.
-		_ = exec.Command("/usr/bin/open", "-b", "com.apple.finder").Run()
-		time.Sleep(time.Second)
+		personInFinder(t, chrome.Process.Pid)
 	}
 	if runtime.GOOS == "darwin" {
 		// The person's page lost the focus to Finder: that is the "before".
@@ -254,6 +253,16 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	}
 	frontBefore := frontAppPID()
 	t.Logf("app in front before: %d (Chrome is %d)", frontBefore, chrome.Process.Pid)
+	// Where the app in front changes, on a Mac: each step says which app is in front after it (12-07: Chrome came
+	// in front of Finder between the first navigate and the person's click, and nobody could tell where).
+	frontAt := func(step string) {
+		if runtime.GOOS == "darwin" {
+			time.Sleep(300 * time.Millisecond) // the extension acts a moment after the bridge hands it a step
+			if now := frontAppPID(); now != frontBefore {
+				t.Logf("app in front after %s: %d (was %d, Chrome is %d)", step, now, frontBefore, chrome.Process.Pid)
+			}
+		}
+	}
 
 	status := svc.Refresh()
 	if status.Browser.State != BrowserReady {
@@ -278,12 +287,19 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	start := time.Now()
 	out := mcp.call(t, "browser_navigate", map[string]any{"url": site.URL + "/"})
 	t.Logf("navigate (%s): %s", time.Since(start).Round(time.Millisecond), firstLine(out))
+	frontAt("the first navigate")
 	if !strings.Contains(out, "agent page") {
 		t.Fatalf("navigate: %s", out)
 	}
 	t.Logf("person's window after navigate: %s", observePersonWindow(t))
 	if dir := os.Getenv("MEWLA_E2E_SHOTS"); dir != "" {
 		shotOfExtensionPage(t, filepath.Join(dir, "popup-agent-working.png"))
+		if runtime.GOOS == "darwin" {
+			// The shot opens the status page as a tab of the person's window (DevTools' /json/new), which brings
+			// Chrome in front on a Mac: the test's doing, not the agent's (12-07: the Mac rig's "app in front
+			// changed", red since 12-01). The person goes back to their app.
+			personInFinder(t, chrome.Process.Pid)
+		}
 	}
 	script := `async (page) => {
 	  await page.getByLabel('Name').fill('hello from the agent');
@@ -294,6 +310,7 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	start = time.Now()
 	out = mcp.call(t, "browser_run_code_unsafe", map[string]any{"code": script})
 	t.Logf("fill + click (%s): %s", time.Since(start).Round(time.Millisecond), firstLine(out))
+	frontAt("fill + click")
 	if hits.Load() != 1 || typed.Load().(string) != "hello from the agent" {
 		t.Fatalf("the server saw %d hits, value %q: %s", hits.Load(), typed.Load(), out)
 	}
@@ -345,6 +362,7 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	  return tries;
 	}`})
 	t.Logf("a fresh context and a raw CDP session: %s", out)
+	frontAt("a fresh context")
 
 	// 2026-11-21: a page an agent leaves for the person (a sign-in) after its
 	// last browser call: the person's clicks and keys from Screen reach its
@@ -354,6 +372,7 @@ func TestMewlaExtensionE2E(t *testing.T) {
 		t.Fatalf("navigate to the sign-in: %s", out)
 	}
 	time.Sleep(2 * time.Second) // the agent's turn is over: no browser call from here on
+	frontAt("the sign-in and the turn over")
 	bridge.mu.Lock()
 	windowKey := fmt.Sprintf("c%s-%d", bridge.run, bridge.nextID)
 	bridge.mu.Unlock()
@@ -412,9 +431,12 @@ func TestMewlaExtensionE2E(t *testing.T) {
 		}
 	}
 	x, y := fieldAt("email")
+	frontAt("reading the field")
 	// A tap and typing straight after it (a desktop keyboard, a phone's key bar): the keys come after the click.
 	personClick(x, y)
+	frontAt("the person's click")
 	personType("person@example.com")
+	frontAt("the person's keys")
 	waitTyped("email", "person@example.com")
 	x, y = fieldAt("pw")
 	personClick(x, y)
@@ -548,7 +570,12 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	if displayBounds != nil && runtime.GOOS == "darwin" {
 		// 12-07: a page left for the person, brought onto the Mac's own screen in front, and put back.
 		worker, _ := workerOf.Load(windowKey)
-		frontOnTheMac(t, agentWins, fmt.Sprint(worker), bridge, *displayBounds)
+		frontOnTheMac(t, agentWins, fmt.Sprint(worker), bridge, *displayBounds, chrome.Process.Pid)
+		// Brought onto the Mac's screen, Chrome came in front, as it should; the person, done with the page, goes back
+		// to their own app, and from there on no agent may bring Chrome in front again.
+		personInFinder(t, chrome.Process.Pid)
+		person, frontBefore = observePersonWindow(t), frontAppPID()
+		t.Logf("the person is back in their own app (%d); their Chrome window: %s", frontBefore, person)
 	}
 	agentWindows := countWindows(t)
 	if agentWindows != 2 {
@@ -1022,6 +1049,25 @@ func shotOfExtensionPage(t *testing.T, path string) {
 }
 
 // frontAppPID is the pid of the app in front on a Mac, 0 elsewhere.
+// personInFinder puts Finder in front, as if the person were using it, and waits until it stays there (Chrome,
+// started by the test or opening a tab for it, can come in front a moment later).
+func personInFinder(t *testing.T, chromePID int) {
+	t.Helper()
+	steady := 0
+	for i := 0; i < 40 && steady < 6; i++ {
+		if i == 0 || frontAppPID() == chromePID {
+			_ = exec.Command("/usr/bin/open", "-b", "com.apple.finder").Run()
+			steady = 0
+		} else {
+			steady++
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if front := frontAppPID(); front == chromePID {
+		t.Fatalf("Chrome stays in front of Finder (pid %d)", front)
+	}
+}
+
 func frontAppPID() int {
 	if runtime.GOOS != "darwin" {
 		return 0

@@ -257,7 +257,7 @@ func savePicture(t *testing.T, name string, pic vdisplay.Picture) {
 // out of the owner's sight): Leave keeps it, Front brings it onto the person's
 // display in front, holding the agent off, and Back puts it back on the agent
 // display and tells the waiting Worker the person is done.
-func frontOnTheMac(t *testing.T, aw *screen.AgentWindows, worker string, bridge *Bridge, agentDisplay WindowBounds) {
+func frontOnTheMac(t *testing.T, aw *screen.AgentWindows, worker string, bridge *Bridge, agentDisplay WindowBounds, chromePID int) {
 	t.Helper()
 	aw.SetKeep(bridge.KeepWindow)
 	aw.SetFront(func(key string, content image.Rectangle) (image.Rectangle, string, error) {
@@ -290,6 +290,10 @@ func frontOnTheMac(t *testing.T, aw *screen.AgentWindows, worker string, bridge 
 	time.Sleep(time.Second)
 	on := agentWindowBounds(t)
 	t.Logf("brought onto the Mac's own screen: window at %+v (agent display %+v), app in front %d", on, agentDisplay, frontAppPID())
+	// The person is at the Mac and does the page there: Chrome is the app in front, unlike anything an agent does.
+	if front := frontAppPID(); front != chromePID {
+		t.Errorf("the page brought onto the Mac's screen is not in front: the app in front is %d, Chrome is %d", front, chromePID)
+	}
 	if on.Left >= agentDisplay.Left && on.Left < agentDisplay.Left+agentDisplay.Width {
 		t.Fatalf("the window is still on the agent display: %+v", on)
 	}
