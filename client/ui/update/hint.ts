@@ -3,6 +3,7 @@ import { appUpdateMark, catUpdateHintOf, parseSeenUpdates, type SeenUpdates } fr
 import { catNeedsYou } from "../computer/state";
 import { openPage } from "../shell/nav";
 import { appUpdateOwner as owner } from "./update";
+import { newAppLink, openNewApp } from "./moved";
 
 /**
  * The phone's update hint (core/update/hint): the ink dot on home's cat while this app's update has not been seen,
@@ -28,8 +29,29 @@ export function markAppUpdateSeen(): void {
   void Storage.setItem(SEEN_KEY, JSON.stringify({ ...now, app: mark })).catch(() => {});
 }
 
-/** The ink dot on home's cat: this app's update waits, unseen, and nothing red is in front of it. */
-export const catUpdateHint = computed(() => PHONE && !catNeedsYou() && catUpdateHintOf({ app: appUpdateMark(owner().state()), seen: seen() }));
+/** The old app's move card (core/update/moved.ts) shows, at the top of Settings, until its button is pressed. */
+export const movedCard = computed(() => PHONE && newAppLink() !== null && seen() !== null && seen()!.moved !== "done");
+
+function markMoved(moved: "seen" | "done"): void {
+  const now = untracked(seen) ?? {};
+  if (now.moved === "done" || now.moved === moved) return;
+  seen.set({ ...now, moved });
+  void Storage.setItem(SEEN_KEY, JSON.stringify({ ...now, moved })).catch(() => {});
+}
+
+/** Settings showed the move card: the cat's dot goes, the card stays. */
+export function markMovedSeen(): void {
+  markMoved("seen");
+}
+
+/** The card's button: opens the new app's page and lets the card go (the row in About stays). */
+export function getNewApp(): void {
+  markMoved("done");
+  void openNewApp();
+}
+
+/** The ink dot on home's cat: this app's update (or the move card) waits, unseen, and nothing red is in front of it. */
+export const catUpdateHint = computed(() => PHONE && !catNeedsYou() && catUpdateHintOf({ app: appUpdateMark(owner().state()), moved: movedCard(), seen: seen() }));
 
 /** The cat's tap: its computer page, or, while its dot is this app's update, Settings (the update first) over it. */
 export function openCatPage(): void {

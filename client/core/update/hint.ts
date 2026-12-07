@@ -14,6 +14,8 @@ import type { AppUpdateState } from "./appUpdate";
 /** What the person has seen: this app's update mark. */
 export interface SeenUpdates {
   app?: string;
+  /** The old app's move card (core/update/moved.ts): "seen" once Settings showed it (the dot goes), "done" once its button was pressed (the card goes). */
+  moved?: "seen" | "done";
 }
 
 /** Which waiting update of this app it is (TestFlight: version and build); null while none waits. */
@@ -23,8 +25,8 @@ export function appUpdateMark(state: AppUpdateState): string | null {
 }
 
 /** Whether home's cat carries the ink dot: an update of this app waits that the person has not seen. */
-export function catUpdateHintOf(input: { app: string | null; /** Null until it has been read, so the dot never flashes at launch. */ seen: SeenUpdates | null }): boolean {
-  return Boolean(input.seen && input.app && input.seen.app !== input.app);
+export function catUpdateHintOf(input: { app: string | null; /** The move card shows and has not been seen. */ moved?: boolean; /** Null until it has been read, so the dot never flashes at launch. */ seen: SeenUpdates | null }): boolean {
+  return Boolean(input.seen && ((input.app && input.seen.app !== input.app) || (input.moved && !input.seen.moved)));
 }
 
 /** What is stored, read leniently: anything of the wrong shape reads as nothing seen. */
@@ -33,8 +35,8 @@ export function parseSeenUpdates(raw: string | null): SeenUpdates {
   try {
     const value = JSON.parse(raw) as unknown;
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-    const app = (value as Record<string, unknown>).app;
-    return typeof app === "string" ? { app } : {};
+    const { app, moved } = value as Record<string, unknown>;
+    return { ...(typeof app === "string" ? { app } : {}), ...(moved === "seen" || moved === "done" ? { moved } : {}) };
   } catch {
     return {};
   }

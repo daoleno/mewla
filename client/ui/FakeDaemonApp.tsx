@@ -4,6 +4,7 @@ import { host, signal, Storage } from "nsh";
 import type { AppUpdateState } from "../core/update/appUpdate";
 import { startApp } from "./App";
 import { bindAppUpdate } from "./update/update";
+import { newAppLink } from "./update/moved";
 import { installPlatform, platform } from "../core/platform";
 import { FakeDaemon, type FakeDaemonState } from "./testing/fakeDaemon";
 import { setScrollTraceSink } from "../core/timeline/scrollTrace";
@@ -35,6 +36,9 @@ if (appUpdateParam) {
   host.on<AppUpdateState>("app.appUpdate", (next) => state.set(next));
   bindAppUpdate({ state, pending: () => "update" in state(), start: () => {}, press: () => host.post("app.appUpdatePressed") });
 }
+// `params: { newApp: "https://…" }`: this is the old app and its new app is real (update/moved.ts).
+const newAppParam = (host.params as { newApp?: string }).newApp;
+if (newAppParam) newAppLink.set(newAppParam);
 // A test sends the computer's own news (a Session's update, a file changed there) with `app.host.send("app.daemonPush", frame)`.
 host.on<Record<string, unknown>>("app.daemonPush", (frame) => daemon.push(frame as { type: string }));
 // `app.host.send("app.conversation", { worker, upserts?, deletes?, activity?, snapshot? })`: a conversation's news to its followers.

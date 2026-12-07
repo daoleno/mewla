@@ -7,6 +7,7 @@ import { getDaemonUpdate, installDaemonUpdate } from "../../core/settings/comput
 import { isMacApp } from "../mac/app";
 import { isThisMac } from "../mac/local";
 import { servers } from "../session";
+import { checkMoved } from "./moved";
 import { AppUpdateController, type AppInstaller, type AppUpdateDeps, type DownloadProgress, type DownloadRequest } from "../../core/update/controller";
 
 /**
@@ -211,4 +212,5 @@ export const appUpdateButton = computed(() => isMacApp() && desktopUpdateButton(
 /** Once, at start (App.tsx): checks at launch and when the app comes back, at most every six hours. */
 export function startAppUpdate(): void {
   appUpdate.start();
+  void checkMoved();
 }

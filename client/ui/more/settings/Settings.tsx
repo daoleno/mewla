@@ -13,7 +13,8 @@ import { followVirtualScreen, virtualScreenState } from "../screen/VirtualScreen
 import type { PageNav } from "../routes";
 import { current } from "../../session";
 import { AboutUpdateRow } from "../../update/AboutUpdateRow";
-import { markAppUpdateSeen } from "../../update/hint";
+import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
+import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
 import { chooseUsage, followUsage, usageLockedText, usageState } from "./usage";
 
@@ -90,6 +91,7 @@ export function Settings(props: { nav: PageNav }) {
   effect(() => {
     const top = (props.nav.routes?.().length ?? depth) === depth;
     if (top && lifecycle() === "active" && appUpdateWaiting()) untracked(markAppUpdateSeen);
+    if (top && lifecycle() === "active" && movedCard()) untracked(markMovedSeen);
   });
   followFriends();
   if (!onWeb()) void loadStrongAlerts();
@@ -121,6 +123,7 @@ export function Settings(props: { nav: PageNav }) {
     <Page display title="Settings" testID="settings">
       {/* While this app's update waits, its row comes first (About is at the page's end); then it is About's again. */}
       <If when={appUpdateWaiting()}><Section testID="settings-update"><AboutUpdateRow /></Section></If>
+      <If when={movedCard()}><Section testID="settings-moved"><MovedCard /></Section></If>
       <Section title="Agents">
         <Row
           testID="settings-providers"
@@ -198,6 +201,7 @@ export function Settings(props: { nav: PageNav }) {
         <Row lead={tile("info")} title="Mewla" value={`Version ${manifest.version}`} accessibilityLabel={`Mewla, Version ${manifest.version}`} />
         <Row testID="settings-whats-new" lead={tile("bulb")} title="What's new" chevron onPress={() => openWhatsNew()} />
         <If when={!appUpdateWaiting()}><AboutUpdateRow /></If>
+        <MovedRow />
         <Row lead={tile("shield-check")} title="Privacy Policy" chevron onPress={() => void openUrl(PRIVACY_URL)} />
         <Row lead={tile("help")} title="Support" chevron onPress={() => void openUrl(SUPPORT_URL)} />
         <Row testID="settings-licenses" lead={tile("book")} title="Open-source Licenses" chevron onPress={() => props.nav.push({ name: "settings-licenses" })} />
