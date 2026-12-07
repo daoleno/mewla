@@ -20,6 +20,7 @@ function event() {
 const FOREIGN = 'Cannot access a chrome-extension:// URL of different extension';
 const tabs = new Map([[7, { id: 7, windowId: 3, url: 'https://github.com/sessions/sudo' }]]);
 const sent = []; // commands that reached Chrome: [method, params]
+const tabUpdates = []; // chrome.tabs.update calls: [tabId, props]
 let attached = new Set();
 let refuseAttach = []; // errors the next attaches throw, in order
 let failNext = ''; // an error the next page command throws
@@ -32,6 +33,7 @@ globalThis.chrome = {
   debugger: {
     onEvent: events.debuggerEvent, onDetach: events.debuggerDetach,
     attach: async target => {
+      if (attached.has(target.tabId)) throw new Error(`Another debugger is already attached to the tab with id: ${target.tabId}.`);
       const refusal = refuseAttach.shift();
       if (refusal) throw new Error(refusal);
       if (frames) throw new Error(FOREIGN);
@@ -50,6 +52,11 @@ globalThis.chrome = {
   tabs: {
     onCreated: events.tabsCreated, onRemoved: events.tabsRemoved,
     get: async id => { if (!tabs.has(id)) throw new Error('No tab with id ' + id); return { ...tabs.get(id) }; },
+    update: async (id, props) => {
+      tabUpdates.push([id, props]);
+      if (props.active) for (const tab of tabs.values()) if (tab.windowId === tabs.get(id).windowId) tab.active = false;
+      Object.assign(tabs.get(id), props);
+    },
     sendMessage: async (tabId, message) => {
       assert.equal(message.type, 'mewla-drop-foreign-frames');
       dropped.push(tabId);
@@ -69,7 +76,7 @@ globalThis.WebSocket = class {
   close() { this.readyState = 3; this.closed = true; }
 };
 
-const { RelayConnection, heals } = await import(pathToFileURL(process.argv[2]).href);
+const { RelayConnection, heals, sendAsPerson, personHolds } = await import(pathToFileURL(process.argv[2]).href);
 
 const settle = async (ms = 0) => { await new Promise(resolve => setTimeout(resolve, ms)); for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
 const ws = new WebSocket();
@@ -215,6 +222,83 @@ refuseAttach = [];
 tabs.get(7).url = 'https://github.com/sessions/sudo';
 await settle(1300);
 assert.match(notes.at(-1), /is yours again, as a new tab/);
+
+// ---- the tab the agent acts in is the one its window shows (12-07) --------------------------------------------
+// Chrome took the Groups tab from the agent, which went on in another tab of its window, behind it: the person's
+// view showed the old page a step behind, and their input went there.
+tabs.get(7).active = true;
+tabUpdates.length = 0;
+tabs.set(8, { id: 8, windowId: 3, url: 'about:blank', active: false });
+frames = 0;
+assert.ok(!(await command('chrome.debugger.attach', [{ tabId: 8 }, '1.3'])).error);
+const tab8 = (method, params = {}) => command('chrome.debugger.sendCommand', [{ tabId: 8 }, method, params]);
+// What Playwright sets up in a tab it is given does not bring the tab up.
+assert.ok(!(await tab8('Page.enable')).error);
+assert.ok(!(await tab8('Runtime.evaluate', { expression: '1' })).error);
+await settle();
+assert.deepEqual(tabUpdates, []);
+// The agent's own step in it does.
+assert.ok(!(await tab8('Page.navigate', { url: 'https://groups.google.com/' })).error);
+await settle();
+assert.deepEqual(tabUpdates, [[8, { active: true }]]);
+assert.equal(tabs.get(8).active, true);
+assert.equal(tabs.get(7).active, false);
+// A tab already in front is left as it is; a window kept out of the way (minimized) is never brought up.
+assert.ok(!(await tab8('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })).error);
+await settle();
+assert.equal(tabUpdates.length, 1);
+const hidden = new RelayConnection(new WebSocket(), { windowId: 3, minimize: true });
+hidden._show(7);
+await settle();
+assert.equal(tabUpdates.length, 1);
+hidden.close('done');
+
+// ---- the person's input reaches a tab the agent's tools do not hold ----------------------------------------
+// Tab 9: Chrome took it from the agent (a password manager's frame is in it), or the agent's tools let go of the
+// window it is in (a page left for the person). The extension's own debugger takes the person's input there.
+tabs.set(9, { id: 9, windowId: 3, url: 'https://accounts.example.com/', active: false });
+frames = 1;
+sent.length = 0;
+dropped.length = 0;
+await sendAsPerson(9, 'Input.dispatchKeyEvent', { type: 'keyDown', text: 'a' });
+assert.deepEqual(dropped, [9], "the other extension's frames were not taken out first");
+assert.ok(personHolds(9));
+assert.deepEqual(sent.map(([method]) => method), ['Emulation.setFocusEmulationEnabled', 'Input.dispatchKeyEvent']);
+// Kept for the next key: not attached again.
+await sendAsPerson(9, 'Input.dispatchKeyEvent', { type: 'keyUp' });
+assert.equal(sent.filter(([method]) => method === 'Emulation.setFocusEmulationEnabled').length, 1);
+// Chrome takes it mid-key (the menu came back as the click focused the field): attached again, the key sent again.
+failNext = 'Detached while handling command.';
+frames = 1;
+await sendAsPerson(9, 'Input.dispatchKeyEvent', { type: 'keyDown', text: 'b' });
+assert.deepEqual(sent.at(-1), ['Input.dispatchKeyEvent', { type: 'keyDown', text: 'b' }, undefined]);
+assert.ok(personHolds(9));
+// The relay routes the person's input: through the agent's debugger on a tab its tools hold, else the person's.
+sent.length = 0;
+await relay.inputTo(8, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: 5, y: 5 });
+assert.ok(!personHolds(8), "the person's debugger took a tab the agent's tools hold");
+assert.equal(sent.at(-1)[0], 'Input.dispatchMouseEvent');
+await relay.inputTo(9, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: 5, y: 5 });
+assert.ok(personHolds(9));
+// The agent's tools take the tab: the person's debugger lets go first, and the agent's attach goes through.
+assert.ok(!(await command('chrome.debugger.attach', [{ tabId: 9 }, '1.3'])).error);
+assert.ok(!personHolds(9));
+assert.ok(relay.attachedTabs.has(9));
+// Chrome took it from the agent on its own: the person's debugger is forgotten.
+await sendAsPerson(10, 'Input.dispatchKeyEvent', { type: 'keyUp' }).catch(() => {});
+tabs.set(10, { id: 10, windowId: 3, url: 'https://example.com/', active: false });
+await sendAsPerson(10, 'Input.dispatchKeyEvent', { type: 'keyUp' });
+assert.ok(personHolds(10));
+attached.delete(10);
+events.debuggerDetach.fire({ tabId: 10 }, 'target_closed');
+assert.ok(!personHolds(10));
+tabs.delete(8);
+tabs.delete(9);
+tabs.delete(10);
+attached.delete(8);
+attached.delete(9);
+relay.attachedTabs.delete(8);
+relay.attachedTabs.delete(9);
 
 // ---- a closed tab ends the connection, as ever -------------------------------------------------------------
 assert.ok(!(await command('chrome.debugger.attach', [{ tabId: 7 }, '1.3'])).error);

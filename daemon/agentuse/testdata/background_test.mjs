@@ -95,7 +95,7 @@ globalThis.chrome = {
   },
   tabGroups: { update: async () => {} },
   debugger: {
-    onEvent: chromeEvents.debuggerEvent, onDetach: chromeEvents.debuggerDetach, detach: async () => {}, attach: async () => {},
+    onEvent: chromeEvents.debuggerEvent, onDetach: chromeEvents.debuggerDetach, detach: async target => record('debugger.detach', target), attach: async target => record('debugger.attach', target),
     // The page's offset in its window takes a while to come back, as a real page's evaluation does.
     sendCommand: async (target, method, params) => {
       if (method === 'Runtime.evaluate') {
@@ -195,12 +195,21 @@ refuseInput = '';
 port.onMessage.fire(key('keyDown', 'd'));
 await settleInput();
 assert.deepEqual(told('input').at(-1), { type: 'input', id: 'phone' });
-// The page in front is not one the tools hold (the person opened a tab of their own there).
+// The page in front is not one the tools hold (12-07: Chrome took it from them for a password manager's frame;
+// or a page opened one of its own): the person's keys reach it all the same, through the extension's own debugger.
 const own = makeTab(agent.windowId);
 tabs.get(agent.tabId).active = false;
+calls.length = 0;
 port.onMessage.fire(key('keyDown', 'e'));
 await settleInput();
-assert.deepEqual(told('input').at(-1), { type: 'input', id: 'phone', message: "the page in front is not one the agent's browser tools hold" });
+assert.deepEqual(told('input').at(-1), { type: 'input', id: 'phone' });
+assert.deepEqual(callsOf('debugger.attach').map(call => call.args[0]), [{ tabId: own.id }]);
+assert.deepEqual(callsOf('debugger.sendCommand').at(-1).args.slice(0, 2), [{ tabId: own.id }, 'Input.dispatchKeyEvent']);
+// Chrome's own pages take nothing from Screen, and that is said.
+tabs.get(own.id).url = 'chrome://settings/';
+port.onMessage.fire(key('keyDown', 'f'));
+await settleInput();
+assert.match(told('input').at(-1).message, /one of Chrome's own/);
 tabs.delete(own.id);
 tabs.get(agent.tabId).active = true;
 // A window the extension does not have.
@@ -334,6 +343,12 @@ assert.equal(callsOf('windows.remove').length, 0, 'the window left for the perso
 assert.ok(!told('closed').some(message => message.id === 'kept'), 'the daemon was told the kept window closed');
 await hostMessage({ type: 'ping' });
 assert.ok(lastTold('pong').sessions.includes('kept'), 'the kept window has no session');
+// The person's input reaches the kept page with its agent's tools gone (Mewla for Mac's left page, 12-07).
+calls.length = 0;
+port.onMessage.fire({ type: 'input', id: 'kept', input: { method: 'Input.dispatchKeyEvent', params: { type: 'keyDown', key: 'x', text: 'x' } } });
+await settleInput();
+assert.ok(!told('input').some(message => message.id === 'kept' && message.message), 'input to the kept page was refused');
+assert.deepEqual(callsOf('debugger.sendCommand').at(-1).args.slice(0, 2), [{ tabId: kept.tabId }, 'Input.dispatchKeyEvent']);
 // The person goes on to the next step of the sign-in: the host is said again.
 tabs.get(kept.tabId).url = 'https://myaccount.google.com/';
 chromeEvents.tabsUpdated.fire(kept.tabId, { url: 'https://myaccount.google.com/' }, pageOf(tabs.get(kept.tabId)));

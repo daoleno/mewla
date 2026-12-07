@@ -18,6 +18,61 @@ export function debugLog(...args) {
   console.log('[Mewla]', ...args);
 }
 
+// The tabs of agent windows that the person's input from Screen reaches through a debugger of this extension's own,
+// because the agent's tools do not hold them: Chrome took the tab from them (another extension's frame) or they let
+// go of the window (a page left for the person). One extension has one debugger per tab, so it is let go at once
+// when the agent's tools take the tab again, and after a while without input (tabId → idle timer).
+const personTabs = new Map();
+const PERSON_IDLE_MS = 10_000;
+globalThis.chrome?.debugger?.onDetach?.addListener?.(source => {
+  if (source?.tabId === undefined || !personTabs.has(source.tabId))
+    return;
+  clearTimeout(personTabs.get(source.tabId));
+  personTabs.delete(source.tabId);
+});
+
+/** Whether the person's input holds the tab with a debugger of its own now. */
+export function personHolds(tabId) {
+  return personTabs.has(tabId);
+}
+
+/** Lets go of the person's debugger on the tab, if it has one: the agent's tools take the tab. */
+export async function releasePersonTab(tabId) {
+  if (tabId === undefined || !personTabs.has(tabId))
+    return;
+  clearTimeout(personTabs.get(tabId));
+  personTabs.delete(tabId);
+  await chrome.debugger.detach({ tabId }).catch(() => {});
+}
+
+/**
+ * Sends one of the person's DevTools commands to a tab the agent's tools do not hold, through the extension's own
+ * debugger: attached on first use (other extensions' frames taken out first, as a heal does), kept while the person
+ * goes on, and attached again once when Chrome takes it mid-command (a password manager's menu comes back the
+ * moment the person's click focuses a field).
+ */
+export async function sendAsPerson(tabId, method, params) {
+  for (let attempt = 0; ; attempt++) {
+    if (!personTabs.has(tabId)) {
+      await dropForeignFrames(tabId);
+      await chrome.debugger.attach({ tabId }, '1.3');
+      personTabs.set(tabId, undefined);
+      // Clicks and typing focus the page's fields without the window taking the focus from the person's app.
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+    }
+    clearTimeout(personTabs.get(tabId));
+    personTabs.set(tabId, setTimeout(() => void releasePersonTab(tabId), PERSON_IDLE_MS));
+    try {
+      return await chrome.debugger.sendCommand({ tabId }, method, params);
+    } catch (error) {
+      if (attempt >= 1 || !TAKEN.test(String(error?.message || error)))
+        throw error;
+      await releasePersonTab(tabId);
+      await sleep(HEAL_RETRY_MS);
+    }
+  }
+}
+
 // The chrome.* commands the Playwright MCP server may invoke, and the events
 // forwarded to it.
 const ALLOWED_CHROME_COMMANDS = new Set([
@@ -55,6 +110,9 @@ const CHILD_DETACH_MS = 50;
 const FOREIGN_FRAME = /chrome-extension:\/\/ URL of different extension/;
 // A command that failed because Chrome took the tab while it ran.
 const TAKEN = /Detached while handling command|Debugger is not attached|chrome-extension:\/\/ URL of different extension/;
+// The agent's own steps in a tab (not what Playwright sets up in every tab it is given): the tab they go to is the
+// one the agent works in, and its window shows it, so the person's view of the window is the agent's page now.
+const ACTS_IN_TAB = /^(Page\.(navigate|reload|navigateToHistoryEntry|bringToFront)|Input\.|Runtime\.callFunctionOn$|DOM\.setFileInputFiles$)/;
 // What Playwright turns on in a tab that a new debugger session no longer has
 // (besides every Domain.enable): put back after a heal, in the order sent.
 const SESSION_STATE = new Set([
@@ -353,6 +411,9 @@ export class RelayConnection {
       const tab = await chrome.tabs.get(tabId).catch(() => undefined);
       if (!tab || tab.windowId !== this._home.windowId)
         break;
+      // The person is working in it through Screen: it is offered again once they let it be.
+      if (personTabs.has(tabId))
+        continue;
       await dropForeignFrames(tabId);
       const free = await chrome.debugger.attach({ tabId }, '1.3').then(() => chrome.debugger.detach({ tabId })).then(() => true, () => false);
       if (free && this._watching.has(tabId)) {
@@ -424,6 +485,8 @@ export class RelayConnection {
       // A window kept out of the way stays so: a tab made the active one brings the window up.
       if (this._home.minimize) args[0].active = false;
     }
+    if (message.method === 'chrome.debugger.attach')
+      await releasePersonTab(args[0]?.tabId);
     const result = await invokeChromeMethod(message.method, args);
     if (message.method === 'chrome.debugger.attach') {
       const target = args[0];
@@ -457,6 +520,8 @@ export class RelayConnection {
     const healing = this._healing.get(tabId);
     if (healing && !(await healing.promise))
       throw new Error(lostMessage());
+    if (root && ACTS_IN_TAB.test(method))
+      this._show(tabId);
     const session = this._sessions.get(tabId);
     if (root && method === 'Page.removeScriptToEvaluateOnNewDocument' && session?.scripts.has(params.identifier))
       args[2] = { ...params, identifier: session.scripts.get(params.identifier) };
@@ -477,6 +542,39 @@ export class RelayConnection {
     if (root)
       this._remember(tabId, method, params, result);
     return result;
+  }
+
+  // Makes the tab the agent acts in the one its window shows (12-07: after Chrome took a tab from the agent, it
+  // went on in another tab of its window, behind the old one; the person's view showed the old page, a step behind,
+  // and their input went to it). A window kept out of the way stays so.
+  _show(tabId) {
+    if (this._home.minimize)
+      return;
+    void chrome.tabs.get(tabId).then(tab => {
+      if (tab && !tab.active && tab.windowId === this._home.windowId)
+        return chrome.tabs.update(tabId, { active: true });
+    }).catch(() => {});
+  }
+
+  /**
+   * One of the person's DevTools commands from Screen to a tab of the agent's window: through the agent's debugger
+   * while its tools hold the tab (after a heal under way), else through the person's own (sendAsPerson).
+   */
+  async inputTo(tabId, method, params) {
+    for (let attempt = 0; ; attempt++) {
+      const healing = this._healing.get(tabId);
+      if (healing)
+        await healing.promise;
+      if (this._closed || !this.attachedTabs.has(tabId))
+        return await sendAsPerson(tabId, method, params);
+      try {
+        return await chrome.debugger.sendCommand({ tabId }, method, params);
+      } catch (error) {
+        if (attempt >= 2 || !TAKEN.test(String(error?.message || error)))
+          throw error;
+        await sleep(150);
+      }
+    }
   }
 
   _sendMessage(message) {

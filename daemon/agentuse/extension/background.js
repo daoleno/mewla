@@ -27,7 +27,7 @@
  * daemon's disconnect closes it then. While kept, its page's host is told as
  * it changes ({type: "page", id, host}), to name it in Screen.
  */
-import { debugLog, drivenAt, openRelayConnection } from './relay.js';
+import { debugLog, drivenAt, openRelayConnection, sendAsPerson } from './relay.js';
 
 const HOST = 'com.mewla.browser';
 const NON_DEBUGGABLE_SCHEMES = ['chrome:', 'edge:', 'devtools:', 'chrome-extension:'];
@@ -39,6 +39,9 @@ const isNonDebuggableUrl = url => !!url && NON_DEBUGGABLE_SCHEMES.some(s => url.
 let personWindowId;
 const agentWindowIds = new Set();
 const minimizeAgentWindows = new Set();
+// Agent windows the person brought onto their own screen, in front (a page left for them, at this computer): the
+// focus they take there is the person's, and stays.
+const frontWindowIds = new Set();
 // Windows being made right now: until they are known as agent windows, a focus
 // change to a window nobody has seen yet could be theirs, so it waits.
 // The person's window, and when focus left Chrome from it: a window that
@@ -69,7 +72,7 @@ chrome.windows.onFocusChanged.addListener(async windowId => {
   }
   if (creating > 0 && !agentWindowIds.has(windowId))
     await new Promise(resume => creatingWaiters.push(resume));
-  if (!agentWindowIds.has(windowId)) {
+  if (!agentWindowIds.has(windowId) || frontWindowIds.has(windowId)) {
     personWindowId = windowId;
     return;
   }
@@ -212,8 +215,9 @@ class AgentWindow {
    * `bounds.height` pixels with the window's top left at `bounds.left`, `bounds.top`, and the tab is zoomed by
    * `zoom`, so the page lays itself out at the phone's width and is drawn at its sharpness. zoom 0 restores the
    * window's place and the tabs' zoom. Answers with the content's area in the screen's pixels and the page's host.
+   * front: the person brings the window onto their own screen, at the computer: it takes the focus there.
    */
-  async reflow({ req, bounds, zoom } = {}) {
+  async reflow({ req, bounds, zoom, front } = {}) {
     try {
       if (!(zoom > 0)) {
         await this._restore();
@@ -253,6 +257,11 @@ class AgentWindow {
         page = await chrome.tabs.get(tab.id);
       }
       this.reflowed.window = window;
+      // Brought onto the person's own screen: in front, with the focus, until it is put back.
+      if (front) {
+        frontWindowIds.add(this.windowId);
+        await chrome.windows.update(this.windowId, { focused: true }).catch(() => {});
+      }
       const content = {
         left: placed.left + (placed.width - (page.width ?? placed.width)),
         top: placed.top + (placed.height - (page.height ?? placed.height)),
@@ -284,6 +293,7 @@ class AgentWindow {
     if (!reflowed)
       return;
     this.reflowed = undefined;
+    frontWindowIds.delete(this.windowId);
     // Every tab of the window and its popups, not only the ones zoomed here: one may have come in since.
     const tabs = new Set(reflowed.tabs);
     for (const windowId of [this.windowId, ...reflowed.popups])
@@ -412,20 +422,27 @@ class AgentWindow {
     tell(problem ? { type: 'input', id: this.id, message: problem } : { type: 'input', id: this.id });
   }
 
-  /** Sends one event to the page; answers why it could not, or '' when it went (or belongs to no page). */
+  /**
+   * Sends one event to the page the window shows (the tab the agent acts in: relay.js makes it the active one);
+   * answers why it could not, or '' when it went (or belongs to no page). It goes through the agent's debugger while
+   * its tools hold the tab, else through the extension's own: a tab Chrome took from the agent, or a window kept for
+   * the person after its agent's tools let go, takes the person's input all the same.
+   */
   async _deliver({ method, params } = {}) {
     if (!INPUT_METHODS.has(method))
       return '';
-    if (this.windowId === undefined || !this.connection)
-      return "the agent's browser tools let go of this window";
+    if (this.windowId === undefined)
+      return 'the agent window is gone';
     const [tab] = await chrome.tabs.query({ windowId: this.windowId, active: true }).catch(() => []);
-    if (!tab || !this.connection.attachedTabs.has(tab.id))
-      return "the page in front is not one the agent's browser tools hold";
-    const target = { tabId: tab.id };
+    if (!tab)
+      return 'the agent window has no page';
+    if (isNonDebuggableUrl(tab.pendingUrl || tab.url))
+      return "the page in front is one of Chrome's own, which takes no input from Screen";
+    const send = (m, p) => this.connection ? this.connection.inputTo(tab.id, m, p) : sendAsPerson(tab.id, m, p);
     const event = { ...params };
     if (method === 'Input.dispatchMouseEvent') {
       // What lies above and beside the page in the window: its tabs, toolbar and any infobar.
-      const offset = await chrome.debugger.sendCommand(target, 'Runtime.evaluate', {
+      const offset = await send('Runtime.evaluate', {
         expression: '[window.outerWidth - window.innerWidth, window.outerHeight - window.innerHeight]',
         returnByValue: true,
       }).catch(() => undefined);
@@ -435,7 +452,7 @@ class AgentWindow {
       if (event.y < 0 || event.x < 0)
         return ''; // on the window's own controls, not the page
     }
-    await chrome.debugger.sendCommand(target, method, event);
+    await send(method, event);
     return '';
   }
 
@@ -466,6 +483,7 @@ class AgentWindow {
     sessions.delete(this.id);
     agentWindowIds.delete(this.windowId);
     minimizeAgentWindows.delete(this.windowId);
+    frontWindowIds.delete(this.windowId);
     drivenAt.delete(this.windowId);
     createdAt.delete(this.windowId);
     if (this.windowId !== undefined)
