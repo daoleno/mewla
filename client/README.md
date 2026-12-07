@@ -30,7 +30,7 @@ cd client/ui && nsh check && nsh test
   answer within two seconds, it starts on its built-in bundle and reopens on the server once it answers and the app
   comes to the front. `mewla-dev://start?server=ws://…` points it at another server, confirmed first.
 - **Android, a build to install:** `cd client/android && ./gradlew assemblePreviewRelease -Pmewla.abis=arm64-v8a`.
-  The preview identity (`com.daoleno.mewla.preview`, "Mewla Preview") installs beside the store app. A local
+  The preview identity (`ai.mewla.preview`, "Mewla Preview") installs beside the store app. A local
   build is signed with your debug key; the Preview `client.yml` keeps on dispatch carries the release key
   (`client/scripts/preview-signer.sh`), so each one installs over the last, and its upgrade gate proves it.
 - **iOS:** `client/scripts/fetch-nsh.sh --ios && client/scripts/ios-project.sh` (`--dev` links NativeShellDev), then

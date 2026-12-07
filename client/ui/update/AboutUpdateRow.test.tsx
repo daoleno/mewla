@@ -40,12 +40,12 @@ function release(version: string) {
     schema_version: 2,
     product: "mewla",
     version,
-    android: { package: "com.daoleno.mewla", version_name: version, version_code: 30100 },
+    android: { package: "ai.mewla", version_name: version, version_code: 30100 },
     artifacts: [{ path: `mewla-android-arm64-v${version}.apk`, role: "android_sideload_apk", sha256: "c".repeat(64), size: 1000, abi: "arm64-v8a" }],
   });
 }
 
-const apk = { distribution: "github-apk", appId: "com.daoleno.mewla", version: "0.3.0", build: "30000", arm64: true };
+const apk = { distribution: "github-apk", appId: "ai.mewla", version: "0.3.0", build: "30000", arm64: true };
 const artifact = { version: "0.3.1", versionCode: 30100, fileName: APK, url: `https://github.com/daoleno/mewla/releases/download/v0.3.1/${APK}`, sha256: "c".repeat(64), size: 1000 };
 
 /**
@@ -148,7 +148,7 @@ describe("About update row on the GitHub APK", () => {
   });
 
   test("no row where the build cannot update itself", async () => {
-    for (const info of [{ ...apk, arm64: false }, { ...apk, appId: "com.daoleno.mewla.preview" }]) {
+    for (const info of [{ ...apk, arm64: false }, { ...apk, appId: "ai.mewla.preview" }]) {
       const { options } = android("0.3.1", { info });
       const app = await open(HARNESS, options);
       await app.wait(50);

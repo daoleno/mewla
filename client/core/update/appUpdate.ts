@@ -15,9 +15,7 @@ export type DistributionChannel = "github-apk" | "play-store" | "app-store" | "t
 
 const CHANNELS: readonly DistributionChannel[] = ["github-apk", "play-store", "app-store", "testflight", "none"];
 
-export const ANDROID_PACKAGE = "com.daoleno.mewla";
-/** The package Mewla moves to (owner, 2026-12-07); the old app reads its release as nothing for itself. */
-const NEW_ANDROID_PACKAGE = "ai.mewla";
+export const ANDROID_PACKAGE = "ai.mewla";
 export const ANDROID_UPDATE_ABI = "arm64-v8a";
 export const RELEASES_URL = "https://github.com/daoleno/mewla/releases";
 export const LATEST_MANIFEST_URL = `${RELEASES_URL}/latest/download/release-manifest.json`;
@@ -129,8 +127,6 @@ export function parseAndroidUpdateManifest(text: string, releases: string = RELE
     throw new Error("Release manifest has no valid version.");
   }
   const android = manifest.android;
-  // The new app's release (ai.mewla) is not an update of this one: the old app points at it (core/update/moved.ts).
-  if (isRecord(android) && android.package === NEW_ANDROID_PACKAGE && (ANDROID_PACKAGE as string) !== NEW_ANDROID_PACKAGE) return null;
   if (!isRecord(android) || android.package !== ANDROID_PACKAGE || android.version_name !== version) {
     throw new Error("Release manifest doesn't describe this app.");
   }

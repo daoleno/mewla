@@ -6,7 +6,7 @@
 # lane-only: restarts the lane daemon, reads the app's private files and needs the push service.
 set -euo pipefail
 lane="${MEWLA_LANE_HOME:-$HOME/.mewla/lane}"
-pkg="${PHONE_PKG:-com.daoleno.mewla.preview.debug}"
+pkg="${PHONE_PKG:-ai.mewla.preview.debug}"
 log="$lane/daemon.log"
 adb_() { adb -s "${ANDROID_SERIAL:-emulator-5584}" "$@"; }
 wait_for() { # SECS CMD...: until CMD succeeds

@@ -54,7 +54,7 @@ android {
   namespace = "com.daoleno.mewla"
   compileSdk = 36
   defaultConfig {
-    applicationId = "com.daoleno.mewla"
+    applicationId = "ai.mewla"
     minSdk = 28
     targetSdk = 36
     versionCode = mewlaVersionCode

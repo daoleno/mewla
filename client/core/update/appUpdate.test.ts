@@ -30,7 +30,7 @@ function manifestText(overrides: Record<string, unknown> = {}, artifact: Record<
     schema_version: 2,
     product: "mewla",
     version: "0.2.9",
-    android: { package: "com.daoleno.mewla", version_name: "0.2.9", version_code: 49 },
+    android: { package: "ai.mewla", version_name: "0.2.9", version_code: 49 },
     artifacts: [
       { path: "mewla-linux-amd64.tar.gz", role: "daemon_archive", sha256: "a".repeat(64), size: 10 },
       {
@@ -83,8 +83,13 @@ describe("app version precedence", () => {
 });
 
 describe("signed release manifest", () => {
-  test("verifies the real v0.2.8 release with the daemon's update key", async () => {
-    expect(await verifyAndroidUpdateManifest(realManifest, realSignature)).toEqual({
+  // v0.2.8 is a release of the old app id: its signature verifies, and it describes another app than ai.mewla.
+  const asNewApp = new TextEncoder().encode(new TextDecoder().decode(realManifest).replace('"com.daoleno.mewla"', '"ai.mewla"'));
+
+  test("verifies the real v0.2.8 release with the daemon's update key; the old id is not this app", async () => {
+    await expect(verifyAndroidUpdateManifest(realManifest, realSignature)).rejects.toThrow("describe this app");
+    const other = nacl.sign.keyPair();
+    expect(await verifyAndroidUpdateManifest(asNewApp, nacl.sign.detached(asNewApp, other.secretKey), other.publicKey)).toEqual({
       version: "0.2.8",
       versionCode: 48,
       fileName: "mewla-android-arm64-v0.2.8.apk",
@@ -104,9 +109,9 @@ describe("signed release manifest", () => {
 
   test("rejects a manifest signed by another key", async () => {
     const other = nacl.sign.keyPair();
-    const signature = nacl.sign.detached(realManifest, other.secretKey);
-    await expect(verifyAndroidUpdateManifest(realManifest, signature)).rejects.toThrow("signature");
-    expect((await verifyAndroidUpdateManifest(realManifest, signature, other.publicKey))?.version).toBe("0.2.8");
+    const signature = nacl.sign.detached(asNewApp, other.secretKey);
+    await expect(verifyAndroidUpdateManifest(asNewApp, signature)).rejects.toThrow("signature");
+    expect((await verifyAndroidUpdateManifest(asNewApp, signature, other.publicKey))?.version).toBe("0.2.8");
   });
 
   test("reads the Ed25519 key out of its PKIX wrapper only", () => {
@@ -126,11 +131,11 @@ describe("signed release manifest", () => {
       "this app",
     );
     rejects(
-      manifestText({ android: { package: "com.daoleno.mewla", version_name: "0.2.8", version_code: 49 } }),
+      manifestText({ android: { package: "ai.mewla", version_name: "0.2.8", version_code: 49 } }),
       "this app",
     );
     rejects(
-      manifestText({ android: { package: "com.daoleno.mewla", version_name: "0.2.9", version_code: 0 } }),
+      manifestText({ android: { package: "ai.mewla", version_name: "0.2.9", version_code: 0 } }),
       "version code",
     );
     // No arm64 sideload APK for this exact version: not an update, not an error.

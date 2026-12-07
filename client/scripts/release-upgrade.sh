@@ -13,7 +13,7 @@
 # build-only candidate). Exit 0 only if all of it holds.
 set -euo pipefail
 : "${OLD_APK:?}" "${NEW_APK:?}" "${MEWLA:?}" "${OUT:?}"
-PKG=com.daoleno.mewla
+PKG=ai.mewla
 PORT="${PORT:-9942}"
 DRAFT="release upgrade draft"
 mkdir -p "$OUT"

@@ -117,7 +117,7 @@ class SourcesAgreeTests(unittest.TestCase):
     def test_package_is_the_shipped_identity(self):
         manifest = json.loads((ROOT / release_identity.SOURCE).read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], release_identity.PACKAGE)
-        self.assertEqual(release_identity.PACKAGE, "com.daoleno.mewla")
+        self.assertEqual(release_identity.PACKAGE, "ai.mewla")
 
 
 if __name__ == "__main__":

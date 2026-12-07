@@ -29,7 +29,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-EXPECTED_PACKAGE="com.daoleno.mewla"
+EXPECTED_PACKAGE="ai.mewla"
 IFS=$'\t' read -r EXPECTED_VERSION EXPECTED_VERSION_CODE EXPECTED_IOS_BUILD_NUMBER < <(
   python3 - "$ROOT" <<'PY'
 import sys

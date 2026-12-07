@@ -20,7 +20,7 @@ def manifest(permissions=(), providers=(), target="36", version_code="54"):
     )
     return (
         '<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
-        f'package="com.daoleno.mewla" android:versionName="0.2.14" android:versionCode="{version_code}">'
+        f'package="ai.mewla" android:versionName="0.2.14" android:versionCode="{version_code}">'
         f'<uses-sdk android:minSdkVersion="24" android:targetSdkVersion="{target}"/>{items}'
         f"<application>{provs}</application></manifest>"
     )
@@ -50,7 +50,7 @@ def bundle(entries):
 
 class PlayManifestTests(unittest.TestCase):
     def check(self, xml):
-        return verify_aab.check_manifest(xml, "com.daoleno.mewla", "0.2.14", 54)
+        return verify_aab.check_manifest(xml, "ai.mewla", "0.2.14", 54)
 
     def test_clean_play_manifest_passes(self):
         self.assertEqual(self.check(manifest(["android.permission.CAMERA"])), [])
@@ -64,8 +64,8 @@ class PlayManifestTests(unittest.TestCase):
 
     def test_rejects_update_provider_by_name_or_authority(self):
         self.assertTrue(self.check(manifest(providers=[(verify_aab.UPDATE_PROVIDER, "x")])))
-        self.assertTrue(self.check(manifest(providers=[("Other", "com.daoleno.mewla.appupdate")])))
-        self.assertEqual(self.check(manifest(providers=[("Other", "com.daoleno.mewla.files")])), [])
+        self.assertTrue(self.check(manifest(providers=[("Other", "ai.mewla.appupdate")])))
+        self.assertEqual(self.check(manifest(providers=[("Other", "ai.mewla.files")])), [])
 
     def test_rejects_wrong_target_sdk_and_identity(self):
         self.assertTrue(self.check(manifest(target="35")))
@@ -96,7 +96,7 @@ class PlayChannelTests(unittest.TestCase):
 
     def check(self, application, permissions=()):
         xml = manifest(permissions).replace("<application></application>", f"<application>{application}</application>")
-        return verify_aab.check_manifest(xml, "com.daoleno.mewla", "0.2.14", 54)
+        return verify_aab.check_manifest(xml, "ai.mewla", "0.2.14", 54)
 
     def test_accepts_the_shared_components(self):
         self.assertEqual(self.check(
@@ -115,7 +115,7 @@ class PlayChannelTests(unittest.TestCase):
 
     def test_rejects_the_in_app_update_provider(self):
         self.assertTrue(self.check(
-            f'<provider android:name="{verify_aab.UPDATE_PROVIDER}" android:authorities="com.daoleno.mewla.files"/>'
+            f'<provider android:name="{verify_aab.UPDATE_PROVIDER}" android:authorities="ai.mewla.files"/>'
         ))
 
 

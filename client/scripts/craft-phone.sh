@@ -50,10 +50,10 @@ frames() {
   adb -s "$S" pull -q "/sdcard/$n.mp4" "$out/$n.mp4"; adb -s "$S" shell rm "/sdcard/$n.mp4"
   mkdir -p "$out/$n"; ffmpeg -loglevel error -y -i "$out/$n.mp4" -vf fps=60 "$out/$n/f%04d.png"
 }
-link() { adb -s "$S" shell am start -a android.intent.action.VIEW -d "$1" com.daoleno.mewla.preview.debug >/dev/null; sleep 3; }
+link() { adb -s "$S" shell am start -a android.intent.action.VIEW -d "$1" ai.mewla.preview.debug >/dev/null; sleep 3; }
 to_end() { adb -s "$S" shell input swipe 540 1500 540 400 200; sleep 0.6; adb -s "$S" shell input swipe 540 1500 540 400 200; sleep 1.5; }
 
-adb -s "$S" shell am start -a android.intent.action.VIEW -d "mewla-dev://start?server=ws://10.0.2.2:$port/ws" com.daoleno.mewla.preview.debug >/dev/null
+adb -s "$S" shell am start -a android.intent.action.VIEW -d "mewla-dev://start?server=ws://10.0.2.2:$port/ws" ai.mewla.preview.debug >/dev/null
 sleep 6
 tap 894 1344 9   # "Load Mewla Dev from 10.0.2.2:8897?" › Load
 for stop in "${stops[@]}"; do
@@ -69,7 +69,7 @@ for stop in "${stops[@]}"; do
     compose) to_end; tap 400 2230 2; adb -s "$S" shell input text "When%sdoes%sit%sship"; sleep 1; shot compose ;;
     send-frames) frames send adb -s "$S" shell input tap "${SEND_X:-990}" "${SEND_Y:-1400}"; sleep 2; shot sent; back ;;
     gfx)
-      pkg=com.daoleno.mewla.preview.debug
+      pkg=ai.mewla.preview.debug
       adb -s "$S" shell dumpsys gfxinfo "$pkg" reset >/dev/null
       for _ in 1 2 3 4 5 6; do adb -s "$S" shell input swipe 540 700 540 1700 250; sleep 0.5; done
       for _ in 1 2 3 4 5 6; do adb -s "$S" shell input swipe 540 1700 540 700 250; sleep 0.5; done

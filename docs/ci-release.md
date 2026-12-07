@@ -142,7 +142,7 @@ Release notes leave out maintainer identity. It lives in tracked files instead:
 | Fact | Source |
 | --- | --- |
 | Version | `client/ui/nsh.json` `version`, mirrored in `daemon/cmd/mewla/version.go` |
-| Android package | `com.daoleno.mewla` (`client/ui/nsh.json` `id`, `client/android/app/build.gradle.kts`) |
+| Android package | `ai.mewla` (`client/ui/nsh.json` `id`, `client/android/app/build.gradle.kts` `applicationId`; the Kotlin `namespace` stays `com.daoleno.mewla`). Until 0.4.58 it was `com.daoleno.mewla`: the old app points at the new one (see [Android moved to ai.mewla](#android-moved-to-aimewla)) |
 | Android `versionCode` and iOS `CFBundleVersion` | Derived from the version (below); `client/ios/project.yml` carries the iOS values |
 | Android ABI | `arm64-v8a` only (`scripts/android-release-apk.sh` `-Pmewla.abis=arm64-v8a`, `native/terminal-vt/native.lock.json`) |
 | iOS Preview bundle, marketing version and build number | See [iOS CI](ios-ci-release.md#signed-release-and-testflight) |
@@ -259,7 +259,7 @@ Every run checks the built AAB with `scripts/verify-aab-play.py` and the pinned 
 - nothing of the GitHub channel: no Phone use service, receiver, accessibility service or `WRITE_SECURE_SETTINGS`, and no in-app update (`-Pmewla.channel=play` links neither module);
 - only arm64-v8a libraries, every `.so` has 16 KB ELF `LOAD` alignment, and every split APK bundletool generates passes `zipalign -c -P 16`;
 - the universal APK carries the Ghostty notice and passes the native import check;
-- the upload certificate SHA-256 is the public release identity.
+- the upload certificate SHA-256 is the Play upload key's (`EXPECTED_CERT` in `scripts/verify-aab-play.py`), not the release key's.
 
 The build job then prints the planned Play API calls with `scripts/google-play-upload.py --dry-run`. The upload job runs only for `internal` or `alpha`, in the `google-play` environment, with the uploader from the workflow commit. It never holds the signing key. It opens one edit, uploads the bundle, checks the `versionCode` and SHA-256 Play reports, sets the track release and commits; on any failure it deletes the edit. `--validate-only` (local use) lets Play validate the edit and then discards it.
 
@@ -267,28 +267,29 @@ The build job then prints the planned Play API calls with `scripts/google-play-u
 
 | Secret | Where | Purpose |
 | --- | --- | --- |
-| `ZEN_ANDROID_KEYSTORE_BASE64`, `ZEN_ANDROID_KEYSTORE_PASSWORD`, `ZEN_ANDROID_KEY_ALIAS`, `ZEN_ANDROID_KEY_PASSWORD` | repository (already set) | The release keystore, the same as the APK build |
+| `ZEN_ANDROID_KEYSTORE_BASE64`, `ZEN_ANDROID_KEYSTORE_PASSWORD`, `ZEN_ANDROID_KEY_ALIAS`, `ZEN_ANDROID_KEY_PASSWORD` | repository (already set) | The release keystore: signs the GitHub APK, and is Play's app signing key (uploaded once, encrypted) |
+| `MEWLA_PLAY_UPLOAD_KEYSTORE_BASE64`, `MEWLA_PLAY_UPLOAD_KEYSTORE_PASSWORD`, `MEWLA_PLAY_UPLOAD_KEY_ALIAS`, `MEWLA_PLAY_UPLOAD_KEY_PASSWORD` | repository | The Play upload key: signs every AAB `android-play.yml` builds. Made 2026-12-07 with no copy outside the secrets; if lost, Play Console can reset the upload key |
 | `MEWLA_PLAY_SERVICE_ACCOUNT_JSON` | environment `google-play` | The full JSON key of the Play Developer API service account |
 
 ### Play Console checklist
 
 Do these once, in order. Steps 1–4 and 6 are in Play Console or Google Cloud; nothing here needs a code change.
 
-1. **Create the app.** Play Console → *Create app*: name `Mewla`, default language, *App*, *Free*, accept the declarations. The package name `com.daoleno.mewla` is fixed by the first uploaded bundle.
+1. **Create the app.** Play Console → *Create app*: name `Mewla`, default language, *App*, *Free*, accept the declarations. The package name `ai.mewla` is fixed by the first uploaded bundle.
 2. **Prepare Play App Signing with the existing key.** You choose the signing key when you create the first release (step 6), but get the export ready now. In *Test and release → App integrity → Play app signing*, or in the first release's signing dialog, choose *Use existing app signing key from Java keystore* (wording varies: *Export and upload a key from Java keystore*). Download `pepk.jar` and the encryption public key it offers, then on the machine that holds the release keystore:
 
-   ```bash
-   java -jar pepk.jar --keystore=<release keystore> --alias=<alias> \
-     --output=mewla-signing-key.zip --include-cert --rsa-aes-encryption \
-     --encryption-key-path=encryption_public_key.pem
-   ```
+   The release keystore lives only in CI secrets, so the export is a workflow: dispatch `android-play-signing-export.yml` with `encryption_key_b64` (the base64 of that public PEM) and download the artifact `mewla-play-signing-key` (`mewla-signing-key.zip`, encrypted to Google, kept three days). It is the same command as `java -jar pepk.jar --keystore … --alias … --output=mewla-signing-key.zip --include-cert --rsa-aes-encryption --encryption-key-path=encryption_public_key.pem`.
 
    Do not accept the Google-generated key. That key is permanent, and GitHub APK installs could never update to Play builds, or back.
 3. **Create the service account.** In Google Cloud Console, pick or create a project, enable *Google Play Android Developer API*, then *IAM & Admin → Service accounts → Create*. It needs no Cloud role. Under *Keys → Add key → JSON*, download the key. In Play Console *Users and permissions → Invite new users*, enter the service account email. Under *App permissions*, add Mewla with *View app information* and *Release apps to testing tracks*. Then in GitHub *Settings → Environments*, create `google-play`, optionally require a reviewer, and add the secret `MEWLA_PLAY_SERVICE_ACCOUNT_JSON` with the whole JSON file as its value. Delete the downloaded file afterwards.
 4. **Set up the testing tracks.** *Test and release → Testing → Closed testing*: use the default *Closed testing – Alpha* track (API name `alpha`), add a tester email list with at least 12 testers (personal developer accounts need 12 testers opted in for 14 days in a row before production), and pick the countries. Under *Internal testing*, add yourself as a tester.
 5. **Build the first AAB.** Dispatch `android-play.yml` with the release tag and `destination=artifact-only`, then download the `mewla-android-play-v<version>-<versionCode>` artifact.
-6. **Upload the first release by hand.** The Play API can only address an app after a bundle has fixed its package name, so the first upload goes through Console. In *Internal testing → Create new release*, pick the signing key from step 2 and upload `mewla-signing-key.zip`. Upload the AAB, then save and roll out. Check *App integrity*: both the app signing and the upload certificate SHA-256 must be `C2:FC:5B:09:…:BD:CD:A4:FD`.
+6. **Upload the first release by hand.** The Play API can only address an app after a bundle has fixed its package name, so the first upload goes through Console. In *Internal testing → Create new release*, pick the signing key from step 2 and upload `mewla-signing-key.zip`. Upload the AAB, then save and roll out. Check *App integrity*: the app signing certificate SHA-256 must be `C2:FC:5B:09:…:BD:CD:A4:FD` (the release key, so the GitHub APK and Play installs update each other) and the upload certificate `11:2F:41:F7:…:7C:D9:D9`.
 7. **Later releases go through the workflow.** Dispatch with `destination=internal` or `alpha`. Use `release_status=draft` until the first rollout is done, then `completed`. Each upload needs a new `versionCode`; release tags already increase it.
+
+### Android moved to ai.mewla
+
+Mewla's Android package changed from `com.daoleno.mewla` to `ai.mewla` for Google Play (owner, 2026-12-07; permanent once published). Another package installs beside the old one, so nothing updates across. The last `com.daoleno.mewla` release (0.4.58, the bridge) carries the old app's pointer to the new one (`client/core/update/moved.ts`): a one-time card and a permanent row in Settings → About, on Android and on iOS, that open `https://mewla.ai/get/android` or `/get/ios`. Those pages (`site/get/`) are the one stable address per platform: change where they lead (Play, the GitHub APK, the App Store) and the old app never needs another update. Both are dormant until `site/get/moved.json` says `{"android": true}` or `{"ios": true}`: flip it once the new app's download is real. The old update check reads an `ai.mewla` release as no update at all, not as a failure, so the old package's row stays quiet. The release after the bridge is the first `ai.mewla` one; people still on 0.4.57 or older keep "Retry" on their update row until they move by hand.
 
 ## iOS update notice (TestFlight)
 

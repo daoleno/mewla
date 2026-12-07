@@ -2,8 +2,10 @@ name: Android Google Play
 
 # Signed Android App Bundle for Google Play: the NSH client (client/android)
 # built with -Pmewla.channel=play, so the bundle has no REQUEST_INSTALL_PACKAGES,
-# no self-update FileProvider, no in-app update and no Phone use. It is signed with the existing release key, which is
-# also the Play upload key, so GitHub APK and Play installs share one identity.
+# no self-update FileProvider, no in-app update and no Phone use. It is signed with the Play UPLOAD key (its own
+# keystore, never the release key). Play App Signing holds the existing release key as the app signing key (uploaded
+# once, encrypted: android-play-signing-export.yml), so the GitHub APK and the Play install of ai.mewla are signed
+# alike and can update each other.
 # The GitHub APK in release-artifacts.yml is unchanged.
 #
 # Manual dispatch only. artifact-only builds and verifies the AAB from any ref
@@ -12,8 +14,8 @@ name: Android Google Play
 # holds the signing key never holds the Play credential, and the reverse.
 #
 # Secrets (never commit values):
-#   ZEN_ANDROID_KEYSTORE_BASE64 / _PASSWORD, ZEN_ANDROID_KEY_ALIAS / _PASSWORD
-#     the release keystore, as in release-artifacts.yml
+#   MEWLA_PLAY_UPLOAD_KEYSTORE_BASE64 / _PASSWORD, MEWLA_PLAY_UPLOAD_KEY_ALIAS / _PASSWORD
+#     the Play upload keystore (repository secrets)
 #   MEWLA_PLAY_SERVICE_ACCOUNT_JSON (environment google-play)
 #     JSON key of the Play Developer API service account
 #
@@ -115,11 +117,11 @@ jobs:
       - name: Materialize signing keystore (temp, mode 0600)
         id: keystore
         env:
-          MEWLA_ANDROID_KEYSTORE_BASE64: ${{ secrets.ZEN_ANDROID_KEYSTORE_BASE64 }}
+          MEWLA_ANDROID_KEYSTORE_BASE64: ${{ secrets.MEWLA_PLAY_UPLOAD_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           if [[ -z "${MEWLA_ANDROID_KEYSTORE_BASE64:-}" ]]; then
-            echo "error: repository secret ZEN_ANDROID_KEYSTORE_BASE64 is not set" >&2
+            echo "error: repository secret MEWLA_PLAY_UPLOAD_KEYSTORE_BASE64 is not set" >&2
             exit 1
           fi
           export MEWLA_ANDROID_KEYSTORE="${{ runner.temp }}/mewla-release.p12"
@@ -132,9 +134,9 @@ jobs:
           MEWLA_BUILD_TMPDIR: ${{ runner.temp }}/mewla-build
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.1.12297006
           MEWLA_ANDROID_KEYSTORE: ${{ steps.keystore.outputs.keystore_path }}
-          MEWLA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ZEN_ANDROID_KEYSTORE_PASSWORD }}
-          MEWLA_ANDROID_KEY_ALIAS: ${{ secrets.ZEN_ANDROID_KEY_ALIAS }}
-          MEWLA_ANDROID_KEY_PASSWORD: ${{ secrets.ZEN_ANDROID_KEY_PASSWORD }}
+          MEWLA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MEWLA_PLAY_UPLOAD_KEYSTORE_PASSWORD }}
+          MEWLA_ANDROID_KEY_ALIAS: ${{ secrets.MEWLA_PLAY_UPLOAD_KEY_ALIAS }}
+          MEWLA_ANDROID_KEY_PASSWORD: ${{ secrets.MEWLA_PLAY_UPLOAD_KEY_PASSWORD }}
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
         run: |
           set -euo pipefail

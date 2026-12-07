@@ -50,7 +50,7 @@ dev_port="${DEV_PORT:-8899}"
 snapshot="ready"
 emulator="${ANDROID_HOME:-$HOME/Android/Sdk}/emulator/emulator"
 nsh_home="${NSH_HOME:-$HOME/.nsh}"
-pkg="com.daoleno.mewla.preview.debug"
+pkg="ai.mewla.preview.debug"
 apk="$client/android/app/build/outputs/apk/preview/debug/app-preview-debug.apk"
 # PHONE_EXTERNAL=1: the phone, the app and the test daemon are the caller's (the release gate's emulator and the exact signed APK,
 # release-flows.sh): PHONE_PKG is the app's package, ANDROID_SERIAL its device, and only the verbs that act on a booted, paired app

@@ -13,7 +13,7 @@ Checks, all on the built AAB (client/android, -Pmewla.channel=play):
   - arm64-v8a native libraries only; every .so has 16 KB ELF LOAD alignment
   - every split APK bundletool generates passes `zipalign -c -P 16`
   - the universal APK carries the Ghostty notice and no forbidden imports
-  - upload certificate SHA-256 is the public release identity, so Play App
+  - upload certificate SHA-256 is the Play upload key's, so Play App
     Signing with the existing key keeps GitHub and Play installs compatible
 
 Requires: java, keytool, a pinned bundletool jar, Android build-tools >= 35
@@ -42,7 +42,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 import release_identity  # noqa: E402
 
-EXPECTED_CERT = "C2:FC:5B:09:B3:86:92:EE:70:59:71:1F:E7:ED:B8:79:4C:E3:65:FE:1C:7A:06:AB:95:4E:5D:D1:BD:CD:A4:FD"
+# The Play UPLOAD key (public certificate): not the release key, which Play App Signing holds as the app signing key.
+EXPECTED_CERT = "11:2F:41:F7:E6:3F:C8:5C:29:DA:7A:7E:C6:03:C2:DD:A8:8D:1E:38:4B:06:35:74:76:7D:E7:F0:01:7C:D9:D9"
 TARGET_SDK = 36
 PAGE_ALIGN = 16 * 1024
 ALLOWED_ABIS = {"arm64-v8a"}
