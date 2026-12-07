@@ -686,7 +686,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
   const headerRight = () => (
     <View class="flex-row items-center gap-1">
       {keyed(headerKind, (kind) =>
-      <If when={kind === "own"} else={<If when={kind === "linux"}><StageBarEnd stage={stage} platform={status()?.platform} menuItems={phoneItem()} hasMenuItems={phoneOn} ownScreen={ownScreenEntry()} /></If>}><>
+      <If when={kind === "own"} else={<If when={kind === "linux"}><StageBarEnd stage={stage} platform={status()?.platform} serverName={title()} menuItems={phoneItem()} hasMenuItems={phoneOn} ownScreen={ownScreenEntry()} /></If>}><>
           {keyed(noteTitle, (note) => (<If when={note}>{(note) => <Text testID="screen-slow-note" class="text-caption text-white/70">{note()}</Text>}</If>))}
           {indicator()}
           {keyboardButton()}

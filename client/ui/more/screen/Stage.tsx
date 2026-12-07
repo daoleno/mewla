@@ -2,8 +2,8 @@ import { cleanup, computed, effect, platform, Scroll, signal, Text, untracked, V
 import { Button, Menu, MenuItem } from "nsh/base";
 import { displayIssue, inputIssue, type DisplayIssue } from "../../../core/screen/displayIssue";
 import { displayRoute } from "../../../core/screen/displayRoute";
-import { closeLeftPage, haltDisplay, listDisplays, resumeDisplay, type AgentDisplay } from "../../../core/screen/screen";
-import { hostLabel, pickStageAgent, stageAgents, type StageAgent } from "../../../core/screen/stage";
+import { backDisplay, closeLeftPage, frontDisplay, haltDisplay, listDisplays, resumeDisplay, type AgentDisplay } from "../../../core/screen/screen";
+import { hostLabel, pickStageAgent, stageAgents, takesOverOnOpen, type StageAgent } from "../../../core/screen/stage";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { workers } from "../../session";
 import { agentDisplays } from "../../screenfloat/agentDisplays";
@@ -68,6 +68,12 @@ export interface Stage {
   resume: () => void;
   /** Closes a page left for the person (Give back does too): they are done with it. */
   close: () => void;
+  /** An agent's window can be brought onto the computer's own screen (a Mac). */
+  canFront: () => boolean;
+  /** Brings the agent's window onto the computer's own screen, in front, for the person at it. */
+  front: () => void;
+  /** The person is done with the window on the computer's screen: it goes back, and a waiting agent carries on. */
+  back: () => void;
   check: () => void;
 }
 
@@ -86,6 +92,7 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
   const typing = signal(false);
   const switcher = signal(false);
   const busy = signal(false);
+  const canFront = signal(false);
   let shown: string | null = null;
   let pendingTakeOver = opts.takeOver ? opts.focus : undefined;
   let serverId = "";
@@ -116,6 +123,7 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
       // The same list the floating screen and the Work cards read: one model of the computer's displays.
       agentDisplays.set(list.displays);
       reason.set(list.reason ?? "");
+      canFront.set(!!list.canFront);
       issue.set(null);
     } catch (failure) {
       if (gone || untracked(opts.server)?.id !== server.id) return;
@@ -165,8 +173,9 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
         session.set(null);
         return;
       }
-      // From a phone (not a desktop or a wide window), holding lays the agent's page out for the phone.
-      const next = new RemoteSession(server, { route: displayRoute(id), align: "center", reflow: !wide() && !platform.desktop });
+      // Holding lays the agent's page out for this view, a phone's or a desktop's pane: the page fills it at its own
+      // shape (12-07: a desktop showed a Mac agent's 800x500 window as a short strip between black bands).
+      const next = new RemoteSession(server, { route: displayRoute(id), align: "center", reflow: true });
       session.set(next);
       next.connect();
     });
@@ -200,6 +209,19 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
       if (!s || !live || !pendingTakeOver || currentId() !== pendingTakeOver) return;
       pendingTakeOver = undefined;
       s.hold(true);
+    });
+  });
+  // A page left for the person opens taken over, once per view: the agent waits on them (or is gone), so the page is
+  // laid out for this view and their taps and keys reach it at once; Done (Give back) tells the agent.
+  let autoHeld: RemoteSession | null = null;
+  effect(() => {
+    const s = session();
+    const live = s?.phase() === "live";
+    const agent = current();
+    untracked(() => {
+      if (!s || !live || autoHeld === s || !takesOverOnOpen(agent)) return;
+      autoHeld = s;
+      if (!s.holding()) s.hold(true);
     });
   });
   cleanup(() => {
@@ -257,6 +279,23 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
       const id = untracked(currentId);
       const server = untracked(opts.server);
       if (id && server) void run(() => closeLeftPage(server, id));
+    },
+    canFront,
+    front: () => {
+      const id = untracked(currentId);
+      const server = untracked(opts.server);
+      if (!id || !server) return;
+      void run(async () => {
+        await frontDisplay(server, id);
+        // The computer's screen holds it now: this view lets go (the window stays where the person put it).
+        const s = untracked(session);
+        if (s && untracked(s.holding)) s.hold(false);
+      });
+    },
+    back: () => {
+      const id = untracked(currentId);
+      const server = untracked(opts.server);
+      if (id && server) void run(() => backDisplay(server, id));
     },
     check: () => {
       if (untracked(checking)) return;
@@ -328,23 +367,23 @@ export function DomainChip(props: { host: string }) {
 }
 
 /** The one hard switch: Take over, or (red) Give back. */
-export function TakeOverButton(props: { holding: boolean; disabled?: boolean; compact?: boolean; testID?: string; onTakeOver: () => void; onGiveBack: () => void }) {
+export function TakeOverButton(props: { holding: boolean; done?: boolean; disabled?: boolean; compact?: boolean; testID?: string; onTakeOver: () => void; onGiveBack: () => void }) {
   return (
-    <Button testID={props.testID ?? "stage-take-over"} accessibilityLabel={props.holding ? "Give back" : "Take over"} disabled={props.disabled} onPress={() => (props.holding ? props.onGiveBack() : props.onTakeOver())}
+    <Button testID={props.testID ?? "stage-take-over"} accessibilityLabel={props.holding ? (props.done ? "Done" : "Give back") : "Take over"} disabled={props.disabled} onPress={() => (props.holding ? props.onGiveBack() : props.onTakeOver())}
       class={`flex-row items-center gap-2 rounded-full active:opacity-80 disabled:opacity-40 ${props.compact ? "h-9 px-3.5" : "h-12 px-6"} ${props.holding ? "bg-seal" : "bg-white"}`}>
       <Icon name={props.holding ? "arrow-forward" : "hand"} size={props.compact ? 14 : 18} tone={props.holding ? "onBlack" : "ink"} />
-      <Text class={`font-semibold ${props.compact ? "text-sub" : "text-body"} ${props.holding ? "text-white" : "text-black"}`}>{props.holding ? "Give back" : "Take over"}</Text>
+      <Text class={`font-semibold ${props.compact ? "text-sub" : "text-body"} ${props.holding ? "text-white" : "text-black"}`}>{props.holding ? (props.done ? "Done" : "Give back") : "Take over"}</Text>
     </Button>
   );
 }
 
 /** The stage bar's end: the page's host, the keyboard, on a wide window the switch, and ⋯. */
-export function StageBarEnd(props: { stage: Stage; platform?: string; menuItems?: JSX.Element; hasMenuItems?: () => boolean; ownScreen?: { title: string; open: () => void } }) {
+export function StageBarEnd(props: { stage: Stage; platform?: string; serverName?: string; menuItems?: JSX.Element; hasMenuItems?: () => boolean; ownScreen?: { title: string; open: () => void } }) {
   const stage = props.stage;
   return (
     <View class="min-w-0 flex-row items-center gap-1">
       <If when={stage.host()}>{(host) => <DomainChip host={host()} />}</If>
-      <If when={roomy() && stage.current()}><View class="ml-1"><TakeOverButton compact testID="stage-take-over-bar" holding={stage.holding()} disabled={!stage.live() || stage.heldElsewhere() || stage.busy()} onTakeOver={stage.takeOver} onGiveBack={stage.giveBack} /></View></If>
+      <If when={roomy() && stage.current()}><View class="ml-1"><TakeOverButton compact testID="stage-take-over-bar" holding={stage.holding()} done={!!stage.current()?.left} disabled={!stage.live() || stage.heldElsewhere() || stage.busy()} onTakeOver={stage.takeOver} onGiveBack={stage.giveBack} /></View></If>
       <If when={stage.live() && needsSoftKeyboard()}><Button testID="stage-keyboard" accessibilityLabel={stage.typing() ? "Hide keyboard" : "Show keyboard"} selected={stage.typing()} onPress={() => stage.setTyping(!stage.typing())}
           class={`size-11 items-center justify-center rounded-full active:bg-white/15 ${stage.typing() ? "bg-white/20" : ""}`}>
           <Icon name="keyboard" size={20} tone={stage.typing() ? "onBlack" : "onBlackSoft"} />
@@ -355,6 +394,8 @@ export function StageBarEnd(props: { stage: Stage; platform?: string; menuItems?
         popupClass={`rounded-(--radius-menu) bg-popover p-1.5 shadow-float ${wide() ? "w-[288px]" : ""}`} backdropClass="bg-scrim">
         <If when={stage.current()}>{(agent) => <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{agent().name}</Text></View>}</If>
         <If when={stage.live()}><MenuItem testID="stage-fit" onSelect={() => stage.session()?.fitView()} class={ITEM}><Text class="text-body">Fit</Text></MenuItem></If>
+        {/* At the computer itself: the agent's window comes off its hidden display onto the screen in front of the person. */}
+        <If when={stage.canFront() && stage.current() && !stage.current()?.front && !stage.heldElsewhere()}><MenuItem testID="stage-front" disabled={stage.busy()} onSelect={stage.front} class={ITEM}><Text class="text-body">{`Show on ${props.serverName ?? "this computer"}`}</Text></MenuItem></If>
         <If when={stage.live() && canShowFullSize()}><MenuItem testID="display-full-size" onSelect={() => void stage.session()?.fullSize(`Display of ${untracked(stage.current)?.name ?? ""}`)} class={ITEM}><Text class="text-body">Full size</Text></MenuItem></If>
         {/* A page left for the person has no agent to stop: Close ends it. */}
         <If when={stage.current()?.handoff}><MenuItem testID="stage-close-menu" disabled={stage.busy()} onSelect={stage.close} class={ITEM}><Text class="text-body">Close page</Text></MenuItem></If>
@@ -432,11 +473,17 @@ function StagePicture(props: { stage: Stage; platform?: string; serverName: stri
               </View>
               );
             }}</Each>
+        {/* On the computer's own screen: the page is there, in front of the person; Done puts it back. */}
+        <If when={stage.current()?.front}><View testID="stage-front-overlay" class="absolute inset-0 items-center justify-center gap-3 bg-black px-8">
+            <Icon name="desktop" size={36} tone="onBlack" />
+            <Text class="text-center text-title font-semibold text-white">{`On ${props.serverName}'s screen`}</Text>
+            <Button testID="stage-front-done" disabled={stage.busy()} onPress={stage.back} class="h-11 items-center justify-center rounded-full bg-white px-6 active:opacity-70 disabled:opacity-40"><Text class="text-body font-semibold text-black">Done</Text></Button>
+          </View></If>
         {/* While you hold the agent: the seal's red around the stage. */}
         <If when={stage.holding()}><View testID="stage-held-frame" class="absolute inset-0 border-[3px] border-seal" style={{ pointerEvents: "none" }} /></If>
       </View>
       <If when={!roomy() && !stage.typing() && stage.current()}><View testID="stage-bar" class="flex-row items-center justify-center gap-3 bg-black px-4 pt-3" style={{ paddingBottom: 12 + bottomBarInset() }}>
-          <TakeOverButton holding={stage.holding()} disabled={!stage.live() || stage.heldElsewhere() || stage.busy()} onTakeOver={stage.takeOver} onGiveBack={stage.giveBack} />
+          <TakeOverButton holding={stage.holding()} done={!!stage.current()?.left} disabled={!stage.live() || stage.heldElsewhere() || stage.busy()} onTakeOver={stage.takeOver} onGiveBack={stage.giveBack} />
           <If when={stage.current()?.handoff}><Button testID="stage-close" accessibilityLabel={`Close ${stage.current()?.name ?? "the page"}`} disabled={stage.busy()} onPress={stage.close}
               class="size-12 items-center justify-center rounded-full bg-white/15 active:bg-white/25 disabled:opacity-40">
               <Icon name="close" size={18} tone="onBlack" />

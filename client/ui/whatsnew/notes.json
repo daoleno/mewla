@@ -3,7 +3,20 @@
     {
       "version": "0.4.59",
       "date": "2026-12-07",
-      "highlights": [],
+      "highlights": [
+        {
+          "id": "0.4.59-left-page-fits",
+          "title": "Finish an agent's page anywhere",
+          "line": "A captcha an agent leaves fits your screen, takes your taps, and the agent carries on.",
+          "media": {
+            "scene": "screen-reflow"
+          },
+          "try": {
+            "kind": "open",
+            "target": "screen"
+          }
+        }
+      ],
       "fixes": [
         "Mewla for Android has a new app id, ai.mewla: install it once and pair it once.",
         "The phone apps no longer set up Hyperliquid trading keys; the desktop app keeps it."

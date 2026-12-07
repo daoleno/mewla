@@ -21,6 +21,10 @@ export interface StageAgent {
   browser: boolean;
   /** A page its agent left for the person and then ended: named by the page, no agent to stop; Close ends it. */
   handoff: boolean;
+  /** Its agent left the page for the person (and may still wait on them): the view opens taken over. */
+  left: boolean;
+  /** The person has it on the computer's own screen, in front: Done puts it back. */
+  front: boolean;
 }
 
 /** An agent's name as the stage shows it: the Worker's, never the daemon's Session id. */
@@ -39,7 +43,17 @@ export function stageAgents(displays: readonly AgentDisplay[], names: (id: strin
     acting: !display.handoff && display.idle_s === 0,
     browser: (display.browser ?? 0) > 0,
     handoff: !!display.handoff,
+    left: !!display.left || !!display.handoff,
+    front: !!display.front,
   }));
+}
+
+/**
+ * Whether a view that just went live takes its agent over by itself: a page left for the person (the agent is waiting
+ * on them, or gone), once per view, unless someone else holds it or it is on the computer's own screen.
+ */
+export function takesOverOnOpen(agent: Pick<StageAgent, "left" | "held" | "front"> | null): boolean {
+  return !!agent && agent.left && !agent.held && !agent.front;
 }
 
 /** A page left for the person whose page the computer could not name. */

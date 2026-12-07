@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentDisplay } from "./screen";
-import { echoLine, echoNextChange, fitMessage, hostLabel, parseReflow, pickStageAgent, pushEcho, shapeMessage, shapeTurned, shouldFit, stageAgents, stageName } from "./stage";
+import { echoLine, echoNextChange, fitMessage, hostLabel, parseReflow, pickStageAgent, pushEcho, shapeMessage, shapeTurned, shouldFit, stageAgents, stageName, takesOverOnOpen } from "./stage";
 
 const display = (id: string, more: Partial<AgentDisplay> = {}): AgentDisplay => ({ id, width: 1280, height: 800, control: "agent", apps: 0, browser: 1, ...more });
 
@@ -109,5 +109,21 @@ describe("the typing echo", () => {
     let echo = pushEcho([], { kind: "text", text: "你好a" }, 0);
     echo = pushEcho(echo, { kind: "backspace", count: 1 }, 10);
     expect(echoLine(echo, 20)).toBe("你好");
+  });
+});
+
+describe("takesOverOnOpen", () => {
+  test("a page left for the person opens taken over; one held elsewhere or on the computer's own screen does not (12-07)", () => {
+    expect(takesOverOnOpen({ left: true, held: false, front: false })).toBe(true);
+    expect(takesOverOnOpen({ left: false, held: false, front: false })).toBe(false);
+    expect(takesOverOnOpen({ left: true, held: true, front: false })).toBe(false);
+    expect(takesOverOnOpen({ left: true, held: false, front: true })).toBe(false);
+    expect(takesOverOnOpen(null)).toBe(false);
+  });
+
+  test("a hand-off counts as left, and front is read from the computer", () => {
+    const [agent] = stageAgents([{ id: "w1", width: 800, height: 500, control: "agent", apps: 0, handoff: true, front: true }], () => undefined);
+    expect(agent.left).toBe(true);
+    expect(agent.front).toBe(true);
   });
 });

@@ -763,6 +763,50 @@ describe("Screen: a Mac's agent browser windows", () => {
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2);
   });
 
+  test("a page its agent left for the person opens taken over, laid out for a desktop pane, and Done tells the computer (12-07)", async () => {
+    // 12-07: the owner opened a Mac Worker's captcha in the desktop app: an 800x500 window shown as a short strip
+    // between black bands, and nothing reached it. A left page now opens held, at the pane's shape.
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base), [`GET ${DISPLAY}`]: json({ displays: [window("mh-play", "Play console", { left: true, page: "groups.google.com" })], available: true, video: "webrtc", front: true }) }, { platform: "web", width: 1280, height: 800 }));
+    await app.waitFor("id:display-mh-play");
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
+    await app.host.send("app.viewer", { type: "connected", width: 800, height: 500 });
+    await app.host.send("app.viewer", { type: "size", width: 1100, height: 700, dpr: 2 });
+    await app.waitUntil(() => sent(app).some((m) => (m as { type?: string; on?: boolean }).type === "hold"));
+    expect(sent(app)).toContainEqual({ type: "hold", on: true });
+    await app.waitUntil(() => sent(app).some((m) => (m as { type?: string }).type === "fit"));
+    expect(sent(app)).toContainEqual({ type: "fit", width: 1100, height: 700, dpr: 2 });
+    await app.waitFor("id:stage-held-frame");
+    await app.press("label:Done");
+    await app.waitUntil(() => sent(app).some((m) => JSON.stringify(m) === JSON.stringify({ type: "hold", on: false })));
+    // Once: letting go does not take it over again.
+    await app.wait(200);
+    expect(sent(app).filter((m) => JSON.stringify(m) === JSON.stringify({ type: "hold", on: true }))).toHaveLength(1);
+  });
+
+  test("at the Mac, Show on brings the agent's window onto its screen; the stage says where it is, and Done puts it back (12-07)", async () => {
+    let front = false;
+    const app = await open(HARNESS, options({
+      [`GET ${SCREEN}`]: json(base),
+      [`GET ${DISPLAY}`]: () => json({ displays: [window("mh-play", "Play console", { left: true, front, control: front ? "person" : "agent" })], available: true, video: "webrtc", front: true }),
+      [`POST ${DISPLAY}`]: (request) => {
+        front = JSON.parse(String(request.body)).action === "front";
+        return json({ ok: true });
+      },
+    }, { platform: "android" }));
+    await app.waitFor("id:display-mh-play");
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
+    await app.host.send("app.viewer", { type: "connected", width: 800, height: 500 });
+    await app.press("id:screen-options");
+    await app.waitFor("text:Show on Studio");
+    await app.press("id:stage-front");
+    await app.waitFor("id:stage-front-overlay");
+    expect(app.texts()).toContain("On Studio's screen");
+    expect(posted(app, DISPLAY)[0]).toEqual({ action: "front", worker: "mh-play" });
+    await app.press("id:stage-front-done");
+    await app.waitUntil(() => !app.shows("id:stage-front-overlay"));
+    expect(posted(app, DISPLAY).at(-1)).toEqual({ action: "back", worker: "mh-play" });
+  });
+
   test("opened for a Worker (its Work card's Screen), it is at that Worker's window", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base), [`GET ${DISPLAY}`]: json({ displays: [window("mh-a", "Research"), window("mh-signin", "SignIn")], available: true, video: "webrtc" }) }, { worker: "mh-signin" }));
     await app.waitFor("id:display-mh-signin");

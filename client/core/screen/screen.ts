@@ -156,6 +156,8 @@ export interface AgentDisplay {
   left?: boolean;
   /** The host of the window's page, when the browser said it. */
   page?: string;
+  /** The person brought the window onto the computer's own screen (`frontDisplay`), until they are done (`backDisplay`). */
+  front?: boolean;
 }
 
 export interface DisplayList {
@@ -164,6 +166,8 @@ export interface DisplayList {
   available: boolean;
   /** What is missing when agents cannot have a screen or a browser on it here. */
   reason?: string;
+  /** An agent's window can be brought onto this computer's own screen, in front (a Mac's agent windows). */
+  canFront?: boolean;
 }
 
 async function displayRequest(server: StoredServer, body?: object): Promise<Record<string, unknown>> {
@@ -181,7 +185,18 @@ export async function listDisplays(server: StoredServer): Promise<DisplayList> {
     displays: Array.isArray(result.displays) ? (result.displays as AgentDisplay[]) : [],
     available: result.available !== false,
     reason: typeof result.reason === "string" ? result.reason : "",
+    canFront: result.front === true,
   };
+}
+
+/** Brings the agent's window onto the computer's own screen, in front, for a person at that computer; holds the agent off. */
+export async function frontDisplay(server: StoredServer, worker: string): Promise<void> {
+  await displayRequest(server, { action: "front", worker });
+}
+
+/** The person is done with a window they brought onto the computer's screen: it goes back, and a waiting agent carries on. */
+export async function backDisplay(server: StoredServer, worker: string): Promise<void> {
+  await displayRequest(server, { action: "back", worker });
 }
 
 /** Stop: the agent may not use its display until the person resumes it. */
