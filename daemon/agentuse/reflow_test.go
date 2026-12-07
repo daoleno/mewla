@@ -81,3 +81,53 @@ func TestReflowAsksTheExtensionAndWaits(t *testing.T) {
 		conn.Close()
 	}
 }
+
+// Front (12-07) asks the extension to bring the window onto the person's own
+// screen: a reflow at the page's own zoom that says front, refused by an
+// extension too old to keep the focus there.
+func TestFrontAsksTheExtensionToBringTheWindowUp(t *testing.T) {
+	b, dir := startBridge(t)
+	for _, version := range []string{reflowVersion, frontVersion} {
+		conn, err := DialBridgeHost(dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		enc := json.NewEncoder(conn)
+		_ = enc.Encode(hostMessage{Type: "hello", Version: version})
+		asked := make(chan hostMessage, 1)
+		go func() {
+			dec := json.NewDecoder(conn)
+			for {
+				var m hostMessage
+				if dec.Decode(&m) != nil {
+					return
+				}
+				if m.Type == "reflow" {
+					asked <- m
+					_ = enc.Encode(hostMessage{Type: "reflowed", ID: m.ID, Req: m.Req, Bounds: m.Bounds, Host: "groups.google.com"})
+				}
+			}
+		}()
+		for i := 0; i < 200 && b.HostVersion() != version; i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		got, err := b.Front("c1-1", WindowBounds{116, 190, 1280, 752})
+		if version != frontVersion {
+			if !errors.Is(err, ErrNoFront) {
+				t.Fatalf("extension %s: %v", version, err)
+			}
+			_ = conn.Close()
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := <-asked
+		if !m.Front || m.Zoom != 1 || m.Bounds == nil || *m.Bounds != (WindowBounds{116, 190, 1280, 752}) {
+			t.Fatalf("asked %+v", m)
+		}
+		if got.Host != "groups.google.com" || got.Content != (WindowBounds{116, 190, 1280, 752}) {
+			t.Fatalf("got %+v", got)
+		}
+	}
+}

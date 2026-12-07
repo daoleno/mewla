@@ -16,6 +16,13 @@ import (
 // reflowVersion is the first extension version that reflows a window.
 const reflowVersion = "0.4.0"
 
+// frontVersion is the first extension version that brings a window onto the
+// person's screen and leaves it the focus there.
+const frontVersion = "0.4.6"
+
+// ErrNoFront means the extension in Chrome predates Front.
+var ErrNoFront = errors.New("the Mewla extension in Chrome is too old to bring a window onto this screen: reload it in Chrome")
+
 // ErrNoReflow means the extension in Chrome predates reflow.
 var ErrNoReflow = errors.New("the Mewla extension in Chrome is too old to lay a window out for the phone")
 
@@ -58,6 +65,10 @@ func (b *Bridge) reflow(id string, content WindowBounds, zoom float64, front boo
 	if versionOlder(host.version, reflowVersion) {
 		b.mu.Unlock()
 		return Reflowed{}, ErrNoReflow
+	}
+	if front && versionOlder(host.version, frontVersion) {
+		b.mu.Unlock()
+		return Reflowed{}, ErrNoFront
 	}
 	b.nextID++
 	req := fmt.Sprintf("r%s-%d", b.run, b.nextID)

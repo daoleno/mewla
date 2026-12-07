@@ -20,12 +20,20 @@ func (a *controlApp) personDoneWithPage(worker, what string) {
 	if w == nil {
 		return
 	}
+	// Text typed into a prompt the pane shows (a permission, a plan) would answer it by accident, as worker send
+	// refuses to: the agent hears the hand back with its next browser call instead.
+	if open := a.openPrompt(worker, w); open != nil {
+		displayLogger.Info("didn't tell the agent the person is done with its page: it waits on a prompt", applog.Session(worker), slog.String("prompt", open.ID))
+		return
+	}
 	page := "the page you left for them"
 	if what = strings.TrimSpace(what); what != "" {
 		page += " (“" + what + "”)"
 	}
 	text := "The person is done with " + page + ": they handed it back in Mewla's Screen. Read the page again (a snapshot), check what they did, and carry on with your task."
 	var err error
+	// A delegated Worker gets a turn of its own, as worker send gives it. One lent by another computer's Brain is
+	// admitted in that computer's Work ledger (the computers ledger router), as an agent relaunch here is.
 	if w.Delegated {
 		_, err = a.submitWorkerHandoff(worker, w.Command, text, "", false)
 	} else {
