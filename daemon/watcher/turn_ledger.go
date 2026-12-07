@@ -156,6 +156,11 @@ type TurnSnapshot struct {
 	// Reclaimed marks a completed Turn whose Session Mewla tore down after its
 	// Work closed.
 	Reclaimed bool
+	// BlockedBy is the progress event id of the Control report that made the
+	// turn Blocked, "" otherwise. The pane gate's own reports start with
+	// "pane-gate:", so a daemon started again rebuilds the gate it had filed
+	// and clears it once the prompt is gone (the gate itself is in memory).
+	BlockedBy string
 	UpdatedAt time.Time
 }
 

@@ -554,7 +554,7 @@ func (l *fakeTurnLedger) ApplyTurnFact(fact TurnFact) (TurnSnapshot, bool, error
 			if turn.Status == TurnAccepted || turn.Status == TurnRunning || turn.Status == TurnBlocked {
 				// As the real ledger does, a running fact answers a blocked turn.
 				if turn.Status == TurnBlocked {
-					turn.Status, turn.Attention = TurnRunning, ""
+					turn.Status, turn.Attention, turn.BlockedBy = TurnRunning, "", ""
 				}
 				if fact.Summary != "" {
 					turn.Summary = fact.Summary
@@ -565,6 +565,8 @@ func (l *fakeTurnLedger) ApplyTurnFact(fact TurnFact) (TurnSnapshot, bool, error
 			if turn.SignalProtocol {
 				turn.Status = TurnBlocked
 				turn.Attention = "user_input"
+				// As the real ledger does: the report that blocked the turn.
+				turn.BlockedBy = strings.TrimPrefix(fact.SourceID, "control\x00")
 				changed = true
 			}
 		case "done", "failed":

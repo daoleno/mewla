@@ -40,7 +40,10 @@ type TurnRecord struct {
 	SettledAt              *time.Time               `json:"settled_at,omitempty"`
 	Summary                string                   `json:"summary,omitempty"`
 	Facts                  []TurnFactRecord         `json:"facts"`
-	Hints                  []watcher.TurnHint       `json:"hints,omitempty"`
+	// BlockedBy is the progress event id of the Control report that made the
+	// turn Blocked (watcher.TurnSnapshot.BlockedBy).
+	BlockedBy string             `json:"blocked_by,omitempty"`
+	Hints     []watcher.TurnHint `json:"hints,omitempty"`
 	// TranscriptBinding is the provider-native transcript identity recorded
 	// at admission (Pi owned session flag/path), restored on rediscovery;
 	// the equivalent Session label is only an advisory cache.
@@ -214,6 +217,7 @@ func (t TurnRecord) snapshot() watcher.TurnSnapshot {
 		SignalProtocol:         t.SignalProtocol,
 		PayloadSHA256:          t.PayloadSHA256,
 		Reclaimed:              t.Reclaimed,
+		BlockedBy:              t.BlockedBy,
 		UpdatedAt:              t.UpdatedAt,
 	}
 	return snapshot
@@ -2065,6 +2069,10 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 		turn.ControlState = mutation.controlState
 		turn.SettledAt = mutation.settledAt
 		turn.Summary = mutation.summary
+		turn.BlockedBy = ""
+		if mutation.status == watcher.TurnBlocked && fact.Class == watcher.EvidenceControl {
+			turn.BlockedBy = strings.TrimPrefix(fact.SourceID, "control\x00")
+		}
 	}
 	if !mutation.leaseDeadline.IsZero() {
 		turn.LeaseDeadline = mutation.leaseDeadline.UTC()

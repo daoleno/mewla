@@ -276,6 +276,19 @@ func (w *Watcher) syncPromptGate(id string, worker classifier.Worker, alive bool
 	w.mu.RLock()
 	gate, filed := w.gates[id]
 	w.mu.RUnlock()
+	if !filed {
+		// The gate is kept in memory: a daemon started again while its prompt
+		// was filed finds the turn Blocked by it and takes the gate back, so the
+		// answer clears it as it would have.
+		if rebuilt, ok := w.rebuiltPromptGate(id, turn, turnID, activity); ok {
+			w.mu.Lock()
+			if _, raced := w.gates[id]; !raced {
+				w.gates[id] = rebuilt
+			}
+			gate, filed = w.gates[id], true
+			w.mu.Unlock()
+		}
+	}
 	promptID := ""
 	if activity.Prompt != nil {
 		promptID = activity.Prompt.ID
@@ -380,19 +393,85 @@ func (w *Watcher) syncPromptGate(id string, worker classifier.Worker, alive bool
 	if err != nil {
 		return turn, hasTurn
 	}
+	filedLate := late || gate.late && gate.turnID == turnID
 	if _, err := w.UpdateWorkerProgress(id, classifier.WorkerProgress{
 		TurnID: turnID, Status: "blocked", Phase: "working", Attention: "user_input",
 		Summary: summary, EventKind: "needs_judgment", DetailsJSON: string(raw), LeaseSeconds: promptGateLeaseSeconds,
-		ProgressEventID: fmt.Sprintf("pane-gate:%s:%s:%d", turnID, firstNonEmptyString(promptID, "unidentified"), time.Now().UnixNano()),
+		ProgressEventID: paneGateEventID(turnID, promptID, filedLate),
 	}); err != nil {
 		return turn, hasTurn
 	}
 	w.mu.Lock()
 	w.gates[id] = promptGate{turnID: turnID, promptID: promptID, filedAt: time.Now(), permission: activity.Prompt != nil && activity.Prompt.Kind == classifier.PromptPermission,
-		late: late || gate.late && gate.turnID == turnID}
+		late: filedLate}
 	w.mu.Unlock()
 	refresh()
 	return turn, hasTurn
+}
+
+// paneGateEventID names the gate's blocked report:
+// "pane-gate:<turn>:<prompt or unidentified>:<nanos>", with ":late" for a
+// prompt filed on a turn opened for it. The turn keeps it as BlockedBy, which
+// is how a daemon started again knows the gate was its own (rebuiltPromptGate).
+func paneGateEventID(turnID, promptID string, late bool) string {
+	id := fmt.Sprintf("pane-gate:%s:%s:%d", turnID, firstNonEmptyString(promptID, "unidentified"), time.Now().UnixNano())
+	if late {
+		id += ":late"
+	}
+	return id
+}
+
+// paneGateSummaries are the summaries the gate filed a blocked turn with
+// before turns recorded BlockedBy (it adds ": <prompt title>" when the title
+// differs). Only a Blocked turn with no BlockedBy is read by them.
+var paneGateSummaries = []string{"Waiting for your choice", "Waiting for plan approval", "Waiting for Claude permission", "Waiting for Codex approval"}
+
+// rebuiltPromptGate is the gate a daemon that started again had filed for a
+// Session's turn, or false. The turn must be Blocked by the gate's report
+// (BlockedBy names it). A turn Blocked before BlockedBy was recorded is the
+// gate's when the pane still shows a prompt the permission hook does not hold
+// (that prompt is what it waits on), or when it waits on the person with a
+// summary only the gate writes. A Worker's own blocked report is never taken.
+func (w *Watcher) rebuiltPromptGate(id string, turn TurnSnapshot, turnID string, activity classifier.ActivitySignal) (promptGate, bool) {
+	if turn.Status != TurnBlocked || turn.TurnID != turnID {
+		return promptGate{}, false
+	}
+	open := activity.State == classifier.StateBlocked
+	// Taken back now: its lease is renewed on the gate's usual schedule from
+	// here, not refiled at once (a refile is another blocked report).
+	now := time.Now()
+	if rest, ok := strings.CutPrefix(turn.BlockedBy, "pane-gate:"+turnID+":"); ok {
+		parts := strings.Split(rest, ":")
+		promptID := parts[0]
+		if promptID == "unidentified" {
+			promptID = ""
+		}
+		late := len(parts) > 2 && parts[len(parts)-1] == "late"
+		permission := open && activity.Prompt != nil && activity.Prompt.ID == promptID && activity.Prompt.Kind == classifier.PromptPermission
+		return promptGate{turnID: turnID, promptID: promptID, filedAt: now, permission: permission, late: late}, true
+	}
+	if turn.BlockedBy != "" || turn.Attention != "user_input" {
+		return promptGate{}, false
+	}
+	if open && activity.Prompt != nil && !w.hookHoldsDialog(id, activity) {
+		return promptGate{turnID: turnID, promptID: activity.Prompt.ID, filedAt: now, permission: activity.Prompt.Kind == classifier.PromptPermission}, true
+	}
+	if !open {
+		// A sub-agent's permission dialog is not drawn in the pane: while a hook
+		// holds a decision for the Session, the turn may be waiting on that.
+		w.mu.RLock()
+		holds := w.approvalHolds
+		w.mu.RUnlock()
+		if holds != nil && holds(id) {
+			return promptGate{}, false
+		}
+		for _, summary := range paneGateSummaries {
+			if turn.Summary == summary || strings.HasPrefix(turn.Summary, summary+": ") {
+				return promptGate{turnID: turnID, filedAt: now}, true
+			}
+		}
+	}
+	return promptGate{}, false
 }
 
 // PromptEventDetails is what Brain reads in a Worker's needs_input for a

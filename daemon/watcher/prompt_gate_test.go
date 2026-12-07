@@ -462,3 +462,95 @@ func TestPromptGateFilesAChurningPromptIdOnce(t *testing.T) {
 		t.Fatalf("a new dialog did not replace the old one: %d facts", len(ledger.applied))
 	}
 }
+
+// restartedWatcher is a daemon started again over the same ledger: its gates
+// (kept in memory) are gone, the ledger's turn is not.
+func restartedWatcher(sessionID string, worker classifier.Worker, ledger *fakeTurnLedger) *Watcher {
+	w := New(0)
+	w.workers[sessionID] = &worker
+	w.workerOrder = append(w.workerOrder, sessionID)
+	w.SetTurnLedger(ledger)
+	return w
+}
+
+// 12-08: the dev daemon reloaded while a Worker's question was filed. The
+// question was answered after the reload, the Worker went on working, and its
+// turn stayed Blocked "Waiting for your choice": the new daemon had no gate to
+// clear. The gate is taken back from the turn the ledger keeps.
+func TestPromptGateIsTakenBackAfterADaemonRestart(t *testing.T) {
+	sessionID := "mewla-worker-restart:@1"
+	worker := classifier.Worker{ID: sessionID, Delegated: true, State: classifier.StateRunning, Command: "claude"}
+	open := classifier.NewClaudeActivityAdapter().Infer(classifier.ActivityInput{Worker: worker, Capture: &classifier.CaptureInfo{Exact: true, Origin: "mewla-origin 00112233445566778899aabb"}, PaneContent: subAgentGatePane})
+	if open.Prompt == nil {
+		t.Fatalf("fixture has no structured prompt: %+v", open)
+	}
+	file := func() (*fakeTurnLedger, TurnSnapshot) {
+		ledger := newFakeTurnLedger()
+		turn := TurnSnapshot{SessionID: sessionID, TurnID: "turn:restart", Status: TurnRunning, SignalProtocol: true}
+		ledger.seed(sessionID, turn)
+		before := restartedWatcher(sessionID, worker, ledger)
+		turn, _ = before.syncPromptGate(sessionID, worker, true, open, turn, true, nil)
+		if turn.Status != TurnBlocked || !strings.HasPrefix(turn.BlockedBy, "pane-gate:turn:restart:"+open.Prompt.ID+":") {
+			t.Fatalf("filed turn: %+v", turn)
+		}
+		return ledger, turn
+	}
+
+	t.Run("answered after the restart", func(t *testing.T) {
+		ledger, turn := file()
+		w := restartedWatcher(sessionID, worker, ledger)
+		// Still open: taken back, not filed again (no second push).
+		w.syncPromptGate(sessionID, worker, true, open, turn, true, nil)
+		if len(ledger.applied) != 1 {
+			t.Fatalf("the open prompt was filed again: %+v", ledger.applied)
+		}
+		syncAnswered(w, sessionID, worker, turn)
+		if len(ledger.applied) != 2 || ledger.applied[1].Kind != "running" || ledger.snapshot(sessionID).Status != TurnRunning {
+			t.Fatalf("the answered prompt was not cleared: %+v", ledger.applied)
+		}
+	})
+	t.Run("answered while the daemon was down", func(t *testing.T) {
+		ledger, turn := file()
+		w := restartedWatcher(sessionID, worker, ledger)
+		syncAnswered(w, sessionID, worker, turn)
+		if len(ledger.applied) != 2 || ledger.applied[1].Kind != "running" || ledger.snapshot(sessionID).Status != TurnRunning {
+			t.Fatalf("the answered prompt was not cleared: %+v", ledger.applied)
+		}
+	})
+	t.Run("a turn blocked before BlockedBy was kept", func(t *testing.T) {
+		for _, summary := range []string{"Waiting for your choice", "Waiting for Claude permission: Bash command"} {
+			ledger := newFakeTurnLedger()
+			turn := TurnSnapshot{SessionID: sessionID, TurnID: "turn:old", Status: TurnBlocked, Attention: "user_input", Summary: summary, SignalProtocol: true}
+			ledger.seed(sessionID, turn)
+			syncAnswered(restartedWatcher(sessionID, worker, ledger), sessionID, worker, turn)
+			if len(ledger.applied) != 1 || ledger.applied[0].Kind != "running" {
+				t.Fatalf("%q: the old gate's turn was not cleared: %+v", summary, ledger.applied)
+			}
+		}
+	})
+	t.Run("an old turn waits on a decision a hook holds", func(t *testing.T) {
+		ledger := newFakeTurnLedger()
+		turn := TurnSnapshot{SessionID: sessionID, TurnID: "turn:held", Status: TurnBlocked, Attention: "user_input", Summary: "Waiting for Claude permission: Bash command", SignalProtocol: true}
+		ledger.seed(sessionID, turn)
+		w := restartedWatcher(sessionID, worker, ledger)
+		w.SetApprovalHold(func(string) bool { return true })
+		syncAnswered(w, sessionID, worker, turn)
+		if len(ledger.applied) != 0 || ledger.snapshot(sessionID).Status != TurnBlocked {
+			t.Fatalf("a held decision's turn was cleared: %+v", ledger.applied)
+		}
+	})
+	t.Run("a Worker's own blocked report is never taken", func(t *testing.T) {
+		for _, turn := range []TurnSnapshot{
+			{SessionID: sessionID, TurnID: "turn:own", Status: TurnBlocked, Attention: "user_input", Summary: "Need the owner's call on the schema", BlockedBy: "c0ffee", SignalProtocol: true},
+			{SessionID: sessionID, TurnID: "turn:own", Status: TurnBlocked, Attention: "user_input", Summary: "Waiting for your choice", BlockedBy: "c0ffee", SignalProtocol: true},
+			{SessionID: sessionID, TurnID: "turn:own", Status: TurnBlocked, Attention: "user_input", Summary: "Need the owner's call on the schema", SignalProtocol: true},
+		} {
+			ledger := newFakeTurnLedger()
+			ledger.seed(sessionID, turn)
+			syncAnswered(restartedWatcher(sessionID, worker, ledger), sessionID, worker, turn)
+			if len(ledger.applied) != 0 || ledger.snapshot(sessionID).Status != TurnBlocked {
+				t.Fatalf("%+v: the Worker's report was cleared: %+v", turn, ledger.applied)
+			}
+		}
+	})
+}
