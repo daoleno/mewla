@@ -20,6 +20,7 @@ import {
   latestPendingChoice,
   awaitingChoiceAnswer,
   isChoiceGoneError,
+  isAnswerRefusedError,
   CHOICE_GONE_CODE,
   setChoiceOtherText,
   toggleChoiceOption,
@@ -228,6 +229,10 @@ describe("a pending choice the status has not caught up with", () => {
 
   test("recognises the daemon's gone code and nothing else", () => {
     expect(isChoiceGoneError(Object.assign(new Error("x"), { code: CHOICE_GONE_CODE }))).toBe(true);
+    expect(isAnswerRefusedError(Object.assign(new Error("x"), { code: "answer_prompt_refused" }))).toBe(true);
+    expect(isAnswerRefusedError(Object.assign(new Error("x"), { code: "answer_choice_refused" }))).toBe(true);
+    expect(isAnswerRefusedError(Object.assign(new Error("x"), { code: CHOICE_GONE_CODE }))).toBe(false);
+    expect(isAnswerRefusedError(new Error("x"))).toBe(false);
     expect(isChoiceGoneError(Object.assign(new Error("x"), { code: "answer_choice_refused" }))).toBe(false);
     expect(isChoiceGoneError(new Error(CHOICE_GONE_CODE))).toBe(false);
     expect(isChoiceGoneError(undefined)).toBe(false);

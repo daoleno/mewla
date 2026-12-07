@@ -111,6 +111,17 @@ export function awaitingChoiceAnswer(
   return latestPendingChoice(events) !== null;
 }
 
+/**
+ * Whether the computer refused an answer to a question that is still open (the
+ * Terminal does not show it as Mewla can read it, or it is part answered
+ * there): the person answers it in the Session instead.
+ */
+export function isAnswerRefusedError(reason: unknown): boolean {
+  if (typeof reason !== "object" || reason === null) return false;
+  const code = (reason as { code?: unknown }).code;
+  return code === "answer_prompt_refused" || code === "answer_choice_refused";
+}
+
 /** Whether an answer error means the question is no longer on screen. */
 export function isChoiceGoneError(reason: unknown): boolean {
   return (

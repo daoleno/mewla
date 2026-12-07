@@ -582,6 +582,29 @@ describe("a real question, as the owner meets it (owner 2026-11-13, shot 11)", (
     await app.waitFor("id:session-status");
   }, 20_000);
 
+  test("a Submit the computer refuses says why and offers the Session, never a dead end (owner 12-08)", async () => {
+    const reviewer = { id: "p-7", kind: "choice", provider: "claude", title: "Waiting for your choice", call_id: "c-7", questions: [{ header: "Reviewer login", question: "How should Play's reviewers sign in?",
+      allows_other: true, options: [{ number: 1, label: "Dedicated reviewer account (Recommended)" }, { number: 2, label: "Direct database password update" }] }] };
+    const refused = "The Terminal doesn't show this question; answer it there.";
+    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain, worker_sessions: [session("play", { delegated: true, prompt: reviewer })],
+      replies: { answer_prompt: { type: "error", code: "answer_prompt_refused", message: refused } } }) });
+    await app.waitFor("id:request-card", { timeout: 10_000 });
+    await app.wait(500);
+    await app.press("id:choice-option-1");
+    await app.waitFor("id:choice-submit");
+    expect(app.shows("id:choice-open-terminal")).toBe(false);
+    await app.press("id:choice-submit");
+    await app.waitFor("id:request-failed", { timeout: 10_000 });
+    expect(framesOf(app.host.posts(), "answer_prompt").at(-1)).toMatchObject({ worker_id: "play", prompt_answer: { prompt_id: "p-7", answers: [{ selected: [1], other: "" }] } });
+    expect(app.texts()).toContain(refused);
+    // The card stays, Submit can be tried again, and the way out opens the Session where it is answered.
+    expect(app.enabled("id:choice-submit")).toBe(true);
+    expect(app.shows("id:choice-open-terminal")).toBe(true);
+    expect(app.texts()).toContain("Open");
+    await app.press("id:choice-open-terminal");
+    await app.waitFor("id:session-status");
+  }, 25_000);
+
   test("Later puts a card aside: it leaves the thread's foot, the tray keeps it, and its tray row brings it back", async () => {
     const app = await open(APP, {
       platform: "android", storage: paired,

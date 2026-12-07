@@ -14,7 +14,7 @@ import type { ConversationChoice } from "../../core/conversation/conversation";
 import { answerChoice, answerPrompt, decideApproval } from "../../core/conversation/turn";
 import { PRESS, PRESSED } from "../kit/press";
 import {
-  buildChoiceAnswers, choiceDraftAnswerText, choiceQuestionAnswered, choiceReviewStep, emptyChoiceDraft, isChoiceGoneError, isPromptGoneError,
+  buildChoiceAnswers, choiceDraftAnswerText, choiceQuestionAnswered, choiceReviewStep, emptyChoiceDraft, isAnswerRefusedError, isChoiceGoneError, isPromptGoneError,
   keptChoiceDraft, latestPendingChoice, nextChoiceStep, questionAllowsOther, restoreChoiceDraft, setChoiceOtherText, toggleChoiceOption, toggleChoiceOther,
   unansweredChoiceQuestions,
   type ChoiceAnswer,
@@ -149,7 +149,7 @@ function OptionWords(props: { label: string; description?: string; brainAsks?: b
 }
 
 /** A question: one step per question (54 pt rows with a ring), then the review and Submit. Made once per card key. */
-function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: () => boolean; submit: (answers: ChoiceAnswer[]) => Promise<void>; onDone: (answer: string) => void; onGone: (message: string) => void }) {
+function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: () => boolean; submit: (answers: ChoiceAnswer[]) => Promise<void>; onDone: (answer: string) => void; onGone: (message: string) => void; onOpen: () => void; openLabel: string }) {
   const S = requestCardSize();
   const choice = props.choice;
   const draft = signal(emptyChoiceDraft(choice));
@@ -171,6 +171,9 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
   const step = signal(0);
   const sending = signal(false);
   const failure = signal("");
+  // Refused while still open (the Terminal does not show it as Mewla can read it): the card says so and offers the
+  // Session, where it is answered, so nobody is left on a Submit that cannot go through (owner 12-08).
+  const refused = signal(false);
   const review = choiceReviewStep(choice);
   const pick = (q: number, o: number) => {
     setDraft(toggleChoiceOption(choice, draft(), q, o));
@@ -181,6 +184,7 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
     if (!answers || sending()) return;
     sending.set(true);
     failure.set("");
+    refused.set(false);
     try {
       await props.submit(answers);
       kept?.save("");
@@ -191,6 +195,7 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
         kept?.save("");
         return props.onGone(choiceAnswerMessage(choice.questions, choice.questions.map((question, i) => choiceDraftAnswerText(question, draft()[i]!))));
       }
+      refused.set(isAnswerRefusedError(error));
       failure.set(error instanceof Error && error.message ? error.message : "Couldn't send. Try again.");
     } finally {
       sending.set(false);
@@ -242,6 +247,12 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
     <View class="gap-3">
       <If when={step() === review} else={<>{choice.questions.map((_, i) => (<If when={step() === i}><Question index={i} /></If>))}</>}><Review /></If>
       <If when={failure()}><Text testID="request-failed" class="text-sub">{failure()}</Text></If>
+      <If when={refused()}>
+        <Button style={PRESS} activeStyle={PRESSED} testID="choice-open-terminal" onPress={props.onOpen}
+          class={`${S.button} items-center justify-center self-start bg-muted px-4 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
+          <Text class={`${S.label} font-semibold`}>{props.openLabel}</Text>
+        </Button>
+      </If>
       <If when={many || step() === review}><View class="flex-row items-center justify-between">
           <Button style={PRESS} activeStyle={PRESSED} onPress={() => step.set(Math.max(0, step() - 1))} disabled={step() === 0} class="min-h-[44px] justify-center px-1 disabled:opacity-40 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
             <Text class="text-body text-muted-foreground">Back</Text>
@@ -448,7 +459,8 @@ function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (car
             const words = sealAction(card, option.label, Boolean(option.destructive));
             seal(sealedOf(card, words.verb, words.answer, words.mono));
           }} /></If>}>{(body) => <ChoiceBody card={card} choice={body().choice} connected={props.connected} submit={submit}
-          onDone={(answer) => seal(sealedOf(card, "You chose", answer))} onGone={goneWithAnswer} />}</If>
+          onDone={(answer) => seal(sealedOf(card, "You chose", answer))} onGone={goneWithAnswer}
+          onOpen={() => props.onOpenTerminal(body().route.workerId)} openLabel={props.openLabel} />}</If>
       {/* Put aside: it leaves the thread's foot, the tray keeps it. */}
       <Button style={PRESS} activeStyle={PRESSED} testID="request-later" onPress={props.onLater} class={`${S.later} items-center justify-center self-end px-2 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
         <Text class={`${S.laterText} text-muted-foreground`}>Later</Text>
