@@ -37,8 +37,11 @@ echo "old $old reader: $art"
 bt=$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/* | sort -V | tail -1)
 badge() { "$bt/aapt" dump badging "$1" 2>/dev/null | sed -n "s/^package: name='\([^']*\)' versionCode='\([0-9]*\)'.*/\1 \2/p"; }
 read -r npkg ncode <<<"$(badge "$t/rel/$apk")"; read -r opkg ocode <<<"$(badge "$t/old/mewla-android-arm64-$old.apk")"
+cert() { "$bt/apksigner" verify --print-certs "$1" | grep -m1 "certificate SHA-256 digest"; }
 if [ "$art" = NONE ]; then
   [ -n "$npkg" ] && [ -n "$opkg" ] && [ "$npkg" != "$opkg" ] || { echo "STOP: the old reader finds no Android APK in this manifest, and the package did not move ($opkg -> $npkg)"; exit 1; }
+  # The key still has to be the same across the move: GitHub and Play installs update each other by it.
+  [ "$(cert "$t/rel/$apk")" = "$(cert "$t/old/mewla-android-arm64-$old.apk")" ] || { echo "STOP: signing certificate differs"; exit 1; }
   echo "OK: $old's reader finds no update in $new's manifest, as it must: $opkg moved to $npkg (an app of another id installs beside it; the old app points at the new one)"
   exit 0
 fi
@@ -48,6 +51,5 @@ py() { python3 -I -c "import json,sys; print(json.loads(sys.argv[1])[sys.argv[2]
 [ "$(sha256sum "$t/rel/$apk" | cut -d' ' -f1)" = "$(py sha256)" ] || { echo "STOP: APK sha256 differs from the manifest"; exit 1; }
 [ "$(stat -c %s "$t/rel/$apk")" = "$(py size)" ] || { echo "STOP: APK size differs from the manifest"; exit 1; }
 [ "$npkg" = "$opkg" ] && [ "$ncode" -gt "$ocode" ] && [ "$ncode" = "$(py versionCode)" ] || { echo "STOP: package/versionCode $npkg $ncode vs old $opkg $ocode, manifest $(py versionCode)"; exit 1; }
-cert() { "$bt/apksigner" verify --print-certs "$1" | grep -m1 "certificate SHA-256 digest"; }
 [ "$(cert "$t/rel/$apk")" = "$(cert "$t/old/mewla-android-arm64-$old.apk")" ] || { echo "STOP: signing certificate differs"; exit 1; }
 echo "OK: $old's Update button reaches $new ($npkg $ocode -> $ncode, $(cert "$t/rel/$apk" | sed 's/.*: //' | cut -c1-16)…, sha $(py sha256 | cut -c1-12))"
