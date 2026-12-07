@@ -1,19 +1,40 @@
 #!/usr/bin/env bash
 # The release upgrade check on an Android emulator that is already booted (adb sees one device): what a
-# person on the previous release gets when they install this one over it.
-#   1. the previous release's app (OLD_APK) pairs with the previous release's daemon (MEWLA) and keeps a
-#      typed draft in Brain's composer;
-#   2. this release's app (NEW_APK, same package, same signing key, a higher versionCode) installs over it
-#      with `install -r`;
-#   3. it opens without pairing, shows the computer Connected, signs in with the same device key (the
-#      daemon lists one device, seen again after the upgrade) and holds the draft, in the UI and in storage;
-#   4. its scanner runs in this release build: the camera prompt, then the camera looking for a code.
+# person on the previous release gets when they install this one. The two APKs name their own packages
+# (aapt2), and what the person gets depends on them:
+#   same package (every release after the move to ai.mewla): the app installs over the old one.
+#     1. the previous release's app (OLD_APK) pairs with the previous release's daemon (MEWLA) and keeps a
+#        typed draft in Brain's composer;
+#     2. this release's app (NEW_APK, same signing key, a higher versionCode) installs over it with
+#        `install -r`;
+#     3. it opens without pairing, shows the computer Connected, signs in with the same device key (the
+#        daemon lists one device, seen again after the upgrade) and holds the draft, in the UI and in storage;
+#   another package (the first ai.mewla release over com.daoleno.mewla, 0.4.58 and older): nothing can
+#   update across, so the old app stays and the new one is a second app. The old app's pointer to it (a
+#   card and a Settings row, core/update/moved.ts) is dormant until site/get/moved.json says the download is
+#   real, and reads the live mewla.ai: its logic is core's unit test, not this script's.
+#     1. as above;
+#     2. NEW_APK installs beside the old app (`adb install`, no -r) and the old app is left as it was;
+#     3. the new app is not paired: it pairs once, by a link of the same daemon, and shows the computer
+#        Connected; the daemon lists the old device and a second one;
+#     3b. the old app still holds its pairing and its draft (the person removes it when they choose);
+#   4. the new app's scanner runs in this release build: the camera prompt, then the camera looking for a code.
 # upgrade.yml runs it on main's schedule, from the latest release. Inputs: OLD_APK, NEW_APK, MEWLA (daemon
 # binary), OUT (evidence directory); MEWLA_UPGRADE_SAME_VERSION_OK=1 accepts an equal versionCode (a
-# build-only candidate). Exit 0 only if all of it holds.
+# build-only candidate; same-package only). Exit 0 only if all of it holds.
 set -euo pipefail
 : "${OLD_APK:?}" "${NEW_APK:?}" "${MEWLA:?}" "${OUT:?}"
-PKG=ai.mewla
+# The packages the two APKs say they are: a hard-coded one is what made this check die silently when the
+# previous release was another package than main's (the install said Success, then the old package had no
+# versionCode to read).
+aapt2="$(command -v aapt2 || find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/nonexistent}}/build-tools" -type f -name aapt2 2>/dev/null | sort -V | tail -1)"
+[[ -n "$aapt2" ]] || { echo "aapt2 not found: Android build-tools are needed to read the APKs' packages" >&2; exit 2; }
+OLD_PKG="$("$aapt2" dump packagename "$OLD_APK")"
+NEW_PKG="$("$aapt2" dump packagename "$NEW_APK")"
+[[ -n "$OLD_PKG" && -n "$NEW_PKG" ]] || { echo "could not read the package of $OLD_APK or $NEW_APK" >&2; exit 2; }
+moved=0
+[[ "$OLD_PKG" == "$NEW_PKG" ]] || moved=1
+PKG="$OLD_PKG" # the app under test: the old one until the new one is installed over it (same package) or beside it
 PORT="${PORT:-9942}"
 DRAFT="release upgrade draft"
 mkdir -p "$OUT"
@@ -23,7 +44,7 @@ fail() { log "FAIL: $*"; shot fail; why; exit 1; }
 # Why the app is gone, if it is: the system's record of its last exits and every log buffer. The pairing
 # link is a credential, so any mewla:// URI is cut out before the file is written.
 why() {
-  adb shell dumpsys activity exit-info "$PKG" > "$OUT/exit-info.txt" 2>&1 || true
+  { adb shell dumpsys activity exit-info "$OLD_PKG"; [[ "$NEW_PKG" == "$OLD_PKG" ]] || adb shell dumpsys activity exit-info "$NEW_PKG"; } > "$OUT/exit-info.txt" 2>&1 || true
   adb shell dumpsys activity activities > "$OUT/activities.txt" 2>&1 || true
   adb logcat -d -b all -v threadtime 2>/dev/null | sed -E 's#mewla://[^ "}]*#mewla://<cut>#g; s#([?&]p=)[^ &"}]*#\1<cut>#g' > "$OUT/logcat.txt" || true
 }
@@ -80,9 +101,22 @@ shows() {
   done
   return 1
 }
-version_code() { adb shell dumpsys package "$PKG" | grep -m1 -o 'versionCode=[0-9]*' | cut -d= -f2; }
+# The versionCode of package $1, or a failure that says so (a grep that finds nothing must not end the script unseen).
+version_code() {
+  local out code
+  out=$(adb shell dumpsys package "$1" 2>&1) || true
+  code=$(grep -m1 -o 'versionCode=[0-9]*' <<< "$out" | cut -d= -f2 || true)
+  [[ -n "$code" ]] || fail "package $1 has no versionCode: it is not installed" >&2
+  echo "$code"
+}
+# Package $1's storage file: the NSH app id names its directory, and it is not always the package.
+storage_of() { adb shell "cat /data/data/$1/files/nsh/*/storage.json" 2>/dev/null || adb shell run-as "$1" sh -c 'cat files/nsh/*/storage.json'; }
+# A fresh pairing link of the daemon; the link is a credential, so it only goes into a variable.
+pair_link() { env -i HOME="$state/home" PATH="$PATH" "$MEWLA" pair -details -state-dir "$state/mewla" "http://10.0.2.2:$PORT" 2>&1 | grep -o 'mewla://settings?p=[^ ]*' | head -1 || true; }
+device_count() { devices | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"] or []))'; }
 devices() { env -i HOME="$state/home" PATH="$PATH" "$MEWLA" devices list -json -state-dir "$state/mewla"; }
 
+log "old app $OLD_PKG, new app $NEW_PKG: $([[ $moved == 1 ]] && echo 'another package, installed beside' || echo 'same package, installed over')"
 log "emulator ABIs: $(adb shell getprop ro.product.cpu.abilist | tr -d '\r'); daemon: $("$MEWLA" version 2>/dev/null | head -1)"
 mkdir -p "$state/home" "$state/bin"
 # A daemon of its own: own state, nothing from this shell, and an inert Brain host:
@@ -111,7 +145,7 @@ print(" ".join(str(s["pid"]) for s in d.get("sessions") or []), (d.get("host") o
 trap 'host_pids=$(stop_host); kill "$daemon" 2>/dev/null || true; wait "$daemon" 2>/dev/null || true; [[ -n "${host_pids// }" ]] && kill $host_pids 2>/dev/null; rm -rf "$state" 2>/dev/null || true' EXIT
 for _ in $(seq 1 60); do (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break; sleep 1; done
 # The link is a credential: it never reaches a file or the log.
-link=$(env -i HOME="$state/home" PATH="$PATH" "$MEWLA" pair -details -state-dir "$state/mewla" "http://10.0.2.2:$PORT" 2>&1 | grep -o 'mewla://settings?p=[^ ]*' | head -1)
+link=$(pair_link)
 [[ -n "$link" ]] || fail "the daemon gave no pairing link"
 
 # A fresh emulator can have no network for its first seconds after boot: a link opened then cannot reach
@@ -126,15 +160,15 @@ log "1. the previous release pairs and keeps a draft"
 # Room for the whole run in every log buffer, from a clean start, for why().
 adb logcat -G 16M > /dev/null 2>&1 || true
 adb logcat -c -b all > /dev/null 2>&1 || true
-adb uninstall "$PKG" > /dev/null 2>&1 || true
+for p in "$OLD_PKG" "$NEW_PKG"; do adb uninstall "$p" > /dev/null 2>&1 || true; done
 adb install "$OLD_APK" | tail -1 | tee -a "$OUT/upgrade.log"
-old_code=$(version_code)
+old_code=$(version_code "$OLD_PKG")
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 adb shell am start -W -a android.intent.action.VIEW -d "'$link'" "$PKG" > /dev/null
 unset link
 tap "Pair and grant access" 60 || fail "the previous release did not ask to pair"
 tap "Open Brain" 60 || fail "pairing did not reach Open Brain"
-for _ in $(seq 1 60); do [[ "$(devices | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"] or []))')" == 1 ]] && break; sleep 1; done
+for _ in $(seq 1 60); do [[ "$(device_count)" == 1 ]] && break; sleep 1; done
 before=$(devices)
 device_id=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["devices"][0]["id"])' "$before")
 log "paired as device $device_id (versionCode $old_code)"
@@ -155,36 +189,96 @@ shot 1-draft
 adb shell am force-stop "$PKG"
 sleep 2
 
-log "2. this release installs over it"
-install=$(adb install -r "$NEW_APK" 2>&1 | tail -1 || true)
-log "install -r: $install"
-[[ "$install" == Success* ]] || fail "install over the previous release refused (UPDATE_INCOMPATIBLE: another signing key; VERSION_DOWNGRADE: not a newer versionCode)"
-new_code=$(version_code)
-if [[ "${MEWLA_UPGRADE_SAME_VERSION_OK:-}" == 1 ]]; then
-  # A build-only candidate carries main's tracked version, which can be the previous release's own.
-  ((new_code >= old_code)) || fail "versionCode $old_code -> $new_code goes back"
-else
-  ((new_code > old_code)) || fail "versionCode $old_code -> $new_code is not an upgrade"
-fi
-log "versionCode $old_code -> $new_code"
-seen_before=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["devices"][0].get("last_seen_at",""))' "$before")
-sleep 2
+if ((moved)); then
+  log "2. the new app installs beside it"
+  install=$(adb install "$NEW_APK" 2>&1 | tail -1 || true)
+  log "install: $install"
+  [[ "$install" == Success* ]] || fail "the new app did not install beside the old one"
+  packages=$(adb shell pm list packages)
+  grep -qx "package:$OLD_PKG" <<< "$packages" || fail "the old app $OLD_PKG is gone after the new one installed"
+  grep -qx "package:$NEW_PKG" <<< "$packages" || fail "the new app $NEW_PKG is not installed"
+  [[ "$(version_code "$OLD_PKG")" == "$old_code" ]] || fail "the old app's versionCode changed when the new one installed"
+  new_code=$(version_code "$NEW_PKG")
+  log "$OLD_PKG stays at versionCode $old_code, $NEW_PKG is versionCode $new_code"
 
-log "3. it opens paired, Connected, with the same key and the draft"
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
-sleep 10
-shot 3-opened
-shows "Pair a computer" && fail "this release asks to pair again"
-tap "home-cat" 30 || fail "home has no cat to open the computer page"
-shows "re:^Connected" 30 || { shot 3-computer; fail "the computer page does not say Connected"; }
-shot 3-computer
-log "the computer page says Connected"
-tap "page-back" 10 || adb shell input keyevent KEYCODE_BACK
-shows "$DRAFT" 30 || { shot 3-no-draft; fail "Brain's composer lost the draft"; }
-shot 3-draft
-log "Brain's composer shows the draft"
-after=$(devices)
-python3 - "$before" "$after" "$seen_before" "$device_id" <<'PY' | tee -a "$OUT/upgrade.log"
+  log "3. the new app is not paired: it pairs once and shows the computer Connected"
+  link=$(pair_link)
+  [[ -n "$link" ]] || fail "the daemon gave no second pairing link"
+  adb shell pm grant "$NEW_PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+  adb shell am start -W -a android.intent.action.VIEW -d "'$link'" "$NEW_PKG" > /dev/null
+  unset link
+  PKG="$NEW_PKG"
+  tap "Pair and grant access" 60 || fail "the new app did not ask to pair (it must start unpaired)"
+  tap "Open Brain" 60 || fail "pairing the new app did not reach Open Brain"
+  for _ in $(seq 1 60); do [[ "$(device_count)" == 2 ]] && break; sleep 1; done
+  after=$(devices)
+  python3 - "$after" "$device_id" <<'PY' | tee -a "$OUT/upgrade.log"
+import json, sys
+after, device_id = json.loads(sys.argv[1]), sys.argv[2]
+ids = [d["id"] for d in after["devices"]]
+assert len(ids) == 2 and device_id in ids, f"devices after the new app paired: {ids}, expected {device_id} and one new"
+print(f"the daemon lists the old device {device_id} and the new app's own: {[i for i in ids if i != device_id][0]}")
+PY
+  sleep 3
+  shot 3-new-paired
+  tap "home-cat" 30 || fail "the new app's home has no cat to open the computer page"
+  shows "re:^Connected" 30 || { shot 3-computer; fail "the new app's computer page does not say Connected"; }
+  shot 3-computer
+  log "the new app's computer page says Connected"
+  tap "page-back" 10 || adb shell input keyevent KEYCODE_BACK
+
+  log "3b. the old app is as the person left it"
+  adb root > /dev/null 2>&1 || true
+  sleep 2
+  storage_of "$OLD_PKG" | python3 -I -c '
+import json, sys
+data = json.load(sys.stdin)
+drafts = [v for k, v in data.items() if k.startswith("mewla.draft.v1:")]
+assert any(sys.argv[1] in v for v in drafts), "the old app lost its draft"
+servers = data["mewla:v3:servers"]
+servers = json.loads(servers) if isinstance(servers, str) else servers
+assert len(servers) == 1, f"{len(servers)} computers in the old app, expected 1"
+print("storage: the old app still holds its draft and its computer")
+' "$DRAFT" | tee -a "$OUT/upgrade.log"
+  adb shell monkey -p "$OLD_PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+  shows "$DRAFT" 30 || { shot 3-old-no-draft; fail "the old app does not show its draft"; }
+  shot 3-old-draft
+  log "the old app opens with its draft"
+  adb shell am force-stop "$OLD_PKG"
+  # The new app is what the scanner check opens.
+  adb shell monkey -p "$NEW_PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+  sleep 3
+else
+  log "2. this release installs over it"
+  install=$(adb install -r "$NEW_APK" 2>&1 | tail -1 || true)
+  log "install -r: $install"
+  [[ "$install" == Success* ]] || fail "install over the previous release refused (UPDATE_INCOMPATIBLE: another signing key; VERSION_DOWNGRADE: not a newer versionCode)"
+  new_code=$(version_code "$NEW_PKG")
+  if [[ "${MEWLA_UPGRADE_SAME_VERSION_OK:-}" == 1 ]]; then
+    # A build-only candidate carries main's tracked version, which can be the previous release's own.
+    ((new_code >= old_code)) || fail "versionCode $old_code -> $new_code goes back"
+  else
+    ((new_code > old_code)) || fail "versionCode $old_code -> $new_code is not an upgrade"
+  fi
+  log "versionCode $old_code -> $new_code"
+  seen_before=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["devices"][0].get("last_seen_at",""))' "$before")
+  sleep 2
+
+  log "3. it opens paired, Connected, with the same key and the draft"
+  adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+  sleep 10
+  shot 3-opened
+  shows "Pair a computer" && fail "this release asks to pair again"
+  tap "home-cat" 30 || fail "home has no cat to open the computer page"
+  shows "re:^Connected" 30 || { shot 3-computer; fail "the computer page does not say Connected"; }
+  shot 3-computer
+  log "the computer page says Connected"
+  tap "page-back" 10 || adb shell input keyevent KEYCODE_BACK
+  shows "$DRAFT" 30 || { shot 3-no-draft; fail "Brain's composer lost the draft"; }
+  shot 3-draft
+  log "Brain's composer shows the draft"
+  after=$(devices)
+  python3 - "$before" "$after" "$seen_before" "$device_id" <<'PY' | tee -a "$OUT/upgrade.log"
 import json, sys
 before, after, seen_before, device_id = json.loads(sys.argv[1]), json.loads(sys.argv[2]), sys.argv[3], sys.argv[4]
 ids = [d["id"] for d in after["devices"]]
@@ -193,10 +287,9 @@ seen_after = after["devices"][0].get("last_seen_at", "")
 assert seen_after > seen_before, f"device not seen again after the upgrade ({seen_before} -> {seen_after})"
 print(f"same device {device_id}, seen again at {seen_after}")
 PY
-adb root > /dev/null 2>&1 || true
-sleep 2
-storage=$(adb shell cat "/data/data/$PKG/files/nsh/$PKG/storage.json" 2>/dev/null || adb shell run-as "$PKG" cat "files/nsh/$PKG/storage.json")
-echo "$storage" | python3 -I -c '
+  adb root > /dev/null 2>&1 || true
+  sleep 2
+  storage_of "$PKG" | python3 -I -c '
 import json, sys
 data = json.load(sys.stdin)
 drafts = [v for k, v in data.items() if k.startswith("mewla.draft.v1:")]
@@ -206,6 +299,7 @@ servers = json.loads(servers) if isinstance(servers, str) else servers
 assert len(servers) == 1, f"{len(servers)} computers in storage, expected 1"
 print("storage: the draft and the one computer came over")
 ' "$DRAFT" | tee -a "$OUT/upgrade.log"
+fi
 
 # A release build can lose a code path to R8 (the M1 preview died on its first "Scan code"): open the
 # scanner, answer the camera prompt, and the app must stay up with the camera looking for a code.
