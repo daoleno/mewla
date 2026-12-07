@@ -50,6 +50,7 @@
 <li><strong>相机</strong>只用来扫描配对二维码，画面不保存，也不发送到任何地方。在 Android 上，识别由手机上的 Google ML Kit 完成；据 Google 说明，ML Kit 可能向 Google 发送设备、App 和识别性能方面的信息，用于衡量和改进 ML Kit（<a href="https://developers.google.com/ml-kit/android-data-disclosure">Google 的说明</a>）。</li>
 <li><strong>通知。</strong>日历提醒在手机本地安排。如果你的电脑给你发推送通知，它会经过 Expo 的推送服务，再由 Apple 或 Google 送到你的手机。</li>
 <li><strong>更新。</strong>从 GitHub 下载的 Android App 会去 GitHub Releases 检查新版本。App Store 和 Google Play 的版本不会。</li>
+<li><strong>搬到新 App。</strong>Mewla 更换应用 ID 之前发布的手机 App（0.4.59 之前的 Android <code>com.daoleno.mewla</code>，以及当前的 iPhone App）启动时会读取一个公开的小文件 <code>mewla.ai/get/moved.json</code>，用来知道新 App 是否已就绪。除这次请求本身外，不会发送任何信息。</li>
 </ul>
 
 <h2 id="usage">使用计数</h2>

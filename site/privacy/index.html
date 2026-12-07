@@ -50,6 +50,7 @@
 <li><strong>Camera</strong> is used only to scan a pairing QR code, and the images are not saved or sent anywhere. On Android the scanning is done on the phone by Google’s ML Kit, which, according to Google, may send Google information about the device, the app and how the scanner performs, to measure and improve ML Kit (<a href="https://developers.google.com/ml-kit/android-data-disclosure">Google’s disclosure</a>).</li>
 <li><strong>Notifications.</strong> Calendar reminders are scheduled on your phone. If your computer sends you a push notification, it goes through Expo’s push service and Apple or Google to reach your phone.</li>
 <li><strong>Updates.</strong> The Android app downloaded from GitHub checks GitHub Releases for new versions. App Store and Google Play versions do not.</li>
+<li><strong>The move to a new app.</strong> The phone apps released before Mewla's move to a new app id (Android <code>com.daoleno.mewla</code> before 0.4.59, and the current iPhone app) read one small public file, <code>mewla.ai/get/moved.json</code>, when they start, to know whether the new app is ready. They send nothing but the request itself.</li>
 </ul>
 
 <h2 id="usage">Usage counts</h2>
