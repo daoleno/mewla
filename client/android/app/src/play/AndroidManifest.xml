@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Play channel omits USE_EXACT_ALARM and USE_FULL_SCREEN_INTENT (restricted Play declarations).
+       SCHEDULE_EXACT_ALARM is user-granted under "Alarms & reminders"; without it, alerts fall back
+       to inexact alarms, and strong alerts post as high-priority heads-up notifications. -->
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+</manifest>

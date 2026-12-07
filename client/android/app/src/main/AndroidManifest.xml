@@ -5,13 +5,9 @@
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
   <!-- Pushes, the live notification (Android 16 QPR1 promotes it: Live Updates) and the calendar's own
-       alerts: an alarm at the exact minute (granted to calendar apps), a lock-screen takeover, and
-       re-arming after a reboot. -->
+       alerts (exact-alarm and full-screen intent permissions are per channel in src/github and src/play). -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
-  <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
-  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.VIBRATE" />
   <!-- Saving a chat's picture into Pictures/Mewla: only Android 9 needs a permission for it (asked when saving). -->

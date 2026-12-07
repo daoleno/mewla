@@ -4,6 +4,7 @@ import json
 import pathlib
 import struct
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 
 
@@ -61,6 +62,46 @@ class PlayManifestTests(unittest.TestCase):
             "android.permission.SYSTEM_ALERT_WINDOW",
         ]))
         self.assertEqual(len(errors), 2)
+
+    def test_rejects_restricted_alarm_and_full_screen_permissions_and_allows_schedule_exact_alarm(self):
+        errors = self.check(manifest([
+            "android.permission.USE_EXACT_ALARM",
+            "android.permission.USE_FULL_SCREEN_INTENT",
+        ]))
+        self.assertEqual(len(errors), 2)
+        self.assertEqual(self.check(manifest(["android.permission.SCHEDULE_EXACT_ALARM"])), [])
+        capped = manifest().replace(
+            "<application>",
+            '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/><application>',
+        )
+        self.assertTrue(self.check(capped))
+
+    def test_repo_channel_manifests_match_play_and_github_contracts(self):
+        repo = pathlib.Path(__file__).parents[2]
+        src = repo / "client/android/app/src"
+        ns = verify_aab.ANDROID_NS
+
+        def perms(path: pathlib.Path) -> dict[str, str | None]:
+            root = ET.parse(path).getroot()
+            return {
+                el.get(f"{ns}name"): el.get(f"{ns}maxSdkVersion")
+                for el in root.findall("uses-permission")
+            }
+
+        main_perms = perms(src / "main/AndroidManifest.xml")
+        for p in ("android.permission.USE_EXACT_ALARM", "android.permission.SCHEDULE_EXACT_ALARM", "android.permission.USE_FULL_SCREEN_INTENT"):
+            self.assertNotIn(p, main_perms)
+
+        play_perms = perms(src / "play/AndroidManifest.xml")
+        self.assertIn("android.permission.SCHEDULE_EXACT_ALARM", play_perms)
+        self.assertIsNone(play_perms["android.permission.SCHEDULE_EXACT_ALARM"])
+        self.assertNotIn("android.permission.USE_EXACT_ALARM", play_perms)
+        self.assertNotIn("android.permission.USE_FULL_SCREEN_INTENT", play_perms)
+
+        github_perms = perms(src / "github/AndroidManifest.xml")
+        self.assertIn("android.permission.USE_EXACT_ALARM", github_perms)
+        self.assertEqual(github_perms.get("android.permission.SCHEDULE_EXACT_ALARM"), "32")
+        self.assertIn("android.permission.USE_FULL_SCREEN_INTENT", github_perms)
 
     def test_rejects_update_provider_by_name_or_authority(self):
         self.assertTrue(self.check(manifest(providers=[(verify_aab.UPDATE_PROVIDER, "x")])))

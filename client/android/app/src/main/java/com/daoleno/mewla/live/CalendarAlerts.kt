@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.daoleno.mewla.BuildConfig
 
 /**
  * Calendar alerts on the phone: a local alarm per upcoming alert, and the daemon's push as the backup.
@@ -113,14 +114,15 @@ internal object CalendarAlerts {
     armOne(context, alert.copy(key = CalendarAlertRules.key(alert.itemId, at), atMs = at, native = true))
   }
 
-  fun capabilities(context: Context): Map<String, Boolean> = mapOf(
-    "exactAlarms" to canExact(context),
-    "fullScreen" to canFullScreen(context),
-    "notifications" to androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled(),
-  )
+  fun capabilities(context: Context): Map<String, Boolean> = buildMap {
+    put("exactAlarms", canExact(context))
+    // Play builds do not declare USE_FULL_SCREEN_INTENT; omit fullScreen so Settings does not offer a dead toggle.
+    if (BuildConfig.CHANNEL != "play") put("fullScreen", canFullScreen(context))
+    put("notifications", androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled())
+  }
 
   fun canFullScreen(context: Context): Boolean =
-    Build.VERSION.SDK_INT < 34 || manager(context).canUseFullScreenIntent()
+    BuildConfig.CHANNEL != "play" && (Build.VERSION.SDK_INT < 34 || manager(context).canUseFullScreenIntent())
 
   fun deepLink(alert: CalendarAlert): Uri =
     Uri.Builder().scheme("mewla").authority("calendar")

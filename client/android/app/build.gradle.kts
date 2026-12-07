@@ -110,6 +110,10 @@ android {
       java.directories.add("src/$channel/java")
       kotlin.directories.add("src/$channel/java")
     }
+    // Channel manifest overlay (src/github or src/play) merges over src/main for every flavor.
+    for (flavor in listOf("production", "preview")) {
+      getByName(flavor).manifest.srcFile("src/$channel/AndroidManifest.xml")
+    }
   }
 }
 

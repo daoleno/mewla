@@ -53,6 +53,9 @@ FORBIDDEN_PERMISSIONS = (
     "android.permission.RECORD_AUDIO",
     # Phone use grants it to itself over Wireless debugging (client/android/phone).
     "android.permission.WRITE_SECURE_SETTINGS",
+    # Restricted Play declarations (Play build uses user-granted SCHEDULE_EXACT_ALARM and heads-up notifications).
+    "android.permission.USE_EXACT_ALARM",
+    "android.permission.USE_FULL_SCREEN_INTENT",
 )
 UPDATE_PROVIDER = "com.daoleno.mewla.appupdate.AppUpdateFileProvider"
 # Components only the GitHub channel merges in (client/android/phone, client/android/appupdate).
@@ -85,14 +88,20 @@ def check_manifest(xml_text: str, package: str, version_name: str, version_code:
     if target != str(TARGET_SDK):
         errors.append(f"targetSdkVersion: got {target!r} want {TARGET_SDK}")
 
-    permissions = {
-        android_attr(item, "name")
+    permission_elements = [
+        item
         for tag in ("uses-permission", "uses-permission-sdk-23")
         for item in root.findall(tag)
-    }
+    ]
+    permissions = {android_attr(item, "name") for item in permission_elements}
     for permission in FORBIDDEN_PERMISSIONS:
         if permission in permissions:
             errors.append(f"forbidden permission in Play manifest: {permission}")
+    for item in permission_elements:
+        if android_attr(item, "name") == "android.permission.SCHEDULE_EXACT_ALARM" and android_attr(item, "maxSdkVersion") is not None:
+            errors.append(
+                f"SCHEDULE_EXACT_ALARM in Play manifest must not cap maxSdkVersion (got {android_attr(item, 'maxSdkVersion')!r})"
+            )
 
     for provider in root.iter("provider"):
         name = android_attr(provider, "name") or ""
