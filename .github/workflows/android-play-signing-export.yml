@@ -1,0 +1,88 @@
+name: Android Play signing key export
+
+# One-off: hands Play App Signing the EXISTING release key as the app signing key, so the GitHub APK and the Play build of
+# ai.mewla are signed alike and can update each other (owner, 2026-12-07). Google's PEPK tool encrypts the key to Google's
+# public key (Play Console's "encryption_public_key.pem"); the zip it writes can only be decrypted by Google, so it is
+# safe to download and upload by hand in Play Console, with the upload key's public certificate beside it. No key material is printed. Run it once, before the first release
+# is created in Console; the app signing key is permanent there.
+#
+# Docs: docs/ci-release.md#google-play
+
+on:
+  workflow_dispatch:
+    inputs:
+      encryption_key_b64:
+        description: "Base64 of Play Console's encryption_public_key.pem (public)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    name: Encrypt the release key for Play App Signing
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/materialize-android-keystore.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Fetch Google's PEPK tool
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/pepk.jar" \
+            https://www.gstatic.com/play-apps-publisher-rapid/signing-tool/prod/pepk.jar
+          echo "pepk.jar sha256: $(sha256sum "$RUNNER_TEMP/pepk.jar" | cut -d' ' -f1)"
+
+      - name: Encrypt the release key (nothing printed)
+        env:
+          MEWLA_ANDROID_KEYSTORE_BASE64: ${{ secrets.ZEN_ANDROID_KEYSTORE_BASE64 }}
+          MEWLA_ANDROID_KEYSTORE: ${{ runner.temp }}/mewla-release.p12
+          KEYSTORE_PASSWORD: ${{ secrets.ZEN_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ZEN_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ZEN_ANDROID_KEY_PASSWORD }}
+          ENCRYPTION_KEY_B64: ${{ inputs.encryption_key_b64 }}
+        run: |
+          set -euo pipefail
+          OUT="$(./scripts/materialize-android-keystore.sh)"
+          printf '%s' "$ENCRYPTION_KEY_B64" | base64 -d > "$RUNNER_TEMP/encryption_public_key.pem"
+          grep -q "BEGIN PUBLIC KEY\|BEGIN CERTIFICATE" "$RUNNER_TEMP/encryption_public_key.pem"
+          mkdir -p play-signing
+          java -jar "$RUNNER_TEMP/pepk.jar" \
+            --keystore="$OUT" --alias="$KEY_ALIAS" \
+            --output=play-signing/mewla-signing-key.zip \
+            --include-cert --rsa-aes-encryption \
+            --encryption-key-path="$RUNNER_TEMP/encryption_public_key.pem" \
+            --keystore-pass="$KEYSTORE_PASSWORD" --key-pass="$KEY_PASSWORD" >/dev/null
+          test -s play-signing/mewla-signing-key.zip
+          shred -u "$OUT" 2>/dev/null || rm -f "$OUT"
+
+      # Play asks for the upload certificate when the app signing key is enrolled from an existing keystore.
+      # It is public: the certificate of the Play upload key (MEWLA_PLAY_UPLOAD_*), PEM.
+      - name: Export the upload key's public certificate
+        env:
+          MEWLA_ANDROID_KEYSTORE_BASE64: ${{ secrets.MEWLA_PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          MEWLA_ANDROID_KEYSTORE: ${{ runner.temp }}/mewla-upload.p12
+          UPLOAD_PASSWORD: ${{ secrets.MEWLA_PLAY_UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_ALIAS: ${{ secrets.MEWLA_PLAY_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          OUT="$(./scripts/materialize-android-keystore.sh)"
+          keytool -exportcert -rfc -keystore "$OUT" -alias "$UPLOAD_ALIAS" -storepass:env UPLOAD_PASSWORD \
+            -file play-signing/upload_certificate.pem
+          keytool -printcert -file play-signing/upload_certificate.pem | grep "SHA256:"
+          shred -u "$OUT" 2>/dev/null || rm -f "$OUT"
+
+      - name: Keep the encrypted zip for three days
+        uses: actions/upload-artifact@v4
+        with:
+          name: mewla-play-signing-key
+          path: |
+            play-signing/mewla-signing-key.zip
+            play-signing/upload_certificate.pem
+          if-no-files-found: error
+          retention-days: 3
