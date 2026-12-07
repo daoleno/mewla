@@ -45,6 +45,13 @@ func TestEnrichChoicePromptReadsTheTranscriptOncePerPrompt(t *testing.T) {
 	if reads != 3 {
 		t.Fatalf("another Session has its own entry, reads=%d", reads)
 	}
+	// The call a prompt was read as is remembered for that prompt only.
+	if got := w.PromptCallID("%2", "p2"); got != "toolu_1" {
+		t.Fatalf("PromptCallID = %q", got)
+	}
+	if got := w.PromptCallID("%2", "p1"); got != "" {
+		t.Fatalf("an older prompt id has no call: %q", got)
+	}
 }
 
 func TestEnrichChoicePromptLeavesOtherPromptsAndFailuresAlone(t *testing.T) {

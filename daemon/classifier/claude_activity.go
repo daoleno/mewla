@@ -32,10 +32,12 @@ func (a *ClaudeActivityAdapter) Infer(in ActivityInput) ActivitySignal {
 	pane := latestClaudePaneWindow(in.PaneContent)
 	whole := strings.ReplaceAll(in.PaneContent, "\r\n", "\n")
 	// Claude's selection prompts sit at the bottom of the pane; only the
-	// footer region proves one is open now.
+	// footer region proves one is open now. A question is read as it would be
+	// without the side panel Claude may draw beside it.
 	tail := claudePromptTail(pane, 8)
+	choiceTail := claudePromptTail(StripSidePanel(pane), 8)
 	switch {
-	case claudeTailHasPrefix(tail, "Enter to select") || claudeTailHasPrefix(tail, "Ready to submit your answers?") || claudeChoiceReviewTail(tail):
+	case claudeTailHasPrefix(choiceTail, "Enter to select") || claudeTailHasPrefix(choiceTail, "Ready to submit your answers?") || claudeChoiceReviewTail(choiceTail):
 		return ActivitySignal{
 			State:    StateBlocked,
 			Summary:  "Waiting for your choice",

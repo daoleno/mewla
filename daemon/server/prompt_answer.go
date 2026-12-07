@@ -38,6 +38,13 @@ type PanePrompts interface {
 	AnswerClaudeChoice(sessionID string, questions []watcher.ClaudeChoiceQuestion, answers []watcher.ClaudeChoiceAnswer) error
 }
 
+// PromptCalls is the part of the watcher that remembers which tool call a
+// prompt it read was, so an answer named by that prompt still reaches its
+// question while the pane does not read as one.
+type PromptCalls interface {
+	PromptCallID(sessionID, promptID string) string
+}
+
 // PromptHook lets an owner that holds the prompt's question out of band, such
 // as a permission hook waiting on a decision, answer it without a keystroke.
 // handled=false leaves the answer to the pane.
@@ -68,10 +75,20 @@ func AnswerPanePrompt(pane PanePrompts, workerID string, answer PromptAnswer, ho
 	if err != nil {
 		return nil, err
 	}
-	if prompt == nil && len(answer.Answers) > 0 && load != nil && !latestChoicePassed(load, choiceGoneSettle) {
-		// No prompt Mewla can read on screen, yet the transcript still waits for an answer: the question has
-		// not passed (owner 11-24), the Terminal only does not show it as Mewla can read it.
-		return nil, fmt.Errorf("%w: the Terminal doesn't show this question; answer it there", watcher.ErrClaudeChoiceRefused)
+	if prompt == nil && len(answer.Answers) > 0 && load != nil {
+		if calls, ok := pane.(PromptCalls); ok {
+			if callID := calls.PromptCallID(workerID, answer.PromptID); callID != "" {
+				// The pane does not read as a question right now, but the prompt the answer names was read
+				// as this tool call: the answer goes to the transcript's question (gone once it has passed),
+				// and the driver still proves the screen shows that question before any key.
+				return driveChoiceAnswer(workerID, answerChoiceRequest{CallID: callID, Answers: answer.Answers}, load, pane.AnswerClaudeChoice)
+			}
+		}
+		if !latestChoicePassed(load, choiceGoneSettle) {
+			// No prompt Mewla can read on screen, yet the transcript still waits for an answer: the question has
+			// not passed (owner 11-24), the Terminal only does not show it as Mewla can read it.
+			return nil, fmt.Errorf("%w: the Terminal doesn't show this question; answer it there", watcher.ErrClaudeChoiceRefused)
+		}
 	}
 	if prompt == nil || prompt.ID != answer.PromptID {
 		return nil, fmt.Errorf("%w: %w", watcher.ErrPromptGone, watcher.ErrClaudeChoiceRefused)

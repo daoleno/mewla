@@ -1,0 +1,50 @@
+│                                                                                       ✕
+                                                                                                              │1 file changed +1 -1                                                   source: Current ▾
+● I'm handling the account-deletion PR and the Financial features check first, then I'll look up the product's│1 test/generated (show)
+  sanctioned route for changing the reviewer password. · summary                                              │
+                                                                                                              │
+● fork(Account deletion PR (web+phone))                                                                       │
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)                                                      │
+                                                                                                              │
+● While the fork builds the deletion flow, I'm checking every Financial features option against the code, as  │
+  Brain asked. First: does the app have any portfolio, holdings, trading or payment features?                 │
+                                                                                                              │
+  Ran 1 shell command                                                                                         │
+                                                                                                              │
+● The Financial features list has nothing matching, since the server forbids any card charge and the app shows│
+  "Not a payment service", so "none" holds. Next I'll look at how the product lets a user change an account   │
+  password. · summary                                                                                         │
+                                                                                                              │
+  Ran 4 shell commands                                                                                        │
+                                                                                                              │
+● The product has no password-change path, and setting one for demo-user would need a direct production       │
+  database write, which I won't do without your decision. Meanwhile I'm checking whether the owner's Google   │
+  Cloud sign-in is ready for the WIF step. · summary                                                          │
+                                                                                                              │
+  Ran 1 shell command                                                                                         │
+                                                                                                              │
+● The credentials path needs a decision, because the safe options differ. Asking.                             │
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────│                         Only tests and generated files changed
+ ☐ Reviewer login                                                                                             │         Tests and generated files are hidden · click "show" above to view them
+                                                                                                              │
+│ Acmeplay has no change-password feature, and registration refuses an account that already has a password. So│
+│ the only way to set a new password on the prod account demo-user is a direct write to the production        │
+│ database, which I stopped short of. How should I get Play's reviewers a working sign-in?                    │
+                                                                                                              │
+❯ 1. Dedicated reviewer account via invitation (Recommended)                                                  │
+     Create a new invitation in the admin UI and register a separate account such as a Acmeplay reviewer      │
+     address through the normal sign-up flow, with a strong password stored 0600 in                           │
+     ~/.config/acmeplay-demo/reviewer.env. No database write and demo-user is untouched. You or an admin must │
+     issue the invitation code (or authorize me to use an admin session to do it in the UI).                  │
+  2. Direct database password update on demo-user                                                             │
+     You explicitly authorize me to write a new password hash for demo-user into the production database (one │
+     UPDATE on its credential account row), as in Brain's note. I would do it once, store the password 0600,  │
+     and never print it.                                                                                      │
+  3. Add Change password to the product first                                                                 │
+     Add a Settings > Change password flow in the account-deletion PR so any signed-in account can set its own│
+     password, then use it. Slower, and still needs a way to sign in as the account the first time.           │
+  4. Type something.                                                                                          │
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+  5. Chat about this                                                                                          │
+                                                                                                              │
+Enter to select · ↑/↓ to navigate · Esc to cancel                                                             │

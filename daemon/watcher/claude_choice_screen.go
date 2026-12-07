@@ -5,6 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
@@ -101,9 +102,11 @@ func isClaudeChoiceTabBar(line string) bool {
 }
 
 // parseClaudeChoiceScreen reads the AskUserQuestion prompt from the visible
-// pane. It returns Kind none for anything it cannot prove.
+// pane. It returns Kind none for anything it cannot prove. A side panel
+// Claude draws beside the prompt is cut off first: its border would end every
+// line, and the separator above "Chat about this" would no longer be one.
 func parseClaudeChoiceScreen(pane string) claudeChoiceScreen {
-	lines := strings.Split(strings.ReplaceAll(pane, "\r\n", "\n"), "\n")
+	lines := strings.Split(classifier.StripSidePanel(strings.ReplaceAll(pane, "\r\n", "\n")), "\n")
 	// The review step ends on its "1. Submit answers" row (2.1.296 also drew
 	// "Ready to submit your answers?" above it; 2.1.331 does not), a question
 	// on its "Enter to select" footer, whichever is lowest.

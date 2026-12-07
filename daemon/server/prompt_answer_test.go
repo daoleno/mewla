@@ -139,6 +139,51 @@ func TestAnswerPanePromptChoiceUsesTranscriptQuestions(t *testing.T) {
 	}
 }
 
+// callPanePrompts remembers which tool call each prompt it read was.
+type callPanePrompts struct {
+	fakePanePrompts
+	calls map[string]string
+}
+
+func (f *callPanePrompts) PromptCallID(_, promptID string) string { return f.calls[promptID] }
+
+// 12-07: the pane stopped reading as the question its prompt was read as,
+// while the transcript still waited. The answer goes to that question.
+func TestAnswerPanePromptUnreadablePaneGoesThroughTheTranscript(t *testing.T) {
+	answer := PromptAnswer{PromptID: "choice1", Answers: []ChoiceSelection{{Selected: []int{1}}, {Selected: []int{0}, Other: "Teal"}}}
+	loads := 0
+	load := func() (work.CodexConversation, error) {
+		loads++
+		if loads <= 1 {
+			return choiceConversation(work.ConversationChoicePending), nil
+		}
+		return choiceConversation(work.ConversationChoiceAnswered, "Banana", "Red, Teal"), nil
+	}
+	pane := &callPanePrompts{calls: map[string]string{"choice1": "toolu_1"}}
+	got, err := AnswerPanePrompt(pane, "%1", answer, nil, nil, load)
+	if err != nil || !reflect.DeepEqual(got, []string{"Banana", "Red, Teal"}) || len(pane.drove) != 2 {
+		t.Fatalf("recorded %v err %v drove %+v", got, err, pane.drove)
+	}
+
+	// A prompt id the pane never read as that call is still refused, never driven.
+	pane = &callPanePrompts{calls: map[string]string{"choice1": "toolu_1"}}
+	_, err = AnswerPanePrompt(pane, "%1", PromptAnswer{PromptID: "choice0", Answers: answer.Answers}, nil, nil, func() (work.CodexConversation, error) {
+		return choiceConversation(work.ConversationChoicePending), nil
+	})
+	if !errors.Is(err, watcher.ErrClaudeChoiceRefused) || PromptGone(err) || pane.drove != nil {
+		t.Fatalf("err=%v drove=%v", err, pane.drove)
+	}
+
+	// Its question has passed: gone, no key.
+	pane = &callPanePrompts{calls: map[string]string{"choice1": "toolu_1"}}
+	_, err = AnswerPanePrompt(pane, "%1", answer, nil, nil, func() (work.CodexConversation, error) {
+		return choiceConversation(work.ConversationChoiceAnswered, "Apple", "Red"), nil
+	})
+	if !PromptGone(err) || pane.drove != nil {
+		t.Fatalf("err=%v drove=%v", err, pane.drove)
+	}
+}
+
 func TestApprovalOptionForPrompt(t *testing.T) {
 	prompt := *permissionPrompt()
 	cases := []struct {

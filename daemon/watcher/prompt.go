@@ -213,6 +213,20 @@ func (w *Watcher) enrichPrompt(sessionID string, signal classifier.ActivitySigna
 	return signal
 }
 
+// PromptCallID is the tool call a prompt the poll read in a Session's pane was
+// tied to, "" when that is not the prompt last read there or it had none.
+func (w *Watcher) PromptCallID(sessionID, promptID string) string {
+	if w == nil || strings.TrimSpace(promptID) == "" {
+		return ""
+	}
+	w.promptEnrich.mu.Lock()
+	defer w.promptEnrich.mu.Unlock()
+	if entry, ok := w.promptEnrich.entries[strings.TrimSpace(sessionID)]; ok && entry.promptID == strings.TrimSpace(promptID) {
+		return entry.callID
+	}
+	return ""
+}
+
 // syncPromptGate files the prompt open in a delegated Worker's pane to its
 // turn, and files its disappearance. A Worker can reach a prompt before its
 // first progress report has admitted its turn; the pending prompt-carried turn
