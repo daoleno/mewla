@@ -1144,6 +1144,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// HandOff): the extension keeps the window.
 	browserManager.SetWindowKeeper(agentUse.Bridge().KeepWindow)
 	displayService.SetKeep(browserManager.Keep)
+	// The person gave back a page a live Worker left for them: the Worker carries on.
+	displayService.SetPersonDone(controlHandler.personDoneWithPage)
 	// Taking over an agent's display from a phone lays its window out for the
 	// phone: the extension makes it the phone's shape and zoom.
 	displayService.SetReflower(windowReflower{bridge: agentUse.Bridge(), browser: browserManager})
@@ -1227,6 +1229,19 @@ func runDaemon(args []string, stderr io.Writer) error {
 			c := got.Content
 			return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), got.Host, nil
 		})
+		// A page left for the person (browser_leave_for_person) outlives its agent's tools and its Worker, as on
+		// Linux; the person may bring it onto the Mac's own screen, and their Give back or Done wakes the Worker.
+		agentWindows.SetKeep(agentUse.Bridge().KeepWindow)
+		agentWindows.SetPersonDone(controlHandler.personDoneWithPage)
+		agentWindows.SetFront(func(key string, content image.Rectangle) (image.Rectangle, string, error) {
+			got, err := agentUse.Bridge().Front(key, agentuse.WindowBounds{Left: content.Min.X, Top: content.Min.Y, Width: content.Dx(), Height: content.Dy()})
+			if err != nil {
+				return image.Rectangle{}, "", err
+			}
+			c := got.Content
+			return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), got.Host, nil
+		})
+		browserManager.SetHandOff(agentWindows.HandOff)
 		hear := agentWindows.PageHost
 		pageHost.Store(&hear)
 		agentWindows.SetIdleClose(vdisplay.IdleClose, screenClosed)

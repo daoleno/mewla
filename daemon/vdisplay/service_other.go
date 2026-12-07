@@ -51,8 +51,9 @@ func StableRoot(string) (string, error) { return "", nil }
 func (*Service) SetReflower(Reflower)    {}
 func (*Service) PageHost(string, string) {}
 
-func (*Service) SetKeep(func(string, bool)) {}
-func (*Service) Leave(string, string) error { return errUnsupported }
-func (*Service) Kept(string) bool           { return false }
-func (*Service) HandOff(string) bool        { return false }
-func (*Service) CloseHandoff(string) error  { return errUnsupported }
+func (*Service) SetKeep(func(string, bool))         {}
+func (*Service) SetPersonDone(func(string, string)) {}
+func (*Service) Leave(string, string) error         { return errUnsupported }
+func (*Service) Kept(string) bool                   { return false }
+func (*Service) HandOff(string) bool                { return false }
+func (*Service) CloseHandoff(string) error          { return errUnsupported }

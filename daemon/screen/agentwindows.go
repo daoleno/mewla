@@ -55,6 +55,13 @@ type AgentWindows struct {
 	// viewing keeps the display on for one view until ctx ends, except while
 	// the computer is locked, and tells obs the lock (Service.holdWhileViewing).
 	viewing func(ctx context.Context, obs *Observer)
+	// keep keeps a window open after its agent's tools let go (a page left
+	// for the person), by the bridge's key; personDone wakes a live Worker
+	// whose left page the person is done with; front brings a window onto
+	// the person's screen at content (agentwindows_handoff.go).
+	keep       func(key string, on bool)
+	personDone func(worker, what string)
+	front      func(key string, content image.Rectangle) (image.Rectangle, string, error)
 
 	idleAfter  time.Duration
 	idleClosed func(worker, name, why string)
@@ -294,6 +301,16 @@ type windowOwner struct {
 	// not); fits are the views that hear it change.
 	fit  windowFit
 	fits map[int]func(vdisplay.Reflow)
+	// left: the agent left its page for the person (Leave), as leftWhat;
+	// handoff: its Worker ended since and the window is the person's, its
+	// page's host page (agentwindows_handoff.go).
+	left     bool
+	leftWhat string
+	handoff  bool
+	page     string
+	// front: the person brought the window onto their own screen (Front),
+	// which holds the agent off until they are done (Back).
+	front bool
 }
 
 // A window laid out for a phone on a Mac's agent display: the page takes the
@@ -338,6 +355,9 @@ type windowFit struct {
 	content image.Rectangle
 	zoom    float64
 	host    string
+	// front: the window is on the person's own screen (Front), not laid out
+	// for a view: the view shows its place on the agent display.
+	front bool
 }
 
 type windowsClosed struct {
@@ -429,6 +449,9 @@ func (a *AgentWindows) PageHost(key, host string) {
 	if w != nil {
 		owner = a.owners[w.worker]
 	}
+	if owner != nil && (owner.left || owner.handoff) {
+		owner.page = host
+	}
 	if owner == nil || owner.fit.key != key || owner.fit.content.Empty() {
 		a.mu.Unlock()
 		return
@@ -441,7 +464,7 @@ func (a *AgentWindows) PageHost(key, host string) {
 // tellFit tells an owner's views how its window is shown now.
 func (a *AgentWindows) tellFit(owner *windowOwner) {
 	a.mu.Lock()
-	state := vdisplay.Reflow{On: !owner.fit.content.Empty(), Host: owner.fit.host}
+	state := owner.reflowState()
 	var hear []func(vdisplay.Reflow)
 	for _, f := range owner.fits {
 		hear = append(hear, f)
@@ -461,7 +484,7 @@ func (a *AgentWindows) fitOf(worker string) windowFit {
 	if owner == nil {
 		return windowFit{}
 	}
-	if list := a.windowsOfLocked(worker); len(list) == 0 || list[0].key != owner.fit.key {
+	if list := a.windowsOfLocked(worker); len(list) == 0 || list[0].key != owner.fit.key || owner.fit.front {
 		return windowFit{}
 	}
 	return owner.fit
@@ -683,6 +706,10 @@ func (a *AgentWindows) sweepGone() {
 	}
 	for _, worker := range workers {
 		if !alive(worker) {
+			// A page it left for the person, or one they hold, is theirs now.
+			if a.HandOff(worker) {
+				continue
+			}
 			a.Forget(worker)
 			a.mu.Lock()
 			delete(a.halted, worker)
@@ -711,8 +738,11 @@ func (a *AgentWindows) List() []vdisplay.Info {
 			continue
 		}
 		rect := list[0].rect
-		info := vdisplay.Info{ID: worker, Control: "agent", Stopped: a.halted[worker], Width: rect.Dx(), Height: rect.Dy(), Browser: len(list)}
-		if a.names != nil {
+		info := vdisplay.Info{ID: worker, Control: "agent", Stopped: a.halted[worker], Width: rect.Dx(), Height: rect.Dy(), Browser: len(list),
+			Left: owner.left, Handoff: owner.handoff, Page: owner.page, Front: owner.front}
+		if owner.handoff {
+			info.Name, info.Stopped = vdisplay.HandoffName(owner.leftWhat, owner.page), false
+		} else if a.names != nil {
 			info.Name = a.names(worker)
 		}
 		if owner.person > 0 {
@@ -1028,33 +1058,39 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 	}
 	holding := false // guarded by a.mu
 	var fitMu sync.Mutex
-	hold := func(on bool) {
+	// given: the person let go by their word (Give back), not by the view closing.
+	hold := func(on, given bool) {
 		a.mu.Lock()
 		if on == holding {
 			a.mu.Unlock()
 			return
 		}
 		holding = on
-		if !on {
+		if !on && !owner.front {
 			a.mu.Unlock()
-			// Letting go puts the window back as the agent left it.
+			// Letting go puts the window back as the agent left it (one on the person's own screen stays there
+			// until they are done with it: Back).
 			fitMu.Lock()
 			a.unfit(owner)
 			fitMu.Unlock()
 			a.mu.Lock()
 		}
-		defer a.mu.Unlock()
 		if on {
 			if owner.person == 0 {
 				owner.held = a.now()
 			}
 			owner.person++
 			delete(a.halted, worker) // holding lifts a Stop, as on Linux
+			a.mu.Unlock()
 			return
 		}
 		owner.person--
 		if owner.person == 0 {
 			owner.handback = a.now()
+		}
+		a.mu.Unlock()
+		if given {
+			a.personGaveBack(worker, owner)
 		}
 	}
 	var once sync.Once
@@ -1063,7 +1099,7 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 			cancel()
 			_ = session.Close()
 			release()
-			hold(false)
+			hold(false, false)
 			a.mu.Lock()
 			delete(owner.troubles, track)
 			delete(owner.fits, track)
@@ -1095,7 +1131,7 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 		Input: func(src io.Reader) error {
 			return vdisplay.Relay(sessionInput{view}, src, observe)
 		},
-		Hold:  hold,
+		Hold:  func(on bool) { hold(on, true) },
 		Close: closeView,
 		// While held, the window is laid out for the person's phone, as a
 		// Linux agent's is: the page at the phone's width and sharpness, the
@@ -1104,11 +1140,12 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 			fitMu.Lock()
 			defer fitMu.Unlock()
 			a.mu.Lock()
-			held := holding
-			now := vdisplay.Reflow{On: !owner.fit.content.Empty(), Host: owner.fit.host}
+			held, front := holding, owner.front
+			now := owner.reflowState()
 			a.mu.Unlock()
-			if !held {
-				// Only the view that holds the window lays it out or puts it back.
+			if !held || front {
+				// Only the view that holds the window lays it out or puts it back, and never one the person
+				// brought onto their own screen.
 				return now
 			}
 			if width <= 0 {

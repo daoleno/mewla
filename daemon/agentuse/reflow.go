@@ -34,6 +34,18 @@ type Reflowed struct {
 // content takes content (the screen's pixels), zoomed by zoom. zoom 0 restores
 // the window to its place and its zoom to the page's own.
 func (b *Bridge) Reflow(id string, content WindowBounds, zoom float64) (Reflowed, error) {
+	return b.reflow(id, content, zoom, false)
+}
+
+// Front brings the window with connection id onto the person's own screen at
+// content (the screen's pixels), at its page's own zoom, in front and with the
+// focus: a page left for the person, who is at this computer. Reflow with zoom
+// 0 puts it back.
+func (b *Bridge) Front(id string, content WindowBounds) (Reflowed, error) {
+	return b.reflow(id, content, 1, true)
+}
+
+func (b *Bridge) reflow(id string, content WindowBounds, zoom float64, front bool) (Reflowed, error) {
 	b.mu.Lock()
 	host := b.host
 	if _, agent := b.open[id]; agent {
@@ -60,7 +72,7 @@ func (b *Bridge) Reflow(id string, content WindowBounds, zoom float64) (Reflowed
 		delete(b.replies, req)
 		b.mu.Unlock()
 	}()
-	msg := hostMessage{Type: "reflow", ID: id, Req: req, Zoom: zoom}
+	msg := hostMessage{Type: "reflow", ID: id, Req: req, Zoom: zoom, Front: front}
 	if zoom > 0 {
 		bounds := content
 		msg.Bounds = &bounds

@@ -64,6 +64,8 @@ type hostMessage struct {
 	Req string `json:"req,omitempty"`
 	// Zoom, in a reflow, is the tab's zoom; 0 restores the window.
 	Zoom float64 `json:"zoom,omitempty"`
+	// Front: a reflow that brings the window onto the person's own screen, in front (Bridge.Front).
+	Front bool `json:"front,omitempty"`
 	// Host, in a reflowed or page message, is the active tab's host name.
 	Host string `json:"host,omitempty"`
 	// Keep, in a keep message, keeps the window open when its agent's

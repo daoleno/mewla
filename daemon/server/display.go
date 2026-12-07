@@ -85,7 +85,9 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"displays": list, "available": capability == nil, "reason": reason, "video": "webrtc"})
+		// front: an agent's window can be brought onto this computer's own screen (a Mac's agent windows).
+		_, front := s.displays.(interface{ Front(worker string) error })
+		_ = json.NewEncoder(w).Encode(map[string]any{"displays": list, "available": capability == nil, "reason": reason, "video": "webrtc", "front": front})
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 		var q struct {
@@ -94,7 +96,7 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 		}
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
-		if dec.Decode(&q) != nil || (q.Action != "halt" && q.Action != "resume" && q.Action != "close") || q.Worker == "" {
+		if dec.Decode(&q) != nil || !validDisplayAction(q.Action) || q.Worker == "" {
 			http.Error(w, "Invalid display request", http.StatusBadRequest)
 			return
 		}
@@ -110,6 +112,21 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			change = closer.CloseHandoff
+		case "front", "back":
+			// Front: the person, at the computer, brings the agent's window onto its own screen, in front;
+			// Back: they are done with it there (a Mac's agent windows).
+			fronter, ok := s.displays.(interface {
+				Front(worker string) error
+				Back(worker string) error
+			})
+			if !ok {
+				http.Error(w, "Invalid display request", http.StatusBadRequest)
+				return
+			}
+			change = fronter.Front
+			if q.Action == "back" {
+				change = fronter.Back
+			}
 		}
 		if err := change(q.Worker); err != nil {
 			w.WriteHeader(http.StatusConflict)
@@ -122,6 +139,15 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// validDisplayAction says whether a display POST names an action there is.
+func validDisplayAction(action string) bool {
+	switch action {
+	case "halt", "resume", "close", "front", "back":
+		return true
+	}
+	return false
+}
+
 // handleDisplayViewer shows one agent's display to an authenticated device as
 // pushed video over WebRTC (package screencast); the WebSocket carries the
 // signalling and these control messages. What the person does is told to the
@@ -132,7 +158,9 @@ func (s *Server) handleDisplay(w http.ResponseWriter, r *http.Request) {
 // {"type":"reflow","on":bool,"host":"…"} then and whenever that changes. When
 // the person's input cannot reach the page it says {"type":"input","problem":"…"}
 // (an empty problem once it can again), and on a Mac {"type":"state","locked":bool}
-// when the view opens and whenever the lock changes.
+// when the view opens and whenever the lock changes. A reflow message says
+// "front":true while the person has the window on the Mac's own screen (POST
+// action "front", until "back").
 func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	device, ok := s.authenticateRequest(w, r, "mewla-display-view")
 	if !ok {
@@ -204,7 +232,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	}
 	if view.Notify != nil {
 		view.Notify(func(state vdisplay.Reflow) {
-			sendJSON(map[string]any{"type": "reflow", "on": state.On, "host": state.Host})
+			sendJSON(map[string]any{"type": "reflow", "on": state.On, "host": state.Host, "front": state.Front})
 		})
 	}
 	// Input that cannot reach the page is said: {"type":"input","problem":"…"},
@@ -231,7 +259,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 					return
 				case f := <-fits:
 					state := view.Fit(int(f[0]), int(f[1]), f[2])
-					sendJSON(map[string]any{"type": "reflow", "on": state.On, "host": state.Host})
+					sendJSON(map[string]any{"type": "reflow", "on": state.On, "host": state.Host, "front": state.Front})
 				}
 			}
 		}()

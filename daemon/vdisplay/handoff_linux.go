@@ -30,6 +30,14 @@ func (s *Service) SetKeep(keep func(worker string, on bool)) {
 	s.mu.Unlock()
 }
 
+// SetPersonDone is what wakes a live Worker whose left page the person gave
+// back: what is what the agent said the page was.
+func (s *Service) SetPersonDone(done func(worker, what string)) {
+	s.mu.Lock()
+	s.personDone = done
+	s.mu.Unlock()
+}
+
 // Leave marks the Worker's browser window as left for the person: it stays on
 // Screen after the Worker ends. what is what the agent says the page is.
 func (s *Service) Leave(worker, what string) error {
@@ -169,27 +177,4 @@ func (w *workerDisplay) isHandoff() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.handoff
-}
-
-// handoffName is how Screen names a window left for the person: what the
-// agent said it is, with its page's host, or the host alone.
-func handoffName(what, page string) string {
-	host := strings.TrimPrefix(page, "www.")
-	switch {
-	case what != "" && host != "" && !strings.Contains(strings.ToLower(what), strings.ToLower(host)):
-		return what + " · " + host
-	case what != "":
-		return what
-	case host != "":
-		return host
-	}
-	return "A page left for you"
-}
-
-func clip(text string, n int) string {
-	runes := []rune(text)
-	if len(runes) <= n {
-		return text
-	}
-	return string(runes[:n-1]) + "…"
 }

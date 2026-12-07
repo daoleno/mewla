@@ -232,6 +232,60 @@ func TestGiveBackToARunningAgentStopsKeeping(t *testing.T) {
 	}
 }
 
+// 12-07: the person's Give back on a page a live Worker left for them wakes the
+// Worker, once, with what the agent said the page was; the window then goes
+// with its tools again. A view that only closes wakes nobody.
+func TestGiveBackOfALeftPageWakesItsLiveWorker(t *testing.T) {
+	s := newService(t)
+	k := &keeps{}
+	s.SetKeep(k.keep)
+	woken := make(chan string, 4)
+	s.SetPersonDone(func(worker, what string) { woken <- worker + "/" + what })
+	windowFor(t, s, "w1")
+	if err := s.Leave("w1", "captcha"); err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view.Hold(true)
+	view.Close()
+	select {
+	case got := <-woken:
+		t.Fatalf("woken by a view that closed: %s", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+	view, err = s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.Close()
+	view.Hold(true)
+	view.Hold(false)
+	select {
+	case got := <-woken:
+		if got != "w1/captcha" {
+			t.Fatalf("woken = %s", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the Worker was not woken")
+	}
+	if s.Kept("w1") {
+		t.Fatal("still kept after the person was done")
+	}
+	if got := k.list(); len(got) == 0 || got[len(got)-1] != "-w1" {
+		t.Fatalf("keeps = %v", got)
+	}
+	view.Hold(true)
+	view.Hold(false)
+	select {
+	case got := <-woken:
+		t.Fatalf("woken again without a left page: %s", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
 // A page left for the person is still theirs after Mewla restarts.
 func TestRestartKeepsThePageLeftForThePerson(t *testing.T) {
 	if err := Capability(); err != nil {

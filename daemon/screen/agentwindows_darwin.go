@@ -41,6 +41,29 @@ func (b *macBackend) ViewAgentDisplay(ctx context.Context, key string) (Session,
 	return session, bounds, func() { b.ReleaseAgentDisplay(key) }, nil
 }
 
+// PersonScreen is the person's own display (global points): the main one, or
+// another that is not Mewla's agent display.
+func (b *macBackend) PersonScreen() (image.Rectangle, bool) {
+	displays, err := activeDisplays()
+	if err != nil {
+		return image.Rectangle{}, false
+	}
+	var other image.Rectangle
+	found := false
+	for _, display := range displays {
+		if isAgentDisplay(display.ID) {
+			continue
+		}
+		if display.Main {
+			return display.Bounds, true
+		}
+		if !found {
+			other, found = display.Bounds, true
+		}
+	}
+	return other, found
+}
+
 // AgentWindowAt is the front browser window on rect of the agent display.
 func (b *macBackend) AgentWindowAt(rect image.Rectangle) (int, AppWindow, bool) {
 	d := &b.agentDisp

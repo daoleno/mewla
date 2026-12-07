@@ -41,9 +41,10 @@ func (a *controlApp) handleBrowserControl(req control.Request) control.Response 
 		return control.Response{OK: true, Browser: &browser.Response{Notes: notes}}
 	case "leave":
 		h, ok := gate.(windowHandoff)
-		// Only the agents' own Chrome on Linux's virtual screen keeps a window past its Worker; a Mac, or the
-		// person's own Chrome, does not.
-		if gate == nil || !ok || a.agentWindows != nil || a.browsers == nil || !a.browsers.VirtualScreen() {
+		// The agents' own Chrome on Linux's virtual screen, and a Mac's agent windows in the person's Chrome, keep a
+		// window past its Worker; the person's own Chrome elsewhere does not.
+		mac := a.agentWindows != nil
+		if gate == nil || !ok || (!mac && (a.browsers == nil || !a.browsers.VirtualScreen())) {
 			return control.ErrorResponse("browser_unavailable", "Mewla cannot keep a window for the person on this computer yet: keep your Session open until they are done, and tell them where the page is.")
 		}
 		if err := h.Leave(req.WorkerID, req.BrowserRequest.What); err != nil {
@@ -55,7 +56,12 @@ func (a *controlApp) handleBrowserControl(req control.Request) control.Response 
 		} else {
 			name = "“" + name + "”"
 		}
-		return control.Response{OK: true, Browser: &browser.Response{Notes: []string{"Left for the person. The window stays in Mewla's Screen after you end, as " + name + ", until they give it back, close it, or nobody uses it for an hour. Tell them what to do on it now; do not wait for them."}}}
+		where := "The window stays in Mewla's Screen"
+		if mac {
+			where = "The window stays in Mewla's Screen (and on this Mac's own screen when the person brings it there)"
+		}
+		return control.Response{OK: true, Browser: &browser.Response{Notes: []string{"Left for the person. " + where + " as " + name + " until they are done with it, close it, or nobody uses it for an hour, even after you end. " +
+			"Tell them what to do on it now, then end your turn; do not wait or poll. When they are done (Give back or Done), Mewla tells you in this Session, and you go on from there."}}}
 	case "kept":
 		h, ok := gate.(windowHandoff)
 		return control.Response{OK: true, Browser: &browser.Response{Kept: ok && h.Kept(req.WorkerID)}}

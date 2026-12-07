@@ -43,6 +43,7 @@ type Manager struct {
 	root        string
 	backend     Backend
 	screens     Screens
+	handOff     func(worker string) bool
 	keys        map[string]string // the extension's id for a window -> the Worker it is for
 	closeWindow func(key string)
 	keepWindow  func(key string, on bool)
@@ -359,9 +360,23 @@ func (m *Manager) SetWorkerLive(f func(worker string) bool) {
 	m.mu.Unlock()
 }
 
+// SetHandOff tells the manager who hands an ended Worker's window to the
+// person instead of the screens (a Mac's agent windows).
+func (m *Manager) SetHandOff(handOff func(worker string) bool) {
+	m.mu.Lock()
+	m.handOff = handOff
+	m.mu.Unlock()
+}
+
 // handedOff says whether an ended Worker's window was handed to the person
-// (vdisplay's HandOff): it stays.
+// (vdisplay's HandOff, or SetHandOff's): it stays.
 func (m *Manager) handedOff(worker string) bool {
+	m.mu.Lock()
+	handOff := m.handOff
+	m.mu.Unlock()
+	if handOff != nil {
+		return handOff(worker)
+	}
 	h, ok := m.screens.(interface{ HandOff(worker string) bool })
 	return ok && h.HandOff(worker)
 }

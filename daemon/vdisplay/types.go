@@ -71,6 +71,9 @@ type Info struct {
 	Left bool `json:"left,omitempty"`
 	// Page is the host of the window's page, when the browser said it.
 	Page string `json:"page,omitempty"`
+	// Front: the person brought the window onto the computer's own screen, in
+	// front (a Mac's agent window); it holds the agent off until they are done.
+	Front bool `json:"front,omitempty"`
 }
 
 // Reflow is how an agent's browser window is shown to the person who holds it:
@@ -78,6 +81,9 @@ type Info struct {
 type Reflow struct {
 	On   bool   `json:"on"`
 	Host string `json:"host,omitempty"`
+	// Front: the window is on the computer's own screen, in front, where the
+	// person brought it (a Mac's agent window), not in the view.
+	Front bool `json:"front,omitempty"`
 }
 
 // Reflower lays a Worker's browser window out for the person's screen and

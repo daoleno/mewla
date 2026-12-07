@@ -83,6 +83,9 @@ type Service struct {
 	// keep tells the browser whether a Worker's window is to outlive its agent's
 	// tools: left for the person, or held by them (SetKeep).
 	keep func(worker string, on bool)
+	// personDone wakes a live Worker whose left page the person gave back:
+	// what is what the agent said the page was (SetPersonDone).
+	personDone func(worker, what string)
 }
 
 // sharedScreen is the one display, its picture client and its window mover.
@@ -1023,12 +1026,29 @@ func (s *Service) View(worker string) (*Viewer, error) {
 		worker, keep := w.worker, w.left || w.handoff
 		change := !keep && ((on && w.person == 1) || (!on && w.person == 0))
 		done := !on && given && w.handoff && w.person == 0
+		// A live Worker's page left for the person, given back: it is woken to carry on, and the window goes
+		// with its tools again.
+		wake := !on && given && w.left && !w.handoff && w.person == 0
+		what := w.leftWhat
+		if wake {
+			w.left = false
+		}
 		w.mu.Unlock()
 		if change {
 			s.keepWindow(worker, on)
 		}
 		if done {
 			go s.finish(w)
+		}
+		if wake {
+			s.keepWindow(worker, false)
+			s.persist()
+			s.mu.Lock()
+			personDone := s.personDone
+			s.mu.Unlock()
+			if personDone != nil {
+				go personDone(worker, what)
+			}
 		}
 	}
 	var once sync.Once

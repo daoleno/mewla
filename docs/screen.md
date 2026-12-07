@@ -409,13 +409,22 @@ The rules that keep you in charge:
   finger on the Mac itself; a tap on its prompt says so. The picture carries
   no cursor of the Mac's: your phone draws the pointer where your tap lands,
   with its handle. Your taps reach the page while you watch as well; **Take
-  over** holds the agent off and, on a phone, lays the window out for it as
-  on Linux: the page at your phone's width, shown alone with its site's name,
-  as tall as the agent display leaves room for. **Give back** puts the window
-  back as the agent left it. A page it leaves open for you (a sign-in)
-  stays after its turn; its Work card in Brain's thread has a **Take over**
-  button that opens Screen at that window with the agent held. It goes when its Worker
-  closes, when you close it, or after an hour nobody used it, and you are told.
+  over** holds the agent off and lays the window out for your view as on
+  Linux: on a phone the page at your phone's width, on a desktop at the
+  shape of the pane, shown alone with its site's name, as large as the agent
+  display leaves room for. **Give back** puts the window back as the agent
+  left it. The view always shows the tab the agent is working in: when Chrome
+  takes a tab from the agent (a password manager's menu in a field) and it
+  goes on in another tab, that tab comes to the front of its window. Your taps
+  and keys reach the page in front even when the agent's tools no longer hold
+  it. A page it leaves open for you (a sign-in) stays after its turn; its Work
+  card in Brain's thread has a **Take over** button that opens Screen at that
+  window with the agent held. It goes when its Worker closes, when you close
+  it, or after an hour nobody used it, and you are told. An agent can also
+  leave its window for you outright on a Mac, as on Linux (see
+  [Agents' displays](#agents-displays)); at the Mac itself, **⋯ › Show on
+  <Mac>** brings that window off the agent display onto the screen in front
+  of you, with the agent held, and **Done** in Screen puts it back.
   While you look at it the Mac's display stays on, as for its own screen; a
   locked Mac says so over the window, with **Unlock** (the Mac's own screen).
   When your taps and keys cannot reach the page, Screen says so with the one
@@ -502,8 +511,9 @@ step of a sign-in. Tap fields, type with your keyboard, paste, and **Give back**
 its zoom and the agent screen go back as they were, with what you typed, the
 page you reached and any captcha you solved still there. The agent's monitor
 grows taller while you have it and no other agent's changes. A desktop or a
-wide window shows the agent's window as it is. A desktop app is shown as it is
-too; zoom in on it.
+wide window lays the page out the same way at the shape of its pane (12-07: a
+desktop showed a Mac agent's 800x500 window as a short strip between black
+bands). A desktop app is shown as it is; zoom in on it.
 
 A page an agent leaves open for you (a sign-in, a code, a captcha, a payment)
 stays after its turn ends. Its Work card in Brain's thread then has a
@@ -514,9 +524,13 @@ used them for an hour: no action by the agent, nothing from you, and no view of
 it open in Screen. Mewla then tells you in a notification, and the agent hears
 it with its next tool result.
 
-On Linux an agent can also leave the window for you outright (its
-`browser_leave_for_person` tool), and a window you have taken over counts as
-left for you while you hold it. Such a window stays when its Worker closes:
+An agent can also leave the window for you outright (its
+`browser_leave_for_person` tool, on Linux and on a Mac), and a window you have
+taken over counts as left for you while you hold it. Screen opens a left page
+already taken over, laid out for your view, and its button says **Done**: when
+you press it (or **Done** after **Show on <Mac>**), the agent is told in its
+Session that you are done, and carries on from the page as you left it. Closing
+the view or leaving the app is not done. Such a window stays when its Worker closes:
 Screen lists it on its own, named by its page ("Google sign-in ·
 accounts.google.com"), with no agent on it and so no Stop. Take it over and
 type; **Give back** or **Close** ends it and closes the window, and so does an
