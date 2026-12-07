@@ -543,6 +543,11 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	if after != person {
 		t.Fatalf("the person's window changed:\n before %s\n after  %s", person, after)
 	}
+	if displayBounds != nil && runtime.GOOS == "darwin" {
+		// 12-07: a page left for the person, brought onto the Mac's own screen in front, and put back.
+		worker, _ := workerOf.Load(windowKey)
+		frontOnTheMac(t, agentWins, fmt.Sprint(worker), bridge, *displayBounds)
+	}
 	agentWindows := countWindows(t)
 	if agentWindows != 2 {
 		t.Fatalf("expected the person's window and the agent's, got %d windows", agentWindows)

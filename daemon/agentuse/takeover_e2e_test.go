@@ -11,6 +11,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -249,4 +250,69 @@ func savePicture(t *testing.T, name string, pic vdisplay.Picture) {
 	}
 	defer f.Close()
 	_ = png.Encode(f, img)
+}
+
+// frontOnTheMac is a page an agent left for the person, done at the Mac itself
+// (12-07: the window sat on the agent display beside a MacBook's own screen,
+// out of the owner's sight): Leave keeps it, Front brings it onto the person's
+// display in front, holding the agent off, and Back puts it back on the agent
+// display and tells the waiting Worker the person is done.
+func frontOnTheMac(t *testing.T, aw *screen.AgentWindows, worker string, bridge *Bridge, agentDisplay WindowBounds) {
+	t.Helper()
+	aw.SetKeep(bridge.KeepWindow)
+	aw.SetFront(func(key string, content image.Rectangle) (image.Rectangle, string, error) {
+		got, err := bridge.Front(key, WindowBounds{Left: content.Min.X, Top: content.Min.Y, Width: content.Dx(), Height: content.Dy()})
+		if err != nil {
+			return image.Rectangle{}, "", err
+		}
+		c := got.Content
+		return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), got.Host, nil
+	})
+	aw.SetReflow(func(key string, content image.Rectangle, zoom float64) (image.Rectangle, string, error) {
+		got, err := bridge.Reflow(key, WindowBounds{Left: content.Min.X, Top: content.Min.Y, Width: content.Dx(), Height: content.Dy()}, zoom)
+		if err != nil {
+			return image.Rectangle{}, "", err
+		}
+		c := got.Content
+		return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), got.Host, nil
+	})
+	woken := make(chan string, 1)
+	aw.SetPersonDone(func(w, what string) { woken <- w + "/" + what })
+	if err := aw.Leave(worker, "Testers form"); err != nil {
+		t.Fatalf("leave on a Mac: %v", err)
+	}
+	if !aw.Kept(worker) {
+		t.Fatal("the left window is not kept")
+	}
+	if err := aw.Front(worker); err != nil {
+		t.Fatalf("front: %v", err)
+	}
+	time.Sleep(time.Second)
+	on := agentWindowBounds(t)
+	t.Logf("brought onto the Mac's own screen: window at %+v (agent display %+v), app in front %d", on, agentDisplay, frontAppPID())
+	if on.Left >= agentDisplay.Left && on.Left < agentDisplay.Left+agentDisplay.Width {
+		t.Fatalf("the window is still on the agent display: %+v", on)
+	}
+	if dir := os.Getenv("MEWLA_E2E_SHOTS"); dir != "" {
+		if out, err := exec.Command("screencapture", "-x", filepath.Join(dir, "view-front-on-mac.png")).CombinedOutput(); err != nil {
+			t.Logf("screencapture: %v %s", err, out)
+		}
+	}
+	if err := aw.Begin(worker); err == nil {
+		t.Fatal("the agent was not held off while the window is on the person's screen")
+	}
+	if err := aw.Back(worker); err != nil {
+		t.Fatalf("back: %v", err)
+	}
+	time.Sleep(time.Second)
+	back := agentWindowBounds(t)
+	if back.Left < agentDisplay.Left || back.Left >= agentDisplay.Left+agentDisplay.Width {
+		t.Fatalf("not put back on the agent display: %+v", back)
+	}
+	select {
+	case got := <-woken:
+		t.Logf("put back at %+v; the Worker is told: %s", back, got)
+	case <-time.After(3 * time.Second):
+		t.Fatal("the Worker was not told the person is done")
+	}
 }
