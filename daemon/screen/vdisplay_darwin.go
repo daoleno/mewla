@@ -181,13 +181,6 @@ func (v *virtualDisplay) Close() {
 	}
 }
 
-// displayInfo is one active display.
-type displayInfo struct {
-	ID     uint32
-	Main   bool
-	Bounds image.Rectangle
-}
-
 // activeDisplays lists the displays the window server has, in global points.
 func activeDisplays() ([]displayInfo, error) {
 	if err := loadVDisplay(); err != nil {

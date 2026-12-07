@@ -16,6 +16,61 @@ import (
 // the display goes nothing is left on it for the window server to move or
 // shrink (see the darwin guard).
 
+// displayInfo is one active display.
+type displayInfo struct {
+	ID     uint32
+	Main   bool
+	Bounds image.Rectangle
+}
+
+// The main display is the person's too. It holds the menu bar, the Dock, the desktop and the lock screen, so an agent
+// display that is main leaves the person looking at a screen with nothing on it: a Mac mini (12-07) whose only monitor
+// slept had the agent display made main, and kept it so when the monitor woke, and Screen Sharing showed black. Only
+// with no display of the person's awake (truly headless) may the agent display be main, since macOS has no other; as
+// soon as one is there again (a monitor waking, a Screen Sharing session's display) main goes back to it.
+
+// mainBack is where each display goes to make a display of the person's main again, and which one that is: prefer
+// (the person's last main) if it is there, else the largest. The person's displays keep their places among themselves
+// and the agent displays go to their right, top aligned. ok is false when there is nothing to do: the main display is
+// not an agent display, or no display of the person's is there to take its place. agent says whether a display is an
+// agent display; person whether one may be the person's main (awake, not a mirror of another).
+func mainBack(displays []displayInfo, prefer uint32, agent, person func(id uint32) bool) (origins map[uint32]image.Point, main uint32, ok bool) {
+	agentMain := false
+	var to displayInfo
+	for _, d := range displays {
+		if d.Main && agent(d.ID) {
+			agentMain = true
+		}
+		if agent(d.ID) || !person(d.ID) {
+			continue
+		}
+		area := func(r image.Rectangle) int { return r.Dx() * r.Dy() }
+		if to.ID == 0 || d.ID == prefer || (to.ID != prefer && area(d.Bounds) > area(to.Bounds)) {
+			to = d
+		}
+	}
+	if !agentMain || to.ID == 0 {
+		return nil, 0, false
+	}
+	origins = map[uint32]image.Point{}
+	right := 0
+	for _, d := range displays {
+		if agent(d.ID) || !person(d.ID) {
+			continue
+		}
+		at := d.Bounds.Min.Sub(to.Bounds.Min)
+		origins[d.ID] = at
+		right = max(right, at.X+d.Bounds.Dx())
+	}
+	for _, d := range displays {
+		if agent(d.ID) {
+			origins[d.ID] = image.Pt(right, 0)
+			right += d.Bounds.Dx()
+		}
+	}
+	return origins, to.ID, true
+}
+
 // strayKeep says which windows on the agent display stay there.
 type strayKeep struct {
 	// parked are the apps agents moved there (ParkApp): they go back when
@@ -150,16 +205,35 @@ func (c *strayClock) tried(id uint32) (last bool) {
 }
 
 // agentDisplayGuard is an agent display that puts back what is not an agent's;
-// it is told where the agents' browser windows are.
+// it is told where the agents' browser windows are, and tells when the display
+// moved (moved: it was at was, and it and the windows on it moved by by).
 type agentDisplayGuard interface {
-	SetAgentWindowPlaces(places func() []image.Rectangle)
+	SetAgentWindowPlaces(places func() []image.Rectangle, moved func(was image.Rectangle, by image.Point))
 }
 
 // GuardAgentWindows tells the agent display's guard where the agents' browser
 // windows are, so it leaves them (and their pages' popups) where they are.
 func (s *Service) GuardAgentWindows(a *AgentWindows) {
 	if guard, ok := s.backend.(agentDisplayGuard); ok && a != nil {
-		guard.SetAgentWindowPlaces(a.places)
+		guard.SetAgentWindowPlaces(a.places, a.displayMoved)
+	}
+}
+
+// displayMoved moves the places of the windows that were on the agent display
+// (at was) by as much as it moved: the window server moves a display's windows
+// with it (giving main back to the person's display moves the agent display).
+func (a *AgentWindows) displayMoved(was image.Rectangle, by image.Point) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, w := range a.windows {
+		if w.rect.Overlaps(was) {
+			w.rect = w.rect.Add(by)
+		}
+	}
+	for _, owner := range a.owners {
+		if owner.fit.content.Overlaps(was) {
+			owner.fit.content = owner.fit.content.Add(by)
+		}
 	}
 }
 

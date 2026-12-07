@@ -167,19 +167,19 @@ func TestAgentDisplayPutsBackAWindowThatIsNotAnAgents(t *testing.T) {
 	cell := image.Rect(bounds.Min.X, bounds.Min.Y, bounds.Min.X+800, bounds.Min.Y+500)
 	oldBrowser := guardBrowser
 	guardBrowser = func(int) bool { return true }
-	b.SetAgentWindowPlaces(func() []image.Rectangle { return []image.Rectangle{cell} })
+	b.SetAgentWindowPlaces(func() []image.Rectangle { return []image.Rectangle{cell} }, nil)
 	browser := openColorWindow(t, bin, image.Rect(cell.Min.X+20, cell.Min.Y+40, cell.Min.X+780, cell.Min.Y+480), 0, 0, 0)
 	bw, _ := colorWindowOf(t, browser.Process.Pid)
 	if r, _, moved := waitWindow(t, bw.ID, strayBrowserGrace+2*time.Second, func(r image.Rectangle) bool { return !mostlyOn(bounds)(r) }); moved {
 		t.Fatalf("a listed agent's window was moved to %v", r)
 	}
-	b.SetAgentWindowPlaces(func() []image.Rectangle { return nil })
+	b.SetAgentWindowPlaces(func() []image.Rectangle { return nil }, nil)
 	r, took, back = waitWindow(t, bw.ID, strayBrowserGrace+3*time.Second, mostlyOn(home.Bounds))
 	if !back {
 		t.Fatalf("an agent's window that outlived its listing is still at %v after %v", r, took)
 	}
 	t.Logf("an agent's browser window no longer listed came to the person's screen at %v in %v", r, took.Round(time.Millisecond))
-	b.SetAgentWindowPlaces(nil)
+	b.SetAgentWindowPlaces(nil, nil)
 	guardBrowser = oldBrowser
 
 	// The display going: a window on it is put back first, at its size. (A window moved off a display by

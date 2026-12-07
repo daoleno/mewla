@@ -75,8 +75,8 @@ document.getElementById('f').addEventListener('cancel',()=>window.fileCancelled=
 	// opens over it) there.
 	a := newAgentWindows(b)
 	defer a.Close()
-	b.SetAgentWindowPlaces(a.places)
-	defer b.SetAgentWindowPlaces(nil)
+	b.SetAgentWindowPlaces(a.places, a.displayMoved)
+	defer b.SetAgentWindowPlaces(nil, nil)
 	a.Opened("c1-1", "mh-front", image.Rect(at.X, at.Y, at.X+800, at.Y+500))
 	// Chrome's helpers write the profile a moment after it is killed: removed here, not by t.TempDir.
 	profileDir, err := os.MkdirTemp("", "fronttaps")

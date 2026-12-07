@@ -36,6 +36,8 @@ var pdLib struct {
 	restore  func()
 	vendor   func(display uint32) uint32
 	model    func(display uint32) uint32
+	origin   func(config uintptr, display uint32, x, y int32) int32
+	mirrors  func(display uint32) uint32
 }
 
 const (
@@ -70,6 +72,8 @@ func loadPhoneDisplay() error {
 			{&pdLib.restore, "CGRestorePermanentDisplayConfiguration"},
 			{&pdLib.vendor, "CGDisplayVendorNumber"},
 			{&pdLib.model, "CGDisplayModelNumber"},
+			{&pdLib.origin, "CGConfigureDisplayOrigin"},
+			{&pdLib.mirrors, "CGDisplayMirrorsDisplay"},
 		} {
 			if _, err := purego.Dlsym(cg, fn.name); err != nil {
 				pdLib.err = fmt.Errorf("no %s", fn.name)

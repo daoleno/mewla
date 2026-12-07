@@ -28,11 +28,12 @@ var (
 	guardBrowser = func(pid int) bool { return appBundle(pid).chromium }
 )
 
-// SetAgentWindowPlaces tells the guard where the agents' browser windows are.
-func (b *macBackend) SetAgentWindowPlaces(places func() []image.Rectangle) {
+// SetAgentWindowPlaces tells the guard where the agents' browser windows are,
+// and whom to tell when the display moves.
+func (b *macBackend) SetAgentWindowPlaces(places func() []image.Rectangle, moved func(was image.Rectangle, by image.Point)) {
 	d := &b.agentDisp
 	d.mu.Lock()
-	d.places = places
+	d.places, d.moved = places, moved
 	d.mu.Unlock()
 }
 
@@ -44,6 +45,7 @@ func (d *agentDisplay) startGuardLocked() {
 	stop := make(chan struct{})
 	d.guardStop = stop
 	vd := d.vd
+	d.placesAt = d.bounds
 	go func() {
 		t := time.NewTicker(agentDisplayGuardEvery)
 		defer t.Stop()
@@ -68,10 +70,30 @@ func (d *agentDisplay) startGuardLocked() {
 				return
 			default:
 			}
+			var moved func(image.Rectangle, image.Point)
+			var was image.Rectangle
+			var by image.Point
 			if d.vd == vd {
-				d.sweepLocked(&clock, agentWindows, false)
+				d.keepOffMainLocked()
+				// The agents' places follow the display (the window server
+				// moves its windows with it), before the sweep looks at them.
+				if bounds, listed := listedDisplay(vd.ID); listed && bounds.Min != d.placesAt.Min {
+					if !d.placesAt.Empty() {
+						moved, was, by = d.moved, d.placesAt, bounds.Min.Sub(d.placesAt.Min)
+					}
+					d.placesAt = bounds
+					// A view reads where the display is from bounds; the sweep, which also keeps it, skips a shaped display.
+					d.bounds = bounds
+				}
+				if moved == nil {
+					d.sweepLocked(&clock, agentWindows, false)
+				}
 			}
 			d.mu.Unlock()
+			if moved != nil {
+				// The next look sees the places where they are now.
+				moved(was, by)
+			}
 		}
 	}()
 }
@@ -156,6 +178,63 @@ func (d *agentDisplay) sweepLocked(clock *strayClock, agentWindows []image.Recta
 			logger.Warn("a window that is not an agent's lies on the agent display and couldn't be put back", slog.String("window", w.Name), slog.Int("window_id", int(w.ID)), slog.String("at", w.Bounds.Min.String()), applog.Err(err))
 		}
 	}
+}
+
+// keepOffMainLocked gives main back to the person's display when the agent
+// display has become it (see mainBack): with this process's configuration
+// (configureForAppOnly), which goes with the process as the display does.
+func (d *agentDisplay) keepOffMainLocked() {
+	if d.vd == nil || loadPhoneDisplay() != nil || loadMac() != nil {
+		return
+	}
+	displays, err := activeDisplays()
+	if err != nil {
+		return
+	}
+	agent := func(id uint32) bool { return id == d.vd.ID || isAgentDisplay(id) }
+	for _, display := range displays {
+		// A phone-shaped desktop owns the layout while it lasts, and keeps
+		// the agents' windows where they were (phonedisplay_darwin.go).
+		if pdLib.vendor(display.ID) == madeDisplayVendor && pdLib.model(display.ID) == phoneDisplayProduct {
+			return
+		}
+		if display.Main && !agent(display.ID) {
+			d.personMain = display.ID
+		}
+	}
+	person := func(id uint32) bool { return pdLib.mirrors(id) == 0 && !mac.CGDisplayIsAsleep(id) }
+	origins, main, ok := mainBack(displays, d.personMain, agent, person)
+	if !ok {
+		return
+	}
+	err = configureOrigins(origins)
+	if err == nil {
+		d.mainTold = false
+		logger.Info("the agent display had become the main display; gave main back to the person's display", slog.Int("main", int(main)), slog.String("displays", describeDisplays()))
+		return
+	}
+	if !d.mainTold {
+		d.mainTold = true
+		logger.Warn("the agent display is the main display and main couldn't be given back", applog.Err(err), slog.String("displays", describeDisplays()))
+	}
+}
+
+// configureOrigins puts each display's top left at its origin, global points.
+func configureOrigins(origins map[uint32]image.Point) error {
+	var config uintptr
+	if code := pdLib.begin(&config); code != 0 {
+		return fmt.Errorf("couldn't change the display layout (%d)", code)
+	}
+	for id, at := range origins {
+		if code := pdLib.origin(config, id, int32(at.X), int32(at.Y)); code != 0 {
+			pdLib.cancel(config)
+			return fmt.Errorf("couldn't place display %d (%d)", id, code)
+		}
+	}
+	if code := pdLib.complete(config, configureForAppOnly); code != 0 {
+		return fmt.Errorf("couldn't apply the display layout (%d)", code)
+	}
+	return nil
 }
 
 // homeLocked is the person's display a stray goes to: the main display (the
