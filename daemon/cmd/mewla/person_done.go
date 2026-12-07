@@ -32,9 +32,10 @@ func (a *controlApp) personDoneWithPage(worker, what string) {
 	}
 	text := "The person is done with " + page + ": they handed it back in Mewla's Screen. Read the page again (a snapshot), check what they did, and carry on with your task."
 	var err error
-	// A delegated Worker gets a turn of its own, as worker send gives it. One lent by another computer's Brain is
-	// admitted in that computer's Work ledger (the computers ledger router), as an agent relaunch here is.
-	if w.Delegated {
+	// A delegated Worker that a Brain Work owns gets a turn of its own, as worker send gives it; one lent by another
+	// computer's Brain is admitted in that computer's Work ledger (the computers ledger router). A Worker no Work owns
+	// (spawned by hand) has no turn to open: the text goes to its pane as typed input.
+	if w.Delegated && a.ownedByWork(worker, w.LentTo) {
 		_, err = a.submitWorkerHandoff(worker, w.Command, text, "", false)
 	} else {
 		err = a.watcher.SendInputWhenReady(worker, w.Command, text)
@@ -44,4 +45,17 @@ func (a *controlApp) personDoneWithPage(worker, what string) {
 		return
 	}
 	displayLogger.Info("told the agent the person is done with its page", applog.Session(worker), slog.String("page", what))
+}
+
+// ownedByWork says whether a Brain Work owns the delegated Session: here, or on
+// the computer that lent it (whose ledger the watcher's router asks).
+func (a *controlApp) ownedByWork(worker, lentTo string) bool {
+	if lentTo != "" {
+		return true
+	}
+	if a.brainService == nil {
+		return false
+	}
+	_, ok := a.brainService.ActiveWorkOfSession(worker)
+	return ok
 }

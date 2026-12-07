@@ -535,13 +535,15 @@ func TestMewlaExtensionE2E(t *testing.T) {
 			}
 		})
 	}
+	// Errorf: the steps after these still run (a hosted Mac's Chrome comes in front at the agent's first navigate,
+	// 12-01 and 12-07, on extension 0.4.4 as on 0.4.6).
 	if frontAfter := frontAppPID(); frontAfter != frontBefore {
-		t.Fatalf("the app in front changed from %d to %d", frontBefore, frontAfter)
+		t.Errorf("the app in front changed from %d to %d", frontBefore, frontAfter)
 	}
 	after := observePersonWindow(t)
 	t.Logf("person's window after: %s", after)
 	if after != person {
-		t.Fatalf("the person's window changed:\n before %s\n after  %s", person, after)
+		t.Errorf("the person's window changed:\n before %s\n after  %s", person, after)
 	}
 	if displayBounds != nil && runtime.GOOS == "darwin" {
 		// 12-07: a page left for the person, brought onto the Mac's own screen in front, and put back.
