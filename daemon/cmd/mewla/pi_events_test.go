@@ -12,6 +12,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -168,4 +169,35 @@ func TestPiInterruptSendsAnAbortOnlyToARunningTurn(t *testing.T) {
 	if handled, _ := events.interrupt("%5"); handled {
 		t.Fatal("a Worker with no extension was handled")
 	}
+}
+
+// A hidden Session's (Brain host's) extension sends reply text only: its
+// connection is no Worker's, so Mewla learns nothing of it as a Worker, and its
+// replies reach the live text hub under the Session.
+func TestLiveOnlyPiExtensionFeedsRepliesAndIsNoWorker(t *testing.T) {
+	events, hub, socket := startPi(t)
+	live := livetext.NewHub(t.TempDir())
+	events.SetLiveText(live)
+	conn, err := net.Dial("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	e := &piExtension{conn: conn, reader: bufio.NewReader(conn)}
+	e.say(t, map[string]any{"t": "hello", "reason": "startup", "session": piSession, "id": "uuid-1", "live_only": true})
+	e.say(t, map[string]any{"t": "turn_start", "turn": "uuid-1:1"}) // not part of what it may say
+	e.say(t, map[string]any{"t": "reply_start", "mid": "100"})
+	e.say(t, map[string]any{"t": "reply_text", "mid": "100", "index": 0, "delta": "Hello"})
+	waitFor(t, "the reply text", func() bool {
+		r := live.Replies("%4")
+		return len(r) == 1 && len(r[0].Blocks) == 1 && r[0].Blocks[0].Text == "Hello"
+	})
+	if len(hub.Workers()) != 0 {
+		t.Fatalf("a live-only extension made a Worker: %v", hub.Workers())
+	}
+	if _, ok := hub.State("%4"); ok {
+		t.Fatal("a live-only extension was bound or followed as a Worker")
+	}
+	conn.Close()
+	waitFor(t, "the reply to freeze", func() bool { r := live.Replies("%4"); return len(r) == 1 && r[0].Ended && !r[0].Complete })
 }

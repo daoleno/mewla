@@ -334,3 +334,31 @@ func mustHome(t *testing.T) string {
 	}
 	return home
 }
+
+// A Pi reply's text rows carry the key its live text had while Pi streamed it:
+// the message's own timestamp and the text block's place among all the
+// message's text blocks, an empty one counted.
+func TestPiAssistantTextRowsCarryTheLiveStreamKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	content := strings.Join([]string{
+		`{"type":"session","version":3,"id":"sess-1","timestamp":"2026-08-06T00:00:00.000Z","cwd":"/repo"}`,
+		`{"type":"message","id":"u1","parentId":null,"timestamp":"2026-08-06T00:00:01.000Z","message":{"role":"user","content":"hi"}}`,
+		`{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-08-06T00:00:03.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"  "},{"type":"text","text":"second block"},{"type":"toolCall","id":"c1","name":"bash","arguments":{}}],"stopReason":"toolUse","timestamp":1776612296307}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := parsePiConversation(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, event := range got.Events {
+		if event.Kind == "assistant_message" {
+			keys = append(keys, event.StreamKey)
+		}
+	}
+	if want := []string{PiStreamKey(1776612296307, 2)}; len(keys) != 1 || keys[0] != want[0] || want[0] != "pi:1776612296307:2" {
+		t.Fatalf("stream keys = %v, want %v", keys, want)
+	}
+}

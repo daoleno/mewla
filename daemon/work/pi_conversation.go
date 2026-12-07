@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -685,7 +686,7 @@ func (b *piConversationBuilder) projectMessage(
 			)
 		}
 	case "assistant":
-		seq = b.projectAssistant(entry, envelope.Message.Content, envelope.Message.StopReason, envelope.Message.ErrorMessage, timestamp, events, eventByCall, seq, hasDescendant)
+		seq = b.projectAssistant(entry, envelope.Message.Content, envelope.Message.StopReason, envelope.Message.ErrorMessage, timestamp, envelope.Message.Timestamp, events, eventByCall, seq, hasDescendant)
 	case "toolresult":
 		seq++
 		callID := strings.TrimSpace(envelope.Message.ToolCallID)
@@ -736,12 +737,14 @@ func (b *piConversationBuilder) projectAssistant(
 	entry piSessionEntry,
 	raw json.RawMessage,
 	stopReason, errorMessage, timestamp string,
+	messageMillis int64,
 	events *[]CodexConversationEvent,
 	eventByCall map[string]int,
 	seq int,
 	hasDescendant bool,
 ) int {
 	blocks := piContentBlocks(raw)
+	textBlocks := 0
 	for _, block := range blocks {
 		blockType := strings.ToLower(strings.TrimSpace(block.Type))
 		switch blockType {
@@ -761,12 +764,15 @@ func (b *piConversationBuilder) projectAssistant(
 				Transient: true,
 			})
 		case "text":
+			// Every text block counts, an empty one too: the live text numbers
+			// the blocks as Pi opens them.
+			textBlocks++
 			text := strings.TrimSpace(block.Text)
 			if text == "" {
 				continue
 			}
 			seq++
-			*events = append(*events, CodexConversationEvent{
+			event := CodexConversationEvent{
 				ID:        firstNonEmpty(entry.ID+"-text", fmt.Sprintf("%s:assistant:%d", b.sourceID, seq)),
 				Seq:       seq,
 				Timestamp: timestamp,
@@ -774,7 +780,11 @@ func (b *piConversationBuilder) projectAssistant(
 				Role:      "assistant",
 				Body:      text,
 				Partial:   false,
-			})
+			}
+			if messageMillis > 0 {
+				event.StreamKey = PiStreamKey(messageMillis, textBlocks)
+			}
+			*events = append(*events, event)
 		case "toolcall":
 			seq++
 			callID := firstNonEmpty(block.ID, fmt.Sprintf("call-%d", seq))
@@ -933,4 +943,12 @@ func scanJSONLLines(path string, consume func(lineNumber int, line []byte)) erro
 			return err
 		}
 	}
+}
+
+// PiStreamKey is the stream key of a Pi reply's text block: the message by the
+// timestamp Pi stamps on it when the reply starts (kept in the session file)
+// and the block's place among the message's text blocks, from 1. It is the key
+// the live text gives the same block while Pi's extension streams it.
+func PiStreamKey(messageMillis int64, ordinal int) string {
+	return ClaudeStreamKey("pi:"+strconv.FormatInt(messageMillis, 10), ordinal)
 }

@@ -335,7 +335,13 @@ mewla brain live-text off     # or on; status says which
 - It works when Brain's Claude runs on a Mewla Provider ([Model Providers](executors.md#model-providers)):
   the text is read from the reply as it passes through Mewla on its way to
   Claude. A Claude signed in with its own account shows the reply once written,
-  as before. Codex, Grok and Pi Brains show their replies as they come either way.
+  as before. Codex and Grok Brains show their replies as they come either way.
+- A Pi reply shows while Pi writes it, for every Pi provider, in Brain's Chat
+  and in a Pi Worker's chat: Pi's own extension (Mewla loads it into each Pi it
+  starts) hands the text over as Pi streams it. It is typed out the same way
+  and the finished reply takes its place. Thinking is not shown. A Pi Brain or
+  Worker started before the update shows its replies once written, until Pi is
+  started again.
 - Only Brain's answer to your latest message shows. Claude's side calls (the
   chat's title, its suggestion of what you might say next, subagents) never do.
 - Text shows about a second after it arrives. Bold, lists, headings, code

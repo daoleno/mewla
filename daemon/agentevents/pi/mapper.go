@@ -17,11 +17,19 @@ type Message struct {
 	ID      string `json:"id"`
 	Running bool   `json:"running"`
 	Turn    string `json:"turn"`
-	Source  string `json:"source"`
-	SHA     string `json:"sha"`
-	Aborted bool   `json:"aborted"`
-	Stop    string `json:"stop"`
-	Error   string `json:"error"`
+	// LiveOnly marks a hello from the extension a hidden Session loads: it
+	// sends reply text only.
+	LiveOnly bool   `json:"live_only"`
+	Source   string `json:"source"`
+	SHA      string `json:"sha"`
+	Aborted  bool   `json:"aborted"`
+	Stop     string `json:"stop"`
+	Error    string `json:"error"`
+	// MID, Index and Delta carry a reply's text as Pi writes it: the message
+	// (its timestamp, as Pi stores it), the content block and the new text.
+	MID   string `json:"mid"`
+	Index int    `json:"index"`
+	Delta string `json:"delta"`
 	// Models answers a models or set_model request.
 	Models *Models `json:"models,omitempty"`
 }
@@ -61,7 +69,9 @@ type Mapper struct {
 func NewMapper(workerID string) *Mapper { return &Mapper{workerID: workerID} }
 
 // Map turns one message into the events it carries. "hello" is the daemon's
-// to resolve (it names the Worker) and yields none here.
+// to resolve (it names the Worker) and yields none here, and so do the reply
+// messages (reply_start, reply_text, reply_end): a reply's text is not an
+// event, it goes to Replies.
 func (m *Mapper) Map(msg Message, at time.Time) []agentevents.Event {
 	ev := func(kind agentevents.EventKind) agentevents.Event {
 		return agentevents.Event{WorkerID: m.workerID, Kind: kind, At: at, TurnID: msg.Turn}

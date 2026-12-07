@@ -129,7 +129,15 @@ type Reply struct {
 	// Compaction marks the agent summarizing its own conversation: its text is
 	// the agent's context, never read, and Chat shows only that it runs.
 	Compaction bool
-	Blocks     []Block
+	// Source names the agent a reply of its own extension came from ("pi");
+	// empty for a Claude reply read off the gateway.
+	Source string
+	// Trusted marks a reply the agent itself reports (its extension names the
+	// Session and the reply), so it needs no match to the transcript's last
+	// user record: the gateway's replies do, being read off a wire shared by
+	// every thread of the agent.
+	Trusted bool
+	Blocks  []Block
 }
 
 type arrival struct {
@@ -152,6 +160,8 @@ type reply struct {
 	// compaction: the request asks for the conversation's summary.
 	compaction bool
 	messageID  string
+	source     string
+	trusted    bool
 	blocks     map[int]*block // by content block index
 	order      []int
 	ended      time.Time
@@ -166,6 +176,20 @@ func (h *Hub) Replies(sessionID string) []Reply {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := h.now()
+	kept := h.pruneLocked(sessionID, now)
+	if len(kept) == 0 {
+		return nil
+	}
+	out := make([]Reply, 0, len(kept))
+	for _, r := range kept {
+		out = append(out, r.snapshot(now))
+	}
+	return out
+}
+
+// pruneLocked drops the Session's replies that ended more than keep ago and
+// returns the rest.
+func (h *Hub) pruneLocked(sessionID string, now time.Time) []*reply {
 	list := h.sessions[sessionID]
 	kept := list[:0]
 	for _, r := range list {
@@ -179,15 +203,11 @@ func (h *Hub) Replies(sessionID string) []Reply {
 		return nil
 	}
 	h.sessions[sessionID] = kept
-	out := make([]Reply, 0, len(kept))
-	for _, r := range kept {
-		out = append(out, r.snapshot(now))
-	}
-	return out
+	return kept
 }
 
 func (r *reply) snapshot(now time.Time) Reply {
-	snap := Reply{ID: r.id, MessageID: r.messageID, LastUser: r.lastUser, Started: r.started, Ended: !r.ended.IsZero(), Complete: r.complete, Compaction: r.compaction}
+	snap := Reply{ID: r.id, MessageID: r.messageID, LastUser: r.lastUser, Started: r.started, Ended: !r.ended.IsZero(), Complete: r.complete, Compaction: r.compaction, Source: r.source, Trusted: r.trusted}
 	horizon := now.Add(-HoldBack)
 	if !r.ended.IsZero() {
 		// An ended reply shows nothing that came after it stopped being read.
@@ -202,7 +222,9 @@ func (r *reply) snapshot(now time.Time) Reply {
 		if len(b.arrivals) > 0 {
 			at = b.arrivals[0].at
 		}
-		if r.complete {
+		if r.complete || r.trusted {
+			// A reply the agent reports is exactly what it holds: a stop
+			// (Esc) keeps all of it, so nothing waits out the hold-back.
 			visible = len(all)
 		} else {
 			for _, a := range b.arrivals {
@@ -441,4 +463,89 @@ func (w *replyWriter) Close() error {
 	h.mu.Unlock()
 	h.version.Add(1)
 	return nil
+}
+
+// Stream is one reply the agent itself reports, text block by text block as it
+// writes them (Pi's extension). Unlike a reply read off the gateway it is
+// bound to its Session by the agent, and ends when the agent says so.
+type Stream struct {
+	hub   *Hub
+	reply *reply
+}
+
+// OpenStream starts a reply of the named agent for the Session. messageID
+// names it (the agent's own id for the message, the same one the transcript's
+// stream keys carry). It returns nil, and nothing is kept, while live text is
+// off. Any Session may stream, not only the Brain host: Worker chat shows its
+// Pi replies the same way.
+func (h *Hub) OpenStream(sessionID, source, messageID string) *Stream {
+	sessionID = strings.TrimSpace(sessionID)
+	if h == nil || sessionID == "" || !h.Enabled() {
+		return nil
+	}
+	h.mu.Lock()
+	now := h.now()
+	// Nobody may be reading this Session or the others: ended replies go as
+	// new ones come, not only when a subscriber looks.
+	for id := range h.sessions {
+		h.pruneLocked(id, now)
+	}
+	h.seq++
+	r := &reply{id: h.seq, session: sessionID, started: now, messageID: strings.TrimSpace(messageID),
+		source: strings.TrimSpace(source), trusted: true, blocks: map[int]*block{}}
+	list := append(h.sessions[sessionID], r)
+	if len(list) > maxReplies {
+		list = list[len(list)-maxReplies:]
+	}
+	h.sessions[sessionID] = list
+	h.mu.Unlock()
+	h.version.Add(1)
+	return &Stream{hub: h, reply: r}
+}
+
+// Text adds delta to the reply's text block at index (the agent's content
+// index). An empty delta only opens the block.
+func (s *Stream) Text(index int, delta string) {
+	if s == nil {
+		return
+	}
+	h, r := s.hub, s.reply
+	h.mu.Lock()
+	changed := false
+	if !r.ended.IsZero() {
+		h.mu.Unlock()
+		return
+	}
+	b := r.blocks[index]
+	if b == nil {
+		b = &block{ordinal: len(r.order) + 1}
+		r.blocks[index] = b
+		r.order = append(r.order, index)
+		changed = true
+	}
+	if delta != "" {
+		b.text.WriteString(delta)
+		b.arrivals = append(b.arrivals, arrival{at: h.now(), end: b.text.Len()})
+		changed = true
+	}
+	h.mu.Unlock()
+	if changed {
+		h.version.Add(1)
+	}
+}
+
+// Close ends the reply: complete when the agent finished the message, frozen at
+// what came otherwise (its connection was lost).
+func (s *Stream) Close(complete bool) {
+	if s == nil {
+		return
+	}
+	h, r := s.hub, s.reply
+	h.mu.Lock()
+	if r.ended.IsZero() {
+		r.ended = h.now()
+		r.complete = complete
+	}
+	h.mu.Unlock()
+	h.version.Add(1)
 }

@@ -274,3 +274,67 @@ func TestTrailingSystemMessagesAreNotTheLastMessage(t *testing.T) {
 		t.Fatal("a request with no user message read")
 	}
 }
+
+func TestStreamedReplyIsTheSessionsOwnAndShowsAllAtOnce(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	hub := NewHub(t.TempDir())
+	hub.SetClock(func() time.Time { return now })
+	// The hub names no host: any Session's agent may report its replies.
+	s := hub.OpenStream("worker-1", "pi", "pi:100")
+	if s == nil {
+		t.Fatal("no stream with live text on")
+	}
+	s.Text(0, "")
+	s.Text(0, "Hello **wor")
+	replies := hub.Replies("worker-1")
+	if len(replies) != 1 {
+		t.Fatalf("replies = %+v", replies)
+	}
+	r := replies[0]
+	if !r.Trusted || r.Source != "pi" || r.MessageID != "pi:100" || r.Ended || len(r.Blocks) != 1 {
+		t.Fatalf("reply = %+v", r)
+	}
+	// No hold-back: the text came from the agent, not a wire an Esc may cut.
+	if r.Blocks[0].Text != "Hello **wor" || r.Blocks[0].Ordinal != 1 {
+		t.Fatalf("block = %+v", r.Blocks[0])
+	}
+	s.Text(3, "Second.")
+	s.Close(true)
+	s.Text(0, "late")
+	r = hub.Replies("worker-1")[0]
+	if !r.Ended || !r.Complete || len(r.Blocks) != 2 || r.Blocks[0].Text != "Hello **wor" || r.Blocks[1].Ordinal != 2 || r.Blocks[1].Text != "Second." {
+		t.Fatalf("closed reply = %+v", r)
+	}
+	if hub.Replies("worker-2") != nil {
+		t.Fatal("another Session sees the reply")
+	}
+	// Ended replies go a minute after, with nobody reading, as new ones open.
+	now = now.Add(2 * time.Minute)
+	hub.OpenStream("worker-2", "pi", "pi:200")
+	hub.mu.Lock()
+	_, held := hub.sessions["worker-1"]
+	hub.mu.Unlock()
+	if held {
+		t.Fatal("an ended reply outlived its minute")
+	}
+}
+
+func TestStreamCutOffKeepsWhatCameAndOffMeansNone(t *testing.T) {
+	hub := NewHub(t.TempDir())
+	s := hub.OpenStream("w", "pi", "pi:1")
+	s.Text(0, "Half a thou")
+	s.Close(false)
+	r := hub.Replies("w")[0]
+	if !r.Ended || r.Complete || r.Blocks[0].Text != "Half a thou" {
+		t.Fatalf("cut-off reply = %+v", r)
+	}
+	off := t.TempDir()
+	if err := os.WriteFile(filepath.Join(off, FlagFile), []byte("off\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if NewHub(off).OpenStream("w", "pi", "pi:1") != nil {
+		t.Fatal("a stream opened with the flag off")
+	}
+	var none *Hub
+	none.OpenStream("w", "pi", "pi:1").Text(0, "x") // nil is safe all the way
+}

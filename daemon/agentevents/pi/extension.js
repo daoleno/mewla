@@ -1,11 +1,17 @@
 // Mewla's Pi extension. Mewla loads it into each Pi it starts (pi -e) so the
 // daemon learns what Pi is doing and can hand it a message or a stop, which
 // the Pi terminal UI has no other way to receive. It talks JSON lines over
-// the daemon's local socket and sends no prompt text: only a digest of it.
+// the daemon's local socket and sends no prompt text: only a digest of it. It
+// does send the text of Pi's own replies as Pi writes them, which the daemon
+// keeps in memory only, to show a reply growing before Pi has stored it.
 const net = require("net");
 const crypto = require("crypto");
 
 const SOCKET = __MEWLA_SOCKET__;
+// A hidden Session (Brain's host) loads this with LIVE_ONLY: it sends the text
+// of Pi's replies and nothing else (no lifecycle, no control), so Brain Chat
+// can show a Brain reply growing while the Session stays Brain's to run.
+const LIVE_ONLY = __MEWLA_LIVE_ONLY__;
 
 // Pi's own reading of the thinking levels a model takes: the levels Pi keeps
 // for that model (it clamps any other to the nearest it takes). Pi gives an
@@ -22,6 +28,9 @@ for (const name of ["@earendil-works/pi-ai/models", "@earendil-works/pi-ai"]) {
   } catch (_) {}
 }
 const RETRY_MS = 2000;
+// How long reply text waits to go out in one line: a token at a time would be
+// a line each.
+const REPLY_FLUSH_MS = 40;
 
 module.exports = function (pi) {
   let sock = null;
@@ -39,6 +48,29 @@ module.exports = function (pi) {
     } catch (_) {}
   };
 
+  // A reply's text goes out as Pi streams it, in lines of a few tokens: the
+  // message by its timestamp (what Pi stores on it), the text block by its
+  // index. Thinking and tool calls are not sent.
+  let reply = null;
+  let replyTimer = null;
+  const flushReply = () => {
+    if (replyTimer) {
+      clearTimeout(replyTimer);
+      replyTimer = null;
+    }
+    if (!reply) return;
+    for (const [index, delta] of reply.pending) send({ t: "reply_text", turn, mid: reply.mid, index, delta });
+    reply.pending.clear();
+  };
+  const replyText = (index, delta) => {
+    if (!reply) return;
+    reply.pending.set(index, (reply.pending.get(index) || "") + delta);
+    if (!replyTimer) {
+      replyTimer = setTimeout(flushReply, REPLY_FLUSH_MS);
+      if (replyTimer.unref) replyTimer.unref();
+    }
+  };
+
   const hello = () => {
     const manager = ctx.sessionManager;
     send({
@@ -48,10 +80,12 @@ module.exports = function (pi) {
       id: manager.getSessionId(),
       running: !ctx.isIdle(),
       turn,
+      live_only: LIVE_ONLY,
     });
   };
 
   const handle = (line) => {
+    if (LIVE_ONLY) return;
     let message;
     try {
       message = JSON.parse(line);
@@ -155,40 +189,65 @@ module.exports = function (pi) {
     }
   });
 
-  pi.on("input", async (event, context) => {
-    ctx = context;
-    send({
-      t: "input",
-      source: event.source,
-      sha: crypto.createHash("sha256").update(event.text || "").digest("hex"),
+  if (!LIVE_ONLY) {
+    pi.on("input", async (event, context) => {
+      ctx = context;
+      send({
+        t: "input",
+        source: event.source,
+        sha: crypto.createHash("sha256").update(event.text || "").digest("hex"),
+      });
     });
-  });
 
-  pi.on("agent_start", async (event, context) => {
-    ctx = context;
-    turn = context.sessionManager.getSessionId() + ":" + ++seq;
-    lastEnd = null;
-    send({ t: "turn_start", turn });
-  });
+    pi.on("agent_start", async (event, context) => {
+      ctx = context;
+      turn = context.sessionManager.getSessionId() + ":" + ++seq;
+      lastEnd = null;
+      send({ t: "turn_start", turn });
+    });
 
-  for (const name of ["tool_execution_start", "turn_end"]) {
-    pi.on(name, async () => send({ t: "progress", turn }));
+    for (const name of ["tool_execution_start", "turn_end"]) {
+      pi.on(name, async () => send({ t: "progress", turn }));
+    }
   }
 
-  pi.on("agent_end", async (event) => {
-    const last = event.messages[event.messages.length - 1];
-    lastEnd = last && last.role === "assistant" ? { stop: last.stopReason, error: last.errorMessage } : null;
+  pi.on("message_start", async (event) => {
+    if (event.message.role !== "assistant") return;
+    flushReply();
+    reply = { mid: String(event.message.timestamp), pending: new Map() };
+    send({ t: "reply_start", turn, mid: reply.mid });
   });
 
-  pi.on("agent_settled", async (event) => {
-    send({
-      t: "turn_end",
-      turn,
-      aborted: !!event.aborted,
-      stop: lastEnd ? lastEnd.stop : "",
-      error: lastEnd && lastEnd.error ? lastEnd.error : "",
-    });
+  pi.on("message_update", async (event) => {
+    const update = event.assistantMessageEvent;
+    if (!reply || !update) return;
+    if (update.type === "text_start") replyText(update.contentIndex, "");
+    else if (update.type === "text_delta") replyText(update.contentIndex, update.delta || "");
   });
+
+  pi.on("message_end", async (event) => {
+    if (event.message.role !== "assistant" || !reply) return;
+    flushReply();
+    send({ t: "reply_end", turn, mid: reply.mid, stop: event.message.stopReason || "" });
+    reply = null;
+  });
+
+  if (!LIVE_ONLY) {
+    pi.on("agent_end", async (event) => {
+      const last = event.messages[event.messages.length - 1];
+      lastEnd = last && last.role === "assistant" ? { stop: last.stopReason, error: last.errorMessage } : null;
+    });
+
+    pi.on("agent_settled", async (event) => {
+      send({
+        t: "turn_end",
+        turn,
+        aborted: !!event.aborted,
+        stop: lastEnd ? lastEnd.stop : "",
+        error: lastEnd && lastEnd.error ? lastEnd.error : "",
+      });
+    });
+  }
 
   pi.on("session_shutdown", async (event) => {
     if (event.reason === "quit") {

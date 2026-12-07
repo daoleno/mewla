@@ -602,12 +602,24 @@ func runDaemon(args []string, stderr io.Writer) error {
 	senders, stops := []watcher.StructuredSender{opencodeFollow.send}, []func(string) (bool, error){opencodeFollow.interrupt}
 	piFollow := newPiEvents(ctx, eventHub, w.Workers)
 	piSocket, piExtension := platform.SocketPath(filepath.Join(authManager.StorageDir(), "pi-events.sock")), filepath.Join(authManager.StorageDir(), "pi-extension.js")
+	piLiveExtension := filepath.Join(authManager.StorageDir(), "pi-extension-live.js")
+	if err := piadapter.WriteLiveExtension(piLiveExtension, piSocket); err != nil {
+		piLiveExtension = ""
+		eventsLogger.Warn("cannot write the live-only Pi extension, a Pi Brain host's replies show once Pi writes them", applog.Err(err))
+	}
 	if err := piadapter.WriteExtension(piExtension, piSocket); err != nil {
 		eventsLogger.Warn("cannot write the Pi extension, Pi Sessions are followed from their transcript", applog.Err(err))
 	} else if err := piFollow.Listen(piSocket); err != nil {
 		logPiListen(err)
 	} else {
-		adapters.Register(piadapter.Provider, piadapter.Adapter{ExtensionPath: piExtension})
+		piAdapter := piadapter.Adapter{ExtensionPath: piExtension, LiveExtensionPath: piLiveExtension}
+		adapters.Register(piadapter.Provider, piAdapter)
+		w.SetHiddenLaunchAdapter(func(executorID, command string) string {
+			if providerOf(execs, executorID, command) != piadapter.Provider {
+				return command
+			}
+			return piAdapter.HiddenLaunch(command)
+		})
 		w.ObserveSessions(piFollow.Observe)
 		senders, stops = append(senders, piFollow.send), append(stops, piFollow.interrupt)
 	}
@@ -692,6 +704,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// host, read while Claude writes them (off unless its flag file exists).
 	liveText := livetext.NewHub(authManager.StorageDir())
 	liveText.SetHost(brainService.CurrentHostSessionID)
+	piFollow.SetLiveText(liveText)
 	profileOwner, err := modelprofiles.StartOwner(modelprofiles.OwnerConfig{
 		DetectUpstreamAPI:  true,
 		ReplyTap:           liveText,

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
+	"github.com/daoleno/mewla/daemon/livetext"
+	"github.com/daoleno/mewla/daemon/work"
 )
 
 func mapLines(t *testing.T, lines ...string) []agentevents.Event {
@@ -105,5 +107,98 @@ func TestWriteExtensionBakesInTheSocketAndKeepsAnUnchangedFile(t *testing.T) {
 	after, _ := os.Stat(path)
 	if !after.ModTime().Equal(before.ModTime()) {
 		t.Fatal("an unchanged extension was rewritten")
+	}
+}
+
+func TestReplyMessagesAreNotEvents(t *testing.T) {
+	events := mapLines(t,
+		`{"t":"reply_start","turn":"s:1","mid":"100"}`,
+		`{"t":"reply_text","turn":"s:1","mid":"100","index":0,"delta":"Hi"}`,
+		`{"t":"reply_end","turn":"s:1","mid":"100","stop":"stop"}`,
+	)
+	if len(events) != 0 {
+		t.Fatalf("reply text became events: %+v", events)
+	}
+}
+
+func replyMessage(t *testing.T, line string) Message {
+	t.Helper()
+	msg, err := ParseMessage([]byte(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return msg
+}
+
+func TestRepliesFeedTheLiveTextHubAMessageAtATime(t *testing.T) {
+	hub := livetext.NewHub(t.TempDir())
+	r := NewReplies(hub, "w1")
+	for _, line := range []string{
+		`{"t":"reply_start","turn":"s:1","mid":"100"}`,
+		`{"t":"reply_text","turn":"s:1","mid":"100","index":0,"delta":"Hello"}`,
+		`{"t":"reply_text","turn":"s:1","mid":"999","index":0,"delta":" stray"}`,
+		`{"t":"reply_text","turn":"s:1","mid":"100","index":0,"delta":" there"}`,
+	} {
+		r.Apply(replyMessage(t, line))
+	}
+	got := hub.Replies("w1")
+	if len(got) != 1 || got[0].MessageID != MessageKey("100") || got[0].Ended || got[0].Blocks[0].Text != "Hello there" {
+		t.Fatalf("mid-reply = %+v", got)
+	}
+	r.Apply(replyMessage(t, `{"t":"reply_end","turn":"s:1","mid":"100","stop":"stop"}`))
+	// The next message of the turn (after a tool call) is a reply of its own.
+	r.Apply(replyMessage(t, `{"t":"reply_start","turn":"s:1","mid":"200"}`))
+	r.Apply(replyMessage(t, `{"t":"reply_text","turn":"s:1","mid":"200","index":0,"delta":"Done."}`))
+	got = hub.Replies("w1")
+	if len(got) != 2 || !got[0].Complete || got[1].MessageID != "pi:200" || got[1].Ended {
+		t.Fatalf("two messages = %+v", got)
+	}
+	// The extension going away freezes the reply it was writing.
+	r.Close()
+	got = hub.Replies("w1")
+	if !got[1].Ended || got[1].Complete || got[1].Blocks[0].Text != "Done." {
+		t.Fatalf("after close = %+v", got[1])
+	}
+	if work.PiStreamKey(100, 1) != MessageKey("100")+":1" {
+		t.Fatalf("live and final keys differ: %q %q", work.PiStreamKey(100, 1), MessageKey("100")+":1")
+	}
+}
+
+func TestHiddenLaunchGivesABrainHostTheLiveOnlyExtensionAndNothingElse(t *testing.T) {
+	a := Adapter{ExtensionPath: "/state/pi-extension.js", LiveExtensionPath: "/state/pi-extension-live.js"}
+	host := "pi --provider x --session /state/provider-sessions/pi/host.jsonl"
+	if got := a.HiddenLaunch(host); got != host+" -e /state/pi-extension-live.js" {
+		t.Fatalf("host launch = %q", got)
+	}
+	if again := a.HiddenLaunch(host + " -e /state/pi-extension-live.js"); again != host+" -e /state/pi-extension-live.js" {
+		t.Fatalf("a second pass added it again: %q", again)
+	}
+	// No session file of its own to follow, another agent, or no live extension: as it is.
+	for _, command := range []string{"pi", "claude --model m"} {
+		if got := a.HiddenLaunch(command); got != command {
+			t.Errorf("%q became %q", command, got)
+		}
+	}
+	if got := (Adapter{}).HiddenLaunch(host); got != host {
+		t.Errorf("without a live extension: %q", got)
+	}
+}
+
+func TestWriteLiveExtensionIsTheSameSourceInLiveOnlyMode(t *testing.T) {
+	dir := t.TempDir()
+	full, live := filepath.Join(dir, "full.js"), filepath.Join(dir, "live.js")
+	if err := WriteExtension(full, "/s.sock"); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteLiveExtension(live, "/s.sock"); err != nil {
+		t.Fatal(err)
+	}
+	fullText, _ := os.ReadFile(full)
+	liveText, _ := os.ReadFile(live)
+	if !strings.Contains(string(fullText), "const LIVE_ONLY = false;") || !strings.Contains(string(liveText), "const LIVE_ONLY = true;") {
+		t.Fatal("the live-only flag is not baked in")
+	}
+	if strings.Contains(string(liveText), "__MEWLA") {
+		t.Fatal("a placeholder was left in the extension")
 	}
 }

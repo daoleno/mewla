@@ -33,14 +33,22 @@ const liveTextInterval = 150 * time.Millisecond
 // user record — and a block shows until its final row is in the transcript.
 // Anything unsure shows nothing.
 func (s *Server) brainLiveRows(provider []work.CodexConversationEvent) []work.CodexConversationEvent {
-	if s.liveText == nil || s.brain == nil || len(provider) == 0 || !s.liveText.Enabled() {
+	if s.liveText == nil || s.brain == nil || !s.liveText.Enabled() {
 		return nil
 	}
 	hostID := s.brain.CurrentHostSessionID()
 	if hostID == "" {
 		return nil
 	}
-	replies := s.liveText.Replies(hostID)
+	return s.sessionLiveRows(hostID, provider)
+}
+
+// sessionLiveRows are the Session's reply text blocks still being written, as
+// partial assistant rows. A reply the agent reports itself (Pi's extension)
+// is the Session's by that; one read off the gateway shows only when it
+// continues the transcript.
+func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversationEvent) []work.CodexConversationEvent {
+	replies := s.liveText.Replies(sessionID)
 	s.forgetAdmitted(replies)
 	if len(replies) == 0 {
 		return nil
@@ -59,8 +67,12 @@ func (s *Server) brainLiveRows(provider []work.CodexConversationEvent) []work.Co
 			}
 			continue
 		}
-		if reply.MessageID == "" || !s.liveReplyAdmitted(reply, provider) {
+		if reply.MessageID == "" || !(reply.Trusted || s.liveReplyAdmitted(reply, provider)) {
 			continue
+		}
+		source := reply.Source
+		if source == "" {
+			source = "claude"
 		}
 		for _, block := range reply.Blocks {
 			key := work.ClaudeStreamKey(reply.MessageID, block.Ordinal)
@@ -85,7 +97,7 @@ func (s *Server) brainLiveRows(provider []work.CodexConversationEvent) []work.Co
 				Role:      "assistant",
 				Body:      body,
 				Partial:   true,
-				Source:    "claude",
+				Source:    source,
 				StreamKey: key,
 			})
 		}

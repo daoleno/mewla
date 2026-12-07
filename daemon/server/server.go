@@ -2490,6 +2490,11 @@ func (s *Server) publishCodexConversationSubscription(
 		liveProvider []work.CodexConversationEvent
 	)
 	live := brainScoped && raw.LiveText && s.liveText != nil
+	// A Session's own chat takes the replies its agent reports as they are
+	// written (Pi); it has no gateway-read replies to check against the
+	// transcript, and no cheaper path to skip a tick, as the projection runs
+	// on every tick anyway.
+	sessionLive := !brainScoped && raw.LiveText && s.liveText != nil && s.liveText.Enabled()
 	if brainScoped {
 		// The keys are read before anything is projected: a write that lands
 		// while the projection runs is then newer than its key and the next tick
@@ -2563,6 +2568,8 @@ func (s *Server) publishCodexConversationSubscription(
 		rows := s.brainLiveRows(liveProvider)
 		liveSig = liveRowsSignature(rows)
 		conversation.Events = withLiveRows(conversation.Events, rows)
+	} else if sessionLive {
+		conversation.Events = withLiveRows(conversation.Events, s.sessionLiveRows(resolved.targetID, conversation.Events))
 	}
 	if took := time.Since(projectionStart); took >= slowSessionInputLog {
 		// The other half of a slow first snapshot: the load above is logged
@@ -2709,7 +2716,7 @@ func (s *Server) publishCodexConversationSubscription(
 		)
 	}
 	// With live text off the delta is the one every client gets.
-	liveOn := live && s.liveText.Enabled()
+	liveOn := (live || sessionLive) && s.liveText.Enabled()
 	if liveOn {
 		upserts = shortBodies((*previous).eventsByID, upserts, deletes)
 	}

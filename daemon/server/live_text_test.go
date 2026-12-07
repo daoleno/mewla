@@ -555,3 +555,51 @@ func TestCompactionShowsAStatusRowNotTheSummary(t *testing.T) {
 		}
 	}
 }
+
+// A Pi reply streams in the Session's own chat: its live row (the agent's own,
+// no transcript match needed) grows with Pi's text, carries Pi as its source,
+// and is gone once the transcript has the final row of the same stream key.
+func TestSessionLiveRowsShowAPiReplyUntilItsFinalRowLands(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	const worker = "mh-pi-worker"
+	user := []work.CodexConversationEvent{{ID: "u1", Kind: "user_message", Body: "hi"}}
+
+	if rows := srv.sessionLiveRows(worker, user); len(rows) != 0 {
+		t.Fatalf("rows before any reply: %+v", rows)
+	}
+	stream := hub.OpenStream(worker, "pi", "pi:1776612296307")
+	stream.Text(0, "Streaming ")
+	stream.Text(0, "answer")
+	rows := srv.sessionLiveRows(worker, user)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	row := rows[0]
+	if row.Body != "Streaming answer" || !row.Partial || row.Source != "pi" || row.Kind != "assistant_message" ||
+		row.StreamKey != "pi:1776612296307:1" || row.ID != "live:pi:1776612296307:1" {
+		t.Fatalf("live row = %+v", row)
+	}
+	// Another Session's chat shows none of it.
+	if rows := srv.sessionLiveRows("mh-other", user); len(rows) != 0 {
+		t.Fatalf("another Session's rows: %+v", rows)
+	}
+	stream.Close(true)
+	if rows := srv.sessionLiveRows(worker, user); len(rows) != 1 || rows[0].Body != "Streaming answer" {
+		t.Fatalf("a finished reply shows until its row lands: %+v", rows)
+	}
+	// Pi writes the message; the transcript's row has the key the live row had.
+	final := append(user, work.CodexConversationEvent{
+		ID: "a1-text", Kind: "assistant_message", Body: "Streaming answer", StreamKey: work.PiStreamKey(1776612296307, 1),
+	})
+	if rows := srv.sessionLiveRows(worker, final); len(rows) != 0 {
+		t.Fatalf("live row outlived its final row: %+v", rows)
+	}
+	// withLiveRows then shortBodies: the final row takes the live row's place as its growth.
+	held := map[string]work.CodexConversationEvent{row.ID: row}
+	out := shortBodies(held, []work.CodexConversationEvent{final[1]}, []string{row.ID})
+	if out[0].BodyFrom != row.ID || out[0].BodyAppend != "" {
+		t.Fatalf("final row not sent as the live row's growth: %+v", out[0])
+	}
+}

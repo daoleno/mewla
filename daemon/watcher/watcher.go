@@ -380,6 +380,7 @@ type Watcher struct {
 	// ending the commands it started (turn_commands.go).
 	turnCommandScope      func(sessionID string) (TurnCommandScope, bool)
 	launchAdapter         func(executorID, command string) (agentevents.Launch, error)
+	hiddenLaunchAdapter   func(executorID, command string) string
 	relaunchAdapter       func(executorID, command, control string) (agentevents.Launch, error)
 	sessionObservers      []func(SessionEvent)
 	providerActivityProbe ProviderActivityProbe
@@ -1103,6 +1104,18 @@ func (w *Watcher) SetLaunchAdapter(adapt func(executorID, command string) (agent
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.launchAdapter = adapt
+}
+
+// SetHiddenLaunchAdapter installs what a hidden session's command gains: the
+// agent's reply text for Brain Chat, nothing of the Worker lifecycle (a hidden
+// session, Brain's host, is not followed as a Worker).
+func (w *Watcher) SetHiddenLaunchAdapter(adapt func(executorID, command string) string) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.hiddenLaunchAdapter = adapt
 }
 
 // SetRelaunchAdapter installs how an ended agent is started again
@@ -4567,6 +4580,13 @@ func (w *Watcher) prepareSessionCreate(preferredTarget string, opts CreateSessio
 			return none, err
 		}
 		opts.Command, opts.AgentControl = launch.Command, launch.Control
+	} else {
+		w.mu.RLock()
+		adapt := w.hiddenLaunchAdapter
+		w.mu.RUnlock()
+		if adapt != nil {
+			opts.Command = adapt(opts.ExecutorID, opts.Command)
+		}
 	}
 	shellCommand, err := buildWindowCommand(opts)
 	if err != nil {

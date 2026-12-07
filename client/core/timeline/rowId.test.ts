@@ -12,7 +12,12 @@ describe("a reply's row", () => {
     expect(timelineRowId(event({ id: "", kind: "user_message" }))).toBe("user_message:3");
   });
 
-  test("only a Claude reply types out; a Codex, Grok or Pi partial (no stream key) shows as it comes", () => {
+  test("a Pi reply text block is one row by its stream key too: the live row and Pi's final row are the same row", () => {
+    expect(timelineRowId(event({ id: "live:pi:1776612296307:1", stream_key: "pi:1776612296307:1", partial: true }))).toBe("reply:pi:1776612296307:1");
+    expect(timelineRowId(event({ id: "a1-text", stream_key: "pi:1776612296307:1" }))).toBe("reply:pi:1776612296307:1");
+  });
+
+  test("only a Claude or Pi reply types out; a Codex or Grok partial (no stream key) shows as it comes", () => {
     expect(typesOut(timelineRowId(event({ id: "live:msg_1:1", stream_key: "msg_1:1", partial: true })))).toBe(true);
     expect(typesOut(timelineRowId(event({ id: "codex-item-7", partial: true })))).toBe(false);
     expect(typesOut(timelineRowId(event({ id: "grok:turn-2:text", partial: true })))).toBe(false);

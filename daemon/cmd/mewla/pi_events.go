@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,6 +18,7 @@ import (
 	"github.com/daoleno/mewla/daemon/agentevents/pi"
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -38,15 +40,27 @@ type piEvents struct {
 	// ackWait bounds the wait for the extension's acknowledgement.
 	ackWait time.Duration
 
+	// live takes the text of Pi's replies as they are written; unset, or off by
+	// its flag file, they are read from Pi's session file only.
+	live atomic.Pointer[livetext.Hub]
+
 	mu    sync.Mutex
 	conns map[string]*piConn
 }
+
+// SetLiveText gives the replies Pi writes to the live text hub.
+func (p *piEvents) SetLiveText(hub *livetext.Hub) { p.live.Store(hub) }
 
 type piConn struct {
 	owner    *piEvents
 	conn     net.Conn
 	workerID string
 	mapper   *pi.Mapper
+	replies  *pi.Replies
+	// liveOnly is the extension of a hidden Session (Brain's host): it sends
+	// reply text only, so the connection is no Worker's (not attached, no
+	// binding, no events, nothing to send it).
+	liveOnly bool
 
 	writeMu sync.Mutex
 	mu      sync.Mutex
@@ -112,7 +126,12 @@ func (p *piEvents) serve(conn net.Conn) {
 	var c *piConn
 	defer func() {
 		if c != nil {
-			p.drop(c)
+			if c.replies != nil {
+				c.replies.Close()
+			}
+			if !c.liveOnly {
+				p.drop(c)
+			}
 		}
 	}()
 	for {
@@ -132,8 +151,13 @@ func (p *piEvents) serve(conn net.Conn) {
 					// Not (yet) a Worker Mewla launched; the extension asks again.
 					return
 				}
-				c = &piConn{owner: p, conn: conn, workerID: workerID, mapper: pi.NewMapper(workerID), acks: map[string]chan error{}}
-				p.attach(c)
+				c = &piConn{owner: p, conn: conn, workerID: workerID, mapper: pi.NewMapper(workerID), acks: map[string]chan error{}, liveOnly: msg.LiveOnly}
+				if !c.liveOnly {
+					p.attach(c)
+				}
+			}
+			if c.liveOnly {
+				continue
 			}
 			launch := ""
 			for _, w := range p.workers() {
@@ -148,6 +172,9 @@ func (p *piEvents) serve(conn net.Conn) {
 		if c == nil {
 			continue
 		}
+		if c.liveOnly && msg.T != "reply_start" && msg.T != "reply_text" && msg.T != "reply_end" {
+			continue
+		}
 		switch msg.T {
 		case "sent":
 			c.ack(msg.ID, nil)
@@ -155,6 +182,11 @@ func (p *piEvents) serve(conn net.Conn) {
 			c.ack(msg.ID, errors.New(msg.Error))
 		case "models", "models_failed":
 			c.answer(msg)
+		case "reply_start", "reply_text", "reply_end":
+			if c.replies == nil {
+				c.replies = pi.NewReplies(p.live.Load(), c.workerID)
+			}
+			c.replies.Apply(msg)
 		default:
 			for _, e := range c.mapper.Map(msg, at) {
 				p.hub.Publish(e)

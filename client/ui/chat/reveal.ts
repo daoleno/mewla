@@ -13,7 +13,7 @@ const seconds = () => Date.now() / 1000;
  * A reply row's text as it appears: a streaming reply's arriving words let out a few each frame (core/timeline/reveal),
  * a reply seen finished all at once. `streaming` stays true until every word is out, so the final text, which takes the
  * live row's place, is drawn as the same text gaining its finished form only once the typing reaches its end.
- * Only a Claude reply's row (Brain Chat's live text, a `reply:<stream_key>` row) types out; every other agent's
+ * Only a Claude or Pi reply's row (live text, a `reply:<stream_key>` row) types out; every other agent's
  * streaming reply shows as it comes, as before.
  */
 export function createRevealedReply(reply: () => { id: string; body?: string; streaming?: boolean }) {

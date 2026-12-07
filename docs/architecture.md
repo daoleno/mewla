@@ -200,7 +200,7 @@ takes the partial's place without a remount, and the partial is dropped once
 the final exists. Partials live only in the subscription: never in Brain's
 store, Find, Brain context, Work events or notifications. Live rows move the
 poll at most every 150 ms (so every 220 ms tick). The app types a growing row
-(only a `reply:<stream_key>` row, a Claude reply's; Codex, Grok and Pi partials
+(only a `reply:<stream_key>` row, a Claude or Pi reply's; Codex and Grok partials
 show as they come) out at the reply's own pace (`client/core/timeline/reveal.ts`): it keeps about
 0.45 s of arrived text in hand and lets a few characters out each frame, never
 stopping inside a block marker, and counts the row as streaming until every
@@ -212,6 +212,23 @@ next other update. Such a client's deltas carry growth as
 growing row as only `{id, kind, partial, body_from, body_append}`, and leave
 out conversation fields the client already holds; a client that does not hold
 `body_from`'s row asks for a snapshot.
+
+Pi's replies take the same path without the gateway (Pi talks to its provider
+in any wire format). Pi's extension (`daemon/agentevents/pi/extension.js`)
+subscribes to Pi's `message_start`, `message_update` (text deltas) and
+`message_end` and sends `reply_start`, `reply_text` (coalesced for 40 ms) and
+`reply_end` over its socket, keyed by the message's own timestamp; the daemon
+(`pi.Replies`) opens a `livetext.Stream` under the Session, any Session, not
+only Brain's host. The reply is the agent's own report, so it needs no match
+to the transcript and has no hold-back (an abort keeps all the text Pi has),
+and the row is the same `live:<key>` row with `source: pi`. The key is
+`pi:<message timestamp>:<text-block ordinal>`; Pi stores the same timestamp on
+the message in its session file, so the final row (`work.PiStreamKey`) takes
+the partial's place. A Worker's chat (not brain-scoped) gets Pi's rows from the
+same hub (`sessionLiveRows`). Brain's host is a hidden Session and gets the
+extension in its live-only form (`pi-extension-live.js`): reply text only, no
+lifecycle, no control, no binding. Pi's thinking is not sent. A Pi started
+before the daemon update has no such extension until Pi is started again.
 
 What goes first on a slow link: a connection starts with `brain_snapshot`
 (an app opens on Brain), then the Session list. Work, Calendar and pictures
