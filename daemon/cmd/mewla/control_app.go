@@ -96,11 +96,14 @@ type controlApp struct {
 	phone             *phone.Agent
 	iphone            *phone.Agent
 	agentUse          *agentuse.Service
-	whatsNew          *whatsnew.Store
-	profiles          *modelprofiles.Owner
-	threadRuntimeSet  func(string, modelprofiles.ThreadRuntimeChoice) (modelprofiles.WireSessionSnapshot, modelprofiles.PersistResult, error)
-	stateDir          string
-	watch             *watch.Collector
+	// toolWindows, in tests, stands for agentUse's bridge to the Workers' browser windows.
+	toolWindows toolWindows
+	restartKeep
+	whatsNew         *whatsnew.Store
+	profiles         *modelprofiles.Owner
+	threadRuntimeSet func(string, modelprofiles.ThreadRuntimeChoice) (modelprofiles.WireSessionSnapshot, modelprofiles.PersistResult, error)
+	stateDir         string
+	watch            *watch.Collector
 	// addr is the address the daemon serves HTTP on (daemon_status).
 	addr      string
 	restarter *inPlaceRestarter

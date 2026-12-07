@@ -261,8 +261,10 @@ type Bridge struct {
 	// replies wait for the extension's answers to reflows, by request.
 	replies map[string]chan hostMessage
 	// open are the agent browser's windows, by connection id, with the Worker.
-	open   map[string]string
-	nextID int
+	open map[string]string
+	// windows is each Worker's window (its connection id): the one its next tools take back after a restart.
+	windows map[string]string
+	nextID  int
 	// run makes this daemon's connection ids its own: an agent browser a
 	// daemon before it left running still has windows under that one's ids.
 	run string
@@ -518,9 +520,20 @@ func (b *Bridge) serveHost(conn net.Conn, r *bufio.Reader, agent bool) {
 			}
 		case "note":
 			b.addNote(m.Worker, m.Message)
+		case "rejoined":
+			b.mu.Lock()
+			ch := b.waiting[m.ID]
+			b.mu.Unlock()
+			if ch != nil {
+				select {
+				case ch <- m:
+				default:
+				}
+			}
 		case "connected", "error", "closed":
 			if m.Type != "connected" {
 				b.release(m.ID)
+				b.forgetWindow(m.ID)
 			}
 			if agent && m.Type != "connected" {
 				b.mu.Lock()
@@ -781,6 +794,14 @@ func (b *Bridge) connect(ctx context.Context, relayURL, client, worker string, b
 		b.mu.Unlock()
 		return ErrNoExtensionHost
 	}
+	old := b.windows[worker]
+	b.mu.Unlock()
+	// A Worker's new tools (its agent restarted them) take back the window its old ones kept, tabs and all, where
+	// it is; an extension that can't, or has no such window, opens a new one as for any tools.
+	if worker != "" && old != "" && b.rejoin(ctx, host, old, relayURL, client, worker) {
+		return nil
+	}
+	b.mu.Lock()
 	b.nextID++
 	id := fmt.Sprintf("c%s-%d", b.run, b.nextID)
 	ch := make(chan hostMessage, 1)
@@ -839,6 +860,14 @@ func (b *Bridge) connect(ctx context.Context, relayURL, client, worker string, b
 		if placed && b.Placed != nil {
 			b.Placed(id, worker, *bounds)
 		}
+		if worker != "" {
+			b.mu.Lock()
+			if b.windows == nil {
+				b.windows = map[string]string{}
+			}
+			b.windows[worker] = id
+			b.mu.Unlock()
+		}
 		if agent {
 			b.mu.Lock()
 			b.open[id] = worker
@@ -858,6 +887,67 @@ func (b *Bridge) connect(ctx context.Context, relayURL, client, worker string, b
 		_ = host.send(hostMessage{Type: "disconnect", ID: id})
 		b.release(id)
 		return errors.New("the extension didn't answer in time")
+	}
+}
+
+// rejoinVersion is the first extension version whose windows a Worker's new tools can take back.
+const rejoinVersion = "0.4.7"
+
+// rejoinWait bounds a rejoin: the extension opens one relay connection for it.
+var rejoinWait = 15 * time.Second
+
+// rejoin asks the extension to connect the Worker's kept window (id) to new tools' relay, and says whether it did.
+// Nothing about the window changes in the daemon: it is the same window, under the same id, in the same place.
+func (b *Bridge) rejoin(ctx context.Context, host *bridgeHost, id, relayURL, client, worker string) bool {
+	b.mu.Lock()
+	if versionOlder(host.version, rejoinVersion) || b.waiting[id] != nil {
+		b.mu.Unlock()
+		return false
+	}
+	ch := make(chan hostMessage, 1)
+	b.waiting[id] = ch
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		delete(b.waiting, id)
+		b.mu.Unlock()
+	}()
+	if err := host.send(hostMessage{Type: "rejoin", ID: id, RelayURL: relayURL, Client: client, Worker: worker}); err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, rejoinWait)
+	defer cancel()
+	select {
+	case m := <-ch:
+		if m.Type == "rejoined" && m.Message == "" {
+			logger.Info("a Worker's new browser tools took back its window", "worker", worker, "window", id)
+			return true
+		}
+		logger.Info("a Worker's new browser tools open a new window", "worker", worker, "why", m.Message+m.Reason)
+		return false
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// WindowsOf is the Worker's window, by its connection id (none, or the one).
+func (b *Bridge) WindowsOf(worker string) []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if id := b.windows[worker]; id != "" {
+		return []string{id}
+	}
+	return nil
+}
+
+// forgetWindow drops a closed window as its Worker's.
+func (b *Bridge) forgetWindow(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for worker, w := range b.windows {
+		if w == id {
+			delete(b.windows, worker)
+		}
 	}
 }
 

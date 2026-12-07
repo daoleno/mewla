@@ -105,7 +105,9 @@ func SuperviseMCP(argv, env []string, gate Gate, stdin io.Reader, stdout, stderr
 		return err
 	case <-agentGone:
 	}
-	// A window left for the person (or one they hold) stays: they finish it in Screen.
+	// A window left for the person (or one they hold) stays: they finish it in Screen. So does the window of a
+	// Worker still open: its agent is only restarting its tools (Claude reconnects a Session's MCP servers), and the
+	// next ones take the window back with its tabs (12-07: a Worker's Apple account page closed here).
 	if s.usedBrowser() && !s.kept() {
 		s.closeTabs()
 	}

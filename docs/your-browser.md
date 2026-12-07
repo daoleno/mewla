@@ -85,7 +85,9 @@ were in. Chrome shows a bar while an agent is attached.
 
 When an agent is done, because its Worker ended or it stopped using the
 browser, Mewla closes its window and the tabs in it, so a computer that runs
-all day doesn't pile up tabs.
+all day doesn't pile up tabs. An agent that only restarts its browser tools
+while its Worker is open (Claude does this when it reconnects a Session's
+tools) keeps its window: the new tools take it back with every tab in it.
 
 Agents open pages, read them (a page's text too, with `browser_read`), fill in
 forms, click, upload and wait for what a page does next. A page that never

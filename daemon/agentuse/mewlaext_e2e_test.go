@@ -710,13 +710,19 @@ type supervisedProc struct {
 
 func startSupervised(t *testing.T, argv, env []string) *supervisedProc {
 	t.Helper()
+	return startSupervisedGated(t, argv, env, nil)
+}
+
+// startSupervisedGated is startSupervised with the daemon's say over the Worker's calls (gate).
+func startSupervisedGated(t *testing.T, argv, env []string, gate Gate) *supervisedProc {
+	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		defer outW.Close()
-		_ = SuperviseMCP(argv, env, nil, inR, outW, os.Stderr)
+		_ = SuperviseMCP(argv, env, gate, inR, outW, os.Stderr)
 	}()
 	p := &mcpProc{cmd: &exec.Cmd{}, in: inW, lines: make(chan string, 64)}
 	go func() {

@@ -114,7 +114,8 @@ globalThis.WebSocket = class {
   static OPEN = 1;
   readyState = 0;
   constructor() { sockets.push(this); queueMicrotask(() => { this.readyState = 1; this.onopen?.(); }); }
-  send() {}
+  sent = [];
+  send(data) { this.sent.push(JSON.parse(data)); }
   close() { this.readyState = 3; }
 };
 
@@ -372,6 +373,63 @@ calls.length = 0;
 sockets.at(-1).onclose();
 await settle();
 assert.ok(callsOf('windows.remove').some(call => call.args[0] === plain.windowId), "an agent's window outlived its tools");
+
+// ---- a Worker's tools restart: its next tools take its window back ----------------------------------------
+// 12-07: Claude restarted a Session's MCP servers, and the Worker's Apple account page closed with the old tools. A
+// window the daemon keeps as its tools go is taken back by the Worker's next tools, with every tab in it.
+const restarted = await connect('restarted');
+const oldSocket = sockets.at(-1);
+const account = makeTab(restarted.windowId);
+account.url = 'https://account.apple.com/';
+makeTab(restarted.windowId).url = 'chrome://newtab/';
+await hostMessage({ type: 'keep', id: 'restarted', keep: true });
+oldSocket.onclose(); // the old tools go
+await settle();
+const windowsBefore = windows.size;
+calls.length = 0;
+await hostMessage({ type: 'rejoin', id: 'restarted', relayUrl: 'ws://127.0.0.1:1/relay', worker: 'restarted' });
+assert.deepEqual(lastTold('rejoined'), { type: 'rejoined', id: 'restarted', windowId: restarted.windowId });
+const newSocket = sockets.at(-1);
+assert.notEqual(newSocket, oldSocket, 'the new tools got no relay connection of their own');
+const offered = newSocket.sent.filter(message => message.method === 'chrome.tabs.onCreated').map(message => message.params[0].id);
+assert.deepEqual(offered.sort(), [restarted.tabId, account.id].sort(), "the new tools weren't offered every tab of the window (and no chrome:// page)");
+assert.ok(newSocket.sent.some(message => message.method === 'extension.initialized'), 'the new tools never heard the extension is ready');
+assert.equal(windows.size, windowsBefore, 'the new tools opened a window');
+assert.equal(callsOf('windows.remove').length, 0, 'the window closed as its tools came back');
+// The Worker ends: the daemon lets go of the window and its tools close it as they go.
+await hostMessage({ type: 'keep', id: 'restarted', keep: false });
+assert.equal(callsOf('windows.remove').length, 0, 'the window closed under the tools at work in it');
+newSocket.onclose();
+await settle();
+assert.ok(callsOf('windows.remove').some(call => call.args[0] === restarted.windowId), "an ended Worker's window stayed");
+// The next tools come before the old ones are gone (Claude starts them at once): the old connection is let go, and
+// its end later does not close the window the new one works in.
+const overlap = await connect('overlap');
+const goingSocket = sockets.at(-1);
+await hostMessage({ type: 'keep', id: 'overlap', keep: true });
+await hostMessage({ type: 'rejoin', id: 'overlap', relayUrl: 'ws://127.0.0.1:1/relay', worker: 'overlap' });
+assert.deepEqual(lastTold('rejoined'), { type: 'rejoined', id: 'overlap', windowId: overlap.windowId });
+assert.equal(goingSocket.readyState, 3, 'the old tools kept their connection to the window');
+const comingSocket = sockets.at(-1);
+await hostMessage({ type: 'keep', id: 'overlap', keep: false });
+calls.length = 0;
+goingSocket.onclose();
+await settle();
+assert.equal(callsOf('windows.remove').length, 0, "the old tools' end closed the window the new ones work in");
+comingSocket.onclose();
+await settle();
+assert.ok(callsOf('windows.remove').some(call => call.args[0] === overlap.windowId), 'the window outlived its last tools');
+// A window that is not kept and whose tools are at work is theirs: other tools get a new window. So does a window
+// gone, or another Worker's.
+await connect('busy');
+await hostMessage({ type: 'rejoin', id: 'busy', relayUrl: 'ws://127.0.0.1:1/relay', worker: 'busy' });
+assert.ok(lastTold('rejoined').message, 'tools took a window that other tools work in');
+await hostMessage({ type: 'rejoin', id: 'gone', relayUrl: 'ws://127.0.0.1:1/relay', worker: 'gone' });
+assert.deepEqual(lastTold('rejoined'), { type: 'rejoined', id: 'gone', message: 'no such window' });
+await hostMessage({ type: 'keep', id: 'busy', keep: true });
+await hostMessage({ type: 'rejoin', id: 'busy', relayUrl: 'ws://127.0.0.1:1/relay', worker: 'someone-else' });
+assert.deepEqual(lastTold('rejoined'), { type: 'rejoined', id: 'busy', message: 'no such window' });
+await hostMessage({ type: 'disconnect', id: 'busy' });
 
 // ---- Mewla goes away while a window is laid out ---------------------------------------------------------
 // Nobody holds the window for a phone any more: it is put back, and in the person's own Chrome the agent's

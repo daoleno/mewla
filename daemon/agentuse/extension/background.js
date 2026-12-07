@@ -25,7 +25,10 @@
  * agent left for the person, or one the person holds) stays open when its
  * agent's tools let go of it; the person finishes it in Screen, and the
  * daemon's disconnect closes it then. While kept, its page's host is told as
- * it changes ({type: "page", id, host}), to name it in Screen.
+ * it changes ({type: "page", id, host}), to name it in Screen. A Worker's window
+ * is also kept while the Worker is open and its tools restart; the new tools
+ * take it back ({type: "rejoin", id, relayUrl, worker} → {type: "rejoined", id,
+ * message?}) with every tab in it.
  */
 import { debugLog, drivenAt, openRelayConnection, sendAsPerson } from './relay.js';
 
@@ -366,17 +369,41 @@ class AgentWindow {
     chrome.tabs.onActivated.addListener(this._onActivated);
     chrome.tabs.onZoomChange.addListener(this._onZoomChange);
     try {
-      this.connection = await openRelayConnection(relayUrl, this);
+      await this._connect(relayUrl, [tab]);
     } catch (error) {
-      await this.close(error.message, true);
+      if (!this.closed)
+        await this.close(error.message, true);
       throw error;
     }
+  }
+
+  /**
+   * The window's agent's tools came back (12-07: Claude restarted a Session's MCP servers, and the Worker's Apple
+   * account page closed with the old ones): a window kept as they went is connected to the new ones' relay, with
+   * every tab in it, where it is. Tools that still hold a window that is not kept are another agent's at work: the
+   * new ones get a window of their own.
+   */
+  async rejoin({ relayUrl }) {
+    if (this.closed || (this.connection && !this.keep))
+      throw new Error('the window is not kept for its agent\'s tools');
+    const tabs = (await chrome.tabs.query({ windowId: this.windowId })).filter(tab => !isNonDebuggableUrl(tab.url));
+    await this._connect(relayUrl, tabs);
+  }
+
+  /** Connects the window to the agent's tools' relay, with these tabs; tools it had before let go of it. */
+  async _connect(relayUrl, tabs) {
+    const connection = await openRelayConnection(relayUrl, this);
     if (this.closed) {
-      this.connection.close('The daemon asked to disconnect');
+      connection.close('The daemon asked to disconnect');
       throw new Error('The daemon asked to disconnect');
     }
-    this.connection.onclose = () => {
-      // A page left for the person stays open for them; its tools are gone.
+    const before = this.connection;
+    this.connection = connection;
+    connection.onclose = () => {
+      // Tools that came after these have the window.
+      if (this.connection !== connection)
+        return;
+      // A page left for the person, or a window kept for its agent's next tools, stays open; these are gone.
       if (this.keep && !this.closed) {
         this.connection = undefined;
         return;
@@ -384,9 +411,11 @@ class AgentWindow {
       void this.close('The agent finished');
     };
     // What the agent should hear about its pages (Chrome took one and did not give it back), with its next call.
-    this.connection.onnote = text => tell({ type: 'note', id: this.id, worker: this.worker, message: text });
-    this.connection.attachTab(tab);
-    this.connection.didInitialize();
+    connection.onnote = text => tell({ type: 'note', id: this.id, worker: this.worker, message: text });
+    before?.close('Its agent\'s new tools took the window');
+    for (const tab of tabs)
+      connection.attachTab(tab);
+    connection.didInitialize();
   }
 
   // quiet: the open failed, and the failure itself is what the daemon hears.
@@ -514,6 +543,20 @@ async function onHostMessage(message) {
       } catch (error) {
         sessions.delete(message.id);
         tell({ type: 'error', id: message.id, message: String(error?.message || error) });
+      }
+      return;
+    }
+    case 'rejoin': {
+      // The same Worker's new tools take back the window its old ones kept: the answer is rejoined, with a message
+      // when they can't (and get a new window instead).
+      const session = sessions.get(message.id);
+      try {
+        if (!session || session.worker !== String(message.worker || ''))
+          throw new Error('no such window');
+        await session.rejoin(message);
+        tell({ type: 'rejoined', id: message.id, windowId: session.windowId });
+      } catch (error) {
+        tell({ type: 'rejoined', id: message.id, message: String(error?.message || error) });
       }
       return;
     }

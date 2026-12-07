@@ -63,8 +63,14 @@ func (a *controlApp) handleBrowserControl(req control.Request) control.Response 
 		return control.Response{OK: true, Browser: &browser.Response{Notes: []string{"Left for the person. " + where + " as " + name + " until they are done with it, close it, or nobody uses it for an hour, even after you end. " +
 			"Tell them what to do on it now, then end your turn; do not wait or poll. When they are done (Give back or Done), Mewla tells you in this Session, and you go on from there."}}}
 	case "kept":
+		// Asked as the Worker's tools go: a page left for the person stays, and so does the window of a Worker
+		// still open, whose agent is only restarting its tools.
 		h, ok := gate.(windowHandoff)
-		return control.Response{OK: true, Browser: &browser.Response{Kept: ok && h.Kept(req.WorkerID)}}
+		kept := ok && h.Kept(req.WorkerID)
+		if !kept {
+			kept = a.keptForRestart(req.WorkerID)
+		}
+		return control.Response{OK: true, Browser: &browser.Response{Kept: kept}}
 	}
 	return control.ErrorResponse("browser_denied", "Agents may only begin and end a browser call")
 }
