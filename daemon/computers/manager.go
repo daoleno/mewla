@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"sort"
@@ -22,6 +23,9 @@ var (
 	sendTick  = 5 * time.Second
 	redialMin = 2 * time.Second
 )
+
+// redialMax is the most a redial delay grows to, in redialMin: 8 s.
+const redialMax = 4
 
 const maxFrameBytes = 1 << 20
 
@@ -188,6 +192,7 @@ func (m *Manager) startLoopLocked(peer outboundPeer) {
 func (m *Manager) outboundLoop(ctx context.Context, daemonID string) {
 	key := outboundKey(daemonID)
 	backoff := redialMin
+	down := false
 	for ctx.Err() == nil {
 		m.mu.Lock()
 		peer, ok := m.outboundPeerLocked(daemonID)
@@ -197,14 +202,26 @@ func (m *Manager) outboundLoop(ctx context.Context, daemonID string) {
 		}
 		ws, remote, url, err := dial(ctx, peer, m.helloFor(key), m.opts.Auth)
 		if err != nil {
+			if !down {
+				down = true
+				logger.Warn("computer link is down, redialing", applog.Computer(peer.Name), applog.Err(err))
+			}
 			m.setError(key, err)
 			if !sleepCtx(ctx, backoff) {
 				return
 			}
-			if backoff < time.Minute {
+			// A computer away (asleep, rebooting) is dialed again every few
+			// seconds: a relay refuses a route that is not connected in one
+			// round trip, and a backoff grown to a minute kept the link down
+			// that long after the computer answered again.
+			if backoff < redialMax*redialMin {
 				backoff *= 2
 			}
 			continue
+		}
+		if down {
+			down = false
+			logger.Info("computer link is back", applog.Computer(peer.Name), slog.String("addr", url))
 		}
 		backoff = redialMin
 		m.serve(ctx, key, newPeerConn(ws, url), remote)
@@ -369,6 +386,7 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	}
 	m.conns[key] = conn
 	m.hellos[key] = remote
+	name := m.peerNameLocked(key)
 	m.lastSeen[key] = time.Now().UTC()
 	delete(m.lastErr, key)
 	m.saveSeenLocked(key)
@@ -388,7 +406,10 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	defer stopClose()
 	var workers sync.WaitGroup
 	var calls sync.WaitGroup
+	opened := time.Now()
+	var readErr error
 	defer func() {
+		logger.Info("computer channel closed", applog.Computer(name), slog.Duration("lasted", time.Since(opened).Round(time.Second)), applog.Err(readErr))
 		cancel()
 		conn.ws.Close()
 		close(conn.closed)
@@ -421,6 +442,7 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		_ = conn.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		var incoming frame
 		if err := conn.ws.ReadJSON(&incoming); err != nil {
+			readErr = err
 			return
 		}
 		m.mu.Lock()

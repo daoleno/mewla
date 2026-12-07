@@ -631,3 +631,31 @@ func TestTheAppOpensAFileOnTheOtherComputerByItsID(t *testing.T) {
 		t.Fatalf("another computer's id with the Mac's capability = %d", other.StatusCode)
 	}
 }
+
+// A computer that was away for a while (asleep at 1% battery, 12-07) is back
+// within a few redial delays of answering again, not after a backoff grown
+// to a minute: the link to it heals by itself, at once.
+func TestAComputerAwayForAWhileIsBackSoonAfterItAnswers(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "manjaro")
+	mac := newComputer(t, ctx, "studio")
+	p := pairPhone(t, linux, mac)
+	connectWithPhone(t, p, linux, mac)
+	eventually(t, "online", func() bool { return linux.peer("mac").Online })
+
+	mac.stop()
+	eventually(t, "offline", func() bool { return !linux.peer("mac").Online })
+	// Long enough for an unbounded doubling of 50 ms to reach seconds.
+	time.Sleep(3500 * time.Millisecond)
+	mac.restart()
+	back := time.Now()
+	deadline := back.Add(time.Second)
+	for !linux.peer("mac").Online {
+		if time.Now().After(deadline) {
+			t.Fatalf("still offline %v after the Mac answered again", time.Since(back).Round(time.Millisecond))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
