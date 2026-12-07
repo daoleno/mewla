@@ -29,7 +29,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-EXPECTED_PACKAGE="com.daoleno.mewla"
+EXPECTED_PACKAGE="ai.mewla"
 IFS=$'\t' read -r EXPECTED_VERSION EXPECTED_VERSION_CODE EXPECTED_IOS_BUILD_NUMBER < <(
   python3 - "$ROOT" <<'PY'
 import sys
@@ -129,15 +129,18 @@ exp_marketing = exp_version.split("-", 1)[0]
 nsh = json.loads((root / "client/ui/nsh.json").read_text(encoding="utf-8"))
 if nsh.get("version") != exp_version:
     errors.append(f"client/ui/nsh.json version: got {nsh.get('version')!r} want {exp_version!r}")
-if nsh.get("id") != exp_package:
-    errors.append(f"client/ui/nsh.json id: got {nsh.get('id')!r} want {exp_package!r}")
+# The NSH app id stays the iOS and Mac production bundle id: those clients take their storage identity from it, and the
+# Android package (ai.mewla) comes from build.gradle.kts' applicationId, checked below.
+if nsh.get("id") != "com.daoleno.mewla":
+    errors.append(f"client/ui/nsh.json id: got {nsh.get('id')!r} want 'com.daoleno.mewla'")
 
 # Android: the production identity is the shipped package; the version code is
 # release_identity.py's rule, computed by Gradle from nsh.json.
 gradle = (root / "client/android/app/build.gradle.kts").read_text(encoding="utf-8")
 for needle, problem in (
     (f'applicationId = "{exp_package}"', f"applicationId must be {exp_package}"),
-    (f'namespace = "{exp_package}"', f"namespace must be {exp_package}"),
+    # The Kotlin namespace is the source tree's, not the app's identity: it stays what it was before the move to ai.mewla.
+    ('namespace = "com.daoleno.mewla"', "namespace must stay com.daoleno.mewla"),
     ('uiDir.resolve("nsh.json")', "must read the version from client/ui/nsh.json"),
     ("major * 1_000_000 + minor * 10_000 + patch * 100 + (beta ?: 99)", "versionCode must follow scripts/lib/release_identity.py"),
     ("versionCode = mewlaVersionCode", "versionCode must be the derived code"),
@@ -158,7 +161,8 @@ def ios_setting(name):
     found = re.findall(rf'(?m)^\s+{name}: "?([^"\n]*)"?\s*$', project)
     return found[0] if len(found) == 1 else None
 for name, want in (
-    ("MEWLA_APP_ID", exp_package),
+    # iOS keeps its own bundle id until its own move; it is not the Android package.
+    ("MEWLA_APP_ID", "com.daoleno.mewla"),
     ("MARKETING_VERSION", exp_marketing),
     ("CURRENT_PROJECT_VERSION", str(exp_ios_build)),
     ("MEWLA_APP_VERSION", exp_version),

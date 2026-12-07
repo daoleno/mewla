@@ -229,10 +229,10 @@ from this endpoint, so a revoked token stops it for good.
   are kept in `<state>/push-registrations.json` (0600) and reloaded at start,
   dropping devices no longer paired; until 12-03 they lived in memory, and
   every daemon restart left a closed app unreachable until it was opened. Only
-  the production identities (`com.daoleno.mewla`, `.debug`) have a Firebase
+  the production identities (`ai.mewla`, `.debug`) have a Firebase
   entry; Preview and Mewla Dev builds have no push. The proof is the lane flow
   `client/scripts/flows/push-after-restart.sh` (run it with a production
-  debug build: `PHONE_PKG=com.daoleno.mewla.debug`).
+  debug build: `PHONE_PKG=ai.mewla.debug`).
 - With no phone registered for live pushes (the app got no push token), a closed
   app's surfaces keep the last state the open app saw. The daemon logs that
   once per spell ("no phone takes live pushes"); the app sends a

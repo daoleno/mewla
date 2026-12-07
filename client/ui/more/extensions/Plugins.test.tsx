@@ -340,11 +340,28 @@ describe("As before the rewrite", () => {
     const reader = { id: "h1", integration: "hyperliquid", name: "Mainnet", identity: "0xabc", enabled: true, status: "connected", history: [] };
     let accounts: unknown[] = [reader];
     const c = computer({ name: "extensions-service", id: "hyperliquid" }, (request) => (request.action === "list" ? { catalog: more, accounts } : {}));
-    const app = await open(HARNESS, c.options);
+    const app = await open(HARNESS, { ...c.options, platform: "macos" });
     await app.waitFor("text:Add API wallet key");
     accounts = [{ ...reader, signer: "0x1234567890abcdef" }];
     await app.host.send("app.daemonPush", { type: "connections_changed", connections: { accounts } });
     await app.waitFor("text:Add another key");
+  });
+
+  test("the phone apps do not offer a Hyperliquid trading key; the desktop client does", async () => {
+    const reader = { id: "h1", integration: "hyperliquid", name: "Mainnet", identity: "0xabc", enabled: true, status: "connected", history: [] };
+    const respond = (request: { action?: string }) => (request.action === "list" ? { catalog: more, accounts: [reader] } : {});
+    for (const platform of ["android", "ios"] as const) {
+      const c = computer({ name: "extensions-service", id: "hyperliquid" }, respond);
+      const app = await open(HARNESS, { ...c.options, platform });
+      await app.waitFor("text:Mainnet");
+      expect(app.shows("text:Trading")).toBe(false);
+      expect(app.shows("id:hyperliquid-add-key")).toBe(false);
+      expect(app.shows("text:Create an API wallet")).toBe(false);
+    }
+    const desktop = computer({ name: "extensions-service", id: "hyperliquid" }, respond);
+    const app = await open(HARNESS, { ...desktop.options, platform: "macos" });
+    await app.waitFor("id:hyperliquid-add-key");
+    expect(app.shows("text:Trading")).toBe(true);
   });
 
   test("a service with more than two accounts counts them, and more than eight can be filtered", async () => {

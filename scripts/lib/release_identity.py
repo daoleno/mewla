@@ -56,7 +56,7 @@ VERSION_RE = re.compile(
 RELEASE_SUFFIX = 99
 MAX_BETA = 98
 # The shipped app's identity; the client must keep it (it upgrades the Expo app in place).
-PACKAGE = "com.daoleno.mewla"
+PACKAGE = "ai.mewla"
 IOS_BUNDLE_IDS = {"production": "com.daoleno.mewla", "preview": "com.daoleno.mewla.preview"}
 
 

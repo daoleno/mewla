@@ -116,8 +116,11 @@ class SourcesAgreeTests(unittest.TestCase):
 
     def test_package_is_the_shipped_identity(self):
         manifest = json.loads((ROOT / release_identity.SOURCE).read_text(encoding="utf-8"))
-        self.assertEqual(manifest["id"], release_identity.PACKAGE)
-        self.assertEqual(release_identity.PACKAGE, "com.daoleno.mewla")
+        # The NSH app id stays the iOS and Mac bundle id; the Android package is Gradle's applicationId.
+        self.assertEqual(manifest["id"], release_identity.IOS_BUNDLE_IDS["production"])
+        self.assertEqual(release_identity.PACKAGE, "ai.mewla")
+        gradle = (ROOT / "client/android/app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn(f'applicationId = "{release_identity.PACKAGE}"', gradle)
 
 
 if __name__ == "__main__":

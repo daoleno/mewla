@@ -7,12 +7,17 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:559015099660:android:8b8c0000135a4df73a5d29",
+        "mobilesdk_app_id": "1:559015099660:android:51dc03da8d7459173a5d29",
         "android_client_info": {
-          "package_name": "com.daoleno.mewla"
+          "package_name": "ai.mewla"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDtnvza3fVo9o0YbSAqSlEpZ-HZyKK8eMQ"
@@ -20,7 +25,99 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:559015099660:android:f7567185943a1b043a5d29",
+        "android_client_info": {
+          "package_name": "ai.mewla.debug"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDtnvza3fVo9o0YbSAqSlEpZ-HZyKK8eMQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:559015099660:android:4bc4974678498b273a5d29",
+        "android_client_info": {
+          "package_name": "ai.mewla.preview"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDtnvza3fVo9o0YbSAqSlEpZ-HZyKK8eMQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:559015099660:android:8b8c0000135a4df73a5d29",
+        "android_client_info": {
+          "package_name": "com.daoleno.mewla"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDtnvza3fVo9o0YbSAqSlEpZ-HZyKK8eMQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     },
@@ -31,7 +128,12 @@
           "package_name": "com.daoleno.mewla.debug"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDtnvza3fVo9o0YbSAqSlEpZ-HZyKK8eMQ"
@@ -39,7 +141,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

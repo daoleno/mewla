@@ -50,7 +50,7 @@ dev_port="${DEV_PORT:-8899}"
 snapshot="ready"
 emulator="${ANDROID_HOME:-$HOME/Android/Sdk}/emulator/emulator"
 nsh_home="${NSH_HOME:-$HOME/.nsh}"
-pkg="com.daoleno.mewla.preview.debug"
+pkg="ai.mewla.preview.debug"
 apk="$client/android/app/build/outputs/apk/preview/debug/app-preview-debug.apk"
 # PHONE_EXTERNAL=1: the phone, the app and the test daemon are the caller's (the release gate's emulator and the exact signed APK,
 # release-flows.sh): PHONE_PKG is the app's package, ANDROID_SERIAL its device, and only the verbs that act on a booted, paired app
@@ -314,7 +314,7 @@ after_restore() {
   adb -s "$serial" shell "timeout 60 sh -c 'n=0; while [ \$n -lt 5 ]; do if timeout 2 nc -z -w 1 10.0.2.2 $dev_port 2>/dev/null; then n=\$((n+1)); else n=0; fi; done'" \
     || die "the guest cannot reach the dev server at 10.0.2.2:$dev_port (is the dev server up?)"
   adb -s "$serial" shell am force-stop "$pkg"
-  adb -s "$serial" shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+  adb -s "$serial" shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1 || true  # a snapshot saved before the app id moved to ai.mewla has no such app: first-run.sh installs it fresh
   sleep 4 # the screen still shows the old frame for a moment
 }
 
@@ -322,6 +322,8 @@ after_restore() {
 # offline" with a Try again cell, which is tapped. (The daemon's last_seen_at is not updated per connection.)
 wait_connected() {
   local xml
+  # A snapshot saved before the app id moved to ai.mewla has no Dev app yet (first-run.sh installs it fresh).
+  adb -s "$serial" shell pm path "$pkg" 2>/dev/null | grep -q package: || return 0
   for _ in $(seq 1 40); do
     xml="$(screen)"
     if grep -q 'Tell Brain' <<< "$xml" && ! grep -q 'is offline' <<< "$xml"; then sleep 1; return 0; fi

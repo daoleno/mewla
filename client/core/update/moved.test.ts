@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseAndroidUpdateManifest, type UpdateHostInfo } from "./appUpdate";
+import type { UpdateHostInfo } from "./appUpdate";
 import { catUpdateHintOf, parseSeenUpdates } from "./hint";
 import { GET_NEW_APP_URLS, isOldApp, newAppUrl, parseMovedFlags } from "./moved";
 
@@ -36,11 +36,5 @@ describe("the old app's pointer to the new one", () => {
     expect(catUpdateHintOf({ app: null, moved: false, seen: {} })).toBe(false);
     expect(parseSeenUpdates('{"app":"0.4.4","moved":"done"}')).toEqual({ app: "0.4.4", moved: "done" });
     expect(parseSeenUpdates('{"moved":"x"}')).toEqual({});
-  });
-
-  test("a release of the new app is nothing for the old app's update check, not a failure", () => {
-    const manifest = { schema_version: 2, product: "mewla", version: "0.4.59", android: { package: "ai.mewla", version_name: "0.4.59", version_code: 40999 }, artifacts: [] };
-    expect(parseAndroidUpdateManifest(JSON.stringify(manifest))).toBe(null);
-    expect(() => parseAndroidUpdateManifest(JSON.stringify({ ...manifest, android: { ...manifest.android, package: "x.y" } }))).toThrow();
   });
 });

@@ -19,7 +19,7 @@ out="${1:?usage: first-run.sh OUT}"
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 lane="${MEWLA_LANE_HOME:-$HOME/.mewla/lane}"
 S="${SERIAL:-emulator-5584}"
-pkg=com.daoleno.mewla.preview.debug
+pkg=ai.mewla.preview.debug
 port="${FIRST_RUN_PORT:-9961}"
 mport=$((port + 1))
 log() { echo "[$(date +%T)] first-run: $*" >&2; }

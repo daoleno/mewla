@@ -21,6 +21,6 @@ until (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do
   kill -0 "$server" || exit 1
   sleep 0.2
 done
-adb shell monkey -p com.daoleno.mewla.preview.debug -c android.intent.category.LAUNCHER 1 >/dev/null
+adb shell monkey -p ai.mewla.preview.debug -c android.intent.category.LAUNCHER 1 >/dev/null
 echo "Mewla Dev opens on ws://$host:$port/ws: tap Load on the device the first time."
 wait "$server"

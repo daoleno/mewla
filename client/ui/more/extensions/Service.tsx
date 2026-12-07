@@ -1,4 +1,4 @@
-import { cleanup, computed, openUrl, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, openUrl, platform, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import { accountRow, openAccountId } from "../../../core/extensions/accountListModel";
 import { AWS_SESSION_LENGTHS, cloudProfileGroups, sessionLengthLabel } from "../../../core/extensions/cloudProfilesModel";
@@ -62,7 +62,7 @@ export function ServicePage(props: { id: string; nav: PageNav }) {
         <If when={p.id === "mail" ? mailOn() : undefined}>{(id) => <MailPanel accountId={id()} />}</If>
         <If when={p.id === "mail" ? mailOn() : hasAccounts()} else={<If when={!custom && p.id !== "hyperliquid"}><If when={p.id === "mail"} else={<ConnectOffer plugin={p} />}><MailOffer /></If></If>}><AccountList plugin={p} accounts={accounts()} nav={props.nav} /></If>
         <If when={custom}><CustomServiceForm plugin={p} again={untracked(hasAccounts)} /></If>
-        <If when={p.id === "hyperliquid"}><HyperliquidForm plugin={p} keyed={keyed()} /></If>
+        <If when={p.id === "hyperliquid" && hyperliquidTradingOffered()}><HyperliquidForm plugin={p} keyed={keyed()} /></If>
         <If when={hasAccounts() && !custom && p.id !== "hyperliquid" && p.id !== "mail" && p.available}><Section>
             <Row
               testID="add-another"
@@ -467,6 +467,13 @@ function CustomServiceForm(props: { plugin: PluginIntegration; again: boolean })
     </View>
   );
 }
+
+/**
+ * Setting up a trading key is not offered on the phone apps (Android and iOS): the stores treat crypto trading as a
+ * financial feature (owner, 2026-12-07; Google Play's Financial features answer is "No"). The desktop and web client keep
+ * it; reading, and keys already on the computer, are untouched.
+ */
+export const hyperliquidTradingOffered = (): boolean => platform.os !== "android" && platform.os !== "ios";
 
 /**
  * Hyperliquid: reading needs nothing; trading needs an API wallet key, an
