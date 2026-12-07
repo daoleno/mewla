@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 
 	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/watcher"
 )
 
 // personDoneWithPage wakes a Worker whose page the person was left (a
@@ -32,11 +34,16 @@ func (a *controlApp) personDoneWithPage(worker, what string) {
 	}
 	text := "The person is done with " + page + ": they handed it back in Mewla's Screen. Read the page again (a snapshot), check what they did, and carry on with your task."
 	var err error
-	// A delegated Worker that a Brain Work owns gets a turn of its own, as worker send gives it; one lent by another
-	// computer's Brain is admitted in that computer's Work ledger (the computers ledger router). A Worker no Work owns
-	// (spawned by hand) has no turn to open: the text goes to its pane as typed input.
-	if w.Delegated && a.ownedByWork(worker, w.LentTo) {
+	// A delegated Worker gets a turn of its own, as worker send gives it (one lent by another computer's Brain is
+	// admitted in that computer's Work ledger). When the ledger refuses it outright (no Brain Work owns the Session,
+	// as for a Worker spawned by hand), the input definitely did not reach the pane, and it is typed there instead.
+	if w.Delegated {
 		_, err = a.submitWorkerHandoff(worker, w.Command, text, "", false)
+		var refused *watcher.InputSubmissionError
+		if errors.As(err, &refused) && refused.Result.Outcome == watcher.InputNotSubmitted {
+			displayLogger.Info("no turn for the person's done, typing it to the agent", applog.Session(worker), applog.Err(err))
+			err = a.watcher.SendInputWhenReady(worker, w.Command, text)
+		}
 	} else {
 		err = a.watcher.SendInputWhenReady(worker, w.Command, text)
 	}
@@ -45,17 +52,4 @@ func (a *controlApp) personDoneWithPage(worker, what string) {
 		return
 	}
 	displayLogger.Info("told the agent the person is done with its page", applog.Session(worker), slog.String("page", what))
-}
-
-// ownedByWork says whether a Brain Work owns the delegated Session: here, or on
-// the computer that lent it (whose ledger the watcher's router asks).
-func (a *controlApp) ownedByWork(worker, lentTo string) bool {
-	if lentTo != "" {
-		return true
-	}
-	if a.brainService == nil {
-		return false
-	}
-	_, ok := a.brainService.ActiveWorkOfSession(worker)
-	return ok
 }
