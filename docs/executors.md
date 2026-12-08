@@ -424,8 +424,9 @@ gets in one project, tap the chip under the title and pick the project: the
 folders your Sessions on that computer work in that still exist. The project's
 own Skills, and the Claude Code plugins that project turns on, appear next to
 the global ones, each labelled with the project's name. Pick **Global** to go
-back. In a Session, **⋯ › Skills** opens its agent's page with the Session's
-folder already picked. If a picked folder is no longer on the computer (a
+back. In a Session, **⋯ › Skills** opens the page where its agent's project
+Skills are (Shared for Codex and Antigravity, whose project Skills live in
+`.agents/skills`) with the Session's folder already picked. If a picked folder is no longer on the computer (a
 deleted worktree, for example), the chip shows the project crossed out and the
 page lists only the global ones.
 

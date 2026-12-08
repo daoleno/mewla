@@ -160,6 +160,21 @@ describe("Project Skills", () => {
     await app.waitFor("label:Project beta, choose another");
   });
 
+  test("Back from a project leaves Extensions counting the global Skills again", async () => {
+    const c = computer({ skills: [skill("review")], projects, inProject: { "/repo/alpha": [deploy] } });
+    const opened = c.host(codex);
+    const app = await open(HARNESS, { host: { ...opened.host, params: { page: codex, below: { name: "extensions" }, workers: [] } }, platform: "android" });
+    await app.waitFor("id:skill-review");
+    await app.press("id:project-scope");
+    await app.press("id:project-alpha");
+    await app.waitFor("id:skill-deploy");
+    await app.back();
+    await app.waitFor("id:agent-tool-codex");
+    await app.waitUntil(() => c.last("skills_inventory")!.cwd === undefined);
+    await app.waitFor("text:1 Skill");
+    expect(app.shows("text:2 Skills")).toBe(false);
+  });
+
   test("a page opened on a Session's folder reads that project first, with no global read before it", async () => {
     const c = computer({ skills: [skill("review")], projects, inProject: { "/repo/alpha": [deploy] } });
     const app = await open(HARNESS, c.host({ ...codex, project: "/repo/alpha" }));
