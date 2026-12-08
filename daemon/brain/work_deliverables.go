@@ -55,7 +55,7 @@ type WorkDeliverable struct {
 	URL           string `json:"url,omitempty"`
 	// Name is the file or folder name, or the page's address.
 	Name string `json:"name"`
-	// Title is a document's first heading or a page's <title>.
+	// Title is a document's first heading, a page's <title> or a pull request's title.
 	Title string `json:"title,omitempty"`
 	// Repo, Number and State are a pull request's; State is the forge's
 	// ("open", "merged", "closed"), absent until known.
@@ -108,8 +108,8 @@ type deliverableResolver struct {
 	workspace string
 	// repoOf is the "owner/repo" of a folder's git origin on GitHub.
 	repoOf func(cwd string) string
-	// prState is a pull request's state, "" when unknown.
-	prState func(urls []string) map[string]string
+	// prState is a pull request's state and title, empty when unknown.
+	prState func(urls []string) map[string]pullRequestView
 }
 
 func (r deliverableResolver) resolve(mentions []deliverableMention, repos []string) []WorkDeliverable {
@@ -203,10 +203,14 @@ func (r deliverableResolver) resolve(mentions []deliverableMention, repos []stri
 		}
 	}
 	if len(prs) > 0 && r.prState != nil {
-		states := r.prState(prs)
+		views := r.prState(prs)
 		for index := range out {
-			if state := states[out[index].URL]; state != "" {
-				out[index].State = state
+			view := views[out[index].URL]
+			if view.State != "" {
+				out[index].State = view.State
+			}
+			if view.Title != "" {
+				out[index].Title = clipTitle(view.Title)
 			}
 		}
 	}
@@ -390,7 +394,14 @@ func (g *gitHubRepos) of(cwd string) string {
 	return repo
 }
 
-// prStates caches pull request states read with the gh CLI: the account gh
+// pullRequestView is what the forge says of a pull request: its state
+// ("open", "merged", "closed") and its title.
+type pullRequestView struct {
+	State string
+	Title string
+}
+
+// prStates caches pull request states and titles read with the gh CLI: the account gh
 // uses first, then each other github.com account it has signed in (a
 // private repository answers only to its owner's). An unknown state is
 // cached too, so a page read never waits on gh twice.
@@ -398,22 +409,22 @@ type prStates struct {
 	mu    sync.Mutex
 	byURL map[string]prStateEntry
 	// view runs gh for one pull request; a test seam.
-	view func(ctx context.Context, url, token string) (string, error)
+	view func(ctx context.Context, url, token string) (pullRequestView, error)
 }
 
 type prStateEntry struct {
-	state string
-	at    time.Time
+	view pullRequestView
+	at   time.Time
 }
 
-func (p *prStates) states(urls []string) map[string]string {
-	out := map[string]string{}
+func (p *prStates) states(urls []string) map[string]pullRequestView {
+	out := map[string]pullRequestView{}
 	var missing []string
 	now := time.Now()
 	p.mu.Lock()
 	for _, link := range urls {
 		if entry, ok := p.byURL[link]; ok && now.Sub(entry.at) < prStateTTL {
-			out[link] = entry.state
+			out[link] = entry.view
 		} else {
 			missing = append(missing, link)
 		}
@@ -431,10 +442,10 @@ func (p *prStates) states(urls []string) map[string]string {
 		wait.Add(1)
 		go func(link string) {
 			defer wait.Done()
-			state := ""
+			var view pullRequestView
 			for _, token := range tokens {
-				if got, err := p.viewOne(ctx, link, token); err == nil && got != "" {
-					state = got
+				if got, err := p.viewOne(ctx, link, token); err == nil && got.State != "" {
+					view = got
 					break
 				}
 				if ctx.Err() != nil {
@@ -442,13 +453,13 @@ func (p *prStates) states(urls []string) map[string]string {
 				}
 			}
 			lock.Lock()
-			out[link] = state
+			out[link] = view
 			lock.Unlock()
 			p.mu.Lock()
 			if p.byURL == nil {
 				p.byURL = map[string]prStateEntry{}
 			}
-			p.byURL[link] = prStateEntry{state: state, at: time.Now()}
+			p.byURL[link] = prStateEntry{view: view, at: time.Now()}
 			p.mu.Unlock()
 		}(link)
 	}
@@ -456,28 +467,29 @@ func (p *prStates) states(urls []string) map[string]string {
 	return out
 }
 
-func (p *prStates) viewOne(ctx context.Context, link, token string) (string, error) {
+func (p *prStates) viewOne(ctx context.Context, link, token string) (pullRequestView, error) {
 	if p.view != nil {
 		return p.view(ctx, link, token)
 	}
 	ctx, cancel := context.WithTimeout(ctx, prStateTimeout)
 	defer cancel()
-	cmd := platform.WithoutConsoleWindow(exec.CommandContext(ctx, "gh", "pr", "view", link, "--json", "state"))
+	cmd := platform.WithoutConsoleWindow(exec.CommandContext(ctx, "gh", "pr", "view", link, "--json", "state,title"))
 	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
 	if token != "" {
 		cmd.Env = append(cmd.Env, "GH_TOKEN="+token)
 	}
 	out, err := cmd.Output()
 	if err != nil {
-		return "", err
+		return pullRequestView{}, err
 	}
 	var view struct {
 		State string `json:"state"`
+		Title string `json:"title"`
 	}
 	if err := json.Unmarshal(out, &view); err != nil {
-		return "", err
+		return pullRequestView{}, err
 	}
-	return strings.ToLower(view.State), nil
+	return pullRequestView{State: strings.ToLower(view.State), Title: strings.TrimSpace(view.Title)}, nil
 }
 
 // ghAccountTokens are the tokens of the github.com accounts gh has signed in,

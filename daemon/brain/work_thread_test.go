@@ -172,8 +172,8 @@ func TestDeliverablesResolveWhatExists(t *testing.T) {
 			}
 			return ""
 		},
-		prState: func(urls []string) map[string]string {
-			return map[string]string{"https://github.com/acme/perpetuo/pull/489": "merged"}
+		prState: func(urls []string) map[string]pullRequestView {
+			return map[string]pullRequestView{"https://github.com/acme/perpetuo/pull/489": {State: "merged", Title: "Parser handles crossed tags"}}
 		},
 	}
 	got := resolver.resolve([]deliverableMention{
@@ -189,7 +189,7 @@ func TestDeliverablesResolveWhatExists(t *testing.T) {
 		byKey[d.Key] = d
 	}
 	pr := byKey["https://github.com/acme/perpetuo/pull/489"]
-	if pr.Kind != DeliverablePullRequest || pr.Number != 489 || pr.Repo != "acme/perpetuo" || pr.State != "merged" || pr.From != "b1" {
+	if pr.Kind != DeliverablePullRequest || pr.Number != 489 || pr.Repo != "acme/perpetuo" || pr.State != "merged" || pr.Title != "Parser handles crossed tags" || pr.From != "b1" {
 		t.Fatalf("pull request: %+v", pr)
 	}
 	if _, ok := byKey["https://github.com/acme/perpetuo/pull/492"]; !ok {
