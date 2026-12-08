@@ -194,6 +194,9 @@ type TurnFact struct {
 	SettledAt  time.Time
 	At         time.Time
 	Summary    string
+	// Result is a Control report in full when Summary cut it (presentation
+	// only, like Phase below).
+	Result string
 	// Structured Control progress context is presentation metadata attached to
 	// the exact fact. It never participates in lifecycle or FactID authority.
 	Phase       string

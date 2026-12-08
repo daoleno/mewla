@@ -1492,6 +1492,7 @@ func controlFactFromProgress(id, turnID string, progress classifier.WorkerProgre
 		Phase:        strings.TrimSpace(progress.Phase),
 		Attention:    strings.TrimSpace(progress.Attention),
 		EventKind:    strings.TrimSpace(progress.EventKind),
+		Result:       progress.Result,
 		DetailsJSON:  strings.TrimSpace(progress.DetailsJSON),
 		LeaseSeconds: progress.LeaseSeconds,
 	}

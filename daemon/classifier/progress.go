@@ -11,11 +11,14 @@ type WorkerProgress struct {
 	// TurnID is the random identity printed in one delegated prompt. It is
 	// empty for ordinary/provider-native Sessions that do not participate in
 	// the delegated signal contract.
-	TurnID       string
-	Status       string
-	Phase        string
-	Attention    string
-	Summary      string
+	TurnID    string
+	Status    string
+	Phase     string
+	Attention string
+	Summary   string
+	// Result is the report in full when Summary (one bounded line) cut it;
+	// the Work's thread shows it. Empty when the summary was whole.
+	Result       string
 	TaskClass    string
 	EventKind    string
 	DetailsJSON  string
@@ -28,12 +31,20 @@ type WorkerProgress struct {
 	ProgressEventID string
 }
 
+// ProgressResultLimit bounds a report kept in full (bytes).
+const ProgressResultLimit = 12000
+
 func ValidateProgress(progress WorkerProgress) (WorkerProgress, error) {
 	progress.TurnID = strings.TrimSpace(progress.TurnID)
 	progress.Status = strings.TrimSpace(progress.Status)
 	progress.Phase = strings.TrimSpace(progress.Phase)
 	progress.Attention = strings.TrimSpace(progress.Attention)
-	progress.Summary = truncate(strings.TrimSpace(progress.Summary), 160)
+	full := strings.TrimSpace(progress.Summary)
+	progress.Summary = truncate(full, 160)
+	progress.Result = ""
+	if progress.Summary != full {
+		progress.Result = truncate(full, ProgressResultLimit)
+	}
 	progress.TaskClass = strings.TrimSpace(progress.TaskClass)
 	progress.EventKind = strings.TrimSpace(progress.EventKind)
 	progress.DetailsJSON = strings.TrimSpace(progress.DetailsJSON)

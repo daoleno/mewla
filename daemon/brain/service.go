@@ -91,6 +91,9 @@ type Service struct {
 	now            func() time.Time
 	// resultGit probes Worker projects for a result's git_review action.
 	resultGit resultGitProbes
+	// workRepos and workPRs complete and read a Work's pull requests.
+	workRepos gitHubRepos
+	workPRs   prStates
 	// triggerWork says whether a Trigger owns a Work (SetTriggerWork).
 	triggerWork atomic.Value
 	// agentInstallCommand builds the command that installs an agent for Brain
@@ -2705,7 +2708,61 @@ func (s *Service) WorkDetail(workID string) (WorkDetail, error) {
 		}
 		break
 	}
+	detail.Thread, detail.ThreadEarlier, detail.Deliverables = s.workThread(detail.ID)
 	return detail, nil
+}
+
+// workThread is a Work's thread and deliverables. A read that fails leaves
+// the page without them, never without the Work.
+func (s *Service) workThread(workID string) ([]WorkThreadItem, int, []WorkDeliverable) {
+	src, err := s.store.workThreadSourcesOf(workID)
+	if err != nil {
+		logger.Warn("could not read the Work's thread", applog.Work(workID), applog.Err(err))
+		return []WorkThreadItem{}, 0, []WorkDeliverable{}
+	}
+	cwds := map[string]string{}
+	repoSet := map[string]bool{}
+	for _, record := range src.workers {
+		if record.Computer != "" {
+			// A Worker on another computer: its paths are not on this one.
+			continue
+		}
+		cwds[record.SessionID] = record.Cwd
+		if repo := s.workRepos.of(record.Cwd); repo != "" {
+			repoSet[repo] = true
+		}
+	}
+	var mentions []deliverableMention
+	thread, earlier := buildWorkThread(src, func(itemID string, at time.Time, text, details, sessionID string, fromBrain bool) {
+		texts := append([]string{text}, resultDetailStrings(details)...)
+		mentions = append(mentions, deliverableMention{itemID: itemID, at: at, texts: texts, cwd: cwds[sessionID], fromBrain: fromBrain})
+	})
+	if ref := strings.TrimSpace(src.work.ContextRef); ref != "" && !strings.HasPrefix(ref, "calendar:") && !strings.HasPrefix(ref, "watch:") {
+		mentions = append(mentions, deliverableMention{itemID: "work:" + src.work.ID, at: src.work.CreatedAt, texts: []string{ref}})
+	}
+	var repos []string
+	for repo := range repoSet {
+		repos = append(repos, repo)
+	}
+	home, _ := os.UserHomeDir()
+	resolver := deliverableResolver{home: home, workspace: filepath.Clean(s.store.WorkspacePath()), repoOf: s.workRepos.of, prState: s.workPRs.states}
+	deliverables := resolver.resolve(mentions, repos)
+	byID := map[string]int{}
+	for index, item := range thread {
+		byID[item.ID] = index
+	}
+	for _, d := range deliverables {
+		if index, ok := byID[d.From]; ok {
+			thread[index].Files = append(thread[index].Files, d.Key)
+		}
+	}
+	if thread == nil {
+		thread = []WorkThreadItem{}
+	}
+	if deliverables == nil {
+		deliverables = []WorkDeliverable{}
+	}
+	return thread, earlier, deliverables
 }
 
 // SetWorkShown records the person's correction of how a Work reads in their

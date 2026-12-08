@@ -182,7 +182,8 @@ func (s *Store) RecordWorkUserAction(request WorkUserActionRequest, admission Ex
 		event.DedupeKey = "user:reply:" + receipt
 		event.PayloadRef = receipt
 		event.Summary = workReplySummary(request)
-		details, _ := json.Marshal(map[string]any{"admission": string(admission), "question": item.Question, "attachments": request.Attachments})
+		details, _ := json.Marshal(map[string]any{"admission": string(admission), "question": item.Question, "choices": item.Choices,
+			"recommended": item.Recommended, "attachments": request.Attachments})
 		event.DetailsJSON = string(details)
 		if st, stateErr := s.fsmState(item.ID); stateErr == nil && st != nil && st.Wake != nil && st.Wake.Kind == lifecycle.WakeKind(WorkWakeUserInput) &&
 			strings.TrimSpace(item.Question) != "" {

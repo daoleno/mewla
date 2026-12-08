@@ -397,6 +397,12 @@ type WorkDetail struct {
 	Progress *WorkProgress `json:"progress,omitempty"`
 	// Shown is how the Work reads in the person's list (shown.go).
 	Shown *WorkShown `json:"shown,omitempty"`
+	// Thread is the Work's page as one thread, oldest first, and
+	// ThreadEarlier how many older items it leaves out (work_thread.go).
+	Thread        []WorkThreadItem `json:"thread"`
+	ThreadEarlier int              `json:"thread_earlier,omitempty"`
+	// Deliverables are what it produced, newest first (work_deliverables.go).
+	Deliverables []WorkDeliverable `json:"deliverables"`
 }
 
 // WorkDetail projects one Work. workers is a fresh Session inventory, as for
@@ -434,6 +440,7 @@ func (s *Store) WorkDetail(workID string, workers []WorkerRef) (WorkDetail, erro
 		ID: item.ID, Revision: item.Revision, Title: item.Title, Objective: PersonBrief(item.Objective), Status: item.Status,
 		CreatedAt: item.CreatedAt.UTC(), UpdatedAt: item.UpdatedAt.UTC(), WorkerSessions: sessions,
 		ResultActions: []work.ResultAction{}, Progress: item.Progress.view(), Shown: item.Shown.detailView(),
+		Thread: []WorkThreadItem{}, Deliverables: []WorkDeliverable{},
 	}, nil
 }
 

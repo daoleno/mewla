@@ -210,13 +210,16 @@ type WorkKept struct {
 // are the Brain disposition audit. Both are written only with the atomic
 // transition that closes the event; elapsed time never writes them.
 type WorkEvent struct {
-	ID                 string          `json:"event_id"`
-	WorkID             string          `json:"work_id"`
-	Kind               string          `json:"kind"`
-	DedupeKey          string          `json:"dedupe_key"`
-	PayloadRef         string          `json:"payload_ref,omitempty"`
-	SourceName         string          `json:"source_name,omitempty"`
-	Summary            string          `json:"summary,omitempty"`
+	ID         string `json:"event_id"`
+	WorkID     string `json:"work_id"`
+	Kind       string `json:"kind"`
+	DedupeKey  string `json:"dedupe_key"`
+	PayloadRef string `json:"payload_ref,omitempty"`
+	SourceName string `json:"source_name,omitempty"`
+	Summary    string `json:"summary,omitempty"`
+	// Result is a Worker's report in full when it is longer than Summary
+	// (which a Worker's progress line bounds); the Work's thread shows it.
+	Result             string          `json:"result,omitempty"`
 	Phase              string          `json:"phase,omitempty"`
 	Attention          string          `json:"attention,omitempty"`
 	EventKind          string          `json:"event_kind,omitempty"`

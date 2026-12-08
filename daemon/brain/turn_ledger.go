@@ -2160,6 +2160,7 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 				PayloadRef:  "session:" + turn.SessionID,
 				SourceName:  turn.SessionID,
 				Summary:     mutation.eventSummary,
+				Result:      factResult(fact, mutation.eventSummary),
 				Phase:       fact.Phase,
 				Attention:   fact.Attention,
 				EventKind:   fact.EventKind,
@@ -2184,6 +2185,7 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 			// possible (I7).
 			database.BrainWorkEvents[eventIndex].Actionable = true
 			database.BrainWorkEvents[eventIndex].Summary = mutation.eventSummary
+			database.BrainWorkEvents[eventIndex].Result = factResult(fact, mutation.eventSummary)
 			database.BrainWorkEvents[eventIndex].SourceName = turn.SessionID
 			database.BrainWorkEvents[eventIndex].Phase = fact.Phase
 			database.BrainWorkEvents[eventIndex].Attention = fact.Attention
@@ -2192,6 +2194,18 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 			database.BrainWorkEvents[eventIndex].WorkRevision = workItem.Revision
 			eventID = database.BrainWorkEvents[eventIndex].ID
 			eventCreated = true
+		}
+	}
+	// A Worker's report of something it produced is kept as its own Work
+	// event, whatever the turn's lifecycle row holds: a turn keeps one row per
+	// kind, so a second artifact in the same turn was lost. Not actionable,
+	// not a result, and it never moves the Work's revision.
+	artifactCreated := false
+	if workIndex >= 0 && fact.Class == watcher.EvidenceControl && strings.TrimSpace(fact.EventKind) == "artifact" {
+		if _, created, err := appendWorkerArtifactLocked(&database, workIndex, turn.SessionID, turn.TurnID, fact, now); err != nil {
+			return watcher.TurnSnapshot{}, false, err
+		} else if created {
+			artifactCreated = true
 		}
 	}
 	// Canonical producer terminalization and every matching cross-Work wake
@@ -2215,7 +2229,7 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 	if err := s.persistPresentationLocked(database); err != nil {
 		return watcher.TurnSnapshot{}, false, err
 	}
-	if eventCreated {
+	if eventCreated || artifactCreated {
 		s.broadcastWorkChange(workID)
 	}
 	for _, wokenWorkID := range wokenWorkIDs {
@@ -2231,6 +2245,7 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 			WorkID:      workID,
 			Kind:        mutation.eventKind,
 			Summary:     mutation.eventSummary,
+			Result:      factResult(fact, mutation.eventSummary),
 			SourceName:  turn.SessionID,
 			PayloadRef:  "session:" + turn.SessionID,
 			Phase:       fact.Phase,

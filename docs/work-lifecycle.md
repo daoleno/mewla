@@ -877,6 +877,46 @@ Work is in neither list; `brain_work_detail` (`id`: the Work id) answers its
 `work` with the same `worker_sessions`. `attempt_session_id` stays: it is the
 one Session that owns the Work right now.
 
+**A Work's thread and deliverables.** `brain_work_detail` also carries the
+page Work detail draws, built by the daemon from its own records
+(`brain/work_thread.go`, `brain/work_deliverables.go`); the client parses no
+text for it.
+
+- `thread`: the newest 120 items, oldest first, with `thread_earlier` counting
+  the rest. Each has `id`, `kind`, `at` and, by kind, `text` (cut at 3,000
+  characters, then `clipped`), `session_id`, `name`, `executor_id`, `state`,
+  `choices`, `answer`, `lines` and `files` (the keys of the deliverables it
+  named). Kinds: `person` (a message of yours the judge linked to the Work, or
+  a reply from its page), `dispatch` (a Worker joining; the first carries the
+  brief), `worker` (a result: `state` `done`, `failed`, `needs_input` or
+  `uncertain`, its report in full; a Calendar run's result is one named
+  Calendar), `question` (what Brain asked, its `choices` and your `answer`),
+  `brain` (Brain's reply), `system` (`state` `stopped`, `snoozed`, `done`,
+  `cancelled` or `closed`) and `updates` (the judge's routine lines and Worker
+  artifact reports between two items, as `lines`). Brain's replies belong to a
+  Work only by structure: the Brain host turn that handled it (`pres_turn`
+  `work_id`, from acceptance to settling), the turn in which the Work was
+  created, or an explicit `mewla://brain/work/<id>` link. A Work merged into
+  this one adds its items.
+- `deliverables`: up to 40, newest first, deduplicated by `key`: `kind`
+  (`image`, `video`, `pdf`, `html`, `document`, `folder`, `pull_request`,
+  `page`), `name`, `at`, `from` (the thread item that named it) and, by kind,
+  `path` and `workspace_path` (inside Brain's workspace), `title` (a document's
+  first line, a page's `<title>`), `modified_at`, `images`, `count` and `index`
+  (a folder of pictures, or one with an `index.html`), `url`, and for a pull
+  request `repo`, `number` and `state` (`open`, `merged`, `closed`, read with
+  `gh` and kept for ten minutes; absent when unknown). Only files that exist
+  are listed. A bare `#123` becomes a pull request when the Worker's project has
+  one GitHub origin.
+
+A Worker's `worker progress --event-kind artifact` report is kept as its own
+`worker.artifact` event on the Work, one per distinct report, without moving
+the Work's revision; the turn's own result event is still one per turn. A
+report summary longer than 160 characters keeps the 160-character line as
+`summary` and the whole report, up to 12,000 characters, as the event's
+`result`. A `user.replied` event records Brain's `question`, its `choices` and
+its `recommended` choice with the answer.
+
 **A result's next steps.** Each Work result row in Brain's thread
 (`source: work_result`) carries `work_actions`, and `brain_work_detail`
 carries the newest result's as `result_actions`. They are only what the daemon
