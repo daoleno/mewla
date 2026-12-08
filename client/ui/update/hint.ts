@@ -9,7 +9,7 @@ import { newAppLink, openNewApp } from "./moved";
  * The phone's update hint (core/update/hint): the ink dot on home's cat while this app's update has not been seen,
  * and the cat's tap that leads to it. What the person has seen is kept on the phone under `mewla:update_seen`.
  * Not on the Mac: Mewla for Mac says it with its Update button. (Elsewhere it lights only where the app has an update
- * of its own: Android's GitHub APK and iOS's TestFlight build; the web never has one.)
+ * of its own: Android's GitHub APK and Play build and iOS's TestFlight build; the web never has one.)
  */
 
 const PHONE = platform.os !== "macos";

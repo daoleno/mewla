@@ -59,7 +59,7 @@ export function releaseChannel(info: UpdateHostInfo | null): { releases: string;
 
 /**
  * The channel a build was made for, applied only on the platform that can honour it.
- * No host answer (the Play build, the web, a build without the call) is "none".
+ * No host answer (the web, a build without the call) is "none".
  */
 export function resolveDistributionChannel(platform: string, configured: unknown): DistributionChannel {
   if (typeof configured !== "string" || !(CHANNELS as readonly string[]).includes(configured)) return "none";

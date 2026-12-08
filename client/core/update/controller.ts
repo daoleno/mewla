@@ -83,6 +83,8 @@ export class AppUpdateController {
   private current: AppUpdateState = { kind: "hidden" };
   private info: UpdateHostInfo | null = null;
   private lastCheckAt = 0;
+  /** Play's own dialog is open (`update.play.start` has not answered): what Play says now is not the person's answer yet. */
+  private starting = false;
   private started: Promise<void> | null = null;
   private readonly listeners = new Set<(state: AppUpdateState) => void>();
   private readonly publicKey: Uint8Array;
@@ -118,7 +120,7 @@ export class AppUpdateController {
     await this.started;
     const state = this.current;
     // Play's download goes on while the app is away: what it says now, whatever the six hours say.
-    if (this.playing(state)) return this.refreshPlay();
+    if (this.playing(state)) return this.starting ? undefined : this.refreshPlay();
     if (state.kind === "needsPermission") {
       if (await this.canInstall()) await this.install(state.update, state.fileName);
       return;
@@ -201,11 +203,14 @@ export class AppUpdateController {
   private async startPlay(versionCode: number): Promise<void> {
     const update = { versionCode, version: versionOfCode(versionCode) ?? String(versionCode) };
     this.set({ kind: "playDownloading", update, progress: 0 });
+    this.starting = true;
     try {
       this.playStatus(await this.play().start());
     } catch (error) {
       this.warn("update failed", error);
       this.set({ kind: "playFailed", update, message: messageOf(error) });
+    } finally {
+      this.starting = false;
     }
   }
 

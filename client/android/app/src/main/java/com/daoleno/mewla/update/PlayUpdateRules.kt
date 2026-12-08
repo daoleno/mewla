@@ -96,6 +96,17 @@ object PlayUpdateRules {
     }
   }
 
+  /** The installer Play itself is. */
+  const val PLAY_INSTALLER = "com.android.vending"
+
+  /**
+   * An install Play did not make (sideloaded, a preview or debug build, another store) is not Play's to update, and
+   * Play often says only "no update" for it rather than an error: nothing to offer there is nothing to show.
+   * An update Play really does offer still shows, whoever installed the app.
+   */
+  fun forInstaller(status: PlayStatus, installer: String?): PlayStatus =
+    if (installer != PLAY_INSTALLER && status.status == "none") unsupported() else status
+
   /** A failed ask: a build Play does not own or a phone without Play shows nothing; anything else is a failed check. */
   fun hides(problem: PlayProblem): Boolean = problem != PlayProblem.OTHER
 

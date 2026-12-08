@@ -251,7 +251,7 @@ describe("About update row on iOS", () => {
     });
     await store.wait(50);
     expect(store.count("id:app-update")).toBe(0);
-    // The Play build: no handler answers update.info.
+    // A host with no update.* at all (the web, a build without them): no handler answers update.info.
     const play = await open(HARNESS, { platform: "android", host: { handlers: { "test.fetch": server({}) } } });
     await play.wait(50);
     expect(play.count("id:app-update")).toBe(0);

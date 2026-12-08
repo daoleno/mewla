@@ -9,7 +9,7 @@ Checks, all on the built AAB (client/android, -Pmewla.channel=play):
     self-update FileProvider
   - nothing of the GitHub channel: no Phone use services, receivers or
     permissions (WRITE_SECURE_SETTINGS, the accessibility service) and no
-    in-app update, so the Play build has neither (ChannelHosts in src/play)
+    GitHub self-update, so the Play build has neither (its update is Google Play's In-App Updates, ChannelHosts in src/play)
   - arm64-v8a native libraries only; every .so has 16 KB ELF LOAD alignment
   - every split APK bundletool generates passes `zipalign -c -P 16`
   - the universal APK carries the Ghostty notice and no forbidden imports
@@ -290,7 +290,7 @@ def main() -> int:
         return 1
     print(f"ok: AAB package={package} versionName={version_name} versionCode={version_code} targetSdk={TARGET_SDK}")
     print("ok: no REQUEST_INSTALL_PACKAGES / SYSTEM_ALERT_WINDOW / RECORD_AUDIO, no update FileProvider")
-    print("ok: no Phone use or in-app update component (Play channel)")
+    print("ok: no Phone use or GitHub self-update component (Play channel)")
     print("ok: arm64-v8a only; every .so 16 KB LOAD-aligned; split APKs pass zipalign -P 16")
     print("ok: upload certificate SHA-256 matches public identity")
     return 0

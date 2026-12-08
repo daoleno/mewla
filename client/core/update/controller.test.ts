@@ -481,4 +481,22 @@ describe("Play build", () => {
     await controller.foreground();
     expect(controller.state.kind).toBe("playAvailable");
   });
+
+  test("while Play's dialog is open, coming back from it does not read Play's status over the person's answer", async () => {
+    const play = new FakePlay();
+    let answer: (status: PlayStatus) => void = () => {};
+    play.start = () => new Promise<PlayStatus>((resolve) => (answer = resolve));
+    const { controller } = playSetup({ play });
+    await controller.start();
+    const pressed = controller.press();
+    // Play's dialog closes and the app resumes before the host has answered: Play still says "available".
+    await controller.foreground();
+    expect(play.checks).toBe(1);
+    expect(controller.state.kind).toBe("playDownloading");
+    answer({ status: "downloading", versionCode: 46199, received: 0, total: 100 });
+    await pressed;
+    expect(controller.state.kind).toBe("playDownloading");
+    await controller.foreground();
+    expect(play.checks).toBe(2);
+  });
 });

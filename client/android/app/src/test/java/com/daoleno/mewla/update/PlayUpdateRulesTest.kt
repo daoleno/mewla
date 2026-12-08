@@ -72,4 +72,15 @@ class PlayUpdateRulesTest {
     assertEquals(mapOf("status" to "downloading", "versionCode" to 46199, "received" to 5L, "total" to 9L), PlayStatus("downloading", 46199, 5, 9).toMap())
     assertEquals(mapOf("status" to "none"), PlayStatus("none").toMap())
   }
+
+  @Test fun anInstallPlayDidNotMakeAndNothingToOfferShowsNothing() {
+    val none = PlayStatus("none")
+    assertEquals(PlayUpdateRules.unsupported(), PlayUpdateRules.forInstaller(none, null))
+    assertEquals(PlayUpdateRules.unsupported(), PlayUpdateRules.forInstaller(none, "com.google.android.packageinstaller"))
+    // From Play (also internal app sharing and test tracks): up to date is up to date.
+    assertEquals(none, PlayUpdateRules.forInstaller(none, "com.android.vending"))
+    // An update Play offers is shown whoever installed the app.
+    assertEquals(PlayStatus("available", 46199), PlayUpdateRules.forInstaller(PlayStatus("available", 46199), null))
+    assertEquals(PlayStatus("downloaded", 46199), PlayUpdateRules.forInstaller(PlayStatus("downloaded", 46199), "adb"))
+  }
 }

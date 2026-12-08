@@ -1,6 +1,7 @@
 package com.daoleno.mewla.update
 
 import android.app.Activity
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -137,8 +138,24 @@ class UpdateHost(private val activity: ComponentActivity, private val nsh: NshVi
     main.post { if (!destroyed) nsh.send("update.play", status.toMap()) }
   }
 
+  /** Who installed this app: Play, or something else (adb, a file manager, another store). The proof build is Play's by construction. */
+  private fun installer(): String? {
+    if (proof != null) return PlayUpdateRules.PLAY_INSTALLER
+    val pm = activity.packageManager
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) pm.getInstallSourceInfo(activity.packageName).installingPackageName
+      else @Suppress("DEPRECATION") pm.getInstallerPackageName(activity.packageName)
+    } catch (error: Exception) {
+      null
+    }
+  }
+
   private fun statusOf(info: AppUpdateInfo): PlayStatus {
     versionCode = info.availableVersionCode().takeIf { it > 0 } ?: versionCode
+    return PlayUpdateRules.forInstaller(playStatusOf(info), installer())
+  }
+
+  private fun playStatusOf(info: AppUpdateInfo): PlayStatus {
     return PlayUpdateRules.status(
       PlaySnapshot(
         availability = availability(info.updateAvailability()),
