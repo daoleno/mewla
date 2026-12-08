@@ -109,7 +109,7 @@ sign-ins, each in its own window on its own monitor.
 ## Signing in once
 
 The profile belongs to the agents, not to the person's everyday Chrome. To give it
-a sign-in, take over an agent's monitor in Screen, sign in, and let go. The
+a sign-in, open an agent's monitor in Screen and sign in there. The
 sign-in is kept on the computer and every agent's window uses it, since they are
 windows of one Chrome, also after the browser stops. Site expiry and
 reauthentication still apply.
@@ -124,13 +124,12 @@ activates, unlocks or reads a wallet.
 ## Screen
 
 **Screen** (Linux) shows one agent on the agent screen at a time, its monitor's
-live view full size, with **Take over**, **Give back** and **Stop**; the agent's
+live view full size, laid out in the view's shape, with **Stop**; the agent's
 name at the top switches to another. The Phone is a row in its menu. There is no
 New browser, Open browser or Delete. A browser window and an agent's desktop apps
 are on the same monitor, so they are one agent. Showing an agent is Watch: taps and typing reach the
 screen without pausing the agent, which is told what happened (clicks, how much
-was typed, never the text) and judges for itself. Take over and Stop are the hard
-parts. Chrome's own address bar and tabs are on the screen, so there is no
+was typed, never the text) and judges for itself. Stop is the one hard part. Chrome's own address bar and tabs are on the screen, so there is no
 address bar or tab strip of Mewla's.
 
 ## The agent's calls and the person's say

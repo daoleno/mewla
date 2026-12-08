@@ -4,7 +4,10 @@
       "version": "0.4.61",
       "date": "2026-12-09",
       "highlights": [],
-      "fixes": []
+      "fixes": [
+        "A sign-in left for you needs no Done: the agent looks again once you stop.",
+        "The floating screen follows your finger, snaps to a corner and resizes; a tap shows its controls."
+      ]
     },
     {
       "version": "0.4.60",

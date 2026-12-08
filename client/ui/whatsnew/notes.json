@@ -18,9 +18,36 @@
           "platforms": [
             "android"
           ]
+        },
+        {
+          "id": "0.4.61-screen-shared",
+          "title": "Use an agent's screen beside it",
+          "line": "Tap and type on an agent's screen any time; it keeps working and hears what you did.",
+          "media": {
+            "scene": "screen-pointer"
+          },
+          "try": {
+            "kind": "open",
+            "target": "screen"
+          }
+        },
+        {
+          "id": "0.4.61-screen-shaped",
+          "title": "Agent windows fit your screen",
+          "line": "An agent's browser window takes the shape of your phone or window, as your Mac does.",
+          "media": {
+            "scene": "screen-reflow"
+          },
+          "try": {
+            "kind": "open",
+            "target": "screen"
+          }
         }
       ],
-      "fixes": []
+      "fixes": [
+        "A sign-in left for you needs no Done: the agent looks again once you stop.",
+        "The floating screen follows your finger, snaps to a corner and resizes; a tap shows its controls."
+      ]
     },
     {
       "version": "0.4.60",

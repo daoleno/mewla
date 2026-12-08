@@ -60,22 +60,21 @@ see [Keep it running](install-daemon.md#keep-it-running).
 
 Screen fills the page, black in both themes, and shows one screen at a time:
 the computer's own, or one agent's (see [Agents' displays](#agents-displays)).
-While an agent uses the screen you see, it has one switch, the same everywhere:
 
-- **Take over** gives you the controls; while you have them the agent waits,
-  and a red frame goes round the picture.
-- **Give back** lets the agent go on (it is told how long you had it): Screen
-  lets go of the computer's screen at once and shows the agent again as soon as
-  it uses it. Leaving Screen gives it back by itself.
-- **Stop**, the square button beside it, ends what the agent is doing on the
-  screen and tells it that you pressed Stop (its next action, if none was under
-  way, is refused saying so). It is not locked out: like everything you do on
-  an agent's screen, Stop informs the agent, and it uses the screen again only
-  if you ask it to. Screen lets go of the computer's screen too, and shows the
-  agent again if it comes back.
+You and the agents share every screen. You can click, tap and type on a screen
+an agent is using at any time; the agent is never paused for it. Its next
+answer says what you did (clicks, scrolls, how many keys, never what you typed),
+and it looks again before it goes on. While an agent uses the screen you see,
+there is one switch:
 
-On a phone the switch sits under the picture and steps aside while you type; on
-a desktop or a wide window it is in the bar on top. The bar also has Back, the
+- **Stop**, the square button, ends what the agent is doing on the screen and
+  tells it that you pressed Stop (its next action, if none was under way, is
+  refused saying so). It is not locked out: like everything you do on an
+  agent's screen, Stop informs the agent, and it uses the screen again only if
+  you ask it to.
+
+On a phone Stop sits under the picture and steps aside while you type; on a
+desktop or a wide window it is in the bar on top. The bar also has Back, the
 screen you see, the keyboard and **⋯**:
 
 - **Fit** shows the whole picture again.
@@ -115,8 +114,8 @@ handle moves the pointer as fast as your finger, slower and finer when you go
 slowly, and keeps clear of the screen's edges. Zoomed in with the pointer out of
 view, the next tap brings it back. A press you hold shows the pointer pressed,
 and your phone taps back; rest on it longer and it lets go, so a finger that
-paused to read still scrolls when it moves. An agent's browser window laid out for your phone is
-used like a page on your phone: no pointer, no zoom button. On a Mac or a
+paused to read still scrolls when it moves. An agent's browser window is used
+the same way, pointer, handle and zoom button included. On a Mac or a
 Windows PC the page you scroll follows your finger to the pixel; on Linux it
 moves in wheel steps. The pointer on your phone is the only one: the Mac leaves
 its own out of the picture your phone gets.
@@ -139,17 +138,16 @@ window go back as they were. Wide view and the browser keep the Mac's
 screen as it is.
 
 Turn the phone on its side and the picture follows. An agent's browser window
-you hold is laid out again for the wider view, in the same pixels at most as a
-tall one, and laid out tall again when you turn back, without leaving the view.
+you view is laid out again for the wider view, and tall again when you turn
+back, without leaving the view.
 A Mac's own screen follows too: it puts the tall desktop back and lays itself
 out wide, twice the phone's size in points again, and tall when you turn back,
 in the same view (the picture stops for a moment and goes on in the new
 shape). A phone turned back and forth lays out the shape it ends in, once the
 turn has held for a moment, never a queue of layouts. If the new desktop can't be
 laid out you see the screen as it is, with the same note, and a later turn tries
-again. Sideways, Take over
-and Give back stand in the header, not in a bar under the picture, so the
-picture gets that room too.
+again. Sideways, Stop stands in the header, not in a bar under the picture, so
+the picture gets that room too.
 
 While Screen connects, the view is black with a spinner; the picture appears
 whole as soon as the first one arrives.
@@ -330,11 +328,11 @@ They work the way you would, with the app's own controls:
 
 The rules that keep you in charge:
 
-- **You come first.** Opening Screen while an agent works shows it working
-  (**Watching**). Your taps and typing still reach the screen; the agent keeps
-  going and is told how many (never what you typed). **Take over** ends the
-  agents' control and gives you the controls; while you have them, agents wait.
-  Opened on the Mac
+- **You share the screen.** Opening Screen while an agent works shows it
+  working (**Watching**). Your taps and typing reach the screen; the agent keeps
+  going and is told how many (never what you typed). Viewing the Mac's own
+  screen with nobody watching an agent works the same way: agents using it go
+  on beside you, and hear what you did there. Opened on the Mac
   itself (its own web UI), Screen never shows a live view, which would only
   mirror the page you are looking at, and no capture runs. From a phone or
   another computer the Mac's screen stays a live view.
@@ -359,7 +357,7 @@ The rules that keep you in charge:
   agent does only when an app behind ignores what it sends. Work behind other
   windows happens out of sight, so watching may not show it; it is still the
   agent's turn on the screen, with the same switches and record.
-- **The hard switches.** **Take over**, **Agents can use this computer** and a
+- **The hard switches.** **Stop**, **Agents can use this computer** and a
   locked screen stop all of it.
 - **Not while locked.** Agents can't use a locked Mac, and the computer's
   details say so. They can use it again once it's unlocked. If agents should
@@ -370,9 +368,8 @@ The rules that keep you in charge:
   password after the display sleeps locks itself then. It is held on from an
   agent's first action for as long as its Worker has a turn running, however
   quiet it is (a long build or wait included), and for ten minutes after the
-  turn ends; a new turn in that time keeps it. Taking over, or the Worker being
-  closed, lets it go at once, and an idle Worker left open does not keep the
-  Mac awake. **⋯ › Connection** and `mewla agent-use status` say "Display kept
+  turn ends; a new turn in that time keeps it. The Worker being closed lets it
+  go at once, and an idle Worker left open does not keep the Mac awake. **⋯ › Connection** and `mewla agent-use status` say "Display kept
   on for agents" while it is held. Mewla never locks the Mac or changes its lock
   and password settings, and a lock you make yourself is yours to keep. Once
   the Mac is locked, agents wait until it is unlocked, and if the display goes
@@ -390,7 +387,7 @@ The rules that keep you in charge:
   agent's control ends a minute after its last action, but an app it moved to
   the agent display stays there, still its own, while its Worker's turn runs
   and for ten minutes after it ends, so its windows don't jump back onto your
-  screen while it is thinking; they return at once when you take over, when
+  screen while it is thinking; they return at once when you press Stop, when
   its Worker is closed or its Work ends, or when its next action is
   `bring_forward`.
 - **Agents' browser windows.** An agent that only uses the browser
@@ -400,31 +397,38 @@ The rules that keep you in charge:
   from **⋯**), the same way a Linux computer shows its agents' displays: a live
   view of just that window's page (without Chrome's tabs and toolbar, which a
   tap could not reach), typing and clicks that reach that window only
-  (never another of your Chrome windows, and without the pointer), **Take
-  over**, **Give back** and Stop. Another app's window that lies over it on
+  (never another of your Chrome windows, and without the pointer), and Stop.
+  Another app's window that lies over it on
   the agent display, or another agent's, is left out of the picture; what the
   browser opens over the page (a popup, a passkey dialog) and the Mac's own
   sheets stay, and a tap on one reaches it: a button in a file field's open
   panel, Cancel in a passkey dialog, a popup's page. Touch ID asks for a
   finger on the Mac itself; a tap on its prompt says so. The picture carries
   no cursor of the Mac's: your phone draws the pointer where your tap lands,
-  with its handle. Your taps reach the page while you watch as well; **Take
-  over** holds the agent off and lays the window out for your view as on
-  Linux: on a phone the page at your phone's width, on a desktop at the
-  shape of the pane, shown alone with its site's name, as large as the agent
-  display leaves room for. **Give back** puts the window back as the agent
-  left it. The view always shows the tab the agent is working in: when Chrome
+  with its handle. Viewing the window lays the agent display out for your
+  view, as the Mac's own screen is laid out for a phone: the agent display
+  takes your view's shape (two of its points for each point of a phone's
+  view, fewer for a large desktop pane), the window fills it at the page's own
+  size, and you see the page alone with its site's name. The floating window
+  lays it out for itself too, once its size has settled, when it is the only
+  view; Screen's full view takes the layout over while it is open (the newest
+  view has it), and when it closes the layout goes back to the view that
+  remains, such as the floating window. Only when no view is left do the
+  window and the agent display go back as they were. The agent keeps working
+  meanwhile and is told its window was laid out for your view, and again when
+  it is put back. The view always shows the tab the agent is working in: when Chrome
   takes a tab from the agent (a password manager's menu in a field) and it
   goes on in another tab, that tab comes to the front of its window. Your taps
   and keys reach the page in front even when the agent's tools no longer hold
   it. A page it leaves open for you (a sign-in) stays after its turn; its Work
-  card in Brain's thread has a **Take over** button that opens Screen at that
-  window with the agent held. It goes when its Worker closes, when you close
-  it, or after an hour nobody used it, and you are told. An agent can also
-  leave its window for you outright on a Mac, as on Linux (see
+  card in Brain's thread has a **Screen** button that opens Screen at that
+  window. It goes when its Worker closes, when you close it, or after an hour
+  nobody used it, and you are told. An agent can also leave its window for
+  you outright on a Mac, as on Linux (see
   [Agents' displays](#agents-displays)); at the Mac itself, **⋯ › Show on
   <Mac>** brings that window off the agent display onto the screen in front
-  of you, with the agent held, and **Done** in Screen puts it back.
+  of you, and **Put back** in Screen returns it and wakes the agent waiting on
+  it.
   While you look at it the Mac's display stays on, as for its own screen; a
   locked Mac says so over the window, with **Unlock** (the Mac's own screen).
   When your taps and keys cannot reach the page, Screen says so with the one
@@ -464,7 +468,7 @@ fields, often in the background. Other agents use Mewla's, and so does Codex
 when its own tool fails.
 
 It is Codex's tool, not Mewla's, so the promises above don't cover it: Screen
-doesn't show it, Take over doesn't stop it, it isn't told what someone does at
+doesn't show it, Stop doesn't stop it, it isn't told what someone does at
 the Mac, and Mewla's log doesn't record it. Brain keeps one agent on the screen
 at a time. Turning off **Agents can use this computer** turns it off for Codex
 Workers started afterwards; one already running keeps it until it ends.
@@ -499,21 +503,23 @@ list and in **⋯**. An agent appears as soon as its browser window opens or it
 opens an app, whichever tool it used; you never open or manage a browser
 yourself. **⋯ › Phone** opens the phone, where Phone use is on.
 
-**Take over from a phone lays the page out for the phone.** When you take over
-an agent's browser window, Mewla makes that Chrome window the shape of your
-phone and zooms its page toward your phone's sharpness, as a person zooming a
-desktop window would: the page lays itself out at your phone's width and you
-see it at its real size, with a domain chip at the top naming the page's real
-site. The page gets at most as many pixels as an agent's monitor (about 2x on a
-phone), so it moves as smoothly as the monitor does; at a phone's full 3x the
-agent screen paints and sends it at half the rate. The zoom stays as you go from page to page: a link, a reload or the next
-step of a sign-in. Tap fields, type with your keyboard, paste, and **Give back**: the window,
-its zoom and the agent screen go back as they were, with what you typed, the
-page you reached and any captcha you solved still there. The agent's monitor
-grows taller while you have it and no other agent's changes. A desktop or a
-wide window lays the page out the same way at the shape of its pane (12-07: a
-desktop showed a Mac agent's 800x500 window as a short strip between black
-bands). A desktop app is shown as it is; zoom in on it.
+**Viewing lays the agent's monitor out for your view.** When you open an
+agent's browser window, its monitor takes your view's shape, as a Mac's own
+screen does for a phone: two of its pixels for each point of a phone's view
+(fewer for a large view, never fewer than one, and at most a monitor's
+pixels), and the Chrome window fills it at the page's own size. You see the
+page alone, with the page's real site named in a chip at the top (on a phone,
+whose bar has no room for it, at the top of the ⋯ menu), and use it as the
+Mac's own screen: pointer, handle and zoom button. The layout stays
+as you go from page to page: a link, a reload or the next step of a sign-in.
+The agent keeps working the whole time; it is told its window was laid out for
+your view and reads the page again. The floating window
+lays it out for itself too, once its size has settled, when it is the only
+view; Screen's full view takes the layout over while it is open (the newest
+view has it), and when it closes the layout goes back to the view that
+remains, such as the floating window. Only when no view is left do the window
+and the monitor go back as they were, with what you typed, the page you
+reached and any captcha you solved still there. A desktop app is shown as it is; zoom in on it.
 
 A page an agent leaves open for you (a sign-in, a code, a captcha, a payment)
 stays after its turn ends. Its Work card in Brain's thread then has a
@@ -525,17 +531,18 @@ it open in Screen. Mewla then tells you in a notification, and the agent hears
 it with its next tool result.
 
 An agent can also leave the window for you outright (its
-`browser_leave_for_person` tool, on Linux and on a Mac), and a window you have
-taken over counts as left for you while you hold it. Screen opens a left page
-already taken over, laid out for your view, and its button says **Done**: when
-you press it (or **Done** after **Show on <Mac>**), the agent is told in its
-Session that you are done, and carries on from the page as you left it. Closing
-the view or leaving the app is not done. Such a window stays when its Worker closes:
-Screen lists it on its own, named by its page ("Google sign-in ·
-accounts.google.com"), with no agent on it and so no Stop. Take it over and
-type; **Give back** or **Close** ends it and closes the window, and so does an
-hour nobody used it, counted from when its Worker closed. Leaving the app (to
-fetch a code from another app) is not giving it back. The sign-in you made stays
+`browser_leave_for_person` tool, on Linux and on a Mac). You press nothing to
+hand it back: do the step, and once you have clicked, typed or pasted on the
+page and then left it alone for ten seconds (scrolling alone doesn't count),
+the agent is woken in its Session to read the page. If the step is done it
+carries on; if not, it leaves the page for you again and waits for the next
+time you stop, so going to another app for a code is fine. An agent that is
+acting at that moment is not woken then. **Put back** after **Show on <Mac>**
+wakes it too. Agents never type your passwords or codes. Such a window stays
+when its Worker closes: Screen lists it on its own, named by its page ("Google
+sign-in · accounts.google.com"), with no agent on it and so no Stop. Use it as
+long as you need; **Close** ends it and closes the window, and so does an hour
+nobody used it, counted from when its Worker closed. The sign-in you made stays
 in the agents' Chrome profile. `mewla screen list` shows Brain and agents what
 Screen lists, so "it's on Screen" is said only when it is. While a page or app is open on a Worker's
 display, Mewla does not close that Worker's Work as finished, so the page stays
@@ -558,15 +565,8 @@ is told so in words and says so in Chat.
   while the agent keeps going. It is told what you did (clicks, scrolls, how
   much you typed, never what you typed) and decides for itself whether to go on,
   wait or ask you; nothing stops it by rule, since you may only have tapped by
-  mistake or be typing a password.
-- **Take over** is the one soft switch here: the agent's next action or browser
-  call says you hold the screen, and it waits. **Give back** lets it go on, and
-  it hears how long you held it. Leaving Screen gives it back by itself. If you
-  switch to another app, say to read a sign-in code, the agent stays held for
-  2 minutes. The same holds if the connection drops. Back on Screen within that
-  time, you still hold it, and the window is still laid out for your phone.
-  After that it is given back. A Work card whose agent left a page open for you
-  has **Take over**, which opens Screen with the agent already held.
+  mistake or be typing a password. **Stop** is the one switch; on a stopped
+  agent it turns into **Resume**, which lets it use its display again.
 
 With **Settings › Agents › Virtual screen** on (tap the cat, then **Settings**), a
 Worker (Claude or Codex) works in the agents' browser on the virtual screen
@@ -591,7 +591,7 @@ tool as on a Mac (`mewla_computer`): `open_app` starts an installed app (by the
 name its menu entry shows, such as KWrite, or its program) on the agent's own
 monitor, `app_state` reads the app's buttons, fields and text through AT-SPI,
 and `element`, `steps`, screenshots, clicks and keys act there. Screen lists
-the agent as soon as it has a monitor, with the same live view and Take over.
+the agent as soon as it has a monitor, with the same live view.
 The
 apps join an accessibility bus private to the agent screen, so nothing of your
 desktop's accessibility is used or switched on (it needs `at-spi2-core`; without
@@ -614,8 +614,8 @@ is missing (`Xvnc`, `xauth`, `ffmpeg`, an H.264 encoder) on its **Screen**
 line.
 
 The browser has one profile for all agents on the computer, not your everyday
-Chrome: to give it a sign-in, take over an agent's screen, sign in yourself and
-give it back; every agent's window then has it, because they are windows of the
+Chrome: to give it a sign-in, open an agent's screen and sign in there
+yourself; every agent's window then has it, because they are windows of the
 same Chrome. The profile keeps its sign-ins on that computer, also when the
 browser stops. An agent cannot sign you out of sites it is not working on, and
 if sign-ins are lost anyway Chat names the sites to sign in to again. Chrome stores them in the computer's secure wallet (KWallet or
@@ -638,7 +638,7 @@ with the screen, and on that screen's own page.
 - **Hide it** with the close button in its title bar. It stays hidden for that
   agent, also after the app restarts, while another agent's screen still
   floats by itself. Opening Screen (Phone use for the phone) brings it back, and
-  so does the agent asking you to take over (on the phone): hidden again during
+  so does the agent asking you for a step (on the phone): hidden again during
   that request, it stays hidden until the next one.
 - **When the picture drops** it reconnects by itself, with a spinner in place.
   A picture that cannot come back (the video cannot reach the phone, or the
@@ -653,17 +653,16 @@ with the screen, and on that screen's own page.
   **Double-tap** to go between the default and a large size. The handle in the
   inner corner resizes it, the shape locked. **Open** opens that screen's own
   page: Screen, or Phone use for the phone.
-- **It is for watching.** A tap on the picture opens Screen at that agent;
-  **Take over** in its menu opens Screen with the agent already held (on a
-  Linux display or a Mac's agent window), and **Stop** stops it. The phone's
-  window works the same way with Phone use.
+- **It is for watching.** A tap on the picture opens Screen at that agent,
+  and **Stop** in its menu stops it. The phone's window works the same way
+  with Phone use.
 
 ## Who can use it
 
 Only paired devices that someone allowed at the computer, and agents Mewla
-starts there while **Agents can use this computer** is on. A newer viewer takes
-over from an older one, and the older one is told why; a viewer always takes
-over from an agent. The computer shows a notification every time a device
+starts there while **Agents can use this computer** is on. A newer viewer
+replaces an older one, and the older one is told why; agents using the screen
+go on beside the viewer. The computer shows a notification every time a device
 connects or leaves. Revoking a device ends its session within seconds.
 
 At the computer:

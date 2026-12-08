@@ -294,9 +294,8 @@ button.
 - **Stop.** **Stop** next to the agent on the iPhone use page ends what it is
   doing at once, a handoff it waits on included, and that agent can't use the
   iPhone again; another agent can, and so can this one after you switch iPhone
-  use off and on. **Take over** in [Screen](screen.md) ends every agent on the
-  Mac and puts iPhone Mirroring back on your screen; agents wait while you have
-  the controls. Switching iPhone use off stops the agent at once.
+  use off and on. **Stop** in [Screen](screen.md) ends every agent on the
+  Mac's screen. Switching iPhone use off stops the agent at once.
 - **One agent at a time** uses the iPhone; another is told which agent has it.
   An agent that goes quiet for a minute lets it go.
 - **The Mac's own rules apply**: a locked Mac stops agents until it is unlocked,
