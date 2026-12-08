@@ -29,6 +29,7 @@ const pluginCopy = (
   marketplace: "remote",
   scope: "user",
   enabled: true,
+  projectEnabled: false,
   host: "codex",
   source: "remote_cache",
   rootPath: "/home/test/.codex/plugins/cache/remote/slack/0.1.6",

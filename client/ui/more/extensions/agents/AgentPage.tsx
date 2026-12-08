@@ -7,7 +7,7 @@ import { agentExtensionsScopeLabel, pluginsForScope, skillCopyScope, skillsForSc
 import type { InstalledPluginCopy } from "../../../../core/extensions/pluginsManagement";
 import { filterLogicalPlugins, groupLogicalPlugins, type LogicalPlugin, type PluginCapabilityFilter, type PluginFilters } from "../../../../core/extensions/pluginsScreenModel";
 import { skillAgentLabel, skillsRequestData, type InstalledSkill, type ManagedSkillAgent } from "../../../../core/extensions/skillsManagement";
-import { filterLogicalSkills, skillsProjectWasRead, MANAGED_SKILL_AGENTS, skillCopyLocation, type LogicalSkill, type SkillFilters, type SkillScopeFilter, type SkillStatusFilter } from "../../../../core/extensions/skillsScreenModel";
+import { filterLogicalSkills, MANAGED_SKILL_AGENTS, skillCopyLocation, skillIsFromProject, skillsProjectChoices, skillsProjectView, type LogicalSkill, type SkillFilters, type SkillsProjectView, type SkillStatusFilter } from "../../../../core/extensions/skillsScreenModel";
 import { skillRowSupportsDelete, type SkillsSurfaceSection } from "../../../../core/extensions/skillsSurfaceModel";
 import { daemon, daemonState } from "../../daemon";
 import { Icon, type IconName } from "../../../kit/Icon";
@@ -20,6 +20,7 @@ import { isManaged, PluginCopyCard, PluginDetails, SheetHeader, SkillInspector }
 import { AgentMarks } from "./marks";
 import {
   allSkills,
+  chooseProject,
   closeInspector,
   deleteSkillCopy,
   followComputer,
@@ -48,7 +49,7 @@ const WIDE_DETAILS = 920;
 /** How far a sideways swipe goes before it switches between Plugins and Skills. */
 const SWIPE_DISTANCE = 60;
 
-const NO_SKILL_FILTERS: SkillFilters = { agents: [], status: "all", scope: "all" };
+const NO_SKILL_FILTERS: SkillFilters = { agents: [], status: "all" };
 const NO_PLUGIN_FILTERS: PluginFilters = { agents: [], capability: "all" };
 
 /**
@@ -56,7 +57,7 @@ const NO_PLUGIN_FILTERS: PluginFilters = { agents: [], capability: "all" };
  * or the Skills several tools share. Read-only but for delete and uninstall,
  * each of one exact copy, after the computer said what it would do.
  */
-export function AgentPage(props: { scope: AgentExtensionsScope; nav: PageNav }) {
+export function AgentPage(props: { scope: AgentExtensionsScope; project?: string; nav: PageNav }) {
   const hasPlugins = props.scope === "codex" || props.scope === "claude-code";
   const chosen = signal<SkillsSurfaceSection | null>(null);
   const skillQuery = signal("");
@@ -68,6 +69,7 @@ export function AgentPage(props: { scope: AgentExtensionsScope; nav: PageNav }) 
   const skillPicker = signal<LogicalSkill | null>(null);
   const pluginPicker = signal<LogicalPlugin | null>(null);
   const openPluginKey = signal<string | null>(null);
+  const projectsOpen = signal(false);
   let shownComputer: string | null | undefined;
 
   effect(() => {
@@ -79,10 +81,15 @@ export function AgentPage(props: { scope: AgentExtensionsScope; nav: PageNav }) 
       pluginPicker.set(null);
       openPluginKey.set(null);
     }
+    const opening = shownComputer === undefined;
     shownComputer = id;
     followComputer(id);
+    // The project the page was opened on (a Session's folder) is this computer's; another computer starts global.
+    if (opening) untracked(() => chooseProject(props.project ?? "", { read: false }));
     if (current && daemonState() === "connected") untracked(refreshAll);
   });
+  // Leaving the page leaves its project: Extensions under it lists the global ones again.
+  cleanup(() => chooseProject(""));
   // The inspector's copy is kept beside the page: when the page goes with it open, the next
   // agent page would open on it again.
   cleanup(closeInspector);
@@ -132,7 +139,13 @@ export function AgentPage(props: { scope: AgentExtensionsScope; nav: PageNav }) 
   const refresh = () => (section() === "plugins" ? void refreshPlugins() : void refreshSkills());
   const loadingNow = () => (section() === "plugins" ? pluginsState() : skillsState()).status === "loading";
 
-  const projectName = () => projectCwd().replace(/\/+$/, "").split("/").pop() || projectCwd();
+  const projectView = (): SkillsProjectView => skillsProjectView(projectCwd(), skillsRequestData(skillsState()));
+  /** The name a row from the project read carries; none while that project is not read. */
+  const projectTag = () => (projectView().kind === "project" ? (projectView() as { name: string }).name : undefined);
+  const pickProject = (path: string) => {
+    projectsOpen.set(false);
+    chooseProject(path);
+  };
   // Plugins and Skills are peer pages: a sideways swipe goes to the other one. In a browser
   // only the tabs do (client/DESIGN.md: no swipe paging on the web), so a drag selects text.
   const swipes = platform.os !== "web";
@@ -222,10 +235,7 @@ export function AgentPage(props: { scope: AgentExtensionsScope; nav: PageNav }) 
         </View>
       }
     >
-      <If when={daemon() && skillsProjectWasRead(skillsRequestData(skillsState()), projectCwd())}><View testID="project-scope" class="mt-2 flex-row items-center gap-1.5 self-start rounded-full bg-secondary px-3 py-1" accessible accessibilityLabel={`Project ${projectName()}`}>
-          <Icon name="folder" size={14} />
-          <Text class="text-caption line-clamp-1">{projectName()}</Text>
-        </View></If>
+      <If when={daemon()}><ProjectChip view={projectView()} onPress={() => projectsOpen.set(true)} /></If>
       <If when={hasPlugins}><View class="mt-2">
           <Segmented
             testID="agent-section"
@@ -250,6 +260,7 @@ export function AgentPage(props: { scope: AgentExtensionsScope; nav: PageNav }) 
           onRemoveFilter={(next) => pluginFilters.set(next)}
           onOpen={(plugin) => openPluginKey.set(plugin.key)}
           onUninstall={chooseUninstall}
+          project={projectTag()}
           nav={props.nav}
         />}><SkillsList
           rows={shownSkills()}
@@ -264,12 +275,16 @@ export function AgentPage(props: { scope: AgentExtensionsScope; nav: PageNav }) 
           onShowPlugins={() => chosen.set("plugins")}
           onOpen={(skill) => void inspectSkill(skill.primaryCopy)}
           onDelete={chooseDelete}
+          project={projectTag()}
           nav={props.nav}
         /></If>
       </View>
 
       <Sheet open={filtersOpen() === "skills"} onOpenChange={({ open }) => !open && filtersOpen.set(null)} closeOnSwipe popupClass={SHEET} sidePadding={SHEET_SIDES} backdropClass={BACKDROP}>
         <SkillFilterSheet agents={filterAgents()} filters={skillFilters()} onChange={(next) => skillFilters.set(next)} onClose={() => filtersOpen.set(null)} />
+      </Sheet>
+      <Sheet open={projectsOpen()} onOpenChange={({ open }) => !open && projectsOpen.set(false)} closeOnSwipe popupClass={SHEET} sidePadding={SHEET_SIDES} backdropClass={BACKDROP}>
+        <ProjectPicker view={projectView()} projects={skillsRequestData(skillsState())?.projects ?? []} onPick={pickProject} onClose={() => projectsOpen.set(false)} />
       </Sheet>
       <Sheet open={filtersOpen() === "plugins"} onOpenChange={({ open }) => !open && filtersOpen.set(null)} closeOnSwipe popupClass={SHEET} sidePadding={SHEET_SIDES} backdropClass={BACKDROP}>
         <PluginFilterSheet agents={MANAGED_SKILL_AGENTS.filter((agent) => plugins().some((plugin) => plugin.agents.includes(agent)))} filters={pluginFilters()} onChange={(next) => pluginFilters.set(next)} onClose={() => filtersOpen.set(null)} />
@@ -290,6 +305,66 @@ export function AgentPage(props: { scope: AgentExtensionsScope; nav: PageNav }) 
         <View class="shrink">{((key) => untracked(() => (<If when={key.startsWith("plugin:")}><Scroll keyboardShouldPersistTaps="handled" class="shrink">{pluginDetails()}</Scroll></If>)))(wide() ? "" : panel())}</View>
       </Sheet>
     </Page>
+  );
+}
+
+/** Which Skills and Plugins the page lists: the global ones, or a project's beside them. A tap chooses another. */
+function ProjectChip(props: { view: SkillsProjectView; onPress: () => void }) {
+  const gone = () => props.view.kind === "gone";
+  const label = () => (props.view.kind === "global" ? "Global" : (props.view as { name: string }).name);
+  return (
+    <Button
+      hitSlop={{ top: 4, bottom: 4 }}
+      testID="project-scope"
+      accessibilityLabel={props.view.kind === "global" ? "Global, choose a project" : `Project ${label()}${gone() ? ", folder not on this computer" : ""}, choose another`}
+      onPress={props.onPress}
+      class="mt-2 h-9 flex-row items-center gap-1.5 self-start rounded-full bg-secondary px-3 active:opacity-70"
+    >
+      <Icon name={gone() ? "warning" : props.view.kind === "global" ? "layers" : "folder"} size={15} tone={gone() ? "warning" : "ink"} />
+      <Text testID="project-scope-name" class={`text-sub font-semibold line-clamp-1 ${gone() ? "text-muted-foreground line-through" : ""}`}>{label()}</Text>
+      <Icon name="chevron-down" size={14} tone="soft" />
+    </Button>
+  );
+}
+
+/** A row's project: it comes from the project read, not from every project. */
+function ProjectTag(props: { name: string; testID: string }) {
+  return (
+    <View testID={props.testID} class="min-w-0 flex-row items-center gap-1 rounded-full bg-secondary px-2 py-0.5" accessible accessibilityLabel={`In ${props.name}`}>
+      <Icon name="folder" size={12} tone="soft" />
+      <Text class="text-caption text-muted-foreground line-clamp-1">{props.name}</Text>
+    </View>
+  );
+}
+
+/** Global, then the projects this computer's Sessions work in that are there; the chosen one is checked. */
+function ProjectPicker(props: { view: SkillsProjectView; projects: readonly string[]; onPick: (path: string) => void; onClose: () => void }) {
+  const chosen = () => (props.view.kind === "global" ? "" : (props.view as { path: string }).path);
+  const row = (testID: string, path: string, name: string, icon: IconName, gone: boolean) => (
+    <Button
+      testID={testID}
+      role="radio"
+      selected={chosen() === path}
+      accessibilityLabel={`${name}${gone ? ", folder not on this computer" : ""}${chosen() === path ? ", chosen" : ""}`}
+      onPress={() => props.onPick(path)}
+      class="min-h-[56px] flex-row items-center gap-3 px-3 py-2 active:bg-accent"
+    >
+      <Icon name={icon} size={22} tone={gone ? "warning" : "soft"} />
+      <View class="min-w-0 flex-1">
+        <Text class={`text-body line-clamp-1 ${gone ? "text-muted-foreground line-through" : ""}`}>{name}</Text>
+        <If when={path}><Text class="font-mono text-caption text-muted-foreground line-clamp-1">{path}</Text></If>
+      </View>
+      <If when={chosen() === path}><Icon name="check" size={20} tone="ink" /></If>
+    </Button>
+  );
+  return (
+    <View testID="project-picker" class="gap-2">
+      <SheetHeader title="Project" closeLabel="Close project picker" onClose={props.onClose} />
+      <View class="overflow-hidden rounded-(--radius-group) bg-sheet-surface">
+        {row("project-global", "", "Global", "layers", false)}
+        {skillsProjectChoices(props.projects, chosen()).map((choice) => row(`project-${choice.name}`, choice.path, choice.name, "folder", props.view.kind === "gone" && choice.path === chosen()))}
+      </View>
+    </View>
   );
 }
 
@@ -318,13 +393,16 @@ function Chip(props: { label: string; removeLabel: string; onRemove: () => void 
 }
 
 /** One logical item: its name and line, the agents it serves, and its one action (remove, or why not). */
-function ItemRow(props: { testID: string; name: string; summary: string; agents: readonly ManagedSkillAgent[]; openLabel: string; action: { label: string; icon: IconName; destructive: boolean; busy: boolean; disabled: boolean; onPress: () => void }; onOpen: () => void }) {
+function ItemRow(props: { testID: string; name: string; summary: string; agents: readonly ManagedSkillAgent[]; project?: string; openLabel: string; action: { label: string; icon: IconName; destructive: boolean; busy: boolean; disabled: boolean; onPress: () => void }; onOpen: () => void }) {
   return (
     <View class="flex-row items-center">
       <Button testID={props.testID} accessibilityLabel={props.openLabel} onPress={props.onOpen} class="min-w-0 flex-1 gap-1 py-3 pl-4 pr-2 active:bg-accent">
         <Text class="text-body font-semibold line-clamp-1">{props.name}</Text>
         <Text class="text-sub text-muted-foreground line-clamp-2">{props.summary}</Text>
-        <AgentMarks agents={props.agents} size={15} />
+        <View class="flex-row items-center gap-2">
+          <AgentMarks agents={props.agents} size={15} />
+          <If when={props.project}><ProjectTag name={props.project!} testID={`${props.testID}-project`} /></If>
+        </View>
       </Button>
       <Button testID={`${props.testID}-action`} accessibilityLabel={props.action.label} disabled={props.action.disabled} onPress={props.action.onPress} class="mr-1 size-11 items-center justify-center rounded-full active:bg-accent disabled:opacity-50">
         <If when={props.action.busy} else={<Icon name={props.action.icon} size={20} tone={props.action.destructive ? "ink" : "faint"} />}><Spinner size={16} /></If>
@@ -355,11 +433,13 @@ function SkillsList(props: {
   onShowPlugins: () => void;
   onOpen: (skill: LogicalSkill) => void;
   onDelete: (skill: LogicalSkill) => void;
+  /** The project read: its rows carry its name. */
+  project?: string;
   nav: PageNav;
 }) {
   const state = () => skillsState();
   const inventory = () => skillsRequestData(state());
-  const filtered = () => props.filters.agents.length > 0 || props.filters.status !== "all" || props.filters.scope !== "all";
+  const filtered = () => props.filters.agents.length > 0 || props.filters.status !== "all";
   const offline = () => daemonState() !== "connected";
   const body = () => {
     if (!daemon()) return <EmptyState icon="server" title="No current server" detail="Choose one in Settings." action="Open Settings" onAction={() => props.nav.push({ name: "settings" })} />;
@@ -389,6 +469,7 @@ function SkillsList(props: {
               name={skill.name}
               summary={skill.description || readonlyReason || "Local Skill"}
               agents={skill.agents}
+              project={props.project && skillIsFromProject(skill) ? props.project : undefined}
               openLabel={`Open ${skill.name}`}
               onOpen={() => props.onOpen(skill)}
               action={{
@@ -413,7 +494,6 @@ function SkillsList(props: {
             <Chip label={skillAgentLabel(agent)} removeLabel={`Remove ${skillAgentLabel(agent)} filter`} onRemove={() => props.onRemoveFilter({ ...props.filters, agents: props.filters.agents.filter((item) => item !== agent) })} />
           ))}
           <If when={props.filters.status !== "all"}><Chip label={STATUS_LABEL[props.filters.status]} removeLabel={`Remove ${STATUS_LABEL[props.filters.status]} filter`} onRemove={() => props.onRemoveFilter({ ...props.filters, status: "all" })} /></If>
-          <If when={props.filters.scope !== "all"}><Chip label={SCOPE_LABEL[props.filters.scope]} removeLabel={`Remove ${SCOPE_LABEL[props.filters.scope]} filter`} onRemove={() => props.onRemoveFilter({ ...props.filters, scope: "all" })} /></If>
         </View></If>
       <OwnershipNotice count={props.pluginOwned} onView={props.onShowPlugins} />
       {body()}
@@ -442,6 +522,8 @@ function PluginsList(props: {
   onRemoveFilter: (next: PluginFilters) => void;
   onOpen: (plugin: LogicalPlugin) => void;
   onUninstall: (plugin: LogicalPlugin) => void;
+  /** The project read: the Plugins it turns on carry its name. */
+  project?: string;
   nav: PageNav;
 }) {
   const state = () => pluginsState();
@@ -464,6 +546,7 @@ function PluginsList(props: {
               name={plugin.displayName}
               summary={plugin.description || readonlyReason || "Local Plugin"}
               agents={plugin.agents.filter(isManaged)}
+              project={props.project && plugin.copies.some((copy) => copy.projectEnabled) ? props.project : undefined}
               openLabel={`Open ${plugin.displayName} Plugin details`}
               onOpen={() => props.onOpen(plugin)}
               action={{
@@ -495,7 +578,6 @@ function PluginsList(props: {
 }
 
 const STATUS_LABEL: Record<SkillStatusFilter, string> = { all: "All", enabled: "Enabled", disabled: "Disabled" };
-const SCOPE_LABEL: Record<SkillScopeFilter, string> = { all: "All", global: "Global", project: "Project" };
 const CAPABILITY_LABEL: Record<PluginCapabilityFilter, string> = { all: "All", uninstallable: "Uninstallable", readonly: "Read-only" };
 
 /** One exclusive choice inside a filter sheet. */
@@ -559,7 +641,6 @@ function SkillFilterSheet(props: { agents: ManagedSkillAgent[]; filters: SkillFi
       <Text class="text-title font-semibold" role="header">Filter Skills</Text>
       <AgentChoice title="Agents" agents={props.agents} value={props.filters.agents} onChange={(agents) => props.onChange({ ...props.filters, agents })} />
       <Choice testID="filter-status" title="Status" options={["all", "enabled", "disabled"] as const} labels={STATUS_LABEL} value={props.filters.status} onChange={(status) => props.onChange({ ...props.filters, status })} />
-      <Choice testID="filter-scope" title="Scope" options={["all", "global", "project"] as const} labels={SCOPE_LABEL} value={props.filters.scope} onChange={(scope) => props.onChange({ ...props.filters, scope })} />
       <SheetButtons onReset={() => props.onChange(NO_SKILL_FILTERS)} onDone={props.onClose} />
     </View>
   );

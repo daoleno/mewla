@@ -23,6 +23,7 @@ import { endedSessionHint } from "../../core/session/endedSessions";
 import type { Worker } from "../../core/sessions/workers";
 import { getInterfaceRenderModes, getWorkerAliases, setInterfaceRenderMode, setWorkerAlias, type StoredInterfaceRenderModes } from "../../core/sessions/deviceState";
 import { sessionRowModel } from "../../core/sessions/listRow";
+import { sessionSkillsPage } from "../../core/extensions/agentExtensionsModel";
 import { makeSessionKey } from "../../core/sessions/sessionKeys";
 import { presentWorker } from "../../core/sessions/workerPresentation";
 import { sessionStateWord } from "../../core/sessions/workerStatusPresentation";
@@ -529,6 +530,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   };
 
   const menuAnchor = createMenuAnchor();
+  /** Its agent's Skills and Plugins in its folder: the project is the Session's, not a guess. */
+  const skillsPage = () => sessionSkillsPage(kind(), shownWorker()?.cwd);
   // Brain's Session takes what Brain's menu does there, on the same terms (only rows that can act now): it keeps
   // its name, stopping it is Switch executor's, and its workspace is Browse workspace (not a repository to review).
   const menuItems = (): MenuItem[] => props.brain
@@ -542,6 +545,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       ...(dshWeb() ? [{ id: "web", label: "Open Web" }] : []),
       { id: "terminal", label: "New Terminal" },
       { id: "rename", label: "Rename" },
+      ...(skillsPage() ? [{ id: "skills", label: "Skills" }] : []),
       ...(link() ? [{ id: "work", label: "Open its Work" }] : []),
       ...(link()?.calendarItemId ? [{ id: "calendar", label: "Open in Calendar" }] : []),
       { id: "terminate", label: "Terminate", destructive: true },
@@ -553,6 +557,10 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     else if (action === "executor") openBrainHost();
     else if (action === "calendar") openCalendarOrigin();
     else if (action === "model") modelOpen.set(true);
+    else if (action === "skills") {
+      const page = untracked(skillsPage);
+      if (page) props.nav.push({ name: "extensions-agent", scope: page.scope, project: page.project });
+    }
     else if (action === "work") {
       const work = untracked(link)?.work;
       if (work) props.nav.push({ name: "workFile", id: work.id });

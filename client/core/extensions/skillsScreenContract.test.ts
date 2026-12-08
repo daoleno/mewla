@@ -88,16 +88,8 @@ describe("local Skills screen model", () => {
       filterLogicalSkills(rows, "", {
         agents: ["pi"],
         status: "enabled",
-        scope: "all",
       }).map((row) => row.name),
     ).toEqual(["pi-only"]);
-    expect(
-      filterLogicalSkills(rows, "review", {
-        agents: [],
-        status: "all",
-        scope: "project",
-      }).map((row) => row.name),
-    ).toEqual(["review"]);
   });
   test("keeps Agent membership when filtering disabled copies", () => {
     const disabled = skill("disabled-codex", false, {
@@ -111,7 +103,6 @@ describe("local Skills screen model", () => {
       filterLogicalSkills([logical!], "", {
         agents: ["codex"],
         status: "disabled",
-        scope: "all",
       }),
     ).toHaveLength(1);
   });

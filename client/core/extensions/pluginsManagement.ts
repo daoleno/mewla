@@ -39,6 +39,8 @@ export interface InstalledPluginCopy {
   version?: string;
   scope: "user";
   enabled: boolean;
+  /** The project the Plugins were read for turns this one on in its own settings. */
+  projectEnabled: boolean;
   host: PluginHost;
   source: PluginSource;
   rootPath: string;
@@ -53,6 +55,8 @@ export interface InstalledPluginCopy {
 
 export interface PluginInventory {
   generatedAt: string;
+  /** The project read; absent for the global list. */
+  cwd?: string;
   installed: InstalledPluginCopy[];
   available: AvailablePlugin[];
   warnings: string[];
@@ -179,6 +183,7 @@ export function normalizePluginsInventory(value: unknown): PluginInventory {
   }
   return {
     generatedAt,
+    cwd: boundedString(raw.cwd, 4096) || undefined,
     installed,
     available,
     warnings: (Array.isArray(raw.warnings) ? raw.warnings : [])
@@ -461,6 +466,7 @@ function normalizeInstalledPluginCopy(
     version: boundedString(raw.version, 64) || undefined,
     scope: "user",
     enabled: raw.enabled,
+    projectEnabled: raw.project_enabled === true,
     host: host as PluginHost,
     source: source as PluginSource,
     rootPath,

@@ -62,7 +62,10 @@ export interface InstalledSkill {
 
 export interface SkillsInventory {
   generatedAt: string;
+  /** The project read; absent when none was asked for, or the computer dropped a folder it does not have. */
   cwd?: string;
+  /** The folders this computer's Sessions work in that are there now, newest first: the projects one can read. */
+  projects: string[];
   skills: InstalledSkill[];
   agents: SkillAgentSupport[];
   executors?: ExecutorSupport[];
@@ -216,12 +219,27 @@ export function normalizeSkillsInventory(value: unknown): SkillsInventory {
   return {
     generatedAt,
     cwd: boundedString(raw.cwd, 4096) || undefined,
+    projects: normalizeProjects(raw.projects),
     skills,
     agents,
     executors: executors.length ? executors : undefined,
     warnings: normalizeWarnings(raw.warnings),
     mutationOperations: operations,
   };
+}
+
+const MAX_PROJECTS = 24;
+
+/** Folder paths, each once; anything else is dropped (a daemon without the list offers no project). */
+function normalizeProjects(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const candidate of value) {
+    const path = boundedString(candidate, 4096);
+    if (path && !out.includes(path)) out.push(path);
+    if (out.length === MAX_PROJECTS) break;
+  }
+  return out;
 }
 
 function normalizeInstalledSkill(value: unknown): InstalledSkill | null {

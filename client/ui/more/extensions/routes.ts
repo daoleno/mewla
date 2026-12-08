@@ -5,4 +5,5 @@ export type ExtensionsPage =
   | { name: "extensions" }
   | { name: "extensions-service"; id: string }
   | { name: "extensions-tools"; service: string; account?: string }
-  | { name: "extensions-agent"; scope: AgentExtensionsScope };
+  /** `project`: the folder whose Skills and Plugins are listed beside the global ones (a Session's). */
+  | { name: "extensions-agent"; scope: AgentExtensionsScope; project?: string };

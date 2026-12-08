@@ -23,7 +23,7 @@ function placePageOf(route: Route): PlacePage | null {
     case "settings-computer": case "settings-license": return { name: route.name, id: route.id };
     case "friends-post": case "friends-person": case "extensions-service": return { name: route.name, id: route.id };
     case "extensions-tools": return { name: route.name, service: route.service, ...(route.account ? { account: route.account } : {}) };
-    case "extensions-agent": return { name: route.name, scope: route.scope };
+    case "extensions-agent": return { name: route.name, scope: route.scope, ...(route.project ? { project: route.project } : {}) };
     case "workFile": return { name: route.name, id: route.id };
     case "settings-providers": case "settings-agents": case "settings-friends": case "settings-iphone": case "settings-phone":
     case "settings-virtual-screen": case "settings-pet": case "settings-licenses":
@@ -81,7 +81,7 @@ function pagesUnder(page: PlacePage): Route[] {
   switch (page.name) {
     case "workFile": case "workDetail": return [];
     case "settings-license": return [{ name: "settings-licenses" }, page];
-    case "extensions-agent": return [{ name: "extensions-agent", scope: isAgentExtensionsScope(page.scope) ? page.scope : "shared" }];
+    case "extensions-agent": return [{ name: "extensions-agent", scope: isAgentExtensionsScope(page.scope) ? page.scope : "shared", ...(page.project ? { project: page.project } : {}) }];
     default: return [page as Route];
   }
 }

@@ -84,8 +84,11 @@ type InstalledSkill struct {
 }
 
 type Inventory struct {
-	GeneratedAt        time.Time           `json:"generated_at"`
-	CWD                string              `json:"cwd,omitempty"`
+	GeneratedAt time.Time `json:"generated_at"`
+	CWD         string    `json:"cwd,omitempty"`
+	// Projects are the folders on this computer the person's Sessions work in, newest first: the
+	// projects a Skills read can be asked for. The server fills them; discovery never guesses one.
+	Projects           []string            `json:"projects,omitempty"`
 	Skills             []InstalledSkill    `json:"skills"`
 	Agents             []AgentSupport      `json:"agents"`
 	Executors          []ExecutorSupport   `json:"executors,omitempty"`

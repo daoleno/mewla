@@ -1,4 +1,4 @@
-import { effect, signal, untracked } from "nsh";
+import { signal, untracked } from "nsh";
 import { failureText, type Daemon } from "../../../../core/more/daemon";
 import { groupLogicalPlugins } from "../../../../core/extensions/pluginsScreenModel";
 import { evaluatePluginUninstall, reconcilePluginUninstallInventory } from "../../../../core/extensions/pluginsScreenModel";
@@ -18,8 +18,6 @@ import {
   type SkillsInventory,
   type SkillsRequestState,
 } from "../../../../core/extensions/skillsManagement";
-import { selectStableSkillsProjectCwd } from "../../../../core/extensions/skillsScreenModel";
-import { workers } from "../../../session";
 import { daemon } from "../../daemon";
 import { showAlert } from "../../../shell/alert";
 
@@ -41,14 +39,13 @@ export const inspectState = signal<SkillsRequestState<PackageDetail>>(createSkil
 export const preparing = signal("");
 export const notice = signal<MutationNotice | null>(null);
 /**
- * The project the Skills are read for: the folder of the current computer's
- * newest Session, kept while a Session still works there (so agents taking
- * turns in two folders don't flip the list). "" with no Session: global Skills.
+ * The project whose Skills and Plugins are read beside the global ones: chosen
+ * on the page (or by the Session that opened it), never guessed. "" reads the
+ * global ones only. Another computer starts global again.
  */
 export const projectCwd = signal("");
 
 let serverId = "";
-let projectServer: string | null = null;
 let skillsGeneration = 0;
 let pluginsGeneration = 0;
 let inspectGeneration = 0;
@@ -56,27 +53,27 @@ let inspectGeneration = 0;
 let sideReads = 0;
 let mutationOwner = 0;
 
-// Another project: its Skills are read again and the inspector of the last one closes.
-effect(() => {
-  const list = workers();
-  const id = daemon()?.server.id ?? null;
-  untracked(() => {
-    const previous = projectServer === id ? projectCwd() : "";
-    projectServer = id;
-    const next = selectStableSkillsProjectCwd(list, id, previous);
-    if (next === projectCwd()) return;
-    projectCwd.set(next);
-    const wasRead = skillsState().status !== "idle";
-    skillsGeneration++;
-    inspectGeneration++;
-    skillsState.set(createSkillsRequestState());
-    inspected.set(null);
-    inspectState.set(createSkillsRequestState());
-    notice.set(null);
-    // Before `followComputer` has taken a new computer, its own first read uses this project.
-    if (wasRead && id && id === serverId) void refreshSkills();
-  });
-});
+/**
+ * Reads another project's Skills and Plugins (or the global ones for ""): what
+ * the last one listed, and its inspector, go at once. `read: false` only sets
+ * it, for a page that reads by itself as it opens.
+ */
+export function chooseProject(path: string, options: { read?: boolean } = {}): void {
+  const next = path.trim();
+  if (next === untracked(projectCwd)) return;
+  projectCwd.set(next);
+  skillsGeneration++;
+  pluginsGeneration++;
+  inspectGeneration++;
+  mutationOwner++;
+  skillsState.set(createSkillsRequestState());
+  pluginsState.set(createSkillsRequestState());
+  inspected.set(null);
+  inspectState.set(createSkillsRequestState());
+  preparing.set("");
+  notice.set(null);
+  if (options.read !== false && computer()?.state === "connected") refreshAll();
+}
 
 function computer(): Daemon | null {
   const current = untracked(daemon);
@@ -87,6 +84,7 @@ function computer(): Daemon | null {
 export function followComputer(id: string): void {
   if (id === serverId) return;
   serverId = id;
+  projectCwd.set("");
   skillsGeneration++;
   pluginsGeneration++;
   inspectGeneration++;
@@ -129,7 +127,7 @@ export async function refreshPlugins(): Promise<PluginInventory | undefined> {
     return undefined;
   }
   try {
-    const inventory = await getPluginsInventory(current, { generation });
+    const inventory = await getPluginsInventory(current, { generation, cwd: untracked(projectCwd) });
     if (generation !== pluginsGeneration) return undefined;
     pluginsState.set(completeSkillsRequest(untracked(pluginsState), generation, inventory, inventory.installed.length === 0));
     return inventory;

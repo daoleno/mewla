@@ -31,6 +31,7 @@ const plugin = (name: string, host: InstalledPluginCopy["host"]): InstalledPlugi
   marketplace: "market",
   scope: "user",
   enabled: true,
+  projectEnabled: false,
   host,
   source: "manager",
   rootPath: `/home/test/${host}/${name}`,

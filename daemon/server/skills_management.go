@@ -84,6 +84,9 @@ func (s *Server) handleSkillsInventory(conn *websocket.Conn, raw clientMessage) 
 	}
 	go func() {
 		inventory, err := skillmgmt.DiscoverInventory(skillsInventoryOptions(s, ctx, raw.Cwd))
+		if err == nil {
+			inventory.Projects = s.skillsProjects()
+		}
 		if !s.claimSkillsInventory(conn, next) {
 			return
 		}

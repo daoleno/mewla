@@ -40,6 +40,7 @@ function copy(
     version: "1.2.3",
     scope: "user",
     enabled: true,
+    projectEnabled: false,
     host,
     source: "manager",
     rootPath: `/home/test/.${host}/plugins/cache/${marketplace}/${name}/1.2.3`,

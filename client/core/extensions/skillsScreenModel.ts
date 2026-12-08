@@ -15,12 +15,10 @@ export const MANAGED_SKILL_AGENTS: readonly ManagedSkillAgent[] = [
 ];
 
 export type SkillStatusFilter = "all" | "enabled" | "disabled";
-export type SkillScopeFilter = "all" | "global" | "project";
 
 export interface SkillFilters {
   agents: ManagedSkillAgent[];
   status: SkillStatusFilter;
-  scope: SkillScopeFilter;
 }
 
 export interface LogicalSkill {
@@ -41,55 +39,56 @@ export interface SkillTreeNode {
   children: SkillTreeNode[];
 }
 
-interface SkillsProjectCandidate {
-  serverId: string;
-  cwd?: string;
-  updated_at?: number;
+/** The project a Skills read is for, as the page shows it. */
+export type SkillsProjectView =
+  | { kind: "global" }
+  | { kind: "project"; path: string; name: string }
+  /** Asked for, but its folder is not on the computer: the global Skills are listed. */
+  | { kind: "gone"; path: string; name: string };
+
+/** A folder's last name ("/srv/app/" → "app", "C:\\work\\app" → "app"). */
+export function projectFolderName(path: string): string {
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  return parts[parts.length - 1] ?? path;
 }
 
 /**
- * Keep the Skills query context stable while Agent activity streams in.
- * `updated_at` is runtime activity, so using its latest value as a live query
- * key makes the selected cwd oscillate between active Sessions. We only use it
- * to choose an initial/fallback cwd; an existing cwd remains selected while it
- * is still represented on the current server.
+ * What the page names: Global with no project chosen; the project while it is
+ * read and once the computer read it; gone when the computer answered without
+ * it (it drops a folder it does not have).
  */
-export function selectStableSkillsProjectCwd(
-  agents: readonly SkillsProjectCandidate[],
-  serverId: string | null | undefined,
-  previousCwd: string,
-): string {
-  if (!serverId) return "";
-  const candidates = agents.filter(
-    (agent) => agent.serverId === serverId && agent.cwd?.trim(),
-  );
-  const retained = previousCwd.trim();
-  if (
-    retained &&
-    candidates.some((agent) => agent.cwd?.trim() === retained)
-  ) {
-    return retained;
-  }
-  return (
-    [...candidates].sort(
-      (a, b) =>
-        (b.updated_at || 0) - (a.updated_at || 0) ||
-        (a.cwd?.trim() || "").localeCompare(b.cwd?.trim() || ""),
-    )[0]?.cwd?.trim() || ""
-  );
-}
-
-/**
- * Whether the project asked for was read. The daemon drops a project folder it
- * does not have (a deleted worktree, a Session of another computer) and lists
- * the global Skills; nothing then claims the project's scope.
- */
-export function skillsProjectWasRead(
+export function skillsProjectView(
+  requested: string,
   inventory: { cwd?: string } | undefined,
-  requestedCwd: string,
-): boolean {
-  if (!requestedCwd.trim()) return false;
-  return !inventory || Boolean(inventory.cwd);
+): SkillsProjectView {
+  const path = requested.trim();
+  if (!path) return { kind: "global" };
+  const name = projectFolderName(path);
+  return inventory && !inventory.cwd ? { kind: "gone", path, name } : { kind: "project", path, name };
+}
+
+export interface SkillsProjectChoice {
+  path: string;
+  name: string;
+}
+
+/**
+ * The projects the picker offers: the computer's (its Sessions' folders that
+ * are there, newest first), and the chosen one first when it is not among
+ * them (a folder gone since, or one a Session opened the page on).
+ */
+export function skillsProjectChoices(
+  projects: readonly string[],
+  requested: string,
+): SkillsProjectChoice[] {
+  const chosen = requested.trim();
+  const paths = chosen && !projects.includes(chosen) ? [chosen, ...projects] : [...projects];
+  return paths.map((path) => ({ path, name: projectFolderName(path) }));
+}
+
+/** Whether a Skill has a copy in the project read (it is listed under that project's name). */
+export function skillIsFromProject(skill: { copies: readonly { scope: string }[] }): boolean {
+  return skill.copies.some((copy) => copy.scope === "project");
 }
 
 const agentOrder = new Map(
@@ -147,11 +146,6 @@ export function filterLogicalSkills(
     .filter((skill) => {
       if (filters.status === "enabled" && !skill.enabled) return false;
       if (filters.status === "disabled" && skill.enabled) return false;
-      if (
-        filters.scope !== "all" &&
-        !skill.copies.some((copy) => copy.scope === filters.scope)
-      )
-        return false;
       if (
         filters.agents.length > 0 &&
         !filters.agents.some((agent) => skill.agents.includes(agent))

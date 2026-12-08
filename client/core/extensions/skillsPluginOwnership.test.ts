@@ -32,6 +32,7 @@ const pluginCopy = (
   marketplace: "mewla-plugins",
   scope: "user",
   enabled: true,
+  projectEnabled: false,
   host: "claude" as PluginHost,
   source: "manager",
   rootPath: "/home/test/.claude/plugins/design",

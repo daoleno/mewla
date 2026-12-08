@@ -69,7 +69,7 @@ function detail(copy: Skill, files: File[], path: string | undefined, content: s
 }
 
 /** A computer with these Skills and Plugins; `inspect` answers each `skills_inspect`. */
-function computer(state: { skills: unknown[]; plugins?: unknown[] }, inspect: (body: Body) => unknown = () => null, extra: (type: string, body: Body) => unknown = () => null) {
+function computer(state: { skills: unknown[]; plugins?: unknown[]; projects?: string[]; inProject?: Record<string, unknown[]>; gone?: string[] }, inspect: (body: Body) => unknown = () => null, extra: (type: string, body: Body) => unknown = () => null) {
   const asked: Array<{ type: string; body: Body }> = [];
   return {
     asked,
@@ -81,8 +81,10 @@ function computer(state: { skills: unknown[]; plugins?: unknown[] }, inspect: (b
         handlers: {
           "app.daemon": ({ type, body }: { type: string; body: Body }) => {
             asked.push({ type, body });
-            if (type === "skills_inventory") return { reply: "skills_inventory", generation: body.generation, inventory: { generated_at: NOW, cwd: body.cwd, skills: state.skills, agents: [], mutation_operations: ["delete"], warnings: [] } };
-            if (type === "plugins_inventory") return { reply: "plugins_inventory", generation: body.generation, inventory: { generated_at: NOW, installed: state.plugins ?? [], available: [], warnings: [] } };
+            // A folder the computer does not have is dropped: it answers with the global Skills and no cwd.
+            const cwd = typeof body.cwd === "string" && !state.gone?.includes(body.cwd) ? body.cwd : undefined;
+            if (type === "skills_inventory") return { reply: "skills_inventory", generation: body.generation, inventory: { generated_at: NOW, cwd, projects: state.projects ?? [], skills: [...state.skills, ...(cwd ? state.inProject?.[cwd] ?? [] : [])], agents: [], mutation_operations: ["delete"], warnings: [] } };
+            if (type === "plugins_inventory") return { reply: "plugins_inventory", generation: body.generation, inventory: { generated_at: NOW, cwd, installed: state.plugins ?? [], available: [], warnings: [] } };
             if (type === "skills_inspect") {
               const answer = inspect(body);
               if (answer && typeof answer === "object" && "error" in answer) return answer;
@@ -100,49 +102,69 @@ const codex = { name: "extensions-agent", scope: "codex" };
 const session = (cwd: string, updatedAt: number) => ({ key: cwd, id: cwd, serverId: "s1", serverName: "Desk", serverUrl: "", name: "claude", status: "running", cwd, updated_at: updatedAt, summary: "", last_output_lines: [] });
 
 describe("Project Skills", () => {
-  test("Skills are read for the folder the newest Session works in, and the page names that project", async () => {
-    const project = skill("deploy", { scope: "project", location: "Codex project Skills", root_path: "/repo/alpha/.codex/skills/deploy", canonical_path: "/repo/alpha/.codex/skills/deploy", allowed_root: "/repo/alpha/.codex/skills" });
-    const c = computer({ skills: [skill("review"), project] });
-    const app = await open(HARNESS, c.host(codex, [session("/repo/beta", 10), session("/repo/alpha/", 20)]));
-    await app.waitFor("id:skill-deploy");
-    expect(c.last("skills_inventory")!.cwd).toBe("/repo/alpha/");
-    await app.waitFor("label:Project alpha");
-    await app.waitFor("text:alpha");
-    // The Project scope filter finds it.
-    await app.press("id:skills-filter");
-    await app.press("id:filter-scope-project");
-    await app.press("id:filter-done");
-    await app.waitUntil(() => !app.shows("id:skill-review"));
-    expect(app.shows("id:skill-deploy")).toBe(true);
-  });
+  const deploy = skill("deploy", { scope: "project", location: "Codex project Skills", root_path: "/repo/alpha/.agents/skills/deploy", canonical_path: "/repo/alpha/.agents/skills/deploy", allowed_root: "/repo/alpha/.agents/skills" });
+  const projects = ["/repo/alpha", "/repo/beta"];
 
-  test("another project reads its Skills again and closes the inspector of the last one; alternating activity does not", async () => {
-    const review = skill("review");
-    const c = computer({ skills: [review] }, (body) => detail(review, [{ path: "SKILL.md" }], body.path as string | undefined, "Read the diff."));
-    const app = await open(HARNESS, c.host(codex, [session("/repo/alpha", 20), session("/repo/beta", 10)]));
-    await app.waitFor("id:skill-review");
-    await app.press("id:skill-review");
-    await app.waitFor("id:skill-inspector");
-    const reads = c.count("skills_inventory");
-    // Beta is busier now, but alpha still has a Session: nothing changes.
-    await app.host.send("app.workers", [session("/repo/alpha", 20), session("/repo/beta", 30)]);
-    await app.wait(50);
-    expect(c.count("skills_inventory")).toBe(reads);
-    expect(app.shows("id:skill-inspector")).toBe(true);
-    // Alpha's Session is gone: beta is the project now.
-    await app.host.send("app.workers", [session("/repo/beta", 30)]);
-    await app.waitUntil(() => c.count("skills_inventory") > reads);
-    expect(c.last("skills_inventory")!.cwd).toBe("/repo/beta");
-    await app.waitFor("label:Project beta");
-    expect(app.shows("id:skill-inspector")).toBe(false);
-  });
-
-  test("without a Session the global Skills are read and no project is named", async () => {
-    const c = computer({ skills: [skill("review")] });
-    const app = await open(HARNESS, c.host(codex));
+  test("the page opens on the global Skills, whatever Session was busy last", async () => {
+    const c = computer({ skills: [skill("review")], projects, inProject: { "/repo/alpha": [deploy] } });
+    const app = await open(HARNESS, c.host(codex, [session("/repo/alpha", 20)]));
     await app.waitFor("id:skill-review");
     expect(c.last("skills_inventory")!.cwd).toBeUndefined();
-    expect(app.shows("id:project-scope")).toBe(false);
+    expect(c.last("plugins_inventory")!.cwd).toBeUndefined();
+    await app.waitFor("label:Global, choose a project");
+    expect(app.shows("id:skill-deploy")).toBe(false);
+  });
+
+  test("picking a project lists its Skills under its name beside the global ones; Global again drops them", async () => {
+    const c = computer({ skills: [skill("review")], plugins: [plugin("helper", { project_enabled: true })], projects, inProject: { "/repo/alpha": [deploy] } });
+    const app = await open(HARNESS, c.host(codex));
+    // Codex opens on its plugins; globally none carries a project.
+    await app.waitFor("id:plugin-helper");
+    expect(app.shows("id:plugin-helper-project")).toBe(false);
+    await app.press("id:agent-section-skills");
+    await app.waitFor("id:skill-review");
+    await app.press("id:project-scope");
+    await app.waitFor("id:project-picker");
+    expect(app.shows("id:project-alpha")).toBe(true);
+    expect(app.shows("id:project-beta")).toBe(true);
+    await app.press("id:project-alpha");
+    await app.waitFor("id:skill-deploy");
+    expect(c.last("skills_inventory")!.cwd).toBe("/repo/alpha");
+    expect(c.last("plugins_inventory")!.cwd).toBe("/repo/alpha");
+    await app.waitFor("label:Project alpha, choose another");
+    // The project's own Skill carries its name; a global one does not.
+    expect(app.shows("id:skill-deploy-project")).toBe(true);
+    expect(app.shows("id:skill-review-project")).toBe(false);
+    await app.press("id:agent-section-plugins");
+    await app.waitFor("id:plugin-helper-project");
+    await app.press("id:agent-section-skills");
+
+    await app.press("id:project-scope");
+    await app.press("id:project-global");
+    await app.waitUntil(() => !app.shows("id:skill-deploy"));
+    expect(c.last("skills_inventory")!.cwd).toBeUndefined();
+    await app.waitFor("label:Global, choose a project");
+    expect(app.shows("id:skill-review")).toBe(true);
+  });
+
+  test("a project whose folder is gone is named as gone, and only the global Skills are listed", async () => {
+    const c = computer({ skills: [skill("review")], projects: ["/repo/beta"], gone: ["/repo/gone"] });
+    const app = await open(HARNESS, c.host({ ...codex, project: "/repo/gone" }));
+    await app.waitFor("id:skill-review");
+    expect(c.last("skills_inventory")!.cwd).toBe("/repo/gone");
+    await app.waitFor("label:Project gone, folder not on this computer, choose another");
+    // The picker still shows it, first and chosen, so another one (or Global) is one tap away.
+    await app.press("id:project-scope");
+    await app.waitFor("label:gone, folder not on this computer, chosen");
+    await app.press("id:project-beta");
+    await app.waitFor("label:Project beta, choose another");
+  });
+
+  test("a page opened on a Session's folder reads that project first, with no global read before it", async () => {
+    const c = computer({ skills: [skill("review")], projects, inProject: { "/repo/alpha": [deploy] } });
+    const app = await open(HARNESS, c.host({ ...codex, project: "/repo/alpha" }));
+    await app.waitFor("id:skill-deploy");
+    expect(c.asked.filter((entry) => entry.type === "skills_inventory").map((entry) => entry.body.cwd)).toEqual(["/repo/alpha"]);
   });
 });
 

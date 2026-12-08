@@ -102,3 +102,22 @@ export function joinAgentLabels(agents: readonly ManagedSkillAgent[]): string {
   if (labels.length <= 1) return labels[0] ?? "";
   return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
 }
+
+/**
+ * Where a Session's Skills are: its agent's page, read for the Session's folder.
+ * Codex and Antigravity keep a project's Skills in the shared .agents/skills,
+ * so theirs open on Shared. A shell, DSH or a Session without a folder has none.
+ */
+export function sessionSkillsPage(
+  kind: string,
+  cwd: string | undefined,
+): { scope: AgentExtensionsScope; project: string } | null {
+  const project = cwd?.trim() ?? "";
+  if (!project) return null;
+  switch (kind) {
+    case "claude": return { scope: "claude-code", project };
+    case "grok": case "opencode": case "pi": return { scope: kind, project };
+    case "codex": case "antigravity": return { scope: "shared", project };
+    default: return null;
+  }
+}

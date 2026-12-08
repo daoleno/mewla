@@ -69,7 +69,7 @@ func (s *Server) handlePluginsInventory(conn *websocket.Conn, raw clientMessage)
 		})
 	}
 	go func() {
-		options := skillsInventoryOptions(s, ctx, "")
+		options := skillsInventoryOptions(s, ctx, raw.Cwd)
 		inventory, err := skillmgmt.DiscoverPluginInventory(
 			options,
 			s.pluginRuntime,

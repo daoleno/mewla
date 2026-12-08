@@ -72,7 +72,7 @@ func (runtime *fakePluginRuntime) List(_ context.Context, host PluginHost, _ Inv
 		for _, entry := range installedEntries {
 			installed = append(installed, map[string]any{
 				"id": entry.pluginID, "version": entry.version, "scope": "user",
-				"enabled": entry.enabled, "installPath": entry.rootPath,
+				"enabled": entry.enabled, "projectEnabled": entry.projectEnabled, "installPath": entry.rootPath,
 			})
 		}
 		envelope["installed"] = installed
@@ -852,5 +852,35 @@ func TestMissingProjectFolderStillListsGlobalPlugins(t *testing.T) {
 	}
 	if len(inventory.Installed) != 1 || len(inventory.Warnings) == 0 || !strings.Contains(inventory.Warnings[0], "project folder is not on this computer") {
 		t.Fatalf("inventory = %#v", inventory)
+	}
+}
+
+func TestPluginListRunsInTheFolderAsked(t *testing.T) {
+	options := pluginTestOptions(t)
+	if got := pluginListDir(options); got != options.Home {
+		t.Fatalf("global list dir = %q, want home %q", got, options.Home)
+	}
+	options.CWD = "/srv/app"
+	if got := pluginListDir(options); got != "/srv/app" {
+		t.Fatalf("project list dir = %q", got)
+	}
+}
+
+func TestProjectEnabledPluginIsMarkedOnlyForAProject(t *testing.T) {
+	runtime := newFakePluginRuntime()
+	options := pluginTestOptions(t)
+	entry := addManagedPlugin(t, runtime, options, PluginHostClaude, "reviewer", "market", "1.0.0")
+	entry.projectEnabled = true
+	runtime.installed[PluginHostClaude] = []managerInstalledPlugin{entry}
+
+	global, err := DiscoverPluginInventory(options, runtime)
+	if err != nil || len(global.Installed) != 1 || global.Installed[0].ProjectEnabled || global.CWD != "" {
+		t.Fatalf("global = %+v err = %v", global, err)
+	}
+	project := t.TempDir()
+	options.CWD = project
+	scoped, err := DiscoverPluginInventory(options, runtime)
+	if err != nil || len(scoped.Installed) != 1 || !scoped.Installed[0].ProjectEnabled || scoped.CWD != project {
+		t.Fatalf("project = %+v err = %v", scoped, err)
 	}
 }

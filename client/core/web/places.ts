@@ -94,7 +94,7 @@ export type PlacePage =
   | { name: "friends-blocked" }
   | { name: "extensions-service"; id: string }
   | { name: "extensions-tools"; service: string; account?: string }
-  | { name: "extensions-agent"; scope: string }
+  | { name: "extensions-agent"; scope: string; project?: string }
   | { name: "workFile"; id: string }
   | { name: "workDetail"; id: string };
 
@@ -135,7 +135,7 @@ function pagePath(page: PlacePage): string {
     case "friends-person": return `/friends/person/${e(page.id)}`;
     case "extensions-service": return `/extensions/${e(page.id)}`;
     case "extensions-tools": return `/extensions/${e(page.service)}/tools${page.account ? `?account=${e(page.account)}` : ""}`;
-    case "extensions-agent": return `/extensions/agents/${e(page.scope)}`;
+    case "extensions-agent": return `/extensions/agents/${e(page.scope)}${page.project ? `?project=${e(page.project)}` : ""}`;
     case "workFile": return `/work/${e(page.id)}`;
     case "workDetail": return `/work-detail/${e(page.id)}`;
     default: {
@@ -163,7 +163,7 @@ function pageOfSegments(first: string, rest: string[], params: URLSearchParams):
     case "extensions":
     case "plugins":
       if (!second) return null;
-      if (second === "agents") return third ? { name: "extensions-agent", scope: third } : null;
+      if (second === "agents") return third ? { name: "extensions-agent", scope: third, ...(params.get("project") ? { project: params.get("project")! } : {}) } : null;
       if (third === "tools") return { name: "extensions-tools", service: second, ...(params.get("account") ? { account: params.get("account")! } : {}) };
       return { name: "extensions-service", id: second };
     case "work":

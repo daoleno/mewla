@@ -114,8 +114,8 @@ export async function deleteSkill(daemon: Daemon, identity: SkillDeleteIdentity)
   return result;
 }
 
-export async function getPluginsInventory(daemon: Daemon, options: { generation: number }): Promise<PluginInventory> {
-  const frame = await codedRequest<{ generation?: number; inventory?: unknown }>(daemon, "plugins_inventory", { generation: options.generation }, {
+export async function getPluginsInventory(daemon: Daemon, options: { generation: number; cwd?: string }): Promise<PluginInventory> {
+  const frame = await codedRequest<{ generation?: number; inventory?: unknown }>(daemon, "plugins_inventory", { generation: options.generation, cwd: options.cwd || undefined }, {
     reply: "plugins_inventory",
     errors: ["plugins_inventory_error"],
     timeoutMs: PLUGINS_INVENTORY_TIMEOUT_MS,

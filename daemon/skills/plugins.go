@@ -86,32 +86,36 @@ type PluginCapability struct {
 }
 
 type InstalledPluginCopy struct {
-	CopyID        string            `json:"copy_id"`
-	PluginID      string            `json:"plugin_id"`
-	Name          string            `json:"name"`
-	DisplayName   string            `json:"display_name,omitempty"`
-	Description   string            `json:"description,omitempty"`
-	Marketplace   string            `json:"marketplace"`
-	Version       string            `json:"version,omitempty"`
-	Scope         string            `json:"scope"`
-	Enabled       bool              `json:"enabled"`
-	Host          PluginHost        `json:"host"`
-	Source        PluginSource      `json:"source"`
-	RootPath      string            `json:"root_path"`
-	CanonicalPath string            `json:"canonical_path"`
-	AllowedRoot   string            `json:"allowed_root"`
-	Location      string            `json:"location"`
-	Revision      string            `json:"revision"`
-	Agents        []Agent           `json:"agents"`
-	Components    []PluginComponent `json:"components"`
-	Capability    PluginCapability  `json:"capability"`
+	CopyID      string `json:"copy_id"`
+	PluginID    string `json:"plugin_id"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+	Description string `json:"description,omitempty"`
+	Marketplace string `json:"marketplace"`
+	Version     string `json:"version,omitempty"`
+	Scope       string `json:"scope"`
+	Enabled     bool   `json:"enabled"`
+	// ProjectEnabled: the project the inventory was read for turns this Plugin on in its own settings.
+	ProjectEnabled bool              `json:"project_enabled,omitempty"`
+	Host           PluginHost        `json:"host"`
+	Source         PluginSource      `json:"source"`
+	RootPath       string            `json:"root_path"`
+	CanonicalPath  string            `json:"canonical_path"`
+	AllowedRoot    string            `json:"allowed_root"`
+	Location       string            `json:"location"`
+	Revision       string            `json:"revision"`
+	Agents         []Agent           `json:"agents"`
+	Components     []PluginComponent `json:"components"`
+	Capability     PluginCapability  `json:"capability"`
 }
 
 type PluginInventory struct {
-	GeneratedAt time.Time             `json:"generated_at"`
-	Installed   []InstalledPluginCopy `json:"installed"`
-	Available   []AvailablePlugin     `json:"available"`
-	Warnings    []string              `json:"warnings,omitempty"`
+	GeneratedAt time.Time `json:"generated_at"`
+	// CWD is the project the Plugins were read for; empty for the global list.
+	CWD       string                `json:"cwd,omitempty"`
+	Installed []InstalledPluginCopy `json:"installed"`
+	Available []AvailablePlugin     `json:"available"`
+	Warnings  []string              `json:"warnings,omitempty"`
 }
 
 type PluginMutationRequest struct {
@@ -215,6 +219,9 @@ func (runtime *nativePluginRuntime) List(ctx context.Context, host PluginHost, o
 	defer cancel()
 	command := exec.CommandContext(commandCtx, path, args...)
 	command.Env = pluginCommandEnv(options)
+	// Claude reads a project's settings from the folder it runs in: the global list runs at home,
+	// a project's in that project, never in whatever folder the daemon was started from.
+	command.Dir = pluginListDir(options)
 	output, err := command.Output()
 	if err != nil {
 		if errors.Is(commandCtx.Err(), context.DeadlineExceeded) {
@@ -239,6 +246,13 @@ func (runtime *nativePluginRuntime) Execute(ctx context.Context, host PluginHost
 		return MutationExecution{}, fmt.Errorf("unsupported Plugin host %q", host)
 	}
 	return executeCommandTokens(ctx, binary, args, options, PluginMutationTimeoutForOperation(args), pluginCommandEnv(options.InventoryOptions))
+}
+
+func pluginListDir(options InventoryOptions) string {
+	if options.CWD != "" {
+		return options.CWD
+	}
+	return options.Home
 }
 
 func pluginListCommand(host PluginHost, includeAvailable bool) (string, []string, error) {
@@ -306,11 +320,12 @@ func replaceEnvironment(base []string, overrides map[string]string) []string {
 
 type claudeCatalogEnvelope struct {
 	Installed []struct {
-		ID          string `json:"id"`
-		Version     string `json:"version"`
-		Scope       string `json:"scope"`
-		Enabled     bool   `json:"enabled"`
-		InstallPath string `json:"installPath"`
+		ID             string `json:"id"`
+		Version        string `json:"version"`
+		Scope          string `json:"scope"`
+		Enabled        bool   `json:"enabled"`
+		ProjectEnabled bool   `json:"projectEnabled"`
+		InstallPath    string `json:"installPath"`
 	} `json:"installed"`
 	Available []struct {
 		PluginID        string `json:"pluginId"`
@@ -354,8 +369,10 @@ type managerInstalledPlugin struct {
 	marketplace string
 	version     string
 	enabled     bool
-	host        PluginHost
-	rootPath    string
+	// projectEnabled: the folder the catalog was read in turns the Plugin on.
+	projectEnabled bool
+	host           PluginHost
+	rootPath       string
 }
 
 func DiscoverPluginInventory(options InventoryOptions, runtime PluginRuntime) (PluginInventory, error) {
@@ -396,6 +413,7 @@ func DiscoverPluginInventory(options InventoryOptions, runtime PluginRuntime) (P
 	}
 	return PluginInventory{
 		GeneratedAt: now().UTC(),
+		CWD:         normalized.CWD,
 		Installed:   installed,
 		Available:   available,
 		Warnings:    warnings,
@@ -463,7 +481,7 @@ func parseClaudeCatalog(data []byte) managerSnapshot {
 		}
 		snapshot.installed = append(snapshot.installed, managerInstalledPlugin{
 			pluginID: entry.ID, name: name, marketplace: marketplace,
-			version: version, enabled: entry.Enabled, host: PluginHostClaude, rootPath: rootPath,
+			version: version, enabled: entry.Enabled, projectEnabled: entry.ProjectEnabled, host: PluginHostClaude, rootPath: rootPath,
 		})
 		installedIDs[entry.ID] = struct{}{}
 	}
@@ -563,6 +581,7 @@ func managerPluginCopy(options InventoryOptions, entry managerInstalledPlugin) (
 	}
 	allowedRoot := filepath.Join(pluginCacheRoot(options, entry.host), entry.marketplace, entry.name)
 	copy := buildPluginCopy(entry.host, PluginSourceManager, entry.pluginID, entry.name, entry.marketplace, entry.version, rootPath, allowedRoot, entry.enabled)
+	copy.ProjectEnabled = entry.projectEnabled && options.CWD != ""
 	reason := localPluginUninstallReason(copy)
 	copy.Capability = PluginCapability{CanUninstall: reason == "", Reason: reason}
 	if reason != "" {

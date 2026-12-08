@@ -25,6 +25,19 @@ async function sessionChat() {
   return app;
 }
 
+describe("a Session's Skills", () => {
+  test("⋯ › Skills opens its agent's page read for the Session's folder, not a guessed one", async () => {
+    const app = await sessionChat();
+    app.onDialog((dialog) => (dialog.buttons.includes("Skills") ? "Skills" : null));
+    await answering(app, () => app.press("id:session-menu"));
+    await app.waitFor("id:agent-page", { timeout: 10_000 });
+    await app.waitFor("text:Claude Code");
+    await app.waitUntil(() => framesOf(app.host.posts(), "skills_inventory").length > 0, { timeout: 10_000 });
+    expect(framesOf(app.host.posts(), "skills_inventory").map((frame) => frame.cwd)).toEqual(["/home/me/mewla"]);
+    expect(framesOf(app.host.posts(), "plugins_inventory").at(-1)?.cwd).toBe("/home/me/mewla");
+  }, 30_000);
+});
+
 describe("a Session's capsule header (SPEC §11)", () => {
   test("collapses while the person reads, without drawing a row again; a tap on its name or the newest end brings it back", async () => {
     const app = await sessionChat();
