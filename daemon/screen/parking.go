@@ -40,11 +40,18 @@ type appParker interface {
 	ParkedImage(ctx context.Context, rect image.Rectangle) (*image.RGBA, error)
 }
 
+// agentDisplayReady is an agent display the person turns on (Windows's): while
+// it is off or not installed, apps stay where they are, with nothing said.
+type agentDisplayReady interface{ AgentDisplayReady() bool }
+
 // maybePark moves the app an action works on to the agent display, once. It
 // returns a line to put before the answer, or "".
 func (a *agentSession) maybePark(ctx context.Context, action AgentAction) (string, error) {
 	parker, ok := a.apps.(appParker)
 	if !ok || a.apps == nil || a.onScreen || !parker.AgentDisplayAvailable() {
+		return "", nil
+	}
+	if ready, ok := a.apps.(agentDisplayReady); ok && !ready.AgentDisplayReady() {
 		return "", nil
 	}
 	name := action.App

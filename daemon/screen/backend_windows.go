@@ -40,6 +40,8 @@ func platformBackend(*vdisplay.Service) Backend { return newBackend() }
 
 type windowsBackend struct {
 	uia *uia
+	// agentDisp is the agents' display (agentdisplay_windows.go).
+	agentDisp winAgentDisplay
 
 	hooksOnce sync.Once
 	input     [inputKinds]atomic.Int64 // unix nanoseconds of the person's last input of each kind
@@ -276,6 +278,16 @@ func captureScreen() (*image.RGBA, error) {
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("this computer has no display")
 	}
+	return captureRect(image.Rect(0, 0, w, h))
+}
+
+// captureRect copies r of the desktop (pixels; another display's part too)
+// with GDI, as RGBA.
+func captureRect(r image.Rectangle) (*image.RGBA, error) {
+	w, h := r.Dx(), r.Dy()
+	if w <= 0 || h <= 0 {
+		return nil, errors.New("this computer has no display")
+	}
 	screenDC, _, _ := procGetDC.Call(0)
 	if screenDC == 0 {
 		return nil, errors.New("the screen can't be read now")
@@ -303,7 +315,7 @@ func captureScreen() (*image.RGBA, error) {
 	old, _, _ := procSelectObject.Call(memDC, bitmap)
 	defer procSelectObject.Call(memDC, old)
 	const srccopy, captureblt = 0x00CC0020, 0x40000000
-	if r, _, _ := procBitBlt.Call(memDC, 0, 0, uintptr(w), uintptr(h), screenDC, 0, 0, srccopy|captureblt); r == 0 {
+	if ok, _, _ := procBitBlt.Call(memDC, 0, 0, uintptr(w), uintptr(h), screenDC, uintptr(int32(r.Min.X)), uintptr(int32(r.Min.Y)), srccopy|captureblt); ok == 0 {
 		return nil, errors.New("the screen can't be read now")
 	}
 	src := unsafe.Slice(bits, w*h*4)

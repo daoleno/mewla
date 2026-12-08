@@ -70,3 +70,19 @@ func (m *Manager) SetSwitchHook(f func()) {
 	m.switchHook = f
 	m.mu.Unlock()
 }
+
+// screenSwitch is the agents' display's own switch (screen.Service's).
+type screenSwitch struct {
+	get func() bool
+	set func(bool) error
+}
+
+// SetScreenSwitch makes the Virtual screen switch the agents' display's on a
+// computer without the virtual screen whose agents have a display of their own
+// (Windows: Mewla installs a display driver for it). It never moves Workers to
+// the agent browser, which is Linux's.
+func (m *Manager) SetScreenSwitch(get func() bool, set func(bool) error) {
+	m.mu.Lock()
+	m.screenSwitch = &screenSwitch{get: get, set: set}
+	m.mu.Unlock()
+}

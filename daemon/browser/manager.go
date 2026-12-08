@@ -48,8 +48,11 @@ type Manager struct {
 	closeWindow func(key string)
 	keepWindow  func(key string, on bool)
 	switchHook  func()
-	closed      atomic.Bool
-	done        chan struct{}
+	// screenSwitch: where the agents' display is the computer's own
+	// (Windows), the Virtual screen switch is that display's (SetScreenSwitch).
+	screenSwitch *screenSwitch
+	closed       atomic.Bool
+	done         chan struct{}
 
 	virtual    atomic.Bool // Settings.VirtualScreen
 	settingsMu sync.Mutex  // serializes writes of settings.json
@@ -176,6 +179,19 @@ func adoptOldProfile(root string) error {
 func (m *Manager) Handle(ctx context.Context, q Request) (Response, error) {
 	switch q.Action {
 	case "settings":
+		m.mu.Lock()
+		sw := m.screenSwitch
+		m.mu.Unlock()
+		if sw != nil && !virtualScreenSystem {
+			if q.Enabled != nil {
+				if err := sw.set(*q.Enabled); err != nil {
+					return Response{}, err
+				}
+			}
+			on := sw.get()
+			c := Capability{Available: true}
+			return Response{VirtualScreen: &on, Capability: &c}, nil
+		}
 		if q.Enabled != nil {
 			if err := m.setVirtualScreen(*q.Enabled); err != nil {
 				return Response{}, err

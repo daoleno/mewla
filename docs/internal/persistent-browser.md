@@ -6,6 +6,15 @@ difference between computers is where the agent's Chrome window lives:
 
 - **A Mac, or a desktop without the virtual screen:** the person's own Chrome, as
   [your-browser.md](../your-browser.md) says.
+- **Windows with Settings → Agents → Virtual screen on:** still the person's own
+  Chrome, but its agents' windows are on a display of their own, a monitor of the
+  Virtual Display Driver that Mewla installs once with the person's administrator
+  consent (`daemon/winvdd`; `daemon/screen/agentdisplay_windows.go`). It is the
+  Mac's agent display on Windows: the bridge places each Worker's window in a
+  quarter of it, a guard sends the person's windows back, and it takes the shape
+  of the person's view while they look at a window on it. The switch is the
+  screen's (`agent_display` in the screen config), shown as the same row; it never
+  moves Workers to the agent browser below, which is Linux's.
 - **Linux with Settings → Agents → Virtual screen on:** the **agent browser**: one
   Chrome on one private profile (`~/.mewla/browsers/agent`), running on the
   **agent screen**, carrying the same Mewla extension and joined through the same

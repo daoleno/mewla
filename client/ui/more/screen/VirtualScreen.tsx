@@ -5,14 +5,15 @@ import { daemon } from "../daemon";
 import { Notice, Page, Section, SwitchRow } from "../../kit/kit";
 
 /**
- * Linux: whether the agents' browsers get a screen of their own (the computer's
- * `/browser` settings). One state for the current computer, shared by Screen and
+ * Whether agents get a screen of their own (the computer's `/browser` settings):
+ * on Linux their browsers' virtual screen, on Windows a display of their own that
+ * the computer adds once with the person's administrator consent. One state for the current computer, shared by Screen and
  * Settings → Agents → Virtual screen; a switch of computer drops it.
  */
 export interface VirtualScreenState {
   /** null until the computer answered. */
   enabled: boolean | null;
-  /** This computer has no virtual screen to offer (not Linux, or no Xvnc). */
+  /** This computer has no virtual screen to offer (a Mac, or Linux without Xvnc). */
   unsupported: boolean;
   busy: boolean;
   error: string;

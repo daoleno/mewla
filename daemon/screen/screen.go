@@ -48,6 +48,10 @@ type Config struct {
 	Devices  map[string]Approval `json:"devices,omitempty"`
 	// AllowSleep turns off the default keep-awake.
 	AllowSleep bool `json:"allow_sleep,omitempty"`
+	// AgentDisplay: agents' windows go to a display of their own where that
+	// is the person's choice (Windows: Settings › Agents › Virtual screen,
+	// which installs a display driver with their consent).
+	AgentDisplay bool `json:"agent_display,omitempty"`
 }
 
 // Approved reports whether a device may open the screen.
@@ -226,6 +230,7 @@ func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	defer s.awake.set(false)
+	s.applyAgentDisplaySwitch()
 	for {
 		s.syncAwake()
 		select {

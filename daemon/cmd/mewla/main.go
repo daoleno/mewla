@@ -270,6 +270,8 @@ func run(args []string, stderr io.Writer) error {
 			return runAgentUseCommand(args[1:], stderr)
 		case "screen":
 			return runScreenCommand(args[1:], stderr)
+		case "display-driver":
+			return runDisplayDriverCommand(args[1:], stderr)
 		case "address":
 			return runAddressCommand(args[1:], stderr)
 		case "login":
@@ -1201,6 +1203,14 @@ func runDaemon(args []string, stderr io.Writer) error {
 	displayService.SetEvictable(func(id string) bool { return controlHandler.workerOpen(id) && !controlHandler.liveWorker(id) })
 	screenService := screen.NewPlatformService(authManager.StorageDir(), displayService)
 	quietScreen.Store(screenService)
+	if _, ok := screenService.AgentDisplaySwitch(); ok {
+		// Windows: Settings › Agents › Virtual screen gives agents' windows a display of their own (a display
+		// driver Mewla installs once, with the person's consent at the computer).
+		browserManager.SetScreenSwitch(func() bool {
+			on, _ := screenService.AgentDisplaySwitch()
+			return on
+		}, screenService.SetAgentDisplaySwitch)
+	}
 	// On a Mac, agents' browser windows open on the agent display, in the
 	// person's Chrome; they are Screen's agent displays there: listed under
 	// their Workers as soon as they open, viewed, held and stopped as Linux's

@@ -397,3 +397,35 @@ func TestARestartLetsGoOfTheBrowserAndTheNextTakesItBack(t *testing.T) {
 		t.Fatalf("a window after the restart started another browser: %v", err)
 	}
 }
+
+// On Windows the Virtual screen switch is the agents' display's own: it is
+// offered, turning it on asks the screen's switch, and it never moves Workers
+// to the agent browser (Linux's), whose setting stays off.
+func TestTheScreenSwitchAnswersForAComputerWithoutTheVirtualScreen(t *testing.T) {
+	m := newManager(t, &fakeBackend{}, &fakeScreens{})
+	previous := virtualScreenSystem
+	virtualScreenSystem = false
+	defer func() { virtualScreenSystem = previous }()
+	on := false
+	var asked []bool
+	m.SetScreenSwitch(func() bool { return on }, func(v bool) error { asked = append(asked, v); on = v; return nil })
+	yes := true
+	r, err := m.Handle(context.Background(), Request{Action: "settings", Enabled: &yes})
+	if err != nil || r.VirtualScreen == nil || !*r.VirtualScreen || r.VirtualScreenUnsupported {
+		t.Fatalf("turned on: %v %+v", err, r)
+	}
+	if len(asked) != 1 || !asked[0] {
+		t.Fatalf("the screen's switch heard %v", asked)
+	}
+	if m.VirtualScreen() {
+		t.Fatal("the agent browser's setting went on")
+	}
+	if _, err := os.Stat(filepath.Join(m.root, "settings.json")); err == nil {
+		t.Fatal("the agent browser's settings were written")
+	}
+	// A refusal is the answer.
+	m.SetScreenSwitch(func() bool { return false }, func(bool) error { return errors.New("no") })
+	if _, err := m.Handle(context.Background(), Request{Action: "settings", Enabled: &yes}); err == nil {
+		t.Fatal("a refused switch answered")
+	}
+}
