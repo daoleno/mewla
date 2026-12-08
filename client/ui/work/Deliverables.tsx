@@ -43,7 +43,7 @@ function TextFace(props: { icon: IconName; title: string; type?: string; big?: b
       <If when={props.big} else={<Text class="text-caption font-semibold line-clamp-3">{props.title}</Text>}><Text class="text-title font-bold">{props.title}</Text></If>
       <If when={props.sub}><Text class="text-caption text-muted-foreground line-clamp-1">{props.sub!}</Text></If>
       <View class="flex-1" />
-      <If when={props.type}><Text class="text-[12px] leading-[16px] text-muted-foreground line-clamp-1">{props.type!}</Text></If>
+      <If when={props.type}><Text class="text-caption text-muted-foreground line-clamp-1">{props.type!}</Text></If>
     </View>
   );
 }
@@ -71,7 +71,7 @@ function Card(props: { d: WorkDeliverable; width?: number; height: number; load:
   const label = () => [d.kind === "pull_request" ? `Pull request #${d.number}` : d.title || d.name, deliverableType(d), pullRequestState(d.state)].filter(Boolean).join(", ");
   return (
     <Button testID={`work-deliverable-${d.kind}`} accessibilityLabel={label()} onPress={press} class="active:opacity-70" style={{ width: props.width ?? "100%" }}>
-      <View class="overflow-hidden rounded-[14px] bg-card" style={{ height: props.height }}>
+      <View class="overflow-hidden rounded-(--radius-control) bg-card" style={{ height: props.height }}>
         <If when={d.kind === "image" && d.path} else={
           <If when={d.kind === "folder" && !d.index && d.images?.length} else={
             <If when={d.kind === "pull_request"} else={
@@ -91,7 +91,7 @@ function Card(props: { d: WorkDeliverable; width?: number; height: number; load:
         </If>
       </View>
       <Text class="mt-1 px-0.5 text-caption line-clamp-1">{name()}</Text>
-      <Text class="px-0.5 text-[12px] leading-[16px] text-muted-foreground line-clamp-1">{d.kind === "folder" && !d.index ? deliverableType(d) : cardTime(d.modified_at || d.at)}</Text>
+      <Text class="px-0.5 text-caption text-muted-foreground line-clamp-1">{d.kind === "folder" && !d.index ? deliverableType(d) : cardTime(d.modified_at || d.at)}</Text>
     </Button>
   );
 }
@@ -99,11 +99,11 @@ function Card(props: { d: WorkDeliverable; width?: number; height: number; load:
 function FileCard(props: { file: WorkFileCard; width?: number; height: number }) {
   return (
     <Button testID="work-file" accessibilityLabel={`Work file, ${props.file.name}`} onPress={props.file.open} class="active:opacity-70" style={{ width: props.width ?? "100%" }}>
-      <View class="overflow-hidden rounded-[14px] bg-card" style={{ height: props.height }}>
+      <View class="overflow-hidden rounded-(--radius-control) bg-card" style={{ height: props.height }}>
         <TextFace icon="document-text" title={props.file.name} type="Markdown" />
       </View>
       <Text class="mt-1 px-0.5 text-caption line-clamp-1">Work file</Text>
-      <Text class="px-0.5 text-[12px] leading-[16px] text-muted-foreground line-clamp-1">{cardTime(props.file.at)}</Text>
+      <Text class="px-0.5 text-caption text-muted-foreground line-clamp-1">{cardTime(props.file.at)}</Text>
     </Button>
   );
 }
@@ -120,7 +120,7 @@ export function DeliverableStrip(props: { deliverables: () => WorkDeliverable[];
           <Text class="text-caption font-semibold text-muted-foreground">Deliverables</Text>
           <Text class="text-caption text-muted-foreground">{String(count())}</Text>
         </View>
-        <Scroll horizontal scrollbar={false} testID="work-deliverable-strip" class="-mx-4 grow-0" contentClass="flex-row gap-2.5 px-4">
+        <Scroll horizontal keyboardShouldPersistTaps="handled" scrollbar={false} testID="work-deliverable-strip" class="-mx-4 grow-0" contentClass="flex-row gap-2.5 px-4">
           <If when={props.file()}><FileCard file={props.file()!} width={104} height={130} /></If>
           {props.deliverables().map((d) => <Card d={d} width={104} height={130} load={props.load} open={props.open} />)}
         </Scroll>

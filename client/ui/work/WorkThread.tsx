@@ -99,7 +99,7 @@ export type Opened = ReturnType<typeof createOpened>;
 
 function MoreButton(props: { id: string; opened: Opened; testID?: string }) {
   return (
-    <Button testID={props.testID ?? "work-thread-more"} accessibilityLabel={props.opened.isOpen(props.id) ? "Less" : "More"} onPress={() => props.opened.toggle(props.id)} class="min-h-[32px] justify-center self-start active:opacity-60">
+    <Button testID={props.testID ?? "work-thread-more"} accessibilityLabel={props.opened.isOpen(props.id) ? "Less" : "More"} onPress={() => props.opened.toggle(props.id)} hitSlop={{ top: 6, bottom: 6 }} class="min-h-[32px] justify-center self-start active:opacity-60">
       <Text class="text-caption font-semibold text-muted-foreground">{props.opened.isOpen(props.id) ? "Less" : "More"}</Text>
     </Button>
   );
@@ -112,7 +112,7 @@ function FoldedText(props: { id: string; text: string; lines: number; opened: Op
   return (
     <View>
       <View selectable class="overflow-hidden" style={{ maxHeight: folded() ? fold.max : undefined }}>
-        <Text onLayout={({ bounds }) => fold.measure(bounds.size.height)} class={`shrink-0 text-sub leading-[21px] ${props.class ?? ""} ${SELECTION}`}>{props.text}</Text>
+        <Text onLayout={({ bounds }) => fold.measure(bounds.size.height)} class={`shrink-0 text-sub ${props.class ?? ""} ${SELECTION}`}>{props.text}</Text>
       </View>
       <If when={props.more !== false && fold.folds()}><MoreButton id={props.id} opened={props.opened} /></If>
     </View>
@@ -138,7 +138,7 @@ function PersonItem(props: { item: WorkThreadItem; opened: Opened }) {
       <View class="rounded-(--radius-bubble) bg-card px-3.5 py-2">
         <FoldedText id={props.item.id} text={props.item.text ?? ""} lines={8} opened={props.opened} />
       </View>
-      <Text class="text-[12px] leading-[16px] text-muted-foreground">{itemTime(props.item.at)}</Text>
+      <Text class="text-caption text-muted-foreground">{itemTime(props.item.at)}</Text>
     </View>
   );
 }
@@ -153,7 +153,7 @@ function BrainItem(props: { item: WorkThreadItem; opened: Opened; handlers: Work
         <Who name="Brain" at={props.item.at} />
         <View selectable class="overflow-hidden" style={{ maxHeight: folded() ? fold.max : undefined }}>
           <View class="shrink-0" onLayout={({ bounds }) => fold.measure(bounds.size.height)}>
-            <TextView markdown={props.handlers.linkify(props.item.text ?? "")} selectable class={`text-sub leading-[21px] ${SELECTION}`}
+            <TextView markdown={props.handlers.linkify(props.item.text ?? "")} selectable class={`text-sub ${SELECTION}`}
               onLinkPress={(event) => props.handlers.openLink(event.url)} />
           </View>
         </View>
@@ -172,8 +172,8 @@ function DispatchItem(props: { item: WorkThreadItem; opened: Opened }) {
       <View class="min-w-0 flex-1">
         <Who name={props.item.name ? `Sent ${props.item.name}` : "Brief"} at={props.item.at} />
         <If when={line()}><Button testID="work-brief-toggle" accessibilityLabel={whole() ? "Fold the brief" : "Show the whole brief"} onPress={() => props.opened.toggle(props.item.id)} class="active:opacity-70">
-            <If when={whole()} else={<Text testID="work-brief" class="text-sub leading-[21px] text-muted-foreground line-clamp-1">{line()}</Text>}>
-              <View selectable><Text testID="work-brief" class={`text-sub leading-[21px] text-muted-foreground ${SELECTION}`}>{props.item.text ?? ""}</Text></View>
+            <If when={whole()} else={<Text testID="work-brief" class="text-sub text-muted-foreground line-clamp-1">{line()}</Text>}>
+              <View selectable><Text testID="work-brief" class={`text-sub text-muted-foreground ${SELECTION}`}>{props.item.text ?? ""}</Text></View>
             </If>
           </Button></If>
       </View>
@@ -187,21 +187,21 @@ function WorkerItem(props: { item: WorkThreadItem; opened: Opened; handlers: Wor
   const folded = () => fold.folds() && !props.opened.isOpen(props.item.id);
   const state = () => [RESULT_WORD[props.item.state ?? ""] ?? "", itemTime(props.item.at)].filter(Boolean).join(" ");
   return (
-    <View testID="work-thread-worker" class="my-2.5 rounded-[18px] bg-card px-3.5 py-2.5">
+    <View testID="work-thread-worker" class="my-2.5 rounded-(--radius-menu) bg-card px-3.5 py-2.5">
       <View class="flex-row items-center gap-2">
         <If when={props.item.name === "Calendar" && !props.item.session_id} else={<AgentIcon kind={agent()?.kind ?? "claude"} flavor={agent()?.flavor} size={18} slot={20} />}><Icon name="calendar" size={18} tone="ink" /></If>
-        <Text class="min-w-0 flex-1 text-[14px] font-semibold leading-[18px] line-clamp-1">{props.item.name || "Worker"}</Text>
+        <Text class="min-w-0 flex-1 text-sub font-semibold line-clamp-1">{props.item.name || "Worker"}</Text>
         <View class="flex-row items-center gap-1">
           <If when={props.item.state === "needs_input"}><View class="size-2 rounded-full bg-seal" /></If>
           <Text class="text-caption text-muted-foreground">{state()}</Text>
         </View>
       </View>
       <View selectable class="mt-1 overflow-hidden" style={{ maxHeight: folded() ? fold.max : undefined }}>
-        <Text onLayout={({ bounds }) => fold.measure(bounds.size.height)} class={`shrink-0 text-sub leading-[21px] ${SELECTION}`}>{props.item.text ?? ""}</Text>
+        <Text onLayout={({ bounds }) => fold.measure(bounds.size.height)} class={`shrink-0 text-sub ${SELECTION}`}>{props.item.text ?? ""}</Text>
       </View>
       <View class="mt-1 flex-row items-center justify-between">
         <If when={fold.folds()} else={<View />}><MoreButton id={props.item.id} opened={props.opened} /></If>
-        <If when={props.item.session_id}><Button testID="work-thread-session" accessibilityLabel={`Open ${props.item.name || "the Worker"}'s Session`} onPress={() => props.handlers.openSession(props.item.session_id!)}
+        <If when={props.item.session_id}><Button testID="work-thread-session" accessibilityLabel={`Open ${props.item.name || "the Worker"}'s Session`} onPress={() => props.handlers.openSession(props.item.session_id!)} hitSlop={{ top: 6, bottom: 6 }}
             class="min-h-[32px] flex-row items-center gap-0.5 active:opacity-60">
             <Text class="text-caption font-semibold text-muted-foreground">Session</Text>
             <Icon name="chevron-right" size={16} tone="soft" />
@@ -224,9 +224,9 @@ function QuestionItem(props: { item: WorkThreadItem; opened: Opened }) {
       <If when={props.item.answer}><View class="my-2 max-w-[84%] items-end gap-1 self-end">
           <View testID="work-thread-answer" class="flex-row items-center gap-1.5 rounded-(--radius-bubble) bg-card px-3.5 py-2">
             <Icon name="check" size={15} tone="ink" />
-            <Text class="text-sub leading-[21px]">{props.item.answer!}</Text>
+            <Text class="text-sub">{props.item.answer!}</Text>
           </View>
-          <Text class="text-[12px] leading-[16px] text-muted-foreground">{itemTime(props.item.at)}</Text>
+          <Text class="text-caption text-muted-foreground">{itemTime(props.item.at)}</Text>
         </View></If>
     </View>
   );
@@ -245,7 +245,7 @@ function SystemItem(props: { item: WorkThreadItem }) {
 function Pill(props: { testID: string; label: string; open: boolean; onPress: () => void }) {
   return (
     <View class="my-2.5 items-center">
-      <Button testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} class="h-[30px] flex-row items-center gap-1 rounded-full border border-border px-3 active:opacity-60">
+      <Button testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} hitSlop={{ top: 7, bottom: 7 }} class="h-[30px] flex-row items-center gap-1 rounded-full border border-border px-3 active:opacity-60">
         <Text class="text-caption font-semibold text-muted-foreground">{props.label}</Text>
         <Icon name={props.open ? "chevron-up" : "chevron-down"} size={14} tone="soft" />
       </Button>
@@ -259,7 +259,7 @@ function UpdatesItem(props: { item: WorkThreadItem; opened: Opened }) {
   return (
     <View>
       <Pill testID="work-thread-updates" label={label()} open={props.opened.isOpen(props.item.id)} onPress={() => props.opened.toggle(props.item.id)} />
-      <If when={props.opened.isOpen(props.item.id)}><View testID="work-so-far" selectable class="mb-2.5 rounded-[14px] bg-card px-3 py-2">
+      <If when={props.opened.isOpen(props.item.id)}><View testID="work-so-far" selectable class="mb-2.5 rounded-(--radius-control) bg-card px-3 py-2">
           {lines().map((line) => (
             <View testID="work-so-far-item" class="flex-row gap-2.5 py-0.5">
               <Text class="w-[40px] text-caption text-muted-foreground">{itemTime(line.at)}</Text>
@@ -278,7 +278,7 @@ function LiveItem(props: { worker: LiveWorker; onOpen: (sessionId: string) => vo
       <View class="min-w-0 flex-1">
         <Text class="text-caption font-semibold line-clamp-1">{props.worker.name}</Text>
         <View class="flex-row items-center gap-1.5">
-          <Text class="shrink text-sub leading-[21px] text-muted-foreground line-clamp-1">{[props.worker.line, props.worker.end].filter(Boolean).join(" · ")}</Text>
+          <Text class="shrink text-sub text-muted-foreground line-clamp-1">{[props.worker.line, props.worker.end].filter(Boolean).join(" · ")}</Text>
           <View class="flex-row gap-[3px]">{[0, 1, 2].map(() => <View class="size-[5px] rounded-full bg-faint" />)}</View>
         </View>
       </View>
@@ -288,7 +288,7 @@ function LiveItem(props: { worker: LiveWorker; onOpen: (sessionId: string) => vo
 
 function Row(props: { row: WorkThreadRow; opened: Opened; handlers: WorkThreadHandlers }) {
   const row = props.row;
-  if (row.type === "day") return <View testID="work-thread-day" class="mb-2 mt-4 items-center"><Text class="text-[12px] font-semibold leading-[16px] text-muted-foreground">{dayLabel(row.at)}</Text></View>;
+  if (row.type === "day") return <View testID="work-thread-day" class="mb-2 mt-4 items-center"><Text class="text-caption font-semibold text-muted-foreground">{dayLabel(row.at)}</Text></View>;
   const item = row.item;
   switch (item.kind) {
     case "person":

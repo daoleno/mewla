@@ -261,7 +261,7 @@ function HeadLine(props: { testID: string; label: string; text: string; soft?: b
   return (
     <View class={`flex-row gap-3 px-4 py-3 ${props.first ? "" : "border-t border-border"}`}>
       <Text class="w-[42px] text-caption font-semibold text-muted-foreground">{props.label}</Text>
-      <View selectable class="min-w-0 flex-1"><Text testID={props.testID} class={`text-sub leading-[21px] ${props.soft ? "text-muted-foreground" : ""} ${SELECTION}`}>{props.text}</Text></View>
+      <View selectable class="min-w-0 flex-1"><Text testID={props.testID} class={`text-sub ${props.soft ? "text-muted-foreground" : ""} ${SELECTION}`}>{props.text}</Text></View>
     </View>
   );
 }
@@ -552,7 +552,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       ])}
       <If when={lead().length}><View testID="work-moves" class="mt-3 flex-row flex-wrap gap-2">
           {lead().map((action) => (
-            <Button testID={actionTestID(action)} disabled={actionOff(action, slip()!)} onPress={() => void runWorkAction(action, slip()!, context())}
+            <Button testID={actionTestID(action)} disabled={actionOff(action, slip()!)} onPress={() => void runWorkAction(action, slip()!, context())} hitSlop={{ top: 2, bottom: 2 }}
               class="h-[40px] flex-row items-center rounded-full bg-primary px-4 active:opacity-80 disabled:opacity-40">
               <Text class="text-sub font-semibold text-primary-foreground">{actionBusy(action, slip()!) ? "…" : action.label}</Text>
             </Button>
