@@ -126,127 +126,39 @@ func TestAPersonComesFirst(t *testing.T) {
 		t.Fatalf("agents %+v", states)
 	}
 
-	// A viewer connects: every agent's control ends at once.
+	// A viewer connects: the agents go on beside the person, and what the person does in their view is told to
+	// every agent with its next answer.
 	ctx, cancel := context.WithCancelCause(context.Background())
 	person := s.TakeControl(cancel)
-	if _, err := s.Act(context.Background(), "%7", AgentAction{Action: "screenshot"}); !errors.Is(err, ErrAgentStopped) && !errors.Is(err, ErrPersonControlling) {
-		t.Fatalf("agent kept the screen from a person: %v", err)
-	}
-	waitFor(t, func() bool { _, ok := s.Agent(); return !ok })
-	if _, err := s.Act(context.Background(), "%8", AgentAction{Action: "screenshot"}); !errors.Is(err, ErrPersonControlling) {
-		t.Fatalf("agent took the screen from a person: %v", err)
+	act(t, s, "%7", AgentAction{Action: "screenshot"})
+	time.Sleep(personMargin + 50*time.Millisecond)
+	s.PersonInput(InputClick)
+	for _, worker := range []string{"%7", "%8"} {
+		if r := act(t, s, worker, AgentAction{Action: "cursor_position"}); !strings.Contains(r.Text, "click") {
+			t.Fatalf("%s was not told of the person's click: %q", worker, r.Text)
+		}
 	}
 	if ctx.Err() != nil {
-		t.Fatal("the agent's attempt ended the person's control")
+		t.Fatal("an agent's action ended the person's view")
+	}
+	// A newer viewer replaces the older one, never an agent.
+	_, cancel2 := context.WithCancelCause(context.Background())
+	newer := s.TakeControl(cancel2)
+	if !errors.Is(context.Cause(ctx), ErrScreenReplaced) {
+		t.Fatalf("the older view ended with %v", context.Cause(ctx))
 	}
 	s.ReleaseControl(person)
-	act(t, s, "%8", AgentAction{Action: "screenshot"})
-
-	// An agent never ends a person's viewer the other way round either:
-	// a person who connects later still replaces the agent.
+	s.ReleaseControl(newer)
+	if states := s.Agents(); len(states) != 2 {
+		t.Fatalf("agents after the views %+v", states)
+	}
 	s.StopAgent()
 	waitFor(t, func() bool { _, ok := s.Agent(); return !ok })
-}
-
-// A person who takes over mid-action gets the screen at once, with nothing
-// left pressed.
-func TestTakingOverInterruptsAnActionAndLetsGo(t *testing.T) {
-	s, backend, _ := newAgentService(t)
-	act(t, s, "%7", AgentAction{Action: "left_mouse_down", Coordinate: []int{10, 10}})
-	done := make(chan error, 1)
-	start := time.Now()
-	go func() {
-		_, err := s.Act(context.Background(), "%7", AgentAction{Action: "hold_key", Text: "shift+a", Duration: 5})
-		done <- err
-	}()
-	waitFor(t, func() bool {
-		_, keys := backend.Snapshot()
-		return len(keys) == 2
-	})
-	_, cancel := context.WithCancelCause(context.Background())
-	person := s.TakeControl(cancel)
-	defer s.ReleaseControl(person)
-	if err := <-done; !errors.Is(err, ErrAgentStopped) || time.Since(start) > 2*time.Second {
-		t.Fatalf("held on for %v: %v", time.Since(start), err)
-	}
-	waitFor(t, func() bool { _, ok := s.Agent(); return !ok })
-	pointers, keys := backend.Snapshot()
-	want := []FakeKey{{0xffe1, true}, {'a', true}, {'a', false}, {0xffe1, false}}
-	if len(keys) != len(want) {
-		t.Fatalf("keys %v", keys)
-	}
-	for i := range want {
-		if keys[i] != want[i] {
-			t.Fatalf("keys %v", keys)
-		}
-	}
-	if last := pointers[len(pointers)-1]; last.Buttons != 0 {
-		t.Fatalf("button left pressed: %v", pointers)
-	}
-}
-
-// The person's Stop tells the agent plainly, once, and does not lock it out:
-// with no action under way, its next one is refused saying so and the one
-// after runs; an action under way hears it itself and the next one runs.
-func TestStopTellsTheAgentOnceAndLocksNothing(t *testing.T) {
-	for name, stop := range map[string]func(*Service){
-		"one":   func(s *Service) { s.StopAgentFor("%7") },
-		"every": func(s *Service) { s.StopAgentsByPerson() },
-	} {
-		t.Run(name, func(t *testing.T) {
-			s, _, _ := newAgentService(t)
-			act(t, s, "%7", AgentAction{Action: "screenshot"})
-			stop(s)
-			_, err := s.Act(context.Background(), "%7", AgentAction{Action: "screenshot"})
-			if !errors.Is(err, ErrStoppedByPerson) || !strings.Contains(err.Error(), "pressed Stop") {
-				t.Fatalf("the action after Stop: %v", err)
-			}
-			act(t, s, "%7", AgentAction{Action: "screenshot"})
-		})
-	}
-	// Turned off is not a Stop: nothing is said for it later.
-	s, _, _ := newAgentService(t)
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
-	s.StopAgent()
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
-}
-
-// A held Stop (Brain in Quick Chat) refuses every action an agent already sent, not just the first, and
-// starts no session for them, until the person asks again.
-func TestAHeldStopRefusesEveryActionUntilReleased(t *testing.T) {
-	s, _, _ := newAgentService(t)
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
-	s.HoldStop("%7")
-	s.StopAgentFor("%7")
-	waitFor(t, func() bool { return len(s.Agents()) == 0 })
-	for range 3 {
-		if _, err := s.Act(context.Background(), "%7", AgentAction{Action: "type", Text: "1"}); !errors.Is(err, ErrStoppedByPerson) {
-			t.Fatalf("an action after a held Stop: %v", err)
-		}
-	}
-	if agents := s.Agents(); len(agents) != 0 {
-		t.Fatalf("a refused action started a session: %+v", agents)
-	}
-	// Another Worker is not held.
-	act(t, s, "%8", AgentAction{Action: "screenshot"})
-	s.ReleaseStop("%7")
-	act(t, s, "%7", AgentAction{Action: "screenshot"})
-}
-
-// A Stop for a Worker that is not using the screen says nothing to it later: its next action runs.
-func TestStopForAWorkerWithNoSessionTellsItNothing(t *testing.T) {
-	s, _, _ := newAgentService(t)
-	s.StopAgentFor("%9")
-	act(t, s, "%9", AgentAction{Action: "screenshot"})
 }
 
 // However the agent's control ends, a button it left down comes up.
 func TestAnEndedAgentLeavesNoButtonDown(t *testing.T) {
 	for name, end := range map[string]func(*Service){
-		"take over": func(s *Service) {
-			_, cancel := context.WithCancelCause(context.Background())
-			s.ReleaseControl(s.TakeControl(cancel))
-		},
 		"stop": func(s *Service) { s.StopAgent() },
 	} {
 		t.Run(name, func(t *testing.T) {

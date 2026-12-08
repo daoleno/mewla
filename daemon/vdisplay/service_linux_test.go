@@ -52,7 +52,7 @@ func TestAgentOpensAndSeesItsDisplay(t *testing.T) {
 		t.Fatalf("open: %v %d %q", err, len(r.Image), r.Text)
 	}
 	list := s.List()
-	if len(list) != 1 || list[0].ID != "w1" || list[0].Control != "agent" || list[0].Apps != 1 {
+	if len(list) != 1 || list[0].ID != "w1" || list[0].Apps != 1 {
 		t.Fatalf("list = %+v", list)
 	}
 	if _, err := s.Act(ctx, "w1", Action{Action: "click", X: 5000, Y: 5}); err == nil {
@@ -90,7 +90,8 @@ func TestPersonInputIsToldNotEnforced(t *testing.T) {
 	}
 }
 
-func TestHoldStopAndLetGo(t *testing.T) {
+// A view never holds the agent off; Stop does, until the person resumes it.
+func TestViewNeverHoldsStopUntilResume(t *testing.T) {
 	s := newService(t)
 	ctx := context.Background()
 	if _, err := s.Act(ctx, "w1", Action{Action: "open", Command: []string{"xmessage", "hello"}}); err != nil {
@@ -100,38 +101,23 @@ func TestHoldStopAndLetGo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v.Hold(true)
-	if _, err := s.Act(ctx, "w1", Action{Action: "screenshot"}); err == nil || !strings.Contains(err.Error(), "holding") {
-		t.Fatalf("err = %v", err)
+	defer v.Close()
+	if _, err := s.Act(ctx, "w1", Action{Action: "screenshot"}); err != nil {
+		t.Fatalf("an open view held the agent off: %v", err)
 	}
-	if got := s.List()[0].Control; got != "person" {
-		t.Fatalf("control = %q", got)
-	}
-	time.Sleep(2100 * time.Millisecond)
-	v.Close()
-	r, err := s.Act(ctx, "w1", Action{Action: "screenshot"})
-	if err != nil || !strings.Contains(r.Text, "handed it back") {
-		t.Fatalf("hand back: %v %q", err, r.Text)
-	}
-	// Stop holds the agent off until the person holds and lets go, or resumes it.
 	if err := s.Halt("w1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Act(ctx, "w1", Action{Action: "screenshot"}); err == nil || !strings.Contains(err.Error(), "stopped you") {
 		t.Fatalf("err = %v", err)
 	}
-	v, err = s.View("w1")
-	if err != nil {
-		t.Fatal(err)
+	if !s.List()[0].Stopped {
+		t.Fatal("not listed as stopped")
 	}
-	v.Hold(true)
-	v.Hold(false)
-	v.Close()
-	if _, err := s.Act(ctx, "w1", Action{Action: "screenshot"}); err != nil {
-		t.Fatalf("after hold and let go: %v", err)
-	}
-	if err := s.Halt("w1"); err != nil {
-		t.Fatal(err)
+	// The person's input on a stopped display does not lift the Stop.
+	viewerInput(t, v, pointer(1, 40, 40), pointer(0, 40, 40))
+	if _, err := s.Act(ctx, "w1", Action{Action: "screenshot"}); err == nil {
+		t.Fatal("the person's click lifted the Stop")
 	}
 	if err := s.Resume("w1"); err != nil {
 		t.Fatal(err)
@@ -413,14 +399,14 @@ func TestAllInUseSaysWhoHoldsEachDisplay(t *testing.T) {
 		},
 		displays: map[string]*workerDisplay{
 			"w1": {worker: "w1", slot: 1, since: since},
-			"w2": {worker: "w2", slot: 2, since: since.Add(time.Hour), person: 1},
+			"w2": {worker: "w2", slot: 2, since: since.Add(time.Hour), viewers: 1},
 		},
 	}
 	err := s.allInUse()
 	if !errors.Is(err, errAllInUse) {
 		t.Fatalf("not the all-in-use refusal: %v", err)
 	}
-	want := "Held by: Writer since 09:30; Packer, for manjaro's Brain since 10:30, the person holding it."
+	want := "Held by: Writer since 09:30; Packer, for manjaro's Brain since 10:30, the person viewing it."
 	if !strings.HasSuffix(err.Error(), want) {
 		t.Fatalf("refusal = %q", err.Error())
 	}

@@ -551,7 +551,7 @@ func TestMewlaExtensionE2E(t *testing.T) {
 	if displayBounds != nil && runtime.GOOS == "darwin" {
 		// 12-01: the person takes the agent's window over from a phone.
 		worker, _ := workerOf.Load(windowKey)
-		takeOverFromThePhone(t, agentWins, fmt.Sprint(worker), bridge, windowKey, site.URL, func(url string) {
+		viewFromThePhone(t, agentWins, fmt.Sprint(worker), bridge, windowKey, site.URL, func(url string) {
 			if out := mcp.call(t, "browser_navigate", map[string]any{"url": url}); !strings.Contains(out, "signin") {
 				t.Fatalf("navigate to %s: %s", url, out)
 			}

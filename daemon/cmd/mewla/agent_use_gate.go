@@ -32,7 +32,7 @@ func (g controlGate) call(action string) (*browser.Response, error) {
 		return nil, nil
 	}
 	if !resp.OK {
-		// Only the person's say (take over, Stop) refuses a call; a daemon that
+		// Only the person's say (Stop) refuses a call; a daemon that
 		// cannot answer about the browser lets it through, as one that is not there.
 		if resp.Error != nil && resp.Error.Code == "browser_denied" {
 			return nil, errors.New(resp.Error.Message)

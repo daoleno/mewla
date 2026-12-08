@@ -7,7 +7,6 @@ import (
 	"image"
 	"io"
 	"log/slog"
-	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -37,8 +36,8 @@ type AgentWindows struct {
 	windows map[string]*agentWindow // by the bridge's connection id
 	owners  map[string]*windowOwner // by Worker, while it has a window
 	// halted are the Workers the person stopped: a Stop outlives the window
-	// (a new one does not lift it) and lasts until resumed, held and let go,
-	// or the Worker's Session closes.
+	// (a new one does not lift it) and lasts until resumed or the Worker's
+	// Session closes.
 	halted map[string]bool
 	seq    uint64
 	alive  func(worker string) bool
@@ -69,8 +68,26 @@ type AgentWindows struct {
 	// closed are the Workers whose windows Mewla closed, for their next
 	// browser call to hear.
 	closed map[string]windowsClosed
+	// shapeOwner is the Worker whose window the agent display took the shape
+	// of a view for (agentDisplayShaper): one at a time, the newest.
+	shapeOwner string
+	// settleQuiet is how long the person leaves a left page alone before its agent is woken (vdisplay.PageSettleQuiet
+	// when zero; shorter in tests).
+	settleQuiet time.Duration
 
 	now func() time.Time
+}
+
+// agentDisplayShaper is an agent display that can take the shape of a
+// person's view (a Mac's: agentdisplay_darwin.go), as the Mac's own screen
+// does for a phone.
+type agentDisplayShaper interface {
+	// ShapeAgentDisplay gives the display w x h points (zero: its own shape
+	// again) and answers where it is now.
+	ShapeAgentDisplay(w, h int) (image.Rectangle, error)
+	// AgentDisplayBounds is where the display is now, and a number that
+	// changes each time it takes another shape.
+	AgentDisplayBounds() (image.Rectangle, uint64, bool)
 }
 
 // agentDisplayViewer is a backend that can show the person a part of its agent
@@ -280,27 +297,33 @@ type agentWindow struct {
 
 // windowOwner is one Worker's say over its windows, as a vdisplay monitor's.
 type windowOwner struct {
-	used     time.Time // the agent's last browser call, or when a window opened
-	last     time.Time // the person's last input
-	seen     time.Time // when the person last closed a view
-	held     time.Time
-	handback time.Time
-	viewers  int
-	person   int  // views that hold the agent off
-	acting   int  // browser calls that are running
-	told     bool // the agent heard that the person sees its window
-	during   bool // the person's input landed while a call ran
-	input    vdisplay.Input
-	gone     chan struct{} // closed when its last window goes
+	used    time.Time // the agent's last browser call, or when a window opened
+	last    time.Time // the person's last input
+	seen    time.Time // when the person last closed a view
+	viewers int
+	acting  int  // browser calls that are running
+	told    bool // the agent heard that the person sees its window
+	during  bool // the person's input landed while a call ran
+	input   vdisplay.Input
+	gone    chan struct{} // closed when its last window goes
 	// problem is why the person's input cannot reach the window's page now
 	// ("" when it can); troubles are the views that hear it change.
 	problem   string
 	troubles  map[int]func(string)
 	nextTrack int
-	// fit is the window laid out for the person's phone (zero when it is
-	// not); fits are the views that hear it change.
-	fit  windowFit
-	fits map[int]func(vdisplay.Reflow)
+	// fit is the window laid out for the person's view (zero when it is
+	// not), by the view fitter; fits are the views that hear it change.
+	// relaid: the agent has yet to hear that its window was laid out for the
+	// person's view, or put back.
+	fit    windowFit
+	fitter int
+	relaid bool
+	fits   map[int]func(vdisplay.Reflow)
+	// asked is each open view's last layout, for the next to take over when
+	// the fitter goes; fitMu runs one layout at a time, whichever view asks.
+	asked   map[int]viewShape
+	nextFit int
+	fitMu   sync.Mutex
 	// left: the agent left its page for the person (Leave), as leftWhat;
 	// handoff: its Worker ended since and the window is the person's, its
 	// page's host page (agentwindows_handoff.go).
@@ -309,43 +332,41 @@ type windowOwner struct {
 	handoff  bool
 	page     string
 	// front: the person brought the window onto their own screen (Front),
-	// which holds the agent off until they are done (Back).
+	// until they put it back (Back).
 	front bool
+	// settle wakes the agent that left the page once the person's use of it
+	// settles (vdisplay.Settle).
+	settle vdisplay.Settle
 }
 
-// A window laid out for a phone on a Mac's agent display: the page takes the
-// phone's shape at the phone's sharpness where the display has room, within
-// the display below its menu bar and the window's own tabs and toolbar.
+// A window laid out for a person's view on a Mac's agent display: the display
+// takes the view's shape (vdisplay.ViewShape, two points a point on a phone,
+// as the Mac's own screen does) with room above the page for the menu bar and
+// the window's own tabs and toolbar, and the window fills it at the page's own
+// size.
 const (
 	macMenuBar = 30
 	// macReflowChrome is room left above the page for the window's tabs,
 	// toolbar and an infobar.
 	macReflowChrome = 160
-	// macMinReflowWidth is the narrowest window Chrome makes on a Mac: a
-	// phone's page is zoomed to at least this wide.
+	// macMinReflowWidth is the narrowest window Chrome makes on a Mac.
 	macMinReflowWidth = 500
+	// macMaxShapePixels is the most pixels a page laid out for a view takes:
+	// what a capture of the 1600x1000 agent display pays, and some.
+	macMaxShapePixels = 2_400_000
+	// macMaxShape is the most either side of the agent display grows to (agentDisplayMaxPixels on a Mac).
+	macMaxShape = 3200
 )
 
-// macReflowSize is the page's size in points and its zoom for a person's
-// view of width x height points at dpr pixels a point, on an agent display
-// at display: the phone's own sharpness where the display has room, less
-// where it has not, never narrower than Chrome's narrowest window. A page
-// that cannot be as tall as the view at the width Chrome allows is as tall
-// as the display allows (the view shows it from the top). ok is false for a
-// view too small to lay a page out for.
-func macReflowSize(width, height int, dpr float64, display image.Rectangle) (w, h int, zoom float64, ok bool) {
-	if width < 240 || height < 160 || !(dpr > 0) || math.IsInf(dpr, 0) {
-		return 0, 0, 0, false
+// macShape is the page's size in points, and the agent display's, for a
+// person's view of width x height points. ok is false for a view too small to
+// lay a page out for.
+func macShape(width, height int) (page, display image.Point, ok bool) {
+	w, h, ok := vdisplay.ViewShape(width, height, macMinReflowWidth, macMaxShape, macMaxShape-macMenuBar-macReflowChrome, macMaxShapePixels)
+	if !ok {
+		return image.Point{}, image.Point{}, false
 	}
-	roomW, roomH := display.Dx(), display.Dy()-macMenuBar-macReflowChrome
-	if roomW < macMinReflowWidth || roomH < 160 {
-		return 0, 0, 0, false
-	}
-	zoom = min(dpr, 4, float64(roomW)/float64(width), float64(roomH)/float64(height))
-	zoom = max(zoom, 1, min(float64(macMinReflowWidth)/float64(width), float64(roomW)/float64(width)))
-	w = min(int(math.Round(float64(width)*zoom)), roomW) &^ 1
-	h = min(int(math.Round(float64(height)*zoom)), roomH) &^ 1
-	return w, h, zoom, true
+	return image.Pt(w, h), image.Pt(w, h+macMenuBar+macReflowChrome), true
 }
 
 // windowFit is a window laid out for a phone: its page's place (global
@@ -367,7 +388,6 @@ type windowsClosed struct {
 
 var (
 	errWindowHalted = errors.New("The person stopped you from using the browser. Do not ask for it again; tell them what is done and what is left.")
-	errWindowHeld   = errors.New("The person is holding your browser window. Do not poll; stop and report, then try again later when they let go.")
 	errNoWindow     = errors.New("This agent has no browser window on the agent display")
 	errWindowClosed = errors.New("The browser window closed")
 )
@@ -504,30 +524,48 @@ func (a *AgentWindows) othersOf(worker string) []image.Rectangle {
 	return out
 }
 
-// fitWindow lays the Worker's window out for a phone's view of width x
-// height points at dpr pixels a point, on the agent display at display, and
-// says how it is shown now.
+// fitWindow lays the Worker's window out for a person's view of width x
+// height points: where the agent display can take a shape (a Mac's), it takes
+// the view's (macShape), and the window fills it at the page's own size, as
+// the Mac's own screen is laid out for a phone. Another Worker's window laid
+// out before is put back first: the display has one shape. It says how the
+// window is shown now.
 func (a *AgentWindows) fitWindow(worker string, owner *windowOwner, display image.Rectangle, width, height int, dpr float64) vdisplay.Reflow {
 	a.mu.Lock()
 	reflow := a.reflow
 	var key string
-	var rect image.Rectangle
 	if list := a.windowsOfLocked(worker); len(list) > 0 {
-		key, rect = list[0].key, list[0].rect
+		key = list[0].key
 	}
+	previous := a.shapeOwner
 	a.mu.Unlock()
-	w, h, zoom, ok := macReflowSize(width, height, dpr, display)
-	if reflow == nil || key == "" || !ok {
+	page, size, ok := macShape(width, height)
+	shaper, canShape := a.viewer.(agentDisplayShaper)
+	if reflow == nil || key == "" || !ok || !canShape || !(dpr > 0) {
 		return vdisplay.Reflow{}
 	}
-	// The window's top left: its own place, moved left as far as the
-	// display needs, at the display's top (macOS keeps a window below the
-	// menu bar).
-	left := max(min(rect.Min.X, display.Max.X-w), display.Min.X)
-	content, host, err := reflow(key, image.Rect(left, display.Min.Y, left+w, display.Min.Y+h), zoom)
+	if previous != "" && previous != worker {
+		a.mu.Lock()
+		other := a.owners[previous]
+		a.mu.Unlock()
+		if other != nil {
+			a.unfitWindow(other)
+		}
+	}
+	bounds, err := shaper.ShapeAgentDisplay(size.X, size.Y)
+	if err != nil {
+		logger.Warn("couldn't give the agent display the view's shape", slog.String("worker", worker), slog.Int("width", size.X), slog.Int("height", size.Y), applog.Err(err))
+		a.unfit(owner)
+		return vdisplay.Reflow{}
+	}
+	a.mu.Lock()
+	a.shapeOwner = worker
+	a.mu.Unlock()
+	// The window at the display's top left (macOS keeps it below the menu bar), its page the view's shape.
+	content, host, err := reflow(key, image.Rect(bounds.Min.X, bounds.Min.Y, bounds.Min.X+page.X, bounds.Min.Y+page.Y), 1)
 	if err != nil || content.Empty() {
 		if err != nil {
-			logger.Warn("couldn't lay a window out for the phone", slog.String("worker", worker), applog.Err(err))
+			logger.Warn("couldn't lay a window out for the person's view", slog.String("worker", worker), applog.Err(err))
 		}
 		// Whatever the browser did of it is put back.
 		a.mu.Lock()
@@ -536,28 +574,82 @@ func (a *AgentWindows) fitWindow(worker string, owner *windowOwner, display imag
 		a.unfit(owner)
 		return vdisplay.Reflow{}
 	}
-	logger.Debug("laid a window out for the phone", slog.String("worker", worker), slog.Int("width", width), slog.Int("height", height), slog.Float64("zoom", zoom), slog.String("page", content.String()))
+	logger.Debug("laid a window out for the person's view", slog.String("worker", worker), slog.Int("width", width), slog.Int("height", height), slog.String("display", bounds.String()), slog.String("page", content.String()))
 	a.mu.Lock()
-	owner.fit = windowFit{key: key, content: content, zoom: zoom, host: host}
+	owner.fit = windowFit{key: key, content: content, zoom: 1, host: host}
+	owner.relaid = true
 	a.mu.Unlock()
 	a.tellFit(owner)
 	return vdisplay.Reflow{On: true, Host: host}
 }
 
-// unfit puts a window laid out for the phone back as the agent left it.
+// viewShape is the shape one open view last asked for, and when.
+type viewShape struct {
+	width, height int
+	dpr           float64
+	seq           int
+}
+
+// takeLayoutBack, when the view that had the layout goes, gives it to the open
+// view that asked for one last, or puts the window back when none did. It says
+// how the window is shown now.
+func (a *AgentWindows) takeLayoutBack(worker string, owner *windowOwner, display image.Rectangle) vdisplay.Reflow {
+	a.mu.Lock()
+	next, nextID := viewShape{}, 0
+	for id, s := range owner.asked {
+		if s.seq > next.seq {
+			next, nextID = s, id
+		}
+	}
+	if nextID != 0 {
+		owner.fitter = nextID
+	}
+	a.mu.Unlock()
+	if nextID == 0 {
+		a.unfit(owner)
+		return vdisplay.Reflow{}
+	}
+	return a.fitWindow(worker, owner, display, next.width, next.height, next.dpr)
+}
+
+// unfit puts a window laid out for a view back as the agent left it, and the
+// agent display in its own shape when it had taken the view's for this window.
 func (a *AgentWindows) unfit(owner *windowOwner) {
+	a.unfitWindow(owner)
+}
+
+func (a *AgentWindows) unfitWindow(owner *windowOwner) {
 	a.mu.Lock()
 	fit := owner.fit
 	owner.fit = windowFit{}
+	owner.fitter = 0
+	if fit.key != "" && !fit.front {
+		owner.relaid = true
+	}
 	reflow := a.reflow
 	_, open := a.windows[fit.key]
+	shaped := false
+	for worker, o := range a.owners {
+		if o == owner && a.shapeOwner == worker {
+			shaped = true
+			a.shapeOwner = ""
+		}
+	}
 	a.mu.Unlock()
+	if shaped {
+		// The display first, so the window's own place is on it again.
+		if shaper, ok := a.viewer.(agentDisplayShaper); ok {
+			if _, err := shaper.ShapeAgentDisplay(0, 0); err != nil {
+				logger.Warn("couldn't give the agent display its own shape back", applog.Err(err))
+			}
+		}
+	}
 	if fit.key == "" {
 		return
 	}
 	if reflow != nil && open {
 		if _, _, err := reflow(fit.key, image.Rectangle{}, 0); err != nil {
-			logger.Warn("couldn't put a window back after the phone", applog.Err(err))
+			logger.Warn("couldn't put a window back after the person's view", applog.Err(err))
 		}
 	}
 	a.tellFit(owner)
@@ -609,7 +701,19 @@ func (a *AgentWindows) Closed(key string) {
 func (a *AgentWindows) dropOwnerLocked(worker string) {
 	if owner := a.owners[worker]; owner != nil {
 		close(owner.gone)
+		owner.settle.Stop()
 		delete(a.owners, worker)
+	}
+	if a.shapeOwner == worker {
+		// The window the agent display took a view's shape for is gone: it takes its own shape back.
+		a.shapeOwner = ""
+		if shaper, ok := a.viewer.(agentDisplayShaper); ok {
+			go func() {
+				if _, err := shaper.ShapeAgentDisplay(0, 0); err != nil {
+					logger.Warn("couldn't give the agent display its own shape back", applog.Err(err))
+				}
+			}()
+		}
 	}
 }
 
@@ -738,15 +842,12 @@ func (a *AgentWindows) List() []vdisplay.Info {
 			continue
 		}
 		rect := list[0].rect
-		info := vdisplay.Info{ID: worker, Control: "agent", Stopped: a.halted[worker], Width: rect.Dx(), Height: rect.Dy(), Browser: len(list),
+		info := vdisplay.Info{ID: worker, Stopped: a.halted[worker], Width: rect.Dx(), Height: rect.Dy(), Browser: len(list),
 			Left: owner.left, Handoff: owner.handoff, Page: owner.page, Front: owner.front}
 		if owner.handoff {
 			info.Name, info.Stopped = vdisplay.HandoffName(owner.leftWhat, owner.page), false
 		} else if a.names != nil {
 			info.Name = a.names(worker)
-		}
-		if owner.person > 0 {
-			info.Control = "person"
 		}
 		if owner.acting == 0 {
 			info.IdleS = int(now.Sub(owner.used).Seconds())
@@ -764,8 +865,9 @@ func (a *AgentWindows) InUse(worker string) bool {
 	return a.owners[worker] != nil
 }
 
-// Begin starts one browser call of the Worker: refused while the person holds
-// or has stopped it. A Worker with no window here goes on as ever.
+// Begin starts one browser call of the Worker: refused once the person has
+// stopped it, never because they use or look at its window. A Worker with no
+// window here goes on as ever.
 func (a *AgentWindows) Begin(worker string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -775,9 +877,6 @@ func (a *AgentWindows) Begin(worker string) error {
 	owner := a.owners[worker]
 	if owner == nil {
 		return nil
-	}
-	if owner.person > 0 {
-		return errWindowHeld
 	}
 	owner.acting++
 	owner.used = a.now()
@@ -803,9 +902,13 @@ func (a *AgentWindows) End(worker string) []string {
 		owner.acting--
 	}
 	owner.used = now
-	if !owner.handback.IsZero() {
-		out = append(out, fmt.Sprintf("The person had your browser window for about %s and handed it back.", roundAbout(owner.handback.Sub(owner.held))))
-		owner.handback, owner.held = time.Time{}, time.Time{}
+	if owner.relaid {
+		owner.relaid = false
+		if owner.fit.content.Empty() {
+			out = append(out, "Your browser window was put back as it was after the person looked at it in Screen.")
+		} else {
+			out = append(out, fmt.Sprintf("The person is looking at your browser window in Screen, so it was laid out for their view: the page is now %dx%d. Read the page again before you act on anything by its position.", owner.fit.content.Dx(), owner.fit.content.Dy()))
+		}
 	}
 	if !owner.input.Empty() {
 		out = append(out, personInputNote(owner.input, now.Sub(owner.last), owner.during))
@@ -849,8 +952,7 @@ func roundAbout(d time.Duration) string {
 	return fmt.Sprintf("%d minutes", int(d.Round(time.Minute).Minutes()))
 }
 
-// Halt is Stop: the Worker's browser calls are refused until the person holds
-// its window and lets go, or resumes it.
+// Halt is Stop: the Worker's browser calls are refused until the person resumes it.
 func (a *AgentWindows) Halt(worker string) error { return a.setHalted(worker, true) }
 
 // Resume lifts a Stop.
@@ -913,7 +1015,7 @@ func (a *AgentWindows) SweepIdle(now time.Time) {
 				since = t
 			}
 		}
-		if after > 0 && owner.acting == 0 && owner.person == 0 && owner.viewers == 0 && now.Sub(since) >= after {
+		if after > 0 && owner.acting == 0 && owner.viewers == 0 && now.Sub(since) >= after {
 			idle = append(idle, worker)
 		}
 	}
@@ -944,9 +1046,11 @@ func (a *AgentWindows) Close() {
 }
 
 // View is the person's live view of the Worker's newest window: that part of
-// the agent display, as pictures (Next). What they do reaches the window
-// at once and is told to the agent with its next browser call; Hold holds the
-// agent off instead until released or the view closes.
+// the agent display, as pictures (Next). What they do reaches the window at
+// once and is told to the agent with its next browser call, which is never
+// held off for it: the person and the agent share the window. Fit lays the
+// display out for the view (the newest view that fits has it); on a page the
+// agent left for the person, their use of it wakes the agent once it settles.
 func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 	a.mu.Lock()
 	owner := a.owners[worker]
@@ -1056,50 +1160,23 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 			hear(now)
 		}
 	}
-	holding := false // guarded by a.mu
-	var fitMu sync.Mutex
-	// given: the person let go by their word (Give back), not by the view closing.
-	hold := func(on, given bool) {
-		a.mu.Lock()
-		if on == holding {
-			a.mu.Unlock()
-			return
-		}
-		holding = on
-		if !on && !owner.front {
-			a.mu.Unlock()
-			// Letting go puts the window back as the agent left it (one on the person's own screen stays there
-			// until they are done with it: Back).
-			fitMu.Lock()
-			a.unfit(owner)
-			fitMu.Unlock()
-			a.mu.Lock()
-		}
-		if on {
-			if owner.person == 0 {
-				owner.held = a.now()
-			}
-			owner.person++
-			delete(a.halted, worker) // holding lifts a Stop, as on Linux
-			a.mu.Unlock()
-			return
-		}
-		owner.person--
-		if owner.person == 0 {
-			owner.handback = a.now()
-		}
-		a.mu.Unlock()
-		if given {
-			a.personGaveBack(worker, owner)
-		}
-	}
 	var once sync.Once
 	closeView := func() {
 		once.Do(func() {
 			cancel()
+			a.mu.Lock()
+			delete(owner.asked, track)
+			mine := owner.fitter == track && !owner.front
+			a.mu.Unlock()
+			if mine {
+				// The view that laid the window out for itself hands the layout to the open view that asked
+				// last (the floating window, when the full view closes), or puts it back as it goes.
+				owner.fitMu.Lock()
+				a.takeLayoutBack(worker, owner, bounds)
+				owner.fitMu.Unlock()
+			}
 			_ = session.Close()
 			release()
-			hold(false, false)
 			a.mu.Lock()
 			delete(owner.troubles, track)
 			delete(owner.fits, track)
@@ -1109,14 +1186,16 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 	}
 	observe := func(in vdisplay.Input) {
 		a.mu.Lock()
-		defer a.mu.Unlock()
-		if holding {
-			return // the agent is held off: it hears how long, not what
-		}
 		owner.input = owner.input.Add(in)
 		owner.last = a.now()
 		if owner.acting > 0 {
 			owner.during = true
+		}
+		wake := in.Acted() && owner.left && !owner.handoff
+		quiet := a.settleQuiet
+		a.mu.Unlock()
+		if wake {
+			owner.settle.Used(quiet, func() { a.settled(worker, owner) })
 		}
 	}
 	return &vdisplay.Viewer{
@@ -1131,27 +1210,37 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 		Input: func(src io.Reader) error {
 			return vdisplay.Relay(sessionInput{view}, src, observe)
 		},
-		Hold:  func(on bool) { hold(on, true) },
 		Close: closeView,
-		// While held, the window is laid out for the person's phone, as a
-		// Linux agent's is: the page at the phone's width and sharpness, the
-		// view its page alone (11-30 on Linux; 12-01 on a Mac).
+		// The agent display takes the view's shape and the window fills it, as
+		// the Mac's own screen is laid out for a phone; the view is its page alone.
 		Fit: func(width, height int, dpr float64) vdisplay.Reflow {
-			fitMu.Lock()
-			defer fitMu.Unlock()
+			owner.fitMu.Lock()
+			defer owner.fitMu.Unlock()
 			a.mu.Lock()
-			held, front := holding, owner.front
+			front, mine := owner.front, owner.fitter == track
+			if width <= 0 {
+				delete(owner.asked, track)
+			}
 			now := owner.reflowState()
 			a.mu.Unlock()
-			if !held || front {
-				// Only the view that holds the window lays it out or puts it back, and never one the person
-				// brought onto their own screen.
+			if front {
+				// One the person brought onto their own screen stays as it is there.
 				return now
 			}
 			if width <= 0 {
-				a.unfit(owner)
-				return vdisplay.Reflow{}
+				if !mine {
+					return now
+				}
+				return a.takeLayoutBack(worker, owner, bounds)
 			}
+			a.mu.Lock()
+			owner.fitter = track
+			owner.nextFit++
+			if owner.asked == nil {
+				owner.asked = map[int]viewShape{}
+			}
+			owner.asked[track] = viewShape{width: width, height: height, dpr: dpr, seq: owner.nextFit}
+			a.mu.Unlock()
 			return a.fitWindow(worker, owner, bounds, width, height, dpr)
 		},
 		Notify: func(hear func(vdisplay.Reflow)) {
@@ -1225,6 +1314,17 @@ type windowView struct {
 	atMac bool
 }
 
+// displayBounds is where the agent display is now (global points): it takes
+// the shape of a person's view and back (agentDisplayShaper).
+func (v *windowView) displayBounds() image.Rectangle {
+	if shaper, ok := v.viewer.(agentDisplayShaper); ok {
+		if bounds, _, ok := shaper.AgentDisplayBounds(); ok && !bounds.Empty() {
+			return bounds
+		}
+	}
+	return v.bounds
+}
+
 // note logs a delivery problem once per view.
 func (v *windowView) note(msg string, attrs ...any) {
 	v.noteAt(slog.LevelWarn, msg, attrs...)
@@ -1279,11 +1379,12 @@ func (v *windowView) Frame(ctx context.Context, after uint64) (Frame, error) {
 		return Frame{}, err
 	}
 	scale := 1.0
-	if v.bounds.Dx() > 0 {
-		scale = float64(f.Image.Rect.Dx()) / float64(v.bounds.Dx())
+	bounds := v.displayBounds()
+	if bounds.Dx() > 0 {
+		scale = float64(f.Image.Rect.Dx()) / float64(bounds.Dx())
 	}
 	fit, place, shown := v.part(rect)
-	part := shown.Sub(v.bounds.Min)
+	part := shown.Sub(bounds.Min)
 	crop := image.Rect(int(float64(part.Min.X)*scale), int(float64(part.Min.Y)*scale), int(float64(part.Max.X)*scale), int(float64(part.Max.Y)*scale)).Intersect(f.Image.Rect)
 	if crop.Empty() {
 		return Frame{}, errors.New("the window isn't on the agent display")
@@ -1354,7 +1455,7 @@ func (v *windowView) points(p image.Point) (float64, float64) {
 	}
 	if place.Empty() {
 		// The window was not found: it is where it was put, below the menu bar.
-		place = image.Rect(fit.content.Min.X, min(v.bounds.Min.Y+macMenuBar, fit.content.Min.Y), fit.content.Max.X, fit.content.Max.Y)
+		place = image.Rect(fit.content.Min.X, min(v.displayBounds().Min.Y+macMenuBar, fit.content.Min.Y), fit.content.Max.X, fit.content.Max.Y)
 	}
 	z := fit.zoom
 	return x/z + float64(place.Dx()) - float64(fit.content.Dx())/z, y/z + float64(place.Dy()) - float64(fit.content.Dy())/z
@@ -1621,7 +1722,7 @@ func (v *windowView) tapInFront(down image.Point, released uint8) bool {
 		return false
 	}
 	pixel := crop.Min.Add(down)
-	p := v.bounds.Min.Add(image.Pt(int(float64(pixel.X)/scale), int(float64(pixel.Y)/scale)))
+	p := v.displayBounds().Min.Add(image.Pt(int(float64(pixel.X)/scale), int(float64(pixel.Y)/scale)))
 	var others []image.Rectangle
 	if v.others != nil {
 		others = v.others()

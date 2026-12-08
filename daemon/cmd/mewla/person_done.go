@@ -10,10 +10,11 @@ import (
 )
 
 // personDoneWithPage wakes a Worker whose page the person was left (a
-// captcha, a sign-in) once they say they are done with it in Screen (Give
-// back, or Done after bringing it onto the computer's own screen): the agent
-// hears it in its Session and carries on. A Worker whose Session closed has
-// nobody to wake: its page was handed to the person.
+// captcha, a sign-in) once they have used it and left it alone for a few
+// seconds (vdisplay.Settle), or put it back after bringing it onto the
+// computer's own screen: no button hands it back. The agent hears it in its
+// Session, reads the page and carries on, or leaves it again. A Worker whose
+// Session closed has nobody to wake: its page was handed to the person.
 func (a *controlApp) personDoneWithPage(worker, what string) {
 	if a.watcher == nil || !a.workerOpen(worker) {
 		return
@@ -32,7 +33,8 @@ func (a *controlApp) personDoneWithPage(worker, what string) {
 	if what = strings.TrimSpace(what); what != "" {
 		page += " (“" + what + "”)"
 	}
-	text := "The person is done with " + page + ": they handed it back in Mewla's Screen. Read the page again (a snapshot), check what they did, and carry on with your task."
+	text := "The person used " + page + " in Mewla's Screen and has stopped for a moment. Read the page now (a snapshot or browser_find; do not click or type yet) and judge whether the step is done. " +
+		"If it is, carry on with your task. If it is not, call browser_leave_for_person again and end your turn: you are woken again the next time they stop. Never type a password or code for them."
 	// Typed text is sent, not left as a draft in the agent's prompt, only when it ends in a newline.
 	typed := ensureTrailingNewline(text)
 	var err error

@@ -277,8 +277,6 @@ type Server struct {
 	codexSubs  map[*websocket.Conn]map[string]codexConversationSubscription
 	// conversationHolds keeps what ended subscriptions sent, for their device to resume.
 	conversationHolds conversationHolds
-	// parkedViews are the agent displays a person held when their phone left (display.go).
-	parkedViews viewParking
 	// turnPool keeps TURN credentials asked for ahead of a view (turn_pool.go).
 	turnPool turnPool
 	// relayRoute is the one TURN transport a view's computer gathers through (relay_route.go).

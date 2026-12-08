@@ -109,6 +109,12 @@ const (
 
 // newVirtualDisplay makes a display of w x h points that refreshes at hz, with the identity of product.
 func newVirtualDisplay(name string, product uint32, w, h int, hz float64, hiDPI bool) (*virtualDisplay, error) {
+	return newVirtualDisplayUpTo(name, product, w, h, w, h, hz, hiDPI)
+}
+
+// newVirtualDisplayUpTo makes a display of w x h points that can later take any mode up to maxW x maxH pixels
+// (SetMode): the agent display, which takes the shape of the person's view while they look at it.
+func newVirtualDisplayUpTo(name string, product uint32, w, h, maxW, maxH int, hz float64, hiDPI bool) (*virtualDisplay, error) {
 	if err := loadVDisplay(); err != nil {
 		return nil, err
 	}
@@ -120,8 +126,8 @@ func newVirtualDisplay(name string, product uint32, w, h int, hz float64, hiDPI 
 	queue := vdLib.queueCreate("mewla.virtual-display", 0)
 	desc.Send(sel("setDispatchQueue:"), queue)
 	desc.Send(sel("setName:"), nsString(name))
-	desc.Send(sel("setMaxPixelsWide:"), uint32(w))
-	desc.Send(sel("setMaxPixelsHigh:"), uint32(h))
+	desc.Send(sel("setMaxPixelsWide:"), uint32(max(w, maxW)))
+	desc.Send(sel("setMaxPixelsHigh:"), uint32(max(h, maxH)))
 	// About 110 pixels per inch.
 	desc.Send(sel("setSizeInMillimeters:"), cgSize{float64(w) * 25.4 / 110, float64(h) * 25.4 / 110})
 	desc.Send(sel("setProductID:"), product)
@@ -132,21 +138,39 @@ func newVirtualDisplay(name string, product uint32, w, h int, hz float64, hiDPI 
 	if display == 0 {
 		return nil, errors.New("the window server refused the virtual display")
 	}
-	mode := objc.ID(objc.GetClass("CGVirtualDisplayMode")).Send(sel("alloc")).Send(sel("initWithWidth:height:refreshRate:"), uint32(w), uint32(h), hz)
-	modes := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), mode)
-	settings := objc.ID(objc.GetClass("CGVirtualDisplaySettings")).Send(sel("new"))
-	defer settings.Send(sel("release"))
-	hi := uint32(0)
-	if hiDPI {
-		hi = 1
-	}
-	settings.Send(sel("setHiDPI:"), hi)
-	settings.Send(sel("setModes:"), modes)
-	if objc.Send[bool](display, sel("applySettings:"), settings) == false {
+	v := &virtualDisplay{display: display, ID: objc.Send[uint32](display, sel("displayID"))}
+	if err := v.SetMode(w, h, hz, hiDPI); err != nil {
 		display.Send(sel("release"))
-		return nil, errors.New("the virtual display refused its mode")
+		return nil, err
 	}
-	return &virtualDisplay{display: display, ID: objc.Send[uint32](display, sel("displayID"))}, nil
+	return v, nil
+}
+
+// SetMode gives the display one mode, w x h, in place: the windows on it stay on it (the window server keeps
+// them within its new bounds). It cannot be larger than the most the display was made for.
+func (v *virtualDisplay) SetMode(w, h int, hz float64, hiDPI bool) error {
+	if v == nil || v.display == 0 {
+		return errors.New("the display is gone")
+	}
+	var ok bool
+	withPool(func() {
+		mode := objc.ID(objc.GetClass("CGVirtualDisplayMode")).Send(sel("alloc")).Send(sel("initWithWidth:height:refreshRate:"), uint32(w), uint32(h), hz)
+		defer mode.Send(sel("release"))
+		modes := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), mode)
+		settings := objc.ID(objc.GetClass("CGVirtualDisplaySettings")).Send(sel("new"))
+		defer settings.Send(sel("release"))
+		hi := uint32(0)
+		if hiDPI {
+			hi = 1
+		}
+		settings.Send(sel("setHiDPI:"), hi)
+		settings.Send(sel("setModes:"), modes)
+		ok = objc.Send[bool](v.display, sel("applySettings:"), settings)
+	})
+	if !ok {
+		return fmt.Errorf("the virtual display refused a %dx%d mode", w, h)
+	}
+	return nil
 }
 
 // Close removes the display; windows on it move back to the others.

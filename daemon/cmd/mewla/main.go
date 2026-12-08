@@ -1146,10 +1146,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// HandOff): the extension keeps the window.
 	browserManager.SetWindowKeeper(agentUse.Bridge().KeepWindow)
 	displayService.SetKeep(browserManager.Keep)
-	// The person gave back a page a live Worker left for them: the Worker carries on.
+	// The person used a page a live Worker left for them and left it alone: the Worker looks and carries on.
 	displayService.SetPersonDone(controlHandler.personDoneWithPage)
-	// Taking over an agent's display from a phone lays its window out for the
-	// phone: the extension makes it the phone's shape and zoom.
+	// A person's view of an agent's display lays it out in the view's shape:
+	// the extension makes the window fill the monitor.
 	displayService.SetReflower(windowReflower{bridge: agentUse.Bridge(), browser: browserManager})
 	var pageHost atomic.Pointer[func(key, host string)]
 	agentUse.Bridge().PageHost = func(key, host string) {
@@ -1185,7 +1185,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	screenClosed := func(worker, name, why string) {
 		browserManager.Forget(worker)
 		if why == vdisplay.WhyDone {
-			// The person gave back or closed a page left for them: nobody to tell.
+			// The person closed a page left for them: nobody to tell.
 			displayLogger.Info("closed the window left for the person", applog.Session(worker), slog.String("reason", why))
 			return
 		}
@@ -1240,7 +1240,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), got.Host, nil
 		})
 		// A page left for the person (browser_leave_for_person) outlives its agent's tools and its Worker, as on
-		// Linux; the person may bring it onto the Mac's own screen, and their Give back or Done wakes the Worker.
+		// Linux; the person may bring it onto the Mac's own screen, and their use of it (or putting it back) wakes the Worker.
 		agentWindows.SetKeep(agentUse.Bridge().KeepWindow)
 		agentWindows.SetPersonDone(controlHandler.personDoneWithPage)
 		agentWindows.SetFront(func(key string, content image.Rectangle) (image.Rectangle, string, error) {

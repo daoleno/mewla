@@ -17,8 +17,8 @@ import (
 // app behind the person's windows: it is claimed by one Worker, moved to the
 // agent display when there is one, read as a picture and clicked and typed
 // into through the window server (bgclick.go), never with the pointer. A
-// person who unlocks the iPhone pauses the mirror; Take over, Stop and the
-// switch end the agent as for any app.
+// person who unlocks the iPhone pauses the mirror; Stop and the switch end
+// the agent as for any app.
 
 // MirrorBundleID is iPhone Mirroring's bundle identifier.
 const MirrorBundleID = "com.apple.ScreenContinuity"

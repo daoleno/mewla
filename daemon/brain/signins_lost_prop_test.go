@@ -15,7 +15,7 @@ func TestPropSignInsLostNoticeNamesEverySite(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		sites := rapid.SliceOfNDistinct(rapid.StringMatching(`[a-z]{1,10}\.(com|io|org|cn)`), 1, 30, func(site string) string { return site }).Draw(t, "sites")
 		body := agentBrowserSignInsLostBody(sites)
-		named := strings.TrimSuffix(strings.TrimPrefix(body, "The agents' browser no longer has your sign-in for "), ". To sign in again, take over an agent's screen in Screen.")
+		named := strings.TrimSuffix(strings.TrimPrefix(body, "The agents' browser no longer has your sign-in for "), ". To sign in again, open an agent's screen in Screen and sign in there.")
 		listed := map[string]bool{}
 		for _, site := range strings.Split(named, ", ") {
 			listed[site] = true

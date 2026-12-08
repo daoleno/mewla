@@ -90,12 +90,10 @@ func TestAcceptWindowsComputer(t *testing.T) {
 	}
 	shot = act(AgentAction{Action: "screenshot"})
 	save("windows-notepad-typed.jpg", shot.Image)
-	// A person takes over from Screen: the agent's control ends.
+	// A person views the screen from Screen: the agent goes on beside them.
 	control := s.TakeControl(func(error) {})
-	if _, err := s.Act(ctx, worker, AgentAction{Action: "screenshot"}); err == nil {
-		t.Errorf("after a takeover, an action was not refused")
-	} else {
-		t.Logf("after takeover: %v", err)
+	if _, err := s.Act(ctx, worker, AgentAction{Action: "screenshot"}); err != nil {
+		t.Errorf("beside a person's view, an action was refused: %v", err)
 	}
 	s.ReleaseControl(control)
 }

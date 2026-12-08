@@ -34,11 +34,26 @@ type agentDisplay struct {
 	// (displayguard_darwin.go), which runs until guardStop closes.
 	places    func() []image.Rectangle
 	guardStop chan struct{}
+	// While a person views a window on it, the display takes the shape of
+	// their view (ShapeAgentDisplay): shaped then, with the windows that were
+	// on it saved (shapeAll, every one remembered; shapeSaved, those on it)
+	// to put back when it takes its own shape again. shapeGen counts the
+	// shapes it took, and reshaped is closed (and made anew) at each, so a
+	// capture of the display starts again at the new size.
+	shapeMu    sync.Mutex // one change of shape at a time
+	shaped     bool
+	shapeAll   []placed
+	shapeSaved []placed
+	shapeGen   uint64
+	reshaped   chan struct{}
 }
 
 const (
 	agentDisplayW, agentDisplayH = 1600, 1000
 	agentDisplayName             = "Mewla Agent"
+	// agentDisplayMaxPixels is the most either side of the agent display grows to while it takes the shape of the
+	// person's view (shapeFor).
+	agentDisplayMaxPixels = 3200
 )
 
 func (b *macBackend) AgentDisplayAvailable() bool { return loadVDisplay() == nil && loadAX() }
@@ -53,7 +68,7 @@ func (d *agentDisplay) ensureLocked() error {
 		}
 		d.closeLocked()
 	}
-	vd, err := newVirtualDisplay(agentDisplayName, agentDisplayProduct, agentDisplayW, agentDisplayH, 60, false)
+	vd, err := newVirtualDisplayUpTo(agentDisplayName, agentDisplayProduct, agentDisplayW, agentDisplayH, agentDisplayMaxPixels, agentDisplayMaxPixels, 60, false)
 	if err != nil {
 		return err
 	}
@@ -82,6 +97,10 @@ func listedDisplay(id uint32) (image.Rectangle, bool) {
 }
 
 func (d *agentDisplay) closeLocked() {
+	if d.shaped {
+		releaseWindows(d.shapeAll)
+		d.shaped, d.shapeAll, d.shapeSaved = false, nil, nil
+	}
 	d.stopGuardLocked()
 	if d.capture != nil {
 		_ = d.capture.Close()
@@ -393,4 +412,102 @@ func (d *agentDisplay) slotLocked(pid int) int {
 	}
 	d.slots[pid] = slot
 	return slot
+}
+
+// ShapeAgentDisplay gives the agent display a mode of w x h points for a
+// person's view of a window on it, as the Mac's own screen takes a phone's
+// shape (phonedisplay_darwin.go); zero puts its own 1600x1000 back. The
+// display changes in place, so the windows on it stay on it: those that were
+// there before it first took a shape are put back where they were, at their
+// size, when it takes its own again. The guard leaves the display alone while
+// it is shaped (the window server moves the windows on it to fit, off their
+// listed places). It answers the display's bounds now. The display's lock is
+// held only for moments, never across the window walk or the wait for the new
+// mode: every frame and tap of a view reads where the display is.
+func (b *macBackend) ShapeAgentDisplay(w, h int) (image.Rectangle, error) {
+	d := &b.agentDisp
+	d.shapeMu.Lock()
+	defer d.shapeMu.Unlock()
+	d.mu.Lock()
+	vd, shaped, bounds := d.vd, d.shaped, d.bounds
+	d.mu.Unlock()
+	if vd == nil {
+		return image.Rectangle{}, errors.New("the agent display is gone")
+	}
+	if w <= 0 || h <= 0 {
+		if !shaped {
+			return bounds, nil
+		}
+		w, h = agentDisplayW, agentDisplayH
+	}
+	w, h = min(w, agentDisplayMaxPixels), min(h, agentDisplayMaxPixels)
+	own := w == agentDisplayW && h == agentDisplayH
+	if !shaped && !own {
+		all := rememberWindows()
+		saved := onDisplays(all, []image.Rectangle{bounds})
+		d.mu.Lock()
+		if d.vd != vd {
+			d.mu.Unlock()
+			releaseWindows(all)
+			return image.Rectangle{}, errors.New("the agent display is gone")
+		}
+		// Shaped from here on: the guard leaves the display alone while the window server fits what is on it.
+		d.shapeAll, d.shapeSaved, d.shaped = all, saved, true
+		d.mu.Unlock()
+	}
+	if err := vd.SetMode(w, h, 60, false); err != nil {
+		return bounds, err
+	}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if now, ok := listedDisplay(vd.ID); ok && now.Dx() == w && now.Dy() == h {
+			bounds = now
+			break
+		}
+	}
+	d.mu.Lock()
+	if d.vd != vd {
+		d.mu.Unlock()
+		return image.Rectangle{}, errors.New("the agent display is gone")
+	}
+	d.bounds = bounds
+	d.shapeGen++
+	if d.reshaped != nil {
+		close(d.reshaped)
+	}
+	d.reshaped = make(chan struct{})
+	var all, saved []placed
+	if own {
+		all, saved = d.shapeAll, d.shapeSaved
+		d.shapeAll, d.shapeSaved, d.shaped = nil, nil, false
+	}
+	d.mu.Unlock()
+	if own && len(all) > 0 {
+		// The window server moves the windows back into the display's room a moment later: then each is put
+		// where it was.
+		time.Sleep(phoneSettle)
+		putBackMoved(saved)
+		releaseWindows(all)
+	}
+	logger.Debug("the agent display took a shape", slog.Int("width", w), slog.Int("height", h), slog.String("bounds", bounds.String()))
+	return bounds, nil
+}
+
+// AgentDisplayBounds is where the agent display is now (global points), and
+// a number that changes each time it takes another shape.
+func (b *macBackend) AgentDisplayBounds() (image.Rectangle, uint64, bool) {
+	d := &b.agentDisp
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.bounds, d.shapeGen, d.vd != nil
+}
+
+// agentDisplayReshaped is closed when the agent display next takes another shape.
+func (b *macBackend) agentDisplayReshaped() (<-chan struct{}, uint64) {
+	d := &b.agentDisp
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.reshaped == nil {
+		d.reshaped = make(chan struct{})
+	}
+	return d.reshaped, d.shapeGen
 }

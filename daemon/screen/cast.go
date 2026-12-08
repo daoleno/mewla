@@ -48,6 +48,10 @@ type Cast struct {
 	// pixel scroll short of a wheel notch, on a computer that only has notches.
 	mask byte
 	rest [2]int
+	// person tells the agents using the screen what the person did in this
+	// view of their own (Service.PersonInput); nil for an agent's watch, which
+	// tells its agent itself.
+	person func(InputKind)
 }
 
 // ErrShapeDisplayAsleep: the computer's display is off and didn't wake, so its screen is not laid out for a phone.
@@ -132,7 +136,7 @@ func (s *Service) OpenCast(ctx context.Context, deviceID string, obs *Observer, 
 	}
 	hold, release := context.WithCancel(ctx)
 	s.holdWhileViewing(hold, obs)
-	cast := &Cast{session: session, release: release, cursor: capturesCursor && !drawsPointer, shapeProblem: shapeProblem, backend: s.backend, start: start}
+	cast := &Cast{session: session, release: release, cursor: capturesCursor && !drawsPointer, shapeProblem: shapeProblem, backend: s.backend, start: start, person: s.PersonInput}
 	if canShape {
 		cast.shaper = shaper
 	}
@@ -375,6 +379,20 @@ func (c *Cast) recover(old Session, gen uint64) bool {
 // Input takes one RFB client message: a key, the pointer or the clipboard
 // (which, as on the RFB path, does not reach the screen; Paste types).
 func (c *Cast) Input(msg []byte) error {
+	if c.person != nil {
+		switch {
+		case len(msg) == 8 && msg[0] == 4 && msg[1] != 0:
+			c.person(InputKey)
+		case len(msg) == 6 && msg[0] == 5:
+			pressed := msg[1] &^ c.mask
+			switch {
+			case pressed&(8|16|32|64) != 0:
+				c.person(InputScroll)
+			case pressed&7 != 0:
+				c.person(InputClick)
+			}
+		}
+	}
 	if len(msg) == 6 && msg[0] == 5 {
 		c.mask = msg[1] &^ (8 | 16 | 32 | 64)
 	}
@@ -409,6 +427,8 @@ func (c *Cast) Scroll(x, y, dx, dy int) error {
 	if fine, ok := scrollerOf(session); ok {
 		if w, watched := session.(*agentWatch); watched {
 			w.agent.watchInput(InputScroll)
+		} else if c.person != nil {
+			c.person(InputScroll)
 		}
 		return fine.Scroll(x, y, dx, dy)
 	}

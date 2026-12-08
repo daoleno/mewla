@@ -23,16 +23,14 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-// One person or one agent controls the screen at a time, and a person always
-// comes first: a viewer that connects ends an agent's control, and an agent
-// is refused while a person is in control.
+// The person and agents share the screen: a person's view never ends an
+// agent's control or refuses its actions; what the person does is told to the
+// agent with its next answer. Stop is the person's one hard switch.
 var (
-	ErrPersonControlling = errors.New("A person is using this computer's screen; try again when they are done")
 	// ErrStoppedByPerson is what an agent hears when the person pressed Stop:
 	// its action then, or its next one, does not run. It is not locked out.
 	errAgentsOff       = errors.New("Agents' use of this computer's screen was turned off")
 	ErrStoppedByPerson = errors.New("The person pressed Stop on this computer's screen in Mewla, so this action did not run. Do not just try it again: tell them what is done and what is left, and use the screen again only if they ask you to.")
-	ErrAgentStopped    = errors.New("A person took over this computer's screen; the agent's control ended")
 	ErrScreenReplaced  = errors.New("Another device took over this screen")
 	ErrScreenLocked    = errors.New("This computer's screen is locked; agents can use it again once it's unlocked")
 	ErrDisplayAsleep   = errors.New("This computer's display went to sleep or off, so the agent lost its view; try again and Mewla wakes it (a closed lid with no external display stays off)")
@@ -77,22 +75,34 @@ type Control struct {
 	cancel context.CancelCauseFunc
 }
 
-// TakeControl gives the screen to a person's viewer. It ends any agent's
-// control and replaces an older viewer, whose cancel gets the reason.
+// TakeControl gives the screen's view to a person's viewer, replacing an
+// older viewer, whose cancel gets the reason. Agents using the screen go on:
+// the person shares it with them (PersonInput tells them what they do).
 func (s *Service) TakeControl(cancel context.CancelCauseFunc) *Control {
 	s.control.Lock()
 	defer s.control.Unlock()
-	for agent := range s.agentControls {
-		agent.cancel(ErrAgentStopped)
-	}
 	if s.current != nil {
 		s.current.cancel(ErrScreenReplaced)
 	}
 	s.current = &Control{cancel: cancel}
-	// Apps idle agents left on the agent display come back too, off this
-	// lock (it is taken the other way round when an agent starts).
-	go s.releaseAllHolds()
 	return s.current
+}
+
+// PersonInput tells every agent using the screen that the person used it from
+// a view of their own (not Watch, which tells the one agent it watches): like
+// input at the computer, it never pauses them.
+func (s *Service) PersonInput(kind InputKind) {
+	s.agentMu.Lock()
+	agents := make([]*agentSession, 0, len(s.agents))
+	for _, agent := range s.agents {
+		if agent.ctx.Err() == nil {
+			agents = append(agents, agent)
+		}
+	}
+	s.agentMu.Unlock()
+	for _, agent := range agents {
+		agent.watchInput(kind)
+	}
 }
 
 // ReleaseControl ends a holder's control if it still has it.
@@ -255,7 +265,7 @@ type agentSession struct {
 	control  *Control
 	cancel   context.CancelCauseFunc
 	ctx      context.Context
-	// stopped is set when the person stopped the agent or took the screen,
+	// stopped is set when the person stopped the agent,
 	// whatever ended the session first.
 	stopped *atomic.Bool
 
@@ -499,8 +509,8 @@ func (s *Service) ReleaseStop(worker string) {
 }
 
 // SetStopHook tells what else a Worker uses through this screen (the
-// iPhone) when the person stops it here. Taking over needs no hook: no agent
-// acts while a person views the screen.
+// iPhone) when the person stops it here. A person's view needs no hook: it
+// never stops an agent.
 func (s *Service) SetStopHook(hook func(worker string)) {
 	s.agentMu.Lock()
 	defer s.agentMu.Unlock()
@@ -651,12 +661,8 @@ func (s *Service) agentFor(worker string) (*agentSession, error) {
 	// session either, as when a display that slept ends one.
 	lastPost := later(s.agentPosted, s.posts.last().post)
 	s.control.Lock()
-	if s.current != nil {
-		s.control.Unlock()
-		return nil, ErrPersonControlling
-	}
 	ctx, cancel := context.WithCancelCause(context.Background())
-	// A stop or a takeover reaches the agent through its control. It is
+	// A stop reaches the agent through its control. It is
 	// remembered on the session even when the idle watch ended the session
 	// first, so what the idle end then keeps (holdParked) is let go instead.
 	stopped := new(atomic.Bool)
@@ -2019,7 +2025,7 @@ func (a *agentSession) input(action AgentAction, pid int, background bool) error
 		keyer := a.session.(appKeyer)
 		send = func(keysym uint32, down bool) error { return keyer.KeyTo(pid, keysym, down) }
 	}
-	// A person comes first, whether they take over from the app or use the
+	// A person comes first, whether they use the screen from the app or use the
 	// computer itself: every event first checks that the agent still has the
 	// screen and nobody else is typing or pointing, and an interrupted action
 	// lets go of what it holds, so no key or button stays pressed.

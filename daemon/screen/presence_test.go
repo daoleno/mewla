@@ -2,7 +2,6 @@ package screen
 
 import (
 	"context"
-	"errors"
 	"image"
 	"os"
 	"path/filepath"
@@ -160,15 +159,22 @@ func TestWatchInputIsToldToTheAgent(t *testing.T) {
 	}
 }
 
-// The person taking over is the hard switch: the agent's control ends.
-func TestTakingOverEndsTheAgentsControl(t *testing.T) {
+// A person's view of their own (not Watch) never ends the agent's control:
+// it goes on, and hears what the person did there.
+func TestAPersonsViewDoesNotEndTheAgentsControl(t *testing.T) {
 	s, _, _ := newAgentService(t)
 	act(t, s, "%7", AgentAction{Action: "screenshot"})
 	_, cancel := context.WithCancelCause(context.Background())
 	person := s.TakeControl(cancel)
 	defer s.ReleaseControl(person)
-	if _, err := s.Act(context.Background(), "%7", AgentAction{Action: "cursor_position"}); !errors.Is(err, ErrAgentStopped) && !errors.Is(err, ErrPersonControlling) {
-		t.Fatalf("after the take over: %v", err)
+	time.Sleep(personMargin + 50*time.Millisecond)
+	s.PersonInput(InputKey)
+	r, err := s.Act(context.Background(), "%7", AgentAction{Action: "cursor_position"})
+	if err != nil {
+		t.Fatalf("the agent was refused beside a person's view: %v", err)
+	}
+	if !strings.Contains(r.Text, "key") {
+		t.Fatalf("not told of the person's key: %q", r.Text)
 	}
 }
 

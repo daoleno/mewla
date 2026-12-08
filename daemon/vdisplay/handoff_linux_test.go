@@ -123,10 +123,10 @@ func TestLeftWindowOutlivesItsWorker(t *testing.T) {
 	}
 }
 
-// A window left for the person closes when the person gives it back: not when
-// the view closes (the app went to the background for a 2FA code) and not
-// when its agent ended.
-func TestGiveBackClosesTheWindowLeftForThePerson(t *testing.T) {
+// A window left for the person whose Worker ended closes when the person
+// closes it in Screen: not when a view of it closes (the app went to the
+// background for a 2FA code), and not when they use it.
+func TestCloseEndsTheWindowLeftForThePerson(t *testing.T) {
 	s := newService(t)
 	open := map[string]bool{"w1": true}
 	var mu sync.Mutex
@@ -137,6 +137,9 @@ func TestGiveBackClosesTheWindowLeftForThePerson(t *testing.T) {
 	if err := s.Leave("w1", "Stripe payment"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.CloseHandoff("w1"); !errors.Is(err, errNotLeft) {
+		t.Fatalf("close of a running agent's display = %v", err)
+	}
 	mu.Lock()
 	open["w1"] = false
 	mu.Unlock()
@@ -144,60 +147,10 @@ func TestGiveBackClosesTheWindowLeftForThePerson(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view.Hold(true)
-	view.Close() // away, not given back
-	if l := s.List(); len(l) != 1 || l[0].Control != "agent" {
-		t.Fatalf("after the view closed = %+v", l)
-	}
-	view, err = s.View("w1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	view.Hold(true)
-	view.Hold(false) // Give back
+	viewerInput(t, view, pointer(1, 40, 40), pointer(0, 40, 40), key(true, 'a'))
 	view.Close()
-	deadline := time.Now().Add(2 * time.Second)
-	for len(s.List()) != 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if l := s.List(); len(l) != 0 {
-		t.Fatalf("given back, still listed: %+v", l)
-	}
-	if got := c.list(); len(got) != 1 || got[0] != "w1: "+WhyDone {
-		t.Fatalf("closed = %v", got)
-	}
-}
-
-// A Take over in progress when the Worker ends hands the window to the person
-// (kept from the moment they took it); Close in Screen ends it. Without a take
-// over or a mark, the window goes with its Worker as before.
-func TestTakeOverInProgressDefersTheClose(t *testing.T) {
-	s := newService(t)
-	open := map[string]bool{"w1": true, "w2": true}
-	var mu sync.Mutex
-	s.SetAlive(func(w string) bool { mu.Lock(); defer mu.Unlock(); return open[w] })
-	k, c := &keeps{}, &closes{}
-	s.SetKeep(k.keep)
-	s.SetIdleClose(time.Hour, c.closed)
-	windowFor(t, s, "w1")
-	windowFor(t, s, "w2")
-	view, err := s.View("w1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	view.Hold(true)
-	if got := k.list(); len(got) != 1 || got[0] != "+w1" {
-		t.Fatalf("keeps after take over = %v", got)
-	}
-	if err := s.CloseHandoff("w1"); !errors.Is(err, errNotLeft) {
-		t.Fatalf("close of a running agent's display = %v", err)
-	}
-	mu.Lock()
-	open["w1"], open["w2"] = false, false
-	mu.Unlock()
-	l := s.List()
-	if len(l) != 1 || l[0].ID != "w1" || !l[0].Handoff || l[0].Control != "person" || l[0].Name != "A page left for you" {
-		t.Fatalf("after both Workers ended = %+v", l)
+	if l := s.List(); len(l) != 1 || !l[0].Handoff {
+		t.Fatalf("after the person used it and the view closed = %+v", l)
 	}
 	if err := s.CloseHandoff("w1"); err != nil {
 		t.Fatal(err)
@@ -205,15 +158,18 @@ func TestTakeOverInProgressDefersTheClose(t *testing.T) {
 	if l := s.List(); len(l) != 0 {
 		t.Fatalf("closed, still listed: %+v", l)
 	}
-	view.Close()
 	if got := c.list(); len(got) != 1 || got[0] != "w1: "+WhyDone {
 		t.Fatalf("closed = %v", got)
 	}
 }
 
-// Give back on a running agent's window lets the agent go on and stops keeping it.
-func TestGiveBackToARunningAgentStopsKeeping(t *testing.T) {
+// A view open when its Worker ends keeps nothing: only a page the agent left
+// for the person outlives it.
+func TestAViewDoesNotKeepTheWindow(t *testing.T) {
 	s := newService(t)
+	open := map[string]bool{"w1": true}
+	var mu sync.Mutex
+	s.SetAlive(func(w string) bool { mu.Lock(); defer mu.Unlock(); return open[w] })
 	k := &keeps{}
 	s.SetKeep(k.keep)
 	windowFor(t, s, "w1")
@@ -221,26 +177,39 @@ func TestGiveBackToARunningAgentStopsKeeping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view.Hold(true)
-	view.Hold(false)
-	view.Close()
-	if got := k.list(); len(got) != 2 || got[0] != "+w1" || got[1] != "-w1" {
-		t.Fatalf("keeps = %v", got)
+	defer view.Close()
+	if s.Kept("w1") || len(k.list()) != 0 {
+		t.Fatalf("a view kept the window: %v", k.list())
 	}
-	if l := s.List(); len(l) != 1 || l[0].Handoff || s.Kept("w1") {
-		t.Fatalf("list = %+v, kept %v", l, s.Kept("w1"))
+	mu.Lock()
+	open["w1"] = false
+	mu.Unlock()
+	if l := s.List(); len(l) != 0 {
+		t.Fatalf("after the Worker ended = %+v", l)
 	}
 }
 
-// 12-07: the person's Give back on a page a live Worker left for them wakes the
-// Worker, once, with what the agent said the page was; the window then goes
-// with its tools again. A view that only closes wakes nobody.
-func TestGiveBackOfALeftPageWakesItsLiveWorker(t *testing.T) {
+// The person's use of a page a live Worker left for them wakes the Worker once
+// it settles, with no button: clicks or keys, then a quiet wait. Scrolling
+// alone, a view that only closes, an agent acting, or a page no longer left
+// wakes nobody. Woken, the page is the agent's again until it leaves it anew.
+func TestUseOfALeftPageWakesItsWorkerOnceItSettles(t *testing.T) {
+	quiet := settleQuiet
+	settleQuiet = 150 * time.Millisecond
+	t.Cleanup(func() { settleQuiet = quiet })
 	s := newService(t)
 	k := &keeps{}
 	s.SetKeep(k.keep)
 	woken := make(chan string, 4)
 	s.SetPersonDone(func(worker, what string) { woken <- worker + "/" + what })
+	none := func(why string) {
+		t.Helper()
+		select {
+		case got := <-woken:
+			t.Fatalf("woken %s: %s", why, got)
+		case <-time.After(400 * time.Millisecond):
+		}
+	}
 	windowFor(t, s, "w1")
 	if err := s.Leave("w1", "captcha"); err != nil {
 		t.Fatal(err)
@@ -249,20 +218,13 @@ func TestGiveBackOfALeftPageWakesItsLiveWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view.Hold(true)
-	view.Close()
-	select {
-	case got := <-woken:
-		t.Fatalf("woken by a view that closed: %s", got)
-	case <-time.After(50 * time.Millisecond):
-	}
-	view, err = s.View("w1")
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer view.Close()
-	view.Hold(true)
-	view.Hold(false)
+	viewerInput(t, view, pointer(8, 40, 40), pointer(0, 40, 40))
+	none("by a scroll")
+	// Clicks and keys, each restarting the wait: one wake, after the last.
+	viewerInput(t, view, pointer(1, 40, 40), pointer(0, 40, 40))
+	time.Sleep(80 * time.Millisecond)
+	viewerInput(t, view, key(true, 'x'), key(false, 'x'))
 	select {
 	case got := <-woken:
 		if got != "w1/captcha" {
@@ -271,18 +233,31 @@ func TestGiveBackOfALeftPageWakesItsLiveWorker(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the Worker was not woken")
 	}
+	none("twice")
 	if s.Kept("w1") {
-		t.Fatal("still kept after the person was done")
+		t.Fatal("still kept once the agent was woken")
 	}
-	if got := k.list(); len(got) == 0 || got[len(got)-1] != "-w1" {
+	if got := k.list(); len(got) != 2 || got[0] != "+w1" || got[1] != "-w1" {
 		t.Fatalf("keeps = %v", got)
 	}
-	view.Hold(true)
-	view.Hold(false)
+	// No longer left: the person's use is told to the agent, and wakes nobody.
+	viewerInput(t, view, pointer(1, 40, 40), pointer(0, 40, 40))
+	none("without a left page")
+	// Left again, and the agent acting on it when the use settles: not woken; the next settle does.
+	if err := s.Leave("w1", "captcha"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Begin("w1"); err != nil {
+		t.Fatal(err)
+	}
+	viewerInput(t, view, pointer(1, 40, 40), pointer(0, 40, 40))
+	none("while its agent acts")
+	s.End("w1")
+	viewerInput(t, view, key(true, 'y'))
 	select {
-	case got := <-woken:
-		t.Fatalf("woken again without a left page: %s", got)
-	case <-time.After(50 * time.Millisecond):
+	case <-woken:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the Worker was not woken after it stopped acting")
 	}
 }
 

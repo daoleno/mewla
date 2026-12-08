@@ -5,6 +5,7 @@ import (
 	"image"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/vdisplay"
@@ -14,18 +15,19 @@ import (
 // tick), as on Linux's agent screen (vdisplay/handoff_linux.go): the agent
 // says so (Leave), and its window outlives its tools and its Worker. Screen
 // lists it as left for the person; a Worker that ends meanwhile hands it to
-// them (HandOff), named by its page, until they give it back, close it, or
-// nobody uses it for IdleClose.
+// them (HandOff), named by its page, until they close it or nobody uses it
+// for IdleClose.
 //
 // The person does it where they are: in Screen's view of the window, or, at
 // the Mac itself, on its own screen (Front): the window comes off the agent
 // display, which nobody sees, onto the person's display in front, and goes
-// back when they are done (Back). 12-07: a Worker on a MacBook stopped at a
+// back when they put it back (Back). 12-07: a Worker on a MacBook stopped at a
 // captcha, its window on the agent display beside the built-in screen, where
 // the owner at the MacBook could not see it.
 //
-// When the person is done with a page a live Worker left (Give back in
-// Screen, or Done after Front), the Worker is woken to carry on (personDone).
+// No button hands a page back: once the person has used a page a live Worker
+// left and then left it alone (vdisplay.Settle), or put it back after Front,
+// the Worker is woken to read it and carry on, or leave it again (settled).
 
 var (
 	errLeaveNoWindow = errors.New("You have no browser window to leave for the person: open the page first.")
@@ -47,11 +49,20 @@ func (a *AgentWindows) SetKeep(keep func(key string, on bool)) {
 	a.mu.Unlock()
 }
 
-// SetPersonDone is what wakes a live Worker whose left page the person is
-// done with: what is what the agent said the page was.
+// SetPersonDone is what wakes a live Worker whose left page the person used
+// and then left alone: what is what the agent said the page was.
 func (a *AgentWindows) SetPersonDone(done func(worker, what string)) {
 	a.mu.Lock()
 	a.personDone = done
+	a.mu.Unlock()
+}
+
+// SetSettleQuiet sets how long the person leaves a page left for them alone,
+// after using it, before its agent is woken (vdisplay.PageSettleQuiet when
+// zero): shorter on a test rig.
+func (a *AgentWindows) SetSettleQuiet(quiet time.Duration) {
+	a.mu.Lock()
+	a.settleQuiet = quiet
 	a.mu.Unlock()
 }
 
@@ -91,7 +102,7 @@ func (a *AgentWindows) Leave(worker, what string) error {
 		a.mu.Unlock()
 		return errLeaveNoWindow
 	}
-	was := owner.left || owner.person > 0
+	was := owner.left
 	owner.left = true
 	if what = strings.TrimSpace(what); what != "" {
 		owner.leftWhat = clipText(what, 80)
@@ -105,17 +116,17 @@ func (a *AgentWindows) Leave(worker, what string) error {
 }
 
 // Kept says whether the Worker's window is to outlive its agent's tools: left
-// for the person, or held by them now.
+// for the person.
 func (a *AgentWindows) Kept(worker string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	owner := a.owners[worker]
-	return owner != nil && len(a.windowsOfLocked(worker)) > 0 && (owner.left || owner.person > 0)
+	return owner != nil && len(a.windowsOfLocked(worker)) > 0 && owner.left
 }
 
 // HandOff is what happens to an ended Worker's windows: a page it left for the
-// person, or one they hold, is handed to them and true is returned (again,
-// each time it is asked); anything else is not, and false is returned.
+// person is handed to them and true is returned (again, each time it is
+// asked); anything else is not, and false is returned.
 func (a *AgentWindows) HandOff(worker string) bool {
 	a.mu.Lock()
 	owner := a.owners[worker]
@@ -127,10 +138,11 @@ func (a *AgentWindows) HandOff(worker string) bool {
 		a.mu.Unlock()
 		return true
 	}
-	if !owner.left && owner.person == 0 {
+	if !owner.left {
 		a.mu.Unlock()
 		return false
 	}
+	owner.settle.Stop()
 	now := a.now()
 	owner.handoff, owner.left = true, true
 	owner.acting = 0
@@ -158,8 +170,7 @@ func (a *AgentWindows) CloseHandoff(worker string) error {
 	return nil
 }
 
-// finish closes a handed-off window once the person is done with it: given
-// back or closed. Nobody is told.
+// finish closes a handed-off window once the person closed it. Nobody is told.
 func (a *AgentWindows) finish(worker string) {
 	a.mu.Lock()
 	closed := a.idleClosed
@@ -174,30 +185,23 @@ func (a *AgentWindows) finish(worker string) {
 	a.Forget(worker)
 }
 
-// personGaveBack is the person done with the Worker's window, by their word
-// (Give back, Done): a handed-off one closes, and a live Worker that left it
-// for them is woken to carry on.
-func (a *AgentWindows) personGaveBack(worker string, owner *windowOwner) {
+// settled wakes the live Worker whose left page the person used and then left
+// alone, or put back after Front: it reads the page and judges whether the
+// step is done. The page is its own again; it leaves it once more (Leave) if
+// the step is not done. A Worker acting now, or one that ended (a handoff), is
+// not woken.
+func (a *AgentWindows) settled(worker string, owner *windowOwner) {
 	a.mu.Lock()
-	if a.owners[worker] != owner || owner.person > 0 {
+	if a.owners[worker] != owner || !owner.left || owner.handoff || owner.acting > 0 || owner.front {
 		a.mu.Unlock()
 		return
 	}
-	handoff, left, what := owner.handoff, owner.left, owner.leftWhat
-	done := a.personDone
-	if left && !handoff {
-		// Done with: the window goes with its agent's tools again.
-		owner.left = false
-	}
+	owner.left = false
+	what, done := owner.leftWhat, a.personDone
 	a.mu.Unlock()
-	switch {
-	case handoff:
-		go a.finish(worker)
-	case left:
-		a.keepWindows(worker, false)
-		if done != nil {
-			go done(worker, what)
-		}
+	a.keepWindows(worker, false)
+	if done != nil {
+		done(worker, what)
 	}
 }
 
@@ -211,8 +215,8 @@ func frontSize(screen image.Rectangle) (w, h int) {
 }
 
 // Front brings the Worker's window onto the person's own screen, in front and
-// with the focus, and holds the agent off until Back: the person is at the Mac
-// and does the page there.
+// with the focus, until Back: the person is at the Mac and does the page
+// there. The agent is not held off.
 func (a *AgentWindows) Front(worker string) error {
 	a.mu.Lock()
 	owner := a.owners[worker]
@@ -240,6 +244,8 @@ func (a *AgentWindows) Front(worker string) error {
 	if w < 320 || h < 240 {
 		return errNoPersonPlace
 	}
+	// Laid out for a view first: the agent display takes its own shape back before the window leaves it.
+	a.unfit(owner)
 	left := screen.Min.X + (screen.Dx()-w)/2
 	top := screen.Min.Y + macMenuBar + macReflowChrome
 	content, host, err := front(key, image.Rect(left, top, left+w, top+h))
@@ -247,15 +253,9 @@ func (a *AgentWindows) Front(worker string) error {
 		return err
 	}
 	a.mu.Lock()
-	if !owner.front {
-		if owner.person == 0 {
-			owner.held = a.now()
-		}
-		owner.person++
-		owner.front = true
-	}
+	owner.front = true
+	owner.fitter = 0
 	owner.fit = windowFit{key: key, content: content, zoom: 1, host: host, front: true}
-	delete(a.halted, worker) // holding lifts a Stop
 	a.mu.Unlock()
 	a.tellFit(owner)
 	logger.Info("brought an agent's window onto the person's screen", applog.Session(worker), slog.String("page", content.String()))
@@ -263,7 +263,7 @@ func (a *AgentWindows) Front(worker string) error {
 }
 
 // Back puts a window the person brought onto their screen back on the agent
-// display: they are done with it.
+// display; an agent waiting on the page there is woken to look at it.
 func (a *AgentWindows) Back(worker string) error {
 	a.mu.Lock()
 	owner := a.owners[worker]
@@ -272,13 +272,9 @@ func (a *AgentWindows) Back(worker string) error {
 		return errNoWindow
 	}
 	owner.front = false
-	owner.person--
-	if owner.person == 0 {
-		owner.handback = a.now()
-	}
 	a.mu.Unlock()
 	a.unfit(owner)
-	a.personGaveBack(worker, owner)
+	go a.settled(worker, owner)
 	return nil
 }
 

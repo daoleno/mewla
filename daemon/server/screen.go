@@ -189,7 +189,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 	defer out.wait()
 	sendJSON, advise := out.sendJSON, out.advise
 
-	// watch=1 watches the agent using the screen without taking over: the
+	// watch=1 watches the agent using the screen through its own capture: the
 	// viewer sees the agent's capture; what the person does reaches the screen
 	// and is told to the agent.
 	watch := r.URL.Query().Get("watch") == "1"
@@ -238,7 +238,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 	if watch {
 		doing, ended = "watching the agent on", "stopped watching"
 	} else {
-		// A person comes first: this ends an agent's control of the screen.
+		// One device views the screen at a time; agents using it go on beside the person.
 		controller := s.screen.TakeControl(cancel)
 		defer s.screen.ReleaseControl(controller)
 		screen.WakeDisplay()

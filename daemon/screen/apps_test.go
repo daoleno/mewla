@@ -1130,7 +1130,7 @@ func TestASessionHandedOutForAnActionIsNotEndedAsIdle(t *testing.T) {
 	waitFor(t, func() bool { return errors.Is(context.Cause(agent.ctx), errAgentIdle) })
 }
 
-// A stop or a takeover that comes after the idle end began still lets go of
+// A stop that comes after the idle end began still lets go of
 // what the idle end would keep.
 func TestAStopAfterTheIdleEndBeganKeepsNothing(t *testing.T) {
 	s, backend, _ := newAgentService(t)
@@ -1144,18 +1144,17 @@ func TestAStopAfterTheIdleEndBeganKeepsNothing(t *testing.T) {
 	agent := s.agents["%7"]
 	s.agentMu.Unlock()
 	agent.cancel(errAgentIdle) // the idle end, its cleanup not yet run
-	agent.control.cancel(ErrAgentStopped)
+	agent.control.cancel(ErrStoppedByPerson)
 	if s.holdParked(agent, true) {
 		t.Fatal("the idle end kept what the person stopped")
 	}
 }
 
-// Stopping the agent from the app, or a person taking over, puts it back at
-// once, even when the agent is quiet.
-func TestAQuietAgentsAppGoesBackWhenItIsStoppedOrTheScreenIsTaken(t *testing.T) {
+// Stopping the agent from the app puts it back at once, even when the agent
+// is quiet.
+func TestAQuietAgentsAppGoesBackWhenItIsStopped(t *testing.T) {
 	for name, end := range map[string]func(*Service){
 		"stopped": func(s *Service) { s.StopAgentFor("%7") },
-		"taken":   func(s *Service) { s.TakeControl(func(error) {}) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, backend := parkedAfterIdle(t)

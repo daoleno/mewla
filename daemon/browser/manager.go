@@ -232,7 +232,7 @@ func (m *Manager) SetWindowKeeper(f func(key string, on bool)) {
 }
 
 // Keep keeps the Worker's window open after its agent's tools let go of it: a
-// page left for the person, or one they hold (see vdisplay's HandOff).
+// page left for the person (see vdisplay's HandOff).
 func (m *Manager) Keep(worker string, on bool) {
 	key := m.WindowKey(worker)
 	m.mu.Lock()

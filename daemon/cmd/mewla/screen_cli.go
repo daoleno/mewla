@@ -199,8 +199,8 @@ func printScreenList(stateDir string, outputJSON bool) error {
 		if d.Page != "" {
 			what = append(what, "on "+d.Page)
 		}
-		if d.Control == "person" {
-			what = append(what, "the person has it now")
+		if d.Front {
+			what = append(what, "on the computer's own screen")
 		}
 		if d.Stopped {
 			what = append(what, "stopped")

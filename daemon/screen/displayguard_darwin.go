@@ -99,6 +99,11 @@ func (d *agentDisplay) sweepLocked(clock *strayClock, agentWindows []image.Recta
 	if d.vd == nil || agentDisplayGuardOff.Load() {
 		return
 	}
+	// Shaped for a person's view, the windows on it are where the window server fitted them, off their listed
+	// places: they are put back when it takes its own shape again (ShapeAgentDisplay), not taken away now.
+	if d.shaped && !last {
+		return
+	}
 	// Where the display is now: a change of the displays (a phone-shaped
 	// desktop coming or going) can move it.
 	bounds, listed := listedDisplay(d.vd.ID)

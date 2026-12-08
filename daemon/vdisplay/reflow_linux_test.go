@@ -5,7 +5,7 @@ package vdisplay
 import (
 	"context"
 	"image"
-	"math"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,21 +19,21 @@ func TestReflowSize(t *testing.T) {
 		zoom          float64
 		ok            bool
 	}{
-		// A phone at 2x: its own sharpness.
-		{360, 640, 2, 720, 1280, 2, true},
-		// A phone sharper than that: a monitor's pixels (1280x800), even.
-		{412, 760, 2.625, 744, 1374, math.Sqrt(1280 * 800 / (412.0 * 760)), true},
-		{363, 608, 3.5, 782, 1310, math.Sqrt(1280 * 800 / (363.0 * 608)), true},
-		// A tablet: a monitor's pixels too.
-		{800, 1200, 2, 826, 1238, math.Sqrt(1280 * 800 / (800.0 * 1200)), true},
-		// Wider than the monitor at 1x: the monitor's width, 1x.
-		{1600, 900, 1, 1280, 900, 1, true},
-		// A phone that says 1x: zoomed to the narrowest window Chrome makes.
-		{412, 760, 1, 500, 922, 500.0 / 412, true},
-		// A phone on its side: the stage leaves about 915x236 points, the whole monitor's width at 1.4x.
-		{915, 236, 2.625, 1280, 330, 1280.0 / 915, true},
-		{800, 300, 3.5, 1280, 480, 1.6, true},
-		// Too short even so (the keyboard up in landscape).
+		// A phone: its view's shape at two display points a point, the page at its own size, whatever its dpr.
+		{360, 640, 2, 720, 1280, 1, true},
+		{360, 640, 3.5, 720, 1280, 1, true},
+		// A taller phone: a monitor's pixels (1280x800) at most, even.
+		{412, 760, 2.625, 744, 1374, 1, true},
+		// A tablet: a monitor's pixels too, never under one point a point.
+		{800, 1200, 2, 826, 1238, 1, true},
+		{1000, 1400, 2, 1000, 1400, 1, true},
+		// Wider than the monitor at one point a point: the monitor's width, in the view's shape.
+		{1600, 900, 1, 1280, 720, 1, true},
+		// A narrow view: at least the narrowest window Chrome makes.
+		{250, 600, 2, 500, 1200, 1, true},
+		// A phone on its side: the stage leaves about 915x236 points.
+		{915, 236, 2.625, 1280, 330, 1, true},
+		// Too short (the keyboard up in landscape), too narrow (the float), no dpr.
 		{915, 120, 2.625, 0, 0, 0, false},
 		{200, 800, 2, 0, 0, 0, false},
 		{412, 870, 0, 0, 0, 0, false},
@@ -75,10 +75,11 @@ func (f *fakeReflower) Restore(worker string) error {
 	return nil
 }
 
-// Taking over a browser display lays its window out for the person's phone:
-// the screen grows tall enough for it, the view shows the window's page and a
-// viewer that can be told a new size is; letting go puts all of it back.
-func TestTakeoverLaysTheWindowOutForThePhone(t *testing.T) {
+// Viewing a browser display lays it out for the person's view, with no hold:
+// the monitor takes the view's shape (the screen grows tall enough), the view
+// shows the window's page, the agent is told and keeps acting; the newest view
+// that fits has the layout, and that view closing puts all of it back.
+func TestViewingLaysTheDisplayOutForTheView(t *testing.T) {
 	s := newService(t)
 	ctx := context.Background()
 	if _, err := s.Monitor(ctx, "w1"); err != nil {
@@ -95,23 +96,15 @@ func TestTakeoverLaysTheWindowOutForThePhone(t *testing.T) {
 	v.Notify(func(r Reflow) { heard <- r })
 
 	// No browser window: nothing to lay out.
-	v.Hold(true)
 	if r := v.Fit(412, 760, 2.625); r.On {
 		t.Fatal("a display with no browser window was laid out")
 	}
 	s.Windows("w1", 1)
-	// Not held: Fit does nothing.
-	v.Hold(false)
-	if r := v.Fit(412, 760, 2.625); r.On || len(f.calls) != 0 {
-		t.Fatal("a display that was not held was laid out")
-	}
-
 	first, err := v.Next(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	v.Hold(true)
 	r := v.Fit(412, 760, 2.625)
 	if !r.On || r.Host != "example.com" {
 		t.Fatalf("Fit = %+v", r)
@@ -119,7 +112,14 @@ func TestTakeoverLaysTheWindowOutForThePhone(t *testing.T) {
 	if got := <-heard; !got.On {
 		t.Fatalf("heard %+v", got)
 	}
-	// Another view that does not hold the display is told how it is and changes nothing.
+	// The agent keeps acting, and hears its window was laid out for the person's view.
+	if err := s.Begin("w1"); err != nil {
+		t.Fatalf("the agent was held off by a view: %v", err)
+	}
+	if notes := s.End("w1"); len(notes) == 0 || !strings.Contains(strings.Join(notes, " "), "laid out for their view") {
+		t.Fatalf("notes = %q", notes)
+	}
+	// Another view (the float) that never fits changes nothing, also when it closes.
 	other, err := s.View("w1")
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +131,7 @@ func TestTakeoverLaysTheWindowOutForThePhone(t *testing.T) {
 	if f.restored != 0 {
 		t.Fatal("another view closing put the window back")
 	}
-	// A monitor's pixels at most (reflowSize): 744x1374 for this 2.625x phone.
+	// A monitor's pixels at most (reflowSize): 744x1374 for this phone.
 	if _, h := s.shared.client.Size(); h < 80+1374 {
 		t.Fatalf("the screen is %d tall, the window's page reaches %d", h, 80+1374)
 	}
@@ -142,11 +142,21 @@ func TestTakeoverLaysTheWindowOutForThePhone(t *testing.T) {
 		t.Fatalf("heard %+v after the page moved", got)
 	}
 
-	// Letting go puts it back.
-	v.Hold(false)
-	if got := <-heard; got.On {
-		t.Fatalf("heard %+v after letting go", got)
+	// A newer view that fits has the layout; the first one closing then leaves it.
+	newer, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
 	}
+	if r := newer.Fit(390, 700, 3); !r.On {
+		t.Fatalf("the newer view's Fit = %+v", r)
+	}
+	<-heard
+	v.Close()
+	if f.restored != 0 {
+		t.Fatal("a view that no longer had the layout put it back")
+	}
+	// The view that has it closing puts it back.
+	newer.Close()
 	if f.restored != 1 {
 		t.Fatalf("restored %d times", f.restored)
 	}
@@ -161,7 +171,10 @@ func TestTakeoverLaysTheWindowOutForThePhone(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	pictureSized(t, v, page.Seq, MonitorWidth, MonitorHeight)
+	if notes := s.End("w1"); !strings.Contains(strings.Join(notes, " "), "put back") {
+		t.Fatalf("notes after the layout ended = %q", notes)
+	}
+	_ = page
 }
 
 // pictureSized waits for the view's picture to be w x h.
@@ -178,5 +191,118 @@ func pictureSized(t *testing.T, v *Viewer, after uint64, w, h int) Picture {
 			return p
 		}
 		after = p.Seq
+	}
+}
+
+// The floating window lays the display out for itself; the full view takes the
+// layout over while it is open, and gives it back to the float as it closes
+// (not put back); the float closing last puts the window back.
+func TestTheLayoutGoesBackToTheViewThatRemains(t *testing.T) {
+	s := newService(t)
+	if _, err := s.Monitor(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeReflower{}
+	s.SetReflower(f)
+	s.Windows("w1", 1)
+	float, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := float.Fit(300, 520, 3); !r.On {
+		t.Fatalf("the float's fit = %+v", r)
+	}
+	if r := full.Fit(412, 760, 2.625); !r.On {
+		t.Fatalf("the full view's fit = %+v", r)
+	}
+	full.Close()
+	f.mu.Lock()
+	calls, restored := len(f.calls), f.restored
+	f.mu.Unlock()
+	if calls != 3 || restored != 0 {
+		t.Fatalf("after the full view closed: %d layouts, %d put back; want the float's shape again", calls, restored)
+	}
+	w := s.live("w1")
+	w.mu.Lock()
+	page := w.reflowed
+	w.mu.Unlock()
+	if page.Dx() != 600 || page.Dy() != 1040 {
+		t.Fatalf("the page is %v, want the float's 600x1040", page)
+	}
+	float.Close()
+	if f.restored != 1 {
+		t.Fatalf("put back %d times after the last view", f.restored)
+	}
+}
+
+// The float opens the full view (12-09, lane phone): the float's view ends before the full view has said its size.
+// The window is put back, then laid out for the full view once it asks.
+func TestAViewThatAsksAfterTheFloatWentLaysTheWindowOut(t *testing.T) {
+	s := newService(t)
+	if _, err := s.Monitor(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeReflower{}
+	s.SetReflower(f)
+	s.Windows("w1", 1)
+	float, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := float.Fit(300, 520, 3); !r.On {
+		t.Fatalf("the float's fit = %+v", r)
+	}
+	full, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	float.Close()
+	if r := full.Fit(412, 760, 2.625); !r.On {
+		t.Fatalf("the full view's fit after the float went = %+v", r)
+	}
+	w := s.live("w1")
+	w.mu.Lock()
+	page := w.reflowed
+	w.mu.Unlock()
+	if page.Empty() {
+		t.Fatal("the window is not laid out for the full view")
+	}
+}
+
+// The float stays up a while under the full view and asks again (12-09, lane phone); when it goes, the window is laid
+// out for the full view.
+func TestTheFullViewKeepsTheLayoutWhenTheFloatUnderItGoes(t *testing.T) {
+	s := newService(t)
+	if _, err := s.Monitor(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeReflower{}
+	s.SetReflower(f)
+	s.Windows("w1", 1)
+	float, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	float.Fit(346, 216, 2.625)
+	full, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	full.Fit(412, 835, 2.625)
+	float.Fit(346, 216, 2.625)
+	float.Close()
+	w := s.live("w1")
+	w.mu.Lock()
+	page := w.reflowed
+	w.mu.Unlock()
+	f.mu.Lock()
+	t.Logf("layouts %v, put back %d", f.calls, f.restored)
+	f.mu.Unlock()
+	if page.Empty() || page.Dy() < page.Dx() {
+		t.Fatalf("the page is %v, want the full view's upright shape", page)
 	}
 }

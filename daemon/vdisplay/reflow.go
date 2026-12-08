@@ -17,11 +17,7 @@ const (
 	maxReflowHeight = 2400
 	// reflowChrome is room left above the page for the window's own tabs and toolbar.
 	reflowChrome = 160
-	// minReflowViewWidth and minReflowViewHeight are the smallest view, in points, a page is laid out for (the client's
-	// MIN_FIT_WIDTH and MIN_FIT_HEIGHT): a phone on its side leaves the stage about 915x236.
-	minReflowViewWidth  = 240
-	minReflowViewHeight = 160
-	// minReflowWidth is the narrowest window Chrome makes: a phone's page is zoomed to at least this wide.
+	// minReflowWidth is the narrowest window Chrome makes.
 	minReflowWidth = 500
 	// maxReflowPixels is the most pixels a reflowed page is drawn in: a monitor's. The agent's Chrome
 	// paints in software and every picture is copied, compared and encoded whole, so a phone's page at its
@@ -30,24 +26,20 @@ const (
 )
 
 // reflowSize is the window's page size in pixels and its zoom for a person's
-// screen of width x height points at dpr pixels a point: the phone's own
-// sharpness where the screen has room and the page stays within a monitor's
-// pixels, less where it does not. The size is even, as the video needs. ok is
-// false for a screen too small to lay a page out on.
+// view of width x height points: the agent's monitor takes the view's shape
+// (ViewShape, as a Mac's agent display does), the page fills it at its own
+// size, and the view shows that page. dpr does not change it: the person's
+// view of it zooms as the Mac's own screen's does. ok is false for a view too
+// small to lay a page out for.
 func reflowSize(width, height int, dpr float64) (w, h int, zoom float64, ok bool) {
-	if width < minReflowViewWidth || height < minReflowViewHeight || dpr <= 0 || math.IsNaN(dpr) || math.IsInf(dpr, 0) {
+	if dpr <= 0 || math.IsNaN(dpr) || math.IsInf(dpr, 0) {
 		return 0, 0, 0, false
 	}
-	zoom = math.Min(dpr, 4)
-	zoom = math.Min(zoom, float64(MonitorWidth)/float64(width))
-	zoom = math.Min(zoom, float64(maxReflowHeight-reflowChrome)/float64(height))
-	zoom = math.Min(zoom, math.Sqrt(float64(maxReflowPixels)/float64(width*height)))
-	zoom = math.Max(zoom, 1)
-	zoom = math.Max(zoom, math.Min(float64(minReflowWidth)/float64(width), float64(MonitorWidth)/float64(width)))
-	// A screen wider than the monitor at 1x: lay the page out on the whole monitor instead.
-	w = min(int(math.Round(float64(width)*zoom)), MonitorWidth) &^ 1
-	h = min(int(math.Round(float64(height)*zoom)), maxReflowHeight-reflowChrome) &^ 1
-	return w, h, zoom, true
+	w, h, ok = ViewShape(width, height, minReflowWidth, MonitorWidth, maxReflowHeight-reflowChrome, maxReflowPixels)
+	if !ok {
+		return 0, 0, 0, false
+	}
+	return w, h, 1, true
 }
 
 // layoutHeight is the screen's height for its displays: the monitors', or more
@@ -69,8 +61,8 @@ func viewRect(monitor, reflowed image.Rectangle) image.Rectangle {
 	return monitor
 }
 
-// reflow lays the display's browser window out for a person's screen of width
-// x height points at dpr pixels a point, and says what the views show now.
+// reflow lays the display out for a person's view of width x height points
+// (reflowSize) and says what the views show now.
 func (s *Service) reflow(w *workerDisplay, width, height int, dpr float64) Reflow {
 	s.mu.Lock()
 	r := s.reflower
@@ -105,6 +97,7 @@ func (s *Service) reflow(w *workerDisplay, width, height int, dpr float64) Reflo
 	w.mu.Lock()
 	w.reflowed = content.Intersect(image.Rect(w.rect.Min.X, 0, w.rect.Max.X, maxReflowHeight))
 	w.reflowHost = host
+	w.relaid = true
 	w.mu.Unlock()
 	state := Reflow{On: true, Host: host}
 	s.tell(w, state)
@@ -118,6 +111,10 @@ func (s *Service) endReflow(w *workerDisplay) {
 	w.reflowed = image.Rectangle{}
 	w.reflowHost = ""
 	w.reflowBottom = 0
+	w.fitter = 0
+	if was {
+		w.relaid = true
+	}
 	w.mu.Unlock()
 	if !was {
 		return

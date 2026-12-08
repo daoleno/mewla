@@ -158,11 +158,11 @@ func TestComputerUseThroughTheControlSocket(t *testing.T) {
 		t.Fatalf("steps: %+v %v %+v", r, err, backend.ElementActions)
 	}
 
-	// A person opens Screen: the agent is refused until they are done.
+	// A person opens Screen: the agent goes on beside them.
 	_, personCancel := context.WithCancelCause(context.Background())
 	person := screens.TakeControl(personCancel)
-	if r, raw := call(session, map[string]any{"action": "screenshot"}); !r.IsError || !strings.Contains(raw, "person") {
-		t.Fatalf("agent acted while a person was in control: %s", raw[:min(len(raw), 300)])
+	if r, raw := call(session, map[string]any{"action": "screenshot"}); r.IsError {
+		t.Fatalf("agent refused beside a person's view: %s", raw[:min(len(raw), 300)])
 	}
 	screens.ReleaseControl(person)
 

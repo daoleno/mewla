@@ -200,7 +200,7 @@ func TestAnOpenedWorkerWindowIsListedByNameRectAndCount(t *testing.T) {
 	}
 	a.Opened("c1-1", "mh-signin", testCell)
 	list := a.List()
-	want := vdisplay.Info{ID: "mh-signin", Name: "SignIn", Width: 800, Height: 500, Control: "agent", Browser: 1}
+	want := vdisplay.Info{ID: "mh-signin", Name: "SignIn", Width: 800, Height: 500, Browser: 1}
 	if len(list) != 1 || list[0] != want {
 		t.Fatalf("list = %+v, want %+v", list, want)
 	}
@@ -317,12 +317,11 @@ func TestAnIdleWorkerWindowClosesAndIsTold(t *testing.T) {
 	}
 }
 
-// The person's say over the Worker's browser calls, as on Linux: Hold refuses
-// them until let go, and the agent hears how long; Stop refuses them until
-// resumed; what the person did in the window is told (counted, never what);
-// the agent hears once that the person sees its window. A Worker with no
-// window goes on as ever.
-func TestHoldAndStopGovernAWorkersBrowserCalls(t *testing.T) {
+// The person's say over the Worker's browser calls, as on Linux: a view never
+// refuses them; Stop refuses them until resumed; what the person did in the
+// window is told (counted, never what); the agent hears once that the person
+// sees its window. A Worker with no window goes on as ever.
+func TestOnlyStopGovernsAWorkersBrowserCalls(t *testing.T) {
 	a, _, _ := newTestWindows(t)
 	if err := a.Begin("mh-nowindow"); err != nil {
 		t.Fatalf("a Worker with no window was refused: %v", err)
@@ -341,20 +340,10 @@ func TestHoldAndStopGovernAWorkersBrowserCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view.Hold(true)
-	if list := a.List(); list[0].Control != "person" {
-		t.Fatalf("a held window is not the person's: %+v", list)
-	}
-	if err := a.Begin("mh-signin"); !errors.Is(err, errWindowHeld) {
-		t.Fatalf("a call while held: %v", err)
-	}
-	view.Hold(false)
 	if err := a.Begin("mh-signin"); err != nil {
-		t.Fatalf("a call after give back: %v", err)
+		t.Fatalf("a call beside a view: %v", err)
 	}
-	if notes := a.End("mh-signin"); len(notes) != 1 || !strings.Contains(notes[0], "handed it back") {
-		t.Fatalf("the hand back was not told: %q", notes)
-	}
+	a.End("mh-signin")
 	if err := a.Halt("mh-signin"); err != nil {
 		t.Fatal(err)
 	}

@@ -8,11 +8,11 @@ import (
 )
 
 // handleBrowserControl is the daemon's say over each browser tool call a Worker
-// makes (see agentuse.Gate): begin, which the person's take over or Stop can
-// refuse, and end, which tells the Worker what the person did on its monitor
-// and what the browser said about its pages.
+// makes (see agentuse.Gate): begin, which only the person's Stop can refuse,
+// and end, which tells the Worker what the person did on its monitor and what
+// the browser said about its pages.
 // The Worker's browser is a window on its monitor of the agent screen, so the
-// say is the screen's: the same Hold and Stop that govern its display.
+// say is the screen's: the same Stop that governs its display.
 // Local control is owner-UID access, not a sandbox against arbitrary shell.
 // On a Mac the Worker's window is in the person's Chrome, on the agent display,
 // and the say is its entry in Screen's list (screen.AgentWindows).
@@ -60,8 +60,9 @@ func (a *controlApp) handleBrowserControl(req control.Request) control.Response 
 		if mac {
 			where = "The window stays in Mewla's Screen (and on this Mac's own screen when the person brings it there)"
 		}
-		return control.Response{OK: true, Browser: &browser.Response{Notes: []string{"Left for the person. " + where + " as " + name + " until they are done with it, close it, or nobody uses it for an hour, even after you end. " +
-			"Tell them what to do on it now, then end your turn; do not wait or poll. When they are done (Give back or Done), Mewla tells you in this Session, and you go on from there."}}}
+		return control.Response{OK: true, Browser: &browser.Response{Notes: []string{"Left for the person. " + where + " as " + name + " until they close it or nobody uses it for an hour, even after you end. " +
+			"Tell them what to do on it now, then end your turn; do not wait or poll. They need press nothing: once they have used the page and left it alone for a few seconds, Mewla wakes you in this Session to look at it. " +
+			"Never type a password or code for them."}}}
 	case "kept":
 		// Asked as the Worker's tools go: a page left for the person stays, and so does the window of a Worker
 		// still open, whose agent is only restarting its tools.

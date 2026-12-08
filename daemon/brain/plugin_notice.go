@@ -66,5 +66,5 @@ func (s *Service) NoteAgentBrowserSignInsLost(sites []string, at time.Time) {
 
 func agentBrowserSignInsLostBody(sites []string) string {
 	return "The agents' browser no longer has your sign-in for " + strings.Join(sites, ", ") +
-		". To sign in again, take over an agent's screen in Screen."
+		". To sign in again, open an agent's screen in Screen and sign in there."
 }

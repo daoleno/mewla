@@ -75,8 +75,7 @@ func TestDisplayListStopAndViewer(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 
-	// Held, a fit for a display with no browser window on it is answered: nothing to lay out.
-	v.sendJSON(map[string]any{"type": "hold", "on": true})
+	// A fit for a display with no browser window on it is answered: nothing to lay out.
 	v.sendJSON(map[string]any{"type": "fit", "width": 412, "height": 760, "dpr": 2.625})
 	var reflow struct {
 		On bool `json:"on"`
@@ -84,7 +83,6 @@ func TestDisplayListStopAndViewer(t *testing.T) {
 	if raw := v.next("reflow"); json.Unmarshal(raw, &reflow) != nil || reflow.On {
 		t.Fatalf("reflow = %s", raw)
 	}
-	v.sendJSON(map[string]any{"type": "hold", "on": false})
 
 	// Stop from the HTTP side holds the agent off.
 	post := func(body string) int {

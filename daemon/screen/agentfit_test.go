@@ -5,38 +5,34 @@ import (
 	"io"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/daoleno/mewla/daemon/vdisplay"
 )
 
-// A phone's view on a Mac's 1600x1000 agent display: the page at the
-// phone's width, as sharp as the display has room for, never narrower than
-// Chrome's narrowest window, never taller than the display below its menu bar
-// and the window's own bars.
-func TestMacReflowSizeFitsThePhoneOnTheAgentDisplay(t *testing.T) {
+// A view's shape on a Mac's agent display: the page in the view's shape at
+// two points a point (fewer for a large view, never under one, never narrower
+// than Chrome's narrowest window), the display that much with room above for
+// the menu bar and the window's bars.
+func TestMacShapeIsTheViewsShape(t *testing.T) {
 	cases := []struct {
 		name          string
 		width, height int
-		dpr           float64
-		w, h          int
-		zoom          float64
+		page, display image.Point
 	}{
-		// Upright: Chrome's narrowest window sets the zoom; the page is as tall as there is room for.
-		{"upright", 390, 750, 3, 500, 810, 500.0 / 390},
-		// On its side: as wide as the display.
-		{"sideways", 915, 236, 3, 1600, 412, 1600.0 / 915},
-		// A tablet: its own size at 1x where its sharpness has no room.
-		{"tablet", 800, 600, 2, 1080, 810, 810.0 / 600},
+		{"upright", 390, 750, image.Pt(780, 1500), image.Pt(780, 1690)},
+		{"sideways", 915, 236, image.Pt(1830, 472), image.Pt(1830, 662)},
+		{"desktop pane", 1200, 800, image.Pt(1896, 1264), image.Pt(1896, 1454)},
 	}
 	for _, c := range cases {
-		w, h, zoom, ok := macReflowSize(c.width, c.height, c.dpr, testAgentDisplay)
-		if !ok || w != c.w || h != c.h || math.Abs(zoom-c.zoom) > 1e-9 {
-			t.Errorf("%s: %dx%d at %v (%v), want %dx%d at %v", c.name, w, h, zoom, ok, c.w, c.h, c.zoom)
+		page, display, ok := macShape(c.width, c.height)
+		if !ok || page != c.page || display != c.display {
+			t.Errorf("%s: page %v display %v (%v), want %v %v", c.name, page, display, ok, c.page, c.display)
 		}
 	}
-	if _, _, _, ok := macReflowSize(200, 700, 3, testAgentDisplay); ok {
+	if _, _, ok := macShape(200, 700); ok {
 		t.Error("a view narrower than any page was laid out for")
 	}
 }
@@ -84,18 +80,51 @@ func (v aroundViewer) WindowAround(content image.Rectangle) (image.Rectangle, bo
 	return v.around, !v.around.Empty()
 }
 
-// Take over on a Mac lays the agent's window out for the phone, as on Linux:
-// the view is its page alone, a tap lands where it was made on the zoomed
-// page, a page that moves on is said, and Give back puts the window back.
-func TestTakeOverLaysAMacAgentsWindowOutForThePhone(t *testing.T) {
+// shapingViewer is an agent display that takes the view's shape, as a Mac's does.
+type shapingViewer struct {
+	aroundViewer
+	mu     *sync.Mutex
+	bounds *image.Rectangle
+	shapes *[]image.Point
+}
+
+func (v shapingViewer) ShapeAgentDisplay(w, h int) (image.Rectangle, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if w <= 0 {
+		w, h = testAgentDisplay.Dx(), testAgentDisplay.Dy()
+	}
+	*v.shapes = append(*v.shapes, image.Pt(w, h))
+	*v.bounds = image.Rect(testAgentDisplay.Min.X, 0, testAgentDisplay.Min.X+w, h)
+	v.session.mu.Lock()
+	v.session.img = newFakeWindowSession(w*2, h*2).img
+	v.session.seq++
+	v.session.mu.Unlock()
+	return *v.bounds, nil
+}
+
+func (v shapingViewer) AgentDisplayBounds() (image.Rectangle, uint64, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return *v.bounds, uint64(len(*v.shapes)), true
+}
+
+// A view of an agent's window on a Mac lays the agent display out in the
+// view's shape and the window fills it, as the Mac's own screen is laid out
+// for a phone; with no hold. The view is its page alone, a tap lands where it
+// was made on the page, the agent goes on and hears its window was laid out,
+// a page that moves on is said, and the view closing puts the window and the
+// display back.
+func TestAViewLaysTheMacAgentDisplayOutInItsShape(t *testing.T) {
 	a, inner, _ := newTestWindows(t)
-	// The extension's answer: the window put below the menu bar, 87 points of
-	// tabs and toolbar over the page.
-	content := image.Rect(2312, 117, 2812, 927)
-	window := image.Rect(2312, 30, 2812, 927)
-	a.viewer = aroundViewer{fakeWindowViewer: inner, around: window}
-	a.Opened("c1-1", "mh-signin", testCell)
+	bounds := testAgentDisplay
+	var shapes []image.Point
 	var mu sync.Mutex
+	// The extension's answer: the window put below the menu bar, 87 points of tabs and toolbar over the page.
+	content := image.Rect(1512, 117, 2292, 1617)
+	window := image.Rect(1512, 30, 2292, 1617)
+	a.Opened("c1-1", "mh-signin", testCell)
+	a.viewer = shapingViewer{aroundViewer: aroundViewer{fakeWindowViewer: inner, around: window}, mu: &mu, bounds: &bounds, shapes: &shapes}
 	var asked []string
 	a.SetReflow(func(key string, to image.Rectangle, zoom float64) (image.Rectangle, string, error) {
 		mu.Lock()
@@ -124,32 +153,42 @@ func TestTakeOverLaysAMacAgentsWindowOutForThePhone(t *testing.T) {
 		heard = append(heard, r)
 		mu.Unlock()
 	})
-	// Only the view that holds the window lays it out.
-	if got := view.Fit(390, 750, 3); got.On || len(asked) != 0 {
-		t.Fatalf("an unheld view laid the window out: %+v %v", got, asked)
-	}
-	view.Hold(true)
 	if got := view.Fit(390, 750, 3); !got.On || got.Host != "github.com" {
 		t.Fatalf("fit %+v", got)
 	}
-	if want := []string{"c1-1,2312,0,500,810,1282"}; !slices.Equal(asked, want) {
+	mu.Lock()
+	if want := []image.Point{{780, 1690}}; !slices.Equal(shapes, want) {
+		t.Fatalf("the display took %v, want %v", shapes, want)
+	}
+	if want := []string{"c1-1,1512,0,780,1500,1000"}; !slices.Equal(asked, want) {
 		t.Fatalf("asked %v, want %v", asked, want)
 	}
-	pic, err := view.Next(t.Context(), 0)
-	if err != nil {
-		t.Fatal(err)
+	mu.Unlock()
+	// The agent goes on, and hears its window was laid out for the person's view.
+	if err := a.Begin("mh-signin"); err != nil {
+		t.Fatalf("a view held the agent off: %v", err)
+	}
+	if notes := strings.Join(a.End("mh-signin"), " "); !strings.Contains(notes, "laid out for their view") {
+		t.Fatalf("notes %q", notes)
+	}
+	var pic vdisplay.Picture
+	for i := 0; i < 100; i++ {
+		if pic, err = view.Next(t.Context(), 0); err != nil {
+			t.Fatal(err)
+		}
+		if pic.Width == 1560 {
+			break
+		}
 	}
 	// The capture is at 2 pixels a point: the page alone.
-	if pic.Width != 1000 || pic.Height != 1620 {
-		t.Fatalf("picture %dx%d, want the page's 1000x1620", pic.Width, pic.Height)
+	if pic.Width != 1560 || pic.Height != 3000 {
+		t.Fatalf("picture %dx%d, want the page's 1560x3000", pic.Width, pic.Height)
 	}
-	// A tap in the middle of the picture: the middle of the page, in its own
-	// (zoomed) pixels, once the extension takes off the window's bars as the
-	// page measures them (the window's points less the page's own pixels).
+	// A tap in the middle of the picture: the middle of the page, once the extension takes off the window's bars.
 	src, in := io.Pipe()
 	done := make(chan error, 1)
 	go func() { done <- view.Input(src) }()
-	for _, m := range [][]byte{{5, 1, 500 >> 8, 500 & 255, 810 >> 8, 810 & 255}, {5, 0, 500 >> 8, 500 & 255, 810 >> 8, 810 & 255}} {
+	for _, m := range [][]byte{{5, 1, 780 >> 8, 780 & 255, 1500 >> 8, 1500 & 255}, {5, 0, 780 >> 8, 780 & 255, 1500 >> 8, 1500 & 255}} {
 		if _, err := in.Write(m); err != nil {
 			t.Fatal(err)
 		}
@@ -163,18 +202,19 @@ func TestTakeOverLaysAMacAgentsWindowOutForThePhone(t *testing.T) {
 	}
 	press := sent[0].Params
 	mu.Unlock()
-	zoom := 500.0 / 390
 	x, y := press["x"].(float64), press["y"].(float64)
-	pageX, pageY := x-(500-500/zoom), y-(897-810/zoom)
-	if math.Abs(pageX-195) > 0.5 || math.Abs(pageY-405/zoom) > 0.5 {
-		t.Fatalf("the tap lands at %.1f,%.1f on the page, want 195,%.1f (sent %.1f,%.1f)", pageX, pageY, 405/zoom, x, y)
+	if math.Abs(x-390) > 0.5 || math.Abs(y-(87+750)) > 0.5 {
+		t.Fatalf("the tap lands at %.1f,%.1f in the window, want 390,%d", x, y, 87+750)
 	}
 	a.PageHost("c1-1", "auth.github.com")
-	view.Hold(false)
+	view.Close()
 	mu.Lock()
 	defer mu.Unlock()
-	if want := []string{"c1-1,2312,0,500,810,1282", "c1-1,0,0,0,0,0"}; !slices.Equal(asked, want) {
-		t.Fatalf("asked %v, want %v: Give back puts the window back", asked, want)
+	if want := []string{"c1-1,1512,0,780,1500,1000", "c1-1,0,0,0,0,0"}; !slices.Equal(asked, want) {
+		t.Fatalf("asked %v, want %v: the view's end puts the window back", asked, want)
+	}
+	if want := []image.Point{{780, 1690}, {1600, 1000}}; !slices.Equal(shapes, want) {
+		t.Fatalf("the display took %v, want its own shape back last", shapes)
 	}
 	want := []vdisplay.Reflow{{On: true, Host: "github.com"}, {On: true, Host: "auth.github.com"}, {}}
 	if !slices.Equal(heard, want) {

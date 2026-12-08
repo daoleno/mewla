@@ -355,7 +355,7 @@ tabs.get(kept.tabId).url = 'https://myaccount.google.com/';
 chromeEvents.tabsUpdated.fire(kept.tabId, { url: 'https://myaccount.google.com/' }, pageOf(tabs.get(kept.tabId)));
 await settle();
 assert.deepEqual(lastTold('page'), { type: 'page', id: 'kept', host: 'myaccount.google.com' });
-// The person is done (Give back, Close, or an hour unused): the daemon closes it.
+// The person is done (Close, or an hour unused): the daemon closes it.
 await hostMessage({ type: 'disconnect', id: 'kept' });
 assert.ok(callsOf('windows.remove').some(call => call.args[0] === kept.windowId), 'the kept window stayed after the daemon closed it');
 // Kept while the person held it and let go once its tools were gone: nothing holds it open, it closes.
@@ -432,7 +432,7 @@ assert.deepEqual(lastTold('rejoined'), { type: 'rejoined', id: 'busy', message: 
 await hostMessage({ type: 'disconnect', id: 'busy' });
 
 // ---- Mewla goes away while a window is laid out ---------------------------------------------------------
-// Nobody holds the window for a phone any more: it is put back, and in the person's own Chrome the agent's
+// Nobody views the window from a phone any more: it is put back, and in the person's own Chrome the agent's
 // window closes with the daemon.
 const held = await connect('held');
 await hostMessage({ type: 'reflow', id: 'held', req: 7, ...phone() });

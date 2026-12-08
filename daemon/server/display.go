@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
@@ -150,17 +149,18 @@ func validDisplayAction(action string) bool {
 
 // handleDisplayViewer shows one agent's display to an authenticated device as
 // pushed video over WebRTC (package screencast); the WebSocket carries the
-// signalling and these control messages. What the person does is told to the
-// agent (never what they typed). A {"type":"hold","on":true} message holds
-// the agent off until released or the socket closes. While held, a
-// {"type":"fit","width":w,"height":h,"dpr":d} message lays the agent's browser
-// window out for the person's screen (width 0 puts it back); the socket answers
-// {"type":"reflow","on":bool,"host":"…"} then and whenever that changes. When
-// the person's input cannot reach the page it says {"type":"input","problem":"…"}
-// (an empty problem once it can again), and on a Mac {"type":"state","locked":bool}
-// when the view opens and whenever the lock changes. A reflow message says
-// "front":true while the person has the window on the Mac's own screen (POST
-// action "front", until "back").
+// signalling and these control messages. The person and the agent share the
+// display: what the person does reaches it at once and is told to the agent
+// (never what they typed), which is never paused for it. A
+// {"type":"fit","width":w,"height":h,"dpr":d} message lays the agent's display
+// out for the person's view (the newest view that asked has it; width 0, or the
+// view ending, puts it back); the socket answers {"type":"reflow","on":bool,"host":"…"}
+// then and whenever that changes. When the person's input cannot reach the
+// page it says {"type":"input","problem":"…"} (an empty problem once it can
+// again), and on a Mac {"type":"state","locked":bool} when the view opens and
+// whenever the lock changes. A reflow message says "front":true while the
+// person has the window on the Mac's own screen (POST action "front", until
+// "back").
 func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	device, ok := s.authenticateRequest(w, r, "mewla-display-view")
 	if !ok {
@@ -188,48 +188,15 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 	out := startViewerOutbox(ctx, cancel, conn, func(error) string { return "display closed" })
 	defer out.wait()
 	sendJSON := func(v any) { out.sendJSON(v) }
-	// A display this device held and left (the app went out of sight, or the
-	// socket was lost) is taken back as it was: still held, still laid out.
-	s.parkedViews.handover(device.ID, worker)
-	view := s.parkedViews.take(device.ID, worker)
-	resumed := view != nil
-	if !resumed {
-		var err error
-		if view, err = s.displays.View(worker); err != nil {
-			sendJSON(map[string]string{"type": "error", "error": err.Error()})
-			return
-		}
+	view, err := s.displays.View(worker)
+	if err != nil {
+		sendJSON(map[string]string{"type": "error", "error": err.Error()})
+		return
 	}
-	// holding and away follow the viewer's control messages: a view that
-	// holds when its phone leaves is parked, not closed (heldViewGrace).
-	var holding, away atomic.Bool
 	var cast *screencast.Session
-	live := &liveView{supersede: func() { cancel(errViewSuperseded) }, released: make(chan struct{})}
-	hold := func(on bool) {
-		holding.Store(on)
-		s.parkedViews.holds(device.ID, worker, live, on)
-	}
-	hold(resumed)
 	var release sync.Once
-	let := func() {
-		release.Do(func() {
-			defer close(live.released)
-			s.parkedViews.holds(device.ID, worker, live, false)
-			var castErr error
-			if cast != nil {
-				castErr = cast.Err()
-			}
-			if holding.Load() && (away.Load() || viewLost(context.Cause(ctx), castErr)) {
-				s.parkedViews.park(device.ID, worker, view, heldViewGrace)
-				return
-			}
-			view.Close()
-		})
-	}
+	let := func() { release.Do(view.Close) }
 	defer let()
-	if resumed {
-		sendJSON(map[string]any{"type": "held", "on": true})
-	}
 	if view.Notify != nil {
 		view.Notify(func(state vdisplay.Reflow) {
 			sendJSON(map[string]any{"type": "reflow", "on": state.On, "host": state.Host, "front": state.Front})
@@ -296,7 +263,6 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 			var msg struct {
 				Type string          `json:"type"`
 				T    json.RawMessage `json:"t"`
-				On   bool            `json:"on"`
 				// fit
 				Width  float64 `json:"width"`
 				Height float64 `json:"height"`
@@ -322,12 +288,6 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 				sendJSON(map[string]any{"type": "pong", "t": msg.T})
 			case "seen":
 				summary.seenMessage(data)
-			case "hold":
-				hold(msg.On)
-				view.Hold(msg.On)
-			case "away":
-				// The app is going out of sight and closes the view next.
-				away.Store(true)
 			case "fit":
 				if view.Fit == nil {
 					sendJSON(map[string]any{"type": "reflow", "on": false})

@@ -9,12 +9,13 @@ import (
 )
 
 // A page an agent hands the person (a sign-in, a code, a captcha, a payment)
-// must not close with the agent. The agent says so (Leave), or the person
-// holds the window when its Worker ends; then the Worker's end does not take
-// the window away but hands it to the person (HandOff): Screen lists it on its
-// own, named by its page, with no agent on it. It lasts until the person gives
-// it back or closes it (finish), or nobody uses it for IdleClose (SweepIdle);
-// the idle time starts again when it is handed off.
+// must not close with the agent. The agent says so (Leave); then the Worker's
+// end does not take the window away but hands it to the person (HandOff):
+// Screen lists it on its own, named by its page, with no agent on it. It lasts
+// until the person closes it (finish), or nobody uses it for IdleClose
+// (SweepIdle); the idle time starts again when it is handed off. While the
+// Worker lives, the person's use of the page wakes it once that settles
+// (Settle, settled).
 
 var (
 	errNoWindow = errors.New("You have no browser window to leave for the person: open the page first.")
@@ -30,8 +31,8 @@ func (s *Service) SetKeep(keep func(worker string, on bool)) {
 	s.mu.Unlock()
 }
 
-// SetPersonDone is what wakes a live Worker whose left page the person gave
-// back: what is what the agent said the page was.
+// SetPersonDone is what wakes a live Worker whose left page the person used
+// and then left alone: what is what the agent said the page was.
 func (s *Service) SetPersonDone(done func(worker, what string)) {
 	s.mu.Lock()
 	s.personDone = done
@@ -50,7 +51,7 @@ func (s *Service) Leave(worker, what string) error {
 		w.mu.Unlock()
 		return errNoWindow
 	}
-	was := w.left || w.person > 0
+	was := w.left
 	w.left = true
 	if what = strings.TrimSpace(what); what != "" {
 		w.leftWhat = clip(what, 80)
@@ -64,7 +65,7 @@ func (s *Service) Leave(worker, what string) error {
 }
 
 // Kept says whether the Worker's window is to outlive its agent's browser
-// tools: left for the person, or held by them now.
+// tools: left for the person.
 func (s *Service) Kept(worker string) bool {
 	s.mu.Lock()
 	w := s.displays[worker]
@@ -74,12 +75,12 @@ func (s *Service) Kept(worker string) bool {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.windows > 0 && (w.left || w.person > 0)
+	return w.windows > 0 && w.left
 }
 
 // HandOff is what happens to an ended Worker's display. A browser window it
-// left for the person, or one the person holds, is handed to them and true is
-// returned (again, each time it is asked); anything else is forgotten.
+// left for the person is handed to them and true is returned (again, each
+// time it is asked); anything else is forgotten.
 func (s *Service) HandOff(worker string) bool {
 	s.mu.Lock()
 	w := s.displays[worker]
@@ -93,8 +94,9 @@ func (s *Service) HandOff(worker string) bool {
 		w.mu.Unlock()
 		return true
 	}
-	hand := w.windows > 0 && (w.left || w.person > 0)
+	hand := w.windows > 0 && w.left
 	if hand {
+		w.settle.Stop()
 		now := time.Now()
 		w.handoff = true
 		w.left = true
@@ -103,7 +105,7 @@ func (s *Service) HandOff(worker string) bool {
 		// The hour starts now: a page opened long before its agent ended is not
 		// closed a moment after it is handed over.
 		w.used, w.seen = now, now
-		w.input, w.during, w.handback, w.told = Input{}, false, time.Time{}, true
+		w.input, w.during, w.told = Input{}, false, true
 	}
 	w.mu.Unlock()
 	if !hand {
@@ -129,8 +131,8 @@ func (s *Service) CloseHandoff(worker string) error {
 	return nil
 }
 
-// finish closes a window left for the person once they are done with it:
-// given back or closed. The browser closes it (the closed hook); nobody is told.
+// finish closes a window left for the person once they closed it. The browser
+// closes it (the closed hook); nobody is told.
 func (s *Service) finish(w *workerDisplay) {
 	s.mu.Lock()
 	current := s.displays[w.worker] == w

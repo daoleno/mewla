@@ -163,20 +163,13 @@ func TestMacAgentWindowsAreServedAsDisplays(t *testing.T) {
 		t.Fatalf("the agent was told %q", notes)
 	}
 
-	// Hold, from the viewer, refuses the Worker's browser calls until let go.
+	// An old viewer's hold is no longer anything: the Worker's browser calls go on.
 	v.sendJSON(map[string]any{"type": "hold", "on": true})
-	waitUntil(t, func() bool { return windows.Begin("mh-signin") != nil })
-	if l := list(); l.Displays[0].Control != "person" {
-		t.Fatalf("a held window: %+v", l.Displays)
+	time.Sleep(100 * time.Millisecond)
+	if err := windows.Begin("mh-signin"); err != nil {
+		t.Fatalf("a hold held the agent off: %v", err)
 	}
-	v.sendJSON(map[string]any{"type": "hold", "on": false})
-	waitUntil(t, func() bool {
-		if windows.Begin("mh-signin") != nil {
-			return false
-		}
-		windows.End("mh-signin")
-		return true
-	})
+	windows.End("mh-signin")
 
 	// Stop, from the HTTP side, refuses them too.
 	req, _ := http.NewRequest("POST", h.URL+"/display", strings.NewReader(`{"action":"halt","worker":"mh-signin"}`))

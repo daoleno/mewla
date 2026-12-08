@@ -42,12 +42,11 @@ const (
 	MonitorHeight = 800
 )
 
-// Service keeps the agent screen and decides who holds each agent's monitor.
-// The display starts when an agent first needs one. Like the browser, the
-// person's input never pauses an agent by rule: it is delivered and counted,
-// and the agent hears about it with its next result. Hold and Stop are the
-// two hard switches: Hold is the person saying "mine for now" and ends with
-// the view.
+// Service keeps the agent screen and each agent's monitor on it. The display
+// starts when an agent first needs one. The person and the agent share a
+// monitor: the person's input is delivered at once and counted, the agent
+// hears about it with its next result, and nothing pauses it for that. Stop is
+// the one hard switch.
 type Service struct {
 	rootMu   sync.Mutex
 	root     string // made on first use: a short private directory, since socket paths are short
@@ -111,18 +110,15 @@ type workerDisplay struct {
 	apps     []*App
 	windows  int         // browser windows on the monitor
 	viewers  int         // the person's open views of it
-	told     bool        // the agent has heard that its window is the person's to see and take over
+	told     bool        // the agent has heard that its window is the person's to see and use
 	restored time.Time   // taken back from a daemon before this one; its windows have not said so yet
 	seen     time.Time   // when the person last closed a view of it
-	person   int         // viewers that hold the display
 	halted   bool        // the person stopped this Worker
 	acting   int         // agent actions or tool calls that are running
 	used     time.Time   // when the agent last began or ended one
 	input    Input       // since the agent last heard
 	during   bool        // some of it landed while the agent was acting
 	last     time.Time   // of the latest input
-	handback time.Time   // when the person last gave it back, not yet told
-	held     time.Time   // when the person began to hold it
 	pointer  image.Point // where the agent last had the pointer, on the monitor
 	// left: the agent left its window for the person (Leave), with what it said
 	// the page is; handoff: its Worker ended and the window is the person's
@@ -131,16 +127,25 @@ type workerDisplay struct {
 	leftWhat string
 	handoff  bool
 	page     string
+	// settle wakes the agent that left the page once the person's use of it settles (Settle).
+	settle Settle
 
-	// While the person holds the display from a screen of another shape, its
-	// browser window is laid out for that screen (Viewer.Fit): reflowed is the
+	// While the person views the display from a screen of another shape, its
+	// browser window is laid out for that view (Viewer.Fit): reflowed is the
 	// page's area on the screen, reflowHost its host, reflowBottom how far down
-	// the screen the window reaches; notify are the open views' listeners.
+	// the screen the window reaches, fitter the view that laid it out; notify
+	// are the open views' listeners. relaid: the agent has yet to hear that its
+	// window was laid out for the person's view, or put back.
+	fitMu        sync.Mutex // one layout at a time, whichever view asks
 	reflowed     image.Rectangle
 	reflowHost   string
 	reflowBottom int
+	fitter       int
+	fits         map[int]viewFit // each open view's last layout, for the next to take over when the fitter goes
+	relaid       bool
 	notify       map[int]func(Reflow)
 	nextView     int
+	nextFit      int
 }
 
 // NewService keeps its displays' files under root; empty means a short private
@@ -259,7 +264,7 @@ func (s *Service) SweepIdle(now time.Time) {
 				since = t
 			}
 		}
-		unused := after > 0 && w.acting == 0 && w.person == 0 && w.viewers == 0 && now.Sub(since) >= after
+		unused := after > 0 && w.acting == 0 && w.viewers == 0 && now.Sub(since) >= after
 		w.mu.Unlock()
 		if !unused {
 			continue
@@ -314,7 +319,7 @@ func (s *Service) makeRoom(now time.Time) bool {
 		if person.After(since) {
 			since = person
 		}
-		ok := w.acting == 0 && w.person == 0 && w.viewers == 0 && now.Sub(person) >= EvictQuiet && !w.handoff
+		ok := w.acting == 0 && w.viewers == 0 && now.Sub(person) >= EvictQuiet && !w.handoff
 		w.mu.Unlock()
 		if ok && evictable(w.worker) && (victim == "" || since.Before(oldest)) {
 			victim, oldest = w.worker, since
@@ -347,8 +352,8 @@ func (s *Service) allInUse() error {
 		}
 		w.mu.Lock()
 		holder := fmt.Sprintf("%s since %s", name, w.since.Local().Format("15:04"))
-		if w.person > 0 {
-			holder += ", the person holding it"
+		if w.viewers > 0 {
+			holder += ", the person viewing it"
 		}
 		w.mu.Unlock()
 		holders = append(holders, holder)
@@ -407,11 +412,8 @@ func (s *Service) Act(ctx context.Context, worker string, in Action) (Result, er
 func (w *workerDisplay) begin() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	switch {
-	case w.halted:
+	if w.halted {
 		return errHalted
-	case w.person > 0:
-		return errPerson
 	}
 	w.acting++
 	w.used = time.Now()
@@ -443,9 +445,9 @@ func (w *workerDisplay) snapshot() (*image.RGBA, error) {
 }
 
 // Tool calls of an agent's browser go through Begin and End, like its display
-// actions, so the person's Hold and Stop and the notes about what they did
-// reach the browser too. Begin refuses while the person holds the monitor or
-// has stopped the Worker; End says what the person did meanwhile.
+// actions, so the person's Stop and the notes about what they did reach the
+// browser too. Begin refuses once the person has stopped the Worker; End says
+// what the person did meanwhile.
 func (s *Service) Begin(worker string) error {
 	w := s.live(worker)
 	if w == nil {
@@ -548,7 +550,6 @@ func (w *workerDisplay) liveApps() int {
 
 var (
 	errHalted   = errors.New("The person stopped you from using this display. Do not ask for it again; tell them what is done and what is left.")
-	errPerson   = errors.New("The person is holding the display. Do not poll; stop and report, then try again later when they let go.")
 	errNoScreen = errors.New("You have no display yet: use action open with the program to start")
 )
 
@@ -922,9 +923,13 @@ func (w *workerDisplay) notes(now time.Time) string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var parts []string
-	if !w.handback.IsZero() {
-		parts = append(parts, fmt.Sprintf("The person had the display for about %s and handed it back.", roundSpan(w.handback.Sub(w.held))))
-		w.handback, w.held = time.Time{}, time.Time{}
+	if w.relaid {
+		w.relaid = false
+		if w.reflowed.Empty() {
+			parts = append(parts, "Your browser window was put back as it was after the person looked at it in Screen.")
+		} else {
+			parts = append(parts, fmt.Sprintf("The person is looking at your browser window in Screen, so it was laid out for their view: the page is now %dx%d. Read the page again before you act on anything by its position.", w.reflowed.Dx(), w.reflowed.Dy()))
+		}
 	}
 	if !w.input.Empty() {
 		var did []string
@@ -939,7 +944,7 @@ func (w *workerDisplay) notes(now time.Time) string {
 		other := w.input.Keys - w.input.Typed
 		add(other, "other key", "other keys")
 		add(w.input.Pastes, "paste (not shown to you)", "pastes (not shown to you)")
-		text := fmt.Sprintf("The person used the display while you held it: %s, the last %s ago.", strings.Join(did, ", "), roundSpan(now.Sub(w.last)))
+		text := fmt.Sprintf("The person used your display in Screen: %s, the last %s ago.", strings.Join(did, ", "), roundSpan(now.Sub(w.last)))
 		if w.during {
 			text += " Some of it landed while your action was running, so the action may not have done what you meant."
 		}
@@ -969,9 +974,10 @@ func roundSpan(d time.Duration) string {
 
 // View opens the Worker's monitor for a person: they are shown that
 // rectangle of the screen and nothing else. What they do reaches it at once
-// and is told to the agent with its next result, which keeps going. Hold,
-// while the view is open, holds the agent off instead until released or the
-// view closes.
+// and is told to the agent with its next result, which keeps going: the
+// person and the agent share the monitor. Fit lays the monitor out for the
+// view (the newest view that fits has it), and on a page the agent left for
+// the person, their use of it wakes the agent once it settles.
 func (s *Service) View(worker string) (*Viewer, error) {
 	w, err := s.get(context.Background(), worker, false)
 	if err != nil {
@@ -988,82 +994,20 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	w.nextView++
 	id := w.nextView
 	w.mu.Unlock()
-	holding := false // guarded by w.mu
-	var fitMu sync.Mutex
-	// hold takes the display (on) or lets go; given says the person let go
-	// with Give back, not by closing the view. A window left for the person
-	// whose agent ended closes when they give it back: they are done with it.
-	hold := func(on, given bool) {
-		w.mu.Lock()
-		if on == holding {
-			w.mu.Unlock()
-			return
-		}
-		holding = on
-		if !on {
-			w.mu.Unlock()
-			// Letting go puts the window back as the agent left it.
-			fitMu.Lock()
-			s.endReflow(w)
-			fitMu.Unlock()
-			w.mu.Lock()
-		}
-		if on {
-			if w.person == 0 {
-				w.held = time.Now()
-			}
-			w.person++
-			w.halted = false // holding lifts a Stop, as in the browser
-		} else {
-			w.person--
-			if w.person == 0 {
-				w.handback = time.Now()
-			}
-		}
-		// While the person holds the window it outlives its agent's tools, as
-		// one the agent left for them does: a Worker that ends meanwhile hands
-		// it to them (HandOff) instead of closing it.
-		worker, keep := w.worker, w.left || w.handoff
-		change := !keep && ((on && w.person == 1) || (!on && w.person == 0))
-		done := !on && given && w.handoff && w.person == 0
-		// A live Worker's page left for the person, given back: it is woken to carry on, and the window goes
-		// with its tools again.
-		wake := !on && given && w.left && !w.handoff && w.person == 0
-		what := w.leftWhat
-		if wake {
-			w.left = false
-		}
-		w.mu.Unlock()
-		if change {
-			s.keepWindow(worker, on)
-		}
-		if done {
-			go s.finish(w)
-		}
-		if wake {
-			s.keepWindow(worker, false)
-			s.persist()
-			s.mu.Lock()
-			personDone := s.personDone
-			s.mu.Unlock()
-			if personDone != nil {
-				go personDone(worker, what)
-			}
-		}
-	}
 	var once sync.Once
 	changed, stopWatch := client.Watch()
 	input := func(src io.Reader) error {
 		return Relay(monitorInput{up: client, rect: rect}, src, func(in Input) {
 			w.mu.Lock()
-			defer w.mu.Unlock()
-			if holding {
-				return // the agent is held off: it is told how long, not what
-			}
 			w.input = w.input.Add(in)
 			w.last = time.Now()
 			if w.acting > 0 {
 				w.during = true
+			}
+			wake := in.Acted() && w.left && !w.handoff
+			w.mu.Unlock()
+			if wake {
+				w.settle.Used(0, func() { s.settled(w) })
 			}
 		})
 	}
@@ -1073,23 +1017,31 @@ func (s *Service) View(worker string) (*Viewer, error) {
 			r := rect()
 			return client.CropInto(dst, r), r.Dx(), r.Dy()
 		}, changed),
-		Hold: func(on bool) { hold(on, true) },
 		Fit: func(width, height int, dpr float64) Reflow {
-			fitMu.Lock()
-			defer fitMu.Unlock()
-			w.mu.Lock()
-			held := holding
-			now := Reflow{On: !w.reflowed.Empty(), Host: w.reflowHost}
-			w.mu.Unlock()
-			if !held {
-				// Only the view that holds the display lays it out (or puts it back): another person's view
-				// of it, on a desktop or in the float, is told how it is.
-				return now
-			}
+			w.fitMu.Lock()
+			defer w.fitMu.Unlock()
 			if width <= 0 {
-				s.endReflow(w)
-				return Reflow{}
+				w.mu.Lock()
+				delete(w.fits, id)
+				mine := w.fitter == id
+				now := Reflow{On: !w.reflowed.Empty(), Host: w.reflowHost}
+				w.mu.Unlock()
+				if !mine {
+					return now
+				}
+				s.takeLayoutBack(w)
+				w.mu.Lock()
+				defer w.mu.Unlock()
+				return Reflow{On: !w.reflowed.Empty(), Host: w.reflowHost}
 			}
+			w.mu.Lock()
+			w.fitter = id
+			w.nextFit++
+			if w.fits == nil {
+				w.fits = map[int]viewFit{}
+			}
+			w.fits[id] = viewFit{width: width, height: height, dpr: dpr, seq: w.nextFit}
+			w.mu.Unlock()
 			return s.reflow(w, width, height, dpr)
 		},
 		Notify: func(f func(Reflow)) {
@@ -1103,7 +1055,17 @@ func (s *Service) View(worker string) (*Viewer, error) {
 		Close: func() {
 			once.Do(func() {
 				stopWatch()
-				hold(false, false)
+				w.mu.Lock()
+				delete(w.fits, id)
+				mine := w.fitter == id
+				w.mu.Unlock()
+				if mine {
+					// The view that laid the window out for itself hands the layout to the open view that asked
+					// last, or puts it back as it goes.
+					w.fitMu.Lock()
+					s.takeLayoutBack(w)
+					w.fitMu.Unlock()
+				}
 				w.mu.Lock()
 				delete(w.notify, id)
 				w.viewers--
@@ -1115,8 +1077,71 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	}, nil
 }
 
-// Halt is Stop: this Worker may not use its display until the person holds it
-// and lets go, or resumes it.
+// viewFit is the shape one open view last asked its display to be laid out
+// in, and when (the newest remaining view takes the layout over).
+type viewFit struct {
+	width, height int
+	dpr           float64
+	seq           int
+}
+
+// takeLayoutBack, when the view that had the layout goes, gives it to the
+// open view that asked for one last (the floating window, when the full view
+// closes), or puts the window back when none did.
+func (s *Service) takeLayoutBack(w *workerDisplay) {
+	w.mu.Lock()
+	next, nextID := viewFit{}, 0
+	for id, f := range w.fits {
+		if f.seq > next.seq {
+			next, nextID = f, id
+		}
+	}
+	if nextID != 0 {
+		w.fitter = nextID
+	}
+	w.mu.Unlock()
+	if nextID == 0 {
+		s.endReflow(w)
+		return
+	}
+	s.reflow(w, next.width, next.height, next.dpr)
+}
+
+// settled wakes the live Worker whose left page the person used and then left
+// alone (Settle): it reads the page and judges whether the step is done. The
+// page is its own again; it leaves it once more (Leave) if the step is not
+// done. A Worker acting on its display now, or one that ended (a handoff), is
+// not woken.
+func (s *Service) settled(w *workerDisplay) {
+	if !s.current(w) {
+		return
+	}
+	w.mu.Lock()
+	if !w.left || w.handoff || w.acting > 0 {
+		w.mu.Unlock()
+		return
+	}
+	w.left = false
+	worker, what := w.worker, w.leftWhat
+	w.mu.Unlock()
+	s.keepWindow(worker, false)
+	s.persist()
+	s.mu.Lock()
+	personDone := s.personDone
+	s.mu.Unlock()
+	if personDone != nil {
+		personDone(worker, what)
+	}
+}
+
+// current says whether w is still its Worker's display.
+func (s *Service) current(w *workerDisplay) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.displays[w.worker] == w
+}
+
+// Halt is Stop: this Worker may not use its display until the person resumes it.
 func (s *Service) Halt(worker string) error {
 	w, err := s.get(context.Background(), worker, false)
 	if err != nil {
@@ -1161,10 +1186,7 @@ func (s *Service) List() []Info {
 			continue
 		}
 		w.mu.Lock()
-		info := Info{ID: w.worker, Control: "agent", Stopped: w.halted, Width: w.rect.Dx(), Height: w.rect.Dy(), Apps: w.liveApps(), Browser: w.windows, Left: w.left, Handoff: w.handoff, Page: w.page}
-		if w.person > 0 {
-			info.Control = "person"
-		}
+		info := Info{ID: w.worker, Stopped: w.halted, Width: w.rect.Dx(), Height: w.rect.Dy(), Apps: w.liveApps(), Browser: w.windows, Left: w.left, Handoff: w.handoff, Page: w.page}
 		if w.acting == 0 {
 			info.IdleS = int(time.Since(w.used).Seconds())
 		}
@@ -1194,6 +1216,7 @@ func (s *Service) Forget(worker string) {
 	if w == nil {
 		return
 	}
+	w.settle.Stop()
 	w.mu.Lock()
 	apps := w.apps
 	w.apps = nil

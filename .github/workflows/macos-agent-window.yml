@@ -5,7 +5,7 @@ name: Mac agent window
 # extension, the pinned Playwright browser tools (daemon/agentuse/playwright), the daemon's bridge and agent display.
 # One step taps, through the person's view of an agent's window, on what lies in front of it (a popup, Chrome's passkey
 # dialog, a file field's open panel); the e2e step runs the extension's whole chain with the window on the agent
-# display, Take over from a phone included. On demand (run picks the tests, probe=false skips the probe) and on a push to a
+# display, a phone's and a desktop's view of it included. On demand (run picks the tests, probe=false skips the probe) and on a push to a
 # mac-agent-window/ branch, where a change to these tests is tried first. Never on main.
 
 on:

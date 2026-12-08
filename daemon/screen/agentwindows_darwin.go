@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/ebitengine/purego/objc"
 )
@@ -33,12 +34,179 @@ func (b *macBackend) ViewAgentDisplay(ctx context.Context, key string) (Session,
 		b.ReleaseAgentDisplay(key)
 		return nil, image.Rectangle{}, nil, errors.New("the agent display is gone")
 	}
+	reshaped, gen := b.agentDisplayReshaped()
 	session, err := b.startOn(ctx, id)
 	if err != nil {
 		b.ReleaseAgentDisplay(key)
 		return nil, image.Rectangle{}, nil, err
 	}
-	return session, bounds, func() { b.ReleaseAgentDisplay(key) }, nil
+	shaped := &agentDisplayCapture{start: func() (Session, error) { return b.startOn(ctx, id) }, reshaped: b.agentDisplayReshaped, inner: session, gen: gen, changed: reshaped}
+	return shaped, bounds, func() { b.ReleaseAgentDisplay(key) }, nil
+}
+
+// agentDisplayCapture is a capture of the agent display that follows its shape:
+// when the display takes another (ShapeAgentDisplay), the capture is started
+// again at its new size, and its frames are numbered on from the last.
+type agentDisplayCapture struct {
+	start    func() (Session, error)
+	reshaped func() (<-chan struct{}, uint64)
+
+	mu      sync.Mutex
+	inner   Session
+	gen     uint64
+	changed <-chan struct{}
+	base    uint64 // the frames before the inner capture began
+	last    uint64
+	closed  bool
+	// excluded is what the picture leaves out, given again to a new capture.
+	excluded []uint32
+}
+
+func (c *agentDisplayCapture) current() (Session, uint64, <-chan struct{}, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, 0, nil, ErrCaptureStopped
+	}
+	select {
+	case <-c.changed:
+		// The display took another shape: a new capture, at its size.
+		changed, gen := c.reshaped()
+		if c.inner != nil {
+			_ = c.inner.Close()
+			c.inner = nil
+		}
+		inner, err := c.start()
+		if err != nil {
+			return nil, 0, nil, err
+		}
+		if ex, ok := inner.(pictureExcluder); ok && c.excluded != nil {
+			_ = ex.Exclude(c.excluded)
+		}
+		c.inner, c.gen, c.changed, c.base = inner, gen, changed, c.last
+	default:
+	}
+	return c.inner, c.base, c.changed, nil
+}
+
+func (c *agentDisplayCapture) Frame(ctx context.Context, after uint64) (Frame, error) {
+	for {
+		inner, base, changed, err := c.current()
+		if err != nil {
+			return Frame{}, err
+		}
+		var rel uint64
+		if after > base {
+			rel = after - base
+		}
+		fctx, cancel := context.WithCancel(ctx)
+		go func() {
+			select {
+			case <-changed:
+				cancel()
+			case <-fctx.Done():
+			}
+		}()
+		f, err := inner.Frame(fctx, rel)
+		cancel()
+		select {
+		case <-changed:
+			if ctx.Err() == nil {
+				continue // a frame of the old shape, or a wait the new shape ended
+			}
+		default:
+		}
+		if err != nil {
+			return Frame{}, err
+		}
+		f.Seq += base
+		c.mu.Lock()
+		if f.Seq > c.last {
+			c.last = f.Seq
+		}
+		c.mu.Unlock()
+		return f, nil
+	}
+}
+
+func (c *agentDisplayCapture) session() Session {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.inner
+}
+
+func (c *agentDisplayCapture) Pointer(x, y int, buttons uint8) error {
+	if s := c.session(); s != nil {
+		return s.Pointer(x, y, buttons)
+	}
+	return ErrCaptureStopped
+}
+
+func (c *agentDisplayCapture) Key(keysym uint32, down bool) error {
+	if s := c.session(); s != nil {
+		return s.Key(keysym, down)
+	}
+	return ErrCaptureStopped
+}
+
+// What the agent display's own capture does with an app's window in the background goes to the capture now.
+
+func (c *agentDisplayCapture) Exclude(windows []uint32) error {
+	c.mu.Lock()
+	c.excluded = append([]uint32(nil), windows...)
+	inner := c.inner
+	c.mu.Unlock()
+	if ex, ok := inner.(pictureExcluder); ok {
+		return ex.Exclude(windows)
+	}
+	return errors.New("this capture leaves nothing out")
+}
+
+func (c *agentDisplayCapture) BackgroundClicks() (bool, string) {
+	if clicker, ok := c.session().(appClicker); ok {
+		return clicker.BackgroundClicks()
+	}
+	return false, "the capture is starting again"
+}
+
+func (c *agentDisplayCapture) ClickTo(pid int, window AppWindow, x, y, button, clicks int) error {
+	if clicker, ok := c.session().(appClicker); ok {
+		return clicker.ClickTo(pid, window, x, y, button, clicks)
+	}
+	return ErrCaptureStopped
+}
+
+func (c *agentDisplayCapture) DragTo(pid int, window AppWindow, x, y, dx, dy int) error {
+	if dragger, ok := c.session().(appDragger); ok {
+		return dragger.DragTo(pid, window, x, y, dx, dy)
+	}
+	return ErrCaptureStopped
+}
+
+func (c *agentDisplayCapture) ScrollTo(pid int, window AppWindow, x, y, dx, dy int) error {
+	if scroller, ok := c.session().(appScroller); ok {
+		return scroller.ScrollTo(pid, window, x, y, dx, dy)
+	}
+	return ErrCaptureStopped
+}
+
+func (c *agentDisplayCapture) KeyTo(pid int, keysym uint32, down bool) error {
+	if keyer, ok := c.session().(appKeyer); ok {
+		return keyer.KeyTo(pid, keysym, down)
+	}
+	return ErrCaptureStopped
+}
+
+func (c *agentDisplayCapture) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	if c.inner != nil {
+		err := c.inner.Close()
+		c.inner = nil
+		return err
+	}
+	return nil
 }
 
 // PersonScreen is the person's own display (global points): the main one, or

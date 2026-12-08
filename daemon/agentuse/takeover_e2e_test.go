@@ -22,12 +22,14 @@ import (
 	"github.com/daoleno/mewla/daemon/vdisplay"
 )
 
-// takeOverFromThePhone is the person's view of an agent's window on a Mac's
-// agent display, taken over from a phone, as Screen does it: the window is
-// laid out for the phone (the page at the phone's width, its view the page
-// alone), taps and keys made on the phone's picture reach the page's fields
-// where they were made, and Give back puts the window back as it was.
-func takeOverFromThePhone(t *testing.T, aw *screen.AgentWindows, worker string, bridge *Bridge, windowKey, siteURL string, navigate func(url string)) {
+// viewFromThePhone is the person's view of an agent's window on a Mac's agent
+// display from a phone, as Screen does it, with no hold: the agent display
+// takes the phone's shape and the window fills it (the page two points a
+// phone point, its view the page alone), taps and keys made on the phone's
+// picture reach the page's fields where they were made, the agent's browser
+// calls go on meanwhile, and the view's layout ending puts the window and the
+// display back as they were.
+func viewFromThePhone(t *testing.T, aw *screen.AgentWindows, worker string, bridge *Bridge, windowKey, siteURL string, navigate func(url string)) {
 	t.Helper()
 	if aw == nil {
 		t.Fatal("this Mac lists no agent windows")
@@ -136,7 +138,7 @@ func takeOverFromThePhone(t *testing.T, aw *screen.AgentWindows, worker string, 
 			t.Errorf("typed %q into %s on the phone's picture; the page has %q", want, id, got)
 		}
 	}
-	// Watching, not held: the view is the page alone (the window's bars are
+	// Before any layout: the view is the page alone (the window's bars are
 	// not in it), and a tap and keys on it reach the field under them.
 	time.Sleep(2500 * time.Millisecond)
 	pic, err := view.Next(ctx, 0)
@@ -155,20 +157,25 @@ func takeOverFromThePhone(t *testing.T, aw *screen.AgentWindows, worker string, 
 	waitValue("email", "watching@example.com")
 	t.Logf("app in front after the watching tap and keys: %d", frontAppPID())
 
-	// Take over, from a phone 390 points wide at 3 pixels a point.
-	view.Hold(true)
+	// The phone's stage, 390 points wide at 3 pixels a point, lays the display out for itself.
 	front := func(when string) { t.Logf("app in front %s: %d", when, frontAppPID()) }
-	front("before Take over")
+	front("before the layout")
 	state := view.Fit(390, 750, 3)
 	front("after the layout")
 	if !state.On {
-		t.Fatalf("Take over did not lay the window out for the phone: %+v", state)
+		t.Fatalf("the view did not lay the display out for the phone: %+v", state)
 	}
 	laid := agentWindowBounds(t)
 	page := pageSize()
 	t.Logf("laid out for the phone: %+v; the window %+v (was %+v); the page %vx%v (was %vx%v)", state, laid, before, page[0], page[1], pageBefore[0], pageBefore[1])
-	if math.Abs(page[0]-390) > 1 {
-		t.Errorf("the page is %v wide, want the phone's 390", page[0])
+	if math.Abs(page[0]-780) > 1 || math.Abs(page[1]-1500) > 2 {
+		t.Errorf("the page is %vx%v, want the phone's shape at two points a point, 780x1500", page[0], page[1])
+	}
+	// The agent goes on beside the person.
+	if err := aw.Begin(worker); err != nil {
+		t.Errorf("a view held the agent off: %v", err)
+	} else if notes := strings.Join(aw.End(worker), " "); !strings.Contains(notes, "laid out for their view") {
+		t.Errorf("the agent was not told its window was laid out: %q", notes)
 	}
 	time.Sleep(1500 * time.Millisecond)
 	pic, err = view.Next(ctx, 0)
@@ -199,9 +206,39 @@ func takeOverFromThePhone(t *testing.T, aw *screen.AgentWindows, worker string, 
 	waitValue("pw", "ph0ne")
 	t.Logf("the phone's taps and keys reached the laid-out page's fields")
 
-	// Give back: the window is put back as the agent left it.
-	view.Hold(false)
-	front("after Give back")
+	// The person taps while the agent's browser call runs: it is not refused, and its end says what they did
+	// (what they did before is heard first, by a call of its own).
+	if err := aw.Begin(worker); err == nil {
+		t.Logf("the agent's call after the person's typing heard: %s", strings.Join(aw.End(worker), " "))
+	}
+	if err := aw.Begin(worker); err != nil {
+		t.Errorf("a browser call beside the person was refused: %v", err)
+	}
+	tapField("email")
+	if notes := strings.Join(aw.End(worker), " "); !strings.Contains(notes, "1 click") || !strings.Contains(notes, "while your browser call was running") {
+		t.Errorf("the agent was not told the person's tap during its call: %q", notes)
+	} else {
+		t.Logf("the agent heard: %s", notes)
+	}
+
+	// A desktop's pane, 1200x800 points: the display takes that shape too.
+	if state := view.Fit(1200, 800, 2); !state.On {
+		t.Errorf("the desktop pane did not lay the display out: %+v", state)
+	} else {
+		time.Sleep(1500 * time.Millisecond)
+		desk := pageSize()
+		t.Logf("laid out for a desktop pane: the page %vx%v", desk[0], desk[1])
+		if math.Abs(desk[0]/desk[1]-1.5) > 0.02 {
+			t.Errorf("the page is %vx%v, not the pane's 3:2", desk[0], desk[1])
+		}
+		if pic, err := view.Next(ctx, 0); err == nil {
+			savePicture(t, "view-desktop.png", pic)
+		}
+	}
+
+	// The view's layout ends: the window and the display are put back as the agent left them.
+	view.Fit(0, 0, 0)
+	front("after the layout ended")
 	if now := frontAppPID(); now != frontAtStart {
 		t.Errorf("the phone's view brought another app to the front: %d, was %d", now, frontAtStart)
 	}
@@ -214,10 +251,10 @@ func takeOverFromThePhone(t *testing.T, aw *screen.AgentWindows, worker string, 
 		time.Sleep(150 * time.Millisecond)
 	}
 	if after != before {
-		t.Errorf("Give back left the window at %+v, it was at %+v", after, before)
+		t.Errorf("the layout's end left the window at %+v, it was at %+v", after, before)
 	}
 	if now := pageSize(); math.Abs(now[0]-pageBefore[0]) > 1 {
-		t.Errorf("Give back left the page %v wide, it was %v", now[0], pageBefore[0])
+		t.Errorf("the layout's end left the page %v wide, it was %v", now[0], pageBefore[0])
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -255,8 +292,8 @@ func savePicture(t *testing.T, name string, pic vdisplay.Picture) {
 // frontOnTheMac is a page an agent left for the person, done at the Mac itself
 // (12-07: the window sat on the agent display beside a MacBook's own screen,
 // out of the owner's sight): Leave keeps it, Front brings it onto the person's
-// display in front, holding the agent off, and Back puts it back on the agent
-// display and tells the waiting Worker the person is done.
+// display in front, the agent not held off, and Back puts it back on the agent
+// display and wakes the waiting Worker to look at it.
 func frontOnTheMac(t *testing.T, aw *screen.AgentWindows, worker string, bridge *Bridge, agentDisplay WindowBounds, chromePID int) {
 	t.Helper()
 	aw.SetKeep(bridge.KeepWindow)
@@ -284,6 +321,31 @@ func frontOnTheMac(t *testing.T, aw *screen.AgentWindows, worker string, bridge 
 	if !aw.Kept(worker) {
 		t.Fatal("the left window is not kept")
 	}
+	// The person does the page in Screen and presses nothing: once they leave it alone, the Worker is woken.
+	aw.SetSettleQuiet(time.Second)
+	view, err := aw.View(worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, in := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- view.Input(src) }()
+	for _, m := range [][]byte{{5, 1, 0, 40, 0, 40}, {5, 0, 0, 40, 0, 40}, {4, 1, 0, 0, 0, 0, 0, 'x'}, {4, 0, 0, 0, 0, 0, 0, 'x'}} {
+		_, _ = in.Write(m)
+	}
+	_ = in.Close()
+	<-done
+	started := time.Now()
+	select {
+	case got := <-woken:
+		t.Logf("the person used the left page and stopped: the Worker was woken after %s: %s", time.Since(started).Round(100*time.Millisecond), got)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the Worker was not woken by the person's use of the left page")
+	}
+	view.Close()
+	if err := aw.Leave(worker, "Testers form"); err != nil {
+		t.Fatalf("leave again: %v", err)
+	}
 	if err := aw.Front(worker); err != nil {
 		t.Fatalf("front: %v", err)
 	}
@@ -302,9 +364,6 @@ func frontOnTheMac(t *testing.T, aw *screen.AgentWindows, worker string, bridge 
 			t.Logf("screencapture: %v %s", err, out)
 		}
 	}
-	if err := aw.Begin(worker); err == nil {
-		t.Fatal("the agent was not held off while the window is on the person's screen")
-	}
 	if err := aw.Back(worker); err != nil {
 		t.Fatalf("back: %v", err)
 	}
@@ -317,6 +376,6 @@ func frontOnTheMac(t *testing.T, aw *screen.AgentWindows, worker string, bridge 
 	case got := <-woken:
 		t.Logf("put back at %+v; the Worker is told: %s", back, got)
 	case <-time.After(3 * time.Second):
-		t.Fatal("the Worker was not told the person is done")
+		t.Fatal("the Worker was not woken to look at the page")
 	}
 }

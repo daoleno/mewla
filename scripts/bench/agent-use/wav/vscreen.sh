@@ -24,7 +24,12 @@ start)
   N=${3:-1}
   [ ! -e "$V" ] || { echo "$V exists" >&2; exit 1; }
   mkdir -p "$V/bin" "$V/home/.mewla" "$V/state/browsers" "$V/cwd"
-  (cd "$REPO/daemon" && go build -o "$V/mewla" ./cmd/mewla)
+  # The session host's terminal engine is in every real build (scripts/build-libghostty.sh puts it in the cache).
+  GHOSTTY=${MEWLA_GHOSTTY_DESKTOP:-$HOME/.cache/mewla/ghostty-desktop}
+  (cd "$REPO/daemon" && CGO_ENABLED=1 CGO_CFLAGS="-I$GHOSTTY/include" CGO_LDFLAGS="-L$GHOSTTY/linux_amd64" \
+    go build -tags ghosttyvt -o "$V/mewla" ./cmd/mewla)
+  printf '#!/bin/sh\nexit 1\n' >"$V/bin/systemd-run" # keep the session host out of the user's units
+  chmod +x "$V/bin/systemd-run"
   # The pinned Playwright MCP server, from the live install when there is one (the daemon would fetch the same files).
   if [ -f "$HOME/.mewla/agent-use/playwright-mcp/.mewla-installed" ]; then
     mkdir -p "$V/state/agent-use" && cp -a "$HOME/.mewla/agent-use/playwright-mcp" "$V/state/agent-use/playwright-mcp"

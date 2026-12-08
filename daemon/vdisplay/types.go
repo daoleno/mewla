@@ -18,10 +18,10 @@ const WhyIdle = "nobody used it for an hour"
 
 // WindowNote is what an agent hears once its browser window is open: who sees
 // it, and how long it lasts.
-const WindowNote = "The person sees this browser window in Mewla's Screen, under your name, and can take it over there. It stays open after your turn ends: until your Session closes, the person closes it, or nobody uses it for an hour. To hand the person a page (a sign-in, a code, a captcha, a payment), call browser_leave_for_person and tell them: the window then stays on Screen after your Session closes too, under the page's name, until they close it, give it back, or nobody uses it for an hour."
+const WindowNote = "The person sees this browser window in Mewla's Screen, under your name, and can click and type in it at any time, also while you work: you are told when they do, and you are never paused for it. It stays open after your turn ends: until your Session closes, the person closes it, or nobody uses it for an hour. To hand the person a page (a sign-in, a code, a captcha, a payment), call browser_leave_for_person and tell them: the window then stays on Screen after your Session closes too, under the page's name, until they close it or nobody uses it for an hour."
 
-// WhyDone is why a window left for the person closed when they gave it back
-// or closed it: nobody needs to be told.
+// WhyDone is why a window left for the person closed when they closed it:
+// nobody needs to be told.
 const WhyDone = "the person was done with it"
 
 // Action is one thing an agent asks of its display.
@@ -55,7 +55,6 @@ type Info struct {
 	Name    string `json:"name,omitempty"`
 	Width   int    `json:"width"`
 	Height  int    `json:"height"`
-	Control string `json:"control"` // agent or person
 	Stopped bool   `json:"stopped,omitempty"`
 	Apps    int    `json:"apps"`
 	// Browser is how many of the agent's browser windows are on the display.
@@ -63,7 +62,7 @@ type Info struct {
 	// IdleS is the seconds since the agent last used the display (0 while it acts).
 	IdleS int `json:"idle_s"`
 	// Handoff is a window its agent left for the person and then ended: no
-	// agent works on it, Give back or Close ends it, and Name is the page's.
+	// agent works on it, Close ends it, and Name is the page's.
 	// ID stays the Worker's.
 	Handoff bool `json:"handoff,omitempty"`
 	// Left says the agent left the window for the person (browser_leave_for_person):
@@ -72,12 +71,12 @@ type Info struct {
 	// Page is the host of the window's page, when the browser said it.
 	Page string `json:"page,omitempty"`
 	// Front: the person brought the window onto the computer's own screen, in
-	// front (a Mac's agent window); it holds the agent off until they are done.
+	// front (a Mac's agent window), until they put it back.
 	Front bool `json:"front,omitempty"`
 }
 
-// Reflow is how an agent's browser window is shown to the person who holds it:
-// laid out for their screen (On), with the page's host, or as the agent left it.
+// Reflow is how an agent's browser window is shown to the person viewing it:
+// laid out for their view (On), with the page's host, or as the agent left it.
 type Reflow struct {
 	On   bool   `json:"on"`
 	Host string `json:"host,omitempty"`
@@ -86,7 +85,7 @@ type Reflow struct {
 	Front bool `json:"front,omitempty"`
 }
 
-// Reflower lays a Worker's browser window out for the person's screen and
+// Reflower lays a Worker's browser window out for the person's view and
 // back: the browser's side of a reflow (the extension in the agent browser).
 // Reflow puts the window's top left at at, its page's content width x height
 // pixels, zoomed by zoom, and answers where the page's content is on the
@@ -144,17 +143,16 @@ type Viewer struct {
 	// it shows now), waiting for it: what Screen pushes as video.
 	Next func(ctx context.Context, after uint64) (Picture, error)
 	// Input passes the person's input, RFB client messages, to the display
-	// and tells the agent what they did (Relay).
+	// and tells the agent what they did (Relay). The agent is never paused for it.
 	Input func(src io.Reader) error
-	// Hold holds the agent off (true) or lets it go on (false). A held view
-	// that closes lets go by itself.
-	Hold func(on bool)
-	// Close ends the view and lets go of a hold.
+	// Close ends the view; a layout it made (Fit) is put back.
 	Close func()
-	// Fit lays the agent's browser window out for the person's screen, width x
-	// height points at dpr pixels a point, while this view holds the display;
-	// width 0 puts it back. It answers what the view now shows; Notify hears
-	// later changes (the page's host, the window put back).
+	// Fit lays the agent's display out for the person's view, width x height
+	// points at dpr pixels a point: the display takes the view's shape
+	// (ViewShape) and the browser window fills it. The newest view that fits
+	// has the layout; width 0, or that view closing, puts it back. It answers
+	// what the view now shows; Notify hears later changes (the page's host,
+	// the window put back).
 	Fit func(width, height int, dpr float64) Reflow
 	// Notify, when set, hears every change of how the display is shown.
 	Notify func(func(Reflow))
