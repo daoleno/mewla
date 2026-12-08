@@ -20,9 +20,6 @@ export interface WorkThreadHandlers {
   agentOf(sessionId: string | undefined): { kind: AgentKind; flavor?: TerminalFlavor } | undefined;
 }
 
-/** A Worker running now, at the thread's foot. */
-export type LiveWorker = { sessionId: string; name: string; line: string; end: string; kind: AgentKind; flavor?: TerminalFlavor };
-
 const LINE = 21;
 
 /** "14:05", the time of an item on its day. */
@@ -97,10 +94,11 @@ export function createOpened() {
 }
 export type Opened = ReturnType<typeof createOpened>;
 
-function MoreButton(props: { id: string; opened: Opened; testID?: string }) {
+function MoreButton(props: { id: string; opened: Opened; testID?: string; words?: [string, string] }) {
+  const word = () => (props.opened.isOpen(props.id) ? props.words?.[1] ?? "Less" : props.words?.[0] ?? "More");
   return (
-    <Button testID={props.testID ?? "work-thread-more"} accessibilityLabel={props.opened.isOpen(props.id) ? "Less" : "More"} onPress={() => props.opened.toggle(props.id)} hitSlop={{ top: 6, bottom: 6 }} class="min-h-[32px] justify-center self-start active:opacity-60">
-      <Text class="text-caption font-semibold text-muted-foreground">{props.opened.isOpen(props.id) ? "Less" : "More"}</Text>
+    <Button testID={props.testID ?? "work-thread-more"} accessibilityLabel={word()} onPress={() => props.opened.toggle(props.id)} hitSlop={{ top: 6, bottom: 6 }} class="min-h-[32px] justify-center self-start active:opacity-60">
+      <Text class="text-caption font-semibold text-muted-foreground">{word()}</Text>
     </Button>
   );
 }
@@ -143,14 +141,14 @@ function PersonItem(props: { item: WorkThreadItem; opened: Opened }) {
   );
 }
 
-function BrainItem(props: { item: WorkThreadItem; opened: Opened; handlers: WorkThreadHandlers }) {
+function BrainItem(props: { item: WorkThreadItem; follows?: boolean; opened: Opened; handlers: WorkThreadHandlers }) {
   const fold = createFold(4);
   const folded = () => fold.folds() && !props.opened.isOpen(props.item.id);
   return (
-    <View testID="work-thread-brain" class="my-2.5 flex-row gap-2.5">
-      <BrainMark />
+    <View testID="work-thread-brain" class={`flex-row gap-2.5 ${props.follows ? "mb-2.5 mt-1" : "my-2.5"}`}>
+      <If when={!props.follows} else={<View style={{ width: 26 }} />}><BrainMark /></If>
       <View class="min-w-0 flex-1">
-        <Who name="Brain" at={props.item.at} />
+        <If when={!props.follows}><Who name="Brain" at={props.item.at} /></If>
         <View selectable class="overflow-hidden" style={{ maxHeight: folded() ? fold.max : undefined }}>
           <View class="shrink-0" onLayout={({ bounds }) => fold.measure(bounds.size.height)}>
             <TextView markdown={props.handlers.linkify(props.item.text ?? "")} selectable class={`text-sub ${SELECTION}`}
@@ -163,27 +161,48 @@ function BrainItem(props: { item: WorkThreadItem; opened: Opened; handlers: Work
   );
 }
 
+/** A quiet line's frame: a small glyph, grey words on one line, the time at the end. */
+function QuietLine(props: { testID: string; icon: IconName; text: string; at?: string; label?: string; open?: boolean; onPress?: () => void; textTestID?: string }) {
+  const body = () => (
+    <>
+      <Icon name={props.icon} size={15} tone="soft" />
+      <Text testID={props.textTestID} class="min-w-0 flex-1 text-caption text-muted-foreground line-clamp-1">{props.text}</Text>
+      <If when={props.open !== undefined}><Icon name={props.open ? "chevron-up" : "chevron-down"} size={14} tone="soft" /></If>
+      <If when={props.at}><Text class="text-caption text-faint">{itemTime(props.at!)}</Text></If>
+    </>
+  );
+  return (
+    <If when={props.onPress} else={<View testID={props.testID} class="min-h-[32px] flex-row items-center gap-2">{body()}</View>}>
+      <Button testID={props.testID} accessibilityLabel={props.label ?? props.text} onPress={props.onPress!} hitSlop={{ top: 6, bottom: 6 }} class="min-h-[32px] flex-row items-center gap-2 active:opacity-60">{body()}</Button>
+    </If>
+  );
+}
+
+/** What a quiet item says on its line. */
+function quietText(item: WorkThreadItem): string {
+  if (item.kind === "dispatch") return [item.name ? `Sent ${item.name}` : "Brief", briefLine(item.text)].filter(Boolean).join(": ");
+  if (item.kind === "updates") return item.lines?.[item.lines.length - 1]?.text ?? "";
+  return systemLine(item).text;
+}
+
+/** Brain's brief to a Worker: one quiet line; a tap opens the whole brief under it. */
 function DispatchItem(props: { item: WorkThreadItem; opened: Opened }) {
   const whole = () => props.opened.isOpen(props.item.id);
-  const line = () => briefLine(props.item.text);
   return (
-    <View testID="work-thread-dispatch" class="my-2.5 flex-row gap-2.5">
-      <BrainMark />
-      <View class="min-w-0 flex-1">
-        <Who name={props.item.name ? `Sent ${props.item.name}` : "Brief"} at={props.item.at} />
-        <If when={line()}><Button testID="work-brief-toggle" accessibilityLabel={whole() ? "Fold the brief" : "Show the whole brief"} onPress={() => props.opened.toggle(props.item.id)} class="active:opacity-70">
-            <If when={whole()} else={<Text testID="work-brief" class="text-sub text-muted-foreground line-clamp-1">{line()}</Text>}>
-              <View selectable><Text testID="work-brief" class={`text-sub text-muted-foreground ${SELECTION}`}>{props.item.text ?? ""}</Text></View>
-            </If>
-          </Button></If>
-      </View>
+    <View testID="work-thread-dispatch" class="my-1">
+      <QuietLine testID="work-brief-toggle" textTestID={whole() ? undefined : "work-brief"} icon="paper-plane" text={quietText(props.item)} at={props.item.at} open={whole()}
+        label={whole() ? "Fold the brief" : "Show the whole brief"} onPress={() => props.opened.toggle(props.item.id)} />
+      <If when={whole()}><View selectable class="mb-1.5 ml-6 rounded-(--radius-control) bg-card px-3 py-2">
+          <Text testID="work-brief" class={`text-caption ${SELECTION}`}>{props.item.text ?? ""}</Text>
+        </View></If>
     </View>
   );
 }
 
-function WorkerItem(props: { item: WorkThreadItem; opened: Opened; handlers: WorkThreadHandlers }) {
+/** A Worker's result or what it needs: a card with its mark, four lines until opened, its Session one tap away. */
+export function WorkerItem(props: { item: WorkThreadItem; opened: Opened; handlers: WorkThreadHandlers; more?: [string, string] }) {
   const agent = () => props.handlers.agentOf(props.item.session_id);
-  const fold = createFold(3);
+  const fold = createFold(4);
   const folded = () => fold.folds() && !props.opened.isOpen(props.item.id);
   const state = () => [RESULT_WORD[props.item.state ?? ""] ?? "", itemTime(props.item.at)].filter(Boolean).join(" ");
   return (
@@ -200,7 +219,7 @@ function WorkerItem(props: { item: WorkThreadItem; opened: Opened; handlers: Wor
         <Text onLayout={({ bounds }) => fold.measure(bounds.size.height)} class={`shrink-0 text-sub ${SELECTION}`}>{props.item.text ?? ""}</Text>
       </View>
       <View class="mt-1 flex-row items-center justify-between">
-        <If when={fold.folds()} else={<View />}><MoreButton id={props.item.id} opened={props.opened} /></If>
+        <If when={fold.folds()} else={<View />}><MoreButton id={props.item.id} opened={props.opened} words={props.more} /></If>
         <If when={props.item.session_id}><Button testID="work-thread-session" accessibilityLabel={`Open ${props.item.name || "the Worker"}'s Session`} onPress={() => props.handlers.openSession(props.item.session_id!)} hitSlop={{ top: 6, bottom: 6 }}
             class="min-h-[32px] flex-row items-center gap-0.5 active:opacity-60">
             <Text class="text-caption font-semibold text-muted-foreground">Session</Text>
@@ -232,69 +251,64 @@ function QuestionItem(props: { item: WorkThreadItem; opened: Opened }) {
   );
 }
 
+const SYSTEM_ICON: Record<string, IconName> = { stopped: "stop", snoozed: "time", cancelled: "close" };
+
 function SystemItem(props: { item: WorkThreadItem }) {
-  const line = () => systemLine(props.item);
+  return <View class="my-1"><QuietLine testID="work-thread-system" icon={SYSTEM_ICON[props.item.state ?? ""] ?? "check"} text={systemLine(props.item).text} /></View>;
+}
+
+/** The lines a folded run holds, oldest first: each with its time. */
+function SoFar(props: { lines: { at: string; text: string }[] }) {
   return (
-    <View testID="work-thread-system" class="mx-2 my-3 flex-row items-center justify-center gap-1.5">
-      <If when={line().icon}><Icon name={line().icon!} size={15} tone="soft" /></If>
-      <Text class="shrink text-caption text-muted-foreground line-clamp-2">{line().text}</Text>
+    <View testID="work-so-far" selectable class="mb-1.5 ml-6 gap-0.5 rounded-(--radius-control) bg-card px-3 py-2">
+      {props.lines.map((line) => (
+        <View testID="work-so-far-item" class="flex-row gap-2.5 py-0.5">
+          <Text class="w-[40px] text-caption text-muted-foreground">{itemTime(line.at)}</Text>
+          <Text class={`min-w-0 flex-1 text-caption ${SELECTION}`}>{line.text}</Text>
+        </View>
+      ))}
     </View>
   );
 }
 
-function Pill(props: { testID: string; label: string; open: boolean; onPress: () => void }) {
-  return (
-    <View class="my-2.5 items-center">
-      <Button testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} hitSlop={{ top: 7, bottom: 7 }} class="h-[30px] flex-row items-center gap-1 rounded-full border border-border px-3 active:opacity-60">
-        <Text class="text-caption font-semibold text-muted-foreground">{props.label}</Text>
-        <Icon name={props.open ? "chevron-up" : "chevron-down"} size={14} tone="soft" />
-      </Button>
-    </View>
-  );
-}
+const updatesWord = (n: number) => (n === 1 ? "1 update" : `${n} updates`);
 
+/** Progress pings on their own: one is its own line; several are "N updates", open to read. */
 function UpdatesItem(props: { item: WorkThreadItem; opened: Opened }) {
   const lines = () => props.item.lines ?? [];
-  const label = () => (lines().length === 1 ? "1 update" : `${lines().length} updates`);
   return (
-    <View>
-      <Pill testID="work-thread-updates" label={label()} open={props.opened.isOpen(props.item.id)} onPress={() => props.opened.toggle(props.item.id)} />
-      <If when={props.opened.isOpen(props.item.id)}><View testID="work-so-far" selectable class="mb-2.5 rounded-(--radius-control) bg-card px-3 py-2">
-          {lines().map((line) => (
-            <View testID="work-so-far-item" class="flex-row gap-2.5 py-0.5">
-              <Text class="w-[40px] text-caption text-muted-foreground">{itemTime(line.at)}</Text>
-              <Text class={`min-w-0 flex-1 text-caption ${SELECTION}`}>{line.text}</Text>
-            </View>
-          ))}
-        </View></If>
+    <View class="my-1">
+      <If when={lines().length > 1} else={<QuietLine testID="work-thread-update" icon="pulse" text={lines()[0]?.text ?? ""} at={lines()[0]?.at} />}>
+        <QuietLine testID="work-thread-updates" icon="pulse" text={updatesWord(lines().length)} at={lines()[lines().length - 1]?.at} open={props.opened.isOpen(props.item.id)} onPress={() => props.opened.toggle(props.item.id)} />
+        <If when={props.opened.isOpen(props.item.id)}><SoFar lines={lines()} /></If>
+      </If>
     </View>
   );
 }
 
-function LiveItem(props: { worker: LiveWorker; onOpen: (sessionId: string) => void }) {
+/** Quiet items in a row (briefs sent, pings, state changes): one "N updates" line, open to read each. */
+function QuietRun(props: { id: string; items: WorkThreadItem[]; count: number; opened: Opened }) {
+  const lines = () => props.items.flatMap((item) => (item.kind === "updates" ? item.lines ?? [] : [{ at: item.at, text: quietText(item) }]));
+  const last = () => props.items[props.items.length - 1]!;
   return (
-    <Button testID="work-thread-live" accessibilityLabel={`${props.worker.name}, ${props.worker.line}`} onPress={() => props.onOpen(props.worker.sessionId)} class="my-2.5 flex-row items-center gap-2.5 active:opacity-70">
-      <AgentIcon kind={props.worker.kind} flavor={props.worker.flavor} size={20} slot={26} />
-      <View class="min-w-0 flex-1">
-        <Text class="text-caption font-semibold line-clamp-1">{props.worker.name}</Text>
-        <View class="flex-row items-center gap-1.5">
-          <Text class="shrink text-sub text-muted-foreground line-clamp-1">{[props.worker.line, props.worker.end].filter(Boolean).join(" · ")}</Text>
-          <View class="flex-row gap-[3px]">{[0, 1, 2].map(() => <View class="size-[5px] rounded-full bg-faint" />)}</View>
-        </View>
-      </View>
-    </Button>
+    <View class="my-1">
+      <QuietLine testID="work-thread-updates" icon="pulse" text={updatesWord(props.count)} at={last().kind === "updates" ? last().lines?.[last().lines!.length - 1]?.at : last().at}
+        open={props.opened.isOpen(props.id)} onPress={() => props.opened.toggle(props.id)} />
+      <If when={props.opened.isOpen(props.id)}><SoFar lines={lines()} /></If>
+    </View>
   );
 }
 
 function Row(props: { row: WorkThreadRow; opened: Opened; handlers: WorkThreadHandlers }) {
   const row = props.row;
   if (row.type === "day") return <View testID="work-thread-day" class="mb-2 mt-4 items-center"><Text class="text-caption font-semibold text-muted-foreground">{dayLabel(row.at)}</Text></View>;
+  if (row.type === "quiet") return <QuietRun id={row.id} items={row.items} count={row.count} opened={props.opened} />;
   const item = row.item;
   switch (item.kind) {
     case "person":
       return <PersonItem item={item} opened={props.opened} />;
     case "brain":
-      return <BrainItem item={item} opened={props.opened} handlers={props.handlers} />;
+      return <BrainItem item={item} follows={row.follows} opened={props.opened} handlers={props.handlers} />;
     case "dispatch":
       return <DispatchItem item={item} opened={props.opened} />;
     case "worker":
@@ -308,21 +322,20 @@ function Row(props: { row: WorkThreadRow; opened: Opened; handlers: WorkThreadHa
   }
 }
 
-/** How many of the newest items a page opens with; the rest wait behind "N earlier". */
-export const THREAD_SHOWN = 12;
+/** How many of the newest lines a page opens with; the rest wait behind "N earlier". */
+export const THREAD_SHOWN = 8;
 
 /**
- * The Work as one thread (owner 12-08, design A): what you asked, what Brain sent and to whom, what each Worker
- * reported, what Brain asked and you answered, Brain's replies about it, and its state changes as quiet lines;
- * routine progress folds into "N updates". The newest items show; older ones wait behind "N earlier".
+ * The Work as one thread, oldest first, as a chat reads (owner 12-08 redo): what you asked and Brain's words as
+ * chat; each Worker's result a card with its mark; briefs, progress pings and state changes quiet grey lines, a run
+ * of them one "N updates". `hide` is the result the page's top already shows.
  */
-export function WorkThread(props: { items: () => WorkThreadItem[]; live: () => LiveWorker[]; opened: Opened; handlers: WorkThreadHandlers; allShown: Signal<boolean> }) {
-  const laid = () => workThreadRows(props.items(), dayKey, props.allShown() ? undefined : THREAD_SHOWN);
+export function WorkThread(props: { items: () => WorkThreadItem[]; hide?: () => string | undefined; opened: Opened; handlers: WorkThreadHandlers; allShown: Signal<boolean> }) {
+  const laid = () => workThreadRows(props.items(), dayKey, { shown: props.allShown() ? undefined : THREAD_SHOWN, hide: props.hide?.() });
   return (
-    <View testID="work-thread" class="mt-4">
-      <If when={laid().earlier}><Pill testID="work-thread-earlier" label={`${laid().earlier} earlier`} open={false} onPress={() => props.allShown.set(true)} /></If>
+    <View testID="work-thread" class="mt-5">
+      <If when={laid().earlier}><View class="my-1"><QuietLine testID="work-thread-earlier" icon="chevron-up" text={`${laid().earlier} earlier`} onPress={() => props.allShown.set(true)} /></View></If>
       {laid().rows.map((row) => <Row row={row} opened={props.opened} handlers={props.handlers} />)}
-      {props.live().map((worker) => <LiveItem worker={worker} onOpen={props.handlers.openSession} />)}
     </View>
   );
 }

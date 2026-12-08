@@ -156,26 +156,112 @@ export function deliverablePictures(deliverables: readonly WorkDeliverable[]): {
   return out;
 }
 
-export type WorkThreadRow = { type: "day"; key: string; at: string } | { type: "item"; item: WorkThreadItem };
+export type WorkThreadRow =
+  | { type: "day"; key: string; at: string }
+  /** One item; `follows` when Brain spoke just before it too, so its mark and name are not drawn again. */
+  | { type: "item"; item: WorkThreadItem; follows?: boolean }
+  /** Two or more quiet items in a row (briefs sent, progress pings, state changes), as one line: "N updates". */
+  | { type: "quiet"; id: string; at: string; items: WorkThreadItem[]; count: number };
+
+/** The items that are only a quiet grey line: a brief sent, progress pings, a state change. */
+export const QUIET_KINDS: readonly WorkThreadKind[] = ["dispatch", "updates", "system"];
+const quiet = (item: WorkThreadItem) => QUIET_KINDS.includes(item.kind);
+/** How many updates a quiet item holds: a run of pings counts each. */
+const updates = (item: WorkThreadItem) => (item.kind === "updates" ? item.lines?.length ?? 1 : 1);
 
 /**
- * The thread as the page draws it: the newest `shown` items (all when `shown` is undefined), a day marker before the
- * first item of each day (`dayKey` names an item's day where the person is), and how many older items it folded.
+ * The thread as the page draws it, oldest first: consecutive quiet items merged into one "N updates" row, the newest
+ * `shown` rows (all when undefined), `hide` left out (the result the page already shows at its top), Brain's
+ * consecutive messages marked as one speaker's, and a day marker before each day only when the rows span more than
+ * one day (`dayKey` names an item's day where the person is). `earlier` counts the items folded away.
  */
-export function workThreadRows(items: readonly WorkThreadItem[], dayKey: (at: string) => string, shown?: number): { earlier: number; rows: WorkThreadRow[] } {
-  const start = shown === undefined ? 0 : Math.max(0, items.length - shown);
+export function workThreadRows(
+  items: readonly WorkThreadItem[],
+  dayKey: (at: string) => string,
+  options: { shown?: number; hide?: string } = {},
+): { earlier: number; rows: WorkThreadRow[] } {
+  const merged: Exclude<WorkThreadRow, { type: "day" }>[] = [];
+  let run: WorkThreadItem[] = [];
+  const flush = () => {
+    if (run.length === 1) merged.push({ type: "item", item: run[0]! });
+    else if (run.length > 1) merged.push({ type: "quiet", id: `quiet:${run[0]!.id}`, at: run[0]!.at, items: run, count: run.reduce((n, item) => n + updates(item), 0) });
+    run = [];
+  };
+  for (const item of items) {
+    if (item.id === options.hide) continue;
+    if (quiet(item)) {
+      run.push(item);
+      continue;
+    }
+    flush();
+    merged.push({ type: "item", item });
+  }
+  flush();
+  const start = options.shown === undefined ? 0 : Math.max(0, merged.length - options.shown);
+  const earlier = merged.slice(0, start).reduce((n, row) => n + (row.type === "quiet" ? row.items.length : 1), 0);
+  const kept = merged.slice(start);
+  const at = (row: (typeof kept)[number]) => (row.type === "quiet" ? row.at : row.item.at);
+  const days = new Set(kept.map((row) => dayKey(at(row))).filter(Boolean));
   const rows: WorkThreadRow[] = [];
   let day = "";
-  for (const item of items.slice(start)) {
-    const key = dayKey(item.at);
-    if (key && key !== day) {
-      rows.push({ type: "day", key, at: item.at });
+  let previous: WorkThreadRow | undefined;
+  for (const row of kept) {
+    const key = dayKey(at(row));
+    if (days.size > 1 && key && key !== day) {
+      rows.push({ type: "day", key, at: at(row) });
       day = key;
     }
-    rows.push({ type: "item", item });
+    const last = rows[rows.length - 1];
+    const follows = row.type === "item" && row.item.kind === "brain" && last === previous && previous?.type === "item" && previous.item.kind === "brain";
+    const out: WorkThreadRow = row.type === "item" && follows ? { ...row, follows: true } : row;
+    rows.push(out);
+    previous = out;
   }
-  return { earlier: start, rows };
+  return { earlier, rows };
 }
 
-/** How many of the newest items a page opens with: the last few that matter, never fewer than the open question's. */
-export const WORK_THREAD_SHOWN = 8;
+/** The last thing a Worker reported with words: a finished Work's result, shown at the top of its page. */
+export function lastWorkerResult(items: readonly WorkThreadItem[]): WorkThreadItem | undefined {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]!;
+    if (item.kind === "worker" && item.text?.trim()) return item;
+  }
+  return undefined;
+}
+
+/** A Work's deliverables in the page's row: its pull requests (one chip) apart from everything else. */
+export function splitDeliverables(deliverables: readonly WorkDeliverable[]): { prs: WorkDeliverable[]; files: WorkDeliverable[] } {
+  return { prs: deliverables.filter((d) => d.kind === "pull_request"), files: deliverables.filter((d) => d.kind !== "pull_request") };
+}
+
+/** The pull requests' chip: "PR #12 · merged", "5 PRs · merged", "3 PRs · 2 merged, 1 open"; a state only when known. */
+export function pullRequestChip(prs: readonly WorkDeliverable[]): string {
+  const counts = new Map<string, number>();
+  for (const pr of prs) {
+    const word = pullRequestState(pr.state)?.toLowerCase();
+    if (word) counts.set(word, (counts.get(word) ?? 0) + 1);
+  }
+  const known = [...counts.values()].reduce((a, b) => a + b, 0);
+  const head = prs.length === 1 ? `PR #${prs[0]!.number ?? ""}` : `${prs.length} PRs`;
+  if (!counts.size) return head;
+  if (counts.size === 1 && known === prs.length) return `${head} · ${[...counts.keys()][0]}`;
+  return `${head} · ${[...counts].map(([word, n]) => `${n} ${word}`).join(", ")}`;
+}
+
+/**
+ * A pull request's repository in the list, only when it tells the rows apart: the list spans several repositories,
+ * and this one is not the Work's project ("perpetuo" under project Perpetuo says nothing).
+ */
+export function pullRequestRepo(pr: WorkDeliverable, prs: readonly WorkDeliverable[], project: string | undefined): string | undefined {
+  const name = (d: WorkDeliverable) => d.repo?.split("/").pop()?.toLowerCase() ?? "";
+  const repo = pr.repo?.split("/").pop();
+  if (!repo || new Set(prs.map(name)).size < 2) return undefined;
+  return project && repo.toLowerCase() === project.trim().toLowerCase() ? undefined : repo;
+}
+
+/** A deliverable's short name in the row: a page's or document's title, else its file name; a web page its address. */
+export function deliverableName(d: WorkDeliverable): string {
+  if (d.kind === "page") return (d.url ?? d.name).replace(/^https?:\/\//, "").replace(/\/$/, "");
+  if (d.kind === "folder" && !d.index) return d.name;
+  return d.title?.trim() || d.name;
+}

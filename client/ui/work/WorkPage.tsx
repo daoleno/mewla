@@ -1,6 +1,6 @@
 import { elapsedNow } from "../kit/elapsedClock";
 import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
-import type { JSX, Signal } from "nsh";
+import type { Signal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { capsuleScrollTop, NavPage } from "../shell/NavPage";
 import type { NavStackState } from "nsh/base";
@@ -8,14 +8,13 @@ import { markWorkRead, setWorkShown, WORK_KINDS, WORK_MISSING, workAction, workD
 import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
-import { deliverablePictures } from "../../core/work/thread";
-import { progressBackLine } from "../../core/work/judgedProgress";
+import { deliverablePictures, lastWorkerResult } from "../../core/work/thread";
+import { elapsedShort } from "../../core/sessions/activity";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
 import {
   BRAIN_WORK_SNOOZE_SECONDS, brainWorkActions, brainWorkAskDraft, brainWorkUserAction, type BrainWorkAction,
 } from "../../core/work/actions";
 import { mergedWorkers, type BrainWorkSlip } from "../../core/work/surface";
-import { ProgressHalo } from "../kit/ProgressHalo";
 import { AgentIcon } from "../icons/AgentIcon";
 import { SELECTION, WorkerScreenButton } from "../chat/TimelineRows";
 import { clock } from "../calendar/clock";
@@ -26,7 +25,6 @@ import type { ComposerAttach } from "../chat/Attach";
 import { workFileOfWork, workSurface } from "./state";
 import { Icon } from "../kit/Icon";
 import { delayed } from "../kit/wait";
-import { choiceList, ChoiceMark, ChoiceRow, type ChoiceList } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
 import { Caption, DISPLAY_TITLE_AWAY, EmptyState } from "../kit/kit";
 import { AttachmentTray } from "../more/files/Attachments";
@@ -44,9 +42,8 @@ import { brainFiles, brainHostIdentity, openChatLink, openChatPath } from "../ch
 import { createReplyLinks } from "../chat/chatFileLinks";
 import { workLinkId } from "../../core/timeline/workHeaders";
 import { push } from "../shell/nav";
-import { listDetail } from "../shell/layout";
-import { DeliverableRail, DeliverableStrip, openDeliverableUrl, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
-import { createOpened, WorkThread, type LiveWorker, type WorkThreadHandlers } from "./WorkThread";
+import { DeliverableRow, openDeliverableUrl, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
+import { createOpened, WorkerItem, WorkThread, type WorkThreadHandlers } from "./WorkThread";
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
 export interface WorkLinks {
@@ -132,16 +129,19 @@ function actionOff(action: BrainWorkAction, slip: BrainWorkSlip): boolean {
 const actionTestID = (action: BrainWorkAction) => `work-action-${action.kind}${action.text ? `-${action.text}` : ""}`;
 const actionBusy = (action: BrainWorkAction, slip: BrainWorkSlip) => busy() === `${slip.workId}:${action.kind}:${action.text ?? ""}`;
 
-/** An answer to what the Work asks: a row of its request card, with a circle; Brain's pick wears the request card's tag. */
-function AnswerRow(props: { action: BrainWorkAction; slip: () => BrainWorkSlip; list: ChoiceList; onPress: () => void }) {
-  // Not optimistic (SPEC §16.2 pattern 8): the press, then the ring in the row's circle after `wait.quiet`.
-  const ring = delayed(() => actionBusy(props.action, props.slip()));
+/**
+ * An answer to what the Work asks: a chip; Brain's pick is the filled one and says so. Not optimistic (SPEC §16.2
+ * pattern 8): the press, then "…" in the chip after `wait.quiet`.
+ */
+function AnswerChip(props: { action: BrainWorkAction; slip: () => BrainWorkSlip; onPress: () => void }) {
+  const waiting = delayed(() => actionBusy(props.action, props.slip()));
+  const pick = () => Boolean(props.action.pick);
   return (
-    <ChoiceRow list={props.list} testID={actionTestID(props.action)} disabled={actionOff(props.action, props.slip())} busy={actionBusy(props.action, props.slip())} onPress={props.onPress} class="min-h-[52px]">
-      <Text class="min-w-0 flex-1 text-body">{props.action.label}</Text>
-      <If when={props.action.pick}><Text testID="work-pick" class="text-caption text-muted-foreground">Brain's pick</Text></If>
-      <ChoiceMark busy={ring()} pick={props.action.pick} label={props.action.label} />
-    </ChoiceRow>
+    <Button testID={actionTestID(props.action)} accessibilityLabel={pick() ? `${props.action.label}, Brain's pick` : props.action.label} disabled={actionOff(props.action, props.slip())} onPress={props.onPress}
+      class={`min-h-[44px] flex-row items-center gap-2 rounded-full px-4 active:opacity-80 disabled:opacity-40 ${pick() ? "bg-primary" : "border border-border"}`}>
+      <Text class={`text-body ${pick() ? "font-semibold text-primary-foreground" : ""}`}>{waiting() ? `${props.action.label} …` : props.action.label}</Text>
+      <If when={pick()}><Text testID="work-pick" class="text-caption text-primary-foreground opacity-70">Brain's pick</Text></If>
+    </Button>
   );
 }
 
@@ -158,50 +158,103 @@ function Notice() {
   );
 }
 
-/** "since 13:20" today, "since Nov 10" before. */
-function since(at: string | undefined): string {
+/** "13:20" today, "Nov 10" before. */
+function when(at: string | undefined): string {
   const ms = at ? Date.parse(at) : NaN;
   if (!Number.isFinite(ms)) return "";
   const c = clock();
   const zone = c.zones.device;
-  return `since ${c.zones.dateKey(ms, zone) === c.zones.dateKey(c.now, zone) ? c.format.time(ms, zone) : c.format.shortDate(ms, zone)}`;
+  return c.zones.dateKey(ms, zone) === c.zones.dateKey(c.now, zone) ? c.format.time(ms, zone) : c.format.shortDate(ms, zone);
 }
 
-/**
- * The head's top (design A, owner 12-08): the eyebrow "Work · {project}", the title at display size with the
- * progress ring at its right, then the state line (a red dot and Needs you, a live dot and the running word, or a
- * check and Done; then "· since 13:20").
- */
-function TopBlock(props: { project: () => string | undefined; title: () => string; dot: () => "seal" | "live" | null; done: () => boolean; state: () => string; since: () => string; ring?: () => JSX.Element }) {
+/** The Workers on the meta line: those running, else all who worked on it; three marks at most, then "+N". */
+function WorkerMarks(props: { lines: () => WorkWorkerLine[]; nameOf: (line: WorkWorkerLine) => string; open: () => boolean; onPress: () => void }) {
+  const running = () => props.lines().filter((line) => line.state === "running");
+  const shown = () => (running().length ? running() : props.lines());
+  const label = () => (props.lines().length === 1 ? `Open ${props.nameOf(props.lines()[0]!)}'s Session` : `${props.open() ? "Hide" : "Show"} the Workers: ${props.lines().map(props.nameOf).join(", ")}`);
   return (
-    <View class="gap-1 px-1 pb-1 pt-3">
-      <Caption testID="work-eyebrow" text={["Work", props.project()].filter(Boolean).join(" · ")} />
-      <View class="flex-row items-start gap-3">
-        <View selectable class="min-w-0 flex-1"><Text testID="work-title" role="header" class={`text-display font-bold tracking-display ${SELECTION}`}>{props.title()}</Text></View>
-        {props.ring?.()}
+    <Button testID="work-workers-row" accessibilityLabel={label()} onPress={props.onPress} hitSlop={{ top: 6, bottom: 6 }} class="min-h-[32px] flex-row items-center gap-1 active:opacity-60">
+      <View class="flex-row">
+        {shown().slice(0, 3).map((line, index) => (
+          <View class={`size-[26px] items-center justify-center overflow-hidden rounded-full border-2 border-background bg-card ${index ? "-ml-2" : ""}`}><AgentIcon kind={line.agent} flavor={line.flavor} size={14} slot={22} bare /></View>
+        ))}
       </View>
-      <View testID="work-state" class="mt-1 flex-row items-center gap-2">
-        <If when={props.dot()} else={<If when={props.done()}><Icon name="check" size={16} tone="soft" /></If>}><View class={`size-2 rounded-full ${props.dot() === "seal" ? "bg-seal" : "bg-foreground"}`} /></If>
-        <Text class="min-w-0 flex-1 text-sub text-muted-foreground line-clamp-1">
-          <Text class="font-semibold text-foreground">{props.state()}</Text>
-          {props.since() ? ` · ${props.since()}` : ""}
-        </Text>
-      </View>
+      <If when={shown().length > 3}><Text class="text-caption text-muted-foreground">{`+${shown().length - 3}`}</Text></If>
+      <If when={props.lines().length > 1}><Icon name={props.open() ? "chevron-up" : "chevron-down"} size={14} tone="faint" /></If>
+    </Button>
+  );
+}
+
+/** Every Worker that joined, as tray rows, each opening its Session (an ended one its conversation, read only). */
+function WorkersList(props: { lines: () => WorkWorkerLine[]; project: () => string | undefined; onOpen: (sessionId: string) => void }) {
+  const rows = () => props.lines().map((line) => ({ line, row: workDetailWorkerRow(line, elapsedNow(), props.project()) }));
+  return (
+    <View testID="work-workers" class="mt-2 overflow-hidden rounded-(--radius-group) bg-card">
+      {rows().map(({ line, row }, index, list) => (
+        <Button testID="work-worker" accessibilityLabel={[row.title, row.line, row.end].filter(Boolean).join(", ")} disabled={!line.openable} onPress={() => openWorkerLine(line, props.onOpen)}
+          class={`min-h-[60px] flex-row items-center gap-3.5 px-4 py-2.5 active:bg-accent ${index ? "border-t border-border" : ""}`}>
+          <RowTile tile={() => row.tile} />
+          <RowText row={() => row} />
+          <RowEnd row={() => row} />
+          <If when={!(index === list.length - 1)}><RowHair /></If>
+        </Button>
+      ))}
     </View>
   );
 }
 
 /**
- * What Brain asks (owner 2026-11-19, design A): first in the head, the question short and bold, the whole question
- * under it, then its answers, Brain's pick tagged; the screen a Worker left for the person is one tap from it.
+ * The head (owner 12-08 redo): the project small, the title, then ONE meta line: the state (a red dot and Needs you,
+ * a live dot and the running word, a check and Done), who is on it (their marks; one opens its Session, several open
+ * the list), and how long it has run or since when.
+ */
+function Head(props: {
+  project: () => string | undefined; calendar: () => { label: string; open: () => void } | undefined; title: () => string;
+  dot: () => "seal" | "live" | null; done: () => boolean; state: () => string; end: () => string;
+  workers: () => WorkWorkerLine[]; workersOpen: Signal<boolean>; onOpen: (sessionId: string) => void;
+}) {
+  const pressWorkers = () => {
+    const lines = props.workers();
+    if (lines.length === 1) openWorkerLine(lines[0]!, props.onOpen);
+    else props.workersOpen.set(!props.workersOpen());
+  };
+  return (
+    <View class="px-1 pt-3">
+      <View>
+        <If when={props.project() || props.calendar()}><View class="mb-1 flex-row items-center gap-2">
+            <If when={props.project()}><Caption testID="work-eyebrow" text={props.project()!} class="min-w-0 shrink" /></If>
+            <If when={props.calendar()}><Button testID="work-calendar-link" accessibilityLabel={`From Calendar: ${props.calendar()!.label}`} onPress={() => props.calendar()!.open()} hitSlop={{ top: 12, bottom: 12 }}
+                class="min-h-[24px] min-w-0 shrink flex-row items-center gap-1 active:opacity-60">
+                <Icon name="calendar" size={14} tone="soft" />
+                <Text class="min-w-0 shrink text-caption font-semibold text-muted-foreground line-clamp-1">{props.calendar()!.label}</Text>
+              </Button></If>
+          </View></If>
+        <View selectable><Text testID="work-title" role="header" class={`text-display font-bold tracking-display ${SELECTION}`}>{props.title()}</Text></View>
+      </View>
+      <View testID="work-state" class="mt-2 min-h-[32px] flex-row flex-wrap items-center gap-x-2">
+        <If when={props.dot()} else={<If when={props.done()}><Icon name="check" size={16} tone="soft" /></If>}><View class={`size-2 rounded-full ${props.dot() === "seal" ? "bg-seal" : "bg-foreground"}`} /></If>
+        <Text class="text-sub font-semibold">{props.state()}</Text>
+        <If when={props.workers().length}>
+          <Text class="text-sub text-faint">·</Text>
+          <WorkerMarks lines={props.workers} nameOf={(line) => workDetailWorkerRow(line, elapsedNow(), props.project()).title} open={props.workersOpen} onPress={pressWorkers} />
+        </If>
+        <If when={props.end()}><Text class="text-sub text-muted-foreground">{`· ${props.end()}`}</Text></If>
+      </View>
+      <If when={props.workersOpen() && props.workers().length > 1}><WorkersList lines={props.workers} project={props.project} onOpen={props.onOpen} /></If>
+    </View>
+  );
+}
+
+/**
+ * What Brain asks (the page's one accent): the question short and bold, the whole question under it, then its
+ * answers as chips, Brain's pick filled; the screen a Worker left for the person is one tap from it.
  */
 function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[]; worker: () => string | undefined; whole: Signal<boolean>; onAnswer: (action: BrainWorkAction) => void }) {
-  const list = choiceList();
   const whole = props.whole;
   const short = () => props.slip().ask?.trim() || "";
   return (
-    <View testID="work-ask" class="mt-3.5 overflow-hidden rounded-(--radius-group) bg-card">
-      <View class="flex-row items-start gap-3 px-4 pb-2.5 pt-3.5">
+    <View testID="work-ask" class="mt-4 rounded-(--radius-group) bg-card px-4 pb-4 pt-3.5">
+      <View class="flex-row items-start gap-3">
         <View class="mt-2 size-2 rounded-full bg-seal" />
         <View selectable class="min-w-0 flex-1">
           <If when={short()} else={<Text testID="work-question" class={`text-body font-semibold ${SELECTION}`}>{props.slip().question!}</Text>}>
@@ -213,55 +266,22 @@ function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[
         </View>
         <WorkerScreenButton worker={props.worker} />
       </View>
-      {props.answers().map((action) => <AnswerRow action={action} slip={props.slip} list={list} onPress={() => props.onAnswer(action)} />)}
-    </View>
-  );
-}
-
-/**
- * The Workers in the head: their marks overlapped, the one that leads (running, else the newest) with what it does,
- * its state at the end; a tap opens the list, each row its Session.
- */
-function WorkersRow(props: { lines: () => WorkWorkerLine[]; project: () => string | undefined; open: Signal<boolean>; onOpen: (sessionId: string) => void }) {
-  const open = props.open;
-  const rows = () => props.lines().map((line) => ({ line, row: workDetailWorkerRow(line, elapsedNow(), props.project()) }));
-  const lead = () => rows().find((r) => r.line.state === "running") ?? rows()[rows().length - 1];
-  return (
-    <View>
-      <Button testID="work-workers-row" accessibilityLabel={open() ? "Hide the Workers" : "Show the Workers"} onPress={() => open.set(!open())} class="min-h-[52px] flex-row items-center gap-2.5 px-4 py-2.5 active:bg-accent">
-        <View class="flex-row">
-          {props.lines().slice(0, 4).map((line, index) => (
-            <View class={`size-[30px] items-center justify-center overflow-hidden rounded-full border-2 border-card bg-background ${index ? "-ml-2.5" : ""}`}><AgentIcon kind={line.agent} flavor={line.flavor} size={16} slot={26} bare /></View>
-          ))}
-        </View>
-        <View class="min-w-0 flex-1">
-          <Text class="text-sub font-semibold line-clamp-1">{lead()?.row.title ?? ""}</Text>
-          <Text class="text-caption text-muted-foreground line-clamp-1">{lead()?.row.line ?? ""}</Text>
-        </View>
-        <If when={lead()}><RowEnd row={() => lead()!.row} /></If>
-        <Icon name={open() ? "chevron-up" : "chevron-down"} size={16} tone="faint" />
-      </Button>
-      <If when={open()}><View testID="work-workers">
-          {rows().map(({ line, row }, index, list) => (
-            <Button testID="work-worker" accessibilityLabel={[row.title, row.line, row.end].filter(Boolean).join(", ")} disabled={!line.openable} onPress={() => openWorkerLine(line, props.onOpen)}
-              class="min-h-[60px] flex-row items-center gap-3.5 border-t border-border px-4 py-2.5 active:bg-accent">
-              <RowTile tile={() => row.tile} />
-              <RowText row={() => row} />
-              <RowEnd row={() => row} />
-              <If when={!(index === list.length - 1)}><RowHair /></If>
-            </Button>
-          ))}
+      <If when={props.answers().length}><View class="mt-3.5 flex-row flex-wrap gap-2 pl-5">
+          {props.answers().map((action) => <AnswerChip action={action} slip={props.slip} onPress={() => props.onAnswer(action)} />)}
         </View></If>
     </View>
   );
 }
 
-/** One line of the head card: its label at the left (Now, Next, Ended), the judge's words beside it. */
-function HeadLine(props: { testID: string; label: string; text: string; soft?: boolean; first: boolean }) {
+/** Where a Work that runs or waits stands: the judge's Now as a sentence, Next after it, quieter. */
+function NowNext(props: { now: () => string; next: () => string }) {
   return (
-    <View class={`flex-row gap-3 px-4 py-3 ${props.first ? "" : "border-t border-border"}`}>
-      <Text class="w-[42px] text-caption font-semibold text-muted-foreground">{props.label}</Text>
-      <View selectable class="min-w-0 flex-1"><Text testID={props.testID} class={`text-sub ${props.soft ? "text-muted-foreground" : ""} ${SELECTION}`}>{props.text}</Text></View>
+    <View class="mt-4 gap-1.5 px-1" selectable>
+      <If when={props.now()}><Text testID="work-summary" class={`text-body ${SELECTION}`}>{props.now()}</Text></If>
+      <If when={props.next()}><Text class={`text-sub text-muted-foreground ${SELECTION}`}>
+          <Text class="font-semibold">Next </Text>
+          <Text testID="work-next">{props.next()}</Text>
+        </Text></If>
     </View>
   );
 }
@@ -485,100 +505,69 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       return line ? { kind: line.agent, flavor: line.flavor } : undefined;
     },
   };
-  const live = (): LiveWorker[] => workerLines()
-    .filter((line) => line.state === "running")
-    .map((line) => {
-      const row = workDetailWorkerRow(line, elapsedNow(), project());
-      return { sessionId: line.sessionId, name: row.title, line: row.line || "Working", end: row.end ?? "", kind: line.agent, flavor: line.flavor };
-    });
 
   // The ink dot is for running Work only; Queued, Waiting, Back and the like say their word with no dot.
-  const dot = (): "seal" | "live" | null => (slip()!.group === "needs" ? "seal" : slip()!.group === "running" ? "live" : null);
-  // "N running" while Workers run (SPEC §11), else the Work's own word.
-  const stateWord = () => {
-    const running = workerLines().filter((line) => line.state === "running").length;
-    return slip()!.group === "running" && running ? `${running} running` : slip()!.statusLabel;
-  };
+  const dot = (): "seal" | "live" | null => (!slip() || slip()!.closed ? null : slip()!.group === "needs" ? "seal" : slip()!.group === "running" ? "live" : null);
+  const isClosed = () => !slip() || Boolean(slip()!.closed);
+  const stateWord = () => (slip() ? slip()!.statusLabel : CLOSED_STATUS[closed()?.status ?? "done"] ?? "Closed");
   // Since it began waiting, else since its first Worker joined; never updated_at, which moves on every sync.
-  const startedAt = () => slip()!.attentionSince ?? (slip()!.workerSessions ?? []).map((w) => w.joined_at).filter(Boolean).sort()[0];
+  const startedAt = () => slip()?.attentionSince ?? (slip()?.workerSessions ?? []).map((w) => w.joined_at).filter(Boolean).sort()[0];
+  // How long it has run while it runs ("2h 36m"), since when it waits ("since 3:54 PM"), when it ended.
+  const end = () => {
+    if (isClosed()) return when(closed()?.updated_at ?? slip()?.updatedAt);
+    if (slip()!.group === "running") return elapsedShort(startedAt() ? Date.parse(startedAt()!) : undefined, elapsedNow());
+    const at = when(startedAt());
+    return at ? `since ${at}` : "";
+  };
   // The Worker whose screen the ask may need (a sign-in it left open): its live one, else its only one.
   const askWorker = () => slip()?.sessionId ?? (workerLines().length === 1 ? workerLines()[0]!.sessionId : undefined);
   // The dock is made once while the Work is open: snapshots and the clock rebuild the slip, never the field under a reply.
   const docked = computed(() => Boolean(slip() && !slip()!.closed));
-  const nowLine = () => (slip()?.closed && slip()!.shownStatus !== "done" ? "" : slip()?.shownLine) || slip()?.summary || "";
-  const endedLine = () => (closed()?.shown?.status === "done" ? closed()!.shown?.line?.trim() ?? "" : "");
-
-  // The ring at the title's right: the Work's progress around its Worker's mark (Brain's with several or none).
-  const ring = () => (
-    <If when={slip()?.mark}>{(mark) => <View class="size-[52px] items-center justify-center">
-        <View class="absolute" style={{ left: 0, top: 0 }}><ProgressHalo mark={() => mark()!} size={52} testID="work-progress-ring" /></View>
-        <If when={workerLines().length === 1} else={<Icon name="brain" size={24} tone="ink" />}><AgentIcon kind={workerLines()[0]?.agent ?? "terminal"} flavor={workerLines()[0]?.flavor} size={24} /></If>
-      </View>}</If>
-  );
+  const nowLine = () => slip()?.shownLine || slip()?.summary || "";
+  const endedLine = () => (closed() ? (closed()!.shown?.status === "done" ? closed()!.shown?.line?.trim() ?? "" : "") : slip()?.shownStatus === "done" ? slip()?.shownLine ?? "" : "");
+  // A finished Work leads with what came out: its last Worker result, which the thread then leaves out.
+  const result = () => (isClosed() ? lastWorkerResult(detail()?.thread ?? []) : undefined);
+  const calendar = () => {
+    const s = slip();
+    return s?.calendar && s.calendarLink ? { label: s.calendarLink, open: () => props.links.openCalendarItem(s.calendar!.itemId, s.calendar!.runId || undefined) } : undefined;
+  };
 
   // What is opened in the head, kept on the page: the head is drawn again whenever the slip moves (a snapshot, the clock).
   const workersOpen = signal(false);
   const questionWhole = signal(false);
-  // Why the ring went back, when it did (SPEC §11 Progress): the judge's reason, in amber.
-  const back = () => progressBackLine(slip()?.progress);
-  const headCard = (lines: { testID: string; label: string; text: string; soft?: boolean }[]) => {
-    const shownLines = lines.filter((line) => line.text);
-    const calendar = slip()?.calendar && slip()?.calendarLink ? slip()! : undefined;
-    return (
-      <If when={shownLines.length || workerLines().length || calendar}><View testID="work-head-card" class="mt-3.5 overflow-hidden rounded-(--radius-group) bg-card">
-          <If when={back()}><View testID="work-progress-back" class="min-h-[44px] flex-row items-center gap-3 border-b border-border px-4 py-2.5">
-              <View class="w-[42px]"><View class="size-2 rounded-full bg-warning" /></View>
-              <Text class="min-w-0 flex-1 text-sub font-semibold">{back()}</Text>
-            </View></If>
-          {shownLines.map((line, index) => <HeadLine testID={line.testID} label={line.label} text={line.text} soft={line.soft} first={index === 0} />)}
-          <If when={workerLines().length}><View class={shownLines.length ? "border-t border-border" : ""}><WorkersRow lines={workerLines} project={project} open={workersOpen} onOpen={props.links.openSession} /></View></If>
-          <If when={calendar}><Button testID="work-calendar-link" accessibilityLabel={`From Calendar: ${calendar!.calendarLink!}`} onPress={() => props.links.openCalendarItem(calendar!.calendar!.itemId, calendar!.calendar!.runId || undefined)}
-              class={`min-h-[52px] flex-row items-center gap-3 px-4 active:bg-accent ${shownLines.length || workerLines().length ? "border-t border-border" : ""}`}>
-              <Icon name="calendar" size={22} tone="soft" />
-              <Text class="min-w-0 flex-1 text-sub line-clamp-1">{calendar!.calendarLink!}</Text>
-              <Icon name="chevron-right" size={18} tone="faint" />
-            </Button></If>
-        </View></If>
-    );
-  };
 
-  const openHead = () => (
+  /** The one focus block, by state: what Brain asks, else where it stands, else what came out. */
+  const focus = () => (
+    <If when={slip()?.question && !isClosed()} else={
+      <If when={isClosed()} else={<NowNext now={nowLine} next={() => slip()?.shownNext ?? ""} />}>
+        <If when={result()} else={<If when={endedLine()}><View class="mt-4 px-1" selectable><Text testID="work-summary" class={`text-body ${SELECTION}`}>{endedLine()}</Text></View></If>}>
+          <View testID="work-result" class="mt-2"><WorkerItem item={result()!} opened={opened} handlers={handlers} more={["Full result", "Less"]} /></View>
+        </If>
+      </If>}>
+      <Ask slip={() => slip()!} answers={answers} worker={askWorker} whole={questionWhole} onAnswer={(action) => void runWorkAction(action, slip()!, context())} />
+    </If>
+  );
+
+  const leadMoves = () => (
+    <If when={slip() && lead().length}><View testID="work-moves" class="mt-3 flex-row flex-wrap gap-2 px-1">
+        {lead().map((action) => (
+          <Button testID={actionTestID(action)} disabled={actionOff(action, slip()!)} onPress={() => void runWorkAction(action, slip()!, context())} hitSlop={{ top: 2, bottom: 2 }}
+            class="h-[40px] flex-row items-center rounded-full bg-primary px-4 active:opacity-80 disabled:opacity-40">
+            <Text class="text-sub font-semibold text-primary-foreground">{actionBusy(action, slip()!) ? "…" : action.label}</Text>
+          </Button>
+        ))}
+      </View></If>
+  );
+
+  const page = () => (
     <View>
-      <TopBlock project={project} title={title} dot={dot} done={() => Boolean(slip()!.closed)} state={stateWord} since={() => since(startedAt())} ring={ring} />
-      <If when={slip()!.question}><Ask slip={() => slip()!} answers={answers} worker={askWorker} whole={questionWhole} onAnswer={(action) => void runWorkAction(action, slip()!, context())} /></If>
-      {headCard([
-        { testID: "work-summary", label: slip()!.closed ? "Ended" : "Now", text: slip()!.question ? "" : nowLine() },
-        { testID: "work-next", label: "Next", text: slip()!.closed ? "" : slip()!.shownNext ?? "", soft: true },
-      ])}
-      <If when={lead().length}><View testID="work-moves" class="mt-3 flex-row flex-wrap gap-2">
-          {lead().map((action) => (
-            <Button testID={actionTestID(action)} disabled={actionOff(action, slip()!)} onPress={() => void runWorkAction(action, slip()!, context())} hitSlop={{ top: 2, bottom: 2 }}
-              class="h-[40px] flex-row items-center rounded-full bg-primary px-4 active:opacity-80 disabled:opacity-40">
-              <Text class="text-sub font-semibold text-primary-foreground">{actionBusy(action, slip()!) ? "…" : action.label}</Text>
-            </Button>
-          ))}
-        </View></If>
+      <Head project={project} calendar={calendar} title={title} dot={dot} done={() => isClosed() && stateWord() === "Done"} state={stateWord} end={end}
+        workers={workerLines} workersOpen={workersOpen} onOpen={openSession} />
+      {focus()}
+      {leadMoves()}
       <Notice />
-    </View>
-  );
-
-  const closedHead = () => (
-    <View>
-      <TopBlock project={project} title={title} dot={() => null} done={() => closed()!.status === "done"} state={() => CLOSED_STATUS[closed()!.status] ?? "Closed"} since={() => since(closed()!.updated_at)} />
-      {headCard([{ testID: "work-summary", label: "Ended", text: endedLine() }])}
-    </View>
-  );
-
-  const strip = () => <If when={!listDetail()}><DeliverableStrip deliverables={deliverables} file={workFile} load={loadPicture} open={open} /></If>;
-  const thread = () => <WorkThread items={() => detail()?.thread ?? []} live={live} opened={opened} handlers={handlers} allShown={allShown} />;
-  const page = (head: () => JSX.Element) => (
-    <View class="flex-row items-start gap-6">
-      <View class="min-w-0 flex-1" style={listDetail() ? { maxWidth: 640 } : undefined}>
-        {head()}
-        {strip()}
-        {thread()}
-      </View>
-      <If when={listDetail()}><DeliverableRail deliverables={deliverables} file={workFile} load={loadPicture} open={open} /></If>
+      <DeliverableRow deliverables={deliverables} file={workFile} project={project} load={loadPicture} open={open} />
+      <WorkThread items={() => detail()?.thread ?? []} hide={() => result()?.id} opened={opened} handlers={handlers} allShown={allShown} />
     </View>
   );
 
@@ -596,7 +585,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
               <If when={failure()} else={<EmptyState testID="work-offline" icon="cloud-offline" tone="soft" title="This Work is no longer open" />}>
                 <EmptyState testID="work-failed" icon="alert-circle" tone="soft" title="Couldn't read this Work" action="Try again" onAction={readAgain} />
               </If>
-            </If></If>}>{page(closedHead)}</If>}>{page(openHead)}</If>
+            </If></If>}>{page()}</If>}>{page()}</If>
         </Scroll>
         <If when={docked()}><Composer text={text} placeholder={slip()?.question ? "Reply about this Work" : "Tell Brain about this Work"} active={shown}
             canSend={() => !busy() && !uploading()} attached={() => files.ready().length > 0}

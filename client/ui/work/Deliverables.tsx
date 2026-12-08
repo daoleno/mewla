@@ -1,9 +1,8 @@
-import { Image, openUrl, Scroll, Text, View } from "nsh";
+import { Image, openUrl, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { deliverableType, pullRequestState, type WorkDeliverable } from "../../core/work/thread";
+import { deliverableName, deliverableType, pullRequestChip, pullRequestRepo, pullRequestState, splitDeliverables, type WorkDeliverable } from "../../core/work/thread";
 import { createPicture, type PictureLoader } from "../chat/ChatImage";
 import { Icon, type IconName } from "../kit/Icon";
-import { clock } from "../calendar/clock";
 
 /** Where a deliverable opens: the picture viewer, a file's preview, a workspace folder, the browser. */
 export interface DeliverableOpen {
@@ -13,19 +12,20 @@ export interface DeliverableOpen {
   url(url: string): void;
 }
 
-/** A Work file card first in the strip, when the Work has one. */
+/** A Work file chip first in the row, when the Work has one. */
 export type WorkFileCard = { name: string; at?: string; open: () => void };
 
-/** "14:05" today, "Dec 7" before. */
-function cardTime(at: string | undefined): string {
-  const ms = at ? Date.parse(at) : NaN;
-  if (!Number.isFinite(ms)) return "";
-  const c = clock();
-  const zone = c.zones.device;
-  return c.zones.dateKey(ms, zone) === c.zones.dateKey(c.now, zone) ? c.format.time(ms, zone) : c.format.shortDate(ms, zone);
+const FILE_ICON: Partial<Record<WorkDeliverable["kind"], IconName>> = { pdf: "document", html: "browser", page: "browser", document: "document-text", video: "play", folder: "folder" };
+
+/** A chip's 40 pt face: a picture cropped to it, else the thing's glyph. */
+function Face(props: { picture?: string; icon: IconName; load: PictureLoader }) {
+  return (
+    <View class="size-10 items-center justify-center overflow-hidden rounded-lg bg-background">
+      <If when={props.picture} else={<Icon name={props.icon} size={20} tone="ink" />}><Thumb path={props.picture!} load={props.load} /></If>
+    </View>
+  );
 }
 
-/** A thumbnail of a picture on Brain's computer, cropped to its box. */
 function Thumb(props: { path: string; load: PictureLoader }) {
   const picture = createPicture(() => props.path, props.load);
   return (
@@ -35,113 +35,75 @@ function Thumb(props: { path: string; load: PictureLoader }) {
   );
 }
 
-/** A text card's face: its glyph, its title, its type at the foot. */
-function TextFace(props: { icon: IconName; title: string; type?: string; big?: boolean; sub?: string }) {
+function Chip(props: { testID: string; label: string; name: string; onPress: () => void; picture?: string; icon: IconName; load: PictureLoader; open?: boolean }) {
   return (
-    <View class="h-full w-full gap-1.5 overflow-hidden p-2.5">
-      <Icon name={props.icon} size={22} tone="ink" />
-      <If when={props.big} else={<Text class="text-caption font-semibold line-clamp-3">{props.title}</Text>}><Text class="text-title font-bold">{props.title}</Text></If>
-      <If when={props.sub}><Text class="text-caption text-muted-foreground line-clamp-1">{props.sub!}</Text></If>
-      <View class="flex-1" />
-      <If when={props.type}><Text class="text-caption text-muted-foreground line-clamp-1">{props.type!}</Text></If>
+    <Button testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} class="h-[56px] flex-row items-center gap-2.5 rounded-(--radius-control) bg-card pl-2 pr-3.5 active:opacity-70">
+      <Face picture={props.picture} icon={props.icon} load={props.load} />
+      <View style={{ maxWidth: 180 }}><Text class="text-sub line-clamp-1">{props.name}</Text></View>
+      <If when={props.open !== undefined}><Icon name={props.open ? "chevron-up" : "chevron-down"} size={16} tone="faint" /></If>
+    </Button>
+  );
+}
+
+function press(d: WorkDeliverable, open: DeliverableOpen): void {
+  if (d.kind === "image" && d.path) return open.picture(d.path);
+  if (d.kind === "pull_request" || d.kind === "page") return void (d.url && open.url(d.url));
+  if (d.kind === "folder" && d.path) {
+    if (d.index) return open.file(`${d.path}/index.html`);
+    if (d.workspace_path) return open.folder(d.workspace_path);
+    if (d.images?.[0]) return open.picture(d.images[0]);
+  }
+  if (d.path) open.file(d.path);
+}
+
+/** The pull requests, opened under the row: number, title, repository when it is not the Work's, state. */
+function PullRequests(props: { prs: () => WorkDeliverable[]; project: () => string | undefined; open: DeliverableOpen }) {
+  return (
+    <View testID="work-prs" class="mt-2 overflow-hidden rounded-(--radius-control) bg-card">
+      {props.prs().map((pr, index) => {
+        const repo = pullRequestRepo(pr, props.prs(), props.project());
+        const state = pullRequestState(pr.state);
+        return (
+          <Button testID="work-pr" accessibilityLabel={[`Pull request #${pr.number ?? ""}`, pr.title, repo, state].filter(Boolean).join(", ")} onPress={() => pr.url && props.open.url(pr.url)}
+            class={`min-h-[44px] flex-row items-center gap-3 px-3.5 py-2 active:bg-accent ${index ? "border-t border-border" : ""}`}>
+            <Text class="text-sub font-semibold" style={{ minWidth: 44 }}>{`#${pr.number ?? ""}`}</Text>
+            <Text class="min-w-0 flex-1 text-sub line-clamp-1">{pr.title || repo || ""}</Text>
+            <If when={pr.title && repo}><Text class="text-caption text-muted-foreground line-clamp-1">{repo!}</Text></If>
+            <If when={state}><Text class="text-caption text-muted-foreground">{state!}</Text></If>
+          </Button>
+        );
+      })}
     </View>
   );
 }
 
-const FILE_ICON: Partial<Record<WorkDeliverable["kind"], IconName>> = { pdf: "document", html: "browser", document: "document-text", video: "play" };
-
-function urlLabel(url: string): string {
-  return url.replace(/^https?:\/\//, "").replace(/\/$/, "");
-}
-
-/** One deliverable: its preview, then its name and when. */
-function Card(props: { d: WorkDeliverable; width?: number; height: number; load: PictureLoader; open: DeliverableOpen }) {
-  const d = props.d;
-  const press = () => {
-    if (d.kind === "image" && d.path) return props.open.picture(d.path);
-    if (d.kind === "pull_request" || d.kind === "page") return d.url && props.open.url(d.url);
-    if (d.kind === "folder" && d.path) {
-      if (d.index) return props.open.file(`${d.path}/index.html`);
-      if (d.workspace_path) return props.open.folder(d.workspace_path);
-      if (d.images?.[0]) return props.open.picture(d.images[0]);
-    }
-    if (d.path) props.open.file(d.path);
-  };
-  const name = () => (d.kind === "pull_request" ? "Pull request" : d.kind === "page" ? "Web page" : d.name);
-  const label = () => [d.kind === "pull_request" ? `Pull request #${d.number}` : d.title || d.name, deliverableType(d), pullRequestState(d.state)].filter(Boolean).join(", ");
-  return (
-    <Button testID={`work-deliverable-${d.kind}`} accessibilityLabel={label()} onPress={press} class="active:opacity-70" style={{ width: props.width ?? "100%" }}>
-      <View class="overflow-hidden rounded-(--radius-control) bg-card" style={{ height: props.height }}>
-        <If when={d.kind === "image" && d.path} else={
-          <If when={d.kind === "folder" && !d.index && d.images?.length} else={
-            <If when={d.kind === "pull_request"} else={
-              <If when={d.kind === "page"} else={
-                <If when={d.kind === "folder"} else={<TextFace icon={FILE_ICON[d.kind] ?? "document"} title={d.title || d.name} type={deliverableType(d)} />}>
-                  <TextFace icon="browser" title={d.title || d.name} type="Page" />
-                </If>}>
-                <TextFace icon="browser" title={urlLabel(d.url ?? "")} type="Page" />
-              </If>}>
-              <TextFace icon="git-compare" title={`#${d.number ?? ""}`} big sub={deliverableType(d)} type={pullRequestState(d.state)} />
-            </If>}>
-            <View class="h-full w-full flex-row flex-wrap gap-0.5">
-              {(d.images ?? []).slice(0, 4).map((path) => <View style={{ width: "49%", height: "49%" }}><Thumb path={path} load={props.load} /></View>)}
-            </View>
-          </If>}>
-          <Thumb path={d.path!} load={props.load} />
-        </If>
-      </View>
-      <View class="mt-1 px-0.5"><Text class="text-caption line-clamp-1">{name()}</Text></View>
-      <View class="px-0.5"><Text class="text-caption text-muted-foreground line-clamp-1">{d.kind === "folder" && !d.index ? deliverableType(d) : cardTime(d.modified_at || d.at)}</Text></View>
-    </Button>
-  );
-}
-
-function FileCard(props: { file: WorkFileCard; width?: number; height: number }) {
-  return (
-    <Button testID="work-file" accessibilityLabel={`Work file, ${props.file.name}`} onPress={props.file.open} class="active:opacity-70" style={{ width: props.width ?? "100%" }}>
-      <View class="overflow-hidden rounded-(--radius-control) bg-card" style={{ height: props.height }}>
-        <TextFace icon="document-text" title={props.file.name} type="Markdown" />
-      </View>
-      <View class="mt-1 px-0.5"><Text class="text-caption line-clamp-1">Work file</Text></View>
-      <View class="px-0.5"><Text class="text-caption text-muted-foreground line-clamp-1">{cardTime(props.file.at)}</Text></View>
-    </Button>
-  );
-}
-
 /**
- * What the Work produced, under its head (owner 12-08, design A): a row of previews that scrolls sideways, newest
- * first, its Work file before them. One tap opens each where it is read.
+ * What the Work produced (owner 12-08 redo): one slim row under the head that scrolls sideways, hidden when there is
+ * nothing. Its Work file, its pull requests as one chip ("5 PRs · merged", which opens the list in place; one pull
+ * request opens itself), then each file with a small picture or glyph and a short name. One tap opens each where it
+ * is read.
  */
-export function DeliverableStrip(props: { deliverables: () => WorkDeliverable[]; file: () => WorkFileCard | undefined; load: PictureLoader; open: DeliverableOpen }) {
+export function DeliverableRow(props: { deliverables: () => WorkDeliverable[]; file: () => WorkFileCard | undefined; project: () => string | undefined; load: PictureLoader; open: DeliverableOpen }) {
+  const split = () => splitDeliverables(props.deliverables());
+  const prsOpen = signal(false);
   const count = () => props.deliverables().length + (props.file() ? 1 : 0);
+  const prs = () => split().prs;
+  const pressPRs = () => (prs().length === 1 ? press(prs()[0]!, props.open) : prsOpen.set(!prsOpen()));
   return (
     <If when={count()}><View testID="work-deliverables" class="mt-5">
-        <View class="mb-2 flex-row items-center justify-between px-1">
-          <Text class="text-caption font-semibold text-muted-foreground">Deliverables</Text>
-          <Text class="text-caption text-muted-foreground">{String(count())}</Text>
-        </View>
-        <Scroll horizontal keyboardShouldPersistTaps="handled" scrollbar={false} testID="work-deliverable-strip" class="-mx-4 grow-0" contentClass="flex-row gap-2.5 px-4">
-          <If when={props.file()}><FileCard file={props.file()!} width={104} height={130} /></If>
-          {props.deliverables().map((d) => <Card d={d} width={104} height={130} load={props.load} open={props.open} />)}
+        <Scroll horizontal keyboardShouldPersistTaps="handled" scrollbar={false} testID="work-deliverable-strip" class="-mx-4 grow-0" contentClass="flex-row gap-2 px-4">
+          <If when={props.file()}><Chip testID="work-file" label={`Work file, ${props.file()!.name}`} name={props.file()!.name} icon="document-text" load={props.load} onPress={() => props.file()!.open()} /></If>
+          <If when={prs().length}>
+            <Chip testID={prs().length === 1 ? "work-deliverable-pull_request" : "work-deliverable-prs"} label={pullRequestChip(prs())} name={pullRequestChip(prs())} icon="git-compare" load={props.load}
+              open={prs().length > 1 ? prsOpen() : undefined} onPress={pressPRs} />
+          </If>
+          {split().files.map((d) => {
+            const picture = d.kind === "image" ? d.path : d.kind === "folder" && !d.index ? d.images?.[0] : undefined;
+            const name = deliverableName(d);
+            return <Chip testID={`work-deliverable-${d.kind}`} label={`${name}, ${deliverableType(d)}`} name={name} picture={picture} icon={FILE_ICON[d.kind] ?? "document"} load={props.load} onPress={() => press(d, props.open)} />;
+          })}
         </Scroll>
-      </View></If>
-  );
-}
-
-/** The same beside the thread on a wide page: two columns of larger previews. */
-export function DeliverableRail(props: { deliverables: () => WorkDeliverable[]; file: () => WorkFileCard | undefined; load: PictureLoader; open: DeliverableOpen }) {
-  const count = () => props.deliverables().length + (props.file() ? 1 : 0);
-  const cells = () => [...(props.file() ? [null] : []), ...props.deliverables()];
-  return (
-    <If when={count()}><View testID="work-deliverables" class="w-[262px] pt-4">
-        <View class="mb-2 px-0.5"><Text class="text-caption font-semibold text-muted-foreground">{`Deliverables · ${count()}`}</Text></View>
-        <View class="flex-row flex-wrap gap-2.5">
-          {cells().map((d) => (
-            <View style={{ width: 126 }}>
-              <If when={d} else={<FileCard file={props.file()!} height={150} />}><Card d={d!} height={150} load={props.load} open={props.open} /></If>
-            </View>
-          ))}
-        </View>
+        <If when={prsOpen() && prs().length > 1}><PullRequests prs={prs} project={props.project} open={props.open} /></If>
       </View></If>
   );
 }
