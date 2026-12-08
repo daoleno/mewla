@@ -35,3 +35,53 @@ describe("a detail beside a list on a phone held wide", () => {
     expect(Math.abs(shown.y - list.y)).toBeLessThanOrEqual(2);
   });
 });
+
+describe("the file reader and the Git diff reader beside their lists on a phone held wide", () => {
+  const phoneWide = { platform: "android" as const, width: 1280, height: 576, safeArea: { top: 24, right: 0, bottom: 16, left: 0 } };
+
+  test("Workspace: a chosen file's title starts below the status bar", async () => {
+    const app = await open(HARNESS, {
+      ...phoneWide,
+      network: { "GET http://desk.test:9877/auth-check": json({}) },
+      host: {
+        params: { page: { name: "files-workspace", trail: ["notes"] } },
+        handlers: {
+          "secure.get": () => null, "secure.set": () => null, "secure.remove": () => null,
+          "app.daemon": ({ type, body }: { type: string; body: Record<string, unknown> }) => {
+            if (type === "brain_workspace_tree") return { reply: "brain_workspace_tree", workspace_tree: { workspace: "/home/me/brain", path: "notes", entries: [{ name: "today.txt", path: "notes/today.txt", kind: "file" }] } };
+            if (type === "brain_workspace_file") return { reply: "brain_workspace_file", file: { name: "today.txt", path: String(body.path), kind: "file", language: "text", content: "ship it" } };
+            return { error: `unexpected ${type}` };
+          },
+        },
+      },
+    });
+    await app.waitFor("id:workspace-no-file");
+    await app.press("id:workspace-notes/today.txt");
+    await app.waitFor("id:workspace-file-title");
+    // Below the status bar within its own column (the reader's top is where its column starts), as the list's content is.
+    expect(app.layout("id:workspace-file-title")!.y - app.layout("id:workspace-reader")!.y).toBeGreaterThanOrEqual(24);
+  });
+
+  test("Git: the opened diff's file name starts below the status bar", async () => {
+    const patch = ["diff --git a/app.ts b/app.ts", "--- a/app.ts", "+++ b/app.ts", "@@ -1,1 +1,1 @@", "-const b = 2;", "+const b = 3;"].join("\n");
+    const file = { path: "app.ts", status: "modified", staged: false, unstaged: true, untracked: false, working_additions: 1, working_deletions: 1 };
+    const app = await open(HARNESS, {
+      ...phoneWide,
+      host: {
+        params: { page: { name: "git", targetId: "w1", cwd: "/repo" }, workers: [] },
+        handlers: {
+          "secure.get": () => null, "secure.set": () => null, "secure.remove": () => null,
+          "app.daemon": ({ type, body }: { type: string; body: Record<string, unknown> }) => {
+            if (type === "git_diff_status") return { reply: "git_diff_status", status: { available: true, repo_root: "/repo", repo_name: "repo", branch: "main", has_commits: true, clean: false, file_count: 1, staged_file_count: 0, unstaged_file_count: 1, untracked_file_count: 0, additions: 0, deletions: 0, files: [file] } };
+            if (type === "git_diff_patch") return { reply: "git_diff_patch", patch: { repo_root: "/repo", path: body.path, sections: [{ scope: "unstaged", title: "Unstaged", patch }] } };
+            return { reply: "git_action", action: type, result: {} };
+          },
+        },
+      },
+    });
+    await app.waitFor("id:git-no-file");
+    await app.press("id:git-row-changes:app.ts");
+    await app.waitFor("id:git-diff-name");
+    expect(app.layout("id:git-diff-name")!.y - app.layout("id:git-reader")!.y).toBeGreaterThanOrEqual(24);
+  });
+});

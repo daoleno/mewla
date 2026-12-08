@@ -16,8 +16,7 @@ export const FRAMES = [
 
 // The tablet sets (Play: 16:9 landscape, 1920x1080), from raw captures of the app on a wide screen in captures/tablet7 (960x540 dp,
 // a 7" held wide) and captures/tablet10 (1280x720 dp, a 10"), the tray beside the page. The phone's story and order where the
-// wide layout shows it: no lock screen frame (a lock screen is not the app's layout), and the 10" has no providers frame (its
-// detail pane clips the provider's name). One line of headline, under a fifth of the picture.
+// wide layout shows it: no lock screen frame (a lock screen is not the app's layout). One line of headline, under a fifth of the picture.
 export const TABLET_FRAMES = [
   { name: "plan", title: ["Naps all day.", "Ships all night."], cat: true },
   { name: "tray", title: ["One person.", "A whole team."] },
@@ -27,7 +26,7 @@ export const TABLET_FRAMES = [
   { name: "calendar", title: ["It keeps going", "while you're away."] },
   { name: "providers", title: ["Your agents.", "Your models."] },
 ];
-export const TABLET_SETS = { tablet7: ["plan", "tray", "session", "find-list", "computers", "calendar", "providers"], tablet10: ["plan", "tray", "session", "find-list", "computers", "calendar"] };
+export const TABLET_SETS = { tablet7: ["plan", "tray", "session", "find-list", "computers", "calendar", "providers"], tablet10: ["plan", "tray", "session", "find-list", "computers", "calendar", "providers"] };
 
 const SKY = "radial-gradient(120% 70% at 50% 0%,#33296A 0%,#171633 45%,#08091A 100%)";
 const head = (t) => lines(t, (s, i) => (i ? `<span class="y">${s}</span>` : s));

@@ -224,7 +224,7 @@ function WorkspaceFile(props: { path: string; hostSession?: SessionFileIdentity;
       {/* The file's name over its path, Copy as an icon button, then the content on a surface card. */}
       <View class="min-h-[60px] flex-row items-center gap-2 px-4">
         <View class="min-w-0 flex-1">
-          <Text class="text-title font-bold line-clamp-1" role="header">{props.path.split("/").at(-1)!}</Text>
+          <Text testID="workspace-file-title" class="text-title font-bold line-clamp-1" role="header">{props.path.split("/").at(-1)!}</Text>
           <If when={location(props.path)}><Text testID="workspace-location" class="font-mono text-caption text-muted-foreground line-clamp-1">{location(props.path)}</Text></If>
         </View>
         <If when={file()?.content && !file()?.data_url}><Button testID="workspace-copy" accessibilityLabel={copied() ? "Copied" : "Copy"} onPress={copy} class="size-11 items-center justify-center rounded-full active:bg-accent">
