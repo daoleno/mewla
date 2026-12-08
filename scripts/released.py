@@ -31,13 +31,16 @@ TAG = re.compile(r"^v\d+\.\d+\.\d+(-beta\.\d+)?$")
 
 # The first release with Mewla for Mac: the stable releases before it carry no Mac files.
 MAC_SINCE = (0, 4, 22)
+# The first stable release with the APK under a name without a version (the site's Android page links to it).
+APK_ALIAS_SINCE = (0, 4, 59)
 
 
 def assets(version: str, stable: bool = True) -> list[str]:
     """What a public release carries. A stable release from MAC_SINCE on also carries Mewla for Mac's five files
     (macos-release.yml): the update zip and its signed manifest the installed apps read from releases/latest, the .dmg
     people install from, and that .dmg again under a name without a version, which the site's download links to. A
-    beta carries none: the apps look at the Latest release."""
+    beta carries none: the apps look at the Latest release. From APK_ALIAS_SINCE a stable release also carries the APK
+    under a name without a version (mewla-android-arm64.apk), which the site's Android page links to."""
     files = [
         "mewla-linux-amd64.tar.gz",
         "mewla-linux-arm64.tar.gz",
@@ -56,6 +59,8 @@ def assets(version: str, stable: bool = True) -> list[str]:
             "latest.json",
             "latest.json.sig",
         ]
+    if stable and tuple(int(x) for x in version.split("-")[0].split(".")) >= APK_ALIAS_SINCE:
+        files.append("mewla-android-arm64.apk")
     return sorted(files)
 
 

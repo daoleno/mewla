@@ -832,6 +832,10 @@ jobs:
               cp "stage-mac/$f" "stage/$f"
             done
             assets+=("${mac[@]}")
+            # The same APK under a name without a version: the site's Android page links to
+            # releases/latest/download/mewla-android-arm64.apk, the newest stable release's, so the button never asks the GitHub API.
+            cp "stage/mewla-android-arm64-v${VERSION}.apk" stage/mewla-android-arm64.apk
+            assets+=(mewla-android-arm64.apk)
           fi
           for f in "${assets[@]}"; do
             test -s "stage/$f" || { echo "error: missing/empty staged asset $f" >&2; exit 1; }

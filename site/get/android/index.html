@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Get Mewla for Android · Mewla</title>
-<meta name="description" content="Move to the new Mewla on Android in four steps: download, install, pair, remove the old one.">
+<meta name="description" content="Get Mewla on Android: Google Play, the Play beta, or the APK, with every step shown.">
 <link rel="canonical" href="https://mewla.ai/get/android/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
@@ -12,21 +12,21 @@
 <link rel="icon" href="../../favicon-32.png" type="image/png">
 <link rel="stylesheet" href="../../docs/docs.css">
 <style>
-/* The move page: one column of four numbered steps, each with the picture of what the person will see. */
+/* The Android page: three channels, one column of numbered steps for the chosen one, each with the picture of what the person will see. */
 .mv { max-width: 560px; margin: 0 auto; padding: 28px 16px 56px; counter-reset: step; }
 .mv h1 { font-family: var(--display); font-weight: 800; font-size: clamp(36px, 10vw, 52px); line-height: 1.02; letter-spacing: -.006em; margin: 0 0 12px; }
 .mv .sub { margin: 0 0 20px; font-size: 19px; line-height: 1.4; color: var(--soft); }
-.play { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--canvas); color: var(--soft); font: 600 14px/1 var(--sans); }
-.play::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
-.has-play .play { display: none; }
 .steps { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 14px; }
 .step { counter-increment: step; position: relative; padding: 20px 18px 20px; border-radius: 28px; background: var(--canvas); }
 [hidden] { display: none !important; }
+.step.note h2::before { display: none; }
+.step.note { counter-increment: none; }
 .step h2 { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; font: 700 26px/1.12 var(--sans); letter-spacing: -.015em; }
 .step h2::before { content: counter(step); flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--ink); color: var(--page); font: 700 18px/1 var(--sans); }
 .step p { margin: 0 0 16px; font-size: 17px; line-height: 1.45; color: var(--soft); }
 .step p b { color: var(--ink); font-weight: 600; }
 .btn-big { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 58px; padding: 0 20px; border-radius: 18px; background: var(--ink); color: var(--page); font: 700 18px/1.2 var(--sans); text-decoration: none; text-align: center; }
+button.btn-big { border: 0; cursor: pointer; }
 .btn-big:active { opacity: .85; }
 .btn-big svg { width: 22px; height: 22px; flex: none; }
 .small { margin: 12px 0 0; font-size: 14px; line-height: 1.4; color: var(--soft); }
@@ -50,6 +50,7 @@
 .tog::after { content: ""; position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--page); }
 .tog.off { background: var(--hair); box-shadow: inset 0 0 0 2px var(--faint); }
 .tog.off::after { right: auto; left: 4px; background: var(--faint); }
+.step p.seen { margin: 16px 4px 8px; font: 600 13px/1 var(--sans); color: var(--faint); }
 .hint { margin: 10px 0 0; text-align: center; font-size: 14px; color: var(--soft); }
 
 .term { border-radius: 20px; background: #131416; color: #F2F3F5; padding: 14px 16px 16px; font: 400 15px/1.5 var(--mono); }
@@ -76,6 +77,19 @@
 .foot { margin: 28px 4px 0; font-size: 13px; line-height: 1.5; color: var(--faint); }
 .foot code { font-size: 12px; background: none; padding: 0; color: var(--soft); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 5px; border-radius: 24px; background: var(--canvas); }
+.tab { appearance: none; border: 0; background: none; color: var(--soft); min-height: 58px; padding: 8px 4px; border-radius: 19px; display: grid; align-content: center; justify-items: center; gap: 3px; font: 700 16px/1.15 var(--sans); cursor: pointer; }
+.tab small { font: 500 12px/1.1 var(--sans); color: var(--faint); }
+.tab.rec small { color: var(--accent-ink); font-weight: 700; }
+.tab[aria-selected="true"] { background: var(--ink); color: var(--page); }
+.tab[aria-selected="true"] small { color: var(--page); opacity: .75; }
+.why { margin: 16px 4px 0; font-size: 16px; line-height: 1.45; color: var(--soft); }
+.why b { color: var(--ink); font-weight: 600; }
+.mv .steps { margin-top: 16px; }
+.sheet .app { padding-bottom: 12px; }
+.sheet .app img { width: 44px; height: 44px; }
+.act.wide { flex: 1; text-align: center; padding: 13px 14px; }
 </style>
 <script defer src="../../visit.js"></script>
 </head>
@@ -87,24 +101,80 @@
   <a class="d-get" href="../../#get">Get Mewla</a>
 </header>
 <main class="mv" id="content">
-  <h1>Get the new Mewla</h1>
-  <p class="sub">Four steps, about two minutes.</p>
-  <span class="play" id="play-soon">Google Play: coming soon</span>
+  <h1>Get Mewla on Android</h1>
+  <p class="sub">Pick a way to get it.</p>
+  <div class="tabs" role="tablist" aria-label="How to get Mewla">
+    <button class="tab" role="tab" type="button" data-tab="play" aria-selected="false" aria-controls="steps">Google Play<small>Coming soon</small></button>
+    <button class="tab rec" role="tab" type="button" data-tab="beta" aria-selected="true" aria-controls="steps">Play beta<small>Recommended</small></button>
+    <button class="tab" role="tab" type="button" data-tab="apk" aria-selected="false" aria-controls="steps">APK<small>Manual</small></button>
+  </div>
+  <p class="why" data-ch="beta">The same app, kept up to date by Play. Stay opted in for <b>14 days</b> and you help Mewla reach Google Play for everyone.</p>
 
-  <ol class="steps">
-    <li class="step" id="step-get">
-      <h2>Download</h2>
-      <p id="get-line">Tap the button. If Chrome asks, tap <b>Download anyway</b>.</p>
-      <a class="btn-big" id="apk" href="https://github.com/daoleno/mewla/releases/download/v0.4.59/mewla-android-arm64-v0.4.59.apk">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
-        <span id="apk-label">Download Mewla</span>
-      </a>
-      <div class="file" id="apk-file"><span class="ic">APK</span><div><b id="apk-name">mewla-android-arm64-v0.4.59.apk</b><span id="apk-size">Android, arm64 · 35 MB</span></div><span class="go">Open</span></div>
-      <p class="small" id="apk-other">Not an arm64 phone? <a href="https://github.com/daoleno/mewla/releases/latest">Other downloads</a></p>
-      <a class="btn-big" id="play" href="#" hidden>Get it on Google Play</a>
+  <ol class="steps" id="steps">
+    <li class="step" id="step-join" data-ch="beta">
+      <h2>Join the testers group</h2>
+      <p>Use the Google account that is on this phone. Anyone can join.</p>
+      <a class="btn-big" href="https://groups.google.com/g/mewla-testers">Join the group</a>
+      <p class="seen">You'll see</p>
+      <div class="sheet" aria-hidden="true">
+        <h3>mewla-testers</h3>
+        <p>Google Group · anyone can join</p>
+        <div class="acts"><span class="act hit">Join group</span></div>
+      </div>
+      <p class="hint">Google's own screens; yours may look a little different.</p>
     </li>
 
-    <li class="step" id="step-install">
+    <li class="step" id="step-tester" data-ch="beta">
+      <h2>Become a tester</h2>
+      <p>Same account. Open the page and tap <b>Become a tester</b>.</p>
+      <a class="btn-big" href="https://play.google.com/apps/testing/ai.mewla">Become a tester</a>
+      <p class="seen">You'll see</p>
+      <div class="sheet" aria-hidden="true">
+        <div class="app"><img src="../../mark.png" alt="" width="44" height="44"><div><b>Mewla</b><span>Early access</span></div></div>
+        <div class="acts"><span class="act hit wide">Become a tester</span></div>
+      </div>
+    </li>
+
+    <li class="step" id="step-play-beta" data-ch="beta">
+      <h2>Install from Google Play</h2>
+      <p>Tap <b>Install</b>. Play can take a few minutes to show it, and keeps it updated.</p>
+      <a class="btn-big" href="https://play.google.com/store/apps/details?id=ai.mewla">Open Google Play</a>
+      <p class="seen">You'll see</p>
+      <div class="sheet" aria-hidden="true">
+        <div class="app"><img src="../../mark.png" alt="" width="44" height="44"><div><b>Mewla</b><span>Beta</span></div></div>
+        <div class="acts"><span class="act hit wide">Install</span></div>
+      </div>
+    </li>
+
+    <li class="step note" id="step-soon" data-ch="soon" hidden>
+      <h2>Not on Google Play yet</h2>
+      <p>It opens to everyone once enough people have tried the beta. Until then, the beta is the same app.</p>
+      <button class="btn-big" type="button" data-go="beta">Use the beta</button>
+    </li>
+
+    <li class="step" id="step-play" data-ch="play" hidden>
+      <h2>Install from Google Play</h2>
+      <p>Tap <b>Install</b>. Play keeps it updated.</p>
+      <a class="btn-big" id="play-link" href="https://play.google.com/store/apps/details?id=ai.mewla">Get it on Google Play</a>
+      <p class="seen">You'll see</p>
+      <div class="sheet" aria-hidden="true">
+        <div class="app"><img src="../../mark.png" alt="" width="44" height="44"><div><b>Mewla</b><span>Google Play</span></div></div>
+        <div class="acts"><span class="act hit wide">Install</span></div>
+      </div>
+    </li>
+
+    <li class="step" id="step-get" data-ch="apk" hidden>
+      <h2>Download</h2>
+      <p>Tap the button. If Chrome asks, tap <b>Download anyway</b>.</p>
+      <a class="btn-big" id="apk-link" href="https://github.com/daoleno/mewla/releases/latest/download/mewla-android-arm64.apk">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+        <span>Download Mewla</span>
+      </a>
+      <div class="file"><span class="ic">APK</span><div><b>mewla-android-arm64.apk</b><span>Android, arm64</span></div><span class="go">Open</span></div>
+      <p class="small">Not an arm64 phone? <a href="https://github.com/daoleno/mewla/releases/latest">Other downloads</a></p>
+    </li>
+
+    <li class="step" id="step-install" data-ch="apk" hidden>
       <h2>Allow the install</h2>
       <p>Android asks once. Tap <b>Settings</b>, switch it on, go back, tap <b>Install</b>.</p>
       <div class="sheet" aria-hidden="true">
@@ -117,7 +187,7 @@
       <p class="hint">Android's own screens; yours may look a little different.</p>
     </li>
 
-    <li class="step" id="step-pair">
+    <li class="step" id="step-pair" data-ch="beta apk play">
       <h2>Pair with your computer</h2>
       <p>Start a fresh code on the computer, then scan it with the new Mewla.</p>
       <div class="term" aria-hidden="true"><span class="cap">On your computer</span><span class="cmd">mewla pair</span><span class="qr"><svg viewBox="-1 -1 27 27" aria-hidden="true"><path fill="currentColor" d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM8 0h1v1h-1zM9 0h1v1h-1zM10 0h1v1h-1zM11 0h1v1h-1zM12 0h1v1h-1zM14 0h1v1h-1zM15 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM20 0h1v1h-1zM21 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM10 1h1v1h-1zM12 1h1v1h-1zM13 1h1v1h-1zM15 1h1v1h-1zM16 1h1v1h-1zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM11 2h1v1h-1zM15 2h1v1h-1zM18 2h1v1h-1zM20 2h1v1h-1zM21 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM9 3h1v1h-1zM10 3h1v1h-1zM11 3h1v1h-1zM13 3h1v1h-1zM14 3h1v1h-1zM18 3h1v1h-1zM20 3h1v1h-1zM21 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM8 4h1v1h-1zM15 4h1v1h-1zM18 4h1v1h-1zM20 4h1v1h-1zM21 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1zM9 5h1v1h-1zM12 5h1v1h-1zM13 5h1v1h-1zM14 5h1v1h-1zM15 5h1v1h-1zM16 5h1v1h-1zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM12 6h1v1h-1zM13 6h1v1h-1zM14 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM21 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM10 7h1v1h-1zM14 7h1v1h-1zM15 7h1v1h-1zM16 7h1v1h-1zM0 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM8 8h1v1h-1zM11 8h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM16 8h1v1h-1zM17 8h1v1h-1zM20 8h1v1h-1zM24 8h1v1h-1zM1 9h1v1h-1zM2 9h1v1h-1zM7 9h1v1h-1zM10 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM15 9h1v1h-1zM16 9h1v1h-1zM17 9h1v1h-1zM19 9h1v1h-1zM20 9h1v1h-1zM23 9h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM12 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM19 10h1v1h-1zM0 11h1v1h-1zM5 11h1v1h-1zM7 11h1v1h-1zM12 11h1v1h-1zM16 11h1v1h-1zM17 11h1v1h-1zM18 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM0 12h1v1h-1zM3 12h1v1h-1zM6 12h1v1h-1zM8 12h1v1h-1zM9 12h1v1h-1zM12 12h1v1h-1zM13 12h1v1h-1zM15 12h1v1h-1zM16 12h1v1h-1zM17 12h1v1h-1zM19 12h1v1h-1zM21 12h1v1h-1zM22 12h1v1h-1zM23 12h1v1h-1zM1 13h1v1h-1zM5 13h1v1h-1zM6 13h1v1h-1zM7 13h1v1h-1zM9 13h1v1h-1zM10 13h1v1h-1zM11 13h1v1h-1zM14 13h1v1h-1zM15 13h1v1h-1zM19 13h1v1h-1zM20 13h1v1h-1zM22 13h1v1h-1zM23 13h1v1h-1zM2 14h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM7 14h1v1h-1zM10 14h1v1h-1zM11 14h1v1h-1zM13 14h1v1h-1zM14 14h1v1h-1zM15 14h1v1h-1zM16 14h1v1h-1zM17 14h1v1h-1zM18 14h1v1h-1zM19 14h1v1h-1zM21 14h1v1h-1zM23 14h1v1h-1zM24 14h1v1h-1zM0 15h1v1h-1zM1 15h1v1h-1zM2 15h1v1h-1zM5 15h1v1h-1zM6 15h1v1h-1zM8 15h1v1h-1zM10 15h1v1h-1zM11 15h1v1h-1zM13 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM22 15h1v1h-1zM23 15h1v1h-1zM24 15h1v1h-1zM0 16h1v1h-1zM2 16h1v1h-1zM3 16h1v1h-1zM4 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM10 16h1v1h-1zM11 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM14 16h1v1h-1zM18 16h1v1h-1zM20 16h1v1h-1zM21 16h1v1h-1zM22 16h1v1h-1zM23 16h1v1h-1zM24 16h1v1h-1zM8 17h1v1h-1zM9 17h1v1h-1zM10 17h1v1h-1zM17 17h1v1h-1zM18 17h1v1h-1zM20 17h1v1h-1zM23 17h1v1h-1zM0 18h1v1h-1zM1 18h1v1h-1zM2 18h1v1h-1zM3 18h1v1h-1zM4 18h1v1h-1zM5 18h1v1h-1zM6 18h1v1h-1zM14 18h1v1h-1zM15 18h1v1h-1zM16 18h1v1h-1zM17 18h1v1h-1zM18 18h1v1h-1zM24 18h1v1h-1zM0 19h1v1h-1zM6 19h1v1h-1zM8 19h1v1h-1zM9 19h1v1h-1zM10 19h1v1h-1zM12 19h1v1h-1zM15 19h1v1h-1zM16 19h1v1h-1zM17 19h1v1h-1zM22 19h1v1h-1zM23 19h1v1h-1zM24 19h1v1h-1zM0 20h1v1h-1zM2 20h1v1h-1zM3 20h1v1h-1zM4 20h1v1h-1zM6 20h1v1h-1zM9 20h1v1h-1zM11 20h1v1h-1zM12 20h1v1h-1zM13 20h1v1h-1zM15 20h1v1h-1zM18 20h1v1h-1zM19 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM0 21h1v1h-1zM2 21h1v1h-1zM3 21h1v1h-1zM4 21h1v1h-1zM6 21h1v1h-1zM11 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM16 21h1v1h-1zM17 21h1v1h-1zM18 21h1v1h-1zM19 21h1v1h-1zM20 21h1v1h-1zM21 21h1v1h-1zM23 21h1v1h-1zM0 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM6 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM12 22h1v1h-1zM13 22h1v1h-1zM14 22h1v1h-1zM16 22h1v1h-1zM18 22h1v1h-1zM19 22h1v1h-1zM21 22h1v1h-1zM22 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM11 23h1v1h-1zM12 23h1v1h-1zM14 23h1v1h-1zM15 23h1v1h-1zM16 23h1v1h-1zM17 23h1v1h-1zM20 23h1v1h-1zM22 23h1v1h-1zM24 23h1v1h-1zM0 24h1v1h-1zM1 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM5 24h1v1h-1zM6 24h1v1h-1zM8 24h1v1h-1zM9 24h1v1h-1zM10 24h1v1h-1zM11 24h1v1h-1zM12 24h1v1h-1zM13 24h1v1h-1zM14 24h1v1h-1zM15 24h1v1h-1zM19 24h1v1h-1zM20 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1z"/></svg></span></div>
@@ -140,9 +210,9 @@
       </div>
     </li>
 
-    <li class="step" id="step-remove">
-      <h2>Remove the old Mewla</h2>
-      <p>Only once the new one shows your computer. Touch and hold the old icon, then tap <b>Uninstall</b>.</p>
+    <li class="step" id="step-remove" data-ch="beta apk play">
+      <h2>Had the old Mewla? Remove it</h2>
+      <p>Once the new one shows your computer, touch and hold the old icon, then tap <b>Uninstall</b>.</p>
       <div class="sheet" aria-hidden="true">
         <div class="app"><img src="../../mark.png" alt="" width="52" height="52"><div><b>Mewla</b><span>The one you had before</span></div></div>
         <div class="menu">
@@ -157,37 +227,50 @@
 </main>
 <script>
 (function () {
-  var apk = document.getElementById("apk");
   var root = document.documentElement;
-  function text(id, value) { var el = document.getElementById(id); if (el) el.textContent = value; }
+  var tabs = [].slice.call(document.querySelectorAll("[data-tab]"));
+  var items = [].slice.call(document.querySelectorAll("[data-ch]"));
+  var live = false;       // Google Play is public: ../moved.json carries "play"
+  var chosen = "";        // what the person picked (or the link named); empty: the page's own default
+  var small = { play: ["Coming soon", "Recommended"], beta: ["Recommended", "Early access"], apk: ["Manual", "Manual"] };
 
-  // Google Play: the day it is public, ../moved.json gets "play": "<the store link>" and this page shows the Play button
-  // instead of the download and the install-permission step. No code change.
+  function valid(ch) { return ch === "play" || ch === "beta" || ch === "apk"; }
+  function render() {
+    var ch = chosen || (live ? "play" : "beta");
+    var key = ch === "play" && !live ? "soon" : ch;
+    items.forEach(function (el) { el.hidden = el.getAttribute("data-ch").split(" ").indexOf(key) < 0; });
+    tabs.forEach(function (tab) {
+      var t = tab.getAttribute("data-tab");
+      tab.setAttribute("aria-selected", t === ch ? "true" : "false");
+      tab.querySelector("small").textContent = small[t][live ? 1 : 0];
+      tab.classList.toggle("rec", live ? t === "play" : t === "beta");
+    });
+  }
+  function pick(ch) {
+    if (!valid(ch)) return;
+    chosen = ch;
+    try { history.replaceState(null, "", "#" + ch); } catch (e) {}
+    render();
+  }
+  function fromHash() { var h = location.hash.slice(1); if (valid(h)) { chosen = h; render(); } }
+
+  tabs.forEach(function (tab) { tab.addEventListener("click", function () { pick(tab.getAttribute("data-tab")); }); });
+  document.addEventListener("click", function (e) {
+    var go = e.target.closest && e.target.closest("[data-go]");
+    if (go) pick(go.getAttribute("data-go"));
+  });
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
+  render();
+
+  // Google Play: the day it is public, ../moved.json gets "play": "<the store link>" and the Google Play tab turns into the
+  // real install path and becomes the default. No code change.
   fetch("../moved.json", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (moved) {
     if (!moved || typeof moved.play !== "string" || moved.play.indexOf("https://play.google.com/") !== 0) return;
-    var play = document.getElementById("play");
-    play.href = moved.play; play.hidden = false;
-    apk.hidden = true;
-    document.getElementById("apk-file").hidden = true;
-    document.getElementById("apk-other").hidden = true;
-    document.getElementById("step-install").hidden = true;
-    text("get-line", "Install it from Google Play.");
-    document.querySelector("#step-get h2").textContent = "Get the app";
-    root.classList.add("has-play");
+    document.getElementById("play-link").href = moved.play;
+    live = true;
+    render();
   }).catch(function () {});
-
-  // The button goes straight to an arm64 APK: the markup names the release this page was last set to (always a real file), and
-  // the page asks GitHub which release is newest (the file's name holds the version) and moves the button there. GitHub
-  // answers an address only so many times an hour; refused, the button keeps its link.
-  fetch("https://api.github.com/repos/daoleno/mewla/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
-    .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-    .then(function (release) {
-      var asset = (release.assets || []).filter(function (a) { return /^mewla-android-arm64-v[\w.\-]+\.apk$/.test(a.name); })[0];
-      if (!asset || asset.browser_download_url.indexOf("https://github.com/daoleno/mewla/releases/download/") !== 0) return;
-      apk.href = asset.browser_download_url;
-      text("apk-name", asset.name);
-      text("apk-size", "Android, arm64 · " + Math.round(asset.size / 1048576) + " MB");
-    }).catch(function () {});
 })();
 </script>
 </body>

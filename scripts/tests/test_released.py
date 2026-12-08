@@ -31,6 +31,17 @@ class ReleasedAssetsTests(unittest.TestCase):
         self.assertEqual(len(beta), 8)
         self.assertEqual(len(stable), 13)
 
+    def test_a_stable_release_from_the_alias_on_carries_the_apk_without_a_version(self):
+        alias = "mewla-android-arm64.apk"
+        self.assertNotIn(alias, released.assets("0.4.58", stable=True))
+        self.assertIn(alias, released.assets("0.4.59", stable=True))
+        self.assertIn(alias, released.assets("0.4.60", stable=True))
+        self.assertNotIn(alias, released.assets("0.4.60", stable=False))
+        self.assertEqual(len(released.assets("0.4.59", stable=True)), 14)
+        # publish copies the versioned APK to that name and lists it in the stable block, and nowhere in SHA256SUMS' list.
+        self.assertIn('cp "stage/mewla-android-arm64-v${VERSION}.apk" stage/mewla-android-arm64.apk', RELEASE)
+        self.assertIn("assets+=(mewla-android-arm64.apk)", RELEASE)
+
     def test_a_stable_release_before_the_mac_app_carries_no_mac_files(self):
         self.assertEqual(released.assets("0.4.21", stable=True), released.assets("0.4.21", stable=False))
         self.assertEqual(len(released.assets("0.4.21")), 8)
