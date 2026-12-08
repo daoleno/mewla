@@ -4,6 +4,7 @@ import {
   ANDROID_PACKAGE,
   appUpdatePending,
   appUpdateRow,
+  playStateOf,
   AUTO_CHECK_INTERVAL_MS,
   compareVersions,
   initialUpdateState,
@@ -171,7 +172,9 @@ describe("distribution channel", () => {
     expect(initialUpdateState("android", { ...apk, arm64: undefined })).toEqual({ kind: "hidden" });
     // The preview and debug identities would install the store app beside themselves.
     expect(initialUpdateState("android", { ...apk, appId: "com.daoleno.mewla.preview" })).toEqual({ kind: "hidden" });
-    expect(initialUpdateState("android", { ...apk, distribution: "play-store" })).toEqual({ kind: "hidden" });
+    // The Play build asks Google Play, which says whether it owns the install; the sideloaded or preview identity is hidden there.
+    expect(initialUpdateState("android", { ...apk, distribution: "play-store" })).toEqual({ kind: "idle" });
+    expect(initialUpdateState("ios", { ...apk, distribution: "play-store" })).toEqual({ kind: "hidden" });
     const ios = { distribution: "testflight", appId: "com.daoleno.mewla.preview", version: "0.3.0", build: "141" };
     expect(initialUpdateState("ios", ios)).toEqual({ kind: "idle" });
     expect(initialUpdateState("ios", { ...ios, distribution: "app-store" })).toEqual({ kind: "hidden" });
@@ -345,5 +348,35 @@ describe("TestFlight availability", () => {
       "https://testflight.apple.com/join/nMQheDCE",
     ]);
     expect(testFlightUrls({ ...update, publicLink: undefined })[1]).toBe("https://testflight.apple.com");
+  });
+});
+
+describe("Play update", () => {
+  test("a Play status is a state: its release comes from the versionCode, its progress from the bytes", () => {
+    expect(playStateOf({ status: "none" })).toEqual({ kind: "current" });
+    expect(playStateOf({ status: "unsupported" })).toEqual({ kind: "hidden" });
+    expect(playStateOf({ status: "available", versionCode: 46199 })).toEqual({ kind: "playAvailable", update: { version: "0.4.61", versionCode: 46199 } });
+    expect(playStateOf({ status: "available", versionCode: 46103 }).kind).toBe("playAvailable");
+    expect(playStateOf({ status: "downloading", versionCode: 46199, received: 25, total: 100 })).toEqual({
+      kind: "playDownloading", update: { version: "0.4.61", versionCode: 46199 }, progress: 0.25,
+    });
+    expect(playStateOf({ status: "downloading", versionCode: 46199, received: 5 })).toMatchObject({ progress: 0 });
+    expect(playStateOf({ status: "downloading", versionCode: 46199, received: 500, total: 100 })).toMatchObject({ progress: 1 });
+    expect(playStateOf({ status: "downloaded", versionCode: 46199 }).kind).toBe("playDownloaded");
+    expect(playStateOf({ status: "failed", versionCode: 46199, message: "No space" })).toMatchObject({ kind: "playFailed", message: "No space" });
+    // A status that names no build keeps the one waiting; a code the rule never makes shows as itself.
+    const waiting = playStateOf({ status: "available", versionCode: 46199 });
+    expect(playStateOf({ status: "downloaded" }, waiting)).toEqual({ kind: "playDownloaded", update: { version: "0.4.61", versionCode: 46199 } });
+    expect(playStateOf({ status: "downloaded" })).toEqual({ kind: "current" });
+    expect(playStateOf({ status: "available", versionCode: 143 })).toMatchObject({ update: { version: "143" } });
+  });
+
+  test("the row: Update, a download, then Restart to update; only a waiting build dots Settings", () => {
+    const update = { version: "0.4.61", versionCode: 46199 };
+    expect(appUpdateRow({ kind: "playAvailable", update })).toEqual({ title: "Update available", subtitle: "v0.4.61", action: "Update", actionable: true });
+    expect(appUpdateRow({ kind: "playDownloading", update, progress: 0.5 })).toEqual({ title: "Downloading", value: "50%", progress: 0.5, actionable: false });
+    expect(appUpdateRow({ kind: "playDownloaded", update })).toEqual({ title: "Ready to update", subtitle: "v0.4.61", action: "Restart to update", actionable: true });
+    expect(appUpdateRow({ kind: "playFailed", update, message: "x" })).toEqual({ title: "Update failed", action: "Retry", actionable: true });
+    for (const state of [{ kind: "playAvailable", update }, { kind: "playDownloaded", update }] as const) expect(appUpdatePending(state)).toBe(true);
   });
 });

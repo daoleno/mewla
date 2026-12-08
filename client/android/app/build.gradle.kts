@@ -41,6 +41,15 @@ val updateChannel = providers.gradleProperty("mewla.updateChannel").orElse("").g
   if (channel != "github") throw GradleException("mewla.updateChannel goes with the GitHub channel")
 }
 
+// A proof's Play: -Pmewla.playUpdateFake=true plays Google Play's side of the in-app update with Google's own
+// FakeAppUpdateManager (src/play/.../PlayUpdateProof.kt), for the lane phone, which has no Play Store account.
+// Never with the release key: a build that fakes Play must not be the release.
+val playUpdateFake = providers.gradleProperty("mewla.playUpdateFake").orNull == "true"
+if (playUpdateFake) {
+  if (releaseKeystore != null) throw GradleException("mewla.playUpdateFake is for proof builds: not with the release keystore")
+  if (channel != "play") throw GradleException("mewla.playUpdateFake goes with the Play channel")
+}
+
 // The terminal's libghostty-vt: built once per ABI by scripts/build-libghostty.sh into native/terminal-vt
 // (libs/android/<abi> and include/ghostty, the daemon's engine shares its lock). -Pmewla.ghostty=<dir> points elsewhere.
 val ghostty = file(providers.gradleProperty("mewla.ghostty").orNull ?: "${rootDir}/../../native/terminal-vt")
@@ -109,6 +118,12 @@ android {
       // ChannelHosts: what this channel adds to the app (src/github or src/play).
       java.directories.add("src/$channel/java")
       kotlin.directories.add("src/$channel/java")
+      // The Play build's proof (-Pmewla.playUpdateFake) is compiled only when asked for: the release has no fake Play in it.
+      if (channel == "play") {
+        val proof = if (playUpdateFake) "src/playProof/java" else "src/playStock/java"
+        java.directories.add(proof)
+        kotlin.directories.add(proof)
+      }
     }
     // Channel manifest overlay (src/github or src/play) merges over src/main for every flavor.
     for (flavor in listOf("production", "preview")) {
@@ -229,6 +244,8 @@ dependencies {
     implementation(project(":phone"))
     implementation(project(":appupdate"))
   }
+  // Play's In-App Updates (the Play build's update.*, src/play/.../update/UpdateHost.kt): Play downloads, the person restarts.
+  if (channel == "play") implementation("com.google.android.play:app-update:2.1.0")
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.json:json:20240303")
 }

@@ -1,0 +1,20 @@
+{
+  "version": "0.4.61",
+  "date": "2026-12-09",
+  "highlights": [
+    {
+      "id": "0.4.61-play-update",
+      "title": "Update inside Mewla on Google Play",
+      "line": "A new version shows on the cat. Tap Update, keep working, restart when you choose.",
+      "media": {
+        "scene": "update-line"
+      },
+      "platforms": ["android"],
+      "try": {
+        "kind": "open",
+        "target": "settings"
+      }
+    }
+  ],
+  "fixes": []
+}

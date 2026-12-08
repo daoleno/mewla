@@ -10,7 +10,8 @@ import {
   TESTFLIGHT_SIGNATURE_URL,
   type UpdateHostInfo,
 } from "./appUpdate";
-import { AppUpdateController, type AppInstaller, type DownloadProgress, type DownloadRequest } from "./controller";
+import { AppUpdateController, type AppInstaller, type DownloadProgress, type DownloadRequest, type PlayUpdater } from "./controller";
+import type { PlayStatus } from "./appUpdate";
 
 const keys = nacl.sign.keyPair.fromSeed(new Uint8Array(32).fill(3));
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -335,5 +336,149 @@ describe("a proof build's test channel", () => {
     await controller.start();
     expect(fetched.sort()).toEqual([LATEST_MANIFEST_URL, LATEST_SIGNATURE_URL].sort());
     expect(controller.state.kind).toBe("checkFailed");
+  });
+});
+
+describe("Play build", () => {
+  class FakePlay implements PlayUpdater {
+    status: PlayStatus = { status: "available", versionCode: 46199 };
+    afterStart: PlayStatus = { status: "downloading", versionCode: 46199, received: 0, total: 100 };
+    checkError: Error | null = null;
+    startError: Error | null = null;
+    completeError: Error | null = null;
+    checks = 0;
+    starts = 0;
+    completes = 0;
+    private listener: ((status: PlayStatus) => void) | null = null;
+    async check() {
+      this.checks += 1;
+      if (this.checkError) throw this.checkError;
+      return this.status;
+    }
+    async start() {
+      this.starts += 1;
+      if (this.startError) throw this.startError;
+      this.status = this.afterStart;
+      return this.afterStart;
+    }
+    async complete() {
+      this.completes += 1;
+      if (this.completeError) throw this.completeError;
+    }
+    onStatus(listener: (status: PlayStatus) => void) {
+      this.listener = listener;
+      return () => void (this.listener = null);
+    }
+    emit(status: PlayStatus) {
+      this.status = status;
+      this.listener?.(status);
+    }
+  }
+
+  function playSetup(options: { play?: FakePlay; distribution?: string } = {}) {
+    let now = 1_000_000;
+    const play = options.play ?? new FakePlay();
+    const controller = new AppUpdateController({
+      platform: "android",
+      info: async () => ({ distribution: options.distribution ?? "play-store", appId: ANDROID_PACKAGE, version: "0.4.60", build: "46099" }),
+      installer: null,
+      play,
+      fetchBytes: async () => {
+        throw new Error("the Play build never fetches a release");
+      },
+      openUrl: async () => false,
+      now: () => now,
+    });
+    return { controller, play, advance: (ms: number) => void (now += ms) };
+  }
+
+  async function playStarted(s: { controller: AppUpdateController }) {
+    await s.controller.start();
+    return s.controller;
+  }
+
+  test("Play's update is offered with its release, and the update flow is Play's: Update, download, Restart to update", async () => {
+    const { controller, play } = playSetup();
+    await controller.start();
+    expect(controller.state).toEqual({ kind: "playAvailable", update: { version: "0.4.61", versionCode: 46199 } });
+    await controller.press();
+    expect(play.starts).toBe(1);
+    expect(controller.state).toMatchObject({ kind: "playDownloading", progress: 0 });
+    play.emit({ status: "downloading", versionCode: 46199, received: 60, total: 100 });
+    expect(controller.state).toMatchObject({ kind: "playDownloading", progress: 0.6 });
+    // Nothing restarts the app until the person presses again.
+    play.emit({ status: "downloaded", versionCode: 46199 });
+    expect(controller.state.kind).toBe("playDownloaded");
+    expect(play.completes).toBe(0);
+    await controller.press();
+    expect(play.completes).toBe(1);
+  });
+
+  test("the person declining Play's dialog is the update again, not a failure; a failed one retries from Play's status", async () => {
+    const play = new FakePlay();
+    play.afterStart = { status: "available", versionCode: 46199 };
+    const { controller } = playSetup({ play });
+    await controller.start();
+    await controller.press();
+    expect(controller.state.kind).toBe("playAvailable");
+    play.emit({ status: "failed", versionCode: 46199, message: "Download failed" });
+    expect(controller.state).toMatchObject({ kind: "playFailed", message: "Download failed" });
+    play.afterStart = { status: "downloaded", versionCode: 46199 };
+    await controller.press();
+    expect(play.starts).toBe(2);
+    expect(controller.state.kind).toBe("playDownloaded");
+    play.completeError = new Error("Restart failed");
+    await controller.press();
+    expect(controller.state).toMatchObject({ kind: "playFailed", message: "Restart failed" });
+  });
+
+  test("a start that throws is a failed update with its message", async () => {
+    const play = new FakePlay();
+    play.startError = new Error("Play is busy");
+    const { controller } = playSetup({ play });
+    await controller.start();
+    await controller.press();
+    expect(controller.state).toMatchObject({ kind: "playFailed", message: "Play is busy", update: { version: "0.4.61" } });
+  });
+
+  test("no update, an unowned install and a Play that cannot be asked", async () => {
+    const none = new FakePlay();
+    none.status = { status: "none" };
+    expect((await playStarted(playSetup({ play: none }))).state).toEqual({ kind: "current" });
+    const sideloaded = new FakePlay();
+    sideloaded.status = { status: "unsupported" };
+    expect((await playStarted(playSetup({ play: sideloaded }))).state).toEqual({ kind: "hidden" });
+    const down = new FakePlay();
+    down.checkError = new Error("Play Store is not available");
+    expect((await playStarted(playSetup({ play: down }))).state).toEqual({ kind: "checkFailed" });
+  });
+
+  test("a download that finished while the app was away shows on return, and a waiting build is read again every time", async () => {
+    const { controller, play } = playSetup();
+    await controller.start();
+    play.status = { status: "downloaded", versionCode: 46199 };
+    await controller.foreground();
+    expect(controller.state.kind).toBe("playDownloaded");
+    expect(play.checks).toBe(2);
+    // Play's own failure to answer leaves what the app knew.
+    play.checkError = new Error("offline");
+    await controller.foreground();
+    expect(controller.state.kind).toBe("playDownloaded");
+  });
+
+  test("with nothing waiting a return checks at most every six hours", async () => {
+    const play = new FakePlay();
+    play.status = { status: "none" };
+    const { controller, advance } = playSetup({ play });
+    await controller.start();
+    await controller.foreground();
+    expect(play.checks).toBe(1);
+    advance(AUTO_CHECK_INTERVAL_MS);
+    await controller.foreground();
+    expect(play.checks).toBe(2);
+    play.status = { status: "available", versionCode: 46199 };
+    advance(AUTO_CHECK_INTERVAL_MS);
+    await controller.foreground();
+    expect(controller.state.kind).toBe("playAvailable");
   });
 });

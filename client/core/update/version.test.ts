@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { effectiveMinComputerVersion } from "./version";
+import { effectiveMinComputerVersion, versionOfCode } from "./version";
 
 describe("effectiveMinComputerVersion", () => {
   test("an app never asks for a computer newer than itself", () => {
@@ -9,5 +9,23 @@ describe("effectiveMinComputerVersion", () => {
 
   test("an unreadable app version (a dev build) keeps the minimum", () => {
     expect(effectiveMinComputerVersion("0.2.88", "dev")).toBe("0.2.88");
+  });
+});
+
+describe("versionOfCode", () => {
+  // The same rule as scripts/lib/release_identity.py: X·1 000 000 + Y·10 000 + Z·100 + (N for -beta.N, 99 for a release).
+  test("a Play versionCode names its release", () => {
+    expect(versionOfCode(46199)).toBe("0.4.61");
+    expect(versionOfCode(46003)).toBe("0.4.60-beta.3");
+    expect(versionOfCode(30299)).toBe("0.3.2");
+    expect(versionOfCode(1_020_399)).toBe("1.2.3");
+    expect(versionOfCode(41099)).toBe("0.4.10");
+  });
+
+  test("a number the rule never makes is nothing", () => {
+    expect(versionOfCode(142)).toBeNull();
+    expect(versionOfCode(46100)).toBeNull();
+    expect(versionOfCode(1.5)).toBeNull();
+    expect(versionOfCode(Number.NaN)).toBeNull();
   });
 });

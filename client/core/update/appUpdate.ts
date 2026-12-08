@@ -1,5 +1,5 @@
 import { ED25519_SIGNATURE_BYTES, ed25519Verify } from "../ed25519";
-import { parseVersion } from "./version";
+import { parseVersion, versionOfCode } from "./version";
 
 /**
  * Build-time distribution channel. GitHub APK builds update themselves from
@@ -8,8 +8,8 @@ import { parseVersion } from "./version";
  * leave updates to the store and show nothing.
  *
  * The host decides it (`update.info`): Android's GitHub build answers
- * "github-apk" (`-Pmewla.channel=github`); the Play build has no `update.*` at all.
- * iOS answers its `MEWLA_IOS_DISTRIBUTION` build setting.
+ * "github-apk" (`-Pmewla.channel=github`), the Play build "play-store" (`-Pmewla.channel=play`: Google Play's
+ * In-App Updates, `update.play.*`). iOS answers its `MEWLA_IOS_DISTRIBUTION` build setting.
  */
 export type DistributionChannel = "github-apk" | "play-store" | "app-store" | "testflight" | "none";
 
@@ -69,7 +69,7 @@ export function resolveDistributionChannel(platform: string, configured: unknown
   return "none";
 }
 
-export { compareVersions, isNewerVersion, parseVersion } from "./version";
+export { compareVersions, isNewerVersion, parseVersion, versionOfCode } from "./version";
 
 export interface AndroidUpdateArtifact {
   version: string;
@@ -281,11 +281,60 @@ export type AppUpdateState =
   | { kind: "downloading"; update: AndroidUpdateArtifact; progress: number }
   | { kind: "needsPermission"; update: AndroidUpdateArtifact; fileName: string }
   | { kind: "ready"; update: AndroidUpdateArtifact; fileName: string }
-  | { kind: "failed"; update: AndroidUpdateArtifact; message: string };
+  | { kind: "failed"; update: AndroidUpdateArtifact; message: string }
+  | { kind: "playAvailable"; update: PlayUpdate }
+  | { kind: "playDownloading"; update: PlayUpdate; progress: number }
+  | { kind: "playDownloaded"; update: PlayUpdate }
+  | { kind: "playFailed"; update: PlayUpdate; message: string };
+
+/**
+ * A newer build Google Play offers (In-App Updates): Play names only its versionCode, the release is what the code
+ * stands for (versionOfCode), else the code itself.
+ */
+export interface PlayUpdate {
+  version: string;
+  versionCode: number;
+}
+
+/**
+ * Where Play's flexible update stands, as the Play host says it (`update.play.check`, `update.play.start`, the event
+ * `update.play`). "unsupported" is a build Play does not own (sideloaded, a preview or debug identity, no Play Store).
+ */
+export interface PlayStatus {
+  status: "none" | "available" | "downloading" | "downloaded" | "failed" | "unsupported";
+  versionCode?: number;
+  /** Bytes downloaded so far, of `total`. */
+  received?: number;
+  total?: number;
+  message?: string;
+}
+
+/** The state a Play status is. A status that names no build while one is waiting keeps `previous`'s. */
+export function playStateOf(status: PlayStatus, previous?: AppUpdateState): AppUpdateState {
+  if (status.status === "none") return { kind: "current" };
+  if (status.status === "unsupported") return { kind: "hidden" };
+  const known = previous && (previous.kind === "playAvailable" || previous.kind === "playDownloading" || previous.kind === "playDownloaded" || previous.kind === "playFailed") ? previous.update.versionCode : undefined;
+  const code = typeof status.versionCode === "number" ? status.versionCode : known;
+  if (code === undefined) return { kind: "current" };
+  const update: PlayUpdate = { versionCode: code, version: versionOfCode(code) ?? String(code) };
+  switch (status.status) {
+    case "downloading": {
+      const total = status.total ?? 0;
+      const progress = total > 0 ? Math.min(Math.max((status.received ?? 0) / total, 0), 1) : 0;
+      return { kind: "playDownloading", update, progress };
+    }
+    case "downloaded":
+      return { kind: "playDownloaded", update };
+    case "failed":
+      return { kind: "playFailed", update, message: status.message ?? "The update failed." };
+    default:
+      return { kind: "playAvailable", update };
+  }
+}
 
 /**
  * Where a build starts: "idle" (it checks) only where it can take an update.
- * TestFlight builds only learn of a newer build and open TestFlight; the GitHub APK
+ * TestFlight builds only learn of a newer build and open TestFlight; the Play build learns it from Google Play; the GitHub APK
  * updates itself, but only as the one app the release manifest describes (a preview
  * or debug identity would install the store app beside itself) and only on arm64,
  * the one ABI the release APK carries.
@@ -294,6 +343,8 @@ export function initialUpdateState(platform: string, info: UpdateHostInfo | null
   if (!info) return { kind: "hidden" };
   const channel = resolveDistributionChannel(platform, info.distribution);
   if (channel === "testflight") return { kind: "idle" };
+  // The Play build asks Play, which knows whether it owns this install (a sideloaded or preview build is "unsupported").
+  if (channel === "play-store") return { kind: "idle" };
   if (channel !== "github-apk") return { kind: "hidden" };
   if (info.appId !== ANDROID_PACKAGE || info.arm64 !== true) return { kind: "hidden" };
   return { kind: "idle" };
@@ -372,6 +423,13 @@ export function appUpdateRow(state: AppUpdateState): AppUpdateRowModel | null {
     case "ready":
       return { title: "Ready to install", subtitle: `v${state.update.version}`, action: "Install", actionable: true };
     case "failed":
+    case "playFailed":
       return { title: "Update failed", action: "Retry", actionable: true };
+    case "playAvailable":
+      return { title: "Update available", subtitle: `v${state.update.version}`, action: "Update", actionable: true };
+    case "playDownloading":
+      return { title: "Downloading", value: `${Math.floor(state.progress * 100)}%`, progress: state.progress, actionable: false };
+    case "playDownloaded":
+      return { title: "Ready to update", subtitle: `v${state.update.version}`, action: "Restart to update", actionable: true };
   }
 }

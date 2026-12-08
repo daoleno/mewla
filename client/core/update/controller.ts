@@ -2,6 +2,8 @@ import {
   type AndroidUpdateArtifact,
   type AppUpdateState,
   initialUpdateState,
+  type PlayStatus,
+  playStateOf,
   installedBuild,
   isNewerTestFlightBuild,
   isNewerVersion,
@@ -17,6 +19,7 @@ import {
   type UpdateHostInfo,
   verifyAndroidUpdateManifest,
   verifyTestFlightManifest,
+  versionOfCode,
 } from "./appUpdate";
 
 export interface DownloadRequest {
@@ -42,12 +45,26 @@ export interface AppInstaller {
   install(fileName: string): Promise<void>;
 }
 
+/** The Play host's In-App Updates (`update.play.*` of the Play build): Play downloads and installs, the app asks. */
+export interface PlayUpdater {
+  /** Where Play's update stands now. Rejects when Play cannot be asked (offline, Play Store busy). */
+  check(): Promise<PlayStatus>;
+  /** Starts the flexible download (Play asks the person once); answers once the person has, then `onStatus` follows it. */
+  start(): Promise<PlayStatus>;
+  /** Installs the downloaded update and starts the app again; the person pressed "Restart to update". */
+  complete(): Promise<void>;
+  /** Listens to Play's install status (download progress, downloaded, failed) until the returned function is called. */
+  onStatus(listener: (status: PlayStatus) => void): () => void;
+}
+
 export interface AppUpdateDeps {
   platform: string;
   /** What the host says about this binary; null (or a rejection) where it has no `update.*`. */
   info(): Promise<UpdateHostInfo | null>;
   /** Android only; null elsewhere. */
   installer: AppInstaller | null;
+  /** The Play build's In-App Updates; null on every other build. */
+  play?: PlayUpdater | null;
   fetchBytes(url: string): Promise<Uint8Array>;
   /** Opens a URL outside the app: whether something opened it. */
   openUrl(url: string): Promise<boolean>;
@@ -90,6 +107,7 @@ export class AppUpdateController {
     this.started ??= (async () => {
       this.info = await this.deps.info().catch(() => null);
       this.set(initialUpdateState(this.deps.platform, this.info));
+      if (this.channel() === "play-store" && this.current.kind !== "hidden") this.deps.play?.onStatus((status) => this.playStatus(status));
       await this.check();
     })();
     return this.started;
@@ -99,6 +117,8 @@ export class AppUpdateController {
   async foreground(): Promise<void> {
     await this.started;
     const state = this.current;
+    // Play's download goes on while the app is away: what it says now, whatever the six hours say.
+    if (this.playing(state)) return this.refreshPlay();
     if (state.kind === "needsPermission") {
       if (await this.canInstall()) await this.install(state.update, state.fileName);
       return;
@@ -121,6 +141,11 @@ export class AppUpdateController {
       case "needsPermission":
       case "ready":
         return this.install(state.update, state.fileName);
+      case "playAvailable":
+      case "playFailed":
+        return this.startPlay(state.update.versionCode);
+      case "playDownloaded":
+        return this.completePlay(state.update.versionCode);
     }
   }
 
@@ -130,6 +155,10 @@ export class AppUpdateController {
     this.lastCheckAt = this.deps.now();
     this.set({ kind: "checking" });
     try {
+      if (this.channel() === "play-store") {
+        this.playStatus(await this.play().check());
+        return;
+      }
       if (this.channel() === "testflight") {
         const build = await this.newerTestFlightBuild();
         this.set(build ? { kind: "testflightAvailable", update: build } : { kind: "current" });
@@ -141,6 +170,52 @@ export class AppUpdateController {
     } catch (error) {
       this.warn("check failed", error);
       this.set({ kind: "checkFailed" });
+    }
+  }
+
+  private play(): PlayUpdater {
+    const play = this.deps.play;
+    if (!play) throw new Error("Google Play can't be asked.");
+    return play;
+  }
+
+  /** A state of Play's own: its download or install is the host's, so the app only follows it. */
+  private playing(state: AppUpdateState): boolean {
+    return state.kind === "playAvailable" || state.kind === "playDownloading" || state.kind === "playDownloaded" || state.kind === "playFailed";
+  }
+
+  private playStatus(status: PlayStatus): void {
+    this.set(playStateOf(status, this.current));
+  }
+
+  /** The resume: Play's status as it is now (a download that finished in the background shows as downloaded). */
+  private async refreshPlay(): Promise<void> {
+    try {
+      this.playStatus(await this.play().check());
+    } catch (error) {
+      // What the app knew stays: Play was busy, not saying anything new.
+      this.warn("refresh failed", error);
+    }
+  }
+
+  private async startPlay(versionCode: number): Promise<void> {
+    const update = { versionCode, version: versionOfCode(versionCode) ?? String(versionCode) };
+    this.set({ kind: "playDownloading", update, progress: 0 });
+    try {
+      this.playStatus(await this.play().start());
+    } catch (error) {
+      this.warn("update failed", error);
+      this.set({ kind: "playFailed", update, message: messageOf(error) });
+    }
+  }
+
+  private async completePlay(versionCode: number): Promise<void> {
+    try {
+      // The app starts again as the new version: this call may never answer.
+      await this.play().complete();
+    } catch (error) {
+      this.warn("restart failed", error);
+      this.set({ kind: "playFailed", update: { versionCode, version: versionOfCode(versionCode) ?? String(versionCode) }, message: messageOf(error) });
     }
   }
 

@@ -1,25 +1,29 @@
 import { type Accessor, computed, effect, host, openUrl, platform, signal, lifecycle, Storage } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { appUpdatePending, type AppUpdateState, type UpdateHostInfo } from "../../core/update/appUpdate";
+import { appUpdatePending, type AppUpdateState, type PlayStatus, type UpdateHostInfo } from "../../core/update/appUpdate";
 import { DesktopUpdateController, desktopUpdateButton, type DesktopUpdater } from "../../core/update/desktopUpdate";
 import { getDaemonUpdate, installDaemonUpdate } from "../../core/settings/computer";
 import { isMacApp } from "../mac/app";
 import { isThisMac } from "../mac/local";
 import { servers } from "../session";
 import { checkMoved } from "./moved";
-import { AppUpdateController, type AppInstaller, type AppUpdateDeps, type DownloadProgress, type DownloadRequest } from "../../core/update/controller";
+import { AppUpdateController, type AppInstaller, type AppUpdateDeps, type DownloadProgress, type DownloadRequest, type PlayUpdater } from "../../core/update/controller";
 
 /**
  * The app's own update, one owner for the whole app (a download keeps going while
  * Settings is closed): the GitHub APK downloads and installs the signed release,
+ * the Play build asks Google Play (In-App Updates: Play downloads, the person restarts into it),
  * a TestFlight build opens TestFlight, every other build shows nothing.
  *
  * Host calls (`update.*`, only where the build can update): `update.info` →
  * {distribution, appId, version, build, arm64?}; Android's GitHub APK also has
  * `update.download` {url, fileName, sha256, size} → {fileName} with the event
  * `update.progress` {received, total}, `update.canInstall`, `update.openInstallSettings`,
- * `update.install` {fileName}. A failing `update.info` (the Play build, the web) hides it.
+ * `update.install` {fileName}; the Play build has `update.play.check` / `update.play.start` → PlayStatus (`start`
+ * answers once the person has answered Play's own dialog), `update.play.complete` (installs and starts the app again;
+ * only the person's "Restart to update" calls it) and the event `update.play` PlayStatus (download progress,
+ * downloaded, failed). A failing `update.info` (the web) hides it.
  *
  * Mewla for Mac updates by NSH's own updater (`nsh/updater`), the way desktop apps do: a newer release downloads on
  * its own and is staged to replace the whole app (its daemon and CLI inside) when the app quits; the header's Update
@@ -61,6 +65,30 @@ const androidInstaller: AppInstaller = {
   install: async (fileName: string) => void (await host.call("update.install", { fileName })),
 };
 
+// Play's install status comes as one host event too.
+let playListener: ((status: PlayStatus) => void) | null = null;
+let playBound = false;
+
+const playUpdater: PlayUpdater = {
+  check: () => host.call<PlayStatus>("update.play.check", undefined, { timeout: 30_000 }),
+  // The person answers Play's dialog as slowly as they like.
+  start: () => host.call<PlayStatus>("update.play.start", undefined, { timeout: 0 }),
+  // The app starts again as the new version, so the call may never answer.
+  complete: async () => void (await host.call("update.play.complete", undefined, { timeout: 0 })),
+  onStatus: (listener) => {
+    if (!playBound) {
+      playBound = true;
+      host.on<PlayStatus | null>("update.play", (data) => {
+        if (data && typeof data.status === "string") playListener?.(data);
+      });
+    }
+    playListener = listener;
+    return () => {
+      if (playListener === listener) playListener = null;
+    };
+  },
+};
+
 async function fetchBytes(url: string): Promise<Uint8Array> {
   const response = await fetch(url, { headers: { Accept: "application/octet-stream" } });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -73,6 +101,8 @@ function hostDeps(): AppUpdateDeps {
     platform: platform.os,
     info: async () => (hosted ? await host.call<UpdateHostInfo>("update.info") : null),
     installer: hosted && platform.os === "android" ? androidInstaller : null,
+    // Only the Play build answers `update.play.*`; the controller uses it only where `update.info` says "play-store".
+    play: hosted && platform.os === "android" ? playUpdater : null,
     fetchBytes,
     openUrl: async (url) => (await openUrl(url)).opened,
     now: () => Date.now(),

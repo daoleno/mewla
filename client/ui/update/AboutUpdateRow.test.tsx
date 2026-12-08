@@ -257,3 +257,57 @@ describe("About update row on iOS", () => {
     expect(play.count("id:app-update")).toBe(0);
   });
 });
+
+describe("About update row on the Play build", () => {
+  const play = { distribution: "play-store", appId: "ai.mewla", version: "0.4.60", build: "46099" };
+
+  /** The Play host: what Play says now, and what a started update says at once (the person's answer to Play's dialog). */
+  function playHost(status: unknown, started: unknown = { status: "downloading", versionCode: 46199, received: 0, total: 100 }) {
+    const state = { status, started };
+    return {
+      state,
+      options: {
+        platform: "android" as const,
+        host: {
+          handlers: {
+            "update.info": play,
+            "update.play.check": () => state.status,
+            "update.play.start": () => state.started,
+            "update.play.complete": null,
+          },
+        },
+      },
+    };
+  }
+
+  test("Play's update lights the row; Update, the download's progress, then Restart to update — and only that button restarts", async () => {
+    const { options } = playHost({ status: "available", versionCode: 46199 });
+    const app = await open(HARNESS, options);
+    await app.waitFor("text:Update available");
+    expect(app.texts()).toContain("v0.4.61");
+    expect(app.texts()).toContain("Update pending");
+    await app.press(ACTION);
+    expect(called(app, "update.play.start")).toHaveLength(1);
+    await app.waitFor("text:Downloading");
+    await app.host.send("update.play", { status: "downloading", versionCode: 46199, received: 40, total: 100 });
+    await app.waitFor("text:40%");
+    await app.host.send("update.play", { status: "downloaded", versionCode: 46199 });
+    await app.waitFor("text:Restart to update");
+    expect(called(app, "update.play.complete")).toHaveLength(0);
+    await app.press(ACTION);
+    await app.waitUntil(() => called(app, "update.play.complete").length === 1);
+  });
+
+  test("up to date, a sideloaded build (Play does not own it) and a Play that cannot answer", async () => {
+    const current = await open(HARNESS, playHost({ status: "none" }).options);
+    await current.waitFor("text:Up to date");
+    expect(current.texts()).not.toContain("Update pending");
+    const sideloaded = await open(HARNESS, playHost({ status: "unsupported" }).options);
+    await sideloaded.wait(50);
+    expect(sideloaded.count("id:app-update")).toBe(0);
+    const down = playHost({ status: "none" });
+    down.state.status = null;
+    const failing = await open(HARNESS, { ...down.options, host: { handlers: { ...down.options.host.handlers, "update.play.check": () => { throw new Error("Play Store is not available"); } } } });
+    await failing.waitFor("text:Retry");
+  });
+});

@@ -51,6 +51,21 @@ export function compareVersions(left: string, right: string): number | null {
   return Math.sign(a.prerelease.length - b.prerelease.length);
 }
 
+/**
+ * The release a Play versionCode names (scripts/lib/release_identity.py `version_of_code`): Play says only which
+ * code is available. X·1 000 000 + Y·10 000 + Z·100 + (N for -beta.N, 99 for a release); null for a number the rule
+ * never makes.
+ */
+export function versionOfCode(code: number): string | null {
+  if (!Number.isSafeInteger(code) || code < 10_000) return null;
+  const major = Math.floor(code / 1_000_000);
+  const minor = Math.floor((code % 1_000_000) / 10_000);
+  const patch = Math.floor((code % 10_000) / 100);
+  const suffix = code % 100;
+  if (suffix === 0) return null;
+  return `${major}.${minor}.${patch}${suffix === 99 ? "" : `-beta.${suffix}`}`;
+}
+
 export function isNewerVersion(candidate: string, current: string): boolean {
   return compareVersions(candidate, current) === 1;
 }
