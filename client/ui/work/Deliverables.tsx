@@ -116,7 +116,7 @@ export function DeliverableStrip(props: { deliverables: () => WorkDeliverable[];
   const count = () => props.deliverables().length + (props.file() ? 1 : 0);
   return (
     <If when={count()}><View testID="work-deliverables" class="mt-5">
-        <View class="mb-2 flex-row items-baseline justify-between px-1">
+        <View class="mb-2 flex-row items-center justify-between px-1">
           <Text class="text-caption font-semibold text-muted-foreground">Deliverables</Text>
           <Text class="text-caption text-muted-foreground">{String(count())}</Text>
         </View>

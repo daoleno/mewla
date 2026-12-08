@@ -204,6 +204,26 @@ describe("Brain's Work", () => {
     expect(app.enabled("id:work-worker >> nth=0")).toBe(true);
     await app.press("id:work-worker >> nth=1");
     await app.waitFor("id:session-status");
+    // Back from the Session returns to the Work.
+    await app.back();
+    await app.waitFor("id:work-detail");
+    expect(app.shows("id:session-status")).toBe(false);
+  }, 20_000);
+
+  test("the Workers list stays open while snapshots move the Work on", async () => {
+    const daemon = brain();
+    const at = now();
+    (daemon.current_work[1] as Record<string, unknown>).worker_sessions = [
+      { session_id: "%5", name: "planner", provider: "codex", state: "done", summary: "Plan written", live: false, joined_at: at, ended_at: at, updated_at: at },
+    ];
+    const app = await workApp({ brain: daemon });
+    await openWork(app, "w-run");
+    await app.press("id:work-workers-row");
+    await app.waitFor("id:work-workers");
+    const moved = daemon.current_work.map((work) => (work.work_id === "w-run" ? { ...work, revision: 2, shown: { line: "Release checks half done", status: "active" }, updated_at: new Date().toISOString() } : work));
+    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: { ...daemon, current_work: moved } });
+    await app.waitFor("text:Release checks half done");
+    expect(app.shows("id:work-workers")).toBe(true);
   }, 20_000);
 
   test("its progress is the ring at the title's right, and why it went back; a Work not judged yet has none", async () => {

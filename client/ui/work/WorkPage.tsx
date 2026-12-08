@@ -1,6 +1,6 @@
 import { elapsedNow } from "../kit/elapsedClock";
 import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
-import type { JSX } from "nsh";
+import type { JSX, Signal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { capsuleScrollTop, NavPage } from "../shell/NavPage";
 import type { NavStackState } from "nsh/base";
@@ -195,9 +195,9 @@ function TopBlock(props: { project: () => string | undefined; title: () => strin
  * What Brain asks (owner 2026-11-19, design A): first in the head, the question short and bold, the whole question
  * under it, then its answers, Brain's pick tagged; the screen a Worker left for the person is one tap from it.
  */
-function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[]; worker: () => string | undefined; onAnswer: (action: BrainWorkAction) => void }) {
+function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[]; worker: () => string | undefined; whole: Signal<boolean>; onAnswer: (action: BrainWorkAction) => void }) {
   const list = choiceList();
-  const whole = signal(false);
+  const whole = props.whole;
   const short = () => props.slip().ask?.trim() || "";
   return (
     <View testID="work-ask" class="mt-3.5 overflow-hidden rounded-(--radius-group) bg-card">
@@ -222,8 +222,8 @@ function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[
  * The Workers in the head: their marks overlapped, the one that leads (running, else the newest) with what it does,
  * its state at the end; a tap opens the list, each row its Session.
  */
-function WorkersRow(props: { lines: () => WorkWorkerLine[]; project: () => string | undefined; onOpen: (sessionId: string) => void }) {
-  const open = signal(false);
+function WorkersRow(props: { lines: () => WorkWorkerLine[]; project: () => string | undefined; open: Signal<boolean>; onOpen: (sessionId: string) => void }) {
+  const open = props.open;
   const rows = () => props.lines().map((line) => ({ line, row: workDetailWorkerRow(line, elapsedNow(), props.project()) }));
   const lead = () => rows().find((r) => r.line.state === "running") ?? rows()[rows().length - 1];
   return (
@@ -231,7 +231,7 @@ function WorkersRow(props: { lines: () => WorkWorkerLine[]; project: () => strin
       <Button testID="work-workers-row" accessibilityLabel={open() ? "Hide the Workers" : "Show the Workers"} onPress={() => open.set(!open())} class="min-h-[52px] flex-row items-center gap-2.5 px-4 py-2.5 active:bg-accent">
         <View class="flex-row">
           {props.lines().slice(0, 4).map((line, index) => (
-            <View class={`rounded-full border-2 border-card bg-card ${index ? "-ml-2" : ""}`}><AgentIcon kind={line.agent} flavor={line.flavor} size={18} slot={24} /></View>
+            <View class={`size-[30px] items-center justify-center overflow-hidden rounded-full border-2 border-card bg-background ${index ? "-ml-2.5" : ""}`}><AgentIcon kind={line.agent} flavor={line.flavor} size={16} slot={26} bare /></View>
           ))}
         </View>
         <View class="min-w-0 flex-1">
@@ -516,6 +516,9 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       </View>}</If>
   );
 
+  // What is opened in the head, kept on the page: the head is drawn again whenever the slip moves (a snapshot, the clock).
+  const workersOpen = signal(false);
+  const questionWhole = signal(false);
   // Why the ring went back, when it did (SPEC §11 Progress): the judge's reason, in amber.
   const back = () => progressBackLine(slip()?.progress);
   const headCard = (lines: { testID: string; label: string; text: string; soft?: boolean }[]) => {
@@ -528,7 +531,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
               <Text class="min-w-0 flex-1 text-sub font-semibold">{back()}</Text>
             </View></If>
           {shownLines.map((line, index) => <HeadLine testID={line.testID} label={line.label} text={line.text} soft={line.soft} first={index === 0} />)}
-          <If when={workerLines().length}><View class={shownLines.length ? "border-t border-border" : ""}><WorkersRow lines={workerLines} project={project} onOpen={props.links.openSession} /></View></If>
+          <If when={workerLines().length}><View class={shownLines.length ? "border-t border-border" : ""}><WorkersRow lines={workerLines} project={project} open={workersOpen} onOpen={props.links.openSession} /></View></If>
           <If when={calendar}><Button testID="work-calendar-link" accessibilityLabel={`From Calendar: ${calendar!.calendarLink!}`} onPress={() => props.links.openCalendarItem(calendar!.calendar!.itemId, calendar!.calendar!.runId || undefined)}
               class={`min-h-[52px] flex-row items-center gap-3 px-4 active:bg-accent ${shownLines.length || workerLines().length ? "border-t border-border" : ""}`}>
               <Icon name="calendar" size={22} tone="soft" />
@@ -542,7 +545,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const openHead = () => (
     <View>
       <TopBlock project={project} title={title} dot={dot} done={() => Boolean(slip()!.closed)} state={stateWord} since={() => since(startedAt())} ring={ring} />
-      <If when={slip()!.question}><Ask slip={() => slip()!} answers={answers} worker={askWorker} onAnswer={(action) => void runWorkAction(action, slip()!, context())} /></If>
+      <If when={slip()!.question}><Ask slip={() => slip()!} answers={answers} worker={askWorker} whole={questionWhole} onAnswer={(action) => void runWorkAction(action, slip()!, context())} /></If>
       {headCard([
         { testID: "work-summary", label: slip()!.closed ? "Ended" : "Now", text: slip()!.question ? "" : nowLine() },
         { testID: "work-next", label: "Next", text: slip()!.closed ? "" : slip()!.shownNext ?? "", soft: true },

@@ -13,7 +13,7 @@ import { refreshReminders, reminderLinks, startReminderBanner } from "../calenda
 import { closeEditor } from "../calendar/Editor";
 import { clearCalendarAlerts, loadStrongAlerts, onStrongAlertsChange, strongAlerts } from "../calendar/state";
 import { current, currentTransport, onTransport, openBrainThread, ready, servers, switchTo } from "../session";
-import { goHome, openPage } from "../shell/nav";
+import { goHome, openCalendarItem, openPage, openSession } from "../shell/nav";
 import { draftForBrain } from "../work/WorkPage";
 import { workLinks } from "../work/links";
 import { showAlert } from "../shell/alert";
@@ -237,8 +237,9 @@ function askAtFirstNeed(): void {
 }
 
 export function startNotifications(): void {
-  workLinks.openSession = (sessionId: string) => openNotificationLink(`mewla://sessions/${encodeURIComponent(sessionId)}`);
-  workLinks.openCalendarItem = (itemId, runId) => openNotificationLink(`mewla://calendar?id=${encodeURIComponent(itemId)}${runId ? `&run=${encodeURIComponent(runId)}` : ""}`);
+  // From a Work's page, over it: Back returns to the Work (a notification's own link opens on home instead).
+  workLinks.openSession = (sessionId: string) => openSession(sessionId);
+  workLinks.openCalendarItem = (itemId, runId) => openCalendarItem(itemId, runId);
   workLinks.askBrain = (text) => {
     draftForBrain(text);
     goHome();
