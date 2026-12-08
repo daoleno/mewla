@@ -35,11 +35,6 @@ jobs:
     environment: google-play
     steps:
       - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            docs/internal/play-listing
-            scripts/google-play-listing-images.py
-          sparse-checkout-cone-mode: false
 
       - name: Install the Google API client
         run: python3 -m pip install --quiet --user google-api-python-client==2.160.0 google-auth==2.38.0
