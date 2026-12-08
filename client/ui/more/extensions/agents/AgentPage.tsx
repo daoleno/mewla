@@ -71,6 +71,7 @@ export function AgentPage(props: { scope: AgentExtensionsScope; project?: string
   const openPluginKey = signal<string | null>(null);
   const projectsOpen = signal(false);
   let shownComputer: string | null | undefined;
+  let routeProjectApplied = false;
 
   effect(() => {
     const current = daemon();
@@ -81,11 +82,13 @@ export function AgentPage(props: { scope: AgentExtensionsScope; project?: string
       pluginPicker.set(null);
       openPluginKey.set(null);
     }
-    const opening = shownComputer === undefined;
     shownComputer = id;
     followComputer(id);
-    // The project the page was opened on (a Session's folder) is this computer's; another computer starts global.
-    if (opening) untracked(() => chooseProject(props.project ?? "", { read: false }));
+    // The project the page was opened on (a Session's folder) is the first computer's it sees; another computer starts global.
+    if (!routeProjectApplied && id) {
+      routeProjectApplied = true;
+      untracked(() => chooseProject(props.project ?? "", { read: false }));
+    }
     if (current && daemonState() === "connected") untracked(refreshAll);
   });
   // Leaving the page leaves its project: Extensions under it lists the global ones again.

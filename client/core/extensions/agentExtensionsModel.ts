@@ -107,12 +107,14 @@ export function joinAgentLabels(agents: readonly ManagedSkillAgent[]): string {
  * Where a Session's Skills are: its agent's page, read for the Session's folder.
  * Codex and Antigravity keep a project's Skills in the shared .agents/skills,
  * so theirs open on Shared. A shell, DSH or a Session without a folder has none.
+ * A folder deleted under a running Session is still named: the page shows it gone.
  */
 export function sessionSkillsPage(
   kind: string,
   cwd: string | undefined,
 ): { scope: AgentExtensionsScope; project: string } | null {
-  const project = cwd?.trim() ?? "";
+  // Linux names the folder of a process whose folder was deleted "<path> (deleted)": the project is the path.
+  const project = cwd?.trim().replace(/ \(deleted\)$/, "") ?? "";
   if (!project) return null;
   switch (kind) {
     case "claude": return { scope: "claude-code", project };

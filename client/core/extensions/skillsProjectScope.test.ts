@@ -65,6 +65,8 @@ describe("a Session's Skills", () => {
     expect(sessionSkillsPage("pi", "/w/alpha")).toEqual({ scope: "pi", project: "/w/alpha" });
     // Codex reads a project's Skills from the shared .agents/skills.
     expect(sessionSkillsPage("codex", "/w/alpha")).toEqual({ scope: "shared", project: "/w/alpha" });
+    // A running Session whose folder was deleted: Linux appends " (deleted)"; the page names the folder, gone.
+    expect(sessionSkillsPage("claude", "/w/wt (deleted)")).toEqual({ scope: "claude-code", project: "/w/wt" });
   });
 
   test("a shell or a Session without a folder has none", () => {
