@@ -7,6 +7,6 @@ import (
 	"io"
 )
 
-func runDisplayDriverCommand([]string, io.Writer) error {
+func installDisplayDriver([]string, io.Writer) error {
 	return errors.New("the agents' display driver is Windows's")
 }
