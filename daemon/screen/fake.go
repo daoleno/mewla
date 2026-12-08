@@ -369,10 +369,10 @@ func (s *fakeSession) Pointer(x, y int, buttons uint8) error {
 	f := s.backend
 	err := s.pointer(x, y, buttons)
 	f.mu.Lock()
-	hook := f.AfterPointer
+	hook, n := f.AfterPointer, len(f.Pointers)
 	f.mu.Unlock()
 	if hook != nil {
-		hook(len(f.Pointers))
+		hook(n)
 	}
 	return err
 }
