@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.4.60",
+      "date": "2026-12-08",
+      "highlights": [],
+      "fixes": [
+        "Answering or replying in a Work keeps its page open.",
+        "Back from a Worker's Session or a Calendar item returns to the Work."
+      ]
+    },
+    {
       "version": "0.4.59",
       "date": "2026-12-07",
       "highlights": [],

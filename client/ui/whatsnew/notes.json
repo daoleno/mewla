@@ -1,6 +1,67 @@
 {
   "releases": [
     {
+      "version": "0.4.60",
+      "date": "2026-12-08",
+      "highlights": [
+        {
+          "id": "0.4.60-work-one-thread",
+          "title": "Work is one thread",
+          "line": "A short head, one thread, and a row of previews of what was delivered.",
+          "media": {
+            "scene": "work-parts"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          }
+        },
+        {
+          "id": "0.4.60-wide-layout",
+          "title": "A wide layout for tablets",
+          "line": "Lists and details sit side by side when the screen is wide.",
+          "media": {
+            "scene": "preview-beside"
+          },
+          "try": {
+            "kind": "open",
+            "target": "sessions"
+          }
+        },
+        {
+          "id": "0.4.60-extensions-global",
+          "title": "Skills and Plugins, before a project",
+          "line": "Extensions shows your global Skills and Plugins until you pick a project.",
+          "media": {
+            "scene": "tool-ledger"
+          },
+          "try": {
+            "kind": "open",
+            "target": "settings"
+          }
+        },
+        {
+          "id": "0.4.60-android-move",
+          "title": "Move to the new Android app",
+          "line": "Download from Google Play, the Play beta or the APK; the old app walks you over.",
+          "media": {
+            "scene": "update-line"
+          },
+          "try": {
+            "kind": "open",
+            "target": "settings"
+          },
+          "platforms": [
+            "android"
+          ]
+        }
+      ],
+      "fixes": [
+        "Answering or replying in a Work keeps its page open.",
+        "Back from a Worker's Session or a Calendar item returns to the Work."
+      ]
+    },
+    {
       "version": "0.4.59",
       "date": "2026-12-07",
       "highlights": [
