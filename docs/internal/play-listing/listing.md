@@ -27,7 +27,7 @@ Your work stays between your phone and your own computer. No account in the app,
 
 Mewla needs the free Mewla program on a computer you own: https://mewla.ai
 
-Graphics (this folder, assets/): icon-512.png, feature-1024x500.png, phone screenshots home, session, ask, work, computer, find (780x1557 PNG, real app, invented "workbench" fixtures, the same images mewla.ai shows).
+Graphics (this folder): icon-512.png; feature-1024x500.png; phone-1..8 (1080x1920, "Night Shift": night sky, a two-line headline, a Pixel 6 around a raw screenshot of the Android app, dark mode, invented "workbench" fixtures): plan, tray, lock (the lock-screen question), session, find-list, computers, calendar, providers. Regenerate with store-art/render.sh; store-art/capture.sh retakes the screenshots on the lane phone. No tablet set: the app has no tablet captures yet.
 
 ## Data safety (grounded in https://mewla.ai/privacy/, docs/security-and-privacy.md, and the Play manifest)
 Permissions in the Play build: INTERNET, ACCESS_NETWORK_STATE, CAMERA (QR scan only, optional feature), POST_NOTIFICATIONS, USE_EXACT_ALARM (calendar reminders), USE_FULL_SCREEN_INTENT, RECEIVE_BOOT_COMPLETED, VIBRATE. No install-packages, no accessibility, no Phone use.
