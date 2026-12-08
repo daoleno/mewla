@@ -40,6 +40,18 @@
         "kind": "open",
         "target": "screen"
       }
+    },
+    {
+      "id": "0.4.61-windows-agent-display",
+      "title": "A screen for agents on Windows",
+      "line": "Turn on Settings › Agents › Virtual screen: agents work on a display of their own.",
+      "media": {
+        "scene": "agent-windows"
+      },
+      "try": {
+        "kind": "open",
+        "target": "settings"
+      }
     }
   ],
   "fixes": [

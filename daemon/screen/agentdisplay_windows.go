@@ -22,6 +22,20 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// What AgentWindows asks of a backend with an agents' display, checked here so a changed interface fails the
+// Windows build rather than leaving the display unused.
+var (
+	_ appParker          = (*windowsBackend)(nil)
+	_ agentDisplayReady  = (*windowsBackend)(nil)
+	_ agentDisplayHolder = (*windowsBackend)(nil)
+	_ agentDisplayShaper = (*windowsBackend)(nil)
+	_ agentDisplayViewer = (*windowsBackend)(nil)
+	_ agentDisplayGuard  = (*windowsBackend)(nil)
+	_ pageFinder         = (*windowsBackend)(nil)
+	_ windowArounder     = (*windowsBackend)(nil)
+	_ personScreener     = (*windowsBackend)(nil)
+)
+
 // On Windows the agents' display is a monitor of the Virtual Display Driver
 // (winvdd), as the Mac's is a virtual display: attached to the desktop off the
 // person's screen (touching it at one corner, so their pointer does not wander

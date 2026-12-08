@@ -16,7 +16,7 @@ reach the other, and through Mewla Relay otherwise (see
 | Computer | Status |
 | --- | --- |
 | macOS 13 or later (Apple Silicon) | Supported |
-| Windows 10 or 11 | Supported, with no permission to grant. Mewla has to run in your signed-in session (its sign-in task does); started as a service or over SSH, it can't see the screen and says so |
+| Windows 10 or 11 | Supported, with no permission to grant. Mewla has to run in your signed-in session (its sign-in task does); started as a service or over SSH, it can't see the screen and says so. With **Settings › Agents › Virtual screen** on, agents get a display of their own (see [below](#windows-agents-on-a-display-of-their-own); proven on Windows Server 2025; not yet tried on Windows 10) |
 | Linux | Agents get displays of their own, off your desktop (see [below](#linux-agents-on-a-virtual-screen)); needs TigerVNC's `Xvnc` and `ffmpeg` |
 
 On any other computer, Screen says it isn't supported. To use another
@@ -485,6 +485,47 @@ is told so. Your own keys, clicks and pointer moves are told to the agent as on
 a Mac, never what you typed; the lock screen, the sign-in screen and a UAC
 prompt count as locked. Allowing a device to view the screen asks at the
 computer in a Windows dialog.
+
+### Windows: agents on a display of their own
+
+With **Settings › Agents › Virtual screen** on (tap the cat, then
+**Settings**), agents on Windows work on a display of their own, as on a Mac,
+instead of on yours. It is a virtual monitor of the open-source Virtual
+Display Driver (VirtualDrivers/Virtual-Display-Driver, signed by SignPath
+Foundation), which Mewla downloads, checks against the copy it pins and
+installs the first time you turn the switch on. Windows asks for
+administrator consent once, at the computer; nothing else is asked, then or
+later. Refused or unanswered, the switch goes off again and agents work on
+your screen as before.
+
+- **Only while agents need it.** The display comes onto the desktop when an
+  agent's browser window opens or it acts on an app, and leaves when nothing
+  of an agent's is on it. It sits off the bottom right corner of your screens,
+  touching them at that corner only, so your pointer doesn't wander onto it.
+  Windows shows its taskbar there too unless you told it not to.
+- **The agents' windows, never yours.** An agent's Chrome window (in your
+  Chrome, with your sign-ins) opens there, in a quarter of it, and so does an
+  app an agent acts on, which goes back where it was when the agent is done. A
+  window of yours that lands on it (Windows opens a new window where its app's
+  last one was) is back on your screen within a second.
+- **Shaped like your view.** Screen lists each agent's window as on a Mac.
+  While you look at one, the display takes the shape of your view (a phone's
+  tall one, a desktop pane's wide one) and the window fills it, so the page is
+  laid out for what you are holding; it takes its own shape back, and the
+  windows their places, when you stop looking. It is a mode change of the
+  same monitor: nothing on it moves to your screen meanwhile.
+- **Yours to use.** Your taps and typing reach the agent's page while it
+  works; the agent is told what you did, never what you typed, and is not
+  paused.
+- **Your own screen is not mirrored.** A phone viewing your own screen sees
+  it as it is: Windows does not mirror a display across two graphics adapters
+  (the virtual one and your own), so the Mac's phone-shaped desktop has no
+  Windows counterpart.
+
+Turning the switch off sends new agents' windows to your screen again; those
+already on the display stay there, listed in Screen, until they close, and the
+display leaves with the last. The driver stays installed (Device Manager ›
+Display adapters › Virtual Display Driver removes it).
 
 ## Linux: agents on a virtual screen
 
