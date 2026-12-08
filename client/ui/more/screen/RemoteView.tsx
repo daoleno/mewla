@@ -109,19 +109,18 @@ export class RemoteSession {
   readonly rtt = signal<number | null>(null, { equals: false });
   readonly stats = signal<ScreenStreamStats | null>(null);
   readonly viewerStats = signal<ViewerStats | null>(null);
-  readonly holding = signal(false);
   /** Why the person's input does not reach what the agent display shows ("" when it does). */
   readonly inputProblem = signal("");
   /** Why the computer's own screen is not laid out for this phone ("layout", "asleep"), or "". */
   readonly shapeProblem = signal("");
-  /** How an agent display's browser window is shown: laid out for this view while held (reflow sessions). */
+  /** How an agent display's browser window is shown: laid out for this view (reflow sessions). */
   readonly reflow = signal<StageReflow>(NO_REFLOW, { equals: (a, b) => a.on === b.on && a.host === b.host });
   /** The view's size as the viewer measured it. */
   readonly viewSize = signal<StageSize | null>(null);
   /** The shape the computer's own screen was last asked to be laid out in (when this view opened, or after a turn). */
   private shaped: { width: number; height: number } | null = null;
   private reshapeTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The size the window was last laid out for, while held. */
+  /** The size the window was last laid out for. */
   private fitted: StageSize | null = null;
   private connection: ScreenConnection | null = null;
   private web: WebViewRef | null = null;
@@ -143,8 +142,12 @@ export class RemoteSession {
       align: "top" | "center";
       /** The computer ended the socket; true when the page takes it from here (the watched agent finished) instead of showing it lost. */
       onSocketClosed?: (reason: string | null) => boolean;
-      /** An agent display on Screen's stage: holding it lays its browser window out for this view. */
+      /** An agent display: its display takes this view's shape while the view lasts. */
       reflow?: boolean;
+      /** The viewer's own controls (pointer handle, zoom button); false in the floating window. */
+      controls?: boolean;
+      /** How long the view keeps one size before the display is laid out for it (the floating window, while a finger resizes it). */
+      fitSettleMs?: number;
     },
   ) {
     this.align = options.align;
@@ -165,7 +168,7 @@ export class RemoteSession {
         this.viewerReady = true;
         this.stopViewerWatch?.();
         this.stopViewerWatch = null;
-        this.post([{ type: "align", align: this.align }, { type: "layout", reflowed: untracked(this.reflow).on }, { type: "computer", mac: this.mac }], true);
+        this.post([{ type: "align", align: this.align }, { type: "computer", mac: this.mac }, ...(this.options.controls === false ? [{ type: "controls" as const, on: false }] : [])], true);
         this.flush();
         return;
       case "signal":
@@ -230,7 +233,7 @@ export class RemoteSession {
     this.seenAt = 0;
     this.phase.set("connecting");
     this.reason.set(null);
-    this.holding.set(false);
+    this.fitted = null;
     this.inputProblem.set("");
     this.shapeProblem.set("");
     this.rtt.set(null);
@@ -257,20 +260,15 @@ export class RemoteSession {
           if (attempt !== this.attempt) return;
           this.socketMs ||= Math.max(1, Date.now() - this.openedAt);
           this.post([{ type: "open" }]);
+          this.fitIfNeeded();
         },
         signal: (signal) => attempt === this.attempt && this.post([{ type: "signal", signal }]),
         ready: () => {},
         rtt: (ms) => attempt === this.attempt && this.rtt.set(ms),
         locked: (locked) => attempt === this.attempt && this.locked.set(locked),
-        reflow: (state) => attempt === this.attempt && this.setReflow(state),
+        reflow: (state) => attempt === this.attempt && this.reflow.set(state),
         inputProblem: (problem) => attempt === this.attempt && this.inputProblem.set(problem),
         shapeProblem: (problem) => attempt === this.attempt && this.shapeProblem.set(problem),
-        held: (on) => {
-          if (attempt !== this.attempt) return;
-          this.holding.set(on);
-          this.fitted = null;
-          this.fitIfNeeded();
-        },
         streamStats: (stats) => attempt === this.attempt && this.stats.set(stats),
         closed: (reason, outdated) => {
           if (attempt !== this.attempt) return;
@@ -355,21 +353,14 @@ export class RemoteSession {
     }
   }
 
-  /**
-   * The app goes out of sight: the computer is told before the view closes, so a display this view holds stays held
-   * for a while and the next view takes it back (an agent waits while the person reads a code in another app).
-   */
-  leave(): void {
-    this.connection?.control({ type: "away" });
-    this.disconnect("away");
-  }
-
   /** Ends the view; `cause` says who ended it, for the report of a view that ends before its picture shows. */
   disconnect(cause = "closed", reason: string | null = null): void {
     if (this.connection) this.reportUnopened(this.connection, cause, reason);
     this.attempt++;
     if (this.reshapeTimer) clearTimeout(this.reshapeTimer);
     this.reshapeTimer = null;
+    if (this.fitTimer) clearTimeout(this.fitTimer);
+    this.fitTimer = null;
     this.stopDeadline?.();
     this.stopDeadline = null;
     this.stopViewerWatch?.();
@@ -377,24 +368,11 @@ export class RemoteSession {
     const connection = this.connection;
     this.connection = null;
     connection?.close();
-    // A hold rides on the socket: closing it lets the agent go on (and puts its window back).
-    this.holding.set(false);
-    this.setReflow(NO_REFLOW);
+    // The layout rides on the socket: closing it puts the agent's window back.
+    this.reflow.set(NO_REFLOW);
     this.fitted = null;
     this.rtt.set(null);
     if (connection) this.post([{ type: "close" }]);
-  }
-
-  /**
-   * An agent display: the agent waits while the person holds it. On the stage, holding also lays the agent's
-   * browser window out for this view, and letting go puts it back (the daemon does both).
-   */
-  hold(on: boolean): void {
-    this.connection?.control({ type: "hold", on });
-    this.holding.set(on);
-    this.fitted = null;
-    if (on) this.fitIfNeeded();
-    else this.setReflow(NO_REFLOW);
   }
 
   private mac = false;
@@ -406,19 +384,27 @@ export class RemoteSession {
     this.post([{ type: "computer", mac: on }]);
   }
 
-  /** How the window is shown; the viewer uses a window laid out for this view like a phone's page. */
-  private setReflow(state: StageReflow): void {
-    const was = untracked(this.reflow).on;
-    this.reflow.set(state);
-    if (state.on !== was) this.post([{ type: "layout", reflowed: state.on }]);
+  /**
+   * On the stage, the agent's display takes this view's shape: once the socket is open, and again when the view turns
+   * or grows (never for the keyboard). The computer puts the window back when the view closes.
+   */
+  private fitIfNeeded(): void {
+    const settle = this.options.fitSettleMs ?? 0;
+    if (settle <= 0) return this.fitNow();
+    if (this.fitTimer) clearTimeout(this.fitTimer);
+    this.fitTimer = setTimeout(() => {
+      this.fitTimer = null;
+      this.fitNow();
+    }, settle);
   }
 
-  /** While held, lays the window out for the view once, and again when the view turns or grows (never for the keyboard). */
-  private fitIfNeeded(): void {
+  private fitTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private fitNow(): void {
     const size = untracked(this.viewSize);
-    if (!this.options.reflow || !this.connection || !untracked(this.holding) || !size || !shouldFit(this.fitted, size)) return;
-    this.fitted = size;
-    this.connection.control(fitMessage(size));
+    if (!this.options.reflow || !this.connection || !size || !shouldFit(this.fitted, size)) return;
+    // The viewer can say its size before the socket opens (on Android it usually does): then it is asked again on open.
+    if (this.connection.control(fitMessage(size))) this.fitted = size;
   }
 
   /** A short picture sits at the top, or in the middle (sideways, where it owns the display). */

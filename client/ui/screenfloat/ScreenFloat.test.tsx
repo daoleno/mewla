@@ -6,7 +6,7 @@ const BASE = "http://127.0.0.1:1";
 
 const json = (body: unknown): StubResponse => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const session = (id: string, patch: Record<string, unknown> = {}) => ({ id, name: "", status: "running", cwd: "/home/me/mewla", command: "claude", provider: "claude", updated_at: Date.now(), ...patch });
-const display = (id: string, patch: Record<string, unknown> = {}) => ({ id, width: 1280, height: 800, control: "agent", apps: 1, idle_s: 2, ...patch });
+const display = (id: string, patch: Record<string, unknown> = {}) => ({ id, width: 1280, height: 800, apps: 1, idle_s: 2, ...patch });
 const linux = { supported: false, platform: "linux", name: "Desk", ready: false, video: "webrtc" };
 /** Brain's thread with one Work, whose card holds its one Worker's row. */
 const workThread = (id: string, name: string) => ({
@@ -23,6 +23,17 @@ async function app(daemon: Record<string, unknown>, network: Record<string, Stub
   const opened = await open(APP, { host: phoneHost({ brain: {}, ...daemon }), storage: paired, platform, network: { ...expoTokenService, ...network }, ...extra });
   await opened.waitFor("id:composer");
   return opened;
+}
+
+/** A finger down and up on the picture, as a phone gives it: the picture is no button, the window's own touch is the tap. */
+async function tapPicture(shown: Awaited<ReturnType<typeof open>>) {
+  await shown.touch([{ id: 1, actions: [{ type: "down", target: "id:screen-float-picture" }, { type: "up" }] }]);
+}
+
+/** The window's controls (title, Stop or ⋯, Hide, Open): they come with it, and a tap on the picture brings them back. */
+async function reveal(shown: Awaited<ReturnType<typeof open>>) {
+  if (!shown.shows("id:screen-float-controls")) await tapPicture(shown);
+  await shown.waitFor("id:screen-float-controls");
 }
 
 describe("the floating screen: agents' displays and the Mac", () => {
@@ -47,20 +58,14 @@ describe("the floating screen: agents' displays and the Mac", () => {
       [`GET ${BASE}/screen?video=webrtc`]: json(linux),
       [`POST ${BASE}/display`]: json({ ok: true }),
     });
-    let offered: string[] = [];
-    shown.onDialog((dialog) => {
-      if (!dialog.sheet) return null;
-      offered = dialog.buttons;
-      return "Stop";
-    });
     await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    await reveal(shown);
     expect(shown.texts()).toContain("Writer");
-    // The float is for watching: no keyboard of its own.
+    // The float is for watching: no keyboard of its own, and nothing to take over; Stop stands on its own.
     expect(shown.shows("id:screen-float-keyboard")).toBe(false);
-    await shown.press("id:screen-float-options");
-    await stepUntil(shown, () => offered.length > 0);
-    expect(offered).toContain("Take over");
-    expect(offered).toContain("Stop");
+    expect(shown.shows("id:screen-float-options")).toBe(false);
+    expect(shown.texts().some((t) => /take over/i.test(t))).toBe(false);
+    await shown.press("id:screen-float-stop");
     await shown.waitUntil(() => shown.requests().some((r) => r.method === "POST" && r.url === `${BASE}/display`));
     const halt = shown.requests().find((r) => r.method === "POST" && r.url === `${BASE}/display`)!;
     expect(JSON.parse(String(halt.body))).toMatchObject({ worker: "%1" });
@@ -75,6 +80,7 @@ describe("the floating screen: agents' displays and the Mac", () => {
     expect(shown.texts()).not.toContain("Coder");
     expect(shown.texts()).not.toContain("Idle");
     expect(shown.texts().some((text) => text.includes("1/"))).toBe(false);
+    await reveal(shown);
     await shown.press("id:screen-float-open");
     await shown.waitFor("id:screen-page", { timeout: 10_000 });
     await shown.waitUntil(() => !shown.shows("id:screen-float"));
@@ -99,8 +105,9 @@ describe("the floating screen: agents' displays and the Mac", () => {
     });
     await shown.waitFor("id:work-card-screen", { timeout: 10_000 });
     expect(shown.shows("id:screen-float")).toBe(false);
-    // Its turn is over and its page is open for the person: the card takes it over in one step.
-    expect(shown.texts()).toContain("Take over");
+    // Its turn is over and its page is open for the person: the card opens it in Screen, where they use it as it is.
+    expect(shown.texts()).toContain("Screen");
+    expect(shown.texts()).not.toContain("Take over");
     await shown.press("id:work-card-screen");
     await shown.waitFor(`id:display-${id}`, { timeout: 10_000 });
     expect(shown.texts()).toContain("ZeroGAccounts");
@@ -129,6 +136,7 @@ describe("the floating screen: agents' displays and the Mac", () => {
       [`GET ${BASE}/screen?video=webrtc`]: json(mac),
     });
     await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    await reveal(shown);
     expect(shown.texts()).toContain("SignIn");
   }, 25_000);
 
@@ -181,7 +189,11 @@ describe("the floating screen: agents' displays and the Mac", () => {
       [`GET ${BASE}/screen?video=webrtc`]: json(mac),
     }, "ios");
     await shown.waitFor("id:screen-float", { timeout: 10_000 });
-    await shown.waitUntil(() => shown.texts().some((text) => /1\/2$/.test(text)), { timeout: 10_000 });
+    // The second screen comes with a later read: look again until the title counts both.
+    for (let tries = 0; tries < 20 && !shown.texts().some((text) => /1\/2$/.test(text)); tries++) {
+      await reveal(shown);
+      await shown.wait(500);
+    }
     const before = shown.texts().find((text) => /\/2$/.test(text));
     await shown.press("id:screen-float-title");
     await shown.waitUntil(() => shown.texts().some((text) => /2\/2$/.test(text)));
@@ -193,8 +205,11 @@ describe("the floating screen: agents' displays and the Mac", () => {
       [`GET ${BASE}/display`]: json({ displays: [display("%1"), display("%2")], available: true, video: "webrtc" }),
       [`GET ${BASE}/screen?video=webrtc`]: json(linux),
     });
+    await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    await reveal(shown);
     await shown.waitUntil(() => shown.texts().some((text) => /^Writer {2}1\/2$/.test(text)), { timeout: 10_000 });
     await shown.press("id:screen-float-hide");
+    await reveal(shown);
     await shown.waitUntil(() => shown.texts().includes("Coder"));
     // Through a few reads of the computer, with the Worker still on its display, it stays closed.
     const reads = shown.requests().filter((r) => r.url === `${BASE}/display`).length;
@@ -202,9 +217,12 @@ describe("the floating screen: agents' displays and the Mac", () => {
     expect(shown.texts().some((text) => text.startsWith("Writer"))).toBe(false);
     expect(Object.entries(shown.storage()).find(([key]) => key.startsWith("mewla:screen_float_hidden:"))?.[1]).toBe(JSON.stringify(["display:%1"]));
     // Screen, its own page, brings it back.
+    await reveal(shown);
     await shown.press("id:screen-float-open");
     await shown.waitFor("id:screen-page", { timeout: 10_000 });
     await shown.back();
+    await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    await reveal(shown);
     await shown.waitUntil(() => shown.texts().some((text) => /^Writer {2}1\/2$/.test(text)), { timeout: 10_000 });
     expect(Object.entries(shown.storage()).find(([key]) => key.startsWith("mewla:screen_float_hidden:"))?.[1]).toBe("[]");
   }, 25_000);
@@ -216,6 +234,7 @@ describe("the floating screen: agents' displays and the Mac", () => {
     };
     const first = await app({ worker_sessions: [session("%1", { name: "Writer" })] }, network);
     await first.waitFor("id:screen-float", { timeout: 10_000 });
+    await reveal(first);
     await first.press("id:screen-float-hide");
     await first.waitUntil(() => !first.shows("id:screen-float"));
     const kept = Object.entries(first.storage()).filter(([key]) => key.startsWith("mewla:screen_float_hidden:"));
@@ -241,12 +260,14 @@ describe("the floating screen: agents' displays and the Mac", () => {
       await shown.host.send("phone.status", next);
     };
     await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    await reveal(shown);
     await shown.press("id:screen-float-hide");
     await shown.waitUntil(() => !shown.shows("id:screen-float"));
     // The agent asks for the person: the window is where they act, so it comes back, ringed.
     await say({ ...working, state: "person_in_control", handoff: "Sign in to Instagram" });
     await shown.waitFor("id:screen-float-attention", { timeout: 5_000 });
     // Hidden again in that request, it stays hidden through it, and after it.
+    await reveal(shown);
     await shown.press("id:screen-float-hide");
     await shown.waitUntil(() => !shown.shows("id:screen-float"));
     await say({ ...working, state: "person_in_control", handoff: "Sign in to Instagram" });
@@ -287,6 +308,36 @@ describe("the floating screen: agents' displays and the Mac", () => {
       expect(shown.shows("id:screen-float")).toBe(true);
     }, 25_000);
 
+    test("large enough to lay a page out for, the window asks for the display in its own shape once it settles, never to hold it; smaller, it does not ask", async () => {
+      const shown = await viewed();
+      await shown.waitFor("id:screen-float", { timeout: 10_000 });
+      await shown.waitUntil(() => opened(shown) === 1, { timeout: 10_000 });
+      await shown.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+      const sent = () => shown.host.posts().filter((p) => p.name === "app.socketSent").map((p) => (p.data as { message: { type?: string } }).message);
+      await shown.host.send("app.viewer", { type: "size", width: 200, height: 125, dpr: 3 });
+      await shown.wait(700);
+      expect(sent().filter((m) => m.type === "fit")).toHaveLength(0);
+      await shown.host.send("app.viewer", { type: "size", width: 300, height: 188, dpr: 3 });
+      await shown.waitUntil(() => sent().some((m) => m.type === "fit"), { timeout: 3_000 });
+      expect(sent()).toContainEqual({ type: "fit", width: 300, height: 188, dpr: 3 });
+      expect(sent().some((m) => m.type === "hold" || m.type === "away")).toBe(false);
+    }, 25_000);
+
+    test("an agent's display with nothing on it yet shows the agent's mark, not an empty desktop", async () => {
+      const blank = await open("./testing/FloatViewerApp.tsx", {
+        host: phoneHost({ brain: {}, worker_sessions: [session("%1", { name: "Writer" })] }, sockets),
+        storage: paired,
+        platform: "android",
+        network: { ...expoTokenService, [`GET ${BASE}/display`]: json({ displays: [display("%1", { apps: 0, browser: 0 })], available: true, video: "webrtc" }), [`GET ${BASE}/screen?video=webrtc`]: json(linux) },
+      });
+      await blank.waitFor("id:screen-float", { timeout: 10_000 });
+      await blank.waitUntil(() => opened(blank) === 1, { timeout: 10_000 });
+      await blank.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+      await blank.wait(300);
+      expect(blank.shows("id:screen-float-cover")).toBe(true);
+      expect(blank.texts()).toContain("W");
+    }, 25_000);
+
     test("a view that cannot come up closes the window instead of leaving it dark", async () => {
       const shown = await viewed();
       await shown.waitFor("id:screen-float", { timeout: 10_000 });
@@ -310,28 +361,79 @@ describe("the floating screen: agents' displays and the Mac", () => {
   }, "android", { clock: {} });
   const on = (shown: Awaited<ReturnType<typeof app>>, n: number) => shown.texts().some((text) => new RegExp(`${n}/2$`).test(text));
 
-  test("a double tap on the title only changes the size: the first tap does not go to the next screen", async () => {
+  test("the controls come with the window and fade by themselves; a tap brings them back; a double tap changes the size; a tap on the title goes to the next screen", async () => {
     const shown = await two();
-    await shown.waitUntil(() => on(shown, 1), { timeout: 10_000 });
-    await shown.press("id:screen-float-title");
-    await shown.press("id:screen-float-title");
+    await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    expect(shown.shows("id:screen-float-controls")).toBe(true);
+    await shown.clock!.runFor(3_500);
+    // Then the picture is the whole window.
+    expect(shown.shows("id:screen-float-controls")).toBe(false);
+    await tapPicture(shown);
+    expect(shown.shows("id:screen-float-controls")).toBe(true);
+    await tapPicture(shown);
     await shown.clock!.runFor(1_000);
-    expect(on(shown, 1)).toBe(true);
     expect(shown.storage()["mewla:phone_float_size"]).toBe("0.8");
-    // One tap goes on once no second one follows.
-    await shown.press("id:screen-float-title");
+    // Still there after the double tap, and gone a few seconds later.
+    expect(shown.shows("id:screen-float-controls")).toBe(true);
     expect(on(shown, 1)).toBe(true);
-    await shown.clock!.runFor(1_000);
+    await shown.clock!.runFor(3_500);
+    expect(shown.shows("id:screen-float-controls")).toBe(false);
+    await reveal(shown);
+    await shown.press("id:screen-float-title");
     expect(on(shown, 2)).toBe(true);
   }, 25_000);
 
-  test("dragged by its bar and let go, the window goes to the nearest corner and stays there", async () => {
+  test("with the controls showing, a tap on the picture opens the full view", async () => {
     const shown = await two();
-    await shown.waitUntil(() => on(shown, 1), { timeout: 10_000 });
-    await shown.drag("id:screen-float-title", { x: -300, y: -500 });
+    await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    await reveal(shown);
+    await shown.clock!.runFor(400);
+    await tapPicture(shown);
+    await shown.clock!.runFor(400);
+    await shown.waitFor("id:screen-page", { timeout: 10_000 });
+  }, 25_000);
+
+  test("dragged anywhere on the picture and let go, the window settles in the nearest corner and stays there; it is no tap", async () => {
+    const shown = await two();
+    await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    await shown.drag("id:screen-float-picture", { x: -300, y: -500 });
     await shown.clock!.runFor(1_000);
     expect(shown.storage()["mewla:phone_float_corner"]).toBe("top-left");
-    // A drag is not a tap: still the same screen.
-    expect(on(shown, 1)).toBe(true);
+    // With the controls showing a tap would have opened Screen.
+    expect(shown.shows("id:screen-page")).toBe(false);
+  }, 25_000);
+
+  test("swiped down past the bottom, the window goes as Hide does", async () => {
+    const shown = await two();
+    await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    await shown.drag("id:screen-float-picture", { x: 0, y: 420 });
+    await shown.clock!.runFor(1_000);
+    await shown.waitUntil(() => Object.entries(shown.storage()).some(([key, value]) => key.startsWith("mewla:screen_float_hidden:") && value.includes("display:")));
+  }, 25_000);
+
+  test("the inner corner resizes the window, the shape kept", async () => {
+    const shown = await two();
+    await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    const before = shown.layout("id:screen-float")!;
+    // Anchored bottom right: the grip is top left, and dragging it out grows the window.
+    await shown.drag("id:screen-float-resize", { x: -60, y: -60 });
+    await shown.clock!.runFor(1_000);
+    const after = shown.layout("id:screen-float")!;
+    expect(after.width).toBeGreaterThan(before.width + 20);
+    expect(Math.abs(after.width / after.height - before.width / before.height)).toBeLessThan(0.05);
+    expect(Number(shown.storage()["mewla:phone_float_size"])).toBeGreaterThan(0.45);
+  }, 25_000);
+
+  test("two fingers apart make the window larger", async () => {
+    const shown = await two();
+    await shown.waitFor("id:screen-float", { timeout: 10_000 });
+    const before = shown.layout("id:screen-float")!;
+    const mid = { x: before.width / 2, y: before.height / 2 };
+    await shown.touch([
+      { id: 1, actions: [{ type: "down", target: "id:screen-float", position: { x: mid.x - 20, y: mid.y } }, { type: "move", position: { x: mid.x - 50, y: mid.y } }, { type: "move", position: { x: mid.x - 80, y: mid.y } }, { type: "up" }] },
+      { id: 2, actions: [{ type: "down", target: "id:screen-float", position: { x: mid.x + 20, y: mid.y } }, { type: "move", position: { x: mid.x + 50, y: mid.y } }, { type: "move", position: { x: mid.x + 80, y: mid.y } }, { type: "up" }] },
+    ]);
+    await shown.clock!.runFor(1_000);
+    expect(shown.layout("id:screen-float")!.width).toBeGreaterThan(before.width + 20);
   }, 25_000);
 });

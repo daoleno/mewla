@@ -2,9 +2,9 @@ import { withoutSessionId } from "../sessions/listRow";
 import type { AgentDisplay } from "./screen";
 
 /**
- * Screen's stage: one agent's display at a time, full bleed, with one hard switch (Take over / Give back).
- * While the person holds a browser display from a phone, the agent's window is laid out for the phone
- * (the display viewer's `fit`); this is the model of what the stage shows and when it asks.
+ * Screen's stage: one agent's display at a time, full bleed. The person and the agent share it: what the person does
+ * reaches it at once and the agent is told. While the stage shows a browser display, the agent's display takes the
+ * view's shape (the display viewer's `fit`); this is the model of what the stage shows and when it asks.
  */
 
 /** One agent on the stage's switcher. */
@@ -13,17 +13,15 @@ export interface StageAgent {
   name: string;
   /** The person stopped it. */
   stopped: boolean;
-  /** Someone holds it: this device (`holding`) or another. */
-  held: boolean;
   /** Acting now (it used its display within the last few seconds). */
   acting: boolean;
-  /** A browser window is on it: taking it over lays the page out for the phone. */
+  /** A browser window is on it: viewing it lays the page out for the view. */
   browser: boolean;
   /** A page its agent left for the person and then ended: named by the page, no agent to stop; Close ends it. */
   handoff: boolean;
-  /** Its agent left the page for the person (and may still wait on them): the view opens taken over. */
+  /** Its agent left the page for the person (and may still wait on them). */
   left: boolean;
-  /** The person has it on the computer's own screen, in front: Done puts it back. */
+  /** The person has it on the computer's own screen, in front: Put back returns it. */
   front: boolean;
 }
 
@@ -39,21 +37,12 @@ export function stageAgents(displays: readonly AgentDisplay[], names: (id: strin
     // A page left for the person is its page's, not the Worker's that ended.
     name: display.handoff ? display.name?.trim() || LEFT_PAGE : stageName(display, names(display.id)),
     stopped: !display.handoff && !!display.stopped,
-    held: display.control === "person",
     acting: !display.handoff && display.idle_s === 0,
     browser: (display.browser ?? 0) > 0,
     handoff: !!display.handoff,
     left: !!display.left || !!display.handoff,
     front: !!display.front,
   }));
-}
-
-/**
- * Whether a view that just went live takes its agent over by itself: a page left for the person (the agent is waiting
- * on them, or gone), once per view, unless someone else holds it or it is on the computer's own screen.
- */
-export function takesOverOnOpen(agent: Pick<StageAgent, "left" | "held" | "front"> | null): boolean {
-  return !!agent && agent.left && !agent.held && !agent.front;
 }
 
 /** A page left for the person whose page the computer could not name. */
@@ -85,7 +74,7 @@ export const MIN_FIT_WIDTH = 240;
 export const MIN_FIT_HEIGHT = 160;
 
 /**
- * Whether a held display should be laid out (again) for the view: the first time, when the width changes
+ * Whether a display should be laid out (again) for the view: the first time, when the width changes
  * (the phone turned, a window was resized) or the height grows. A height that only shrinks is the
  * keyboard coming up: the page keeps its layout and the view pans to the field instead.
  */

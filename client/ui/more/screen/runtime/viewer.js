@@ -625,9 +625,9 @@ export function mountScreenViewer(container, post) {
       case "text": if (live()) typeText(message.text, message.mods); break;
       case "key": if (live()) withModifiers(message.mods, () => sendKey(keysymNamed(message.key), null)); break;
       case "signal": if (video) video.signal(message.signal); break;
-      // A window laid out for the phone is used like a phone's page: no pointer drawn, no zoom button.
-      case "layout":
-        run(control.setHandle(!message.reflowed));
+      // The floating window is for watching: no pointer handle, no zoom button.
+      case "controls":
+        run(control.setHandle(!!message.on));
         drawZoom();
         break;
       case "computer":

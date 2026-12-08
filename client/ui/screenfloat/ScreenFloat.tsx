@@ -1,18 +1,23 @@
-import { cleanup, computed, createMotion, effect, keyboardFrame, PanResponder, reduceMotion, safeArea, signal, Storage, Text, untracked, View, windowSize, type JSX } from "nsh";
+import { cleanup, computed, createMotion, effect, keyboardFrame, PanResponder, reduceMotion, safeArea, signal, Storage, Text, untracked, View, windowSize, type GestureResponderEvent, type JSX } from "nsh";
 import { Button } from "nsh/base";
+import { motion } from "../../core/motion/tokens";
 import {
   DEFAULT_FLOAT_CORNER,
   DOCK,
   FLOAT_CORNER_KEY,
   FLOAT_DEFAULT,
   FLOAT_SIZE_KEY,
+  anchoredScale,
   clampFloatFraction,
+  dismissedDown,
   dockedCorner,
+  FLOAT_CONTROLS_MS,
   floatOrigin,
   floatSize,
   nearestFloatCorner,
   parseFloatCorner,
   parseFloatFraction,
+  pinchedFloatWidth,
   resizedFloatWidth,
   toggledFloatFraction,
   type FloatCorner,
@@ -26,17 +31,20 @@ const EDGE = 12;
 const HEADER = 56;
 /** The chat composer, with room for a few lines of draft: the window stays above it. */
 const COMPOSER = 140;
-const BAR = 30;
-/** The resize handle: a touch area around a small grip in the window's inner corner. */
-const HANDLE = 32;
-/** Two taps on the title this close together are a double tap; a single tap waits this long before it goes to the next screen. */
+/** The corner grip's touch area, in the window's inner corner. */
+const HANDLE = 36;
+/** Two taps this close together are a double tap. */
 const DOUBLE_TAP_MS = 300;
-/** The window gliding to its corner, as v0.3.1's (220 ms, ease out). */
-const SNAP_MS = 220;
+/** How far (pt) a finger may wander and still be a tap on the picture. */
+const TAP_SLOP = 6;
+/** A flick carries the window this much further than the finger (velocity × this). */
+const FLICK = 0.08;
+const ENTER = [...motion.ease.enter] as [number, number, number, number];
+const EXIT = [...motion.ease.exit] as [number, number, number, number];
 /** One breath of the attention ring, in and out as v0.3.1's. */
 const BREATH_MS = 700;
 
-/** One entry of the window's menu (an action sheet). */
+/** One entry of the window's menu: in ⋯ (an action sheet), or, when Stop is the only one, Stop on its own. */
 export interface FloatMenuItem {
   id: string;
   label: string;
@@ -45,7 +53,7 @@ export interface FloatMenuItem {
 }
 
 export interface ScreenFloatProps {
-  /** Width over height of the picture; the window is exactly that shape under its bar. */
+  /** Width over height of the picture; the window is exactly that shape. */
   ratio: () => number;
   title: () => string;
   /** How many screens may show here, and which this is; more than one, a tap on the title goes to the next. */
@@ -88,10 +96,19 @@ function loadPlace(): void {
     .catch(() => undefined);
 }
 
+/** The distance between the first two fingers. */
+function spread(e: GestureResponderEvent): number | null {
+  const touches = e.nativeEvent?.touches ?? e.touches;
+  if (!touches || touches.length < 2) return null;
+  return Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
+}
+
 /**
- * The one floating window for every agent screen: Phone use, an agent's Linux display, the Mac. It owns
- * position, corners, size, the bar and the menu; what it shows is the hosted live view, which is also the
- * input surface, so only the bar drags. Mounted once above the app's sections by ScreenFloatHost.
+ * The one floating window for every agent screen: Phone use, an agent's display, the Mac. Like a system
+ * picture-in-picture, the picture is the whole window: it follows a finger and settles in the nearest corner,
+ * a pinch or the inner corner resizes it, a swipe down past the bottom hides it. Its few controls
+ * (the title, Stop or ⋯, Hide and Open) come with the window and with a tap, and fade by themselves; a tap on the picture while they show opens the
+ * screen's full view. Mounted once above the app's sections by ScreenFloatHost.
  */
 export function ScreenFloat(props: ScreenFloatProps) {
   loadPlace();
@@ -124,109 +141,233 @@ export function ScreenFloat(props: ScreenFloatProps) {
       bottom: window.height - (keyboard > 0 ? keyboard : Math.max(insets.bottom, props.bottomInset?.() ?? 0)) - (props.typing?.() ? 0 : COMPOSER),
     };
   };
-  // The picture has the screen's exact shape, so it fills its place; the window never reaches the composer or the keyboard.
+  // The picture has the screen's exact shape, so it fills the window; the window never reaches the composer or the keyboard.
   const picture = () => {
     const a = area();
     if (docked()) {
       // The strip's width, unless the height cannot hold that at the screen's shape.
-      const width = Math.max(0, Math.min(a.right - a.left - 2 * EDGE, (a.bottom - a.top - 2 * EDGE - BAR - extra()) * ratio()));
+      const width = Math.max(0, Math.min(a.right - a.left - 2 * EDGE, (a.bottom - a.top - 2 * EDGE - extra()) * ratio()));
       return { width, height: width / ratio() };
     }
-    return floatSize(ratio(), fraction(), { width: a.right - a.left, height: windowSize().height }, Math.max(0, a.bottom - a.top - 2 * EDGE - BAR - extra()));
+    return floatSize(ratio(), fraction(), { width: a.right - a.left, height: windowSize().height }, Math.max(0, a.bottom - a.top - 2 * EDGE - extra()));
   };
-  const size = () => ({ width: picture().width, height: picture().height + BAR + extra() });
+  const size = () => ({ width: picture().width, height: picture().height + extra() });
+  const origin = () => floatOrigin(place(), area(), size(), EDGE);
 
-  // While a finger moves it, the window follows the finger; let go, it goes to the nearest corner.
-  const drag = signal<{ dx: number; dy: number } | null>(null);
-  const origin = () => {
-    const o = floatOrigin(place(), area(), size(), EDGE);
-    const d = drag();
-    return d ? { x: o.x + d.dx, y: o.y + d.dy } : o;
+  // Every move is the window's transform, run natively: the layout changes only when a finger lets go.
+  const glide = createMotion();
+  const settle = (from: { tx: number; ty: number; scale?: number }) => {
+    glide.translateX.set(from.tx);
+    glide.translateY.set(from.ty);
+    glide.scale.set(from.scale ?? 1);
+    void glide.play({ keyframes: { translateX: [from.tx, 0], translateY: [from.ty, 0], scale: [from.scale ?? 1, 1] }, spring: motion.spring });
   };
-  // Let go, the window stands at its new corner and glides there natively from where the finger left it
-  // (with less motion asked for, it is there at once).
-  const settle = createMotion();
-  const bar = PanResponder.create({
-    // The bar's buttons take a tap; a move of a few points is a drag, wherever it began on the bar.
-    onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6,
-    onPanResponderGrant: () => settle.reset(),
-    onPanResponderMove: (_e, g) => drag.set({ dx: g.dx, dy: g.dy }),
-    onPanResponderRelease: (_e, g) => {
-      untracked(() => {
-        const start = floatOrigin(place(), area(), size(), EDGE);
-        const left = { x: start.x + g.dx, y: start.y + g.dy };
-        // A flick carries a little further than the finger.
-        const center = { x: left.x + g.vx * 0.08 + size().width / 2, y: left.y + g.vy * 0.08 + size().height / 2 };
-        const nearest = nearestFloatCorner(center, area());
-        // Docked, the strip has one side: only top or bottom changes, and the side kept is the one it had.
-        const next = docked() ? (`${nearest.split("-")[0]}-${corner().split("-")[1]}` as FloatCorner) : nearest;
-        const end = floatOrigin(docked() ? dockedCorner(next) : next, area(), size(), EDGE);
-        settle.translateX.set(left.x - end.x);
-        settle.translateY.set(left.y - end.y);
-        drag.set(null);
-        corner.set(next);
-        void settle.play({ keyframes: { translateX: [left.x - end.x, 0], translateY: [left.y - end.y, 0] }, duration: SNAP_MS, easing: "easeOut" });
-        void Storage.setItem(FLOAT_CORNER_KEY, next).catch(() => undefined);
-      });
-    },
-    onPanResponderTerminate: () => drag.set(null),
-  });
 
-  // The handle in the inner corner resizes with one finger along the diagonal.
-  let startWidth = 0;
-  const handle = PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onPanResponderGrant: () => {
-      startWidth = untracked(size).width;
-    },
-    onPanResponderMove: (_e, g) => {
-      untracked(() => fraction.set(clampFloatFraction(resizedFloatWidth(startWidth, ratio(), { x: g.dx, y: g.dy }, corner()) / (area().right - area().left))));
-    },
-    onPanResponderRelease: () => void Storage.setItem(FLOAT_SIZE_KEY, String(untracked(fraction))).catch(() => undefined),
-  });
+  // The controls: shown as the window comes (so the person sees whose it is and where Stop is) and by a tap, gone a
+  // few seconds later.
+  const controls = signal(false);
+  const fade = createMotion({ initial: { opacity: 0 } });
+  let hideTimer: ReturnType<typeof setTimeout> | null = null;
+  const stopHideTimer = () => {
+    if (hideTimer !== null) clearTimeout(hideTimer);
+    hideTimer = null;
+  };
+  const hideControls = () => {
+    stopHideTimer();
+    void fade.play({ keyframes: { opacity: [1, 0] }, duration: motion.dur.base, easing: EXIT }).then(({ finished }) => finished && controls.set(false));
+  };
+  const showControls = () => {
+    stopHideTimer();
+    if (!untracked(controls)) {
+      controls.set(true);
+      void fade.play({ keyframes: { opacity: [0, 1] }, duration: motion.dur.fast, easing: ENTER });
+    }
+    hideTimer = setTimeout(hideControls, FLOAT_CONTROLS_MS);
+  };
+  cleanup(stopHideTimer);
+  untracked(showControls);
 
-  // A tap on the title goes to the next screen once no second tap follows; two quick taps go between the
-  // default and the large size and stay on this screen.
+  // A tap shows the controls; with them showing, a tap opens the full view; two quick taps go between the default
+  // and the large size.
   let lastTap = 0;
-  let pendingCycle: ReturnType<typeof setTimeout> | null = null;
-  const cancelCycle = () => {
-    if (pendingCycle !== null) clearTimeout(pendingCycle);
-    pendingCycle = null;
+  let pendingOpen: ReturnType<typeof setTimeout> | null = null;
+  const cancelOpen = () => {
+    if (pendingOpen !== null) clearTimeout(pendingOpen);
+    pendingOpen = null;
   };
-  cleanup(cancelCycle);
-  const tapTitle = () => {
+  cleanup(cancelOpen);
+  const toggleSize = () => {
+    const next = toggledFloatFraction(untracked(fraction));
+    fraction.set(next);
+    void Storage.setItem(FLOAT_SIZE_KEY, String(next)).catch(() => undefined);
+  };
+  const tapPicture = () => {
     const now = Date.now();
-    if (now - lastTap < DOUBLE_TAP_MS) {
+    if (now - lastTap < DOUBLE_TAP_MS && !untracked(docked)) {
       lastTap = 0;
-      cancelCycle();
-      const next = toggledFloatFraction(fraction());
-      fraction.set(next);
-      void Storage.setItem(FLOAT_SIZE_KEY, String(next)).catch(() => undefined);
+      cancelOpen();
+      toggleSize();
       return;
     }
     lastTap = now;
-    if (props.count() <= 1) return;
-    cancelCycle();
-    pendingCycle = setTimeout(() => {
-      pendingCycle = null;
-      props.onCycle();
+    if (!untracked(controls)) {
+      showControls();
+      return;
+    }
+    cancelOpen();
+    pendingOpen = setTimeout(() => {
+      pendingOpen = null;
+      props.onOpen();
     }, DOUBLE_TAP_MS);
   };
 
-  const openMenu = async () => {
-    const items = props.menu();
+  // The whole window follows a finger; two fingers resize it. Let go, it settles in the nearest corner, or, swiped
+  // down past the bottom, it goes.
+  let pinch: { from: number; width: number } | null = null;
+  let resized: number | null = null;
+  const commitWidth = (visual: number) => {
+    const a = untracked(area);
+    fraction.set(clampFloatFraction(visual / Math.max(1, a.right - a.left)));
+    void Storage.setItem(FLOAT_SIZE_KEY, String(untracked(fraction))).catch(() => undefined);
+    const after = untracked(size);
+    // From the size the finger left it at, at the same corner, to the size it is now.
+    settle(anchoredScale(untracked(place), after, visual / Math.max(1, after.width)));
+  };
+  const scaleTo = (width: number) => {
+    const now = untracked(size);
+    const s = width / Math.max(1, now.width);
+    const shift = anchoredScale(untracked(place), now, s);
+    glide.scale.set(s);
+    glide.translateX.set(shift.tx);
+    glide.translateY.set(shift.ty);
+  };
+  // The corner grip has the finger: the window does not take it over.
+  let gripping = false;
+  // The window has the finger from the first touch on the picture (no button there to hand it over: on Android the
+  // picture's native view would keep it, and the page under the window would scroll); one that barely moves is a tap.
+  let moved = false;
+  const pan = PanResponder.create({
+    onStartShouldSetPanResponder: () => !gripping,
+    onStartShouldSetPanResponderCapture: (e) => !gripping && spread(e) !== null && !untracked(docked),
+    // The controls take a tap; a move of a few points is the window's, wherever it began.
+    onMoveShouldSetPanResponderCapture: (e, g) => !gripping && ((spread(e) !== null && !untracked(docked)) || Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6),
+    onPanResponderGrant: () => {
+      glide.stop();
+      pinch = null;
+      resized = null;
+      moved = false;
+    },
+    onPanResponderMove: (e, g) => {
+      if (!moved && Math.abs(g.dx) <= TAP_SLOP && Math.abs(g.dy) <= TAP_SLOP && spread(e) === null) return;
+      if (!moved) cancelOpen();
+      moved = true;
+      untracked(() => {
+        const apart = docked() ? null : spread(e);
+        if (apart !== null) {
+          pinch ??= { from: apart, width: size().width };
+          resized = pinchedFloatWidth(pinch.width, pinch.from, apart, area().right - area().left);
+          scaleTo(resized);
+          return;
+        }
+        if (pinch) return; // a finger of a pinch that lifts first does not drag the window
+        glide.translateX.set(g.dx);
+        glide.translateY.set(g.dy);
+      });
+    },
+    onPanResponderRelease: (_e, g) => {
+      if (!moved) {
+        tapPicture();
+        return;
+      }
+      untracked(() => {
+        if (resized !== null) {
+          commitWidth(resized);
+          pinch = null;
+          resized = null;
+          return;
+        }
+        if (pinch) {
+          pinch = null;
+          settle({ tx: 0, ty: 0 });
+          return;
+        }
+        const start = origin();
+        const left = { x: start.x + g.dx, y: start.y + g.dy };
+        const box = size();
+        const center = { x: left.x + g.vx * FLICK + box.width / 2, y: left.y + g.vy * FLICK + box.height / 2 };
+        if (!docked() && dismissedDown(center, { dx: g.dx, dy: g.dy }, area())) {
+          void glide.play({ keyframes: { translateX: [g.dx, g.dx], translateY: [g.dy, windowSize().height - start.y], opacity: [1, 0] }, duration: motion.dur.base, easing: EXIT }).then(() => {
+            props.onHide();
+            glide.reset();
+          });
+          return;
+        }
+        const nearest = nearestFloatCorner(center, area());
+        // Docked, the strip has one side: only top or bottom changes, and the side kept is the one it had.
+        const next = docked() ? (`${nearest.split("-")[0]}-${corner().split("-")[1]}` as FloatCorner) : nearest;
+        const end = floatOrigin(docked() ? dockedCorner(next) : next, area(), box, EDGE);
+        corner.set(next);
+        settle({ tx: left.x - end.x, ty: left.y - end.y });
+        void Storage.setItem(FLOAT_CORNER_KEY, next).catch(() => undefined);
+      });
+    },
+    onPanResponderTerminate: () => {
+      pinch = null;
+      resized = null;
+      settle({ tx: 0, ty: 0 });
+    },
+  });
+
+  // The inner corner resizes with one finger along the diagonal, the shape locked; a flick carries on a little.
+  let startWidth = 0;
+  const handle = PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => {
+      gripping = true;
+      glide.stop();
+      startWidth = untracked(size).width;
+    },
+    onPanResponderMove: (_e, g) => untracked(() => scaleTo(clampWidth(resizedFloatWidth(startWidth, ratio(), { x: g.dx, y: g.dy }, place())))),
+    onPanResponderRelease: (_e, g) => {
+      gripping = false;
+      untracked(() => commitWidth(clampWidth(resizedFloatWidth(startWidth, ratio(), { x: g.dx + g.vx * FLICK, y: g.dy + g.vy * FLICK }, place()))));
+    },
+    onPanResponderTerminate: () => {
+      gripping = false;
+      settle({ tx: 0, ty: 0 });
+    },
+  });
+  const clampWidth = (width: number) => {
+    const span = area().right - area().left;
+    return clampFloatFraction(width / Math.max(1, span)) * span;
+  };
+
+  const tapTitle = () => {
+    showControls();
+    if (props.count() > 1) props.onCycle();
+  };
+  const openMenu = async (items: FloatMenuItem[]) => {
+    stopHideTimer();
     const answer = await showAlert({
       title: props.title(),
       presentation: "actionSheet",
       actions: [...items.map((item) => ({ id: item.id, label: item.label, role: item.destructive ? ("destructive" as const) : undefined })), { id: "cancel", label: "Cancel", role: "cancel" as const }],
     }).catch(() => null);
     items.find((item) => item.id === answer?.action)?.run();
+    if (untracked(controls)) hideTimer = setTimeout(hideControls, FLOAT_CONTROLS_MS);
+  };
+  // Stop alone stands as its own button; with more to choose from, all of it is in ⋯.
+  const stop = () => {
+    const items = props.menu();
+    return items.length === 1 && items[0].id === "stop" ? items[0] : null;
   };
 
   const cycles = () => props.count() > 1;
-  // The handle sits in the corner opposite the one the window is anchored to, so dragging it outward grows the window.
+  // The grip sits in the corner opposite the one the window is anchored to, so dragging it outward grows the window.
   const handleLeft = () => place().endsWith("right");
   const handleTop = () => place().startsWith("bottom");
+  const icon = "size-11 items-center justify-center rounded-full active:bg-white/20";
 
   // Until the window's size is known the float would have none: nothing to press, so nothing is drawn.
   const sized = computed(() => windowSize().width > 0);
@@ -235,41 +376,53 @@ export function ScreenFloat(props: ScreenFloatProps) {
   function frame() {
   return (
     <View
+      {...pan.panHandlers}
       testID="screen-float"
       accessibilityLabel={`Screen of ${props.title()}`}
-      class="absolute overflow-hidden rounded-lg bg-card shadow-lg"
-      style={{ left: origin().x, top: origin().y, width: size().width, height: size().height, transform: settle.transform }}
+      class="absolute overflow-hidden rounded-2xl bg-black shadow-float"
+      style={{ left: origin().x, top: origin().y, width: size().width, height: size().height, opacity: glide.opacity, transform: glide.transform }}
     >
-      <View {...bar.panHandlers} class="flex-row items-center gap-0.5 pl-2.5 pr-0.5" style={{ height: BAR, backgroundColor: "rgba(24,24,24,0.94)" }}>
-        <Button testID="screen-float-title" accessibilityLabel={cycles() ? `${props.title()}, ${props.index() + 1} of ${props.count()}, show the next` : props.title()} onPress={tapTitle} class="h-full flex-1 justify-center">
-          <Text class="text-caption line-clamp-1" style={{ color: "#fff" }}>{cycles() ? `${props.title()}  ${props.index() + 1}/${props.count()}` : props.title()}</Text>
-        </Button>
-        <If when={props.keyboard?.()}><Button hitSlop={8} testID="screen-float-keyboard" accessibilityLabel={props.keyboard!()!.open ? "Hide keyboard" : "Show keyboard"} onPress={() => props.keyboard?.()?.toggle()}
-            class="size-7 items-center justify-center rounded-md" style={{ backgroundColor: props.keyboard!()!.open ? "rgba(255,255,255,0.22)" : "transparent" }}>
-            <Icon name="keyboard" size={15} tone="canvas" />
-          </Button></If>
-        <Button hitSlop={8} testID="screen-float-options" accessibilityLabel={`Options for ${props.title()}`} onPress={() => void openMenu()} class="size-7 items-center justify-center">
-          <Icon name="more-horizontal" size={15} tone="canvas" />
-        </Button>
-        <Button hitSlop={8} testID="screen-float-open" accessibilityLabel="Open" onPress={props.onOpen} class="size-7 items-center justify-center">
-          <Icon name="expand" size={15} tone="canvas" />
-        </Button>
-        <Button hitSlop={8} testID="screen-float-hide" accessibilityLabel="Hide" onPress={props.onHide} class="size-7 items-center justify-center">
-          <Icon name="close" size={15} tone="canvas" />
-        </Button>
-      </View>
-      <View class="bg-popover" style={{ width: picture().width, height: picture().height + extra() }}>{props.children(picture)}</View>
-      <View class="absolute inset-0 rounded-lg border border-border" style={{ pointerEvents: "none" }} />
+      <View style={{ width: picture().width, height: picture().height + extra() }}>{props.children(picture)}</View>
+      {/* Over the picture: its touches are the window's (a tap, a drag, a pinch), never the remote page's. */}
+      <View testID="screen-float-picture" accessibilityLabel={`Show controls for ${props.title()}`} role="button" class="absolute inset-x-0 top-0" style={{ height: picture().height }} />
+      <If when={controls()}>
+        {/* Between the buttons, a tap goes through to the picture (it opens the full view). */}
+        <View testID="screen-float-controls" class="absolute inset-x-0 top-0 justify-between" style={{ height: picture().height, opacity: fade.opacity, backgroundColor: "rgba(0,0,0,0.38)", pointerEvents: "box-none" }}>
+          <View class="flex-row items-center pr-0.5" style={{ paddingLeft: handleTop() && handleLeft() && !docked() ? HANDLE - 4 : 12, pointerEvents: "box-none" }}>
+            <Button testID="screen-float-title" accessibilityLabel={cycles() ? `${props.title()}, ${props.index() + 1} of ${props.count()}, show the next` : props.title()} onPress={tapTitle} class="min-h-[44px] min-w-0 flex-1 justify-center">
+              <Text class="text-sub font-semibold text-white line-clamp-1">{cycles() ? `${props.title()}  ${props.index() + 1}/${props.count()}` : props.title()}</Text>
+            </Button>
+            <Button testID="screen-float-hide" accessibilityLabel="Hide" onPress={props.onHide} class={icon}>
+              <Icon name="close" size={18} tone="onBlack" />
+            </Button>
+          </View>
+          <View class="flex-row items-center justify-between px-0.5 pb-0.5" style={{ paddingLeft: !handleTop() && handleLeft() && !docked() ? HANDLE - 4 : 2, paddingRight: !handleTop() && !handleLeft() && !docked() ? HANDLE - 4 : 2, pointerEvents: "box-none" }}>
+            <View class="flex-row items-center" style={{ pointerEvents: "box-none" }}>
+              <If when={stop()}>{(item) => <Button testID="screen-float-stop" accessibilityLabel={`Stop ${props.title()}`} onPress={() => item().run()} class={icon}><Icon name="stop" size={18} tone="seal" /></Button>}</If>
+              <If when={props.keyboard?.()}>{(kb) => <Button testID="screen-float-keyboard" accessibilityLabel={kb().open ? "Hide keyboard" : "Show keyboard"} onPress={() => kb().toggle()} class={`${icon} ${kb().open ? "bg-white/20" : ""}`}><Icon name="keyboard" size={18} tone="onBlack" /></Button>}</If>
+              <If when={!stop() && props.menu().length > 0}><Button testID="screen-float-options" accessibilityLabel={`Options for ${props.title()}`} onPress={() => void openMenu(props.menu())} class={icon}>
+                  <Icon name="more-horizontal" size={18} tone="onBlack" />
+                </Button></If>
+            </View>
+            <Button testID="screen-float-open" accessibilityLabel={`Open ${props.title()}`} onPress={props.onOpen} class="size-11 items-center justify-center rounded-full bg-white/20 active:bg-white/30">
+              <Icon name="expand" size={18} tone="onBlack" />
+            </Button>
+          </View>
+        </View>
+      </If>
+      {/* A hairline, so the black window keeps its edge on a dark page; no frame of its own. */}
+      <View class="absolute inset-0 rounded-2xl border border-white/10" style={{ pointerEvents: "none" }} />
       <If when={props.attention?.()}><AttentionRing /></If>
-      {/* Docked, the strip sets the size. */}
+      {/* Docked, the strip sets the size. The grip is drawn with the controls; its corner resizes at any time. */}
       <If when={!docked()}>
-        <View {...handle.panHandlers} testID="screen-float-resize" accessibilityLabel="Resize" class="absolute p-2"
-          style={{ width: HANDLE, height: HANDLE, ...(handleLeft() ? { left: 0 } : { right: 0 }), ...(handleTop() ? { top: BAR } : { bottom: 0 }) }}>
-          <View class={handleTop() ? "border-white/90" : "border-muted-foreground"} style={{
-            width: 14, height: 14,
-            ...(handleLeft() ? { borderLeftWidth: 3 } : { borderRightWidth: 3 }),
-            ...(handleTop() ? { borderTopWidth: 3 } : { borderBottomWidth: 3 }),
-          }} />
+        <View {...handle.panHandlers} testID="screen-float-resize" accessibilityLabel="Resize" class="absolute items-center justify-center"
+          style={{ width: HANDLE, height: HANDLE, ...(handleLeft() ? { left: 0 } : { right: 0 }), ...(handleTop() ? { top: 0 } : { bottom: 0 }) }}>
+          <If when={controls()}><View style={{
+            width: 12, height: 12, opacity: fade.opacity, borderColor: "rgba(255,255,255,0.9)",
+            ...(handleLeft() ? { borderLeftWidth: 2.5 } : { borderRightWidth: 2.5 }),
+            ...(handleTop() ? { borderTopWidth: 2.5 } : { borderBottomWidth: 2.5 }),
+            ...(handleLeft() && handleTop() ? { borderTopLeftRadius: 6 } : handleLeft() ? { borderBottomLeftRadius: 6 } : handleTop() ? { borderTopRightRadius: 6 } : { borderBottomRightRadius: 6 }),
+          }} /></If>
         </View>
       </If>
     </View>
@@ -288,5 +441,5 @@ function AttentionRing() {
     void breath.play({ keyframes: { opacity: [1, 0.2] }, duration: BREATH_MS, easing: "easeInOut", iterations: "infinite", direction: "alternate" });
   });
   cleanup(() => breath.stop());
-  return <View testID="screen-float-attention" class="absolute inset-0 rounded-lg border-[3px] border-seal" style={{ pointerEvents: "none", opacity: breath.opacity }} />;
+  return <View testID="screen-float-attention" class="absolute inset-0 rounded-2xl border-[3px] border-seal" style={{ pointerEvents: "none", opacity: breath.opacity }} />;
 }

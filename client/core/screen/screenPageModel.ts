@@ -292,10 +292,10 @@ export function screenAgents(status: Pick<ScreenStatus, "agent" | "agents"> | nu
 /**
  * What Screen does with a computer's status. A device on the computer itself looks at the very screen the
  * viewer would stream, so a live view is a mirror of itself: it never opens one (no capture stream either),
- * and shows which agents use the screen with Stop instead. Elsewhere an agent at work waits for the person
- * to choose Watch or Take over, and a free screen opens.
+ * and shows which agents use the screen with Stop instead. Elsewhere an agent at work is offered to watch (the
+ * person shares the screen with it), and a free screen opens.
  */
-export function screenEntry(status: ScreenStatus, how: "auto" | "takeOver" | "watch" = "auto"): ScreenEntry {
+export function screenEntry(status: ScreenStatus, how: "auto" | "watch" = "auto"): ScreenEntry {
   if (!status.ready) return "setup";
   if (status.local) return "local";
   if (how === "auto" && screenAgents(status).length > 0) return "agent";

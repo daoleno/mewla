@@ -1,5 +1,4 @@
 import { cleanup, computed, effect, signal, Storage, Text, untracked, View, type JSX, lifecycle } from "nsh";
-import { Button } from "nsh/base";
 import { floatPlaceholder, phoneMode } from "../../core/phone/setup";
 import {
   displayShown,
@@ -25,6 +24,7 @@ import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresent
 import type { StoredServer } from "../../core/storedServerContract";
 import { Spinner } from "../kit/kit";
 import { LINUX_MODIFIERS, MAC_MODIFIERS, RemoteSession, RemoteView } from "../more/screen/RemoteView";
+import { RESHAPE_SETTLE_MS } from "../../core/screen/stage";
 import { PhoneLiveView } from "../phone/contract";
 import { phoneAvailable, phoneControl, phoneStatus } from "../phone/state";
 import { current, workers } from "../session";
@@ -45,8 +45,8 @@ export interface ScreenFloatHostProps {
   /** The page the person is on: whose it is, and whether it is Screen or the Phone page (on screen, not just mounted under a hidden tab). */
   page: () => FloatPage;
   onOpenPhone: () => void;
-  /** Opens Screen (for a display, its Worker's; `takeOver` takes it over as it opens). */
-  onOpenScreen: (worker: string | null, takeOver?: boolean) => void;
+  /** Opens Screen (for a display, at its Worker's). */
+  onOpenScreen: (worker: string | null) => void;
   /** What lies under the window's area at the bottom (the tab bar). */
   bottomInset?: () => number;
   /** What lies left of it (the wide layout's left pane). */
@@ -162,7 +162,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
     for (const display of displays()) {
       const worker = list.find((candidate) => candidate.id === display.id);
       const key = `display:${display.id}`;
-      if (displayShown(display, { running: worker ? isWorkerActivelyRunning(worker.status) : false, shown: shown.has(key), holding: false })) {
+      if (displayShown(display, { running: worker ? isWorkerActivelyRunning(worker.status) : false, shown: shown.has(key) })) {
         out.push(displaySource(display, worker?.name));
       }
     }
@@ -262,7 +262,6 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
         source={live}
         {...shared(first.key)}
         onOpen={() => props.onOpenScreen(first.kind === "display" ? first.owner : null)}
-        onTakeOver={() => props.onOpenScreen(first.kind === "display" ? first.owner : null, first.kind === "display")}
         onChanged={refresh}
         onHide={onHide}
         onGiveUp={() => closed.set(new Set([...closed(), first.key]))}
@@ -330,9 +329,9 @@ function PhoneContent(props: FloatProps) {
           <View class="absolute inset-0" style={{ pointerEvents: "none" }}>
             <PhoneLiveView class="flex-1" fps={PHONE_FPS} maxWidth={Math.min(FRAME_MAX, Math.max(FRAME_MIN, Math.ceil((picture().width * 3) / FRAME_STEP) * FRAME_STEP))} />
           </View>
-          <If when={placeholder()}><View testID="screen-float-placeholder" class="absolute inset-0 items-center justify-center gap-2 bg-card p-3" style={{ pointerEvents: "none" }}>
-              <If when={!placeholder()!.failed}><Spinner size={20} tone="faint" /></If>
-              <If when={placeholder()!.text}><Text class={`text-center text-caption ${placeholder()!.failed ? "text-destructive" : "text-muted-foreground"}`}>{placeholder()!.text!}</Text></If>
+          <If when={placeholder()}><View testID="screen-float-placeholder" class="absolute inset-0 items-center justify-center gap-2 bg-black p-3" style={{ pointerEvents: "none" }}>
+              <If when={!placeholder()!.failed}><Spinner size={20} tone="onBlackSoft" /></If>
+              <If when={placeholder()!.text}><Text class={`text-center text-caption ${placeholder()!.failed ? "text-destructive" : "text-white/70"}`}>{placeholder()!.text!}</Text></If>
             </View></If>
         </View>
       )}
@@ -342,8 +341,6 @@ function PhoneContent(props: FloatProps) {
 
 interface RemoteContentProps extends FloatProps {
   server: StoredServer;
-  /** Opens the screen's stage taken over (a display), or the stage (the Mac's, where Take over is). */
-  onTakeOver: () => void;
   /** The agent's display or control changed here: read the computer again. */
   onChanged: () => void;
   /** The view ended and cannot come back: the window closes itself. */
@@ -353,13 +350,17 @@ interface RemoteContentProps extends FloatProps {
 
 /**
  * A Linux display or the Mac's screen, to watch: the same live picture as Screen's stage, too small to use.
- * A tap opens the stage; Take over in the menu opens it taken over.
+ * A tap opens the stage.
  */
 function RemoteContent(props: RemoteContentProps) {
   const first = untracked(props.source);
   const target = screenTarget(first);
   const display = first.kind === "display";
-  const session = new RemoteSession(props.server, { watch: target?.watch, worker: target?.worker, route: target?.route, align: "center" });
+  // An agent's display takes the window's own shape once it is large enough to lay a page out for (MIN_FIT), after a
+  // resize has settled; the window keeps the shape it opened with, so the two never chase each other. No pointer handle
+  // or zoom button: the window is for watching.
+  const session = new RemoteSession(props.server, { watch: target?.watch, worker: target?.worker, route: target?.route, align: "center", controls: false, reflow: display, fitSettleMs: display ? RESHAPE_SETTLE_MS : 0 });
+  const shape = first.width > 0 && first.height > 0 ? first.width / first.height : 0;
   session.connect();
   // A view that ends while the app is in front tries again by itself (floatRetryDelay), and the window closes itself
   // when it cannot come back: never a dark window waiting for a tap.
@@ -418,12 +419,11 @@ function RemoteContent(props: RemoteContentProps) {
     props.onChanged();
   };
   const menu = (): FloatMenuItem[] => [
-    { id: "take-over", label: "Take over", run: props.onTakeOver },
     { id: "stop", label: "Stop", destructive: true, run: () => void stop() },
   ];
   return (
     <ScreenFloat
-      ratio={() => props.source().width / props.source().height}
+      ratio={() => (display && shape > 0 ? shape : props.source().width / props.source().height)}
       title={() => props.source().title}
       count={props.count}
       index={props.index}
@@ -439,11 +439,11 @@ function RemoteContent(props: RemoteContentProps) {
           <View style={{ width: picture().width, height: picture().height, pointerEvents: "none" }}>
             <RemoteView session={session} label={`${display ? "Display" : "Screen"} of ${props.source().title}`} modifiers={display ? LINUX_MODIFIERS : MAC_MODIFIERS} typing={false} onTypingChange={() => {}} class="flex-1" />
           </View>
-          {/* The picture is for watching: a tap opens the stage. */}
-          <Button testID="screen-float-picture" accessibilityLabel={`Open ${props.source().title}`} onPress={props.onOpen} class="absolute inset-x-0 top-0" style={{ height: picture().height }} />
-          {/* Until the picture comes (again), a spinner: it reconnects by itself or the window closes. */}
-          <If when={session.phase() !== "live"}><View testID="screen-float-cover" class="absolute inset-x-0 top-0 items-center justify-center" style={{ height: picture().height, pointerEvents: "none" }}>
-              <Spinner size={20} tone="faint" />
+          {/* Until the picture comes (again), or while the agent's display has nothing on it yet: the agent's mark on the
+              window's own black, with a spinner while it connects. It reconnects by itself or the window closes. */}
+          <If when={session.phase() !== "live" || props.source().blank}><View testID="screen-float-cover" class="absolute inset-x-0 top-0 items-center justify-center gap-2 bg-black" style={{ height: picture().height, pointerEvents: "none" }}>
+              <View class="size-9 items-center justify-center rounded-full bg-white/15"><Text class="text-body font-bold text-white">{Array.from(props.source().title.trim())[0]?.toUpperCase() ?? "A"}</Text></View>
+              <If when={session.phase() !== "live"}><Spinner size={16} tone="onBlackSoft" /></If>
             </View></If>
         </View>
       )}

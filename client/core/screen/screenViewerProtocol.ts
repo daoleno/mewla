@@ -25,8 +25,8 @@ export type ScreenHostMessage =
   | { type: "close" }
   | { type: "text"; text: string; mods: ScreenModifier[] }
   | { type: "key"; key: ScreenKey; mods: ScreenModifier[] }
-  /** The picture is a window laid out for this view (a reflowed agent browser): used like a phone's page, no pointer drawn. */
-  | { type: "layout"; reflowed: boolean }
+  /** Whether the viewer draws its own controls (the pointer's handle, the zoom button): not in the floating window. */
+  | { type: "controls"; on: boolean }
   /** The computer is a Mac: when its offer does not say (an older one), its video carries the cursor. */
   | { type: "computer"; mac: boolean }
   /** Fit the picture to the view (the view's own zoom; the computer doesn't change). */

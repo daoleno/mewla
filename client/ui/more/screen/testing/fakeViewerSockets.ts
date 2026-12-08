@@ -10,9 +10,10 @@ import { RemoteSession } from "../RemoteView";
  * ({text}) those bytes as a binary message (what an older computer's RFB stream sends), `app.socketEnd`
  * ({reason}) ends them as the computer would. `app.viewer` ({...message}) is what the
  * viewer page says to every session still connecting or live (`connected`, `stats`). The page says `ready` as a
- * real one does once it loads, unless `host.params.viewerSilent` (a page that never comes up).
+ * real one does once it loads, unless `host.params.viewerSilent` (a page that never comes up). A socket opens 1 ms
+ * after it is made, or `host.params.socketOpenMs` (a slow network, where the page says its size first).
  */
-const params = host.params as { rttMs?: number; viewerSilent?: boolean };
+const params = host.params as { rttMs?: number; viewerSilent?: boolean; socketOpenMs?: number };
 const open = new Set<FakeSocket>();
 
 class FakeSocket implements SocketLike {
@@ -30,7 +31,7 @@ class FakeSocket implements SocketLike {
       this.readyState = 1;
       host.post("app.socketOpened", { url: this.url });
       this.onopen?.({});
-    }, 1);
+    }, params.socketOpenMs ?? 1);
   }
 
   send(data: string): void {

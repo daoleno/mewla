@@ -283,7 +283,7 @@ describe("a computer's own screen looked at from that computer", () => {
   const base: ScreenStatus = { supported: true, platform: "darwin", disabled: false, approved: true, ready: true, keep_awake: false };
 
   test("a local viewer never opens a live view, with or without an agent, whatever it asked for", () => {
-    for (const how of ["auto", "watch", "takeOver"] as const) {
+    for (const how of ["auto", "watch"] as const) {
       expect(screenEntry({ ...base, local: true }, how)).toBe("local");
       expect(screenEntry({ ...base, local: true, agent, agents: [agent] }, how)).toBe("local");
     }
@@ -291,7 +291,6 @@ describe("a computer's own screen looked at from that computer", () => {
   test("a viewer elsewhere still waits on an agent, or opens the live view", () => {
     expect(screenEntry({ ...base, agent, agents: [agent] })).toBe("agent");
     expect(screenEntry({ ...base, agent, agents: [agent] }, "watch")).toBe("live");
-    expect(screenEntry({ ...base, agent, agents: [agent] }, "takeOver")).toBe("live");
     expect(screenEntry(base)).toBe("live");
     expect(screenEntry({ ...base, local: false })).toBe("live");
   });

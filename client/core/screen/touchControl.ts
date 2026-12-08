@@ -197,7 +197,7 @@ export class TouchControl {
     return this.fbH;
   }
 
-  /** Whether the pointer and its handle are drawn (whole desktops). */
+  /** Whether the pointer, its handle and the zoom button are drawn (off in the floating window, which is for watching). */
   setHandle(on: boolean): TouchAction[] {
     if (on === this.handleOn) return [];
     this.handleOn = on;

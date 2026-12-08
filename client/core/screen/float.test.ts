@@ -28,6 +28,9 @@ import {
   phoneSource,
   pickSource,
   resizedFloatWidth,
+  anchoredScale,
+  pinchedFloatWidth,
+  dismissedDown,
   routeOwner,
   screenRoute,
   screenTarget,
@@ -42,7 +45,7 @@ const workers = [
   { id: "%3", name: "Coder" },
 ];
 const phoneStatus = { enabled: true, supported: true, paired: true, developer_options: true, wireless_debugging: true, wifi: true, helper: true, state: "ready", w: 720, h: 1600, agent: "Writer", handoff: null, self_healing: true } as unknown as PhoneStatus;
-const display = { id: "%1", width: 1280, height: 800, control: "agent" as const, apps: 1 };
+const display = { id: "%1", width: 1280, height: 800, apps: 1 };
 const page = { owner: null, phonePage: false, screenPage: false };
 
 describe("route owner", () => {
@@ -68,15 +71,14 @@ describe("phone source", () => {
 });
 
 describe("display shown", () => {
-  const run = { running: true, shown: false, holding: false };
+  const run = { running: true, shown: false };
   test("stays up between actions while the Worker runs, not for ever", () => {
     expect(displayShown({ idle_s: 300 }, { ...run, shown: true })).toBe(true);
     expect(displayShown({ idle_s: 20 * 60 }, { ...run, shown: true })).toBe(false);
     expect(displayShown({ idle_s: 300 }, { ...run, shown: true, running: false })).toBe(false);
   });
-  test("a person holding it keeps it up; a Stop takes it away", () => {
-    expect(displayShown({ idle_s: 3600 }, { running: false, shown: true, holding: true })).toBe(true);
-    expect(displayShown({ stopped: true, idle_s: 0 }, { ...run, holding: true })).toBe(false);
+  test("a Stop takes it away", () => {
+    expect(displayShown({ stopped: true, idle_s: 0 }, run)).toBe(false);
   });
 });
 
@@ -304,5 +306,33 @@ describe("the dock on wide", () => {
     expect(dockedCorner("top-left")).toBe("top-right");
     expect(dockedCorner("bottom-left")).toBe("bottom-right");
     expect(dockedCorner("top-right")).toBe("top-right");
+  });
+});
+
+describe("picture-in-picture gestures", () => {
+  test("a scale keeps the window's own corner where it is", () => {
+    const size = { width: 200, height: 100 };
+    // Half the size at the bottom right: the centre moves right and down by a quarter of each side.
+    expect(anchoredScale("bottom-right", size, 0.5)).toEqual({ tx: 50, ty: 25, scale: 0.5 });
+    expect(anchoredScale("top-left", size, 0.5)).toEqual({ tx: -50, ty: -25, scale: 0.5 });
+    expect(anchoredScale("top-right", size, 1)).toEqual({ tx: 0, ty: 0, scale: 1 });
+  });
+  test("two fingers apart grow the window by as much, within its bounds", () => {
+    expect(pinchedFloatWidth(150, 100, 150, 400)).toBeCloseTo(225, 5);
+    expect(pinchedFloatWidth(150, 100, 1000, 400)).toBeCloseTo(0.9 * 400, 5);
+    expect(pinchedFloatWidth(150, 100, 10, 400)).toBeCloseTo(0.3 * 400, 5);
+    expect(pinchedFloatWidth(150, 0, 10, 400)).toBe(150);
+  });
+  test("only a swipe down that leaves the centre below the free area hides the window", () => {
+    const area = { left: 0, top: 100, right: 390, bottom: 600 };
+    expect(dismissedDown({ x: 200, y: 640 }, { dx: 10, dy: 200 }, area)).toBe(true);
+    expect(dismissedDown({ x: 200, y: 560 }, { dx: 10, dy: 200 }, area)).toBe(false);
+    expect(dismissedDown({ x: 200, y: 640 }, { dx: 300, dy: 200 }, area)).toBe(false);
+    expect(dismissedDown({ x: 200, y: 640 }, { dx: 0, dy: -20 }, area)).toBe(false);
+  });
+  test("an agent's display with nothing on it is blank; one with a browser window or an app is not", () => {
+    expect(displaySource({ id: "%1", width: 800, height: 500, apps: 0, browser: 0 }).blank).toBe(true);
+    expect(displaySource({ id: "%1", width: 800, height: 500, apps: 0, browser: 1 }).blank).toBe(false);
+    expect(displaySource({ id: "%1", width: 800, height: 500, apps: 1, browser: 0 }).blank).toBe(false);
   });
 });

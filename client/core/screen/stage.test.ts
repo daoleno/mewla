@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentDisplay } from "./screen";
-import { echoLine, echoNextChange, fitMessage, hostLabel, parseReflow, pickStageAgent, pushEcho, shapeMessage, shapeTurned, shouldFit, stageAgents, stageName, takesOverOnOpen } from "./stage";
+import { echoLine, echoNextChange, fitMessage, hostLabel, parseReflow, pickStageAgent, pushEcho, shapeMessage, shapeTurned, shouldFit, stageAgents, stageName } from "./stage";
 
-const display = (id: string, more: Partial<AgentDisplay> = {}): AgentDisplay => ({ id, width: 1280, height: 800, control: "agent", apps: 0, browser: 1, ...more });
+const display = (id: string, more: Partial<AgentDisplay> = {}): AgentDisplay => ({ id, width: 1280, height: 800, apps: 0, browser: 1, ...more });
 
 describe("stage agents", () => {
   test("a Worker's name never carries the daemon's Session id", () => {
@@ -11,10 +11,10 @@ describe("stage agents", () => {
     expect(stageName(display("mh-1"))).toBe("An agent");
   });
 
-  test("rows keep the computer's order and say who holds what", () => {
-    const rows = stageAgents([display("a", { control: "person", idle_s: 0 }), display("b", { stopped: true, browser: 0, apps: 1 })], (id) => (id === "a" ? "Acme" : undefined));
+  test("rows keep the computer's order and say what each agent does", () => {
+    const rows = stageAgents([display("a", { idle_s: 0 }), display("b", { stopped: true, browser: 0, apps: 1 })], (id) => (id === "a" ? "Acme" : undefined));
     expect(rows.map((r) => r.id)).toEqual(["a", "b"]);
-    expect(rows[0]).toMatchObject({ name: "Acme", held: true, acting: true, browser: true });
+    expect(rows[0]).toMatchObject({ name: "Acme", acting: true, browser: true });
     expect(rows[1]).toMatchObject({ name: "An agent", stopped: true, browser: false });
   });
 
@@ -112,17 +112,9 @@ describe("the typing echo", () => {
   });
 });
 
-describe("takesOverOnOpen", () => {
-  test("a page left for the person opens taken over; one held elsewhere or on the computer's own screen does not (12-07)", () => {
-    expect(takesOverOnOpen({ left: true, held: false, front: false })).toBe(true);
-    expect(takesOverOnOpen({ left: false, held: false, front: false })).toBe(false);
-    expect(takesOverOnOpen({ left: true, held: true, front: false })).toBe(false);
-    expect(takesOverOnOpen({ left: true, held: false, front: true })).toBe(false);
-    expect(takesOverOnOpen(null)).toBe(false);
-  });
-
+describe("pages left for the person", () => {
   test("a hand-off counts as left, and front is read from the computer", () => {
-    const [agent] = stageAgents([{ id: "w1", width: 800, height: 500, control: "agent", apps: 0, handoff: true, front: true }], () => undefined);
+    const [agent] = stageAgents([{ id: "w1", width: 800, height: 500, apps: 0, handoff: true, front: true }], () => undefined);
     expect(agent.left).toBe(true);
     expect(agent.front).toBe(true);
   });

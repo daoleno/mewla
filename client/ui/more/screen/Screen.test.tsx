@@ -28,13 +28,13 @@ const claude = { worker: "w2", name: "Claude", since: "2026-11-11T08:01:00Z" };
 
 type Network = Record<string, StubResponse | ((request: { method: string; url: string; body?: string | null }) => StubResponse)>;
 
-function options(network: Network, extra: { below?: unknown; worker?: string; rttMs?: number; platform?: "ios" | "android" | "web"; width?: number; height?: number; phone?: Record<string, unknown>; viewerSilent?: boolean } = {}) {
+function options(network: Network, extra: { below?: unknown; worker?: string; rttMs?: number; platform?: "ios" | "android" | "web"; width?: number; height?: number; phone?: Record<string, unknown>; viewerSilent?: boolean; socketOpenMs?: number } = {}) {
   return {
     platform: extra.platform,
     width: extra.width,
     height: extra.height,
     host: {
-      params: { page: { name: "screen", worker: extra.worker }, below: extra.below, rttMs: extra.rttMs, viewerSilent: extra.viewerSilent },
+      params: { page: { name: "screen", worker: extra.worker }, below: extra.below, rttMs: extra.rttMs, viewerSilent: extra.viewerSilent, socketOpenMs: extra.socketOpenMs },
       handlers: {
         ...secureStore(),
         "app.daemon": () => ({ error: "not in this test" }),
@@ -53,6 +53,7 @@ const opened = (app: App, url = VIEWER) => app.host.posts().filter((p) => p.name
 const closed = (app: App, url = VIEWER) => app.host.posts().filter((p) => p.name === "app.socketClosed" && (p.data as { url: string }).url.startsWith(url));
 const posted = (app: App, url: string) => app.requests().filter((r) => r.method === "POST" && r.url === url).map((r) => JSON.parse(String(r.body)));
 
+const FIT = (m: unknown) => (m as { type?: string }).type === "fit";
 const sent = (app: App) => app.host.posts().filter((p) => p.name === "app.socketSent").map((p) => (p.data as { message: unknown }).message);
 
 async function goLive(app: App) {
@@ -132,11 +133,12 @@ describe("Screen: setup", () => {
 });
 
 describe("Screen: agents", () => {
-  test("while an agent uses the screen, Watch, Stop and Take over are offered, and Stop tells the computer", async () => {
+  test("while an agent uses the screen, Watch and Stop are offered (no Take over), and Stop tells the computer", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json({ ...base, agent: codex, agents: [codex] }), [`POST ${SCREEN}`]: json({ ...base, agent: codex, agents: [codex] }) }));
     await app.waitFor("id:screen-agents");
     expect(app.texts()).toContain("Codex is using the screen");
-    expect(app.texts()).toContain("Take over");
+    expect(app.shows("label:Watch Codex")).toBe(true);
+    expect(app.texts().some((t) => /take over/i.test(t))).toBe(false);
     expect(opened(app)).toHaveLength(0);
     await app.press("label:Stop Codex");
     await app.waitUntil(() => posted(app, SCREEN).length > 0);
@@ -150,10 +152,10 @@ describe("Screen: agents", () => {
     status = { ...base, agent: codex, agents: [codex, claude] };
     await app.waitFor("text:2 agents are using the screen", { timeout: 8_000 });
     expect(app.shows("label:Watch Claude")).toBe(true);
-    expect(app.texts()).toContain("Take over (stops all)");
+    expect(app.shows("label:Stop Claude")).toBe(true);
   });
 
-  test("Watch shows the agent's screen without taking over, names the watched agent, and hands the screen back when it finishes", async () => {
+  test("Watch shows the agent's screen, shared with it (no keyboard of the person's own), with Stop; when it finishes the screen opens", async () => {
     let status: Record<string, unknown> = { ...base, agent: codex, agents: [codex, claude] };
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: () => json(status) }));
     await app.waitFor("label:Watch Claude");
@@ -162,8 +164,8 @@ describe("Screen: agents", () => {
     expect((opened(app)[0].data as { url: string }).url).toContain("watch=1");
     expect((opened(app)[0].data as { url: string }).url).toContain("worker=w2");
     await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
-    await app.waitFor("id:screen-watch-bar");
-    expect(app.shows("label:Watching Claude")).toBe(true);
+    await app.waitFor("id:watch-stop");
+    expect(app.shows("label:Stop Claude")).toBe(true);
     expect(app.shows("label:Show keyboard")).toBe(false);
     // The agent finishes: the computer ends the watch, the page looks again and opens the screen.
     status = { ...base };
@@ -192,106 +194,20 @@ describe("Screen: agents", () => {
     expect(opened(app).length).toBe(1);
   });
 
-  test("Give back leaves the screen to the agent while the page stays open: no view of the person's own, then the agent's when it comes back", async () => {
-    let status: Record<string, unknown> = { ...base, agent: codex, agents: [codex] };
-    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: () => json(status) }));
-    await app.waitFor("id:take-over");
-    await app.press("id:take-over");
-    await goLive(app);
-    expect(app.shows("id:screen-held-frame")).toBe(true);
-    // The person has it: the agent's calls are refused, and it no longer shows as using the screen.
-    status = { ...base };
-    await app.press("label:Give back");
-    await app.waitFor("id:screen-given-back");
-    expect(app.texts()).toContain("Codex goes on");
-    expect(app.shows("label:Waiting for the agent")).toBe(true);
-    expect(closed(app)).toHaveLength(1);
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect(opened(app)).toHaveLength(1);
-    // The agent's next call takes the screen: the page watches it.
-    status = { ...base, agent: codex, agents: [codex] };
-    await app.waitUntil(() => opened(app).length === 2, { timeout: 4_000 });
-    expect((opened(app)[1].data as { url: string }).url).toContain("watch=1");
-    expect((opened(app)[1].data as { url: string }).url).toContain("worker=w1");
-  });
-
-  test("Stop while watching tells the computer and leaves the screen to the agent: no view of the person's own, the agent's if it comes back", async () => {
+  test("Stop while watching tells the computer and looks again: the screen opens once the agent is off it", async () => {
     let status: Record<string, unknown> = { ...base, agent: codex, agents: [codex] };
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: () => json(status), [`POST ${SCREEN}`]: () => json(status) }));
     await app.waitFor("id:screen-agents");
     await app.press("label:Watch Codex");
     await goLive(app);
     expect((opened(app)[0].data as { url: string }).url).toContain("watch=1");
-    // The computer stops the agent: it is told, and no longer shows as using the screen.
     status = { ...base };
     await app.press("id:watch-stop");
     await app.waitUntil(() => posted(app, SCREEN).length > 0);
     expect(posted(app, SCREEN)[0]).toEqual({ action: "stop_agent", worker: "w1" });
-    await app.waitFor("id:screen-given-back");
-    expect(app.texts()).toContain("Codex stopped");
-    expect(app.shows("label:Waiting for the agent")).toBe(false);
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect(opened(app)).toHaveLength(1);
-    // Nothing is locked: its next call takes the screen, and the page watches it.
-    status = { ...base, agent: codex, agents: [codex] };
-    await app.waitUntil(() => opened(app).length === 2, { timeout: 4_000 });
-    expect((opened(app)[1].data as { url: string }).url).toContain("watch=1");
-  });
-
-  test("after Give back, the watched agent finishing a step opens no view of the person's own (re-review RR1)", async () => {
-    let status: Record<string, unknown> = { ...base, agent: codex, agents: [codex] };
-    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: () => json(status) }));
-    await app.waitFor("id:take-over");
-    await app.press("id:take-over");
-    await goLive(app);
-    status = { ...base };
-    await app.press("label:Give back");
-    await app.waitFor("id:screen-given-back");
-    status = { ...base, agent: codex, agents: [codex] };
-    await app.waitUntil(() => opened(app).length === 2, { timeout: 4_000 });
-    expect((opened(app)[1].data as { url: string }).url).toContain("watch=1");
-    await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
-    // The agent's screen session ends (idle between two steps): the watch closes.
-    status = { ...base };
-    await app.host.send("app.socketEnd", { reason: "" });
-    await app.waitFor("id:screen-given-back");
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    const urls = opened(app).map((o) => (o.data as { url: string }).url);
-    expect(urls.slice(2).filter((u) => !u.includes("watch=1"))).toEqual([]);
-    // And it watches the agent again when it comes back.
-    status = { ...base, agent: codex, agents: [codex] };
-    await app.waitUntil(() => opened(app).length === 3, { timeout: 4_000 });
-    expect((opened(app)[2].data as { url: string }).url).toContain("watch=1");
-  });
-
-  test("after Stop, the app going away and coming back opens no view of the person's own (re-review RR1)", async () => {
-    let status: Record<string, unknown> = { ...base, agent: codex, agents: [codex] };
-    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: () => json(status), [`POST ${SCREEN}`]: () => json(status) }));
-    await app.waitFor("id:screen-agents");
-    await app.press("label:Watch Codex");
-    await goLive(app);
-    status = { ...base };
-    await app.press("id:watch-stop");
-    await app.waitFor("id:screen-given-back");
-    expect(app.texts()).toContain("Codex stopped");
-    await app.setLifecycle("background");
-    await app.setLifecycle("active");
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    await app.waitFor("id:screen-given-back");
-    expect(app.texts()).toContain("Codex stopped");
-    expect(opened(app)).toHaveLength(1);
-    // Take over is the person's own: it opens their view.
-    await app.press("id:take-over");
+    // Nothing holds the agent off and nothing waits on it: the person's own view opens, shared with any agent.
     await app.waitUntil(() => opened(app).length === 2);
     expect((opened(app)[1].data as { url: string }).url).not.toContain("watch=1");
-  });
-
-  test("Take over opens the screen", async () => {
-    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json({ ...base, agent: codex, agents: [codex] }) }));
-    await app.waitFor("id:take-over");
-    await app.press("id:take-over");
-    await app.waitUntil(() => opened(app).length === 1);
-    expect((opened(app)[0].data as { url: string }).url).not.toContain("watch=1");
   });
 
   test("an agent using the iPhone has its own row: Done tells it, Watch opens iPhone use", async () => {
@@ -542,7 +458,7 @@ describe("Screen: the live viewer", () => {
 
 describe("Screen: Linux agent displays", () => {
   const linux = { ...base, platform: "linux", supported: false, ready: false, agent_displays: true };
-  const display = (id: string, extra: Record<string, unknown> = {}) => ({ id, width: 1280, height: 800, control: "agent", apps: 1, ...extra });
+  const display = (id: string, extra: Record<string, unknown> = {}) => ({ id, width: 1280, height: 800, apps: 1, ...extra });
   const DISPLAY_VIEWER = "ws://desk.test:9877/display/viewer";
 
   test("a Linux computer lists each agent's display, or says nothing is on screen", async () => {
@@ -596,7 +512,7 @@ describe("Screen: Linux agent displays", () => {
     expect(opened(app, DISPLAY_VIEWER)).toHaveLength(1);
   });
 
-  test("the stage has one switch: Take over holds the agent (a red frame), Give back lets it go; a Stop that fails says so", async () => {
+  test("the stage has no Take over: Stop is its one switch, and a Stop that fails says so", async () => {
     const app = await open(HARNESS, options({
       [`GET ${SCREEN}`]: json(linux),
       [`GET ${DISPLAY}`]: json({ displays: [display("w1", { name: "Sign in to Acme (mh-17b3337d43f38037916f0e5b)" })], available: true, video: "webrtc" }),
@@ -608,13 +524,8 @@ describe("Screen: Linux agent displays", () => {
     expect(app.texts().some((t) => t.includes("mh-"))).toBe(false);
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
     await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
-    await pressWhenEnabled(app, "id:stage-take-over");
-    await app.waitFor("id:stage-held-frame");
-    expect(sent(app)).toContainEqual({ type: "hold", on: true });
-    expect(app.shows("label:Give back")).toBe(true);
-    await app.press("label:Give back");
-    await app.waitUntil(() => !app.shows("id:stage-held-frame"));
-    expect(sent(app)).toContainEqual({ type: "hold", on: false });
+    await app.waitFor("id:stage-stop");
+    expect(app.texts().some((t) => /take over|give back/i.test(t))).toBe(false);
     await app.press("label:Stop Sign in to Acme");
     await app.waitFor("id:displays-issue");
     expect(app.texts()).toContain("That didn't finish");
@@ -635,53 +546,62 @@ describe("Screen: Linux agent displays", () => {
     await app.waitFor("text:Google sign-in · accounts.google.com");
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
     await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
-    // The person can take it over and type into it; there is no agent to stop.
-    await app.waitFor("id:stage-take-over");
+    // The person types into it as it is; there is no agent to stop, and nothing to hand back.
+    await app.waitFor("id:stage-close");
     expect(app.shows("id:stage-stop")).toBe(false);
+    expect(app.texts().some((t) => /take over|give back|done/i.test(t))).toBe(false);
     await pressWhenEnabled(app, "id:stage-close");
     await app.waitFor("text:Nothing on screen");
     expect(posted(app, DISPLAY)[0]).toEqual({ action: "close", worker: "w1" });
   });
 
-  test("taken over from a phone, the agent's page is laid out for the phone: the view's size goes once, the keyboard never re-lays it, and the real host shows", async () => {
+  test("watching an agent's browser display lays it out for the phone, with no hold: the view's size goes once, the keyboard never re-lays it, and the real host is in ⋯ (a phone's bar has no room for it)", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1", { browser: 1, apps: 0 })], available: true, video: "webrtc" }) }, { platform: "android" }));
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
     await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
     await app.host.send("app.viewer", { type: "size", width: 412, height: 760, dpr: 2.625 });
-    // Watching never lays it out.
-    expect(sent(app).filter((m) => (m as { type?: string }).type === "fit")).toHaveLength(0);
-    await pressWhenEnabled(app, "id:stage-take-over");
-    await app.waitUntil(() => sent(app).some((m) => (m as { type?: string }).type === "fit"));
+    await app.waitUntil(() => sent(app).some((m) => FIT(m)));
     expect(sent(app)).toContainEqual({ type: "fit", width: 412, height: 760, dpr: 2.625 });
     await app.host.send("app.socketPush", { message: { type: "reflow", on: true, host: "www.github.com" } });
-    await app.waitFor("id:stage-domain");
-    expect(app.texts()).toContain("github.com");
+    await app.press("id:screen-options");
+    await app.waitUntil(() => app.texts().some((t) => t.endsWith(" · github.com")));
+    expect(app.shows("id:stage-domain")).toBe(false);
+    await app.back();
     // The keyboard comes up: the view gets shorter, and nothing is laid out again.
     await app.host.send("app.viewer", { type: "size", width: 412, height: 430, dpr: 2.625 });
     await app.wait(100);
-    expect(sent(app).filter((m) => (m as { type?: string }).type === "fit")).toHaveLength(1);
+    expect(sent(app).filter((m) => FIT(m))).toHaveLength(1);
     // Turned sideways: laid out again, though the stage leaves a page only about 236 points high (11-30).
     await app.host.send("app.viewer", { type: "size", width: 915, height: 236, dpr: 2.625 });
-    await app.waitUntil(() => sent(app).filter((m) => (m as { type?: string }).type === "fit").length === 2);
-    await app.press("label:Give back");
-    await app.waitUntil(() => !app.shows("id:stage-domain"));
+    await app.waitUntil(() => sent(app).filter((m) => FIT(m)).length === 2);
+    // The computer is never asked to hold the agent, nor told the app went away.
+    const types = sent(app).map((m) => (m as { type?: string }).type);
+    expect(types).not.toContain("hold");
+    expect(types).not.toContain("away");
   });
 
-  test("a phone on its side keeps Take over in the header and gives the picture the bar's room; upright it keeps the bar", async () => {
+  test("a view whose page says its size before its socket opens asks for its shape once it opens (12-09, lane phone)", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1", { browser: 1, apps: 0 })], available: true, video: "webrtc" }) }, { platform: "android", socketOpenMs: 1500 }));
+    await app.wait(500);
+    expect(opened(app, DISPLAY_VIEWER)).toHaveLength(0);
+    await app.host.send("app.viewer", { type: "size", width: 412, height: 835, dpr: 2.625 });
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1, { timeout: 5_000 });
+    await app.waitUntil(() => sent(app).some((m) => FIT(m)), { timeout: 3_000 });
+    expect(sent(app)).toContainEqual({ type: "fit", width: 412, height: 835, dpr: 2.625 });
+  });
+
+  test("Stop sits in the header, upright and on its side: no bar under the picture", async () => {
     const network = { [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1", { browser: 1, apps: 0 })], available: true, video: "webrtc" }) };
-    const side = await open(HARNESS, options(network, { platform: "android", width: 915, height: 411 }));
-    await side.waitUntil(() => opened(side, DISPLAY_VIEWER).length === 1);
-    await side.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
-    await side.waitFor("id:stage-take-over-bar");
-    expect(side.shows("id:stage-bar")).toBe(false);
-    const upright = await open(HARNESS, options(network, { platform: "android", width: 412, height: 760 }));
-    await upright.waitUntil(() => opened(upright, DISPLAY_VIEWER).length === 1);
-    await upright.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
-    await upright.waitFor("id:stage-bar");
-    expect(upright.shows("id:stage-take-over-bar")).toBe(false);
+    for (const size of [{ width: 915, height: 411 }, { width: 412, height: 760 }]) {
+      const app = await open(HARNESS, options(network, { platform: "android", ...size }));
+      await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
+      await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+      await app.waitFor("id:stage-stop");
+      expect(app.shows("id:stage-bar")).toBe(false);
+    }
   });
 
-  test("leaving the page closes the display, which lets a held agent go on; only the agent shown streams", async () => {
+  test("leaving the page closes the display, which puts it back; only the agent shown streams", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1"), display("w2")], available: true, video: "webrtc" }) }, { below: { name: "settings-phone" } }));
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
     await app.wait(200);
@@ -706,22 +626,21 @@ describe("Screen: Linux agent displays", () => {
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2);
   });
 
-  test("taken over and away from the app: the computer hears it first (it keeps the hold); back, the view it says still holds shows the hold", async () => {
+  test("away from the app the view closes without a word of hold; back, the display is laid out again", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1")], available: true, video: "webrtc" }) }, { platform: "android" }));
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
     await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
-    await pressWhenEnabled(app, "id:stage-take-over");
-    await app.waitFor("id:stage-held-frame");
+    await app.host.send("app.viewer", { type: "size", width: 412, height: 760, dpr: 2.625 });
+    await app.waitUntil(() => sent(app).filter((m) => FIT(m)).length === 1);
     await app.setLifecycle("background");
     await app.waitUntil(() => closed(app, DISPLAY_VIEWER).length === 1);
-    const types = sent(app).map((m) => (m as { type?: string }).type);
-    expect(types.lastIndexOf("away")).toBeGreaterThan(types.lastIndexOf("hold"));
     await app.setLifecycle("active");
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2);
-    await app.waitUntil(() => !app.shows("id:stage-held-frame"));
-    await app.host.send("app.socketPush", { message: { type: "held", on: true } });
-    await app.waitFor("id:stage-held-frame");
-    expect(app.shows("label:Give back")).toBe(true);
+    await app.host.send("app.viewer", { type: "size", width: 412, height: 760, dpr: 2.625 });
+    await app.waitUntil(() => sent(app).filter((m) => FIT(m)).length === 2);
+    const types = sent(app).map((m) => (m as { type?: string }).type);
+    expect(types).not.toContain("hold");
+    expect(types).not.toContain("away");
   });
 
   test("the route's worker opens Screen on that agent's display; the chip switches to another", async () => {
@@ -737,7 +656,7 @@ describe("Screen: Linux agent displays", () => {
 });
 
 describe("Screen: a Mac's agent browser windows", () => {
-  const window = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ id, name, width: 800, height: 500, control: "agent", apps: 0, browser: 1, idle_s: 3, ...extra });
+  const window = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ id, name, width: 800, height: 500, apps: 0, browser: 1, idle_s: 3, ...extra });
   const DISPLAY_VIEWER = "ws://desk.test:9877/display/viewer";
 
   test("a Chrome-only Worker's window is listed first, by name, live; the Mac's own screen is one tap away and back", async () => {
@@ -763,31 +682,25 @@ describe("Screen: a Mac's agent browser windows", () => {
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2);
   });
 
-  test("a page its agent left for the person opens taken over, laid out for a desktop pane, and Done tells the computer (12-07)", async () => {
+  test("a page its agent left for the person is laid out for a desktop pane as it opens, with no hold and no Done (12-07)", async () => {
     // 12-07: the owner opened a Mac Worker's captcha in the desktop app: an 800x500 window shown as a short strip
-    // between black bands, and nothing reached it. A left page now opens held, at the pane's shape.
+    // between black bands, and nothing reached it. The view now lays the display out at the pane's shape.
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base), [`GET ${DISPLAY}`]: json({ displays: [window("mh-play", "Play console", { left: true, page: "groups.google.com" })], available: true, video: "webrtc", front: true }) }, { platform: "web", width: 1280, height: 800 }));
     await app.waitFor("id:display-mh-play");
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
     await app.host.send("app.viewer", { type: "connected", width: 800, height: 500 });
     await app.host.send("app.viewer", { type: "size", width: 1100, height: 700, dpr: 2 });
-    await app.waitUntil(() => sent(app).some((m) => (m as { type?: string; on?: boolean }).type === "hold"));
-    expect(sent(app)).toContainEqual({ type: "hold", on: true });
-    await app.waitUntil(() => sent(app).some((m) => (m as { type?: string }).type === "fit"));
+    await app.waitUntil(() => sent(app).some((m) => FIT(m)));
     expect(sent(app)).toContainEqual({ type: "fit", width: 1100, height: 700, dpr: 2 });
-    await app.waitFor("id:stage-held-frame");
-    await app.press("label:Done");
-    await app.waitUntil(() => sent(app).some((m) => JSON.stringify(m) === JSON.stringify({ type: "hold", on: false })));
-    // Once: letting go does not take it over again.
-    await app.wait(200);
-    expect(sent(app).filter((m) => JSON.stringify(m) === JSON.stringify({ type: "hold", on: true }))).toHaveLength(1);
+    expect(sent(app).some((m) => (m as { type?: string }).type === "hold")).toBe(false);
+    expect(app.texts().some((t) => /^(done|take over|give back)$/i.test(t))).toBe(false);
   });
 
-  test("at the Mac, Show on brings the agent's window onto its screen; the stage says where it is, and Done puts it back (12-07)", async () => {
+  test("at the Mac, Show on brings the agent's window onto its screen; the stage says where it is, and Put back returns it (12-07)", async () => {
     let front = false;
     const app = await open(HARNESS, options({
       [`GET ${SCREEN}`]: json(base),
-      [`GET ${DISPLAY}`]: () => json({ displays: [window("mh-play", "Play console", { left: true, front, control: front ? "person" : "agent" })], available: true, video: "webrtc", front: true }),
+      [`GET ${DISPLAY}`]: () => json({ displays: [window("mh-play", "Play console", { left: true, front })], available: true, video: "webrtc", front: true }),
       [`POST ${DISPLAY}`]: (request) => {
         front = JSON.parse(String(request.body)).action === "front";
         return json({ ok: true });
@@ -802,7 +715,8 @@ describe("Screen: a Mac's agent browser windows", () => {
     await app.waitFor("id:stage-front-overlay");
     expect(app.texts()).toContain("On Studio's screen");
     expect(posted(app, DISPLAY)[0]).toEqual({ action: "front", worker: "mh-play" });
-    await app.press("id:stage-front-done");
+    expect(app.texts()).toContain("Put back");
+    await app.press("id:stage-front-back");
     await app.waitUntil(() => !app.shows("id:stage-front-overlay"));
     expect(posted(app, DISPLAY).at(-1)).toEqual({ action: "back", worker: "mh-play" });
   });
@@ -814,20 +728,15 @@ describe("Screen: a Mac's agent browser windows", () => {
     expect(opened(app)).toHaveLength(0);
   });
 
-  test("Take over holds the agent; its keyboard has the Mac's keys, Paste and the editing keys", async () => {
+  test("an agent's window takes the person's keys as it is: the keyboard has the Mac's keys, Paste and the editing keys", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base), [`GET ${DISPLAY}`]: json({ displays: [window("mh-signin", "SignIn")], available: true, video: "webrtc" }) }, { platform: "android" }));
     await app.waitFor("id:display-mh-signin");
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
     await app.host.send("app.viewer", { type: "connected", width: 800, height: 500 });
-    await pressWhenEnabled(app, "id:stage-take-over");
-    await app.waitFor("id:stage-held-frame");
-    expect(sent(app)).toContainEqual({ type: "hold", on: true });
-    await app.press("label:Show keyboard");
+    await pressWhenEnabled(app, "label:Show keyboard");
     await app.waitFor("text:⌘");
     expect(app.shows("id:key-paste")).toBe(true);
     expect(app.shows("label:Backspace")).toBe(true);
-    // Typing docks the key bar: the switch steps aside.
-    expect(app.shows("id:stage-bar")).toBe(false);
   });
 
   test("input that cannot reach the window's page says so over the picture with its one fix, and goes when it reaches it (2026-11-21)", async () => {
@@ -977,10 +886,10 @@ describe("Screen in a browser", () => {
   });
 
   test("agent displays: no keyboard button on a card; another window's focus keeps them", async () => {
-    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [{ id: "w1", width: 1280, height: 800, control: "agent", apps: 1 }], available: true, video: "webrtc" }) }, web));
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [{ id: "w1", width: 1280, height: 800, apps: 1 }], available: true, video: "webrtc" }) }, web));
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
     await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
-    await app.waitFor("id:stage-take-over-bar");
+    await app.waitFor("id:stage-stop");
     expect(app.shows("label:Show keyboard")).toBe(false);
     await app.setLifecycle("inactive");
     await app.wait(200);

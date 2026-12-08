@@ -138,8 +138,6 @@ export interface AgentDisplay {
   name?: string;
   width: number;
   height: number;
-  /** Who holds it now: the person while they hold it, otherwise the agent. */
-  control: "agent" | "person";
   /** The person stopped this agent; it stays stopped until they resume it. */
   stopped?: boolean;
   apps: number;
@@ -149,14 +147,14 @@ export interface AgentDisplay {
   idle_s?: number;
   /**
    * A page its agent left for the person (a sign-in, a code, a payment) and then ended: no agent works on it, `name` is
-   * the page's, and it lasts until the person gives it back, closes it (`closeLeftPage`) or leaves it an hour.
+   * the page's, and it lasts until the person closes it (`closeLeftPage`) or leaves it an hour.
    */
   handoff?: boolean;
   /** The agent left its window for the person: it stays after the agent ends. */
   left?: boolean;
   /** The host of the window's page, when the browser said it. */
   page?: string;
-  /** The person brought the window onto the computer's own screen (`frontDisplay`), until they are done (`backDisplay`). */
+  /** The person brought the window onto the computer's own screen (`frontDisplay`), until they put it back (`backDisplay`). */
   front?: boolean;
 }
 
@@ -189,12 +187,12 @@ export async function listDisplays(server: StoredServer): Promise<DisplayList> {
   };
 }
 
-/** Brings the agent's window onto the computer's own screen, in front, for a person at that computer; holds the agent off. */
+/** Brings the agent's window onto the computer's own screen, in front, for a person at that computer. */
 export async function frontDisplay(server: StoredServer, worker: string): Promise<void> {
   await displayRequest(server, { action: "front", worker });
 }
 
-/** The person is done with a window they brought onto the computer's screen: it goes back, and a waiting agent carries on. */
+/** Puts a window the person brought onto the computer's screen back on the agent's display. */
 export async function backDisplay(server: StoredServer, worker: string): Promise<void> {
   await displayRequest(server, { action: "back", worker });
 }
@@ -246,11 +244,6 @@ export interface ScreenConnectionHandlers {
   inputProblem?(problem: string): void;
   /** The computer could not lay its own screen out in this phone's shape ("layout", "asleep"): it shows as it is. */
   shapeProblem?(problem: string): void;
-  /**
-   * The view took back a hold this device left: the app went out of sight, or the socket was lost, while it held an
-   * agent display, and the computer kept the agent held for a while (the display viewer's `held`).
-   */
-  held?(on: boolean): void;
   /** WebRTC signalling from the computer, for the viewer page. */
   signal?(signal: ScreenSignal): void;
   /**
@@ -368,7 +361,6 @@ export class ScreenConnection {
         if (typeof message.locked === "boolean") this.handlers.locked?.(message.locked);
       } else if (message.type === "input") this.handlers.inputProblem?.(typeof message.problem === "string" ? message.problem : "");
       else if (message.type === "shape" && typeof message.problem === "string") this.handlers.shapeProblem?.(message.problem);
-      else if (message.type === "held" && typeof message.on === "boolean") this.handlers.held?.(message.on);
       else if (message.type === "reflow") {
         const state = parseReflow(message as Record<string, unknown>);
         if (state) this.handlers.reflow?.(state);
@@ -419,19 +411,20 @@ export class ScreenConnection {
     );
   }
 
-  /** A control message, such as {type:"hold",on:true}. */
-  control(message: Record<string, unknown>): void {
-    this.enqueue(JSON.stringify(message));
+  /** A control message, such as {type:"fit",…}; false when the socket is not open yet (or any more) and it went nowhere. */
+  control(message: Record<string, unknown>): boolean {
+    return this.enqueue(JSON.stringify(message));
   }
 
   private outbox: string[] = [];
   private draining = false;
 
   /** NSH holds a few queued sends per socket; the rest wait here, in order. */
-  private enqueue(data: string): void {
-    if (this.closed || this.socket?.readyState !== OPEN) return;
+  private enqueue(data: string): boolean {
+    if (this.closed || this.socket?.readyState !== OPEN) return false;
     this.outbox.push(data);
     this.drain();
+    return true;
   }
 
   private drain(): void {

@@ -42,7 +42,7 @@ const WORDS = { connected: "Connected", connecting: "Connecting…", waiting: "O
  */
 const RARE: { title: string; icon: IconName; route: MorePage | Route; lab?: boolean; value?: () => string | undefined }[] = [
   { title: "Calendar", icon: "calendar", route: { name: "calendar" }, value: () => (tray().todayCount > 0 ? String(tray().todayCount) : undefined) },
-  { title: "Screen", icon: "eye", route: { name: "screen" } },
+  { title: "Screen", icon: "desktop", route: { name: "screen" } },
   { title: "Extensions", icon: "plugins", route: { name: "extensions" }, value: () => (flowState().loaded && flowState().accounts.length ? String(flowState().accounts.length) : undefined) },
   { title: "Stats", icon: "stats", route: { name: "stats" } },
   { title: "Resources", icon: "resources", route: { name: "resources" } },

@@ -34,8 +34,7 @@ import { signInFromChat } from "../more/extensions/plugins";
 import type { TaskNotificationTimelineItem } from "../../core/timeline/taskNotificationCardModel";
 import { Icon, type IconName } from "../icons/Icon";
 import { ICON_ASSETS } from "../icons/assets";
-import { connection, current, currentTransport, servers, switchTo, workers } from "../session";
-import { isWorkerActivelyRunning } from "../../core/sessions/workerStatusPresentation";
+import { connection, current, currentTransport, servers, switchTo } from "../session";
 import { workAction } from "../../core/work/brainWork";
 import { brainWorkTitle } from "../../core/work/surface";
 import { BusyLabel, delayed, Spinner } from "../kit/wait";
@@ -589,20 +588,15 @@ export function ResultActions(props: { actions: readonly ResultAction[]; disable
 
 /**
  * A page or app a Worker has open on its display (a sign-in it left for the person, after its turn too): the one tap
- * to it in Screen, where the person sees and takes it over.
+ * to it in Screen.
  */
 export function WorkerScreenButton(props: { worker: () => string | undefined }) {
   const open = computed(() => !!displayOfWorker(agentDisplays(), props.worker()));
-  // A page the agent left for the person (its turn is over, its window still open): one step takes it over.
-  const left = computed(() => {
-    const worker = workers().find((w) => w.id === props.worker());
-    return open() && !!worker && !isWorkerActivelyRunning(worker.status);
-  });
   return (
-    <If when={open()}><Button hitSlop={{ top: 7, bottom: 7 }} testID="work-card-screen" accessibilityLabel={left() ? "Take over its screen" : "Open its screen"} onPress={() => { const worker = props.worker(); if (worker) nav.push(left() ? { name: "screen", worker, takeOver: true } : { name: "screen", worker }); }}
+    <If when={open()}><Button hitSlop={{ top: 7, bottom: 7 }} testID="work-card-screen" accessibilityLabel="Open its screen" onPress={() => { const worker = props.worker(); if (worker) nav.push({ name: "screen", worker }); }}
         class="h-[30px] flex-row items-center gap-1 rounded-full bg-background px-3 active:opacity-70">
-        <KitIcon name={left() ? "hand" : "desktop"} size={16} tone="ink" />
-        <Text class="text-caption font-semibold">{left() ? "Take over" : "Screen"}</Text>
+        <KitIcon name="desktop" size={16} tone="ink" />
+        <Text class="text-caption font-semibold">Screen</Text>
       </Button></If>
   );
 }

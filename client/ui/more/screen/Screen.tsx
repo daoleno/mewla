@@ -3,7 +3,6 @@ import type { JSX } from "nsh";
 import { Button, Menu, MenuItem } from "nsh/base";
 import { isAvailable as mobile } from "nsh/mobile";
 import { GuardedSheet as Sheet } from "../../shell/AppSheet";
-import { bottomBarInset } from "../../shell/below";
 import { wide } from "../../shell/layout";
 import { NavPage, PageStack } from "../../shell/NavPage";
 import { failureText } from "../../../core/more/daemon";
@@ -32,7 +31,7 @@ import { inFront } from "../../kit/inFront";
 import type { PageNav } from "../routes";
 import { agentDisplays, displayOfWorker } from "../../screenfloat/agentDisplays";
 import { canShowFullSize, modifiersFor, needsSoftKeyboard, RemoteSession, RemoteView } from "./RemoteView";
-import { createStage, StageBarEnd, StageBody, StageChip, StageTabs, TakeOverButton } from "./Stage";
+import { createStage, StageBarEnd, StageBody, StageChip, StageTabs } from "./Stage";
 import { withoutSessionId } from "../../../core/sessions/listRow";
 import { VirtualScreenSwitch, virtualScreenOn } from "./VirtualScreen";
 
@@ -41,8 +40,8 @@ const WINDOWS_POLL_MS = 3_000;
 /** Window height (pt) below which a page header does not fit beside the picture: a phone held sideways. */
 const ROOMY_MIN_HEIGHT = 500;
 
-type Phase = "checking" | "failed" | "setup" | "agent" | "waiting" | "local" | "live";
-type How = "auto" | "takeOver" | "watch" | "stopped";
+type Phase = "checking" | "failed" | "setup" | "agent" | "local" | "live";
+type How = "auto" | "watch";
 
 const MENU_POPUP = "rounded-(--radius-menu) bg-popover p-1.5 shadow-float";
 /** On wide Screen ⋯ is a popover at its button, 288 wide (SPEC §14.2). */
@@ -56,10 +55,10 @@ const ITEM = "min-h-[48px] justify-center rounded-xl px-4 py-2.5 hover:bg-accent
  * lists those first, the same way (and opened for a Worker, at its window),
  * with its own screen one tap away. Exactly one computer: a switch drops everything and reads
  * the next. Leaving the page, the app going to the background or a switch
- * closes the viewer; returning to the app looks again, and waits for an agent
- * at work instead of taking over.
+ * closes the viewer; returning to the app looks again. The person and an agent
+ * share the screen: what the person does reaches it and the agent is told.
  */
-export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: boolean }) {
+export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   // The menu's Phone item says who uses the phone now.
   void readPhone();
   const status = signal<ScreenStatus | null>(null);
@@ -68,10 +67,6 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
   const reason = signal("");
   const busy = signal(false);
   const watching = signal<{ worker?: string } | null>(null);
-  /** The person took the screen over from an agent (Give back hands it back): the agent's worker, or "" for every agent. */
-  const tookOver = signal<string | null>(null);
-  /** Given back: the agent it went back to (its worker, or "" for any), and its name, until it uses the screen again. */
-  const givenBack = signal<{ worker: string; name: string; stopped?: boolean } | null>(null);
   const session = signal<RemoteSession | null>(null);
   const typing = signal(false);
   const details = signal(false);
@@ -108,24 +103,13 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
     clearNote();
   };
 
-  // A person comes first, so viewing ends an agent's control. Only an explicit
-  // "takeOver" does that; opening the page waits for the agent, and "watch"
-  // shows the agent's screen without taking over.
+  // Opening the page while an agent works offers to watch it; "watch" shows the agent's screen, which the person
+  // shares with it: their taps and keys reach the screen and the agent is told, and it carries on.
   const connect = async (how: How = "auto", worker?: string) => {
     const target = untracked(server);
     // A step that finishes after the page was left (Restart Mewla, Stop) opens nothing.
     if (!target || gone) return;
     dropSession();
-    if (how !== "takeOver") tookOver.set(null);
-    // Given back or stopped, the screen stays the agents' until the person takes over: nothing that
-    // happens by itself (the watched agent's session ending, the app coming back, a reconnect) opens a
-    // view of the person's own, which would keep the agent off the screen. It watches or waits instead.
-    const handsOff = untracked(givenBack);
-    if (how === "takeOver") givenBack.set(null);
-    else if (how === "auto" && handsOff) {
-      how = "watch";
-      worker ??= handsOff.worker || undefined;
-    }
     const token = ++epoch;
     const active = () => token === epoch && isCurrent(target.id);
     slowWatch.reset();
@@ -156,7 +140,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
       }
       if (!active() || untracked(agentWindows)) return;
     }
-    const entry = screenEntry(next, how === "stopped" ? "auto" : how);
+    const entry = screenEntry(next, how);
     if (entry === "setup") {
       reason.set(next.reason || "");
       phase.set("setup");
@@ -167,18 +151,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
       phase.set(entry);
       return;
     }
-    // Given back, stopped, or watching an agent that is between two steps: the person holds no view
-    // of the screen (a view of their own would keep the agent off it) and waits for the agent to come back.
-    if ((how === "watch" || how === "stopped") && !next.agent) {
-      const before = untracked(givenBack);
-      givenBack.set({ worker: worker ?? "", name: before?.name ?? "", stopped: how === "stopped" || (how === "watch" && !!before?.stopped) });
-      phase.set("waiting");
-      return;
-    }
     const watch = how === "watch" && !!next.agent;
-    if (!watch) givenBack.set(null);
-    // The agent is back after a Stop: should it pause again, it goes on rather than stopped.
-    else if (untracked(givenBack)?.stopped) givenBack.set({ ...untracked(givenBack)!, stopped: false });
     watching.set(watch ? { worker } : null);
     const viewer = new RemoteSession(target, {
       watch,
@@ -187,8 +160,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
       shape: () => (watch || wide() || platform.desktop || !mobile ? null : stageShape(windowSize())),
       worker: watch ? worker : undefined,
       align: untracked(immersive) ? "center" : "top",
-      // The watched agent finished: look again, which opens the screen (after Give back or Stop it waits for
-      // the agent instead).
+      // The watched agent finished: look again, which opens the screen.
       onSocketClosed: () => {
         if (!watch) return false;
         void connect();
@@ -261,15 +233,11 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
     }
     if (isCurrent(target.id)) void connect();
   };
-  // Stop tells the agent and locks nothing: the page lets go of the screen too (a view of the
-  // person's own would keep the agent off it) and watches the agent if it uses the screen again.
+  // Stop tells the agent and locks nothing; the page looks again.
   const stopAgent = async (worker?: string) => {
     if (untracked(busy)) return;
-    const current = untracked(status);
-    const name = withoutSessionId((worker ? screenAgents(current).find((a) => a.worker === worker)?.name : undefined) || current?.agent?.name) || "";
     await request(worker ? { action: "stop_agent", worker } : { action: "stop_agent" });
-    givenBack.set({ worker: worker ?? "", name, stopped: true });
-    void connect("stopped", worker);
+    void connect();
   };
   const stopWatching = () => {
     dropSession();
@@ -301,7 +269,6 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
       epoch++;
       dropSession();
       ownScreen.set(false);
-      givenBack.set(null);
       status.set(null);
       iphone.set(null);
       watching.set(null);
@@ -321,7 +288,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
       if (!server()) return;
       if (!active) {
         epoch++;
-        session()?.leave();
+        session()?.disconnect("away");
         clearNote();
       } else void connect();
     });
@@ -352,7 +319,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
   };
   const displaysPage = () => linuxDisplays() || agentWindows();
   // Agents' displays: one stage, one agent at a time.
-  const stage = createStage({ server, active: displaysPage, focus: props.worker, takeOver: props.takeOver });
+  const stage = createStage({ server, active: displaysPage, focus: props.worker });
   const ownScreenEntry = () => (status()?.platform !== "linux" ? { title: title(), open: () => ownScreen.set(true) } : undefined);
   // On a computer with a screen of its own, an agent's browser window that opens while the page is up shows at once:
   // its windows are read every few seconds while the page is in front (the list itself reads them while it shows).
@@ -398,7 +365,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
     const target = server();
     if (!target || !inFront() || displaysPage()) return;
     const waitingForPermissions = p === "setup" && !!s?.supported && !s.disabled && s.approved && !s.ready;
-    if (!waitingForPermissions && p !== "agent" && p !== "waiting" && p !== "local" && p !== "live") return;
+    if (!waitingForPermissions && p !== "agent" && p !== "local" && p !== "live") return;
     const timer = setInterval(() => {
       void screenRequest(target)
         .then((next) => {
@@ -406,13 +373,11 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
           status.set(next);
           if (waitingForPermissions && next.ready) void connect();
           if (p === "agent" && screenAgents(next).length === 0) void connect();
-          // The agent it was given back to uses the screen again: watch it.
-          if (p === "waiting" && next.agent) void connect("watch", untracked(givenBack)?.worker || next.agent.worker);
         })
         .catch(() => {
           // Restarting, or a moment away: the next look says.
         });
-    }, p === "live" ? 30_000 : p === "waiting" ? 1_000 : 3_000);
+    }, p === "live" ? 30_000 : 3_000);
     return () => clearInterval(timer);
   });
 
@@ -497,20 +462,6 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
     const worker = watching()?.worker;
     return withoutSessionId((worker ? screenAgents(status()).find((a) => a.worker === worker)?.name : undefined) || status()?.agent?.name) || "An agent";
   };
-  // The name of the agent taken over from, said when it is given back.
-  let tookOverFrom = "";
-  const takeOver = () => {
-    tookOverFrom = agentLabel();
-    tookOver.set(untracked(watching)?.worker ?? "");
-    void connect("takeOver");
-  };
-  // Give back: the agents go on, and you watch the one you took it from.
-  const giveBack = () => {
-    const worker = untracked(tookOver);
-    tookOver.set(null);
-    givenBack.set({ worker: worker ?? "", name: tookOverFrom });
-    void connect("watch", worker || undefined);
-  };
   const stopWatched = () => void stopAgent(watching()?.worker);
 
   // Only where phone use is on; it says who is using the phone, and opens the phone's own page.
@@ -568,6 +519,15 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
         </Button></If>,
     );
 
+  // Watching an agent: Stop, beside the keyboard.
+  const watchingLive = computed(() => !!watching() && isLive());
+  const watchStop = () =>
+    keyed(watchingLive, (on) =>
+      <If when={on}><Button testID="watch-stop" accessibilityLabel={`Stop ${agentLabel()}`} disabled={busy()} onPress={stopWatched} class="size-11 items-center justify-center rounded-full active:bg-white/15 disabled:opacity-40">
+          <Icon name="stop" size={18} tone="seal" />
+        </Button></If>,
+    );
+
   const iphoneAgent = () => (iphone()?.enabled ? iphone()!.active : undefined);
   const iphoneKey = computed(() => {
     const agent = iphoneAgent();
@@ -583,7 +543,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
       <View testID="screen-iphone" class="w-full max-w-[440px] items-center gap-2 pt-2">
         <Text class="text-center text-body text-white">{`${label} is using your iPhone`}</Text>
         <View class="flex-row flex-wrap justify-center gap-2">
-          <SmallButton testID="screen-iphone-watch" title="Watch" icon="eye" label={`Watch ${who} on your iPhone`} onPress={() => props.nav.push({ name: "settings-iphone" })} />
+          <SmallButton testID="screen-iphone-watch" title="Watch" icon="phone" label={`Watch ${who} on your iPhone`} onPress={() => props.nav.push({ name: "settings-iphone" })} />
           <SmallButton testID="screen-iphone-done" title="Done" icon="check" label="Done: tell the agent you finished on your iPhone" disabled={iphoneBusy()} onPress={() => void changeIPhoneUse({ handoff_done: true })} />
           <SmallButton testID="screen-iphone-stop" title="Stop" label={`Stop ${who} on your iPhone`} destructive disabled={iphoneBusy()} onPress={() => void changeIPhoneUse({ stop_agent: true })} />
         </View>
@@ -627,10 +587,9 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
       );
     if (p === "agent") {
       return (
-        <AgentCard agents={screenAgents(status())} busy={busy()} iphone={iphoneRow()} onWatch={(agent) => void connect("watch", agent.worker)} onStop={(agent) => void stopAgent(agent.worker)} onTakeOver={takeOver} />
+        <AgentCard agents={screenAgents(status())} busy={busy()} iphone={iphoneRow()} onWatch={(agent) => void connect("watch", agent.worker)} onStop={(agent) => void stopAgent(agent.worker)} />
       );
     }
-    if (p === "waiting") return <WaitingCard name={givenBack()?.name || "The agent"} stopped={!!givenBack()?.stopped} busy={busy()} onTakeOver={takeOver} />;
     if (p === "local") return <LocalCard agents={screenAgents(status())} busy={busy()} iphone={iphoneRow()} onStop={(agent) => void stopAgent(agent.worker)} />;
     const current = session();
     if (!current) return <EmptyState onBlack busy />;
@@ -641,7 +600,6 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
             <RemoteView session={current} label={`Screen of ${title()}`} modifiers={modifiersFor(status()?.platform)} typing={typing()} onTypingChange={(on) => typing.set(on)} />
             <If when={current.phase() === "connecting"}><View class="absolute inset-0 items-center justify-center"><Spinner size={20} tone="onBlackSoft" /></View></If>
             <If when={shapeIssue(current.shapeProblem(), untracked(title))}>{(issue) => <View class="absolute inset-x-0 top-0 px-4 pt-2"><Notice testID="screen-shape-problem" tone="warning" title={issue().title} detail={issue().detail} /></View>}</If>
-            <If when={tookOver() !== null && live() && !watching()}><View testID="screen-held-frame" class="absolute inset-0 border-[3px] border-seal" style={{ pointerEvents: "none" }} /></If>
             <If when={current.phase() === "lost"}><View testID="screen-lost" class="absolute inset-0 items-center justify-center gap-2 bg-black px-8">
                 <Icon name={current.locked() ? "lock" : "cloud-offline"} size={36} tone="onBlack" />
                 <Text class="text-center text-title font-semibold text-white">{current.locked() ? "Computer is locked" : "Disconnected"}</Text>
@@ -651,31 +609,19 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
           </View>
           <If when={fullBleed() && live()}><Scroll keyboardShouldPersistTaps="handled" testID="screen-rail" class="grow-0 bg-black" contentClass="grow items-center justify-center gap-1 p-1">
               {indicator()}
-              <If when={watching()}><>
-                  <RailButton icon="hand" label="Take over" disabled={busy()} onPress={takeOver} />
-                  <RailButton icon="stop" label={`Stop ${agentLabel()}`} tone="seal" disabled={busy()} onPress={stopWatched} />
-                </></If>
-              <If when={tookOver() !== null && !watching()}><RailButton icon="arrow-forward" label="Give back" tone="seal" disabled={busy()} onPress={giveBack} /></If>
+              <If when={watching()}><RailButton icon="stop" label={`Stop ${agentLabel()}`} tone="seal" disabled={busy()} onPress={stopWatched} /></If>
               {keyboardButton()}
               {optionsMenu("screen-rail-options")}
             </Scroll></If>
         </View>
-        <If when={watching() && live() && !immersive() && !typing()}><View testID="screen-watch-bar" accessibilityLabel={`Watching ${agentLabel()}`} class="flex-row items-center justify-center gap-3 bg-black px-4 pt-3" style={{ paddingBottom: 12 + bottomBarInset() }}>
-            <TakeOverButton testID="watch-take-over" holding={false} disabled={busy()} onTakeOver={takeOver} onGiveBack={giveBack} />
-            <Button testID="watch-stop" accessibilityLabel={`Stop ${agentLabel()}`} disabled={busy()} onPress={stopWatched} class="size-12 items-center justify-center rounded-full bg-white/15 active:bg-white/25 disabled:opacity-40">
-              <Icon name="stop" size={18} tone="seal" />
-            </Button>
-          </View></If>
-        <If when={tookOver() !== null && !watching() && live() && !immersive() && !typing()}><View testID="screen-give-back-bar" class="flex-row items-center justify-center bg-black px-4 pt-3" style={{ paddingBottom: 12 + bottomBarInset() }}>
-            <TakeOverButton testID="screen-give-back" holding disabled={busy()} onTakeOver={takeOver} onGiveBack={giveBack} />
-          </View></If>
       </View>
     );
   };
 
   // The bar's title: the agent shown (a chip, or tabs on a wide window) on the stage, else the computer.
+  // The agent's chip keeps room for its name; the bar's end gives way first (the page's host clamps).
   const pageTitle = () => (
-    <View class="min-w-0 flex-1 flex-row items-center">
+    <View class="min-w-[136px] flex-1 flex-row items-center">
       {keyed(headerKind, (kind) =>
         <If when={kind === "linux"} else={<Text role="header" class="min-w-0 shrink text-title font-bold text-white line-clamp-1">{title()}</Text>}><If when={wide() || platform.desktop} else={<StageChip stage={stage} />}><StageTabs stage={stage} /></If></If>,
       )}
@@ -684,12 +630,13 @@ export function ScreenPage(props: { nav: PageNav; worker?: string; takeOver?: bo
   const titleRow = () => <View class="min-w-0 flex-1 flex-row items-center gap-1">{pageTitle()}{headerRight()}</View>;
   // The top bar's end: the slow note, the connection dot, the keyboard and ⋯, in white on black.
   const headerRight = () => (
-    <View class="flex-row items-center gap-1">
+    <View class="min-w-0 shrink flex-row items-center gap-1">
       {keyed(headerKind, (kind) =>
       <If when={kind === "own"} else={<If when={kind === "linux"}><StageBarEnd stage={stage} platform={status()?.platform} serverName={title()} menuItems={phoneItem()} hasMenuItems={phoneOn} ownScreen={ownScreenEntry()} /></If>}><>
           {keyed(noteTitle, (note) => (<If when={note}>{(note) => <Text testID="screen-slow-note" class="text-caption text-white/70">{note()}</Text>}</If>))}
           {indicator()}
           {keyboardButton()}
+          {watchStop()}
           {optionsMenu("screen-options")}
         </></If>,
           )}
@@ -792,7 +739,7 @@ function ConnectionSheet(props: {
 }
 
 /**
- * A small pill on the remote's black: translucent white, or solid white when it is the one step (Take over).
+ * A small pill on the remote's black: translucent white, or solid white when it is the one step.
  * `onCard` inside a surface group (a row's Stop, Open settings): the Soft ghost pill.
  */
 function SmallButton(props: { title: string; icon?: IconName; label?: string; filled?: boolean; destructive?: boolean; disabled?: boolean; onCard?: boolean; testID?: string; onPress: () => void }) {
@@ -841,7 +788,7 @@ function agentsKey(agents: () => ScreenAgent[]): () => string {
   return computed(() => agents().map((a) => `${a.worker}\n${a.name ?? ""}`).join("\n\n"));
 }
 
-function AgentCard(props: { agents: ScreenAgent[]; busy: boolean; iphone: JSX.Element; onWatch: (agent: ScreenAgent) => void; onStop: (agent: ScreenAgent) => void; onTakeOver: () => void }) {
+function AgentCard(props: { agents: ScreenAgent[]; busy: boolean; iphone: JSX.Element; onWatch: (agent: ScreenAgent) => void; onStop: (agent: ScreenAgent) => void }) {
   const label = (agent: ScreenAgent | undefined) => agent?.name || "An agent";
   const which = agentsKey(() => props.agents);
   return (
@@ -853,31 +800,12 @@ function AgentCard(props: { agents: ScreenAgent[]; busy: boolean; iphone: JSX.El
           props.agents.map((agent) => (
             <View class="flex-row flex-wrap items-center justify-center gap-2">
               <If when={props.agents.length > 1}><Text class="text-center text-body text-white">{label(agent)}</Text></If>
-              <SmallButton title="Watch" icon="eye" label={`Watch ${label(agent)}`} disabled={props.busy} onPress={() => props.onWatch(agent)} />
+              <SmallButton title="Watch" icon="desktop" label={`Watch ${label(agent)}`} disabled={props.busy} onPress={() => props.onWatch(agent)} />
               <SmallButton title="Stop" label={`Stop ${label(agent)}`} destructive disabled={props.busy} onPress={() => props.onStop(agent)} />
             </View>
           )),
         )}
         {props.iphone}
-        <View class="pt-2">
-          <SmallButton testID="take-over" title={props.agents.length > 1 ? "Take over (stops all)" : "Take over"} icon="hand" filled disabled={props.busy} onPress={props.onTakeOver} />
-        </View>
-      </View>
-    </Scroll>
-  );
-}
-
-/** Given back: the agent goes on and is watched as soon as it uses the screen again; Take over takes it back. */
-function WaitingCard(props: { name: string; stopped: boolean; busy: boolean; onTakeOver: () => void }) {
-  return (
-    <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="grow items-center justify-center gap-3 px-6 py-6">
-      <View testID="screen-given-back" class="w-full items-center gap-3">
-        <Icon name="desktop" size={36} tone="onBlackSoft" />
-        <Text class="text-center text-title font-semibold text-white">{props.stopped ? `${props.name} stopped` : `${props.name} goes on`}</Text>
-        <If when={!props.stopped}><Spinner label="Waiting for the agent" size={20} tone="onBlackSoft" /></If>
-        <View class="pt-2">
-          <SmallButton testID="take-over" title="Take over" icon="hand" filled disabled={props.busy} onPress={props.onTakeOver} />
-        </View>
       </View>
     </Scroll>
   );

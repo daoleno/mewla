@@ -75,8 +75,8 @@ export function openPhonePage() {
 }
 
 /** Screen, where an agent's display and the Mac's screen have their full view: the floating screen's Open. */
-export function openScreenPage(worker: string | null, takeOver = false) {
-  openPage({ name: "computer" }, screenRoute(worker, takeOver));
+export function openScreenPage(worker: string | null) {
+  openPage({ name: "computer" }, screenRoute(worker));
 }
 
 /** Moves every Brain terminal on the stack to Brain's current host. */

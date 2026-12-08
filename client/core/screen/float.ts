@@ -22,8 +22,10 @@ export interface ScreenSource {
   /** The screen's own size; the shape of the window. */
   width: number;
   height: number;
-  /** The agent asks the person to take over: that request, by an id new for each one, or null. */
+  /** The agent asks the person to take over (Phone use): that request, by an id new for each one, or null. */
   asking?: string | null;
+  /** An agent's display with nothing on it yet (no browser window, no app): the window shows a placeholder. */
+  blank?: boolean;
 }
 
 /** A display counts as in use from its agent's last action for this long; once shown it stays while the agent works. */
@@ -60,12 +62,11 @@ export function routeOwner(route: { name: string; workerId?: string; id?: string
 
 /**
  * Whether an agent's display belongs in the window. It appears while its Worker runs and has used it a moment ago;
- * once it is up it stays while the Worker runs, so a pause between actions does not close the view. A person holding
- * it keeps it up; a Stop takes it away.
+ * once it is up it stays while the Worker runs, so a pause between actions does not close the view. A Stop takes it
+ * away.
  */
-export function displayShown(display: Pick<AgentDisplay, "stopped" | "idle_s">, state: { running: boolean; shown: boolean; holding: boolean }): boolean {
+export function displayShown(display: Pick<AgentDisplay, "stopped" | "idle_s">, state: { running: boolean; shown: boolean }): boolean {
   if (display.stopped) return false;
-  if (state.holding) return true;
   if (!state.running) return false;
   // A daemon that does not say how long it has been idle is read as in use.
   const idle = display.idle_s ?? 0;
@@ -73,7 +74,8 @@ export function displayShown(display: Pick<AgentDisplay, "stopped" | "idle_s">, 
 }
 
 export function displaySource(display: AgentDisplay, name?: string): ScreenSource {
-  return { key: `display:${display.id}`, kind: "display", owner: display.id, title: withoutSessionId(name || display.name) || display.id, width: display.width, height: display.height };
+  const blank = (display.browser ?? 0) === 0 && display.apps === 0;
+  return { key: `display:${display.id}`, kind: "display", owner: display.id, title: withoutSessionId(name || display.name) || display.id, width: display.width, height: display.height, blank };
 }
 
 /** The Mac's screen does not say how big it is until it connects; a laptop's shape stands in. */
@@ -180,8 +182,8 @@ export interface ScreenTarget {
 }
 
 /** Screen's route for the float's Open: an agent's display opens Screen at that agent's card. */
-export function screenRoute(worker: string | null, takeOver = false): { name: "screen"; worker?: string; takeOver?: boolean } {
-  return worker ? (takeOver ? { name: "screen", worker, takeOver } : { name: "screen", worker }) : { name: "screen" };
+export function screenRoute(worker: string | null): { name: "screen"; worker?: string } {
+  return worker ? { name: "screen", worker } : { name: "screen" };
 }
 
 export function screenTarget(source: Pick<ScreenSource, "kind" | "owner">): ScreenTarget | null {
@@ -246,7 +248,7 @@ export function dockedCorner(corner: FloatCorner): FloatCorner {
 }
 
 /** The float's width as a share of the window: where it starts, what a double tap enlarges it to, and how far the person may take it. */
-export const FLOAT_DEFAULT = 0.55;
+export const FLOAT_DEFAULT = 0.45;
 export const FLOAT_LARGE = 0.8;
 export const FLOAT_MIN = 0.3;
 export const FLOAT_MAX = 0.9;
@@ -294,4 +296,31 @@ export function resizedFloatWidth(startWidth: number, ratio: number, delta: { x:
   const sx = corner.endsWith("left") ? 1 : -1;
   const sy = corner.startsWith("top") ? 1 : -1;
   return startWidth + (sx * delta.x + (sy * delta.y) / safe) / (1 + 1 / (safe * safe));
+}
+
+/** How long the float's controls stay after the tap that showed them. */
+export const FLOAT_CONTROLS_MS = 3_000;
+
+/**
+ * The transform that shows a window laid out at `size` as `scale` times that, with its anchored corner (the one it
+ * sits in) where it is: a scale about the centre moves each edge by (1 - scale) / 2 of the side, put back here.
+ */
+export function anchoredScale(corner: FloatCorner, size: { width: number; height: number }, scale: number): { tx: number; ty: number; scale: number } {
+  const shift = (side: number) => ((1 - scale) * side) / 2 || 0;
+  return {
+    tx: (corner.endsWith("right") ? shift(size.width) : -shift(size.width)) || 0,
+    ty: (corner.startsWith("bottom") ? shift(size.height) : -shift(size.height)) || 0,
+    scale,
+  };
+}
+
+/** The width two fingers make of the window: as much wider as they moved apart, within the float's bounds. */
+export function pinchedFloatWidth(startWidth: number, startSpread: number, spread: number, areaWidth: number): number {
+  if (!(startSpread > 0) || !(areaWidth > 0)) return startWidth;
+  return clampFloatFraction((startWidth * spread) / startSpread / areaWidth) * areaWidth;
+}
+
+/** Swiped down and let go with its centre (flick included) below the free area: the window goes, as Hide. */
+export function dismissedDown(center: { x: number; y: number }, moved: { dx: number; dy: number }, area: FloatArea): boolean {
+  return moved.dy > 0 && moved.dy > Math.abs(moved.dx) && center.y > area.bottom;
 }
