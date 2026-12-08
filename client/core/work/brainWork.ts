@@ -1,6 +1,7 @@
 import type { CalendarTransport } from "../calendar/calendar";
 import type { Frame } from "../transport";
 import type { BrainCurrentWork, BrainObjective, BrainOpenWork, BrainWorkDetail, BrainWorkUserActionKind } from "./types";
+import { parseWorkDeliverables, parseWorkThread } from "./thread";
 
 /** The Work parts of `brain_snapshot.brain`. */
 export function workOfSnapshot(snapshot: Record<string, unknown> | null | undefined): {
@@ -78,7 +79,13 @@ export async function workDetail(transport: CalendarTransport, workId: string): 
   const work = frame.work as BrainWorkDetail | undefined;
   // A page is only ever this Work's: an answer about another (or none) is "not found", never borrowed (craft V10).
   if (!work?.work_id || work.work_id !== workId) throw new Error(WORK_MISSING);
-  return { ...work, worker_sessions: work.worker_sessions ?? [] };
+  return {
+    ...work,
+    worker_sessions: work.worker_sessions ?? [],
+    thread: parseWorkThread(work.thread),
+    thread_earlier: typeof work.thread_earlier === "number" ? work.thread_earlier : 0,
+    deliverables: parseWorkDeliverables(work.deliverables),
+  };
 }
 
 /** Marks a Work's result read, so a closed Work leaves the list. */

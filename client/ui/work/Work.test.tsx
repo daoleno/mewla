@@ -30,6 +30,25 @@ async function openWork(app: Awaited<ReturnType<typeof workApp>>, workId: string
   await app.waitFor("id:work-detail");
 }
 
+/** One item of the page's ⋯ menu (an action sheet in tests). */
+async function fromMenu(app: Awaited<ReturnType<typeof workApp>>, label: string) {
+  app.onDialog((dialog) => (dialog.buttons.includes(label) ? label : null));
+  await app.press("id:work-menu");
+}
+
+/** A Work's thread as the daemon builds it (brain/work_thread.go), oldest first. */
+function threadOf(at: string) {
+  return [
+    { id: "asked:1", kind: "person", at, text: "测试版能今天发吗？结账那个偶发失败先修掉" },
+    { id: "join:w-run:%7", kind: "dispatch", at, session_id: "%7", name: "release", text: "# Ship the beta\n\nFix the checkout flake and tag 0.4.0." },
+    { id: "updates:1", kind: "updates", at, lines: [{ at, text: "找到结账偶发失败的原因" }, { at, text: "结账偶发失败已修好，正在跑发布检查" }] },
+    { id: "e1", kind: "worker", at, session_id: "%7", name: "release", state: "done", text: "Checkout flake fixed in #12; release checks green." },
+    { id: "e2", kind: "question", at, text: "Tag 0.4.0 now?", choices: ["Tag it", "Wait"], answer: "Tag it" },
+    { id: "b1", kind: "brain", at, text: "Tagged **0.4.0**." },
+    { id: "e3", kind: "system", at, state: "done" },
+  ];
+}
+
 describe("Brain's Work", () => {
   test("the tray is the Work list: a Work that waits on you is under Needs you and counts, and its row opens Work detail", async () => {
     const app = await workApp();
@@ -52,7 +71,7 @@ describe("Brain's Work", () => {
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-q", action: "reply", text: "Mewla" });
   }, 20_000);
 
-  test("asked something, the page opens on the ask: the question and its answers first, the rest folded under Details (owner 2026-11-19)", async () => {
+  test("asked something, the page opens on the ask: the question and its answers in the head, the thread under it", async () => {
     const at = now();
     const daemon = brain();
     (daemon.current_work[0] as Record<string, unknown>).worker_sessions = [
@@ -61,20 +80,20 @@ describe("Brain's Work", () => {
     const objective = "Pick the app's name and rename it everywhere.";
     const app = await workApp({ brain: daemon, replies: { brain_work_detail: { type: "brain_work_detail", work: {
       work_id: "w-q", revision: 1, title: "pick-a-name", objective, status: "needs_input", created_at: at, updated_at: at, worker_sessions: [],
+      thread: [{ id: "work:w-q", kind: "dispatch", at, text: `# ${objective}\n\nCheck the store listings.` }],
     } } } });
     await openWork(app, "w-q");
     await app.waitFor("id:work-ask");
+    await app.waitFor("id:work-brief");
     const texts = app.texts();
     expect(texts.indexOf("Which name do we ship?")).toBeGreaterThan(texts.indexOf("pick a name"));
     expect(app.count("id:work-ask >> id:work-action-answer-Mewla")).toBe(1);
     expect(app.count("id:work-ask >> id:work-pick")).toBe(1);
-    // What the Work is and who worked on it waits under Details.
-    expect(app.shows("id:work-brief")).toBe(false);
-    expect(app.shows("id:work-workers")).toBe(false);
-    await app.press("id:work-details");
-    await app.waitFor("id:work-brief");
-    expect(app.texts()).toContain(objective);
-    expect(app.shows("id:work-workers")).toBe(true);
+    // The brief is one line, its heading marks gone; a tap opens the whole brief.
+    expect(texts).toContain(objective);
+    expect(texts.indexOf(objective)).toBeGreaterThan(texts.indexOf("Mewla"));
+    await app.press("id:work-brief-toggle");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Check the store listings.")));
   }, 20_000);
 
   test("a Work Brain left waiting with nothing asked is a quiet wait: never Needs you, no count, its page asks nothing (MewlaScreenVideo, 11-19)", async () => {
@@ -92,13 +111,16 @@ describe("Brain's Work", () => {
     expect(app.shows("id:work-ask")).toBe(false);
   }, 20_000);
 
-  test("a page that acted closes back to where it was opened", async () => {
+  test("an answer keeps the page open and reads the Work again: it lands in the thread", async () => {
     const app = await workApp();
     await openWork(app, "w-q");
+    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_detail").length >= 1);
+    const reads = framesOf(app.host.posts(), "brain_work_detail").length;
     await app.press("id:work-action-answer-Zen");
-    await app.waitUntil(() => !app.shows("id:work-detail"));
+    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_action").length === 1);
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-q", action: "reply", text: "Zen" });
-    expect(app.shows("id:home-header")).toBe(true);
+    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_detail").length > reads);
+    expect(app.shows("id:work-detail")).toBe(true);
   }, 20_000);
 
   test("a parked Work's page says where it stands in the judge's words, never Brain's wait note, and asks nothing (owner 11-19)", async () => {
@@ -119,14 +141,15 @@ describe("Brain's Work", () => {
   test("Not needed anymore asks first, and only then tells Brain", async () => {
     const app = await workApp();
     await openWork(app, "w-q");
-    await app.waitFor("id:work-action-dismiss");
+    await app.waitFor("id:work-menu");
     let decline = true;
-    app.onDialog((dialog) => (dialog.title === "Not needed anymore?" ? (decline ? "Cancel" : "Not needed anymore") : null));
-    await answering(app, () => app.press("id:work-action-dismiss"));
+    app.onDialog((dialog) => (dialog.title === "Not needed anymore?" ? (decline ? "Cancel" : "Not needed anymore")
+      : dialog.buttons.includes("Not needed anymore") ? "Not needed anymore" : null));
+    await answering(app, () => app.press("id:work-menu"));
     await app.wait(300);
     expect(framesOf(app.host.posts(), "brain_work_action")).toHaveLength(0);
     decline = false;
-    await answering(app, () => app.press("id:work-action-dismiss"));
+    await answering(app, () => app.press("id:work-menu"));
     await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_action").length === 1);
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-q", action: "dismiss" });
   }, 20_000);
@@ -134,8 +157,8 @@ describe("Brain's Work", () => {
   test("Snooze 1 hour tells the computer the length, which ends it on its own clock", async () => {
     const app = await workApp();
     await openWork(app, "w-q");
-    await app.waitFor("text:Snooze 1 hour");
-    await app.press("id:work-action-snooze");
+    await app.waitFor("id:work-menu");
+    await fromMenu(app, "Snooze 1 hour");
     await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_action").length === 1);
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-q", action: "snooze", snooze_seconds: 3600 });
     expect("snooze_until" in framesOf(app.host.posts(), "brain_work_action")[0]!).toBe(false);
@@ -157,6 +180,10 @@ describe("Brain's Work", () => {
         prompt: { id: "p6", kind: "permission", text: "Push the branch?", options: [{ number: 1, label: "Yes" }, { number: 2, label: "No" }] } },
     ] });
     await openWork(app, "w-run");
+    // The head shows them as marks and the one that leads; a tap lists them all.
+    await app.waitFor("id:work-workers-row");
+    expect(app.shows("id:work-workers")).toBe(false);
+    await app.press("id:work-workers-row");
     await app.waitFor("id:work-workers");
     expect(app.count("id:work-worker")).toBe(5);
     // One that waits on you (a prompt only the person answers) ends in a red dot and "Needs you", never a clock time.
@@ -179,27 +206,22 @@ describe("Brain's Work", () => {
     await app.waitFor("id:session-status");
   }, 20_000);
 
-  test("its progress: why it went back, in amber, then the judge's outcomes in order, each done, under way or to do", async () => {
+  test("its progress is the ring at the title's right, and why it went back; a Work not judged yet has none", async () => {
     const daemon = brain();
     const current_work = daemon.current_work.map((work) => (work.work_id === "w-run" ? { ...work, progress: { stage: "back", percent: 60, back: "More was asked", outcomes: [
       { id: "o1", text: "Parser committed with tests", weight: 2, state: "done" },
       { id: "o2", text: "Crossed tags fixed", weight: 1, state: "doing" },
-      { id: "o3", text: "README updated", weight: 1, state: "todo" },
     ] } } : work));
     const app = await workApp({ brain: { ...daemon, current_work } });
     await openWork(app, "w-run");
-    await app.waitFor("id:work-progress");
-    expect(app.texts()).toContain("Outcomes");
+    await app.waitFor("id:work-progress-ring");
     expect(app.shows("label:60 percent, sent back")).toBe(true);
+    // Why it went back, in amber, in the head.
+    expect(app.shows("id:work-progress-back")).toBe(true);
     expect(app.texts()).toContain("More was asked");
-    expect(app.count("id:work-outcome-done")).toBe(1);
-    expect(app.count("id:work-outcome-doing")).toBe(1);
-    expect(app.count("id:work-outcome-todo")).toBe(1);
-    expect(app.shows("label:Crossed tags fixed, under way")).toBe(true);
-    // A Work not judged yet has no Progress group.
     await app.back();
     await openWork(app, "w-back");
-    expect(app.count("id:work-progress")).toBe(0);
+    expect(app.count("id:work-progress-ring")).toBe(0);
   }, 20_000);
 
   test("the live daemon's Claude Worker: \"Hello writer\", never its (mh-…) id nor its terminal footer", async () => {
@@ -212,6 +234,8 @@ describe("Brain's Work", () => {
     ];
     const app = await workApp({ brain: daemon, worker_sessions: [{ id, name: `Hello writer (${id})`, status: "unknown", summary: footer, command: "claude", provider: "claude", cwd: "/home/me/perpetuo", updated_at: Date.now() }] });
     await openWork(app, "w-run");
+    await app.waitFor("id:work-workers-row");
+    await app.press("id:work-workers-row");
     await app.waitFor("id:work-workers");
     expect(app.texts()).toContain("Hello writer");
     expect(app.texts().some((text) => text.includes("(mh-") || text.includes("shift+tab") || text.includes("⏵"))).toBe(false);
@@ -227,7 +251,8 @@ describe("Brain's Work", () => {
       worker_sessions: [{ session_id: "%3", name: "renamer", provider: "claude", state: "done", summary: "Renamed everywhere", live: false, joined_at: at, ended_at: at, updated_at: at }],
     } } } });
     await openWork(app, "w-old");
-    await app.waitFor("id:work-workers");
+    await app.waitFor("id:work-workers-row");
+    await app.press("id:work-workers-row");
     await app.press("id:work-worker");
     await app.waitFor("text:Renamed it in the docs as well.", { timeout: 10_000 });
     expect(app.texts()).toContain("Background: rename it in the docs too.");
@@ -244,7 +269,7 @@ describe("Brain's Work", () => {
       worker_sessions: [{ session_id: "%3", name: "renamer", provider: "claude", state: "done", summary: "Renamed everywhere", live: false, joined_at: at, ended_at: at, updated_at: at }],
     } } } });
     await openWork(app, "w-old");
-    await app.waitFor("id:work-workers");
+    await app.waitFor("id:work-workers-row");
     expect(framesOf(app.host.posts(), "brain_work_detail")[0]).toMatchObject({ id: "w-old" });
     expect(app.texts()).toContain("rename-the-app");
     // The state line: how it ended, and since when.
@@ -276,11 +301,12 @@ describe("Brain's Work", () => {
     await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_detail").length === 2, { timeout: 5_000 });
   }, 20_000);
 
-  test("Work detail shows the Work's brief, labelled, four lines until tapped: an open Work asks the computer for it once", async () => {
+  test("Work detail's thread opens on Brain's brief: an open Work asks the computer for it once", async () => {
     const at = now();
     const objective = "Ship the beta: fix the checkout flake, refresh the docs screenshots, and tag 0.4.0 once CI is green.";
     const app = await workApp({ brain: brain(), replies: { brain_work_detail: { type: "brain_work_detail", work: {
       work_id: "w-run", revision: 3, title: "ship the beta", objective, status: "running", created_at: at, updated_at: at, worker_sessions: [],
+      thread: [{ id: "work:w-run", kind: "dispatch", at, text: objective }],
     } } } });
     await openWork(app, "w-run");
     await app.waitFor("id:work-brief");
@@ -288,27 +314,62 @@ describe("Brain's Work", () => {
     expect(framesOf(app.host.posts(), "brain_work_detail")).toHaveLength(1);
   }, 20_000);
 
-  test("Work detail reads Now, Next, Outcomes, So far, Asked, Workers, then Brain's brief: the judge's words and the person's own, never Brain's notes (mock round 2)", async () => {
+  test("Work detail is one thread under its head: what was asked, the brief, folded updates, a Worker's result, the answered question, Brain's reply, how it ended", async () => {
     const at = now();
     const daemon = brain();
     const shown = { title: "发布测试版", line: "结账偶发失败已修好，正在跑发布检查", next: "检查通过后打 0.4.0 标签", status: "active" };
     daemon.current_work = daemon.current_work.map((work) => (work.work_id === "w-run" ? { ...work, shown } : work)) as never;
     const app = await workApp({ brain: daemon, replies: { brain_work_detail: { type: "brain_work_detail", work: {
-      work_id: "w-run", revision: 3, title: "ship-the-beta", objective: "Ship the beta: fix the checkout flake and tag 0.4.0.", status: "running", created_at: at, updated_at: at, worker_sessions: [],
-      shown: { ...shown, so_far: [{ at, text: "找到结账偶发失败的原因" }, { at, text: "结账偶发失败已修好，正在跑发布检查" }], asked: [{ seq: 41, at, text: "测试版能今天发吗？结账那个偶发失败先修掉" }] },
+      work_id: "w-run", revision: 3, title: "ship-the-beta", objective: "Ship the beta.", status: "running", created_at: at, updated_at: at, worker_sessions: [],
+      shown, thread: threadOf(at),
     } } } });
     await openWork(app, "w-run");
-    await app.waitFor("id:work-asked");
+    await app.waitFor("id:work-thread-worker");
     const texts = app.texts();
     const place = (text: string) => texts.findIndex((t) => t.includes(text));
-    for (const label of ["Now", "Next", "So far", "Asked", "Brief"]) expect(texts).toContain(label);
-    expect(place("Now")).toBeLessThan(place("Next"));
-    expect(place("Next")).toBeLessThan(place("So far"));
-    expect(place("So far")).toBeLessThan(place("Asked"));
-    expect(place("Asked")).toBeLessThan(place("Brief"));
+    // The head: Now and Next, as the judge wrote them.
     expect(texts).toContain("检查通过后打 0.4.0 标签");
-    expect(texts).toContain("找到结账偶发失败的原因");
-    expect(texts).toContain("“测试版能今天发吗？结账那个偶发失败先修掉”");
+    expect(place("Next")).toBeLessThan(place("测试版能今天发吗"));
+    // The thread in its order.
+    expect(place("测试版能今天发吗")).toBeLessThan(place("Ship the beta"));
+    expect(place("Ship the beta")).toBeLessThan(place("2 updates"));
+    expect(place("2 updates")).toBeLessThan(place("Checkout flake fixed"));
+    expect(place("Checkout flake fixed")).toBeLessThan(place("Tag 0.4.0 now?"));
+    expect(place("Tag 0.4.0 now?")).toBeLessThan(place("Tag it"));
+    expect(app.shows("id:work-thread-answer")).toBe(true);
+    expect(app.count("id:work-thread-brain")).toBe(1);
+    expect(texts.some((t) => /^Done · /.test(t))).toBe(true);
+    // Routine progress waits behind its count.
+    expect(texts).not.toContain("找到结账偶发失败的原因");
+    await app.press("id:work-thread-updates");
+    await app.waitFor("text:找到结账偶发失败的原因");
+    // A Worker's result opens its Session.
+    await app.press("id:work-thread-session");
+    await app.waitFor("id:session-status");
+  }, 20_000);
+
+  test("what the Work produced is a row of previews under the head; a pull request opens in the browser, a file in Brain's preview", async () => {
+    const at = now();
+    const host_worker = { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: 1_762_840_800_000, process_id: 4242 };
+    const app = await workApp({ brain: { ...brain(), chat_thread_id: "t-now", host_worker }, replies: { brain_work_detail: { type: "brain_work_detail", work: {
+      work_id: "w-run", revision: 3, title: "ship-the-beta", status: "running", created_at: at, updated_at: at, worker_sessions: [], thread: [],
+      deliverables: [
+        { key: "pr:o/perpetuo#12", kind: "pull_request", url: "https://github.com/o/perpetuo/pull/12", name: "#12", repo: "o/perpetuo", number: 12, state: "merged", at },
+        { key: "/home/me/worklog/RESULT.md", kind: "document", path: "/home/me/worklog/RESULT.md", name: "RESULT.md", title: "Beta shipped", at },
+        { key: "bad", kind: "page", url: "javascript:alert(1)", name: "x", at },
+      ],
+    } } } });
+    await openWork(app, "w-run");
+    await app.waitFor("id:work-deliverables");
+    expect(app.count("id:work-deliverable-pull_request")).toBe(1);
+    expect(app.count("id:work-deliverable-page")).toBe(0);
+    expect(app.texts()).toContain("#12");
+    expect(app.texts()).toContain("Merged");
+    expect(app.texts()).toContain("Beta shipped");
+    await app.press("id:work-deliverable-pull_request");
+    await app.waitUntil(() => app.openedUrls().includes("https://github.com/o/perpetuo/pull/12"));
+    await app.press("id:work-deliverable-document");
+    await app.waitFor("id:file-preview", { timeout: 10_000 });
   }, 20_000);
 
   test("⋯ › Rename and Merge with… send the person's own title and merge to the computer (mock round 2)", async () => {
@@ -339,17 +400,15 @@ describe("Brain's Work", () => {
     await app.waitFor("text:Counted as Fix");
   }, 20_000);
 
-  test("a closed Work's page shows its brief too; a computer that sends none shows no brief", async () => {
+  test("a closed Work's page is its thread too, with no reply box", async () => {
     const at = now();
-    const work = { work_id: "w-old", revision: 9, title: "rename-the-app", status: "done", created_at: at, updated_at: at, worker_sessions: [] };
-    const app = await workApp({ brain: brain(), replies: { brain_work_detail: { type: "brain_work_detail", work: { ...work, objective: "Rename the app to Mewla everywhere." } } } });
+    const work = { work_id: "w-old", revision: 9, title: "rename-the-app", status: "done", created_at: at, updated_at: at, worker_sessions: [],
+      thread: [{ id: "work:w-old", kind: "dispatch", at, text: "Rename the app to Mewla everywhere." }, { id: "c1", kind: "system", at, state: "done" }] };
+    const app = await workApp({ brain: brain(), replies: { brain_work_detail: { type: "brain_work_detail", work } } });
     await openWork(app, "w-old");
     await app.waitFor("id:work-brief");
     expect(app.texts()).toContain("Rename the app to Mewla everywhere.");
-    const older = await workApp({ brain: brain(), replies: { brain_work_detail: { type: "brain_work_detail", work } } });
-    await openWork(older, "w-old");
-    await older.waitFor("text:rename-the-app");
-    expect(older.shows("id:work-brief")).toBe(false);
+    expect(app.count("id:work-detail >> id:composer")).toBe(0);
   }, 30_000);
 
   test("Work detail's top block: the eyebrow names the project on one line, then the title and the state line", async () => {
@@ -359,11 +418,12 @@ describe("Brain's Work", () => {
     expect(app.texts()).toContain("Work · perpetuo");
     expect(app.texts()).toContain("ship the beta");
     expect(app.shows("id:work-state")).toBe(true);
-    // Ask Brain about this, then the ways to move it on: Stop with them, not with the links.
-    expect(app.count("id:work-links >> id:work-action-ask")).toBe(1);
-    // SPEC §11 Work detail: Snooze 1 hour and Stop, together.
-    expect(app.count("id:work-moves >> id:work-action-snooze")).toBe(1);
-    expect(app.count("id:work-moves >> id:work-action-stop")).toBe(1);
+    // Ask Brain about this and the ways to move it on are in ⋯.
+    let items: string[] = [];
+    app.onDialog((dialog) => ((items = dialog.buttons), null));
+    await answering(app, () => app.press("id:work-menu"));
+    await app.waitUntil(() => items.length > 0);
+    for (const label of ["Ask Brain about this", "Snooze 1 hour", "Stop"]) expect(items).toContain(label);
   }, 20_000);
 
   test("the Work file its Worker writes into is a row with the file's name, and opens the file", async () => {
@@ -380,14 +440,14 @@ describe("Brain's Work", () => {
   test("Stop asks with the Work's title, and only then tells Brain", async () => {
     const app = await workApp();
     await openWork(app, "w-run");
-    await app.waitFor("id:work-action-stop");
-    app.onDialog((dialog) => (dialog.title === "Stop “ship the beta”?" ? "Stop" : null));
-    await answering(app, () => app.press("id:work-action-stop"));
+    await app.waitFor("id:work-menu");
+    app.onDialog((dialog) => (dialog.title === "Stop “ship the beta”?" || dialog.buttons.includes("Stop") ? "Stop" : null));
+    await answering(app, () => app.press("id:work-menu"));
     await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_action").length === 1);
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-run", action: "stop" });
   }, 20_000);
 
-  test("the dock replies to Brain about this Work, and the page closes once Brain has it", async () => {
+  test("the dock replies to Brain about this Work: the page stays, the box empties once Brain has it", async () => {
     const app = await workApp();
     await openWork(app, "w-run");
     await app.waitFor("id:work-detail >> id:composer");
@@ -396,7 +456,8 @@ describe("Brain's Work", () => {
     await app.press("id:work-detail >> id:send");
     await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_action").length === 1);
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-run", action: "reply", text: "check the logs too" });
-    await app.waitUntil(() => !app.shows("id:work-detail"));
+    await app.waitUntil(() => app.value("id:work-detail >> id:composer") === "");
+    expect(app.shows("id:work-detail")).toBe(true);
   }, 20_000);
 
   test("a result that came back is accepted with one tap and its unread mark is cleared on opening", async () => {
@@ -421,7 +482,7 @@ describe("Ask Brain about this", () => {
     await app.waitFor("text:fix sync");
     await app.press("text:fix sync");
     await app.waitFor("id:work-detail");
-    await app.press("id:work-action-ask");
+    await fromMenu(app, "Ask Brain about this");
     await app.waitFor("id:home-header");
   }
 
@@ -444,7 +505,7 @@ describe("Ask Brain about this", () => {
     await app.type("id:composer", "also check the logs");
     await app.waitUntil(() => app.value("id:composer") === "also check the logs");
     await openWork(app, "w-back");
-    await app.press("id:work-action-ask");
+    await fromMenu(app, "Ask Brain about this");
     await app.waitFor("id:home-header");
     await app.waitUntil(() => app.value("id:composer") === `also check the logs\n\n${quote}`);
   }, 20_000);

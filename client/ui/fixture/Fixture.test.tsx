@@ -40,7 +40,10 @@ describe("the mock's scenario on the app (the fidelity sheet's fixture)", () => 
   test("Docs refresh's Work detail lists its three Workers", async () => {
     const app = await fixture();
     await app.host.send("links.open", { url: `mewla://brain/work/${IDS.docsWork}` });
-    await app.waitFor("text:Workers", { timeout: 10_000 });
+    await app.waitFor("id:work-workers-row", { timeout: 10_000 });
+    await app.press("id:work-workers-row");
+    await app.waitFor("id:work-workers");
+    expect(app.count("id:work-worker")).toBe(3);
     for (const name of ["Quickstart rewrite", "Screenshot refresh", "API reference"]) expect(app.texts().join("\n")).toContain(name);
   }, 30_000);
 

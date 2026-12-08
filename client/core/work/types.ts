@@ -4,6 +4,7 @@
  * not the Markdown Work files (`workItems.ts`).
  */
 import type { BrainWorkProgress } from "./judgedProgress";
+import type { WorkDeliverable, WorkThreadItem } from "./thread";
 export type BrainWorkStatus =
   | "open"
   | "running"
@@ -107,6 +108,12 @@ export type BrainWorkDetail = {
   /** The judged progress and its outcomes while it is open (`judgedProgress.ts`); none before a judgment. */
   progress?: BrainWorkProgress;
   shown?: BrainWorkShown;
+  /** The Work as one thread, oldest first (`thread.ts`); daemons before it omit it. */
+  thread?: WorkThreadItem[];
+  /** How many older thread items the daemon left out. */
+  thread_earlier?: number;
+  /** What the Work produced, newest first. */
+  deliverables?: WorkDeliverable[];
 };
 
 export type BrainCurrentWork = {

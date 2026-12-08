@@ -1,5 +1,6 @@
 import { elapsedNow } from "../kit/elapsedClock";
 import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import type { JSX } from "nsh";
 import { Button, Input } from "nsh/base";
 import { capsuleScrollTop, NavPage } from "../shell/NavPage";
 import type { NavStackState } from "nsh/base";
@@ -7,22 +8,23 @@ import { markWorkRead, setWorkShown, WORK_KINDS, WORK_MISSING, workAction, workD
 import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
+import { deliverablePictures } from "../../core/work/thread";
+import { progressBackLine } from "../../core/work/judgedProgress";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
 import {
   BRAIN_WORK_SNOOZE_SECONDS, brainWorkActions, brainWorkAskDraft, brainWorkUserAction, type BrainWorkAction,
 } from "../../core/work/actions";
 import { mergedWorkers, type BrainWorkSlip } from "../../core/work/surface";
-import { progressBackLine, progressOutcomes, type BrainWorkProgress, type JudgedOutcomeState } from "../../core/work/judgedProgress";
-import { OutcomeMark, ProgressHalo } from "../kit/ProgressHalo";
+import { ProgressHalo } from "../kit/ProgressHalo";
 import { AgentIcon } from "../icons/AgentIcon";
 import { SELECTION, WorkerScreenButton } from "../chat/TimelineRows";
 import { clock } from "../calendar/clock";
 import { createAttachmentUploads } from "../more/files/upload";
-import { brainDraft, connection, currentTransport, workers } from "../session";
+import { brain, brainDraft, brainThread, connection, current, currentTransport, workers } from "../session";
 import { Composer, createComposerText, writeIntoDraft } from "../chat/Composer";
 import type { ComposerAttach } from "../chat/Attach";
 import { workFileOfWork, workSurface } from "./state";
-import { Icon, type IconName } from "../kit/Icon";
+import { Icon } from "../kit/Icon";
 import { delayed } from "../kit/wait";
 import { choiceList, ChoiceMark, ChoiceRow, type ChoiceList } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
@@ -36,6 +38,15 @@ import { attachIncoming, type IncomingFiles } from "../more/files/incoming";
 import { markNewestUploads } from "../more/files/newestUploads";
 import { AppSheet } from "../shell/AppSheet";
 import { openWorkerLine } from "./links";
+import { chatImage } from "../chat/assets";
+import { PictureViewer } from "../chat/PictureViewer";
+import { brainFiles, brainHostIdentity, openChatLink, openChatPath } from "../chat/links";
+import { createReplyLinks } from "../chat/chatFileLinks";
+import { workLinkId } from "../../core/timeline/workHeaders";
+import { push } from "../shell/nav";
+import { listDetail } from "../shell/layout";
+import { DeliverableRail, DeliverableStrip, openDeliverableUrl, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
+import { createOpened, WorkThread, type LiveWorker, type WorkThreadHandlers } from "./WorkThread";
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
 export interface WorkLinks {
@@ -48,7 +59,7 @@ export interface WorkLinks {
 
 /** The action in flight ("<workId>:<kind>:<text>"): its button waits, the Work's others are off. */
 const busy = signal("");
-/** What the last action did, under the list's heading: "Sent to Brain", or why it failed. */
+/** What the last action did, under the head: "Sent to Brain", or why it failed. */
 const notice = signal<{ text: string; detail?: string; failed?: boolean } | null>(null);
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -62,15 +73,13 @@ const SAID: Partial<Record<BrainWorkAction["kind"], string>> = { close: "Closed"
 
 interface ActionContext {
   links: WorkLinks;
-  /** Opens the Work's page; `reply` puts the cursor in its reply box. */
-  openDetail(workId: string, reply?: boolean): void;
   /** The reply box's words and files, on the Work's page. */
   reply?: { text: string; attachments: readonly unknown[] };
-  /** After an action went through: the page closes. */
+  /** After an action went through: the page stays and reads the Work again. */
   done(): void;
 }
 
-/** One action of a Work, from its slip or its page: asks first when it cannot be undone, then tells Brain. */
+/** One action of a Work, from its page: asks first when it cannot be undone, then tells Brain. */
 async function runWorkAction(action: BrainWorkAction, slip: BrainWorkSlip, context: ActionContext): Promise<boolean> {
   const transport = currentTransport();
   if (action.kind === "ask") return context.links.askBrain(brainWorkAskDraft(slip)), false;
@@ -81,7 +90,7 @@ async function runWorkAction(action: BrainWorkAction, slip: BrainWorkSlip, conte
     return true;
   }
   const words = context.reply?.text.trim() ?? "";
-  if (action.kind === "reply" && !words && !context.reply?.attachments.length) return context.openDetail(slip.workId, true), false;
+  if (action.kind === "reply" && !words && !context.reply?.attachments.length) return false;
   if (action.confirm) {
     const answer = await showAlert({
       title: action.kind === "stop" ? `Stop “${slip.title}”?` : `${action.label}?`,
@@ -104,7 +113,7 @@ async function runWorkAction(action: BrainWorkAction, slip: BrainWorkSlip, conte
     if (kind === "reply") {
       if (result.admission === "uncertain") say("Sent, but Brain may not have it", { detail: "Check Brain's chat before sending again." });
       else say("Sent to Brain");
-    } else say(action.kind === "stop" ? `Stopped “${slip.title}”` : SAID[action.kind] ?? "Done");
+    } else if (action.kind !== "answer") say(action.kind === "stop" ? `Stopped “${slip.title}”` : SAID[action.kind] ?? "Done");
     // A request answered and acknowledged: the one light tick (SPEC §16.3 Haptics).
     if (action.kind === "answer") haptic.impact("light");
     context.done();
@@ -123,74 +132,16 @@ function actionOff(action: BrainWorkAction, slip: BrainWorkSlip): boolean {
 const actionTestID = (action: BrainWorkAction) => `work-action-${action.kind}${action.text ? `-${action.text}` : ""}`;
 const actionBusy = (action: BrainWorkAction, slip: BrainWorkSlip) => busy() === `${slip.workId}:${action.kind}:${action.text ?? ""}`;
 
-/** An answer to what the Work asks: a 54 pt row of its request card, with a circle; Brain's pick wears the request card's tag. */
+/** An answer to what the Work asks: a row of its request card, with a circle; Brain's pick wears the request card's tag. */
 function AnswerRow(props: { action: BrainWorkAction; slip: () => BrainWorkSlip; list: ChoiceList; onPress: () => void }) {
   // Not optimistic (SPEC §16.2 pattern 8): the press, then the ring in the row's circle after `wait.quiet`.
   const ring = delayed(() => actionBusy(props.action, props.slip()));
   return (
-    <ChoiceRow list={props.list} testID={actionTestID(props.action)} disabled={actionOff(props.action, props.slip())} busy={actionBusy(props.action, props.slip())} onPress={props.onPress} class="min-h-[54px]">
+    <ChoiceRow list={props.list} testID={actionTestID(props.action)} disabled={actionOff(props.action, props.slip())} busy={actionBusy(props.action, props.slip())} onPress={props.onPress} class="min-h-[52px]">
       <Text class="min-w-0 flex-1 text-body">{props.action.label}</Text>
       <If when={props.action.pick}><Text testID="work-pick" class="text-caption text-muted-foreground">Brain's pick</Text></If>
       <ChoiceMark busy={ring()} pick={props.action.pick} label={props.action.label} />
     </ChoiceRow>
-  );
-}
-
-/**
- * The Workers (SPEC §11 Work detail): a group of tray rows, the tray's own parts (`workDetailWorkerRow`): the
- * agent's logo, the task name, what it does, its progress, its state at the end. Each pushes its Session; one
- * that ended and left the list opens its conversation, read only.
- */
-function Workers(props: { lines: () => WorkWorkerLine[]; project: () => string | undefined; onOpen: (sessionId: string) => void }) {
-  const rows = () => props.lines().map((line) => ({ line, row: workDetailWorkerRow(line, elapsedNow(), props.project()) }));
-  return (
-    <View>
-      <If when={props.lines().length}><>
-          <Caption role="header" class="mb-2 mt-6 px-4" text="Workers" />
-          <View testID="work-workers" class="overflow-hidden rounded-(--radius-group) bg-card">
-            {rows().map(({ line, row }, index, list) => (
-              <Button testID="work-worker" accessibilityLabel={[row.title, row.line, row.end].filter(Boolean).join(", ")} disabled={!line.openable} onPress={() => openWorkerLine(line, props.onOpen)}
-                class="min-h-[68px] flex-row items-center gap-3.5 px-4 py-3 active:bg-accent">
-                <RowTile tile={() => row.tile} />
-                <RowText row={() => row} />
-                <RowEnd row={() => row} />
-                <If when={!(index === list.length - 1)}><RowHair /></If>
-              </Button>
-            ))}
-          </View>
-        </></If>
-    </View>
-  );
-}
-
-const OUTCOME_WORDS: Record<JudgedOutcomeState, string> = { done: "done", doing: "under way", todo: "to do" };
-
-/**
- * Its outcomes (SPEC §11 Progress, Work detail): why it went back when it did, in amber; then the outcomes the
- * judge keeps, in its order, each marked done, under way or to do. None before a judgment.
- */
-function Progress(props: { progress: () => BrainWorkProgress | undefined }) {
-  const outcomes = () => progressOutcomes(props.progress());
-  const back = () => progressBackLine(props.progress());
-  return (
-    <View>
-      <If when={outcomes().length}><>
-          <Caption role="header" class="mb-2 mt-6 px-4" text="Outcomes" />
-          <View testID="work-progress" class="overflow-hidden rounded-(--radius-group) bg-card">
-            <If when={back()}><View testID="work-progress-back" class="min-h-[44px] flex-row items-center gap-3 px-4 py-2.5">
-                <View class="size-[20px] items-center justify-center"><View class="size-2 rounded-full bg-warning" /></View>
-                <Text class="min-w-0 flex-1 text-sub font-semibold">{back()}</Text>
-              </View></If>
-            {outcomes().map((outcome, index) => (
-              <View testID={`work-outcome-${outcome.state}`} accessibilityLabel={`${outcome.text}, ${OUTCOME_WORDS[outcome.state]}`}
-                class={`min-h-[44px] flex-row items-center gap-3 px-4 py-2.5 ${index === 0 && !back() ? "" : "border-t border-border"}`}>
-                <OutcomeMark state={() => outcome.state} />
-                <Text class={`min-w-0 flex-1 text-sub ${outcome.state === "done" ? "text-muted-foreground" : ""}`}>{outcome.text}</Text>
-              </View>
-            ))}
-          </View>
-        </></If>
-    </View>
   );
 }
 
@@ -199,8 +150,8 @@ const CLOSED_STATUS: Partial<Record<BrainWorkStatus, string>> = { done: "Done", 
 function Notice() {
   return (
     <View>
-      <If when={notice()}><View testID="work-notice" class="gap-0.5 pt-3">
-          <Text class="text-body font-semibold">{notice()!.text}</Text>
+      <If when={notice()}><View testID="work-notice" class="gap-0.5 px-1 pt-3">
+          <Text class="text-sub font-semibold">{notice()!.text}</Text>
           <If when={notice()!.detail}><Text class="text-sub text-muted-foreground">{notice()!.detail!}</Text></If>
         </View></If>
     </View>
@@ -217,14 +168,18 @@ function since(at: string | undefined): string {
 }
 
 /**
- * The top block (SPEC §11 Work detail): the eyebrow "Work · {project}", the title at display size, the state line
- * (a red dot and Needs you, a live dot and the running word, or a check and Done; then "· since 13:20").
+ * The head's top (design A, owner 12-08): the eyebrow "Work · {project}", the title at display size with the
+ * progress ring at its right, then the state line (a red dot and Needs you, a live dot and the running word, or a
+ * check and Done; then "· since 13:20").
  */
-function TopBlock(props: { project: () => string | undefined; title: () => string; dot: () => "seal" | "live" | null; done: () => boolean; state: () => string; since: () => string }) {
+function TopBlock(props: { project: () => string | undefined; title: () => string; dot: () => "seal" | "live" | null; done: () => boolean; state: () => string; since: () => string; ring?: () => JSX.Element }) {
   return (
     <View class="gap-1 px-1 pb-1 pt-3">
       <Caption testID="work-eyebrow" text={["Work", props.project()].filter(Boolean).join(" · ")} />
-      <View selectable><Text testID="work-title" role="header" class={`text-display font-bold tracking-display ${SELECTION}`}>{props.title()}</Text></View>
+      <View class="flex-row items-start gap-3">
+        <View selectable class="min-w-0 flex-1"><Text testID="work-title" role="header" class={`text-display font-bold tracking-display ${SELECTION}`}>{props.title()}</Text></View>
+        {props.ring?.()}
+      </View>
       <View testID="work-state" class="mt-1 flex-row items-center gap-2">
         <If when={props.dot()} else={<If when={props.done()}><Icon name="check" size={16} tone="soft" /></If>}><View class={`size-2 rounded-full ${props.dot() === "seal" ? "bg-seal" : "bg-foreground"}`} /></If>
         <Text class="min-w-0 flex-1 text-sub text-muted-foreground line-clamp-1">
@@ -237,68 +192,25 @@ function TopBlock(props: { project: () => string | undefined; title: () => strin
 }
 
 /**
- * The brief (SPEC §11 Work detail): what Brain wrote for the Worker, labelled as such and below what the judge wrote
- * for the person; a paragraph at 15/22, soft, four lines until tapped, then whole.
- */
-function Brief(props: { text: () => string }) {
-  const whole = signal(false);
-  // Read in the JSX: a component runs once, and the brief arrives after the page opens.
-  return <><If when={props.text()}><>
-      <Caption role="header" class="mb-2 mt-6 px-4" text="Brief" />
-      <View selectable testID="work-brief-toggle" onPress={() => whole.set(!whole())} onLongPress={() => {}} class="px-1">
-        <Text testID="work-brief" class={`text-sub text-muted-foreground ${whole() ? "" : "line-clamp-4"} ${SELECTION}`}>{props.text()}</Text>
-      </View>
-    </></If></>;
-}
-
-/** One of Work detail's paragraphs under its label (Now, Next): the judge's words, in the person's language. */
-function Paragraph(props: { testID: string; label: string; text: () => string }) {
-  return <><If when={props.text()}><>
-      <Caption role="header" class="mb-2 mt-6 px-4" text={props.label} />
-      <View selectable class="rounded-(--radius-group) bg-card px-4 py-3"><Text testID={props.testID} class={`text-body ${SELECTION}`}>{props.text()}</Text></View>
-    </></If></>;
-}
-
-/** "14:05" today, "Nov 18 14:05" before. */
-function momentTime(at: string): string {
-  const ms = Date.parse(at);
-  if (!Number.isFinite(ms)) return "";
-  const c = clock();
-  const zone = c.zones.device;
-  const time = c.format.time(ms, zone);
-  return c.zones.dateKey(ms, zone) === c.zones.dateKey(c.now, zone) ? time : `${c.format.shortDate(ms, zone)} ${time}`;
-}
-
-/**
- * Dated lines under a label (SPEC §11 Work detail): So far, each line the row read with when, and Asked, the
- * person's own messages that asked for it, quoted. Both in their words or the judge's, never Brain's notes.
- */
-function Moments(props: { testID: string; label: string; items: () => readonly { at: string; text: string }[]; quoted?: boolean }) {
-  return <><If when={props.items().length}><>
-      <Caption role="header" class="mb-2 mt-6 px-4" text={props.label} />
-      <View testID={props.testID} class="overflow-hidden rounded-(--radius-group) bg-card">
-        {props.items().map((item, index) => (
-          <View selectable testID={`${props.testID}-item`} class={`gap-0.5 px-4 py-2.5 ${index === 0 ? "" : "border-t border-border"}`}>
-            <Text class={`text-caption text-muted-foreground ${SELECTION}`}>{momentTime(item.at)}</Text>
-            <Text class={`text-sub ${props.quoted ? "italic" : ""} ${SELECTION}`}>{props.quoted ? `“${item.text}”` : item.text}</Text>
-          </View>
-        ))}
-      </View>
-    </></If></>;
-}
-
-/**
- * What Brain asks (SPEC §11 Work detail, owner 2026-11-19): first on the page, the question and its answers, Brain's
- * pick tagged; the screen a Worker left for the person (a sign-in) is one tap from it. The dock below is the
- * free-text reply.
+ * What Brain asks (owner 2026-11-19, design A): first in the head, the question short and bold, the whole question
+ * under it, then its answers, Brain's pick tagged; the screen a Worker left for the person is one tap from it.
  */
 function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[]; worker: () => string | undefined; onAnswer: (action: BrainWorkAction) => void }) {
   const list = choiceList();
+  const whole = signal(false);
+  const short = () => props.slip().ask?.trim() || "";
   return (
-    <View testID="work-ask" class="mt-4 overflow-hidden rounded-(--radius-group) bg-card">
-      <View class="flex-row items-center gap-3 p-4">
-        <View class="size-2 rounded-full bg-seal" />
-        <View selectable class="min-w-0 flex-1"><Text testID="work-question" class={`text-body font-semibold ${SELECTION}`}>{props.slip().question!}</Text></View>
+    <View testID="work-ask" class="mt-3.5 overflow-hidden rounded-(--radius-group) bg-card">
+      <View class="flex-row items-start gap-3 px-4 pb-2.5 pt-3.5">
+        <View class="mt-2 size-2 rounded-full bg-seal" />
+        <View selectable class="min-w-0 flex-1">
+          <If when={short()} else={<Text testID="work-question" class={`text-body font-semibold ${SELECTION}`}>{props.slip().question!}</Text>}>
+            <Text class={`text-body font-semibold ${SELECTION}`}>{short()}</Text>
+            <Button testID="work-question-toggle" accessibilityLabel={whole() ? "Fold the question" : "Show the whole question"} onPress={() => whole.set(!whole())} class="mt-0.5 active:opacity-70">
+              <Text testID="work-question" class={`text-sub text-muted-foreground ${whole() ? "" : "line-clamp-3"} ${SELECTION}`}>{props.slip().question!}</Text>
+            </Button>
+          </If>
+        </View>
         <WorkerScreenButton worker={props.worker} />
       </View>
       {props.answers().map((action) => <AnswerRow action={action} slip={props.slip} list={list} onPress={() => props.onAnswer(action)} />)}
@@ -306,22 +218,53 @@ function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[
   );
 }
 
-/** A row of Work detail's own groups: an icon, the label, a value, a chevron when it opens something. */
-function GroupRow(props: { testID: string; icon: IconName; label: string; value?: string; chevron?: boolean; strong?: boolean; disabled?: boolean; first: boolean; onPress: () => void; accessibilityLabel?: string }) {
+/**
+ * The Workers in the head: their marks overlapped, the one that leads (running, else the newest) with what it does,
+ * its state at the end; a tap opens the list, each row its Session.
+ */
+function WorkersRow(props: { lines: () => WorkWorkerLine[]; project: () => string | undefined; onOpen: (sessionId: string) => void }) {
+  const open = signal(false);
+  const rows = () => props.lines().map((line) => ({ line, row: workDetailWorkerRow(line, elapsedNow(), props.project()) }));
+  const lead = () => rows().find((r) => r.line.state === "running") ?? rows()[rows().length - 1];
   return (
-    <Button testID={props.testID} accessibilityLabel={props.accessibilityLabel} disabled={props.disabled} onPress={props.onPress}
-      class={`min-h-[56px] flex-row items-center gap-3 px-4 active:bg-accent disabled:opacity-40 ${props.first ? "" : "border-t border-border"}`}>
-      <Icon name={props.icon} size={24} tone={props.strong ? "ink" : "soft"} />
-      <Text class={`min-w-0 flex-1 text-body line-clamp-1 ${props.strong ? "font-semibold" : ""}`}>{props.label}</Text>
-      <If when={props.value}>{(value) => <Text class="max-w-[50%] text-body text-muted-foreground line-clamp-1">{value()}</Text>}</If>
-      <If when={props.chevron}><Icon name="chevron-right" size={18} tone="faint" /></If>
-    </Button>
+    <View>
+      <Button testID="work-workers-row" accessibilityLabel={open() ? "Hide the Workers" : "Show the Workers"} onPress={() => open.set(!open())} class="min-h-[52px] flex-row items-center gap-2.5 px-4 py-2.5 active:bg-accent">
+        <View class="flex-row">
+          {props.lines().slice(0, 4).map((line, index) => (
+            <View class={`rounded-full border-2 border-card bg-card ${index ? "-ml-2" : ""}`}><AgentIcon kind={line.agent} flavor={line.flavor} size={18} slot={24} /></View>
+          ))}
+        </View>
+        <View class="min-w-0 flex-1">
+          <Text class="text-sub font-semibold line-clamp-1">{lead()?.row.title ?? ""}</Text>
+          <Text class="text-caption text-muted-foreground line-clamp-1">{lead()?.row.line ?? ""}</Text>
+        </View>
+        <If when={lead()}><RowEnd row={() => lead()!.row} /></If>
+        <Icon name={open() ? "chevron-up" : "chevron-down"} size={16} tone="faint" />
+      </Button>
+      <If when={open()}><View testID="work-workers">
+          {rows().map(({ line, row }, index, list) => (
+            <Button testID="work-worker" accessibilityLabel={[row.title, row.line, row.end].filter(Boolean).join(", ")} disabled={!line.openable} onPress={() => openWorkerLine(line, props.onOpen)}
+              class="min-h-[60px] flex-row items-center gap-3.5 border-t border-border px-4 py-2.5 active:bg-accent">
+              <RowTile tile={() => row.tile} />
+              <RowText row={() => row} />
+              <RowEnd row={() => row} />
+              <If when={!(index === list.length - 1)}><RowHair /></If>
+            </Button>
+          ))}
+        </View></If>
+    </View>
   );
 }
 
-const ACTION_ICON: Partial<Record<BrainWorkAction["kind"], IconName>> = {
-  snooze: "time", stop: "stop", dismiss: "close", close: "check", read: "check", open: "terminal",
-};
+/** One line of the head card: its label at the left (Now, Next, Ended), the judge's words beside it. */
+function HeadLine(props: { testID: string; label: string; text: string; soft?: boolean; first: boolean }) {
+  return (
+    <View class={`flex-row gap-3 px-4 py-3 ${props.first ? "" : "border-t border-border"}`}>
+      <Text class="w-[42px] text-caption font-semibold text-muted-foreground">{props.label}</Text>
+      <View selectable class="min-w-0 flex-1"><Text testID={props.testID} class={`text-sub leading-[21px] ${props.soft ? "text-muted-foreground" : ""} ${SELECTION}`}>{props.text}</Text></View>
+    </View>
+  );
+}
 
 /** What the edit sheet sets: the row's title (Rename) or its project (Move to project). */
 const EDIT_COPY: Record<"title" | "project", { heading: string; note: string; button: string }> = {
@@ -329,59 +272,81 @@ const EDIT_COPY: Record<"title" | "project", { heading: string; note: string; bu
   project: { heading: "Move to project", note: "The project this Work is listed under. It stays as you write it; empty lets Mewla choose again.", button: "Move" },
 };
 
+/** A picture of a Work: a file on Brain's computer, read as Brain's thread reads one. */
+function loadPicture(path: string, full?: boolean): Promise<string | null> {
+  const server = untracked(current);
+  return server ? chatImage(currentTransport(), server.id, untracked(brain)?.host_worker?.cwd, path, full) : Promise.reject(new Error("No computer yet."));
+}
+
+/** A folder of Brain's workspace, as Files opens it: each folder on the way, outermost first. */
+function workspaceTrail(path: string): string[] {
+  const parts = path.split("/").filter(Boolean);
+  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+}
+
 export function WorkDetail(props: { workId: string; nav: NavStackState<any>; links: WorkLinks }) {
   const slip = () => workSurface().slips.find((s) => s.workId === props.workId);
-  // A Work no longer open: its page from the computer, with who worked on it.
-  const closed = signal<BrainWorkDetail | null>(null);
-  const closedFailure = signal("");
-  let asked = false;
-  effect(() => {
-    const transport = connection() === "connected" ? currentTransport() : null;
-    if (slip() || asked || !transport) return;
-    asked = true;
-    workDetail(transport, props.workId).then((work) => closed.set(work), (error) => closedFailure.set(error instanceof Error ? error.message : "failed"));
-  });
-  // The computer has no such Work (a link from an old notification): its own named state. Anything else is a read that
-  // failed, with Try again (SPEC §16.4; wave-5 designer).
-  const missing = () => closedFailure() === WORK_MISSING;
-  const readAgain = () => {
-    closedFailure.set("");
-    asked = false;
-    const transport = connection() === "connected" ? currentTransport() : null;
+  // The Work as the computer has it: its thread and deliverables, open or closed. Read when the page opens, again
+  // when its slip moves on, when Brain ends a turn (its reply about this Work), and after each action here.
+  const detail = signal<BrainWorkDetail | null>(null);
+  const failure = signal("");
+  let readFor: string | undefined;
+  let reads = 0;
+  const read = () => {
+    const transport = untracked(connection) === "connected" ? currentTransport() : null;
     if (!transport) return;
-    asked = true;
-    workDetail(transport, props.workId).then((work) => closed.set(work), (error) => closedFailure.set(error instanceof Error ? error.message : "failed"));
+    const n = ++reads;
+    workDetail(transport, props.workId).then(
+      (work) => n === reads && (detail.set(work), failure.set("")),
+      (error) => n === reads && !untracked(detail) && failure.set(error instanceof Error ? error.message : "failed"),
+    );
   };
-  // The brief, So far and Asked (SPEC §11 Work detail): only the Work's own page carries them, so an open Work asks
-  // for them when it opens and again when its line moves on.
-  const openDetail = signal<BrainWorkDetail | null>(null);
-  let detailFor: string | undefined;
+  const brainBusy = computed(() => brainThread().conversation?.activity?.status === "running");
   effect(() => {
-    const transport = connection() === "connected" ? currentTransport() : null;
-    const key = slip() ? slip()!.shownLine ?? "" : undefined;
-    if (key === undefined || key === detailFor || !transport) return;
-    detailFor = key;
-    workDetail(transport, props.workId).then((work) => openDetail.set(work), () => {});
+    const connected = connection() === "connected" && Boolean(currentTransport());
+    const s = slip();
+    const key = s
+      ? [s.updatedAt, s.changedAt, s.shownLine, s.question, s.status, s.replied?.at, (s.workerSessions ?? []).map((w) => `${w.session_id}:${w.state}`).join(",")].join("|")
+      : "closed";
+    const settled = !brainBusy();
+    if (!connected) return;
+    const next = `${key}|${settled}`;
+    if (next === readFor) return;
+    readFor = next;
+    untracked(read);
   });
-  const detail = () => (slip() ? openDetail() : closed());
-  const brief = () => detail()?.objective?.trim() ?? "";
-  const soFar = () => detail()?.shown?.so_far ?? [];
-  const askedWords = () => detail()?.shown?.asked ?? [];
+  const missing = () => failure() === WORK_MISSING;
+  const readAgain = () => {
+    failure.set("");
+    read();
+  };
+  const closed = () => (slip() ? null : detail());
   // Works the person merged into this one: their Workers are listed here too.
   const mergedHere = () => workSurface().slips.filter((other) => other.mergedInto === props.workId && other.workId !== props.workId);
   const sessions = computed(() => new Map(workers().map((w) => [w.id, w] as const)));
   const workerLines = () => workWorkerLines(slip() ? mergedWorkers(slip()!, mergedHere()) : closed()?.worker_sessions, sessions());
   const project = () => workProject(slip()?.project, workerLines());
   // Opening a result that came back reads it, from whichever way it was opened (the tray, a card, a notification).
-  let read = false;
+  let markedRead = false;
   effect(() => {
     const shown = slip();
     const transport = connection() === "connected" ? currentTransport() : null;
-    if (read || !shown?.unread || !transport) return;
-    read = true;
+    if (markedRead || !shown?.unread || !transport) return;
+    markedRead = true;
     markWorkRead(transport, shown.workId);
   });
-  // ⋯ (mock round 2): Rename, Move to project, Merge with…; what the person sets there stays theirs.
+
+  // A closed Work's title as its row read it: the person's or the judge's, else Brain's.
+  const title = () => slip()?.title ?? (closed()?.shown?.title?.trim() || closed()?.title) ?? "";
+  const actions = () => (slip() ? brainWorkActions(slip()!) : []);
+  const answers = () => actions().filter((action) => action.kind === "answer");
+  // Ask Brain about this is always there (it only fills Brain's composer); the table's own wording when it has one.
+  const ask = (): BrainWorkAction => actions().find((action) => action.kind === "ask") ?? { kind: "ask", label: "Ask Brain about this" };
+  // The decision a Work back from its Workers waits on (Accept), under the head; the other moves are in ⋯.
+  const lead = () => actions().filter((action) => action.primary && action.kind !== "answer" && action.kind !== "reply" && action.kind !== "open" && action.kind !== "read" && action.kind !== "ask");
+  const moves = () => actions().filter((action) => !action.primary && action.kind !== "answer" && action.kind !== "reply" && action.kind !== "ask" && action.kind !== "read" && action.kind !== "open");
+
+  // ⋯: Rename, Move to project, Kind, Merge with…, then Ask Brain about this and the Work's moves (Snooze, Stop…).
   const menuAnchor = createMenuAnchor();
   const editing = signal<"title" | "project" | null>(null);
   const editValue = signal("");
@@ -392,6 +357,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     // The kind Stats counts it under (the model names it; the person's choice stays theirs).
     { id: "kind", label: "Kind", value: kindLabel(detail()?.shown?.kind) || undefined },
     ...(slip()?.mergedInto ? [{ id: "unmerge", label: "Show on its own" }] : mergeTargets().length && !mergedHere().length ? [{ id: "merge", label: "Merge with…" }] : []),
+    { id: "action:ask", label: ask().label },
+    ...moves().map((action) => ({ id: `action:${action.kind}`, label: action.label, destructive: Boolean(action.confirm) })),
   ];
   const save = async (field: WorkShownField, value: string, done: string) => {
     const transport = connection() === "connected" ? currentTransport() : null;
@@ -418,14 +385,20 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     await save("kind", kind, kind ? `Counted as ${kindLabel(kind)}` : "Mewla chooses");
   };
   const menu = async () => {
-    const action = await showMenu({ title: untracked(title), items: untracked(menuItems), anchor: menuAnchor.node(), testID: "work-menu-popover" });
-    if (action === "rename" || action === "move") {
-      const field = action === "rename" ? "title" : "project";
+    const choice = await showMenu({ title: untracked(title), items: untracked(menuItems), anchor: menuAnchor.node(), testID: "work-menu-popover" });
+    if (choice === "rename" || choice === "move") {
+      const field = choice === "rename" ? "title" : "project";
       editValue.set(field === "title" ? untracked(title) : untracked(project) ?? "");
       editing.set(field);
-    } else if (action === "kind") await chooseKind();
-    else if (action === "merge") await merge();
-    else if (action === "unmerge") await save("merged_into", "", "Shown on its own");
+    } else if (choice === "kind") await chooseKind();
+    else if (choice === "merge") await merge();
+    else if (choice === "unmerge") await save("merged_into", "", "Shown on its own");
+    else if (choice?.startsWith("action:")) {
+      const kind = choice.slice("action:".length);
+      const action = kind === "ask" ? untracked(ask) : untracked(moves).find((a) => a.kind === kind);
+      const current = untracked(slip);
+      if (action && current) await runWorkAction(action, current, context());
+    }
   };
   const saveEdit = () => {
     const field = untracked(editing);
@@ -435,7 +408,6 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   };
   // The nav bar names the Work once its display title has scrolled away (SPEC §11).
   const titleAway = signal(false);
-  const title = () => slip()?.title ?? closed()?.title ?? "";
   // On screen while nothing is pushed over it: only then does the dock lift for the keyboard.
   const depth = untracked(() => props.nav.routes?.().length ?? 0);
   const shown = () => (props.nav.routes?.().length ?? depth) === depth;
@@ -447,15 +419,14 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   // Leaving the page drops what was picked and stops an upload still going.
   cleanup(() => files.dispose());
   const attachFailure = signal("");
-  // An open page follows the Work; a successful action closes it, and the list says what happened.
+  // A reply or an answer lands in the thread: the page stays, reads the Work again, and the box empties.
   const context = (): ActionContext => ({
     links: props.links,
-    openDetail: () => {},
     reply: { text: text.text(), attachments: files.ready() },
     done: () => {
       text.clear();
       files.clear();
-      props.nav.pop();
+      read();
     },
   });
   // "+": Photos, Camera, Files on a phone, the file dialog elsewhere (chat/Attach.tsx); not while an action runs.
@@ -471,13 +442,56 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   };
   const uploading = () => files.items().some((item) => item.status !== "ready");
 
-  const actions = () => brainWorkActions(slip()!);
-  const answers = () => actions().filter((action) => action.kind === "answer");
-  // Ask Brain about this is always there (it only fills Brain's composer); the table's own wording when it has one.
-  const ask = (): BrainWorkAction => actions().find((action) => action.kind === "ask") ?? { kind: "ask", label: "Ask Brain about this" };
-  // Snooze, Stop and the other ways to move the Work on. The dock replies; the Workers' rows open their Sessions.
-  const moves = () => actions().filter((action) => action.kind !== "answer" && action.kind !== "reply" && action.kind !== "ask" && !(action.kind === "open" && workerLines().length));
-  const file = () => (slip() ? workFileOfWork({ workId: slip()!.workId, runId: slip()!.calendar?.runId, sessionIds: [slip()!.sessionId, ...(slip()!.workerSessions ?? []).map((w) => w.session_id)].filter((id): id is string => Boolean(id)) }) : undefined);
+  // What the Work produced, and where each opens.
+  const deliverables = () => detail()?.deliverables ?? [];
+  const viewing = signal<string | null>(null);
+  const pictures = computed(() => deliverablePictures(deliverables()), { equals: (a, b) => a.length === b.length && a.every((p, i) => p.key === b[i]!.key) });
+  const files$ = brainFiles((message) => say(message, { failed: true }));
+  const open: DeliverableOpen = {
+    picture: (path) => viewing.set(`deliverable:${path}`),
+    file: (path) => openChatPath(path, files$),
+    folder: (workspacePath) => push({ name: "files-workspace", trail: workspaceTrail(workspacePath), hostSession: brainHostIdentity() ?? undefined }),
+    url: (url) => openDeliverableUrl(url, () => say("Could not open the link.", { failed: true })),
+  };
+  const sessionIds = () => {
+    const s = slip();
+    if (s) return [s.sessionId, ...(s.workerSessions ?? []).map((w) => w.session_id)].filter((id): id is string => Boolean(id));
+    return (closed()?.worker_sessions ?? []).map((w) => w.session_id);
+  };
+  const workFile = (): WorkFileCard | undefined => {
+    const item = workFileOfWork({ workId: props.workId, runId: slip()?.calendar?.runId, sessionIds: sessionIds() });
+    return item ? { name: item.path.split("/").pop() ?? "Work file", at: item.mtime, open: () => props.nav.push({ name: "workFile", id: item.id }) } : undefined;
+  };
+
+  // The thread: its items from the computer, what is opened kept while the page lives, the Workers running now at its foot.
+  const opened = createOpened();
+  const allShown = signal(false);
+  const linked = createReplyLinks(brainHostIdentity);
+  const openSession = (sessionId: string) => {
+    const line = untracked(workerLines).find((l) => l.sessionId === sessionId);
+    if (line) openWorkerLine(line, props.links.openSession);
+    else props.links.openSession(sessionId);
+  };
+  const handlers: WorkThreadHandlers = {
+    openSession,
+    openLink: (url) => {
+      const work = workLinkId(url);
+      if (work) return work === props.workId ? undefined : push({ name: "workDetail", workId: work });
+      openChatLink(url, files$);
+    },
+    linkify: (body) => linked(body, false),
+    agentOf: (sessionId) => {
+      const line = workerLines().find((l) => l.sessionId === sessionId);
+      return line ? { kind: line.agent, flavor: line.flavor } : undefined;
+    },
+  };
+  const live = (): LiveWorker[] => workerLines()
+    .filter((line) => line.state === "running")
+    .map((line) => {
+      const row = workDetailWorkerRow(line, elapsedNow(), project());
+      return { sessionId: line.sessionId, name: row.title, line: row.line || "Working", end: row.end ?? "", kind: line.agent, flavor: line.flavor };
+    });
+
   // The ink dot is for running Work only; Queued, Waiting, Back and the like say their word with no dot.
   const dot = (): "seal" | "live" | null => (slip()!.group === "needs" ? "seal" : slip()!.group === "running" ? "live" : null);
   // "N running" while Workers run (SPEC §11), else the Work's own word.
@@ -487,75 +501,99 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   };
   // Since it began waiting, else since its first Worker joined; never updated_at, which moves on every sync.
   const startedAt = () => slip()!.attentionSince ?? (slip()!.workerSessions ?? []).map((w) => w.joined_at).filter(Boolean).sort()[0];
-  // Asked something, the rest of the page is folded until opened.
-  const detailsOpen = signal(false);
   // The Worker whose screen the ask may need (a sign-in it left open): its live one, else its only one.
   const askWorker = () => slip()?.sessionId ?? (workerLines().length === 1 ? workerLines()[0]!.sessionId : undefined);
   // The dock is made once while the Work is open: snapshots and the clock rebuild the slip, never the field under a reply.
   const docked = computed(() => Boolean(slip() && !slip()!.closed));
   const nowLine = () => (slip()?.closed && slip()!.shownStatus !== "done" ? "" : slip()?.shownLine) || slip()?.summary || "";
+  const endedLine = () => (closed()?.shown?.status === "done" ? closed()!.shown?.line?.trim() ?? "" : "");
+
+  // The ring at the title's right: the Work's progress around its Worker's mark (Brain's with several or none).
+  const ring = () => (
+    <If when={slip()?.mark}>{(mark) => <View class="size-[52px] items-center justify-center">
+        <View class="absolute" style={{ left: 0, top: 0 }}><ProgressHalo mark={() => mark()!} size={52} testID="work-progress-ring" /></View>
+        <If when={workerLines().length === 1} else={<Icon name="brain" size={24} tone="ink" />}><AgentIcon kind={workerLines()[0]?.agent ?? "terminal"} flavor={workerLines()[0]?.flavor} size={24} /></If>
+      </View>}</If>
+  );
+
+  // Why the ring went back, when it did (SPEC §11 Progress): the judge's reason, in amber.
+  const back = () => progressBackLine(slip()?.progress);
+  const headCard = (lines: { testID: string; label: string; text: string; soft?: boolean }[]) => {
+    const shownLines = lines.filter((line) => line.text);
+    const calendar = slip()?.calendar && slip()?.calendarLink ? slip()! : undefined;
+    return (
+      <If when={shownLines.length || workerLines().length || calendar}><View testID="work-head-card" class="mt-3.5 overflow-hidden rounded-(--radius-group) bg-card">
+          <If when={back()}><View testID="work-progress-back" class="min-h-[44px] flex-row items-center gap-3 border-b border-border px-4 py-2.5">
+              <View class="w-[42px]"><View class="size-2 rounded-full bg-warning" /></View>
+              <Text class="min-w-0 flex-1 text-sub font-semibold">{back()}</Text>
+            </View></If>
+          {shownLines.map((line, index) => <HeadLine testID={line.testID} label={line.label} text={line.text} soft={line.soft} first={index === 0} />)}
+          <If when={workerLines().length}><View class={shownLines.length ? "border-t border-border" : ""}><WorkersRow lines={workerLines} project={project} onOpen={props.links.openSession} /></View></If>
+          <If when={calendar}><Button testID="work-calendar-link" accessibilityLabel={`From Calendar: ${calendar!.calendarLink!}`} onPress={() => props.links.openCalendarItem(calendar!.calendar!.itemId, calendar!.calendar!.runId || undefined)}
+              class={`min-h-[52px] flex-row items-center gap-3 px-4 active:bg-accent ${shownLines.length || workerLines().length ? "border-t border-border" : ""}`}>
+              <Icon name="calendar" size={22} tone="soft" />
+              <Text class="min-w-0 flex-1 text-sub line-clamp-1">{calendar!.calendarLink!}</Text>
+              <Icon name="chevron-right" size={18} tone="faint" />
+            </Button></If>
+        </View></If>
+    );
+  };
+
+  const openHead = () => (
+    <View>
+      <TopBlock project={project} title={title} dot={dot} done={() => Boolean(slip()!.closed)} state={stateWord} since={() => since(startedAt())} ring={ring} />
+      <If when={slip()!.question}><Ask slip={() => slip()!} answers={answers} worker={askWorker} onAnswer={(action) => void runWorkAction(action, slip()!, context())} /></If>
+      {headCard([
+        { testID: "work-summary", label: slip()!.closed ? "Ended" : "Now", text: slip()!.question ? "" : nowLine() },
+        { testID: "work-next", label: "Next", text: slip()!.closed ? "" : slip()!.shownNext ?? "", soft: true },
+      ])}
+      <If when={lead().length}><View testID="work-moves" class="mt-3 flex-row flex-wrap gap-2">
+          {lead().map((action) => (
+            <Button testID={actionTestID(action)} disabled={actionOff(action, slip()!)} onPress={() => void runWorkAction(action, slip()!, context())}
+              class="h-[40px] flex-row items-center rounded-full bg-primary px-4 active:opacity-80 disabled:opacity-40">
+              <Text class="text-sub font-semibold text-primary-foreground">{actionBusy(action, slip()!) ? "…" : action.label}</Text>
+            </Button>
+          ))}
+        </View></If>
+      <Notice />
+    </View>
+  );
+
+  const closedHead = () => (
+    <View>
+      <TopBlock project={project} title={title} dot={() => null} done={() => closed()!.status === "done"} state={() => CLOSED_STATUS[closed()!.status] ?? "Closed"} since={() => since(closed()!.updated_at)} />
+      {headCard([{ testID: "work-summary", label: "Ended", text: endedLine() }])}
+    </View>
+  );
+
+  const strip = () => <If when={!listDetail()}><DeliverableStrip deliverables={deliverables} file={workFile} load={loadPicture} open={open} /></If>;
+  const thread = () => <WorkThread items={() => detail()?.thread ?? []} live={live} opened={opened} handlers={handlers} allShown={allShown} />;
+  const page = (head: () => JSX.Element) => (
+    <View class="flex-row items-start gap-6">
+      <View class="min-w-0 flex-1" style={listDetail() ? { maxWidth: 640 } : undefined}>
+        {head()}
+        {strip()}
+        {thread()}
+      </View>
+      <If when={listDetail()}><DeliverableRail deliverables={deliverables} file={workFile} load={loadPicture} open={open} /></If>
+    </View>
+  );
 
   return (
     <NavPage title={titleAway() ? title() : ""} testID="work-detail" capsuleUnder
       headerRight={<If when={slip()}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
           <Icon name="more-horizontal" size={22} tone="ink" />
         </Button></If>}>
+      <PictureViewer pictures={pictures} open={viewing} load={loadPicture} />
       <FileDrop testID={`file-drop-work-${props.workId}`} class="flex-1 bg-background" onFiles={() => (docked() ? attachDropped : null)}>
         <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 32 + (docked() ? 0 : bottomBarInset()) }}
           onScroll={(e) => titleAway.set(e.offset.y > DISPLAY_TITLE_AWAY)} scrollEventThrottle={64}>
-          <If when={!slip() && closed()} else={<If when={!slip()} else={<View>
-              <TopBlock project={project} title={title} dot={dot} done={() => Boolean(slip()!.closed)} state={stateWord} since={() => since(startedAt())} />
-              {/* What Brain asks comes first; what the Work is and who works on it waits below, folded (owner 2026-11-19). */}
-              <If when={slip()!.question}><Ask slip={() => slip()!} answers={answers} worker={askWorker} onAnswer={(action) => void runWorkAction(action, slip()!, context())} /></If>
-              <If when={!slip()!.question || detailsOpen()} else={
-                <Button testID="work-details" accessibilityLabel="Details" onPress={() => detailsOpen.set(true)} class="mt-3 min-h-[44px] flex-row items-center gap-1 px-1 active:opacity-70">
-                  <Text class="text-sub text-muted-foreground">Details</Text>
-                  <Icon name="chevron-down" size={16} tone="soft" />
-                </Button>}><View>
-                {/* Its progress (§11 Progress): the ring around its Worker's logo (Brain's mark with several or none), no number. */}
-                <If when={slip()!.mark}>{(mark) => <View class="px-1 pt-3"><View class="size-[56px] items-center justify-center">
-                    <View class="absolute" style={{ left: 0, top: 0 }}><ProgressHalo mark={() => mark()!} size={56} testID="work-progress-ring" /></View>
-                    <If when={workerLines().length === 1} else={<Icon name="brain" size={26} tone="ink" />}><AgentIcon kind={workerLines()[0]?.agent ?? "terminal"} flavor={workerLines()[0]?.flavor} size={28} /></If>
-                  </View></View>}</If>
-                {/* Where it stands and what comes next, as the judge wrote them in the person's language; Brain's notes never show (owner 2026-11-19). */}
-                <Paragraph testID="work-summary" label="Now" text={() => (slip()!.question ? "" : nowLine())} />
-                <Paragraph testID="work-next" label="Next" text={() => (slip()!.closed ? "" : slip()!.shownNext ?? "")} />
-                <Progress progress={() => slip()!.progress} />
-                <Moments testID="work-so-far" label="So far" items={soFar} />
-                <Moments testID="work-asked" label="Asked" items={askedWords} quoted />
-                <Workers lines={workerLines} project={project} onOpen={props.links.openSession} />
-                <Brief text={brief} />
-              </View></If>
-              <View testID="work-links" class="mt-6 overflow-hidden rounded-(--radius-group) bg-card">
-                <If when={file()}><GroupRow testID="work-file" icon="document-text" label="Work file" value={file()!.path.split("/").pop()} chevron first
-                    onPress={() => props.nav.push({ name: "workFile", id: file()!.id })} /></If>
-                <If when={slip()!.calendar && slip()!.calendarLink}><GroupRow testID="work-calendar-link" icon="calendar" label={slip()!.calendarLink!} accessibilityLabel={`From Calendar: ${slip()!.calendarLink!}`} chevron first={!file()}
-                    onPress={() => props.links.openCalendarItem(slip()!.calendar!.itemId, slip()!.calendar!.runId || undefined)} /></If>
-                <GroupRow testID={actionTestID(ask())} icon="chat" label={ask().label} chevron first={!file() && !(slip()!.calendar && slip()!.calendarLink)}
-                  onPress={() => void runWorkAction(ask(), slip()!, context())} />
-              </View>
-              <If when={moves().length}><View testID="work-moves" class="mt-3 overflow-hidden rounded-(--radius-group) bg-card">
-                  {moves().map((action, index) => (
-                    <GroupRow testID={actionTestID(action)} icon={ACTION_ICON[action.kind] ?? "chevron-right"} label={actionBusy(action, slip()!) ? "…" : action.label}
-                      strong={Boolean(action.primary || action.confirm)} disabled={actionOff(action, slip()!)} first={index === 0}
-                      onPress={() => void runWorkAction(action, slip()!, context())} />
-                  ))}
-                </View></If>
-              <Notice />
-            </View>}><If when={closedFailure() || connection() !== "connected"}><If when={!missing()}
-                else={<EmptyState testID="work-missing" icon="document" tone="soft" title="This Work no longer exists" />}>
-                <If when={closedFailure()} else={<EmptyState testID="work-offline" icon="cloud-offline" tone="soft" title="This Work is no longer open" />}>
-                  <EmptyState testID="work-failed" icon="alert-circle" tone="soft" title="Couldn't read this Work" action="Try again" onAction={readAgain} />
-                </If>
-              </If></If></If>}><View>
-              <TopBlock project={project} title={title} dot={() => null} done={() => closed()!.status === "done"} state={() => CLOSED_STATUS[closed()!.status] ?? "Closed"} since={() => since(closed()!.updated_at)} />
-              {/* How it ended, when the judge read it after it closed. */}
-              <Paragraph testID="work-summary" label="How it ended" text={() => (closed()!.shown?.status === "done" ? closed()!.shown?.line?.trim() ?? "" : "")} />
-              <Moments testID="work-so-far" label="So far" items={soFar} />
-              <Moments testID="work-asked" label="Asked" items={askedWords} quoted />
-              <Workers lines={workerLines} project={project} onOpen={props.links.openSession} />
-              <Brief text={brief} />
-            </View></If>
+          <If when={slip()} else={<If when={closed()} else={<If when={failure() || connection() !== "connected"}><If when={!missing()}
+              else={<EmptyState testID="work-missing" icon="document" tone="soft" title="This Work no longer exists" />}>
+              <If when={failure()} else={<EmptyState testID="work-offline" icon="cloud-offline" tone="soft" title="This Work is no longer open" />}>
+                <EmptyState testID="work-failed" icon="alert-circle" tone="soft" title="Couldn't read this Work" action="Try again" onAction={readAgain} />
+              </If>
+            </If></If>}>{page(closedHead)}</If>}>{page(openHead)}</If>
         </Scroll>
         <If when={docked()}><Composer text={text} placeholder={slip()?.question ? "Reply about this Work" : "Tell Brain about this Work"} active={shown}
             canSend={() => !busy() && !uploading()} attached={() => files.ready().length > 0}
@@ -564,7 +602,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
             running={() => false} stopping={() => false} canStop={() => false} onStop={() => {}}
             onSend={() => {
               void runWorkAction({ kind: "reply", label: "Reply" }, slip()!, context());
-              // Kept until Brain has it: the page closes then, and a failure leaves the words to send again.
+              // Kept until Brain has it: the box empties then, and a failure leaves the words to send again.
               return false;
             }}
             attach={attach}>
@@ -572,7 +610,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
             <If when={attachFailure()}><View class="px-3 pb-1.5"><Text class="text-sub text-muted-foreground">{attachFailure()}</Text></View></If>
           </Composer></If>
       </FileDrop>
-      <AppSheet open={editing() !== null} onOpenChange={({ open }) => { if (!open) editing.set(null); }} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
+      <AppSheet open={editing() !== null} onOpenChange={({ open: isOpen }) => { if (!isOpen) editing.set(null); }} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
         <If when={editing()}>{(field) => <View class="gap-3 pb-6">
             <Text class="text-body font-semibold">{EDIT_COPY[field()].heading}</Text>
             <Text class="text-sub text-muted-foreground">{EDIT_COPY[field()].note}</Text>

@@ -70,10 +70,17 @@ hashes and UTC times never reach a row. Several Workers on one Work are still on
 row for Work detail; tap the Worker's logo, with its ring, to open its Session
 directly.
 
-Work detail reads top down: Brain's question when it asks one, **Now** (the
-row's line), **Next**, **Outcomes**, **So far** (each line the row has read,
-with when), **Asked** (your own messages to Brain that asked for it, as the
-judge picked them) and **Workers**, each opening its Session. Under ⋯:
+Work detail is the Work as one thread. Its head stays short: the title with
+the progress ring, the state and since when, Brain's question with its answers
+when it asks one, **Now** and **Next** in the judge's words, and the Workers as
+small marks (tap for the list, each opening its Session). Under the head is a
+row of **Deliverables**: what the Work produced, newest first (pictures,
+pages, documents, folders of screenshots, pull requests with their number and
+state), each opening in place. Then the thread: what you asked, the brief Brain
+sent each Worker (one line, tap for all of it), each Worker's result in full,
+what Brain asked and what you answered, Brain's replies about this Work, and
+state changes as quiet lines; routine progress folds into "N updates". The
+box at the foot replies in the thread and the page stays. Under ⋯:
 **Rename** and **Move to project** set the title or project as you write it,
 and the judge never changes it again (clear it to hand it back); **Merge
 with…** shows the Work's row under another Work, with its Workers, until you
@@ -261,16 +268,15 @@ Open its Work**. Work detail shows the state ("Needs you", "N running" or
 
 | Part | Does |
 | --- | --- |
-| **Question** | What Brain asks, with its answers; answering here answers it everywhere |
-| **Details** | Folded while Brain asks: what it is doing, the brief (four lines until tapped), outcomes |
-| **Workers** | Each Worker; tap one for its Session, or once it ended, its conversation to read |
-| **Work file** | The Work's notes, to read or edit |
-| **Ask Brain about this** | Back to Brain with the Work quoted in the composer, below anything you had typed there |
-| **Snooze 1 hour** | Takes it out of Needs you for an hour |
-| **Stop** | After you confirm, closes its Workers and cancels the Work |
-| **Reply about this Work** | Sends your message to Brain about this Work |
+| **Question** | What Brain asks, with its answers; answering here answers it everywhere, and the answer joins the thread |
+| **Now · Next · Workers** | Where it stands and what comes next; the Workers' marks open the list, each row its Session (or, once it ended, its conversation to read) |
+| **Deliverables** | The Work file first, then what the Work produced: a picture opens in the viewer (swipe for the others), a page or document in the preview, a folder of screenshots in Files, a pull request or web page in the browser |
+| **Thread** | Your messages, Brain's briefs and replies, each Worker's result (tap **Session** for its Session), questions and answers, and state lines; "N updates" and "N earlier" open what is folded |
+| **⋯** | Rename, Move to project, Kind, Merge with…, **Ask Brain about this** (Brain's composer with the Work quoted, below anything typed there), **Snooze 1 hour**, **Stop** (after you confirm, closes its Workers and cancels the Work) |
+| **Reply about this Work** | Sends your message to Brain about this Work; it lands in the thread |
 
-A Work started by a Calendar item also links that item.
+A Work started by a Calendar item links that item in its head. A closed Work
+opens the same page, without the reply box.
 
 Your reply goes to Brain as a message about that Work. You never have to close
 finished Work: once Brain has read a result and nothing is pending, Mewla asks a

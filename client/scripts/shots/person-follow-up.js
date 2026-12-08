@@ -13,7 +13,8 @@ await app.host.send("app.daemonPush", { type: "worker_session_archived", worker_
 await app.wait(1200);
 await shot("2-session-ended-under-the-text");
 await app.host.send("links.open", { url: "mewla://brain/work/w-rename" });
-await app.waitFor("id:work-workers", { timeout: 10000 });
+await app.waitFor("id:work-workers-row", { timeout: 10000 });
+await app.press("id:work-workers-row");
 await app.wait(500);
 await shot("3-closed-work");
 await app.press("id:work-worker");
