@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Replace a Play store listing's phone screenshots and feature graphic (Play Developer API v3, google-api-python-client).
+"""Replace a Play store listing's phone and tablet screenshots and feature graphic (Play Developer API v3, google-api-python-client).
 
-One edit: for the language, delete all phoneScreenshots and the featureGraphic, upload the new ones (screenshots in
-the order given), then commit (Play sends the change for review when the app needs it). Nothing else in the listing is
-touched. On any failure the edit is deleted. Afterwards a fresh read-only edit lists both image types back and checks
-each one's sha256 against the files; that edit is deleted.
+One edit: for the language, delete all phoneScreenshots, sevenInchScreenshots, tenInchScreenshots and the featureGraphic
+that are given, upload the new ones (screenshots in the order of their file names), then commit (Play sends the change
+for review when the app needs it). Nothing else in the listing is touched. On any failure the edit is deleted.
+Afterwards a fresh read-only edit lists each image type back and checks each one's sha256 against the files; that
+edit is deleted. --seven and --ten are optional: a type that is not given is not touched.
 
   scripts/google-play-listing-images.py --package ai.mewla --service-account key.json \\
-    --feature docs/internal/play-listing/feature-1024x500.png docs/internal/play-listing/phone-*.png
+    --feature docs/internal/play-listing/feature-1024x500.png --phones docs/internal/play-listing/phone-*.png \\
+    --seven docs/internal/play-listing/tablet7-*.png --ten docs/internal/play-listing/tablet10-*.png
   --dry-run: check the files and print the plan, no network. --validate-only: upload, validate, discard the edit.
 """
 
@@ -28,6 +30,22 @@ def png_size(path: pathlib.Path) -> tuple[int, int, int]:
         raise SystemExit(f"error: {path} is not a PNG")
     width, height = struct.unpack(">II", head[16:24])
     return width, height, head[25]  # colour type 2 = RGB, no alpha
+
+
+def check_tablet(kind: str, files: list[pathlib.Path]) -> None:
+    # Play: 4 to 8 tablet screenshots, 16:9 or 9:16, 1080 to 3840 px a side, JPEG or 24-bit PNG without alpha
+    if not 4 <= len(files) <= 8:
+        raise SystemExit(f"error: {kind} takes 4 to 8 screenshots, got {len(files)}")
+    for p in files:
+        w, h, colour = png_size(p)
+        if colour != 2:
+            raise SystemExit(f"error: {p} has alpha or a palette (Play wants RGB)")
+        if p.stat().st_size > 8 * 1024 * 1024:
+            raise SystemExit(f"error: {p} is over 8 MB")
+        if w * 9 != h * 16 and h * 9 != w * 16:
+            raise SystemExit(f"error: {p} ({w}x{h}) is not 16:9 or 9:16")
+        if not (1080 <= min(w, h) and max(w, h) <= 3840):
+            raise SystemExit(f"error: {p} ({w}x{h}) is outside 1080-3840 px a side")
 
 
 def check(phones: list[pathlib.Path], feature: pathlib.Path) -> None:
@@ -55,15 +73,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--language", default="en-US")
     parser.add_argument("--service-account", type=pathlib.Path)
     parser.add_argument("--feature", type=pathlib.Path, required=True)
-    parser.add_argument("phones", type=pathlib.Path, nargs="+")
+    parser.add_argument("--phones", type=pathlib.Path, nargs="+", required=True)
+    parser.add_argument("--seven", type=pathlib.Path, nargs="+", help="7-inch tablet screenshots")
+    parser.add_argument("--ten", type=pathlib.Path, nargs="+", help="10-inch tablet screenshots")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--validate-only", action="store_true")
     args = parser.parse_args(argv)
     phones = sorted(args.phones, key=lambda p: p.name)
     check(phones, args.feature)
-    want = {"phoneScreenshots": [sha256(p) for p in phones], "featureGraphic": [sha256(args.feature)]}
-    print(f"{args.package} {args.language}: featureGraphic {args.feature.name}; phoneScreenshots " + ", ".join(p.name for p in phones))
+    sets = {"phoneScreenshots": phones}
+    for kind, given in (("sevenInchScreenshots", args.seven), ("tenInchScreenshots", args.ten)):
+        if given:
+            files = sorted(given, key=lambda p: p.name)
+            check_tablet(kind, files)
+            sets[kind] = files
+    sets["featureGraphic"] = [args.feature]
+    want = {kind: [sha256(p) for p in files] for kind, files in sets.items()}
+    print(f"{args.package} {args.language}: " + "; ".join(f"{kind} " + ", ".join(p.name for p in files) for kind, files in sets.items()))
     if args.dry_run:
         print("dry run: no request sent")
         return 0
@@ -80,10 +107,10 @@ def main(argv: list[str] | None = None) -> int:
 
     edit = edits.insert(packageName=pkg, body={}).execute()["id"]
     try:
-        for kind in ("phoneScreenshots", "featureGraphic"):
+        for kind in sets:
             gone = edits.images().deleteall(packageName=pkg, editId=edit, language=lang, imageType=kind).execute()
             print(f"deleted {len(gone.get('deleted', []))} {kind}")
-        for kind, files in (("phoneScreenshots", phones), ("featureGraphic", [args.feature])):
+        for kind, files in sets.items():
             for f in files:
                 media = MediaFileUpload(str(f), mimetype="image/png", resumable=False)
                 image = edits.images().upload(packageName=pkg, editId=edit, language=lang, imageType=kind, media_body=media).execute()

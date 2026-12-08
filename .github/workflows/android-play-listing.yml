@@ -1,9 +1,9 @@
 name: Google Play listing images
 
-# Replaces the en-US phone screenshots and feature graphic of ai.mewla on Google Play with the ones in
+# Replaces the en-US phone screenshots, 7-inch and 10-inch tablet screenshots and feature graphic of ai.mewla on Google Play with the ones in
 # docs/internal/play-listing/ (rendered by store-art/render.sh), through the Play Developer API with
-# google-api-python-client (scripts/google-play-listing-images.py): one edit deletes and uploads those two image types,
-# then commits; a fresh edit lists them back and checks their sha256. Nothing else in the listing changes.
+# google-api-python-client (scripts/google-play-listing-images.py): one edit deletes and uploads those image types,
+# then commits; a fresh edit lists each back and checks their sha256. Nothing else in the listing changes.
 # Manual dispatch only; runs the files of the dispatched commit.
 #
 # Secret: MEWLA_PLAY_SERVICE_ACCOUNT_JSON (environment google-play). Docs: docs/ci-release.md#google-play
@@ -39,7 +39,7 @@ jobs:
       - name: Install the Google API client
         run: python3 -m pip install --quiet --user google-api-python-client==2.160.0 google-auth==2.38.0
 
-      - name: Replace phone screenshots and feature graphic
+      - name: Replace phone and tablet screenshots and feature graphic
         env:
           MEWLA_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.MEWLA_PLAY_SERVICE_ACCOUNT_JSON }}
           KEY_PATH: ${{ runner.temp }}/mewla-play-service-account.json
@@ -55,7 +55,10 @@ jobs:
           [[ "$MODE" == validate-only ]] && extra=(--validate-only)
           python3 scripts/google-play-listing-images.py --package ai.mewla --language en-US \
             --service-account "$KEY_PATH" "${extra[@]}" \
-            --feature docs/internal/play-listing/feature-1024x500.png docs/internal/play-listing/phone-*.png
+            --feature docs/internal/play-listing/feature-1024x500.png \
+            --phones docs/internal/play-listing/phone-*.png \
+            --seven docs/internal/play-listing/tablet7-*.png \
+            --ten docs/internal/play-listing/tablet10-*.png
 
       - name: Remove the service account key
         if: always()

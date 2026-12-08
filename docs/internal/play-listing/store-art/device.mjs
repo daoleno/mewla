@@ -23,6 +23,13 @@ const deviceCss = `
 /* Pixel 6 punch-hole: centered in the status bar (32 of 2400 px down, 38 px across on the 1080-wide screen) */
 .dev .cam{position:absolute;left:50%;top:1.333%;width:3.5%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;
   background:radial-gradient(circle at 38% 36%,#2c3442 0 16%,#07080a 42%,#000 70%)}
+/* A tablet held wide: even bezels, the camera in the middle of the long top edge, no buttons on the face */
+.tab{--u:calc(var(--w)/100);position:relative;width:var(--w);padding:calc(2.1*var(--u));border-radius:calc(3.4*var(--u));
+  background:var(--body,#0d0e10);box-shadow:inset 0 0 0 calc(.28*var(--u)) var(--rail,#5a5d6e),inset 0 0 0 calc(.42*var(--u)) #000,var(--shadow,none)}
+.tab .scr{position:relative;overflow:hidden;border-radius:calc(1.3*var(--u));background:#000}
+.tab .scr img{display:block;width:100%}
+.tab .cam{position:absolute;left:50%;top:calc(1.05*var(--u));width:calc(.62*var(--u));aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(circle at 38% 36%,#2c3442 0 16%,#07080a 42%,#000 70%)}
 .fit{white-space:nowrap;display:block;width:max-content}
 `;
 
@@ -30,6 +37,11 @@ const deviceCss = `
 export function phone(name, w, style = "") {
   return `<div class="dev" style="--w:${w}px;${style}"><i class="btn pw"></i><i class="btn vol"></i>
   <div class="scr"><img src="${capture(name)}"><i class="cam"></i></div></div>`;
+}
+
+// One tablet in landscape (16:9 capture) around a device screenshot. name: captures/ path without .png. w: outer width in px.
+export function tablet(name, w, style = "") {
+  return `<div class="tab" style="--w:${w}px;${style}"><i class="cam"></i><div class="scr"><img src="${capture(name)}"></div></div>`;
 }
 
 // Shrinks a headline until each .fit line fits its box (after the face has loaded).
