@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -99,7 +100,9 @@ func (b *windowsBackend) SetAgentDisplayOn(on bool, dir string, done func(error)
 	d.mu.Lock()
 	d.on, d.dir = on, dir
 	if !on {
-		d.closeLocked()
+		// New agents' windows open on the person's screen from now on; those on the display stay there, listed
+		// and viewed, until they close, and the display goes with the last.
+		d.releaseIfIdleLocked()
 		d.mu.Unlock()
 		return
 	}
@@ -260,8 +263,11 @@ func (b *windowsBackend) HoldAgentDisplay(key string) (image.Rectangle, error) {
 	d := &b.agentDisp
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if err := d.ensureLocked(); err != nil {
-		return image.Rectangle{}, err
+	// A view of a window still on the display after the switch went off holds it as it is.
+	if !(d.attached && !d.on && strings.HasPrefix(key, "view:")) {
+		if err := d.ensureLocked(); err != nil {
+			return image.Rectangle{}, err
+		}
 	}
 	if d.holds == nil {
 		d.holds = map[string]bool{}

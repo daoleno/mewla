@@ -12,8 +12,11 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"golang.org/x/sys/windows"
 )
+
+var logger = applog.Component("winvdd")
 
 var (
 	user32                       = windows.NewLazySystemDLL("user32.dll")
@@ -232,8 +235,9 @@ func Attach(m Mode) (image.Rectangle, error) {
 	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if b, ok := Bounds(); ok && b.Dx() == m.W && b.Dy() == m.H {
 			// Windows recommends a scale for each mode; the agents' display keeps 100% (dpi_windows.go).
+			// A scale it can't hold is said, not a reason to go without the display.
 			if err := keepScale100(o.name); err != nil {
-				return b, err
+				logger.Warn("the agents' display keeps the scale Windows gave it", applog.Err(err))
 			}
 			return b, nil
 		}
