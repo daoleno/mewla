@@ -254,8 +254,9 @@ func TestThePersonBringsALeftPageOntoTheMacsOwnScreen(t *testing.T) {
 	if err := a.Front("mh-signin"); err != nil {
 		t.Fatal(err)
 	}
-	// Centred on the person's 1512x982 screen, below its menu bar and the window's own bars.
-	if len(r.fronts) != 1 || r.fronts[0] != "c1-1@(116,190)-(1396,942)" {
+	// Centred on the person's 1512x982 screen: the window below its menu bar, the page below the window's own bars
+	// (its top left is the window's, its size the page's, as the browser takes it).
+	if len(r.fronts) != 1 || r.fronts[0] != "c1-1@(116,30)-(1396,782)" {
 		t.Fatalf("fronts = %v", r.fronts)
 	}
 	if list := a.List(); len(list) != 1 || !list[0].Front {

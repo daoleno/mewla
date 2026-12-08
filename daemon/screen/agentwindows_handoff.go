@@ -66,9 +66,10 @@ func (a *AgentWindows) SetSettleQuiet(quiet time.Duration) {
 	a.mu.Unlock()
 }
 
-// SetFront is how a window is brought onto the person's screen: its page at
-// content (global points), in front and with the focus. The bridge asks the
-// extension; reflow with zoom 0 puts it back.
+// SetFront is how a window is brought onto the person's screen: the window at
+// content's top left and its page content's size (global points), in front and
+// with the focus; it answers where the page is. The bridge asks the extension;
+// reflow with zoom 0 puts it back.
 func (a *AgentWindows) SetFront(front func(key string, content image.Rectangle) (image.Rectangle, string, error)) {
 	a.mu.Lock()
 	a.front = front
@@ -247,7 +248,8 @@ func (a *AgentWindows) Front(worker string) error {
 	// Laid out for a view first: the agent display takes its own shape back before the window leaves it.
 	a.unfit(owner)
 	left := screen.Min.X + (screen.Dx()-w)/2
-	top := screen.Min.Y + macMenuBar + macReflowChrome
+	// The window's top left (the page is below the window's own bars), below a Mac's menu bar.
+	top := screen.Min.Y + macMenuBar
 	content, host, err := front(key, image.Rect(left, top, left+w, top+h))
 	if err != nil {
 		return err

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"strings"
 
 	"github.com/daoleno/mewla/daemon/browser"
@@ -58,7 +59,11 @@ func (a *controlApp) handleBrowserControl(req control.Request) control.Response 
 		}
 		where := "The window stays in Mewla's Screen"
 		if mac {
-			where = "The window stays in Mewla's Screen (and on this Mac's own screen when the person brings it there)"
+			computer := "this computer's"
+			if runtime.GOOS == "darwin" {
+				computer = "this Mac's"
+			}
+			where = "The window stays in Mewla's Screen (and on " + computer + " own screen when the person brings it there)"
 		}
 		return control.Response{OK: true, Browser: &browser.Response{Notes: []string{"Left for the person. " + where + " as " + name + " until they close it or nobody uses it for an hour, even after you end. " +
 			"Tell them what to do on it now, then end your turn; do not wait or poll. They need press nothing: once they have used the page and left it alone for a few seconds, Mewla wakes you in this Session to look at it. " +
