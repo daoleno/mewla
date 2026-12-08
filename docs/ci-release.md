@@ -252,6 +252,12 @@ gh workflow run android-play.yml --ref main -f ref=main -f destination=artifact-
 gh workflow run android-play.yml --ref main -f ref=vX.Y.Z -f destination=alpha -f release_status=draft
 ```
 
+The store listing's pictures have their own workflow, [`android-play-listing.yml`](../.github/workflows/android-play-listing.yml): it replaces the en-US phone screenshots and feature graphic with `docs/internal/play-listing/` (rendered by `docs/internal/play-listing/store-art/render.sh`) through the Play Developer API and google-api-python-client (`scripts/google-play-listing-images.py`), commits the edit (Play sends it for review), and lists the images back to check their sha256. Nothing else in the listing changes. `mode=validate-only` uploads, validates and discards. The service account needs *Manage store presence* for this.
+
+```sh
+gh workflow run android-play-listing.yml --ref main -f mode=commit
+```
+
 Every run checks the built AAB with `scripts/verify-aab-play.py` and the pinned bundletool:
 
 - package, `versionName` and `versionCode` match `client/ui/nsh.json` and the derived code; `targetSdkVersion` is 36;

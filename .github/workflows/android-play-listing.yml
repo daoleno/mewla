@@ -1,0 +1,67 @@
+name: Google Play listing images
+
+# Replaces the en-US phone screenshots and feature graphic of ai.mewla on Google Play with the ones in
+# docs/internal/play-listing/ (rendered by store-art/render.sh), through the Play Developer API with
+# google-api-python-client (scripts/google-play-listing-images.py): one edit deletes and uploads those two image types,
+# then commits; a fresh edit lists them back and checks their sha256. Nothing else in the listing changes.
+# Manual dispatch only; runs the files of the dispatched commit.
+#
+# Secret: MEWLA_PLAY_SERVICE_ACCOUNT_JSON (environment google-play). Docs: docs/ci-release.md#google-play
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "commit replaces the images (Play sends them for review); validate-only uploads, validates and discards"
+        required: true
+        type: choice
+        default: commit
+        options:
+          - commit
+          - validate-only
+
+concurrency:
+  group: android-play-listing
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: Replace listing images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: google-play
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            docs/internal/play-listing
+            scripts/google-play-listing-images.py
+          sparse-checkout-cone-mode: false
+
+      - name: Install the Google API client
+        run: python3 -m pip install --quiet --user google-api-python-client==2.160.0 google-auth==2.38.0
+
+      - name: Replace phone screenshots and feature graphic
+        env:
+          MEWLA_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.MEWLA_PLAY_SERVICE_ACCOUNT_JSON }}
+          KEY_PATH: ${{ runner.temp }}/mewla-play-service-account.json
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MEWLA_PLAY_SERVICE_ACCOUNT_JSON:-}" ]]; then
+            echo "error: environment secret MEWLA_PLAY_SERVICE_ACCOUNT_JSON is not set" >&2
+            exit 1
+          fi
+          (umask 077 && printf '%s' "$MEWLA_PLAY_SERVICE_ACCOUNT_JSON" > "$KEY_PATH")
+          extra=()
+          [[ "$MODE" == validate-only ]] && extra=(--validate-only)
+          python3 scripts/google-play-listing-images.py --package ai.mewla --language en-US \
+            --service-account "$KEY_PATH" "${extra[@]}" \
+            --feature docs/internal/play-listing/feature-1024x500.png docs/internal/play-listing/phone-*.png
+
+      - name: Remove the service account key
+        if: always()
+        run: rm -f "${{ runner.temp }}/mewla-play-service-account.json"
