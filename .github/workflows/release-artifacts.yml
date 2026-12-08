@@ -28,7 +28,8 @@ name: Release artifacts
 # with notes written from the commits (scripts/release-body.py), and `released` checks the
 # definition (scripts/released.py). A red or cancelled job publishes nothing; "Re-run failed jobs"
 # reruns it and the jobs after it. The published release then dispatches ios-release.yml (Preview
-# to TestFlight, submitted for beta review). Upgrades from the previous release are tested on
+# to TestFlight, submitted for beta review) and, for a stable tag, android-play.yml (the Play testing
+# track). Upgrades from the previous release are tested on
 # main's schedule (upgrade.yml), not here.
 # Jobs that hold a signing key never hold a write token, and the reverse.
 #
@@ -892,7 +893,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
-        run: python3 scripts/released.py --tag "$TAG"
+        run: python3 scripts/released.py --tag "$TAG" --skip-channels
 
   # The iPhone build follows the published release: the Preview to TestFlight, submitted for beta
   # review (ios-release.yml), with the build number the release identity derives.
@@ -923,6 +924,38 @@ jobs:
             -f "app_identity=preview" \
             -f "destination=testflight"
           echo "ios-release.yml dispatched for $TAG, build $IOS_BUILD_NUMBER"
+
+  # The Play testing track follows each published stable release, by itself (docs/ci-release.md#google-play):
+  # android-play.yml builds the Play bundle of this exact tag, signs it with the upload key in its own job, and
+  # its upload job (the only one that holds the Play credential) puts it on the track the testers use. Never for
+  # a beta; a candidate is never published. Re-running this job dispatches again: an upload of a versionCode the
+  # track already has is a no-op.
+  play-testing:
+    name: Send the Android build to the Play testing track
+    needs: [validate, publish]
+    if: ${{ !contains(needs.validate.outputs.tag, '-beta.') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout exact tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+      - name: Dispatch the Google Play workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run android-play.yml \
+            --ref "$TAG" \
+            -f "ref=$TAG" \
+            -f "destination=alpha" \
+            -f "release_status=completed"
+          echo "android-play.yml dispatched for $TAG (alpha, completed)"
 
   # A release that did not reach Latest says so loudly (scripts/release-blocked.sh): one open issue per version, commented
   # on by each attempt, that Brain's release watch reads into Chat; a released version closes it. Its token writes issues

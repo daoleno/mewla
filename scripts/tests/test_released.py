@@ -56,5 +56,43 @@ class ReleasedAssetsTests(unittest.TestCase):
         self.assertEqual(sorted(listed), sorted(set(released.assets("0.4.22")) - set(released.assets("0.4.22", stable=False))))
 
 
+def run(id, branch, title, status="completed", conclusion="success", at="2026-12-09T00:00:00Z"):
+    return {"databaseId": id, "headBranch": branch, "displayTitle": title, "status": status, "conclusion": conclusion, "createdAt": at}
+
+
+IOS = "iOS signed release v0.4.61 preview testflight"
+
+
+class ReleasedChannelsTests(unittest.TestCase):
+    PLAY = "Android Google Play v0.4.61 alpha"
+
+    def checks(self, tag, ios, play):
+        return released.channel_checks(tag, {"ios-release.yml": ios, "android-play.yml": play})
+
+    def test_a_stable_release_needs_testflight_and_the_play_track(self):
+        ok = self.checks("v0.4.61", [run(1, "v0.4.61", IOS)], [run(2, "main", self.PLAY)])
+        self.assertEqual([c[0] for c in ok], [True, True])
+
+    def test_a_missed_channel_is_not_released(self):
+        self.assertEqual([c[0] for c in self.checks("v0.4.61", [run(1, "v0.4.61", IOS)], [])], [True, False])
+        failed = run(1, "v0.4.61", IOS, conclusion="failure")
+        self.assertEqual([c[0] for c in self.checks("v0.4.61", [failed], [run(2, "main", self.PLAY)])], [False, True])
+        going = run(2, "main", self.PLAY, status="in_progress", conclusion=None)
+        self.assertEqual([c[0] for c in self.checks("v0.4.61", [run(1, "v0.4.61", IOS)], [going])], [True, False])
+
+    def test_the_newest_run_decides_and_other_tags_and_tracks_do_not_count(self):
+        redo = [run(1, "v0.4.61", IOS, conclusion="failure", at="2026-12-09T00:00:00Z"),
+                run(3, "v0.4.61", IOS, at="2026-12-09T02:00:00Z")]
+        other = [run(4, "main", "Android Google Play v0.4.60 alpha"), run(5, "main", "Android Google Play v0.4.61 internal")]
+        self.assertEqual([c[0] for c in self.checks("v0.4.61", redo, other)], [True, False])
+
+    def test_a_beta_needs_only_testflight_and_older_releases_need_neither(self):
+        self.assertEqual(len(self.checks("v0.4.61-beta.1", [run(1, "main", "iOS signed release v0.4.61-beta.1 preview testflight")], [])), 1)
+        self.assertEqual(self.checks("v0.4.59", [], []), [])
+
+    def test_the_release_run_leaves_channels_out_because_it_dispatches_them(self):
+        self.assertIn('python3 scripts/released.py --tag "$TAG" --skip-channels', RELEASE)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,8 @@
 name: iOS signed release
 
+# The title names the tag, identity and destination: scripts/released.py finds a release's TestFlight run by it.
+run-name: iOS signed release ${{ inputs.ref }} ${{ inputs.app_identity }} ${{ inputs.destination }}
+
 # A published release ships the closed Preview identity to TestFlight: release-artifacts.yml
 # dispatches this workflow (preview, testflight) once every check of the release passed and it is
 # public, never on a bare tag push. Manual dispatch remains available for Preview and Production;

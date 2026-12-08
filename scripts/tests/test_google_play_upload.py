@@ -87,6 +87,98 @@ class GooglePlayUploadTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             play.load_service_account(path)
 
+    def test_release_notes_ride_the_release_and_are_capped(self):
+        self.assertEqual(
+            play.track_body("alpha", 54, "completed", "0.2.14", "• One")["releases"][0]["releaseNotes"],
+            [{"language": "en-US", "text": "• One"}],
+        )
+        notes = self.dir / "notes.txt"
+        notes.write_text("x" * 501)
+        with self.assertRaises(SystemExit):
+            play.read_notes(notes)
+        notes.write_text("x" * 500 + "\n")
+        self.assertEqual(len(play.read_notes(notes)), 500)
+        self.assertEqual(play.read_notes(None), "")
+
+    def fake_play(self, tracks, calls):
+        """request() standing in for Play: an edit that reads `tracks`, takes the bundle and commits."""
+        state = {"tracks": tracks}
+
+        def fake(method, url, token=None, body=None, content_type="application/json", timeout=120):
+            calls.append((method, url.split("/applications/")[-1]))
+            if url.endswith("/edits") and method == "POST":
+                return {"id": "e1"}
+            if url.endswith("/tracks") and method == "GET":
+                return {"tracks": state["tracks"]}
+            if "/testers/" in url:
+                return {"googleGroups": ["mewla-testers@googlegroups.com"]}
+            if "bundles" in url:
+                return {"versionCode": 46099, "sha256": __import__("hashlib").sha256(self.aab.read_bytes()).hexdigest()}
+            if method == "PUT":
+                state["put"] = json.loads(body)
+                return {}
+            if url.endswith(":commit"):
+                state["tracks"] = [t for t in state["tracks"] if t["track"] != "alpha"] + [state["put"]]
+                return {}
+            return {}
+        return fake
+
+    def upload(self, tracks, version_code="46099"):
+        calls = []
+        key = self.dir / "sa.json"
+        key.write_text(json.dumps({"type": "service_account", "client_email": "a@b", "private_key": "k", "token_uri": "https://t"}))
+        saved = play.request, play.access_token
+        play.request, play.access_token = self.fake_play(tracks, calls), lambda account: "tok"
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                code = play.main(["--aab", str(self.aab), "--package", "ai.mewla", "--version-code", version_code,
+                                  "--track", "alpha", "--release-status", "completed", "--service-account", str(key)])
+        finally:
+            play.request, play.access_token = saved
+        return code, out.getvalue(), calls
+
+    ALPHA_45901 = [{"track": "alpha", "releases": [{"name": "0.4.59-beta.1", "versionCodes": ["45901"], "status": "completed"}]}]
+
+    def test_a_newer_code_uploads_and_is_read_back_from_the_track(self):
+        code, text, calls = self.upload(self.ALPHA_45901)
+        self.assertEqual(code, 0)
+        self.assertIn("ok: track alpha shows versionCode 46099", text)
+        self.assertIn(("POST", "ai.mewla/edits/e1:commit"), calls)
+        # The read-back is a second edit, deleted again.
+        self.assertEqual([c for c in calls if c == ("POST", "ai.mewla/edits")].__len__(), 2)
+        self.assertEqual(calls[-1], ("DELETE", "ai.mewla/edits/e1"))
+
+    def test_a_code_the_track_already_has_is_done_and_uploads_nothing(self):
+        have = [{"track": "alpha", "releases": [{"versionCodes": ["46099"], "status": "completed"}]}]
+        code, text, calls = self.upload(have)
+        self.assertEqual(code, 0)
+        self.assertIn("already carries versionCode 46099", text)
+        self.assertFalse([c for c in calls if "bundles" in c[1] or c[1].endswith(":commit")])
+
+    def test_a_code_not_above_one_on_any_track_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "not above 45901"):
+            self.upload(self.ALPHA_45901, version_code="45900")
+        internal = [{"track": "internal", "releases": [{"versionCodes": ["46099"]}]}]
+        with self.assertRaisesRegex(SystemExit, "not above 46099"):
+            self.upload(internal + self.ALPHA_45901)
+
+    def test_status_lists_the_tracks_and_the_testers(self):
+        calls = []
+        key = self.dir / "sa.json"
+        key.write_text(json.dumps({"type": "service_account", "client_email": "a@b", "private_key": "k", "token_uri": "https://t"}))
+        saved = play.request, play.access_token
+        play.request, play.access_token = self.fake_play(self.ALPHA_45901, calls), lambda account: "tok"
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(play.main(["--status", "--package", "ai.mewla", "--service-account", str(key)]), 0)
+        finally:
+            play.request, play.access_token = saved
+        self.assertIn("track alpha: 0.4.59-beta.1 versionCodes=45901 status=completed", out.getvalue())
+        self.assertIn("mewla-testers@googlegroups.com", out.getvalue())
+        self.assertEqual(calls[-1], ("DELETE", "ai.mewla/edits/e1"))
+
 
 if __name__ == "__main__":
     unittest.main()

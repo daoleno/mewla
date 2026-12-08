@@ -1,5 +1,8 @@
 name: Android Google Play
 
+# The title names the tag and the track: scripts/released.py finds a release's Play upload by it.
+run-name: Android Google Play ${{ inputs.ref }} ${{ inputs.destination }}
+
 # Signed Android App Bundle for Google Play: the NSH client (client/android)
 # built with -Pmewla.channel=play, so the bundle has no REQUEST_INSTALL_PACKAGES,
 # no self-update FileProvider, no in-app update and no Phone use. It is signed with the Play UPLOAD key (its own
@@ -8,10 +11,14 @@ name: Android Google Play
 # alike and can update each other.
 # The GitHub APK in release-artifacts.yml is unchanged.
 #
-# Manual dispatch only. artifact-only builds and verifies the AAB from any ref
-# that has the Play channel; a track upload requires an exact reviewed release
-# tag, so a versionCode is never spent on an unreleased commit. The job that
-# holds the signing key never holds the Play credential, and the reverse.
+# Every stable release reaches the Play testing track by itself: release-artifacts.yml's
+# play-testing job dispatches this workflow at the published vX.Y.Z tag (destination=alpha,
+# release_status=completed), never for a beta or a candidate. Manual dispatch stays for recovery:
+# artifact-only builds and verifies the AAB from any ref that has the Play channel; a track upload
+# requires an exact reviewed release tag, so a versionCode is never spent on an unreleased commit.
+# The upload checks versionCode is above every code on every track (a rerun of one already on the
+# track is a no-op), sends release-notes/<version>.json as the en-US "What's new", and reads the
+# track back. The job that holds the signing key never holds the Play credential, and the reverse.
 #
 # Secrets (never commit values):
 #   MEWLA_PLAY_UPLOAD_KEYSTORE_BASE64 / _PASSWORD, MEWLA_PLAY_UPLOAD_KEY_ALIAS / _PASSWORD
@@ -73,6 +80,18 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
+
+      # The Play scripts come from the reviewed workflow commit, not the built ref: a tag cut before
+      # a script existed (v0.4.60 and the notes) is still uploaded by today's.
+      - name: Checkout reviewed release automation
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-automation
+          sparse-checkout: |
+            scripts/google-play-upload.py
+            scripts/play-whats-new.py
+          sparse-checkout-cone-mode: false
 
       - name: Validate invocation and read identity
         id: identity
@@ -167,10 +186,19 @@ jobs:
       - name: Verify Play AAB (manifest, channel, 16 KB, ABI, notice, certificate)
         run: ./scripts/verify-aab-play.py --bundletool "$BUNDLETOOL_JAR" "$AAB_PATH"
 
+      # The release's What's new for Play (en-US, 500 characters): the same words as release-notes/<version>.json.
+      - name: Write the Play What's new
+        run: |
+          set -euo pipefail
+          ./.release-automation/scripts/play-whats-new.py --notes-dir release-notes --version "${{ steps.identity.outputs.version }}" > "$AAB_PATH.whatsnew.txt"
+          echo "What's new ($(wc -c < "$AAB_PATH.whatsnew.txt") bytes):"
+          cat "$AAB_PATH.whatsnew.txt"
+
       - name: Plan the Play upload (dry run, no credential)
         run: |
-          ./scripts/google-play-upload.py --dry-run \
+          ./.release-automation/scripts/google-play-upload.py --dry-run \
             --aab "$AAB_PATH" \
+            --release-notes "$AAB_PATH.whatsnew.txt" \
             --package "${{ steps.identity.outputs.package }}" \
             --version-code "${{ steps.identity.outputs.version_code }}" \
             --track "${{ inputs.destination == 'artifact-only' && 'internal' || inputs.destination }}" \
@@ -184,6 +212,7 @@ jobs:
           path: |
             ${{ env.AAB_PATH }}
             ${{ env.AAB_PATH }}.sha256
+            ${{ env.AAB_PATH }}.whatsnew.txt
           if-no-files-found: error
           retention-days: 14
 
@@ -225,6 +254,7 @@ jobs:
           (cd aab && sha256sum -c ./*.sha256)
           ./scripts/google-play-upload.py \
             --aab "$AAB" \
+            --release-notes "$AAB.whatsnew.txt" \
             --package "${{ needs.build.outputs.package }}" \
             --version-code "${{ needs.build.outputs.version_code }}" \
             --track "${{ inputs.destination }}" \

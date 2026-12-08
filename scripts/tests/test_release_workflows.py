@@ -276,8 +276,27 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
             self.assertIn(needle, ios)
         # Only the publish job can write the repository, and only this one can dispatch.
         self.assertEqual(RELEASE.count("contents: write"), 1)
-        self.assertEqual(RELEASE.count("actions: write"), 1)
+        self.assertEqual(RELEASE.count("actions: write"), 2)  # the iPhone and the Play dispatch
         self.assertNotIn("ios-release.yml", PREPARATION)
+
+    def test_the_play_testing_track_follows_every_stable_release(self):
+        play = between(RELEASE, "  play-testing:\n", "  # A release that did not reach Latest")
+        self.assertIn("needs: [validate, publish]", play)
+        self.assertIn("if: ${{ !contains(needs.validate.outputs.tag, '-beta.') }}", play)
+        self.assertIn("actions: write", play)
+        for needle in ("gh workflow run android-play.yml", '-f "ref=$TAG"', '-f "destination=alpha"', '-f "release_status=completed"'):
+            self.assertIn(needle, play)
+        self.assertNotIn("always()", play)
+        # The Play credential never reaches the release run, nor the signing key the upload.
+        self.assertNotIn("MEWLA_PLAY_SERVICE_ACCOUNT_JSON", RELEASE)
+        android = read(".github/workflows/android-play.yml")
+        build = between(android, "  build:\n", "  upload:\n")
+        upload = between(android, "  upload:\n")
+        self.assertNotIn("MEWLA_PLAY_SERVICE_ACCOUNT_JSON", build)
+        self.assertNotIn("MEWLA_PLAY_UPLOAD_KEYSTORE", upload)
+        self.assertIn("environment: google-play", upload)
+        self.assertIn("workflow_dispatch:", android)  # recovery stays manual
+        self.assertEqual(android.count("--release-notes"), 2)  # the dry run and the upload
 
     def test_builds_every_daemon_with_the_terminal_engine_on_its_own_platform(self):
         build = between(RELEASE, "  daemon-build:\n", "  daemon:\n")

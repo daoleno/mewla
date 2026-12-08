@@ -289,6 +289,50 @@ class BuildUploadTests(unittest.TestCase):
         self.assertEqual(result["build_id"], "build-6")
         self.assertEqual(build_queries, 2)
 
+    def test_retries_export_compliance_while_the_build_resource_is_not_there_yet(self):
+        # v0.4.60 (12-08): the list showed the build, its own resource answered 404.
+        patches = []
+
+        def open_late(request, timeout):
+            url = request.full_url
+            if url.startswith(f"{asc_upload.API_ROOT}/builds?"):
+                return Response(
+                    b'{"data":[{"id":"build-7","attributes":{"processingState":"VALID","usesNonExemptEncryption":null}}]}'
+                )
+            if url.endswith("/builds/build-7"):
+                patches.append(url)
+                if len(patches) < 3:
+                    raise urllib.error.HTTPError(url, 404, "not found", {}, io.BytesIO(b"{}"))
+                return Response(b'{"data":{"id":"build-7"}}')
+            if "/apps/6790486708/betaGroups?" in url:
+                return Response(
+                    b'{"data":[{"id":"group-preview","attributes":{"name":"Mewla Preview","publicLinkEnabled":true}}]}'
+                )
+            if "/betaGroups/group-preview/builds?" in url:
+                return Response(b'{"data":[{"id":"build-7"}]}')
+            raise AssertionError(url)
+
+        result = asc_upload.prepare_testflight_build(
+            asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=open_late),
+            "6790486708", "0.1.0", "7", "Mewla Preview", poll_seconds=0, max_wait_seconds=30,
+        )
+        self.assertEqual(result["build_id"], "build-7")
+        self.assertEqual(len(patches), 3)
+
+        def open_never(request, timeout):
+            url = request.full_url
+            if url.startswith(f"{asc_upload.API_ROOT}/builds?"):
+                return Response(
+                    b'{"data":[{"id":"build-7","attributes":{"processingState":"VALID","usesNonExemptEncryption":null}}]}'
+                )
+            raise urllib.error.HTTPError(url, 404, "not found", {}, io.BytesIO(b"{}"))
+
+        with self.assertRaisesRegex(asc_upload.AppStoreConnectHTTPError, "HTTP 404"):
+            asc_upload.prepare_testflight_build(
+                asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=open_never),
+                "6790486708", "0.1.0", "7", "Mewla Preview", poll_seconds=0, max_wait_seconds=0,
+            )
+
     def test_rejects_unverified_export_compliance_conflict(self):
         build_queries = 0
 

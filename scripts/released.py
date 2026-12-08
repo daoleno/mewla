@@ -10,6 +10,13 @@ A release counts only when all of these hold:
   3. the GitHub release is public and carries every asset, none empty (a stable one with Mewla for Mac's five files);
   4. a stable tag is marked Latest and is the highest stable version published (or a higher
      release has since taken the mark); a beta is a prerelease.
+  5. every store channel got this version, from CHANNELS_SINCE on (docs/ci-release.md#channels): the iPhone build
+     (ios-release.yml at the tag: uploaded, processed, in the Mewla Preview group, submitted for beta review)
+     and, for a stable tag, the Android build on the Google Play testing track (android-play.yml, destination
+     alpha, whose upload reads the track back and fails unless it shows the versionCode). Each is its newest run
+     for the tag, and it must have succeeded: a run still going, red, or missing is NOT released. Mewla for Mac
+     is check 3 (its files are in the release). --skip-channels leaves 5 out: the release's own last job runs
+     before the dispatched channels have, and says so.
 Prints each check; exits 1 if any fails. GH_TOKEN reads the release and the runs.
 """
 
@@ -33,6 +40,39 @@ TAG = re.compile(r"^v\d+\.\d+\.\d+(-beta\.\d+)?$")
 MAC_SINCE = (0, 4, 22)
 # The first stable release with the APK under a name without a version (the site's Android page links to it).
 APK_ALIAS_SINCE = (0, 4, 59)
+
+
+# The first release whose store channels all follow it by themselves (Play joined the iPhone build and the Mac app).
+CHANNELS_SINCE = (0, 4, 60)
+
+
+def channel_runs(runs: list[dict], tag: str, workflow: str) -> dict | None:
+    """The newest run of a channel workflow for this tag. Its title names it (run-name in the workflow: "iOS signed
+    release vX.Y.Z preview testflight", "Android Google Play vX.Y.Z alpha"), so a recovery dispatched from main counts."""
+    title = {"ios-release.yml": f"iOS signed release {tag} preview testflight",
+             "android-play.yml": f"Android Google Play {tag} alpha"}[workflow]
+    mine = [r for r in runs if r["displayTitle"] == title]
+    return max(mine, key=lambda r: r["createdAt"], default=None)
+
+
+def channel_checks(tag: str, runs_by_workflow: dict[str, list[dict]]) -> list[tuple[bool, str]]:
+    """What each store channel says about this tag, from the runs `gh run list` returned."""
+    version = tuple(int(x) for x in tag.removeprefix("v").split("-")[0].split("."))
+    if version < CHANNELS_SINCE:
+        return []
+    wanted = [("ios-release.yml", "iPhone build on TestFlight (processed, in review)")]
+    if STABLE.match(tag):
+        wanted.append(("android-play.yml", "Android build on the Google Play testing track"))
+    checks = []
+    for workflow, what in wanted:
+        run = channel_runs(runs_by_workflow.get(workflow, []), tag, workflow)
+        if run is None:
+            checks.append((False, f"{what}: no {workflow} run for {tag}"))
+        elif run["status"] != "completed":
+            checks.append((False, f"{what}: {workflow} run {run['databaseId']} is {run['status']}"))
+        else:
+            checks.append((run["conclusion"] == "success", f"{what}: {workflow} run {run['databaseId']} {run['conclusion']}"))
+    return checks
 
 
 def assets(version: str, stable: bool = True) -> list[str]:
@@ -76,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--tag", required=True)
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "daoleno/mewla"))
+    parser.add_argument("--skip-channels", action="store_true",
+                        help="leave out the store channels (the release's own last job: they are dispatched after it)")
     args = parser.parse_args(argv)
     tag, repo = args.tag, args.repo
     if not TAG.match(tag):
@@ -119,6 +161,17 @@ def main(argv: list[str] | None = None) -> int:
             report(latest == highest and tag in published, f"Latest is {latest}, the highest stable is {highest}{newer}")
         else:
             report(release["prerelease"], f"{tag} is a prerelease")
+
+    if not args.skip_channels:
+        runs = {}
+        for workflow in ("ios-release.yml", "android-play.yml"):
+            try:
+                runs[workflow] = json.loads(gh("run", "list", "--repo", repo, "--workflow", workflow, "--limit", "100",
+                                               "--json", "databaseId,headBranch,displayTitle,status,conclusion,createdAt"))
+            except subprocess.CalledProcessError:
+                runs[workflow] = []
+        for ok, what in channel_checks(tag, runs):
+            report(ok, what)
 
     print(f"{tag}: {'released' if not failed else 'NOT released'}")
     return 1 if failed else 0

@@ -344,7 +344,7 @@ def prepare_testflight_build(
         time.sleep(poll_seconds)
 
     build_id = build["id"]
-    if build.get("attributes", {}).get("usesNonExemptEncryption") is not False:
+    while build.get("attributes", {}).get("usesNonExemptEncryption") is not False:
         try:
             client.api_request(
                 "PATCH",
@@ -357,7 +357,18 @@ def prepare_testflight_build(
                     }
                 },
             )
+            break
         except AppStoreConnectHTTPError as exc:
+            if exc.status == 404:
+                # The list already shows the build but its own resource is not there yet (v0.4.60,
+                # 12-08: the PATCH answered 404 with the upload's id). Apple's reads catch up within
+                # minutes: look the build up again and retry until the deadline.
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(poll_seconds)
+                build = exact_build(client, app_id, version, build_number) or build
+                build_id = build["id"]
+                continue
             if exc.status != 409:
                 raise
             verified = exact_build(client, app_id, version, build_number)
@@ -371,6 +382,7 @@ def prepare_testflight_build(
                 "App Store Connect returned HTTP 409 after export compliance was "
                 "already set to the required false value; continuing"
             )
+            break
 
     group_query = urllib.parse.urlencode(
         {

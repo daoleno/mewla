@@ -24,12 +24,25 @@ Testing and releasing are separate (adopted 11-16, after [Magpie](https://github
 
 ## Released
 
-A release counts only when all of these hold. [`scripts/released.py`](../scripts/released.py) checks them as the release's last job. Run it again before telling anyone (`python3 scripts/released.py --tag vX.Y.Z`):
+A release counts only when all of these hold. [`scripts/released.py`](../scripts/released.py) checks 1–4 as the release's last job. Run it again, with the channels, before telling anyone (`python3 scripts/released.py --tag vX.Y.Z`):
 
 1. `vX.Y.Z` is an annotated tag on `main` (an ancestor of `origin/main`).
 2. Its commit passed CI on `main`, or is the version change on top of a commit that did. A run cancelled by the next push is not a pass.
 3. The GitHub release is public and carries every asset, none empty: the four daemon archives, the APK, `SHA256SUMS`, `release-manifest.json` and its `.sig` (8), and for a stable tag Mewla for Mac's five files: `Mewla-<version>-macos-aarch64.zip` (the app's update), `latest.json` and `latest.json.sig` (the update manifest the installed apps read from `releases/latest`), `Mewla-<version>-macos-arm64.dmg` (what people install from) and the same disk image as `Mewla-macos-arm64.dmg`, a name without a version that the site's download links to, and from v0.4.59 the APK again as `mewla-android-arm64.apk` (the site's Android page links to `releases/latest/download/mewla-android-arm64.apk`; it is not in `SHA256SUMS`, like the `.dmg` alias) (14). A beta carries no Mac file and no alias: the apps look at the Latest release.
 4. A stable tag is marked Latest and is the highest stable version published, or a higher release has since taken the mark. A beta is a prerelease.
+5. From 0.4.60 on, every store channel got this version (below): the newest `ios-release.yml` run for the tag (title `iOS signed release vX.Y.Z preview testflight`) succeeded, and for a stable tag so did the newest `android-play.yml` run (title `Android Google Play vX.Y.Z alpha`). A run still going, red or missing is **NOT released**. The release's own last job runs before it dispatches those, so it passes `--skip-channels`; the check Brain runs afterwards does not.
+
+### Channels
+
+Every distribution channel follows each release by itself; none needs a manual dispatch.
+
+| Channel | Trigger | What proves it |
+| --- | --- | --- |
+| GitHub release (daemon archives, signed APK, update manifest) | `publish` in `release-artifacts.yml` | checks 3 and 4 |
+| Mewla for Mac (signed, notarized, update zip, `.dmg`) | `mac-app` in `release-artifacts.yml` (stable tags), published in the same release | check 3: its five files |
+| iPhone: TestFlight, group "Mewla Preview", submitted for beta review | `ios-testflight` dispatches `ios-release.yml` at the tag (every tag, beta too) | check 5; the upload step waits for the build to be processed (`VALID`) and the review submission |
+| Android: Google Play testing track `alpha` | `play-testing` dispatches `android-play.yml` at the tag (stable tags only) | check 5; the upload reads the track back and fails unless it shows the `versionCode` |
+| Website (`mewla.ai`, its download links read `releases/latest`) | `pages.yml` on `main` | not release-bound |
 
 A failed release is reported as failed. It is never silently covered by the next tag.
 
@@ -80,6 +93,7 @@ The release flow does not depend on the `ci.yml` tag trigger. `release-next-beta
 | Notes written from the commits (`scripts/release-body.py`) | **no** | yes |
 | `released`: the definition above (`scripts/released.py`) | **no** | yes |
 | Dispatch `ios-release.yml` (Preview to TestFlight, submitted for beta review) | **no** | yes |
+| Dispatch `android-play.yml` (the Google Play testing track; a stable tag only) | **no** | yes |
 
 The canonical normal flow is one **Release reviewed version** dispatch, with no input: `gh workflow run release-next-beta.yml --ref main` releases the next patch after the tracked version (`version` names another `X.Y.Z` or `X.Y.Z-beta.N`). It checks out current `main` with full tag history and checks that `main` passed CI (`scripts/release-green.py`). It then proves the target is newer than the tracked current version and the annotated current tag, increments the Android and iOS build identities, and runs the release identity verifier and the workflow contract tests. Only after every gate passes does it commit exactly those generated paths as daoleno ("Prepare vX.Y.Z", whose parent is the commit CI passed) and create the annotated target tag at that commit. Then one atomic push puts the tag and `main`: a fast-forward when `main` has not moved, else a merge commit "Merge vX.Y.Z into main" onto the new `main` (so the release is still the commit CI passed and nobody has to keep `main` quiet); a push that lost a race is tried again on the new `main`, five times. A red `main`, malformed identity, missing history, a version without its What's New (`release-notes/X.Y.Z.json`) or stale copies of it, nothing new since the last tag, dirty state, an existing tag, a version-file merge conflict, or a failed check stops before that push, and opens the version's "Release blocked" issue.
 
@@ -91,7 +105,7 @@ GitHub suppresses recursive workflow triggers for pushes made with `GITHUB_TOKEN
 2. Once the daemons have run on their platforms and the APK is verified, a signing job stages the complete set: the four archives, the APK, `SHA256SUMS`, and the signed updater manifest; then the previous release's Android update reader is run on it.
 3. `release-ready` passes only if every one of those jobs succeeded, `mac-app` among them (its update manifest checked against the previous release's key, its `.dmg` installed and opened). Cancelled or skipped counts as not passed; the skips allowed are the stage of a build-only candidate, which is never signed, and the Mac app of a beta tag, which has none.
 4. A write-scoped job then writes the notes from the commits since the previous tag, creates the draft, uploads every asset (a stable tag's thirteen: the eight and Mewla for Mac's five, which it checks are there first), verifies the exact set, and makes it public: a stable tag as Latest, a beta tag as a prerelease. A rerun after publication passes only if the release already carries the same `SHA256SUMS`, and never replaces public bytes.
-5. `released` checks the [definition](#released). Then `ios-testflight` dispatches `ios-release.yml` at the tag (`app_identity=preview`, `destination=testflight`, the build number `release_identity.py` derives). That workflow uploads the Preview to TestFlight and submits it for beta review. It then expires the older Preview builds still waiting for beta review, so only the newest one waits ([iOS CI](ios-ci-release.md#signed-release-and-testflight)). A bare tag push no longer starts `ios-release.yml`.
+5. `released` checks the [definition](#released). Then `ios-testflight` dispatches `ios-release.yml` at the tag (`app_identity=preview`, `destination=testflight`, the build number `release_identity.py` derives). That workflow uploads the Preview to TestFlight and submits it for beta review. It then expires the older Preview builds still waiting for beta review, so only the newest one waits ([iOS CI](ios-ci-release.md#signed-release-and-testflight)). A bare tag push no longer starts `ios-release.yml`. For a stable tag `play-testing` dispatches `android-play.yml` the same way ([Google Play](#google-play)).
 
 A red job publishes nothing: no draft, no assets, and `report` opens or comments on "Release blocked: vX.Y.Z". Fix the cause and **Re-run failed jobs**; GitHub reruns the failed jobs and every job that depends on them, so `release-ready`, publish and the iPhone dispatch follow. A flaky emulator in `android-launch` is the expected reason for such a rerun.
 
@@ -234,6 +248,15 @@ Do not create a GitHub Release by hand. Recovery repeats every identity, SHA, ma
 
 [`.github/workflows/android-play.yml`](../.github/workflows/android-play.yml) builds the Play App Bundle. It is separate from the GitHub release: `release-artifacts.yml` and its sideload APK do not change.
 
+**Every stable release reaches the Play testing track by itself.** After `publish`, the `play-testing` job of `release-artifacts.yml` dispatches `android-play.yml` at the tag (`destination=alpha`, `release_status=completed`), like `ios-testflight` does for the iPhone. It never runs for a beta (a beta tag skips the job) or a candidate (nothing is published). The testers' track is `alpha` (Closed testing – Alpha, the Google Group `mewla-testers`); Play delivers the build to them once it clears Play's review. The upload job:
+
+- takes the AAB of that exact tag, built and verified in the build job (the only one that holds the upload key);
+- checks `versionCode` is above every code on every track, so it only goes up; a code the track already carries is a finished upload and the run passes without uploading (a re-run, or `play-testing` re-run, is harmless);
+- sends the `release-notes/<version>.json` text as the en-US "What's new" (`scripts/play-whats-new.py`: each Android highlight as "title: line", then the fixes, whole bullets dropped from the end to fit Play's 500 characters; a beta reads its stable version's file);
+- commits the track release, then opens a second, read-only edit and fails unless the track shows the `versionCode` (the edit is deleted). The run's log prints every track's releases, so what Play holds is in the run.
+
+The Play scripts of a run come from the workflow's own commit, not the built tag, so a tag cut before a script existed is still uploaded by today's. Recovery stays a manual dispatch (below). `scripts/google-play-upload.py --status --package ai.mewla --service-account KEY` prints every track's releases and testers' groups and changes nothing. The run's title names the tag and track (`Android Google Play vX.Y.Z alpha`): that is how [`released.py`](#released) finds it.
+
 The bundle is built with `MEWLA_ANDROID_DISTRIBUTION=play-store` (`./scripts/android-release-apk.sh --aab`, Gradle `bundleRelease`, arm64-v8a). That channel leaves out `REQUEST_INSTALL_PACKAGES`, the self-update `FileProvider` and the in-app GitHub update check; Play delivers updates. The bundle is signed with the existing release key (`C2:FC:5B…:A4:FD`), which is also the Play upload key. With Play App Signing set to that same key, an install from Play and an install of the GitHub APK have the same signature and can update each other.
 
 ### Dispatch
@@ -248,8 +271,8 @@ The bundle is built with `MEWLA_ANDROID_DISTRIBUTION=play-store` (`./scripts/and
 # Build and verify only; the AAB is a 14-day workflow artifact.
 gh workflow run android-play.yml --ref main -f ref=main -f destination=artifact-only
 
-# Upload a release tag to closed testing as a draft, then roll it out in Console.
-gh workflow run android-play.yml --ref main -f ref=vX.Y.Z -f destination=alpha -f release_status=draft
+# Recovery: upload a release tag to closed testing (what play-testing dispatches for every stable release).
+gh workflow run android-play.yml --ref main -f ref=vX.Y.Z -f destination=alpha -f release_status=completed
 ```
 
 The store listing's pictures have their own workflow, [`android-play-listing.yml`](../.github/workflows/android-play-listing.yml): it replaces the en-US phone screenshots, 7-inch and 10-inch tablet screenshots (16:9, 1920x1080) and feature graphic with `docs/internal/play-listing/` (rendered by `docs/internal/play-listing/store-art/render.sh`) through the Play Developer API and google-api-python-client (`scripts/google-play-listing-images.py`), commits the edit (Play sends it for review), and lists each image type back to check its sha256. Nothing else in the listing changes. `mode=validate-only` uploads, validates and discards. The service account needs *Manage store presence* for this.
@@ -291,7 +314,7 @@ Do these once, in order. Steps 1–4 and 6 are in Play Console or Google Cloud; 
 4. **Set up the testing tracks.** *Test and release → Testing → Closed testing*: use the default *Closed testing – Alpha* track (API name `alpha`), add a tester email list with at least 12 testers (personal developer accounts need 12 testers opted in for 14 days in a row before production), and pick the countries. Under *Internal testing*, add yourself as a tester.
 5. **Build the first AAB.** Dispatch `android-play.yml` with the release tag and `destination=artifact-only`, then download the `mewla-android-play-v<version>-<versionCode>` artifact.
 6. **Upload the first release by hand.** The Play API can only address an app after a bundle has fixed its package name, so the first upload goes through Console. In *Internal testing → Create new release*, pick the signing key from step 2 and upload `mewla-signing-key.zip`. Upload the AAB, then save and roll out. Check *App integrity*: the app signing certificate SHA-256 must be `C2:FC:5B:09:…:BD:CD:A4:FD` (the release key, so the GitHub APK and Play installs update each other) and the upload certificate `11:2F:41:F7:…:7C:D9:D9`.
-7. **Later releases go through the workflow.** Dispatch with `destination=internal` or `alpha`. Use `release_status=draft` until the first rollout is done, then `completed`. Each upload needs a new `versionCode`; release tags already increase it.
+7. **Later releases go through the workflow by themselves** (above): every stable release is uploaded to `alpha` as `completed`. A manual dispatch with `destination=internal` or `alpha` is for recovery; use `release_status=draft` only while the first rollout is not done. Each upload needs a new `versionCode`; release tags already increase it.
 
 ### Android moved to ai.mewla
 
@@ -381,7 +404,8 @@ Daemon archives contain `mewla` (`mewla.exe` in the Windows zip), `LICENSE`, `NO
 | `scripts/lib/release_identity.py` | The version (`client/ui/nsh.json`) and the build numbers derived from it |
 | `scripts/android-release-apk.sh` | The client's signed GitHub APK (`assembleProductionRelease`); `--aab` builds the Play bundle (`bundleProductionRelease -Pmewla.channel=play`) |
 | `scripts/verify-aab-play.py` | Play AAB manifest/channel/16 KB/ABI/notice/certificate checks |
-| `scripts/google-play-upload.py` | Play Developer API upload to a testing track (`--dry-run`, `--validate-only`) |
+| `scripts/google-play-upload.py` | Play Developer API upload to a testing track: monotonic `versionCode`, release notes, read-back (`--dry-run`, `--validate-only`, `--status`) |
+| `scripts/play-whats-new.py` | Play's en-US "What's new" (500 characters) from `release-notes/<version>.json` |
 | `scripts/stage-release.sh` | Deterministic stage tree |
 | `scripts/sign-release-manifest.sh` | Validate the updater key and sign the exact manifest bytes |
 | `scripts/verify-release-identity.sh` | Tracked identity + stage layout |
