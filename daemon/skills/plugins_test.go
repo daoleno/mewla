@@ -838,3 +838,19 @@ func TestBuiltInCodexPluginsExplainThemselves(t *testing.T) {
 		t.Fatalf("a Claude copy of the same name = %q", got)
 	}
 }
+
+func TestMissingProjectFolderStillListsGlobalPlugins(t *testing.T) {
+	options := pluginTestOptions(t)
+	root := filepath.Join(options.CodexHome, "plugins", "cache", "personal", "kept", "1.0.0")
+	if err := writePluginFixture(root, PluginHostCodex, "kept", "1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	options.CWD = filepath.Join(t.TempDir(), "deleted-worktree")
+	inventory, err := DiscoverPluginInventory(options, newFakePluginRuntime())
+	if err != nil {
+		t.Fatalf("a missing project folder must not fail the Plugin inventory: %v", err)
+	}
+	if len(inventory.Installed) != 1 || len(inventory.Warnings) == 0 || !strings.Contains(inventory.Warnings[0], "project folder is not on this computer") {
+		t.Fatalf("inventory = %#v", inventory)
+	}
+}

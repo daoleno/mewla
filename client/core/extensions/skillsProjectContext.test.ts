@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   selectStableSkillsProjectCwd,
+  skillsProjectWasRead,
 } from "./skillsScreenModel";
 
 describe("stable Skills project context", () => {
@@ -48,5 +49,34 @@ describe("stable Skills project context", () => {
 
   test("clears a previous cwd when the current server is unavailable", () => {
     expect(selectStableSkillsProjectCwd([], null, "/repo/alpha")).toBe("");
+  });
+});
+
+describe("Skills project belongs to the computer asked", () => {
+  test("a cwd kept from another computer is never retained or offered", () => {
+    expect(
+      selectStableSkillsProjectCwd(
+        [{ serverId: "cloud", cwd: "/home/me/laptop-only", updated_at: 90 }],
+        "laptop",
+        "/home/me/laptop-only",
+      ),
+    ).toBe("");
+    expect(
+      selectStableSkillsProjectCwd(
+        [
+          { serverId: "laptop", cwd: "/Users/me/app", updated_at: 90 },
+          { serverId: "cloud", cwd: "/srv/app", updated_at: 10 },
+        ],
+        "cloud",
+        "/Users/me/app",
+      ),
+    ).toBe("/srv/app");
+  });
+
+  test("a project the daemon dropped is not shown as read", () => {
+    expect(skillsProjectWasRead({ cwd: undefined }, "/gone")).toBe(false);
+    expect(skillsProjectWasRead({ cwd: "/srv/app" }, "/srv/app/")).toBe(true);
+    expect(skillsProjectWasRead(undefined, "/srv/app")).toBe(true);
+    expect(skillsProjectWasRead(undefined, "")).toBe(false);
   });
 });

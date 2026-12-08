@@ -384,6 +384,9 @@ func DiscoverPluginInventory(options InventoryOptions, runtime PluginRuntime) (P
 		return available[i].PluginID < available[j].PluginID
 	})
 	warnings := append(append(append([]string{}, claude.warnings...), codex.warnings...), scanWarnings...)
+	if normalized.projectMissing {
+		warnings = append([]string{"The project folder is not on this computer, so only global Plugins are shown."}, warnings...)
+	}
 	if len(warnings) > 12 {
 		warnings = warnings[:12]
 	}

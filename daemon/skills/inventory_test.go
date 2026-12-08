@@ -248,3 +248,48 @@ func TestSharedProjectRootsServeCodexPiAndAgy(t *testing.T) {
 		t.Fatalf("~/.agents/skills Agents = %v", copy.Agents)
 	}
 }
+
+func TestMissingProjectFolderDropsOnlyTheProjectScope(t *testing.T) {
+	f := newFixture(t)
+	global := f.writeSkill(f.agentGlobalDir(supportedAgents[0]), "kept_global", "global")
+	gone := filepath.Join(f.Project, "deleted-worktree")
+	inventory, err := DiscoverInventory(f.options(gone))
+	if err != nil {
+		t.Fatalf("a missing project folder must not fail the inventory: %v", err)
+	}
+	findCopy(t, inventory, "kept_global", global)
+	if inventory.CWD != "" {
+		t.Fatalf("cwd = %q, want it dropped", inventory.CWD)
+	}
+	if !slices.Contains(inventory.Warnings, projectMissingWarning) {
+		t.Fatalf("warnings = %#v", inventory.Warnings)
+	}
+}
+
+func TestMissingProjectFolderKeepsInspectingGlobalSkills(t *testing.T) {
+	f := newFixture(t)
+	f.writeSkill(f.agentGlobalDir(supportedAgents[0]), "kept_global", "global")
+	if _, err := InspectPackage(f.options(filepath.Join(f.Project, "deleted-worktree")), "kept_global"); err != nil {
+		t.Fatalf("inspect with a missing project folder: %v", err)
+	}
+}
+
+func TestProjectFolderThatIsAFileIsDroppedToo(t *testing.T) {
+	f := newFixture(t)
+	file := filepath.Join(f.Project, "plain-file")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := DiscoverInventory(f.options(file))
+	if err != nil || !slices.Contains(inventory.Warnings, projectMissingWarning) {
+		t.Fatalf("inventory = %+v err = %v", inventory.Warnings, err)
+	}
+}
+
+func TestPresentProjectFolderRaisesNoMissingWarning(t *testing.T) {
+	f := newFixture(t)
+	inventory, err := DiscoverInventory(f.options(f.Project))
+	if err != nil || slices.Contains(inventory.Warnings, projectMissingWarning) || inventory.CWD != f.Project {
+		t.Fatalf("inventory = %+v err = %v", inventory, err)
+	}
+}

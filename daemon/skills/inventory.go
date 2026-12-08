@@ -32,6 +32,8 @@ const (
 	maxDiscoveryHashFiles     = 256
 )
 
+const projectMissingWarning = "The project folder is not on this computer, so only global Skills are shown."
+
 type ExecutorAlias struct {
 	Name    string
 	Kind    string
@@ -52,6 +54,10 @@ type InventoryOptions struct {
 	MaxWork      int
 	Now          func() time.Time
 	deleteHooks  *deleteTestHooks
+	// projectMissing is set by normalization when the requested project folder
+	// does not exist on this computer: the project scope is dropped, never the
+	// inventory.
+	projectMissing bool
 }
 
 type inventoryRoot struct {
@@ -92,6 +98,9 @@ func DiscoverInventory(options InventoryOptions) (Inventory, error) {
 		options: normalized,
 		byEntry: make(map[string]*InstalledSkill),
 		warned:  make(map[string]struct{}),
+	}
+	if normalized.projectMissing {
+		collector.warn(projectMissingWarning)
 	}
 	collector.scanAllRoots()
 	if err := normalized.Context.Err(); err != nil {
@@ -138,10 +147,14 @@ func normalizeInventoryOptions(options InventoryOptions) (InventoryOptions, erro
 	if err != nil {
 		return InventoryOptions{}, err
 	}
+	// A project folder that is gone (a deleted worktree, a Session from another
+	// computer) only drops the project scope; global Skills and Plugins stay.
+	projectMissing := options.projectMissing
 	if cwd != "" {
 		info, statErr := os.Stat(cwd)
 		if statErr != nil || !info.IsDir() {
-			return InventoryOptions{}, errors.New("working directory is unavailable")
+			cwd = ""
+			projectMissing = true
 		}
 	}
 
@@ -183,6 +196,7 @@ func normalizeInventoryOptions(options InventoryOptions) (InventoryOptions, erro
 	}
 	options.Home = home
 	options.CWD = cwd
+	options.projectMissing = projectMissing
 	options.CodexHome = filepath.Clean(codexHome)
 	options.ClaudeHome = filepath.Clean(claudeHome)
 	options.StateDir = filepath.Clean(stateDir)

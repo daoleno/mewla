@@ -7,7 +7,7 @@ import { agentExtensionsScopeLabel, pluginsForScope, skillCopyScope, skillsForSc
 import type { InstalledPluginCopy } from "../../../../core/extensions/pluginsManagement";
 import { filterLogicalPlugins, groupLogicalPlugins, type LogicalPlugin, type PluginCapabilityFilter, type PluginFilters } from "../../../../core/extensions/pluginsScreenModel";
 import { skillAgentLabel, skillsRequestData, type InstalledSkill, type ManagedSkillAgent } from "../../../../core/extensions/skillsManagement";
-import { filterLogicalSkills, MANAGED_SKILL_AGENTS, skillCopyLocation, type LogicalSkill, type SkillFilters, type SkillScopeFilter, type SkillStatusFilter } from "../../../../core/extensions/skillsScreenModel";
+import { filterLogicalSkills, skillsProjectWasRead, MANAGED_SKILL_AGENTS, skillCopyLocation, type LogicalSkill, type SkillFilters, type SkillScopeFilter, type SkillStatusFilter } from "../../../../core/extensions/skillsScreenModel";
 import { skillRowSupportsDelete, type SkillsSurfaceSection } from "../../../../core/extensions/skillsSurfaceModel";
 import { daemon, daemonState } from "../../daemon";
 import { Icon, type IconName } from "../../../kit/Icon";
@@ -222,7 +222,7 @@ export function AgentPage(props: { scope: AgentExtensionsScope; nav: PageNav }) 
         </View>
       }
     >
-      <If when={daemon() && projectCwd()}><View testID="project-scope" class="mt-2 flex-row items-center gap-1.5 self-start rounded-full bg-secondary px-3 py-1" accessible accessibilityLabel={`Project ${projectName()}`}>
+      <If when={daemon() && skillsProjectWasRead(skillsRequestData(skillsState()), projectCwd())}><View testID="project-scope" class="mt-2 flex-row items-center gap-1.5 self-start rounded-full bg-secondary px-3 py-1" accessible accessibilityLabel={`Project ${projectName()}`}>
           <Icon name="folder" size={14} />
           <Text class="text-caption line-clamp-1">{projectName()}</Text>
         </View></If>

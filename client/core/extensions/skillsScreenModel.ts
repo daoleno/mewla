@@ -79,6 +79,19 @@ export function selectStableSkillsProjectCwd(
   );
 }
 
+/**
+ * Whether the project asked for was read. The daemon drops a project folder it
+ * does not have (a deleted worktree, a Session of another computer) and lists
+ * the global Skills; nothing then claims the project's scope.
+ */
+export function skillsProjectWasRead(
+  inventory: { cwd?: string } | undefined,
+  requestedCwd: string,
+): boolean {
+  if (!requestedCwd.trim()) return false;
+  return !inventory || Boolean(inventory.cwd);
+}
+
 const agentOrder = new Map(
   MANAGED_SKILL_AGENTS.map((agent, index) => [agent, index]),
 );
