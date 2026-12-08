@@ -4,8 +4,8 @@
 # scaling), at density 320 (960x540 dp: a 7" held wide) or 240 (1280x720 dp: a 10"). Both are over the wide layout's gate
 # (client/core/web/places.ts isWide), so the tray stands beside the page. The app runs the fixture computer (client/ui/fixture), as
 # capture.sh does, in dark mode with the demo-mode status bar and the evening time zone. Taps are coordinates of each density's
-# layout; look at each picture before trusting them. The sets keep what the wide layout shows: no lock screen, and no providers
-# frame at 10" (the detail pane there clips the provider's name).
+# layout; look at each picture before trusting them. The sets keep what the wide layout shows: no lock screen. (The 10" set once
+# left out the providers frame for the detail's clipped title and showed grey bands beside Brain; both are fixed in the app, 12-08.)
 #   capture-tablet.sh 7 | 10     (takes the lane lock for a few minutes, then phone.sh down)
 # The captures in the repo were driven by hand, one picture at a time (7" and 10"); this file is that journey written down and has not been run end to end.
 set -euo pipefail

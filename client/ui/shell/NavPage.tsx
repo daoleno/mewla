@@ -61,6 +61,17 @@ export function capsuleScrollTop(): number {
 }
 
 /**
+ * The top padding of a column beside a `capsuleUnder` page's scroll (a detail beside its list: Providers, a file, a diff):
+ * it starts where the list's content does, below the capsule and the status bar on a phone, or undefined (the column's own
+ * padding) elsewhere. Without it a phone held wide (an open foldable, a 1280 dp phone on its side) drew the detail's title
+ * under the status bar: only the list's scroll was inset.
+ */
+export function capsuleBesideTop(): number | undefined {
+  const top = capsuleScrollTop();
+  return top ? top + 8 : undefined;
+}
+
+/**
  * NSH draws a Text with no color of its own black, and the system header in the platform's light
  * colors: in Dark both were unreadable on the dark page (FINAL-VERIFY 6387f88f settings [94]). A
  * page gives its texts the theme's ink (a text's or a button's own color still wins), and its
@@ -182,7 +193,9 @@ export function NavPage(props: AppNavPageProps) {
     const [own, rest] = split(page, ["rail", "capsuleUnder", "capsuleControls", "column", "frame", "class", "headerClass", "statusBar", "children"]);
     return (
       <BaseNavPage {...rest} headerBackVisible={!ownBack() && !mark() && !rail()} headerLeft={left()} headerTitle={title()} class={`${INK} ${own.class ?? ""}`} headerClass={own.headerClass ?? HEADER} statusBar={pageStatusBar(own.statusBar)}>
-        <Column width={width}>{own.children}</Column>
+        {/* The column is narrower than the pane (760 for a thread): the pane's own paper fills the rest, as on the desktops
+            below, or the native screen's window colour showed as grey bands at both sides (a 10-inch tablet's Brain). */}
+        <View testID="page-paper" class={`flex-1 ${paperOf(own.class)}`}><Column width={width}>{own.children}</Column></View>
       </BaseNavPage>
     );
   }

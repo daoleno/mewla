@@ -3,6 +3,7 @@ import { BackHandler } from "nsh/mobile";
 import type { JSX } from "nsh";
 import { Button } from "nsh/base";
 import { GuardedSheet as Sheet } from "../../../shell/AppSheet";
+import { capsuleBesideTop } from "../../../shell/NavPage";
 import { agentExtensionsScopeLabel, pluginsForScope, skillCopyScope, skillsForScope, type AgentExtensionsScope } from "../../../../core/extensions/agentExtensionsModel";
 import type { InstalledPluginCopy } from "../../../../core/extensions/pluginsManagement";
 import { filterLogicalPlugins, groupLogicalPlugins, type LogicalPlugin, type PluginCapabilityFilter, type PluginFilters } from "../../../../core/extensions/pluginsScreenModel";
@@ -234,7 +235,7 @@ export function AgentPage(props: { scope: AgentExtensionsScope; project?: string
       onRefresh={refresh}
       aside={
         <View testID="details-panel" class="w-[400px] flex-col border-l border-border bg-card" style={{ display: wide() && panel() ? "flex" : "none" }}>
-          {((key) => untracked(() => (<If when={key}><Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pb-8 pt-4">{key.startsWith("skill:") ? inspector() : pluginDetails()}</Scroll></If>)))(wide() ? panel() : "")}
+          {((key) => untracked(() => (<If when={key}><Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pb-8 pt-4" contentStyle={{ paddingTop: capsuleBesideTop() }}>{key.startsWith("skill:") ? inspector() : pluginDetails()}</Scroll></If>)))(wide() ? panel() : "")}
         </View>
       }
     >

@@ -2,7 +2,7 @@ import { cleanup, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { listDetail } from "../../shell/layout";
-import { capsuleScrollTop, NavPage } from "../../shell/NavPage";
+import { capsuleBesideTop, capsuleScrollTop, NavPage } from "../../shell/NavPage";
 import { bottomBarInset } from "../../shell/below";
 import { getBrainWorkspaceFile, getBrainWorkspaceTree, getSessionFileMetadata } from "../../../core/files/requests";
 import {
@@ -82,7 +82,7 @@ export function WorkspacePage(props: { trail?: string[]; file?: string; hostSess
         <View testID="workspace-list" class={listDetail() ? "w-[380px] border-r border-border" : "flex-1"}>
           <WorkspaceFolder trail={props.trail ?? []} name={name} hostSession={props.hostSession} nav={props.nav} onOpenFile={openFile} selected={() => (listDetail() ? chosen() : null)} onTitleAway={(away) => titleAway.set(away)} />
         </View>
-        <If when={listDetail()}><View testID="workspace-reader" class="flex-1 bg-background pt-2">
+        <If when={listDetail()}><View testID="workspace-reader" class="flex-1 bg-background pt-2" style={{ paddingTop: capsuleBesideTop() }}>
             <If when={chosen()} else={<View class="flex-1 px-4"><EmptyState testID="workspace-no-file" icon="document" title="No file selected" /></View>}><Each of={chosen() ? [chosen()!] : []} key={(path) => path}>{(path) => <WorkspaceFile path={path()} hostSession={props.hostSession} nav={props.nav} />}</Each></If>
           </View></If>
       </View>

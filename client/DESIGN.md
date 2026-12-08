@@ -301,6 +301,12 @@ pushed page keeps its capsule. Its side bar holds the side rail, and with it
 Brain's header goes and Back is the rail's (see The side rail). A half-open fold is not yet followed: NSH 0.5.1
 reports no fold, so nothing snaps to it.
 
+Two things keep the right pane whole at every size. A tablet's column (760 for a thread, 680 for a list page) sits on the
+page's own paper (`page-paper` in `NavPage`), never the native screen's window colour, so the pane has no grey bands at its
+sides. And a page whose content runs under the phone capsule (`capsuleUnder`) insets its scroll for it; a column beside
+that scroll (Providers' detail, a file or a diff beside its list) takes the same top inset (`capsuleBesideTop`), or a phone held
+wide (an open foldable, a 1280 dp phone on its side) draws the detail's title under the status bar.
+
 1. **One tree.** `Shell` (`ui/shell/Shell.tsx`) is one row at every width: the
    left pane and its handle come and go beside the right pane, which holds the
    one stack and is never made again. Crossing the gate (a resized window, a

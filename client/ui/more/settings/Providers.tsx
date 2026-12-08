@@ -2,6 +2,7 @@ import { effect, Scroll, signal, Text, untracked, View, type JSX } from "nsh";
 import { Menu, MenuItem } from "nsh/base";
 import { Icon } from "../../kit/Icon";
 import { listDetail, wide } from "../../shell/layout";
+import { capsuleBesideTop } from "../../shell/NavPage";
 import { presentProviderError } from "../../../core/providers/errors";
 import { providerEditorCanSave, providerEditorInitialBaseUrl, providerEditorInitialName, providerEditorRequiresBaseUrl, providerEditorTakesKey, type ProvidersEditorState } from "../../../core/providers/editorModel";
 import {
@@ -152,7 +153,7 @@ export function Providers(props: { nav: PageNav }) {
   const split = () => listDetail() && Boolean(shownKey());
   const aside = (
     <View testID="providers-shown" class="flex-1 flex-col border-l border-border bg-background" style={{ display: split() ? "flex" : "none" }}>
-      {keyed(() => (split() ? shownKey() : ""), (cid) => <If when={cid}><Scroll keyboardShouldPersistTaps="handled" testID="providers-shown-scroll" class="flex-1" contentClass="px-6 pt-2" contentStyle={{ paddingBottom: 40 }}>
+      {keyed(() => (split() ? shownKey() : ""), (cid) => <If when={cid}><Scroll keyboardShouldPersistTaps="handled" testID="providers-shown-scroll" class="flex-1" contentClass="px-6 pt-2" contentStyle={{ paddingTop: capsuleBesideTop(), paddingBottom: 40 }}>
           <View class="w-full" style={{ maxWidth: SPLIT_DETAIL }}>
             <DisplayTitle testID="provider-shown-title" title={snapshot()?.connections.find((c) => c.id === cid)?.name ?? ""} />
             <ProviderPanel connectionId={cid} nav={props.nav} />

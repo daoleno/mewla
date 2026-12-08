@@ -1,7 +1,7 @@
 import { effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import type { JSX } from "nsh";
 import { Button } from "nsh/base";
-import { capsuleScrollTop, NavPage } from "../../shell/NavPage";
+import { capsuleBesideTop, capsuleScrollTop, NavPage } from "../../shell/NavPage";
 import { CAPSULE } from "../../../core/shell/capsule";
 import type { GitCommitSummary, GitDiffStatusSnapshot } from "../../../core/git/gitDiff";
 import { gitDiffStatusWord, gitDiffTone } from "../../../core/git/gitDiffPresentation";
@@ -270,7 +270,7 @@ function ReviewPage(props: { review: GitReview; title?: string; nav: PageNav }) 
             </Scroll>
             <If when={tab() === "changes"}><CommitBar review={review} onCommit={() => commitOpen.set(true)} /></If>
           </View>
-          <If when={wide()}><View testID="git-reader" class="flex-1 bg-background">
+          <If when={wide()}><View testID="git-reader" class="flex-1 bg-background" style={{ paddingTop: capsuleBesideTop() }}>
               <If when={chosen()} else={<View class="flex-1 px-4"><EmptyState testID="git-no-file" icon="document" title="No file selected" /></View>}>
                 {/* Made again for each file opened from the list (a new choice); the reader's own steps keep it. */}
                 <Each of={chosen() ? [chosen()!] : []} key={(choice) => choice}>{(choice) => <DiffReader
