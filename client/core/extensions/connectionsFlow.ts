@@ -285,9 +285,17 @@ export class ConnectionsFlow {
     if (!raw || !this.alive) return;
     try {
       const stored = JSON.parse(raw) as PendingConnection;
-      if (stored.serverId !== this.deps.serverId || !(Date.parse(stored.flow.expires) > this.deps.now())) { await this.remember(null); return; }
+      if (stored.serverId !== this.deps.serverId) { await this.remember(null); return; }
       // The return ended this flow; one for another service keeps waiting.
       if (returned && settled && (!returned.service || stored.flow.integration === returned.service)) { await this.remember(null); return; }
+      if (!(Date.parse(stored.flow.expires) > this.deps.now())) {
+        if (!settled) {
+          this.set({ service: stored.flow.integration });
+          this.fail("This sign-in expired. Start again.");
+        }
+        await this.remember(null);
+        return;
+      }
       this.set({ flow: stored, service: stored.flow.integration, phase: stored.flow.status === "confirm" ? "idle" : "waiting" });
       if (initialUrl && matchesPluginReturn(initialUrl, stored.flow)) await this.finish(initialUrl);
       else await this.check();
@@ -366,6 +374,10 @@ export class ConnectionsFlow {
       }
       // A browser names its origin, so the sign-in comes back to this page.
       const origin = this.deps.web ? await Promise.resolve(this.deps.web.origin()).catch(() => null) : null;
+      if (serviceId === "slack" && this.deps.web && !origin) {
+        this.fail("Couldn’t read this page’s address for Slack sign-in. Reload Mewla and connect again.");
+        return;
+      }
       const start = connectInput(input, this.deps.web ? "web" : "native", origin ?? undefined);
       const result = await this.send({ action: "connect_start", input: start }, `connect:${serviceId}`);
       if (!result?.flow) { this.set({ phase: "idle" }); return; }

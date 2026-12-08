@@ -24,6 +24,7 @@ let deferredId: string | null = null;
 let flow: ConnectionsFlow | null = null;
 /** A return link that came before the computer it belongs to was ready (a cold start). */
 let earlyReturn: string | null = null;
+let restoring = false;
 
 export function plugins(): ConnectionsFlow | null {
   return flow;
@@ -99,10 +100,9 @@ effect(() => {
  * back (`links.pluginReturn`, read once as the page loads). The apps have none.
  */
 const browser = nshPlatform.os === "web" && host.available();
-let origin: Promise<string | null> | null = null;
-const web: WebDeps | undefined = browser
+const web: WebDeps | undefined = nshPlatform.os === "web"
   ? {
-      origin: () => (origin ??= host.call("app.origin").then((value) => (typeof value === "string" && value ? value : null), () => null)),
+      origin: () => platform().pageOrigin?.() ?? null,
       openHere: async (url) => void (await host.call("links.openHere", { url })),
     }
   : undefined;
@@ -165,15 +165,18 @@ effect(() => {
       dispose();
     };
     if (current.state === "connected") void next.list();
-    const initial = earlyReturn;
-    earlyReturn = null;
-    // A browser reads how its last sign-in came back before it checks the one it left waiting.
-    if (browser) {
-      void webReturn.then((returned) => {
-        if (flow === next) void next.restore(initial, takeWebReturn(returned));
-      });
-    }
-    else void next.restore(initial);
+    restoring = true;
+    // A callback can arrive while secure storage is still loading the matching flow.
+    const restored = browser
+      ? webReturn.then((returned) => flow === next ? next.restore(null, takeWebReturn(returned)) : undefined)
+      : next.restore();
+    void restored.then(() => {
+      if (flow !== next) return;
+      restoring = false;
+      const url = earlyReturn;
+      earlyReturn = null;
+      if (url) deliverPluginReturn(url);
+    });
   });
 });
 
@@ -190,12 +193,17 @@ effect(() => {
   if (inFront()) untracked(() => void flow?.check());
 });
 
-host.on<{ url?: string }>("links.open", (payload) => {
-  const url = payload?.url;
-  if (!url || !isPluginReturnUrl(url) && url !== "mewla://plugins") return;
+/** Consumes a native browser return from the phone host or the Mac's URL scheme. */
+export function openPluginReturn(url: string): boolean {
+  if (!isPluginReturnUrl(url) && url !== "mewla://plugins") return false;
   showExtensions();
+  deliverPluginReturn(url);
+  return true;
+}
+
+function deliverPluginReturn(url: string): void {
   if (flow?.handleLink(url)) return;
-  if (!flow) {
+  if (!flow || restoring) {
     earlyReturn = url;
     return;
   }
@@ -206,7 +214,7 @@ host.on<{ url?: string }>("links.open", (payload) => {
     deferredId = serverId;
     deferredFor.set(servers().find((server) => server.id === serverId)?.name ?? "another computer");
   });
-});
+}
 
 /** Whether the list is still on its way (the computer has not answered it yet, and may still). */
 export function catalogLoading(): boolean {

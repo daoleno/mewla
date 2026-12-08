@@ -166,6 +166,18 @@ describe("connecting a service", () => {
     expect(other.asked).toEqual([]);
   });
 
+  test("reopening an expired Slack sign-in shows the failure and stops polling", async () => {
+    const h = harness(() => ({}));
+    h.stored.set(pendingConnectionKey("server"), JSON.stringify({ serverId: "server", flow: oauth({ integration: "slack" }) }));
+    h.advance(2 * HOUR);
+    await h.flow.restore();
+    expect(h.flow.state.service).toBe("slack");
+    expect(h.flow.state.phase).toBe("failed");
+    expect(h.flow.state.connectError).toContain("expired");
+    expect(h.polls).toHaveLength(0);
+    expect(h.stored.size).toBe(0);
+  });
+
   test("the return link the app was opened with finishes the restored sign-in", async () => {
     const h = harness((request) => (request.action === "connect_finish" ? { flow: oauth({ status: "failed", message: "Access was not granted." }) } : { flow: oauth() }));
     h.stored.set(pendingConnectionKey("server"), JSON.stringify({ serverId: "server", flow: oauth() }));
@@ -328,6 +340,16 @@ describe("in a browser", () => {
     await coded.flow.openBrowser();
     expect(coded.opened).toEqual(["https://github.com/login/device"]);
     expect(coded.here).toEqual([]);
+  });
+
+  test("a browser without its origin explains the problem before starting a native Slack return", async () => {
+    const h = harness(() => ({ flow: oauth({ integration: "slack" }) }));
+    h.deps.web = { origin: () => null, openHere: () => {} };
+    await h.flow.connect("slack");
+    expect(h.flow.state.phase).toBe("failed");
+    expect(h.flow.state.connectError).toContain("page’s address");
+    expect(h.asked).toEqual([]);
+    expect(h.opened).toEqual([]);
   });
 
   test("a custom service with a token is added as before, without an origin", async () => {

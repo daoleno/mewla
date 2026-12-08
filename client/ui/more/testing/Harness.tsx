@@ -6,6 +6,7 @@ import type { ConnectionState, Frame } from "../../../core/transport";
 import { nshPlatform } from "../../platform";
 import { MenuHost } from "../../kit/Menu";
 import { bindDaemon } from "../daemon";
+import { openPluginReturn } from "../extensions/plugins";
 import { MorePageView } from "../Pages";
 import type { MorePage, PageNav } from "../routes";
 import { FakeDaemon, testServer } from "./fakeDaemon";
@@ -20,6 +21,7 @@ import type { StoredServer } from "../../../core/storedServerContract";
  * (`codedRequest`) is answered by the same handler; its answer names its `reply` type. `host.params.page` is the route.
  */
 installPlatform(nshPlatform());
+host.on<{ url?: string }>("links.open", ({ url }) => { if (url) openPluginReturn(url); });
 
 const params = host.params as { page?: MorePage; below?: MorePage; pageStack?: boolean; state?: ConnectionState; server?: Partial<StoredServer> };
 const fake = new FakeDaemon({}, testServer(params.server ?? {}), params.state ?? "connected");

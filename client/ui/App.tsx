@@ -5,6 +5,7 @@ import { keepReadingPlaces, loadReadingPlaces } from "../core/timeline/readingPl
 import { nshPlatform } from "./platform";
 import { justPaired, linkPairing, pairFromText, pairingAsk, pairingStatus } from "./pairing";
 import { PairConfirm } from "./screens/Onboarding";
+import { openPluginReturn } from "./more/extensions/plugins";
 import { CrashReportSheet, loadCrashReports } from "./crash/CrashReports";
 import { brainDraft, connection, current, loadSession, networkChanged, openBrainThread, ready, resumeConnection, setConnectionAway } from "./session";
 import { FirstRun, openPhonePage, openSettingsLink, Shell } from "./shell/Shell";
@@ -102,6 +103,7 @@ export function startApp(): void {
 /** A link the system opened: a pairing link pairs, like a scan (an expired one says so); the others open their page. */
 function openLink(url: string): void {
   openedForSomething();
+  if (openPluginReturn(url)) return;
   if (isPairingLink(url)) return void pairFromText(url);
   if (isPhoneLink(url)) return void openPhonePage();
   if (openSettingsLink(url)) return;

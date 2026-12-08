@@ -211,7 +211,11 @@ permissions there.
 
 ## Slack
 
-Slack connects through Mewla's own Slack app, signed in as you. Its sign-in
+Slack connects through Mewla's own Slack app, signed in as you. When you start
+from the Mac, iPhone or Android app, finish in the browser on that device and
+allow it to reopen Mewla. The app sends the result to the paired computer that
+started the sign-in, including a cloud computer. A pending Slack sign-in
+expires after ten minutes. Its sign-in
 asks to read public channels, private channels, direct messages and group
 DMs, to search, and to read the files people share in them; sending and
 editing messages are asked for only when you allow **Make changes when asked**.
