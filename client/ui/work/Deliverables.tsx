@@ -90,8 +90,8 @@ function Card(props: { d: WorkDeliverable; width?: number; height: number; load:
           <Thumb path={d.path!} load={props.load} />
         </If>
       </View>
-      <Text class="mt-1 px-0.5 text-caption line-clamp-1">{name()}</Text>
-      <Text class="px-0.5 text-caption text-muted-foreground line-clamp-1">{d.kind === "folder" && !d.index ? deliverableType(d) : cardTime(d.modified_at || d.at)}</Text>
+      <View class="mt-1 px-0.5"><Text class="text-caption line-clamp-1">{name()}</Text></View>
+      <View class="px-0.5"><Text class="text-caption text-muted-foreground line-clamp-1">{d.kind === "folder" && !d.index ? deliverableType(d) : cardTime(d.modified_at || d.at)}</Text></View>
     </Button>
   );
 }
@@ -102,8 +102,8 @@ function FileCard(props: { file: WorkFileCard; width?: number; height: number })
       <View class="overflow-hidden rounded-(--radius-control) bg-card" style={{ height: props.height }}>
         <TextFace icon="document-text" title={props.file.name} type="Markdown" />
       </View>
-      <Text class="mt-1 px-0.5 text-caption line-clamp-1">Work file</Text>
-      <Text class="px-0.5 text-caption text-muted-foreground line-clamp-1">{cardTime(props.file.at)}</Text>
+      <View class="mt-1 px-0.5"><Text class="text-caption line-clamp-1">Work file</Text></View>
+      <View class="px-0.5"><Text class="text-caption text-muted-foreground line-clamp-1">{cardTime(props.file.at)}</Text></View>
     </Button>
   );
 }
@@ -134,7 +134,7 @@ export function DeliverableRail(props: { deliverables: () => WorkDeliverable[]; 
   const cells = () => [...(props.file() ? [null] : []), ...props.deliverables()];
   return (
     <If when={count()}><View testID="work-deliverables" class="w-[262px] pt-4">
-        <Text class="mb-2 px-0.5 text-caption font-semibold text-muted-foreground">{`Deliverables · ${count()}`}</Text>
+        <View class="mb-2 px-0.5"><Text class="text-caption font-semibold text-muted-foreground">{`Deliverables · ${count()}`}</Text></View>
         <View class="flex-row flex-wrap gap-2.5">
           {cells().map((d) => (
             <View style={{ width: 126 }}>
