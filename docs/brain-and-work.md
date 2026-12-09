@@ -74,10 +74,8 @@ Work detail is one column, the same on a phone and a computer, that shows only
 what was written for you: how the Work is, whether it needs you, and what it
 achieved. Its head is the title and one line: the state (**Done** only when
 every outcome is; a Work closed with an outcome unmet reads **Closed**) and how
-long it has run, since when it waits, or when it ended. Under it one sentence
-counted from the outcomes the judge marked and the Work's state, in your
-language ("5 项做完 2 项，Brain 在看结果。", "5 项里还有 1 项没做完。"); no model
-writes it. Then Brain's question with its answers, when it asks one. Then the
+long it has run, since when it waits, or when it ended. Nothing restates it
+under the head: the state line and the outcomes' marks say how far it is. Then Brain's question with its answers, when it asks one. Then the
 outcomes: what is not done first, then what is done (folded behind "Done N" when
 something is still open and more than four are done), each with what proves it
 at its right: a pull request's number, a document, a picture, a page, one tap to
@@ -282,7 +280,7 @@ goes on the card and the Worker keeps its turn.
 
 Tap a Work card's title, a tray row with Brain's mark, or a Session's **⋯ ›
 Open its Work**. Work detail shows the state ("Needs you", "Running", "Done"
-or "Closed") and since when, one sentence counted from the outcomes, and:
+or "Closed") and since when, and:
 
 | Part | Does |
 | --- | --- |

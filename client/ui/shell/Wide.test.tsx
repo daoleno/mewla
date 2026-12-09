@@ -206,8 +206,8 @@ describe("the wide layout (SPEC §14)", () => {
       shown: { steps: [{ at, kind: "sent_back", text: "九条路由跑通，浏览器验证已合并", note: "S1 套件还没转绿" }] },
       thread: [{ id: "b1", kind: "brain", at, text: "Routes 1–9 paid." }], deliverables: [101, 90, 93, 95, 98].map(pr) };
     const app = await open(APP, { ...desk, width: 2000, height: 1124, host: webHost({ brain, replies: { brain_work_detail: { type: "brain_work_detail", work } } }, { "web.initialPath": { path: "/work-detail/og", state: null } }) });
-    await app.waitFor("id:work-sentence", { timeout: 10_000 });
-    expect(app.texts()).toContain("2 项做完 1 项，Worker 在做。");
+    await app.waitFor("id:work-outcomes", { timeout: 10_000 });
+    expect(app.count("id:work-sentence")).toBe(0);
     expect(app.count("id:work-proof-pull_request")).toBe(1);
     const outcomes = app.layout("id:work-outcomes")!;
     expect(Math.abs(outcomes.x - app.layout("id:work-title")!.x)).toBeLessThan(24);

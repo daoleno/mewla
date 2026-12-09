@@ -8,15 +8,6 @@ import { SELECTION } from "../chat/TimelineRows";
 import { Icon } from "../kit/Icon";
 import { FILE_ICON, openDeliverable, Thumb, type DeliverableOpen } from "./Deliverables";
 
-/** The page's one sentence (owner 12-09, V3): how many outcomes are done and what happens now. */
-export function Sentence(props: { text: () => string }) {
-  return (
-    <If when={props.text()}><View class="mt-5 px-1" selectable>
-        <Text testID="work-sentence" class={`text-title font-medium ${SELECTION}`}>{props.text()}</Text>
-      </View></If>
-  );
-}
-
 /** An outcome's mark: an empty ring not started, half filled under way, a check done. */
 function Mark(props: { state: JudgedOutcome["state"] }) {
   return (

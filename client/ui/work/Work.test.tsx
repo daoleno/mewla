@@ -583,7 +583,7 @@ describe("Brain's Work", () => {
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-back", action: "close" });
   }, 20_000);
 
-  test("a closed Work reads from its outcomes: Closed when one is unmet, one sentence, not done first, each proof at its right (owner 12-09, V3)", async () => {
+  test("a closed Work reads from its outcomes: Closed when one is unmet, not done first, each proof at its right (owner 12-09, V3)", async () => {
     const at = now();
     const pr = { key: "https://github.com/o/pay/pull/101", kind: "pull_request", url: "https://github.com/o/pay/pull/101", name: "#101", repo: "o/pay", number: 101, state: "merged", at };
     const doc = { key: "/home/me/worklog/RESULT.md", kind: "document", path: "/home/me/worklog/RESULT.md", name: "RESULT.md", at };
@@ -599,10 +599,10 @@ describe("Brain's Work", () => {
       thread: [{ id: "w1", kind: "worker", at, session_id: "%3", name: "payer", state: "done", text: "Merged #101; RESULT.md written." }],
     } } } });
     await openWork(app, "w-old");
-    await app.waitFor("id:work-sentence");
+    await app.waitFor("id:work-outcomes");
     expect(app.texts()).toContain("Closed");
+    expect(app.count("id:work-sentence")).toBe(0);
     expect(app.texts().filter((t) => t === "Done")).toHaveLength(1);
-    expect(app.texts()).toContain("3 项里还有 1 项没做完。");
     const texts = app.texts();
     expect(texts.indexOf("S8 相关用例在 main 上转为通过")).toBeLessThan(texts.indexOf("每条付款链的全链路证明通过"));
     expect(app.count("id:work-outcome")).toBe(1);
@@ -620,17 +620,16 @@ describe("Brain's Work", () => {
     expect(app.count("id:work-deliverable-page")).toBe(1);
   }, 20_000);
 
-  test("needs you: the sentence, then the ask, then what is not done, and what is done folded; opened, it stays open while snapshots come", async () => {
+  test("needs you: the ask, then what is not done, and what is done folded; opened, it stays open while snapshots come", async () => {
     const daemon = brain();
     const outcomes = [...Array(6)].map((_, i) => ({ id: `d${i}`, text: `第 ${i + 1} 项已经上线`, weight: 1, state: "done" }))
       .concat([{ id: "o", text: "登录后平台自动保存该登录", weight: 1, state: "doing" }]);
     (daemon.current_work[0] as Record<string, unknown>).progress = { stage: "moving", percent: 90, outcomes };
     const app = await workApp({ brain: daemon });
     await openWork(app, "w-q");
-    await app.waitFor("id:work-sentence");
+    await app.waitFor("id:work-ask");
     const texts = app.texts();
-    expect(texts.indexOf("7 项做完 6 项，剩下的等你。")).toBeGreaterThan(-1);
-    expect(texts.indexOf("7 项做完 6 项，剩下的等你。")).toBeLessThan(texts.indexOf("Which name do we ship?"));
+    expect(app.count("id:work-sentence")).toBe(0);
     expect(texts.indexOf("Which name do we ship?")).toBeLessThan(texts.indexOf("登录后平台自动保存该登录"));
     expect(app.count("id:work-outcome-done")).toBe(0);
     await app.press("id:work-done-fold");

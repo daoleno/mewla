@@ -9,7 +9,7 @@ import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { sameWorkWorkerLines, workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
 import { deliverablePictures } from "../../core/work/thread";
-import { closedWord, workPageState, workSentence } from "../../core/work/outcomes";
+import { closedWord } from "../../core/work/outcomes";
 import { progressOutcomes } from "../../core/work/judgedProgress";
 import { elapsedShort } from "../../core/sessions/activity";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
@@ -38,7 +38,7 @@ import { workLinkId } from "../../core/timeline/workHeaders";
 import { push } from "../shell/nav";
 import { DeliverableRow, openDeliverableUrl, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
 import { createOpened, WorkThread, type WorkThreadHandlers } from "./WorkThread";
-import { OutcomeList, Sentence } from "./Outcomes";
+import { OutcomeList } from "./Outcomes";
 import { ProcessSection, type ProcessHandlers } from "./Process";
 import { processRows, reportOf, type ProcessRow } from "../../core/work/process";
 
@@ -299,8 +299,7 @@ function workspaceTrail(path: string): string[] {
 }
 
 /**
- * A Work's page (owner 12-09, V3 "由结局算出"): the head, one sentence computed from the outcomes' marks and the Work's
- * state, what Brain asks when it asks, the outcomes (not done first, each with its proof at its right), and Process one
+ * A Work's page (owner 12-09, V3 "由结局算出"): the head, what Brain asks when it asks, the outcomes (not done first, each with its proof at its right), and Process one
  * tap away. It has no composer (owner 12-09): Ask Brain at its foot opens Brain's chat with this Work attached, and a
  * Worker is talked to in its Session, one tap from its round. `process` is the Full log: the Work's whole thread as it was (its Workers, what it produced, every report and note).
  */
@@ -488,7 +487,6 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   };
   // A closed Work is Done only when every outcome is; one unmet reads Closed.
   const stateWord = () => (closedStatus() === "done" ? closedWord(outcomes()) : slip() ? slip()!.statusLabel : CLOSED_STATUS[closed()?.status ?? "done"] ?? "Closed");
-  const sentence = () => workSentence(outcomes(), workPageState({ closed: closedStatus(), group: slip()?.group, label: slip()?.statusLabel }));
   // Since it began waiting, else since its first Worker joined; never updated_at, which moves on every sync.
   const startedAt = () => slip()?.attentionSince ?? (slip()?.workerSessions ?? []).map((w) => w.joined_at).filter(Boolean).sort()[0];
   // How long it has run while it runs ("2h 36m"), since when it waits ("since 3:54 PM"), when it ended.
@@ -576,7 +574,6 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const page = () => (
     <View>
       {head(false)}
-      <Sentence text={sentence} />
       {ask$()}
       {leadMoves()}
       <Notice />
