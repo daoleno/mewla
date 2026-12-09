@@ -30,6 +30,8 @@ export interface SendInput {
   text: string;
   attachments?: SendAttachment[];
   conversationScopeKey?: string;
+  /** Brain only: the Work the person attached; Brain reads the message framed with it (daemon brain/work_input.go). */
+  workId?: string;
 }
 
 /**
@@ -66,6 +68,7 @@ export function sendInput(transport: Transport, input: SendInput): StructuredCom
         text: input.text,
         ...(input.attachments?.length ? { attachments: input.attachments } : {}),
         ...(input.conversationScopeKey ? { conversation_scope_key: input.conversationScopeKey } : {}),
+        ...(input.workId ? { work_id: input.workId } : {}),
       });
     } catch {
       settle({ kind: "connection_closed" });

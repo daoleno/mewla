@@ -72,6 +72,12 @@ export class FakeDaemon {
 
   constructor(private state: FakeDaemonState) {}
 
+  /** A Work's title as Brain's snapshot names it. */
+  private workTitle(workId: string): string {
+    const brain = (this.state as { brain?: { current_work?: Array<{ work_id?: string; title?: string }> } }).brain;
+    return brain?.current_work?.find((work) => work.work_id === workId)?.title ?? "";
+  }
+
   /** The computer went away (`goDown`): every connection closes and new ones fail. */
   private down = false;
 
@@ -427,7 +433,9 @@ export class FakeDaemon {
         const id = String(frame.request_id);
         if (!this.admitted.has(id)) {
           this.admitted.add(id);
-          const echo = { id, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "user_message", role: "user", body: String(frame.text ?? ""), ...(frame.attachments ? { attachments: frame.attachments } : {}) };
+          // A message about a Work comes back as the daemon shows it: the person's words, the Work's id and title.
+          const work = typeof frame.work_id === "string" ? this.workTitle(frame.work_id) : undefined;
+          const echo = { id, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "user_message", role: "user", body: String(frame.text ?? ""), ...(frame.attachments ? { attachments: frame.attachments } : {}), ...(work !== undefined ? { work_id: frame.work_id, title: work } : {}) };
           this.conversation({ worker: String(frame.worker_id), upserts: [echo] });
           if (admits.reply !== undefined) {
             const answer = { id: `${id}:reply`, seq: ++this.revision, timestamp: new Date().toISOString(), kind: "assistant_message", role: "assistant", body: admits.reply };

@@ -45,6 +45,8 @@ export type OutboxEntry = {
   /** What the person wrote; the daemon renders it with the attachments. */
   text: string;
   attachments?: SendAttachment[];
+  /** The Work the person attached (Brain chat's Work chip): Brain reads the message framed with it. */
+  work?: { id: string; title: string };
   createdAt: number;
   state: OutboxEntryState;
   /** Proven-non-submitted attempts so far. */
@@ -62,6 +64,7 @@ export type OutboxEnqueueInput = {
   conversationScopeKey?: string;
   text: string;
   attachments?: SendAttachment[];
+  work?: { id: string; title: string };
 };
 
 export type OutboxEvent =
@@ -87,6 +90,7 @@ export type OutboxTransport = {
       attachments?: SendAttachment[];
       conversationScopeKey?: string;
       requestId: string;
+      workId?: string;
     },
   ): StructuredCommandReceipt;
   /** Drop a connection that is not answering so the client reconnects at once. */
@@ -227,6 +231,7 @@ export class MessageOutbox {
       ...(input.attachments && input.attachments.length > 0
         ? { attachments: input.attachments }
         : {}),
+      ...(input.work ? { work: input.work } : {}),
       createdAt: this.clock.now(),
       state: "queued",
       attempts: 0,
@@ -315,6 +320,22 @@ export class MessageOutbox {
     this.emit({ kind: "changed", serverId: entry.serverId });
     this.scheduleDrain(entry.serverId);
     return entry;
+  }
+
+  /**
+   * The chat found the message in the conversation (its receipt, or the provider's echo of it): the computer has it. A
+   * message the daemon could not prove (uncertain, or undeliverable after that) leaves the queue, so no later chat
+   * shows it as Not sent (Adam 12-09). A queued or held one settles on its own answer.
+   */
+  delivered(id: string) {
+    const entry = this.get(id);
+    if (!entry || (entry.state !== "uncertain" && entry.state !== "undeliverable")) {
+      return;
+    }
+    this.clearTimers(id);
+    this.entries = this.entries.filter((other) => other !== entry);
+    this.persist();
+    this.emit({ kind: "changed", serverId: entry.serverId });
   }
 
   discard(id: string) {
@@ -420,6 +441,7 @@ export class MessageOutbox {
           attachments: entry.attachments,
           conversationScopeKey: entry.conversationScopeKey,
           requestId: entry.id,
+          workId: entry.work?.id,
         },
       );
     } catch {

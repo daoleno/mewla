@@ -31,8 +31,6 @@ export type ProcessInput = {
   live: readonly LiveWorker[];
   /** When the Work began (ISO): where its first round starts. */
   created?: string;
-  /** Thread items to leave out: what was said on the page, which it shows above the composer. */
-  skip?: ReadonlySet<string>;
 };
 
 /** At most this many chips beside a round; pull requests first. */
@@ -59,10 +57,8 @@ function chipsBetween(deliverables: readonly WorkDeliverable[], from: number | u
 
 function linesFromThread(input: ProcessInput): ProcessRow[] {
   const rows: ProcessRow[] = [];
-  const skip = input.skip;
   let started = false;
   for (const item of input.thread) {
-    if (skip?.has(item.id)) continue;
     const at = time(item.at) ?? 0;
     switch (item.kind) {
       case "person":

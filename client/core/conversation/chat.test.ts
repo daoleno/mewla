@@ -260,6 +260,50 @@ describe("Chat", () => {
     transport.close();
   });
 
+  // Adam 12-09: a message Brain got and answered showed "Not sent · Try again". Its delivery was uncertain (the computer
+  // could not prove it), its echo came under the provider's own id and cleared the row, but the queue kept it: 120 s
+  // later it turned undeliverable and the next chat over the same queue drew it as Not sent.
+  test("an uncertain message whose echo came leaves the queue: the next chat never shows it as Not sent", async () => {
+    const storage = memoryStore();
+    const first = await open(storage);
+    const request_id = snapshot(first.socket, 1, [event("u0", 1, "user_message", "earlier", { role: "user" })]);
+    first.chat.send("看提醒");
+    await until(() => sent(first.socket, "send_input").length === 1);
+    const [input] = sent(first.socket, "send_input");
+    first.socket.receive({ type: "input_pending", request_id: input.request_id, code: "input_uncertain", message: "Delivery could not be proven and was not replayed." });
+    await wait();
+    first.socket.receive({ type: "codex_conversation_delta", request_id, conversation_id: "c1", revision: 2, base_revision: 1, generation: "g1", upserts: [event("echo-1", 2, "user_message", "看提醒", { role: "user" })], deletes: [] });
+    expect(first.chat.current.pendingUserMessages).toHaveLength(0);
+    expect(first.outbox.get(input.request_id)).toBeUndefined();
+    // What the queue keeps is saved after it lets go (a restart comes much later).
+    let kept: string | null = "";
+    await until(() => (void storage.getItem("mewla:v1:send_outbox").then((value) => (kept = value)), kept === null));
+    first.chat.close();
+    first.transport.close();
+    const again = await open(storage);
+    await wait();
+    expect(again.chat.current.pendingUserMessages).toHaveLength(0);
+    again.chat.close();
+    again.transport.close();
+  });
+
+  test("a message left uncertain before this fix is matched to its echo by when it was sent, not left Not sent", async () => {
+    const sentAt = 1_700_000_000_000 + 1500;
+    const storage = memoryStore({
+      "mewla:v1:send_outbox": JSON.stringify([
+        { id: "q-uncertain", serverId: "s1", workerId: "brain-host", conversationScopeKey: "brain-thread:t1", text: "看提醒", createdAt: sentAt, state: "undeliverable", attempts: 0, failureCode: "input_uncertain" },
+      ]),
+    });
+    const { chat, socket, transport, outbox } = await open(storage);
+    // Its echo (after it was sent) and an older message (before) are both in the thread the chat opens on.
+    snapshot(socket, 1, [event("u1", 1, "user_message", "before it", { role: "user" }), event("echo-2", 2, "user_message", "看提醒", { role: "user" }), event("a2", 3, "assistant_message", "好的", { role: "assistant" })]);
+    await until(() => chat.current.pendingUserMessages.length === 0);
+    expect(chat.current.pendingUserMessages).toHaveLength(0);
+    expect(outbox.get("q-uncertain")).toBeUndefined();
+    chat.close();
+    transport.close();
+  });
+
   test("messages the app queued before it closed come back as rows", async () => {
     const storage = memoryStore({
       "mewla:v1:send_outbox": JSON.stringify([

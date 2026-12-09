@@ -54,6 +54,8 @@ export function timelineItemsSemanticEqual(
       left.streaming === right.streaming &&
       left.turnFocusAnchorId === right.turnFocusAnchorId &&
       left.delegatedTask === right.delegatedTask &&
+      left.work?.id === right.work?.id &&
+      left.work?.title === right.work?.title &&
       attachmentsEqual(left.attachments, right.attachments)
     );
   }

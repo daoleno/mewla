@@ -2830,10 +2830,13 @@ func (s *Service) MaterializeProviderConversation(threadID string, conversation 
 
 // AnnotateWorkResultEvents adds current lifecycle truth to immutable result
 // cards. The fact label remains Status; these fields do not rewrite history.
+// A message the person wrote about a Work shows as they wrote it
+// (annotateWorkInputs).
 func (s *Service) AnnotateWorkResultEvents(events []work.CodexConversationEvent) error {
 	if s == nil || s.store == nil || len(events) == 0 {
 		return nil
 	}
+	s.annotateWorkInputs(events)
 	workIDs := make([]string, 0, len(events))
 	for _, event := range events {
 		if event.Source == workResultConversationSource && strings.TrimSpace(event.WorkID) != "" {
@@ -2933,6 +2936,19 @@ func (s *Service) hostOwnedGeneration(hostSessionID string) (string, error) {
 // NotSubmitted row (provider provably never mutated) is the same logical input
 // retried and is re-armed in place by PrepareBrainInputAdmission.
 func (s *Service) PrepareHostUserInput(workerID, receipt, displayBody, conversationScopeKey string) (BrainInputAdmission, bool, error) {
+	return s.PrepareHostWorkInput(workerID, receipt, displayBody, conversationScopeKey, WorkInput{})
+}
+
+// WorkInput is the Work a person's message to Brain is about and the words
+// they wrote: Brain receives the message framed with the Work, the person
+// sees only their words (BrainInputAdmission.WorkID, PersonText).
+type WorkInput struct {
+	WorkID string
+	Text   string
+}
+
+// PrepareHostWorkInput is PrepareHostUserInput for a message about a Work.
+func (s *Service) PrepareHostWorkInput(workerID, receipt, displayBody, conversationScopeKey string, about WorkInput) (BrainInputAdmission, bool, error) {
 	if s == nil || s.store == nil {
 		return BrainInputAdmission{}, false, nil
 	}
@@ -2965,6 +2981,7 @@ func (s *Service) PrepareHostUserInput(workerID, receipt, displayBody, conversat
 	if err != nil || !hostInput {
 		return admission, false, err
 	}
+	admission.WorkID, admission.PersonText = strings.TrimSpace(about.WorkID), strings.TrimSpace(about.Text)
 	if retrySessionID != "" {
 		// Native discovery can complete between a proven non-submission and
 		// retry. Keep the original receipt payload identity; late echo binding
@@ -3089,10 +3106,20 @@ func (s *Service) SubmitExternalUserInput(receipt, body string) (ExternalInputDi
 	return s.SubmitExternalUserInputInThread(receipt, body, "")
 }
 
+// SubmitWorkInput is SubmitExternalUserInput for a message about a Work: body
+// is what Brain receives, about what the person's bubble shows.
+func (s *Service) SubmitWorkInput(receipt, body string, about WorkInput) (ExternalInputDisposition, error) {
+	return s.submitExternalUserInput(receipt, body, "", about)
+}
+
 // SubmitExternalUserInputInThread keeps staged channel attachments on the
 // original canonical conversation. A changed current thread fails closed;
 // explicit admission scope prevents a later switch from retargeting the input.
 func (s *Service) SubmitExternalUserInputInThread(receipt, body, expectedThread string) (ExternalInputDisposition, error) {
+	return s.submitExternalUserInput(receipt, body, expectedThread, WorkInput{})
+}
+
+func (s *Service) submitExternalUserInput(receipt, body, expectedThread string, about WorkInput) (ExternalInputDisposition, error) {
 	receipt = strings.TrimSpace(receipt)
 	body = strings.TrimSpace(body)
 	if s == nil || s.store == nil || s.watcher == nil {
@@ -3124,7 +3151,7 @@ func (s *Service) SubmitExternalUserInputInThread(receipt, body, expectedThread 
 		}
 		return ExternalInputNotSubmitted, fmt.Errorf("brain host is unavailable")
 	}
-	prepared, created, err := s.PrepareHostUserInput(hostID, receipt, body, scope)
+	prepared, created, err := s.PrepareHostWorkInput(hostID, receipt, body, scope, about)
 	if err != nil {
 		s.CancelUserSteering(hostID)
 		return ExternalInputNotSubmitted, err

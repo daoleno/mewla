@@ -164,7 +164,9 @@ export function buildTimelineFromSortedEvents(
       flushExploration();
       const body = cleanStructuredMessageText(event.body || "");
       const attachments = displayAttachments(event);
-      if (!body && attachments.length === 0) {
+      // A message the person wrote about a Work: the daemon sends their words, the Work's id and title.
+      const work = event.kind === "user_message" && event.work_id ? { id: event.work_id, title: (event.title ?? "").trim() } : undefined;
+      if (!body && attachments.length === 0 && !work) {
         continue;
       }
       const turnFocusAnchorId =
@@ -187,6 +189,7 @@ export function buildTimelineFromSortedEvents(
         streaming: event.partial,
         ...(turnFocusAnchorId ? { turnFocusAnchorId } : {}),
         ...(task ? { delegatedTask: task } : {}),
+        ...(work ? { work } : {}),
       });
       continue;
     }
@@ -484,6 +487,7 @@ export function mergePendingUserMessagesIntoTimeline(
       timestamp: message.createdAt,
       body: message.body,
       attachments: message.attachments,
+      ...(message.work ? { work: message.work } : {}),
     };
     // Only an undeliverable row has anything to tap: resend, or delete on a
     // long press. Waiting rows show just the clock.

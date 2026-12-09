@@ -10,6 +10,7 @@ import { brainDraft } from "../session";
 import { MAX_COMPOSER_ATTACHMENTS } from "../../core/files/uploads";
 import { mentionPanelOpen } from "./MentionPanel";
 import { currentBrain, type BrainSource } from "./source";
+import { brainAboutWork } from "../work/AboutWork";
 
 /**
  * What Brain's composer does besides typing (soft-final/SPEC.md §1.4): attach
@@ -59,10 +60,16 @@ export function createBrainComposer(options: {
       enabled: () => source.connected(),
       onError: (message) => source.onNotice?.(message),
     } satisfies ComposerAttach,
-    /** The Composer's `onSend`: the text as typed, with the files (`before` them: Quick Chat's glance). */
+    /**
+     * The Composer's `onSend`: the text as typed, with the files (`before` them: Quick Chat's glance) and the Work
+     * attached from its page (Ask Brain), which goes with this message only.
+     */
     send: (value: string, before: ComposerAttachment[] = []): void => {
-      source.chat()?.send(value, [...before, ...uploads.ready()]);
+      const chat = source.chat();
+      if (!chat) return;
+      chat.send(value, [...before, ...uploads.ready()], untracked(brainAboutWork) ?? undefined);
       uploads.clear();
+      brainAboutWork.set(null);
       options.onSent?.();
     },
   };

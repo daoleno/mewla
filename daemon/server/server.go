@@ -503,16 +503,20 @@ type clientMessage struct {
 	HasDraft bool   `json:"has_draft"`
 	WorkerID string `json:"worker_id"`
 	// Computer is a paired computer's daemon id: a file preview names a file there instead of a Session's.
-	Computer             string                  `json:"computer"`
-	TargetID             string                  `json:"target_id"`
-	Cwd                  string                  `json:"cwd"`
-	Worktree             string                  `json:"worktree"`        // git requests: the worktree of the repository to act on
-	RepositoryOnly       bool                    `json:"repository_only"` // git_diff_status: only whether cwd is a repository
-	Command              string                  `json:"command"`
-	Name                 string                  `json:"name"`
-	StartedAt            json.RawMessage         `json:"started_at"`
-	SessionID            string                  `json:"session_id"`
-	Text                 string                  `json:"text"`
+	Computer       string          `json:"computer"`
+	TargetID       string          `json:"target_id"`
+	Cwd            string          `json:"cwd"`
+	Worktree       string          `json:"worktree"`        // git requests: the worktree of the repository to act on
+	RepositoryOnly bool            `json:"repository_only"` // git_diff_status: only whether cwd is a repository
+	Command        string          `json:"command"`
+	Name           string          `json:"name"`
+	StartedAt      json.RawMessage `json:"started_at"`
+	SessionID      string          `json:"session_id"`
+	Text           string          `json:"text"`
+	// WorkID on send_input to Brain: the Work the person attached in Brain
+	// chat. Brain receives the message framed with it; the person's bubble
+	// shows their words and the Work's title (brain/work_input.go).
+	WorkID               string                  `json:"work_id"`
 	SnoozeUntil          *time.Time              `json:"snooze_until,omitempty"`
 	SnoozeSeconds        int64                   `json:"snooze_seconds,omitempty"`
 	Key                  string                  `json:"key"`
@@ -1649,12 +1653,32 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 			}
 		}
 		var brainAdmission brain.BrainInputAdmission
+		// A message about a Work: Brain reads it framed with the Work.
+		aboutWork := ""
+		if brainSteering && strings.TrimSpace(raw.WorkID) != "" {
+			if framed, ok := s.brain.WorkInputBody(raw.WorkID, raw.Text, files); ok {
+				message, aboutWork = framed, strings.TrimSpace(raw.WorkID)
+			}
+		}
+		recordWork := func() {
+			if aboutWork == "" {
+				return
+			}
+			disposition := brain.ExternalInputAccepted
+			if brainAdmission.State == brain.BrainInputAdmissionUncertain {
+				disposition = brain.ExternalInputUncertain
+			}
+			if recordErr := s.brain.RecordWorkInput(aboutWork, raw.RequestID, raw.Text, files, disposition); recordErr != nil {
+				logger.Warn("Brain could not record the message on its Work", applog.Err(recordErr), slog.String("work", aboutWork), slog.String("request", raw.RequestID))
+			}
+		}
 		if brainSteering {
-			prepared, created, prepareErr := s.brain.PrepareHostUserInput(
+			prepared, created, prepareErr := s.brain.PrepareHostWorkInput(
 				raw.WorkerID,
 				raw.RequestID,
 				message,
 				raw.ConversationScopeKey,
+				brain.WorkInput{WorkID: aboutWork, Text: raw.Text},
 			)
 			if prepareErr != nil {
 				s.brain.CancelUserSteering(raw.WorkerID)
@@ -1738,6 +1762,8 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 					if releaseErr := s.brain.ReleaseHostUserInputAttempt(brainAdmission.RequestID, brainAdmission.ThreadID); releaseErr != nil {
 						logger.Error("Brain could not release ambiguous user input", applog.Err(releaseErr), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID))
 					}
+					brainAdmission.State = brain.BrainInputAdmissionUncertain
+					recordWork()
 				}
 				s.sendJSON(conn, map[string]any{
 					"type":       "input_pending",
@@ -1798,6 +1824,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 					})
 					break
 				}
+				recordWork()
 			}
 			s.sendJSON(conn, map[string]any{
 				"type":       "input_sent",

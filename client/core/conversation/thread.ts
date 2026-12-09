@@ -26,6 +26,7 @@ import {
 } from "./reconciliation";
 import { shouldDropStructuredChatEvent } from "./visibility";
 import { timelineRowId } from "../timeline/rowId";
+import type { AboutWork } from "../timeline/types";
 
 /**
  * One chat's state: the transcript as the daemon streams it (a snapshot, then
@@ -113,6 +114,10 @@ export type PendingUserMessage = {
   createdAfterEventIds?: string[];
   createdAfterRowIds?: string[];
   claimedElsewhereEventIds?: string[];
+  /** When a row the queue brought back was sent (ms): its echo is matched from then on (pendingUserMessages.ts). */
+  sentAt?: number;
+  /** The Work the person attached (Brain chat's Work chip). */
+  work?: AboutWork;
 };
 
 export type PendingUserMessageInput = Omit<
@@ -323,16 +328,22 @@ export function interfaceChatThreadReducer(
         error: action.error,
       };
     case "add_pending_user_message": {
+      // A row the queue brought back is placed after what the thread held when it was sent, not after all of it.
+      const sentAt = action.message.sentAt;
+      const before =
+        typeof sentAt === "number" && state.conversation
+          ? { ...state.conversation, events: state.conversation.events.filter((event) => !(Date.parse(event.timestamp ?? "") >= sentAt - 1_000)) }
+          : state.conversation;
       const message = {
         ...action.message,
         dispatchAttemptOrder: nextPendingDispatchAttemptOrder(
           state.pendingUserMessages,
         ),
-        createdAfterMaxSeq: maxUserEventSeq(state.conversation),
+        createdAfterMaxSeq: typeof sentAt === "number" ? undefined : maxUserEventSeq(state.conversation),
         createdAfterEventIds: Array.from(
-          conversationEventIdSet(state.conversation),
+          conversationEventIdSet(before),
         ),
-        createdAfterRowIds: conversationRowIds(state.conversation),
+        createdAfterRowIds: conversationRowIds(before),
       };
       return reconcileLocalPendingMessages({
         ...state,

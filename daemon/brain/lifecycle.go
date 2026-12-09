@@ -85,19 +85,25 @@ const (
 // hold. Accepted is committed with every matching user-input Attention in the
 // same lifecycle replacement. The timeline row is only its projection.
 type BrainInputAdmission struct {
-	RequestID          string                   `json:"request_id"`
-	ThreadID           string                   `json:"thread_id"`
-	HostSessionID      string                   `json:"host_session_id"`
-	HostGeneration     string                   `json:"host_generation"`
-	HostTurnID         string                   `json:"host_turn_id"`
-	ProviderActivityID string                   `json:"provider_activity_id,omitempty"`
-	SessionID          string                   `json:"session_id"`
-	DisplayBody        string                   `json:"display_body"`
-	BodySHA256         string                   `json:"body_sha256"`
-	State              BrainInputAdmissionState `json:"state"`
-	CreatedAt          time.Time                `json:"created_at"`
-	AcceptedAt         *time.Time               `json:"accepted_at,omitempty"`
-	SettledAt          *time.Time               `json:"settled_at,omitempty"`
+	RequestID          string `json:"request_id"`
+	ThreadID           string `json:"thread_id"`
+	HostSessionID      string `json:"host_session_id"`
+	HostGeneration     string `json:"host_generation"`
+	HostTurnID         string `json:"host_turn_id"`
+	ProviderActivityID string `json:"provider_activity_id,omitempty"`
+	SessionID          string `json:"session_id"`
+	DisplayBody        string `json:"display_body"`
+	BodySHA256         string `json:"body_sha256"`
+	// WorkID is the Work the person attached to the message (Brain chat's
+	// Work chip, a Work's answer): Brain received DisplayBody, the message
+	// framed with that Work (WorkReplyBody), and the person's bubble shows
+	// only PersonText, what they wrote, with the Work's title beside it.
+	WorkID     string                   `json:"work_id,omitempty"`
+	PersonText string                   `json:"person_text,omitempty"`
+	State      BrainInputAdmissionState `json:"state"`
+	CreatedAt  time.Time                `json:"created_at"`
+	AcceptedAt *time.Time               `json:"accepted_at,omitempty"`
+	SettledAt  *time.Time               `json:"settled_at,omitempty"`
 }
 
 // HostForegroundTurn is the durable admission event for one foreground Brain

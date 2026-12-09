@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { JudgedOutcome } from "./judgedProgress";
-import { closedWord, exchangeSince, outcomeLanguage, outcomeProofs, outcomeSections, workPageState, workSentence } from "./outcomes";
+import { closedWord, outcomeLanguage, outcomeProofs, outcomeSections, workPageState, workSentence } from "./outcomes";
 import type { WorkDeliverable, WorkThreadItem } from "./thread";
 
 const zh = (states: JudgedOutcome["state"][]): JudgedOutcome[] => states.map((state, index) => ({ id: `o${index}`, text: `第 ${index} 项结局已写好`, weight: 1, state }));
@@ -92,9 +92,3 @@ describe("the outcomes list", () => {
   });
 });
 
-test("what was said on the page shows by id, not by time", () => {
-  const item = (id: string, kind: WorkThreadItem["kind"], extra: Partial<WorkThreadItem> = {}): WorkThreadItem => ({ id, kind, at: "2026-12-09T00:00:00Z", text: id, ...extra });
-  const before = new Set(["old-person", "old-brain"]);
-  const thread = [item("old-person", "person"), item("old-brain", "brain"), item("new-person", "person"), item("new-worker", "worker"), item("q", "question"), item("q2", "question", { answer: "已登录" }), item("new-brain", "brain")];
-  expect(exchangeSince(thread, before).map((i) => i.id)).toEqual(["new-person", "q2", "new-brain"]);
-});

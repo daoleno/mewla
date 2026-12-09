@@ -1,4 +1,5 @@
 import { cleanup, colorScheme, computed, createMotion, effect, ErrorBoundary, lifecycle, List, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ListRef, type ViewRef } from "nsh";
+import { SentAboutWork } from "../work/AboutWork";
 import { PRESS, PRESSED } from "../kit/press";
 import { animateLayout, curve } from "../kit/moves";
 import { Toast } from "../kit/Toast";
@@ -259,6 +260,8 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
   return (
     <View class="max-w-[84%] items-end gap-1 self-end" style={rise.style}>
       <View class={`items-end gap-1.5 ${failed() ? "opacity-55" : ""}`}>
+        {/* The Work the person attached (Brain chat's Work chip): its title, one tap to its page. */}
+        <If when={it().work}><SentAboutWork work={() => it().work!} onOpen={props.handlers.work ? (id) => props.handlers.work?.onTitle(id) : undefined} /></If>
         <If when={pictures().length}><View testID="sent-pictures" class="items-end gap-1.5">
             <If when={pictures().length === 1} else={pairs(pictures()).map((row) => <View class="flex-row gap-1.5">{row.map((file) => picture(file, "sent-tile"))}</View>)}>
               {picture(pictures()[0]!, "sent")}

@@ -960,8 +960,12 @@ Event with `source_name: user`, so Brain reads the decision as a fact.
 close it directly; both closes are final. When Brain reads a result and
 records nothing, the runtime settles the Work by default (see
 [Settlement](#settlement)); that close is by actor `runtime` and Brain's next
-action on the Work reopens it. "Ask Brain about this" sends nothing by itself;
-it puts the Work's reference in Brain's composer for the user to finish. A
+action on the Work reopens it. The Work page's **Ask Brain** sends nothing by
+itself: it attaches the Work to Brain's draft. The message then goes as
+`send_input` with `work_id`: Brain receives it framed with the Work
+(`WorkReplyBody`; a closed Work says so, and Brain decides on reopening), an open
+Work records it as `user.replied`, and the admission keeps `work_id` and the
+person's words so their bubble shows only those, under the Work's title. A
 close that races an in-flight Host delivery fails with
 `brain_work_close_conflict`, and the app says to retry.
 

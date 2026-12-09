@@ -60,8 +60,6 @@ describe("processRows", () => {
     expect(rows.map((r) => (r.type === "line" ? r.what : r.type))).toEqual(["you", "started", "delivered", "status", "answer", "closed"]);
     expect(rows.find((r) => r.type === "line" && r.what === "status")).toMatchObject({ text: "S1 套件未翻绿" });
     expect(rows.find((r) => r.type === "line" && r.what === "delivered")).toMatchObject({ chips: [{ key: "pr90" }] });
-    // What was said on the page shows above the composer: its ids are left out here.
-    expect(processRows({ ...base, thread, skip: new Set(["p1", "q1"]) }).rows.some((r) => r.type === "line" && (r.what === "you" || r.what === "answer"))).toBe(false);
   });
 });
 

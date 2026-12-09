@@ -3,6 +3,7 @@ import { chatCacheKey } from "./draft";
 import type { MessageOutbox, OutboxEntry, OutboxEvent } from "./outbox";
 import { UNCERTAIN_SEND_ERROR, UNDELIVERED_SEND_ERROR } from "./pendingUserMessages";
 import { readingPlaceOf } from "../timeline/readingPlace";
+import type { AboutWork } from "../timeline/types";
 import { subscribeConversation, type ConversationResume, type ConversationTarget, FIRST_EVENTS } from "./subscription";
 import {
   initialInterfaceChatThreadState,
@@ -91,14 +92,14 @@ export class Chat {
   }
 
   /** Queues the message: the row shows at once, delivery (now or after a reconnect) is the outbox's. */
-  send(text: string, attachments: ComposerAttachment[] = []): void {
+  send(text: string, attachments: ComposerAttachment[] = [], work?: AboutWork): void {
     const body = text.trim();
     if ((!body && attachments.length === 0) || this.closed) return;
     const { outbox, serverId, target } = this.options;
     const requestId = outbox.mintId();
-    const rowId = this.addPending({ body, sentText: text, attachments, lifecycle: "pending", dispatchRequestId: requestId });
+    const rowId = this.addPending({ body, sentText: text, attachments, lifecycle: "pending", dispatchRequestId: requestId, ...(work ? { work } : {}) });
     this.rowByRequest.set(requestId, rowId);
-    outbox.enqueue({ id: requestId, serverId, workerId: target.targetId, conversationScopeKey: target.conversationScopeKey, text, attachments: sendAttachments(attachments) });
+    outbox.enqueue({ id: requestId, serverId, workerId: target.targetId, conversationScopeKey: target.conversationScopeKey, text, attachments: sendAttachments(attachments), ...(work ? { work } : {}) });
   }
 
   /** "Send again" or "Delete" on a message that could not be delivered. */
@@ -118,7 +119,7 @@ export class Chat {
     const requestId = outbox.mintId();
     this.rowByRequest.set(requestId, message.id);
     this.dispatch({ type: "begin_pending_user_message_attempt", id: message.id, requestId });
-    outbox.enqueue({ id: requestId, serverId, workerId: target.targetId, conversationScopeKey: target.conversationScopeKey, text: message.sentText, attachments: sendAttachments(message.attachments) });
+    outbox.enqueue({ id: requestId, serverId, workerId: target.targetId, conversationScopeKey: target.conversationScopeKey, text: message.sentText, attachments: sendAttachments(message.attachments), ...(message.work ? { work: message.work } : {}) });
   }
 
   /** Reads the conversation again ("Try again" on a chat that did not load); a no-op while disconnected. */
@@ -215,6 +216,7 @@ export class Chat {
     if (next === this.state) return;
     const previous = this.state;
     this.state = next;
+    if (next.pendingUserMessages !== previous.pendingUserMessages) this.settleDelivered(previous, next);
     if (next.conversation !== previous.conversation) rememberInterfaceConversation(this.cacheKey, next.conversation);
     this.listeners.forEach((listener) => listener(next));
     // A revision gap: the reducer asks for the stream again from a fresh snapshot.
@@ -224,9 +226,19 @@ export class Chat {
     }
   }
 
+  /** Rows the conversation took (their receipt or echo came): the queue lets go of what it could not prove. */
+  private settleDelivered(previous: InterfaceChatThreadState, next: InterfaceChatThreadState): void {
+    const kept = new Set(next.pendingUserMessages.map((message) => message.id));
+    for (const message of previous.pendingUserMessages) {
+      if (!kept.has(message.id)) this.options.outbox.delivered(message.dispatchRequestId);
+    }
+  }
+
   private addPending(message: PendingUserMessageInput): string {
     const id = `pending:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 8)}`;
     this.dispatch({ type: "add_pending_user_message", message: { ...message, id, createdAt: new Date().toISOString() } });
+    // A row the queue brought back may meet its echo at once, in the thread it opens on.
+    if (!this.state.pendingUserMessages.some((m) => m.id === id)) this.options.outbox.delivered(message.dispatchRequestId);
     return id;
   }
 
@@ -245,12 +257,16 @@ export class Chat {
     for (const entry of outbox.entriesFor(serverId, target.targetId, target.conversationScopeKey)) {
       if (this.rowFor(entry.id)) continue;
       const failed = entry.state === "undeliverable";
+      // One the computer may have taken (it could not prove it) is matched to its echo by when it was sent.
+      const unproven = entry.state === "uncertain" || entry.failureCode === "input_uncertain";
       const rowId = this.addPending({
         body: entry.text.trim(),
         sentText: entry.text.trim(),
         attachments: (entry.attachments ?? []).map((file) => ({ name: file.name, path: file.path, mimeType: file.content_type })),
         lifecycle: failed ? "failed" : "pending",
         dispatchRequestId: entry.id,
+        ...(unproven ? { sentAt: entry.createdAt } : {}),
+        ...(entry.work ? { work: entry.work } : {}),
         ...(failed ? { failureCode: entry.failureCode, failureMessage: UNDELIVERED_SEND_ERROR } : {}),
       });
       this.rowByRequest.set(entry.id, rowId);

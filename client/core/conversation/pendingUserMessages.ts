@@ -32,6 +32,11 @@ export type PendingUserMessageLifecycleFields = {
   createdAfterRowIds?: string[];
   /** Echoes claimed by later sends: FIFO exclusion only, never a place. */
   claimedElsewhereEventIds?: string[];
+  /**
+   * When it was sent (ms), for a row the queue brought back after the chat it was sent in ended: its echo is the first
+   * user event from then on (the boundaries above are of the thread the new chat opened on, which may already hold it).
+   */
+  sentAt?: number;
 };
 
 export function beginPendingUserMessageAttempt<
@@ -162,6 +167,7 @@ export type ReconcileUserEvent = {
   id: string;
   seq?: number;
   kind: string;
+  timestamp?: string;
 };
 
 export type ProviderEventTurnFocusAlias = {
@@ -267,6 +273,11 @@ export function reconcilePendingUserMessagesAgainstEvents<
     const providerEvent = userEvents.find((event) => {
       if (priorEventIds.has(event.id) || consumedEventIds.has(event.id)) {
         return false;
+      }
+      if (typeof message.sentAt === "number") {
+        // Sent before this chat: an echo is the first user event from then on (a second of clock slack).
+        const at = event.timestamp ? Date.parse(event.timestamp) : NaN;
+        return Number.isFinite(at) && at >= message.sentAt - 1_000;
       }
       return !(
         typeof message.createdAfterMaxSeq === "number" &&

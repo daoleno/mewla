@@ -1,5 +1,5 @@
 import { elapsedNow } from "../kit/elapsedClock";
-import { cleanup, computed, effect, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
+import { computed, effect, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
 import type { Signal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { capsuleScrollTop, NavPage } from "../shell/NavPage";
@@ -9,33 +9,25 @@ import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { sameWorkWorkerLines, workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
 import { deliverablePictures } from "../../core/work/thread";
-import { closedWord, exchangeSince, workPageState, workSentence } from "../../core/work/outcomes";
+import { closedWord, workPageState, workSentence } from "../../core/work/outcomes";
 import { progressOutcomes } from "../../core/work/judgedProgress";
 import { elapsedShort } from "../../core/sessions/activity";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
-import {
-  BRAIN_WORK_SNOOZE_SECONDS, brainWorkActions, brainWorkAskDraft, brainWorkUserAction, type BrainWorkAction,
-} from "../../core/work/actions";
+import { BRAIN_WORK_SNOOZE_SECONDS, brainWorkActions, brainWorkUserAction, type BrainWorkAction } from "../../core/work/actions";
 import { mergedWorkers, type BrainWorkSlip } from "../../core/work/surface";
 import { AgentIcon } from "../icons/AgentIcon";
 import { SELECTION, WorkerScreenButton } from "../chat/TimelineRows";
 import { clock } from "../calendar/clock";
-import { createAttachmentUploads } from "../more/files/upload";
-import { brain, brainDraft, brainThread, connection, current, currentTransport, onTransport, workers } from "../session";
-import { Composer, createComposerText, writeIntoDraft } from "../chat/Composer";
-import type { ComposerAttach } from "../chat/Attach";
+import { brain, brainThread, connection, current, currentTransport, onTransport, workers } from "../session";
+import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workSurface } from "./state";
 import { Icon } from "../kit/Icon";
 import { delayed } from "../kit/wait";
 import { haptic } from "../shell/haptics";
 import { Caption, DISPLAY_TITLE_AWAY, EmptyState } from "../kit/kit";
-import { AttachmentTray } from "../more/files/Attachments";
 import { showAlert } from "../shell/alert";
 import { bottomBarInset } from "../shell/below";
 import { createMenuAnchor, showMenu, type MenuItem } from "../kit/Menu";
-import { FileDrop } from "../chat/FileDrop";
-import { attachIncoming, type IncomingFiles } from "../more/files/incoming";
-import { markNewestUploads } from "../more/files/newestUploads";
 import { AppSheet } from "../shell/AppSheet";
 import { openWorkerLine } from "./links";
 import { chatImage } from "../chat/assets";
@@ -45,7 +37,7 @@ import { createReplyLinks } from "../chat/chatFileLinks";
 import { workLinkId } from "../../core/timeline/workHeaders";
 import { push } from "../shell/nav";
 import { DeliverableRow, openDeliverableUrl, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
-import { createOpened, ThreadItems, WorkThread, type WorkThreadHandlers } from "./WorkThread";
+import { createOpened, WorkThread, type WorkThreadHandlers } from "./WorkThread";
 import { OutcomeList, Sentence } from "./Outcomes";
 import { ProcessSection, type ProcessHandlers } from "./Process";
 import { processRows, reportOf, type ProcessRow } from "../../core/work/process";
@@ -55,8 +47,8 @@ export interface WorkLinks {
   openSession(sessionId: string): void;
   /** The item, and its run when the Work came from one (v0.3.1's Calendar origin link). */
   openCalendarItem(itemId: string, runId?: string): void;
-  /** "Ask Brain about this": Brain's composer with the Work quoted, never sent. */
-  askBrain(text: string): void;
+  /** Ask Brain: Brain's chat with this Work attached to the draft; the person types there, nothing is sent. */
+  askBrain(work: AboutWork): void;
 }
 
 /**
@@ -77,12 +69,9 @@ function remembered(memory: Map<string, Signal<boolean>>, workId: string): Signa
   return flag;
 }
 
-/** What the page holds as "before" when a reply went before its first read. */
-const PENDING: ReadonlySet<string> = new Set();
-
 /** The action in flight ("<workId>:<kind>:<text>"): its button waits, the Work's others are off. */
 const busy = signal("");
-/** What the last action did, under the head: "Sent to Brain", or why it failed. */
+/** What the last action did, under the head ("Snoozed for 1 hour"), or why it failed. */
 const notice = signal<{ text: string; detail?: string; failed?: boolean } | null>(null);
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -96,10 +85,6 @@ const SAID: Partial<Record<BrainWorkAction["kind"], string>> = { close: "Closed"
 
 interface ActionContext {
   links: WorkLinks;
-  /** The reply box's words and files, on the Work's page. */
-  reply?: { text: string; attachments: readonly unknown[] };
-  /** Just before a reply or an answer goes: the page notes what its thread held, to show what is said from now on. */
-  sending?(): void;
   /** After an action went through: the page stays and reads the Work again. */
   done(): void;
 }
@@ -107,15 +92,12 @@ interface ActionContext {
 /** One action of a Work, from its page: asks first when it cannot be undone, then tells Brain. */
 async function runWorkAction(action: BrainWorkAction, slip: BrainWorkSlip, context: ActionContext): Promise<boolean> {
   const transport = currentTransport();
-  if (action.kind === "ask") return context.links.askBrain(brainWorkAskDraft(slip)), false;
   if (action.kind === "open") return slip.sessionId ? context.links.openSession(slip.sessionId) : undefined, false;
   if (action.kind === "read") {
     if (transport) markWorkRead(transport, slip.workId);
     context.done();
     return true;
   }
-  const words = context.reply?.text.trim() ?? "";
-  if (action.kind === "reply" && !words && !context.reply?.attachments.length) return false;
   if (action.confirm) {
     const answer = await showAlert({
       title: action.kind === "stop" ? `Stop “${slip.title}”?` : `${action.label}?`,
@@ -128,18 +110,14 @@ async function runWorkAction(action: BrainWorkAction, slip: BrainWorkSlip, conte
   if (!kind) return false;
   if (!transport || transport.state !== "connected") return say("That didn't go through", { detail: "Daemon is not connected.", failed: true }), false;
   busy.set(`${slip.workId}:${action.kind}:${action.text ?? ""}`);
-  if (action.kind === "reply" || action.kind === "answer") context.sending?.();
   try {
-    const text = action.kind === "answer" ? action.text : action.kind === "reply" ? words : undefined;
     const result = await workAction(transport, slip.workId, kind, {
-      text,
-      attachments: action.kind === "reply" ? context.reply?.attachments : undefined,
+      text: action.kind === "answer" ? action.text : undefined,
       snoozeSeconds: kind === "snooze" ? BRAIN_WORK_SNOOZE_SECONDS : undefined,
     });
-    if (kind === "reply") {
+    if (action.kind === "answer") {
       if (result.admission === "uncertain") say("Sent, but Brain may not have it", { detail: "Check Brain's chat before sending again." });
-      else say("Sent to Brain");
-    } else if (action.kind !== "answer") say(action.kind === "stop" ? `Stopped “${slip.title}”` : SAID[action.kind] ?? "Done");
+    } else say(action.kind === "stop" ? `Stopped “${slip.title}”` : SAID[action.kind] ?? "Done");
     // A request answered and acknowledged: the one light tick (SPEC §16.3 Haptics).
     if (action.kind === "answer") haptic.impact("light");
     context.done();
@@ -153,7 +131,7 @@ async function runWorkAction(action: BrainWorkAction, slip: BrainWorkSlip, conte
 }
 
 function actionOff(action: BrainWorkAction, slip: BrainWorkSlip): boolean {
-  return Boolean(busy() && busy().startsWith(`${slip.workId}:`)) || (connection() !== "connected" && action.kind !== "ask" && action.kind !== "open");
+  return Boolean(busy() && busy().startsWith(`${slip.workId}:`)) || (connection() !== "connected" && action.kind !== "open");
 }
 const actionTestID = (action: BrainWorkAction) => `work-action-${action.kind}${action.text ? `-${action.text}` : ""}`;
 const actionBusy = (action: BrainWorkAction, slip: BrainWorkSlip) => busy() === `${slip.workId}:${action.kind}:${action.text ?? ""}`;
@@ -323,8 +301,8 @@ function workspaceTrail(path: string): string[] {
 /**
  * A Work's page (owner 12-09, V3 "由结局算出"): the head, one sentence computed from the outcomes' marks and the Work's
  * state, what Brain asks when it asks, the outcomes (not done first, each with its proof at its right), and Process one
- * tap away. What the person says here and Brain's answer show above the composer until they leave the page. `process`
- * is that one tap: the Work's whole thread as it was (its Workers, what it produced, every report and note).
+ * tap away. It has no composer (owner 12-09): Ask Brain at its foot opens Brain's chat with this Work attached, and a
+ * Worker is talked to in its Session, one tap from its round. `process` is the Full log: the Work's whole thread as it was (its Workers, what it produced, every report and note).
  */
 export function WorkDetail(props: { workId: string; nav: NavStackState<any>; links: WorkLinks; process?: boolean }) {
   const slip = () => workSurface().slips.find((s) => s.workId === props.workId);
@@ -382,13 +360,13 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const title = () => slip()?.title ?? (closed()?.shown?.title?.trim() || closed()?.title) ?? "";
   const actions = () => (slip() ? brainWorkActions(slip()!) : []);
   const answers = () => actions().filter((action) => action.kind === "answer");
-  // Ask Brain about this is always there (it only fills Brain's composer); the table's own wording when it has one.
-  const ask = (): BrainWorkAction => actions().find((action) => action.kind === "ask") ?? { kind: "ask", label: "Ask Brain about this" };
   // The decision a Work back from its Workers waits on (Accept), under the head; the other moves are in ⋯.
-  const lead = () => actions().filter((action) => action.primary && action.kind !== "answer" && action.kind !== "reply" && action.kind !== "open" && action.kind !== "read" && action.kind !== "ask");
-  const moves = () => actions().filter((action) => !action.primary && action.kind !== "answer" && action.kind !== "reply" && action.kind !== "ask" && action.kind !== "read" && action.kind !== "open");
+  const lead = () => actions().filter((action) => action.primary && action.kind !== "answer" && action.kind !== "open" && action.kind !== "read");
+  // Ask Brain, at the page's foot: Brain's chat with this Work attached (the person types there, nothing is sent).
+  const askBrain = () => props.links.askBrain({ id: props.workId, title: untracked(title) });
+  const moves = () => actions().filter((action) => !action.primary && action.kind !== "answer" && action.kind !== "read" && action.kind !== "open");
 
-  // ⋯: Rename, Move to project, Kind, Merge with…, then Ask Brain about this and the Work's moves (Snooze, Stop…).
+  // ⋯: Rename, Move to project, Kind, Merge with…, Full log, then the Work's moves (Snooze, Stop…).
   const menuAnchor = createMenuAnchor();
   const editing = signal<"title" | "project" | null>(null);
   const editValue = signal("");
@@ -399,7 +377,6 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     // The kind Stats counts it under (the model names it; the person's choice stays theirs).
     { id: "kind", label: "Kind", value: kindLabel(detail()?.shown?.kind) || undefined },
     ...(slip()?.mergedInto ? [{ id: "unmerge", label: "Show on its own" }] : mergeTargets().length && !mergedHere().length ? [{ id: "merge", label: "Merge with…" }] : []),
-    { id: "action:ask", label: ask().label },
     // The whole thread as it was, one page deeper: for the rare look behind the Process rows.
     { id: "log", label: "Full log" },
     ...moves().map((action) => ({ id: `action:${action.kind}`, label: action.label, destructive: Boolean(action.confirm) })),
@@ -440,7 +417,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     else if (choice === "log") props.nav.push({ name: "workDetail", workId: props.workId, process: true });
     else if (choice?.startsWith("action:")) {
       const kind = choice.slice("action:".length);
-      const action = kind === "ask" ? untracked(ask) : untracked(moves).find((a) => a.kind === kind);
+      const action = untracked(moves).find((a) => a.kind === kind);
       const current = untracked(slip);
       if (action && current) await runWorkAction(action, current, context());
     }
@@ -453,44 +430,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   };
   // The nav bar names the Work once its display title has scrolled away (SPEC §11).
   const titleAway = signal(false);
-  // On screen while nothing is pushed over it: only then does the dock lift for the keyboard.
-  const depth = untracked(() => props.nav.routes?.().length ?? 0);
-  const shown = () => (props.nav.routes?.().length ?? depth) === depth;
-
-  // The dock (SPEC §11): the shared composer, its words and files kept on this page only.
-  const text = createComposerText(() => null);
-  const files = createAttachmentUploads();
-  markNewestUploads(files);
-  // Leaving the page drops what was picked and stops an upload still going.
-  cleanup(() => files.dispose());
-  const attachFailure = signal("");
-  // A reply or an answer lands in the thread: the page stays, reads the Work again, and the box empties.
-  const context = (): ActionContext => ({
-    links: props.links,
-    reply: { text: text.text(), attachments: files.ready() },
-    sending: () => {
-      // Before the page's first read the thread is unknown: that read is taken as the start, so nothing older ever
-      // shows as said here (what Brain answers after it still does).
-      if (!untracked(before)) before.set(untracked(detail) ? new Set((untracked(detail)!.thread ?? []).map((item) => item.id)) : PENDING);
-    },
-    done: () => {
-      text.clear();
-      files.clear();
-      read();
-    },
-  });
-  // "+": Photos, Camera, Files on a phone, the file dialog elsewhere (chat/Attach.tsx); not while an action runs.
-  const attach: ComposerAttach = {
-    uploads: files,
-    enabled: () => busy() === "" && connection() === "connected",
-    onError: (message) => attachFailure.set(message),
-  };
-  // Pasted into the field or dropped on the page while it has the composer: chips, as picked ones.
-  const attachDropped = (incoming: IncomingFiles) => {
-    attachFailure.set("");
-    void attachIncoming(files, incoming).catch((error) => attachFailure.set(error instanceof Error ? error.message : "Could not attach that file."));
-  };
-  const uploading = () => files.items().some((item) => item.status !== "ready");
+  // An answer or a move lands in the thread: the page stays and reads the Work again.
+  const context = (): ActionContext => ({ links: props.links, done: () => read() });
 
   // What the Work produced, and where each opens.
   const deliverables = () => detail()?.deliverables ?? [];
@@ -559,8 +500,6 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   };
   // The Worker whose screen the ask may need (a sign-in it left open): its live one, else its only one.
   const askWorker = () => slip()?.sessionId ?? (workerLines().length === 1 ? workerLines()[0]!.sessionId : undefined);
-  // The dock is made once while the Work is open: snapshots and the clock rebuild the slip, never the field under a reply.
-  const docked = computed(() => Boolean(slip() && !slip()!.closed));
   const calendar = () => {
     const s = slip();
     return s?.calendar && s.calendarLink ? { label: s.calendarLink, open: () => props.links.openCalendarItem(s.calendar!.itemId, s.calendar!.runId || undefined) } : undefined;
@@ -570,14 +509,6 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const workersOpen = signal(false);
   const questionWhole = signal(false);
   const doneOpen = signal(false);
-  // What the thread held when the person first said something on this page: what came after shows above the composer.
-  const before = signal<ReadonlySet<string> | null>(null);
-  // A send before the first read: the first read's items are where the page starts.
-  effect(() => {
-    const read = detail();
-    if (read && untracked(before) === PENDING) before.set(new Set((read.thread ?? []).map((item) => item.id)));
-  });
-  const exchange = () => (before() && before() !== PENDING && !props.process ? exchangeSince(detail()?.thread ?? [], before()!) : []);
 
   // Process in place under the outcomes: open or closed as the person left it on this Work (this session only).
   const processIsOpen = remembered(processOpen, props.workId);
@@ -587,8 +518,6 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     processRows({
       shown: detail()?.shown, thread: detail()?.thread ?? [], deliverables: deliverables(), created: detail()?.created_at,
       live: runningLines().map((line) => ({ session: line.sessionId, since: line.since, name: line.name })),
-      // What was said on this page shows above the composer: not twice.
-      skip: new Set(exchange().map((item) => item.id)),
     }));
   const stepOpen = signal<ProcessRow | null>(null);
   const stepReport = () => (stepOpen() ? reportOf(stepOpen()!, detail()?.thread ?? []) : undefined);
@@ -619,26 +548,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       }, 50);
     }, () => change());
   };
-  // Each new line of it scrolls into sight, just above the composer.
   let scroll: ScrollRef | null = null;
-  let exchangeView: ViewRef | null = null;
   let scrollY = 0;
-  let shownLines = 0;
-  effect(() => {
-    const lines = exchange().length;
-    if (lines <= shownLines) return void (shownLines = lines);
-    shownLines = lines;
-    setTimeout(() => {
-      const target = exchangeView;
-      if (!target || !scroll) return;
-      void Promise.all([target.measure(), scroll.measure()]).then(([box, view]) => {
-        if (!box || !view || !scroll) return;
-        const bottom = box.pagePosition.y + box.bounds.size.height + 12;
-        const visible = view.pagePosition.y + view.bounds.size.height;
-        if (bottom > visible) scroll.scrollTo({ y: scrollY + bottom - visible, animated: true });
-      });
-    }, 0);
-  });
 
   /** What Brain asks, when it asks: the page's one accent. */
   const ask$ = () => (
@@ -671,7 +582,6 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       <Notice />
       <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} />
       <If when={detail() && process().rows.length}><ProcessSection rows={() => process().rows} mode={() => process().mode} open={processIsOpen} earlier={processEarlier} handlers={processHandlers} hold={hold} /></If>
-      <View ref={(node) => { exchangeView = node; }}><ThreadItems items={exchange} opened={opened} handlers={handlers} /></View>
     </View>
   );
   // Process: the Work's thread as it was, with its Workers and everything it produced.
@@ -691,8 +601,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
           <Icon name="more-horizontal" size={22} tone="ink" />
         </Button></If>}>
       <PictureViewer pictures={pictures} open={viewing} load={loadPicture} />
-      <FileDrop testID={`file-drop-work-${props.workId}`} class="flex-1 bg-background" onFiles={() => (docked() ? attachDropped : null)}>
-        <Scroll ref={(node) => { scroll = node; }} keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 32 + (docked() ? 0 : bottomBarInset()) }}
+      <View class="flex-1 bg-background">
+        <Scroll ref={(node) => { scroll = node; }} keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 32 }}
           onScroll={(e) => { scrollY = e.offset.y; titleAway.set(e.offset.y > DISPLAY_TITLE_AWAY); }} scrollEventThrottle={64}>
           <If when={slip()} else={<If when={closed()} else={<If when={failure() || connection() !== "connected"}><If when={!missing()}
               else={<EmptyState testID="work-missing" icon="document" tone="soft" title="This Work no longer exists" />}>
@@ -701,21 +611,15 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
               </If>
             </If></If>}>{body()}</If>}>{body()}</If>
         </Scroll>
-        <If when={docked()}><Composer text={text} placeholder={slip()?.question ? "Reply about this Work" : "Tell Brain about this Work"} active={shown}
-            canSend={() => !busy() && !uploading()} attached={() => files.ready().length > 0}
-            onFiles={attachDropped}
-            disabled={() => connection() !== "connected"} disabledReason={() => "Offline"}
-            running={() => false} stopping={() => false} canStop={() => false} onStop={() => {}}
-            onSend={() => {
-              void runWorkAction({ kind: "reply", label: "Reply" }, slip()!, context());
-              // Kept until Brain has it: the box empties then, and a failure leaves the words to send again.
-              return false;
-            }}
-            attach={attach}>
-            <If when={files.items().length}><AttachmentTray uploads={files} /></If>
-            <If when={attachFailure()}><View class="px-3 pb-1.5"><Text class="text-sub text-muted-foreground">{attachFailure()}</Text></View></If>
-          </Composer></If>
-      </FileDrop>
+        {/* Where the composer was: Brain's chat with this Work attached, open or done (Brain decides what a done one needs). */}
+        <If when={slip() || closed()}><View testID="work-foot" class="px-4 pt-2" style={{ paddingBottom: 12 + bottomBarInset() }}>
+            <Button testID="work-ask-brain" accessibilityLabel="Ask Brain about this Work" onPress={askBrain}
+              class="h-[48px] flex-row items-center justify-center gap-2 rounded-full bg-card active:opacity-70">
+              <Icon name="brain" size={18} tone="ink" />
+              <Text class="text-body font-semibold">Ask Brain</Text>
+            </Button>
+          </View></If>
+      </View>
       <AppSheet open={stepOpen() !== null} onOpenChange={({ open: isOpen }) => { if (!isOpen) stepOpen.set(null); }} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
         <If when={stepOpen()}>{(row) => <View testID="work-step-sheet" class="gap-3 pb-6">
             <View selectable><Text class={`text-body font-semibold ${SELECTION}`}>{row().type === "round" ? (row() as Extract<ProcessRow, { type: "round" }>).text : (row() as Extract<ProcessRow, { type: "line" }>).text || "Delivered"}</Text></View>
@@ -747,7 +651,3 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   );
 }
 
-/** "Ask Brain about this": the quote joins Brain's composer, below anything typed there (SPEC §3.4). */
-export function draftForBrain(text: string): void {
-  writeIntoDraft(brainDraft(), text);
-}

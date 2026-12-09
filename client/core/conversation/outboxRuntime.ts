@@ -37,7 +37,7 @@ export function createOutbox(storage: KeyValueStore, transportFor: (serverId: st
       sendInput: (serverId, workerId, text, options) => {
         const transport = transportFor(serverId);
         if (!transport) return { requestId: options.requestId, outcome: Promise.resolve({ kind: "connection_closed" as const }) };
-        return sendInput(transport, { requestId: options.requestId, workerId, text, attachments: options.attachments, conversationScopeKey: options.conversationScopeKey });
+        return sendInput(transport, { requestId: options.requestId, workerId, text, attachments: options.attachments, conversationScopeKey: options.conversationScopeKey, workId: options.workId });
       },
       dropConnection: (serverId, reason) => transportFor(serverId)?.drop(reason),
     },

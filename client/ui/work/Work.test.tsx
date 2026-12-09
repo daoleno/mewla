@@ -156,7 +156,7 @@ describe("Brain's Work", () => {
     expect(app.texts().some((t) => t.includes("Trigger c57a7c00"))).toBe(false);
     expect(app.shows("id:work-wait-for")).toBe(false);
     expect(app.shows("id:work-asks")).toBe(false);
-    expect(app.shows("text:Tell Brain about this Work")).toBe(true);
+    expect(app.shows("id:work-ask-brain")).toBe(true);
   }, 20_000);
 
   test("Not needed anymore asks first, and only then tells Brain", async () => {
@@ -497,7 +497,7 @@ describe("Brain's Work", () => {
     await app.waitFor("text:Counted as Fix");
   }, 20_000);
 
-  test("a closed Work's page is its thread too, with no reply box", async () => {
+  test("a closed Work's page is its thread too, with no composer: Ask Brain is at its foot", async () => {
     const at = now();
     const work = { work_id: "w-old", revision: 9, title: "rename-the-app", status: "done", created_at: at, updated_at: at, worker_sessions: [],
       thread: [{ id: "work:w-old", kind: "dispatch", at, text: "Rename the app to Mewla everywhere." }, { id: "c1", kind: "system", at, state: "done" }] };
@@ -505,6 +505,7 @@ describe("Brain's Work", () => {
     await openWork(app, "w-old");
     await app.waitFor("id:work-process");
     expect(app.count("id:work-detail >> id:composer")).toBe(0);
+    expect(app.shows("id:work-ask-brain")).toBe(true);
     await openFullLog(app);
     await app.waitFor("id:work-thread-updates");
     await app.press("id:work-thread-updates");
@@ -518,12 +519,13 @@ describe("Brain's Work", () => {
     await app.waitFor("id:work-state");
     expect(app.texts()).toContain("ship the beta");
     expect(app.shows("id:work-eyebrow")).toBe(false);
-    // Ask Brain about this and the ways to move it on are in ⋯.
+    // The ways to move it on are in ⋯; Ask Brain is at the page's foot, not there too.
     let items: string[] = [];
     app.onDialog((dialog) => ((items = dialog.buttons), null));
     await answering(app, () => app.press("id:work-menu"));
     await app.waitUntil(() => items.length > 0);
-    for (const label of ["Ask Brain about this", "Snooze 1 hour", "Stop"]) expect(items).toContain(label);
+    for (const label of ["Snooze 1 hour", "Stop"]) expect(items).toContain(label);
+    expect(items).not.toContain("Ask Brain about this");
     await openFullLog(app);
     await app.waitFor("id:work-eyebrow");
     expect(app.texts()).toContain("perpetuo");
@@ -550,17 +552,13 @@ describe("Brain's Work", () => {
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-run", action: "stop" });
   }, 20_000);
 
-  test("the dock replies to Brain about this Work: the page stays, the box empties once Brain has it", async () => {
+  test("an open Work's page has no composer either: Ask Brain is where it was, and the answers stay on the page", async () => {
     const app = await workApp();
-    await openWork(app, "w-run");
-    await app.waitFor("id:work-detail >> id:composer");
-    await app.type("id:work-detail >> id:composer", "check the logs too");
-    await app.waitUntil(() => app.value("id:work-detail >> id:composer") === "check the logs too");
-    await app.press("id:work-detail >> id:send");
-    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_action").length === 1);
-    expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-run", action: "reply", text: "check the logs too" });
-    await app.waitUntil(() => app.value("id:work-detail >> id:composer") === "");
-    expect(app.shows("id:work-detail")).toBe(true);
+    await openWork(app, "w-q");
+    await app.waitFor("id:work-ask");
+    expect(app.count("id:work-detail >> id:composer")).toBe(0);
+    expect(app.shows("id:work-ask-brain")).toBe(true);
+    expect(app.texts()).not.toContain("Ask Brain about this");
   }, 20_000);
 
   test("a result that came back is accepted with one tap and its unread mark is cleared on opening", async () => {
@@ -629,40 +627,6 @@ describe("Brain's Work", () => {
     await app.wait(400);
     expect(app.count("id:work-outcome-done")).toBe(6);
   }, 20_000);
-
-  test("what the person says on the page and Brain's answer show above the composer until they leave it", async () => {
-    const at = now();
-    const daemon = brain();
-    const run = daemon.current_work[1] as Record<string, unknown>;
-    run.thread = [{ id: "work:w-run", kind: "dispatch", at, text: "Ship the beta." }, { id: "b0", kind: "brain", at, text: "An older reply." }];
-    // A long page: what is said scrolls into sight above the composer.
-    run.progress = { stage: "moving", percent: 50, outcomes: [...Array(10)].map((_, i) => ({ id: `o${i}`, text: `Outcome ${i + 1} of the beta, written out at some length`, weight: 1, state: i < 5 ? "done" : "todo" })) };
-    const app = await workApp({ brain: daemon });
-    await openWork(app, "w-run");
-    await detailRead(app);
-    expect(app.shows("id:work-exchange")).toBe(false);
-    await app.type("id:work-detail >> id:composer", "also bump the version");
-    await app.waitUntil(() => app.value("id:work-detail >> id:composer") === "also bump the version");
-    await app.press("id:work-detail >> id:send");
-    await app.waitFor("id:work-exchange");
-    expect(app.count("id:work-exchange >> id:work-thread-person")).toBe(1);
-    // Brain answers in the Work's thread; the older reply stays in Process.
-    run.thread = [...(run.thread as unknown[]), { id: "r1", kind: "person", at: now(), text: "also bump the version" }, { id: "b1", kind: "brain", at: now(), text: "Bumped to 0.4.1." }];
-    run.updated_at = now();
-    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: daemon });
-    await app.waitFor("text:Bumped to 0.4.1.");
-    expect(app.count("id:work-exchange >> id:work-thread-brain")).toBe(1);
-    expect(app.texts()).not.toContain("An older reply.");
-    await app.wait(800);
-    const said = app.layout("id:work-exchange")!;
-    const dock = app.layout("id:work-detail >> id:composer")!;
-    expect(said.y + said.height).toBeLessThanOrEqual(dock.y + 8);
-    expect(said.y).toBeGreaterThan(0);
-    await app.back();
-    await openWork(app, "w-run");
-    await detailRead(app);
-    expect(app.shows("id:work-exchange")).toBe(false);
-  }, 20_000);
 });
 
 describe("Process in place (owner 12-09)", () => {
@@ -695,9 +659,9 @@ describe("Process in place (owner 12-09)", () => {
     const head = app.layout("id:work-process")!;
     await app.press("id:work-process");
     await app.waitFor("id:work-round-live");
-    // Still the Work's page: the head, the composer and the page above are all there.
+    // Still the Work's page: the head, Ask Brain and the page above are all there.
     expect(app.shows("id:work-detail")).toBe(true);
-    expect(app.shows("id:composer")).toBe(true);
+    expect(app.shows("id:work-ask-brain")).toBe(true);
     expect(app.layout("id:work-process")!.y).toBe(head.y);
     // Five rounds and the running Worker's row: the newest two rows, the rest folded.
     expect(app.count("id:work-round")).toBe(1);
@@ -805,42 +769,62 @@ describe("Process in place (owner 12-09)", () => {
   }, 20_000);
 });
 
-describe("Ask Brain about this", () => {
-  const quote = "Re: fix sync (work w-back)\n> Fixed the sync race and added a test.\n";
-  // Brain's thread is known: its composer holds that thread's draft.
-  const daemon = () => ({ brain: { ...brain(), chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude" } } });
+describe("Ask Brain (owner 12-09: the Work page has no composer)", () => {
+  // Brain's thread is known: its composer holds that thread's draft. Brain answers what it is sent.
+  const daemon = () => ({ brain: { ...brain(), chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude" } }, admitsInput: { reply: "On it." } });
+  const sends = (app: Awaited<ReturnType<typeof workApp>>) => framesOf(app.host.posts(), "send_input");
   /** Work detail from the tray's row, pushed over home, which stays as it was under it. */
   async function askFromTray(app: Awaited<ReturnType<typeof workApp>>) {
     await app.press("id:state-control");
     await app.waitFor("text:fix sync");
     await app.press("text:fix sync");
     await app.waitFor("id:work-detail");
-    await fromMenu(app, "Ask Brain about this");
+    await app.press("id:work-ask-brain");
     await app.waitFor("id:home-header");
   }
 
-  test("the quote lands in Brain's open composer", async () => {
-    const app = await workApp(daemon());
-    await askFromTray(app);
-    await app.waitUntil(() => app.value("id:composer") === quote);
-  }, 20_000);
-
-  test("what was typed in the composer stays, the quote below it", async () => {
+  test("Ask Brain opens Brain's chat with the Work attached; what was typed stays, and nothing is sent by the press", async () => {
     const app = await workApp(daemon());
     await app.type("id:composer", "also check the logs");
     await app.waitUntil(() => app.value("id:composer") === "also check the logs");
     await askFromTray(app);
-    await app.waitUntil(() => app.value("id:composer") === `also check the logs\n\n${quote}`);
+    await app.waitFor("id:about-work-chip");
+    expect(app.texts()).toContain("fix sync");
+    expect(app.value("id:composer")).toBe("also check the logs");
+    await app.wait(300);
+    expect(sends(app)).toHaveLength(0);
   }, 20_000);
 
-  test("from a notification's Work page too: what was typed a moment before is kept", async () => {
+  test("the message goes with the Work: Brain reads it about that Work, the bubble shows the words under the Work's title, the chip leaves", async () => {
     const app = await workApp(daemon());
-    await app.type("id:composer", "also check the logs");
-    await app.waitUntil(() => app.value("id:composer") === "also check the logs");
     await openWork(app, "w-back");
-    await fromMenu(app, "Ask Brain about this");
-    await app.waitFor("id:home-header");
-    await app.waitUntil(() => app.value("id:composer") === `also check the logs\n\n${quote}`);
+    await app.press("id:work-ask-brain");
+    await app.waitFor("id:about-work-chip");
+    await app.type("id:composer", "redo it with the new prompt");
+    await app.waitUntil(() => app.value("id:composer") === "redo it with the new prompt");
+    await app.press("id:send");
+    await app.waitUntil(() => sends(app).length === 1);
+    expect(sends(app)[0]).toMatchObject({ text: "redo it with the new prompt", work_id: "w-back" });
+    await app.waitFor("text:On it.");
+    expect(app.shows("id:about-work-chip")).toBe(false);
+    expect(app.count("id:user-message-work")).toBe(1);
+    expect(app.texts().filter((t) => /^Re: |\(work /.test(t))).toEqual([]);
+    // The Work's title above the words opens the Work.
+    await app.press("id:user-message-work");
+    await app.waitFor("id:work-detail");
+  }, 20_000);
+
+  test("× takes the Work off: the message goes plain", async () => {
+    const app = await workApp(daemon());
+    await openWork(app, "w-back");
+    await app.press("id:work-ask-brain");
+    await app.waitFor("id:about-work-chip");
+    await app.press("id:about-work-remove");
+    await app.type("id:composer", "never mind");
+    await app.waitUntil(() => app.value("id:composer") === "never mind");
+    await app.press("id:send");
+    await app.waitUntil(() => sends(app).length === 1);
+    expect(sends(app)[0].work_id).toBeUndefined();
   }, 20_000);
 });
 

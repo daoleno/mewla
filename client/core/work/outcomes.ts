@@ -185,11 +185,3 @@ export function outcomeProofs(outcome: JudgedOutcome, deliverables: readonly Wor
   const keys = Array.isArray(outcome.proof) ? outcome.proof.filter((key): key is string => typeof key === "string") : [];
   return [...new Set(keys)].map((key) => byKey.get(key)).filter((d): d is WorkDeliverable => Boolean(d));
 }
-
-/**
- * What the person said on this page and Brain's answer since: the thread's own words (a message, an answered question,
- * Brain's reply) that were not in it when the page opened. Read by id, never by time (two clocks).
- */
-export function exchangeSince(thread: readonly WorkThreadItem[], before: ReadonlySet<string>): WorkThreadItem[] {
-  return thread.filter((item) => !before.has(item.id) && (item.kind === "person" || item.kind === "brain" || (item.kind === "question" && Boolean(item.answer))));
-}

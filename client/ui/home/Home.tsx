@@ -1,4 +1,5 @@
 import { cleanup, computed, effect, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
+import { AboutWorkChip, brainAboutWork } from "../work/AboutWork";
 import { motion } from "../../core/motion/tokens";
 import { Toast } from "../kit/Toast";
 import { CAPSULE, capsuleInset, capsuleRailInset } from "../../core/shell/capsule";
@@ -556,6 +557,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         <If when={props.perch}><GlanceChipRow /></If>
         <If when={tools.uploads.items().length > 0}><AttachmentTray uploads={tools.uploads} /></If>
         <If when={editor.edit()}><EditChip editor={editor} /></If>
+        <If when={brainAboutWork() && !editor.edit()}><AboutWorkChip work={() => brainAboutWork()!} onRemove={() => brainAboutWork.set(null)} /></If>
         {/* SPEC §11 Toast: an ink pill over the composer, never a line pushing it up, gone after `motion.toast` (craft S07). */}
         <If when={notice()}><View class="absolute -top-14 left-0 right-0 items-center" style={{ pointerEvents: "box-none" }}>
             <Toast testID="brain-toast" text={notice()} onPress={() => notice.set("")} />

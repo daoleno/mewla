@@ -59,7 +59,12 @@ export interface MessageTimelineItem {
   turnFocusAnchorId?: string;
   /** A delegated Worker's brief: its task alone, which the chat shows instead of `body` (`delegatedBrief.ts`). */
   delegatedTask?: string;
+  /** The Work the person attached to their message (Brain chat's Work chip): its title shows above the words. */
+  work?: AboutWork;
 }
+
+/** A Work a message is about: its id and the title its row reads. */
+export type AboutWork = { id: string; title: string };
 
 // components/terminal/InterfaceTimelinePlanTypes.ts
 export interface PlanTimelineItem {

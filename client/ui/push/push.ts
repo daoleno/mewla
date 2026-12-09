@@ -14,7 +14,7 @@ import { closeEditor } from "../calendar/Editor";
 import { clearCalendarAlerts, loadStrongAlerts, onStrongAlertsChange, strongAlerts } from "../calendar/state";
 import { current, currentTransport, onTransport, openBrainThread, ready, servers, switchTo } from "../session";
 import { goHome, openCalendarItem, openPage, openSession } from "../shell/nav";
-import { draftForBrain } from "../work/WorkPage";
+import { brainAboutWork } from "../work/AboutWork";
 import { workLinks } from "../work/links";
 import { showAlert } from "../shell/alert";
 
@@ -240,8 +240,9 @@ export function startNotifications(): void {
   // From a Work's page, over it: Back returns to the Work (a notification's own link opens on home instead).
   workLinks.openSession = (sessionId: string) => openSession(sessionId);
   workLinks.openCalendarItem = (itemId, runId) => openCalendarItem(itemId, runId);
-  workLinks.askBrain = (text) => {
-    draftForBrain(text);
+  // Ask Brain on a Work's page: Brain's chat with the Work attached to the draft; the person types, nothing is sent.
+  workLinks.askBrain = (work) => {
+    brainAboutWork.set(work);
     goHome();
   };
   startCalendarAlerts();

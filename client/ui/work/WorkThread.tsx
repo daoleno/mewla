@@ -339,16 +339,3 @@ export function WorkThread(props: { items: () => WorkThreadItem[]; hide?: () => 
     </View>
   );
 }
-
-/**
- * Some of the thread's own items drawn as the thread draws them (the person's words, Brain's reply), without its days
- * and folds: what was said on the Work's page since it opened, above the composer.
- */
-export function ThreadItems(props: { items: () => WorkThreadItem[]; opened: Opened; handlers: WorkThreadHandlers }) {
-  const rows = (): WorkThreadRow[] => props.items().map((item, index, list) => ({ type: "item", item, follows: item.kind === "brain" && list[index - 1]?.kind === "brain" }));
-  return (
-    <If when={props.items().length}><View testID="work-exchange" class="mt-4">
-        {rows().map((row) => <Row row={row} opened={props.opened} handlers={props.handlers} />)}
-      </View></If>
-  );
-}

@@ -217,10 +217,10 @@ answer waits in the message box, ready to send.
 
 A Work is a request only when Brain asks you something on it. Its tray row
 opens Work detail, where the question and its answers come right under the
-sentence, Brain's pick tagged, and the reply box sits at the bottom; the
-outcomes follow, and what happened is in **Process**. A Work Brain left waiting with nothing asked is a quiet
-**Waiting** row, never under Needs you, and its page's box reads **Tell Brain
-about this Work**, not Reply.
+sentence, Brain's pick tagged, and **Ask Brain** sits at the bottom for an
+answer in your own words; the outcomes follow, and what happened is in
+**Process**. A Work Brain left waiting with nothing asked is a quiet
+**Waiting** row, never under Needs you.
 
 On a computer, every answer row of a question is a button under the pointer: it
 lights, the pointer cursor shows, and a press darkens it. From the keyboard,
@@ -289,13 +289,22 @@ or "Closed") and since when, one sentence counted from the outcomes, and:
 | **Question** | What Brain asks, with its answers as chips, Brain's pick filled; answering here answers it everywhere |
 | **Outcomes** | What the Work is for, as the judge marks it: not done first, done folded when many; beside each, the deliverables that prove it (a pull request opens in the browser, a picture in the viewer, a page or document in the preview) |
 | **Process** | Opens in place: one plain row per round of a Worker (time range, what it came back with, why Brain sent it back, the pull requests and files it made as chips), the newest two with **Earlier (N)** above; a row opens the Worker's report in a sheet; the running Worker's row has a solid **Session** button |
-| **⋯** | Rename, Move to project, Kind, Merge with…, **Full log** (the whole thread, one page deeper), **Ask Brain about this** (Brain's composer with the Work quoted, below anything typed there), **Snooze 1 hour**, **Stop** (after you confirm, closes its Workers and cancels the Work) |
-| **Tell Brain about this Work** | Sends your message to Brain about this Work; it and Brain's answer show above the box until you leave the page, and land in the Full log |
+| **⋯** | Rename, Move to project, Kind, Merge with…, **Full log** (the whole thread, one page deeper), **Snooze 1 hour**, **Stop** (after you confirm, closes its Workers and cancels the Work) |
+| **Ask Brain** | At the foot of the page: opens Brain's chat with this Work attached above the box. You type there; nothing is sent until you send |
 
 A Work started by a Calendar item links that item beside its project. A closed Work
-opens the same page, without the reply box.
+opens the same page, with **Ask Brain** too: to have it redone or taken further,
+ask Brain there, and Brain decides whether it reopens the Work.
 
-Your reply goes to Brain as a message about that Work. You never have to close
+The Work page has no message box: there is one conversation, with Brain. A
+message you send with a Work attached reaches Brain as a message about that Work
+(on an open Work it also answers what the Work asked). Your bubble in Brain's
+chat shows what you wrote, under the Work's title, which opens the Work. To talk
+to a Worker itself, open its Session from the Work's Process (the running round's
+**Session** button) and type there; Brain hears of it as your message on that
+Work.
+
+You never have to close
 finished Work: once Brain has read a result and nothing is pending, Mewla asks a
 small model whether the Work is over and closes it if so. Brain reopens a Work
 closed that way as soon as it acts on it again. A result that waits a day with

@@ -125,7 +125,11 @@ func normalizeWorkChoices(values []string) []string {
 func WorkReplyBody(item Work, text string, files []attachment.File) string {
 	text = attachment.Message{Text: text, Files: files}.Render()
 	header := "Re: " + firstNonEmpty(strings.TrimSpace(item.Title), item.ID) + " (work " + item.ID + ")"
-	if question := strings.TrimSpace(item.Question); question != "" {
+	if item.Status == WorkDone || item.Status == WorkCancelled {
+		// Asked about from Brain chat after it closed: Brain decides whether
+		// this reopens it.
+		header += "\n(It is closed: " + string(item.Status) + ". Reopen it if this asks for more work on it.)"
+	} else if question := strings.TrimSpace(item.Question); question != "" {
 		header += "\n> " + question
 	} else if item.Wake != nil {
 		// Nothing was asked, so the reply ends no wait: say so, or Brain
@@ -320,7 +324,7 @@ func (s *Service) ActOnWork(request WorkUserActionRequest) (WorkUserActionResult
 			// A retried request: Brain already has this reply.
 			return WorkUserActionResult{Work: item, Event: event, Admission: ExternalInputAccepted}, nil
 		}
-		admission, submitErr := s.SubmitExternalUserInput(receipt, WorkReplyBody(item, request.Text, request.Attachments))
+		admission, submitErr := s.SubmitWorkInput(receipt, WorkReplyBody(item, request.Text, request.Attachments), WorkInput{WorkID: item.ID, Text: request.Text})
 		if submitErr != nil || admission == ExternalInputNotSubmitted {
 			if submitErr == nil {
 				submitErr = fmt.Errorf("Brain did not receive the reply")

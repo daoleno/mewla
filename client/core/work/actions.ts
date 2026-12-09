@@ -4,11 +4,10 @@ import type { BrainWorkUserActionKind } from "./types";
 /**
  * What you can do with a Work, by where it stands. One table, read by the
  * slip (the first, primary actions inline) and by its detail sheet (all of
- * them), so a state never offers a dead end.
+ * them), so a state never offers a dead end. Talking about it is Brain chat's: the page's Ask Brain opens it with the
+ * Work attached (owner 12-09), never an action here.
  *
  * - answer: send a choice to Brain as the Work's reply
- * - reply: open the reply box for free text
- * - ask: open Brain with the Work quoted in the composer
  * - open: open the Worker Session
  * - close / dismiss / stop: close the Work as the user (done / not needed / stop the Worker)
  * - snooze: hide it from Needs you for an hour
@@ -16,8 +15,6 @@ import type { BrainWorkUserActionKind } from "./types";
  */
 export type BrainWorkActionKind =
   | "answer"
-  | "reply"
-  | "ask"
   | "open"
   | "close"
   | "dismiss"
@@ -41,7 +38,6 @@ export function brainWorkActions(slip: BrainWorkSlip): BrainWorkAction[] {
   if (slip.closed) {
     return [
       { kind: "read", label: "Mark reviewed", primary: true },
-      { kind: "ask", label: "Ask Brain about this" },
     ];
   }
   if (slip.question) {
@@ -55,28 +51,24 @@ export function brainWorkActions(slip: BrainWorkSlip): BrainWorkAction[] {
     }));
     return [
       ...choices,
-      { kind: "reply", label: choices.length ? "Something else…" : "Reply", primary: choices.length === 0 },
       { kind: "snooze", label: "Snooze 1 hour" },
       { kind: "dismiss", label: "Not needed anymore", confirm: "Brain stops this Work and won't bring it up again." },
     ];
   }
   if (slip.stuck === "outcome_unknown") {
     return [
-      { kind: "ask", label: "Ask Brain to check", primary: true },
       { kind: "close", label: "Close it", confirm: "Close this Work as done. Brain won't check it." },
       { kind: "dismiss", label: "Not needed anymore", confirm: "Brain stops this Work and won't bring it up again." },
     ];
   }
   if (slip.status === "failed") {
     return [
-      { kind: "ask", label: "Retry with Brain", primary: true },
       { kind: "dismiss", label: "Dismiss", confirm: "Brain stops this Work and won't retry it." },
     ];
   }
   if (slip.stuck === "no_decision" || slip.group === "back") {
     return [
       { kind: "close", label: "Accept", primary: true },
-      { kind: "ask", label: "Ask Brain about this" },
       { kind: "dismiss", label: "Not needed anymore", confirm: "Brain stops this Work and won't bring it up again." },
     ];
   }
@@ -88,18 +80,16 @@ export function brainWorkActions(slip: BrainWorkSlip): BrainWorkAction[] {
       ? [{ kind: "stop", label: "Stop", confirm: "The Worker is closed and its Work cancelled. Unsaved work in it is lost." }]
       : [];
     // Snoozed, it stays out of Needs you for the hour if it comes to need you (SPEC §11 Work detail).
-    return [...open, { kind: "ask", label: "Ask Brain about this" }, { kind: "snooze", label: "Snooze 1 hour" }, ...stop];
+    return [...open, { kind: "snooze", label: "Snooze 1 hour" }, ...stop];
   }
   if (slip.group === "queued" || slip.group === "waiting") {
     // Nothing here asks for you, so the slip stays quiet; its sheet has these.
     return [
-      { kind: "ask", label: "Ask Brain about this" },
       { kind: "snooze", label: "Snooze 1 hour" },
       { kind: "dismiss", label: "Not needed anymore", confirm: "Brain stops this Work and won't bring it up again." },
     ];
   }
   return [
-    { kind: "ask", label: "Ask Brain about this", primary: true },
     { kind: "dismiss", label: "Not needed anymore", confirm: "Brain stops this Work and won't bring it up again." },
   ];
 }
@@ -108,7 +98,6 @@ export function brainWorkActions(slip: BrainWorkSlip): BrainWorkAction[] {
 export function brainWorkUserAction(kind: BrainWorkActionKind): BrainWorkUserActionKind | null {
   switch (kind) {
     case "answer":
-    case "reply":
       return "reply";
     case "close":
     case "dismiss":
@@ -122,9 +111,3 @@ export function brainWorkUserAction(kind: BrainWorkActionKind): BrainWorkUserAct
 
 /** Snooze's length: the computer ends it on its own clock (SPEC "Snooze 1 hour"). */
 export const BRAIN_WORK_SNOOZE_SECONDS = 3600;
-
-/** The composer text for "Ask Brain about this". */
-export function brainWorkAskDraft(slip: Pick<BrainWorkSlip, "title" | "workId" | "summary">): string {
-  const quote = slip.summary ? `\n> ${slip.summary}` : "";
-  return `Re: ${slip.title} (work ${slip.workId})${quote}\n`;
-}

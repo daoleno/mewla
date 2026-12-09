@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { brainWorkActions, brainWorkAskDraft, brainWorkUserAction } from "./actions";
+import { brainWorkActions, brainWorkUserAction } from "./actions";
 import { BRAIN_WORK_STUCK_AFTER_MS, brainWorkSurface } from "./surface";
 import type { BrainCurrentWork } from "./types";
 
@@ -19,11 +19,11 @@ const kinds = (item: BrainCurrentWork, workers?: Parameters<typeof slipOf>[1]) =
   brainWorkActions(slipOf(item, workers)).map((action) => `${action.kind}${action.text ? `:${action.text}` : ""}`);
 
 describe("every Work state has a way forward", () => {
-  test("Brain's question: its choices are the buttons, then reply, snooze, dismiss", () => {
+  test("Brain's question: its choices are the buttons, then snooze, dismiss (words go to Brain's chat: Ask Brain)", () => {
     const item = work({ question: "Keep both copies, or the newest edit?", choices: ["Keep both", "Newest wins"], wake: { kind: "user_input", ref: "x" }, attention_since: hoursAgo(1) });
     const slip = slipOf(item);
     expect(slip).toMatchObject({ group: "needs", status: "needs", statusLabel: "Needs you", summary: "Keep both copies, or the newest edit?" });
-    expect(kinds(item)).toEqual(["answer:Keep both", "answer:Newest wins", "reply", "snooze", "dismiss"]);
+    expect(kinds(item)).toEqual(["answer:Keep both", "answer:Newest wins", "snooze", "dismiss"]);
     expect(brainWorkActions(slip)[0].primary).toBe(true);
     expect(brainWorkActions(slip).find((action) => action.kind === "dismiss")?.confirm).toBeTruthy();
   });
@@ -37,30 +37,30 @@ describe("every Work state has a way forward", () => {
     expect(brainWorkActions(stray).filter((a) => a.pick)).toEqual([]);
   });
 
-  test("a question with no choices is answered in words", () => {
-    expect(kinds(work({ question: "Which account?" }))).toEqual(["reply", "snooze", "dismiss"]);
+  test("a question with no choices is answered in words, in Brain's chat (Ask Brain)", () => {
+    expect(kinds(work({ question: "Which account?" }))).toEqual(["snooze", "dismiss"]);
   });
 
-  test("parked on you with nothing asked is a quiet wait, not Needs you: ask Brain, snooze, not needed anymore (owner 2026-11-19)", () => {
-    expect(kinds(work({ wake: { kind: "user_input", ref: "Apple account holder resolves the agreement" } }))).toEqual(["ask", "snooze", "dismiss"]);
+  test("parked on you with nothing asked is a quiet wait, not Needs you: snooze, not needed anymore (owner 2026-11-19)", () => {
+    expect(kinds(work({ wake: { kind: "user_input", ref: "Apple account holder resolves the agreement" } }))).toEqual(["snooze", "dismiss"]);
   });
 
-  test("back: accept closes it, or ask Brain", () => {
-    expect(kinds(work({ progress_mode: "ready", attention_state: "queued", unread_result: true, attention_since: hoursAgo(2) }))).toEqual(["close", "ask", "dismiss"]);
+  test("back: accept closes it, or not needed anymore", () => {
+    expect(kinds(work({ progress_mode: "ready", attention_state: "queued", unread_result: true, attention_since: hoursAgo(2) }))).toEqual(["close", "dismiss"]);
   });
 
-  test("closed but unread: mark reviewed or ask Brain", () => {
-    expect(kinds(work({ status: "done", unread_result: true }))).toEqual(["read", "ask"]);
+  test("closed but unread: mark reviewed", () => {
+    expect(kinds(work({ status: "done", unread_result: true }))).toEqual(["read"]);
   });
 
-  test("running: open the Worker, ask Brain, snooze it, or stop it with a confirmation", () => {
+  test("running: open the Worker, snooze it, or stop it with a confirmation", () => {
     const item = work({ status: "running", progress_mode: "owned", attempt_session_id: "%9", attempt_delegated: true });
     const workers = [{ id: "%9", name: "w", status: "running", phase: "verifying", summary: "Running go test ./..." }];
-    expect(kinds(item, workers)).toEqual(["open", "ask", "snooze", "stop"]);
+    expect(kinds(item, workers)).toEqual(["open", "snooze", "stop"]);
     // The daemon stops only a delegated Worker's Attempt: no Stop to offer for another.
-    expect(kinds({ ...item, attempt_delegated: false }, workers)).toEqual(["open", "ask", "snooze"]);
+    expect(kinds({ ...item, attempt_delegated: false }, workers)).toEqual(["open", "snooze"]);
     // A delegated Attempt the list does not have yet is still stopped by the daemon.
-    expect(kinds(item, [])).toEqual(["ask", "snooze", "stop"]);
+    expect(kinds(item, [])).toEqual(["snooze", "stop"]);
     expect(slipOf(item, workers).phase).toBe("verifying");
     expect(brainWorkActions(slipOf(item, workers)).at(-1)?.confirm).toContain("cancelled");
   });
@@ -73,10 +73,10 @@ describe("every Work state has a way forward", () => {
   });
 });
 
-test("failed: retry through Brain, or dismiss", () => {
+test("failed: dismiss it, or ask Brain to retry from the page", () => {
   const item = work({ progress_mode: "ready", attention_state: "queued", attention_reason: "turn_failed", attention_since: hoursAgo(1) });
   expect(slipOf(item)).toMatchObject({ status: "failed", statusLabel: "Failed" });
-  expect(kinds(item)).toEqual(["ask", "dismiss"]);
+  expect(kinds(item)).toEqual(["dismiss"]);
   // A failure left for days is still a failure, not "no decision".
   expect(slipOf({ ...item, attention_since: hoursAgo(72) }).stuck).toBeUndefined();
 });
@@ -96,7 +96,7 @@ describe("nothing stays stuck", () => {
   test("a Worker that vanished without a result is Brain's to check (owner 11-13 19:4x), with the person's moves on Work detail", () => {
     const slip = slipOf(work({ status: "needs_input", progress_mode: "ready", attention_reason: "turn_lost", attention_since: hoursAgo(3) }));
     expect(slip).toMatchObject({ group: "running", stuck: "outcome_unknown", status: "running", statusLabel: "Reviewing" });
-    expect(brainWorkActions(slip).map((action) => action.kind)).toEqual(["ask", "close", "dismiss"]);
+    expect(brainWorkActions(slip).map((action) => action.kind)).toEqual(["close", "dismiss"]);
   });
 
   test("a result back for over a day with no decision stays under Back: Brain is woken for it, the person is not (FreerideOpsBatch, 11-19)", () => {
@@ -104,7 +104,7 @@ describe("nothing stays stuck", () => {
     const slip = slipOf(item);
     expect(slip).toMatchObject({ group: "back", stuck: "no_decision", summary: "GHCR: 35/36 deleted" });
     expect(slip.status).not.toBe("needs");
-    expect(kinds(item)).toEqual(["close", "ask", "dismiss"]);
+    expect(kinds(item)).toEqual(["close", "dismiss"]);
     const fresh = slipOf({ ...item, attention_since: hoursAgo(2) });
     expect(fresh.group).toBe("back");
   });
@@ -119,12 +119,7 @@ describe("nothing stays stuck", () => {
 test("slip actions map onto the daemon's user actions", () => {
   expect(brainWorkUserAction("answer")).toBe("reply");
   expect(brainWorkUserAction("close")).toBe("close");
-  expect(brainWorkUserAction("ask")).toBeNull();
   expect(brainWorkUserAction("open")).toBeNull();
-});
-
-test("Ask Brain quotes the Work", () => {
-  expect(brainWorkAskDraft({ title: "sync fix", workId: "w1", summary: "Keep both?" })).toBe("Re: sync fix (work w1)\n> Keep both?\n");
 });
 
 describe("a running Calendar run's slip", () => {
