@@ -73,6 +73,7 @@ func resolveCodexProvider() (codexProvider, error) {
 	}
 	name, _ := config["model_provider"].(string)
 	model, _ := config["model"].(string)
+	baseURL, _ := config["openai_base_url"].(string)
 	if profileName, _ := config["profile"].(string); profileName != "" {
 		profiles, _ := config["profiles"].(map[string]any)
 		profile, ok := profiles[profileName].(map[string]any)
@@ -84,6 +85,9 @@ func resolveCodexProvider() (codexProvider, error) {
 		}
 		if value, _ := profile["model"].(string); value != "" {
 			model = value
+		}
+		if value, _ := profile["openai_base_url"].(string); value != "" {
+			baseURL = value
 		}
 	}
 	name = strings.TrimSpace(name)
@@ -103,10 +107,25 @@ func resolveCodexProvider() (codexProvider, error) {
 	if !codexBuiltinProviders[name] {
 		return codexProvider{}, fmt.Errorf("Codex config %s names model_provider %q but has no [model_providers.%s] table", path, name, name)
 	}
-	if name == "openai" && !codexSignedIn(home, config) {
+	provider.Args = []string{"-c", "model_provider=" + tomlString(name)}
+	if name != "openai" {
+		return provider, nil
+	}
+	// openai_base_url moves OpenAI's endpoint to a gateway; the ignored config
+	// would drop it, so it is passed on.
+	if baseURL = strings.TrimSpace(baseURL); baseURL != "" {
+		provider.Args = append(provider.Args, "-c", "openai_base_url="+tomlString(baseURL))
+		return provider, nil
+	}
+	// OPENAI_BASE_URL says the person meant another endpoint, but codex no
+	// longer reads it and would go to OpenAI; which endpoint is meant is
+	// theirs to say in the config.
+	if env := strings.TrimSpace(os.Getenv("OPENAI_BASE_URL")); env != "" {
+		return codexProvider{}, fmt.Errorf("OPENAI_BASE_URL is %s, but codex does not read it and would send to OpenAI; name the endpoint in %s (openai_base_url or model_provider)", env, path)
+	}
+	if !codexSignedIn(home, config) {
 		return codexProvider{}, fmt.Errorf("Codex uses OpenAI (no model_provider in %s) and is not signed in: no auth.json and no OPENAI_API_KEY", path)
 	}
-	provider.Args = []string{"-c", "model_provider=" + tomlString(name)}
 	return provider, nil
 }
 

@@ -34,6 +34,7 @@ func codexHomeWith(t *testing.T, config string, signedIn bool) string {
 	t.Setenv("CODEX_HOME", home)
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("CODEX_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
 	return home
 }
 
@@ -165,6 +166,27 @@ func TestCodexJudgmentDoesNotRunWithoutAProviderItCanUse(t *testing.T) {
 	}
 }
 
+func TestCodexJudgmentKeepsOpenAIsEndpointWhereThePersonMovedIt(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	codexHomeWith(t, `openai_base_url = "http://127.0.0.1:9/v1"`, false)
+	provider, err := resolveCodexProvider()
+	if err != nil || fmt.Sprint(provider.Args) != `[-c model_provider="openai" -c openai_base_url="http://127.0.0.1:9/v1"]` {
+		t.Fatalf("config: provider = %#v err = %v", provider, err)
+	}
+	// A table wins over OPENAI_BASE_URL, as in codex.
+	codexHomeWith(t, gatewayConfig, false)
+	t.Setenv("OPENAI_BASE_URL", "https://stale.example/v1")
+	if provider, err = resolveCodexProvider(); err != nil || provider.Name != "mewla-gateway" || strings.Contains(fmt.Sprint(provider.Args), "stale") {
+		t.Fatalf("table: provider = %#v err = %v", provider, err)
+	}
+	// codex no longer reads OPENAI_BASE_URL and would go to OpenAI, even signed in: not run.
+	codexHomeWith(t, "", true)
+	t.Setenv("OPENAI_BASE_URL", "https://stale.example/v1")
+	if _, err = resolveCodexProvider(); err == nil || !strings.Contains(err.Error(), "OPENAI_BASE_URL is https://stale.example/v1, but codex does not read it") {
+		t.Fatalf("env: err = %v", err)
+	}
+}
+
 // TestRealCodexJudgmentReachesOnlyTheConfiguredGateway runs the installed
 // codex against a fake gateway, with every proxy variable pointing at a trap
 // that refuses and records whatever else codex tries to reach. Before the
@@ -174,6 +196,24 @@ func TestRealCodexJudgmentReachesOnlyTheConfiguredGateway(t *testing.T) {
 	if err != nil || testing.Short() {
 		t.Skip("codex is not installed")
 	}
+	for name, config := range map[string]string{
+		"provider table": `model = "gw-model"
+model_provider = "gw"
+[model_providers.gw]
+name = "gw"
+base_url = "%s/v1"
+wire_api = "responses"
+requires_openai_auth = false
+`,
+		"openai_base_url": `model = "gw-model"
+openai_base_url = "%s/v1"
+`,
+	} {
+		t.Run(name, func(t *testing.T) { realCodexReachesOnlyTheGateway(t, codex, config) })
+	}
+}
+
+func realCodexReachesOnlyTheGateway(t *testing.T, codex, config string) {
 	var mu sync.Mutex
 	var trapped []string
 	var bodies []string
@@ -198,14 +238,7 @@ func TestRealCodexJudgmentReachesOnlyTheConfiguredGateway(t *testing.T) {
 	}))
 	defer gateway.Close()
 
-	home := codexHomeWith(t, fmt.Sprintf(`model = "gw-model"
-model_provider = "gw"
-[model_providers.gw]
-name = "gw"
-base_url = "%s/v1"
-wire_api = "responses"
-requires_openai_auth = false
-`, gateway.URL), false)
+	home := codexHomeWith(t, fmt.Sprintf(config, gateway.URL), false)
 	t.Setenv("HOME", filepath.Dir(home))
 	t.Setenv("OPENAI_BASE_URL", "")
 	for _, key := range []string{"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"} {
