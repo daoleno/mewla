@@ -85,6 +85,11 @@ screen you see, the keyboard and **⋯**:
 - **Phone** opens [Phone use](phone.md), when it is on.
 - **Disconnect** closes the view.
 
+The view, the agents' list and the floating window stay live while their
+window is on screen, also on a Mac while you work in another app beside it.
+They pause when you leave the app on a phone, or hide or minimize the window,
+and come back when you return.
+
 When Screen can't show the picture, it says why with one button: the computer
 is locked, its screen is off, Screen isn't turned on or allowed yet, or there is
 no display.

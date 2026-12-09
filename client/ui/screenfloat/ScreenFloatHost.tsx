@@ -1,5 +1,6 @@
-import { cleanup, computed, effect, signal, Storage, Text, untracked, View, type JSX, lifecycle } from "nsh";
+import { cleanup, computed, effect, signal, Storage, Text, untracked, View, type JSX } from "nsh";
 import { isAvailable as mobile } from "nsh/mobile";
+import { inFront } from "../kit/inFront";
 import { floatPlaceholder, phoneMode } from "../../core/phone/setup";
 import {
   displayShown,
@@ -101,7 +102,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
   // shows on its Work card. Never asks an endpoint the computer has said it lacks.
   effect(() => {
     const server = current();
-    const active = lifecycle() === "active";
+    const active = inFront();
     const enabled = mayUse();
     const lingering = leftOpen();
     tick();
@@ -233,7 +234,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
   });
   effect(() => {
     current();
-    if (lifecycle() === "active") untracked(() => reopen(() => false));
+    if (inFront()) untracked(() => reopen(() => false));
   });
 
   const sources = computed(() => floatSources(all(), props.page(), hiddenSet(), closed(), hiddenDuring()));
@@ -381,7 +382,7 @@ function RemoteContent(props: RemoteContentProps) {
         everLive = true;
         return;
       }
-      if (phase !== "lost" || lifecycle() !== "active" || retry !== null) return;
+      if (phase !== "lost" || !inFront() || retry !== null) return;
       failures += 1;
       const delay = floatRetryDelay(failures, { everLive, outdated: session.reason() === SCREEN_TOO_OLD });
       if (delay === null) {
@@ -390,13 +391,13 @@ function RemoteContent(props: RemoteContentProps) {
       }
       retry = setTimeout(() => {
         retry = null;
-        if (lifecycle() === "active") session.connect();
+        if (inFront()) session.connect();
       }, delay);
     });
   });
-  // A phone that leaves the app gives its viewers up; coming back reconnects them, afresh.
+  // A phone that leaves the app (a Mac window hidden or minimized) gives its viewers up; coming back reconnects them, afresh.
   effect(() => {
-    const active = lifecycle() === "active";
+    const active = inFront();
     untracked(() => {
       cancelRetry();
       if (!active) session.lose(null);

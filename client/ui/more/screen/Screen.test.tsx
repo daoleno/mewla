@@ -28,7 +28,7 @@ const claude = { worker: "w2", name: "Claude", since: "2026-11-11T08:01:00Z" };
 
 type Network = Record<string, StubResponse | ((request: { method: string; url: string; body?: string | null }) => StubResponse)>;
 
-function options(network: Network, extra: { below?: unknown; worker?: string; rttMs?: number; platform?: "ios" | "android" | "web"; width?: number; height?: number; phone?: Record<string, unknown>; viewerSilent?: boolean; socketOpenMs?: number } = {}) {
+function options(network: Network, extra: { below?: unknown; worker?: string; rttMs?: number; platform?: "ios" | "android" | "web" | "macos"; width?: number; height?: number; phone?: Record<string, unknown>; viewerSilent?: boolean; socketOpenMs?: number } = {}) {
   return {
     platform: extra.platform,
     width: extra.width,
@@ -641,6 +641,35 @@ describe("Screen: Linux agent displays", () => {
     const types = sent(app).map((m) => (m as { type?: string }).type);
     expect(types).not.toContain("hold");
     expect(types).not.toContain("away");
+  });
+
+  test("on a Mac whose window is on screen without the focus, a Linux computer's displays still read and show (screen: didn't answer)", async () => {
+    const network = {
+      [`GET ${SCREEN}`]: json(base),
+      [`GET ${DISPLAY}`]: json({ displays: [], available: true, video: "webrtc" }),
+      "GET http://laptop.test:9877/screen?video=webrtc": json({ ...linux, name: "Laptop" }),
+      "GET http://laptop.test:9877/display": json({ displays: [display("w1")], available: true, video: "webrtc" }),
+    };
+    const app = await open(HARNESS, options(network, { platform: "macos", width: 1280, height: 800 }));
+    await goLive(app);
+    // The person works in another app beside Mewla's window: still on screen, so the picture stays.
+    await app.setLifecycle("inactive");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(closed(app)).toHaveLength(0);
+    await app.host.send("app.daemonSwitch", { id: "s2", name: "Laptop", url: "ws://laptop.test:9877/ws" });
+    await app.waitUntil(() => opened(app, "ws://laptop.test:9877/display/viewer").length === 1);
+    expect(app.requests().some((r) => r.method === "GET" && r.url === "http://laptop.test:9877/display")).toBe(true);
+    expect(app.shows("id:busy-failed")).toBe(false);
+    // Hidden or minimized, it is away.
+    await app.setLifecycle("background");
+    await app.waitUntil(() => closed(app, "ws://laptop.test:9877/display/viewer").length === 1);
+  });
+
+  test("on a phone, covered (inactive) is away: the display view closes", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1")], available: true, video: "webrtc" }) }, { platform: "android" }));
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
+    await app.setLifecycle("inactive");
+    await app.waitUntil(() => closed(app, DISPLAY_VIEWER).length === 1);
   });
 
   test("the route's worker opens Screen on that agent's display; the chip switches to another", async () => {

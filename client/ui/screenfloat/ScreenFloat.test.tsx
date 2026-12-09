@@ -284,14 +284,32 @@ describe("the floating screen: agents' displays and the Mac", () => {
   describe("its live view", () => {
     const VIEWER = "ws://127.0.0.1:1/display/viewer";
     const sockets = { "app.socketOpened": () => null, "app.socketClosed": () => null, "app.socketSent": () => null };
-    const viewed = () => open("./testing/FloatViewerApp.tsx", {
+    const viewed = (platform: "android" | "macos" = "android") => open("./testing/FloatViewerApp.tsx", {
       host: phoneHost({ brain: {}, worker_sessions: [session("%1", { name: "Writer" })] }, sockets),
       storage: paired,
-      platform: "android",
+      platform,
       network: { ...expoTokenService, [`GET ${BASE}/display`]: json({ displays: [display("%1")], available: true, video: "webrtc" }), [`GET ${BASE}/screen?video=webrtc`]: json(linux) },
     });
     type App = Awaited<ReturnType<typeof viewed>>;
     const opened = (shown: App) => shown.host.posts().filter((p) => p.name === "app.socketOpened" && (p.data as { url: string }).url.startsWith(VIEWER)).length;
+
+    test("on a Mac, the window on screen without the focus keeps the view; hidden, the view goes; a phone covered gives it up", async () => {
+      const closed = (shown: App) => shown.host.posts().filter((p) => p.name === "app.socketClosed" && (p.data as { url: string }).url.startsWith(VIEWER)).length;
+      const mac = await viewed("macos");
+      await mac.waitFor("id:screen-float", { timeout: 10_000 });
+      await mac.waitUntil(() => opened(mac) === 1, { timeout: 10_000 });
+      await mac.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+      await mac.setLifecycle("inactive");
+      await mac.wait(500);
+      expect(closed(mac)).toBe(0);
+      await mac.setLifecycle("background");
+      await mac.waitUntil(() => closed(mac) === 1);
+      const phone = await viewed();
+      await phone.waitUntil(() => opened(phone) === 1, { timeout: 10_000 });
+      await phone.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+      await phone.setLifecycle("inactive");
+      await phone.waitUntil(() => closed(phone) === 1);
+    }, 25_000);
 
     test("a dropped link comes back by itself: no button to tap", async () => {
       const shown = await viewed();
