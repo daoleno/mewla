@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -416,6 +417,10 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 		return
 	}
 	brief, scopeAdded, language, person := s.progressBrief(item)
+	// The deliverables the Work's page lists, read as the page reads them: an
+	// outcome's proof names them by number.
+	thread, _, deliverables := s.workThread(item.ID)
+	brief += deliverablesContext(thread, deliverables)
 	var seen *ProgressEvidence
 	if item.Progress != nil && item.Progress.Seen != nil {
 		evidence := *item.Progress.Seen
@@ -428,6 +433,9 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 		var verdict progressVerdict
 		if verdict, err = parseProgressVerdict(raw); err == nil {
 			verdict.language = language
+			for _, d := range deliverables {
+				verdict.deliverables = append(verdict.deliverables, d.Key)
+			}
 			err = s.store.applyWorkProgress(workID, verdict, scopeAdded, seen, cost, s.nowUTC())
 		}
 		if err == nil {
@@ -483,6 +491,7 @@ Keep a checklist of the Work's outcomes and mark it.
 - When a later message from Brain changes the Work so that an outcome not yet done no longer applies (replaced by another, or no longer wanted), list it in dropped with the reason in a few words. Never drop an outcome that is done, and never drop one only because it is hard or late.
 - state: done needs concrete evidence in the context; doing means visibly started; todo otherwise.
 - An outcome given as done goes back to doing or todo only when the context shows it was reopened (Brain or a person sent it back, a later check failed). List each such outcome in reopened with the reason in a few words.
+- proof: the numbers of the deliverables listed under "Deliverables" that show this outcome done or under way: the pull request that makes it, the file, page or picture it produced. Judge each deliverable by what it is and where it was named: an issue, a pull request of other work, a page from a reply about something else, or a file the brief only gave as input proves nothing. Each deliverable goes on one outcome at most, the one it shows most directly (a pull request that carries the whole Work goes on the outcome of it being merged or shipped, not on every outcome); one that proves no outcome is on none. Empty when none proves it, and always for every outcome when nothing is listed.
 Also say how the Work reads in the person's list of everything they asked for. Write title, line and next in the language the person writes their own messages in (given below), even when the brief, the reports and Brain's notes are in another language; when what was shown so far is in another language, write it anew in theirs. Only when there are no messages of theirs, in the brief's language.
 - title: a short name for the outcome the person wants, which they recognise at once, at most 6 words in English or 14 characters in Chinese or Japanese. Name the thing, not the activity, and never a code name, file name or id. Lead with the product when it helps.
 - line: where it stands now, in plain words, at most 14 words (28 CJK characters): what is done or found, and what it waits on. Never a status word alone ("Running", "In progress"), a percentage, or how long it has run.
@@ -498,7 +507,7 @@ Also say how the Work reads in the person's list of everything they asked for. W
 - asked: the numbers of the person's own messages listed below that asked for this Work or added to it, usually one or two. Many of those messages are about other Work: leave them out. Empty when none is about it.
 - leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. A Work is judged on what its own objective assigns. When the objective points to a shared or common brief and names one part of it ("do part A"), the shared brief also lists the other Workers' parts: only the assigned part, with the common rules the shared brief states for it, is this Work's, and the other parts are other Works' even when no card for them is open. Read the Worker's last result and any result file first (Brain's reason for closing is added to the Worker's result, never in place of it: what the Worker's result shows done stays done even when Brain's reason does not repeat it): what they show done is not a leftover, even when the line says it is unconfirmed. A step the brief asked of the Worker or of Brain (a record, a tick file, a state or queue entry) that the result does not restate is not a leftover either: Brain closed the Work after reading the result, and "confirm that it was done" is never a leftover unless something in the context says it was not done. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. A step that already has an owner is not a leftover either: one the close reason or the result hands to another Work (the open Works below carry their titles), card, Trigger or Worker, or that belongs to a person outside Mewla who was already told (a teammate, a customer). A step the person declined or deferred with no time ("wait", "not now", "plan stays for when they restart it") is not a leftover either: nobody owes it until the person restarts it. Only a step nobody owns yet, and nobody decided to hold, is. Empty when nothing is left, and always empty while the Work is open.`
 
-const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"ask":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]}},"required":["id","text","weight","state"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}}},"required":["title","line","next","project","ask","asked","measurable","outcomes","reopened","dropped","reason","leftovers"]}`
+const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"ask":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]},"proof":{"type":"array","items":{"type":"integer"}}},"required":["id","text","weight","state","proof"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}}},"required":["title","line","next","project","ask","asked","measurable","outcomes","reopened","dropped","reason","leftovers"]}`
 
 var (
 	lifecycleSuffix = lazyre.New(`(?s)\n*Mewla (lifecycle protocol|delegated turn contract):.*$`)
@@ -587,7 +596,12 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 	if prior == nil || len(prior.Outcomes) == 0 {
 		b.WriteString("Checklist so far:\n(none yet: write it)\n\n")
 	} else {
-		outcomes, _ := json.Marshal(prior.Outcomes)
+		// Without the proofs: the judge attaches them anew from the numbered list.
+		bare := cloneOutcomes(prior.Outcomes)
+		for index := range bare {
+			bare[index].Proof = nil
+		}
+		outcomes, _ := json.Marshal(bare)
 		fmt.Fprintf(&b, "Checklist so far:\n%s\n\n", outcomes)
 	}
 	b.WriteString("<<<WORK\n")
@@ -893,10 +907,11 @@ func (s *Store) applyWorkProgress(workID string, verdict progressVerdict, scopeA
 			if item.Progress != nil {
 				kept = *cloneWorkProgress(item.Progress)
 			}
+			proved := attachProofs(kept.Outcomes, verdict)
 			markProgressJudged(&kept, seen, now, usd)
 			item.Progress = &kept
 			noteLeftovers(item, verdict.Leftovers)
-			return nil, false
+			return nil, proved
 		}
 		next, changed := applyProgressVerdict(item.Progress, verdict, scopeAdded, now)
 		if item.Progress != nil {
@@ -980,4 +995,102 @@ func (s *Store) updateWorkProgressLocked(workID string, change func(*Work) (*Wor
 
 func nameByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("_./-", c) >= 0
+}
+
+// deliverableMentionWindow bounds the words around a deliverable's mention
+// that the judge reads.
+const deliverableMentionWindow = 90
+
+// deliverablesContext lists the Work's deliverables for the judge, numbered:
+// what each is, and who named it in which words, so a pull request of other
+// work or a page from a reply about something else is told from this Work's
+// own output.
+func deliverablesContext(thread []WorkThreadItem, deliverables []WorkDeliverable) string {
+	var b strings.Builder
+	b.WriteString("\n## Deliverables (what the Work's thread names; an outcome's proof lists their numbers)\n")
+	if len(deliverables) == 0 {
+		b.WriteString("(none)\n")
+		return b.String()
+	}
+	byID := map[string]WorkThreadItem{}
+	for _, item := range thread {
+		byID[item.ID] = item
+	}
+	for index, d := range deliverables {
+		what := d.Kind
+		switch d.Kind {
+		case DeliverablePullRequest:
+			what = "pull request " + d.Name
+			if d.Repo != "" {
+				what += " in " + d.Repo
+			}
+			if d.State != "" {
+				what += " (" + d.State + ")"
+			} else {
+				what += " (state unknown: it may be an issue)"
+			}
+		case DeliverablePage:
+			what = "web page " + d.URL
+		default:
+			what += " " + firstNonEmpty(d.WorkspacePath, d.Path, d.Name)
+		}
+		if d.Title != "" {
+			what += ": " + strconv.Quote(judgeClip(d.Title, 120))
+		}
+		fmt.Fprintf(&b, "[%d] %s\n", index+1, what)
+		if item, ok := byID[d.From]; ok {
+			fmt.Fprintf(&b, "    named by %s: %s\n", threadAuthor(item), strconv.Quote(mentionAround(item.Text, d)))
+		} else if strings.HasPrefix(d.From, "work:") {
+			b.WriteString("    named by the Work's own reference\n")
+		}
+	}
+	return b.String()
+}
+
+// threadAuthor says who wrote a thread item, for the judge.
+func threadAuthor(item WorkThreadItem) string {
+	switch item.Kind {
+	case WorkThreadWorker:
+		if item.Name != "" {
+			return "the Worker's result (" + item.Name + ")"
+		}
+		return "the Worker's result"
+	case WorkThreadBrain:
+		return "Brain's reply"
+	case WorkThreadQuestion:
+		return "Brain's question to the person"
+	case WorkThreadPerson:
+		return "the person"
+	case WorkThreadDispatch:
+		return "the brief"
+	}
+	return "a Worker's report"
+}
+
+// mentionAround is the words around where text names d, else its start.
+func mentionAround(text string, d WorkDeliverable) string {
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	flat := string(runes)
+	at := -1
+	for _, needle := range []string{d.URL, d.Path, d.WorkspacePath, d.Name} {
+		if needle == "" {
+			continue
+		}
+		if found := strings.Index(flat, needle); found >= 0 {
+			at = len([]rune(flat[:found]))
+			break
+		}
+	}
+	if at < 0 {
+		return judgeClip(flat, 2*deliverableMentionWindow)
+	}
+	start, end := max(0, at-deliverableMentionWindow), min(len(runes), at+deliverableMentionWindow)
+	out := string(runes[start:end])
+	if start > 0 {
+		out = "…" + out
+	}
+	if end < len(runes) {
+		out += "…"
+	}
+	return out
 }

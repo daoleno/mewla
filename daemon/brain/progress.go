@@ -3,6 +3,7 @@ package brain
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -65,6 +66,20 @@ type ProgressOutcome struct {
 	Text   string `json:"text"`
 	Weight int    `json:"weight"`
 	State  string `json:"state"`
+	// Proof are the keys of the Work's deliverables (work_deliverables.go)
+	// that show this outcome done or under way, as the judge attached them in
+	// the same call that marks it: the Work page draws each beside its
+	// outcome. A deliverable no outcome claims is on no outcome. Absent in a
+	// judgment made before proofs were attached.
+	Proof []string `json:"proof,omitempty"`
+}
+
+// verdictOutcome is an outcome as the judge answers it: its proof is the
+// numbers of the deliverables listed in its context, mapped to their keys by
+// progressVerdict.proofKeys.
+type verdictOutcome struct {
+	ProgressOutcome
+	Proof []int `json:"proof"`
 }
 
 // WorkProgress is a Work's judged progress.
@@ -106,9 +121,21 @@ func (p *WorkProgress) view() *WorkProgress {
 		return nil
 	}
 	out := *p
-	out.Outcomes = append([]ProgressOutcome(nil), p.Outcomes...)
+	out.Outcomes = cloneOutcomes(p.Outcomes)
 	out.Reports, out.Seen, out.Judged, out.Runs, out.Past = nil, nil, nil, nil, nil
 	return &out
+}
+
+func cloneOutcomes(outcomes []ProgressOutcome) []ProgressOutcome {
+	if outcomes == nil {
+		return nil
+	}
+	out := make([]ProgressOutcome, len(outcomes))
+	for index, outcome := range outcomes {
+		outcome.Proof = append([]string(nil), outcome.Proof...)
+		out[index] = outcome
+	}
+	return out
 }
 
 func cloneWorkProgress(p *WorkProgress) *WorkProgress {
@@ -116,7 +143,7 @@ func cloneWorkProgress(p *WorkProgress) *WorkProgress {
 		return nil
 	}
 	out := *p
-	out.Outcomes = append([]ProgressOutcome(nil), p.Outcomes...)
+	out.Outcomes = cloneOutcomes(p.Outcomes)
 	out.Reports = append([]ProgressReport(nil), p.Reports...)
 	out.Runs = append([]ProgressRun(nil), p.Runs...)
 	out.Past = append([]string(nil), p.Past...)
@@ -138,8 +165,8 @@ func (p WorkProgress) ShowsNumber() bool {
 
 // progressVerdict is the judge's answer.
 type progressVerdict struct {
-	Measurable bool              `json:"measurable"`
-	Outcomes   []ProgressOutcome `json:"outcomes"`
+	Measurable bool             `json:"measurable"`
+	Outcomes   []verdictOutcome `json:"outcomes"`
 	Reopened   []struct {
 		ID  string `json:"id"`
 		Why string `json:"why"`
@@ -167,6 +194,53 @@ type progressVerdict struct {
 	// language is the person's (personLanguage): an outcome written in
 	// another is said again in theirs, once.
 	language string
+	// deliverables are the keys of the deliverables the judge saw listed,
+	// numbered from 1 in that order: an outcome's proof names them by number.
+	deliverables []string
+}
+
+// proofKeys are the deliverable keys an outcome's proof numbers name, in its
+// order, each once; a number outside the list names nothing.
+func (v progressVerdict) proofKeys(numbers []int) []string {
+	var keys []string
+	seen := map[int]bool{}
+	for _, number := range numbers {
+		if number < 1 || number > len(v.deliverables) || seen[number] {
+			continue
+		}
+		seen[number] = true
+		keys = append(keys, v.deliverables[number-1])
+	}
+	return keys
+}
+
+// marks are the judge's outcomes by id, with their proofs as keys, and their
+// order; an outcome with no id or no valid state, or a repeated id, is left out.
+// A deliverable proves one outcome at most: the first that names it keeps it.
+func (v progressVerdict) marks() (map[string]ProgressOutcome, []string) {
+	marks := map[string]ProgressOutcome{}
+	var order []string
+	claimed := map[string]bool{}
+	for _, answered := range v.Outcomes {
+		outcome := answered.ProgressOutcome
+		outcome.ID = strings.TrimSpace(outcome.ID)
+		if outcome.ID == "" || !validOutcomeState(outcome.State) {
+			continue
+		}
+		if _, seen := marks[outcome.ID]; seen {
+			continue
+		}
+		outcome.Proof = nil
+		for _, key := range v.proofKeys(answered.Proof) {
+			if !claimed[key] {
+				claimed[key] = true
+				outcome.Proof = append(outcome.Proof, key)
+			}
+		}
+		marks[outcome.ID] = outcome
+		order = append(order, outcome.ID)
+	}
+	return marks, order
 }
 
 // shown is how the Work reads, given the person's messages as the judge saw
@@ -221,7 +295,7 @@ func applyProgressVerdict(prev *WorkProgress, verdict progressVerdict, scopeAdde
 	next := WorkProgress{JudgedAt: now.UTC()}
 	if prev != nil {
 		next.Percent, next.Judgments = prev.Percent, prev.Judgments
-		next.Outcomes = append([]ProgressOutcome(nil), prev.Outcomes...)
+		next.Outcomes = cloneOutcomes(prev.Outcomes)
 	}
 	next.Judgments++
 
@@ -231,19 +305,7 @@ func applyProgressVerdict(prev *WorkProgress, verdict progressVerdict, scopeAdde
 			reopenWhy[id] = judgeClip(reopened.Why, 120)
 		}
 	}
-	marks := map[string]ProgressOutcome{}
-	var order []string
-	for _, outcome := range verdict.Outcomes {
-		outcome.ID = strings.TrimSpace(outcome.ID)
-		if outcome.ID == "" || !validOutcomeState(outcome.State) {
-			continue
-		}
-		if _, seen := marks[outcome.ID]; seen {
-			continue
-		}
-		marks[outcome.ID] = outcome
-		order = append(order, outcome.ID)
-	}
+	marks, order := verdict.marks()
 
 	back, grew := "", false
 	dropped := map[string]bool{}
@@ -271,8 +333,10 @@ func applyProgressVerdict(prev *WorkProgress, verdict progressVerdict, scopeAdde
 			known[outcome.ID] = true
 			mark, ok := marks[outcome.ID]
 			if !ok {
-				continue // the judge dropped it: it keeps its mark
+				continue // the judge dropped it: it keeps its mark and its proof
 			}
+			// The judge sees every deliverable each time: its proof is the latest word.
+			outcome.Proof = mark.Proof
 			if text := judgeClip(mark.Text, 140); verdict.language != "" && !inLanguage(outcome.Text, verdict.language) && inLanguage(text, verdict.language) {
 				outcome.Text = text // said once in the person's language; kept as is after
 			}
@@ -379,14 +443,25 @@ func inLanguage(text, language string) bool {
 	return true
 }
 
-func sameOutcomes(a, b []ProgressOutcome) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for index := range a {
-		if a[index] != b[index] {
-			return false
+// attachProofs sets the proofs of a closed Work's outcomes from a judgment of
+// how it ended: its marks stay as it closed, only what proves each changes.
+// It says whether any proof changed.
+func attachProofs(outcomes []ProgressOutcome, verdict progressVerdict) bool {
+	marks, _ := verdict.marks()
+	changed := false
+	for index := range outcomes {
+		mark, ok := marks[outcomes[index].ID]
+		if !ok || slices.Equal(outcomes[index].Proof, mark.Proof) {
+			continue
 		}
+		outcomes[index].Proof = mark.Proof
+		changed = true
 	}
-	return true
+	return changed
+}
+
+func sameOutcomes(a, b []ProgressOutcome) bool {
+	return slices.EqualFunc(a, b, func(x, y ProgressOutcome) bool {
+		return x.ID == y.ID && x.Text == y.Text && x.Weight == y.Weight && x.State == y.State && slices.Equal(x.Proof, y.Proof)
+	})
 }

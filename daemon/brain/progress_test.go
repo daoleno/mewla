@@ -1,12 +1,19 @@
 package brain
 
 import (
+	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
 
 func verdictOf(measurable bool, outcomes ...ProgressOutcome) progressVerdict {
-	return progressVerdict{Measurable: measurable, Outcomes: outcomes}
+	verdict := progressVerdict{Measurable: measurable}
+	for _, outcome := range outcomes {
+		verdict.Outcomes = append(verdict.Outcomes, verdictOutcome{ProgressOutcome: outcome})
+	}
+	return verdict
 }
 
 func oc(id, state string, weight int) ProgressOutcome {
@@ -174,5 +181,58 @@ func TestASupersededOutcomeLeavesTheChecklist(t *testing.T) {
 	last.Dropped[0].ID = "x"
 	if kept, _ := applyProgressVerdict(&only, last, true, progressNow); len(kept.Outcomes) != 1 {
 		t.Fatalf("the last outcome was dropped: %#v", kept.Outcomes)
+	}
+}
+
+func TestTheJudgeAttachesProofsByTheNumbersItSaw(t *testing.T) {
+	verdict := verdictOf(true, oc("fix", OutcomeDone, 2), oc("release", OutcomeDoing, 1), oc("report", OutcomeTodo, 1))
+	verdict.deliverables = []string{"https://github.com/acme/app/pull/12", "/w/RESULT.md", "https://example.com/other"}
+	verdict.Outcomes[0].Proof = []int{1, 1, 9, 0}
+	// A deliverable proves one outcome at most: the pull request stays on the first.
+	verdict.Outcomes[2].Proof = []int{2, 1}
+	got, changed := applyProgressVerdict(nil, verdict, false, progressNow)
+	if !changed || !slices.Equal(got.Outcomes[0].Proof, []string{"https://github.com/acme/app/pull/12"}) ||
+		got.Outcomes[1].Proof != nil || !slices.Equal(got.Outcomes[2].Proof, []string{"/w/RESULT.md"}) {
+		t.Fatalf("proofs = %#v", got.Outcomes)
+	}
+	// The page that proves no outcome is on none.
+	for _, outcome := range got.Outcomes {
+		if slices.Contains(outcome.Proof, "https://example.com/other") {
+			t.Fatalf("an unclaimed deliverable is on %q", outcome.ID)
+		}
+	}
+	// A later judgment moves a proof even on an outcome whose done mark it cannot undo; that alone is a visible change.
+	later := verdictOf(true, oc("fix", OutcomeTodo, 2), oc("release", OutcomeDoing, 1), oc("report", OutcomeTodo, 1))
+	later.deliverables = []string{"/w/RESULT.md", "https://github.com/acme/app/pull/12"}
+	later.Outcomes[0].Proof = []int{2}
+	later.Outcomes[2].Proof = []int{1}
+	again, changed := applyProgressVerdict(&got, later, false, progressNow)
+	if changed || again.Outcomes[0].State != OutcomeDone {
+		t.Fatalf("same proofs read as a change, or done undone: %#v", again.Outcomes)
+	}
+	later.Outcomes[0].Proof, later.Outcomes[1].Proof = nil, []int{2}
+	moved, changed := applyProgressVerdict(&again, later, false, progressNow)
+	if !changed || moved.Outcomes[0].Proof != nil || !slices.Equal(moved.Outcomes[1].Proof, []string{"https://github.com/acme/app/pull/12"}) {
+		t.Fatalf("a new proof did not show: %#v", moved.Outcomes)
+	}
+}
+
+func TestAJudgmentWithoutProofsReadsAsBefore(t *testing.T) {
+	old := []byte(`{"stage":"moving","percent":40,"outcomes":[{"id":"a","text":"x","weight":1,"state":"done"}],"judged_at":"2026-12-01T00:00:00Z","judgments":3}`)
+	var progress WorkProgress
+	if err := json.Unmarshal(old, &progress); err != nil {
+		t.Fatal(err)
+	}
+	if progress.Outcomes[0].Proof != nil {
+		t.Fatalf("proof = %#v", progress.Outcomes[0].Proof)
+	}
+	raw, err := json.Marshal(progress.view())
+	if err != nil || strings.Contains(string(raw), "proof") {
+		t.Fatalf("view = %s, %v", raw, err)
+	}
+	// The judge's answer carries numbers.
+	verdict, err := parseProgressVerdict([]byte(`{"measurable":true,"outcomes":[{"id":"a","text":"x","weight":1,"state":"done","proof":[2]}]}`))
+	if err != nil || !slices.Equal(verdict.Outcomes[0].Proof, []int{2}) {
+		t.Fatalf("verdict = %#v, %v", verdict, err)
 	}
 }

@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -429,4 +432,56 @@ func TestAJudgmentLeavesTheWorksSlipAndThreadAlone(t *testing.T) {
 
 func equalTimePointers(a, b *time.Time) bool {
 	return (a == nil) == (b == nil) && (a == nil || a.Equal(*b))
+}
+
+func TestTheJudgeSeesTheWorksDeliverablesNumberedAndAttachesThem(t *testing.T) {
+	t.Setenv("GH_CONFIG_DIR", t.TempDir())
+	f := newProgressJudgeFixture(t)
+	f.service.workPRs.view = func(context.Context, string, string) (pullRequestView, error) {
+		return pullRequestView{State: "merged", Title: "Fix the sign-in loop"}, nil
+	}
+	pr, page := "https://github.com/acme/app/pull/12", "https://example.com/unrelated"
+	var prompt string
+	f.service.SetProgressAsker(func(_ context.Context, _, brief, _ string) (json.RawMessage, float64, error) {
+		prompt = brief
+		number := 0
+		for _, line := range strings.Split(brief, "\n") {
+			if strings.Contains(line, "] pull request #12 in acme/app (merged)") {
+				number, _ = strconv.Atoi(strings.TrimPrefix(strings.SplitN(line, "]", 2)[0], "["))
+			}
+		}
+		return json.RawMessage(fmt.Sprintf(`{"measurable":true,"reason":"merged","reopened":[],"dropped":[],"outcomes":[
+			{"id":"fix","text":"Fix merged on main","weight":2,"state":"done","proof":[%d]},
+			{"id":"report","text":"RESULT.md written","weight":1,"state":"todo","proof":[]}]}`, number)), 0, nil
+	})
+	f.reportVia(t, "done", "reporting", "Merged "+pr+". Unrelated: "+page)
+	f.advance(progressQuietGap + time.Second)
+	if !f.judgeDue(t) {
+		t.Fatal("not judged")
+	}
+	for _, want := range []string{"## Deliverables", `"Fix the sign-in loop"`, "named by the Worker's result", "web page " + page} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("judge context lacks %q:\n%s", want, prompt)
+		}
+	}
+	outcomes := f.work(t).Progress.Outcomes
+	if len(outcomes) != 2 || !slices.Equal(outcomes[0].Proof, []string{pr}) || outcomes[1].Proof != nil {
+		t.Fatalf("outcomes = %#v", outcomes)
+	}
+
+	// Closed, the Work keeps its marks; a judgment of how it ended still moves what proves each.
+	item := f.work(t)
+	if _, err := f.store.CloseWork(WorkCloseRequest{WorkID: item.ID, ExpectedRevision: item.Revision, Status: WorkDone, Actor: "brain", Reason: "merged"}); err != nil && !errors.Is(err, ErrWorkCleanupPending) {
+		t.Fatal(err)
+	}
+	verdict := verdictOf(true, oc("fix", OutcomeTodo, 2), oc("report", OutcomeDone, 1))
+	verdict.deliverables = []string{pr, "/w/RESULT.md"}
+	verdict.Outcomes[0].Proof, verdict.Outcomes[1].Proof = []int{1}, []int{2}
+	if err := f.store.applyWorkProgress(item.ID, verdict, false, nil, 0, f.now()); err != nil {
+		t.Fatal(err)
+	}
+	closed := f.work(t).Progress.Outcomes
+	if closed[0].State != OutcomeDone || closed[1].State != OutcomeTodo || !slices.Equal(closed[1].Proof, []string{"/w/RESULT.md"}) {
+		t.Fatalf("closed outcomes = %#v", closed)
+	}
 }

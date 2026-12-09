@@ -63,7 +63,7 @@ func judgedOutcomes(t *testing.T, store *Store, workID string, states ...string)
 	verdict := progressVerdict{Measurable: true}
 	texts := []string{"setting changed to never reauthenticate", "signed in to the admin console", "before/after screenshots saved"}
 	for index, state := range states {
-		verdict.Outcomes = append(verdict.Outcomes, ProgressOutcome{ID: "o" + string(rune('1'+index)), Text: texts[index%len(texts)], Weight: 1, State: state})
+		verdict.Outcomes = append(verdict.Outcomes, verdictOutcome{ProgressOutcome: ProgressOutcome{ID: "o" + string(rune('1'+index)), Text: texts[index%len(texts)], Weight: 1, State: state}})
 	}
 	if err := store.applyWorkProgress(workID, verdict, false, nil, 0, time.Now()); err != nil {
 		t.Fatal(err)
