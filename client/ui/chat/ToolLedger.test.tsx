@@ -68,4 +68,25 @@ describe("the tool Ledger", () => {
     expect(app.shows("text:/\\+12/")).toBe(true);
     expect(app.shows("text:/^Wait|Sleep/")).toBe(false);
   }, 20_000);
+
+  // Owner 12-09: a Worker's Claude writes its thinking as "updates" between calls, Brain's Claude says nothing there;
+  // the same calls are one run in both, the updates its thoughts (as Codex's, Pi's and agy's reasoning are).
+  test("a Worker's Session shows the run Brain chat shows, its Claude's updates as thoughts inside it", async () => {
+    const update = (id: string, seq: number, body: string) => ({ id, seq, timestamp: at(seq), kind: "update", role: "assistant", body });
+    const said = [turn[0], turn[1], update("w1", 2, "The run is still going; trying the screenshot."), turn[2], turn[3], update("w2", 4, "Reading how the screen is captured."), turn[4], turn[5], turn[6]];
+    const worker = { id: "w-claude", name: "Mac update proof", status: "done", cwd: "/home/me/w", command: "claude", provider: "claude", delegated: true, started_at: 1_762_840_800_000, updated_at: Date.now() };
+    const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain, worker_sessions: [worker], conversations: { "brain-host": turn, "w-claude": said } }) });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.waitFor("id:ledger-run", { timeout: 10_000 });
+    const brainRun = app.texts().find((text) => /^Edited 1 file/.test(text));
+    await app.host.send("links.open", { url: "mewla://sessions/w-claude" });
+    await app.waitFor("text:/Mac update proof/", { timeout: 10_000 });
+    await app.waitFor(`text:${brainRun}`, { timeout: 10_000 });
+    // Closed, the thoughts are inside the run: no line of their own.
+    expect(app.shows("text:/trying the screenshot/")).toBe(false);
+    await app.press(`text:${brainRun}`);
+    await app.waitFor("id:ledger-thought", { timeout: 5_000 });
+    expect(app.shows("text:/The run is still going; trying the screenshot\\./")).toBe(true);
+    expect(app.shows("text:/Reading how the screen is captured\\./")).toBe(true);
+  }, 20_000);
 });

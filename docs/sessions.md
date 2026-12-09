@@ -74,10 +74,11 @@ it opens [Git review](#git-review).
   lines, results found, the lines read, the exit code) and how long it took
   on the right. A run of finished calls between two messages folds into one
   line ("Ran 4 commands, read 1 file") with its total time; tap it for the
-  steps. A call that failed shows under its run without a tap, open on its
-  command and the end of its output, and the run says how many failed. Waits
-  (a sleep, polling a background command) are not shown, and the agent's
-  reasoning between calls is a quiet line inside the run. A call that is
+  steps. A run says how many of its calls failed; a failed call stays closed
+  like any other, and a tap opens it on its command and the end of its output.
+  Waits (a sleep, polling a background command) are not shown, and what the
+  agent thinks or says between calls (its reasoning, Claude's updates) is a
+  quiet line inside the run, the same in Brain's chat and a Worker's. A call that is
   running or waiting on you stays on its own row, and so does a subagent, which
   reads as the task it was given. On Claude, tap a subagent to see the calls it
   made, folded the same way, with how many there were, how long it took and

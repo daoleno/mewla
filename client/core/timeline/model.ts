@@ -1036,8 +1036,9 @@ function activityFromEvent(
       };
     }
     case "update": {
-      // Words the provider's own terminal prints between steps (Claude
-      // "updates"): a quiet in-turn line, not reasoning and not a message.
+      // Words the agent's own terminal prints between steps (Claude "updates"): a thought, as every agent's words
+      // between calls are, so it rides in their run like Codex's, Pi's and agy's reasoning (owner 12-09: a Worker's
+      // calls show as Brain's do).
       const body = cleanStructuredMessageText(event.body || "");
       if (!body) {
         return null;
@@ -1046,11 +1047,11 @@ function activityFromEvent(
         type: "activity",
         id: event.id || `update:${event.seq}`,
         timestamp: event.timestamp,
-        title: body,
+        title: "Reasoning",
         statusKey: "done",
         tone: "neutral",
         icon: "bulb",
-        activityKind: "update",
+        activityKind: "reasoning",
         body,
       };
     }

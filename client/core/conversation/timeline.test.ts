@@ -85,14 +85,21 @@ describe("Brain's tool rows", () => {
     expect(rows[0]!.type === "activity" && rows[0]!.title).toMatch(/^Run \$M worker spawn/);
   });
 
-  test("Brain's words between steps and a running call stay rows of their own", () => {
+  // Owner 12-09: an agent's update between steps (Claude "updates" thinking) is a thought riding in the run, as Codex's,
+  // Pi's and agy's reasoning are, so the same calls read the same in Brain chat and a Worker's Session; a running call stays its own row.
+  test("an update between steps rides in the run as a thought, and a running call stays a row of its own", () => {
     const events = [
       command("c1", 1, "cat a.md"), command("c2", 2, "git status"),
       said("u", 3, "update", "Quota is now 256."),
       command("c3", 4, "cat c.md"), command("c4", 5, "go test ./...", "running"),
     ];
-    const rows = createChatTimeline("brain")(state(events)).filter((row) => !isWorkingRow(row));
-    expect(rows.map((row) => (row.type === "activity" && row.activityKind !== "update" ? row.title : row.id))).toEqual(["Ran 1 command, read 1 file", "u", "Read c.md", expect.stringMatching(/^Run/)]);
+    for (const kind of ["brain", "session"] as const) {
+      const rows = createChatTimeline(kind)(state(events)).filter((row) => !isWorkingRow(row));
+      expect(rows.map((row) => row.type === "activity" && row.title)).toEqual(["Ran 1 command, read 2 files", expect.stringMatching(/^Run/)]);
+      const run = rows[0]!;
+      if (run.type !== "activity") throw new Error("not a tool row");
+      expect(run.steps?.find((step) => step.id === "u")).toMatchObject({ activityKind: "reasoning", body: "Quota is now 256." });
+    }
   });
 });
 

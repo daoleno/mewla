@@ -325,7 +325,7 @@ export function ActivityRow(props: { item: () => ActivityTimelineItem; expansion
   );
 }
 
-/** A row an older daemon's events made (no `tool`): the row as it was before the Ledger. */
+/** A row that is no tool call (the provider's Working row, a status or error line) or a call the daemon could not read (no `tool`). */
 function ClassicActivityRow(props: { item: () => ActivityTimelineItem; expansion: Expansion; onFile?: (path: string) => void; pictures?: { load?: PictureLoader; open: (src: string) => void } }) {
   const item = props.item;
   const open = () => props.expansion.isOpen(item().id);

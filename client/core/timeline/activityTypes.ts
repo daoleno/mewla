@@ -25,7 +25,7 @@ export interface ActivityTimelineItem {
   title: string;
   tone: "neutral" | "running" | "success" | "failed";
   icon: TimelineActivityIconName;
-  activityKind?: "reasoning" | "update";
+  activityKind?: "reasoning";
   streaming?: boolean;
   detail?: string;
   body?: string;

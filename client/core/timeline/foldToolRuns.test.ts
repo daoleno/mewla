@@ -196,7 +196,7 @@ describe("folding a turn's finished tool rows", () => {
   test("rows without a kind, the agent's words and the choice answer are not folded", () => {
     expect(isFoldableToolRow(row("x", undefined))).toBe(false);
     expect(
-      isFoldableToolRow(row("x", "use_tool", { activityKind: "update" })),
+      isFoldableToolRow(row("x", "use_tool", { activityKind: "reasoning" })),
     ).toBe(false);
     expect(
       isFoldableToolRow(row("x", "use_tool", { statusKey: "choice:abc" })),
