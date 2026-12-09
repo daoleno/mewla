@@ -170,6 +170,11 @@ func TestAgentDisplayIsNotMainForLong(t *testing.T) {
 	monitor := standInMonitor(t)
 	defer func() { monitor.Close() }()
 	t.Logf("monitor: %s", describeDisplays())
+	// The stand-in is the person's only display on a headless Mac, where macOS's own display goes when it comes. A Mac
+	// with a display of its own (a MacBook's) keeps main there, and the steps below would wait for the wrong display.
+	if _, ok := waitMain(t, monitor.ID, 2*time.Second); !ok {
+		t.Skip("this Mac has a display of its own; the stand-in is not main (run it on a headless Mac)")
+	}
 	if _, err := b.HoldAgentDisplay("main-test"); err != nil {
 		t.Fatal(err)
 	}
