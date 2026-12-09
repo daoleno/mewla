@@ -45,7 +45,7 @@ function Proof(props: { d: WorkDeliverable; load: PictureLoader; open: Deliverab
         <If when={picture} else={<View class="px-1.5"><Icon name={FILE_ICON[d.kind] ?? "document"} size={15} tone="soft" /></View>}>
           <View class="size-7"><Thumb path={picture!} load={props.load} /></View>
         </If>}>
-        <Text class="px-2 text-caption">{`#${d.number ?? ""}`}</Text>
+        <View class="px-2"><Text class="text-caption">{`#${d.number ?? ""}`}</Text></View>
       </If>
     </Button>
   );
