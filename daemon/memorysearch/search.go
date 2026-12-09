@@ -247,7 +247,7 @@ func (ix *Index) candidates(ctx context.Context, terms []string, filters []strin
 	var match []string
 	for _, term := range terms {
 		if utf8.RuneCountInString(term) >= ftsMinRunes {
-			match = append(match, `"`+strings.ReplaceAll(term, `"`, `""`)+`"`)
+			match = append(match, `body : "`+strings.ReplaceAll(term, `"`, `""`)+`"`)
 		} else {
 			conds = append(conds, `m.body LIKE ? ESCAPE '\'`)
 			args = append(args, "%"+likeEscape(term)+"%")

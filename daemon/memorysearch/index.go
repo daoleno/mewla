@@ -27,7 +27,7 @@ import (
 
 // schemaVersion is stored in PRAGMA user_version. Bump it when the schema or
 // Redact changes so the next open discards the index and rebuilds it.
-const schemaVersion = 4
+const schemaVersion = 5
 
 // refreshBatch is how many chat rows one Refresh transaction reads.
 const refreshBatch = 500
@@ -133,12 +133,14 @@ func (ix *Index) createSchema() error {
 			seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, at INTEGER NOT NULL,
 			who TEXT NOT NULL, work_id TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
 			dedupe TEXT NOT NULL, backfilled INTEGER NOT NULL DEFAULT 0,
-			conv TEXT NOT NULL DEFAULT '')`,
+			conv TEXT NOT NULL DEFAULT '', shown TEXT NOT NULL DEFAULT '')`,
 		`CREATE INDEX msg_at ON msg(at, seq)`,
 		`CREATE INDEX msg_conv ON msg(conv, at, seq)`,
 		`CREATE INDEX msg_dedupe ON msg(dedupe)`,
+		// body is the message as stored (Brain's memory searches it); shown is
+		// it as the app draws it (the person's Find matches and cuts it).
 		`CREATE VIRTUAL TABLE msg_fts USING fts5(
-			body, content='msg', content_rowid='seq', tokenize='trigram')`,
+			body, shown, content='msg', content_rowid='seq', tokenize='trigram')`,
 		fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion),
 	}
 	for _, stmt := range stmts {
@@ -257,11 +259,12 @@ func (ix *Index) refreshSource(ctx context.Context, src Source, name string) (ad
 		if perr != nil || body == "" || strings.TrimSpace(item.ID) == "" {
 			continue
 		}
+		shown := strings.TrimSpace(Shown(who, body))
 		res, err := conn.ExecContext(ctx,
-			`INSERT INTO msg(id, at, who, work_id, body, dedupe, backfilled, conv) VALUES(?,?,?,?,?,?,?,?)
+			`INSERT INTO msg(id, at, who, work_id, body, dedupe, backfilled, conv, shown) VALUES(?,?,?,?,?,?,?,?,?)
 			 ON CONFLICT(id) DO NOTHING`,
 			item.ID, at.UnixNano(), who, strings.TrimSpace(item.WorkID), body, dedupeKey(who, body), backfilled,
-			strings.TrimSpace(item.ThreadID))
+			strings.TrimSpace(item.ThreadID), shown)
 		if err != nil {
 			return added, false, err
 		}
@@ -272,7 +275,7 @@ func (ix *Index) refreshSource(ctx context.Context, src Source, name string) (ad
 		if err != nil {
 			return added, false, err
 		}
-		if _, err := conn.ExecContext(ctx, `INSERT INTO msg_fts(rowid, body) VALUES(?,?)`, seq, body); err != nil {
+		if _, err := conn.ExecContext(ctx, `INSERT INTO msg_fts(rowid, body, shown) VALUES(?,?,?)`, seq, body, shown); err != nil {
 			return added, false, err
 		}
 		added++

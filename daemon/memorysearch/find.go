@@ -116,28 +116,28 @@ func (ix *Index) Find(ctx context.Context, opts FindOptions) (FindResult, error)
 	for _, row := range rows[:min(len(rows), limit)] {
 		result.Hits = append(result.Hits, FindHit{
 			ID: row.id, Conv: row.conv, At: time.Unix(0, row.at).UTC(), Who: row.who, WorkID: row.workID,
-			Segments: segments(row.body, terms),
+			Segments: segments(row.shown, terms),
 		})
 	}
 	return result, nil
 }
 
 type findRow struct {
-	id, conv, who, workID, body string
-	at                          int64
+	id, conv, who, workID, shown string
+	at                           int64
 }
 
-// candidateRows returns the messages containing every term, newest first, at
-// most maxCandidates.
+// candidateRows returns the messages whose shown text (as the app draws it)
+// contains every term, newest first, at most maxCandidates.
 func (ix *Index) candidateRows(ctx context.Context, terms []string, filters []string, filterArgs []any) ([]findRow, error) {
 	var conds []string
 	var args []any
 	var match []string
 	for _, term := range terms {
 		if utf8.RuneCountInString(term) >= ftsMinRunes {
-			match = append(match, `"`+strings.ReplaceAll(term, `"`, `""`)+`"`)
+			match = append(match, `shown : "`+strings.ReplaceAll(term, `"`, `""`)+`"`)
 		} else {
-			conds = append(conds, `m.body LIKE ? ESCAPE '\'`)
+			conds = append(conds, `m.shown LIKE ? ESCAPE '\'`)
 			args = append(args, "%"+likeEscape(term)+"%")
 		}
 	}
@@ -149,7 +149,7 @@ func (ix *Index) candidateRows(ctx context.Context, terms []string, filters []st
 	args = append(args, filterArgs...)
 	args = append(args, maxCandidates)
 	rows, err := ix.db.QueryContext(ctx,
-		`SELECT m.id, m.conv, m.at, m.who, m.work_id, m.body FROM msg m
+		`SELECT m.id, m.conv, m.at, m.who, m.work_id, m.shown FROM msg m
 		 WHERE `+strings.Join(conds, " AND ")+`
 		 ORDER BY m.at DESC, m.seq DESC LIMIT ?`, args...)
 	if err != nil {
@@ -159,7 +159,7 @@ func (ix *Index) candidateRows(ctx context.Context, terms []string, filters []st
 	var out []findRow
 	for rows.Next() {
 		var r findRow
-		if err := rows.Scan(&r.id, &r.conv, &r.at, &r.who, &r.workID, &r.body); err != nil {
+		if err := rows.Scan(&r.id, &r.conv, &r.at, &r.who, &r.workID, &r.shown); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

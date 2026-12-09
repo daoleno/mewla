@@ -81,8 +81,8 @@ func TestFindChineseAcrossThreadsNewestFirst(t *testing.T) {
 	if result.Hits[0].Conv != "t-now" || result.Hits[1].Conv != "t-old" {
 		t.Fatalf("conversations = %s, %s", result.Hits[0].Conv, result.Hits[1].Conv)
 	}
-	// Every occurrence is marked, newlines fold to spaces.
-	if got := marked(result.Hits[0]); got != "这是我的错：[技术栈]应该先问你。 **[技术栈]** 1. 链下服务语言用 TypeScript。" {
+	// Every occurrence is marked, newlines fold to spaces, the bold marks are gone (as drawn).
+	if got := marked(result.Hits[0]); got != "这是我的错：[技术栈]应该先问你。 [技术栈] 1. 链下服务语言用 TypeScript。" {
 		t.Fatalf("segments = %q", got)
 	}
 }
@@ -193,5 +193,77 @@ func TestUseSharesOneIndexPerStateDir(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Find matches and shows what the app draws: Brain's and a Work's Markdown
+// without its marks, a link as its words (never its address or a Work's id).
+// Brain's memory still searches the message as stored.
+func TestFindMatchesAndShowsTheRenderedText(t *testing.T) {
+	ix, err := Open(filepath.Join(t.TempDir(), IndexName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ix.Close() })
+	const reply = "[E16 analysis](mewla://brain/work/cf0c6f87-cdef-433e-9959-2e7402039d0a) I've **reopened** the same Work.\n\n" +
+		"- **Numbers:** see [the sheet](https://example.com/sheet) and `go test`"
+	src := &memSource{rows: []ChatRow{
+		threadRow(1, "t", "b1", "assistant_message", "2026-12-09T09:52:00Z", reply, nil),
+		threadRow(2, "t", "w1", "work_card", "2026-12-09T09:53:00Z", "## Result\n\nThe ~~old~~ *new* analysis: [checks](https://example.com/c)", map[string]any{"work_id": "w"}),
+		// The person's message is drawn as typed: its marks are the person's words.
+		threadRow(3, "t", "u1", "user_message", "2026-12-09T09:54:00Z", "keep **this** as typed", map[string]any{"brain_admission": true}),
+	}}
+	if _, err := ix.Refresh(context.Background(), src); err != nil {
+		t.Fatal(err)
+	}
+	find := func(query string) FindResult {
+		t.Helper()
+		result, err := ix.Find(context.Background(), FindOptions{Query: query})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if got := find("reopened"); hitIDs(got) != "b1" || marked(got.Hits[0]) != "E16 analysis I've [reopened] the same Work. • Numbers: see the sheet and go test" {
+		t.Fatalf("reopened: %s %q", hitIDs(got), func() string {
+			if len(got.Hits) > 0 {
+				return marked(got.Hits[0])
+			}
+			return ""
+		}())
+	}
+	// The words of a link match; the words across a removed mark match too.
+	if got := find("E16 analysis I've"); hitIDs(got) != "b1" {
+		t.Fatalf("label: %s", hitIDs(got))
+	}
+	if got := find("Numbers: see the sheet"); hitIDs(got) != "b1" {
+		t.Fatalf("across marks: %s", hitIDs(got))
+	}
+	// What the app never draws: a Work's id, a link's address, the marks.
+	for _, query := range []string{"cf0c6f87", "mewla", "example.com", "**", "`go"} {
+		if got := find(query); hitIDs(got) != "" && hitIDs(got) != "u1" {
+			t.Fatalf("%q matched %s", query, hitIDs(got))
+		}
+	}
+	// A Work row the same way; a two-rune term (the LIKE path) reads the drawn text.
+	if got := find("new analysis"); hitIDs(got) != "w1" || marked(got.Hits[0]) != "Result The old [new] [analysis]: checks" {
+		t.Fatalf("work: %s %+v", hitIDs(got), got.Hits)
+	}
+	if got := find("ld"); hitIDs(got) != "w1" {
+		t.Fatalf("short term: %s", hitIDs(got))
+	}
+	if got := find("~~"); hitIDs(got) != "" {
+		t.Fatalf("short mark matched %s", hitIDs(got))
+	}
+	if got := find("**this**"); hitIDs(got) != "u1" || marked(got.Hits[0]) != "keep [**this**] as typed" {
+		t.Fatalf("person's text: %s", hitIDs(got))
+	}
+	// Brain's memory searches the message as stored, the address included.
+	hits, err := ix.Search(context.Background(), SearchOptions{Query: "mewla://brain/work/cf0c6f87"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].ID != "b1" {
+		t.Fatalf("memory search = %+v", hits)
 	}
 }
