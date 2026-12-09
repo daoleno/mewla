@@ -70,21 +70,23 @@ hashes and UTC times never reach a row. Several Workers on one Work are still on
 row for Work detail; tap the Worker's logo, with its ring, to open its Session
 directly.
 
-Work detail is one column, the same on a phone and a computer, that answers one
-question first: is this Work fine, does it need you, and what came out. Its
-head is the project, the title and one line: the state, the Workers on it (their
-marks; one opens its Session, several open the list) and how long it has run,
-since when it waits, or when it ended. Under it one block, chosen by the state:
-Brain's question with its answers when it asks one; where it stands (**Now**,
-then **Next**) while it runs or waits; the last Worker result (four lines, tap
-**Full result**) once it is done. Then one slim row of what the Work produced
-(pictures, pages, documents, folders of screenshots), its pull requests one chip
-("5 PRs · merged") that opens their list in place, and nothing when there is
-nothing. Then the thread, oldest first as a chat reads: what you asked and
-Brain's replies as chat, each Worker's result as a card with its mark, and the
-brief Brain sent, progress pings and state changes as quiet grey lines, several
-in a row as one "N updates". The box at the foot replies in the thread and the
-page stays. Under ⋯:
+Work detail is one column, the same on a phone and a computer, that shows only
+what was written for you: how the Work is, whether it needs you, and what it
+achieved. Its head is the title and one line: the state (**Done** only when
+every outcome is; a Work closed with an outcome unmet reads **Closed**) and how
+long it has run, since when it waits, or when it ended. Under it one sentence
+counted from the outcomes the judge marked and the Work's state, in your
+language ("5 项做完 2 项，Brain 在看结果。", "5 项里还有 1 项没做完。"); no model
+writes it. Then Brain's question with its answers, when it asks one. Then the
+outcomes: what is not done first, then what is done (folded behind "Done N" when
+something is still open and more than four are done), each with what proves it
+at its right: a pull request's number, a document, a picture, a page, one tap to
+open. Then **Process**, one tap to the Work's whole thread: its Workers, the
+row of everything it produced, and every report, note and brief, oldest first
+as a chat reads (what you asked and Brain's replies as chat, each Worker's
+result as a card, briefs, progress pings and state changes as quiet grey lines,
+several in a row as one "N updates"). The box at the foot tells Brain about the Work; what you
+say there and Brain's answer show above it until you leave the page. Under ⋯:
 **Rename** and **Move to project** set the title or project as you write it,
 and the judge never changes it again (clear it to hand it back); **Merge
 with…** shows the Work's row under another Work, with its Workers, until you
@@ -127,7 +129,10 @@ passing run, a file written, a posted review.
 - **Tap the Work** to see its outcomes and which are done. Outcomes are
   written in your language; one first written in another is said again in
   yours, once. An outcome not yet done that Brain's later message replaced or
-  withdrew leaves the list; a done one never does.
+  withdrew leaves the list; a done one never does. In the same call the judge
+  attaches to each outcome what proves it, from the Work's deliverables: each
+  deliverable to one outcome at most, and one that proves none (an issue, a
+  pull request or page of other work) only in Process.
 
 The judge runs only on new evidence (a progress report with new words, a turn
 ending, Brain's next message to the Worker, Brain parking or closing the Work or
@@ -201,9 +206,9 @@ question that closed before it arrived, the line reads **Not sent** and your
 answer waits in the message box, ready to send.
 
 A Work is a request only when Brain asks you something on it. Its tray row
-opens Work detail, where the question and its answers come first, Brain's pick
-tagged, and the reply box sits at the bottom; the brief, outcomes and Workers
-fold under **Details**. A Work Brain left waiting with nothing asked is a quiet
+opens Work detail, where the question and its answers come right under the
+sentence, Brain's pick tagged, and the reply box sits at the bottom; the
+outcomes follow, and the brief and Workers are in **Process**. A Work Brain left waiting with nothing asked is a quiet
 **Waiting** row, never under Needs you, and its page's box reads **Tell Brain
 about this Work**, not Reply.
 
@@ -266,19 +271,16 @@ goes on the card and the Worker keeps its turn.
 ## Work detail
 
 Tap a Work card's title, a tray row with Brain's mark, or a Session's **⋯ ›
-Open its Work**. Work detail shows the state ("Needs you", "Running" or "Done"),
-who is on it and since when, then one block for what matters now, and:
+Open its Work**. Work detail shows the state ("Needs you", "Running", "Done"
+or "Closed") and since when, one sentence counted from the outcomes, and:
 
 | Part | Does |
 | --- | --- |
-| **Workers** | Their marks on the state line: one opens its Session, several open the list, each row its Session (or, once it ended, its conversation to read) |
-| **Question** | What Brain asks, with its answers as chips, Brain's pick filled; answering here answers it everywhere, and the answer joins the thread |
-| **Now · Next** | While it runs or waits: where it stands and what comes next, in the judge's words |
-| **Result** | Once it is done: the last Worker result, four lines until **Full result** |
-| **Deliverables** | One row: the Work file, the pull requests as one chip (it opens their number, title and state; one pull request opens itself), then each picture, page, document or folder; a picture opens in the viewer (swipe for the others), a page or document in the preview, a folder of screenshots in Files, a pull request or web page in the browser |
-| **Thread** | Your messages, Brain's replies, each Worker's result (tap **Session** for its Session), questions and answers, and briefs, pings and state changes as quiet lines; "N updates" and "N earlier" open what is folded |
+| **Question** | What Brain asks, with its answers as chips, Brain's pick filled; answering here answers it everywhere |
+| **Outcomes** | What the Work is for, as the judge marks it: not done first, done folded when many; beside each, the deliverables that prove it (a pull request opens in the browser, a picture in the viewer, a page or document in the preview) |
+| **Process** | The Work's whole thread: its Workers (one opens its Session, several open the list), what it produced (the Work file, the pull requests as one chip, each picture, page, document or folder), your messages, Brain's replies, each Worker's result (tap **Session**), questions and answers, and briefs, pings and state changes as quiet lines |
 | **⋯** | Rename, Move to project, Kind, Merge with…, **Ask Brain about this** (Brain's composer with the Work quoted, below anything typed there), **Snooze 1 hour**, **Stop** (after you confirm, closes its Workers and cancels the Work) |
-| **Reply about this Work** | Sends your message to Brain about this Work; it lands in the thread |
+| **Tell Brain about this Work** | Sends your message to Brain about this Work; it and Brain's answer show above the box until you leave the page, and land in Process |
 
 A Work started by a Calendar item links that item beside its project. A closed Work
 opens the same page, without the reply box.

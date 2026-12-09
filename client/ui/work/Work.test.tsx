@@ -30,6 +30,14 @@ async function openWork(app: Awaited<ReturnType<typeof workApp>>, workId: string
   await app.waitFor("id:work-detail");
 }
 
+/** A Work's Process: the whole thread as it was, one tap from its page. */
+async function openProcess(app: Awaited<ReturnType<typeof workApp>>, workId: string) {
+  await openWork(app, workId);
+  await app.waitFor("id:work-process");
+  await app.press("id:work-process");
+  await app.waitFor("id:work-process-page");
+}
+
 /** One item of the page's ⋯ menu (an action sheet in tests). */
 async function fromMenu(app: Awaited<ReturnType<typeof workApp>>, label: string) {
   app.onDialog((dialog) => (dialog.buttons.includes(label) ? label : null));
@@ -71,7 +79,7 @@ describe("Brain's Work", () => {
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-q", action: "reply", text: "Mewla" });
   }, 20_000);
 
-  test("asked something, the page opens on the ask: the question and its answers in the head, the thread under it", async () => {
+  test("asked something, the page opens on the ask: the question and its answers under the head, the thread in Process", async () => {
     const at = now();
     const daemon = brain();
     (daemon.current_work[0] as Record<string, unknown>).worker_sessions = [
@@ -84,13 +92,15 @@ describe("Brain's Work", () => {
     } } } });
     await openWork(app, "w-q");
     await app.waitFor("id:work-ask");
-    await app.waitFor("id:work-brief");
     const texts = app.texts();
     expect(texts.indexOf("Which name do we ship?")).toBeGreaterThan(texts.indexOf("pick a name"));
     expect(app.count("id:work-ask >> id:work-action-answer-Mewla")).toBe(1);
     expect(app.count("id:work-ask >> id:work-pick")).toBe(1);
-    // The brief is one quiet line, its heading marks gone; a tap opens the whole brief.
-    expect(texts.findIndex((t) => t.includes(objective))).toBeGreaterThan(texts.indexOf("Mewla"));
+    expect(app.shows("id:work-brief")).toBe(false);
+    // The brief is in Process: one quiet line, its heading marks gone; a tap opens the whole brief.
+    await app.press("id:work-process");
+    await app.waitFor("id:work-brief");
+    expect(app.texts().some((t) => t.includes(objective))).toBe(true);
     await app.press("id:work-brief-toggle");
     await app.waitUntil(() => app.texts().some((t) => t.includes("Check the store listings.")));
   }, 20_000);
@@ -122,14 +132,14 @@ describe("Brain's Work", () => {
     expect(app.shows("id:work-detail")).toBe(true);
   }, 20_000);
 
-  test("a parked Work's page says where it stands in the judge's words, never Brain's wait note, and asks nothing (owner 11-19)", async () => {
+  test("a parked Work's page never shows Brain's wait note, and asks nothing (owner 11-19)", async () => {
     const waiting = brain();
     const note = "11-20 03:17Z retention run; Trigger c57a7c00 pings the Worker after 04:40Z";
     waiting.current_work.push({ work_id: "w-wait", revision: 1, title: "XcodeLogsViewerHang", status: "waiting", progress_mode: "waiting", unread_result: false, wait_for: note, wake: { kind: "user_input", ref: note },
       shown: { title: "Xcode Logs 查看器卡死修复", line: "无需你操作：等明早 11:17 日志清理跑完，再核对修复效果", status: "waiting" }, updated_at: now() } as never);
     const app = await workApp({ brain: waiting });
     await openWork(app, "w-wait");
-    await app.waitFor("text:无需你操作：等明早 11:17 日志清理跑完，再核对修复效果");
+    await app.waitFor("id:work-process");
     expect(app.texts()).toContain("Xcode Logs 查看器卡死修复");
     expect(app.texts().some((t) => t.includes("Trigger c57a7c00"))).toBe(false);
     expect(app.shows("id:work-wait-for")).toBe(false);
@@ -178,8 +188,11 @@ describe("Brain's Work", () => {
       { id: "%6", name: "reviewer", status: "blocked", delegated: true, summary: "Wants to push a branch", command: "claude", provider: "claude", cwd: "/home/me/perpetuo", updated_at: Date.now(),
         prompt: { id: "p6", kind: "permission", text: "Push the branch?", options: [{ number: 1, label: "Yes" }, { number: 2, label: "No" }] } },
     ] });
+    // The page leaves them out; Process's head shows them as marks, and a tap lists them all.
     await openWork(app, "w-run");
-    // The head shows them as marks and the one that leads; a tap lists them all.
+    await app.waitFor("id:work-process");
+    expect(app.shows("id:work-workers-row")).toBe(false);
+    await app.press("id:work-process");
     await app.waitFor("id:work-workers-row");
     expect(app.shows("id:work-workers")).toBe(false);
     await app.press("id:work-workers-row");
@@ -205,7 +218,7 @@ describe("Brain's Work", () => {
     await app.waitFor("id:session-status");
     // Back from the Session returns to the Work.
     await app.back();
-    await app.waitFor("id:work-detail");
+    await app.waitFor("id:work-process-page");
     expect(app.shows("id:session-status")).toBe(false);
   }, 20_000);
 
@@ -217,12 +230,12 @@ describe("Brain's Work", () => {
       { session_id: "%4", name: "checker", provider: "claude", state: "done", summary: "Checked", live: false, joined_at: at, ended_at: at, updated_at: at },
     ];
     const app = await workApp({ brain: daemon });
-    await openWork(app, "w-run");
+    await openProcess(app, "w-run");
     await app.press("id:work-workers-row");
     await app.waitFor("id:work-workers");
-    const moved = daemon.current_work.map((work) => (work.work_id === "w-run" ? { ...work, revision: 2, shown: { line: "Release checks half done", status: "active" }, updated_at: new Date().toISOString() } : work));
+    const moved = daemon.current_work.map((work) => (work.work_id === "w-run" ? { ...work, revision: 2, title: "ship-the-beta-now", updated_at: new Date().toISOString() } : work));
     await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: { ...daemon, current_work: moved } });
-    await app.waitFor("text:Release checks half done");
+    await app.waitFor("text:ship the beta now");
     expect(app.shows("id:work-workers")).toBe(true);
   }, 20_000);
 
@@ -238,7 +251,11 @@ describe("Brain's Work", () => {
     expect(app.count("id:work-progress-back")).toBe(0);
     expect(app.count("id:work-thread-live")).toBe(0);
     expect(app.texts().some((t) => /\d+ running/.test(t))).toBe(false);
-    // Who is on it is a mark on the meta line; with one Worker it opens that Worker's Session.
+    // No Worker marks in the page's head (owner 12-09, V3); in Process's, who is on it is a mark on the meta line, and
+    // with one Worker it opens that Worker's Session.
+    expect(app.count("id:work-workers-row")).toBe(0);
+    await app.press("id:work-process");
+    await app.waitFor("id:work-process-page");
     expect(app.count("id:work-state >> id:work-workers-row")).toBe(1);
     await app.press("id:work-workers-row");
     await app.waitFor("id:session-status");
@@ -253,7 +270,7 @@ describe("Brain's Work", () => {
       { session_id: id, name: `Hello writer (${id})`, provider: "claude", state: "running", summary: footer, live: true, joined_at: at, updated_at: at },
     ];
     const app = await workApp({ brain: daemon, worker_sessions: [{ id, name: `Hello writer (${id})`, status: "unknown", summary: footer, command: "claude", provider: "claude", cwd: "/home/me/perpetuo", updated_at: Date.now() }] });
-    await openWork(app, "w-run");
+    await openProcess(app, "w-run");
     await app.waitFor("id:work-workers-row");
     expect(app.shows("label:Open Hello writer's Session")).toBe(true);
     expect(app.texts().some((text) => text.includes("(mh-") || text.includes("shift+tab") || text.includes("⏵"))).toBe(false);
@@ -268,7 +285,7 @@ describe("Brain's Work", () => {
       work_id: "w-old", revision: 9, title: "rename-the-app", status: "done", created_at: at, updated_at: at,
       worker_sessions: [{ session_id: "%3", name: "renamer", provider: "claude", state: "done", summary: "Renamed everywhere", live: false, joined_at: at, ended_at: at, updated_at: at }],
     } } } });
-    await openWork(app, "w-old");
+    await openProcess(app, "w-old");
     await app.waitFor("id:work-workers-row");
     // One Worker: its mark opens its conversation at once.
     await app.press("id:work-workers-row");
@@ -286,7 +303,7 @@ describe("Brain's Work", () => {
       work_id: "w-old", revision: 9, title: "rename-the-app", status: "done", created_at: at, updated_at: at,
       worker_sessions: [{ session_id: "%3", name: "renamer", provider: "claude", state: "done", summary: "Renamed everywhere", live: false, joined_at: at, ended_at: at, updated_at: at }],
     } } } });
-    await openWork(app, "w-old");
+    await openProcess(app, "w-old");
     await app.waitFor("id:work-workers-row");
     expect(framesOf(app.host.posts(), "brain_work_detail")[0]).toMatchObject({ id: "w-old" });
     expect(app.texts()).toContain("rename-the-app");
@@ -327,13 +344,14 @@ describe("Brain's Work", () => {
       work_id: "w-run", revision: 3, title: "ship the beta", objective, status: "running", created_at: at, updated_at: at, worker_sessions: [],
       thread: [{ id: "work:w-run", kind: "dispatch", at, text: objective }],
     } } } });
-    await openWork(app, "w-run");
+    await openProcess(app, "w-run");
     await app.waitFor("id:work-brief");
     expect(app.texts()).toContain(`Brief: ${objective}`);
-    expect(framesOf(app.host.posts(), "brain_work_detail")).toHaveLength(1);
+    // The page and its Process each read it once.
+    expect(framesOf(app.host.posts(), "brain_work_detail")).toHaveLength(2);
   }, 20_000);
 
-  test("Work detail is one thread under its head: what was asked, the brief, folded updates, a Worker's result, the answered question, Brain's reply, how it ended", async () => {
+  test("Process is one thread under its head: what was asked, the brief, folded updates, a Worker's result, the answered question, Brain's reply, how it ended", async () => {
     const at = now();
     const daemon = brain();
     const shown = { title: "发布测试版", line: "结账偶发失败已修好，正在跑发布检查", next: "检查通过后打 0.4.0 标签", status: "active" };
@@ -343,13 +361,13 @@ describe("Brain's Work", () => {
       shown, thread: threadOf(at),
     } } } });
     await openWork(app, "w-run");
+    await app.waitFor("id:work-process");
+    // The page leaves out the judge's Now and Next and every report (owner 12-09, V3): they are process.
+    expect(app.texts().some((t) => t.includes("结账偶发失败已修好") || t.includes("检查通过后") || t.includes("Checkout flake fixed"))).toBe(false);
+    await app.press("id:work-process");
     await app.waitFor("id:work-thread-worker");
     const texts = app.texts();
     const place = (text: string) => texts.findIndex((t) => t.includes(text));
-    // The head: Now and Next, as the judge wrote them, as two sentences.
-    expect(texts).toContain("结账偶发失败已修好，正在跑发布检查");
-    expect(place("检查通过后打 0.4.0 标签")).toBeGreaterThan(-1);
-    expect(place("检查通过后打 0.4.0 标签")).toBeLessThan(place("测试版能今天发吗"));
     // The thread in its order; the brief and the pings in a row are one quiet line.
     expect(place("测试版能今天发吗")).toBeLessThan(place("3 updates"));
     expect(place("3 updates")).toBeLessThan(place("Checkout flake fixed"));
@@ -369,7 +387,7 @@ describe("Brain's Work", () => {
     await app.waitFor("id:session-status");
   }, 20_000);
 
-  test("what the Work produced is one slim row under the head; a pull request opens in the browser, a file in Brain's preview", async () => {
+  test("what the Work produced is one slim row under Process's head; a pull request opens in the browser, a file in Brain's preview", async () => {
     const at = now();
     const host_worker = { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: 1_762_840_800_000, process_id: 4242 };
     const app = await workApp({ brain: { ...brain(), chat_thread_id: "t-now", host_worker }, replies: { brain_work_detail: { type: "brain_work_detail", work: {
@@ -381,6 +399,11 @@ describe("Brain's Work", () => {
       ],
     } } } });
     await openWork(app, "w-run");
+    await app.waitFor("id:work-process");
+    // No outcome claims them: none is on the page, all are in Process.
+    expect(app.shows("id:work-deliverables")).toBe(false);
+    expect(app.count("id:work-proofs")).toBe(0);
+    await app.press("id:work-process");
     await app.waitFor("id:work-deliverables");
     expect(app.count("id:work-deliverable-pull_request")).toBe(1);
     expect(app.count("id:work-deliverable-page")).toBe(0);
@@ -401,7 +424,7 @@ describe("Brain's Work", () => {
       work_id: "w-run", revision: 3, title: "ship-the-beta", status: "running", created_at: at, updated_at: at, worker_sessions: [], thread: [],
       deliverables: [pr(12, "o/perpetuo", "Fix the checkout flake"), pr(13, "o/perpetuo", "Tag 0.4.0"), pr(7, "o/site", "Docs screenshots")],
     } } } });
-    await openWork(app, "w-run");
+    await openProcess(app, "w-run");
     await app.waitFor("id:work-deliverable-prs");
     expect(app.texts()).toContain("3 PRs · merged");
     expect(app.shows("id:work-prs")).toBe(false);
@@ -415,7 +438,7 @@ describe("Brain's Work", () => {
     await app.waitUntil(() => app.openedUrls().includes("https://github.com/o/site/pull/7"));
   }, 20_000);
 
-  test("a finished Work leads with what came out: its last result at the top, four lines until opened, and the thread leaves it out", async () => {
+  test("a finished Work's last result is in its Process, in the thread, never on the page", async () => {
     const at = now();
     const result = "Renamed everywhere.\nDocs updated.\nStore listing updated.\nScreenshots retaken.\nRelease notes written.\nTagged 0.4.0.";
     const app = await workApp({ brain: brain(), replies: { brain_work_detail: { type: "brain_work_detail", work: {
@@ -428,10 +451,11 @@ describe("Brain's Work", () => {
       ],
     } } } });
     await openWork(app, "w-old");
-    await app.waitFor("id:work-result");
-    expect(app.count("id:work-result >> id:work-thread-worker")).toBe(1);
-    expect(app.count("id:work-thread >> id:work-thread-worker")).toBe(0);
-    expect(app.texts().filter((t) => t === result)).toHaveLength(1);
+    await app.waitFor("id:work-process");
+    expect(app.texts().some((t) => t.includes("Renamed everywhere."))).toBe(false);
+    await app.press("id:work-process");
+    await app.waitFor("id:work-thread-worker");
+    expect(app.count("id:work-thread >> id:work-thread-worker")).toBe(1);
     expect(app.texts().some((t) => t.includes("Rename it everywhere"))).toBe(true);
   }, 20_000);
 
@@ -469,32 +493,37 @@ describe("Brain's Work", () => {
       thread: [{ id: "work:w-old", kind: "dispatch", at, text: "Rename the app to Mewla everywhere." }, { id: "c1", kind: "system", at, state: "done" }] };
     const app = await workApp({ brain: brain(), replies: { brain_work_detail: { type: "brain_work_detail", work } } });
     await openWork(app, "w-old");
+    await app.waitFor("id:work-process");
+    expect(app.count("id:work-detail >> id:composer")).toBe(0);
+    await app.press("id:work-process");
     await app.waitFor("id:work-thread-updates");
     await app.press("id:work-thread-updates");
     await app.waitUntil(() => app.texts().some((t) => t.includes("Rename the app to Mewla everywhere.")));
-    expect(app.count("id:work-detail >> id:composer")).toBe(0);
+    expect(app.count("id:work-process-page >> id:composer")).toBe(0);
   }, 30_000);
 
-  test("Work detail's top block: the project small on one line, then the title and the meta line", async () => {
+  test("Work detail's head: the title and the meta line; the project small above it only in Process", async () => {
     const app = await workApp();
     await openWork(app, "w-run");
-    await app.waitFor("id:work-eyebrow");
-    expect(app.texts()).toContain("perpetuo");
+    await app.waitFor("id:work-state");
     expect(app.texts()).toContain("ship the beta");
-    expect(app.shows("id:work-state")).toBe(true);
+    expect(app.shows("id:work-eyebrow")).toBe(false);
     // Ask Brain about this and the ways to move it on are in ⋯.
     let items: string[] = [];
     app.onDialog((dialog) => ((items = dialog.buttons), null));
     await answering(app, () => app.press("id:work-menu"));
     await app.waitUntil(() => items.length > 0);
     for (const label of ["Ask Brain about this", "Snooze 1 hour", "Stop"]) expect(items).toContain(label);
+    await app.press("id:work-process");
+    await app.waitFor("id:work-eyebrow");
+    expect(app.texts()).toContain("perpetuo");
   }, 20_000);
 
   test("the Work file its Worker writes into is a row with the file's name, and opens the file", async () => {
     const file = { id: "wf-run", project: "perpetuo", path: "perpetuo/ship-the-beta.md", title: "Ship the beta", mtime: now(), body: "# Ship the beta\n\nRelease checks.\n",
       frontmatter: { id: "wf-run", created: now(), worker_session: "%7" } };
     const app = await workApp({ brain: brain(), work_items: [file] });
-    await openWork(app, "w-run");
+    await openProcess(app, "w-run");
     await app.waitFor("id:work-file", { timeout: 10_000 });
     expect(app.texts()).toContain("ship-the-beta.md");
     await app.press("id:work-file");
@@ -529,10 +558,93 @@ describe("Brain's Work", () => {
     await openWork(app, "w-back");
     await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_read").length > 0);
     expect(framesOf(app.host.posts(), "brain_work_read")[0]).toMatchObject({ id: "w-back" });
-    expect(app.texts()).toContain("Fixed the sync race and added a test.");
     await app.press("id:work-action-close");
     await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_action").length === 1);
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-back", action: "close" });
+  }, 20_000);
+
+  test("a closed Work reads from its outcomes: Closed when one is unmet, one sentence, not done first, each proof at its right (owner 12-09, V3)", async () => {
+    const at = now();
+    const pr = { key: "https://github.com/o/pay/pull/101", kind: "pull_request", url: "https://github.com/o/pay/pull/101", name: "#101", repo: "o/pay", number: 101, state: "merged", at };
+    const doc = { key: "/home/me/worklog/RESULT.md", kind: "document", path: "/home/me/worklog/RESULT.md", name: "RESULT.md", at };
+    const other = { key: "https://example.com/other", kind: "page", url: "https://example.com/other", name: "example.com/other", at };
+    const outcomes = [
+      { id: "a", text: "每条付款链的全链路证明通过", weight: 2, state: "done", proof: [pr.key] },
+      { id: "b", text: "S8 相关用例在 main 上转为通过", weight: 1, state: "todo" },
+      { id: "c", text: "在 RESULT.md 写入结果段", weight: 1, state: "done", proof: [doc.key, "gone"] },
+    ];
+    const app = await workApp({ brain: brain(), replies: { brain_work_detail: { type: "brain_work_detail", work: {
+      work_id: "w-old", revision: 9, title: "pay-all-chains", status: "done", created_at: at, updated_at: at, worker_sessions: [],
+      progress: { stage: "moving", percent: 80, outcomes }, deliverables: [pr, doc, other],
+      thread: [{ id: "w1", kind: "worker", at, session_id: "%3", name: "payer", state: "done", text: "Merged #101; RESULT.md written." }],
+    } } } });
+    await openWork(app, "w-old");
+    await app.waitFor("id:work-sentence");
+    expect(app.texts()).toContain("Closed");
+    expect(app.texts().filter((t) => t === "Done")).toHaveLength(1);
+    expect(app.texts()).toContain("3 项里还有 1 项没做完。");
+    const texts = app.texts();
+    expect(texts.indexOf("S8 相关用例在 main 上转为通过")).toBeLessThan(texts.indexOf("每条付款链的全链路证明通过"));
+    expect(app.count("id:work-outcome")).toBe(1);
+    expect(app.count("id:work-outcome-done")).toBe(2);
+    // Each outcome's proof at its right; the page no outcome claims stays in Process; no report on the page.
+    expect(app.count("id:work-proof-pull_request")).toBe(1);
+    expect(app.count("id:work-proof-document")).toBe(1);
+    expect(app.count("id:work-proof-page")).toBe(0);
+    expect(app.texts()).toContain("#101");
+    expect(app.texts().some((t) => t.includes("Merged #101"))).toBe(false);
+    await app.press("id:work-proof-pull_request");
+    await app.waitUntil(() => app.openedUrls().includes(pr.url));
+    await app.press("id:work-process");
+    await app.waitFor("id:work-deliverables");
+    expect(app.count("id:work-deliverable-page")).toBe(1);
+  }, 20_000);
+
+  test("needs you: the sentence, then the ask, then what is not done, and what is done folded; opened, it stays open while snapshots come", async () => {
+    const daemon = brain();
+    const outcomes = [...Array(6)].map((_, i) => ({ id: `d${i}`, text: `第 ${i + 1} 项已经上线`, weight: 1, state: "done" }))
+      .concat([{ id: "o", text: "登录后平台自动保存该登录", weight: 1, state: "doing" }]);
+    (daemon.current_work[0] as Record<string, unknown>).progress = { stage: "moving", percent: 90, outcomes };
+    const app = await workApp({ brain: daemon });
+    await openWork(app, "w-q");
+    await app.waitFor("id:work-sentence");
+    const texts = app.texts();
+    expect(texts.indexOf("7 项做完 6 项，剩下的等你。")).toBeGreaterThan(-1);
+    expect(texts.indexOf("7 项做完 6 项，剩下的等你。")).toBeLessThan(texts.indexOf("Which name do we ship?"));
+    expect(texts.indexOf("Which name do we ship?")).toBeLessThan(texts.indexOf("登录后平台自动保存该登录"));
+    expect(app.count("id:work-outcome-done")).toBe(0);
+    await app.press("id:work-done-fold");
+    await app.waitUntil(() => app.count("id:work-outcome-done") === 6);
+    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: { ...daemon, current_work: daemon.current_work.map((w) => ({ ...w, updated_at: new Date().toISOString() })) } });
+    await app.wait(400);
+    expect(app.count("id:work-outcome-done")).toBe(6);
+  }, 20_000);
+
+  test("what the person says on the page and Brain's answer show above the composer until they leave it", async () => {
+    const at = now();
+    const daemon = brain();
+    const run = daemon.current_work[1] as Record<string, unknown>;
+    run.thread = [{ id: "work:w-run", kind: "dispatch", at, text: "Ship the beta." }, { id: "b0", kind: "brain", at, text: "An older reply." }];
+    const app = await workApp({ brain: daemon });
+    await openWork(app, "w-run");
+    await app.waitFor("id:work-process");
+    expect(app.shows("id:work-exchange")).toBe(false);
+    await app.type("id:work-detail >> id:composer", "also bump the version");
+    await app.waitUntil(() => app.value("id:work-detail >> id:composer") === "also bump the version");
+    await app.press("id:work-detail >> id:send");
+    await app.waitFor("id:work-exchange");
+    expect(app.count("id:work-exchange >> id:work-thread-person")).toBe(1);
+    // Brain answers in the Work's thread; the older reply stays in Process.
+    run.thread = [...(run.thread as unknown[]), { id: "r1", kind: "person", at: now(), text: "also bump the version" }, { id: "b1", kind: "brain", at: now(), text: "Bumped to 0.4.1." }];
+    run.updated_at = now();
+    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: daemon });
+    await app.waitFor("text:Bumped to 0.4.1.");
+    expect(app.count("id:work-exchange >> id:work-thread-brain")).toBe(1);
+    expect(app.texts()).not.toContain("An older reply.");
+    await app.back();
+    await openWork(app, "w-run");
+    await app.waitFor("id:work-process");
+    expect(app.shows("id:work-exchange")).toBe(false);
   }, 20_000);
 });
 

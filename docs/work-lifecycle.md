@@ -908,6 +908,12 @@ text for it.
   `gh` and kept for ten minutes; absent when unknown). Only files that exist
   are listed. A bare `#123` becomes a pull request when the Worker's project has
   one GitHub origin.
+- `progress.outcomes[].proof`: the keys of the deliverables that prove that
+  outcome, attached by the progress judge in the call that marks it (the judge
+  sees the same list, numbered, with who named each and in which words). A
+  deliverable is on one outcome at most; absent in a judgment made before
+  proofs. A closed Work's judgment of how it ended still moves proofs, never
+  marks.
 
 A Worker's `worker progress --event-kind artifact` report is kept as its own
 `worker.artifact` event on the Work, one per distinct report, without moving

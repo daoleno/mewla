@@ -15,7 +15,8 @@ export interface DeliverableOpen {
 /** A Work file chip first in the row, when the Work has one. */
 export type WorkFileCard = { name: string; at?: string; open: () => void };
 
-const FILE_ICON: Partial<Record<WorkDeliverable["kind"], IconName>> = { pdf: "document", html: "browser", page: "browser", document: "document-text", video: "play", folder: "folder" };
+/** A file deliverable's glyph where no picture shows it. */
+export const FILE_ICON: Partial<Record<WorkDeliverable["kind"], IconName>> = { pdf: "document", html: "browser", page: "browser", document: "document-text", video: "play", folder: "folder" };
 
 /** A chip's 40 pt face: a picture cropped to it, else the thing's glyph. */
 function Face(props: { picture?: string; icon: IconName; load: PictureLoader }) {
@@ -26,7 +27,8 @@ function Face(props: { picture?: string; icon: IconName; load: PictureLoader }) 
   );
 }
 
-function Thumb(props: { path: string; load: PictureLoader }) {
+/** A picture cropped to its box, loaded from the computer. */
+export function Thumb(props: { path: string; load: PictureLoader }) {
   const picture = createPicture(() => props.path, props.load);
   return (
     <View class="h-full w-full bg-ph">
@@ -45,7 +47,8 @@ function Chip(props: { testID: string; label: string; name: string; onPress: () 
   );
 }
 
-function press(d: WorkDeliverable, open: DeliverableOpen): void {
+/** Opens a deliverable where it is read: a picture in the viewer, a pull request or page in the browser, a file in its preview. */
+export function openDeliverable(d: WorkDeliverable, open: DeliverableOpen): void {
   if (d.kind === "image" && d.path) return open.picture(d.path);
   if (d.kind === "pull_request" || d.kind === "page") return void (d.url && open.url(d.url));
   if (d.kind === "folder" && d.path) {
@@ -88,7 +91,7 @@ export function DeliverableRow(props: { deliverables: () => WorkDeliverable[]; f
   const prsOpen = signal(false);
   const count = () => props.deliverables().length + (props.file() ? 1 : 0);
   const prs = () => split().prs;
-  const pressPRs = () => (prs().length === 1 ? press(prs()[0]!, props.open) : prsOpen.set(!prsOpen()));
+  const pressPRs = () => (prs().length === 1 ? openDeliverable(prs()[0]!, props.open) : prsOpen.set(!prsOpen()));
   return (
     <If when={count()}><View testID="work-deliverables" class="mt-5">
         <Scroll horizontal keyboardShouldPersistTaps="handled" scrollbar={false} testID="work-deliverable-strip" class="-mx-4 grow-0" contentClass="flex-row gap-2 px-4">
@@ -100,7 +103,7 @@ export function DeliverableRow(props: { deliverables: () => WorkDeliverable[]; f
           {split().files.map((d) => {
             const picture = d.kind === "image" ? d.path : d.kind === "folder" && !d.index ? d.images?.[0] : undefined;
             const name = deliverableName(d);
-            return <Chip testID={`work-deliverable-${d.kind}`} label={`${name}, ${deliverableType(d)}`} name={name} picture={picture} icon={FILE_ICON[d.kind] ?? "document"} load={props.load} onPress={() => press(d, props.open)} />;
+            return <Chip testID={`work-deliverable-${d.kind}`} label={`${name}, ${deliverableType(d)}`} name={name} picture={picture} icon={FILE_ICON[d.kind] ?? "document"} load={props.load} onPress={() => openDeliverable(d, props.open)} />;
           })}
         </Scroll>
         <If when={prsOpen() && prs().length > 1}><PullRequests prs={prs} project={props.project} open={props.open} /></If>

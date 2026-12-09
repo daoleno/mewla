@@ -8,7 +8,9 @@ import { markWorkRead, setWorkShown, WORK_KINDS, WORK_MISSING, workAction, workD
 import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
-import { deliverablePictures, lastWorkerResult } from "../../core/work/thread";
+import { deliverablePictures } from "../../core/work/thread";
+import { closedWord, exchangeSince, workPageState, workSentence } from "../../core/work/outcomes";
+import { progressOutcomes } from "../../core/work/judgedProgress";
 import { elapsedShort } from "../../core/sessions/activity";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
 import {
@@ -43,7 +45,8 @@ import { createReplyLinks } from "../chat/chatFileLinks";
 import { workLinkId } from "../../core/timeline/workHeaders";
 import { push } from "../shell/nav";
 import { DeliverableRow, openDeliverableUrl, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
-import { createOpened, WorkerItem, WorkThread, type WorkThreadHandlers } from "./WorkThread";
+import { createOpened, ThreadItems, WorkThread, type WorkThreadHandlers } from "./WorkThread";
+import { OutcomeList, ProcessRow, Sentence } from "./Outcomes";
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
 export interface WorkLinks {
@@ -72,6 +75,8 @@ interface ActionContext {
   links: WorkLinks;
   /** The reply box's words and files, on the Work's page. */
   reply?: { text: string; attachments: readonly unknown[] };
+  /** Just before a reply or an answer goes: the page notes what its thread held, to show what is said from now on. */
+  sending?(): void;
   /** After an action went through: the page stays and reads the Work again. */
   done(): void;
 }
@@ -100,6 +105,7 @@ async function runWorkAction(action: BrainWorkAction, slip: BrainWorkSlip, conte
   if (!kind) return false;
   if (!transport || transport.state !== "connected") return say("That didn't go through", { detail: "Daemon is not connected.", failed: true }), false;
   busy.set(`${slip.workId}:${action.kind}:${action.text ?? ""}`);
+  if (action.kind === "reply" || action.kind === "answer") context.sending?.();
   try {
     const text = action.kind === "answer" ? action.text : action.kind === "reply" ? words : undefined;
     const result = await workAction(transport, slip.workId, kind, {
@@ -204,9 +210,9 @@ function WorkersList(props: { lines: () => WorkWorkerLine[]; project: () => stri
 }
 
 /**
- * The head (owner 12-08 redo): the project small, the title, then ONE meta line: the state (a red dot and Needs you,
- * a live dot and the running word, a check and Done), who is on it (their marks; one opens its Session, several open
- * the list), and how long it has run or since when.
+ * The head: the title, then ONE meta line: the state (a red dot and Needs you, a live dot and the running word, a check
+ * and Done or Closed), and how long it has run or since when. Process's head (the thread as it was, owner 12-08 redo)
+ * also names the project above the title and who is on it (their marks; one opens its Session, several open the list).
  */
 function Head(props: {
   project: () => string | undefined; calendar: () => { label: string; open: () => void } | undefined; title: () => string;
@@ -273,19 +279,6 @@ function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[
   );
 }
 
-/** Where a Work that runs or waits stands: the judge's Now as a sentence, Next after it, quieter. */
-function NowNext(props: { now: () => string; next: () => string }) {
-  return (
-    <View class="mt-4 gap-1.5 px-1" selectable>
-      <If when={props.now()}><Text testID="work-summary" class={`text-body ${SELECTION}`}>{props.now()}</Text></If>
-      <If when={props.next()}><Text class={`text-sub text-muted-foreground ${SELECTION}`}>
-          <Text class="font-semibold">Next </Text>
-          <Text testID="work-next">{props.next()}</Text>
-        </Text></If>
-    </View>
-  );
-}
-
 /** What the edit sheet sets: the row's title (Rename) or its project (Move to project). */
 const EDIT_COPY: Record<"title" | "project", { heading: string; note: string; button: string }> = {
   title: { heading: "Rename", note: "Your name for this Work. It stays as you write it; empty lets Mewla name it again.", button: "Rename" },
@@ -304,7 +297,13 @@ function workspaceTrail(path: string): string[] {
   return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
 }
 
-export function WorkDetail(props: { workId: string; nav: NavStackState<any>; links: WorkLinks }) {
+/**
+ * A Work's page (owner 12-09, V3 "由结局算出"): the head, one sentence computed from the outcomes' marks and the Work's
+ * state, what Brain asks when it asks, the outcomes (not done first, each with its proof at its right), and Process one
+ * tap away. What the person says here and Brain's answer show above the composer until they leave the page. `process`
+ * is that one tap: the Work's whole thread as it was (its Workers, what it produced, every report and note).
+ */
+export function WorkDetail(props: { workId: string; nav: NavStackState<any>; links: WorkLinks; process?: boolean }) {
   const slip = () => workSurface().slips.find((s) => s.workId === props.workId);
   // The Work as the computer has it: its thread and deliverables, open or closed. Read when the page opens, again
   // when its slip moves on, when Brain ends a turn (its reply about this Work), and after each action here.
@@ -443,6 +442,9 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const context = (): ActionContext => ({
     links: props.links,
     reply: { text: text.text(), attachments: files.ready() },
+    sending: () => {
+      if (!untracked(before)) before.set(new Set((untracked(detail)?.thread ?? []).map((item) => item.id)));
+    },
     done: () => {
       text.clear();
       files.clear();
@@ -509,7 +511,15 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   // The ink dot is for running Work only; Queued, Waiting, Back and the like say their word with no dot.
   const dot = (): "seal" | "live" | null => (!slip() || slip()!.closed ? null : slip()!.group === "needs" ? "seal" : slip()!.group === "running" ? "live" : null);
   const isClosed = () => !slip() || Boolean(slip()!.closed);
-  const stateWord = () => (slip() ? slip()!.statusLabel : CLOSED_STATUS[closed()?.status ?? "done"] ?? "Closed");
+  // The outcomes as the judge keeps them: the slip's while it is open (it moves with each snapshot), else the page's read.
+  const outcomes = () => progressOutcomes(slip()?.progress ?? detail()?.progress);
+  const closedStatus = (): "done" | "cancelled" | undefined => {
+    const status = closed()?.status ?? (slip()?.closed ? detail()?.status ?? "done" : undefined);
+    return status === "cancelled" ? "cancelled" : status ? "done" : undefined;
+  };
+  // A closed Work is Done only when every outcome is; one unmet reads Closed.
+  const stateWord = () => (closedStatus() === "done" ? closedWord(outcomes()) : slip() ? slip()!.statusLabel : CLOSED_STATUS[closed()?.status ?? "done"] ?? "Closed");
+  const sentence = () => workSentence(outcomes(), workPageState({ closed: closedStatus(), group: slip()?.group, label: slip()?.statusLabel }));
   // Since it began waiting, else since its first Worker joined; never updated_at, which moves on every sync.
   const startedAt = () => slip()?.attentionSince ?? (slip()?.workerSessions ?? []).map((w) => w.joined_at).filter(Boolean).sort()[0];
   // How long it has run while it runs ("2h 36m"), since when it waits ("since 3:54 PM"), when it ended.
@@ -523,10 +533,6 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const askWorker = () => slip()?.sessionId ?? (workerLines().length === 1 ? workerLines()[0]!.sessionId : undefined);
   // The dock is made once while the Work is open: snapshots and the clock rebuild the slip, never the field under a reply.
   const docked = computed(() => Boolean(slip() && !slip()!.closed));
-  const nowLine = () => slip()?.shownLine || slip()?.summary || "";
-  const endedLine = () => (closed() ? (closed()!.shown?.status === "done" ? closed()!.shown?.line?.trim() ?? "" : "") : slip()?.shownStatus === "done" ? slip()?.shownLine ?? "" : "");
-  // A finished Work leads with what came out: its last Worker result, which the thread then leaves out.
-  const result = () => (isClosed() ? lastWorkerResult(detail()?.thread ?? []) : undefined);
   const calendar = () => {
     const s = slip();
     return s?.calendar && s.calendarLink ? { label: s.calendarLink, open: () => props.links.openCalendarItem(s.calendar!.itemId, s.calendar!.runId || undefined) } : undefined;
@@ -535,15 +541,14 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   // What is opened in the head, kept on the page: the head is drawn again whenever the slip moves (a snapshot, the clock).
   const workersOpen = signal(false);
   const questionWhole = signal(false);
+  const doneOpen = signal(false);
+  // What the thread held when the person first said something on this page: what came after shows above the composer.
+  const before = signal<ReadonlySet<string> | null>(null);
+  const exchange = () => (before() && !props.process ? exchangeSince(detail()?.thread ?? [], before()!) : []);
 
-  /** The one focus block, by state: what Brain asks, else where it stands, else what came out. */
-  const focus = () => (
-    <If when={slip()?.question && !isClosed()} else={
-      <If when={isClosed()} else={<NowNext now={nowLine} next={() => slip()?.shownNext ?? ""} />}>
-        <If when={result()} else={<If when={endedLine()}><View class="mt-4 px-1" selectable><Text testID="work-summary" class={`text-body ${SELECTION}`}>{endedLine()}</Text></View></If>}>
-          <View testID="work-result" class="mt-2"><WorkerItem item={result()!} opened={opened} handlers={handlers} more={["Full result", "Less"]} /></View>
-        </If>
-      </If>}>
+  /** What Brain asks, when it asks: the page's one accent. */
+  const ask$ = () => (
+    <If when={slip()?.question && !isClosed()}>
       <Ask slip={() => slip()!} answers={answers} worker={askWorker} whole={questionWhole} onAnswer={(action) => void runWorkAction(action, slip()!, context())} />
     </If>
   );
@@ -559,20 +564,36 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       </View></If>
   );
 
+  const head = (process: boolean) => (
+    <Head project={process ? project : () => undefined} calendar={calendar} title={title} dot={dot} done={() => closedStatus() === "done"} state={stateWord} end={end}
+      workers={process ? workerLines : () => []} workersOpen={workersOpen} onOpen={openSession} />
+  );
+  const entries = () => (detail()?.thread?.length ?? 0) + (detail()?.thread_earlier ?? 0);
   const page = () => (
     <View>
-      <Head project={project} calendar={calendar} title={title} dot={dot} done={() => isClosed() && stateWord() === "Done"} state={stateWord} end={end}
-        workers={workerLines} workersOpen={workersOpen} onOpen={openSession} />
-      {focus()}
+      {head(false)}
+      <Sentence text={sentence} />
+      {ask$()}
       {leadMoves()}
       <Notice />
-      <DeliverableRow deliverables={deliverables} file={workFile} project={project} load={loadPicture} open={open} />
-      <WorkThread items={() => detail()?.thread ?? []} hide={() => result()?.id} opened={opened} handlers={handlers} allShown={allShown} />
+      <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} />
+      <If when={detail()}><ProcessRow count={entries} onPress={() => props.nav.push({ name: "workDetail", workId: props.workId, process: true })} /></If>
+      <ThreadItems items={exchange} opened={opened} handlers={handlers} />
     </View>
   );
+  // Process: the Work's thread as it was, with its Workers and everything it produced.
+  const processPage = () => (
+    <View>
+      {head(true)}
+      <Notice />
+      <DeliverableRow deliverables={deliverables} file={workFile} project={project} load={loadPicture} open={open} />
+      <WorkThread items={() => detail()?.thread ?? []} opened={opened} handlers={handlers} allShown={allShown} />
+    </View>
+  );
+  const body = () => (props.process ? processPage() : page());
 
   return (
-    <NavPage title={titleAway() ? title() : ""} testID="work-detail" capsuleUnder
+    <NavPage title={props.process ? "Process" : titleAway() ? title() : ""} testID={props.process ? "work-process-page" : "work-detail"} capsuleUnder
       headerRight={<If when={slip()}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
           <Icon name="more-horizontal" size={22} tone="ink" />
         </Button></If>}>
@@ -585,7 +606,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
               <If when={failure()} else={<EmptyState testID="work-offline" icon="cloud-offline" tone="soft" title="This Work is no longer open" />}>
                 <EmptyState testID="work-failed" icon="alert-circle" tone="soft" title="Couldn't read this Work" action="Try again" onAction={readAgain} />
               </If>
-            </If></If>}>{page()}</If>}>{page()}</If>
+            </If></If>}>{body()}</If>}>{body()}</If>
         </Scroll>
         <If when={docked()}><Composer text={text} placeholder={slip()?.question ? "Reply about this Work" : "Tell Brain about this Work"} active={shown}
             canSend={() => !busy() && !uploading()} attached={() => files.ready().length > 0}

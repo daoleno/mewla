@@ -127,6 +127,8 @@ export class FakeDaemon {
   push(frame: Frame): void {
     if (frame.type === "work_item_deleted") this.state.work_items = (this.state.work_items ?? []).filter((w) => w.id !== frame.id);
     if (frame.type === "work_item_changed") this.state.work_items = [...(this.state.work_items ?? []).filter((w) => w.id !== frame.id), frame.work_item as never];
+    // Brain's news is the computer's state from then on: its Work's page reads what the snapshot says.
+    if (frame.type === "brain_snapshot" && frame.brain && typeof frame.brain === "object") this.state.brain = frame.brain as never;
     this.broadcast(frame.type.startsWith("worker_session_") && frame.seq === undefined ? { ...frame, seq: ++this.seq } : frame);
   }
 
@@ -323,6 +325,11 @@ export class FakeDaemon {
         if (!work) return reply("brain_work_action_failed", { message: "This Work no longer exists." });
         const action = frame.action as string;
         if (action === "close" || action === "dismiss" || action === "stop") work.status = action === "close" ? "done" : "cancelled";
+        // The computer records a reply in the Work's thread (brain/work_thread.go): an answer on its question, else the person's words.
+        if (action === "reply" && Array.isArray(work.thread)) {
+          const at = new Date().toISOString();
+          work.thread = [...work.thread, work.question ? { id: `replied:${at}`, kind: "question", at, text: work.question, answer: frame.text } : { id: `replied:${at}`, kind: "person", at, text: frame.text }];
+        }
         if (action === "reply") Object.assign(work, { question: undefined, choices: undefined, user_action: { kind: "reply", text: frame.text, at: new Date().toISOString(), admission: "accepted" } });
         if (action === "snooze") work.snoozed_until = new Date(Date.now() + Number(frame.snooze_seconds) * 1000).toISOString();
         work.unread_result = false;

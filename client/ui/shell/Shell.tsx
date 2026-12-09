@@ -161,7 +161,7 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
     case "allSessions": return <AllSessions nav={nav} />;
     case "computer": return <ComputerPage nav={pageNav} onSwitchExecutor={openBrainHost} />;
     case "pair": return <PairPage onScreen={() => isTop(index())} onPaired={() => goHome()} />;
-    case "workDetail": return <WorkDetail workId={route.workId} nav={nav} links={workLinks} />;
+    case "workDetail": return <WorkDetail workId={route.workId} process={route.process} nav={nav} links={workLinks} />;
     case "calendar":
     case "item":
     case "triggers":

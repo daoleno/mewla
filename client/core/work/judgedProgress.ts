@@ -23,7 +23,11 @@ import type { BrainCurrentWork } from "./types";
 
 export type JudgedOutcomeState = "todo" | "doing" | "done";
 
-export type JudgedOutcome = { id: string; text: string; weight: number; state: JudgedOutcomeState };
+/**
+ * One outcome. `proof` are the keys of the Work's deliverables the judge attached as showing it done or under way
+ * (`outcomes.ts` draws them beside it); absent from a judgment made before proofs, and from an older daemon.
+ */
+export type JudgedOutcome = { id: string; text: string; weight: number; state: JudgedOutcomeState; proof?: string[] };
 
 export type JudgedProgressStage = "moving" | "back" | "last" | "unmeasured";
 
@@ -83,5 +87,6 @@ export function sameProgress(left: BrainWorkProgress | undefined, right: BrainWo
   if (left.stage !== right.stage || left.percent !== right.percent || (left.back ?? "") !== (right.back ?? "")) return false;
   const a = left.outcomes ?? [];
   const b = right.outcomes ?? [];
-  return a.length === b.length && a.every((outcome, index) => outcome.id === b[index].id && outcome.state === b[index].state && outcome.text === b[index].text);
+  const proof = (outcome: JudgedOutcome) => (outcome.proof ?? []).join("\n");
+  return a.length === b.length && a.every((outcome, index) => outcome.id === b[index].id && outcome.state === b[index].state && outcome.text === b[index].text && proof(outcome) === proof(b[index]));
 }

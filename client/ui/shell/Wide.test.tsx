@@ -193,13 +193,24 @@ describe("the wide layout (SPEC §14)", () => {
     }
   }, 30_000);
 
-  test("a Work's page on a wide window is one column: its pull requests one chip in a row above the thread, never a second column of cards (owner 12-08)", async () => {
+  test("a Work's page on a wide window is one column, as on a phone: its outcomes with their proofs, then Process, whose pull requests are one chip above the thread (owner 12-09)", async () => {
     const at = new Date().toISOString();
-    const brain = { current_work: [{ work_id: "og", revision: 1, title: "0g-pay-S8", status: "running", progress_mode: "owned", unread_result: false, updated_at: at }] };
+    const progress = { stage: "moving", percent: 60, outcomes: [
+      { id: "a", text: "每条 P0 付款链的全链路证明通过", weight: 2, state: "done", proof: ["pr101"] },
+      { id: "b", text: "S8 相关用例在 main 上转为通过", weight: 1, state: "doing" },
+    ] };
+    const brain = { current_work: [{ work_id: "og", revision: 1, title: "0g-pay-S8", status: "running", progress_mode: "owned", unread_result: false, updated_at: at, progress }] };
     const pr = (number: number) => ({ key: `pr${number}`, kind: "pull_request", url: `https://github.com/o/0g-pay-settlement/pull/${number}`, name: `#${number}`, repo: "o/0g-pay-settlement", number, state: "merged", at });
-    const work = { work_id: "og", revision: 1, title: "0g-pay-S8", status: "running", created_at: at, updated_at: at, worker_sessions: [],
+    const work = { work_id: "og", revision: 1, title: "0g-pay-S8", status: "running", created_at: at, updated_at: at, worker_sessions: [], progress,
       thread: [{ id: "b1", kind: "brain", at, text: "Routes 1–9 paid." }], deliverables: [101, 90, 93, 95, 98].map(pr) };
     const app = await open(APP, { ...desk, width: 2000, height: 1124, host: webHost({ brain, replies: { brain_work_detail: { type: "brain_work_detail", work } } }, { "web.initialPath": { path: "/work-detail/og", state: null } }) });
+    await app.waitFor("id:work-sentence", { timeout: 10_000 });
+    expect(app.texts()).toContain("2 项做完 1 项，Worker 在做。");
+    expect(app.count("id:work-proof-pull_request")).toBe(1);
+    const outcomes = app.layout("id:work-outcomes")!;
+    expect(Math.abs(outcomes.x - app.layout("id:work-title")!.x)).toBeLessThan(24);
+    expect(outcomes.width).toBeLessThan(760);
+    await app.press("id:work-process");
     await app.waitFor("id:work-deliverable-prs", { timeout: 10_000 });
     await app.waitFor("id:work-thread-brain");
     expect(app.count("id:work-deliverable-pull_request")).toBe(0);

@@ -17,6 +17,7 @@ export type Route =
   | { name: "computer" }
   /** Pair a computer (the computer page's "Pair a computer"). */
   | { name: "pair" }
-  | { name: "workDetail"; workId: string }
+  /** A Work's page; `process` its Process, the whole thread (one tap from the page). */
+  | { name: "workDetail"; workId: string; process?: boolean }
   | CalendarRoute
   | MorePage;

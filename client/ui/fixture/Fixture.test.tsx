@@ -37,9 +37,11 @@ describe("the mock's scenario on the app (the fidelity sheet's fixture)", () => 
     expect(app.texts().join(" ")).toContain("Ready to push.");
   }, 30_000);
 
-  test("Docs refresh's Work detail lists its three Workers", async () => {
+  test("Docs refresh's Process lists its three Workers", async () => {
     const app = await fixture();
     await app.host.send("links.open", { url: `mewla://brain/work/${IDS.docsWork}` });
+    await app.waitFor("id:work-process", { timeout: 10_000 });
+    await app.press("id:work-process");
     await app.waitFor("id:work-workers-row", { timeout: 10_000 });
     await app.press("id:work-workers-row");
     await app.waitFor("id:work-workers");
