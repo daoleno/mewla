@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -157,6 +158,9 @@ type openWindow struct {
 	ID       string `json:"id"`
 	Worker   string `json:"worker,omitempty"`
 	WindowID int    `json:"windowId,omitempty"`
+	// Pin is the page size its agent pinned (a pin message's width and
+	// height), laid out again by the daemon that takes the window back.
+	Pin *WindowBounds `json:"pin,omitempty"`
 }
 
 // WindowBounds is where the agent's window goes, in the global points of the
@@ -247,6 +251,13 @@ type Bridge struct {
 	// PageHost, when set, hears that a reflowed window's page moved to another
 	// host (its connection id, the new host name).
 	PageHost func(id, host string)
+	// Pin, when set, keeps the page of an agent window (its connection id) at
+	// the size its agent pinned it to, width x height pixels (0 x 0 lets go):
+	// the window is laid out for that page and the person's views show it
+	// whole. An error says why it cannot be, for the agent; the page then
+	// keeps its size. Unset, a pin changes nothing here and the page is
+	// pinned as asked.
+	Pin func(id string, width, height int) error
 
 	mu        sync.Mutex
 	host      *bridgeHost
@@ -511,6 +522,8 @@ func (b *Bridge) serveHost(conn net.Conn, r *bufio.Reader, agent bool) {
 			b.reflowReply(m)
 		case "page":
 			b.pageHost(m)
+		case "pin":
+			go b.pin(host, m)
 		case "input":
 			b.mu.Lock()
 			hear := b.inputProblem
@@ -619,16 +632,36 @@ func (b *Bridge) takeBack(host *bridgeHost, windows []openWindow) {
 		}
 		b.relisted[w.ID] = true
 		b.mu.Unlock()
-		if known || b.Agent == nil || b.Agent.Opened == nil {
-			continue
+		if !known && b.Agent != nil && b.Agent.Opened != nil {
+			if err := b.Agent.Opened(w.Worker, w.ID); err != nil {
+				b.mu.Lock()
+				delete(b.open, w.ID)
+				b.mu.Unlock()
+				_ = host.send(hostMessage{Type: "disconnect", ID: w.ID})
+				continue
+			}
 		}
-		if err := b.Agent.Opened(w.Worker, w.ID); err != nil {
-			b.mu.Lock()
-			delete(b.open, w.ID)
-			b.mu.Unlock()
-			_ = host.send(hostMessage{Type: "disconnect", ID: w.ID})
+		// The page its agent pinned stays pinned: this daemon lays the window out for it again.
+		if w.Pin != nil && b.Pin != nil {
+			go func(id string, size WindowBounds) {
+				if err := b.Pin(id, size.Width, size.Height); err != nil {
+					logger.Warn("couldn't lay a window out for its agent's page again", slog.String("window", id), applog.Err(err))
+				}
+			}(w.ID, *w.Pin)
 		}
 	}
+}
+
+// pin answers an extension's pin: its agent pinned a window's page to a size
+// (Bridge.Pin), with why it cannot be when it cannot.
+func (b *Bridge) pin(host *bridgeHost, m hostMessage) {
+	reply := hostMessage{Type: "pinned", ID: m.ID, Req: m.Req}
+	if b.Pin != nil && m.Bounds != nil {
+		if err := b.Pin(m.ID, m.Bounds.Width, m.Bounds.Height); err != nil {
+			reply.Message = err.Error()
+		}
+	}
+	_ = host.send(reply)
 }
 
 // askToReload tells an extension that runs an older version than the one this daemon carries to

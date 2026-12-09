@@ -4,8 +4,9 @@
  *
  * Derived from the Playwright Extension's relayConnection.ts, in plain
  * JavaScript. Changed: tabs the relay creates go to the agent's own window,
- * an agent may remove cookies and site data only of sites it works on, and a
- * page Chrome takes from the debugger while it is still open stays the agent's.
+ * an agent may remove cookies and site data only of sites it works on, a
+ * page Chrome takes from the debugger while it is still open stays the agent's,
+ * and a page size the agent pins is the size of its window (see pinOf).
  */
 
 import { SiteDataGuard } from './sitedata.js';
@@ -192,6 +193,9 @@ export class RelayConnection {
   }
 
   _notifyTabDetached(tabId) {
+    // The page size the agent pinned went with its debugger session: Chrome lays the page out for the window again.
+    if (this._sessions.get(tabId)?.pinned)
+      void Promise.resolve(this._home.pin?.(tabId, null)).catch(error => debugLog('unpin', error));
     this.attachedTabs.delete(tabId);
     this._sessions.delete(tabId);
     this._lastHeal.delete(tabId);
@@ -524,6 +528,11 @@ export class RelayConnection {
     if (root && ACTS_IN_TAB.test(method))
       this._show(tabId);
     const session = this._sessions.get(tabId);
+    // A page size the agent pins: its window takes that size first (or the size is refused, and the page keeps
+    // its own), so the person watching the window sees the page the agent tests, whole.
+    const pin = root && session ? pinOf(method, params) : undefined;
+    if (pin)
+      await this._home.pin?.(tabId, pin);
     if (root && method === 'Page.removeScriptToEvaluateOnNewDocument' && session?.scripts.has(params.identifier))
       args[2] = { ...params, identifier: session.scripts.get(params.identifier) };
     let result;
@@ -542,6 +551,11 @@ export class RelayConnection {
     }
     if (root)
       this._remember(tabId, method, params, result);
+    if (pin !== undefined && session) {
+      session.pinned = !!pin;
+      if (!pin)
+        await this._home.pin?.(tabId, null);
+    }
     return result;
   }
 
@@ -582,6 +596,24 @@ export class RelayConnection {
     if (this._ws.readyState === WebSocket.OPEN)
       this._ws.send(JSON.stringify(message));
   }
+}
+
+/**
+ * The page size a DevTools command pins (Emulation.setDeviceMetricsOverride, as Playwright sends for a viewport:
+ * {width, height} in pixels), null for one that lets go (Emulation.clearDeviceMetricsOverride, or a size of 0), and
+ * undefined for any other command. Chrome draws a pinned page at its window's top left whatever the window's size:
+ * cut off in a smaller window, beside an empty band in a larger one. Playwright's own Chrome makes its window the
+ * page's size as it pins (Browser.setWindowBounds, which an extension cannot send), so the window that shows the
+ * page does it here (AgentWindow.pin).
+ */
+export function pinOf(method, params) {
+  if (method === 'Emulation.clearDeviceMetricsOverride')
+    return null;
+  if (method !== 'Emulation.setDeviceMetricsOverride')
+    return undefined;
+  const width = Math.round(Number(params?.width) || 0);
+  const height = Math.round(Number(params?.height) || 0);
+  return width > 0 && height > 0 ? { width, height } : null;
 }
 
 function isOtherExtensionPage(url) {

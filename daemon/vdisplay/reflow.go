@@ -3,6 +3,7 @@
 package vdisplay
 
 import (
+	"fmt"
 	"image"
 	"log/slog"
 	"math"
@@ -24,6 +25,22 @@ const (
 	// own 3.5x (1270x2128, 2.6 monitors) streamed at 21 fps where 1x-2x pages stream at 45 (11-30).
 	maxReflowPixels = MonitorWidth * MonitorHeight
 )
+
+// The largest page an agent may pin its window's page to: its monitor's width,
+// and as tall as a reflowed window may be.
+const (
+	maxPinWidth  = MonitorWidth
+	maxPinHeight = maxReflowHeight - reflowChrome
+)
+
+// pinRefusal says why an agent cannot pin its page to width x height pixels,
+// or nil when it can.
+func pinRefusal(width, height int) error {
+	if width <= maxPinWidth && height <= maxPinHeight {
+		return nil
+	}
+	return fmt.Errorf("a page of %dx%d does not fit this browser window: the person watches it in Mewla's Screen and sees the whole page, which here is at most %dx%d pixels. Use a size within that (1280x720 or 1280x800 for a desktop, 390x844 for a phone), or test a wider page in a headless browser of your own (a Playwright script with its own viewport)", width, height, maxPinWidth, maxPinHeight)
+}
 
 // reflowSize is the window's page size in pixels and its zoom for a person's
 // view of width x height points: the agent's monitor takes the view's shape
@@ -64,6 +81,9 @@ func viewRect(monitor, reflowed image.Rectangle) image.Rectangle {
 // reflow lays the display out for a person's view of width x height points
 // (reflowSize) and says what the views show now.
 func (s *Service) reflow(w *workerDisplay, width, height int, dpr float64) Reflow {
+	if state, pinned := s.layoutPin(w); pinned {
+		return state
+	}
 	s.mu.Lock()
 	r := s.reflower
 	s.mu.Unlock()
@@ -104,15 +124,31 @@ func (s *Service) reflow(w *workerDisplay, width, height int, dpr float64) Reflo
 	return state
 }
 
-// endReflow puts a laid-out window back on its monitor, if it was laid out.
+// endReflow puts a laid-out window back on its monitor, if it was laid out,
+// unless its agent pinned its page: then the window keeps that page.
 func (s *Service) endReflow(w *workerDisplay) {
+	w.mu.Lock()
+	pinned := w.pin != (image.Point{})
+	if pinned {
+		w.fitter = 0
+	}
+	w.mu.Unlock()
+	if !pinned {
+		s.putBack(w, true)
+	}
+}
+
+// putBack puts a laid-out window back on its monitor, if it was laid out; tell:
+// the agent hears it with its next result (the person's view had laid it out).
+func (s *Service) putBack(w *workerDisplay, tell bool) {
 	w.mu.Lock()
 	was := !w.reflowed.Empty() || w.reflowBottom > 0
 	w.reflowed = image.Rectangle{}
 	w.reflowHost = ""
 	w.reflowBottom = 0
 	w.fitter = 0
-	if was {
+	w.pinned = image.Point{}
+	if was && tell {
 		w.relaid = true
 	}
 	w.mu.Unlock()
@@ -133,6 +169,108 @@ func (s *Service) endReflow(w *workerDisplay) {
 	}
 	s.starting.Unlock()
 	s.tell(w, Reflow{})
+}
+
+// Pin keeps the page of a Worker's browser window at width x height pixels:
+// its agent pinned the page's size (a Playwright viewport, which Chrome draws at
+// the window's top left whatever the window's size). The window takes that
+// size, so the page is neither cut off nor beside an empty band, and every
+// view of the display shows that page, whole: a view's own shape scales it, it
+// does not lay the window out (the agent tests the size it asked for, and the
+// person sees exactly that page). A page larger than the window can be is
+// refused with what to do instead, and the window stays as it was. 0 x 0 lets
+// go: the window is laid out for the person's newest view again, or put back.
+// A Worker without a display (or a computer without an agent screen) has
+// nothing to lay out.
+func (s *Service) Pin(worker string, width, height int) error {
+	s.mu.Lock()
+	w := s.displays[worker]
+	s.mu.Unlock()
+	if w == nil {
+		return nil
+	}
+	size := image.Pt(width, height)
+	if width <= 0 || height <= 0 {
+		size = image.Point{}
+	} else if err := pinRefusal(width, height); err != nil {
+		return err
+	}
+	w.fitMu.Lock()
+	defer w.fitMu.Unlock()
+	w.mu.Lock()
+	was := w.pin
+	w.pin = size
+	w.mu.Unlock()
+	if size != (image.Point{}) {
+		s.layoutPin(w)
+		return nil
+	}
+	if was == (image.Point{}) {
+		return nil
+	}
+	w.mu.Lock()
+	next, nextID := w.newestFitLocked()
+	if nextID != 0 {
+		w.fitter = nextID
+	}
+	w.mu.Unlock()
+	if nextID != 0 {
+		s.reflow(w, next.width, next.height, next.dpr)
+	} else {
+		s.putBack(w, false)
+	}
+	return nil
+}
+
+// layoutPin lays the window out for the page its agent pinned, if it pinned
+// one (pinned is false when it did not): the window's page takes that size at
+// its monitor's top left (at least Chrome's narrowest window, the page drawn at
+// its left), the monitor as tall as the window, and the views show that page.
+// The agent is not told: the size is its own.
+func (s *Service) layoutPin(w *workerDisplay) (state Reflow, pinned bool) {
+	w.mu.Lock()
+	pin, laid := w.pin, w.pinned
+	now := Reflow{On: !w.reflowed.Empty(), Host: w.reflowHost}
+	w.mu.Unlock()
+	if pin == (image.Point{}) {
+		return Reflow{}, false
+	}
+	if laid == pin && now.On {
+		return now, true
+	}
+	s.mu.Lock()
+	r := s.reflower
+	s.mu.Unlock()
+	if r == nil {
+		return now, true
+	}
+	s.starting.Lock()
+	w.mu.Lock()
+	w.reflowBottom = pin.Y + reflowChrome
+	w.mu.Unlock()
+	err := s.relayout(w.screen)
+	s.starting.Unlock()
+	if err != nil {
+		logger.Warn("couldn't make room for an agent's page", slog.String("worker", w.worker), applog.Err(err))
+		return now, true
+	}
+	content, host, err := r.Reflow(w.worker, image.Pt(w.rect.Min.X, 0), max(pin.X, minReflowWidth), pin.Y, 1)
+	if err != nil || content.Empty() {
+		if err != nil {
+			logger.Warn("couldn't lay a window out for its agent's page", slog.String("worker", w.worker), applog.Err(err))
+		}
+		return now, true
+	}
+	page := image.Rectangle{Min: content.Min, Max: content.Min.Add(pin)}.Intersect(content).Intersect(image.Rect(w.rect.Min.X, 0, w.rect.Max.X, maxReflowHeight))
+	logger.Debug("laid a window out for its agent's page", slog.String("worker", w.worker), slog.String("pin", pin.String()), slog.String("page", page.String()))
+	w.mu.Lock()
+	w.reflowed = page
+	w.reflowHost = host
+	w.pinned = pin
+	w.mu.Unlock()
+	state = Reflow{On: true, Host: host}
+	s.tell(w, state)
+	return state, true
 }
 
 // PageHost hears that the page in a Worker's window moved to another host

@@ -443,6 +443,108 @@ await settle();
 assert.equal(zoom.get(held.tabId), 1, 'the window stayed laid out for a phone that is gone');
 assert.ok(callsOf('windows.remove').some(call => call.args[0] === held.windowId), 'the agent window outlived the daemon');
 
+// ---- an agent pins its page's size ---------------------------------------------------------------------------
+// 12-09 (owner, 0G App test site): an agent's Playwright pinned its page to 1440x900 and 390x844 in the agent
+// browser, whose window the person's phone view had laid out in the phone's shape; Chrome drew the page at the
+// window's top left, cut off on the right, an empty band below. The size is asked of the daemon first, which lays
+// the window out for that page (or refuses it); only then does the size reach the page.
+// Mewla comes back (the agent browser's extension reconnects by itself): fresh listeners for the new connection.
+const reconnect = async ms => {
+  port.onMessage = event();
+  port.onDisconnect = event();
+  await new Promise(resolve => setTimeout(resolve, ms));
+  await settle();
+};
+await reconnect(1100);
+await hostMessage({ type: 'role', agent: true });
+const pinner = await connect('pinner', { left: 1280, top: 0, width: 1280, height: 800 });
+const tools = sockets.at(-1);
+let nextCommand = 100;
+// One of Playwright's commands through the relay; resolves to the relay's answer.
+const fromTools = async (method, params, tabId = pinner.tabId) => {
+  const id = nextCommand++;
+  tools.onmessage({ data: JSON.stringify({ id, method: 'chrome.debugger.sendCommand', params: [{ tabId }, method, params] }) });
+  for (let i = 0; i < 100; i++) {
+    await settle();
+    const answer = tools.sent.find(message => message.id === id);
+    if (answer) return answer;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  return undefined;
+};
+const reaching = method => callsOf('debugger.sendCommand').filter(call => call.args[1] === method).map(call => call.args[2]);
+tools.onmessage({ data: JSON.stringify({ id: nextCommand++, method: 'chrome.debugger.attach', params: [{ tabId: pinner.tabId }, '1.3'] }) });
+await settle();
+// The daemon's answer to the next pin, once asked.
+const answerPin = async (message) => {
+  for (let i = 0; i < 50 && !told('pin').some(pin => !pin.answered); i++) await settle();
+  const pin = told('pin').find(pin => !pin.answered);
+  assert.ok(pin, 'the daemon was not asked to lay the window out for the page');
+  pin.answered = true;
+  await hostMessage({ type: 'pinned', id: pin.id, req: pin.req, ...(message ? { message } : {}) });
+  return pin;
+};
+calls.length = 0;
+const phoneSize = { width: 390, height: 844, deviceScaleFactor: 3, mobile: true };
+let answer = fromTools('Emulation.setDeviceMetricsOverride', phoneSize);
+await settle();
+assert.equal(reaching('Emulation.setDeviceMetricsOverride').length, 0, 'the page took the size before its window did');
+let pin = await answerPin();
+assert.deepEqual([pin.id, pin.bounds], ['pinner', { width: 390, height: 844 }]);
+answer = await answer;
+assert.ok(answer && !answer.error, `the pin failed: ${answer?.error}`);
+assert.deepEqual(reaching('Emulation.setDeviceMetricsOverride'), [phoneSize]);
+// The same size again asks nothing.
+const pinsAsked = told('pin').length;
+assert.ok(!(await fromTools('Emulation.setDeviceMetricsOverride', phoneSize)).error);
+assert.equal(told('pin').length, pinsAsked, 'the same size was asked again');
+// A size the daemon cannot lay out: the agent hears why, and the page keeps its size.
+calls.length = 0;
+const refusal = 'a page of 1440x900 does not fit this browser window: … headless browser …';
+answer = fromTools('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await answerPin(refusal);
+answer = await answer;
+assert.equal(answer.error, refusal);
+assert.equal(reaching('Emulation.setDeviceMetricsOverride').length, 0, 'a refused size reached the page');
+// The window shows another tab of the agent's: it lets go of the size; back on the pinned tab, it takes it again.
+const other = makeTab(pinner.windowId);
+tabs.get(pinner.tabId).active = false;
+chromeEvents.tabsActivated.fire({ tabId: other.id, windowId: pinner.windowId });
+pin = await answerPin();
+assert.deepEqual(pin.bounds, { width: 0, height: 0 });
+tabs.get(other.id).active = false;
+tabs.get(pinner.tabId).active = true;
+chromeEvents.tabsActivated.fire({ tabId: pinner.tabId, windowId: pinner.windowId });
+pin = await answerPin();
+assert.deepEqual(pin.bounds, { width: 390, height: 844 });
+tabs.delete(other.id);
+// Mewla restarts: the window keeps the page's layout (nobody else is to put it back), and the hello lists the
+// size for the next daemon to lay out again.
+await hostMessage({ type: 'reflow', id: 'pinner', req: 'r-pin', bounds: { left: 1280, top: 0, width: 500, height: 844 }, zoom: 1 });
+calls.length = 0;
+port.onDisconnect.fire();
+await settle();
+assert.equal(callsOf('windows.update').filter(call => call.args[0] === pinner.windowId).length, 0, 'a window pinned by its agent was put back while Mewla was away');
+const hellos = told('hello').length;
+await reconnect(2200);
+assert.equal(told('hello').length, hellos + 1, 'the extension did not say hello again');
+assert.deepEqual(lastTold('hello').windows.find(window => window.id === 'pinner')?.pin, { width: 390, height: 844 });
+await hostMessage({ type: 'role', agent: true });
+// The agent lets go of the size: the daemon hears it.
+answer = fromTools('Emulation.clearDeviceMetricsOverride', {});
+pin = await answerPin();
+assert.deepEqual(pin.bounds, { width: 0, height: 0 });
+assert.ok(!(await answer).error);
+// A size pinned and then its tools' debugger gone (Chrome drops the size with it), the window kept for the person:
+// the daemon hears it let go. (A window that closes with its tools takes its size with it.)
+await hostMessage({ type: 'keep', id: 'pinner', keep: true });
+answer = fromTools('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+await answerPin();
+assert.ok(!(await answer).error);
+tools.onclose();
+pin = await answerPin();
+assert.deepEqual(pin.bounds, { width: 0, height: 0 });
+
 console.log = () => {};
 process.stdout.write('ok\n');
 process.exit(0);

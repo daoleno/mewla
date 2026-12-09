@@ -146,6 +146,11 @@ type workerDisplay struct {
 	notify       map[int]func(Reflow)
 	nextView     int
 	nextFit      int
+	// pin is the page size the agent pinned its page to (Pin), zero when it did
+	// not: the window keeps that page whoever views it, and the views show it
+	// whole. pinned is the size the window is laid out for now.
+	pin    image.Point
+	pinned image.Point
 }
 
 // NewService keeps its displays' files under root; empty means a short private
@@ -528,6 +533,9 @@ func (s *Service) Windows(worker string, n int) {
 	w.windows = n
 	if n > 0 {
 		w.restored = time.Time{}
+	} else {
+		// The page that was pinned went with its window.
+		w.pin, w.pinned = image.Point{}, image.Point{}
 	}
 	idle := w.windows == 0 && w.liveApps() == 0
 	w.mu.Unlock()
@@ -1090,12 +1098,7 @@ type viewFit struct {
 // closes), or puts the window back when none did.
 func (s *Service) takeLayoutBack(w *workerDisplay) {
 	w.mu.Lock()
-	next, nextID := viewFit{}, 0
-	for id, f := range w.fits {
-		if f.seq > next.seq {
-			next, nextID = f, id
-		}
-	}
+	next, nextID := w.newestFitLocked()
 	if nextID != 0 {
 		w.fitter = nextID
 	}
@@ -1105,6 +1108,17 @@ func (s *Service) takeLayoutBack(w *workerDisplay) {
 		return
 	}
 	s.reflow(w, next.width, next.height, next.dpr)
+}
+
+// newestFitLocked is the open view that asked for a layout last, and its id (0 when none did).
+func (w *workerDisplay) newestFitLocked() (viewFit, int) {
+	next, nextID := viewFit{}, 0
+	for id, f := range w.fits {
+		if f.seq > next.seq {
+			next, nextID = f, id
+		}
+	}
+	return next, nextID
 }
 
 // settled wakes the live Worker whose left page the person used and then left

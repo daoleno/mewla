@@ -48,8 +48,9 @@ func (s *Service) Detach() {}
 // StableRoot has no directory to give: only Linux has an agent screen.
 func StableRoot(string) (string, error) { return "", nil }
 
-func (*Service) SetReflower(Reflower)    {}
-func (*Service) PageHost(string, string) {}
+func (*Service) SetReflower(Reflower)       {}
+func (*Service) PageHost(string, string)    {}
+func (*Service) Pin(string, int, int) error { return nil }
 
 func (*Service) SetKeep(func(string, bool))         {}
 func (*Service) SetPersonDone(func(string, string)) {}

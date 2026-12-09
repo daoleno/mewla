@@ -29,6 +29,13 @@
  * is also kept while the Worker is open and its tools restart; the new tools
  * take it back ({type: "rejoin", id, relayUrl, worker} → {type: "rejoined", id,
  * message?}) with every tab in it.
+ *
+ * A page size an agent pins (a Playwright viewport) is asked of the daemon
+ * first ({type: "pin", id, req, bounds: {width, height}} → {type: "pinned", id,
+ * req, message?}; 0 x 0 lets go): on the agent screen it lays the window out for
+ * that page, which every view of the window then shows whole, or says why it
+ * cannot (the agent hears that, and the page keeps its size). The hello lists
+ * each window's pinned size again for the next daemon.
  */
 import { debugLog, drivenAt, openRelayConnection, sendAsPerson } from './relay.js';
 
@@ -115,6 +122,25 @@ const AGENT_KEEP_MS = 10 * 60_000;
 const INPUT_METHODS = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent']);
 let keepTimer;
 
+// Questions to the daemon waiting for its answer, by request (askHost).
+const asks = new Map();
+let nextAsk = 0;
+const ASK_MS = 15_000;
+
+/** Asks the daemon something and resolves to its answer, or to undefined with no daemon or no answer in time. */
+function askHost(message) {
+  if (!port)
+    return Promise.resolve(undefined);
+  const req = `a${++nextAsk}`;
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { asks.delete(req); resolve(undefined); }, ASK_MS);
+    asks.set(req, answer => { clearTimeout(timer); asks.delete(req); resolve(answer); });
+    tell({ ...message, req });
+  });
+}
+
+const sameSize = (a, b) => (a?.width ?? 0) === (b?.width ?? 0) && (a?.height ?? 0) === (b?.height ?? 0);
+
 function tell(message) {
   try { port?.postMessage(message); } catch (error) { debugLog('host gone', error); }
 }
@@ -143,6 +169,11 @@ class AgentWindow {
     this.keep = false;
     // The windows this agent's pages opened (a popup, a sign-in, a popup's own popup): they close with it.
     this.opened = new Set();
+    // The page sizes its agent pinned, by tab, and the size the window is laid out for (the active tab's, as the
+    // daemon took it); pins are asked one at a time.
+    this.pins = new Map();
+    this.pinned = undefined;
+    this._pinning = Promise.resolve();
     // The person's input runs one event at a time, in the order it came: a click's page offset takes a moment,
     // and the keys typed right after it must not reach the page before it.
     this._inputs = Promise.resolve();
@@ -181,6 +212,9 @@ class AgentWindow {
     this._onActivated = ({ tabId, windowId }) => {
       if (this.reflowed && windowId === this.windowId)
         void this._zoom(tabId, this.reflowed.zoom).catch(() => {});
+      // The window shows another tab: it takes that tab's pinned size, or lets go of the last one's.
+      if (windowId === this.windowId && (this.pins.size > 0 || this.pinned))
+        void this.pin(undefined, undefined).catch(error => debugLog('pin', error));
     };
     // A navigation's zoom reset reaches here before the page paints: the phone's zoom goes back at once.
     this._onZoomChange = ({ tabId, newZoomFactor }) => {
@@ -275,6 +309,51 @@ class AgentWindow {
     } catch (error) {
       tell({ type: 'reflowed', id: this.id, req, message: String(error?.message || error) });
     }
+  }
+
+  /**
+   * The agent pinned the page of a tab to `size` ({width, height}; null lets go): the window is laid out for the
+   * page of the tab it shows (the pinned tab is brought to the front), so the person's view shows that page, whole.
+   * It throws the daemon's refusal (a page larger than the window can be), and the tab keeps its earlier size. A
+   * window kept out of the way (no agent screen) is not laid out. With no tab, the window takes its active tab's.
+   */
+  pin(tabId, size) {
+    const run = async () => {
+      if (tabId === undefined)
+        return await this._pinActive();
+      const before = this.pins.get(tabId);
+      if (size) {
+        this.pins.set(tabId, size);
+        const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+        if (tab && !tab.active && tab.windowId === this.windowId && !this.minimize)
+          await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+      } else {
+        this.pins.delete(tabId);
+      }
+      try {
+        await this._pinActive();
+      } catch (error) {
+        if (before) this.pins.set(tabId, before);
+        else this.pins.delete(tabId);
+        throw error;
+      }
+    };
+    const job = this._pinning.then(run, run);
+    this._pinning = job.catch(() => {});
+    return job;
+  }
+
+  async _pinActive() {
+    if (this.minimize || this.windowId === undefined || this.closed)
+      return;
+    const [tab] = await chrome.tabs.query({ windowId: this.windowId, active: true }).catch(() => []);
+    const size = (tab && this.pins.get(tab.id)) || undefined;
+    if (sameSize(size, this.pinned))
+      return;
+    const answer = await askHost({ type: 'pin', id: this.id, bounds: size ?? { width: 0, height: 0 } });
+    if (answer?.message)
+      throw new Error(answer.message);
+    this.pinned = size;
   }
 
   /** Whether a window is this agent's window or one of its popups while laid out for the phone. */
@@ -580,6 +659,9 @@ async function onHostMessage(message) {
         tell({ type: 'input', id: message.id, message: 'the agent window is gone' });
       return;
     }
+    case 'pinned':
+      asks.get(message.req)?.(message);
+      return;
     case 'reflow': {
       const session = sessions.get(message.id);
       if (session)
@@ -638,9 +720,13 @@ function connectHost() {
     const error = chrome.runtime.lastError?.message;
     debugLog('native host disconnected', error);
     port = undefined;
-    // Nobody holds a window for a phone while Mewla is gone: put laid-out windows back for the agents.
+    for (const answer of [...asks.values()])
+      answer(undefined);
+    // Nobody holds a window for a phone while Mewla is gone: put laid-out windows back for the agents. A window laid
+    // out for the page its agent pinned keeps it (the next daemon takes it from the hello).
     for (const session of sessions.values())
-      void session._restore().catch(() => {});
+      if (!session.pinned)
+        void session._restore().catch(() => {});
     if (agentBrowser) {
       // Mewla is restarting or updating: the agents' windows keep working, for a while.
       keepTimer ??= setTimeout(() => {
@@ -656,7 +742,7 @@ function connectHost() {
   });
   const windows = [...sessions.values()]
     .filter(session => (session.connection || session.keep) && !session.closed)
-    .map(session => ({ id: session.id, worker: session.worker, windowId: session.windowId }));
+    .map(session => ({ id: session.id, worker: session.worker, windowId: session.windowId, ...(session.pinned ? { pin: session.pinned } : {}) }));
   tell({ type: 'hello', version: chrome.runtime.getManifest().version, windows });
   backoff = 1000;
 }

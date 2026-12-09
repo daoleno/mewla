@@ -562,6 +562,15 @@ remains, such as the floating window. Only when no view is left do the window
 and the monitor go back as they were, with what you typed, the page you
 reached and any captcha you solved still there. A desktop app is shown as it is; zoom in on it.
 
+**A page size the agent sets is what you see.** An agent testing a page at a
+given size (a phone's 390×844, a desktop's 1280×800: a Playwright viewport)
+gets a window of exactly that size, and your view shows that page, whole,
+scaled to your screen; your view's shape does not change it while the agent
+keeps that size. It lasts until the agent lets go of the size or its browser
+tools end, and through a restart of Mewla. A page wider than the agent's monitor
+(1280 pixels) or taller than 2240 is refused, and the agent is told to use a
+size within that or a headless browser of its own for a larger one.
+
 A page an agent leaves open for you (a sign-in, a code, a captcha, a payment)
 stays after its turn ends. Its Work card in Brain's thread then has a
 **Screen** button that opens Screen at that agent's view, so you don't have to

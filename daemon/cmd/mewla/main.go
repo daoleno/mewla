@@ -1160,6 +1160,14 @@ func runDaemon(args []string, stderr io.Writer) error {
 			(*also)(key, host)
 		}
 	}
+	// An agent pinned its page's size: its window on the agent screen takes it, and the person's views show
+	// that page whole (vdisplay's Pin).
+	agentUse.Bridge().Pin = func(key string, width, height int) error {
+		if worker := browserManager.WorkerOf(key); worker != "" {
+			return displayService.Pin(worker, width, height)
+		}
+		return nil
+	}
 	browserManager.SetSwitchHook(func() { go agentUse.Refresh() })
 	srv.SetBrowser(browserManager)
 	// What the screen, the displays, Chrome and the phone call a Worker
