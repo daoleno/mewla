@@ -302,8 +302,8 @@ message you send with a Work attached reaches Brain as a message about that Work
 (on an open Work it also answers what the Work asked). Your bubble in Brain's
 chat shows what you wrote, under the Work's title, which opens the Work. To talk
 to a Worker itself, open its Session from the Work's Process (the running round's
-**Session** button) and type there; Brain hears of it as your message on that
-Work.
+**Session** button) and type there; the Worker acts on it, and your message is
+kept on the Work, where Brain reads it the next time it looks at the Work.
 
 You never have to close
 finished Work: once Brain has read a result and nothing is pending, Mewla asks a
