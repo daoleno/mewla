@@ -91,6 +91,18 @@ describe("Brain's Work", () => {
     expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-q", action: "reply", text: "Mewla" });
   }, 20_000);
 
+  test("a long choice answers on a tap (its wrap inside the card: scripts/shots/work-choice-wrap.js)", async () => {
+    const long = "我们自己的 Cloudflare 账号 + 一个测试子域名，等 0G 按清单配好后再在正式站发一封验证邮件";
+    const daemon = brain();
+    Object.assign(daemon.current_work[0] as Record<string, unknown>, { choices: ["先不测", long], recommended: long });
+    const app = await workApp({ brain: daemon });
+    await openWork(app, "w-q");
+    await app.waitFor("id:work-ask");
+    await app.press(`id:work-action-answer-${long}`);
+    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_action").length === 1);
+    expect(framesOf(app.host.posts(), "brain_work_action")[0]).toMatchObject({ id: "w-q", action: "reply", text: long });
+  }, 20_000);
+
   test("asked something, the page opens on the ask: the question and its answers under the head, the thread in Process", async () => {
     const at = now();
     const daemon = brain();

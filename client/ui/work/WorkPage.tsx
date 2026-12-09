@@ -145,9 +145,9 @@ function AnswerChip(props: { action: BrainWorkAction; slip: () => BrainWorkSlip;
   const pick = () => Boolean(props.action.pick);
   return (
     <Button testID={actionTestID(props.action)} accessibilityLabel={pick() ? `${props.action.label}, Brain's pick` : props.action.label} disabled={actionOff(props.action, props.slip())} onPress={props.onPress}
-      class={`min-h-[44px] flex-row items-center gap-2 rounded-full px-4 active:opacity-80 disabled:opacity-40 ${pick() ? "bg-primary" : "border border-border"}`}>
-      <Text class={`text-body ${pick() ? "font-semibold text-primary-foreground" : ""}`}>{waiting() ? `${props.action.label} …` : props.action.label}</Text>
-      <If when={pick()}><Text testID="work-pick" class="text-caption text-primary-foreground opacity-70">Brain's pick</Text></If>
+      class={`min-h-[44px] max-w-full flex-row items-center gap-2 rounded-[22px] px-4 py-2.5 active:opacity-80 disabled:opacity-40 ${pick() ? "bg-primary" : "border border-border"}`}>
+      <Text class={`min-w-0 shrink text-body ${pick() ? "font-semibold text-primary-foreground" : ""}`}>{waiting() ? `${props.action.label} …` : props.action.label}</Text>
+      <If when={pick()}><Text testID="work-pick" class="shrink-0 text-caption text-primary-foreground opacity-70">Brain's pick</Text></If>
     </Button>
   );
 }
