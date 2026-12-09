@@ -29,6 +29,11 @@ import (
 // Redact changes so the next open discards the index and rebuilds it.
 const schemaVersion = 5
 
+// previousSchemaVersion is the schema an index is migrated from in the
+// background (Migrate): until then it is opened as it is and keeps answering.
+// Any other schema is deleted and rebuilt from the chat.
+const previousSchemaVersion = 4
+
 // refreshBatch is how many chat rows one Refresh transaction reads.
 const refreshBatch = 500
 
@@ -66,10 +71,15 @@ type Source interface {
 // serialize Refresh and queries.
 type Index struct {
 	db *sql.DB
+	// previous marks an index of previousSchemaVersion, read and caught up as
+	// it is while Migrate builds its replacement: it has no shown column, so
+	// Find renders and checks a candidate's body itself.
+	previous bool
 }
 
-// Open opens (creating, mode 0600) the index at path. An index written by a
-// different schemaVersion is deleted and recreated empty.
+// Open opens (creating, mode 0600) the index at path. An index of
+// previousSchemaVersion is opened as it is (Migrate replaces it); one written
+// by any other schemaVersion is deleted and recreated empty.
 func Open(path string) (*Index, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -82,6 +92,10 @@ func Open(path string) (*Index, error) {
 	if err := ix.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		_ = ix.Close()
 		return nil, err
+	}
+	if version == previousSchemaVersion {
+		ix.previous = true
+		return ix, nil
 	}
 	if version != 0 && version != schemaVersion {
 		_ = ix.Close()
@@ -260,11 +274,16 @@ func (ix *Index) refreshSource(ctx context.Context, src Source, name string) (ad
 			continue
 		}
 		shown := strings.TrimSpace(Shown(who, body))
-		res, err := conn.ExecContext(ctx,
-			`INSERT INTO msg(id, at, who, work_id, body, dedupe, backfilled, conv, shown) VALUES(?,?,?,?,?,?,?,?,?)
-			 ON CONFLICT(id) DO NOTHING`,
-			item.ID, at.UnixNano(), who, strings.TrimSpace(item.WorkID), body, dedupeKey(who, body), backfilled,
-			strings.TrimSpace(item.ThreadID), shown)
+		insert := `INSERT INTO msg(id, at, who, work_id, body, dedupe, backfilled, conv, shown) VALUES(?,?,?,?,?,?,?,?,?)
+			 ON CONFLICT(id) DO NOTHING`
+		args := []any{item.ID, at.UnixNano(), who, strings.TrimSpace(item.WorkID), body, dedupeKey(who, body), backfilled,
+			strings.TrimSpace(item.ThreadID), shown}
+		if ix.previous {
+			insert = `INSERT INTO msg(id, at, who, work_id, body, dedupe, backfilled, conv) VALUES(?,?,?,?,?,?,?,?)
+			 ON CONFLICT(id) DO NOTHING`
+			args = args[:len(args)-1]
+		}
+		res, err := conn.ExecContext(ctx, insert, args...)
 		if err != nil {
 			return added, false, err
 		}
@@ -275,7 +294,11 @@ func (ix *Index) refreshSource(ctx context.Context, src Source, name string) (ad
 		if err != nil {
 			return added, false, err
 		}
-		if _, err := conn.ExecContext(ctx, `INSERT INTO msg_fts(rowid, body, shown) VALUES(?,?,?)`, seq, body, shown); err != nil {
+		fts, ftsArgs := `INSERT INTO msg_fts(rowid, body, shown) VALUES(?,?,?)`, []any{seq, body, shown}
+		if ix.previous {
+			fts, ftsArgs = `INSERT INTO msg_fts(rowid, body) VALUES(?,?)`, ftsArgs[:2]
+		}
+		if _, err := conn.ExecContext(ctx, fts, ftsArgs...); err != nil {
 			return added, false, err
 		}
 		added++

@@ -112,6 +112,9 @@ func (ix *Index) Find(ctx context.Context, opts FindOptions) (FindResult, error)
 	if err != nil {
 		return FindResult{}, err
 	}
+	if ix.previous {
+		rows = shownRows(rows, terms)
+	}
 	result := FindResult{Total: len(rows), Hits: make([]FindHit, 0, min(len(rows), limit))}
 	for _, row := range rows[:min(len(rows), limit)] {
 		result.Hits = append(result.Hits, FindHit{
@@ -120,6 +123,28 @@ func (ix *Index) Find(ctx context.Context, opts FindOptions) (FindResult, error)
 		})
 	}
 	return result, nil
+}
+
+// shownRows is what an index of the previous schema matched on the stored
+// body, rendered as the app draws it and kept only where every term is still
+// there: the same hits the migrated index gives.
+func shownRows(rows []findRow, terms []string) []findRow {
+	kept := rows[:0]
+	for _, row := range rows {
+		row.shown = strings.TrimSpace(Shown(row.who, row.shown))
+		folded := strings.ToLower(strings.Join(strings.Fields(row.shown), " "))
+		all := true
+		for _, term := range terms {
+			if !strings.Contains(folded, strings.ToLower(term)) {
+				all = false
+				break
+			}
+		}
+		if all {
+			kept = append(kept, row)
+		}
+	}
+	return kept
 }
 
 type findRow struct {
@@ -133,11 +158,17 @@ func (ix *Index) candidateRows(ctx context.Context, terms []string, filters []st
 	var conds []string
 	var args []any
 	var match []string
+	// An index of the previous schema has no shown text: it matches the stored
+	// body, and Find renders and checks each candidate (shownRows).
+	column := "shown"
+	if ix.previous {
+		column = "body"
+	}
 	for _, term := range terms {
 		if utf8.RuneCountInString(term) >= ftsMinRunes {
-			match = append(match, `shown : "`+strings.ReplaceAll(term, `"`, `""`)+`"`)
+			match = append(match, column+` : "`+strings.ReplaceAll(term, `"`, `""`)+`"`)
 		} else {
-			conds = append(conds, `m.shown LIKE ? ESCAPE '\'`)
+			conds = append(conds, `m.`+column+` LIKE ? ESCAPE '\'`)
 			args = append(args, "%"+likeEscape(term)+"%")
 		}
 	}
@@ -149,7 +180,7 @@ func (ix *Index) candidateRows(ctx context.Context, terms []string, filters []st
 	args = append(args, filterArgs...)
 	args = append(args, maxCandidates)
 	rows, err := ix.db.QueryContext(ctx,
-		`SELECT m.id, m.conv, m.at, m.who, m.work_id, m.shown FROM msg m
+		`SELECT m.id, m.conv, m.at, m.who, m.work_id, m.`+column+` FROM msg m
 		 WHERE `+strings.Join(conds, " AND ")+`
 		 ORDER BY m.at DESC, m.seq DESC LIMIT ?`, args...)
 	if err != nil {

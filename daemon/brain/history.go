@@ -123,11 +123,16 @@ func (s *Service) findWorkInputsAsWritten(result memorysearch.FindResult, terms 
 	return result
 }
 
-// WarmHistory rebuilds a memory index left by another schema, so the first
-// search after an upgrade (Brain's or the person's) does not wait for it.
+// WarmHistory brings a memory index left by another schema up to date at
+// start, so the first search after an upgrade (Brain's or the person's) does
+// not wait for it. An index of the previous schema is migrated beside itself
+// and keeps answering meanwhile; an older one is rebuilt from the chat.
 func (s *Service) WarmHistory(ctx context.Context) error {
 	if s == nil || s.store == nil || !memorysearch.Stale(s.store.StateDir()) {
 		return nil
+	}
+	if migrated, err := memorysearch.Migrate(ctx, s.store.StateDir()); migrated || err != nil {
+		return err
 	}
 	return memorysearch.Use(ctx, s.store.StateDir(), s.store, func(*memorysearch.Index) error { return nil })
 }

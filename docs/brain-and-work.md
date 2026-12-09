@@ -431,9 +431,10 @@ Find searches what you and Brain wrote and Work results, as `mewla memory
 search` does ([below](#brains-memory-of-the-chat)), without the `context` rows.
 It matches the text as the chat shows it: Brain's and Work's formatting marks
 (`**`, backticks, `#`) are gone and a link is its words, never its address or a
-Work's id; your own messages are as you typed them. A search index from an
-earlier version is rebuilt on the first Find after an update. Sessions are not
-searched.
+Work's id; your own messages are as you typed them. After an update that
+changes the search index, Mewla rebuilds it in the background when it starts
+(about 12 s for 37,000 messages), and Find answers from the earlier index
+meanwhile. Sessions are not searched.
 
 ## Brain's memory of the chat
 
