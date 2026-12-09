@@ -5,7 +5,7 @@
 # installed that was not checked (NSH 0.5 also adds other platforms' runtimes on demand; the app's
 # builds use none of them).
 set -euo pipefail
-version="v0.8.1"
+version="v0.9.0"
 base="https://github.com/longbridge/nsh/releases/download/$version"
 home="${NSH_HOME:-$HOME/.nsh}"
 client="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,8 +21,8 @@ trap 'rm -rf "$work"' EXIT
 
 if [[ "$("$home/bin/nsh" --version 2>/dev/null | cut -d' ' -f2)" != "${version#v}" ]]; then
   case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) cli=$(fetch nsh-linux-x86_64.tar.gz 3c75ac3c33a3e1b589a920e7c13899b412e403387e4882f9ebca5d73a144b076) ;;
-    Darwin-arm64) cli=$(fetch nsh-macos-arm64.tar.gz 9ecbf28fb7ecca8793c07adda622df5aaed51bf16bdd148c98738750f2f12c55) ;;
+    Linux-x86_64) cli=$(fetch nsh-linux-x86_64.tar.gz d6fd87bed647299bafbe81da9b1f5d65a035e4c8af420a237c285cbd632cd200) ;;
+    Darwin-arm64) cli=$(fetch nsh-macos-arm64.tar.gz eed54ce5bdcafee33fcc99d63203b5bfcae478cb805c72df35c8b65aa27a9913) ;;
     *) echo "no NSH $version CLI for $(uname -sm)" >&2; exit 1 ;;
   esac
   # Never replaces someone's own NSH: an existing $NSH_HOME of another version is an error.
@@ -33,7 +33,7 @@ fi
 
 # The Android AARs (Gradle reads $NSH_HOME/embed/android/nsh(-dev).aar); since 0.5.0 the CLI archive no longer carries them.
 if [[ ! -f "$home/embed/android/.$version" ]]; then
-  embed=$(fetch nsh-embed-android.zip f507c3695f00cbfbdecf0341a8e6212648d0097722378b37841d59dfcf40e93e)
+  embed=$(fetch nsh-embed-android.zip aee36e3f63a01d04aee601e3437a744e6c2cc01aa27a85eaaf7c224f50f1e818)
   unzip -q "$embed" -d "$work/android"
   rm -rf "$home/embed/android" && mkdir -p "$home/embed/android"
   mv "$work/android/nsh-embed-android/nsh.aar" "$work/android/nsh-embed-android/nsh-dev.aar" "$home/embed/android/"
@@ -41,7 +41,7 @@ if [[ ! -f "$home/embed/android/.$version" ]]; then
 fi
 
 if [[ "${1:-}" == "--ios" ]]; then
-  embed=$(fetch nsh-embed-ios.zip c47a5af5240faca31dd94ddfb9c000bd3f7bdedd1152f32fb4109225c3ab0744)
+  embed=$(fetch nsh-embed-ios.zip edbc1a226b11c06199e9996288113ab1adff2239625fa1bf2f7af3444ad02b65)
   unzip -q "$embed" -d "$work/ios"
   rm -rf "$client/ios/Frameworks" && mkdir -p "$client/ios/Frameworks"
   for framework in NativeShell NativeShellDev; do
