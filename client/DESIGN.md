@@ -410,8 +410,24 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    zoom: the root is untouched. A browser without `currentCSSZoom` (an older Safari) keeps
    the app at its size: its legacy `zoom` was not proven here. The Mac window and the apps are native hosts
    that never load the page host, so they keep their sizes.
-10. **What else moves.** The floating screen stays in the right pane's
-   bottom-right corner (`leftInset`). A page's toast belongs to its page, so
+10. **What else moves.** An agent's screen on wide has a slot of its own
+   (`core/screen/dock.ts`, `ui/shell/screenSlot.ts`; owner 12-09: a preview
+   and Screen together left the preview 272 beside the strip, and the screen a
+   small box over empty space). With a preview showing (beside the thread or
+   on the stack) it stands below the preview, as wide as it (half the height
+   until moved, each keeping 200 and 240): the preview keeps its split of the
+   whole pane, and the screen is landscape, the shape a desktop page lays out
+   for. Otherwise it is a strip at the right of the right pane, the window's
+   full height (a thread's 760 kept, up to 480 with its gaps, until moved;
+   the page keeps 480). An agent's display fills its slot (its view's shape,
+   laid out again on any settled change, shorter included); a fixed-shape
+   screen (the Mac's own, a phone) fits at the top, centred. A handle
+   (`ui/shell/ScreenHandle.tsx`) between it and the page or preview drags it,
+   the arrows step 16, a double-click resets, and the width
+   (`mewla.wide.screenWidth`) or share (`mewla.wide.screenShare`) is kept on
+   the device. Docked, the window does not move; with no room for a slot it
+   floats in the right pane's bottom-right corner (`leftInset`), as on a
+   phone. A page's toast belongs to its page, so
    it is centred in the right pane. First run and pairing have no left pane
    (they are not the shell).
 11. **Keys at any width** with a hardware keyboard (`ui/shell/desktop/`):

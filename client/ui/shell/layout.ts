@@ -1,7 +1,6 @@
 import { computed, platform, safeArea, signal, Storage, windowSize } from "nsh";
 import { isAvailable as mobile } from "nsh/mobile";
 import { railEdge } from "../../core/shell/rail";
-import { screenDockWidth } from "../../core/screen/float";
 import { chosenPaneWidth, clampPaneWidth, defaultPaneWidth, MAC_PANE_WIDTH, nextWide, WIDE_MIN_WIDTH, PANE_WIDTH, PANE_WIDTH_KEY, showsListDetail } from "../../core/web/places";
 import { isMacApp } from "../mac/app";
 import { besideSplit, PREVIEW_BESIDE_MIN_WIDTH, PREVIEW_SHARE_KEY, previewSplit, storedShare } from "../../core/web/beside";
@@ -67,14 +66,13 @@ export function resetPaneWidth(): void {
 
 /** The right pane's width (the whole window on a phone), as laid out: what list + detail follows. */
 export const rightPaneWidth = signal(0);
+/** The right pane's height, as laid out: what a screen below a preview shares (core/screen/dock.ts). */
+export const rightPaneHeight = signal(0);
 
 /** The one stack's width: the right pane as laid out, else the window less the tray's pane. */
 export const stackWidth = computed(() => rightPaneWidth() || usableWidth() - (wide() ? paneWidth() : 0));
 
-/** The floating screen's strip at the right of the right pane on wide (core/screen/float.ts screenDockWidth); 0 where it floats over the page. */
-export const screenDock = computed(() => (wide() ? screenDockWidth(usableWidth() - paneWidth()) : 0));
-
-/** How many floating screens are up (0 or 1): while one is, a docked strip is kept free of the page. */
+/** How many floating screens are up (0 or 1): while one is, its slot is kept free of the page (ui/shell/screenSlot.ts). */
 export const floatsShown = signal(0);
 
 /** A list page shows the item it opens beside it (Git review › diff, Files › file): wide, with a right pane of 880 pt or more. */
@@ -100,8 +98,8 @@ export function setPreviewShare(value: number): void {
   void Storage.setItem(PREVIEW_SHARE_KEY, String(value)).catch(() => {});
 }
 
-/** The room the split shares: the right pane less a docked screen's strip. */
-export const splitRoom = computed(() => stackWidth() - (floatsShown() > 0 ? screenDock() : 0));
+/** The room the split shares: the whole right pane (a screen up while a preview shows stands below the preview, ui/shell/screenSlot.ts). */
+export const splitRoom = computed(() => stackWidth());
 
 /** The preview split's widths: the thread's and the preview's (core/web/beside.ts previewSplit). */
 export const previewWidths = computed(() => previewSplit(splitRoom(), previewShare()));

@@ -148,6 +148,8 @@ export class RemoteSession {
       controls?: boolean;
       /** How long the view keeps one size before the display is laid out for it (the floating window, while a finger resizes it). */
       fitSettleMs?: number;
+      /** A shorter view is laid out for too (a desktop's screen in its slot: no keyboard takes the height). */
+      fitShrink?: boolean;
     },
   ) {
     this.align = options.align;
@@ -402,7 +404,7 @@ export class RemoteSession {
 
   private fitNow(): void {
     const size = untracked(this.viewSize);
-    if (!this.options.reflow || !this.connection || !size || !shouldFit(this.fitted, size)) return;
+    if (!this.options.reflow || !this.connection || !size || !shouldFit(this.fitted, size, this.options.fitShrink)) return;
     // The viewer can say its size before the socket opens (on Android it usually does): then it is asked again on open.
     if (this.connection.control(fitMessage(size))) this.fitted = size;
   }

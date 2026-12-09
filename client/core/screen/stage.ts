@@ -76,14 +76,15 @@ export const MIN_FIT_HEIGHT = 160;
 /**
  * Whether a display should be laid out (again) for the view: the first time, when the width changes
  * (the phone turned, a window was resized) or the height grows. A height that only shrinks is the
- * keyboard coming up: the page keeps its layout and the view pans to the field instead.
+ * keyboard coming up: the page keeps its layout and the view pans to the field instead. With `shrink`
+ * (a desktop's screen in its slot, no keyboard to make room for) a shorter view is laid out again too.
  */
-export function shouldFit(last: StageSize | null, next: StageSize): boolean {
+export function shouldFit(last: StageSize | null, next: StageSize, shrink = false): boolean {
   if (next.width < MIN_FIT_WIDTH || next.height < MIN_FIT_HEIGHT || !(next.dpr > 0)) return false;
   if (!last) return true;
   if (Math.abs(next.width - last.width) >= 1) return true;
   if (Math.abs(next.dpr - last.dpr) > 0.01) return true;
-  return next.height - last.height >= 1;
+  return shrink ? Math.abs(next.height - last.height) >= 1 : next.height - last.height >= 1;
 }
 
 /**

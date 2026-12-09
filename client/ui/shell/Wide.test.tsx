@@ -593,4 +593,41 @@ describe("beside: a preview opens next to Brain's thread (core/web/beside.ts)", 
     expect(app.shows("id:home-header")).toBe(true);
     expect(app.shows("id:beside-pane >> id:page-back")).toBe(false);
   }, 30_000);
+
+  test("an agent's screen and a preview at once (owner 12-09, the Mac's 1512 x 860, left pane 280): the screen stands below the preview, which keeps its width; alone, a full-height strip; each has a handle", async () => {
+    const host_worker = { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: 1_762_840_800_000, process_id: 4242 };
+    const reply = { id: "a1", seq: 1, timestamp: new Date().toISOString(), kind: "assistant_message", role: "assistant", body: "I wrote [the plan](/home/me/worklog/plan.md)." };
+    const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const network = {
+      "GET http://127.0.0.1:1/display": json({ displays: [{ id: "w1", width: 1600, height: 1000, apps: 0, browser: 1, idle_s: 0 }], available: true, video: "webrtc" }),
+      "GET http://127.0.0.1:1/screen?video=webrtc": json({ supported: false, platform: "linux", name: "Desk", ready: false, video: "webrtc" }),
+    };
+    const app = await open(APP, { ...big, width: 1512, height: 860, storage: { ...paired, "mewla.wide.paneWidth": "280" }, network,
+      host: webHost({ brain: { chat_thread_id: "t-now", host_worker }, conversations: { "brain-host": [reply] }, worker_sessions: [running("w1", "api")] }) });
+    await app.waitFor("id:screen-float", { timeout: 10_000 });
+    // Alone: a strip at the right, the window's full height, the handle at its left.
+    await app.waitFor("id:screen-handle-x");
+    const strip = app.layout("id:screen-float")!;
+    expect(strip.height).toBeGreaterThan(800);
+    await app.drag("id:screen-handle-x", { x: -100, y: 0 });
+    await app.waitUntil(() => app.layout("id:screen-float")!.width > strip.width + 90);
+    // A preview opens: it keeps its split of the whole pane (it was 272 beside the strip), the screen below it, as wide.
+    await app.press("text:the plan");
+    await app.waitFor("id:beside-pane >> id:file-preview", { timeout: 10_000 });
+    await app.waitFor("id:screen-handle-y");
+    expect(app.shows("id:screen-handle-x")).toBe(false);
+    const preview = app.layout("id:beside-pane")!;
+    expect(preview.width).toBeGreaterThanOrEqual(540);
+    const below = app.layout("id:screen-float")!;
+    expect(below.y).toBeGreaterThan(240);
+    expect(below.x).toBeGreaterThanOrEqual(preview.x);
+    expect(below.x + below.width).toBeLessThanOrEqual(preview.x + preview.width);
+    expect(below.width).toBeGreaterThan(preview.width - 40);
+    // Its handle gives the screen more height.
+    await app.drag("id:screen-handle-y", { x: 0, y: -100 });
+    await app.waitUntil(() => app.layout("id:screen-float")!.height > below.height + 90);
+    // The preview closed: the strip again.
+    await app.press("id:beside-pane >> id:page-close");
+    await app.waitFor("id:screen-handle-x");
+  }, 30_000);
 });

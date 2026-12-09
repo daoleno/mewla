@@ -11,7 +11,9 @@ import { DesktopOverlays } from "./desktop/Overlays";
 import { LeftPane, PaneHandle } from "./LeftPane";
 import { SplitHandle } from "./SplitHandle";
 import { Rail } from "./Rail";
-import { beside, floatsShown, loadPaneWidth, loadPreviewShare, paneWidth, previewWidths, rightPaneWidth, screenDock, wide } from "./layout";
+import { beside, loadPaneWidth, loadPreviewShare, paneWidth, previewWidths, rightPaneHeight, rightPaneWidth, wide } from "./layout";
+import { loadScreenSlot, screenSlot } from "./screenSlot";
+import { ScreenHandle } from "./ScreenHandle";
 import { allBeside, crossBeside } from "../../core/web/beside";
 import { MenuHost } from "../kit/Menu";
 import { syncWebLocation, type PageSnapshot } from "./webLocation";
@@ -260,6 +262,7 @@ function Overlays(props: { bottomInset?: () => number }) {
 export function Shell() {
   loadPaneWidth();
   loadPreviewShare();
+  loadScreenSlot();
   // On the desktops and the web every place has a URL and the tab a title (SPEC §14.5).
   if (!mobile) syncWebLocation({ place: currentPlace, snapshot, pageTitle, serverId: () => current()?.id ?? null, restore });
   // Narrow to wide: an open tray becomes the left pane (§14.6), and the phone's overlay does not come back when narrowed again.
@@ -287,6 +290,14 @@ export function Shell() {
     const host = brain()?.host_worker?.id;
     if (host) untracked(() => followBrainHost(host));
   });
+  const strip = () => {
+    const slot = screenSlot();
+    return slot?.kind === "strip" ? slot.width : 0;
+  };
+  const below = () => {
+    const slot = screenSlot();
+    return slot?.kind === "below" ? slot.height : 0;
+  };
   return (
     // On the Mac the window is transparent: the left pane is the sidebar material, the right pane paper (DESIGN-MAC.md §3).
     <View class={isMacApp() ? "flex-1" : "flex-1 bg-background"}>
@@ -296,17 +307,27 @@ export function Shell() {
       <View class="flex-1 flex-row" style={{ paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
         <If when={wide()}><LeftPane /></If>
         <If when={wide()}><PaneHandle /></If>
-        {/* A floating screen docked on wide has its strip at the pane's right: the page lays out left of it. */}
-        <View testID="right-pane" class={isMacApp() ? "flex-1 bg-background" : "flex-1"} style={{ paddingRight: floatsShown() > 0 ? screenDock() : 0 }} onLayout={({ bounds }) => {
+        {/* An agent's screen on wide has its slot here (ui/shell/screenSlot.ts): a strip at the pane's right, or below the
+            preview; the page lays out beside it, a handle between them, and the floating window stands over the slot. */}
+        <View testID="right-pane" class={isMacApp() ? "flex-1 bg-background" : "flex-1"} onLayout={({ bounds }) => {
           rightPaneWidth.set(bounds.size.width);
+          rightPaneHeight.set(bounds.size.height);
           paneBottom.set(bounds.origin.y + bounds.size.height);
         }}>
           <View class="flex-1 flex-row">
-            <View class="h-full" style={!besideShown() ? { flex: 1 } : { width: previewWidths().thread }}><Stack /></View>
+            <View class="h-full flex-col" style={!besideShown() ? { flex: 1 } : { width: previewWidths().thread }}>
+              <Stack />
+              {/* A preview on the stack (no room beside the thread): the screen below it. */}
+              <If when={!besideShown() && below()}><ScreenHandle axis="y" /><View testID="screen-slot" style={{ height: below() }} /></If>
+            </View>
             {/* The handle between the thread and the preview. */}
             <If when={besideShown()}><SplitHandle /></If>
             {/* Kept while the split is up, so what it shows keeps its state under a page that covers both (Settings). */}
-            <If when={beside()}><View testID="beside-pane" class="h-full flex-1 flex-row overflow-hidden" style={{ display: besideShown() ? "flex" : "none" }}><BesideStack /></View></If>
+            <If when={beside()}><View testID="beside-pane" class="h-full flex-1 flex-col overflow-hidden" style={{ display: besideShown() ? "flex" : "none" }}>
+                <BesideStack />
+                <If when={besideShown() && below()}><ScreenHandle axis="y" /><View testID="screen-slot" style={{ height: below() }} /></If>
+              </View></If>
+            <If when={strip()}><ScreenHandle axis="x" /><View testID="screen-slot" class="h-full" style={{ width: strip() }} /></If>
           </View>
         </View>
       </View>

@@ -1,4 +1,5 @@
 import { cleanup, computed, effect, signal, Storage, Text, untracked, View, type JSX, lifecycle } from "nsh";
+import { isAvailable as mobile } from "nsh/mobile";
 import { floatPlaceholder, phoneMode } from "../../core/phone/setup";
 import {
   displayShown,
@@ -359,7 +360,8 @@ function RemoteContent(props: RemoteContentProps) {
   // An agent's display takes the window's own shape once it is large enough to lay a page out for (MIN_FIT), after a
   // resize has settled; the window keeps the shape it opened with, so the two never chase each other. No pointer handle
   // or zoom button: the window is for watching.
-  const session = new RemoteSession(props.server, { watch: target?.watch, worker: target?.worker, route: target?.route, align: "center", controls: false, reflow: display, fitSettleMs: display ? RESHAPE_SETTLE_MS : 0 });
+  // On a desktop there is no keyboard to make room for: the display is laid out again when its slot gets shorter too.
+  const session = new RemoteSession(props.server, { watch: target?.watch, worker: target?.worker, route: target?.route, align: "center", controls: false, reflow: display, fitSettleMs: display ? RESHAPE_SETTLE_MS : 0, fitShrink: display && !mobile });
   const shape = first.width > 0 && first.height > 0 ? first.width / first.height : 0;
   session.connect();
   // A view that ends while the app is in front tries again by itself (floatRetryDelay), and the window closes itself
@@ -433,6 +435,7 @@ function RemoteContent(props: RemoteContentProps) {
       menu={menu}
       bottomInset={props.bottomInset}
       leftInset={props.leftInset}
+      fills={() => display}
     >
       {(picture) => (
         <View class="flex-1">

@@ -10,7 +10,6 @@ import {
   anchoredScale,
   clampFloatFraction,
   dismissedDown,
-  dockedCorner,
   FLOAT_CONTROLS_MS,
   floatOrigin,
   floatSize,
@@ -24,7 +23,11 @@ import {
 } from "../../core/screen/float";
 import { Icon } from "../kit/Icon";
 import { showAlert } from "../shell/alert";
-import { floatsShown, screenDock } from "../shell/layout";
+import { slotFrame } from "../../core/screen/dock";
+import { paneBottom } from "../shell/below";
+import { floatsShown, previewWidths, rightPaneHeight, rightPaneWidth } from "../shell/layout";
+import { besideShown } from "../shell/nav";
+import { screenSlot } from "../shell/screenSlot";
 
 const EDGE = 12;
 /** Under the page header. */
@@ -77,6 +80,8 @@ export interface ScreenFloatProps {
   bottomInset?: () => number;
   /** What lies left of the window's area (the wide layout's left pane): it floats in the right pane. */
   leftInset?: () => number;
+  /** The screen is laid out for its view (an agent's display): in a slot on wide it fills the slot, whatever its shape. */
+  fills?: () => boolean;
   /** Draws the live view into the picture's exact size. */
   children: (picture: () => { width: number; height: number }) => JSX.Element;
 }
@@ -115,25 +120,29 @@ export function ScreenFloat(props: ScreenFloatProps) {
   const extra = () => props.extraHeight?.() ?? 0;
   untracked(() => floatsShown.set(floatsShown() + 1));
   cleanup(() => untracked(() => floatsShown.set(Math.max(0, floatsShown() - 1))));
-  // Docked on wide (SPEC §14.2): the strip at the right of the right pane, which the page leaves free.
-  const dock = () => screenDock();
-  const docked = () => dock() > 0;
-  const place = () => (docked() ? dockedCorner(corner()) : corner());
+  // In its slot on wide (ui/shell/screenSlot.ts, core/screen/dock.ts): a strip at the right of the right pane, or below
+  // the preview, which the page leaves free; the window stays there, the handle beside it sizes it.
+  const docked = () => screenSlot() !== null;
+  const place = () => corner();
   const ratio = () => (props.ratio() > 0 ? props.ratio() : 9 / 20);
+  /** The window's picture in its slot, in the window's coordinates; null while it floats. */
+  const dockFrame = () => {
+    const slot = screenSlot();
+    if (!slot) return null;
+    const window = windowSize();
+    const right = window.width - safeArea().right;
+    const bottom = paneBottom() ?? window.height - safeArea().bottom;
+    const top = bottom - rightPaneHeight();
+    const rect = slot.kind === "strip"
+      ? { left: right - slot.width, top, width: slot.width, height: bottom - top }
+      : { left: right - (besideShown() ? previewWidths().preview : rightPaneWidth()), top: bottom - slot.height, width: besideShown() ? previewWidths().preview : rightPaneWidth(), height: slot.height };
+    const frame = slotFrame({ width: rect.width, height: rect.height - extra() }, DOCK.gap, props.fills?.() ?? false, ratio());
+    return { x: rect.left + frame.x, y: rect.top + frame.y, width: frame.width, height: frame.height };
+  };
   const area = () => {
     const window = windowSize();
     const insets = safeArea();
     const keyboard = keyboardFrame().height;
-    if (docked()) {
-      // The strip's gaps are DOCK.gap; floatOrigin adds EDGE.
-      const inset = DOCK.gap - EDGE;
-      return {
-        left: window.width - insets.right - dock() + inset,
-        top: insets.top + inset,
-        right: window.width - insets.right - inset,
-        bottom: window.height - (keyboard > 0 ? keyboard : Math.max(insets.bottom, props.bottomInset?.() ?? 0)) - inset,
-      };
-    }
     return {
       left: Math.max(insets.left, props.leftInset?.() ?? 0),
       top: insets.top + HEADER,
@@ -141,18 +150,19 @@ export function ScreenFloat(props: ScreenFloatProps) {
       bottom: window.height - (keyboard > 0 ? keyboard : Math.max(insets.bottom, props.bottomInset?.() ?? 0)) - (props.typing?.() ? 0 : COMPOSER),
     };
   };
-  // The picture has the screen's exact shape, so it fills the window; the window never reaches the composer or the keyboard.
+  // The picture has the screen's exact shape (or, in a slot, the slot's, which a display takes), so it fills the
+  // window; the window never reaches the composer or the keyboard.
   const picture = () => {
+    const frame = dockFrame();
+    if (frame) return { width: frame.width, height: frame.height };
     const a = area();
-    if (docked()) {
-      // The strip's width, unless the height cannot hold that at the screen's shape.
-      const width = Math.max(0, Math.min(a.right - a.left - 2 * EDGE, (a.bottom - a.top - 2 * EDGE - extra()) * ratio()));
-      return { width, height: width / ratio() };
-    }
     return floatSize(ratio(), fraction(), { width: a.right - a.left, height: windowSize().height }, Math.max(0, a.bottom - a.top - 2 * EDGE - extra()));
   };
   const size = () => ({ width: picture().width, height: picture().height + extra() });
-  const origin = () => floatOrigin(place(), area(), size(), EDGE);
+  const origin = () => {
+    const frame = dockFrame();
+    return frame ? { x: frame.x, y: frame.y } : floatOrigin(place(), area(), size(), EDGE);
+  };
 
   // Every move is the window's transform, run natively: the layout changes only when a finger lets go.
   const glide = createMotion();
@@ -259,6 +269,11 @@ export function ScreenFloat(props: ScreenFloatProps) {
     },
     onPanResponderMove: (e, g) => {
       if (!moved && Math.abs(g.dx) <= TAP_SLOP && Math.abs(g.dy) <= TAP_SLOP && spread(e) === null) return;
+      // In its slot the window stays: a drag there is neither a tap nor a move.
+      if (untracked(docked)) {
+        moved = true;
+        return;
+      }
       if (!moved) cancelOpen();
       moved = true;
       untracked(() => {
@@ -279,6 +294,7 @@ export function ScreenFloat(props: ScreenFloatProps) {
         tapPicture();
         return;
       }
+      if (untracked(docked)) return;
       untracked(() => {
         if (resized !== null) {
           commitWidth(resized);
@@ -295,17 +311,15 @@ export function ScreenFloat(props: ScreenFloatProps) {
         const left = { x: start.x + g.dx, y: start.y + g.dy };
         const box = size();
         const center = { x: left.x + g.vx * FLICK + box.width / 2, y: left.y + g.vy * FLICK + box.height / 2 };
-        if (!docked() && dismissedDown(center, { dx: g.dx, dy: g.dy }, area())) {
+        if (dismissedDown(center, { dx: g.dx, dy: g.dy }, area())) {
           void glide.play({ keyframes: { translateX: [g.dx, g.dx], translateY: [g.dy, windowSize().height - start.y], opacity: [1, 0] }, duration: motion.dur.base, easing: EXIT }).then(() => {
             props.onHide();
             glide.reset();
           });
           return;
         }
-        const nearest = nearestFloatCorner(center, area());
-        // Docked, the strip has one side: only top or bottom changes, and the side kept is the one it had.
-        const next = docked() ? (`${nearest.split("-")[0]}-${corner().split("-")[1]}` as FloatCorner) : nearest;
-        const end = floatOrigin(docked() ? dockedCorner(next) : next, area(), box, EDGE);
+        const next = nearestFloatCorner(center, area());
+        const end = floatOrigin(next, area(), box, EDGE);
         corner.set(next);
         settle({ tx: left.x - end.x, ty: left.y - end.y });
         void Storage.setItem(FLOAT_CORNER_KEY, next).catch(() => undefined);

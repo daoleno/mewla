@@ -7,7 +7,6 @@ import {
   FLOAT_WIDE,
   FLOAT_WIDE_LARGE,
   clampFloatFraction,
-  dockedCorner,
   screenDockWidth,
   displayShown,
   displaySource,
@@ -300,12 +299,6 @@ describe("the dock on wide", () => {
     expect(screenDockWidth(1080)).toBe(320);
     // A 1920 screen: the strip stops at 480, the page has the rest.
     expect(screenDockWidth(1600)).toBe(512);
-  });
-
-  test("docked, a corner keeps its side of top and bottom", () => {
-    expect(dockedCorner("top-left")).toBe("top-right");
-    expect(dockedCorner("bottom-left")).toBe("bottom-right");
-    expect(dockedCorner("top-right")).toBe("top-right");
   });
 });
 

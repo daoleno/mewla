@@ -687,9 +687,14 @@ with the screen, and on that screen's own page.
   the front or the agent uses a screen anew. Screen then says why: open it
   from the Work card or the Screen list.
 - **Move it** by dragging: it snaps to a corner and remembers its corner and
-  size. It starts at the bottom right, above the composer; on a wide window,
-  in the right pane's bottom-right corner. It stays above the composer and the
-  keyboard.
+  size. It starts at the bottom right, above the composer. It stays above the
+  composer and the keyboard.
+- **On a wide window it has a place of its own** and covers nothing: a column
+  at the right, the window's full height, beside the page; with a file open
+  (beside Brain's chat or on its own), below the file, as wide as it. An
+  agent's display is laid out for that place and fills it. Drag the line
+  beside or above it (or use the arrow keys on it) to give it more or less
+  room; a double-click puts it back. The size is kept on that device.
 - **Tap the title** to go to the next screen when several agents use one.
   **Double-tap** to go between the default and a large size. The handle in the
   inner corner resizes it, the shape locked. **Open** opens that screen's own
