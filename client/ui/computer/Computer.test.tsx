@@ -281,8 +281,8 @@ describe("The computer page", () => {
 
 describe("Calendar on the computer page", () => {
   const APP = "../FakeDaemonApp.tsx";
-  const row = async (daemon: Record<string, unknown>) => {
-    const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost({ brain: {}, ...daemon }) });
+  const row = async (daemon: Record<string, unknown>, clock?: { time: number }) => {
+    const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost({ brain: {}, ...daemon }), ...(clock ? { clock } : {}) });
     await app.waitFor("id:home-cat", { timeout: 10_000 });
     await app.press("id:home-cat");
     await app.waitFor("id:computer-page");
@@ -298,11 +298,12 @@ describe("Calendar on the computer page", () => {
   }, 30_000);
 
   test("says how many items are today, and opens Calendar", async () => {
-    // Both on the phone's today (Asia/Shanghai, +8): minutes ahead fell either side of its midnight when a run
-    // came at 16:00 UTC (11-21, 12-04), and the count said 1. In the day's last hour they are minutes back instead.
-    const intoDay = (Date.now() + 8 * 3_600_000) % 86_400_000;
-    const side = intoDay < 23 * 3_600_000 ? 1 : -1;
-    const app = await row({ calendar_items: [item("Call the bank", side * 0.01), item("Water the plants", side * 0.02)] });
+    // The app's clock is pinned to 14:00 in Shanghai (06:00 UTC) with both items an hour or two ahead: today on a phone
+    // at +8 or at UTC, and never due. On the wall clock they fell either side of midnight (11-21, 12-04: the count
+    // said 1), and in the day's last hour, put minutes back, a due reminder's alert covered the cat (12-09).
+    const now = Date.UTC(2026, 11, 9, 6, 0);
+    const at = (hours: number) => { const when = new Date(now + hours * 3_600_000).toISOString(); return { notify_at: when, next_at: when }; };
+    const app = await row({ calendar_items: [item("Call the bank", 0, at(1)), item("Water the plants", 0, at(2))] }, { time: now });
     await app.waitFor("id:computer-calendar");
     await app.waitUntil(() => app.texts().includes("2"), { timeout: 10_000 });
     await app.press("id:computer-calendar");
