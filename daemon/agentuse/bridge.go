@@ -69,6 +69,9 @@ type hostMessage struct {
 	Front bool `json:"front,omitempty"`
 	// Host, in a reflowed or page message, is the active tab's host name.
 	Host string `json:"host,omitempty"`
+	// Pins, in a connect or rejoin, says the daemon lays the window out for a
+	// page size its agent pins (a pin message), so the extension asks first.
+	Pins bool `json:"pins,omitempty"`
 	// Keep, in a keep message, keeps the window open when its agent's
 	// browser tools let go of it (a page left for the person), or not.
 	Keep bool `json:"keep,omitempty"`
@@ -880,7 +883,7 @@ func (b *Bridge) connect(ctx context.Context, relayURL, client, worker string, b
 			}
 		}
 	}
-	if err := host.send(hostMessage{Type: "connect", ID: id, RelayURL: relayURL, Client: client, Label: label, Bounds: bounds, Worker: worker}); err != nil {
+	if err := host.send(hostMessage{Type: "connect", ID: id, RelayURL: relayURL, Client: client, Label: label, Bounds: bounds, Worker: worker, Pins: b.Pin != nil && bounds != nil}); err != nil {
 		b.release(id)
 		return fmt.Errorf("couldn't reach the extension: %w", err)
 	}
@@ -945,7 +948,7 @@ func (b *Bridge) rejoin(ctx context.Context, host *bridgeHost, id, relayURL, cli
 		delete(b.waiting, id)
 		b.mu.Unlock()
 	}()
-	if err := host.send(hostMessage{Type: "rejoin", ID: id, RelayURL: relayURL, Client: client, Worker: worker}); err != nil {
+	if err := host.send(hostMessage{Type: "rejoin", ID: id, RelayURL: relayURL, Client: client, Worker: worker, Pins: b.Pin != nil}); err != nil {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, rejoinWait)

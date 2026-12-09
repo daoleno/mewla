@@ -5,6 +5,7 @@ import (
 	"image"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
@@ -281,6 +282,13 @@ func (a *AgentWindows) Back(worker string) error {
 }
 
 // reflowState is how the owner's window is shown, for its views.
+// reflowStateLocked is reflowState under mu.
+func (o *windowOwner) reflowStateLocked(mu *sync.Mutex) vdisplay.Reflow {
+	mu.Lock()
+	defer mu.Unlock()
+	return o.reflowState()
+}
+
 func (o *windowOwner) reflowState() vdisplay.Reflow {
 	if o.fit.front {
 		return vdisplay.Reflow{Front: true, Host: o.fit.host}

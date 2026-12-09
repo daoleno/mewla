@@ -1160,14 +1160,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 			(*also)(key, host)
 		}
 	}
-	// An agent pinned its page's size: its window on the agent screen takes it, and the person's views show
-	// that page whole (vdisplay's Pin).
-	agentUse.Bridge().Pin = func(key string, width, height int) error {
-		if worker := browserManager.WorkerOf(key); worker != "" {
-			return displayService.Pin(worker, width, height)
-		}
-		return nil
-	}
 	browserManager.SetSwitchHook(func() { go agentUse.Refresh() })
 	srv.SetBrowser(browserManager)
 	// What the screen, the displays, Chrome and the phone call a Worker
@@ -1224,6 +1216,18 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// their Workers as soon as they open, viewed, held and stopped as Linux's
 	// monitors are, through the same /display contract.
 	agentWindows := screenService.AgentWindows()
+	// An agent pinned its page's size: its window takes it, and the person's views show that page whole (on the
+	// Linux agent screen, vdisplay's Pin; on a Mac's agent display, AgentWindows.Pin while a view is open).
+	var pinMac atomic.Pointer[func(key string, width, height int) error]
+	agentUse.Bridge().Pin = func(key string, width, height int) error {
+		if worker := browserManager.WorkerOf(key); worker != "" {
+			return displayService.Pin(worker, width, height)
+		}
+		if pin := pinMac.Load(); pin != nil {
+			return (*pin)(key, width, height)
+		}
+		return nil
+	}
 	// A Worker's window goes with its session, not with its last answer.
 	if agentWindows != nil {
 		bindAgentScreenLifetime(controlHandler, browserManager, displayService, agentWindows)
@@ -1260,6 +1264,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 			return image.Rect(c.Left, c.Top, c.Left+c.Width, c.Top+c.Height), got.Host, nil
 		})
 		browserManager.SetHandOff(agentWindows.HandOff)
+		pin := agentWindows.Pin
+		pinMac.Store(&pin)
 		hear := agentWindows.PageHost
 		pageHost.Store(&hear)
 		agentWindows.SetIdleClose(vdisplay.IdleClose, screenClosed)

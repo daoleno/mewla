@@ -337,6 +337,10 @@ type windowOwner struct {
 	// settle wakes the agent that left the page once the person's use of it
 	// settles (vdisplay.Settle).
 	settle vdisplay.Settle
+	// pin is the page size the agent pinned the page of its window pinKey to
+	// (Pin), zero when it did not: a view lays the window out for that page.
+	pin    image.Point
+	pinKey string
 }
 
 // A window laid out for a person's view on a Mac's agent display: the display
@@ -357,6 +361,16 @@ const (
 	// macMaxShape is the most either side of the agent display grows to (agentDisplayMaxPixels on a Mac).
 	macMaxShape = 3200
 )
+
+// macPinRefusal says why an agent cannot pin its page to width x height
+// points on a Mac's agent display, or nil when it can.
+func macPinRefusal(width, height int) error {
+	maxH := macMaxShape - macMenuBar - macReflowChrome
+	if width <= macMaxShape && height <= maxH && width*height <= macMaxShapePixels {
+		return nil
+	}
+	return fmt.Errorf("a page of %dx%d does not fit this browser window: the person watches it in Mewla's Screen and sees the whole page, which here is at most %dx%d points and %d of them. Use a size within that (1280x800 or 1440x900 for a desktop, 390x844 for a phone), or test a larger page in a headless browser of your own (a Playwright script with its own viewport)", width, height, macMaxShape, maxH, macMaxShapePixels)
+}
 
 // macShape is the page's size in points, and the agent display's, for a
 // person's view of width x height points. ok is false for a view too small to
@@ -379,6 +393,17 @@ type windowFit struct {
 	// front: the window is on the person's own screen (Front), not laid out
 	// for a view: the view shows its place on the agent display.
 	front bool
+	// page, for a window laid out for the page its agent pinned (Pin): that
+	// page's area at the top left of content, which the view shows.
+	page image.Rectangle
+}
+
+// shown is what a view shows of a window laid out for it: its page.
+func (f windowFit) shown() image.Rectangle {
+	if !f.page.Empty() {
+		return f.page
+	}
+	return f.content
 }
 
 type windowsClosed struct {
@@ -538,8 +563,22 @@ func (a *AgentWindows) fitWindow(worker string, owner *windowOwner, display imag
 		key = list[0].key
 	}
 	previous := a.shapeOwner
+	pin := image.Point{}
+	if owner.pinKey == key {
+		pin = owner.pin
+	}
+	laid := owner.fit
 	a.mu.Unlock()
 	page, size, ok := macShape(width, height)
+	if pin != (image.Point{}) {
+		// The agent pinned its page: the window is laid out for that page whatever the view's shape, which only
+		// scales it. Laid out for it already, nothing changes.
+		if laid.key == key && laid.page.Size() == pin && previous == worker {
+			return owner.reflowStateLocked(&a.mu)
+		}
+		page = image.Pt(max(pin.X, macMinReflowWidth), pin.Y)
+		size, ok = image.Pt(page.X, page.Y+macMenuBar+macReflowChrome), true
+	}
 	shaper, canShape := a.viewer.(agentDisplayShaper)
 	if reflow == nil || key == "" || !ok || !canShape || !(dpr > 0) {
 		return vdisplay.Reflow{}
@@ -574,10 +613,16 @@ func (a *AgentWindows) fitWindow(worker string, owner *windowOwner, display imag
 		a.unfit(owner)
 		return vdisplay.Reflow{}
 	}
-	logger.Debug("laid a window out for the person's view", slog.String("worker", worker), slog.Int("width", width), slog.Int("height", height), slog.String("display", bounds.String()), slog.String("page", content.String()))
+	fit := windowFit{key: key, content: content, zoom: 1, host: host}
+	if pin != (image.Point{}) {
+		// The page is drawn at the window's top left (Chrome's narrowest window may be wider). Its size is the
+		// agent's own: the agent is not told the window was laid out.
+		fit.page = image.Rectangle{Min: content.Min, Max: content.Min.Add(pin)}.Intersect(content)
+	}
+	logger.Debug("laid a window out for the person's view", slog.String("worker", worker), slog.Int("width", width), slog.Int("height", height), slog.String("display", bounds.String()), slog.String("page", content.String()), slog.String("pin", pin.String()))
 	a.mu.Lock()
-	owner.fit = windowFit{key: key, content: content, zoom: 1, host: host}
-	owner.relaid = true
+	owner.fit = fit
+	owner.relaid = pin == (image.Point{})
 	a.mu.Unlock()
 	a.tellFit(owner)
 	return vdisplay.Reflow{On: true, Host: host}
@@ -623,7 +668,8 @@ func (a *AgentWindows) unfitWindow(owner *windowOwner) {
 	fit := owner.fit
 	owner.fit = windowFit{}
 	owner.fitter = 0
-	if fit.key != "" && !fit.front {
+	// A pinned page keeps its size wherever its window is: nothing for the agent to hear.
+	if fit.key != "" && !fit.front && fit.page.Empty() {
 		owner.relaid = true
 	}
 	reflow := a.reflow
@@ -653,6 +699,59 @@ func (a *AgentWindows) unfitWindow(owner *windowOwner) {
 		}
 	}
 	a.tellFit(owner)
+}
+
+// Pin keeps the page of the window with key at width x height points: its
+// agent pinned the page's size (a Playwright viewport, which Chrome draws at
+// the window's top left whatever the window's size). While a person views the
+// window, the agent display and the window take that page's size, so the view
+// shows the page the agent tests, whole, scaled to the view's shape (which no
+// longer lays the window out). A page larger than the agent display can be is
+// refused with what to do instead. 0 x 0 lets go: an open view lays the window
+// out in its own shape again. A window that is not on the agent display has
+// nothing to lay out.
+func (a *AgentWindows) Pin(key string, width, height int) error {
+	a.mu.Lock()
+	w := a.windows[key]
+	var owner *windowOwner
+	if w != nil {
+		owner = a.owners[w.worker]
+	}
+	a.mu.Unlock()
+	if owner == nil {
+		return nil
+	}
+	size := image.Pt(width, height)
+	if width <= 0 || height <= 0 {
+		size = image.Point{}
+	} else if err := macPinRefusal(width, height); err != nil {
+		return err
+	}
+	owner.fitMu.Lock()
+	defer owner.fitMu.Unlock()
+	a.mu.Lock()
+	changed := owner.pin != size || (size != (image.Point{}) && owner.pinKey != key)
+	owner.pin, owner.pinKey = size, key
+	if size == (image.Point{}) {
+		owner.pinKey = ""
+	}
+	next, nextID := viewShape{}, 0
+	for id, s := range owner.asked {
+		if s.seq > next.seq {
+			next, nextID = s, id
+		}
+	}
+	front := owner.front
+	if nextID != 0 && !front {
+		owner.fitter = nextID
+	}
+	a.mu.Unlock()
+	// Nobody views it (it is laid out when someone does), or the person has it on their own screen.
+	if !changed || nextID == 0 || front {
+		return nil
+	}
+	a.fitWindow(w.worker, owner, image.Rectangle{}, next.width, next.height, next.dpr)
+	return nil
 }
 
 // keyOf is the Worker's newest window, which its view shows.
@@ -693,6 +792,9 @@ func (a *AgentWindows) Closed(key string) {
 		return
 	}
 	delete(a.windows, key)
+	if owner := a.owners[w.worker]; owner != nil && owner.pinKey == key {
+		owner.pin, owner.pinKey = image.Point{}, ""
+	}
 	if len(a.windowsOfLocked(w.worker)) == 0 {
 		a.dropOwnerLocked(w.worker)
 	}
@@ -1480,7 +1582,7 @@ func (v *windowView) part(rect image.Rectangle) (fit windowFit, place, shown ima
 		}
 		return windowFit{}, place, place
 	}
-	return fit, v.fittedPart(fit.content), fit.content
+	return fit, v.fittedPart(fit.content), fit.shown()
 }
 
 // pageArea is the page's area of the window at place, looked up at most

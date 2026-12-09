@@ -30,10 +30,11 @@
  * take it back ({type: "rejoin", id, relayUrl, worker} → {type: "rejoined", id,
  * message?}) with every tab in it.
  *
- * A page size an agent pins (a Playwright viewport) is asked of the daemon
+ * A page size an agent pins (a Playwright viewport) in a window the daemon
+ * lays out for it (its connect or rejoin says pins: true) is asked of it
  * first ({type: "pin", id, req, bounds: {width, height}} → {type: "pinned", id,
- * req, message?}; 0 x 0 lets go): on the agent screen it lays the window out for
- * that page, which every view of the window then shows whole, or says why it
+ * req, message?}; 0 x 0 lets go): it lays the window out for that page (on a
+ * Mac, while a person views it), which the views then show whole, or says why it
  * cannot (the agent hears that, and the page keeps its size). The hello lists
  * each window's pinned size again for the next daemon.
  */
@@ -173,6 +174,8 @@ class AgentWindow {
     // daemon took it); pins are asked one at a time.
     this.pins = new Map();
     this.pinned = undefined;
+    // The daemon lays this window out for its agent's pinned page (connect or rejoin with pins: true).
+    this.laysOut = false;
     this._pinning = Promise.resolve();
     // The person's input runs one event at a time, in the order it came: a click's page offset takes a moment,
     // and the keys typed right after it must not reach the page before it.
@@ -315,8 +318,8 @@ class AgentWindow {
    * The agent pinned the page of a tab to `size` ({width, height}; null lets go): the window is laid out for the
    * page of the tab it shows (the pinned tab is brought to the front), so the person's view shows that page, whole.
    * It throws the daemon's refusal (a page larger than the window can be), and the tab keeps its earlier size. Only
-   * the agent browser's windows, on the agent screen, are laid out: a window in the person's own Chrome keeps its
-   * size. With no tab, the window takes its active tab's.
+   * a window the daemon said it lays out (an agent screen's, a Mac agent display's) is asked about: any other keeps
+   * its size. With no tab, the window takes its active tab's.
    */
   pin(tabId, size) {
     const run = async () => {
@@ -326,7 +329,7 @@ class AgentWindow {
       if (size) {
         this.pins.set(tabId, size);
         const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-        if (tab && !tab.active && tab.windowId === this.windowId && agentBrowser && !this.minimize)
+        if (tab && !tab.active && tab.windowId === this.windowId && this.laysOut && !this.minimize)
           await chrome.tabs.update(tabId, { active: true }).catch(() => {});
       } else {
         this.pins.delete(tabId);
@@ -345,7 +348,7 @@ class AgentWindow {
   }
 
   async _pinActive() {
-    if (!agentBrowser || this.minimize || this.windowId === undefined || this.closed)
+    if (!this.laysOut || this.minimize || this.windowId === undefined || this.closed)
       return;
     const [tab] = await chrome.tabs.query({ windowId: this.windowId, active: true }).catch(() => []);
     const size = (tab && this.pins.get(tab.id)) || undefined;
@@ -389,7 +392,8 @@ class AgentWindow {
     await chrome.windows.update(this.windowId, { ...(this.bounds ?? reflowed.saved), state: 'normal' }).catch(() => {});
   }
 
-  async open({ relayUrl, bounds, label }) {
+  async open({ relayUrl, bounds, label, pins }) {
+    this.laysOut = !!pins;
     const options = { url: 'about:blank', type: 'normal', focused: false };
     this.minimize = !bounds;
     if (!bounds) options.state = 'minimized';
@@ -463,7 +467,8 @@ class AgentWindow {
    * every tab in it, where it is. Tools that still hold a window that is not kept are another agent's at work: the
    * new ones get a window of their own.
    */
-  async rejoin({ relayUrl }) {
+  async rejoin({ relayUrl, pins }) {
+    this.laysOut = !!pins;
     if (this.closed || (this.connection && !this.keep))
       throw new Error('the window is not kept for its agent\'s tools');
     const tabs = (await chrome.tabs.query({ windowId: this.windowId })).filter(tab => !isNonDebuggableUrl(tab.url));
@@ -550,8 +555,9 @@ class AgentWindow {
     const send = (m, p) => this.connection ? this.connection.inputTo(tab.id, m, p) : sendAsPerson(tab.id, m, p);
     const event = { ...params };
     if (method === 'Input.dispatchMouseEvent') {
-      // What lies above and beside the page in the window: its tabs, toolbar and any infobar.
-      const offset = await send('Runtime.evaluate', {
+      // What lies above and beside the page in the window: its tabs, toolbar and any infobar. A page its agent pinned
+      // to a size (this.pinned) measures that size, not its window's, so the window and the tab say it then.
+      const offset = this.pinned ? await this._chromeOffset(tab) : await send('Runtime.evaluate', {
         expression: '[window.outerWidth - window.innerWidth, window.outerHeight - window.innerHeight]',
         returnByValue: true,
       }).catch(() => undefined);
@@ -563,6 +569,14 @@ class AgentWindow {
     }
     await send(method, event);
     return '';
+  }
+
+  /** The window's tabs and toolbar beside and above its tab's page, as Chrome measures the window and the tab. */
+  async _chromeOffset(tab) {
+    const window = await chrome.windows.get(this.windowId).catch(() => undefined);
+    if (!window || !tab.width || !tab.height)
+      return undefined;
+    return { result: { value: [Math.max(0, window.width - tab.width), Math.max(0, window.height - tab.height)] } };
   }
 
   /** Keeps the window open when its agent's tools let go of it (on), or not; and tells the host of its page. */

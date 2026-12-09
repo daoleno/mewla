@@ -45,6 +45,8 @@ let holdCreate = null;
 const port = { sent: [], onMessage: event(), onDisconnect: event(), postMessage(message) { this.sent.push(message); } };
 let manifestVersion = '0.4.1';
 let refuseInput = '';
+// What a page measures of its window (outer less inner): a page pinned to a size measures that size, not its window's.
+let measured;
 const chromeEvents = {
   windowsFocus: event(), windowsRemoved: event(), tabsCreated: event(), tabsUpdated: event(), tabsActivated: event(),
   tabsZoom: event(), tabsRemoved: event(), debuggerEvent: event(), debuggerDetach: event(),
@@ -100,7 +102,7 @@ globalThis.chrome = {
     sendCommand: async (target, method, params) => {
       if (method === 'Runtime.evaluate') {
         await new Promise(resolve => setTimeout(resolve, 20));
-        return { result: { value: [0, TOP_BAR] } };
+        return { result: { value: measured ?? [0, TOP_BAR] } };
       }
       if (refuseInput) throw new Error(refuseInput);
       record('debugger.sendCommand', target, method, params);
@@ -456,7 +458,20 @@ const reconnect = async ms => {
   await settle();
 };
 await reconnect(1100);
-const pinner = await connect('pinner', { left: 1280, top: 0, width: 1280, height: 800 });
+// A window the daemon does not lay out (the person's own Chrome, an older daemon): the size goes to the page as it
+// is, nothing asked.
+const outsider = await connect('outsider', { left: 0, top: 0, width: 1280, height: 800 });
+const outsiderTools = sockets.at(-1);
+outsiderTools.onmessage({ data: JSON.stringify({ id: 90, method: 'chrome.debugger.attach', params: [{ tabId: outsider.tabId }, '1.3'] }) });
+await settle();
+outsiderTools.onmessage({ data: JSON.stringify({ id: 91, method: 'chrome.debugger.sendCommand', params: [{ tabId: outsider.tabId }, 'Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false }] }) });
+for (let i = 0; i < 20 && !outsiderTools.sent.some(message => message.id === 91); i++) await settle();
+assert.ok(outsiderTools.sent.some(message => message.id === 91 && !message.error), "a size in a window the daemon does not lay out failed");
+assert.equal(told('pin').length, 0, 'a window the daemon does not lay out was asked about');
+await hostMessage({ type: 'disconnect', id: 'outsider' });
+await hostMessage({ type: 'connect', id: 'pinner', relayUrl: 'ws://127.0.0.1:1/relay', worker: 'pinner', label: 'pinner', bounds: { left: 1280, top: 0, width: 1280, height: 800 }, pins: true });
+const pinner = { windowId: lastTold('connected').windowId };
+pinner.tabId = [...tabs.values()].find(tab => tab.windowId === pinner.windowId).id;
 const tools = sockets.at(-1);
 let nextCommand = 100;
 // One of Playwright's commands through the relay; resolves to the relay's answer.
@@ -474,12 +489,6 @@ const fromTools = async (method, params, tabId = pinner.tabId) => {
 const reaching = method => callsOf('debugger.sendCommand').filter(call => call.args[1] === method).map(call => call.args[2]);
 tools.onmessage({ data: JSON.stringify({ id: nextCommand++, method: 'chrome.debugger.attach', params: [{ tabId: pinner.tabId }, '1.3'] }) });
 await settle();
-// In the person's own Chrome (not the agent browser) the size goes to the page as it is: nothing is asked.
-let outside = await fromTools('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
-assert.ok(outside && !outside.error, `a size in the person's Chrome failed: ${outside?.error}`);
-assert.equal(told('pin').length, 0, "a window in the person's Chrome was laid out for its page");
-outside = await fromTools('Emulation.clearDeviceMetricsOverride', {});
-assert.equal(told('pin').length, 0);
 await hostMessage({ type: 'role', agent: true });
 // The daemon's answer to the next pin, once asked.
 const answerPin = async (message) => {
@@ -500,6 +509,16 @@ assert.deepEqual([pin.id, pin.bounds], ['pinner', { width: 390, height: 844 }]);
 answer = await answer;
 assert.ok(answer && !answer.error, `the pin failed: ${answer?.error}`);
 assert.deepEqual(reaching('Emulation.setDeviceMetricsOverride'), [phoneSize]);
+// The person's tap through the view reaches the pinned page where it was made: the page measures its pinned size,
+// not its window's (12-09 on a Mac: a 390-wide page in Chrome's narrowest window, 500 wide), so the window's bars
+// are what the window and the tab say.
+measured = [110, TOP_BAR];
+calls.length = 0;
+await hostMessage({ type: 'input', id: 'pinner', input: { method: 'Input.dispatchMouseEvent', params: { type: 'mousePressed', x: 380, y: 800 + TOP_BAR, button: 'left', clickCount: 1 } } });
+await settleInput();
+const tap = callsOf('debugger.sendCommand').find(call => call.args[1] === 'Input.dispatchMouseEvent');
+assert.deepEqual([tap?.args[2].x, tap?.args[2].y], [380, 800], 'a tap on a pinned page landed off where it was made');
+measured = undefined;
 // The same size again asks nothing.
 const pinsAsked = told('pin').length;
 assert.ok(!(await fromTools('Emulation.setDeviceMetricsOverride', phoneSize)).error);
