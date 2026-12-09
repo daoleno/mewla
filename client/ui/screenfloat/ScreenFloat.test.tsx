@@ -323,6 +323,26 @@ describe("the floating screen: agents' displays and the Mac", () => {
       expect(sent().some((m) => m.type === "hold" || m.type === "away")).toBe(false);
     }, 25_000);
 
+    test("on a desktop, in its slot, a shorter view is laid out again too (no keyboard to make room for)", async () => {
+      const shown = await open("./testing/FloatViewerApp.tsx", {
+        host: phoneHost({ brain: {}, worker_sessions: [session("%1", { name: "Writer" })] }, sockets),
+        storage: paired,
+        platform: "web",
+        width: 1512,
+        height: 860,
+        network: { [`GET ${BASE}/display`]: json({ displays: [display("%1")], available: true, video: "webrtc" }), [`GET ${BASE}/screen?video=webrtc`]: json(linux) },
+      });
+      await shown.waitFor("id:screen-float", { timeout: 10_000 });
+      await shown.waitUntil(() => opened(shown) === 1, { timeout: 10_000 });
+      await shown.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+      const fits = () => shown.host.posts().filter((p) => p.name === "app.socketSent").map((p) => (p.data as { message: { type?: string } }).message).filter((m) => m.type === "fit");
+      await shown.host.send("app.viewer", { type: "size", width: 637, height: 398, dpr: 2 });
+      await shown.waitUntil(() => fits().length === 1, { timeout: 3_000 });
+      await shown.host.send("app.viewer", { type: "size", width: 637, height: 270, dpr: 2 });
+      await shown.waitUntil(() => fits().length === 2, { timeout: 3_000 });
+      expect(fits().at(-1)).toEqual({ type: "fit", width: 637, height: 270, dpr: 2 });
+    }, 25_000);
+
     test("an agent's display with nothing on it yet shows the agent's mark, not an empty desktop", async () => {
       const blank = await open("./testing/FloatViewerApp.tsx", {
         host: phoneHost({ brain: {}, worker_sessions: [session("%1", { name: "Writer" })] }, sockets),

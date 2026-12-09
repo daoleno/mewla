@@ -56,6 +56,13 @@ describe("laying the page out for the phone", () => {
     expect(shouldFit(null, { ...side, height: 120 })).toBe(false);
   });
 
+  test("a desktop's screen in its slot (no keyboard) is laid out again when the slot gets shorter too", () => {
+    const slot = { width: 637, height: 398, dpr: 2 };
+    expect(shouldFit(slot, { ...slot, height: 270 }, true)).toBe(true);
+    expect(shouldFit(slot, { ...slot, height: 270 })).toBe(false);
+    expect(shouldFit(slot, slot, true)).toBe(false);
+  });
+
   test("the keyboard coming up never lays it out again", () => {
     expect(shouldFit(phone, { ...phone, height: 430 })).toBe(false);
     expect(shouldFit(phone, phone)).toBe(false);
