@@ -1,6 +1,41 @@
 {
   "releases": [
     {
+      "version": "0.4.63",
+      "date": "2026-12-09",
+      "highlights": [
+        {
+          "id": "0.4.63-ask-brain-from-work",
+          "title": "Ask Brain from any Work",
+          "line": "Tap Ask Brain on a Work and the chat opens with that Work attached.",
+          "media": {
+            "scene": "work-parts"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          }
+        },
+        {
+          "id": "0.4.63-pinned-pages-whole",
+          "title": "Agent pages show whole",
+          "line": "A page size an agent sets shows whole in Screen, and a tap lands where you made it.",
+          "media": {
+            "scene": "screen-reflow"
+          },
+          "try": {
+            "kind": "open",
+            "target": "screen"
+          }
+        }
+      ],
+      "fixes": [
+        "A Work's Process opens in place, round by round, with a short note in your language.",
+        "On a Mac, an agent's screen no longer leaves a black screen over Screen Sharing.",
+        "Find shows messages as the chat draws them, without marks or ids."
+      ]
+    },
+    {
       "version": "0.4.62",
       "date": "2026-12-09",
       "highlights": [

@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.4.63",
+      "date": "2026-12-09",
+      "highlights": [],
+      "fixes": [
+        "A Work's Process opens in place, round by round, with a short note in your language.",
+        "On a Mac, an agent's screen no longer leaves a black screen over Screen Sharing.",
+        "Find shows messages as the chat draws them, without marks or ids."
+      ]
+    },
+    {
       "version": "0.4.62",
       "date": "2026-12-09",
       "highlights": [],
