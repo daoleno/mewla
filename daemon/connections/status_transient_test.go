@@ -55,28 +55,6 @@ func TestNetworkFailureKeepsAccountConnectedUntilAuthFails(t *testing.T) {
 	}
 }
 
-// An answer that is neither transient nor a lost sign-in is a real fault, and
-// the next success (even a routine read) clears it by itself.
-func TestOtherFailureMarksErrorAndReadHeals(t *testing.T) {
-	m := testManager(t, func(r *http.Request) (*http.Response, error) { return reply(200, `{"id":1,"name":"alice"}`), nil })
-	a := addNotion(t, m, "personal", "secret")
-	q := Request{Action: "invoke", ID: a.ID, Tool: "get_me"}
-	m.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return reply(400, `bad`), nil })
-	if _, err := m.Handle(context.Background(), q); err == nil {
-		t.Fatal("want an error")
-	}
-	if got := mustHandle(t, m, Request{Action: "get", ID: a.ID}).Account.Status; got != "error" {
-		t.Fatalf("400: %q", got)
-	}
-	m.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return reply(200, `{"id":1}`), nil })
-	if _, err := m.Handle(context.Background(), q); err != nil {
-		t.Fatal(err)
-	}
-	if got := mustHandle(t, m, Request{Action: "get", ID: a.ID}).Account.Status; got != "connected" {
-		t.Fatalf("after success: %q", got)
-	}
-}
-
 func TestSlackRejectionCodesAreClassified(t *testing.T) {
 	for _, code := range []string{"invalid_auth", "token_revoked", "not_authed", "account_inactive"} {
 		if err := slackRejected(code); !errors.Is(err, errAuth) {
@@ -90,5 +68,11 @@ func TestSlackRejectionCodesAreClassified(t *testing.T) {
 	}
 	if err := slackRejected("channel_not_found"); transientFailure(err) || errors.Is(err, errAuth) {
 		t.Fatal(err)
+	}
+	if _, mark := statusAfterFailure(slackRejected("channel_not_found")); mark {
+		t.Fatal("a channel that is not there marks the account")
+	}
+	if status, mark := statusAfterFailure(slackRejected("missing_scope")); !mark || status != "error" {
+		t.Fatalf("missing_scope: %q %v", status, mark)
 	}
 }

@@ -486,7 +486,7 @@ func (m *Manager) invokeMCPAccount(parent context.Context, q Request) (Response,
 	}
 	if err != nil {
 		if isTransportError(err, errAuth) {
-			r.Account.Status = "authorization_required"
+			recordFailure(r, err)
 			m.event(r, q.Tool, err)
 			_ = m.save()
 		}
@@ -551,28 +551,22 @@ func (m *Manager) finishMCP(id, tool string, sensitive []string, out mcpOutcome,
 		// expiry it was marked with is over.
 		healed := err == nil && (r.Account.Status == "error" || r.Account.Status == "authorization_required")
 		if healed {
-			r.Account.Status = "connected"
+			recordSuccess(r)
 		}
 		if out.Tools != nil || healed {
 			_ = m.save()
 		}
 		return result, err
 	}
-	var timedOut timeoutError
-	switch {
-	case isTransportError(err, errAuth):
-		r.Account.Status = "authorization_required"
-	case errors.As(err, &service), errors.As(err, &updated), errors.As(err, &timedOut):
-		// The service answered, or is still working: not an account fault.
-	case err != nil && transientFailure(err):
-		// No answer, or a 5xx: the account is as it was; the outage gate
-		// and the next call that gets through carry the recovery.
-	case err != nil:
-		r.Account.Status = "error"
-	default:
-		r.Account.Status = "connected"
+	if err == nil {
+		recordSuccess(r)
 		now := time.Now().UTC()
 		r.Account.VerifiedAt = &now
+	} else {
+		// Only a lost sign-in or a service that takes no session marks the
+		// account; the service's own answers, tool updates, timeouts and
+		// outages do not (see statusAfterFailure).
+		recordFailure(r, err)
 	}
 	history := err
 	if errors.As(err, &service) {

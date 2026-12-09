@@ -136,11 +136,29 @@ func slackRejected(code string) error {
 		// Slack is busy or failing, not refusing this account.
 		return transientError{fmt.Sprintf("Slack could not answer right now (%s); try again", code)}
 	case code == "missing_scope":
-		return errors.New("Slack refused the call: " + slackReconnect)
-	case code != "" && oauthCode(code) == code:
-		return fmt.Errorf("Slack rejected the call (%s); check account authorization and required scopes", code)
+		return accountFault{"Slack refused the call (missing_scope): " + slackReconnect}
+	case code == "" || oauthCode(code) != code:
+		return requestError{"Slack rejected the call without saying why"}
 	}
-	return errors.New("Slack rejected the call; check account authorization and required scopes")
+	// Every other code answers this one request: the thread, channel, message
+	// or file is not there, an argument is not usable, this account may not see
+	// the conversation. The account itself is as it was.
+	if what, ok := slackMissing[code]; ok {
+		return requestError{fmt.Sprintf("Slack: %s (%s)", what, code)}
+	}
+	return requestError{fmt.Sprintf("Slack could not do that (%s)", code)}
+}
+
+// slackMissing words the codes Slack uses for a thing that is not there, or
+// not visible to this account.
+var slackMissing = map[string]string{
+	"thread_not_found":  "that thread does not exist",
+	"message_not_found": "that message does not exist",
+	"channel_not_found": "that channel does not exist, or this account cannot see it",
+	"file_not_found":    "that file does not exist",
+	"user_not_found":    "that user does not exist",
+	"not_in_channel":    "this account is not in that channel",
+	"is_archived":       "that channel is archived",
 }
 
 // slackFileLimit bounds one downloaded file. Screenshots and documents are far
@@ -243,7 +261,7 @@ func (m *Manager) invokeSlackFile(parent context.Context, q Request) (Response, 
 	}
 	if err != nil {
 		if errors.Is(err, errAuth) {
-			r.Account.Status = "authorization_required"
+			recordFailure(r, err)
 			m.event(r, q.Tool, err)
 			_ = m.save()
 		}
@@ -274,13 +292,12 @@ func (m *Manager) invokeSlackFile(parent context.Context, q Request) (Response, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r, ok = m.records[q.ID]; ok {
-		switch {
-		case isTransportError(err, errAuth):
-			r.Account.Status = "authorization_required"
-		case err == nil:
-			r.Account.Status = "connected"
+		if err == nil {
+			recordSuccess(r)
 			now := time.Now().UTC()
 			r.Account.VerifiedAt = &now
+		} else {
+			recordFailure(r, err)
 		}
 		m.event(r, q.Tool, err)
 		_ = m.save()

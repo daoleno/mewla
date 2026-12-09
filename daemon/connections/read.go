@@ -24,6 +24,9 @@ type ReadAccount struct {
 	// Enabled is false when the account is switched off or disconnected.
 	Enabled bool   `json:"enabled"`
 	Status  string `json:"status"`
+	// Reason is why the account is in error or needs signing in: the failure
+	// that marked it, in the service's own words. Empty while connected.
+	Reason string `json:"reason,omitempty"`
 	// Reads lists the account's reviewed read tools; true means allowed.
 	Reads map[string]bool `json:"reads,omitempty"`
 }
@@ -53,7 +56,7 @@ func (m *Manager) ReadAccounts(integration string) []ReadAccount {
 			continue
 		}
 		account := ReadAccount{
-			ID: r.Account.ID, Integration: integration, Name: r.Account.Name, Status: r.Account.Status,
+			ID: r.Account.ID, Integration: integration, Name: r.Account.Name, Status: r.Account.Status, Reason: r.Account.StatusReason,
 			Enabled: r.Account.Enabled && r.Account.Status != "disconnected", Reads: map[string]bool{},
 		}
 		for _, tool := range r.Account.Tools {
@@ -144,7 +147,7 @@ func (m *Manager) ReadTool(ctx context.Context, accountID, tool string, args map
 			// account works: a failure or expiry it was marked with is over.
 			m.mu.Lock()
 			if r := m.records[accountID]; r != nil && (r.Account.Status == "error" || r.Account.Status == "authorization_required") {
-				r.Account.Status = "connected"
+				recordSuccess(r)
 				_ = m.save()
 			}
 			m.mu.Unlock()

@@ -98,9 +98,12 @@ type Account struct {
 	Enabled                  bool        `json:"enabled"`
 	CredentialRemovalPending bool        `json:"credential_removal_pending,omitempty"`
 	Status                   string      `json:"status"`
-	VerifiedAt               *time.Time  `json:"verified_at,omitempty"`
-	Tools                    []Tool      `json:"tools"`
-	History                  []Event     `json:"history"`
+	// StatusReason is the failure that put the account in "error" or
+	// "authorization_required", in the call's own words. A success clears it.
+	StatusReason string     `json:"status_reason,omitempty"`
+	VerifiedAt   *time.Time `json:"verified_at,omitempty"`
+	Tools        []Tool     `json:"tools"`
+	History      []Event    `json:"history"`
 	// Access is projected for clients and never stored.
 	Access *Access `json:"access,omitempty"`
 	// Updates names the tools the service added or changed that wait for

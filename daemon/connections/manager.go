@@ -161,6 +161,12 @@ func (m *Manager) EnsureDefaults() error {
 				break
 			}
 		}
+		// Close stops the check with the other background work.
+		m.snapshots.wg.Add(1)
+		go func() {
+			defer m.snapshots.wg.Done()
+			m.verifyLoop(m.snapshots.ctx)
+		}()
 	}
 	return m.ensureHyperliquidReader()
 }
@@ -284,6 +290,10 @@ func (m *Manager) save() error {
 		if m.isPending(id) {
 			continue
 		}
+		if r.Account.Status != "error" && r.Account.Status != "authorization_required" {
+			// Whatever made the account connected again ended the failure.
+			r.Account.StatusReason = ""
+		}
 		c := *r
 		if len(c.Account.Tools) > 0 {
 			tools[id] = c.Account.Tools
@@ -386,6 +396,10 @@ func (m *Manager) projection(r *record) Account {
 	if r.CLI != nil && r.Account.ProfileStatus == "unavailable" && m.cloud != nil {
 		// The cloud's CLI could not be set up: the card says why.
 		a.Unavailable = m.cloud.installError(r.Account.Integration)
+	}
+	if a.Status == "error" && a.Unavailable == "" {
+		// Extensions shows why the account is in error: the failure itself.
+		a.Unavailable = a.StatusReason
 	}
 	if usesMCP(r) && r.Account.Enabled && r.Account.Status != "disconnected" {
 		if reason, since := m.outages.problem(r); reason != "" {
@@ -688,11 +702,12 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 		previous := r.Account.Tools
 		err = m.discover(ctx, r, secret)
 		if err != nil {
-			switch {
-			case errors.Is(err, errAuth):
-				r.Account.Status = "authorization_required"
-			case !transientFailure(err):
-				r.Account.Status = "error"
+			// A refresh asks the account itself: whatever it cannot answer
+			// that is not a network blip is the account's own fault.
+			if errors.Is(err, errAuth) {
+				recordFailure(r, err)
+			} else if !transientFailure(err) {
+				recordFailure(r, accountFault{err.Error()})
 			}
 			m.event(r, "refresh", err)
 			_ = m.save()
@@ -968,14 +983,6 @@ func schemaArgumentPath(pointer string) string {
 	return path.String()
 }
 
-// answeredNotFailed: the service replied with its own error, or Mewla refused
-// the call before sending it. Neither says the account stopped working.
-func answeredNotFailed(err error) bool {
-	var service ServiceError
-	var refused callRefused
-	return errors.As(err, &service) || errors.As(err, &refused)
-}
-
 func (m *Manager) invoke(ctx context.Context, r *record, q Request) (Response, error) {
 	t, args, err := checkInvoke(r, q)
 	if err != nil {
@@ -1002,14 +1009,12 @@ func (m *Manager) invoke(ctx context.Context, r *record, q Request) (Response, e
 	if err == nil {
 		result = redactValues(result, m.sensitiveValues(r, secret))
 	}
-	if errors.Is(err, errAuth) {
-		r.Account.Status = "authorization_required"
-	} else if err != nil && !answeredNotFailed(err) && !transientFailure(err) {
-		r.Account.Status = "error"
-	} else if err == nil {
-		r.Account.Status = "connected"
+	if err == nil {
+		recordSuccess(r)
 		now := time.Now().UTC()
 		r.Account.VerifiedAt = &now
+	} else {
+		recordFailure(r, err)
 	}
 	m.event(r, q.Tool, err)
 	if saveErr := m.save(); saveErr != nil {

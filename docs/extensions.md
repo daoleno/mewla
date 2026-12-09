@@ -156,10 +156,19 @@ is under **Needs fixing**, and the account's card on the service page shows one
 action: **Reconnect** when sign-in expired, **Check now** while the service
 can't be reached, **Check again** after a failed call, or **Retry** when
 removing its credentials did not finish. An account that is off is turned back
-on with its own switch. A dropped connection, a timeout or a 5xx from the
-service never changes an account's status: it goes to the account's history,
-and the account stays **Connected** until the service refuses it. Any later
-call that gets through clears a failure mark by itself. When a service stops renewing an account's sign-in,
+on with its own switch. Only a failure of the account itself changes its
+status: a sign-in the service no longer takes, a permission (scope) it was
+never granted, or a service that takes no session at all. Everything else is
+that one call's answer and goes to the account's history alone: a dropped
+connection, a timeout, a 5xx or a rate limit, and the service saying a thread,
+channel, page or file does not exist or an argument is unusable (Slack's
+`thread_not_found`, HTTP 404 and the like). The account stays **Connected**,
+and the call's error says what happened. An account marked **Last call
+failed** shows the failure's own words on its card, and connects again by
+itself: any later call that gets through clears the mark, and every few minutes
+the daemon asks such an account who it is and connects it when the service
+answers (not for an uploaded spec, a switched-off account or one missing a
+permission, which that question cannot prove). When a service stops renewing an account's sign-in,
 Chat also says so once, naming the account.
 
 To add a second account, use **Add another Linear account** (named for the
