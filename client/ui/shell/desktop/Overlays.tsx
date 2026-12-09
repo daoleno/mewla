@@ -20,6 +20,7 @@ import { openPlace } from "../Shell";
 import { isMacApp } from "../../mac/local";
 import { PairPhoneDialog } from "../../mac/PairPhone";
 import { goHome, openBrainTerminal, openPage } from "../nav";
+import { ShortcutKey } from "../ShortcutKey";
 import { focusComposer, terminalOwnsKeys } from "./keys";
 
 /** The ⌘K palette and the `?` cheat sheet are open. */
@@ -92,7 +93,7 @@ const popupTop = () => ({ marginTop: Math.round(windowSize().height * 0.12) });
 const BACKDROP = "bg-scrim";
 
 function Key(props: { text: string }) {
-  return <View class="rounded-md border border-border px-1.5 py-0.5"><Text class="text-caption text-muted-foreground">{props.text}</Text></View>;
+  return <ShortcutKey text={props.text} class="border border-border" />;
 }
 
 /**

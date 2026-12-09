@@ -22,6 +22,7 @@ import { closeBeside, goHome, nav, openPage, shown } from "./nav";
 import { MaterialTint } from "../mac/materials";
 import { UpdateButton } from "../update/UpdateButton";
 import { openCatPage } from "../update/hint";
+import { ShortcutKey } from "./ShortcutKey";
 
 /** A left-pane row replaces the right pane's page above Brain (SPEC §14.1): Brain › that page › what it pushed. */
 const REPLACE: TrayOpeners = {
@@ -70,7 +71,7 @@ function SearchOrRun() {
       class={`${MAC ? "mx-2.5 mb-2 h-[30px] rounded-lg bg-card/70 px-2.5" : "mx-4 mb-2 h-[44px] rounded-(--radius-control) bg-card px-3"} flex-row items-center gap-2 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
       <Icon name="search" size={MAC ? 15 : 18} tone="soft" />
       <Text class={`flex-1 text-muted-foreground line-clamp-1 ${MAC ? "text-mac-row" : "text-body"}`}>Search or run</Text>
-      <View class="rounded-md bg-background px-1.5 py-0.5"><Text testID="pane-search-key" class={`font-mono font-semibold text-muted-foreground ${MAC ? "text-mac-small" : "text-term"}`}>{keymap.label("mod+k").replace(/\+/g, " ")}</Text></View>
+      <ShortcutKey testID="pane-search-key" size={MAC ? "text-mac-small" : "text-caption"} text={keymap.label("mod+k")} />
     </Button>
   );
 }

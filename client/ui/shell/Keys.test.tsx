@@ -99,7 +99,7 @@ describe("the desktop's keys", () => {
     await app.keyboard.press("shift+/");
     await app.waitFor("id:shortcuts");
     expect(app.texts()).toContain("Command palette");
-    expect(app.texts()).toContain("Ctrl+K");
+    expect(app.texts()).toContain("Ctrl K");
     expect(app.texts()).toContain("Edit your last message");
     expect(app.texts()).toContain("G then M");
     expect(app.texts()).toContain("G then X");
