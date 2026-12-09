@@ -692,3 +692,25 @@ func TestApplyShownVerdictKeepsEachRoundOnce(t *testing.T) {
 		t.Fatal("the detail carries the steps")
 	}
 }
+
+func TestStepNoteIsInTheRoundsLanguage(t *testing.T) {
+	now := time.Date(2026, 12, 9, 6, 0, 0, 0, time.UTC)
+	step := shownStepVerdict{Kind: StepAsked, Text: "Mac 一项测试因日志检查变红", Note: "merge now as is, or fix the log-grep race first"}
+	got, _ := applyShownVerdict(nil, shownVerdict{Step: step}, now)
+	if len(got.Steps) != 1 || got.Steps[0].Note != "" {
+		t.Fatalf("an English note under a Chinese round is dropped: %+v", got.Steps)
+	}
+	step.Note = "问 Brain：先合并还是先修，再看日志检查的竞态要不要处理"
+	got, _ = applyShownVerdict(nil, shownVerdict{Step: step}, now)
+	if n := len([]rune(got.Steps[0].Note)); n == 0 || n > shownNoteMax {
+		t.Fatalf("a Chinese note is kept, clipped to %d: %q", shownNoteMax, got.Steps[0].Note)
+	}
+	old := &WorkShown{Steps: []ShownStep{{At: now, Kind: StepAsked, Text: "测试重跑仍红", Note: "rerun red again; Brain to decide"}}}
+	if note := old.detailView().Steps[0].Note; note != "" {
+		t.Fatalf("a note stored before the rule is not shown: %q", note)
+	}
+	english, _ := applyShownVerdict(nil, shownVerdict{Step: shownStepVerdict{Kind: StepAsked, Text: "Waiting on a Brain call", Note: "Ship now or fix first?"}}, now)
+	if english.Steps[0].Note == "" {
+		t.Fatal("an English round keeps its English note")
+	}
+}

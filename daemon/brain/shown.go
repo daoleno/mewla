@@ -139,7 +139,30 @@ const (
 	// text and note (the judge aims for 24 characters, 40 for a note).
 	shownStepsMax = 60
 	shownStepMax  = 60
+	// shownNoteMax bounds a step's note: a few words beside the round.
+	shownNoteMax = 24
 )
+
+// cjkText says whether text carries Han, kana or Hangul.
+func cjkText(text string) bool {
+	for _, r := range text {
+		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
+			return true
+		}
+	}
+	return false
+}
+
+// stepNote is the note a round shows: the judge's few words, only when they are
+// in the language the round's own text is in. A Chinese round never shows an
+// English note (the Worker's text copied over): no note is better than that.
+func stepNote(text, note string) string {
+	note = clipShown(note, shownNoteMax)
+	if note == "" || (cjkText(text) && !cjkText(note)) {
+		return ""
+	}
+	return note
+}
 
 func cloneWorkShown(s *WorkShown) *WorkShown {
 	if s == nil {
@@ -169,7 +192,12 @@ func (s *WorkShown) detailView() *WorkShown {
 	if s == nil {
 		return nil
 	}
-	return cloneWorkShown(s)
+	out := cloneWorkShown(s)
+	// Notes written before the language rule stay unseen rather than shown in another language.
+	for i := range out.Steps {
+		out.Steps[i].Note = stepNote(out.Steps[i].Text, out.Steps[i].Note)
+	}
+	return out
 }
 
 func (s *WorkShown) setByPerson(field string) bool {
@@ -249,7 +277,7 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 		}
 		// The same round said twice (a judgment with nothing new) adds nothing.
 		if last.Text != text || last.Kind != kind {
-			next.Steps = append(next.Steps, ShownStep{At: now, Kind: kind, Text: text, Note: clipShown(verdict.Step.Note, shownStepMax), Session: strings.TrimSpace(verdict.Session)})
+			next.Steps = append(next.Steps, ShownStep{At: now, Kind: kind, Text: text, Note: stepNote(text, verdict.Step.Note), Session: strings.TrimSpace(verdict.Session)})
 			if len(next.Steps) > shownStepsMax {
 				next.Steps = append([]ShownStep(nil), next.Steps[len(next.Steps)-shownStepsMax:]...)
 			}
