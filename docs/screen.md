@@ -433,6 +433,13 @@ The rules that keep you in charge:
   locked Mac says so over the window, with **Unlock** (the Mac's own screen).
   When your taps and keys cannot reach the page, Screen says so with the one
   thing to do, instead of showing a picture that takes nothing.
+  A page size the agent sets (a phone's 390×844, a desktop's 1280×800) is
+  what Screen shows of its window while you look: the window is laid out for
+  that page and you see the page, whole, scaled to your screen, and a tap lands
+  where you made it. With nobody looking the window keeps the agent display's
+  shape. A page wider than 3200 points, taller than 3010, or over 2.4 million
+  points in all is refused, and the agent is
+  told to use a smaller size or a headless browser of its own.
 - **Only agents' windows on the agent display.** It holds the apps agents moved
   there and their browser windows, nothing of yours. A window of yours that
   lands on it anyway (macOS moves windows between displays on its own) is back
