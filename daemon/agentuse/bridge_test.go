@@ -162,6 +162,9 @@ func TestOnlyTheBrowserToolsOwnRelayIsAccepted(t *testing.T) {
 }
 
 func TestAConnectIsFailedWhenChromeEndsTheHost(t *testing.T) {
+	// No other host takes its place in that time.
+	defer func(wait time.Duration) { hostSwapWait = wait }(hostSwapWait)
+	hostSwapWait = time.Second
 	b, dir := startBridge(t)
 	conn, err := DialBridgeHost(dir, false)
 	if err != nil {

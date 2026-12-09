@@ -49,6 +49,8 @@ type hostMessage struct {
 	WindowID  int             `json:"windowId,omitempty"`
 	Sessions  []string        `json:"sessions,omitempty"`
 	Extension json.RawMessage `json:"-"`
+	// gone, on an error a waiter gets, says the host it was asked of went away before it answered (never sent).
+	gone bool
 	// Worker is the Worker a connect is for; the extension keeps it with the
 	// window and says it again when it reconnects.
 	Worker string `json:"worker,omitempty"`
@@ -266,6 +268,8 @@ type Bridge struct {
 	host      *bridgeHost
 	agentHost *bridgeHost
 	waiting   map[string]chan hostMessage
+	// waitingOn is the host each waiter asked: only that host's going away fails it.
+	waitingOn map[string]*bridgeHost
 	// inputProblem hears why the person's input from Screen cannot reach a
 	// window's page (SetInputProblem).
 	inputProblem func(id, problem string)
@@ -336,7 +340,7 @@ func (h *bridgeHost) send(m hostMessage) error {
 func NewBridge(dir string) *Bridge {
 	var run [4]byte
 	_, _ = rand.Read(run[:])
-	return &Bridge{dir: dir, run: hex.EncodeToString(run[:]), hostGrace: agentHostGrace, waiting: map[string]chan hostMessage{}, releases: map[string]func(){}, open: map[string]string{}}
+	return &Bridge{dir: dir, run: hex.EncodeToString(run[:]), hostGrace: agentHostGrace, waiting: map[string]chan hostMessage{}, waitingOn: map[string]*bridgeHost{}, releases: map[string]func(){}, open: map[string]string{}}
 }
 
 // CloseWindow asks the extension to close an agent window by its connection id.
@@ -501,7 +505,7 @@ func (b *Bridge) serveHost(conn net.Conn, r *bufio.Reader, agent bool) {
 		grace := b.hostGrace
 		b.mu.Unlock()
 		b.dropUnlistedLater(gone, grace)
-		b.failAll("Chrome closed the Mewla extension")
+		b.failAll(host, "Chrome closed the Mewla extension")
 	}()
 	dec := json.NewDecoder(r)
 	for {
@@ -759,7 +763,7 @@ func (b *Bridge) release(id string) {
 	}
 }
 
-func (b *Bridge) failAll(why string) {
+func (b *Bridge) failAll(host *bridgeHost, why string) {
 	b.mu.Lock()
 	ids := make([]string, 0, len(b.releases))
 	for id := range b.releases {
@@ -772,8 +776,11 @@ func (b *Bridge) failAll(why string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for id, ch := range b.waiting {
+		if b.waitingOn[id] != host {
+			continue // another host's (the person's Chrome and the agent browser come and go apart)
+		}
 		select {
-		case ch <- hostMessage{Type: "error", ID: id, Message: why}:
+		case ch <- hostMessage{Type: "error", ID: id, Message: why, gone: true}:
 		default:
 		}
 	}
@@ -821,31 +828,82 @@ func (b *Bridge) connect(ctx context.Context, relayURL, client, worker string, b
 			}
 		}
 	}
-	b.mu.Lock()
-	host := b.host
-	if agent {
-		host = b.agentHost
+	// The host asked can go away before it answers and another take its place: the agent browser's extension, which
+	// Chrome starts from its profile, is reloaded as the daemon loads it (12-09: the first browser call after the agent
+	// browser started failed with "Chrome closed the Mewla extension"), or reloads itself for a newer version. The
+	// connect is then asked of the one that took its place. Only a host that went away is asked again of another, so
+	// no window is opened twice.
+	var gone *bridgeHost
+	for tries := 0; ; tries++ {
+		host := b.hostOtherThan(ctx, agent, gone)
+		if host == nil {
+			if gone != nil {
+				return errors.New("the extension couldn't open the agent's window: Chrome closed the Mewla extension")
+			}
+			return ErrNoExtensionHost
+		}
+		wentAway, err := b.connectTo(ctx, host, agent, relayURL, client, worker, bounds)
+		if !wentAway || tries >= maxHostSwaps {
+			return err
+		}
+		logger.Info("the Mewla extension went away before it answered a connect, asking the one that takes its place", "worker", worker, "agent", agent, applog.Err(err))
+		gone = host
 	}
-	if host == nil {
+}
+
+// maxHostSwaps is how many times one connect is asked again of a host that took the place of one that went away.
+const maxHostSwaps = 2
+
+// hostSwapWait is how long a connect waits for a host to take the place of one that went away under it (a reloaded
+// extension is back in well under a second).
+var hostSwapWait = 5 * time.Second
+
+// hostOtherThan is the connected host (the agent browser's, or the person's Chrome's), when it is not gone; with gone
+// set, it waits up to hostSwapWait for another.
+func (b *Bridge) hostOtherThan(ctx context.Context, agent bool, gone *bridgeHost) *bridgeHost {
+	deadline := time.Now().Add(hostSwapWait)
+	for {
+		b.mu.Lock()
+		host := b.host
+		if agent {
+			host = b.agentHost
+		}
 		b.mu.Unlock()
-		return ErrNoExtensionHost
+		if host != nil && host != gone {
+			return host
+		}
+		if gone == nil || time.Now().After(deadline) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
+}
+
+// connectTo asks host for the window; wentAway says host went away before it answered.
+func (b *Bridge) connectTo(ctx context.Context, host *bridgeHost, agent bool, relayURL, client, worker string, bounds *WindowBounds) (wentAway bool, err error) {
+	b.mu.Lock()
 	old := b.windows[worker]
 	b.mu.Unlock()
 	// A Worker's new tools (its agent restarted them) take back the window its old ones kept, tabs and all, where
 	// it is; an extension that can't, or has no such window, opens a new one as for any tools.
 	if worker != "" && old != "" && b.rejoin(ctx, host, old, relayURL, client, worker) {
-		return nil
+		return false, nil
 	}
 	b.mu.Lock()
 	b.nextID++
 	id := fmt.Sprintf("c%s-%d", b.run, b.nextID)
 	ch := make(chan hostMessage, 1)
 	b.waiting[id] = ch
+	b.waitingOn[id] = host
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
 		delete(b.waiting, id)
+		delete(b.waitingOn, id)
 		b.mu.Unlock()
 	}()
 	// placed: a Worker's window that has its place on the agent display.
@@ -857,11 +915,11 @@ func (b *Bridge) connect(ctx context.Context, relayURL, client, worker string, b
 			name = "window:" + id
 		}
 		if b.Agent.Monitor == nil {
-			return errors.New("the agent screen has no monitor for this window")
+			return false, errors.New("the agent screen has no monitor for this window")
 		}
 		cell, err := b.Agent.Monitor(ctx, name)
 		if err != nil {
-			return fmt.Errorf("the agent screen has no monitor for this window: %w", err)
+			return false, fmt.Errorf("the agent screen has no monitor for this window: %w", err)
 		}
 		bounds = &cell
 	} else if bounds == nil && b.Display != nil {
@@ -885,13 +943,13 @@ func (b *Bridge) connect(ctx context.Context, relayURL, client, worker string, b
 	}
 	if err := host.send(hostMessage{Type: "connect", ID: id, RelayURL: relayURL, Client: client, Label: label, Bounds: bounds, Worker: worker, Pins: b.Pin != nil && bounds != nil}); err != nil {
 		b.release(id)
-		return fmt.Errorf("couldn't reach the extension: %w", err)
+		return true, fmt.Errorf("couldn't reach the extension: %w", err)
 	}
 	select {
 	case m := <-ch:
 		if m.Type != "connected" {
 			b.release(id)
-			return fmt.Errorf("the extension couldn't open the agent's window: %s", m.Message)
+			return m.gone, fmt.Errorf("the extension couldn't open the agent's window: %s", m.Message)
 		}
 		if placed && b.Placed != nil {
 			b.Placed(id, worker, *bounds)
@@ -914,15 +972,15 @@ func (b *Bridge) connect(ctx context.Context, relayURL, client, worker string, b
 					delete(b.open, id)
 					b.mu.Unlock()
 					_ = host.send(hostMessage{Type: "disconnect", ID: id})
-					return fmt.Errorf("the agent's window could not be shown in Screen: %w", err)
+					return false, fmt.Errorf("the agent's window could not be shown in Screen: %w", err)
 				}
 			}
 		}
-		return nil
+		return false, nil
 	case <-ctx.Done():
 		_ = host.send(hostMessage{Type: "disconnect", ID: id})
 		b.release(id)
-		return errors.New("the extension didn't answer in time")
+		return false, errors.New("the extension didn't answer in time")
 	}
 }
 
@@ -942,10 +1000,12 @@ func (b *Bridge) rejoin(ctx context.Context, host *bridgeHost, id, relayURL, cli
 	}
 	ch := make(chan hostMessage, 1)
 	b.waiting[id] = ch
+	b.waitingOn[id] = host
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
 		delete(b.waiting, id)
+		delete(b.waitingOn, id)
 		b.mu.Unlock()
 	}()
 	if err := host.send(hostMessage{Type: "rejoin", ID: id, RelayURL: relayURL, Client: client, Worker: worker, Pins: b.Pin != nil}); err != nil {
