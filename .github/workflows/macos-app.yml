@@ -789,7 +789,9 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist)" = "$new"
           # The job launchd runs it under is still the one 0.4.38 loaded (no login since), opt-out and all.
           launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "MEWLA_NO_AUTOUPDATE|program identifier" || true
-          grep -h "update: " "$HOME"/.mewla/logs/*.log | tail -5
+          # What the update logger said (shown only: since the 12-06 log lines there is no "update: " prefix, and a grep that
+          # finds nothing must not end the step under pipefail).
+          grep -h -E "INFO +update |\"component\":\"update\"" "$HOME"/.mewla/logs/*.log | tail -5 || true
           grep -qE "updates Mewla for Mac by itself.*/Applications/Mewla\.app" "$HOME"/.mewla/logs/*.log
           # 0.4.38's restart started the new app: it is the one app, from the installed bundle, its window shown.
           source "$RUNNER_TEMP/apps.sh"
@@ -836,7 +838,7 @@ jobs:
           MEWLA_APP_DATA_DIR="$RUNNER_TEMP/data" /Applications/Mewla.app/Contents/MacOS/Mewla > "$RUNNER_TEMP/app-next.out" 2>&1 &
           one_app "$next" 60
           open -a Finder
-          grep -h -E "update: |Mewla.app is now|started as" "$HOME"/.mewla/logs/*.log | tail -12
+          grep -h -E "INFO +update |\"component\":\"update\"|Mewla.app is now|started as" "$HOME"/.mewla/logs/*.log | tail -12 || true
           curl -fsS http://127.0.0.1:9876/health > "$RUNNER_TEMP/health-after.json"
           python3 -I -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:3]); assert a["daemon_id"]==b["daemon_id"], (a,b); assert b["version"]==sys.argv[3], b; print("same daemon_id", a["daemon_id"], "now", b["version"])' "$RUNNER_TEMP/health-before.json" "$RUNNER_TEMP/health-after.json" "$next"
           test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" /Applications/Mewla.app/Contents/Info.plist)" = "$next"

@@ -197,7 +197,8 @@ describe("the tray", () => {
     await app.waitFor("id:tray-notice");
     expect(app.texts()).toContain("atlas is offline");
     expect(app.shows("id:tray-notice-try_again")).toBe(true);
-    await app.press("id:tray-scrim");
+    // The scrim shows above the panel only (the panel covers the rest of it): the press lands there, as a finger's would.
+    await app.press("id:tray-scrim", { position: { x: 24, y: 8 } });
     await app.waitUntil(() => !app.shows("id:tray"));
   }, 20_000);
 
