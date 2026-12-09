@@ -70,16 +70,14 @@ export function stripMost(pane: number): number {
 
 /**
  * The strip's width in a right pane of `pane`: the one chosen, held between its least and what leaves the page 480;
- * else the default (a thread's 760 column kept, the strip up to 480 with its gaps). 0 where no strip fits.
+ * else the default (a thread's 760 column kept, the strip up to 480 with its gaps; at least its least while the page
+ * keeps 480, so a 1280 Mac window has the strip too). 0 where no strip fits: the screen floats.
  */
 export function stripWidth(pane: number, chosen: number | null): number {
   const most = stripMost(pane);
   if (most < SCREEN_SLOT.stripMin) return 0;
-  if (chosen == null || !Number.isFinite(chosen)) {
-    const fallback = screenDockWidth(pane);
-    return fallback > 0 ? Math.min(most, fallback) : 0;
-  }
-  return Math.round(Math.min(most, Math.max(SCREEN_SLOT.stripMin, chosen)));
+  const width = chosen == null || !Number.isFinite(chosen) ? Math.max(SCREEN_SLOT.stripMin, screenDockWidth(pane)) : chosen;
+  return Math.round(Math.min(most, Math.max(SCREEN_SLOT.stripMin, width)));
 }
 
 /** A strip width kept or dragged to, as a number, or null (nothing kept: the default). */

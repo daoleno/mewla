@@ -418,16 +418,17 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    until moved, each keeping 200 and 240): the preview keeps its split of the
    whole pane, and the screen is landscape, the shape a desktop page lays out
    for. Otherwise it is a strip at the right of the right pane, the window's
-   full height (a thread's 760 kept, up to 480 with its gaps, until moved;
-   the page keeps 480). An agent's display fills its slot (its view's shape,
+   full height (a thread's 760 kept, up to 480 with its gaps, at least 272,
+   until moved; the page keeps 480, so a 1280 Mac window has it too). A
+   tablet's keyboard takes the strip's bottom. An agent's display fills its slot (its view's shape,
    laid out again on any settled change, shorter included); a fixed-shape
    screen (the Mac's own, a phone) fits at the top, centred. A handle
    (`ui/shell/ScreenHandle.tsx`) between it and the page or preview drags it,
    the arrows step 16, a double-click resets, and the width
    (`mewla.wide.screenWidth`) or share (`mewla.wide.screenShare`) is kept on
-   the device. Docked, the window does not move; with no room for a slot it
-   floats in the right pane's bottom-right corner (`leftInset`), as on a
-   phone. A page's toast belongs to its page, so
+   the device. Docked, the window does not move; with no room for a slot (a
+   right pane under 760) it floats in the right pane's bottom-right corner
+   (`leftInset`), as on a phone. A page's toast belongs to its page, so
    it is centred in the right pane. First run and pairing have no left pane
    (they are not the shell).
 11. **Keys at any width** with a hardware keyboard (`ui/shell/desktop/`):

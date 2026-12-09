@@ -626,6 +626,12 @@ describe("beside: a preview opens next to Brain's thread (core/web/beside.ts)", 
     // Its handle gives the screen more height.
     await app.drag("id:screen-handle-y", { x: 0, y: -100 });
     await app.waitUntil(() => app.layout("id:screen-float")!.height > below.height + 90);
+    // The handle keeps the focus: ↑ gives the screen 16 more, ↓ takes it back.
+    const dragged = app.layout("id:screen-float")!.height;
+    await app.keyboard.press("up");
+    await app.waitUntil(() => Math.abs(app.layout("id:screen-float")!.height - (dragged + 16)) < 1.5);
+    await app.keyboard.press("down");
+    await app.waitUntil(() => Math.abs(app.layout("id:screen-float")!.height - dragged) < 1.5);
     // The preview closed: the strip again.
     await app.press("id:beside-pane >> id:page-close");
     await app.waitFor("id:screen-handle-x");

@@ -131,11 +131,15 @@ export function ScreenFloat(props: ScreenFloatProps) {
     if (!slot) return null;
     const window = windowSize();
     const right = window.width - safeArea().right;
-    const bottom = paneBottom() ?? window.height - safeArea().bottom;
-    const top = bottom - rightPaneHeight();
+    const paneEnd = paneBottom() ?? window.height - safeArea().bottom;
+    const top = paneEnd - rightPaneHeight();
+    // A tablet's keyboard (Brain's composer focused) takes the strip's bottom: the window stays above it.
+    const keyboard = keyboardFrame().height;
+    const bottom = Math.max(top, Math.min(paneEnd, keyboard > 0 ? window.height - keyboard : Infinity));
+    const column = besideShown() ? previewWidths().preview : rightPaneWidth();
     const rect = slot.kind === "strip"
       ? { left: right - slot.width, top, width: slot.width, height: bottom - top }
-      : { left: right - (besideShown() ? previewWidths().preview : rightPaneWidth()), top: bottom - slot.height, width: besideShown() ? previewWidths().preview : rightPaneWidth(), height: slot.height };
+      : { left: right - column, top: paneEnd - slot.height, width: column, height: slot.height };
     const frame = slotFrame({ width: rect.width, height: rect.height - extra() }, DOCK.gap, props.fills?.() ?? false, ratio());
     return { x: rect.left + frame.x, y: rect.top + frame.y, width: frame.width, height: frame.height };
   };

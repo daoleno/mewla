@@ -25,10 +25,11 @@ describe("the screen's place on a wide window", () => {
   test("not wide, no screen, or no room for a strip: it floats", () => {
     expect(screenSlot({ ...owner, wide: false })).toBeNull();
     expect(screenSlot({ ...owner, shown: false })).toBeNull();
-    // A 1280 Mac window: a right pane of 992 has no room for the default strip beside a thread's column.
-    expect(screenSlot({ ...owner, pane: 992 })).toBeNull();
-    // A width the person chose still fits there, beside a page of 480.
+    // A 1280 Mac window (a right pane of 992): the strip at its least, the thread 712; a width the person chose fits too.
+    expect(screenSlot({ ...owner, pane: 992 })).toEqual({ kind: "strip", width: SCREEN_SLOT.stripMin });
     expect(screenSlot({ ...owner, pane: 992, width: 400 })).toEqual({ kind: "strip", width: 400 });
+    // A 1024 browser window with its 320 pane: no room beside a page of 480, it floats.
+    expect(screenSlot({ ...owner, pane: 696 })).toBeNull();
     // The 1280 window with a preview open: below it.
     expect(screenSlot({ ...owner, pane: 992, height: 800, preview: true })).toEqual({ kind: "below", height: 400 });
   });

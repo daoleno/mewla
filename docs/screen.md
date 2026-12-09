@@ -689,9 +689,10 @@ with the screen, and on that screen's own page.
 - **Move it** by dragging: it snaps to a corner and remembers its corner and
   size. It starts at the bottom right, above the composer. It stays above the
   composer and the keyboard.
-- **On a wide window it has a place of its own** and covers nothing: a column
-  at the right, the window's full height, beside the page; with a file open
-  (beside Brain's chat or on its own), below the file, as wide as it. An
+- **On a wide window it has a place of its own** and covers nothing, when
+  there is room beside the page: a column at the right, the window's full
+  height; with a file open (beside Brain's chat or on its own), below the
+  file, as wide as it. An
   agent's display is laid out for that place and fills it. Drag the line
   beside or above it (or use the arrow keys on it) to give it more or less
   room; a double-click puts it back. The size is kept on that device.
