@@ -111,6 +111,8 @@ describe("account status and capability boundaries", () => {
     expect(accountRecovery(account({ enabled: false, status: "authorization_required" }), "GitHub")).toBeNull();
     expect(accountRecovery(account({ status: "authorization_required" }), "GitHub")?.action).toBe("reconnect");
     expect(accountRecovery(account({ status: "error" }), "GitHub")?.action).toBe("refresh");
+    // A card in error says why: the failure's own words, not a generic line.
+    expect(accountRecovery(account({ status: "error", status_reason: "Slack refused the call (missing_scope)" }), "Slack")).toMatchObject({ title: "Last call failed", detail: "Slack refused the call (missing_scope)" });
     // Agent Mail's page says signed out or out of reach itself, with its own Sign in.
     expect(accountRecovery(account({ integration: "mail", status: "authorization_required" }), "Agent Mail")).toBeNull();
     expect(accountRecovery(account({ integration: "mail", status: "error", unavailable: "Agent Mail can't be reached right now" }), "Agent Mail")).toBeNull();

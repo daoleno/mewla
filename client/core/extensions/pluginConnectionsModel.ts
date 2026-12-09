@@ -310,7 +310,7 @@ export function accountRecovery(account: PluginAccount, serviceName: string): Ac
     return { title: "Unavailable", detail: `${serviceName} can't be reached: ${account.unavailable}. Mewla keeps trying and reconnects by itself.`, action: "refresh", actionLabel: "Check now", tone: "warning" };
   }
   if (account.status === "error") {
-    return { title: "Last call failed", detail: `Check that ${serviceName} and its tools still answer.`, action: "refresh", actionLabel: "Check again", tone: "danger" };
+    return { title: "Last call failed", detail: account.status_reason || `Check that ${serviceName} and its tools still answer.`, action: "refresh", actionLabel: "Check again", tone: "danger" };
   }
   return null;
 }

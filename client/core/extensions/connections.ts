@@ -69,6 +69,8 @@ export type PluginAccount = {
   /** Why the service cannot be reached right now; Mewla retries by itself. */
   unavailable?: string;
   unavailable_since?: string;
+  /** The failure that put the account in error or sign-in-needed, in the call's own words; cleared by the next success. */
+  status_reason?: string;
   tools?: ConnectionTool[];
   history: { at: string; tool: string; status: string; message?: string }[];
   /** What Brain may do with this account, summarized by the server. */

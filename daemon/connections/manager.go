@@ -397,10 +397,6 @@ func (m *Manager) projection(r *record) Account {
 		// The cloud's CLI could not be set up: the card says why.
 		a.Unavailable = m.cloud.installError(r.Account.Integration)
 	}
-	if a.Status == "error" && a.Unavailable == "" {
-		// Extensions shows why the account is in error: the failure itself.
-		a.Unavailable = a.StatusReason
-	}
 	if usesMCP(r) && r.Account.Enabled && r.Account.Status != "disconnected" {
 		if reason, since := m.outages.problem(r); reason != "" {
 			a.Unavailable, a.UnavailableSince = reason, &since

@@ -47,21 +47,33 @@ func (m *Manager) verifyErrored(ctx context.Context) int {
 		snapshot record
 		secret   string
 	}
-	var due []candidate
+	var ids []string
 	m.mu.Lock()
 	for id, r := range m.records {
-		if !verifiable(m, r) {
-			continue
+		if verifiable(m, r) {
+			ids = append(ids, id)
 		}
-		prep, cancel := context.WithTimeout(ctx, verifyTimeout)
-		secret, err := m.accountToken(prep, r)
-		cancel()
-		if err != nil {
-			continue
-		}
-		due = append(due, candidate{id: id, snapshot: r.detached(), secret: secret})
 	}
 	m.mu.Unlock()
+	// One account at a time under the lock: an OAuth account whose token
+	// needs renewing goes to the network for it, and no call waits for more
+	// than that one.
+	var due []candidate
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return 0
+		}
+		m.mu.Lock()
+		if r := m.records[id]; r != nil && verifiable(m, r) {
+			prep, cancel := context.WithTimeout(ctx, verifyTimeout)
+			secret, err := m.accountToken(prep, r)
+			cancel()
+			if err == nil {
+				due = append(due, candidate{id: id, snapshot: r.detached(), secret: secret})
+			}
+		}
+		m.mu.Unlock()
+	}
 
 	connected := 0
 	for _, c := range due {

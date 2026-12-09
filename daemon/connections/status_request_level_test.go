@@ -103,8 +103,8 @@ func TestAccountLevelAnswersMarkTheAccountAndASuccessClearsIt(t *testing.T) {
 		if got.Status != want {
 			t.Fatalf("%s: status %q, want %q", code, got.Status, want)
 		}
-		if want == "error" && !strings.Contains(got.Unavailable, "Reconnect Slack") {
-			t.Fatalf("%s: Extensions would not show the cause: %q", code, got.Unavailable)
+		if want == "error" && !strings.Contains(got.StatusReason, "Reconnect Slack") || got.Unavailable != "" {
+			t.Fatalf("%s: Extensions would not show the cause: %q / %q", code, got.StatusReason, got.Unavailable)
 		}
 		// A request-level answer afterwards does not hide it, nor heal it.
 		wire.answer = `{"ok":false,"error":"thread_not_found"}`
@@ -116,7 +116,7 @@ func TestAccountLevelAnswersMarkTheAccountAndASuccessClearsIt(t *testing.T) {
 		if err := readThread(m, a.ID); err != nil {
 			t.Fatal(err)
 		}
-		if healed := accountStatus(t, m, a.ID); healed.Status != "connected" || healed.Unavailable != "" || healed.VerifiedAt == nil {
+		if healed := accountStatus(t, m, a.ID); healed.Status != "connected" || healed.StatusReason != "" || healed.VerifiedAt == nil {
 			t.Fatalf("%s: after success %+v", code, healed)
 		}
 	}

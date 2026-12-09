@@ -326,8 +326,8 @@ function AccountCard(props: { plugin: PluginIntegration; account: PluginAccount;
                 testID={`recover-${a.id}`}
                 lead={tile(recovery().tone === "neutral" ? "pause-circle" : "alert-circle")}
                 title={recovery().title}
-                // Only the cause the computer gave (a service out of reach) is worth a line.
-                subtitle={recovery().action === "refresh" && a.unavailable ? a.unavailable : undefined}
+                // Only the cause is worth a line: the computer's (a service out of reach) or the failure that marked the account.
+                subtitle={recovery().action === "refresh" ? a.unavailable || a.status_reason || undefined : undefined}
                 subtitleTone="warn"
                 // Whichever fix it is (check, sign in again, finish the removal), its button turns while it runs.
                 trailing={<If when={running() === `recover:${a.id}` || (recovery().action === "reconnect" && connectingService() === props.plugin.id) || (recovery().action === "disconnect" && running() === `disconnect:${a.id}`)} else={<RowButton label={recovery().actionLabel} disabled={busy()} onPress={() => flow().recover(a, recovery().action)} />}><Spinner size={16} /></If>}

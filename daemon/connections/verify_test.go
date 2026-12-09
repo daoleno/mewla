@@ -32,7 +32,7 @@ func TestErroredAccountConnectsAgainByItself(t *testing.T) {
 		t.Fatal("want the refresh to fail")
 	}
 	got := accountStatus(t, m, a.ID)
-	if got.Status != "error" || !strings.Contains(got.Unavailable, "weird_failure") || len(got.History) != 1 {
+	if got.Status != "error" || !strings.Contains(got.StatusReason, "weird_failure") || got.Unavailable != "" || len(got.History) != 1 {
 		t.Fatalf("after a failed refresh: %+v", got)
 	}
 
@@ -49,7 +49,7 @@ func TestErroredAccountConnectsAgainByItself(t *testing.T) {
 		t.Fatalf("connected %d, want 1", n)
 	}
 	got = accountStatus(t, m, a.ID)
-	if got.Status != "connected" || got.Unavailable != "" || got.VerifiedAt == nil || len(got.Tools) == 0 {
+	if got.Status != "connected" || got.StatusReason != "" || got.VerifiedAt == nil || len(got.Tools) == 0 {
 		t.Fatalf("after the check: %+v", got)
 	}
 	if m.verifyErrored(context.Background()) != 0 {
