@@ -625,6 +625,8 @@ describe("Brain's Work", () => {
     const daemon = brain();
     const run = daemon.current_work[1] as Record<string, unknown>;
     run.thread = [{ id: "work:w-run", kind: "dispatch", at, text: "Ship the beta." }, { id: "b0", kind: "brain", at, text: "An older reply." }];
+    // A long page: what is said scrolls into sight above the composer.
+    run.progress = { stage: "moving", percent: 50, outcomes: [...Array(10)].map((_, i) => ({ id: `o${i}`, text: `Outcome ${i + 1} of the beta, written out at some length`, weight: 1, state: i < 5 ? "done" : "todo" })) };
     const app = await workApp({ brain: daemon });
     await openWork(app, "w-run");
     await app.waitFor("id:work-process");
@@ -641,6 +643,11 @@ describe("Brain's Work", () => {
     await app.waitFor("text:Bumped to 0.4.1.");
     expect(app.count("id:work-exchange >> id:work-thread-brain")).toBe(1);
     expect(app.texts()).not.toContain("An older reply.");
+    await app.wait(800);
+    const said = app.layout("id:work-exchange")!;
+    const dock = app.layout("id:work-detail >> id:composer")!;
+    expect(said.y + said.height).toBeLessThanOrEqual(dock.y + 8);
+    expect(said.y).toBeGreaterThan(0);
     await app.back();
     await openWork(app, "w-run");
     await app.waitFor("id:work-process");

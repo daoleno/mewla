@@ -1,5 +1,5 @@
 import { elapsedNow } from "../kit/elapsedClock";
-import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
 import type { Signal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { capsuleScrollTop, NavPage } from "../shell/NavPage";
@@ -56,6 +56,9 @@ export interface WorkLinks {
   /** "Ask Brain about this": Brain's composer with the Work quoted, never sent. */
   askBrain(text: string): void;
 }
+
+/** What the page holds as "before" when a reply went before its first read. */
+const PENDING: ReadonlySet<string> = new Set();
 
 /** The action in flight ("<workId>:<kind>:<text>"): its button waits, the Work's others are off. */
 const busy = signal("");
@@ -443,7 +446,9 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     links: props.links,
     reply: { text: text.text(), attachments: files.ready() },
     sending: () => {
-      if (!untracked(before)) before.set(new Set((untracked(detail)?.thread ?? []).map((item) => item.id)));
+      // Before the page's first read the thread is unknown: that read is taken as the start, so nothing older ever
+      // shows as said here (what Brain answers after it still does).
+      if (!untracked(before)) before.set(untracked(detail) ? new Set((untracked(detail)!.thread ?? []).map((item) => item.id)) : PENDING);
     },
     done: () => {
       text.clear();
@@ -544,7 +549,32 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const doneOpen = signal(false);
   // What the thread held when the person first said something on this page: what came after shows above the composer.
   const before = signal<ReadonlySet<string> | null>(null);
-  const exchange = () => (before() && !props.process ? exchangeSince(detail()?.thread ?? [], before()!) : []);
+  // A send before the first read: the first read's items are where the page starts.
+  effect(() => {
+    const read = detail();
+    if (read && untracked(before) === PENDING) before.set(new Set((read.thread ?? []).map((item) => item.id)));
+  });
+  const exchange = () => (before() && before() !== PENDING && !props.process ? exchangeSince(detail()?.thread ?? [], before()!) : []);
+  // Each new line of it scrolls into sight, just above the composer.
+  let scroll: ScrollRef | null = null;
+  let exchangeView: ViewRef | null = null;
+  let scrollY = 0;
+  let shownLines = 0;
+  effect(() => {
+    const lines = exchange().length;
+    if (lines <= shownLines) return void (shownLines = lines);
+    shownLines = lines;
+    setTimeout(() => {
+      const target = exchangeView;
+      if (!target || !scroll) return;
+      void Promise.all([target.measure(), scroll.measure()]).then(([box, view]) => {
+        if (!box || !view || !scroll) return;
+        const bottom = box.pagePosition.y + box.bounds.size.height + 12;
+        const visible = view.pagePosition.y + view.bounds.size.height;
+        if (bottom > visible) scroll.scrollTo({ y: scrollY + bottom - visible, animated: true });
+      });
+    }, 0);
+  });
 
   /** What Brain asks, when it asks: the page's one accent. */
   const ask$ = () => (
@@ -578,7 +608,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       <Notice />
       <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} />
       <If when={detail()}><ProcessRow count={entries} onPress={() => props.nav.push({ name: "workDetail", workId: props.workId, process: true })} /></If>
-      <ThreadItems items={exchange} opened={opened} handlers={handlers} />
+      <View ref={(node) => { exchangeView = node; }}><ThreadItems items={exchange} opened={opened} handlers={handlers} /></View>
     </View>
   );
   // Process: the Work's thread as it was, with its Workers and everything it produced.
@@ -599,8 +629,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
         </Button></If>}>
       <PictureViewer pictures={pictures} open={viewing} load={loadPicture} />
       <FileDrop testID={`file-drop-work-${props.workId}`} class="flex-1 bg-background" onFiles={() => (docked() ? attachDropped : null)}>
-        <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 32 + (docked() ? 0 : bottomBarInset()) }}
-          onScroll={(e) => titleAway.set(e.offset.y > DISPLAY_TITLE_AWAY)} scrollEventThrottle={64}>
+        <Scroll ref={(node) => { scroll = node; }} keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 32 + (docked() ? 0 : bottomBarInset()) }}
+          onScroll={(e) => { scrollY = e.offset.y; titleAway.set(e.offset.y > DISPLAY_TITLE_AWAY); }} scrollEventThrottle={64}>
           <If when={slip()} else={<If when={closed()} else={<If when={failure() || connection() !== "connected"}><If when={!missing()}
               else={<EmptyState testID="work-missing" icon="document" tone="soft" title="This Work no longer exists" />}>
               <If when={failure()} else={<EmptyState testID="work-offline" icon="cloud-offline" tone="soft" title="This Work is no longer open" />}>
