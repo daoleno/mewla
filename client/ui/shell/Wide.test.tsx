@@ -193,15 +193,17 @@ describe("the wide layout (SPEC §14)", () => {
     }
   }, 30_000);
 
-  test("a Work's page on a wide window is one column, as on a phone: its outcomes with their proofs, then Process, whose pull requests are one chip above the thread (owner 12-09)", async () => {
+  test("a Work's page on a wide window is one column, as on a phone: its outcomes with their proofs, then Process opening in place with its rounds and their pull requests as chips (owner 12-09)", async () => {
     const at = new Date().toISOString();
+    const earlier = new Date(Date.now() - 3_600_000).toISOString();
     const progress = { stage: "moving", percent: 60, outcomes: [
       { id: "a", text: "每条 P0 付款链的全链路证明通过", weight: 2, state: "done", proof: ["pr101"] },
       { id: "b", text: "S8 相关用例在 main 上转为通过", weight: 1, state: "doing" },
     ] };
     const brain = { current_work: [{ work_id: "og", revision: 1, title: "0g-pay-S8", status: "running", progress_mode: "owned", unread_result: false, updated_at: at, progress }] };
     const pr = (number: number) => ({ key: `pr${number}`, kind: "pull_request", url: `https://github.com/o/0g-pay-settlement/pull/${number}`, name: `#${number}`, repo: "o/0g-pay-settlement", number, state: "merged", at });
-    const work = { work_id: "og", revision: 1, title: "0g-pay-S8", status: "running", created_at: at, updated_at: at, worker_sessions: [], progress,
+    const work = { work_id: "og", revision: 1, title: "0g-pay-S8", status: "running", created_at: earlier, updated_at: at, worker_sessions: [], progress,
+      shown: { steps: [{ at, kind: "sent_back", text: "九条路由跑通，浏览器验证已合并", note: "S1 套件还没转绿" }] },
       thread: [{ id: "b1", kind: "brain", at, text: "Routes 1–9 paid." }], deliverables: [101, 90, 93, 95, 98].map(pr) };
     const app = await open(APP, { ...desk, width: 2000, height: 1124, host: webHost({ brain, replies: { brain_work_detail: { type: "brain_work_detail", work } } }, { "web.initialPath": { path: "/work-detail/og", state: null } }) });
     await app.waitFor("id:work-sentence", { timeout: 10_000 });
@@ -211,18 +213,15 @@ describe("the wide layout (SPEC §14)", () => {
     expect(Math.abs(outcomes.x - app.layout("id:work-title")!.x)).toBeLessThan(24);
     expect(outcomes.width).toBeLessThan(760);
     await app.press("id:work-process");
-    await app.waitFor("id:work-deliverable-prs", { timeout: 10_000 });
-    await app.waitFor("id:work-thread-brain");
-    expect(app.count("id:work-deliverable-pull_request")).toBe(0);
-    expect(app.texts()).toContain("5 PRs · merged");
-    const strip = app.layout("id:work-deliverable-strip")!;
-    const thread = app.layout("id:work-thread")!;
+    await app.waitFor("id:work-round", { timeout: 10_000 });
+    expect(app.count("id:work-round-chip-pull_request")).toBe(5);
+    expect(app.texts()).toContain("S1 套件还没转绿");
+    const round = app.layout("id:work-round")!;
     const title = app.layout("id:work-title")!;
-    // Stacked: the row under the head, the thread under the row, all in the one reading column.
-    expect(strip.y).toBeGreaterThan(title.y);
-    expect(thread.y).toBeGreaterThan(strip.y);
-    expect(Math.abs(thread.x - title.x)).toBeLessThan(24);
-    expect(thread.width).toBeLessThan(760);
+    // Stacked: the rounds under the outcomes, in the one reading column.
+    expect(round.y).toBeGreaterThan(outcomes.y + outcomes.height);
+    expect(Math.abs(round.x - title.x)).toBeLessThan(24);
+    expect(round.width).toBeLessThan(760);
   }, 20_000);
 
   test("a Session the daemon named after its id has the title its page shows, not the id twice", async () => {

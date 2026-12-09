@@ -81,11 +81,21 @@ writes it. Then Brain's question with its answers, when it asks one. Then the
 outcomes: what is not done first, then what is done (folded behind "Done N" when
 something is still open and more than four are done), each with what proves it
 at its right: a pull request's number, a document, a picture, a page, one tap to
-open. Then **Process**, one tap to the Work's whole thread: its Workers, the
-row of everything it produced, and every report, note and brief, oldest first
-as a chat reads (what you asked and Brain's replies as chat, each Worker's
-result as a card, briefs, progress pings and state changes as quiet grey lines,
-several in a row as one "N updates"). The box at the foot tells Brain about the Work; what you
+open. Then **Process**, which opens in place under the outcomes (tap again to
+fold it; it stays as you left it on that Work for the session): one plain row
+per round of a Worker, newest last, with hairlines between them. A round says
+who ran it (the Worker's mark), when, what it came back with, one indented line
+when Brain sent it back or it asked something, and the pull requests and files
+it made as chips. The newest two rows show; **Earlier (N)** opens the rest in
+place. A row opens its full text and the Worker's report in a sheet. The Worker
+running now has a solid **Session** button on its row and a mark beside
+**Working** in the head (several Workers open a list); an ended round keeps a
+grey Session icon, and the Session's own page has a bar leading back to its
+Work. The judge writes each round's line in your language in the same call
+that marks the outcomes (`shown.steps`, no extra model call); a Work judged
+before steps shows lines counted from its thread instead. Under ⋯, **Full log**
+opens the whole thread as it was (Workers, what it produced, every report, note
+and brief) one page deeper. The box at the foot tells Brain about the Work; what you
 say there and Brain's answer show above it until you leave the page. Under ⋯:
 **Rename** and **Move to project** set the title or project as you write it,
 and the judge never changes it again (clear it to hand it back); **Merge
@@ -208,7 +218,7 @@ answer waits in the message box, ready to send.
 A Work is a request only when Brain asks you something on it. Its tray row
 opens Work detail, where the question and its answers come right under the
 sentence, Brain's pick tagged, and the reply box sits at the bottom; the
-outcomes follow, and the brief and Workers are in **Process**. A Work Brain left waiting with nothing asked is a quiet
+outcomes follow, and what happened is in **Process**. A Work Brain left waiting with nothing asked is a quiet
 **Waiting** row, never under Needs you, and its page's box reads **Tell Brain
 about this Work**, not Reply.
 
@@ -278,9 +288,9 @@ or "Closed") and since when, one sentence counted from the outcomes, and:
 | --- | --- |
 | **Question** | What Brain asks, with its answers as chips, Brain's pick filled; answering here answers it everywhere |
 | **Outcomes** | What the Work is for, as the judge marks it: not done first, done folded when many; beside each, the deliverables that prove it (a pull request opens in the browser, a picture in the viewer, a page or document in the preview) |
-| **Process** | The Work's whole thread: its Workers (one opens its Session, several open the list), what it produced (the Work file, the pull requests as one chip, each picture, page, document or folder), your messages, Brain's replies, each Worker's result (tap **Session**), questions and answers, and briefs, pings and state changes as quiet lines |
-| **⋯** | Rename, Move to project, Kind, Merge with…, **Ask Brain about this** (Brain's composer with the Work quoted, below anything typed there), **Snooze 1 hour**, **Stop** (after you confirm, closes its Workers and cancels the Work) |
-| **Tell Brain about this Work** | Sends your message to Brain about this Work; it and Brain's answer show above the box until you leave the page, and land in Process |
+| **Process** | Opens in place: one plain row per round of a Worker (time range, what it came back with, why Brain sent it back, the pull requests and files it made as chips), the newest two with **Earlier (N)** above; a row opens the Worker's report in a sheet; the running Worker's row has a solid **Session** button |
+| **⋯** | Rename, Move to project, Kind, Merge with…, **Full log** (the whole thread, one page deeper), **Ask Brain about this** (Brain's composer with the Work quoted, below anything typed there), **Snooze 1 hour**, **Stop** (after you confirm, closes its Workers and cancels the Work) |
+| **Tell Brain about this Work** | Sends your message to Brain about this Work; it and Brain's answer show above the box until you leave the page, and land in the Full log |
 
 A Work started by a Calendar item links that item beside its project. A closed Work
 opens the same page, without the reply box.

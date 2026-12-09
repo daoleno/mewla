@@ -188,6 +188,8 @@ type progressVerdict struct {
 	Ask string `json:"ask"`
 	// Asked numbers the person's messages, as listed, that asked for the Work.
 	Asked []int `json:"asked"`
+	// Step is the round that ended since the last judgment (shown.go ShownStep).
+	Step shownStepVerdict `json:"step"`
 	// Leftovers are what a Work closed done left undone, as its last result
 	// or line names them (no_owner.go); empty for an open Work.
 	Leftovers []string `json:"leftovers"`
@@ -245,8 +247,8 @@ func (v progressVerdict) marks() (map[string]ProgressOutcome, []string) {
 
 // shown is how the Work reads, given the person's messages as the judge saw
 // them numbered.
-func (v progressVerdict) shown(person []personMessage, question string) shownVerdict {
-	out := shownVerdict{Title: v.Title, Line: v.Line, Next: v.Next, Project: v.Project, Ask: v.Ask, AskOf: strings.TrimSpace(question)}
+func (v progressVerdict) shown(person []personMessage, question, session string) shownVerdict {
+	out := shownVerdict{Title: v.Title, Line: v.Line, Next: v.Next, Project: v.Project, Ask: v.Ask, AskOf: strings.TrimSpace(question), Step: v.Step, Session: session}
 	for _, number := range v.Asked {
 		if number >= 1 && number <= len(person) {
 			out.Asked = append(out.Asked, person[number-1])

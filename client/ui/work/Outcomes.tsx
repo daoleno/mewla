@@ -101,17 +101,3 @@ export function OutcomeList(props: { outcomes: () => JudgedOutcome[]; deliverabl
     </View>
   );
 }
-
-/** Everything else (each Worker's report, Brain's notes, the briefs, the history): one tap away. */
-export function ProcessRow(props: { count: () => number; onPress: () => void }) {
-  return (
-    <Button testID="work-process" accessibilityLabel={`Process, ${props.count()} entries`} onPress={props.onPress}
-      class="mt-5 min-h-[48px] flex-row items-center justify-between border-t border-border px-1 active:opacity-60">
-      <Text class="text-body">Process</Text>
-      <View class="flex-row items-center gap-1">
-        <If when={props.count()}><Text class="text-body text-muted-foreground">{props.count() === 1 ? "1 entry" : `${props.count()} entries`}</Text></If>
-        <Icon name="chevron-right" size={14} tone="soft" />
-      </View>
-    </Button>
-  );
-}

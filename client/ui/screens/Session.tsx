@@ -39,6 +39,7 @@ import { conversationUnavailableReason, interfaceTimelinePhase, isConversationSy
 import { compactPathLabel, pathBasename } from "../../core/timeline/pathDisplay";
 import { AgentIcon } from "../icons/AgentIcon";
 import { workLinkOf } from "../sessions/workLinks";
+import { workSurface } from "../work/state";
 import { goHome, openCalendarItem } from "../shell/nav";
 import { browseWorkspace, openBrainHost } from "../home/Home";
 import { canSwitchBrainExecutor } from "../../core/brainMenu";
@@ -637,6 +638,15 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     if (rail()) return { ...CAPSULE.name, lines: 1 };
     return nameIsLong() ? { ...CAPSULE.nameLong, lines: 2 } : { ...CAPSULE.name, lines: 1 };
   };
+  // The Brain Work this Session works on, while it is open: one bar under the header leads back to it (owner 12-09).
+  const brainWork = computed(() => (props.brain ? undefined : workSurface().slips.find((slip) => slip.sessionId === props.workerId || slip.workerSessions?.some((w) => w.session_id === props.workerId))));
+  const WorkBar = () => (
+    <Button testID="session-work-bar" accessibilityLabel={`Open the Work: ${brainWork()!.title}`} onPress={() => props.nav.push({ name: "workDetail", workId: brainWork()!.workId })} hitSlop={{ top: 2, bottom: 2 }}
+      class="min-h-[40px] flex-row items-center gap-2 rounded-xl bg-card px-3 active:opacity-70">
+      <Text class="min-w-0 flex-1 text-sub line-clamp-1">{brainWork()!.title}</Text>
+      <Icon name="chevron-right" size={16} color="muted-foreground" />
+    </Button>
+  );
   const DurabilityWarning = () => (
     <View testID="durability-warning" class="flex-row items-start gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
       <Icon name="alert-circle" size={18} color="muted-foreground" />
@@ -702,7 +712,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     else if (untracked(mode) === "terminal") capsule.collapse();
   };
   const capsuleHeader = () => (
-    <Capsule collapsed={capsule.collapsed} compact={Boolean(rail())} hidden={cramped} twoLines={() => !rail() && nameIsLong()} below={<If when={durability()}><DurabilityWarning /></If>}>
+    <Capsule collapsed={capsule.collapsed} compact={Boolean(rail())} hidden={cramped} twoLines={() => !rail() && nameIsLong()} below={<><If when={brainWork()}><WorkBar /></If><If when={durability()}><DurabilityWarning /></If></>}>
       <If when={!rail()}><CapsuleBack /></If>
       {/* The name gets the room; a long one takes two balanced lines ending in "…" before the controls. Collapsed,
           one line of 15, ending in "…" at min(200, 52 % of the width). */}
@@ -752,6 +762,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
         </View>
       }>
       <View class="flex-1 bg-background">
+        <If when={!capsuled && brainWork()}><View class="mx-3 mt-2"><WorkBar /></View></If>
         <If when={!capsuled && durability()}><View class="mx-3 mt-2"><DurabilityWarning /></View></If>
         <View class="flex-1">
           {/* Under a capsule the terminal starts below the collapsed one: an expanded capsule floats over its top

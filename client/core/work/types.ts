@@ -90,6 +90,8 @@ export type BrainWorkShown = {
   asked?: { seq: number; at: string; text: string }[];
   /** Detail only: each line the row read, with when, oldest first. */
   so_far?: { at: string; text: string }[];
+  /** Detail only: one step per round of a Worker, the judge's plain line for it, oldest first (daemon brain/shown.go ShownStep). */
+  steps?: { at: string; kind: string; text: string; note?: string; session_id?: string }[];
 };
 
 /** `brain_work_detail`'s Work: one Work's page, current or closed. */

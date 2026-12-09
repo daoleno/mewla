@@ -659,3 +659,36 @@ func TestTheShortAskFollowsItsQuestion(t *testing.T) {
 		t.Fatalf("ask %d runes long", n)
 	}
 }
+
+func TestApplyShownVerdictKeepsEachRoundOnce(t *testing.T) {
+	now := time.Date(2026, 12, 9, 6, 0, 0, 0, time.UTC)
+	step := shownStepVerdict{Kind: StepSentBack, Text: "路由 4 付款准备失败", Note: "需重新证明"}
+	got, changed := applyShownVerdict(nil, shownVerdict{Step: step, Session: "mh-1"}, now)
+	if !changed || len(got.Steps) != 1 || got.Steps[0].Kind != StepSentBack || got.Steps[0].Session != "mh-1" || got.Steps[0].Note != "需重新证明" || !got.Steps[0].At.Equal(now) {
+		t.Fatalf("a round the judge named is kept with its Session and time: %+v changed=%v", got.Steps, changed)
+	}
+	again, changed := applyShownVerdict(&got, shownVerdict{Step: step, Session: "mh-1"}, now.Add(time.Minute))
+	if changed || len(again.Steps) != 1 {
+		t.Fatalf("the same round said twice adds nothing: %+v changed=%v", again.Steps, changed)
+	}
+	none, _ := applyShownVerdict(&got, shownVerdict{Step: shownStepVerdict{Kind: "", Text: ""}}, now)
+	bad, _ := applyShownVerdict(&got, shownVerdict{Step: shownStepVerdict{Kind: "chatting", Text: "随便说点什么"}}, now)
+	short, _ := applyShownVerdict(&got, shownVerdict{Step: shownStepVerdict{Kind: StepDelivered, Text: "好"}}, now)
+	if len(none.Steps) != 1 || len(bad.Steps) != 1 || len(short.Steps) != 1 {
+		t.Fatal("no kind, an unknown kind or a word or two is not a round")
+	}
+	var many *WorkShown
+	for i := 0; i < shownStepsMax+5; i++ {
+		next, _ := applyShownVerdict(many, shownVerdict{Step: shownStepVerdict{Kind: StepDelivered, Text: fmt.Sprintf("第 %d 轮交付", i)}}, now)
+		many = &next
+	}
+	if len(many.Steps) != shownStepsMax || many.Steps[len(many.Steps)-1].Text != fmt.Sprintf("第 %d 轮交付", shownStepsMax+4) {
+		t.Fatalf("the newest %d steps are kept: %d", shownStepsMax, len(many.Steps))
+	}
+	if (&got).view() != nil && (&got).view().Steps != nil {
+		t.Fatal("a list reads no steps; the detail does")
+	}
+	if (&got).detailView().Steps == nil {
+		t.Fatal("the detail carries the steps")
+	}
+}

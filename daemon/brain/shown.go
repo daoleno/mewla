@@ -52,6 +52,48 @@ type WorkShown struct {
 	// SoFar is the Work's story for its detail: each line the judge wrote
 	// when it changed, with when, oldest first, the newest few kept.
 	SoFar []ShownMoment `json:"so_far,omitempty"`
+	// Steps is the Work's process for the person: one plain line each time a
+	// Worker reported back and Brain or the judge answered it, written by the
+	// progress judge in the same call (owner 12-09, Process in place), oldest
+	// first, the newest shownStepsMax kept. Detail only.
+	Steps []ShownStep `json:"steps,omitempty"`
+}
+
+// The kinds of a step: how a Worker's round ended. The client draws a glyph from
+// the kind, so no word of the page is written in a language.
+const (
+	StepDelivered = "delivered"
+	StepSentBack  = "sent_back"
+	StepAsked     = "asked"
+	StepAccepted  = "accepted"
+	StepWaiting   = "waiting"
+)
+
+// ShownStep is one round of a Work: what the Worker came back with (Text), how it
+// ended (Kind), and, for a round Brain sent back or asked about, the reason or
+// the question (Note). Session is the Worker's Session when the round ended.
+type ShownStep struct {
+	At      time.Time `json:"at"`
+	Kind    string    `json:"kind"`
+	Text    string    `json:"text"`
+	Note    string    `json:"note,omitempty"`
+	Session string    `json:"session_id,omitempty"`
+}
+
+// shownStepVerdict is the step as the judge answers it; empty Kind or Text says
+// nothing new happened since the last judgment.
+type shownStepVerdict struct {
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	Note string `json:"note"`
+}
+
+func validStepKind(kind string) bool {
+	switch kind {
+	case StepDelivered, StepSentBack, StepAsked, StepAccepted, StepWaiting:
+		return true
+	}
+	return false
 }
 
 // ShownMoment is one line the Work's row read, from At.
@@ -93,6 +135,10 @@ const (
 	shownAskedMax = 6
 	// shownSoFarMax is how many past lines So far keeps.
 	shownSoFarMax = 10
+	// shownStepsMax is how many steps Steps keeps; shownStepMax bounds a step's
+	// text and note (the judge aims for 24 characters, 40 for a note).
+	shownStepsMax = 60
+	shownStepMax  = 60
 )
 
 func cloneWorkShown(s *WorkShown) *WorkShown {
@@ -103,6 +149,7 @@ func cloneWorkShown(s *WorkShown) *WorkShown {
 	out.ByPerson = append([]string(nil), s.ByPerson...)
 	out.Asked = append([]ShownAsked(nil), s.Asked...)
 	out.SoFar = append([]ShownMoment(nil), s.SoFar...)
+	out.Steps = append([]ShownStep(nil), s.Steps...)
 	return &out
 }
 
@@ -113,7 +160,7 @@ func (s *WorkShown) view() *WorkShown {
 		return nil
 	}
 	out := cloneWorkShown(s)
-	out.Asked, out.SoFar = nil, nil
+	out.Asked, out.SoFar, out.Steps = nil, nil, nil
 	return out
 }
 
@@ -145,6 +192,10 @@ type shownVerdict struct {
 	AskOf string
 	// Asked is the person's messages the judge says asked for the Work.
 	Asked []personMessage
+	// Step is the round the judge says ended since its last judgment; Session is
+	// the Worker's Session then.
+	Step    shownStepVerdict
+	Session string
 }
 
 // applyShownVerdict folds the judge's answer into what is shown. An empty
@@ -190,6 +241,21 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 			next.SoFar = append([]ShownMoment(nil), next.SoFar[len(next.SoFar)-shownSoFarMax:]...)
 		}
 	}
+	stepped := false
+	if kind, text := strings.TrimSpace(verdict.Step.Kind), clipShown(verdict.Step.Text, shownStepMax); validStepKind(kind) && utf8.RuneCountInString(text) >= shownMinRunes {
+		last := ShownStep{}
+		if n := len(next.Steps); n > 0 {
+			last = next.Steps[n-1]
+		}
+		// The same round said twice (a judgment with nothing new) adds nothing.
+		if last.Text != text || last.Kind != kind {
+			next.Steps = append(next.Steps, ShownStep{At: now, Kind: kind, Text: text, Note: clipShown(verdict.Step.Note, shownStepMax), Session: strings.TrimSpace(verdict.Session)})
+			if len(next.Steps) > shownStepsMax {
+				next.Steps = append([]ShownStep(nil), next.Steps[len(next.Steps)-shownStepsMax:]...)
+			}
+			stepped = true
+		}
+	}
 	set("next", &next.Next, verdict.Next, shownNextMax)
 	set("project", &next.Project, verdict.Project, shownProjectMax)
 	// The ask follows the question it was written for: none asked, none kept; a judge with no word keeps the last
@@ -209,7 +275,7 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 	if changed {
 		next.ChangedAt = now
 	}
-	return next, changed || asked
+	return next, changed || asked || stepped
 }
 
 func hasAsked(asked []ShownAsked, seq int64) bool {
@@ -540,6 +606,12 @@ func buildShownContext(item Work, messages []personMessage, projects []string, n
 	}
 	if item.Shown != nil && (item.Shown.Title != "" || item.Shown.Line != "") {
 		fmt.Fprintf(&b, "\n## Shown so far (keep the title and project unless wrong; write the line anew from the evidence above, never from this one)\ntitle: %s\nline: %s\nproject: %s\n", item.Shown.Title, item.Shown.Line, item.Shown.Project)
+		if n := len(item.Shown.Steps); n > 0 {
+			b.WriteString("Steps written so far (newest last; do not write one of these again):\n")
+			for _, step := range item.Shown.Steps[max(0, n-5):] {
+				fmt.Fprintf(&b, "- %s: %s\n", step.Kind, step.Text)
+			}
+		}
 		if len(item.Shown.ByPerson) > 0 {
 			fmt.Fprintf(&b, "The person set: %s (kept as they wrote it).\n", strings.Join(item.Shown.ByPerson, ", "))
 		}

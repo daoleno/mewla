@@ -23,14 +23,14 @@ export interface WorkThreadHandlers {
 const LINE = 21;
 
 /** "14:05", the time of an item on its day. */
-function itemTime(at: string): string {
+export function itemTime(at: string): string {
   const ms = Date.parse(at);
   if (!Number.isFinite(ms)) return "";
   const c = clock();
   return c.format.time(ms, c.zones.device);
 }
 
-function dayKey(at: string): string {
+export function dayKey(at: string): string {
   const ms = Date.parse(at);
   if (!Number.isFinite(ms)) return "";
   const c = clock();
@@ -38,7 +38,7 @@ function dayKey(at: string): string {
 }
 
 /** Today, Yesterday, else "Dec 6". */
-function dayLabel(at: string): string {
+export function dayLabel(at: string): string {
   const ms = Date.parse(at);
   const c = clock();
   const zone = c.zones.device;

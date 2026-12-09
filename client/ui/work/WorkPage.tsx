@@ -7,7 +7,7 @@ import type { NavStackState } from "nsh/base";
 import { markWorkRead, setWorkShown, WORK_KINDS, WORK_MISSING, workAction, workDetail, type WorkShownField } from "../../core/work/brainWork";
 import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
-import { workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
+import { sameWorkWorkerLines, workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
 import { deliverablePictures } from "../../core/work/thread";
 import { closedWord, exchangeSince, workPageState, workSentence } from "../../core/work/outcomes";
 import { progressOutcomes } from "../../core/work/judgedProgress";
@@ -21,7 +21,7 @@ import { AgentIcon } from "../icons/AgentIcon";
 import { SELECTION, WorkerScreenButton } from "../chat/TimelineRows";
 import { clock } from "../calendar/clock";
 import { createAttachmentUploads } from "../more/files/upload";
-import { brain, brainDraft, brainThread, connection, current, currentTransport, workers } from "../session";
+import { brain, brainDraft, brainThread, connection, current, currentTransport, onTransport, workers } from "../session";
 import { Composer, createComposerText, writeIntoDraft } from "../chat/Composer";
 import type { ComposerAttach } from "../chat/Attach";
 import { workFileOfWork, workSurface } from "./state";
@@ -46,7 +46,9 @@ import { workLinkId } from "../../core/timeline/workHeaders";
 import { push } from "../shell/nav";
 import { DeliverableRow, openDeliverableUrl, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
 import { createOpened, ThreadItems, WorkThread, type WorkThreadHandlers } from "./WorkThread";
-import { OutcomeList, ProcessRow, Sentence } from "./Outcomes";
+import { OutcomeList, Sentence } from "./Outcomes";
+import { ProcessSection, type ProcessHandlers } from "./Process";
+import { processRows, reportOf, type ProcessRow } from "../../core/work/process";
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
 export interface WorkLinks {
@@ -55,6 +57,24 @@ export interface WorkLinks {
   openCalendarItem(itemId: string, runId?: string): void;
   /** "Ask Brain about this": Brain's composer with the Work quoted, never sent. */
   askBrain(text: string): void;
+}
+
+/**
+ * Whether a Work's Process (and its Earlier) is open, kept for the session only: leaving the page and coming back to
+ * the Work finds it as it was left (owner 12-09). One signal per Work, made on first use.
+ */
+const processOpen = new Map<string, Signal<boolean>>();
+const earlierOpen = new Map<string, Signal<boolean>>();
+/** A switch of computer clears what was open: it was that computer's Works. (Tests start from none, too.) */
+export function forgetProcessMemory(): void {
+  processOpen.clear();
+  earlierOpen.clear();
+}
+onTransport(() => forgetProcessMemory);
+function remembered(memory: Map<string, Signal<boolean>>, workId: string): Signal<boolean> {
+  let flag = memory.get(workId);
+  if (!flag) memory.set(workId, (flag = signal(false)));
+  return flag;
 }
 
 /** What the page holds as "before" when a reply went before its first read. */
@@ -373,13 +393,15 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const editing = signal<"title" | "project" | null>(null);
   const editValue = signal("");
   const mergeTargets = () => workSurface().slips.filter((other) => other.workId !== props.workId && !other.closed && !other.mergedInto);
-  const menuItems = (): MenuItem[] => [
+  const menuItems = (): MenuItem[] => !slip() ? [{ id: "log", label: "Full log" }] : [
     { id: "rename", label: "Rename" },
     { id: "move", label: "Move to project" },
     // The kind Stats counts it under (the model names it; the person's choice stays theirs).
     { id: "kind", label: "Kind", value: kindLabel(detail()?.shown?.kind) || undefined },
     ...(slip()?.mergedInto ? [{ id: "unmerge", label: "Show on its own" }] : mergeTargets().length && !mergedHere().length ? [{ id: "merge", label: "Merge with…" }] : []),
     { id: "action:ask", label: ask().label },
+    // The whole thread as it was, one page deeper: for the rare look behind the Process rows.
+    { id: "log", label: "Full log" },
     ...moves().map((action) => ({ id: `action:${action.kind}`, label: action.label, destructive: Boolean(action.confirm) })),
   ];
   const save = async (field: WorkShownField, value: string, done: string) => {
@@ -415,6 +437,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     } else if (choice === "kind") await chooseKind();
     else if (choice === "merge") await merge();
     else if (choice === "unmerge") await save("merged_into", "", "Shown on its own");
+    else if (choice === "log") props.nav.push({ name: "workDetail", workId: props.workId, process: true });
     else if (choice?.startsWith("action:")) {
       const kind = choice.slice("action:".length);
       const action = kind === "ask" ? untracked(ask) : untracked(moves).find((a) => a.kind === kind);
@@ -555,6 +578,47 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     if (read && untracked(before) === PENDING) before.set(new Set((read.thread ?? []).map((item) => item.id)));
   });
   const exchange = () => (before() && before() !== PENDING && !props.process ? exchangeSince(detail()?.thread ?? [], before()!) : []);
+
+  // Process in place under the outcomes: open or closed as the person left it on this Work (this session only).
+  const processIsOpen = remembered(processOpen, props.workId);
+  const processEarlier = remembered(earlierOpen, props.workId);
+  const runningLines = computed(() => workerLines().filter((line) => line.state === "running"), { equals: sameWorkWorkerLines });
+  const process = computed(() =>
+    processRows({
+      shown: detail()?.shown, thread: detail()?.thread ?? [], deliverables: deliverables(), created: detail()?.created_at,
+      live: runningLines().map((line) => ({ session: line.sessionId, since: line.since, name: line.name })),
+      // What was said on this page shows above the composer: not twice.
+      skip: new Set(exchange().map((item) => item.id)),
+    }));
+  const stepOpen = signal<ProcessRow | null>(null);
+  const stepReport = () => (stepOpen() ? reportOf(stepOpen()!, detail()?.thread ?? []) : undefined);
+  const stepSession = () => {
+    const row = stepOpen();
+    return row && row.type !== "live" ? row.session : undefined;
+  };
+  const processHandlers: ProcessHandlers = {
+    openRow: (row) => stepOpen.set(row),
+    openSession,
+    deliverable: open,
+    agentOf: (sessionId) => workerLines().find((line) => line.sessionId === sessionId),
+    hasSession: (sessionId) => Boolean(sessionId && workerLines().some((line) => line.sessionId === sessionId && line.openable)),
+  };
+  // What the page grows or shrinks under (Process opening, Earlier folding) keeps the pressed row where it was on screen.
+  const hold = (node: () => ViewRef | null, change: () => void) => {
+    const view = node();
+    const bar = scroll;
+    if (!view || !bar) return change();
+    void view.measure().then((before) => {
+      change();
+      if (!before) return;
+      setTimeout(() => {
+        void view.measure().then((after) => {
+          const moved = after ? after.pagePosition.y - before.pagePosition.y : 0;
+          if (Math.abs(moved) > 1) bar.scrollTo({ y: Math.max(0, scrollY + moved), animated: false });
+        });
+      }, 50);
+    }, () => change());
+  };
   // Each new line of it scrolls into sight, just above the composer.
   let scroll: ScrollRef | null = null;
   let exchangeView: ViewRef | null = null;
@@ -596,9 +660,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
 
   const head = (process: boolean) => (
     <Head project={process ? project : () => undefined} calendar={calendar} title={title} dot={dot} done={() => closedStatus() === "done"} state={stateWord} end={end}
-      workers={process ? workerLines : () => []} workersOpen={workersOpen} onOpen={openSession} />
+      workers={process ? workerLines : runningLines} workersOpen={workersOpen} onOpen={openSession} />
   );
-  const entries = () => (detail()?.thread?.length ?? 0) + (detail()?.thread_earlier ?? 0);
   const page = () => (
     <View>
       {head(false)}
@@ -607,7 +670,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       {leadMoves()}
       <Notice />
       <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} />
-      <If when={detail()}><ProcessRow count={entries} onPress={() => props.nav.push({ name: "workDetail", workId: props.workId, process: true })} /></If>
+      <If when={detail() && process().rows.length}><ProcessSection rows={() => process().rows} mode={() => process().mode} open={processIsOpen} earlier={processEarlier} handlers={processHandlers} hold={hold} /></If>
       <View ref={(node) => { exchangeView = node; }}><ThreadItems items={exchange} opened={opened} handlers={handlers} /></View>
     </View>
   );
@@ -623,8 +686,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const body = () => (props.process ? processPage() : page());
 
   return (
-    <NavPage title={props.process ? "Process" : titleAway() ? title() : ""} testID={props.process ? "work-process-page" : "work-detail"} capsuleUnder
-      headerRight={<If when={slip()}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
+    <NavPage title={props.process ? "Full log" : titleAway() ? title() : ""} testID={props.process ? "work-log-page" : "work-detail"} capsuleUnder
+      headerRight={<If when={slip() || closed()}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
           <Icon name="more-horizontal" size={22} tone="ink" />
         </Button></If>}>
       <PictureViewer pictures={pictures} open={viewing} load={loadPicture} />
@@ -653,6 +716,21 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
             <If when={attachFailure()}><View class="px-3 pb-1.5"><Text class="text-sub text-muted-foreground">{attachFailure()}</Text></View></If>
           </Composer></If>
       </FileDrop>
+      <AppSheet open={stepOpen() !== null} onOpenChange={({ open: isOpen }) => { if (!isOpen) stepOpen.set(null); }} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
+        <If when={stepOpen()}>{(row) => <View testID="work-step-sheet" class="gap-3 pb-6">
+            <View selectable><Text class={`text-body font-semibold ${SELECTION}`}>{row().type === "round" ? (row() as Extract<ProcessRow, { type: "round" }>).text : (row() as Extract<ProcessRow, { type: "line" }>).text || "Delivered"}</Text></View>
+            <If when={row().type === "round" && (row() as Extract<ProcessRow, { type: "round" }>).note}><View selectable><Text class={`text-sub text-muted-foreground ${SELECTION}`}>{(row() as Extract<ProcessRow, { type: "round" }>).note!}</Text></View></If>
+            <If when={stepReport()}><View testID="work-step-report" selectable class="gap-1 rounded-(--radius-control) bg-card px-3 py-2.5">
+                <Text class="text-caption text-muted-foreground">Worker's report</Text>
+                <Text class={`text-caption ${SELECTION}`}>{stepReport()!.text ?? ""}</Text>
+              </View></If>
+            <If when={stepSession() && processHandlers.hasSession(stepSession())}><View class="flex-row">
+                <Button testID="work-step-session" onPress={() => { const id = stepSession()!; stepOpen.set(null); openSession(id); }} class="h-[44px] justify-center rounded-full bg-primary px-5 active:opacity-80">
+                  <Text class="text-body font-semibold text-primary-foreground">Open Session</Text>
+                </Button>
+              </View></If>
+          </View>}</If>
+      </AppSheet>
       <AppSheet open={editing() !== null} onOpenChange={({ open: isOpen }) => { if (!isOpen) editing.set(null); }} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
         <If when={editing()}>{(field) => <View class="gap-3 pb-6">
             <Text class="text-body font-semibold">{EDIT_COPY[field()].heading}</Text>
