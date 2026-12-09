@@ -267,6 +267,7 @@ func (s *Service) layoutPin(w *workerDisplay) (state Reflow, pinned bool) {
 	w.reflowed = page
 	w.reflowHost = host
 	w.pinned = pin
+	w.relaid = false // the page's size is the agent's own: an earlier layout for a view is not news to it
 	w.mu.Unlock()
 	state = Reflow{On: true, Host: host}
 	s.tell(w, state)

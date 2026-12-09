@@ -314,8 +314,9 @@ class AgentWindow {
   /**
    * The agent pinned the page of a tab to `size` ({width, height}; null lets go): the window is laid out for the
    * page of the tab it shows (the pinned tab is brought to the front), so the person's view shows that page, whole.
-   * It throws the daemon's refusal (a page larger than the window can be), and the tab keeps its earlier size. A
-   * window kept out of the way (no agent screen) is not laid out. With no tab, the window takes its active tab's.
+   * It throws the daemon's refusal (a page larger than the window can be), and the tab keeps its earlier size. Only
+   * the agent browser's windows, on the agent screen, are laid out: a window in the person's own Chrome keeps its
+   * size. With no tab, the window takes its active tab's.
    */
   pin(tabId, size) {
     const run = async () => {
@@ -325,7 +326,7 @@ class AgentWindow {
       if (size) {
         this.pins.set(tabId, size);
         const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-        if (tab && !tab.active && tab.windowId === this.windowId && !this.minimize)
+        if (tab && !tab.active && tab.windowId === this.windowId && agentBrowser && !this.minimize)
           await chrome.tabs.update(tabId, { active: true }).catch(() => {});
       } else {
         this.pins.delete(tabId);
@@ -344,7 +345,7 @@ class AgentWindow {
   }
 
   async _pinActive() {
-    if (this.minimize || this.windowId === undefined || this.closed)
+    if (!agentBrowser || this.minimize || this.windowId === undefined || this.closed)
       return;
     const [tab] = await chrome.tabs.query({ windowId: this.windowId, active: true }).catch(() => []);
     const size = (tab && this.pins.get(tab.id)) || undefined;

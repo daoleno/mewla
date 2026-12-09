@@ -456,7 +456,6 @@ const reconnect = async ms => {
   await settle();
 };
 await reconnect(1100);
-await hostMessage({ type: 'role', agent: true });
 const pinner = await connect('pinner', { left: 1280, top: 0, width: 1280, height: 800 });
 const tools = sockets.at(-1);
 let nextCommand = 100;
@@ -475,6 +474,13 @@ const fromTools = async (method, params, tabId = pinner.tabId) => {
 const reaching = method => callsOf('debugger.sendCommand').filter(call => call.args[1] === method).map(call => call.args[2]);
 tools.onmessage({ data: JSON.stringify({ id: nextCommand++, method: 'chrome.debugger.attach', params: [{ tabId: pinner.tabId }, '1.3'] }) });
 await settle();
+// In the person's own Chrome (not the agent browser) the size goes to the page as it is: nothing is asked.
+let outside = await fromTools('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
+assert.ok(outside && !outside.error, `a size in the person's Chrome failed: ${outside?.error}`);
+assert.equal(told('pin').length, 0, "a window in the person's Chrome was laid out for its page");
+outside = await fromTools('Emulation.clearDeviceMetricsOverride', {});
+assert.equal(told('pin').length, 0);
+await hostMessage({ type: 'role', agent: true });
 // The daemon's answer to the next pin, once asked.
 const answerPin = async (message) => {
   for (let i = 0; i < 50 && !told('pin').some(pin => !pin.answered); i++) await settle();

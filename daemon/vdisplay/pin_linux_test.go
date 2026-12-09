@@ -66,7 +66,6 @@ func TestAPinnedPageIsWhatEveryViewShows(t *testing.T) {
 	if r := v.Fit(412, 915, 2.625); !r.On {
 		t.Fatalf("Fit = %+v", r)
 	}
-	s.End("w1")
 
 	// The agent pins a phone's page: the window takes it (Chrome's narrowest window is wider, the page is drawn at
 	// its left), and the view shows that page, nothing beside it.
@@ -77,7 +76,8 @@ func TestAPinnedPageIsWhatEveryViewShows(t *testing.T) {
 		t.Fatalf("the window was laid out at %v for a 390x844 page", got)
 	}
 	pic := pictureSized(t, v, first.Seq, 390, 844)
-	// The size is the agent's own: it is not told its window was laid out for the person.
+	// The size is the agent's own: it is not told its window was laid out for the person (also not the phone's
+	// layout just before, which its page no longer has).
 	if notes := strings.Join(s.End("w1"), " "); strings.Contains(notes, "laid out") || strings.Contains(notes, "put back") {
 		t.Fatalf("the agent heard about its own page size: %q", notes)
 	}
