@@ -80,7 +80,47 @@ func (s *Service) FindHistory(ctx context.Context, opts memorysearch.FindOptions
 		result, err = index.Find(ctx, opts)
 		return err
 	})
+	if err == nil {
+		result = s.findWorkInputsAsWritten(result, strings.Fields(opts.Query))
+	}
 	return result, err
+}
+
+// findWorkInputsAsWritten shows a message the person wrote about a Work as
+// they wrote it, as the chat does (annotateWorkInputs): its snippet from their
+// words, never the framing Brain read. One that matched only the framing (the
+// Work's title, its id) is no hit: the person never wrote that.
+func (s *Service) findWorkInputsAsWritten(result memorysearch.FindResult, terms []string) memorysearch.FindResult {
+	ids := map[string]bool{}
+	for _, hit := range result.Hits {
+		if hit.Who == memorysearch.WhoUser {
+			ids[hit.ID] = true
+		}
+	}
+	if len(ids) == 0 {
+		return result
+	}
+	shown := s.store.workInputsShown(ids)
+	if len(shown) == 0 {
+		return result
+	}
+	hits := result.Hits[:0]
+	for _, hit := range result.Hits {
+		about, ok := shown[hit.ID]
+		if !ok || hit.Who != memorysearch.WhoUser {
+			hits = append(hits, hit)
+			continue
+		}
+		segments, matched := memorysearch.Segments(about.text, terms)
+		if !matched {
+			result.Total--
+			continue
+		}
+		hit.Segments, hit.WorkID = segments, about.workID
+		hits = append(hits, hit)
+	}
+	result.Hits = hits
+	return result
 }
 
 // WarmHistory rebuilds a memory index left by another schema, so the first

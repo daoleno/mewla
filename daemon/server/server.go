@@ -1656,7 +1656,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 		// A message about a Work: Brain reads it framed with the Work.
 		aboutWork := ""
 		if brainSteering && strings.TrimSpace(raw.WorkID) != "" {
-			if framed, ok := s.brain.WorkInputBody(raw.WorkID, raw.Text, files); ok {
+			if framed, ok := s.brain.WorkInputBody(raw.WorkID, raw.RequestID, raw.ConversationScopeKey, raw.Text, files); ok {
 				message, aboutWork = framed, strings.TrimSpace(raw.WorkID)
 			}
 		}

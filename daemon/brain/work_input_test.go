@@ -1,8 +1,11 @@
 package brain
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/daoleno/mewla/daemon/memorysearch"
 )
 
 // brainChatUserRows is Brain chat's user rows as the phone gets them (the
@@ -49,42 +52,57 @@ func TestAMessageAboutAWorkShowsInBrainChatAsThePersonWroteIt(t *testing.T) {
 	}
 }
 
-// A message the person sends from Brain chat with a Work attached, on a Work
-// already done: Brain reads it framed (and that the Work is closed, so it
-// decides on reopening); the bubble shows the words; nothing is recorded on
-// the closed Work.
-func TestAMessageAboutADoneWorkTellsBrainItIsClosed(t *testing.T) {
-	store, service, fw, threadID := newUserActionService(t)
-	item, err := store.CreateWork(Work{Title: "跨期总报告", Objective: "report", SourceThreadID: threadID, CompletionPolicy: CompletionBounded})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.CloseWork(WorkCloseRequest{WorkID: item.ID, ExpectedRevision: item.Revision, Status: WorkDone, Actor: "brain", Reason: "delivered"}); err != nil {
-		t.Fatal(err)
-	}
-	body, ok := service.WorkInputBody(item.ID, "按新的 prompt 重做 E16", nil)
-	if !ok || !strings.Contains(body, "\n(It is closed: done.)\n") || !strings.HasSuffix(body, "\n按新的 prompt 重做 E16") {
-		t.Fatalf("Brain's input = %q", body)
-	}
-	prepared, created, err := service.PrepareHostWorkInput("brain-host:@user-action", "chat-1", body, "brain-thread:"+threadID, WorkInput{WorkID: item.ID, Text: "按新的 prompt 重做 E16"})
-	if err != nil || !created {
-		t.Fatalf("prepare: created=%v err=%v", created, err)
-	}
-	if _, err := fw.SendInputWithReceiptResult(prepared.HostSessionID, body, "chat-1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := service.AdmitHostUserInput(prepared); err != nil {
-		t.Fatal(err)
-	}
-	if err := service.RecordWorkInput(item.ID, "chat-1", "按新的 prompt 重做 E16", nil, ExternalInputAccepted); err != nil {
-		t.Fatal(err)
-	}
-	rows := brainChatUserRows(t, service, threadID)
-	if len(rows) != 1 || rows[0].body != "按新的 prompt 重做 E16" || rows[0].workID != item.ID || rows[0].title != "跨期总报告" {
-		t.Fatalf("user rows = %+v", rows)
-	}
-	if _, found := store.workEventByDedupe(item.ID, "user:reply:chat-1"); found {
-		t.Fatal("a closed Work records no reply: Brain decides whether it reopens")
+// Owner 12-09 (Adam: 「同一个work的交付物或者对话，在work界面里能直接看到」): a
+// message the person sends from Brain chat with a done Work attached is a
+// follow-up and reopens that Work, whoever closed it. On the real Brain a
+// Brain-closed Work stayed closed and Brain made "E16 analysis v2"; now Brain
+// reads that the person reopened it and continues there. The bubble shows the
+// words; the Work's thread has the message; a retry is the same input.
+func TestAMessageAboutADoneWorkReopensItForTheRedo(t *testing.T) {
+	for _, actor := range []string{"brain", WorkUserActor} {
+		t.Run(actor, func(t *testing.T) {
+			store, service, fw, threadID := newUserActionService(t)
+			item, err := store.CreateWork(Work{Title: "跨期总报告", Objective: "report", SourceThreadID: threadID, CompletionPolicy: CompletionBounded})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.CloseWork(WorkCloseRequest{WorkID: item.ID, ExpectedRevision: item.Revision, Status: WorkDone, Actor: actor, Reason: "delivered"}); err != nil {
+				t.Fatal(err)
+			}
+			const words = "按新的 prompt 重做 E16"
+			scope := "brain-thread:" + threadID
+			body, ok := service.WorkInputBody(item.ID, "chat-1", scope, words, nil)
+			if !ok || !strings.HasPrefix(body, "Re: 跨期总报告 (work "+item.ID+")\n(It was done; this message from the person reopened it. Continue it here, in this Work, not in a new one.)\n") || !strings.HasSuffix(body, "\n"+words) {
+				t.Fatalf("Brain's input = %q", body)
+			}
+			if reopened, err := store.Work(item.ID); err != nil || reopened.Status == WorkDone || reopened.Status == WorkCancelled {
+				t.Fatalf("the Work must be open again: %+v err=%v", reopened.Status, err)
+			}
+			prepared, created, err := service.PrepareHostWorkInput("brain-host:@user-action", "chat-1", body, scope, WorkInput{WorkID: item.ID, Text: words})
+			if err != nil || !created {
+				t.Fatalf("prepare: created=%v err=%v", created, err)
+			}
+			if _, err := fw.SendInputWithReceiptResult(prepared.HostSessionID, body, "chat-1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.AdmitHostUserInput(prepared); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.RecordWorkInput(item.ID, "chat-1", words, nil, ExternalInputAccepted); err != nil {
+				t.Fatal(err)
+			}
+			// The app sends the same request again (a lost answer): the same input, never a second identity.
+			if again, ok := service.WorkInputBody(item.ID, "chat-1", scope, words, nil); !ok || again != body {
+				t.Fatalf("a retry must be the admitted input: %q", again)
+			}
+			rows := brainChatUserRows(t, service, threadID)
+			if len(rows) != 1 || rows[0].body != words || rows[0].workID != item.ID || rows[0].title != "跨期总报告" {
+				t.Fatalf("user rows = %+v", rows)
+			}
+			if _, found := store.workEventByDedupe(item.ID, "user:reply:chat-1"); !found {
+				t.Fatal("the redo request belongs to the same Work's thread")
+			}
+		})
 	}
 }
 
@@ -106,5 +124,41 @@ func TestAReplyAdmittedBeforeWorkInputsShowsAsWritten(t *testing.T) {
 	rows := brainChatUserRows(t, service, threadID)
 	if len(rows) != 1 || rows[0].body != "看提醒" || rows[0].workID != item.ID {
 		t.Fatalf("user rows = %+v", rows)
+	}
+}
+
+// Find shows such a message as written too: its snippet is the person's words,
+// and a search for what only the framing said (the Work's title) finds none of
+// the person's messages.
+func TestFindShowsAMessageAboutAWorkAsWritten(t *testing.T) {
+	store, service, _, _ := newUserActionService(t)
+	text := func(s string) *string { return &s }
+	item := parkOn(t, store, "Linkloud 跨期总报告", WorkUpdate{WaitFor: text("待 Adam 审阅")})
+	ownerReplies(t, service, item.ID, "希望按照新的 prompt 重做", "r1")
+
+	found, err := service.FindHistory(context.Background(), memorysearch.FindOptions{Query: "prompt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said string
+	for _, hit := range found.Hits {
+		if hit.Who == memorysearch.WhoUser {
+			for _, run := range hit.Segments {
+				said += run.Text
+			}
+			if hit.WorkID != item.ID {
+				t.Fatalf("the hit names its Work: %+v", hit)
+			}
+		}
+	}
+	if said != "希望按照新的 prompt 重做" {
+		t.Fatalf("Find's snippet = %q, want the person's words only", said)
+	}
+	byTitle, err := service.FindHistory(context.Background(), memorysearch.FindOptions{Query: "Linkloud", From: memorysearch.WhoUser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byTitle.Hits) != 0 || byTitle.Total != 0 {
+		t.Fatalf("only the framing named the title: %+v", byTitle)
 	}
 }

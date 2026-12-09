@@ -167,6 +167,19 @@ func (ix *Index) candidateRows(ctx context.Context, terms []string, filters []st
 	return out, rows.Err()
 }
 
+// Segments is a hit's runs for text the caller shows instead of the indexed
+// body (Brain shows a message about a Work as the person wrote it), and
+// whether any term matched it.
+func Segments(text string, terms []string) ([]Segment, bool) {
+	runs := segments(text, terms)
+	for _, run := range runs {
+		if run.Hit {
+			return runs, true
+		}
+	}
+	return runs, false
+}
+
 // segments cuts a window of body around its first match into runs, marking
 // every occurrence of every term (case-insensitive). Whitespace runs fold to
 // one space; a cut end carries "…".

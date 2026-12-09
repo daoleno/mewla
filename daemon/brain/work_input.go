@@ -2,7 +2,10 @@ package brain
 
 import (
 	"encoding/json"
+	"log/slog"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/applog"
 
 	"github.com/daoleno/mewla/daemon/attachment"
 	"github.com/daoleno/mewla/daemon/work"
@@ -112,21 +115,65 @@ func (s *Service) annotateWorkInputs(events []work.CodexConversationEvent) {
 // WorkInputBody is what Brain receives for a message the person wrote about a
 // Work in Brain chat: the message framed with the Work. ok is false when the
 // Work is gone; the message then goes as it is.
-func (s *Service) WorkInputBody(workID, text string, files []attachment.File) (string, bool) {
+//
+// A closed Work is reopened by it, whoever closed it (owner 12-09, Adam: a
+// redo stays in the same Work, its rounds on that Work's page): the person
+// following up on a Work is a follow-up, as their message to its Worker is
+// (person_message.go). Brain is told so and continues there. The same request
+// sent again (the app's retry) gets the body it was first admitted with.
+func (s *Service) WorkInputBody(workID, receipt, conversationScopeKey, text string, files []attachment.File) (string, bool) {
 	if s == nil || s.store == nil {
 		return "", false
 	}
-	item, err := s.store.Work(strings.TrimSpace(workID))
+	workID = strings.TrimSpace(workID)
+	if prior, ok := s.workInputAdmitted(workID, receipt, conversationScopeKey); ok {
+		return prior, true
+	}
+	item, err := s.store.Work(workID)
 	if err != nil {
 		return "", false
+	}
+	if was := item.Status; was == WorkDone || was == WorkCancelled {
+		if reopened, err := s.store.ReopenWorkForPerson(item.ID, "The person asked Brain about it again."); err != nil {
+			logger.Warn("could not reopen the Work the person asked about", applog.Err(err), slog.String("work", item.ID))
+		} else if reopened {
+			if open, err := s.store.Work(item.ID); err == nil {
+				return workReopenedBody(open, was, text, files), true
+			}
+		}
 	}
 	return WorkReplyBody(item, text, files), true
 }
 
-// RecordWorkInput records a message about an open Work as the person's reply
-// on it, as a reply from its page was: it shows in the Work's thread and
-// answers what the Work asked. A closed Work records nothing: Brain reads the
-// message and decides whether it reopens.
+// workReopenedBody is WorkReplyBody for a Work the person's message reopened:
+// Brain reads that it was closed and continues it in this Work.
+func workReopenedBody(item Work, was WorkStatus, text string, files []attachment.File) string {
+	body := WorkReplyBody(item, text, files)
+	first, rest, _ := strings.Cut(body, "\n")
+	return first + "\n(It was " + string(was) + "; this message from the person reopened it. Continue it here, in this Work, not in a new one.)\n" + rest
+}
+
+// workInputAdmitted is the body a request about workID was already admitted
+// with, on the thread it goes to.
+func (s *Service) workInputAdmitted(workID, receipt, conversationScopeKey string) (string, bool) {
+	threadID := threadIDFromConversationScopeKey(conversationScopeKey)
+	if threadID == "" {
+		var err error
+		if threadID, err = s.store.ChatThreadID(); err != nil {
+			return "", false
+		}
+	}
+	admission, found, err := s.store.BrainInputAdmission(receipt, threadID)
+	if err != nil || !found || strings.TrimSpace(admission.WorkID) != workID {
+		return "", false
+	}
+	return admission.DisplayBody, true
+}
+
+// RecordWorkInput records a message about an open Work (one it reopened, too)
+// as the person's reply on it, as a reply from its page was: it shows in the
+// Work's thread and answers what the Work asked. A Work still closed (its
+// reopen failed) records nothing.
 func (s *Service) RecordWorkInput(workID, receipt, text string, files []attachment.File, admission ExternalInputDisposition) error {
 	if s == nil || s.store == nil {
 		return nil

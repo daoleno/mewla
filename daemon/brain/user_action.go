@@ -126,9 +126,8 @@ func WorkReplyBody(item Work, text string, files []attachment.File) string {
 	text = attachment.Message{Text: text, Files: files}.Render()
 	header := "Re: " + firstNonEmpty(strings.TrimSpace(item.Title), item.ID) + " (work " + item.ID + ")"
 	if item.Status == WorkDone || item.Status == WorkCancelled {
-		// Asked about from Brain chat after it closed: Brain decides what it
-		// needs (a Work the runtime settled reopens when Brain acts on it; one
-		// Brain or the person closed is final, so a redo is a new Work).
+		// Asked about after it closed and not reopened (WorkInputBody reopens
+		// it first; this is when that failed).
 		header += "\n(It is closed: " + string(item.Status) + ".)"
 	} else if question := strings.TrimSpace(item.Question); question != "" {
 		header += "\n> " + question
