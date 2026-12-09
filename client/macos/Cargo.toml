@@ -21,6 +21,8 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 rustls-webpki = { version = "0.103.17", default-features = false, features = ["ring", "std", "alloc"] }
 ring = "0.17"
 libc = "0.2"
+# Download chunks the app hands over (downloads.rs); already in the lock through NSH.
+base64 = "0.22"
 
 # The terminal view's C++ half (build.rs): the packer and glyphs the phones share, over libghostty-vt.
 [build-dependencies]

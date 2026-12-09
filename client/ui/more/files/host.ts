@@ -1,5 +1,6 @@
 import { host, nativeComponent, openUrl, Picker, platform } from "nsh";
 import { sessionFileAttachmentUrl, type SessionFileDownloadHost } from "../../../core/files/sessionFilePreviewDownload";
+import { downloadRouteFor, saveSessionFileStream, SESSION_FILE_DOWNLOAD_CANCELLED, type FileSaveHost } from "../../../core/files/fileViewsHere";
 import type { NativeUploadProgress, UploadDocumentAsset, UploadHost } from "../../../core/files/uploads";
 import { appFileImageUrl, appFileUploadHost, isAppFileUri, keepAppFiles } from "./appFiles";
 import { pickedPhotoName } from "../../../core/files/attachSources";
@@ -30,6 +31,8 @@ import { pickedPhotoName } from "../../../core/files/attachSources";
  *   (the size the file was inspected at) and any size but `expectedSize`, and deletes the file
  *   it made when it fails. The browser's answers `{…, handedOff: true}`: its own download took it.
  * - `files.cancelDownload {downloadId}` (a post): rejects with "Session file download was cancelled.".
+ * - `files.saveOpen`, `files.saveWrite`, `files.saveFinish`, `files.saveAbort`: Mewla for Mac's host only, which
+ *   writes a download the app streams into ~/Downloads (client/macos/src/downloads.rs).
  * - `files.thumbnail {uri, maxPixels}` → `{dataUrl}` or null: a picked picture, scaled (below).
  * - `mewla.pdf` (below): a PDF's pages.
  * - `share.*` (Android only; `shareIn.ts`): what other apps share or open with Mewla, copied by the host, handed to
@@ -46,7 +49,7 @@ import { pickedPhotoName } from "../../../core/files/attachSources";
 const WAIT = { timeout: 0 };
 
 /**
- * Mewla for Mac's host answers no `files.*` (an unanswered `host.call` rejects): it picks with NSH's own picker
+ * Mewla for Mac's host answers no `files.pick` (an unanswered `host.call` rejects): it picks with NSH's own picker
  * (the open panel, the files' bytes read), and the files upload as the app's own (`appFiles.ts`), as pasted ones do.
  */
 const APP_PICKER = platform.os === "macos";
@@ -142,8 +145,44 @@ const nativeDownloads: SessionFileDownloadHost = {
   download: (request) => host.call<{ bytesWritten: number; name: string; handedOff?: boolean }>("files.download", request, WAIT),
 };
 
+/** Mewla for Mac's host writes a download into ~/Downloads (`files.save*`, client/macos/src/downloads.rs). */
+const appSaves: FileSaveHost = {
+  open: (request) => host.call<{ id: string; name: string; path: string }>("files.saveOpen", request, WAIT),
+  write: (id, data) => host.call("files.saveWrite", { id, data }, WAIT),
+  finish: (id, size) => host.call<{ bytesWritten: number; name: string; path: string }>("files.saveFinish", { id, size }, WAIT),
+  abort: (id) => host.call("files.saveAbort", { id }, WAIT),
+};
+
+const appDownloads = new Map<string, AbortController>();
+
 /**
- * A desktop's host (Mac, Linux, Windows) answers no `files.*` and the app may only read files: the signed read, as
+ * Mewla for Mac saves a download into ~/Downloads: the app reads the signed stream, as it reads every other one, and
+ * its host writes the bytes a chunk at a time. No browser sees the URL.
+ */
+const macDownloads: SessionFileDownloadHost = {
+  pickDirectory: async () => ({ token: "downloads" }),
+  download: async (request) => {
+    const controller = new AbortController();
+    appDownloads.set(request.downloadId, controller);
+    try {
+      const saved = await saveSessionFileStream({
+        url: request.url,
+        headers: request.headers,
+        names: request.names,
+        expectedSize: request.expectedSize,
+        maxBytes: request.maxBytes,
+        save: appSaves,
+        signal: controller.signal,
+      });
+      return { bytesWritten: saved.bytesWritten, name: saved.name };
+    } finally {
+      appDownloads.delete(request.downloadId);
+    }
+  },
+};
+
+/**
+ * Another desktop's host (Linux, Windows) answers no `files.*` and the app may only read files: the signed read, as
  * an attachment, goes to the system's browser, which saves it to its Downloads folder as it streams, whatever its size.
  */
 const browserDownloads: SessionFileDownloadHost = {
@@ -155,7 +194,7 @@ const browserDownloads: SessionFileDownloadHost = {
   },
 };
 
-export const downloadHost: SessionFileDownloadHost = platform.os === "android" || platform.os === "ios" || platform.os === "web" ? nativeDownloads : browserDownloads;
+export const downloadHost: SessionFileDownloadHost = { host: nativeDownloads, app: macDownloads, browser: browserDownloads }[downloadRouteFor(platform.os)];
 
 const thumbnails = new Map<string, Promise<string | null>>();
 
@@ -181,11 +220,13 @@ export function thumbnail(uri: string, maxPixels: number): Promise<string | null
 }
 
 export function cancelDownload(downloadId: string): void {
-  cancel("files.cancelDownload", { downloadId });
+  const saving = appDownloads.get(downloadId);
+  if (saving) saving.abort(new Error(SESSION_FILE_DOWNLOAD_CANCELLED));
+  else cancel("files.cancelDownload", { downloadId });
 }
 
 /**
- * `mewla.pdf`: the pages of a PDF, scrolled (Android PdfRenderer, iOS PDFKit). `source` is
+ * `mewla.pdf`: the pages of a PDF, scrolled (Android PdfRenderer, iOS PDFKit); the phones' only (`pdfViewerFor`). `source` is
  * a local file URL or an http(s) stream URL the host fetches with `headers`, staged in its
  * cache and deleted with the view. `expectedBytes` (when > 0) is the size the file was
  * inspected at: a stream that runs past it errors with "The PDF stream exceeded its inspected

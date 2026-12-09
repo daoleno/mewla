@@ -30,6 +30,8 @@ import { offerShortcutOnce, openShortcutOffer, startQuickChatShortcut } from "./
 import { openPairPhone } from "./PairPhone";
 import { openPerch, PERCH, sendToBrain, togglePerch } from "./Perch";
 import { relayProof } from "./relayProof";
+import { openChatPath } from "../chat/links";
+import { sessionFileStartedAt } from "../../core/files/sessionFilePreview";
 import { startRunCard } from "./RunCard";
 import { quickRun, stopBrainOnScreen } from "./glance";
 import iRunLight from "./assets/menubar-run/run-light.png";
@@ -44,7 +46,7 @@ const perchShortcut = macShortcut;
 
 const LOGIN_DEFAULT_KEY = "mewla:mac:start_at_login_default";
 
-type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; relay?: string; allow?: "screen_recording" | "accessibility" } };
+type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility" } };
 
 /** The menu bar cat's clip playing: the arc while Brain's turn runs, or a reaction once; its frame and its time. */
 type Playing = { clip: "arc" | MenuBarReaction; frame: number; ms: number };
@@ -298,6 +300,15 @@ export function startMac(): void {
     // so, which the daemon names "<name> (<id>)"; a Work of that id); each opens once it exists, its composer taking
     // the keyboard.
     if (script.imageSession) openOnceThere("session", () => untracked(workers).find((worker) => worker.name.startsWith(script.imageSession!))?.id, () => workers(), openSession);
+    // A file a Session's reply names, opened as a tap on it opens it (chat/links.ts `openChatPath`), read through that
+    // Session (a Session named `fileSession`): the file preview proofs (owner 12-09, a PDF that never loaded).
+    if (script.file && script.fileSession) {
+      openOnceThere("file", () => untracked(workers).find((worker) => worker.name.startsWith(script.fileSession!) && worker.process_id)?.id, () => workers(), (id) => {
+        const worker = untracked(workers).find((w) => w.id === id)!;
+        const startedAt = sessionFileStartedAt(worker.started_at);
+        openChatPath(script.file!, { identity: () => (startedAt ? { workerId: worker.id, processId: worker.process_id!, startedAt } : null), notice: (text) => console.log(`dev script: file: ${text}`) });
+      });
+    }
     if (script.imageWork) openOnceThere("work", () => untracked(workSurface).slips.find((slip) => slip.workId === script.imageWork)?.workId, () => workSurface(), openWorkDetail);
     // The app's lifecycle as NSH tells it (on a Mac `background` is hidden or covered): whether the window could draw.
     effect(() => console.log(`dev script: lifecycle ${lifecycle()}`));

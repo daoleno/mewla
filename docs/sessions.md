@@ -242,7 +242,8 @@ and **Delete**.
 Tap a file path in a reply, a tool row or a changed-files list to preview it
 without leaving the chat: Markdown rendered, text and code as text, HTML as a
 page (see below), images you
-can zoom, PDFs page by page (pinch or double tap to zoom on the phone; in a
+can zoom, PDFs page by page (pinch or double tap to zoom on the phone; Mewla
+for Mac shows it in the window, scrolled and zoomed as Safari shows a PDF; in a
 browser the PDF opens in a tab of its own), video (mp4, m4v, mov, webm) and
 audio (mp3, m4a, wav, ogg, opus, flac). A full path to a file in your home
 folder, such as `~/notes/plan.md`, is a link wherever a reply names it, in
@@ -264,8 +265,11 @@ Playback streams from the computer, so a long recording starts at once and
 seeking does not download the whole file. Every file has **Download**, whatever
 its size: an installer, a recording or a model of several GB streams to disk, a
 chunk at a time, so it never sits in memory. On Android and iOS you choose the
-folder; in a browser and in Mewla for Mac the browser saves it to its Downloads
-folder and shows its own progress and Cancel. A file over the preview limit
+folder; Mewla for Mac saves it into your Downloads folder (a name already
+there gets " (1)", never replaced) and says **Saved**, and a refusal says why
+(the file changed, is gone, or macOS keeps Mewla out of Downloads: Privacy &
+Security → Files and Folders); in a browser the browser saves it to its
+Downloads folder and shows its own progress and Cancel. A file over the preview limit
 (50 MB for a picture or PDF, 2 GB for a video or audio) says it is too large to
 preview, and Download is still there. Text files (Markdown, code, txt, JSON)
 also have **Copy**, which copies the whole file (up to 50 MB).

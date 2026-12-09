@@ -218,13 +218,72 @@ describe("File preview", () => {
     expect(app.texts()).not.toContain("Saved");
   });
 
-  test("on a desktop Download opens the signed read as an attachment in the system browser", async () => {
+  test("on a Mac Download saves into Downloads itself: the app reads the stream, the host writes it, no browser sees the URL (owner 12-09)", async () => {
+    const LOOP = "http://127.0.0.1:9877";
+    const written: string[] = [];
+    const calls: string[] = [];
+    const c = preview(meta({ name: "report.pdf", path: "/work/report.pdf", relative_path: "out/report.pdf", kind: "unsupported", size: 11 }), {
+      network: {
+        [`POST ${LOOP}/session-file-capability`]: capability(),
+        [`GET ${LOOP}/session-file?*`]: { status: 200, headers: { "content-type": "application/pdf" }, body: "%PDF-1.7 ok" },
+      },
+      handlers: {
+        "files.saveOpen": (request: { names: string[]; maxBytes: number }) => {
+          calls.push(`open ${request.names[0]} ${request.maxBytes}`);
+          return { id: "save-1", name: request.names[0], path: `/Users/me/Downloads/${request.names[0]}` };
+        },
+        "files.saveWrite": (request: { id: string; data: string }) => {
+          calls.push(`write ${request.id}`);
+          written.push(atob(request.data));
+          return { bytesWritten: written.join("").length };
+        },
+        "files.saveFinish": (request: { id: string; size: number }) => {
+          calls.push(`finish ${request.id} ${request.size}`);
+          return { bytesWritten: request.size, name: "report.pdf", path: "/Users/me/Downloads/report.pdf" };
+        },
+        "files.saveAbort": () => calls.push("abort"),
+      },
+    });
+    (c.options.host.params as Record<string, unknown>).server = { url: "ws://127.0.0.1:9877/ws" };
+    const app = await open(HARNESS, { ...c.options, platform: "macos", width: 1280, height: 800 });
+    await app.waitFor("id:file-unsupported");
+    await app.press("id:file-download");
+    await app.waitFor("text:Saved");
+    expect(calls).toEqual(["open report.pdf 11", "write save-1", "finish save-1 11"]);
+    expect(written.join("")).toBe("%PDF-1.7 ok");
+    expect(app.openedUrls()).toEqual([]);
+    const read = app.requests().filter((r) => r.url.startsWith(`${LOOP}/session-file?`));
+    expect(read).toHaveLength(1);
+    expect(read[0]!.url).not.toContain("disposition=attachment");
+    expect(app.host.calls().some((m) => m.name === "files.download" || m.name === "files.pickDirectory")).toBe(false);
+  });
+
+  test("on a Mac a download the computer refuses says its cause and leaves no file", async () => {
+    const LOOP = "http://127.0.0.1:9877";
+    const calls: string[] = [];
+    const c = preview(meta({ name: "report.pdf", path: "/work/report.pdf", relative_path: "out/report.pdf", kind: "unsupported", size: 11 }), {
+      network: {
+        [`POST ${LOOP}/session-file-capability`]: capability(),
+        [`GET ${LOOP}/session-file?*`]: { status: 409, body: "session file changed; refresh the preview\n" },
+      },
+      handlers: { "files.saveOpen": () => calls.push("open"), "files.saveAbort": () => calls.push("abort") },
+    });
+    (c.options.host.params as Record<string, unknown>).server = { url: "ws://127.0.0.1:9877/ws" };
+    const app = await open(HARNESS, { ...c.options, platform: "macos", width: 1280, height: 800 });
+    await app.waitFor("id:file-unsupported");
+    await app.press("id:file-download");
+    await app.waitFor("text:Download failed: The file changed since it was opened (session file changed; refresh the preview). Refresh and try again.");
+    expect(calls).toEqual([]);
+    expect(app.openedUrls()).toEqual([]);
+  });
+
+  test("on another desktop Download opens the signed read as an attachment in the system browser", async () => {
     const LOOP = "http://127.0.0.1:9877";
     const c = preview(meta({ name: "dump.bin", relative_path: "dump.bin", kind: "unsupported", size: 3 * 1024 * 1024 * 1024, too_large: true }), {
       network: { [`POST ${LOOP}/session-file-capability`]: capability() },
     });
     (c.options.host.params as Record<string, unknown>).server = { url: "ws://127.0.0.1:9877/ws" };
-    const app = await open(HARNESS, { ...c.options, platform: "macos", width: 1280, height: 800 });
+    const app = await open(HARNESS, { ...c.options, platform: "linux", width: 1280, height: 800 });
     await app.waitFor("id:file-problem");
     await app.press("id:file-download");
     await app.waitFor("text:Downloading in your browser");
@@ -233,6 +292,37 @@ describe("File preview", () => {
     expect(opened).toContain("generation=g1");
     expect(opened!.endsWith("&disposition=attachment")).toBe(true);
     expect(app.host.calls().some((m) => m.name === "files.download")).toBe(false);
+  });
+
+  test("on a Mac a PDF shows in the web view from its signed stream, asked first; a refused read says its cause (owner 12-09: it spun for ever)", async () => {
+    const LOOP = "http://127.0.0.1:9877";
+    const pdf = meta({ name: "report.pdf", path: "/work/report.pdf", relative_path: "out/report.pdf", kind: "pdf", content_type: "application/pdf", size: 4096 });
+    const c = preview(pdf, {
+      network: {
+        [`POST ${LOOP}/session-file-capability`]: capability(),
+        [`HEAD ${LOOP}/session-file?*`]: { status: 200, headers: { "content-type": "application/pdf" } },
+      },
+    });
+    (c.options.host.params as Record<string, unknown>).server = { url: "ws://127.0.0.1:9877/ws" };
+    const app = await open(HARNESS, { ...c.options, platform: "macos", width: 1280, height: 800 });
+    await app.waitFor("id:file-pdf-page");
+    // Not the phones' `mewla.pdf`, which no Mac host registers.
+    expect(app.shows("id:file-pdf")).toBe(false);
+    expect(app.openedUrls()).toEqual([]);
+    const asked = app.requests().filter((r) => r.url.startsWith(`${LOOP}/session-file?`));
+    expect(asked.map((r) => r.method)).toEqual(["HEAD"]);
+
+    const refused = preview(pdf, {
+      network: {
+        [`POST ${LOOP}/session-file-capability`]: capability(),
+        [`HEAD ${LOOP}/session-file?*`]: { status: 404, body: "" },
+      },
+    });
+    (refused.options.host.params as Record<string, unknown>).server = { url: "ws://127.0.0.1:9877/ws" };
+    const gone = await open(HARNESS, { ...refused.options, platform: "macos", width: 1280, height: 800 });
+    await gone.waitFor("id:file-problem");
+    expect(gone.shows("id:file-pdf-page")).toBe(false);
+    expect(gone.shows("id:file-opening")).toBe(false);
   });
 
   test("a file that changed under the preview says so and can be read again", async () => {

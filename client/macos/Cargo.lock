@@ -2068,6 +2068,7 @@ dependencies = [
 name = "mewla-macos"
 version = "0.4.17"
 dependencies = [
+ "base64 0.22.1",
  "cc",
  "core-foundation",
  "dispatch2",

@@ -31,6 +31,7 @@ mod launchjob;
 mod link;
 #[cfg(target_os = "macos")]
 mod daemon;
+mod downloads;
 #[cfg(target_os = "macos")]
 mod host;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -358,6 +359,39 @@ fn install_host(
             std::thread::spawn(move || {
                 let result = enabled.ok_or("expected a LAN setting".to_string())
                     .and_then(|on| config.set_lan(on)).map(|()| Value::Null);
+                reply.reply(result);
+            });
+        });
+    }
+    // `files.save*` (downloads.rs): Download saves into ~/Downloads, the app streaming the bytes in. Off the engine's
+    // thread: the first save waits on macOS's question about the Downloads folder.
+    let saves = downloads::downloads_dir().map(|dir| std::sync::Arc::new(downloads::Saves::new(dir)));
+    for name in ["files.saveOpen", "files.saveWrite", "files.saveFinish", "files.saveAbort"] {
+        let saves = saves.clone();
+        host.handle(name, move |call| {
+            let name = call.name().to_owned();
+            let data = call.data().clone();
+            let Some(reply) = call.into_reply() else { return };
+            let saves = saves.clone();
+            std::thread::spawn(move || {
+                let Some(saves) = saves else {
+                    reply.reply(Err::<Value, String>("This Mac has no Downloads folder for Mewla (HOME is not set).".into()));
+                    return;
+                };
+                let text = |key: &str| data.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+                let number = |key: &str| data.get(key).and_then(Value::as_u64).unwrap_or(0);
+                let result = match name.as_str() {
+                    "files.saveOpen" => {
+                        let names: Vec<String> = data.get("names").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+                        saves.open(&names, number("maxBytes"))
+                    }
+                    "files.saveWrite" => saves.write(&text("id"), &text("data")),
+                    "files.saveFinish" => saves.finish(&text("id"), number("size")),
+                    _ => {
+                        saves.abort(&text("id"));
+                        Ok(Value::Null)
+                    }
+                };
                 reply.reply(result);
             });
         });

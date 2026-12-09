@@ -32,6 +32,7 @@ import {
   type SessionFileTextPreview,
 } from "../../../core/files/sessionFilePreview";
 import { createSessionFileCopyLifecycleOwner, resolveSessionFileCopyContent } from "../../../core/files/sessionFilePreviewCopy";
+import { checkSessionFileStream, pdfViewerFor } from "../../../core/files/fileViewsHere";
 import {
   createSessionFileDownloadLifecycleOwner,
   downloadSessionFile,
@@ -127,9 +128,12 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
         const read = await getSessionFileText(d, { ...request(), path: found.path, generation: found.generation });
         if (mine !== epoch) return;
         text.set(read);
-      } else if (renderer !== "unsupported" && !(renderer === "pdf" && !PDF_PAGES)) {
+      } else if (renderer !== "unsupported" && !(renderer === "pdf" && PDF_VIEWER === "tab")) {
         // A browser's PDF is signed when the person opens it (`openPdfTab`): a stream lapses in two minutes.
         const signed = await buildSessionFileBinarySource(d.server, bindSessionFileRequestToGeneration(request(), found));
+        if (mine !== epoch) return;
+        // A web view would show a refused read as a page of its text: asked first, it shows as its cause.
+        if (renderer === "pdf" && PDF_VIEWER === "web") await checkSessionFileStream(signed);
         if (mine !== epoch) return;
         source.set(signed);
       }
@@ -297,7 +301,8 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
       }
       return <ImageBody source={signed} name={found.name} onFail={() => failInPlace(SESSION_FILE_STREAM_FAILED, true)} />;
     }
-    if (renderer === "pdf" && !PDF_PAGES) return <EmptyState testID="file-pdf-tab" icon="document" title={found.name} action="Open PDF" onAction={() => openPdfTab(found)} />;
+    if (renderer === "pdf" && PDF_VIEWER === "tab") return <EmptyState testID="file-pdf-tab" icon="document" title={found.name} action="Open PDF" onAction={() => openPdfTab(found)} />;
+    if (renderer === "pdf" && signed && PDF_VIEWER === "web") return <PdfPage source={signed} name={found.name} onFail={(message) => failInPlace(message, false)} />;
     if (renderer === "pdf" && signed) return <PdfBody source={signed} expectedBytes={found.size} onFail={(message) => failInPlace(message, /changed|exceeded its inspected/i.test(message))} />;
     if ((renderer === "video" || renderer === "audio") && signed) {
       return <MediaPlayer testID="file-media" kind={renderer} source={signed} resolve={() => sign(found)} onFail={failInPlace} />;
@@ -462,8 +467,8 @@ function SvgBody(props: { source: SessionFileBinarySource; onFail: (message: str
   );
 }
 
-/** `mewla.pdf` is the phones' (PdfRenderer, PDFKit); a browser has no such view and the daemon's page frames nothing: there it opens in a tab. */
-const PDF_PAGES = platform.os !== "web";
+/** What shows a PDF here (core/files/fileViewsHere.ts): the phones' `mewla.pdf`, the Mac's web view, or a browser's tab. */
+const PDF_VIEWER = pdfViewerFor(platform.os);
 
 /** A page opens in the system browser where one reaches the computer's URL: the desktops and the web, not a phone's in-app tunnel. */
 const OPEN_IN_BROWSER = platform.os !== "android" && platform.os !== "ios";
@@ -484,6 +489,33 @@ function PdfBody(props: { source: SessionFileBinarySource; expectedBytes: number
         onError={(e) => props.onFail(e.message || "This PDF could not be rendered on this device.")}
       />
       <If when={!shown()}><View class="absolute inset-0 items-center justify-center"><Spinner size={20} /></View></If>
+    </View>
+  );
+}
+
+/**
+ * A PDF in the Mac's web view, from the signed stream: WebKit draws its pages, scrolled and zoomed. A spinner until it
+ * has loaded; a load that fails says why in place of it.
+ */
+function PdfPage(props: { source: SessionFileBinarySource; name: string; onFail: (message: string) => void }) {
+  const shown = signal(false);
+  return (
+    <View class="flex-1">
+      <WebView
+        testID="file-pdf-page"
+        class="flex-1 bg-white"
+        src={props.source.uri}
+        allowOrigin={sessionPageOrigin(props.source.uri) ?? undefined}
+        incognito
+        zoomable
+        accessibilityLabel={`PDF preview of ${props.name}`}
+        onLoad={() => shown.set(true)}
+        onError={(e) => {
+          shown.set(true);
+          props.onFail(e.message || SESSION_FILE_STREAM_FAILED);
+        }}
+      />
+      <If when={!shown()}><View class="absolute inset-0 items-center justify-center bg-card"><Spinner size={20} /></View></If>
     </View>
   );
 }
