@@ -440,6 +440,13 @@ The rules that keep you in charge:
   log says so; so is an agent's browser window that outlived its Worker. When
   the agent display goes, what is still on it comes to your screen first. A
   phone-shaped layout of your screen leaves the agent display as it is.
+- **The main display stays yours.** The menu bar, the Dock, the desktop and
+  the lock screen are on a display you see, never on the agent display. Only
+  when no display of yours is on at all (a Mac with no monitor, or its only
+  monitor asleep) is the agent display main, since macOS has no other. As soon
+  as one of yours is there again (a monitor waking, a Screen Sharing session's
+  display), main is back on it within a second, with the agent display beside
+  it to the right, and the daemon's log says so.
 - **Closing a window behind others.** An app's Close menu item (cmd+w) is off
   while the app is behind other windows. The agent then presses the close
   button of the app's key window instead, without bringing anything forward.

@@ -28,7 +28,8 @@ var (
 )
 
 // SetAgentWindowPlaces tells the guard where the agents' browser windows are.
-func (b *windowsBackend) SetAgentWindowPlaces(places func() []image.Rectangle) {
+// The guard never moves the display here, so it has no move to tell.
+func (b *windowsBackend) SetAgentWindowPlaces(places func() []image.Rectangle, _ func(was image.Rectangle, by image.Point)) {
 	d := &b.agentDisp
 	d.mu.Lock()
 	d.places = places

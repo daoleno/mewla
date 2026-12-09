@@ -46,6 +46,14 @@ type agentDisplay struct {
 	shapeSaved []placed
 	shapeGen   uint64
 	reshaped   chan struct{}
+	// moved is told when the display moves, and placesAt is where it was
+	// when last told, so the agents' places follow it.
+	moved    func(was image.Rectangle, by image.Point)
+	placesAt image.Rectangle
+	// personMain is the person's last main display, the one main goes back
+	// to; mainTold says a failure to give it back was logged.
+	personMain uint32
+	mainTold   bool
 }
 
 const (
@@ -68,13 +76,24 @@ func (d *agentDisplay) ensureLocked() error {
 		}
 		d.closeLocked()
 	}
+	if displays, err := activeDisplays(); err == nil {
+		for _, display := range displays {
+			if display.Main && !isAgentDisplay(display.ID) {
+				d.personMain = display.ID
+			}
+		}
+	}
 	vd, err := newVirtualDisplayUpTo(agentDisplayName, agentDisplayProduct, agentDisplayW, agentDisplayH, agentDisplayMaxPixels, agentDisplayMaxPixels, 60, false)
 	if err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if bounds, ok := listedDisplay(vd.ID); ok {
-			d.vd, d.bounds = vd, bounds
+		if _, ok := listedDisplay(vd.ID); ok {
+			d.vd = vd
+			// The window server may make it main at once (an arrangement it
+			// kept for this identity).
+			d.keepOffMainLocked()
+			d.bounds, _ = listedDisplay(vd.ID)
 			d.startGuardLocked()
 			return nil
 		}

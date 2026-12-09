@@ -2,6 +2,7 @@ package screen
 
 import (
 	"image"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -159,5 +160,111 @@ func TestAgentWindowPlacesAreTheListedWindows(t *testing.T) {
 	a.Closed("c1")
 	if got := a.places(); !slices.Equal(got, []image.Rectangle{image.Rect(2312, 0, 3112, 500)}) {
 		t.Fatalf("after one closed: %v", got)
+	}
+}
+
+// The Mac mini of 12-07: its one monitor (1920x1080 points) slept, the agent display was made main, and the monitor
+// woke to the left of it, not main. Screen Sharing showed black: the menu bar, the desktop and the lock screen were on
+// the agent display.
+const (
+	mainMonitor = 1
+	mainAgent   = 2
+	mainSharing = 3 // a Screen Sharing session's display
+	mainSide    = 4 // a second monitor of the person's
+)
+
+func mainAgentOnly(id uint32) bool { return id == mainAgent }
+
+func awakeExcept(asleep ...uint32) func(uint32) bool {
+	return func(id uint32) bool { return !slices.Contains(asleep, id) }
+}
+
+func TestMainGoesBackToThePersonsDisplay(t *testing.T) {
+	woke := []displayInfo{
+		{ID: mainAgent, Main: true, Bounds: image.Rect(0, 0, 1600, 1000)},
+		{ID: mainMonitor, Bounds: image.Rect(-1920, 0, 0, 1080)},
+	}
+	origins, main, ok := mainBack(woke, mainMonitor, mainAgentOnly, awakeExcept())
+	if !ok || main != mainMonitor {
+		t.Fatalf("the monitor woke beside an agent display that is main: ok %t, main %d", ok, main)
+	}
+	want := map[uint32]image.Point{mainMonitor: {0, 0}, mainAgent: {1920, 0}}
+	if !maps.Equal(origins, want) {
+		t.Fatalf("origins %v, want the monitor at the top left and the agent display to its right: %v", origins, want)
+	}
+	// The person's main is theirs: nothing to do, whatever else is there.
+	theirs := []displayInfo{
+		{ID: mainMonitor, Main: true, Bounds: image.Rect(0, 0, 1920, 1080)},
+		{ID: mainAgent, Bounds: image.Rect(1920, 0, 3520, 1000)},
+	}
+	if _, _, ok := mainBack(theirs, mainMonitor, mainAgentOnly, awakeExcept()); ok {
+		t.Fatal("the person's display is main; nothing is to move")
+	}
+}
+
+// Truly headless: with no display of the person's there or awake, macOS has no display but the agent display to make
+// main, and it stays main. The moment one is there again, main goes to it.
+func TestMainStaysOnTheAgentDisplayOnlyWhileTheMacIsHeadless(t *testing.T) {
+	alone := []displayInfo{{ID: mainAgent, Main: true, Bounds: image.Rect(0, 0, 1600, 1000)}}
+	if _, _, ok := mainBack(alone, mainMonitor, mainAgentOnly, awakeExcept()); ok {
+		t.Fatal("the agent display is the only display; it has to be main")
+	}
+	asleep := append(alone, displayInfo{ID: mainMonitor, Bounds: image.Rect(1600, 0, 3520, 1080)})
+	if _, _, ok := mainBack(asleep, mainMonitor, mainAgentOnly, awakeExcept(mainMonitor)); ok {
+		t.Fatal("a monitor that sleeps can't take main")
+	}
+	if _, main, ok := mainBack(asleep, mainMonitor, mainAgentOnly, awakeExcept()); !ok || main != mainMonitor {
+		t.Fatalf("the monitor woke: ok %t, main %d, want main back on it", ok, main)
+	}
+	// The monitor still asleep, a Screen Sharing session brings a display of its own: that is the person's now.
+	sharing := append(asleep, displayInfo{ID: mainSharing, Bounds: image.Rect(-1440, 0, 0, 900)})
+	origins, main, ok := mainBack(sharing, mainMonitor, mainAgentOnly, awakeExcept(mainMonitor))
+	if !ok || main != mainSharing {
+		t.Fatalf("Screen Sharing's display came: ok %t, main %d, want it main", ok, main)
+	}
+	if origins[mainSharing] != (image.Point{}) || origins[mainAgent] != image.Pt(1440, 0) {
+		t.Fatalf("origins %v", origins)
+	}
+	if _, asleepMoved := origins[mainMonitor]; asleepMoved {
+		t.Fatalf("the sleeping monitor is left as the window server has it: %v", origins)
+	}
+}
+
+// Main goes to the person's last main if it is there, else to their largest display; their displays keep their
+// places among themselves, and a mirror (which follows its master) is neither chosen nor moved.
+func TestMainGoesToThePersonsLastMainAndKeepsTheirArrangement(t *testing.T) {
+	displays := []displayInfo{
+		{ID: mainAgent, Main: true, Bounds: image.Rect(0, 0, 1600, 1000)},
+		{ID: mainSide, Bounds: image.Rect(1600, 0, 4160, 1440)},      // larger
+		{ID: mainMonitor, Bounds: image.Rect(4160, 200, 6080, 1280)}, // the person's last main, right of it
+		{ID: mainSharing, Bounds: image.Rect(1600, 0, 4160, 1440)},   // mirrors mainSide
+	}
+	mirror := func(id uint32) bool { return id != mainSharing }
+	origins, main, ok := mainBack(displays, mainMonitor, mainAgentOnly, mirror)
+	if !ok || main != mainMonitor {
+		t.Fatalf("ok %t, main %d, want the person's last main", ok, main)
+	}
+	want := map[uint32]image.Point{mainMonitor: {0, 0}, mainSide: {-2560, -200}, mainAgent: {1920, 0}}
+	if !maps.Equal(origins, want) {
+		t.Fatalf("origins %v, want %v", origins, want)
+	}
+	if _, main, _ := mainBack(displays, 0, mainAgentOnly, mirror); main != mainSide {
+		t.Fatalf("no last main known: %d, want the largest", main)
+	}
+}
+
+// The window server moves the agents' windows with their display; their listed places follow, so the guard doesn't
+// take an agent's window for the person's. A window that was not on it (laid out on the person's screen) stays.
+func TestAgentWindowPlacesFollowTheDisplay(t *testing.T) {
+	a := newAgentWindows(nil)
+	was := image.Rect(0, 0, 1600, 1000)
+	a.Opened("c1", "mh-a", image.Rect(40, 60, 840, 560))
+	a.Opened("c2", "mh-b", image.Rect(-1880, 60, -1080, 560)) // on the person's display
+	a.displayMoved(was, image.Pt(1920, 0))
+	got := a.places()
+	slices.SortFunc(got, func(x, y image.Rectangle) int { return x.Min.X - y.Min.X })
+	want := []image.Rectangle{image.Rect(-1880, 60, -1080, 560), image.Rect(1960, 60, 2760, 560)}
+	if !slices.Equal(got, want) {
+		t.Fatalf("places %v, want %v", got, want)
 	}
 }
