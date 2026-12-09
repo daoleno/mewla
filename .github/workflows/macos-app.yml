@@ -790,6 +790,9 @@ jobs:
           # The job launchd runs it under is still the one 0.4.38 loaded (no login since), opt-out and all.
           launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "MEWLA_NO_AUTOUPDATE|program identifier" || true
           grep -h "update: " "$HOME"/.mewla/logs/*.log | tail -5
+          # The new daemon writes this line about when it first answers (PR #126's run: written 06:23:05, looked for and
+          # missed at 06:23:06): wait for it a little rather than read the log once.
+          for i in $(seq 1 20); do grep -qE "updates Mewla for Mac by itself.*/Applications/Mewla\.app" "$HOME"/.mewla/logs/*.log && break; sleep 1; done
           grep -qE "updates Mewla for Mac by itself.*/Applications/Mewla\.app" "$HOME"/.mewla/logs/*.log
           # 0.4.38's restart started the new app: it is the one app, from the installed bundle, its window shown.
           source "$RUNNER_TEMP/apps.sh"
