@@ -37,6 +37,9 @@ func agentFixture(t *testing.T, installed map[string]string, preferred string) *
 		return path, nil
 	}
 	j.preferred = func() string { return preferred }
+	// Codex signed in to OpenAI, so a fake codex is run; a test about the
+	// provider sets its own CODEX_HOME after this.
+	codexHomeWith(t, "", true)
 	return j
 }
 

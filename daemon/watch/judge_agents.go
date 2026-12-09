@@ -23,8 +23,9 @@ import (
 // is asked.
 //
 //	claude  claude -p, model sonnet, schema enforced by the CLI, cost reported
-//	codex   codex exec, Codex's default model at low reasoning effort (the
-//	        person's Codex config is not read), schema enforced by the CLI,
+//	codex   codex exec, the provider and model the person's Codex config
+//	        names (nothing else of that config is read; no provider it can
+//	        use, no run), low reasoning effort, schema enforced by the CLI,
 //	        tokens reported
 //	pi      pi -p, the model set in the person's Pi, thinking off, schema in
 //	        the prompt and checked here, tokens and cost reported
@@ -91,6 +92,11 @@ func (j *judge) expected() (string, string) {
 	if order[0].name == "claude" {
 		return "claude", judgeClaudeModel
 	}
+	if order[0].name == "codex" {
+		if provider, err := resolveCodexProvider(); err == nil && provider.Model != "" {
+			return "codex", provider.Model
+		}
+	}
 	return order[0].name, "default"
 }
 
@@ -142,6 +148,10 @@ func (j *judge) commandIn(ctx context.Context, dir, path string, stdin string, a
 	command := exec.CommandContext(ctx, path, args...)
 	command.Dir = dir
 	command.Stdin = strings.NewReader(stdin)
+	// A judgment reaches only the model provider: Claude Code sends no
+	// telemetry, error reports or update checks (codex is told so in its
+	// arguments, codexQuiet).
+	command.Env = append(os.Environ(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	bindJudgeToDaemon(command)
 	var out, errOut bytes.Buffer
 	command.Stdout = &limitedWriter{buffer: &out, limit: judgeOutputLimit}
@@ -228,9 +238,14 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 }
 
 // runCodex uses codex exec with the person's own sign-in but not their
-// config, so no hooks, MCP servers or custom instructions load. It runs
-// read-only in an empty directory and keeps no session.
+// config, so no hooks, MCP servers or custom instructions load; only the
+// provider and model the config names are passed back (judge_codex_provider.go).
+// It runs read-only in an empty directory and keeps no session.
 func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, system, prompt, schema string, images []string) (json.RawMessage, Usage, error) {
+	provider, err := resolveCodexProvider()
+	if err != nil {
+		return nil, Usage{}, fmt.Errorf("not run: %w", err)
+	}
 	dir, err := os.MkdirTemp(j.workdir, "codex-")
 	if err != nil {
 		return nil, Usage{}, err
@@ -245,8 +260,10 @@ func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, syst
 	args := []string{"exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
 		"-s", "read-only", "-c", fmt.Sprintf("model_reasoning_effort=%q", firstNonEmpty(route.Effort, "low")),
 		"--output-schema", schemaPath, "--json", "-o", lastPath}
-	if route.Model != "" {
-		args = append(args, "-m", route.Model)
+	args = append(append(args, codexQuiet...), provider.Args...)
+	model := firstNonEmpty(route.Model, provider.Model)
+	if model != "" {
+		args = append(args, "-m", model)
 	}
 	for _, image := range images {
 		args = append(args, "-i", image)
@@ -271,7 +288,7 @@ func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, syst
 			usage.OutputTokens += event.Usage.Output
 		}
 	}
-	usage.Models = firstNonEmpty(route.Model, "default")
+	usage.Models = firstNonEmpty(model, "default")
 	last, readErr := os.ReadFile(lastPath)
 	if runErr != nil || readErr != nil || len(bytes.TrimSpace(last)) == 0 {
 		if runErr == nil {

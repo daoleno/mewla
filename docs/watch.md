@@ -169,7 +169,13 @@ repository are placed without a model.
 
 Judgment runs on an agent you have, signed in the way your own copy is,
 without tools, hooks, MCP servers or a saved session. Claude Code
-(`claude -p`, Sonnet), Codex (`codex exec`) and Pi (`pi -p`) can judge. A run
+(`claude -p`, Sonnet), Codex (`codex exec`) and Pi (`pi -p`) can judge. Each
+reaches only the model provider you set up for it: Claude Code and Pi through
+their own settings, Codex through the provider and model your
+`~/.codex/config.toml` names (a gateway, Mewla's included), with nothing else
+of that config loaded. When that config names no provider Codex can use, or
+leaves Codex on OpenAI without a sign-in, Codex does not judge and the log says
+why. Judgment turns off the agents' telemetry, update checks and plugin sync. A run
 takes at most 300 signals or about 60,000 characters. A full batch runs at once; a partial one waits two hours, since the rules
 above already flag severe problems at once.
 Nothing runs when there are no new signals, and nothing stops judgment after a

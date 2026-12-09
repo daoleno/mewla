@@ -54,6 +54,9 @@ func (j *headlessJudge) Judge(ctx context.Context, brief string) (JudgeVerdict, 
 	cmd := exec.CommandContext(ctx, fields[0], "-p", "--model", judgeModel, "--tools", "", "--no-session-persistence",
 		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config", "--output-format", "text")
 	cmd.Dir = j.scratch
+	// Only the model route in the user's settings is reached: no telemetry,
+	// error reports or update checks to Anthropic past a gateway.
+	cmd.Env = append(os.Environ(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	cmd.Stdin = strings.NewReader(brief)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
