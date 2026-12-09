@@ -1,0 +1,34 @@
+{
+  "version": "0.4.62",
+  "date": "2026-12-09",
+  "highlights": [
+    {
+      "id": "0.4.62-work-says-where",
+      "title": "Work tells you where it stands",
+      "line": "One sentence, what is done with its proof, and what still needs you.",
+      "media": {
+        "scene": "work-parts"
+      },
+      "try": {
+        "kind": "open",
+        "target": "brain"
+      }
+    },
+    {
+      "id": "0.4.62-preview-and-screen",
+      "title": "A preview and Screen together",
+      "line": "On a wide window they share the space: Screen under the preview, sized by its handle.",
+      "media": {
+        "scene": "preview-beside"
+      },
+      "try": {
+        "kind": "open",
+        "target": "screen"
+      }
+    }
+  ],
+  "fixes": [
+    "On the Mac a PDF opens in the window, and Download saves it to your Downloads folder.",
+    "Mewla's own model calls go only to the provider you set up."
+  ]
+}
