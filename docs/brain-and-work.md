@@ -294,7 +294,8 @@ or "Closed") and since when, one sentence counted from the outcomes, and:
 
 A Work started by a Calendar item links that item beside its project. A closed Work
 opens the same page, with **Ask Brain** too: to have it redone or taken further,
-ask Brain there, and Brain decides whether it reopens the Work.
+ask Brain there. A Work Mewla closed on its own reopens when Brain acts on it;
+one Brain or you closed stays closed, and Brain starts a new Work for the redo.
 
 The Work page has no message box: there is one conversation, with Brain. A
 message you send with a Work attached reaches Brain as a message about that Work

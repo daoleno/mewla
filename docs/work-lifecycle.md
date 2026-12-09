@@ -963,7 +963,7 @@ records nothing, the runtime settles the Work by default (see
 action on the Work reopens it. The Work page's **Ask Brain** sends nothing by
 itself: it attaches the Work to Brain's draft. The message then goes as
 `send_input` with `work_id`: Brain receives it framed with the Work
-(`WorkReplyBody`; a closed Work says so, and Brain decides on reopening), an open
+(`WorkReplyBody`; a closed Work says so: one the runtime settled reopens when Brain acts on it, one Brain or the person closed is final and a redo is a new Work), an open
 Work records it as `user.replied`, and the admission keeps `work_id` and the
 person's words so their bubble shows only those, under the Work's title. A
 close that races an in-flight Host delivery fails with

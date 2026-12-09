@@ -63,7 +63,7 @@ func TestAMessageAboutADoneWorkTellsBrainItIsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, ok := service.WorkInputBody(item.ID, "按新的 prompt 重做 E16", nil)
-	if !ok || !strings.Contains(body, "(It is closed: done.") || !strings.HasSuffix(body, "\n按新的 prompt 重做 E16") {
+	if !ok || !strings.Contains(body, "\n(It is closed: done.)\n") || !strings.HasSuffix(body, "\n按新的 prompt 重做 E16") {
 		t.Fatalf("Brain's input = %q", body)
 	}
 	prepared, created, err := service.PrepareHostWorkInput("brain-host:@user-action", "chat-1", body, "brain-thread:"+threadID, WorkInput{WorkID: item.ID, Text: "按新的 prompt 重做 E16"})
