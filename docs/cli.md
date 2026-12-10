@@ -89,8 +89,7 @@ the command fails and says why (for example, Brain still has an earlier event of
 that Work to handle; send it again with a new `-dedupe` once that is done).
 Without `-actionable` the event is only recorded. The same `-dedupe` key is the
 same event; without one each call is its own. `-summary` is what the event says
-in one line: Brain answers an acceptance gap it disagrees with this way
-([the acceptance read](work-lifecycle.md)). A Work that waits (`-status waiting -wait-for …`) refuses such an
+in one line: Brain answers an acceptance gap it disagrees with this way. A Work that waits (`-status waiting -wait-for …`) refuses such an
 event until the wait ends; a Trigger's own firing ends it. To watch something
 and wake Brain when it changes, use a [Trigger](calendar.md#triggers) instead
 of a script loop.
