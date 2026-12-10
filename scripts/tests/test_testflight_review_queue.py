@@ -40,13 +40,14 @@ NOW_REVIEWS = {"b40899": "WAITING_FOR_REVIEW", "b40599": "APPROVED"}
 
 
 class FakeClient:
-    def __init__(self, builds, reviews, in_group=None, lookups=None, refuse=(), race=False):
+    def __init__(self, builds, reviews, in_group=None, lookups=None, refuse=(), race=False, qc=()):
         self.builds = builds
         self.reviews = dict(reviews)
         self.in_group = set(in_group if in_group is not None else (b["id"] for b, _ in builds))
         self.lookups = lookups or {}
         self.refuse = set(refuse)
         self.race = race
+        self.qc = set(qc)
         self.calls = []
 
     def api_request(self, method, path, body=None):
@@ -61,6 +62,10 @@ class FakeClient:
             build_id = body["data"]["relationships"]["build"]["data"]["id"]
             if self.race:
                 self.reviews[build_id] = "WAITING_FOR_REVIEW"
+            if build_id in self.qc:
+                raise tf.asc_upload.AppStoreConnectHTTPError(
+                    422, '{"errors":[{"status":"422","code":"ENTITY_UNPROCESSABLE.INVALID_QC_STATE",'
+                         '"detail":"The build is not in a valid processing state for this operation."}]}')
             if build_id in self.refuse or self.race:
                 raise tf.asc_upload.AppStoreConnectHTTPError(409, '{"errors":[{"code":"ENTITY_ERROR"}]}')
             return {"data": {"type": "betaAppReviewSubmissions", "id": f"r{build_id}"}}
@@ -261,6 +266,38 @@ class ReviewQueueTests(unittest.TestCase):
         result = tf.run(client, APP, GROUP)
         self.assertEqual((result["submit"]["status"], result["submit"]["done"]), (409, True))
         self.assertFalse(tf.failed(result))
+
+    def test_a_build_still_processing_is_not_yet_and_a_failed_one_fails_with_its_state(self):
+        approved = build("b40599", "40599", "0.4.5", "IN_BETA_TESTING")
+        row = build("b40999", "40999", "0.4.9", "PROCESSING", processing="PROCESSING")
+        client = FakeClient([row, approved], {"b40599": "APPROVED"})
+        result = tf.run(client, APP, GROUP)
+        self.assertEqual((client.writes(), result["submit"], numbers([result["processing"]])), ([], None, ["40999"]))
+        self.assertFalse(tf.failed(result))
+        self.assertIn("Processing: 0.4.9 (40999)", tf.markdown(result))
+        for state in ("FAILED", "INVALID"):
+            row = build("b40999", "40999", "0.4.9", None, processing=state)
+            client = FakeClient([row, approved], {"b40599": "APPROVED"})
+            result = tf.run(client, APP, GROUP)
+            self.assertEqual(client.writes(), [])
+            self.assertTrue(tf.failed(result))
+            self.assertIn(f"processing state {state}", tf.markdown(result))
+        # A newer good build makes the failed older one irrelevant.
+        newer = build("b41099", "41099", "0.4.10", "READY_FOR_BETA_SUBMISSION")
+        result = tf.run(FakeClient([newer, row, approved], {"b40599": "APPROVED"}), APP, GROUP)
+        self.assertFalse(tf.failed(result))
+
+    def test_a_422_invalid_qc_state_on_a_valid_build_is_not_yet(self):
+        # Run 48622349295: the build read VALID and READY_FOR_BETA_SUBMISSION, then POST answered 422.
+        builds = [build("b46599", "46599", "0.4.9", "READY_FOR_BETA_SUBMISSION"),
+                  build("b40599", "40599", "0.4.5", "IN_BETA_TESTING")]
+        client = FakeClient(builds, {"b40599": "APPROVED"}, qc={"b46599"})
+        result = tf.run(client, APP, GROUP)
+        self.assertEqual((result["submit"]["status"], result["submit"]["done"]), (422, True))
+        self.assertFalse(tf.failed(result))
+        self.assertIn("not yet (HTTP 422", tf.markdown(result))
+        client = FakeClient(builds, {"b40599": "APPROVED"})
+        self.assertEqual(tf.run(client, APP, GROUP)["submit"]["status"], 201)
 
 
 if __name__ == "__main__":

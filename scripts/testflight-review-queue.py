@@ -7,6 +7,9 @@ external group but not submitted. Once no build is in review (the one there was 
 rejected), the newest waiting build is submitted. Builds a newer one superseded before they were
 ever submitted are expired.
 
+A build still PROCESSING, or one App Store Connect answers 422 INVALID_QC_STATE, is "not yet" (exit 0, the
+next run submits it); a FAILED or INVALID build fails the run with its state named.
+
 Decided from the app's builds (plan(), no I/O), then applied: POST /v1/betaAppReviewSubmissions for
 the submission, PATCH /v1/builds/{id} expired=true for the superseded ones. With --dry-run only GET
 requests reach App Store Connect. ios-release.yml runs it after each Preview upload and
@@ -44,6 +47,8 @@ REJECTED_REVIEW = frozenset({"REJECTED"})
 # submitted; MISSING_EXPORT_COMPLIANCE is a release still being prepared.
 READY = "READY_FOR_BETA_SUBMISSION"
 UNSUBMITTED_EXTERNAL = frozenset({READY, "MISSING_EXPORT_COMPLIANCE"})
+# Build.processingState: PROCESSING is "not yet" (a later run submits it); these two never recover.
+BROKEN_PROCESSING = frozenset({"FAILED", "INVALID"})
 
 
 def number(row: dict[str, Any]) -> int | None:
@@ -89,6 +94,11 @@ def plan(rows: list[dict[str, Any]]) -> dict[str, Any]:
     reviewing = [r for r in live if in_review(r)]
     submitted = max((number(r) for r in live if in_review(r) or approved(r) or rejected(r)), default=0)
     newest = next((r for r in live if number(r) > submitted and submittable(r)), None)
+    # The newest build nobody has submitted yet, when it is not ready: still processing is "not yet",
+    # failed or invalid is a real failure.
+    head = next((r for r in live if number(r) > submitted), None)
+    processing = head if head is not None and head is not newest and head.get("processing") == "PROCESSING" else None
+    broken = head if head is not None and head.get("processing") in BROKEN_PROCESSING else None
     submit = newest if newest is not None and not reviewing else None
     waiting = newest if newest is not None and reviewing else None
     ceiling = max([number(r) for r in reviewing] + ([number(newest)] if newest else []), default=0)
@@ -105,6 +115,8 @@ def plan(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "in_review": reviewing,
         "submit": submit,
         "waiting": waiting,
+        "processing": processing,
+        "broken": broken,
         "expire": expire,
     }
 
@@ -192,12 +204,19 @@ class ReadOnly:
         return self.client.api_request(method, path, body)
 
 
+def not_yet(exc: Any) -> bool:
+    """App Store Connect's 422 INVALID_QC_STATE: the build reads VALID but is not through its own checks yet."""
+    return exc.status == 422 and "INVALID_QC_STATE" in str(exc.detail)
+
+
 def submit(client: Any, row: dict[str, Any]) -> dict[str, Any]:
     body = {"data": {"type": "betaAppReviewSubmissions",
                      "relationships": {"build": {"data": {"type": "builds", "id": row["id"]}}}}}
     try:
         client.api_request("POST", "/betaAppReviewSubmissions", body)
     except asc_upload.AppStoreConnectHTTPError as exc:
+        if not_yet(exc):
+            return {"status": exc.status, "done": True, "error": None, "not_yet": True}
         # Another run (the release and the hourly job) may have submitted it a moment ago.
         state = review_state(client, row["id"])
         if state is None or exc.status != 409:
@@ -230,6 +249,9 @@ def run(client: Any, app_id: str, group_name: str, dry_run: bool = False) -> dic
         "approved": brief(decided["approved"]),
         "in_review": [brief(r) for r in decided["in_review"]],
         "waiting": brief(decided["waiting"]),
+        "processing": brief(decided["processing"]),
+        "broken": ({**brief(decided["broken"]), "processing": decided["broken"].get("processing")}
+                   if decided["broken"] else None),
         "submit": None,
         "expire": [],
         "above_train": [brief(r) for r in decided["above_train"]],
@@ -249,7 +271,7 @@ def failed(result: dict[str, Any]) -> bool:
     if result["dry_run"]:
         return False
     actions = ([result["submit"]] if result["submit"] else []) + result["expire"]
-    return any(not a["done"] for a in actions)
+    return result["broken"] is not None or any(not a["done"] for a in actions)
 
 
 def label(row: dict[str, Any]) -> str:
@@ -263,6 +285,8 @@ def label(row: dict[str, Any]) -> str:
 def outcome(row: dict[str, Any], dry_run: bool, verb: str, done: str) -> str:
     if dry_run:
         return f"would {verb}"
+    if row.get("not_yet"):
+        return f"not yet (HTTP {row['status']}: App Store Connect is still checking the build); the next run submits it"
     if row["done"]:
         return f"{done} (HTTP {row['status']})"
     return f"refused (HTTP {row['status']}): {row['error']}"
@@ -278,9 +302,14 @@ def markdown(result: dict[str, Any]) -> str:
                                     if reviewing else "none"))
     if result["waiting"]:
         lines.append(f"- Waiting: {label(result['waiting'])}, submitted once the review above ends")
+    if result.get("broken"):
+        lines.append(f"- Failed build: {label(result['broken'])} processing state {result['broken']['processing']}; "
+                     "App Store Connect will not accept it, upload a new build")
+    if result.get("processing"):
+        lines.append(f"- Processing: {label(result['processing'])}, not yet; a later run submits it once it is VALID")
     if result["submit"]:
         lines.append(f"- Submit: {label(result['submit'])}, {outcome(result['submit'], dry, 'submit', 'submitted')}")
-    elif not result["waiting"]:
+    elif not result["waiting"] and not result.get("processing"):
         lines.append("- Submit: nothing newer to submit")
     if result["expire"]:
         lines.append("- Expire (superseded, never submitted): "
