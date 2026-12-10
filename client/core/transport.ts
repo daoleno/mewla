@@ -4,6 +4,7 @@ import {
   checkDirectPath,
   invalidateStoredServerTransport,
   moveAbandoned,
+  pathsAfresh,
   resolveStoredServerURL,
   transportFailed,
   transportMoved,
@@ -61,6 +62,18 @@ export const transportTiming = {
    */
   networkProofMs: 5_000,
   /**
+   * Back in front (`resume`), how long a socket that has been quiet since before the app went away has to carry
+   * something after a `link_ping`: one that does not is taken for one the computer or the phone's system dropped
+   * meanwhile and is replaced, in place of waiting `silentLimitMs` for the watchdog.
+   */
+  resumeProofMs: 2_000,
+  /**
+   * Away for this long, an attempt that was in flight meanwhile is taken for one the system's background network block
+   * (Android 15 `blocked=APP_BACKGROUND`, some 5 s after the app leaves the front) caught, and is made again on return.
+   * A shorter glance away (the notification shade) keeps it.
+   */
+  awayCutsMs: 3_000,
+  /**
    * On the relay, how often a direct path (the computer's LAN or Tailscale address) is checked for the connection to
    * move onto (`Transport`'s make-before-break), and the longest the wait between checks grows to while none answers.
    */
@@ -113,6 +126,11 @@ export interface PathMoves {
   check(server: StoredServer): Promise<{ url: string; path: string } | null>;
   moved(server: StoredServer): void;
   abandoned(server: StoredServer): void;
+  /**
+   * What was learned about the paths while the app was away or on the network before is let go (`pathsAfresh`): a
+   * direct path that failed then is tried again, and a choice of path begun then is not waited on.
+   */
+  afresh?(server: StoredServer): void;
 }
 
 const linkMoves: PathMoves = {
@@ -120,6 +138,7 @@ const linkMoves: PathMoves = {
   check: checkDirectPath,
   moved: transportMoved,
   abandoned: moveAbandoned,
+  afresh: pathsAfresh,
 };
 
 type Listener = (frame: Frame) => void;
@@ -212,9 +231,11 @@ export class Transport {
    * When the attempt in flight began, had its URL (the path chosen: a tunnel measured or reused) and had its socket open,
    * for the drop report: which stage the time back to a connection went to.
    */
-  private stages = { start: 0, resolved: 0, socket: 0 };
+  private stages = { start: 0, resolved: 0, socket: 0, away: false };
   /** When the app last came back in front (`setAway(false)`); 0 before. */
   private backAt = 0;
+  /** How long the app was away before it last came back. */
+  private lastAwayMs = 0;
   /** Until when an announced message may keep the socket quiet (`frame_coming`); 0 with none on its way. */
   private comingUntil = 0;
   private nextId = 0;
@@ -292,19 +313,32 @@ export class Transport {
   }
 
   /**
-   * Back in the foreground or on a new network: whatever cannot be working is made again now, without the backoff.
-   * A socket silent past what the computer keeps is one it already dropped; a wait, or a state nothing backs, starts
-   * over. Only a live socket and an attempt still within its time are kept.
+   * Back in the foreground: whatever cannot be working is made again now, without the backoff. Android 15 blocks a
+   * background app's network a few seconds after it leaves the front (netpolicy `blocked=APP_BACKGROUND`, seen on the
+   * lane phone 12-10): the socket ends then, and a dial made while away hangs until the connect limit. So an attempt
+   * begun while away is made again now, on a fresh choice of path (`afresh`); a wait, or a state nothing backs, starts
+   * over. A socket silent past what the computer keeps is one it already dropped; one quiet since before the app went
+   * away proves itself within `resumeProofMs` (`link_ping`) or is replaced. Only an attempt begun in front is kept.
    */
   resume(): void {
     if (!this.wanted) return;
     if (this.socket && this.state === "connected") {
-      const why = this.silence(Date.now(), true);
-      if (!why) return;
-      this.kill(why);
-      return this.restart();
+      const now = Date.now();
+      const why = this.silence(now, true);
+      if (why) {
+        this.kill(why);
+        return this.restart(true);
+      }
+      if (now - this.lastFrameAt > transportTiming.resumeProofMs) this.proveSocket(transportTiming.resumeProofMs, "silent on return");
+      return;
     }
-    if (this.state === "waiting" || this.stranded()) this.restart();
+    if (this.state === "waiting" || this.stranded() || (this.state === "connecting" && this.caughtAway())) this.restart(true);
+  }
+
+  /** The attempt in flight began while the app was away, or was in flight through an away of `awayCutsMs` or more. */
+  private caughtAway(): boolean {
+    if (this.stages.away) return true;
+    return this.stages.start < this.backAt && this.lastAwayMs >= transportTiming.awayCutsMs;
   }
 
   /**
@@ -324,9 +358,9 @@ export class Transport {
     if (!this.wanted || !online) return;
     if (this.socket && this.state === "connected") {
       this.scheduleMoveCheck();
-      return this.proveSocket();
+      return this.proveSocket(transportTiming.networkProofMs, "network changed");
     }
-    if (this.state === "waiting" || this.stranded()) return this.restart();
+    if (this.state === "waiting" || this.stranded()) return this.restart(true);
     this.retryMs = transportTiming.firstRetryMs;
   }
 
@@ -350,8 +384,12 @@ export class Transport {
     return false;
   }
 
-  /** Starts a new attempt now: the one in flight, if any, is given up (what it brings later is dropped). */
-  private restart(): void {
+  /**
+   * Starts a new attempt now: the one in flight, if any, is given up (what it brings later is dropped). `afresh`: what
+   * was learned about the paths before (a direct path that failed, a choice still under way) is let go first.
+   */
+  private restart(afresh = false): void {
+    if (afresh) this.moves.afresh?.(this.server);
     this.retryMs = transportTiming.firstRetryMs;
     this.clearTimers();
     const socket = this.socket;
@@ -383,9 +421,14 @@ export class Transport {
   setAway(away: boolean): void {
     if (this.away === away) return;
     this.away = away;
-    this.awaySince = away ? Date.now() : 0;
-    if (away) return this.abandonMove("away");
+    if (away) {
+      this.awaySince = Date.now();
+      return this.abandonMove("away");
+    }
+    const awaySince = this.awaySince;
+    this.awaySince = 0;
     this.backAt = Date.now();
+    this.lastAwayMs = awaySince ? this.backAt - awaySince : 0;
     this.scheduleMoveCheck();
     this.heldBytes = 0;
     if (this.behind) {
@@ -473,7 +516,7 @@ export class Transport {
     // A host call or socket event that never lands (the app was frozen under it) must not hold "connecting" for good.
     this.attemptTimer = setTimeout(() => this.giveUp(attempt), transportTiming.connectLimitMs);
     this.state = "connecting";
-    this.stages = { start: Date.now(), resolved: 0, socket: 0 };
+    this.stages = { start: Date.now(), resolved: 0, socket: 0, away: this.away };
     const nonceHex = newChallenge();
     let ready: Promise<[string, string, boolean]>;
     try {
@@ -741,11 +784,12 @@ export class Transport {
   }
 
   /**
-   * After a network change under the live socket: asks the computer for an answer, and replaces the socket if nothing
-   * at all came in by `networkProofMs` (a big message announced and still on its way counts as something). A check
-   * that ends late, the app having been away, judges by what the computer keeps instead, as `resume` does.
+   * After a network change under the live socket, or back in front on one quiet since before: asks the computer for an
+   * answer, and replaces the socket if nothing at all came in by `deadlineMs` (a big message announced and still on its
+   * way counts as something). A check that ends late, the app having been away, judges by what the computer keeps
+   * instead, as `resume` does.
    */
-  private proveSocket(): void {
+  private proveSocket(deadlineMs: number, reason: string): void {
     if (this.networkProof) return;
     const socket = this.socket;
     const sentAt = Date.now();
@@ -759,10 +803,10 @@ export class Transport {
       if (this.socket !== socket || this.state !== "connected") return;
       const now = Date.now();
       if (this.lastFrameAt >= sentAt || now <= this.comingUntil) return;
-      const late = now - sentAt > transportTiming.networkProofMs * 3;
-      const why = late ? this.silence(now, true) : "network changed";
+      const late = now - sentAt > deadlineMs * 3;
+      const why = late ? this.silence(now, true) : reason;
       if (why) this.kill(why);
-    }, transportTiming.networkProofMs);
+    }, deadlineMs);
   }
 
   /**

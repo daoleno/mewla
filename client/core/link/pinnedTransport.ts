@@ -51,6 +51,12 @@ const moveCandidates = new Map<string, Selection>();
 const directSuppressedUntil = new Map<string, number>();
 const resolving = new Map<string, Promise<string>>();
 const directProbes = new Map<string, Promise<Selection | null>>();
+/**
+ * Bumped per computer by `pathsAfresh`: a choice or probe begun before it lands without changing what is kept (its
+ * tunnels are the same keys the fresh one opens, so they are left to it).
+ */
+const epochs = new Map<string, number>();
+const epochOf = (serverId: string) => epochs.get(serverId) ?? 0;
 const SELECTION_TTL_MS = 30_000;
 // A direct address that cannot be verified in this long is treated as unreachable; the relay is
 // already being measured meanwhile.
@@ -144,10 +150,11 @@ export async function resolveStoredServerURL(server: StoredServer): Promise<stri
   // two overlapping races could stop each other's.
   let flight = resolving.get(server.id);
   if (!flight) {
-    flight = chooseTransport(server, entry).finally(() => {
-      resolving.delete(server.id);
+    const started: Promise<string> = chooseTransport(server, entry, epochOf(server.id)).finally(() => {
+      if (resolving.get(server.id) === started) resolving.delete(server.id);
       publishPath(server.id);
     });
+    flight = started;
     resolving.set(server.id, flight);
   }
   return flight;
@@ -171,12 +178,12 @@ function currentSelection(entry: Paths): Selection | undefined {
   return entry.current === "direct" ? entry.direct : entry.current === "relay" ? entry.relay : undefined;
 }
 
-async function chooseTransport(server: StoredServer, entry: Paths): Promise<string> {
+async function chooseTransport(server: StoredServer, entry: Paths, epoch: number): Promise<string> {
   // A direct path that worked a moment ago is re-verified for its full budget before the relay is
   // considered; only a path never seen working gets the short grace below.
   const expectDirect = !!stillListed(server, entry.direct);
-  const relayAttempt = measureRelay(server, entry);
-  const directAttempt = probeDirect(server, entry);
+  const relayAttempt = measureRelay(server, entry, epoch);
+  const directAttempt = probeDirect(server, entry, epoch);
   relayAttempt.catch(() => undefined);
 
   const first: { direct: Selection | null } | { relay: Selection | null } = expectDirect
@@ -194,13 +201,15 @@ async function chooseTransport(server: StoredServer, entry: Paths): Promise<stri
   else chosen = await directAttempt;
   if (!chosen) throw new Error(LINK_OFFLINE_MESSAGE);
   chosen.measuredAt = Date.now();
+  // Begun before `pathsAfresh`: the fresh choice decides what is kept; this caller has been given up already.
+  if (epoch !== epochOf(server.id)) return rewriteSelection(server, chosen);
   entry.current = chosen.path === "relay" ? "relay" : "direct";
   publishPath(server.id);
   return rewriteSelection(server, chosen);
 }
 
 // Dials every Link candidate, keeps the nearest one open as the relay path and closes the rest.
-async function measureRelay(server: StoredServer, entry: Paths): Promise<Selection> {
+async function measureRelay(server: StoredServer, entry: Paths, epoch: number): Promise<Selection> {
   const candidates = linkCandidates(server);
   const attempts = await Promise.all(
     candidates.map(async (candidate, index) => {
@@ -227,6 +236,7 @@ async function measureRelay(server: StoredServer, entry: Paths): Promise<Selecti
     rttMs: best.rttMs,
     measuredAt: Date.now(),
   };
+  if (epoch !== epochOf(server.id)) return selection;
   entry.relay = selection;
   await Promise.all(available.slice(1).map((attempt) => stopTunnel(attempt.tunnelKey)));
   return selection;
@@ -235,19 +245,20 @@ async function measureRelay(server: StoredServer, entry: Paths): Promise<Selecti
 // Tries the addresses the computer published and keeps the first that proves it is the paired
 // daemon. Resolves null, never rejects, within DIRECT_PROBE_CAP_MS: an unreachable address must
 // not delay the relay.
-function probeDirect(server: StoredServer, entry: Paths): Promise<Selection | null> {
+function probeDirect(server: StoredServer, entry: Paths, epoch: number): Promise<Selection | null> {
   let probe = directProbes.get(server.id);
   if (!probe) {
-    probe = verifyDirect(server, entry).finally(() => {
-      directProbes.delete(server.id);
+    const started: Promise<Selection | null> = verifyDirect(server, entry, epoch).finally(() => {
+      if (directProbes.get(server.id) === started) directProbes.delete(server.id);
       publishPath(server.id);
     });
+    probe = started;
     directProbes.set(server.id, probe);
   }
   return probe;
 }
 
-async function verifyDirect(server: StoredServer, entry: Paths): Promise<Selection | null> {
+async function verifyDirect(server: StoredServer, entry: Paths, epoch: number): Promise<Selection | null> {
   const addresses = directAddressesFor(server);
   if (addresses.length === 0) return null;
   if ((directSuppressedUntil.get(server.id) ?? 0) > Date.now()) return null;
@@ -272,6 +283,7 @@ async function verifyDirect(server: StoredServer, entry: Paths): Promise<Selecti
       },
     );
   }
+  if (epoch !== epochOf(server.id)) return winner;
   if (!winner) {
     directSuppressedUntil.set(server.id, Date.now() + DIRECT_SUPPRESS_MS);
     return null;
@@ -454,6 +466,20 @@ export function adoptRelayConnection(server: StoredServer): void {
   publishPath(server.id);
 }
 
+/**
+ * The app is back in front, or on a new network (core/transport.ts `restart`): what was learned while it was away or on
+ * the network before is let go. Android 15 blocks a background app's network (netpolicy `blocked=APP_BACKGROUND`), so a
+ * direct path that failed then is tried again now rather than after `DIRECT_SUPPRESS_MS`, and a choice of path begun
+ * then (its dials may hang until their own timeouts) is not waited on: the next caller starts a fresh one.
+ */
+export function pathsAfresh(server: StoredServer): void {
+  if (server.transportKind !== "link") return;
+  epochs.set(server.id, epochOf(server.id) + 1);
+  directSuppressedUntil.delete(server.id);
+  resolving.delete(server.id);
+  directProbes.delete(server.id);
+}
+
 /** The live connection failed: a failed direct path is closed and the relay kept ready; a failed relay is closed so it is measured afresh. */
 export async function transportFailed(server: StoredServer): Promise<void> {
   if (server.transportKind !== "link") return;
@@ -555,5 +581,6 @@ export function resetLinkTransportForTests(): void {
   directSuppressedUntil.clear();
   resolving.clear();
   directProbes.clear();
+  epochs.clear();
   snapshots.clear();
 }

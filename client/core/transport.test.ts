@@ -476,6 +476,81 @@ describe("Transport", () => {
       transport.close();
     });
 
+    // Android 15 blocks a background app's network a few seconds after it leaves the front (netpolicy
+    // blocked=APP_BACKGROUND): its socket ends (os error 103) and a dial made then hangs until the connect limit. The
+    // lane phone (12-10): back after 60 s away, 13.0 s to a connection, the dial made while away kept until its 30 s ran out.
+    test("an attempt begun while away is given up on return and dialed again at once", async () => {
+      Object.assign(transportTiming, { firstRetryMs: 10, maxRetryMs: 10, connectLimitMs: 60_000 });
+      const { transport, socket } = await connected();
+      transport.setAway(true);
+      socket.close(1006, "Software caused connection abort");
+      // The retry dials while the network is blocked: the socket never opens.
+      await socketsReach(2);
+      transport.setAway(false);
+      transport.resume();
+      await socketsReach(3);
+      expect(sockets[1]!.readyState).toBe(3);
+      sockets[2]!.open();
+      expect(transport.state).toBe("connected");
+      transport.close();
+    });
+
+    test("an attempt begun in front is kept over a glance away: a second one would race it", async () => {
+      Object.assign(transportTiming, { connectLimitMs: 60_000, awayCutsMs: 1_000 });
+      const transport = new Transport(server);
+      transport.connect();
+      await socketsReach(1);
+      transport.setAway(true);
+      transport.setAway(false);
+      transport.resume();
+      await wait(20);
+      expect(sockets).toHaveLength(1);
+      transport.close();
+    });
+
+    test("an attempt begun in front and in flight through a longer away is dialed again on return", async () => {
+      Object.assign(transportTiming, { connectLimitMs: 60_000, awayCutsMs: 20 });
+      const transport = new Transport(server);
+      transport.connect();
+      await socketsReach(1);
+      transport.setAway(true);
+      await wait(40);
+      transport.setAway(false);
+      transport.resume();
+      await socketsReach(2);
+      expect(sockets[0]!.readyState).toBe(3);
+      transport.close();
+    });
+
+    test("back after a while, a socket that answers nothing within resumeProofMs is replaced", async () => {
+      Object.assign(transportTiming, { silentLimitMs: 60_000, checkMs: 60_000, peerGivesUpMs: 60_000, resumeProofMs: 30, firstRetryMs: 10 });
+      const { transport, socket } = await connected();
+      transport.setAway(true);
+      await wait(40);
+      transport.setAway(false);
+      transport.resume();
+      expect(socket.sent.map((text) => JSON.parse(text).type)).toContain("link_ping");
+      expect(transport.state).toBe("connected");
+      await wait(60);
+      expect(socket.readyState).toBe(3);
+      await socketsReach(2);
+      transport.close();
+    });
+
+    test("back after a while, a socket that answers is kept", async () => {
+      Object.assign(transportTiming, { silentLimitMs: 60_000, checkMs: 60_000, peerGivesUpMs: 60_000, resumeProofMs: 30 });
+      const { transport, socket } = await connected();
+      transport.setAway(true);
+      await wait(40);
+      transport.setAway(false);
+      transport.resume();
+      socket.receive({ type: "link_pong" });
+      await wait(60);
+      expect(sockets).toHaveLength(1);
+      expect(transport.state).toBe("connected");
+      transport.close();
+    });
+
     test("a state nothing backs (connected with no socket, as a cut-off call left it) connects again", async () => {
       Object.assign(transportTiming, { firstRetryMs: 60_000 });
       const { transport } = await connected();

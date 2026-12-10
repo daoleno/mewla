@@ -12,6 +12,7 @@ import {
   checkDirectPath,
   LINK_OFFLINE_MESSAGE,
   moveAbandoned,
+  pathsAfresh,
   resetLinkTransportForTests,
   resolveStoredServerURL,
   transportFailed,
@@ -427,6 +428,42 @@ describe(`a connection open on a path (${os} host)`, () => {
     expect(host.stopped.some((key) => key.startsWith(`server:${server.id}:0`))).toBe(false);
     expect(await resolveStoredServerURL(server)).toBe(relay);
     expect(transportPathInfo(server.id)?.path).toBe("relay");
+  });
+
+  // Android 15 blocks a background app's network (netpolicy blocked=APP_BACKGROUND): what was tried while away failed
+  // because of that, not because of the path. Back in front (`pathsAfresh`), the LAN is tried again at once.
+  test("a direct path that failed while the app was away is tried again at once on return", async () => {
+    const answering = { now: false };
+    const { server: base } = await lanComputer(answering);
+    const server = { ...base, id: `srv-afresh-${os}` };
+    learnDirectAddresses(server, [{ host: "192.168.1.40", port: 9443 }]);
+    await resolveStoredServerURL(server);
+    expect(transportPathInfo(server.id)?.path).toBe("relay");
+    await transportFailed(server);
+    answering.now = true;
+    pathsAfresh(server);
+    await resolveStoredServerURL(server);
+    expect(transportPathInfo(server.id)?.path).toBe("lan");
+  });
+
+  test("a choice of path begun while away is not waited on after return", async () => {
+    const host = fakeTunnels();
+    let hang = true;
+    const start = host.tunnels.start;
+    installMemoryPlatform({
+      os,
+      linkTunnels: { ...host.tunnels, start: (...args) => (hang ? new Promise(() => {}) : start(...args)) },
+      fetch: async () => {
+        throw new Error("unreachable");
+      },
+    });
+    const server = linkServer({ id: `srv-stale-${os}`, daemonId: await daemonId() });
+    void resolveStoredServerURL(server);
+    await Promise.resolve();
+    hang = false;
+    pathsAfresh(server);
+    const url = await Promise.race([resolveStoredServerURL(server), new Promise<string>((resolve) => setTimeout(() => resolve("stuck"), 200))]);
+    expect(url).toStartWith("ws://127.0.0.1:");
   });
 });
 

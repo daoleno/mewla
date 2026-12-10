@@ -298,7 +298,16 @@ have it:
   next step (an attempt's 30 s deadline, the retry) before any screen hears of
   a change, so a screen update that NSH cuts off at 2 s cannot strand it. Back
   in the foreground, a socket that has been silent longer than the daemon keeps
-  a silent client (60 s) is replaced at once.
+  a silent client (60 s) is replaced at once, and one quiet since before the
+  app went away answers a `link_ping` within 2 s or is replaced. Android 15
+  blocks a background app's network a few seconds after it leaves the front
+  (netpolicy `blocked=APP_BACKGROUND`): the socket ends then (`Software caused
+  connection abort`), and a dial made while away hangs until its 30 s deadline.
+  So back in front, an attempt begun while away (or in flight through 3 s or
+  more away) is given up and made again at once, on a fresh choice of path (`pathsAfresh`: a direct path that failed
+  while away is tried again, and a path choice begun then is not waited on).
+  On the lane phone (12-10), 60 s away and back took 13.0 s to a connection
+  before, and under 1 s after.
 - The Session list is a sequenced feed. The daemon sends the full
   `worker_session_list` once per connection, stamped with the `seq` it is
   current as of, and every later `worker_session_created`, `_updated` or
