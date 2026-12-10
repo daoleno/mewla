@@ -401,6 +401,24 @@ func TestNoOwnerListFitsTheEventInput(t *testing.T) {
 	}
 }
 
+// Eight acceptance gaps at their longest, in Chinese (the read has answered
+// in the person's language), still fit Brain's event input: a gap is listed
+// whole, unlike the other reasons' unmet lines.
+func TestEightUncheckedGapsFitTheEventInput(t *testing.T) {
+	gap, _ := parseAcceptanceVerdict(json.RawMessage(`{"checked":"none","gap":"` + strings.Repeat("测", 900) + `","reason":""}`))
+	var listed []OwnerlessWork
+	for i := 0; i < noOwnerListLimit; i++ {
+		listed = append(listed, OwnerlessWork{WorkID: strings.Repeat("a", 36), Title: judgeClip(strings.Repeat("测", 600), 80), Status: WorkDone,
+			Why: NoOwnerUnchecked, Line: judgeClip(strings.Repeat("测", 600), 80), Unmet: []string{gap.Gap}, Since: time.Now(), Age: "1h"})
+	}
+	details, _ := json.Marshal(noOwnerBrief{Works: listed, More: 30})
+	action := WorkReviewAction{EventID: "e", WorkID: "w", HandlingID: "h", ProviderTurnID: "p", DeliveryWorkRevision: 1,
+		Kind: noOwnerEventKind, Summary: noOwnerSummary(listed, 30), DetailsJSON: string(details)}
+	if _, err := marshalDirectWorkEventInput(action, Work{Title: "Works with no owner", NextAction: noOwnerNext}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 var _ = watcher.EvidenceControl
 
 // A complete result the closure judge never settles (it keeps failing, or

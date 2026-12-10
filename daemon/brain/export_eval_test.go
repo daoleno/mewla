@@ -101,7 +101,11 @@ func AcceptanceReplayForEval(ctx context.Context, ask ProgressAskFunc, store *St
 		files[path] = pin(path, string(raw))
 	}
 	var bars acceptanceBars
-	if raw, err := os.ReadFile(filepath.Join(workspace, "policies", "delegation.md")); err == nil {
+	policy := filepath.Join(workspace, "policies", "delegation.md")
+	if override := os.Getenv("MEWLA_ACCEPTANCE_POLICY"); override != "" {
+		policy = override // a policy text not yet in the workspace
+	}
+	if raw, err := os.ReadFile(policy); err == nil {
 		bars.Policy = markdownSection(string(raw), "## Review")
 	}
 	if raw, err := os.ReadFile(filepath.Join(workspace, "profile.md")); err == nil {
