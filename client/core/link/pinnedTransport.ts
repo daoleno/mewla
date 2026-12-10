@@ -1,7 +1,7 @@
 import { bytesToHex } from "../auth";
 import { platform, type LinkTunnels } from "../platform";
 import type { StoredServer, StoredTransportCandidate } from "../storedServerContract";
-import { directAddressesFor, verifyHealthChallenge, type DirectAddress, type DirectKind } from "./directAddresses";
+import { directAddressesFor, forgetLearnedDirectAddressesForTests, verifyHealthChallenge, type DirectAddress, type DirectKind } from "./directAddresses";
 
 /**
  * How the phone reaches a computer paired through Mewla Relay: over the relay, or straight to an
@@ -573,8 +573,9 @@ function rewriteURL(remoteURL: string, localOrigin: string): string {
   return remote.toString();
 }
 
-/** Forgets every path (tests). */
+/** Forgets every path and every learned address (tests). */
 export function resetLinkTransportForTests(): void {
+  forgetLearnedDirectAddressesForTests();
   paths.clear();
   live.clear();
   moveCandidates.clear();

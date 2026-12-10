@@ -79,6 +79,11 @@ export function storedDirectAddresses(server: StoredServer): DirectAddress[] {
   return addresses;
 }
 
+/** Forgets what this run has learned (tests: the module outlives a test file in one bun process). */
+export function forgetLearnedDirectAddressesForTests(): void {
+  known.clear();
+}
+
 /** What this run has learned for a server; falls back to what was saved. */
 export function directAddressesFor(server: StoredServer): DirectAddress[] {
   return known.get(server.id) ?? storedDirectAddresses(server);
