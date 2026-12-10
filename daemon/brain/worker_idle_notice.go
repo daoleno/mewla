@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lifecycle"
@@ -160,7 +161,7 @@ func (s *Service) noteIdleBehindBackgroundWork(item Work, turn watcher.TurnSnaps
 // Turn whose provider has ended counts; a Worker that asked through its own
 // report (a blocked Turn) already reached Brain.
 func (s *Service) noteJudgedAsk(item Work, asks string) {
-	asks = strings.TrimSpace(asks)
+	asks = judgedAsk(asks)
 	if asks == "" || !item.AttemptDelegated || strings.TrimSpace(item.AttemptSessionID) == "" || s.watcher == nil {
 		return
 	}
@@ -184,4 +185,21 @@ func (s *Service) noteJudgedAsk(item Work, asks string) {
 	} else if raised {
 		logger.Info("Worker's ended turn asks Brain", applog.Work(item.ID), applog.Session(item.AttemptSessionID))
 	}
+}
+
+// judgedAsk is the judge's waiting_on_brain with its placeholders for nothing
+// read as nothing: a model writes `""`, "none" or "N/A" where it means empty
+// (12-10 live: a review asked Brain the question `""`).
+func judgedAsk(value string) string {
+	value = strings.TrimSpace(strings.Trim(strings.TrimSpace(value), "\"'`“”‘’.()[]-–—"))
+	switch strings.ToLower(value) {
+	case "", "none", "n/a", "na", "nothing", "null", "empty", "no", "no question", "no questions":
+		return ""
+	}
+	for _, r := range value {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return value
+		}
+	}
+	return ""
 }

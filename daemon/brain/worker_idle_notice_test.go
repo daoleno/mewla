@@ -229,3 +229,19 @@ func TestAJudgmentWithNoAskRaisesNothing(t *testing.T) {
 		t.Fatalf("raised with nothing asked: %+v", st.Review)
 	}
 }
+
+// 12-10 live: the judge wrote the two characters `""` for no ask, and Brain
+// was asked the question `""`.
+func TestAPlaceholderForNoAskRaisesNothing(t *testing.T) {
+	for _, placeholder := range []string{`""`, "none", "N/A", " ''. ", "—"} {
+		f := newIdleWorkerFixture(t, 1800)
+		judgeAsks(t, f, placeholder)
+		f.service.judgeProgress(context.Background(), f.item.ID)
+		if st := f.state(t); st.Review != nil {
+			t.Fatalf("placeholder %q raised a review: %+v", placeholder, st.Review)
+		}
+	}
+	if got := judgedAsk(`"Which key: staging or prod?"`); got != "Which key: staging or prod?" {
+		t.Fatalf("a real ask was changed: %q", got)
+	}
+}
