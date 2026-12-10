@@ -45,7 +45,8 @@ An HTML file a Session wrote is treated as untrusted when it is shown as a
 page. The daemon serves it under a link it signs for the device, for 30
 minutes, naming the page's folder; every answer on that link is sandboxed to
 an origin of its own (no storage, cookies or sign-in of Mewla's, no reach into
-the app's window, no navigation of it), its requests go only to its own folder
+the app's window, no navigation of it; what the page stores itself is kept in
+that page's memory and gone when it closes), its requests go only to its own folder
 and to `https:` addresses, and it reads no hidden file, nothing above its
 folder and nothing a symlink takes outside it. A page can read the other files
 of its folder and send them to the web, as any page you open in a browser can

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -25,7 +27,8 @@ import (
 // and reads the files of its own folder downward while the grant lasts; it never gets the
 // daemon's or the app's origin (every response is a CSP sandbox without allow-same-origin),
 // its requests are confined to the grant's path and https, and it cannot frame or navigate
-// the app.
+// the app. The storage its opaque origin is refused (localStorage, sessionStorage, cookies) it
+// gets in memory, for one load, from a script served at the top of each of its HTML files.
 const (
 	sessionPagePrefix = "/session-page/"
 	// A page's later loads (a chart's data, a tab's script) come while the person reads it.
@@ -121,14 +124,7 @@ func (s *Server) handleSessionPageGrant(w http.ResponseWriter, r *http.Request) 
 
 // isSessionPageFile: an HTML file the preview reads as text (UTF-8, no binary marker).
 func isSessionPageFile(resolved *resolvedSessionFile) bool {
-	if resolved == nil || resolved.kind != "text" {
-		return false
-	}
-	switch strings.ToLower(filepath.Ext(resolved.canonicalPath)) {
-	case ".html", ".htm":
-		return true
-	}
-	return false
+	return resolved != nil && resolved.kind == "text" && isSessionPageHTML(resolved.canonicalPath)
 }
 
 // sessionPageServesFolder says whether a page in root may read the files beside it. Not where
@@ -235,10 +231,67 @@ func (s *Server) handleSessionPage(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 	w.Header().Set("Cache-Control", "private, no-cache")
-	if contentType := sessionPageContentType(file, relative); contentType != "" {
+	if isSessionPageHTML(relative) {
+		page, err := io.ReadAll(io.LimitReader(file, maxSessionPageFileBytes))
+		if err != nil {
+			writeSessionPageError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", sessionPageHTMLContentType(page))
+		http.ServeContent(w, r, info.Name(), info.ModTime(), bytes.NewReader(withSessionPageStorage(page)))
+		return
+	}
+	if contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(relative))); contentType != "" {
 		w.Header().Set("Content-Type", contentType)
 	}
 	http.ServeContent(w, r, info.Name(), info.ModTime(), io.NewSectionReader(file, 0, info.Size()))
+}
+
+// sessionPageStorageScript stands in for the storage the page's opaque origin is refused (session_page_storage.js).
+//
+//go:embed session_page_storage.js
+var sessionPageStorageScript string
+
+var (
+	// A doctype (after a byte order mark, blank space and comments) stays first, so the page keeps its standards mode.
+	sessionPageDoctype = regexp.MustCompile(`(?is)^\x{FEFF}?\s*(?:<!--.*?-->\s*)*<!doctype[^>]*>`)
+	sessionPageBOM     = []byte("\xEF\xBB\xBF")
+	// The charset a page declares in its head, as <meta charset> or <meta http-equiv content="...; charset=">.
+	sessionPageCharset = regexp.MustCompile(`(?i)<meta\b[^>]*?charset\s*=\s*["']?\s*([a-z0-9_.:-]+)`)
+)
+
+func isSessionPageHTML(relative string) bool {
+	switch strings.ToLower(filepath.Ext(relative)) {
+	case ".html", ".htm":
+		return true
+	}
+	return false
+}
+
+// withSessionPageStorage puts the storage script before anything of the page's own runs: after its doctype,
+// or first (after a byte order mark) when it has none.
+func withSessionPageStorage(page []byte) []byte {
+	at := 0
+	if match := sessionPageDoctype.FindIndex(page); match != nil {
+		at = match[1]
+	} else if bytes.HasPrefix(page, sessionPageBOM) {
+		at = len(sessionPageBOM)
+	}
+	script := "<script>" + sessionPageStorageScript + "</script>"
+	served := make([]byte, 0, len(page)+len(script))
+	served = append(served, page[:at]...)
+	served = append(served, script...)
+	return append(served, page[at:]...)
+}
+
+// sessionPageHTMLContentType: the charset the page declares in its first 1024 bytes, named in the header (the
+// storage script moves the page's own declaration past where a browser looks for it), else UTF-8 (what agents write).
+func sessionPageHTMLContentType(page []byte) string {
+	head := page[:min(len(page), 1024)]
+	if match := sessionPageCharset.FindSubmatch(head); match != nil {
+		return "text/html; charset=" + strings.ToLower(string(match[1]))
+	}
+	return "text/html; charset=utf-8"
 }
 
 // setSessionPageHeaders: the page's policy. A sandbox without allow-same-origin gives it an opaque
@@ -306,21 +359,6 @@ func openSessionPageFile(root, relative string) (*os.File, os.FileInfo, error) {
 		return nil, nil, errSessionFileTooLarge
 	}
 	return file, info, nil
-}
-
-// sessionPageContentType names a file by its extension; an HTML page without a charset of its own is
-// UTF-8 (what agents write). Empty: the server sniffs it.
-func sessionPageContentType(file *os.File, relative string) string {
-	extension := strings.ToLower(filepath.Ext(relative))
-	if extension == ".html" || extension == ".htm" {
-		head := make([]byte, 1024)
-		n, _ := file.ReadAt(head, 0)
-		if bytes.Contains(bytes.ToLower(head[:n]), []byte("charset")) {
-			return "text/html"
-		}
-		return "text/html; charset=utf-8"
-	}
-	return mime.TypeByExtension(extension)
 }
 
 func writeSessionPageError(w http.ResponseWriter, err error) {

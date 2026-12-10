@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -149,7 +150,7 @@ func TestSessionPageServesThePageAndItsFolderSandboxed(t *testing.T) {
 	folder := folderOf(page)
 
 	entry := f.get(page)
-	if entry.Code != http.StatusOK || entry.Body.String() != `<!doctype html><script src="./chart.js"></script>` {
+	if entry.Code != http.StatusOK || entry.Body.String() != `<!doctype html><script>`+sessionPageStorageScript+`</script><script src="./chart.js"></script>` {
 		t.Fatalf("entry: status=%d body=%q", entry.Code, entry.Body.String())
 	}
 	if got := entry.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
@@ -167,7 +168,7 @@ func TestSessionPageServesThePageAndItsFolderSandboxed(t *testing.T) {
 	}
 	assertSandboxed(t, "entry", entry)
 
-	for name, contentType := range map[string]string{"chart.js": "text/javascript; charset=utf-8", "data.json": "application/json", "style.css": "text/css; charset=utf-8", "img/x.png": "image/png", "page%20two.html": "text/html"} {
+	for name, contentType := range map[string]string{"chart.js": "text/javascript; charset=utf-8", "data.json": "application/json", "style.css": "text/css; charset=utf-8", "img/x.png": "image/png", "page%20two.html": "text/html; charset=gbk"} {
 		response := f.get(folder + name)
 		if response.Code != http.StatusOK || response.Header().Get("Content-Type") != contentType {
 			t.Fatalf("%s: status=%d type=%q", name, response.Code, response.Header().Get("Content-Type"))
@@ -191,6 +192,64 @@ func TestSessionPageServesThePageAndItsFolderSandboxed(t *testing.T) {
 	other := f.pagePath(t, "other/secrets.html")
 	if f.get(folder+"secrets.html").Code == http.StatusOK || f.get(folderOf(other)+"report.html").Code == http.StatusOK {
 		t.Fatal("a grant reached another folder")
+	}
+}
+
+// Every HTML file of the page gets the storage script before anything of its own, after its doctype (a page keeps
+// its standards mode); it is told its own charset in the header, since the script moves its declaration past the
+// 1024 bytes a browser reads for one. Other files are served as written.
+func TestSessionPageHTMLGetsStorageBeforeItsOwnScripts(t *testing.T) {
+	script := "<script>" + sessionPageStorageScript + "</script>"
+	for _, c := range []struct{ page, served string }{
+		{`<!DOCTYPE html><html><script type="module">localStorage</script>`, `<!DOCTYPE html>` + script + `<html><script type="module">localStorage</script>`},
+		{"\xEF\xBB\xBF\n<!-- built -->\n<!doctype html>\n<p>x", "\xEF\xBB\xBF\n<!-- built -->\n<!doctype html>" + script + "\n<p>x"},
+		{"\xEF\xBB\xBF<p>no doctype", "\xEF\xBB\xBF" + script + "<p>no doctype"},
+		{`<html><p>no doctype`, script + `<html><p>no doctype`},
+	} {
+		if got := string(withSessionPageStorage([]byte(c.page))); got != c.served {
+			t.Fatalf("%q served as %q", c.page, got)
+		}
+	}
+	for page, contentType := range map[string]string{
+		`<meta charset="utf-8">`: "text/html; charset=utf-8",
+		`<meta charset=GBK>`:     "text/html; charset=gbk",
+		`<meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">`: "text/html; charset=shift_jis",
+		`<p>no charset`: "text/html; charset=utf-8",
+		strings.Repeat(" ", 1100) + `<meta charset="gbk">`: "text/html; charset=utf-8",
+	} {
+		if got := sessionPageHTMLContentType([]byte(page)); got != contentType {
+			t.Fatalf("%.40q: content type %q, want %q", page, got, contentType)
+		}
+	}
+	for _, line := range strings.Split(sessionPageStorageScript, "\n") {
+		for _, r := range line {
+			if r > 0x7f {
+				t.Fatalf("the storage script is not ASCII: %q", line)
+			}
+		}
+	}
+	if strings.Contains(strings.ToLower(sessionPageStorageScript), "</script") {
+		t.Fatal("the storage script closes its own tag")
+	}
+
+	t.Setenv("HOME", t.TempDir())
+	cwd := t.TempDir()
+	writeFiles(t, cwd, map[string]string{"deck/index.html": "<!doctype html><p>deck", "deck/two.htm": "<p>two", "deck/app.js": "localStorage"})
+	f := newSessionPageFixture(t, cwd)
+	folder := folderOf(f.pagePath(t, "deck/index.html"))
+	for name, body := range map[string]string{"index.html": "<!doctype html>" + script + "<p>deck", "two.htm": script + "<p>two", "app.js": "localStorage"} {
+		response := f.get(folder + name)
+		if response.Code != http.StatusOK || response.Body.String() != body || response.Header().Get("Content-Length") != strconv.Itoa(len(body)) {
+			t.Fatalf("%s: status=%d length=%q body=%.80q", name, response.Code, response.Header().Get("Content-Length"), response.Body.String())
+		}
+	}
+	// A range of the page is a range of what is served.
+	request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:4000"+folder+"index.html", nil)
+	request.Header.Set("Range", "bytes=0-22")
+	response := httptest.NewRecorder()
+	f.server.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusPartialContent || response.Body.String() != "<!doctype html><script>" {
+		t.Fatalf("range: status=%d body=%q", response.Code, response.Body.String())
 	}
 }
 

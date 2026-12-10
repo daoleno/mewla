@@ -287,7 +287,7 @@ with its slash in code, such as `reports/q3/` (or `reports\q3\` on Windows), ope
 page keeps working after the Session that wrote it has ended. It runs in a sandbox of its own: it cannot reach the app, your
 sign-in or the daemon, and it reads only its own folder and what is below it,
 never hidden files, nothing above the folder and nothing through a link that
-leaves it. A page directly in your home folder, or in Mewla's own state folder
+leaves it. What it keeps in browser storage and cookies (a deck's slide, a theme) lasts while it is open. A page directly in your home folder, or in Mewla's own state folder
 (other than Brain's workspace, worktrees and scratch), reads only itself. The
 link the app opens lasts 30 minutes; opening the file again gives a fresh one.
 
