@@ -193,6 +193,9 @@ type progressVerdict struct {
 	// Leftovers are what a Work closed done left undone, as its last result
 	// or line names them (no_owner.go); empty for an open Work.
 	Leftovers []string `json:"leftovers"`
+	// WaitingOnBrain is what the last message of the Worker's turn leaves for
+	// Brain to answer (worker_idle_notice.go); empty when it asks nothing.
+	WaitingOnBrain string `json:"waiting_on_brain"`
 	// language is the person's (personLanguage): an outcome written in
 	// another is said again in theirs, once.
 	language string

@@ -450,6 +450,9 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 			}
 			err = s.store.applyWorkShown(workID, shown, s.nowUTC())
 		}
+		if err == nil && item.Status != WorkDone {
+			s.noteJudgedAsk(item, verdict.WaitingOnBrain)
+		}
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -511,9 +514,10 @@ Also say how the Work reads in the person's list of everything they asked for. W
 - project: the product or repository it belongs to, in one or two words as the person calls it. Reuse a name from the projects already in use when it fits. Empty when it belongs to no project (a one-off question).
 - step: the one round that ended since the last judgment, for the person's Process list; empty kind and text when no Worker reported back and nothing was answered since (a judgment of the same news, or a Worker still working, is not a step). text: what the Worker came back with, one plain sentence, at most 24 characters in Chinese or Japanese (12 words in English), no ids, hashes or PR or run numbers (those show beside it). kind: delivered (it came back and nothing was sent back), sent_back (Brain or a reviewer sent it back), asked (it came back asking Brain or the person), accepted (Brain accepted it as done), waiting (it parked on something). note: for sent_back the reason, for asked the question, said by you in the person's language (never the Worker's words copied), at most 24 characters in Chinese or Japanese (12 words in English), like 「问 Brain：先合并还是先修」; empty for the other kinds and whenever there is nothing to add. Same language rule as the line. Steps written so far are listed below: never write one again.
 - asked: the numbers of the person's own messages listed below that asked for this Work or added to it, usually one or two. Many of those messages are about other Work: leave them out. Empty when none is about it.
-- leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. A Work is judged on what its own objective assigns. When the objective points to a shared or common brief and names one part of it ("do part A"), the shared brief also lists the other Workers' parts: only the assigned part, with the common rules the shared brief states for it, is this Work's, and the other parts are other Works' even when no card for them is open. Read the Worker's last result and any result file first (Brain's reason for closing is added to the Worker's result, never in place of it: what the Worker's result shows done stays done even when Brain's reason does not repeat it): what they show done is not a leftover, even when the line says it is unconfirmed. A step the brief asked of the Worker or of Brain (a record, a tick file, a state or queue entry) that the result does not restate is not a leftover either: Brain closed the Work after reading the result, and "confirm that it was done" is never a leftover unless something in the context says it was not done. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. A step that already has an owner is not a leftover either: one the close reason or the result hands to another Work (the open Works below carry their titles), card, Trigger or Worker, or that belongs to a person outside Mewla who was already told (a teammate, a customer). A step the person declined or deferred with no time ("wait", "not now", "plan stays for when they restart it") is not a leftover either: nobody owes it until the person restarts it. Only a step nobody owns yet, and nobody decided to hold, is. Empty when nothing is left, and always empty while the Work is open.`
+- leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. A Work is judged on what its own objective assigns. When the objective points to a shared or common brief and names one part of it ("do part A"), the shared brief also lists the other Workers' parts: only the assigned part, with the common rules the shared brief states for it, is this Work's, and the other parts are other Works' even when no card for them is open. Read the Worker's last result and any result file first (Brain's reason for closing is added to the Worker's result, never in place of it: what the Worker's result shows done stays done even when Brain's reason does not repeat it): what they show done is not a leftover, even when the line says it is unconfirmed. A step the brief asked of the Worker or of Brain (a record, a tick file, a state or queue entry) that the result does not restate is not a leftover either: Brain closed the Work after reading the result, and "confirm that it was done" is never a leftover unless something in the context says it was not done. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. A step that already has an owner is not a leftover either: one the close reason or the result hands to another Work (the open Works below carry their titles), card, Trigger or Worker, or that belongs to a person outside Mewla who was already told (a teammate, a customer). A step the person declined or deferred with no time ("wait", "not now", "plan stays for when they restart it") is not a leftover either: nobody owes it until the person restarts it. Only a step nobody owns yet, and nobody decided to hold, is. Empty when nothing is left, and always empty while the Work is open.
+- waiting_on_brain: only when the Worker's last message (given whole under "The Worker's last message") leaves Brain or the person something to answer or decide before the Worker can go on with part of the Work: a question, a choice, a key, access or a route it needs, "waiting on Brain: …". Say each of those asks in a few words for Brain, in one sentence in English, in the order the message gives them. Brain or a person answering it later in the context, or the Worker going on to say it decided itself, empties it. Empty when the message asks nothing, only reports, or only says what the Worker will do next.`
 
-const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"ask":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"step":{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["","delivered","sent_back","asked","accepted","waiting"]},"text":{"type":"string"},"note":{"type":"string"}},"required":["kind","text","note"]},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]},"proof":{"type":"array","items":{"type":"integer"}}},"required":["id","text","weight","state","proof"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}}},"required":["title","line","next","project","ask","asked","step","measurable","outcomes","reopened","dropped","reason","leftovers"]}`
+const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"ask":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"step":{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["","delivered","sent_back","asked","accepted","waiting"]},"text":{"type":"string"},"note":{"type":"string"}},"required":["kind","text","note"]},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]},"proof":{"type":"array","items":{"type":"integer"}}},"required":["id","text","weight","state","proof"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}},"waiting_on_brain":{"type":"string"}},"required":["title","line","next","project","ask","asked","step","measurable","outcomes","reopened","dropped","reason","leftovers","waiting_on_brain"]}`
 
 var (
 	lifecycleSuffix = lazyre.New(`(?s)\n*Mewla (lifecycle protocol|delegated turn contract):.*$`)
@@ -626,6 +630,7 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 
 	briefKey := judgeClip(objective, 160)
 	var asks, tail []string
+	lastWorkerMessage := ""
 	scopeAdded := false
 	for _, event := range conversation.Events {
 		at := conversationTime(event.Timestamp)
@@ -652,6 +657,9 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 			}
 		case "assistant_message":
 			tail = append(tail, "[worker] "+judgeClip(event.Body, 500))
+			if body := strings.TrimSpace(event.Body); body != "" {
+				lastWorkerMessage = body
+			}
 		case "command":
 			tail = append(tail, "[tool] "+judgeClip(event.Command, 220))
 			if output := strings.TrimSpace(event.Output); output != "" {
@@ -727,6 +735,12 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 		}
 		b.WriteString(judgeClip(closeReason, 1000) + "\n")
 	}
+	if lastWorkerMessage != "" {
+		// Whole, unlike the tail's lines: a turn's last message ends with what
+		// it leaves for Brain ("Still waiting on Brain: …"), and the tail
+		// clipped each message to its start (12-10, Work 0467588c).
+		b.WriteString("\n## The Worker's last message\n" + judgeClipEnds(lastWorkerMessage, lastWorkerMessageLimit) + "\n")
+	}
 	b.WriteString("\n## Tail of the Worker's transcript (oldest first)\n")
 	size, start := 0, len(tail)
 	for start > 0 && size+len(tail[start-1]) <= 6000 {
@@ -741,6 +755,22 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 	}
 	b.WriteString("WORK>>>\n")
 	return b.String(), scopeAdded
+}
+
+// lastWorkerMessageLimit bounds the Worker's last message in the judge's
+// brief; a longer one keeps its start and its end.
+const lastWorkerMessageLimit = 3000
+
+// judgeClipEnds is judgeClip keeping both ends of a long text: its start says
+// what it is about, its end what it leaves open.
+func judgeClipEnds(value string, limit int) string {
+	value = strings.TrimSpace(value)
+	r := []rune(value)
+	if len(r) <= limit {
+		return value
+	}
+	head := limit / 3
+	return string(r[:head]) + " … " + string(r[len(r)-(limit-head):])
 }
 
 // resultParts is the Work's last result in its two parts: the newest Worker

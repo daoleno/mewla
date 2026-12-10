@@ -2083,6 +2083,11 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 	if !mutation.leaseDeadline.IsZero() {
 		turn.LeaseDeadline = mutation.leaseDeadline.UTC()
 	}
+	if mutation.dropHintKind != "" || mutation.hint != nil {
+		// The row's hints share their array with the committed image: a
+		// later provider turn end of the same Turn replaced its hint in place.
+		turn.Hints = append([]watcher.TurnHint(nil), turn.Hints...)
+	}
 	if mutation.dropHintKind != "" {
 		kept := turn.Hints[:0]
 		for _, hint := range turn.Hints {

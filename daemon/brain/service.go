@@ -2548,6 +2548,11 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 				"Worker is waiting on its own background work"); ownerErr != nil {
 				passChanges.Err(logger, slog.LevelWarn, "waiting owner "+item.ID, "waiting Work ownership renewal failed", ownerErr, applog.Work(item.ID))
 			}
+			// Kept is not silent: once its turn ended and its own check-in
+			// ran out, Brain hears it (worker_idle_notice.go).
+			if probedOK {
+				s.noteIdleBehindBackgroundWork(item, turn, probed, now)
+			}
 			continue
 		}
 		// The Session's own screen showing its agent at work (Claude's spinner

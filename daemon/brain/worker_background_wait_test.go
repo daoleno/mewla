@@ -83,13 +83,19 @@ func (f *idleWorkerFixture) state(t *testing.T) *lifecycle.State {
 // Brain 11-10 (Works e4a43dbd, e2da954c): a Worker that waits on its own
 // background work cannot check in, so its declared lease ran out and the
 // lifecycle released it as lost 30 minutes later while it was only waiting.
+// Since 12-10 Brain is told once its check-in ran out (worker_idle_notice.go),
+// and the Worker keeps the Work.
 func TestWorkerWaitingOnItsOwnBackgroundWorkIsNeverReleasedAsLost(t *testing.T) {
 	f := newIdleWorkerFixture(t, 900)
 	f.fake.waiting = true
 	for i := 0; i < 36; i++ { // three hours, well past lease + LostGrace
 		f.advance(5 * time.Minute)
-		if st := f.state(t); st.Attempt == nil || st.Review != nil {
+		st := f.state(t)
+		if st.Attempt == nil || (st.Review != nil && st.Review.Reason != "session.needs_input") {
 			t.Fatalf("after %d min the waiting Worker was released: attempt=%v review=%+v", (i+1)*5, st.Attempt != nil, st.Review)
+		}
+		if st.Review != nil {
+			resolveContinue(t, f.store, f.item.ID)
 		}
 	}
 	// The background work ends and the Worker never reports: the lease runs

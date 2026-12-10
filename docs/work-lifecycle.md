@@ -190,6 +190,28 @@ work is gone and the Worker has not reported, the lease runs out and Brain hears
 once. The loss review states that reason and time itself; it never reuses the
 provider's provisional "reported done" row.
 
+Kept is not silent. A Worker's provider turn can end many times inside one
+delegated Turn (a `/loop` wakeup, a background task's notification), and the
+provider's "reported done" row is one per Turn and never reaches Brain. Two
+notices make such an end reach Brain without releasing the Worker; each opens a
+`session.needs_input` review, keeps the Attempt, and is raised once per provider
+turn end, so Brain's `continue` is not answered by the same notice again:
+
+- **The Worker's last message asks Brain something.** The progress judge reads the
+  whole last message of the transcript (the tail clips each line to its start, and
+  "Still waiting on Brain: …" sits at the end) and names in `waiting_on_brain` what
+  it leaves Brain to answer. When the provider's turn has ended and the Worker did
+  not raise it itself (`--attention user_input`), Brain gets that ask at once.
+- **Its own check-in ran out while background work keeps it.** Once the provider's
+  turn ended and the lease the Worker itself declared, plus 10 minutes, has passed,
+  the sweep tells Brain (a `session.stale` row) when the turn ended, when the
+  check-in ran out, and that background work still runs. The deadline is the
+  Worker's own, not the lifecycle lease the sweep renews.
+
+Case 12-10: a Worker checked in `running` with a 30-minute lease, then ended its
+turn with three questions for Brain; a leftover shell kept it "waiting" and Brain
+heard nothing for four hours.
+
 A Worker at work is never released as lost. Besides its own check-ins and its
 background work, the sweep renews the lease when:
 
