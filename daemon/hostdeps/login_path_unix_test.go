@@ -3,11 +3,16 @@
 package hostdeps
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/creack/pty"
 )
 
 // An agent installed where only the person's shell looks (nvm, an npm user
@@ -62,5 +67,47 @@ func TestProbeLoginShellPathReadsAnInteractiveLoginShell(t *testing.T) {
 	dirs, err := probeLoginShellPath(bash, home)
 	if err != nil || len(dirs) == 0 || dirs[0] != filepath.Join(home, "from rc", "bin") {
 		t.Fatalf("dirs = %q, %v", dirs, err)
+	}
+}
+
+// A daemon started in a terminal (mewla-dev in tmux, `mewla` typed by a person)
+// has that terminal as its controlling tty. An interactive login shell probed in
+// a process group of its own was a background job there: zsh stopped on the
+// terminal (SIGTTOU) and the probe was killed at loginPathTimeout, on every
+// start (12-11: the live dev daemon's restarts each spent 5.0 s here, and the
+// login PATH was lost). The probe runs in a session of its own, with no terminal.
+func TestProbeLoginShellPathFromAProcessWithATerminal(t *testing.T) {
+	if os.Getenv("MEWLA_PROBE_CHILD") == "1" {
+		shell := os.Getenv("MEWLA_PROBE_SHELL")
+		start := time.Now()
+		dirs, err := probeLoginShellPath(shell, os.Getenv("HOME"))
+		fmt.Printf("PROBE took=%s dirs=%d err=%v\n", time.Since(start).Round(time.Millisecond), len(dirs), err)
+		return
+	}
+	shell, err := exec.LookPath("zsh")
+	if err != nil {
+		if shell, err = exec.LookPath("bash"); err != nil {
+			t.Skip("no zsh or bash")
+		}
+	}
+	home := t.TempDir()
+	cmd := exec.Command(os.Args[0], "-test.run", "^TestProbeLoginShellPathFromAProcessWithATerminal$")
+	cmd.Env = append(os.Environ(), "MEWLA_PROBE_CHILD=1", "MEWLA_PROBE_SHELL="+shell, "HOME="+home, "ZDOTDIR="+home)
+	// pty.Start makes the pty the child's controlling terminal (a session of its own, Setctty).
+	terminal, err := pty.Start(cmd)
+	if err != nil {
+		t.Skipf("no pty: %v", err)
+	}
+	defer terminal.Close()
+	out, _ := io.ReadAll(terminal)
+	_ = cmd.Wait()
+	line := ""
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "PROBE ") {
+			line = strings.TrimSpace(l)
+		}
+	}
+	if !strings.Contains(line, "err=<nil>") || strings.Contains(line, "dirs=0 ") {
+		t.Fatalf("the probe from a process with a terminal: %q (output %q)", line, out)
 	}
 }

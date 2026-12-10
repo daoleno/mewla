@@ -117,6 +117,7 @@ func directClaudePID(sessionID string) (int, bool) {
 }
 
 func main() {
+	mainAt = time.Now()
 	// A phone layout helper the daemon started on a Mac (screen.phoneLayoutEnv): nothing else of mewla runs in it.
 	if screen.RunPhoneLayoutIfAsked() {
 		return
@@ -327,6 +328,11 @@ func agentTmuxDir(home, daemonID string) (string, error) {
 var errDaemonOwned = errors.New("another Mewla daemon owns this state directory")
 
 func runDaemon(args []string, stderr io.Writer) error {
+	startup := newStartupStages(daemonStartup.Started)
+	if !mainAt.IsZero() {
+		startup.markAt("init", mainAt)
+	}
+	startup.mark("main")
 	cfg, err := parseDaemonConfig(args, stderr)
 	if err != nil {
 		return err
@@ -334,6 +340,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	if err := applyStartupChoice(&cfg, args, stderr); err != nil {
 		return err
 	}
+	startup.mark("config")
 	lifecycleLock, authManager, err := acquireDaemonAuthOwner(cfg.stateDir)
 	if err != nil {
 		// A person at a terminal gets status or a pairing code; a supervisor
@@ -352,6 +359,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		return err
 	}
 	defer lifecycleLock.Close()
+	startup.mark("lock_auth")
 	restrictLogOutputs()
 	captureDiscardedStderr(authManager.StorageDir())
 	if releaseBuild == "1" {
@@ -387,9 +395,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// person's, so an agent installed or a variable set later is seen. A
 	// service-started daemon elsewhere gets the login shell's PATH before
 	// Brain looks for its agent.
+	startup.mark("signals")
 	pinAppCLIOnPath()
 	platform.RefreshEnvironment()
 	go platform.KeepEnvironmentCurrent(ctx, 15*time.Second)
+	startup.mark("env")
 
 	brainRoot, err := brain.DefaultRoot()
 	if err != nil {
@@ -426,13 +436,18 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	// The unit first: once it carries OOMPolicy=continue, the guard below
 	// finds nothing to move.
+	startup.mark("brain_lock_logfile")
 	refreshOwnBootUnit(stateDir)
+	startup.mark("boot_unit")
 	keepThroughOOM()
+	startup.mark("oom_guard")
 	// The mark of this daemon being alive; the one before it left its own.
 	outageKeeper, outages := startOutageMark(stateDir)
+	startup.mark("alive_mark")
 	defer outageKeeper.Stop()
 	eventHub := agentevents.NewHub()
 	registerDebugHandler("/debug/agent-events", jsonDebugHandler(func() any { return eventHub.Snapshot() }))
+	startup.mark("hub")
 	if err := startPprof(ctx); err != nil {
 		return err
 	}
@@ -510,7 +525,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("resolve route bindings path: %w", err)
 	}
+	startup.mark("work")
 	brainStore, err := brain.NewStore(brainRoot)
+	startup.mark("brain_store")
 	if err != nil {
 		return fmt.Errorf("initialize brain store: %w", err)
 	}
@@ -723,6 +740,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	liveText := livetext.NewHub(authManager.StorageDir())
 	liveText.SetHost(brainService.CurrentHostSessionID)
 	piFollow.SetLiveText(liveText)
+	startup.mark("brain_calendar_events")
 	profileOwner, err := modelprofiles.StartOwner(modelprofiles.OwnerConfig{
 		DetectUpstreamAPI:  true,
 		ReplyTap:           liveText,
@@ -811,6 +829,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		Profiles:         profileOwner,
 		InputReadyBudget: work.DefaultScheduledInputReadyBudget,
 	}, execs)
+	startup.mark("model_relay")
 	srv := server.New(authManager, w, pusher, sc, workStore, execs, brainService)
 	controlHandler.settleModels = srv.SettleSessionModels
 	// A provider outage holds Brain's lane and shows one line in Chat; its end
@@ -993,6 +1012,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	go reportOutage(ctx, stateDir, outages, brainService)
 	srv.SetComputerName(computers.FriendlyName())
 	hostName, _ := os.Hostname()
+	startup.mark("server_book_agents")
 	computerManager, err := computers.NewManager(computers.Options{
 		Auth:    authManager,
 		Version: Version,
@@ -1126,6 +1146,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	srv.SetDisplays(displayService)
 	srv.SetScreenLoopbackOnly(cfg.loopbackOnly)
 	controlHandler.displays = displayService
+	startup.mark("computers_mail_display")
 	browserManager, err := browser.New(filepath.Join(authManager.StorageDir(), "browsers"), browser.NewBackend(agentUse.PrepareAgentBrowser, displayService), displayService)
 	if err != nil {
 		return fmt.Errorf("initialize Browser: %w", err)
@@ -1691,11 +1712,16 @@ func runDaemon(args []string, stderr io.Writer) error {
 		}).Run,
 	})
 
+	startup.mark("rest")
 	runtimeOwners = append(runtimeOwners,
 		runtimeOwner{
 			name: "HTTP server",
 			run: func(ctx context.Context) error {
 				return srv.RunWithReady(ctx, cfg.addr, func() {
+					startup.mark("runtime")
+					// How long phones waited for this process: on every restart they are without it from the old one's
+					// end until here.
+					logger.Info("listening", slog.Duration("after", time.Since(daemonStartup.Started).Round(10*time.Millisecond)), slog.String("stages", startup.String()))
 					paired, err := printFirstDevicePairing(stderr, authManager, book, cfg.stateDir, stderrIsPersonsTerminal())
 					if err != nil {
 						logger.Error("could not create the first-device pairing link", applog.Err(err))
@@ -4202,3 +4228,27 @@ func machineConfigPaths() (codexConfig, claudeSettings string) {
 	}
 	return codexConfig, ""
 }
+
+// startupStages times the daemon's start, from its process's start (an in-place
+// restart's exec included) to listening: phones cannot connect meanwhile, and
+// the owner's dev daemon restarts on every Go save (18 s down measured 12-11).
+type startupStages struct {
+	last  time.Time
+	parts []string
+}
+
+func newStartupStages(start time.Time) *startupStages { return &startupStages{last: start} }
+
+// mainAt is when main began: the process's start until then is its init.
+var mainAt time.Time
+
+// mark ends the stage since the last mark and names it.
+func (s *startupStages) mark(name string) { s.markAt(name, time.Now()) }
+
+// markAt ends the stage at the given time and names it.
+func (s *startupStages) markAt(name string, at time.Time) {
+	s.parts = append(s.parts, name+"="+at.Sub(s.last).Round(10*time.Millisecond).String())
+	s.last = at
+}
+
+func (s *startupStages) String() string { return strings.Join(s.parts, " ") }

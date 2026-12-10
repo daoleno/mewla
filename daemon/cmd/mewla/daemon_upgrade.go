@@ -200,7 +200,11 @@ func runInPlaceRestart(r *daemonReexec) error {
 		logger.Info("restarting onto a new version: ending so launchd starts the installed app's host and its daemon", slog.String("version", r.version), slog.Int("host_pid", host))
 		return errAppHostRestart
 	}
-	logger.Info("restarting onto a new version", slog.String("version", r.version))
+	stoppedIn := time.Duration(0)
+	if at := runtimeEndAt.Load(); at > 0 {
+		stoppedIn = time.Since(time.Unix(0, at)).Round(10 * time.Millisecond)
+	}
+	logger.Info("restarting onto a new version", slog.String("version", r.version), slog.Duration("stopped_in", stoppedIn))
 	err := execInPlace(r.startup, r.stops)
 	if err == nil {
 		return nil

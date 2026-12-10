@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -105,8 +106,14 @@ func (r *relayStop) run(requested context.Context, endRuntime context.CancelCaus
 		logger.Info("model relay drained",
 			slog.Duration("took", time.Since(started).Round(time.Millisecond)), slog.Int("waited", result.Waited), slog.Int("cut", result.Cut), slog.String("kept_open", strings.Join(result.Held, ", ")))
 	}
+	runtimeEndAt.Store(time.Now().UnixNano())
 	endRuntime(cause)
 }
+
+// runtimeEndAt is when the runtime was told to end (after the drain): a restart
+// logs how long the shutdown after it took, phones being without the daemon
+// from then until the new process listens.
+var runtimeEndAt atomic.Int64
 
 // keepsProcessForRestart: the stop is a restart this process carries out
 // itself (an in-place restart, an update handover), so its pid answers again.

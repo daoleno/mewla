@@ -124,7 +124,8 @@ func userShell() string {
 }
 
 // probeLoginShellPath runs the shell as an interactive login shell (that is
-// where nvm and friends add themselves) with no terminal and no input, and
+// where nvm and friends add themselves) with no terminal and no input (a
+// session of its own, so not even the daemon's), and
 // reads the PATH it ends up with. A shell that hangs or fails reads nothing.
 func probeLoginShellPath(shell, home string) ([]string, error) {
 	shell = strings.TrimSpace(shell)
@@ -150,7 +151,12 @@ func probeLoginShellPath(shell, home string) ([]string, error) {
 	cmd.Dir = home
 	cmd.Stdin = nil
 	cmd.Env = append(os.Environ(), "TERM=dumb", "MEWLA_LOGIN_PATH_PROBE=1")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// A session of its own: no controlling terminal. A daemon started in a
+	// terminal (mewla-dev in tmux) made the probe a background job there, and
+	// an interactive zsh stopped on it (SIGTTOU) until loginPathTimeout killed
+	// it, on every start (5.0 s of each restart, 12-11). The kill below still
+	// reaches the whole group: a session leader's group is its own pid.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
