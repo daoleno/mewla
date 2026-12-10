@@ -94,6 +94,8 @@ type Service struct {
 	// workRepos and workPRs complete and read a Work's pull requests.
 	workRepos gitHubRepos
 	workPRs   prStates
+	// triggerWatches lists the Triggers and their held firings (SetTriggerWatches).
+	triggerWatches atomic.Value
 	// triggerWork says whether a Trigger owns a Work (SetTriggerWork).
 	triggerWork atomic.Value
 	// agentInstallCommand builds the command that installs an agent for Brain

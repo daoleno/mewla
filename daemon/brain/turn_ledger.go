@@ -252,6 +252,12 @@ func (s *Store) PrepareInputAdmission(candidate watcher.InputAdmission) (watcher
 	if err := validateInputAdmissionCandidate(candidate); err != nil {
 		return watcher.InputAdmission{}, false, err
 	}
+	if candidate.ClaimToken == "" {
+		// A delegated Worker's input; Brain's own Host turns carry a claim.
+		if err := s.RefuseStandingWorker(candidate.WorkID); err != nil {
+			return watcher.InputAdmission{}, false, err
+		}
+	}
 	st, err := s.fsmStateForAdmission(candidate)
 	if err != nil {
 		return watcher.InputAdmission{}, false, err

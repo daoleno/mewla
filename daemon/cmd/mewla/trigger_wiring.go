@@ -45,6 +45,17 @@ func openTriggers(stateDir string, store *brain.Store, service *brain.Service) (
 		return nil, err
 	}
 	service.SetStandingWork(triggers.HasWork)
+	service.SetTriggerWatches(func() []brain.TriggerWatch {
+		var watches []brain.TriggerWatch
+		for _, item := range triggers.List() {
+			watch := brain.TriggerWatch{ID: item.ID, Title: item.Title, WorkID: item.WorkID, Paused: item.Paused}
+			if since, tries, ok := item.Held(); ok {
+				watch.HeldSince, watch.HeldTries = since, tries
+			}
+			watches = append(watches, watch)
+		}
+		return watches
+	})
 	return trigger.NewEngine(triggers, brainTriggerSink{service: service}, nil), nil
 }
 

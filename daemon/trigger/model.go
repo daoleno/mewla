@@ -183,6 +183,17 @@ func (t Trigger) LatestFiring() *Firing {
 	return &t.Firings[len(t.Firings)-1]
 }
 
+// Held reports the firing the Work has refused to take as a Review: it is
+// waiting to reach Brain, with when it fired and how many deliveries the Work
+// turned down.
+func (t Trigger) Held() (since time.Time, tries int, ok bool) {
+	latest := t.LatestFiring()
+	if !latest.open() || latest.EventID != "" {
+		return time.Time{}, 0, false
+	}
+	return latest.At, latest.Tries, true
+}
+
 // open reports whether f still waits for Brain.
 func (f *Firing) open() bool {
 	return f != nil && f.HandledAt == nil && !f.Lost

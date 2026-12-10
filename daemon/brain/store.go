@@ -34,7 +34,9 @@ type Store struct {
 	nextSub       int
 	now           func() time.Time
 	timelineCache timelineReadCache
-	turnCache     turnReadCache
+	// standingWork is the Trigger-owned Work check (SetStandingWork).
+	standingWork atomic.Value
+	turnCache    turnReadCache
 
 	// workWorkers caches state/work_workers.jsonl (work_workers.go) under its
 	// own lock: the snapshot reads it while holding mu.

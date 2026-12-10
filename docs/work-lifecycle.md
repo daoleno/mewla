@@ -765,7 +765,7 @@ named wait and the judge's keep have no producer, so each has an end
 Works with none of these: a wait or keep past its end (`wait_ended`,
 `keep_ended`), an unfinished result Brain has read (`not_finished`, after
 the 3-minute quiet), and a complete result the closure judge has not closed or
-kept for a day (`unsettled`: the judge keeps failing, or the Host has none). A Work closed done whose last result names something left
+kept for a day (`unsettled`: the judge keeps failing, or the Host has none). A Trigger whose firings do not reach Brain is listed too, with its `trigger_id` and once a day until resolved: its Work is closed (`trigger_closed`, whatever the status) or has refused its oldest firing for an hour (`trigger_held`: another event of it is with Brain, or a Worker owns it; `brain/trigger_watch.go`). A Work closed done whose last result names something left
 undone is listed too (`leftovers`): the progress judge, which reads a closed
 Work once more for how it ended, returns them in `leftovers` (a setting not
 changed, a check still to run live, a step the person must take, a change not

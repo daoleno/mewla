@@ -1629,6 +1629,11 @@ func (s *Store) applyWorkUpdateViaFSMLocked(database *presentationDatabase, inde
 	// Persist a terminal decision and its prose in one canonical transaction.
 	title, objective, dcr, nextAction := update.Title, update.Objective, update.DoneCriteriaRef, update.NextAction
 	terminalUpdate := update.Status != nil && (*update.Status == WorkDone || *update.Status == WorkCancelled)
+	if terminalUpdate && item.Status != *update.Status {
+		if err := s.refuseStandingClose(item.ID, "status "+string(*update.Status)); err != nil {
+			return Work{}, err
+		}
+	}
 	if title != nil || objective != nil || dcr != nil || nextAction != nil || update.CompletionPolicy != nil || terminalUpdate {
 		in := lifecycle.AmendedPayload{Title: title, Objective: objective, DoneCriteriaRef: dcr, NextAction: nextAction}
 		if terminalUpdate {
@@ -1765,6 +1770,9 @@ func (s *Store) CloseWork(request WorkCloseRequest) (Work, error) {
 	if request.WorkID == "" || request.ExpectedRevision == 0 || request.Actor == "" || request.Reason == "" ||
 		(request.Status != WorkDone && request.Status != WorkCancelled) {
 		return Work{}, fmt.Errorf("work_id, expected_work_revision, terminal status, actor, and reason are required")
+	}
+	if err := s.refuseStandingClose(request.WorkID, "closing it"); err != nil {
+		return Work{}, err
 	}
 
 	now := s.nowUTC()
@@ -3434,6 +3442,11 @@ func (s *Store) ResolveWorkReview(request WorkReviewDispositionRequest) (WorkEve
 	if request.WorkID == "" || request.HandlingID == "" || request.ProviderTurnID == "" || request.ExpectedWorkRevision == 0 ||
 		!validWorkDisposition(request.Disposition) {
 		return WorkEvent{}, Work{}, fmt.Errorf("work_id, handling_id, provider_turn_id, expected_work_revision, and a valid disposition are required")
+	}
+	if request.Disposition == WorkDispositionComplete || request.Disposition == WorkDispositionCancel {
+		if err := s.refuseStandingClose(request.WorkID, "disposition "+string(request.Disposition)); err != nil {
+			return WorkEvent{}, Work{}, err
+		}
 	}
 	if request.Disposition == WorkDispositionWait {
 		if err := validateWorkWake(request.Wake); err != nil || request.Wake == nil {

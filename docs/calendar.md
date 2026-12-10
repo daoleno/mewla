@@ -200,6 +200,17 @@ The watching itself never stops silently:
   Nothing is lost and nobody has to resume it.
 - **Not handled:** a firing Brain has not picked up after 3 hours (Brain was
   not running, for example) shows as not handled.
+- **Closed Work:** a Trigger's Work refuses every close while the Trigger
+  exists: a `done` or `cancelled` update, a `complete` or `cancel` disposition
+  of a firing, the person's Close or Dismiss. Brain handles a firing with
+  `continue`; `mewla trigger delete` is the one way to end the Work. No Worker
+  attaches to it (`spawn -work`, `worker send -work-id`): a Work a Worker owns
+  cannot take a firing, so give the Worker its own Work. A Trigger whose
+  Work is closed anyway (older daemons let Brain resolve a firing `complete`),
+  or whose oldest firing the Work has refused for an hour, comes to Brain on its
+  list of Works with no owner with the Trigger's id (`trigger_closed`,
+  `trigger_held`), once a day until it is deleted and recreated or the
+  firing is handled.
 
 Checks run on this computer as you, in the folder Brain chose, with your PATH
 as your shell sets it up (so `gh`, mise shims and `~/.local/bin` are found even

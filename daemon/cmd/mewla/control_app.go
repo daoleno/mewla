@@ -1061,6 +1061,9 @@ func (a *controlApp) prepareSpawnWork(req control.Request, name, prompt string) 
 		if item.Status == brain.WorkDone || item.Status == brain.WorkCancelled {
 			return brain.Work{}, fmt.Errorf("Brain Work %s is already %s", item.ID, item.Status)
 		}
+		if err := a.brainStore.RefuseStandingWorker(item.ID); err != nil {
+			return brain.Work{}, err
+		}
 		inFlight, inFlightErr := a.brainStore.WorkHasDeliveredReview(item.ID)
 		if inFlightErr != nil {
 			return brain.Work{}, inFlightErr
@@ -1404,6 +1407,8 @@ func brainWorkControlError(err error) control.Response {
 		code = "conflict"
 	case errors.Is(err, brain.ErrWorkAttemptConflict):
 		code = "conflict"
+	case errors.Is(err, brain.ErrStandingWork):
+		code = "trigger_work"
 	case errors.Is(err, brain.ErrWorkRevisionConflict):
 		code = "brain_work_revision_conflict"
 	case errors.Is(err, brain.ErrWorkCloseConflict):

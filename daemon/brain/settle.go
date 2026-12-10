@@ -101,7 +101,10 @@ func (s *Service) SetOpenScreens(open func(sessionID string) bool) { s.openScree
 // SetStandingWork names the Works that stand open by design: a Trigger's
 // Work receives its firings for as long as the Trigger exists, so the
 // closure judge never settles it (and never spends a model call on it).
-func (s *Service) SetStandingWork(standing func(workID string) bool) { s.standing = standing }
+func (s *Service) SetStandingWork(standing func(workID string) bool) {
+	s.standing = standing
+	s.store.SetStandingWork(standing)
+}
 
 // screenOpenOn says whether one of the Work's Worker Sessions has its display in use.
 func (s *Service) screenOpenOn(item Work) bool {

@@ -59,6 +59,8 @@ const (
 	// on less than a bar asks for (acceptance.go). Whatever owns the Work,
 	// the gap is Brain's to answer: listed once per claim.
 	NoOwnerUnchecked = "unchecked"
+	// NoOwnerTriggerClosed and NoOwnerTriggerHeld: a Trigger's firings do
+	// not reach Brain (trigger_watch.go).
 )
 
 // WorkUnowned is what the no-owner list knows of one Work.
@@ -89,6 +91,9 @@ type OwnerlessWork struct {
 	Title  string     `json:"title"`
 	Status WorkStatus `json:"status"`
 	Why    string     `json:"why"`
+	// TriggerID is the Trigger whose firings land on the Work (the
+	// trigger_closed and trigger_held reasons).
+	TriggerID string `json:"trigger_id,omitempty"`
 	// Line is where it stands, as the person's list last read it.
 	Line string `json:"line,omitempty"`
 	// WaitsFor is what the ended wait or keep named.
@@ -129,6 +134,9 @@ func unmetResult(item Work, st *lifecycle.State) (bool, []string) {
 // ownerless says whether a Work has no live owner (or is a done Work whose
 // leftovers Brain has not been handed), whether or not it was listed before.
 func (s *Service) ownerless(item Work, now time.Time) (OwnerlessWork, bool) {
+	if entry, ok := s.triggerEntry(item, now); ok {
+		return entry, true
+	}
 	if item.Status == WorkCancelled || readOnceWork(item.ID) ||
 		(s.standing != nil && s.standing(item.ID)) || s.ownedByTrigger(item.ID) {
 		return OwnerlessWork{}, false
@@ -250,7 +258,7 @@ func (s *Service) noOwnerWorks(now time.Time, carried map[string]bool) (listed [
 		// An acceptance gap is one sentence that says what is missing: it is
 		// read whole.
 		for index := range entry.Unmet {
-			if entry.Why != NoOwnerUnchecked {
+			if entry.Why != NoOwnerUnchecked && entry.TriggerID == "" {
 				entry.Unmet[index] = judgeClip(entry.Unmet[index], 60)
 			}
 		}
@@ -368,7 +376,7 @@ func (s *Service) raiseNoOwner() error {
 	return s.deliverNoOwnerList(id)
 }
 
-const noOwnerNext = "For each Work listed, give it one owner or close it: close it if it is finished (work update -status done, or cancelled); send its Worker on, or spawn one; ask the person with -question when only they can decide; set -status waiting -wait-for \"<what>\" -until <time> when something will come; or give a leftover its own Work, calendar item or question. " + uncheckedNext
+const noOwnerNext = "For each Work listed, give it one owner or close it: close it if it is finished (work update -status done, or cancelled); send its Worker on, or spawn one; ask the person with -question when only they can decide; set -status waiting -wait-for \"<what>\" -until <time> when something will come; or give a leftover its own Work, calendar item or question. " + uncheckedNext + " " + triggerNext
 
 // uncheckedNext is what Brain does with an acceptance gap (why unchecked).
 const uncheckedNext = "For one listed as unchecked (you closed it or relayed its result on less than the Review policy, the person's own bar or the Work's acceptance asks for): reopen it and check what is missing, or, when what you checked is enough, keep it and say why: mewla brain work event -id <id> -kind acceptance.kept -summary \"<why it is enough>\"."
