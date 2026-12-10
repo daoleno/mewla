@@ -191,7 +191,7 @@ describe("Transport", () => {
     sockets[2].open();
     const report = sockets[2].sent.map((text) => JSON.parse(text)).find((frame) => frame.type === "client_diagnostic");
     expect(report?.name).toBe("link_drop");
-    expect(report?.body).toMatch(/^why=network_lost path=address age=\d+\.\ds down=\d+\.\ds attempts=1 last=still_down away=false network_changes=0 new_path=address resolve=\d+ms socket=\d+ms proof=\d+ms$/);
+    expect(report?.body).toMatch(/^why=network_lost path=address age=\d+\.\ds down=\d+\.\ds attempts=1 last=still_down away=false network_changes=0 front_down=\d+\.\ds new_path=address resolve=\d+ms socket=\d+ms proof=\d+ms$/);
     // Once: the connection after it has nothing to report until one ends again.
     sockets[2].close(1000, "");
     await socketsReach(4);
@@ -218,9 +218,69 @@ describe("Transport", () => {
     sockets[2].open();
     const report = sockets[2].sent.map((text) => JSON.parse(text)).find((frame) => frame.type === "client_diagnostic");
     expect(report?.body).toMatch(
-      /^why=error path=address age=\d+\.\ds down=\d+\.\ds attempts=1 last=error away=true network_changes=0 away_for=0\.[1-9]s since_back=0\.\ds new_path=address resolve=\d+ms socket=\d+ms proof=\d+ms error=WebSocket_connection_ended_without_a_close_frame last_error=IO_error:_Connection_refused_\(os_error_111\)$/,
+      /^why=error path=address age=\d+\.\ds down=\d+\.\ds attempts=1 last=error away=true network_changes=0 front_down=0\.\ds away_for=0\.[1-9]s since_back=0\.\ds new_path=address resolve=\d+ms socket=\d+ms proof=\d+ms error=WebSocket_connection_ended_without_a_close_frame last_error=IO_error:_Connection_refused_\(os_error_111\)$/,
     );
     transport.close();
+  });
+
+  // The owner's live dev daemon restarts on every Go save (62 times on 12-09): it closes each phone with 1012 (Service
+  // Restart, daemon/server shutdownAuthenticatedClientsFor), and the app dials again on a short cadence, each time on a
+  // fresh choice of path, instead of its 1, 2, 4, 5 s backoff.
+  describe("the computer restarts (close 1012)", () => {
+    function countingMoves() {
+      const record = { afresh: 0 };
+      const moves: PathMoves = { current: () => null, check: async () => null, moved() {}, abandoned() {}, afresh: () => void record.afresh++ };
+      return { moves, record };
+    }
+
+    test("it is dialed again on the restart cadence, a fresh path each time, until it answers", async () => {
+      Object.assign(transportTiming, { firstRetryMs: 10_000, maxRetryMs: 10_000, foregroundMaxRetryMs: 10_000, restartRetryMs: 10 });
+      const { moves, record } = countingMoves();
+      const transport = new Transport(server, undefined, moves);
+      transport.connect();
+      await socketsReach(1);
+      sockets[0]!.open();
+      sockets[0]!.close(1012, "restarting");
+      await socketsReach(2);
+      // Still down: refused, and dialed again at the cadence, not after the grown backoff.
+      sockets[1]!.close(1006, "IO error: Connection refused (os error 111)");
+      await socketsReach(3);
+      sockets[2]!.close(1006, "IO error: Connection refused (os error 111)");
+      await socketsReach(4);
+      expect(record.afresh).toBeGreaterThanOrEqual(3);
+      sockets[3]!.open();
+      expect(transport.state).toBe("connected");
+      const report = sockets[3]!.sent.map((text) => JSON.parse(text)).find((frame) => frame.type === "client_diagnostic");
+      expect(report?.body).toStartWith("why=restarting ");
+      // Connected again: a later plain drop is back on the backoff.
+      sockets[3]!.close(1006, "network lost");
+      await wait(60);
+      expect(sockets).toHaveLength(4);
+      transport.close();
+    });
+
+    test("a plain drop keeps the backoff", async () => {
+      Object.assign(transportTiming, { firstRetryMs: 10_000, maxRetryMs: 10_000, foregroundMaxRetryMs: 10_000, restartRetryMs: 10 });
+      const { transport, socket } = await connected();
+      socket.close(1006, "network lost");
+      await wait(60);
+      expect(sockets).toHaveLength(1);
+      transport.close();
+    });
+
+    test("away, the restart waits on the backoff: a blocked network gains nothing from the cadence", async () => {
+      Object.assign(transportTiming, { firstRetryMs: 10_000, maxRetryMs: 10_000, restartRetryMs: 10 });
+      const { transport, socket } = await connected();
+      transport.setAway(true);
+      socket.close(1012, "restarting");
+      await wait(60);
+      expect(sockets).toHaveLength(1);
+      // Back in front within the restart's time: dialed at once.
+      transport.setAway(false);
+      transport.resume();
+      await socketsReach(2);
+      transport.close();
+    });
   });
 
   test("close stops for good", async () => {

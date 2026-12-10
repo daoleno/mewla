@@ -79,6 +79,9 @@ type daemonReexec struct {
 
 func (r *daemonReexec) Error() string { return "restarting Mewla onto " + r.version }
 
+// ServiceRestart: the phones are told the daemon restarts (server.ServiceRestart).
+func (r *daemonReexec) ServiceRestart() {}
+
 // inPlaceRestarter answers daemon_upgrade.
 type inPlaceRestarter struct {
 	startup  startupSnapshot

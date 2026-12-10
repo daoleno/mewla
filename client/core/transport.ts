@@ -74,6 +74,13 @@ export const transportTiming = {
    */
   awayCutsMs: 3_000,
   /**
+   * The computer said it restarts (close 1012, Service Restart: the owner's dev daemon on every Go save, an update): in
+   * front, it is dialed every `restartRetryMs`, each time on a fresh choice of path, for up to `restartWatchMs` (the
+   * daemon's own allowance to answer again), instead of on the backoff that would find it up to 5 s late.
+   */
+  restartRetryMs: 500,
+  restartWatchMs: 2 * 60_000,
+  /**
    * On the relay, how often a direct path (the computer's LAN or Tailscale address) is checked for the connection to
    * move onto (`Transport`'s make-before-break), and the longest the wait between checks grows to while none answers.
    */
@@ -226,12 +233,17 @@ export class Transport {
     network: number;
     /** The error text of the last attempt that failed after it, if one did. */
     lastError: string;
+    /** How long the app has been in front since it ended, up to `frontSince` (when it last came in front; 0 away). */
+    frontMs: number;
+    frontSince: number;
   } | null = null;
   /**
    * When the attempt in flight began, had its URL (the path chosen: a tunnel measured or reused) and had its socket open,
    * for the drop report: which stage the time back to a connection went to.
    */
   private stages = { start: 0, resolved: 0, socket: 0, away: false };
+  /** Until when the computer is restarting (it closed the socket with 1012); 0 when it is not. */
+  private restartingUntil = 0;
   /** When the app last came back in front (`setAway(false)`); 0 before. */
   private backAt = 0;
   /** How long the app was away before it last came back. */
@@ -423,12 +435,17 @@ export class Transport {
     this.away = away;
     if (away) {
       this.awaySince = Date.now();
+      if (this.lost?.frontSince) {
+        this.lost.frontMs += this.awaySince - this.lost.frontSince;
+        this.lost.frontSince = 0;
+      }
       return this.abandonMove("away");
     }
     const awaySince = this.awaySince;
     this.awaySince = 0;
     this.backAt = Date.now();
     this.lastAwayMs = awaySince ? this.backAt - awaySince : 0;
+    if (this.lost) this.lost.frontSince = this.backAt;
     this.scheduleMoveCheck();
     this.heldBytes = 0;
     if (this.behind) {
@@ -563,6 +580,7 @@ export class Transport {
     this.olderMewla = "";
     this.clearAttempt();
     this.retryMs = transportTiming.firstRetryMs;
+    this.restartingUntil = 0;
     const lastProblem = this.problem;
     this.problem = "";
     this.lastFrameAt = Date.now();
@@ -647,7 +665,7 @@ export class Transport {
       this.comingUntil = 0;
       this.receive(frame, bytes, received);
     };
-    const end = (why: string, error = "") => {
+    const end = (why: string, error = "", restarting = false) => {
       if (ended) return;
       ended = true;
       if (this.socket === socket) this.socket = null;
@@ -657,7 +675,8 @@ export class Transport {
       if (wasConnected) {
         const now = Date.now();
         const awayMs = this.away && this.awaySince ? now - this.awaySince : 0;
-        this.lost = { why, error, path: this.openedPath, ageMs: now - this.openedAt, away: this.away, awayMs, at: now, attempts: 0, network: 0, lastError: "" };
+        this.lost = { why, error, path: this.openedPath, ageMs: now - this.openedAt, away: this.away, awayMs, at: now, attempts: 0, network: 0, lastError: "", frontMs: 0, frontSince: this.away ? 0 : now };
+        if (restarting) this.restartingUntil = now + transportTiming.restartWatchMs;
         // A direct path that did not hold for long after a move is not moved onto again soon, and less often each
         // time (no ping-pong); one that held earns moves at the first backoff again.
         if (this.openedByMove) {
@@ -681,7 +700,8 @@ export class Transport {
     // NSH's error event says what ended the socket (a reset, an end without a close frame, a write that timed out):
     // kept for the drop report, the one place it is told.
     socket.onerror = (event) => end("error", errorText(event));
-    socket.onclose = (event) => end(event.reason || `closed (${event.code})`);
+    // 1012 (Service Restart): the computer restarts and answers again in seconds (`restartRetryMs`).
+    socket.onclose = (event) => end(event.reason || `closed (${event.code})`, "", event.code === SERVICE_RESTART);
   }
 
   /** A proof from a computer not yet held to one: it proves now, so it is from then on. */
@@ -751,12 +771,17 @@ export class Transport {
       return;
     }
     this.state = "waiting";
-    const wait = Math.min(this.retryMs, this.retryCap());
+    // A computer restarting is dialed on the short cadence while the app is in front (away, its network may be blocked,
+    // and coming back dials at once anyway), each time on a fresh choice of path: a direct path that failed while it
+    // was down is tried again, not suppressed.
+    const restarting = !this.away && Date.now() < this.restartingUntil;
+    const wait = restarting ? transportTiming.restartRetryMs : Math.min(this.retryMs, this.retryCap());
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
+      if (restarting) this.moves.afresh?.(this.server);
       void this.open();
     }, wait);
-    this.retryMs = Math.min(this.retryMs * 2, transportTiming.maxRetryMs);
+    if (!restarting) this.retryMs = Math.min(this.retryMs * 2, transportTiming.maxRetryMs);
   }
 
   /**
@@ -843,6 +868,7 @@ export class Transport {
           `last=${word(lastProblem)}`,
           `away=${lost.away}`,
           `network_changes=${lost.network}`,
+          `front_down=${seconds(lost.frontMs + (lost.frontSince ? now - lost.frontSince : 0))}`,
           ...(lost.away ? [`away_for=${seconds(lost.awayMs)}`] : []),
           ...back,
           ...stages,
@@ -1244,6 +1270,9 @@ export class Transport {
  * updates, a streaming reply) still go together, so what reads them reruns once.
  */
 export const BIG_FRAME_BYTES = 32 * 1024;
+
+/** The WebSocket close code of a server that restarts (RFC 6455 registry: Service Restart). */
+const SERVICE_RESTART = 1012;
 
 /**
  * The most the frames waiting while the app is away may weigh (`Transport.setAway`): a busy computer sends some 16 KB a

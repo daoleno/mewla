@@ -91,6 +91,9 @@ type updateHandover struct {
 
 func (h *updateHandover) Error() string { return "updating Mewla to " + h.Version }
 
+// ServiceRestart: the phones are told the daemon restarts (server.ServiceRestart).
+func (h *updateHandover) ServiceRestart() {}
+
 // daemonUpdater checks for a newer stable release, stages it, and installs it
 // at the first quiet point, at the cap, or at once when the person asks.
 type daemonUpdater struct {

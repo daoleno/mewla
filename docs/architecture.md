@@ -307,7 +307,11 @@ have it:
   more away) is given up and made again at once, on a fresh choice of path (`pathsAfresh`: a direct path that failed
   while away is tried again, and a path choice begun then is not waited on).
   On the lane phone (12-10), 60 s away and back took 13.0 s to a connection
-  before, and under 1 s after.
+  before, and under 1 s after. A daemon that restarts (in place onto a new
+  build, an update's handover) closes each phone with 1012 (Service Restart)
+  first; the app then dials every 500 ms while in front, each time on a fresh
+  choice of path, for up to 2 min, instead of on its 1/2/4/5 s backoff.
+  Offline is shown throughout as before.
 - The Session list is a sequenced feed. The daemon sends the full
   `worker_session_list` once per connection, stamped with the `seq` it is
   current as of, and every later `worker_session_created`, `_updated` or

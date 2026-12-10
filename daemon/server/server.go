@@ -720,7 +720,7 @@ func (s *Server) RunWithReady(ctx context.Context, addr string, onReady func()) 
 	go func() {
 		defer close(shutdownDone)
 		<-runtimeCtx.Done()
-		s.shutdownAuthenticatedClients()
+		s.shutdownAuthenticatedClientsFor(context.Cause(runtimeCtx))
 		_ = srv.Shutdown(context.Background())
 	}()
 
@@ -934,7 +934,23 @@ func (s *Server) revokeAuthenticatedDevice(deviceID string) {
 	s.forgetUnpairedScreenDevices()
 }
 
-func (s *Server) shutdownAuthenticatedClients() {
+// ServiceRestart marks a stop cause that is this daemon restarting (in place
+// onto a new build, an update's handover): it answers again in seconds.
+type ServiceRestart interface{ ServiceRestart() }
+
+// restartCloseWait bounds how long a restart waits for its close frames to go
+// out: a phone that reads nothing must not hold the restart.
+const restartCloseWait = time.Second
+
+func (s *Server) shutdownAuthenticatedClients() { s.shutdownAuthenticatedClientsFor(nil) }
+
+// shutdownAuthenticatedClientsFor drops every phone. On a restart (cause is a
+// ServiceRestart) each is told so first with the WebSocket close 1012
+// (Service Restart), and the app dials again at once on a short cadence
+// instead of its backoff (client/core/transport.ts): the owner's dev daemon
+// restarts on every Go save (62 times on 12-09), and without the close each
+// was a bare reset the app could not tell from a lost network.
+func (s *Server) shutdownAuthenticatedClientsFor(cause error) {
 	var closing []clientDetachWork
 	s.mu.Lock()
 	if s.runtimeClosing {
@@ -949,12 +965,35 @@ func (s *Server) shutdownAuthenticatedClients() {
 	s.authRevocationUnsubscribe = nil
 	s.mu.Unlock()
 
+	var restart ServiceRestart
+	if errors.As(cause, &restart) {
+		tellRestarting(closing)
+	}
 	for _, work := range closing {
 		s.completeClientDetach(work)
 	}
 	if unsubscribe != nil {
 		unsubscribe()
 	}
+}
+
+// tellRestarting sends each socket the close 1012, all at once, within
+// restartCloseWait.
+func tellRestarting(closing []clientDetachWork) {
+	frame := websocket.FormatCloseMessage(websocket.CloseServiceRestart, "restarting")
+	deadline := time.Now().Add(restartCloseWait)
+	var sent sync.WaitGroup
+	for _, work := range closing {
+		if work.conn == nil {
+			continue
+		}
+		sent.Add(1)
+		go func(conn *websocket.Conn) {
+			defer sent.Done()
+			_ = conn.WriteControl(websocket.CloseMessage, frame, deadline)
+		}(work.conn)
+	}
+	sent.Wait()
 }
 
 func (s *Server) removeClientLocked(
