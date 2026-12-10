@@ -82,10 +82,13 @@ tail -n 50 ~/.mewla/logs/daemon.log
 ### When the phone's screen stops updating
 
 The app reports a few moments only it can see as one line each in the daemon
-log: `client diagnostic device=<id> event=<name> ...`. The routine ones
-(`link_drop`, `link_move`, `chat_slow`, `ws_closed`) are debug lines, so start
-the daemon with `MEWLA_LOG_LEVEL=debug` before reproducing a stuck screen;
-the others are warnings. `stream_gap` means a live
+log: `client diagnostic device=<id> event=<name> ...`. `link_drop` is an info
+line, one per reconnect: why the last connection ended, how long the phone was
+without one (`down`), the attempts in between and, when the app was away,
+`since_back` (from the app back in front to connected). The other routine ones
+(`link_move`, `chat_slow`, `ws_closed`) are debug lines, so start the daemon
+with `MEWLA_LOG_LEVEL=debug` before reproducing a stuck screen; the others are
+warnings. `stream_gap` means a live
 conversation skipped a revision and resubscribed, `snapshot_wait` means no
 snapshot came back within 8 seconds of subscribing, `send_unsettled` means a
 send was not confirmed, and `pending_unreconciled` means a confirmed send

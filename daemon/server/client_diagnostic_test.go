@@ -24,17 +24,20 @@ func TestClientDiagnosticLineIsOneBoundedLine(t *testing.T) {
 	}
 }
 
-// What an app reports in normal use is debug; a fault it reports is a warning.
-// Both keep the phrase the troubleshooting guide greps for.
+// How a connection ended is info; what else an app reports in normal use is
+// debug; a fault it reports is a warning. All keep the phrase the
+// troubleshooting guide greps for.
 func TestClientDiagnosticLevels(t *testing.T) {
 	buf := applogtest.Capture(t)
 	s := &Server{}
 	s.handleClientDiagnostic(nil, clientMessage{Name: "link_drop", RequestID: "drop-1", Body: "why=error"})
+	s.handleClientDiagnostic(nil, clientMessage{Name: "link_move", RequestID: "move-1", Body: "from=relay"})
 	s.handleClientDiagnostic(nil, clientMessage{Name: "stream_gap", RequestID: "stream-1", Body: "base=7"})
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
-	if len(lines) != 2 ||
-		!strings.HasPrefix(lines[0], "DEBUG client") || !strings.Contains(lines[0], "client diagnostic") || !strings.Contains(lines[0], "event=link_drop") ||
-		!strings.HasPrefix(lines[1], "WARN  client") || !strings.Contains(lines[1], "event=stream_gap") {
+	if len(lines) != 3 ||
+		!strings.HasPrefix(lines[0], "INFO  client") || !strings.Contains(lines[0], "client diagnostic") || !strings.Contains(lines[0], "event=link_drop") ||
+		!strings.HasPrefix(lines[1], "DEBUG client") || !strings.Contains(lines[1], "event=link_move") ||
+		!strings.HasPrefix(lines[2], "WARN  client") || !strings.Contains(lines[2], "event=stream_gap") {
 		t.Fatalf("lines = %q", lines)
 	}
 }

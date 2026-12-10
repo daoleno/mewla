@@ -40,7 +40,10 @@ func (s *Server) handleClientDiagnostic(conn *websocket.Conn, raw clientMessage)
 		deviceID = owner.deviceID
 	}
 	level := slog.LevelWarn
-	if routineClientDiagnostics[sanitizeDiagnosticToken(raw.Name)] {
+	name := sanitizeDiagnosticToken(raw.Name)
+	if linkClientDiagnostics[name] {
+		level = slog.LevelInfo
+	} else if routineClientDiagnostics[name] {
 		level = slog.LevelDebug
 	}
 	clientLogger.Log(context.Background(), level, "client diagnostic", clientDiagnosticAttrs(deviceID, raw)...)
@@ -51,10 +54,18 @@ func (s *Server) handleClientDiagnostic(conn *websocket.Conn, raw clientMessage)
 // chat that opened slowly. They are for tracing a stuck screen afterwards
 // (MEWLA_LOG_LEVEL=debug); the rest report a fault in the app.
 var routineClientDiagnostics = map[string]bool{
-	"link_drop": true,
 	"link_move": true,
 	"chat_slow": true,
 	"ws_closed": true,
+}
+
+// linkClientDiagnostics are the reports that say how long a phone was without
+// its connection and why (link_drop: why it ended, time down, attempts, time
+// since the app came back in front). One line per reconnect: info, so "the app
+// is Offline too often" can be answered from the log as it runs (12-10: at
+// debug, the owner's reconnects left nothing to read).
+var linkClientDiagnostics = map[string]bool{
+	"link_drop": true,
 }
 
 func clientDiagnosticAttrs(deviceID string, raw clientMessage) []any {
