@@ -38,7 +38,7 @@ func TestNothingCrossesBeforeThePersonSaysYes(t *testing.T) {
 		if _, err := from.manager.Spawn(callCtx, to, computers.SpawnRequest{Executor: "claude", Cwd: "/w"}); computers.ErrorCode(err) != "not_allowed" {
 			t.Fatalf("%s spawn on %s without a yes = %v", from.name, to, err)
 		}
-		if _, err := from.manager.Handle(callCtx, computers.Request{Action: "run", Computer: to, Argv: []string{"true"}}); err == nil || !strings.Contains(err.Error(), "says yes") {
+		if _, err := from.manager.Handle(callCtx, computers.Request{Action: "run", Computer: to, Argv: []string{"true"}}); err == nil || !strings.Contains(err.Error(), "lets it") {
 			t.Fatalf("%s run on %s without a yes = %v", from.name, to, err)
 		}
 		var sink strings.Builder
@@ -65,6 +65,70 @@ func TestNothingCrossesBeforeThePersonSaysYes(t *testing.T) {
 	var sink strings.Builder
 	if _, _, err := linux.manager.ReadFile(callCtx, "mac", file, &sink, 0); err != nil || sink.String() != "private" {
 		t.Fatalf("read after the yes = %v (%q)", err, sink.String())
+	}
+}
+
+// The yes is per direction. Linux may use the Mac (the yes is said on the Mac
+// only): it starts Workers, reads files and runs commands there. The Mac gets
+// nothing on Linux: every gated call is refused with not_allowed, and the
+// hello Linux sends it says who Linux is and nothing of what it offers (no
+// apps, agents, rules or open requests).
+func TestAOneWayYesGivesTheUsedComputerNothingBack(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "linux")
+	mac := newComputer(t, ctx, "mac")
+	var started []string
+	bind(linux, &started)
+	bind(mac, &started)
+	p := pairPhone(t, linux, mac)
+	connectWithPhone(t, p, linux, mac)
+	eventually(t, "channel up both ways", func() bool { return linux.peer("mac").Online && mac.peer("linux").Online })
+	linux.open.Store(3)
+	letUse(t, p, linux, mac)
+	eventually(t, "linux hears the mac's yes", func() bool { there := linux.peer("mac").AllowedThere; return there != nil && *there })
+	eventually(t, "linux sees what the mac offers", func() bool { caps := linux.peer("mac").Caps; return caps != nil && len(caps.Apps) == 1 })
+
+	file := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(file, []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	callCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	if _, err := linux.manager.Spawn(callCtx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w"}); err != nil {
+		t.Fatalf("linux spawn on the mac = %v", err)
+	}
+	var sink strings.Builder
+	if _, _, err := linux.manager.ReadFile(callCtx, "mac", file, &sink, 0); err != nil || sink.String() != "private" {
+		t.Fatalf("linux read on the mac = %v (%q)", err, sink.String())
+	}
+	if _, err := linux.manager.Handle(callCtx, computers.Request{Action: "run", Computer: "mac", Argv: []string{"true"}}); err != nil {
+		t.Fatalf("linux run on the mac = %v", err)
+	}
+
+	before := len(started)
+	if _, err := mac.manager.Spawn(callCtx, "linux", computers.SpawnRequest{Executor: "claude", Cwd: "/w"}); computers.ErrorCode(err) != "not_allowed" {
+		t.Fatalf("mac spawn on linux = %v", err)
+	}
+	if _, err := mac.manager.Handle(callCtx, computers.Request{Action: "run", Computer: "linux", Argv: []string{"true"}}); err == nil || !strings.Contains(err.Error(), "mac may not use linux") {
+		t.Fatalf("mac run on linux = %v", err)
+	}
+	if _, _, err := mac.manager.ReadFile(callCtx, "linux", file, &sink, 0); computers.ErrorCode(err) != "not_allowed" {
+		t.Fatalf("mac read on linux = %v", err)
+	}
+	if _, err := mac.manager.Stat(callCtx, "linux", file); computers.ErrorCode(err) != "not_allowed" {
+		t.Fatalf("mac stat on linux = %v", err)
+	}
+	if len(started) != before {
+		t.Fatalf("the mac started something on linux: %v", started[before:])
+	}
+	view := mac.peer("linux")
+	if view.Caps == nil || view.Caps.OS != "test" || len(view.Caps.Apps) != 0 || view.Caps.Rules != "" || view.OpenRequests != nil {
+		t.Fatalf("the mac learns more of linux than who it is: caps %+v, open requests %v", view.Caps, view.OpenRequests)
+	}
+	if !view.Allowed || view.AllowedThere == nil || *view.AllowedThere {
+		t.Fatalf("the mac's view of the yes = allowed %v, there %v", view.Allowed, view.AllowedThere)
 	}
 }
 

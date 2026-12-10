@@ -26,7 +26,7 @@ func TestACommandFromAnotherComputerIsMarkedAndScrubbed(t *testing.T) {
 	bind(mac, &started)
 	p := pairPhone(t, linux, mac)
 	connectWithPhone(t, p, linux, mac)
-	sayYes(t, p, linux, mac)
+	letUse(t, p, linux, mac)
 	eventually(t, "channel up", func() bool { return linux.peer("mac").Online })
 	callCtx, stop := context.WithTimeout(ctx, 20*time.Second)
 	defer stop()

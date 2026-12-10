@@ -27,9 +27,10 @@ there. Their Work stays here.
   add <invite> [-name NAME]    Pair with the computer that made the invite
   remove <computer>            Stop working with a computer
   allow <computer> [-no]       The person's yes on this computer: that computer
-                               may start Workers, read files and run commands
-                               here, as you (-no takes it back). Each of the two
-                               says it; the app asks once for both
+                               may use this one (start Workers, read files, run
+                               commands here, as you); -no takes it back. It
+                               gives this computer nothing there: that is its
+                               own yes, said on that computer
   read <computer>:<path>       Print a file on that computer (-o FILE saves it)
   ls <computer>:<path>         List a folder on that computer, or describe a file
   run <computer> [-dir D] [-timeout 2m] -- <command> [args...]
@@ -41,8 +42,9 @@ there. Their Work stays here.
                                a terminal of their own (or the app), never from
                                a Worker, Brain or another computer
 
-With your phone paired to both, the app asks you once whether two computers
-work as one; nothing crosses between them before that yes.
+With your phone paired to both, the app asks you once whether one may use
+the other ("Let Desk use Studio?"); nothing crosses before that yes, and the
+other way round is a yes of its own.
 `
 
 func runComputersCommand(args []string, stderr io.Writer) error {
@@ -170,7 +172,7 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 	switch action {
 	case "list":
 		if len(result.Computers) == 0 {
-			fmt.Fprintln(w, "No other computers yet. Pair your phone with another computer and the app asks whether they work as one.")
+			fmt.Fprintln(w, "No other computers yet. Pair your phone with another computer and the app asks whether one may use the other.")
 		}
 		for _, peer := range result.Computers {
 			state := "offline"
@@ -201,8 +203,11 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 			if peer.ReplacedBy != "" {
 				line += "\treplaced by " + peer.ReplacedBy
 			}
-			if peer.ReplacedBy == "" && (!peer.Allowed || (peer.AllowedThere != nil && !*peer.AllowedThere)) {
-				line += "\tpaired, waiting for your yes (the app's computer page)"
+			if peer.ReplacedBy == "" && peer.AllowedThere != nil && !*peer.AllowedThere {
+				line += "\tthis computer may not use it (the person's yes, on the app's page of " + peer.Name + ")"
+			}
+			if peer.ReplacedBy == "" && peer.Allowed {
+				line += "\tmay use this computer"
 			}
 			fmt.Fprintln(w, line)
 			if peer.Caps != nil {
@@ -234,9 +239,9 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 			if action == "remove" {
 				verb = "Removed"
 			} else if action == "allow" {
-				verb = "Works as one with"
+				verb = "May now use this computer:"
 				if !result.Computer.Allowed {
-					verb = "No longer works with"
+					verb = "May no longer use this computer:"
 				}
 			}
 			fmt.Fprintf(w, "%s %s\n", verb, result.Computer.Name)

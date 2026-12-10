@@ -24,6 +24,17 @@ func sayYes(t *testing.T, p phone, a, b *computer) {
 	}
 }
 
+// letUse is the person's one-way yes: user may use used. It is said on used
+// only, as the app says it.
+func letUse(t *testing.T, p phone, user, used *computer) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"expected_daemon_id": user.auth.DaemonID()})
+	status, raw := p.request(t, used, http.MethodPost, "/computers/allow", "mewla-computer-admin:allow:POST:/computers/allow:sha256="+sha256Hex(body), body)
+	if status != http.StatusOK {
+		t.Fatalf("yes on %s: %d %s", used.name, status, raw)
+	}
+}
+
 func sha256Hex(body []byte) string {
 	sum := sha256.Sum256(body)
 	return hex.EncodeToString(sum[:])

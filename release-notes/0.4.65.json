@@ -1,0 +1,19 @@
+{
+  "version": "0.4.65",
+  "date": "2026-12-11",
+  "highlights": [
+    {
+      "id": "0.4.65-use-one-way",
+      "title": "One computer uses another",
+      "line": "Let Linux use your Mac mini, and the Mac mini gets nothing on Linux.",
+      "media": {
+        "scene": "computers-yes"
+      },
+      "try": {
+        "kind": "open",
+        "target": "computer"
+      }
+    }
+  ],
+  "fixes": []
+}

@@ -395,6 +395,7 @@ func TestNewCapsReachTheOtherComputer(t *testing.T) {
 	mac := newComputer(t, ctx, "studio")
 	p := pairPhone(t, linux, mac)
 	connectWithPhone(t, p, linux, mac)
+	letUse(t, p, linux, mac)
 	eventually(t, "online", func() bool { return linux.peer("mac").Online })
 	if linux.peer("mac").Caps.BrowserUse {
 		t.Fatal("browser use before Chrome is ready")
@@ -416,6 +417,7 @@ func TestOpenRequestsAndLastSeenOfTheOtherComputer(t *testing.T) {
 	mac := newComputer(t, ctx, "studio")
 	p := pairPhone(t, linux, mac)
 	connectWithPhone(t, p, linux, mac)
+	sayYes(t, p, linux, mac)
 	eventually(t, "online", func() bool { return linux.peer("mac").Online })
 	count := func(c *computer, name string) int {
 		if view := c.peer(name); view.OpenRequests != nil {
@@ -423,9 +425,8 @@ func TestOpenRequestsAndLastSeenOfTheOtherComputer(t *testing.T) {
 		}
 		return -1
 	}
-	if got := count(linux, "mac"); got != 0 {
-		t.Fatalf("open requests at start = %d", got)
-	}
+	// The count rides the hello the yes sends again.
+	eventually(t, "open requests at start", func() bool { return count(linux, "mac") == 0 && count(mac, "manjaro") == 0 })
 	changesBefore := linux.changes.Load()
 	mac.open.Store(1)
 	eventually(t, "one request on the Mac", func() bool { return count(linux, "mac") == 1 })
@@ -473,6 +474,7 @@ func TestAppReadsTheOtherComputersOverItsWebSocket(t *testing.T) {
 	mac := newComputer(t, ctx, "studio")
 	p := pairPhone(t, linux, mac)
 	connectWithPhone(t, p, linux, mac)
+	letUse(t, p, linux, mac)
 	eventually(t, "online", func() bool { return linux.peer("mac").Online })
 	mac.open.Store(1)
 	eventually(t, "count", func() bool { v := linux.peer("mac"); return v.OpenRequests != nil && *v.OpenRequests == 1 })

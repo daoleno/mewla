@@ -14,14 +14,17 @@ import (
 	"github.com/daoleno/mewla/daemon/auth"
 )
 
-// Two paired computers work as one only once the person said yes to that
-// pair: then each can start Workers, read files and run commands on the
-// other, as the person (review M1). Without that yes the channel stays up for
-// presence (online, last seen, counts) and nothing else crosses. Every pair
-// starts without it, including every pair carried over from before; the app
-// asks once per pair, on the phone. The yes is kept here, by the other
-// computer's pinned daemon id, and checked by the computer that serves the
-// call: whatever the other side says, this one decides.
+// The person's yes is per direction: "let Desk use Studio" lets Desk start
+// Workers, read files and run commands on Studio, as the person (review M1),
+// and gives Studio nothing on Desk. The yes is kept on the computer being
+// used, by the user's pinned daemon id, and checked by the computer that
+// serves the call: whatever the other side says, this one decides. Without it
+// the channel stays up for presence (online, last seen) and the result flow of
+// Workers the other side already runs for this one (worker.event, .ledger,
+// .approval, each checked against that Worker's owner); the hello it gets
+// says who this is and nothing of what it offers (helloFor). Every pair
+// starts without a yes either way, including every pair carried over from
+// before; the app asks once per pair, on the phone, naming one direction.
 
 // allowRecord is the person's yes for one computer.
 type allowRecord struct {
@@ -107,9 +110,9 @@ func (m *Manager) dropYesLocked(prefix string) {
 	}
 }
 
-// notAllowed is what a computer the person has not said yes to hears.
+// notAllowed is what a computer the person has not let use this one hears.
 func (m *Manager) notAllowed(peer Peer) error {
-	return CodedError("not_allowed", "%s does not work with %s yet: the person says yes to the two once, in the Mewla app (its computer page)", m.name(), peerNameOr(peer))
+	return CodedError("not_allowed", "%s may not use %s: only the person lets it, in the Mewla app (%s's computer page)", peerNameOr(peer), m.name(), m.name())
 }
 
 func peerNameOr(peer Peer) string {

@@ -64,22 +64,31 @@ computer closes every viewer and forgets every allowed device.
 
 ## Your other computers
 
-Two computers paired with the same phone work as one only after you say yes
-to that pair, once, in the app ("Let Mac and Linux work as one?"), or with
-`mewla computers allow` in a terminal of your own on each. Then each is your
-shell on the other: that is the feature. Before the yes, nothing crosses but
-whether the other is online. The phone, which both already trust, introduces
+One computer paired with the same phone uses another only after you say yes
+to that direction, once, in the app ("Let Linux use Mac mini?"), or with
+`mewla computers allow` in a terminal of your own on the computer being used.
+Then the user is your shell on the used one: that is the feature. The yes is
+kept and checked on the used computer and gives it nothing on the user; the
+other way round is a yes of its own. Before a yes, nothing crosses but whether
+the other is online, its name, version and system; what a computer offers
+(apps, agents, rules, requests waiting for you) goes only to a computer it lets
+use it. The user dials the used computer, so the used one is given no device key on
+the user at all (unless only it can dial: a computer reached only through
+Mewla Relay dials out, and still has nothing there without its own yes). The phone, which both already trust, introduces
 them on that yes and never by itself. A connected computer gets its own device
 key of a separate kind, which opens only the computer channel and is bound to
 that computer's identity key. Each side pins the other's key, each connection
 is checked with a fresh challenge the dialling side chose, and plain HTTP
 outside Tailscale or loopback is refused.
 
-After the yes, the other computer's daemon can start Workers here and steer
+After the yes, the using computer's daemon can start Workers here and steer
 only the Workers it started, read regular files here and run commands here, as
 you: as much as `ssh`. Say yes only for your own computers. A call is answered
 only while the caller's key is paired here and your yes stands; both are
-checked on every call. Calls start only from the daemon's own commands
+checked on every call. Without a yes here, a computer can only hand back what
+Workers this computer started on it report (their progress, results, held
+approvals and the screen state the Work card shows), each checked against
+that Worker's owner. Calls start only from the daemon's own commands
 (`mewla worker spawn -computer`, `mewla computers read|ls|run`, and the actions
 on a Worker that runs elsewhere), run by Brain, its Workers or you. Text on a
 page, in a file or in a message never becomes a call. A Worker started by

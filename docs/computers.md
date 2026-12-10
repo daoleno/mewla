@@ -18,27 +18,41 @@ details. Exactly one computer is current at a time.
 
 Pair your phone with both computers: tap the cat, then **Pair a computer**
 ([Connect and pair](connect-and-pair.md)). The next time you open the computer
-page with both online, the app asks you once:
+page with both online, the app asks you once, naming one direction:
 
-> **Let Mac and Linux work as one?**
-> Each can then start Workers, read files and run commands on the other, as you.
+> **Let Linux use Mac mini?**
+> Linux can then start Workers, read files and run commands on Mac mini, as
+> you. Not the other way round.
 
-Two computers that work as one are your shell on both: that is the feature.
-Nothing crosses between them before your yes. On **Yes**, your phone, which
-both already trust, asks one for a one-time invite and hands it to the other,
-which pairs with it and pins its key; then it tells both that you said yes.
-No terminal, no copying links, no visit to either computer.
+The computer that uses the other is your shell there: that is the feature.
+Nothing crosses between them before your yes, and the yes gives the used
+computer nothing on the one that uses it. On **Yes**, your phone, which both
+already trust, asks the used computer for a one-time invite and hands it to
+the other, which pairs with it, pins its key and dials it; then it tells the
+used computer that you said yes. No terminal, no copying links, no visit to
+either computer. The question names as the user the computer that already
+dials the other, else the computer you are on.
+
+The other way round is a yes of its own, never asked by itself: the details of
+the computer that uses the other read "Mac mini can't use Linux", and
+**Allow** there asks it.
 
 **Not now** is kept: the app does not ask about that pair again by itself.
 The other computer's row then reads "Paired · waiting for your yes", and
 **Answer** in the computer's details asks again. The app never joins two
 computers without asking, and never joins again a pair you took apart.
 
-One of the two must be able to reach the other: over Tailscale, an HTTPS
-address, or the address your phone uses (not Mewla Relay, which only your phone
-can use). A Mac reached only through Mewla Relay dials out to the other
-computer instead, so one such computer is fine. When neither can reach the
-other, the computer's details say so.
+The computer that uses the other dials it, so the used one needs no way back:
+it must be reachable over Tailscale, an HTTPS address, or the address your
+phone uses (not Mewla Relay, which only your phone can use). A Mac reached only
+through Mewla Relay dials out to the other computer instead, which still gives
+it nothing there without its own yes. When neither can reach the other, the
+computer's details say so.
+
+A computer that may not use another one learns from it only its name, version
+and system, and whether it is online: not its apps, agents, rules or how many
+requests wait for you there. It still hands back the reports, questions and
+approvals of Workers the other computer started on it, and only theirs.
 
 **Remove computer** in a computer's details ends it: your other computers
 forget it, it forgets them, and Workers it started on them become plain
@@ -53,9 +67,10 @@ From a terminal instead:
 mewla computers invite
 # on the other
 mewla computers add <invite> -name mac
-# then your yes, on each of the two
-mewla computers allow mac      # on linux: mac may work here
-mewla computers allow linux    # on mac: linux may work here
+# then your yes, on the computer being used
+mewla computers allow linux    # on the mac mini: linux may use it
+# the other way round only if you want it, on linux
+mewla computers allow mini     # on linux: the mac mini may use it
 ```
 
 `mewla computers allow <computer> -no` takes a yes back on that computer.

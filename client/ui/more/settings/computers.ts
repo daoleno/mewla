@@ -3,7 +3,7 @@ import { getServers, removeServer as forgetServer, serverNamedByAddress, updateS
 import { checkComputer, revokeThisDevice, type ComputerCheck } from "../../../core/settings/computer";
 import { computerStatusWord } from "../../../core/settings/computerModel";
 import { invalidateStoredServerTransport } from "../../../core/link/pinnedTransport";
-import { allowPair, computersApartFrom, computersWaitingFor, forgetEverywhere, missedComputersMessage, onComputersJoined, pairKey, reviewComputers, waitingPairs } from "../../../core/settings/computerTeam";
+import { allowUse, computersApartFrom, computersNotUsing, computersWaitingFor, firstUse, forgetEverywhere, missedComputersMessage, onComputersJoined, pairKey, reviewComputers, waitingPairs } from "../../../core/settings/computerTeam";
 import { showAlert } from "../../shell/alert";
 import { failureText } from "../../../core/more/daemon";
 import { diagnoseConnectionIssue, type ConnectionIssue } from "../../../core/settings/connectionIssue";
@@ -19,7 +19,7 @@ let probing: Promise<void> | null = null;
 /**
  * Asks every computer whether it is up and still trusts this phone. A computer still
  * named by its address takes the name it reports; then the phone looks at which of the
- * ones that answered work as one, and asks the person once about each two that wait.
+ * ones that answered may use one another, and asks the person once about each two that wait.
  */
 export function probeComputers(): Promise<void> {
   if (probing) return probing;
@@ -104,7 +104,7 @@ function rememberAsked(key: string): void {
 
 let asking = false;
 
-/** One question per pair that waits and was never asked; one at a time. */
+/** One question per pair that waits and was never asked; one at a time. The other way round is never asked by itself. */
 async function askWaitingPairs(): Promise<void> {
   if (asking) return;
   asking = true;
@@ -112,49 +112,57 @@ async function askWaitingPairs(): Promise<void> {
     const done = await askedPairs();
     for (const pair of waitingPairs()) {
       if (done.includes(pair.key)) continue;
-      const left = servers().find((server) => server.daemonId === pair.daemonIds[0]);
-      const right = servers().find((server) => server.daemonId === pair.daemonIds[1]);
-      if (!left || !right) continue;
+      const use = firstUse(pair, current()?.daemonId);
+      const user = servers().find((server) => server.daemonId === use.user);
+      const used = servers().find((server) => server.daemonId === use.used);
+      if (!user || !used) continue;
       rememberAsked(pair.key);
-      if (await askPair(left, right)) await sayYes(left, right).catch(() => {});
+      if (await askUse(user, used)) await sayYes(user, used).catch(() => {});
     }
   } finally {
     asking = false;
   }
 }
 
-/** The question itself, in plain words; true on a yes. "Not now" is remembered: never asked again by itself. */
-export async function askPair(left: StoredServer, right: StoredServer): Promise<boolean> {
+/** The direction the question about `server` and `other` names while they wait, as the automatic question names it. */
+export function waitingUse(server: StoredServer, other: StoredServer): [StoredServer, StoredServer] {
+  const pair = waitingPairs().find((each) => each.key === pairKey(server.daemonId, other.daemonId));
+  const use = pair ? firstUse(pair, current()?.daemonId) : { user: server.daemonId, used: other.daemonId };
+  return use.user === server.daemonId ? [server, other] : [other, server];
+}
+
+/** The question itself, in plain words, naming one direction; true on a yes. "Not now" is remembered: never asked again by itself. */
+export async function askUse(user: StoredServer, used: StoredServer): Promise<boolean> {
   const answer = await showAlert({
-    title: `Let ${left.name} and ${right.name} work as one?`,
-    description: "Each can then start Workers, read files and run commands on the other, as you.",
+    title: `Let ${user.name} use ${used.name}?`,
+    description: `${user.name} can then start Workers, read files and run commands on ${used.name}, as you. Not the other way round.`,
     actions: [
       { id: "cancel", label: "Not now", role: "cancel" },
       { id: "yes", label: "Yes" },
     ],
   });
   if (answer.action === "yes") return true;
-  rememberAsked(pairKey(left.daemonId, right.daemonId));
+  rememberAsked(pairKey(user.daemonId, used.daemonId));
   return false;
 }
 
-/** Why a yes did not reach both computers, by pair key, until the pair works as one or the next yes. */
+/** Why a yes did not reach the computer it was for, by pair key, until the next yes. */
 const yesFailures = signal<Record<string, string>>({});
 
-/** The person's yes to `left` and `right`; when it cannot reach both, the pair's details say why. */
-export async function sayYes(left: StoredServer, right: StoredServer): Promise<void> {
-  const key = pairKey(left.daemonId, right.daemonId);
+/** The person's yes to `user` using `used`; when it cannot reach `used`, the pair's details say why. */
+export async function sayYes(user: StoredServer, used: StoredServer): Promise<void> {
+  const key = pairKey(user.daemonId, used.daemonId);
   const { [key]: _old, ...rest } = untracked(yesFailures);
   yesFailures.set(rest);
   try {
-    await allowPair(left, right);
+    await allowUse(user, used);
   } catch (error) {
-    yesFailures.set({ ...untracked(yesFailures), [key]: `Your yes didn't reach both: ${failureText(error, "no answer")}` });
+    yesFailures.set({ ...untracked(yesFailures), [key]: `Your yes didn't reach ${used.name}: ${failureText(error, "no answer")}` });
     throw error;
   }
 }
 
-/** Why the last yes to `server` and `other` did not reach both, if it did not. */
+/** Why the last yes between `server` and `other` did not reach, if it did not. */
 export function yesFailure(server: StoredServer, other: StoredServer): string | undefined {
   return yesFailures()[pairKey(server.daemonId, other.daemonId)];
 }
@@ -164,6 +172,15 @@ export function waitingWith(server: StoredServer): StoredServer[] {
   teamRound();
   const others = servers().filter((other) => other.id !== server.id);
   return computersWaitingFor(server)
+    .map((daemonId) => others.find((other) => other.daemonId === daemonId))
+    .filter((other): other is StoredServer => Boolean(other));
+}
+
+/** The other computers `server` uses that may not use it (each its own yes, on this page). */
+export function notUsing(server: StoredServer): StoredServer[] {
+  teamRound();
+  const others = servers().filter((other) => other.id !== server.id);
+  return computersNotUsing(server)
     .map((daemonId) => others.find((other) => other.daemonId === daemonId))
     .filter((other): other is StoredServer => Boolean(other));
 }

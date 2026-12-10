@@ -3,11 +3,13 @@ import { answerError, bodyPurpose, signedFetch } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
 
 /**
- * The computers paired with this phone, working as one team once the person says yes
- * to each two: then each can start Workers, read files and run commands on the other,
- * as the person. The phone, trusted by every one of them, asks that question once per
- * pair, introduces the two on a yes and tells both; it never joins two by itself. When
- * one is removed, it tells the others to forget it.
+ * The computers paired with this phone, used by one another once the person says yes.
+ * The yes names one direction ("Let Desk use Studio?"): Desk may then start Workers, read
+ * files and run commands on Studio, as the person, and Studio gets nothing on Desk; the
+ * other way round is a yes of its own. The yes is kept, and checked, on the computer
+ * being used. The phone, trusted by every one of them, asks once per pair, introduces the
+ * two on a yes (the user dials the used one) and tells the used one; it never joins two
+ * by itself. When one is removed, it tells the others to forget it.
  */
 
 /** A computer another one works with, as that one lists it (GET /computers). */
@@ -20,9 +22,9 @@ export interface ComputerPeer {
   last_seen?: string;
   version?: string;
   last_error?: string;
-  /** The person said yes to this pair here: that computer may start Workers, read files and run commands on this one. */
+  /** The person let that computer use this one (start Workers, read files and run commands here). */
   allowed?: boolean;
-  /** What the other computer last said of the same yes, when it said. */
+  /** Whether that computer lets this one use it, as it last said. */
   allowed_there?: boolean;
 }
 
@@ -93,8 +95,9 @@ export async function setComputerRules(server: StoredServer, rules: string): Pro
 }
 
 /**
- * Lets `from` hand work to `to`: the phone asks `to` for a one-time invite and gives it
- * to `from`, which pairs with `to` itself and pins the key this phone pinned.
+ * Joins `from` to `to`: the phone asks `to` for a one-time invite and gives it to `from`,
+ * which pairs with `to` itself, pins the key this phone pinned and dials it. Who dials
+ * gives nobody a door: what each may do on the other is the person's yes alone.
  */
 export async function connectComputers(from: StoredServer, to: StoredServer): Promise<void> {
   const inviteResponse = await signedFetch(to, "POST", "/computers/invite", "mewla-computer-admin:invite:POST:/computers/invite");
@@ -146,12 +149,30 @@ interface ComputersApart {
   at: number;
 }
 
-/** Two computers on this phone that do not work as one yet: they wait for the person's yes. */
+/** Two computers on this phone neither of which may use the other yet: they wait for the person's yes. */
 export interface WaitingPair {
   key: string;
   daemonIds: [string, string];
   /** One already dials the other: only the yes is missing. */
   joined: boolean;
+  /** The one that dials the other, when exactly one does: by default it is the one that uses the other. */
+  dialer?: string;
+}
+
+/** One direction of a pair: `user` may use `used` once the person said yes there. */
+export interface Use {
+  user: string;
+  used: string;
+}
+
+/**
+ * The direction the question about a waiting pair names: the computer that dials uses the
+ * one it dials; else the current computer (where the person's Brain works) uses the other.
+ */
+export function firstUse(pair: WaitingPair, currentDaemonId?: string): Use {
+  const [left, right] = pair.daemonIds;
+  const user = pair.dialer ?? (currentDaemonId === right ? right : left);
+  return user === left ? { user: left, used: right } : { user: right, used: left };
 }
 
 export interface TeamDeps {
@@ -165,15 +186,18 @@ const defaultDeps: TeamDeps = { list: listComputers, connect: connectComputers, 
 
 const apart = new Map<string, ComputersApart>();
 const waiting = new Map<string, WaitingPair>();
+/** Joined pairs where exactly one may use the other, by pair key: the direction allowed. */
+const oneWay = new Map<string, Use>();
 let running: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
 export const pairKey = (left: string, right: string) => [left, right].sort().join(":");
 
 /**
- * Looks at every two of `servers` (computers that answer now): a pair works as one when
- * one dials the other and both hold the person's yes; any other pair waits for it.
- * Nothing is joined or allowed here. One run at a time; a second call joins the first.
+ * Looks at every two of `servers` (computers that answer now): a joined pair (one dials
+ * the other) where either may use the other is settled; any other pair waits for the
+ * person's yes. Nothing is joined or allowed here. One run at a time; a second call
+ * joins the first.
  */
 export function reviewComputers(servers: readonly StoredServer[], deps: TeamDeps = defaultDeps): Promise<void> {
   if (running) return running;
@@ -206,45 +230,58 @@ async function reviewAll(servers: readonly StoredServer[], deps: TeamDeps): Prom
       // Joined means one of the two dials the other. An inbound entry alone is
       // a key the other computer forgot: nobody dials.
       const joined = dials(leftPeers, right.daemonId) || dials(rightPeers, left.daemonId);
-      // A computer from before the question says nothing of it (it has no door to open).
-      const said = (list: readonly ComputerPeer[], id: string) => peersForDaemon(list, id).some((peer) => peer.allowed !== false);
-      if (joined && said(leftPeers, right.daemonId) && said(rightPeers, left.daemonId)) {
+      const rightUsesLeft = mayUse(leftPeers, right.daemonId);
+      const leftUsesRight = mayUse(rightPeers, left.daemonId);
+      if (joined && (leftUsesRight || rightUsesLeft)) {
         waiting.delete(key);
         apart.delete(key);
+        if (leftUsesRight && rightUsesLeft) oneWay.delete(key);
+        else oneWay.set(key, leftUsesRight ? { user: left.daemonId, used: right.daemonId } : { user: right.daemonId, used: left.daemonId });
         continue;
       }
-      waiting.set(key, { key, daemonIds: [left.daemonId, right.daemonId], joined });
+      oneWay.delete(key);
+      const leftDials = dials(leftPeers, right.daemonId);
+      const rightDials = dials(rightPeers, left.daemonId);
+      const dialer = leftDials !== rightDials ? (leftDials ? left.daemonId : right.daemonId) : undefined;
+      waiting.set(key, { key, daemonIds: [left.daemonId, right.daemonId], joined, ...(dialer ? { dialer } : {}) });
     }
   }
 }
 
+/** Whether the computer whose peer list is `peers` lets `daemonId` use it. A computer from before the question says nothing of it (it has no door to open). */
+function mayUse(peers: readonly ComputerPeer[], daemonId: string): boolean {
+  return peersForDaemon(peers, daemonId).some((peer) => peer.allowed !== false);
+}
+
 /**
- * The person's yes to `left` and `right` working as one: introduces them when neither
- * dials the other, then tells both. Throws when it could not; that pair then says it.
+ * The person's yes to `user` using `used`: introduces them when neither dials the other
+ * (the user dials the used one, so the used one needs no way back), then tells `used`
+ * alone. Throws when it could not; that pair then says it.
  */
-export async function allowPair(left: StoredServer, right: StoredServer, deps: TeamDeps = defaultDeps): Promise<void> {
-  const key = pairKey(left.daemonId, right.daemonId);
-  const [leftPeers, rightPeers] = await Promise.all([deps.list(left), deps.list(right)]);
-  if (!dials(leftPeers, right.daemonId) && !dials(rightPeers, left.daemonId)) {
-    // The one with an address another computer can reach is dialled; a computer
-    // reached only through Mewla Link can still dial out.
-    const [from, to] = otherComputerURLs(right).length === 0 && otherComputerURLs(left).length > 0 ? [right, left] : [left, right];
+export async function allowUse(user: StoredServer, used: StoredServer, deps: TeamDeps = defaultDeps): Promise<void> {
+  const key = pairKey(user.daemonId, used.daemonId);
+  const [userPeers, usedPeers] = await Promise.all([deps.list(user), deps.list(used)]);
+  if (!dials(userPeers, used.daemonId) && !dials(usedPeers, user.daemonId)) {
+    // The used computer is dialled when another computer can reach it; one reached only
+    // through Mewla Link can still dial out.
+    const [from, to] = otherComputerURLs(used).length === 0 && otherComputerURLs(user).length > 0 ? [used, user] : [user, used];
     try {
       await deps.connect(from, to);
     } catch {
       try {
         await deps.connect(to, from);
       } catch (error) {
-        apart.set(key, { daemonIds: [left.daemonId, right.daemonId], at: deps.now() });
+        apart.set(key, { daemonIds: [user.daemonId, used.daemonId], at: deps.now() });
         listeners.forEach((listener) => listener());
         throw error;
       }
     }
   }
   apart.delete(key);
-  await deps.allow(left, right.daemonId);
-  await deps.allow(right, left.daemonId);
+  await deps.allow(used, user.daemonId);
   waiting.delete(key);
+  if (mayUse(userPeers, used.daemonId)) oneWay.delete(key);
+  else oneWay.set(key, { user: user.daemonId, used: used.daemonId });
   listeners.forEach((listener) => listener());
 }
 
@@ -262,6 +299,13 @@ export function waitingPairs(): WaitingPair[] {
 /** The daemon ids of the computers that wait for the person's yes to work with `server`. */
 export function computersWaitingFor(server: StoredServer): string[] {
   return idsWith(waiting.values(), server);
+}
+
+/** The daemon ids of the computers `server` uses that may not use it: each is a yes of its own, never asked by itself. */
+export function computersNotUsing(server: StoredServer): string[] {
+  const ids: string[] = [];
+  for (const use of oneWay.values()) if (use.user === server.daemonId) ids.push(use.used);
+  return ids;
 }
 
 /** The daemon ids of the computers `server` could not be introduced to. */
@@ -319,6 +363,7 @@ export function missedComputersMessage(removed: StoredServer, missed: readonly S
 export function resetComputerTeamForTests(): void {
   apart.clear();
   waiting.clear();
+  oneWay.clear();
   running = null;
 }
 

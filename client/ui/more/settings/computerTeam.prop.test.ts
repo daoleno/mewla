@@ -1,7 +1,7 @@
 // Bug b0082bff7 (review M1): every visit to the computers introduced each two paired computers to each other, so they
 // could start Workers, read files and run commands on one another, without the person ever saying yes.
 // Property: the automatic look over the paired computers (run on every probe) never connects two computers nor allows
-// a pair, whatever each one lists, answers or fails; only the person's yes (allowPair) does.
+// a pair, whatever each one lists, answers or fails; only the person's yes (allowUse) does.
 import { describe, expect, test } from "nsh/test";
 import fc from "fast-check";
 import { resetComputerTeamForTests, reviewComputers, type ComputerPeer, type TeamDeps } from "../../../core/settings/computerTeam";

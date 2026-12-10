@@ -24,8 +24,10 @@ import { connection, current, resumeConnection, servers, switchTo, transportPath
 import { linkPathText } from "../../../core/link/directAddresses";
 import {
   apartNames,
-  askPair,
+  askUse,
+  notUsing,
   sayYes,
+  waitingUse,
   waitingWith,
   yesFailure,
   checks,
@@ -139,6 +141,11 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
     } finally {
       busy.set("");
     }
+  }
+
+  /** Asks the person whether `user` may use `used`, and on a yes tells `used`; `other` names the row. */
+  async function answer(user: StoredServer, used: StoredServer, other: StoredServer): Promise<void> {
+    if (await askUse(user, used)) await act(`yes:${other.id}`, () => sayYes(user, used));
   }
 
   function perform(problem: ComputerProblem, does: ComputerAction): void {
@@ -300,7 +307,17 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
                 <Row
                   testID={`computer-waiting-${other.id}`}
                   title={`Paired with ${other.name} · waiting for your yes`}
-                  trailing={<PillButton title="Answer" busy={busy() === `yes:${other.id}`} disabled={Boolean(busy())} onPress={() => void askPair(server()!, other).then((yes) => (yes ? act(`yes:${other.id}`, () => sayYes(server()!, other)) : undefined))} />}
+                  trailing={<PillButton title="Answer" busy={busy() === `yes:${other.id}`} disabled={Boolean(busy())} onPress={() => void answer(...waitingUse(server()!, other), other)} />}
+                />
+                <If when={notes()[`yes:${other.id}`] || yesFailure(server()!, other)}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[`yes:${other.id}`] || yesFailure(server()!, other)}</Text></View></If>
+              </View>
+            ))}
+            {(server() ? notUsing(server()!) : []).map((other) => (
+              <View>
+                <Row
+                  testID={`computer-not-using-${other.id}`}
+                  title={`${other.name} can't use ${server()!.name}`}
+                  trailing={<PillButton title="Allow" busy={busy() === `yes:${other.id}`} disabled={Boolean(busy())} onPress={() => void answer(other, server()!, other)} />}
                 />
                 <If when={notes()[`yes:${other.id}`] || yesFailure(server()!, other)}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[`yes:${other.id}`] || yesFailure(server()!, other)}</Text></View></If>
               </View>

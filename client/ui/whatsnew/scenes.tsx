@@ -1440,7 +1440,7 @@ function FriendsAuto() {
   );
 }
 
-/** Two computers paired with the phone wait for the person's yes; one question, a Yes, and they work as one. */
+/** Two computers paired with the phone wait for the person's yes; one question naming one direction, a Yes, and Linux uses the Mac mini (not the other way round). */
 function ComputersYes() {
   const question = loop(appear(0.04, 10));
   const chosen = loop([{ offset: 0, opacity: 0 }, { offset: 0.42, opacity: 0 }, { offset: 0.48, opacity: 1 }, { offset: 1, opacity: 1 }]);
@@ -1451,20 +1451,20 @@ function ComputersYes() {
       <Card class="flex-row items-center gap-2.5 border border-border px-3 py-2">
         <Icon name="desktop" size={14} tone="soft" />
         <View class="flex-1 gap-0.5">
-          <Text class="text-[12px] font-semibold text-foreground">Mac</Text>
+          <Text class="text-[12px] font-semibold text-foreground">Mac mini</Text>
           <View class="relative h-[13px]">
             <Text class="absolute text-[10px] text-muted-foreground" style={waiting}>Paired · waiting for your yes</Text>
             <View class="absolute flex-row items-center gap-1" style={together}>
               <Dot tone="ok" />
-              <Text class="text-[10px] text-muted-foreground">Online · works with Linux</Text>
+              <Text class="text-[10px] text-muted-foreground">Online · Linux uses it</Text>
             </View>
           </View>
         </View>
       </Card>
       <Card class="gap-1 border border-border p-2" style={question}>
         <View class="gap-1 px-2 pb-1 pt-1">
-          <Text class="text-[13px] font-semibold text-foreground">Let Mac and Linux work as one?</Text>
-          <Text class="text-[11px] text-muted-foreground">Each can then start Workers, read files and run commands on the other, as you.</Text>
+          <Text class="text-[13px] font-semibold text-foreground">Let Linux use Mac mini?</Text>
+          <Text class="text-[11px] text-muted-foreground">Linux can then start Workers, read files and run commands on Mac mini, as you. Not the other way round.</Text>
         </View>
         <View class="flex-row gap-2 px-1 pb-1">
           <View class="flex-1 items-center rounded-[10px] bg-muted py-1.5"><Text class="text-[12px] text-muted-foreground">Not now</Text></View>

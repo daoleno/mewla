@@ -340,12 +340,19 @@ func (m *Manager) hello() Hello {
 }
 
 // helloFor is the hello for the computer behind key: whether the person
-// allowed it here rides along, so the other side can say it too.
+// allowed it here rides along, so the other side can say it too. A computer
+// the person has not let use this one learns only who this is (name, version,
+// OS): what this computer offers, its rules and its open requests are for a
+// computer that may use it.
 func (m *Manager) helloFor(key string) Hello {
 	hello := m.hello()
 	m.mu.Lock()
 	hello.AllowsYou = m.allowedLocked(m.peerDaemonIDLocked(key))
 	m.mu.Unlock()
+	if !hello.AllowsYou {
+		hello.Caps = Caps{OS: hello.Caps.OS, Arch: hello.Caps.Arch}
+		hello.OpenRequests = nil
+	}
 	return hello
 }
 
