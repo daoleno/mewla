@@ -744,11 +744,19 @@ func (s *Server) sendModelProfileError(conn *websocket.Conn, requestID string, e
 	s.sendErrorWithRequestID(conn, requestID, code, err.Error())
 }
 
+// workerIdentityForScreen says whether a Session the app starts carries its
+// Worker identity (MEWLA_WORKER_ID): with the virtual screen on, an agent's
+// browser tools act for it by that identity, so its window is named for it and
+// the person can take the window over from Screen. A Shell the person opens
+// (no command) runs no agent: it stays the person's terminal, unmarked, so
+// what only the person may do (pairing a computer, a device, a yes) works there
+// as in any terminal of their own.
+func workerIdentityForScreen(opts watcher.CreateSessionOptions, virtualScreen bool) bool {
+	return virtualScreen && !opts.Hidden && strings.TrimSpace(opts.Command) != ""
+}
+
 func (s *Server) createSessionWithProfiles(preferredTarget string, opts watcher.CreateSessionOptions, profileID, modelID string) (string, *modelprofiles.WireSessionSnapshot, modelprofiles.PersistResult, error) {
-	if !opts.Hidden && s.browsers.VirtualScreen() {
-		// With the virtual screen on, a Worker's browser tools act for it by
-		// its identity: its window is named for it and the person can take
-		// the window over from Screen.
+	if workerIdentityForScreen(opts, s.browsers.VirtualScreen()) {
 		opts.ProgressEnv = true
 	}
 	owner := s.modelProfiles()
