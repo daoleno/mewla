@@ -693,7 +693,7 @@ read it like a Worker's; a run that wrote nothing has none and the judge says
 so. A scheduled run's Work closes by fact in about a minute, before the judge
 has read it once; it is still read once, within a day, so its row says what the
 run did. When Brain closes a Work it checked itself, `mewla brain work close -id X
--status done -reason "<what was checked>"` stores the reason on the close
+-status done -reason "<what was checked, and on what>"` stores the reason on the close
 event, and the judge reads it beside the Worker's last result and the result
 file that names, never in place of them (with no Worker result it is the Work's
 last result; revision and actor default to the current one and `brain`); a
@@ -805,6 +805,38 @@ call) once Brain's reading ends. On the first start with ends, every open wait
 without one gets the default end from that moment (written once), so the
 upgrade raises nothing. Before 12-04 the list held only waits past their end
 (`overdue-waits:<time>`, `work.waits_overdue`).
+
+**The acceptance read** (`brain/acceptance.go`, 12-10). Brain owns acceptance,
+and how much checking is enough differs per person and per Work, so the
+runtime dictates none of it: no checklist, no required field, no rule per kind
+of Work. It reads each claim Brain makes about a delegated Work's result once,
+with a model: a close done by Brain or by the closure judge (within 12 hours;
+not a person's, a Trigger's, a Worker's own or a scheduled run's close by
+fact), and a relay, Brain's replies to the person about an open Work's newest
+Worker result (a reply that links the Work, by its whole or 8-character id, or
+one written while Brain handled the Work's event), once they have been quiet
+for 3 minutes; each settled relay is its own claim. A Work no Worker reported
+on, a cancelled one and the runtime's own lists are not read. The read
+compares what the claim rests on (`checked`: `worker_report`, `own_check`,
+`live_system` or `none`) with three bars: the shared method (the `## Review`
+section of the workspace's `policies/delegation.md`), the person's own bar
+(their `profile.md`, learned from their words) and the Work's own acceptance
+(its brief, later messages, the person's asks), and sees the Work as it stood
+at the claim: the brief and the files it and the result name, the Worker's
+result, reports, events and transcript tail, the close reason, the other open
+Works. Only a clear, material gap nobody owns is a `gap`; proportion is the
+model's (a routine read, an answer or a scheduled run's result needs no
+further check, and a claim that states no check is not a gap by itself). The
+read is kept on the Work (`acceptance`: claim, checked, gap, reason, cost),
+and a gap is a Work event (`acceptance.gap`) and goes on the no-owner list as
+`unchecked`, once per claim, whatever owns the Work. Brain reopens the Work and
+checks, or keeps it and records why what it checked is enough: `mewla brain
+work event -id X -kind acceptance.kept -summary "<why>"`. It never blocks a
+close, never reaches the person and changes nothing by itself. The model is
+routing.md's `Work acceptance` row (Sonnet in a new workspace; a workspace
+without the row runs the executor's default), at most two reads per minute in
+the progress judge's loop (replay: `MEWLA_ACCEPTANCE_REPLAY=<copy> go test
+./brain -run TestAcceptanceReplay`, see the test).
 
 **Permission answers** reach Brain by the same lane (`brain/grant_answers.go`).
 A sealed permission card (granted, or Not now) writes its one line to a Work

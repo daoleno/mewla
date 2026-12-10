@@ -12,7 +12,8 @@ func (s *Store) routingGuidePath() string {
 }
 
 // RoutingGuidePath is routing.md. Watch reads its "Watch judgment" row and the
-// progress judge its "Work progress" row to pick who judges, and Calendar its
+// progress judge its "Work progress" row and the acceptance read its "Work
+// acceptance" row to pick who judges, and Calendar its
 // "Scheduled action" row to run a scheduled_action that names no choice of its
 // own; nothing else parses the file.
 func (s *Store) RoutingGuidePath() string { return s.routingGuidePath() }
@@ -34,6 +35,7 @@ Read before every mewla worker spawn and pass -executor, -model and -reasoning. 
 | Hard design or debugging | claude | the strongest available | high |
 | Watch judgment | claude | sonnet | low |
 | Work progress | claude | sonnet | low |
+| Work acceptance | claude | sonnet | low |
 `
 
 // DefaultRoutingGuide is the routing.md a new workspace starts with.

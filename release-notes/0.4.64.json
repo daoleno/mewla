@@ -1,0 +1,8 @@
+{
+  "version": "0.4.64",
+  "date": "2026-12-10",
+  "highlights": [],
+  "fixes": [
+    "Brain is told when it closes a Work short of your own bar for done."
+  ]
+}

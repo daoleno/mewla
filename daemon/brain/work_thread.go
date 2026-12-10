@@ -139,6 +139,13 @@ func (w hostWindow) holds(at time.Time) bool {
 
 var mewlaWorkLink = regexp.MustCompile(`mewla://brain/work/([0-9A-Za-z:_.-]+)`)
 
+// linksWork says a Work link's id names the Work: its whole id, or the short
+// form Brain also writes (12-10: "mewla://brain/work/0467588c"), at least
+// eight characters of its start.
+func linksWork(linkID, workID string) bool {
+	return linkID == workID || (len(linkID) >= 8 && strings.HasPrefix(workID, linkID))
+}
+
 // brainRowsAboutWork is the Brain thread's replies about a Work, by structure
 // only:
 //   - written in a Host turn that handled one of its events (the turn record
@@ -178,8 +185,8 @@ func brainRowsAboutWork(rows []TimelineItem, turns []TurnRecord, item Work, ids 
 		}
 		if !about {
 			for _, match := range mewlaWorkLink.FindAllStringSubmatch(row.Body, -1) {
-				if ids[match[1]] {
-					about = true
+				for id := range ids {
+					about = about || linksWork(match[1], id)
 				}
 			}
 		}

@@ -55,6 +55,10 @@ const (
 	NoOwnerNotFinished = "not_finished" // Brain read a result that is not finished, and nothing owns the rest
 	NoOwnerLeftovers   = "leftovers"    // closed done, but its result names something left undone
 	NoOwnerUnsettled   = "unsettled"    // nothing owns it and no judgment closed or kept it for a day
+	// NoOwnerUnchecked: Brain closed the Work done, or relayed its result,
+	// on less than a bar asks for (acceptance.go). Whatever owns the Work,
+	// the gap is Brain's to answer: listed once per claim.
+	NoOwnerUnchecked = "unchecked"
 )
 
 // WorkUnowned is what the no-owner list knows of one Work.
@@ -130,6 +134,10 @@ func (s *Service) ownerless(item Work, now time.Time) (OwnerlessWork, bool) {
 		return OwnerlessWork{}, false
 	}
 	entry := OwnerlessWork{WorkID: item.ID, Title: judgeClip(item.Title, 80), Status: item.Status}
+	if a := item.Acceptance; a != nil && a.Gap != "" && !a.Listed {
+		entry.Why, entry.Unmet, entry.Since = NoOwnerUnchecked, []string{a.Gap}, a.At
+		return entry, true
+	}
 	if item.Status == WorkDone {
 		unowned := item.Unowned
 		if unowned == nil || len(unowned.Leftovers) == 0 || unowned.LeftoversListed {
@@ -193,6 +201,9 @@ func (s *Service) ownerless(item Work, now time.Time) (OwnerlessWork, bool) {
 // once a day until it has an owner or is closed (Brain 12-04: otherwise
 // "Brain forgot" again). Leftovers are candidates for Brain to decide, once.
 func listedBefore(item Work, entry OwnerlessWork, now time.Time) bool {
+	if entry.Why == NoOwnerUnchecked {
+		return item.Acceptance != nil && item.Acceptance.Listed
+	}
 	unowned := item.Unowned
 	if entry.Why == NoOwnerLeftovers {
 		return unowned != nil && unowned.LeftoversListed
@@ -236,8 +247,12 @@ func (s *Service) noOwnerWorks(now time.Time, carried map[string]bool) (listed [
 		if len(entry.Unmet) > 3 {
 			entry.Unmet = append(entry.Unmet[:3:3], fmt.Sprintf("and %d more", len(entry.Unmet)-3))
 		}
+		// An acceptance gap is one sentence that says what is missing: it is
+		// read whole.
 		for index := range entry.Unmet {
-			entry.Unmet[index] = judgeClip(entry.Unmet[index], 60)
+			if entry.Why != NoOwnerUnchecked {
+				entry.Unmet[index] = judgeClip(entry.Unmet[index], 60)
+			}
 		}
 		listed = append(listed, entry)
 	}
@@ -340,7 +355,7 @@ func (s *Service) raiseNoOwner() error {
 	}
 	if _, _, err := s.store.AppendWorkEvent(WorkEvent{
 		WorkID: id, Kind: noOwnerEventKind, DedupeKey: id, SourceName: "Work owners",
-		Summary: noOwnerSummary(len(listed) + more), DetailsJSON: string(details),
+		Summary: noOwnerSummary(listed, more), DetailsJSON: string(details),
 		PayloadRef: "mewla brain work list --json", Actionable: true,
 	}); err != nil {
 		return err
@@ -353,7 +368,10 @@ func (s *Service) raiseNoOwner() error {
 	return s.deliverNoOwnerList(id)
 }
 
-const noOwnerNext = "For each Work listed, give it one owner or close it: close it if it is finished (work update -status done, or cancelled); send its Worker on, or spawn one; ask the person with -question when only they can decide; set -status waiting -wait-for \"<what>\" -until <time> when something will come; or give a leftover its own Work, calendar item or question."
+const noOwnerNext = "For each Work listed, give it one owner or close it: close it if it is finished (work update -status done, or cancelled); send its Worker on, or spawn one; ask the person with -question when only they can decide; set -status waiting -wait-for \"<what>\" -until <time> when something will come; or give a leftover its own Work, calendar item or question. " + uncheckedNext
+
+// uncheckedNext is what Brain does with an acceptance gap (why unchecked).
+const uncheckedNext = "For one listed as unchecked (you closed it or relayed its result on less than the Review policy, the person's own bar or the Work's acceptance asks for): reopen it and check what is missing, or, when what you checked is enough, keep it and say why: mewla brain work event -id <id> -kind acceptance.kept -summary \"<why it is enough>\"."
 
 // markListed records that Brain was handed the Work at its state.
 func (s *Store) markListed(entry OwnerlessWork, at time.Time) error {
@@ -361,6 +379,13 @@ func (s *Store) markListed(entry OwnerlessWork, at time.Time) error {
 		next := cloneWorkUnowned(item.Unowned)
 		if next == nil {
 			next = &WorkUnowned{}
+		}
+		if entry.Why == NoOwnerUnchecked {
+			if item.Acceptance != nil {
+				item.Acceptance = cloneWorkAcceptance(item.Acceptance)
+				item.Acceptance.Listed = true
+			}
+			return nil, false
 		}
 		if entry.Why == NoOwnerLeftovers {
 			next.LeftoversListed = true
@@ -460,12 +485,29 @@ func (s *Service) noOwnerBriefOf(id string) (noOwnerBrief, error) {
 	return brief, nil
 }
 
-func noOwnerSummary(count int) string {
-	noun := "Works have"
-	if count == 1 {
-		noun = "Work has"
+func noOwnerSummary(listed []OwnerlessWork, more int) string {
+	unchecked := 0
+	for _, entry := range listed {
+		if entry.Why == NoOwnerUnchecked {
+			unchecked++
+		}
 	}
-	return fmt.Sprintf("%d %s no owner. Give each one an owner or close it.", count, noun)
+	count := len(listed) + more
+	switch {
+	case unchecked == 0:
+		noun := "Works have"
+		if count == 1 {
+			noun = "Work has"
+		}
+		return fmt.Sprintf("%d %s no owner. Give each one an owner or close it.", count, noun)
+	case unchecked == count:
+		noun := "Works were"
+		if count == 1 {
+			noun = "Work was"
+		}
+		return fmt.Sprintf("%d %s accepted on less than a bar asks for. Check what is missing, or say why it is enough.", count, noun)
+	}
+	return fmt.Sprintf("%d Works need you: %d with no owner (give each one or close it), %d accepted on less than a bar asks for (check, or say why it is enough).", count, count-unchecked, unchecked)
 }
 
 // lastNoOwnerList is the newest no-owner list Work.

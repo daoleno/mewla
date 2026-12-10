@@ -74,6 +74,7 @@ import (
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/whatsnew"
 	"github.com/daoleno/mewla/daemon/work"
+	"github.com/google/uuid"
 	"golang.org/x/term"
 )
 
@@ -548,6 +549,21 @@ func runDaemon(args []string, stderr io.Writer) error {
 		})
 		brainService.SetProgressAsker(func(ctx context.Context, system, prompt, schema string) (json.RawMessage, float64, error) {
 			answer, usage, err := progressAsker.Ask(ctx, system, prompt, schema)
+			return answer, usage.CostUSD, err
+		})
+		// What a claim about a Work's result rests on is read on routing.md's
+		// "Work acceptance" row (acceptance.go).
+		acceptanceAsker := watch.NewAsker(watch.AskerOptions{
+			Task: "Work acceptance", RoutingPath: brainStore.RoutingGuidePath(), Workdir: filepath.Join(brainRoot, "judge-acceptance"),
+			Preferred: func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) },
+			BudgetUSD: "0.5", Effort: "low",
+		})
+		brainService.SetAcceptanceAsker(func(ctx context.Context, system, prompt, schema string) (json.RawMessage, float64, error) {
+			answer, usage, err := acceptanceAsker.Ask(ctx, system, prompt, schema)
+			if err == nil {
+				logger.Info("acceptance read", "model", usage.Models, "executor", usage.Executor, "input_tokens", usage.InputTokens,
+					"cache_read_tokens", usage.CacheReadTokens, "output_tokens", usage.OutputTokens, "cost_usd", usage.CostUSD, "ms", usage.DurationMS)
+			}
 			return answer, usage.CostUSD, err
 		})
 	}
@@ -2689,7 +2705,7 @@ func runBrainWorkClose(args []string, stderr io.Writer) error {
 	fs.Int64Var(&revision, "revision", 0, "exact current Work revision (default: the current one)")
 	fs.StringVar(&status, "status", "", "terminal status: done or cancelled")
 	fs.StringVar(&actor, "actor", "brain", "actor recording the terminal decision")
-	fs.StringVar(&reason, "reason", "", "what was checked: the final result the progress judge reads")
+	fs.StringVar(&reason, "reason", "", "what you checked and on what (the Worker's report, your own check, the live system): read by the acceptance read and the progress judge")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -2921,12 +2937,16 @@ func runBrainWorkEvent(args []string, stderr io.Writer) error {
 	fs.StringVar(&event.Kind, "kind", "", "event kind")
 	fs.StringVar(&event.DedupeKey, "dedupe", "", "stable dedupe key")
 	fs.StringVar(&event.PayloadRef, "payload", "", "optional payload/evidence reference")
+	fs.StringVar(&event.Summary, "summary", "", "what the event says, in one line (acceptance.kept: why what was checked is enough)")
 	fs.BoolVar(&event.Actionable, "actionable", false, "deliver this event to Brain now: it opens the Work's Review and wakes Brain once, or the command fails and says why")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	if strings.TrimSpace(event.DedupeKey) == "" {
+		event.DedupeKey = "cli:" + uuid.NewString() // one record per call
 	}
 	resp, err := callControl(cfg, control.Request{Type: "brain_work_event", BrainWorkEvent: &event})
 	if err != nil {

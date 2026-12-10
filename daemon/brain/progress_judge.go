@@ -76,15 +76,19 @@ type progressPending struct {
 }
 
 type progressJudge struct {
-	mu       sync.Mutex
-	ask      ProgressAskFunc
-	pending  map[string]progressPending
-	lastRun  map[string]time.Time
-	turns    map[string]string
-	failed   map[string]time.Time
-	wake     chan struct{}
-	loading  func(link WorkTranscriptLink) (work.CodexConversation, error)
-	inFlight bool
+	mu      sync.Mutex
+	ask     ProgressAskFunc
+	pending map[string]progressPending
+	lastRun map[string]time.Time
+	turns   map[string]string
+	failed  map[string]time.Time
+	// acceptanceAsk is the model the acceptance read asks (acceptance.go);
+	// acceptanceFailed is when each claim's read last failed.
+	acceptanceAsk    ProgressAskFunc
+	acceptanceFailed map[string]time.Time
+	wake             chan struct{}
+	loading          func(link WorkTranscriptLink) (work.CodexConversation, error)
+	inFlight         bool
 }
 
 // SetProgressAsker installs the model the progress judge asks. Without one no
@@ -187,6 +191,7 @@ func (s *Service) RunProgressJudge(ctx context.Context) {
 		case <-ticker.C:
 			if ticks%progressChangedEvery == 0 {
 				s.requestChanged()
+				s.requestAcceptance(ctx)
 			}
 			ticks++
 		case <-wake:

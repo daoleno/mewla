@@ -24,7 +24,7 @@ func TestEngineeringGuidanceGeneratedAndLazy(t *testing.T) {
 		t.Fatal(err)
 	}
 	agents := string(mustReadFile(t, store.workspaceInstructionsPath()))
-	if !strings.Contains(agents, "## Engineering Judgment") || len(agents) > 6380 { // 5780 + the file-link fact (2026-11-24, full path and any computer 11-25) + the person's message to a Worker (12-04) + a part per Work (12-04)
+	if !strings.Contains(agents, "## Engineering Judgment") || len(agents) > 6440 { // 5780 + the file-link fact (2026-11-24, full path and any computer 11-25) + the person's message to a Worker (12-04) + a part per Work (12-04) + unchecked results on the list (12-10)
 		t.Fatalf("standing guidance missing or oversized: %d bytes", len(agents))
 	}
 	// A person asked a Gemini Brain about two Works and could not tell the answers apart (12-04): each Work's part opens

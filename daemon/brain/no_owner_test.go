@@ -395,7 +395,7 @@ func TestNoOwnerListFitsTheEventInput(t *testing.T) {
 	}
 	details, _ := json.Marshal(noOwnerBrief{Works: listed, More: 30})
 	action := WorkReviewAction{EventID: "e", WorkID: "w", HandlingID: "h", ProviderTurnID: "p", DeliveryWorkRevision: 1,
-		Kind: noOwnerEventKind, Summary: noOwnerSummary(38), DetailsJSON: string(details)}
+		Kind: noOwnerEventKind, Summary: noOwnerSummary(make([]OwnerlessWork, 8), 30), DetailsJSON: string(details)}
 	if _, err := marshalDirectWorkEventInput(action, Work{Title: "Works with no owner", NextAction: noOwnerNext}); err != nil {
 		t.Fatal(err)
 	}

@@ -189,9 +189,12 @@ type Work struct {
 	// Unowned is what the no-owner list (no_owner.go) knows of the Work: the
 	// revision it was listed at, and what a done Work left undone. It is
 	// presentation state: setting it never moves Revision.
-	Unowned   *WorkUnowned `json:"unowned,omitempty"`
-	CreatedAt time.Time    `json:"created_at"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	Unowned *WorkUnowned `json:"unowned,omitempty"`
+	// Acceptance is the newest acceptance read of a claim about the Work's
+	// result (acceptance.go). Presentation state: it never moves Revision.
+	Acceptance *WorkAcceptance `json:"acceptance,omitempty"`
+	CreatedAt  time.Time       `json:"created_at"`
+	UpdatedAt  time.Time       `json:"updated_at"`
 }
 
 // WorkKept is a keep verdict: what the Work still waits on, in the judge's
@@ -492,13 +495,14 @@ type workRecord struct {
 	Recommended string `json:"recommended,omitempty"`
 	// SnoozedUntil hides the Work from Needs you until then. It is a user
 	// preference only: nothing is scheduled and elapsed time writes nothing.
-	SnoozedUntil *time.Time    `json:"snoozed_until,omitempty"`
-	Progress     *WorkProgress `json:"progress,omitempty"`
-	Shown        *WorkShown    `json:"shown,omitempty"`
-	Kept         *WorkKept     `json:"kept,omitempty"`
-	Unowned      *WorkUnowned  `json:"unowned,omitempty"`
-	CreatedAt    time.Time     `json:"created_at"`
-	UpdatedAt    time.Time     `json:"updated_at"`
+	SnoozedUntil *time.Time      `json:"snoozed_until,omitempty"`
+	Progress     *WorkProgress   `json:"progress,omitempty"`
+	Shown        *WorkShown      `json:"shown,omitempty"`
+	Kept         *WorkKept       `json:"kept,omitempty"`
+	Unowned      *WorkUnowned    `json:"unowned,omitempty"`
+	Acceptance   *WorkAcceptance `json:"acceptance,omitempty"`
+	CreatedAt    time.Time       `json:"created_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
 }
 
 type presentationDatabaseRecord struct {
@@ -541,6 +545,7 @@ func worksFromRecords(records []workRecord) []Work {
 			Shown:            cloneWorkShown(record.Shown),
 			Kept:             cloneWorkKept(record.Kept),
 			Unowned:          cloneWorkUnowned(record.Unowned),
+			Acceptance:       cloneWorkAcceptance(record.Acceptance),
 			CreatedAt:        record.CreatedAt,
 			UpdatedAt:        record.UpdatedAt,
 		})
@@ -1302,6 +1307,7 @@ func cloneWorks(items []Work) []Work {
 		out[index].Shown = cloneWorkShown(items[index].Shown)
 		out[index].Kept = cloneWorkKept(items[index].Kept)
 		out[index].Unowned = cloneWorkUnowned(items[index].Unowned)
+		out[index].Acceptance = cloneWorkAcceptance(items[index].Acceptance)
 	}
 	return out
 }
