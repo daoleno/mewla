@@ -28,8 +28,16 @@ const (
 	runtimeEvery  = 30 * time.Second
 	localEvery    = time.Minute
 	externalEvery = 7 * time.Minute
-	startupDelay  = 20 * time.Second
+	// stopGrace is how long the daemon's stop waits for a pass in flight. A
+	// pass waiting on an outbound read (a plugin's MCP session closing over a
+	// slow network) is left behind: the next start reads it again, its
+	// cursor having moved only after an answer. Every restart of the owner's
+	// dev daemon waited 4-6 s here (12-11), phones without it meanwhile.
+	stopGrace = 500 * time.Millisecond
 )
+
+// startupDelay is how long after the daemon starts the first pass runs.
+var startupDelay = 20 * time.Second
 
 // SessionLister reports live Sessions and their working directories.
 type SessionLister interface {
@@ -62,7 +70,8 @@ type Options struct {
 type Collector struct {
 	store       *Store
 	home        string
-	runtimeSeq  uint64 // last diag event collected; guarded by pass
+	runtimeSeq  uint64 // last diag event collected; guarded by runtimeMu
+	runtimeMu   sync.Mutex
 	works       WorkSource
 	admissions  AdmissionSource
 	sessions    SessionLister
@@ -196,17 +205,30 @@ func (c *Collector) Run(ctx context.Context) error {
 			return nil
 		case <-timer.C:
 		}
-		c.Collect(ctx, nil, false)
-		c.notify.tick()
+		pass := make(chan struct{})
+		go func() {
+			defer close(pass)
+			c.Collect(ctx, nil, false)
+			c.notify.tick()
+		}()
+		select {
+		case <-pass:
+		case <-ctx.Done():
+			select {
+			case <-pass:
+			case <-time.After(stopGrace):
+			}
+			c.finishRuntime()
+			return nil
+		}
 		timer.Reset(runtimeEvery)
 	}
 }
 
 // finishRuntime keeps the problems reported since the last pass when the
-// daemon stops; they would otherwise live only in memory.
+// daemon stops; they would otherwise live only in memory. It does not wait
+// for a pass still in flight (runtimeMu, not pass, guards what it reads).
 func (c *Collector) finishRuntime() {
-	c.pass.Lock()
-	defer c.pass.Unlock()
 	if _, err := c.collectRuntime(context.Background()); err != nil {
 		return
 	}

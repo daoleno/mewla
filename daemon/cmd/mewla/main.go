@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1857,6 +1858,7 @@ type runtimeOwner struct {
 type runtimeResult struct {
 	name string
 	err  error
+	at   time.Time
 }
 
 func runJoinedRuntime(parent context.Context, owners []runtimeOwner) error {
@@ -1872,12 +1874,14 @@ func runJoinedRuntime(parent context.Context, owners []runtimeOwner) error {
 		running.Add(1)
 		go func() {
 			defer running.Done()
-			results <- runtimeResult{name: owner.name, err: owner.run(ctx)}
+			err := owner.run(ctx)
+			results <- runtimeResult{name: owner.name, err: err, at: time.Now()}
 		}()
 	}
 
 	first := <-results
 	cancel()
+	cancelled := time.Now()
 	running.Wait()
 	close(results)
 
@@ -1886,6 +1890,7 @@ func runJoinedRuntime(parent context.Context, owners []runtimeOwner) error {
 	for result := range results {
 		all = append(all, result)
 	}
+	logRuntimeStop(cancelled, all)
 	for _, result := range all {
 		if result.err == nil ||
 			errors.Is(result.err, context.Canceled) ||
@@ -1895,6 +1900,23 @@ func runJoinedRuntime(parent context.Context, owners []runtimeOwner) error {
 		return fmt.Errorf("%s error: %w", result.name, result.err)
 	}
 	return nil
+}
+
+// logRuntimeStop says how long each runtime owner took to stop once the
+// runtime ended, slowest first: phones are without the daemon from then until
+// the next process listens, so a slow stop is time they wait.
+func logRuntimeStop(cancelled time.Time, results []runtimeResult) {
+	sorted := append([]runtimeResult(nil), results...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].at.After(sorted[j].at) })
+	parts := make([]string, 0, len(sorted))
+	for _, result := range sorted {
+		took := result.at.Sub(cancelled)
+		if took < 0 {
+			took = 0
+		}
+		parts = append(parts, strings.ReplaceAll(result.name, " ", "_")+"="+took.Round(10*time.Millisecond).String())
+	}
+	logger.Info("runtime stopped", slog.Duration("took", time.Since(cancelled).Round(10*time.Millisecond)), slog.String("owners", strings.Join(parts, " ")))
 }
 
 func runUpdateCommand(args []string, stderr io.Writer) error {

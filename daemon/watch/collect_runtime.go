@@ -22,8 +22,10 @@ const (
 )
 
 // collectRuntime turns the diag events reported since the last pass into
-// signals. It runs inside a pass, which holds c.pass.
+// signals. It runs inside a pass, and once more when the daemon stops.
 func (c *Collector) collectRuntime(ctx context.Context) (int, error) {
+	c.runtimeMu.Lock()
+	defer c.runtimeMu.Unlock()
 	events, dropped := diag.After(c.runtimeSeq)
 	if len(events) == 0 {
 		return 0, ctx.Err()
