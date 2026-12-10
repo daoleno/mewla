@@ -47,7 +47,7 @@ func TestStartupRecoveryBatchesPresentationAndPreservesHistory(t *testing.T) {
 	// An interrupted presentation commit must not publish the new cards.
 	failure := errors.New("fixture disk failure")
 	store.presentationFault = func() error { return failure }
-	if err := store.rebuildFSMProjections(); !errors.Is(err, failure) {
+	if err := store.rebuildFSMProjections(nil); !errors.Is(err, failure) {
 		t.Fatalf("lost write error: %v", err)
 	}
 	after, timelineAfter := storeImage(t, store)
@@ -56,7 +56,7 @@ func TestStartupRecoveryBatchesPresentationAndPreservesHistory(t *testing.T) {
 	}
 	writes := 0
 	store.presentationFault = func() error { writes++; return nil }
-	if err := store.rebuildFSMProjections(); err != nil {
+	if err := store.rebuildFSMProjections(nil); err != nil {
 		t.Fatal(err)
 	}
 	if writes != 1 {
@@ -82,7 +82,7 @@ func TestStartupRecoveryBatchesPresentationAndPreservesHistory(t *testing.T) {
 		t.Fatalf("history=%d cards=%d", history, cards)
 	}
 	first, firstTimeline := storeImage(t, store)
-	if err := store.rebuildFSMProjections(); err != nil {
+	if err := store.rebuildFSMProjections(nil); err != nil {
 		t.Fatal(err)
 	}
 	second, secondTimeline := storeImage(t, store)

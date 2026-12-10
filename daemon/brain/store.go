@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,14 +123,19 @@ func NewStore(root string) (*Store, error) {
 		subs: map[int]chan WorkChange{},
 		now:  time.Now,
 	}
+	timing := newOpenTiming()
 	if err := os.MkdirAll(store.statePath(), 0o700); err != nil {
 		return nil, err
 	}
-	db, err := openBrainDatabase(filepath.Join(store.statePath(), stateDatabaseName))
+	dbPath := filepath.Join(store.statePath(), stateDatabaseName)
+	warmDatabaseFile(dbPath)
+	timing.lap("warm")
+	db, err := openBrainDatabase(dbPath)
 	if err != nil {
 		return nil, err
 	}
 	store.db = db
+	timing.lap("open")
 	image, generation, err := readPresentationImage(db)
 	if err != nil {
 		_ = db.Close()
@@ -137,6 +143,7 @@ func NewStore(root string) (*Store, error) {
 	}
 	store.presentation, store.presentationGen = image, generation
 	store.presentationSeq = 1
+	timing.lap("image")
 	// The canonical delegated-Work lifecycle engine keeps its Event log and
 	// Work rows in the same database. Startup reads the current rows
 	// directly; reducer determinism remains an audit/test property.
@@ -146,20 +153,66 @@ func NewStore(root string) (*Store, error) {
 		return nil, fmt.Errorf("open work lifecycle engine: %w", err)
 	}
 	store.fsm = fsm
+	timing.lap("lifecycle")
 	// The engine shares the Store clock (read dynamically through nowUTC), so
 	// supervisor sweeps and event timestamps follow the same time authority.
 	fsm.SetNow(store.nowUTC)
 	if err := store.ensureFiles(); err != nil {
 		return nil, err
 	}
-	if err := store.rebuildFSMProjections(); err != nil {
+	timing.lap("files")
+	if err := store.rebuildFSMProjections(timing); err != nil {
 		// Lifecycle already recovered. Derived read-model repair must not
 		// prevent the daemon from starting: a stale or historical projection
 		// row is not process-fatal.
 		logger.Warn("could not repair Lifecycle projections", applog.Err(err))
 	}
+	logger.Info("Brain store opened", slog.String("stages", timing.String()))
 	return store, nil
 }
+
+// warmDatabaseFile reads the database and its WAL once, front to back, before
+// the store loads them. SQLite reads the image page by page in tree order:
+// on a file the kernel has dropped from its cache during a long uptime that
+// is a few hundred MB of scattered small reads, 6.6 s against 1.4 s warm on a
+// 596 MB brain.db, and the daemon listens only after the load. One
+// sequential pass costs 0.2-0.3 s on that file and makes the load a warm one.
+// A file that is not there yet is nothing to warm.
+func warmDatabaseFile(path string) {
+	buf := make([]byte, 4<<20)
+	for _, name := range []string{path, path + "-wal"} {
+		file, err := os.Open(name)
+		if err != nil {
+			continue
+		}
+		for {
+			if _, err := file.Read(buf); err != nil {
+				break
+			}
+		}
+		_ = file.Close()
+	}
+}
+
+// openTiming says where a Brain store's open went: the daemon listens only
+// after it, so on every restart phones wait for it.
+type openTiming struct {
+	last  time.Time
+	parts []string
+}
+
+func newOpenTiming() *openTiming { return &openTiming{last: time.Now()} }
+
+func (t *openTiming) lap(name string) {
+	if t == nil {
+		return
+	}
+	now := time.Now()
+	t.parts = append(t.parts, name+"="+now.Sub(t.last).Round(10*time.Millisecond).String())
+	t.last = now
+}
+
+func (t *openTiming) String() string { return strings.Join(t.parts, " ") }
 
 // FSM exposes the canonical Work lifecycle engine for supervisor loops.
 func (s *Store) FSM() *lifecycle.Engine {

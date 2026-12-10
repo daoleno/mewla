@@ -617,7 +617,7 @@ func (s *Store) ResolveInputAdmission(resolution watcher.InputAdmissionResolutio
 // crash/restart. Work rows are projected before provider-facing Turn rows, so
 // projection validation never mistakes accepted-but-not-admitted input for an
 // active Attempt.
-func (s *Store) rebuildFSMProjections() error {
+func (s *Store) rebuildFSMProjections(timing *openTiming) error {
 	if s == nil || s.fsm == nil {
 		return fmt.Errorf("brain store is not configured")
 	}
@@ -634,6 +634,7 @@ func (s *Store) rebuildFSMProjections() error {
 	if err != nil {
 		return err
 	}
+	timing.lap("repair_load")
 	now := s.nowUTC()
 	database.indexForSync()
 	for _, st := range states {
@@ -676,14 +677,18 @@ func (s *Store) rebuildFSMProjections() error {
 			return fmt.Errorf("bind accepted Work projection %s: %w", st.ID, err)
 		}
 	}
+	timing.lap("repair_project")
 	if err := s.persistPresentationLocked(database); err != nil {
 		return err
 	}
+	timing.lap("repair_persist")
 	workIDs := make([]string, 0, len(states))
 	for _, st := range states {
 		workIDs = append(workIDs, string(st.ID))
 	}
-	return s.rebuildWorkCardsLocked(database, workIDs)
+	err = s.rebuildWorkCardsLocked(database, workIDs)
+	timing.lap("repair_cards")
+	return err
 }
 
 func (s *Store) fsmAdmission(sessionID, proposedTurnID string) (*lifecycle.State, *lifecycle.AdmissionState, error) {

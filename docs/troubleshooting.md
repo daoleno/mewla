@@ -96,6 +96,10 @@ still had no row 45 seconds later. A connection that dropped without a clean
 close is logged as `client connection lost ... device=<id> cause=<who>` (a debug
 line when the phone closed it, a warning for the other causes), and so is any
 connection that was sent more than 1 MiB, even when it ended cleanly.
+A phone that waits long after a daemon restart (`why=restarting`) has two
+lines to read: `runtime stopped took=... owners=...` says which part of the old
+daemon held the stop, and `listening after=... stages=...` with `Brain store
+opened stages=...` says where the new one spent its start.
 The cause says which end hung up:
 
 - `peer-closed`: the phone, or something between it and the daemon (a tunnel,
