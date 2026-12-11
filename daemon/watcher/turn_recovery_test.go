@@ -159,6 +159,75 @@ func TestPaneShowsBackgroundWorkReadsOnlyFooter(t *testing.T) {
 	}
 }
 
+// 12-11 Work 2e15c4f9: Claude Code draws a subagent panel (one row per
+// subagent) under its footer. With two subagents the footer's "· 1 shell"
+// was the fourth line from the bottom and the Worker, waiting on a build
+// lock, was reported stopped ~95 s after each turn. The pane is the live
+// capture's shape.
+func TestPaneShowsBackgroundWorkReadsTheSubagentPanel(t *testing.T) {
+	rule := strings.Repeat("─", 120)
+	conversation := "● Gap 7's test run gave up again while waiting for the build lock. I sent a progress update with a\n  3600 lease and am waiting for both.\n\n✻ Worked for 7s · done 0:20\n\n"
+	footer := "  ⏵⏵ bypass permissions on · 1 shell · /tasks to see subagents · esc to interrupt · ↓ to manage\n\n"
+	twoAgents := conversation + rule + "\n❯ \n" + rule + "\n" + footer +
+		"  ● main\n  ◯ general-purpose  waiting on 1 shell, 1 monitor · Draft NSH android.minSdk change · since 22:17\n" +
+		"  ◯ general-purpose  waiting on 2 shells · Draft NSH JSX spread fix · since 22:19"
+	if !paneShowsBackgroundWork(twoAgents) {
+		t.Fatal("the footer above a two-row subagent panel was not read")
+	}
+	panelOnly := conversation + rule + "\n❯ \n" + rule + "\n  ⏵⏵ bypass permissions on · esc to interrupt\n\n" +
+		"  ● main\n  ◯ general-purpose  waiting on 2 shells · Draft NSH JSX spread fix · since 22:19\n" +
+		"  ◯ general-purpose  working · Draft gap 9 · since 0:31\n  ◯ general-purpose  working · Draft gap 10 · since 0:32"
+	if !paneShowsBackgroundWork(panelOnly) {
+		t.Fatal("a subagent waiting on its shells was not counted as background work")
+	}
+	ended := "● Done.\n\n✻ Cooked for 10s · done 22:58 · 3 shells, 1 monitor still running\n\n● All of it finished.\n\n" +
+		rule + "\n❯ \n" + rule + "\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt\n\n  ● main"
+	if paneShowsBackgroundWork(ended) {
+		t.Fatal("background work the scrollback names above the prompt box was counted as running")
+	}
+}
+
+// Brain 12-12: a Worker that declared --lease 3600 on its turn is not stopped
+// 95 s after its provider turn ends, even idle at its prompt with nothing in
+// its footer. It is told to Brain once that lease runs out. A lease declared
+// before the turn began is not this turn's.
+func TestSuperviseDelegatedTurnsHonoursALeaseTheWorkerDeclaredOnTheTurn(t *testing.T) {
+	ledger := &recoveryLedger{fakeTurnLedger: newFakeTurnLedger(), workID: "work-1"}
+	submits := []string{}
+	w := newRecoveryWatcher(ledger, &submits)
+	settled := time.Date(2026, 12, 11, 16, 0, 0, 0, time.UTC)
+	reported := settled.Add(-30 * time.Second)
+	checkIn := reported.Add(time.Hour)
+	stopped := func(at, progressAt time.Time) probedPollWorker {
+		item := stalledPollItem(at, settled, "a1", nil)
+		item.workerSnap.Command = "claude"
+		item.content = "● Queued behind the build lock; I'll report when the tests run.\n────\n❯ \n────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+		next := progressAt.Add(time.Hour)
+		item.workerSnap.LeaseSeconds, item.workerSnap.LastProgressAt, item.workerSnap.ExpectedNextCheckAt = 3600, &progressAt, &next
+		return item
+	}
+	grace := DefaultTurnRecoveryPolicy().StoppedAfter
+	for _, at := range []time.Time{settled.Add(10 * time.Second), settled.Add(grace + time.Second), settled.Add(30 * time.Minute), checkIn.Add(-time.Second)} {
+		w.superviseDelegatedTurns([]probedPollWorker{stopped(at, reported)})
+	}
+	if len(ledger.stalls) != 0 {
+		t.Fatalf("a Worker inside the lease it declared was reported stopped: %+v", ledger.stalls)
+	}
+	w.superviseDelegatedTurns([]probedPollWorker{stopped(checkIn.Add(time.Second), reported)})
+	if len(ledger.stalls) != 1 || ledger.stalls[0].Reason != "stopped" {
+		t.Fatalf("stalls = %+v, want one stop once the declared lease ran out", ledger.stalls)
+	}
+
+	earlier := &recoveryLedger{fakeTurnLedger: newFakeTurnLedger(), workID: "work-1"}
+	w = newRecoveryWatcher(earlier, &submits)
+	beforeTurn := settled.Add(-2 * time.Hour) // stalledPollItem's turn was accepted an hour before it settled
+	w.superviseDelegatedTurns([]probedPollWorker{stopped(settled.Add(10*time.Second), beforeTurn)})
+	w.superviseDelegatedTurns([]probedPollWorker{stopped(settled.Add(grace+20*time.Second), beforeTurn)})
+	if len(earlier.stalls) != 1 {
+		t.Fatalf("a lease from before the turn held off the stop: %+v", earlier.stalls)
+	}
+}
+
 // recoveryLedger is a durable in-memory Work Event store for the supervisor.
 type recoveryLedger struct {
 	*fakeTurnLedger
@@ -388,9 +457,10 @@ func TestPaneTailKeepsTheNewestLines(t *testing.T) {
 	}
 }
 
-// A provider that stopped without an error and sits idle at its prompt has
-// nothing left running that could still check in: Brain hears about it after
-// StoppedAfter, not after the Worker's declared lease or IdleAfter.
+// A provider that stopped without an error and sits idle at its prompt, with
+// no lease the Worker declared on this turn, has nothing left running that
+// could still check in: Brain hears about it after StoppedAfter, not after the
+// turn row's own grace or IdleAfter.
 func TestSuperviseDelegatedTurnsTellsBrainOnceWhenWorkerStopped(t *testing.T) {
 	ledger := &recoveryLedger{fakeTurnLedger: newFakeTurnLedger(), workID: "work-1"}
 	submits := []string{}

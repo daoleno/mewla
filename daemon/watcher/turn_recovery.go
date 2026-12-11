@@ -98,8 +98,10 @@ func ClassifyProviderError(failure ProviderActivityError) ProviderErrorClass {
 // between. A provider stop without any error escalates after IdleAfter, and
 // never before the Worker's own declared check-in deadline. A Worker whose
 // provider stopped and sits idle at its prompt is told to Brain after
-// StoppedAfter instead, whatever lease it declared: nothing is left running
-// that could still check in.
+// StoppedAfter instead, unless it declared a lease on this turn: then not
+// before that lease ends (Brain 12-12: a Worker that said --lease 3600 is
+// not stalled 95 s after its turn ends). Background work keeps it from being
+// a stall at all.
 type TurnRecoveryPolicy struct {
 	// UnclassifiedResumes is how many of Backoff's resumes an unclassified
 	// provider error gets before it escalates.
@@ -337,8 +339,30 @@ const TurnContinuationPrompt = "The previous response was cut off by a provider 
 // by their completion and is not stalled.
 var claudeBackgroundWorkRe = lazyre.New(`·\s*\d+\s+(?:background\s+)?(?:shells?|local agents?|agents?|tasks?|monitors?)\b`)
 
+// claudeSubagentWaitRe matches a row of Claude Code's subagent panel whose
+// agent waits on its own background work ("◯ general-purpose  waiting on 2
+// shells · Draft … · since 22:19").
+var claudeSubagentWaitRe = lazyre.New(`\bwaiting on\s+\d+\s+(?:background\s+)?(?:shells?|local agents?|agents?|tasks?|monitors?)\b`)
+
+// claudeStatusRuleRe is the rule under Claude Code's prompt box.
+var claudeStatusRuleRe = lazyre.New(`^[─━]{20,}$`)
+
+// claudeStatusRegionLines bounds how far below its rule Claude's status
+// region (the footer and one panel row per subagent) is read.
+const claudeStatusRegionLines = 12
+
+// paneShowsBackgroundWork reads Claude Code's live status: the footer under
+// its prompt box and the subagent panel below it. 12-11: with two subagents
+// the panel pushed the footer ("· 1 shell · /tasks …") out of the last three
+// lines, and a Worker waiting on a build lock was reported stopped every
+// ~95 s. Everything below the prompt box's last rule is the live status, so
+// all of it is read; the last three lines are read as before. Lines above the
+// rule are scrollback and may name background work that has since ended.
 func paneShowsBackgroundWork(pane string) bool {
 	lines := strings.Split(strings.ReplaceAll(pane, "\r\n", "\n"), "\n")
+	if statusRegionShowsBackgroundWork(lines) {
+		return true
+	}
 	seen := 0
 	for index := len(lines) - 1; index >= 0 && seen < 3; index-- {
 		line := strings.TrimSpace(lines[index])
@@ -349,6 +373,26 @@ func paneShowsBackgroundWork(pane string) bool {
 		if claudeBackgroundWorkRe.MatchString(line) {
 			return true
 		}
+	}
+	return false
+}
+
+func statusRegionShowsBackgroundWork(lines []string) bool {
+	seen := 0
+	for index := len(lines) - 1; index >= 0 && seen <= claudeStatusRegionLines; index-- {
+		line := strings.TrimSpace(lines[index])
+		if line == "" {
+			continue
+		}
+		if claudeStatusRuleRe.MatchString(line) {
+			for _, below := range lines[index+1:] {
+				if claudeBackgroundWorkRe.MatchString(below) || claudeSubagentWaitRe.MatchString(below) {
+					return true
+				}
+			}
+			return false
+		}
+		seen++
 	}
 	return false
 }
@@ -554,7 +598,9 @@ func (w *Watcher) superviseDelegatedTurns(results []probedPollWorker) {
 		}
 		deadline := stall.deadline
 		if stall.stopped && policy.StoppedAfter > 0 {
-			policy.IdleAfter, deadline = policy.StoppedAfter, time.Time{}
+			// The turn row's own default grace is not the Worker's word; a
+			// lease it declared on this turn is (declaredLeaseDeadline).
+			policy.IdleAfter, deadline = policy.StoppedAfter, stall.declaredLease
 		}
 		settledAt := stall.settledAt
 		if item.provider.Error == nil && idleSince.After(settledAt) {
@@ -654,6 +700,22 @@ type delegatedStall struct {
 	// stopped marks a live turn whose provider ended without an error and
 	// whose pane is idle at its prompt: the Worker has nothing left running.
 	stopped bool
+	// declaredLease is the check-in deadline the Worker itself declared
+	// (worker progress --lease) during this turn; zero if it declared none.
+	declaredLease time.Time
+}
+
+// declaredLeaseDeadline is the lease the Worker's latest progress report
+// declared, if that report came during the turn: a Worker that said it
+// checks in within the hour is not stopped while that hour runs, even idle at
+// its prompt. A report with no lease declares none, and the turn row's
+// default grace is the runtime's, not the Worker's.
+func declaredLeaseDeadline(worker classifier.Worker, turn TurnSnapshot) time.Time {
+	if worker.LeaseSeconds <= 0 || worker.ExpectedNextCheckAt == nil || worker.LastProgressAt == nil ||
+		worker.LastProgressAt.Before(turn.AcceptedAt) {
+		return time.Time{}
+	}
+	return *worker.ExpectedNextCheckAt
 }
 
 // turnRecoveryRecheck bounds how long a Session's stall decision is cached.
@@ -714,6 +776,7 @@ func stalledDelegatedTurn(item probedPollWorker) (delegatedStall, bool) {
 			return delegatedStall{}, false
 		}
 		stall.turnID, stall.deadline = turn.TurnID, turn.LeaseDeadline
+		stall.declaredLease = declaredLeaseDeadline(item.workerSnap, turn)
 		// A Blocked turn already holds an actionable request for Brain. A turn
 		// the agent itself said it ended (Claude's Stop hook) has stopped
 		// whatever its composer shows: Claude leaves a dim prompt suggestion
