@@ -295,12 +295,13 @@ func (l *ledgerRouter) callOrQueue(record lentSession, method string, args ledge
 	return reply, false, nil
 }
 
-// admissionCall reports whether a ledger method is part of handing an input
-// over, which its sender waits for.
+// admissionCall reports whether a ledger method is made only while handing
+// an input over, which its sender waits for. Pending, resolve and ambiguity
+// calls are also made by the watcher's own sweeps, which must not stall a
+// minute on a busy owner; they keep ledgerCallTimeout.
 func admissionCall(method string) bool {
 	switch method {
-	case ledgerPrepareAdmission, ledgerAdmission, ledgerPendingAdmissions, ledgerResolveAdmission,
-		ledgerAbortAdmission, ledgerMarkAmbiguous, ledgerAbortUnmarked, ledgerTransportStarted:
+	case ledgerPrepareAdmission, ledgerAdmission, ledgerAbortAdmission, ledgerAbortUnmarked, ledgerTransportStarted:
 		return true
 	}
 	return false
@@ -659,7 +660,10 @@ func (m *Manager) flushFacts(ctx context.Context, key string) {
 		}
 		fact := m.state.Facts[index]
 		m.mu.Unlock()
-		callCtx, cancel := context.WithTimeout(ctx, ledgerCallTimeout)
+		// Nobody waits on a kept fact, so the owner gets the long deadline:
+		// a short one under the load that made it wait would only send it
+		// again and again, each time adding to that load.
+		callCtx, cancel := context.WithTimeout(ctx, ledgerAdmissionTimeout)
 		var reply ledgerReply
 		err := m.Call(callCtx, key, methodLedger, ledgerCall{Method: fact.Method, Args: fact.Args}, &reply)
 		cancel()
