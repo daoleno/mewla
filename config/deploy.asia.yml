@@ -1,0 +1,86 @@
+# The Asia relay (Hong Kong): only the relay accessory, no account role.
+# Runbook: docs/internal/mewla-relay.md, "Asia region".
+#
+#   hk.connect.mewla.ai:8443  relay control plane (daemons that declare relay-dns)
+#   *.hk.m.mewla.ai:443       relay -> a computer, TLS passed through untouched
+#   <label>.m.mewla.ai:443    the same, for a computer whose override record
+#                             the account service points here
+#
+# Boot: MEWLA_LINK_VERSION=<sha already loaded on the host>
+#   kamal accessory boot relay -c config/deploy.asia.yml
+# Upgrade: stop / remove_container / boot, as for Quebec. The image is loaded
+# on the host by hand (docker save | zstd | ssh ... docker load); this host has
+# no registry tunnel.
+minimum_version: 2.12.0
+
+service: mewla-link-asia
+primary_role: relay
+image: daoleno/mewla-link
+
+# Kamal requires a role; nothing is deployed to it. Only the accessory runs.
+servers:
+  relay:
+    hosts:
+      - 47.242.53.242
+    proxy: false
+
+registry:
+  server: localhost:5555
+
+builder:
+  arch: amd64
+  dockerfile: daemon/Dockerfile.link
+
+ssh:
+  user: ubuntu
+  keys:
+    - ~/.ssh/id_ed25519_lenscan
+  keys_only: true
+
+accessories:
+  relay:
+    image: localhost:5555/daoleno/mewla-link:<%= ENV.fetch("MEWLA_LINK_VERSION", "latest") %>
+    host: 47.242.53.242
+    # Same limits as Quebec. No -sni-route: connect.mewla.ai, mail and TURN
+    # stay in Quebec. TURN credentials are signed with Quebec's shared secret
+    # and name Quebec's TURN server, so Screen video works for computers here.
+    cmd: >-
+      /usr/local/bin/mewla-relay
+      -client-addr=:443
+      -control-addr=:8443
+      -operator-addr=:8080
+      -tls-cert=/run/mewla-link/relay.crt
+      -tls-key=/run/mewla-link/relay.key
+      -grant-public-key-file=/run/mewla-link/grant.pub
+      -max-clients=4096
+      -max-clients-per-route=32
+      -max-client-handshakes=8192
+      -max-connector-handshakes=1024
+      -turn-secret-file=/run/mewla-link/turn.secret
+      -turn-url=turn:turn.connect.mewla.ai:3478?transport=udp
+      -turn-url=turn:turn.connect.mewla.ai:3478?transport=tcp
+      -turn-url=turns:turn.connect.mewla.ai:443?transport=tcp
+    files:
+      # Gitignored. hk/ is this relay's own control certificate (P-256, SAN
+      # hk.connect.mewla.ai); grant.pub and turn.secret are Quebec's.
+      - local: .kamal/files/hk/relay.crt
+        remote: /run/mewla-link/relay.crt
+        mode: "0644"
+      - local: .kamal/files/hk/relay.key
+        remote: /run/mewla-link/relay.key
+        mode: "0600"
+      - local: .kamal/files/grant.pub
+        remote: /run/mewla-link/grant.pub
+        mode: "0644"
+      - local: .kamal/files/turn.secret
+        remote: /run/mewla-link/turn.secret
+        mode: "0600"
+    options:
+      # The uploaded files belong to the host's ubuntu user, uid 1001 here.
+      user: "1001:1001"
+      # The cloud firewall allows 22, 80, 443, 8443 and ICMP. Metrics only on
+      # the host's loopback.
+      publish:
+        - "0.0.0.0:443:443"
+        - "0.0.0.0:8443:8443"
+        - "127.0.0.1:9180:8080"

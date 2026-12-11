@@ -251,7 +251,7 @@ GeoDNS/Anycast may steer a region hostname to its regional process, with
 Pairing V2. Do not build a custom backbone, SD-WAN, or P2P/NAT traversal layer
 for this MVP.
 
-## Asia region (code built, not deployed)
+## Asia region (Hong Kong)
 
 Why: a phone and Mac in China reach the one relay in Quebec through two
 trans-Pacific hops, so even a 3 KB Screen update takes 650 to 1000 ms to be
@@ -305,6 +305,33 @@ an end-to-end test with two fake relays and the real service
 the hostname points at it, a new admission goes through it under its domain,
 and when that relay stops the daemon moves to the default relay and the record
 is deleted.
+
+Deployed 2026-12-11: Aliyun (aliyun.com) Hong Kong Simple Application Server,
+容量型 2 vCPU / 2 GiB, Ubuntu 26.04, `47.242.53.242`, BGP line, no traffic
+fee, 200 Mbit/s peak. From China Telecom (Chengdu) at the evening peak:
+90 ms and 1.3% loss, against Quebec's 310 ms and 16 to 21% loss. The cheaper
+国际型 plans are "BGP (non-China-optimized)": an Aliyun Hong Kong address on
+that kind of route leaves China Telecom over its ordinary international
+backbone (one hop at 294 ms), so they are no nearer than Quebec. What differs
+from the plan below:
+
+- Kamal accepts an accessories-only config only with a role in `servers`
+  (`primary_role: relay`, a host, `proxy: false`); nothing is deployed to it.
+- The Aliyun image has `admin` as uid 1000, so `ubuntu` is 1001 and the
+  accessory runs as `1001:1001`. The deploy user was created through the
+  console's 命令助手 (no password login); Docker is Ubuntu's `docker.io`.
+- The cloud firewall (console, not the host) allows 22, 80, 443, 8443 and ICMP.
+- The image is loaded by hand: `ssh <quebec> "docker save
+  localhost:5555/daoleno/mewla-link:$V | zstd" | ssh ubuntu@47.242.53.242
+  "zstd -d | sudo docker load"`, then the stop / remove_container / boot
+  sequence with `-c config/deploy.asia.yml`.
+- The relay issues TURN credentials with Quebec's `turn.secret` and names
+  Quebec's TURN server, so Screen video works for computers registered here.
+- Its certificate is `.kamal/files/hk/relay.{crt,key}` (backup in
+  `~/.config/mewla-remote/backup/hk/`). The account service reads it from
+  `/home/ubuntu/mewla-link-asia/hk-relay.crt` on the Quebec host, copied there
+  by hand; replace both together.
+- Health: `ssh ubuntu@47.242.53.242 curl -fsS http://127.0.0.1:9180/readyz`.
 
 Choosing the region: from the Mac, `scripts/screen-video-mac.sh` takes 20 TLS
 handshakes to public endpoints in Hong Kong, Tokyo and Singapore, with and

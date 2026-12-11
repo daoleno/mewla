@@ -31,6 +31,7 @@ servers:
       -public-url=https://connect.mewla.ai
       -client-domain=m.mewla.ai
       -relay=name=main,control=connect.mewla.ai:8443,server-name=connect.mewla.ai,ca-file=/run/mewla-link/relay.crt
+      -relay=name=hk,control=hk.connect.mewla.ai:8443,server-name=hk.connect.mewla.ai,ca-file=/run/mewla-link/hk-relay.crt,ip=47.242.53.242,client-domain=hk.m.mewla.ai,feature=relay-dns
       -tls-addr=:8443
       -proxy-protocol
       -dns-provider=cloudflare
@@ -63,6 +64,9 @@ volumes:
   - mewla-link-account:/var/lib/mewla-account
   # The relay's self-signed control certificate, uploaded with the relay.
   - /home/ubuntu/mewla-link-relay/run/mewla-link/relay.crt:/run/mewla-link/relay.crt:ro
+  # The Asia relay's control certificate (config/deploy.asia.yml), copied
+  # here by hand; the service pins it for computers it offers that relay.
+  - /home/ubuntu/mewla-link-asia/hk-relay.crt:/run/mewla-link/hk-relay.crt:ro
 
 # Same local registry pattern as Onlora: Kamal pushes to a registry on the
 # deploying machine and tunnels it to the host for the pull.
