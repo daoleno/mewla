@@ -23,9 +23,10 @@ type briefSettle struct {
 	// worker names the Worker in the log.
 	worker string
 	reach  func(turnID string) brain.SubmissionReach
-	// idle: the Worker is reachable and waits at an empty prompt (false
-	// while its computer cannot be asked).
-	idle func() bool
+	// idle: the Worker waits at an empty prompt. An error is a look that
+	// could not be made: on a link that carries one call in ten (mini-2,
+	// 12-11) that is most looks, and it is unknown, not busy.
+	idle func() (bool, error)
 	// resubmit sends the brief again under a new turn.
 	resubmit func() (string, error)
 	// steady is how long idle-and-untyped must hold before the brief is sent
@@ -60,7 +61,8 @@ func (b briefSettle) settle(ctx context.Context, turnID string, cause error) err
 			workLogger.Info("a remote Worker's brief arrived", applog.Session(b.worker), "turn", turnID, "resent", tries)
 			return nil
 		}
-		if b.idle() {
+		idle, lookErr := b.idle()
+		if lookErr == nil && idle {
 			if steadySince.IsZero() {
 				steadySince = time.Now()
 			} else if time.Since(steadySince) >= b.steady && b.reach(turnID) != brain.SubmissionSent {
@@ -79,7 +81,8 @@ func (b briefSettle) settle(ctx context.Context, turnID string, cause error) err
 				turnID, cause, steadySince = next, err, time.Time{}
 				continue
 			}
-		} else {
+		} else if lookErr == nil {
+			// Busy, or typing: the window starts again.
 			steadySince = time.Time{}
 		}
 		select {

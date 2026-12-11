@@ -45,7 +45,7 @@ type controlWatcher interface {
 	HasSession(target string) bool
 	// SessionIdleAtPrompt: nothing runs in the Session (watcher/session_idle.go).
 	SessionIdleAtPrompt(sessionID string) bool
-	ScreenAtEmptyPrompt(sessionID string) bool
+	ScreenAtEmptyPrompt(sessionID string) (bool, error)
 	ProbeSession(target string) (watcher.SessionPresence, error)
 	ResolveDelegatedAbsence(target string) (bool, error)
 	CreateSession(preferredTarget string, opts watcher.CreateSessionOptions) (string, error)

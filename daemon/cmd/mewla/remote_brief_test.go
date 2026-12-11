@@ -18,6 +18,9 @@ type fakeRemoteBrief struct {
 	reached map[string]brain.SubmissionReach
 	typed   int
 	sends   int
+	looks   int
+	// flaky fails two looks in three, as mini-2's link did.
+	flaky bool
 }
 
 func (f *fakeRemoteBrief) settle() briefSettle {
@@ -30,7 +33,15 @@ func (f *fakeRemoteBrief) settle() briefSettle {
 			}
 			return brain.SubmissionNone
 		},
-		idle: func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.linkUp && f.typed == 0 },
+		idle: func() (bool, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.looks++
+			if !f.linkUp || (f.flaky && f.looks%3 != 0) {
+				return false, errors.New("not connected")
+			}
+			return f.typed == 0, nil
+		},
 		resubmit: func() (string, error) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -86,5 +97,20 @@ func TestABriefThatCannotArriveFailsLoudly(t *testing.T) {
 	var unknown *errBriefUnknown
 	if !errors.As(err, &unknown) || f.typed != 0 {
 		t.Fatalf("a computer that never comes back: %v (typed %d)", err, f.typed)
+	}
+}
+
+// On a link that answers one look in three the window still closes: a look
+// that fails is unknown, not busy (12-11: mini-2 carried 1 call in 12 and the
+// brief was never sent again).
+func TestABriefIsSentAgainOverALinkThatDropsMostLooks(t *testing.T) {
+	f := &fakeRemoteBrief{linkUp: true, flaky: true, reached: map[string]brain.SubmissionReach{"turn:first": brain.SubmissionPrepared}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := f.settle().settle(ctx, "turn:first", errors.New("link dropped mid-submit")); err != nil {
+		t.Fatal(err)
+	}
+	if f.typed != 1 || f.sends != 1 {
+		t.Fatalf("typed %d times in %d sends", f.typed, f.sends)
 	}
 }

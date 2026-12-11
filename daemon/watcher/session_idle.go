@@ -58,16 +58,18 @@ func (w *Watcher) SessionIdleAtPrompt(sessionID string) bool {
 // prompt still on its way in: the caller owns that prompt and asks whether it
 // ever arrived (a brief lost in a link drop leaves its preparation pending,
 // and SessionIdleAtPrompt then never says idle).
-func (w *Watcher) ScreenAtEmptyPrompt(sessionID string) bool {
+// The error is a look that could not be made (its computer did not answer):
+// unknown, not busy.
+func (w *Watcher) ScreenAtEmptyPrompt(sessionID string) (bool, error) {
 	worker := w.GetWorker(strings.TrimSpace(sessionID))
 	if worker == nil {
-		return false
+		return false, fmt.Errorf("Session %s is not listed", sessionID)
 	}
 	content, err := w.CapturePaneContent(sessionID)
 	if err != nil {
-		return false
+		return false, err
 	}
-	return restOf(worker.Command, content, nil).idle
+	return restOf(worker.Command, content, nil).idle, nil
 }
 
 func (w *Watcher) lookAtRest(sessionID string) sessionRest {

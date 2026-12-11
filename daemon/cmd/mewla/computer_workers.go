@@ -285,7 +285,7 @@ func (a *controlApp) remoteBriefSettle(id, command, prompt, workID string) brief
 		reach:  func(turnID string) brain.SubmissionReach { return a.brainStore.SubmissionReached(id, turnID) },
 		// The screen, not SessionIdleAtPrompt: the lost brief's own pending
 		// preparation would keep that false for good (12-11, mini-2).
-		idle: func() bool { return a.watcher.ScreenAtEmptyPrompt(id) },
+		idle: func() (bool, error) { return a.watcher.ScreenAtEmptyPrompt(id) },
 		resubmit: func() (string, error) {
 			return a.submitWorkerHandoff(id, command, prompt, workID, true)
 		},
