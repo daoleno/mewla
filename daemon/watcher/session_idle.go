@@ -52,6 +52,24 @@ func (w *Watcher) SessionIdleAtPrompt(sessionID string) bool {
 	return w.lookAtRest(sessionID).idle
 }
 
+// ScreenAtEmptyPrompt reports whether a Session's screen, read here (from
+// its computer for a Worker on another one), sits at its agent's empty input
+// prompt with nothing working. Unlike SessionIdleAtPrompt it does not count a
+// prompt still on its way in: the caller owns that prompt and asks whether it
+// ever arrived (a brief lost in a link drop leaves its preparation pending,
+// and SessionIdleAtPrompt then never says idle).
+func (w *Watcher) ScreenAtEmptyPrompt(sessionID string) bool {
+	worker := w.GetWorker(strings.TrimSpace(sessionID))
+	if worker == nil {
+		return false
+	}
+	content, err := w.CapturePaneContent(sessionID)
+	if err != nil {
+		return false
+	}
+	return restOf(worker.Command, content, nil).idle
+}
+
 func (w *Watcher) lookAtRest(sessionID string) sessionRest {
 	sessionID = strings.TrimSpace(sessionID)
 	if _, alive, status := w.sessions().captureState(sessionID); !alive && status >= 0 && !w.agentRelaunch().holds(sessionID, "") {

@@ -209,6 +209,10 @@ func (w *fakeControlWatcher) SessionIdleAtPrompt(sessionID string) bool {
 	return w.idle[sessionID]
 }
 
+func (w *fakeControlWatcher) ScreenAtEmptyPrompt(sessionID string) bool {
+	return w.idle[sessionID]
+}
+
 func (w *fakeControlWatcher) HasSession(target string) bool {
 	presence, err := w.ProbeSession(target)
 	return err == nil && presence == watcher.SessionPresencePresent
