@@ -362,9 +362,12 @@ Rollout, drain-safe, in this order (the order is the safety):
    with the new code but **without** `-relay hk`. Nothing changes for anyone.
 3. Add the `-relay hk ...` flag and redeploy the account service. Only daemons
    that declare `relay-dns` are offered it, and only when their grant refreshes
-   (within an hour, or at the next restart). Watch `account: machine relay` in
-   `kamal logs`: a test computer reports `hk`, its record appears, a phone and
-   a browser reach it over Hong Kong.
+   (within an hour, or at the next restart). The service logs a report only at
+   debug level (`machine relay recorded`), so watch the records instead: a
+   computer that reports `hk` gets an exact `A <label>.m.mewla.ai` (TTL 60) to
+   the relay's address in Cloudflare, the relay's `mewla_link_active_routes`
+   rises, and a phone and a browser reach it over Hong Kong. A failed write is
+   logged at warn (`relay record failed`).
 4. Widen: nothing to do, every updated daemon picks the nearer relay itself.
 
 Rollback, in this order:
