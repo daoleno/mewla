@@ -28,10 +28,13 @@ export interface TransportPathInfo {
  * were up the whole day (relay log: the route registered only at the computer's restarts; no rejection).
  */
 export const LINK_UNREACHABLE_MESSAGE = "This phone could not reach Mewla Relay.";
+/** A dial failed and the host did not say at which step (a build before the hosts said so): only that much is known. */
+export const LINK_UNKNOWN_FAILURE_MESSAGE = "Mewla Relay could not be reached.";
 /** The relay answered and closed the connection before the computer did: the computer is not on it now. */
 export const LINK_OFFLINE_MESSAGE = "The computer is not on Mewla Relay. Keep mewla running and check its Mewla Relay connection.";
-/** The hosts' words for a dial the relay answered and then closed before the computer's TLS answered (LinkTransportHost). */
+/** The hosts' words (LinkTransportHost): a dial the relay answered and then closed before the computer's TLS answered; a dial that never connected. */
 const RELAY_CLOSED_MARK = "before the computer answered";
+const NO_CONNECTION_MARK = "could not connect to Mewla Relay";
 export const LINK_NEEDS_BUILD_MESSAGE = "Mewla Relay needs a current Android or iOS build. Update the app, then scan again.";
 const LINK_PAIRING_UNREACHABLE_MESSAGE =
   "Mewla Relay could not reach this computer. Keep mewla running, wait for Mewla Relay to show connected, then scan a fresh QR.";
@@ -205,7 +208,7 @@ async function chooseTransport(server: StoredServer, entry: Paths, epoch: number
           () => ({ relay: null }),
         ),
       ]);
-  let relayProblem = LINK_UNREACHABLE_MESSAGE;
+  let relayProblem = LINK_UNKNOWN_FAILURE_MESSAGE;
   const relayOrNull = () =>
     relayAttempt.catch((error: unknown) => {
       relayProblem = error instanceof Error ? error.message : relayProblem;
@@ -231,6 +234,7 @@ async function chooseTransport(server: StoredServer, entry: Paths, epoch: number
 async function measureRelay(server: StoredServer, entry: Paths, epoch: number): Promise<Selection> {
   const candidates = linkCandidates(server);
   let turnedAway = false;
+  let unknown = false;
   const attempts = await Promise.all(
     candidates.map(async (candidate, index) => {
       const tunnelKey = `server:${server.id}:${index}`;
@@ -239,7 +243,9 @@ async function measureRelay(server: StoredServer, entry: Paths, epoch: number): 
         const result = await tunnels().start(tunnelKey, parsed.hostname, parsed.port ? Number(parsed.port) : 443, server.transportPin!, "measure");
         return { candidate, tunnelKey, localOrigin: `ws://127.0.0.1:${result.port}`, rttMs: result.rttMs };
       } catch (error) {
-        if (error instanceof Error && error.message.includes(RELAY_CLOSED_MARK)) turnedAway = true;
+        const words = error instanceof Error ? error.message : "";
+        if (words.includes(RELAY_CLOSED_MARK)) turnedAway = true;
+        else if (!words.includes(NO_CONNECTION_MARK)) unknown = true;
         return null;
       }
     }),
@@ -247,7 +253,7 @@ async function measureRelay(server: StoredServer, entry: Paths, epoch: number): 
   const available = attempts
     .filter((attempt): attempt is NonNullable<typeof attempt> => attempt !== null)
     .sort((left, right) => left.rttMs - right.rttMs || left.candidate.name.localeCompare(right.candidate.name));
-  if (available.length === 0) throw new Error(turnedAway ? LINK_OFFLINE_MESSAGE : LINK_UNREACHABLE_MESSAGE);
+  if (available.length === 0) throw new Error(turnedAway ? LINK_OFFLINE_MESSAGE : unknown ? LINK_UNKNOWN_FAILURE_MESSAGE : LINK_UNREACHABLE_MESSAGE);
   const best = available[0]!;
   const selection: Selection = {
     path: "relay",

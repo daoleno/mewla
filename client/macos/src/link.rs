@@ -147,7 +147,7 @@ impl DialFailed {
         } else if self.connected && !matches!(self.error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
             "Mewla Relay closed the connection before the computer answered."
         } else {
-            "Mewla Relay could not be reached."
+            "This phone could not connect to Mewla Relay."
         }
     }
 }
@@ -771,7 +771,7 @@ mod tests {
     fn a_failed_measure_says_which_step_failed() {
         let tunnels = Tunnels::new(to_loopback());
         let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        assert_eq!(tunnels.start("server:a:0", "quiet-otter.link.test", nobody, &pin_hex(), "measure").unwrap_err(), "Mewla Relay could not be reached.");
+        assert_eq!(tunnels.start("server:a:0", "quiet-otter.link.test", nobody, &pin_hex(), "measure").unwrap_err(), "This phone could not connect to Mewla Relay.");
         // A relay with no computer behind it takes the connection and closes it.
         let relay = TcpListener::bind("127.0.0.1:0").unwrap();
         let closing = relay.local_addr().unwrap().port();

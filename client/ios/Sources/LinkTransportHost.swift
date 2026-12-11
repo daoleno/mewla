@@ -125,6 +125,7 @@ enum LinkTransportError: LocalizedError {
   case unavailable
   case closedBeforeComputer
   case pinMismatch
+  case noConnection
 
   var errorDescription: String? {
     switch self {
@@ -133,6 +134,7 @@ enum LinkTransportError: LocalizedError {
     case .unavailable: return "Mewla Relay could not be reached."
     case .closedBeforeComputer: return "Mewla Relay closed the connection before the computer answered."
     case .pinMismatch: return "Mewla Relay transport certificate pin mismatch."
+    case .noConnection: return "This phone could not connect to Mewla Relay."
     }
   }
 
@@ -142,7 +144,7 @@ enum LinkTransportError: LocalizedError {
     switch error {
     case .tls: return .closedBeforeComputer
     case .posix(let code) where code == .ECONNRESET || code == .ENOTCONN || code == .EPIPE: return .closedBeforeComputer
-    default: return .unavailable
+    default: return .noConnection
     }
   }
 }
@@ -458,7 +460,7 @@ private final class LinkTunnel: @unchecked Sendable {
     queue.asyncAfter(deadline: .now() + 5) {
       guard once.claim() else { return }
       connection.cancel()
-      completion(.failure(LinkTransportError.unavailable))
+      completion(.failure(LinkTransportError.noConnection))
     }
   }
 
