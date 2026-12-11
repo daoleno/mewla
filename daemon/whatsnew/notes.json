@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.66",
+      "date": "2026-12-11",
+      "highlights": [],
+      "fixes": [
+        "Adding and allowing computers works from a Shell you open in the app."
+      ]
+    },
+    {
       "version": "0.4.65",
       "date": "2026-12-11",
       "highlights": [],
