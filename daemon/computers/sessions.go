@@ -85,7 +85,19 @@ type lentSession struct {
 	SpawnKey string `json:"spawn_key,omitempty"`
 	Name     string `json:"name,omitempty"`
 	Executor string `json:"executor,omitempty"`
+	// DisownedAt is when its computer first answered that it has no such
+	// Worker. It is closed disownGrace later unless that computer asks for
+	// it first (a start whose answer it never got, asked again).
+	DisownedAt *time.Time `json:"disowned_at,omitempty"`
 }
+
+// A Session its owner says it never had is kept this long for the owner to
+// ask for it again, then closed: nobody can give it work or hear its end, and
+// kept as this computer's own it ran idle for good (12-11: five on a Mac).
+var (
+	disownGrace = 10 * time.Minute
+	disownSweep = time.Minute
+)
 
 // SpawnRequest asks another computer to start a Worker for this one. The
 // executor, model and directory are checked there, against that computer's
@@ -607,8 +619,23 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 	if m.sess == nil || m.sess.spawn == nil {
 		return nil, CodedError("unavailable", "this computer does not run Workers for other computers")
 	}
-	if again, ok := m.spawnedBefore(peer, req.Key); ok {
-		return again, nil
+	// A repeat of a start still under way (its answer was lost with the
+	// channel it came on) waits for that start and is answered with its
+	// Worker, never a second Session.
+	for {
+		if again, ok := m.spawnedBefore(peer, req.Key); ok {
+			return again, nil
+		}
+		wait, done := m.startingSpawn(peer, req.Key)
+		if wait == nil {
+			defer done()
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-wait:
+		}
 	}
 	contextDir, err := m.lentContextDir(peer, req.Context, req.ContextName)
 	if err != nil {
@@ -628,8 +655,11 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 	}
 	m.mu.Lock()
 	// The caller was removed, or its channel ended, while the Session
-	// started: nobody would own it, so it does not stay (review fix 5).
-	if !m.knownKeyLocked(peer.Key) || !m.allowedLocked(peer.DaemonID) || ctx.Err() != nil {
+	// started: nobody would own it, so it does not stay (review fix 5). A
+	// start with a key stays when only its channel ended: its caller asks
+	// again on the next channel and gets it, and one that never does is
+	// closed once it answers that it has no such Worker.
+	if !m.knownKeyLocked(peer.Key) || !m.allowedLocked(peer.DaemonID) || (ctx.Err() != nil && record.SpawnKey == "") {
 		m.mu.Unlock()
 		_ = m.sess.watcher.KillSession(spawned.Session)
 		return nil, CodedError("not_paired", "%s was removed or went away while its Worker started; the Worker was stopped", peerNameOr(peer))
@@ -657,7 +687,71 @@ func (m *Manager) lentFor(peer Peer, id string) (lentSession, error) {
 	if !ok || record.PeerKey != peer.Key || !m.knownKeyLocked(peer.Key) {
 		return lentSession{}, CodedError("not_found", "no such Worker on this computer")
 	}
+	m.reclaimedLocked(&record, peer.Name)
 	return record, nil
+}
+
+// reclaimedLocked keeps a Session its owner said it did not have, now that
+// the owner asked for it after all.
+func (m *Manager) reclaimedLocked(record *lentSession, owner string) {
+	if record.DisownedAt == nil {
+		return
+	}
+	record.DisownedAt = nil
+	m.state.Lent[record.ID] = *record
+	m.saveLocked()
+	logger.Info("computer asked for a Worker it had said it did not have; it stays", applog.Computer(owner), applog.Session(record.Session), "worker", record.ID)
+}
+
+// startingSpawn marks the start of peer's spawn key under way: the first
+// caller gets a nil wait and must call done when its start has ended; a later
+// one gets a wait that closes then.
+func (m *Manager) startingSpawn(peer Peer, key string) (<-chan struct{}, func()) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return nil, func() {}
+	}
+	id := peer.Key + "\x00" + key
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if wait, busy := m.starting[id]; busy {
+		return wait, nil
+	}
+	if m.starting == nil {
+		m.starting = map[string]chan struct{}{}
+	}
+	ch := make(chan struct{})
+	m.starting[id] = ch
+	return nil, func() {
+		m.mu.Lock()
+		delete(m.starting, id)
+		m.mu.Unlock()
+		close(ch)
+	}
+}
+
+// closeDisowned closes the Sessions whose owner said, longer than
+// disownGrace ago, that it has no such Worker.
+func (m *Manager) closeDisowned(now time.Time) {
+	if m.sess == nil {
+		return
+	}
+	m.mu.Lock()
+	var due []lentSession
+	for id, record := range m.state.Lent {
+		if record.DisownedAt != nil && now.Sub(*record.DisownedAt) >= disownGrace {
+			due = append(due, record)
+			delete(m.state.Lent, id)
+		}
+	}
+	if len(due) > 0 {
+		m.saveLocked()
+	}
+	m.mu.Unlock()
+	for _, record := range due {
+		err := m.sess.watcher.KillSession(record.Session)
+		logger.Info("closed a Session its computer said it never had", applog.Computer(m.PeerName(record.PeerKey)), applog.Session(record.Session), "worker", record.ID, "disowned_for", now.Sub(*record.DisownedAt).Round(time.Second), applog.Err(err))
+	}
 }
 
 // lentBySession finds the lent record of a local Session.
@@ -796,19 +890,24 @@ func (m *Manager) resyncLent(key string) {
 	}
 }
 
-// disowned releases a Worker whose owner answers that it has no such Worker:
-// a start it gave up on before the answer came (its Work says the start
-// failed), or its state was reset. The Session keeps running here as this
-// computer's own, as when its owner is removed.
+// disowned marks a Worker whose owner answers that it has no such Worker: a
+// start it gave up on before the answer came (its Work says the start
+// failed), one whose answer it has not taken in yet, or its state was reset.
+// The owner may still ask for it (a repeat of the start, or once the answer
+// is in); otherwise it is closed disownGrace later, since nobody can reach it.
 func (m *Manager) disowned(id string) {
 	m.mu.Lock()
 	record, ok := m.state.Lent[id]
-	m.mu.Unlock()
-	if !ok {
+	if !ok || record.DisownedAt != nil {
+		m.mu.Unlock()
 		return
 	}
-	logger.Info("computer has no such Worker; its Session keeps running here as this computer's own", applog.Computer(m.PeerName(record.PeerKey)), applog.Session(record.Session), "worker", id)
-	m.dropLent(id)
+	now := time.Now().UTC()
+	record.DisownedAt = &now
+	m.state.Lent[id] = record
+	m.saveLocked()
+	m.mu.Unlock()
+	logger.Info("computer has no such Worker; its Session is closed unless that computer asks for it", applog.Computer(m.PeerName(record.PeerKey)), applog.Session(record.Session), "worker", id, "within", disownGrace)
 }
 
 func (m *Manager) dropLent(id string) {
@@ -987,6 +1086,7 @@ func (m *Manager) spawnedBefore(peer Peer, spawnKey string) (Spawned, bool) {
 	for _, lent := range m.state.Lent {
 		if lent.PeerKey == peer.Key && lent.SpawnKey == spawnKey {
 			record, found = lent, true
+			m.reclaimedLocked(&record, peer.Name)
 			break
 		}
 	}

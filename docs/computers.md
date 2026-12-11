@@ -129,6 +129,10 @@ mewla worker spawn -computer mac -executor claude -cwd ~/Projects/site -context 
 - A Worker started by another computer shows in that computer's own `worker
   list` with `lent_to`. Its own Brain and Workers can see it but not send,
   answer or close it; the person can still step in on its terminal.
+- A start whose answer is lost in a link drop is asked again with the same
+  key and answered with the Worker already started, never a second one. A
+  Worker its owner says it never had (a start it gave up on) is closed 10
+  minutes later unless the owner asks for it first.
 
 ## Files and commands
 

@@ -6,7 +6,8 @@
       "highlights": [],
       "fixes": [
         "Computers remember which address held across restarts; mewla computers prefer picks one.",
-        "A slow connection no longer makes an update start over: Mewla continues it."
+        "A slow connection no longer makes an update start over: Mewla continues it.",
+        "A Worker start lost in a link drop no longer leaves an idle Session on the other computer."
       ]
     },
     {

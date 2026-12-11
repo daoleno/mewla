@@ -62,6 +62,8 @@ type Options struct {
 type Manager struct {
 	opts Options
 	dir  string
+	// starting holds the spawns under way here, by owner and spawn key.
+	starting map[string]chan struct{}
 
 	mu       sync.Mutex
 	state    persisted
@@ -235,6 +237,18 @@ func (m *Manager) Run(ctx context.Context) {
 		m.startLoopLocked(peer)
 	}
 	m.mu.Unlock()
+	go func() {
+		ticker := time.NewTicker(disownSweep)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				m.closeDisowned(now)
+			}
+		}
+	}()
 	go func() {
 		ticker := time.NewTicker(24 * time.Hour)
 		defer ticker.Stop()
