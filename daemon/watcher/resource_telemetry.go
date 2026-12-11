@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -304,18 +305,26 @@ type ResourceThresholds struct {
 	MemoryFull             ThresholdPair `json:"memory_full"`
 	IOFull                 ThresholdPair `json:"io_full"`
 	DiskFreePercent        ThresholdPair `json:"disk_free_percent"`
-	// SwapFreePercent: swap this nearly used up is elevated on its own (0
-	// turns it off). What is still available in memory is then all there is
-	// before the kernel's OOM killer: on 12-01 swap was full from 05:15 and
-	// the kill came at 06:47 with nothing said in between.
+	// SwapFreePercent: swap with this little of it free (percent) is "used
+	// up" in the warning a headroom event carries. It is not pressure on its
+	// own: the kernel leaves pages in swap long after a peak, and on 12-11 a
+	// machine with full swap and half its RAM available was told every 15
+	// minutes. Headroom judges it.
 	SwapFreePercent float64 `json:"swap_free_percent"`
 	// HeadroomGiB: memory available plus swap free at or under this (or a
 	// fifth of RAM, whichever is less) is critical: one more emulator or VM
-	// start (2-5 GiB) is likely to make the kernel kill a process.
+	// start (2-5 GiB) is likely to make the kernel kill a process. Under
+	// twice it is elevated: two such starts away. On 12-01 swap was full
+	// from 05:15 and the kill came at 06:47 with nothing said in between.
 	HeadroomGiB     float64 `json:"headroom_gib"`
 	SustainSeconds  int     `json:"sustain_seconds"`
 	RecoverySeconds int     `json:"recovery_seconds"`
 	CooldownSeconds int     `json:"cooldown_seconds"`
+	// QuietSeconds: going back to elevated with no signal that was not told
+	// last time, within this long of last being elevated, changes the state
+	// without an event, and so does leaving it again. A signal that comes
+	// and goes is told once, not every few minutes (0 tells every flip).
+	QuietSeconds int `json:"quiet_seconds"`
 }
 
 // Memory PSI counts as pressure only while host memory is actually scarce.
@@ -325,7 +334,7 @@ type ResourceThresholds struct {
 const memoryPressureAvailableFloorBytes = 4 << 30
 
 func DefaultResourceThresholds() ResourceThresholds {
-	return ResourceThresholds{ThresholdPair{15, 7}, ThresholdPair{90, 98}, ThresholdPair{20, 60}, ThresholdPair{2, 10}, ThresholdPair{3, 15}, ThresholdPair{15, 40}, ThresholdPair{10, 3}, 10, 6, 20, 30, 60}
+	return ResourceThresholds{ThresholdPair{15, 7}, ThresholdPair{90, 98}, ThresholdPair{20, 60}, ThresholdPair{2, 10}, ThresholdPair{3, 15}, ThresholdPair{15, 40}, ThresholdPair{10, 3}, 10, 6, 20, 30, 60, 1800}
 }
 
 // A single JSON override keeps configuration typed and the complete default
@@ -345,7 +354,7 @@ func (c ResourceThresholds) Valid() bool {
 	if c.SustainSeconds < 15 || c.SustainSeconds > 600 || c.RecoverySeconds < 15 || c.RecoverySeconds > 600 || c.CooldownSeconds < 30 || c.CooldownSeconds > 3600 {
 		return false
 	}
-	if c.SwapFreePercent < 0 || c.SwapFreePercent > 100 || c.HeadroomGiB < 0 || c.HeadroomGiB > 1024 {
+	if c.SwapFreePercent < 0 || c.SwapFreePercent > 100 || c.HeadroomGiB < 0 || c.HeadroomGiB > 1024 || c.QuietSeconds < 0 || c.QuietSeconds > 7200 {
 		return false
 	}
 	for _, p := range []ThresholdPair{c.CPUBusyPercent, c.CPUSome, c.MemorySome, c.MemoryFull, c.IOFull} {
@@ -367,13 +376,43 @@ type PressureMachine struct {
 	candidate        PressureState
 	since            time.Time
 	lastNotification map[PressureState]time.Time
+	// told is the state the last event told; toldSignals the signals an
+	// elevated event last named; elevatedAt the last sample the state was
+	// elevated or above. QuietSeconds keeps flips that are not news quiet.
+	told        PressureState
+	toldSignals []string
+	elevatedAt  time.Time
 }
 
 func NewPressureMachine(c ResourceThresholds) PressureMachine {
-	return PressureMachine{Config: c, State: PressureNormal, lastNotification: map[PressureState]time.Time{}}
+	return PressureMachine{Config: c, State: PressureNormal, told: PressureNormal, lastNotification: map[PressureState]time.Time{}}
+}
+
+// quiet reports a change to desired that is not news: back to elevated with
+// no signal that the last elevated event did not name, soon after the state
+// was last elevated; or leaving such a quiet elevation.
+func (m *PressureMachine) quiet(desired PressureState, signals []PressureSignal, now time.Time) bool {
+	if m.Config.QuietSeconds <= 0 || m.told != PressureNormal {
+		return false
+	}
+	if desired == PressureNormal {
+		return true
+	}
+	if desired != PressureElevated || m.elevatedAt.IsZero() || now.Sub(m.elevatedAt) >= time.Duration(m.Config.QuietSeconds)*time.Second {
+		return false
+	}
+	for _, signal := range signals {
+		if !slices.Contains(m.toldSignals, signal.Name) {
+			return false
+		}
+	}
+	return true
 }
 func (m *PressureMachine) Step(s MachineResourceSnapshot, now time.Time) (PressureState, []PressureSignal, bool) {
 	signals := m.signals(s)
+	if m.State.rank() >= 1 {
+		m.elevatedAt = now
+	}
 	// A failed platform read is not evidence of recovery.
 	if s.Memory == nil && s.MemoryPressure == nil && (s.CPU == nil || s.CPU.UtilizationPercent == nil) && len(s.Disks) == 0 && (s.PSI == nil || (s.PSI.CPU.Some == nil && s.PSI.Memory.Some == nil && s.PSI.Memory.Full == nil && s.PSI.IO.Full == nil)) {
 		m.candidate = ""
@@ -421,6 +460,20 @@ func (m *PressureMachine) Step(s MachineResourceSnapshot, now time.Time) (Pressu
 	}
 	m.State = desired
 	m.candidate = ""
+	quiet := m.quiet(desired, signals, now)
+	if desired.rank() >= 1 {
+		m.elevatedAt = now
+	}
+	if quiet {
+		return m.State, signals, false
+	}
+	m.told = desired
+	if desired == PressureElevated {
+		m.toldSignals = m.toldSignals[:0]
+		for _, signal := range signals {
+			m.toldSignals = append(m.toldSignals, signal.Name)
+		}
+	}
 	m.lastNotification[desired] = now
 	return m.State, signals, true
 }
@@ -441,17 +494,19 @@ func MemoryWarning(event ResourcePressureEvent) string {
 		return ""
 	}
 	memory := *event.Memory
-	_, headroom := crossed["memory.headroom_gib"]
+	headroom, short := crossed["memory.headroom_gib"]
 	available, low := crossed["memory.available_percent"]
 	switch {
-	case headroom || low && available.State == PressureCritical:
+	case short && headroom.State == PressureCritical || low && available.State == PressureCritical:
 		left := " of memory and swap is left"
 		if memory.SwapTotalBytes == 0 {
 			left = " of memory is left"
 		}
 		return "Only " + gib(memory.Headroom()) + left + ": the next emulator or VM start (2-5 GiB) will likely make the kernel's OOM killer kill a process, possibly a Worker's. Start nothing heavy until memory is freed."
-	case crossed["memory.swap_free_percent"].Name != "":
+	case short && DefaultResourceThresholds().SwapUsedUp(memory):
 		return "Swap is used up: the " + gib(memory.AvailableBytes) + " of memory available is all that is left before the kernel's OOM killer kills a process. An emulator or VM start takes 2-5 GiB of it."
+	case short:
+		return "Only " + gib(memory.Headroom()) + " of memory and swap is left before the kernel's OOM killer kills a process: an emulator or VM start takes 2-5 GiB of it."
 	}
 	return ""
 }
@@ -472,45 +527,43 @@ func (c ResourceThresholds) HeadroomCriticalBytes(total uint64) uint64 {
 	return min(uint64(c.HeadroomGiB*(1<<30)), total/5)
 }
 
-// SwapExhausted is swap nearly used up (SwapFreePercent of it or less) while
-// no more than half of RAM is available.
-func (c ResourceThresholds) SwapExhausted(r MemoryResource) bool {
-	if c.SwapFreePercent <= 0 || r.SwapTotalBytes == 0 || r.AvailableBytes > r.TotalBytes/2 {
+// SwapUsedUp is swap with SwapFreePercent of it or less free. It words a
+// headroom warning; it is not pressure on its own.
+func (c ResourceThresholds) SwapUsedUp(r MemoryResource) bool {
+	if c.SwapFreePercent <= 0 || r.SwapTotalBytes == 0 {
 		return false
 	}
 	free := r.SwapTotalBytes - min(r.SwapUsedBytes, r.SwapTotalBytes)
 	return 100*float64(free)/float64(r.SwapTotalBytes) <= c.SwapFreePercent
 }
 
-// headroomSignals: swap used up is elevated; headroom under one heavy start
-// is critical. Leaving either needs a fifth more room than entering it.
+// headroomSignals: headroom (memory available plus swap free) under two
+// heavy starts is elevated, under one critical. Leaving either needs a fifth
+// more room than entering it. Swap used up alone is not pressure: the kernel
+// leaves pages in swap after a peak while memory is plentiful again.
 func (m *PressureMachine) headroomSignals(r MemoryResource) []PressureSignal {
-	var out []PressureSignal
-	c := m.Config
-	// Full swap matters once memory is no longer plentiful: a large machine
-	// with a small swap used up long ago still has half its RAM to spare.
-	if r.SwapTotalBytes > 0 && c.SwapFreePercent > 0 && r.AvailableBytes <= r.TotalBytes/2 {
-		free := 100 * float64(r.SwapTotalBytes-min(r.SwapUsedBytes, r.SwapTotalBytes)) / float64(r.SwapTotalBytes)
-		threshold := c.SwapFreePercent
-		if m.State.rank() >= 1 {
-			threshold *= 1.2
-		}
-		if free <= threshold {
-			out = append(out, PressureSignal{"memory.swap_free_percent", free, threshold, PressureElevated})
-		}
-	}
 	// Without swap, headroom is what is available, which
 	// memory.available_percent already judges.
-	if limit := c.HeadroomCriticalBytes(r.TotalBytes); limit > 0 && r.SwapTotalBytes > 0 {
-		threshold := float64(limit) / (1 << 30)
-		if m.State == PressureCritical {
-			threshold *= 1.2
-		}
-		if headroom := float64(r.Headroom()) / (1 << 30); headroom <= threshold {
-			out = append(out, PressureSignal{"memory.headroom_gib", headroom, threshold, PressureCritical})
-		}
+	limit := m.Config.HeadroomCriticalBytes(r.TotalBytes)
+	if limit == 0 || r.SwapTotalBytes == 0 {
+		return nil
 	}
-	return out
+	critical := float64(limit) / (1 << 30)
+	elevated := 2 * critical
+	if m.State.rank() >= 1 {
+		elevated *= 1.2
+	}
+	if m.State == PressureCritical {
+		critical *= 1.2
+	}
+	headroom := float64(r.Headroom()) / (1 << 30)
+	switch {
+	case headroom <= critical:
+		return []PressureSignal{{"memory.headroom_gib", headroom, critical, PressureCritical}}
+	case headroom <= elevated:
+		return []PressureSignal{{"memory.headroom_gib", headroom, elevated, PressureElevated}}
+	}
+	return nil
 }
 
 func (m *PressureMachine) signals(s MachineResourceSnapshot) []PressureSignal {

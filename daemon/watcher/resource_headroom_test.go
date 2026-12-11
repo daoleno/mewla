@@ -13,10 +13,12 @@ func headroomFixture(available, swapUsed uint64) MachineResourceSnapshot {
 	return MachineResourceSnapshot{Memory: &MemoryResource{TotalBytes: 30 * gib, AvailableBytes: available, SwapTotalBytes: 15 * gib, SwapUsedBytes: swapUsed}}
 }
 
-// Swap used up is told once it holds, even with half the memory available;
-// memory then collapsing to under one heavy start is told on the next
-// sample, with the sentence about what the next start will do. On 12-01
-// neither was said: the kill came 17 s after the last of it started to go.
+// Swap used up with half the memory available is not pressure (12-11: the
+// kernel leaves pages in swap after a peak). Headroom under two heavy starts
+// is told once it holds, saying swap is used up; memory then collapsing to
+// under one heavy start is told on the next sample, with the sentence about
+// what the next start will do. On 12-01 neither was said: the kill came 17 s
+// after the last of it started to go.
 func TestSwapExhaustedThenCollapseIsToldBeforeTheKill(t *testing.T) {
 	m := NewPressureMachine(DefaultResourceThresholds())
 	at := time.Unix(10_000, 0)
@@ -24,18 +26,22 @@ func TestSwapExhaustedThenCollapseIsToldBeforeTheKill(t *testing.T) {
 		return m.Step(headroomFixture(available, 15*gib), at.Add(time.Duration(seconds)*time.Second))
 	}
 	step(0, 148*gib/10)
-	state, signals, notify := step(20, 148*gib/10)
-	if state != PressureElevated || !notify || signals[len(signals)-1].Name != "memory.swap_free_percent" {
-		t.Fatalf("swap used up: state=%s notify=%v signals=%+v", state, notify, signals)
+	if state, signals, notify := step(20, 148*gib/10); state != PressureNormal || notify || len(signals) != 0 {
+		t.Fatalf("full swap, 14.8 of 30 GiB available: state=%s notify=%v signals=%+v", state, notify, signals)
 	}
-	if warning := MemoryWarning(ResourcePressureEvent{Crossed: signals, Memory: headroomFixture(148*gib/10, 15*gib).Memory}); !strings.HasPrefix(warning, "Swap is used up: the 14.8 GiB of memory available is all that is left") {
+	step(21, 11*gib)
+	state, signals, notify := step(41, 11*gib)
+	if state != PressureElevated || !notify || signals[len(signals)-1].Name != "memory.headroom_gib" {
+		t.Fatalf("headroom under two heavy starts: state=%s notify=%v signals=%+v", state, notify, signals)
+	}
+	if warning := MemoryWarning(ResourcePressureEvent{Crossed: signals, Memory: headroomFixture(11*gib, 15*gib).Memory}); !strings.HasPrefix(warning, "Swap is used up: the 11.0 GiB of memory available is all that is left") {
 		t.Fatal(warning)
 	}
-	step(25, 9*gib)
-	if state, _, notify = step(30, 55*gib/10); state != PressureElevated || notify {
+	step(45, 9*gib)
+	if state, _, notify = step(50, 55*gib/10); state != PressureElevated || notify {
 		t.Fatalf("first critical sample: %s %v", state, notify)
 	}
-	state, signals, notify = step(35, 2*gib)
+	state, signals, notify = step(55, 2*gib)
 	if state != PressureCritical || !notify {
 		t.Fatalf("collapse not told on the next sample: %s %v %+v", state, notify, signals)
 	}
@@ -53,7 +59,7 @@ func TestFullSwapWithHalfTheMemoryFreeAndFreeSwapAreNotHeadroomSignals(t *testin
 		t.Fatalf("full swap, 20 of 30 GiB available: %+v", signals)
 	}
 	for _, signal := range m.signals(headroomFixture(5*gib, 2*gib)) {
-		if signal.Name == "memory.headroom_gib" || signal.Name == "memory.swap_free_percent" {
+		if signal.Name == "memory.headroom_gib" {
 			t.Fatalf("13 GiB of swap free: %+v", signal)
 		}
 	}

@@ -26,6 +26,12 @@ func (s *ResourceSampler) ConfigureResourceFiles(stateDir string) {
 			if state.LastNotification != nil {
 				s.machine.lastNotification = state.LastNotification
 			}
+			// A file from before quiet flips: what it holds was told.
+			s.machine.told = state.State
+			if state.Told.Valid() {
+				s.machine.told = state.Told
+			}
+			s.machine.toldSignals, s.machine.elevatedAt = state.ToldSignals, state.ElevatedAt
 			// A restart (a dev reload, an update) keeps how long a climb
 			// has held: it must not start the wait over.
 			if state.Candidate.Valid() && !state.CandidateSince.IsZero() {
@@ -41,6 +47,9 @@ type resourcePressureState struct {
 	LastNotification map[PressureState]time.Time `json:"last_notification"`
 	Candidate        PressureState               `json:"candidate,omitempty"`
 	CandidateSince   time.Time                   `json:"candidate_since,omitempty"`
+	Told             PressureState               `json:"told,omitempty"`
+	ToldSignals      []string                    `json:"told_signals,omitempty"`
+	ElevatedAt       time.Time                   `json:"elevated_at,omitempty"`
 }
 
 func (s *ResourceSampler) reloadResourceConfig() error {
@@ -87,7 +96,7 @@ func (s *ResourceSampler) saveResourceState() error {
 	if err := os.MkdirAll(filepath.Dir(s.statePath), 0700); err != nil {
 		return err
 	}
-	state := resourcePressureState{State: s.machine.State, LastNotification: s.machine.lastNotification, Pending: s.pending}
+	state := resourcePressureState{State: s.machine.State, LastNotification: s.machine.lastNotification, Pending: s.pending, Told: s.machine.told, ToldSignals: s.machine.toldSignals, ElevatedAt: s.machine.elevatedAt}
 	if s.machine.candidate != "" {
 		state.Candidate, state.CandidateSince = s.machine.candidate, s.machine.since
 	}

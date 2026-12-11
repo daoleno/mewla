@@ -260,12 +260,13 @@ trigger at or above the value; low-water signals trigger at or below it.
 | Memory PSI full avg60 (%) | 3 | 15 |
 | IO PSI full avg10 (%) | 15 | 40 |
 | Free disk (% capacity, low) | 10 | 3 |
-| Free swap (% of swap, low; only while at most half of RAM is available) | 10 | — |
-| Headroom: available memory + free swap (GiB, low; only with swap) | — | 6, or a fifth of RAM if less |
+| Headroom: available memory + free swap (GiB, low; only with swap) | twice critical | 6, or a fifth of RAM if less |
 
-Swap used up is elevated on its own: what is still available in memory is then
-all there is before the kernel's out-of-memory killer. Headroom under one heavy
-start (an emulator takes 2–3 GiB, a VM its `-m`) is critical. A memory signal
+Headroom under two heavy starts (an emulator takes 2–3 GiB, a VM its `-m`) is
+elevated and under one is critical. Swap used up is not pressure on its own: the
+kernel leaves pages in swap long after a peak while memory is plentiful again
+(12-11: full swap with half of RAM available flipped the state every 15
+minutes); it only words the warning (`swap_free_percent`). A memory signal
 that turns critical is told on the next sample (about 5 seconds), not after the
 20 seconds below, and a climb from elevated to critical keeps the time it
 began: on 12-01 the last of the memory went in seconds. The event's `warning`
@@ -278,8 +279,11 @@ at most 4 GiB.
 
 A higher state requires 20 seconds of continuous pressure. Recovery/downgrade
 requires 30 seconds and 20% headroom beyond the active threshold. Re-entry into
-the same elevated/critical state has a 60-second cooldown; recovery always gets
-one event. Continued pressure in the same state produces no repeat events.
+the same elevated/critical state has a 60-second cooldown. Going back to
+elevated with no signal the last elevated event did not name, within
+`quiet_seconds` (30 minutes) of last being elevated, changes the state without
+an event, and leaving it again is quiet too: a signal that comes and goes is told
+once. A new signal, critical, or a return after a quiet half hour is told. Continued pressure in the same state produces no repeat events.
 Threshold state, cooldown timestamps, a climb's start and pending events persist
 under the daemon state directory, so hot reload cannot repeatedly notify the
 same sustained state or start a climb's wait over.
@@ -304,12 +308,14 @@ fields must be avoided. Example (partial overrides are supported):
   "headroom_gib": 6,
   "sustain_seconds": 20,
   "recovery_seconds": 30,
-  "cooldown_seconds": 60
+  "cooldown_seconds": 60,
+  "quiet_seconds": 1800
 }
 ```
 
 Sustain/recovery durations accept 15–600 seconds; cooldown accepts 30–3600 seconds.
-`swap_free_percent` accepts 0–100 and `headroom_gib` 0–1024; 0 turns either off.
+`swap_free_percent` accepts 0–100, `headroom_gib` 0–1024 (0 turns it off) and
+`quiet_seconds` 0–7200 (0 tells every flip).
 Thresholds must be positive and at most 100, with ordered elevated/critical
 values. Notifications are `mewla_work_event` envelopes with `kind=resource_pressure`
 and an embedded `resource_pressure` object. They use the durable Work review
