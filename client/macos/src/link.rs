@@ -3,7 +3,8 @@
 //! host:port, trusting only a leaf whose SubjectPublicKeyInfo SHA-256 is the pin the computer's code carried. The
 //! app reaches a computer paired through Mewla Relay, and the LAN or Tailscale address it announces, only through one.
 //! - `link.start {key, host, port, pin, mode}` → `{port, rttMs}`: mode `measure` first does one pinned handshake and
-//!   reports its time, `on-demand` only listens. The same key with the same endpoint returns the running tunnel.
+//!   reports its time, and that connection carries the first local one (`Proxy::spare`); `on-demand` only listens. The
+//!   same key with the same endpoint returns the running tunnel. A failed start says which step failed (`DialFailed`).
 //! - `link.stop {key}`, `link.stopAll`.
 //! - `link.events {key}` → `[]`: a failed handshake fails the connection it carried, which the app sees.
 
@@ -25,6 +26,9 @@ use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureSch
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_CONNECTIONS: usize = 64;
+/// How long the measured connection waits for the first local one. The computer waits 10 s for the first request on a
+/// stream, so an unused one is closed well before.
+const SPARE_FOR: Duration = Duration::from_secs(5);
 
 /// How a tunnel reaches its far end: by name (DNS) in the app; tests name the address.
 pub type Dial = Arc<dyn Fn(&str, u16) -> io::Result<TcpStream> + Send + Sync>;
@@ -77,11 +81,10 @@ impl Tunnels {
             }
             self.stop(key);
         }
-        let proxy = Proxy::start(host, port, pin, measure, self.dial.clone())
-            .map_err(|error| {
-                log::warn!("link: {host}:{port} {mode}: {error}");
-                "Mewla Relay could not be reached.".to_string()
-            })?;
+        let proxy = Proxy::start(host, port, pin, measure, self.dial.clone()).map_err(|failed| {
+            log::warn!("link: {host}:{port} {mode}: {}", failed.error);
+            failed.words().to_string()
+        })?;
         let result = (proxy.local_port, proxy.rtt_ms);
         if let Some(previous) = self.open.lock().unwrap().insert(key.to_string(), proxy) {
             previous.close();
@@ -117,34 +120,87 @@ struct Proxy {
     sockets: Mutex<HashMap<usize, TcpStream>>,
     next: AtomicUsize,
     connections: AtomicUsize,
+    /// The connection `measure` handshook, for the first local connection within `SPARE_FOR`. On Mewla Relay a dial is
+    /// TCP and TLS through the relay plus the computer's own dial back to it, some 5 round trips; the app's socket right
+    /// after the measure was a second such dial (owner 12-11 on relay: resolve 2 s, then socket 2.2 s, on every return).
+    spare: Mutex<Option<(TcpStream, ClientConnection, Instant)>>,
+}
+
+/// A measure that failed, and at which step: the dial, or the TLS handshake over a connection that was up.
+struct DialFailed {
+    connected: bool,
+    error: io::Error,
+}
+
+impl DialFailed {
+    /// What the app is told (core/link/pinnedTransport.ts): no connection at all (no network, or one that blocks the
+    /// relay) is the relay not reached; a relay that took the connection and closed it before the computer's TLS
+    /// answered has no computer behind it.
+    fn words(&self) -> &'static str {
+        let pin = self.error.get_ref().and_then(|inner| inner.downcast_ref::<rustls::Error>()).is_some_and(|tls| match tls {
+            rustls::Error::InvalidCertificate(_) => true,
+            rustls::Error::General(text) => text.contains("pin mismatch"),
+            _ => false,
+        });
+        if pin {
+            "Mewla Relay transport certificate pin mismatch."
+        } else if self.connected && !matches!(self.error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
+            "Mewla Relay closed the connection before the computer answered."
+        } else {
+            "Mewla Relay could not be reached."
+        }
+    }
 }
 
 impl Proxy {
-    fn start(host: &str, port: u16, pin: [u8; 32], measure: bool, dial: Dial) -> io::Result<Arc<Proxy>> {
+    fn start(host: &str, port: u16, pin: [u8; 32], measure: bool, dial: Dial) -> Result<Arc<Proxy>, DialFailed> {
+        let local = |error| DialFailed { connected: false, error };
         let config = pinned_config(pin);
         let mut rtt_ms = 0;
+        let mut spare = None;
         if measure {
             let started = Instant::now();
-            let (stream, _) = connect(&dial, &config, host, port)?;
-            let _ = stream.shutdown(Shutdown::Both);
+            let stream = dial(host, port).map_err(local)?;
+            let (stream, tls) = handshake(stream, &config, host).map_err(|error| DialFailed { connected: true, error })?;
             rtt_ms = (started.elapsed().as_millis() as u32).max(1);
+            spare = Some((stream, tls, Instant::now()));
         }
-        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(local)?;
         let proxy = Arc::new(Proxy {
             host: host.to_string(),
             port,
             pin,
             measure,
-            local_port: listener.local_addr()?.port(),
+            local_port: listener.local_addr().map_err(local)?.port(),
             rtt_ms,
             running: AtomicBool::new(true),
             sockets: Mutex::new(HashMap::new()),
             next: AtomicUsize::new(0),
             connections: AtomicUsize::new(0),
+            spare: Mutex::new(spare),
         });
         let owner = proxy.clone();
-        std::thread::Builder::new().name("link-accept".into()).spawn(move || owner.accept(listener, dial, config))?;
+        std::thread::Builder::new().name("link-accept".into()).spawn(move || owner.accept(listener, dial, config)).map_err(local)?;
+        if proxy.measure {
+            let owner = Arc::downgrade(&proxy);
+            let _ = std::thread::Builder::new().name("link-spare".into()).spawn(move || {
+                std::thread::sleep(SPARE_FOR);
+                if let Some(proxy) = owner.upgrade() {
+                    proxy.take_spare();
+                }
+            });
+        }
         Ok(proxy)
+    }
+
+    /// The measured connection while it is fresh, once; None after that (a stale one is closed).
+    fn take_spare(&self) -> Option<(TcpStream, ClientConnection)> {
+        let (stream, tls, at) = self.spare.lock().unwrap().take()?;
+        if at.elapsed() <= SPARE_FOR {
+            return Some((stream, tls));
+        }
+        let _ = stream.shutdown(Shutdown::Both);
+        None
     }
 
     fn matches(&self, host: &str, port: u16, pin: &[u8; 32], measure: bool) -> bool {
@@ -195,7 +251,10 @@ impl Proxy {
 
     /// Carries one loopback connection over its own pinned TLS connection, both ways, until either side ends.
     fn bridge(&self, local: TcpStream, dial: &Dial, config: &Arc<ClientConfig>) -> io::Result<()> {
-        let (remote, tls) = connect(dial, config, &self.host, self.port)?;
+        let (remote, tls) = match self.take_spare() {
+            Some(measured) => measured,
+            None => connect(dial, config, &self.host, self.port)?,
+        };
         let remote_id = self.track(&remote);
         let result = pump(local, remote, tls);
         self.untrack(remote_id);
@@ -205,6 +264,9 @@ impl Proxy {
     fn close(&self) {
         if !self.running.swap(false, Ordering::SeqCst) {
             return;
+        }
+        if let Some((stream, _, _)) = self.spare.lock().unwrap().take() {
+            let _ = stream.shutdown(Shutdown::Both);
         }
         for (_, socket) in self.sockets.lock().unwrap().drain() {
             let _ = socket.shutdown(Shutdown::Both);
@@ -216,7 +278,11 @@ impl Proxy {
 
 /// A TCP connection to host:port with its pinned TLS 1.3 handshake done.
 fn connect(dial: &Dial, config: &Arc<ClientConfig>, host: &str, port: u16) -> io::Result<(TcpStream, ClientConnection)> {
-    let mut stream = dial(host, port)?;
+    handshake(dial(host, port)?, config, host)
+}
+
+/// The pinned TLS 1.3 handshake over a connection that is up.
+fn handshake(mut stream: TcpStream, config: &Arc<ClientConfig>, host: &str) -> io::Result<(TcpStream, ClientConnection)> {
     stream.set_nodelay(true)?;
     let name = ServerName::try_from(pinned_server_name(host)).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     let mut tls = ClientConnection::new(config.clone(), name).map_err(io::Error::other)?;
@@ -657,6 +723,69 @@ mod tests {
         port
     }
 
+    /// `computer()` that also counts the connections it accepted.
+    fn counted_computer() -> (u16, Arc<AtomicUsize>) {
+        let far = computer();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let count = accepted.clone();
+        std::thread::spawn(move || {
+            for client in listener.incoming().flatten() {
+                count.fetch_add(1, Ordering::SeqCst);
+                let server = TcpStream::connect(("127.0.0.1", far)).unwrap();
+                let (client_in, server_in) = (client.try_clone().unwrap(), server.try_clone().unwrap());
+                std::thread::spawn(move || {
+                    let _ = io::copy(&mut &client_in, &mut &server);
+                });
+                std::thread::spawn(move || {
+                    let _ = io::copy(&mut &server_in, &mut &client);
+                });
+            }
+        });
+        (port, accepted)
+    }
+
+    fn ask(port: u16, text: &[u8]) -> Vec<u8> {
+        let mut app = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        app.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        app.write_all(text).unwrap();
+        let mut answer = vec![0u8; text.len()];
+        app.read_exact(&mut answer).unwrap();
+        answer
+    }
+
+    #[test]
+    fn the_measured_connection_carries_the_first_local_one_so_a_measure_and_a_socket_cost_one_dial() {
+        let (far, accepted) = counted_computer();
+        let tunnels = Tunnels::new(to_loopback());
+        let (port, _) = tunnels.start("server:a:0", "quiet-otter.link.test", far, &pin_hex(), "measure").unwrap();
+        assert_eq!(ask(port, b"hello"), b"HELLO");
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+        // Only the first: the next local connection dials afresh.
+        assert_eq!(ask(port, b"again"), b"AGAIN");
+        assert_eq!(accepted.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_failed_measure_says_which_step_failed() {
+        let tunnels = Tunnels::new(to_loopback());
+        let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        assert_eq!(tunnels.start("server:a:0", "quiet-otter.link.test", nobody, &pin_hex(), "measure").unwrap_err(), "Mewla Relay could not be reached.");
+        // A relay with no computer behind it takes the connection and closes it.
+        let relay = TcpListener::bind("127.0.0.1:0").unwrap();
+        let closing = relay.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for client in relay.incoming().flatten() {
+                drop(client);
+            }
+        });
+        assert_eq!(
+            tunnels.start("server:a:1", "quiet-otter.link.test", closing, &pin_hex(), "measure").unwrap_err(),
+            "Mewla Relay closed the connection before the computer answered."
+        );
+    }
+
     fn to_loopback() -> Dial {
         Arc::new(|_host: &str, port: u16| TcpStream::connect(("127.0.0.1", port)))
     }
@@ -749,7 +878,7 @@ mod tests {
         let far = computer();
         let tunnels = Tunnels::new(to_loopback());
         let wrong = "ab".repeat(32);
-        assert_eq!(tunnels.start("server:a:0", "quiet-otter.link.test", far, &wrong, "measure").unwrap_err(), "Mewla Relay could not be reached.");
+        assert_eq!(tunnels.start("server:a:0", "quiet-otter.link.test", far, &wrong, "measure").unwrap_err(), "Mewla Relay transport certificate pin mismatch.");
         // On demand the listener opens, and its connection ends without a byte from the computer.
         let (port, _) = tunnels.start("server:a:1", "10.0.0.5", far, &wrong, "on-demand").unwrap();
         let mut app = TcpStream::connect(("127.0.0.1", port)).unwrap();
