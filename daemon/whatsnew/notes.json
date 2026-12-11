@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.70",
+      "date": "2026-12-11",
+      "highlights": [],
+      "fixes": [
+        "Computers remember which address held across restarts; mewla computers prefer picks one."
+      ]
+    },
+    {
       "version": "0.4.69",
       "date": "2026-12-11",
       "highlights": [],
