@@ -41,9 +41,11 @@ accessories:
   relay:
     image: localhost:5555/daoleno/mewla-link:<%= ENV.fetch("MEWLA_LINK_VERSION", "latest") %>
     host: 47.242.53.242
-    # Same limits as Quebec. No -sni-route: connect.mewla.ai, mail and TURN
-    # stay in Quebec. TURN credentials are signed with Quebec's shared secret
-    # and name Quebec's TURN server, so Screen video works for computers here.
+    # Same limits as Quebec. No -sni-route: connect.mewla.ai and mail stay in
+    # Quebec. TURN credentials are signed with the shared turn.secret and name
+    # this host's TURN (the turn accessory below, UDP and TCP 3478) plus
+    # Quebec's TURN over TLS on 443 for networks that only pass TLS; both
+    # servers accept them.
     cmd: >-
       /usr/local/bin/mewla-relay
       -client-addr=:443
@@ -57,8 +59,8 @@ accessories:
       -max-client-handshakes=8192
       -max-connector-handshakes=1024
       -turn-secret-file=/run/mewla-link/turn.secret
-      -turn-url=turn:turn.connect.mewla.ai:3478?transport=udp
-      -turn-url=turn:turn.connect.mewla.ai:3478?transport=tcp
+      -turn-url=turn:turn.hk.connect.mewla.ai:3478?transport=udp
+      -turn-url=turn:turn.hk.connect.mewla.ai:3478?transport=tcp
       -turn-url=turns:turn.connect.mewla.ai:443?transport=tcp
     files:
       # Gitignored. hk/ is this relay's own control certificate (P-256, SAN
@@ -78,9 +80,41 @@ accessories:
     options:
       # The uploaded files belong to the host's ubuntu user, uid 1001 here.
       user: "1001:1001"
-      # The cloud firewall allows 22, 80, 443, 8443 and ICMP. Metrics only on
-      # the host's loopback.
+      # The cloud firewall allows 22, 80, 443, 8443, ICMP and turn's ports.
+      # Metrics only on the host's loopback.
       publish:
         - "0.0.0.0:443:443"
         - "0.0.0.0:8443:8443"
         - "127.0.0.1:9180:8080"
+
+  # TURN for Screen's video, as in Quebec but without TLS (Quebec's turns:443
+  # covers networks that pass only TLS). Host network so relayed addresses
+  # equal host ports. Aliyun gives the host only its private address and maps
+  # the public one 1:1, so it listens on all addresses and advertises
+  # -turn-public-ip; relayed sockets bind 0.0.0.0. The cloud firewall allows
+  # TCP/UDP 3478 and UDP 49160-49671. Health and metrics on 127.0.0.1:9181.
+  # Its own version (MEWLA_TURN_VERSION, else MEWLA_LINK_VERSION).
+  turn:
+    image: localhost:5555/daoleno/mewla-link:<%= ENV.fetch("MEWLA_TURN_VERSION") { ENV.fetch("MEWLA_LINK_VERSION", "latest") } %>
+    host: 47.242.53.242
+    network: host
+    cmd: >-
+      /usr/local/bin/mewla-relay -turn-only
+      -turn-public-ip=47.242.53.242
+      -turn-udp-addr=0.0.0.0:3478
+      -turn-tcp-addr=0.0.0.0:3478
+      -turn-secret-file=/run/mewla-link/turn.secret
+      -turn-min-port=49160
+      -turn-max-port=49671
+      -turn-kbps=8000
+      -turn-total-kbps=180000
+      -operator-addr=127.0.0.1:9181
+    files:
+      - local: .kamal/files/turn.secret
+        remote: /run/mewla-link/turn.secret
+        mode: "0600"
+    options:
+      user: "1001:1001"
+      # The image's healthcheck asks 127.0.0.1:8080, which on the host
+      # network is the host's own loopback, not this process.
+      no-healthcheck: true

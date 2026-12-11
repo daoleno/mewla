@@ -320,13 +320,20 @@ from the plan below:
 - The Aliyun image has `admin` as uid 1000, so `ubuntu` is 1001 and the
   accessory runs as `1001:1001`. The deploy user was created through the
   console's 命令助手 (no password login); Docker is Ubuntu's `docker.io`.
-- The cloud firewall (console, not the host) allows 22, 80, 443, 8443 and ICMP.
+- The cloud firewall (console, not the host) allows 22, 80, 443, 8443, ICMP,
+  TCP/UDP 3478 and UDP 49160-49671.
 - The image is loaded by hand: `ssh <quebec> "docker save
   localhost:5555/daoleno/mewla-link:$V | zstd" | ssh ubuntu@47.242.53.242
   "zstd -d | sudo docker load"`, then the stop / remove_container / boot
   sequence with `-c config/deploy.asia.yml`.
-- The relay issues TURN credentials with Quebec's `turn.secret` and names
-  Quebec's TURN server, so Screen video works for computers registered here.
+- TURN runs here too (the `turn` accessory, `-turn-only`, UDP and TCP 3478,
+  relayed UDP 49160-49671, no TLS, `turn.hk.connect.mewla.ai`, unproxied). It
+  shares Quebec's `turn.secret`, so the relay's credentials work on both; the
+  relay names this TURN for UDP and TCP and Quebec's `turns:...:443` for
+  networks that pass only TLS. Aliyun gives the host only a private address,
+  so it listens on 0.0.0.0 and advertises `-turn-public-ip`. From China
+  Telecom an allocation takes 164 ms here against 582 ms in Quebec (UDP p50).
+  Health: `curl -fsS http://127.0.0.1:9181/healthz` on the host.
 - Its certificate is `.kamal/files/hk/relay.{crt,key}` (backup in
   `~/.config/mewla-remote/backup/hk/`). The account service reads it from
   `/home/ubuntu/mewla-link-asia/hk-relay.crt` on the Quebec host, copied there
