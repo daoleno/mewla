@@ -87,4 +87,19 @@ describe("a reply about two Works", () => {
     expect(app.count("id:work-header")).toBe(1);
     expect(app.texts()).toContain("Old migration");
   }, 20_000);
+
+  // Owner 12-11 21:07, 「老是出现红框内的任务无法解析的东西」: a Trigger's Work (no tray row) titled "0G Slack" read as
+  // "Slack](mewla://brain/work/…) Aya …", its `[0G` taken for a terminal escape. It is headed by its title, which opens it.
+  test("a Work whose title starts like an escape (\"0G …\") is still its header, never raw Markdown", async () => {
+    const app = await brainWith(`${work("w-trigger", "0G Slack")}\nAya 在 12 月 PRD 那条消息下面问了一句。`);
+    expect(app.count("id:work-header")).toBe(1);
+    const texts = app.texts();
+    expect(texts).toContain("0G Slack");
+    expect(texts.some((t) => t.includes("](mewla://"))).toBe(false);
+    expect(texts.some((t) => t.includes("Aya 在 12 月 PRD"))).toBe(true);
+    await app.wait(300);
+    await app.press("id:work-header");
+    await app.waitFor("id:work-detail", { timeout: 10_000 });
+    expect(app.openedUrls()).toEqual([]);
+  }, 20_000);
 });

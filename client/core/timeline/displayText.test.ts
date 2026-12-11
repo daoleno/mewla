@@ -83,6 +83,22 @@ ${SCREENSHOT_DIAGRAM}
     expect(renderedBody(rolloutText)).toBe(expected);
   });
 
+  // Owner 12-11 21:07: a reply's Work line `[0G Slack](mewla://brain/work/…)` read "Slack](mewla://…)": `[0G` was taken
+  // for a terminal escape with its ESC lost. A message is Markdown: only a real escape (ESC-led) is the terminal's.
+  test("a message keeps bracketed words that look like an escape without its ESC", () => {
+    const reply = "[0G Slack](mewla://brain/work/c8d57b6e-2bd8-43a7-9dd5-07ba3a1479e1)\nAya 在 12 月 PRD 那条消息下面问了一句。";
+    expect(renderedBody(reply)).toBe(reply);
+    for (const words of ["[1m bold] stays", "[2K 视频](https://example.com/v)", "see [3H] and [?25l]", "[2K[1G] as written"]) {
+      expect(renderedBody(words)).toBe(words);
+    }
+    const [item] = buildTimeline([{ ...assistant("[0G 手机端 C 线](mewla://brain/work/5f8a460c)"), kind: "user_message", role: "user" }]);
+    expect(item?.type === "message" ? item.body : undefined).toBe("[0G 手机端 C 线](mewla://brain/work/5f8a460c)");
+  });
+
+  test("a message still loses a real terminal escape", () => {
+    expect(renderedBody("\u001B[1m[0G Slack](mewla://brain/work/w1)\u001B[0m\u0007")).toBe("[0G Slack](mewla://brain/work/w1)");
+  });
+
   test("cleans terminal spinners without touching indentation or diagrams", () => {
     const firstOutput = `⠋ Loading context
     indented prose

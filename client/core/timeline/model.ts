@@ -1246,8 +1246,14 @@ function displayAttachments(event: CodexConversationEvent): DisplayAttachment[] 
   }));
 }
 
+/**
+ * A message's text is Markdown the agent wrote, not a terminal's output: only a real escape (ESC-led) is removed. A
+ * bracket that looks like an escape whose ESC was lost stays as written: `[0G Slack](mewla://brain/work/…)` is a Work's
+ * link (titles start "0G …"), and taking `[0G` for "cursor to column 1" left "Slack](mewla://…)" in the reply
+ * (owner 12-11 21:07).
+ */
 function cleanStructuredMessageText(value: string) {
-  return finishDisplayText(stripTerminalControlSequences(value));
+  return finishDisplayText(stripEscapeSequences(value));
 }
 
 function cleanTerminalDisplayText(value: string) {
@@ -1271,15 +1277,21 @@ function finishDisplayText(value: string) {
 const CSI_LOOKALIKE_PREFIX_RE = /\[(?:[\x20-\x2F\d]|\?)/;
 const C0_CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
+/** Terminal output: its escapes, and the ones whose ESC was lost on the way (`[2K[1G`, `[0m`). */
 function stripTerminalControlSequences(value: string) {
+  return stripEscapeSequences(value, true);
+}
+
+/** Real escapes (ESC-led), carriage returns and other control characters; with `bare`, ESC-less lookalikes too. */
+function stripEscapeSequences(value: string, bare = false) {
   if (
     !value.includes("\u001B") &&
     !value.includes("\r") &&
-    !CSI_LOOKALIKE_PREFIX_RE.test(value)
+    !(bare && CSI_LOOKALIKE_PREFIX_RE.test(value))
   ) {
     return value.replace(C0_CONTROL_CHARS_RE, "");
   }
-  return value
+  const escaped = value
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n")
     .replace(/\u001B\[[0-?]*[ -/]*K\u001B\[[0-?]*[ -/]*G/g, "\n")
@@ -1287,10 +1299,13 @@ function stripTerminalControlSequences(value: string) {
     .replace(
       /\u001B(?:\][^\u0007]*(?:\u0007|\u001B\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g,
       "",
-    )
-    .replace(/\[2K\[1G/g, "\n")
-    .replace(/\[(?:\?\d+[hl]|\d+(?:;\d+)*[mKGH])/g, "")
-    .replace(C0_CONTROL_CHARS_RE, "");
+    );
+  const unescaped = bare
+    ? escaped
+        .replace(/\[2K\[1G/g, "\n")
+        .replace(/\[(?:\?\d+[hl]|\d+(?:;\d+)*[mKGH])/g, "")
+    : escaped;
+  return unescaped.replace(C0_CONTROL_CHARS_RE, "");
 }
 
 function stripProgressSpinnerPrefix(line: string) {
