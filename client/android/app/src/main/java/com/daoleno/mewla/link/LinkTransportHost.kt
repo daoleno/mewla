@@ -267,8 +267,9 @@ internal fun dialFailure(error: Throwable): String {
     if (cause is CertificateException) return "Mewla Relay transport certificate pin mismatch."
     cause = cause.cause
   }
-  val closedByRelay = error is DialFailed && error.connected && error.cause !is SocketTimeoutException
-  return if (closedByRelay) "Mewla Relay closed the connection before the computer answered." else "Mewla Relay could not be reached."
+  if (error !is DialFailed) return "Mewla Relay could not be reached."
+  val closedByRelay = error.connected && error.cause !is SocketTimeoutException
+  return if (closedByRelay) "Mewla Relay closed the connection before the computer answered." else "This phone could not connect to Mewla Relay."
 }
 
 /** A measure that failed, and whether the TCP connection was up when it did (the TLS handshake failed, not the dial). */

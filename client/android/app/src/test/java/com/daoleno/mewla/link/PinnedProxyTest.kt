@@ -94,7 +94,7 @@ class PinnedProxyTest {
   @Test
   fun `nothing listening is the relay not reached`() {
     val closed = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).let { val port = it.localPort; it.close(); port }
-    assertEquals("Mewla Relay could not be reached.", startFailure(proxy(closed)))
+    assertEquals("This phone could not connect to Mewla Relay.", startFailure(proxy(closed)))
   }
 
   @Test
