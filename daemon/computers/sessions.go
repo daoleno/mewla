@@ -340,6 +340,18 @@ func (r remoteRouter) Owns(id string) bool {
 	return ok
 }
 
+// Forget marks a Worker elsewhere ended, as its computer's removal event
+// would: a kill it confirmed does not wait for that event.
+func (r remoteRouter) Forget(id string) {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	if record, ok := r.m.state.Remote[strings.TrimSpace(id)]; ok && !record.Gone {
+		record.Gone, record.Last = true, nil
+		r.m.state.Remote[strings.TrimSpace(id)] = record
+		r.m.saveLocked()
+	}
+}
+
 func (r remoteRouter) Invoke(id, method string, args watcher.RemoteArgs, reply *watcher.RemoteReply) error {
 	r.m.mu.Lock()
 	worker, ok := r.m.state.Remote[strings.TrimSpace(id)]

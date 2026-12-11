@@ -4928,12 +4928,33 @@ func killedRemotely(err error) error {
 	return err
 }
 
+// RemoteForgetter is a RemoteSessions that also keeps its own record of the
+// Sessions it reaches; Forget marks one ended.
+type RemoteForgetter interface {
+	Forget(sessionID string)
+}
+
+// remoteKilled settles a kill on another computer. One that computer says is
+// done takes the Session off this computer's list at once: the removal event
+// it sends next may be lost in a link drop, and the Session would then stay
+// listed for good (12-11: 16 closed Workers still listed hours later).
+func (w *Watcher) remoteKilled(remote RemoteSessions, sessionID string, err error) error {
+	if err = killedRemotely(err); err != nil {
+		return err
+	}
+	if forgetter, ok := remote.(RemoteForgetter); ok {
+		forgetter.Forget(sessionID)
+	}
+	w.ForgetRemote(sessionID)
+	return nil
+}
+
 // KillCompletedSession shares the input lock with sends, so acceptance cleanup
 // cannot kill a newer turn admitted between its eligibility read and teardown.
 func (w *Watcher) KillCompletedSession(sessionID, turnID string) error {
 	if remote, ok := w.remoteFor(sessionID); ok {
 		_, err := w.invokeRemote(remote, sessionID, RemoteKillCompleted, RemoteArgs{TurnID: turnID})
-		return killedRemotely(err)
+		return w.remoteKilled(remote, sessionID, err)
 	}
 	return w.killOwnedSession(sessionID, turnID, false)
 }
@@ -4945,7 +4966,7 @@ func (w *Watcher) KillCompletedSession(sessionID, turnID string) error {
 func (w *Watcher) KillRestingSession(sessionID, turnID string) error {
 	if remote, ok := w.remoteFor(sessionID); ok {
 		_, err := w.invokeRemote(remote, sessionID, RemoteKillResting, RemoteArgs{TurnID: turnID})
-		return killedRemotely(err)
+		return w.remoteKilled(remote, sessionID, err)
 	}
 	return w.killOwnedSession(sessionID, turnID, true)
 }
@@ -5096,7 +5117,7 @@ func (w *Watcher) WorkerTurnActive(id string) bool {
 func (w *Watcher) KillSession(sessionID string) error {
 	if remote, ok := w.remoteFor(sessionID); ok {
 		_, err := w.invokeRemote(remote, sessionID, RemoteKill, RemoteArgs{})
-		return killedRemotely(err)
+		return w.remoteKilled(remote, sessionID, err)
 	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {

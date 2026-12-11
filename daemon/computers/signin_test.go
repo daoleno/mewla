@@ -20,7 +20,7 @@ import (
 
 type noDNS struct{}
 
-func (noDNS) SetTXT(context.Context, string, string) error { return nil }
+func (noDNS) SetTXT(context.Context, string, string) error   { return nil }
 func (noDNS) ClearTXT(context.Context, string, string) error { return nil }
 func (noDNS) SetA(context.Context, string, string) error     { return nil }
 func (noDNS) ClearA(context.Context, string) error           { return nil }
@@ -46,8 +46,8 @@ func newAccountService(t *testing.T) *accountService {
 	fake := &account.FakeProvider{Interval: time.Second, Now: time.Now}
 	service, err := account.New(account.Config{
 		Store: store, Identity: fake, DNS: noDNS{}, GrantKey: grantKey,
-		ClientDomain: "link.example.com",
-		Relays:       []account.Relay{{Name: "eu", ControlAddress: "relay.example.com:8443", ControlServerName: "relay.example.com"}},
+		ClientDomain:  "link.example.com",
+		Relays:        []account.Relay{{Name: "eu", ControlAddress: "relay.example.com:8443", ControlServerName: "relay.example.com"}},
 		DeviceHandler: fake,
 	})
 	if err != nil {
