@@ -69,6 +69,11 @@ func TestARemoteWorkersTerminalShowsItsPaneAndTypesIntoIt(t *testing.T) {
 	if got := pane.got(); got != "input:ok\r|key:Escape|key:Up" {
 		t.Fatalf("typed %q", got)
 	}
+	if delta, err := session.(interface {
+		HistoryFrom(terminal.HistoryCursor) (terminal.HistoryDelta, error)
+	}).HistoryFrom(terminal.HistoryCursor{}); err != nil || delta.Lines == nil || !delta.Reset {
+		t.Fatalf("history = %+v, %v; want an empty delta, never an error", delta, err)
+	}
 	_ = session.Close()
 	for range session.Events() {
 	}

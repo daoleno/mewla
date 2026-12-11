@@ -203,3 +203,10 @@ func (t *remoteTerminal) Close() error {
 	}
 	return nil
 }
+
+// HistoryFrom: the pane there keeps its own scrollback; the view holds the
+// screen it was painted, so there are no rows to add.
+func (t *remoteTerminal) HistoryFrom(cursor terminal.HistoryCursor) (terminal.HistoryDelta, error) {
+	size := t.Size()
+	return terminal.HistoryDelta{PaneID: t.id, Cols: size.Cols, Rows: size.Rows, Epoch: 1, Reset: cursor.Epoch != 1, Lines: []string{}}, nil
+}
