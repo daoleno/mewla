@@ -5,6 +5,9 @@
   "fixes": [
     "A Mac running Mewla without the app, like a Mac mini, now updates itself.",
     "A Worker started by another Worker hands its result back to it, not only to Brain.",
-    "Brain uses far less CPU when it keeps many Works and Triggers."
+    "Brain uses far less CPU when it keeps many Works and Triggers.",
+    "Full swap left over from a memory peak no longer marks the machine under pressure, and pressure that comes and goes is reported once.",
+    "A Worker started on another computer gets its task even when the link drops during the start, or the start says plainly that it did not.",
+    "Your other computers ride out short link drops, and their entry says when the link keeps dropping."
   ]
 }
