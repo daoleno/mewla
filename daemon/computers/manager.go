@@ -49,6 +49,9 @@ type Options struct {
 	// show changes: a channel opens or closes, a computer reports new caps or
 	// a new open-request count, a peer is added or removed.
 	OnChange func()
+	// Load is this computer's resource use, as its own sampler last
+	// measured it; the computers that may use it show it (load.go).
+	Load func() (Load, bool)
 }
 
 type Manager struct {
@@ -61,8 +64,10 @@ type Manager struct {
 	hellos   map[string]Hello
 	lastSeen map[string]time.Time
 	lastErr  map[string]string
-	loops    map[string]context.CancelFunc
-	runCtx   context.Context
+	// loads is what each computer in use last said of its load (load.go).
+	loads  map[string]Load
+	loops  map[string]context.CancelFunc
+	runCtx context.Context
 	// handlers serve calls from the other computers, by method (rpc.go).
 	handlers map[string]CallHandler
 	// approvals connect held approvals to their Workers' owners.
@@ -128,7 +133,7 @@ func NewManager(opts Options) (*Manager, error) {
 	m := &Manager{
 		opts: opts, dir: dir, state: state,
 		conns: map[string]*peerConn{}, hellos: map[string]Hello{},
-		lastSeen: map[string]time.Time{}, lastErr: map[string]string{},
+		lastSeen: map[string]time.Time{}, lastErr: map[string]string{}, loads: map[string]Load{},
 		loops: map[string]context.CancelFunc{},
 	}
 	for key, seen := range m.state.Seen {
@@ -441,6 +446,11 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		defer workers.Done()
 		m.sendLoop(ctx, key, conn)
 	}()
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		m.loadLoop(ctx, key)
+	}()
 	conn.ws.SetPongHandler(func(string) error {
 		_ = conn.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		return nil
@@ -728,6 +738,9 @@ func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 	if hello, ok := m.hellos[key]; ok && view.Online {
 		there := hello.AllowsYou
 		view.AllowedThere = &there
+	}
+	if load, ok := m.loads[key]; ok && view.Online {
+		view.Load = &load
 	}
 }
 

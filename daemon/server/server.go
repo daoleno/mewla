@@ -431,11 +431,15 @@ func New(authManager *auth.Manager, w *watcher.Watcher, pusher *push.Client, sc 
 		uploadDir = filepath.Join(authManager.StorageDir(), "uploads")
 	}
 	hostTerminal := &terminal.HostBackend{}
+	remoteTerminal := &remoteTerminalBackend{}
+	if w != nil {
+		remoteTerminal.pane = w
+	}
 	srv := &Server{
 		auth:               authManager,
 		watcher:            w,
 		hostTerminal:       hostTerminal,
-		terminal:           terminal.NewManager(hostTerminal),
+		terminal:           terminal.NewManager(hostTerminal, remoteTerminal),
 		stats:              sc,
 		work:               workStore,
 		execs:              execs,
@@ -2051,6 +2055,13 @@ func (s *Server) handleTerminalMessage(conn *websocket.Conn, raw clientMessage) 
 			targetID = raw.WorkerID
 		}
 		logger.Debug("terminal opening", applog.Session(targetID), slog.Int("cols", raw.Cols), slog.Int("rows", raw.Rows), slog.String("addr", conn.RemoteAddr().String()))
+		if computers.IsRemoteWorkerID(targetID) && s.watcher != nil && s.watcher.GetWorker(targetID) != nil {
+			// This computer's Worker on another computer: its pane is there (remote_terminal.go).
+			if _, err := s.terminal.Open(clientID(conn), remoteTerminalBackendName, targetID, terminal.OpenOptions{Cols: raw.Cols, Rows: raw.Rows}, func(v any) { s.sendJSONWhenRoom(conn, v) }); err != nil {
+				s.sendJSON(conn, map[string]any{"type": "terminal_error", "code": "open_failed", "target_id": targetID, "message": err.Error()})
+			}
+			return
+		}
 		target, err := s.terminalTarget(targetID)
 		if err != nil {
 			logger.Warn("terminal cannot open", applog.Err(err), applog.Session(targetID))

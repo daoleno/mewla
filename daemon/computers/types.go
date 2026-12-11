@@ -158,6 +158,9 @@ type PeerView struct {
 	// the same on the other computer, as it last said (absent: unknown).
 	Allowed      bool  `json:"allowed"`
 	AllowedThere *bool `json:"allowed_there,omitempty"`
+	// Load is how busy it is, as it last said; only while Online, and only
+	// from a computer this one may use that knows the call (load.go).
+	Load *Load `json:"load,omitempty"`
 	// added is when this entry was paired.
 	added time.Time
 }

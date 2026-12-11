@@ -286,6 +286,7 @@ func (m *Manager) Bind(w *watcher.Watcher, ledger watcher.TurnLedger, spawn Spaw
 	m.SetHandler(methodRead, m.serveRead)
 	m.SetHandler(methodStat, m.serveStat)
 	m.SetHandler(methodRun, m.serveRun)
+	m.SetHandler(methodLoad, m.serveLoad)
 	m.SetHandler(methodContextPut, m.serveContextPut)
 	// This computer's Workers elsewhere are listed from the start, as last
 	// heard, until their computer says how they are now.

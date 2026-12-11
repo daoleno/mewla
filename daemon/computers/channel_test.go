@@ -43,6 +43,8 @@ type computer struct {
 	stopRun context.CancelFunc
 	stopped chan struct{}
 
+	// load is what this computer says of its load (nil: not measured).
+	load atomic.Pointer[computers.Load]
 	// browser is what this computer says about its Chrome.
 	browser atomic.Bool
 	// open is how many requests on this computer wait for the person.
@@ -68,6 +70,12 @@ func newComputer(t *testing.T, ctx context.Context, name string) *computer {
 			return computers.Caps{OS: "test", Apps: []string{name + "-app"}, BrowserUse: c.browser.Load()}
 		},
 		OpenRequests: func() int { return int(c.open.Load()) },
+		Load: func() (computers.Load, bool) {
+			if load := c.load.Load(); load != nil {
+				return *load, true
+			}
+			return computers.Load{}, false
+		},
 		OnChange: func() {
 			c.changes.Add(1)
 			if notify := c.notify; notify != nil {

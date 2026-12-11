@@ -1015,6 +1015,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	hostName, _ := os.Hostname()
 	startup.mark("server_book_agents")
 	computerManager, err := computers.NewManager(computers.Options{
+		Load:    func() (computers.Load, bool) { return computerLoad(resourceSampler.Snapshot()) },
 		Auth:    authManager,
 		Version: Version,
 		Name:    computers.ShortHostname(hostName),
