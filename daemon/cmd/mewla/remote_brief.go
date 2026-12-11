@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
 )
 
@@ -19,7 +20,9 @@ import (
 type briefSettle struct {
 	// reach says how far a submission got, from this computer's ledger: the
 	// other computer types only after it prepared and marked it here.
-	reach func(turnID string) brain.SubmissionReach
+	// worker names the Worker in the log.
+	worker string
+	reach  func(turnID string) brain.SubmissionReach
 	// idle: the Worker is reachable and waits at an empty prompt (false
 	// while its computer cannot be asked).
 	idle func() bool
@@ -50,9 +53,11 @@ func (b briefSettle) settle(ctx context.Context, turnID string, cause error) err
 	}
 	tries := 0
 	var steadySince time.Time
+	workLogger.Info("a remote Worker's brief ended delivery-unknown; settling it", applog.Session(b.worker), "turn", turnID, applog.Err(cause))
 	for {
 		switch b.reach(turnID) {
 		case brain.SubmissionSent:
+			workLogger.Info("a remote Worker's brief arrived", applog.Session(b.worker), "turn", turnID, "resent", tries)
 			return nil
 		}
 		if b.idle() {
@@ -63,8 +68,10 @@ func (b briefSettle) settle(ctx context.Context, turnID string, cause error) err
 					return &errBriefUnknown{turnID: turnID, why: fmt.Sprintf("sent %d times, never typed: %v", tries+1, cause)}
 				}
 				tries++
+				workLogger.Info("a remote Worker sits idle without its brief; sending it again", applog.Session(b.worker), "turn", turnID, "try", tries)
 				next, err := b.resubmit()
 				if err == nil {
+					workLogger.Info("a remote Worker's brief arrived", applog.Session(b.worker), "turn", next, "resent", tries)
 					return nil
 				}
 				// Not typed, or unknown again (the link dropped once more):
@@ -77,6 +84,7 @@ func (b briefSettle) settle(ctx context.Context, turnID string, cause error) err
 		}
 		select {
 		case <-ctx.Done():
+			workLogger.Warn("a remote Worker's brief could not be confirmed in time", applog.Session(b.worker), "turn", turnID, "resent", tries)
 			return &errBriefUnknown{turnID: turnID, why: fmt.Sprintf("its computer could not confirm it in time: %v", cause)}
 		case <-time.After(b.poll):
 		}

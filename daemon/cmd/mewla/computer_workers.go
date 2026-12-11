@@ -281,8 +281,9 @@ func (a *controlApp) executorCaps() []computers.ExecutorCap {
 // remoteBriefSettle settles the brief of Worker id on another computer.
 func (a *controlApp) remoteBriefSettle(id, command, prompt, workID string) briefSettle {
 	return briefSettle{
-		reach: func(turnID string) brain.SubmissionReach { return a.brainStore.SubmissionReached(id, turnID) },
-		idle:  func() bool { return a.watcher.SessionIdleAtPrompt(id) },
+		worker: id,
+		reach:  func(turnID string) brain.SubmissionReach { return a.brainStore.SubmissionReached(id, turnID) },
+		idle:   func() bool { return a.watcher.SessionIdleAtPrompt(id) },
 		resubmit: func() (string, error) {
 			return a.submitWorkerHandoff(id, command, prompt, workID, true)
 		},
