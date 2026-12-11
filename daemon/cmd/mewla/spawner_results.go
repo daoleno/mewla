@@ -44,6 +44,15 @@ type spawnerStore interface {
 	Work(workID string) (brain.Work, error)
 	ListWorkEvents(workID string) ([]brain.WorkEvent, error)
 	ActiveWorkOfSession(sessionID string) (string, bool)
+	HostSessionID() (string, error)
+}
+
+// isBrain: Brain's own Session is never a spawner here. It gets every result
+// already, and a result sent into it as a Work's follow-up made Brain that
+// Work's attempt holder, so its sends to other Works were refused (12-11).
+func (r *spawnerResults) isBrain(session string) bool {
+	host, err := r.store.HostSessionID()
+	return err == nil && strings.TrimSpace(host) != "" && strings.TrimSpace(host) == session
 }
 
 type spawnerResults struct {
@@ -90,7 +99,7 @@ func (r *spawnerResults) note(workID, spawner string) {
 	if r == nil || workID == "" || spawner == "" {
 		return
 	}
-	if _, worker := r.store.ActiveWorkOfSession(spawner); !worker {
+	if _, worker := r.store.ActiveWorkOfSession(spawner); !worker || r.isBrain(spawner) {
 		return
 	}
 	r.mu.Lock()
@@ -140,7 +149,7 @@ func (r *spawnerResults) check(workID string) {
 		}
 		// A spawner whose own Work is over has nobody to hand it to; Brain
 		// has it. It is marked handed so it is not tried again.
-		if spawnerWork, live := r.store.ActiveWorkOfSession(spawner); live {
+		if spawnerWork, live := r.store.ActiveWorkOfSession(spawner); live && !r.isBrain(spawner) {
 			if err := r.send(spawner, spawnerWork, spawnerResultText(work, event, what)); err != nil {
 				r.mu.Lock()
 				if r.failed == nil {

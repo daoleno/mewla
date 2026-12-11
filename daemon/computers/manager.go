@@ -408,6 +408,7 @@ func (m *Manager) hello() Hello {
 		DaemonID:     m.opts.Auth.DaemonID(),
 		Caps:         caps,
 		OpenRequests: m.openRequests(),
+		SpawnKeys:    true,
 	}
 }
 

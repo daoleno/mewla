@@ -12,7 +12,10 @@ type fakeSpawnerStore struct {
 	works  map[string]brain.Work
 	events map[string][]brain.WorkEvent
 	active map[string]string // session -> its Work
+	host   string
 }
+
+func (f *fakeSpawnerStore) HostSessionID() (string, error) { return f.host, nil }
 
 func (f *fakeSpawnerStore) Work(id string) (brain.Work, error) { return f.works[id], nil }
 func (f *fakeSpawnerStore) ListWorkEvents(id string) ([]brain.WorkEvent, error) {
@@ -32,14 +35,17 @@ func TestASubWorkersResultReachesItsSpawner(t *testing.T) {
 	store := &fakeSpawnerStore{
 		works:  map[string]brain.Work{"w-sub": {ID: "w-sub", Title: "phone checks"}, "w-brain": {ID: "w-brain", Title: "by Brain"}},
 		events: map[string][]brain.WorkEvent{},
-		active: map[string]string{"mh-parent": "w-parent"},
+		// Brain's Session can hold a Work's attempt too (12-11): it is still
+		// never a spawner, or its sends to other Works are refused.
+		active: map[string]string{"mh-parent": "w-parent", "mh-brainhost": "w-held"},
+		host:   "mh-brainhost",
 	}
 	var got []sent
 	send := func(worker, work, text string) error { got = append(got, sent{worker, work, text}); return nil }
 	path := filepath.Join(t.TempDir(), "spawned-by.json")
 	r := openSpawnerResults(path, store, send)
 	r.note("w-sub", "mh-parent")
-	r.note("w-brain", "mh-brainhost") // no Work of its own: Brain's spawn
+	r.note("w-brain", "mh-brainhost") // Brain's spawn
 
 	store.events["w-sub"] = []brain.WorkEvent{
 		{ID: "e1", Kind: "session.running", Summary: "working"},

@@ -80,6 +80,11 @@ type lentSession struct {
 	CreatedAt      time.Time `json:"created_at"`
 	// ContextDir is the brief folder shipped for it, kept while it runs.
 	ContextDir string `json:"context_dir,omitempty"`
+	// SpawnKey is the caller's key for the spawn that started it; Name and
+	// Executor are what that spawn answered, for a repeat of it.
+	SpawnKey string `json:"spawn_key,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Executor string `json:"executor,omitempty"`
 }
 
 // SpawnRequest asks another computer to start a Worker for this one. The
@@ -95,6 +100,9 @@ type SpawnRequest struct {
 	// Context names a brief folder shipped first (ShipContext).
 	Context     string `json:"context,omitempty"`
 	ContextName string `json:"context_name,omitempty"`
+	// Key makes the spawn safe to ask again: a computer with SpawnKeys
+	// answers the same Key with the Worker it already started.
+	Key string `json:"key,omitempty"`
 }
 
 // Spawned is what the other computer started.
@@ -366,9 +374,27 @@ func (m *Manager) Spawn(ctx context.Context, computer string, req SpawnRequest) 
 	if err != nil {
 		return Spawned{}, err
 	}
+	if req.Key == "" {
+		req.Key = newCallID()
+	}
 	var spawned Spawned
-	if err := m.Call(ctx, key, methodSpawn, req, &spawned); err != nil {
-		return Spawned{}, err
+	for {
+		err := m.Call(ctx, key, methodSpawn, req, &spawned)
+		if err == nil {
+			break
+		}
+		// A spawn lost in a link drop is asked again once the link is
+		// back: always when it never left, and when it may have started
+		// only of a computer that answers a repeat with the same Worker.
+		var offline *OfflineError
+		// A computer that is simply away (no drop lately) fails at once.
+		if !errors.As(err, &offline) || offline.Slow > 0 || offline.Drops == 0 || (offline.Sent && !m.spawnKeys(key)) || ctx.Err() != nil {
+			return Spawned{}, err
+		}
+		logger.Info("a Worker's start was lost in a link drop; asking again", applog.Computer(view.Name), applog.Err(err))
+		if !sleepCtx(ctx, spawnRetryWait) {
+			return Spawned{}, err
+		}
 	}
 	if !IsRemoteWorkerID(spawned.ID) {
 		return Spawned{}, fmt.Errorf("%s answered with an unusable Worker id %q", view.Name, spawned.ID)
@@ -569,6 +595,9 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 	if m.sess == nil || m.sess.spawn == nil {
 		return nil, CodedError("unavailable", "this computer does not run Workers for other computers")
 	}
+	if again, ok := m.spawnedBefore(peer, req.Key); ok {
+		return again, nil
+	}
 	contextDir, err := m.lentContextDir(peer, req.Context, req.ContextName)
 	if err != nil {
 		return nil, err
@@ -580,6 +609,7 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 	record := lentSession{
 		ID: newWorkerID(), PeerKey: peer.Key, Session: spawned.Session, Command: spawned.Command,
 		Cwd: spawned.Cwd, CreatedAt: time.Now().UTC(), ContextDir: contextDir,
+		SpawnKey: strings.TrimSpace(req.Key), Name: spawned.Name, Executor: spawned.Executor,
 	}
 	if owned, err := m.sess.watcher.ResolveOwnedGeneration(spawned.Session); err == nil {
 		record.PaneGeneration = owned.PaneGeneration
@@ -918,4 +948,43 @@ func (m *Manager) markRemoteQuiet(key string, since time.Time) {
 	m.mu.Lock()
 	m.saveLocked()
 	m.mu.Unlock()
+}
+
+// spawnRetryWait is the pause before a spawn lost in a link drop is asked
+// again (the call itself then waits for the redial).
+var spawnRetryWait = 2 * time.Second
+
+// spawnKeys reports whether the computer behind key answers a repeated spawn
+// with the Worker it already started.
+func (m *Manager) spawnKeys(key string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.hellos[key].SpawnKeys
+}
+
+// spawnedBefore is the Worker this computer already started for peer's
+// spawn key: the answer to that spawn was lost, and it is asked again.
+func (m *Manager) spawnedBefore(peer Peer, spawnKey string) (Spawned, bool) {
+	spawnKey = strings.TrimSpace(spawnKey)
+	if spawnKey == "" {
+		return Spawned{}, false
+	}
+	m.mu.Lock()
+	var record lentSession
+	found := false
+	for _, lent := range m.state.Lent {
+		if lent.PeerKey == peer.Key && lent.SpawnKey == spawnKey {
+			record, found = lent, true
+			break
+		}
+	}
+	m.mu.Unlock()
+	if !found {
+		return Spawned{}, false
+	}
+	logger.Info("a computer asked again for a Worker started here; answering with it", applog.Computer(peer.Name), "worker", record.ID)
+	return Spawned{
+		ID: record.ID, Session: record.Session, Name: record.Name, Command: record.Command, Cwd: record.Cwd,
+		Executor: record.Executor, ContextDir: record.ContextDir, Rules: m.Rules(), RulesBy: m.RulesBy(),
+	}, true
 }

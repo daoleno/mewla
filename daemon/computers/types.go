@@ -77,6 +77,10 @@ type Hello struct {
 	// the answering computer takes its id from them, never from DaemonID.
 	DaemonPublicKey string `json:"daemon_public_key,omitempty"`
 	Binding         string `json:"binding,omitempty"`
+	// SpawnKeys: this computer answers a repeated worker.spawn with the same
+	// Key with the Worker it already started, so a spawn lost in a link drop
+	// can be asked again without starting a second one.
+	SpawnKeys bool `json:"spawn_keys,omitempty"`
 }
 
 type frame struct {
