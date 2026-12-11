@@ -65,6 +65,13 @@ type ConnectorConfig struct {
 	HTTPIdleTimeout   time.Duration
 	KeepAliveInterval time.Duration
 	StateObserver     func(ConnectorState)
+	// ReprobeInterval is how often a computer on a relay that is not known to
+	// be its nearest healthy one looks at the others again; ReprobeSettle is how
+	// long a nearer one must stay healthy before the computer moves to it, and
+	// MoveDrain how long the relay it left keeps its route (see relaymove.go).
+	ReprobeInterval time.Duration
+	ReprobeSettle   time.Duration
+	MoveDrain       time.Duration
 }
 
 type ConnectorState struct {
@@ -168,20 +175,11 @@ func (connector *Connector) Run(ctx context.Context) error {
 			return err
 		}
 		connector.setState("connecting", "", 0, "")
-		selected, err := connector.selectRelay(ctx)
+		selected, unknown, err := connector.selectRelay(ctx)
 		if err == nil {
-			candidate := selected.candidate
-			connector.stateMu.Lock()
-			connector.current = &candidate
-			connector.stateMu.Unlock()
-			// This relay (another one, or one restarted) may have TURN now.
-			connector.turnMu.Lock()
-			connector.noTURN = time.Time{}
-			connector.turnMu.Unlock()
-			registered.Store(connector, struct{}{})
-			connector.setState("connected", selected.candidate.Name, selected.rtt, "")
+			connector.use(selected)
 			startedAt := time.Now()
-			err = connector.runRegisteredRelay(ctx, selected)
+			err = connector.serveRelays(ctx, selected, unknown)
 			registered.Delete(connector)
 			connector.stateMu.Lock()
 			connector.current = nil
@@ -215,10 +213,28 @@ func (connector *Connector) Run(ctx context.Context) error {
 	}
 }
 
-func (connector *Connector) selectRelay(ctx context.Context) (*registeredRelay, error) {
+// use makes relay the one this computer is registered with and reports it.
+func (connector *Connector) use(relay *registeredRelay) {
+	candidate := relay.candidate
+	connector.stateMu.Lock()
+	connector.current = &candidate
+	connector.stateMu.Unlock()
+	// This relay (another one, or one restarted) may have TURN now.
+	connector.turnMu.Lock()
+	connector.noTURN = time.Time{}
+	connector.turnMu.Unlock()
+	registered.Store(connector, struct{}{})
+	connector.setState("connected", relay.candidate.Name, relay.rtt, "")
+}
+
+// selectRelay registers with the relay of lowest round trip. unknown are the
+// candidates that could not be measured (down, restarting): one of them may
+// be nearer, so the computer looks at them again while it is registered.
+func (connector *Connector) selectRelay(ctx context.Context) (*registeredRelay, []RelayCandidate, error) {
 	type result struct {
-		relay *registeredRelay
-		err   error
+		candidate RelayCandidate
+		relay     *registeredRelay
+		err       error
 	}
 	results := make(chan result, len(connector.config.Candidates))
 	for _, candidate := range connector.config.Candidates {
@@ -231,23 +247,25 @@ func (connector *Connector) selectRelay(ctx context.Context) (*registeredRelay, 
 				connector.auth,
 				connector.identity,
 			)
-			results <- result{relay: relay, err: err}
+			results <- result{candidate: candidate, relay: relay, err: err}
 		}()
 	}
 
 	var connected []*registeredRelay
 	var failures []string
+	var unknown []RelayCandidate
 	for range connector.config.Candidates {
 		result := <-results
 		if result.err != nil {
 			failures = append(failures, result.err.Error())
+			unknown = append(unknown, result.candidate)
 			continue
 		}
 		connected = append(connected, result.relay)
 	}
 	if len(connected) == 0 {
 		sort.Strings(failures)
-		return nil, fmt.Errorf("no relay is available: %s", strings.Join(failures, "; "))
+		return nil, nil, fmt.Errorf("no relay is available: %s", strings.Join(failures, "; "))
 	}
 	sort.Slice(connected, func(left, right int) bool {
 		if connected[left].rtt == connected[right].rtt {
@@ -258,7 +276,7 @@ func (connector *Connector) selectRelay(ctx context.Context) (*registeredRelay, 
 	for _, standby := range connected[1:] {
 		_ = standby.conn.Close()
 	}
-	return connected[0], nil
+	return connected[0], unknown, nil
 }
 
 func (connector *Connector) runRegisteredRelay(
@@ -757,7 +775,7 @@ func registerRelay(
 		candidate: candidate,
 		conn:      conn,
 		grant:     message.Grant,
-		rtt:       time.Since(startedAt),
+		rtt:       time.Since(startedAt) + testRelayDelay(candidate),
 	}, nil
 }
 
@@ -920,6 +938,15 @@ func normalizeConnectorConfig(config ConnectorConfig) (ConnectorConfig, error) {
 	}
 	if config.KeepAliveInterval <= 0 {
 		config.KeepAliveInterval = 15 * time.Second
+	}
+	if config.ReprobeInterval <= 0 {
+		config.ReprobeInterval = defaultReprobeInterval
+	}
+	if config.ReprobeSettle <= 0 {
+		config.ReprobeSettle = defaultReprobeSettle
+	}
+	if config.MoveDrain <= 0 {
+		config.MoveDrain = defaultMoveDrain
 	}
 	if config.MaxUnproven <= 0 {
 		config.MaxUnproven = defaultMaxUnprovenStreams

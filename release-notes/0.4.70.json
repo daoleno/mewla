@@ -3,7 +3,7 @@
   "date": "2026-12-11",
   "highlights": [],
   "fixes": [
-    "Computers remember which address held across restarts; mewla computers prefer picks one.",
+    "After a relay restarts, your computer goes back to the nearer relay within minutes.",
     "A slow connection no longer makes an update start over: Mewla continues it.",
     "A Worker start lost in a link drop no longer leaves an idle Session on the other computer."
   ]

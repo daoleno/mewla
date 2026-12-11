@@ -284,7 +284,23 @@ budget, a new `ServerTLSConfig`, a re-pair for every phone). Built instead:
    address a new phone stores are under it, so a new phone needs no per-computer
    record at all, and admission goes only through the relay the computer is on
    (the others answer "not registered" and are left out of the QR).
-4. **Capability gate.** A relay after the first carries `feature=relay-dns` and
+4. **The daemon goes back to the nearer relay.** `selectRelay` measures only
+   when the computer connects. A relay that could not be measured then (down,
+   restarting) is looked at again every 3 minutes (with jitter) while the
+   computer is registered elsewhere (`link/relaymove.go`). Once it answers
+   clearly nearer (under 70% of the current round trip and at least 20 ms
+   less) twice, a minute apart, the computer registers there, reports it (its
+   hostname follows), and keeps the old registration 6 minutes so clients
+   holding the old address (the wildcard's TTL 300, an exact record's TTL 60)
+   are still served. Streams already attached are their own connections and
+   finish on their own. A relay that answers healthy and not clearly nearer
+   ends the looking, so two relays about as near never trade the computer.
+   It never registers twice with the relay it is on: that would replace the
+   live route. Logged as `relay moved to a nearer one from=… to=…`. Until
+   0.4.70 a computer that fell back stayed there until its next reconnect:
+   12-11 23:52 a 15 s Hong Kong restart (adding TURN) left a Mac in Hong Kong
+   on Quebec all night, its writes stalling across the Pacific.
+5. **Capability gate.** A relay after the first carries `feature=relay-dns` and
    is offered only to daemons that say `X-Mewla-Features: relay-dns`. An older
    daemon that saw two relays would register in Hong Kong and never report it,
    leaving its hostname on Quebec and itself unreachable. The service refuses
@@ -376,12 +392,17 @@ Rollout, drain-safe, in this order (the order is the safety):
    rises, and a phone and a browser reach it over Hong Kong. A failed write is
    logged at warn (`relay record failed`).
 4. Widen: nothing to do, every updated daemon picks the nearer relay itself.
+   A restart of either relay later is safe the same way: its computers fall
+   back to the other within seconds and come back within about 3 to 5 minutes
+   of it answering again (0.4.70 and later; older daemons at their next
+   reconnect).
 
 Rollback, in this order:
 
 1. `kamal accessory stop relay -c config/deploy.asia.yml`: its computers
    re-register in Quebec within seconds and report `main`, which deletes their
-   records.
+   records. While `-relay hk` is still offered, they try Hong Kong again every
+   few minutes and stay in Quebec: harmless, one refused connection each.
 2. Cleanup of anything left: `kamal app exec --reuse
    "/usr/local/bin/mewla-account -db=/var/lib/mewla-account/account.db
    -dns-provider=cloudflare -cloudflare-zone-id=... -public-url=... -client-domain=m.mewla.ai
