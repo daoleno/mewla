@@ -527,31 +527,33 @@ func TestPromptIsSeededKeptAndReset(t *testing.T) {
 	}
 }
 
-func TestAnUntouchedOlderDefaultPromptFollowsTheNewVoice(t *testing.T) {
-	old, err := os.ReadFile(filepath.Join("testdata", "prompt-default-0.4.68.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := friends.NewStore(t.TempDir())
-	if err := store.SaveState(friends.State{Handle: "alice"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(store.PromptPath(), old, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if text, custom, err := store.Prompt(); err != nil || custom || text != friends.DefaultPrompt {
-		t.Fatalf("an untouched old default stayed: custom=%v err=%v", custom, err)
-	}
-	if raw, _ := os.ReadFile(store.PromptPath()); string(raw) != friends.DefaultPrompt {
-		t.Fatal("the old default was not replaced on disk")
-	}
-	// The same text with one word changed is the person's own.
-	edited := strings.Replace(string(old), "Nothing is the usual answer.", "Nothing is the usual answer, truly.", 1)
-	if err := os.WriteFile(store.PromptPath(), []byte(edited), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if text, custom, _ := store.Prompt(); !custom || text != edited {
-		t.Fatal("an edited prompt was replaced")
+func TestAnUntouchedOlderDefaultPromptFollowsTheNewDefault(t *testing.T) {
+	for _, name := range []string{"prompt-default-0.4.68.md", "prompt-default-0.4.69.md"} {
+		old, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		store := friends.NewStore(t.TempDir())
+		if err := store.SaveState(friends.State{Handle: "alice"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(store.PromptPath(), old, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if text, custom, err := store.Prompt(); err != nil || custom || text != friends.DefaultPrompt {
+			t.Fatalf("%s: an untouched old default stayed: custom=%v err=%v", name, custom, err)
+		}
+		if raw, _ := os.ReadFile(store.PromptPath()); string(raw) != friends.DefaultPrompt {
+			t.Fatalf("%s: the old default was not replaced on disk", name)
+		}
+		// The same text with one word changed is the person's own.
+		edited := strings.Replace(string(old), "Nothing is the usual answer.", "Nothing is the usual answer, truly.", 1)
+		if err := os.WriteFile(store.PromptPath(), []byte(edited), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if text, custom, _ := store.Prompt(); !custom || text != edited {
+			t.Fatalf("%s: an edited prompt was replaced", name)
+		}
 	}
 }
 
