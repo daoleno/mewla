@@ -68,6 +68,20 @@ export const CAPSULE = {
   fast: 120,
 } as const;
 
+/**
+ * Large text (the phone's font scale past this): Brain's capsule drops the computer's name line and the state control
+ * its words for its dot and number, so the 48 high capsule holds "Brain" and the state at one line each (owner 12-11:
+ * at 2.0 "Brain" was cut at the top, the name at the bottom and "1 needs you" crowded it).
+ */
+export const CAPSULE_LARGE_TEXT = 1.3;
+/** The capsule's own text stops growing here, whatever the font scale: a fixed-height shape cannot hold more. */
+export const CAPSULE_TEXT_MAX = 1.5;
+
+/** Whether the capsule drops its secondary words at this font scale. */
+export function capsuleLargeText(fontScale: number): boolean {
+  return fontScale > CAPSULE_LARGE_TEXT;
+}
+
 /** Where the content starts below the screen's top: padded once, for the expanded capsule (6 + 56). */
 export function capsuleInset(safeTop: number): number {
   return safeTop + CAPSULE.top + CAPSULE.heightTwoLines;

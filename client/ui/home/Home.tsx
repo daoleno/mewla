@@ -1,8 +1,8 @@
-import { cleanup, computed, effect, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
+import { cleanup, computed, effect, fontScale, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
 import { AboutWorkChip, brainAboutWork } from "../work/AboutWork";
 import { motion } from "../../core/motion/tokens";
 import { Toast } from "../kit/Toast";
-import { CAPSULE, capsuleInset, capsuleRailInset } from "../../core/shell/capsule";
+import { CAPSULE, CAPSULE_TEXT_MAX, capsuleInset, capsuleLargeText, capsuleRailInset } from "../../core/shell/capsule";
 import { brainThreadReadingScope } from "../../core/timeline/readingPlace";
 import { Capsule, CapsulePage, createCapsule, type CapsuleReading } from "../shell/Capsule";
 import { Button } from "nsh/base";
@@ -411,18 +411,20 @@ function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
   // With the side rail up the state control and ⋯ are the rail's, and the rail's Brain says where you are: the
   // capsule keeps the cat (the computer page) alone, a 44 circle.
   const collapsed = () => Boolean(rail()) || props.capsule.collapsed();
-  const computerName = () => (servers().length > 1 ? current()?.name ?? "" : "");
+  // Large text: no computer name line and the state as its dot and number (core/shell/capsule `capsuleLargeText`).
+  const large = () => capsuleLargeText(fontScale());
+  const computerName = () => (servers().length > 1 && !large() ? current()?.name ?? "" : "");
   return (
     <Capsule testID="home-header" collapsed={collapsed} alone={() => Boolean(rail())} twoLines={() => Boolean(computerName())}>
       <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatPage} />
       <If when={!collapsed()}><>
           <View testID="home-title" class="min-w-0 shrink justify-center" style={{ marginLeft: 2 }}>
-            <Text role="header" class="font-semibold text-foreground line-clamp-1" style={{ fontSize: CAPSULE.brain.size, lineHeight: CAPSULE.brain.line }}>Brain</Text>
+            <Text role="header" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class="font-semibold text-foreground line-clamp-1" style={{ fontSize: CAPSULE.brain.size, lineHeight: CAPSULE.brain.line }}>Brain</Text>
             <If when={computerName()}><Text testID="home-computer" class="text-muted-foreground line-clamp-1" style={{ fontSize: CAPSULE.computer.size, lineHeight: CAPSULE.computer.line }}>{computerName()}</Text></If>
           </View>
           <View class="flex-1" />
         </></If>
-      <If when={!rail()}><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule={{ short: collapsed }} /></If>
+      <If when={!rail()}><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule={{ short: () => collapsed() || large() }} /></If>
       <If when={!collapsed()}><Button ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
           class="size-11 items-center justify-center rounded-full active:bg-accent">
           <Icon name="more-horizontal" size={22} tone="ink" />

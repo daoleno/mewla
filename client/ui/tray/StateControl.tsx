@@ -1,4 +1,5 @@
 import { computed, Text, View, type Signal } from "nsh";
+import { CAPSULE_TEXT_MAX } from "../../core/shell/capsule";
 import { stateShortWords, type StateDot } from "../../core/tray/model";
 import { dense } from "../kit/density";
 import { Icon } from "../kit/Icon";
@@ -52,7 +53,7 @@ export function StateControl(props: {
           <If when={state().chevron} else={<View class="w-1" />}><Icon name={opened() ? "chevron-up" : "chevron-down"} size={16} tone="faint" /></If>
         </View>}>{(capsule) => <View class="h-[44px] flex-row items-center justify-center pl-2 pr-2.5" style={{ gap: size.gap }}>
           <StateDotMark dot={state().dot} small={size.small} />
-          <Text testID="state-words" class={`${size.words} font-semibold ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>
+          <Text testID="state-words" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class={`${size.words} font-semibold ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>
             {capsule().short() ? stateShortWords(state()) : state().words}
           </Text>
         </View>}</If>

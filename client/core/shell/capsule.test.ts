@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   CAPSULE, CAPSULE_OPEN, capsuleCollapse, capsuleCompactNameWidth, capsuleDragStart, capsuleExpand, capsuleInset, capsuleNameIsLong,
-  capsuleRest, capsuleScroll, capsuleTerminalInset, crampedOverKeyboard, type CapsuleState,
+  capsuleLargeText, capsuleRest, capsuleScroll, capsuleTerminalInset, crampedOverKeyboard, type CapsuleState,
 } from "./capsule";
 
 const far = 2000;
@@ -87,5 +87,12 @@ describe("the terminal over the keyboard of a phone held sideways (11-14)", () =
     expect(crampedOverKeyboard(667, 260)).toBe(false);
     expect(crampedOverKeyboard(874, 336)).toBe(false);
     expect(crampedOverKeyboard(375, 0)).toBe(false);
+  });
+});
+
+describe("the capsule at large text", () => {
+  test("past 1.3 it drops the computer's name and the state's words; up to it, it keeps them", () => {
+    expect([1, 1.15, 1.3].map(capsuleLargeText)).toEqual([false, false, false]);
+    expect([1.31, 1.5, 2].map(capsuleLargeText)).toEqual([true, true, true]);
   });
 });
