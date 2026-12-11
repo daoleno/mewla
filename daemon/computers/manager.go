@@ -53,6 +53,9 @@ type Options struct {
 	// Load is this computer's resource use, as its own sampler last
 	// measured it; the computers that may use it show it (load.go).
 	Load func() (Load, bool)
+	// Notify tells the person on their phone (signin.go: a computer this
+	// one signed in to the account). Nil tells no one.
+	Notify func(title, body string)
 }
 
 type Manager struct {
@@ -85,6 +88,9 @@ type Manager struct {
 	// watcher while the owner cannot be asked (ledger.go).
 	snapMu    sync.Mutex
 	snapshots map[string]watcher.TurnSnapshot
+	// signIn is this computer's sign-in started for another computer to
+	// approve (signin.go).
+	signIn signIns
 	// running tracks every live channel and outbound loop so Run returns
 	// only after they stop touching the state file.
 	running sync.WaitGroup
@@ -212,6 +218,7 @@ func NewManager(opts Options) (*Manager, error) {
 		m.lastSeen[key] = seen.At
 	}
 	m.unsubscribe = opts.Auth.SubscribeRevocations(m.forgetInbound)
+	m.SetHandler(methodSignIn, m.serveSignIn)
 	return m, nil
 }
 
@@ -936,6 +943,12 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 		return m.handleRules(ctx, req)
 	case "allow":
 		return m.allow(req)
+	case "login":
+		signedIn, err := m.SignInComputer(ctx, req.Computer, req.Name)
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{SignIn: &signedIn}, nil
 	case "run":
 		out, err := m.RunCommand(ctx, req.Computer, RunRequest{Argv: req.Argv, Dir: req.Dir, Stdin: req.Stdin, Timeout: time.Duration(req.TimeoutSeconds) * time.Second})
 		if err != nil {

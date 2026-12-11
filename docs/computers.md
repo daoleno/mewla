@@ -147,6 +147,22 @@ that file with one tap, by the computer's name as the computer page shows it
 (a name with spaces, an apostrophe or Chinese works the same; two computers
 with one name are not linked).
 
+## Remote access for the other computer
+
+```sh
+mewla computers login mac [-name studio]   # sign mac in to this computer's account, remote access on
+```
+
+A computer signed in to your Mewla account turns on remote access for a
+computer it is paired with, with no browser and no code to type: mac starts a
+sign-in, this computer checks it is the mac it paired with and approves it at
+the account service with its own sign-in, and mac connects to the relay within
+seconds. It works only for a paired computer that lets this one use it, only
+into this computer's own account (a computer signed in to another account stays
+there), both computers log it, and your phone is told ("mac joined your Mewla
+account"). Asking again while mac's sign-in is pending answers the same one, so
+a link that drops never starts a second.
+
 ## A computer's own rules
 
 Each computer keeps its own rules for agents, in one place on it: "ask before
@@ -259,6 +275,7 @@ mewla computers rules [mac] [-set …]     # a computer's own rules (-set: yours
 mewla computers allow mac [-no]          # your yes: mac may work here
 mewla computers read|ls mac:<path>       # a file or folder there
 mewla computers run mac -- <command>     # a command there
+mewla computers login mac                # its remote access, approved by this computer's sign-in
 mewla computers remove mac               # forget a computer (see below)
 mewla worker spawn -computer mac …       # a Worker there
 ```

@@ -4,10 +4,10 @@ import "time"
 
 // FastTimings shortens redial delays for tests.
 func FastTimings() func() {
-	saved := []time.Duration{sendTick, redialMin, loadEvery, factRetryEvery}
-	sendTick, redialMin, loadEvery, factRetryEvery = 50*time.Millisecond, 50*time.Millisecond, 100*time.Millisecond, 100*time.Millisecond
+	saved := []time.Duration{sendTick, redialMin, loadEvery, factRetryEvery, signInRetryWait}
+	sendTick, redialMin, loadEvery, factRetryEvery, signInRetryWait = 50*time.Millisecond, 50*time.Millisecond, 100*time.Millisecond, 100*time.Millisecond, 200*time.Millisecond
 	return func() {
-		sendTick, redialMin, loadEvery, factRetryEvery = saved[0], saved[1], saved[2], saved[3]
+		sendTick, redialMin, loadEvery, factRetryEvery, signInRetryWait = saved[0], saved[1], saved[2], saved[3], saved[4]
 	}
 }
 

@@ -216,6 +216,7 @@ mewla computers allow mac [-no]        # your yes on this computer: mac may star
 mewla worker spawn -computer mac …     # a Worker there; its Work stays here
 mewla computers read|ls mac:<path>     # a file or folder there
 mewla computers run mac -- <command>   # a command there (instead of ssh)
+mewla computers login mac              # sign mac in to this computer's account and turn its remote access on, no browser
 mewla computers invite | add <invite>  # connect two computers without the app
 mewla computers remove mac
 mewla agents mcp connect [-for claude|codex]   # let Claude Code or Codex hand work to Brain (see Agents outside Mewla)

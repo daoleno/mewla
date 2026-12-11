@@ -1051,6 +1051,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 		// their channels and this computer's count reach the app at once.
 		OpenRequests: srv.OpenRequestCount,
 		OnChange:     srv.NotifyComputers,
+		Notify: func(title, body string) {
+			if err := pusher.Send(push.Message{Title: title, Body: body}); err != nil && !errors.Is(err, push.ErrNoRegistration) {
+				logger.Warn("phone notice not sent", "title", title, applog.Err(err))
+			}
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("initialize computers: %w", err)

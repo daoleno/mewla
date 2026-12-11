@@ -482,30 +482,7 @@ func (s *Store) createLogin(ctx context.Context, login loginRecord, nowMS int64,
 }
 
 func (s *Store) getLogin(ctx context.Context, id string) (loginRecord, error) {
-	var record loginRecord
-	err := s.db.QueryRowContext(
-		ctx,
-		`SELECT id, daemon_public_key, machine_name, route_id, provider, provider_handle,
-			status, interval_ms, next_poll_at_ms, expires_at_ms, account_id
-		FROM logins WHERE id = ?`,
-		id,
-	).Scan(
-		&record.ID,
-		&record.DaemonPublicKey,
-		&record.MachineName,
-		&record.RouteID,
-		&record.Provider,
-		&record.ProviderHandle,
-		&record.Status,
-		&record.IntervalMS,
-		&record.NextPollAtMS,
-		&record.ExpiresAtMS,
-		&record.AccountID,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return loginRecord{}, errNotFound
-	}
-	return record, err
+	return getLoginQ(ctx, s.db, id)
 }
 
 // claimPoll reserves the next identity provider poll for a pending login. It

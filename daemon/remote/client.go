@@ -94,6 +94,27 @@ func (client *Client) PollLogin(ctx context.Context, loginID string) (Machine, e
 	return response.Machine, nil
 }
 
+// LoginApproval is what the service answers when this computer approves
+// another computer's sign-in.
+type LoginApproval struct {
+	Status       string `json:"status"`
+	MachineName  string `json:"machine_name"`
+	Hostname     string `json:"hostname"`
+	AccountLogin string `json:"account_login"`
+}
+
+// ApproveLogin approves, with this computer's own signed-in machine, the
+// pending sign-in loginID that the computer with daemonPublicKey started: it
+// joins this computer's account without a person on the device page.
+func (client *Client) ApproveLogin(ctx context.Context, loginID, daemonPublicKey string) (LoginApproval, error) {
+	var approval LoginApproval
+	_, err := client.do(ctx, http.MethodPost, "/v1/login/approve", map[string]string{
+		"login_id":          loginID,
+		"daemon_public_key": daemonPublicKey,
+	}, &approval)
+	return approval, err
+}
+
 func (client *Client) Machine(ctx context.Context) (Machine, error) {
 	var machine Machine
 	_, err := client.do(ctx, http.MethodGet, "/v1/machine", nil, &machine)

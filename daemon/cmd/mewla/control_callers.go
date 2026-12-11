@@ -81,7 +81,7 @@ var personOnly = []personOnlyRule{
 		return computersAction(req, "rules") && req.ComputersRequest.Rules != nil
 	}, cli: []string{"computers", "rules", "-state-dir", "{state}", "-set", "x"}},
 	{what: "Reaching a further computer", peerOnly: true, matches: func(req control.Request) bool {
-		return computersAction(req, "run", "read", "ls") ||
+		return computersAction(req, "run", "read", "ls", "login") ||
 			strings.TrimSpace(req.Computer) != "" ||
 			strings.HasPrefix(strings.TrimSpace(req.WorkerID), "rw-")
 	}, cli: []string{"computers", "run", "mac", "-state-dir", "{state}", "--", "true"}},

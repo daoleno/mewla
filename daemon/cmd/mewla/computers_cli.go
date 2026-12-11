@@ -14,7 +14,7 @@ import (
 	"github.com/daoleno/mewla/daemon/control"
 )
 
-const computersUsage = `Usage: mewla computers <list|read|ls|run|rules|allow|invite|add|remove> [flags]
+const computersUsage = `Usage: mewla computers <list|read|ls|run|login|rules|allow|invite|add|remove> [flags]
 
 Your other Mewla computers are this Brain's hands: start Workers there with
 mewla worker spawn -computer <computer>, read their files and run commands
@@ -39,6 +39,12 @@ there. Their Work stays here.
                                argument: ... | mewla computers run X -- gh auth
                                login --with-token). It ends with its timeout:
                                start longer work as a Worker there
+  login <computer> [-name W]   Sign that computer in to this computer's Mewla
+                               account and turn its remote access on, with no
+                               browser: this computer approves it with its own
+                               sign-in. Only a paired computer that allows this
+                               one; your phone is told (-name: the word for its
+                               address)
   rules [<computer>]           Show a computer's own rules (this one when none
                                is named); every Worker started there gets them
   rules -set TEXT | -file F | -clear
@@ -60,7 +66,7 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	rest := args[1:]
 	req := computers.Request{Action: action}
 	// The computer (or invite) comes first so flags can follow it.
-	if (action == "add" || action == "remove" || action == "allow" || action == "read" || action == "ls" || action == "run" || action == "rules") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+	if (action == "add" || action == "remove" || action == "allow" || action == "read" || action == "ls" || action == "run" || action == "login" || action == "rules") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		if action == "add" {
 			req.Invite = rest[0]
 		} else if action == "read" || action == "ls" {
@@ -98,6 +104,8 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		})
 	case "read", "ls":
 		fs.StringVar(&outputFile, "o", "", "save the file here instead of printing it")
+	case "login":
+		fs.StringVar(&req.Name, "name", "", "word for its address (default: random words)")
 	case "run":
 		fs.StringVar(&req.Dir, "dir", "", "folder to run in on that computer (default: home)")
 		fs.DurationVar(&runTimeout, "timeout", 2*time.Minute, "stop the command after this long (at most 30m)")
@@ -253,6 +261,17 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 		if result.Rules != nil && *result.Rules != "" {
 			fmt.Fprintln(w, "This computer's rules: "+indentRules(*result.Rules))
 		}
+	case "login":
+		if in := result.SignIn; in != nil {
+			switch {
+			case in.Already:
+				fmt.Fprintf(w, "%s was already signed in to %s with remote access on: %s\n", in.Computer, in.Account, in.Address)
+			case in.Finished:
+				fmt.Fprintf(w, "%s is signed in to %s with remote access on: %s\n", in.Computer, in.Account, in.Address)
+			default:
+				fmt.Fprintf(w, "Approved %s's sign-in to %s (%s); it finishes by itself once it hears the service.\n", in.Computer, in.Account, in.Address)
+			}
+		}
 	case "rules":
 		if result.Rules == nil || *result.Rules == "" {
 			fmt.Fprintln(w, "No rules.")
@@ -336,6 +355,10 @@ func indentRules(rules string) string {
 func computersControlTimeout(action string, run time.Duration) time.Duration {
 	if action == "run" && run > 0 {
 		return run + remoteControlMargin
+	}
+	if action == "login" {
+		// Asking a computer whose link drops, approving, then hearing it finish.
+		return 5 * time.Minute
 	}
 	return 30 * time.Second
 }

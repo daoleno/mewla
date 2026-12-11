@@ -55,6 +55,8 @@ type computer struct {
 	changes atomic.Int64
 	// notify is the server's NotifyComputers, as the daemon wires it.
 	notify func()
+	// notices are what this computer told the person's phone.
+	notices []string
 
 	mu sync.Mutex
 }
@@ -83,6 +85,11 @@ func newComputer(t *testing.T, ctx context.Context, name string) *computer {
 				return *load, true
 			}
 			return computers.Load{}, false
+		},
+		Notify: func(title, body string) {
+			c.mu.Lock()
+			c.notices = append(c.notices, title+": "+body)
+			c.mu.Unlock()
 		},
 		OnChange: func() {
 			c.changes.Add(1)

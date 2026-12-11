@@ -122,6 +122,8 @@ type Service struct {
 	loginStarts reqsign.RateLimiter
 	// relayReports limits relay reports (and with them DNS writes) per machine.
 	relayReports reqsign.RateLimiter
+	// approvals limits the sign-ins one machine approves (approve.go).
+	approvals reqsign.RateLimiter
 }
 
 // MachineInfo is the daemon's view of its machine.
@@ -254,6 +256,7 @@ func New(config Config) (*Service, error) {
 	service.renames = reqsign.RateLimiter{Limit: renamesPerDay, Window: 24 * time.Hour}
 	service.loginStarts = reqsign.RateLimiter{Limit: loginStartsPerIPHour, Window: time.Hour}
 	service.relayReports = reqsign.RateLimiter{Limit: relayReportsPerHour, Window: time.Hour}
+	service.approvals = reqsign.RateLimiter{Limit: approvalsPerHour, Window: time.Hour}
 	return service, nil
 }
 
@@ -266,6 +269,7 @@ func (s *Service) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/login/start", s.limitLoginStarts(s.requireSignature(s.handleLoginStart)))
 	mux.HandleFunc("POST /v1/login/poll", s.requireSignature(s.handleLoginPoll))
+	mux.HandleFunc("POST /v1/login/approve", s.requireSignature(s.handleLoginApprove))
 	mux.HandleFunc("GET /v1/machine", s.requireSignature(s.handleGetMachine))
 	mux.HandleFunc("DELETE /v1/machine", s.requireSignature(s.handleDeleteMachine))
 	mux.HandleFunc("DELETE /v1/account", s.requireSignature(s.handleDeleteAccount))

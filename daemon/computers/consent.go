@@ -46,6 +46,7 @@ var gatedMethods = map[string]bool{
 	methodRun:        true,
 	methodContextPut: true,
 	methodLoad:       true,
+	methodSignIn:     true,
 }
 
 // ErrNoComputers refuses computer pairing on a daemon started for tests

@@ -99,7 +99,7 @@ type frame struct {
 
 // Request is the control-socket and admin-route request.
 type Request struct {
-	Action   string   `json:"action"` // list, read, ls, run, rules, allow, invite, add, remove
+	Action   string   `json:"action"` // list, read, ls, run, login, rules, allow, invite, add, remove
 	Computer string   `json:"computer,omitempty"`
 	Invite   string   `json:"invite,omitempty"`
 	Name     string   `json:"name,omitempty"`
@@ -139,6 +139,8 @@ type Result struct {
 	Data      []byte     `json:"data,omitempty"`
 	Truncated bool       `json:"truncated,omitempty"`
 	Run       *RunResult `json:"run,omitempty"`
+	// SignIn answers login (signin.go).
+	SignIn *SignInResult `json:"sign_in,omitempty"`
 	// Rules answers rules, and list for this computer; RulesBy who wrote them.
 	Rules   *string `json:"rules,omitempty"`
 	RulesBy string  `json:"rules_by,omitempty"`
