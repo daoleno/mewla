@@ -65,3 +65,24 @@ func TestACallMadeDuringABriefDropWaitsForTheRedial(t *testing.T) {
 		t.Fatalf("waited %v for a computer that stayed away", waited)
 	}
 }
+
+// 12-11 23:36: a reload of Manjaro's daemon closed its relay channel to a Mac
+// and the close counted as trouble of the relay address, tying it with the
+// lossy tailnet one, so the next dial went back to the tailnet. A daemon that
+// stops says so, and the other end counts no drop.
+func TestAComputerThatStopsIsNotALinkDrop(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "manjaro")
+	mac := newComputer(t, ctx, "studio")
+	connectWithPhone(t, pairPhone(t, linux, mac), linux, mac)
+	eventually(t, "online", func() bool { return linux.peer("mac").Online })
+
+	mac.stopRun()
+	<-mac.stopped
+	eventually(t, "the stop is noticed", func() bool { return !linux.peer("mac").Online })
+	if view := linux.peer("mac"); view.Drops != 0 {
+		t.Fatalf("a computer that stopped counted as %d link drops", view.Drops)
+	}
+}

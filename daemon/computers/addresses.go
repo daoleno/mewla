@@ -156,6 +156,7 @@ func (m *Manager) prefer(req Request) (Result, error) {
 	logger.Info("dial address chosen for a computer", applog.Computer(view.Name), "address", address, "asked_by", askerOf(req))
 	switching := conn != nil && address != "" && conn.url != address
 	if switching {
+		conn.retired.Store(true)
 		conn.ws.Close()
 	}
 	m.mu.Lock()

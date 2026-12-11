@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
@@ -108,6 +109,10 @@ type peerConn struct {
 	callMu sync.Mutex
 	calls  map[string]chan answer
 	slots  callSlots
+	// retired is set when this computer closes the channel on purpose (a
+	// newer channel replaced it, or the person chose another address): its
+	// end says nothing about the link.
+	retired atomic.Bool
 }
 
 func newPeerConn(ws *websocket.Conn, url string) *peerConn {
@@ -484,6 +489,7 @@ func (m *Manager) name() string {
 func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote Hello) {
 	m.mu.Lock()
 	if old := m.conns[key]; old != nil {
+		old.retired.Store(true)
 		old.ws.Close()
 	}
 	m.conns[key] = conn
@@ -500,9 +506,17 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	}
 	logger.Info("computer channel opened", applog.Computer(name), "address", address)
 	m.changed()
+	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
-	// Closing the socket is what unblocks the read below.
-	stopClose := context.AfterFunc(ctx, func() { conn.ws.Close() })
+	// Closing the socket is what unblocks the read below. When this computer
+	// stops (a restart, an update) it says so first, so the other end does
+	// not count a link drop against the address.
+	stopClose := context.AfterFunc(ctx, func() {
+		if parent.Err() != nil {
+			_ = conn.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, "stopping"), time.Now().Add(time.Second))
+		}
+		conn.ws.Close()
+	})
 	defer stopClose()
 	var workers sync.WaitGroup
 	var calls sync.WaitGroup
@@ -520,9 +534,14 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		m.mu.Lock()
 		if m.conns[key] == conn {
 			delete(m.conns, key)
-			m.drops[key] = append(m.drops[key], time.Now())
-			m.dropsLocked(key, time.Now())
-			m.noteAddrTroubleLocked(key, conn.url)
+			// A channel either end ended on purpose is no trouble of the link:
+			// counted, a restart of either daemon made a good address look as bad
+			// as a lossy one, and the tie went back to the lossy one.
+			if parent.Err() == nil && !conn.retired.Load() && !websocket.IsCloseError(readErr, websocket.CloseGoingAway) {
+				m.drops[key] = append(m.drops[key], time.Now())
+				m.dropsLocked(key, time.Now())
+				m.noteAddrTroubleLocked(key, conn.url)
+			}
 		}
 		m.lastSeen[key] = time.Now().UTC()
 		m.saveSeenLocked(key)
