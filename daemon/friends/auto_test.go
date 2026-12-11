@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -523,6 +524,34 @@ func TestPromptIsSeededKeptAndReset(t *testing.T) {
 	}
 	if text, custom, _ := store.Prompt(); custom || text != friends.DefaultPrompt {
 		t.Fatal("reset did not restore the default")
+	}
+}
+
+func TestAnUntouchedOlderDefaultPromptFollowsTheNewVoice(t *testing.T) {
+	old, err := os.ReadFile(filepath.Join("testdata", "prompt-default-0.4.68.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := friends.NewStore(t.TempDir())
+	if err := store.SaveState(friends.State{Handle: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.PromptPath(), old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if text, custom, err := store.Prompt(); err != nil || custom || text != friends.DefaultPrompt {
+		t.Fatalf("an untouched old default stayed: custom=%v err=%v", custom, err)
+	}
+	if raw, _ := os.ReadFile(store.PromptPath()); string(raw) != friends.DefaultPrompt {
+		t.Fatal("the old default was not replaced on disk")
+	}
+	// The same text with one word changed is the person's own.
+	edited := strings.Replace(string(old), "Nothing is the usual answer.", "Nothing is the usual answer, truly.", 1)
+	if err := os.WriteFile(store.PromptPath(), []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if text, custom, _ := store.Prompt(); !custom || text != edited {
+		t.Fatal("an edited prompt was replaced")
 	}
 }
 
