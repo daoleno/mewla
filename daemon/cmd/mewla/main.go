@@ -2355,7 +2355,7 @@ func runWorkerSpawn(args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	resp, err := control.CallWithTimeout(socketPath, req, workerSpawnControlTimeout)
+	resp, err := control.CallWithTimeout(socketPath, req, workerSpawnControlTimeoutFor(req.Computer))
 	if err != nil {
 		return controlError(cfg.stateDir, err)
 	}
@@ -2366,6 +2366,27 @@ func runWorkerSpawn(args []string, stderr io.Writer) error {
 // startup-readiness and provider-admission work. It is a transport deadline,
 // not another lifecycle timer or a license to retry non-replayable input.
 const workerSpawnControlTimeout = 2 * time.Minute
+
+// remoteSpawnControlTimeout covers a spawn on another computer: the server
+// gives starting it there 5 minutes, then hands it its brief.
+const remoteSpawnControlTimeout = 5*time.Minute + remoteControlMargin
+
+func workerSpawnControlTimeoutFor(computer string) time.Duration {
+	if strings.TrimSpace(computer) != "" {
+		return remoteSpawnControlTimeout
+	}
+	return workerSpawnControlTimeout
+}
+
+// workerSendControlTimeout is how long worker send waits for the daemon.
+// Handing an input to a Worker on another computer is bounded at 3 minutes
+// by the server; giving up sooner says it failed while it may still arrive.
+func workerSendControlTimeout(workerID string) time.Duration {
+	if computers.IsRemoteWorkerID(workerID) {
+		return 3*time.Minute + remoteControlMargin
+	}
+	return 30 * time.Second
+}
 
 // parseWorkerSpawnArgs binds mewla worker spawn flags. -profile is the Work
 // lifecycle profile; -model-profile is the optional Model Profile override
@@ -2464,7 +2485,7 @@ func runWorkerSend(args []string, stderr io.Writer) error {
 		}
 		req.Text = string(raw)
 	}
-	resp, err := callControl(cfg, req)
+	resp, err := callControlWithin(cfg, req, workerSendControlTimeout(req.WorkerID))
 	if err != nil {
 		return err
 	}
@@ -3207,6 +3228,18 @@ func controlError(stateDir string, err error) error {
 }
 
 func callControl(cfg cliConfig, req control.Request) (control.Response, error) {
+	return callControlWithin(cfg, req, 30*time.Second)
+}
+
+// remoteControlMargin is what a call whose work runs on another computer
+// waits beyond that work's own bound: the channel there and back.
+const remoteControlMargin = 30 * time.Second
+
+// callControlWithin is callControl for a request the daemon may take longer
+// than the usual 30s to answer, because what it waits for has its own longer
+// bound (a command run on another computer, an input handed to a Worker
+// there). Giving up first would report a failure for work still going on.
+func callControlWithin(cfg cliConfig, req control.Request, timeout time.Duration) (control.Response, error) {
 	if req.CallerSession == "" {
 		req.CallerSession = strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID"))
 	}
@@ -3215,12 +3248,9 @@ func callControl(cfg cliConfig, req control.Request) (control.Response, error) {
 	if err != nil {
 		return control.Response{}, err
 	}
-	resp, err := control.Call(socketPath, req)
+	resp, err := control.CallWithTimeout(socketPath, req, timeout)
 	if err != nil {
 		return control.Response{}, controlError(cfg.stateDir, err)
-	}
-	if !resp.OK {
-		return resp, nil
 	}
 	return resp, nil
 }

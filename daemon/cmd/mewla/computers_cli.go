@@ -111,7 +111,7 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		req.Argv = fs.Args()
 		req.TimeoutSeconds = int(runTimeout / time.Second)
 		if req.Computer == "" || len(req.Argv) == 0 {
-			return errors.New("usage: mewla computers run <computer> -- <command> [args...]")
+			return errors.New("usage: mewla computers run <computer> [-dir D] [-timeout 2m] -- <command> [args...] (flags go after the computer)")
 		}
 		stdin, err := pipedInput(os.Stdin, computers.MaxRunStdin)
 		if err != nil {
@@ -147,7 +147,7 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		}
 	}
 	cfg := cliConfig{stateDir: resolveCLIStateDir(stateDir)}
-	resp, err := callControl(cfg, control.Request{Type: "computers", ComputersRequest: &req})
+	resp, err := callControlWithin(cfg, control.Request{Type: "computers", ComputersRequest: &req}, computersControlTimeout(action, runTimeout))
 	if err != nil {
 		return err
 	}
@@ -324,4 +324,13 @@ func executorLine(executors []computers.ExecutorCap) string {
 
 func indentRules(rules string) string {
 	return strings.ReplaceAll(strings.TrimSpace(rules), "\n", "\n\t       ")
+}
+
+// computersControlTimeout is how long a computers command waits for the
+// daemon: a run waits as long as the command may run there, plus the way.
+func computersControlTimeout(action string, run time.Duration) time.Duration {
+	if action == "run" && run > 0 {
+		return run + remoteControlMargin
+	}
+	return 30 * time.Second
 }
