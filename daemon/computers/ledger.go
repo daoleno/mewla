@@ -44,6 +44,11 @@ const (
 
 var (
 	ledgerCallTimeout = 15 * time.Second
+	// ledgerAdmissionTimeout bounds a call about an input being handed over.
+	// The owner waits minutes for that input (it sent it), and its ledger can
+	// be busy for longer than ledgerCallTimeout; giving up sooner would turn
+	// a slow answer into an input that was definitely not submitted.
+	ledgerAdmissionTimeout = 60 * time.Second
 	// factRetryEvery is how often facts kept for an owner that is connected
 	// but did not answer in time are told again.
 	factRetryEvery = 5 * time.Second
@@ -261,7 +266,11 @@ func (l *ledgerRouter) callOrQueue(record lentSession, method string, args ledge
 		// Earlier facts are still waiting: this one goes behind them.
 		return ledgerReply{}, true, l.m.queueFact(record, method, raw)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), ledgerCallTimeout)
+	timeout := ledgerCallTimeout
+	if admissionCall(method) {
+		timeout = ledgerAdmissionTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var reply ledgerReply
 	if err := l.m.Call(ctx, record.PeerKey, methodLedger, ledgerCall{Method: method, Args: raw}, &reply); err != nil {
@@ -270,7 +279,7 @@ func (l *ledgerRouter) callOrQueue(record lentSession, method string, args ledge
 				return ledgerReply{}, true, l.m.queueFact(record, method, raw)
 			}
 			if online, _ := l.m.Online(record.PeerKey); online {
-				return ledgerReply{}, false, fmt.Errorf("%s (%s): %w", ledgerSlowSentence, ledgerCallTimeout, err)
+				return ledgerReply{}, false, fmt.Errorf("%s (%s): %w", ledgerSlowSentence, timeout, err)
 			}
 			return ledgerReply{}, false, fmt.Errorf("%s: %w", ledgerUnavailableSentence, err)
 		}
@@ -284,6 +293,17 @@ func (l *ledgerRouter) callOrQueue(record lentSession, method string, args ledge
 		return reply, false, errors.New(reply.Fault)
 	}
 	return reply, false, nil
+}
+
+// admissionCall reports whether a ledger method is part of handing an input
+// over, which its sender waits for.
+func admissionCall(method string) bool {
+	switch method {
+	case ledgerPrepareAdmission, ledgerAdmission, ledgerPendingAdmissions, ledgerResolveAdmission,
+		ledgerAbortAdmission, ledgerMarkAmbiguous, ledgerAbortUnmarked, ledgerTransportStarted:
+		return true
+	}
+	return false
 }
 
 func (l *ledgerRouter) Turn(sessionID string) (watcher.TurnSnapshot, bool, error) {

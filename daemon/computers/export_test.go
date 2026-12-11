@@ -12,9 +12,9 @@ func FastTimings() func() {
 }
 
 // ShortLedgerCalls makes an owner that takes longer than d to answer a ledger
-// call one that did not answer in time.
+// call one that did not answer in time (twice d for a call about an input).
 func ShortLedgerCalls(d time.Duration) func() {
-	saved := ledgerCallTimeout
-	ledgerCallTimeout = d
-	return func() { ledgerCallTimeout = saved }
+	saved := []time.Duration{ledgerCallTimeout, ledgerAdmissionTimeout}
+	ledgerCallTimeout, ledgerAdmissionTimeout = d, 2*d
+	return func() { ledgerCallTimeout, ledgerAdmissionTimeout = saved[0], saved[1] }
 }

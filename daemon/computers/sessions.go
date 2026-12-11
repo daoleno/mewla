@@ -351,7 +351,7 @@ func (r remoteRouter) Invoke(id, method string, args watcher.RemoteArgs, reply *
 	defer cancel()
 	err := r.m.Call(ctx, worker.PeerKey, methodSession, sessionCall{ID: worker.ID, Method: method, Args: args}, reply)
 	if err != nil && ErrorCode(err) == "" && !IsOffline(err) && errors.Is(err, context.DeadlineExceeded) {
-		return &OfflineError{Name: worker.Computer, Since: time.Now().UTC(), Sent: true}
+		return &OfflineError{Name: worker.Computer, Since: time.Now().UTC(), Sent: true, Slow: timeout}
 	}
 	return err
 }

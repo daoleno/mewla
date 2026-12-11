@@ -79,12 +79,18 @@ type OfflineError struct {
 	// Sent is set when the call left this computer before the channel
 	// dropped: what it asked for may have happened there.
 	Sent bool
+	// Slow is set when the channel stayed up but no answer came within it:
+	// the computer is connected and busy, or the link is slow.
+	Slow time.Duration
 }
 
 // RemoteCallSent says the call may have reached the other computer.
 func (e *OfflineError) RemoteCallSent() bool { return e.Sent }
 
 func (e *OfflineError) Error() string {
+	if e.Slow > 0 {
+		return fmt.Sprintf("%s did not answer within %s", e.Name, e.Slow)
+	}
 	if e.Since.IsZero() {
 		return fmt.Sprintf("%s is not connected", e.Name)
 	}

@@ -235,6 +235,64 @@ func TestReportsAnOwnerAnsweredTooLateStillReachItWhileConnected(t *testing.T) {
 	}
 }
 
+// slowAdmissions is an owner's ledger that answers an input's admission
+// only after a while, as a busy Brain does.
+type slowAdmissions struct {
+	*fakeLedger
+	after time.Duration
+}
+
+func (l slowAdmissions) PrepareInputAdmission(s watcher.InputAdmission) (watcher.InputAdmission, bool, error) {
+	time.Sleep(l.after)
+	return s, true, nil
+}
+func (l slowAdmissions) InputAdmission(string, string) (watcher.InputAdmission, bool, error) {
+	return watcher.InputAdmission{}, false, nil
+}
+func (l slowAdmissions) PendingInputAdmissions(string) ([]watcher.InputAdmission, error) {
+	return nil, nil
+}
+func (l slowAdmissions) ResolveInputAdmission(r watcher.InputAdmissionResolution) (watcher.InputAdmission, error) {
+	return watcher.InputAdmission{SessionID: r.SessionID}, nil
+}
+func (l slowAdmissions) AbortInputAdmission(string, string, string, string) (watcher.InputAdmission, error) {
+	return watcher.InputAdmission{}, nil
+}
+
+// An input handed to a Worker on another computer is not refused because its
+// owner's Brain was busy for longer than a report may wait: the owner is
+// waiting for that input, so its admission gets the longer wait.
+func TestAnInputIsAdmittedWhenTheOwnerAnswersSlowly(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	t.Cleanup(computers.ShortLedgerCalls(300 * time.Millisecond))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "linux")
+	mac := newComputer(t, ctx, "mac")
+	var started []string
+	linux.watcher = watcher.New(time.Second)
+	linux.manager.Bind(linux.watcher, slowAdmissions{fakeLedger: &fakeLedger{}, after: 450 * time.Millisecond}, nil)
+	bind(mac, &started)
+	p := pairPhone(t, linux, mac)
+	connectWithPhone(t, p, linux, mac)
+	letUse(t, p, linux, mac)
+	eventually(t, "channel up", func() bool { return linux.peer("mac").Online && mac.peer("linux").Online })
+	callCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	if _, err := linux.manager.Spawn(callCtx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w", Name: "w"}); err != nil {
+		t.Fatal(err)
+	}
+	router := mac.manager.LedgerRouter(&fakeLedger{})
+	admissions, ok := router.(watcher.InputAdmissionLedger)
+	if !ok {
+		t.Fatal("the router does not take admissions")
+	}
+	got, found, err := admissions.PrepareInputAdmission(watcher.InputAdmission{SessionID: lentSession, ProposedTurnID: "turn:2"})
+	if err != nil || !found || got.ProposedTurnID != "turn:2" {
+		t.Fatalf("a slowly answered admission = %+v %v, %v", got, found, err)
+	}
+}
+
 // A computer's rules live on it: written here or from a paired computer,
 // shown to the others, and handed to every Worker started there.
 func TestAComputersRulesTravelWithIt(t *testing.T) {
