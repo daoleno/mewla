@@ -770,6 +770,19 @@ func (s *Store) SweepLifecycle() error {
 	for _, item := range database.BrainWork {
 		revisions[item.ID] = item.Revision
 	}
+	// A Work the engine does not run (a Trigger's Work between firings, the
+	// no-owner list once its review resolved) keeps the row revision it had
+	// when the engine last did: its row lags the engine's revision for good.
+	// Projecting it again changes nothing, yet each projection writes the
+	// whole presentation (about 0.2s on a large Brain) under s.mu; sweeping
+	// every 10s, 17 such Works held the Store for 3s of every 10. So a Work is
+	// projected once per engine revision.
+	s.mu.Lock()
+	swept := make(map[string]uint64, len(s.sweptRevision))
+	for id, revision := range s.sweptRevision {
+		swept[id] = revision
+	}
+	s.mu.Unlock()
 	type canonical struct {
 		id       lifecycle.WorkID
 		revision uint64
@@ -786,12 +799,21 @@ func (s *Store) SweepLifecycle() error {
 			}
 			continue
 		}
-		if revision == st.revision {
+		if revision == st.revision || swept[string(st.id)] == st.revision {
 			continue
 		}
-		if err := s.SyncWorkProjection(string(st.id)); err != nil && firstErr == nil {
-			firstErr = fmt.Errorf("project Work %s after lifecycle sweep: %w", st.id, err)
+		if err := s.SyncWorkProjection(string(st.id)); err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("project Work %s after lifecycle sweep: %w", st.id, err)
+			}
+			continue
 		}
+		s.mu.Lock()
+		if s.sweptRevision == nil {
+			s.sweptRevision = map[string]uint64{}
+		}
+		s.sweptRevision[string(st.id)] = st.revision
+		s.mu.Unlock()
 	}
 	return firstErr
 }
