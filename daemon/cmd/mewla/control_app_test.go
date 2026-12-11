@@ -1782,6 +1782,31 @@ func TestControlAppWorkerCloseOfAnIdleSessionNeedsNoForce(t *testing.T) {
 	}
 }
 
+// 12-11: Workers on a Mac stayed listed on Manjaro as unknown after their
+// Sessions there had ended (the end was lost in a link drop), and a close
+// asked for a person's -force. A Session its computer says it no longer has
+// closes without one; one still there that is not idle still needs it.
+func TestControlAppWorkerCloseOfASessionAlreadyGoneNeedsNoForce(t *testing.T) {
+	fw := newFakeControlWatcher()
+	fw.workers["rw-gone"] = &classifier.Worker{ID: "rw-gone", Name: "claude", State: classifier.StateUnknown, Delegated: true}
+	absent := watcher.SessionPresenceAbsent
+	fw.probePresence = &absent
+	app := &controlApp{watcher: fw}
+	resp := app.HandleControlRequest(control.Request{Type: "worker_close", WorkerID: "rw-gone"})
+	if !resp.OK || len(fw.killed) != 1 {
+		t.Fatalf("close of a Session already gone = %#v killed=%#v", resp, fw.killed)
+	}
+
+	fw = newFakeControlWatcher()
+	fw.workers["rw-there"] = &classifier.Worker{ID: "rw-there", Name: "claude", State: classifier.StateUnknown, Delegated: true}
+	fw.probeErr = errors.New("its computer did not answer")
+	app = &controlApp{watcher: fw}
+	resp = app.HandleControlRequest(control.Request{Type: "worker_close", WorkerID: "rw-there"})
+	if resp.OK || resp.Error == nil || resp.Error.Code != "worker_running_requires_force" || len(fw.killed) != 0 {
+		t.Fatalf("close of a Session that could not be looked at = %#v killed=%#v", resp, fw.killed)
+	}
+}
+
 func TestControlAppWorkerCloseRejectsExternalSessionWithoutForce(t *testing.T) {
 	fw := newFakeControlWatcher()
 	fw.workers["mewla-worker-user-owned:@1"] = &classifier.Worker{

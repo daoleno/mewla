@@ -1832,6 +1832,15 @@ func (a *controlApp) handleWorkerClose(req control.Request) control.Response {
 	if requiresForce && a.watcher.SessionIdleAtPrompt(workerID) {
 		requiresForce = false
 	}
+	// Nor does a Session its computer no longer has: a Worker on another
+	// computer whose end was lost in a link drop stays listed as unknown, and
+	// only a person's -force took it off the list (12-11: nine on Manjaro whose
+	// Sessions on the Mac were long gone).
+	if requiresForce {
+		if presence, err := a.watcher.ProbeSession(workerID); err == nil && presence == watcher.SessionPresenceAbsent {
+			requiresForce = false
+		}
+	}
 	if requiresForce {
 		return control.ErrorResponse("worker_running_requires_force", "Worker is still running or unresolved. Send it a cancellation request first, wait for done/failed/blocked, or close with force.")
 	}
