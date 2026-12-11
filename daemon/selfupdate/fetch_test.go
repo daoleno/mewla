@@ -93,11 +93,11 @@ func assertDone(t *testing.T, spec FetchSpec, data []byte) {
 }
 
 func TestFetchTrickleSlowlyButSteadilyCompletes(t *testing.T) {
-	fastRetries(t, 300*time.Millisecond)
-	data := testArchive(80)
+	fastRetries(t, 600*time.Millisecond) // 6x the gap between writes: Windows CI timers are coarse
+	data := testArchive(160)
 	server := newArchiveServer(t, data, func(w http.ResponseWriter, r *http.Request, _ func()) bool {
 		w.Header().Set("Content-Length", fmt.Sprint(len(data)))
-		for i := 0; i < len(data); i += 10 { // 8 x 100 ms: far longer than the stall limit in all
+		for i := 0; i < len(data); i += 10 { // 16 x 100 ms: far longer than the stall limit in all
 			_, _ = w.Write(data[i : i+10])
 			w.(http.Flusher).Flush()
 			time.Sleep(100 * time.Millisecond)
