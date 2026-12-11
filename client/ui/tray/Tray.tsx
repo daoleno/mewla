@@ -13,12 +13,11 @@ import { BusyLabel, delayed, Rows, Spinner } from "../kit/wait";
 import { haptic } from "../shell/haptics";
 import { decideApproval, answerPrompt } from "../../core/conversation/turn";
 import { isPromptGoneError, PROMPT_GONE_NOTICE } from "../../core/timeline/claudeChoiceModel";
-import { countsShown, filterTray, liveFilter, TODAY_SHOWN, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget, type TrayTile } from "../../core/tray/model";
+import { filterTray, liveFilter, TODAY_SHOWN, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget, type TrayTile } from "../../core/tray/model";
 import { Icon } from "../kit/Icon";
 import { PillButton } from "../kit/kit";
 import { homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
 import { createMenuAnchor, showMenu } from "../kit/Menu";
-import { countText, hasDot, isShort, measuredForm } from "../../core/tray/counts";
 import { requestPaneKey, rowKey } from "../../core/tray/pane";
 import { servicesOpen } from "../sessions/ServicesSheet";
 import { showDeviceRequest } from "../enrollment/state";
@@ -85,12 +84,13 @@ const MAC_ROW = "min-h-[40px] gap-[9px] overflow-hidden rounded-lg px-2 py-1";
 const FINGER_MAX = 30_000;
 
 /** A section label (caption 600, soft) with an optional link at the right ("Calendar ›", "All ›"). */
-function Label(props: { title: string; link?: string; onLink?: () => void; testID?: string }) {
+function Label(props: { title: string; count?: number; link?: string; onLink?: () => void; testID?: string }) {
   const mac = MacPane();
   return (
     // Mewla for Mac (win.css `.lp .label`): 11.5/600, 10 above and 4 below, 8 in.
     <View class={`${mac ? "mb-1 mt-[10px] min-h-[15px] px-2" : "mb-2 mt-6 min-h-[18px] px-4"} flex-row items-center justify-between`}>
       <Text role="header" class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`}>{props.title}</Text>
+      <If when={props.count !== undefined}><Text class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{String(props.count)}</Text></If>
       <If when={props.link}>{(link) => <Button style={PRESS} activeStyle={PRESSED} testID={props.testID} onPress={props.onLink} class={`min-h-[44px] ${mac ? "-my-[14.5px]" : "-my-3"} flex-row items-center justify-center pl-4 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
           <Text class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`}>{link()}</Text>
           <Icon name="chevron-right" size={14} tone="soft" />
@@ -198,14 +198,12 @@ export type TrayBodyProps = TrayProps & {
   onLeave?: () => void;
   /** The row whose page is in the right pane (`core/tray/pane` keys); the pane only. */
   selected?: () => string | null;
-  /** The title: the state's words on a phone, the counts in the pane. */
-  title: () => string;
   /** The pane's smaller title (17/600) and its own scroll padding. */
   pane?: boolean;
 };
 
 /**
- * The tray itself (SPEC §1.2, §3.2): its title, the options glyph and +, the notice, Needs you, Running, Today,
+ * The tray itself (SPEC §1.2, §3.2): its title ("Work"), the options glyph and +, the notice, Needs you, Running, Today,
  * Idle, Done and All Sessions. The phone's overlay and the wide layout's left pane both show it.
  */
 export function TrayBody(props: TrayBodyProps) {
@@ -336,7 +334,6 @@ export function TrayBody(props: TrayBodyProps) {
     return out;
   });
   const pick = (next: TrayFilter) => filter.set(next);
-  const counted = () => countsShown(m());
   const listed = () => m().needs.length + m().fresh.length + m().running.length + m().today.length + m().idle.length + m().done.length > 0;
   const firstRead = delayed(() => !workersHydrated() && !m().notice && !listed());
   const selected = (key: string) => props.selected?.() === key;
@@ -352,9 +349,8 @@ export function TrayBody(props: TrayBodyProps) {
   return (
     <MacPane.Provider value={mac}>
       <View class={`flex-row items-center ${mac ? "min-h-[37px] gap-0.5 pb-0 pl-[14px] pr-1.5 pt-1.5" : props.pane ? "min-h-[52px] gap-0.5 px-4 pr-2" : "gap-2 px-4 pb-1 pt-4"}`}>
-        <If when={counted()} else={<Text testID="tray-title" role="header" class={`flex-1 line-clamp-1 ${mac ? "text-mac-row font-semibold text-muted-foreground" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title"}`}>{props.title()}</Text>}>
-          <TrayCounts pane={props.pane} mac={mac} filter={shown} onPick={pick} />
-        </If>
+        {/* One word: the counts are on the section labels below, and the state control above says what needs you. */}
+        <Text testID="tray-title" role="header" class={`flex-1 line-clamp-1 ${mac ? "text-mac-row font-semibold text-muted-foreground" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title"}`}>Work</Text>
         {/* The mock's order: the options glyph (Sort, Services), then + (New Session). */}
         <Button style={PRESS} activeStyle={PRESSED} ref={menuAnchor.ref} testID="tray-menu" accessibilityLabel="Options" onPress={() => void menu()} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="options" size={mac ? 16 : 24} tone="ink" /></Button>
         <Button style={PRESS} activeStyle={PRESSED} testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="add" size={mac ? 16 : 24} tone="ink" /></Button>
@@ -368,24 +364,18 @@ export function TrayBody(props: TrayBodyProps) {
         </If>
         <If when={said()}><View style={PRESS} activeStyle={PRESSED} testID="tray-said" onPress={() => said.set("")} class="mt-2 px-4 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"><Text class="text-sub text-muted-foreground">{said()}</Text></View></If>
         <View class={m().dimmed ? "opacity-45" : ""}>
-          {/* A count and a project together can leave nothing: say so rather than show a blank tray. */}
-          <If when={(shown().kind || shown().project) && !(f().needs.length + f().fresh.length + f().running.length + f().done.length)}>
-            <View testID="tray-filter-empty" class="mt-6 min-h-[52px] justify-center rounded-(--radius-group) bg-sheet-surface px-4">
-              <Text class="text-sub text-muted-foreground">Nothing here</Text>
-            </View>
-          </If>
           <If when={f().needs.length}><View testID="tray-needs">
-              <Label title="Needs you" />
+              <Label title="Needs you" count={f().needs.length} />
               <Group><Each of={f().needs} key={(request) => request.key}>
                 {(request, index) => <RequestRow request={request} selected={selected(requestPaneKey(request()) ?? "")} last={index() === f().needs.length - 1} busy={busy() === request().key} onApprove={() => void approve(request())} onOpen={() => openRequest(request())} />}
               </Each></Group>
             </View></If>
           <If when={f().fresh.length}><View testID="tray-new">
-              <Label title="New" />
+              <Label title="New" count={f().fresh.length} />
               <Group>{rows(() => f().fresh)}</Group>
             </View></If>
           <If when={f().running.length}><View testID="tray-running">
-              <Label title="Running" />
+              <Label title="Running" count={f().running.length} />
               <Group>{rows(() => (mac && !runningOpen() ? f().running.slice(0, MAC_RUNNING_SHOWN) : f().running), () => mac && f().running.length > MAC_RUNNING_SHOWN && !runningOpen())}</Group>
               <If when={mac && f().running.length > MAC_RUNNING_SHOWN && !runningOpen()}>
                 <Button style={PRESS} activeStyle={PRESSED} testID="tray-running-more" accessibilityLabel={`${f().running.length - MAC_RUNNING_SHOWN} more running`} onPress={() => runningOpen.set(true)}
@@ -424,93 +414,6 @@ export function TrayBody(props: TrayBodyProps) {
         </View>
       </Scroll>
     </MacPane.Provider>
-  );
-}
-
-/**
- * The tray's title as its counts ("2 need you · 3 new · 17 running"): each count is a filter that keeps only its own
- * rows, and a second tap clears it; a count that goes to 0 takes its filter with it. The same words the state control
- * says, so header and tray still agree. One line, never wrapped: when the words do not fit the room the line has (a
- * narrow column, the phone's 320), needs you and then running give way to their dot and number (core/tray/counts.ts),
- * and each count's label stays whole.
- */
-function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFilter; onPick: (next: TrayFilter) => void }) {
-  const m = () => tray();
-  if (!props.mac && !props.pane) return <CompactCounts filter={props.filter} onPick={props.onPick} />;
-  const room = signal<number | null>(null);
-  const parts = () => [
-    { kind: "needs" as const, n: m().needs.length, words: m().needs.length === 1 ? "1 needs you" : `${m().needs.length} need you` },
-    { kind: "fresh" as const, n: m().fresh.length, words: `${m().fresh.length} new` },
-    { kind: "running" as const, n: m().runningCount, words: `${m().runningCount} running` },
-  ].filter((part) => part.n > 0);
-  const size = props.mac ? 13 : props.pane ? 17 : 20;
-  const dot = props.mac ? 7 : 8;
-  // Each count priced as drawn (core/tray/counts.ts `measuredForm`): a count keeps the width its words took whenever it
-  // showed them, and the text not drawn is priced at the characters' width learnt from them, so a count keeps its noun
-  // ("11 running", "3 need you") wherever the room allows; before the first layout, every word.
-  const drawn = new Map<string, number>();
-  const measured = signal(0);
-  const form = () => {
-    measured();
-    const r = room();
-    return r === null ? 0 : measuredForm(parts(), r, size, dot, drawn);
-  };
-  const textClass = props.mac ? "text-mac-row font-semibold" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title";
-  // The title, when every word fits, is one sentence, running first, on the phone's tray and the wide pane alike (the
-  // mock: "12 running, 3 need you", no dots, craft V08); each part still filters. Short of room it takes the dotted
-  // forms. The Mac's pane keeps its own (DESIGN-MAC.md).
-  const sentence = () => Boolean(!props.mac && form() === 0);
-  const SENTENCE_ORDER = { running: 0, fresh: 1, needs: 2 } as const;
-  // One word space after each comma: the counts are separate buttons, so the gap between them is the space.
-  const SPACE: Record<number, number> = { 17: 5, 20: 6 };
-  const shownParts = () => (sentence() ? [...parts()].sort((a, b) => SENTENCE_ORDER[a.kind] - SENTENCE_ORDER[b.kind]) : parts());
-  const lastKind = () => shownParts()[shownParts().length - 1]?.kind;
-  return (
-    <View testID="tray-title" role="header" onLayout={({ bounds }) => room.set(bounds.size.width)} class={`min-w-0 flex-1 flex-row items-center overflow-hidden ${sentence() ? "" : "-ml-1.5 gap-x-1"}`} style={sentence() ? { columnGap: SPACE[size] ?? 5 } : undefined}>
-      <Each of={shownParts()} key={(part) => part.kind}>{(part) => {
-        const on = () => props.filter().kind === part().kind;
-        return (
-          <Button style={PRESS} activeStyle={PRESSED} testID={`tray-count-${part().kind}`} accessibilityLabel={part().words} selected={on()} hitSlop={{ top: 8, bottom: 8 }}
-            onLayout={({ bounds }) => {
-              if (isShort(part().kind, untracked(form)) || drawn.get(part().words) === bounds.size.width) return;
-              drawn.set(part().words, bounds.size.width);
-              measured.set(untracked(measured) + 1);
-            }}
-            onPress={() => props.onPick({ ...props.filter(), kind: on() ? undefined : part().kind })}
-            class={`shrink-0 flex-row items-center gap-1.5 rounded-full ${sentence() && !on() ? "px-0" : "px-1.5"} py-0.5 active:opacity-70 ${on() ? "bg-foreground" : ""} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
-            <If when={!sentence() && hasDot(part().kind, form())}>
-              <View style={{ width: dot, height: dot }} class={`rounded-full ${part().kind === "needs" ? "bg-seal" : on() ? "bg-background" : "bg-foreground"}`} />
-            </If>
-            <Text class={`${textClass} ${on() ? "text-background" : ""}`}>{`${countText(part(), form())}${sentence() && part().kind !== lastKind() ? "," : ""}`}</Text>
-          </Button>
-        );
-      }}</Each>
-    </View>
-  );
-}
-
-/** The phone's title: each count as a dot and its number ("● 1  1 new  ● 22"), one short line at any text size; each still filters. */
-function CompactCounts(props: { filter: () => TrayFilter; onPick: (next: TrayFilter) => void }) {
-  const m = () => tray();
-  const parts = () => [
-    { kind: "needs" as const, n: m().needs.length, label: `${m().needs.length} ${m().needs.length === 1 ? "needs" : "need"} you` },
-    { kind: "fresh" as const, n: m().fresh.length, label: `${m().fresh.length} new` },
-    { kind: "running" as const, n: m().runningCount, label: `${m().runningCount} running` },
-  ].filter((part) => part.n > 0);
-  return (
-    <View testID="tray-title" role="header" class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden">
-      <Each of={parts()} key={(part) => part.kind}>{(part) => {
-        const on = () => props.filter().kind === part().kind;
-        return (
-          <Button style={PRESS} activeStyle={PRESSED} testID={`tray-count-${part().kind}`} accessibilityLabel={part().label} selected={on()} hitSlop={{ top: 8, bottom: 8 }}
-            onPress={() => props.onPick({ ...props.filter(), kind: on() ? undefined : part().kind })}
-            class={`shrink-0 flex-row items-center gap-1.5 rounded-full px-2 py-1 active:opacity-70 ${on() ? "bg-foreground" : "bg-sheet-surface"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
-            <If when={part().kind !== "fresh"}><View style={{ width: 8, height: 8 }} class={`rounded-full ${part().kind === "needs" ? "bg-seal" : on() ? "bg-background" : "bg-foreground"}`} /></If>
-            <Text class={`line-clamp-1 text-body font-semibold ${on() ? "text-background" : ""}`} style={{ fontVariant: ["tabular-nums"] }}>{part().kind === "fresh" ? part().label : String(part().n)}</Text>
-          </Button>
-        );
-      }}</Each>
-    </View>
   );
 }
 
@@ -618,7 +521,7 @@ function TrayPanel(props: TrayProps & { onClose: () => void; leaving: () => bool
   });
   return (
     <View testID="tray" class="absolute bottom-0 left-0 right-0 rounded-t-(--radius-sheet) bg-sheet" style={{ top: top(), transform: rise.transform }}>
-      <TrayBody {...props} open={PUSH} onLeave={props.onClose} title={() => tray().title} />
+      <TrayBody {...props} open={PUSH} onLeave={props.onClose} />
     </View>
   );
 }

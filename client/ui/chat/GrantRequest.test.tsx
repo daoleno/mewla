@@ -40,7 +40,8 @@ describe("a grant request in Brain's thread", () => {
     const app = await card("asked");
     expect(app.shows("id:grant-request >> text:Allow screen recording")).toBe(true);
     // The window's header counts it, as the menu bar cat does: one thing waits for the person.
-    await app.waitFor("text:1 needs you", { timeout: 10_000 });
+    await app.waitFor("id:tray-needs >> text:Needs you", { timeout: 10_000 });
+    expect(app.shows("id:tray-needs >> text:1")).toBe(true);
     expect(app.shows("text:All quiet")).toBe(false);
   }, 30_000);
 

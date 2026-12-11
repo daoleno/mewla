@@ -35,17 +35,6 @@ export function paneStateLine(input: { kind: StateKind; diagnosis?: string; sinc
   }
 }
 
-/** The tray's title in the pane: what runs and what waits on you together ("12 running, 3 need you"). */
-export function paneTrayTitle(model: Pick<TrayModel, "needs" | "running">): string {
-  const running = model.running.filter((row) => !row.quiet).length;
-  const needs = model.needs.length;
-  const parts = [
-    ...(running ? [`${running} running`] : []),
-    ...(needs ? [needs === 1 ? "1 needs you" : `${needs} need you`] : []),
-  ];
-  return parts.length ? parts.join(", ") : "All quiet";
-}
-
 /** A row's page, as the stack names it: `session:<id>`, `work:<id>`, `item:<id>`. */
 export function targetKey(target: TrayTarget): string {
   switch (target.open) {

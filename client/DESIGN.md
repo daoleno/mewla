@@ -124,18 +124,17 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
 - **Home's tray** (SPEC §1.2, §3.2, §11; `ui/tray/Tray.tsx`, `core/tray/model.ts`)
   rises from the bottom, its top hanging just under home's header and filling
   to the screen's bottom whatever it lists; the header and the page dim under
-  it. Its title row ends in the options glyph (Sort, Services), then +. On a
-  phone its counts are small chips of a dot and a number ("● 1  1 new  ● 22",
-  owner 2026-12-11: the sentence "22 running, 1 needs you" wrapped at large
-  text and only repeated the sections below it and the state control above
-  it); each filters, its label keeps the words, and no text size can wrap
-  them. The wide pane and the Mac's pane keep the sentence ("1 needs you ·
-  1 new · 3 running") as one line that never wraps: when the words do not
-  fit the column (the Mac's 240, the wide pane's 280) needs you gives way to
-  its dot and number, then running ("● 1 · 1 new · ● 3",
-  `core/tray/counts.ts`); a long project chip is cut before its number is. "N
+  it. Its title row is "Work", then the options glyph (Sort, Services) and +,
+  on the phone, the wide pane and the Mac's pane alike. The counts are on the
+  section labels, a quiet number at the right ("Needs you 1", "New 1",
+  "Running 22"); the state control above keeps "1 needs you". Owner
+  2026-12-11: the title used to be the sentence "22 running, 1 needs you",
+  which wrapped at large text and only repeated the sections and the state
+  control, and before that a measured form of it (`core/tray/counts.ts`,
+  gone). A count is not a filter; the project chips are the tray's one
+  filter. A long project chip is cut before its number is. "N
   running" counts the Running rows that are not quiet (`runningCount`): the
-  state control, the tray's title and the cat read that one number, so quiet
+  state control and the cat read that one number, so quiet
   queued or waiting Work leaves "All quiet" and the napping cat. A row's line
   says what the thing does: never its section's word ("Working", "Idle",
   "Queued"), never the terminal's footer (`isTerminalFooter`), never a
@@ -325,7 +324,7 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    again", "Brain is starting", "Brain can't start"); "Search or run" with the
    palette's key cap; the Brain row (the last thing Brain said, a live dot
    while its turn runs); then the tray itself (`TrayBody`, the phone's overlay
-   shows the same), its title carrying the counts ("12 running, 3 need you").
+   shows the same), its title "Work" and its counts on the section labels ("Running 12").
    The row whose page is in the right pane has the pressed well. The pure
    parts (state line, title, selected row, Brain's line) are
    `core/tray/pane.ts`. Its width, until the person drags its handle, follows

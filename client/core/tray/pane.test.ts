@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { brainRowLine, paneSelection, paneStateLine, paneTrayTitle, requestPaneKey, rowKey } from "./pane";
+import { brainRowLine, paneSelection, paneStateLine, requestPaneKey, rowKey } from "./pane";
 import type { TrayRequest, TrayRow } from "./model";
 
 const row = (key: string, quiet?: boolean): TrayRow => ({ key, title: key, line: "", end: "", tile: { kind: "brain" }, target: { open: "work", workId: key }, quiet });
@@ -17,16 +17,6 @@ describe("the left pane's header (SPEC §14.1)", () => {
     expect(paneStateLine({ kind: "pair" })).toEqual({ words: "Pair again", dot: "seal", ink: true });
     expect(paneStateLine({ kind: "starting" })).toEqual({ words: "Brain is starting", dot: null, ink: false });
     expect(paneStateLine({ kind: "cant_start" })).toEqual({ words: "Brain can't start", dot: "seal", ink: false });
-  });
-});
-
-describe("the tray's title in the pane", () => {
-  test("what runs and what needs you, together; queued Work is not running", () => {
-    expect(paneTrayTitle({ running: [], needs: [] })).toBe("All quiet");
-    expect(paneTrayTitle({ running: [row("a"), row("b"), row("q", true)], needs: [] })).toBe("2 running");
-    expect(paneTrayTitle({ running: [], needs: [request("r")] })).toBe("1 needs you");
-    const running = Array.from({ length: 12 }, (_, i) => row(`w${i}`));
-    expect(paneTrayTitle({ running, needs: [request("a"), request("b"), request("c")] })).toBe("12 running, 3 need you");
   });
 });
 

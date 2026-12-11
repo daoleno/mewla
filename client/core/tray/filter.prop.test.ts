@@ -1,18 +1,17 @@
-// Owner 12-03: the Mac's pane said "Nothing here" under "22 running" and All 26 until the app was quit. A picked count
-// (New, Needs you) stayed on after its number went to 0 and its button left the title: nothing on screen could show
-// or clear it. Property: over any run of snapshots (reconnects, results read, requests answered, projects coming and
-// going) and taps on what is on screen, what filters is always a button on screen, and one filter alone never leaves
-// the list empty.
+// Owner 12-03: the Mac's pane said "Nothing here" under "22 running" and All 26 until the app was quit. A picked filter
+// stayed on after its chip left: nothing on screen could show or clear it. Property: over any run of snapshots
+// (reconnects, results read, requests answered, projects coming and going) and taps on what is on screen, what filters
+// is always a chip on screen, and the filter alone never leaves the list empty. (12-11: the counts are section labels now,
+// not filters; the project chips are the one filter.)
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import type { ConnectionState } from "../transport";
 import type { Worker } from "../sessions/workers";
 import type { BrainCurrentWork } from "../work/types";
-import { countOf, countsShown, filterTray, liveFilter, trayModel, type TrayFilter, type TrayInput, type TrayModel } from "./model";
+import { filterTray, liveFilter, trayModel, type TrayFilter, type TrayInput, type TrayModel } from "./model";
 
 const NOW = Date.parse("2026-11-12T10:00:00Z");
 const PROJECTS = ["Mewla", "data-platform", "Looper"];
-const KINDS = ["needs", "fresh", "running"] as const;
 
 type Snapshot = {
   connection: ConnectionState;
@@ -49,14 +48,13 @@ const snapshot: fc.Arbitrary<Snapshot> = fc.record({
   }), { maxLength: 8 }),
 });
 
-type Step = { snapshot: Snapshot } | { kind: (typeof KINDS)[number] } | { project: string | undefined };
+type Step = { snapshot: Snapshot } | { project: string | undefined };
 const step: fc.Arbitrary<Step> = fc.oneof(
   snapshot.map((s) => ({ snapshot: s })),
-  fc.constantFrom(...KINDS).map((kind) => ({ kind })),
   fc.option(fc.constantFrom(...PROJECTS), { nil: undefined }).map((project) => ({ project })),
 );
 
-test("prop: what filters the tray is always a button on screen, and one filter alone never leaves it empty", () => {
+test("prop: what filters the tray is always a chip on screen, and it never leaves the list empty", () => {
   fc.assert(
     fc.property(snapshot, fc.array(step, { maxLength: 30 }), (first, steps) => {
       let m = model(first);
@@ -66,9 +64,7 @@ test("prop: what filters the tray is always a button on screen, and one filter a
         else {
           // Tray.tsx's taps: only a button on screen can be pressed, and a tap builds on the filter as shown.
           const shown = liveFilter(m, filter);
-          if ("kind" in s) {
-            if (countsShown(m) && countOf(m, s.kind) > 0) filter = { ...shown, kind: shown.kind === s.kind ? undefined : s.kind };
-          } else if (m.projects.length && (s.project === undefined || m.projects.some((p) => p.name === s.project))) {
+          if (m.projects.length && (s.project === undefined || m.projects.some((p) => p.name === s.project))) {
             filter = { ...shown, project: s.project };
           }
         }
@@ -79,15 +75,10 @@ test("prop: what filters the tray is always a button on screen, and one filter a
         filter = live;
 
         expect(liveFilter(m, live)).toBe(live);
-        if (live.kind) {
-          expect(countsShown(m)).toBe(true);
-          expect(countOf(m, live.kind)).toBeGreaterThan(0);
-        }
         if (live.project) expect(m.projects.map((p) => p.name)).toContain(live.project);
         const f = filterTray(m, live);
         const listed = f.needs.length + f.fresh.length + f.running.length + f.done.length;
-        // "Nothing here" only where two filters on screen meet with nothing in common.
-        if (Boolean(live.kind) !== Boolean(live.project)) expect(listed).toBeGreaterThan(0);
+        if (live.project) expect(listed).toBeGreaterThan(0);
       }
     }),
     { numRuns: 500 },
@@ -96,10 +87,9 @@ test("prop: what filters the tray is always a button on screen, and one filter a
 
 test("a filter that still holds is the same object, so the pane's model tick does not write it again", () => {
   const m = model({ connection: "connected", sessions: 2, devices: 1, works: [{ status: "done", unread: true, project: "Mewla" }, { status: "running", unread: false, project: "Looper" }] });
-  const picked: TrayFilter = { kind: "fresh", project: "Mewla" };
+  const picked: TrayFilter = { project: "Mewla" };
   expect(liveFilter(m, picked)).toBe(picked);
-  // New read: its button goes and its filter with it; the project stays while its chip does.
-  const read = model({ connection: "connected", sessions: 2, devices: 1, works: [{ status: "done", unread: false, project: "Mewla" }, { status: "running", unread: false, project: "Looper" }] });
-  expect(liveFilter(read, picked)).toEqual({});
-  expect(liveFilter(read, { kind: "running", project: "Looper" })).toEqual({ kind: "running" });
+  // The project's chip goes (fewer than two projects left): its filter goes with it.
+  const one = model({ connection: "connected", sessions: 2, devices: 1, works: [{ status: "done", unread: false, project: "Mewla" }] });
+  expect(liveFilter(one, picked)).toEqual({});
 });

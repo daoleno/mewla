@@ -35,15 +35,15 @@ describe("the tray", () => {
     expect(order()).toEqual([second, first]);
   }, 20_000);
 
-  test("the state control and the tray's title say the same count", async () => {
+  test("the state control and the Running section say the same count", async () => {
     const app = await open(HARNESS, { host: { params: { workers: [worker("alpha"), worker("beta"), worker("gamma", { status: "done" })] } }, platform: "android" });
     await app.waitFor("text:2 running");
     await app.press("id:state-control");
     await app.waitFor("id:tray");
-    // The state control says it in words; the tray's title is the same number on a dot (the count's label keeps the words).
+    // The state control says it in words; the tray's title is "Work" and the Running section carries the same number.
     expect(app.texts().filter((t) => t === "2 running").length).toBe(1);
-    expect(app.shows("id:tray-count-running >> text:2")).toBe(true);
-    expect(app.shows("label:2 running")).toBe(true);
+    expect(app.texts()).toContain("Work");
+    expect(app.shows("id:tray-running >> text:2")).toBe(true);
     expect(app.count("id:tray-running >> id:tray-row")).toBe(2);
     expect(app.shows("id:tray-done")).toBe(true);
   }, 20_000);
@@ -213,7 +213,7 @@ describe("the tray", () => {
     expect(app.texts().some((text) => /^atlas has been offline since \S.*$/.test(text))).toBe(true);
   }, 20_000);
 
-  test("counts and project chips filter the one list; a filter that leaves nothing says so", async () => {
+  test("project chips filter the one list, and its sections count what they list", async () => {
     const brain = { host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work: [
       { work_id: "w1", revision: 1, title: "w1", status: "running", unread_result: false, attempt_session_id: "alpha", attempt_delegated: true, shown: { title: "Ship the docs", line: "Two pages left", project: "Docs", changed_at: new Date(NOW - 60_000).toISOString() } },
       { work_id: "w2", revision: 1, title: "w2", status: "running", unread_result: false, attempt_session_id: "beta", attempt_delegated: true, shown: { title: "Fix sync", line: "Retry lands", project: "Sync", changed_at: new Date(NOW - 120_000).toISOString() } },
@@ -228,22 +228,17 @@ describe("the tray", () => {
     await app.waitUntil(() => !app.texts().includes("Ship the docs"));
     expect(app.texts()).toContain("Fix sync");
     expect(app.texts()).toContain("Sync on resume");
-    await app.press("id:tray-count-running");
-    await app.waitUntil(() => !app.texts().includes("Sync on resume"));
-    expect(app.texts()).toContain("Fix sync");
-    expect(app.shows("id:tray-filter-empty")).toBe(false);
-    // New, under Docs: nothing. Say so rather than show a blank tray.
-    await app.press("id:tray-count-fresh");
-    await app.press("label:Docs, 1");
-    await app.waitFor("id:tray-filter-empty");
-    await app.press("id:tray-count-fresh");
+    // The sections carry their counts, of what the project leaves: New 1 and Running 1 under Sync.
+    expect(app.texts()).toContain("New");
+    expect(app.shows("id:tray-running >> text:1")).toBe(true);
+    await app.press("label:All, 3");
     await app.waitFor("text:Ship the docs");
-    expect(app.shows("id:tray-filter-empty")).toBe(false);
+    expect(app.shows("id:tray-running >> text:2")).toBe(true);
   }, 20_000);
 
-  // Owner 12-03: the Mac's pane said "Nothing here" under "22 running" and All 26 until the app was quit. A count
-  // picked as a filter stayed on after its number went to 0 and its button left, so nothing could show or clear it.
-  test("a count that goes to zero lets go of the list; it does not come back on by itself", async () => {
+  // Owner 12-03: the Mac's pane said "Nothing here" under "22 running" until the app was quit (a picked count stayed on
+  // after its number went to 0). The counts are section labels now: a section goes with its Work, and nothing is picked.
+  test("New and its count go when its one result is read; Running stays whole", async () => {
     const work = (id: string, patch: Record<string, unknown>) => ({ work_id: id, revision: 1, title: id, status: "running", unread_result: false, ...patch });
     const brainWith = (unread: boolean) => ({ host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work: [
       work("w1", { attempt_session_id: "alpha", attempt_delegated: true, shown: { title: "Ship the docs", line: "Two pages left", project: "Docs", changed_at: new Date(NOW - 60_000).toISOString() } }),
@@ -252,19 +247,15 @@ describe("the tray", () => {
     ] });
     const app = await open(HARNESS, { host: { params: { brain: brainWith(true), workers: [worker("alpha"), worker("beta")] } }, platform: "android" });
     await app.press("id:state-control");
-    await app.waitFor("text:Ship the docs");
-    await app.press("id:tray-count-fresh");
-    await app.waitUntil(() => !app.texts().includes("Ship the docs"));
-    // The one new result is read (opened here, on another device, or by Brain): New's count and its button go.
+    await app.waitUntil(() => app.texts().includes("New"));
+    // The one new result is read (opened here, on another device, or by Brain): New and its count go.
     await app.host.send("app.brain", brainWith(false));
-    await app.waitUntil(() => !app.shows("id:tray-count-fresh"));
-    await app.waitFor("text:Ship the docs");
-    expect(app.shows("id:tray-filter-empty")).toBe(false);
-    expect(app.texts()).toContain("Fix sync");
-    // A new result later shows as New among the rest, not as New alone.
-    await app.host.send("app.brain", brainWith(true));
-    await app.waitFor("id:tray-count-fresh");
+    await app.waitUntil(() => !app.texts().includes("New"));
+    expect(app.shows("id:tray-running >> text:2")).toBe(true);
     expect(app.texts()).toContain("Ship the docs");
+    // A new result later shows as New again, among the rest.
+    await app.host.send("app.brain", brainWith(true));
+    await app.waitUntil(() => app.texts().includes("New"));
     expect(app.texts()).toContain("Fix sync");
   }, 20_000);
 });

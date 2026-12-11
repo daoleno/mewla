@@ -197,9 +197,6 @@ describe("tray model", () => {
     expect(m.projects).toEqual([{ name: "0G", count: 2 }, { name: "Mewla", count: 1 }]);
     const only0G = filterTray(m, { project: "0G" });
     expect([...only0G.fresh, ...only0G.running].map((r) => r.key)).toEqual(["work:done", "work:old"]);
-    const runningOnly = filterTray(m, { kind: "running" });
-    expect(runningOnly.fresh).toEqual([]);
-    expect(runningOnly.running).toHaveLength(3);
   });
 
   test("one project is no filter", () => {

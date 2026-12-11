@@ -8,7 +8,8 @@ describe("the Mac fixture", () => {
   test("joins workbench as this Mac and shows the busy desk in two panes", async () => {
     const app = await open("./MacFixtureApp.tsx", { platform: "macos", width: 1280, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
     await app.waitFor("id:left-pane", { timeout: 15_000 });
-    await app.waitFor("text:3 need you", { timeout: 10_000 });
+    await app.waitFor("id:tray-needs >> text:Needs you", { timeout: 10_000 });
+    expect(app.shows("id:tray-needs >> text:3")).toBe(true);
     expect(app.texts()).toContain("workbench");
     expect(app.texts().join("\n")).toContain("Cache layer for the catalogue API");
     expect(app.shows("id:composer")).toBe(true);
@@ -38,7 +39,8 @@ describe("the Mac fixture", () => {
     await app.waitFor("id:composer", { timeout: 10_000 });
     expect(app.shows("id:beside-pane")).toBe(false);
     await app.setViewport(2560, 1415);
-    await app.waitFor("text:3 need you", { timeout: 10_000 });
+    await app.waitFor("id:tray-needs >> text:Needs you", { timeout: 10_000 });
+    expect(app.shows("id:tray-needs >> text:3")).toBe(true);
     expect(app.shows("id:beside-pane")).toBe(false);
     expect(app.shows("id:work-board")).toBe(false);
     await app.press("id:left-pane >> text:Cache layer for the catalogue API");

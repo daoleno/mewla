@@ -48,14 +48,14 @@ describe("the wide layout (SPEC §14)", () => {
     await app.waitFor("id:computer");
   }, 20_000);
 
-  test("the left pane is the tray, always open: the computer and its state, Search or run, Brain, then the tray with its counts", async () => {
+  test("the left pane is the tray, always open: the computer and its state, Search or run, Brain, then the tray, Work, with its counts on its sections", async () => {
     const sessions = [running("w1", "api"), running("w2", "docs"), { ...running("w3", "release"), status: "blocked", needs_attention: true, summary: "Approve the deploy" }];
     const app = await open(APP, { ...desk, host: webHost({ brain: {}, worker_sessions: sessions }) });
     await app.waitFor("id:left-pane", { timeout: 10_000 });
-    // The title is its counts, each a filter (many Workers 11-19); where every word fits the 320 pane, one sentence, running
-    // first (SPEC §14, the mock's "12 running, 3 need you", craft V09).
-    await app.waitUntil(() => app.shows("id:tray-count-running >> text:2 running,") && app.shows("id:tray-count-needs >> text:1 needs you"), { timeout: 10_000 });
-    expect(app.layout("id:tray-count-running")!.x).toBeLessThan(app.layout("id:tray-count-needs")!.x);
+    // The title is one word; the counts are on the section labels (owner 12-11), which no width wraps or measures.
+    await app.waitUntil(() => app.texts().includes("Work") && app.shows("id:tray-running >> text:Running") && app.shows("id:tray-running >> text:2"), { timeout: 10_000 });
+    expect(app.shows("id:tray-needs >> text:Needs you")).toBe(true);
+    expect(app.shows("id:tray-needs >> text:1")).toBe(true);
     expect(app.texts()).toContain("Desk");
     expect(app.texts()).toContain("Search or run");
     expect(app.texts()).toContain("Ctrl K");

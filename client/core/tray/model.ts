@@ -572,48 +572,33 @@ export function projectsOf(rows: readonly { project?: string }[]): TrayProject[]
   return [...count].map(([name, n]) => ({ name, count: n })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-/** What the tray lists under its filters: one of its counts (Needs you, New, Running), a project, or both. */
-export type TrayFilter = { kind?: "needs" | "fresh" | "running"; project?: string };
-
-/** Whether the tray's title is its counts (each a filter) rather than its words: nothing wrong, and something to count. */
-export function countsShown(m: TrayModel): boolean {
-  return !m.notice && (m.state.kind === "needs" || m.state.kind === "running" || m.fresh.length > 0) && m.needs.length + m.fresh.length + m.runningCount > 0;
-}
-
-/** The number each count's button shows; a count of 0 has no button. */
-export function countOf(m: TrayModel, kind: NonNullable<TrayFilter["kind"]>): number {
-  return kind === "needs" ? m.needs.length : kind === "fresh" ? m.fresh.length : m.runningCount;
-}
+/** What the tray lists under its filter: one project (the chips under the title). The counts are section labels, not filters. */
+export type TrayFilter = { project?: string };
 
 /**
- * The filter that still holds: a count whose button has gone (its number went to 0, or the title went back to words)
- * and a project whose chip has gone no longer filter. What is picked is always something on screen that can be
- * tapped off (owner 12-03: "Nothing here" under "22 running" when a picked New went to 0). The same object when
- * nothing lapsed.
+ * The filter that still holds: a project whose chip has gone no longer filters. What is picked is always something on
+ * screen that can be tapped off (owner 12-03: "Nothing here" under "22 running" when a picked count went to 0). The
+ * same object when nothing lapsed.
  */
 export function liveFilter(m: TrayModel, filter: TrayFilter): TrayFilter {
-  const kindGone = filter.kind !== undefined && !(countsShown(m) && countOf(m, filter.kind) > 0);
-  const projectGone = filter.project !== undefined && !m.projects.some((project) => project.name === filter.project);
-  if (!kindGone && !projectGone) return filter;
-  return { ...(kindGone ? {} : { kind: filter.kind }), ...(projectGone ? {} : { project: filter.project }) };
+  return filter.project !== undefined && !m.projects.some((project) => project.name === filter.project) ? {} : filter;
 }
 
 /**
- * The tray's lists under a filter (as `liveFilter` leaves it). A count keeps only its own section; a project keeps
- * only its Work, so Sessions, Today and Idle (which belong to no project) step aside while one is picked.
+ * The tray's lists under a filter (as `liveFilter` leaves it). A project keeps only its Work, so Sessions, Today and
+ * Idle (which belong to no project) step aside while one is picked.
  */
 export function filterTray(m: TrayModel, picked: TrayFilter): Pick<TrayModel, "needs" | "fresh" | "running" | "today" | "idle" | "done"> {
   const filter = liveFilter(m, picked);
   const inProject = <T extends { project?: string }>(rows: readonly T[]) => (filter.project ? rows.filter((row) => row.project === filter.project) : [...rows]);
-  const only = (kind: NonNullable<TrayFilter["kind"]>) => !filter.kind || filter.kind === kind;
-  const other = !filter.kind && !filter.project;
+  const other = !filter.project;
   return {
-    needs: only("needs") ? inProject(m.needs) : [],
-    fresh: only("fresh") ? inProject(m.fresh) : [],
-    running: only("running") ? inProject(m.running) : [],
+    needs: inProject(m.needs),
+    fresh: inProject(m.fresh),
+    running: inProject(m.running),
     today: other ? m.today : [],
     idle: other ? m.idle : [],
-    done: !filter.kind ? inProject(m.done) : [],
+    done: inProject(m.done),
   };
 }
 

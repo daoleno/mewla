@@ -1,7 +1,7 @@
 import { computed, effect, keymap, PanResponder, Text, untracked, View, type ViewRef } from "nsh";
 import { OneLine } from "../kit/OneLine";
 import { Button } from "nsh/base";
-import { brainRowLine, paneSelection, paneStateLine, paneTrayTitle } from "../../core/tray/pane";
+import { brainRowLine, paneSelection, paneStateLine } from "../../core/tray/pane";
 import { thisMacSays } from "../../core/mac/thisMac";
 import { stepPaneWidth } from "../../core/web/places";
 import { currentDiagnosis, offlineSince } from "../computer/computers";
@@ -183,7 +183,7 @@ export function LeftPane() {
       <SearchOrRun />
       <BrainRow />
       <View class="flex-1">
-        <TrayBody pane open={REPLACE} selected={selected} title={() => paneTrayTitle(tray())}
+        <TrayBody pane open={REPLACE} selected={selected}
           onShowCard={showRequestCard}
           onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })}
           onNewSession={() => newSessionOpen.set(true)}
