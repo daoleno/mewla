@@ -829,7 +829,7 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 	case "allow":
 		return m.allow(req)
 	case "run":
-		out, err := m.RunCommand(ctx, req.Computer, RunRequest{Argv: req.Argv, Dir: req.Dir, Timeout: time.Duration(req.TimeoutSeconds) * time.Second})
+		out, err := m.RunCommand(ctx, req.Computer, RunRequest{Argv: req.Argv, Dir: req.Dir, Stdin: req.Stdin, Timeout: time.Duration(req.TimeoutSeconds) * time.Second})
 		if err != nil {
 			return Result{}, err
 		}

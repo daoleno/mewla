@@ -106,6 +106,9 @@ type Request struct {
 	Argv           []string `json:"argv,omitempty"`
 	Dir            string   `json:"dir,omitempty"`
 	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+	// Stdin is what run's command reads (what was piped into mewla
+	// computers run), so a secret reaches it without an argument.
+	Stdin []byte `json:"stdin,omitempty"`
 	// Rules, when set, replaces the rules of Computer (this one when empty);
 	// "" clears them.
 	Rules *string `json:"rules,omitempty"`

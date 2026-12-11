@@ -34,7 +34,11 @@ there. Their Work stays here.
   read <computer>:<path>       Print a file on that computer (-o FILE saves it)
   ls <computer>:<path>         List a folder on that computer, or describe a file
   run <computer> [-dir D] [-timeout 2m] -- <command> [args...]
-                               Run a command there and print what it printed
+                               Run a command there and print what it printed;
+                               what is piped in is its input (a token with no
+                               argument: ... | mewla computers run X -- gh auth
+                               login --with-token). It ends with its timeout:
+                               start longer work as a Worker there
   rules [<computer>]           Show a computer's own rules (this one when none
                                is named); every Worker started there gets them
   rules -set TEXT | -file F | -clear
@@ -109,6 +113,11 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		if req.Computer == "" || len(req.Argv) == 0 {
 			return errors.New("usage: mewla computers run <computer> -- <command> [args...]")
 		}
+		stdin, err := pipedInput(os.Stdin, computers.MaxRunStdin)
+		if err != nil {
+			return err
+		}
+		req.Stdin = stdin
 	} else if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
@@ -166,6 +175,23 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	}
 	printComputersResult(os.Stdout, action, *resp.Computers)
 	return nil
+}
+
+// pipedInput is what was piped or redirected into the command, nil for a
+// terminal or /dev/null: a terminal would wait for typing that never comes.
+func pipedInput(in *os.File, limit int) ([]byte, error) {
+	info, err := in.Stat()
+	if err != nil || info.Mode()&os.ModeNamedPipe == 0 && !info.Mode().IsRegular() {
+		return nil, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(in, int64(limit)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > limit {
+		return nil, fmt.Errorf("input is over %d KiB: copy a file with a Worker's context (-context) instead", limit>>10)
+	}
+	return data, nil
 }
 
 func printComputersResult(w io.Writer, action string, result computers.Result) {

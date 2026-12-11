@@ -42,6 +42,8 @@ const (
 	maxRunTime     = 30 * time.Minute
 	// maxRunOutput keeps an answer inside one frame.
 	maxRunOutput = 640 << 10
+	// MaxRunStdin keeps the request inside one frame too.
+	MaxRunStdin = 512 << 10
 )
 
 // cappedBuffer keeps the first n bytes and counts the rest.

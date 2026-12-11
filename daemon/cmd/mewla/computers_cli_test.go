@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -30,5 +31,29 @@ func TestComputersListNamesEachDirection(t *testing.T) {
 	printComputersResult(&out, "allow", computers.Result{Computer: &computers.PeerView{Name: "mac", Allowed: true}})
 	if strings.TrimSpace(out.String()) != "May now use this computer: mac" {
 		t.Fatalf("allow = %q", out.String())
+	}
+}
+
+func TestComputersRunReadsOnlyPipedInput(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { w.Write([]byte("secret\n")); w.Close() }()
+	if got, err := pipedInput(r, 64); err != nil || string(got) != "secret\n" {
+		t.Fatalf("pipe = %q, %v", got, err)
+	}
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	if got, err := pipedInput(null, 64); err != nil || got != nil {
+		t.Fatalf("/dev/null = %q, %v; want nothing read", got, err)
+	}
+	big, w2, _ := os.Pipe()
+	go func() { w2.Write(make([]byte, 100)); w2.Close() }()
+	if _, err := pipedInput(big, 64); err == nil {
+		t.Fatal("input over the limit was accepted")
 	}
 }
