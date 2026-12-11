@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.69",
+      "date": "2026-12-11",
+      "highlights": [],
+      "fixes": [
+        "Your computers learn each other's new addresses and use the one whose link holds."
+      ]
+    },
+    {
       "version": "0.4.68",
       "date": "2026-12-11",
       "highlights": [],
