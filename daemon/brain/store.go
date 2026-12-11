@@ -29,7 +29,7 @@ const (
 type Store struct {
 	Root string
 
-	mu            sync.Mutex
+	mu sync.Mutex
 	// sweptRevision is the engine revision each Work was last projected at
 	// by SweepLifecycle (under mu).
 	sweptRevision map[string]uint64

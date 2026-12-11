@@ -11,8 +11,9 @@ import (
 )
 
 // Measurements on a copy of a real Brain, skipped otherwise:
-//   mkdir -p $T/state && sqlite3 "file:$HOME/.mewla/brain/state/brain.db?mode=ro" ".backup '$T/state/brain.db'"
-//   MEWLA_BRAIN_COPY=$T go test ./brain/ -run OnACopy -v
+//
+//	mkdir -p $T/state && sqlite3 "file:$HOME/.mewla/brain/state/brain.db?mode=ro" ".backup '$T/state/brain.db'"
+//	MEWLA_BRAIN_COPY=$T go test ./brain/ -run OnACopy -v
 //
 // TestPersistCostOnACopy times one presentation write.
 func TestPersistCostOnACopy(t *testing.T) {
