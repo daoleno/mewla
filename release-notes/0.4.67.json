@@ -1,0 +1,25 @@
+{
+  "version": "0.4.67",
+  "date": "2026-12-11",
+  "highlights": [
+    {
+      "id": "0.4.67-other-computers-at-a-glance",
+      "title": "Your other computers at a glance",
+      "line": "See each computer's load and the Workers on it, and watch one of them live.",
+      "media": {"scene": "computers-yes"},
+      "try": {"kind": "open", "target": "computer"}
+    },
+    {
+      "id": "0.4.67-work-names-its-computer",
+      "title": "Work shows where it runs",
+      "line": "A Work running on another computer shows its name on the card, red when it goes quiet.",
+      "media": {"scene": "work-parts"},
+      "try": {"kind": "open", "target": "brain"}
+    }
+  ],
+  "fixes": [
+    "A Worker on another computer still reports back when that computer answers slowly.",
+    "Starting a Worker on another computer no longer fails while your Brain is busy.",
+    "Commands run on another computer wait as long as you allowed, not 30 seconds."
+  ]
+}
