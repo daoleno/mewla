@@ -21,7 +21,17 @@ export interface TransportPathInfo {
   rttMs: number | null;
 }
 
-export const LINK_OFFLINE_MESSAGE = "Mewla Relay is offline. Keep mewla running and check its Mewla Relay connection.";
+/**
+ * Every dial to Mewla Relay failed and none was turned away by it: this phone did not get through (no network, a network
+ * that blocks it, or the app's network held while it is in the background, as Android does after some 5 s). Before,
+ * every failed dial said "Mewla Relay is offline", and the owner read that on 12-11 while the relay and the computer
+ * were up the whole day (relay log: the route registered only at the computer's restarts; no rejection).
+ */
+export const LINK_UNREACHABLE_MESSAGE = "This phone could not reach Mewla Relay.";
+/** The relay answered and closed the connection before the computer did: the computer is not on it now. */
+export const LINK_OFFLINE_MESSAGE = "The computer is not on Mewla Relay. Keep mewla running and check its Mewla Relay connection.";
+/** The hosts' words for a dial the relay answered and then closed before the computer's TLS answered (LinkTransportHost). */
+const RELAY_CLOSED_MARK = "before the computer answered";
 export const LINK_NEEDS_BUILD_MESSAGE = "Mewla Relay needs a current Android or iOS build. Update the app, then scan again.";
 const LINK_PAIRING_UNREACHABLE_MESSAGE =
   "Mewla Relay could not reach this computer. Keep mewla running, wait for Mewla Relay to show connected, then scan a fresh QR.";
@@ -195,11 +205,20 @@ async function chooseTransport(server: StoredServer, entry: Paths, epoch: number
           () => ({ relay: null }),
         ),
       ]);
+  let relayProblem = LINK_UNREACHABLE_MESSAGE;
+  const relayOrNull = () =>
+    relayAttempt.catch((error: unknown) => {
+      relayProblem = error instanceof Error ? error.message : relayProblem;
+      return null;
+    });
   let chosen: Selection | null;
-  if ("direct" in first) chosen = first.direct ?? (await relayAttempt.catch(() => null));
+  if ("direct" in first) chosen = first.direct ?? (await relayOrNull());
   else if (first.relay) chosen = (await Promise.race([directAttempt, sleep(DIRECT_GRACE_MS)])) ?? first.relay;
-  else chosen = await directAttempt;
-  if (!chosen) throw new Error(LINK_OFFLINE_MESSAGE);
+  else {
+    await relayOrNull();
+    chosen = await directAttempt;
+  }
+  if (!chosen) throw new Error(relayProblem);
   chosen.measuredAt = Date.now();
   // Begun before `pathsAfresh`: the fresh choice decides what is kept; this caller has been given up already.
   if (epoch !== epochOf(server.id)) return rewriteSelection(server, chosen);
@@ -211,6 +230,7 @@ async function chooseTransport(server: StoredServer, entry: Paths, epoch: number
 // Dials every Link candidate, keeps the nearest one open as the relay path and closes the rest.
 async function measureRelay(server: StoredServer, entry: Paths, epoch: number): Promise<Selection> {
   const candidates = linkCandidates(server);
+  let turnedAway = false;
   const attempts = await Promise.all(
     candidates.map(async (candidate, index) => {
       const tunnelKey = `server:${server.id}:${index}`;
@@ -218,7 +238,8 @@ async function measureRelay(server: StoredServer, entry: Paths, epoch: number): 
         const parsed = requireTLSServerURL(candidate.url);
         const result = await tunnels().start(tunnelKey, parsed.hostname, parsed.port ? Number(parsed.port) : 443, server.transportPin!, "measure");
         return { candidate, tunnelKey, localOrigin: `ws://127.0.0.1:${result.port}`, rttMs: result.rttMs };
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.includes(RELAY_CLOSED_MARK)) turnedAway = true;
         return null;
       }
     }),
@@ -226,7 +247,7 @@ async function measureRelay(server: StoredServer, entry: Paths, epoch: number): 
   const available = attempts
     .filter((attempt): attempt is NonNullable<typeof attempt> => attempt !== null)
     .sort((left, right) => left.rttMs - right.rttMs || left.candidate.name.localeCompare(right.candidate.name));
-  if (available.length === 0) throw new Error(LINK_OFFLINE_MESSAGE);
+  if (available.length === 0) throw new Error(turnedAway ? LINK_OFFLINE_MESSAGE : LINK_UNREACHABLE_MESSAGE);
   const best = available[0]!;
   const selection: Selection = {
     path: "relay",

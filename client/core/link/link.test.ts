@@ -11,6 +11,7 @@ import { learnDirectAddresses, parseDirectAddresses, withDirectAddresses } from 
 import {
   checkDirectPath,
   LINK_OFFLINE_MESSAGE,
+  LINK_UNREACHABLE_MESSAGE,
   moveAbandoned,
   pathsAfresh,
   resetLinkTransportForTests,
@@ -53,7 +54,7 @@ async function signed(purpose: string, nonce = "6".repeat(32)) {
 }
 
 /** Host tunnels that hand out loopback ports and remember what was opened and closed. */
-function fakeTunnels(rtt: Record<string, number | "down"> = {}) {
+function fakeTunnels(rtt: Record<string, number | "down" | "closed"> = {}) {
   let next = 4100;
   const open = new Map<string, { host: string; port: number; local: number; mode: string }>();
   const started: string[] = [];
@@ -63,6 +64,7 @@ function fakeTunnels(rtt: Record<string, number | "down"> = {}) {
       expect(pin).toBe(PIN);
       started.push(`${key} ${host}:${port} ${mode}`);
       if (rtt[host] === "down") throw new Error("Mewla Relay could not be reached.");
+      if (rtt[host] === "closed") throw new Error("Mewla Relay closed the connection before the computer answered.");
       const local = next++;
       open.set(key, { host, port, local, mode });
       return { port: local, rttMs: typeof rtt[host] === "number" ? (rtt[host] as number) : 30 };
@@ -302,8 +304,8 @@ describe("reaching a computer on Mewla Relay", () => {
     expect(host.started.length).toBe(2);
   });
 
-  test("a failed relay is closed and measured afresh; with every relay down it says Link is offline", async () => {
-    const rtt: Record<string, number | "down"> = {};
+  test("a failed relay is closed and measured afresh; with every relay unreachable it says this phone could not reach it", async () => {
+    const rtt: Record<string, number | "down" | "closed"> = {};
     const host = fakeTunnels(rtt);
     installMemoryPlatform({ linkTunnels: host.tunnels });
     await resolveStoredServerURL(linkServer());
@@ -311,6 +313,19 @@ describe("reaching a computer on Mewla Relay", () => {
     expect(transportPathInfo("srv")).toBeNull();
     rtt["quiet-otter-3f9a.a.link.test"] = "down";
     rtt["quiet-otter-3f9a.b.link.test"] = "down";
+    expect((await resolveStoredServerURL(linkServer()).catch((e) => e)).message).toBe(LINK_UNREACHABLE_MESSAGE);
+  });
+
+  test("a dial that never got through (the app's network held in the background) never says the relay or computer is offline (owner 12-11)", async () => {
+    const host = fakeTunnels({ "quiet-otter-3f9a.a.link.test": "down", "quiet-otter-3f9a.b.link.test": "down" });
+    installMemoryPlatform({ linkTunnels: host.tunnels });
+    const message = (await resolveStoredServerURL(linkServer()).catch((e) => e)).message as string;
+    expect(message).not.toMatch(/offline|not on Mewla Relay/i);
+  });
+
+  test("only a relay that answered and closed before the computer did says the computer is not on Mewla Relay", async () => {
+    const host = fakeTunnels({ "quiet-otter-3f9a.a.link.test": "closed", "quiet-otter-3f9a.b.link.test": "down" });
+    installMemoryPlatform({ linkTunnels: host.tunnels });
     expect((await resolveStoredServerURL(linkServer()).catch((e) => e)).message).toBe(LINK_OFFLINE_MESSAGE);
   });
 
