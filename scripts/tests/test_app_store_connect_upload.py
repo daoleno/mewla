@@ -341,9 +341,10 @@ class BuildUploadTests(unittest.TestCase):
                 "6790486708", "0.1.0", "7", "Mewla Preview", poll_seconds=0, max_wait_seconds=0,
             )
 
-    def test_waits_for_the_real_build_id_when_the_list_shows_the_upload_id(self):
-        # v0.4.67 (12-11): the list showed a VALID build under the build upload's id; its own resource
-        # answered 404 on the group attach. The id counts only once GET /builds/{id} finds it.
+    def test_waits_until_the_build_resource_answers_before_using_its_id(self):
+        # v0.4.67 (12-11): the list showed the VALID build, its own resource answered 404 on the group
+        # attach. The id counts only once GET /builds/{id} finds it (the first ids here stand for the
+        # unreadable resource; the same id answering later is covered by the attach retry test).
         lists = 0
         attaches = []
 

@@ -326,9 +326,9 @@ def resolve_build(
 ) -> dict[str, Any]:
     """The exact build, once its own resource answers.
 
-    The /builds list can show the build before Apple has created it, under the id of the build upload
-    (v0.4.60 and v0.4.67: "no resource of type 'builds' with id <the upload's id>"). An id counts only
-    after GET /builds/{id} finds it, so every later request uses the real id. Waits until the deadline.
+    The /builds list shows the build (its id is the build upload's id) before GET/PATCH/POST on that id
+    work: Apple's reads catch up minutes later (v0.4.60: the compliance PATCH, v0.4.67: "no resource of type
+    'builds' with id <that id>", a 404). A build counts only after GET /builds/{id} finds it. Waits until the deadline.
     """
 
     build: dict[str, Any] | None = None
