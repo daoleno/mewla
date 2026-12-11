@@ -64,6 +64,8 @@ type Manager struct {
 	hellos   map[string]Hello
 	lastSeen map[string]time.Time
 	lastErr  map[string]string
+	// drops is when each computer's channel ended lately (linkDropWindow).
+	drops map[string][]time.Time
 	// loads is what each computer in use last said of its load (load.go).
 	loads  map[string]Load
 	loops  map[string]context.CancelFunc
@@ -104,8 +106,73 @@ func newPeerConn(ws *websocket.Conn, url string) *peerConn {
 func (c *peerConn) write(f frame) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	_ = c.ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	_ = c.ws.SetWriteDeadline(time.Now().Add(writeWait))
 	return c.ws.WriteJSON(f)
+}
+
+// writeWait is how long one frame may take to leave. A write that times out
+// ends the channel (the socket is unusable after it), so it covers a lossy
+// link's stalls: on 12-11 the path to two Macs lost 60% of its packets at
+// peak hours, TCP backed off for 10-20 s at a time, and a 15 s deadline
+// ended the channel every half minute, with every call on it.
+var writeWait = 60 * time.Second
+
+// linkDropWindow is how far back the drops a computer is told by reach.
+const linkDropWindow = 10 * time.Minute
+
+// redialWait is how long a call waits for a channel that just dropped to
+// come back (a redial takes 2-8 s) before it says the computer is offline.
+var redialWait = 15 * time.Second
+
+// dropsLocked counts key's channel ends within linkDropWindow before now.
+func (m *Manager) dropsLocked(key string, now time.Time) int {
+	kept := m.drops[key][:0]
+	for _, at := range m.drops[key] {
+		if now.Sub(at) < linkDropWindow {
+			kept = append(kept, at)
+		}
+	}
+	if len(kept) == 0 {
+		delete(m.drops, key)
+	} else {
+		m.drops[key] = kept
+	}
+	return len(kept)
+}
+
+// connAfterRedial is key's live channel; when it has none because it
+// dropped moments ago, it waits up to redialWait (within ctx) for the
+// redial instead of failing what would have worked seconds later.
+func (m *Manager) connAfterRedial(ctx context.Context, key string) *peerConn {
+	m.mu.Lock()
+	conn := m.conns[key]
+	recent := false
+	if n := len(m.drops[key]); n > 0 {
+		recent = time.Since(m.drops[key][n-1]) < time.Minute
+	}
+	m.mu.Unlock()
+	if conn != nil || !recent {
+		return conn
+	}
+	deadline := time.NewTimer(redialWait)
+	defer deadline.Stop()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-deadline.C:
+			return nil
+		case <-tick.C:
+			m.mu.Lock()
+			conn = m.conns[key]
+			m.mu.Unlock()
+			if conn != nil {
+				return conn
+			}
+		}
+	}
 }
 
 func NewManager(opts Options) (*Manager, error) {
@@ -133,7 +200,7 @@ func NewManager(opts Options) (*Manager, error) {
 	m := &Manager{
 		opts: opts, dir: dir, state: state,
 		conns: map[string]*peerConn{}, hellos: map[string]Hello{},
-		lastSeen: map[string]time.Time{}, lastErr: map[string]string{}, loads: map[string]Load{},
+		lastSeen: map[string]time.Time{}, lastErr: map[string]string{}, drops: map[string][]time.Time{}, loads: map[string]Load{},
 		loops: map[string]context.CancelFunc{},
 	}
 	for key, seen := range m.state.Seen {
@@ -424,6 +491,8 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		m.mu.Lock()
 		if m.conns[key] == conn {
 			delete(m.conns, key)
+			m.drops[key] = append(m.drops[key], time.Now())
+			m.dropsLocked(key, time.Now())
 		}
 		m.lastSeen[key] = time.Now().UTC()
 		m.saveSeenLocked(key)
@@ -527,6 +596,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 			if pings%6 != 0 && !sameCount(m.openRequests(), sentCount) {
 				hello := m.helloFor(key)
 				if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
+					logger.Info("a hello to a computer could not be written; the channel ends", applog.Err(err))
 					conn.ws.Close()
 					return
 				}
@@ -535,6 +605,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 			if pings%6 == 0 {
 				if hello := m.helloFor(key); !reflect.DeepEqual(hello.Caps, sentCaps) || !sameCount(hello.OpenRequests, sentCount) || hello.AllowsYou != sentAllows {
 					if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
+						logger.Info("a hello to a computer could not be written; the channel ends", applog.Err(err))
 						conn.ws.Close()
 						return
 					}
@@ -543,9 +614,10 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 					sentAllows = hello.AllowsYou
 				}
 				conn.writeMu.Lock()
-				err := conn.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(10*time.Second))
+				err := conn.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait))
 				conn.writeMu.Unlock()
 				if err != nil {
+					logger.Info("a ping to a computer could not be written; the channel ends", applog.Err(err))
 					conn.ws.Close()
 					return
 				}
@@ -742,6 +814,7 @@ func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 	if load, ok := m.loads[key]; ok && view.Online {
 		view.Load = &load
 	}
+	view.Drops = m.dropsLocked(key, time.Now())
 }
 
 // resolveLocked finds a computer by name, then by a unique name prefix, then

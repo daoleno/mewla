@@ -2506,3 +2506,37 @@ func (s *Store) workForSessionSignal(sessionID, turnID string) string {
 	}
 	return workID
 }
+
+// SubmissionReach is how far a delegated submission got, from this
+// computer's ledger: a Worker on another computer types a prompt only after
+// its preparation and transport mark were written here.
+type SubmissionReach string
+
+const (
+	// SubmissionNone: never prepared here, so never typed.
+	SubmissionNone SubmissionReach = "none"
+	// SubmissionPrepared: prepared, nothing typed yet (no transport mark).
+	SubmissionPrepared SubmissionReach = "prepared"
+	// SubmissionSent: its typing started (or the provider took it).
+	SubmissionSent SubmissionReach = "sent"
+	// SubmissionEnded: aborted or retired, never typed.
+	SubmissionEnded SubmissionReach = "ended"
+)
+
+// SubmissionReached reports how far the submission turnID on sessionID got.
+func (s *Store) SubmissionReached(sessionID, turnID string) SubmissionReach {
+	if s == nil || s.fsm == nil {
+		return SubmissionNone
+	}
+	st, admission, err := s.fsmAdmission(strings.TrimSpace(sessionID), strings.TrimSpace(turnID))
+	if err != nil || st == nil || admission == nil {
+		return SubmissionNone
+	}
+	switch {
+	case admission.TransportStartedAt != nil || admission.Status == lifecycle.AdmissionAccepted || admission.Status == lifecycle.AdmissionAmbiguous:
+		return SubmissionSent
+	case admission.Status == lifecycle.AdmissionAborted || admission.Status == lifecycle.AdmissionRetired:
+		return SubmissionEnded
+	}
+	return SubmissionPrepared
+}

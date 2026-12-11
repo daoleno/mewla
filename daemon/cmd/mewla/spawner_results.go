@@ -54,6 +54,17 @@ type spawnerResults struct {
 	// send hands text to a Worker as a follow-up of its Work.
 	send func(workerID, workID, text string) error
 	now  func() time.Time
+	// failed holds a Work whose result its spawner could not take (busy,
+	// blocked on a question) until a later try: tries and when it may retry.
+	failed map[string]spawnerRetry
+}
+
+// spawnerRetry backs off a result its spawner could not take: 30 s, then
+// doubling to 10 min, said once in the log (12-11: it was tried and logged on
+// every change of the Work, every few seconds).
+type spawnerRetry struct {
+	tries int
+	next  time.Time
 }
 
 // openSpawnerResults keeps who started which Work in path (Brain's state
@@ -97,6 +108,10 @@ func (r *spawnerResults) check(workID string) {
 		return
 	}
 	r.mu.Lock()
+	if retry, held := r.failed[workID]; held && r.now().Before(retry.next) {
+		r.mu.Unlock()
+		return
+	}
 	entry, ok := r.works[workID]
 	var spawner string
 	forwarded := map[string]bool{}
@@ -127,11 +142,27 @@ func (r *spawnerResults) check(workID string) {
 		// has it. It is marked handed so it is not tried again.
 		if spawnerWork, live := r.store.ActiveWorkOfSession(spawner); live {
 			if err := r.send(spawner, spawnerWork, spawnerResultText(work, event, what)); err != nil {
-				workLogger.Warn("could not hand a sub-Worker's result to the Worker that started it", applog.Work(workID), "spawner", spawner, applog.Err(err))
+				r.mu.Lock()
+				if r.failed == nil {
+					r.failed = map[string]spawnerRetry{}
+				}
+				retry := r.failed[workID]
+				wait := min(spawnerResultsRescan<<min(retry.tries, 5), 10*time.Minute)
+				retry.tries++
+				retry.next = r.now().Add(wait)
+				r.failed[workID] = retry
+				r.mu.Unlock()
+				if retry.tries == 1 {
+					workLogger.Warn("could not hand a sub-Worker's result to the Worker that started it; trying again later", applog.Work(workID), "spawner", spawner, applog.Err(err))
+				}
 				return
 			}
 		}
 		r.mu.Lock()
+		if retry, held := r.failed[workID]; held {
+			delete(r.failed, workID)
+			workLogger.Info("handed a sub-Worker's result to the Worker that started it", applog.Work(workID), "spawner", spawner, "tries", retry.tries+1)
+		}
 		if entry := r.works[workID]; entry != nil {
 			entry.Forwarded = append(entry.Forwarded, event.ID)
 			r.saveLocked()

@@ -146,6 +146,9 @@ type PeerView struct {
 	Caps      *Caps      `json:"caps,omitempty"`
 	URL       string     `json:"url,omitempty"`
 	LastError string     `json:"last_error,omitempty"`
+	// Drops is how often its channel ended in the last 10 minutes: online
+	// with drops is a link that keeps reconnecting.
+	Drops int `json:"drops,omitempty"`
 	// OpenRequests is the count the computer last reported over its live
 	// channel; only while Online. Absent when offline or not reported.
 	OpenRequests *int `json:"open_requests,omitempty"`

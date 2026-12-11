@@ -82,6 +82,9 @@ type OfflineError struct {
 	// Slow is set when the channel stayed up but no answer came within it:
 	// the computer is connected and busy, or the link is slow.
 	Slow time.Duration
+	// Drops is how often its channel ended in the last ten minutes: a link
+	// that keeps dropping is reconnecting, not gone.
+	Drops int
 }
 
 // RemoteCallSent says the call may have reached the other computer.
@@ -90,6 +93,9 @@ func (e *OfflineError) RemoteCallSent() bool { return e.Sent }
 func (e *OfflineError) Error() string {
 	if e.Slow > 0 {
 		return fmt.Sprintf("%s did not answer within %s", e.Name, e.Slow)
+	}
+	if e.Drops >= 2 {
+		return fmt.Sprintf("%s is reconnecting: its link dropped %d times in the last 10 minutes (last heard from %s)", e.Name, e.Drops, e.Since.Local().Format("Jan 2 15:04:05"))
 	}
 	if e.Since.IsZero() {
 		return fmt.Sprintf("%s is not connected", e.Name)
@@ -133,13 +139,14 @@ func newCallID() string {
 // reply (nil skips it). It fails with *OfflineError when that computer has no
 // live channel, and when the channel drops before the answer comes.
 func (m *Manager) Call(ctx context.Context, key, method string, args, reply any) error {
+	conn := m.connAfterRedial(ctx, key)
 	m.mu.Lock()
-	conn := m.conns[key]
 	name := m.peerNameLocked(key)
 	since := m.lastSeen[key]
+	drops := m.dropsLocked(key, time.Now())
 	m.mu.Unlock()
 	if conn == nil {
-		return &OfflineError{Name: name, Since: since}
+		return &OfflineError{Name: name, Since: since, Drops: drops}
 	}
 	raw, err := json.Marshal(args)
 	if err != nil {
@@ -162,14 +169,15 @@ func (m *Manager) Call(ctx context.Context, key, method string, args, reply any)
 		return fmt.Errorf("%s: request too large for the channel", method)
 	}
 	if err := conn.write(frame{Type: "call", Call: &call{ID: id, Method: method, Args: raw}}); err != nil {
+		logger.Info("a call to a computer could not be written; the channel ends", applog.Computer(name), "method", method, applog.Err(err))
 		conn.ws.Close()
-		return &OfflineError{Name: name, Since: time.Now().UTC(), Sent: true}
+		return &OfflineError{Name: name, Since: time.Now().UTC(), Sent: true, Drops: drops + 1}
 	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-conn.closed:
-		return &OfflineError{Name: name, Since: time.Now().UTC(), Sent: true}
+		return &OfflineError{Name: name, Since: time.Now().UTC(), Sent: true, Drops: drops + 1}
 	case got := <-waiting:
 		if got.Error != "" || got.Code != "" {
 			return &RemoteError{Code: got.Code, Message: got.Error}

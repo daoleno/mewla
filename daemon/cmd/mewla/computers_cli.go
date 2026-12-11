@@ -204,8 +204,13 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 			state := "offline"
 			if peer.Online {
 				state = "online"
+			} else if peer.Drops >= 2 {
+				state = "reconnecting"
 			} else if peer.LastSeen != nil {
 				state = "offline, last seen " + peer.LastSeen.Local().Format("Jan 2 15:04")
+			}
+			if peer.Drops >= 2 {
+				state += fmt.Sprintf(", link unstable: dropped %d times in 10 min", peer.Drops)
 			}
 			line := fmt.Sprintf("%s\t%s", peer.Name, state)
 			if peer.Caps != nil {

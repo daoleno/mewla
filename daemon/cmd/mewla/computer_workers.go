@@ -150,7 +150,20 @@ func (a *controlApp) handleRemoteWorkerSpawn(req control.Request, computer strin
 	}
 	prompt = computers.WithRules(prompt, spawned.Rules, spawned.RulesBy, spawned.Computer)
 	if prompt != "" {
-		_, sendErr := a.submitWorkerHandoff(spawned.ID, spawned.Command, prompt, ownedWork.ID, true)
+		turnID, sendErr := a.submitWorkerHandoff(spawned.ID, spawned.Command, prompt, ownedWork.ID, true)
+		if sendErr != nil && watcher.InputOutcomeFromError(sendErr) == watcher.InputAmbiguous && a.brainStore != nil {
+			// The channel dropped mid-submit: wait for it, then make sure the
+			// brief is there, or send it again, or say it is not.
+			sendErr = a.remoteBriefSettle(spawned.ID, spawned.Command, prompt, ownedWork.ID).settle(ctx, turnID, sendErr)
+			var unknown *errBriefUnknown
+			if errors.As(sendErr, &unknown) {
+				a.recordSpawnWorkWorkerOn(ownedWork.ID, spawned.ID, name, spawned.Cwd, spawned.Executor, spawned.Command, spawned.Computer, spawned.ComputerID)
+				a.recordSpawnWorkFailure(ownedWork, ambiguousBrief(unknown), false)
+				return control.ErrorResponse("brief_not_delivered", fmt.Sprintf(
+					"Worker %s started on %s, %v. It waits at an empty prompt: send the brief again (mewla worker send -work-id %s) once %s is connected, or close it (mewla worker close -id %s).",
+					spawned.ID, spawned.Computer, unknown, ownedWork.ID, spawned.Computer, spawned.ID))
+			}
+		}
 		if sendErr != nil && watcher.InputOutcomeFromError(sendErr) != watcher.InputAmbiguous {
 			killErr := a.watcher.KillSession(spawned.ID)
 			a.recordSpawnWorkFailure(ownedWork, sendErr, autoCreated && killErr == nil)
@@ -263,4 +276,26 @@ func (a *controlApp) executorCaps() []computers.ExecutorCap {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// remoteBriefSettle settles the brief of Worker id on another computer.
+func (a *controlApp) remoteBriefSettle(id, command, prompt, workID string) briefSettle {
+	return briefSettle{
+		reach: func(turnID string) brain.SubmissionReach { return a.brainStore.SubmissionReached(id, turnID) },
+		idle:  func() bool { return a.watcher.SessionIdleAtPrompt(id) },
+		resubmit: func() (string, error) {
+			return a.submitWorkerHandoff(id, command, prompt, workID, true)
+		},
+		steady: remoteBriefSteady,
+		tries:  3,
+	}
+}
+
+// remoteBriefSteady: a submit still alive on the other computer prepares
+// its admission here within seconds of the Worker being idle and reachable.
+var remoteBriefSteady = 10 * time.Second
+
+// ambiguousBrief keeps the Work's review "delivery unknown", not failed.
+func ambiguousBrief(err *errBriefUnknown) error {
+	return &watcher.InputSubmissionError{Result: watcher.InputResult{Outcome: watcher.InputAmbiguous, Receipt: err.turnID}, Cause: err}
 }
