@@ -2511,3 +2511,27 @@ func TestWorkerListDoesNotWaitOnASlowComputer(t *testing.T) {
 		t.Fatalf("list = %#v", resp)
 	}
 }
+
+// A Worker can be named by the start of its id; a start that names several,
+// or none, says so rather than that the Session is not Mewla's.
+func TestAWorkerIsNamedByTheStartOfItsID(t *testing.T) {
+	fw := newFakeControlWatcher()
+	full := "mh-fd2036a3aaaaaaaaaaaaaaaa"
+	for _, id := range []string{full, "mh-0b1c2d3e4f5a6b7c8d9e0f1a", "mh-0b1c2d3e0000000000000000"} {
+		fw.workers[id] = &classifier.Worker{ID: id, Name: id, State: classifier.StateRunning}
+	}
+	fw.captures = map[string]string{full: "the screen"}
+	app := &controlApp{watcher: fw}
+	resp := app.HandleControlRequest(control.Request{Type: "worker_capture", WorkerID: "mh-fd2036a3"})
+	if !resp.OK || resp.Text != "the screen" {
+		t.Fatalf("capture by the start of an id = %#v", resp)
+	}
+	resp = app.HandleControlRequest(control.Request{Type: "worker_capture", WorkerID: "mh-0b1c2d3e"})
+	if resp.OK || resp.Error == nil || resp.Error.Code != "ambiguous_worker_id" || !strings.Contains(resp.Error.Message, "full id") {
+		t.Fatalf("a start naming two Workers = %#v", resp)
+	}
+	resp = app.HandleControlRequest(control.Request{Type: "worker_capture", WorkerID: "mh-99999999"})
+	if resp.OK || resp.Error == nil || resp.Error.Code != "worker_not_found" {
+		t.Fatalf("a start naming none = %#v", resp)
+	}
+}

@@ -2378,6 +2378,16 @@ func workerSpawnControlTimeoutFor(computer string) time.Duration {
 	return workerSpawnControlTimeout
 }
 
+// workerReadControlTimeout is how long worker capture and status wait. For a
+// Worker on another computer the daemon asks that computer twice (whose the
+// Worker is, then its screen), each bounded at 20s.
+func workerReadControlTimeout(workerID string) time.Duration {
+	if computers.IsRemoteWorkerID(workerID) {
+		return 2*20*time.Second + remoteControlMargin
+	}
+	return 30 * time.Second
+}
+
 // workerSendControlTimeout is how long worker send waits for the daemon.
 // Handing an input to a Worker on another computer is bounded at 3 minutes
 // by the server; giving up sooner says it failed while it may still arrive.
@@ -2511,7 +2521,7 @@ func runWorkerCapture(args []string, stderr io.Writer) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
-	resp, err := callControl(cfg, req)
+	resp, err := callControlWithin(cfg, req, workerReadControlTimeout(req.WorkerID))
 	if err != nil {
 		return err
 	}
@@ -2537,7 +2547,7 @@ func runWorkerStatus(args []string, stderr io.Writer) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
-	resp, err := callControl(cfg, req)
+	resp, err := callControlWithin(cfg, req, workerReadControlTimeout(req.WorkerID))
 	if err != nil {
 		return err
 	}

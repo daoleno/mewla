@@ -24,6 +24,12 @@ func TestCLICallsWaitAsLongAsTheirWork(t *testing.T) {
 	if got := workerSendControlTimeout("mh-0123456789abcdef01234567"); got != 30*time.Second {
 		t.Fatalf("worker send to a local Worker waits %s", got)
 	}
+	if got := workerReadControlTimeout("rw-0123456789abcdef01"); got <= 40*time.Second {
+		t.Fatalf("worker capture of a Worker on another computer waits %s", got)
+	}
+	if got := workerReadControlTimeout("mh-0123456789abcdef01234567"); got != 30*time.Second {
+		t.Fatalf("worker capture of a local Worker waits %s", got)
+	}
 	if got := workerSpawnControlTimeoutFor("Acelabs-Mac-Mini"); got <= 5*time.Minute {
 		t.Fatalf("worker spawn -computer waits %s", got)
 	}

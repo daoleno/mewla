@@ -113,6 +113,10 @@ type controlApp struct {
 const delegatedInitialReadinessBudget = 45 * time.Second
 
 func (a *controlApp) HandleControlRequest(req control.Request) control.Response {
+	req, refusedID := a.expandWorkerID(req)
+	if refusedID != nil {
+		return *refusedID
+	}
 	if refused := refuseManagedCaller(req); refused != nil {
 		return *refused
 	}
@@ -739,6 +743,58 @@ func (a *controlApp) handleWorkerList() control.Response {
 		return workers[i].UpdatedAt.After(workers[j].UpdatedAt)
 	})
 	return control.Response{OK: true, Workers: workers}
+}
+
+// workerTargetTypes are the requests whose WorkerID names the Worker they
+// act on, which may be given by the start of its id.
+var workerTargetTypes = map[string]bool{
+	"worker_answer": true, "worker_send": true, "worker_capture": true,
+	"worker_status": true, "worker_receipt": true, "worker_close": true,
+}
+
+// Full Worker ids: mh- and 24 hex digits here, rw- and 18 for one on
+// another computer.
+const (
+	localWorkerIDLen  = 27
+	remoteWorkerIDLen = 21
+)
+
+// expandWorkerID lets a Worker be named by the start of its id, as work list
+// -id takes the start of a Work's: one that names exactly one Worker becomes
+// its full id; one that names several, or none, says so instead of reaching
+// the Session checks as an id Mewla does not own.
+func (a *controlApp) expandWorkerID(req control.Request) (control.Request, *control.Response) {
+	id := strings.TrimSpace(req.WorkerID)
+	if a == nil || a.watcher == nil || !workerTargetTypes[strings.TrimSpace(req.Type)] || len(id) < 7 {
+		return req, nil
+	}
+	full := localWorkerIDLen
+	switch {
+	case strings.HasPrefix(id, "rw-"):
+		full = remoteWorkerIDLen
+	case !strings.HasPrefix(id, "mh-"):
+		return req, nil
+	}
+	if len(id) >= full || a.watcher.GetWorker(id) != nil {
+		return req, nil
+	}
+	var matches []string
+	for _, worker := range a.watcher.Workers() {
+		if worker != nil && strings.HasPrefix(worker.ID, id) {
+			matches = append(matches, worker.ID)
+		}
+	}
+	switch len(matches) {
+	case 1:
+		req.WorkerID = matches[0]
+		return req, nil
+	case 0:
+		resp := control.ErrorResponse("worker_not_found", fmt.Sprintf("No Worker id starts with %s; mewla worker list shows them.", id))
+		return req, &resp
+	}
+	sort.Strings(matches)
+	resp := control.ErrorResponse("ambiguous_worker_id", fmt.Sprintf("%s is the start of %d Worker ids (%s); give more of it or the full id.", id, len(matches), strings.Join(matches, ", ")))
+	return req, &resp
 }
 
 // workerListRemoteWait is how long a list waits for the computers its
