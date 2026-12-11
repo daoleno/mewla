@@ -20,6 +20,9 @@ type outboundPeer struct {
 	DeviceID        string    `json:"device_id"`
 	ClientSeedHex   string    `json:"client_seed_hex"`
 	AddedAt         time.Time `json:"added_at"`
+	// Prefer is the address the person asked to dial first (mewla computers
+	// prefer); the others are tried when it fails.
+	Prefer string `json:"prefer,omitempty"`
 }
 
 type persisted struct {
@@ -38,6 +41,10 @@ type persisted struct {
 	// Allowed is the person's yes per computer, by its pinned daemon id
 	// (consent.go).
 	Allowed map[string]allowRecord `json:"allowed,omitempty"`
+	// AddrTrouble is when each address of a computer last failed, by peer
+	// key then URL (addresses.go), so a restart still dials the address that
+	// held rather than the one that kept dropping.
+	AddrTrouble map[string]map[string][]time.Time `json:"addr_trouble,omitempty"`
 }
 
 type seenRecord struct {

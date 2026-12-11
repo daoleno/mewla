@@ -3,6 +3,7 @@ package computers
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
 )
@@ -49,9 +50,25 @@ func TestAComputersNewAddressIsLearnedFromItsHello(t *testing.T) {
 	}
 }
 
+// troubleAt records trouble on address ago before now.
+func troubleAt(m *Manager, key, address string, ago ...time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state.AddrTrouble == nil {
+		m.state.AddrTrouble = map[string]map[string][]time.Time{}
+	}
+	if m.state.AddrTrouble[key] == nil {
+		m.state.AddrTrouble[key] = map[string][]time.Time{}
+	}
+	for _, d := range ago {
+		m.state.AddrTrouble[key][address] = append(m.state.AddrTrouble[key][address], time.Now().Add(-d))
+	}
+	m.saveLocked()
+}
+
 // The address whose channel keeps ending (the tailnet path at peak hours) is
 // dialed after the one that holds (the relay); without trouble the stored
-// order stands.
+// order stands, and trouble older than addrMemory no longer counts.
 func TestDialingPrefersTheAddressThatHolds(t *testing.T) {
 	m := addressManager(t)
 	tailnet, relay := "http://100.105.37.16:9876", "https://brave-otter-1234.m.mewla.ai"
@@ -59,11 +76,64 @@ func TestDialingPrefersTheAddressThatHolds(t *testing.T) {
 	if got := m.dialOrder("out:d1", urls); !slices.Equal(got, urls) {
 		t.Fatalf("no trouble: %v", got)
 	}
-	for i := 0; i < 3; i++ {
-		m.noteAddrTrouble("out:d1", tailnet)
-	}
+	troubleAt(m, "out:d1", tailnet, 40*time.Minute, 25*time.Minute, 3*time.Minute)
 	m.noteAddrTrouble("out:d1", relay)
 	if got := m.dialOrder("out:d1", urls); !slices.Equal(got, []string{relay, tailnet}) {
-		t.Fatalf("after the tailnet path dropped 3 times: %v", got)
+		t.Fatalf("after the tailnet path dropped 3 times in the hour: %v", got)
+	}
+	// Trouble within a minute of the last is one trouble.
+	m.noteAddrTrouble("out:d1", relay)
+	m.noteAddrTrouble("out:d1", relay)
+	if n := len(m.state.AddrTrouble["out:d1"][relay]); n != 1 {
+		t.Fatalf("relay trouble = %d entries, want 1", n)
+	}
+	m.state.AddrTrouble = nil
+	troubleAt(m, "out:d1", tailnet, 2*time.Hour, 90*time.Minute)
+	if got := m.dialOrder("out:d1", urls); !slices.Equal(got, urls) {
+		t.Fatalf("trouble over an hour old still counts: %v", got)
+	}
+}
+
+// 12-11 22:00: the daemon restarted (a reload) and forgot which path had been
+// dropping, so it dialed mini-2 over the lossy tailnet again rather than the
+// relay that held. What it knew is kept across the restart.
+func TestAddressTroubleOutlivesARestart(t *testing.T) {
+	m := addressManager(t)
+	tailnet, relay := "http://100.105.37.16:9876", "https://brave-otter-1234.m.mewla.ai"
+	troubleAt(m, "out:d1", tailnet, 20*time.Minute, 8*time.Minute, 2*time.Minute)
+	again, err := NewManager(Options{Auth: m.opts.Auth, StateDir: m.opts.StateDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.dialOrder("out:d1", []string{tailnet, relay}); !slices.Equal(got, []string{relay, tailnet}) {
+		t.Fatalf("after a restart: %v, want the relay first", got)
+	}
+}
+
+// The person (or a proof that must ride one path) names the address to dial
+// first; it goes first whatever the trouble, an unknown one is refused, and
+// -clear goes back to choosing by trouble.
+func TestAChosenAddressIsDialedFirst(t *testing.T) {
+	m := addressManager(t)
+	tailnet, relay := "http://100.105.37.16:9876", "https://brave-otter-1234.m.mewla.ai"
+	m.state.Peers[0].URLs = []string{tailnet, relay}
+	troubleAt(m, "out:d1", relay, 30*time.Minute, 10*time.Minute)
+	if _, err := m.prefer(Request{Computer: "mini", URLs: []string{"https://other.example"}}); err == nil {
+		t.Fatal("an address the computer does not have was chosen")
+	}
+	if _, err := m.prefer(Request{Computer: "mini", URLs: []string{relay + "/"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.dialOrder("out:d1", []string{tailnet, relay}); !slices.Equal(got, []string{relay, tailnet}) {
+		t.Fatalf("chosen relay: %v", got)
+	}
+	if saved, _ := loadState(m.dir); saved.Peers[0].Prefer != relay {
+		t.Fatalf("saved prefer = %q", saved.Peers[0].Prefer)
+	}
+	if _, err := m.prefer(Request{Computer: "mini", Deny: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.dialOrder("out:d1", []string{tailnet, relay}); !slices.Equal(got, []string{tailnet, relay}) {
+		t.Fatalf("cleared: %v", got)
 	}
 }

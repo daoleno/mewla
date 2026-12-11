@@ -14,7 +14,7 @@ import (
 	"github.com/daoleno/mewla/daemon/control"
 )
 
-const computersUsage = `Usage: mewla computers <list|read|ls|run|login|rules|allow|invite|add|remove> [flags]
+const computersUsage = `Usage: mewla computers <list|read|ls|run|login|prefer|rules|allow|invite|add|remove> [flags]
 
 Your other Mewla computers are this Brain's hands: start Workers there with
 mewla worker spawn -computer <computer>, read their files and run commands
@@ -45,6 +45,11 @@ there. Their Work stays here.
                                sign-in. Only a paired computer that allows this
                                one; your phone is told (-name: the word for its
                                address)
+  prefer <computer> <address> | -clear
+                               Dial that computer at this address first (one it
+                               has: mewla computers list -json shows them), the
+                               others only when it fails; -clear goes back to
+                               the address whose link held best
   rules [<computer>]           Show a computer's own rules (this one when none
                                is named); every Worker started there gets them
   rules -set TEXT | -file F | -clear
@@ -66,7 +71,7 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	rest := args[1:]
 	req := computers.Request{Action: action}
 	// The computer (or invite) comes first so flags can follow it.
-	if (action == "add" || action == "remove" || action == "allow" || action == "read" || action == "ls" || action == "run" || action == "login" || action == "rules") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+	if (action == "add" || action == "remove" || action == "allow" || action == "read" || action == "ls" || action == "run" || action == "login" || action == "prefer" || action == "rules") && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		if action == "add" {
 			req.Invite = rest[0]
 		} else if action == "read" || action == "ls" {
@@ -106,6 +111,8 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 		fs.StringVar(&outputFile, "o", "", "save the file here instead of printing it")
 	case "login":
 		fs.StringVar(&req.Name, "name", "", "word for its address (default: random words)")
+	case "prefer":
+		fs.BoolVar(&req.Deny, "clear", false, "go back to choosing by how the link holds")
 	case "run":
 		fs.StringVar(&req.Dir, "dir", "", "folder to run in on that computer (default: home)")
 		fs.DurationVar(&runTimeout, "timeout", 2*time.Minute, "stop the command after this long (at most 30m)")
@@ -126,6 +133,11 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 			return err
 		}
 		req.Stdin = stdin
+	} else if action == "prefer" {
+		if req.Computer == "" || (fs.NArg() != 1) == !req.Deny {
+			return errors.New("usage: mewla computers prefer <computer> <address> | mewla computers prefer <computer> -clear")
+		}
+		req.URLs = fs.Args()
 	} else if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
@@ -260,6 +272,10 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 		}
 		if result.Rules != nil && *result.Rules != "" {
 			fmt.Fprintln(w, "This computer's rules: "+indentRules(*result.Rules))
+		}
+	case "prefer":
+		if result.Computer != nil {
+			fmt.Fprintf(w, "%s: dialed at %s\n", result.Computer.Name, firstNonEmpty(result.Computer.URL, "(reconnecting)"))
 		}
 	case "login":
 		if in := result.SignIn; in != nil {

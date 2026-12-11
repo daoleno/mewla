@@ -70,7 +70,7 @@ type Manager struct {
 	lastErr  map[string]string
 	// drops is when each computer's channel ended lately (linkDropWindow).
 	drops map[string][]time.Time
-	// addrTrouble is when each address of a computer last failed to dial or
+	// addrTrouble (kept in state) is when each address of a computer last failed to dial or
 	// its channel ended, by peer key then URL (linkDropWindow): dialing tries
 	// the address with the least trouble first.
 	addrTrouble map[string]map[string][]time.Time
@@ -211,7 +211,7 @@ func NewManager(opts Options) (*Manager, error) {
 	m := &Manager{
 		opts: opts, dir: dir, state: state,
 		conns: map[string]*peerConn{}, hellos: map[string]Hello{},
-		lastSeen: map[string]time.Time{}, lastErr: map[string]string{}, drops: map[string][]time.Time{}, addrTrouble: map[string]map[string][]time.Time{}, loads: map[string]Load{},
+		lastSeen: map[string]time.Time{}, lastErr: map[string]string{}, drops: map[string][]time.Time{}, loads: map[string]Load{},
 		loops: map[string]context.CancelFunc{},
 	}
 	for key, seen := range m.state.Seen {
@@ -943,6 +943,8 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 		return m.handleRules(ctx, req)
 	case "allow":
 		return m.allow(req)
+	case "prefer":
+		return m.prefer(req)
 	case "login":
 		signedIn, err := m.SignInComputer(ctx, req.Computer, req.Name)
 		if err != nil {

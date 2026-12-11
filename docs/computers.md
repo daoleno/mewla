@@ -163,6 +163,11 @@ there), both computers log it, and your phone is told ("mac joined your Mewla
 account"). Asking again while mac's sign-in is pending answers the same one, so
 a link that drops never starts a second.
 
+Once mac has remote access this computer learns its address and dials
+whichever of mac's addresses has dropped least in the last hour, remembered
+across restarts. To pin one, `mewla computers prefer mac https://….m.mewla.ai`;
+the others are tried only when it fails.
+
 ## A computer's own rules
 
 Each computer keeps its own rules for agents, in one place on it: "ask before
@@ -276,6 +281,7 @@ mewla computers allow mac [-no]          # your yes: mac may work here
 mewla computers read|ls mac:<path>       # a file or folder there
 mewla computers run mac -- <command>     # a command there
 mewla computers login mac                # its remote access, approved by this computer's sign-in
+mewla computers prefer mac <address>     # dial mac at this address first (-clear: by how the link holds)
 mewla computers remove mac               # forget a computer (see below)
 mewla worker spawn -computer mac …       # a Worker there
 ```
