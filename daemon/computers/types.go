@@ -81,6 +81,12 @@ type Hello struct {
 	// Key with the Worker it already started, so a spawn lost in a link drop
 	// can be asked again without starting a second one.
 	SpawnKeys bool `json:"spawn_keys,omitempty"`
+	// Addresses are where the sender can be reached (its address book:
+	// tailnet, LAN, its Mewla remote access address once signed in). The
+	// computer that dials it learns new ones and prefers the one that holds
+	// (12-11: the tailnet path to two Macs lost most packets at peak hours
+	// while the relay path held).
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 type frame struct {

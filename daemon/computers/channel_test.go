@@ -49,6 +49,8 @@ type computer struct {
 	browser atomic.Bool
 	// open is how many requests on this computer wait for the person.
 	open atomic.Int64
+	// addresses is what this computer says it can be reached at.
+	addresses atomic.Pointer[[]string]
 	// changes counts the Manager's OnChange calls.
 	changes atomic.Int64
 	// notify is the server's NotifyComputers, as the daemon wires it.
@@ -70,6 +72,12 @@ func newComputer(t *testing.T, ctx context.Context, name string) *computer {
 			return computers.Caps{OS: "test", Apps: []string{name + "-app"}, BrowserUse: c.browser.Load()}
 		},
 		OpenRequests: func() int { return int(c.open.Load()) },
+		Addresses: func() []string {
+			if list := c.addresses.Load(); list != nil {
+				return *list
+			}
+			return nil
+		},
 		Load: func() (computers.Load, bool) {
 			if load := c.load.Load(); load != nil {
 				return *load, true

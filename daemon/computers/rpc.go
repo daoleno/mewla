@@ -91,6 +91,15 @@ type OfflineError struct {
 func (e *OfflineError) RemoteCallSent() bool { return e.Sent }
 
 func (e *OfflineError) Error() string {
+	if e.Sent {
+		// 12-11: a command whose answer was lost read like one that never
+		// ran; asking again started five sign-ins on one Mac.
+		return e.offline() + "; what was asked had already left and may have happened there: check before asking again"
+	}
+	return e.offline()
+}
+
+func (e *OfflineError) offline() string {
 	if e.Slow > 0 {
 		return fmt.Sprintf("%s did not answer within %s", e.Name, e.Slow)
 	}

@@ -117,7 +117,12 @@ func websocketURL(base string) string {
 
 // dial opens the /computer channel to an outbound peer on the first address
 // that answers, and checks that the computer behind it holds the pinned key.
-func dial(ctx context.Context, peer outboundPeer, hello Hello, identity *auth.Manager) (*websocket.Conn, Hello, string, error) {
+// failed is told each address that could not be reached or was not the
+// paired computer.
+func dial(ctx context.Context, peer outboundPeer, hello Hello, identity *auth.Manager, failed func(string)) (*websocket.Conn, Hello, string, error) {
+	if failed == nil {
+		failed = func(string) {}
+	}
 	key, err := clientKey(peer.ClientSeedHex)
 	if err != nil {
 		return nil, Hello{}, "", err
@@ -129,6 +134,7 @@ func dial(ctx context.Context, peer outboundPeer, hello Hello, identity *auth.Ma
 	for _, base := range peer.URLs {
 		if _, err := checkTransport(base); err != nil {
 			lastErr = err
+			failed(base)
 			continue
 		}
 		header := http.Header{}
@@ -145,6 +151,7 @@ func dial(ctx context.Context, peer outboundPeer, hello Hello, identity *auth.Ma
 			} else {
 				lastErr = err
 			}
+			failed(base)
 			continue
 		}
 		conn.SetReadLimit(maxFrameBytes)
@@ -158,12 +165,14 @@ func dial(ctx context.Context, peer outboundPeer, hello Hello, identity *auth.Ma
 		if err != nil {
 			conn.Close()
 			lastErr = err
+			failed(base)
 			continue
 		}
 		if remote.DaemonID != peer.DaemonID || remote.Assertion == nil ||
 			!auth.VerifyChallengeAssertionFor(peer.DaemonPublicKey, auth.ComputerHelloPurpose, helloChallenge(hello.Nonce, identity.DaemonID()), *remote.Assertion) {
 			conn.Close()
 			lastErr = errors.New("the computer at this address is not the paired one")
+			failed(base)
 			continue
 		}
 		return conn, remote, base, nil

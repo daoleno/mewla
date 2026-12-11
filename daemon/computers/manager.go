@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -66,6 +67,10 @@ type Manager struct {
 	lastErr  map[string]string
 	// drops is when each computer's channel ended lately (linkDropWindow).
 	drops map[string][]time.Time
+	// addrTrouble is when each address of a computer last failed to dial or
+	// its channel ended, by peer key then URL (linkDropWindow): dialing tries
+	// the address with the least trouble first.
+	addrTrouble map[string]map[string][]time.Time
 	// loads is what each computer in use last said of its load (load.go).
 	loads  map[string]Load
 	loops  map[string]context.CancelFunc
@@ -200,7 +205,7 @@ func NewManager(opts Options) (*Manager, error) {
 	m := &Manager{
 		opts: opts, dir: dir, state: state,
 		conns: map[string]*peerConn{}, hellos: map[string]Hello{},
-		lastSeen: map[string]time.Time{}, lastErr: map[string]string{}, drops: map[string][]time.Time{}, loads: map[string]Load{},
+		lastSeen: map[string]time.Time{}, lastErr: map[string]string{}, drops: map[string][]time.Time{}, addrTrouble: map[string]map[string][]time.Time{}, loads: map[string]Load{},
 		loops: map[string]context.CancelFunc{},
 	}
 	for key, seen := range m.state.Seen {
@@ -272,7 +277,8 @@ func (m *Manager) outboundLoop(ctx context.Context, daemonID string) {
 		if !ok {
 			return
 		}
-		ws, remote, url, err := dial(ctx, peer, m.helloFor(key), m.opts.Auth)
+		peer.URLs = m.dialOrder(key, peer.URLs)
+		ws, remote, url, err := dial(ctx, peer, m.helloFor(key), m.opts.Auth, func(failed string) { m.noteAddrTrouble(key, failed) })
 		if err != nil {
 			if !down {
 				down = true
@@ -296,6 +302,7 @@ func (m *Manager) outboundLoop(ctx context.Context, daemonID string) {
 			logger.Info("computer link is back", applog.Computer(peer.Name), slog.String("addr", url))
 		}
 		backoff = redialMin
+		m.learnAddresses(daemonID, remote.Addresses)
 		m.serve(ctx, key, newPeerConn(ws, url), remote)
 		if !sleepCtx(ctx, redialMin) {
 			return
@@ -409,7 +416,15 @@ func (m *Manager) hello() Hello {
 		Caps:         caps,
 		OpenRequests: m.openRequests(),
 		SpawnKeys:    true,
+		Addresses:    m.ownAddresses(),
 	}
+}
+
+func (m *Manager) ownAddresses() []string {
+	if m.opts.Addresses == nil {
+		return nil
+	}
+	return usableURLs(m.opts.Addresses())
 }
 
 // helloFor is the hello for the computer behind key: whether the person
@@ -494,6 +509,7 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 			delete(m.conns, key)
 			m.drops[key] = append(m.drops[key], time.Now())
 			m.dropsLocked(key, time.Now())
+			m.noteAddrTroubleLocked(key, conn.url)
 		}
 		m.lastSeen[key] = time.Now().UTC()
 		m.saveSeenLocked(key)
@@ -567,6 +583,9 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 					m.hellos[key] = hello
 				}
 				m.mu.Unlock()
+				if daemonID, outbound := strings.CutPrefix(key, "out:"); outbound {
+					m.learnAddresses(daemonID, incoming.Hello.Addresses)
+				}
 				if moved {
 					m.changed()
 				}
@@ -583,6 +602,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 	// ready, the screen is turned off), so the other Brain is told again;
 	// once early too, in case they changed while the channel opened.
 	var sentCaps Caps
+	sentAddresses := m.ownAddresses()
 	// The open-request count is told as soon as it moves (checked every
 	// tick); it rides a hello with the caps last sent.
 	sentCount := m.openRequests()
@@ -604,7 +624,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 				sentCaps, sentCount = hello.Caps, hello.OpenRequests
 			}
 			if pings%6 == 0 {
-				if hello := m.helloFor(key); !reflect.DeepEqual(hello.Caps, sentCaps) || !sameCount(hello.OpenRequests, sentCount) || hello.AllowsYou != sentAllows {
+				if hello := m.helloFor(key); !reflect.DeepEqual(hello.Caps, sentCaps) || !sameCount(hello.OpenRequests, sentCount) || hello.AllowsYou != sentAllows || !slices.Equal(hello.Addresses, sentAddresses) {
 					if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
 						logger.Info("a hello to a computer could not be written; the channel ends", applog.Err(err))
 						conn.ws.Close()
@@ -613,6 +633,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 					sentCaps = hello.Caps
 					sentCount = hello.OpenRequests
 					sentAllows = hello.AllowsYou
+					sentAddresses = hello.Addresses
 				}
 				conn.writeMu.Lock()
 				err := conn.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait))
