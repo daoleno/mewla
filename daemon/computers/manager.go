@@ -404,14 +404,6 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	m.saveSeenLocked(key)
 	m.mu.Unlock()
 	m.changed()
-	// The owner of Workers here hears first what they did while it could not
-	// be told, in order, then how they are now; Workers of this computer
-	// there are heard from again.
-	go func() {
-		m.flushFacts(key)
-		m.resyncLent(key)
-	}()
-
 	ctx, cancel := context.WithCancel(ctx)
 	// Closing the socket is what unblocks the read below.
 	stopClose := context.AfterFunc(ctx, func() { conn.ws.Close() })
@@ -450,6 +442,14 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	go func() {
 		defer workers.Done()
 		m.loadLoop(ctx, key)
+	}()
+	// The owner of Workers here hears first what they did while it could not
+	// be told, in order, then how they are now; Workers of this computer
+	// there are heard from again.
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		m.factLoop(ctx, key)
 	}()
 	conn.ws.SetPongHandler(func(string) error {
 		_ = conn.ws.SetReadDeadline(time.Now().Add(90 * time.Second))

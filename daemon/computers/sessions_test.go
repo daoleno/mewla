@@ -17,6 +17,9 @@ import (
 type fakeLedger struct {
 	mu    sync.Mutex
 	facts []watcher.TurnFact
+	// hold, while set, keeps the next progress report from being answered
+	// until it is closed: an owner that is connected but slow.
+	hold chan struct{}
 }
 
 func (l *fakeLedger) Turn(sessionID string) (watcher.TurnSnapshot, bool, error) {
@@ -31,6 +34,13 @@ func (l *fakeLedger) ApplyTurnFact(fact watcher.TurnFact) (watcher.TurnSnapshot,
 }
 
 func (l *fakeLedger) ApplyDelegatedTurnProgress(fact watcher.TurnFact) (watcher.TurnProgressResult, error) {
+	l.mu.Lock()
+	hold := l.hold
+	l.hold = nil
+	l.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.facts = append(l.facts, fact)
@@ -175,6 +185,53 @@ func TestWorkerOnAnotherComputerBelongsToItsStarter(t *testing.T) {
 	eventually(t, "joined again", func() bool { return linux.peer("mac").Online })
 	if owner := mac.manager.LentOwner(lentSession); owner != "" {
 		t.Fatalf("a re-pair gave the released Session back to %s", owner)
+	}
+}
+
+// An owner that is connected but answers one report too late does not hold
+// that Worker's later reports until the channel drops: what waits is told
+// again while the channel stays up, in order.
+func TestReportsAnOwnerAnsweredTooLateStillReachItWhileConnected(t *testing.T) {
+	t.Cleanup(computers.FastTimings())
+	t.Cleanup(computers.ShortLedgerCalls(300 * time.Millisecond))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	linux := newComputer(t, ctx, "linux")
+	mac := newComputer(t, ctx, "mac")
+	var started []string
+	linuxLedger := bind(linux, &started)
+	bind(mac, &started)
+	p := pairPhone(t, linux, mac)
+	connectWithPhone(t, p, linux, mac)
+	letUse(t, p, linux, mac)
+	eventually(t, "channel up", func() bool { return linux.peer("mac").Online && mac.peer("linux").Online })
+	callCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	spawned, err := linux.manager.Spawn(callCtx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w", Name: "w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := mac.manager.LedgerRouter(&fakeLedger{})
+
+	release := make(chan struct{})
+	linuxLedger.mu.Lock()
+	linuxLedger.hold = release
+	linuxLedger.mu.Unlock()
+	result, err := router.ApplyDelegatedTurnProgress(watcher.TurnFact{SessionID: lentSession, TurnID: "turn:1", Summary: "one"})
+	if err != nil || !strings.Contains(result.Notice, "slow to answer") {
+		t.Fatalf("a report the owner answered too late = %+v, %v", result, err)
+	}
+	result, err = router.ApplyDelegatedTurnProgress(watcher.TurnFact{SessionID: lentSession, TurnID: "turn:1", Summary: "done"})
+	if err != nil || result.Notice == "" {
+		t.Fatalf("a report behind a waiting one = %+v, %v", result, err)
+	}
+	close(release)
+	eventually(t, "the waiting reports reach linux, in order, with the channel up", func() bool {
+		got := linuxLedger.summaries()
+		return len(got) >= 2 && got[len(got)-1] == spawned.ID+" done" && got[len(got)-2] == spawned.ID+" one"
+	})
+	if !linux.peer("mac").Online || !mac.peer("linux").Online {
+		t.Fatal("the channel dropped; the reports must arrive without that")
 	}
 }
 

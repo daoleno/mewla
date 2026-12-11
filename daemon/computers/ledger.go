@@ -37,9 +37,16 @@ const (
 	ledgerRecordRelaunch       = "record_relaunch"
 	ledgerReportAgentEnd       = "report_agent_end"
 	ledgerActiveWorkOfSession  = "active_work"
-	ledgerCallTimeout          = 15 * time.Second
 	ledgerUnavailableSentence  = "the computer that owns this Worker is not connected"
+	ledgerSlowSentence         = "the computer that owns this Worker did not answer in time"
 	ledgerUnknownMethodMessage = "unknown ledger call"
+)
+
+var (
+	ledgerCallTimeout = 15 * time.Second
+	// factRetryEvery is how often facts kept for an owner that is connected
+	// but did not answer in time are told again.
+	factRetryEvery = 5 * time.Second
 )
 
 type ledgerArgs struct {
@@ -262,6 +269,9 @@ func (l *ledgerRouter) callOrQueue(record lentSession, method string, args ledge
 			if queueable {
 				return ledgerReply{}, true, l.m.queueFact(record, method, raw)
 			}
+			if online, _ := l.m.Online(record.PeerKey); online {
+				return ledgerReply{}, false, fmt.Errorf("%s (%s): %w", ledgerSlowSentence, ledgerCallTimeout, err)
+			}
 			return ledgerReply{}, false, fmt.Errorf("%s: %w", ledgerUnavailableSentence, err)
 		}
 		return ledgerReply{}, false, err
@@ -320,9 +330,13 @@ func (l *ledgerRouter) ApplyDelegatedTurnProgress(fact watcher.TurnFact) (watche
 	if queued && err == nil {
 		snapshot, _ := l.m.lastSnapshot(record.ID)
 		snapshot.SessionID = fact.SessionID
+		notice := fmt.Sprintf("%s is not connected now; this report is kept here and reaches it, in order, when it is back. Keep working.", l.m.PeerName(record.PeerKey))
+		if online, _ := l.m.Online(record.PeerKey); online {
+			notice = fmt.Sprintf("%s is slow to answer now; this report is kept here and reaches it, in order, in a few seconds. Keep working.", l.m.PeerName(record.PeerKey))
+		}
 		return watcher.TurnProgressResult{
 			Turn: snapshot, Owned: true, Matched: true, CurrentTurnID: fact.TurnID,
-			Notice: fmt.Sprintf("%s is not connected now; this report is kept here and reaches it, in order, when it is back. Keep working.", l.m.PeerName(record.PeerKey)),
+			Notice: notice,
 		}, nil
 	}
 	if err != nil || reply.Progress == nil {
@@ -583,11 +597,34 @@ func (m *Manager) queueFact(record lentSession, method string, raw json.RawMessa
 	return saveState(m.dir, m.state)
 }
 
-// flushFacts tells an owner whose channel just opened the facts that waited
-// for it, oldest first, and stops at the first it cannot tell. A fact the
-// owner refuses is dropped with a log line: its turn moved on there.
-func (m *Manager) flushFacts(key string) {
+// factLoop tells an owner the facts that wait for it while its channel is
+// up: at once when the channel opens, then again every factRetryEvery while
+// any wait. A fact also waits when the owner was connected but did not answer
+// in time, and every later fact goes behind it, so waiting for the next
+// channel would hold that Worker's reports until the link drops.
+func (m *Manager) factLoop(ctx context.Context, key string) {
+	m.flushFacts(ctx, key)
+	go m.resyncLent(key)
+	ticker := time.NewTicker(factRetryEvery)
+	defer ticker.Stop()
 	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if m.factsWaiting(key) {
+			m.flushFacts(ctx, key)
+		}
+	}
+}
+
+// flushFacts tells an owner the facts that waited for it, oldest first, and
+// stops at the first it cannot tell. A fact the owner refuses is dropped with
+// a log line: its turn moved on there. One the owner applied but answered too
+// late is told again, a no-op there: facts carry deterministic ids.
+func (m *Manager) flushFacts(ctx context.Context, key string) {
+	for ctx.Err() == nil {
 		m.mu.Lock()
 		index := -1
 		for i, fact := range m.state.Facts {
@@ -602,11 +639,11 @@ func (m *Manager) flushFacts(key string) {
 		}
 		fact := m.state.Facts[index]
 		m.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), ledgerCallTimeout)
+		callCtx, cancel := context.WithTimeout(ctx, ledgerCallTimeout)
 		var reply ledgerReply
-		err := m.Call(ctx, key, methodLedger, ledgerCall{Method: fact.Method, Args: fact.Args}, &reply)
+		err := m.Call(callCtx, key, methodLedger, ledgerCall{Method: fact.Method, Args: fact.Args}, &reply)
 		cancel()
-		if err != nil && (IsOffline(err) || errors.Is(err, context.DeadlineExceeded)) {
+		if err != nil && (ctx.Err() != nil || IsOffline(err) || errors.Is(err, context.DeadlineExceeded)) {
 			return
 		}
 		if err == nil && reply.Fault != "" {
