@@ -268,6 +268,28 @@ func clone(item Trigger) Trigger {
 	return out
 }
 
+// Each calls fn with every Trigger, oldest first, under the Store's lock and
+// without List's copy: fn only reads, keeps nothing it is handed and does not
+// call back into the Store.
+func (s *Store) Each(fn func(*Trigger)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items := make([]*Trigger, 0, len(s.items))
+	for id := range s.items {
+		item := s.items[id]
+		items = append(items, &item)
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if !items[i].CreatedAt.Equal(items[j].CreatedAt) {
+			return items[i].CreatedAt.Before(items[j].CreatedAt)
+		}
+		return items[i].ID < items[j].ID
+	})
+	for _, item := range items {
+		fn(item)
+	}
+}
+
 // HasWork says whether a Trigger reports into workID.
 func (s *Store) HasWork(workID string) bool {
 	s.mu.Lock()

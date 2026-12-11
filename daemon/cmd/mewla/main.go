@@ -705,14 +705,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 		controlHandler.triggers = triggerEngine
 		// A Trigger's Work waits on its firings: Brain's own wait, never a bare park.
 		triggers := triggerEngine.Store()
-		brainService.SetTriggerWork(func(workID string) bool {
-			for _, item := range triggers.List() {
-				if item.WorkID == workID {
-					return true
-				}
-			}
-			return false
-		})
+		// Asked for every Work on each no-owner pass: HasWork reads under the
+		// Store's lock, where List copies every Trigger and its firings.
+		brainService.SetTriggerWork(triggers.HasWork)
 	}
 
 	profilesPath, err := work.DefaultModelProfilesPath()

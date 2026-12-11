@@ -46,14 +46,16 @@ func openTriggers(stateDir string, store *brain.Store, service *brain.Service) (
 	}
 	service.SetStandingWork(triggers.HasWork)
 	service.SetTriggerWatches(func() []brain.TriggerWatch {
+		// Asked once per Work the no-owner list looks at: read in place, not
+		// through List's copy of every Trigger and its firings.
 		var watches []brain.TriggerWatch
-		for _, item := range triggers.List() {
+		triggers.Each(func(item *trigger.Trigger) {
 			watch := brain.TriggerWatch{ID: item.ID, Title: item.Title, WorkID: item.WorkID, Paused: item.Paused}
 			if since, tries, ok := item.Held(); ok {
 				watch.HeldSince, watch.HeldTries = since, tries
 			}
 			watches = append(watches, watch)
-		}
+		})
 		return watches
 	})
 	return trigger.NewEngine(triggers, brainTriggerSink{service: service}, nil), nil
