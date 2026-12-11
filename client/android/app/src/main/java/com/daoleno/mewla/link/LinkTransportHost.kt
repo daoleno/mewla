@@ -9,6 +9,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.CertificateException
@@ -19,6 +20,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
@@ -29,8 +31,9 @@ import javax.net.ssl.X509TrustManager
  * listener per key whose every connection is bridged to TLS 1.3 at host:port, trusting only a
  * leaf whose SubjectPublicKeyInfo SHA-256 is the pin the computer's QR code carried.
  * - `link.start {key, host, port, pin, mode}` → `{port, rttMs}`; mode `measure` first does one
- *   pinned handshake and reports its time, `on-demand` only listens. The same key with the same
- *   endpoint returns the running tunnel.
+ *   pinned handshake and reports its time, and that connection carries the first local one
+ *   (`PinnedProxy.spare`); `on-demand` only listens. The same key with the same endpoint returns
+ *   the running tunnel. A failed start says which step failed (`dialFailure`).
  * - `link.stop {key}`, `link.stopAll`.
  * - `link.events {key}` → `[]`: blocking sockets raise their failure to the caller directly.
  */
@@ -85,7 +88,7 @@ class LinkTransportHost(nsh: NshView) {
       proxy.start()
     } catch (error: Throwable) {
       proxy.close()
-      throw IllegalStateException("Mewla Relay could not be reached.", error)
+      throw IllegalStateException(dialFailure(error), error)
     }
     tunnels[key] = proxy
     return mapOf("port" to proxy.localPort, "rttMs" to proxy.lastRttMs)
@@ -104,6 +107,12 @@ internal class PinnedProxy(
   private val openSockets = ConcurrentHashMap.newKeySet<Socket>()
   private val sslContext = pinnedSSLContext(pin)
   private lateinit var listener: ServerSocket
+  // The connection `measure` handshook, for the first local connection within SPARE_MS. On Mewla Relay a dial is TCP
+  // and TLS through the relay plus the computer's own dial back to it, some 5 round trips; the app's socket right after
+  // the measure was a second such dial (owner 12-11 on relay: resolve 2 s, then socket 2.2 s, on every return). The
+  // computer waits 10 s for the first request on a stream, so an unused one is closed well before.
+  private val spare = AtomicReference<SSLSocket?>(null)
+  @Volatile private var spareAt = 0L
 
   var localPort: Int = 0
     private set
@@ -117,8 +126,20 @@ internal class PinnedProxy(
   fun start() {
     if (measureBeforeListen) {
       val startedAt = System.nanoTime()
-      createRemoteSocket().use { it.startHandshake() }
+      val measured = try {
+        createRemoteSocket()
+      } catch (error: Throwable) {
+        throw DialFailed(connected = false, error)
+      }
+      try {
+        measured.startHandshake()
+      } catch (error: Throwable) {
+        closeQuietly(measured)
+        throw DialFailed(connected = true, error)
+      }
       lastRttMs = maxOf(1, ((System.nanoTime() - startedAt) / 1_000_000L).toInt())
+      spareAt = System.nanoTime()
+      spare.set(measured)
     }
     listener = ServerSocket()
     listener.reuseAddress = true
@@ -126,6 +147,24 @@ internal class PinnedProxy(
     localPort = listener.localPort
     running.set(true)
     worker.execute { acceptLoop() }
+    if (spare.get() != null) worker.execute { expireSpare() }
+  }
+
+  /** The measured connection while it is fresh, once; null after that. */
+  private fun takeSpare(): SSLSocket? {
+    val socket = spare.getAndSet(null) ?: return null
+    if (System.nanoTime() - spareAt <= SPARE_MS * 1_000_000L && !socket.isClosed) return socket
+    closeQuietly(socket)
+    return null
+  }
+
+  private fun expireSpare() {
+    try {
+      Thread.sleep(SPARE_MS)
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+    }
+    spare.getAndSet(null)?.let(::closeQuietly)
   }
 
   private fun acceptLoop() {
@@ -166,10 +205,11 @@ internal class PinnedProxy(
   }
 
   private fun bridge(local: Socket) {
-    val remote = createRemoteSocket()
+    val measured = takeSpare()
+    val remote = measured ?: createRemoteSocket()
     openSockets.add(remote)
     try {
-      remote.startHandshake()
+      if (measured == null) remote.startHandshake()
       remote.soTimeout = 0
       val done = CountDownLatch(2)
       worker.execute { pumpSocket(local, remote, done) }
@@ -202,15 +242,37 @@ internal class PinnedProxy(
 
   override fun close() {
     if (!running.getAndSet(false) && !::listener.isInitialized) {
+      spare.getAndSet(null)?.let(::closeQuietly)
       worker.shutdownNow()
       return
     }
+    spare.getAndSet(null)?.let(::closeQuietly)
     if (::listener.isInitialized) closeQuietly(listener)
     openSockets.forEach(::closeQuietly)
     openSockets.clear()
     worker.shutdownNow()
   }
 }
+
+private const val SPARE_MS = 5_000L
+
+/**
+ * What a failed dial says, by the step that failed, for core/link/pinnedTransport.ts: no connection at all (no network,
+ * or the app's network held in the background) is the relay not reached; a certificate that is not the pin says so; a
+ * relay that took the connection and closed it before the computer's TLS answered has no computer behind it.
+ */
+internal fun dialFailure(error: Throwable): String {
+  var cause: Throwable? = error
+  while (cause != null) {
+    if (cause is CertificateException) return "Mewla Relay transport certificate pin mismatch."
+    cause = cause.cause
+  }
+  val closedByRelay = error is DialFailed && error.connected && error.cause !is SocketTimeoutException
+  return if (closedByRelay) "Mewla Relay closed the connection before the computer answered." else "Mewla Relay could not be reached."
+}
+
+/** A measure that failed, and whether the TCP connection was up when it did (the TLS handshake failed, not the dial). */
+internal class DialFailed(val connected: Boolean, cause: Throwable) : IOException(cause.message, cause)
 
 internal fun pumpSocket(source: Socket, destination: Socket, done: CountDownLatch) {
   try {

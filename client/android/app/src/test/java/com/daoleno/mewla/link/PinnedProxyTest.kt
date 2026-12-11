@@ -1,0 +1,153 @@
+package com.daoleno.mewla.link
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.BeforeClass
+import org.junit.Test
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSocket
+import kotlin.concurrent.thread
+
+/**
+ * The pinned tunnel against a real TLS 1.3 server on loopback: how many connections a measure and the first local
+ * connection after it cost the far end, and what a failed measure says.
+ */
+class PinnedProxyTest {
+  private val closers = mutableListOf<AutoCloseable>()
+
+  @After
+  fun tearDown() {
+    closers.reversed().forEach { runCatching { it.close() } }
+  }
+
+  /** A TLS server that counts the connections it accepted and answers each line with "ok <line>". */
+  private fun echoServer(): Pair<Int, AtomicInteger> {
+    val accepts = AtomicInteger()
+    val server = context.serverSocketFactory.createServerSocket(0, 16, InetAddress.getByName("127.0.0.1")) as SSLServerSocket
+    server.enabledProtocols = arrayOf("TLSv1.3")
+    closers += server
+    thread(isDaemon = true) {
+      while (!server.isClosed) {
+        val client = runCatching { server.accept() as SSLSocket }.getOrNull() ?: break
+        accepts.incrementAndGet()
+        thread(isDaemon = true) {
+          runCatching {
+            client.use {
+              val reader = it.inputStream.bufferedReader()
+              val writer = it.outputStream.bufferedWriter()
+              while (true) {
+                val line = reader.readLine() ?: break
+                writer.write("ok $line\n")
+                writer.flush()
+              }
+            }
+          }
+        }
+      }
+    }
+    return server.localPort to accepts
+  }
+
+  private fun proxy(port: Int, measure: Boolean = true): PinnedProxy =
+    PinnedProxy("127.0.0.1", port, pin, measure).also { closers += it }
+
+  private fun ask(localPort: Int, line: String): String =
+    Socket("127.0.0.1", localPort).use { socket ->
+      socket.soTimeout = 5_000
+      socket.outputStream.write("$line\n".toByteArray())
+      socket.outputStream.flush()
+      socket.inputStream.bufferedReader().readLine()
+    }
+
+  @Test
+  fun `the measured connection carries the first local connection, so a measure and a socket cost one dial`() {
+    val (port, accepts) = echoServer()
+    val tunnel = proxy(port)
+    tunnel.start()
+    assertEquals("ok hello", ask(tunnel.localPort, "hello"))
+    assertEquals(1, accepts.get())
+    // Only the first: the next local connection dials afresh.
+    assertEquals("ok again", ask(tunnel.localPort, "again"))
+    assertEquals(2, accepts.get())
+  }
+
+  @Test
+  fun `an on-demand tunnel dials once per local connection`() {
+    val (port, accepts) = echoServer()
+    val tunnel = proxy(port, measure = false)
+    tunnel.start()
+    assertEquals("ok hello", ask(tunnel.localPort, "hello"))
+    assertEquals(1, accepts.get())
+  }
+
+  @Test
+  fun `nothing listening is the relay not reached`() {
+    val closed = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).let { val port = it.localPort; it.close(); port }
+    assertEquals("Mewla Relay could not be reached.", startFailure(proxy(closed)))
+  }
+
+  @Test
+  fun `a relay that takes the connection and closes it before the computer answers says so`() {
+    val server = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+    closers += server
+    thread(isDaemon = true) {
+      while (!server.isClosed) runCatching { server.accept().close() }.getOrElse { return@thread }
+    }
+    assertEquals("Mewla Relay closed the connection before the computer answered.", startFailure(proxy(server.localPort)))
+  }
+
+  @Test
+  fun `a certificate that is not the pin says so`() {
+    val (port, _) = echoServer()
+    val other = PinnedProxy("127.0.0.1", port, "00".repeat(32), true).also { closers += it }
+    assertEquals("Mewla Relay transport certificate pin mismatch.", startFailure(other))
+  }
+
+  private fun startFailure(tunnel: PinnedProxy): String {
+    try {
+      tunnel.start()
+    } catch (error: Throwable) {
+      return dialFailure(error)
+    }
+    fail("the tunnel started")
+    error("unreachable")
+  }
+
+  companion object {
+    private lateinit var context: SSLContext
+    private lateinit var pin: String
+
+    /** A P-256 key and self-signed certificate from the JDK's keytool, as the computer's transport key is. */
+    @BeforeClass
+    @JvmStatic
+    fun makeKey() {
+      val dir = File(System.getProperty("java.io.tmpdir"), "pinned-proxy-test-${System.nanoTime()}").apply { mkdirs() }
+      val store = File(dir, "key.p12")
+      val keytool = File(System.getProperty("java.home"), "bin/keytool").path
+      val process = ProcessBuilder(
+        keytool, "-genkeypair", "-alias", "k", "-keyalg", "EC", "-groupname", "secp256r1",
+        "-dname", "CN=mewla-desktop.invalid", "-validity", "2", "-storetype", "PKCS12",
+        "-keystore", store.path, "-storepass", "secret", "-keypass", "secret",
+      ).redirectErrorStream(true).start()
+      val output = process.inputStream.bufferedReader().readText()
+      assertTrue("keytool failed: $output", process.waitFor() == 0)
+      val keys = KeyStore.getInstance("PKCS12").apply { store.inputStream().use { load(it, "secret".toCharArray()) } }
+      dir.deleteRecursively()
+      val spki = keys.getCertificate("k").publicKey.encoded
+      pin = MessageDigest.getInstance("SHA-256").digest(spki).joinToString("") { "%02x".format(it) }
+      val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keys, "secret".toCharArray()) }
+      context = SSLContext.getInstance("TLSv1.3").apply { init(managers.keyManagers, null, null) }
+    }
+  }
+}

@@ -20,6 +20,8 @@ import com.longbridge.nsh.NshView
 class MainActivity : ComponentActivity() {
   private lateinit var nsh: NshView
   private val secure by lazy { SecureStore(this) }
+  private val secureCalls = java.util.concurrent.Executors.newSingleThreadExecutor { task -> Thread(task, "secure-store").apply { isDaemon = true } }
+  private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
   private lateinit var push: PushHost
   private lateinit var channelHosts: ChannelHosts
   private lateinit var shareIn: com.daoleno.mewla.share.ShareIn
@@ -37,9 +39,11 @@ class MainActivity : ComponentActivity() {
     network = com.daoleno.mewla.link.NetworkWatch(this, nsh).also { it.start() }
     nsh.registerComponent("mewla.qrScanner") { events -> QrScanner(this, events) }
     nsh.registerComponent("mewla.terminal") { events -> TerminalComponent(this, events) }
-    nsh.handle("secure.get") { data, reply -> answer(reply) { secure.get(key(data)) } }
-    nsh.handle("secure.set") { data, reply -> answer(reply) { secure.set(key(data), field(data, "value")); null } }
-    nsh.handle("secure.remove") { data, reply -> answer(reply) { secure.remove(key(data)); null } }
+    // Off the main thread: NSH delivers host calls there, and a Keystore decrypt behind a busy or just-thawed main
+    // thread held a reconnect for the host call's 30 s limit (owner 12-11 19:53, `secure.get timed out`).
+    nsh.handle("secure.get") { data, reply -> offMain(reply) { secure.get(key(data)) } }
+    nsh.handle("secure.set") { data, reply -> offMain(reply) { secure.set(key(data), field(data, "value")); null } }
+    nsh.handle("secure.remove") { data, reply -> offMain(reply) { secure.remove(key(data)); null } }
     // The navigation bar's buttons for the app's appearance (App.tsx); the theme sets them only at start.
     nsh.handle("app.navigationBar") { data, reply ->
       answer(reply) {
@@ -115,6 +119,19 @@ class MainActivity : ComponentActivity() {
 
   private fun field(data: Any?, name: String): String =
     (data as? Map<*, *>)?.get(name) as? String ?: throw IllegalArgumentException("$name is required")
+
+  /** Runs [work] on the secure store's own thread (in order, as the calls came) and answers on the main thread. */
+  private fun offMain(reply: NshHostReply, work: () -> Any?) {
+    secureCalls.execute {
+      val result = runCatching(work)
+      mainHandler.post {
+        result.fold({ reply.resolve(it) }, { error ->
+          Log.w(TAG, "host call failed", error)
+          reply.reject(error.message ?: error.javaClass.simpleName)
+        })
+      }
+    }
+  }
 
   private fun answer(reply: NshHostReply, work: () -> Any?) {
     try {
