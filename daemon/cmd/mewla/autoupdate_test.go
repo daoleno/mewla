@@ -114,10 +114,11 @@ func TestSelfUpdateOnlyForStampedStableReleaseBuilds(t *testing.T) {
 		t.Fatal("an unstamped (dev or local) build must never update itself")
 	}
 	releaseBuild = "1"
-	// Linux and Windows replace the daemon; a Mac only as the whole app: its daemon runs inside the signed
-	// Mewla.app, and swapping the binary alone would break the signature and the screen grants with it.
+	// Linux and Windows replace the daemon; so does a Mac's CLI daemon outside any app bundle (this test
+	// binary). Inside Mewla.app only the whole app is replaced: swapping the binary alone would break the
+	// signature and the screen grants with it.
 	switch runtime.GOOS {
-	case "linux", "windows":
+	case "linux", "windows", "darwin":
 		if !selfUpdateSupported("0.2.87", false) {
 			t.Fatal("a stamped stable release build should update itself")
 		}

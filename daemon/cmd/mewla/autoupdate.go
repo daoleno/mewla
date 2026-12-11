@@ -62,7 +62,10 @@ const (
 // from inside the signed Mewla.app, so swapping its binary alone would break
 // the bundle's signature and with it the Screen Recording and Accessibility
 // grants: there the whole app is replaced (macApp, mac_app_update.go). A
-// daemon run on a Mac outside the app does not update itself.
+// daemon a Mac runs from outside any app bundle (the CLI install, a launchd
+// job for a headless user such as a Mac mini's agent) has no bundle to break
+// and replaces its binary as Linux does; one left inside the app bundle but
+// not run by the app's job still does not update itself.
 func selfUpdateSupported(version string, macApp bool) bool {
 	// MEWLA_NO_AUTOUPDATE turns a CLI daemon's updates off. Mewla for Mac's
 	// LaunchAgent of 0.4.39 and earlier set it for the app's own daemon (which
@@ -73,7 +76,7 @@ func selfUpdateSupported(version string, macApp bool) bool {
 		os.Getenv(selfupdate.ChildEnv) == "" &&
 		!optedOut &&
 		!strings.Contains(version, "-") &&
-		(runtime.GOOS == "linux" || runtime.GOOS == "windows" || macApp)
+		(runtime.GOOS == "linux" || runtime.GOOS == "windows" || macApp || (runtime.GOOS == "darwin" && !inMacApp()))
 }
 
 // updateHandover ends the daemon so the same process can run the staged
