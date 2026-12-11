@@ -1,6 +1,7 @@
 package com.daoleno.mewla.appupdate
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -11,10 +12,12 @@ import java.security.MessageDigest
 /** One release APK the signed release manifest vouches for (the app checked the signature). */
 data class UpdateRequest(val url: String, val fileName: String, val sha256: String, val size: Long)
 
-/** An open HTTP response: its status and body. */
+/** An open HTTP response: its status, headers and body. */
 interface UpdateSource {
   val status: Int
   val body: InputStream
+  /** A response header, or null. */
+  fun header(name: String): String?
   /** Stops it from any thread: a read in progress fails. */
   fun close()
 }
@@ -22,11 +25,15 @@ interface UpdateSource {
 /**
  * Downloads the release APK into [dir] (the app's cache) and keeps it only when its size and SHA-256
  * match the request. A verified file from before is reused; any other file there is removed, since an
- * older download is never needed again. Plain JVM, so the checks run in unit tests.
+ * older download is never needed again. A download that was cut (the link dropped, a read stalled for
+ * [READ_TIMEOUT_MS], the person cancelled) leaves its `.part` file, and the next call asks for the rest
+ * with a Range request: on a slow link every attempt moves the file forward. Plain JVM, so the checks run
+ * in unit tests.
  */
 class UpdateDownloader(
   private val dir: File,
-  private val open: (URL) -> UpdateSource = ::httpSource,
+  /** Opens [URL], from byte `offset` on when it is above 0 (a Range request). */
+  private val open: (URL, Long) -> UpdateSource = ::httpSource,
   private val clock: () -> Long = System::currentTimeMillis,
   /** A proof build's test channel on this phone's loopback (`adb reverse`): plain HTTP to 127.0.0.1 too. */
   private val loopbackHttp: Boolean = false,
@@ -46,61 +53,96 @@ class UpdateDownloader(
 
     dir.mkdirs()
     val target = File(dir, request.fileName)
-    dir.listFiles()?.forEach { if (it.name != target.name) it.delete() }
+    val partial = File(dir, "${request.fileName}.part")
+    dir.listFiles()?.forEach { if (it.name != target.name && it.name != partial.name) it.delete() }
     if (target.isFile && target.length() == request.size && sha256(target) == expected) {
       progress(request.size, request.size)
       return target
     }
     target.delete()
 
-    val partial = File(dir, "${request.fileName}.part")
     synchronized(lock) {
       check(active == null) { "An update is already downloading." }
       cancelled = false
     }
-    val source = open(url)
-    synchronized(lock) {
-      if (cancelled) {
-        source.close()
-        throw IOException("Download was cancelled.")
-      }
-      active = source
+    // What an earlier attempt left is continued; one that is not a prefix of this file is started again.
+    var offset = if (partial.isFile) partial.length() else 0L
+    if (offset > request.size) {
+      partial.delete()
+      offset = 0
     }
-    try {
-      check(source.status in 200..299) { "Download failed (HTTP ${source.status})." }
-      val digest = MessageDigest.getInstance("SHA-256")
-      var received = 0L
-      var lastReport = 0L
-      source.body.use { input ->
-        partial.outputStream().use { output ->
-          val buffer = ByteArray(BUFFER_BYTES)
-          while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            received += read
-            check(received <= request.size) { "Download is larger than the release says." }
-            digest.update(buffer, 0, read)
-            output.write(buffer, 0, read)
-            val now = clock()
-            if (now - lastReport >= PROGRESS_INTERVAL_MS) {
-              lastReport = now
-              progress(received, request.size)
+    var restarted = false
+    while (true) {
+      val source = open(url, offset)
+      synchronized(lock) {
+        if (cancelled) {
+          source.close()
+          throw IOException("Download was cancelled.")
+        }
+        active = source
+      }
+      // Whether this response gives the file's bytes from `offset` on, from 0, or says to start over.
+      var keepPartial = true
+      try {
+        var from = offset
+        when {
+          source.status == 416 && offset > 0 && !restarted -> {
+            partial.delete()
+            offset = 0
+            restarted = true
+            continue
+          }
+          source.status == 206 && offset > 0 -> {
+            val start = Regex("^bytes (\\d+)-").find(source.header("Content-Range").orEmpty())?.groupValues?.get(1)?.toLongOrNull()
+            if (start != offset) {
+              keepPartial = false
+              error("The server resumed from the wrong byte.")
+            }
+          }
+          source.status == 200 -> from = 0
+          else -> {
+            keepPartial = source.status >= 500
+            error("Download failed (HTTP ${source.status}).")
+          }
+        }
+        var received = from
+        var lastReport = 0L
+        if (from > 0) progress(from, request.size)
+        source.body.use { input ->
+          FileOutputStream(partial, from > 0).use { output ->
+            val buffer = ByteArray(BUFFER_BYTES)
+            while (true) {
+              val read = input.read(buffer)
+              if (read < 0) break
+              received += read
+              if (received > request.size) {
+                keepPartial = false
+                error("Download is larger than the release says.")
+              }
+              output.write(buffer, 0, read)
+              val now = clock()
+              if (now - lastReport >= PROGRESS_INTERVAL_MS) {
+                lastReport = now
+                progress(received, request.size)
+              }
             }
           }
         }
+        // A body that ends early is a cut link: the bytes that came stay for the next attempt.
+        check(received == request.size) { "Download stopped early." }
+        keepPartial = false // from here the file is checked, and a wrong one is deleted
+        check(sha256(partial) == expected) { "Download doesn't match the signed release." }
+        check(partial.renameTo(target)) { "Couldn't save the update." }
+        progress(received, request.size)
+        return target
+      } catch (error: Throwable) {
+        if (synchronized(lock) { cancelled }) throw IOException("Download was cancelled.", error)
+        throw error
+      } finally {
+        synchronized(lock) { if (active === source) active = null }
+        source.close()
+        if (!keepPartial) partial.delete()
       }
-      check(received == request.size) { "Download stopped early." }
-      check(hex(digest.digest()) == expected) { "Download doesn't match the signed release." }
-      check(partial.renameTo(target)) { "Couldn't save the update." }
-      progress(received, request.size)
-      return target
-    } catch (error: Throwable) {
-      if (synchronized(lock) { cancelled }) throw IOException("Download was cancelled.", error)
-      throw error
-    } finally {
-      synchronized(lock) { if (active === source) active = null }
-      source.close()
-      partial.delete()
     }
   }
 
@@ -147,10 +189,11 @@ class UpdateDownloader(
 }
 
 private const val CONNECT_TIMEOUT_MS = 30_000
+/** A read that waits this long fails: a stalled link ends the attempt, the file stays for the next one. */
 private const val READ_TIMEOUT_MS = 60_000
 
-/** GitHub's release download, following its redirect to the file host. */
-fun httpSource(url: URL): UpdateSource {
+/** GitHub's release download, following its redirect to the file host, from byte [offset] on when above 0. */
+fun httpSource(url: URL, offset: Long = 0): UpdateSource {
   val connection = (url.openConnection() as HttpURLConnection).apply {
     connectTimeout = CONNECT_TIMEOUT_MS
     readTimeout = READ_TIMEOUT_MS
@@ -158,10 +201,12 @@ fun httpSource(url: URL): UpdateSource {
     useCaches = false
     setRequestProperty("Accept", "application/octet-stream")
     setRequestProperty("User-Agent", "mewla-app-update")
+    if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
   }
   return object : UpdateSource {
     override val status: Int get() = connection.responseCode
     override val body: InputStream get() = connection.inputStream
+    override fun header(name: String): String? = connection.getHeaderField(name)
     override fun close() = connection.disconnect()
   }
 }

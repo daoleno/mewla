@@ -103,7 +103,10 @@ func (u *daemonUpdater) stageMacApp(ctx context.Context) (*stagedUpdate, error) 
 	}
 	archive := filepath.Join(dir, "Mewla-"+release.Version+"-macos-aarch64.zip")
 	defer os.Remove(archive)
-	downloadCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	// What an older release left half-downloaded is of no use; this release's
+	// own partial file is what the download continues from.
+	selfupdate.SweepPartials(dir, "Mewla-", selfupdate.FetchSpec{SHA256: release.SHA256, Path: archive}.PartialPath())
+	downloadCtx, cancel := context.WithTimeout(ctx, downloadCeiling)
 	defer cancel()
 	if err := u.mac.client.Download(downloadCtx, *release, archive); err != nil {
 		return nil, fmt.Errorf("download update: %w", err)

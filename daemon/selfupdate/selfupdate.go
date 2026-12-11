@@ -82,6 +82,11 @@ type Client struct {
 	PublicKey   ed25519.PublicKey
 	GOOS        string
 	GOARCH      string
+	// PartialDir is where an archive is downloaded to and where an unfinished
+	// download waits to be resumed; empty means the user's cache directory.
+	PartialDir string
+	// Progress, when set, hears an archive's download (bytes on disk, total).
+	Progress func(received, total int64)
 }
 
 func NewClient() (*Client, error) {
@@ -198,26 +203,36 @@ func (c *Client) latestTag(ctx context.Context) (string, semVersion, error) {
 	return tag, version, nil
 }
 
+// DownloadBinary fetches the candidate's archive into PartialDir (resuming
+// what an earlier call left, see Fetch), checks it against the signed
+// manifest and returns the executable inside.
 func (c *Client) DownloadBinary(ctx context.Context, candidate Candidate) ([]byte, error) {
 	if candidate.Artifact.Size <= 0 || candidate.Artifact.Size > maxDaemonArchive {
 		return nil, fmt.Errorf("invalid authenticated archive size %d", candidate.Artifact.Size)
 	}
-	archive, err := c.download(ctx, candidate.ArtifactURL, candidate.Artifact.Size+1)
-	if err != nil {
+	dir := c.PartialDir
+	if dir == "" {
+		base, err := os.UserCacheDir()
+		if err != nil {
+			base = os.TempDir()
+		}
+		dir = filepath.Join(base, "mewla", "updates")
+	}
+	path := filepath.Join(dir, filepath.Base(candidate.Artifact.Path))
+	spec := FetchSpec{URL: candidate.ArtifactURL, Size: candidate.Artifact.Size, SHA256: candidate.Artifact.SHA256, Path: path, Progress: c.Progress}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("download %s: %w", candidate.Artifact.Path, err)
 	}
-	if int64(len(archive)) != candidate.Artifact.Size {
-		return nil, fmt.Errorf("archive size mismatch: got %d want %d", len(archive), candidate.Artifact.Size)
+	SweepPartials(dir, filepath.Base(path), spec.PartialPath())
+	if err := Fetch(ctx, c.HTTPClient, spec); err != nil {
+		return nil, fmt.Errorf("download %s: %w", candidate.Artifact.Path, err)
 	}
-	digest := sha256.Sum256(archive)
-	if !strings.EqualFold(hex.EncodeToString(digest[:]), candidate.Artifact.SHA256) {
-		return nil, errors.New("archive checksum mismatch")
-	}
-	binary, err := extractBinary(archive)
+	defer os.Remove(path)
+	archive, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return binary, nil
+	return extractBinary(archive)
 }
 
 // stallTimeout is how long a download may go without receiving a byte. A

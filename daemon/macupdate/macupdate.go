@@ -19,9 +19,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -154,11 +152,13 @@ type manifest struct {
 type Client struct {
 	HTTP   *http.Client
 	Config Config
+	// Progress, when set, hears the archive's download (bytes on disk, total).
+	Progress func(received, total int64)
 }
 
 // NewClient reads from config's source.
 func NewClient(config Config) *Client {
-	return &Client{HTTP: &http.Client{}, Config: config}
+	return &Client{HTTP: &http.Client{Transport: selfupdate.PatientTransport()}, Config: config}
 }
 
 // errNotFound: the source answered 404.
@@ -200,6 +200,9 @@ func (c *Client) Latest(ctx context.Context, current string) (*Release, error) {
 	if asset.SHA256 == "" {
 		return nil, errors.New("the manifest gives the Mac's archive no sha256")
 	}
+	if asset.Size <= 0 || asset.Size > maxArchive {
+		return nil, fmt.Errorf("the manifest gives the Mac's archive no usable size (%d)", asset.Size)
+	}
 	url := resolve(manifestURL, asset.URL)
 	if err := checkURL(url); err != nil {
 		return nil, err
@@ -208,46 +211,11 @@ func (c *Client) Latest(ctx context.Context, current string) (*Release, error) {
 }
 
 // Download writes the release's archive to path once its size and SHA-256
-// are the manifest's.
+// are the manifest's. A slow link may take as long as it takes: it stops only
+// when no byte arrives for a while, and what arrived stays beside path for the
+// next call to continue (selfupdate.Fetch).
 func (c *Client) Download(ctx context.Context, release Release, path string) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, release.URL, nil)
-	if err != nil {
-		return err
-	}
-	response, err := c.HTTP.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: HTTP %d", release.URL, response.StatusCode)
-	}
-	limit := int64(maxArchive)
-	if release.Size > 0 {
-		limit = release.Size
-	}
-	partial := path + ".part"
-	file, err := os.OpenFile(partial, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	hash := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, limit+1))
-	closeErr := file.Close()
-	fail := func(err error) error { _ = os.Remove(partial); return err }
-	switch {
-	case copyErr != nil:
-		return fail(copyErr)
-	case closeErr != nil:
-		return fail(closeErr)
-	case written > limit:
-		return fail(fmt.Errorf("the archive is larger than the manifest says (%d bytes)", limit))
-	case release.Size > 0 && written != release.Size:
-		return fail(fmt.Errorf("the archive is %d bytes, the manifest says %d", written, release.Size))
-	case hex.EncodeToString(hash.Sum(nil)) != release.SHA256:
-		return fail(errors.New("the archive is not the one the manifest names (SHA-256)"))
-	}
-	return os.Rename(partial, path)
+	return selfupdate.Fetch(ctx, c.HTTP, selfupdate.FetchSpec{URL: release.URL, Size: release.Size, SHA256: release.SHA256, Path: path, Progress: c.Progress})
 }
 
 func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {

@@ -3,6 +3,7 @@
   "date": "2026-12-11",
   "highlights": [],
   "fixes": [
-    "Computers remember which address held across restarts; mewla computers prefer picks one."
+    "Computers remember which address held across restarts; mewla computers prefer picks one.",
+    "A slow connection no longer makes an update start over: Mewla continues it."
   ]
 }

@@ -269,6 +269,21 @@ over, or updated by an older `mewla update`), the next command you type
 first. Run outside a terminal (from a script, or over SSH without one), that
 command only says so. `mewla restart` restarts it at any time.
 
+### A slow link
+
+A download has no time limit; it stops only when no byte has arrived for 20
+seconds. What arrived stays in the state directory's `updates/` as an
+unfinished file, and the next request asks the server for the rest (an HTTP
+`Range` request; GitHub release files support it), after a cut in the same
+run and after a failure in a later one, so a link that manages 30 KB/s
+finishes a 60 MB update in half an hour instead of starting over each time.
+The SHA-256 of the whole file is checked at the end as always: a wrong file is
+deleted and refused. `mewla update` prints how far it is every ten seconds and
+continues an earlier run's file when you run it again. When the automatic
+update's download fails it tries again after 1, 2, 5, 10, 20 and 40 minutes,
+then every hour; a release that does not match its signed manifest waits for
+the next hourly check instead.
+
 ### Automatic updates
 
 A released `mewla` on Linux and Windows, and [Mewla for Mac](mac-app.md#updates)

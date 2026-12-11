@@ -56,7 +56,16 @@ const (
 	// A failure that is not the new version's fault (a full disk) is not
 	// tried again automatically for a day.
 	transientRetryAfter = 24 * time.Hour
+	// downloadCeiling bounds one staging however slowly the bytes come: the
+	// download itself stops only when no byte arrives for a while
+	// (selfupdate.Fetch), so a slow link takes the time it takes.
+	downloadCeiling = 12 * time.Hour
 )
+
+// updateRetryDelays is how long staging waits after its first, second, ...
+// failure (a link that dropped, a server that did not answer): minutes, then
+// the hour, never a day. The partial download is kept, so a retry continues.
+var updateRetryDelays = []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 20 * time.Minute, 40 * time.Minute, time.Hour}
 
 // Linux and Windows replace the daemon's binary. On macOS the daemon runs
 // from inside the signed Mewla.app, so swapping its binary alone would break
@@ -230,6 +239,7 @@ func (u *daemonUpdater) Run(ctx context.Context) {
 		return
 	}
 	wait := u.first
+	failures := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -257,16 +267,34 @@ func (u *daemonUpdater) Run(ctx context.Context) {
 		case errors.Is(err, errInProgress):
 			wait = u.quietPoll
 			continue
-		case err != nil:
+		case errors.Is(err, server.ErrUpdateUnavailable):
+			failures = 0
+			wait = u.interval
+			continue
+		case errors.Is(err, selfupdate.ErrChecksum):
+			// A refusal, not a bad link: asking again soon gets the same file.
 			updateLogger.Error("update failed", applog.Err(err))
 			wait = u.interval
 			continue
+		case err != nil:
+			wait = retryDelay(failures)
+			failures++
+			updateLogger.Error("update failed", applog.Err(err), slog.Duration("retry_in", wait))
+			continue
 		}
+		failures = 0
 		if u.installWhenQuiet(staged) {
 			return
 		}
 		wait = u.quietPoll
 	}
+}
+
+func retryDelay(failures int) time.Duration {
+	if failures >= len(updateRetryDelays) {
+		failures = len(updateRetryDelays) - 1
+	}
+	return updateRetryDelays[failures]
 }
 
 // installWhenQuiet hands over to a staged update when nothing would be cut,
@@ -397,7 +425,9 @@ func (u *daemonUpdater) RestartTerminals() error {
 // installNow stages (or reuses what is staged) and hands over at once. A
 // download the periodic path has under way is waited for, not repeated.
 func (u *daemonUpdater) installNow(ctx context.Context) error {
-	deadline := u.now().Add(10 * time.Minute)
+	// A download the periodic path has under way is waited for as long as it
+	// goes on: it stops by itself when the link does.
+	deadline := u.now().Add(downloadCeiling)
 	for {
 		staged, err := u.stage(ctx)
 		u.mu.Lock()
@@ -459,7 +489,8 @@ func (u *daemonUpdater) stage(ctx context.Context) (*stagedUpdate, error) {
 	if err != nil {
 		return nil, err
 	}
-	downloadCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	client.PartialDir = filepath.Join(u.stateDir, "updates")
+	downloadCtx, cancel := context.WithTimeout(ctx, downloadCeiling)
 	defer cancel()
 	binary, err := client.DownloadBinary(downloadCtx, *candidate)
 	if err != nil {

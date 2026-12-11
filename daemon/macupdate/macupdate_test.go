@@ -48,6 +48,7 @@ type release struct {
 	archive []byte
 	server  *httptest.Server
 	served  map[string][]byte
+	ranges  []string
 }
 
 func newRelease(t *testing.T, id, current, version string, archive []byte) *release {
@@ -64,7 +65,8 @@ func newRelease(t *testing.T, id, current, version string, archive []byte) *rele
 			http.NotFound(w, req)
 			return
 		}
-		w.Write(body)
+		r.ranges = append(r.ranges, req.Header.Get("Range"))
+		http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(body))
 	})
 	r.server = httptest.NewServer(mux)
 	t.Cleanup(r.server.Close)
@@ -133,6 +135,30 @@ func TestDownloadKeepsOnlyTheArchiveTheManifestNames(t *testing.T) {
 	}
 	if _, err := os.Stat(other); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the bad download was left on disk")
+	}
+}
+
+func TestDownloadContinuesWhatAnEarlierAttemptLeft(t *testing.T) {
+	archive := bytes.Repeat([]byte("a slow link, a big archive. "), 500)
+	r := newRelease(t, "com.daoleno.mewla", "0.4.39", "0.4.40", archive)
+	client := &Client{HTTP: r.server.Client(), Config: r.config}
+	got, err := client.Latest(context.Background(), "0.4.39")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "Mewla-0.4.40-macos-aarch64.zip")
+	spec := selfupdate.FetchSpec{SHA256: got.SHA256, Path: path}
+	if err := os.WriteFile(spec.PartialPath(), archive[:4096], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Download(context.Background(), *got, path); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := os.ReadFile(path); !bytes.Equal(body, archive) {
+		t.Fatalf("downloaded %d bytes, want %d", len(body), len(archive))
+	}
+	if len(r.ranges) == 0 || r.ranges[len(r.ranges)-1] != "bytes=4096-" {
+		t.Fatalf("requests %q, want the last to ask from byte 4096", r.ranges)
 	}
 }
 

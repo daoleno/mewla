@@ -117,6 +117,12 @@ Workers keep running, the paired devices, Triggers and the login item stay as
 they were, and Brain's Chat shows **Updated to X · What's new**. The window
 starts again as the new version the next time you are not using Mewla.
 
+A slow connection does not hold the update back: the download has no time limit,
+stops only when no byte arrives for 20 seconds, keeps what it has and asks the
+server for the rest when it tries again (after 1, 2, 5, 10, 20 and 40 minutes,
+then every hour), so a 60 MB app on a 30 KB/s link arrives in about half an hour
+across however many tries it takes.
+
 Whatever replaced the app (the daemon, **Update** in the window, a new copy
 dragged into Applications), a window still running the old copy does the same:
 it starts again as the installed app the next time you are not using it, or at

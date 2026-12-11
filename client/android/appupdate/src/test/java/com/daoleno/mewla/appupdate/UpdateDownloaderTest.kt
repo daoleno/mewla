@@ -19,15 +19,30 @@ class UpdateDownloaderTest {
   private val name = "mewla-android-arm64-v0.3.1.apk"
   private val request = UpdateRequest("https://github.com/daoleno/mewla/releases/download/v0.3.1/$name", name, sha, apk.size.toLong())
 
-  private class Served(val status: Int, val bytes: ByteArray) {
+  /** What the server answers: [status] and [bytes]; it honours Range unless [ranges] is off; [cutAt] drops the first body there. */
+  private class Served(val status: Int, val bytes: ByteArray, val ranges: Boolean = true, var cutAt: Int = -1) {
     var opened = 0
+    val offsets = mutableListOf<Long>()
   }
 
-  private fun downloader(dir: File, served: Served, clock: () -> Long = { 0L }, loopbackHttp: Boolean = false) = UpdateDownloader(dir, {
+  private fun downloader(dir: File, served: Served, clock: () -> Long = { 0L }, loopbackHttp: Boolean = false) = UpdateDownloader(dir, { _, offset ->
     served.opened += 1
+    served.offsets += offset
+    val resumed = offset > 0 && served.ranges && served.status == 200
+    val data = if (resumed) served.bytes.copyOfRange(offset.toInt(), served.bytes.size) else served.bytes
+    val cut = served.cutAt.also { served.cutAt = -1 }
     object : UpdateSource {
-      override val status = served.status
-      override val body: InputStream = ByteArrayInputStream(served.bytes)
+      override val status = if (resumed) 206 else served.status
+      override val body: InputStream = object : ByteArrayInputStream(data) {
+        var sent = 0
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+          if (cut >= 0 && sent >= cut) throw IOException("connection reset")
+          val limit = if (cut >= 0) minOf(len, cut - sent) else len
+          return super.read(b, off, limit).also { if (it > 0) sent += it }
+        }
+      }
+      override fun header(name: String): String? =
+        if (resumed && name == "Content-Range") "bytes $offset-${served.bytes.size - 1}/${served.bytes.size}" else null
       override fun close() {}
     }
   }, clock, loopbackHttp)
@@ -81,11 +96,81 @@ class UpdateDownloaderTest {
   fun rejectsWhatTheReleaseDoesNotVouchFor() {
     val dir = tempDir()
     failsWith("doesn't match") { downloader(dir, Served(200, apk.copyOf().also { it[5] = 1 })).download(request) { _, _ -> } }
-    failsWith("stopped early") { downloader(dir, Served(200, apk.copyOf(apk.size - 1))).download(request) { _, _ -> } }
     failsWith("larger") { downloader(dir, Served(200, apk + byteArrayOf(1))).download(request) { _, _ -> } }
     failsWith("HTTP 404") { downloader(dir, Served(404, ByteArray(0))).download(request) { _, _ -> } }
     // Nothing half-written stays behind to be installed.
     assertEquals(emptyList<String>(), dir.list()!!.toList())
+  }
+
+  @Test
+  fun aCutLinkLeavesTheBytesAndTheNextCallAsksForTheRest() {
+    val dir = tempDir()
+    val served = Served(200, apk, cutAt = 300_000)
+    val d = downloader(dir, served)
+    failsWith("connection reset") { d.download(request) { _, _ -> } }
+    assertEquals(300_000L, File(dir, "$name.part").length())
+    assertFalse(File(dir, name).exists())
+    val reports = mutableListOf<Long>()
+    val file = d.download(request) { received, _ -> reports += received }
+    assertEquals(listOf(0L, 300_000L), served.offsets)
+    assertEquals(300_000L, reports.first())
+    assertTrue(file.readBytes().contentEquals(apk))
+    assertEquals(listOf(name), dir.list()!!.toList())
+  }
+
+  @Test
+  fun aBodyThatEndsEarlyKeepsItsBytesToContinue() {
+    val dir = tempDir()
+    failsWith("stopped early") { downloader(dir, Served(200, apk.copyOf(apk.size - 1))).download(request) { _, _ -> } }
+    assertEquals(apk.size - 1L, File(dir, "$name.part").length())
+    downloader(dir, Served(200, apk)).download(request) { _, _ -> }
+    assertEquals(listOf(name), dir.list()!!.toList())
+  }
+
+  @Test
+  fun aServerThatIgnoresRangeStartsOver() {
+    val dir = tempDir()
+    File(dir, "$name.part").writeBytes(apk.copyOf(1000))
+    val served = Served(200, apk, ranges = false)
+    val file = downloader(dir, served).download(request) { _, _ -> }
+    assertEquals(listOf(1000L), served.offsets)
+    assertTrue(file.readBytes().contentEquals(apk))
+    assertEquals(listOf(name), dir.list()!!.toList())
+  }
+
+  @Test
+  fun aPartialTheServerCannotContinueIsStartedAgain() {
+    val dir = tempDir()
+    File(dir, "$name.part").writeBytes(ByteArray(1000) { 7 })
+    var calls = 0
+    val d = UpdateDownloader(dir, { _, offset ->
+      calls += 1
+      object : UpdateSource {
+        override val status = if (offset > 0) 416 else 200
+        override val body: InputStream = ByteArrayInputStream(if (offset > 0) ByteArray(0) else apk)
+        override fun header(name: String): String? = null
+        override fun close() {}
+      }
+    })
+    val file = d.download(request) { _, _ -> }
+    assertEquals(2, calls)
+    assertTrue(file.readBytes().contentEquals(apk))
+  }
+
+  @Test
+  fun aPartialThatIsNotThisFileIsRefusedAndRemoved() {
+    val dir = tempDir()
+    File(dir, "$name.part").writeBytes(ByteArray(1000) { 7 })
+    failsWith("doesn't match") { downloader(dir, Served(200, apk)).download(request) { _, _ -> } }
+    assertEquals(emptyList<String>(), dir.list()!!.toList())
+  }
+
+  @Test
+  fun aPartialOfAnOlderReleaseIsRemoved() {
+    val dir = tempDir()
+    File(dir, "mewla-android-arm64-v0.3.0.apk.part").writeBytes(ByteArray(10))
+    downloader(dir, Served(200, apk)).download(request) { _, _ -> }
+    assertEquals(listOf(name), dir.list()!!.toList())
   }
 
   @Test
@@ -122,9 +207,10 @@ class UpdateDownloaderTest {
     val dir = tempDir()
     lateinit var d: UpdateDownloader
     var closed = false
-    d = UpdateDownloader(dir, {
+    d = UpdateDownloader(dir, { _, _ ->
       object : UpdateSource {
         override val status = 200
+        override fun header(name: String): String? = null
         override val body: InputStream = object : InputStream() {
           var sent = 0
           override fun read(): Int = throw UnsupportedOperationException()
@@ -143,6 +229,8 @@ class UpdateDownloaderTest {
     failsWith("cancelled") { d.download(request) { _, _ -> } }
     assertTrue(closed)
     assertFalse(File(dir, name).exists())
+    // What came before the cancel stays: the next attempt continues from it.
+    assertTrue(File(dir, "$name.part").length() > 0)
     assertFalse(d.cancel())
   }
 

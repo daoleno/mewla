@@ -1958,9 +1958,11 @@ func runUpdateCommand(args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	candidate, err := client.Latest(ctx, Version)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	checkCtx, cancelCheck := context.WithTimeout(ctx, time.Minute)
+	candidate, err := client.Latest(checkCtx, Version)
+	cancelCheck()
 	if err != nil {
 		return fmt.Errorf("check for update: %w", err)
 	}
@@ -1972,6 +1974,12 @@ func runUpdateCommand(args []string, stderr io.Writer) error {
 		fmt.Fprintf(os.Stdout, "Mewla %s is available; run: mewla update\n", candidate.Version)
 		return nil
 	}
+	// No total time limit: a slow link takes the time it takes, and what was
+	// downloaded stays, so running `mewla update` again continues it.
+	if dir, err := auth.ResolveStorageDir(""); err == nil {
+		client.PartialDir = filepath.Join(dir, "updates")
+	}
+	client.Progress = downloadProgressLine(stderr)
 	binary, err := client.DownloadBinary(ctx, *candidate)
 	if err != nil {
 		return fmt.Errorf("download update: %w", err)
@@ -1996,6 +2004,19 @@ func runUpdateCommand(args []string, stderr io.Writer) error {
 		return err
 	}
 	return restartAfterUpdate(defaultDaemonRuntime(), stateDir, Version, candidate.Version, os.Stdout)
+}
+
+// downloadProgressLine prints how far an update download is, at most every
+// ten seconds, so a long one on a slow link shows it is alive.
+func downloadProgressLine(w io.Writer) func(received, total int64) {
+	var last time.Time
+	return func(received, total int64) {
+		if received < total && time.Since(last) < 10*time.Second {
+			return
+		}
+		last = time.Now()
+		fmt.Fprintf(w, "Downloading Mewla: %d of %d MB\n", received>>20, total>>20)
+	}
 }
 
 func startUpdateNotice(stderr io.Writer, stateDir string) {

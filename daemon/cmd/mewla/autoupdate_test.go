@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,7 +66,7 @@ func releaseServer(t *testing.T, version string, binary []byte) (*selfupdate.Cli
 	})
 	mux.HandleFunc(base+name, func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&downloads, 1)
-		w.Write(archive.Bytes())
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(archive.Bytes()))
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -398,3 +399,111 @@ func TestAReadOnlyInstallDirectoryDoesNotOfferToUpdate(t *testing.T) {
 		t.Fatal("a read-only install directory must not offer to update")
 	}
 }
+
+type flakyArchive struct {
+	next    http.RoundTripper
+	refuse  int32 // archive requests still to refuse
+	refused int32
+}
+
+func (f *flakyArchive) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(r.URL.Path, ".tar.gz") && atomic.AddInt32(&f.refuse, -1) >= 0 {
+		atomic.AddInt32(&f.refused, 1)
+		return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: http.NoBody, Header: http.Header{}, Request: r}, nil
+	}
+	return f.next.RoundTrip(r)
+}
+
+// A download that failed (the link dropped, GitHub did not answer) is tried
+// again within minutes, not at the next hour: one slow evening must not cost
+// the day. The wait grows with each failure and starts again once it works.
+func TestAFailedDownloadIsTriedAgainInMinutesNotHours(t *testing.T) {
+	old := updateRetryDelays
+	updateRetryDelays = []time.Duration{20 * time.Millisecond, 40 * time.Millisecond, 80 * time.Millisecond}
+	t.Cleanup(func() { updateRetryDelays = old })
+	f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
+	client, _ := f.updater.newClient()
+	flaky := &flakyArchive{next: client.HTTPClient.Transport, refuse: 3}
+	if flaky.next == nil {
+		flaky.next = http.DefaultTransport
+	}
+	client.HTTPClient.Transport = flaky
+	// The interval is an hour: only the retry delay can bring the second try.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go f.updater.Run(ctx)
+	select {
+	case h := <-f.handovers:
+		if h.Version != "0.2.88" {
+			t.Fatalf("handover = %+v", h)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("not retried within the retry delays (refused %d times)", atomic.LoadInt32(&flaky.refused))
+	}
+	if n := atomic.LoadInt32(&flaky.refused); n != 3 {
+		t.Fatalf("refused %d, want 3 failures before the download that worked", n)
+	}
+}
+
+func TestRetryDelayGrowsToTheHourAndNoFurther(t *testing.T) {
+	var got []time.Duration
+	for i := 0; i < 9; i++ {
+		got = append(got, retryDelay(i))
+	}
+	want := []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 20 * time.Minute, 40 * time.Minute, time.Hour, time.Hour, time.Hour}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("delays = %v, want %v", got, want)
+		}
+	}
+}
+
+// The daemon's archive is kept as a partial file in the state directory when
+// the download is cut, and the next staging asks for the rest.
+func TestAStagingContinuesAnArchiveACutLeft(t *testing.T) {
+	f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
+	client, _ := f.updater.newClient()
+	var ranges []string
+	next := client.HTTPClient.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	client.HTTPClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, ".tar.gz") {
+			ranges = append(ranges, r.Header.Get("Range"))
+		}
+		return next.RoundTrip(r)
+	})
+	candidate, _, err := f.updater.latestRelease(context.Background())
+	if err != nil || candidate == nil {
+		t.Fatalf("latest = %v, %v", candidate, err)
+	}
+	// What an earlier run left: the first bytes of the archive.
+	full, err := (&http.Client{}).Get(candidate.ArtifactURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := make([]byte, candidate.Artifact.Size)
+	n, _ := io.ReadFull(full.Body, archive)
+	full.Body.Close()
+	if int64(n) != candidate.Artifact.Size {
+		t.Fatalf("read %d of %d", n, candidate.Artifact.Size)
+	}
+	spec := selfupdate.FetchSpec{SHA256: candidate.Artifact.SHA256, Path: filepath.Join(f.updater.stateDir, "updates", filepath.Base(candidate.Artifact.Path))}
+	if err := os.MkdirAll(filepath.Dir(spec.Path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(spec.PartialPath(), archive[:20], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.updater.stage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(ranges) != 1 || ranges[0] != "bytes=20-" {
+		t.Fatalf("archive requests %q, want one for the rest from byte 20", ranges)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
