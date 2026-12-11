@@ -493,6 +493,12 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	delete(m.lastErr, key)
 	m.saveSeenLocked(key)
 	m.mu.Unlock()
+	// Which address a channel rides (tailnet, LAN or relay) is what a delivery proof and a flapping link turn on.
+	address := conn.url
+	if address == "" {
+		address = "inbound"
+	}
+	logger.Info("computer channel opened", applog.Computer(name), "address", address)
 	m.changed()
 	ctx, cancel := context.WithCancel(ctx)
 	// Closing the socket is what unblocks the read below.
