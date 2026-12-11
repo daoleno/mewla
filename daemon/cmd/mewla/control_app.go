@@ -73,19 +73,21 @@ type controlWatcher interface {
 type controlApp struct {
 	// settleModels makes a model pick held during a Worker's turn before
 	// Brain's next message to it is sent.
-	settleModels      func(workerID string)
-	macLAN            *macLANControl
-	agentEvents       *agentEventService
-	browsers          *browser.Manager
-	connections       *connections.Manager
-	computers         *computers.Manager
-	outsideAgents     *outsideagents.Manager
-	resourceSampler   *watcher.ResourceSampler
-	auth              *auth.Manager
-	enrollments       *enrollment.Manager
-	watcher           controlWatcher
-	execs             *work.ExecutorConfig
-	brainStore        *brain.Store
+	settleModels    func(workerID string)
+	macLAN          *macLANControl
+	agentEvents     *agentEventService
+	browsers        *browser.Manager
+	connections     *connections.Manager
+	computers       *computers.Manager
+	outsideAgents   *outsideagents.Manager
+	resourceSampler *watcher.ResourceSampler
+	auth            *auth.Manager
+	enrollments     *enrollment.Manager
+	watcher         controlWatcher
+	execs           *work.ExecutorConfig
+	brainStore      *brain.Store
+	// spawned hands a sub-Worker's result to the Worker that started it.
+	spawned           *spawnerResults
 	brainService      *brain.Service
 	calendarStore     *calendar.Store
 	calendarScheduler *calendar.Scheduler
@@ -285,7 +287,11 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 	case "worker_list":
 		return a.handleWorkerList()
 	case "worker_spawn":
-		return a.handleWorkerSpawn(req)
+		resp := a.handleWorkerSpawn(req)
+		if resp.OK && resp.BrainWork != nil && a.spawned != nil {
+			a.spawned.note(resp.BrainWork.ID, spawnerOf(req))
+		}
+		return resp
 	case "worker_send":
 		if refused := a.refuseLentWorker(req); refused != nil {
 			return *refused

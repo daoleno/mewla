@@ -695,6 +695,21 @@ func runDaemon(args []string, stderr io.Writer) error {
 		calendarStore:   calendarStore,
 		stateDir:        authManager.StorageDir(),
 	}
+	// A sub-Worker's result also goes to the Worker that started it.
+	controlHandler.spawned = openSpawnerResults(filepath.Join(brainStore.Root, "state", "spawned-by.json"), brainStore,
+		func(workerID, workID, text string) error {
+			resp := controlHandler.handleWorkerSend(control.Request{Type: "worker_send", WorkerID: workerID, WorkID: workID, Text: text, Submit: true})
+			if !resp.OK {
+				if resp.Error != nil {
+					return fmt.Errorf("%s: %s", resp.Error.Code, resp.Error.Message)
+				}
+				return errors.New("worker send failed")
+			}
+			return nil
+		})
+	spawnedSub, spawnedChanges := brainStore.SubscribeWork()
+	go func() { <-ctx.Done(); brainStore.UnsubscribeWork(spawnedSub) }()
+	go controlHandler.spawned.run(spawnedChanges, ctx.Done())
 	if runtime.GOOS == "darwin" && len(args) == 0 && mewlaLaunchdJob() && inMacApp() {
 		controlHandler.macLAN = &macLANControl{stateDir: authManager.StorageDir(), enabled: cfg.lan, restart: func() { restartDaemon(errDaemonRestart) }}
 	}
