@@ -154,15 +154,20 @@ func (m *Manager) prefer(req Request) (Result, error) {
 	conn := m.conns[key]
 	m.mu.Unlock()
 	logger.Info("dial address chosen for a computer", applog.Computer(view.Name), "address", address, "asked_by", askerOf(req))
-	if conn != nil && address != "" && conn.url != address {
+	switching := conn != nil && address != "" && conn.url != address
+	if switching {
 		conn.ws.Close()
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, v := range m.peersLocked() {
 		if v.Name == view.Name {
-			return Result{Computer: &v}, nil
+			view = v
 		}
+	}
+	if switching {
+		// The closed channel may not have left the list yet; don't report its address as the one in use.
+		view.URL = ""
 	}
 	return Result{Computer: &view}, nil
 }

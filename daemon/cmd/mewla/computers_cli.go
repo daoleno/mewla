@@ -275,7 +275,11 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 		}
 	case "prefer":
 		if result.Computer != nil {
-			fmt.Fprintf(w, "%s: dialed at %s\n", result.Computer.Name, firstNonEmpty(result.Computer.URL, "(reconnecting)"))
+			if result.Computer.URL == "" {
+				fmt.Fprintf(w, "%s: reconnecting at the chosen address\n", result.Computer.Name)
+			} else {
+				fmt.Fprintf(w, "%s: dialed at %s\n", result.Computer.Name, result.Computer.URL)
+			}
 		}
 	case "login":
 		if in := result.SignIn; in != nil {
