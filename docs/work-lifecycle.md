@@ -41,6 +41,11 @@ progress, completion, failure, and liveness command must match the active
 Attempt's session, token, and fence before state changes. A duplicate current
 input is idempotent; an old token, wrong session, or wrong fence is rejected.
 
+A Session runs one turn at a time, so it holds at most one Work's Attempt: an
+Attempt admitted on a Session releases, as lost and in the same commit, any
+other Work's Attempt on that Session ("superseded: its Session went on to a
+turn of Work …"). Brain is handed that loss once, like any other.
+
 Attempt loss releases execution authority but never completes Work. A later
 Attempt can reuse the viable Session or start anew from the Work's
 durable objective, completion criteria, context, and workspace facts.

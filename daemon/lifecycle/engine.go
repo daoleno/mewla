@@ -99,12 +99,52 @@ func (e *Engine) dispatch(id WorkID, build func(st *State, now time.Time) ([]Eve
 		nextSeq++
 		next = Reduce(next, events[i])
 	}
-	if err := commit(e.db, next, events, nextSeq); err != nil {
+	moved, movedEvents, nextSeq := e.sessionMovedOnLocked(a, next, nextSeq)
+	if err := commit(e.db, append([]*State{next}, moved...), append(events, movedEvents...), nextSeq); err != nil {
 		return a.Clone(), err
 	}
 	e.works[id], e.nextSeq = next, nextSeq
+	for _, other := range moved {
+		e.works[other.ID] = other
+	}
 	e.signalWake()
 	return next.Clone(), nil
+}
+
+// sessionMovedOnLocked releases as lost, in the same commit, the Attempts of
+// other Works on the Session a new Attempt of next was just admitted on. A
+// Session runs one turn at a time, so their turns are over without a report.
+// Held, two Works named one Session, which the presentation refuses, and
+// every later write failed with it: sends to other Works, sweeps, progress
+// (12-11: Brain's Session kept a closed sub-Worker's Work for an hour).
+func (e *Engine) sessionMovedOnLocked(before, next *State, seq uint64) ([]*State, []Event, uint64) {
+	if next.Attempt == nil || (before.Attempt != nil && before.Attempt.TurnToken == next.Attempt.TurnToken &&
+		before.Attempt.Generation == next.Attempt.Generation) {
+		return nil, nil, seq
+	}
+	session := next.Attempt.SessionID
+	var holders []*State
+	for _, other := range e.works {
+		if other.ID != next.ID && other.Attempt != nil && other.Attempt.SessionID == session && !terminal(other) {
+			holders = append(holders, other)
+		}
+	}
+	sort.Slice(holders, func(i, j int) bool { return holders[i].ID < holders[j].ID })
+	var moved []*State
+	var events []Event
+	reason := "superseded: its Session went on to a turn of Work " + string(next.ID)
+	for _, other := range holders {
+		event := Event{WorkID: other.ID, Kind: KTurnLost, TurnToken: other.Attempt.TurnToken,
+			Fence: other.Attempt.Generation, SourceID: lostSourceID(other, other.Attempt.TurnToken, other.Attempt.Generation),
+			At: e.nowUTC(), Seq: seq, Payload: LostPayload{Reason: reason, Repeat: repeatLoss(other, reason)}}
+		if other.SeenSources[event.SourceID] {
+			continue
+		}
+		seq++
+		moved = append(moved, Reduce(other.Clone(), event))
+		events = append(events, event)
+	}
+	return moved, events, seq
 }
 
 // unseenSourceEvents is the canonical source-admission boundary. Commands are
@@ -172,7 +212,7 @@ func (e *Engine) DefineWork(id WorkID, in DefineWorkInput) (*State, error) {
 	}
 	events[0].Seq = e.nextSeq
 	next := Reduce(nil, events[0])
-	if err := commit(e.db, next, events, e.nextSeq+1); err != nil {
+	if err := commit(e.db, []*State{next}, events, e.nextSeq+1); err != nil {
 		return nil, err
 	}
 	e.works[id] = next

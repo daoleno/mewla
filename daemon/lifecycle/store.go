@@ -161,10 +161,14 @@ func validateWorks(works map[WorkID]*State, nextSeq, maxSeq uint64) error {
 
 // commit makes one command durable: its new Events, the Work they reduce
 // into and the advanced sequence counter.
-func commit(db *sql.DB, next *State, events []Event, nextSeq uint64) error {
-	row, err := json.Marshal(next.cloneView())
-	if err != nil {
-		return err
+func commit(db *sql.DB, states []*State, events []Event, nextSeq uint64) error {
+	rows := make([][]byte, len(states))
+	for i, next := range states {
+		row, err := json.Marshal(next.cloneView())
+		if err != nil {
+			return err
+		}
+		rows[i] = row
 	}
 	return sqlitedb.Tx(db, func(tx *sql.Tx) error {
 		for _, event := range events {
@@ -179,11 +183,13 @@ func commit(db *sql.DB, next *State, events []Event, nextSeq uint64) error {
 				return err
 			}
 		}
-		if _, err := tx.Exec(
-			`INSERT INTO lc_work(id, state) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state`,
-			string(next.ID), string(row),
-		); err != nil {
-			return err
+		for i, next := range states {
+			if _, err := tx.Exec(
+				`INSERT INTO lc_work(id, state) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state`,
+				string(next.ID), string(rows[i]),
+			); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(`UPDATE lc_meta SET value = ? WHERE key = ?`, nextSeq, metaNextSeq)
 		return err

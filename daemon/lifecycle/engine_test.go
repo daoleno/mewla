@@ -871,3 +871,59 @@ func TestThePersonsFollowUpReopensAnyClose(t *testing.T) {
 		t.Fatalf("replay lost the person's reopen: %+v", st)
 	}
 }
+
+// 12-11: a Session that held one Work's Attempt went on to a turn of another
+// Work. Both Works then named the Session as their Attempt, and the
+// presentation refused every write after (sends to other Works, sweeps). The
+// newer admission releases the older Attempt as lost, in the same commit.
+func TestASessionThatMovesOnReleasesTheOtherWorksAttempt(t *testing.T) {
+	e, root := newTestEngine(t)
+	define(t, e, "w1", PolicyUntilDone)
+	define(t, e, "w2", PolicyUntilDone)
+	admit(t, e, "w1", tok1, "s1")
+	admit(t, e, "w2", tok2, "s1")
+
+	check := func(e *Engine, when string) {
+		t.Helper()
+		old, err := e.State("w1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if old.Attempt != nil || old.Review == nil || old.Review.Reason != "turn_lost" {
+			t.Fatalf("%s: the older Work still holds the Session or Brain is not told: attempt=%+v review=%+v", when, old.Attempt, old.Review)
+		}
+		current, err := e.State("w2")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.Attempt == nil || current.Attempt.SessionID != "s1" || current.Attempt.TurnToken != tok2 {
+			t.Fatalf("%s: the newer Work lost its Attempt: %+v", when, current.Attempt)
+		}
+	}
+	check(e, "live")
+	reopened, err := openAt(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(reopened, "after a restart")
+
+	// A late report of the older turn does not touch the newer one.
+	if _, err := e.ReportTurnDone("w1", attemptID("s1", tok1, 1), DoneInput{OK: true, Summary: "late"}); err != nil && !errors.Is(err, ErrStaleInput) {
+		t.Fatalf("late report of the released turn: %v", err)
+	}
+	if current, _ := e.State("w2"); current.Attempt == nil || current.Attempt.TurnToken != tok2 {
+		t.Fatalf("a late report of the released turn touched the newer one: %+v", current.Attempt)
+	}
+}
+
+// Another Session's Attempt is not touched.
+func TestAnAttemptOnAnotherSessionStays(t *testing.T) {
+	e, _ := newTestEngine(t)
+	define(t, e, "w1", PolicyUntilDone)
+	define(t, e, "w2", PolicyUntilDone)
+	admit(t, e, "w1", tok1, "s1")
+	admit(t, e, "w2", tok2, "s2")
+	if old, _ := e.State("w1"); old.Attempt == nil || old.Attempt.SessionID != "s1" {
+		t.Fatalf("an Attempt on another Session was released: %+v", old.Attempt)
+	}
+}

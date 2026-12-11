@@ -284,6 +284,25 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 		row.Actionable = false
 	}
 	database.BrainWork[index] = item
+	// An Attempt admitted here releases, in the engine's same commit, any other
+	// Work's Attempt on the same Session: project those Works too, or the image
+	// would name the Session twice and refuse every write after.
+	if session := item.AttemptSessionID; session != "" {
+		var released []string
+		for _, other := range database.BrainWork {
+			if other.ID == workID || other.AttemptSessionID != session {
+				continue
+			}
+			if held, err := s.fsmState(other.ID); err == nil && held != nil && (held.Attempt == nil || held.Attempt.SessionID != session) {
+				released = append(released, other.ID)
+			}
+		}
+		for _, otherID := range released {
+			if err := s.fsmSyncWorkLocked(database, otherID, now); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
