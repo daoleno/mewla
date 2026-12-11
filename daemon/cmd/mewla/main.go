@@ -2436,6 +2436,17 @@ func workerSendControlTimeout(workerID string) time.Duration {
 	return 30 * time.Second
 }
 
+// workerCloseControlTimeout is how long worker close waits. Closing a Worker
+// on another computer may look at it there twice (whether it is there, whether
+// it is idle), each bounded at 20s, then waits up to 3 minutes for the kill:
+// giving up at 30s lost the answer while the close went on (12-12, F48).
+func workerCloseControlTimeout(workerID string) time.Duration {
+	if computers.IsRemoteWorkerID(workerID) {
+		return 2*20*time.Second + 3*time.Minute + remoteControlMargin
+	}
+	return 30 * time.Second
+}
+
 // parseWorkerSpawnArgs binds mewla worker spawn flags. -profile is the Work
 // lifecycle profile; -model-profile is the optional Model Profile override
 // (omit to resolve the selected executor default server-side).
@@ -2657,7 +2668,7 @@ func runWorkerClose(args []string, stderr io.Writer) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
-	resp, err := callControl(cfg, req)
+	resp, err := callControlWithin(cfg, req, workerCloseControlTimeout(req.WorkerID))
 	if err != nil {
 		return err
 	}
