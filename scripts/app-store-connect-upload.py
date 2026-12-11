@@ -315,6 +315,44 @@ def exact_build_upload(
     return uploads[0] if uploads else None
 
 
+def resolve_build(
+    client: AppStoreConnectClient,
+    app_id: str,
+    version: str,
+    build_number: str,
+    deadline: float,
+    poll_seconds: int,
+    require_valid: bool = True,
+) -> dict[str, Any]:
+    """The exact build, once its own resource answers.
+
+    The /builds list can show the build before Apple has created it, under the id of the build upload
+    (v0.4.60 and v0.4.67: "no resource of type 'builds' with id <the upload's id>"). An id counts only
+    after GET /builds/{id} finds it, so every later request uses the real id. Waits until the deadline.
+    """
+
+    build: dict[str, Any] | None = None
+    while True:
+        candidate = exact_build(client, app_id, version, build_number)
+        if candidate:
+            build = candidate
+            state = candidate.get("attributes", {}).get("processingState")
+            if state in ("FAILED", "INVALID"):
+                raise RuntimeError(f"App Store Connect build processing ended in {state}")
+            if state == "VALID" or not require_valid:
+                try:
+                    client.api_request("GET", f"/builds/{candidate['id']}")
+                    return candidate
+                except AppStoreConnectHTTPError as exc:
+                    if exc.status != 404:
+                        raise
+                    build = {**candidate, "attributes": {**candidate.get("attributes", {}), "processingState": "NOT_FOUND"}}
+        if time.monotonic() >= deadline:
+            state = (build or {}).get("attributes", {}).get("processingState", "NOT_FOUND")
+            raise TimeoutError(f"build {version} ({build_number}) is still {state}")
+        time.sleep(poll_seconds)
+
+
 def prepare_testflight_build(
     client: AppStoreConnectClient,
     app_id: str,
@@ -328,53 +366,42 @@ def prepare_testflight_build(
     """Wait for App Store processing, handle compliance, and distribute a build."""
 
     deadline = time.monotonic() + max_wait_seconds
-    build: dict[str, Any] | None = None
-    while True:
-        candidate = exact_build(client, app_id, version, build_number)
-        if candidate:
-            build = candidate
-            state = candidate.get("attributes", {}).get("processingState")
-            if state == "VALID":
-                break
-            if state in ("FAILED", "INVALID"):
-                raise RuntimeError(f"App Store Connect build processing ended in {state}")
-        if time.monotonic() >= deadline:
-            state = (build or {}).get("attributes", {}).get("processingState", "NOT_FOUND")
-            raise TimeoutError(f"build {version} ({build_number}) is still {state}")
-        time.sleep(poll_seconds)
+    build = resolve_build(client, app_id, version, build_number, deadline, poll_seconds)
 
-    build_id = build["id"]
-    while build.get("attributes", {}).get("usesNonExemptEncryption") is not False:
-        try:
-            client.api_request(
-                "PATCH",
-                f"/builds/{build_id}",
-                {
-                    "data": {
-                        "type": "builds",
-                        "id": build_id,
-                        "attributes": {"usesNonExemptEncryption": False},
-                    }
-                },
-            )
-            break
-        except AppStoreConnectHTTPError as exc:
-            if exc.status == 404:
-                # The list already shows the build but its own resource is not there yet (v0.4.60,
-                # 12-08: the PATCH answered 404 with the upload's id). Apple's reads catch up within
-                # minutes: look the build up again and retry until the deadline.
-                if time.monotonic() >= deadline:
+    def for_build(request: Callable[[str], dict[str, Any]]) -> dict[str, Any]:
+        """Send a request that names the build; while Apple still answers 404, look the build up again."""
+        nonlocal build
+        while True:
+            try:
+                return request(build["id"])
+            except AppStoreConnectHTTPError as exc:
+                if exc.status != 404 or time.monotonic() >= deadline:
                     raise
                 time.sleep(poll_seconds)
-                build = exact_build(client, app_id, version, build_number) or build
-                build_id = build["id"]
-                continue
+                build = resolve_build(client, app_id, version, build_number, deadline, poll_seconds)
+
+    if build.get("attributes", {}).get("usesNonExemptEncryption") is not False:
+        try:
+            for_build(
+                lambda build_id: client.api_request(
+                    "PATCH",
+                    f"/builds/{build_id}",
+                    {
+                        "data": {
+                            "type": "builds",
+                            "id": build_id,
+                            "attributes": {"usesNonExemptEncryption": False},
+                        }
+                    },
+                )
+            )
+        except AppStoreConnectHTTPError as exc:
             if exc.status != 409:
                 raise
             verified = exact_build(client, app_id, version, build_number)
             if (
                 verified is None
-                or verified.get("id") != build_id
+                or verified.get("id") != build["id"]
                 or verified.get("attributes", {}).get("usesNonExemptEncryption") is not False
             ):
                 raise
@@ -382,7 +409,6 @@ def prepare_testflight_build(
                 "App Store Connect returned HTTP 409 after export compliance was "
                 "already set to the required false value; continuing"
             )
-            break
 
     group_query = urllib.parse.urlencode(
         {
@@ -404,13 +430,16 @@ def prepare_testflight_build(
     members = client.api_request("GET", f"/betaGroups/{group_id}/builds?limit=200").get(
         "data", []
     )
-    if not any(item.get("id") == build_id for item in members):
-        client.api_request(
-            "POST",
-            f"/betaGroups/{group_id}/relationships/builds",
-            {"data": [{"type": "builds", "id": build_id}]},
+    if not any(item.get("id") == build["id"] for item in members):
+        for_build(
+            lambda build_id: client.api_request(
+                "POST",
+                f"/betaGroups/{group_id}/relationships/builds",
+                {"data": [{"type": "builds", "id": build_id}]},
+            )
         )
 
+    build_id = build["id"]
     result = {"build_id": build_id, "beta_group_id": group_id, "review": "not_requested"}
     if submit_beta_review:
         review_query = urllib.parse.urlencode(
@@ -431,19 +460,22 @@ def prepare_testflight_build(
                 )
             result["review"] = reviews[0]["id"]
         else:
-            review = client.api_request(
-                "POST",
-                "/betaAppReviewSubmissions",
-                {
-                    "data": {
-                        "type": "betaAppReviewSubmissions",
-                        "relationships": {
-                            "build": {"data": {"type": "builds", "id": build_id}}
-                        },
-                    }
-                },
+            review = for_build(
+                lambda build_id: client.api_request(
+                    "POST",
+                    "/betaAppReviewSubmissions",
+                    {
+                        "data": {
+                            "type": "betaAppReviewSubmissions",
+                            "relationships": {
+                                "build": {"data": {"type": "builds", "id": build_id}}
+                            },
+                        }
+                    },
+                )
             )
             result["review"] = review["data"]["id"]
+            result["build_id"] = build["id"]
     return result
 
 

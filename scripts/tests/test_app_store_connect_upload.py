@@ -192,7 +192,7 @@ class BuildUploadTests(unittest.TestCase):
             {"build_id": "build-5", "beta_group_id": "group-preview", "review": "review-5"},
         )
         self.assertFalse(
-            any(request.full_url.endswith("/builds/build-5") for request in requests),
+            any(request.method == "PATCH" and request.full_url.endswith("/builds/build-5") for request in requests),
             "an already-set export compliance value must not be patched again",
         )
         attach = next(
@@ -219,6 +219,8 @@ class BuildUploadTests(unittest.TestCase):
                 return Response(
                     b'{"data":[{"type":"builds","id":"build-5","attributes":{"processingState":"VALID","usesNonExemptEncryption":false}}]}'
                 )
+            if url.endswith("/builds/build-5"):
+                return Response(b'{"data":{"type":"builds","id":"build-5"}}')
             if "/apps/6790486708/betaGroups?" in url:
                 return Response(
                     b'{"data":[{"type":"betaGroups","id":"group-preview","attributes":{"name":"Mewla Preview","publicLinkEnabled":true}}]}'
@@ -268,6 +270,8 @@ class BuildUploadTests(unittest.TestCase):
                     ).encode()
                 )
             if url.endswith("/builds/build-6"):
+                if request.method == "GET":
+                    return Response(b'{"data":{"id":"build-6"}}')
                 raise urllib.error.HTTPError(url, 409, "conflict", {}, io.BytesIO(b'already set'))
             if "/apps/6790486708/betaGroups?" in url:
                 return Response(
@@ -300,6 +304,8 @@ class BuildUploadTests(unittest.TestCase):
                     b'{"data":[{"id":"build-7","attributes":{"processingState":"VALID","usesNonExemptEncryption":null}}]}'
                 )
             if url.endswith("/builds/build-7"):
+                if request.method == "GET":
+                    return Response(b'{"data":{"id":"build-7"}}')
                 patches.append(url)
                 if len(patches) < 3:
                     raise urllib.error.HTTPError(url, 404, "not found", {}, io.BytesIO(b"{}"))
@@ -325,6 +331,8 @@ class BuildUploadTests(unittest.TestCase):
                 return Response(
                     b'{"data":[{"id":"build-7","attributes":{"processingState":"VALID","usesNonExemptEncryption":null}}]}'
                 )
+            if request.method == "GET":
+                return Response(b'{"data":{"id":"build-7"}}')
             raise urllib.error.HTTPError(url, 404, "not found", {}, io.BytesIO(b"{}"))
 
         with self.assertRaisesRegex(asc_upload.AppStoreConnectHTTPError, "HTTP 404"):
@@ -332,6 +340,87 @@ class BuildUploadTests(unittest.TestCase):
                 asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=open_never),
                 "6790486708", "0.1.0", "7", "Mewla Preview", poll_seconds=0, max_wait_seconds=0,
             )
+
+    def test_waits_for_the_real_build_id_when_the_list_shows_the_upload_id(self):
+        # v0.4.67 (12-11): the list showed a VALID build under the build upload's id; its own resource
+        # answered 404 on the group attach. The id counts only once GET /builds/{id} finds it.
+        lists = 0
+        attaches = []
+
+        def open_placeholder(request, timeout):
+            nonlocal lists
+            url = request.full_url
+            if url.startswith(f"{asc_upload.API_ROOT}/builds?"):
+                lists += 1
+                build_id = "upload-9" if lists < 3 else "build-9"
+                return Response(
+                    ('{"data":[{"id":"%s","attributes":{"processingState":"VALID","usesNonExemptEncryption":false}}]}' % build_id).encode()
+                )
+            if url.endswith("/builds/upload-9"):
+                raise urllib.error.HTTPError(url, 404, "not found", {}, io.BytesIO(b"{}"))
+            if url.endswith("/builds/build-9"):
+                return Response(b'{"data":{"id":"build-9"}}')
+            if "/apps/6790486708/betaGroups?" in url:
+                return Response(
+                    b'{"data":[{"id":"group-preview","attributes":{"name":"Mewla Preview","publicLinkEnabled":true}}]}'
+                )
+            if "/betaGroups/group-preview/builds?" in url:
+                return Response(b'{"data":[]}')
+            if url.endswith("/betaGroups/group-preview/relationships/builds"):
+                attaches.append(json.loads(request.data)["data"][0]["id"])
+                return Response()
+            raise AssertionError(url)
+
+        result = asc_upload.prepare_testflight_build(
+            asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=open_placeholder),
+            "6790486708", "0.1.0", "9", "Mewla Preview", poll_seconds=0, max_wait_seconds=30,
+        )
+        self.assertEqual(result["build_id"], "build-9")
+        self.assertEqual(attaches, ["build-9"])
+
+        def open_forever(request, timeout):
+            if request.full_url.startswith(f"{asc_upload.API_ROOT}/builds?"):
+                return Response(
+                    b'{"data":[{"id":"upload-9","attributes":{"processingState":"VALID","usesNonExemptEncryption":false}}]}'
+                )
+            raise urllib.error.HTTPError(request.full_url, 404, "not found", {}, io.BytesIO(b"{}"))
+
+        with self.assertRaisesRegex(TimeoutError, "still NOT_FOUND"):
+            asc_upload.prepare_testflight_build(
+                asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=open_forever),
+                "6790486708", "0.1.0", "9", "Mewla Preview", poll_seconds=0, max_wait_seconds=0,
+            )
+
+    def test_retries_the_group_attach_while_the_build_resource_is_not_there_yet(self):
+        attaches = []
+
+        def open_late_attach(request, timeout):
+            url = request.full_url
+            if url.startswith(f"{asc_upload.API_ROOT}/builds?"):
+                return Response(
+                    b'{"data":[{"id":"build-8","attributes":{"processingState":"VALID","usesNonExemptEncryption":false}}]}'
+                )
+            if url.endswith("/builds/build-8"):
+                return Response(b'{"data":{"id":"build-8"}}')
+            if "/apps/6790486708/betaGroups?" in url:
+                return Response(
+                    b'{"data":[{"id":"group-preview","attributes":{"name":"Mewla Preview","publicLinkEnabled":true}}]}'
+                )
+            if "/betaGroups/group-preview/builds?" in url:
+                return Response(b'{"data":[]}')
+            if url.endswith("/betaGroups/group-preview/relationships/builds"):
+                attaches.append(url)
+                if len(attaches) < 3:
+                    raise urllib.error.HTTPError(url, 404, "not found", {}, io.BytesIO(b"{}"))
+                return Response()
+            raise AssertionError(url)
+
+        result = asc_upload.prepare_testflight_build(
+            asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=open_late_attach),
+            "6790486708", "0.1.0", "8", "Mewla Preview", poll_seconds=0, max_wait_seconds=30,
+        )
+        self.assertEqual(result["build_id"], "build-8")
+        self.assertEqual(len(attaches), 3)
 
     def test_rejects_unverified_export_compliance_conflict(self):
         build_queries = 0
@@ -345,6 +434,8 @@ class BuildUploadTests(unittest.TestCase):
                     b'{"data":[{"id":"build-6","attributes":{"processingState":"VALID","usesNonExemptEncryption":null}}]}'
                 )
             if url.endswith("/builds/build-6"):
+                if request.method == "GET":
+                    return Response(b'{"data":{"id":"build-6"}}')
                 raise urllib.error.HTTPError(url, 409, "conflict", {}, io.BytesIO(b'unrelated'))
             raise AssertionError(url)
 
@@ -367,6 +458,8 @@ class BuildUploadTests(unittest.TestCase):
                 return Response(
                     b'{"data":[{"type":"builds","id":"build-5","attributes":{"processingState":"VALID","usesNonExemptEncryption":false}}]}'
                 )
+            if url.endswith("/builds/build-5"):
+                return Response(b'{"data":{"type":"builds","id":"build-5"}}')
             if "/apps/6790486708/betaGroups?" in url:
                 return Response(
                     b'{"data":[{"type":"betaGroups","id":"group-preview","attributes":{"name":"Mewla Preview","publicLinkEnabled":true}}]}'
