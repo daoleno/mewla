@@ -7,7 +7,7 @@
       "fixes": [
         "A Worker on another computer still reports back when that computer answers slowly.",
         "Starting a Worker on another computer no longer fails while your Brain is busy.",
-        "Commands run on another computer wait as long as you allowed, not 30 seconds."
+        "A slow computer no longer shows as not connected while its channel is up."
       ]
     },
     {
