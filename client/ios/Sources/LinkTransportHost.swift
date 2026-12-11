@@ -8,7 +8,9 @@ import Security
 /// connections are bridged to a TLS 1.3 connection to host:port that trusts only a leaf
 /// certificate whose SubjectPublicKeyInfo SHA-256 is the pin.
 /// - `link.start {key, host, port, pin, mode}` → `{port, rttMs}`: mode `measure` does one pinned
-///   handshake first and reports its round trip; `on-demand` listens at once (rttMs 0). A running
+///   handshake first and reports its round trip, and that connection carries the first local one
+///   (`LinkTunnel.spare`); `on-demand` listens at once (rttMs 0). A failed start says which step
+///   failed (`LinkTransportError`). A running
 ///   tunnel for the key with the same host, port, pin and mode is returned as it is; any other is
 ///   closed and replaced.
 /// - `link.stop {key}`, `link.stopAll`: close tunnels.
@@ -114,16 +116,33 @@ final class LinkNetworkWatch: @unchecked Sendable {
   }
 }
 
+/// What a failed start says, by the step that failed, for core/link/pinnedTransport.ts: no connection at all (no
+/// network, or the app's network held in the background) is the relay not reached; a relay that took the connection
+/// and closed it before the computer's TLS answered has no computer behind it.
 enum LinkTransportError: LocalizedError {
   case invalidInput(String)
   case invalidPin
   case unavailable
+  case closedBeforeComputer
+  case pinMismatch
 
   var errorDescription: String? {
     switch self {
     case .invalidInput(let detail): return detail
     case .invalidPin: return "Mewla Relay SPKI pin is invalid."
     case .unavailable: return "Mewla Relay could not be reached."
+    case .closedBeforeComputer: return "Mewla Relay closed the connection before the computer answered."
+    case .pinMismatch: return "Mewla Relay transport certificate pin mismatch."
+    }
+  }
+
+  /// A measure that failed with `error`: a TLS failure, or a reset, came over a TCP connection that was up.
+  static func measure(_ error: NWError, pinMismatch: Bool) -> LinkTransportError {
+    if pinMismatch { return .pinMismatch }
+    switch error {
+    case .tls: return .closedBeforeComputer
+    case .posix(let code) where code == .ECONNRESET || code == .ENOTCONN || code == .EPIPE: return .closedBeforeComputer
+    default: return .unavailable
     }
   }
 }
@@ -211,6 +230,24 @@ private final class LinkTunnelEvents: @unchecked Sendable {
   }
 }
 
+/// Set once, read any time: the pin check saw a certificate that is not the pin.
+private final class LinkFlag: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value = false
+
+  func set() {
+    lock.lock()
+    value = true
+    lock.unlock()
+  }
+
+  var isSet: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return value
+  }
+}
+
 /// True for the first caller only: one outcome for a probe that may time out, fail or connect.
 private final class LinkOnce: @unchecked Sendable {
   private let lock = NSLock()
@@ -246,6 +283,12 @@ private final class LinkTunnel: @unchecked Sendable {
   private var startCompletion: (@Sendable (Result<LinkTunnelStart, Error>) -> Void)?
   private var localPort = 0
   private var lastRTTMilliseconds = 0
+  /// The connection `measure` handshook, for the first local connection within `spareSeconds`. On Mewla Relay a dial
+  /// is TCP and TLS through the relay plus the computer's own dial back to it, some 5 round trips; the app's socket
+  /// right after the measure was a second such dial (owner 12-11 on relay: resolve 2 s, then socket 2.2 s, on every
+  /// return). The computer waits 10 s for the first request on a stream, so an unused one is closed well before.
+  private var spare: NWConnection?
+  private static let spareSeconds: Double = 5
 
   init(host: String, port: UInt16, pin: Data, measureBeforeListen: Bool) {
     self.host = host
@@ -286,12 +329,25 @@ private final class LinkTunnel: @unchecked Sendable {
         self.finishStart(.failure(error))
       case .success(let rtt):
         if self.isStopped {
+          self.takeSpare()?.cancel()
           self.finishStart(.failure(LinkTransportError.unavailable))
         } else {
+          self.queue.asyncAfter(deadline: .now() + Self.spareSeconds) {
+            self.takeSpare()?.cancel()
+          }
           self.startListener(rttMilliseconds: rtt)
         }
       }
     }
+  }
+
+  /// The measured connection, once; nil after that.
+  private func takeSpare() -> NWConnection? {
+    lock.lock()
+    defer { lock.unlock() }
+    let connection = spare
+    spare = nil
+    return connection
   }
 
   private var isStopped: Bool {
@@ -363,26 +419,37 @@ private final class LinkTunnel: @unchecked Sendable {
     let currentListener = listener
     let currentConnections = Array(connections.values)
     connections.removeAll()
+    let unused = spare
+    spare = nil
     lock.unlock()
+    unused?.cancel()
     currentListener?.cancel()
     currentConnections.forEach { $0.stop() }
   }
 
   private func probe(completion: @escaping @Sendable (Result<Int, Error>) -> Void) {
     let started = DispatchTime.now().uptimeNanoseconds
-    let connection = makeRemoteConnection()
+    let pinMismatch = LinkFlag()
+    let connection = makeRemoteConnection(pinMismatch: pinMismatch)
     let once = LinkOnce()
-    connection.stateUpdateHandler = { state in
+    connection.stateUpdateHandler = { [weak self] state in
       switch state {
       case .ready:
         guard once.claim() else { return }
         let elapsed = DispatchTime.now().uptimeNanoseconds - started
-        connection.cancel()
+        // Kept for the first local connection (`accept`); its bridge takes over this handler.
+        if let self {
+          self.lock.lock()
+          self.spare = connection
+          self.lock.unlock()
+        } else {
+          connection.cancel()
+        }
         completion(.success(max(1, Int(elapsed / 1_000_000))))
       case .failed(let error):
         guard once.claim() else { return }
         connection.cancel()
-        completion(.failure(error))
+        completion(.failure(LinkTransportError.measure(error, pinMismatch: pinMismatch.isSet)))
       default:
         break
       }
@@ -404,8 +471,9 @@ private final class LinkTunnel: @unchecked Sendable {
       return
     }
 
-    events.add("accepted a local connection")
-    let bridge = LinkBridge(local: local, remote: makeRemoteConnection(), events: events, queue: queue) { [weak self] identifier in
+    let measured = takeSpare()
+    events.add(measured == nil ? "accepted a local connection" : "accepted a local connection onto the measured one")
+    let bridge = LinkBridge(local: local, remote: measured ?? makeRemoteConnection(), remoteReady: measured != nil, events: events, queue: queue) { [weak self] identifier in
       guard let self else { return }
       self.lock.lock()
       self.connections.removeValue(forKey: identifier)
@@ -417,7 +485,7 @@ private final class LinkTunnel: @unchecked Sendable {
     bridge.start()
   }
 
-  private func makeRemoteConnection() -> NWConnection {
+  private func makeRemoteConnection(pinMismatch: LinkFlag? = nil) -> NWConnection {
     let tls = NWProtocolTLS.Options()
     sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
     sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, pinnedServerName(host))
@@ -441,6 +509,7 @@ private final class LinkTunnel: @unchecked Sendable {
           return
         }
         let actualPin = Data(SHA256.hash(data: prefix + rawKey))
+        if actualPin != expectedPin { pinMismatch?.set() }
         complete(actualPin == expectedPin)
       },
       queue
@@ -474,6 +543,8 @@ private final class LinkBridge: @unchecked Sendable {
 
   private let local: NWConnection
   private let remote: NWConnection
+  /// The remote is the tunnel's measured connection, already handshook and started.
+  private let remoteReady: Bool
   private let events: LinkTunnelEvents
   private let queue: DispatchQueue
   private let finished: @Sendable (ObjectIdentifier) -> Void
@@ -484,12 +555,14 @@ private final class LinkBridge: @unchecked Sendable {
   init(
     local: NWConnection,
     remote: NWConnection,
+    remoteReady: Bool,
     events: LinkTunnelEvents,
     queue: DispatchQueue,
     finished: @escaping @Sendable (ObjectIdentifier) -> Void
   ) {
     self.local = local
     self.remote = remote
+    self.remoteReady = remoteReady
     self.events = events
     self.queue = queue
     self.finished = finished
@@ -505,15 +578,27 @@ private final class LinkBridge: @unchecked Sendable {
       self.events.add("remote \(state)")
       switch state {
       case .ready:
-        self.pump(from: self.local, to: self.remote, label: "up")
-        self.pump(from: self.remote, to: self.local, label: "down")
+        self.startPumps()
       case .failed, .cancelled:
         self.stop()
       default:
         break
       }
     }
-    remote.start(queue: queue)
+    guard remoteReady else {
+      remote.start(queue: queue)
+      return
+    }
+    // Started and ready before this handler was set: it hears only what comes next. On the queue, as a state change is.
+    queue.async { [weak self] in
+      guard let self else { return }
+      if self.remote.state == .ready { self.startPumps() } else { self.stop() }
+    }
+  }
+
+  private func startPumps() {
+    pump(from: local, to: remote, label: "up")
+    pump(from: remote, to: local, label: "down")
   }
 
   func stop() {
