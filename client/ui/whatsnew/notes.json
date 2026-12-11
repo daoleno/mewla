@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.4.68",
+      "date": "2026-12-11",
+      "highlights": [],
+      "fixes": [
+        "A Mac running Mewla without the app, like a Mac mini, now updates itself.",
+        "A Worker started by another Worker hands its result back to it, not only to Brain.",
+        "Brain uses far less CPU when it keeps many Works and Triggers."
+      ]
+    },
+    {
       "version": "0.4.67",
       "date": "2026-12-11",
       "highlights": [
