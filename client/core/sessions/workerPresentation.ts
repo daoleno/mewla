@@ -184,3 +184,18 @@ export function workerComputerLabel(agent: Partial<Pick<Worker, 'computer' | 'le
   if (agent.lent_to) return `for ${agent.lent_to}'s Brain`;
   return '';
 }
+
+/** The other computer a Worker runs on, for the computer mark on its Work's card and rows; none for a local one. */
+export interface WorkerWhere {
+  name: string;
+  /** That computer's pinned id (its page opens by it). */
+  daemonId?: string;
+  /** It is not heard from now: the Worker keeps running there, but nothing comes back until it is. */
+  away: boolean;
+}
+
+export function workerWhere(agent: Partial<Pick<Worker, 'computer' | 'computer_id' | 'computer_quiet_since'>> | undefined): WorkerWhere | undefined {
+  const name = agent?.computer?.trim();
+  if (!name) return undefined;
+  return { name, daemonId: agent?.computer_id?.toLowerCase() || undefined, away: Boolean(agent?.computer_quiet_since) };
+}

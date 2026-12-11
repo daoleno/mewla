@@ -7,7 +7,7 @@ import { elapsedShort, readableSummary } from "../sessions/activity";
 import type { TrayRow } from "../tray/model";
 import { listTime, sessionRowModel, withoutSessionId } from "../sessions/listRow";
 import type { TerminalFlavor } from "../sessions/terminalFlavor";
-import { agentKindFromProvider, typeLabel, type AgentKind } from "../sessions/workerPresentation";
+import { agentKindFromProvider, typeLabel, workerWhere, type AgentKind, type WorkerWhere } from "../sessions/workerPresentation";
 import type { Worker } from "../sessions/workers";
 import { projectName } from "./surface";
 import type { WorkWorkerSession, WorkWorkerState } from "./types";
@@ -39,6 +39,8 @@ export interface WorkWorkerLine {
   project?: string;
   /** "on Mac": the other computer it runs on; with "· not heard from since 14:02" while that computer is away. */
   computer?: string;
+  /** That computer, for the computer mark (its card, its row). */
+  where?: WorkerWhere;
 }
 
 /** The card shows this many; the rest are "N more". */
@@ -115,6 +117,7 @@ export function workWorkerLines(rows: readonly WorkWorkerSession[] | undefined, 
       provider: session?.provider || row.provider || undefined,
       project: projectName(session?.cwd) || undefined,
       computer: computerLine(session, now),
+      where: workerWhere(session),
     };
   });
 }
@@ -165,6 +168,7 @@ export function workDetailWorkerRow(worker: WorkWorkerLine, now: number, workPro
     tile: { kind: "agent", agent: worker.agent, flavor: worker.flavor },
     target: { open: "session", workerId: worker.sessionId },
     done: worker.state === "done" || undefined,
+    where: worker.where,
   };
 }
 

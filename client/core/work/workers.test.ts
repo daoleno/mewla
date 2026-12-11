@@ -130,3 +130,16 @@ describe("a Work card's lines are news only when they say something else", () =>
     expect(sameWorkWorkerLines(before, before.slice(0, 2))).toBe(false);
   });
 });
+
+describe("where a Work's Worker runs", () => {
+  test("a Worker on another computer carries that computer to its row, away while it is not heard from; a local one none", () => {
+    const MINI = "0D3E".padEnd(64, "c");
+    const remote = session("rw-0123456789abcdef01", { computer: "Acelabs-Mac-Mini", computer_id: MINI });
+    const [line] = workWorkerLines([{ ...rows[2]!, session_id: "rw-0123456789abcdef01" }], new Map([["rw-0123456789abcdef01", remote]]), NOW);
+    expect(line!.where).toEqual({ name: "Acelabs-Mac-Mini", daemonId: MINI.toLowerCase(), away: false });
+    expect(workDetailWorkerRow(line!, NOW.getTime()).where).toEqual(line!.where);
+    const quiet = session("rw-0123456789abcdef01", { computer: "Acelabs-Mac-Mini", computer_id: MINI, computer_quiet_since: NOW.getTime() - 60_000 });
+    expect(workWorkerLines([{ ...rows[2]!, session_id: "rw-0123456789abcdef01" }], new Map([["rw-0123456789abcdef01", quiet]]), NOW)[0]!.where?.away).toBe(true);
+    expect(workWorkerLines(rows, new Map([["worker:@c", session("worker:@c")]]), NOW).every((l) => l.where === undefined)).toBe(true);
+  });
+});

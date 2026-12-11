@@ -55,7 +55,14 @@ export function RowText(props: { row: () => TrayRow; unselectable?: boolean }) {
   return (
     <View class="min-w-0 flex-1">
       <OneLine testID="row-title" size={mac ? "sub" : "body"} class={`${mac ? "text-mac-row" : "text-body"} ${row().done ? "" : "font-semibold"}${none}`} text={() => row().title} />
-      <If when={row().line}><OneLine testID="row-line" size={mac ? "small" : "sub"} class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground${none}`} text={() => oneLine(row().line ?? "")} /></If>
+      {/* A Work whose Worker runs on another computer: that computer first, its mark and name; red "offline" when it is not heard from. */}
+      <If when={row().where} else={<If when={row().line}><OneLine testID="row-line" size={mac ? "small" : "sub"} class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground${none}`} text={() => oneLine(row().line ?? "")} /></If>}>
+        {(where) => <View testID="row-where" class="min-w-0 flex-row items-center gap-1" accessible accessibilityLabel={[where().away ? `${where().name}, offline` : where().name, row().line].filter(Boolean).join(", ")}>
+          <Icon name="desktop" size={mac ? 12 : 14} {...(where().away ? { color: "seal" as const } : { tone: "soft" as const })} />
+          <Text testID="row-where-name" class={`${mac ? "text-mac-small" : "text-sub"} shrink-0 max-w-[60%] line-clamp-1${where().away ? " text-seal" : " text-muted-foreground"}${none}`}>{where().away ? `${where().name} offline` : where().name}</Text>
+          <If when={row().line}><Text testID="row-line" class={`min-w-0 flex-1 ${mac ? "text-mac-small" : "text-sub"} text-muted-foreground line-clamp-1${none}`}>{` · ${oneLine(row().line ?? "")}`}</Text></If>
+        </View>}
+      </If>
     </View>
   );
 }

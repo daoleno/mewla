@@ -6,7 +6,7 @@
 import type { BrainHostProblem, BrainSurface, BrainWorkerRef } from "../brain";
 import { approvalAsk, approvalTitle, BARE_STATE_WORDS, promptAsk, elapsedShort, isQuestionApproval, promptTitle, readableSummary, sessionActivity } from "../sessions/activity";
 import { listTime, sessionRowModel, withoutSessionId } from "../sessions/listRow";
-import { agentKindFromProvider, typeLabel } from "../sessions/workerPresentation";
+import { agentKindFromProvider, typeLabel, workerWhere, type WorkerWhere } from "../sessions/workerPresentation";
 import type { AgentKind, TerminalFlavor } from "../sessions/workerPresentation";
 import type { Worker, WorkerApproval, WorkerPrompt } from "../sessions/workers";
 import type { WorkWorkerSession } from "../work/types";
@@ -107,6 +107,8 @@ export interface TrayRow {
   tileTarget?: TrayTarget;
   /** A Work's project (`shown.project`), for the tray's project filter. */
   project?: string;
+  /** The other computer its Worker runs on: the row's computer mark; absent for local Work. */
+  where?: WorkerWhere;
 }
 
 /** A project the open Work is under, with how many of the tray's open rows are (the tray's chips). */
@@ -414,6 +416,7 @@ function workRow(slip: BrainWorkSlip, sessions: ReadonlyMap<string, Worker>, now
     quiet: slip.group === "waiting" || slip.group === "queued" || undefined,
     // Its judged progress while it runs or waits on Brain; a result back, queued or needing you has none.
     mark: slip.group === "running" || slip.group === "waiting" ? slip.mark : undefined,
+    where: workerWhere(session ?? (lead ? sessions.get(lead.session_id) : undefined)),
   };
 }
 

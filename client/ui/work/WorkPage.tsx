@@ -18,7 +18,7 @@ import { mergedWorkers, type BrainWorkSlip } from "../../core/work/surface";
 import { AgentIcon } from "../icons/AgentIcon";
 import { SELECTION, WorkerScreenButton } from "../chat/TimelineRows";
 import { clock } from "../calendar/clock";
-import { brain, brainThread, connection, current, currentTransport, onTransport, workers } from "../session";
+import { brain, brainThread, connection, current, currentTransport, onTransport, servers, workers } from "../session";
 import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workSurface } from "./state";
 import { Icon } from "../kit/Icon";
@@ -40,6 +40,7 @@ import { DeliverableRow, openDeliverableUrl, type DeliverableOpen, type WorkFile
 import { createOpened, WorkThread, type WorkThreadHandlers } from "./WorkThread";
 import { OutcomeList } from "./Outcomes";
 import { ProcessSection, type ProcessHandlers } from "./Process";
+import { computersView } from "../computer/computers";
 import { processRows, reportOf, type ProcessRow } from "../../core/work/process";
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
@@ -174,6 +175,32 @@ function when(at: string | undefined): string {
   return c.zones.dateKey(ms, zone) === c.zones.dateKey(c.now, zone) ? c.format.time(ms, zone) : c.format.shortDate(ms, zone);
 }
 
+/**
+ * The other computer the Work's Worker runs on, on the meta line (none for local Work): its mark, its name, and red
+ * "offline" while it is not heard from. A tap opens that computer's page: its details when this phone is paired
+ * with it, else its page as the current computer sees it.
+ */
+function WorkComputer(props: { lines: () => WorkWorkerLine[] }) {
+  const where = () => (props.lines().find((line) => line.state === "running" && line.where) ?? props.lines().find((line) => line.where))?.where;
+  const peer = () => (where()?.daemonId ? computersView()?.computers.find((c) => c.daemonId === where()!.daemonId) : undefined);
+  const away = () => Boolean(where()?.away) || (peer() ? !peer()!.online : false);
+  const open = () => {
+    const id = where()?.daemonId;
+    if (!id) return;
+    const paired = servers().find((s) => s.daemonId?.toLowerCase() === id);
+    push(paired ? { name: "settings-computer", id: paired.id } : { name: "peer", daemonId: id });
+  };
+  return (
+    <If when={where()}>{(w) => <>
+      <Text class="text-sub text-faint">·</Text>
+      <Button testID="work-computer" accessibilityLabel={`${w().name}, ${away() ? "offline" : "online"}`} onPress={open} hitSlop={{ top: 6, bottom: 6 }} class="min-h-[32px] min-w-0 shrink flex-row items-center gap-1 active:opacity-60">
+        <Icon name="desktop" size={14} {...(away() ? { color: "seal" as const } : { tone: "soft" as const })} />
+        <Text class={`min-w-0 shrink text-sub line-clamp-1 ${away() ? "text-seal" : "text-muted-foreground"}`}>{away() ? `${w().name} offline` : w().name}</Text>
+      </Button>
+    </>}</If>
+  );
+}
+
 /** The Workers on the meta line: those running, else all who worked on it; three marks at most, then "+N". */
 function WorkerMarks(props: { lines: () => WorkWorkerLine[]; nameOf: (line: WorkWorkerLine) => string; open: () => boolean; onPress: () => void }) {
   const running = () => props.lines().filter((line) => line.state === "running");
@@ -245,6 +272,7 @@ function Head(props: {
           <Text class="text-sub text-faint">·</Text>
           <WorkerMarks lines={props.workers} nameOf={(line) => workDetailWorkerRow(line, elapsedNow(), props.project()).title} open={props.workersOpen} onPress={pressWorkers} />
         </If>
+        <WorkComputer lines={props.workers} />
         <If when={props.end()}><Text class="text-sub text-muted-foreground">{`· ${props.end()}`}</Text></If>
       </View>
       <If when={props.workersOpen() && props.workers().length > 1}><WorkersList lines={props.workers} project={props.project} onOpen={props.onOpen} /></If>
