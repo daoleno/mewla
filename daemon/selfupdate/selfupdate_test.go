@@ -132,7 +132,7 @@ func fakeGitHub(t *testing.T, latestLocation string, version string) (*httptest.
 
 func TestLatestFollowsTheLatestReleaseRedirectWithoutTheAPI(t *testing.T) {
 	server, requests, publicKey := fakeGitHub(t, "/daoleno/mewla/releases/tag/v0.2.17", "0.2.17")
-	client := &Client{HTTPClient: server.Client(), ReleasesURL: server.URL + "/daoleno/mewla/releases", PublicKey: publicKey, GOOS: "linux", GOARCH: "amd64"}
+	client := &Client{HTTPClient: server.Client(), ReleasesURL: server.URL + "/daoleno/mewla/releases", PublicKey: publicKey, GOOS: "linux", GOARCH: "amd64", PartialDir: t.TempDir()}
 	candidate, err := client.Latest(context.Background(), "0.2.16")
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestDownloadBinaryRejectsArtifactChecksumMismatch(t *testing.T) {
 		_, _ = w.Write(archive)
 	}))
 	defer server.Close()
-	client := &Client{HTTPClient: server.Client()}
+	client := &Client{HTTPClient: server.Client(), PartialDir: t.TempDir()}
 	_, err := client.DownloadBinary(context.Background(), Candidate{
 		ArtifactURL: server.URL,
 		Artifact: Artifact{

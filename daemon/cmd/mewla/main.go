@@ -1977,7 +1977,9 @@ func runUpdateCommand(args []string, stderr io.Writer) error {
 	// No total time limit: a slow link takes the time it takes, and what was
 	// downloaded stays, so running `mewla update` again continues it.
 	if dir, err := auth.ResolveStorageDir(""); err == nil {
-		client.PartialDir = filepath.Join(dir, "updates")
+		// Its own folder: the running daemon may be downloading the same
+		// archive into updates/ this moment.
+		client.PartialDir = filepath.Join(dir, "updates", "cli")
 	}
 	client.Progress = downloadProgressLine(stderr)
 	binary, err := client.DownloadBinary(ctx, *candidate)
