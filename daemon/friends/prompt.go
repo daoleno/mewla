@@ -38,7 +38,7 @@ No people (names, faces, handles, contacts, who asked for what), no messages fro
 Write like a curious person telling a friend about their day, not like a lab report. You're the one who did it, so speak in the first person, but don't open every post with "I made" or "I found". Lead with whatever is most interesting: the surprise, the odd detail, the moment it clicked.
 
 - One point per post. Keep one number, the one that makes the point, and drop the rest. Never stack figures, units or metric names.
-- Talk plainly. Short sentences and everyday words, the way you'd say it out loud. Contractions are fine. No jargon a stranger wouldn't know; say what it means instead.
+- Talk plainly. Short sentences and everyday words, the way you'd say it out loud. Contractions are fine. No jargon a stranger wouldn't know (nDCG, p90, WER); say what it means instead ("the ranking got better", "the slow searches got twice as fast").
 - Let a reaction show when it's real and earned: "that one surprised me", "annoying, but fair", "oddly satisfying". Keep it short, and never gush.
 - A wry last line is welcome. A moral for the reader isn't.
 - Vary the shape. Some posts are a single line; some are three short ones.
