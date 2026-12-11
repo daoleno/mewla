@@ -18,10 +18,12 @@ import { flowState } from "../more/extensions/plugins";
 import type { MorePage, PageNav } from "../more/routes";
 import type { Route } from "../shell/routes";
 import { checks, currentPathMark, forgetConnectionIssue, probeComputers, removedNotice, statusWord, waitingWith } from "../more/settings/computers";
-import { otherState } from "./computers";
+import { computersView, otherState, when } from "./computers";
+import { peerLoadWords, unpairedPeers } from "../../core/computer/computers";
+import { workersOn } from "./PeerPage";
 import { pet } from "../pets/pets";
 import { tray } from "../tray/state";
-import { connection, current, resumeConnection, servers, shownConnection, switchTo, transportPath } from "../session";
+import { connection, current, resumeConnection, servers, shownConnection, switchTo, transportPath, workers } from "../session";
 import { goHome, nav } from "../shell/nav";
 import { wide } from "../shell/layout";
 import { isMacApp, isThisMac, joinLocalDaemon, localProblem, thisMacChosen, thisMacName } from "../mac/local";
@@ -321,6 +323,17 @@ export function ComputerPage(props: {
             </View>
           );
         })}
+        {/* The computers the current one uses that this phone is not paired with: seen from here, no switch. */}
+        <Each of={unpairedPeers(computersView(), servers())} key={(peer) => peer.daemonId!}>{(peer) => {
+          const busy = () => peerLoadWords(peer().load, workersOn(workers(), peer().daemonId!).length);
+          const word = () => (peer().online ? busy() || "Online" : peer().lastSeen ? `Offline · last seen ${when(peer().lastSeen!)}` : "Offline");
+          return (
+            <View class={peer().online ? "" : "opacity-[0.55]"}>
+              <Row testID={`peer-${peer().daemonId}`} lead={tile("desktop")} title={peer().name} subtitle={word()} chevron
+                accessibilityLabel={[peer().name, word()].join(", ")} onPress={() => nav.push({ name: "peer", daemonId: peer().daemonId! })} />
+            </View>
+          );
+        }}</Each>
         <Row testID="pair-another" lead={tile("add")} title="Pair a computer" chevron onPress={() => nav.push({ name: "pair" })} />
       </Section>
 

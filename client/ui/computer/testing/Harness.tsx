@@ -11,6 +11,7 @@ import { FakeDaemon, testServer } from "../../more/testing/fakeDaemon";
 import { brain, connection, current, problem, servers } from "../../session";
 import { nav, pageNav } from "../../shell/nav";
 import { ComputerPage } from "../ComputerPage";
+import { PeerPage } from "../PeerPage";
 
 /**
  * The computer page on the one stack, for `nsh test`: home under it (a stand-in), the computer
@@ -55,6 +56,7 @@ mount(() => (
         route.name === "home" ? <View testID="home-stub" class="flex-1" />
           : route.name === "computer" ? <ComputerPage nav={pageNav} onSwitchExecutor={() => opened.set("brain-host")} />
           : route.name === "pair" ? <View testID="pair-stub" class="flex-1" />
+          : route.name === "peer" ? <PeerPage daemonId={route.daemonId} />
           : route.name === "session" || route.name === "allSessions" || route.name === "workDetail" || route.name === "calendar" || route.name === "item" || route.name === "triggers" || route.name === "trigger" || route.name === "triggerCheck" || route.name === "run" || route.name === "workFile"
             ? <View class="flex-1" />
             : <MorePageView route={route} nav={pageNav} onPair={() => nav.push({ name: "pair" })} />}

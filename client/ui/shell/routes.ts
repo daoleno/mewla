@@ -15,6 +15,8 @@ export type Route =
   | { name: "allSessions" }
   /** The cat: this computer, the other computers and everything rare. */
   | { name: "computer" }
+  /** Another computer the current one uses, seen from here: its state, load and Workers there. */
+  | { name: "peer"; daemonId: string }
   /** Pair a computer (the computer page's "Pair a computer"). */
   | { name: "pair" }
   /** A Work's page; `process` its Process, the whole thread (one tap from the page). */

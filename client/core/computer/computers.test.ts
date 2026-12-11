@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { decodeComputers, otherComputerState, peerOf, relayDiagnosis, whenWords } from "./computers";
+import { cpuBusy, decodeComputers, decodeLoad, otherComputerState, peerLoadWords, peerOf, relayDiagnosis, unpairedPeers, whenWords } from "./computers";
 
 const when = (at: number) => `@${new Date(at).toISOString().slice(11, 16)}`;
 const B = "b6f5682c98812680dae5124894273ee93adcf22de968007d33df9f05a212dc3a";
@@ -64,5 +64,26 @@ describe("the computers message", () => {
     const now = Date.parse("2026-11-12T15:00:00Z");
     expect(whenWords(Date.parse("2026-11-12T13:40:00Z"), now, format)).toBe("13:40");
     expect(whenWords(Date.parse("2026-11-11T13:40:00Z"), now, format)).toBe("Nov 11");
+  });
+});
+
+describe("another computer's load", () => {
+  const load = { sampled_at: "2026-12-11T05:40:00Z", state: "ok", load1: 6.3, cores: 18, memory_total: 64 * 1024 ** 3, memory_used: 20.4 * 1024 ** 3, disk_total: 926 * 1024 ** 3, disk_free: 306 * 1024 ** 3 };
+  test("is read while it is online, never kept for an offline one", () => {
+    const view = decodeComputers({ computers: [{ daemon_id: B, name: "mini", online: true, load }, { daemon_id: "c".repeat(64), name: "lab", online: false, load }] })!;
+    expect(view.computers[0]!.load).toMatchObject({ load1: 6.3, cores: 18, diskFree: 306 * 1024 ** 3 });
+    expect(view.computers[1]!.load).toBeUndefined();
+    expect(decodeLoad({ load1: 1 })).toBeUndefined();
+  });
+  test("a row says CPU from the load over the cores where the system gives no percent, and the Workers there", () => {
+    const l = decodeLoad(load)!;
+    expect(cpuBusy(l)).toBeCloseTo(35, 0);
+    expect(peerLoadWords(l, 2)).toBe("CPU 35% · RAM 20.4/64 GB · 2 Workers");
+    expect(peerLoadWords(decodeLoad({ ...load, cpu_percent: 12.4 }), 1)).toBe("CPU 12% · RAM 20.4/64 GB · 1 Worker");
+    expect(peerLoadWords(undefined, 0)).toBe("");
+  });
+  test("the computers this phone is not paired with are the current one's others, matched by id", () => {
+    const view = decodeComputers({ computers: [{ daemon_id: B.toUpperCase(), name: "mac", online: true }, { daemon_id: "c".repeat(64), name: "mini", online: true }, { name: "old", online: false }] })!;
+    expect(unpairedPeers(view, [{ daemonId: B }]).map((c) => c.name)).toEqual(["mini"]);
   });
 });

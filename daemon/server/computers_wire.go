@@ -157,6 +157,9 @@ func (s *Server) computersMessage(requestID string) map[string]any {
 		"type":          "computers",
 		"computers":     peers,
 		"open_requests": s.OpenRequestCount(),
+		// This computer shows its Workers on other computers in their Terminal
+		// view (remote_terminal.go); an app opens them here, not there.
+		"remote_terminal": true,
 	}
 	if requestID != "" {
 		message["request_id"] = requestID

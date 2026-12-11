@@ -21,6 +21,8 @@ import { Onboarding, PairPage } from "../screens/Onboarding";
 import { MorePageView } from "../more/Pages";
 import { Home, openBrainHost } from "../home/Home";
 import { ComputerPage } from "../computer/ComputerPage";
+import { PeerPage } from "../computer/PeerPage";
+import { proxiesRemote } from "../computer/computers";
 import { calendarRoute } from "../calendar/routes";
 import { WorkDetail } from "../work/WorkPage";
 import { workLinks } from "../work/links";
@@ -150,9 +152,11 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
   switch (route.name) {
     case "home": return <Home />;
     case "session": {
-      // A Worker that runs on another computer opens there; one this computer runs for another's Brain opens by the id that Brain knows it by.
+      // A Worker that runs on another computer opens here, its pane as that computer shows it (the current computer
+      // proxies it); one this computer runs for another's Brain opens by the id that Brain knows it by. A current
+      // computer too old to proxy (no load from it either) still offers to open it there.
       const found = () => workerForRoute(workers(), route.workerId);
-      const elsewhere = () => (found()?.computer ? found() : undefined);
+      const elsewhere = () => (found()?.computer && !proxiesRemote() ? found() : undefined);
       const workerId = untracked(found)?.id ?? route.workerId;
       return (
         <If when={Boolean(elsewhere())} else={<Session nav={nav} workerId={workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} />}>
@@ -162,6 +166,7 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
     }
     case "allSessions": return <AllSessions nav={nav} />;
     case "computer": return <ComputerPage nav={pageNav} onSwitchExecutor={openBrainHost} />;
+    case "peer": return <PeerPage daemonId={route.daemonId} />;
     case "pair": return <PairPage onScreen={() => isTop(index())} onPaired={() => goHome()} />;
     case "workDetail": return <WorkDetail workId={route.workId} process={route.process} nav={nav} links={workLinks} />;
     case "calendar":

@@ -17,6 +17,22 @@ export interface PairedComputer {
   /** Its own count, only while online; absent means unknown, never 0. */
   openRequests?: number;
   version?: string;
+  /** How busy it is, as it last said; only while online, from a computer the current one may use. */
+  load?: PeerLoad;
+}
+
+/** Another computer's CPU, memory and disk (daemon computers/load.go). */
+export interface PeerLoad {
+  sampledAt: number;
+  /** "ok" | "warn" | "critical", as its own Resources page says. */
+  state?: string;
+  cpuPercent?: number;
+  load1: number;
+  cores?: number;
+  memoryTotal?: number;
+  memoryUsed?: number;
+  diskTotal?: number;
+  diskFree?: number;
 }
 
 export interface ComputerConnection {
@@ -35,6 +51,8 @@ export interface ComputersView {
   openRequests: number;
   /** Absent while remote access is off, or with a self-hosted relay. */
   connection?: ComputerConnection;
+  /** The current computer shows its Workers on other computers in their Terminal view (it proxies their pane). */
+  remoteTerminal?: boolean;
 }
 
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
@@ -43,6 +61,51 @@ const time = (value: unknown): number | undefined => {
   const at = typeof value === "string" ? Date.parse(value) : NaN;
   return Number.isFinite(at) ? at : undefined;
 };
+
+const num = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined);
+
+export function decodeLoad(raw: unknown): PeerLoad | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const l = raw as Record<string, unknown>;
+  const sampledAt = time(l.sampled_at);
+  if (sampledAt === undefined) return undefined;
+  return {
+    sampledAt,
+    state: str(l.state),
+    cpuPercent: num(l.cpu_percent),
+    load1: num(l.load1) ?? 0,
+    cores: count(l.cores) || undefined,
+    memoryTotal: num(l.memory_total) || undefined,
+    memoryUsed: num(l.memory_used),
+    diskTotal: num(l.disk_total) || undefined,
+    diskFree: num(l.disk_free),
+  };
+}
+
+/** How busy all its cores are, 0–100: the system's figure where it gives one, else the 1-minute load over the cores. */
+export function cpuBusy(load: PeerLoad): number | undefined {
+  if (load.cpuPercent !== undefined) return Math.min(100, load.cpuPercent);
+  return load.cores ? Math.min(100, (load.load1 / load.cores) * 100) : undefined;
+}
+
+const GB = 1024 ** 3;
+const gb = (bytes: number) => (bytes >= 100 * GB ? Math.round(bytes / GB).toString() : (Math.round((bytes / GB) * 10) / 10).toString());
+
+/** A computer row's figures: "CPU 34% · RAM 20/64 GB · 2 Workers"; what it did not say is left out. */
+export function peerLoadWords(load: PeerLoad | undefined, workers: number): string {
+  const parts: string[] = [];
+  const cpu = load ? cpuBusy(load) : undefined;
+  if (cpu !== undefined) parts.push(`CPU ${Math.round(cpu)}%`);
+  if (load?.memoryTotal && load.memoryUsed !== undefined) parts.push(`RAM ${gb(load.memoryUsed)}/${gb(load.memoryTotal)} GB`);
+  if (workers > 0) parts.push(workers === 1 ? "1 Worker" : `${workers} Workers`);
+  return parts.join(" · ");
+}
+
+/** The computers the current one knows that this phone is not paired with: shown from the current computer. */
+export function unpairedPeers(view: ComputersView | null, servers: readonly Pick<StoredServer, "daemonId">[]): PairedComputer[] {
+  const paired = new Set(servers.map((s) => s.daemonId?.toLowerCase()).filter(Boolean));
+  return (view?.computers ?? []).filter((peer) => peer.daemonId && !paired.has(peer.daemonId));
+}
 
 export function decodeConnection(raw: unknown): ComputerConnection | undefined {
   if (!raw || typeof raw !== "object") return undefined;
@@ -75,9 +138,10 @@ export function decodeComputers(frame: Record<string, unknown>): ComputersView |
       // Offline is unknown: a count from before it went away says nothing now.
       openRequests: online ? count(c.open_requests) : undefined,
       version: str(c.version),
+      load: online ? decodeLoad(c.load) : undefined,
     });
   }
-  return { computers, openRequests: count(frame.open_requests) ?? 0, connection: decodeConnection(frame.connection) };
+  return { computers, openRequests: count(frame.open_requests) ?? 0, connection: decodeConnection(frame.connection), ...(frame.remote_terminal === true ? { remoteTerminal: true } : {}) };
 }
 
 /** The paired computer that is this stored one, by its daemon id. */

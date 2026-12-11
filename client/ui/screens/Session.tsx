@@ -115,7 +115,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const readOnly = computed(() => Boolean(hint.ended) && ended());
   const shownWorker = () => worker() ?? seen();
   const kind = computed(() => (shownWorker() ? presentWorker(shownWorker()!).kind : "terminal"));
-  const canChat = computed(() => supportsChatInterface(kind(), shownWorker()?.capabilities));
+  // A Worker on another computer: its transcript is there, so its view is its pane, proxied by this computer.
+  const canChat = computed(() => !shownWorker()?.computer && supportsChatInterface(kind(), shownWorker()?.capabilities));
   const chosenMode = computed(() => resolveInterfaceRenderMode({ kind: kind(), capabilities: shownWorker()?.capabilities, sessionKey, storedModes: storedModes() }));
 
   // A Session blocked on something no card can answer shows its terminal, once per block.

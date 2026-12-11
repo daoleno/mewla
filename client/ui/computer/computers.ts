@@ -58,6 +58,9 @@ effect(() => {
   cleanup(() => stops.forEach((stop) => stop()));
 });
 
+/** The current computer opens its Workers on other computers here, in their Terminal view. */
+export const proxiesRemote = (): boolean => computersView()?.remoteTerminal === true;
+
 /** "13:40" today, else "Nov 11", in the phone's zone. */
 export function when(at: number): string {
   const c = clock();
