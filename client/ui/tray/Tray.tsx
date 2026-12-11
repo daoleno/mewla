@@ -436,6 +436,7 @@ export function TrayBody(props: TrayBodyProps) {
  */
 function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFilter; onPick: (next: TrayFilter) => void }) {
   const m = () => tray();
+  if (!props.mac && !props.pane) return <CompactCounts filter={props.filter} onPick={props.onPick} />;
   const room = signal<number | null>(null);
   const parts = () => [
     { kind: "needs" as const, n: m().needs.length, words: m().needs.length === 1 ? "1 needs you" : `${m().needs.length} need you` },
@@ -481,6 +482,31 @@ function TrayCounts(props: { pane?: boolean; mac?: boolean; filter: () => TrayFi
               <View style={{ width: dot, height: dot }} class={`rounded-full ${part().kind === "needs" ? "bg-seal" : on() ? "bg-background" : "bg-foreground"}`} />
             </If>
             <Text class={`${textClass} ${on() ? "text-background" : ""}`}>{`${countText(part(), form())}${sentence() && part().kind !== lastKind() ? "," : ""}`}</Text>
+          </Button>
+        );
+      }}</Each>
+    </View>
+  );
+}
+
+/** The phone's title: each count as a dot and its number ("● 1  1 new  ● 22"), one short line at any text size; each still filters. */
+function CompactCounts(props: { filter: () => TrayFilter; onPick: (next: TrayFilter) => void }) {
+  const m = () => tray();
+  const parts = () => [
+    { kind: "needs" as const, n: m().needs.length, label: `${m().needs.length} ${m().needs.length === 1 ? "needs" : "need"} you` },
+    { kind: "fresh" as const, n: m().fresh.length, label: `${m().fresh.length} new` },
+    { kind: "running" as const, n: m().runningCount, label: `${m().runningCount} running` },
+  ].filter((part) => part.n > 0);
+  return (
+    <View testID="tray-title" role="header" class="min-w-0 flex-1 flex-row items-center gap-1 overflow-hidden">
+      <Each of={parts()} key={(part) => part.kind}>{(part) => {
+        const on = () => props.filter().kind === part().kind;
+        return (
+          <Button style={PRESS} activeStyle={PRESSED} testID={`tray-count-${part().kind}`} accessibilityLabel={part().label} selected={on()} hitSlop={{ top: 8, bottom: 8 }}
+            onPress={() => props.onPick({ ...props.filter(), kind: on() ? undefined : part().kind })}
+            class={`shrink-0 flex-row items-center gap-1.5 rounded-full px-2 py-1 active:opacity-70 ${on() ? "bg-foreground" : "bg-sheet-surface"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
+            <If when={part().kind !== "fresh"}><View style={{ width: 8, height: 8 }} class={`rounded-full ${part().kind === "needs" ? "bg-seal" : on() ? "bg-background" : "bg-foreground"}`} /></If>
+            <Text class={`line-clamp-1 text-body font-semibold ${on() ? "text-background" : ""}`} style={{ fontVariant: ["tabular-nums"] }}>{part().kind === "fresh" ? part().label : String(part().n)}</Text>
           </Button>
         );
       }}</Each>

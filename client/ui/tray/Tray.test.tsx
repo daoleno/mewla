@@ -40,7 +40,10 @@ describe("the tray", () => {
     await app.waitFor("text:2 running");
     await app.press("id:state-control");
     await app.waitFor("id:tray");
-    expect(app.texts().filter((t) => t === "2 running").length).toBe(2);
+    // The state control says it in words; the tray's title is the same number on a dot (the count's label keeps the words).
+    expect(app.texts().filter((t) => t === "2 running").length).toBe(1);
+    expect(app.shows("id:tray-count-running >> text:2")).toBe(true);
+    expect(app.shows("label:2 running")).toBe(true);
     expect(app.count("id:tray-running >> id:tray-row")).toBe(2);
     expect(app.shows("id:tray-done")).toBe(true);
   }, 20_000);

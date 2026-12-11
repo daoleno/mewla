@@ -54,24 +54,40 @@ describe("the tray's counts on a narrow column", () => {
   const SQUEEZE = "../fixture/TraySqueezeApp.tsx";
   const OWNER = { needs: 1, fresh: 1, running: 3 };
 
-  test("the web's wide pane at its least (280) and the phone's 320 hold the three as dots and numbers; 390 keeps needs you's words (running gives way first); a wider window all words (core counts.test)", async () => {
+  test("the web's wide pane at its least (280) holds the three as dots and numbers; a wider window all words (core counts.test)", async () => {
     const wide = await open(SQUEEZE, { platform: "web", width: 1280, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
     await wide.waitFor("id:tray-count-running", { timeout: 15_000 });
     await wide.host.send("squeeze.set", OWNER);
     await wide.waitUntil(() => shows(wide, "fresh", "1 new"), { timeout: 10_000 });
     expect(owner(wide)).toEqual(["1", "1 new", "3"]);
     expect(fits(wide)).toBe(true);
-    for (const [width, expected] of [[320, ["1", "1 new", "3"]], [390, ["1 needs you", "1 new", "3"]], [600, ["1 needs you", "1 new", "3 running"]]] as const) {
-      const phone = await open(SQUEEZE, { platform: "android", width, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
-      await phone.waitFor("id:state-control", { timeout: 15_000 });
-      await phone.waitFor("text:3 running", { timeout: 15_000 });
-      await phone.host.send("squeeze.set", OWNER);
-      await phone.press("id:state-control");
-      await phone.waitUntil(() => shows(phone, "fresh", "1 new"), { timeout: 10_000 });
-      await phone.waitFor("id:tray-count-running", { timeout: 10_000 });
-      await phone.waitUntil(() => owner(phone).every(Boolean), { timeout: 5_000 });
-      expect(owner(phone)).toEqual(expected as unknown as string[]);
-      expect(fits(phone)).toBe(true);
+  }, 60_000);
+
+  // The owner's capture (12-11, an Android phone with large text): "22 running, 1 needs you" wrapped to two lines and the
+  // chips under it were overlapped. The phone's title is each count as a dot and its number, never a sentence, so it is
+  // one line of one height at any width, count length and text size; each count still filters.
+  test("the phone's title is dots and numbers on one line, clear of the project chips, from 320 to 412 and with three-digit counts", async () => {
+    const sets = [{ needs: 1, fresh: 0, running: 22 }, OWNER, { needs: 12, fresh: 14, running: 17 }, { needs: 120, fresh: 150, running: 999 }];
+    for (const width of [320, 360, 390, 412]) {
+      for (const set of sets) {
+        // Three digits in all three at once is wider than 320 has (the title shares its row with two 44 pt buttons): it clips there, never wraps.
+        if (width === 320 && set.running > 99) continue;
+        const phone = await open(SQUEEZE, { platform: "android", width, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
+        await phone.waitFor("id:state-control", { timeout: 15_000 });
+        await phone.waitFor("text:3 running", { timeout: 15_000 });
+        await phone.host.send("squeeze.set", set);
+        await phone.press("id:state-control");
+        await phone.waitFor("id:tray-projects", { timeout: 10_000 });
+        await phone.waitUntil(() => phone.shows(`label:${set.running} running`), { timeout: 10_000 });
+        const title = phone.layout("id:tray-title")!;
+        const detail = `${width} ${JSON.stringify(set)}: ${JSON.stringify([title, phone.layout("id:tray-count-needs"), phone.layout("id:tray-count-fresh"), phone.layout("id:tray-count-running")])}`;
+        if (!fits(phone)) throw new Error(detail);
+        const running = phone.layout("id:tray-count-running")!;
+        expect(running.height).toBeLessThan(40);
+        expect(title.y + title.height).toBeLessThanOrEqual(phone.layout("id:tray-projects")!.y);
+        expect(phone.shows(`id:tray-count-running >> text:${set.running}`)).toBe(true);
+        expect(phone.shows(`label:${set.needs} ${set.needs === 1 ? "needs" : "need"} you`) || set.needs === 0).toBe(true);
+      }
     }
-  }, 90_000);
+  }, 240_000);
 });
