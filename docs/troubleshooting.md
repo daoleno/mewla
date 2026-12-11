@@ -96,6 +96,13 @@ still had no row 45 seconds later. A connection that dropped without a clean
 close is logged as `client connection lost ... device=<id> cause=<who>` (a debug
 line when the phone closed it, a warning for the other causes), and so is any
 connection that was sent more than 1 MiB, even when it ended cleanly.
+On Mewla Relay, `resolve=` is the measured dial through the relay and
+`socket=` the WebSocket's own handshake. Since the app hands the measured dial
+to the socket, `socket` is about one round trip; an app whose `socket` is as
+long as its `resolve` still dials twice and needs the new build. `last=This_phone_could_not_reach_Mewla_Relay`
+means no dial got through (no network, or Android holding the app's network
+while it was in the background); only `last=The_computer_is_not_on_Mewla_Relay`
+means the relay answered without the computer behind it.
 A phone that waits long after a daemon restart (`why=restarting`) has two
 lines to read: `runtime stopped took=... owners=...` says which part of the old
 daemon held the stop, and `listening after=... stages=...` with `Brain store
