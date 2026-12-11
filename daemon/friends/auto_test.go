@@ -161,7 +161,11 @@ func (f *autoFixture) myPosts(t *testing.T) []testPost {
 
 func drafts(t *testing.T, f *autoFixture) []friends.Draft {
 	t.Helper()
-	list, err := friends.NewStore(f.local.StateDir).Drafts()
+	// The fixture's clock, not the real one: drafts expire after DraftTTL,
+	// and the fixture's date (12-04) was more than that ago on 12-11.
+	store := friends.NewStore(f.local.StateDir)
+	store.Now = func() time.Time { return *f.clock }
+	list, err := store.Drafts()
 	if err != nil {
 		t.Fatal(err)
 	}
