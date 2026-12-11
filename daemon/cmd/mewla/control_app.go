@@ -8,6 +8,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentuse"
@@ -721,16 +722,58 @@ func (a *controlApp) handleWorkerList() control.Response {
 	if a == nil || a.watcher == nil {
 		return control.ErrorResponse("watcher_unavailable", "Worker watcher is not running.")
 	}
+	var remote []string
 	for _, worker := range a.watcher.Workers() {
-		if worker != nil && !worker.Hidden {
-			_, _ = a.resolveOwnedWorker(worker.ID)
+		if worker == nil || worker.Hidden {
+			continue
 		}
+		if computers.IsRemoteWorkerID(worker.ID) {
+			remote = append(remote, worker.ID)
+			continue
+		}
+		_, _ = a.resolveOwnedWorker(worker.ID)
 	}
+	a.refreshRemoteWorkers(remote)
 	workers := visibleControlWorkers(a.watcher.Workers())
 	sort.Slice(workers, func(i, j int) bool {
 		return workers[i].UpdatedAt.After(workers[j].UpdatedAt)
 	})
 	return control.Response{OK: true, Workers: workers}
+}
+
+// workerListRemoteWait is how long a list waits for the computers its
+// Workers run on. Asking one is a call over the network, bounded at 20s each;
+// asked one after another, one slow computer held the whole list past the
+// CLI's 30s. They are asked together, and a computer that has not answered
+// in time shows what it last said.
+var workerListRemoteWait = 5 * time.Second
+
+const workerListRemoteAtOnce = 8
+
+func (a *controlApp) refreshRemoteWorkers(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		slots := make(chan struct{}, workerListRemoteAtOnce)
+		var asked sync.WaitGroup
+		for _, id := range ids {
+			slots <- struct{}{}
+			asked.Add(1)
+			go func(id string) {
+				defer asked.Done()
+				defer func() { <-slots }()
+				_, _ = a.resolveOwnedWorker(id)
+			}(id)
+		}
+		asked.Wait()
+	}()
+	select {
+	case <-done:
+	case <-time.After(workerListRemoteWait):
+	}
 }
 
 func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {

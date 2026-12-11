@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/computers"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -20,6 +22,11 @@ import (
 )
 
 type fakeControlWatcher struct {
+	// resolveMu guards what resolveOwned touches: a list asks Workers on
+	// other computers at once.
+	resolveMu sync.Mutex
+	// remoteDelay is how long a Worker on another computer takes to answer.
+	remoteDelay       time.Duration
 	workers           map[string]*classifier.Worker
 	created           []watcher.CreateSessionOptions
 	sent              []fakeControlSend
@@ -594,6 +601,11 @@ func (w *fakeControlWatcher) ResolveOwnedGeneration(sessionID string) (watcher.O
 }
 
 func (w *fakeControlWatcher) resolveOwned(sessionID string) (watcher.OwnedGeneration, error) {
+	if w.remoteDelay > 0 && computers.IsRemoteWorkerID(sessionID) {
+		time.Sleep(w.remoteDelay)
+	}
+	w.resolveMu.Lock()
+	defer w.resolveMu.Unlock()
 	w.ownershipCalls = append(w.ownershipCalls, sessionID)
 	if w.ownershipErr != nil {
 		if worker := w.workers[sessionID]; worker != nil {
@@ -2474,5 +2486,28 @@ func TestControlAppBrainWorkCloseWithoutRevisionClosesTheCurrentOne(t *testing.T
 	last := events[len(events)-1]
 	if last.Kind != "brain.work_closed" || last.Summary != "checked the card: AWS covered; trigger deleted" {
 		t.Fatalf("the reason must be stored on the close event: %#v", last)
+	}
+}
+
+// A list is not held by a slow computer: Workers on other computers are asked
+// together and for a few seconds at most, and they stay in the list.
+func TestWorkerListDoesNotWaitOnASlowComputer(t *testing.T) {
+	saved := workerListRemoteWait
+	workerListRemoteWait = 200 * time.Millisecond
+	t.Cleanup(func() { workerListRemoteWait = saved })
+	fw := newFakeControlWatcher()
+	fw.remoteDelay = 2 * time.Second
+	ids := []string{"main:@1", "rw-0123456789abcdef01", "rw-0123456789abcdef02", "rw-0123456789abcdef03"}
+	for i, id := range ids {
+		fw.workers[id] = &classifier.Worker{ID: id, Name: id, State: classifier.StateRunning, UpdatedAt: time.Date(2026, 12, 11, 10, 0, i, 0, time.UTC)}
+	}
+	app := &controlApp{watcher: fw}
+	started := time.Now()
+	resp := app.HandleControlRequest(control.Request{Type: "worker_list"})
+	if took := time.Since(started); took > time.Second {
+		t.Fatalf("the list waited %s on a slow computer", took)
+	}
+	if !resp.OK || len(resp.Workers) != len(ids) {
+		t.Fatalf("list = %#v", resp)
 	}
 }
