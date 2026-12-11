@@ -390,6 +390,19 @@ type AdmittedPayload struct {
 	SessionID  string    `json:"session_id"`
 	Delegated  bool      `json:"delegated"`
 	FollowUpOf TurnToken `json:"follow_up_of,omitempty"`
+	// Revived is set when the admission revives a turn released as lost
+	// (Engine.ReviveLostAttempt): the loss it overrides.
+	Revived *RevivedLoss `json:"revived,omitempty"`
+}
+
+// RevivedLoss is the loss a revived Attempt overrode. Reason is that loss's
+// reason; Reported says Brain was already handed it (its review was delivered
+// or disposed). Wake is the wait the Work stood on when the turn revived:
+// admission clears it, and a repeat of the same loss puts it back.
+type RevivedLoss struct {
+	Reason   string     `json:"reason,omitempty"`
+	Reported bool       `json:"reported,omitempty"`
+	Wake     *WakeState `json:"wake,omitempty"`
 }
 
 type HeartbeatPayload struct {
@@ -415,6 +428,9 @@ type RelinquishedPayload struct {
 
 type LostPayload struct {
 	Reason string `json:"reason,omitempty"`
+	// Repeat marks the same loss of a revived turn that Brain was already
+	// handed: the Attempt is released without a new review.
+	Repeat bool `json:"repeat,omitempty"`
 }
 
 type ExpiredPayload struct {
@@ -527,6 +543,8 @@ type Attempt struct {
 	AdmittedAt    time.Time `json:"admitted_at"`
 	LeaseDeadline time.Time `json:"lease_deadline"`
 	LeaseEpoch    uint64    `json:"lease_epoch"`
+	// Revived is set on an Attempt that revived a turn released as lost.
+	Revived *RevivedLoss `json:"revived,omitempty"`
 }
 
 // WakeState is the typed external producer a waiting Work parks on.
@@ -539,6 +557,31 @@ type WakeState struct {
 	// runtime lists it for Brain with every other wait past its end. Only a
 	// named wake carries one; every other kind has a producer that ends it.
 	Until *time.Time `json:"until,omitempty"`
+}
+
+func (w *WakeState) clone() *WakeState {
+	if w == nil {
+		return nil
+	}
+	out := *w
+	if w.NextAttemptAt != nil {
+		next := *w.NextAttemptAt
+		out.NextAttemptAt = &next
+	}
+	if w.Until != nil {
+		until := *w.Until
+		out.Until = &until
+	}
+	return &out
+}
+
+func (r *RevivedLoss) clone() *RevivedLoss {
+	if r == nil {
+		return nil
+	}
+	out := *r
+	out.Wake = r.Wake.clone()
+	return &out
 }
 
 // ReviewState is the stable attention obligation Brain must disposition.
@@ -642,20 +685,10 @@ func (s *State) clone(includeSeenSources bool) *State {
 	out := *s
 	if s.Attempt != nil {
 		o := *s.Attempt
+		o.Revived = s.Attempt.Revived.clone()
 		out.Attempt = &o
 	}
-	if s.Wake != nil {
-		w := *s.Wake
-		if s.Wake.NextAttemptAt != nil {
-			next := *s.Wake.NextAttemptAt
-			w.NextAttemptAt = &next
-		}
-		if s.Wake.Until != nil {
-			until := *s.Wake.Until
-			w.Until = &until
-		}
-		out.Wake = &w
-	}
+	out.Wake = s.Wake.clone()
 	if s.Review != nil {
 		r := *s.Review
 		if r.DeliveryFailure != nil {

@@ -294,8 +294,13 @@ conversations Claude could still send (11-18).
   supervisor's inference, and the Worker's own report on that Turn proves it
   is alive. The Turn is re-admitted under a new generation, the loss review is
   resolved as `continue`, and the ask opens its own review, so a Worker that
-  kept working after a stall still reaches Brain. If the Turn stops again, that
-  is a new loss and a new review. A newer prompt queued behind the loss keeps
+  kept working after a stall still reaches Brain. If the Turn stops again the
+  same way after Brain was handed its loss (the review was delivered, or Brain
+  already disposed it), Brain is not handed it again: the Attempt is released
+  with no new review and the Work returns to where Brain left it, including
+  the wait (and its `-until`) Brain set while the Turn was released. A loss
+  Brain was never handed, or another kind of loss (the process gone, the agent
+  ended), still opens its review. A newer prompt queued behind the loss keeps
   the slot; the old Turn's report is then refused. A Turn that already
   reported done after its loss is over and is not resumed.
 - A Session belongs to the newest prompt Brain sent it, whatever its Work. A

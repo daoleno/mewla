@@ -777,7 +777,8 @@ func (e *Engine) CanRecoverTerminal(id WorkID, sessionID string, token TurnToken
 
 // lostSourceID names the loss of one execution generation. A turn that proved
 // alive after a loss (ReviveLostAttempt) runs under a new generation, and that
-// generation's loss is a distinct fact, not a replay of the first.
+// generation's loss is a distinct fact, not a replay of the first. Whether it
+// is news for Brain is repeatLoss's call.
 func lostSourceID(st *State, token TurnToken, generation uint64) string {
 	if st != nil && st.SeenSources[reviveSourceID(token, generation)] {
 		return fmt.Sprintf("lost:%s@%d", token, generation)
@@ -836,16 +837,40 @@ func (e *Engine) ReviveLostAttempt(id WorkID, sessionID string, token TurnToken)
 		}
 		fence := st.Fence + 1
 		var events []Event
-		if st.Review != nil && st.Review.Ref == string(token) &&
-			(st.Review.Reason == "turn_lost" || st.Review.Reason == "lease_expired") {
+		lossReview := st.Review != nil && st.Review.Ref == string(token) &&
+			(st.Review.Reason == "turn_lost" || st.Review.Reason == "lease_expired")
+		// Brain has the loss once its review was delivered, or once no loss
+		// review is open any more (Brain disposed it, or a repeat opened none).
+		revived := &RevivedLoss{
+			Reason:   st.LastSummary,
+			Reported: !lossReview || (st.Review.Handler != nil && st.Review.Handler.DeliveredAt != nil),
+		}
+		if lossReview {
 			events = append(events, Event{WorkID: id, Kind: KReviewResolved,
 				SourceID: fmt.Sprintf("revive-resolve:%s@%d", token, fence), At: now,
 				Payload: ReviewResolvedPayload{EventID: st.Review.EventID, Disposition: DispositionContinue}})
 		}
 		return append(events, Event{WorkID: id, Kind: KTurnAdmitted, TurnToken: token, Fence: fence,
 			SourceID: reviveSourceID(token, fence), At: now,
-			Payload: AdmittedPayload{SessionID: sessionID, Delegated: true}}), nil
+			Payload: AdmittedPayload{SessionID: sessionID, Delegated: true, Revived: revived}}), nil
 	})
+}
+
+// lossClass is what kind of loss a reason names ("worker_stalled: stopped"
+// and "worker_stalled: idle" are one kind; "process_loss" another).
+func lossClass(reason string) string {
+	class, _, _ := strings.Cut(reason, ":")
+	return strings.TrimSpace(class)
+}
+
+// repeatLoss says a loss of the current Attempt is the loss Brain was already
+// handed for this turn before it revived: the Worker reported on the turn
+// again and its turn ended again the same way. Another kind of loss (the
+// process gone, a newer prompt) is news and opens its own review.
+func repeatLoss(st *State, reason string) bool {
+	revived := st.Attempt.Revived
+	return revived != nil && revived.Reported && st.Review == nil &&
+		lossClass(revived.Reason) != "" && lossClass(revived.Reason) == lossClass(reason)
 }
 
 // ReportTurnLost releases an Attempt after evidence loss or lease escalation.
@@ -864,7 +889,7 @@ func (e *Engine) ReportTurnLost(id WorkID, attempt AttemptIdentity, reason strin
 		return []Event{{
 			WorkID: id, Kind: KTurnLost, TurnToken: attempt.TurnToken, Fence: attempt.Fence,
 			SourceID: source, At: now,
-			Payload: LostPayload{Reason: reason},
+			Payload: LostPayload{Reason: reason, Repeat: repeatLoss(st, reason)},
 		}}, nil
 	})
 }

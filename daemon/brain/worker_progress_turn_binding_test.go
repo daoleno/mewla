@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
@@ -174,8 +175,9 @@ func TestWorkerAskAfterBrainResolvedTheLossReviewReachesBrain(t *testing.T) {
 	}
 }
 
-// A revived turn is a new execution generation: if it stops again Brain must be
-// told again, not silently deduped against the first loss.
+// A revived turn is a new execution generation: if it stops again before Brain
+// was ever handed the first loss, Brain must be told, not silently deduped
+// against a loss it never saw.
 func TestRevivedTurnThatStopsAgainOpensANewLossReview(t *testing.T) {
 	f := newProgressBindingFixture(t)
 	f.admitted(t, "turn:one")
@@ -277,5 +279,60 @@ func TestStalledTurnIsNotRevivedOverAQueuedNewerPrompt(t *testing.T) {
 	}
 	if got := f.attempt(t); got != "turn:two" {
 		t.Fatalf("attempt = %s", got)
+	}
+}
+
+// 12-11 Work 2e15c4f9: the Worker waited on a build lock in a long Session.
+// Each time its provider turn ended the stall supervisor released the turn as
+// lost; each `worker progress` on the same turn revived it. Brain read the
+// first loss and set the Work waiting with an end, yet every cycle handed it
+// the same turn_lost again (rev 229, 239, 249, 260), and the revive erased the
+// wait, so the Work also went on the no-owner list as not_finished. A loss
+// Brain has is handed once; its wait stands until its end.
+func TestALossBrainReadIsNotHandedAgainAndItsWaitOwnsTheWork(t *testing.T) {
+	f := newProgressBindingFixture(t)
+	service := newTestService(t, f.store, &fakeWatcher{turnStore: f.store, sessions: map[string]*classifier.Worker{}}, nil)
+	f.admitted(t, "turn:one")
+	f.stall(t, "turn:one")
+	claimed, _ := claimAndDeliverTestReview(t, f.store, "brain-host")
+	settleCanonicalHostTurnForTest(t, f.store, "brain-host", claimed.ProviderTurnID)
+	if _, ended, err := f.store.EndReviewDelivery(f.workID, claimed.HandlingID, claimed.ProviderTurnID); err != nil || !ended {
+		t.Fatalf("end handling = %v, %v", ended, err)
+	}
+	waiting, waitFor := WorkWaiting, "NSH patch tests queued behind the build lock"
+	until := time.Now().UTC().Add(10 * time.Hour).Truncate(time.Second)
+	if _, err := service.BrainUpdateWork(f.workID, WorkUpdate{Status: &waiting, WaitFor: &waitFor, WaitUntil: &until}); err != nil {
+		t.Fatal(err)
+	}
+	for cycle := 0; cycle < 3; cycle++ {
+		if result, err := f.report("turn:one", "running"); err != nil || !result.Matched {
+			t.Fatalf("cycle %d revive = %+v err=%v", cycle, result, err)
+		}
+		if err := f.store.EscalateStalledTurn(watcher.TurnStall{
+			WorkID: f.workID, SessionID: f.sessionID, TurnID: "turn:one",
+			Reason: "stopped", Summary: "Worker stopped", At: f.at(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		st, _ := f.store.FSM().State(lifecycle.WorkID(f.workID))
+		if st.Attempt != nil || st.Review != nil {
+			t.Fatalf("cycle %d: attempt=%+v review=%+v, want the turn released with no new review", cycle, st.Attempt, st.Review)
+		}
+		if again, ok, err := f.store.ClaimNextReviewAction("brain-host"); err != nil || ok {
+			t.Fatalf("cycle %d: Brain was handed the same loss again: %+v err=%v", cycle, again, err)
+		}
+		item, err := f.store.Work(f.workID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if item.Status != WorkWaiting || item.Wake == nil || item.Wake.Until == nil || !item.Wake.Until.Equal(until) {
+			t.Fatalf("cycle %d: Work = %s wake %+v, want Brain's wait until %s", cycle, item.Status, item.Wake, until)
+		}
+		if entry, listed := service.ownerless(item, time.Now().Add(time.Hour)); listed {
+			t.Fatalf("cycle %d: a Work waiting until %s was listed with no owner: %+v", cycle, until, entry)
+		}
+		if entry, listed := service.ownerless(item, until.Add(time.Minute)); !listed || entry.Why != NoOwnerWaitEnded {
+			t.Fatalf("cycle %d: past its end the wait must be listed as ended: %+v listed=%v", cycle, entry, listed)
+		}
 	}
 }

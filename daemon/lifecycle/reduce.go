@@ -212,6 +212,13 @@ func Reduce(prev *State, ev Event) *State {
 			// takes an empty slot, which cannot happen until release clears Attempt.
 			return noop(s, ev)
 		}
+		var revived *RevivedLoss
+		if p.Revived != nil {
+			// A revived turn keeps the wait Brain set while it was released:
+			// the same loss again restores it instead of asking Brain again.
+			revived = p.Revived.clone()
+			revived.Wake = s.Wake.clone()
+		}
 		if s.Wake != nil {
 			// Admission implies the wait is satisfied by execution resuming.
 			s.Wake = nil
@@ -226,6 +233,7 @@ func Reduce(prev *State, ev Event) *State {
 			AdmittedAt:    ev.At,
 			LeaseDeadline: ev.At.Add(LeaseGrace),
 			LeaseEpoch:    0,
+			Revived:       revived,
 		}
 		s.Status = StatusRunning
 
@@ -273,6 +281,19 @@ func Reduce(prev *State, ev Event) *State {
 			return noop(s, ev)
 		}
 		p := payload[LostPayload](ev)
+		if p.Repeat && s.Review == nil && s.Attempt.Revived != nil {
+			// Brain was handed this turn's loss before it revived: the same
+			// loss again is not news. The Work goes back to where Brain left
+			// it, its wait (with its end) included.
+			wake := s.Attempt.Revived.Wake.clone()
+			s.LastSummary = p.Reason
+			releaseAttempt(s, ev.At)
+			s.Status = StatusBlocked
+			if wake != nil {
+				s.Wake, s.Status = wake, StatusWaiting
+			}
+			break
+		}
 		s.Review = nil
 		s.LastSummary = p.Reason
 		releaseAttempt(s, ev.At)
