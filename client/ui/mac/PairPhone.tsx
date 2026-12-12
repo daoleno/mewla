@@ -2,12 +2,12 @@ import { cleanup, effect, Image, openUrl, signal, untracked, Text, View } from "
 import { Button, Dialog } from "nsh/base";
 import { getFriendsStatus, pollComputerSignIn, startComputerSignIn, turnRemoteAccessOn, type LoginStart } from "../../core/friends/requests";
 import { signInComputer } from "../../core/friends/signIn";
-import { anywhereState } from "../../core/mac/thisMac";
+import { anywhereState, NOT_RUNNING } from "../../core/mac/thisMac";
 import { Icon } from "../kit/Icon";
 import { Segmented } from "../kit/Segmented";
 import { Spinner } from "../kit/wait";
 import mark from "./assets/mark.png";
-import { daemonPairing, setMacLAN, shareLink, showMainWindow, thisMacServer, type DaemonPairing } from "./local";
+import { daemonPairing, joinLocalDaemon, localProblem, setMacLAN, shareLink, showMainWindow, thisMacServer, type DaemonPairing } from "./local";
 import { writeClipboard } from "../kit/clipboard";
 
 /** Pair a phone (DESIGN-MAC.md §2.4, `w-pair`): a 440 dialog over the window, radius 22, padding 20. */
@@ -73,8 +73,15 @@ function PairPhone() {
     turn++;
   });
 
+  // This Mac's own entry: on a first run the app may still be joining its daemon when the dialog opens.
+  const ownServer = async () => {
+    if (!untracked(thisMacServer)) await joinLocalDaemon().catch(() => {});
+    const own = untracked(thisMacServer);
+    if (!own) problem.set(untracked(localProblem) || NOT_RUNNING);
+    return own;
+  };
   const readAccount = async () => {
-    const own = thisMacServer();
+    const own = untracked(thisMacServer);
     if (!own) return;
     try {
       const status = await getFriendsStatus(own);
@@ -93,6 +100,10 @@ function PairPhone() {
       .finally(() => (loading = false));
   };
   load();
+  // Read again once this Mac's entry exists (a first run joins its daemon while the dialog is open).
+  effect(() => {
+    if (thisMacServer()) untracked(() => void readAccount());
+  });
   const anywhere = () => anywhereState(pairing(), account());
   // A code works once until it runs out: a new one then.
   effect(() => {
@@ -112,13 +123,14 @@ function PairPhone() {
   cleanup(() => clearInterval(tick));
 
   const startSignIn = async () => {
-    const own = thisMacServer();
-    if (!own || signingIn()) return;
+    if (untracked(signingIn)) return;
     const mine = ++turn;
     const live = () => alive && turn === mine;
     signingIn.set(true);
     problem.set("");
     try {
+      const own = await ownServer();
+      if (!own || !live()) return;
       const done = await signInComputer({
         start: () => startComputerSignIn(own, true),
         poll: (id) => pollComputerSignIn(own, id, true),
@@ -138,11 +150,12 @@ function PairPhone() {
     }
   };
   const turnOn = async () => {
-    const own = thisMacServer();
-    if (!own || changing()) return;
+    if (untracked(changing)) return;
     changing.set(true);
     problem.set("");
     try {
+      const own = await ownServer();
+      if (!own) return;
       const status = await turnRemoteAccessOn(own);
       if (alive) account.set({ signed_in: status.signed_in, remote_access: status.remote_access ?? true });
       load();

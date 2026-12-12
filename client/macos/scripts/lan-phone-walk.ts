@@ -153,6 +153,9 @@ try {
   await roundTrip(socket, "after-dismiss");
   console.log("Bun phone client paired through the displayed LAN QR. The same authenticated WebSocket answered after dismissal.");
   fromFile();
+  // Not signed in: Anywhere offers the sign-in again; the LAN code is This Wi-Fi's, at once (no second consent).
+  await until("File did not open Pair a phone on Anywhere's sign-in", () => inspect("sign-in").status === 0);
+  console.log(pressButton("Mewla", "pair-phone-way-wifi"));
   await until("existing phone route did not show its QR directly", () => inspect("qr").status === 0);
   esc();
   socket.close();

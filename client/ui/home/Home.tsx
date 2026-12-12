@@ -171,6 +171,15 @@ const threadRows = (threadId: string): ThreadRows => {
   const made = prepared();
   return isBrainThreadCacheKey(made.cacheKey, threadId) ? made.rows : NO_ROWS;
 };
+/**
+ * Rows came before the person said anything (a Watch alert, a Work or a Calendar run on a new install): what to try
+ * stays under them until their first message. An empty thread shows it in its own greeting.
+ */
+const startersHere = (): boolean => {
+  if (routedBrainThread()) return false;
+  const events = brainThread().conversation?.events ?? [];
+  return events.length > 0 && !events.some((event) => event.kind === "user_message");
+};
 const durableHere = durableAnswered(items);
 const newestHere = threadNewest(items);
 // What's New waits while a card here needs the person.
@@ -492,7 +501,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
               failedAction={{ title: "Open terminal", onPress: () => openTerminal(brain()?.host_worker?.id ?? ""), testID: "brain-chat-open-terminal" }} />
           )}
           foot={{
-            shown: () => !routedBrainThread() && (requestsHere().length > 0 || sealedHere().length > 0 || chatUpdate() !== null || providerOutage() !== null || Boolean(brain()?.host_problem)),
+            shown: () => !routedBrainThread() && (requestsHere().length > 0 || sealedHere().length > 0 || chatUpdate() !== null || providerOutage() !== null || Boolean(brain()?.host_problem) || startersHere()),
             render: (anchor) => (
               // An update that waits says so here, above the requests: never silent (11-17).
               <View class="gap-2">
@@ -505,6 +514,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
                 {/* Brain's agent open but not ready: why, and Open terminal, where its sign-in is answered. Last, by the
                     composer, so the keyboard does not hide it above the agent's own question. */}
                 <BrainCantStartNotice onOpenTerminal={openTerminal} onSwitchExecutor={() => hostSheetOpen.set(true)} />
+                <If when={startersHere()}><View class="py-2"><Starters /></View></If>
               </View>
             ),
           }}

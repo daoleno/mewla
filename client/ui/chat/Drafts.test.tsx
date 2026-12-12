@@ -26,6 +26,17 @@ describe("Brain's empty thread", () => {
     await a.press("id:brain-starter-2");
     await a.waitUntil(() => a.value("id:composer") === "Remind me at 6 pm to stretch", { timeout: 5_000 });
   }, 20_000);
+
+  // The 12-13 Mac walk: a nearly full disk's Watch alert reached Brain before the person said anything, and its reply
+  // filled the thread, so what to try never showed. It stays under such rows until the person's first message.
+  test("what to try stays under Brain's rows until the person's first message", async () => {
+    const watchReply = { id: "a0", seq: 1, kind: "assistant_message", timestamp: "2026-11-11T07:00:00.000Z", body: "Your disk is nearly full, but memory and CPU are fine." };
+    const opened = await open(APP, { platform: "android", storage: paired, host: phoneHost({ ...daemon, conversations: { ...daemon.conversations, "brain-host": [watchReply] } }) });
+    await opened.waitFor("text:Your disk is nearly full, but memory and CPU are fine.", { timeout: 10_000 });
+    await opened.waitFor("id:brain-starters", { timeout: 5_000 });
+    await opened.press("id:brain-starter-0");
+    await opened.waitUntil(() => opened.value("id:composer") === "What can you do for me?", { timeout: 5_000 });
+  }, 20_000);
 });
 
 describe("a draft survives a page pushed over its chat (SPEC §3.8)", () => {
