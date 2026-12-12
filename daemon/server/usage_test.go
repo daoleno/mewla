@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
+	"github.com/daoleno/mewla/daemon/enrollment"
 	"github.com/daoleno/mewla/daemon/usage"
 )
 
@@ -147,5 +148,58 @@ func TestPairOkCountsTheAppsPlatform(t *testing.T) {
 	}
 	if strings.Join(platforms, " ") != "mac/loopback android/loopback other/loopback" {
 		t.Fatalf("pair_ok = %v", platforms)
+	}
+}
+
+// A browser that a pairing link paired withdraws its own pending enrollment
+// request by denying it (ui/enrollment/state.ts): that is no failed pairing.
+// Before 12-12 every such web pairing also counted pair_failed "denied".
+func TestWithdrawingYourOwnEnrollmentIsNoFailedPairing(t *testing.T) {
+	usageOnByDefault(t)
+	a, priv, device := sessionFileAuthFixture(t)
+	s := New(a, nil, nil, nil, nil, nil, nil)
+	manager, err := enrollment.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetEnrollmentManager(manager)
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	public, _, _ := ed25519.GenerateKey(rand.Reader)
+	key := hex.EncodeToString(public)
+	decide := func(request enrollment.Request) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"request_id": request.ID, "verification_number": request.Number, "approve": false})
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/enrollment/decision", bytes.NewReader(body))
+		req.Header.Set("Authorization", calendarAuthHeader(priv, a.DaemonID(), device, enrollmentDecisionPurpose))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("decision: %d", resp.StatusCode)
+		}
+	}
+	own, _, err := manager.Create(device, "This browser", "web", "http://127.0.0.1", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decide(own)
+	other, _, err := manager.Create("someone-else", "A phone", "android", "", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decide(other)
+	denied := 0
+	for _, batch := range usage.Queued(a.StorageDir()) {
+		for _, event := range batch.Events {
+			if event.Name == "pair_failed" {
+				denied++
+			}
+		}
+	}
+	if denied != 1 {
+		t.Fatalf("pair_failed = %d, want 1 (only the other device's request)", denied)
 	}
 }

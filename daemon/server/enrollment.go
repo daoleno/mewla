@@ -151,7 +151,9 @@ func (s *Server) handleEnrollmentDecision(w http.ResponseWriter, r *http.Request
 			return
 		}
 		s.recordUsage("pair_ok", map[string]string{"transport": "other", "platform": usagePlatform(request.Platform)})
-	} else {
+	} else if request.DeviceID != approver.ID {
+		// A browser a pairing link paired withdraws its own request this way
+		// (ui/enrollment/state.ts): that is no failed pairing.
 		s.recordUsage("pair_failed", map[string]string{"reason": "denied"})
 	}
 	s.broadcastEnrollmentDecision(request)
