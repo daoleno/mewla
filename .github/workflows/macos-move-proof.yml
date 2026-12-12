@@ -14,7 +14,9 @@ name: Mewla for Mac moves teams (proof)
 # Each leg on a clean Mac: the old app installed, opened and paired with a device that keeps its key; then the move:
 #   daemon    v0.4.72's daemon finds the update by itself (no window)
 #   window    v0.4.72's own Update (the window's)
-#   nsh       v0.4.71, before the bridge: only NSH's own updater (the window's Update) moves it
+#   nsh       v0.4.71, before the bridge: its daemon refuses ai.mewla, so after 3 h (DAEMON_INSTALL_GRACE_MS) its window
+#             hands the release to NSH's own updater, which reads no app id: it swaps the app on disk while the old
+#             daemon runs on and opens the new one (`open -n`). The leg does that swap, with the signed apps.
 #   rollback  v0.4.72 offered the broken one: its guard puts v0.4.72 back
 # and checks: the same daemon id; the paired device still authenticates; the app is ai.mewla, team 79Z33YB7DZ,
 # notarized; its job (ai.mewla.*) runs; no com.daoleno.mewla.* job; no EX_CONFIG; one daemon. Rollback: v0.4.72
@@ -240,7 +242,7 @@ jobs:
         leg:
           - { name: daemon, from: v0.4.72, how: daemon, serve: app }
           - { name: window, from: v0.4.72, how: window, serve: app }
-          - { name: nsh, from: v0.4.71, how: window, serve: app }
+          - { name: nsh, from: v0.4.71, how: swap, serve: app }
           - { name: rollback, from: v0.4.72, how: daemon, serve: broken-app }
     env:
       FROM: ${{ matrix.leg.from }}
@@ -283,7 +285,18 @@ jobs:
       - name: The move, by the ${{ matrix.leg.how }}
         run: |
           set -euo pipefail
-          if [ "$HOW" = window ]; then
+          if [ "$HOW" = swap ]; then
+            # What NSH's updater does once it installs: the window quits, the new app takes the old one's place, the old
+            # daemon still runs (from the replaced bundle, under com.daoleno.mewla.daemon), the new app opens.
+            pkill -TERM -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" || true
+            for i in $(seq 1 30); do pgrep -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" >/dev/null || break; sleep 1; done
+            curl -fsS http://127.0.0.1:9876/health | jq -c '{version}'
+            rm -rf "$RUNNER_TEMP/swap"; mkdir -p "$RUNNER_TEMP/swap"
+            ditto -x -k "$RUNNER_TEMP"/new/serve-app/Mewla-*-macos-aarch64.zip "$RUNNER_TEMP/swap"
+            mv /Applications/Mewla.app "$RUNNER_TEMP/old-moved-aside.app"
+            mv "$RUNNER_TEMP/swap/Mewla.app" /Applications/Mewla.app
+            open -n -g /Applications/Mewla.app
+          elif [ "$HOW" = window ]; then
             # The person presses Update in Settings (the app's dev script presses it, as macos-app.yml's update job).
             pkill -TERM -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" || true
             for i in $(seq 1 30); do pgrep -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" >/dev/null || break; sleep 1; done
