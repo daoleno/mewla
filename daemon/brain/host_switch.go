@@ -169,6 +169,7 @@ func (s *Service) noteHostChosen() {
 	s.hostChangedAt = time.Now()
 	s.hostStartFailure = nil
 	s.hostNotReadySince = time.Time{}
+	s.hostAskedOwn = false
 }
 
 // noteHostStartResult records the outcome of one attempt to bring the Host up.

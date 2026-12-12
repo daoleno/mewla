@@ -224,3 +224,37 @@ func TestHostThatTookItsActivationIsNeverReportedNotReady(t *testing.T) {
 		}
 	})
 }
+
+// 12-12 fresh-install walk: Claude never signed in showed its "Select login
+// method" on Brain's thread; once the person answered it, Claude waited on a
+// sign-in link and code while Chat read "All quiet" for the rest of the
+// minute's grace. A not-yet-activated host whose own question was answered and
+// that is still not ready is said at once.
+func TestAnAnsweredFirstRunQuestionSkipsTheNotReadyGrace(t *testing.T) {
+	const id = "brain-host:@1"
+	notReady := fmt.Errorf("deliver Brain Host activation: %w", fmt.Errorf("%w for %q", watcher.ErrWorkerInputNotReady, "claude"))
+	service := hostFixture(t, map[string]bool{"claude": true})
+	if err := service.store.SetHostSession(id, "claude"); err != nil {
+		t.Fatal(err)
+	}
+	pane := &classifier.Worker{ID: id, Hidden: true, Command: "claude", ProcessID: 42, StartedAt: time.Now(),
+		Prompt: &classifier.Prompt{ID: "p-login", Kind: "permission", Title: "Select login method"}}
+	service.watcher = &fakeWatcher{sessions: map[string]*classifier.Worker{id: pane}}
+	service.noteHostActivation(notReady)
+	// Its question is on the thread: the person has something to do, nothing more is said.
+	if snapshot, _ := service.Snapshot(); snapshot.HostProblem != nil {
+		t.Fatalf("while its question shows: %+v", snapshot.HostProblem)
+	}
+	pane.Prompt = nil
+	pane.LastLines = []string{"Browser didn't open? Use the url below to sign in", "https://claude.ai/oauth/authorize?code=true", "Paste code here if prompted >"}
+	snapshot, _ := service.Snapshot()
+	if snapshot.HostProblem == nil || snapshot.HostProblem.Code != "not_ready" || !strings.Contains(snapshot.HostProblem.Detail, "Paste code here") {
+		t.Fatalf("after its question was answered: %+v", snapshot.HostProblem)
+	}
+	// Ready again: the answered question is forgotten with the not-ready state.
+	service.noteHostActivation(nil)
+	service.noteHostActivation(notReady)
+	if snapshot, _ := service.Snapshot(); snapshot.HostProblem != nil {
+		t.Fatalf("a later start inside the grace was reported: %+v", snapshot.HostProblem)
+	}
+}

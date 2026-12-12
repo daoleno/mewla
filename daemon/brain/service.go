@@ -113,6 +113,9 @@ type Service struct {
 	hostProblemSince time.Time
 	// hostNotReadySince is when the host pane first stayed unready for input.
 	hostNotReadySince time.Time
+	// hostAskedOwn: the host, not yet activated, showed its own question on
+	// its pane (a sign-in method, a first-run choice) since it last was ready.
+	hostAskedOwn bool
 	// hostChangedAt is when the person last chose another Host executor. The
 	// "did not start" grace counts from it, not only from daemon start: a
 	// long-running daemon that is switching Hosts must not call the new one

@@ -95,6 +95,7 @@ func (s *Service) noteHostActivation(err error) {
 	switch {
 	case err == nil, errors.Is(err, ErrHostActivationAmbiguous):
 		s.hostNotReadySince = time.Time{}
+		s.hostAskedOwn = false
 	case errors.Is(err, watcher.ErrWorkerInputNotReady) && s.hostNotReadySince.IsZero():
 		s.hostNotReadySince = time.Now()
 	}
@@ -106,6 +107,7 @@ func (s *Service) noteHostActivation(err error) {
 func (s *Service) noteHostActivationAccepted() {
 	s.hostProblemMu.Lock()
 	s.hostNotReadySince = time.Time{}
+	s.hostAskedOwn = false
 	s.hostProblemMu.Unlock()
 }
 
@@ -135,18 +137,25 @@ func (s *Service) hostActivationStuck() bool {
 // ready for input for a while, with what the agent itself shows there (its
 // sign-in screen, a first-run question, an error). Mewla does not guess why.
 func (s *Service) hostNotReadyProblem(executor work.WorkerExecutor) *HostProblem {
+	asking := s.hostShowsItsOwnQuestion()
 	s.hostProblemMu.Lock()
-	since := s.hostNotReadySince
+	if asking {
+		s.hostAskedOwn = true
+	}
+	since, answered := s.hostNotReadySince, s.hostAskedOwn && !asking
 	s.hostProblemMu.Unlock()
 	if since.IsZero() {
 		return nil
 	}
-	// Every agent takes a moment to become ready, so nothing is said before
-	// the grace.
-	if time.Since(since) < hostNotReadyGrace {
+	if s.hostActivationRecorded() {
 		return nil
 	}
-	if s.hostActivationRecorded() {
+	// Every agent takes a moment to become ready, so nothing is said before
+	// the grace; but an agent whose own question was just answered and that is
+	// still not ready is in its own first run (a sign-in link and code next),
+	// not starting: said at once, or Chat reads "All quiet" while it waits on
+	// the person (12-12 fresh-install walk).
+	if time.Since(since) < hostNotReadyGrace && !answered {
 		return nil
 	}
 	return &HostProblem{
@@ -154,6 +163,20 @@ func (s *Service) hostNotReadyProblem(executor work.WorkerExecutor) *HostProblem
 		Executor: executor.ID,
 		Detail:   fmt.Sprintf("Brain's %s session is open but not ready; Brain continues once it is.", executor.ID) + s.hostScreenTail(),
 	}
+}
+
+// hostShowsItsOwnQuestion reports that the Host's pane shows a question of
+// the agent's own (a Prompt the person answers on Brain's thread).
+func (s *Service) hostShowsItsOwnQuestion() bool {
+	if s == nil || s.store == nil || s.watcher == nil {
+		return false
+	}
+	host, err := s.store.HostSession()
+	if err != nil || strings.TrimSpace(host.ID) == "" {
+		return false
+	}
+	worker := s.watcher.GetWorker(host.ID)
+	return worker != nil && worker.Prompt != nil
 }
 
 // hostScreenTailLines and hostScreenTailRunes bound the agent's own words a
