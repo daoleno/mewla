@@ -1,6 +1,9 @@
 package server
 
 import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/usage"
@@ -98,5 +102,50 @@ func TestPairFailureClasses(t *testing.T) {
 		if usagePlatform(in) != want {
 			t.Errorf("platform %s = %s", in, usagePlatform(in))
 		}
+	}
+}
+
+// pair_ok says which app paired: the Mac app pairs itself over loopback at
+// its first start, and before 12-12 that read as a phone pairing (13 of 14
+// pair_ok installs were Mac apps on loopback). An app that names no platform
+// (older ones) counts as "other".
+func TestPairOkCountsTheAppsPlatform(t *testing.T) {
+	usageOnByDefault(t)
+	manager, err := auth.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(manager, nil, nil, nil, nil, nil, nil)
+	host := httptest.NewServer(http.HandlerFunc(srv.handlePair))
+	t.Cleanup(host.Close)
+	for _, platform := range []string{"desktop", "android", ""} {
+		token, err := manager.IssuePairingToken(time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		public, _, _ := ed25519.GenerateKey(rand.Reader)
+		body, _ := json.Marshal(map[string]any{
+			"enrollment_token": token.Value, "expected_daemon_id": manager.DaemonID(), "expected_daemon_public_key": manager.PublicKeyHex(),
+			"device_id": "d-" + platform, "device_name": "d", "device_public_key": hex.EncodeToString(public), "platform": platform,
+		})
+		response, err := http.Post(host.URL, "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("pair %q: %d", platform, response.StatusCode)
+		}
+	}
+	var platforms []string
+	for _, batch := range usage.Queued(manager.StorageDir()) {
+		for _, event := range batch.Events {
+			if event.Name == "pair_ok" {
+				platforms = append(platforms, event.Props["platform"]+"/"+event.Props["transport"])
+			}
+		}
+	}
+	if strings.Join(platforms, " ") != "mac/loopback android/loopback other/loopback" {
+		t.Fatalf("pair_ok = %v", platforms)
 	}
 }

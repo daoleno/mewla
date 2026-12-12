@@ -198,7 +198,12 @@ type State struct {
 	InstalledAt    time.Time `json:"installed_at"`
 	InstallSent    bool      `json:"install_sent,omitempty"`
 	FirstReplySent bool      `json:"first_reply_sent,omitempty"`
-	LastDaily      string    `json:"last_daily,omitempty"`
+	HostReadySent  bool      `json:"host_ready_sent,omitempty"`
+	// FirstAskAt is when the person first wrote to Brain (first_ask), zero before.
+	FirstAskAt time.Time `json:"first_ask_at,omitempty"`
+	// HostProblemsSent are the host_problem codes already counted.
+	HostProblemsSent []string `json:"host_problems_sent,omitempty"`
+	LastDaily        string   `json:"last_daily,omitempty"`
 	// LastVersion is the version that last started: a different one now is an update.
 	LastVersion string    `json:"last_version,omitempty"`
 	Pending     []spooled `json:"pending,omitempty"`
@@ -305,8 +310,9 @@ type Sender struct {
 	First, Every time.Duration
 
 	mu sync.Mutex
-	// replied: the first reply is counted (saves a state read per Brain turn).
-	replied bool
+	// replied, asked, ready: that once-per-install count is done (saves a
+	// state read per Brain turn, message and Host start).
+	replied, asked, ready bool
 }
 
 func (s *Sender) now() time.Time {
@@ -343,7 +349,8 @@ func (s *Sender) Start() {
 	}
 }
 
-// FirstReply records the first Brain reply this install ever got, once.
+// FirstReply records the first Brain reply to a person this install ever
+// got, once: how long after install, and after the person's first message.
 func (s *Sender) FirstReply(agent string) {
 	if s == nil || OffReason(s.StateDir) != "" {
 		return
@@ -358,9 +365,73 @@ func (s *Sender) FirstReply(agent string) {
 		s.replied = true
 		return
 	}
-	Record(s.StateDir, "first_reply", map[string]string{"after": SinceBucket(s.now().Sub(state.InstalledAt)), "agent": OneOf(agent, AgentKinds)})
+	props := map[string]string{"after": SinceBucket(s.now().Sub(state.InstalledAt)), "agent": OneOf(agent, AgentKinds)}
+	if !state.FirstAskAt.IsZero() {
+		props["wait"] = SinceBucket(s.now().Sub(state.FirstAskAt))
+	}
+	Record(s.StateDir, "first_reply", props)
 	state.FirstReplySent = true
 	s.replied = true
+	_ = writeState(s.StateDir, state)
+}
+
+// FirstAsk records the person's first message to Brain on this install, once.
+func (s *Sender) FirstAsk() {
+	if s == nil || OffReason(s.StateDir) != "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.asked {
+		return
+	}
+	state := readState(s.StateDir)
+	if !state.FirstAskAt.IsZero() {
+		s.asked = true
+		return
+	}
+	Record(s.StateDir, "first_ask", map[string]string{"after": SinceBucket(s.now().Sub(state.InstalledAt))})
+	state.FirstAskAt = s.now().UTC()
+	s.asked = true
+	_ = writeState(s.StateDir, state)
+}
+
+// HostReady records the first time Brain's agent came up on this install, once.
+func (s *Sender) HostReady(agent string) {
+	if s == nil || OffReason(s.StateDir) != "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ready {
+		return
+	}
+	state := readState(s.StateDir)
+	if !state.HostReadySent {
+		Record(s.StateDir, "host_ready", map[string]string{"after": SinceBucket(s.now().Sub(state.InstalledAt)), "agent": OneOf(agent, AgentKinds)})
+		state.HostReadySent = true
+		_ = writeState(s.StateDir, state)
+	}
+	s.ready = true
+}
+
+// HostProblem records a reason Brain had no agent to answer (a
+// brain.HostProblem code), once per code per install.
+func (s *Sender) HostProblem(code, agent string) {
+	if s == nil || OffReason(s.StateDir) != "" {
+		return
+	}
+	code = OneOf(code, HostProblems)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := readState(s.StateDir)
+	for _, sent := range state.HostProblemsSent {
+		if sent == code {
+			return
+		}
+	}
+	Record(s.StateDir, "host_problem", map[string]string{"code": code, "agent": OneOf(agent, AgentKinds)})
+	state.HostProblemsSent = append(state.HostProblemsSent, code)
 	_ = writeState(s.StateDir, state)
 }
 

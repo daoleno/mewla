@@ -140,10 +140,31 @@ func usageHostReply(reply brain.HostReply) {
 	}
 	agent := usageAgentKind(reply.ExecutorID)
 	if reply.Failure == nil {
-		usageSender.FirstReply(agent)
+		// A reply to a Work event Brain was handed is not a person's answer.
+		if reply.Person {
+			usageSender.FirstReply(agent)
+		}
 		return
 	}
+	if reply.Failure.Code == brain.HostReplyNoAgent {
+		// Brain has no agent that answers; Message is the host problem's code.
+		usageSender.HostProblem(reply.Failure.Message, agent)
+	}
 	recordUsage(usageSender.StateDir, "reply_failed", map[string]string{"class": usageProviderRefusal(*reply.Failure), "agent": agent})
+}
+
+// usagePersonAsk counts the person's first message to Brain on this install.
+func usagePersonAsk() {
+	if usageSender != nil {
+		usageSender.FirstAsk()
+	}
+}
+
+// usageHostActivated counts the first time Brain's agent came up on this install.
+func usageHostActivated(executorID string) {
+	if usageSender != nil {
+		usageSender.HostReady(usageAgentKind(executorID))
+	}
 }
 
 // countSessionStarts counts each Session launch by agent kind.

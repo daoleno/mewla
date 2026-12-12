@@ -205,3 +205,73 @@ func TestHostProblemTellsNoAgentOncePerProblem(t *testing.T) {
 		t.Fatalf("heard %+v, want the returning problem told again", heard)
 	}
 }
+
+// first_reply counts Brain answering a person; a fresh install's Brain also
+// answers Work events it is handed (a Session done, a pressure change), and
+// those replies are not a person's answer (12-12 funnel). OnHostReply marks
+// which is which by the message that opened the turn.
+func TestHostReplyMarksWhetherItAnswersAPerson(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const threadID = "brain_thread_person"
+	if err := store.SetChatState(ChatState{ThreadID: threadID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReplaceHostSessionBinding("mh-host", "codex", "provider-1", "/t/provider-1.jsonl", "/t"); err != nil {
+		t.Fatal(err)
+	}
+	var heard []HostReply
+	store.OnHostReply(func(reply HostReply) { heard = append(heard, reply) })
+	workEvent := work.FormatDirectWorkEventInput(work.DirectWorkEventInput{
+		EventID: "ev1", WorkID: "w1", WorkRevision: 1, HandlingID: "h1", ProviderTurnID: "t1", WorkTitle: "W", Kind: "session.done",
+	})
+	conversation := work.CodexConversation{Available: true, SessionID: "provider-1", Events: []work.CodexConversationEvent{
+		{ID: "u1", Timestamp: "2026-12-12T09:00:00Z", Kind: "user_message", Role: "user", Body: workEvent},
+		{ID: "a1", Timestamp: "2026-12-12T09:00:05Z", Kind: "assistant_message", Role: "assistant", Body: "The docs Session is done."},
+		{ID: "u2", Timestamp: "2026-12-12T09:01:00Z", Kind: "user_message", Role: "user", Body: "hello"},
+		{ID: "a2", Timestamp: "2026-12-12T09:01:05Z", Kind: "assistant_message", Role: "assistant", Body: "Hi."},
+		{ID: "u3", Timestamp: "2026-12-12T09:02:00Z", Kind: "user_message", Role: "user", Body: "Conversation compacted", Origin: work.ConversationOriginProvider},
+		{ID: "a3", Timestamp: "2026-12-12T09:02:05Z", Kind: "assistant_message", Role: "assistant", Body: "Continuing."},
+	}}
+	if err := store.MaterializeProviderConversation(threadID, conversation); err != nil {
+		t.Fatal(err)
+	}
+	if len(heard) != 3 || heard[0].Person || !heard[1].Person || heard[2].Person {
+		t.Fatalf("heard %+v, want Work reply, person reply, compaction reply", heard)
+	}
+}
+
+// The onboarding counts after pairing: the person's first message (a new
+// admission, not its retry) and Brain's agent coming up (its activation).
+func TestStoreTellsPersonAsksAndHostActivations(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHostSession("mh-host", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	var activated []string
+	store.OnHostActivated(func(executorID string) { activated = append(activated, executorID) })
+	if err := store.MarkHostActivation(HostActivation{SessionID: "mh-host", ActivatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if len(activated) != 1 || activated[0] != "claude" {
+		t.Fatalf("activated = %v", activated)
+	}
+	asks := 0
+	store.OnPersonAsk(func() { asks++ })
+	admission := BrainInputAdmission{RequestID: "r1", ThreadID: "brain_t", HostSessionID: "mh-host", HostGeneration: "g1", HostTurnID: "mh-host:foreground:1",
+		SessionID: "mh-host", DisplayBody: "hello"}
+	if _, created, err := store.PrepareBrainInputAdmission(admission); err != nil || !created {
+		t.Fatalf("prepare = %v, %v", created, err)
+	}
+	if _, _, err := store.PrepareBrainInputAdmission(admission); err != nil {
+		t.Fatal(err)
+	}
+	if asks != 1 {
+		t.Fatalf("asks = %d, want 1 (the same admission again is not a new message)", asks)
+	}
+}

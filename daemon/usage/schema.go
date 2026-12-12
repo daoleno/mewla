@@ -94,6 +94,8 @@ var (
 	LoginFailures = []string{"denied", "expired", "network", "quota", "conflict", "other"}
 	PairFailures  = []string{"expired", "admission", "pin", "network", "denied", "timeout", "other"}
 	ReplyFailures = []string{"no_agent", "provider_auth", "model", "timeout", "quota", "other"}
+	// HostProblems are brain.HostProblem codes: why Brain has no agent that answers.
+	HostProblems  = []string{"not_installed", "unsupported", "start_failed", "not_started", "not_ready", "other"}
 	Components    = []string{"daemon", "brain", "session", "terminal", "screen", "update", "relay", "app"}
 	ErrorClasses  = []string{"panic", "crash", "start_failed", "lost_connection", "other"}
 	Results       = []string{"ok", "failed"}
@@ -122,8 +124,14 @@ var Schema = map[string]map[string]check{
 	"pair_shown":     {"transport": oneOf(Transports...)},
 	"pair_ok":        {"transport": oneOf(Transports...), "platform": oneOf(Platforms...)},
 	"pair_failed":    {"reason": oneOf(PairFailures...)},
-	// The first Brain reply this install ever got, and how long after install.
-	"first_reply":     {"after": oneOf(Durations...), "agent": oneOf(AgentKinds...)},
+	// The onboarding steps after pairing, each once per install: Brain's agent
+	// up for the first time (its Host took its activation), each reason it had
+	// none, the person's first message to Brain, and Brain's first reply to a
+	// person (after: since install; wait: since that first message).
+	"host_ready":      {"after": oneOf(Durations...), "agent": oneOf(AgentKinds...)},
+	"host_problem":    {"code": oneOf(HostProblems...), "agent": oneOf(AgentKinds...)},
+	"first_ask":       {"after": oneOf(Durations...)},
+	"first_reply":     {"after": oneOf(Durations...), "agent": oneOf(AgentKinds...), "wait": oneOf(Durations...)},
 	"reply_failed":    {"class": oneOf(ReplyFailures...), "agent": oneOf(AgentKinds...)},
 	"session_started": {"agent": oneOf(AgentKinds...), "model": oneOf(ModelFamilies...)},
 	"update":          {"from": version, "to": version, "result": oneOf(Results...)},

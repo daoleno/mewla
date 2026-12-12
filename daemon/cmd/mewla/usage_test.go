@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/usage"
@@ -149,5 +150,100 @@ func TestBrainHostReplyInChatRecordsFirstReplyOnce(t *testing.T) {
 	if failed := got["reply_failed"]; len(failed) != 2 || failed[0]["class"] != "quota" || failed[0]["agent"] != "codex" ||
 		failed[1]["class"] != "provider_auth" || failed[1]["agent"] != "codex" {
 		t.Fatalf("reply_failed = %v (all: %v)", failed, got)
+	}
+}
+
+// The steps after pairing, each counted once per install (12-12 funnel): a
+// reason Brain had no agent (once per code), Brain's agent up, the person's
+// first message, and Brain's first reply to a person, with its wait. A reply
+// to a Work event Brain was handed is not that reply.
+func TestOnboardingStepsAfterPairingCountOncePerInstall(t *testing.T) {
+	for _, key := range []string{usage.OffEnv, "DO_NOT_TRACK", "CI"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv(usage.EndpointEnv, "http://127.0.0.1:1/v1/events")
+	stateDir := t.TempDir()
+	previous := usageSender
+	usageSender = &usage.Sender{StateDir: stateDir, Version: "0.5.0", OS: "darwin", Arch: "arm64", Via: "mac_app"}
+	t.Cleanup(func() { usageSender = previous })
+	usageSender.Start()
+
+	store, err := brain.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetChatState(brain.ChatState{ThreadID: "brain_thread_steps"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHostSession("mh-host", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	store.OnHostReply(usageHostReply)
+	store.OnPersonAsk(usagePersonAsk)
+	store.OnHostActivated(usageHostActivated)
+
+	// Claude open on its sign-in screen, told twice; then not installed.
+	for _, code := range []string{"not_ready", "not_ready", "not_installed"} {
+		usageHostReply(brain.HostReply{ExecutorID: "claude", Failure: &work.ProviderActivityError{Code: brain.HostReplyNoAgent, Message: code}})
+	}
+	for range 2 {
+		if err := store.MarkHostActivation(brain.HostActivation{SessionID: "mh-host", ActivatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	workEvent := work.FormatDirectWorkEventInput(work.DirectWorkEventInput{
+		EventID: "ev1", WorkID: "w1", WorkRevision: 1, HandlingID: "h1", ProviderTurnID: "t1", WorkTitle: "W", Kind: "session.done",
+	})
+	conversation := work.CodexConversation{Available: true, SessionID: "thread-1", Events: []work.CodexConversationEvent{
+		{ID: "u1", Timestamp: "2026-12-12T09:00:00Z", Kind: "user_message", Role: "user", Body: workEvent},
+		{ID: "a1", Timestamp: "2026-12-12T09:00:05Z", Kind: "assistant_message", Role: "assistant", Body: "The Session is done."},
+	}}
+	if err := store.MaterializeProviderConversation("brain_thread_steps", conversation); err != nil {
+		t.Fatal(err)
+	}
+	queued := func() map[string][]map[string]string {
+		got := map[string][]map[string]string{}
+		for _, batch := range usage.Queued(stateDir) {
+			for _, event := range batch.Events {
+				got[event.Name] = append(got[event.Name], event.Props)
+			}
+		}
+		return got
+	}
+	if got := queued(); len(got["first_reply"]) != 0 {
+		t.Fatalf("a reply to a Work event counted as first_reply: %v", got["first_reply"])
+	}
+	for _, request := range []string{"r1", "r2"} {
+		if _, _, err := store.PrepareBrainInputAdmission(brain.BrainInputAdmission{RequestID: request, ThreadID: "brain_thread_steps", HostSessionID: "mh-host",
+			HostGeneration: "g1", SessionID: "mh-host", DisplayBody: "hello " + request}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conversation.Events = append(conversation.Events,
+		work.CodexConversationEvent{ID: "u2", Timestamp: "2026-12-12T09:01:00Z", Kind: "user_message", Role: "user", Body: "hello r1"},
+		work.CodexConversationEvent{ID: "a2", Timestamp: "2026-12-12T09:01:05Z", Kind: "assistant_message", Role: "assistant", Body: "Hi."},
+	)
+	if err := store.MaterializeProviderConversation("brain_thread_steps", conversation); err != nil {
+		t.Fatal(err)
+	}
+	got := queued()
+	if problems := got["host_problem"]; len(problems) != 2 || problems[0]["code"] != "not_ready" || problems[1]["code"] != "not_installed" || problems[0]["agent"] != "claude" {
+		t.Fatalf("host_problem = %v", problems)
+	}
+	if ready := got["host_ready"]; len(ready) != 1 || ready[0]["agent"] != "claude" || ready[0]["after"] != "<1m" {
+		t.Fatalf("host_ready = %v", ready)
+	}
+	if asks := got["first_ask"]; len(asks) != 1 || asks[0]["after"] != "<1m" {
+		t.Fatalf("first_ask = %v", asks)
+	}
+	if replies := got["first_reply"]; len(replies) != 1 || replies[0]["agent"] != "claude" || replies[0]["wait"] != "<1m" {
+		t.Fatalf("first_reply = %v", replies)
+	}
+	for name, events := range got {
+		for _, props := range events {
+			if err := usage.Validate(usage.Event{Name: name, Props: props}); err != nil {
+				t.Fatalf("%s %v: %v", name, props, err)
+			}
+		}
 	}
 }

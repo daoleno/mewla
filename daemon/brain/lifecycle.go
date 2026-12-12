@@ -2057,6 +2057,14 @@ func brainInputAdmissionOwnerOnOtherThread(admissions []BrainInputAdmission, can
 // mutation boundary again. Accepted and Uncertain are monotonic and are never
 // re-armed; a different payload with the same identity still fails closed.
 func (s *Store) PrepareBrainInputAdmission(candidate BrainInputAdmission) (BrainInputAdmission, bool, error) {
+	prepared, created, err := s.prepareBrainInputAdmission(candidate)
+	if err == nil && created {
+		s.tellPersonAsk()
+	}
+	return prepared, created, err
+}
+
+func (s *Store) prepareBrainInputAdmission(candidate BrainInputAdmission) (BrainInputAdmission, bool, error) {
 	var err error
 	candidate, err = normalizeBrainInputAdmission(candidate, s.nowUTC())
 	if err != nil {

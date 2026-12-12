@@ -55,8 +55,13 @@ func (s *Store) HostActivation() (HostActivation, error) {
 }
 
 func (s *Store) MarkHostActivation(activation HostActivation) error {
+	executorID := ""
+	defer func() { s.tellHostActivated(executorID) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if host, err := s.readHostSessionLocked(); err == nil {
+		executorID = strings.TrimSpace(host.ExecutorID)
+	}
 
 	activation.StateVersion = hostActivationStateVersion
 	activation.SessionID = strings.TrimSpace(activation.SessionID)

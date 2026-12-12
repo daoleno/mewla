@@ -79,6 +79,11 @@ type Store struct {
 
 	// onHostReply hears each Host reply as it first lands in Chat (OnHostReply).
 	onHostReply atomic.Pointer[func(HostReply)]
+	// onPersonAsk hears each message a person sends Brain as it is admitted
+	// (OnPersonAsk); onHostActivated each Host that took its activation
+	// (OnHostActivated).
+	onPersonAsk     atomic.Pointer[func()]
+	onHostActivated atomic.Pointer[func(executorID string)]
 
 	// presentationFault is an optional Store-scoped fault seam run at the start
 	// of every presentation commit. Nil means no fault.

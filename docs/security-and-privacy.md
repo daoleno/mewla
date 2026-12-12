@@ -256,8 +256,11 @@ version or a random id; both ends refuse anything else.
 | `install` | OS, architecture, version, install method |
 | `daily` | OS, architecture, version, signed in, paired devices (0, 1, 2-3, 4-9, 10+), installed agent CLIs, Relay in use |
 | `login_started`, `login_finished`, `login_failed` | failure reason (denied, expired, network, quota, conflict, other) |
-| `pair_shown`, `pair_ok`, `pair_failed` | route (LAN, Relay, Tailscale, …), phone platform, failure reason |
-| `first_reply` | time from install (bucket), agent |
+| `pair_shown`, `pair_ok`, `pair_failed` | route (LAN, Relay, Tailscale, …), app platform (Android, iOS, web, Mac), failure reason |
+| `host_ready` | once: time from install (bucket) until Brain's agent first came up, agent |
+| `host_problem` | once per reason: why Brain had no agent that answers (not installed, unsupported, could not start, did not start, waiting on its own sign-in or question), agent |
+| `first_ask` | once: time from install (bucket) until your first message to Brain |
+| `first_reply` | once: Brain's first reply to you, time from install and from your first message (buckets), agent |
 | `reply_failed` | error class (no agent, provider sign-in, quota, model, timeout, other), agent |
 | `session_started` | agent |
 | `update` | from and to version, result |

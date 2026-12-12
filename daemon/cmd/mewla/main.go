@@ -533,6 +533,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 		return fmt.Errorf("initialize brain store: %w", err)
 	}
 	brainStore.OnHostReply(usageHostReply)
+	brainStore.OnPersonAsk(usagePersonAsk)
+	brainStore.OnHostActivated(usageHostActivated)
 	// Brain hears of the Friends playbook only while Friends is on.
 	brainStore.GateSeed("playbooks/friends.md", func() bool {
 		_, on := (&friends.Local{StateDir: authManager.StorageDir()}).Enabled()

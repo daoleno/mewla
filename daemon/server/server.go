@@ -1130,6 +1130,9 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		// binding of the device key to it (auth.EnrollComputer).
 		DaemonPublicKey string `json:"daemon_public_key"`
 		ComputerBinding string `json:"computer_binding"`
+		// Platform is the app's ("android", "ios", "web", "desktop" for the
+		// Mac app), for the pair_ok count only. Older apps send none.
+		Platform string `json:"platform"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	decoder := json.NewDecoder(r.Body)
@@ -1161,7 +1164,9 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), pairErrorStatus(err))
 		return
 	}
-	s.recordUsage("pair_ok", map[string]string{"transport": usage.OneOf(clientaddr.Path(r), usage.Transports)})
+	// The platform tells a phone or browser from the Mac app pairing itself
+	// over loopback, which every Mac app start does once.
+	s.recordUsage("pair_ok", map[string]string{"transport": usage.OneOf(clientaddr.Path(r), usage.Transports), "platform": usagePlatform(raw.Platform)})
 
 	answer := map[string]any{
 		"ok":                true,

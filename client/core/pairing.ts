@@ -62,6 +62,8 @@ export async function enrollWithDaemon(input: PairingInput): Promise<{
         device_name: identity.deviceName,
         device_public_key: identity.publicKeyHex,
         challenge: challengeHex,
+        // For the computer's anonymous pair_ok count: a phone or browser apart from the Mac app pairing itself.
+        platform: platform().os,
       }),
     }), input.transport === "link" ? 2 * motion.wait.fail : motion.wait.fail);
   } catch (error) {

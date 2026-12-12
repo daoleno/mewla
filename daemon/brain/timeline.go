@@ -572,6 +572,9 @@ const HostReplyNoAgent = "no_agent"
 type HostReply struct {
 	// ExecutorID is the Host's executor ("claude", "codex", …).
 	ExecutorID string
+	// Person: the reply answers a person's message (one sent from Chat or
+	// typed in Brain's terminal), not a Work event Brain was handed.
+	Person bool
 	// Failure is set when the reply is the provider refusing the turn or the
 	// agent failing it (Claude's API error record, any reader's failure
 	// row), not the agent answering.
@@ -588,6 +591,39 @@ func (s *Store) OnHostReply(notify func(HostReply)) {
 		return
 	}
 	s.onHostReply.Store(&notify)
+}
+
+// OnPersonAsk calls notify, outside the Store's lock, each time a person's
+// message to Brain is first admitted (PrepareBrainInputAdmission).
+func (s *Store) OnPersonAsk(notify func()) {
+	if notify == nil {
+		s.onPersonAsk.Store(nil)
+		return
+	}
+	s.onPersonAsk.Store(&notify)
+}
+
+// OnHostActivated calls notify, outside the Store's lock, with the Host's
+// executor each time a Host takes its activation (MarkHostActivation): Brain
+// is up and answers from then on.
+func (s *Store) OnHostActivated(notify func(executorID string)) {
+	if notify == nil {
+		s.onHostActivated.Store(nil)
+		return
+	}
+	s.onHostActivated.Store(&notify)
+}
+
+func (s *Store) tellPersonAsk() {
+	if notify := s.onPersonAsk.Load(); notify != nil {
+		(*notify)()
+	}
+}
+
+func (s *Store) tellHostActivated(executorID string) {
+	if notify := s.onHostActivated.Load(); notify != nil {
+		(*notify)(executorID)
+	}
 }
 
 func (s *Store) tellHostReplies(replies []HostReply) {
@@ -651,7 +687,14 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 	}
 	var added map[string]bool
 	var replies []HostReply
+	// person: the turn the next reply ends was opened by a person's message.
+	// Private Host turns are gone already (hostChatEvents); what else opens a
+	// turn is a Work event Brain was handed or the agent's own record.
+	person := false
 	for _, event := range conversation.Events {
+		if strings.TrimSpace(event.Kind) == timelineKindUserMessage {
+			person = event.Origin != work.ConversationOriginProvider && !work.IsDirectWorkEventPresentationInput(event.Body)
+		}
 		if !providerEventMaterializable(event) {
 			continue
 		}
@@ -676,7 +719,7 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 		if item.Kind == timelineKindAssistantMessage {
 			// Every reader's failure row carries its ProviderError (a
 			// failure row is materialized only with it).
-			replies = append(replies, HostReply{Failure: event.ProviderError})
+			replies = append(replies, HostReply{Failure: event.ProviderError, Person: person})
 		}
 	}
 	return s.hostRepliesLocked(replies), nil
