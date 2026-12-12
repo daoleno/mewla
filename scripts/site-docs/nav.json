@@ -67,14 +67,6 @@
           "description": "Run the Codex CLI on a Linux server or headless box, with no desktop app, and start, follow and answer it from your phone with Mewla."
         },
         {
-          "source": "docs/zh-claude-code-gateway-phone.md",
-          "slug": "zh/claude-code-gateway-phone",
-          "title": "Claude Code 中转/国产 plan 手机远程",
-          "seo_title": "Claude Code 用中转或国产 plan 在手机上远程控制",
-          "description": "官方 Remote Control 不支持 API key 和中转。用 Mewla，Claude Code 接中转、Kimi、GLM、DeepSeek 等国产模型，也能在手机上开任务、看进度、收推送。",
-          "lang": "zh-CN"
-        },
-        {
           "source": "docs/brain-and-work.md",
           "slug": "brain-and-work",
           "title": "Brain and Work",

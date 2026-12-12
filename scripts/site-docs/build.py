@@ -88,7 +88,6 @@ class Page:
     in_nav: bool = True
     seo_title: str = ""
     seo_description: str = ""
-    lang: str = "en"
     html: str = ""
     toc: list = field(default_factory=list)
     text: str = ""
@@ -138,7 +137,6 @@ def load_pages(config: dict) -> list[Page]:
                     release_index=item.get("release_index", False),
                     seo_title=item.get("seo_title", ""),
                     seo_description=item.get("description", ""),
-                    lang=item.get("lang", "en"),
                 )
             )
     tags = sorted(
@@ -315,7 +313,7 @@ def icon_href() -> str:
 
 
 TEMPLATE = """<!doctype html>
-<html lang="{lang}">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -419,7 +417,6 @@ def write_page(out: Path, page: Page, pages: list[Page], nav_pages: list[Page], 
     group = "Releases" if page.slug.startswith("releases") else page.group
     eyebrow = f'<p class="d-eyebrow">{html.escape(group)}</p>\n' if group else ""
     doc = TEMPLATE.format(
-        lang=page.lang,
         eyebrow=eyebrow,
         title=html.escape(title),
         description=html.escape(summary),

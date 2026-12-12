@@ -40,7 +40,7 @@ In the app, tap the cat, then **Settings › Model Providers**.
    | Pick | You enter |
    | --- | --- |
    | Anthropic | Your Anthropic API key |
-   | DeepSeek, Kimi, GLM (Z.ai), MiniMax, or their China regions | That vendor's key |
+   | DeepSeek, Kimi, GLM (Z.ai) or MiniMax, global or regional | That vendor's key |
    | OpenRouter, OpenAI | That key |
    | Custom Gateway | The gateway's endpoint root (with any proxy path, optionally ending in `/v1`) and its key |
    | Ollama, LM Studio, Local server | Nothing; Mewla lists servers already running on the computer |

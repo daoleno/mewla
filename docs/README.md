@@ -15,7 +15,6 @@ Find the page for what you want to do. New here? Start with [Get started](get-st
 - [Claude Code and Codex on your phone](claude-code-codex-on-phone.md): start, follow and answer them.
 - [Claude Code with an API key or gateway](claude-code-api-key-remote.md): when Remote Control will not take your key.
 - [Codex on Linux from your phone](codex-remote-linux.md): a headless server, no desktop app.
-- [Claude Code 中转/国产 plan 手机远程](zh-claude-code-gateway-phone.md): 中文。
 - [Brain and Work](brain-and-work.md): hand Brain a goal.
 - [Notifications](notifications.md): when Mewla interrupts you.
 - [Calendar](calendar.md): reminders and scheduled Work.
