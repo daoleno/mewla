@@ -1,0 +1,363 @@
+name: Mewla for Mac moves teams (proof)
+
+# The proof of the move from the friend's Apple team (com.daoleno.mewla, HD84J3DJ2B) to Mewla's own (ai.mewla,
+# 79Z33YB7DZ) before the move release ships (docs/ci-release.md, "Mewla for Mac moved to ai.mewla"). Signed for real
+# on both sides, because what it proves is Apple's: launchd's launch constraints (the old job names the old app's id
+# and team) and the bridge's successor requirement (Developer ID, team 79Z33YB7DZ).
+#
+#   gh workflow run macos-move-proof.yml --ref mac-app/<branch>
+#
+# old: the published sources of v0.4.71 (before the bridge) and v0.4.72 (the bridge), built as released and signed
+#   by the friend's team (environment app-store-connect-preview), their update source a loopback URL and a throwaway
+#   key. new: this ref as ai.mewla at the next version, signed and notarized by Mewla's own team (apple-release), its
+#   manifest signed with the throwaway key; and a broken one (whole and signed, its daemon cannot serve).
+# Each leg on a clean Mac: the old app installed, opened and paired with a device that keeps its key; then the move:
+#   daemon    v0.4.72's daemon finds the update by itself (no window)
+#   window    v0.4.72's own Update (the window's)
+#   nsh       v0.4.71, before the bridge: only NSH's own updater (the window's Update) moves it
+#   rollback  v0.4.72 offered the broken one: its guard puts v0.4.72 back
+# and checks: the same daemon id; the paired device still authenticates; the app is ai.mewla, team 79Z33YB7DZ,
+# notarized; its job (ai.mewla.*) runs; no com.daoleno.mewla.* job; no EX_CONFIG; one daemon. Rollback: v0.4.72
+# again, its own job running, the same daemon id.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-move-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEW_VERSION: "0.4.73"
+  UPDATE_URL: http://127.0.0.1:8765/latest.json
+
+jobs:
+  key:
+    name: A throwaway update key
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: client/scripts/fetch-nsh.sh
+      - name: Key
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/key"; chmod 700 "$RUNNER_TEMP/key"
+          "$HOME/.nsh/bin/nsh" keygen "$RUNNER_TEMP/key/update" >/dev/null
+          ls "$RUNNER_TEMP/key"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: move-proof-key-${{ github.run_id }}
+          path: ${{ runner.temp }}/key
+          retention-days: 1
+
+  old:
+    name: ${{ matrix.tag }} as released, signed by the friend's team
+    needs: key
+    runs-on: macos-26
+    environment: app-store-connect-preview
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [v0.4.71, v0.4.72]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - uses: oven-sh/setup-bun@v2
+      - name: Zig, the terminal engine and the web VT from main's cache
+        uses: ./.github/actions/desktop-release-cache
+        with:
+          lib: darwin_arm64
+          web: "true"
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: move-proof-key-${{ github.run_id }}
+          path: ${{ runner.temp }}/key
+      - name: Build ${{ matrix.tag }} from its own source
+        env:
+          TAG: ${{ matrix.tag }}
+          MEWLA_BUILD_TMPDIR: ${{ runner.temp }}/mewla-build
+        run: |
+          set -euo pipefail
+          export MEWLA_GHOSTTY_DESKTOP_CACHE="$HOME/.cache/mewla/ghostty-release/darwin_arm64"
+          version="${TAG#v}"
+          git fetch --no-tags --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
+          git worktree add --detach "$RUNNER_TEMP/base" "$TAG"
+          cd "$RUNNER_TEMP/base"
+          MEWLA_VERSION=$version ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon" --targets darwin-arm64 --web-ui build
+          NSH_HOME="$RUNNER_TEMP/nsh-old" client/scripts/fetch-nsh.sh >/dev/null
+          NSH="$RUNNER_TEMP/nsh-old/bin/nsh" CARGO_TARGET_DIR="$GITHUB_WORKSPACE/client/macos/target" client/macos/package.sh \
+            --daemon "$RUNNER_TEMP/daemon/mewla-darwin-arm64" --out "$RUNNER_TEMP/app" \
+            --updater-url "$UPDATE_URL" --updater-key "$(cat "$RUNNER_TEMP/key/update.pub")"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$RUNNER_TEMP/app/Mewla.app/Contents/Info.plist")" = com.daoleno.mewla
+      - name: Developer ID signature (the friend's team; installed from its zip, so not notarized)
+        env:
+          P12: ${{ secrets.MEWLA_MAC_DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MEWLA_MAC_DEVELOPER_ID_P12_PASSWORD }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/release.keychain-db"; pass=$(uuidgen)
+          printf '%s' "$P12" | base64 -d > "$RUNNER_TEMP/developer-id.p12"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain" -T /usr/bin/codesign
+          IDENTITY=$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ {print $2; exit}')
+          echo "signing as: $IDENTITY"
+          grep -q "(HD84J3DJ2B)" <<<"$IDENTITY"
+          mkdir -p "$RUNNER_TEMP/release" "$RUNNER_TEMP/out"
+          ditto "$RUNNER_TEMP/app/Mewla.app" "$RUNNER_TEMP/release/Mewla.app"
+          "$RUNNER_TEMP/base/client/macos/release.sh" --app "$RUNNER_TEMP/release/Mewla.app" --identity "$IDENTITY" --out "$RUNNER_TEMP/release"
+          rm -f "$RUNNER_TEMP/developer-id.p12"; security delete-keychain "$keychain" || true
+          codesign -dv --verbose=2 "$RUNNER_TEMP/release/Mewla.app" 2>&1 | grep -E "Identifier|TeamIdentifier"
+          ditto -c -k --keepParent "$RUNNER_TEMP/release/Mewla.app" "$RUNNER_TEMP/out/Mewla-${TAG#v}-macos-aarch64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: move-proof-old-${{ matrix.tag }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
+          retention-days: 3
+
+  new:
+    name: ai.mewla at the next version, signed and notarized by Mewla's own team
+    needs: key
+    runs-on: macos-26
+    environment: apple-release
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - uses: oven-sh/setup-bun@v2
+      - name: Zig, the terminal engine and the web VT from main's cache
+        uses: ./.github/actions/desktop-release-cache
+        with:
+          lib: darwin_arm64
+          web: "true"
+      - name: Install NSH
+        run: client/scripts/fetch-nsh.sh
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: move-proof-key-${{ github.run_id }}
+          path: ${{ runner.temp }}/key
+      - name: Build
+        env:
+          MEWLA_BUILD_TMPDIR: ${{ runner.temp }}/mewla-build
+        run: |
+          set -euo pipefail
+          export MEWLA_GHOSTTY_DESKTOP_CACHE="$HOME/.cache/mewla/ghostty-release/darwin_arm64"
+          MEWLA_VERSION=$NEW_VERSION ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon" --targets darwin-arm64 --web-ui build
+          client/macos/package.sh --daemon "$RUNNER_TEMP/daemon/mewla-darwin-arm64" --out "$RUNNER_TEMP/app" --version "$NEW_VERSION" \
+            --updater-url "$UPDATE_URL" --updater-key "$(cat "$RUNNER_TEMP/key/update.pub")"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$RUNNER_TEMP/app/Mewla.app/Contents/Info.plist")" = ai.mewla
+          # The broken one: whole, its daemon cannot serve (it answers `version` only).
+          mkdir -p "$RUNNER_TEMP/broken-app"
+          ditto "$RUNNER_TEMP/app/Mewla.app" "$RUNNER_TEMP/broken-app/Mewla.app"
+          helper="$RUNNER_TEMP/broken-app/Mewla.app/Contents/Helpers/mewla"
+          printf '#!/bin/sh\n[ "$1" = version ] && { echo %s; exit 0; }\necho "broken on purpose: cannot serve" >&2\nexit 3\n' "'{\"version\":\"$NEW_VERSION\"}'" > "$helper"
+          chmod 755 "$helper"
+      - name: Developer ID signature and notarization (Mewla's own team), both apps
+        env:
+          P12: ${{ secrets.MEWLA_MAC_DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MEWLA_MAC_DEVELOPER_ID_P12_PASSWORD }}
+          ASC_KEY: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/release.keychain-db"; pass=$(uuidgen)
+          printf '%s' "$P12" | base64 -d > "$RUNNER_TEMP/developer-id.p12"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain" -T /usr/bin/codesign
+          IDENTITY=$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ {print $2; exit}')
+          echo "signing as: $IDENTITY"
+          grep -q "(79Z33YB7DZ)" <<<"$IDENTITY"
+          printf '%s' "$ASC_KEY" | base64 -d > "$RUNNER_TEMP/AuthKey.p8"; chmod 600 "$RUNNER_TEMP/AuthKey.p8"
+          for kind in app broken-app; do
+            mkdir -p "$RUNNER_TEMP/release-$kind"
+            ditto "$RUNNER_TEMP/$kind/Mewla.app" "$RUNNER_TEMP/release-$kind/Mewla.app"
+            client/macos/release.sh --app "$RUNNER_TEMP/release-$kind/Mewla.app" --identity "$IDENTITY" --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER" --out "$RUNNER_TEMP/release-$kind"
+          done
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/developer-id.p12"; security delete-keychain "$keychain" || true
+      - name: The update archives and their signed manifests (the throwaway key)
+        run: |
+          set -euo pipefail
+          echo 'export default function App() { return null; }' > "$RUNNER_TEMP/App.tsx"
+          for kind in app broken-app; do
+            serve="$RUNNER_TEMP/out/serve-$kind"; entry="$RUNNER_TEMP/entry-$kind"
+            mkdir -p "$serve" "$entry"
+            ditto -c -k --keepParent "$RUNNER_TEMP/release-$kind/Mewla.app" "$serve/Mewla-$NEW_VERSION-macos-aarch64.zip"
+            python3 -I -c 'import json,sys; json.dump({"id":sys.argv[4],"version":sys.argv[1],"updater":{"url":sys.argv[2],"publicKey":sys.argv[3]}}, open(sys.argv[5],"w"))' \
+              "$NEW_VERSION" "$UPDATE_URL" "$(cat "$RUNNER_TEMP/key/update.pub")" "$(python3 scripts/lib/release_identity.py mac_bundle_id)" "$entry/nsh.json"
+            cp "$RUNNER_TEMP/App.tsx" "$entry/"
+            "$HOME/.nsh/bin/nsh" update-manifest --entry "$entry" --key "$RUNNER_TEMP/key/update.secret" --base-url http://127.0.0.1:8765 --out "$serve" "$serve/Mewla-$NEW_VERSION-macos-aarch64.zip"
+            cat "$serve/latest.json"; echo
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: move-proof-new-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
+          retention-days: 3
+
+  prove:
+    name: "Move: ${{ matrix.leg.name }} (from ${{ matrix.leg.from }})"
+    needs: [old, new]
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - { name: daemon, from: v0.4.72, how: daemon, serve: app }
+          - { name: window, from: v0.4.72, how: window, serve: app }
+          - { name: nsh, from: v0.4.71, how: window, serve: app }
+          - { name: rollback, from: v0.4.72, how: daemon, serve: broken-app }
+    env:
+      FROM: ${{ matrix.leg.from }}
+      HOW: ${{ matrix.leg.how }}
+      SERVE: ${{ matrix.leg.serve }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: move-proof-old-${{ matrix.leg.from }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/old
+      - uses: actions/download-artifact@v4
+        with:
+          name: move-proof-new-${{ github.run_id }}
+          path: ${{ runner.temp }}/new
+      - name: ${{ matrix.leg.from }} installed, opened and paired
+        run: |
+          set -euo pipefail
+          ditto -x -k "$RUNNER_TEMP"/old/Mewla-*-macos-aarch64.zip /Applications
+          codesign -dv --verbose=2 /Applications/Mewla.app 2>&1 | grep -E "^Identifier|TeamIdentifier"
+          open -g /Applications/Mewla.app
+          for i in $(seq 1 240); do curl -fsS --max-time 1 http://127.0.0.1:9876/health >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:9876/health | tee "$RUNNER_TEMP/health-before.json"; echo
+          [ "$(jq -r .version "$RUNNER_TEMP/health-before.json")" = "${FROM#v}" ]
+          launchctl print "gui/$(id -u)" | grep -i mewla || true
+          cli=/Applications/Mewla.app/Contents/Helpers/mewla
+          link=$("$cli" pair -details http://127.0.0.1:9876 2>&1 | grep -o 'mewla://settings?p=[A-Za-z0-9_-]*' | head -1)
+          (cd client && bun macos/scripts/move-device.ts pair "$link" "$RUNNER_TEMP/device.json")
+          # Let the app finish its first launch (its own pairing, its job's registration) before the move.
+          sleep 30
+          ls "$HOME/Library/Application Support/com.daoleno.mewla" || true
+          mkdir -p "$RUNNER_TEMP/serve"; cp "$RUNNER_TEMP/new/serve-$SERVE"/* "$RUNNER_TEMP/serve/"
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/serve" > "$RUNNER_TEMP/serve.log" 2>&1 &
+          echo "$(date -u +%T) $FROM paired; $NEW_VERSION ($SERVE) published on loopback" | tee -a "$RUNNER_TEMP/timeline.txt"
+      - name: The move, by the ${{ matrix.leg.how }}
+        run: |
+          set -euo pipefail
+          if [ "$HOW" = window ]; then
+            # The person presses Update in Settings (the app's dev script presses it, as macos-app.yml's update job).
+            pkill -TERM -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" || true
+            for i in $(seq 1 30); do pgrep -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" >/dev/null || break; sleep 1; done
+            MEWLA_APP_DEV_SCRIPT='{"settings":"general","update":true}' /Applications/Mewla.app/Contents/MacOS/Mewla > "$RUNNER_TEMP/app-update.out" 2>&1 &
+          else
+            # Nobody at the Mac, no window: the daemon looks two minutes after it starts (then hourly), so it starts
+            # again now that the update is out.
+            pkill -TERM -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" || true
+            for label in com.daoleno.mewla.daemon com.daoleno.mewla.installed-daemon; do
+              if launchctl print "gui/$(id -u)/$label" 2>/dev/null | grep -q $'^\tstate = running'; then
+                launchctl kickstart -k "gui/$(id -u)/$label"; echo "restarted $label"
+              fi
+            done
+          fi
+          want="$NEW_VERSION"; [ "$SERVE" = broken-app ] && want="${FROM#v}"
+          for i in $(seq 1 900); do
+            id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' /Applications/Mewla.app/Contents/Info.plist 2>/dev/null || true)
+            v=$(curl -fsS --max-time 1 http://127.0.0.1:9876/health 2>/dev/null | jq -r .version 2>/dev/null || true)
+            if [ "$SERVE" = broken-app ]; then
+              grep -qE "rolled the update back|put back" "$HOME/.mewla/logs/app-update-guard.log" 2>/dev/null && [ "$id" = com.daoleno.mewla ] && [ "$v" = "$want" ] && break
+            else
+              [ "$id" = ai.mewla ] && [ "$v" = "$want" ] && break
+            fi
+            sleep 1
+          done
+          echo "$(date -u +%T) app $id, daemon $v after ${i}s" | tee -a "$RUNNER_TEMP/timeline.txt"
+      - name: One daemon, the same identity, the paired device, the new app's own job
+        if: matrix.leg.serve == 'app'
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:9876/health | tee "$RUNNER_TEMP/health-after.json"; echo
+          python3 -I -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:3]); assert a["daemon_id"]==b["daemon_id"], (a,b); assert b["version"]==sys.argv[3], b; print("same daemon_id", a["daemon_id"], "now", b["version"])' "$RUNNER_TEMP/health-before.json" "$RUNNER_TEMP/health-after.json" "$NEW_VERSION"
+          (cd client && bun macos/scripts/move-device.ts confirm "$RUNNER_TEMP/device.json")
+          app=/Applications/Mewla.app
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = ai.mewla ]
+          codesign -dv --verbose=2 "$app" 2>&1 | tee "$RUNNER_TEMP/codesign.txt" | grep -E "^Identifier|TeamIdentifier|Authority"
+          grep -q "^TeamIdentifier=79Z33YB7DZ$" "$RUNNER_TEMP/codesign.txt"
+          spctl -a -vv "$app" 2>&1 | tee "$RUNNER_TEMP/spctl.txt"
+          grep -q "source=Notarized Developer ID" "$RUNNER_TEMP/spctl.txt"
+          grep -q "origin=Developer ID Application: .*(79Z33YB7DZ)" "$RUNNER_TEMP/spctl.txt"
+          # The new app's job runs the daemon; the old app's are gone; launchd refused nothing.
+          domain="gui/$(id -u)"
+          running=""
+          for label in ai.mewla.daemon ai.mewla.installed-daemon; do
+            listing=$(launchctl print "$domain/$label" 2>/dev/null || true)
+            [ -n "$listing" ] && { echo "== $label"; grep -E $'^\t(state|program|program identifier|last exit code) =' <<<"$listing" || true; }
+            grep -q $'^\tstate = running' <<<"$listing" && running="$label"
+            if grep -q "last exit code = 78" <<<"$listing"; then echo "$label: EX_CONFIG"; exit 1; fi
+          done
+          [ -n "$running" ] || { echo "no ai.mewla job runs the daemon"; exit 1; }
+          for label in com.daoleno.mewla.daemon com.daoleno.mewla.installed-daemon; do
+            if launchctl print "$domain/$label" >/dev/null 2>&1; then echo "$label is still loaded"; launchctl print "$domain/$label" | head -30; exit 1; fi
+          done
+          [[ $(pgrep -f "Contents/Helpers/mewla serve" | wc -l) -eq 1 ]] || { pgrep -fl "mewla serve"; exit 1; }
+          # The moved app copied the old one's data once (its computers list, This Mac's entry).
+          ls "$HOME/Library/Application Support/ai.mewla"
+          test ! -e "$HOME/.mewla/update-failed.json"
+          echo "$(date -u +%T) moved: $running runs daemon $NEW_VERSION, same identity, device authenticates" | tee -a "$RUNNER_TEMP/timeline.txt"
+      - name: Put back, with its own job and the same identity
+        if: matrix.leg.serve == 'broken-app'
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:9876/health | tee "$RUNNER_TEMP/health-after.json"; echo
+          python3 -I -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:3]); assert a["daemon_id"]==b["daemon_id"], (a,b); assert b["version"]==sys.argv[3], b; print("same daemon_id", a["daemon_id"], "back on", b["version"])' "$RUNNER_TEMP/health-before.json" "$RUNNER_TEMP/health-after.json" "${FROM#v}"
+          (cd client && bun macos/scripts/move-device.ts confirm "$RUNNER_TEMP/device.json")
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' /Applications/Mewla.app/Contents/Info.plist)" = com.daoleno.mewla ]
+          domain="gui/$(id -u)"
+          launchctl print "$domain/com.daoleno.mewla.daemon" 2>/dev/null | grep -E $'^\tstate = running' \
+            || launchctl print "$domain/com.daoleno.mewla.installed-daemon" | grep -E $'^\tstate = running'
+          for label in ai.mewla.daemon ai.mewla.installed-daemon; do
+            if launchctl print "$domain/$label" 2>/dev/null | grep -q $'^\tstate = running'; then echo "$label still runs"; exit 1; fi
+          done
+          cat "$HOME/.mewla/update-failed.json" || true
+      - name: What the apps, the guard, launchd and Background Task Management said
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/timeline.txt" 2>/dev/null || true
+          cat "$HOME/.mewla/logs/app-update-guard.log" 2>/dev/null | tail -60 || true
+          grep -h -E "INFO +update |\"component\":\"update\"|Mewla.app is now|started as|move" "$HOME"/.mewla/logs/*.log 2>/dev/null | tail -40 || true
+          find "$HOME/Library/Application Support" \( -path '*com.daoleno.mewla*' -o -path '*ai.mewla*' \) -name '*.log*' 2>/dev/null | while read -r f; do echo "== $f"; grep -E "takeover|moved|WARN|ERROR" "$f" | tail -40; done
+          launchctl print "gui/$(id -u)" 2>/dev/null | grep -i mewla || true
+          log show --last 20m --style compact --predicate 'process == "launchd" AND eventMessage CONTAINS[c] "mewla"' 2>/dev/null | tail -60 || true
+          sudo sfltool dumpbtm 2>/dev/null | grep -i -B2 -A14 mewla | head -80 || true
+          tail -20 "$RUNNER_TEMP/serve.log" 2>/dev/null || true
