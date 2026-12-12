@@ -84,6 +84,8 @@ type Store struct {
 	// (OnHostActivated).
 	onPersonAsk     atomic.Pointer[func()]
 	onHostActivated atomic.Pointer[func(executorID string)]
+	// personSpoke latches PersonHasSpoken once a person's admission exists.
+	personSpoke atomic.Bool
 
 	// presentationFault is an optional Store-scoped fault seam run at the start
 	// of every presentation commit. Nil means no fault.

@@ -2058,7 +2058,8 @@ func brainInputAdmissionOwnerOnOtherThread(admissions []BrainInputAdmission, can
 // re-armed; a different payload with the same identity still fails closed.
 func (s *Store) PrepareBrainInputAdmission(candidate BrainInputAdmission) (BrainInputAdmission, bool, error) {
 	prepared, created, err := s.prepareBrainInputAdmission(candidate)
-	if err == nil && created {
+	if err == nil && created && personAdmission(prepared) {
+		s.personSpoke.Store(true)
 		s.tellPersonAsk()
 	}
 	return prepared, created, err
@@ -2820,8 +2821,13 @@ func (s *Store) ClaimNextReviewAction(hostSessionID string) (WorkReviewAction, b
 	}
 	candidates := []candidate{}
 	now := s.nowUTC()
+	// The machine's own alerts wait for a person's first message (heldReviewReasons).
+	held := func() bool { return !s.personSpokeLocked(s.readPresentationLocked()) }
 	s.fsm.Each(func(st *lifecycle.State) {
 		if st.Review == nil || st.Review.Handler != nil || !st.Review.DeliveryReady(now) || st.Status.Terminal() || st.ActiveAdmission() != nil {
+			return
+		}
+		if heldReviewReasons[st.Review.Reason] && held() {
 			return
 		}
 		candidates = append(candidates, candidate{id: string(st.ID), openedAt: st.Review.OpenedAt})

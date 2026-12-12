@@ -117,11 +117,20 @@ func (s *Service) RouteResourcePressure(event watcher.ResourcePressureEvent) err
 	if recorded.HandledAt != nil || recorded.DiscardedAt != nil {
 		return nil
 	}
-	if _, err = s.store.FSM().OpenReviewEvent(lifecycle.WorkID(id), "resource_pressure", recorded.ID, recorded.ID); err != nil {
+	if _, err = s.store.FSM().OpenReviewEvent(lifecycle.WorkID(id), resourcePressureReviewReason, recorded.ID, recorded.ID); err != nil {
 		return err
 	}
 	if err = s.store.SyncWorkProjection(id); err != nil {
 		return err
+	}
+	if !s.store.PersonHasSpoken() {
+		// Brain takes it after the person's first message; until then the
+		// tray says what crossed, and answering it is that first message.
+		line := heldResourceLine(event)
+		if _, err = s.store.UpdateWork(id, WorkUpdate{Question: &line}); err != nil {
+			return err
+		}
+		return nil
 	}
 	_, err = s.ReconcileHostLane()
 	return err

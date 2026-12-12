@@ -40,6 +40,10 @@ import (
 // Brain is the part of Brain Watch talks to.
 type Brain interface {
 	SubmitExternalUserInput(receipt, body string) (brain.ExternalInputDisposition, error)
+	// PersonHasSpoken is whether a person has written to Brain on this
+	// computer. Until then Watch sends Brain nothing: a first run's empty
+	// thread is the person's, and the problems wait in Watch's list.
+	PersonHasSpoken() bool
 }
 
 // PushFunc pushes one line to the user's phone, opening the Brain thread.
@@ -528,7 +532,7 @@ func delivered(disposition brain.ExternalInputDisposition) bool {
 // tick runs what is due. It never returns an error: a failure is logged and
 // the same receipt is sent again on the next tick.
 func (n *notifier) tick() {
-	if n == nil || !n.store.Config().Enabled {
+	if n == nil || !n.store.Config().Enabled || !n.brain.PersonHasSpoken() {
 		return
 	}
 	n.mu.Lock()
@@ -548,7 +552,7 @@ func (n *notifier) briefDue(due time.Time) error {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if !n.store.Config().Enabled || !due.After(n.state.LastBriefFor) {
+	if !n.store.Config().Enabled || !due.After(n.state.LastBriefFor) || !n.brain.PersonHasSpoken() {
 		return nil
 	}
 	if _, err := n.sendBrief(n.now()); err != nil {

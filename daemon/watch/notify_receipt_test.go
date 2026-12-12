@@ -24,6 +24,8 @@ func newStrictBrain() *strictBrain {
 	return &strictBrain{bodies: map[string]string{}, taken: map[string]bool{}, tries: map[string]int{}}
 }
 
+func (b *strictBrain) PersonHasSpoken() bool { return true }
+
 func (b *strictBrain) SubmitExternalUserInput(receipt, body string) (brain.ExternalInputDisposition, error) {
 	if known, ok := b.bodies[receipt]; ok && known != body {
 		return brain.ExternalInputNotSubmitted, fmt.Errorf("Brain input admission identity belongs to different input")

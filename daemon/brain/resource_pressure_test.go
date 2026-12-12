@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -86,6 +87,7 @@ func TestResourcePressureSupersedesOnlyUnengagedEarlierWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := newTestService(t, store, &fakeWatcher{}, nil)
+	personHasSpoken(t, store, "resource-test-thread")
 	now := time.Now().UTC()
 	route := func(state watcher.PressureState, at time.Time) string {
 		_ = service.RouteResourcePressure(watcher.ResourcePressureEvent{State: state, PreviousState: "normal", SampledAt: at, SnapshotEndpoint: "get_resource_telemetry"})
@@ -131,5 +133,89 @@ func TestResourcePressureSupersedesOnlyUnengagedEarlierWork(t *testing.T) {
 	}
 	if status(third) != WorkCancelled || status(second) == WorkCancelled {
 		t.Fatalf("after recovery engaged=%s unreviewed=%s", status(second), status(third))
+	}
+}
+
+// A first run's Brain thread is the person's: a resource alert before their
+// first message stays off it (the thread still shows what to try) and is a
+// tray card instead; the first message hands Brain the alert. Watch's and an
+// outside agent's inputs are not a person speaking.
+func TestAResourceAlertWaitsForThePersonsFirstMessage(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		hostID   = "brain-host:@first-message"
+		threadID = "first-message-thread"
+	)
+	if err := store.SetChatState(ChatState{ThreadID: threadID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHostSession(hostID, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	fw := &fakeWatcher{
+		sessions:         map[string]*classifier.Worker{hostID: {ID: hostID, Hidden: true, State: classifier.StateDone}},
+		ownedGenerations: map[string]string{hostID: "host-generation"},
+		outcomes:         map[string]watcher.InputOutcome{},
+		turnStore:        store,
+	}
+	service := newTestService(t, store, fw, nil)
+	now := time.Now().UTC()
+	event := watcher.ResourcePressureEvent{State: watcher.PressureElevated, PreviousState: watcher.PressureNormal, SampledAt: now,
+		Crossed: []watcher.PressureSignal{{Name: "disk.free_percent:/", Value: 4, Threshold: 10, State: watcher.PressureElevated}}}
+	if err := service.RouteResourcePressure(event); err != nil {
+		t.Fatal(err)
+	}
+	id := resourcePressureWorkPrefix + now.Format("20060102T150405.000000000Z")
+	if delivered, err := service.ReconcileHostLane(); err != nil || delivered {
+		t.Fatalf("delivered before the first message: %v %v", delivered, err)
+	}
+	if len(fw.sentCalls) != 0 {
+		t.Fatalf("Brain's agent was sent %+v", fw.sentCalls)
+	}
+	if rows, err := store.ThreadTimeline(threadID, 0); err != nil || len(rows) != 0 {
+		t.Fatalf("the empty thread got rows: %+v %v", rows, err)
+	}
+	item, err := store.Work(id)
+	if err != nil || item.Question != "Disk / is 96% full." || item.Review == nil {
+		t.Fatalf("the tray card: %+v %v", item, err)
+	}
+
+	// Watch and an outside agent are not the person.
+	for _, receipt := range []string{"watch:triage:0123456789abcdef", "agent:req-1:0"} {
+		if _, err := service.SubmitExternalUserInput(receipt, "machine input "+receipt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if store.PersonHasSpoken() {
+		t.Fatal("a machine input counted as the person")
+	}
+	if lease := reviewLeaseOf(t, store, id); lease != nil {
+		t.Fatalf("claimed on a machine input: %+v", lease)
+	}
+
+	if disposition, err := service.SubmitExternalUserInput("app:first", "Hello"); err != nil || disposition != ExternalInputAccepted {
+		t.Fatalf("first message: %v %v", disposition, err)
+	}
+	if !store.PersonHasSpoken() {
+		t.Fatal("the first message did not count")
+	}
+	requireReviewDelivered(t, store, id)
+	last := fw.sentCalls[len(fw.sentCalls)-1]
+	if input, ok := work.ParseCanonicalDirectWorkEventInput(last.text); !ok || input.ResourcePressure == nil {
+		t.Fatalf("Brain did not get the alert after the first message: %+v", fw.sentCalls)
+	}
+}
+
+// personHasSpoken records one message a person sent Brain, so the machine's
+// own alerts are not held for the first one.
+func personHasSpoken(t *testing.T, store *Store, threadID string) {
+	t.Helper()
+	if _, _, err := store.PrepareBrainInputAdmission(BrainInputAdmission{
+		RequestID: "person-spoke", ThreadID: threadID, HostSessionID: "host:@0", SessionID: "host:@0", DisplayBody: "hello",
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -144,6 +144,7 @@ func TestPressureWorkWhoseHandlingEndedIsSupersededByANewerSample(t *testing.T) 
 		t.Fatal(err)
 	}
 	service := newTestService(t, store, &fakeWatcher{}, nil)
+	personHasSpoken(t, store, "resource-test-thread")
 	now := time.Now().UTC()
 	route := func(at time.Time) string {
 		_ = service.RouteResourcePressure(watcher.ResourcePressureEvent{State: "elevated", PreviousState: "normal", SampledAt: at, SnapshotEndpoint: "get_resource_telemetry"})

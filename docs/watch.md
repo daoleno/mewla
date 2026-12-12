@@ -117,7 +117,9 @@ mewla watch problem label <id> not --note "flaky runner, not our code"
 ## Reaching you
 
 Watch writes to Brain, never into your conversation; Brain decides what to tell
-you. Its rules are in Brain's `policies/watch.md`.
+you. Its rules are in Brain's `policies/watch.md`. Until you have written to
+Brain on this computer, Watch sends it nothing and pushes nothing: the problems
+wait in Watch's list and go to Brain at its next look after your first message.
 
 - **Triage**: new or changed problems go to Brain in one batch, after half an
   hour of quiet or once ten pile up, at most every two hours. Brain closes

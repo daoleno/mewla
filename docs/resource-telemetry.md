@@ -99,6 +99,13 @@ to `normal`; sustained pressure and cooldowns prevent spam. The daemon never
 kills or throttles a process in response to this event. Brain decides whether
 to dispatch, ask a Worker to release resources, or close a Worker.
 
+Before anyone has written to Brain on this computer (any thread; Watch's and an
+outside agent's inputs don't count), Brain is not handed the event: a first
+run's empty thread shows what to try instead of Brain talking about the disk.
+The Work is still made, and the tray shows it under Needs you with what crossed
+("Disk / is 69% full."). The person's first message, or their answer on that
+card, hands Brain the event.
+
 Memory PSI uses the one-minute average (`avg60`) and counts only while host
 memory is scarce: available memory at or below the elevated availability
 threshold, or at most 4 GiB. A container confined by its own cgroup limit

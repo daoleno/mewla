@@ -17,6 +17,14 @@ type fakeBrain struct {
 	bodies      []string
 	disposition brain.ExternalInputDisposition
 	err         error
+	// unspoken is a computer nobody has written to Brain on yet.
+	unspoken bool
+}
+
+func (f *fakeBrain) PersonHasSpoken() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.unspoken
 }
 
 func (f *fakeBrain) SubmitExternalUserInput(receipt, body string) (brain.ExternalInputDisposition, error) {
@@ -513,5 +521,41 @@ func TestARestOnlyGoesWithLater(t *testing.T) {
 	f.problem("a", "Big", 70)
 	if _, err := f.store.LabelProblem("a", LabelNot, "", "", time.Hour); err == nil {
 		t.Fatal("a rest on a not")
+	}
+}
+
+// Before a person has written to Brain on this computer, Watch sends Brain
+// nothing and pushes nothing: a first run's empty thread is the person's. The
+// first message lets the waiting problems through on the next look.
+func TestNothingGoesToBrainBeforeThePersonsFirstMessage(t *testing.T) {
+	f := newNotifyFixture(t, time.Date(2026, 10, 22, 4, 0, 0, 0, time.UTC))
+	f.brain.unspoken = true
+	f.problem("ci", "CI red on main", 0, func(p *Problem) { p.Rule = RuleCIRed; p.Severe = true; p.Cost = nil })
+	f.problem("slow", "Slow build", 50)
+	for i := 0; i < 3; i++ {
+		f.n.tick()
+		f.advance(triageQuiet + triageMinGap)
+	}
+	if err := f.n.briefDue(f.clock); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.brain.receipts) != 0 || len(f.pushes) != 0 {
+		t.Fatalf("before the first message: events %v, pushes %v", f.brain.receipts, f.pushes)
+	}
+	if !f.n.state.LastBriefFor.IsZero() {
+		t.Fatal("a held brief was marked sent")
+	}
+
+	f.brain.mu.Lock()
+	f.brain.unspoken = false
+	f.brain.mu.Unlock()
+	// Still failing when the person writes.
+	f.problem("ci", "CI red on main", 0, func(p *Problem) { p.Rule = RuleCIRed; p.Severe = true; p.Cost = nil })
+	f.n.tick()
+	if len(f.brain.receipts) == 0 || !strings.HasPrefix(f.brain.receipts[0], "watch:urgent:") || !strings.Contains(f.brain.bodies[0], "id=ci") {
+		t.Fatalf("after the first message: %v", f.brain.receipts)
+	}
+	if len(f.pushes) != 1 {
+		t.Fatalf("pushes after the first message = %v", f.pushes)
 	}
 }
