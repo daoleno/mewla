@@ -101,6 +101,11 @@ type Service struct {
 	// agentInstallCommand builds the command that installs an agent for Brain
 	// (SetAgentInstallCommand); nil offers no install.
 	agentInstallCommand atomic.Pointer[func(id string) string]
+	// hostProblemNotify hears each change of what Brain's agent is missing
+	// (OnHostProblem); hostProblemTold is the last one it heard, by
+	// hostProblemMu.
+	hostProblemNotify atomic.Pointer[func(*HostProblem)]
+	hostProblemTold   string
 	// workerLaunchEnv is a Worker's launch environment, for a relaunch.
 	workerLaunchEnv atomic.Pointer[func() map[string]string]
 	// defaultHostLogged logs once which agent Brain picked by default when
@@ -4558,6 +4563,10 @@ func (s *Service) projectHostProblem(host WorkerRef, executor work.WorkerExecuto
 		}
 		key = problem.Code + ":" + problem.Executor
 	}
+	told := key
+	if problem != nil && problem.SignIn {
+		told += ":sign_in"
+	}
 	s.hostProblemMu.Lock()
 	previous := s.hostProblemKey
 	s.hostProblemKey = key
@@ -4567,7 +4576,12 @@ func (s *Service) projectHostProblem(host WorkerRef, executor work.WorkerExecuto
 			s.hostProblemSince = time.Now()
 		}
 	}
+	tell := told != s.hostProblemTold
+	s.hostProblemTold = told
 	s.hostProblemMu.Unlock()
+	if notify := s.hostProblemNotify.Load(); notify != nil && tell {
+		(*notify)(problem)
+	}
 	switch {
 	case key != previous && problem != nil:
 		logger.Warn("host has a problem", "code", problem.Code, "agent", problem.Executor, "detail", problem.Detail)
@@ -4682,8 +4696,29 @@ func (s *Service) RunHostSelfHeal(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			s.recheckHostProblem()
 			s.healImplicitHost()
 		}
+	}
+}
+
+// OnHostProblem calls notify, outside the Service's locks, each time what
+// Brain's agent is missing changes (none installed, its own sign-in, not
+// answering), and with nil once it is ready again. RunHostSelfHeal looks again
+// every tick, so a person without a phone open hears it too.
+func (s *Service) OnHostProblem(notify func(*HostProblem)) {
+	s.hostProblemNotify.Store(&notify)
+}
+
+// recheckHostProblem projects the host problem for OnHostProblem when no
+// client asks for a snapshot.
+func (s *Service) recheckHostProblem() {
+	if s.hostProblemNotify.Load() == nil {
+		return
+	}
+	executor := s.hostExecutor()
+	if host, err := s.projectedHostWorker(executor); err == nil {
+		s.projectHostProblem(host, executor)
 	}
 }
 

@@ -277,3 +277,41 @@ func TestAnAnsweredFirstRunQuestionSkipsTheNotReadyGrace(t *testing.T) {
 		t.Fatalf("a later start inside the grace was reported: %+v", snapshot.HostProblem)
 	}
 }
+
+// What Brain's agent is missing is told once per change, the sign-in it then
+// shows included, and nil once the agent answers; with no phone open the
+// self-heal tick looks again (owner 12-12: it re-checks by itself).
+func TestHostProblemChangesAreToldOnceEach(t *testing.T) {
+	processStartedAt = processStartedAt.Add(-time.Hour)
+	t.Cleanup(func() { processStartedAt = processStartedAt.Add(time.Hour) })
+	service := hostFixture(t, map[string]bool{"claude": true})
+	if err := service.store.SetHostSession("brain-host:@3", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	pane := &classifier.Worker{ID: "brain-host:@3", Hidden: true, Command: "claude", LastLines: []string{"Starting…"}}
+	service.watcher = &fakeWatcher{sessions: map[string]*classifier.Worker{"brain-host:@3": pane}}
+	var told []string
+	service.OnHostProblem(func(problem *HostProblem) {
+		switch {
+		case problem == nil:
+			told = append(told, "ready")
+		case problem.SignIn:
+			told = append(told, problem.Code+":sign_in")
+		default:
+			told = append(told, problem.Code)
+		}
+	})
+	service.noteHostActivation(watcher.ErrWorkerInputNotReady)
+	pastNotReadyGrace(service)
+	service.recheckHostProblem()
+	service.recheckHostProblem()
+	pane.LastLines = []string{"Not logged in · Please run /login"}
+	service.recheckHostProblem()
+	service.recheckHostProblem()
+	service.noteHostActivationAccepted()
+	service.recheckHostProblem()
+	service.recheckHostProblem()
+	if got := strings.Join(told, ","); got != "not_ready,not_ready:sign_in,ready" {
+		t.Fatalf("told %q", got)
+	}
+}

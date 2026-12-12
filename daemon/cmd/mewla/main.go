@@ -556,6 +556,12 @@ func runDaemon(args []string, stderr io.Writer) error {
 			return shellWord(exe) + " deps -agent " + shellWord(id) + " -state-dir " + shellWord(stateDir)
 		})
 	}
+	// Started by hand at a terminal: what Brain's agent is missing is said
+	// there too, one next step, as the phone says it.
+	if stderrIsPersonsTerminal() {
+		teller := &hostProblemTeller{w: stderr, stateDir: cfg.stateDir, install: func(id string) string { return "mewla deps -agent " + id + " -state-dir " + cfg.stateDir }}
+		brainService.OnHostProblem(teller.tell)
+	}
 	brainService.SetWorkJudge(brain.NewHeadlessJudge(brainService.HostExecutor, filepath.Join(brainRoot, "judge")))
 	// With no Brain host (MEWLA_BRAIN_HOST_EXECUTOR=none) no Work is judged:
 	// without an asker the progress judge runs nothing, and Watch is off below.

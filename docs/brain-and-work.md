@@ -301,7 +301,8 @@ without a terminal (a service, CI) takes an installed agent and logs the
   installed agent) or **Switch executor** moves Brain.
 
 Brain starts by itself the moment the agent is ready, with no restart or
-refresh.
+refresh. `mewla` started by hand at a terminal prints the same next step there
+(`Sign in to Claude Code: mewla attach brain`), then `Brain is ready.`
 
 If the agent exits right after starting, Chat and the tray show its exit code
 and last lines. Mewla retries after two minutes and gives up after two
