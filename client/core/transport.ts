@@ -66,7 +66,7 @@ export const transportTiming = {
    * something after a `link_ping`: one that does not is taken for one the computer or the phone's system dropped
    * meanwhile and is replaced, in place of waiting `silentLimitMs` for the watchdog.
    */
-  resumeProofMs: 2_000,
+  resumeProofMs: 5_000,
   /**
    * Away for this long, an attempt that was in flight meanwhile is taken for one the system's background network block
    * (Android 15 `blocked=APP_BACKGROUND`, some 5 s after the app leaves the front) caught, and is made again on return.
