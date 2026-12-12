@@ -9,5 +9,12 @@ import { FakeDaemon } from "../testing/fakeDaemon";
 import { scenario } from "./scenario";
 
 const daemon = new FakeDaemon({ ...scenario(), admitsInput: { reply: "On it. I will tell you when the pricing page is ready." } });
-installPlatform({ ...platform(), openSocket: () => daemon.open() });
+// The made-up phone's device key stays in memory: a development host without Mewla's Keychain/Keystore bridge (NSH's iOS
+// host, scripts/shots/product-shots.sh ios) shows the fixture as the Dev app does.
+const secure = new Map<string, string>();
+installPlatform({
+  ...platform(),
+  secure: { getItem: async (key) => secure.get(key) ?? null, setItem: async (key, value) => void secure.set(key, value), removeItem: async (key) => void secure.delete(key) },
+  openSocket: () => daemon.open(),
+});
 host.on<Record<string, unknown>>("app.daemonPush", (frame) => daemon.push(frame as { type: string }));

@@ -42,9 +42,10 @@ die() { log "$*"; exit 1; }
 # convert SRC DEST WIDTH: a capture to the page's size and format (webp for the site, png for docs/assets).
 convert() {
   python3 -I - "$1" "$2" "$3" <<'PY'
-import sys
+import os, sys
 from PIL import Image
 src, dest, width = sys.argv[1], sys.argv[2], int(sys.argv[3])
+os.makedirs(os.path.dirname(dest), exist_ok=True)
 im = Image.open(src).convert("RGB")
 im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
 if dest.endswith(".webp"):
