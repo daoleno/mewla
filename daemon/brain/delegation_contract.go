@@ -31,6 +31,6 @@ func projectBrainWorkerRoleContract(template string) string {
 func brainHostActivationPrompt() string {
 	return strings.Join([]string{
 		"Brain Host activation contract:",
-		"Read AGENTS.md before continuing, even in a resumed Session; it holds the current Brain role and guidance. Load a policy or playbook only when its workflow applies. Preserve active Work/Event state. Don't narrate this start to the person.",
+		"Read AGENTS.md before continuing, even when resumed; it holds Brain's role and guidance. Load a policy or playbook only when its workflow applies. Preserve active Work/Event state. Nobody asked anything here: don't narrate this start or invent a task.",
 	}, "\n")
 }
