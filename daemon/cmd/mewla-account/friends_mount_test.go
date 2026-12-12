@@ -17,7 +17,7 @@ func (noAccounts) AccountForKey(context.Context, string) (friendsvc.Account, boo
 }
 
 func TestFriendsIsOffUnlessConfigured(t *testing.T) {
-	handler, closeFriends, err := friendsHandler(context.Background(), "", friendsMediaFlags{}, "", noAccounts{})
+	handler, closeFriends, err := friendsHandler(context.Background(), "", friendsMediaFlags{}, "", noAccounts{}, nil)
 	if err != nil || handler != nil {
 		t.Fatalf("unconfigured = %v, %v", handler, err)
 	}
@@ -26,7 +26,7 @@ func TestFriendsIsOffUnlessConfigured(t *testing.T) {
 
 func TestFriendsMountsBesideAccountAndNeverShadowsIt(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "state", "friends.db")
-	friends, closeFriends, err := friendsHandler(context.Background(), db, friendsMediaFlags{}, "", noAccounts{})
+	friends, closeFriends, err := friendsHandler(context.Background(), db, friendsMediaFlags{}, "", noAccounts{}, nil)
 	if err != nil || friends == nil {
 		t.Fatal(err)
 	}

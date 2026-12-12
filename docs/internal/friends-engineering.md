@@ -23,6 +23,7 @@ A Friends person is a Mewla account: the GitHub identity a device sign-in made. 
   - Auto posts: capped per local day (3, enforced here), and a hard cap of 10 posts of any kind a day. A retried post with the same `client_ref` returns the first one.
   - A person created by an enable request carrying `auto_post: true` (every daemon from 0.4.47) starts with auto-post on; an older client's request leaves it off, and an existing person keeps their choice.
   - Blocking hides both people from each other everywhere (feed, posts, comments, profile, notifications) and drops follows both ways. Three reports from different people hide a post, comment or person; the author still sees their own.
+  - Operators read new reports at `GET /v1/ops/reports?after=<cursor>` (`friendsvc/ops.go`), signed like any request; the account must be in `-friends-operators` (account IDs, `config/deploy.yml`), Friends on or not. Read-only, oldest first, 100 a page: each report with its target, an app link (`mewla://friends/post|person/<id>`; a comment opens its post), the reason, the number of different people who reported the target, whether it is hidden, and the author and text. `next` is `<created_at ms>:<report id>`; a bare millisecond time starts there. `mewla friends reports [-after] [-json]` reads it as this computer's account, and `scripts/friends-report-watch.py` is the Trigger check Brain runs every 15 minutes ("Friends report watch"): it prints new reports and keeps its cursor in `~/.local/state/mewla/friends-report-watch.json`, silent when there are none.
   - Deleting the Friends account (`DELETE /me`) is a hard delete in one transaction: the person, posts, comments, likes, bookmarks, follows, blocks, reports they filed and reports about their content, notifications they caused. `mewla logout -delete-account` does it first.
   - Notifications are rows; the daemon polls them (`?after=<seq>`) once a minute and pushes comments and follows, plus "drafts waiting". Likes stay in the in-App list.
 - Media (`friendsvc/media.go`, `mediastore.go`; `friends/media.go`, `upload.go`): a post carries up to 4 images or 1 video (about 60 s, 50 MB) plus its text, which stays plain text of 500 characters, line breaks allowed.
@@ -69,7 +70,7 @@ Media is off in production until the service is given an object store; nothing a
 
 ## Not built
 
-- Moderation tooling: reports hide items, and an operator reads the SQLite file. No dashboard, no appeals.
+- Moderation tooling: reports hide items and wake Brain through the report watch; acting on one (removing an item, disabling an account) is still done on the SQLite file. No dashboard, no appeals.
 - Per-computer Friends state: drafts live on the computer that wrote them; another computer on the same account sees the same person but not those drafts.
 - Search, hashtags, links, markup, DMs, edit-after-post, reposts, a web view. Images and video exist (see Pieces); not built for them: alt text, GIF, image editing, checking what a video shows (a video never posts by itself), adaptive video streaming, and trying 50 MB uploads through the relay (only direct uploads were exercised).
 - Auto-post for something Brain made in chat with no Work behind it: only finished Works are considered. A push action button to delete from the notification itself (the push opens the post, whose page has Delete).

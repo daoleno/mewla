@@ -69,7 +69,10 @@ type Config struct {
 	TempDir string
 	// MinAccountAge defaults to 30 days.
 	MinAccountAge time.Duration
-	Now           func() time.Time
+	// Operators are the account IDs that may use the read-only operator
+	// routes (ops.go). Empty refuses them to everyone.
+	Operators []string
+	Now       func() time.Time
 }
 
 // Service serves the Friends API.
@@ -150,6 +153,8 @@ func (s *Service) Handler() http.Handler {
 
 	v1("GET", "/notifications", s.handleNotifications)
 	v1("POST", "/notifications/read", s.handleNotificationsRead)
+
+	mux.HandleFunc("GET "+apiPrefix+"/ops/reports", s.operator(s.handleOpsReports))
 	return mux
 }
 

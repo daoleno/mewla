@@ -26,6 +26,7 @@ servers:
       -addr=:8080
       -db=/var/lib/mewla-account/account.db
       -friends-db=/var/lib/mewla-account/friends.db
+      -friends-operators=eecd93a7bd784317646512f761ca6a3a
       -usage-db=/var/lib/mewla-account/usage.db
       -grant-key-file=/var/lib/mewla-account/grant-key.pem
       -public-url=https://connect.mewla.ai

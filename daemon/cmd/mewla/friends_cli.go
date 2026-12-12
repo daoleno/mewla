@@ -32,11 +32,13 @@ const friendsUsage = `Usage: mewla friends <command>
   public list [-json]                   projects the owner declared public (Mewla itself always is)
   public add <name>                     a post may name this project and show its screens, design and video
   public remove <name>                  back to private
+  reports [-after <cursor>] [-json]     new reports, for the service's operators only
 
 Friends is off unless the owner turned it on in the app (Settings, Labs).
 Posts are decided by Mewla itself after each finished Work; draft only keeps
 a draft for the owner to read. There are no commands to read, like, follow or
-comment: an agent only writes.`
+comment: an agent only writes. reports is read-only and answers only the
+Mewla accounts that run the Friends service.`
 
 func runFriendsCommand(args []string, stderr io.Writer) error {
 	return runFriends(args, os.Stdin, os.Stdout, stderr)
@@ -64,6 +66,8 @@ func runFriends(args []string, stdin io.Reader, stdout, stderr io.Writer) error 
 		return friendsLog(args[1:], stdout, stderr)
 	case "public":
 		return friendsPublic(args[1:], stdout, stderr)
+	case "reports":
+		return friendsReports(args[1:], stdout, stderr)
 	}
 	return fmt.Errorf("unknown friends command %q; see mewla friends --help", args[0])
 }

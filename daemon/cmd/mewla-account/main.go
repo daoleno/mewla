@@ -72,6 +72,7 @@ func run(args []string) error {
 	var tlsCacheDir string
 	var proxyProtocol bool
 	var friendsDB string
+	var friendsOperators string
 	var usageDB string
 	var media friendsMediaFlags
 	var slackClientID string
@@ -101,6 +102,7 @@ func run(args []string) error {
 	flags.StringVar(&tlsCacheDir, "tls-cache", "", "certificate cache directory for -tls-addr (default: acme/ next to -db)")
 	flags.BoolVar(&proxyProtocol, "proxy-protocol", false, "require a PROXY protocol v1 header on -tls-addr connections (only behind the relay's -sni-route-proxy-protocol)")
 	flags.StringVar(&friendsDB, "friends-db", "", "SQLite database of Mewla Friends, mounted under "+friendsvc.PathPrefix+" (off when empty; people are the signed-in Mewla accounts)")
+	flags.StringVar(&friendsOperators, "friends-operators", "", "comma-separated account IDs that may read Friends' operator routes (new reports); none when empty")
 	flags.StringVar(&slackClientID, "slack-client-id", "", "Mewla's Slack app client id (default $MEWLA_ACCOUNT_SLACK_CLIENT_ID); its secret is $MEWLA_ACCOUNT_SLACK_CLIENT_SECRET. Without both, Slack sign-in answers slack_unavailable and everything else runs")
 	flags.StringVar(&usageDB, "usage-db", "", "SQLite database of anonymous usage counts ("+ingest.EventsPath+" from computers, "+ingest.VisitPath+" from mewla.ai); off when empty")
 	media.register(flags)
@@ -215,7 +217,7 @@ func run(args []string) error {
 	handler := http.Handler(service.Handler())
 	maintenanceContext, stopMaintenance := context.WithCancel(context.Background())
 	defer stopMaintenance()
-	friends, closeFriends, err := friendsHandler(maintenanceContext, friendsDB, media, publicURL, accountDirectory{store})
+	friends, closeFriends, err := friendsHandler(maintenanceContext, friendsDB, media, publicURL, accountDirectory{store}, splitList(friendsOperators))
 	if err != nil {
 		return err
 	}
@@ -327,9 +329,20 @@ func run(args []string) error {
 // (docker stop -t) must be longer, or Docker kills the process first.
 const shutdownGrace = 35 * time.Second
 
+// splitList is a comma-separated flag value without blanks.
+func splitList(value string) []string {
+	var list []string
+	for _, item := range strings.Split(value, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			list = append(list, item)
+		}
+	}
+	return list
+}
+
 // friendsHandler is Mewla Friends, mounted under friendsvc.PathPrefix. It runs
 // only when -friends-db is set. The returned func closes its database.
-func friendsHandler(ctx context.Context, databasePath string, media friendsMediaFlags, publicURL string, accounts friendsvc.Accounts) (http.Handler, func(), error) {
+func friendsHandler(ctx context.Context, databasePath string, media friendsMediaFlags, publicURL string, accounts friendsvc.Accounts, operators []string) (http.Handler, func(), error) {
 	none := func() {}
 	if strings.TrimSpace(databasePath) == "" {
 		return nil, none, nil
@@ -346,7 +359,7 @@ func friendsHandler(ctx context.Context, databasePath string, media friendsMedia
 		_ = store.Close()
 		return nil, none, err
 	}
-	config := friendsvc.Config{Store: store, Accounts: accounts}
+	config := friendsvc.Config{Store: store, Accounts: accounts, Operators: operators}
 	if mediaStore != nil { // a nil interface value, not a typed nil, turns media off
 		config.Media = mediaStore
 		config.TempDir = filepath.Dir(databasePath)

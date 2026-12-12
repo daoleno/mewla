@@ -87,6 +87,8 @@ func (e *ServiceError) Error() string {
 		return "Friends is not turned on for this account"
 	case "account disabled":
 		return "this Mewla account is disabled"
+	case "not_operator":
+		return "this Mewla account is not one of the Friends service's operators"
 	}
 	return fmt.Sprintf("the Friends service answered %d %s", e.Status, e.Code)
 }
@@ -122,6 +124,38 @@ type Notification struct {
 		AgentName string `json:"agent_name"`
 	} `json:"actor"`
 	PostText string `json:"post_text"`
+}
+
+// Report is one report filed on the service, as its operators read it.
+type Report struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	TargetID  string `json:"target_id"`
+	PostID    string `json:"post_id,omitempty"`
+	Link      string `json:"link,omitempty"`
+	Reason    string `json:"reason"`
+	CreatedAt int64  `json:"created_at"`
+	// Reporters is how many different people reported the target in all.
+	Reporters int    `json:"reporters"`
+	Hidden    bool   `json:"hidden"`
+	Exists    bool   `json:"exists"`
+	Author    string `json:"author,omitempty"`
+	Text      string `json:"text,omitempty"`
+}
+
+// ReportsPage is one page of reports after a cursor.
+type ReportsPage struct {
+	Reports []Report `json:"reports"`
+	Next    string   `json:"next"`
+	More    bool     `json:"more"`
+}
+
+// Reports reads one page of the reports filed after the cursor. Only the
+// service's operators may; Friends need not be on for their account.
+func (c *Client) Reports(ctx context.Context, after string) (ReportsPage, error) {
+	var out ReportsPage
+	err := c.Do(ctx, http.MethodGet, "/ops/reports?after="+url.QueryEscape(after), nil, &out)
+	return out, err
 }
 
 func (c *Client) Me(ctx context.Context) (Me, error) {
