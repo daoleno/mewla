@@ -3,7 +3,7 @@
   "date": "2026-12-13",
   "highlights": [],
   "fixes": [
-    "Back in Mewla, an agent's screen shows its last picture at once, not a black page and a spinner.",
+    "Back in Mewla, an agent's screen shows its last picture at once; an update keeps its browser's page.",
     "On a Mac, Anywhere pairs after one sign-in, and setup says when your agent needs signing in.",
     "A new Brain chat shows what to try and stays quiet about your computer until you write."
   ]
