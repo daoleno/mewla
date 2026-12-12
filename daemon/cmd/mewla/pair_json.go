@@ -23,6 +23,10 @@ type pairingJSON struct {
 	// Relay); empty with PhoneLink when no phone can reach this computer.
 	PhoneAddress string `json:"phone_address,omitempty"`
 	PhoneLink    string `json:"phone_link,omitempty"`
+	// PhoneRelay is set when PhoneLink goes through Mewla Relay: a phone on
+	// any network reaches this computer with it. Otherwise the phone link is
+	// an address (Wi-Fi, Tailscale) a phone must be able to dial.
+	PhoneRelay bool `json:"phone_relay,omitempty"`
 	// PhoneQR is PhoneLink's QR code: Size modules a side, one string of
 	// '1' (dark) and '0' per row, without the quiet zone. Encoded at level Q,
 	// so the app may cover its centre with the mark (up to a tenth of it).
@@ -51,6 +55,7 @@ func writePairingJSON(w io.Writer, info *control.PairingInfo, links pairingLinks
 		DaemonPublicKey: info.DaemonPublicKey,
 		PhoneAddress:    links.phoneAddress,
 		PhoneLink:       links.phoneLink,
+		PhoneRelay:      links.relay,
 		LocalLink:       links.localLink,
 		LocalBrowser:    links.localBrowser,
 		WifiAddress:     links.wifiAddress,

@@ -143,6 +143,7 @@ type pairingLinks struct {
 	expiresAt    time.Time
 	phoneAddress string // relayLabel or the URL in the QR; empty when no phone can reach this computer
 	phoneLink    string
+	relay        bool // phoneLink goes through Mewla Relay
 	localBrowser string
 	localShort   string // http://127.0.0.1:9876/p/<token>, when the daemon serves it
 	localLink    string // the connect link of this computer's own address: an app on this computer pairs with it

@@ -26,6 +26,12 @@ import (
 // stays answerable as done, and one this daemon does not remember (it
 // restarted while the person was approving) is asked about by its id: the
 // service only answers the computer that started it.
+//
+// A sign-in is the account alone (Friends, Agent Mail) unless the asker wants
+// this computer reachable from anywhere (the Mac app's Pair a phone): then
+// remote access turns on with it, and the relay connects from the saved config.
+// The asker says so on every ask, so a daemon that restarted meanwhile still
+// turns it on.
 
 const (
 	// signInAskTimeout bounds one ask of the service, under the phone's own
@@ -46,6 +52,8 @@ type computerSignIn struct {
 	account string
 	// unreachable is set while the last ask did not reach the service.
 	unreachable bool
+	// remote turns remote access on once the person approves.
+	remote bool
 }
 
 var computerSignIns = struct {
@@ -93,7 +101,7 @@ func signInVerdict(err error) (status int, code string, transient bool) {
 	return http.StatusBadGateway, "signin_unreachable", true
 }
 
-func (s *Server) signInStart(w http.ResponseWriter, ctx context.Context, stateDir string) {
+func (s *Server) signInStart(w http.ResponseWriter, ctx context.Context, stateDir string, remoteOn bool) {
 	serviceURL, caPEM := remote.ServiceURL(), ""
 	if current, ok, _ := remote.LoadAccount(stateDir); ok {
 		serviceURL, caPEM = current.ServiceURL, current.ServiceCAPEM
@@ -128,7 +136,7 @@ func (s *Server) signInStart(w http.ResponseWriter, ctx context.Context, stateDi
 	}
 	usage.Record(stateDir, "login_started", nil)
 	computerSignIns.Lock()
-	computerSignIns.byID[start.LoginID] = &computerSignIn{serviceURL: serviceURL, caPEM: caPEM, client: client}
+	computerSignIns.byID[start.LoginID] = &computerSignIn{serviceURL: serviceURL, caPEM: caPEM, client: client, remote: remoteOn}
 	computerSignIns.Unlock()
 	writeFriendsJSON(w, http.StatusOK, start)
 }
@@ -163,7 +171,7 @@ func (s *Server) signInFor(stateDir, loginID string) (*computerSignIn, error) {
 	return known, nil
 }
 
-func (s *Server) signInPoll(w http.ResponseWriter, ctx context.Context, stateDir, loginID string) {
+func (s *Server) signInPoll(w http.ResponseWriter, ctx context.Context, stateDir, loginID string, remoteOn bool) {
 	login, err := s.signInFor(stateDir, loginID)
 	if err != nil {
 		signInFail(w, http.StatusInternalServerError, "local_error", err)
@@ -174,6 +182,7 @@ func (s *Server) signInPoll(w http.ResponseWriter, ctx context.Context, stateDir
 		return
 	}
 	computerSignIns.Lock()
+	login.remote = login.remote || remoteOn
 	done, account := !login.done.IsZero(), login.account
 	computerSignIns.Unlock()
 	if done {
@@ -212,16 +221,59 @@ func (s *Server) signInPoll(w http.ResponseWriter, ctx context.Context, stateDir
 		signInFail(w, status, code, err)
 		return
 	}
-	// A computer that already has remote access keeps it; a new sign-in from
-	// here is the account alone.
-	_, remoteOn, _ := remote.LoadRemote(stateDir)
-	if err := remote.SaveConfig(stateDir, remote.Config{ServiceURL: login.serviceURL, ServiceCAPEM: login.caPEM, RemoteAccess: remoteOn, Machine: machine}); err != nil {
+	// A computer that already has remote access keeps it; otherwise the
+	// sign-in is the account alone unless the asker wanted it reachable.
+	_, wasOn, _ := remote.LoadRemote(stateDir)
+	computerSignIns.Lock()
+	reachable := wasOn || login.remote
+	computerSignIns.Unlock()
+	if err := remote.SaveConfig(stateDir, remote.Config{ServiceURL: login.serviceURL, ServiceCAPEM: login.caPEM, RemoteAccess: reachable, Machine: machine}); err != nil {
 		signInFail(w, http.StatusInternalServerError, "local_error", fmt.Errorf("save sign-in: %w", err))
 		return
 	}
 	usage.Record(stateDir, "login_finished", nil)
+	if reachable && !wasOn {
+		logger.Info("signed in and remote access on", "account", machine.AccountLogin)
+	}
 	computerSignIns.Lock()
 	login.done, login.account, login.unreachable = time.Now(), machine.AccountLogin, false
 	computerSignIns.Unlock()
 	writeFriendsJSON(w, http.StatusOK, map[string]string{"status": "done", "account": machine.AccountLogin})
+}
+
+// remoteOn makes a computer that is signed in for the account alone (Friends)
+// reachable from anywhere too, with no new sign-in: the service confirms the
+// sign-in still stands, then remote access is saved on and the relay connects.
+// A computer that is not signed in answers signed_out: it signs in first.
+func (s *Server) remoteOn(ctx context.Context, stateDir string) (int, string, error) {
+	current, signedIn, err := remote.LoadAccount(stateDir)
+	if err != nil {
+		return http.StatusInternalServerError, "local_error", err
+	}
+	if !signedIn {
+		return http.StatusConflict, "signed_out", errors.New("this computer is not signed in")
+	}
+	if current.RemoteAccess {
+		return http.StatusOK, "", nil
+	}
+	client, err := remote.NewClient(current.ServiceURL, current.ServiceCAPEM, s.auth)
+	if err != nil {
+		return http.StatusInternalServerError, "local_error", err
+	}
+	ask, cancel := context.WithTimeout(ctx, signInAskTimeout)
+	defer cancel()
+	machine, err := client.Machine(ask)
+	if errors.Is(err, remote.ErrSignedOut) {
+		return http.StatusConflict, "signed_out", errors.New("this computer is no longer signed in")
+	}
+	if err != nil {
+		status, code, _ := signInVerdict(err)
+		return status, code, fmt.Errorf("reach the service: %w", err)
+	}
+	current.Machine, current.RemoteAccess = machine, true
+	if err := remote.SaveConfig(stateDir, current); err != nil {
+		return http.StatusInternalServerError, "local_error", fmt.Errorf("save remote access: %w", err)
+	}
+	logger.Info("remote access turned on", "account", machine.AccountLogin)
+	return http.StatusOK, "", nil
 }

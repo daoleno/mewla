@@ -19,7 +19,7 @@ on run argv
           set identifier to value of attribute "AXIdentifier" of controlRef
         end try
         if identifier is buttonID then
-          if role of controlRef is not "AXButton" then error "Expected a button"
+          if role of controlRef is not in {"AXButton", "AXRadioButton", "AXTab"} then error "Expected a button, not " & (role of controlRef)
           if not (enabled of controlRef) then error "Button is disabled"
           perform action "AXPress" of controlRef
           return "AXPress delivered to " & buttonID

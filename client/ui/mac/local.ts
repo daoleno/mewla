@@ -5,6 +5,7 @@ import { PairingUnreachableError } from "../../core/pairing";
 import { pairWith, readPairingLink } from "../../core/pairFlow";
 import { platform } from "../../core/platform";
 import { getServers, removeServer, saveServer } from "../../core/servers";
+import type { StoredServer } from "../../core/storedServerContract";
 import { checkComputer } from "../../core/settings/computer";
 import { addPairedServer, current, servers, switchTo } from "../session";
 import { isMacApp } from "./app";
@@ -35,6 +36,8 @@ export type DaemonPairing = {
   daemon_public_key: string;
   phone_address?: string;
   phone_link?: string;
+  /** The phone link goes through Mewla Relay: a phone on any network reaches this Mac with it. */
+  phone_relay?: boolean;
   phone_qr?: { size: number; rows: string[] };
   wifi_address?: string;
   wifi_link?: string;
@@ -82,6 +85,11 @@ export function thisMacName(): string {
 /** Whether `server` is this Mac's own daemon (This Mac's page, DESIGN-MAC.md §2.4). */
 export function isThisMac(server: { daemonPublicKey: string } | null | undefined): boolean {
   return Boolean(server && isMacApp() && localDaemonKey() && sameKey(server.daemonPublicKey, localDaemonKey()));
+}
+
+/** This Mac's own entry (its daemon), whichever computer is current. */
+export function thisMacServer(): StoredServer | null {
+  return servers().find((server) => isThisMac(server)) ?? null;
 }
 
 const sameKey = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();

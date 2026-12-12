@@ -3538,7 +3538,7 @@ func runPair(cfg pairConfig, stderr io.Writer) error {
 			if err != nil {
 				return err
 			}
-			links.phoneAddress, links.phoneLink = relayLabel, connectLink
+			links.phoneAddress, links.phoneLink, links.relay = relayLabel, connectLink, true
 		}
 	}
 	if links.phoneLink == "" && links.localBrowser == "" && len(links.httpsBrowser) == 0 {
@@ -3582,7 +3582,7 @@ func runPair(cfg pairConfig, stderr io.Writer) error {
 func applyRemotePairing(links pairingLinks, remoteURL, connectLink, address string, admissionErr error, stderr io.Writer) (pairingLinks, error) {
 	if admissionErr == nil {
 		if connectLink != "" {
-			links.phoneAddress, links.phoneLink = address, connectLink
+			links.phoneAddress, links.phoneLink, links.relay = address, connectLink, true
 		}
 		return links, nil
 	}

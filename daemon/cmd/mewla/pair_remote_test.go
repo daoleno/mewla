@@ -27,19 +27,19 @@ func TestFailedRemoteAdmissionIsNotASilentDirectQR(t *testing.T) {
 	lan := pairingLinks{phoneAddress: "http://192.168.0.73:9876", phoneLink: "mewla://settings?p=AQ-lan"}
 	note.Reset()
 	got, err := applyRemotePairing(lan, remote, "", "", admission, &note)
-	if err != nil || got.phoneLink != lan.phoneLink || !strings.Contains(note.String(), "Remote access pairing unavailable") {
+	if err != nil || got.phoneLink != lan.phoneLink || got.relay || !strings.Contains(note.String(), "Remote access pairing unavailable") {
 		t.Fatalf("lan QR: got %+v err %v note %q", got, err, note.String())
 	}
 
 	// Admission worked: the Link QR replaces the direct one.
 	got, err = applyRemotePairing(direct, remote, "mewla://settings?v=3&p=AMlink", "Remote access, "+remote, nil, &note)
-	if err != nil || got.phoneLink != "mewla://settings?v=3&p=AMlink" || got.phoneAddress != "Remote access, "+remote {
+	if err != nil || got.phoneLink != "mewla://settings?v=3&p=AMlink" || got.phoneAddress != "Remote access, "+remote || !got.relay {
 		t.Fatalf("link QR: got %+v err %v", got, err)
 	}
 
 	// Remote access off: nothing to apply.
 	got, err = applyRemotePairing(direct, "", "", "", nil, &note)
-	if err != nil || got.phoneLink != direct.phoneLink {
+	if err != nil || got.phoneLink != direct.phoneLink || got.relay {
 		t.Fatalf("remote off: got %+v err %v", got, err)
 	}
 }

@@ -107,13 +107,19 @@ async function roundTrip(socket: WebSocket, id: string) {
 try {
   await proveOff("Fresh install answers locally with LAN off.");
   await observeOff("fresh install");
-  await until("no trusted LAN consent from cat menu", () => inspect("consent").status === 0);
+  // Anywhere first: a Mac that is not signed in offers the sign-in, never a code a phone off this Wi‑Fi cannot use.
+  await until("Anywhere did not offer the sign-in from the cat menu", () => inspect("sign-in").status === 0);
+  copyFileSync(screen, join(out, "06-pair-anywhere.png"));
+  console.log(pressButton("Mewla", "pair-phone-way-wifi"));
+  await until("no trusted LAN consent under This Wi-Fi", () => inspect("consent").status === 0);
   copyFileSync(screen, join(out, "06-pair-consent.png"));
-  console.log(pressButton("Mewla", "pair-lan-cancel"));
-  await until("Cancel left the sheet open", () => inspect("closed").status === 0);
-  await proveOff("Cancel kept LAN off.");
+  console.log(pressButton("Mewla", "pair-phone-close"));
+  await until("Close left the sheet open", () => inspect("closed").status === 0);
+  await proveOff("Closing kept LAN off.");
   fromFile();
-  await until("File did not open trusted LAN consent", () => inspect("consent").status === 0);
+  await until("File did not open Pair a phone", () => inspect("sign-in").status === 0);
+  console.log(pressButton("Mewla", "pair-phone-way-wifi"));
+  await until("File did not reach trusted LAN consent", () => inspect("consent").status === 0);
   console.log(pressButton("Mewla", "pair-lan-allow"));
   await until("LAN listener did not open", httpLAN, 120);
   const decodedFile = join(privateDir, "decoded");

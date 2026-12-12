@@ -13,8 +13,9 @@ const pairing = {
   expires_at: "2099-01-01T00:00:00Z",
   daemon_id: "a".repeat(64),
   daemon_public_key: "b".repeat(64),
-  phone_address: "http://192.168.1.20:9876",
+  phone_address: "Mewla Relay",
   phone_link: "mewla://settings?p=phone",
+  phone_relay: true,
   phone_qr: qr,
   wifi_address: "http://192.168.1.30:9876",
   wifi_link: "mewla://settings?p=wifi",
@@ -311,25 +312,88 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => app.storage()["mewla:terminal_font_size"] === "14");
   }, 30_000);
 
-  test("a fresh Mac enables trusted LAN only after consent", async () => {
+  test("a fresh Mac enables trusted LAN only after consent, under This Wi‑Fi", async () => {
     let enabled = false;
     const host = macHost({ pairPhone: true });
     const handlers = {
       ...host.handlers,
       "app.pairing": () => enabled
-        ? { ...pairing, mac_lan: true }
+        ? { ...pairing, mac_lan: true, phone_link: pairing.wifi_link, phone_relay: undefined }
         : { daemon_id: pairing.daemon_id, daemon_public_key: pairing.daemon_public_key, expires_at: pairing.expires_at, local_link: pairing.local_link, mac_lan: false },
       "app.setLAN": ({ enabled: choice }: { enabled: boolean }) => { enabled = choice; },
     };
     const app = await open(APP, { platform: "macos", width: 720, height: 560, storage: paired, host: { ...host, handlers } });
-    await app.waitFor("id:pair-lan-cancel");
-    await app.press("id:pair-lan-cancel");
+    // Anywhere first: a Mac that is not signed in offers the sign-in, never a Wi‑Fi code.
+    await app.waitFor("id:pair-phone-sign-in", { timeout: 15_000 });
+    await app.press("text:This Wi‑Fi");
+    await app.waitFor("id:pair-lan-allow");
+    await app.press("id:pair-phone-close");
     expect(enabled).toBe(false);
     await app.keyboard.press("mod+5");
     await app.press("id:pair-phone-row");
+    await app.press("text:This Wi‑Fi");
     await app.press("id:pair-lan-allow");
     await app.waitFor("id:pair-phone-qr");
     expect(enabled).toBe(true);
+    // The LAN code is This Wi‑Fi's only: Anywhere still offers the sign-in.
+    await app.press("text:Anywhere");
+    await app.waitFor("id:pair-phone-sign-in");
+    expect(app.shows("id:pair-phone-qr")).toBe(false);
+  }, 30_000);
+
+  // The 12-13 gap (8 of 10 early Mac installs never signed in to the relay): Anywhere signs the Mac in with the device
+  // code, remote access on, and then shows Mewla Relay's code.
+  test("Anywhere signs a Mac in with remote access on, then shows Mewla Relay's code", async () => {
+    const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    let signedIn = false;
+    const asks: Record<string, unknown>[] = [];
+    const host = macHost({ pairPhone: true });
+    const lanOnly = { ...pairing, phone_link: pairing.wifi_link, phone_relay: undefined };
+    const handlers = { ...host.handlers, "app.pairing": () => (signedIn ? pairing : lanOnly) };
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: { ...host, handlers },
+      network: {
+        "GET http://127.0.0.1:1/friends": () => json({ signed_in: signedIn, remote_access: signedIn, enabled: false, drafts: [], max_drafts: 5 }),
+        "POST http://127.0.0.1:1/friends": (request: { body?: string | null }) => {
+          const ask = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
+          asks.push(ask);
+          if (ask.op === "login_start") return json({ login_id: "L1", user_code: "K7QD-2MXP", verification_uri: "https://connect.mewla.ai/device", interval_seconds: 2, expires_at_ms: Date.now() + 900_000 });
+          signedIn = true;
+          return json({ status: "done", account: "me" });
+        },
+      },
+    });
+    await app.waitFor("id:pair-phone-dialog >> id:pair-phone-sign-in", { timeout: 15_000 });
+    expect(app.shows("id:pair-phone-qr")).toBe(false);
+    await app.press("id:pair-phone-sign-in");
+    await app.waitFor("text:K7QD-2MXP", { timeout: 5_000 });
+    expect(app.shows("text:Enter it at connect.mewla.ai")).toBe(true);
+    await app.waitFor("id:pair-phone-qr", { timeout: 10_000 });
+    expect(asks.map((ask) => [ask.op, ask.remote])).toEqual([["login_start", true], ["login_poll", true]]);
+  }, 30_000);
+
+  test("a Mac signed in for Friends alone reaches anywhere with one press, no new sign-in", async () => {
+    const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    let remote = false;
+    const ops: unknown[] = [];
+    const host = macHost({ pairPhone: true });
+    const handlers = { ...host.handlers, "app.pairing": () => (remote ? pairing : { ...pairing, phone_relay: undefined }) };
+    const status = () => ({ signed_in: true, account: "me", remote_access: remote, enabled: true, drafts: [], max_drafts: 5 });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: { ...host, handlers },
+      network: {
+        "GET http://127.0.0.1:1/friends": () => json(status()),
+        "POST http://127.0.0.1:1/friends": (request: { body?: string | null }) => {
+          ops.push((JSON.parse(request.body ?? "{}") as { op: string }).op);
+          remote = true;
+          return json(status());
+        },
+      },
+    });
+    await app.waitFor("id:pair-phone-dialog >> id:pair-phone-turn-on", { timeout: 15_000 });
+    await app.press("id:pair-phone-turn-on");
+    await app.waitFor("id:pair-phone-qr", { timeout: 10_000 });
+    expect(ops).toEqual(["remote_on"]);
   }, 30_000);
 
   test("This Mac (⌘5): no hero cat on wide, Phones and browsers first, and Pair a phone opens the dialog", async () => {

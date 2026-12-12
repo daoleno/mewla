@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { StoredServer } from "../storedServerContract";
-import { ownEntryPlan, phonesAndBrowsers, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
+import { anywhereState, ownEntryPlan, phonesAndBrowsers, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
 
 const now = new Date(2026, 10, 20, 14, 5);
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m).toISOString();
@@ -90,5 +90,22 @@ describe("thisMacSays: one rule for the pane, the row and the starting window", 
     expect(thisMacSays({ problem: "", state: { entry: "current", kind: "online" }, words: "Online" })).toBe("Online");
     expect(thisMacSays({ problem: "", state: { entry: "current", kind: "connecting" }, words: "Connecting…" })).toBe("Connecting…");
     expect(thisMacSays({ problem: "", state: { entry: "other", check: "unpaired" }, words: "Pair again" })).toBe("Pair again");
+  });
+});
+
+// The 12-13 gap: Anywhere showed a Wi‑Fi code (after Allow trusted LAN) on a Mac no phone could reach off that Wi‑Fi.
+describe("Pair a phone's Anywhere", () => {
+  const relay = { phone_link: "mewla://settings?v=3&p=relay", phone_relay: true };
+  const lan = { phone_link: "mewla://settings?p=lan" };
+  test("the code only when it goes through Mewla Relay", () => {
+    expect(anywhereState(relay, { signed_in: true, remote_access: true })).toBe("code");
+    expect(anywhereState(lan, { signed_in: true, remote_access: true })).toBe("connecting");
+  });
+  test("a Mac that is not signed in offers the sign-in, whatever Wi‑Fi code it has", () => {
+    expect(anywhereState(lan, { signed_in: false })).toBe("sign_in");
+    expect(anywhereState(null, null)).toBe("sign_in");
+  });
+  test("signed in for Friends alone: remote access turns on with no new sign-in", () => {
+    expect(anywhereState(lan, { signed_in: true, remote_access: false })).toBe("turn_on");
   });
 });

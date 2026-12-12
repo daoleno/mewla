@@ -33,8 +33,10 @@ type friendsAction struct {
 	PetID     string `json:"pet_id,omitempty"`
 	TZ        string `json:"tz,omitempty"`
 	LoginID   string `json:"login_id,omitempty"`
-	DraftID   string `json:"draft_id,omitempty"`
-	Text      string `json:"text,omitempty"`
+	// Remote asks a sign-in to make this computer reachable from anywhere too.
+	Remote  bool   `json:"remote,omitempty"`
+	DraftID string `json:"draft_id,omitempty"`
+	Text    string `json:"text,omitempty"`
 	// Enabled is a pointer so a request that only sets Media leaves auto-post alone.
 	Enabled *bool `json:"enabled,omitempty"`
 	// Media is the auto-post attachment choice; absent leaves it as it is.
@@ -210,9 +212,15 @@ func (s *Server) friendsAction(w http.ResponseWriter, r *http.Request, action fr
 	defer cancel()
 	switch action.Op {
 	case "login_start":
-		s.signInStart(w, ctx, local.StateDir)
+		s.signInStart(w, ctx, local.StateDir, action.Remote)
 	case "login_poll":
-		s.signInPoll(w, ctx, local.StateDir, action.LoginID)
+		s.signInPoll(w, ctx, local.StateDir, action.LoginID, action.Remote)
+	case "remote_on":
+		if status, code, err := s.remoteOn(ctx, local.StateDir); err != nil {
+			signInFail(w, status, code, err)
+			return
+		}
+		s.writeFriendsStatus(w, ctx)
 	case "enable":
 		if _, err := local.Enable(ctx, strings.TrimSpace(action.AgentName), strings.TrimSpace(action.PetID), action.TZ); err != nil {
 			friendsFail(w, err)

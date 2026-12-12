@@ -41,10 +41,10 @@ func signInStandIn(t *testing.T, loginID string, answers ...string) *httptest.Se
 				w.WriteHeader(http.StatusGone)
 				_ = json.NewEncoder(w).Encode(map[string]any{"error": "expired"})
 			case "complete":
-				_ = json.NewEncoder(w).Encode(map[string]any{"status": "complete", "machine": remote.Machine{
-					MachineID: "m1", AccountLogin: "owner", Hostname: "quiet-otter-1a2b.mewla.test", Label: "quiet-otter-1a2b", RouteID: strings.Repeat("ab", 16),
-					Relays: []remote.Relay{{Name: "r1", ControlAddress: "127.0.0.1:1", ControlServerName: "relay.test", ClientDomain: "mewla.test", ClientPort: 443}}}})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "complete", "machine": standInMachine})
 			}
+		case "/v1/machine":
+			_ = json.NewEncoder(w).Encode(standInMachine)
 		default:
 			http.NotFound(w, r)
 		}
@@ -54,6 +54,10 @@ func signInStandIn(t *testing.T, loginID string, answers ...string) *httptest.Se
 	return service
 }
 
+var standInMachine = remote.Machine{
+	MachineID: "m1", AccountLogin: "owner", Hostname: "quiet-otter-1a2b.mewla.test", Label: "quiet-otter-1a2b", RouteID: strings.Repeat("ab", 16),
+	Relays: []remote.Relay{{Name: "r1", ControlAddress: "127.0.0.1:1", ControlServerName: "relay.test", ClientDomain: "mewla.test", ClientPort: 443}}}
+
 type signInAnswer struct {
 	code        int
 	status      string
@@ -62,9 +66,14 @@ type signInAnswer struct {
 }
 
 func askSignIn(t *testing.T, srv *Server, stateDir, loginID string) signInAnswer {
+	return askSignInFor(t, srv, stateDir, loginID, false)
+}
+
+// askSignInFor asks as the Mac's Pair a phone does when remoteOn.
+func askSignInFor(t *testing.T, srv *Server, stateDir, loginID string, remoteOn bool) signInAnswer {
 	t.Helper()
 	recorder := httptest.NewRecorder()
-	srv.signInPoll(recorder, context.Background(), stateDir, loginID)
+	srv.signInPoll(recorder, context.Background(), stateDir, loginID, remoteOn)
 	var body struct {
 		Status      string `json:"status"`
 		Unreachable bool   `json:"unreachable"`
@@ -83,7 +92,7 @@ func TestOneLostAskDoesNotEndTheSignIn(t *testing.T) {
 	manager, _, _ := sessionFileAuthFixture(t)
 	srv := New(manager, nil, nil, nil, nil, nil, nil)
 	start := httptest.NewRecorder()
-	srv.signInStart(start, context.Background(), manager.StorageDir())
+	srv.signInStart(start, context.Background(), manager.StorageDir(), false)
 	if start.Code != http.StatusOK {
 		t.Fatalf("start = %d %s", start.Code, start.Body)
 	}
@@ -112,7 +121,7 @@ func TestASignInEndsOnTheServicesVerdict(t *testing.T) {
 	signInStandIn(t, loginID, "pending", "expired")
 	manager, _, _ := sessionFileAuthFixture(t)
 	srv := New(manager, nil, nil, nil, nil, nil, nil)
-	srv.signInStart(httptest.NewRecorder(), context.Background(), manager.StorageDir())
+	srv.signInStart(httptest.NewRecorder(), context.Background(), manager.StorageDir(), false)
 	if got := askSignIn(t, srv, manager.StorageDir(), loginID); got.status != "pending" {
 		t.Fatalf("first ask = %+v", got)
 	}
@@ -140,7 +149,7 @@ func TestASignInStartWithNoAnswerSaysSo(t *testing.T) {
 	manager, _, _ := sessionFileAuthFixture(t)
 	srv := New(manager, nil, nil, nil, nil, nil, nil)
 	recorder := httptest.NewRecorder()
-	srv.signInStart(recorder, context.Background(), manager.StorageDir())
+	srv.signInStart(recorder, context.Background(), manager.StorageDir(), false)
 	if recorder.Code != http.StatusBadGateway || !strings.Contains(recorder.Body.String(), `"signin_unreachable"`) {
 		t.Fatalf("start with the service gone = %d %s", recorder.Code, recorder.Body)
 	}
@@ -159,8 +168,82 @@ func TestASignInStartTheServiceRefusedIsNotRetried(t *testing.T) {
 	manager, _, _ := sessionFileAuthFixture(t)
 	srv := New(manager, nil, nil, nil, nil, nil, nil)
 	recorder := httptest.NewRecorder()
-	srv.signInStart(recorder, context.Background(), manager.StorageDir())
+	srv.signInStart(recorder, context.Background(), manager.StorageDir(), false)
 	if recorder.Code != http.StatusBadGateway || !strings.Contains(recorder.Body.String(), `"signin_unavailable"`) {
 		t.Fatalf("start the service refused = %d %s", recorder.Code, recorder.Body)
+	}
+}
+
+// remoteAccessOn reads whether the computer is reachable through the relay.
+func remoteAccessOn(t *testing.T, stateDir string) bool {
+	t.Helper()
+	_, on, err := remote.LoadRemote(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return on
+}
+
+// The Mac app's Pair a phone signs the Mac in to be reached from anywhere: the
+// approval turns remote access on with the account. Friends' sign-in (no
+// remote asked) stays the account alone.
+func TestASignInForAnywhereTurnsRemoteAccessOn(t *testing.T) {
+	for _, reach := range []bool{true, false} {
+		loginID := strings.Repeat("c5", 16)
+		signInStandIn(t, loginID, "pending", "complete")
+		manager, _, _ := sessionFileAuthFixture(t)
+		srv := New(manager, nil, nil, nil, nil, nil, nil)
+		start := httptest.NewRecorder()
+		srv.signInStart(start, context.Background(), manager.StorageDir(), reach)
+		if start.Code != http.StatusOK {
+			t.Fatalf("start = %d %s", start.Code, start.Body)
+		}
+		for range 2 {
+			askSignInFor(t, srv, manager.StorageDir(), loginID, reach)
+		}
+		if _, signedIn, _ := remote.LoadAccount(manager.StorageDir()); !signedIn {
+			t.Fatalf("remote %v: not signed in", reach)
+		}
+		if got := remoteAccessOn(t, manager.StorageDir()); got != reach {
+			t.Fatalf("remote asked %v: remote access on = %v", reach, got)
+		}
+	}
+}
+
+// A daemon that restarted while the person approved still turns remote access
+// on: the Mac asks for it on every poll, not only at the start.
+func TestAnAnywhereSignInSurvivesADaemonRestart(t *testing.T) {
+	loginID := strings.Repeat("c6", 16)
+	signInStandIn(t, loginID, "complete")
+	manager, _, _ := sessionFileAuthFixture(t)
+	restarted := New(manager, nil, nil, nil, nil, nil, nil)
+	if got := askSignInFor(t, restarted, manager.StorageDir(), loginID, true); got.status != "done" {
+		t.Fatalf("after restart = %+v", got)
+	}
+	if !remoteAccessOn(t, manager.StorageDir()) {
+		t.Fatal("remote access stayed off")
+	}
+}
+
+// A computer signed in for Friends alone is one ask from being reached
+// anywhere, with no new sign-in; one that is not signed in is told to sign in.
+func TestRemoteOnNeedsOnlyTheSignInThatStands(t *testing.T) {
+	signInStandIn(t, strings.Repeat("c7", 16), "complete")
+	manager, _, _ := sessionFileAuthFixture(t)
+	srv := New(manager, nil, nil, nil, nil, nil, nil)
+	if status, code, err := srv.remoteOn(context.Background(), manager.StorageDir()); err == nil || status != http.StatusConflict || code != "signed_out" {
+		t.Fatalf("signed out: %d %q %v", status, code, err)
+	}
+	if err := remote.SaveConfig(manager.StorageDir(), remote.Config{ServiceURL: remote.ServiceURL(), Machine: standInMachine}); err != nil {
+		t.Fatal(err)
+	}
+	if remoteAccessOn(t, manager.StorageDir()) {
+		t.Fatal("an account-only sign-in reads remote on")
+	}
+	if status, code, err := srv.remoteOn(context.Background(), manager.StorageDir()); err != nil || status != http.StatusOK {
+		t.Fatalf("signed in: %d %q %v", status, code, err)
+	}
+	if !remoteAccessOn(t, manager.StorageDir()) {
+		t.Fatal("remote access stayed off")
 	}
 }

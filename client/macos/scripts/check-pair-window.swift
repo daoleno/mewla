@@ -25,6 +25,7 @@ case "qr": exit(title && link ? 0 : 1)
 case "connections": exit(lines.contains("phones reach this mac") ? 0 : 1)
 case "no-code": exit((barcode.results ?? []).isEmpty ? 0 : 1)
 case "consent": exit(title && !link && lines.contains("allow trusted lan") ? 0 : 1)
+case "sign-in": exit(title && !link && lines.contains { $0.contains("sign in to reach this mac") } ? 0 : 1)
 case "scan":
     guard title, let qr, let value = qr.payloadStringValue,
           lines.contains(where: { $0.range(of: #"(1[0-5]|[0-9]):[0-5][0-9] left"#, options: .regularExpression) != nil }) else { exit(1) }

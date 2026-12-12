@@ -73,21 +73,29 @@ async function signInRequest<T>(server: StoredServer, action: Record<string, unk
   }
 }
 
-/** Starts the same sign-in `mewla login` does, on the computer. */
-export function startComputerSignIn(server: StoredServer): Promise<LoginStart> {
-  return signInRequest<LoginStart>(server, { op: "login_start" });
+/**
+ * Starts the same sign-in `mewla login` does, on the computer. With `remote` (the Mac's Pair a phone) the approval
+ * also makes the computer reachable from anywhere, through Mewla Relay; otherwise it is the account alone (Friends).
+ */
+export function startComputerSignIn(server: StoredServer, remote = false): Promise<LoginStart> {
+  return signInRequest<LoginStart>(server, { op: "login_start", ...(remote ? { remote } : {}) });
 }
 
 /** One ask whether the person approved: an ask that got no answer says which way it went unanswered. */
-export async function pollComputerSignIn(server: StoredServer, loginId: string): Promise<SignInAnswer> {
+export async function pollComputerSignIn(server: StoredServer, loginId: string, remote = false): Promise<SignInAnswer> {
   try {
-    const result = await signInRequest<{ status: string; unreachable?: boolean }>(server, { op: "login_poll", login_id: loginId });
+    const result = await signInRequest<{ status: string; unreachable?: boolean }>(server, { op: "login_poll", login_id: loginId, ...(remote ? { remote } : {}) });
     if (result.status === "done") return "done";
     return result.unreachable ? "unreachable" : "pending";
   } catch (reason) {
     if (reason instanceof SignInNoAnswer) return reason.trouble;
     throw reason;
   }
+}
+
+/** Makes a computer signed in for the account alone (Friends) reachable from anywhere too, with no new sign-in. */
+export function turnRemoteAccessOn(server: StoredServer): Promise<FriendsStatus> {
+  return friendsAction(server, { op: "remote_on" });
 }
 
 /** Creates (or turns back on) the Friends person, named after this phone's pet. */

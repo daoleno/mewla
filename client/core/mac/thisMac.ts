@@ -94,3 +94,21 @@ export function thisMacSays(input: { problem: string; state: ThisMacState; words
   if (state.check === "online") return input.words.startsWith("Online") ? input.words : "Online";
   return /^(Offline|Can't connect)\b/.test(input.words) ? NOT_RUNNING : input.words;
 }
+
+/**
+ * What Pair a phone's Anywhere shows (DESIGN-MAC.md §2.4): the code only when it goes through Mewla Relay (a phone on
+ * any network reaches this Mac with it). A Mac that is not signed in offers the sign-in; one signed in for the
+ * account alone (Friends) turns remote access on; one with remote access on whose relay is not up yet is connecting.
+ * A Wi‑Fi or other address is never shown as Anywhere: it is This Wi‑Fi's.
+ */
+export type AnywhereState = "code" | "connecting" | "turn_on" | "sign_in";
+
+export function anywhereState(
+  pairing: { phone_link?: string; phone_relay?: boolean } | null,
+  account: { signed_in: boolean; remote_access?: boolean } | null,
+): AnywhereState {
+  if (pairing?.phone_relay && pairing.phone_link) return "code";
+  if (account?.signed_in && account.remote_access) return "connecting";
+  if (account?.signed_in) return "turn_on";
+  return "sign_in";
+}
