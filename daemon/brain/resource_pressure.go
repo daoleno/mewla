@@ -93,7 +93,8 @@ func (s *Service) RouteResourcePressure(event watcher.ResourcePressureEvent) err
 	if err != nil {
 		return err
 	}
-	payload, err := json.Marshal(compactResourcePressureEvent(event))
+	brief := compactResourcePressureEvent(event)
+	payload, err := json.Marshal(brief)
 	if err != nil {
 		return err
 	}
@@ -126,7 +127,7 @@ func (s *Service) RouteResourcePressure(event watcher.ResourcePressureEvent) err
 	if !s.store.PersonHasSpoken() {
 		// Brain takes it after the person's first message; until then the
 		// tray says what crossed, and answering it is that first message.
-		line := heldResourceLine(event)
+		line := heldResourceLine(brief)
 		if _, err = s.store.UpdateWork(id, WorkUpdate{Question: &line}); err != nil {
 			return err
 		}

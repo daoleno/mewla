@@ -104,7 +104,8 @@ outside agent's inputs don't count), Brain is not handed the event: a first
 run's empty thread shows what to try instead of Brain talking about the disk.
 The Work is still made, and the tray shows it under Needs you with what crossed
 ("Disk / is 69% full."). The person's first message, or their answer on that
-card, hands Brain the event.
+card, hands Brain the event, and the line leaves the card: what stays in Needs
+you is what Brain asks.
 
 Memory PSI uses the one-minute average (`avg60`) and counts only while host
 memory is scarce: available memory at or below the elevated availability

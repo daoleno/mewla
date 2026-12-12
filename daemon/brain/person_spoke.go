@@ -1,10 +1,9 @@
 package brain
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
-
-	"github.com/daoleno/mewla/daemon/watcher"
 )
 
 // machineReceiptPrefixes name the inputs to Brain that no person wrote:
@@ -68,20 +67,22 @@ func (s *Service) PersonHasSpoken() bool {
 }
 
 // heldResourceLine is the tray's line for a resource alert Brain has not
-// taken yet: what crossed, in a few words.
-func heldResourceLine(event watcher.ResourcePressureEvent) string {
-	for _, signal := range event.Crossed {
+// taken yet: what crossed, in a few words. It is read from the event Brain
+// is handed (resourcePressureBrief), so the claim can tell the daemon's line
+// from a question Brain asked since.
+func heldResourceLine(brief resourcePressureBrief) string {
+	for _, signal := range brief.Crossed {
 		if mount, ok := strings.CutPrefix(signal.Name, "disk.free_percent:"); ok {
 			return fmt.Sprintf("Disk %s is %.0f%% full.", mount, 100-signal.Value)
 		}
 	}
-	if warning := strings.TrimSpace(event.Warning); warning != "" {
+	if warning := strings.TrimSpace(brief.Warning); warning != "" {
 		if sentence, _, cut := strings.Cut(warning, ": "); cut {
 			return sentence + "."
 		}
 		return warning
 	}
-	for _, signal := range event.Crossed {
+	for _, signal := range brief.Crossed {
 		switch {
 		case strings.HasPrefix(signal.Name, "memory."):
 			return "Memory is running low."
@@ -89,5 +90,15 @@ func heldResourceLine(event watcher.ResourcePressureEvent) string {
 			return fmt.Sprintf("CPU is %.0f%% busy.", signal.Value)
 		}
 	}
-	return "This computer is under " + string(event.State) + " resource pressure."
+	return "This computer is under " + string(brief.State) + " resource pressure."
+}
+
+// heldResourceLineOf is heldResourceLine of a resource_pressure event's
+// details, or "" when they do not parse.
+func heldResourceLineOf(detailsJSON string) string {
+	var brief resourcePressureBrief
+	if json.Unmarshal([]byte(detailsJSON), &brief) != nil {
+		return ""
+	}
+	return heldResourceLine(brief)
 }

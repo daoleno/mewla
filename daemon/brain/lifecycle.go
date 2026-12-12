@@ -2869,6 +2869,14 @@ func (s *Store) ClaimNextReviewAction(hostSessionID string) (WorkReviewAction, b
 		return WorkReviewAction{}, false, err
 	}
 	item := &database.BrainWork[itemIndex]
+	if claimed.Review != nil && heldReviewReasons[claimed.Review.Reason] && item.Question != "" {
+		// The line the tray showed while the alert waited for the person's
+		// first message is the daemon's, not Brain's question: Brain has the
+		// alert now and asks what it decides to.
+		if held, ok := reviewActionFromReview(database, item.Review); ok && heldResourceLineOf(held.DetailsJSON) == item.Question {
+			*item = applyWorkQuestion(*item, new(string), nil, nil, s.nowUTC())
+		}
+	}
 	if err := s.persistPresentationLocked(database); err != nil {
 		return WorkReviewAction{}, false, err
 	}

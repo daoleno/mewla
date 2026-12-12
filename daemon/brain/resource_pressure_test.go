@@ -207,6 +207,52 @@ func TestAResourceAlertWaitsForThePersonsFirstMessage(t *testing.T) {
 	if input, ok := work.ParseCanonicalDirectWorkEventInput(last.text); !ok || input.ResourcePressure == nil {
 		t.Fatalf("Brain did not get the alert after the first message: %+v", fw.sentCalls)
 	}
+	// The tray's line was the daemon's: Brain asks what it decides to.
+	if item, err := store.Work(id); err != nil || item.Question != "" {
+		t.Fatalf("the held line outlived the hold: %q %v", item.Question, err)
+	}
+}
+
+// Answering the tray card is the person's first message: Brain gets the
+// answer about the alert and the alert itself.
+func TestAnsweringAHeldResourceAlertHandsItToBrain(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const hostID = "brain-host:@answer-card"
+	if err := store.SetChatState(ChatState{ThreadID: "answer-card-thread"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHostSession(hostID, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	fw := &fakeWatcher{
+		sessions:         map[string]*classifier.Worker{hostID: {ID: hostID, Hidden: true, State: classifier.StateDone}},
+		ownedGenerations: map[string]string{hostID: "host-generation"},
+		outcomes:         map[string]watcher.InputOutcome{},
+		turnStore:        store,
+	}
+	service := newTestService(t, store, fw, nil)
+	now := time.Now().UTC()
+	if err := service.RouteResourcePressure(watcher.ResourcePressureEvent{State: watcher.PressureElevated, PreviousState: watcher.PressureNormal, SampledAt: now,
+		Warning: "Only 1.2 GiB of memory and swap is left before the kernel's OOM killer kills a process: an emulator or VM start takes 2-5 GiB of it."}); err != nil {
+		t.Fatal(err)
+	}
+	id := resourcePressureWorkPrefix + now.Format("20060102T150405.000000000Z")
+	if item, _ := store.Work(id); item.Question != "Only 1.2 GiB of memory and swap is left before the kernel's OOM killer kills a process." {
+		t.Fatalf("the tray card: %q", item.Question)
+	}
+	if _, err := service.ActOnWork(WorkUserActionRequest{WorkID: id, Kind: WorkUserReply, Text: "Free some memory"}); err != nil {
+		t.Fatal(err)
+	}
+	if !store.PersonHasSpoken() {
+		t.Fatal("an answer on the card did not count")
+	}
+	requireReviewDelivered(t, store, id)
+	if item, _ := store.Work(id); item.Question != "" {
+		t.Fatalf("the card stays after the answer: %q", item.Question)
+	}
 }
 
 // personHasSpoken records one message a person sent Brain, so the machine's
