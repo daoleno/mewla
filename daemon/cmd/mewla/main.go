@@ -559,7 +559,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// Started by hand at a terminal: what Brain's agent is missing is said
 	// there too, one next step, as the phone says it.
 	if stderrIsPersonsTerminal() {
-		teller := &hostProblemTeller{w: stderr, stateDir: cfg.stateDir, install: func(id string) string { return "mewla deps -agent " + id + " -state-dir " + cfg.stateDir }}
+		teller := &hostProblemTeller{w: stderr, stateDir: cfg.stateDir, install: func(id string) string { return "mewla deps -agent " + id + stateDirFlag(cfg.stateDir) }}
 		brainService.OnHostProblem(teller.tell)
 	}
 	brainService.SetWorkJudge(brain.NewHeadlessJudge(brainService.HostExecutor, filepath.Join(brainRoot, "judge")))
