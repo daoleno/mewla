@@ -24,6 +24,20 @@ const cases = [
   [{ path: "/pets/x", referrer: "https://intranet.corp.example/secret" }, '{"page":"other","ref":"other"}'],
   [{ path: "/", referrer: "https://evilgithub.com/" }, '{"page":"home","ref":"other"}'],
 ];
+// Communities: the bare host and its subdomains land in the same word; a look-alike does not.
+for (const [url, ref] of [
+  ["https://v2ex.com/t/1", "v2ex"], ["https://www.v2ex.com/t/1", "v2ex"],
+  ["https://news.ycombinator.com/item?id=1", "hackernews"],
+  ["https://www.reddit.com/r/ClaudeCode/", "reddit"], ["https://old.reddit.com/r/codex/", "reddit"],
+  ["https://linux.do/t/topic/1", "linuxdo"],
+  ["https://okjike.com/originalPosts/1", "jike"], ["https://m.okjike.com/originalPosts/1", "jike"], ["https://web.okjike.com/", "jike"],
+  ["https://www.zhihu.com/question/1", "zhihu"], ["https://zhuanlan.zhihu.com/p/1", "zhihu"],
+  ["https://juejin.cn/post/1", "juejin"],
+  ["https://sspai.com/post/1", "sspai"],
+  ["https://www.bilibili.com/video/BV1", "bilibili"], ["https://m.bilibili.com/video/BV1", "bilibili"],
+  ["https://space.bilibili.com/1", "bilibili"], ["https://b23.tv/abc", "bilibili"],
+  ["https://notlinux.do/", "other"], ["https://fakebilibili.com/", "other"], ["https://linux.do.example/", "other"],
+]) cases.push([{ path: "/", referrer: url }, `{"page":"home","ref":"${ref}"}`]);
 let fail = 0;
 for (const [input, want] of cases) {
   const { sent } = run(input);

@@ -8,6 +8,8 @@
     "github.com": "github", "google.": "google", "bing.com": "bing", "duckduckgo.com": "duckduckgo", "baidu.com": "baidu",
     "x.com": "x", "t.co": "x", "twitter.com": "x", "news.ycombinator.com": "hackernews", "reddit.com": "reddit",
     "v2ex.com": "v2ex", "producthunt.com": "producthunt", "linkedin.com": "linkedin", "youtube.com": "youtube",
+    "linux.do": "linuxdo", "okjike.com": "jike", "zhihu.com": "zhihu", "juejin.cn": "juejin", "sspai.com": "sspai",
+    "bilibili.com": "bilibili", "b23.tv": "bilibili",
   };
 
   const off = () => navigator.doNotTrack === "1" || window.doNotTrack === "1" || navigator.globalPrivacyControl === true || location.hostname !== "mewla.ai";
