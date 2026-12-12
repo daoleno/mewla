@@ -311,7 +311,7 @@ h2{font-size:35px}
 .widgets picture:nth-child(2){width:46%;border-radius:21%;transform:rotate(4deg)}
 .mac{grid-column:span 2}
 .mac button{border-radius:4% 3% 4% 3%;overflow:hidden}
-.mac button:after{content:"";position:absolute;left:60%;top:-.3%;width:5.5%;height:5%;border:2px solid var(--accent);border-radius:50%;transform:rotate(-13deg)}
+.mac button:after{content:"";position:absolute;left:61.7%;top:-.3%;width:6%;height:6%;border:2px solid var(--accent);border-radius:50%;transform:rotate(-13deg)}
 .web{grid-column:span 2}
 .web button{border-radius:3% 2.4% 3% 2% / 4%;padding:4.5% 1% 1%}
 .web button:before{content:"";position:absolute;top:2%;left:2.6%;width:1.5%;aspect-ratio:1;border-radius:50%;background:currentColor;box-shadow:1em 0,2em 0}
