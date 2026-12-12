@@ -22,6 +22,9 @@ name: Mewla for Mac moves teams (proof)
 
 on:
   workflow_dispatch:
+  # A workflow only on a branch cannot be dispatched: a push to the move's branch runs it.
+  push:
+    branches: ["mac-app/move-*"]
 
 permissions:
   contents: read
