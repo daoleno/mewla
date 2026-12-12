@@ -18,6 +18,16 @@ async function app() {
   return opened;
 }
 
+// 12-13: a stranger's first Brain screen is a greeting with what to try, not the agent narrating its start.
+describe("Brain's empty thread", () => {
+  test("offers what to try first; a tap puts it in the composer", async () => {
+    const a = await app();
+    expect(a.shows("id:brain-starters")).toBe(true);
+    await a.press("id:brain-starter-2");
+    await a.waitUntil(() => a.value("id:composer") === "Remind me at 6 pm to stretch", { timeout: 5_000 });
+  }, 20_000);
+});
+
 describe("a draft survives a page pushed over its chat (SPEC §3.8)", () => {
   test("home: typed, a Session opened from the tray, Back: the text is still there", async () => {
     const a = await app();

@@ -3019,13 +3019,30 @@ func (s *Server) isCurrentCodexSubscription(conn *websocket.Conn, subscriptionID
 
 // projectProviderConversation is a provider conversation as the apps see it.
 // Brain's Chat overlays the Host Session's live conversation, so it leaves out
-// the provider's refusal of a Work delivery that is replayed; that is read
-// before sanitizing drops the Work-event inputs the refusal answered.
+// what every other path to Chat leaves out: Mewla's private Host prompts
+// (activation, bootstrap, handoff) with what the agent did and said about
+// them, and the provider's refusal of a Work delivery that is replayed. Both
+// are read before sanitizing drops the Work-event inputs, which end a private
+// turn and are what a refusal answered.
 func projectProviderConversation(conversation work.CodexConversation, brainScoped bool) work.CodexConversation {
 	if brainScoped {
-		conversation.Events = brain.SuppressRefusedWorkReplies(conversation.Events)
+		conversation.Events = brainOverlayEvents(conversation.Events)
 	}
 	return work.SanitizeConversationProjection(conversation)
+}
+
+// brainOverlayEvents is what Chat's overlay keeps of the Host Session's live
+// conversation. A Host transcript opens on Mewla's bootstrap and activation,
+// so the private-turn filter applies to one that carries any of its prompts;
+// a conversation with none (an agent's Session read in a Brain scope) has
+// nothing private in it and keeps its opening rows.
+func brainOverlayEvents(events []work.CodexConversationEvent) []work.CodexConversationEvent {
+	for _, event := range events {
+		if event.Kind == "user_message" && event.Origin != work.ConversationOriginProvider && work.IsPrivateHostPrompt(event.Body) {
+			return brain.HostChatEvents(events)
+		}
+	}
+	return brain.SuppressRefusedWorkReplies(events)
 }
 
 func (s *Server) brainScopedConversation(scopeKey string, conversation work.CodexConversation, now time.Time) work.CodexConversation {

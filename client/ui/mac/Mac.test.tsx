@@ -707,6 +707,9 @@ describe("Mewla for Mac", () => {
     // Not installed: not shown.
     expect(app.shows("id:mac-ready-grok")).toBe(false);
     expect(app.shows("text:What should Brain do?")).toBe(false);
+    // What to try first: a tap puts it in the composer, to change or send.
+    await app.press("id:brain-starter-0");
+    await app.waitUntil(() => app.value("id:composer") === "What can you do for me?", { timeout: 5_000 });
   }, 30_000);
 
   test("another app in front, or no window shown, holds none of the computer's news: Brain's reply shows at once", async () => {

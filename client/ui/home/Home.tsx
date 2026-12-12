@@ -26,6 +26,7 @@ import { goHome, homeShown, openBrainTerminal, openPage, openSession, openWorkDe
 import { pageVisible } from "../web/pageVisible";
 import { lastEditablePrompt } from "../../core/web/composer";
 import { workspaceRoute } from "../more/files/routes";
+import { Starters } from "./Starters";
 import { brain, brainChat, brainDraft, brainThread, connection, current, currentTransport, openBrainThread, routedBrainThread, servers, shownConnection, workers } from "../session";
 import { ResultActions, type WorkCardHandlers } from "../chat/TimelineRows";
 import type { BrainOpenWork, ResultAction } from "../../core/work/types";
@@ -237,11 +238,12 @@ const chatState = computed(() => brainChatState({
  * Brain's word in its empty thread. On a phone it is centred; on wide the pane is tall and the words would float
  * far above the composer they invite to (the owner's wide list, 11-13), so they sit on the bottom, just above it.
  */
-function Notice(props: { title: string; detail?: string }) {
+function Notice(props: { title: string; detail?: string; starters?: boolean }) {
   return (
     <View class={`flex-1 items-center gap-2 p-8 ${wide() ? "justify-end pb-6" : "justify-center"}`}>
       <Text testID="brain-notice" class="text-center text-title font-semibold tracking-title">{props.title}</Text>
       <If when={props.detail}>{(detail) => <Text class="text-center text-sub text-muted-foreground">{detail()}</Text>}</If>
+      <If when={props.starters}><View class="mt-3"><Starters /></View></If>
     </View>
   );
 }
@@ -485,7 +487,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
           empty={() => (
             // SPEC §16.4: nothing under 150 ms, the bottom-held placeholder, the slow line at 3 s, Try again at
             // 15 s; "What should Brain do?" only after a read that succeeded.
-            <ThreadWait waiting={() => chatState() === "loading"} hasRows={() => rows().length > 0} empty={() => <If when={isMacApp()} else={<Notice title="What should Brain do?" />}><MacReady /></If>}
+            <ThreadWait waiting={() => chatState() === "loading"} hasRows={() => rows().length > 0} empty={() => <If when={isMacApp()} else={<Notice title="What should Brain do?" starters />}><MacReady /></If>}
               reload={() => brainChat()?.reload()} reconnect={() => linkHooks.reconnect()} computer={() => current()?.name}
               failedAction={{ title: "Open terminal", onPress: () => openTerminal(brain()?.host_worker?.id ?? ""), testID: "brain-chat-open-terminal" }} />
           )}

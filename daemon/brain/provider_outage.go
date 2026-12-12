@@ -187,6 +187,12 @@ func hostChatEvents(events []work.CodexConversationEvent) []work.CodexConversati
 	return SuppressRefusedWorkReplies(work.SuppressPrivateHostTurns(events))
 }
 
+// HostChatEvents is hostChatEvents for the App's live overlay (server), which
+// reads the Host Session's live conversation, not the bound transcript.
+func HostChatEvents(events []work.CodexConversationEvent) []work.CodexConversationEvent {
+	return hostChatEvents(events)
+}
+
 // SuppressRefusedWorkReplies keeps out of Chat the provider's refusal text
 // ("API Error: Request rejected (429) …") that ends a Host turn handed a Work
 // event, when the refusal is transient: that delivery is replayed

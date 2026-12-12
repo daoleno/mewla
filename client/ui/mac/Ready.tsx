@@ -3,10 +3,11 @@ import { brainExecutorChoices, brainExecutorLabel } from "../../core/brainMenu";
 import { agentKindFromProvider } from "../../core/sessions/workerPresentation";
 import { AgentIcon } from "../icons/AgentIcon";
 import { brain } from "../session";
+import { Starters } from "../home/Starters";
 
 /**
  * First run on a Mac (DESIGN-MAC.md §2.4, `m-ready`): Brain's empty thread says "Ready when you are" over the agents
- * this Mac has (logo and name, Brain's host first). It is the empty thread's, so it goes with the first message.
+ * this Mac has (logo and name, Brain's host first), and what to try first. It is the empty thread's, so it goes with the first message.
  */
 export function MacReady() {
   const agents = () => {
@@ -28,6 +29,7 @@ export function MacReady() {
           ))}
         </View>
       </If>
+      <View class="mt-3"><Starters /></View>
     </View>
   );
 }
