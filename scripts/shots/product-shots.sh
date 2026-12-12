@@ -188,9 +188,18 @@ web_lane() {
   local steps
   read -r -d '' steps <<JS || true
 await app.waitFor("id:work-card", { timeout: 30000 });
+// Brain's thread at its end, as the app opens it: a thread still loading can be left at its top, so its jump control takes it down.
+const toEnd = async () => {
+  await app.wait(1200);
+  for (let i = 0; i < 5; i++) {
+    const jump = app.shows("id:jump-latest") ? "id:jump-latest" : app.shows("id:jump-requests") ? "id:jump-requests" : null;
+    if (!jump) return;
+    await app.press(jump); await app.wait(1200);
+  }
+};
 for (const [w, h, name] of [[1600, 1060, "web-brain"], [1600, 1000, "web-brain-readme"]]) {
   for (const scheme of ["light", "dark"]) {
-    await app.setViewport(w, h); await app.setColorScheme(scheme); await app.wait(800);
+    await app.setViewport(w, h); await app.setColorScheme(scheme); await toEnd();
     await app.screenshot("$proof/" + name + "-" + scheme + ".png");
   }
 }

@@ -6,7 +6,9 @@ records each one here: where it was taken (lane, device, idiom, host), what (sce
 commit, and the picture's sha256. A phone or foldable picture also records the hash of the files that lay out
 the phone's header and home (LAYOUT_FILES): when they change, the picture is stale.
 
-  manifest.py record --lane L --device D --idiom I --host H --scene S --scheme light|dark FILE...
+  manifest.py record --lane L --device D --idiom I --host H --scene S --scheme light|dark [--commit C --taken DAY] FILE...
+                           (product-shots.sh calls it; by hand only for the native captures it cannot make yet:
+                           lanes mac-manual and android-widget-manual, which show no phone header)
   manifest.py check        what the site build runs: exit 1 with the reasons when a picture is missing,
                            hand-replaced, or older than the phone layout it shows
 """
@@ -86,7 +88,7 @@ def app_commit() -> str:
 
 def record(args: argparse.Namespace) -> int:
     data = load()
-    commit = app_commit()
+    commit = args.commit or app_commit()
     for name in args.files:
         path = (Path.cwd() / name).resolve()
         rel = path.relative_to(ROOT).as_posix()
@@ -98,7 +100,7 @@ def record(args: argparse.Namespace) -> int:
             "scene": args.scene,
             "scheme": args.scheme,
             "commit": commit,
-            "taken": date.today().isoformat(),
+            "taken": args.taken or date.today().isoformat(),
             "sha256": sha256(path),
         }
         if args.lane in MOBILE_LANES:
@@ -144,6 +146,8 @@ def main() -> int:
     rec = sub.add_parser("record")
     for flag in ("lane", "device", "idiom", "host", "scene", "scheme"):
         rec.add_argument(f"--{flag}", required=True)
+    rec.add_argument("--commit", help="the app commit (default: HEAD, or SHOTS_COMMIT)")
+    rec.add_argument("--taken", help="the day it was taken (default: today)")
     rec.add_argument("files", nargs="+")
     rec.set_defaults(run=record)
     sub.add_parser("check").set_defaults(run=check)
