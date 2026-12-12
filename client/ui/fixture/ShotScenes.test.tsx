@@ -11,7 +11,11 @@ import recorded from "./shotScenes.json";
 //
 // When this test fails, the app now renders a shot's scene differently: `scripts/shots/manifest.py scenes` writes the new
 // fingerprints, then the pictures are retaken (product-shots.sh android; ios on a Mac, or web-phone without one).
-// The fingerprints hold on any machine with the same NSH (Linux and macOS give the same ones); a new NSH can move them all.
+// The fingerprints hold on any machine with the same NSH (Linux and macOS give the same ones) in the same time zone, and a
+// new NSH can move them all. The zone is in them: the fixture's Calendar is made of local wall times (`today("15:00")`)
+// stamped with the zone's name, while headless NSH formats times in UTC, so Etc/UTC, CI's, is the zone they are written
+// in (manifest.py scenes sets it). Elsewhere the test prints them and says it cannot compare.
+const ZONE = "Etc/UTC";
 
 interface Scene { entry: string; platform: "android" | "ios"; width: number; height: number; ready: string[]; step?: (app: App) => Promise<void> }
 
@@ -87,6 +91,11 @@ test("the product shots' scenes render as their pictures were taken (shotScenes.
       now[key] = fingerprint(app);
       console.log(`SHOT-SCENE ${key} ${now[key]}`); // manifest.py scenes reads these
     }
+  }
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (zone !== ZONE) {
+    console.log(`SHOT-SCENE not compared: this machine is in ${zone}, the fingerprints are ${ZONE}'s (TZ=${ZONE} nsh test ...)`);
+    return;
   }
   // Not toEqual's diff: the message says what to run.
   const stale = Object.keys(now).filter((key) => recorded.scenes[key as keyof typeof recorded.scenes] !== now[key]);

@@ -15,7 +15,7 @@ first, then, once the fingerprints are written, the site build until the picture
                      [--commit C --taken DAY] FILE...
                            (product-shots.sh calls it; by hand only for the native captures it cannot make yet:
                            lanes mac-manual and android-widget-manual, which show no phone header)
-  manifest.py scenes       write shotScenes.json from what the app renders now (NSH: $NSH or ~/.nsh/bin/nsh; seconds)
+  manifest.py scenes       write shotScenes.json from what the app renders now, in Etc/UTC (NSH: $NSH or ~/.nsh/bin/nsh)
   manifest.py check        what the site build runs: exit 1 with the reasons when a picture is missing,
                            hand-replaced, or older than what its scene renders
 """
@@ -58,7 +58,9 @@ def nsh_binary() -> str:
 
 def scenes(_: argparse.Namespace) -> int:
     nsh = nsh_binary()
-    run = subprocess.run([nsh, "test", SCENES_TEST], cwd=ROOT / "client" / "ui", capture_output=True, text=True, check=False)
+    # The zone the fingerprints are written in (ShotScenes.test.tsx ZONE): the fixture's Calendar is in local wall time.
+    env = {**os.environ, "TZ": "Etc/UTC"}
+    run = subprocess.run([nsh, "test", SCENES_TEST], cwd=ROOT / "client" / "ui", env=env, capture_output=True, text=True, check=False)
     found = {}
     for line in (run.stdout + run.stderr).splitlines():
         parts = line.split()
