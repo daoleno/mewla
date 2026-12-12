@@ -168,6 +168,81 @@ $ </pre><button id="term" aria-label="Replay terminal demo"><svg class="ic" aria
 <figure hidden><img loading="lazy" src="landing/session-light.webp" class="" alt="A Worker session with tests and code changes"></figure>
 <figure hidden><img loading="lazy" src="landing/screen-light.webp" class="" alt="The computer’s web browser in Screen"></figure>
 </div></div><div class="tabs" role="group" aria-label="Phone controls"><button aria-pressed="true">Terminal</button><button aria-pressed="false">Session</button><button aria-pressed="false">Screen</button></div></div></div></div></section>
+<section id="gallery" aria-labelledby="gallery-title">
+  <div class="gallery-head">
+    <h2 id="gallery-title">Gallery</h2>
+    <button type="button" aria-label="Previous device" disabled><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M36 13Q24 15 5 13M16 3Q10 10 4 13L17 24"/></svg></button>
+    <button type="button" aria-label="Next device"><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M4 15Q19 13 35 15M23 4L36 15Q30 18 24 25"/></svg></button>
+  </div>
+  <div class="exhibits wrap">
+    <figure class="iphone">
+      <button type="button" aria-label="Enlarge iPhone" aria-haspopup="dialog">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="shots/gallery/iphone-dark.webp">
+          <img src="shots/gallery/iphone-light.webp" width="720" height="1558" loading="lazy" alt="Brain asks which trial length to publish">
+        </picture>
+      </button>
+      <figcaption>iPhone</figcaption>
+    </figure>
+    <figure class="android">
+      <button type="button" aria-label="Enlarge Android" aria-haspopup="dialog">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="shots/gallery/android-dark.webp">
+          <img src="shots/gallery/android-light.webp" width="720" height="1559" loading="lazy" alt="Work groups requests and running tasks on an Android phone">
+        </picture>
+      </button>
+      <figcaption>Android</figcaption>
+    </figure>
+    <figure class="fold">
+      <button type="button" aria-label="Enlarge Foldable" aria-haspopup="dialog">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="shots/gallery/fold-dark.webp">
+          <img src="shots/gallery/fold-light.webp" width="1440" height="1159" loading="lazy" alt="Approving a push beside the Work list on an Android foldable">
+        </picture>
+      </button>
+      <figcaption>Foldable</figcaption>
+    </figure>
+    <figure class="widgets">
+      <button type="button" aria-label="Enlarge Widgets" aria-haspopup="dialog">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="shots/widget-needs-dark.webp">
+          <img src="shots/widget-needs-light.webp" width="720" height="338" loading="lazy" alt="A question waiting for an answer">
+        </picture>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="shots/widget-small-dark.webp">
+          <img src="shots/widget-small-light.webp" width="360" height="363" loading="lazy" alt="A sleeping cat with one queued task">
+        </picture>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="shots/widget-running-dark.webp">
+          <img src="shots/widget-running-light.webp" width="720" height="336" loading="lazy" alt="Three running tasks">
+        </picture>
+      </button>
+      <figcaption>Widgets</figcaption>
+    </figure>
+    <figure class="mac">
+      <button type="button" aria-label="Enlarge Mac" aria-haspopup="dialog">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="shots/gallery/mac-dark.webp">
+          <img src="shots/gallery/mac-light.webp" width="1280" height="1092" loading="lazy" alt="The menu bar cat above the Brain window">
+        </picture>
+      </button>
+      <figcaption>Mac</figcaption>
+    </figure>
+    <figure class="web">
+      <button type="button" aria-label="Enlarge Web" aria-haspopup="dialog">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="shots/gallery/web-dark.webp">
+          <img src="shots/gallery/web-light.webp" width="1620" height="1071" loading="lazy" alt="Brain and Work side by side in a desktop browser">
+        </picture>
+      </button>
+      <figcaption>Web</figcaption>
+    </figure>
+  </div>
+  <dialog aria-label="Enlarged screenshot">
+    <button type="button" aria-label="Close">×</button>
+    <div></div>
+  </dialog>
+</section>
 <section id="get"><div class="wrap">
 <span class="art home" data-art="home"><img width="1740" height="630" loading="lazy" src="landing/home.webp" alt="Mewla waiting at an open door in the valley"></span><h2>Get Mewla</h2>
 <p class="lead">Keep your computer on with an agent like Claude Code or Codex signed in.</p>

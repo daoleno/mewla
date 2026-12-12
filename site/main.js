@@ -121,3 +121,42 @@ reduceMotion.addEventListener?.('change', () => {
     runWork()
   }
 })
+
+const gallery = one('.exhibits')
+const devices = all('.exhibits figure')
+const arrows = all('.gallery-head button')
+function currentDevice() {
+  const center = gallery.scrollLeft + gallery.clientWidth / 2
+  return devices.findIndex(item => item.offsetLeft + item.offsetWidth >= center)
+}
+function updateArrows() {
+  const index = currentDevice()
+  arrows[0].disabled = index <= 0
+  arrows[1].disabled = index === devices.length - 1
+}
+arrows.forEach((button, i) => {
+  button.onclick = () => {
+    const item = devices[currentDevice() + (i ? 1 : -1)]
+    if (item) gallery.scrollTo({
+      left: item.offsetLeft + (item.offsetWidth - gallery.clientWidth) / 2,
+      behavior: reduceMotion.matches ? 'instant' : 'smooth'
+    })
+  }
+})
+gallery.addEventListener('scroll', updateArrows)
+window.addEventListener('resize', updateArrows)
+
+const enlarged = one('#gallery dialog')
+devices.forEach(item => {
+  item.querySelector('button').onclick = () => {
+    const pictures = Array.from(item.querySelectorAll('picture'), picture => picture.cloneNode(true))
+    enlarged.querySelector('div').replaceChildren(...pictures)
+    enlarged.setAttribute('aria-label', item.querySelector('figcaption').textContent)
+    enlarged.classList.remove('full')
+    enlarged.showModal()
+  }
+})
+enlarged.onclick = event => {
+  if (event.target.tagName === 'IMG') enlarged.classList.toggle('full')
+  else enlarged.close()
+}

@@ -276,3 +276,63 @@ h2{font-size:35px}
   .marks img,.plugins img:not(.plug){background:#fff9ea;border-radius:4px}
   footer{background:#102018}
 }
+
+/* Gallery */
+#gallery{padding:60px 0 20px;text-align:center}
+.gallery-head{display:flex;align-items:center;justify-content:center;margin-bottom:40px}
+.gallery-head h2{position:relative}
+.gallery-head h2:after{content:"";position:absolute;inset:106% -4% auto;height:7px;border-top:3px solid var(--accent);border-radius:50%;transform:rotate(-2deg)}
+.gallery-head button{display:none;width:48px;color:var(--accent)}
+.gallery-head svg{width:32px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:3}
+.gallery-head button:disabled{opacity:.28;cursor:default}
+.exhibits{position:relative;z-index:4;display:grid;grid-template-columns:18fr 18fr 40fr 24fr;gap:38px 3%}
+.exhibits figure{display:flex;flex-direction:column;justify-content:center;min-width:0;align-items:center}
+.exhibits figcaption{margin-top:16px;font-size:22px;transform:rotate(-2deg);color:var(--forest)}
+.exhibits button{display:block;position:relative;cursor:zoom-in;width:100%;color:var(--forest)}
+.exhibits picture,.exhibits img{display:block;width:100%}
+.exhibits figure:not(.widgets) button,.widgets picture{
+  border:2px solid currentColor;background:var(--canvas);
+  box-shadow:2px 2px currentColor,5px 7px var(--hair)
+}
+.iphone button,.android button{padding:9% 2% 6%;border-radius:15% 14% 15% 13% / 7% 6% 7% 6%}
+.android button{border-radius:10% 11% 10% 12% / 5%}
+.iphone img,.android img,.fold img,.web img{border-radius:5% / 2.5%;outline:1px solid var(--hair)}
+.iphone button:before,.android button:before,.iphone button:after,.android button:after{
+  content:"";position:absolute;left:50%;transform:translateX(-50%);background:currentColor;border-radius:12px
+}
+.iphone button:before{top:1%;width:22%;height:2.1%}
+.android button:before{top:1%;width:4%;aspect-ratio:1}
+.iphone button:after,.android button:after{bottom:1%;height:2px;width:31%}
+.fold button{padding:2%;border-radius:5% 4% 5% 4% / 6% 5%}
+.fold button:before{content:"";position:absolute;inset:-3px 49%;border-inline:2px solid;border-radius:3px}
+.fold img{position:relative;border-radius:3%}
+.widgets button{display:grid;gap:14px;justify-items:center}
+.widgets picture{border-radius:10% / 21%;overflow:hidden}
+.widgets picture:nth-child(2){width:46%;border-radius:21%;transform:rotate(4deg)}
+.mac{grid-column:span 2}
+.mac button{border-radius:4% 3% 4% 3%;overflow:hidden}
+.mac button:after{content:"";position:absolute;left:60%;top:-.3%;width:5.5%;height:5%;border:2px solid var(--accent);border-radius:50%;transform:rotate(-13deg)}
+.web{grid-column:span 2}
+.web button{border-radius:3% 2.4% 3% 2% / 4%;padding:4.5% 1% 1%}
+.web button:before{content:"";position:absolute;top:2%;left:2.6%;width:1.5%;aspect-ratio:1;border-radius:50%;background:currentColor;box-shadow:1em 0,2em 0}
+.web img{border-radius:1%}
+#gallery dialog{padding:0;border:none;background:transparent;max-width:96vw;max-height:96dvh;overflow:auto;overscroll-behavior:contain}
+#gallery dialog::backdrop{background:#0f1d18dc}
+#gallery dialog button{position:fixed;right:12px;top:12px;width:44px;border-radius:50%;background:var(--button);color:white;font:30px/1 DM}
+#gallery dialog div{display:grid;justify-items:center;gap:12px;width:max-content}
+#gallery dialog img{width:auto;max-height:92dvh;max-width:94vw;cursor:zoom-in}
+#gallery dialog picture:nth-child(2) img{max-width:min(38vw,260px)}
+#gallery dialog.full img{max-width:none;max-height:none;cursor:zoom-out}
+html:has(#gallery dialog[open]){overflow:hidden}
+@media(max-width:950px){
+  #gallery{padding:40px 0 0}
+  .gallery-head{gap:7vw;margin-bottom:20px}
+  .gallery-head button{display:grid;place-items:center}
+  .gallery-head button:first-of-type{order:-1}
+  .exhibits{display:flex;width:100%;overflow-x:auto;scroll-snap-type:x mandatory;gap:7vw;padding:12px 0;scrollbar-width:none}
+  .exhibits figure{flex:none;width:min(85vw,560px);scroll-snap-align:center}
+  .exhibits .iphone,.exhibits .android{width:min(65vw,255px)}
+  .exhibits .widgets{width:min(75vw,315px)}
+  .exhibits figure:first-child{margin-left:max(17.5vw,50% - 127.5px)}
+  .exhibits figure:last-child{margin-right:max(7.5vw,50% - 280px)}
+}
