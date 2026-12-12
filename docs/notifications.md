@@ -1,6 +1,6 @@
 # Notifications
 
-This page lists what Mewla pings you about and what stays on your phone while agents work.
+What Mewla pings you about, and what stays on your phone while agents work.
 
 ## Turn them on
 

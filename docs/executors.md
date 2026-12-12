@@ -1,7 +1,7 @@
 # Agents and models
 
-This page covers which agent CLIs Mewla runs, how to pick their models, where
-their model requests go, and what they may do without asking.
+Choose which agent CLIs Mewla runs and their models, send their model requests
+where you want, and know what they may do without asking.
 
 ## Built-in agents
 
