@@ -312,3 +312,24 @@ func TestDefaultWorkerCommandsCarryFullAuthority(t *testing.T) {
 		}
 	}
 }
+
+// The phone's Install Claude Code runs `mewla deps -agent claude` in a
+// terminal: a Mewla command naming an agent is not that agent's Session (it
+// was launched with Claude's --session-id and failed, 12-13 walk), while
+// Mewla's dsh-session and agy-session are.
+func TestAMewlaCommandIsNoAgentSession(t *testing.T) {
+	for _, command := range []string{
+		"'/home/sam/.local/bin/mewla' deps -agent claude -state-dir '/home/sam/.mewla'",
+		"mewla deps -agent codex",
+	} {
+		if got := InferWorkerProvider(command); got != "" {
+			t.Fatalf("%s: provider %q", command, got)
+		}
+	}
+	if got := InferWorkerProvider("mewla dsh-session --dsh-session abc"); got != WorkerProviderDSH {
+		t.Fatalf("dsh-session: %q", got)
+	}
+	if got := InferWorkerProvider("env FOO=1 claude --model opus"); got != WorkerProviderClaude {
+		t.Fatalf("claude: %q", got)
+	}
+}

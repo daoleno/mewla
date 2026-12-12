@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -739,6 +740,15 @@ func inferWorkerProviderOne(value string) string {
 		return WorkerProviderAntigravity
 	}
 	fields := strings.Fields(value)
+	// Mewla's own commands name agents as option values (the phone's Install
+	// Claude Code runs `mewla deps -agent claude`); a mewla command is an agent
+	// only as dsh-session, as the process scan reads it.
+	if words, ok := shellquote.Fields(value); ok && len(words) > 0 && !slices.Contains(words, "dsh-session") {
+		program := words[0][strings.LastIndexAny(words[0], `/\`)+1:]
+		if strings.TrimSuffix(program, ".exe") == "mewla" {
+			return ""
+		}
+	}
 	candidates := fields
 	if len(candidates) == 0 {
 		candidates = []string{value}
