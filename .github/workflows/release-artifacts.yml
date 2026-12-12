@@ -895,8 +895,9 @@ jobs:
           TAG: ${{ needs.validate.outputs.tag }}
         run: python3 scripts/released.py --tag "$TAG" --skip-channels
 
-  # The iPhone build follows the published release: the Preview to TestFlight, submitted for beta
-  # review (ios-release.yml), with the build number the release identity derives.
+  # The iPhone build follows the published release: to TestFlight, submitted for beta review
+  # (ios-release.yml), with the build number the release identity derives. The friend team's Preview
+  # until its testers have moved, and Mewla's own app (ai.mewla) once MEWLA_ASC_APP_ID names its record.
   ios-testflight:
     name: Send the iPhone build to TestFlight
     needs: [validate, publish]
@@ -910,20 +911,25 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.validate.outputs.tag }}
-      - name: Dispatch the Preview TestFlight workflow
+      - name: Dispatch the TestFlight workflows
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
+          PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}
         run: |
           set -euo pipefail
           IOS_BUILD_NUMBER="$(python3 scripts/lib/release_identity.py ios_build_number)"
-          gh workflow run ios-release.yml \
-            --ref "$TAG" \
-            -f "ref=$TAG" \
-            -f "build_number=$IOS_BUILD_NUMBER" \
-            -f "app_identity=preview" \
-            -f "destination=testflight"
-          echo "ios-release.yml dispatched for $TAG, build $IOS_BUILD_NUMBER"
+          IDENTITIES=(preview)
+          if [[ -n "$PRODUCTION_APP_ID" ]]; then IDENTITIES+=(production); fi
+          for identity in "${IDENTITIES[@]}"; do
+            gh workflow run ios-release.yml \
+              --ref "$TAG" \
+              -f "ref=$TAG" \
+              -f "build_number=$IOS_BUILD_NUMBER" \
+              -f "app_identity=$identity" \
+              -f "destination=testflight"
+            echo "ios-release.yml dispatched for $TAG, $identity, build $IOS_BUILD_NUMBER"
+          done
 
   # The Play testing track follows each published stable release, by itself (docs/ci-release.md#google-play):
   # android-play.yml builds the Play bundle of this exact tag, signs it with the upload key in its own job, and

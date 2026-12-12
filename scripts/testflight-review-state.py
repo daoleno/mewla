@@ -207,6 +207,7 @@ def main() -> int:
     parser.add_argument("--app-id", required=True)
     parser.add_argument("--key-id", required=True)
     parser.add_argument("--key-path", required=True, type=pathlib.Path)
+    parser.add_argument("--issuer-id", default="", help="a Team key's issuer ID; empty for an Individual key")
     parser.add_argument("--beta-group-name", required=True)
     parser.add_argument("--builds", type=int, default=5)
     parser.add_argument("--enable-public-link", action="store_true")
@@ -215,7 +216,7 @@ def main() -> int:
     args = parser.parse_args()
     if not re.match(r"^[1-9]\d*$", args.app_id):
         raise SystemExit("error: --app-id must be numeric")
-    client = asc_upload.AppStoreConnectClient(args.key_id, args.key_path)
+    client = asc_upload.AppStoreConnectClient(args.key_id, args.key_path, issuer_id=args.issuer_id)
     group = beta_group(client, args.app_id, args.beta_group_name)
     if group.get("attributes", {}).get("isInternalGroup"):
         raise RuntimeError(f"{args.beta_group_name!r} is an internal group; a public link needs an external one")

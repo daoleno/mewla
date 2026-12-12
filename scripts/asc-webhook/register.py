@@ -103,6 +103,7 @@ def main() -> int:
     parser.add_argument("--app-id", required=True)
     parser.add_argument("--key-id", required=True)
     parser.add_argument("--key-path", required=True, type=pathlib.Path)
+    parser.add_argument("--issuer-id", default="", help="a Team key's issuer ID; empty for an Individual key")
     parser.add_argument("--url", required=True)
     parser.add_argument("--ping", action="store_true", help="send a test event and print the deliveries")
     parser.add_argument("--dry-run", action="store_true")
@@ -114,7 +115,7 @@ def main() -> int:
     secret = os.environ.get("ASC_WEBHOOK_SECRET", "")
     if not args.dry_run and len(secret) < 32:
         raise SystemExit("error: set ASC_WEBHOOK_SECRET (32+ characters) in the environment")
-    client = asc_upload.AppStoreConnectClient(args.key_id, args.key_path)
+    client = asc_upload.AppStoreConnectClient(args.key_id, args.key_path, issuer_id=args.issuer_id)
     result = register(client, args.app_id, args.url, secret, args.dry_run)
     print(f"webhook {NAME!r}: {result['action']}{' (dry run)' if args.dry_run else ''} id={result['id']}")
     if args.ping and not args.dry_run and result["id"]:

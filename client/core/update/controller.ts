@@ -12,8 +12,7 @@ import {
   resolveDistributionChannel,
   shouldCheckForUpdate,
   type TestFlightBuild,
-  TESTFLIGHT_MANIFEST_URL,
-  TESTFLIGHT_SIGNATURE_URL,
+  testFlightManifestUrl,
   testFlightUrls,
   UPDATE_PUBLIC_KEY_PKIX,
   type UpdateHostInfo,
@@ -243,10 +242,8 @@ export class AppUpdateController {
   private async newerTestFlightBuild(): Promise<TestFlightBuild | null> {
     const installed = installedBuild(this.info?.version ?? "", this.info?.build);
     if (!installed) return null;
-    const [manifest, signature] = await Promise.all([
-      this.deps.fetchBytes(TESTFLIGHT_MANIFEST_URL),
-      this.deps.fetchBytes(TESTFLIGHT_SIGNATURE_URL),
-    ]);
+    const manifestUrl = testFlightManifestUrl(this.info?.appId ?? "");
+    const [manifest, signature] = await Promise.all([this.deps.fetchBytes(manifestUrl), this.deps.fetchBytes(`${manifestUrl}.sig`)]);
     const build = await verifyTestFlightManifest(manifest, signature, this.info?.appId ?? "", this.publicKey);
     return isNewerTestFlightBuild(build, installed) ? build : null;
   }

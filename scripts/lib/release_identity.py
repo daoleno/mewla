@@ -56,8 +56,17 @@ VERSION_RE = re.compile(
 RELEASE_SUFFIX = 99
 MAX_BETA = 98
 # The shipped app's identity; the client must keep it (it upgrades the Expo app in place).
+# One app id everywhere (owner 2026-12-12): the Android package, the iOS bundle id on Mewla's own
+# Apple team (79Z33YB7DZ; the extension is <id>.live, the App Group group.<id>). The Preview is the
+# friend team's TestFlight app, kept until its testers have moved (client/core/update/moved.ts).
 PACKAGE = "ai.mewla"
-IOS_BUNDLE_IDS = {"production": "com.daoleno.mewla", "preview": "com.daoleno.mewla.preview"}
+IOS_BUNDLE_IDS = {"production": PACKAGE, "preview": "com.daoleno.mewla.preview"}
+# Each identity's public TestFlight group (the review queue and availability feed name it).
+IOS_BETA_GROUPS = {"production": "Mewla", "preview": "Mewla Preview"}
+# Mewla for Mac's bundle id (client/ui/nsh.json "id", client/macos/package.sh). Installed Macs only take
+# an update with their own bundle id and team (daemon/macupdate), so it moves to PACKAGE only through a
+# bridge release; until then it is the old id.
+MAC_BUNDLE_ID = "com.daoleno.mewla"
 
 
 class IdentityError(ValueError):
@@ -163,6 +172,9 @@ def identity(version: str, train: str | None = None) -> dict[str, object]:
         "package": PACKAGE,
         "ios_bundle_id": IOS_BUNDLE_IDS["production"],
         "ios_preview_bundle_id": IOS_BUNDLE_IDS["preview"],
+        "ios_beta_group": IOS_BETA_GROUPS["production"],
+        "ios_preview_beta_group": IOS_BETA_GROUPS["preview"],
+        "mac_bundle_id": MAC_BUNDLE_ID,
         "source": SOURCE,
     }
     if train is not None:

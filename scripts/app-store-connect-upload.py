@@ -76,15 +76,19 @@ def der_to_raw_es256(signature: bytes) -> bytes:
     return b"".join(values)
 
 
-def make_individual_jwt(key_id: str, key_path: pathlib.Path, now: int | None = None) -> str:
+def make_individual_jwt(key_id: str, key_path: pathlib.Path, now: int | None = None, issuer_id: str | None = None) -> str:
+    """An App Store Connect JWT: an Individual key's (sub=user, no iss) or, with issuer_id, a Team key's (iss)."""
     issued_at = int(time.time()) if now is None else now
     header = {"alg": "ES256", "kid": key_id, "typ": "JWT"}
-    payload = {
-        "sub": "user",
+    payload: dict[str, Any] = {
         "iat": issued_at,
         "exp": issued_at + 600,
         "aud": "appstoreconnect-v1",
     }
+    if issuer_id:
+        payload["iss"] = issuer_id
+    else:
+        payload["sub"] = "user"
     signing_input = ".".join(
         base64url(json.dumps(part, separators=(",", ":"), sort_keys=True).encode())
         for part in (header, payload)
@@ -108,10 +112,12 @@ class AppStoreConnectClient:
         key_id: str,
         key_path: pathlib.Path,
         opener: Callable[..., Any] = urllib.request.urlopen,
+        issuer_id: str | None = None,
     ) -> None:
         self.key_id = key_id
         self.key_path = key_path
         self.opener = opener
+        self.issuer_id = issuer_id or None
 
     def api_request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         data = None if body is None else json.dumps(body, separators=(",", ":")).encode()
@@ -121,7 +127,7 @@ class AppStoreConnectClient:
             method=method,
             headers={
                 "Accept": "application/json",
-                "Authorization": f"Bearer {make_individual_jwt(self.key_id, self.key_path)}",
+                "Authorization": f"Bearer {make_individual_jwt(self.key_id, self.key_path, issuer_id=self.issuer_id)}",
                 **({"Content-Type": "application/json"} if data is not None else {}),
             },
         )
@@ -487,6 +493,7 @@ def main() -> int:
     parser.add_argument("--build-number", required=True)
     parser.add_argument("--key-id", required=True)
     parser.add_argument("--key-path", required=True, type=pathlib.Path)
+    parser.add_argument("--issuer-id", default="", help="a Team key's issuer ID; empty for an Individual key")
     parser.add_argument("--max-wait-seconds", type=int, default=3600)
     parser.add_argument("--beta-group-name")
     parser.add_argument("--submit-beta-review", action="store_true")
@@ -498,7 +505,7 @@ def main() -> int:
     if not args.postprocess_only:
         if args.ipa is None or not args.ipa.is_file():
             raise SystemExit("error: --ipa must be a file unless --postprocess-only is used")
-        client = AppStoreConnectClient(args.key_id, args.key_path)
+        client = AppStoreConnectClient(args.key_id, args.key_path, issuer_id=args.issuer_id)
         existing = (
             exact_build(client, args.app_id, args.version, args.build_number)
             if args.reuse_existing_build
@@ -545,7 +552,7 @@ def main() -> int:
         raise SystemExit("error: --postprocess-only requires --beta-group-name")
     if args.beta_group_name:
         prepared = prepare_testflight_build(
-            AppStoreConnectClient(args.key_id, args.key_path),
+            AppStoreConnectClient(args.key_id, args.key_path, issuer_id=args.issuer_id),
             args.app_id,
             args.version,
             args.build_number,

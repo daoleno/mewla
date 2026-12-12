@@ -12,7 +12,9 @@ import {
   isNewerTestFlightBuild,
   isNewerVersion,
   parseTestFlightManifest,
+  testFlightManifestUrl,
   testFlightUrls,
+  TESTFLIGHT_MANIFEST_URL,
   verifyTestFlightManifest,
   parseAndroidUpdateManifest,
   publicKeyFromPKIX,
@@ -277,6 +279,11 @@ describe("TestFlight availability", () => {
     });
   }
   const sign = (text: string) => nacl.sign.detached(new TextEncoder().encode(text), keys.secretKey);
+
+  test("the Preview reads the file it always read; Mewla's own app reads its own", () => {
+    expect(testFlightManifestUrl(bundle)).toBe(TESTFLIGHT_MANIFEST_URL);
+    expect(testFlightManifestUrl("ai.mewla")).toBe(TESTFLIGHT_MANIFEST_URL.replace("testflight-manifest.json", "testflight-manifest-ai.mewla.json"));
+  });
 
   test("reads a signed manifest for this app", async () => {
     const text = manifest();

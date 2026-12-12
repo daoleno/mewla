@@ -1,7 +1,11 @@
 name: iOS TestFlight availability
+run-name: iOS TestFlight availability ${{ inputs.app }}
 
-# Tells installed Preview builds when a newer build is really installable in TestFlight.
-# Upload and VALID processing are not enough: the public "Mewla Preview" group only gets
+# Tells installed TestFlight builds of one app (input app: preview, the friend team's
+# com.daoleno.mewla.preview; production, ai.mewla on Mewla's own team) when a newer build is really
+# installable in TestFlight. Each app reads its own file (client/core/update/appUpdate.ts
+# testFlightManifestUrl): the Preview testflight-manifest.json, any other testflight-manifest-<bundle id>.json.
+# Upload and VALID processing are not enough: the app's public group only gets
 # the build after Beta App Review, so this asks App Store Connect for the external
 # IN_BETA_TESTING state and then publishes a signed manifest the app verifies. It runs as the
 # last job of ios-testflight-review.yml (started by App Store Connect's webhook, plus a daily sweep).
@@ -11,10 +15,24 @@ name: iOS TestFlight availability
 
 on:
   workflow_call:
+    inputs:
+      app:
+        description: "preview or production"
+        required: true
+        type: string
   workflow_dispatch:
+    inputs:
+      app:
+        description: "Which TestFlight app"
+        required: true
+        type: choice
+        default: preview
+        options:
+          - preview
+          - production
 
 concurrency:
-  group: ios-testflight-available
+  group: ios-testflight-available-${{ inputs.app }}
   cancel-in-progress: false
 
 permissions:
@@ -28,7 +46,7 @@ jobs:
     name: Find the build testers can install
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: app-store-connect-preview
+    environment: ${{ inputs.app == 'production' && 'apple-release' || 'app-store-connect-preview' }}
     outputs:
       found: ${{ steps.find.outputs.found }}
     steps:
@@ -37,14 +55,21 @@ jobs:
       - name: Ask App Store Connect
         id: find
         env:
-          MEWLA_ASC_APP_ID: ${{ vars.MEWLA_ASC_PREVIEW_APP_ID }}
-          MEWLA_ASC_KEY_ID: ${{ secrets.ZEN_ASC_KEY_ID }}
-          MEWLA_ASC_API_KEY_BASE64: ${{ secrets.ZEN_ASC_API_KEY_BASE64 }}
+          APP: ${{ inputs.app }}
+          MEWLA_ASC_APP_ID: ${{ inputs.app == 'production' && vars.MEWLA_ASC_APP_ID || vars.MEWLA_ASC_PREVIEW_APP_ID }}
+          MEWLA_ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          MEWLA_ASC_API_KEY_BASE64: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64 }}
+          MEWLA_ASC_ISSUER_ID: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
           ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
         run: |
           set -euo pipefail
+          case "$APP" in
+            production) BETA_GROUP="$(python3 scripts/lib/release_identity.py ios_beta_group)" ;;
+            preview) BETA_GROUP="$(python3 scripts/lib/release_identity.py ios_preview_beta_group)" ;;
+            *) echo "error: app must be preview or production" >&2; exit 1 ;;
+          esac
           [[ "$MEWLA_ASC_APP_ID" =~ ^[1-9][0-9]*$ ]] || {
-            echo "error: configure the numeric MEWLA_ASC_PREVIEW_APP_ID variable for Mewla Preview" >&2
+            echo "error: configure the numeric App Store Connect app id variable for $APP (MEWLA_ASC_APP_ID / MEWLA_ASC_PREVIEW_APP_ID)" >&2
             exit 1
           }
           test -n "$MEWLA_ASC_KEY_ID"
@@ -55,7 +80,8 @@ jobs:
             --app-id "$MEWLA_ASC_APP_ID" \
             --key-id "$MEWLA_ASC_KEY_ID" \
             --key-path "$ASC_KEY_PATH" \
-            --beta-group-name "Mewla Preview" \
+            --issuer-id "$MEWLA_ASC_ISSUER_ID" \
+            --beta-group-name "$BETA_GROUP" \
             --output "$RUNNER_TEMP/available.json"
           if [[ "$(cat "$RUNNER_TEMP/available.json")" == "{}" ]]; then
             echo "found=false" >> "$GITHUB_OUTPUT"
@@ -73,7 +99,7 @@ jobs:
         if: ${{ steps.find.outputs.found == 'true' }}
         uses: actions/upload-artifact@v4
         with:
-          name: testflight-available
+          name: testflight-available-${{ inputs.app }}
           path: available/available.json
           if-no-files-found: error
           retention-days: 1
@@ -86,12 +112,13 @@ jobs:
     timeout-minutes: 10
     outputs:
       changed: ${{ steps.manifest.outputs.changed }}
+      name: ${{ steps.manifest.outputs.name }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/download-artifact@v4
         with:
-          name: testflight-available
+          name: testflight-available-${{ inputs.app }}
           path: available
 
       - name: Build the manifest and skip anything not newer than the published one
@@ -99,11 +126,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
+          if [[ "${{ inputs.app }}" == "production" ]]; then
+            BUNDLE_ID="$(python3 scripts/lib/release_identity.py ios_bundle_id)"
+            NAME="testflight-manifest-$BUNDLE_ID.json"
+          else
+            BUNDLE_ID="$(python3 scripts/lib/release_identity.py ios_preview_bundle_id)"
+            NAME=testflight-manifest.json
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
           curl -fsSL --retry 3 \
-            "https://github.com/${{ github.repository }}/releases/download/${MEWLA_TESTFLIGHT_TAG}/testflight-manifest.json" \
+            "https://github.com/${{ github.repository }}/releases/download/${MEWLA_TESTFLIGHT_TAG}/$NAME" \
             -o "$RUNNER_TEMP/previous.json" || echo '{}' > "$RUNNER_TEMP/previous.json"
-          BUNDLE_ID="$(python3 scripts/lib/release_identity.py ios_preview_bundle_id)"
-          python3 - "$BUNDLE_ID" available/available.json "$RUNNER_TEMP/previous.json" out/testflight-manifest.json "$GITHUB_OUTPUT" <<'PY'
+          python3 - "$BUNDLE_ID" available/available.json "$RUNNER_TEMP/previous.json" "out/$NAME" "$GITHUB_OUTPUT" <<'PY'
           import json, sys
           bundle, found_path, previous_path, manifest_path, output = sys.argv[1:]
           found = json.load(open(found_path, encoding="utf-8"))
@@ -147,13 +181,13 @@ jobs:
           MEWLA_UPDATE_SIGNING_KEY_BASE64: ${{ secrets.ZEN_UPDATE_SIGNING_KEY_BASE64 }}
         run: |
           set -euo pipefail
-          ./scripts/sign-release-manifest.sh out/testflight-manifest.json
+          ./scripts/sign-release-manifest.sh "out/${{ steps.manifest.outputs.name }}"
 
       - name: Stage the signed manifest
         if: ${{ steps.manifest.outputs.changed == 'true' }}
         uses: actions/upload-artifact@v4
         with:
-          name: testflight-manifest
+          name: testflight-manifest-${{ inputs.app }}
           path: out
           if-no-files-found: error
           retention-days: 1
@@ -169,7 +203,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: testflight-manifest
+          name: testflight-manifest-${{ inputs.app }}
           path: out
 
       - name: Upload the signed manifest
@@ -178,14 +212,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          test -s out/testflight-manifest.json
-          test "$(wc -c < out/testflight-manifest.json.sig)" -eq 64
+          NAME="${{ needs.sign.outputs.name }}"
+          [[ "$NAME" =~ ^testflight-manifest(-[A-Za-z0-9.]+)?\.json$ ]]
+          test -s "out/$NAME"
+          test "$(wc -c < "out/$NAME.sig")" -eq 64
           # A rolling prerelease under a non-version tag: never "Latest", so daemon
           # self-update and the release workflows' exact asset sets never see it.
           gh release view "$MEWLA_TESTFLIGHT_TAG" >/dev/null 2>&1 || gh release create "$MEWLA_TESTFLIGHT_TAG" \
             --target "${{ github.sha }}" \
             --prerelease --latest=false \
             --title "iOS TestFlight availability" \
-            --notes "Signed record of the newest Mewla Preview build installable in TestFlight. Rewritten automatically; not a product release."
+            --notes "Signed records of the newest Mewla build installable in TestFlight, one file per app. Rewritten automatically; not a product release."
           gh release upload "$MEWLA_TESTFLIGHT_TAG" \
-            out/testflight-manifest.json out/testflight-manifest.json.sig --clobber
+            "out/$NAME" "out/$NAME.sig" --clobber

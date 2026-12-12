@@ -3,10 +3,12 @@ name: iOS signed release
 # The title names the tag, identity and destination: scripts/released.py finds a release's TestFlight run by it.
 run-name: iOS signed release ${{ inputs.ref }} ${{ inputs.app_identity }} ${{ inputs.destination }}
 
-# A published release ships the closed Preview identity to TestFlight: release-artifacts.yml
-# dispatches this workflow (preview, testflight) once every check of the release passed and it is
-# public, never on a bare tag push. Manual dispatch remains available for Preview and Production;
-# Production is never selected by an automatic event.
+# A published release ships to TestFlight: release-artifacts.yml dispatches this workflow
+# (destination testflight) once every check of the release passed and it is public, never on a bare
+# tag push: the Preview identity (com.daoleno.mewla.preview on the friend's team, environment
+# app-store-connect-preview) and, once the repository variable MEWLA_ASC_APP_ID names its App Store
+# Connect record, the production identity (ai.mewla on Mewla's own team, environment apple-release).
+# Manual dispatch remains available for both.
 #
 # The app is the NSH client's iOS host (client/ios): xcodegen generates the
 # project, xcodebuild archives it. It always embeds the Live Activity / widget
@@ -53,17 +55,17 @@ jobs:
     name: Signed archive and IPA
     runs-on: xcode-27
     timeout-minutes: 180
-    environment: ${{ (github.event_name == 'push' || inputs.app_identity == 'preview') && 'app-store-connect-preview' || 'app-store-connect' }}
+    environment: ${{ (github.event_name == 'push' || inputs.app_identity == 'preview') && 'app-store-connect-preview' || 'apple-release' }}
     env:
       MEWLA_IOS_APP_VARIANT: ${{ github.event_name == 'push' && 'preview' || inputs.app_identity }}
       MEWLA_IOS_BUILD_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.build_number || '' }}
       MEWLA_IOS_DESTINATION: ${{ github.event_name == 'push' && 'testflight' || inputs.destination }}
       MEWLA_IOS_REF: ${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
-      # A Preview build that goes to TestFlight learns of newer TestFlight builds
+      # A build that goes to TestFlight learns of newer TestFlight builds
       # (ios-testflight-available.yml) and opens TestFlight; every other build stays silent.
       # Passed to xcodebuild as a build setting (Info.plist MewlaDistribution): an
       # environment variable does not override the project's value.
-      MEWLA_IOS_DISTRIBUTION: ${{ ((github.event_name == 'push' || inputs.app_identity == 'preview') && (github.event_name == 'push' || inputs.destination == 'testflight')) && 'testflight' || 'none' }}
+      MEWLA_IOS_DISTRIBUTION: ${{ (github.event_name == 'push' || inputs.destination == 'testflight') && 'testflight' || 'none' }}
       # The client always ships the extension: scripts/verify-ios-artifact.sh checks it.
       MEWLA_IOS_LIVE: "1"
       # The notice the client bundles (Settings > Open-source licenses).
@@ -120,16 +122,29 @@ jobs:
       - name: Validate explicit inputs and required signing secrets
         env:
           PREVIEW_ASC_APP_ID: ${{ vars.MEWLA_ASC_PREVIEW_APP_ID }}
-          PRODUCTION_ASC_APP_ID: ${{ vars.ZEN_ASC_APP_ID }}
-          MEWLA_APPLE_CERTIFICATE_BASE64: ${{ secrets.ZEN_APPLE_CERTIFICATE_BASE64 }}
-          MEWLA_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.ZEN_APPLE_CERTIFICATE_PASSWORD }}
-          MEWLA_APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.ZEN_APPLE_PROVISIONING_PROFILE_BASE64 }}
-          MEWLA_APPLE_TEAM_ID: ${{ secrets.ZEN_APPLE_TEAM_ID }}
-          MEWLA_ASC_KEY_ID: ${{ secrets.ZEN_ASC_KEY_ID }}
-          MEWLA_ASC_API_KEY_BASE64: ${{ secrets.ZEN_ASC_API_KEY_BASE64 }}
-          MEWLA_APPLE_LIVE_PROVISIONING_PROFILE_BASE64: ${{ secrets.ZEN_APPLE_LIVE_PROVISIONING_PROFILE_BASE64 }}
+          PRODUCTION_ASC_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}
+          MEWLA_APPLE_CERTIFICATE_BASE64: ${{ secrets.MEWLA_APPLE_DISTRIBUTION_P12_BASE64 || secrets.ZEN_APPLE_CERTIFICATE_BASE64 }}
+          MEWLA_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MEWLA_APPLE_DISTRIBUTION_P12_PASSWORD || secrets.ZEN_APPLE_CERTIFICATE_PASSWORD }}
+          MEWLA_APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.MEWLA_APPLE_APP_PROFILE_BASE64 || secrets.ZEN_APPLE_PROVISIONING_PROFILE_BASE64 }}
+          MEWLA_APPLE_TEAM_ID: ${{ vars.MEWLA_APPLE_TEAM_ID || secrets.ZEN_APPLE_TEAM_ID }}
+          MEWLA_ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          MEWLA_ASC_API_KEY_BASE64: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64 }}
+          MEWLA_APPLE_LIVE_PROVISIONING_PROFILE_BASE64: ${{ secrets.MEWLA_APPLE_LIVE_PROFILE_BASE64 || secrets.ZEN_APPLE_LIVE_PROVISIONING_PROFILE_BASE64 }}
         run: |
           set -euo pipefail
+          # The secret behind each value: Mewla's own team (apple-release) or the Preview's (app-store-connect-preview).
+          secret_name() {
+            local own preview
+            case "$1" in
+              MEWLA_APPLE_CERTIFICATE_BASE64) own=MEWLA_APPLE_DISTRIBUTION_P12_BASE64 preview=ZEN_APPLE_CERTIFICATE_BASE64 ;;
+              MEWLA_APPLE_CERTIFICATE_PASSWORD) own=MEWLA_APPLE_DISTRIBUTION_P12_PASSWORD preview=ZEN_APPLE_CERTIFICATE_PASSWORD ;;
+              MEWLA_APPLE_PROVISIONING_PROFILE_BASE64) own=MEWLA_APPLE_APP_PROFILE_BASE64 preview=ZEN_APPLE_PROVISIONING_PROFILE_BASE64 ;;
+              MEWLA_APPLE_LIVE_PROVISIONING_PROFILE_BASE64) own=MEWLA_APPLE_LIVE_PROFILE_BASE64 preview=ZEN_APPLE_LIVE_PROVISIONING_PROFILE_BASE64 ;;
+              MEWLA_APPLE_TEAM_ID) own="MEWLA_APPLE_TEAM_ID (variable)" preview=ZEN_APPLE_TEAM_ID ;;
+              *) own="$1" preview="${1/#MEWLA_/ZEN_}" ;;
+            esac
+            if [[ "$MEWLA_IOS_APP_VARIANT" == "preview" ]]; then echo "$preview"; else echo "$own"; fi
+          }
           for name in \
             MEWLA_APPLE_CERTIFICATE_BASE64 \
             MEWLA_APPLE_CERTIFICATE_PASSWORD \
@@ -137,7 +152,7 @@ jobs:
             MEWLA_APPLE_LIVE_PROVISIONING_PROFILE_BASE64 \
             MEWLA_APPLE_TEAM_ID; do
             if [[ -z "${!name:-}" ]]; then
-              echo "error: required app-store-connect environment secret ${name/#MEWLA_/ZEN_} is not configured" >&2
+              echo "error: $name is empty: configure $(secret_name "$name") in this identity's environment (docs/ios-ci-release.md)" >&2
               exit 1
             fi
           done
@@ -147,7 +162,7 @@ jobs:
               APP_ID_VARIABLE=MEWLA_ASC_PREVIEW_APP_ID
             else
               MEWLA_ASC_APP_ID="$PRODUCTION_ASC_APP_ID"
-              APP_ID_VARIABLE=ZEN_ASC_APP_ID
+              APP_ID_VARIABLE=MEWLA_ASC_APP_ID
             fi
             if [[ ! "$MEWLA_ASC_APP_ID" =~ ^[1-9][0-9]*$ ]]; then
               echo "error: destination=testflight requires a numeric $APP_ID_VARIABLE variable for $MEWLA_IOS_APP_VARIANT" >&2
@@ -156,13 +171,18 @@ jobs:
             echo "MEWLA_ASC_APP_ID=$MEWLA_ASC_APP_ID" >> "$GITHUB_ENV"
             for name in MEWLA_ASC_KEY_ID MEWLA_ASC_API_KEY_BASE64; do
               if [[ -z "${!name:-}" ]]; then
-                echo "error: destination=testflight requires environment configuration ${name/#MEWLA_/ZEN_}" >&2
+                echo "error: destination=testflight requires $(secret_name "$name") in this identity's environment" >&2
                 exit 1
               fi
             done
           fi
           if [[ "$MEWLA_IOS_APP_VARIANT" == "preview" && "$MEWLA_APPLE_TEAM_ID" != "HD84J3DJ2B" ]]; then
             echo "error: Preview signing material must belong to Apple team HD84J3DJ2B" >&2
+            exit 1
+          fi
+          # The production identity is Mewla's own team, never the friend's.
+          if [[ "$MEWLA_IOS_APP_VARIANT" == "production" && "$MEWLA_APPLE_TEAM_ID" == "HD84J3DJ2B" ]]; then
+            echo "error: production signing material must belong to Mewla's own team, not the Preview's HD84J3DJ2B" >&2
             exit 1
           fi
 
@@ -172,11 +192,11 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
 
-      # The closed identities the Expo app shipped (scripts/lib/release_identity.py): the App Store
-      # and TestFlight builds replace those installs in place. The Preview's marketing version is its
-      # train (testflight_version, client/ios/project.yml MEWLA_TESTFLIGHT_VERSION, 0.4.9 for 0.4.x): Beta
-      # App Review fully reviews only the first build of a marketing version, so the next releases of the
-      # train reach testers in minutes. Every build
+      # The closed identities (scripts/lib/release_identity.py): production ai.mewla on Mewla's own team,
+      # and the friend team's Preview until its testers have moved. A TestFlight build's marketing version
+      # is its train (testflight_version, client/ios/project.yml MEWLA_TESTFLIGHT_VERSION, 0.4.9 for 0.4.x):
+      # Beta App Review fully reviews only the first build of a marketing version, so the next releases of
+      # the train reach testers in minutes. Every build
       # carries the real release in Info.plist MewlaVersion, and the build number names it too.
       - name: Resolve closed iOS identity contract
         run: |
@@ -185,11 +205,17 @@ jobs:
             production)
               BUNDLE_ID="$(python3 scripts/lib/release_identity.py ios_bundle_id)"
               ARTIFACT_NAME=mewla-ios
-              MARKETING="$(python3 scripts/lib/release_identity.py marketing_version)"
+              BETA_GROUP="$(python3 scripts/lib/release_identity.py ios_beta_group)"
+              if [[ "$MEWLA_IOS_DESTINATION" == "testflight" ]]; then
+                MARKETING="$(python3 scripts/lib/release_identity.py testflight_version)"
+              else
+                MARKETING="$(python3 scripts/lib/release_identity.py marketing_version)"
+              fi
               ;;
             preview)
               BUNDLE_ID="$(python3 scripts/lib/release_identity.py ios_preview_bundle_id)"
               ARTIFACT_NAME=mewla-preview-ios
+              BETA_GROUP="$(python3 scripts/lib/release_identity.py ios_preview_beta_group)"
               MARKETING="$(python3 scripts/lib/release_identity.py testflight_version)"
               ;;
             *)
@@ -197,12 +223,8 @@ jobs:
               exit 1
               ;;
           esac
-          # Only the Preview identity has an availability feed (ios-testflight-available.yml).
-          if [[ "$MEWLA_IOS_DISTRIBUTION" == "testflight" && "$MEWLA_IOS_APP_VARIANT" != "preview" ]]; then
-            echo "error: MEWLA_IOS_DISTRIBUTION=testflight requires the Preview iOS identity" >&2
-            exit 1
-          fi
           {
+            echo "MEWLA_IOS_BETA_GROUP=$BETA_GROUP"
             echo "MEWLA_IOS_DISPLAY_NAME=Mewla"
             echo "MEWLA_IOS_BUNDLE_ID=$BUNDLE_ID"
             echo "MEWLA_IOS_NATIVE_PROJECT_NAME=Mewla"
@@ -239,12 +261,12 @@ jobs:
           PROFILE_PLIST: ${{ runner.temp }}/mewla-app-store.plist
           LIVE_PROFILE_PATH: ${{ runner.temp }}/mewla-live-app-store.mobileprovision
           LIVE_PROFILE_PLIST: ${{ runner.temp }}/mewla-live-app-store.plist
-          MEWLA_APPLE_LIVE_PROVISIONING_PROFILE_BASE64: ${{ secrets.ZEN_APPLE_LIVE_PROVISIONING_PROFILE_BASE64 }}
+          MEWLA_APPLE_LIVE_PROVISIONING_PROFILE_BASE64: ${{ secrets.MEWLA_APPLE_LIVE_PROFILE_BASE64 || secrets.ZEN_APPLE_LIVE_PROVISIONING_PROFILE_BASE64 }}
           KEYCHAIN_PATH: ${{ runner.temp }}/mewla-signing.keychain-db
-          MEWLA_APPLE_CERTIFICATE_BASE64: ${{ secrets.ZEN_APPLE_CERTIFICATE_BASE64 }}
-          MEWLA_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.ZEN_APPLE_CERTIFICATE_PASSWORD }}
-          MEWLA_APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.ZEN_APPLE_PROVISIONING_PROFILE_BASE64 }}
-          MEWLA_APPLE_TEAM_ID: ${{ secrets.ZEN_APPLE_TEAM_ID }}
+          MEWLA_APPLE_CERTIFICATE_BASE64: ${{ secrets.MEWLA_APPLE_DISTRIBUTION_P12_BASE64 || secrets.ZEN_APPLE_CERTIFICATE_BASE64 }}
+          MEWLA_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MEWLA_APPLE_DISTRIBUTION_P12_PASSWORD || secrets.ZEN_APPLE_CERTIFICATE_PASSWORD }}
+          MEWLA_APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.MEWLA_APPLE_APP_PROFILE_BASE64 || secrets.ZEN_APPLE_PROVISIONING_PROFILE_BASE64 }}
+          MEWLA_APPLE_TEAM_ID: ${{ vars.MEWLA_APPLE_TEAM_ID || secrets.ZEN_APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -342,7 +364,7 @@ jobs:
           EXPORT_OPTIONS: ${{ runner.temp }}/ExportOptions.plist
           PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
           LIVE_PROFILE_NAME: ${{ steps.signing.outputs.live_profile_name }}
-          MEWLA_APPLE_TEAM_ID: ${{ secrets.ZEN_APPLE_TEAM_ID }}
+          MEWLA_APPLE_TEAM_ID: ${{ vars.MEWLA_APPLE_TEAM_ID || secrets.ZEN_APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           set -o pipefail
@@ -469,8 +491,10 @@ jobs:
         if: ${{ env.MEWLA_IOS_DESTINATION == 'testflight' }}
         env:
           ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
-          MEWLA_ASC_KEY_ID: ${{ secrets.ZEN_ASC_KEY_ID }}
-          MEWLA_ASC_API_KEY_BASE64: ${{ secrets.ZEN_ASC_API_KEY_BASE64 }}
+          MEWLA_ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          MEWLA_ASC_API_KEY_BASE64: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64 }}
+          # A Team key's issuer (Mewla's own team); empty for the Preview's Individual key.
+          MEWLA_ASC_ISSUER_ID: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
         run: |
           set -euo pipefail
           python3 - "$ASC_KEY_PATH" <<'PY'
@@ -485,10 +509,6 @@ jobs:
           path.write_bytes(data)
           path.chmod(0o600)
           PY
-          EXTRA_ARGS=()
-          if [[ "$MEWLA_IOS_APP_VARIANT" == "preview" ]]; then
-            EXTRA_ARGS=(--reuse-existing-build --beta-group-name "Mewla Preview")
-          fi
           ./.release-automation/scripts/app-store-connect-upload.py \
             --ipa "$IOS_IPA" \
             --app-id "$MEWLA_ASC_APP_ID" \
@@ -496,24 +516,28 @@ jobs:
             --build-number "$MEWLA_IOS_BUILD_NUMBER" \
             --key-id "$MEWLA_ASC_KEY_ID" \
             --key-path "$ASC_KEY_PATH" \
-            "${EXTRA_ARGS[@]}"
+            --issuer-id "$MEWLA_ASC_ISSUER_ID" \
+            --reuse-existing-build \
+            --beta-group-name "$MEWLA_IOS_BETA_GROUP"
 
-      # The upload leaves the build VALID and in "Mewla Preview" but unsubmitted. A build already in
+      # The upload leaves the build VALID and in its beta group but unsubmitted. A build already in
       # Beta App Review keeps its place: this one waits and the hourly ios-testflight-review.yml
       # submits the newest waiting build once that review ends. With nothing in review it is
       # submitted now. Builds superseded before they were ever submitted are expired.
       - name: Submit to Beta App Review or wait behind the build in review
-        if: ${{ env.MEWLA_IOS_DESTINATION == 'testflight' && env.MEWLA_IOS_APP_VARIANT == 'preview' }}
+        if: ${{ env.MEWLA_IOS_DESTINATION == 'testflight' }}
         env:
           ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
-          MEWLA_ASC_KEY_ID: ${{ secrets.ZEN_ASC_KEY_ID }}
+          MEWLA_ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          MEWLA_ASC_ISSUER_ID: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
         run: |
           set -euo pipefail
           ./.release-automation/scripts/testflight-review-queue.py \
             --app-id "$MEWLA_ASC_APP_ID" \
             --key-id "$MEWLA_ASC_KEY_ID" \
             --key-path "$ASC_KEY_PATH" \
-            --beta-group-name "Mewla Preview" \
+            --issuer-id "$MEWLA_ASC_ISSUER_ID" \
+            --beta-group-name "$MEWLA_IOS_BETA_GROUP" \
             --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Remove temporary signing material

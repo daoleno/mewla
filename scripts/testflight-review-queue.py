@@ -325,6 +325,7 @@ def main() -> int:
     parser.add_argument("--app-id", required=True)
     parser.add_argument("--key-id", required=True)
     parser.add_argument("--key-path", required=True, type=pathlib.Path)
+    parser.add_argument("--issuer-id", default="", help="a Team key's issuer ID; empty for an Individual key")
     parser.add_argument("--beta-group-name", required=True)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--summary", type=pathlib.Path)
@@ -332,7 +333,7 @@ def main() -> int:
     args = parser.parse_args()
     if not re.match(r"^[1-9]\d*$", args.app_id):
         raise SystemExit("error: --app-id must be numeric")
-    client = asc_upload.AppStoreConnectClient(args.key_id, args.key_path)
+    client = asc_upload.AppStoreConnectClient(args.key_id, args.key_path, issuer_id=args.issuer_id)
     result = run(client, args.app_id, args.beta_group_name, args.dry_run)
     text = markdown(result)
     print(text)

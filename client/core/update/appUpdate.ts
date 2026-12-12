@@ -28,8 +28,16 @@ const MAX_APK_BYTES = 512 << 20;
 // CI publishes this signed file to a rolling release once TestFlight really offers a build
 // to testers (not merely once the build uploaded); see .github/workflows/ios-testflight-available.yml.
 export const TESTFLIGHT_RELEASE_URL = `${RELEASES_URL}/download/ios-testflight`;
+/** The friend team's Preview app reads this one file (every shipped Preview build has it compiled in). */
 export const TESTFLIGHT_MANIFEST_URL = `${TESTFLIGHT_RELEASE_URL}/testflight-manifest.json`;
 export const TESTFLIGHT_SIGNATURE_URL = `${TESTFLIGHT_MANIFEST_URL}.sig`;
+const PREVIEW_BUNDLE_ID = "com.daoleno.mewla.preview";
+
+/** The availability manifest a TestFlight app reads: the Preview's file, every other app its own by bundle id. */
+export function testFlightManifestUrl(bundleIdentifier: string): string {
+  if (bundleIdentifier === PREVIEW_BUNDLE_ID) return TESTFLIGHT_MANIFEST_URL;
+  return `${TESTFLIGHT_RELEASE_URL}/testflight-manifest-${bundleIdentifier}.json`;
+}
 const TESTFLIGHT_PUBLIC_LINK = /^https:\/\/testflight\.apple\.com\/join\/[A-Za-z0-9]+$/;
 
 /** What the host says about the running binary (`update.info`). */

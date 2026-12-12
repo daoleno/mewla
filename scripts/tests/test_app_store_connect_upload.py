@@ -115,6 +115,13 @@ class BuildUploadTests(unittest.TestCase):
         )
         self.assertEqual(verified.returncode, 0, verified.stderr)
 
+    def test_team_jwt_names_its_issuer_and_no_user(self):
+        token = asc_upload.make_individual_jwt("SYNTHETIC", self.key, now=1_700_000_000, issuer_id="ISSUER")
+        payload = decode_segment(token.split(".")[1])
+        self.assertEqual(payload["iss"], "ISSUER")
+        self.assertNotIn("sub", payload)
+        self.assertEqual(payload["aud"], "appstoreconnect-v1")
+
     def test_official_build_upload_requests_and_streamed_md5_commit(self):
         client = asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=self.open)
         with mock.patch.object(pathlib.Path, "read_bytes", side_effect=AssertionError("not streaming")):

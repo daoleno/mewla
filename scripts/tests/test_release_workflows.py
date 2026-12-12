@@ -271,8 +271,11 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
         ios = between(RELEASE, "  ios-testflight:\n")
         self.assertIn("needs: [validate, publish]", ios)
         self.assertIn("actions: write", ios)
-        for needle in ("gh workflow run ios-release.yml", '-f "app_identity=preview"', '-f "destination=testflight"',
-                       "python3 scripts/lib/release_identity.py ios_build_number"):
+        for needle in ("gh workflow run ios-release.yml", '-f "app_identity=$identity"', '-f "destination=testflight"',
+                       "python3 scripts/lib/release_identity.py ios_build_number", "IDENTITIES=(preview)",
+                       # Mewla's own app joins once its App Store Connect record is named.
+                       "PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}",
+                       'if [[ -n "$PRODUCTION_APP_ID" ]]; then IDENTITIES+=(production); fi'):
             self.assertIn(needle, ios)
         # Only the publish job can write the repository, and only this one can dispatch.
         self.assertEqual(RELEASE.count("contents: write"), 1)
@@ -413,38 +416,40 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
 
 
 class IOSReleaseWorkflowTests(unittest.TestCase):
-    def test_only_preview_testflight_archives_are_the_testflight_channel(self):
+    def test_only_testflight_archives_are_the_testflight_channel(self):
         job_env = between(IOS_RELEASE, "    env:\n      MEWLA_IOS_APP_VARIANT")
         self.assertIn(
-            "MEWLA_IOS_DISTRIBUTION: ${{ ((github.event_name == 'push' || inputs.app_identity == 'preview') && "
-            "(github.event_name == 'push' || inputs.destination == 'testflight')) && 'testflight' || 'none' }}",
+            "MEWLA_IOS_DISTRIBUTION: ${{ (github.event_name == 'push' || inputs.destination == 'testflight') && 'testflight' || 'none' }}",
             job_env[:job_env.index("    steps:")],
         )
         # A build setting, not an environment variable: only the command line overrides the project's value.
         self.assertIn('MEWLA_IOS_DISTRIBUTION="$MEWLA_IOS_DISTRIBUTION" \\\n            archive', IOS_RELEASE)
         self.assertIn("Print :MewlaDistribution", IOS_RELEASE)
-        self.assertIn("MEWLA_IOS_DISTRIBUTION=testflight requires the Preview iOS identity", IOS_RELEASE)
 
     def test_asc_key_signing_key_and_write_token_live_in_separate_jobs(self):
         discover, sign, publish = re.split(r"\n  (?=discover:|sign:|publish:)", AVAILABILITY)[1:4]
-        self.assertIn("environment: app-store-connect-preview", discover)
-        self.assertIn("secrets.ZEN_ASC_API_KEY_BASE64", discover)
-        self.assertNotIn("ZEN_UPDATE_SIGNING_KEY_BASE64", discover)
+        self.assertIn("environment: ${{ inputs.app == 'production' && 'apple-release' || 'app-store-connect-preview' }}", discover)
+        self.assertIn("secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64", discover)
+        self.assertNotIn("UPDATE_SIGNING_KEY", discover)
         self.assertNotIn("contents: write", discover)
         self.assertIn("secrets.ZEN_UPDATE_SIGNING_KEY_BASE64", sign)
-        self.assertNotIn("ZEN_ASC", sign)
+        self.assertNotIn("_ASC_", sign)
         self.assertNotIn("contents: write", sign)
         self.assertIn("contents: write", publish)
-        self.assertNotIn("secrets.ZEN_", publish)
+        self.assertNotIn("secrets.", publish)
 
     def test_testflight_availability_is_a_rolling_non_latest_prerelease(self):
         for needle in (
             "MEWLA_TESTFLIGHT_TAG: ios-testflight",
             "--prerelease --latest=false",
-            "./scripts/sign-release-manifest.sh out/testflight-manifest.json",
+            './scripts/sign-release-manifest.sh "out/${{ steps.manifest.outputs.name }}"',
             '"distribution": "testflight"',
-            "vars.MEWLA_ASC_PREVIEW_APP_ID",
-            '--beta-group-name "Mewla Preview"',
+            "inputs.app == 'production' && vars.MEWLA_ASC_APP_ID || vars.MEWLA_ASC_PREVIEW_APP_ID",
+            '--beta-group-name "$BETA_GROUP"',
+            # The Preview keeps the file its shipped builds read; any other app reads its own.
+            "NAME=testflight-manifest.json",
+            'NAME="testflight-manifest-$BUNDLE_ID.json"',
+            "group: ios-testflight-available-${{ inputs.app }}",
         ):
             self.assertIn(needle, AVAILABILITY)
         self.assertNotRegex(AVAILABILITY, r"\b67\d{8}\b")
@@ -468,7 +473,8 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("  workflow_call:", AVAILABILITY)
         available = REVIEW[REVIEW.index("  available:\n"):]
         self.assertIn("uses: ./.github/workflows/ios-testflight-available.yml", available)
-        self.assertIn("needs: review", available)
+        self.assertIn("needs: [apps, review]", available)
+        self.assertIn("app: ${{ matrix.app }}", available)
         self.assertIn("inputs.dry_run != true", available)
         worker = read("scripts/asc-webhook/receiver.mjs")
         wrangler = read("scripts/asc-webhook/wrangler.toml")
@@ -476,16 +482,19 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('GITHUB_REF = "main"', wrangler)
         self.assertIn("inputs: { asc_event: eventType }", worker)
 
-    def test_testflight_review_reads_with_the_preview_key_and_writes_nothing_to_the_repo(self):
+    def test_testflight_review_reads_with_each_apps_key_and_writes_nothing_to_the_repo(self):
         # Only the called availability job publishes (contents: write); the review job reads.
         review_job = REVIEW[:REVIEW.index("  available:\n")]
         for needle in (
             "workflow_dispatch:",
             "cron:",
-            "environment: app-store-connect-preview",
-            "vars.MEWLA_ASC_PREVIEW_APP_ID",
-            "secrets.ZEN_ASC_API_KEY_BASE64",
-            '--beta-group-name "Mewla Preview"',
+            "environment: ${{ matrix.app == 'production' && 'apple-release' || 'app-store-connect-preview' }}",
+            "matrix.app == 'production' && vars.MEWLA_ASC_APP_ID || vars.MEWLA_ASC_PREVIEW_APP_ID",
+            # Mewla's own app is reviewed only once its record is named.
+            "PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}",
+            "secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64",
+            '--issuer-id "$MEWLA_ASC_ISSUER_ID"',
+            '--beta-group-name "$BETA_GROUP"',
             "--enable-public-link",
             '--summary "$GITHUB_STEP_SUMMARY"',
             'rm -f "${{ runner.temp }}/mewla-asc-individual-key.p8"',
@@ -501,10 +510,10 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("--submit-beta-review", upload)
         step = between(IOS_RELEASE, "      - name: Submit to Beta App Review or wait behind the build in review\n", "      - name: Remove temporary signing material")
         for needle in (
-            "if: ${{ env.MEWLA_IOS_DESTINATION == 'testflight' && env.MEWLA_IOS_APP_VARIANT == 'preview' }}",
+            "if: ${{ env.MEWLA_IOS_DESTINATION == 'testflight' }}",
             "./.release-automation/scripts/testflight-review-queue.py",
             '--app-id "$MEWLA_ASC_APP_ID"',
-            '--beta-group-name "Mewla Preview"',
+            '--beta-group-name "$MEWLA_IOS_BETA_GROUP"',
         ):
             self.assertIn(needle, step)
         self.assertNotIn("--dry-run", step)
@@ -512,14 +521,14 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("testflight-expire-waiting", IOS_RELEASE)
         # The hourly review job submits the newest waiting build once a review ends; dry_run only reads.
         queue = REVIEW[REVIEW.index("      - name: Submit the newest waiting build once no review is open"):]
-        for needle in ("./scripts/testflight-review-queue.py", '--beta-group-name "Mewla Preview"', "dry_run:",
+        for needle in ("./scripts/testflight-review-queue.py", '--beta-group-name "$BETA_GROUP"', "dry_run:",
                        'if [[ "$DRY_RUN" == "true" ]]; then EXTRA_ARGS=(--dry-run); fi'):
             self.assertIn(needle, queue if needle != "dry_run:" else REVIEW)
         self.assertNotIn("--submit-beta-review", POSTPROCESS)
         self.assertIn("./scripts/testflight-review-queue.py", POSTPROCESS)
 
-    def test_postprocess_resumes_against_the_configured_preview_app(self):
-        self.assertIn("MEWLA_ASC_APP_ID: ${{ vars.MEWLA_ASC_PREVIEW_APP_ID }}", POSTPROCESS)
+    def test_postprocess_resumes_against_the_configured_app(self):
+        self.assertIn("MEWLA_ASC_APP_ID: ${{ inputs.app == 'production' && vars.MEWLA_ASC_APP_ID || vars.MEWLA_ASC_PREVIEW_APP_ID }}", POSTPROCESS)
         self.assertIn('--app-id "$MEWLA_ASC_APP_ID"', POSTPROCESS)
         self.assertNotIn("6790486708", POSTPROCESS)
 
@@ -552,7 +561,8 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
         for needle in (
             "github.event_name == 'push' || inputs.app_identity == 'preview'",
             "'app-store-connect-preview'",
-            "'app-store-connect'",
+            # Mewla's own team: iOS signing, the Team API key.
+            "'apple-release'",
             "MEWLA_IOS_APP_VARIANT: ${{ github.event_name == 'push' && 'preview' || inputs.app_identity }}",
         ):
             self.assertIn(needle, IOS_RELEASE)
@@ -583,24 +593,27 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
             self.assertNotIn(absent, IOS_RELEASE)
         self.assertNotRegex(IOS_RELEASE, r'expected_bundle\s*=\s*"com\.daoleno\.mewla')
 
-    def test_preview_uploads_with_an_individual_api_key(self):
+    def test_uploads_with_the_identitys_api_key(self):
         for needle in (
+            # The Preview is the friend's team with an Individual key; Mewla's own team uses a Team key (an issuer).
             "HD84J3DJ2B",
             "./.release-automation/scripts/app-store-connect-upload.py",
             '--app-id "$MEWLA_ASC_APP_ID"',
-            'EXTRA_ARGS=(--reuse-existing-build --beta-group-name "Mewla Preview")',
-            '"${EXTRA_ARGS[@]}"',
+            "--reuse-existing-build",
+            '--beta-group-name "$MEWLA_IOS_BETA_GROUP"',
+            "MEWLA_ASC_ISSUER_ID: ${{ secrets.MEWLA_ASC_ISSUER_ID }}",
+            '--issuer-id "$MEWLA_ASC_ISSUER_ID"',
             "mewla-asc-individual-key.p8",
         ):
             self.assertIn(needle, IOS_RELEASE)
-        for absent in ("MEWLA_ASC_ISSUER_ID", "altool", "--apiIssuer", "iTMSTransporter", "ipa.read_bytes()"):
+        for absent in ("altool", "--apiIssuer", "iTMSTransporter", "ipa.read_bytes()"):
             self.assertNotIn(absent, IOS_RELEASE)
 
     def test_apple_secrets_stay_out_of_the_archive_job_environment(self):
         job_env = re.search(r"jobs:\s*\n\s*archive:[\s\S]*?\n\s{4}env:\s*\n([\s\S]*?)\n\s{4}steps:", IOS_RELEASE)
         self.assertIsNotNone(job_env)
         self.assertNotIn("secrets.", job_env.group(1))
-        self.assertIn("MEWLA_ASC_API_KEY_BASE64: ${{ secrets.ZEN_ASC_API_KEY_BASE64 }}", IOS_RELEASE)
+        self.assertIn("MEWLA_ASC_API_KEY_BASE64: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64 }}", IOS_RELEASE)
         self.assertIn("if: always()", IOS_RELEASE)
         self.assertIn("${{ runner.temp }}/mewla-asc-individual-key.p8", IOS_RELEASE)
 

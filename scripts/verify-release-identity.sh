@@ -129,8 +129,8 @@ exp_marketing = exp_version.split("-", 1)[0]
 nsh = json.loads((root / "client/ui/nsh.json").read_text(encoding="utf-8"))
 if nsh.get("version") != exp_version:
     errors.append(f"client/ui/nsh.json version: got {nsh.get('version')!r} want {exp_version!r}")
-# The NSH app id stays the iOS and Mac production bundle id: those clients take their storage identity from it, and the
-# Android package (ai.mewla) comes from build.gradle.kts' applicationId, checked below.
+# The NSH app id stays Mewla for Mac's bundle id (release_identity.py MAC_BUNDLE_ID) until the Mac moves by its bridge
+# release; the Android package and the iOS bundle id (ai.mewla) come from Gradle's applicationId and MEWLA_APP_ID below.
 if nsh.get("id") != "com.daoleno.mewla":
     errors.append(f"client/ui/nsh.json id: got {nsh.get('id')!r} want 'com.daoleno.mewla'")
 
@@ -161,8 +161,8 @@ def ios_setting(name):
     found = re.findall(rf'(?m)^\s+{name}: "?([^"\n]*)"?\s*$', project)
     return found[0] if len(found) == 1 else None
 for name, want in (
-    # iOS keeps its own bundle id until its own move; it is not the Android package.
-    ("MEWLA_APP_ID", "com.daoleno.mewla"),
+    # iOS is the same app id as Android (Mewla's own Apple team).
+    ("MEWLA_APP_ID", exp_package),
     ("MARKETING_VERSION", exp_marketing),
     ("CURRENT_PROJECT_VERSION", str(exp_ios_build)),
     ("MEWLA_APP_VERSION", exp_version),
