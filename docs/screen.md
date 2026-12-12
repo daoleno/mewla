@@ -241,6 +241,11 @@ windows go when their Worker closes, when you close them, or after an hour
 unused; you get a notification. `mewla screen list` at the computer shows what
 Screen lists.
 
+Restarting or updating Mewla on a Mac keeps the agents' windows where they are,
+off your screen, with their pages and sign-ins: the agent display stays while
+Mewla is away, and each agent carries on in its own window, listed in Screen as
+before. If Mewla doesn't come back within ten minutes, the windows close.
+
 ### Codex's own computer use
 
 If Codex on the Mac has its own computer use set up, Codex Workers Mewla starts

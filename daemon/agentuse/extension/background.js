@@ -18,8 +18,13 @@
  * In the agent browser (the daemon says so with {type: "role", agent: true})
  * the windows outlive a daemon that goes away for a restart or an update: they
  * keep working, the extension reconnects, and its hello lists them again
- * ({windows: [{id, worker, windowId}]}). With no daemon back in
- * AGENT_KEEP_MS they close. The person's Chrome closes them at once.
+ * ({windows: [{id, worker, windowId, bounds?}]}). With no daemon back in
+ * AGENT_KEEP_MS they close. The person's Chrome does the same with the windows
+ * the daemon laid out on an agent display that outlives it (a Mac's, kept by a
+ * helper process while Mewla restarts: the daemon says so with {type: "role",
+ * keepsDisplay: true}); they stay where they are, and one the window server
+ * moves off it all the same (its display went) closes at once, so it never
+ * sits on the person's screen. Its other windows close at once.
  *
  * A window the daemon says to keep ({type: "keep", id, keep: true}: a page the
  * agent left for the person, or one the person holds) stays open when its
@@ -118,6 +123,12 @@ let port;
 let backoff = 1000;
 // This is the agent browser's extension: its windows outlive the daemon.
 let agentBrowser = false;
+// The daemon's agent display outlives it (role keepsDisplay): the person's Chrome keeps the windows laid out there.
+let displayKept = false;
+// The daemon is away: from the host's disconnect until a daemon's role, whatever reconnects are tried meanwhile
+// (each sets port until the host, with no daemon to reach, ends again).
+let away = false;
+let awayPoll;
 const AGENT_KEEP_MS = 10 * 60_000;
 // What the person's input from Screen may be (AgentWindow.input).
 const INPUT_METHODS = new Set(['Input.dispatchMouseEvent', 'Input.dispatchKeyEvent']);
@@ -372,6 +383,18 @@ class AgentWindow {
     if (Math.abs(current - zoom) > 0.001)
       await chrome.tabs.setZoom(tabId, zoom);
     this.reflowed?.tabs.add(tabId);
+  }
+
+  /**
+   * The daemon went while this window stays on the agent display for the next one: where the window is now (once
+   * put back from a phone's layout), to know it if the window server moves it off (moveOffWhileAway).
+   */
+  async noteAway() {
+    this.awayAt = undefined;
+    await this.restored;
+    const window = this.windowId === undefined ? undefined : await chrome.windows.get(this.windowId).catch(() => undefined);
+    if (window && away && !this.closed)
+      this.awayAt = { left: window.left, top: window.top };
   }
 
   async _restore() {
@@ -657,8 +680,14 @@ async function onHostMessage(message) {
     case 'role':
       // The daemon is back: windows kept while it was gone carry on.
       agentBrowser = !!message.agent;
+      displayKept = !!message.keepsDisplay;
       clearTimeout(keepTimer);
       keepTimer = undefined;
+      away = false;
+      clearInterval(awayPoll);
+      awayPoll = undefined;
+      for (const session of sessions.values())
+        session.awayAt = undefined;
       return;
     case 'disconnect':
       await sessions.get(message.id)?.close('The daemon asked to disconnect');
@@ -739,11 +768,23 @@ function connectHost() {
       answer(undefined);
     // Nobody holds a window for a phone while Mewla is gone: put laid-out windows back for the agents. A window laid
     // out for the page its agent pinned keeps it (the next daemon takes it from the hello).
+    const wasAway = away;
+    away = true;
     for (const session of sessions.values())
-      if (!session.pinned)
-        void session._restore().catch(() => {});
-    if (agentBrowser) {
-      // Mewla is restarting or updating: the agents' windows keep working, for a while.
+      session.restored = session.pinned ? Promise.resolve() : session._restore().catch(() => {});
+    if (agentBrowser || displayKept) {
+      // Mewla is restarting or updating: the agents' windows keep working, for a while. In the person's Chrome only
+      // those on the agent display, which stays: the others close as before. Where each is is noted once, as the
+      // daemon goes, not again at each failed reconnect (by then the window server may have moved it).
+      if (!agentBrowser) {
+        for (const session of [...sessions.values()]) {
+          if (!session.bounds)
+            void session.close('The Mewla daemon disconnected');
+          else if (!wasAway)
+            void session.noteAway();
+        }
+        awayPoll ??= setInterval(() => void checkAwayWindows(), AWAY_POLL_MS);
+      }
       keepTimer ??= setTimeout(() => {
         keepTimer = undefined;
         for (const session of [...sessions.values()])
@@ -757,7 +798,11 @@ function connectHost() {
   });
   const windows = [...sessions.values()]
     .filter(session => (session.connection || session.keep) && !session.closed)
-    .map(session => ({ id: session.id, worker: session.worker, windowId: session.windowId, ...(session.pinned ? { pin: session.pinned } : {}) }));
+    .map(session => ({
+      id: session.id, worker: session.worker, windowId: session.windowId,
+      ...(session.pinned ? { pin: session.pinned } : {}),
+      ...(session.bounds ? { bounds: session.bounds } : {}),
+    }));
   tell({ type: 'hello', version: chrome.runtime.getManifest().version, windows });
   backoff = 1000;
 }
@@ -768,6 +813,34 @@ function scheduleReconnect() {
   // trying, slowly.
   setTimeout(connectHost, backoff);
   backoff = Math.min(backoff * 2, 60_000);
+}
+
+// A window kept on the agent display while the daemon is away that the window server moves off it (the display went
+// with a helper that ended) is on the person's screen: it closes at once.
+// Chrome may not say so for a move the window server makes, so the windows are also looked at every AWAY_POLL_MS.
+const AWAY_POLL_MS = 250;
+const movedOff = (window, at) => !!at && (Math.abs(window.left - at.left) > 8 || Math.abs(window.top - at.top) > 8);
+function closeIfMovedOff(window) {
+  if (!away)
+    return;
+  for (const session of sessions.values())
+    if (session.windowId === window.id && movedOff(window, session.awayAt))
+      void session.close('The agent display went away');
+}
+chrome.windows.onBoundsChanged?.addListener(closeIfMovedOff);
+async function checkAwayWindows() {
+  if (!away) {
+    clearInterval(awayPoll);
+    awayPoll = undefined;
+    return;
+  }
+  for (const session of [...sessions.values()]) {
+    if (!session.awayAt || session.windowId === undefined)
+      continue;
+    const window = await chrome.windows.get(session.windowId).catch(() => undefined);
+    if (window)
+      closeIfMovedOff(window);
+  }
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

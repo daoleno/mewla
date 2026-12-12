@@ -19,8 +19,10 @@ import (
 // the first app or browser window needs it and let go when none does. The
 // windows' places before they moved are kept, to put them back.
 type agentDisplay struct {
-	mu     sync.Mutex
-	vd     *virtualDisplay
+	mu sync.Mutex
+	// dir is the daemon's state directory, which names the helper that keeps the display (agentdisplayhelper.go).
+	dir    string
+	vd     *heldDisplay
 	bounds image.Rectangle
 	saved  map[int][]image.Point
 	// slots are the places on the display where parked apps sit, so two
@@ -54,7 +56,15 @@ type agentDisplay struct {
 	// to; mainTold says a failure to give it back was logged.
 	personMain uint32
 	mainTold   bool
+	// adoptedAt is when this daemon took back a display an earlier one left (heldDisplay.adopted): the browser
+	// windows on it are the ones the person's Chrome kept for it until its extension, which reconnects at its own
+	// pace, lists them again, so the guard leaves them alone for adoptedBrowserGrace.
+	adoptedAt time.Time
 }
+
+// adoptedBrowserGrace is how long the guard leaves the browser windows on a display taken back after a restart: the
+// extension's reconnect backs off up to a minute.
+const adoptedBrowserGrace = 90 * time.Second
 
 const (
 	agentDisplayW, agentDisplayH = 1600, 1000
@@ -65,6 +75,43 @@ const (
 )
 
 func (b *macBackend) AgentDisplayAvailable() bool { return loadVDisplay() == nil && loadAX() }
+
+func (b *macBackend) setStateDir(dir string) {
+	b.agentDisp.mu.Lock()
+	b.agentDisp.dir = dir
+	b.agentDisp.mu.Unlock()
+}
+
+// AgentDisplaySurvives: a helper keeps the display for this state, unless it could not be had and this daemon made it.
+func (b *macBackend) AgentDisplaySurvives() bool {
+	d := &b.agentDisp
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.dir != "" && (d.vd == nil || d.vd.kept())
+}
+
+// DetachAgentDisplay lets go of the helper's display as the daemon goes: it stays, with the windows on it, for the
+// next daemon. Whatever this one still does on its way out cannot close it.
+func (b *macBackend) DetachAgentDisplay() {
+	d := &b.agentDisp
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.vd == nil || !d.vd.kept() {
+		return
+	}
+	// The guard stops without its last look (stopGuardLocked's), which would put every window on the display, the
+	// agents' browser windows too, on the person's screen: the display stays.
+	if d.guardStop != nil {
+		close(d.guardStop)
+		d.guardStop = nil
+	}
+	if d.capture != nil {
+		_ = d.capture.Close()
+		d.capture = nil
+	}
+	d.vd.detach()
+	logger.Info("left the agent display to its helper", slog.Uint64("display", uint64(d.vd.ID)))
+}
 
 // ensureLocked makes the display, or finds it again: a display the Mac's
 // sleep took is made anew.
@@ -83,13 +130,23 @@ func (d *agentDisplay) ensureLocked() error {
 			}
 		}
 	}
-	vd, err := newVirtualDisplayUpTo(agentDisplayName, agentDisplayProduct, agentDisplayW, agentDisplayH, agentDisplayMaxPixels, agentDisplayMaxPixels, 60, false)
+	vd, err := heldAgentDisplay(d.dir)
 	if err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if _, ok := listedDisplay(vd.ID); ok {
+		if bounds, ok := listedDisplay(vd.ID); ok {
+			// One an earlier daemon left in a person's view's shape takes its own again: no view of this daemon's
+			// has it.
+			if bounds.Dx() != agentDisplayW || bounds.Dy() != agentDisplayH {
+				if err := vd.SetMode(agentDisplayW, agentDisplayH, 60, false); err != nil {
+					logger.Warn("couldn't give the agent display its own shape back", applog.Err(err))
+				}
+			}
 			d.vd = vd
+			if vd.adopted {
+				d.adoptedAt = time.Now()
+			}
 			// The window server may make it main at once (an arrangement it
 			// kept for this identity).
 			d.keepOffMainLocked()

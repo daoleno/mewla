@@ -23,7 +23,9 @@ extension:
    (on Windows `%USERPROFILE%\.mewla\extension\mewla`). Do this at the computer
    or through [Screen](screen.md).
 
-When Mewla updates, the extension reloads itself to the new version.
+When Mewla updates, the extension reloads itself to the new version. On a Mac,
+an agent's window in Chrome stays open while Mewla restarts or updates, off
+your screen, and the agent carries on in it.
 
 You also need:
 

@@ -147,6 +147,16 @@ func (d *agentDisplay) sweepLocked(clock *strayClock, agentWindows []image.Recta
 		keep.browser = nil // an agent's window still there has outlived its hold
 	}
 	strays := strayWindows(onScreen, d.bounds, keep)
+	if !last && !d.adoptedAt.IsZero() && time.Since(d.adoptedAt) < adoptedBrowserGrace && browser != nil {
+		// Taken back after a restart: the browser windows on it are those the person's Chrome kept for this daemon.
+		kept := strays[:0]
+		for _, w := range strays {
+			if !browser(w.PID) {
+				kept = append(kept, w)
+			}
+		}
+		strays = kept
+	}
 	if len(strays) == 0 {
 		if clock != nil {
 			clock.due(nil, nil, time.Now())

@@ -77,6 +77,10 @@ type hostMessage struct {
 	// Keep, in a keep message, keeps the window open when its agent's
 	// browser tools let go of it (a page left for the person), or not.
 	Keep bool `json:"keep,omitempty"`
+	// KeepsDisplay, in a role message to the person's Chrome, says the agent display outlives the daemon (a Mac's
+	// helper keeps it): the extension keeps the agents' windows on it while Mewla restarts, as the agent browser
+	// does, and lists them again (with their bounds) to the next daemon.
+	KeepsDisplay bool `json:"keepsDisplay,omitempty"`
 }
 
 // PageInput is one input event from the person, in Screen, to an agent
@@ -166,6 +170,8 @@ type openWindow struct {
 	// Pin is the page size its agent pinned (a pin message's width and
 	// height), laid out again by the daemon that takes the window back.
 	Pin *WindowBounds `json:"pin,omitempty"`
+	// Bounds is where the daemon laid the window out (its cell on the agent display), for the next one.
+	Bounds *WindowBounds `json:"bounds,omitempty"`
 }
 
 // WindowBounds is where the agent's window goes, in the global points of the
@@ -248,6 +254,10 @@ type Bridge struct {
 	// display and where (cell, in global points), once the extension says so.
 	// The window's release (Display's) takes it off again.
 	Placed func(key, worker string, cell WindowBounds)
+	// DisplaySurvives, when set, says whether the agent display outlives this daemon (a Mac's is kept by a helper
+	// process): the person's Chrome then keeps the windows on it while Mewla restarts, and the next daemon takes
+	// them back from its hello (takeBackPerson).
+	DisplaySurvives func() bool
 	// WorkerName gives a Worker's name for its tab group, when it has one.
 	WorkerName func(worker string) string
 	// Agent, when set and on, puts agents' windows in the agent browser on the
@@ -290,6 +300,12 @@ type Bridge struct {
 	relisted map[string]bool
 	// hostGrace is agentHostGrace; tests shorten it.
 	hostGrace time.Duration
+	// personGrace is personHostGrace; tests shorten it.
+	personGrace time.Duration
+	// wired closes once the daemon set the bridge's hooks (Wired): the bridge serves before, and a person's
+	// Chrome that kept windows for it must not hear "no agent display" in the meantime.
+	wired     chan struct{}
+	wiredOnce sync.Once
 	// releases let go of each open agent window's hold on the display.
 	releases map[string]func()
 	// slots are the places on the agent display the open windows have, so
@@ -329,6 +345,9 @@ type bridgeHost struct {
 	enc     *json.Encoder
 	mu      sync.Mutex
 	version string
+	// keeps: this host was told the agent display outlives the daemon (KeepsDisplay), so it keeps the windows on
+	// it when the daemon goes, and the daemon keeps their holds on the display when the host goes.
+	keeps bool
 	// helloed closes once the host's hello is taken in: its version known and, for the agent browser, the windows it
 	// kept listed again (takeBack). A connect waits for it, or it would open a new window for a Worker whose window
 	// the hello is about to give back (12-13).
@@ -362,7 +381,7 @@ func (h *bridgeHost) send(m hostMessage) error {
 func NewBridge(dir string) *Bridge {
 	var run [4]byte
 	_, _ = rand.Read(run[:])
-	return &Bridge{dir: dir, run: hex.EncodeToString(run[:]), hostGrace: agentHostGrace, waiting: map[string]chan hostMessage{}, waitingOn: map[string]*bridgeHost{}, releases: map[string]func(){}, open: map[string]string{}}
+	return &Bridge{dir: dir, run: hex.EncodeToString(run[:]), hostGrace: agentHostGrace, personGrace: personHostGrace, wired: make(chan struct{}), waiting: map[string]chan hostMessage{}, waitingOn: map[string]*bridgeHost{}, releases: map[string]func(){}, open: map[string]string{}}
 }
 
 // CloseWindow asks the extension to close an agent window by its connection id.
@@ -525,8 +544,24 @@ func (b *Bridge) serveHost(conn net.Conn, r *bufio.Reader, agent bool) {
 			gone = b.orphanOpenLocked()
 		}
 		grace := b.hostGrace
+		keeps := !agent && host.keeps
+		var orphans []string
+		if keeps && current {
+			orphans = b.orphanPersonLocked()
+		}
+		personGrace := b.personGrace
 		b.mu.Unlock()
 		b.dropUnlistedLater(gone, grace)
+		if keeps {
+			// The person's Chrome keeps the windows on the agent display while its extension reconnects, and so
+			// does the daemon their place on it, for as long; the next hello says which are still there. A host that
+			// another took the place of leaves that to the newer one's hello.
+			if len(orphans) > 0 {
+				time.AfterFunc(personGrace, func() { b.dropPersonUnlisted(orphans) })
+			}
+			b.failWaiters(host, "Chrome closed the Mewla extension")
+			return
+		}
 		b.failAll(host, "Chrome closed the Mewla extension")
 	}()
 	dec := json.NewDecoder(r)
@@ -544,6 +579,8 @@ func (b *Bridge) serveHost(conn net.Conn, r *bufio.Reader, agent bool) {
 				if agent {
 					_ = host.send(hostMessage{Type: "role", Agent: true})
 					b.takeBack(host, m.Windows)
+				} else {
+					b.helloPerson(host, m.Version, m.Windows)
 				}
 				host.helloOnce.Do(func() { close(host.helloed) })
 				b.askToReload(host, m.Version)
@@ -702,6 +739,207 @@ func (b *Bridge) takeBack(host *bridgeHost, windows []openWindow) {
 	}
 }
 
+// keepVersion is the first extension version that keeps the windows on a surviving agent display while Mewla
+// restarts (KeepsDisplay) and lists them, with their bounds, in its hello.
+const keepVersion = "0.4.10"
+
+// personHostGrace is how long the daemon keeps the places on the agent display of the person's Chrome's windows
+// after its extension went: as long as the extension keeps the windows for a daemon (AGENT_KEEP_MS), and a little.
+const personHostGrace = 10*time.Minute + 30*time.Second
+
+// helloPerson answers the person's Chrome's hello. Where the agent display outlives the daemon, the extension is
+// told so (it keeps the windows on it through a restart), and the windows it lists are this daemon's again: a
+// window it kept for an earlier daemon is placed where it is, and listed under its Worker in Screen; one this daemon
+// knew and it no longer lists is gone. Otherwise a window it lists is no daemon's, and closes.
+func (b *Bridge) helloPerson(host *bridgeHost, version string, windows []openWindow) {
+	if !b.waitWired(len(windows) > 0) {
+		return // Wired tells it what it keeps
+	}
+	survives := b.Display != nil && b.DisplaySurvives != nil && b.DisplaySurvives()
+	if !survives || versionOlder(version, keepVersion) {
+		for _, w := range windows {
+			b.mu.Lock()
+			_, known := b.releases[w.ID]
+			b.mu.Unlock()
+			if !known && w.ID != "" {
+				_ = host.send(hostMessage{Type: "disconnect", ID: w.ID})
+			}
+		}
+		return
+	}
+	b.takeBackPerson(host, windows)
+	b.mu.Lock()
+	host.keeps = true
+	b.mu.Unlock()
+	_ = host.send(hostMessage{Type: "role", KeepsDisplay: true})
+}
+
+// wiredWait bounds how long a person's Chrome's hello that lists windows waits for the daemon to set the hooks.
+var wiredWait = 30 * time.Second
+
+// waitWired says whether the hooks are set, waiting for them a while when wait is set.
+func (b *Bridge) waitWired(wait bool) bool {
+	if !wait {
+		select {
+		case <-b.wired:
+			return true
+		default:
+			return false
+		}
+	}
+	select {
+	case <-b.wired:
+		return true
+	case <-time.After(wiredWait):
+		logger.Warn("the daemon didn't set up the browser bridge in time for the windows the person's Chrome kept")
+		return true
+	}
+}
+
+// Wired says the daemon set the bridge's hooks (Display, Placed, DisplaySurvives…). A person's Chrome that said
+// hello before is told now whether to keep its windows through a restart.
+func (b *Bridge) Wired() {
+	b.wiredOnce.Do(func() { close(b.wired) })
+	b.mu.Lock()
+	host := b.host
+	b.mu.Unlock()
+	if host == nil {
+		return
+	}
+	select {
+	case <-host.helloed:
+		// Only the role: windows its hello listed are taken back by that hello's answer, which waited for this.
+		survives := b.Display != nil && b.DisplaySurvives != nil && b.DisplaySurvives()
+		b.mu.Lock()
+		tell := survives && !host.keeps && !versionOlder(host.version, keepVersion)
+		if tell {
+			host.keeps = true
+		}
+		b.mu.Unlock()
+		if tell {
+			_ = host.send(hostMessage{Type: "role", KeepsDisplay: true})
+		}
+	default: // its hello is yet to come, and is answered then
+	}
+}
+
+// takeBackPerson makes the windows the person's Chrome lists this daemon's: their hold on the agent display, their
+// place on it (the cell they are in), their Worker's Screen entry and window (its next tools take it back).
+func (b *Bridge) takeBackPerson(host *bridgeHost, windows []openWindow) {
+	listed := map[string]bool{}
+	for _, w := range windows {
+		listed[w.ID] = true
+	}
+	// Windows this daemon placed that the host no longer has: gone while its extension was away.
+	b.mu.Lock()
+	var gone []string
+	for id := range b.releases {
+		if !listed[id] && b.waiting[id] == nil {
+			gone = append(gone, id)
+		}
+	}
+	b.mu.Unlock()
+	for _, id := range gone {
+		b.release(id)
+		b.forgetWindow(id)
+	}
+	for _, w := range windows {
+		if w.ID == "" {
+			continue
+		}
+		b.mu.Lock()
+		_, known := b.releases[w.ID]
+		if known {
+			if b.relisted == nil {
+				b.relisted = map[string]bool{}
+			}
+			b.relisted[w.ID] = true
+		}
+		b.mu.Unlock()
+		if known {
+			continue
+		}
+		display, release, err := b.Display(w.ID, w.Worker)
+		if err != nil {
+			logger.Warn("couldn't take back a window the person's Chrome kept", slog.String("window", w.ID), applog.Err(err))
+			_ = host.send(hostMessage{Type: "disconnect", ID: w.ID})
+			continue
+		}
+		b.mu.Lock()
+		b.releases[w.ID] = release
+		slot := -1
+		if w.Bounds != nil {
+			taken := map[int]bool{}
+			for _, s := range b.slots {
+				taken[s] = true
+			}
+			for s := 0; s < 16; s++ {
+				if !taken[s] && cellOf(display, s) == *w.Bounds {
+					slot = s
+					break
+				}
+			}
+		}
+		if slot >= 0 {
+			if b.slots == nil {
+				b.slots = map[string]int{}
+			}
+			b.slots[w.ID] = slot
+		} else {
+			slot = b.takeSlotLocked(w.ID)
+		}
+		cell := cellOf(display, slot)
+		if w.Bounds != nil {
+			cell = *w.Bounds // where it is: the window is not moved
+		}
+		if w.Worker != "" {
+			if b.windows == nil {
+				b.windows = map[string]string{}
+			}
+			if had := b.windows[w.Worker]; had == "" || listed[had] {
+				b.windows[w.Worker] = w.ID
+			}
+		}
+		b.mu.Unlock()
+		if w.Worker != "" && b.Placed != nil {
+			b.Placed(w.ID, w.Worker, cell)
+		}
+		logger.Info("took back a window the person's Chrome kept while Mewla restarted", slog.String("window", w.ID), slog.String("worker", w.Worker))
+		if w.Pin != nil && b.Pin != nil {
+			go func(id string, size WindowBounds) {
+				if err := b.Pin(id, size.Width, size.Height); err != nil {
+					logger.Warn("couldn't lay a window out for its agent's page again", slog.String("window", id), applog.Err(err))
+				}
+			}(w.ID, *w.Pin)
+		}
+	}
+}
+
+// orphanPersonLocked is every window of the person's Chrome this daemon placed, none of them listed again yet.
+func (b *Bridge) orphanPersonLocked() []string {
+	var ids []string
+	for id := range b.releases {
+		ids = append(ids, id)
+		delete(b.relisted, id)
+	}
+	return ids
+}
+
+// dropPersonUnlisted lets go of the windows of a gone person's Chrome that no hello listed again since.
+func (b *Bridge) dropPersonUnlisted(ids []string) {
+	for _, id := range ids {
+		b.mu.Lock()
+		_, held := b.releases[id]
+		again := b.relisted[id]
+		delete(b.relisted, id)
+		b.mu.Unlock()
+		if held && !again {
+			b.release(id)
+			b.forgetWindow(id)
+		}
+	}
+}
+
 // pin answers an extension's pin: its agent pinned a window's page to a size
 // (Bridge.Pin), with why it cannot be when it cannot.
 func (b *Bridge) pin(host *bridgeHost, m hostMessage) {
@@ -816,6 +1054,11 @@ func (b *Bridge) failAll(host *bridgeHost, why string) {
 	for _, id := range ids {
 		b.release(id)
 	}
+	b.failWaiters(host, why)
+}
+
+// failWaiters fails what waits on host's answer.
+func (b *Bridge) failWaiters(host *bridgeHost, why string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for id, ch := range b.waiting {

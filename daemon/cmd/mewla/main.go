@@ -119,6 +119,11 @@ func directClaudePID(sessionID string) (int, bool) {
 
 func main() {
 	mainAt = time.Now()
+	// The helper that keeps a Mac's agent display while Mewla restarts (screen.agentDisplayHelperEnv): nothing else
+	// of mewla runs in it.
+	if screen.RunAgentDisplayHelperIfAsked() {
+		return
+	}
 	// A phone layout helper the daemon started on a Mac (screen.phoneLayoutEnv): nothing else of mewla runs in it.
 	if screen.RunPhoneLayoutIfAsked() {
 		return
@@ -1412,7 +1417,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 				return agentuse.WindowBounds{Left: bounds.Min.X, Top: bounds.Min.Y, Width: bounds.Dx(), Height: bounds.Dy()}, err
 			},
 			Release: release,
+			// A Mac's agent display is kept by a helper while Mewla restarts: the windows on it stay for the next
+			// daemon. This one leaves it to the helper on its way out.
+			Survives: screenService.AgentDisplaySurvives,
 		}
+		defer screenService.DetachAgentDisplay()
 		if agentWindows != nil {
 			hooks.Opened = func(key, worker string, cell agentuse.WindowBounds) {
 				agentWindows.Opened(key, worker, image.Rect(cell.Left, cell.Top, cell.Left+cell.Width, cell.Top+cell.Height))
@@ -1421,6 +1430,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 		}
 		agentUse.SetAgentDisplay(hooks)
 	}
+	// The bridge served before its hooks were set: a person's Chrome that kept windows for this daemon is answered now.
+	agentUse.Bridge().Wired()
 	controlHandler.agentUse = agentUse
 	controlHandler.phone = phone.NewAgent(phoneManager, phone.NewAudit(authManager.StorageDir()))
 	// The person's iPhone, through iPhone Mirroring on this Mac: it rides the

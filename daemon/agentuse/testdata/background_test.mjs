@@ -48,7 +48,7 @@ let refuseInput = '';
 // What a page measures of its window (outer less inner): a page pinned to a size measures that size, not its window's.
 let measured;
 const chromeEvents = {
-  windowsFocus: event(), windowsRemoved: event(), tabsCreated: event(), tabsUpdated: event(), tabsActivated: event(),
+  windowsFocus: event(), windowsRemoved: event(), windowsBounds: event(), tabsCreated: event(), tabsUpdated: event(), tabsActivated: event(),
   tabsZoom: event(), tabsRemoved: event(), debuggerEvent: event(), debuggerDetach: event(),
 };
 globalThis.chrome = {
@@ -64,6 +64,7 @@ globalThis.chrome = {
     WINDOW_ID_NONE: -1,
     onFocusChanged: chromeEvents.windowsFocus,
     onRemoved: chromeEvents.windowsRemoved,
+    onBoundsChanged: chromeEvents.windowsBounds,
     getLastFocused: async () => ({ focused: false }),
     create: async options => {
       if (holdCreate) await holdCreate;
@@ -569,6 +570,64 @@ assert.ok(!(await answer).error);
 tools.onclose();
 pin = await answerPin();
 assert.deepEqual(pin.bounds, { width: 0, height: 0 });
+
+// ---- a Mac: the person's Chrome keeps the windows on an agent display that outlives the daemon ------------------
+// 12-13: a Mac's agent display went with every restart of Mewla, and the person's Chrome closed the agents' windows
+// with it. A daemon whose display a helper keeps says so (role keepsDisplay); its windows there then stay, untouched,
+// for the next daemon, which the hello tells where each is. One without a place there closes as before; so does one
+// the window server moves off the display all the same (it went), which would otherwise sit on the person's screen.
+port.onDisconnect.fire();
+await settle();
+await reconnect(1500);
+await hostMessage({ type: 'role', keepsDisplay: true });
+const macCell = { left: 3024, top: 0, width: 800, height: 500 };
+const onDisplay = await connect('mac-kept', macCell);
+await hostMessage({ type: 'connect', id: 'mac-loose', relayUrl: 'ws://127.0.0.1:1/relay', worker: 'mac-loose', label: 'mac-loose' });
+const loose = lastTold('connected').windowId;
+calls.length = 0;
+port.onDisconnect.fire();
+await settle();
+assert.ok(!callsOf('windows.remove').some(call => call.args[0] === onDisplay.windowId), 'a window on the surviving agent display closed with the daemon');
+assert.ok(!callsOf('windows.update').some(call => call.args[0] === onDisplay.windowId), 'a window kept for the next daemon was moved or focused');
+assert.ok(callsOf('windows.remove').some(call => call.args[0] === loose), 'a window with no place on the agent display outlived the daemon');
+await reconnect(1500);
+const macHello = lastTold('hello').windows.find(window => window.id === 'mac-kept');
+assert.deepEqual(macHello?.bounds, macCell, 'the hello did not say where the kept window is');
+assert.equal(macHello?.worker, 'mac-kept');
+await hostMessage({ type: 'role', keepsDisplay: true });
+// Away again, and the display goes all the same: the window server moves the window onto the person's screen. On the
+// MacBook (12-13) the extension was trying to reconnect by then (its port set again, no daemon behind it), and Chrome
+// said nothing of the move: the window stayed there. It is looked at while the daemon is away, whatever the port.
+calls.length = 0;
+port.onDisconnect.fire();
+await settle();
+assert.ok(!callsOf('windows.remove').some(call => call.args[0] === onDisplay.windowId));
+await reconnect(1500); // a reconnect is tried: no daemon answers with its role
+Object.assign(windows.get(onDisplay.windowId), { left: 200, top: 120 });
+await new Promise(resolve => setTimeout(resolve, 400));
+await settle();
+assert.ok(callsOf('windows.remove').some(call => call.args[0] === onDisplay.windowId), 'a kept window moved onto the person\'s screen stayed');
+// Chrome's own word of a move closes one at once too.
+port.onDisconnect.fire();
+await settle();
+await reconnect(1500);
+await hostMessage({ type: 'role', keepsDisplay: true });
+const keptTwo = await connect('mac-kept-2', macCell);
+port.onDisconnect.fire();
+await settle();
+const movedSecond = { ...windows.get(keptTwo.windowId), left: 200, top: 120 };
+Object.assign(windows.get(keptTwo.windowId), movedSecond);
+chromeEvents.windowsBounds.fire(movedSecond);
+await settle();
+assert.ok(callsOf('windows.remove').some(call => call.args[0] === keptTwo.windowId), 'a kept window Chrome said moved stayed');
+// A daemon that does not say its display survives: the person's Chrome closes its windows with it, as before.
+await reconnect(1500);
+await hostMessage({ type: 'role' });
+const macPlain = await connect('mac-plain', macCell);
+calls.length = 0;
+port.onDisconnect.fire();
+await settle();
+assert.ok(callsOf('windows.remove').some(call => call.args[0] === macPlain.windowId), 'a window outlived a daemon whose display goes with it');
 
 console.log = () => {};
 process.stdout.write('ok\n');

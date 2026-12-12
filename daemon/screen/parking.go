@@ -163,6 +163,27 @@ type agentDisplayHolder interface {
 	ReleaseAgentDisplay(key string)
 }
 
+// agentDisplayKeeper is a backend whose agent display can outlive the daemon (a Mac's, kept by a helper process).
+type agentDisplayKeeper interface {
+	AgentDisplaySurvives() bool
+	DetachAgentDisplay()
+}
+
+// AgentDisplaySurvives says whether the agent display, and the windows on it, stay while Mewla restarts: the
+// extension then keeps the agents' windows for the next daemon instead of closing them.
+func (s *Service) AgentDisplaySurvives() bool {
+	k, ok := s.backend.(agentDisplayKeeper)
+	return ok && k.AgentDisplaySurvives()
+}
+
+// DetachAgentDisplay leaves the agent display to what keeps it as this daemon goes: nothing this daemon does on its
+// way out closes it.
+func (s *Service) DetachAgentDisplay() {
+	if k, ok := s.backend.(agentDisplayKeeper); ok {
+		k.DetachAgentDisplay()
+	}
+}
+
 // AgentDisplay is the way to hold the agent display, or false on a computer
 // that has none.
 func (s *Service) AgentDisplay() (hold func(key string) (image.Rectangle, error), release func(key string), ok bool) {

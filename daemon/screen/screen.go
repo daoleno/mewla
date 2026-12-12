@@ -220,6 +220,9 @@ func NewPlatformService(stateDir string, displays *vdisplay.Service) *Service {
 
 // NewServiceWith uses an explicit backend, for tests.
 func NewServiceWith(stateDir string, backend Backend) *Service {
+	if b, ok := backend.(interface{ setStateDir(string) }); ok {
+		b.setStateDir(stateDir)
+	}
 	return &Service{stateDir: stateDir, backend: backend}
 }
 

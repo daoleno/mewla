@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -103,9 +106,20 @@ func sel(name string) objc.SEL { return objc.RegisterName(name) }
 // agent display, where they cannot be seen (a MacBook, 12-01: a Finder and Mewla's window, for an hour).
 const (
 	madeDisplayVendor   = 0x4d57 // "MW"
-	agentDisplayProduct = 0x4d41 // "MA", the agent display
 	phoneDisplayProduct = 0x4d50 // "MP", a phone-shaped desktop
 )
+
+// agentDisplayProduct is the agent display's product (and serial) number, "MA". A test daemon on a Mac someone uses
+// gives its own (MEWLA_TEST_AGENT_DISPLAY_PRODUCT, hex), so its display is neither refused next to theirs nor taken
+// for theirs by their Mewla.
+var agentDisplayProduct = testAgentDisplayProduct(0x4d41)
+
+func testAgentDisplayProduct(own uint32) uint32 {
+	if v, err := strconv.ParseUint(strings.TrimPrefix(os.Getenv("MEWLA_TEST_AGENT_DISPLAY_PRODUCT"), "0x"), 16, 16); err == nil && v != 0 && v != phoneDisplayProduct {
+		return uint32(v)
+	}
+	return own
+}
 
 // newVirtualDisplay makes a display of w x h points that refreshes at hz, with the identity of product.
 func newVirtualDisplay(name string, product uint32, w, h int, hz float64, hiDPI bool) (*virtualDisplay, error) {

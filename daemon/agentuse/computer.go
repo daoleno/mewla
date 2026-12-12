@@ -182,6 +182,8 @@ type AgentDisplayHooks struct {
 	Release func(key string)
 	Opened  func(key, worker string, cell WindowBounds)
 	Closed  func(key string)
+	// Survives says whether the agent display outlives the daemon (Bridge.DisplaySurvives).
+	Survives func() bool
 }
 
 // SetAgentDisplay lets the browser's agent windows open on the agent display.
@@ -200,6 +202,7 @@ func (s *Service) SetAgentDisplay(h AgentDisplayHooks) {
 		}, nil
 	}
 	b.Placed = h.Opened
+	b.DisplaySurvives = h.Survives
 }
 
 // SetWorkerNames lets the tab group of a Worker's browser tabs carry its name.
