@@ -2,12 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mewla · Naps all day. Ships all night.</title>
 <meta name="description" content="Tell Brain the goal. It leads a team of agents on your own computer, and calls you only when it matters. Open source, for iPhone, Android and the web.">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#18191C" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fff9ea">
 <link rel="canonical" href="https://mewla.ai/">
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" href="favicon-32.png" type="image/png">
@@ -19,27 +17,13 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preload" href="fonts/inter-display-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="landing/fraunces.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
-<script>document.documentElement.className+=" js"</script>
-<script type="module" src="main.js"></script>
+<script defer src="main.js"></script>
 <script defer src="visit.js"></script>
 </head>
-<body>
-<!--
-  Every screen here is a screenshot of the Mewla app (Android, and the web app)
-  with made-up sample content. Work, Model Providers, Triggers and What's New
-  are drawn by the app from its fixtures (client/ui/fixture,
-  client/ui/whatsnew/testing); the Agent Mail Session too
-  (client/ui/fixture/MailSessionApp.tsx); Find and Friends too (client/scripts/shots/landing-find.js,
-  landing-friends.js, with an invented feed and a drawn picture); the hero's reply typing out is a recording of
-  the app (client/scripts/shots/landing-live.mjs, scripts/site-live-reply.py). The Screen picture is not made up: the
-  web app at phone size viewing a real agent's Chrome on a real computer.
-  Agent logos: LobeHub Icons (MIT); other product marks: Simple Icons (CC0). The
-  cat is Dango, Mewla's own art. See docs/third-party-assets.md.
--->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9.25,6L14.12,10.87Q15.25,12 14.12,13.13L9.25,18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<body id="top">
+<svg aria-hidden="true" width="0" height="0" style="position:absolute"><symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9.25,6L14.12,10.87Q15.25,12 14.12,13.13L9.25,18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="i-desktop" viewBox="0 0 24 24"><path d="M6,3.5H18A3.25,3.25 0 0 1 21.25,6.75V13.25A3.25,3.25 0 0 1 18,16.5H6A3.25,3.25 0 0 1 2.75,13.25V6.75A3.25,3.25 0 0 1 6,3.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12,16.5V20.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M8,20.75H16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="i-copy" viewBox="0 0 24 24"><path d="M11.75,8.25H17.5A3.5,3.5 0 0 1 21,11.75V17.5A3.5,3.5 0 0 1 17.5,21H11.75A3.5,3.5 0 0 1 8.25,17.5V11.75A3.5,3.5 0 0 1 11.75,8.25Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.75,8.25V6.5a3.5,3.5 0 0 0 -3.5,-3.5H6.5A3.5,3.5 0 0 0 3,6.5v5.75a3.5,3.5 0 0 0 3.5,3.5H8.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="a-claude" viewBox="0 0 24 24"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="#D97757" fill-rule="nonzero"/></symbol>
@@ -50,258 +34,170 @@
 <symbol id="a-grok" viewBox="0 0 24 24" fill-rule="evenodd"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815" fill="currentColor"/></symbol>
 <symbol id="lg-github" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
 <symbol id="lg-android" viewBox="0 0 24 24" fill="#3DDC84"><path d="M18.4395 5.5586c-.675 1.1664-1.352 2.3318-2.0274 3.498-.0366-.0155-.0742-.0286-.1113-.043-1.8249-.6957-3.484-.8-4.42-.787-1.8551.0185-3.3544.4643-4.2597.8203-.084-.1494-1.7526-3.021-2.0215-3.4864a1.1451 1.1451 0 0 0-.1406-.1914c-.3312-.364-.9054-.4859-1.379-.203-.475.282-.7136.9361-.3886 1.5019 1.9466 3.3696-.0966-.2158 1.9473 3.3593.0172.031-.4946.2642-1.3926 1.0177C2.8987 12.176.452 14.772 0 18.9902h24c-.119-1.1108-.3686-2.099-.7461-3.0683-.7438-1.9118-1.8435-3.2928-2.7402-4.1836a12.1048 12.1048 0 0 0-2.1309-1.6875c.6594-1.122 1.312-2.2559 1.9649-3.3848.2077-.3615.1886-.7956-.0079-1.1191a1.1001 1.1001 0 0 0-.8515-.5332c-.5225-.0536-.9392.3128-1.0488.5449zm-.0391 8.461c.3944.5926.324 1.3306-.1563 1.6503-.4799.3197-1.188.0985-1.582-.4941-.3944-.5927-.324-1.3307.1563-1.6504.4727-.315 1.1812-.1086 1.582.4941zM7.207 13.5273c.4803.3197.5506 1.0577.1563 1.6504-.394.5926-1.1038.8138-1.584.4941-.48-.3197-.5503-1.0577-.1563-1.6504.4008-.6021 1.1087-.8106 1.584-.4941z"/></symbol>
-<symbol id="lg-agentmail" viewBox="0 0 24 24"><path fill="#F8F0E3" fill-rule="evenodd" d="M8.33 4.6C8.61 4.55 9.37 4.39 9.98 4.32C10.59 4.25 11.33 4.2 12 4.2C12.67 4.2 13.41 4.25 14.02 4.32C14.63 4.39 15.39 4.55 15.67 4.6C15.91 4.32 16.65 3.36 17.1 2.89C17.54 2.42 17.95 2.08 18.34 1.77C18.73 1.46 19.13 1.21 19.43 1.03C19.73 0.84 19.91 0.75 20.15 0.65C20.38 0.56 20.63 0.48 20.86 0.47C21.09 0.46 21.34 0.49 21.51 0.59C21.69 0.69 21.79 0.85 21.92 1.06C22.04 1.26 22.15 1.52 22.26 1.83C22.37 2.15 22.48 2.53 22.57 2.95C22.66 3.38 22.73 3.9 22.79 4.38C22.84 4.87 22.91 5.32 22.91 5.88C22.92 6.39 22.87 7.09 22.83 7.6C22.83 7.65 22.82 7.7 22.82 7.74C22.8 7.96 22.77 8.15 22.75 8.32C22.71 8.54 22.69 8.72 22.69 8.92C22.71 9.27 22.8 9.55 22.91 9.85C23.02 10.16 23.22 10.4 23.35 10.73C23.48 11.05 23.59 11.37 23.69 11.78C23.79 12.19 23.89 12.72 23.94 13.18C23.98 13.65 24.01 14.11 23.97 14.58C23.93 15.05 23.85 15.51 23.72 15.98C23.59 16.45 23.48 16.86 23.16 17.38C22.84 17.9 22.33 18.58 21.79 19.09C21.26 19.6 20.65 19.96 19.96 20.42C19.83 20.51 19.69 20.61 19.55 20.7L19.55 18.31C19.55 17.35 18.77 16.57 17.81 16.57L15.67 16.57L15.67 16.13C15.54 16.69 15.08 17.04 14.08 17.04C13.15 17.04 12.75 16.66 12.68 15.89C12.87 15.51 13.24 14.83 13.24 14.46C13.24 14.21 13.06 14.15 12.81 14.15L11.19 14.15C10.94 14.15 10.76 14.21 10.76 14.46C10.76 14.83 11.13 15.51 11.32 15.89C11.25 16.66 10.85 17.04 9.92 17.04C8.92 17.04 8.46 16.69 8.33 16.13L8.33 16.57L6.19 16.57C5.23 16.57 4.45 17.35 4.45 18.31L4.45 20.7C4.31 20.61 4.17 20.51 4.04 20.42C3.35 19.96 2.74 19.6 2.21 19.09C1.67 18.58 1.16 17.9 0.84 17.38C0.52 16.86 0.41 16.45 0.28 15.98C0.15 15.51 0.07 15.05 0.03 14.58C-0.01 14.11 0.02 13.65 0.06 13.18C0.11 12.72 0.21 12.19 0.31 11.78C0.41 11.37 0.52 11.05 0.65 10.73C0.78 10.4 0.98 10.16 1.09 9.85C1.2 9.55 1.29 9.27 1.31 8.92C1.31 8.72 1.29 8.54 1.25 8.32C1.23 8.15 1.2 7.96 1.18 7.74C1.18 7.7 1.17 7.65 1.17 7.6C1.13 7.09 1.08 6.39 1.09 5.88C1.09 5.32 1.16 4.87 1.21 4.38C1.27 3.9 1.34 3.38 1.43 2.95C1.52 2.53 1.63 2.15 1.74 1.83C1.85 1.52 1.96 1.26 2.08 1.06C2.21 0.85 2.31 0.69 2.49 0.59C2.66 0.49 2.91 0.46 3.14 0.47C3.37 0.48 3.62 0.56 3.85 0.65C4.09 0.75 4.27 0.84 4.57 1.03C4.87 1.21 5.27 1.46 5.66 1.77C6.05 2.08 6.46 2.42 6.9 2.89C7.35 3.36 8.09 4.32 8.33 4.6ZM18.09 12.59C18.09 11.87 17.51 11.28 16.79 11.28C16.07 11.28 15.48 11.87 15.48 12.59C15.48 13.31 16.07 13.9 16.79 13.9C17.51 13.9 18.09 13.31 18.09 12.59ZM8.52 12.59C8.52 11.87 7.93 11.28 7.21 11.28C6.49 11.28 5.91 11.87 5.91 12.59C5.91 13.31 6.49 13.9 7.21 13.9C7.93 13.9 8.52 13.31 8.52 12.59Z"/><path fill="#C8341E" d="M3.33 2.95C3.58 2.52 3.95 2.58 4.26 2.83C5.01 3.45 5.81 4.32 6.31 5.13C6.44 5.32 6.37 5.44 6.19 5.53C4.88 6.19 3.76 7.06 2.83 8.05C2.58 8.3 2.33 8.24 2.33 7.87C2.33 5.88 2.7 4.07 3.33 2.95ZM20.67 2.95C21.3 4.07 21.67 5.88 21.67 7.87C21.67 8.24 21.42 8.3 21.17 8.05C20.24 7.06 19.12 6.19 17.81 5.53C17.63 5.44 17.56 5.32 17.69 5.13C18.19 4.32 18.99 3.45 19.74 2.83C20.05 2.58 20.42 2.52 20.67 2.95ZM14.82 4.44C14.79 5.82 14.66 7.33 14.39 8.49C14.21 9.17 13.27 9.17 13.09 8.49C12.81 7.27 12.73 5.65 12.72 4.22C13.17 4.24 13.62 4.28 14.02 4.32C14.27 4.35 14.54 4.39 14.8 4.44C14.8 4.44 14.81 4.44 14.82 4.44ZM11.28 4.22C11.27 5.65 11.19 7.27 10.91 8.49C10.73 9.17 9.79 9.17 9.61 8.49C9.34 7.33 9.21 5.82 9.18 4.44C9.44 4.39 9.72 4.35 9.98 4.32C10.36 4.28 10.79 4.24 11.23 4.22C11.24 4.22 11.26 4.22 11.28 4.22ZM22.63 12.92Q22.8 13.01 22.86 13.2Q22.92 13.38 22.83 13.55Q22.74 13.72 22.55 13.78Q22.37 13.84 22.2 13.75Q21.25 13.25 20.1 13.92Q19.94 14.02 19.75 13.97Q19.56 13.93 19.46 13.76Q19.37 13.59 19.41 13.41Q19.46 13.22 19.63 13.12Q21.22 12.18 22.63 12.92ZM1.37 12.92Q2.78 12.18 4.37 13.12Q4.54 13.22 4.59 13.41Q4.63 13.59 4.54 13.76Q4.44 13.93 4.25 13.97Q4.06 14.02 3.9 13.92Q2.75 13.25 1.8 13.75Q1.63 13.84 1.45 13.78Q1.26 13.72 1.17 13.55Q1.08 13.38 1.14 13.2Q1.2 13.01 1.37 12.92ZM22.4 15.69Q22.53 15.82 22.54 16Q22.54 16.18 22.42 16.31Q22.3 16.44 22.12 16.45Q21.94 16.45 21.81 16.33Q20.96 15.54 19.93 15.69Q19.75 15.72 19.61 15.61Q19.46 15.51 19.43 15.33Q19.41 15.15 19.52 15.01Q19.62 14.86 19.8 14.83Q21.25 14.62 22.4 15.69ZM1.6 15.69Q2.75 14.62 4.2 14.83Q4.38 14.86 4.48 15.01Q4.59 15.15 4.57 15.33Q4.54 15.51 4.39 15.61Q4.25 15.72 4.07 15.69Q3.04 15.54 2.19 16.33Q2.06 16.45 1.88 16.45Q1.7 16.44 1.58 16.31Q1.46 16.18 1.46 16Q1.47 15.82 1.6 15.69Z"/><path fill="#3E2518" d="M18.09 12.59C18.09 13.31 17.51 13.9 16.79 13.9C16.07 13.9 15.48 13.31 15.48 12.59C15.48 11.87 16.07 11.28 16.79 11.28C17.51 11.28 18.09 11.87 18.09 12.59ZM8.52 12.59C8.52 13.31 7.93 13.9 7.21 13.9C6.49 13.9 5.91 13.31 5.91 12.59C5.91 11.87 6.49 11.28 7.21 11.28C7.93 11.28 8.52 11.87 8.52 12.59Z"/><path fill="#C8341E" fill-rule="evenodd" d="M5.32 18.31Q5.32 17.95 5.57 17.7Q5.83 17.44 6.19 17.44L8.2 17.44Q8.27 17.49 8.35 17.54Q8.95 17.91 9.92 17.91Q10.93 17.91 11.5 17.42Q11.8 17.17 11.97 16.82L12.03 16.82Q12.2 17.17 12.5 17.42Q13.07 17.91 14.08 17.91Q15.05 17.91 15.65 17.54Q15.73 17.49 15.8 17.44L17.81 17.44Q18.17 17.44 18.43 17.7Q18.68 17.95 18.68 18.31L18.68 22.6C18.68 23.12 18.27 23.53 17.75 23.53L6.25 23.53C5.73 23.53 5.32 23.12 5.32 22.6ZM6.16 17.91L5.84 18.58L12 21.59L18.16 18.58L17.84 17.91L12 20.76Z"/><path fill="#F8F0E3" d="M6.16 17.91L12 20.76L17.84 17.91L18.16 18.58L12 21.59L5.84 18.58Z"/></symbol>
 <symbol id="lg-apple" viewBox="0 0 24 24" fill="currentColor"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></symbol>
-</svg>
-<a class="skip" href="#main">Skip to content</a>
 
-<header class="bar">
-  <div class="wrap bar-row">
-    <a class="brand" href="#top" aria-label="Mewla, back to top"><img src="mark.png" alt="" width="28" height="28"><span>Mewla</span></a>
-    <nav class="bar-nav" aria-label="Site">
-      <a href="docs/">Docs</a>
-      <a class="bar-gh" href="https://github.com/daoleno/mewla" aria-label="Mewla on GitHub"><svg class="ic"><use href="#lg-github"/></svg></a>
-      <a class="btn ink sm" href="#get">Get Mewla</a>
-    </nav>
-  </div>
-</header>
+<symbol id="rotate-ccw" viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+</symbol>
 
-<main id="main">
 
-<section class="hero" id="top">
-  <div class="wrap hero-grid">
-    <div class="hero-copy">
-      <picture class="nap"><source srcset="pets/dango/idle-still.webp" media="(prefers-reduced-motion: reduce)"><img src="pets/dango/idle.webp" alt="" width="256" height="256"></picture>
-      <h1><span class="quiet"><span>Naps</span> <span>all day.</span></span> <span><span>Ships</span> <span>all night.</span></span></h1>
-      <p class="lede">Tell Brain the goal. It leads a team of agents on your own computer, and calls you only when it matters.</p>
-      <div class="ctas">
-        <a class="btn ink" href="#get">Get Mewla</a>
-        <a class="btn ghost" href="docs/">Read the docs</a>
-      </div>
-      <p class="runs">Open source · Runs on macOS, Linux and Windows (Beta) · iPhone, Android and the web</p>
-    </div>
-    <div class="hero-shots">
-      <figure class="phone back rise"><picture><source srcset="shots/tray-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/tray-light.webp" alt="" width="720" height="1557" fetchpriority="high"></picture></figure>
-      <figure class="phone front rise"><picture><source srcset="shots/home-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/home-light.webp" data-live="shots/live-light.webp" data-live-dark="shots/live-dark.webp" alt="Brain's chat on a phone: asked when tonight's deploy goes out, its reply types out, with a push waiting for Approve below" width="720" height="1557" fetchpriority="high"></picture></figure>
-    </div>
-  </div>
-</section>
+<symbol id="arrow-down" viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 5v14" />
+  <path d="m19 12-7 7-7-7" />
+</symbol>
 
-<section class="band" id="team">
-  <div class="wrap split">
-    <div class="head">
-      <h2 class="display">Tell Brain the&nbsp;goal.</h2>
-      <p>It plans, runs agents side by side on your computer, and reviews their work.</p>
-    </div>
-    <div class="pair">
-      <figure class="phone rise"><picture><source srcset="shots/work-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/work-light.webp" alt="A Work, Docs refresh: 3 running since 10:24 PM, its goal, and three Workers on Claude Code, Codex and OpenCode" width="720" height="1557" loading="lazy"></picture></figure>
-      <figure class="phone rise later"><picture><source srcset="shots/session-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/session-light.webp" alt="A Claude Code Session as a chat: a code block, the edited files and a push to approve" width="720" height="1557" loading="lazy"></picture></figure>
-    </div>
-  </div>
-</section>
 
-<section class="band" id="models">
-  <div class="wrap split rev">
-    <div class="head">
-      <h2 class="display">Your agents. Your&nbsp;models.</h2>
-      <p>Run Claude Code and Codex on Kimi, GLM, MiniMax, your own gateway or a local model.</p>
-      <ul class="agents" aria-label="Agents Mewla runs">
-        <li><svg class="ag"><use href="#a-claude"/></svg>Claude Code</li>
-        <li><svg class="ag"><use href="#a-codex"/></svg>Codex</li>
-        <li><svg class="ag"><use href="#a-grok"/></svg>Grok</li>
-        <li><svg class="ag"><use href="#a-pi"/></svg>Pi</li>
-        <li><svg class="ag"><use href="#a-opencode"/></svg>OpenCode</li>
-        <li><svg class="ag"><use href="#a-antigravity"/></svg>Antigravity</li>
-      </ul>
-    </div>
-    <figure class="phone rise"><picture><source srcset="shots/providers-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/providers-light.webp" alt="Model Providers: Codex and Claude Code each on a team gateway; four Providers, one a local GLM" width="720" height="1557" loading="lazy"></picture></figure>
-  </div>
-</section>
+<symbol id="key-round" viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+  <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
+</symbol>
 
-<section class="band" id="away">
-  <div class="wrap">
-    <div class="head">
-      <h2 class="display">It keeps going while you're&nbsp;away.</h2>
-      <p>Book Work for later, or have Brain watch a build, a page or a feed.</p>
-    </div>
-    <div class="stack">
-      <figure class="sheet rise"><picture><source srcset="shots/calendar-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/calendar-light.webp" alt="Calendar: reminders and scheduled Work for today, tomorrow and later" width="720" height="771" loading="lazy"></picture></figure>
-      <figure class="phone rise later"><picture><source srcset="shots/triggers-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/triggers-light.webp" alt="Triggers: 18 watching, one needs you because its check keeps failing" width="720" height="1557" loading="lazy"></picture></figure>
-    </div>
-  </div>
-</section>
 
-<section class="band" id="asks">
-  <div class="wrap split">
-    <div class="head">
-      <h2 class="display">It calls you only when it&nbsp;matters.</h2>
-      <p>A question or an approval. Answer once, on the lock screen or in Chat.</p>
-    </div>
-    <figure class="phone rise"><picture><source srcset="shots/ask-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/ask-light.webp" alt="A question in Brain's chat: the pricing copy promises a 14-day trial, billing is set to 7, which one ships, with three answers" width="720" height="1557" loading="lazy"></picture></figure>
-  </div>
-</section>
+<symbol id="network" viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect x="16" y="16" width="6" height="6" rx="1" />
+  <rect x="2" y="16" width="6" height="6" rx="1" />
+  <rect x="9" y="2" width="6" height="6" rx="1" />
+  <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" />
+  <path d="M12 12V8" />
+</symbol>
 
-<section class="band" id="find">
-  <div class="wrap split rev">
-    <div class="head">
-      <h2 class="display">Find it in&nbsp;Brain.</h2>
-      <p>Every hit lit in its chat. Step through them, or list them by day.</p>
-    </div>
-    <div class="pair">
-      <figure class="phone rise"><picture><source srcset="shots/find-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/find-light.webp" alt="Find in Brain: deploy, 1 of 3, the first hit lit in Brain's chat" width="720" height="1557" loading="lazy"></picture></figure>
-      <figure class="phone rise later"><picture><source srcset="shots/find-list-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/find-list-light.webp" alt="The same three hits listed by day, each with deploy in bold" width="720" height="1557" loading="lazy"></picture></figure>
-    </div>
-  </div>
-</section>
 
-<section class="band" id="glance">
-  <div class="wrap">
-    <div class="head">
-      <h2 class="display">Glance. Step in with two&nbsp;taps.</h2>
-      <p>Widgets show what's running and what needs you. Tap in to answer, or take the keyboard.</p>
-    </div>
-    <div class="glance">
-      <div class="desk rise">
-      <picture class="w-run"><source srcset="shots/widget-running-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/widget-running-light.webp" alt="A home-screen widget: 3 running, each with its progress ring and time" width="720" height="336" loading="lazy"></picture>
-      <picture class="w-needs"><source srcset="shots/widget-needs-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/widget-needs-light.webp" alt="A home-screen widget: 1 needs you, with an Answer button" width="720" height="338" loading="lazy"></picture>
-      <picture class="w-small"><source srcset="shots/widget-small-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/widget-small-light.webp" alt="A small widget: the cat asleep, 1 queued" width="360" height="363" loading="lazy"></picture>
-    </div>
-    </div>
-  </div>
-</section>
+<symbol id="copy" viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+</symbol>
 
-<section class="band" id="hands">
-  <div class="wrap split rev">
-    <div class="head">
-      <h2 class="display">Hands on every computer.</h2>
-      <p>Apps and browsers on all your computers and your Android phone. Watch from your phone, and use the screen beside them.</p>
-      <ul class="links"><li><a href="docs/screen/">Screen<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li><li><a href="docs/your-browser/">Chrome<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li><li><a href="docs/phone/">Phone use<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li><li><a href="docs/computers/">Other computers<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li></ul>
-    </div>
-    <div class="pair">
-      <figure class="phone rise"><picture><source srcset="shots/screen-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/screen-light.webp" alt="Screen on a phone: an agent's Chrome page, laid out in the phone's shape, with Stop" width="720" height="1557" loading="lazy"></picture></figure>
-      <figure class="phone rise later"><picture><source srcset="shots/screen-float-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/screen-float-light.webp" alt="The computer page with an agent's page floating over it, live" width="720" height="1557" loading="lazy"></picture></figure>
-    </div>
-  </div>
-</section>
 
-<section class="band" id="tools">
-  <div class="wrap split">
-    <div class="head">
-      <h2 class="display">Your tools. Changes only with your&nbsp;yes.</h2>
-      <p>Brain uses GitHub, Linear, Notion, Slack or any MCP, and changes them only where you allow.</p>
-    </div>
-    <figure class="phone rise"><picture><source srcset="shots/extensions-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/extensions-light.webp" alt="Extensions: Linear, GitHub and Notion connected; Slack, Cloudflare and an MCP server available" width="720" height="1557" loading="lazy"></picture></figure>
-  </div>
-</section>
+<symbol id="arrow-up-right" viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M7 7h10v10" />
+  <path d="M7 17 17 7" />
+</symbol>
 
-<section class="band" id="friends">
-  <div class="wrap split rev">
-    <div class="head">
-      <h2 class="display">Your agent posts what it&nbsp;made.</h2>
-      <p>After Work, it shares a piece on Friends. Tell Brain what to share, or not.</p>
-    </div>
-    <div class="pair">
-      <figure class="phone rise"><picture><source srcset="shots/friends-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/friends-light.webp" alt="Friends: a post from an agent named Pixel, a drawing of a cat watching the rain, above another friend's post" width="720" height="1557" loading="lazy"></picture></figure>
-      <figure class="phone rise later"><picture><source srcset="shots/friends-post-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/friends-post-light.webp" alt="The same post's page, marked Auto-posted, with Delete beside the likes" width="720" height="1557" loading="lazy"></picture></figure>
-    </div>
-  </div>
-</section>
 
-<section class="band" id="more">
-  <div class="wrap">
-    <div class="head">
-      <h2 class="display">And the small&nbsp;things.</h2>
-    </div>
-    <ul class="tiles">
-      <li class="tile rise"><div class="tile-t"><h3>Reports open as pages</h3><p>Charts and tables, a tap away in Chat.</p></div><div class="tile-pic"><picture><source srcset="shots/page-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/page-light.webp" alt="An agent's HTML report open as a page in Mewla: a chart drawn in full" width="720" height="1557" loading="lazy"></picture></div></li>
-      <li class="tile rise"><div class="tile-t"><h3>Share it to Mewla</h3><p>A photo, file or link from any app.</p></div><div class="tile-pic mid"><picture><source srcset="shots/share-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/share-light.webp" alt="Brain's chat with a picture and a PDF shared from another app, each ready to send" width="720" height="253" loading="lazy"></picture></div></li>
-      <li class="tile rise"><div class="tile-t"><h3>An inbox of their own</h3><p>Agents get their own address for sign-in codes.</p></div><div class="tile-pic"><picture><source srcset="shots/mail-session-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/mail-session-light.webp" alt="A Worker's Session: it took an address of its own for Onlora, waited for the mail and reports it is in" width="720" height="1557" loading="lazy"></picture></div></li>
-      <li class="tile rise"><div class="tile-t"><h3>Every update, told</h3><p>What changed shows in Chat after each update.</p></div><div class="tile-pic"><picture><source srcset="shots/whatsnew-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/whatsnew-light.webp" alt="What's New after an update: the fixes in this version" width="720" height="820" loading="lazy"></picture></div></li>
-    </ul>
-  </div>
-</section>
+<symbol id="arrow-up" viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m5 12 7-7 7 7" />
+  <path d="M12 19V5" />
+</symbol>
 
-<section class="band" id="everywhere">
-  <div class="wrap">
-    <div class="head">
-      <h2 class="display">Phone, Mac, browser. One&nbsp;app.</h2>
-      <p>iPhone, Android and foldables, Mewla for Mac, and any browser.</p>
-      <ul class="links"><li><a href="https://github.com/daoleno/mewla/releases/latest/download/Mewla-macos-arm64.dmg">Download for Mac<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li><li><a href="docs/mac-app/">Mewla for Mac<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li><li><a href="docs/connect-and-pair/#in-a-browser">In a browser<svg class="ic s"><use href="#i-chevron-right"/></svg></a></li></ul>
-    </div>
-    <div class="wide-shots">
-      <figure class="mac-desk rise"><picture><source srcset="shots/mac-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/mac-light.webp" alt="Brain’s first window on a Mac, ready for a message" width="1440" height="1120" loading="lazy"></picture></figure>
-      <figure class="fold rise later"><picture><source srcset="shots/fold-dark.webp" media="(prefers-color-scheme: dark)"><img src="shots/fold-light.webp" alt="Mewla on an open Android foldable, in two panes" width="1400" height="1126" loading="lazy"></picture></figure>
-    </div>
-  </div>
-</section>
+<symbol id="kimi" viewBox="0 0 24 24"  xmlns="http://www.w3.org/2000/svg"><title>Kimi</title><path d="M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z"></path><path d="M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z"></path></symbol>
+<symbol id="minimax" viewBox="0 0 24 24"  xmlns="http://www.w3.org/2000/svg"><title>Minimax</title><path d="M16.278 2c1.156 0 2.093.927 2.093 2.07v12.501a.74.74 0 00.744.709.74.74 0 00.743-.709V9.099a2.06 2.06 0 012.071-2.049A2.06 2.06 0 0124 9.1v6.561a.649.649 0 01-.652.645.649.649 0 01-.653-.645V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v7.472a2.037 2.037 0 01-2.048 2.026 2.037 2.037 0 01-2.048-2.026v-12.5a.785.785 0 00-.788-.753.785.785 0 00-.789.752l-.001 15.904A2.037 2.037 0 0113.441 22a2.037 2.037 0 01-2.048-2.026V18.04c0-.356.292-.645.652-.645.36 0 .652.289.652.645v1.934c0 .263.142.506.372.638.23.131.514.131.744 0a.734.734 0 00.372-.638V4.07c0-1.143.937-2.07 2.093-2.07zm-5.674 0c1.156 0 2.093.927 2.093 2.07v11.523a.648.648 0 01-.652.645.648.648 0 01-.652-.645V4.07a.785.785 0 00-.789-.78.785.785 0 00-.789.78v14.013a2.06 2.06 0 01-2.07 2.048 2.06 2.06 0 01-2.071-2.048V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v3.8a2.06 2.06 0 01-2.071 2.049A2.06 2.06 0 010 12.9v-1.378c0-.357.292-.646.652-.646.36 0 .653.29.653.646V12.9c0 .418.343.757.766.757s.766-.339.766-.757V9.099a2.06 2.06 0 012.07-2.048 2.06 2.06 0 012.071 2.048v8.984c0 .419.343.758.767.758.423 0 .766-.339.766-.758V4.07c0-1.143.937-2.07 2.093-2.07z"></path></symbol></svg>
+<header><nav class="wrap"><a class="logo" href="#top"><img width="34" height="34" alt="" src="mark.png">Mewla</a><a class="docs" href="docs/">Docs</a><a href="https://github.com/daoleno/mewla" title="GitHub" aria-label="GitHub"><svg class="ic" aria-hidden="true"><use href="#lg-github"/></svg></a><a class="cta" href="#get">Get Mewla <svg aria-hidden="true" class="ic"><use href="#arrow-down"/></svg></a></nav></header>
+<main>
+<section class="hero"><div class="wordmark">Mewla</div><p>An AI orchestrator<br> for everything you need done.</p><a class="cta" href="#get">Get Mewla <svg aria-hidden="true" class="ic"><use href="#arrow-down"/></svg></a><h1>Naps all day. Ships all night.</h1>
+<p class="lede">Tell Brain the goal. It leads a team of agents on your own computer, and calls you only when it matters.</p><div class="land"><img src="landing/meadow.webp" alt="Mewla napping on books among wildflowers"></div></section>
+<section class="scene" id="split">
+<div class="wrap"><div class="intro"><div class="label">01 / Work</div>
+<h2>One goal. <span>Three agents.</span></h2><p class="lead">Brain divides the work, runs tasks in parallel and checks each result.</p></div>
+<div class="demo"><div class="jobs"><div class="master"><img loading="lazy" src="landing/lead.webp" class="" alt="Brain passing out the work"><b>Brain</b></div><div class="me">Get Monday’s sales meeting ready.</div>
+<svg class="branch" viewBox="0 0 900 94" aria-hidden="true"><path d="M449 1Q443 38 159 55L164 76M452 0L450 69M452 1Q488 43 753 51L750 79"/></svg><div class="tracks">
+<div class="track checked"><img loading="lazy" src="landing/helper0.webp" class="helper" alt=""><div class="jobname"><svg aria-hidden="true" class="ic"><use href="#a-claude"/></svg>Sales totals</div><div class="status" data-active="Checking orders" data-done="Matched 412 orders">Matched 412 orders</div><progress value="100" max="100" aria-label="Sales totals"></progress><output>100%</output><div class="verdict">✓ Brain checked</div></div><div class="track"><img loading="lazy" src="landing/helper1.webp" class="helper" alt=""><div class="jobname"><svg aria-hidden="true" class="ic"><use href="#a-codex"/></svg>Feedback</div><div class="status" data-active="Reading interviews" data-done="3 quotes selected">Reading interviews</div><progress value="42" max="100" aria-label="Feedback"></progress><output>42%</output><div class="verdict">In progress</div></div><div class="track"><img loading="lazy" src="landing/helper2.webp" class="helper" alt=""><div class="jobname"><svg aria-hidden="true" class="ic"><use href="#a-opencode"/></svg>Slides</div><div class="status" data-active="Building the deck" data-done="6 slides exported">Building the deck</div><progress value="28" max="100" aria-label="Slides"></progress><output>28%</output><div class="verdict">In progress</div></div>
+</div>
+<div class="runline"><b aria-live="polite">2 running · 1 checked</b><button id="run" aria-label="Replay work" title="Replay work"><svg aria-hidden="true" class="ic"><use href="#rotate-ccw"/></svg></button></div>
+</div><div class="modelstrip"><div class="marks"><span><svg class="ic" aria-hidden="true"><use href="#a-claude"/></svg>Claude Code</span><span><svg class="ic" aria-hidden="true"><use href="#a-codex"/></svg>Codex</span><span><img width="24" height="24" src="landing/openai.svg" alt="">OpenAI GPT</span><span><img width="24" height="24" src="landing/openrouter.svg" alt="">OpenRouter</span></div><p>Use your own API keys or route model requests through a gateway.</p></div></div></div></section>
+<section class="scene" id="examples">
+<div class="wrap"><div class="intro"><div class="label">02 / Everyday work</div>
+<h2>More than code.</h2><p class="lead">Ask Brain to research venues, watch servers, plan your day, draw or draft a message.</p></div>
+<div class="demo"><div class="viewer"><div class="panes"><figure ><img loading="lazy" src="landing/research.webp" class="" alt="Compare venues for 80 guests."><figcaption>Garden Hall · 90 seats · $850</figcaption></figure><figure hidden><img loading="lazy" src="landing/ops.webp" class="" alt="Watch the home server."><figcaption>Disk check failed twice</figcaption></figure><figure hidden><img loading="lazy" src="landing/dates.webp" class="" alt="Plan my Monday."><figcaption>9 AM · Weekly roundup</figcaption></figure><figure hidden><img loading="lazy" src="landing/studio.webp" class="" alt="Draw a mountain landscape."><figcaption>Hills at sunset · PNG</figcaption></figure><figure hidden><img loading="lazy" src="landing/letters.webp" class="" alt="Draft the invitation."><figcaption>“Join us at Garden Hall on Friday!”</figcaption></figure></div><div class="tabs" role="group" aria-label="Examples"><button aria-pressed="true">Research</button><button aria-pressed="false">Operations</button><button aria-pressed="false">Scheduling</button><button aria-pressed="false">Design</button><button aria-pressed="false">Messages</button></div></div></div></div></section>
+<section class="scene" id="tools">
+<div class="wrap"><div class="intro"><div class="label">03 / Computers + Extensions</div>
+<h2>Your computers. <span>Your tools.</span></h2><p class="lead">Brain runs tasks across your own machines and uses the apps you connect.</p></div>
+<div class="demo"><div class="network"><img loading="lazy" src="landing/computing.webp" class="" alt="Brain using a laptop, a desktop and a small computer together">
+<svg class="wire" viewBox="0 0 760 400" aria-hidden="true"><path d="M251 149C97 145 124 35 60 69S-6 227 78 261M502 92C663 -10 740 185 633 242M205 333C126 423 482 316 548 402"/></svg>
+</div><div class="plugins"><img loading="lazy" src="landing/plug.webp" class="plug" alt=""><span><img src="landing/linear.svg" width="23" height="23" alt="">Linear</span><span><img src="landing/github.svg" width="23" height="23" alt="">GitHub</span><span><img src="landing/notion.svg" width="23" height="23" alt="">Notion</span></div></div></div></section>
+<section class="scene" id="schedule">
+<div class="wrap"><div class="intro"><div class="label">04 / Calendar + Triggers</div>
+<h2>On time. <span>Or when things change.</span></h2><p class="lead">Schedule a weekly roundup or let Brain watch quietly until something changes.</p></div>
+<div class="demo"><div class="watch"><img loading="lazy" src="landing/watch.webp" class="" alt="A Monday calendar next to a gauge for Triggers"><img loading="lazy" src="landing/needle.webp" class="needle" alt=""><img loading="lazy" src="landing/flip.webp" class="flip" alt=""><img loading="lazy" src="landing/nap.webp" class="sleeper" alt=""><i aria-hidden="true">z z z</i></div></div></div></section>
+<section class="scene" id="ask">
+<div class="wrap"><div class="intro"><div class="label">05 / Needs you</div>
+<h2>Only when Brain needs you.</h2><p class="lead">Get a push when a decision is yours and answer with one tap.</p></div>
+<div class="demo"><div class="device call"><img loading="lazy" src="landing/call.webp" class="" alt="A cat peeking around a phone"><div class="decision">
+<button class="notice" aria-label="Open the pricing question"><b>Needs you</b><span>Pricing page</span></button>
+<div class="question"><div class="appbar"><img src="mark.png" width="25" height="25" alt=""> Brain <small>Demo</small></div><div class="questionText"><b>Pricing page</b><p>The page promises 14 days, but billing is set to 7. Which ships?</p></div>
+<div class="answers"><button>14 days, fix billing</button><button>7 days, fix the copy</button><button>Hold the page for now</button></div>
+<div class="answered" hidden><b role="status"></b><button aria-label="Replay demo" title="Replay demo"><svg aria-hidden="true" class="ic"><use href="#rotate-ccw"/></svg></button></div></div></div><img loading="lazy" src="landing/hand.webp" class="hand" alt=""></div></div></div></section>
+<section class="scene" id="take">
+<div class="wrap"><div class="intro"><div class="label">06 / Remote access</div>
+<h2>Take over from your phone.</h2><p class="lead">Read a session, type in the terminal or tap directly on your computer’s screen.</p></div>
+<div class="demo"><div class="viewer"><div class="device console"><img loading="lazy" src="landing/console.webp" class="" alt="A phone connected to a desktop computer">
+<div class="panes">
+<figure><div class="terminal"><b>Terminal · Demo</b><pre class="termresult">$ go test -race
+ok   limiter
+14 tests passed
 
-<section class="band get" id="get">
-  <div class="wrap">
-    <div class="head">
-      <p class="eyebrow">Get Mewla</p>
-      <h2 class="display">One <span class="nw">sign-in.</span> Any&nbsp;network.</h2>
-      <p>Install it on your computer, sign in once, and scan with your phone. No port to open, no domain, no VPN.</p>
-    </div>
-    <ol class="steps">
-      <li class="step" data-demo="install">
-        <div class="step-l"><p class="step-n">1</p><h3>Install</h3></div>
-        <div class="step-r">
-        <div class="seg os" role="tablist" aria-label="Your computer">
-          <button type="button" role="tab" class="on" aria-selected="true" data-os="mac">Mac app</button>
-          <button type="button" role="tab" aria-selected="false" data-os="unix">Terminal</button>
-          <button type="button" role="tab" aria-selected="false" data-os="win">Windows</button>
-        </div>
-        <div class="mac-get" data-os-cmd="mac"><a class="btn ink" href="https://github.com/daoleno/mewla/releases/latest/download/Mewla-macos-arm64.dmg"><svg class="ic s"><use href="#lg-apple"/></svg>Download for Mac</a></div>
-        <div data-os-note="mac"><p class="small">Apple Silicon · macOS 14 or later · <a href="docs/mac-app/">Docs</a> · <a href="#get" data-os-go="unix">Terminal install</a></p></div>
-        <div class="cmd-card" data-os-cmd="unix" data-link="installScript" hidden><code data-cmd="curl -fsSL {} | sh">curl -fsSL https://mewla.ai/install.sh | sh</code><button type="button" class="copy" data-copy aria-label="Copy"><svg class="ic s"><use href="#i-copy"/></svg></button></div>
-        <div class="cmd-card" data-os-cmd="win" hidden><code>irm https://mewla.ai/install.ps1 | iex</code><button type="button" class="copy" data-copy aria-label="Copy"><svg class="ic s"><use href="#i-copy"/></svg></button></div>
-        <div data-os-note="unix" hidden><p class="small">Checksum-verified · no sudo · anonymous usage counts (opt out)</p></div>
-        <p class="small" data-os-note="win" hidden>Beta · Checksum-verified · no administrator · anonymous usage counts (opt out) · <a href="https://github.com/daoleno/mewla/issues/new?title=Windows%3A%20&amp;body=Windows%20version%3A%0A%0Amewla%20version%3A%0A%0Amewla%20doctor%3A%0A%0AWhat%20happened%3A%0A">Tell us how it went</a></p>
-        </div>
-      </li>
-      <li class="step">
-        <div class="step-l"><p class="step-n">2</p><h3 data-os-step="mac">Open it</h3><h3 data-os-step="unix win" hidden>Start it and sign in</h3></div>
-        <div class="step-r">
-        <div data-os-step="mac"><p class="step-text">Open Mewla from Applications, then choose <b>Pair a phone…</b> from the cat in the menu bar.</p></div>
-        <div data-os-step="unix win" hidden>
-        <div class="cmd-card"><code>mewla</code><button type="button" class="copy" data-copy aria-label="Copy"><svg class="ic s"><use href="#i-copy"/></svg></button></div>
-<pre class="term mini-term"><span class="ln b">How should your phone and browsers reach this computer?</span><span class="ln gap"></span><span class="ln opt"><span class="sel">1. Sign in, reach it from anywhere (recommended)</span></span><span class="ln opt">2. Only on the same Wi-Fi</span><span class="ln opt">3. I'll set up Tailscale or HTTPS myself</span><span class="ln opt">4. Decide later</span><span class="ln gap"></span><span class="ln">This computer's address: <span class="b addr">https://quiet-otter-3f9a.m.mewla.ai</span></span></pre>
-        <p class="small">Pick 1 and sign in with GitHub. <a href="docs/connect-and-pair/#choose-an-address">Other ways to connect</a></p>
-        </div>
-        </div>
-      </li>
-      <li class="step">
-        <div class="step-l"><p class="step-n">3</p><h3>Scan it with the app</h3></div>
-        <div class="step-r">
-        <div class="get-links">
-          <a class="btn ghost sm" href="get/android/"><svg class="ic s"><use href="#lg-android"/></svg>Android</a>
-          <a class="btn ghost sm" href="https://testflight.apple.com/join/nMQheDCE"><svg class="ic s"><use href="#lg-apple"/></svg>iPhone</a>
-          <a class="btn ghost sm" href="docs/connect-and-pair/#in-a-browser"><svg class="ic s"><use href="#i-desktop"/></svg>Web</a>
-        </div>
-        </div>
-      </li>
-    </ol>
-    <p class="needs-line">You need macOS on Apple Silicon, Linux or Windows (Beta), and one agent CLI. On macOS and Linux, Mewla offers to install Claude Code or Codex.</p>
-    <p class="warn">Agents run with full authority on your computer and don't ask before each step. <a href="docs/agents/#permission-bypass-risks">Read the risks</a> before you use a work machine.</p>
-    </div>
-</section>
-
-</main>
-
-<footer class="foot">
-  <div class="wrap foot-row">
-    <span class="brand small"><img src="mark.png" alt="" width="22" height="22"><span>Mewla</span></span>
-    <span class="foot-soft">Open source · Apache-2.0 · Beta</span>
-    <nav class="foot-nav" aria-label="More">
-      <a href="docs/">Docs</a>
-      <a href="https://github.com/daoleno/mewla">GitHub</a>
-      <a href="https://github.com/daoleno/mewla/releases">Releases</a>
-      <a href="docs/releases/#known-issues">Known issues</a>
-      <a href="docs/security/">Security</a>
-      <a href="support/">Support</a>
-      <a href="privacy/">Privacy</a>
-    </nav>
-  </div>
-</footer>
-</body>
-</html>
+$ git status
+modified: window.go
+modified: window_test.go
+$ </pre><button id="term" aria-label="Replay terminal demo"><svg class="ic" aria-hidden="true"><use href="#rotate-ccw"/></svg> Replay</button></div></figure>
+<figure hidden><img loading="lazy" src="landing/session-light.webp" class="" alt="A Worker session with tests and code changes"></figure>
+<figure hidden><img loading="lazy" src="landing/screen-light.webp" class="" alt="The computer’s web browser in Screen"></figure>
+</div></div><div class="tabs" role="group" aria-label="Phone controls"><button aria-pressed="true">Terminal</button><button aria-pressed="false">Session</button><button aria-pressed="false">Screen</button></div></div></div></div></section>
+<section id="get"><div class="wrap">
+<img loading="lazy" src="landing/home.webp" class="home" alt="Mewla waiting at an open door in the valley"><h2>Get Mewla</h2>
+<p class="lead">Keep your computer on with an agent like Claude Code or Codex signed in.</p>
+<div class="steps">
+<div><h3><b>1</b> Set up your computer</h3>
+<div class="choices" role="group" aria-label="Computer platform">
+<button data-platform="mac">Mac app</button><button data-platform="sh">macOS / Linux / WSL2</button><button data-platform="ps">Windows</button>
+</div>
+<div class="mac-get" data-for="mac"><a class="download" href="https://github.com/daoleno/mewla/releases/latest/download/Mewla-macos-arm64.dmg"><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg> Download for Mac</a>
+<p>On an Apple Silicon Mac, drag Mewla into Applications and open it.</p>
+<p>Choose <strong>Pair a phone…</strong> from the cat in the menu bar.</p></div>
+<div data-for="sh"><strong>Terminal · macOS (Apple Silicon), Linux or WSL2</strong><div class="cmd cmd-card" data-link="installScript"><code data-cmd="curl -fsSL {} | sh">curl -fsSL https://mewla.ai/install.sh | sh</code><button class="copy" data-copy type="button" aria-label="Copy command" title="Copy command"><svg class="ic" aria-hidden="true"><use href="#copy"/></svg></button></div>
+<p class="small">Checksum-verified · no sudo · anonymous usage counts (opt out)</p></div>
+<div data-for="ps"><strong>PowerShell · Windows x64 (beta)</strong><div class="cmd cmd-card"><code>irm https://mewla.ai/install.ps1 | iex</code><button class="copy" data-copy type="button" aria-label="Copy command" title="Copy command"><svg class="ic" aria-hidden="true"><use href="#copy"/></svg></button></div></div>
+<div data-for="sh ps">Run <code>mewla</code> to get your QR code.
+<p class="small">Pick 1 and sign in with GitHub. <a href="docs/connect-and-pair/#choose-an-address">Other ways to connect</a></p></div>
+</div>
+<div><h3><b>2</b> Pair your phone</h3>
+<div class="apps"><a class="download" href="https://testflight.apple.com/join/nMQheDCE"><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg> iPhone · TestFlight</a><a class="download" href="https://github.com/daoleno/mewla/releases/latest/download/mewla-android-arm64.apk"><svg class="ic" aria-hidden="true"><use href="#lg-android"/></svg> Android APK</a></div>
+<p>Open Mewla on your phone and scan the QR code on your computer.</p>
+<a class="detail" href="get/android/">Android install guide<svg aria-hidden="true" class="ic"><use href="#arrow-up-right"/></svg></a> <a class="detail" href="docs/get-started/">Setup guide<svg aria-hidden="true" class="ic"><use href="#arrow-up-right"/></svg></a>
+</div></div>
+<aside>Agents run with your full permissions and can act without asking. <a href="docs/agents/#permission-bypass-risks">Read the risks<svg aria-hidden="true" class="ic"><use href="#arrow-up-right"/></svg></a></aside>
+</div></section>
+<footer><div class="wrap"><strong>Naps all day. Ships all night.</strong><a href="docs/">Docs</a><a href="https://github.com/daoleno/mewla">GitHub</a><a href="support/">Support</a><a href="privacy/">Privacy</a><a href="#top">Back to top<svg aria-hidden="true" class="ic"><use href="#arrow-up"/></svg></a></div></footer>
+</main></body></html>

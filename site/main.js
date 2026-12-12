@@ -1,93 +1,145 @@
-// mewla.ai: the install tabs, copy buttons and the bar. The screens are
-// screenshots of the app; each rises in once as it comes into view.
-
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const $ = (sel, root = document) => root.querySelector(sel);
-const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-
-// ---- the bar, copy buttons, the install tabs --------------------------------
-// Where the install script lives, in one place; the app's first-run copy is
-// checked against this page (client/core/onboarding.test.ts).
-const LINKS = { installScript: 'https://mewla.ai/install.sh' };
-for (const node of $$('[data-link]')) {
-  for (const code of $$('[data-cmd]', node)) code.textContent = code.dataset.cmd.replace('{}', LINKS[node.dataset.link]);
-}
-const bar = $('.bar');
-const onScroll = () => bar.classList.toggle('scrolled', scrollY > 8);
-addEventListener('scroll', onScroll, { passive: true });
-onScroll();
-
-// A one-line command wider than its card scrolls; a fade at the right edge
-// shows there is more until it is scrolled to the end.
-for (const code of $$('.cmd-card code')) {
-  const edge = () => code.classList.toggle('more', code.scrollLeft + code.clientWidth < code.scrollWidth - 2);
-  code.addEventListener('scroll', edge, { passive: true });
-  if (window.ResizeObserver) new ResizeObserver(edge).observe(code);
-  else window.addEventListener('resize', edge);
-  edge();
+// The onboarding screen uses the same install command.
+const links = { installScript: 'https://mewla.ai/install.sh' }
+for (const node of document.querySelectorAll('[data-link]')) {
+  const code = node.querySelector('[data-cmd]')
+  code.textContent = code.dataset.cmd.replace('{}', links[node.dataset.link])
 }
 
-for (const btn of $$('[data-copy]')) {
-  btn.addEventListener('click', async () => {
-    const text = btn.previousElementSibling.textContent.trim();
-    try { await navigator.clipboard.writeText(text); } catch { return; }
-    btn.classList.add('ok');
-    setTimeout(() => btn.classList.remove('ok'), 1400);
-  });
+const all = selector => Array.from(document.querySelectorAll(selector))
+function pickPlatform(platform) {
+  all('[data-platform]').forEach(button => button.setAttribute('aria-pressed', button.dataset.platform === platform))
+  all('[data-for]').forEach(panel => panel.hidden = !panel.dataset.for.split(' ').includes(platform))
 }
+all('[data-platform]').forEach(button => button.onclick = () => pickPlatform(button.dataset.platform))
+pickPlatform(/Windows/.test(navigator.userAgent) ? 'ps' : /Macintosh/.test(navigator.userAgent) ? 'mac' : 'sh')
 
-function tabs(buttons, key, pick) {
-  for (const b of buttons) {
-    b.addEventListener('click', () => {
-      for (const o of buttons) {
-        const on = o === b;
-        o.classList.toggle('on', on);
-        o.setAttribute(o.hasAttribute('aria-selected') ? 'aria-selected' : 'aria-pressed', String(on));
-      }
-      pick(b.dataset[key]);
-    });
-  }
-}
-tabs($$('[data-os]'), 'os', (os) => {
-  for (const c of $$('[data-os-cmd]')) c.hidden = c.dataset.osCmd !== os;
-  for (const c of $$('[data-os-note]')) c.hidden = c.dataset.osNote !== os;
-  for (const c of $$('[data-os-step]')) c.hidden = !c.dataset.osStep.split(' ').includes(os);
-});
-// A link inside a pane that switches to another tab.
-for (const a of $$('[data-os-go]')) a.addEventListener('click', (e) => { e.preventDefault(); $(`[data-os="${a.dataset.osGo}"]`)?.click(); });
-// The Mac app is the first tab. A Windows computer, Linux and a phone (which cannot run it) open on theirs: the
-// phone on the terminal install it always had.
-const ua = navigator.userAgent;
-if (/Windows/.test(ua)) $('[data-os="win"]')?.click();
-else if (/Android|iPhone|iPad|iPod|Linux/.test(ua)) $('[data-os="unix"]')?.click();
-
-// The hero's reply types out: the page opens on the finished reply (the still), and once the recording has loaded
-// it takes the still's place and plays from its first frame. Nothing moves for reduced motion or Data Saver.
-const live = $('img[data-live]');
-if (live && !reduce && !navigator.connection?.saveData) {
-  const dark = matchMedia('(prefers-color-scheme: dark)');
-  const play = async () => {
-    const url = dark.matches ? live.dataset.liveDark : live.dataset.live;
-    const next = new Image();
-    next.src = url;
-    try { await next.decode(); } catch { return; }
-    live.closest('picture')?.querySelector('source')?.remove();
-    live.src = url;
-  };
-  if (document.readyState === 'complete') play(); else addEventListener('load', play, { once: true });
-  dark.addEventListener?.('change', play);
-}
-
-const rises = $$('.rise');
-if (reduce || !('IntersectionObserver' in window)) {
-  for (const el of rises) el.classList.add('seen');
-} else {
-  const io = new IntersectionObserver((entries) => {
-    for (const e of entries) {
-      if (!e.isIntersecting) continue;
-      e.target.classList.add('seen');
-      io.unobserve(e.target);
+all('.copy').forEach(button => {
+  const icon = button.innerHTML
+  let timer
+  button.setAttribute('aria-live','polite')
+  button.onclick = async () => {
+    const code = button.previousElementSibling
+    try {
+      await navigator.clipboard.writeText(code.textContent)
+      button.textContent = 'Copied'
+    } catch {
+      const range = document.createRange()
+      range.selectNodeContents(code)
+      const selection = window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      button.textContent = document.execCommand('copy') ? 'Copied' : 'Selected'
     }
-  }, { rootMargin: '0px 0px -10% 0px' });
-  for (const el of rises) io.observe(el);
+    clearTimeout(timer)
+    timer = setTimeout(() => button.innerHTML = icon, 1700)
+  }
+})
+
+const one = selector => document.querySelector(selector)
+const tracks = all('.track')
+let workTimer
+function runWork() {
+  clearInterval(workTimer)
+  const start = performance.now()
+  const tick = () => {
+    const elapsed = reduceMotion.matches ? 10000 : (performance.now() - start) * 1.52
+    let checked = 0
+    let running = 0
+    tracks.forEach((row, i) => {
+      const finish = 2300 + 1400 * i
+      const progress = Math.min(100, Math.floor(100 * elapsed / finish))
+      const status = row.querySelector('.status')
+      const approved = elapsed >= finish + 950
+      const active = progress < 100
+      row.querySelector('output').textContent = progress + '%'
+      row.querySelector('progress').value = progress
+      status.textContent = active ? status.dataset.active : status.dataset.done
+      row.classList.toggle('checked', approved)
+      row.querySelector('.verdict').textContent = approved ? '✓ Brain checked' : active ? 'In progress' : 'Brain is checking…'
+      if (active) running++
+      if (approved) checked++
+    })
+    const label = checked === tracks.length ? '✓ Brain checked all three' : running + ' running · ' + checked + ' checked'
+    if (one('.runline b').textContent !== label) one('.runline b').textContent = label
+    if (checked === tracks.length) clearInterval(workTimer)
+  }
+  workTimer = setInterval(tick, 75)
+  tick()
 }
+one('#run').onclick = runWork
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
+if ('IntersectionObserver' in window && !reduceMotion.matches) {
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (!entry.isIntersecting) return
+      observer.unobserve(entry.target)
+      entry.target.classList.add('enter')
+      if (entry.target.classList.contains('tracks')) runWork()
+      if (entry.target.id === 'take') typeDemo()
+    })
+  }, {threshold:0.16})
+  all('.scene,#get,.tracks').forEach(scene => observer.observe(scene))
+} else runWork()
+
+all('.viewer').forEach(viewer => {
+  const buttons = viewer.querySelectorAll('.tabs button')
+  buttons.forEach((button,index) => {
+    button.onclick = () => {
+      if (viewer.closest('#take') && index === 0) typeDemo()
+      buttons.forEach(item => item.setAttribute('aria-pressed', item === button))
+      viewer.querySelectorAll('figure').forEach((panel,i) => {
+        panel.hidden = i !== index
+        panel.scrollTop = 0
+      })
+    }
+  })
+})
+const answers = one('.answers')
+const answered = one('.answered')
+const notice = one('.notice')
+notice.onclick = () => {
+  one('.call').classList.add('engaged')
+  notice.hidden = true
+  one('.question').classList.add('flash')
+  one('.answers button').focus({preventScroll:true})
+}
+all('.answers button').forEach((button,i) => {
+  button.onclick = () => {
+    one('.call').classList.add('engaged')
+    notice.hidden = answers.hidden = true
+    answered.hidden = false
+    one('.answered b').textContent = ['✓ Updating billing to 14 days.', '✓ Updating the page to 7 days.', '✓ Page on hold.'][i]
+    one('.answered button').focus({preventScroll:true})
+  }
+})
+one('.answered button').onclick = () => {
+  notice.hidden = answers.hidden = false
+  answered.hidden = true
+  one('.question').classList.remove('flash')
+  notice.focus({preventScroll:true})
+}
+
+
+const result = one('.termresult')
+const script = result.textContent
+let typing
+function typeDemo() {
+  clearInterval(typing)
+  if (reduceMotion.matches) {
+    result.textContent = script
+    return
+  }
+  let length = 0
+  result.textContent = ''
+  typing = setInterval(() => {
+    result.textContent = script.slice(0, ++length)
+    if (length >= script.length) clearInterval(typing)
+  }, 30)
+}
+one('#term').onclick = typeDemo
+reduceMotion.addEventListener?.('change', () => {
+  if (reduceMotion.matches) {
+    typeDemo()
+    runWork()
+  }
+})
