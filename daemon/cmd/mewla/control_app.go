@@ -340,6 +340,12 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		return a.handleServiceUnregister(req)
 	case "brain_executors":
 		return a.handleBrainExecutors()
+	case "brain_host":
+		if a == nil || a.brainService == nil {
+			return control.ErrorResponse("brain_unavailable", "Brain is not running.")
+		}
+		state := a.brainService.HostState()
+		return control.Response{OK: true, BrainHost: &state}
 	case "brain_context":
 		return a.handleBrainContext()
 	case "brain_playbooks":

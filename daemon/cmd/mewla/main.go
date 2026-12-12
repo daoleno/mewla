@@ -348,12 +348,26 @@ func runDaemon(args []string, stderr io.Writer) error {
 		// launch with flags still fails as before.
 		interactive := stdioIsTerminal() && !daemonSupervised()
 		if (len(args) == 0 || interactive && onlyStateDirArgs(args)) && errors.Is(err, errDaemonOwned) {
+			// Then, at a terminal, what Brain's agent is missing is said
+			// here until it answers: the daemon is the system's, whose
+			// output no one sees (the first run's boot unit).
+			// A status check (a phone already paired) is told once.
+			follow := func(budget time.Duration) {
+				if interactive {
+					followBrainHost(stderr, cfg.stateDir, askBrainHost(cfg.stateDir), time.Sleep, budget, time.Now)
+				}
+			}
 			devices, listErr := listDevices(cfg.stateDir)
 			if listErr == nil && len(devices) == 0 {
-				return runPairCommand(stateDirArgs(cfg.stateDir), stderr)
+				if err := runPairCommand(stateDirArgs(cfg.stateDir), stderr); err != nil {
+					return err
+				}
+				follow(hostFollowBudget)
+				return nil
 			}
 			if listErr == nil {
 				printRunningStatus(stderr, cfg.stateDir, len(devices))
+				follow(0)
 				return nil
 			}
 		}

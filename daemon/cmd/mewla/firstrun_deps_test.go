@@ -306,3 +306,60 @@ func TestOfferBootSkipsWhenABootServiceIsInstalled(t *testing.T) {
 		t.Fatalf("asked again: %q", out.String())
 	}
 }
+
+// 12-13: the first run showed ✓ for an agent that was installed but not signed
+// in. The row says so (no ✓); a signed-in agent keeps it, with no word of
+// sign-in.
+func TestTheAgentRowTellsANotSignedInAgent(t *testing.T) {
+	t.Setenv("PATH", os.Getenv("PATH"))
+	host := &fakeHost{installed: map[string]bool{"claude": true}}
+	d, out := host.prompt("", true, ubuntuHost)
+	d.signedIn = func(id string) (bool, bool) { return false, true }
+	if ready, _ := d.checkAll(); !ready {
+		t.Fatalf("claude not ready\n%s", out)
+	}
+	if !strings.Contains(out.String(), "○ Agent CLI") || !strings.Contains(out.String(), "Claude Code · not signed in") {
+		t.Fatalf("not signed in:\n%s", out)
+	}
+
+	d, out = host.prompt("", true, ubuntuHost)
+	d.signedIn = func(id string) (bool, bool) { return false, false }
+	d.checkAll()
+	if !strings.Contains(out.String(), "✓ Agent CLI") || strings.Contains(out.String(), "sign") {
+		t.Fatalf("unknown sign-in reads as not signed in:\n%s", out)
+	}
+}
+
+func TestAgentSignInIsReadFromTheAgentsOwnFiles(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range append(append([]string{}, claudeKeyEnv...), "CLAUDE_CONFIG_DIR", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME") {
+		t.Setenv(key, "")
+	}
+	if claudeSignedIn(home, false) || codexSignedIn(home) {
+		t.Fatal("a fresh home reads as signed in")
+	}
+	if !claudeSignedIn(home, true) {
+		t.Fatal("a keychain sign-in reads as signed out")
+	}
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(home, ".claude", "settings.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://gateway.example","ANTHROPIC_AUTH_TOKEN":"x"}}`)
+	if !claudeSignedIn(home, false) {
+		t.Fatal("a gateway key in settings.json reads as signed out")
+	}
+	write(filepath.Join(home, ".codex", "config.toml"), "model = \"gpt-5\"\n")
+	if codexSignedIn(home) {
+		t.Fatal("a config with no sign-in reads as signed in")
+	}
+	write(filepath.Join(home, ".codex", "auth.json"), `{"tokens":{}}`)
+	if !codexSignedIn(home) {
+		t.Fatal("auth.json reads as signed out")
+	}
+}

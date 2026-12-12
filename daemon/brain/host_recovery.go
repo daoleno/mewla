@@ -287,3 +287,28 @@ func (s *Service) noteHostRestartedFresh(hostID, executorID string) {
 		logger.Warn("host restarted fresh but the Chat notice failed", applog.Session(hostID), applog.Err(err))
 	}
 }
+
+// HostState is what a terminal that started Mewla follows while Brain's agent
+// comes up (`mewla` on the boot-unit path, where the daemon is the system's):
+// the one problem to say, as the phone and the Mac app show it, and whether
+// Brain answers.
+type HostState struct {
+	Problem *HostProblem `json:"problem,omitempty"`
+	// Ready: the current Host Session took its activation and nothing is
+	// wrong, so Brain answers the person.
+	Ready bool `json:"ready"`
+}
+
+// HostState reads the host's state as the next brain_snapshot would.
+func (s *Service) HostState() HostState {
+	if s == nil || s.store == nil {
+		return HostState{}
+	}
+	executor := s.hostExecutor()
+	host, err := s.projectedHostWorker(executor)
+	if err != nil {
+		return HostState{}
+	}
+	problem := s.projectHostProblem(host, executor)
+	return HostState{Problem: problem, Ready: problem == nil && host.ID != "" && s.hostActivationRecorded()}
+}

@@ -235,6 +235,7 @@ type Response struct {
 	ScreenCapability     *screen.Capability                       `json:"screen_capability,omitempty"`
 	Housekeeping         any                                      `json:"housekeeping,omitempty"`
 	EchoRepair           *brain.StoredEchoRepair                  `json:"echo_repair,omitempty"`
+	BrainHost            *brain.HostState                         `json:"brain_host,omitempty"`
 	Playbooks            any                                      `json:"playbooks,omitempty"`
 	Text                 string                                   `json:"text,omitempty"`
 	Workspace            string                                   `json:"workspace,omitempty"`

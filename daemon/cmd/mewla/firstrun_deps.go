@@ -22,7 +22,8 @@ import (
 
 // depsPrompt checks the one thing Brain cannot work without, an installed agent
 // CLI, and offers the official command when it is missing. Sign-in is the
-// agent's own: it shows it when Brain starts on it.
+// agent's own: it shows it when Brain starts on it, and the row says when the
+// agent Brain uses is not signed in yet.
 // It never blocks a start: a "no", a failed install or a closed input prints
 // the command and moves on.
 type depsPrompt struct {
@@ -40,6 +41,9 @@ type depsPrompt struct {
 	// saves a choice where mewla brain use does. Tests replace both.
 	brainHost    func() (id string, chosen bool)
 	setBrainHost func(id string) error
+	// signedIn tells a signed-in agent from one that is not (agentSignedIn);
+	// tests replace it.
+	signedIn func(id string) (signedIn, known bool)
 }
 
 func newDepsPrompt(in *bufio.Reader, w io.Writer, interactive bool) *depsPrompt {
@@ -52,6 +56,7 @@ func newDepsPrompt(in *bufio.Reader, w io.Writer, interactive bool) *depsPrompt 
 		run:         runShownCommand,
 		agents:      func() doctor.ExecutorsCheck { return doctor.CheckExecutors(options) },
 		brainHost:   currentBrainHost,
+		signedIn:    agentSignedIn,
 		setBrainHost: func(id string) error {
 			root, err := brain.DefaultRoot()
 			if err != nil {
@@ -161,25 +166,35 @@ func (d *depsPrompt) checkAll() (agentReady bool, err error) {
 	agentReady = readyAgent(agents) != ""
 	agentValue := "none installed"
 	var choices []doctor.ExecutorCheck
+	// The agent Brain uses, once known: its row says when it is not signed in
+	// (Brain then shows its own sign-in, and this terminal says how to reach it).
+	uses := ""
 	switch {
 	case agentReady:
 		ready := readyAgents(agents)
 		host, chosen := d.brainHost()
 		switch {
 		case chosen && host != "":
-			agentValue = agentName(host) + style.dim(" · Brain uses it")
+			agentValue, uses = agentName(host)+style.dim(" · Brain uses it"), host
 		case chosen:
 			agentValue = agentList(ready) + style.dim(" · Brain keeps its agent")
 		case len(ready) > 1:
 			agentValue = agentList(ready) + style.dim(" · ready")
 			choices = ready
 		default:
-			agentValue = agentName(agents.RecommendedHost) + style.dim(" · Brain uses it")
+			agentValue, uses = agentName(agents.RecommendedHost)+style.dim(" · Brain uses it"), agents.RecommendedHost
+		}
+	}
+	signedOut := false
+	if uses != "" && d.signedIn != nil {
+		if in, known := d.signedIn(uses); known && !in {
+			signedOut = true
+			agentValue = agentName(uses) + style.dim(" · not signed in")
 		}
 	}
 	fmt.Fprintln(d.w)
 	fmt.Fprintln(d.w, style.bold("This computer"))
-	fmt.Fprintln(d.w, style.check(agentReady, "Agent CLI", agentValue))
+	fmt.Fprintln(d.w, style.check(agentReady && !signedOut, "Agent CLI", agentValue))
 	for _, item := range agents.Items {
 		if outdatedAgent(item) {
 			fmt.Fprintf(d.w, "  %s\n", item.Summary)
