@@ -9,7 +9,7 @@ import { nativeHeaderTitleWidth, pageColumnWidth, type PageColumn } from "../../
 import { tray } from "../tray/state";
 import { Icon } from "../kit/Icon";
 import { animateSwitch, Capsule, CapsulePage } from "./Capsule";
-import { rail, stackWidth, wide } from "./layout";
+import { onPhoneLayout, rail, stackWidth, wide } from "./layout";
 import { bottomBarInset } from "./below";
 import { joinRail, type RailAction } from "./railPages";
 import { density, headerSize } from "../kit/density";
@@ -55,7 +55,7 @@ export type AppNavPageProps = NavPageProps & {
  * desktops, the web and wide keep a header the content starts under). Read it in JSX: it follows the safe area.
  */
 export function capsuleScrollTop(): number {
-  if (!(mobile && platform.idiom === "phone")) return 0;
+  if (!onPhoneLayout()) return 0;
   // With the side rail up such a page's capsule holds nothing at rest (Back and its controls are in the rail).
   return rail() ? capsuleRailPageInset(safeArea().top) : capsulePageInset(safeArea().top);
 }
@@ -121,7 +121,7 @@ export function NavPage(props: AppNavPageProps) {
   const stack = PageStack();
   /** Back's connection mark on a pushed page (SPEC §1.3); null when connected or on the stack's first page. */
   const mark = () => (stack.canGoBack() ? backMark(tray().state.kind) : null);
-  const phone = mobile && platform.idiom === "phone";
+  const phone = onPhoneLayout();
   // A header on black (Screen, SPEC §15 Full-screen remote: `tint-white`) draws its own Back in white, not ink (craft V14).
   const backTone = (): BackTone => ((props.headerClass ?? "").includes("tint-white") ? "onBlack" : "ink");
   if (phone && "capsule" in props) {

@@ -1,12 +1,11 @@
 import type { AccessibilityRole, JSX, ScrollRef, ViewRef } from "nsh";
 import { PRESS, PRESSED } from "./press";
 import { announce, effect, platform, safeArea, Scroll, signal, Text, untracked, View } from "nsh";
-import { isAvailable as mobile } from "nsh/mobile";
 import { CAPSULE, capsulePageInset, capsuleRailPageInset } from "../../core/shell/capsule";
 import { Button, Input, Switch } from "nsh/base";
 import { pageColumnWidth } from "../../core/web/places";
 import { dense, density } from "./density";
-import { rail, wide } from "../shell/layout";
+import { onPhoneLayout, rail, wide } from "../shell/layout";
 import type { RailAction } from "../shell/railPages";
 import { NavPage } from "../shell/NavPage";
 import { color, type ColorName } from "./colors";
@@ -72,7 +71,7 @@ export function Page(props: {
   const titleAway = signal(!display);
   // On a phone the capsule floats over the page (SPEC §11): the content is padded for it and scrolls under it,
   // and the title joins Back in the capsule once it has scrolled past 50.
-  const capsuled = mobile && platform.idiom === "phone";
+  const capsuled = onPhoneLayout();
   const away = capsuled ? CAPSULE.titleAway : DISPLAY_TITLE_AWAY;
   // With the side rail up, a display page whose controls are in the rail (or that has none) has an empty capsule at rest.
   const emptyAtRest = display && (!("headerRight" in props) || "rail" in props);

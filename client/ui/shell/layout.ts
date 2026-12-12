@@ -1,6 +1,7 @@
 import { computed, platform, safeArea, signal, Storage, windowSize } from "nsh";
 import { isAvailable as mobile } from "nsh/mobile";
 import { railEdge } from "../../core/shell/rail";
+import { phoneLayout, touchLayout, type LayoutDevice } from "../../core/shell/capsule";
 import { chosenPaneWidth, clampPaneWidth, defaultPaneWidth, MAC_PANE_WIDTH, nextWide, WIDE_MIN_WIDTH, PANE_WIDTH, PANE_WIDTH_KEY, showsListDetail } from "../../core/web/places";
 import { isMacApp } from "../mac/app";
 import { besideSplit, PREVIEW_BESIDE_MIN_WIDTH, PREVIEW_SHARE_KEY, previewSplit, storedShare } from "../../core/web/beside";
@@ -29,19 +30,25 @@ export const wide = computed(() => {
   return now;
 });
 
+const device = (): LayoutDevice => ({ idiom: platform.idiom, desktop: platform.desktop, nativeMobile: mobile });
+/** The phone's layout (core/shell/capsule.ts `phoneLayout`): the capsule header, its insets, the floating tray. A phone, native or its browser. */
+export const onPhoneLayout = (): boolean => phoneLayout(device());
+/** A touch device's pane and split rules (core/shell/capsule.ts `touchLayout`): the native apps and a phone's or a tablet's browser. */
+export const onTouchLayout = (): boolean => touchLayout(device());
+
 /**
  * The edge of the system's vertical bar Mewla's buttons sit in (client/DESIGN.md "The side rail"), or null: an
  * iPhone with a side inset of the bar's width on one side (the iPhone Duo's cover screen, its inner screen on its
  * side). Never Android, the web or a phone's cutout. Every page header and the rail itself follow this one value.
  */
-export const rail = computed(() => railEdge({ os: platform.os, phone: mobile && platform.idiom === "phone", safe: safeArea() }));
+export const rail = computed(() => railEdge({ os: platform.os, phone: onPhoneLayout(), safe: safeArea() }));
 
 /** The left pane's widths: the Mac's are narrower (DESIGN-MAC.md §2.3). */
 export const paneRange = isMacApp() ? MAC_PANE_WIDTH : PANE_WIDTH;
 /** The width the person chose on the handle (dragged or stepped, kept on this device), or null: the default. */
 const paneChosen = signal<number | null>(null);
 /** The left pane's width: the one chosen, else the default for this window (`defaultPaneWidth`, craft V09). */
-export const paneWidth = computed(() => paneChosen() ?? defaultPaneWidth({ usable: usableWidth(), besideMin: mobile ? undefined : PREVIEW_BESIDE_MIN_WIDTH }, paneRange));
+export const paneWidth = computed(() => paneChosen() ?? defaultPaneWidth({ usable: usableWidth(), besideMin: onTouchLayout() ? undefined : PREVIEW_BESIDE_MIN_WIDTH }, paneRange));
 let paneWidthRead = false;
 /** Reads the saved width once (the shell's first render). */
 export function loadPaneWidth(): void {
@@ -82,7 +89,7 @@ export const listDetail = computed(() => showsListDetail({ wide: wide(), paneWid
  * Beside (core/web/beside.ts): a desktop or browser window with a right pane of 1028 or more splits it while a preview
  * is open, Brain's thread at its left and the preview at its right. Never on iOS or Android: their stack is the system's.
  */
-export const beside = computed(() => besideSplit({ desktop: !mobile, wide: wide(), rightPane: stackWidth() }));
+export const beside = computed(() => besideSplit({ desktop: !onTouchLayout(), wide: wide(), rightPane: stackWidth() }));
 
 /** The preview's share of the split (its handle dragged), kept on this device. */
 export const previewShare = signal<number>(storedShare(null));

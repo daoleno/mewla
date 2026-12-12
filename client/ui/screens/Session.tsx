@@ -1,7 +1,6 @@
 import { cleanup, computed, effect, keyboardFrame, openUrl, platform, safeArea, signal, Storage, Text, untracked, View, windowSize } from "nsh";
-import { isAvailable as mobile } from "nsh/mobile";
 import { CAPSULE, capsuleCompactNameWidth, capsuleInset, capsuleNameIsLong, capsuleNameRoom, capsuleRailInset, capsuleTerminalInset, crampedOverKeyboard } from "../../core/shell/capsule";
-import { rail, stackWidth } from "../shell/layout";
+import { onPhoneLayout, rail, stackWidth } from "../shell/layout";
 import { Capsule, createCapsule } from "../shell/Capsule";
 import { CapsuleBack } from "../shell/NavPage";
 import { listSessionServices } from "../../core/sessions/services";
@@ -588,7 +587,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // The capsule header on a phone (SPEC §11, core/shell/capsule.ts): it collapses while the person reads the
   // chat, and comes back at the newest end, on a tap of its name, and when something needs them. The terminal
   // has it collapsed: a tap on the name brings it over the top rows, the next touch in the terminal folds it.
-  const capsuled = mobile && platform.idiom === "phone";
+  const capsuled = onPhoneLayout();
   const capsule = createCapsule({ collapsed: untracked(mode) === "terminal" });
   // With the side rail up Back and the actions are the rail's: the capsule keeps the mark and the name, on one line.
   const inset = () => (rail() ? capsuleRailInset(safeArea().top) : capsuleInset(safeArea().top));

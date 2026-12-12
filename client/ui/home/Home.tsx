@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, fontScale, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
+import { cleanup, computed, effect, fontScale, keymap, openUrl, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
 import { AboutWorkChip, brainAboutWork } from "../work/AboutWork";
 import { motion } from "../../core/motion/tokens";
 import { Toast } from "../kit/Toast";
@@ -6,7 +6,6 @@ import { CAPSULE, CAPSULE_TEXT_MAX, capsuleInset, capsuleLargeText, capsuleRailI
 import { brainThreadReadingScope } from "../../core/timeline/readingPlace";
 import { Capsule, CapsulePage, createCapsule, type CapsuleReading } from "../shell/Capsule";
 import { Button } from "nsh/base";
-import { isAvailable as mobile } from "nsh/mobile";
 import { NavPage } from "../shell/NavPage";
 import { Composer as ChatComposer, createComposerText } from "../chat/Composer";
 import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
@@ -58,7 +57,7 @@ import { BrainCantStart, BrainCantStartNotice, BrainChatFailed, BrainChatUnavail
 import { newSessionOpen } from "../screens/NewSession";
 import { AttachmentTray } from "../more/files/Pages";
 import { tray } from "../tray/state";
-import { rail, wide } from "../shell/layout";
+import { onPhoneLayout, rail, wide } from "../shell/layout";
 import { createMenuAnchor } from "../kit/Menu";
 import type { UpdateLineItem } from "../../core/timeline/updateLines";
 import { brainComposing, brainNeedsPerson, lines as updateLines } from "../whatsnew/state";
@@ -604,7 +603,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
   // Mewla for Mac's window: the header runs the window's width, the thread and the composer sit in the column.
   const macColumn = density() === "window";
   // The capsule header on a phone (SPEC §11); wide (an open iPhone Duo too) keeps its own header (crossing the gate switches them).
-  const phone = mobile && platform.idiom === "phone";
+  const phone = onPhoneLayout();
   const capsuled = () => phone && !wide();
   const capsule = createCapsule();
   const inset = () => (rail() ? capsuleRailInset(safeArea().top) : capsuleInset(safeArea().top));

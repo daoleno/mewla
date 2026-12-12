@@ -104,7 +104,8 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   header in full screen. One click restarts into the new app; unclicked, the
   update is put in place when the app quits.
 - **The capsule header** (SPEC §11; `ui/shell/Capsule.tsx`, every value and the
-  collapse rule in `core/shell/capsule.ts`). On a phone no page has a bar: one
+  collapse rule in `core/shell/capsule.ts`). On a phone (the app, or a phone's
+  browser: `phoneLayout`, NSH's phone idiom) no page has a bar: one
   opaque shape floats 6 below the status bar and 8 from the sides, over a canvas
   strip. Brain: the cat, "Brain" (the computer's name under it with two or more),
   the state control without its pill, ⋯. A Session: Back, the agent's mark (a red

@@ -18,6 +18,10 @@
 #   scripts/shots/product-shots.sh ios      on a Mac with Xcode: the fixture in NSH's iOS development host in the iOS simulator
 #                                           (`nsh test --target ios` of client/ui/fixture/ProductShots.test.tsx, IOS_DEVICE, default
 #                                           "iPhone 17"): the Gallery's iPhone.
+#   scripts/shots/product-shots.sh web-phone  the Gallery's iPhone without a Mac: Mewla web as a phone's browser shows it
+#                                           (scripts/shots/web-phone.mjs, Playwright Chromium as a touch phone 393x852: NSH
+#                                           measures the phone idiom, so the app takes the phone's layout). No status bar
+#                                           and Linux fonts; the ios lane is the iPhone's own look and stays the default.
 #   scripts/shots/product-shots.sh web      headless Chrome, the desktop idiom (`nsh test --target web`): the Gallery's wide
 #                                           browser and README's docs/assets/mewla-brain-wide-*.
 #   scripts/shots/product-shots.sh check    the guard the site build runs (scripts/shots/manifest.py check)
@@ -25,7 +29,7 @@
 # The Mac app's pictures (Gallery mac-*) and the Android widgets (site/shots/widget-*) are native captures listed in the
 # manifest with lane "mac-manual" / "android-widget-manual": no phone header in them, retaken by hand on those devices.
 # Demo data only: the fixture's made-up computer "workbench" and its projects (atlas-api, landing-site, shop-web, ...).
-# Environment: PROOF (a directory for the raw captures; default a fresh one under $TMPDIR), SHOTS_PORT (first of three dev
+# Environment: PROOF (a directory for the raw captures; default a fresh one under $TMPDIR), SHOTS_PORT (first of four dev
 # server ports, 8893; never 8790, the owner's), NSH (the nsh binary), IOS_DEVICE, SHOTS_COMMIT (the app commit to record when
 # the checkout has no .git). Needs python3 with Pillow.
 set -euo pipefail
@@ -185,6 +189,33 @@ sys.exit(1)' "$name") || die "no simulator named $name"
   done
 }
 
+# ---- web-phone: Mewla web in a phone's browser (the phone's layout, no Mac needed) ---------------------------------------
+web_phone_lane() {
+  # Playwright as the terminal corpus pins and caches it (scripts/terminal-corpus/run.sh): never in the repository.
+  local cache="${CORPUS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/mewla/terminal-corpus}" version core
+  version="$(tr -d '[:space:]' < "$repo/scripts/terminal-corpus/playwright-version.txt")"
+  mkdir -p "$cache"
+  if [[ "$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1])).get("version",""))' "$cache/node_modules/playwright-core/package.json" 2>/dev/null || true)" != "$version" ]]; then
+    [[ -f "$cache/package.json" ]] || echo '{"private":true}' > "$cache/package.json"
+    (cd "$cache" && timeout 300 bun add "playwright-core@$version" > /dev/null)
+  fi
+  core="$cache/node_modules/playwright-core"
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$cache/browsers}"
+  compgen -G "$PLAYWRIGHT_BROWSERS_PATH/chromium-*/INSTALLATION_COMPLETE" > /dev/null || timeout 600 bun "$core/cli.js" install chromium >&2
+  local p=$((port + 3))
+  (cd "$client/ui" && exec "$nsh" dev --release --server-only --host 127.0.0.1 --port "$p" fixture/FixtureApp.tsx) > "$proof/dev-$p.log" 2>&1 &
+  web_dev=$!   # global: the EXIT trap reads it
+  trap 'kill "$web_dev" 2>/dev/null || true' EXIT
+  local i; for i in $(seq 1 120); do grep -q "dev server" "$proof/dev-$p.log" && break; sleep 1; done
+  node "$here/web-phone.mjs" "$core" "http://127.0.0.1:$p/" "$proof" 393 852
+  local s
+  for s in light dark; do
+    convert "$proof/web-phone-brain-$s.png" "$repo/site/shots/gallery/iphone-$s.webp" 720
+    record --lane web-phone --device "phone browser 393x852 @3x (Playwright Chromium, touch)" --idiom phone \
+      --host "Mewla web (NSH web runtime, phone idiom)" --scene brain --scheme "$s" "$repo/site/shots/gallery/iphone-$s.webp"
+  done
+}
+
 # ---- web: the desktop idiom in headless Chrome ---------------------------------------------------------------------------
 web_lane() {
   local browser="${BROWSER:-}" c
@@ -225,8 +256,9 @@ case "${1:-}" in
   android) android_lane ;;
   ios) ios_lane ;;
   web) web_lane ;;
+  web-phone) web_phone_lane ;;
   check) exec python3 -I "$here/manifest.py" check ;;
-  -h|--help|"") sed -n 2,30p "$0"; exit 0 ;;
-  *) die "unknown lane $1 (android, ios, web, check)" ;;
+  -h|--help|"") sed -n 2,34p "$0"; exit 0 ;;
+  *) die "unknown lane $1 (android, ios, web-phone, web, check)" ;;
 esac
 log "done; captures in $proof"

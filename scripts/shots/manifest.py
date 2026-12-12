@@ -39,8 +39,8 @@ LAYOUT_FILES = [
     "client/ui/shell/NavPage.tsx",
     "client/ui/shell/layout.ts",
 ]
-# Lanes that render the mobile idiom (the capsule header lives there).
-MOBILE_LANES = {"android", "ios"}
+# Lanes that render the phone idiom (the capsule header lives there): the native hosts and a phone's browser.
+MOBILE_LANES = {"android", "ios", "web-phone"}
 
 
 def sha256(path: Path) -> str:

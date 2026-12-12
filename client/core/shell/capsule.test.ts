@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   CAPSULE, CAPSULE_OPEN, capsuleCollapse, capsuleCompactNameWidth, capsuleDragStart, capsuleExpand, capsuleInset, capsuleNameIsLong,
-  capsuleLargeText, capsuleRest, capsuleScroll, capsuleTerminalInset, crampedOverKeyboard, type CapsuleState,
+  capsuleLargeText, capsuleRest, capsuleScroll, capsuleTerminalInset, crampedOverKeyboard, type CapsuleState, type LayoutDevice, phoneLayout,
+  touchLayout,
 } from "./capsule";
 
 const far = 2000;
@@ -95,4 +96,24 @@ describe("the capsule at large text", () => {
     expect([1, 1.15, 1.3].map(capsuleLargeText)).toEqual([false, false, false]);
     expect([1.31, 1.5, 2].map(capsuleLargeText)).toEqual([true, true, true]);
   });
+});
+
+describe("which devices get the phone's layout (owner 12-12: the web's phone view as the app's)", () => {
+  const cases: [string, LayoutDevice, boolean, boolean][] = [
+    ["an iPhone", { idiom: "phone", desktop: false, nativeMobile: true }, true, true],
+    ["an Android phone", { idiom: "phone", desktop: false, nativeMobile: true }, true, true],
+    ["an iPad or an open foldable", { idiom: "pad", desktop: false, nativeMobile: true }, false, true],
+    ["a phone's browser", { idiom: "phone", desktop: false, nativeMobile: false }, true, true],
+    ["a tablet's browser", { idiom: "pad", desktop: false, nativeMobile: false }, false, true],
+    ["a desktop browser, at any width", { idiom: "desktop", desktop: true, nativeMobile: false }, false, false],
+    ["macOS", { idiom: "desktop", desktop: true, nativeMobile: false }, false, false],
+    ["Mac Catalyst", { idiom: "mac", desktop: false, nativeMobile: true }, false, true],
+    ["a terminal", { idiom: "terminal", desktop: true, nativeMobile: false }, false, false],
+  ];
+  for (const [name, device, phone, touch] of cases) {
+    test(name, () => {
+      expect(phoneLayout(device)).toBe(phone);
+      expect(touchLayout(device)).toBe(touch);
+    });
+  }
 });

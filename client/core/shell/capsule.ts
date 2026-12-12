@@ -68,6 +68,32 @@ export const CAPSULE = {
   fast: 120,
 } as const;
 
+/** What decides the layout: NSH's platform (`idiom`, `desktop`) and whether the app runs in a native mobile host (`nsh/mobile`). */
+export interface LayoutDevice {
+  idiom: string;
+  desktop: boolean;
+  nativeMobile: boolean;
+}
+
+/**
+ * The phone's layout (§11: the capsule header, its insets, the floating tray, a pushed page's capsule): an iPhone or an
+ * Android phone, and a phone's browser, which NSH's web runtime measures in the phone idiom (a touch screen whose short
+ * side is under 600; a mouse makes a desktop at any width). One rule for the app and the web (owner 12-12: the site's
+ * phone view had the desktop's header). Decided when the app starts, as the idiom is.
+ */
+export function phoneLayout(device: LayoutDevice): boolean {
+  return device.idiom === "phone";
+}
+
+/**
+ * A touch device's rules beside the phone's (a tablet's or an open foldable's pane and split): the native mobile apps
+ * and a browser NSH measures in the phone or pad idiom (`desktop` false). The desktops, Mewla for Mac and a browser with
+ * a mouse keep the desktop's.
+ */
+export function touchLayout(device: LayoutDevice): boolean {
+  return device.nativeMobile || !device.desktop;
+}
+
 /**
  * Large text (the phone's font scale past this): Brain's capsule drops the computer's name line and the state control
  * its words for its dot and number, so the 48 high capsule holds "Brain" and the state at one line each (owner 12-11:
