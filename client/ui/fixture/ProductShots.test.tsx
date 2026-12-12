@@ -12,7 +12,9 @@ test("the fixture's Brain on a phone has the capsule header (and holds for the i
   await app.waitFor("id:work-card", { timeout: 60_000 });
   await app.waitUntil(() => !app.texts().some((text) => text.startsWith("Connecting")), { timeout: 60_000 });
   expect(app.shows("id:home-computer")).toBe(true);
-  expect(app.texts()).toContain("3 need you");
+  // "N need you": the count only, as this runs on the real clock and the fixture's Calendar reminders (15:00, 18:00 and
+  // 23:30 local) add to it once they are due.
+  expect(app.texts().some((text) => /^\d+ need you$/.test(text))).toBe(true);
   await app.wait(3000);
   const drawn = await app.screenshot("ios-ready.png").then(() => true, () => false);
   if (drawn) await app.wait(40_000);
