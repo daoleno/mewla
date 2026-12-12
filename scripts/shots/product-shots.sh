@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# Every picture of the app that the site (mewla.ai, its Gallery and Get pages) and the README show, made from the layout the
+# app really has on each device, and written straight to where the page reads it, with scripts/shots/manifest.json.
+#
+# Why (owner 12-12): the phone layout (the capsule header: cat, "Brain" over the computer's name, "● N need you", "⋯") is
+# `mobile && platform.idiom === "phone"` (client/ui/home/Home.tsx). The web never has `mobile`, at any width, so a phone
+# picture drawn by a browser at 390 px shows the desktop header instead. Phones and foldables are therefore shot on a phone:
+#
+#   scripts/shots/product-shots.sh android  the lane phone (client/scripts/phone.sh, AVD mewla-lane 1080x2400): the Mewla Dev app,
+#                                           Mewla's own Android host, loads the fixture computer (client/ui/fixture/FixtureApp.tsx)
+#                                           from an `nsh dev` server of this checkout. Android phone (Brain, Work), the foldable
+#                                           (the same phone at 2208x1840, wide two-pane), docs/assets/mewla-phone-*, the Get
+#                                           Android page's first run (FirstRunApp.tsx, FirstRunAskApp.tsx). Light and dark.
+#                                           Also keeps, in $PROOF, the real app (App.tsx on the lane's test daemon) beside the
+#                                           fixture for the header comparison. About 4 minutes. Run it under the heavy lock:
+#                                           mewla heavy run -lock /tmp/0g-android.heavy.lock -wait 120m -- scripts/shots/product-shots.sh android
+#   scripts/shots/product-shots.sh ios      on a Mac with Xcode: the fixture in NSH's iOS development host in the iOS simulator
+#                                           (`nsh test --target ios` of client/ui/fixture/ProductShots.test.tsx, IOS_DEVICE, default
+#                                           "iPhone 17"): the Gallery's iPhone.
+#   scripts/shots/product-shots.sh web      headless Chrome, the desktop idiom (`nsh test --target web`): the Gallery's wide
+#                                           browser and README's docs/assets/mewla-brain-wide-*.
+#   scripts/shots/product-shots.sh check    the guard the site build runs (scripts/shots/manifest.py check)
+#
+# The Mac app's pictures (Gallery mac-*) and the Android widgets (site/shots/widget-*) are native captures listed in the
+# manifest with lane "mac-manual" / "android-widget-manual": no phone header in them, retaken by hand on those devices.
+# Demo data only: the fixture's made-up computer "workbench" and its projects (atlas-api, landing-site, shop-web, ...).
+# Environment: PROOF (a directory for the raw captures; default a fresh one under $TMPDIR), SHOTS_PORT (first of three dev
+# server ports, 8893; never 8790, the owner's), NSH (the nsh binary), IOS_DEVICE, SHOTS_COMMIT (the app commit to record when
+# the checkout has no .git). Needs python3 with Pillow.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+client="$repo/client"
+nsh="${NSH:-${NSH_HOME:-$HOME/.nsh}/bin/nsh}"
+proof="${PROOF:-$(mktemp -d "${TMPDIR:-/tmp}/product-shots.XXXXXX")}"
+mkdir -p "$proof"; proof="$(cd "$proof" && pwd)"
+port="${SHOTS_PORT:-8893}"
+log() { echo "[$(date +%T)] product-shots: $*" >&2; }
+die() { log "$*"; exit 1; }
+[[ "$port" != 8790 && "$port" != 8789 && "$port" != 8788 ]] || die "8790 is the owner's dev server"
+
+# convert SRC DEST WIDTH: a capture to the page's size and format (webp for the site, png for docs/assets).
+convert() {
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import sys
+from PIL import Image
+src, dest, width = sys.argv[1], sys.argv[2], int(sys.argv[3])
+im = Image.open(src).convert("RGB")
+im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
+if dest.endswith(".webp"):
+    im.save(dest, "WEBP", quality=84, method=6)
+else:
+    im.save(dest, "PNG", optimize=True)
+PY
+}
+record() { python3 -I "$here/manifest.py" record "$@"; }
+
+# ---- android: the lane phone, the Mewla Dev app ---------------------------------------------------------------------
+android_lane() {
+  local S="${SERIAL:-emulator-5584}"
+  phone="$client/scripts/phone.sh" dev=""   # global: the EXIT trap reads them
+  export ANDROID_SERIAL="$S"
+  cap() { adb exec-out screencap -p > "$proof/$1.png"; log "captured $1"; }
+  # settle: until two captures a second apart are the same picture (an animation, a reload has ended), at most 25 s.
+  settle() {
+    local a b i; sleep "${1:-2}"
+    for i in $(seq 1 25); do
+      a=$(adb exec-out screencap -p | md5sum); sleep 1; b=$(adb exec-out screencap -p | md5sum)
+      [[ "$a" == "$b" ]] && return 0
+    done
+    log "the screen did not settle in 25 s"
+  }
+  scheme() { adb shell cmd uimode night "$([[ $1 == dark ]] && echo yes || echo no)" >/dev/null; settle 3; }
+  serve() { # serve ENTRY PORT: the Dev app loads ENTRY from this checkout
+    [[ -n "$dev" ]] && kill "$dev" 2>/dev/null; dev=""
+    (cd "$client/ui" && exec "$nsh" dev --release --server-only --port "$2" "$1") > "$proof/dev-$2.log" 2>&1 &
+    dev=$!
+    local i; for i in $(seq 1 120); do grep -q "dev server" "$proof/dev-$2.log" && break; sleep 1; done
+    adb shell am start -a android.intent.action.VIEW -d "mewla-dev://start?server=ws://10.0.2.2:$2/ws" ai.mewla.preview.debug >/dev/null
+    sleep 6
+    adb shell input tap 894 1344   # "Load Mewla Dev from 10.0.2.2:PORT?" › Load (the Dev app's dialog on the 1080x2400 lane phone)
+    settle 10
+  }
+  both() { # both NAME: the screen as it is, light and dark
+    scheme light; cap "$1-light"; scheme dark; cap "$1-dark"; scheme light
+  }
+  trap 'adb shell cmd uimode night no >/dev/null 2>&1; adb shell wm size reset >/dev/null 2>&1; adb shell wm density reset >/dev/null 2>&1;
+        adb shell am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1; [[ -n "$dev" ]] && kill "$dev" 2>/dev/null;
+        "$phone" down >/dev/null 2>&1 || true' EXIT
+  "$phone" up
+  # The status bar of a product picture: 9:41, full battery, Wi-Fi, no notifications (System UI demo mode).
+  adb shell 'settings put global sysui_demo_allowed 1; am broadcast -a com.android.systemui.demo -e command enter;
+    am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941;
+    am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false;
+    am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4 -e mobile hide;
+    am broadcast -a com.android.systemui.demo -e command notifications -e visible false' >/dev/null
+  # The real app as the snapshot opens it (App.tsx on the lane's test daemon): the header the fixture's must match.
+  settle 3; both real-app
+  adb shell wm size 2208x1840; adb shell wm density 420; settle 6; both real-app-fold
+  adb shell wm size reset; adb shell wm density reset; settle 6
+  serve fixture/FixtureApp.tsx "$port"
+  both android-brain
+  adb shell am start -a android.intent.action.VIEW -d "mewla://sessions" ai.mewla.preview.debug >/dev/null
+  settle 3; both android-work
+  adb shell input keyevent 4; settle 2
+  # The foldable open: the same phone at an unfolded inner screen's size (2208x1840 at 420 dpi, 841x701 dp), the wide layout.
+  adb shell wm size 2208x1840; adb shell wm density 420; settle 6
+  both fold-brain
+  adb shell wm size reset; adb shell wm density reset; settle 6
+  serve fixture/FirstRunApp.tsx "$((port + 1))"
+  both first-run-welcome
+  serve fixture/FirstRunAskApp.tsx "$((port + 2))"
+  both first-run-confirm
+
+  local s
+  for s in light dark; do
+    convert "$proof/android-work-$s.png" "$repo/site/shots/gallery/android-$s.webp" 720
+    convert "$proof/fold-brain-$s.png" "$repo/site/shots/gallery/fold-$s.webp" 1440
+    convert "$proof/android-brain-$s.png" "$repo/docs/assets/mewla-phone-$s.png" 720
+    convert "$proof/first-run-welcome-$s.png" "$repo/site/get/android/welcome-$s.webp" 540
+    convert "$proof/first-run-confirm-$s.png" "$repo/site/get/android/confirm-$s.webp" 540
+    local device="Android phone (lane AVD mewla-lane, API 35, 1080x2400 420 dpi)" host="Mewla Dev app (ai.mewla.preview.debug)"
+    record --lane android --device "$device" --idiom phone --host "$host" --scene work --scheme "$s" "$repo/site/shots/gallery/android-$s.webp"
+    record --lane android --device "$device" --idiom phone --host "$host" --scene brain --scheme "$s" "$repo/docs/assets/mewla-phone-$s.png"
+    record --lane android --device "$device" --idiom phone --host "$host" --scene first-run --scheme "$s" "$repo/site/get/android/welcome-$s.webp"
+    record --lane android --device "$device" --idiom phone --host "$host" --scene pair-ask --scheme "$s" "$repo/site/get/android/confirm-$s.webp"
+    record --lane android --device "Android foldable, open (lane AVD at 2208x1840 420 dpi)" --idiom "phone, wide" --host "$host" \
+      --scene brain --scheme "$s" "$repo/site/shots/gallery/fold-$s.webp"
+  done
+  # The header comparison: the real app | the fixture's Brain, per scheme.
+  python3 -I - "$proof" <<'PY'
+import sys, pathlib
+from PIL import Image
+d = pathlib.Path(sys.argv[1])
+for real, shot in (("real-app", "android-brain"), ("real-app-fold", "fold-brain")):
+    for s in ("light", "dark"):
+        ims = [Image.open(d / f"{n}-{s}.png").convert("RGB") for n in (real, shot)]
+        canvas = Image.new("RGB", (sum(i.width for i in ims) + 40, max(i.height for i in ims)), (128, 128, 128))
+        canvas.paste(ims[0], (0, 0)); canvas.paste(ims[1], (ims[0].width + 40, 0))
+        canvas.save(d / f"compare-{real}-vs-{shot}-{s}.png")
+PY
+}
+
+# ---- ios: NSH's iOS development host in the simulator (a Mac) ------------------------------------------------------------
+ios_lane() {
+  [[ "$(uname -s)" == Darwin ]] || die "ios: run it on a Mac with Xcode's iOS simulator"
+  local name="${IOS_DEVICE:-iPhone 17}" udid
+  udid=$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys
+name = sys.argv[1]
+for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
+    for d in devices:
+        if d["name"] == name:
+            print(d["udid"]); sys.exit(0)
+sys.exit(1)' "$name") || die "no simulator named $name"
+  xcrun simctl boot "$udid" 2>/dev/null || true
+  xcrun simctl bootstatus "$udid" -b >/dev/null
+  xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode notSupported \
+    --batteryState discharging --batteryLevel 100
+  xcrun simctl ui "$udid" appearance light
+  # client/ui/fixture/ProductShots.test.tsx opens the fixture with a phone host, waits for the capsule header connected, writes
+  # ios-ready.png here and holds still 40 s while this shell shoots the simulator's screen (status bar and all).
+  rm -f "$proof/ios-ready.png"
+  (cd "$proof" && "$nsh" test --target ios --device "$udid" "$client/ui/fixture/ProductShots.test.tsx") > "$proof/ios-test.log" 2>&1 &
+  local test=$! i
+  for i in $(seq 1 300); do [[ -f "$proof/ios-ready.png" ]] && break; kill -0 "$test" 2>/dev/null || break; sleep 1; done
+  [[ -f "$proof/ios-ready.png" ]] || { cat "$proof/ios-test.log" >&2; die "ios: the app did not show the capsule header, connected"; }
+  sleep 1
+  xcrun simctl io "$udid" screenshot "$proof/iphone-brain-light.png" >/dev/null
+  xcrun simctl ui "$udid" appearance dark; sleep 4
+  xcrun simctl io "$udid" screenshot "$proof/iphone-brain-dark.png" >/dev/null
+  xcrun simctl ui "$udid" appearance light
+  wait "$test" || true
+  xcrun simctl status_bar "$udid" clear
+  local s
+  for s in light dark; do
+    convert "$proof/iphone-brain-$s.png" "$repo/site/shots/gallery/iphone-$s.webp" 720
+    record --lane ios --device "$name (iOS simulator)" --idiom phone --host "NSH iOS development host (nsh test --target ios)" \
+      --scene brain --scheme "$s" "$repo/site/shots/gallery/iphone-$s.webp"
+  done
+}
+
+# ---- web: the desktop idiom in headless Chrome ---------------------------------------------------------------------------
+web_lane() {
+  local browser="${BROWSER:-}" c
+  for c in google-chrome-stable google-chrome chromium chromium-browser microsoft-edge; do [[ -n "$browser" ]] || browser="$(command -v "$c" || true)"; done
+  [[ -n "$browser" ]] || die "web: no Chrome, Edge or Chromium (BROWSER=/path)"
+  local steps
+  read -r -d '' steps <<JS || true
+await app.waitFor("id:work-card", { timeout: 30000 });
+for (const [w, h, name] of [[1600, 1060, "web-brain"], [1600, 1000, "web-brain-readme"]]) {
+  for (const scheme of ["light", "dark"]) {
+    await app.setViewport(w, h); await app.setColorScheme(scheme); await app.wait(800);
+    await app.screenshot("$proof/" + name + "-" + scheme + ".png");
+  }
+}
+JS
+  (cd "$client/ui" && printf '%s\n' "$steps" | "$nsh" test --target web --browser "$browser" fixture/FixtureApp.tsx) 2>&1 | grep -v -E '^\[[0-9]+:[0-9]+:' >&2
+  local s
+  for s in light dark; do
+    convert "$proof/web-brain-$s.png" "$repo/site/shots/gallery/web-$s.webp" 1600
+    convert "$proof/web-brain-readme-$s.png" "$repo/docs/assets/mewla-brain-wide-$s.png" 1600
+    record --lane web --device "desktop browser 1600x1060 (headless Chrome)" --idiom desktop --host "NSH web host (nsh test --target web)" \
+      --scene brain --scheme "$s" "$repo/site/shots/gallery/web-$s.webp"
+    record --lane web --device "desktop browser 1600x1000 (headless Chrome)" --idiom desktop --host "NSH web host (nsh test --target web)" \
+      --scene brain --scheme "$s" "$repo/docs/assets/mewla-brain-wide-$s.png"
+  done
+}
+
+case "${1:-}" in
+  android) android_lane ;;
+  ios) ios_lane ;;
+  web) web_lane ;;
+  check) exec python3 -I "$here/manifest.py" check ;;
+  -h|--help|"") sed -n 2,30p "$0"; exit 0 ;;
+  *) die "unknown lane $1 (android, ios, web, check)" ;;
+esac
+log "done; captures in $proof"

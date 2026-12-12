@@ -468,6 +468,16 @@ def build(out: Path) -> list[str]:
     shutil.copy2(ROOT / "install.ps1", out / "install.ps1")
     assets: set[Path] = set()
     problems = scan_site()
+    # Every picture of the app comes from scripts/shots/product-shots.sh and is current with the phone's layout.
+    sys.path.insert(0, str(ROOT / "scripts" / "shots"))
+    import manifest as product_shots
+
+    stale = product_shots.problems()
+    if stale:
+        raise BuildError(
+            "product screenshots are stale or not from the pipeline (regenerate: scripts/shots/product-shots.sh --help):\n  "
+            + "\n  ".join(stale)
+        )
     for page in pages:
         render(page, pages, by_source, assets)
         problems.extend(scan(page))

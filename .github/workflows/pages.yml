@@ -9,6 +9,7 @@ on:
       - 'install.ps1'
       - 'docs/**'
       - 'scripts/site-docs/**'
+      - 'scripts/shots/**'
       - '.github/workflows/pages.yml'
   pull_request:
     paths:
@@ -17,6 +18,7 @@ on:
       - 'install.ps1'
       - 'docs/**'
       - 'scripts/site-docs/**'
+      - 'scripts/shots/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

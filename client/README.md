@@ -58,7 +58,9 @@ the computer page, Calendar) and prints a directory holding one PNG per scene: p
 desktop 1280 wide, side by side in one image. Your own scenes are plain `nsh test` steps in a file
 (`client/scripts/shots.sh my.js`) or inline (`-e 'await app.press("id:home-cat"); await shot("computer")'`; `snap(name)`
 takes the current viewport only, `app.setViewport(390, 520)` makes a short window). Put that one image in your report, not
-a gallery. It is not a phone: no status bar, navigation bar or keyboard, the browser's fonts, `platform.os` is "web".
+a gallery. It is not a phone: no status bar, navigation bar or keyboard, the browser's fonts, `platform.os` is "web", and no
+phone layout (`nsh/mobile` is not available on the web, so no capsule header at any width). Pictures for the site or the
+README come from `scripts/shots/product-shots.sh` (a phone on the lane phone or the iOS simulator), never from this lane.
 
 **Lane 2, the warm phone, `client/scripts/phone.sh`.** One AVD, `mewla-lane`, with the Dev app paired to an isolated
 test daemon of its own and saved as a snapshot; never create another AVD and never use the live daemon or the port of
