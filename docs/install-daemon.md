@@ -25,7 +25,7 @@ checking it against `SHA256SUMS`. If `mewla` is already installed, it runs
 
 | Flag | Variable | Effect |
 | --- | --- | --- |
-| `--version v0.4.71` | `MEWLA_VERSION` | Install this release, beta included |
+| `--version <tag>` | `MEWLA_VERSION=v0.4.71` | Install this release tag, beta included |
 | `--install-dir DIR` | `MEWLA_INSTALL_DIR` | Install into this user-owned directory |
 | `--no-path-update` | `MEWLA_NO_PATH_UPDATE=1` | Do not edit your shell profile |
 | `--no-telemetry` | `MEWLA_NO_TELEMETRY=1` | Turn [usage counts](security-and-privacy.md#usage-counts) off before Mewla first starts |
