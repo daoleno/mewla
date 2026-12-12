@@ -329,6 +329,28 @@ type bridgeHost struct {
 	enc     *json.Encoder
 	mu      sync.Mutex
 	version string
+	// helloed closes once the host's hello is taken in: its version known and, for the agent browser, the windows it
+	// kept listed again (takeBack). A connect waits for it, or it would open a new window for a Worker whose window
+	// the hello is about to give back (12-13).
+	helloed   chan struct{}
+	helloOnce sync.Once
+}
+
+// hostHelloWait bounds how long a connect waits for a joined host's hello (it is the host's first line).
+var hostHelloWait = 3 * time.Second
+
+// waitHello waits for the host's hello, a while at most.
+func (h *bridgeHost) waitHello(ctx context.Context) {
+	if h.helloed == nil {
+		return
+	}
+	t := time.NewTimer(hostHelloWait)
+	defer t.Stop()
+	select {
+	case <-h.helloed:
+	case <-t.C:
+	case <-ctx.Done():
+	}
 }
 
 func (h *bridgeHost) send(m hostMessage) error {
@@ -463,7 +485,7 @@ func (b *Bridge) serve(conn net.Conn) {
 }
 
 func (b *Bridge) serveHost(conn net.Conn, r *bufio.Reader, agent bool) {
-	host := &bridgeHost{conn: conn, enc: json.NewEncoder(conn)}
+	host := &bridgeHost{conn: conn, enc: json.NewEncoder(conn), helloed: make(chan struct{})}
 	b.mu.Lock()
 	slot := &b.host
 	if agent {
@@ -523,6 +545,7 @@ func (b *Bridge) serveHost(conn net.Conn, r *bufio.Reader, agent bool) {
 					_ = host.send(hostMessage{Type: "role", Agent: true})
 					b.takeBack(host, m.Windows)
 				}
+				host.helloOnce.Do(func() { close(host.helloed) })
 				b.askToReload(host, m.Version)
 			}
 		case "reflowed":
@@ -623,8 +646,17 @@ func (b *Bridge) dropUnlistedLater(ids []string, grace time.Duration) {
 }
 
 // takeBack lists again the windows the agent browser kept open while Mewla
-// restarted, so they are in Screen under their Workers as before.
+// restarted, so they are in Screen under their Workers as before, and each is
+// its Worker's again: the Worker's next tools take it back (rejoin), and its
+// tools going keep it for them (WindowsOf). 12-13: only the list came back, so
+// after every restart a Worker's next tools opened a new, empty window over its
+// page, and Screen showed that one.
 func (b *Bridge) takeBack(host *bridgeHost, windows []openWindow) {
+	// listed: windows this hello lists; a Worker with more than one gets the last it lists, its newest.
+	listed := map[string]bool{}
+	for _, w := range windows {
+		listed[w.ID] = true
+	}
 	for _, w := range windows {
 		if w.ID == "" {
 			continue
@@ -647,6 +679,17 @@ func (b *Bridge) takeBack(host *bridgeHost, windows []openWindow) {
 				_ = host.send(hostMessage{Type: "disconnect", ID: w.ID})
 				continue
 			}
+		}
+		if w.Worker != "" {
+			b.mu.Lock()
+			if b.windows == nil {
+				b.windows = map[string]string{}
+			}
+			// A window this daemon opened for the Worker since stays its own.
+			if had := b.windows[w.Worker]; had == "" || listed[had] {
+				b.windows[w.Worker] = w.ID
+			}
+			b.mu.Unlock()
 		}
 		// The page its agent pinned stays pinned: this daemon lays the window out for it again.
 		if w.Pin != nil && b.Pin != nil {
@@ -885,6 +928,8 @@ func (b *Bridge) hostOtherThan(ctx context.Context, agent bool, gone *bridgeHost
 
 // connectTo asks host for the window; wentAway says host went away before it answered.
 func (b *Bridge) connectTo(ctx context.Context, host *bridgeHost, agent bool, relayURL, client, worker string, bounds *WindowBounds) (wentAway bool, err error) {
+	// Which window is the Worker's, and whether the extension can give it back, is known once its hello is in.
+	host.waitHello(ctx)
 	b.mu.Lock()
 	old := b.windows[worker]
 	b.mu.Unlock()

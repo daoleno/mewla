@@ -310,7 +310,8 @@ monitor at a time, as in [Agents' windows and displays](#agents-windows-and-disp
   new agent, and you are told. If every monitor is in use, the agent says so in
   Chat.
 - **Restarts.** Restarting or updating Mewla keeps the browser, every agent's
-  page and the agent screen. If Mewla doesn't come back within ten minutes,
+  page and the agent screen, and each agent carries on in its own window,
+  also when its browser tools restart. If Mewla doesn't come back within ten minutes,
   they stop. Desktop apps an agent opened end with the old Mewla.
 - **Page sizes.** A page size an agent sets (a phone's 390×844, a desktop's
   1280×800) is what you see, scaled to your screen. A page too large for its
