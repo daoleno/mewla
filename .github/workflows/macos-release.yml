@@ -17,10 +17,10 @@ name: Mewla for Mac release
 # person does, first launch, the daemon, the Keychain, launchd restarting the daemon, the update from A to B).
 # Nothing is tagged or published.
 #
-# Secrets, in the environment of the signing team (never commit values): `app-store-connect-preview` (the friend's team
-# HD84J3DJ2B, what every installed Mac has today, so the release track's default) or `apple-release` (Mewla's own team
-# 79Z33YB7DZ: a proof dispatched with team=own; the release track moves there only with the bridge that lets installed
-# Macs take an app of the new team and id, see docs/ci-release.md):
+# Secrets, in the environment of the signing team (never commit values): `apple-release` (Mewla's own team 79Z33YB7DZ,
+# app ai.mewla: the release track since the move, which installed Macs take from the bridge release v0.4.72 on,
+# daemon/macupdate/move.go) or `app-store-connect-preview` (the friend's team HD84J3DJ2B, com.daoleno.mewla before the
+# move: a proof dispatched with team=friend):
 #   MEWLA_MAC_DEVELOPER_ID_P12_BASE64     the Developer ID Application certificate with its private key (.p12), base64
 #   MEWLA_MAC_DEVELOPER_ID_P12_PASSWORD   the .p12's password
 #   the App Store Connect key that reaches the notary service: MEWLA_ASC_API_KEY_BASE64, MEWLA_ASC_KEY_ID and
@@ -48,10 +48,10 @@ on:
         type: string
         default: ""
       team:
-        description: "The signing team: friend (HD84J3DJ2B, what installed Macs have) or own (79Z33YB7DZ, environment apple-release)"
+        description: "The signing team: own (79Z33YB7DZ, ai.mewla, environment apple-release) or friend (HD84J3DJ2B, the app before the move)"
         required: false
         type: choice
-        default: friend
+        default: own
         options:
           - friend
           - own
@@ -95,7 +95,7 @@ jobs:
     name: The release has its certificate
     if: ${{ inputs.walk == '' }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.team == 'own' && 'apple-release' || 'app-store-connect-preview' }}
+    environment: ${{ inputs.team == 'friend' && 'app-store-connect-preview' || 'apple-release' }}
     outputs:
       proof: ${{ steps.check.outputs.proof }}
       ref: ${{ steps.check.outputs.ref }}
@@ -152,7 +152,7 @@ jobs:
           [ -n "$ASC_KEY_ID" ] || missing+=("MEWLA_ASC_KEY_ID (own team) / ZEN_ASC_KEY_ID")
           [ -n "$UPDATE_KEY" ] || missing+=(MEWLA_MAC_UPDATE_KEY)
           if [ ${#missing[@]} -gt 0 ]; then
-            echo "::error::Mewla for Mac cannot be released yet. Missing in the ${{ inputs.team == 'own' && 'apple-release' || 'app-store-connect-preview' }} environment: ${missing[*]}"
+            echo "::error::Mewla for Mac cannot be released yet. Missing in the ${{ inputs.team == 'friend' && 'app-store-connect-preview' || 'apple-release' }} environment: ${missing[*]}"
             exit 1
           fi
 
@@ -161,7 +161,7 @@ jobs:
     needs: gate
     if: ${{ inputs.reuse_run == '' }}
     runs-on: macos-26
-    environment: ${{ inputs.team == 'own' && 'apple-release' || 'app-store-connect-preview' }}
+    environment: ${{ inputs.team == 'friend' && 'app-store-connect-preview' || 'apple-release' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -325,7 +325,7 @@ jobs:
             printf '%s' "$UPDATE_KEY" > "$RUNNER_TEMP/update.secret"; chmod 600 "$RUNNER_TEMP/update.secret"
             # What `nsh update-manifest` reads the id, version and the key's public half from; the apps' own is the one that counts.
             mkdir -p "$RUNNER_TEMP/entry"
-            python3 -I -c 'import json,sys; json.dump({"id":"com.daoleno.mewla","version":sys.argv[1],"updater":{"github":"daoleno/mewla","publicKey":open(sys.argv[2]).read().strip()}}, open(sys.argv[3],"w"))' "$VERSION" client/macos/update-public-key.txt "$RUNNER_TEMP/entry/nsh.json"
+            python3 -I -c 'import json,sys; json.dump({"id":sys.argv[4],"version":sys.argv[1],"updater":{"github":"daoleno/mewla","publicKey":open(sys.argv[2]).read().strip()}}, open(sys.argv[3],"w"))' "$VERSION" client/macos/update-public-key.txt "$RUNNER_TEMP/entry/nsh.json" "$(python3 scripts/lib/release_identity.py mac_bundle_id)"
             # NSH (0.7, 0.8) wants the entry's module beside its nsh.json; a stub stands for the app's.
             echo 'export default function App() { return null; }' > "$RUNNER_TEMP/entry/App.tsx"
             if [ "${{ needs.gate.outputs.proof }}" = true ]; then base=http://127.0.0.1:8765; else base="https://github.com/daoleno/mewla/releases/download/v$VERSION"; fi

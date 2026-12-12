@@ -35,18 +35,32 @@ import (
 // privacy settings, permission prompts and dialogs show Mewla's name and icon
 // and grant permissions to com.daoleno.mewla. Install refreshes the copy from
 // the installing binary and restarts the job when it changed.
+//
+// The boot install keeps its label and wrapper id when Mewla for Mac moved to
+// ai.mewla (daemon/macupdate/move.go): nothing it signed involves an Apple
+// team, so nothing of it has to move, and the app takes it over by either name
+// (client/macos/src/agent.rs).
 
 const (
-	bootLaunchdLabel         = "com.daoleno.mewla.daemon"
-	installedAppLaunchdLabel = "com.daoleno.mewla.installed-daemon"
-	bootLaunchdMarker        = "<!-- Managed by mewla boot install -->"
+	bootLaunchdLabel = "com.daoleno.mewla.daemon"
+	// The app's jobs (client/macos/package.sh, macupdate.SuccessorLabels): its
+	// bundle job and the installed one that runs /Applications/Mewla.app.
+	appLaunchdLabel          = "ai.mewla.daemon"
+	installedAppLaunchdLabel = "ai.mewla.installed-daemon"
+	// The installed job of the app before the move (com.daoleno.mewla); its
+	// bundle job had bootLaunchdLabel.
+	legacyInstalledAppLaunchdLabel = "com.daoleno.mewla.installed-daemon"
+	bootLaunchdMarker              = "<!-- Managed by mewla boot install -->"
 	// launchctl exits 113 when the domain has no such service.
 	bootLaunchdNotLoaded = 113
 )
 
 func mewlaLaunchdJob() bool {
-	label := os.Getenv("XPC_SERVICE_NAME")
-	return label == bootLaunchdLabel || label == installedAppLaunchdLabel
+	switch os.Getenv("XPC_SERVICE_NAME") {
+	case bootLaunchdLabel, appLaunchdLabel, installedAppLaunchdLabel, legacyInstalledAppLaunchdLabel:
+		return true
+	}
+	return false
 }
 
 func bootLaunchdPlistPath() (string, error) {

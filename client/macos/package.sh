@@ -6,7 +6,8 @@
 # The bundle: Contents/MacOS/<Name> (this host, client/macos), Contents/Helpers/mewla (the daemon and CLI: one
 # file, its own directory so the daemon can put it first on PATH; APFS is case-insensitive, so it cannot sit
 # beside MacOS/Mewla), Contents/Resources/nsh (client/ui, built by `nsh build`), the icon and Info.plist.
-# --dev makes Mewla Dev (com.daoleno.mewla.dev), which installs beside Mewla. Signed ad hoc, inside out; Developer
+# The release is ai.mewla (scripts/lib/release_identity.py MAC_BUNDLE_ID; com.daoleno.mewla until it moved to Mewla's
+# own team, daemon/macupdate/move.go). --dev makes Mewla Dev (com.daoleno.mewla.dev), which installs beside Mewla. Signed ad hoc, inside out; Developer
 # ID and notarization come with the release job (FACTS.md §4). Mewla Dev built on a person's Mac (not in CI) is
 # signed with that Mac's one Mewla Dev identity instead (scripts/dev-sign.sh), so a rebuild keeps its grants.
 #
@@ -43,7 +44,7 @@ done
 file "$daemon" | grep -q 'Mach-O 64-bit.*arm64' || { echo "--daemon is not a macOS arm64 binary" >&2; exit 2; }
 
 [[ $fixture == 0 || $dev == 1 ]] || { echo "--fixture goes with --dev" >&2; exit 2; }
-if [[ $dev == 1 ]]; then name="Mewla Dev"; id="com.daoleno.mewla.dev"; else name="Mewla"; id="com.daoleno.mewla"; fi
+if [[ $dev == 1 ]]; then name="Mewla Dev"; id="com.daoleno.mewla.dev"; else name="Mewla"; id="ai.mewla"; fi
 version=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$root/client/ui/nsh.json")
 [[ -z "$version_override" ]] || version="$version_override"
 [[ -z "$updater_url" && -z "$updater_key" ]] || [[ -n "$updater_url" && -n "$updater_key" ]] || { echo "--updater-url and --updater-key go together" >&2; exit 2; }
@@ -119,15 +120,15 @@ cp -R "$work/nsh" "$app/Contents/Resources/nsh"
 # child on its own state and carries none.
 if [[ $dev == 0 ]]; then
   mkdir -p "$app/Contents/Library/LaunchAgents"
-  cat > "$app/Contents/Library/LaunchAgents/com.daoleno.mewla.daemon.plist" <<'PLIST'
+  cat > "$app/Contents/Library/LaunchAgents/ai.mewla.daemon.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>com.daoleno.mewla.daemon</string>
+  <key>Label</key><string>ai.mewla.daemon</string>
   <key>BundleProgram</key><string>Contents/MacOS/Mewla</string>
   <key>ProgramArguments</key><array><string>Mewla</string><string>--daemon</string><string>serve</string></array>
-  <key>AssociatedBundleIdentifiers</key><array><string>com.daoleno.mewla</string></array>
+  <key>AssociatedBundleIdentifiers</key><array><string>ai.mewla</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>5</integer>
@@ -137,12 +138,12 @@ if [[ $dev == 0 ]]; then
 </dict>
 </plist>
 PLIST
-  plutil -lint "$app/Contents/Library/LaunchAgents/com.daoleno.mewla.daemon.plist" >/dev/null
+  plutil -lint "$app/Contents/Library/LaunchAgents/ai.mewla.daemon.plist" >/dev/null
   # The CLI wrapper and the GUI historically shared a bundle identifier. For adoption in
   # /Applications, launchd must execute the installed signed helper without resolving that identifier.
-  installed_plist="$app/Contents/Library/LaunchAgents/com.daoleno.mewla.installed-daemon.plist"
-  cp "$app/Contents/Library/LaunchAgents/com.daoleno.mewla.daemon.plist" "$installed_plist"
-  plutil -replace Label -string com.daoleno.mewla.installed-daemon "$installed_plist"
+  installed_plist="$app/Contents/Library/LaunchAgents/ai.mewla.installed-daemon.plist"
+  cp "$app/Contents/Library/LaunchAgents/ai.mewla.daemon.plist" "$installed_plist"
+  plutil -replace Label -string ai.mewla.installed-daemon "$installed_plist"
   plutil -remove BundleProgram "$installed_plist"
   plutil -insert Program -string /Applications/Mewla.app/Contents/MacOS/Mewla "$installed_plist"
   # Build the complete argv in one operation. Replacing element zero on this Mac

@@ -19,6 +19,13 @@ func TestGlanceFrontWindowSkipsMewla(t *testing.T) {
 	if _, _, ok := frontWindowApp([]App{quick, dev, hidden}, ownApp); ok {
 		t.Fatal("only Mewla's own windows: nothing to read")
 	}
+	moved := App{Name: "Mewla", PID: 15, BundleID: "ai.mewla", Windows: []AppWindow{{ID: 3, Bounds: image.Rect(0, 0, 380, 560)}}}
+	if _, _, ok := frontWindowApp([]App{moved, dev, hidden}, ownApp); ok {
+		t.Fatal("Mewla on its own team (ai.mewla) is Mewla's own window too")
+	}
+	if ownApp(App{BundleID: "ai.mewlax"}) {
+		t.Fatal("ai.mewlax is not Mewla")
+	}
 }
 
 func TestGlanceTextReadsWhatAPersonReads(t *testing.T) {

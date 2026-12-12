@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/macapp"
+	"github.com/daoleno/mewla/daemon/macupdate"
 )
 
 func launchdKeys(t *testing.T, config bootConfig) (print, bootstrap, bootout string) {
@@ -231,15 +233,18 @@ func TestBootLaunchdUpdateReinstallsWithInstalledConfiguration(t *testing.T) {
 
 func TestMacAppDaemonSupervision(t *testing.T) {
 	t.Setenv("INVOCATION_ID", "")
-	for _, name := range []string{bootLaunchdLabel, installedAppLaunchdLabel} {
+	// The boot install's job, the app's two jobs, and the installed job of the app before it moved to ai.mewla.
+	for _, name := range []string{bootLaunchdLabel, appLaunchdLabel, installedAppLaunchdLabel, "com.daoleno.mewla.installed-daemon"} {
 		t.Setenv("XPC_SERVICE_NAME", name)
 		if !daemonSupervised() {
 			t.Errorf("launchd job %q should be supervised", name)
 		}
 	}
-	t.Setenv("XPC_SERVICE_NAME", "application.com.daoleno.mewla.1234")
-	if daemonSupervised() {
-		t.Fatal("GUI process is not a daemon supervisor")
+	for _, name := range []string{"application.com.daoleno.mewla.1234", "application.ai.mewla.1234"} {
+		t.Setenv("XPC_SERVICE_NAME", name)
+		if daemonSupervised() {
+			t.Fatalf("GUI process %q is not a daemon supervisor", name)
+		}
 	}
 }
 
@@ -580,5 +585,12 @@ func TestBootLaunchdSnapshotVerifiesOwnerFromTheKernelAndTheDaemon(t *testing.T)
 	silent.OwnerErr = errors.New("connection refused")
 	if text := silent.describeOwner(); !strings.Contains(text, "outside") || !strings.Contains(text, "not answering") {
 		t.Errorf("describeOwner = %q", text)
+	}
+}
+
+// The bridge release (macupdate.SuccessorLabels) waits for the moved app's jobs by these names.
+func TestMovedAppJobsAreTheBridgesSuccessorLabels(t *testing.T) {
+	if got := []string{appLaunchdLabel, installedAppLaunchdLabel}; !slices.Equal(got, macupdate.SuccessorLabels) {
+		t.Fatalf("app jobs %v, bridge waits for %v", got, macupdate.SuccessorLabels)
 	}
 }

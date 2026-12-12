@@ -2,8 +2,9 @@
 //! text in, so `cargo test` reads it anywhere.
 
 /// The app's own signing identifier: what launchd's launch constraint for the daemon's job must name, since the job
-/// runs the app's executable (0.4.26 on; before, the bare helper, signed `com.daoleno.mewla.daemon`).
-pub const APP_SIGNER: &str = "com.daoleno.mewla";
+/// runs the app's executable (0.4.26 on; before, the bare helper, signed `com.daoleno.mewla.daemon`). Since the move
+/// to Mewla's own team it is `ai.mewla`; a job registered by the app before (`com.daoleno.mewla`) is the old app's.
+pub const APP_SIGNER: &str = "ai.mewla";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Job {
@@ -95,7 +96,7 @@ mod tests {
 
     #[test]
     fn the_apps_own_constraint_with_ex_config_is_stale_and_a_clean_one_is_not() {
-        let own = OWNER.replace("com.daoleno.mewla.daemon\"", "com.daoleno.mewla\"");
+        let own = OWNER.replace("com.daoleno.mewla.daemon\"", "ai.mewla\"");
         assert_eq!(stale(&read(&own), HOST).as_deref(), Some("launchd could not set it up (EX_CONFIG)"));
         let clean = own.replace("\tlast exit code = 78: EX_CONFIG\n", "\tlast exit code = (never exited)\n");
         assert_eq!(stale(&read(&clean), HOST), None);
@@ -104,8 +105,14 @@ mod tests {
     #[test]
     fn an_older_apps_program_is_stale() {
         let old = OWNER.replace("\tprogram = /Applications/Mewla.app/Contents/MacOS/Mewla", "\tprogram = /Applications/Mewla.app/Contents/Helpers/mewla");
-        let old = old.replace("\tlast exit code = 78: EX_CONFIG\n", "").replace("com.daoleno.mewla.daemon\"", "com.daoleno.mewla\"");
+        let old = old.replace("\tlast exit code = 78: EX_CONFIG\n", "").replace("com.daoleno.mewla.daemon\"", "ai.mewla\"");
         assert_eq!(stale(&read(&old), HOST).as_deref(), Some("it runs /Applications/Mewla.app/Contents/Helpers/mewla"));
+    }
+
+    #[test]
+    fn a_job_the_app_registered_before_the_move_is_stale() {
+        let before = OWNER.replace("com.daoleno.mewla.daemon\"", "com.daoleno.mewla\"");
+        assert_eq!(stale(&read(&before), HOST).as_deref(), Some("its launch constraint names com.daoleno.mewla"));
     }
 
     #[test]

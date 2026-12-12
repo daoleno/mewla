@@ -82,9 +82,11 @@ func frontWindowApp(apps []App, own func(App) bool) (App, AppWindow, bool) {
 	return App{}, AppWindow{}, false
 }
 
-// ownApp is Mewla's own app (the release, Mewla Dev, its helpers).
+// ownApp is Mewla's own app (the release, ai.mewla, and com.daoleno.mewla
+// before it moved teams; Mewla Dev; its helpers).
 func ownApp(app App) bool {
-	return strings.HasPrefix(app.BundleID, "com.daoleno.mewla")
+	return app.BundleID == "ai.mewla" || strings.HasPrefix(app.BundleID, "ai.mewla.") ||
+		strings.HasPrefix(app.BundleID, "com.daoleno.mewla")
 }
 
 // Glance reads the person's front window. It acts for no agent: nothing is

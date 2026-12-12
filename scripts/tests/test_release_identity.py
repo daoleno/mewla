@@ -116,9 +116,10 @@ class SourcesAgreeTests(unittest.TestCase):
 
     def test_package_is_the_shipped_identity(self):
         manifest = json.loads((ROOT / release_identity.SOURCE).read_text(encoding="utf-8"))
-        # The NSH app id is the Mac bundle id until the Mac moves; the Android package is Gradle's applicationId
-        # and the iOS bundle id is the same id.
-        self.assertEqual(manifest["id"], release_identity.MAC_BUNDLE_ID)
+        # The NSH app id is the phones' storage key, never the shipped id; the Android package is Gradle's
+        # applicationId, and the iOS and Mac bundle ids are the same id.
+        self.assertEqual(manifest["id"], release_identity.NSH_STORAGE_ID)
+        self.assertEqual(release_identity.MAC_BUNDLE_ID, release_identity.PACKAGE)
         self.assertEqual(release_identity.PACKAGE, "ai.mewla")
         self.assertEqual(release_identity.IOS_BUNDLE_IDS["production"], release_identity.PACKAGE)
         gradle = (ROOT / "client/android/app/build.gradle.kts").read_text(encoding="utf-8")

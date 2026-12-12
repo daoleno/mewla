@@ -5,8 +5,9 @@
 
 FILES holds what macos-release.yml made for the release: latest.json, latest.json.sig and Mewla-X.Y.Z-macos-aarch64.zip.
 A running Mewla for Mac reads releases/latest/download/latest.json and takes the update only when the manifest is
-signed by the key built into it (NSH's updater: Ed25519 over "nsh-updater-manifest\\0" and the file's bytes), names a
-newer version, and its archive's sha256 and size match. The apps people have are the previous stable release's, so
+signed by the key built into it (NSH's updater: Ed25519 over "nsh-updater-manifest\\0" and the file's bytes), names its
+own app id (or, from the bridge release on, the one app it moves to: daemon/macupdate/move.go), names a newer
+version, and its archive's sha256 and size match. The apps people have are the previous stable release's, so
 the key is the one that release was built with: client/macos/update-public-key.txt at the highest stable tag below
 X.Y.Z (found with git ls-remote and fetched at depth 1), unless --previous-key names it. Exit 0 only if all of it holds.
 """
@@ -24,8 +25,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import ed25519_verify  # noqa: E402
+import release_identity  # noqa: E402
 
-APP_ID = "com.daoleno.mewla"
+# The app id this release's manifest names, and the move (daemon/macupdate/move.go): apps of LEGACY_ID take a
+# manifest of SUCCESSOR_ID only from BRIDGE on; earlier ones would read it as another app's.
+APP_ID = release_identity.MAC_BUNDLE_ID
+LEGACY_ID = "com.daoleno.mewla"
+SUCCESSOR_ID = "ai.mewla"
+BRIDGE = (0, 4, 72)
 REPO = "daoleno/mewla"
 CONTEXT = b"nsh-updater-manifest\0"
 KEY_PATH = "client/macos/update-public-key.txt"
@@ -62,6 +69,13 @@ def previous_release(version: str) -> tuple[str, bytes]:
     return tag[1:], git("show", f"{tag}:{KEY_PATH}").encode()
 
 
+def takes(previous: str, app_id: str) -> bool:
+    """Whether the apps of release `previous` take a manifest of `app_id` (daemon/macupdate Latest)."""
+    if app_id == LEGACY_ID:
+        return True  # every release before the move, and the bridge, is LEGACY_ID
+    return app_id == SUCCESSOR_ID and key(previous) >= BRIDGE
+
+
 def check(files: Path, version: str, public_key: bytes, previous: str) -> str:
     raw = (files / "latest.json").read_bytes()
     try:
@@ -77,6 +91,9 @@ def check(files: Path, version: str, public_key: bytes, previous: str) -> str:
         raise Refused(f"latest.json is not signed by the key {previous}'s apps carry: they would refuse this update")
     if manifest.get("id") != APP_ID:
         raise Refused(f"latest.json names app {manifest.get('id')!r}, not {APP_ID}")
+    if not takes(previous, APP_ID):
+        raise Refused(f"{previous}'s apps ({LEGACY_ID}) take {SUCCESSOR_ID} only from the bridge release "
+                      f"{'.'.join(map(str, BRIDGE))} on: they would read this update as another app's")
     if manifest.get("version") != version:
         raise Refused(f"latest.json names version {manifest.get('version')!r}, not {version}")
     if key(version) <= key(previous):

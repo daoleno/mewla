@@ -1,8 +1,13 @@
 //! The release's daemon: a LaunchAgent the app registers with SMAppService (FACTS.md §2), from the plist the
-//! bundle carries (`Contents/Library/LaunchAgents/com.daoleno.mewla.daemon.plist`, `BundleProgram`
+//! bundle carries (`Contents/Library/LaunchAgents/ai.mewla.daemon.plist`, `BundleProgram`
 //! `Contents/MacOS/Mewla --daemon serve`: this executable, which runs `Contents/Helpers/mewla serve` as its child so
 //! macOS charges the daemon's permissions to the app; host.rs). It runs with the app closed or quit and after a restart, and System Settings lists it
-//! under the app in Login Items. Only the real app (`com.daoleno.mewla`) does this; Mewla Dev never does.
+//! under the app in Login Items. Only the real app (`ai.mewla`) does this; Mewla Dev never does.
+//!
+//! The app was `com.daoleno.mewla` on another Apple team until it moved to Mewla's own (daemon/macupdate/move.go): a
+//! daemon still running under that app's jobs (`com.daoleno.mewla.daemon`, `com.daoleno.mewla.installed-daemon`; NSH's
+//! own updater replaces the app while it runs) is this app's to take over, and those jobs, which macOS would no longer
+//! let start the moved app's executable, are booted out on every launch.
 //!
 //! Before it registers, it takes over the install `mewla boot install` made (docs/install-daemon.md): that job is
 //! booted out (one daemon, never two), its plist and its managed `~/Applications/Mewla.app` removed; the state in
@@ -23,14 +28,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const LABEL: &str = "com.daoleno.mewla.daemon";
+pub const LABEL: &str = "ai.mewla.daemon";
 const MANAGED_MARK: &str = "<!-- Managed by mewla boot install -->";
 
 unsafe extern "C" {
     fn getuid() -> u32;
 }
 
-const INSTALLED_LABEL: &str = "com.daoleno.mewla.installed-daemon";
+const INSTALLED_LABEL: &str = "ai.mewla.installed-daemon";
+/// The jobs of the app before it moved (`com.daoleno.mewla`): the bundle's (also `mewla boot install`'s before the
+/// move) and the installed one. daemon/macupdate/move.go's SuccessorLabels are LABEL and INSTALLED_LABEL.
+const LEGACY_LABELS: [&str; 2] = ["com.daoleno.mewla.daemon", "com.daoleno.mewla.installed-daemon"];
 const INSTALLED_CLI: &str = "/Applications/Mewla.app/Contents/Helpers/mewla";
 /// What both jobs run: the app's own executable, the daemon's parent (host.rs), so its permissions are the app's.
 const INSTALLED_HOST: &str = "/Applications/Mewla.app/Contents/MacOS/Mewla";
@@ -72,10 +80,15 @@ fn configure(home: &Path, cli: &Path, said: &mut Vec<String>) -> Result<(), Stri
     fs::create_dir_all(&state).map_err(|e| e.to_string())?;
     let lock = fs::File::create(state.join("mac-app-takeover.lock")).map_err(|e| e.to_string())?;
     lock.try_lock().map_err(|_| "another instance is configuring the daemon".to_owned())?;
-    let legacy = home.join("Library/LaunchAgents").join(format!("{LABEL}.plist"));
+    // `mewla boot install`'s job: under LABEL, or under the label it had before the move.
+    let boot_label = [LABEL, LEGACY_LABELS[0]]
+        .into_iter()
+        .find(|label| home.join("Library/LaunchAgents").join(format!("{label}.plist")).exists())
+        .unwrap_or(LABEL);
+    let legacy = home.join("Library/LaunchAgents").join(format!("{boot_label}.plist"));
     let pending = state.join("mac-app-takeover.pending");
     let installed = state.join("mac-app-takeover.complete");
-    let relative_job = format!("{}/{LABEL}", domain());
+    let relative_job = format!("{}/{boot_label}", domain());
     let owner = Command::new(cli).arg("mac-app-owner").output().map_err(|e| e.to_string())?;
     let pid: u32 = std::str::from_utf8(&owner.stdout).ok()
         .filter(|_| owner.status.success())
@@ -89,7 +102,7 @@ fn configure(home: &Path, cli: &Path, said: &mut Vec<String>) -> Result<(), Stri
                 s.lines().any(|line| line.trim() == format!("pid = {pid}") || parent.is_some_and(|p| line.trim() == format!("pid = {p}")))
             })
         };
-        if !matches(LABEL) && !matches(INSTALLED_LABEL) {
+        if !matches(LABEL) && !matches(INSTALLED_LABEL) && !LEGACY_LABELS.iter().any(|label| matches(label)) {
             return Err("externally managed daemon retained".into());
         }
     }
@@ -101,7 +114,7 @@ fn configure(home: &Path, cli: &Path, said: &mut Vec<String>) -> Result<(), Stri
             return Err("move Mewla to /Applications before adopting the CLI installation".into());
         }
         if pending.exists() {
-            restore(&legacy, &pending)?;
+            restore(&legacy, boot_label, &pending)?;
             return Ok(());
         }
         let before = health().ok_or("existing daemon did not answer; kept its installation")?;
@@ -140,7 +153,7 @@ fn configure(home: &Path, cli: &Path, said: &mut Vec<String>) -> Result<(), Stri
             Ok(())
         })();
         if let Err(e) = trial {
-            restore(&legacy, &pending)?;
+            restore(&legacy, boot_label, &pending)?;
             return Err(format!("{e}; restored the previous daemon and login job"));
         }
         // Commit only after the new daemon answered with the old identity and a previous
@@ -155,7 +168,15 @@ fn configure(home: &Path, cli: &Path, said: &mut Vec<String>) -> Result<(), Stri
         }
         said.push("previous daemon identity and pairing verified; committed CLI takeover".into());
     } else if installed.exists() {
+        retire_legacy_jobs(said)?;
         register_installed(said)?;
+    } else if retire_legacy_jobs(said)? {
+        // The app this one replaced ran the daemon: it goes on under this app's bundle job.
+        if register(said, cli == Path::new(INSTALLED_CLI)) == Registered::RefusedInApplications {
+            register_installed(said)?;
+            fs::write(&installed, b"1").map_err(|e| e.to_string())?;
+            said.push("the installed job runs the daemon from now on".into());
+        }
     } else if cli == Path::new(INSTALLED_CLI)
         && launchd_listing(&relative_job).is_some_and(|s| s.contains("last exit code = 78") && s.contains("Contents/Helpers/mewla"))
     {
@@ -357,13 +378,36 @@ fn unregister_label(label: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn restore(legacy: &Path, pending: &Path) -> Result<(), String> {
+/// Boots out the jobs of the app before the move (LEGACY_LABELS) that launchd still holds, and waits until their
+/// daemon has stopped, so this app's job starts the one daemon on the same state (`~/.mewla`: the same daemon id and
+/// pairings). Whether one was there. Once they are gone this is a listing per label, on every launch: Background Task
+/// Management may load a stale one again at login, and launchd would refuse it (EX_CONFIG: its launch constraint
+/// names the other team's app).
+fn retire_legacy_jobs(said: &mut Vec<String>) -> Result<bool, String> {
+    let mut found = false;
+    for label in LEGACY_LABELS {
+        let target = format!("{}/{label}", domain());
+        let Some(listing) = launchd_listing(&target) else { continue };
+        found = true;
+        said.push(format!("the app before the move left {label}: {}; booting it out", launchjob::describe(&launchjob::read(&listing))));
+        let _ = launchctl(&["bootout", &target]);
+        if !wait(60, || launchd_listing(&target).is_none()) {
+            return Err(format!("could not boot out {label}"));
+        }
+    }
+    if found && !wait(60, || health().is_none()) {
+        return Err("the daemon of the app before the move did not stop".into());
+    }
+    Ok(found)
+}
+
+fn restore(legacy: &Path, label: &str, pending: &Path) -> Result<(), String> {
     let expected = fs::read_to_string(pending).map_err(|e| e.to_string())?;
     unregister_label(INSTALLED_LABEL)?;
     if !wait(45, || launchd_listing(&format!("{}/{INSTALLED_LABEL}", domain())).is_none()) {
         return Err("could not unload the trial job; previous installation retained".into());
     }
-    let old = format!("{}/{LABEL}", domain());
+    let old = format!("{}/{label}", domain());
     if launchd_listing(&old).is_none() {
         launchctl(&["bootstrap", &domain(), legacy.to_str().ok_or("invalid login job path")?])?;
     }

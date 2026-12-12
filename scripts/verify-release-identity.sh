@@ -129,10 +129,17 @@ exp_marketing = exp_version.split("-", 1)[0]
 nsh = json.loads((root / "client/ui/nsh.json").read_text(encoding="utf-8"))
 if nsh.get("version") != exp_version:
     errors.append(f"client/ui/nsh.json version: got {nsh.get('version')!r} want {exp_version!r}")
-# The NSH app id stays Mewla for Mac's bundle id (release_identity.py MAC_BUNDLE_ID) until the Mac moves by its bridge
-# release; the Android package and the iOS bundle id (ai.mewla) come from Gradle's applicationId and MEWLA_APP_ID below.
+# The NSH app id is where NSH keeps the phones' data (release_identity.py NSH_STORAGE_ID): it never changes. The
+# Android package and the iOS bundle id (ai.mewla) come from Gradle's applicationId and MEWLA_APP_ID below; the
+# Mac's (MAC_BUNDLE_ID) from client/macos/package.sh.
 if nsh.get("id") != "com.daoleno.mewla":
-    errors.append(f"client/ui/nsh.json id: got {nsh.get('id')!r} want 'com.daoleno.mewla'")
+    errors.append(f"client/ui/nsh.json id: got {nsh.get('id')!r} want 'com.daoleno.mewla' (the phones' data lives under it)")
+mac_package = (root / "client/macos/package.sh").read_text(encoding="utf-8")
+if f'else name="Mewla"; id="{exp_package}"; fi' not in mac_package:
+    errors.append(f"client/macos/package.sh: the release's id must be {exp_package!r}")
+for label in (f"{exp_package}.daemon", f"{exp_package}.installed-daemon"):
+    if label not in mac_package:
+        errors.append(f"client/macos/package.sh: no launchd job {label!r} (daemon/macupdate/move.go SuccessorLabels)")
 
 # Android: the production identity is the shipped package; the version code is
 # release_identity.py's rule, computed by Gradle from nsh.json.

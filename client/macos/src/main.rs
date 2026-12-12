@@ -11,7 +11,7 @@
 //! - `link.start` / `link.stop` / `link.stopAll` / `link.events`: Mewla Relay's pinned tunnels (link.rs);
 //! - `app.permissionGuide`: System Settings on a permission's list with the panel to drag Mewla in (permissions.rs);
 //!
-//! The daemon: the app (`com.daoleno.mewla`) registers it as a LaunchAgent with SMAppService, run through this
+//! The daemon: the app (`ai.mewla`; `com.daoleno.mewla` before it moved to Mewla's own team) registers it as a LaunchAgent with SMAppService, run through this
 //! executable (`Mewla --daemon serve`, host.rs) so that macOS charges its permissions to the app, after taking over
 //! the install `mewla boot install` made (agent.rs), so it runs with the app closed and after a restart. Mewla Dev
 //! starts `mewla serve` as its child on its own state and stops it when the app quits.
@@ -31,6 +31,8 @@ mod launchjob;
 mod link;
 #[cfg(target_os = "macos")]
 mod daemon;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod moved;
 mod downloads;
 #[cfg(target_os = "macos")]
 mod host;
@@ -125,7 +127,7 @@ fn main() -> std::process::ExitCode {
     }
     options.size = forced.unwrap_or_else(|| first_size(&config.root()));
     // The real app's daemon is its LaunchAgent (agent.rs); Mewla Dev's is its child, on its own state.
-    let release = config.state_root.is_none() && options.app_id == "com.daoleno.mewla";
+    let release = config.state_root.is_none() && options.app_id == RELEASE_ID;
     let child = if release {
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
         let cli = config.cli.clone();
@@ -177,7 +179,7 @@ fn install_host(
     let mut params = Map::new();
     params.insert("deviceName".into(), json!("Mewla for Mac"));
     params.insert("computerName".into(), json!(daemon::computer_name()));
-    // The release (com.daoleno.mewla): it starts at login by default; Mewla Dev never registers a login item.
+    // The release (ai.mewla): it starts at login by default; Mewla Dev never registers a login item.
     params.insert("release".into(), json!(release));
     if let Some(shortcut) = std::env::var("MEWLA_APP_QUICK_CHAT_SHORTCUT").ok().filter(|s| !s.is_empty()) {
         params.insert("quickChatShortcut".into(), json!(shortcut));
@@ -574,7 +576,17 @@ fn setup() -> (std::path::PathBuf, nsh_platform_macos::AppOptions) {
     // Mewla Dev on a Mac someone is using: never the active app, so its windows come up without taking the keyboard
     // (NSApplicationActivationPolicyProhibited, as `nsh test --target macos` runs apps); the one run with no Dock icon.
     options.background = std::env::var("MEWLA_APP_BACKGROUND").as_deref() == Ok("1");
+    // The release that moved to Mewla's own team: the old app's data, once, before the logger or NSH opens its own.
+    let adopted = (options.data_dir.is_none() && options.app_id == RELEASE_ID)
+        .then(nsh_engine::support_dir)
+        .flatten()
+        .map(|support| moved::adopt(&support, RELEASE_ID));
     install_logger(&options.app_id, options.data_dir.as_deref());
+    match adopted {
+        Some(Ok(true)) => log::warn!("moved: copied the data of {} to {RELEASE_ID}", moved::LEGACY_ID),
+        Some(Err(err)) => log::warn!("moved: could not copy the data of {}: {err}", moved::LEGACY_ID),
+        _ => {}
+    }
     (dir, options)
 }
 
@@ -591,6 +603,11 @@ fn install_logger(app_id: &str, data_dir: Option<&std::path::Path>) {
     logging.output = Some(Box::new(move |r: &log::Record<'_>| unified.log(r)));
     nsh_engine::logging::install(logging);
 }
+
+/// The release's id (package.sh, scripts/lib/release_identity.py MAC_BUNDLE_ID): the app on Mewla's own team. Before
+/// the move it was `com.daoleno.mewla` (daemon/macupdate/move.go); Mewla Dev is `com.daoleno.mewla.dev`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const RELEASE_ID: &str = "ai.mewla";
 
 /// The main window's default: the design's Brain frame, two panes (DESIGN-MAC.md `w-home`).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

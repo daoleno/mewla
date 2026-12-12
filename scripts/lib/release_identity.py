@@ -63,10 +63,14 @@ PACKAGE = "ai.mewla"
 IOS_BUNDLE_IDS = {"production": PACKAGE, "preview": "com.daoleno.mewla.preview"}
 # Each identity's public TestFlight group (the review queue and availability feed name it).
 IOS_BETA_GROUPS = {"production": "Mewla", "preview": "Mewla Preview"}
-# Mewla for Mac's bundle id (client/ui/nsh.json "id", client/macos/package.sh). Installed Macs only take
-# an update with their own bundle id and team (daemon/macupdate), so it moves to PACKAGE only through a
-# bridge release; until then it is the old id.
-MAC_BUNDLE_ID = "com.daoleno.mewla"
+# Mewla for Mac's bundle id (client/macos/package.sh, the Mac manifest's id), on Mewla's own team since
+# the move: it was com.daoleno.mewla on the friend's team, whose installed apps took the move through the
+# bridge release (v0.4.72, daemon/macupdate/move.go).
+MAC_BUNDLE_ID = PACKAGE
+# client/ui/nsh.json "id": NSH keeps each app's data under it (<support>/<id>: Android's files/nsh, iOS's
+# Application Support), so the phones' data stays where it is and this never changes. The Mac's
+# package.sh writes its own id into the app it builds.
+NSH_STORAGE_ID = "com.daoleno.mewla"
 
 
 class IdentityError(ValueError):
