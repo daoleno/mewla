@@ -29,8 +29,14 @@ type Guard struct {
 	Healthy func() error
 	// Restart has launchd start the job again now.
 	Restart func() error
-	Poll    time.Duration
-	now     func() time.Time
+	// HandOver, for a move (Marker.Move), runs once the installer has ended:
+	// the old job goes and the new app registers its own.
+	HandOver func() error
+	// TakeBack, for a move, runs before the previous app is put back: the
+	// new app's jobs and processes go.
+	TakeBack func() error
+	Poll     time.Duration
+	now      func() time.Time
 }
 
 // Outcome is what the guard decided.
@@ -63,6 +69,11 @@ func (g Guard) Run(ctx context.Context) Outcome {
 			return Outcome{Reason: "stopped"}
 		}
 	}
+	if g.Marker.Move && g.HandOver != nil {
+		if err := g.HandOver(); err != nil {
+			logger.Warn("could not hand launchd's job to the moved app", applog.Err(err))
+		}
+	}
 	deadline := g.now().Add(g.Gate)
 	var last error
 	for {
@@ -85,6 +96,11 @@ func (g Guard) Run(ctx context.Context) Outcome {
 	// The daemon that starts from the app put back restores the databases
 	// (no marker names its version).
 	RemoveMarker(g.StateDir)
+	if g.Marker.Move && g.TakeBack != nil {
+		if err := g.TakeBack(); err != nil {
+			logger.Warn("could not stop the moved app", applog.Err(err))
+		}
+	}
 	if err := Restore(g.Marker.Bundle, g.Marker.Rollback, g.Marker.To); err != nil {
 		reason += "; putting the previous app back failed: " + err.Error()
 	}

@@ -187,7 +187,8 @@ func (c *Client) Latest(ctx context.Context, current string) (*Release, error) {
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
-	if parsed.ID != c.Config.ID {
+	// The app's own id, or the one app it moves to (move.go).
+	if parsed.ID != c.Config.ID && (parsed.ID == "" || parsed.ID != successorOf(c.Config.ID)) {
 		return nil, fmt.Errorf("the manifest is for %q, not this app (%q)", parsed.ID, c.Config.ID)
 	}
 	if !selfupdate.Older(current, parsed.Version) {
@@ -287,7 +288,8 @@ func System(name string, args ...string) ([]byte, error) {
 // Stage unpacks archive beside the installed app at bundle and checks the new
 // app: it is version, its bundle id is the installed app's, its code
 // signature is valid and satisfies the installed app's designated
-// requirement, and it has the daemon. It returns the new app's path; nothing
+// requirement, and it has the daemon. The one exception is the installed
+// app's successor (move.go): its own id, signed by its own team. It returns the new app's path; nothing
 // installed changes.
 func Stage(bundle, archive, version string, run Run) (string, error) {
 	dir := filepath.Join(filepath.Dir(bundle), stagedPrefix+version)
@@ -356,13 +358,22 @@ func stage(bundle, archive, version, dir string, run Run) (string, error) {
 	if err != nil {
 		return "", refuse("wrong_app", err)
 	}
-	if newID, err := bundleID(app, run); err != nil {
+	newID, err := bundleID(app, run)
+	if err != nil {
 		return "", refuse("wrong_app", err)
-	} else if newID != installedID {
+	}
+	moves := newID != installedID && newID == successorOf(installedID)
+	if newID != installedID && !moves {
 		return "", refuse("wrong_app", fmt.Errorf("the new app is %q, not %q", newID, installedID))
 	}
 	if _, err := run("/usr/bin/codesign", "--verify", "--deep", "--strict", app); err != nil {
 		return "", refuse("signature", fmt.Errorf("its code signature is not valid: %w", err))
+	}
+	if moves {
+		if _, err := run("/usr/bin/codesign", "--verify", "-R", "="+successorRequirement, app); err != nil {
+			return "", refuse("signature", fmt.Errorf("it is not %s as Mewla's own team signs it (%s): %w", SuccessorID, successorRequirement, err))
+		}
+		return app, nil
 	}
 	requirement, err := DesignatedRequirement(bundle, run)
 	if err != nil {
@@ -537,6 +548,9 @@ type Marker struct {
 	Rollback string    `json:"rollback"`
 	Guard    int       `json:"guard,omitempty"`
 	At       time.Time `json:"at"`
+	// Move: the new app is the installed app's successor (move.go), whose
+	// job the old one's cannot start.
+	Move bool `json:"move,omitempty"`
 }
 
 const markerFile = "app-update.json"

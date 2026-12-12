@@ -150,12 +150,15 @@ func runMacAppHandover(h *updateHandover) error {
 	if err := selfupdate.BackupDatabases(h.StateDir, brainRoot); err != nil {
 		return fail("backup", "back up databases: "+err.Error())
 	}
+	// Read before the swap: the move to the app's successor (macupdate/move.go)
+	// hands launchd's job over through the guard.
+	moves := macupdate.Moves(h.MacApp.bundle, h.Staged, h.MacApp.run)
 	rollback, err := macupdate.Swap(h.MacApp.bundle, h.Staged, Version)
 	if err != nil {
 		_ = selfupdate.RestoreDatabases(h.StateDir)
 		return fail("swap", "put the new app in place: "+err.Error())
 	}
-	marker := macupdate.Marker{From: Version, To: h.Version, Bundle: h.MacApp.bundle, Rollback: rollback, At: time.Now()}
+	marker := macupdate.Marker{From: Version, To: h.Version, Bundle: h.MacApp.bundle, Rollback: rollback, At: time.Now(), Move: moves}
 	guard, err := startMacAppGuard(rollback, h, marker)
 	if err != nil {
 		// No guard, no way back: the update is undone now.
@@ -230,21 +233,82 @@ func runAppUpdateGuard(args []string, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	updateLogger.Info("update guard is watching the new version", slog.String("version", marker.To), slog.String("from", marker.From), slog.Duration("gate", *gate))
+	kickstart := func() error {
+		out, err := exec.Command("/bin/launchctl", "kickstart", "-k", fmt.Sprintf("gui/%d/%s", os.Getuid(), *label)).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, out)
+		}
+		return nil
+	}
+	restart := kickstart
+	if marker.Move {
+		// The old job was booted out: the app put back registers it again as
+		// its window starts, as after any install.
+		restart = func() error {
+			if err := openMacApp(marker.Bundle); err != nil {
+				return err
+			}
+			_ = kickstart()
+			return nil
+		}
+	}
 	outcome := macupdate.Guard{
 		StateDir: *stateDir, Marker: marker, Installer: *installer, Gate: *gate,
-		Healthy: func() error { return probeUpdatedDaemon(*addr, *daemonID, marker.To) },
-		Restart: func() error {
-			out, err := exec.Command("/bin/launchctl", "kickstart", "-k", fmt.Sprintf("gui/%d/%s", os.Getuid(), *label)).CombinedOutput()
-			if err != nil {
-				return fmt.Errorf("%w: %s", err, out)
-			}
-			return nil
-		},
+		Healthy:  func() error { return probeUpdatedDaemon(*addr, *daemonID, marker.To) },
+		Restart:  restart,
+		HandOver: func() error { return handMacJobOver(*label, marker.Bundle) },
+		TakeBack: func() error { return takeMacJobBack(marker.Bundle) },
 	}.Run(ctx)
 	if !outcome.Adopted {
 		updateLogger.Warn("update guard rolled the update back", slog.String("reason", outcome.Reason))
 	}
 	return nil
+}
+
+// handMacJobOver, once the daemon that installed the move has ended: launchd
+// keeps restarting the old job, whose launch constraint names the old app,
+// so it goes, and the new app is opened in the background: its window
+// registers its own job, which starts the new daemon.
+func handMacJobOver(label, bundle string) error {
+	bootoutMacJob(label)
+	return openMacApp(bundle)
+}
+
+// takeMacJobBack, before a move is put back: the new app's jobs and every
+// process run from the bundle path go, so the app put back finds launchd as
+// it left it.
+func takeMacJobBack(bundle string) error {
+	for _, label := range macupdate.SuccessorLabels {
+		bootoutMacJob(label)
+	}
+	out, err := exec.Command("/usr/bin/pkill", "-f", filepath.Join(bundle, "Contents", "MacOS")+"/").CombinedOutput()
+	// pkill exits 1 when nothing matched.
+	if err != nil && !isExit(err, 1) {
+		return fmt.Errorf("%w: %s", err, out)
+	}
+	return nil
+}
+
+func bootoutMacJob(label string) {
+	out, err := exec.Command("/bin/launchctl", "bootout", fmt.Sprintf("gui/%d/%s", os.Getuid(), label)).CombinedOutput()
+	if err != nil {
+		updateLogger.Info("launchd job not booted out", slog.String("label", label), slog.String("launchctl", string(out)))
+	}
+}
+
+// openMacApp opens the app at bundle in the background, as the app's own
+// relaunch does (`open -g`), hidden.
+func openMacApp(bundle string) error {
+	out, err := exec.Command("/usr/bin/open", "-g", "-j", bundle).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("open %s: %w: %s", bundle, err, out)
+	}
+	return nil
+}
+
+func isExit(err error, code int) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == code
 }
 
 // macAppUpdateAtStart settles an update of the Mac app this start belongs
