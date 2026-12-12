@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -1118,6 +1119,65 @@ func TestFirstDeviceStartupLeavesTheQRToPairWhenRemoteAccessIsOn(t *testing.T) {
 	printed, err := printFirstDevicePairing(&output, manager, book, "", true)
 	if err != nil || printed || output.Len() != 0 {
 		t.Fatalf("printed = %v, err = %v, output:\n%s", printed, err, output.String())
+	}
+	// ...and asks for it itself, so a Mewla in the foreground (no systemd, boot
+	// declined) still shows the person a QR without a second terminal.
+	if !remoteFirstPairingWanted(manager, true) {
+		t.Fatal("a person's terminal with remote access on and nothing paired gets no relay QR")
+	}
+	if remoteFirstPairingWanted(manager, false) {
+		t.Fatal("a supervised start (no terminal) asks for a QR")
+	}
+}
+
+// The relay QR at startup is mewla pair's; when it cannot make one, the person
+// is told how to show one instead of seeing nothing.
+func TestRemoteFirstPairingSaysHowWhenThePairCannotBeShown(t *testing.T) {
+	var shown bytes.Buffer
+	showRemoteFirstPairing(&shown, "", func() error { return nil })
+	if shown.Len() != 0 {
+		t.Fatalf("a shown pairing adds text:\n%s", shown.String())
+	}
+	var failed bytes.Buffer
+	showRemoteFirstPairing(&failed, "/state", func() error { return errors.New("remote access is not connected yet\nsecond line") })
+	if got := failed.String(); !strings.Contains(got, "remote access is not connected yet") || strings.Contains(got, "second line") || !strings.Contains(got, "mewla pair -state-dir /state") {
+		t.Fatalf("failure text = %q", got)
+	}
+}
+
+func TestRemoteFirstPairingIsNotWantedOnceAPhoneIsPaired(t *testing.T) {
+	manager, err := auth.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if remoteFirstPairingWanted(manager, true) {
+		t.Fatal("remote access off: the startup QR is printFirstDevicePairing's, not mewla pair's")
+	}
+	if err := remote.SaveConfig(manager.StorageDir(), remote.Config{
+		ServiceURL:   "https://svc.test",
+		RemoteAccess: true,
+		Machine: remote.Machine{
+			MachineID: "mach_1", AccountLogin: "octo", Hostname: "studio-3f9a2c.mewla.test",
+			Label: "studio-3f9a2c", RouteID: strings.Repeat("ab", 16), Grant: "g",
+			GrantExpiresAtMS: time.Now().Add(time.Hour).UnixMilli(),
+			Relays:           []remote.Relay{{Name: "r1", ControlAddress: "127.0.0.1:1", ControlServerName: "relay.test", ClientDomain: "mewla.test", ClientPort: 19443}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	token, err := manager.IssuePairingToken(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.EnrollDevice(token.Value, "", "", "phone", "Phone", hex.EncodeToString(public)); err != nil {
+		t.Fatal(err)
+	}
+	if remoteFirstPairingWanted(manager, true) {
+		t.Fatal("a computer with a paired phone shows a new QR at every start")
 	}
 }
 

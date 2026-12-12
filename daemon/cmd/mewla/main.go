@@ -1751,6 +1751,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 						logger.Warn("could not read this computer's addresses", applog.Err(listErr))
 					}
 					printStartupInfo(stderr, cfg.addr, cfg.stateDir, authManager.StorageDir(), linkEnabled, entries, paired)
+					if remoteFirstPairingWanted(authManager, stderrIsPersonsTerminal()) {
+						go showRemoteFirstPairing(stderr, cfg.stateDir, func() error {
+							return runPair(pairConfig{stateDir: cfg.stateDir}, stderr)
+						})
+					}
 				})
 			},
 		},

@@ -425,6 +425,27 @@ func printFirstDevicePairing(w io.Writer, manager *auth.Manager, book *addressbo
 	return true, nil
 }
 
+// remoteFirstPairingWanted: Mewla started by hand at a terminal, remote access
+// on and nothing paired yet. printFirstDevicePairing leaves that QR to mewla
+// pair, which waits for the route; without a background service (no systemd,
+// boot declined) nobody runs it, and the person sees only "Pair mewla pair"
+// among the log lines.
+func remoteFirstPairingWanted(manager *auth.Manager, interactive bool) bool {
+	if !interactive || len(manager.ListDevices()) != 0 {
+		return false
+	}
+	_, remoteOn, _ := remote.LoadRemote(manager.StorageDir())
+	return remoteOn
+}
+
+// showRemoteFirstPairing shows the phone's relay QR as mewla pair would, once
+// the route is up; when it cannot, it says how to show one.
+func showRemoteFirstPairing(w io.Writer, stateDir string, pair func() error) {
+	if err := pair(); err != nil {
+		fmt.Fprintf(w, "No pairing code yet (%s). Show one for your phone: %s\n", firstLine(err), pairCommand(stateDir))
+	}
+}
+
 // startupAddresses is what the daemon serves after binding listenAddr: this
 // computer when it listens on loopback or everywhere, and the detected
 // Wi-Fi/LAN and Tailscale addresses it actually listens on.
