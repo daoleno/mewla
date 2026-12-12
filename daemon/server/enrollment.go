@@ -96,6 +96,10 @@ func (s *Server) handleEnrollmentStatus(w http.ResponseWriter, r *http.Request) 
 		response["device_id"] = request.DeviceID
 		response["daemon_id"] = s.auth.DaemonID()
 		response["daemon_public_key"] = s.auth.PublicKeyHex()
+		// What the browser calls this computer: its own name, as every pairing link gives it, not the page's host.
+		if s.computerName != "" {
+			response["name"] = s.computerName
+		}
 	}
 	s.writeJSONWithAssertion(w, http.StatusOK, "mewla-enrollment-status", response)
 }

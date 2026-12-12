@@ -131,7 +131,10 @@ The web UI is served only on this computer and at HTTPS addresses, never over
 plain Wi-Fi/LAN or Tailscale HTTP. It has the phone's Brain, Sessions, terminal
 and uploads, but no QR scanning, push notifications or in-app browser. It keeps
 its device key in the browser's storage, weaker than the phone's keychain, so
-pair only browser profiles you control.
+pair only browser profiles you control. On a phone's browser it has the app's
+phone layout (the floating header, the tray under it); a tablet's browser has
+the app's tablet layout, and a browser with a mouse keeps the desktop's at any
+width.
 
 A browser page reaches only the computer that served it; for another computer,
 open that computer's address.
@@ -144,7 +147,7 @@ the phone: paste the link under **Pair a computer**, or open a `mewla://` link.
 Open any HTTPS address of your computer in the new browser. It shows a
 three-digit number. On a paired device, **Approve new device** lists numbers
 (also a **Needs you** row in the tray): tap the matching one. Requests expire
-after five minutes. Or, on the computer:
+after five minutes. The browser then shows the computer under its own name. Or, on the computer:
 
 ```sh
 mewla devices pending

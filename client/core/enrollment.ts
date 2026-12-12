@@ -20,6 +20,8 @@ export interface BrowserEnrollmentStatus {
   daemonId?: string;
   daemonPublicKey?: string;
   deviceId?: string;
+  /** What the computer calls itself (approved only; an older computer gives none). */
+  name?: string;
 }
 
 /** The page's origin as the computer's address: https, or http on this computer only. */
@@ -60,15 +62,25 @@ export async function readBrowserEnrollmentStatus(origin: string, prompt: Browse
     daemonId: typeof raw.daemon_id === "string" ? raw.daemon_id : undefined,
     daemonPublicKey: typeof raw.daemon_public_key === "string" ? raw.daemon_public_key : undefined,
     deviceId: typeof raw.device_id === "string" ? raw.device_id : undefined,
+    name: typeof raw.name === "string" ? raw.name : undefined,
   };
 }
 
-/** The computer to save once approved, named after its address (never the browser's). */
+/**
+ * The computer to save once approved, under the name it gives itself (as a pairing link names it; owner 12-12: Mewla web
+ * showed "127.0.0.1"), else after its address. Never the browser's.
+ */
 export function browserEnrollmentServer(origin: string, status: BrowserEnrollmentStatus): StoredServerInput | null {
   if (status.status !== "approved" || !status.daemonId || !status.daemonPublicKey) return null;
   const normalized = normalizeServerURL(origin);
   if (!normalized) return null;
-  return { name: new URL(enrollmentOrigin(origin)).hostname, url: normalized, daemonId: status.daemonId, daemonPublicKey: status.daemonPublicKey, transportKind: "manual" };
+  return { name: computerName(status.name) || new URL(enrollmentOrigin(origin)).hostname, url: normalized, daemonId: status.daemonId, daemonPublicKey: status.daemonPublicKey, transportKind: "manual" };
+}
+
+/** The computer's name as one short line: format and control characters out (they could turn the line around). */
+function computerName(name: string | undefined): string {
+  const line = (name ?? "").replace(/\p{Cf}+/gu, "").replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim();
+  return line.length > 40 ? `${line.slice(0, 39)}…` : line;
 }
 
 export interface PendingEnrollment {

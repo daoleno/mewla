@@ -39,6 +39,7 @@ import { BrowserJoin } from "../enrollment/BrowserJoin";
 import { isMacApp } from "../mac/local";
 import { MacStarting } from "../mac/Starting";
 import { brain, current, onTransport, workers } from "../session";
+import { adoptNameWhenConnected } from "../more/settings/computers";
 import { routeOwner, screenRoute } from "../../core/screen/float";
 import { ScreenFloatHost } from "../screenfloat/ScreenFloatHost";
 import { workFiles } from "../work/state";
@@ -270,6 +271,7 @@ export function Shell() {
   loadScreenSlot();
   // On the desktops and the web every place has a URL and the tab a title (SPEC §14.5).
   if (!mobile) syncWebLocation({ place: currentPlace, snapshot, pageTitle, serverId: () => current()?.id ?? null, restore });
+  adoptNameWhenConnected();
   // Narrow to wide: an open tray becomes the left pane (§14.6), and the phone's overlay does not come back when narrowed again.
   effect(() => {
     if (wide()) untracked(() => trayOpen() && trayOpen.set(false));

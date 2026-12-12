@@ -58,6 +58,18 @@ export async function probeComputer(server: StoredServer): Promise<void> {
   if (await adoptReportedName(server, check)) await reloadServers();
 }
 
+/**
+ * A computer still named by its address takes the name it reports once it is connected, Settings open or not: a browser
+ * that joined before the computer gave its name kept the page's host ("127.0.0.1", owner 12-12).
+ */
+export function adoptNameWhenConnected(): void {
+  effect(() => {
+    if (connection() !== "connected") return;
+    const server = untracked(current);
+    if (server && serverNamedByAddress(server)) untracked(() => void probeComputer(server).catch(() => {}));
+  });
+}
+
 /** A computer still named by its address takes the name it reports. */
 async function adoptReportedName(server: StoredServer, check: ComputerCheck): Promise<boolean> {
   if (check.state !== "online" || !check.name || !serverNamedByAddress(server) || check.name === server.name) return false;

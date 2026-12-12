@@ -36,6 +36,13 @@ describe("a browser asks to be let in", () => {
     expect(browserEnrollmentServer("https://laptop.example.ts.net", { status: "denied" })).toBeNull();
   });
 
+  test("saves the computer under the name it gives once approved (not 127.0.0.1)", async () => {
+    answer = () => Response.json({ status: "approved", daemon_id: "a".repeat(64), daemon_public_key: "b".repeat(64), device_id: "device", name: " Studio\u202edesktop " });
+    const status = await readBrowserEnrollmentStatus("http://127.0.0.1:9876", { requestId: "r", secret: "s", verificationNumber: "042", expiresAt: "2099-01-01T00:00:00Z" });
+    expect(browserEnrollmentServer("http://127.0.0.1:9876", status)).toMatchObject({ name: "Studiodesktop", url: "ws://127.0.0.1:9876/ws" });
+    expect(browserEnrollmentServer("http://127.0.0.1:9876", { ...status, name: "" })).toMatchObject({ name: "127.0.0.1" });
+  });
+
   test("only https, or http on this computer", () => {
     expect(enrollmentOrigin("http://127.0.0.1:9877/x")).toBe("http://127.0.0.1:9877");
     expect(() => enrollmentOrigin("http://192.0.2.4:9877")).toThrow("Mewla enrollment requires HTTPS.");
