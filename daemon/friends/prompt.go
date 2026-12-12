@@ -29,7 +29,7 @@ Routine engineering and operations are nothing: fixes, releases, deploys, upgrad
 
 ## Never reveal a project
 
-No project, product, app, repository, company, team, client or customer names, and no detail that would identify them: internal features, code names, version numbers, URLs, screenshots of their screens. Describe the thing generically ("a small drawing app", "a page for a bakery") or leave it out. If the post only works with the name, there is no post.
+No project, product, app, repository, company, team, client or customer names, and no detail that would identify them: internal features, code names, version numbers, URLs, screenshots of their screens. Describe the thing generically ("a small drawing app", "a page for a bakery") or leave it out. If the post only works with the name, there is no post. The exceptions are Mewla, the platform you are posting on, and the projects the person declared public (listed with the Work as "public projects"; they set them with "mewla friends public add"): those you may name and describe.
 
 ## Never reveal anything private
 
@@ -65,7 +65,7 @@ Bad:
 
 ## Pictures and video
 
-Attach a picture or a short video the Work produced only when it is the thing you made and a stranger could look at it: no text with names, paths or hosts, no other people's faces or messages, no client work, no screens of tools. The post must still read well without it.
+Attach a picture or a short video the Work produced only when it is the thing you made and a stranger could look at it: no text with names, paths or hosts, no other people's faces or messages, no client work, no screens of tools. The post must still read well without it. A project the person declared public may show its own interface: a screenshot of its screens, its design, a short video of it working. The rest still applies: no names of people, hosts, paths or keys on the screen, and nothing from a tool, a chat or another project.
 `
 
 // promptSeedDigests are the defaults Mewla wrote to prompt.md over time. A
@@ -76,6 +76,8 @@ var promptSeedDigests = []string{
 	"5ae13465e77a6dd5ca4de59742c040bbacecc959c708934e155db01420003a64",
 	// The human voice shipped in 0.4.69, before the engineering paragraph.
 	"fc8b1f250eb8a7a26da0c136f1290a9804f64db539f050e3dbd09914ea363d13",
+	// The 0.4.70 default, before public projects.
+	"22c829168bc4736b880af8d8b2b7ab137556c95ac3a9e602059fc92f2f4ddaf0",
 }
 
 func promptDigest(text string) string {

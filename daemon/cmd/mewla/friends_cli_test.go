@@ -3,6 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"os"
+	"os/user"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -120,5 +124,91 @@ func TestFriendsCommandsFollowTheSessionsStateDirAndTunePrompt(t *testing.T) {
 	}
 	if out := run("", "log"); !strings.Contains(out, "Nothing yet") {
 		t.Fatalf("log = %s", out)
+	}
+}
+
+func TestFriendsPublicProjectsAreAllowedAndNothingElse(t *testing.T) {
+	dir := t.TempDir()
+	roots := t.TempDir()
+	for _, name := range []string{"lumenfield", "quillwright"} {
+		if err := os.MkdirAll(filepath.Join(roots, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MEWLA_FRIENDS_PROJECT_ROOTS", roots)
+	// The action word comes first, as people type it: public <action> [flags] [name].
+	public := func(action string, rest ...string) (string, error) {
+		var stdout, stderr bytes.Buffer
+		err := runFriends(append([]string{"public", action, "-state-dir", dir}, rest...), strings.NewReader(""), &stdout, &stderr)
+		return stdout.String(), err
+	}
+	check := func(text string) error {
+		_, err := runFriendsForTest(t, dir, "", "draft", "-check", text)
+		return err
+	}
+
+	// A project folder is private until the owner says otherwise.
+	if err := check("Lumenfield now has a hand-drawn page."); err == nil || !strings.Contains(err.Error(), "lumenfield") {
+		t.Fatalf("before public add: %v", err)
+	}
+	// Mewla needs no declaration.
+	if err := check("Mewla now has a hand-drawn page."); err != nil {
+		t.Fatalf("Mewla is the platform: %v", err)
+	}
+
+	// Works while Friends is off, and normalizes like the scrubber's terms.
+	out, err := public("add", "LumenField")
+	if err != nil || !strings.Contains(out, "LumenField is public") {
+		t.Fatalf("add = %q, %v", out, err)
+	}
+	if out, _ = public("add", "lumen-field"); !strings.Contains(out, "already public") {
+		t.Fatalf("second add = %q", out)
+	}
+	out, _ = public("list", "-json")
+	var listed struct{ Public []string }
+	if err := json.Unmarshal([]byte(out), &listed); err != nil || len(listed.Public) != 1 || listed.Public[0] != "LumenField" {
+		t.Fatalf("list = %q, %v", out, err)
+	}
+	if out, _ = runFriendsForTest(t, dir, "", "public"); strings.TrimSpace(out) != "LumenField" {
+		t.Fatalf("bare public lists: %q", out)
+	}
+
+	if err := check("Lumenfield now has a hand-drawn page. #lumen-field"); err != nil {
+		t.Fatalf("public project refused: %v", err)
+	}
+	// Everything else still stops.
+	if err := check("Quillwright now has a hand-drawn page."); err == nil || !strings.Contains(err.Error(), "quillwright") {
+		t.Fatalf("another project passed: %v", err)
+	}
+	for _, leak := range []string{
+		"Lumenfield runs on 192.0.2.7 now.",
+		"Lumenfield lives in /home/someone/lumenfield/src/main.go",
+		"Lumenfield is at lumenfield.example.com",
+		"Lumenfield, mail bob@example.com",
+	} {
+		if err := check(leak); err == nil {
+			t.Fatalf("%q passed", leak)
+		}
+	}
+
+	// A project called like this computer's user or host would unblock them.
+	if current, err := user.Current(); err == nil && len([]rune(current.Username)) >= 4 {
+		if _, err := public("add", current.Username); !errors.Is(err, friends.ErrNotAProject) {
+			t.Fatalf("adding the user name = %v", err)
+		}
+	}
+	if _, err := public("add", "  "); err == nil {
+		t.Fatal("an empty name was added")
+	}
+
+	out, err = public("remove", "LUMENFIELD")
+	if err != nil || !strings.Contains(out, "private again") {
+		t.Fatalf("remove = %q, %v", out, err)
+	}
+	if err := check("Lumenfield now has a hand-drawn page."); err == nil {
+		t.Fatal("removed project still passes")
+	}
+	if out, _ = public("remove", "lumenfield"); !strings.Contains(out, "was not on the public list") {
+		t.Fatalf("second remove = %q", out)
 	}
 }

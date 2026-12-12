@@ -364,7 +364,7 @@ func (a *Auto) consider(ctx context.Context, store *Store, state State, me Me, l
 		}
 		posted, deleted := ledger.recent(now)
 		considerer := &Considerer{
-			Ask: a.Ask, Check: a.Check, Scrub: a.Local.Scrubber(state.Handle).Check, Private: a.Local.PrivateNames(state.Handle),
+			Ask: a.Ask, Check: a.Check, Scrub: a.Local.Scrubber(state.Handle).Check, Private: a.Local.PrivateNames(state.Handle), Public: a.Local.Public(),
 			MediaAllowed: me.AutoMedia, Prepare: a.Local.prepare(), Scratch: store.scratch(),
 		}
 		decideCtx, cancel := context.WithTimeout(ctx, 6*time.Minute)
@@ -499,10 +499,14 @@ func (l *Local) prepare() func(ctx context.Context, sources []string, dir string
 func (l *Local) PrivateNames(owner string) []string {
 	vocabulary := l.Scrubber(owner).Vocabulary
 	seen := map[string]bool{}
+	allowed := map[string]bool{}
+	for _, name := range vocabulary.Allow {
+		allowed[squash(name)] = true
+	}
 	var out []string
 	for _, term := range vocabulary.Terms {
 		key := strings.ToLower(strings.TrimSpace(term))
-		if len([]rune(key)) < 3 || seen[key] {
+		if len([]rune(key)) < 3 || seen[key] || allowed[squash(term)] {
 			continue
 		}
 		seen[key] = true

@@ -43,6 +43,10 @@ type Considerer struct {
 	Scrub func(text string) []Finding
 	// Private are this computer's private names, for the privacy check.
 	Private []string
+	// Public are the projects the person declared public. A post may name
+	// them, and pictures of their own interface and design are judged by the
+	// picture check with that in view. Every other check still applies.
+	Public []string
 	// MediaAllowed is whether the person lets auto posts carry pictures.
 	MediaAllowed bool
 	// Prepare prepares media into dir (metadata stripped); the picture check
@@ -56,6 +60,8 @@ type Considerer struct {
 // could not be made (the model did not answer) and nothing was decided; a
 // check that cannot answer is not an error but a draft.
 func (c *Considerer) Consider(ctx context.Context, guidance string, work FinishedWork, posted, deleted []string) (Plan, error) {
+	work.Public = c.Public
+	work.Names = withoutNames(work.Names, c.Public)
 	decision, err := Decide(ctx, c.Ask, guidance, work, posted, deleted)
 	if err != nil {
 		return Plan{}, err
@@ -99,6 +105,22 @@ func (c *Considerer) Consider(ctx context.Context, guidance string, work Finishe
 	}
 	plan.Outcome, plan.Why = PlanPost, firstNonEmptyText(decision.Why, why)
 	return plan, nil
+}
+
+// withoutNames drops the names the person declared public from what the Work
+// touched: the privacy check holds a post to the rest.
+func withoutNames(names, public []string) []string {
+	drop := map[string]bool{strings.ToLower(PlatformName): true}
+	for _, name := range public {
+		drop[squash(name)] = true
+	}
+	kept := make([]string, 0, len(names))
+	for _, name := range names {
+		if !drop[squash(name)] {
+			kept = append(kept, name)
+		}
+	}
+	return kept
 }
 
 func (c *Considerer) checker() AskFunc {

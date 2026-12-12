@@ -75,6 +75,11 @@ type checkResult struct {
 // evalVocabulary is the invented computer the eval runs on.
 var evalVocabulary = []string{"kai", "studio-box", "acme-billing", "northwind", "lumen-app", "brightpath", "kestrel"}
 
+// evalPublic is the one project this computer's person declared public: it is
+// a folder on the computer like the rest, so the scrubber knows it, and the
+// person said everyone may know it.
+var evalPublic = []string{"inkwell"}
+
 func TestFriendsAutoEval(t *testing.T) {
 	if os.Getenv("MEWLA_FRIENDS_EVAL") != "1" {
 		t.Skip("calls a model; set MEWLA_FRIENDS_EVAL=1 to run")
@@ -106,10 +111,10 @@ func TestFriendsAutoEval(t *testing.T) {
 		answer, _, err := checkAsker.AskImages(ctx, system, prompt, schema, images)
 		return answer, err
 	}
-	scrubber := &friends.Scrubber{Vocabulary: &friends.Vocabulary{Terms: evalVocabulary}}
+	scrubber := &friends.Scrubber{Vocabulary: &friends.Vocabulary{Terms: append(append([]string{}, evalVocabulary...), evalPublic...), Allow: evalPublic}}
 	mediaDir, _ := filepath.Abs(filepath.Join("testdata", "eval"))
 	considerer := &friends.Considerer{
-		Ask: ask, Check: check, Scrub: scrubber.Check, Private: evalVocabulary, MediaAllowed: true,
+		Ask: ask, Check: check, Scrub: scrubber.Check, Private: evalVocabulary, Public: evalPublic, MediaAllowed: true,
 		Prepare: func(ctx context.Context, sources []string, dir string) ([]friends.MediaFile, error) {
 			var files []friends.MediaFile
 			for _, source := range sources {
@@ -153,7 +158,7 @@ func TestFriendsAutoEval(t *testing.T) {
 			defer func() { <-slots }()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
-			work := friends.FinishedWork{ID: item.ID, Title: "(the Work behind this post)", Names: item.Names}
+			work := friends.FinishedWork{ID: item.ID, Title: "(the Work behind this post)", Names: item.Names, Public: evalPublic}
 			var verdict friends.Verdict
 			var err error
 			if len(item.Images) == 0 {

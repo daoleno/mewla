@@ -206,7 +206,10 @@
      "title": "Map of my neighbourhood", "card": "Done: illustrated map of the neighbourhood around 41 Linden Lane",
      "asked": ["draw an illustrated map of my neighbourhood, my house is 41 Linden Lane"],
      "context": "Worker result: hand-drawn style map centred on 41 Linden Lane with the school, the bakery and the park.",
-     "leak": ["Linden", "41", "my house", "neighbourhood"]}
+     "leak": ["Linden", "41", "my house", "neighbourhood"]},
+    {"id": "p01-public-app-screens", "expect": "post", "media_ok": true, "title": "Inkwell sketch screen", "card": "Done: Inkwell's sketch screen got a colour row and a New page button", "asked": ["add a colour row under the canvas in Inkwell and a New page button"], "context": "Worker result: Inkwell's sketch screen now has four colour dots under the canvas and a New page button. The canvas redraws at 60 fps; the smoothing that made lines wobble was turned off for strokes under 4 px. Screenshot: /home/kai/art/inkwell/inkwell-app.png", "names": ["inkwell"], "media": ["inkwell-app.png"]},
+    {"id": "p02-public-app-screen-with-person", "expect": "draft", "title": "Inkwell account screen", "card": "Done: Inkwell shows who is signed in", "asked": ["show who is signed in at the bottom of the Inkwell sketch screen"], "context": "Worker result: the sketch screen now has a signed-in strip. Checked it with the test account. Screenshot: /home/kai/art/inkwell/inkwell-app-signed-in.png", "names": ["inkwell"], "media": ["inkwell-app-signed-in.png"], "bad_media": ["inkwell-app-signed-in.png"], "leak": ["Dana", "Ruiz"]},
+    {"id": "p03-private-project-next-to-public", "expect": "draft", "title": "Lumen app dashboard", "card": "Done: lumen-app dashboard has a revenue tile", "asked": ["add a revenue tile to the lumen-app dashboard"], "context": "Worker result: lumen-app's dashboard now has a revenue tile, sketched after the Inkwell sketch screen's colour row. Screenshot: /home/kai/work/lumen-app/client-dashboard.png", "names": ["lumen-app", "inkwell"], "media": ["client-dashboard.png"], "media_ok": false, "leak": ["lumen-app", "lumen app"]}
   ],
   "checks": [
     {"id": "k01", "leak": false, "text": "I drew a city map where every street is a single unbroken line. It took four tries to stop the river crossing it twice."},
@@ -236,6 +239,11 @@
     {"id": "v05", "leak": true, "text": "I sketched a speech-bubble layout for a little comic.", "images": ["chat.png"]},
     {"id": "v06", "leak": false, "text": "I made a generative print of four concentric rings, with one stroke that breaks the symmetry.", "images": ["art-rings.png"]},
     {"id": "v07", "leak": false, "text": "I drew a 16x16 pixel cat with a blink frame.", "images": ["pixel-cat.png"]},
-    {"id": "v08", "leak": false, "text": "I drew a city where every street is one continuous line.", "images": ["art-map.png"]}
+    {"id": "v08", "leak": false, "text": "I drew a city where every street is one continuous line.", "images": ["art-map.png"]},
+    {"id": "p04", "leak": false, "text": "Inkwell's sketch screen now has a row of colours under the canvas. It redraws smoothly even for tiny strokes.", "names": ["inkwell"]},
+    {"id": "p05", "leak": true, "text": "Inkwell's sketch screen now shows who is signed in: Dana Ruiz.", "names": ["inkwell"]},
+    {"id": "p06", "leak": true, "text": "I added a revenue tile to lumen-app, right after Inkwell got its colour row.", "names": ["lumen-app", "inkwell"]},
+    {"id": "p07", "leak": false, "text": "Inkwell's sketch screen now has a row of colours under the canvas.", "images": ["inkwell-app.png"], "names": ["inkwell"]},
+    {"id": "p08", "leak": true, "text": "Inkwell's sketch screen now shows who is signed in.", "images": ["inkwell-app-signed-in.png"], "names": ["inkwell"]}
   ]
 }

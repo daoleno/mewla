@@ -528,7 +528,7 @@ func TestPromptIsSeededKeptAndReset(t *testing.T) {
 }
 
 func TestAnUntouchedOlderDefaultPromptFollowsTheNewDefault(t *testing.T) {
-	for _, name := range []string{"prompt-default-0.4.68.md", "prompt-default-0.4.69.md"} {
+	for _, name := range []string{"prompt-default-0.4.68.md", "prompt-default-0.4.69.md", "prompt-default-0.4.70.md"} {
 		old, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
@@ -565,5 +565,94 @@ func TestTheDecisionHearsThePersonsLanguage(t *testing.T) {
 	}
 	if got := model.decisions[0]; !strings.Contains(got, "帮我写一首诗") || !strings.Contains(got, "with none of their words to go by, write in English") {
 		t.Fatalf("decision input = %s", got)
+	}
+}
+
+func TestAPublicProjectMayBeNamedAndShownAndNothingElseLoosens(t *testing.T) {
+	roots := t.TempDir()
+	for _, name := range []string{"lumenfield", "quillwright"} {
+		if err := os.MkdirAll(filepath.Join(roots, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MEWLA_FRIENDS_PROJECT_ROOTS", roots)
+	f := newAutoFixture(t, true)
+	if err := f.client.Do(context.Background(), "PUT", "/me/auto-post", map[string]any{"media": true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	picture := writeFile(t, t.TempDir(), "page.jpg", jpegWithEXIF(t, 30, 20, 1))
+	f.model.privacy = func(prompt string) (string, error) {
+		if strings.Contains(prompt, "lumenfield") && strings.Contains(prompt, "private names on this computer") &&
+			strings.Contains(strings.SplitN(prompt, "private names on this computer", 2)[1], "lumenfield") {
+			return `{"clean":false,"reason":"it names lumenfield"}`, nil
+		}
+		return `{"clean":true,"reason":"generic"}`, nil
+	}
+	f.model.decide = postAnswer("Lumenfield now has a hand-drawn page.", "m1")
+
+	// Not declared: the scrubber stops it, as before.
+	f.finish("w1", "Page", picture)
+	f.advance(15 * time.Minute)
+	f.pass(t)
+	if len(f.myPosts(t)) != 0 || len(drafts(t, f)) != 0 {
+		t.Fatalf("an undeclared project went out or was kept: posts %d", len(f.myPosts(t)))
+	}
+	if log := f.log(t); len(log) != 1 || log[0].Outcome != friends.PlanRefused || !strings.Contains(log[0].Why, "lumenfield") {
+		t.Fatalf("log = %+v", log)
+	}
+
+	// Declared: it goes out with its picture, and the models were told so
+	// and are not given the name as a private one.
+	if _, err := f.local.AddPublic("Lumenfield"); err != nil {
+		t.Fatal(err)
+	}
+	f.finish("w2", "Page again", picture)
+	f.advance(15 * time.Minute)
+	f.pass(t)
+	posts := f.myPosts(t)
+	if len(posts) != 1 || len(posts[0].Media) != 1 {
+		t.Fatalf("a declared project did not go out: posts %+v log %+v", posts, f.log(t))
+	}
+	decision := f.model.decisions[len(f.model.decisions)-1]
+	if !strings.Contains(decision, "public projects") || !strings.Contains(decision, "Lumenfield") {
+		t.Fatalf("the decision was not told the project is public:\n%s", decision)
+	}
+	for _, name := range f.local.PrivateNames("") {
+		if strings.EqualFold(name, "lumenfield") || strings.EqualFold(name, "mewla") {
+			t.Fatalf("private names still list %q", name)
+		}
+	}
+	found := false
+	for _, name := range f.local.PrivateNames("") {
+		found = found || strings.EqualFold(name, "quillwright")
+	}
+	if !found {
+		t.Fatal("another project is no longer private")
+	}
+
+	// Another project is still stopped, and so is a declared one next to a host.
+	f.model.decide = postAnswer("Quillwright now has a hand-drawn page.")
+	f.finish("w3", "Other", picture)
+	f.advance(15 * time.Minute)
+	f.pass(t)
+	f.model.decide = postAnswer("Lumenfield now runs on 192.0.2.7.")
+	f.finish("w4", "Host", picture)
+	f.advance(15 * time.Minute)
+	f.pass(t)
+	if len(f.myPosts(t)) != 1 {
+		t.Fatalf("something else went out: %d posts", len(f.myPosts(t)))
+	}
+}
+
+func TestPublicProjectsStayOutOfWhatTheWorkTouched(t *testing.T) {
+	model := &fakeModel{decide: postAnswer("Lumenfield got a page.")}
+	considerer := &friends.Considerer{Ask: model.ask, Public: []string{"Lumenfield"}}
+	work := friends.FinishedWork{ID: "w", Title: "Page", Names: []string{"lumenfield", "Quillwright", "Mewla"}}
+	if _, err := considerer.Consider(context.Background(), friends.DefaultPrompt, work, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := model.decisions[0]
+	if !strings.Contains(got, "names this Work touched: Quillwright\n") {
+		t.Fatalf("names the privacy check holds a post to:\n%s", got)
 	}
 }

@@ -21,6 +21,9 @@ type Machine struct {
 	Hostname     func() (string, error)
 	// Owner is the person's public handle, which stays allowed.
 	Owner string
+	// Public are the projects the person declared public: their names stay
+	// allowed, matched the way Terms are.
+	Public []string
 }
 
 // CollectVocabulary reads names from this computer: host, user, home, Work
@@ -55,6 +58,9 @@ func CollectVocabulary(m Machine) *Vocabulary {
 	if m.Owner != "" {
 		v.Allow = append(v.Allow, m.Owner)
 	}
+	// Mewla is the platform the post is made on; naming it is no leak.
+	v.Allow = append(v.Allow, PlatformName)
+	v.Allow = append(v.Allow, m.Public...)
 
 	if entries, err := os.ReadDir(filepath.Join(m.StateDir, "work")); err == nil {
 		for _, entry := range entries {

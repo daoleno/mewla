@@ -67,3 +67,54 @@ func TestCollectVocabularyReadsOnlyNamesAndCatchesThem(t *testing.T) {
 		t.Error("the owner's public handle was refused")
 	}
 }
+
+func TestPublicProjectsAreAllowedByTheSameNameRulesAndNothingElse(t *testing.T) {
+	root := t.TempDir()
+	state, projects := filepath.Join(root, "state"), filepath.Join(root, "ws")
+	for _, name := range []string{"nightowl-api", "saffron-rig", "mewla"} {
+		write(t, filepath.Join(projects, name, ".git", "config"), "")
+	}
+	machine := Machine{
+		StateDir: state, HomeDir: filepath.Join(root, "luna-home"), ProjectRoots: []string{projects},
+		Hostname: func() (string, error) { return "orchard-9.example.test", nil },
+	}
+	text := "Nightowl API got a drawn page, and Saffron Rig did not."
+	if len((&Scrubber{Vocabulary: CollectVocabulary(machine)}).Check(text)) < 1 {
+		t.Fatal("projects were not private to begin with")
+	}
+	machine.Public = []string{"NightOwl_API"}
+	scrubber := &Scrubber{Vocabulary: CollectVocabulary(machine)}
+	findings := scrubber.Check(text)
+	if len(findings) != 1 || !strings.Contains(findings[0].Reason, "saffron-rig") {
+		t.Fatalf("findings = %+v", findings)
+	}
+	for _, leak := range []string{"Nightowl API runs on orchard 9.", "Nightowl API is in /srv/nightowl/main.go", "Nightowl API: 10.1.2.3"} {
+		if len(scrubber.Check(leak)) == 0 {
+			t.Errorf("not caught: %q", leak)
+		}
+	}
+	if len(scrubber.Check("Mewla now has a drawn page.")) != 0 {
+		t.Error("the platform was refused")
+	}
+}
+
+func TestPublicListNormalizesAndWorksWithoutAFriendsAccount(t *testing.T) {
+	store := NewStore(t.TempDir())
+	for _, name := range []string{"Onlora", "onlora", " ONLORA ", "On-Lora"} {
+		if _, err := store.AddPublic(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := store.Public(); len(got) != 1 || got[0] != "Onlora" {
+		t.Fatalf("public = %v", got)
+	}
+	if _, err := store.AddPublic("--"); err == nil {
+		t.Fatal("a name without letters was added")
+	}
+	if changed, _ := store.RemovePublic("on lora"); !changed {
+		t.Fatal("remove by another spelling did nothing")
+	}
+	if got, _ := store.Public(); len(got) != 0 {
+		t.Fatalf("public = %v", got)
+	}
+}

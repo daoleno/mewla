@@ -1,0 +1,8 @@
+{
+  "version": "0.4.71",
+  "date": "2026-12-12",
+  "highlights": [],
+  "fixes": [
+    "Friends: tell Brain which projects are public and posts can name them and show their screens."
+  ]
+}

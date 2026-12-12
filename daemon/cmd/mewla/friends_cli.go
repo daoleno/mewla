@@ -29,6 +29,9 @@ const friendsUsage = `Usage: mewla friends <command>
   prompt set -file <file|->             replace it with the owner's wishes
   prompt reset                          put the default back
   log [-json] [-n <count>]              what auto-post did with each finished Work
+  public list [-json]                   projects the owner declared public (Mewla itself always is)
+  public add <name>                     a post may name this project and show its screens, design and video
+  public remove <name>                  back to private
 
 Friends is off unless the owner turned it on in the app (Settings, Labs).
 Posts are decided by Mewla itself after each finished Work; draft only keeps
@@ -59,6 +62,8 @@ func runFriends(args []string, stdin io.Reader, stdout, stderr io.Writer) error 
 		return friendsPrompt(args[1:], stdin, stdout, stderr)
 	case "log":
 		return friendsLog(args[1:], stdout, stderr)
+	case "public":
+		return friendsPublic(args[1:], stdout, stderr)
 	}
 	return fmt.Errorf("unknown friends command %q; see mewla friends --help", args[0])
 }
@@ -228,6 +233,70 @@ func friendsPrompt(args []string, stdin io.Reader, stdout, stderr io.Writer) err
 		return nil
 	}
 	return fmt.Errorf("unknown friends prompt command %q; use show, set -file or reset", action)
+}
+
+// friendsPublic lists, adds and removes the projects the owner declared
+// public. It works while Friends is off too: it is the owner's statement about
+// their projects, kept next to the prompt.
+func friendsPublic(args []string, stdout, stderr io.Writer) error {
+	action := "list"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		action, args = args[0], args[1:]
+	}
+	fs, stateDir := friendsFlags("public "+action, stderr)
+	asJSON := fs.Bool("json", false, "list: print JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	local, err := friendsLocal(*stateDir)
+	if err != nil {
+		return err
+	}
+	switch action {
+	case "list":
+		projects := local.Public()
+		if projects == nil {
+			projects = []string{}
+		}
+		if *asJSON {
+			return json.NewEncoder(stdout).Encode(map[string]any{"public": projects})
+		}
+		if len(projects) == 0 {
+			fmt.Fprintln(stdout, "No public projects. Mewla itself is always public.")
+		}
+		for _, name := range projects {
+			fmt.Fprintln(stdout, name)
+		}
+		return nil
+	case "add", "remove":
+		if fs.NArg() != 1 {
+			return fmt.Errorf("usage: mewla friends public %s <project name>", action)
+		}
+		name := fs.Arg(0)
+		if action == "add" {
+			changed, err := local.AddPublic(name)
+			if err != nil {
+				return err
+			}
+			if !changed {
+				fmt.Fprintf(stdout, "%s is already public.\n", name)
+				return nil
+			}
+			fmt.Fprintf(stdout, "%s is public: posts may name it and show its screens and design. Names of people, hosts, paths and keys are still refused.\n", name)
+			return nil
+		}
+		changed, err := local.RemovePublic(name)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			fmt.Fprintf(stdout, "%s was not on the public list.\n", name)
+			return nil
+		}
+		fmt.Fprintf(stdout, "%s is private again.\n", name)
+		return nil
+	}
+	return fmt.Errorf("unknown friends public command %q; use list, add or remove", action)
 }
 
 // friendsLog prints what auto-post did with each finished Work, newest first.

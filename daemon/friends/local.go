@@ -143,7 +143,7 @@ func (l *Local) DeleteAccount(ctx context.Context) error {
 func (l *Local) Scrubber(owner string) *Scrubber {
 	home, _ := os.UserHomeDir()
 	return &Scrubber{Vocabulary: CollectVocabulary(Machine{
-		StateDir: l.StateDir, HomeDir: home, ProjectRoots: projectRoots(home), Owner: owner,
+		StateDir: l.StateDir, HomeDir: home, ProjectRoots: projectRoots(home), Owner: owner, Public: l.publicNames(),
 	})}
 }
 
