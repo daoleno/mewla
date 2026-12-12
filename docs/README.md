@@ -1,37 +1,33 @@
 # Mewla documentation
 
-Mewla is a phone app and a small daemon on your own computer: you tell Brain
-the goal, it leads your coding agents there as Sessions you can read as chat
-or drive as a terminal, and it calls you only when something needs you.
-
-New here? [Get started](get-started.md) is one path from install to your first goal.
+Find the page for what you want to do. New here? Start with [Get started](get-started.md).
 
 ## Get it running
 
-- [Get started](get-started.md): install, pair, first Session, first goal.
-- [Mewla for Mac](mac-app.md): the signed app for Apple Silicon Macs: download, what runs, updates, permissions.
-- [Install and update](install-daemon.md): Linux, macOS and Windows, manual download, starting at login, updates, the app builds, uninstalling.
-- [Connect and pair](connect-and-pair.md): same Wi-Fi, Tailscale or an HTTPS tunnel; more devices and browsers.
+- [Get started](get-started.md): install, pair, first goal.
+- [Mewla for Mac](mac-app.md): the Mac app.
+- [Install and update](install-daemon.md): other installs, updates, start at login, uninstall.
+- [Connect and pair](connect-and-pair.md): addresses, more devices, revoking.
 
 ## Use it
 
-- [Sessions](sessions.md): start agents and shells, Chat, Terminal, Git, and the ports they open.
-- [Brain and Work](brain-and-work.md): hand Brain a goal, follow the Work, answer when it asks.
+- [Sessions](sessions.md): start and drive agents.
+- [Brain and Work](brain-and-work.md): hand Brain a goal.
 - [Notifications](notifications.md): when Mewla interrupts you.
-- [Calendar](calendar.md): reminders and scheduled actions that run as Work.
-- [Extensions](extensions.md): let Brain read Linear, Notion, GitHub and more, and change them with your consent.
-- [Screen](screen.md): see and control your computer's screen from the phone.
-- [Phone use](phone.md): agents use your Android phone on a hidden screen, or your iPhone through your Mac (Labs), with you in charge.
-- [Agents in your browser](your-browser.md): agents use your own Chrome and its logins, in a tab group of their own.
-- [Your other computers](computers.md): Brain runs Workers, reads files and runs commands on your Mac, Mac mini or another computer running Mewla.
-- [Agents outside Mewla](outside-agents.md): let Claude Code or Codex in a terminal hand work to Brain over MCP.
-- [Watch](watch.md): Mewla looks over your projects and tells you which problems need you.
-- [Repo map](repo-map.md): one page that explains any repository: architecture, key flows, where to start.
+- [Calendar](calendar.md): reminders and scheduled Work.
+- [Extensions](extensions.md): connect Linear, Notion, GitHub and more.
+- [Screen](screen.md): see and control a computer's screen.
+- [Phone use](phone.md): agents on your phone.
+- [Agents in your browser](your-browser.md): agents in your own Chrome.
+- [Your other computers](computers.md): Workers on your other machines.
+- [Agents outside Mewla](outside-agents.md): hand work to Brain from a terminal agent.
+- [Watch](watch.md): problems in your projects that need you.
+- [Repo map](repo-map.md): one page that explains a repository.
 
 ## Configure it
 
-- [Agents and models](executors.md): which agent CLIs run, how much they may do unasked, model keys and Skills.
-- [Usage and resources](usage-and-resources.md): what agents cost, and what they use on the computer.
+- [Agents and models](executors.md): agents, models, keys, permissions.
+- [Usage and resources](usage-and-resources.md): cost and machine load.
 
 ## Look something up
 
@@ -53,7 +49,6 @@ These files stay in the repository and are not published on the docs site.
 - [Known release blockers](release-blockers.md)
 - [Third-party assets and licenses](third-party-assets.md)
 
-The public docs site is generated from the pages above by
-`scripts/site-docs/build.py`; its page list is `scripts/site-docs/nav.json`.
-The pictures in `docs/assets/` are screenshots of the homepage's app screens.
+`scripts/site-docs/build.py` builds the docs site from the pages above;
+`scripts/site-docs/nav.json` lists them.
 <!-- /repo-only -->
