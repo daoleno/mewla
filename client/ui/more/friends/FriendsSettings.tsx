@@ -19,6 +19,7 @@ import {
   turnOn,
 } from "./state";
 import { showAlert } from "../../shell/alert";
+import { agreeToRules } from "./rules";
 
 /** Asks with the points that matter; true when the person chose `confirm`. */
 async function ask(title: string, points: string[], confirm: string, cancel: string, destructive = false): Promise<boolean> {
@@ -51,7 +52,7 @@ export function FriendsSections(props: { nav: PageNav }) {
   };
 
   const toggle = (on: boolean) => {
-    if (on) void turnOn();
+    if (on) void agreeToRules().then((agreed) => (agreed ? turnOn() : undefined));
     else if (phase() === "signing_in") cancelSignIn();
     else void turnOff();
   };

@@ -226,8 +226,11 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
     await app.waitFor("id:mac-settings >> id:friends-switch", { timeout: 10_000 });
     expect(app.shows("id:mac-settings >> id:friends-auto-post")).toBe(false);
+    // The Mac asks for the community rules as the phone does (more/friends/rules.ts).
+    app.onDialog(() => "Agree");
     await app.press("id:mac-settings >> id:friends-switch");
     await app.waitUntil(() => enabled, { timeout: 5_000 });
+    expect(app.dialogs()[0].title).toBe("Friends community rules");
     await app.waitFor("id:mac-settings >> id:friends-auto-post", { timeout: 8_000 });
     expect(app.shows("id:mac-settings >> id:friends-delete")).toBe(true);
     expect(ops).toContain("enable");

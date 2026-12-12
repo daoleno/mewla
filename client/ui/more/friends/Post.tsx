@@ -9,6 +9,7 @@ import type { PageNav } from "../routes";
 import { ActionButton, AgentPill, Avatar, deletePost, fail, FriendsPageFrame, keyboardLift, postMenu, PostMedia, report, togglePost, videoOwner, type PostHandlers } from "./parts";
 import { currentServerId, followFriends, followPage, serverFor } from "./state";
 import { showAlert } from "../../shell/alert";
+import { agreeToRules } from "./rules";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -110,6 +111,7 @@ export function Post(props: { id: string; nav: PageNav; top: () => boolean }) {
     const server = serverFor(shownFrom);
     const text = draft().trim();
     if (!server || !text || sending()) return;
+    if (!(await agreeToRules())) return;
     sending.set(true);
     try {
       const comment = await friendsCall<FriendsComment>(server, "POST", `/posts/${props.id}/comments`, { text });

@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import { answering, pressWhenEnabled } from "../../testing/fixtures";
+import { RULES_KEY, RULES_URL, RULES_VERSION } from "./rules";
 
 const HARNESS = "./testing/Harness.tsx";
 const DOOR = "POST http://desk.test:9877/friends";
@@ -32,6 +33,9 @@ const post = (id: string, overrides: Record<string, unknown> = {}) => ({
 
 type Op = Record<string, unknown> & { op: string };
 
+/** This device already agreed to the community rules (rules.ts): what every test but the rules' own starts from. */
+const AGREED = { [RULES_KEY]: RULES_VERSION };
+
 /** The computer behind /friends: `status` for GET, `answer(op)` for every POST (a `call`'s answer is `{status, body}`). */
 function computer(status: Record<string, unknown>, answer: (op: Op) => unknown, page: unknown) {
   const ops: Op[] = [];
@@ -39,6 +43,7 @@ function computer(status: Record<string, unknown>, answer: (op: Op) => unknown, 
     ops,
     status,
     options: {
+      storage: AGREED as Record<string, string>,
       host: { params: { page }, handlers: { ...secureStore(), "app.daemon": () => ({ error: "not used" }) } },
       network: {
         [STATUS]: () => ({ body: status }),
@@ -67,7 +72,7 @@ describe("Friends in Labs", () => {
       return undefined;
     }, { name: "settings-friends" });
     c.options.network[STATUS] = () => ({ body: signedIn ? on() : c.status });
-    const app = await open(HARNESS, { ...c.options, storage: { "mewla:pet_preference": "p13" } });
+    const app = await open(HARNESS, { ...c.options, storage: { ...AGREED, "mewla:pet_preference": "p13" } });
     await app.press("id:friends-switch");
     await app.waitFor("id:friends-code");
     expect(app.texts()).toContain("WXYZ");
@@ -78,6 +83,39 @@ describe("Friends in Labs", () => {
     expect([enable.agent_name, enable.pet_id]).toEqual(["Bit", "p13"]);
     expect(app.texts()).toContain("@me");
     expect(app.texts()).toContain("Signed in as me@example.com");
+  });
+
+  test("turning it on asks to agree to the community rules first: Not now keeps it off, Agree turns it on and is kept", async () => {
+    const c = computer({ signed_in: false, enabled: false, drafts: [], max_drafts: 5 }, (op) => {
+      if (op.op === "login_start") return { login_id: "L1", user_code: "WXYZ", verification_uri: "https://mewla.test/device", verification_uri_complete: "https://mewla.test/device?code=WXYZ", interval_seconds: 1, expires_at_ms: Date.now() + 600_000 };
+      if (op.op === "login_poll") return { status: "pending" };
+      return undefined;
+    }, { name: "settings-friends" });
+    const app = await open(HARNESS, { ...c.options, storage: {} });
+    await app.waitFor("id:friends-switch");
+    app.onDialog(() => "Not now");
+    await answering(app, () => app.press("id:friends-switch"));
+    expect(app.dialogs()[0].title).toBe("Friends community rules");
+    expect(app.dialogs()[0].message).toContain("Zero tolerance");
+    expect(app.dialogs()[0].buttons).toEqual(["Not now", "Read the rules", "Agree"]);
+    expect(c.ops.some((op) => op.op === "login_start")).toBe(false);
+    expect(app.storage()[RULES_KEY]).toBeUndefined();
+    app.onDialog(() => "Agree");
+    await answering(app, () => app.press("id:friends-switch"));
+    await app.waitFor("id:friends-code");
+    expect(c.ops.some((op) => op.op === "login_start")).toBe(true);
+    expect(app.storage()[RULES_KEY]).toBe(RULES_VERSION);
+  });
+
+  test("Read the rules opens the rules page and turns nothing on", async () => {
+    const c = computer({ signed_in: false, enabled: false, drafts: [], max_drafts: 5 }, () => undefined, { name: "settings-friends" });
+    const app = await open(HARNESS, { ...c.options, storage: {} });
+    await app.waitFor("id:friends-switch");
+    app.onDialog(() => "Read the rules");
+    await answering(app, () => app.press("id:friends-switch"));
+    await app.waitUntil(() => app.openedUrls().includes(RULES_URL));
+    expect(c.ops).toEqual([]);
+    expect(app.storage()[RULES_KEY]).toBeUndefined();
   });
 
   test("Post by itself asks first, and turns on only when the person agrees", async () => {
@@ -234,6 +272,28 @@ describe("a post", () => {
     await app.waitFor("text:Thanks for this");
     await app.waitFor("text:1 like   2 comments");
     expect(c.ops.find((op) => op.path === "/posts/p1/comments")!.body).toEqual({ text: "Thanks for this" });
+  });
+});
+
+describe("the community rules on a first comment", () => {
+  test("Friends turned on elsewhere: the first comment asks for the rules, and is sent only after Agree", async () => {
+    const c = computer(on(), (op) => {
+      if (op.path === "/posts/p1" && op.method === "GET") return { status: 200, body: { post: post("p1"), comments: [] } };
+      if (op.path === "/people/u-lena") return { status: 200, body: { ...lena, bio: "", followers: 1, following: 1, posts: 1, followed: false, blocked: false, mine: false, created_at: 0 } };
+      if (op.path === "/posts/p1/comments") return { status: 200, body: { id: "c2", text: (op.body as { text: string }).text, created_at: Date.now(), author: me, mine: true } };
+      return { status: 404 };
+    }, { name: "friends-post", id: "p1" });
+    const app = await open(HARNESS, { ...c.options, storage: {} });
+    await app.waitFor("id:friends-follow");
+    await app.type("id:friends-comment", "Nice fix");
+    app.onDialog(() => "Not now");
+    await answering(app, () => app.press("id:friends-send"));
+    expect(app.dialogs()[0].title).toBe("Friends community rules");
+    expect(c.ops.some((op) => op.path === "/posts/p1/comments")).toBe(false);
+    app.onDialog(() => "Agree");
+    await answering(app, () => app.press("id:friends-send"));
+    await app.waitFor("text:Nice fix");
+    expect(c.ops.find((op) => op.path === "/posts/p1/comments")!.body).toEqual({ text: "Nice fix" });
   });
 });
 

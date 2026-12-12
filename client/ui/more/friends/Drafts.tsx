@@ -1,6 +1,7 @@
 import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View, type InputRef, type ScrollRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { durationLabel, FRIENDS_POST_LIMIT, relativeTime, type FriendsDraft, type FriendsDraftMedia } from "../../../core/friends/api";
+import { agreeToRules } from "./rules";
 import { checkDraftText, discardDraft, draftMediaImage, postDraft, removeDraftMedia } from "../../../core/friends/requests";
 import { Icon } from "../../kit/Icon";
 import { EmptyState, Spinner } from "../../kit/kit";
@@ -80,6 +81,7 @@ function DraftCard(props: { id: string; nav: PageNav; edits: Edits; onFocus: (in
   const post = async () => {
     const server = serverFor(currentServerId());
     if (!server || busy()) return;
+    if (!(await agreeToRules())) return;
     busy.set(true);
     try {
       // The files shown are what the owner reviewed; the computer posts the draft only if they match.
