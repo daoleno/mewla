@@ -1,6 +1,5 @@
-// Use the same feedback for the landing commands, setup guide and pairing command.
+// Use the same feedback for the landing commands, the pairing command and every docs code block.
 for (const code of document.querySelectorAll('.cmd-card code, .pair-command, .d-doc pre > code')) {
-  if (code.closest('pre') && !code.textContent.includes('https://mewla.ai/install.')) continue
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'copy'

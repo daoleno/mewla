@@ -305,19 +305,22 @@ TEMPLATE = """<!doctype html>
 <meta name="description" content="{description}">
 <link rel="canonical" href="{canonical}">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="{light}" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="{dark}" media="(prefers-color-scheme: dark)">
-{icon}<link rel="stylesheet" href="{docs_root}docs.css">{setup_assets}
+<meta name="theme-color" content="#fff9ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#192820" media="(prefers-color-scheme: dark)">
+{icon}<link rel="stylesheet" href="{site_root}paper.css">
+<link rel="stylesheet" href="{docs_root}docs.css">
 <script>document.documentElement.classList.add("js")</script>
 <script defer src="{docs_root}search.js"></script>
+<script defer src="{site_root}copy.js"></script>
 <script defer src="{site_root}visit.js"></script>
 </head>
 <body data-docs-root="{docs_root}">
 <a class="skip" href="#content">Skip to content</a>
 <header class="d-top">
-  <a class="d-word" href="{site_root}" aria-label="Mewla home"><img src="{site_root}mark.png" alt="" width="28" height="28"><span>Mewla</span></a>
+  <a class="d-word" href="{site_root}" aria-label="Mewla home"><img src="{site_root}mark.png" alt="" width="32" height="32"><span>Mewla</span></a>
   <a class="d-section" href="{docs_root}">Docs</a>
-  <a class="d-get" href="{site_root}#get">Get Mewla</a>
+  <a class="d-gh" href="https://github.com/daoleno/mewla" title="GitHub" aria-label="GitHub"><svg class="ic" aria-hidden="true"><use href="{site_root}get/icons.svg#lg-github"/></svg></a>
+  <a class="d-get" href="{site_root}#get">Get Mewla <svg class="ic" aria-hidden="true"><use href="{site_root}get/icons.svg#arrow-down"/></svg></a>
   <button class="d-menu" type="button" aria-expanded="false" aria-controls="d-side">Menu</button>
 </header>
 <div class="d-shell">
@@ -333,13 +336,13 @@ TEMPLATE = """<!doctype html>
   </div>
   <main class="d-main" id="content">
     <article class="d-doc">
-{body}
+{eyebrow}{body}
     </article>
 {pager}
-    <footer class="d-foot">Mewla documentation · Apache-2.0 · <a href="{site_root}">Mewla home</a> · <a href="{site_root}support/">Support</a> · <a href="{site_root}privacy/">Privacy</a></footer>
   </main>
 {toc}
 </div>
+<footer class="d-foot"><div class="wrap"><strong>Naps all day. Ships all night.</strong><a href="{site_root}">Home</a><a href="{docs_root}">Docs</a><a href="https://github.com/daoleno/mewla">GitHub</a><a href="{site_root}support/">Support</a><a href="{site_root}privacy/">Privacy</a></div></footer>
 </body>
 </html>
 """
@@ -348,16 +351,10 @@ TEMPLATE = """<!doctype html>
 def write_page(out: Path, page: Page, pages: list[Page], nav_pages: list[Page], icon: str) -> None:
     title = "Mewla documentation" if not page.slug else f"{page.title} · Mewla docs"
     icon_tag = f'<link rel="icon" href="{page.site_root}{icon}" type="image/png">\n' if icon else ""
-    setup = page.slug in {"get-started", "mac-app", "install", "connect-and-pair"}
-    setup_assets = (
-        f'\n<link rel="stylesheet" href="{page.site_root}paper.css">'
-        f'\n<link rel="stylesheet" href="{page.docs_root}setup.css">'
-        f'\n<script defer src="{page.site_root}copy.js"></script>'
-    )
+    group = "Releases" if page.slug.startswith("releases") else page.group
+    eyebrow = f'<p class="d-eyebrow">{html.escape(group)}</p>\n' if group else ""
     doc = TEMPLATE.format(
-        light="#fff9ea" if setup else "#FFFFFF",
-        dark="#192820" if setup else "#18191C",
-        setup_assets=setup_assets if setup else "",
+        eyebrow=eyebrow,
         title=html.escape(title),
         description=html.escape(description(page)),
         canonical=f"{SITE_URL}{page.dir.as_posix()}/",

@@ -39,3 +39,19 @@ for (const clipboard of ['allowed', 'legacy', 'blocked']) {
   assert.equal(button['aria-label'], 'Copy command')
   assert.equal(status.textContent, '')
 }
+
+// Every docs code block gets a button, not only the install commands.
+{
+  let button
+  const block = {
+    textContent: 'mewla doctor',
+    parentElement: { classList: { add() {} } },
+    closest: (sel) => (sel === 'pre' ? {} : null),
+    after(b) { button = b },
+  }
+  runInNewContext(src, {
+    document: { querySelectorAll: () => [block], createElement: () => ({ dataset: {}, setAttribute(k, v) { this[k] = v } }) },
+    navigator: {}, window: {}, clearTimeout() {}, setTimeout() {},
+  })
+  assert.ok(button, 'a docs code block gets a copy button')
+}
