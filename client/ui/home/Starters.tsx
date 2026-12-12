@@ -10,7 +10,8 @@ export function Starters() {
   return (
     <View testID="brain-starters" class="flex-row flex-wrap items-center justify-center gap-2">
       {STARTERS.map((starter, index) => (
-        <Button testID={`brain-starter-${index}`} onPress={() => writeIntoDraft(untracked(brainDraft), starter)}
+        // 36 high, 44 to the finger: the slop stays inside the 8 pt between wrapped rows.
+        <Button testID={`brain-starter-${index}`} hitSlop={{ top: 4, bottom: 4 }} onPress={() => writeIntoDraft(untracked(brainDraft), starter)}
           class="min-h-[36px] justify-center rounded-full bg-card px-3.5 py-1.5 hover:opacity-80 active:opacity-70">
           <Text class="text-sub text-foreground">{starter}</Text>
         </Button>
