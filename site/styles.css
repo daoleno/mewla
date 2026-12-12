@@ -29,6 +29,8 @@ h2{text-wrap:balance}
 .cmd{background:#fff;color:#202020;border-radius:6px;padding:9px 12px;justify-content:space-between;margin:14px auto}
 .cmd code{font-size:14px;overflow-wrap:anywhere;user-select:all}
 .copy{border-radius:5px;padding:0 6px}
+/* Keep the click on the button when copy feedback replaces its icon. */
+.copy svg{pointer-events:none}
 .download{padding:12px 15px;font-size:16px}
 aside{padding-top:24px;border-top:1px solid;font-size:15px}
 .detail,aside a{text-decoration:underline;text-underline-offset:4px}
