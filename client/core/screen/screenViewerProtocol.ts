@@ -22,7 +22,8 @@ export type ScreenHostMessage =
   /** The socket is open: the computer's offer follows. */
   | { type: "open" }
   | { type: "signal"; signal: ScreenSignal }
-  | { type: "close" }
+  /** The view ends; `hold` keeps its last picture still until the next connection's first frame (the app went away and comes back). */
+  | { type: "close"; hold?: boolean }
   | { type: "text"; text: string; mods: ScreenModifier[] }
   | { type: "key"; key: ScreenKey; mods: ScreenModifier[] }
   /** Whether the viewer draws its own controls (the pointer's handle, the zoom button): not in the floating window. */

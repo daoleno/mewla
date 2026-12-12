@@ -311,6 +311,21 @@ describe("the floating screen: agents' displays and the Mac", () => {
       await phone.waitUntil(() => closed(phone) === 1);
     }, 25_000);
 
+    test("back from another app, the window shows its last picture at once, not the black cover, while it connects again", async () => {
+      const shown = await viewed();
+      await shown.waitFor("id:screen-float", { timeout: 10_000 });
+      await shown.waitUntil(() => opened(shown) === 1, { timeout: 10_000 });
+      await shown.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+      await shown.waitUntil(() => !shown.shows("id:screen-float-cover"));
+      await shown.setLifecycle("background");
+      await shown.wait(200);
+      await shown.setLifecycle("active");
+      await shown.waitUntil(() => opened(shown) === 2, { timeout: 10_000 });
+      expect(shown.shows("id:screen-float-cover")).toBe(false);
+      await shown.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+      expect(shown.shows("id:screen-float-cover")).toBe(false);
+    }, 25_000);
+
     test("a dropped link comes back by itself: no button to tap", async () => {
       const shown = await viewed();
       await shown.waitFor("id:screen-float", { timeout: 10_000 });

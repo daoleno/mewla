@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/vdisplay"
 )
@@ -453,5 +454,72 @@ func TestAViewOfAnAgentWindowIsItsPageAlone(t *testing.T) {
 	<-done
 	if len(sent) != 2 || sent[0].Params["x"] != 100.0 || sent[0].Params["y"] != 50.0+143 {
 		t.Fatalf("sent %+v, want the window's point 100,193", sent)
+	}
+}
+
+// The person's app goes to the background (12-13: the owner's phone left Mewla while watching a Mac agent's window):
+// the view says so and closes, and the display keeps the view's shape for the view that comes back, which lays
+// nothing out again. One that does not come back within the keep gets the display put back.
+func TestAViewGoneAwayKeepsTheMacAgentDisplaysShapeForTheViewThatComesBack(t *testing.T) {
+	a, inner, _ := newTestWindows(t)
+	a.awayKeep = 150 * time.Millisecond
+	bounds := testAgentDisplay
+	var shapes []image.Point
+	var mu sync.Mutex
+	content := image.Rect(1512, 117, 2292, 1617)
+	window := image.Rect(1512, 30, 2292, 1617)
+	a.Opened("c1-1", "mh-signin", testCell)
+	a.viewer = shapingViewer{aroundViewer: aroundViewer{fakeWindowViewer: inner, around: window}, mu: &mu, bounds: &bounds, shapes: &shapes}
+	var asked []string
+	a.SetReflow(func(key string, to image.Rectangle, zoom float64) (image.Rectangle, string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, key+","+sprint(to.Min.X, to.Min.Y, to.Dx(), to.Dy(), int(math.Round(zoom*1000))))
+		if zoom == 0 {
+			return image.Rectangle{}, "", nil
+		}
+		return content, "github.com", nil
+	})
+	took := func() ([]image.Point, []string) {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(shapes), slices.Clone(asked)
+	}
+	view, err := a.View("mh-signin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view.Fit(390, 750, 3)
+	view.Away()
+	view.Close()
+	// Back before the keep ends: the same shape, and the display was never put back in between.
+	time.Sleep(50 * time.Millisecond)
+	back, err := a.View("mh-signin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := back.Fit(390, 750, 3); !got.On {
+		t.Fatalf("the view that came back: %+v", got)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if s, q := took(); slices.Contains(s, image.Pt(1600, 1000)) || slices.Contains(q, "c1-1,0,0,0,0,0") {
+		t.Fatalf("the display was put back while the person was away: shapes %v, layouts %v", s, q)
+	}
+	// Away again, and not back: the display takes its own shape once the keep ends, not before.
+	back.Away()
+	back.Close()
+	if s, _ := took(); slices.Contains(s, image.Pt(1600, 1000)) {
+		t.Fatalf("put back at once: %v", s)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		s, q := took()
+		if len(s) > 0 && s[len(s)-1] == image.Pt(1600, 1000) && slices.Contains(q, "c1-1,0,0,0,0,0") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not put back after the keep: shapes %v, layouts %v", s, q)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

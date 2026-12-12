@@ -74,6 +74,8 @@ type AgentWindows struct {
 	// settleQuiet is how long the person leaves a left page alone before its agent is woken (vdisplay.PageSettleQuiet
 	// when zero; shorter in tests).
 	settleQuiet time.Duration
+	// awayKeep is how long a view whose app went away keeps its layout (vdisplay.AwayKeep when zero; shorter in tests).
+	awayKeep time.Duration
 
 	now func() time.Time
 }
@@ -655,6 +657,29 @@ func (a *AgentWindows) takeLayoutBack(worker string, owner *windowOwner, display
 		return vdisplay.Reflow{}
 	}
 	return a.fitWindow(worker, owner, display, next.width, next.height, next.dpr)
+}
+
+// keepLayout keeps the layout of view track, gone while its app was away, for
+// vdisplay.AwayKeep: a view that fits meanwhile takes it over as usual (the
+// one that came back, in the same shape, finds the display already in it);
+// otherwise it is taken back then, as if the view had just ended.
+func (a *AgentWindows) keepLayout(worker string, owner *windowOwner, display image.Rectangle, track int) {
+	a.mu.Lock()
+	keep := a.awayKeep
+	a.mu.Unlock()
+	if keep <= 0 {
+		keep = vdisplay.AwayKeep
+	}
+	time.AfterFunc(keep, func() {
+		owner.fitMu.Lock()
+		defer owner.fitMu.Unlock()
+		a.mu.Lock()
+		still := owner.fitter == track && !owner.front && a.owners[worker] == owner
+		a.mu.Unlock()
+		if still {
+			a.takeLayoutBack(worker, owner, display)
+		}
+	})
 }
 
 // unfit puts a window laid out for a view back as the agent left it, and the
@@ -1263,14 +1288,19 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 		}
 	}
 	var once sync.Once
+	away := false // guarded by a.mu
 	closeView := func() {
 		once.Do(func() {
 			cancel()
 			a.mu.Lock()
 			delete(owner.asked, track)
 			mine := owner.fitter == track && !owner.front
+			keep := away
 			a.mu.Unlock()
-			if mine {
+			if mine && keep {
+				// The person's app went away: the display keeps the view's shape for the view that comes back.
+				a.keepLayout(worker, owner, bounds, track)
+			} else if mine {
 				// The view that laid the window out for itself hands the layout to the open view that asked
 				// last (the floating window, when the full view closes), or puts it back as it goes.
 				owner.fitMu.Lock()
@@ -1313,6 +1343,11 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 			return vdisplay.Relay(sessionInput{view}, src, observe)
 		},
 		Close: closeView,
+		Away: func() {
+			a.mu.Lock()
+			away = true
+			a.mu.Unlock()
+		},
 		// The agent display takes the view's shape and the window fills it, as
 		// the Mac's own screen is laid out for a phone; the view is its page alone.
 		Fit: func(width, height int, dpr float64) vdisplay.Reflow {

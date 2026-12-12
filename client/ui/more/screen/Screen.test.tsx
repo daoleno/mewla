@@ -626,7 +626,7 @@ describe("Screen: Linux agent displays", () => {
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2);
   });
 
-  test("away from the app the view closes without a word of hold; back, the display is laid out again", async () => {
+  test("away from the app the view pauses: the computer hears away, the last picture stays, and back the same view goes live with no wait shown", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1")], available: true, video: "webrtc" }) }, { platform: "android" }));
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
     await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
@@ -634,13 +634,33 @@ describe("Screen: Linux agent displays", () => {
     await app.waitUntil(() => sent(app).filter((m) => FIT(m)).length === 1);
     await app.setLifecycle("background");
     await app.waitUntil(() => closed(app, DISPLAY_VIEWER).length === 1);
+    // The computer hears it first and keeps the page's layout for the view that comes back (vdisplay.AwayKeep).
+    const types = sent(app).map((m) => (m as { type?: string }).type);
+    expect(types.lastIndexOf("away")).toBe(types.length - 1);
+    expect(types).not.toContain("hold");
     await app.setLifecycle("active");
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2);
+    // The last picture shows at once: no spinner over it while the new stream comes up.
+    expect(app.shows("id:stage-wait")).toBe(false);
+    expect(app.shows("id:stage-lost")).toBe(false);
     await app.host.send("app.viewer", { type: "size", width: 412, height: 760, dpr: 2.625 });
     await app.waitUntil(() => sent(app).filter((m) => FIT(m)).length === 2);
-    const types = sent(app).map((m) => (m as { type?: string }).type);
-    expect(types).not.toContain("hold");
-    expect(types).not.toContain("away");
+    await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+    expect(app.shows("id:stage-wait")).toBe(false);
+  });
+
+  test("back from away, a stream that takes long shows its wait over the dimmed last picture", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1")], available: true, video: "webrtc" }) }, { platform: "android" }));
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
+    await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+    await app.setLifecycle("background");
+    await app.waitUntil(() => closed(app, DISPLAY_VIEWER).length === 1);
+    await app.setLifecycle("active");
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2);
+    expect(app.shows("id:stage-wait")).toBe(false);
+    await app.waitUntil(() => app.shows("id:stage-wait"), { timeout: 4_000 });
+    await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+    await app.waitUntil(() => !app.shows("id:stage-wait"));
   });
 
   test("on a Mac whose window is on screen without the focus, a Linux computer's displays still read and show (screen: didn't answer)", async () => {

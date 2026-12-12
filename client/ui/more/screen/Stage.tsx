@@ -25,8 +25,9 @@ const ITEM = "min-h-[48px] justify-center rounded-xl px-4 py-2.5 hover:bg-accent
  * Screen's stage for agents' displays (a Linux computer's, a Mac's agent windows): one agent at a time, full
  * bleed, one live view. The chip (tabs on a wide window) switches agents. The person and the agent share the
  * display: taps and keys reach it at once, the agent is told and carries on, and its display takes this view's
- * shape while the view lasts. Leaving the page, a switch of computer or the app going to the background closes
- * the view, which puts the display back.
+ * shape while the view lasts. Leaving the page or a switch of computer closes the view, which puts the display back.
+ * The app going to the background pauses it: nothing streams, the last picture stays, and the computer keeps the
+ * display's layout a while, so coming back shows the page at once and goes live without laying it out again.
  */
 export interface Stage {
   /** The computer's displays, null until the first read. */
@@ -133,30 +134,42 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
     return () => clearInterval(timer);
   });
 
-  // One live view: the agent shown, while the stage shows and the app is in front. Another agent, another
-  // computer, leaving the stage or the app going to the background closes it; the computer puts the display back as
-  // the view's socket closes, and coming back lays it out again.
+  // One view: the agent shown, while the stage shows. Another agent, another computer or leaving the stage closes
+  // it; the computer puts the display back as the view's socket closes. The app going to the background pauses it
+  // (its picture stays, nothing streams) and coming back connects the same view again: the owner's 12-13 "it dies
+  // when Mewla is not in front, and reconnects when I come back" was a black page and a spinner for a whole new view.
   let bound = "";
+  let wasFront = true;
   effect(() => {
     const id = currentId();
     const server = opts.server();
     const front = inFront();
-    const on = opts.active() && front;
+    const on = opts.active();
     untracked(() => {
+      const back = front && !wasFront;
+      wasFront = front;
       const key = on && id && server ? `${server.id}|${id}` : "";
-      if (key === bound) return;
-      bound = key;
-      session()?.disconnect(front ? "stage" : "away");
-      typing.set(false);
-      if (!key || !server || !id) {
-        session.set(null);
+      if (key !== bound) {
+        bound = key;
+        session()?.disconnect("stage");
+        typing.set(false);
+        if (!key || !server || !id) {
+          session.set(null);
+          return;
+        }
+        // The view lays the agent's display out in its own shape, a phone's or a desktop's pane, as a Mac lays its own
+        // screen out for a phone (12-07: a desktop showed a Mac agent's 800x500 window as a short strip between black bands).
+        const next = new RemoteSession(server, { route: displayRoute(id), align: "center", reflow: true });
+        session.set(next);
+        if (front) next.connect();
         return;
       }
-      // The view lays the agent's display out in its own shape, a phone's or a desktop's pane, as a Mac lays its own
-      // screen out for a phone (12-07: a desktop showed a Mac agent's 800x500 window as a short strip between black bands).
-      const next = new RemoteSession(server, { route: displayRoute(id), align: "center", reflow: true });
-      session.set(next);
-      next.connect();
+      const current = session();
+      if (!current) return;
+      if (!front) {
+        typing.set(false);
+        current.pause();
+      } else if (back && !current.connected) current.connect(); // a view lost before it went away tries again too
     });
   });
   // A view whose socket drops before its picture shows, with no word from the computer, tries again by itself (twice):
@@ -407,7 +420,8 @@ function StagePicture(props: { stage: Stage; platform?: string; serverName: stri
                   <View class="px-4"><Notice testID="stage-locked" tone="warning" icon="lock" title={`${props.serverName} is locked`} action={props.ownScreen ? "Unlock" : undefined} onAction={() => props.ownScreen?.open()} /></View>
                 </If>
                 <RemoteView session={s} label={`Display of ${untracked(stage.current)?.name ?? ""}`} modifiers={modifiersFor(props.platform ?? "linux")} typing={stage.typing()} onTypingChange={stage.setTyping} />
-                <If when={s.phase() === "connecting"}><View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}><Spinner size={20} tone="onBlackSoft" /></View></If>
+                {/* Coming back: the last picture at once; dimmed, with the spinner, only once the new stream takes a while. */}
+                <If when={s.waits()}><View testID="stage-wait" class={`absolute inset-0 items-center justify-center${s.still() ? " bg-black/40" : ""}`} style={{ pointerEvents: "none" }}><Spinner size={20} tone="onBlackSoft" /></View></If>
                 <If when={s.phase() === "lost"}><View testID="stage-lost" class="absolute inset-0 items-center justify-center gap-3 bg-black px-8">
                     <Icon name="cloud-offline" size={36} tone="onBlack" />
                     <Text class="text-center text-title font-semibold text-white">Disconnected</Text>

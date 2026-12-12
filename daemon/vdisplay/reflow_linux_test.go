@@ -306,3 +306,68 @@ func TestTheFullViewKeepsTheLayoutWhenTheFloatUnderItGoes(t *testing.T) {
 		t.Fatalf("the page is %v, want the full view's upright shape", page)
 	}
 }
+
+// The person's app goes to the background (12-13): the view says so and closes; the window keeps its layout for the
+// view that comes back, and is put back only when nobody came back within the keep.
+func TestAViewGoneAwayKeepsTheLayoutForTheViewThatComesBack(t *testing.T) {
+	s := newService(t)
+	s.awayKeep = 150 * time.Millisecond
+	if _, err := s.Monitor(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeReflower{}
+	s.SetReflower(f)
+	s.Windows("w1", 1)
+	restored := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.restored
+	}
+	view, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := view.Fit(412, 760, 2.625); !r.On {
+		t.Fatalf("fit = %+v", r)
+	}
+	view.Away()
+	view.Close()
+	w := s.live("w1")
+	w.mu.Lock()
+	page := w.reflowed
+	w.mu.Unlock()
+	if page.Empty() || restored() != 0 {
+		t.Fatalf("away: page %v, put back %d times; want the layout kept", page, restored())
+	}
+	time.Sleep(50 * time.Millisecond)
+	back, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := back.Fit(412, 760, 2.625); !r.On {
+		t.Fatalf("the view that came back: %+v", r)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if restored() != 0 {
+		t.Fatalf("put back %d times while a view that came back has it", restored())
+	}
+	back.Away()
+	back.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for restored() != 1 {
+		if time.Now().After(deadline) {
+			t.Fatalf("not put back after the keep (%d)", restored())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// A view that simply ends (no away) still puts it back at once.
+	last, err := s.View("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last.Fit(412, 760, 2.625)
+	last.Close()
+	if restored() != 2 {
+		t.Fatalf("a view that ended without away: put back %d times, want 2", restored())
+	}
+}

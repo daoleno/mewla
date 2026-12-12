@@ -84,7 +84,15 @@ export function viewerHtml(): string {
 
 let html: string | null = null;
 
-export type RemotePhase = "connecting" | "live" | "lost";
+/** "paused": the app went away; the view keeps its last picture and connects again when the app comes back. */
+export type RemotePhase = "connecting" | "live" | "paused" | "lost";
+
+/**
+ * How long a view coming back shows its last picture, kept still, before it also shows that it is still connecting.
+ * A view on the same network is live again well within it; one through Mewla Relay takes about two seconds, and the
+ * wait then shows.
+ */
+export const STILL_QUIET_MS = 1_500;
 
 /** What the viewer page measures of the stream, once a second. */
 export interface ViewerStats {
@@ -103,6 +111,13 @@ const SEEN_EVERY_MS = 5_000;
  */
 export class RemoteSession {
   readonly phase = signal<RemotePhase>("connecting");
+  /** The viewer shows the last picture, still, until this connection's first frame (paused, or coming back). */
+  readonly still = signal(false);
+  /** Connecting has taken longer than STILL_QUIET_MS. */
+  private readonly overdue = signal(false);
+  private overdueTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The viewer shows a picture: the stream's, or the last one kept still. A close that does not keep it drops it. */
+  private pictured = false;
   readonly reason = signal<string | null>(null);
   readonly locked = signal(false);
   /** Every pong is a sample, even one as long as the last. */
@@ -179,6 +194,9 @@ export class RemoteSession {
       case "connected":
         this.stopDeadline?.();
         this.stopDeadline = null;
+        this.pictured = true;
+        this.stopOverdue();
+        this.still.set(false);
         if (!this.firstMs) this.firstMs = Math.max(1, Math.round(Date.now() - this.openedAt));
         this.phase.set("live");
         return;
@@ -226,14 +244,49 @@ export class RemoteSession {
     });
   }
 
+  /** The view's wait shows: connecting with no picture, or with the last one for longer than STILL_QUIET_MS. */
+  waits(): boolean {
+    return this.phase() === "connecting" && (!this.still() || this.overdue());
+  }
+
+  private stopOverdue(): void {
+    if (this.overdueTimer) clearTimeout(this.overdueTimer);
+    this.overdueTimer = null;
+    this.overdue.set(false);
+  }
+
+  /**
+   * The app went away (another app in front, a hidden window or tab): nothing streams, and the view keeps its last
+   * picture for when it comes back (`connect`). An agent display is told first, so it keeps its layout for this view
+   * a while instead of putting the page back at once: what the agent works on does not change for a glance away.
+   */
+  pause(): void {
+    const phase = untracked(this.phase);
+    if (phase === "paused" || phase === "lost") return;
+    if (this.options.reflow) this.connection?.control({ type: "away" });
+    this.disconnect("away", null, true);
+    this.still.set(this.pictured);
+    this.phase.set("paused");
+  }
+
   connect(): void {
-    this.disconnect("again");
+    // A picture showing (live, or kept still while away) stays until the new connection's first frame.
+    const held = this.pictured;
+    this.disconnect("again", null, true);
     const attempt = ++this.attempt;
     this.openedAt = Date.now();
     this.socketMs = 0;
     this.firstMs = 0;
     this.seenAt = 0;
     this.phase.set("connecting");
+    this.still.set(held);
+    this.stopOverdue();
+    if (held) {
+      this.overdueTimer = setTimeout(() => {
+        this.overdueTimer = null;
+        if (attempt === this.attempt) this.overdue.set(true);
+      }, STILL_QUIET_MS);
+    }
     this.reason.set(null);
     this.fitted = null;
     this.inputProblem.set("");
@@ -355,10 +408,18 @@ export class RemoteSession {
     }
   }
 
-  /** Ends the view; `cause` says who ended it, for the report of a view that ends before its picture shows. */
-  disconnect(cause = "closed", reason: string | null = null): void {
+  /**
+   * Ends the view; `cause` says who ended it, for the report of a view that ends before its picture shows. `hold`
+   * keeps the viewer's last picture (pause, connect); otherwise the picture goes.
+   */
+  disconnect(cause = "closed", reason: string | null = null, hold = false): void {
     if (this.connection) this.reportUnopened(this.connection, cause, reason);
     this.attempt++;
+    this.stopOverdue();
+    if (!hold) {
+      this.pictured = false;
+      this.still.set(false);
+    }
     if (this.reshapeTimer) clearTimeout(this.reshapeTimer);
     this.reshapeTimer = null;
     if (this.fitTimer) clearTimeout(this.fitTimer);
@@ -374,7 +435,7 @@ export class RemoteSession {
     this.reflow.set(NO_REFLOW);
     this.fitted = null;
     this.rtt.set(null);
-    if (connection) this.post([{ type: "close" }]);
+    if (connection || !hold) this.post([{ type: "close", hold }]);
   }
 
   private mac = false;

@@ -12,6 +12,12 @@ import (
 // person, who also keeps it by having it open in Screen) before it closes.
 const IdleClose = time.Hour
 
+// AwayKeep is how long a display keeps the layout of a view whose app went
+// away (Viewer.Away): the person who comes back within it finds the page as
+// they left it, and the agent's page is not laid out twice for a glance at
+// another app. Past it the page is put back, as when the view ends.
+const AwayKeep = 2 * time.Minute
+
 // WhyIdle is why Mewla closed a window nobody used for IdleClose, in the words
 // the person and the agent are told.
 const WhyIdle = "nobody used it for an hour"
@@ -145,8 +151,13 @@ type Viewer struct {
 	// Input passes the person's input, RFB client messages, to the display
 	// and tells the agent what they did (Relay). The agent is never paused for it.
 	Input func(src io.Reader) error
-	// Close ends the view; a layout it made (Fit) is put back.
+	// Close ends the view; a layout it made (Fit) is put back, or kept for
+	// AwayKeep when the view said Away.
 	Close func()
+	// Away, when set, says the person's app went to the background and this
+	// view ends for that: its layout outlives it for AwayKeep (the view that
+	// comes back lays nothing out again), unless another view fits first.
+	Away func()
 	// Fit lays the agent's display out for the person's view, width x height
 	// points at dpr pixels a point: the display takes the view's shape
 	// (ViewShape) and the browser window fills it. The newest view that fits

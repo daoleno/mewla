@@ -56,7 +56,9 @@ type Service struct {
 
 	// idleAfter closes a monitor nobody has used for that long (see SweepIdle);
 	// idleClosed is told first, to close the Worker's browser windows and say so.
-	idleAfter  time.Duration
+	idleAfter time.Duration
+	// awayKeep is AwayKeep, shorter in tests.
+	awayKeep   time.Duration
 	idleClosed func(worker, name, why string)
 	idleStop   chan struct{}
 	// evictable says whether a Worker's turn has ended, so its display may be
@@ -1003,6 +1005,7 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	id := w.nextView
 	w.mu.Unlock()
 	var once sync.Once
+	away := false // guarded by w.mu
 	changed, stopWatch := client.Watch()
 	input := func(src io.Reader) error {
 		return Relay(monitorInput{up: client, rect: rect}, src, func(in Input) {
@@ -1060,14 +1063,24 @@ func (s *Service) View(worker string) (*Viewer, error) {
 			w.notify[id] = f
 			w.mu.Unlock()
 		},
+		Away: func() {
+			w.mu.Lock()
+			away = true
+			w.mu.Unlock()
+		},
 		Close: func() {
 			once.Do(func() {
 				stopWatch()
 				w.mu.Lock()
 				delete(w.fits, id)
 				mine := w.fitter == id
+				keep := away
 				w.mu.Unlock()
-				if mine {
+				switch {
+				case mine && keep:
+					// The person's app went away: the layout stays for the view that comes back (AwayKeep).
+					s.keepLayout(w, id)
+				case mine:
 					// The view that laid the window out for itself hands the layout to the open view that asked
 					// last, or puts it back as it goes.
 					w.fitMu.Lock()
@@ -1083,6 +1096,32 @@ func (s *Service) View(worker string) (*Viewer, error) {
 			})
 		},
 	}, nil
+}
+
+// keepLayout keeps the layout of view id, gone while its app was away, for
+// awayKeep: a view that fits meanwhile takes it over as usual (the one that
+// came back, in the same shape, lays nothing out again); otherwise it is
+// taken back then, as if the view had just ended.
+func (s *Service) keepLayout(w *workerDisplay, id int) {
+	time.AfterFunc(s.awayKeepOr(), func() {
+		w.fitMu.Lock()
+		defer w.fitMu.Unlock()
+		w.mu.Lock()
+		still := w.fitter == id
+		w.mu.Unlock()
+		if still && s.current(w) {
+			s.takeLayoutBack(w)
+		}
+	})
+}
+
+func (s *Service) awayKeepOr() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.awayKeep > 0 {
+		return s.awayKeep
+	}
+	return AwayKeep
 }
 
 // viewFit is the shape one open view last asked its display to be laid out

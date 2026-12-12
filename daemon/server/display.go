@@ -154,7 +154,8 @@ func validDisplayAction(action string) bool {
 // (never what they typed), which is never paused for it. A
 // {"type":"fit","width":w,"height":h,"dpr":d} message lays the agent's display
 // out for the person's view (the newest view that asked has it; width 0, or the
-// view ending, puts it back); the socket answers {"type":"reflow","on":bool,"host":"…"}
+// view ending, puts it back; a view that said {"type":"away"} first, its app
+// gone to the background, leaves it for vdisplay.AwayKeep); the socket answers {"type":"reflow","on":bool,"host":"…"}
 // then and whenever that changes. When the person's input cannot reach the
 // page it says {"type":"input","problem":"…"} (an empty problem once it can
 // again), and on a Mac {"type":"state","locked":bool} when the view opens and
@@ -286,6 +287,11 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 				}
 			case "ping":
 				sendJSON(map[string]any{"type": "pong", "t": msg.T})
+			case "away":
+				// The person's app went to the background; this socket closes next, and the layout outlives it a while.
+				if view.Away != nil {
+					view.Away()
+				}
 			case "seen":
 				summary.seenMessage(data)
 			case "fit":

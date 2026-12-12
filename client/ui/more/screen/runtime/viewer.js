@@ -27,6 +27,7 @@ const STYLE = `
 .mewla-screen{position:absolute;inset:0;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .mewla-screen video.picture{position:absolute;left:0;top:0;margin:0!important;transform-origin:0 0}
 .mewla-screen video.picture{outline:none;background:#000;object-fit:fill;pointer-events:none}
+.mewla-screen canvas.still{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}
 .mewla-screen .cover{position:absolute;inset:0;background:#000;z-index:1;pointer-events:none}
 .mewla-screen .touch{position:absolute;inset:0;touch-action:none;z-index:2}
 .mewla-screen .cursor{position:absolute;left:0;top:0;width:18px;height:24px;display:none;pointer-events:none;z-index:3;margin:-1px 0 0 -1px;transform-origin:1px 1px}
@@ -85,6 +86,11 @@ export function mountScreenViewer(container, post) {
   let video = null;
   let keyboard = null;
   let picture = null;
+  // A picture has been shown since the stream began.
+  let shown = false;
+  // The last picture, kept still while the view is paused (the app away) and while its next connection comes up:
+  // coming back shows it at once instead of black, until the new stream's first frame takes its place.
+  let still = null;
   let fbW = 0;
   let fbH = 0;
   const control = new TouchControl({ handle: true });
@@ -129,7 +135,9 @@ export function mountScreenViewer(container, post) {
   // ---- view and pointer ------------------------------------------------------
 
   function applyView() {
-    if (picture) picture.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.s})`;
+    const transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.s})`;
+    if (picture) picture.style.transform = transform;
+    if (still) still.style.transform = transform;
     drawPointer();
     drawZoom();
   }
@@ -535,7 +543,8 @@ export function mountScreenViewer(container, post) {
     // ---- lifecycle -----------------------------------------------------------
 
   function pictureSized(width, height) {
-    if (width === fbW && height === fbH) return;
+    // The same size (a stream again, over the picture kept still): the new video takes the view as it is.
+    if (width === fbW && height === fbH) return applyView();
     fbW = width;
     fbH = height;
     // A new picture (a window laid out for the phone, or put back): nothing aimed at the old one counts.
@@ -572,7 +581,9 @@ export function mountScreenViewer(container, post) {
         onDrawn();
         if (!connected && fbW) {
           connected = true;
+          shown = true;
           cover.style.display = "none";
+          dropStill();
           post({ type: "connected", width: fbW, height: fbH });
         }
       },
@@ -590,30 +601,66 @@ export function mountScreenViewer(container, post) {
     keyboard.grab();
   }
 
+  // The video's picture now, drawn into a canvas in its place (same size and transform), over a new stream's video
+  // until that one shows its first frame. False when there is none to keep.
+  function holdPicture(element) {
+    if (!shown || !fbW || !fbH || element.readyState < 2) return false;
+    try {
+      const canvas = doc.createElement("canvas");
+      canvas.className = "still";
+      canvas.width = fbW;
+      canvas.height = fbH;
+      canvas.style.width = `${fbW}px`;
+      canvas.style.height = `${fbH}px`;
+      canvas.style.transform = element.style.transform;
+      canvas.getContext("2d").drawImage(element, 0, 0, fbW, fbH);
+      dropStill();
+      root.insertBefore(canvas, overlay);
+      still = canvas;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function dropStill() {
+    if (!still) return;
+    still.remove();
+    still = null;
+  }
+
   let opening = 0;
   function open() {
-    close(false);
+    // A connection again: the picture there is stays until the new one shows.
+    close(false, true);
     ++opening;
     startVideo();
   }
 
-  function close(notify) {
+  function close(notify, hold) {
     opening++;
     if (keyboard) {
       try { keyboard.ungrab(); } catch {}
       keyboard = null;
     }
-    if (!video) return;
     const old = video;
     video = null;
     picture = null;
-    cover.style.display = "";
-    fbW = fbH = 0;
     buttons = 0;
     clearTimeout(timer);
-    control.picture(0, 0);
+    const kept = !!hold && ((old && holdPicture(old.element)) || still !== null);
+    shown = false;
+    if (!kept) {
+      dropStill();
+      cover.style.display = "";
+      if (fbW || fbH) {
+        fbW = fbH = 0;
+        control.picture(0, 0);
+      }
+    }
     drawPointer();
     drawZoom();
+    if (!old) return;
     old.close();
     if (notify) post({ type: "disconnected", clean: true });
   }
@@ -621,7 +668,7 @@ export function mountScreenViewer(container, post) {
   function handle(message) {
     switch (message.type) {
       case "open": open(); break;
-      case "close": close(false); break;
+      case "close": close(false, !!message.hold); break;
       case "text": if (live()) typeText(message.text, message.mods); break;
       case "key": if (live()) withModifiers(message.mods, () => sendKey(keysymNamed(message.key), null)); break;
       case "signal": if (video) video.signal(message.signal); break;

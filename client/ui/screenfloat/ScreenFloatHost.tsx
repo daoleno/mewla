@@ -395,13 +395,14 @@ function RemoteContent(props: RemoteContentProps) {
       }, delay);
     });
   });
-  // A phone that leaves the app (a Mac window hidden or minimized) gives its viewers up; coming back reconnects them, afresh.
+  // A phone that leaves the app (a Mac window hidden or minimized) pauses its view: nothing streams and the last picture
+  // stays; coming back connects it again (an agent's display kept its layout meanwhile).
   effect(() => {
     const active = inFront();
     untracked(() => {
       cancelRetry();
-      if (!active) session.lose(null);
-      else if (session.phase() === "lost") {
+      if (!active) session.pause();
+      else if (session.phase() === "lost" || session.phase() === "paused") {
         failures = 0;
         session.connect();
       }
@@ -445,9 +446,13 @@ function RemoteContent(props: RemoteContentProps) {
           </View>
           {/* Until the picture comes (again), or while the agent's display has nothing on it yet: the agent's mark on the
               window's own black, with a spinner while it connects. It reconnects by itself or the window closes. */}
-          <If when={session.phase() !== "live" || props.source().blank}><View testID="screen-float-cover" class="absolute inset-x-0 top-0 items-center justify-center gap-2 bg-black" style={{ height: picture().height, pointerEvents: "none" }}>
+          <If when={(session.phase() !== "live" && !session.still()) || props.source().blank}><View testID="screen-float-cover" class="absolute inset-x-0 top-0 items-center justify-center gap-2 bg-black" style={{ height: picture().height, pointerEvents: "none" }}>
               <View class="size-9 items-center justify-center rounded-full bg-white/15"><Text class="text-body font-bold text-white">{Array.from(props.source().title.trim())[0]?.toUpperCase() ?? "A"}</Text></View>
               <If when={session.phase() !== "live"}><Spinner size={16} tone="onBlackSoft" /></If>
+            </View></If>
+          {/* Coming back: the last picture, still, and a spinner only once that takes a while. */}
+          <If when={session.still() && session.waits() && !props.source().blank}><View class="absolute inset-x-0 top-0 items-center justify-center bg-black/40" style={{ height: picture().height, pointerEvents: "none" }}>
+              <Spinner size={16} tone="onBlackSoft" />
             </View></If>
         </View>
       )}
