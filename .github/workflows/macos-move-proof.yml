@@ -275,6 +275,10 @@ jobs:
           ls "$HOME/Library/Application Support/com.daoleno.mewla" || true
           mkdir -p "$RUNNER_TEMP/serve"; cp "$RUNNER_TEMP/new/serve-$SERVE"/* "$RUNNER_TEMP/serve/"
           python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/serve" > "$RUNNER_TEMP/serve.log" 2>&1 &
+          # Up before anything looks: the window's Update checks once, at once (the first run's v0.4.71 leg pressed it
+          # a second before the server listened, found nothing and never looked again).
+          for i in $(seq 1 30); do curl -fsS --max-time 1 http://127.0.0.1:8765/latest.json >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8765/latest.json | jq -c '{id, version}'
           echo "$(date -u +%T) $FROM paired; $NEW_VERSION ($SERVE) published on loopback" | tee -a "$RUNNER_TEMP/timeline.txt"
       - name: The move, by the ${{ matrix.leg.how }}
         run: |
