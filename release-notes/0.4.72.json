@@ -1,0 +1,9 @@
+{
+  "version": "0.4.72",
+  "date": "2026-12-12",
+  "highlights": [],
+  "fixes": [
+    "When Brain's agent needs you to sign in, your chat stays and Open terminal sits by the composer.",
+    "Coming back to Mewla no longer drops a healthy connection to your computer."
+  ]
+}
