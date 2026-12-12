@@ -165,6 +165,9 @@ func (a *controlApp) handleRemoteWorkerSpawn(req control.Request, computer strin
 			}
 		}
 		if sendErr != nil && watcher.InputOutcomeFromError(sendErr) != watcher.InputAmbiguous {
+			// What the Session waits on is read before it is closed: a
+			// remote spawn said only "agent input not ready" (12-12).
+			sendErr = a.withBlockedCause(spawned.ID, spawned.Command, sendErr)
 			killErr := a.watcher.KillSession(spawned.ID)
 			a.recordSpawnWorkFailure(ownedWork, sendErr, autoCreated && killErr == nil)
 			return control.ErrorResponse("send_prompt_failed", errors.Join(sendErr, killErr).Error())

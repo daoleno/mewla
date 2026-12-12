@@ -12,6 +12,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -279,14 +280,11 @@ func (w *Watcher) resolveLaunchIdentity(
 		}
 		return identity, ok
 	}
-	dismissed := false
+	answered := map[string]bool{}
 	identity, known, stillLaunching := resolveTargetIdentityLaunching(
 		resolver, sessionID, command, timeout,
 		func(shell targetProcessIdentity) {
-			if dismissed {
-				return
-			}
-			dismissed = w.dismissLaunchShellPrompt(sessionID, shell, resolver)
+			w.answerLaunchShellPrompt(sessionID, shell, resolver, answered)
 		},
 		func() bool { return ended },
 	)
@@ -297,28 +295,60 @@ func (w *Watcher) resolveLaunchIdentity(
 		return targetProcessIdentity{}, definitelyNotSubmitted(receipt, ErrSessionEnded)
 	}
 	if stillLaunching {
-		return targetProcessIdentity{}, workerInputNotReadyFor(receipt, command)
+		return targetProcessIdentity{}, definitelyNotSubmitted(receipt, w.launchShellHolds(sessionID, command))
 	}
 	return targetProcessIdentity{}, definitelyNotSubmitted(receipt, fmt.Errorf("target provider could not be proven"))
 }
 
-// dismissLaunchShellPrompt answers a zsh new-user prompt that holds the launch
-// shell, with the key that quits and changes nothing. It reports whether the
-// key was sent.
-func (w *Watcher) dismissLaunchShellPrompt(
+// answerLaunchShellPrompt answers a question the launch shell's startup files
+// ask before the program runs (zsh's new-user wizard, Oh My Zsh's update
+// question) with the key that changes nothing, once per question: answered
+// keeps which were. A question it does not know is left for
+// launchShellHolds to name.
+func (w *Watcher) answerLaunchShellPrompt(
 	sessionID string,
 	shell targetProcessIdentity,
 	resolver func(string) (targetProcessIdentity, bool),
-) bool {
+	answered map[string]bool,
+) {
 	_, capturePane, _ := w.pollReaders()
 	content, alive, _ := capturePane(sessionID)
-	if !alive || !isZshNewUserPrompt(content) {
-		return false
+	if !alive {
+		return
+	}
+	name, key := launchShellPrompt(content)
+	if name == "" || answered[name] {
+		return
 	}
 	if guardTargetIdentity(resolver, sessionID, shell) != nil {
-		return false
+		return
 	}
-	return w.sessions().sendKeys(sessionID, zshNewUserQuitKey) == nil
+	if w.sessions().sendKeys(sessionID, key) == nil {
+		answered[name] = true
+		logger.Info("answered a launch shell's startup question", applog.Session(sessionID), "question", name, "answer", key)
+	}
+}
+
+// launchShellHoldsLineMax bounds the screen line a not-ready error quotes.
+const launchShellHoldsLineMax = 200
+
+// launchShellHolds is the not-ready error of a launch whose shell never
+// started the program: it quotes the last line the shell drew, which is what
+// it waits on when its startup files ask something (12-12: an Oh My Zsh update
+// question read only as "agent input not ready").
+func (w *Watcher) launchShellHolds(sessionID, command string) error {
+	base := fmt.Errorf("%w for %q", ErrWorkerInputNotReady, command)
+	_, capturePane, _ := w.pollReaders()
+	content, _, _ := capturePane(sessionID)
+	tail := lastNonEmptyLines(content, 1)
+	if len(tail) == 0 {
+		return fmt.Errorf("%w: its login shell had not started %s and drew nothing", base, commandExecutableBase(command))
+	}
+	line := tail[0]
+	if runes := []rune(line); len(runes) > launchShellHoldsLineMax {
+		line = string(runes[:launchShellHoldsLineMax]) + "…"
+	}
+	return fmt.Errorf("%w: its login shell had not started %s; the shell's screen ends with %q", base, commandExecutableBase(command), line)
 }
 
 func isTransientLaunchShell(command string) bool {
@@ -4753,7 +4783,33 @@ func workerLaunchEnvironment(opts CreateSessionOptions) []string {
 			baseEnv = append(baseEnv, key+"="+opts.Env[key])
 		}
 	}
-	return sessionEnvironment(baseEnv)
+	return withLaunchShellQuiet(sessionEnvironment(baseEnv), strings.TrimSpace(opts.Command) != "")
+}
+
+// launchShellQuietEnv keeps a login shell's startup files from asking a
+// question before a Session's program runs: nobody is at a launch shell to
+// answer it, so the program never starts. DISABLE_AUTO_UPDATE turns Oh My
+// Zsh's update check off (its "Would you like to update? [Y/n]" held a Claude
+// Worker on a Mac, 12-12); the person's own shells still check. A value the
+// person set is kept. A question that still comes (a startup file that sets
+// the update mode itself, one Mewla does not know) is answered or named by
+// the launch wait: see launchShellPrompt and resolveLaunchIdentity.
+var launchShellQuietEnv = []string{"DISABLE_AUTO_UPDATE=true"}
+
+// withLaunchShellQuiet adds launchShellQuietEnv to a Session that runs a
+// program; a Session that is only a shell is the person's and stays as it is.
+func withLaunchShellQuiet(env []string, runsProgram bool) []string {
+	if !runsProgram {
+		return env
+	}
+	for _, quiet := range launchShellQuietEnv {
+		key, _, _ := strings.Cut(quiet, "=")
+		if !slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, key+"=") }) {
+			env = append(env, quiet)
+		}
+	}
+	sort.Strings(env)
+	return env
 }
 
 func buildWindowCommandForShell(shellPath, command string) string {

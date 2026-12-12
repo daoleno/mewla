@@ -77,6 +77,13 @@ is more than 5 minutes off the computer's: fix the clock. For
   `PATH` your login shell sets for nvm, fnm, volta, bun, npm, mise or asdf.
 - If the tray says Brain's session "is open but not ready", the agent is
   showing a sign-in or first-run question. Answer it with **Open terminal**.
+- An agent starts through your login shell (`zsh -i -l`, say), so a question
+  your shell's startup files ask comes first. Mewla turns Oh My Zsh's update
+  check off for agent launches (`DISABLE_AUTO_UPDATE=true`, unless you set
+  it). It answers zsh's new-user wizard and Oh My Zsh's update question with
+  the key that changes nothing. Any other question stops the launch, and the
+  error quotes the line your shell showed: make that startup file quiet when
+  nobody is at the terminal.
 - If you have `~/.mewla/executors.toml`, check its commands for typos, then
   restart `mewla`.
 

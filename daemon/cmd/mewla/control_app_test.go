@@ -2564,3 +2564,31 @@ func TestAWorkerIsNamedByTheStartOfItsID(t *testing.T) {
 		t.Fatalf("a start naming none = %#v", resp)
 	}
 }
+
+// 12-12: a Claude Worker spawned on a Mac sat at Oh My Zsh's update question
+// in its launch shell; the spawn said only "agent input not ready". A remote
+// spawn now reads the Session's screen before closing it, as a local one does.
+// A Mac daemon that already quotes the screen in its error is not repeated.
+func TestWithBlockedCauseNamesALaunchShellQuestionOnce(t *testing.T) {
+	const command = "claude --model claude-sonnet-5-5 --effort medium --permission-mode bypassPermissions --session-id 40b8573a"
+	const screen = "\n[oh-my-zsh] Would you like to update? [Y/n] \n"
+	fw := newFakeControlWatcher()
+	app := &controlApp{watcher: blockedAtLaunchWatcher{fw, screen}}
+	id, err := app.watcher.CreateSession("", watcher.CreateSessionOptions{Command: command})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An older daemon on the other computer: the bare not-ready error.
+	bare := fmt.Errorf("Session input was definitely not submitted: %w for %q", watcher.ErrWorkerInputNotReady, command)
+	got := app.withBlockedCause(id, command, bare)
+	if !errors.Is(got, watcher.ErrWorkerInputNotReady) ||
+		!strings.HasSuffix(got.Error(), "(the Session is waiting on its screen: [oh-my-zsh] Would you like to update? [Y/n])") {
+		t.Fatalf("bare error: %v", got)
+	}
+	// This daemon's watcher already names the shell's screen.
+	quoted := fmt.Errorf("%w for %q: its login shell had not started claude; the shell's screen ends with %q",
+		watcher.ErrWorkerInputNotReady, command, "[oh-my-zsh] Would you like to update? [Y/n]")
+	if got := app.withBlockedCause(id, command, quoted); got != quoted {
+		t.Fatalf("screen named twice: %v", got)
+	}
+}

@@ -91,5 +91,9 @@ func (a *controlApp) withBlockedCause(workerID, command string, err error) error
 	if state != classifier.StateBlocked || strings.TrimSpace(summary) == "" {
 		return err
 	}
+	if strings.Contains(err.Error(), strings.TrimSpace(summary)) {
+		// The error already quotes that screen (a launch shell's question).
+		return err
+	}
 	return &blockedCauseError{err: err, summary: strings.TrimSpace(summary)}
 }

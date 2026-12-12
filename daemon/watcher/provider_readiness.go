@@ -179,6 +179,40 @@ func isZshNewUserPrompt(content string) bool {
 	return strings.Contains(content, "zsh-newuser-install") && zshNewUserQuitRe.MatchString(content)
 }
 
+// ohMyZshUpdateQuestion is the question Oh My Zsh's update check asks in an
+// interactive shell once its update interval (13 days by default) has passed
+// and its remote has new commits. It holds `zsh -i -l -c <agent>` until a key
+// is read, so the agent never starts: a Claude Worker on a Mac waited there
+// until its 45 s handoff ran out, twice, 12-12.
+const ohMyZshUpdateQuestion = "[oh-my-zsh] Would you like to update? [Y/n]"
+
+// ohMyZshUpdateSkipKey answers that question with a key that is neither yes
+// (y, Y, Enter: run the update) nor no (n, N: postpone it, written to the
+// person's update stamp): Oh My Zsh prints its "update manually" reminder and
+// changes nothing, so the person is asked again in their own next shell.
+const ohMyZshUpdateSkipKey = "q"
+
+// isOhMyZshUpdatePrompt reports whether the pane's last line is that
+// question, still unanswered. The reminder Oh My Zsh prints instead in
+// reminder mode ("It's time to update!") waits for nobody and is not it.
+func isOhMyZshUpdatePrompt(content string) bool {
+	tail := lastNonEmptyLines(content, 1)
+	return len(tail) == 1 && tail[0] == ohMyZshUpdateQuestion
+}
+
+// launchShellPrompt names a question a login shell's own startup files ask
+// before the launch command runs, and the key that answers it changing
+// nothing; "" for any other screen.
+func launchShellPrompt(content string) (name, key string) {
+	switch {
+	case isZshNewUserPrompt(content):
+		return "zsh-newuser-install", zshNewUserQuitKey
+	case isOhMyZshUpdatePrompt(content):
+		return "oh-my-zsh update", ohMyZshUpdateSkipKey
+	}
+	return "", ""
+}
+
 func isCodexStartupReady(content string) bool {
 	normalized := strings.ReplaceAll(content, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
