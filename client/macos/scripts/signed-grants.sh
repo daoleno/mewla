@@ -17,29 +17,31 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 db="/Library/Application Support/com.apple.TCC/TCC.db"
 app=/Applications/Mewla.app
+# The app's id (ai.mewla; com.daoleno.mewla for a release before the move to Mewla's own team): its TCC rows and jobs.
+app_id() { /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist" 2>/dev/null || echo ai.mewla; }
 cli="$app/Contents/Helpers/mewla"
 log="$out/signed.txt"
 : > "$log"
 say() { echo "== $*" | tee -a "$log"; }
 tcc_reload() { sudo killall tccd 2>/dev/null || true; killall tccd 2>/dev/null || true; sleep 2; }
-rows() { sudo sqlite3 "$db" "select service, client, client_type, auth_value from access where client = 'com.daoleno.mewla' or client like '$app/%';"; }
+rows() { sudo sqlite3 "$db" "select service, client, client_type, auth_value from access where client = '$(app_id)' or client like '$app/%';"; }
 requirement() { # app → hex csreq of its designated requirement
   codesign -d -r- "$1" 2>/dev/null | sed -n 's/^#* *designated => //p' > "$work/req.txt"
   csreq -r "$work/req.txt" -b "$work/req.bin"
   xxd -p "$work/req.bin" | tr -d '\n'
 }
 row() { # service auth csreq-hex
-  sudo sqlite3 "$db" "insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags, last_modified) values ('$1', 'com.daoleno.mewla', 0, $2, 3, 1, X'$3', 0, strftime('%s','now'));"
+  sudo sqlite3 "$db" "insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags, last_modified) values ('$1', '$(app_id)', 0, $2, 3, 1, X'$3', 0, strftime('%s','now'));"
 }
 install_dmg() { # dmg
-  osascript -e 'tell application id "com.daoleno.mewla" to quit' >/dev/null 2>&1 || true
+  osascript -e "tell application id \"$(app_id)\" to quit" >/dev/null 2>&1 || true
   for _ in $(seq 1 30); do pgrep -f "^$app/Contents/MacOS/Mewla$" >/dev/null || break; sleep 1; done
   hdiutil attach -readonly -nobrowse -mountpoint "$work/image" "$1" >/dev/null
   sudo rm -rf "$app"
   ditto "$work/image/Mewla.app" "$app"
   hdiutil detach "$work/image" >/dev/null
 }
-job() { launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" 2>/dev/null || true; }
+job() { launchctl print "gui/$(id -u)/$(app_id).daemon" 2>/dev/null || true; }
 # What macOS answers a launchd job of the given program (the daemon's own shape), never this shell (pre-granted).
 shape() { # label program args...
   local label=$1; shift
@@ -78,7 +80,7 @@ say "installed $(defaults read "$app/Contents/Info.plist" CFBundleShortVersionSt
 codesign -dv --verbose=2 "$app" 2>&1 | grep -E "Authority=Developer ID|TeamIdentifier" | tee -a "$log"
 old_req=$(requirement "$app")
 cp "$work/req.txt" "$out/requirement-0.4.25.txt"
-sudo sqlite3 "$db" "delete from access where client = 'com.daoleno.mewla' or client like '$app/%';"
+sudo sqlite3 "$db" "delete from access where client = '$(app_id)' or client like '$app/%';"
 row kTCCServiceScreenCapture 2 "$old_req"; tcc_reload
 say "rows: $(rows | tr '\n' ' ')"
 open -g "$app"
@@ -111,7 +113,7 @@ say "daemon: $(grants)"
 shape new-app-host "$app/Contents/MacOS/Mewla" --daemon screen preflight
 
 say "3. Accessibility: Allow in Settings › Privacy & access, then given to Mewla.app"
-osascript -e 'tell application id "com.daoleno.mewla" to quit' >/dev/null 2>&1 || true
+osascript -e "tell application id \"$(app_id)\" to quit" >/dev/null 2>&1 || true
 for _ in $(seq 1 30); do pgrep -f "^$app/Contents/MacOS/Mewla$" >/dev/null || break; sleep 1; done
 mkdir -p "$work/data"
 open --env "MEWLA_APP_DATA_DIR=$work/data" --env 'MEWLA_APP_DEV_SCRIPT={"settings":"access","allow":"accessibility"}' "$app"

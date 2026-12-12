@@ -165,7 +165,7 @@ jobs:
           ditto "$RUNNER_TEMP/image/Mewla.app" /Applications/Mewla.app
           hdiutil detach "$RUNNER_TEMP/image"
           open -g /Applications/Mewla.app
-          job="gui/$(id -u)/com.daoleno.mewla.installed-daemon"
+          job="gui/$(id -u)/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' /Applications/Mewla.app/Contents/Info.plist 2>/dev/null || echo ai.mewla).installed-daemon"
           for i in $(seq 1 240); do
             launchctl print "$job" 2>/dev/null | grep -q "program = /Applications/Mewla.app/Contents/Helpers/mewla" \
               && curl -fsS http://127.0.0.1:9876/health >/dev/null 2>&1 && test -e "$HOME/.mewla/mac-app-takeover.complete" && break
@@ -180,12 +180,12 @@ jobs:
       - name: This build over it moves the job onto the app's executable
         run: |
           set -euo pipefail
-          osascript -e 'tell application id "com.daoleno.mewla" to quit' || true
+          osascript -e 'quit app "Mewla"' || true
           for i in $(seq 1 30); do pgrep -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" >/dev/null || break; sleep 1; done
           sudo rm -rf /Applications/Mewla.app
           ditto -x -k "$RUNNER_TEMP/new/Mewla.zip" /Applications
           open -g /Applications/Mewla.app
-          job="gui/$(id -u)/com.daoleno.mewla.installed-daemon"
+          job="gui/$(id -u)/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' /Applications/Mewla.app/Contents/Info.plist 2>/dev/null || echo ai.mewla).installed-daemon"
           for i in $(seq 1 240); do
             launchctl print "$job" 2>/dev/null | grep -q "program = /Applications/Mewla.app/Contents/MacOS/Mewla" \
               && launchctl print "$job" | grep -q "state = running" && curl -fsS http://127.0.0.1:9876/health >/dev/null 2>&1 && break
@@ -205,7 +205,7 @@ jobs:
       - name: What the app and launchd said
         if: always()
         run: |
-          find "$HOME/Library" -path '*com.daoleno.mewla*' -name '*.log*' 2>/dev/null | while read -r f; do echo "== $f"; grep -E "takeover|WARN" "$f" | tail -40; done
+          find "$HOME/Library" \( -path '*com.daoleno.mewla*' -o -path '*ai.mewla*' \) -name '*.log*' 2>/dev/null | while read -r f; do echo "== $f"; grep -E "takeover|WARN" "$f" | tail -40; done
           tail -40 "$HOME/.mewla/logs/launchd.log" 2>/dev/null || true
 
   # The Developer ID build (macos-release.yml's proof A, notarized): Mewla.app's rows alone give both grants, and a

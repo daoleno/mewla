@@ -9,6 +9,8 @@ pub const APP_SIGNER: &str = "ai.mewla";
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Job {
     pub running: bool,
+    /// `pid = …`: the job's process while it runs.
+    pub pid: Option<u32>,
     /// `program = …`, an absolute path (the installed job's).
     pub program: Option<String>,
     /// `program identifier = …` without its mode (the bundle job's, relative to the app).
@@ -26,7 +28,9 @@ pub fn read(listing: &str) -> Job {
         if line == "\tstate = running" {
             job.running = true;
         } else if line.starts_with('\t') && !line.starts_with("\t\t") {
-            if let Some(program) = trimmed.strip_prefix("program = ") {
+            if let Some(pid) = trimmed.strip_prefix("pid = ") {
+                job.pid = pid.parse().ok();
+            } else if let Some(program) = trimmed.strip_prefix("program = ") {
                 job.program = Some(program.to_owned());
             } else if let Some(id) = trimmed.strip_prefix("program identifier = ") {
                 job.program_identifier = Some(id.split(" (mode:").next().unwrap_or(id).to_owned());
@@ -107,6 +111,17 @@ mod tests {
         let old = OWNER.replace("\tprogram = /Applications/Mewla.app/Contents/MacOS/Mewla", "\tprogram = /Applications/Mewla.app/Contents/Helpers/mewla");
         let old = old.replace("\tlast exit code = 78: EX_CONFIG\n", "").replace("com.daoleno.mewla.daemon\"", "ai.mewla\"");
         assert_eq!(stale(&read(&old), HOST).as_deref(), Some("it runs /Applications/Mewla.app/Contents/Helpers/mewla"));
+    }
+
+    #[test]
+    fn a_running_jobs_pid_is_read_and_a_refused_one_has_none() {
+        let running = OWNER.replace("\tstate = spawn scheduled", "\tstate = running\n\tpid = 4242");
+        let job = read(&running);
+        assert!(job.running);
+        assert_eq!(job.pid, Some(4242));
+        let refused = read(OWNER);
+        assert!(!refused.running && refused.ex_config);
+        assert_eq!(refused.pid, None, "a stale job ran no daemon: nothing to wait for");
     }
 
     #[test]

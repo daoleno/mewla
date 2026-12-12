@@ -384,21 +384,34 @@ fn unregister_label(label: &str) -> Result<(), String> {
 /// Management may load a stale one again at login, and launchd would refuse it (EX_CONFIG: its launch constraint
 /// names the other team's app).
 fn retire_legacy_jobs(said: &mut Vec<String>) -> Result<bool, String> {
-    let mut found = false;
+    let mut ran = false;
     for label in LEGACY_LABELS {
         let target = format!("{}/{label}", domain());
         let Some(listing) = launchd_listing(&target) else { continue };
-        found = true;
-        said.push(format!("the app before the move left {label}: {}; booting it out", launchjob::describe(&launchjob::read(&listing))));
+        let job = launchjob::read(&listing);
+        said.push(format!("the app before the move left {label}: {}; booting it out", launchjob::describe(&job)));
         let _ = launchctl(&["bootout", &target]);
         if !wait(60, || launchd_listing(&target).is_none()) {
-            return Err(format!("could not boot out {label}"));
+            if job.running {
+                return Err(format!("could not boot out {label}"));
+            }
+            said.push(format!("{label} is still listed; it runs nothing, so this app goes on"));
+            continue;
+        }
+        // Only a job that ran a daemon hands one over; a stale one (refused, EX_CONFIG) ran nothing, and this app's
+        // daemon may well be answering already.
+        if let Some(pid) = job.pid.filter(|_| job.running) {
+            if !wait(60, || !process_alive(pid)) {
+                return Err(format!("the daemon of {label} (pid {pid}) did not stop"));
+            }
+            ran = true;
         }
     }
-    if found && !wait(60, || health().is_none()) {
-        return Err("the daemon of the app before the move did not stop".into());
-    }
-    Ok(found)
+    Ok(ran)
+}
+
+fn process_alive(pid: u32) -> bool {
+    Command::new("/bin/kill").args(["-0", &pid.to_string()]).status().is_ok_and(|s| s.success())
 }
 
 fn restore(legacy: &Path, label: &str, pending: &Path) -> Result<(), String> {

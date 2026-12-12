@@ -120,12 +120,12 @@ jobs:
           for i in $(seq 1 60); do grep -q "takeover: mewla restart\|takeover: launchd" "$data"/logs/* 2>/dev/null && break; sleep 1; done
           sleep 5
           grep -h "takeover\|start at login" "$data"/logs/* | cut -c1-220 || true
-          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "program|parent bundle|state =|last exit|signing-identifier|team-identifier" || true
+          launchctl print "gui/$(id -u)/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' /Applications/Mewla.app/Contents/Info.plist 2>/dev/null || echo ai.mewla).daemon" | grep -E "program|parent bundle|state =|last exit|signing-identifier|team-identifier" || true
           pkill -f "$RUNNER_TEMP/app/Mewla.app/Contents/MacOS/Mewla" || true
           pkill -f "Mewla.app/Contents/Helpers/mewla" || true
           sleep 2
           rm -rf "$RUNNER_TEMP/app" "$RUNNER_TEMP/release"
-          sudo -n sfltool dumpbtm 2>/dev/null | grep -B2 -A8 "com.daoleno.mewla" | grep -E "Identifier|URL|Generation|Disposition" || true
+          sudo -n sfltool dumpbtm 2>/dev/null | grep -i -B2 -A8 "mewla" | grep -E "Identifier|URL|Generation|Disposition" || true
       # Before 0.4.26 the app's job ran the bare helper, and launchd keeps the launch constraint of a job's first
       # registration (its signer com.daoleno.mewla.daemon): the app after it is refused (EX_CONFIG) until its job is
       # registered anew (the owner's Mac, 11-24).
@@ -140,9 +140,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/before"
           gh release download "$BEFORE" --repo "$GITHUB_REPOSITORY" --pattern 'Mewla-macos-arm64.dmg' --dir "$RUNNER_TEMP/before"
           LAUNCH_WAIT=60 client/macos/scripts/release-launch.sh "$RUNNER_TEMP/before/Mewla-macos-arm64.dmg" "${BEFORE#v}" "$RUNNER_TEMP/before-launch" || true
-          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "program|state =|signing-identifier|last exit" || true
+          launchctl print "gui/$(id -u)/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' /Applications/Mewla.app/Contents/Info.plist 2>/dev/null || echo ai.mewla).daemon" | grep -E "program|state =|signing-identifier|last exit" || true
           # The update replaces the app while its daemon runs on.
-          osascript -e 'tell application id "com.daoleno.mewla" to quit' || true
+          osascript -e 'quit app "Mewla"' || true
           for i in $(seq 1 20); do pgrep -f '/Applications/Mewla.app/Contents/MacOS/Mewla$' > /dev/null || break; sleep 1; done
           pkill -f '/Applications/Mewla.app/Contents/MacOS/Mewla$' || true
           curl -fsS http://127.0.0.1:9876/health || echo "the older daemon does not answer"

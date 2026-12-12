@@ -159,7 +159,7 @@ try {
   await until("existing phone route did not show its QR directly", () => inspect("qr").status === 0);
   esc();
   socket.close();
-  const daemonJob = `gui/${process.getuid!()}/com.daoleno.mewla.daemon`;
+  const daemonJob = `gui/${process.getuid!()}/ai.mewla.daemon`;
   execFileSync("launchctl", ["kickstart", "-k", daemonJob], { timeout: 60_000 });
   const known = { serverUrl: phone.url, daemonId: phone.daemonId, daemonPublicKey: phone.daemonPublicKey };
   await until("old phone did not authenticate after restart", async () => !!(await confirmPairedDevice(known).catch(() => null)), 90);

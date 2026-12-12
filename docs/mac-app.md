@@ -59,7 +59,13 @@ Accessibility and Screen Recording.
 - **This Mac** is always one of the app's computers, with no pairing step. If
   its daemon is not running, This Mac says so and why.
 - The `mewla` [command](cli.md) is linked into `~/.local/bin/mewla`.
-- The daemon's keys are in your login Keychain under `com.daoleno.mewla`.
+- The daemon's keys are in your login Keychain under `ai.mewla` (`com.daoleno.mewla` before Mewla for Mac moved to
+  Mewla's own Apple team).
+
+When your Mac takes the update that moves the app to Mewla's own team (the app is `ai.mewla` from then on), macOS asks
+for the privacy permissions once more (Screen Recording, Accessibility and the others: macOS ties them to the app's
+id and team), and **Login Items** lists the new Mewla (the old row may stay a while). Your pairings, Brain, Work and
+Sessions stay as they were. The old app's entry under **Settings → Devices** can be removed.
 - Logs: `~/.mewla/logs/daemon-stderr.log` and `~/.mewla/logs/host-stderr.log`.
 
 ## If Mewla was installed with `install.sh`

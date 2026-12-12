@@ -16,6 +16,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 db="/Library/Application Support/com.apple.TCC/TCC.db"
 app=/Applications/Mewla.app
+# The app's id (ai.mewla; com.daoleno.mewla for a release before the move to Mewla's own team): its TCC rows and jobs.
+app_id() { /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist" 2>/dev/null || echo ai.mewla; }
 cli="$app/Contents/Helpers/mewla"
 data="$work/data"
 mkdir -p "$data"
@@ -23,13 +25,13 @@ log="$out/drag.txt"
 : > "$log"
 say() { echo "== $*" | tee -a "$log"; }
 tcc_reload() { sudo killall tccd 2>/dev/null || true; killall tccd 2>/dev/null || true; sleep 2; }
-rows() { sudo sqlite3 "$db" "select service, client, client_type, auth_value from access where client = 'com.daoleno.mewla' or client like '$app/%';"; }
+rows() { sudo sqlite3 "$db" "select service, client, client_type, auth_value from access where client = '$(app_id)' or client like '$app/%';"; }
 shot() { screencapture -x "$out/$1.png" || true; }
 app_log() { cat "$data"/logs/* 2>/dev/null || true; }
 
 sudo rm -rf "$app"
 ditto "$src" "$app"
-sudo sqlite3 "$db" "delete from access where client = 'com.daoleno.mewla' or client like '$app/%';"
+sudo sqlite3 "$db" "delete from access where client = '$(app_id)' or client like '$app/%';"
 tcc_reload
 # The prompt asks for an administrator's password, which a runner's account does not give out (not one of the image's
 # known ones; root cannot set a new one without the old: tried in run 45132805657).
@@ -93,7 +95,7 @@ swiftc -O "$work/drag.swift" -o "$work/drag" 2>&1 | tail -5
 for permission in accessibility screen_recording; do
   service=kTCCServiceAccessibility; [[ $permission == screen_recording ]] && service=kTCCServiceScreenCapture
   say "$permission: Allow, then the drag"
-  osascript -e 'tell application id "com.daoleno.mewla" to quit' >/dev/null 2>&1 || true
+  osascript -e "tell application id \"$(app_id)\" to quit" >/dev/null 2>&1 || true
   osascript -e 'tell application id "com.apple.systempreferences" to quit' >/dev/null 2>&1 || true
   sleep 2
   before=$(app_log | grep -c "dev script: allow $permission" || true)

@@ -32,7 +32,7 @@ if (mode === "--across-takeover" || mode === "--rollback" || mode === "--reopen"
   const oldJob = home + "/Library/LaunchAgents/com.daoleno.mewla.daemon.plist";
   const priorBundle = home + "/Applications/Mewla.app";
   execFileSync("/usr/bin/open", ["-g", "/Applications/Mewla.app"]);
-  const installed = () => listing("com.daoleno.mewla.installed-daemon");
+  const installed = () => listing("ai.mewla.installed-daemon");
   const errFile = process.env.RUNNER_TEMP + "/trial-helper.stderr";
   writeFileSync(errFile, "", { mode: 0o600 });
   const helper = "/Applications/Mewla.app/Contents/Helpers/mewla";
@@ -70,7 +70,7 @@ if (mode === "--across-takeover" || mode === "--rollback" || mode === "--reopen"
   const probe = setInterval(async () => {
     const s = installed();
     if (s && !attached) {
-      const task = Bun.spawn(["/usr/bin/sudo", "-n", "/bin/launchctl", "debug", domain + "/com.daoleno.mewla.installed-daemon", "--stderr", errFile], {stdin:"ignore",stdout:"ignore",stderr:"ignore"});
+      const task = Bun.spawn(["/usr/bin/sudo", "-n", "/bin/launchctl", "debug", domain + "/ai.mewla.installed-daemon", "--stderr", errFile], {stdin:"ignore",stdout:"ignore",stderr:"ignore"});
       attached = true;
       const timer = setTimeout(() => task.kill(), 8000);
       void task.exited.then(code => { clearTimeout(timer); console.log("Trial stderr redirect status", code); });
@@ -133,7 +133,7 @@ if (mode === "--external") {
   for (let i = 0; i < 60; i++) {
     await Bun.sleep(1000);
     const linked = lstatSync(process.env.HOME + "/.local/bin/mewla").isSymbolicLink();
-    const registered = ["com.daoleno.mewla.daemon", "com.daoleno.mewla.installed-daemon"].some(s => show(s).status === 0);
+    const registered = ["ai.mewla.daemon", "ai.mewla.installed-daemon"].some(s => show(s).status === 0);
     const sameProcess = old === originalPid();
     if (linked || registered || !sameProcess) {
       throw new Error(JSON.stringify({linked, registered, sameProcess, elapsedSeconds: i + 1}));

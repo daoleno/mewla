@@ -183,7 +183,7 @@ sleep 1; shot 03-first-window
 for i in $(seq 1 120); do health >/dev/null && break; sleep 1; done
 check "this Mac's Mewla answers (/health)" health
 health | tee "$out/health-1.json" >> "$log"; echo >> "$log"
-launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" 2>/dev/null | grep -E "program identifier|state =|pid =" | tee -a "$log"
+launchctl print "gui/$(id -u)/$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" /Applications/Mewla.app/Contents/Info.plist 2>/dev/null || echo ai.mewla).daemon" 2>/dev/null | grep -E "program identifier|state =|pid =" | tee -a "$log"
 # The first run settles (the waking cat, then ready).
 sleep 15
 both 04-first-run

@@ -156,7 +156,9 @@ Release notes leave out maintainer identity. It lives in tracked files instead:
 | Fact | Source |
 | --- | --- |
 | Version | `client/ui/nsh.json` `version`, mirrored in `daemon/cmd/mewla/version.go` |
-| Android package | `ai.mewla` (`client/ui/nsh.json` `id`, `client/android/app/build.gradle.kts` `applicationId`; the Kotlin `namespace` stays `com.daoleno.mewla`). Until 0.4.58 it was `com.daoleno.mewla`: the old app points at the new one (see [Android moved to ai.mewla](#android-moved-to-aimewla)) |
+| Android package | `ai.mewla` (`client/android/app/build.gradle.kts` `applicationId`; the Kotlin `namespace` stays `com.daoleno.mewla`). Until 0.4.58 it was `com.daoleno.mewla`: the old app points at the new one (see [Android moved to ai.mewla](#android-moved-to-aimewla)) |
+| Mewla for Mac bundle id | `ai.mewla` on Mewla's own Apple team (`release_identity.py` `MAC_BUNDLE_ID`, `client/macos/package.sh`, launchd jobs `ai.mewla.daemon` and `ai.mewla.installed-daemon`). Until the move it was `com.daoleno.mewla` on the friend's team (see [Mewla for Mac moved to ai.mewla](#mewla-for-mac-moved-to-aimewla)) |
+| NSH app id | `client/ui/nsh.json` `id` stays `com.daoleno.mewla` (`release_identity.py` `NSH_STORAGE_ID`): NSH keeps each app's data under it on Android and iOS, so the phones' data stays put. It is not any store's id |
 | Android `versionCode` and iOS `CFBundleVersion` | Derived from the version (below); `client/ios/project.yml` carries the iOS values |
 | Android ABI | `arm64-v8a` only (`scripts/android-release-apk.sh` `-Pmewla.abis=arm64-v8a`, `native/terminal-vt/native.lock.json`) |
 | iOS Preview bundle, marketing version and build number | See [iOS CI](ios-ci-release.md#signed-release-and-testflight) |
@@ -243,6 +245,10 @@ gh workflow run ios-release.yml \
 ```
 
 Do not create a GitHub Release by hand. Recovery repeats every identity, SHA, main-ancestry, asset, checksum, and signature gate; it can safely resume a matching draft or reconcile an existing release with `--clobber`. It never creates or rewrites a tag and never force-pushes.
+
+## Mewla for Mac moved to ai.mewla
+
+Mewla for Mac moved from the friend's Apple team (`com.daoleno.mewla`, HD84J3DJ2B) to Mewla's own (`ai.mewla`, 79Z33YB7DZ), the id every platform has. An installed app takes an update only of its own id and team, so the move took two releases. The bridge, v0.4.72 (`daemon/macupdate/move.go`), teaches the old app's daemon exactly one successor, compiled in: a manifest of `ai.mewla` whose app satisfies a Developer ID requirement pinned to team 79Z33YB7DZ. Its guard boots out the old launchd job (launchd would refuse to start the new app under it: the launch constraint names the old app's id and team), opens the new app, and rolls everything back if the new app's daemon does not answer with the same daemon id. The move release is signed in the `apple-release` environment (`macos-release.yml`'s release track since then) and names `ai.mewla` in `latest.json`; `scripts/verify-mac-update.py` refuses it to apps older than the bridge. NSH's own window updater reads no app id, so an app older than the bridge that a person updates by hand moves too: the moved app boots out the old app's jobs and runs the same daemon under its own (`client/macos/src/agent.rs`). The moved app copies the old app's data directory (`~/Library/Application Support/com.daoleno.mewla` → `ai.mewla`) once; it cannot read the old app's Keychain items, so This Mac pairs again in place with a new device key, and the old device row stays inert until removed. The CLI's `mewla boot install` keeps its job `com.daoleno.mewla.daemon` and wrapper id: nothing of it is signed by a team.
 
 ## Google Play
 

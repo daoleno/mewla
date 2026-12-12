@@ -13,11 +13,14 @@ mkdir -p "$out"
 log() { echo "[$(date +%T)] $*"; }
 keep_logs() { mkdir -p "$out/logs"; cp "$data"/logs/* "$out/logs/" 2>/dev/null || true; }
 started="$(date '+%Y-%m-%d %H:%M:%S')"
+# The installed app's id names its daemon's jobs (<id>.daemon, <id>.installed-daemon): ai.mewla since the move to
+# Mewla's own team, com.daoleno.mewla for a release before it.
+app_id() { /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" /Applications/Mewla.app/Contents/Info.plist 2>/dev/null || echo ai.mewla; }
 # What launchd, smd and Background Task Management said about Mewla's jobs since this began: why a job did not start
 # (EX_CONFIG says only that launchd could not set it up).
 diagnose() {
   local lsr=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-  launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" > "$out/launchd-job.txt" 2>&1 || true
+  launchctl print "gui/$(id -u)/$(app_id).daemon" > "$out/launchd-job.txt" 2>&1 || true
   log show --start "$started" --style compact --info --debug \
     --predicate '(process IN {"launchd", "smd", "backgroundtaskmanagementd", "Mewla"} OR subsystem BEGINSWITH "com.apple.xpc" OR subsystem == "com.apple.backgroundtaskmanagement") AND eventMessage CONTAINS[c] "mewla"' \
     > "$out/launchd.log" 2>&1 || true
@@ -106,10 +109,10 @@ pgrep -f '/Applications/Mewla.app/Contents/MacOS/Mewla$' > /dev/null || fail "th
 # launchd refused that one, the installed job (its program by path; agent.rs `Registered::RefusedInApplications`).
 job=""
 which_job() {
-  local domain; domain="gui/$(id -u)"
-  if launchctl print "$domain/com.daoleno.mewla.daemon" 2>/dev/null | grep -q "program identifier = Contents/MacOS/Mewla"; then
+  local domain id; domain="gui/$(id -u)"; id="$(app_id)"
+  if launchctl print "$domain/$id.daemon" 2>/dev/null | grep -q "program identifier = Contents/MacOS/Mewla"; then
     echo bundle
-  elif launchctl print "$domain/com.daoleno.mewla.installed-daemon" 2>/dev/null | grep -q $'^\tprogram = /Applications/Mewla.app/Contents/MacOS/Mewla$'; then
+  elif launchctl print "$domain/$id.installed-daemon" 2>/dev/null | grep -q $'^\tprogram = /Applications/Mewla.app/Contents/MacOS/Mewla$'; then
     echo installed
   fi
 }
