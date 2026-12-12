@@ -28,7 +28,7 @@ MANIFEST = ROOT / "scripts" / "shots" / "manifest.json"
 REGENERATE = "scripts/shots/product-shots.sh"
 
 # The pictures of the app: every one of them must be in the manifest. Drawn art (site/landing, icons) is not.
-COVERED = ["site/shots/**/*", "site/get/android/*.webp", "site/get/ios/*.webp", "docs/assets/mewla-*"]
+COVERED = ["site/shots/**/*", "site/get/android/*.webp", "site/get/ios/*.webp", "docs/assets/mewla-*", "site/og-*.jpg"]
 IMAGE = {".png", ".webp", ".jpg", ".jpeg", ".avif"}
 
 # What draws the phone's header and home: the capsule, the page frame, the layout gates (phone idiom, wide).

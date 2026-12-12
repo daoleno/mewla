@@ -8,7 +8,7 @@
       "host": "NSH web host (nsh test --target web)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "edcb5bd7f64ec99b9fe9a5060c7f8a4b2408a725a4f5c329573feaa9ce91d4ae"
     },
@@ -19,7 +19,7 @@
       "host": "NSH web host (nsh test --target web)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "9dc3dfb33900ef61e44af6ab6135575988430e184e3d634d59dd826c2878dd30"
     },
@@ -30,7 +30,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "4535fab0a297de3e57fe2438bd5cd6272193d443ae95e07cd615661953fc09d4",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -42,7 +42,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "8104819f327170d0439f22da188c450483285a1b37267e1519dc99751c85dd64",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -54,7 +54,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "pair-ask",
       "scheme": "dark",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "6b2f0be6f840c2e40e389de691321beccc0760fc0a2fc1c769d18ded1150f84c",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -66,7 +66,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "pair-ask",
       "scheme": "light",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "6152ef442cd78cc5891585abf6f3854880ed8f7ba23144bee7f9bd6e8ef432bb",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -78,7 +78,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "first-run",
       "scheme": "dark",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "13c2327215beff31e87fb96d46d3d02eae0ae5fa0da5eb431d9f55b5697f9f8d",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -90,9 +90,21 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "first-run",
       "scheme": "light",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "c138176df0a1d188cfd34338336b0d8edc611b06213196131b6b23a2685c7c3f",
+      "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
+    },
+    "site/og-mewla.jpg": {
+      "lane": "android",
+      "device": "link-preview card: docs/assets/mewla-phone-light.png in a drawn phone",
+      "idiom": "phone",
+      "host": "scripts/site-docs/og-card/render.sh (headless Chrome)",
+      "scene": "og-card",
+      "scheme": "light",
+      "commit": "8e05b74def02",
+      "taken": "2026-12-12",
+      "sha256": "91f710515e87f4d912180d3e7724594168047a5fd9af6c6514142d6308892faa",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
     },
     "site/shots/gallery/android-dark.webp": {
@@ -102,7 +114,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "work",
       "scheme": "dark",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "bd94db3428c9c4c2d7a30a6f72dc372f8c4bc98e6aa528d80eb724744cf123b9",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -114,7 +126,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "work",
       "scheme": "light",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "862d3c027928c3c805380aa57d9d401100f4ff30d7c2d610723d130f46165ad7",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -126,7 +138,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "26d252a2cc546f1aa662cc1f9962e10fdb0785f0a876b21c260d640c08227d26",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -138,7 +150,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "6c4534c423ea57d0359eb402d93e31c2501aeb80bfe2958e360414492714ef1a",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -150,7 +162,7 @@
       "host": "NSH iOS development host (nsh test --target ios)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "d5d6e2440b0ad676928ef999e992b2591242e4e8ff4530f1545744e6fdab654c",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -162,7 +174,7 @@
       "host": "NSH iOS development host (nsh test --target ios)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "390a93dbf64809db60a3d6f97ad5d17dd56c2d39258eb8e8347268cf388265dc",
       "layout": "28114009205957e51b715c85cf8599e9ad01805599ae7c1697f9b1157ce14382"
@@ -196,7 +208,7 @@
       "host": "NSH web host (nsh test --target web)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "d01d6fdb341948f688a03f072c0129100254129f740f39039c97e0a2a8ea3521"
     },
@@ -207,7 +219,7 @@
       "host": "NSH web host (nsh test --target web)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "7901a5e22046",
+      "commit": "3d0f5017c995",
       "taken": "2026-12-12",
       "sha256": "c388d8200c81fd556b64de2f3ea164a22981e78cb3a4aa67c25950bbe92b66a4"
     },
