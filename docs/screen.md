@@ -132,7 +132,7 @@ resumes when you come back. An agent's window comes back on the picture you
 left: it turns live as soon as the stream is up again (a fraction of a second
 on the same network, about two seconds through Mewla Relay), dimmed with a
 spinner only if that takes longer than a second and a half. Its page keeps the
-shape of your view for two minutes after you leave, so a glance at another app
+shape of your view for five minutes after you leave, so a glance at another app
 does not lay the agent's page out again; past that, it goes back to its own
 shape. The agent keeps working throughout: nobody needs to watch.
 

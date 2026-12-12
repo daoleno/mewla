@@ -16,7 +16,7 @@ const IdleClose = time.Hour
 // away (Viewer.Away): the person who comes back within it finds the page as
 // they left it, and the agent's page is not laid out twice for a glance at
 // another app. Past it the page is put back, as when the view ends.
-const AwayKeep = 2 * time.Minute
+const AwayKeep = 5 * time.Minute
 
 // WhyIdle is why Mewla closed a window nobody used for IdleClose, in the words
 // the person and the agent are told.
