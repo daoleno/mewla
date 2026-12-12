@@ -17,10 +17,14 @@ name: Mewla for Mac release
 # person does, first launch, the daemon, the Keychain, launchd restarting the daemon, the update from A to B).
 # Nothing is tagged or published.
 #
-# Secrets, in the environment `app-store-connect-preview` (never commit values):
+# Secrets, in the environment of the signing team (never commit values): `app-store-connect-preview` (the friend's team
+# HD84J3DJ2B, what every installed Mac has today, so the release track's default) or `apple-release` (Mewla's own team
+# 79Z33YB7DZ: a proof dispatched with team=own; the release track moves there only with the bridge that lets installed
+# Macs take an app of the new team and id, see docs/ci-release.md):
 #   MEWLA_MAC_DEVELOPER_ID_P12_BASE64     the Developer ID Application certificate with its private key (.p12), base64
 #   MEWLA_MAC_DEVELOPER_ID_P12_PASSWORD   the .p12's password
-#   ZEN_ASC_API_KEY_BASE64, ZEN_ASC_KEY_ID  the App Store Connect key the iOS release uses (it reaches the notary service)
+#   the App Store Connect key that reaches the notary service: MEWLA_ASC_API_KEY_BASE64, MEWLA_ASC_KEY_ID and
+#   MEWLA_ASC_ISSUER_ID (own team, a Team key) or ZEN_ASC_API_KEY_BASE64, ZEN_ASC_KEY_ID (the Preview's, no issuer)
 #   MEWLA_MAC_UPDATE_KEY                  the update manifest's ed25519 secret key (`nsh keygen`); its public half is
 #                                         client/macos/update-public-key.txt, built into every app
 # No job here holds a write token.
@@ -43,6 +47,14 @@ on:
         required: false
         type: string
         default: ""
+      team:
+        description: "The signing team: friend (HD84J3DJ2B, what installed Macs have) or own (79Z33YB7DZ, environment apple-release)"
+        required: false
+        type: choice
+        default: friend
+        options:
+          - friend
+          - own
   workflow_call:
     inputs:
       tag:
@@ -83,7 +95,7 @@ jobs:
     name: The release has its certificate
     if: ${{ inputs.walk == '' }}
     runs-on: ubuntu-latest
-    environment: app-store-connect-preview
+    environment: ${{ inputs.team == 'own' && 'apple-release' || 'app-store-connect-preview' }}
     outputs:
       proof: ${{ steps.check.outputs.proof }}
       ref: ${{ steps.check.outputs.ref }}
@@ -102,8 +114,9 @@ jobs:
           CANDIDATE_CHECKOUT: ${{ inputs.checkout }}
           P12: ${{ secrets.MEWLA_MAC_DEVELOPER_ID_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.MEWLA_MAC_DEVELOPER_ID_P12_PASSWORD }}
-          ASC_KEY: ${{ secrets.ZEN_ASC_API_KEY_BASE64 }}
-          ASC_KEY_ID: ${{ secrets.ZEN_ASC_KEY_ID }}
+          ASC_KEY: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
           UPDATE_KEY: ${{ secrets.MEWLA_MAC_UPDATE_KEY }}
         run: |
           set -euo pipefail
@@ -135,11 +148,11 @@ jobs:
           missing=()
           [ -n "$P12" ] || missing+=(MEWLA_MAC_DEVELOPER_ID_P12_BASE64)
           [ -n "$P12_PASSWORD" ] || missing+=(MEWLA_MAC_DEVELOPER_ID_P12_PASSWORD)
-          [ -n "$ASC_KEY" ] || missing+=(ZEN_ASC_API_KEY_BASE64)
-          [ -n "$ASC_KEY_ID" ] || missing+=(ZEN_ASC_KEY_ID)
+          [ -n "$ASC_KEY" ] || missing+=("MEWLA_ASC_API_KEY_BASE64 (own team) / ZEN_ASC_API_KEY_BASE64")
+          [ -n "$ASC_KEY_ID" ] || missing+=("MEWLA_ASC_KEY_ID (own team) / ZEN_ASC_KEY_ID")
           [ -n "$UPDATE_KEY" ] || missing+=(MEWLA_MAC_UPDATE_KEY)
           if [ ${#missing[@]} -gt 0 ]; then
-            echo "::error::Mewla for Mac cannot be released yet. Missing in the app-store-connect-preview environment: ${missing[*]}"
+            echo "::error::Mewla for Mac cannot be released yet. Missing in the ${{ inputs.team == 'own' && 'apple-release' || 'app-store-connect-preview' }} environment: ${missing[*]}"
             exit 1
           fi
 
@@ -148,7 +161,7 @@ jobs:
     needs: gate
     if: ${{ inputs.reuse_run == '' }}
     runs-on: macos-26
-    environment: app-store-connect-preview
+    environment: ${{ inputs.team == 'own' && 'apple-release' || 'app-store-connect-preview' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -231,8 +244,9 @@ jobs:
         env:
           P12: ${{ secrets.MEWLA_MAC_DEVELOPER_ID_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.MEWLA_MAC_DEVELOPER_ID_P12_PASSWORD }}
-          ASC_KEY: ${{ secrets.ZEN_ASC_API_KEY_BASE64 }}
-          ASC_KEY_ID: ${{ secrets.ZEN_ASC_KEY_ID }}
+          ASC_KEY: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
         run: |
           set -euo pipefail
           keychain="$RUNNER_TEMP/release.keychain-db"
@@ -259,7 +273,8 @@ jobs:
           chmod 600 "$RUNNER_TEMP/AuthKey.p8"
           mkdir -p "$RUNNER_TEMP/release"
           ditto "$RUNNER_TEMP/app/Mewla.app" "$RUNNER_TEMP/release/Mewla.app"
-          client/macos/release.sh --app "$RUNNER_TEMP/release/Mewla.app" --identity "$IDENTITY" --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$ASC_KEY_ID" --out "$RUNNER_TEMP/release"
+          # A Team key names its issuer; the Preview's Individual key has none.
+          client/macos/release.sh --app "$RUNNER_TEMP/release/Mewla.app" --identity "$IDENTITY" --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$ASC_KEY_ID" ${ASC_ISSUER:+--issuer "$ASC_ISSUER"} --out "$RUNNER_TEMP/release"
           rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/developer-id.p12"
           security delete-keychain "$keychain" || true
       # The release's darwin archive is the app's own daemon (Contents/Helpers/mewla of the signed, notarized and stapled
