@@ -183,7 +183,28 @@ dev_down() {
 }
 
 # ---- the screen -----------------------------------------------------------------------------------------------
-screen() { adb -s "$serial" shell uiautomator dump /sdcard/lane.xml > /dev/null 2>&1; adb -s "$serial" shell cat /sdcard/lane.xml; }
+# A busy emulator's system can stop answering ("Pixel Launcher isn't responding", v0.4.70/71 first-run): that dialog covers the app,
+# so a screen that shows one is answered Wait (as a person would) and read again, up to 5 times.
+screen() {
+  local xml at try
+  for try in 1 2 3 4 5; do
+    adb -s "$serial" shell rm -f /sdcard/lane.xml
+    adb -s "$serial" shell uiautomator dump /sdcard/lane.xml > /dev/null 2>&1
+    xml=$(adb -s "$serial" shell cat /sdcard/lane.xml)
+    [[ "$xml" == *"isn't responding"* ]] || break
+    at=$(printf '%s' "$xml" | python3 -I -c '
+import re, sys
+for n in re.finditer(r"<node [^>]*>", sys.stdin.read()):
+    n = n.group(0)
+    b = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", n)
+    if b and re.search(r"\btext=\"Wait\"", n):
+        x1, y1, x2, y2 = map(int, b.groups()); print((x1 + x2) // 2, (y1 + y2) // 2); break
+')
+    [[ -n "$at" ]] && adb -s "$serial" shell input tap $at
+    sleep 1
+  done
+  printf '%s' "$xml"
+}
 # Waits up to SECONDS (default 10) for the screen to show REGEX: the app draws a moment after a tap, so one look right after is too early.
 shows() {
   local deadline=$((SECONDS + ${2:-10}))

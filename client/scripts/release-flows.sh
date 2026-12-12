@@ -133,6 +133,9 @@ tap "Pair and grant access" 60 || fail "the app did not ask to pair"
 tap "Open Brain" 60 || fail "pairing did not reach Open Brain"
 log "paired"
 
+# No system error dialog (ANR, crash of another app) is drawn over the app under test; phone.sh and adbui.sh also answer a
+# "isn't responding" dialog with Wait if one still appears.
+adb shell settings put global hide_error_dialogs 1 > /dev/null 2>&1 || true
 adb unroot > /dev/null 2>&1 || true # a share started by a root adb is refused
 # The lane's phone navigates by gesture. On a 3-button bar an NSH Menu sheet on Android runs its last row under the bar (the
 # sheet is not inset by it), and a flow that taps that row's centre taps Back (provider-fallback, 0.4.33 candidate). The replay
