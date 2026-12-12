@@ -218,13 +218,19 @@ latest_release() {
   # releases/latest is a web redirect to /releases/tag/<newest stable tag>;
   # unlike the REST API it has no unauthenticated rate limit.
   latest_url=$GITHUB_WEB/releases/latest
-  if effective=$(curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-    --connect-timeout 20 --max-time 30 --head --output /dev/null --write-out '%{url_effective}' "$latest_url"); then
-    case $effective in
-      "$GITHUB_WEB/releases/tag/"*) VERSION=${effective##*/}; return 0 ;;
-      *) die "$latest_url did not lead to a release tag (got $effective); set MEWLA_VERSION=vX.Y.Z to pin one" ;;
-    esac
-  fi
+  # From some networks (mainland China at night) github.com answers one try in
+  # three: three short tries, not one long wait.
+  attempt=1
+  while [ "$attempt" -le 3 ]; do
+    if effective=$(curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+      --connect-timeout 15 --max-time 30 --head --output /dev/null --write-out '%{url_effective}' "$latest_url"); then
+      case $effective in
+        "$GITHUB_WEB/releases/tag/"*) VERSION=${effective##*/}; return 0 ;;
+        *) die "$latest_url did not lead to a release tag (got $effective); set MEWLA_VERSION=vX.Y.Z to pin one" ;;
+      esac
+    fi
+    attempt=$((attempt + 1))
+  done
   load_mirrors
   for mirror in $MIRRORS; do
     if fetch "$mirror/releases/latest.txt" "$WORK_DIR/latest.txt" text/plain stall 2>/dev/null; then
@@ -232,7 +238,7 @@ latest_release() {
       valid_version "$VERSION" && return 0
     fi
   done
-  die "could not reach $latest_url to find the newest Mewla release"
+  die "could not reach $latest_url to find the newest Mewla release; GitHub is not reachable from this network now (run the same command again, or through your proxy: HTTPS_PROXY=http://host:port)"
 }
 
 # load_mirrors reads the mirror list once; no list, or an unreadable one, is
@@ -300,7 +306,7 @@ download_asset() {
     fi
     attempt=$((attempt + 1))
   done
-  die "could not download $release_base/$asset_name; check the network and run the same command again"
+  die "could not download $release_base/$asset_name; run the same command again, or through your proxy: HTTPS_PROXY=http://host:port"
 }
 
 checksum_archive() {
