@@ -19,6 +19,9 @@
 #   scripts/shots/product-shots.sh ios      on a Mac with Xcode: the fixture in NSH's iOS development host in the iOS simulator
 #                                           (`nsh test --target ios` of client/ui/fixture/ProductShots.test.tsx, IOS_DEVICE, default
 #                                           "iPhone 17"): the Gallery's iPhone.
+#   scripts/shots/product-shots.sh appstore on a Mac with Xcode: the App Store's 6.9" iPhone set, raw simulator captures of
+#                                           client/ui/fixture/AppStoreShots.test.tsx (IOS_DEVICE, default "iPhone 17 Pro Max") in
+#                                           $PROOF/appstore; nothing in the repository changes.
 #   scripts/shots/product-shots.sh web-phone  the Gallery's iPhone without a Mac: Mewla web as a phone's browser shows it
 #                                           (scripts/shots/web-phone.mjs, Playwright Chromium as a touch phone 393x852: NSH
 #                                           measures the phone idiom, so the app takes the phone's layout). No status bar
@@ -196,6 +199,40 @@ sys.exit(1)' "$name") || die "no simulator named $name"
   done
 }
 
+# ---- appstore: the App Store's 6.9" iPhone set (a Mac) -------------------------------------------------------------------
+# Raw simulator captures of client/ui/fixture/AppStoreShots.test.tsx's five scenes (Brain, the Sessions tray, a Session,
+# a Work, the computer), light, at the simulator's own size (iPhone 17 Pro Max: 1320x2868), into $proof/appstore. Nothing
+# in the repository changes: App Store Connect takes these files as they are.
+appstore_lane() {
+  [[ "$(uname -s)" == Darwin ]] || die "appstore: run it on a Mac with Xcode's iOS simulator"
+  local name="${IOS_DEVICE:-iPhone 17 Pro Max}" udid
+  udid=$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys
+name = sys.argv[1]
+for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
+    for d in devices:
+        if d["name"] == name:
+            print(d["udid"]); sys.exit(0)
+sys.exit(1)' "$name") || die "no simulator named $name"
+  xcrun simctl boot "$udid" 2>/dev/null || true
+  xcrun simctl bootstatus "$udid" -b >/dev/null
+  xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode notSupported \
+    --batteryState discharging --batteryLevel 100
+  xcrun simctl ui "$udid" appearance light
+  mkdir -p "$proof/appstore"
+  rm -f "$proof"/appstore-*.ready.png
+  (cd "$proof" && "$nsh" test --target ios --device "$udid" "$client/ui/fixture/AppStoreShots.test.tsx") > "$proof/appstore-test.log" 2>&1 &
+  local test=$! scene i
+  for scene in 1-brain 2-sessions 3-session 4-work 5-computer; do
+    for i in $(seq 1 300); do [[ -f "$proof/appstore-$scene.ready.png" ]] && break; kill -0 "$test" 2>/dev/null || break; sleep 1; done
+    [[ -f "$proof/appstore-$scene.ready.png" ]] || { cat "$proof/appstore-test.log" >&2; die "appstore: scene $scene did not open"; }
+    sleep 1
+    xcrun simctl io "$udid" screenshot "$proof/appstore/iphone69-$scene.png" >/dev/null
+    log "appstore: $scene"
+  done
+  wait "$test" || { cat "$proof/appstore-test.log" >&2; die "appstore: the scenes test failed"; }
+  xcrun simctl status_bar "$udid" clear
+}
+
 # ---- web-phone: Mewla web in a phone's browser (the phone's layout, no Mac needed) ---------------------------------------
 web_phone_lane() {
   # Playwright as the terminal corpus pins and caches it (scripts/terminal-corpus/run.sh): never in the repository.
@@ -263,11 +300,12 @@ JS
 case "${1:-}" in
   android) scenes; android_lane ;;
   ios) scenes; ios_lane ;;
+  appstore) appstore_lane ;;
   web) web_lane ;;
   web-phone) scenes; web_phone_lane ;;
   scenes) scenes ;;
   check) exec python3 -I "$here/manifest.py" check ;;
-  -h|--help|"") sed -n 2,38p "$0"; exit 0 ;;
-  *) die "unknown lane $1 (android, ios, web-phone, web, scenes, check)" ;;
+  -h|--help|"") sed -n 2,41p "$0"; exit 0 ;;
+  *) die "unknown lane $1 (android, ios, appstore, web-phone, web, scenes, check)" ;;
 esac
 log "done; captures in $proof"
