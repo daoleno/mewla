@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- The link-preview card (site/og-mewla.jpg, 1200x630): the landing's meadow and
-     the real Brain screen. Render it with scripts/site-docs/og-card/render.sh.
+     the real Brain screen. The wordmark and cat stay in the
+     centre 630 px, so a square crop (WeChat, iMessage) still reads Mewla. Render it with scripts/site-docs/og-card/render.sh.
      Social apps cache a card by URL, so a changed card gets a new file name. -->
 <meta charset="utf-8">
 <style>
@@ -10,10 +11,10 @@
 html,body{margin:0;width:1200px;height:630px;overflow:hidden;background:#fff9ea}
 body{position:relative}
 .meadow{position:absolute;left:-20px;bottom:-72px;width:1240px}
-.word{position:absolute;left:72px;top:36px;font:700 132px/1 Fraunces;color:#3c5a4b;letter-spacing:-1px}
-.tag{position:absolute;left:76px;top:190px;font:500 38px/1.25 "DM Sans";color:#2a3b33}
-.hand{position:absolute;left:78px;top:290px;font:400 31px/1 Kalam;color:#3c4a42;transform:rotate(-2deg)}
-.phone{position:absolute;right:74px;top:52px;width:268px;height:620px;border-radius:40px;border:9px solid #1d2a24;background:#f4f4f4;overflow:hidden;box-shadow:0 18px 40px rgba(40,50,30,.35)}
+.word{position:absolute;left:285px;width:630px;text-align:center;top:36px;font:700 132px/1 Fraunces;color:#3c5a4b;letter-spacing:-1px}
+.tag{position:absolute;left:285px;width:630px;text-align:center;top:190px;font:500 38px/1.25 "DM Sans";color:#2a3b33}
+.hand{position:absolute;left:285px;width:630px;text-align:center;top:290px;font:400 31px/1 Kalam;color:#3c4a42;transform:rotate(-2deg)}
+.phone{position:absolute;right:-8px;top:52px;width:268px;height:620px;border-radius:40px;border:9px solid #1d2a24;background:#f4f4f4;overflow:hidden;box-shadow:0 18px 40px rgba(40,50,30,.35)}
 .phone img{display:block;width:100%}
 </style>
 <img class="meadow" src="../../../site/landing/meadow.webp" alt="">

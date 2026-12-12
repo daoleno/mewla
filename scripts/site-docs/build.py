@@ -496,7 +496,7 @@ HEAD_CHECKS = (
     (re.compile(r'<meta name="description" content="[^"]+"'), "a meta description"),
     (CANONICAL_RE, "a canonical link"),
 )
-NOINDEX_RE = re.compile(r"noindex", re.I)
+NOINDEX_RE = re.compile(r'<meta[^>]+name="robots"[^>]*noindex|<meta[^>]+noindex[^>]*name="robots"', re.I)
 
 
 def seo_pass(out: Path) -> list[str]:
