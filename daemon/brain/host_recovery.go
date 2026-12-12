@@ -3,6 +3,7 @@ package brain
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -162,7 +163,26 @@ func (s *Service) hostNotReadyProblem(executor work.WorkerExecutor) *HostProblem
 		Code:     "not_ready",
 		Executor: executor.ID,
 		Detail:   fmt.Sprintf("Brain's %s session is open but not ready; Brain continues once it is.", executor.ID) + s.hostScreenTail(),
+		SignIn:   s.hostShowsSignIn(),
 	}
+}
+
+// hostSignInWords are what the agents' own sign-in screens say: Claude Code's
+// "Select login method" / "Not logged in · Please run /login" / its OAuth
+// link and code, Codex's "Sign in with ChatGPT" / "Provide your own API key".
+var hostSignInWords = regexp.MustCompile(`(?i)\b(sign[ -]?in|log[ -]?in|logged in|/login|api key|oauth|authenticat)`)
+
+// hostShowsSignIn reports that the Host's pane shows the agent's own sign-in.
+func (s *Service) hostShowsSignIn() bool {
+	if s == nil || s.store == nil || s.watcher == nil {
+		return false
+	}
+	host, err := s.store.HostSession()
+	if err != nil || strings.TrimSpace(host.ID) == "" {
+		return false
+	}
+	worker := s.watcher.GetWorker(host.ID)
+	return worker != nil && hostSignInWords.MatchString(strings.Join(worker.LastLines, "\n"))
 }
 
 // hostShowsItsOwnQuestion reports that the Host's pane shows a question of

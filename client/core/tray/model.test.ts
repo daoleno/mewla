@@ -287,7 +287,12 @@ describe("tray model", () => {
     expect(stuck.notice!.actions).toEqual([{ id: "open_terminal", label: "Open terminal", worker: "brain-host" }, { id: "switch_executor", label: "Switch executor" }]);
     // No Session open: nothing to open.
     expect(trayModel(input({ surface: "host_down", hostProblem: notReady })).notice!.actions.map((a) => a.id)).toEqual(["switch_executor"]);
-    // No agent on this Mac: the thread offers the installs and says why; the state stays, the notice goes.
+    // Its own sign-in on its screen (sign_in): "Sign in to Claude Code", Sign in first, no screen quote.
+    const signIn = trayModel(input({ surface: "host_down", hostProblem: { ...notReady, sign_in: true }, hostWorkerId: "brain-host" }));
+    expect(signIn.notice).toMatchObject({ title: "Sign in to Claude Code", detail: "" });
+    expect(signIn.state).toMatchObject({ kind: "cant_start", words: "Sign in" });
+    expect(signIn.notice!.actions[0]).toEqual({ id: "open_terminal", label: "Sign in", worker: "brain-host" });
+    // No agent on the computer (phone or Mac): the thread offers the installs; the state stays, the notice goes.
     const noAgent = trayModel(input({ surface: "host_down", installsOffered: true, hostProblem: { code: "not_installed", executor: "claude", detail: "claude is not installed", installed_executors: [] } }));
     expect(noAgent.state).toMatchObject({ kind: "cant_start", words: "Can't start" });
     expect(noAgent.notice).toBeNull();

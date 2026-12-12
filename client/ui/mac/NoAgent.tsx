@@ -6,11 +6,13 @@ import { agentKindFromProvider } from "../../core/sessions/workerPresentation";
 import { AgentIcon } from "../icons/AgentIcon";
 import { brain, currentTransport } from "../session";
 import { openSession } from "../shell/nav";
+import { isMacApp } from "./app";
 
 /**
- * No agent on this Mac (DESIGN-MAC.md §2.4, `m-noagent`): Brain can't start, and its thread offers the installs this
- * Mac's daemon gives (Install Claude Code, Install Codex). Each runs as a terminal Session on this Mac, its own
- * `mewla deps -agent`: the installer and the sign-in ask there, then Brain moves to that agent and starts.
+ * No agent on the computer (DESIGN-MAC.md §2.4, `m-noagent`; the phone shows the same): Brain can't start, and its
+ * thread offers the installs the computer's daemon gives (Install Claude Code, Install Codex), each the agent's own
+ * official installer. Each runs as a terminal Session on the computer, its own `mewla deps -agent`: the installer and
+ * the sign-in ask there, then Brain moves to that agent and starts by itself.
  */
 export function MacNoAgent() {
   const starting = signal("");
@@ -27,7 +29,7 @@ export function MacNoAgent() {
   };
   return (
     <View testID="mac-no-agent" class="flex-1 items-center justify-center gap-3 py-10">
-      <Text role="header" class="text-title font-bold text-foreground">No agent on this Mac</Text>
+      <Text role="header" class="text-title font-bold text-foreground">{isMacApp() ? "No agent on this Mac" : "No agent on this computer"}</Text>
       <View class="flex-row flex-wrap items-center justify-center gap-2">
         {brainAgentInstalls(brain()).map((item) => (
           <Button testID={`mac-install-${item.id}`} disabled={Boolean(starting())} onPress={() => void install(item)}

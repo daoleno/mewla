@@ -41,7 +41,14 @@ export type BrainHostProblem = {
   detail: string;
   suggest_executor?: string;
   installed_executors: string[];
+  /** not_ready: the agent's own screen asks the person to sign in, so that is the one next step (in Brain's terminal). */
+  sign_in?: boolean;
 };
+
+/** The agent waits on its own sign-in: Brain's one next step is that agent's sign-in. */
+export function brainHostNeedsSignIn(snapshot: BrainSnapshot | null | undefined): boolean {
+  return snapshot?.host_problem?.code === "not_ready" && snapshot.host_problem.sign_in === true;
+}
 
 /** An agent family whose model provider is refusing requests now (daemon watcher.ProviderOutage). */
 export type BrainProviderOutage = {
@@ -209,7 +216,7 @@ export function brainChatState(input: {
  * §1.3); null when it can. Offline is not a reason: sends queue.
  */
 export function brainComposerBlock(input: { surface: BrainSurface; snapshot: BrainSnapshot | null | undefined; chat: BrainChatState }): string | null {
-  if (input.surface === "host_down") return "Brain can't start";
+  if (input.surface === "host_down") return brainHostNeedsSignIn(input.snapshot) ? "Sign in first" : "Brain can't start";
   if (input.surface !== "chat") return null;
   if (brainChatUnavailable(input.snapshot)) return "Chat isn't available";
   return input.chat === "failed" ? "Chat didn't load" : null;

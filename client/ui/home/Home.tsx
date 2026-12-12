@@ -458,8 +458,9 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
   // the person had read it back to, else at its end; the same thread under a restarted host is not made anew.
   const shows = computed(() => {
     const on = surface();
-    // No agent on this Mac: Brain can't start, and the thread offers the installs (m-noagent).
-    if (on === "host_down" && isMacApp() && brainAgentInstalls(brain()).length > 0) return "no_agent";
+    // No agent on the computer: Brain can't start, and the thread offers the agents' own installers (m-noagent), on
+    // the phone as on the Mac (owner 12-12: what is missing, with one next step, everywhere).
+    if (on === "host_down" && brainAgentInstalls(brain()).length > 0) return "no_agent";
     // Open but not ready (the agent's own sign-in or first-run question): the thread stays, with what the person
     // sent ("Not sent") and the agent's question card, and "Brain can't start" with Open terminal under it.
     if (on === "host_down" && !brainHostOpenButNotReady(brain())) return on;

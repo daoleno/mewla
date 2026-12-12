@@ -4,7 +4,6 @@ import { answeredKeys, parseAnsweredRequest, sealedOfAnswered, type AnsweredRequ
 import { brainAgentInstalls, brainSurface } from "../../core/brain";
 import { openAlerts } from "../../core/calendar/alerts";
 import { dayKey, dayRows } from "../../core/calendar/agenda";
-import { isMacApp } from "../mac/local";
 import { getRecentWorkerOpens } from "../../core/sessions/deviceState";
 import { normalizePrompt } from "../../core/sessions/workers";
 import { latestPendingChoice } from "../../core/timeline/claudeChoiceModel";
@@ -155,7 +154,7 @@ export const tray = computed(() => {
     surface: brainSurface({ hasServer: Boolean(server), connected: connection() === "connected", snapshot }),
     hostProblem: snapshot?.host_problem,
     hostWorkerId: snapshot?.host_worker?.id,
-    installsOffered: isMacApp() && brainAgentInstalls(snapshot).length > 0,
+    installsOffered: brainAgentInstalls(snapshot).length > 0,
     workers: workers(),
     brainHost: brainHost(),
     brainTurn: brainTurn(),

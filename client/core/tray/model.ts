@@ -13,6 +13,7 @@ import type { WorkWorkerSession } from "../work/types";
 import { promptRequestKey } from "../timeline/types";
 import { liveWorkerIds } from "../work/workers";
 import { brainWorkSurface, foldMergedSlips, type BrainWorkSlip } from "../work/surface";
+import { brainProviderLabel } from "../brainMenu";
 import type { ProgressMark } from "../work/judgedProgress";
 import type { BrainCurrentWork, BrainOpenWork } from "../work/types";
 
@@ -435,7 +436,7 @@ function stateOf(input: TrayInput, needs: number, running: number, quiet = ""): 
     return needs > 0 ? { ...s("connecting", needs === 1 ? "1 needs you" : `${needs} need you`, "seal", true), count: needs } : s("connecting", "Connecting…", "ring", false);
   }
   if (input.connection !== "connected") return s("offline", input.offlineSince ? `Offline since ${input.offlineSince}` : "Offline", "ring", false);
-  if (input.surface === "host_down") return s("cant_start", "Can't start", "seal", true);
+  if (input.surface === "host_down") return s("cant_start", input.hostProblem?.code === "not_ready" && input.hostProblem.sign_in === true ? "Sign in" : "Can't start", "seal", true);
   // What waits on you outranks Brain still starting: a Session's request can be answered meanwhile.
   if (needs > 0) return { ...s("needs", needs === 1 ? "1 needs you" : `${needs} need you`, "seal", true), count: needs };
   if (input.surface === "waking") return s("starting", "Starting…", "ring", false);
@@ -468,12 +469,14 @@ function noticeOf(input: TrayInput): TrayNotice | null {
     const suggested = input.hostProblem?.suggest_executor;
     // Open but not ready: the agent's own screen (a sign-in, a question) is in Brain's terminal, where the person answers it.
     const terminal = input.hostProblem?.code === "not_ready" && input.hostWorkerId ? input.hostWorkerId : "";
+    // Its own sign-in is the one next step: said as that, with no screen quote (owner 12-12).
+    const signIn = Boolean(terminal) && input.hostProblem?.sign_in === true;
     return {
       kind: "cant_start",
-      title: "Brain can't start",
-      detail: input.hostProblem?.detail || "",
+      title: signIn ? `Sign in to ${brainProviderLabel(input.hostProblem?.executor) || "the agent"}` : "Brain can't start",
+      detail: signIn ? "" : input.hostProblem?.detail || "",
       actions: [
-        ...(terminal ? [{ id: "open_terminal" as const, label: "Open terminal", worker: terminal }] : []),
+        ...(terminal ? [{ id: "open_terminal" as const, label: signIn ? "Sign in" : "Open terminal", worker: terminal }] : []),
         ...(suggested ? [{ id: "use_suggested" as const, label: `Use ${suggested}`, executor: suggested }] : []),
         { id: "switch_executor", label: "Switch executor" },
       ],

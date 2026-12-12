@@ -90,6 +90,25 @@ func TestHostProblemDetailsNameTheNextStep(t *testing.T) {
 	if problem == nil || !strings.HasSuffix(problem.Detail, " It shows: Welcome to Claude Code / Select login method: / › 1. Claude account with subscription / 2. Anthropic Console account") {
 		t.Fatalf("screen not quoted: %+v", problem)
 	}
+	// The agent's own sign-in on its screen makes signing in the one next step
+	// (owner 12-12: what is missing, said plainly); any other screen does not.
+	if !problem.SignIn {
+		t.Fatalf("Claude's login method screen is no sign-in: %+v", problem)
+	}
+	for _, screen := range [][]string{
+		{"Sign in with ChatGPT", "Provide your own API key"},
+		{"Not logged in · Please run /login"},
+		{"Browser didn't open? Use the url below to sign in", "Paste code here if prompted >"},
+	} {
+		signedOut.watcher.(*fakeWatcher).sessions["brain-host:@3"].LastLines = screen
+		if problem = signedOut.hostNotReadyProblem(signedOut.hostExecutor()); problem == nil || !problem.SignIn {
+			t.Fatalf("%q is no sign-in: %+v", screen, problem)
+		}
+	}
+	signedOut.watcher.(*fakeWatcher).sessions["brain-host:@3"].LastLines = []string{"Do you trust the files in this folder?", "› 1. Yes, proceed", "  2. No, exit"}
+	if problem = signedOut.hostNotReadyProblem(signedOut.hostExecutor()); problem == nil || problem.SignIn {
+		t.Fatalf("a folder question reads as a sign-in: %+v", problem)
+	}
 }
 
 // An agent that is installed but of a version Mewla does not support (OpenCode

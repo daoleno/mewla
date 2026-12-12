@@ -64,6 +64,39 @@ describe("Brain can't start", () => {
     await app.waitFor("text:^C", { timeout: 10_000 });
   }, 20_000);
 
+  // Owner 12-12: what is missing, one next step, the agent's own sign-in. Its sign-in screen (the computer says
+  // sign_in) reads "Sign in to Claude Code" with one Sign in that opens Brain's terminal, where Claude's own login is.
+  test("not signed in: \"Sign in to {agent}\" and one Sign in, no screen quote", async () => {
+    const detail = "Brain's claude session is open but not ready; Brain continues once it is. It shows: Select login method:";
+    const host = { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: "2026-12-12T07:00:00.000Z" };
+    const brain = { chat_thread_id: "t-now", host_worker: host, host_executor: { id: "claude", name: "claude" },
+      host_problem: { code: "not_ready", executor: "claude", detail, installed_executors: [], sign_in: true } };
+    const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost({ brain }) });
+    await app.waitFor("id:brain-cant-start-terminal", { timeout: 10_000 });
+    expect(app.texts()).toContain("Sign in to Claude Code");
+    expect(app.texts()).toContain("Sign in");
+    expect(app.texts()).not.toContain("Brain can't start");
+    expect(app.texts()).not.toContain(detail);
+    await app.press("id:brain-cant-start-terminal");
+    await app.waitFor("text:^C", { timeout: 10_000 });
+  }, 20_000);
+
+  // The phone showed "Run mewla deps there" while the Mac app had install buttons: the phone gets the same buttons,
+  // each the agent's own installer run on the computer.
+  test("no agent on the computer: the phone offers the agents' own installers, as the Mac does", async () => {
+    const detail = "Brain is set to run on claude, but claude is not installed on this computer. Run mewla deps there to install an agent; Brain starts by itself.";
+    const brain = {
+      host_worker: null, host_executor: { id: "claude", name: "claude" }, executors: [{ id: "claude", name: "claude" }], executor_states: {},
+      host_problem: { code: "not_installed", executor: "claude", detail, installed_executors: [] },
+      agent_installs: [{ id: "claude", name: "Claude Code", command: "mewla deps -agent claude" }, { id: "codex", name: "Codex", command: "mewla deps -agent codex" }],
+    };
+    const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost({ brain }) });
+    await app.waitFor("id:mac-no-agent", { timeout: 10_000 });
+    expect(app.texts()).toContain("No agent on this computer");
+    expect(app.shows("id:mac-install-claude")).toBe(true);
+    expect(app.shows("id:mac-install-codex")).toBe(true);
+  }, 20_000);
+
   test("not installed with another agent here: the reason and its ways out (Use Codex, Switch executor), never the reason alone", async () => {
     const detail = "Brain is set to run on claude, but claude is not installed on this computer. Run mewla deps there to install an agent; Brain starts by itself.";
     const brain = {

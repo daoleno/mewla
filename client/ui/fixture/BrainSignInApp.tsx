@@ -23,7 +23,7 @@ const login = {
 const notReady = {
   ...brain, current_work: [], open_work: [],
   host_worker: { ...host, prompt: login },
-  host_problem: { code: "not_ready", executor: "claude", installed_executors: [],
+  host_problem: { code: "not_ready", executor: "claude", installed_executors: [], sign_in: true,
     detail: "Brain's claude session is open but not ready; Brain continues once it is. It shows: Select login method: / ❯ 1. Claude account with subscription · Individual, Team, or Enterprise / 2. Anthropic Console account · API usage billing / 3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI" },
 };
 const daemon = new FakeDaemon({

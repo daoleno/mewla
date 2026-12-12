@@ -53,6 +53,11 @@ type HostProblem struct {
 	// computer. A client offers to switch Brain's executor
 	// only when there is one to switch to.
 	InstalledExecutors []string `json:"installed_executors,omitempty"`
+	// SignIn: a not_ready agent's own screen asks the person to sign in (log
+	// in, a login method, an API key), so the app's one next step is that
+	// agent's own sign-in in Brain's terminal. It clears with the problem the
+	// moment the agent is ready.
+	SignIn bool `json:"sign_in,omitempty"`
 }
 
 // AgentInstall is an agent a client offers to install when Brain has none:

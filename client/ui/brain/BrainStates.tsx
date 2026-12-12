@@ -2,8 +2,9 @@ import { Text, View } from "nsh";
 import type { JSX } from "nsh";
 import { PillButton } from "../kit/kit";
 import { Icon } from "../kit/Icon";
-import { brainExecutorChoices, brainExecutorLabel, canSwitchBrainExecutor, canSwitchBrainExecutorFromProblem } from "../../core/brainMenu";
+import { brainExecutorChoices, brainExecutorLabel, brainProviderLabel, canSwitchBrainExecutor, canSwitchBrainExecutorFromProblem } from "../../core/brainMenu";
 import { conversationUnreadableDetail } from "../../core/session/timelinePhase";
+import { brainHostNeedsSignIn, type BrainSnapshot } from "../../core/brain";
 import { currentBrain, type BrainSource } from "./source";
 
 /** The centred place in Brain's thread area that says what is wrong, and its ways out. */
@@ -52,9 +53,20 @@ export function BrainChatFailed(props: { onTryAgain?: () => void; onOpenTerminal
   );
 }
 
-/** The host problem's code, said as the notice's title: Brain that is off was asked for, the rest can't start. */
-function cantStartTitle(code: string | undefined): string {
-  return code === "off" ? "Brain is off" : "Brain can't start";
+/** The host problem said as the notice's title: the agent's own sign-in is the next step, Brain that is off was asked
+ * for, the rest can't start. */
+function cantStartTitle(snapshot: BrainSnapshot | null | undefined): string {
+  if (brainHostNeedsSignIn(snapshot)) {
+    const id = snapshot?.host_problem?.executor ?? "";
+    const label = brainExecutorLabel(snapshot?.host_executor);
+    return `Sign in to ${(!label || label === id ? brainProviderLabel(id) : label) || "the agent"}`;
+  }
+  return snapshot?.host_problem?.code === "off" ? "Brain is off" : "Brain can't start";
+}
+
+/** The detail under the title: none when signing in is the step (the button says it), else the computer's reason. */
+function cantStartDetail(snapshot: BrainSnapshot | null | undefined): string {
+  return brainHostNeedsSignIn(snapshot) ? "" : snapshot?.host_problem?.detail ?? "";
 }
 
 /**
@@ -77,7 +89,7 @@ function CantStartActions(props: { onOpenTerminal?: (hostWorkerId: string) => vo
   return (
     <>
       <If when={terminal() || suggested() || canSwitch()}><View class={`flex-row flex-wrap gap-2 ${pad}`}>
-          <If when={terminal()}><PillButton testID="brain-cant-start-terminal" title="Open terminal" kind="ink" small onPress={() => props.onOpenTerminal?.(terminal())} /></If>
+          <If when={terminal()}><PillButton testID="brain-cant-start-terminal" title={brainHostNeedsSignIn(source.snapshot()) ? "Sign in" : "Open terminal"} kind="ink" small onPress={() => props.onOpenTerminal?.(terminal())} /></If>
           <If when={suggested()}><PillButton testID="brain-use-suggested" kind={terminal() ? "ghost" : "ink"} small title={source.hostSwitch.switching() ? "Switching…" : `Use ${brainExecutorLabel(suggested())}`}
               disabled={Boolean(source.hostSwitch.switching()) || !source.connected()} onPress={() => void source.hostSwitch.switchTo(suggested()!)} /></If>
           <If when={canSwitch()}><PillButton testID="brain-switch-executor" title="Switch executor" kind={terminal() || suggested() ? "ghost" : "ink"} small onPress={() => props.onSwitchExecutor?.()} /></If>
@@ -94,12 +106,11 @@ function CantStartActions(props: { onOpenTerminal?: (hostWorkerId: string) => vo
  */
 export function BrainCantStart(props: { onOpenTerminal?: (hostWorkerId: string) => void; onSwitchExecutor?: () => void; source?: BrainSource; low?: boolean }) {
   const source = props.source ?? currentBrain;
-  const problem = () => source.snapshot()?.host_problem;
   // `low`: a wide window holds it at the thread's foot, by the composer, as its other notices.
   return (
     <View testID="brain-cant-start" class={`flex-1 items-center gap-2 p-8 ${props.low ? "justify-end pb-6" : "justify-center"}`}>
-      <Text testID="brain-notice" class="text-center text-title font-semibold tracking-title">{cantStartTitle(problem()?.code)}</Text>
-      <If when={problem()?.detail}><Text testID="brain-cant-start-detail" class="text-center text-sub text-muted-foreground">{problem()!.detail}</Text></If>
+      <Text testID="brain-notice" class="text-center text-title font-semibold tracking-title">{cantStartTitle(source.snapshot())}</Text>
+      <If when={cantStartDetail(source.snapshot())}><Text testID="brain-cant-start-detail" class="text-center text-sub text-muted-foreground">{cantStartDetail(source.snapshot())}</Text></If>
       <CantStartActions source={source} onOpenTerminal={props.onOpenTerminal} onSwitchExecutor={props.onSwitchExecutor} />
     </View>
   );
@@ -120,8 +131,8 @@ export function BrainCantStartNotice(props: { onOpenTerminal?: (hostWorkerId: st
           <View class="flex-row items-start gap-3.5">
             <Icon name="alert-circle" size={24} tone="soft" />
             <View class="flex-1">
-              <Text class="text-body font-semibold">{cantStartTitle(problem()!.code)}</Text>
-              <Text testID="brain-cant-start-detail" class="mt-0.5 text-sub text-muted-foreground">{problem()!.detail}</Text>
+              <Text class="text-body font-semibold">{cantStartTitle(source.snapshot())}</Text>
+              <If when={cantStartDetail(source.snapshot())}><Text testID="brain-cant-start-detail" class="mt-0.5 text-sub text-muted-foreground">{cantStartDetail(source.snapshot())}</Text></If>
             </View>
           </View>
           <CantStartActions source={source} onOpenTerminal={props.onOpenTerminal} onSwitchExecutor={props.onSwitchExecutor} inset />

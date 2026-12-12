@@ -289,13 +289,19 @@ The first run asks which agent to use when more than one is ready; a start
 without a terminal (a service, CI) takes an installed agent and logs the
 `mewla brain use` command that changes it.
 
-**When Brain can't start**, the state control reads "Can't start" and the tray
-says why: the agent is not installed, did not start, or never became ready,
-quoting what the agent shows (its sign-in screen, a first-run question, an
-error). **Open terminal** answers it there; **Use Codex** (or another installed
-agent) or **Switch executor** moves Brain; with no agent installed, run
-`mewla deps` (Mewla for Mac offers the install in Brain's chat). Brain starts
-as soon as the agent is installed, with no restart.
+**When Brain can't start**, Brain's chat shows the one next step:
+
+- **No agent:** **Install Claude Code** or **Install Codex** (the phone and
+  Mewla for Mac alike) runs the agent's own installer on the computer, in a
+  terminal you see; `mewla deps` does the same at the computer.
+- **Not signed in:** **Sign in to Claude Code** (or Codex): **Sign in** opens
+  Brain's terminal, where the agent's own sign-in waits.
+- **Anything else** (did not start, never became ready): the reason, quoting
+  what the agent shows, with **Open terminal**; **Use Codex** (or another
+  installed agent) or **Switch executor** moves Brain.
+
+Brain starts by itself the moment the agent is ready, with no restart or
+refresh.
 
 If the agent exits right after starting, Chat and the tray show its exit code
 and last lines. Mewla retries after two minutes and gives up after two
