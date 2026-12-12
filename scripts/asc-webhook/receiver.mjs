@@ -17,8 +17,7 @@
 // Secrets: ASC_WEBHOOK_SECRET (the friend team's Preview app's webhook) and ASC_WEBHOOK_SECRET_OWN (the ai.mewla app's on
 // Mewla's own team: each team registers its own webhook, so each has its own secret; either verifies), GITHUB_TOKEN (fine-grained, daoleno/mewla,
 // Actions: read and write). Vars (wrangler.toml): GITHUB_REPOSITORY, GITHUB_WORKFLOW, GITHUB_REF.
-// Runbook: docs/ios-ci-release.md, "App Store Connect webhook" (not deployed as of 2026-12-13: the queue runs after each
-// upload and on the daily schedule).
+// Runbook: docs/ios-ci-release.md, "App Store Connect webhook".
 
 export const PATH = "/app-store-connect";
 export const MAX_BODY_BYTES = 64 * 1024;
