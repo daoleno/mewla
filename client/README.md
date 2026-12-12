@@ -62,7 +62,8 @@ a gallery. It is not a phone: no status bar, navigation bar or keyboard, the bro
 phone layout: `nsh test --target web` opens the page in the desktop idiom at any width, so no capsule header at 390. A phone's
 browser does get the phone's layout (NSH measures the phone idiom from a touch screen, `core/shell/capsule.ts`
 `phoneLayout`). Pictures for the site or the README come from `scripts/shots/product-shots.sh` (the lane phone, the iOS
-simulator, or Chromium as a touch phone), never from this lane.
+simulator, or Chromium as a touch phone), never from this lane; `ui/fixture/ShotScenes.test.tsx` fails when a change
+alters what one of them shows (`scripts/shots/manifest.py scenes` writes the new fingerprints; then retake the pictures).
 
 **Lane 2, the warm phone, `client/scripts/phone.sh`.** One AVD, `mewla-lane`, with the Dev app paired to an isolated
 test daemon of its own and saved as a snapshot; never create another AVD and never use the live daemon or the port of

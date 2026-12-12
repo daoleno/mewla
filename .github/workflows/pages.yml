@@ -10,12 +10,9 @@ on:
       - 'docs/**'
       - 'scripts/site-docs/**'
       - 'scripts/shots/**'
-      # The phone layout the product screenshots show (scripts/shots/manifest.py LAYOUT_FILES): a change re-checks them.
-      - 'client/ui/home/Home.tsx'
-      - 'client/ui/shell/Capsule.tsx'
-      - 'client/core/shell/capsule.ts'
-      - 'client/ui/shell/NavPage.tsx'
-      - 'client/ui/shell/layout.ts'
+      # What the product screenshots' scenes render (client/ui/fixture/ShotScenes.test.tsx keeps it current): a change
+      # re-checks the pictures against it (scripts/shots/manifest.py check).
+      - 'client/ui/fixture/shotScenes.json'
       - '.github/workflows/pages.yml'
   pull_request:
     paths:
@@ -25,12 +22,9 @@ on:
       - 'docs/**'
       - 'scripts/site-docs/**'
       - 'scripts/shots/**'
-      # The phone layout the product screenshots show (scripts/shots/manifest.py LAYOUT_FILES): a change re-checks them.
-      - 'client/ui/home/Home.tsx'
-      - 'client/ui/shell/Capsule.tsx'
-      - 'client/core/shell/capsule.ts'
-      - 'client/ui/shell/NavPage.tsx'
-      - 'client/ui/shell/layout.ts'
+      # What the product screenshots' scenes render (client/ui/fixture/ShotScenes.test.tsx keeps it current): a change
+      # re-checks the pictures against it (scripts/shots/manifest.py check).
+      - 'client/ui/fixture/shotScenes.json'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

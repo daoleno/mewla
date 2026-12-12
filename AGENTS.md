@@ -37,7 +37,7 @@ Pick the cheapest lane that shows what the change touches (details: client/READM
 6. Do not wait on remote CI during work; one green run before main or a release.
 7. Anything that takes the heavy lock (Gradle builds, not the phone lane) does so for minutes, by script, and lets go. The phone lane has its own lock and a memory check.
 8. A new journey is written as a file (a `shots` scene, a `phone.sh` flow), not performed by hand and photographed.
-9. Product screenshots (the site, its Gallery and Get pages, README, `docs/assets/mewla-*`) come only from `scripts/shots/product-shots.sh`, which shoots phones as a phone shows them (the lane phone, the iOS simulator, or a touch browser: `web-phone`); a desktop browser narrowed to 390 px is not the phone layout. The site build fails on a picture not in its manifest or older than the phone's header layout.
+9. Product screenshots (the site, its Gallery and Get pages, README, `docs/assets/mewla-*`) come only from `scripts/shots/product-shots.sh`, which shoots phones as a phone shows them (the lane phone, the iOS simulator, or a touch browser: `web-phone`); a desktop browser narrowed to 390 px is not the phone layout. The site build fails on a picture not in its manifest or whose scene the app now renders differently (`client/ui/fixture/shotScenes.json`, kept current by `ShotScenes.test.tsx`: when that test fails, run `scripts/shots/manifest.py scenes`, then retake the pictures).
 
 ## Style And Delivery
 

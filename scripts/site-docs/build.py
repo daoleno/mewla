@@ -468,7 +468,7 @@ def build(out: Path) -> list[str]:
     shutil.copy2(ROOT / "install.ps1", out / "install.ps1")
     assets: set[Path] = set()
     problems = scan_site()
-    # Every picture of the app comes from scripts/shots/product-shots.sh and is current with the phone's layout.
+    # Every picture of the app comes from scripts/shots/product-shots.sh and shows its scene as the app renders it now.
     sys.path.insert(0, str(ROOT / "scripts" / "shots"))
     import manifest as product_shots
 

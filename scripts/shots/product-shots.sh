@@ -3,8 +3,9 @@
 # app really has on each device, and written straight to where the page reads it, with scripts/shots/manifest.json.
 #
 # Why (owner 12-12): the phone layout (the capsule header: cat, "Brain" over the computer's name, "● N need you", "⋯") is
-# `mobile && platform.idiom === "phone"` (client/ui/home/Home.tsx). The web never has `mobile`, at any width, so a phone
-# picture drawn by a browser at 390 px shows the desktop header instead. Phones and foldables are therefore shot on a phone:
+# the phone idiom (onPhoneLayout, client/ui/shell/layout.ts), which a desktop browser never measures at any width: a phone
+# picture drawn by a desktop browser at 390 px shows the desktop header. Phones and foldables are therefore shot on a phone
+# (or, for the iPhone without a Mac, in a browser that is a touch phone):
 #
 #   scripts/shots/product-shots.sh android  the lane phone (client/scripts/phone.sh, AVD mewla-lane 1080x2400): the Mewla Dev app,
 #                                           Mewla's own Android host, loads the fixture computer (client/ui/fixture/FixtureApp.tsx)
@@ -24,7 +25,10 @@
 #                                           and Linux fonts; the ios lane is the iPhone's own look and stays the default.
 #   scripts/shots/product-shots.sh web      headless Chrome, the desktop idiom (`nsh test --target web`): the Gallery's wide
 #                                           browser and README's docs/assets/mewla-brain-wide-*.
-#   scripts/shots/product-shots.sh check    the guard the site build runs (scripts/shots/manifest.py check)
+#   scripts/shots/product-shots.sh scenes   only client/ui/fixture/shotScenes.json: what each shot's scene renders now (the
+#                                           phone lanes write it first; ShotScenes.test.tsx fails while it is out of date)
+#   scripts/shots/product-shots.sh check    the guard the site build runs (scripts/shots/manifest.py check): a picture not in
+#                                           the manifest, replaced by hand, or of a scene the app now renders differently
 #
 # The Mac app's pictures (Gallery mac-*) and the Android widgets (site/shots/widget-*) are native captures listed in the
 # manifest with lane "mac-manual" / "android-widget-manual": no phone header in them, retaken by hand on those devices.
@@ -60,6 +64,9 @@ else:
 PY
 }
 record() { python3 -I "$here/manifest.py" record "$@"; }
+# What each shot's scene renders now (client/ui/fixture/shotScenes.json): written before a lane records, so its pictures
+# carry the fingerprint of the app they show.
+scenes() { NSH="$nsh" python3 -I "$here/manifest.py" scenes >&2; }
 
 # ---- android: the lane phone, the Mewla Dev app ---------------------------------------------------------------------
 android_lane() {
@@ -126,17 +133,17 @@ android_lane() {
     convert "$proof/first-run-welcome-$s.png" "$repo/site/get/android/welcome-$s.webp" 540
     convert "$proof/first-run-confirm-$s.png" "$repo/site/get/android/confirm-$s.webp" 540
     local device="Android phone (lane AVD mewla-lane, API 35, 1080x2400 420 dpi)" host="Mewla Dev app (ai.mewla.preview.debug)"
-    record --lane android --device "$device" --idiom phone --host "$host" --scene work --scheme "$s" "$repo/site/shots/gallery/android-$s.webp"
-    record --lane android --device "$device" --idiom phone --host "$host" --scene brain --scheme "$s" "$repo/docs/assets/mewla-phone-$s.png"
-    record --lane android --device "$device" --idiom phone --host "$host" --scene first-run --scheme "$s" "$repo/site/get/android/welcome-$s.webp"
-    record --lane android --device "$device" --idiom phone --host "$host" --scene pair-ask --scheme "$s" "$repo/site/get/android/confirm-$s.webp"
+    record --lane android --device "$device" --idiom phone --host "$host" --scene work --scheme "$s" --render "android-phone-work-$s" "$repo/site/shots/gallery/android-$s.webp"
+    record --lane android --device "$device" --idiom phone --host "$host" --scene brain --scheme "$s" --render "android-phone-brain-$s" "$repo/docs/assets/mewla-phone-$s.png"
+    record --lane android --device "$device" --idiom phone --host "$host" --scene first-run --scheme "$s" --render "android-first-run-$s" "$repo/site/get/android/welcome-$s.webp"
+    record --lane android --device "$device" --idiom phone --host "$host" --scene pair-ask --scheme "$s" --render "android-pair-ask-$s" "$repo/site/get/android/confirm-$s.webp"
     record --lane android --device "Android foldable, open (lane AVD at 2208x1840 420 dpi)" --idiom "phone, wide" --host "$host" \
-      --scene brain --scheme "$s" "$repo/site/shots/gallery/fold-$s.webp"
+      --scene brain --scheme "$s" --render "android-fold-brain-$s" "$repo/site/shots/gallery/fold-$s.webp"
   done
   # The link-preview card shows the phone's Brain (docs/assets/mewla-phone-light.png) beside the landing's meadow.
   "$repo/scripts/site-docs/og-card/render.sh"
   record --lane android --device "link-preview card: docs/assets/mewla-phone-light.png in a drawn phone" --idiom phone \
-    --host "scripts/site-docs/og-card/render.sh (headless Chrome)" --scene og-card --scheme light "$repo/site/og-mewla.jpg"
+    --host "scripts/site-docs/og-card/render.sh (headless Chrome)" --scene og-card --scheme light --render android-phone-brain-light "$repo/site/og-mewla.jpg"
   # The header comparison: the real app | the fixture's Brain, per scheme.
   python3 -I - "$proof" <<'PY'
 import sys, pathlib
@@ -185,7 +192,7 @@ sys.exit(1)' "$name") || die "no simulator named $name"
   for s in light dark; do
     convert "$proof/iphone-brain-$s.png" "$repo/site/shots/gallery/iphone-$s.webp" 720
     record --lane ios --device "$name (iOS simulator)" --idiom phone --host "NSH iOS development host (nsh test --target ios)" \
-      --scene brain --scheme "$s" "$repo/site/shots/gallery/iphone-$s.webp"
+      --scene brain --scheme "$s" --render "ios-phone-brain-$s" "$repo/site/shots/gallery/iphone-$s.webp"
   done
 }
 
@@ -212,7 +219,8 @@ web_phone_lane() {
   for s in light dark; do
     convert "$proof/web-phone-brain-$s.png" "$repo/site/shots/gallery/iphone-$s.webp" 720
     record --lane web-phone --device "phone browser 393x852 @3x (Playwright Chromium, touch)" --idiom phone \
-      --host "Mewla web (NSH web runtime, phone idiom)" --scene brain --scheme "$s" "$repo/site/shots/gallery/iphone-$s.webp"
+      --host "Mewla web (NSH web runtime, phone idiom)" --scene brain --scheme "$s" --render "web-phone-brain-$s" \
+      "$repo/site/shots/gallery/iphone-$s.webp"
   done
 }
 
@@ -253,12 +261,13 @@ JS
 }
 
 case "${1:-}" in
-  android) android_lane ;;
-  ios) ios_lane ;;
+  android) scenes; android_lane ;;
+  ios) scenes; ios_lane ;;
   web) web_lane ;;
-  web-phone) web_phone_lane ;;
+  web-phone) scenes; web_phone_lane ;;
+  scenes) scenes ;;
   check) exec python3 -I "$here/manifest.py" check ;;
-  -h|--help|"") sed -n 2,34p "$0"; exit 0 ;;
-  *) die "unknown lane $1 (android, ios, web-phone, web, check)" ;;
+  -h|--help|"") sed -n 2,38p "$0"; exit 0 ;;
+  *) die "unknown lane $1 (android, ios, web-phone, web, scenes, check)" ;;
 esac
 log "done; captures in $proof"
