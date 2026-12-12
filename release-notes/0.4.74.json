@@ -1,0 +1,8 @@
+{
+  "version": "0.4.74",
+  "date": "2026-12-13",
+  "highlights": [],
+  "fixes": [
+    "On a Mac, an agent's browser window stays put through a Mewla restart or update."
+  ]
+}
