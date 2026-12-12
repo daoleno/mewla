@@ -649,6 +649,18 @@ describe("Screen: Linux agent displays", () => {
     expect(app.shows("id:stage-wait")).toBe(false);
   });
 
+  test("back from away, a viewer that could not keep the last picture shows the wait at once", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1")], available: true, video: "webrtc" }) }, { platform: "android" }));
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);
+    await app.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+    await app.setLifecycle("background");
+    await app.waitUntil(() => closed(app, DISPLAY_VIEWER).length === 1);
+    await app.host.send("app.viewer", { type: "still", on: false });
+    await app.setLifecycle("active");
+    await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 2);
+    await app.waitUntil(() => app.shows("id:stage-wait"), { timeout: 1_000 });
+  });
+
   test("back from away, a stream that takes long shows its wait over the dimmed last picture", async () => {
     const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [display("w1")], available: true, video: "webrtc" }) }, { platform: "android" }));
     await app.waitUntil(() => opened(app, DISPLAY_VIEWER).length === 1);

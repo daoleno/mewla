@@ -204,6 +204,11 @@ export class RemoteSession {
         this.viewerStats.set({ fps: message.fps, kbps: message.kbps, inputMs: message.inputMs });
         this.tellSeen(message);
         return;
+      case "still":
+        // What the viewer really kept: without a picture to show, the wait shows at once.
+        this.pictured = message.on;
+        if (untracked(this.phase) !== "live") this.still.set(message.on);
+        return;
       case "haptic":
         // A hold took (a right click, or a drag about to start): the finger feels it before the picture shows it.
         haptic.impact();

@@ -613,7 +613,11 @@ export function mountScreenViewer(container, post) {
       canvas.style.width = `${fbW}px`;
       canvas.style.height = `${fbH}px`;
       canvas.style.transform = element.style.transform;
-      canvas.getContext("2d").drawImage(element, 0, 0, fbW, fbH);
+      const context = canvas.getContext("2d");
+      context.drawImage(element, 0, 0, fbW, fbH);
+      // A web view that cannot draw its video into a canvas leaves it empty: no still then (the wait shows over the
+      // cover), never a black one passed off as the picture.
+      if (!painted(context)) return false;
       dropStill();
       root.insertBefore(canvas, overlay);
       still = canvas;
@@ -621,6 +625,17 @@ export function mountScreenViewer(container, post) {
     } catch {
       return false;
     }
+  }
+
+  // Whether a 5x5 grid of the canvas has a pixel that is neither transparent nor black.
+  function painted(context) {
+    for (let i = 0; i < 5; i++) {
+      for (let j = 0; j < 5; j++) {
+        const d = context.getImageData(Math.floor(((i + 0.5) * fbW) / 5), Math.floor(((j + 0.5) * fbH) / 5), 1, 1).data;
+        if (d[3] > 0 && d[0] + d[1] + d[2] > 24) return true;
+      }
+    }
+    return false;
   }
 
   function dropStill() {
@@ -649,6 +664,7 @@ export function mountScreenViewer(container, post) {
     buttons = 0;
     clearTimeout(timer);
     const kept = !!hold && ((old && holdPicture(old.element)) || still !== null);
+    if (hold) post({ type: "still", on: kept });
     shown = false;
     if (!kept) {
       dropStill();

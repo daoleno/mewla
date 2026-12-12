@@ -1292,10 +1292,13 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 	closeView := func() {
 		once.Do(func() {
 			cancel()
+			// The agent display is one for every Worker: its shape is kept for a view that went away only while no
+			// other Worker has a window on it, whose windows the shape would keep displaced with nobody watching.
+			alone := len(a.othersOf(worker)) == 0
 			a.mu.Lock()
 			delete(owner.asked, track)
 			mine := owner.fitter == track && !owner.front
-			keep := away
+			keep := away && alone
 			a.mu.Unlock()
 			if mine && keep {
 				// The person's app went away: the display keeps the view's shape for the view that comes back.

@@ -523,3 +523,36 @@ func TestAViewGoneAwayKeepsTheMacAgentDisplaysShapeForTheViewThatComesBack(t *te
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// The Mac's agent display is one for every Worker: while another Worker has a window on it, a view that went away
+// puts the display's own shape back at once, as before, so that Worker's window is not kept displaced for minutes.
+func TestAViewGoneAwayPutsASharedMacAgentDisplayBackAtOnce(t *testing.T) {
+	a, inner, _ := newTestWindows(t)
+	a.awayKeep = time.Hour
+	bounds := testAgentDisplay
+	var shapes []image.Point
+	var mu sync.Mutex
+	content := image.Rect(1512, 117, 2292, 1617)
+	window := image.Rect(1512, 30, 2292, 1617)
+	a.Opened("c1-1", "mh-signin", testCell)
+	a.Opened("c2-1", "mh-other", testCell.Add(image.Pt(800, 0)))
+	a.viewer = shapingViewer{aroundViewer: aroundViewer{fakeWindowViewer: inner, around: window}, mu: &mu, bounds: &bounds, shapes: &shapes}
+	a.SetReflow(func(key string, to image.Rectangle, zoom float64) (image.Rectangle, string, error) {
+		if zoom == 0 {
+			return image.Rectangle{}, "", nil
+		}
+		return content, "github.com", nil
+	})
+	view, err := a.View("mh-signin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view.Fit(390, 750, 3)
+	view.Away()
+	view.Close()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(shapes) == 0 || shapes[len(shapes)-1] != image.Pt(1600, 1000) {
+		t.Fatalf("shapes %v: want the display's own shape back at once while another Worker has a window on it", shapes)
+	}
+}

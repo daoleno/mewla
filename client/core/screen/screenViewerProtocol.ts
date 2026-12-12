@@ -50,6 +50,8 @@ export type ScreenViewerMessage =
   | { type: "disconnected"; clean: boolean }
   | { type: "zoom"; zoom: number }
   | { type: "haptic" }
+  /** After a close that asked to hold the picture: whether the last picture stays, still (false: none to keep, or the web view could not draw it). */
+  | { type: "still"; on: boolean }
   /** The view's size in CSS points and its pixels per point: on open and whenever it changes. */
   | { type: "size"; width: number; height: number; dpr: number }
   | {
@@ -67,7 +69,7 @@ export type ScreenViewerMessage =
       pair?: string;
     };
 
-const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "stats", "size"]);
+const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "stats", "size", "still"]);
 
 /** Parses a viewer message; anything unexpected is dropped. */
 export function parseScreenViewerMessage(raw: string): ScreenViewerMessage | null {
