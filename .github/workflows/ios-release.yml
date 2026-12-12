@@ -85,6 +85,7 @@ jobs:
           sparse-checkout: |
             scripts/app-store-connect-upload.py
             scripts/testflight-review-queue.py
+            scripts/testflight-train.py
             scripts/lib/release_identity.py
           sparse-checkout-cone-mode: false
 
@@ -233,6 +234,35 @@ jobs:
             echo "MEWLA_IOS_MARKETING_VERSION=$MARKETING"
             echo "MEWLA_APP_VERSION=$(python3 scripts/lib/release_identity.py version)"
           } >> "$GITHUB_ENV"
+
+      # The train moves by itself once App Store review has its version: Apple refuses an upload whose
+      # marketing version is at or below one gone to App Store review (ITMS-90062/90186), so the pinned
+      # train stays only while it is above every submitted one; else the highest TestFlight version this
+      # release may carry, else this release opens one (scripts/testflight-train.py). Before the build,
+      # so the archive carries it.
+      - name: Choose the TestFlight train
+        if: ${{ env.MEWLA_IOS_DESTINATION == 'testflight' }}
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
+          MEWLA_ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          MEWLA_ASC_API_KEY_BASE64: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64 }}
+          MEWLA_ASC_ISSUER_ID: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          python3 - "$ASC_KEY_PATH" <<'PY'
+          import base64, os, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          path.write_bytes(base64.b64decode(os.environ["MEWLA_ASC_API_KEY_BASE64"], validate=True))
+          path.chmod(0o600)
+          PY
+          ./.release-automation/scripts/testflight-train.py \
+            --app-id "$MEWLA_ASC_APP_ID" \
+            --key-id "$MEWLA_ASC_KEY_ID" \
+            --key-path "$ASC_KEY_PATH" \
+            --issuer-id "$MEWLA_ASC_ISSUER_ID" \
+            --release "$MEWLA_APP_VERSION" \
+            --pinned "$MEWLA_IOS_MARKETING_VERSION" \
+            --github-env "$GITHUB_ENV" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Verify tracked release identity
         run: ./scripts/verify-release-identity.sh
