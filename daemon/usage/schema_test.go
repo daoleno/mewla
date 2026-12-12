@@ -1,6 +1,8 @@
 package usage
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -56,6 +58,40 @@ func TestHelpers(t *testing.T) {
 	for n, want := range map[int]string{0: "0", 1: "1", 3: "2-3", 9: "4-9", 40: "10+"} {
 		if Bucket(n) != want {
 			t.Fatalf("Bucket(%d) = %s", n, Bucket(n))
+		}
+	}
+}
+
+func TestVisitReferrers(t *testing.T) {
+	for _, ref := range []string{"linuxdo", "jike", "zhihu", "juejin", "sspai", "bilibili", "v2ex", "hackernews", "reddit"} {
+		if err := ValidateVisit(Visit{Page: "home", Referrer: ref}); err != nil {
+			t.Errorf("%s: %v", ref, err)
+		}
+	}
+	if ValidateVisit(Visit{Page: "home", Referrer: "linux.do"}) == nil {
+		t.Error("a host name was accepted as a referrer word")
+	}
+}
+
+// Every word mewla.ai's counter sends must be one this server accepts: one
+// unknown word refuses the visit. The server deploys first, so its list may
+// run ahead of the site's, never behind.
+func TestSiteReferrerWordsAreSchemaValues(t *testing.T) {
+	src, err := os.ReadFile("../../site/visit.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile(`(?s)const REFERRERS = \{(.*?)\};`).FindSubmatch(src)
+	if block == nil {
+		t.Fatal("site/visit.js has no REFERRERS map")
+	}
+	words := regexp.MustCompile(`:\s*"([^"]+)"`).FindAllSubmatch(block[1], -1)
+	if len(words) == 0 {
+		t.Fatal("REFERRERS map is empty")
+	}
+	for _, w := range append(words, [][]byte{nil, []byte("mewla")}, [][]byte{nil, []byte("direct")}, [][]byte{nil, []byte("other")}) {
+		if ValidateVisit(Visit{Page: "home", Referrer: string(w[1])}) != nil {
+			t.Errorf("site/visit.js sends %q, which the schema refuses", w[1])
 		}
 	}
 }

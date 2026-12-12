@@ -102,7 +102,7 @@ var (
 	Buckets       = []string{"0", "1", "2-3", "4-9", "10+"}
 	Durations     = []string{"<1m", "1-5m", "5-30m", "30m-2h", "2h-1d", ">1d"}
 	ModelFamilies = []string{"claude-opus", "claude-sonnet", "claude-haiku", "claude-fable", "gpt", "gemini", "grok", "glm", "kimi", "qwen", "deepseek", "local", "other"}
-	Referrers     = []string{"direct", "github", "google", "bing", "duckduckgo", "baidu", "x", "hackernews", "reddit", "v2ex", "producthunt", "linkedin", "youtube", "mewla", "other"}
+	Referrers     = []string{"direct", "github", "google", "bing", "duckduckgo", "baidu", "x", "hackernews", "reddit", "v2ex", "producthunt", "linkedin", "youtube", "linuxdo", "jike", "zhihu", "juejin", "sspai", "bilibili", "mewla", "other"}
 	Pages         = []string{"home", "docs", "download", "privacy", "support", "other"}
 	Bools         = []string{"true", "false"}
 )
