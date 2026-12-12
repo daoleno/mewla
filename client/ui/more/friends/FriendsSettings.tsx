@@ -111,7 +111,7 @@ export function FriendsSections(props: { nav: PageNav }) {
             checked={me()?.auto_post === true}
             onChange={(on) => void autoPost(on)}
           /></If>
-        <If when={friendsEnabled() && me()?.auto_post}><SwitchRow testID="friends-auto-media" title="Let it attach pictures" checked={me()!.auto_media === true} onChange={(on) => void autoMedia(on)} /></If>
+        <If when={friendsEnabled() && me()?.auto_post}><SwitchRow testID="friends-auto-media" title="Let it attach pictures and video" checked={me()!.auto_media === true} onChange={(on) => void autoMedia(on)} /></If>
         <If when={friendsEnabled() && friends().status?.prompt}><Row
             testID="friends-prompt"
             title="What it shares"

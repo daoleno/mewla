@@ -5,7 +5,8 @@
       "date": "2026-12-12",
       "highlights": [],
       "fixes": [
-        "Friends: tell Brain which projects are public and posts can name them and show their screens."
+        "Friends: tell Brain which projects are public and posts can name them and show their screens.",
+        "Friends: a post can carry a short video by itself, when every frame checked across it passes."
       ]
     },
     {

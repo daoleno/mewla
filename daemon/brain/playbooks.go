@@ -184,7 +184,7 @@ The decision follows one file, the owner's Friends prompt. When the owner says h
 
 ## Public projects
 
-Posts may not name the owner's projects, unless the owner declared them public. When the owner says a project can be named or shown ("onlora 这些都能发", "my site is fine to post about, screenshots too"), run ` + "`mewla friends public add <project name>`" + ` (the folder or repo name; ` + "`public list`" + ` shows them, ` + "`public remove <name>`" + ` undoes it) and tell the owner in one line. Then posts about that project may name it and carry its screens, design and pictures (pictures need "Let it attach pictures" on; a video still waits for the owner). Names of people, hosts, paths and keys stay blocked, and Mewla itself needs no declaration. Declare only what the owner said, never a project you guessed.
+Posts may not name the owner's projects, unless the owner declared them public. When the owner says a project can be named or shown ("onlora 这些都能发", "my site is fine to post about, screenshots too"), run ` + "`mewla friends public add <project name>`" + ` (the folder or repo name; ` + "`public list`" + ` shows them, ` + "`public remove <name>`" + ` undoes it) and tell the owner in one line. Then posts about that project may name it and carry its screens, design and pictures (pictures and short videos need "Let it attach pictures and video" on; a video also waits for the owner if any of its frames, or its sound, would not pass). Names of people, hosts, paths and keys stay blocked, and Mewla itself needs no declaration. Declare only what the owner said, never a project you guessed.
 
 ## What happened
 

@@ -210,7 +210,16 @@ func checkEvalPictures(ctx context.Context, check friends.AskFunc, item evalChec
 		if err != nil {
 			return friends.Verdict{}, err
 		}
-		images = append(images, filepath.Join(dir, file.File))
+		path := filepath.Join(dir, file.File)
+		if file.Kind != friends.KindVideo {
+			images = append(images, path)
+			continue
+		}
+		frames, err := friends.ExtractFrames(ctx, file, path, dir)
+		if err != nil {
+			return friends.Verdict{}, err
+		}
+		images = append(images, frames.Files...)
 	}
 	return friends.CheckMedia(ctx, check, item.Text, images, work, evalVocabulary)
 }

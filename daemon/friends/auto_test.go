@@ -393,21 +393,87 @@ func TestAutoAttachesPicturesOnlyWhenAllowedAndChecked(t *testing.T) {
 	}
 }
 
-func TestAutoNeverAttachesAVideoByItself(t *testing.T) {
-	f := newAutoFixture(t, true)
+func allowAutoMedia(t *testing.T, f *autoFixture) {
+	t.Helper()
 	if err := f.client.Do(context.Background(), "PUT", "/me/auto-post", map[string]any{"media": true}, nil); err != nil {
 		t.Fatal(err)
 	}
-	video := writeFile(t, t.TempDir(), "clip.mp4", []byte("not really a video"))
+}
+
+func TestAutoPostsAVideoWhenEveryFrameIsClean(t *testing.T) {
+	ffmpeg := ffmpegTool(t)
+	f := newAutoFixture(t, true)
+	allowAutoMedia(t, f)
+	video := makeSilentVideo(t, ffmpeg, t.TempDir(), "clip.mp4", "10")
 	f.model.decide = postAnswer("I made a short clip.", "m1")
 	f.finish("w1", "Clip", video)
 	f.advance(15 * time.Minute)
 	f.pass(t)
-	if len(f.myPosts(t)) != 0 {
-		t.Fatal("a video went out unread")
+	posts := f.myPosts(t)
+	if len(posts) != 1 || len(posts[0].Media) != 1 || !strings.Contains(string(posts[0].Media[0]), `"video"`) {
+		t.Fatalf("posts = %+v", posts)
 	}
-	if log := f.log(t); len(log) != 1 || log[0].Outcome == friends.AutoPosted || !strings.Contains(log[0].Why, "video") {
+	// The check saw frames of the copy that went out, not the original, and
+	// all of them in one look.
+	if len(f.model.looked) != 1 || len(f.model.looked[0]) != 4 {
+		t.Fatalf("the check looked at %v", f.model.looked)
+	}
+	for _, image := range f.model.looked[0] {
+		if !strings.Contains(filepath.Base(image), "video-frame-") {
+			t.Fatalf("looked at %s", image)
+		}
+	}
+}
+
+func TestAutoKeepsAVideoAsADraftWhenOneFrameIsNotClean(t *testing.T) {
+	ffmpeg := ffmpegTool(t)
+	f := newAutoFixture(t, true)
+	allowAutoMedia(t, f)
+	video := makeSilentVideo(t, ffmpeg, t.TempDir(), "clip.mp4", "10")
+	f.model.decide = postAnswer("I made a short clip.", "m1")
+	f.model.pictures = func(_ string, images []string) (string, error) {
+		return `{"clean":false,"reason":"a chat window with a name","frames":["` + filepath.Base(images[1]) + `"]}`, nil
+	}
+	f.finish("w1", "Clip", video)
+	f.advance(15 * time.Minute)
+	f.pass(t)
+	if len(f.myPosts(t)) != 0 {
+		t.Fatal("a video with a leaking frame went out")
+	}
+	list := drafts(t, f)
+	if len(list) != 1 || len(list[0].Media) != 1 || list[0].Media[0].Kind != friends.KindVideo {
+		t.Fatalf("drafts = %+v", list)
+	}
+	log := f.log(t)
+	if len(log) != 1 || log[0].Outcome != friends.AutoDraft || !strings.Contains(log[0].Why, "frame at 3.3 s") || !strings.Contains(log[0].Why, "a chat window with a name") {
 		t.Fatalf("log = %+v", log)
+	}
+}
+
+func TestAutoKeepsAVideoWithSoundAsADraft(t *testing.T) {
+	ffmpeg := ffmpegTool(t)
+	f := newAutoFixture(t, true)
+	allowAutoMedia(t, f)
+	video := makeVideo(t, ffmpeg, t.TempDir(), "talk.mp4", "3")
+	f.model.decide = postAnswer("I made a short clip.", "m1")
+	f.finish("w1", "Clip", video)
+	f.advance(15 * time.Minute)
+	f.pass(t)
+	if log := f.log(t); len(f.myPosts(t)) != 0 || len(log) != 1 || log[0].Outcome != friends.AutoDraft || !strings.Contains(log[0].Why, "sound") {
+		t.Fatalf("log = %+v", log)
+	}
+}
+
+func TestAutoKeepsAVideoWhenPicturesAreNotAllowed(t *testing.T) {
+	ffmpeg := ffmpegTool(t)
+	f := newAutoFixture(t, true)
+	video := makeSilentVideo(t, ffmpeg, t.TempDir(), "clip.mp4", "3")
+	f.model.decide = postAnswer("I made a short clip.", "m1")
+	f.finish("w1", "Clip", video)
+	f.advance(15 * time.Minute)
+	f.pass(t)
+	if len(f.myPosts(t)) != 0 || len(f.model.looked) != 0 || len(drafts(t, f)) != 1 {
+		t.Fatalf("posts %d looked %v", len(f.myPosts(t)), f.model.looked)
 	}
 }
 
