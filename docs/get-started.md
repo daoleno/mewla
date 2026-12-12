@@ -78,16 +78,24 @@ on this computer.
 
 On the phone:
 
-1. Install the app: the Android APK from
-   [Releases](https://github.com/daoleno/mewla/releases), or
-   [iOS on TestFlight](https://testflight.apple.com/join/nMQheDCE). Android
-   asks you to allow installs from your browser or file manager the first time
-   you open the APK; allow it for that app, then install.
+1. Get [Android on Google Play beta](https://mewla.ai/get/android/) or
+   [iOS on TestFlight](https://testflight.apple.com/join/nMQheDCE). On Android,
+   use the same Google account to join the group, become a tester and install
+   from Google Play.
 2. Open it. On the welcome screen, tap **Mewla already running? Scan its code**. (If
    you haven't installed the daemon yet, **Set up my computer** shows the
    command first, then **Next: scan the code**.)
 3. Scan the code, then tap **Pair and grant access** on **Pair this phone?**.
 4. When it says **Brain is home.**, tap **Open Brain**.
+
+<details markdown="1">
+<summary>Manual Android install</summary>
+
+Download the APK from [Releases](https://github.com/daoleno/mewla/releases).
+Android asks you to allow installs from your browser or file manager the first
+time you open the APK. Allow it for that app, then install.
+
+</details>
 
 Mewla asks to send notifications the first time something needs you, such as
 a request to approve, so it can reach you when the app is closed.

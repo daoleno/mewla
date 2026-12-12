@@ -1,0 +1,20 @@
+@font-face{font-family:DM;src:url(landing/dm-sans.woff2);font-display:swap}
+@font-face{font-family:Fraunces;src:url(landing/fraunces.woff2);font-weight:700;font-display:swap}
+@font-face{font-family:Kalam;src:url(landing/kalam.woff2);font-display:swap}
+:root{
+  color-scheme:light dark;
+  --paper:#fff9ea;--ink:#30382b;--forest:#2c4437;--accent:#b23c23;--button:#b23c23;
+  --surface:#fffef7;--canvas:#f5ecd5;--soft:#585c49;--hair:#755c3938;
+}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --paper:#192820;--ink:#fff4db;--forest:#ffe6b4;--accent:#ffab85;--button:#b23c23;
+    --surface:#101d17;--canvas:#26392d;--soft:#d3d7bf;--hair:#ffdfae47;
+  }
+}
+body:before{content:"";position:absolute;inset:0;background:url(landing/fiber.png);opacity:.16;pointer-events:none;z-index:3}
+.copy-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.copy-row code{white-space:pre-wrap;overflow-wrap:anywhere}
+.copy{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:0;cursor:pointer;background:var(--button);color:white;border-radius:50%}
+.copy svg{pointer-events:none}
+.copy-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

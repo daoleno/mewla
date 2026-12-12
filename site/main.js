@@ -13,28 +13,6 @@ function pickPlatform(platform) {
 all('[data-platform]').forEach(button => button.onclick = () => pickPlatform(button.dataset.platform))
 pickPlatform(/Windows/.test(navigator.userAgent) ? 'ps' : /Macintosh/.test(navigator.userAgent) ? 'mac' : 'sh')
 
-all('.copy').forEach(button => {
-  const icon = button.innerHTML
-  let timer
-  button.setAttribute('aria-live','polite')
-  button.onclick = async () => {
-    const code = button.previousElementSibling
-    try {
-      await navigator.clipboard.writeText(code.textContent)
-      button.textContent = 'Copied'
-    } catch {
-      const range = document.createRange()
-      range.selectNodeContents(code)
-      const selection = window.getSelection()
-      selection.removeAllRanges()
-      selection.addRange(range)
-      button.textContent = document.execCommand('copy') ? 'Copied' : 'Selected'
-    }
-    clearTimeout(timer)
-    timer = setTimeout(() => button.innerHTML = icon, 1700)
-  }
-})
-
 const one = selector => document.querySelector(selector)
 const tracks = all('.track')
 let workTimer

@@ -1,0 +1,25 @@
+/* Keep the docs navigation, search and table of contents on the setup path. */
+:root {
+  --page: var(--paper);
+  --code-bg: var(--canvas);
+  --accent-ink: var(--accent);
+  --display: Fraunces, Georgia, serif;
+  --sans: DM, Arial, sans-serif;
+}
+body { position: relative; }
+.d-top { gap: 10px; }
+.d-word, .d-doc h1, .d-doc h2, .d-doc h3 { font-family: var(--display); font-weight: 700; letter-spacing: 0; }
+.d-word { font-size: 24px; }
+.d-get { color: white; background: var(--button); border-radius: 46% 54% 44% 56% / 12% 15% 12% 15%; box-shadow: 0 3px #792d1e; }
+.d-foot { background: #293f32; color: #fff9ea; padding: 18px; }
+.d-foot a { color: inherit; }
+.d-group { font: 18px/1.3 Kalam, cursive; color: var(--accent); }
+@media(max-width:420px) {
+  .d-top { gap: 2px; }
+  .d-word { font-size: 20px; gap: 4px; }
+  .d-menu, .d-get { padding: 0 10px; }
+}
+@media(min-width:370px) { .d-word span { display: inline; } }
+@media(prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) { --page: var(--paper); --code-bg: var(--canvas); --accent-ink: var(--accent); }
+}

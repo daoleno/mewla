@@ -1,0 +1,74 @@
+body { display: flex; flex-direction: column; min-height: 100vh; }
+.skip { position: absolute; top: -60px; padding: 10px; background: var(--paper); z-index: 4; }
+.skip:focus { top: 8px; }
+.guide { max-width: 620px; margin: 12px auto 64px; flex: 1; }
+.guide h1 { color: var(--forest); font: 700 52px/1.05 Fraunces, Georgia, serif; text-align: center; text-wrap: balance; }
+.guide-cat { width: 142px; margin: 0 auto 8px; }
+.solo { text-align: center; margin: auto; padding: 60px 0; flex: none; }
+.solo p { margin: 22px auto; font-size: 19px; line-height: 1.55; }
+.solo .cta { margin: auto; }
+.sub { margin: 12px 0 18px; text-align: center; color: var(--accent); font: 22px/1.3 Kalam, cursive; }
+.channels { display: flex; gap: 6px; justify-content: center; }
+.tab { flex: 1; max-width: 180px; padding: 9px 2px; border-radius: 49% 51% 45% 55% / 11% 13% 10% 15%; font-weight: bold; }
+.tab small { display: block; font-size: 13px; font-weight: normal; }
+.tab[aria-selected="true"] { color: white; background: var(--button); }
+.why { margin-top: 22px; text-align: center; text-wrap: pretty; }
+.instructions { margin: 30px auto; padding: 0; list-style: none; counter-reset: step; }
+.step { padding: 28px 0; border-top: 2px dashed var(--hair); }
+.step:not(.note) { counter-increment: step; }
+.step h2 { display: flex; align-items: center; gap: 12px; font-size: 30px; margin-bottom: 12px; }
+.step:not(.note) h2::before { content: counter(step); flex: none; width: 38px; text-align: center; font: 24px/38px Kalam, cursive; border-radius: 46% 54% 42% 58%; background: var(--button); color: white; transform: rotate(-5deg); }
+.step p { margin: 0 0 16px; color: var(--soft); }
+.step p b { color: var(--ink); }
+.step .download { justify-content: center; width: 100%; min-height: 52px; font-size: 18px; margin-bottom: 18px; }
+.download svg { width: 22px; height: 22px; flex: none; }
+.step p.seen { margin: 24px 0 5px; font: 20px/1.2 Kalam, cursive; color: var(--accent); }
+.step .hint, .step .mac { margin: 12px 0 0; font-size: 14px; }
+.foot { color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
+@media(max-width:750px) {
+  .guide h1 { font-size: 38px; }
+  .guide-cat { width: 106px; }
+  .step h2 { font-size: 25px; }
+  .tab { font-size: 15px; }
+  .tab small { font-size: 12px; }
+  .solo { padding: 36px 0; }
+}
+.file { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; border-radius: 8px; background: var(--canvas); }
+.file .ic { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #3DDC84; color: #08331a; font: 800 11px/1 DM, sans-serif; letter-spacing: .02em; }
+.file b { display: block; font: 600 15px/1.25 DM, sans-serif; overflow-wrap: anywhere; }
+.file span { display: block; font-size: 13px; color: var(--soft); }
+.file .go { margin-left: auto; flex: none; padding: 8px 14px; border-radius: 999px; background: var(--canvas); font: 600 14px/1 DM, sans-serif; }
+
+/* What Android shows: drawn here, in the page's two tones */
+.sheet { border-radius: 8px; background: var(--canvas); padding: 20px 18px 14px; }
+.sheet + .sheet { margin-top: 10px; }
+.sheet h3 { margin: 0 0 8px; font: 600 19px/1.25 DM, sans-serif; }
+.sheet p { margin: 0 0 14px; font-size: 15px; line-height: 1.45; color: var(--soft); }
+.sheet .acts { display: flex; justify-content: flex-end; gap: 8px; }
+.sheet .act { padding: 10px 14px; border-radius: 999px; font: 600 15px/1 DM, sans-serif; color: var(--soft); }
+.hit { color: var(--paper) !important; background: var(--ink); box-shadow: 0 0 0 3px var(--canvas), 0 0 0 5px var(--ink); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0 10px; font: 500 16px/1.3 DM, sans-serif; }
+.tog { flex: none; position: relative; width: 52px; height: 32px; border-radius: 16px; background: var(--ink); }
+.tog::after { content: ""; position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--paper); }
+.term { border-radius: 8px; background: #254336; color: #F2F3F5; padding: 14px 16px 16px; font: 400 15px/1.5 monospace; }
+.term .cap { display: block; margin-bottom: 8px; font: 600 13px/1 DM, sans-serif; color: #eddfb9; }
+.pair-command::before { content: "$ "; color: #eddfb9; }
+.term .qr { display: block; width: 118px; margin-top: 12px; padding: 8px; border-radius: 10px; background: #fff; color: #131416; }
+.term .qr svg { display: block; width: 100%; height: auto; }
+.phones { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.phones figure { margin: 0; }
+.shot { position: relative; border-radius: 22px; overflow: hidden; box-shadow: 0 0 0 1px var(--hair); background: var(--canvas); }
+.shot img { display: block; width: 100%; height: auto; margin: 0; border-radius: 0; }
+.ring { position: absolute; border-radius: 16px; box-shadow: 0 0 0 3px var(--accent), 0 0 0 7px rgba(214, 60, 47, .28); pointer-events: none; }
+.phones figcaption { margin-top: 8px; text-align: center; font: 18px/1.3 Kalam, cursive; }
+
+.app { display: flex; align-items: center; gap: 14px; padding: 4px 0 14px; }
+.app img { width: 52px; height: 52px; border-radius: 50%; margin: 0; }
+.app b { display: block; font: 600 18px/1.2 DM, sans-serif; }
+.app span { font-size: 13px; color: var(--soft); }
+.menu { display: grid; gap: 2px; }
+.menu div { display: flex; align-items: center; gap: 12px; padding: 12px 10px; border-radius: 14px; font: 500 16px/1.2 DM, sans-serif; }
+.menu svg { width: 22px; height: 22px; flex: none; }
+.menu .hit { box-shadow: none; }
+
+.act.wide { flex: 1; text-align: center; padding: 13px 14px; }

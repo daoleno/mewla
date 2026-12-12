@@ -305,9 +305,9 @@ TEMPLATE = """<!doctype html>
 <meta name="description" content="{description}">
 <link rel="canonical" href="{canonical}">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#18191C" media="(prefers-color-scheme: dark)">
-{icon}<link rel="stylesheet" href="{docs_root}docs.css">
+<meta name="theme-color" content="{light}" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="{dark}" media="(prefers-color-scheme: dark)">
+{icon}<link rel="stylesheet" href="{docs_root}docs.css">{setup_assets}
 <script>document.documentElement.classList.add("js")</script>
 <script defer src="{docs_root}search.js"></script>
 <script defer src="{site_root}visit.js"></script>
@@ -348,7 +348,16 @@ TEMPLATE = """<!doctype html>
 def write_page(out: Path, page: Page, pages: list[Page], nav_pages: list[Page], icon: str) -> None:
     title = "Mewla documentation" if not page.slug else f"{page.title} · Mewla docs"
     icon_tag = f'<link rel="icon" href="{page.site_root}{icon}" type="image/png">\n' if icon else ""
+    setup = page.slug in {"get-started", "mac-app", "install", "connect-and-pair"}
+    setup_assets = (
+        f'\n<link rel="stylesheet" href="{page.site_root}paper.css">'
+        f'\n<link rel="stylesheet" href="{page.docs_root}setup.css">'
+        f'\n<script defer src="{page.site_root}copy.js"></script>'
+    )
     doc = TEMPLATE.format(
+        light="#fff9ea" if setup else "#FFFFFF",
+        dark="#192820" if setup else "#18191C",
+        setup_assets=setup_assets if setup else "",
         title=html.escape(title),
         description=html.escape(description(page)),
         canonical=f"{SITE_URL}{page.dir.as_posix()}/",

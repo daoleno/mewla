@@ -454,7 +454,9 @@ mewla pair -state-dir /path/to/state
 
 ### Android
 
-Download `mewla-android-arm64-v<version>.apk` and `SHA256SUMS` from the
+[Join the Google Play beta](https://mewla.ai/get/android/) to install Mewla and receive updates through Play.
+
+For a manual install, download `mewla-android-arm64-v<version>.apk` and `SHA256SUMS` from the
 [GitHub Releases](https://github.com/daoleno/mewla/releases) and verify the APK:
 
 ```sh
