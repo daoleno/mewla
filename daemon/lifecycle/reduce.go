@@ -244,7 +244,9 @@ func Reduce(prev *State, ev Event) *State {
 		p := payload[HeartbeatPayload](ev)
 		if p.LeaseSeconds > 0 {
 			deadline := ev.At.Add(time.Duration(p.LeaseSeconds) * time.Second)
-			if deadline.After(s.Attempt.LeaseDeadline) { // monotonic extension only
+			// A declared lease is the Worker's latest word; any other
+			// heartbeat only extends.
+			if p.Declared || deadline.After(s.Attempt.LeaseDeadline) {
 				s.Attempt.LeaseDeadline = deadline
 			}
 		}

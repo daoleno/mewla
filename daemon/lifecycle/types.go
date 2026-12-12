@@ -407,6 +407,10 @@ type RevivedLoss struct {
 
 type HeartbeatPayload struct {
 	LeaseSeconds int `json:"lease_seconds"`
+	// Declared marks a lease the Worker itself declared (worker progress
+	// --lease): it replaces the deadline, shorter or longer. Without it the
+	// heartbeat only ever extends, as every event persisted before it did.
+	Declared bool `json:"declared,omitempty"`
 }
 
 type ProgressPayload struct {

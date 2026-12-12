@@ -1811,7 +1811,7 @@ func (a *controlApp) handleWorkerProgress(req control.Request) control.Response 
 		return control.ErrorResponse("progress_failed", err.Error())
 	}
 	out := controlWorker(worker)
-	return control.Response{OK: true, Worker: &out, Confirmation: notice}
+	return control.Response{OK: true, Worker: &out, Confirmation: notice, LeaseCapped: progress.LeaseCapped}
 }
 
 func (a *controlApp) handleWorkerClose(req control.Request) control.Response {

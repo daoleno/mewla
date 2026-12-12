@@ -23,6 +23,9 @@ type WorkerProgress struct {
 	EventKind    string
 	DetailsJSON  string
 	LeaseSeconds int
+	// LeaseCapped is set by ValidateProgress when LeaseSeconds asked for more
+	// than MaxProgressLease and was cut to it.
+	LeaseCapped bool
 	// ProgressEventID is the caller-minted logical event identity: created
 	// once per logical progress submission and reused on transport retry, so
 	// identical later heartbeats are distinct facts while a retry dedupes.
@@ -77,8 +80,19 @@ func ValidateProgress(progress WorkerProgress) (WorkerProgress, error) {
 	if progress.LeaseSeconds < 0 {
 		return WorkerProgress{}, fmt.Errorf("lease seconds must be zero or greater")
 	}
+	if progress.LeaseSeconds > MaxProgressLeaseSeconds {
+		progress.LeaseSeconds, progress.LeaseCapped = MaxProgressLeaseSeconds, true
+	}
 	return progress, nil
 }
+
+// MaxProgressLease is the longest check-in a progress report can declare. A
+// longer one is cut to it, not refused, so a Worker is never stuck on it: a
+// Worker waiting longer stays running and renews the lease before it lapses.
+const MaxProgressLease = 24 * time.Hour
+
+// MaxProgressLeaseSeconds is MaxProgressLease in seconds, as --lease takes it.
+const MaxProgressLeaseSeconds = int(MaxProgressLease / time.Second)
 
 func ApplyProgress(worker *Worker, progress WorkerProgress, now time.Time) {
 	if worker == nil {
@@ -108,12 +122,15 @@ func ApplyProgress(worker *Worker, progress WorkerProgress, now time.Time) {
 	} else {
 		worker.ExpectedNextCheckAt = nil
 	}
-	if previousState == StateRunning &&
+	// The latest report's lease is the lease, shorter or longer than the one
+	// before. A running report that declares none leaves a still-active lease
+	// alone: it is a check-in, not a withdrawal.
+	if progress.LeaseSeconds == 0 &&
+		previousState == StateRunning &&
 		worker.State == StateRunning &&
 		previousPhase == worker.Phase &&
 		previousExpectedNextCheckAt != nil &&
-		previousExpectedNextCheckAt.After(progressAt) &&
-		(worker.ExpectedNextCheckAt == nil || previousExpectedNextCheckAt.After(*worker.ExpectedNextCheckAt)) {
+		previousExpectedNextCheckAt.After(progressAt) {
 		expected := previousExpectedNextCheckAt.UTC()
 		worker.ExpectedNextCheckAt = &expected
 		worker.LeaseSeconds = previousLeaseSeconds

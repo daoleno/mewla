@@ -88,44 +88,65 @@ func TestApplyProgressUpdatesLifecycleFields(t *testing.T) {
 	}
 }
 
-func TestApplyProgressDoesNotShortenActiveLeaseWithinRunningPhase(t *testing.T) {
+func TestApplyProgressLatestLeaseWinsShorterOrLonger(t *testing.T) {
 	start := time.Date(2026, 8, 3, 10, 0, 0, 0, time.UTC)
-	longDeadline := start.Add(900 * time.Second)
+	longDeadline := start.Add(999999 * time.Second)
 	worker := &Worker{
 		State:               StateRunning,
 		Phase:               "working",
-		LeaseSeconds:        900,
+		LeaseSeconds:        999999,
 		ExpectedNextCheckAt: &longDeadline,
 	}
 
+	// Same state and phase, shorter lease: the shorter one applies.
+	at := start.Add(time.Minute)
 	ApplyProgress(worker, WorkerProgress{
-		Status:       "running",
-		Phase:        "working",
-		Attention:    "none",
-		Summary:      "Routine progress",
-		LeaseSeconds: 300,
-	}, start.Add(time.Minute))
-
-	if worker.ExpectedNextCheckAt == nil || !worker.ExpectedNextCheckAt.Equal(longDeadline) {
-		t.Fatalf("routine progress shortened active lease to %#v, want %s", worker.ExpectedNextCheckAt, longDeadline)
-	}
-	if worker.LeaseSeconds != 900 {
-		t.Fatalf("effective lease seconds = %d, want preserved 900", worker.LeaseSeconds)
-	}
-
-	ApplyProgress(worker, WorkerProgress{
-		Status:       "running",
-		Phase:        "verifying",
-		Attention:    "none",
-		Summary:      "Phase changed",
-		LeaseSeconds: 300,
-	}, start.Add(2*time.Minute))
-	wantPhaseDeadline := start.Add(7 * time.Minute)
-	if worker.ExpectedNextCheckAt == nil || !worker.ExpectedNextCheckAt.Equal(wantPhaseDeadline) {
-		t.Fatalf("new phase deadline = %#v, want %s", worker.ExpectedNextCheckAt, wantPhaseDeadline)
+		Status: "running", Phase: "working", Attention: "none", Summary: "Shortened", LeaseSeconds: 300,
+	}, at)
+	if worker.ExpectedNextCheckAt == nil || !worker.ExpectedNextCheckAt.Equal(at.Add(300*time.Second)) {
+		t.Fatalf("shorter lease did not apply: next check %#v", worker.ExpectedNextCheckAt)
 	}
 	if worker.LeaseSeconds != 300 {
-		t.Fatalf("new phase lease seconds = %d, want 300", worker.LeaseSeconds)
+		t.Fatalf("lease seconds = %d, want 300", worker.LeaseSeconds)
+	}
+
+	// Longer applies too.
+	at = start.Add(2 * time.Minute)
+	ApplyProgress(worker, WorkerProgress{
+		Status: "running", Phase: "working", Attention: "none", Summary: "Longer", LeaseSeconds: 3600,
+	}, at)
+	if worker.ExpectedNextCheckAt == nil || !worker.ExpectedNextCheckAt.Equal(at.Add(time.Hour)) || worker.LeaseSeconds != 3600 {
+		t.Fatalf("longer lease: next check %#v, lease %d", worker.ExpectedNextCheckAt, worker.LeaseSeconds)
+	}
+
+	// A running report that declares no lease keeps the one still running.
+	kept := *worker.ExpectedNextCheckAt
+	ApplyProgress(worker, WorkerProgress{
+		Status: "running", Phase: "working", Attention: "none", Summary: "No lease",
+	}, start.Add(3*time.Minute))
+	if worker.ExpectedNextCheckAt == nil || !worker.ExpectedNextCheckAt.Equal(kept) || worker.LeaseSeconds != 3600 {
+		t.Fatalf("no-lease report changed the lease: %#v, %d", worker.ExpectedNextCheckAt, worker.LeaseSeconds)
+	}
+}
+
+func TestValidateProgressCapsLeaseAtTwentyFourHours(t *testing.T) {
+	base := WorkerProgress{Status: "running", Phase: "working", Attention: "none", Summary: "Waiting"}
+
+	over := base
+	over.LeaseSeconds = 999999
+	got, err := ValidateProgress(over)
+	if err != nil {
+		t.Fatalf("a long lease must be cut, not refused: %v", err)
+	}
+	if got.LeaseSeconds != 86400 || !got.LeaseCapped {
+		t.Fatalf("lease = %d capped=%v, want 86400 capped", got.LeaseSeconds, got.LeaseCapped)
+	}
+
+	atCap := base
+	atCap.LeaseSeconds = 86400
+	got, err = ValidateProgress(atCap)
+	if err != nil || got.LeaseSeconds != 86400 || got.LeaseCapped {
+		t.Fatalf("lease at the cap = %d capped=%v err=%v, want 86400 not capped", got.LeaseSeconds, got.LeaseCapped, err)
 	}
 }
 

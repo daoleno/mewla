@@ -132,7 +132,13 @@ func TestAttemptSessionTokenFenceAndHeartbeatSemantics(t *testing.T) {
 
 	define(t, e, "w-fence", PolicyUntilDone)
 	st := admit(t, e, "w-fence", "turn-current", "session-current")
-	base := st.Revision
+	// The first declared lease replaces the admission grace; the same lease
+	// again changes nothing.
+	if _, err := e.Heartbeat("w-fence", attemptID("session-current", "turn-current", st.Attempt.Generation), 300); err != nil {
+		t.Fatal(err)
+	}
+	settled, _ := e.State("w-fence")
+	base := settled.Revision
 	if _, err := e.Heartbeat("w-fence", attemptID("session-current", "turn-current", st.Attempt.Generation), 300); err != nil {
 		t.Fatal(err)
 	}
@@ -226,5 +232,75 @@ func TestLateExactTerminalSupersedesLostEventAndBrainCanContinue(t *testing.T) {
 	}
 	if continued.Review != nil || continued.Attempt == nil || continued.Attempt.TurnToken != "turn-next" {
 		t.Fatalf("Brain could not disposition stable Event from stronger evidence: %+v", continued)
+	}
+}
+
+// A lease the Worker declares is the latest report's, shorter or longer: one
+// large lease must not hide a dead Worker for days (F49).
+func TestHeartbeatLeaseIsTheLatestDeclaredShorterOrLonger(t *testing.T) {
+	e, _ := newTestEngine(t)
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	setNow(e, now)
+	define(t, e, "w-lease", PolicyUntilDone)
+	st := admit(t, e, "w-lease", "turn-lease", "session-lease")
+	id := attemptID("session-lease", "turn-lease", st.Attempt.Generation)
+
+	deadline := func() time.Time {
+		t.Helper()
+		cur, err := e.State("w-lease")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cur.Attempt.LeaseDeadline
+	}
+
+	if _, err := e.Heartbeat("w-lease", id, 86400); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := deadline(), now.Add(24*time.Hour); !got.Equal(want) {
+		t.Fatalf("long lease deadline = %s, want %s", got, want)
+	}
+
+	// Shorter takes effect, even though it ends before the earlier deadline.
+	setNow(e, now.Add(time.Minute))
+	if _, err := e.Heartbeat("w-lease", id, 3600); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := deadline(), now.Add(time.Minute+time.Hour); !got.Equal(want) {
+		t.Fatalf("shortened deadline = %s, want %s", got, want)
+	}
+
+	// Longer extends again.
+	setNow(e, now.Add(2*time.Minute))
+	if _, err := e.Heartbeat("w-lease", id, 7200); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := deadline(), now.Add(2*time.Minute+2*time.Hour); !got.Equal(want) {
+		t.Fatalf("extended deadline = %s, want %s", got, want)
+	}
+
+	// A heartbeat that declares no lease leaves the deadline alone.
+	before := deadline()
+	if _, err := e.Heartbeat("w-lease", id, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := deadline(); !got.Equal(before) {
+		t.Fatalf("zero lease moved the deadline: %s -> %s", before, got)
+	}
+}
+
+// A lease past the cap is cut to it, as ValidateProgress does at the owner.
+func TestHeartbeatLeaseIsCappedAtTwentyFourHours(t *testing.T) {
+	e, _ := newTestEngine(t)
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	setNow(e, now)
+	define(t, e, "w-cap", PolicyUntilDone)
+	st := admit(t, e, "w-cap", "turn-cap", "session-cap")
+	if _, err := e.Heartbeat("w-cap", attemptID("session-cap", "turn-cap", st.Attempt.Generation), 999999); err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := e.State("w-cap")
+	if want := now.Add(24 * time.Hour); !cur.Attempt.LeaseDeadline.Equal(want) {
+		t.Fatalf("capped deadline = %s, want %s", cur.Attempt.LeaseDeadline, want)
 	}
 }

@@ -710,7 +710,14 @@ func (e *Engine) AdmittedAttempt(id WorkID, token TurnToken) (AttemptIdentity, b
 	return e.admittedAttemptLocked(id, token)
 }
 
-// Heartbeat extends the live turn's lease monotonically.
+// MaxDeclaredLease is the longest lease a Worker's own heartbeat sets. The
+// owner's progress validation cuts to it already; this keeps a heartbeat from
+// another computer, which was validated there, to the same bound.
+const MaxDeclaredLease = 24 * time.Hour
+
+// Heartbeat sets the live turn's lease to the one the Worker declared: the
+// latest report counts, shorter or longer than the deadline before it. A
+// report that declares none (leaseSeconds 0) changes nothing.
 func (e *Engine) Heartbeat(id WorkID, attempt AttemptIdentity, leaseSeconds int) (*State, error) {
 	return e.dispatch(id, func(st *State, now time.Time) ([]Event, error) {
 		if st == nil {
@@ -719,14 +726,22 @@ func (e *Engine) Heartbeat(id WorkID, attempt AttemptIdentity, leaseSeconds int)
 		if !currentAttempt(st, attempt) {
 			return nil, ErrStaleInput
 		}
-		deadline, due := coalescedLeaseRenewal(st.Attempt.LeaseDeadline, now, time.Duration(leaseSeconds)*time.Second)
+		lease := time.Duration(leaseSeconds) * time.Second
+		if lease > MaxDeclaredLease {
+			lease, leaseSeconds = MaxDeclaredLease, int(MaxDeclaredLease/time.Second)
+		}
+		deadline, due := coalescedLeaseRenewal(st.Attempt.LeaseDeadline, now, lease)
+		// A shorter lease is always written; only extensions are coalesced.
+		if !due && lease > 0 && deadline.Before(st.Attempt.LeaseDeadline) {
+			due = true
+		}
 		if !due {
 			return nil, nil
 		}
 		return []Event{{
 			WorkID: id, Kind: KTurnHeartbeat, TurnToken: attempt.TurnToken, Fence: attempt.Fence,
 			SourceID: fmt.Sprintf("hb:%s:%d", attempt.TurnToken, deadline.UnixNano()), At: now,
-			Payload: HeartbeatPayload{LeaseSeconds: leaseSeconds},
+			Payload: HeartbeatPayload{LeaseSeconds: leaseSeconds, Declared: true},
 		}}, nil
 	})
 }

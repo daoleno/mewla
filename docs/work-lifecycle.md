@@ -84,6 +84,23 @@ fact is recorded it schedules the loss-grace deadline, not the expired timer.
 Normal Worker check-ins remain useful when a long tool call emits no structured
 provider activity. Silence remains uncertain until the existing loss boundary.
 
+#### A Worker's check-in lease
+
+`worker progress --lease SECONDS` says when the Worker will report next. The
+latest report's lease is the lease: a shorter one replaces a longer one, and a
+longer one replaces a shorter, so a lease given by mistake is corrected by the
+next report. A report with no `--lease` leaves a running lease as it is. The
+lease is at most 24 hours (86400 s). A longer one is cut to it, not refused, so
+the Worker is never stuck on it; the answer carries `"lease_capped": true` and
+`lease_seconds` is the value in force.
+
+A Worker that waits a long time for something outside itself (a deploy, a
+backfill, a review by a person) has no `waiting` status to report. It stays
+`running` with a lease that fits the wait, at most 24 hours, and renews it on
+schedule with another `running` report before it lapses. A lease that runs out
+without a report is how a Worker that died during the wait is found, so a
+realistic lease finds it in hours, not in days.
+
 ### Provider Interruptions And Automatic Resume
 
 A delegated signal Turn is settled only by the Worker's own progress report.

@@ -1267,12 +1267,11 @@ func reduceTurnFact(turn *TurnRecord, fact watcher.TurnFact, now time.Time) (tur
 			// began) and never terminalizes. Every heartbeat is a distinct
 			// durable fact (its progress_event_id is part of the FactID), so
 			// later identical heartbeats still renew the lease record. The
-			// caller-declared lease extends the turn's own per-turn deadline;
-			// it is monotone (never shrinks), mirroring ApplyProgress.
+			// caller-declared lease sets the turn's own per-turn deadline:
+			// the latest report's lease applies, shorter or longer, mirroring
+			// ApplyProgress.
 			if fact.LeaseSeconds > 0 {
-				if deadline := fact.At.Add(time.Duration(fact.LeaseSeconds) * time.Second); deadline.After(turn.LeaseDeadline) {
-					mutation.leaseDeadline = deadline
-				}
+				mutation.leaseDeadline = fact.At.Add(time.Duration(fact.LeaseSeconds) * time.Second)
 			}
 			switch status {
 			case watcher.TurnAccepted:
@@ -1302,9 +1301,7 @@ func reduceTurnFact(turn *TurnRecord, fact watcher.TurnFact, now time.Time) (tur
 			}
 		case "attention":
 			if fact.LeaseSeconds > 0 {
-				if deadline := fact.At.Add(time.Duration(fact.LeaseSeconds) * time.Second); deadline.After(turn.LeaseDeadline) {
-					mutation.leaseDeadline = deadline
-				}
+				mutation.leaseDeadline = fact.At.Add(time.Duration(fact.LeaseSeconds) * time.Second)
 			}
 			if status != watcher.TurnBlocked {
 				status = watcher.TurnBlocked
@@ -1443,9 +1440,9 @@ func reduceTurnFact(turn *TurnRecord, fact watcher.TurnFact, now time.Time) (tur
 
 	// Canonical row mutation: status/attention/settlement/admission/activity
 	// move only when the transition changed them. Hint-only facts never move
-	// canonical values and never change Work status. The per-turn lease
-	// deadline only ever extends (monotone), so renewals always count as a
-	// row change.
+	// canonical values and never change Work status. A declared lease sets
+	// the per-turn deadline (shorter or longer), so a renewal that moves it
+	// counts as a row change.
 	rowChanged := status != turn.Status ||
 		attention != turn.Attention ||
 		controlState != turn.ControlState ||
@@ -1455,7 +1452,7 @@ func reduceTurnFact(turn *TurnRecord, fact watcher.TurnFact, now time.Time) (tur
 			admission.Cursor != turn.Admission.Cursor ||
 			admission.ID != turn.Admission.ID)) ||
 		(activityID != "" && activityID != turn.ActivityID) ||
-		(!mutation.leaseDeadline.IsZero() && mutation.leaseDeadline.After(turn.LeaseDeadline))
+		(!mutation.leaseDeadline.IsZero() && !mutation.leaseDeadline.Equal(turn.LeaseDeadline))
 	if rowChanged {
 		mutation.status = status
 		mutation.attention = attention

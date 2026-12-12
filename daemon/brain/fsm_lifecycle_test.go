@@ -281,6 +281,11 @@ func TestIsolatedLifecycleLiveProofRetryReloadSameSessionAndExactCompletion(t *t
 	if got := progress(initialToken, "running", "initial-running", "initial work running", false); got.Turn.TurnID != initialToken {
 		t.Fatalf("initial progress rebound to %q", got.Turn.TurnID)
 	}
+	// The declared 300 s lease is shorter than the provider-evidence grace, so
+	// the first observation renews once; the identical ones after it do not.
+	if _, _, renewErr := store.ReassertLiveTurnOwnership(item.ID, sessionID, initialToken); renewErr != nil {
+		t.Fatal(renewErr)
+	}
 	beforeLiveness, _ := store.FSM().State(lifecycle.WorkID(item.ID))
 	for range 1000 {
 		if _, changed, renewErr := store.ReassertLiveTurnOwnership(item.ID, sessionID, initialToken); renewErr != nil || changed {

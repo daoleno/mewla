@@ -1564,6 +1564,35 @@ func TestControlAppWorkerSendRejectsExternalSessionWithoutForce(t *testing.T) {
 	}
 }
 
+// F49: a lease past 24 h is cut to it (not refused), the answer says so, and
+// the next, shorter lease is the one that applies.
+func TestControlAppWorkerProgressCapsLeaseAndTakesTheLatest(t *testing.T) {
+	fw := newFakeControlWatcher()
+	fw.workers["mewla-worker-worker:@1"] = &classifier.Worker{
+		ID: "mewla-worker-worker:@1", Name: "Worker", State: classifier.StateRunning, Delegated: true,
+	}
+	app := &controlApp{watcher: fw}
+	report := func(lease int) control.Response {
+		return app.HandleControlRequest(control.Request{
+			Type: "worker_progress", WorkerID: "mewla-worker-worker:@1", TurnID: "turn:control-app",
+			Status: "running", Phase: "working", Attention: "none", Summary: "Waiting for the backfill",
+			LeaseSeconds: lease,
+		})
+	}
+
+	long := report(999999)
+	if !long.OK || long.Worker == nil || long.Worker.LeaseSeconds != 86400 || !long.LeaseCapped {
+		t.Fatalf("999999 s answer = ok %v lease %v capped %v (%+v)", long.OK, long.Worker, long.LeaseCapped, long.Error)
+	}
+	short := report(62716)
+	if !short.OK || short.Worker == nil || short.Worker.LeaseSeconds != 62716 || short.LeaseCapped {
+		t.Fatalf("62716 s answer = ok %v lease %v capped %v (%+v)", short.OK, short.Worker, short.LeaseCapped, short.Error)
+	}
+	if got, want := short.Worker.ExpectedNextCheckAt.Sub(*short.Worker.LastProgressAt), 62716*time.Second; got != want {
+		t.Fatalf("expected_next_check_at is %s after the report, want %s", got, want)
+	}
+}
+
 func TestControlAppWorkerStatusReturnsProgressFields(t *testing.T) {
 	fw := newFakeControlWatcher()
 	now := time.Date(2026, 6, 7, 8, 0, 0, 0, time.UTC)

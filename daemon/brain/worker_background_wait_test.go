@@ -239,3 +239,46 @@ func TestPersistentProviderErrorTurnIsStillReleasedAsLost(t *testing.T) {
 		t.Fatalf("persistent provider error must still escalate: %+v", st)
 	}
 }
+
+// F49: a Worker's latest lease is the turn's lease, shorter or longer. One
+// 24-hour lease must not keep a Worker that then declares 5 minutes (and goes
+// quiet) looking alive for the rest of the day.
+func TestDeclaredLeaseOfTheLatestReportSetsTheTurnDeadlineShorterOrLonger(t *testing.T) {
+	f := newIdleWorkerFixture(t, 86400)
+	deadline := func() time.Time {
+		t.Helper()
+		turn, ok, err := f.store.Turn("worker")
+		if err != nil || !ok {
+			t.Fatalf("turn: ok=%v err=%v", ok, err)
+		}
+		return turn.LeaseDeadline
+	}
+	if got, want := deadline(), f.now.Add(24*time.Hour); !got.Equal(want) {
+		t.Fatalf("first deadline = %s, want %s", got, want)
+	}
+
+	f.now = f.now.Add(time.Minute)
+	if _, err := f.store.ApplyDelegatedTurnProgress(watcher.TurnFact{
+		SessionID: "worker", TurnID: "worker-turn", Class: watcher.EvidenceControl, Kind: "running",
+		SourceID: "second-report", Summary: "Shorter", LeaseSeconds: 300, At: f.now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := deadline(), f.now.Add(5*time.Minute); !got.Equal(want) {
+		t.Fatalf("shortened deadline = %s, want %s", got, want)
+	}
+	if st := f.state(t); st.Attempt == nil || !st.Attempt.LeaseDeadline.Equal(f.now.Add(5*time.Minute)) {
+		t.Fatalf("lifecycle deadline = %+v, want %s", st.Attempt, f.now.Add(5*time.Minute))
+	}
+
+	f.now = f.now.Add(time.Minute)
+	if _, err := f.store.ApplyDelegatedTurnProgress(watcher.TurnFact{
+		SessionID: "worker", TurnID: "worker-turn", Class: watcher.EvidenceControl, Kind: "running",
+		SourceID: "third-report", Summary: "Longer", LeaseSeconds: 7200, At: f.now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := deadline(), f.now.Add(2*time.Hour); !got.Equal(want) {
+		t.Fatalf("extended deadline = %s, want %s", got, want)
+	}
+}

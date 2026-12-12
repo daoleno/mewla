@@ -2664,7 +2664,7 @@ func runWorkerProgress(args []string, stderr io.Writer) error {
 	fs.StringVar(&req.TaskClass, "task-class", "", "semantic task class: exploration, mechanical_change, or lasting_design")
 	fs.StringVar(&req.EventKind, "event-kind", "", "semantic progress event: progress, invariant, artifact, risk, needs_judgment, verification, or done")
 	fs.StringVar(&req.DetailsJSON, "details-json", "", "optional JSON details for the semantic event")
-	fs.IntVar(&req.LeaseSeconds, "lease", 0, "seconds until the next expected progress update")
+	fs.IntVar(&req.LeaseSeconds, "lease", 0, "seconds until the next expected progress update; the latest report's value applies, at most 86400 (longer is cut to it and the answer says lease_capped)")
 	fs.StringVar(&req.ProgressEventID, "progress-event-id", "", "logical progress submission id, minted once per submission and reused on retry; generated per call when empty")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: mewla worker progress --status running --phase working --attention none --summary 'Reading files' --lease 300 [flags]")

@@ -218,15 +218,19 @@ type Response struct {
 	DisplayResult  *vdisplay.Result             `json:"display_result,omitempty"`
 	// ScreenList answers "screen_list": what Screen lists, the agents'
 	// displays and the pages left for the person.
-	ScreenList           []vdisplay.Info                          `json:"screen_list,omitempty"`
-	PhoneResult          *phone.AgentResult                       `json:"phone_result,omitempty"`
-	ResourceTelemetry    *watcher.MachineResourceSnapshot         `json:"resource_telemetry,omitempty"`
-	Daemon               *DaemonStatus                            `json:"daemon,omitempty"`
-	OK                   bool                                     `json:"ok"`
-	HookOutput           string                                   `json:"hook_output,omitempty"`
-	Approvals            []Approval                               `json:"approvals,omitempty"`
-	Error                *Error                                   `json:"error,omitempty"`
-	Worker               *Worker                                  `json:"worker,omitempty"`
+	ScreenList        []vdisplay.Info                  `json:"screen_list,omitempty"`
+	PhoneResult       *phone.AgentResult               `json:"phone_result,omitempty"`
+	ResourceTelemetry *watcher.MachineResourceSnapshot `json:"resource_telemetry,omitempty"`
+	Daemon            *DaemonStatus                    `json:"daemon,omitempty"`
+	OK                bool                             `json:"ok"`
+	HookOutput        string                           `json:"hook_output,omitempty"`
+	Approvals         []Approval                       `json:"approvals,omitempty"`
+	Error             *Error                           `json:"error,omitempty"`
+	Worker            *Worker                          `json:"worker,omitempty"`
+	// LeaseCapped answers "worker_progress": the report asked for a lease
+	// longer than the cap (24 h) and it was cut to it; Worker.LeaseSeconds is
+	// what applies.
+	LeaseCapped          bool                                     `json:"lease_capped,omitempty"`
 	Workers              []Worker                                 `json:"workers,omitempty"`
 	WorkerReceipt        *WorkerReceipt                           `json:"worker_receipt,omitempty"`
 	Executor             *Executor                                `json:"executor,omitempty"`
