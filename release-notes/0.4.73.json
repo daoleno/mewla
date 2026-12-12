@@ -1,0 +1,8 @@
+{
+  "version": "0.4.73",
+  "date": "2026-12-13",
+  "highlights": [],
+  "fixes": [
+    "Back in Mewla, an agent's screen shows its last picture at once, not a black page and a spinner."
+  ]
+}
