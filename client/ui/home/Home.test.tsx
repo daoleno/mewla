@@ -40,4 +40,41 @@ describe("Brain can't start", () => {
     await app.waitFor("text:Brain can't start", { timeout: 10_000 });
     expect(app.texts()).toContain(detail);
   }, 20_000);
+
+  // 12-12 fresh-install walk: Claude installed but never signed in. For a minute Brain's thread showed Claude's own
+  // "Select login method" card; then the whole thread gave way to "Brain can't start" with no button, the person's
+  // first message ("Not sent") and the card went with it, and the tray's Answer led back to that page.
+  test("open but not ready: the thread stays (the agent's own question) with the reason and Open terminal under it", async () => {
+    const detail = "Brain's claude session is open but not ready; Brain continues once it is. It shows: Select login method: / › 1. Claude account with subscription";
+    const host = { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: "2026-12-12T07:00:00.000Z" };
+    const login = { id: "p-login", kind: "permission", provider: "claude", title: "Claude Code can be used with your Claude subscription or billed based on API usage through your Console account.",
+      options: [{ number: 1, label: "Claude account with subscription", selected: true }, { number: 2, label: "Anthropic Console account" }] };
+    const brain = { chat_thread_id: "t-now", host_worker: { ...host, prompt: login }, host_problem: { code: "not_ready", executor: "claude", detail, installed_executors: [] } };
+    const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost({ brain }) });
+    await app.waitFor("id:brain-cant-start-terminal", { timeout: 10_000 });
+    expect(app.texts()).toContain("Brain can't start");
+    expect(app.texts()).toContain(detail);
+    // The agent's own question is still answerable in the thread.
+    await app.waitFor("text:Claude account with subscription");
+    expect(app.texts()).toContain("Brain asks");
+    // No Use/Switch: nothing else is installed.
+    expect(app.shows("id:brain-switch-executor")).toBe(false);
+    await app.press("id:brain-cant-start-terminal");
+    // Brain's terminal, where Claude's own sign-in (its link, its code) is answered.
+    await app.waitFor("text:^C", { timeout: 10_000 });
+  }, 20_000);
+
+  test("not installed with another agent here: the reason and its ways out (Use Codex, Switch executor), never the reason alone", async () => {
+    const detail = "Brain is set to run on claude, but claude is not installed on this computer. Run mewla deps there to install an agent; Brain starts by itself.";
+    const brain = {
+      host_worker: null, host_executor: { id: "claude", name: "claude" },
+      executors: [{ id: "claude", name: "claude" }, { id: "codex", name: "codex" }], executor_states: { claude: { installed: false }, codex: { installed: true } },
+      host_problem: { code: "not_installed", executor: "claude", detail, suggest_executor: "codex", installed_executors: ["codex"] },
+    };
+    const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost({ brain }) });
+    await app.waitFor("id:brain-use-suggested", { timeout: 10_000 });
+    expect(app.texts()).toContain(detail);
+    expect(app.shows("id:brain-switch-executor")).toBe(true);
+    expect(app.shows("id:brain-cant-start-terminal")).toBe(false);
+  }, 20_000);
 });

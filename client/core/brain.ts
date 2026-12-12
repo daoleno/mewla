@@ -162,6 +162,15 @@ export function brainSurface(input: { hasServer: boolean; connected: boolean; sn
 }
 
 /**
+ * Brain's agent is open but not ready (`not_ready`: its own sign-in, a first-run question, an error on its
+ * screen) and its thread is known: the thread stays in view under "Brain can't start", so what the person sent
+ * and the agent's own question are not hidden. Any other problem has no thread to show.
+ */
+export function brainHostOpenButNotReady(snapshot: BrainSnapshot | null | undefined): boolean {
+  return snapshot?.host_problem?.code === "not_ready" && Boolean(snapshot.host_worker?.id && snapshot.chat_thread_id);
+}
+
+/**
  * Brain runs on an agent without structured chat events: its chat cannot be read,
  * only its terminal ("Chat isn't available for {agent}", soft-final/SPEC.md §1.3).
  * The computer always states `structured_events`; a snapshot without it reads as a chat.

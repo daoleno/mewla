@@ -17,7 +17,7 @@ import { ThreadWait } from "../chat/ThreadWait";
 import { brainHostIdentity } from "../chat/links";
 import { chatImage } from "../chat/assets";
 import { stopTurn } from "../../core/conversation/turn";
-import { brainAgentInstalls, brainSurface, isBrainThreadCacheKey, newBrainChat } from "../../core/brain";
+import { brainAgentInstalls, brainHostOpenButNotReady, brainSurface, isBrainThreadCacheKey, newBrainChat } from "../../core/brain";
 import { createChatTimeline } from "../../core/conversation/timeline";
 import type { BrainWorkResultEvent } from "../../core/timeline/brainWorkEvent";
 import type { BrainCurrentWork } from "../../core/timeline/types";
@@ -54,7 +54,7 @@ import { StateControl } from "../tray/StateControl";
 import { ChatUpdateRow, chatUpdate } from "../update/ChatUpdateRow";
 import { ProviderOutageRow, providerOutage } from "./ProviderOutageRow";
 import { HOME_HEADER_HEIGHT, homeHeaderInset, Tray } from "../tray/Tray";
-import { BrainChatFailed, BrainChatUnavailable, BrainHostSheet, BrainMenu, brainChatState, brainChatUnavailable, brainComposerBlock, createBrainComposer, currentBrain, MentionPanel } from "../brain";
+import { BrainCantStart, BrainCantStartNotice, BrainChatFailed, BrainChatUnavailable, BrainHostSheet, BrainMenu, brainChatState, brainChatUnavailable, brainComposerBlock, createBrainComposer, currentBrain, MentionPanel } from "../brain";
 import { newSessionOpen } from "../screens/NewSession";
 import { AttachmentTray } from "../more/files/Pages";
 import { tray } from "../tray/state";
@@ -461,7 +461,10 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
     const on = surface();
     // No agent on this Mac: Brain can't start, and the thread offers the installs (m-noagent).
     if (on === "host_down" && isMacApp() && brainAgentInstalls(brain()).length > 0) return "no_agent";
-    if (on !== "chat") return on;
+    // Open but not ready (the agent's own sign-in or first-run question): the thread stays, with what the person
+    // sent ("Not sent") and the agent's question card, and "Brain can't start" with Open terminal under it.
+    if (on === "host_down" && !brainHostOpenButNotReady(brain())) return on;
+    if (on !== "chat" && on !== "host_down") return on;
     if (brainChatUnavailable(brain())) return "unavailable";
     return chatState() === "failed" ? "failed" : `chat:${routedBrainThread() ?? brain()?.chat_thread_id ?? ""}`;
   });
@@ -487,7 +490,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
               failedAction={{ title: "Open terminal", onPress: () => openTerminal(brain()?.host_worker?.id ?? ""), testID: "brain-chat-open-terminal" }} />
           )}
           foot={{
-            shown: () => !routedBrainThread() && (requestsHere().length > 0 || sealedHere().length > 0 || chatUpdate() !== null || providerOutage() !== null),
+            shown: () => !routedBrainThread() && (requestsHere().length > 0 || sealedHere().length > 0 || chatUpdate() !== null || providerOutage() !== null || Boolean(brain()?.host_problem)),
             render: (anchor) => (
               // An update that waits says so here, above the requests: never silent (11-17).
               <View class="gap-2">
@@ -497,6 +500,9 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
                 <RequestStack anchor={anchor} durable={durableHere} newest={newestHere} thread={{ brain: true }} cards={requests} picked={pickedRequest} notice={(text) => notice.set(text)} draft={brainDraft}
                   onSource={(card) => (card.terminal ? openBrainTerminal(card.sourceWorkerId!) : openSession(card.sourceWorkerId!))}
                   openLabel="Open" onOpenTerminal={(workerId) => (workerId === hostId() ? openBrainTerminal(workerId) : openSession(workerId))} />
+                {/* Brain's agent open but not ready: why, and Open terminal, where its sign-in is answered. Last, by the
+                    composer, so the keyboard does not hide it above the agent's own question. */}
+                <BrainCantStartNotice onOpenTerminal={openTerminal} onSwitchExecutor={() => hostSheetOpen.set(true)} />
               </View>
             ),
           }}
@@ -505,7 +511,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
       }}</Each>
       {/* On the Mac, `m-waking`: the waking cat and "Waking up" in the middle. */}
       <If when={shows() === "waking"}><If when={isMacApp()} else={<Notice title="Brain is starting…" />}><MacWaking /></If></If>
-      <If when={shows() === "host_down"}><Notice title="Brain can't start" detail={brain()?.host_problem?.detail} /></If>
+      <If when={shows() === "host_down"}><BrainCantStart low={wide()} onOpenTerminal={openTerminal} onSwitchExecutor={() => hostSheetOpen.set(true)} /></If>
       <If when={shows() === "no_agent"}><MacNoAgent /></If>
       {/* A start before the computer answers: connecting is a wait (the placeholder), Offline only at `link.away`. */}
       <If when={shows() === "offline"}>

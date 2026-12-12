@@ -7,6 +7,6 @@ export { BrainMenu } from "./BrainMenu";
 export { currentBrain } from "./source";
 export { BrainHostSheet } from "./BrainHostSheet";
 export { MentionPanel } from "./MentionPanel";
-export { BrainChatFailed, BrainChatUnavailable } from "./BrainStates";
+export { BrainCantStart, BrainCantStartNotice, BrainChatFailed, BrainChatUnavailable } from "./BrainStates";
 export { createBrainComposer } from "./composer";
 export { brainChatState, brainChatUnavailable, brainComposerBlock } from "../../core/brain";
