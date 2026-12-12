@@ -1,6 +1,7 @@
 # The App Store Connect webhook receiver (worker.mjs serves receiver.mjs). Deploy from this directory:
 #   wrangler deploy
-#   wrangler secret put ASC_WEBHOOK_SECRET   # the secret scripts/asc-webhook/register.py gives App Store Connect
+#   wrangler secret put ASC_WEBHOOK_SECRET       # the secret register.py gives App Store Connect for the Preview app
+#   wrangler secret put ASC_WEBHOOK_SECRET_OWN   # the same for ai.mewla on Mewla's own team (either verifies)
 #   wrangler secret put GITHUB_TOKEN         # fine-grained, daoleno/mewla only, Actions: read and write
 # Runbook: docs/ios-ci-release.md, "App Store Connect webhook".
 name = "mewla-asc-webhook"

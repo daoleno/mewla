@@ -76,6 +76,20 @@ test("an unsigned, wrongly signed or tampered request is refused before anything
   assert.equal(gh.calls.length, 0);
 });
 
+test("either team's webhook secret verifies, and a missing or empty one never does", async () => {
+  const gh = github();
+  const own = { "x-apple-signature": sign(APPROVED, "own-secret") };
+  const both = { ...ENV, ASC_WEBHOOK_SECRET_OWN: "own-secret" };
+  assert.equal((await handle(post(APPROVED), both, gh.send)).status, 202);
+  assert.equal((await handle(post(APPROVED, own), both, gh.send)).status, 202);
+  assert.equal(gh.calls.length, 2);
+  assert.equal((await handle(post(APPROVED, own), ENV, gh.send)).status, 401);
+  const empty = { "x-apple-signature": sign(APPROVED, "") };
+  assert.equal((await handle(post(APPROVED, empty), { ...ENV, ASC_WEBHOOK_SECRET: "" }, gh.send)).status, 401);
+  assert.equal((await handle(post(APPROVED, empty), { ...ENV, ASC_WEBHOOK_SECRET_OWN: "" }, gh.send)).status, 401);
+  assert.equal(gh.calls.length, 2);
+});
+
 test("only POST to the webhook path, within the size limit", async () => {
   const gh = github();
   assert.equal((await handle(new Request("https://asc.example/app-store-connect"), ENV, gh.send)).status, 405);

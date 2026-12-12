@@ -1,4 +1,4 @@
-// App Store Connect webhook receiver (worker.mjs serves it as a Cloudflare Worker): a Mewla Preview build changed state,
+// App Store Connect webhook receiver (worker.mjs serves it as a Cloudflare Worker): a TestFlight build changed state,
 // so the TestFlight pipeline runs now instead of on a schedule.
 //
 // App Store Connect POSTs to /app-store-connect, signed with the webhook's secret in
@@ -14,7 +14,8 @@
 // Anything else that verifies (a ping from POST /v1/webhookPings, other event types) is answered 200
 // and dispatches nothing. A failed dispatch answers 502, so App Store Connect's delivery log shows it.
 //
-// Secrets: ASC_WEBHOOK_SECRET (the webhook's secret), GITHUB_TOKEN (fine-grained, daoleno/mewla,
+// Secrets: ASC_WEBHOOK_SECRET (the friend team's Preview app's webhook) and ASC_WEBHOOK_SECRET_OWN (the ai.mewla app's on
+// Mewla's own team: each team registers its own webhook, so each has its own secret; either verifies), GITHUB_TOKEN (fine-grained, daoleno/mewla,
 // Actions: read and write). Vars (wrangler.toml): GITHUB_REPOSITORY, GITHUB_WORKFLOW, GITHUB_REF.
 // Runbook: docs/ios-ci-release.md, "App Store Connect webhook".
 
@@ -80,9 +81,12 @@ export async function handle(request, env, send = fetch) {
   if (length > MAX_BODY_BYTES) return text(413, "too large");
   const body = new Uint8Array(await request.arrayBuffer());
   if (body.byteLength > MAX_BODY_BYTES) return text(413, "too large");
-  if (!(await verifySignature(env.ASC_WEBHOOK_SECRET, body, request.headers.get("x-apple-signature")))) {
-    return text(401, "bad signature");
+  const signature = request.headers.get("x-apple-signature");
+  let verified = false;
+  for (const secret of [env.ASC_WEBHOOK_SECRET, env.ASC_WEBHOOK_SECRET_OWN]) {
+    if (secret && (await verifySignature(secret, body, signature))) verified = true;
   }
+  if (!verified) return text(401, "bad signature");
   let event;
   try {
     event = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
