@@ -10,6 +10,12 @@ on:
       - 'docs/**'
       - 'scripts/site-docs/**'
       - 'scripts/shots/**'
+      # The phone layout the product screenshots show (scripts/shots/manifest.py LAYOUT_FILES): a change re-checks them.
+      - 'client/ui/home/Home.tsx'
+      - 'client/ui/shell/Capsule.tsx'
+      - 'client/core/shell/capsule.ts'
+      - 'client/ui/shell/NavPage.tsx'
+      - 'client/ui/shell/layout.ts'
       - '.github/workflows/pages.yml'
   pull_request:
     paths:
@@ -19,6 +25,12 @@ on:
       - 'docs/**'
       - 'scripts/site-docs/**'
       - 'scripts/shots/**'
+      # The phone layout the product screenshots show (scripts/shots/manifest.py LAYOUT_FILES): a change re-checks them.
+      - 'client/ui/home/Home.tsx'
+      - 'client/ui/shell/Capsule.tsx'
+      - 'client/core/shell/capsule.ts'
+      - 'client/ui/shell/NavPage.tsx'
+      - 'client/ui/shell/layout.ts'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
