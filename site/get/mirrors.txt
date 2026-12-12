@@ -1,0 +1,7 @@
+# Mirrors of Mewla's GitHub release files: one https base URL per line, laid
+# out like GitHub (<base>/releases/download/<tag>/<asset>,
+# <base>/releases/latest/download/<asset> and <base>/releases/latest.txt, the
+# newest stable tag). install.sh uses one only when GitHub stalls, and still
+# checks every file against the release's SHA256SUMS; this site's Mac download
+# uses the first for visitors in mainland China (macOS checks the app's
+# notarized signature). None today.

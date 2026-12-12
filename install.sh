@@ -6,6 +6,11 @@ set -f
 
 REPOSITORY="daoleno/mewla"
 GITHUB_WEB="https://github.com/$REPOSITORY"
+# Mirrors of the release files, one https base URL per line, laid out like
+# GitHub (<base>/releases/download/<tag>/<asset>, <base>/releases/latest.txt).
+# They are used only when GitHub stalls, and every file still has to match
+# SHA256SUMS.
+MIRRORS_URL="https://mewla.ai/get/mirrors.txt"
 PATH_MARKER="# >>> mewla installer PATH >>>"
 DRY_RUN=${MEWLA_DRY_RUN:-0}
 NO_PATH_UPDATE=${MEWLA_NO_PATH_UPDATE:-0}
@@ -15,6 +20,8 @@ SETUP_REMOTE=${MEWLA_SETUP_REMOTE:-0}
 NO_TELEMETRY=${MEWLA_NO_TELEMETRY:-0}
 WORK_DIR=
 INSTALL_TEMP=
+MIRRORS=
+MIRRORS_LOADED=0
 
 say() {
   printf '%s\n' "$*"
@@ -211,26 +218,89 @@ latest_release() {
   # releases/latest is a web redirect to /releases/tag/<newest stable tag>;
   # unlike the REST API it has no unauthenticated rate limit.
   latest_url=$GITHUB_WEB/releases/latest
-  effective=$(curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-    --head --output /dev/null --write-out '%{url_effective}' "$latest_url") ||
-    die "could not reach $latest_url to find the newest Mewla release"
-  case $effective in
-    "$GITHUB_WEB/releases/tag/"*) VERSION=${effective##*/} ;;
-    *) die "$latest_url did not lead to a release tag (got $effective); set MEWLA_VERSION=vX.Y.Z to pin one" ;;
+  if effective=$(curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+    --connect-timeout 20 --max-time 30 --head --output /dev/null --write-out '%{url_effective}' "$latest_url"); then
+    case $effective in
+      "$GITHUB_WEB/releases/tag/"*) VERSION=${effective##*/}; return 0 ;;
+      *) die "$latest_url did not lead to a release tag (got $effective); set MEWLA_VERSION=vX.Y.Z to pin one" ;;
+    esac
+  fi
+  load_mirrors
+  for mirror in $MIRRORS; do
+    if fetch "$mirror/releases/latest.txt" "$WORK_DIR/latest.txt" text/plain stall 2>/dev/null; then
+      VERSION=$(sed -n '1{s/[[:space:]]//g;p;}' "$WORK_DIR/latest.txt")
+      valid_version "$VERSION" && return 0
+    fi
+  done
+  die "could not reach $latest_url to find the newest Mewla release"
+}
+
+# load_mirrors reads the mirror list once; no list, or an unreadable one, is
+# no mirrors. Only plain https base URLs count.
+load_mirrors() {
+  [ "$MIRRORS_LOADED" -eq 1 ] && return 0
+  MIRRORS_LOADED=1
+  curl --proto '=https' --proto-redir '=https' --fail --silent --location --connect-timeout 10 --max-time 20 \
+    --output "$WORK_DIR/mirrors" "$MIRRORS_URL" 2>/dev/null || return 0
+  MIRRORS=$(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's#/*$##' "$WORK_DIR/mirrors" |
+    grep -E '^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/-]*)?$' | sed -n '1,5p') || MIRRORS=
+}
+
+# fetch URL OUTPUT ACCEPT GUARD downloads over https only. GUARD "stall" gives
+# up when less than 100 KB/s arrives for 20 s (a 30 MB file would take over
+# five minutes); "resume" continues a partial file and shows curl's progress.
+fetch() {
+  fetch_url=$1
+  fetch_output=$2
+  fetch_accept=$3
+  case $4 in
+    stall)
+      curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+        --connect-timeout 20 --speed-limit 102400 --speed-time 20 \
+        --header "Accept: $fetch_accept" --output "$fetch_output" "$fetch_url"
+      ;;
+    resume)
+      curl --proto '=https' --proto-redir '=https' --fail --show-error --location --progress-bar \
+        --connect-timeout 20 --speed-limit 1 --speed-time 60 --continue-at - \
+        --header "Accept: $fetch_accept" --output "$fetch_output" "$fetch_url"
+      ;;
   esac
 }
 
-curl_https() {
-  url=$1
-  output=$2
-  accept=${3:-application/octet-stream}
-  case $url in
-    https://github.com/daoleno/mewla/releases/download/*) ;;
-    *) die "refusing non-official download URL: $url" ;;
-  esac
-  curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-    --header "Accept: $accept" --output "$output" "$url" ||
-    die "could not download $url; check the network and run the same command again"
+# download_asset NAME OUTPUT [ACCEPT] takes NAME of this release from GitHub;
+# when GitHub stalls, from the first mirror that delivers (MIRROR=no: never,
+# for SHA256SUMS, which must come from GitHub or a mirror could vouch for its
+# own files); when nothing is faster, from GitHub again, resuming, with
+# progress shown. The caller checks every file against SHA256SUMS.
+download_asset() {
+  asset_name=$1
+  asset_output=$2
+  asset_accept=${3:-application/octet-stream}
+  asset_mirror=${4:-yes}
+  rm -f "$asset_output.github"
+  if fetch "$release_base/$asset_name" "$asset_output.github" "$asset_accept" stall 2>"$WORK_DIR/fetch-error"; then
+    mv -f "$asset_output.github" "$asset_output"
+    return 0
+  fi
+  [ "$asset_mirror" = yes ] && load_mirrors
+  [ "$asset_mirror" = yes ] && for mirror in $MIRRORS; do
+    if fetch "$mirror/releases/download/$VERSION/$asset_name" "$asset_output.mirror" "$asset_accept" stall 2>/dev/null; then
+      say "GitHub is slow from this network; $asset_name came from ${mirror#https://}."
+      mv -f "$asset_output.mirror" "$asset_output"
+      return 0
+    fi
+    rm -f "$asset_output.mirror"
+  done
+  say "GitHub is slow from this network; still downloading $asset_name..."
+  attempt=1
+  while [ "$attempt" -le 5 ]; do
+    if fetch "$release_base/$asset_name" "$asset_output.github" "$asset_accept" resume; then
+      mv -f "$asset_output.github" "$asset_output"
+      return 0
+    fi
+    attempt=$((attempt + 1))
+  done
+  die "could not download $release_base/$asset_name; check the network and run the same command again"
 }
 
 checksum_archive() {
@@ -529,14 +599,14 @@ WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mewla-install.XXXXXX") || die "could not c
 if [ -z "$VERSION" ]; then
   latest_release
 fi
-valid_version "$VERSION" || die "invalid release version from GitHub: $VERSION"
+valid_version "$VERSION" || die "invalid release version: $VERSION"
 
 release_base="$GITHUB_WEB/releases/download/$VERSION"
 archive_path=$WORK_DIR/$ARCHIVE
 sums_path=$WORK_DIR/SHA256SUMS
 say "Downloading Mewla $VERSION for $PLATFORM from $REPOSITORY..."
-curl_https "$release_base/$ARCHIVE" "$archive_path"
-curl_https "$release_base/SHA256SUMS" "$sums_path" "text/plain"
+download_asset "$ARCHIVE" "$archive_path"
+download_asset SHA256SUMS "$sums_path" text/plain no
 checksum_archive "$sums_path" "$archive_path" "$ARCHIVE"
 validate_and_extract "$archive_path"
 

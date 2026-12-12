@@ -21,7 +21,11 @@ You also need one agent CLI on `PATH`, signed in: `claude`, `codex`, `grok`,
 `install.sh` (macOS, Linux, WSL2) installs the newest stable release into a
 user-owned directory on your `PATH` (or `~/.local/bin`) without `sudo`, after
 checking it against `SHA256SUMS`. If `mewla` is already installed, it runs
-`mewla update` instead, unless you pass a version or directory.
+`mewla update` instead, unless you pass a version or directory. When GitHub
+stalls (under 100 KB/s for 20 s), it takes the archive from a mirror listed in
+[mewla.ai/get/mirrors.txt](https://mewla.ai/get/mirrors.txt) (none today), still
+checked against GitHub's `SHA256SUMS`, or keeps downloading from GitHub with a
+progress bar.
 
 | Flag | Variable | Effect |
 | --- | --- | --- |

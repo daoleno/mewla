@@ -64,16 +64,20 @@ set -eu
 output=
 url=
 write_out=
+guarded=
+resumed=
 while [ "$#" -gt 0 ]; do
   case $1 in
-    --proto|--proto-redir|--header|--output|--write-out)
+    --proto|--proto-redir|--header|--output|--write-out|--connect-timeout|--max-time|--speed-limit|--speed-time|--continue-at)
       option=$1
       value=$2
       shift 2
       [ "$option" = --output ] && output=$value
       [ "$option" = --write-out ] && write_out=$value
+      [ "$option" = --speed-limit ] && [ "$value" != 1 ] && guarded=1
+      [ "$option" = --continue-at ] && resumed=1
       ;;
-    --fail|--silent|--show-error|--location|--head)
+    --fail|--silent|--show-error|--location|--head|--progress-bar)
       shift
       ;;
     *)
@@ -83,6 +87,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 printf '%s\n' "$url" >> "$FAKE_CURL_LOG"
+printf '%s guarded=%s resumed=%s\n' "$url" "$guarded" "$resumed" >> "$FAKE_CURL_LOG.flags"
 case $url in
   https://github.com/daoleno/mewla/releases/latest)
     [ "$write_out" = '%{url_effective}' ] || exit 91
@@ -90,7 +95,23 @@ case $url in
     printf '%s' "$FAKE_LATEST_URL"
     ;;
   https://github.com/daoleno/mewla/releases/download/*)
+    # A stalled GitHub: the guarded try gives up (curl's 28), the resumed one gets through.
+    if [ -n "${FAKE_GITHUB_STALL:-}" ] && [ -z "$resumed" ]; then
+      printf 'partial' > "$output"
+      exit 28
+    fi
+    [ -z "${FAKE_GITHUB_DOWN:-}" ] || exit 7
     /bin/cp "$FAKE_ASSETS/${url##*/}" "$output"
+    ;;
+  https://mewla.ai/get/mirrors.txt)
+    [ -n "${FAKE_MIRRORS:-}" ] || exit 22
+    printf '%s\n' "$FAKE_MIRRORS" > "$output"
+    ;;
+  https://mirror.test/releases/latest.txt)
+    printf '%s\n' "${FAKE_MIRROR_LATEST:-}" > "$output"
+    ;;
+  https://mirror.test/releases/download/*)
+    /bin/cp "${FAKE_MIRROR_ASSETS:-$FAKE_ASSETS}/${url##*/}" "$output"
     ;;
   *)
     printf 'unexpected URL: %s\n' "$url" >&2
@@ -485,6 +506,61 @@ test_executable_failure_keeps_previous_install() {
   pass "executable failure retains the previous binary"
 }
 
+test_slow_github_falls_back() {
+  new_case stall-mirror
+  make_archive
+  run_installer MEWLA_VERSION=v1.2.3 MEWLA_INSTALL_DIR="$HOME_DIR/install" FAKE_GITHUB_STALL=1 \
+    FAKE_MIRRORS=$'# release mirrors\nhttps://mirror.test/'
+  "$HOME_DIR/install/mewla" --help >/dev/null || fail "mirror install does not run"
+  assert_contains "$CASE_DIR/curl.log" "https://mirror.test/releases/download/v1.2.3/mewla-linux-amd64.tar.gz"
+  assert_contains "$CASE_DIR/output" "came from mirror.test"
+  assert_contains "$CASE_DIR/curl.log.flags" "https://github.com/daoleno/mewla/releases/download/v1.2.3/mewla-linux-amd64.tar.gz guarded=1 resumed="
+
+  new_case stall-mirror-tampered
+  make_archive
+  mkdir -p "$CASE_DIR/mirror-assets"
+  cp "$ASSETS/SHA256SUMS" "$CASE_DIR/mirror-assets/SHA256SUMS"
+  printf 'not the release\n' > "$CASE_DIR/mirror-assets/mewla-linux-amd64.tar.gz"
+  expect_failure MEWLA_VERSION=v1.2.3 MEWLA_INSTALL_DIR="$HOME_DIR/install" FAKE_GITHUB_STALL=1 \
+    FAKE_MIRRORS=https://mirror.test FAKE_MIRROR_ASSETS="$CASE_DIR/mirror-assets"
+  assert_contains "$CASE_DIR/output" "SHA-256 mismatch"
+  assert_not_exists "$HOME_DIR/install/mewla"
+
+  new_case stall-mirror-vouches-for-itself
+  make_archive
+  mkdir -p "$CASE_DIR/mirror-assets"
+  printf 'not the release\n' > "$CASE_DIR/mirror-assets/mewla-linux-amd64.tar.gz"
+  printf '%s  mewla-linux-amd64.tar.gz\n' "$(sha256sum "$CASE_DIR/mirror-assets/mewla-linux-amd64.tar.gz" | awk '{print $1}')" > "$CASE_DIR/mirror-assets/SHA256SUMS"
+  expect_failure MEWLA_VERSION=v1.2.3 MEWLA_INSTALL_DIR="$HOME_DIR/install" FAKE_GITHUB_STALL=1 \
+    FAKE_MIRRORS=https://mirror.test FAKE_MIRROR_ASSETS="$CASE_DIR/mirror-assets"
+  assert_not_contains "$CASE_DIR/curl.log" "https://mirror.test/releases/download/v1.2.3/SHA256SUMS"
+  assert_contains "$CASE_DIR/output" "SHA-256 mismatch"
+  assert_not_exists "$HOME_DIR/install/mewla"
+
+  new_case stall-no-mirror
+  make_archive
+  run_installer MEWLA_VERSION=v1.2.3 MEWLA_INSTALL_DIR="$HOME_DIR/install" FAKE_GITHUB_STALL=1
+  "$HOME_DIR/install/mewla" --help >/dev/null || fail "resumed install does not run"
+  assert_contains "$CASE_DIR/output" "still downloading mewla-linux-amd64.tar.gz"
+  assert_contains "$CASE_DIR/curl.log.flags" "https://github.com/daoleno/mewla/releases/download/v1.2.3/mewla-linux-amd64.tar.gz guarded= resumed=1"
+
+  new_case mirror-plain-http-ignored
+  make_archive
+  expect_failure MEWLA_VERSION=v1.2.3 MEWLA_INSTALL_DIR="$HOME_DIR/install" FAKE_GITHUB_STALL=1 FAKE_GITHUB_DOWN=1 \
+    FAKE_MIRRORS=$'http://mirror.test\nhttps://evil.test/a b'
+  assert_not_contains "$CASE_DIR/curl.log" "mirror.test"
+  assert_not_contains "$CASE_DIR/curl.log" "evil.test"
+  assert_not_exists "$HOME_DIR/install/mewla"
+
+  new_case latest-from-mirror
+  make_archive
+  run_installer MEWLA_INSTALL_DIR="$HOME_DIR/install" FAKE_GITHUB_STALL=1 \
+    FAKE_MIRRORS=https://mirror.test FAKE_MIRROR_LATEST=v2.0.1
+  assert_contains "$CASE_DIR/curl.log" "https://mirror.test/releases/download/v2.0.1/mewla-linux-amd64.tar.gz"
+  assert_contains "$CASE_DIR/output" "Installed Mewla v2.0.1"
+  pass "a stalled GitHub falls back to a listed https mirror (checksum still enforced), else resumes from GitHub with progress"
+}
+
 if [[ ${1:-} == --smoke ]]; then
   printf 'TAP version 13\n'
   test_fixed_version_and_atomic_replacement
@@ -508,4 +584,5 @@ test_next_step_is_the_start_command
 test_remote_setup_hands_over_or_falls_back
 test_usage_counts_notice_and_off_switch
 test_executable_failure_keeps_previous_install
+test_slow_github_falls_back
 printf '1..%d\n' "$PASS"
