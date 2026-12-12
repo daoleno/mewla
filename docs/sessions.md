@@ -1,7 +1,8 @@
 # Sessions
 
-Start agents and shells on your computer, then read and drive them from the
-phone, review their Git changes and reach the services they run.
+Start agents such as Claude Code and Codex, or shells, on your computer, then
+read and drive them from your phone, review their Git changes and reach the
+services they run.
 
 A **Session** is one agent or shell on your computer. It keeps running while
 Mewla restarts or updates, and [`mewla attach`](#at-the-desk-mewla-attach)

@@ -1,7 +1,9 @@
 {
   "home": {
     "source": "docs/README.md",
-    "title": "Mewla documentation"
+    "title": "Mewla documentation",
+    "seo_title": "Mewla docs: install, pair and run AI agents from your phone",
+    "description": "Docs for Mewla, an AI agent orchestrator. Install it on your computer, pair your phone and run Claude Code, Codex and other agents from anywhere."
   },
   "groups": [
     {
@@ -10,7 +12,9 @@
         {
           "source": "docs/get-started.md",
           "slug": "get-started",
-          "title": "Get started"
+          "title": "Get started",
+          "seo_title": "Get started: run Claude Code and Codex from your phone",
+          "description": "Install Mewla on your computer, pair your phone and hand Brain its first goal. Works with Claude Code, Codex and other agent CLIs."
         },
         {
           "source": "docs/mac-app.md",
@@ -25,7 +29,9 @@
         {
           "source": "docs/connect-and-pair.md",
           "slug": "connect-and-pair",
-          "title": "Connect and pair"
+          "title": "Connect and pair",
+          "seo_title": "Connect and pair your phone to your computer",
+          "description": "How your phone reaches your computer: addresses, remote access, more devices and revoking a device."
         }
       ]
     },
@@ -35,17 +41,30 @@
         {
           "source": "docs/sessions.md",
           "slug": "sessions",
-          "title": "Sessions"
+          "title": "Sessions",
+          "seo_title": "Sessions: Claude Code, Codex and shells on your phone",
+          "description": "Start agents such as Claude Code and Codex, or a shell, on your computer, then read and drive them from your phone and review their Git changes."
+        },
+        {
+          "source": "docs/claude-code-codex-on-phone.md",
+          "slug": "claude-code-codex-on-phone",
+          "title": "Claude Code and Codex on your phone",
+          "seo_title": "Run Claude Code and Codex from your phone",
+          "description": "Start Claude Code or Codex on your own computer from your phone, follow what it does, answer when it asks and get a push when it needs you."
         },
         {
           "source": "docs/brain-and-work.md",
           "slug": "brain-and-work",
-          "title": "Brain and Work"
+          "title": "Brain and Work",
+          "seo_title": "Brain and Work: Mewla's AI agent orchestrator",
+          "description": "Hand Brain a goal. It splits the work across agents on your computer, follows each piece of Work, asks you only when it must and steers its Workers."
         },
         {
           "source": "docs/notifications.md",
           "slug": "notifications",
-          "title": "Notifications"
+          "title": "Notifications",
+          "seo_title": "Notifications: a push when an AI agent needs you",
+          "description": "What Mewla pings you about when an agent needs input, fails or finishes, and what stays quiet while agents work."
         },
         {
           "source": "docs/calendar.md",
@@ -55,7 +74,8 @@
         {
           "source": "docs/extensions.md",
           "slug": "extensions",
-          "title": "Extensions"
+          "title": "Extensions",
+          "description": "Connect Linear, Notion, GitHub, Slack, Google Workspace and more to Mewla so Brain and its Workers can use your services."
         },
         {
           "source": "docs/screen.md",
@@ -65,7 +85,8 @@
         {
           "source": "docs/phone.md",
           "slug": "phone",
-          "title": "Phone use"
+          "title": "Phone use",
+          "description": "Let agents on your computer use your Android phone on a hidden screen of their own, to open apps, read the screen, tap and type, while you keep using it."
         },
         {
           "source": "docs/your-browser.md",
@@ -100,7 +121,9 @@
         {
           "source": "docs/executors.md",
           "slug": "agents",
-          "title": "Agents and models"
+          "title": "Agents and models",
+          "seo_title": "Agents and models: Claude Code, Codex, Grok, Pi and more",
+          "description": "Choose which agent CLIs Mewla runs and their models, send their model requests where you want, and know what they may do without asking."
         },
         {
           "source": "docs/usage-and-resources.md",
@@ -115,7 +138,8 @@
         {
           "source": "docs/cli.md",
           "slug": "cli",
-          "title": "Commands"
+          "title": "Commands",
+          "description": "Look up any mewla command: start, pair, check and update Mewla, and attach to Sessions, from a terminal."
         },
         {
           "source": "docs/security-and-privacy.md",
@@ -125,7 +149,8 @@
         {
           "source": "docs/troubleshooting.md",
           "slug": "troubleshooting",
-          "title": "Troubleshooting"
+          "title": "Troubleshooting",
+          "description": "Find your symptom, such as a phone that will not connect or no push notifications, and follow its fix for Mewla."
         },
         {
           "source": "docs/releases/README.md",

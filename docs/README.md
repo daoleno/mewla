@@ -12,6 +12,7 @@ Find the page for what you want to do. New here? Start with [Get started](get-st
 ## Use it
 
 - [Sessions](sessions.md): start and drive agents.
+- [Claude Code and Codex on your phone](claude-code-codex-on-phone.md): start, follow and answer them.
 - [Brain and Work](brain-and-work.md): hand Brain a goal.
 - [Notifications](notifications.md): when Mewla interrupts you.
 - [Calendar](calendar.md): reminders and scheduled Work.

@@ -33,6 +33,8 @@ HERE = Path(__file__).resolve().parent
 SITE = ROOT / "site"
 DOCS = ROOT / "docs"
 SITE_URL = "https://mewla.ai/"
+OG_IMAGE = SITE_URL + "og-mewla.jpg"
+OG_ALT = "Mewla: a cat napping on books in a meadow, beside the Brain screen on a phone"
 
 ALERT_KINDS = ("NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION")
 ALERT_RE = re.compile(
@@ -84,6 +86,8 @@ class Page:
     group: str = ""
     release_index: bool = False
     in_nav: bool = True
+    seo_title: str = ""
+    seo_description: str = ""
     html: str = ""
     toc: list = field(default_factory=list)
     text: str = ""
@@ -121,7 +125,7 @@ def release_key(tag: str):
 
 def load_pages(config: dict) -> list[Page]:
     home = config["home"]
-    pages = [Page(ROOT / home["source"], "", home["title"], in_nav=False)]
+    pages = [Page(ROOT / home["source"], "", home["title"], in_nav=False, seo_title=home.get("seo_title", ""), seo_description=home.get("description", ""))]
     for group in config["groups"]:
         for item in group["pages"]:
             pages.append(
@@ -131,6 +135,8 @@ def load_pages(config: dict) -> list[Page]:
                     item["title"],
                     group=group["title"],
                     release_index=item.get("release_index", False),
+                    seo_title=item.get("seo_title", ""),
+                    seo_description=item.get("description", ""),
                 )
             )
     tags = sorted(
@@ -283,10 +289,20 @@ def pager_html(page: Page, nav_pages: list[Page]) -> str:
 
 
 def description(page: Page) -> str:
+    """The first paragraph, cut after a whole sentence, at most 160 characters."""
     m = re.search(r"<p>(.*?)</p>", page.html, re.S)
     text = html.unescape(TAG_RE.sub("", m.group(1))) if m else page.title
     text = re.sub(r"\s+", " ", text).strip()
-    return text if len(text) <= 160 else text[:157].rsplit(" ", 1)[0] + "…"
+    if len(text) <= 160 and not text.endswith(":"):
+        return text
+    kept = ""
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        if sentence.endswith(":") or len(f"{kept} {sentence}".strip()) > 160:
+            break
+        kept = f"{kept} {sentence}".strip()
+    if kept:
+        return kept
+    return text[:157].rsplit(" ", 1)[0] + "…"
 
 
 def icon_href() -> str:
@@ -304,7 +320,7 @@ TEMPLATE = """<!doctype html>
 <title>{title}</title>
 <meta name="description" content="{description}">
 <link rel="canonical" href="{canonical}">
-<meta name="color-scheme" content="light dark">
+{social}<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fff9ea" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#192820" media="(prefers-color-scheme: dark)">
 {icon}<link rel="stylesheet" href="{site_root}paper.css">
@@ -313,7 +329,7 @@ TEMPLATE = """<!doctype html>
 <script defer src="{docs_root}search.js"></script>
 <script defer src="{site_root}copy.js"></script>
 <script defer src="{site_root}visit.js"></script>
-</head>
+{jsonld}</head>
 <body data-docs-root="{docs_root}">
 <a class="skip" href="#content">Skip to content</a>
 <header class="d-top">
@@ -348,16 +364,65 @@ TEMPLATE = """<!doctype html>
 """
 
 
+def social_tags(title: str, summary: str, canonical: str) -> str:
+    t, d = html.escape(title), html.escape(summary)
+    return (
+        '<meta property="og:type" content="website">\n'
+        '<meta property="og:site_name" content="Mewla">\n'
+        f'<meta property="og:title" content="{t}">\n'
+        f'<meta property="og:description" content="{d}">\n'
+        f'<meta property="og:url" content="{canonical}">\n'
+        f'<meta property="og:image" content="{OG_IMAGE}">\n'
+        '<meta property="og:image:width" content="1200">\n'
+        '<meta property="og:image:height" content="630">\n'
+        f'<meta property="og:image:alt" content="{html.escape(OG_ALT)}">\n'
+        '<meta name="twitter:card" content="summary_large_image">\n'
+        f'<meta name="twitter:title" content="{t}">\n'
+        f'<meta name="twitter:description" content="{d}">\n'
+        f'<meta name="twitter:image" content="{OG_IMAGE}">\n'
+    )
+
+
+def breadcrumb_ld(page: Page, canonical: str) -> str:
+    """Home > Docs > page, so a result can show the path instead of a bare URL."""
+    if not page.slug:
+        return ""
+    crumbs = [("Mewla", SITE_URL), ("Docs", SITE_URL + "docs/")]
+    if page.slug.startswith("releases/"):
+        crumbs.append(("Releases", SITE_URL + "docs/releases/"))
+    crumbs.append((page.title, canonical))
+    data = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": i, "name": name, "item": url} for i, (name, url) in enumerate(crumbs, 1)
+        ],
+    }
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    return f'<script type="application/ld+json">{payload}</script>\n'
+
+
 def write_page(out: Path, page: Page, pages: list[Page], nav_pages: list[Page], icon: str) -> None:
-    title = "Mewla documentation" if not page.slug else f"{page.title} · Mewla docs"
-    icon_tag = f'<link rel="icon" href="{page.site_root}{icon}" type="image/png">\n' if icon else ""
+    title = page.seo_title or ("Mewla documentation" if not page.slug else f"{page.title} · Mewla docs")
+    summary = page.seo_description or description(page)
+    canonical = f"{SITE_URL}{page.dir.as_posix()}/"
+    social = social_tags(title, summary, canonical)
+    root = page.site_root or "./"
+    icon_tag = (
+        f'<link rel="icon" href="{root}favicon.ico" sizes="any">\n'
+        f'<link rel="icon" href="{root}{icon}" type="image/png">\n'
+        f'<link rel="apple-touch-icon" href="{root}apple-touch-icon.png">\n'
+        f'<link rel="manifest" href="{root}site.webmanifest">\n'
+    ) if icon else ""
     group = "Releases" if page.slug.startswith("releases") else page.group
     eyebrow = f'<p class="d-eyebrow">{html.escape(group)}</p>\n' if group else ""
     doc = TEMPLATE.format(
         eyebrow=eyebrow,
         title=html.escape(title),
-        description=html.escape(description(page)),
-        canonical=f"{SITE_URL}{page.dir.as_posix()}/",
+        description=html.escape(summary),
+        canonical=canonical,
+        social=social,
+        jsonld=breadcrumb_ld(page, canonical),
         icon=icon_tag,
         docs_root=page.docs_root,
         site_root=page.site_root or "./",
@@ -419,8 +484,69 @@ def build(out: Path) -> list[str]:
     (out / "docs" / "search-index.json").write_text(
         json.dumps(search_index(pages), ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
     )
+    urls = seo_pass(out)
     fingerprint(out)
-    return [f"{len(pages)} pages written to {out}/docs"]
+    return [f"{len(pages)} pages written to {out}/docs", f"{len(urls)} URLs in sitemap.xml"]
+
+
+CANONICAL_RE = re.compile(r'<link rel="canonical" href="([^"]+)"')
+HEAD_CHECKS = (
+    (re.compile(r"<html lang=\"[a-zA-Z-]+\""), "an <html lang>"),
+    (re.compile(r"<title>[^<]+</title>"), "a <title>"),
+    (re.compile(r'<meta name="description" content="[^"]+"'), "a meta description"),
+    (CANONICAL_RE, "a canonical link"),
+)
+NOINDEX_RE = re.compile(r"noindex", re.I)
+
+
+def seo_pass(out: Path) -> list[str]:
+    """Write sitemap.xml and fail on a page that cannot be found or previewed.
+
+    Every page whose canonical is its own URL is listed: a page that only
+    redirects, like /get/, names another page as canonical and is left out.
+    A hand-written page must also carry its link-preview tags, and none may
+    say noindex.
+    """
+    urls, problems, titles = [], [], {}
+    for path in sorted(out.rglob("*.html")):
+        rel_path = path.relative_to(out)
+        text = path.read_text(encoding="utf-8")
+        if rel_path.name != "index.html":
+            continue
+        where = rel_path.as_posix()
+        if NOINDEX_RE.search(text):
+            problems.append(f"{where}: noindex")
+        for pattern, label in HEAD_CHECKS:
+            if not pattern.search(text):
+                problems.append(f"{where}: missing {label}")
+        for prop in ("og:title", "og:description", "og:url", "og:image"):
+            if f'property="{prop}"' not in text and 'http-equiv="refresh"' not in text:
+                problems.append(f"{where}: missing {prop}")
+        m = CANONICAL_RE.search(text)
+        if not m:
+            continue
+        own = SITE_URL + ("" if rel_path.parent == Path(".") else rel_path.parent.as_posix() + "/")
+        if m.group(1) != own:
+            if 'http-equiv="refresh"' not in text:
+                problems.append(f"{where}: canonical {m.group(1)} is not this page ({own})")
+            continue
+        urls.append(own)
+        title = re.search(r"<title>([^<]+)</title>", text)
+        if title:
+            if title.group(1) in titles:
+                problems.append(f"{where}: title also used by {titles[title.group(1)]}")
+            titles[title.group(1)] = where
+    if problems:
+        raise BuildError("SEO check failed:\n  " + "\n  ".join(problems))
+    body = "".join(f"  <url><loc>{html.escape(u)}</loc></url>\n" for u in sorted(urls))
+    (out / "sitemap.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + body + "</urlset>\n",
+        encoding="utf-8",
+    )
+    robots = out / "robots.txt"
+    if "Sitemap: " + SITE_URL + "sitemap.xml" not in (robots.read_text(encoding="utf-8") if robots.is_file() else ""):
+        raise BuildError("site/robots.txt must name " + SITE_URL + "sitemap.xml")
+    return urls
 
 
 def fingerprint(out: Path) -> None:
