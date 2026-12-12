@@ -111,6 +111,8 @@ func (h *updateHandover) ServiceRestart() {}
 type daemonUpdater struct {
 	version   string
 	supported bool
+	// off: why this daemon does not update itself (usage.UpdateStates).
+	off       string
 	stateDir  string
 	addr      string
 	daemonID  string
@@ -135,13 +137,16 @@ type daemonUpdater struct {
 	quietPoll time.Duration
 	cap       time.Duration
 
-	mu         sync.Mutex
-	latest     string
-	checked    time.Time
-	checkErr   error
-	staging    bool
-	staged     *stagedUpdate
-	waitingFor string
+	mu       sync.Mutex
+	latest   string
+	checked  time.Time
+	checkErr error
+	staging  bool
+	// stageFailed: the last staging failed, and how ("check_failed",
+	// "download_failed", "refused"); "" once one succeeds.
+	stageFailed string
+	staged      *stagedUpdate
+	waitingFor  string
 	// waitsAlways: what it waits for is never cut, so there is no install-by.
 	waitsAlways bool
 	// updating: the person asked to update, or the handover has begun.
@@ -167,20 +172,29 @@ func newDaemonUpdater(version, stateDir, addr, daemonID string, quiet func() qui
 	mac, macOff := detectMacAppUpdate(installed)
 	supported := selfUpdateSupported(version, mac != nil) && (mac != nil || installDirWritable(installed))
 	// One line on what this daemon updates, or why nothing: the first thing
-	// to read when a computer stays behind.
+	// to read when a computer stays behind. off is the same, counted once a
+	// day (usage.UpdateStates).
+	off := ""
 	switch {
 	case supported && mac != nil:
 		updateLogger.Info("updates Mewla for Mac by itself", slog.String("bundle", mac.bundle), slog.String("job", mac.label), slog.String("manifest", mac.config.ManifestURL()))
 	case supported:
 		updateLogger.Info("updates this binary by itself", slog.String("path", installed))
-	case macOff != "":
-		updateLogger.Info("updates are off", slog.String("reason", macOff))
+	case macOff.Text != "":
+		off = macOff.Code
+		updateLogger.Info("updates are off", slog.String("reason", macOff.Text))
 	case releaseBuild != "1" || strings.Contains(version, "-"):
+		off = "off_not_release"
 		updateLogger.Info("updates are off: not a stable release build", slog.String("version", version))
 	case os.Getenv("MEWLA_NO_AUTOUPDATE") != "":
+		off = "off_env"
 		updateLogger.Info("updates are off: MEWLA_NO_AUTOUPDATE is set")
 	case os.Getenv(selfupdate.ChildEnv) != "":
+	case selfUpdateSupported(version, false):
+		off = "off_not_writable"
+		updateLogger.Info("updates are off: this user may not replace the binary, an administrator updates it", slog.String("path", installed))
 	default:
+		off = "off_other"
 		updateLogger.Info("updates are off: this binary updates by other means", slog.String("path", installed))
 	}
 	if mac != nil && supported {
@@ -190,7 +204,7 @@ func newDaemonUpdater(version, stateDir, addr, daemonID string, quiet func() qui
 		macupdate.RemoveLeftovers(mac.bundle, marker.Rollback)
 	}
 	return &daemonUpdater{
-		version: version, supported: supported, stateDir: stateDir, addr: addr, daemonID: daemonID,
+		version: version, supported: supported, off: off, stateDir: stateDir, addr: addr, daemonID: daemonID,
 		installed: installed, newClient: selfupdate.NewClient, mac: mac, quiet: quiet, handover: handover, now: time.Now,
 		interval: autoUpdateInterval, first: autoUpdateFirst, quietPoll: autoUpdateQuietPoll, cap: autoUpdateCap,
 	}
@@ -263,6 +277,7 @@ func (u *daemonUpdater) Run(ctx context.Context) {
 			continue
 		}
 		staged, err := u.stage(ctx)
+		u.noteStage(err)
 		switch {
 		case errors.Is(err, errInProgress):
 			wait = u.quietPoll
@@ -288,6 +303,59 @@ func (u *daemonUpdater) Run(ctx context.Context) {
 		}
 		wait = u.quietPoll
 	}
+}
+
+// noteStage remembers how the last staging ended, for UsageState.
+func (u *daemonUpdater) noteStage(err error) {
+	failed := ""
+	var refusal *macupdate.Refusal
+	switch {
+	case errors.Is(err, errInProgress):
+		return
+	case err == nil, errors.Is(err, server.ErrUpdateUnavailable):
+	case errors.Is(err, errCheck):
+		failed = "check_failed"
+	case errors.As(err, &refusal), errors.Is(err, selfupdate.ErrChecksum):
+		failed = "refused"
+	default:
+		failed = "download_failed"
+	}
+	u.mu.Lock()
+	u.stageFailed = failed
+	u.mu.Unlock()
+}
+
+// UsageState is where this daemon's own updates are, for the daily count
+// (usage.UpdateStates): why they are off, or whether it is current, on its
+// way to the newest release, waiting to install it, or failing, and where.
+func (u *daemonUpdater) UsageState() string {
+	if u == nil {
+		return ""
+	}
+	if !u.supported {
+		return u.off
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	switch {
+	case u.checked.IsZero():
+		return "unchecked"
+	case u.checkErr != nil:
+		return "check_failed"
+	case u.latest == "":
+		if failure, ok := selfupdate.LastFailure(u.stateDir); ok && failure.Permanent() && selfupdate.Older(u.version, failure.Version) {
+			return "refused"
+		}
+		return "current"
+	case u.stageFailed != "":
+		return u.stageFailed
+	case u.staged != nil && u.waitingFor != "":
+		return "waiting"
+	}
+	if failure, ok := selfupdate.LastFailure(u.stateDir); ok && failure.Version == u.latest && failure.HoldsAutomatic(u.now()) {
+		return "refused"
+	}
+	return "downloading"
 }
 
 func retryDelay(failures int) time.Duration {
@@ -337,6 +405,9 @@ func (u *daemonUpdater) heldBack() bool {
 }
 
 var errInProgress = errors.New("an update is already in progress")
+
+// errCheck: asking the release server what is newest failed.
+var errCheck = errors.New("check for update")
 
 func (u *daemonUpdater) check(ctx context.Context) error {
 	_, _, err := u.latestRelease(ctx)
@@ -480,7 +551,7 @@ func (u *daemonUpdater) stage(ctx context.Context) (*stagedUpdate, error) {
 	}
 	candidate, _, err := u.latestRelease(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("check for update: %w", err)
+		return nil, fmt.Errorf("%w: %w", errCheck, err)
 	}
 	if candidate == nil {
 		return nil, server.ErrUpdateUnavailable
@@ -661,7 +732,7 @@ func runUpdateHandover(h *updateHandover, args []string) error {
 		if ctx.Err() != nil {
 			return nil // the service is being stopped: nothing to blame, no cooldown
 		}
-		failure := selfupdate.Failure{Version: h.Version, Reason: outcome.Reason, At: time.Now()}
+		failure := selfupdate.Failure{Version: h.Version, From: Version, Code: outcome.Code, Reason: outcome.Reason, At: time.Now()}
 		if !outcome.Bad {
 			// Not the new version's fault (a full disk, a filesystem that
 			// refuses): leave it alone for a day instead of restarting the

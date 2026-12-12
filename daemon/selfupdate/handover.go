@@ -124,6 +124,8 @@ type Handover struct {
 type Outcome struct {
 	Adopted bool
 	Reason  string
+	// Code is where it failed (usage.UpdateFailures).
+	Code string
 	// Bad: the new version itself failed. It is recorded and not retried.
 	// Stopping, a full disk and the like leave it false.
 	Bad bool
@@ -140,22 +142,22 @@ func (h Handover) Run(ctx context.Context) Outcome {
 	}
 	if err := backupDatabases(h.StateDir, h.BrainRoot); err != nil {
 		os.Remove(h.Staged)
-		return Outcome{Reason: "back up databases: " + err.Error()}
+		return Outcome{Reason: "back up databases: " + err.Error(), Code: "backup"}
 	}
-	fail := func(bad bool, reason string) Outcome {
+	fail := func(bad bool, code, reason string) Outcome {
 		restoreErr := RestoreDatabases(h.StateDir)
 		os.Remove(h.Staged)
 		if restoreErr != nil {
 			reason += "; restoring databases: " + restoreErr.Error()
 		}
-		return Outcome{Reason: reason, Bad: bad}
+		return Outcome{Reason: reason, Code: code, Bad: bad}
 	}
 	child := platform.WithoutConsoleWindow(exec.Command(h.Staged, h.Args...))
 	child.Env = append(append([]string(nil), h.Env...), ChildEnv+"=1")
 	child.Stdout, child.Stderr = h.Stdout, h.Stderr
 	child.ExtraFiles = h.ExtraFiles
 	if err := child.Start(); err != nil {
-		return fail(true, "the new version could not start: "+err.Error())
+		return fail(true, "exited", "the new version could not start: "+err.Error())
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- child.Wait() }()
@@ -180,20 +182,20 @@ func (h Handover) Run(ctx context.Context) Outcome {
 		select {
 		case <-ctx.Done():
 			stop()
-			return fail(false, "stopped while updating")
+			return fail(false, "stopped", "stopped while updating")
 		case err := <-exited:
-			return fail(true, fmt.Sprintf("the new version exited before it answered: %v", err))
+			return fail(true, "exited", fmt.Sprintf("the new version exited before it answered: %v", err))
 		case <-deadline.C:
 			_ = child.Process.Kill()
 			<-exited
-			return fail(true, fmt.Sprintf("the new version did not answer within %s", h.Gate))
+			return fail(true, "no_answer", fmt.Sprintf("the new version did not answer within %s", h.Gate))
 		case <-tick.C:
 			answered = h.Healthy() == nil
 		}
 	}
 	stop()
 	if err := promote(h.Installed, h.Staged); err != nil {
-		return fail(false, "install the new version: "+err.Error())
+		return fail(false, "swap", "install the new version: "+err.Error())
 	}
 	discardBackup(h.StateDir)
 	return Outcome{Adopted: true}
@@ -239,9 +241,13 @@ func promote(installed, staged string) error {
 
 // Failure is the last update that was rolled back.
 type Failure struct {
-	Version string    `json:"version"`
-	Reason  string    `json:"reason"`
-	At      time.Time `json:"at"`
+	Version string `json:"version"`
+	// From is the version that stayed; Code where it failed
+	// (usage.UpdateFailures), counted with the failure.
+	From   string    `json:"from,omitempty"`
+	Code   string    `json:"code,omitempty"`
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
 	// RetryAfter is set when the new version itself was not at fault (a full
 	// disk, a stop in the middle): the automatic path leaves the version alone
 	// until then, and the Update button may still try. Zero means the version
@@ -264,7 +270,11 @@ func RecordFailure(stateDir string, failure Failure) error {
 	if err := atomicfile.Write(filepath.Join(stateDir, failedFile), append(raw, '\n'), 0o600); err != nil {
 		return err
 	}
-	usage.Record(stateDir, "update", map[string]string{"to": strings.TrimPrefix(failure.Version, "v"), "result": "failed"})
+	props := map[string]string{"to": strings.TrimPrefix(failure.Version, "v"), "result": "failed", "reason": usage.OneOf(failure.Code, usage.UpdateFailures)}
+	if from := strings.TrimPrefix(failure.From, "v"); from != "" {
+		props["from"] = from
+	}
+	usage.Record(stateDir, "update", props)
 	return nil
 }
 

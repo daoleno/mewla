@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,8 +23,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/macupdate"
 	"github.com/daoleno/mewla/daemon/selfupdate"
 	"github.com/daoleno/mewla/daemon/server"
+	"github.com/daoleno/mewla/daemon/usage"
 )
 
 func versionScript(version string) []byte {
@@ -507,3 +510,68 @@ func TestAStagingContinuesAnArchiveACutLeft(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The daily count says where a computer's own updates are, so an install that
+// stays behind says why (12-12: three Macs on 0.4.34/0.4.41/0.4.44 sent no
+// update event at all for 10-15 days).
+func TestUsageStateSaysWhereUpdatesAre(t *testing.T) {
+	f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
+	u := f.updater
+	if got := u.UsageState(); got != "unchecked" {
+		t.Fatalf("before a check = %q", got)
+	}
+	if err := u.check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := u.UsageState(); got != "downloading" {
+		t.Fatalf("a newer release known = %q", got)
+	}
+	u.noteStage(fmt.Errorf("download update: %w", context.DeadlineExceeded))
+	if got := u.UsageState(); got != "download_failed" {
+		t.Fatalf("after a failed download = %q", got)
+	}
+	u.noteStage(fmt.Errorf("stage update: %w", &macupdate.Refusal{Code: "signature", Err: errors.New("not signed as the installed app")}))
+	if got := u.UsageState(); got != "refused" {
+		t.Fatalf("after a refusal = %q", got)
+	}
+	u.noteStage(fmt.Errorf("%w: %w", errCheck, errors.New("no route to host")))
+	if got := u.UsageState(); got != "check_failed" {
+		t.Fatalf("after a failed check = %q", got)
+	}
+	u.noteStage(errInProgress)
+	if got := u.UsageState(); got != "check_failed" {
+		t.Fatalf("a staging under way changed the state to %q", got)
+	}
+	staged, err := u.stage(context.Background())
+	u.noteStage(err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.busy.Store(quietReason{What: "a Screen view", Always: true})
+	if u.installWhenQuiet(staged) {
+		t.Fatal("installed while busy")
+	}
+	if got := u.UsageState(); got != "waiting" {
+		t.Fatalf("staged and waiting = %q", got)
+	}
+
+	current := newUpdaterFixture(t, "0.2.88", "0.2.88", versionScript("0.2.88")).updater
+	if err := current.check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := current.UsageState(); got != "current" {
+		t.Fatalf("up to date = %q", got)
+	}
+	off := &daemonUpdater{supported: false, off: "off_not_job"}
+	if got := off.UsageState(); got != "off_not_job" {
+		t.Fatalf("off = %q", got)
+	}
+	if got := (*daemonUpdater)(nil).UsageState(); got != "" {
+		t.Fatalf("no updater = %q", got)
+	}
+	for _, state := range []string{"unchecked", "downloading", "download_failed", "refused", "check_failed", "waiting", "current", "off_not_job"} {
+		if err := usage.Validate(usage.Event{Name: "daily", Props: map[string]string{"update": state}}); err != nil {
+			t.Fatalf("%s: %v", state, err)
+		}
+	}
+}

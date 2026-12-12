@@ -290,6 +290,8 @@ type Daily struct {
 	Devices           int
 	Agents            []string
 	Features          []string
+	// Update is the updater's state (UpdateStates); "" leaves it out.
+	Update string
 }
 
 // Sender is the daemon's flusher: it sends what any process spooled.
@@ -488,11 +490,15 @@ func (s *Sender) Flush(ctx context.Context) error {
 	today := s.now().UTC().Format(time.DateOnly)
 	if s.Daily != nil && state.LastDaily != today {
 		d := s.Daily()
-		Record(s.StateDir, "daily", map[string]string{
+		props := map[string]string{
 			"os": OneOf(d.OS, OSes), "arch": OneOf(d.Arch, Arches), "version": versionOrDev(d.Version),
 			"signed_in": fmt.Sprint(d.SignedIn), "devices": Bucket(d.Devices),
 			"agents": Set(d.Agents, AgentKinds), "features": Set(d.Features, Features),
-		})
+		}
+		if d.Update != "" {
+			props["update"] = OneOf(d.Update, UpdateStates)
+		}
+		Record(s.StateDir, "daily", props)
 		state.LastDaily = today
 	}
 	// Take the spool: rename it so processes appending now start a new one.

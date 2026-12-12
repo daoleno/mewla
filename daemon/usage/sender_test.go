@@ -221,3 +221,27 @@ func TestAnUpdateIsCountedOnTheNextStart(t *testing.T) {
 		t.Fatalf("spool = %s", raw)
 	}
 }
+
+// The daily count carries the updater's state, and a value the schema does
+// not know goes as "other" instead of getting the whole batch refused.
+func TestDailyCarriesTheUpdateState(t *testing.T) {
+	onByDefault(t)
+	for _, state := range []string{"download_failed", "no-such-state"} {
+		r := newReceiver(t)
+		s := newSender(t, r.URL)
+		s.Daily = func() usage.Daily {
+			return usage.Daily{OS: "darwin", Arch: "arm64", Version: "0.5.0", Update: state}
+		}
+		s.Start()
+		if err := s.Flush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if queued := usage.Queued(s.StateDir); len(queued) != 0 {
+			t.Fatalf("%s: refused, still queued: %v", state, queued)
+		}
+		rows, err := ingestRows(context.Background(), r.store)
+		if err != nil || rows["daily"] != 1 {
+			t.Fatalf("%s: daily = %d (%v)", state, rows["daily"], err)
+		}
+	}
+}

@@ -95,10 +95,27 @@ var (
 	PairFailures  = []string{"expired", "admission", "pin", "network", "denied", "timeout", "other"}
 	ReplyFailures = []string{"no_agent", "provider_auth", "model", "timeout", "quota", "other"}
 	// HostProblems are brain.HostProblem codes: why Brain has no agent that answers.
-	HostProblems  = []string{"not_installed", "unsupported", "start_failed", "not_started", "not_ready", "other"}
-	Components    = []string{"daemon", "brain", "session", "terminal", "screen", "update", "relay", "app"}
-	ErrorClasses  = []string{"panic", "crash", "start_failed", "lost_connection", "other"}
-	Results       = []string{"ok", "failed"}
+	HostProblems = []string{"not_installed", "unsupported", "start_failed", "not_started", "not_ready", "other"}
+	Components   = []string{"daemon", "brain", "session", "terminal", "screen", "update", "relay", "app"}
+	ErrorClasses = []string{"panic", "crash", "start_failed", "lost_connection", "other"}
+	Results      = []string{"ok", "failed"}
+	// UpdateFailures say where an update was refused or undone: the new
+	// app could not be unpacked, is not Mewla, is not signed as the installed
+	// one, or its daemon does not run here (unpack, wrong_app, signature,
+	// daemon_wont_run); the databases could not be backed up (backup); the
+	// apps or binaries could not be swapped (swap); the update's guard could
+	// not start (guard_start); the new version did not answer or ended
+	// (no_answer, exited); Mewla stopped meanwhile (stopped).
+	UpdateFailures = []string{"unpack", "wrong_app", "signature", "daemon_wont_run", "backup", "swap", "guard_start", "no_answer", "exited", "stopped", "other"}
+	// UpdateStates are what a computer's own updater is at, once a day: up
+	// to date, a newer release known and on its way, staged and waiting for
+	// a quiet point, its last check or download failed, the newest release
+	// refused, not checked yet, or off and why (the app's launchd job does
+	// not run this daemon, its folder is not writable, the app has no update
+	// source, MEWLA_NO_AUTOUPDATE, a build that never updates itself, another
+	// reason).
+	UpdateStates = []string{"current", "downloading", "waiting", "check_failed", "download_failed", "refused", "unchecked",
+		"off_not_job", "off_not_writable", "off_no_source", "off_env", "off_not_release", "off_other", "other"}
 	Buckets       = []string{"0", "1", "2-3", "4-9", "10+"}
 	Durations     = []string{"<1m", "1-5m", "5-30m", "30m-2h", "2h-1d", ">1d"}
 	ModelFamilies = []string{"claude-opus", "claude-sonnet", "claude-haiku", "claude-fable", "gpt", "gemini", "grok", "glm", "kimi", "qwen", "deepseek", "local", "other"}
@@ -117,6 +134,7 @@ var Schema = map[string]map[string]check{
 		"os": oneOf(OSes...), "arch": oneOf(Arches...), "version": version,
 		"signed_in": oneOf(Bools...), "devices": oneOf(Buckets...),
 		"agents": setOf(AgentKinds...), "features": setOf(Features...),
+		"update": oneOf(UpdateStates...),
 	},
 	"login_started":  {},
 	"login_finished": {},
@@ -134,7 +152,7 @@ var Schema = map[string]map[string]check{
 	"first_reply":     {"after": oneOf(Durations...), "agent": oneOf(AgentKinds...), "wait": oneOf(Durations...)},
 	"reply_failed":    {"class": oneOf(ReplyFailures...), "agent": oneOf(AgentKinds...)},
 	"session_started": {"agent": oneOf(AgentKinds...), "model": oneOf(ModelFamilies...)},
-	"update":          {"from": version, "to": version, "result": oneOf(Results...)},
+	"update":          {"from": version, "to": version, "result": oneOf(Results...), "reason": oneOf(UpdateFailures...)},
 	"error":           {"component": oneOf(Components...), "class": oneOf(ErrorClasses...)},
 	// A paired app's day, sent through its computer.
 	"app_daily": {"app": ValidID, "platform": oneOf(Platforms...), "os_major": osMajorPattern.MatchString, "version": version},

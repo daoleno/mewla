@@ -292,10 +292,10 @@ func System(name string, args ...string) ([]byte, error) {
 func Stage(bundle, archive, version string, run Run) (string, error) {
 	dir := filepath.Join(filepath.Dir(bundle), stagedPrefix+version)
 	if err := os.RemoveAll(dir); err != nil {
-		return "", err
+		return "", refuse("unpack", err)
 	}
 	if err := os.Mkdir(dir, 0o755); err != nil {
-		return "", err
+		return "", refuse("unpack", err)
 	}
 	app, err := stage(bundle, archive, version, dir, run)
 	if err != nil {
@@ -305,22 +305,43 @@ func Stage(bundle, archive, version string, run Run) (string, error) {
 	return app, nil
 }
 
+// Refusal is why Stage refused what was downloaded; Code is where
+// (usage.UpdateFailures: unpack, wrong_app, signature, daemon_wont_run).
+type Refusal struct {
+	Code string
+	Err  error
+}
+
+func (r *Refusal) Error() string { return r.Err.Error() }
+func (r *Refusal) Unwrap() error { return r.Err }
+
+func refuse(code string, err error) error { return &Refusal{Code: code, Err: err} }
+
+// RefusalCode is where Stage refused (Refusal.Code), "other" for any other error.
+func RefusalCode(err error) string {
+	var refusal *Refusal
+	if errors.As(err, &refusal) {
+		return refusal.Code
+	}
+	return "other"
+}
+
 func stage(bundle, archive, version, dir string, run Run) (string, error) {
 	if err := unpack(archive, dir, run); err != nil {
-		return "", fmt.Errorf("unpack: %w", err)
+		return "", refuse("unpack", fmt.Errorf("unpack: %w", err))
 	}
 	app, err := singleApp(dir)
 	if err != nil {
-		return "", err
+		return "", refuse("unpack", err)
 	}
 	if config, err := ReadConfig(app); err != nil {
-		return "", fmt.Errorf("the new app: %w", err)
+		return "", refuse("wrong_app", fmt.Errorf("the new app: %w", err))
 	} else if config.Version != version {
-		return "", fmt.Errorf("the new app is %s, not %s", config.Version, version)
+		return "", refuse("wrong_app", fmt.Errorf("the new app is %s, not %s", config.Version, version))
 	}
 	helper := filepath.Join(app, "Contents/Helpers/mewla")
 	if info, err := os.Stat(helper); err != nil || info.Mode()&0o111 == 0 {
-		return "", errors.New("the new app has no daemon (Contents/Helpers/mewla)")
+		return "", refuse("daemon_wont_run", errors.New("the new app has no daemon (Contents/Helpers/mewla)"))
 	}
 	// The daemon runs here and is the version: a build that cannot start is
 	// refused now rather than put back by the guard.
@@ -329,23 +350,23 @@ func stage(bundle, archive, version, dir string, run Run) (string, error) {
 		Version string `json:"version"`
 	}
 	if err != nil || json.Unmarshal(bytes.TrimSpace(out), &reported) != nil || reported.Version != version {
-		return "", fmt.Errorf("the new app's daemon does not run here as %s (%q, %v)", version, strings.TrimSpace(string(out)), err)
+		return "", refuse("daemon_wont_run", fmt.Errorf("the new app's daemon does not run here as %s (%q, %v)", version, strings.TrimSpace(string(out)), err))
 	}
 	installedID, err := bundleID(bundle, run)
 	if err != nil {
-		return "", err
+		return "", refuse("wrong_app", err)
 	}
 	if newID, err := bundleID(app, run); err != nil {
-		return "", err
+		return "", refuse("wrong_app", err)
 	} else if newID != installedID {
-		return "", fmt.Errorf("the new app is %q, not %q", newID, installedID)
+		return "", refuse("wrong_app", fmt.Errorf("the new app is %q, not %q", newID, installedID))
 	}
 	if _, err := run("/usr/bin/codesign", "--verify", "--deep", "--strict", app); err != nil {
-		return "", fmt.Errorf("its code signature is not valid: %w", err)
+		return "", refuse("signature", fmt.Errorf("its code signature is not valid: %w", err))
 	}
 	requirement, err := DesignatedRequirement(bundle, run)
 	if err != nil {
-		return "", err
+		return "", refuse("signature", err)
 	}
 	// An ad hoc signed app (a local or CI build) is required to be that very
 	// build (its cdhash): no update can be, and it has no grants to keep.
@@ -353,7 +374,7 @@ func stage(bundle, archive, version, dir string, run Run) (string, error) {
 		return app, nil
 	}
 	if _, err := run("/usr/bin/codesign", "--verify", "-R", "="+requirement, app); err != nil {
-		return "", fmt.Errorf("it is not signed as the installed app is (%s): %w", requirement, err)
+		return "", refuse("signature", fmt.Errorf("it is not signed as the installed app is (%s): %w", requirement, err))
 	}
 	return app, nil
 }

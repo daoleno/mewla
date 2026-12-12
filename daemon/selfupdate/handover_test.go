@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"context"
+	"github.com/daoleno/mewla/daemon/usage"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -122,6 +123,9 @@ func TestHandoverRollsBackWhenTheNewVersionExitsAtOnce(t *testing.T) {
 	h := f.handover(t, staged, func() error { return os.ErrNotExist })
 	outcome := h.Run(context.Background())
 	assertRolledBack(t, f, staged, outcome, true)
+	if outcome.Code != "exited" {
+		t.Fatalf("code = %q", outcome.Code)
+	}
 }
 
 func TestHandoverRollsBackWhenTheNewVersionHangs(t *testing.T) {
@@ -135,6 +139,9 @@ func TestHandoverRollsBackWhenTheNewVersionHangs(t *testing.T) {
 		t.Fatalf("a hung child was not cut off: %s", time.Since(start))
 	}
 	assertRolledBack(t, f, staged, outcome, true)
+	if outcome.Code != "no_answer" {
+		t.Fatalf("code = %q", outcome.Code)
+	}
 }
 
 func TestHandoverStoppedMidwayRollsBackWithoutBlamingTheVersion(t *testing.T) {
@@ -145,6 +152,9 @@ func TestHandoverStoppedMidwayRollsBackWithoutBlamingTheVersion(t *testing.T) {
 	time.AfterFunc(500*time.Millisecond, cancel)
 	outcome := h.Run(ctx)
 	assertRolledBack(t, f, staged, outcome, false)
+	if outcome.Code != "stopped" {
+		t.Fatalf("code = %q", outcome.Code)
+	}
 }
 
 func TestHandoverDoesNotStartWithoutABackup(t *testing.T) {
@@ -199,6 +209,40 @@ func TestRecoverInterruptedRestoresDatabasesAfterAPowerCut(t *testing.T) {
 	}
 	if err := RecoverInterrupted(f.state, f.installed); err != nil {
 		t.Fatalf("recovery with nothing to recover: %v", err)
+	}
+}
+
+// A failed update is counted with the version that stayed and where it
+// failed, as schema values (12-12: 13 failures, no reason, no from).
+func TestAFailedUpdateIsCountedWithItsReason(t *testing.T) {
+	for _, key := range []string{usage.OffEnv, "DO_NOT_TRACK", "CI", usage.EndpointEnv} {
+		t.Setenv(key, "")
+	}
+	usage.Release = true
+	t.Cleanup(func() { usage.Release = false })
+	dir := t.TempDir()
+	if err := RecordFailure(dir, Failure{Version: "v0.4.58", From: "0.4.57", Code: "signature", Reason: "not signed as the installed app", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordFailure(dir, Failure{Version: "0.4.59", Code: "made-up", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]string
+	for _, batch := range usage.Queued(dir) {
+		if err := usage.ValidateBatch(usage.Batch{InstallID: strings.Repeat("a", 32), Day: batch.Day, Events: batch.Events}); err != nil {
+			t.Fatalf("not schema values: %v", err)
+		}
+		for _, e := range batch.Events {
+			if e.Name == "update" {
+				got = append(got, e.Props)
+			}
+		}
+	}
+	if len(got) != 2 || got[0]["from"] != "0.4.57" || got[0]["to"] != "0.4.58" || got[0]["reason"] != "signature" || got[0]["result"] != "failed" {
+		t.Fatalf("update events = %v", got)
+	}
+	if _, ok := got[1]["from"]; ok || got[1]["reason"] != "other" {
+		t.Fatalf("an unknown code or version = %v", got[1])
 	}
 }
 

@@ -41,6 +41,10 @@ import (
 // that installed it has ended (launchd's 5 s throttle, the host, a migration).
 const macAppGate = 3 * time.Minute
 
+// macUpdateOff is why a daemon inside Mewla.app does not update the app:
+// Code for the daily count (usage.UpdateStates), Text for the log.
+type macUpdateOff struct{ Code, Text string }
+
 // macAppUpdate is the Mac app this daemon updates.
 type macAppUpdate struct {
 	bundle string
@@ -58,33 +62,33 @@ type macAppUpdate struct {
 // write. Mewla Dev (no source), a daemon run from a terminal and a copy only
 // an administrator may replace do not; off says why (for the log), empty
 // outside Mewla.app.
-func detectMacAppUpdate(executable string) (app *macAppUpdate, off string) {
+func detectMacAppUpdate(executable string) (app *macAppUpdate, off macUpdateOff) {
 	if runtime.GOOS != "darwin" {
-		return nil, ""
+		return nil, macUpdateOff{}
 	}
 	helpers := appCLIDir(executable)
 	if helpers == "" {
-		return nil, ""
+		return nil, macUpdateOff{}
 	}
 	if host := int(appHostPID.Load()); host <= 1 || os.Getppid() != host {
-		return nil, "not run by the app's launchd job"
+		return nil, macUpdateOff{"off_not_job", "not run by the app's launchd job"}
 	}
 	bundle := filepath.Dir(filepath.Dir(helpers))
 	config, err := macupdate.ReadConfig(bundle)
 	if errors.Is(err, macupdate.ErrNoSource) {
-		return nil, "the app has no update source"
+		return nil, macUpdateOff{"off_no_source", "the app has no update source"}
 	}
 	if err != nil {
-		return nil, "the app's update source: " + err.Error()
+		return nil, macUpdateOff{"off_other", "the app's update source: " + err.Error()}
 	}
 	if accessPath(filepath.Dir(bundle), accW) != nil {
-		return nil, filepath.Dir(bundle) + " is not writable by this user; the app's own Update installs"
+		return nil, macUpdateOff{"off_not_writable", filepath.Dir(bundle) + " is not writable by this user; the app's own Update installs"}
 	}
 	label := os.Getenv("XPC_SERVICE_NAME")
 	if label == "" || label == "0" {
 		label = installedAppLaunchdLabel
 	}
-	return &macAppUpdate{bundle: bundle, config: config, label: label, client: macupdate.NewClient(config), run: macupdate.System}, ""
+	return &macAppUpdate{bundle: bundle, config: config, label: label, client: macupdate.NewClient(config), run: macupdate.System}, macUpdateOff{}
 }
 
 // stageMacApp downloads the newest release's app, checks it and stages it
@@ -92,7 +96,7 @@ func detectMacAppUpdate(executable string) (app *macAppUpdate, off string) {
 func (u *daemonUpdater) stageMacApp(ctx context.Context) (*stagedUpdate, error) {
 	_, release, err := u.latestRelease(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("check for update: %w", err)
+		return nil, fmt.Errorf("%w: %w", errCheck, err)
 	}
 	if release == nil {
 		return nil, server.ErrUpdateUnavailable
@@ -116,7 +120,7 @@ func (u *daemonUpdater) stageMacApp(ctx context.Context) (*stagedUpdate, error) 
 		// What was downloaded cannot replace the app here: said on the
 		// computer page, tried again in a day, and the app's own updater may
 		// take it meanwhile (failed_version without failed_to_start).
-		failure := selfupdate.Failure{Version: release.Version, Reason: err.Error(), At: time.Now()}
+		failure := selfupdate.Failure{Version: release.Version, From: u.version, Code: macupdate.RefusalCode(err), Reason: err.Error(), At: time.Now()}
 		failure.RetryAfter = failure.At.Add(transientRetryAfter)
 		if recordErr := selfupdate.RecordFailure(u.stateDir, failure); recordErr != nil {
 			updateLogger.Warn("could not remember the refused update", applog.Err(recordErr))
@@ -132,10 +136,10 @@ func (u *daemonUpdater) stageMacApp(ctx context.Context) (*stagedUpdate, error) 
 // from the new app, or, when anything before the swap failed, from the same
 // one, the update remembered as not tried for a day.
 func runMacAppHandover(h *updateHandover) error {
-	fail := func(reason string) error {
+	fail := func(code, reason string) error {
 		updateLogger.Warn("Mewla.app stays on its version, the update was not applied", slog.String("version", Version), slog.String("reason", reason))
 		_ = os.RemoveAll(filepath.Dir(h.Staged))
-		failure := selfupdate.Failure{Version: h.Version, Reason: reason, At: time.Now()}
+		failure := selfupdate.Failure{Version: h.Version, From: Version, Code: code, Reason: reason, At: time.Now()}
 		failure.RetryAfter = failure.At.Add(transientRetryAfter)
 		if err := selfupdate.RecordFailure(h.StateDir, failure); err != nil {
 			updateLogger.Warn("could not remember the failed update", applog.Err(err))
@@ -144,12 +148,12 @@ func runMacAppHandover(h *updateHandover) error {
 	}
 	brainRoot, _ := brain.DefaultRoot()
 	if err := selfupdate.BackupDatabases(h.StateDir, brainRoot); err != nil {
-		return fail("back up databases: " + err.Error())
+		return fail("backup", "back up databases: "+err.Error())
 	}
 	rollback, err := macupdate.Swap(h.MacApp.bundle, h.Staged, Version)
 	if err != nil {
 		_ = selfupdate.RestoreDatabases(h.StateDir)
-		return fail("put the new app in place: " + err.Error())
+		return fail("swap", "put the new app in place: "+err.Error())
 	}
 	marker := macupdate.Marker{From: Version, To: h.Version, Bundle: h.MacApp.bundle, Rollback: rollback, At: time.Now()}
 	guard, err := startMacAppGuard(rollback, h, marker)
@@ -160,7 +164,7 @@ func runMacAppHandover(h *updateHandover) error {
 			updateLogger.Error("could not put Mewla.app back", applog.Err(restoreErr), slog.String("version", Version))
 		}
 		_ = selfupdate.RestoreDatabases(h.StateDir)
-		return fail("start the update's guard: " + err.Error())
+		return fail("guard_start", "start the update's guard: "+err.Error())
 	}
 	// `mewla` commands (a release script's, a Worker's progress) wait out the
 	// restart instead of saying Mewla is not running: the mark lives while

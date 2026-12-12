@@ -30,7 +30,7 @@ type Guard struct {
 	// Restart has launchd start the job again now.
 	Restart func() error
 	Poll    time.Duration
-	now  func() time.Time
+	now     func() time.Time
 }
 
 // Outcome is what the guard decided.
@@ -88,7 +88,7 @@ func (g Guard) Run(ctx context.Context) Outcome {
 	if err := Restore(g.Marker.Bundle, g.Marker.Rollback, g.Marker.To); err != nil {
 		reason += "; putting the previous app back failed: " + err.Error()
 	}
-	if err := selfupdate.RecordFailure(g.StateDir, selfupdate.Failure{Version: g.Marker.To, Reason: reason, At: g.now()}); err != nil {
+	if err := selfupdate.RecordFailure(g.StateDir, selfupdate.Failure{Version: g.Marker.To, From: g.Marker.From, Code: "no_answer", Reason: reason, At: g.now()}); err != nil {
 		logger.Warn("could not remember the failed update", applog.Err(err))
 	}
 	if err := g.Restart(); err != nil {

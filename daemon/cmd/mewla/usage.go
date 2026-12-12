@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
@@ -34,6 +35,10 @@ const (
 
 // usageSender is the running daemon's sender (nil in CLI processes).
 var usageSender *usage.Sender
+
+// usageUpdater is the running daemon's own updater, whose state the daily
+// count carries (nil until it is made, and in CLI processes).
+var usageUpdater atomic.Pointer[daemonUpdater]
 
 // startUsage prepares this computer's counts and sends them in the
 // background. A person at a terminal sees the notice once.
@@ -66,6 +71,7 @@ func startUsage(ctx context.Context, authManager *auth.Manager, interactive bool
 				OS: runtime.GOOS, Arch: runtime.GOARCH, Version: Version,
 				SignedIn: signedIn, Devices: devices, Agents: agentsOnPath(),
 				Features: usageFeatures(signedIn),
+				Update:   usageUpdater.Load().UsageState(),
 			}
 		},
 	}

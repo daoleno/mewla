@@ -372,21 +372,24 @@ func TestStageRefusesWhatIsNotThisAppsNextVersion(t *testing.T) {
 		files   map[string]string
 		version string
 		bad     bool
+		// code is where it is refused, counted with the failure.
+		code string
 	}{
-		"another team":      {files: appFiles("com.daoleno.mewla", "0.4.40", "TEAM2"), version: "0.4.40"},
-		"another app":       {files: appFiles("com.example.cat", "0.4.40", "TEAM1"), version: "0.4.40"},
-		"another version":   {files: appFiles("com.daoleno.mewla", "0.4.41", "TEAM1"), version: "0.4.40"},
-		"invalid signature": {files: appFiles("com.daoleno.mewla", "0.4.40", "TEAM1"), version: "0.4.40", bad: true},
+		"another team":      {files: appFiles("com.daoleno.mewla", "0.4.40", "TEAM2"), version: "0.4.40", code: "signature"},
+		"another app":       {files: appFiles("com.example.cat", "0.4.40", "TEAM1"), version: "0.4.40", code: "wrong_app"},
+		"another version":   {files: appFiles("com.daoleno.mewla", "0.4.41", "TEAM1"), version: "0.4.40", code: "wrong_app"},
+		"invalid signature": {files: appFiles("com.daoleno.mewla", "0.4.40", "TEAM1"), version: "0.4.40", bad: true, code: "signature"},
 		"a daemon that cannot start": {files: func() map[string]string {
 			f := appFiles("com.daoleno.mewla", "0.4.40", "TEAM1")
 			f["Contents/Helpers/mewla"] = "#!/bin/sh\necho broken\n"
 			return f
-		}(), version: "0.4.40"},
+		}(), version: "0.4.40", code: "daemon_wont_run"},
 		"no daemon": {files: func() map[string]string {
 			f := appFiles("com.daoleno.mewla", "0.4.40", "TEAM1")
 			delete(f, "Contents/Helpers/mewla")
 			return f
-		}(), version: "0.4.40"},
+		}(), version: "0.4.40", code: "daemon_wont_run"},
+		"not an archive": {files: nil, version: "0.4.40", code: "unpack"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			apps := t.TempDir()
@@ -396,8 +399,18 @@ func TestStageRefusesWhatIsNotThisAppsNextVersion(t *testing.T) {
 			if tc.bad {
 				mac.badSignature = apps
 			}
-			if _, err := Stage(bundle, zipApp(t, tc.files), tc.version, mac.run); err == nil {
+			archive := filepath.Join(t.TempDir(), "not.zip")
+			if tc.files != nil {
+				archive = zipApp(t, tc.files)
+			} else if err := os.WriteFile(archive, []byte("<html>"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Stage(bundle, archive, tc.version, mac.run)
+			if err == nil {
 				t.Fatal("staged")
+			}
+			if got := RefusalCode(err); got != tc.code {
+				t.Fatalf("refused as %q (%v), want %q", got, err, tc.code)
 			}
 			if entries, _ := os.ReadDir(apps); len(entries) != 1 {
 				t.Fatalf("a refused stage left %v", entries)
@@ -475,7 +488,7 @@ func TestGuardPutsTheAppBackWhenTheUpdateNeverAnswers(t *testing.T) {
 		t.Fatal("the previous app is not back")
 	}
 	failure, ok := selfupdate.LastFailure(f.stateDir)
-	if !ok || failure.Version != "0.4.40" || !failure.Permanent() {
+	if !ok || failure.Version != "0.4.40" || !failure.Permanent() || failure.From != "0.4.39" || failure.Code != "no_answer" {
 		t.Fatalf("failure = %+v, %v", failure, ok)
 	}
 	if f.restarts != 1 {

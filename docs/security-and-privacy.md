@@ -254,7 +254,7 @@ version or a random id; both ends refuse anything else.
 | Event | Properties |
 | --- | --- |
 | `install` | OS, architecture, version, install method |
-| `daily` | OS, architecture, version, signed in, paired devices (0, 1, 2-3, 4-9, 10+), installed agent CLIs, Relay in use |
+| `daily` | OS, architecture, version, signed in, paired devices (0, 1, 2-3, 4-9, 10+), installed agent CLIs, Relay in use, where its own updates are (up to date, downloading, waiting to install, check or download failed, refused, or off and why: not run by the app, folder not writable, no update source, turned off, not a release build) |
 | `login_started`, `login_finished`, `login_failed` | failure reason (denied, expired, network, quota, conflict, other) |
 | `pair_shown`, `pair_ok`, `pair_failed` | route (LAN, Relay, Tailscale, …), app platform (Android, iOS, web, Mac), failure reason |
 | `host_ready` | once: time from install (bucket) until Brain's agent first came up, agent |
@@ -263,7 +263,7 @@ version or a random id; both ends refuse anything else.
 | `first_reply` | once: Brain's first reply to you, time from install and from your first message (buckets), agent |
 | `reply_failed` | error class (no agent, provider sign-in, quota, model, timeout, other), agent |
 | `session_started` | agent |
-| `update` | from and to version, result |
+| `update` | from and to version, result, where a failed one failed (unpack, not this app, signature, its daemon does not run, database backup, swap, guard, did not answer, exited, stopped) |
 | `app_daily` | random app id, Android/iOS/Mac/web, OS major version, app version |
 
 Each batch carries a random install id (`mewla telemetry reset` replaces it)

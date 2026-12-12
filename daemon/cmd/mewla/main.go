@@ -998,6 +998,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	updater := newDaemonUpdater(Version, authManager.StorageDir(), cfg.addr, authManager.DaemonID(),
 		quietNow, func(h *updateHandover) { restartDaemon(h) })
+	usageUpdater.Store(updater)
 	hosts := &hostUpgrader{
 		supported: hostUpgradeSupported(appCLIDir(updater.installed) != ""),
 		state:     w.SessionHostState,
