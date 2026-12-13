@@ -25,7 +25,8 @@ import { workersOn } from "./PeerPage";
 import { pet } from "../pets/pets";
 import { tray } from "../tray/state";
 import { connection, current, resumeConnection, servers, shownConnection, switches, switchTo, transportPath, workers } from "../session";
-import { settleOnComputer, type OnComputer } from "../../core/computer/onComputer";
+import { sameComputerSince, settleOnComputer, type OnComputer } from "../../core/computer/onComputer";
+import { checkAgain, restartAndFollow } from "./restartTries";
 import { goHome, nav } from "../shell/nav";
 import { wide } from "../shell/layout";
 import { isMacApp, isThisMac, joinLocalDaemon, localProblem, thisMacChosen, thisMacName } from "../mac/local";
@@ -222,12 +223,31 @@ export function ComputerPage(props: {
         return props.onSwitchExecutor();
       case "update":
         return void act(row.key, () => installDaemonUpdate(server), (next) => computerUpdate.set({ ...next, updating: true }));
-      case "restart_mewla":
+      case "restart_mewla": {
         // The person's press, as Privacy & access's Restart Mewla: the computer restarts in place, Sessions keep running.
-        return void act(row.key, () => changeAgentUse(server, { restart: true }), (next) => {
-          computerAgentUse.set(next);
-          readComputer();
+        // Followed to what it did (the button waits meanwhile): the daemon's answer is from before it restarts, so only
+        // readings after it, of this computer and permission, say whether it counts now (REVIEW-919a184d9).
+        const permission = untracked(computerAgentUse)?.computer?.permission ?? "screen_recording";
+        const name = permissionName(permission);
+        const at = here();
+        const still = () => !!at && sameComputerSince(at, here()) && guides.alive !== false;
+        return void act(row.key, () => {
+          note(row.key, "Restarting Mewla…");
+          return restartAndFollow(server, permission, still, () => still() && note(row.key, `Mewla is back. Reading ${name}…`));
+        }, (result) => {
+          if (result.end === "stale") return;
+          if (result.status) computerAgentUse.set(result.status);
+          // Waiting still, unconfirmed, away or failed: the row itself says it and offers the next step (restartTry).
+          note(row.key, result.end === "changed" ? `Mewla restarted, and macOS doesn't count ${name} for it.` : "");
+          if (result.end === "in_effect") announce(`${name} in effect`);
         });
+      }
+      case "recheck_restart": {
+        // One reading of this computer: what the restart left follows it (core afterCheck).
+        const permission = untracked(computerAgentUse)?.computer?.permission ?? "screen_recording";
+        const at = here();
+        return void act(row.key, () => checkAgain(server, permission, () => !!at && sameComputerSince(at, here())), (next) => computerAgentUse.set(next));
+      }
       case "agent_use": {
         // A permission on this Mac: the host's guide (macOS's own request first, else System Settings with the panel),
         // never a bare System Settings. The row says what is left until the daemon reads the grant given.
@@ -245,7 +265,10 @@ export function ComputerPage(props: {
           }), (guided) => {
             if (!guided.current) return;
             computerAgentUse.set(guided.status);
-            note(row.key, guideLine(guided.answer, permission));
+            // macOS already counts it for Mewla (no step in System Settings) while this Mewla still waits: the whole app,
+            // quit and opened again, is what is left.
+            const waits = guided.status.computer?.permissions?.some((grant) => grant.id === permission && grant.state === "restart");
+            note(row.key, guideLine(guided.answer, permission) || (waits ? "macOS counts it already. Quit Mewla and open it again." : ""));
           });
         }
         return void act(row.key, () => changeAgentUse(server, { fix: action.fix }), (next) => {
@@ -285,7 +308,7 @@ export function ComputerPage(props: {
                   </If>
                 </If>}
               />
-              <If when={notes()[row.key]}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[row.key]}</Text></View></If>
+              <If when={notes()[row.key] || row.note}><View class="px-4 pb-3"><Text testID={`fix-${row.key}-note`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[row.key] || row.note}</Text></View></If>
             </View>
           ))}
         </Section></If>

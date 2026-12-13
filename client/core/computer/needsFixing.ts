@@ -3,6 +3,7 @@ import type { AgentUseFix, AgentUseStatus, ComputerCheck, DaemonUpdateStatus } f
 import type { ConnectionIssue } from "../settings/connectionIssue";
 import { compareVersions } from "../update/version";
 import { permissionFixRow } from "./permissionRow";
+import type { RestartTry } from "./restartFollow";
 
 /**
  * The computer page's "Needs fixing" (soft-final SPEC §1.3, §3.6): one row per thing on this
@@ -18,6 +19,8 @@ export type FixAction =
   | { kind: "agent_use"; fix: AgentUseFix }
   /** A permission given, in effect once Mewla starts again: the computer's restart in place (Sessions keep running). */
   | { kind: "restart_mewla" }
+  /** After a Restart Mewla that did not say what it did: one reading of the computer again. */
+  | { kind: "recheck_restart" }
   | { kind: "update" };
 
 export interface FixRow {
@@ -29,6 +32,8 @@ export interface FixRow {
   action?: FixAction;
   /** Red on the cat: the computer cannot work for this phone until it is fixed (pair again, a required update). */
   blocking: boolean;
+  /** A line under the row that stays with it (what a Restart Mewla left), unless the page has its own to say. */
+  note?: string;
 }
 
 export interface NeedsFixingInput {
@@ -49,6 +54,8 @@ export interface NeedsFixingInput {
   update: DaemonUpdateStatus | null;
   /** The oldest computer version this app works with. */
   minVersion: string;
+  /** What the person's Restart Mewla left on this computer's permission row (restartTryFor), and where that is. */
+  restart?: { tried: RestartTry | null; thisMac: boolean; where: string };
 }
 
 const EXECUTOR_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", grok: "Grok", gemini: "Gemini", agy: "Antigravity" };
@@ -98,7 +105,7 @@ export function permissionName(permission: string | undefined): string {
 }
 
 /** What agents need on this computer: the Chrome extension, the screen permission. */
-function agentUseRows(status: AgentUseStatus | null): FixRow[] {
+function agentUseRows(status: AgentUseStatus | null, restart?: NeedsFixingInput["restart"]): FixRow[] {
   if (!status?.enabled) return [];
   const rows: FixRow[] = [];
   const browser = status.browser;
@@ -110,7 +117,7 @@ function agentUseRows(status: AgentUseStatus | null): FixRow[] {
   }
   const computer = status.computer;
   if (computer?.state === "permission" && computer.fix) {
-    rows.push(permissionFixRow(computer, permissionName(computer.permission)));
+    rows.push(permissionFixRow(computer, permissionName(computer.permission), restart));
   }
   return rows;
 }
@@ -132,7 +139,7 @@ export function needsFixing(input: NeedsFixingInput): FixRow[] {
   if (connection) return [connection];
   // Connecting: wait for the computer before naming what it reported last time.
   if (input.connection !== "connected") return [];
-  return [hostRow(input), ...agentUseRows(input.agentUse), updateRow(input.update, input.minVersion)].filter((row): row is FixRow => Boolean(row));
+  return [hostRow(input), ...agentUseRows(input.agentUse, input.restart), updateRow(input.update, input.minVersion)].filter((row): row is FixRow => Boolean(row));
 }
 
 /** A newer Mewla the computer can install, when nothing requires it: a quiet row, no red dot (the cat's ink update dot: core/update/hint). */

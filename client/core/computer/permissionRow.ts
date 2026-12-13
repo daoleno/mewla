@@ -1,6 +1,7 @@
 import type { AgentUseStatus } from "../settings/computer";
 import { grantOf, type ComputerGrant } from "../settings/macGrants";
 import type { FixRow } from "./needsFixing";
+import { restartTryWords, type RestartTry } from "./restartFollow";
 
 type PermissionComputer = Pick<NonNullable<AgentUseStatus["computer"]>, "fix" | "permission" | "permissions">;
 
@@ -29,8 +30,16 @@ export function restartTitle(grant: Pick<ComputerGrant, "restart_for">, name: st
  * permission stops) and its button `agentUseFixWord(fix)` ("Allow"); keep both here for the not-allowed row, and for
  * the restart row keep "Restart Mewla" with the same detail. Its ComputerPage `fix()` must keep the `restart_mewla` case.
  */
-export function permissionFixRow(computer: PermissionComputer, name: string): FixRow {
+export function permissionFixRow(computer: PermissionComputer, name: string, after?: { tried: RestartTry | null; thisMac: boolean; where: string }): FixRow {
   const grant = waitingForRestart(computer);
+  const tried = grant ? after?.tried ?? null : null;
+  if (grant && tried && after) {
+    // After the person's Restart Mewla (REVIEW-919a184d9): what it did, and a step that is not the same press again.
+    const words = restartTryWords(tried, { thisMac: after.thisMac, name: after.where });
+    const title = tried.end === "still_waiting" ? `${name} still waits after Restart Mewla` : restartTitle(grant, name);
+    const action: FixRow["action"] = words.next === "guide" ? { kind: "agent_use", fix: computer.fix ?? "open_settings" } : words.next === "check" ? { kind: "recheck_restart" } : { kind: "restart_mewla" };
+    return { key: "screen", title, button: words.button, action, note: words.line, blocking: false };
+  }
   if (grant) return { key: "screen", title: restartTitle(grant, name), button: "Restart Mewla", action: { kind: "restart_mewla" }, blocking: false };
   return { key: "screen", title: `${name} not allowed`, button: "Fix", action: { kind: "agent_use", fix: computer.fix! }, blocking: false };
 }
