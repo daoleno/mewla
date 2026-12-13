@@ -134,9 +134,11 @@ describe("A guide's late answers change nothing once the person moved on", () =>
     });
     await o.app.wait(2_000);
     const live = o.desk.live === null ? null : o.desk.guides.get(o.desk.live);
-    console.log(`other perm first=${firstPerm} seen=${JSON.stringify(seen)} held=${held} live=${JSON.stringify(live)} givens=${JSON.stringify(givens(o, from))}`);
-    expect({ firstPerm, held, given: givens(o, from), live: live && { perm: live.perm, state: live.state } })
-      .toEqual({ firstPerm: SR, held: true, given: [], live: { perm: AX, state: "shown" } });
+    // The stale read said screen recording waits for a restart; it was taken back since. Its line must not show.
+    const staleLine = o.app.texts().filter((t) => t === "Allowed in macOS. It counts once Mewla restarts.");
+    console.log(`other perm first=${firstPerm} seen=${JSON.stringify(seen)} held=${held} live=${JSON.stringify(live)} givens=${JSON.stringify(givens(o, from))} staleLine=${JSON.stringify(staleLine)}`);
+    expect({ firstPerm, held, given: givens(o, from), live: live && { perm: live.perm, state: live.state }, staleLine })
+      .toEqual({ firstPerm: SR, held: true, given: [], live: { perm: AX, state: "shown" }, staleLine: [] });
   }, 60_000);
 
   test("A→B→A: a read of Desk out while the person went to Lab and back; it changes nothing, and Fix on Desk answers again", async () => {
