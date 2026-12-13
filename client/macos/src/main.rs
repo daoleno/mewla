@@ -310,31 +310,32 @@ fn install_host(
     // another replaced. `{given, guide}`: the daemon reads that grant as given, so that guide's panel closes (an older
     // app's `{given}` names no guide: the permission's). `{close: id}` closes that guide's panel; `{}` whatever is open.
     host.handle("app.permissionGuide", |call| {
-        if let Some(guide) = call.data().get("guide").and_then(Value::as_u64) {
-            let (state, dialog, settings) = permissions::status(guide);
-            call.reply(Ok::<Value, String>(json!({ "state": state.id(), "dialog": dialog, "settings": settings })));
-            return;
-        }
-        if let Some(given) = call.data().get("given").and_then(Value::as_str).and_then(permissions::Permission::from_id) {
-            let guide = call.data().get("guide").and_then(Value::as_u64);
-            dispatch2::DispatchQueue::main().exec_async(move || {
-                if let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() {
-                    permissions::given(mtm, given, guide);
-                }
-            });
-            call.reply(Ok::<Value, String>(Value::Null));
-            return;
-        }
-        let id = call.data().get("permission").and_then(Value::as_str).map(str::to_owned);
-        let Some(id) = id else {
-            let guide = call.data().get("close").and_then(Value::as_u64);
-            dispatch2::DispatchQueue::main().exec_async(move || permissions::close(guide));
-            call.reply(Ok::<Value, String>(Value::Null));
-            return;
-        };
-        let Some(permission) = permissions::Permission::from_id(&id) else {
-            call.reply(Err::<Value, String>(format!("no such permission: {id}")));
-            return;
+        // Routed by permission_flow::route alone (tested there), the calls each answered here.
+        let permission = match permission_flow::route(call.data()) {
+            permission_flow::Call::Status(guide) => {
+                let (state, dialog, settings) = permissions::status(guide);
+                call.reply(Ok::<Value, String>(json!({ "state": state.id(), "dialog": dialog, "settings": settings })));
+                return;
+            }
+            permission_flow::Call::Given(given, guide) => {
+                dispatch2::DispatchQueue::main().exec_async(move || {
+                    if let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() {
+                        permissions::given(mtm, given, guide);
+                    }
+                });
+                call.reply(Ok::<Value, String>(Value::Null));
+                return;
+            }
+            permission_flow::Call::Close(guide) => {
+                dispatch2::DispatchQueue::main().exec_async(move || permissions::close(guide));
+                call.reply(Ok::<Value, String>(Value::Null));
+                return;
+            }
+            permission_flow::Call::Invalid(why) => {
+                call.reply(Err::<Value, String>(format!("app.permissionGuide: {why}")));
+                return;
+            }
+            permission_flow::Call::Ask(permission) => permission,
         };
         let Some(reply) = call.into_reply() else { return };
         let guide = permissions::next_id();

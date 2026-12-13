@@ -465,21 +465,27 @@ pub enum Call {
     Invalid(String),
 }
 
-/// How the bridge routes a call (main.rs dispatches on it, nothing else).
+/// How the bridge routes a call (main.rs dispatches on it, nothing else): by the exact keys it carries, so a given that
+/// names its guide is a given (never the status query its `guide` key also fits), and nothing unknown, misspelt or of
+/// the wrong type closes the panel open now. `{}` alone, an older app's close, closes whatever is open.
 pub fn route(data: &serde_json::Value) -> Call {
     use serde_json::Value;
-    if let Some(guide) = data.get("guide").and_then(Value::as_u64) {
-        return Call::Status(guide);
-    }
-    if let Some(given) = data.get("given").and_then(Value::as_str).and_then(Permission::from_id) {
-        return Call::Given(given, data.get("guide").and_then(Value::as_u64));
-    }
-    match data.get("permission").and_then(Value::as_str) {
-        None => Call::Close(data.get("close").and_then(Value::as_u64)),
-        Some(id) => match Permission::from_id(id) {
-            Some(permission) => Call::Ask(permission),
-            None => Call::Invalid(format!("no such permission: {id}")),
+    let Some(object) = data.as_object() else { return Call::Invalid("not an object".into()) };
+    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    let id = |key: &str| object.get(key).and_then(Value::as_u64);
+    let permission = |key: &str| object.get(key).and_then(Value::as_str).and_then(Permission::from_id);
+    match keys.as_slice() {
+        [] => Call::Close(None),
+        ["close"] => id("close").map_or_else(|| Call::Invalid("close: not a guide id".into()), |guide| Call::Close(Some(guide))),
+        ["guide"] => id("guide").map_or_else(|| Call::Invalid("guide: not a guide id".into()), Call::Status),
+        ["given"] => permission("given").map_or_else(|| Call::Invalid("given: no such permission".into()), |p| Call::Given(p, None)),
+        ["given", "guide"] => match (permission("given"), id("guide")) {
+            (Some(p), Some(guide)) => Call::Given(p, Some(guide)),
+            _ => Call::Invalid("given: no such permission or guide".into()),
         },
+        ["permission"] => permission("permission").map_or_else(|| Call::Invalid("no such permission".into()), Call::Ask),
+        _ => Call::Invalid(format!("unknown call: {}", keys.join(", "))),
     }
 }
 
@@ -773,5 +779,34 @@ mod tests {
         ] {
             assert!(matches!(route(&call), Call::Invalid(_)), "{call} routed to {:?}", route(&call));
         }
+    }
+
+    #[test]
+    fn a_call_through_the_bridge_reaches_only_its_own_guide() {
+        use serde_json::json;
+        let sr = Permission::ScreenRecording;
+        // What a routed call does to the panel open now (as permissions::given and permissions::close decide).
+        let acts = |call: serde_json::Value, open: Option<(Permission, u64)>| match route(&call) {
+            Call::Given(permission, guide) => given_applies(open, permission, guide),
+            Call::Close(guide) => close_applies(open.map(|(_, id)| id), guide),
+            _ => false,
+        };
+        // Guide 7, current: its given closes it.
+        assert!(acts(json!({"given": "screen_recording", "guide": 7}), Some((sr, 7))));
+        // The person closed 7 and pressed again: 8 is open. 7's late given and close leave 8 alone.
+        assert!(!acts(json!({"given": "screen_recording", "guide": 7}), Some((sr, 8))));
+        assert!(!acts(json!({"close": 7}), Some((sr, 8))));
+        assert!(acts(json!({"close": 8}), Some((sr, 8))));
+        // Another permission's given leaves it alone.
+        assert!(!acts(json!({"given": "accessibility", "guide": 8}), Some((sr, 8))));
+        // An older app's calls, naming no guide: the permission's given, and {} closes whatever is open.
+        assert!(acts(json!({"given": "screen_recording"}), Some((sr, 8))));
+        assert!(acts(json!({}), Some((sr, 8))));
+        // Unknown or malformed calls touch nothing.
+        for call in [json!({"reset": "screen_recording"}), json!({"close": "8"}), json!({"given": "chrome", "guide": 8}), json!(null)] {
+            assert!(!acts(call, Some((sr, 8))));
+        }
+        // Nothing open: nothing to act on.
+        assert!(!acts(json!({"given": "screen_recording", "guide": 7}), None));
     }
 }
