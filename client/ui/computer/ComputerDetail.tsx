@@ -1,4 +1,4 @@
-import { cleanup, effect, lifecycle, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, lifecycle, setAccessibilityFocus, signal, Text, untracked, View, type ViewRef } from "nsh";
 import type { Signal } from "nsh";
 import { computerWorkRows, type ComputerWorkRow, type WorkRowTone } from "../../core/computer/computerWork";
 import { canSwitch, computerEntry, LOAD_FRESH_MS, loadLine, loadTiles, type ComputerEntry } from "../../core/computer/reach";
@@ -124,6 +124,22 @@ export function ComputerDetail(props: { computerKey: string }) {
     const top = nav.routes().at(-1);
     return top?.name === "peer" && top.key === props.computerKey;
   };
+  // Back from what a row opened (its Work, its terminal): the focus returns to that row.
+  const rowNodes = new Map<string, ViewRef>();
+  let returnTo = "";
+  let away = false;
+  effect(() => {
+    const here = onTop();
+    untracked(() => {
+      if (!here) away = true;
+      else if (away) {
+        away = false;
+        const node = returnTo ? rowNodes.get(returnTo) : undefined;
+        returnTo = "";
+        if (node) setTimeout(() => setAccessibilityFocus(node), 0);
+      }
+    });
+  });
 
   /** The computer that has an ended Worker's conversation, when this app is paired with it. */
   const pairedWith = (row: ComputerWorkRow): StoredServer | null => {
@@ -138,6 +154,7 @@ export function ComputerDetail(props: { computerKey: string }) {
 
   async function open(row: ComputerWorkRow): Promise<void> {
     if (opening() || deadEnd(row)) return;
+    returnTo = row.sessionId;
     // Its agent asks in its terminal: the terminal is where the answer goes.
     if (row.asks === "agent") return openSession(row.sessionId);
     const tap = ++taps;
@@ -174,7 +191,7 @@ export function ComputerDetail(props: { computerKey: string }) {
     const where = () => list().find((w) => w.id === p.row.sessionId)?.computer || "the computer it ran on";
     return (
       <View>
-        <Row testID={`computer-work-${p.row.sessionId}`} lead={tile(leadOf(p.row))} title={p.row.title}
+        <Row nodeRef={(node) => rowNodes.set(p.row.sessionId, node)} testID={`computer-work-${p.row.sessionId}`} lead={tile(leadOf(p.row))} title={p.row.title}
           subtitle={p.row.doing ? `${p.row.state} · ${p.row.doing}` : p.row.state} subtitleOneLine subtitleTone={TONE[p.row.tone]}
           reading={opening() === p.row.sessionId} chevron={!ended() && opening() !== p.row.sessionId}
           accessibilityLabel={[p.row.title, p.row.state].join(", ")}
@@ -221,7 +238,11 @@ export function ComputerDetail(props: { computerKey: string }) {
               app with it gives (use it directly: switch to it, its terminals, its screen). Its no, when it said no. */}
           <If when={(e().reach === "via" || e().reach === "both") && e().peer?.lets !== false}><Row testID="computer-detail-via" lead={tile("git-network")} title={`Brain on ${current()?.name || "the computer in use"} can run Workers here`} /></If>
           <If when={(e().reach === "via" || e().reach === "both") && e().peer?.lets === false}><Row testID="computer-detail-refused" lead={tile("alert-circle")}
-            title={`It no longer lets ${current()?.name || "the computer in use"} run Workers here`} subtitle={`To allow it again, on ${e().name}: mewla computers allow ${current()?.name || "<computer>"}`} /></If>
+            title={`It no longer lets ${current()?.name || "the computer in use"} run Workers here`}
+            below={<View selectable class="mt-1 gap-0.5">
+              <Text class="text-sub text-muted-foreground">{`To allow it again, on ${e().name}:`}</Text>
+              <Text testID="computer-detail-refused-command" class="font-mono text-code">{`mewla computers allow ${current()?.name || "<computer>"}`}</Text>
+            </View>} /></If>
           <If when={e().reach === "via"}><Row testID="computer-detail-pair" lead={tile("qr-code")} title="Pair with this app" subtitle="To use it directly: its terminals and screen" chevron onPress={() => nav.push({ name: "pair" })} /></If>
         </Section>
 

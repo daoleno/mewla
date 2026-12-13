@@ -36,7 +36,7 @@ import { brainFiles, brainHostIdentity, openChatLink, openChatPath } from "../ch
 import { createReplyLinks } from "../chat/chatFileLinks";
 import { workLinkId } from "../../core/timeline/workHeaders";
 import { push } from "../shell/nav";
-import { DeliverableRow, openDeliverableUrl, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
+import { DeliverableRow, openDeliverableUrl, returnFocus, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
 import { createOpened, WorkThread, type WorkThreadHandlers } from "./WorkThread";
 import { OutcomeList } from "./Outcomes";
 import { ProcessSection, type ProcessHandlers } from "./Process";
@@ -472,6 +472,19 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     editing.set(null);
     void save(field, untracked(editValue), field === "title" ? "Renamed" : "Moved");
   };
+  // Back from what a chip opened (a file, a folder): the focus returns to that chip, where the person left.
+  let away = false;
+  effect(() => {
+    const top = props.nav.routes().at(-1) as { name?: string; workId?: string; process?: boolean } | undefined;
+    const here = top?.name === "workDetail" && top.workId === props.workId && Boolean(top.process) === Boolean(props.process);
+    untracked(() => {
+      if (!here) away = true;
+      else if (away) {
+        away = false;
+        setTimeout(returnFocus, 0);
+      }
+    });
+  });
   // The nav bar names the Work once its display title has scrolled away (SPEC §11).
   const titleAway = signal(false);
   // An answer or a move lands in the thread: the page stays and reads the Work again.

@@ -1,4 +1,4 @@
-import { Image, openUrl, Scroll, signal, Text, View } from "nsh";
+import { Image, openUrl, Scroll, setAccessibilityFocus, signal, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { deliverableName, deliverableType, pullRequestChip, pullRequestRepo, pullRequestState, splitDeliverables, type WorkDeliverable } from "../../core/work/thread";
 import { createPicture, type PictureLoader } from "../chat/ChatImage";
@@ -37,9 +37,19 @@ export function Thumb(props: { path: string; load: PictureLoader }) {
   );
 }
 
+/** The chip last pressed: the page it opened gives the focus back to it on Back (`returnFocus`). */
+let pressedChip: ViewRef | null = null;
+/** Gives the focus back to the chip that opened what was just closed, once; for the keyboard and screen readers. */
+export function returnFocus(): void {
+  const chip = pressedChip;
+  pressedChip = null;
+  if (chip) setAccessibilityFocus(chip);
+}
+
 function Chip(props: { testID: string; label: string; name: string; onPress: () => void; picture?: string; icon: IconName; load: PictureLoader; open?: boolean }) {
+  let node: ViewRef | null = null;
   return (
-    <Button testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} class="h-[56px] flex-row items-center gap-2.5 rounded-(--radius-control) bg-card pl-2 pr-3.5 active:opacity-70">
+    <Button ref={(ref: ViewRef) => { node = ref; }} testID={props.testID} accessibilityLabel={props.label} onPress={() => { pressedChip = node; props.onPress(); }} class="h-[56px] flex-row items-center gap-2.5 rounded-(--radius-control) bg-card pl-2 pr-3.5 active:opacity-70">
       <Face picture={props.picture} icon={props.icon} load={props.load} />
       <View style={{ maxWidth: 180 }}><Text class="text-sub line-clamp-1">{props.name}</Text></View>
       <If when={props.open !== undefined}><Icon name={props.open ? "chevron-up" : "chevron-down"} size={16} tone="faint" /></If>

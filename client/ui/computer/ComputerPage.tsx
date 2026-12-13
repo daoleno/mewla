@@ -332,7 +332,6 @@ export function ComputerPage(props: {
                 lead={tile("desktop")}
                 title={server.name || server.url}
                 subtitle={words() || undefined}
-                subtitleOneLine
                 accessibilityLabel={[server.name || server.url, words()].filter(Boolean).join(", ")}
                 accessibilityHint="Opens its page"
                 onPress={() => openComputer(serverKey(server))}
@@ -354,7 +353,7 @@ export function ComputerPage(props: {
           const line = () => [computerTwins()[peer().daemonId!], via(), word()].filter(Boolean).join(" · ");
           return (
             <View>
-              <Row testID={`peer-${peer().daemonId}`} lead={tile("desktop")} title={peer().name} subtitle={line()} subtitleOneLine chevron
+              <Row testID={`peer-${peer().daemonId}`} lead={tile("desktop")} title={peer().name} subtitle={line()} chevron
                 accessibilityLabel={[peer().name, line()].join(", ")} accessibilityHint="Opens its page" onPress={() => openComputer(peer().daemonId!)} />
             </View>
           );

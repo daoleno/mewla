@@ -70,7 +70,8 @@ describe("Computers the current one uses that this app is not paired with", () =
     await app.press(`id:peer-${MINI}`);
     await app.waitFor("id:computer-detail-refused");
     expect(app.texts()).toContain("It no longer lets Desk run Workers here");
-    expect(app.texts()).toContain("To allow it again, on Lab-Mini: mewla computers allow Desk");
+    expect(app.texts()).toContain("To allow it again, on Lab-Mini:");
+    expect(app.texts()).toContain("mewla computers allow Desk");
     expect(app.shows("id:computer-detail-via")).toBe(false);
   }, 20_000);
 });
