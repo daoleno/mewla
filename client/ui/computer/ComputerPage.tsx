@@ -1,7 +1,8 @@
 import { density } from "../kit/density";
 import { announce, cleanup, effect, Image, lifecycle, platform, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { fixButtonKind, type FixRow } from "../../core/computer/needsFixing";
+import { fixButtonKind, permissionName, type FixRow } from "../../core/computer/needsFixing";
+import { guideLine, remoteGuideLine } from "../../core/mac/permissionGuide";
 import { failureText } from "../../core/more/daemon";
 import { setServerAutoConnect, type StoredServer } from "../../core/servers";
 import { getOrCreateLocalDeviceIdentity } from "../../core/auth";
@@ -29,6 +30,7 @@ import { wide } from "../shell/layout";
 import { isMacApp, isThisMac, joinLocalDaemon, localProblem, thisMacChosen, thisMacName } from "../mac/local";
 import { thisMacSays } from "../../core/mac/thisMac";
 import { openMacSettings } from "../mac/MacSettings";
+import { guidePermission, guidesHere } from "../mac/permissionGuide";
 import { openPairPhone } from "../mac/PairPhone";
 import { appUpdateWaiting } from "../update/update";
 import { computerAgentUse, computerOptionalUpdate, computerUpdate, fixRows, readComputer } from "./state";
@@ -214,15 +216,30 @@ export function ComputerPage(props: {
           const next = await installDaemonUpdate(server);
           computerUpdate.set({ ...next, updating: true });
         });
-      case "agent_use":
+      case "agent_use": {
+        // A permission on this Mac: the host's guide (macOS's own request first, else System Settings with the panel),
+        // never a bare System Settings. The row says what is left until the daemon reads the grant given.
+        const permission = untracked(computerAgentUse)?.computer?.permission;
+        if (action.fix === "open_settings" && guidesHere(server, permission)) {
+          return void act(row.key, async () => {
+            const { answer, status } = await guidePermission(server, permission, () => {
+              note(row.key, "");
+              announce(`${permissionName(permission)} allowed`);
+              readComputer();
+            });
+            computerAgentUse.set(status);
+            note(row.key, guideLine(answer));
+          });
+        }
         return void act(row.key, async () => {
           const next = await changeAgentUse(server, { fix: action.fix });
           computerAgentUse.set(next);
           const where = server.name || "the computer";
           // A Mac with Accessibility adds it itself: the row says so.
           if (action.fix === "install_extension" && next.browser.state === "no_extension") note(row.key, `Load the Mewla folder in Chrome on ${where}: Developer mode, then Load unpacked.`);
-          if (action.fix === "open_settings") note(row.key, `Turn on Mewla in the settings that opened on ${where}.`);
+          if (action.fix === "open_settings") note(row.key, remoteGuideLine(where));
         });
+      }
     }
   }
 
