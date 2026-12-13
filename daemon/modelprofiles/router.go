@@ -326,6 +326,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 		agentModel = requestModel
+		aliasedFrom := "" // the agent's own name for a model answered by its alias
 		if r.modelCatalog != nil || r.models != nil {
 			catalog := RouteModelCatalog{}
 			var catalogErr error
@@ -341,6 +342,33 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			}
 			if catalog.Reliable && len(catalog.Entries) > 0 {
 				served := catalogServesModel(catalog, requestModel)
+				// Codex's own configured model is the bare name ("gpt-6.3-astra");
+				// OpenRouter lists that model as openai/gpt-6.3-astra. Only that
+				// same-named alias, listed by the connection, stands in. It is
+				// tried against the list at hand first, so a request does not
+				// cost a refresh of a long upstream list.
+				standInAlias := func() (ok, failed bool) {
+					if parsed.Endpoint != EndpointResponses || catalog.VendorAlias == "" || strings.Contains(requestModel, "/") {
+						return false, false
+					}
+					alias := catalog.VendorAlias + requestModel
+					if !catalogServesModel(catalog, alias) {
+						return false, false
+					}
+					if rewritten, err = rewriteRequestModel(rewritten, alias); err != nil {
+						return false, true
+					}
+					logger.Debug("model stands in for its vendor-prefixed alias", "route", binding.RouteID, "alias", alias, "model", requestModel, "connection", catalog.Connection)
+					aliasedFrom, requestModel = requestModel, alias
+					return true, false
+				}
+				if !served {
+					var failed bool
+					if served, failed = standInAlias(); failed {
+						writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
+						return
+					}
+				}
 				var refreshErr error
 				if !served && r.modelRefresh != nil {
 					// The discovery cache can be older than the upstream: a model
@@ -355,6 +383,13 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 						catalog = refreshed
 					}
 					served = catalogServesModel(catalog, requestModel)
+					if !served {
+						var failed bool
+						if served, failed = standInAlias(); failed {
+							writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
+							return
+						}
+					}
 				}
 				if !served && (parsed.Endpoint == EndpointAnthropicMessages || parsed.Endpoint == EndpointAnthropicCountTokens) {
 					if standIn, ok := claudeStandIn(requestModel, standInCandidates(catalog.Entries), firstNonEmpty(binding.UpstreamModel, binding.ClientModel)); ok {
@@ -364,19 +399,6 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 							return
 						}
 						requestModel, served = standIn, true
-					}
-				}
-				if !served && parsed.Endpoint == EndpointResponses && catalog.VendorAlias != "" && !strings.Contains(requestModel, "/") {
-					// Codex's own configured model is the bare name ("gpt-6.3-astra");
-					// OpenRouter lists that model as openai/gpt-6.3-astra. Only that
-					// same-named alias, listed by the connection, stands in.
-					if alias := catalog.VendorAlias + requestModel; catalogServesModel(catalog, alias) {
-						if rewritten, err = rewriteRequestModel(rewritten, alias); err != nil {
-							writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
-							return
-						}
-						logger.Debug("model stands in for its vendor-prefixed alias", "route", binding.RouteID, "alias", alias, "model", requestModel, "connection", catalog.Connection)
-						requestModel, served = alias, true
 					}
 				}
 				if !served {
@@ -434,7 +456,13 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if !explicitModelSwitch && parsed.Endpoint == EndpointResponses && r.nativeSettings != nil &&
 			requestBodyDiffersFromBinding(binding, requestModel, requestEffort, requestEffortPresent) {
 			if settings, ok := r.nativeSettings(binding.RouteID); ok {
-				if settings.Model != binding.ClientModel ||
+				// The thread names the model as the agent does; the route holds
+				// the name the connection lists.
+				nativeModel := settings.Model
+				if aliasedFrom != "" && nativeModel == aliasedFrom {
+					nativeModel = requestModel
+				}
+				if nativeModel != binding.ClientModel ||
 					normalizeID(settings.Effort) != normalizeID(binding.ReasoningEffort) {
 					// Pending native change: converge the route, then re-begin
 					// the flight so the rewrite block normalizes to the new
@@ -452,7 +480,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 						// re-read below serves from it. Log it once so a
 						// binding that keeps refusing is visible.
 						r.switchLog.Note("model route "+binding.RouteID+" native settings convergence",
-							r.modelSwitch(binding.RouteID, settings.Model, settings.Effort, settings.Effort != ""))
+							r.modelSwitch(binding.RouteID, nativeModel, settings.Effort, settings.Effort != ""))
 						binding, flightToken, err = r.table.BeginRouteFlight(parsed.RouteID)
 						if err != nil {
 							writeRouteError(w, http.StatusNotFound, ErrRouteNotFound)

@@ -34,9 +34,12 @@ type routeProbe struct {
 // empty, is the content of a user's own config.toml in the scratch CODEX_HOME.
 func probeRealCodexFirstMessage(t *testing.T, preset string, upstreamModels []string, userConfig string) routeProbe {
 	t.Helper()
+	if os.Getenv("MEWLA_CODEX_ROUTE_INTEGRATION") == "" {
+		t.Skip("set MEWLA_CODEX_ROUTE_INTEGRATION=1 to run the real-Codex first-message proof")
+	}
 	codex, err := exec.LookPath("codex")
 	if err != nil {
-		t.Skip("no codex on PATH")
+		t.Fatalf("codex not on PATH: %v", err)
 	}
 	var (
 		mu     sync.Mutex
@@ -118,11 +121,14 @@ func probeRealCodexFirstMessage(t *testing.T, preset string, upstreamModels []st
 	if !strings.HasPrefix(plan.Command, "codex ") {
 		t.Fatalf("unexpected launch command: %s", plan.Command)
 	}
-	script := "exec " + codex + " exec --skip-git-repo-check --ephemeral -C " + work + strings.TrimPrefix(plan.Command, "codex") + " 'say hello'"
+	// The same quiet flags the daemon's own Codex judgments use: no analytics,
+	// no update check, no plugin sync; only the loopback route is contacted.
+	quiet := ` -c analytics.enabled=false -c 'otel.metrics_exporter="none"' -c check_for_update_on_startup=false -c features.plugins=false`
+	script := "exec " + codex + " exec --skip-git-repo-check --ephemeral -C " + work + quiet + strings.TrimPrefix(plan.Command, "codex") + " 'say hello'"
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-c", script)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CODEX_HOME=" + codexHome, "CODEX_DISABLE_UPDATE_CHECK=1"}
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CODEX_HOME=" + codexHome}
 	for k, v := range plan.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
