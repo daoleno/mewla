@@ -5,8 +5,9 @@
       "date": "2026-12-13",
       "highlights": [],
       "fixes": [
-        "The computer page stops saying an update failed once a newer Mewla runs there.",
-        "Mewla for Mac no longer puts an update it downloaded itself over a newer one already installed."
+        "On Android 11 and later, a Session's terminal holds steady while the keyboard opens and closes.",
+        "Brain and Workers can open large Slack snippets that used to fail.",
+        "Computer page clears stale update failures; Mewla for Mac won't put its download over a newer one."
       ]
     },
     {

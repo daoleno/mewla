@@ -3,10 +3,36 @@
     {
       "version": "0.4.76",
       "date": "2026-12-13",
-      "highlights": [],
+      "highlights": [
+        {
+          "id": "0.4.76-codex-brain-model",
+          "title": "Pick Codex's model and effort",
+          "line": "With Codex as Brain, Brain's menu › Model sets the model and effort for its next reply.",
+          "media": {
+            "scene": "model-effort"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          }
+        },
+        {
+          "id": "0.4.76-brain-answers-again",
+          "title": "Fixed: Brain's chat answers again",
+          "line": "Brain's chat no longer gets stuck with your messages waiting and no reply.",
+          "media": {
+            "scene": "live-reply"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          }
+        }
+      ],
       "fixes": [
-        "The computer page stops saying an update failed once a newer Mewla runs there.",
-        "Mewla for Mac no longer puts an update it downloaded itself over a newer one already installed."
+        "On Android 11 and later, a Session's terminal holds steady while the keyboard opens and closes.",
+        "Brain and Workers can open large Slack snippets that used to fail.",
+        "Computer page clears stale update failures; Mewla for Mac won't put its download over a newer one."
       ]
     },
     {

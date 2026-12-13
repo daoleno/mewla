@@ -1390,6 +1390,52 @@ function LiveReply() {
   );
 }
 
+/**
+ * Brain's menu › Model on a Codex Brain (rows as `BRAIN_MENU_LABELS` draws them): the Model row shows its model and
+ * effort (GPT-6.3-Astra starts on Low); pressed, its Effort list, where High is picked, and the row says High (the next
+ * reply runs on it).
+ */
+function ModelEffort() {
+  const list = loop([{ offset: 0, opacity: 0, translateY: -6 }, { offset: 0.22, opacity: 0, translateY: -6 }, { offset: 0.3, opacity: 1, translateY: 0 }, { offset: 0.92, opacity: 1, translateY: 0 }, { offset: 1, opacity: 0, translateY: 0 }]);
+  const before = loop([{ offset: 0, opacity: 1 }, { offset: 0.56, opacity: 1 }, { offset: 0.6, opacity: 0 }, { offset: 0.96, opacity: 0 }, { offset: 1, opacity: 1 }]);
+  const after = loop([{ offset: 0, opacity: 0 }, { offset: 0.58, opacity: 0 }, { offset: 0.62, opacity: 1 }, { offset: 0.96, opacity: 1 }, { offset: 1, opacity: 0 }]);
+  const Row = (props: { label: string; children?: JSX.Element }) => (
+    <View class="flex-row items-center gap-2 rounded-[10px] px-2.5 py-1">
+      <Text class="text-[12px] text-foreground">{props.label}</Text>
+      <View class="flex-1" />
+      {props.children}
+    </View>
+  );
+  const Effort = (props: { label: string; check?: Record<string, unknown> }) => (
+    <View class="flex-row items-center rounded-[10px] px-2.5 py-1">
+      <Text class="flex-1 text-[12px] text-foreground">{props.label}</Text>
+      <If when={props.check}><View style={props.check}><Icon name="check" size={13} tone="ink" /></View></If>
+    </View>
+  );
+  return (
+    <View class="relative h-[150px] w-[250px]">
+      <Card class="relative gap-0.5 border border-border p-1">
+        <Row label="Browse workspace" />
+        <Row label="Model">
+          <View class="relative h-[14px] w-[124px]">
+            <Text class="absolute right-0 text-[11px] text-muted-foreground" style={before}>GPT-6.3-Astra · Low</Text>
+            <Text class="absolute right-0 text-[11px] font-semibold text-foreground" style={after}>GPT-6.3-Astra · High</Text>
+          </View>
+        </Row>
+        <Row label="New chat" />
+        <Press at={0.12} style={{ left: 18, top: 27 }} />
+      </Card>
+      <Card class="absolute right-0 top-[46px] w-[150px] gap-0.5 border border-border p-1" style={list}>
+        <Text class="px-2.5 pb-0.5 pt-1 text-[11px] font-semibold text-muted-foreground">Effort</Text>
+        <Effort label="Low" check={before} />
+        <Effort label="Medium" />
+        <Effort label="High" check={after} />
+        <Press at={0.5} style={{ left: 40, top: 76 }} />
+      </Card>
+    </View>
+  );
+}
+
 /** The home-screen widget: it is stretched taller and shows one more row of Work. */
 function LiveWidget() {
   const row = (from: number) => loop([{ offset: 0, opacity: 0 }, { offset: from, opacity: 0 }, { offset: from + 0.08, opacity: 1 }, { offset: 1, opacity: 1 }]);
@@ -1515,6 +1561,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "live-widget": LiveWidget,
   "friends-auto": FriendsAuto,
   "live-reply": LiveReply,
+  "model-effort": ModelEffort,
   "work-parts": WorkParts,
   "stats-where": StatsWhere,
 };

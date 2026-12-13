@@ -3,7 +3,7 @@
 import { mount, Scroll, Text, View } from "nsh";
 import { Scene } from "../scenes";
 
-const NAMES = ["work-parts", "live-reply", "find-brain", "live-widget"];
+const NAMES = ["model-effort", "live-reply", "work-parts", "find-brain"];
 
 mount(() => (
   <Scroll keyboardShouldPersistTaps="handled" class="flex-1 bg-sheet" contentClass="gap-4 px-5 py-6">
