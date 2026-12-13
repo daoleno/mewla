@@ -35,6 +35,8 @@ import { agentDisplays, displayOfWorker } from "../../screenfloat/agentDisplays"
 import { canShowFullSize, modifiersFor, needsSoftKeyboard, RemoteSession, RemoteView } from "./RemoteView";
 import { createStage, StageBarEnd, StageBody, StageChip, StageTabs } from "./Stage";
 import { withoutSessionId } from "../../../core/sessions/listRow";
+import { sameComputerSince } from "../../../core/computer/onComputer";
+import { switches } from "../../session";
 import { VirtualScreenSwitch, virtualScreenOn } from "./VirtualScreen";
 
 /** How often Screen on a computer with a screen of its own looks for agents' browser windows (a Mac's agent display). */
@@ -206,6 +208,9 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   const openSettings = async (permission: string) => {
     const target = untracked(server);
     if (!target) return;
+    // Its failure is said only on the screen it was for, with no switch of computer since (core/computer/onComputer).
+    const at = { id: target.id, switches: untracked(switches) };
+    const stillHere = () => sameComputerSince(at, untracked(server) ? { id: untracked(server)!.id, switches: untracked(switches) } : null);
     try {
       if (guidesHere(target, permission)) {
         reason.set("");
@@ -220,7 +225,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
       }
       await screenRequest(target, { action: "open_settings", permission });
     } catch (failure) {
-      reason.set(failureText(failure, "Screen request failed"));
+      if (stillHere()) reason.set(failureText(failure, "Screen request failed"));
     }
   };
   // Restarting drops this connection; keep checking until Mewla answers.

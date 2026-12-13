@@ -24,7 +24,8 @@ import { peerLoadWords, unpairedPeers } from "../../core/computer/computers";
 import { workersOn } from "./PeerPage";
 import { pet } from "../pets/pets";
 import { tray } from "../tray/state";
-import { connection, current, resumeConnection, servers, shownConnection, switchTo, transportPath, workers } from "../session";
+import { connection, current, resumeConnection, servers, shownConnection, switches, switchTo, transportPath, workers } from "../session";
+import { settleOnComputer, type OnComputer } from "../../core/computer/onComputer";
 import { goHome, nav } from "../shell/nav";
 import { wide } from "../shell/layout";
 import { isMacApp, isThisMac, joinLocalDaemon, localProblem, thisMacChosen, thisMacName } from "../mac/local";
@@ -187,14 +188,20 @@ export function ComputerPage(props: {
   // Guides started here: once the page is gone, what they answer late changes nothing.
   const guides = useGuideScope();
 
-  async function act(key: string, work: () => Promise<void>): Promise<void> {
-    if (busy()) return;
+  // The computer a press was for, as it stands now (a switch away and back counts: core/computer/onComputer).
+  const here = (): OnComputer | null => {
+    const server = untracked(current);
+    return server ? { id: server.id, switches: untracked(switches) } : null;
+  };
+  /** A row's fix: `work` asks the computer; its answer is applied, or its failure said under the row, only if this is
+   * still that computer with no switch since: never written to what another computer shows. */
+  async function act<T>(key: string, work: () => Promise<T>, apply: (value: T) => void): Promise<void> {
+    const at = here();
+    if (busy() || !at) return;
     busy.set(key);
     note(key, "");
     try {
-      await work();
-    } catch (error) {
-      note(key, failureText(error, "That didn't finish"));
+      await settleOnComputer(at, here, work, apply, (error) => note(key, failureText(error, "That didn't finish")));
     } finally {
       busy.set("");
     }
@@ -214,33 +221,28 @@ export function ComputerPage(props: {
       case "switch_executor":
         return props.onSwitchExecutor();
       case "update":
-        return void act(row.key, async () => {
-          const next = await installDaemonUpdate(server);
-          computerUpdate.set({ ...next, updating: true });
-        });
+        return void act(row.key, () => installDaemonUpdate(server), (next) => computerUpdate.set({ ...next, updating: true }));
       case "agent_use": {
         // A permission on this Mac: the host's guide (macOS's own request first, else System Settings with the panel),
         // never a bare System Settings. The row says what is left until the daemon reads the grant given.
         const permission = untracked(computerAgentUse)?.computer?.permission;
         if (action.fix === "open_settings" && guidesHere(server, permission)) {
-          return void act(row.key, async () => {
-            const guided = await guidePermission(server, permission, {
-              scope: guides,
-              onLine: (line) => note(row.key, line),
-              // In effect (the daemon's reading, never a restart pending): only then "allowed".
-              onGiven: () => {
-                note(row.key, "");
-                announce(`${permissionName(permission)} allowed`);
-                readComputer();
-              },
-            });
+          return void act(row.key, () => guidePermission(server, permission, {
+            scope: guides,
+            onLine: (line) => note(row.key, line),
+            // In effect (the daemon's reading, never a restart pending): only then "allowed".
+            onGiven: () => {
+              note(row.key, "");
+              announce(`${permissionName(permission)} allowed`);
+              readComputer();
+            },
+          }), (guided) => {
             if (!guided.current) return;
             computerAgentUse.set(guided.status);
             note(row.key, guideLine(guided.answer));
           });
         }
-        return void act(row.key, async () => {
-          const next = await changeAgentUse(server, { fix: action.fix });
+        return void act(row.key, () => changeAgentUse(server, { fix: action.fix }), (next) => {
           computerAgentUse.set(next);
           const where = server.name || "the computer";
           // A Mac with Accessibility adds it itself: the row says so.

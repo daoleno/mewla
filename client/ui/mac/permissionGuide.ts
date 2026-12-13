@@ -3,7 +3,7 @@ import { GuideTurns, guideAnswer, guidedHere, hostGuide, watchGuide, type GuideA
 import { changeAgentUse, getAgentUse, type AgentUseStatus } from "../../core/settings/computer";
 import { grantOf } from "../../core/settings/macGrants";
 import type { StoredServer } from "../../core/storedServerContract";
-import { current } from "../session";
+import { current, switches } from "../session";
 import { isThisMac } from "./local";
 
 /**
@@ -56,11 +56,24 @@ export async function guidePermission(
   options: GuideOptions = {},
 ): Promise<{ current: true; answer: GuideAnswer | null; status: AgentUseStatus } | { current: false; answer: GuideAnswer | null }> {
   const turn = turns.start(server.id);
-  const isCurrent = () => turns.current(turn, untracked(current)?.id) && options.scope?.alive !== false;
+  // A switch to another computer (or away and back) ends this guide: its panel is closed, by its own id.
+  const switchedAt = untracked(switches);
+  const switched = () => untracked(switches) !== switchedAt;
+  const isCurrent = () => turns.current(turn, untracked(current)?.id) && !switched() && options.scope?.alive !== false;
+  const closeAfterSwitch = (answer: GuideAnswer | null) => {
+    if (switched() && answer?.guide != null) void host.call("app.permissionGuide", { close: answer.guide }).catch(() => {});
+  };
   const answer = guideAnswer(await host.call("app.permissionGuide", { permission }));
-  if (!isCurrent()) return { current: false, answer };
+  if (!isCurrent()) {
+    // Asked here, then switched before the host answered: that guide's panel is this Mac's, not the next computer's.
+    closeAfterSwitch(answer);
+    return { current: false, answer };
+  }
   const status = await changeAgentUse(server, { follow: permission });
-  if (!isCurrent()) return { current: false, answer };
+  if (!isCurrent()) {
+    closeAfterSwitch(answer);
+    return { current: false, answer };
+  }
   void watchGuide(
     answer,
     {
@@ -83,8 +96,8 @@ export async function guidePermission(
     },
   ).then((end) => {
     turns.end(turn);
-    // Another computer now: its grants are not this Mac's, and this Mac's panel goes.
-    if (end === "stale" && untracked(current)?.id !== server.id) {
+    // Another computer now (or away and back): this guide's panel goes, by its id (an older host's, naming none: {}).
+    if (end === "stale" && (switched() || untracked(current)?.id !== server.id)) {
       void host.call("app.permissionGuide", answer?.guide == null ? {} : { close: answer.guide }).catch(() => {});
     }
   });

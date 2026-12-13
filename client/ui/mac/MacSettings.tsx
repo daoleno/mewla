@@ -19,7 +19,7 @@ import { appearance, chooseAppearance, type Appearance } from "../more/settings/
 import type { MorePage } from "../more/routes";
 import { FriendsSections } from "../more/friends/FriendsSettings";
 import { pet } from "../pets/pets";
-import { connection, current } from "../session";
+import { connection, current, switches } from "../session";
 import { runDesktopCommand } from "../shell/desktop/Overlays";
 import { pageNav } from "../shell/nav";
 import { atLogin, readStartAtLogin, setStartAtLogin } from "./login";
@@ -244,7 +244,9 @@ function allowWithGuide(
   const server = untracked(current);
   if (!server) return;
   const turn = allows.start(server.id);
-  const live = () => scope.alive && allows.current(turn, untracked(current)?.id);
+  // This page's press, on this computer, with no switch since (away and back included).
+  const switchedAt = untracked(switches);
+  const live = () => scope.alive && allows.current(turn, untracked(current)?.id) && untracked(switches) === switchedAt;
   const set = (note: GrantNote) => live() && notes.set({ ...untracked(notes), [id]: note });
   set(null);
   void guidePermission(server, id, {
