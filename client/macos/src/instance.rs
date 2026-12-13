@@ -106,11 +106,24 @@ impl Installed {
     }
 }
 
-/// What NSH's updater in process `pid` staged beside `app` to install as that process quits (`installOnQuit`,
-/// nsh-updater's `.nsh-updater-staged-<pid>-<app's name>`).
-pub fn staged_update(app: &Path, pid: u32) -> Option<PathBuf> {
-    let name = app.file_name()?.to_string_lossy();
-    Some(app.parent()?.join(format!(".nsh-updater-staged-{pid}-{name}")))
+/// What NSH's updater in process `pid` staged beside `app` to install as that process quits (`installOnQuit`):
+/// nsh-updater 0.9 names each stage `.nsh-updater-staged-<pid>.<seq>-<app's name>` (`Installation::staged_dir`).
+pub fn staged_updates(app: &Path, pid: u32) -> Vec<PathBuf> {
+    let (Some(parent), Some(name)) = (app.parent(), app.file_name()) else { return Vec::new() };
+    let prefix = format!(".nsh-updater-staged-{pid}.");
+    let suffix = format!("-{}", name.to_string_lossy());
+    let Ok(entries) = std::fs::read_dir(parent) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter(|entry| {
+            let file = entry.file_name();
+            let file = file.to_string_lossy();
+            file.strip_prefix(&*prefix)
+                .and_then(|rest| rest.strip_suffix(&*suffix))
+                .is_some_and(|seq| !seq.is_empty() && seq.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .map(|entry| entry.path())
+        .collect()
 }
 
 /// Where NSH's updater in process `pid` moves `app` aside as it installs (`.nsh-updater-old-<pid>-<app's name>`).
@@ -124,11 +137,13 @@ pub fn moved_aside(app: &Path, pid: u32) -> Option<PathBuf> {
 /// staged app in. A window whose app was replaced drops what it staged and holds the aside name with a folder that is
 /// not empty, so that very first rename fails and nothing moves. Returns the folder when it held one now.
 pub fn hold_staged_update(app: &Path, pid: u32) -> Option<PathBuf> {
-    let staged = staged_update(app, pid)?;
-    if !staged.exists() {
+    let staged = staged_updates(app, pid);
+    if staged.is_empty() {
         return None;
     }
-    let _ = std::fs::remove_dir_all(&staged);
+    for staged in staged {
+        let _ = std::fs::remove_dir_all(staged);
+    }
     let aside = moved_aside(app, pid)?;
     std::fs::create_dir_all(aside.join(HELD)).ok()?;
     Some(aside)
@@ -333,11 +348,26 @@ mod tests {
     }
 
     #[test]
-    fn the_update_a_window_staged_for_its_quit_is_named_as_nsh_names_it() {
-        assert_eq!(
-            staged_update(Path::new("/Applications/Mewla.app"), 33981).as_deref(),
-            Some(Path::new("/Applications/.nsh-updater-staged-33981-Mewla.app"))
-        );
+    fn the_update_a_window_staged_for_its_quit_is_found_as_nsh_names_it() {
+        // nsh-updater 0.9's `Installation::staged_dir`: `.nsh-updater-staged-<pid>.<seq>-<app's directory name>`. The
+        // 12-13 MacBook had `.nsh-updater-staged-73930.1-Mewla.app`; a name without the seq found nothing to hold.
+        let dir = scratch("staged-names");
+        let app = app_at(&dir, "0.4.75");
+        for name in [
+            ".nsh-updater-staged-33981.1-Mewla.app",
+            ".nsh-updater-staged-33981.12-Mewla.app",
+            ".nsh-updater-staged-339810.1-Mewla.app",
+            ".nsh-updater-staged-33981.1-Other.app",
+            ".nsh-updater-staged-33981.x-Mewla.app",
+            ".nsh-updater-old-33981-Mewla.app",
+        ] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        let mut found = staged_updates(&app, 33981);
+        found.sort();
+        assert_eq!(found, [dir.join(".nsh-updater-staged-33981.1-Mewla.app"), dir.join(".nsh-updater-staged-33981.12-Mewla.app")]);
+        assert!(staged_updates(&app, 4242).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(
             moved_aside(Path::new("/Applications/Mewla.app"), 93073).as_deref(),
             Some(Path::new("/Applications/.nsh-updater-old-93073-Mewla.app"))
@@ -349,7 +379,8 @@ mod tests {
         let dir = scratch("held");
         let app = app_at(&dir, "0.4.42");
         assert_eq!(hold_staged_update(&app, 4242), None, "nothing staged: nothing to hold");
-        let staged = staged_update(&app, 4242).unwrap();
+        // As nsh-updater 0.9 stages it: the window staged 0.4.41, the daemon installed 0.4.42 meanwhile.
+        let staged = dir.join(".nsh-updater-staged-4242.1-Mewla.app");
         app_at(&staged, "0.4.41");
         let aside = hold_staged_update(&app, 4242).unwrap();
         assert!(!staged.exists());
