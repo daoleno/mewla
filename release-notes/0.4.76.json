@@ -1,0 +1,9 @@
+{
+  "version": "0.4.76",
+  "date": "2026-12-13",
+  "highlights": [],
+  "fixes": [
+    "The computer page stops saying an update failed once a newer Mewla runs there.",
+    "Mewla for Mac no longer puts an update it downloaded itself over a newer one already installed."
+  ]
+}
