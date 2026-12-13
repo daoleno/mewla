@@ -29,6 +29,20 @@ func hostCommand(workspace string) string {
 	return `codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false --no-alt-screen -C ` + shellquote.Word(workspace)
 }
 
+// folderSpellings is dir and, when it differs, its real path.
+func folderSpellings(t *testing.T, dir string) []string {
+	t.Helper()
+	dirs := []string{filepath.Clean(dir)}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if real != dirs[0] {
+		dirs = append(dirs, real)
+	}
+	return dirs
+}
+
 func splitLaunch(t *testing.T, command string) (server, tui string) {
 	t.Helper()
 	server, tui, ok := strings.Cut(command, "; exec ")
@@ -43,7 +57,9 @@ func TestHiddenLaunchAnswersAnUndecidedFolderUntrustedOnTheAppServerOnly(t *test
 	config := writeCodexConfig(t, t.TempDir(), "model = \"m\"\n")
 	before, _ := os.ReadFile(config)
 	a := Adapter{ControlDir: t.TempDir(), ConfigPath: config, Mewla: "/bin/mewla"}
-	answer := codextrust.UntrustedFlag(workspace)
+	// Every spelling the launch names, no more: the folder and, when a
+	// symlink is on its way (a TMPDIR that is one, macOS's /var), its real path.
+	answer := codextrust.UntrustedFlag(folderSpellings(t, workspace)...)
 
 	for name, command := range map[string]string{
 		"fresh":        hostCommand(workspace),
@@ -55,8 +71,8 @@ func TestHiddenLaunchAnswersAnUndecidedFolderUntrustedOnTheAppServerOnly(t *test
 			t.Fatalf("%s: %+v %v", name, launch, err)
 		}
 		server, tui := splitLaunch(t, launch.Command)
-		if !strings.Contains(server, " app-server ") || !strings.Contains(server, answer) {
-			t.Errorf("%s: app-server not told the folder is untrusted:\n%s", name, server)
+		if !strings.Contains(server, " app-server ") || !strings.Contains(server, answer) || strings.Count(server, "projects=") != 1 {
+			t.Errorf("%s: app-server not told exactly %s:\n%s", name, answer, server)
 		}
 		if strings.Contains(tui, "projects=") || strings.Contains(tui, "trust_level") {
 			t.Errorf("%s: the TUI got a folder answer: %s", name, tui)
