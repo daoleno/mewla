@@ -43,9 +43,10 @@ function closedWork(id: string, title: string, sessions: { id: string; state: st
   };
 }
 
-function daemon(o: { extra?: Spec[]; works?: Record<string, unknown>[] } = {}) {
-  // Extra Sessions are the newest: the page lists newest first, so the ones here come after them.
-  const all = [...(o.extra ?? []), ...SESSIONS];
+function daemon(o: { extra?: Spec[]; works?: Record<string, unknown>[]; drop?: string[] } = {}) {
+  // Extra Sessions are the newest: the page lists newest first, so the ones here come after them. `drop`: Sessions left
+  // out, so a row's own line is the only one of its words on the page.
+  const all = [...(o.extra ?? []), ...SESSIONS].filter((s) => !o.drop?.includes(s.id));
   return {
     brain: { chat_thread_id: "t-now", current_work: [] },
     closed_work: o.works ?? [
@@ -69,8 +70,9 @@ function daemon(o: { extra?: Spec[]; works?: Record<string, unknown>[] } = {}) {
   };
 }
 
-async function launch(o: Parameters<typeof daemon>[0] = {}, storage: Record<string, string> = paired) {
-  const app = await open(APP, { storage, host: phoneHost(daemon(o)) });
+async function launch(o: Parameters<typeof daemon>[0] = {}, storage: Record<string, string> = paired, receiver?: { at: string; daemon: Record<string, unknown> }) {
+  const host = phoneHost(daemon(o)) as { params?: Record<string, unknown> };
+  const app = await open(APP, { storage, host: receiver ? { ...host, params: { ...host.params, receiver } } : host });
   await app.waitFor("id:home-cat", { timeout: 15_000 });
   await app.press("id:home-cat");
   await app.waitFor("id:computer-page", { timeout: 10_000 });
@@ -83,6 +85,54 @@ async function hand(app: App, command: Record<string, unknown>) {
 const marks = (app: App, what: string) => (app.host.posts() as Post[]).filter((p) => p.name === "app.testFrame" && (p.data as { type?: string })?.type === `held:${what}`).length;
 const row = (id: string) => `id:computer-work-${id}`;
 const has = (app: App, text: string) => app.texts().some((t) => t.includes(text));
+/** The text a node with a testID draws (a Text): the one text drawn exactly where it is. */
+function textOf(app: App, selector: string): string {
+  if (!app.shows(selector)) return "";
+  const at = app.layout(selector);
+  for (const t of new Set(app.texts())) {
+    if (!t) continue;
+    try {
+      if (app.shows(`${selector} >> text:${t}`)) return t;
+    } catch {
+      // not a selector for this text
+    }
+    try {
+      const r = app.layout(`text:${t}`);
+      if (at && r && Math.abs(r.x - at.x) < 1 && Math.abs(r.y - at.y) < 1) return t;
+    } catch {
+      // drawn more than once: only the scoped match above tells which
+    }
+  }
+  return "";
+}
+/** The block a row draws (its Row, its note or where-line under it): from its top to the next Worker row's top. */
+function inRowBlock(app: App, id: string, text: string): boolean {
+  const top = app.layout(row(id));
+  let r: ReturnType<App["layout"]> = null;
+  try {
+    r = app.layout(`text:${text}`);
+  } catch {
+    return false; // drawn more than once: not this row's own
+  }
+  if (!top || !r) return false;
+  const nexts = SESSIONS.map((s) => s.id).filter((x) => x !== id && app.shows(row(x))).map((x) => app.layout(row(x))!.y).filter((y) => y > top.y);
+  const bottom = nexts.length ? Math.min(...nexts) : top.y + top.height + 120;
+  return r.y >= top.y && r.y < bottom;
+}
+/** The frames the app sent to the computer in use (`app.testFrame`, not the hand's marks or the receiver's). */
+function framesSent(app: App, from = 0): { type: string; [k: string]: unknown }[] {
+  const out: { type: string; [k: string]: unknown }[] = [];
+  let receiverNext = false;
+  for (const p of (app.host.posts() as Post[]).slice(from)) {
+    if (p.name !== "app.testFrame") continue;
+    const f = p.data as { type: string; [k: string]: unknown };
+    if (f.type === "held:receiver") { receiverNext = true; continue; }
+    if (f.type.startsWith("held:")) continue;
+    out.push({ ...f, to: receiverNext ? "receiver" : "in use" });
+    receiverNext = false;
+  }
+  return out;
+}
 
 async function toComputer(app: App, daemonId: string, serverId?: string) {
   // A computer paired with this app is listed as itself (its row opens its page); one only reached through the
@@ -220,40 +270,53 @@ describe("A tap whose ask fails, comes late or is overtaken", () => {
 });
 
 describe("A Worker with no Work: what can be known, and what can be done", () => {
-  test("ended with a summary of its own: the summary is readable here and reads as a summary; the row leads nowhere empty", async () => {
-    const app = await launch();
+  test("ended with a summary of its own: the summary is readable here, as a summary, on that row or where the row leads; never an empty terminal", async () => {
+    const app = await launch({ drop: ["rw-k-bare"] });
     await toComputer(app, KILN);
     await rowInView(app, "rw-k-none");
     await app.wait(1_000);
-    let navigated = true;
-    await app.press(row("rw-k-none")).catch(() => (navigated = false));
-    await app.wait(800);
-    const left = !app.shows("id:computer-detail");
-    if (left) await backTo(app, "id:computer-detail");
-    const summary = app.texts().find((t) => t.includes("Kiln scratch summary 51E")) ?? "";
-    const labelled = app.texts().some((t) => /summary|last said|it said|its report/i.test(t) && !t.includes("51E")) || /^(Summary|Its summary)/i.test(summary);
-    const where = app.texts().find((t) => /Its conversation is on|Pair .* to read it/.test(t)) ?? "";
-    console.log(`no Work, summary: pressable=${navigated} left=${left} summary="${summary}" labelled=${labelled} where="${where}"`);
-    expect({ left, summary: summary !== "", labelled, where: where !== "" }).toEqual({ left: false, summary: true, labelled: true, where: true });
+    const SUMMARY = "Kiln scratch summary 51E";
+    const find = () => app.texts().find((t) => t.includes(SUMMARY)) ?? "";
+    // On the row itself (its block, not another row's).
+    const onRow = find() !== "" && inRowBlock(app, "rw-k-none", find());
+    const whereLine = textOf(app, `${row("rw-k-none")}-where`);
+    // Or where the row leads: a page of its own with the summary, not the computer's page, not a terminal.
+    let atDestination = false;
+    let destination = "stayed";
+    if (!onRow) {
+      await app.press(row("rw-k-none")).catch(() => {});
+      await app.wait(1_000);
+      if (!app.shows("id:computer-detail")) {
+        destination = app.shows("id:session-status") ? "a Session page" : "a page";
+        atDestination = find() !== "";
+      }
+    }
+    const summary = find();
+    const labelled = /^(Summary|Its summary|Last said)/i.test(summary) || app.texts().some((t) => /^(Summary|Its summary|What it said|Last said)\b/i.test(t));
+    console.log(`no Work, summary: onRow=${onRow} destination=${destination} atDestination=${atDestination} summary="${summary}" labelled=${labelled} where="${whereLine}"`);
+    expect({ readable: onRow || atDestination, labelled, notEmptyTerminal: !(destination === "a Session page" && !atDestination) })
+      .toEqual({ readable: true, labelled: true, notEmptyTerminal: true });
   }, 60_000);
 
-  test("ended with nothing to read: a reason and a way, and pressing it opens no empty terminal", async () => {
-    const app = await launch();
+  test("ended with nothing to read: that row's own line gives a reason and a way, and pressing it opens nothing", async () => {
+    const app = await launch({ drop: ["rw-k-none"] });
     await toComputer(app, KILN);
     await rowInView(app, "rw-k-bare");
     await app.wait(1_000);
+    const where = textOf(app, `${row("rw-k-bare")}-where`);
     await app.press(row("rw-k-bare")).catch(() => {});
     await app.wait(800);
     const left = !app.shows("id:computer-detail");
-    const where = app.texts().find((t) => /Its conversation is on|Pair .* to read it|Update .* to open/.test(t)) ?? "";
     console.log(`no Work, nothing: left=${left} where="${where}"`);
-    expect({ left, where: where !== "" }).toEqual({ left: false, where: true });
+    expect({ left, reason: /Its conversation is on|ran on|ended on/i.test(where), way: /Pair|Update|Open on/i.test(where) || app.shows(`${row("rw-k-bare")}-there`) })
+      .toEqual({ left: false, reason: true, way: true });
   }, 60_000);
 
   test("why there is no Work is said apart: a computer too old to ask, an ask that failed, an answer of none", async () => {
     const said: Record<string, string> = {};
     for (const why of ["old", "failed", "none"] as const) {
-      const app = await launch();
+      // Kiln's other rows left out: a computer too old to ask says the same under every row.
+      const app = await launch({ drop: ["rw-k-none", "rw-k-done"] });
       if (why === "old") await hand(app, { op: "fail", type: "brain_session_works", code: "unknown_message_type", message: "unknown message type" });
       if (why === "failed") await hand(app, { op: "fail", type: "brain_session_works", message: "link dropped" });
       await toComputer(app, KILN);
@@ -261,29 +324,131 @@ describe("A Worker with no Work: what can be known, and what can be done", () =>
       await app.wait(1_000);
       await app.press(row("rw-k-bare")).catch(() => {});
       await app.wait(1_000);
-      said[why] = app.texts().filter((t) => /Its conversation is on|Pair .* to read it|Update .* to open|couldn't ask|could not ask/i.test(t)).join(" / ");
+      // That row's own lines: where it says why, and the note a failed ask leaves under it.
+      said[why] = [textOf(app, `${row("rw-k-bare")}-where`), textOf(app, `${row("rw-k-bare")}-note`)].filter(Boolean).join(" / ");
     }
     console.log(`reasons ${JSON.stringify(said)}`);
     const distinct = new Set(Object.values(said)).size;
     expect({ allSaid: Object.values(said).every(Boolean), distinct }).toEqual({ allSaid: true, distinct: 3 });
   }, 120_000);
 
-  // What that computer then shows of the Worker needs a real pairing: here one scripted computer plays both, so the
-  // Worker still reads as another computer's there (stand-in limit). Checked: the switch, and that Worker's page.
-  test("paired with the Mini it ran on: its Open on … switches to that computer and opens that Worker's page there", async () => {
+  // That computer as its own scripted daemon (HeldComputerApp's receiver): it lists the Session under its own id, with
+  // the id the first computer's Brain gave it as `lent_id`, and holds its conversation. Seen only when its words show.
+  test("paired with the Mini it ran on: Open on … switches to it and shows that Session's own conversation there", async () => {
     const storage = { ...paired, "mewla:v3:servers": JSON.stringify([JSON.parse(paired["mewla:v3:servers"])[0], { id: "s2", name: "Kiln-Mini", url: "ws://127.0.0.1:2/ws", daemonId: KILN, daemonPublicKey: "9".repeat(64) }]) };
-    const app = await launch({}, storage);
+    const there = { id: "kn-bare-own", name: "kiln-bare-there", status: "done", project: "samples", cwd: "/Users/tester/samples", command: "claude", provider: "claude", delegated: true,
+      lent_to: "Desk", lent_id: "rw-k-bare", summary: "", last_output_lines: [], started_at: ago(200), updated_at: ago(15) };
+    const decoy = { ...there, id: "kn-other", name: "kiln-other-there", lent_id: "rw-k-none", updated_at: ago(5) };
+    const receiver = { at: "127.0.0.1:2", daemon: {
+      brain: { chat_thread_id: "t-kiln", current_work: [] }, worker_sessions: [decoy, there],
+      conversations: {
+        "brain-host": [],
+        "kn-bare-own": [{ id: "u1", seq: 1, kind: "user_message", timestamp: ago(60), body: "Clean the kiln scratch folder" }, { id: "a1", seq: 2, kind: "assistant_message", timestamp: ago(59), body: "KB-THERE-3Q cleared; nothing else touched." }],
+        "kn-other": [{ id: "u1", seq: 1, kind: "user_message", timestamp: ago(30), body: "other" }, { id: "a1", seq: 2, kind: "assistant_message", timestamp: ago(29), body: "KO-DECOY-8Z not this one." }],
+      },
+    } };
+    const app = await launch({}, storage, receiver);
     await toComputer(app, KILN, "s2");
     await rowInView(app, "rw-k-bare");
     await app.wait(1_000);
-    const there = `${row("rw-k-bare")}-there`;
-    const offered = app.shows(there);
-    if (offered) await app.press(there);
+    const thereBtn = `${row("rw-k-bare")}-there`;
+    const offered = app.shows(thereBtn);
+    const from = (app.host.posts() as Post[]).length;
+    if (offered) await app.press(thereBtn);
     await app.waitUntil(() => app.storage()["mewla:v1:current_server_id"] === "s2", { timeout: 8_000 }).catch(() => {});
-    await app.wait(1_500);
+    await app.waitUntil(() => has(app, "KB-THERE-3Q"), { timeout: 10_000 }).catch(() => {});
     const switched = app.storage()["mewla:v1:current_server_id"] === "s2";
-    const onWorker = app.texts().some((t) => t.startsWith("kiln-bare")) && !app.shows("id:computer-detail");
-    console.log(`open there: offered=${offered} switched=${switched} onWorker=${onWorker} words=${app.texts().slice(0, 16).join(" | ")}`);
-    expect({ offered, switched, onWorker }).toEqual({ offered: true, switched: true, onWorker: true });
+    const read = has(app, "KB-THERE-3Q");
+    const decoyShown = has(app, "KO-DECOY-8Z");
+    const askedThere = framesSent(app, from).filter((f) => f.to === "receiver" && f.type === "codex_conversation_subscribe").map((f) => f.worker_id);
+    console.log(`open there: offered=${offered} switched=${switched} read=${read} decoy=${decoyShown} asked=${JSON.stringify(askedThere)} words=${app.texts().slice(0, 14).join(" | ")}`);
+    await backTo(app, "id:computer-page");
+    expect({ offered, switched, read, decoyShown, elsewherePage: app.shows("id:session-elsewhere"), askedOwnId: askedThere.includes("kn-bare-own") })
+      .toEqual({ offered: true, switched: true, read: true, decoyShown: false, elsewherePage: false, askedOwnId: true });
+  }, 60_000);
+});
+
+// Two faults the owner found on a Work's files (computers round 3): the only file proved a done outcome folded behind
+// Done, and a file written on another computer drawn or opened as if it were here.
+const FILE_PATH = "/Users/tester/samples/kiln/F-ONLY-notes.md";
+const SHOT_PATH = "/Users/tester/samples/kiln/shot-K.png";
+function fileWork() {
+  const fileKey = `computer:${KILN}:${FILE_PATH}`;
+  const shotKey = `computer:${KILN}:${SHOT_PATH}`;
+  const outcome = (i: number, state: string, proof?: string[]) => ({ id: `o${i}`, text: `Kiln files outcome ${i}`, weight: 1, state, ...(proof ? { proof } : {}) });
+  return {
+    work_id: "w-f", revision: 4, title: "Kiln files", status: "done", objective: "Write the kiln notes (no marker here).", created_at: ago(300), updated_at: ago(5),
+    worker_sessions: [{ session_id: "rw-k-file", name: "rw-k-file", provider: "claude", state: "done", summary: "", live: false, joined_at: ago(90), updated_at: ago(60), ended_at: ago(60) }],
+    thread: [
+      { id: "wf-d", kind: "dispatch", at: ago(90), text: "Run Kiln files.", session_id: "rw-k-file", name: "rw-k-file" },
+      { id: "wf-r", kind: "worker", at: ago(60), state: "done", session_id: "rw-k-file", name: "rw-k-file", text: "Kiln files written. Last line END-F-6C2", files: [fileKey] },
+    ],
+    // Many done (they fold behind Done while one is still open); the only document proves the third.
+    progress: { stage: "moving", percent: 80, outcomes: [outcome(1, "done"), outcome(2, "done"), outcome(3, "done", [fileKey]), outcome(4, "done"), outcome(5, "done"), outcome(6, "todo")] },
+    deliverables: [
+      { key: fileKey, kind: "document", path: FILE_PATH, name: "F-ONLY-notes.md", at: ago(60), computer: KILN, computer_name: "Kiln-Mini" },
+      { key: shotKey, kind: "image", path: SHOT_PATH, name: "shot-K.png", at: ago(61), computer: KILN, computer_name: "Kiln-Mini" },
+    ],
+  };
+}
+const fileSpec: Spec = { id: "rw-k-file", name: "kiln-files (rw-k-file)", on: KILN, onName: "Kiln-Mini", status: "done", summary: "", work: "w-f" };
+const fileReplies = {
+  session_file_metadata: { type: "session_file_metadata", metadata: { name: "F-ONLY-notes.md", path: FILE_PATH, relative_path: FILE_PATH, kind: "markdown", content_type: "text/markdown", size: 64, modified_at: ago(60), generation: "gF", too_large: false, preview_limit_bytes: 50 * 1024 * 1024 } },
+  session_file_text: { type: "session_file_text", text: { content: "# Kiln notes\n\nFONLY-7W the only file's own words.\n", bytes_read: 64, truncated: false, generation: "gF" } },
+};
+
+describe("A Work's files from a computer's row", () => {
+  async function toFileWork() {
+    const works = [...(daemon().closed_work as Record<string, unknown>[]), fileWork()];
+    const app = await open(APP, { storage: paired, host: phoneHost({ ...daemon({ extra: [fileSpec], works }), replies: fileReplies }) });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.press("id:home-cat");
+    await app.waitFor("id:computer-page", { timeout: 10_000 });
+    await toComputer(app, KILN);
+    await rowInView(app, "rw-k-file");
+    await app.press(row("rw-k-file"));
+    await app.waitFor("id:work-title", { timeout: 10_000 });
+    return app;
+  }
+
+  test("the only file proves a done outcome folded behind Done: it is found from what the page shows and opens that file, from that computer", async () => {
+    const app = await toFileWork();
+    const title = app.texts().includes("Kiln files");
+    // Found from what shows: the file on the page, or one fold the page offers (pressed only if the file is not shown).
+    const chip = () => ["id:work-proof-document", "id:work-deliverable-document"].find((sel) => app.shows(sel));
+    // The precondition: the file's outcome is folded behind Done (else this is not the case at all).
+    const folded = app.shows("id:work-done-fold") && !app.shows("id:work-proof-document");
+    let via = chip() ? "shown" : "";
+    if (!chip() && app.shows("id:work-done-fold")) {
+      await app.press("id:work-done-fold");
+      await app.wait(300);
+      if (chip()) via = "Done fold";
+    }
+    const found = chip();
+    const from = (app.host.posts() as Post[]).length;
+    if (found) await app.press(found);
+    await app.waitUntil(() => has(app, "FONLY-7W"), { timeout: 8_000 }).catch(() => {});
+    const asks = framesSent(app, from).filter((f) => JSON.stringify(f).includes(FILE_PATH));
+    const opened = has(app, "FONLY-7W");
+    await backTo(app, "id:work-title");
+    console.log(`only file: folded=${folded} title=${title} via=${via} found=${found} opened=${opened} asks=${JSON.stringify(asks.map((f) => ({ type: f.type, computer: JSON.stringify(f).includes(KILN) })))}`);
+    expect({ folded, title, found: Boolean(found), opened, fromThatComputer: asks.length > 0 && asks.every((f) => JSON.stringify(f).includes(KILN) && !("worker_id" in f)), backOnWork: app.shows("id:work-title") })
+      .toEqual({ folded: true, title: true, found: true, opened: true, fromThatComputer: true, backOnWork: true });
+  }, 60_000);
+
+  test("a picture written on another computer: no thumbnail is read for its chip, and pressing it asks that computer, never this one's preview", async () => {
+    const app = await toFileWork();
+    await app.wait(1_000);
+    const drawn = framesSent(app).filter((f) => JSON.stringify(f).includes(SHOT_PATH));
+    const shot = ["id:work-deliverable-image", "id:work-proof-image"].find((sel) => app.shows(sel));
+    const from = (app.host.posts() as Post[]).length;
+    if (shot) await app.press(shot);
+    await app.wait(1_500);
+    const asks = framesSent(app, from).filter((f) => JSON.stringify(f).includes(SHOT_PATH));
+    console.log(`remote picture: chip=${shot} drawnReads=${JSON.stringify(drawn.map((f) => f.type))} asks=${JSON.stringify(asks.map((f) => ({ type: f.type, computer: JSON.stringify(f).includes(KILN), worker: "worker_id" in f })))}`);
+    expect({
+      chip: Boolean(shot), thumbnailReads: drawn.length,
+      askedThatComputer: asks.length > 0 && asks.every((f) => JSON.stringify(f).includes(KILN) && !("worker_id" in f) && f.type !== "codex_asset"),
+    }).toEqual({ chip: true, thumbnailReads: 0, askedThatComputer: true });
   }, 60_000);
 });
