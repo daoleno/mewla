@@ -227,8 +227,11 @@ elif app_log | grep -qE "ScreenRecording .*: Add"; then
   verdict info "macOS did not list Mewla after the request (this runner): System Settings opened with the panel to add it"
 fi
 sleep 1; shot fix-wait
-if wait_text "then turn on Mewla" 5 || wait_text "into the list in System Settings" 5 || wait_text "Turn on Mewla in System Settings" 5; then
-  verdict ok "the row says what is left, not that it worked"
+# System Settings was just closed without the grant: the row says so (the guide read the host's guide ended).
+if wait_text "System Settings closed before Mewla was allowed. Press again to open it." 8; then
+  verdict ok "System Settings closed without the grant: the row says so and that a press opens it again"
+elif wait_text "then turn on Mewla" 2 || wait_text "Turn on Mewla in System Settings" 2; then
+  verdict NOT "the row still says the earlier step after System Settings closed"
 else verdict NOT "no line under the row"; fi
 note
 
@@ -274,6 +277,10 @@ note_windows 6-accessibility-again
 guide_lines 4
 check_place 6-accessibility-again
 made_now=$(since | grep -c "Accessibility after macOS's request: Off" || true)
+"$work/ax" texts com.apple.systempreferences 2>/dev/null > "$out/ax-settings-accessibility.txt"
+grep -qE "AXWindow: Accessibility$" "$out/ax-settings-accessibility.txt" && grep -qx "AXStaticText: Mewla" "$out/ax-settings-accessibility.txt" \
+  && verdict ok "System Settings shows the Accessibility list with Mewla in it, the list the panel speaks of" \
+  || verdict NOT "System Settings is not on the Accessibility list with Mewla in it"
 # Its help open (where Reset would be), then what the panel offers.
 panel_up && help_checks accessibility
 "$work/ax" texts "$id" 2>/dev/null > "$out/ax-6-accessibility-again.txt"
