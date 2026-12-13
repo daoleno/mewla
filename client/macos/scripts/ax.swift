@@ -7,6 +7,7 @@
 //   swift ax.swift press-near <app> <title> <text>   presses the button titled <title> nearest the element showing
 //                                         <text> (a row's Fix, where other rows have one too)
 //   swift ax.swift close <app>           presses the close button of its largest window, as a person's click on it
+//   swift ax.swift close-small <app>     the same for its smallest window with a close button (a panel beside the main one)
 //   swift ax.swift field <app>           the middle ("x y") of the largest text field or text area in its windows (a composer)
 //   swift ax.swift windows <app>         its windows, one per line: "<width>x<height> <title>"
 // <app> is its name or bundle id. Exits 1 when it finds nothing.
@@ -73,6 +74,11 @@ case "press-near":
 case "close":
   let windows = (attr(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []
   guard let window = windows.max(by: { area($0) < area($1) }), let button = attr(window, kAXCloseButtonAttribute) else { exit(1) }
+  exit(AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success ? 0 : 1)
+case "close-small":
+  let windows = ((attr(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []).filter { attr($0, kAXCloseButtonAttribute) != nil && area($0) > 0 }
+  guard let window = windows.min(by: { area($0) < area($1) }), let button = attr(window, kAXCloseButtonAttribute) else { exit(1) }
+  print("closing the window of \(Int(size(window).width))x\(Int(size(window).height))")
   exit(AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success ? 0 : 1)
 case "field":
   let fields = all.filter { [kAXTextFieldRole, kAXTextAreaRole].contains(role($0)) && middle($0) != nil }
