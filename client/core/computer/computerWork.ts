@@ -86,9 +86,9 @@ export function shownWorkerName(worker: Pick<Worker, "name" | "id" | "lent_id">)
 }
 
 /**
- * Where a row stands, as the person reads it: what asks them first, then what runs, then what came back and waits on
- * a decision (the Work surface's "Back"), then what failed, then what ended (Done, Cancelled, or no Work), kept as
- * history behind one row.
+ * Where a row stands, as the person reads it: what asks them first, then what runs, then the results that came back
+ * and wait on a review (a Worker reported; the Work is not passed until it is accepted), then what failed, then what
+ * ended (Done, Cancelled, or no Work), kept as history behind one row.
  */
 export type WorkRowGroup = "needs" | "working" | "back" | "failed" | "finished";
 export type WorkRowTone = "attention" | "run" | "ok" | "failed" | "off";
@@ -112,6 +112,8 @@ export interface ComputerWorkRow {
   remote: boolean;
   /** When it last changed (ms), newest first within a group. */
   at: number;
+  /** How many of this computer's Workers served its Work (one row per Work): 1 unless the Work was tried again. */
+  attempts: number;
 }
 
 const live = (worker: Worker) => worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
@@ -134,7 +136,7 @@ function asksPerson(worker: Worker, work: SessionWork | undefined): "brain" | "a
 export function computerWorkRow(worker: Worker, work: SessionWork | null | undefined): ComputerWorkRow {
   const title = work?.title || shownWorkerName(worker);
   const at = Math.max(worker.updated_at ?? 0, work?.updatedAt ?? 0);
-  const base = { sessionId: worker.id, title, at, live: live(worker), remote: Boolean(worker.computer), ...(work ? { workId: work.workId } : {}) };
+  const base = { sessionId: worker.id, title, at, live: live(worker), remote: Boolean(worker.computer), attempts: 1, ...(work ? { workId: work.workId } : {}) };
   const asks = asksPerson(worker, work ?? undefined);
   if (asks) return { ...base, group: "needs", state: asks === "brain" ? "Brain asks you" : "Its agent asks you", tone: "attention", asks };
   if (live(worker)) {
@@ -143,6 +145,7 @@ export function computerWorkRow(worker: Worker, work: SessionWork | null | undef
     return { ...base, group: "working", state, tone: worker.status === "unknown" ? "off" : "run", ...(doing ? { doing } : {}) };
   }
   const failed = worker.status === "failed";
+  // What its agent did, said apart from the Work's verdict (an agent that finished is not the Work passed).
   const agent = failed ? "agent failed" : "agent finished";
   if (!work) {
     const state = failed ? (work === null ? "Agent failed · no Work" : "Agent failed") : work === null ? "Ended · no Work" : "Agent finished";
@@ -156,13 +159,28 @@ export function computerWorkRow(worker: Worker, work: SessionWork | null | undef
   return { ...base, group: "back", state: `${work.label} · ${agent}`, tone: failed ? "failed" : "off" };
 }
 
-/** The rows of a computer's Work, grouped, each group newest first. */
+const URGENCY: Record<WorkRowGroup, number> = { needs: 0, working: 1, back: 2, failed: 3, finished: 4 };
+
+/**
+ * The rows of a computer's Work, grouped, each group newest first: one row per Work (by its id), however many of its
+ * Workers ran here. The row is its most pressing Worker's (one that asks, then one that runs, else the newest), with
+ * how many tried; each attempt and why one failed are on the Work's page. A Worker with no Work known is its own row.
+ */
 export function computerWorkRows(workers: readonly Worker[], workOf: (sessionId: string) => SessionWork | null | undefined): Record<WorkRowGroup, ComputerWorkRow[]> {
   const groups: Record<WorkRowGroup, ComputerWorkRow[]> = { needs: [], working: [], back: [], failed: [], finished: [] };
+  const byWork = new Map<string, ComputerWorkRow[]>();
+  const alone: ComputerWorkRow[] = [];
   for (const worker of workers) {
     const row = computerWorkRow(worker, workOf(worker.id));
-    groups[row.group].push(row);
+    if (!row.workId) alone.push(row);
+    else byWork.set(row.workId, [...(byWork.get(row.workId) ?? []), row]);
   }
+  for (const rows of byWork.values()) {
+    const lead = [...rows].sort((a, b) => URGENCY[a.group] - URGENCY[b.group] || b.at - a.at)[0]!;
+    const at = Math.max(...rows.map((r) => r.at));
+    alone.push(rows.length === 1 ? lead : { ...lead, at, attempts: rows.length, state: `${lead.state} · ${rows.length} attempts` });
+  }
+  for (const row of alone) groups[row.group].push(row);
   for (const rows of Object.values(groups)) rows.sort((a, b) => b.at - a.at);
   return groups;
 }

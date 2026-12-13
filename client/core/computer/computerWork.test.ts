@@ -45,7 +45,7 @@ describe("A Worker's row on its computer's page", () => {
       worker({ id: "d", status: "done", updated_at: 4 }),
       worker({ id: "f", status: "done", updated_at: 0 }),
       worker({ id: "g", status: "failed", updated_at: 5 }),
-    ], (id) => (id === "d" ? work({ sessionId: "d", status: "waiting", label: "Needs you" }) : id === "f" ? work({ sessionId: "f", status: "needs_input", label: "Reviewing" }) : null));
+    ], (id) => (id === "d" ? work({ sessionId: "d", workId: "w-d", status: "waiting", label: "Needs you" }) : id === "f" ? work({ sessionId: "f", workId: "w-f", status: "needs_input", label: "Reviewing" }) : null));
     expect(rows.needs.map((r) => [r.sessionId, r.state, r.asks])).toEqual([["d", "Brain asks you", "brain"], ["c", "Its agent asks you", "agent"]]);
     // Blocked is the Worker's word to Brain, not a question for the person.
     expect(rows.working).toMatchObject([{ sessionId: "b", state: "Working", doing: "Writing the replay test", live: true }, { sessionId: "e", state: "Blocked · Brain is on it" }]);
@@ -53,6 +53,26 @@ describe("A Worker's row on its computer's page", () => {
     expect(rows.back.map((r) => [r.sessionId, r.state])).toEqual([["f", "Reviewing · agent finished"]]);
     expect(rows.failed.map((r) => r.sessionId)).toEqual(["g"]);
     expect(rows.finished.map((r) => [r.sessionId, r.state])).toEqual([["a", "Ended · no Work"]]);
+  });
+
+  test("one row per Work however many of its Workers ran here: its most pressing one, with how many tried", () => {
+    const gate = (sessionId: string) => work({ sessionId, workId: "w-gate", title: "Atlas gate", status: "waiting", label: "Ready" });
+    const rows = computerWorkRows([
+      worker({ id: "rw-a6", status: "failed", updated_at: 1 }),
+      worker({ id: "rw-a4", status: "done", updated_at: 2 }),
+      worker({ id: "rw-x", status: "done", updated_at: 3 }),
+      worker({ id: "rw-y", status: "done", updated_at: 0 }),
+    ], (id) => (id === "rw-a6" || id === "rw-a4" ? gate(id) : id === "rw-x" ? null : undefined));
+    expect(rows.back).toMatchObject([{ sessionId: "rw-a4", workId: "w-gate", title: "Atlas gate", state: "Ready · agent finished · 2 attempts", attempts: 2, at: 2 }]);
+    // No Work known: each Worker is its own row, never merged by a title.
+    expect(rows.finished.map((r) => r.sessionId)).toEqual(["rw-x", "rw-y"]);
+    // A Work tried again while its new Worker runs: the row is the running one.
+    const running = computerWorkRows([
+      worker({ id: "rw-a6", status: "failed", updated_at: 5 }),
+      worker({ id: "rw-a7", status: "running", summary: "Rerunning the unit suites", updated_at: 4 }),
+    ], (id) => work({ sessionId: id, workId: "w-gate", status: "running", label: "Working" }));
+    expect(running.working).toMatchObject([{ sessionId: "rw-a7", state: "Working · 2 attempts", doing: "Rerunning the unit suites", at: 5 }]);
+    expect(running.back).toEqual([]);
   });
 });
 

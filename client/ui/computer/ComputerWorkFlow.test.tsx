@@ -33,27 +33,39 @@ describe("From a computer to the Work done there, and back", () => {
     await app.press(`id:peer-${MINI_A}`);
     await app.waitFor("id:computer-detail");
     expect(app.shows("id:computer-detail-needs >> id:computer-work-rw-a2")).toBe(true);
-    // Back from its Workers, waiting on the person's decision: shown, not folded; the failed first try in red words.
+    // Results to review, waiting on the person's decision: shown, not folded. One Work tried twice is one row (round 3):
+    // its newest Worker's state and how many tried; the failed first try is on its page.
     await app.waitFor("id:computer-detail-back >> id:computer-work-rw-a4");
-    expect(app.texts()).toContain("Ready · agent finished");
-    expect(app.texts()).toContain("Ready · agent failed");
-    expect(app.texts()).toContain(GATE_TITLE);
+    expect(app.texts()).toContain("Results to review");
+    expect(app.texts()).toContain("Ready · agent finished · 2 attempts");
+    expect(app.shows("id:computer-work-rw-a6")).toBe(false);
+    expect(app.texts().filter((t) => t === GATE_TITLE)).toHaveLength(1);
+    // What the person handles, what runs and what came back lead; how this app reaches it is under them.
+    const order = app.texts();
+    expect(order.indexOf("Needs you")).toBeLessThan(order.indexOf("Results to review"));
+    expect(order.indexOf("Results to review")).toBeLessThan(order.indexOf("Connection"));
 
     await app.press("id:computer-work-rw-a4");
     await app.waitFor("id:work-title", { timeout: 10_000 });
     expect(app.texts()).toContain(GATE_TITLE);
-    // First: what it is for, then each Worker's report (the second Worker's first), then what it produced.
+    // First: what it is for, then the newest report (the second Worker's), then what it produced; the first
+    // Worker's failed report opens in place under it.
     await app.waitFor("id:work-result >> id:work-report", { timeout: 10_000 });
     expect(app.texts()).toContain("Run the full gate on Lab-Mini and say what is red, with the cause of each.");
-    expect(app.count("id:work-report")).toBe(2);
-    expect(app.texts()).toContain("Reports");
+    expect(app.count("id:work-report")).toBe(1);
+    expect(app.texts()).toContain("Latest report");
+    expect(app.texts().some((t) => t.startsWith("Gate ran: setup, typecheck and mobile green"))).toBe(true);
+    expect(app.texts().some((t) => t.startsWith("Stopped before the unit suites"))).toBe(false);
+    expect(app.texts().some((t) => t.startsWith("Reported "))).toBe(true);
+    await app.press("id:work-earlier-reports");
+    await app.waitFor("id:work-earlier-report");
     const texts = app.texts();
     const second = texts.findIndex((t) => t.startsWith("Gate ran: setup, typecheck and mobile green"));
     const first = texts.findIndex((t) => t.startsWith("Stopped before the unit suites"));
-    expect(second).toBeGreaterThan(-1);
     expect(first).toBeGreaterThan(second);
-    expect(texts.some((t) => t.startsWith("Reported "))).toBe(true);
     expect(texts.some((t) => t.startsWith("Failed "))).toBe(true);
+    await app.press("id:work-earlier-reports");
+    await app.waitUntil(() => app.count("id:work-earlier-report") === 0);
     // The Workers ran on the Mini and ended: no Session link leads to an empty terminal.
     expect(app.count("id:work-report >> id:work-thread-session")).toBe(0);
     // The decision comes after what it is about.

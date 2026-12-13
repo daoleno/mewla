@@ -74,9 +74,10 @@ function stateWords(entry: ComputerEntry): { word: string; tone: StateTone } {
 }
 
 /**
- * One computer's page, the same whatever way it is reached: its state, how this app uses it and what it can do from
- * here (use it, pair it), the Work Brain runs there (what asks you, what runs, what came back, what failed, then
- * what ended, folded), its load (folded), and its settings. Opening it never switches computers.
+ * One computer's page, the same whatever way it is reached: its state, what only the person can mend (it refused the
+ * computer in use, it forgot this app), the Work Brain runs there (what asks you, what runs, the results to review,
+ * what failed, then what ended, folded; one row per Work), then how this app uses it and what it can do from here
+ * (use it, pair it), its load (folded), and its settings. Opening it never switches computers.
  */
 export function ComputerDetail(props: { computerKey: string }) {
   const entry = () => computerEntry(props.computerKey, { servers: servers(), currentId: current()?.id, view: computersView(), checks: checks() });
@@ -228,23 +229,26 @@ export function ComputerDetail(props: { computerKey: string }) {
       </View>
 
       <If when={entry()} else={<If when={!unheard()}><Section><Row testID="computer-detail-gone" title="This computer is no longer paired or used from here" subtitle="It was removed, or the computer in use no longer reaches it." /></Section></If>}>{(e) => <>
-        {/* How this app uses it, and the one thing it can do about that. */}
-        <Section title="Connection" testID="computer-detail-use">
-          <If when={e().reach === "current"}><Row testID="computer-detail-in-use" lead={tile("check-circle")} title="In use on this app" /></If>
-          <If when={canSwitch(e().reach)}><Row testID="computer-detail-paired" lead={tile("link")} title="Paired with this app"
-            trailing={<RowButton testID="computer-detail-switch" label="Use" accessibilityLabel={`Use ${e().name}`} onPress={() => useComputer(e())} />} /></If>
+        {/* What only the person can mend, first: it said no to the computer in use, or it no longer knows this app. */}
+        <If when={e().reach === "none" || ((e().reach === "via" || e().reach === "both") && e().peer?.lets === false)}><Section testID="computer-detail-attention">
           <If when={e().reach === "none"}><Row testID="computer-detail-pair-again" lead={tile("alert-circle")} title="It no longer knows this app" subtitle="Pair it again to use it." chevron onPress={() => nav.push({ name: "pair" })} /></If>
-          {/* What the computer in use can do with it (start Workers there, read its files), and what only pairing this
-              app with it gives (use it directly: switch to it, its terminals, its screen). Its no, when it said no. */}
-          <If when={(e().reach === "via" || e().reach === "both") && e().peer?.lets !== false}><Row testID="computer-detail-via" lead={tile("git-network")} title={`Brain on ${current()?.name || "the computer in use"} can run Workers here`} /></If>
           <If when={(e().reach === "via" || e().reach === "both") && e().peer?.lets === false}><Row testID="computer-detail-refused" lead={tile("alert-circle")}
             title={`It no longer lets ${current()?.name || "the computer in use"} run Workers here`}
-            below={<View selectable class="mt-1 gap-0.5">
-              <Text class="text-sub text-muted-foreground">{`To allow it again, on ${e().name}:`}</Text>
-              <Text testID="computer-detail-refused-command" class="font-mono text-code">{`mewla computers allow ${current()?.name || "<computer>"}`}</Text>
+            below={<View class="mt-1 gap-2">
+              {/* What this app can do about it first: its settings hold the Allow when it is paired here; else pair it. */}
+              <If when={e().server} else={<View class="gap-2">
+                  <Text class="text-sub text-muted-foreground">{`Pair ${e().name} with this app to allow it from here, or allow it in Mewla on ${e().name}.`}</Text>
+                  <View class="flex-row"><RowButton testID="computer-detail-refused-pair" label="Pair" accessibilityLabel={`Pair ${e().name} with this app`} onPress={() => nav.push({ name: "pair" })} /></View>
+                </View>}>{(s) => <View class="gap-2">
+                  <Text class="text-sub text-muted-foreground">{`Allow ${current()?.name || "the computer in use"} again in ${e().name}'s settings.`}</Text>
+                  <View class="flex-row"><RowButton testID="computer-detail-refused-allow" label="Open settings" accessibilityLabel={`Open ${e().name}'s settings to allow ${current()?.name || "the computer in use"}`} onPress={() => nav.push({ name: "settings-computer", id: s().id })} /></View>
+                </View>}</If>
+              <View selectable class="gap-0.5">
+                <Text class="text-caption text-muted-foreground">{`Or on ${e().name}, in a terminal:`}</Text>
+                <Text testID="computer-detail-refused-command" class="font-mono text-code">{`mewla computers allow ${current()?.name || "<computer>"}`}</Text>
+              </View>
             </View>} /></If>
-          <If when={e().reach === "via"}><Row testID="computer-detail-pair" lead={tile("qr-code")} title="Pair with this app" subtitle="To use it directly: its terminals and screen" chevron onPress={() => nav.push({ name: "pair" })} /></If>
-        </Section>
+        </Section></If>
 
         <If when={rows().needs.length}><Section title="Needs you" testID="computer-detail-needs">
           <Each of={rows().needs} key={(row) => row.sessionId}>{(row) => <WorkRow row={row()} />}</Each>
@@ -252,7 +256,7 @@ export function ComputerDetail(props: { computerKey: string }) {
         <If when={rows().working.length}><Section title="Working" testID="computer-detail-working">
           <Each of={rows().working} key={(row) => row.sessionId}>{(row) => <WorkRow row={row()} />}</Each>
         </Section></If>
-        <If when={rows().back.length}><Section title="Back" testID="computer-detail-back">
+        <If when={rows().back.length}><Section title="Results to review" testID="computer-detail-back">
           <Each of={rows().back} key={(row) => row.sessionId}>{(row) => <WorkRow row={row()} />}</Each>
         </Section></If>
         <If when={rows().failed.length}><Section title="Failed" testID="computer-detail-failed">
@@ -266,6 +270,17 @@ export function ComputerDetail(props: { computerKey: string }) {
         </Section></If>
         <If when={!list().length && e().reach !== "direct" && e().reach !== "none"}><Section testID="computer-detail-no-work">
           <Row title="No Work from Brain on it" />
+        </Section></If>
+
+        {/* How this app uses it, and the one thing it can do about that: routine, under its Work. */}
+        <If when={e().reach !== "none"}><Section title="Connection" testID="computer-detail-use">
+          <If when={e().reach === "current"}><Row testID="computer-detail-in-use" lead={tile("check-circle")} title="In use on this app" /></If>
+          <If when={canSwitch(e().reach)}><Row testID="computer-detail-paired" lead={tile("link")} title="Paired with this app"
+            trailing={<RowButton testID="computer-detail-switch" label="Use" accessibilityLabel={`Use ${e().name}`} onPress={() => useComputer(e())} />} /></If>
+          {/* What the computer in use can do with it (start Workers there, read its files), and what only pairing this
+              app with it gives (use it directly: switch to it, its terminals, its screen). */}
+          <If when={(e().reach === "via" || e().reach === "both") && e().peer?.lets !== false}><Row testID="computer-detail-via" lead={tile("git-network")} title={`Brain on ${current()?.name || "the computer in use"} can run Workers here`} /></If>
+          <If when={e().reach === "via"}><Row testID="computer-detail-pair" lead={tile("qr-code")} title="Pair with this app" subtitle="To use it directly: its terminals and screen" chevron onPress={() => nav.push({ name: "pair" })} /></If>
         </Section></If>
 
         {/* Its load: one line, the tiles under it. Only what it said while online; nothing from before. */}

@@ -70,8 +70,33 @@ describe("Computers the current one uses that this app is not paired with", () =
     await app.press(`id:peer-${MINI}`);
     await app.waitFor("id:computer-detail-refused");
     expect(app.texts()).toContain("It no longer lets Desk run Workers here");
-    expect(app.texts()).toContain("To allow it again, on Lab-Mini:");
-    expect(app.texts()).toContain("mewla computers allow Desk");
+    // What this app can do first (pair it here, where its settings hold the Allow); the command after, for its terminal.
+    const texts = app.texts();
+    expect(texts.indexOf("Pair Lab-Mini with this app to allow it from here, or allow it in Mewla on Lab-Mini.")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
+    expect(app.shows("id:computer-detail-refused-pair")).toBe(true);
     expect(app.shows("id:computer-detail-via")).toBe(false);
+    // It leads the page: above the Work and the routine connection rows.
+    expect(texts.indexOf("It no longer lets Desk run Workers here")).toBeLessThan(texts.indexOf("Connection"));
+    await app.press("id:computer-detail-refused-pair");
+    // Pair opens (the harness draws no pairing screen): the refused page is left.
+    await app.waitUntil(() => !app.shows("id:computer-detail-refused"));
+  }, 20_000);
+
+  test("refused by one this app is paired with too: its settings, where the Allow is, come before the command", async () => {
+    const refused = { ...message, computers: [{ ...message.computers[0]!, allowed_there: false }, message.computers[1]!] } as typeof message;
+    const mini = { id: "s2", name: "Lab-Mini", url: "ws://mini.test:9877/ws", daemonId: MINI, daemonPublicKey: "c".repeat(64), transportKind: "manual" };
+    const withMini = host(refused);
+    withMini.params.servers = [mini] as never[];
+    const app = await open(HARNESS, { host: withMini, storage: { "mewla:v3:servers": JSON.stringify([desk]) }, network: { "GET http://desk.test:9877/auth-check": { status: 200 } } });
+    // Paired here too: it is the app's own row, and its page the same page.
+    await app.waitFor("id:computer-s2", { timeout: 10_000 });
+    await app.press("id:computer-s2");
+    await app.waitFor("id:computer-detail-refused");
+    const texts = app.texts();
+    expect(texts.indexOf("Allow Desk again in Lab-Mini's settings.")).toBeGreaterThan(-1);
+    expect(texts.indexOf("Allow Desk again in Lab-Mini's settings.")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
+    expect(app.shows("id:computer-detail-refused-pair")).toBe(false);
+    await app.press("id:computer-detail-refused-allow");
+    await app.waitUntil(() => !app.shows("id:computer-detail-refused"));
   }, 20_000);
 });
