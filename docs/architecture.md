@@ -193,7 +193,10 @@ a block marker so far, like `-`, `1.` or `|---`, or a code fence's line not yet
 whole; a trailing `*`, `_`, `` ` ``, `[` with no text after it; a mermaid
 block and all after it), frozen when the reply is cut off, so a partial is
 always a prefix of the final text and never shrinks (a row whose text cannot
-be read as a prefix keeps what it showed). The
+be read as a prefix keeps what it showed). What a row showed is kept per
+reply of the hub (its reply id and stream key, `liveShownKey`), so a Session
+never shows another Session's text whose stream key is the same (two Codex
+providers can give their messages the same id). The
 key is `stream_key`, `<message.id>:<text-block ordinal>`, which the final
 transcript event carries too: the client keys the row by it, so the final
 takes the partial's place without a remount, and the partial is dropped once
@@ -234,10 +237,17 @@ Codex's replies come from the app-server Mewla starts beside each Codex it
 launches or resumes (Brain's host included; `codex --remote` against
 `codex app-server --listen unix://…`). The daemon's follower of that server
 (`cmd/mewla/codex_events.go`, a second client attached with `thread/resume`)
-hands each notification to `codex.Replies`: `item/started` of an
-`agentMessage` of the Session's own thread opens a `livetext.Stream` under the
-Session, each `item/agentMessage/delta` adds its text, and `item/completed`
-completes it. Only agent messages are read: reasoning, command output, plans,
+hands each notification to `codex.Replies`. A message is its thread, turn
+and item ids together, and every event is placed by all three: `item/started`
+of an `agentMessage` of the Session's own thread opens a `livetext.Stream`
+under the Session, each `item/agentMessage/delta` of the same thread, turn and
+item adds its text, and that message's `item/completed` completes it. An event
+missing any of the three ids, or of a turn that already ended or another
+thread, is not read (the message then shows only as its final row); an
+`error` or `turn/completed` ends only its own turn's messages, so a late event
+of an earlier turn never drops the current answer, and the same item id in
+another turn is another message. When the Session's thread changes, the old
+thread's messages go, finished ones included. Only agent messages are read: reasoning, command output, plans,
 tool arguments and another thread's (a subagent's) messages are not, and a
 message whose `item/started` came before the follower attached is not read at
 all (no text missing its beginning; its final row lands as before). A message

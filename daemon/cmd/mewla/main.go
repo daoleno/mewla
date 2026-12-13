@@ -2413,7 +2413,7 @@ func printBrainUsage(w io.Writer) {
 	fmt.Fprintln(w, "  objective      Show, set, or clear the current chat's objective (the App's goal line)")
 	fmt.Fprintln(w, "  executors      List configured executors and the Brain host")
 	fmt.Fprintln(w, "  use            Switch the Brain host executor")
-	fmt.Fprintln(w, "  live-text      Show a Claude Brain's reply in Chat while it is written: on, off or status")
+	fmt.Fprintln(w, "  live-text      Show a reply in Chat while it is written (Brain, Codex and Pi Sessions): on, off or status")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Examples:")
 	fmt.Fprintln(w, "  mewla brain workspace --json")
