@@ -247,8 +247,21 @@ missing any of the three ids, or of a turn that already ended or another
 thread, is not read (the message then shows only as its final row); an
 `error` or `turn/completed` ends only its own turn's messages, so a late event
 of an earlier turn never drops the current answer, and the same item id in
-another turn is another message. When the Session's thread changes, the old
-thread's messages go, finished ones included. Only agent messages are read: reasoning, command output, plans,
+another turn is another message. What is known of turns is the Session's
+current thread's: when it changes (the mapper's thread, which a subagent's or
+a title's thread does not change), the old thread's messages go, finished ones
+included, and a turn of the new thread is named by its own prompt and ended by
+its own end, whatever ids the old one used. Only a turn that can still be
+running shows: once the running turn is known (`turn/started`, or the attach
+naming the turn `inProgress`), a late start of any other turn is not read, and
+a turn the attach reports completed, interrupted, failed or without a status
+stays over. An attach that answers after a newer `turn/started` leaves that
+turn the running one. Codex passes the provider's message id through to its
+rollout unchanged (two turns can carry one id if the provider repeats it): the
+reader shows a response item read again within its turn once, and the same id
+in a later turn as a row of its own with no stream key, so the first reply
+keeps its row and key; that later reply's live text never shows, since its key
+is the first reply's. Only agent messages are read: reasoning, command output, plans,
 tool arguments and another thread's (a subagent's) messages are not, and a
 message whose `item/started` came before the follower attached is not read at
 all (no text missing its beginning; its final row lands as before). A message
