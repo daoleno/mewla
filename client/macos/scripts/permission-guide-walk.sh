@@ -153,7 +153,15 @@ help_checks() {
   kill "$target" 2>/dev/null; wait "$target" 2>/dev/null
   if [[ -s "$drop" ]]; then
     [[ "$(head -1 "$drop")" == "$app" ]] && verdict ok "$1: the panel's icon dragged carries this app's own file (compared, the same)"       || verdict NOT "$1: the drag carried another file"
-  else verdict info "$1: nothing reached the drop target (the runner's event stream may not drag): drag not proven here"; fi
+  else
+    verdict info "$1: nothing reached the drop target (the runner's event stream may not drag): drag not proven here"
+    # A drag the synthetic events left open (run 49154098085: a full-screen drag window of Mewla's stayed, and the app
+    # could not be quit after) is ended the way a person would: Escape, then the button let go.
+    "$work/key" 53
+    "$work/mousedrag" 54 380 54 380 0 40 >/dev/null 2>&1 || true
+    sleep 1
+    windows | grep -qE '^(Mewla|Mewla Dev)\|500\|' && say "$1: a drag window is still up after Escape" || say "$1: no drag left open"
+  fi
   shot "dragged-$1"
 }
 # Windows on screen now that are neither Mewla's, System Settings' nor the desktop's own (macOS's dialog, if any).
