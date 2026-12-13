@@ -76,8 +76,10 @@ const elsewhere = {
   worker_sessions: [{ session_id: "rw-9", name: "gate-9", provider: "claude", state: "done", live: false, joined_at: at(1), ended_at: at(30), updated_at: at(30) }],
   progress: { stage: "done", percent: 100, outcomes: [{ id: "o1", text: "Gate ran on Lab-Mini", weight: 1, state: "done" }] },
   deliverables: [
-    { key: `computer:${MINI}:${REMOTE_PATH}`, kind: "document", path: REMOTE_PATH, name: "F-9-remote.md", at: at(30), computer: MINI, computer_name: "Lab-Mini" },
-    { key: "computer:name:Old-Mini:/srv/lab/r9/shot.png", kind: "image", path: "/srv/lab/r9/shot.png", name: "shot.png", at: at(29), computer_name: "Old-Mini" },
+    { key: `computer:${MINI}:${REMOTE_PATH}`, kind: "document", remote_path: REMOTE_PATH, name: "F-9-remote.md", at: at(30), computer: MINI, computer_name: "Lab-Mini" },
+    { key: "computer:name:Old-Mini:/srv/lab/r9/shot.png", kind: "image", remote_path: "/srv/lab/r9/shot.png", name: "shot.png", at: at(29), computer_name: "Old-Mini" },
+    // An entry that says it is elsewhere yet carries a path here is never opened as this computer's.
+    { key: `computer:${MINI}:/srv/lab/r9/odd.md`, kind: "document", path: "/srv/lab/r9/odd.md", name: "odd.md", at: at(28), computer: MINI, computer_name: "Lab-Mini" },
   ],
   thread: [{ id: "r9", kind: "worker", at: at(30), session_id: "rw-9", name: "gate-9", state: "done", text: `R-9 Report in ${REMOTE_PATH}. L-9 closes it.` }],
 };
@@ -173,6 +175,9 @@ describe("A judged Work's report and files (computers round 3)", () => {
     });
     await openWork(app, "w-remote");
     await app.waitFor("id:work-report-section >> id:work-deliverable-document");
+    // One file elsewhere that came with a path here is left out, not offered as this computer's.
+    expect(app.count("id:work-report-section >> id:work-deliverable-document")).toBe(1);
+    expect(app.texts().some((t) => t.includes("odd.md"))).toBe(false);
     // No picture of another computer is loaded to draw the list.
     expect(app.host.posts().some((p) => JSON.stringify(p).includes("/srv/lab/r9/shot.png") && JSON.stringify(p).includes("codex_asset"))).toBe(false);
     await app.press("id:work-report-section >> id:work-deliverable-document");

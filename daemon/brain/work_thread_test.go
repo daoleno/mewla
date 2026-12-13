@@ -379,13 +379,65 @@ func TestARemoteWorkersFilesAreThatComputersNeverThisOnes(t *testing.T) {
 			t.Fatalf("remote file carries what was read here or lacks its computer: %+v", d)
 		}
 	}
-	if d := byKey["computer:"+mini+":"+local]; d.Path != local {
-		t.Fatalf("path is that computer's own: %+v", d)
+	if d := byKey["computer:"+mini+":"+local]; d.RemotePath != local || d.Path != "" {
+		t.Fatalf("path is that computer's own, never this one's: %+v", d)
 	}
 	for _, d := range got {
 		if d.Key == local || d.Key == "/NOTES.md" || d.Kind == DeliverablePullRequest || d.Kind == DeliverableFolder {
 			t.Fatalf("read on this computer, a cut path, or this computer's repository: %+v", d)
 		}
+	}
+}
+
+// On the wire a file on another computer has no "path": an app from before
+// (0.4.75) opens a "path" on this computer and reads an image's "path" as a
+// picture here, so it leaves out what it cannot tell is elsewhere, and its
+// proof key, which names nothing it kept, is skipped. A file here keeps its
+// "path" (REVIEW-2577cbc20: an old app opened the other computer's report and
+// picture here).
+func TestAFileOnAnotherComputerHasNoPathOnTheWire(t *testing.T) {
+	root := t.TempDir()
+	doc, picture := filepath.Join(root, "lab", "GATE.md"), filepath.Join(root, "lab", "photo.png")
+	writeFile(t, doc, "# here")
+	writeFile(t, picture, "png")
+	base := time.Date(2026, 12, 14, 1, 0, 0, 0, time.UTC)
+	const mini = "7f3a000000000000000000000000000000000000000000000000000000000001"
+	resolver := deliverableResolver{home: root, workspace: filepath.Join(root, "workspace")}
+	got := resolver.resolve([]deliverableMention{
+		{itemID: "here", at: base, cwd: root, texts: []string{"Wrote " + doc + " and " + picture}},
+		{itemID: "mini", at: base.Add(time.Minute), cwd: "/srv/rig", computer: mini, computerName: "Lab-Mini", texts: []string{"Wrote " + doc + " and " + picture}},
+		{itemID: "old", at: base.Add(2 * time.Minute), cwd: "/srv/rig", computerName: "Lab-Mini", texts: []string{"Wrote " + doc + " and " + picture}},
+	}, nil)
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire []map[string]any
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]map[string]any{}
+	for _, d := range wire {
+		keys[d["key"].(string)] = d
+		_, hasPath := d["path"]
+		_, elsewhere := d["computer"]
+		_, named := d["computer_name"]
+		if elsewhere || named {
+			if hasPath || d["remote_path"] == nil {
+				t.Fatalf("a file on another computer carries a path an app from before opens here: %s", raw)
+			}
+		} else if !hasPath {
+			t.Fatalf("a file here lost its path: %s", raw)
+		}
+	}
+	for _, key := range []string{doc, picture, "computer:" + mini + ":" + doc, "computer:" + mini + ":" + picture,
+		"computer:name:Lab-Mini:" + doc, "computer:name:Lab-Mini:" + picture} {
+		if keys[key] == nil {
+			t.Fatalf("missing %s in %s", key, raw)
+		}
+	}
+	if keys[doc]["path"] != doc || keys[picture]["kind"] != DeliverableImage || keys["computer:"+mini+":"+picture]["remote_path"] != picture {
+		t.Fatalf("wire = %s", raw)
 	}
 }
 

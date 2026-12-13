@@ -73,8 +73,8 @@ function Chip(props: { testID: string; label: string; name: string; onPress: () 
 /** Opens a deliverable where it is read: a picture in the viewer, a pull request or page in the browser, a file in its preview. */
 export function openDeliverable(d: WorkDeliverable, open: DeliverableOpen): void {
   if (deliverableElsewhere(d)) {
-    if (!d.path) return;
-    return d.computer ? open.remote(d.computer, d.path) : open.unpinned(d.computer_name ?? "");
+    if (!d.remote_path) return;
+    return d.computer ? open.remote(d.computer, d.remote_path) : open.unpinned(d.computer_name ?? "");
   }
   if (d.kind === "image" && d.path) return open.picture(d.path);
   if (d.kind === "pull_request" || d.kind === "page") return void (d.url && open.url(d.url));

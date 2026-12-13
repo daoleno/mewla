@@ -74,12 +74,16 @@ type WorkDeliverable struct {
 	// From is the thread item that last named it.
 	From string `json:"from,omitempty"`
 	// Computer is the pinned id of the other computer a file is on (its
-	// Worker ran there), ComputerName that computer's name: Path is then
-	// that computer's own, never looked up or read on this one. The app
-	// opens it by the id (a "<computer>:<path>" read, which that computer
-	// allows or refuses); with no id known it says it cannot.
+	// Worker ran there), ComputerName that computer's name, RemotePath the
+	// file's path there: never looked up or read on this one. Such a file
+	// has no Path, so an app from before (it opens a Path here and reads an
+	// image's Path as a picture of this computer) leaves it out, and its
+	// Key still names it for an outcome's proof. The app opens it by the id
+	// (a "<computer>:<path>" read, which that computer allows or refuses);
+	// with no id known it says it cannot.
 	Computer     string `json:"computer,omitempty"`
 	ComputerName string `json:"computer_name,omitempty"`
+	RemotePath   string `json:"remote_path,omitempty"`
 }
 
 // deliverableMention is one text of the thread that may name deliverables.
@@ -305,7 +309,7 @@ func remoteFileDeliverables(text string, m deliverableMention) []WorkDeliverable
 		if owner == "" {
 			owner = "name:" + m.computerName
 		}
-		out = append(out, WorkDeliverable{Key: "computer:" + owner + ":" + remote, Kind: kind, Path: remote, Name: path.Base(remote),
+		out = append(out, WorkDeliverable{Key: "computer:" + owner + ":" + remote, Kind: kind, RemotePath: remote, Name: path.Base(remote),
 			At: m.at, From: m.itemID, Computer: m.computer, ComputerName: m.computerName})
 	}
 	stripped := anyURL.ReplaceAllString(text, " ")
