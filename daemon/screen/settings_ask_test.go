@@ -22,8 +22,12 @@ func TestSettingsAskMacOSFirstOnceThenTheList(t *testing.T) {
 		{"a double press before macOS listed Mewla: nothing", false, true, 200 * time.Millisecond, settingsLeave},
 	}
 	for _, c := range cases {
-		if got := settingsFirst(c.listed, c.asked, c.ago); got != c.want {
+		if got := settingsFirst(c.listed, c.asked, c.ago, false); got != c.want {
 			t.Errorf("%s: got %d, want %d", c.name, got, c.want)
+		}
+		// macOS's dialog on screen (for this permission or the other): nothing, however long ago the request was.
+		if got := settingsFirst(c.listed, c.asked, c.ago, true); got != settingsLeave {
+			t.Errorf("%s, a dialog up: got %d, want nothing", c.name, got)
 		}
 	}
 	if settingsAfterRequest(true) != settingsLeave {
@@ -36,15 +40,54 @@ func TestSettingsAskMacOSFirstOnceThenTheList(t *testing.T) {
 
 func TestScreensGuideNeverOpensSettingsUnderMacOSDialog(t *testing.T) {
 	// Listed only by this request: macOS's dialog is up, its button leads.
-	if guideOpens(false, true, 8*time.Second) {
+	if guideOpens(false, true, 8*time.Second, false, false) {
 		t.Error("opened System Settings under macOS's dialog")
 	}
 	// Listed before (a dialog macOS will not show again) or not listed at all: the list.
-	if !guideOpens(true, true, 8*time.Second) || !guideOpens(false, false, 8*time.Second) {
+	if !guideOpens(true, true, 8*time.Second, false, false) || !guideOpens(false, false, 8*time.Second, false, false) {
 		t.Error("the list did not open where macOS shows nothing")
 	}
-	// Listed by the request but no answer for long: no dialog shown, or left; the list after all.
-	if !guideOpens(false, true, guideNoDialog) {
+	// Listed by the request, no dialog seen for long: none shown; the list after all.
+	if !guideOpens(false, true, guideNoDialog, false, false) {
 		t.Error("nothing opened where macOS listed Mewla and showed no dialog")
+	}
+	// The hosted macOS 26 run (12-14): the dialog stayed over a minute. Up: never, by any clock.
+	for _, waited := range []time.Duration{8 * time.Second, guideNoDialog, 5 * time.Minute} {
+		if guideOpens(false, true, waited, true, true) || guideOpens(true, false, waited, true, false) {
+			t.Errorf("opened System Settings under macOS's dialog after %s", waited)
+		}
+	}
+	// Seen and gone: Open System Settings opened the list, or Deny was the answer. Nothing more.
+	if guideOpens(false, true, guideNoDialog, false, true) {
+		t.Error("opened System Settings after the person answered macOS's dialog")
+	}
+}
+
+func TestMacOSDialogIsKnownByItsWindowsOwner(t *testing.T) {
+	if !dialogOwnerOn([]string{"Finder", "universalAccessAuthWarn"}) || !dialogOwnerOn([]string{"UserNotificationCenter"}) {
+		t.Error("macOS's permission dialog not seen")
+	}
+	if dialogOwnerOn([]string{"System Settings", "Mewla", "Dock"}) || dialogOwnerOn(nil) {
+		t.Error("a dialog seen where none is")
+	}
+}
+
+func TestScreensGuideAsksOnePermissionAtATime(t *testing.T) {
+	cases := []struct {
+		name    string
+		missing string
+		asked   bool
+		dialog  bool
+		want    bool
+	}{
+		{"the first missing, not asked, no dialog: asked", "screen_recording", false, false, true},
+		{"asked already: not again", "screen_recording", true, false, false},
+		{"another's dialog up: wait for it", "accessibility", false, true, false},
+		{"the next once the first is done and its dialog gone", "accessibility", false, false, true},
+	}
+	for _, c := range cases {
+		if got := guideAsks(c.missing, c.asked, c.dialog); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
 	}
 }

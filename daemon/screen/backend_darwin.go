@@ -390,25 +390,14 @@ func containingApp(executable string) string {
 	return ""
 }
 
-// RequestPermissions shows macOS's own prompts, then guides the person at the
-// computer through whatever is still missing: System Settings opens only for a
-// permission macOS showed no dialog for (guideOpens).
+// RequestPermissions guides the person at the computer through the
+// permissions Screen still lacks (guide): macOS's own request for each, one at
+// a time, and System Settings only for one macOS showed no dialog for
+// (guideOpens), never under a dialog of macOS's.
 func (b *macBackend) RequestPermissions(context.Context) {
 	if loadMac() != nil {
 		return
 	}
-	ask := func(permission string, granted bool) {
-		if granted {
-			return
-		}
-		b.mu.Lock()
-		b.listedBefore[permission] = tccListed(tccServices[permission])
-		b.asked[permission] = time.Now()
-		b.mu.Unlock()
-		requestPermission(permission)
-	}
-	ask(permScreenRecording, mac.CGPreflightScreenCaptureAccess())
-	ask(permAccessibility, mac.AXIsProcessTrusted())
 	b.mu.Lock()
 	if b.guiding {
 		b.mu.Unlock()
@@ -417,6 +406,23 @@ func (b *macBackend) RequestPermissions(context.Context) {
 	b.guiding = true
 	b.mu.Unlock()
 	go b.guide()
+}
+
+// dialogUp is whether a dialog of macOS's (a permission request) is on screen
+// now, by its window's owner; false where the windows cannot be listed.
+func dialogUp() bool {
+	if !loadApps() {
+		return false
+	}
+	onScreen, err := windowInfos(cgWindowListOnScreenOnly | cgWindowListExcludeDesktop)
+	if err != nil {
+		return false
+	}
+	owners := make([]string, 0, len(onScreen))
+	for _, w := range onScreen {
+		owners = append(owners, w.Name)
+	}
+	return dialogOwnerOn(owners)
 }
 
 const (
@@ -438,7 +444,10 @@ func (b *macBackend) guide() {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), guideLimit)
 	defer cancel()
-	started := time.Now()
+	// This guide's own requests (when each was made) and the dialogs it saw
+	// after them, by permission.
+	askedAt := map[string]time.Time{}
+	dialogSeen := map[string]bool{}
 	opened := map[string]bool{}
 	for {
 		own, live := livePermissions(ctx)
@@ -465,11 +474,27 @@ func (b *macBackend) guide() {
 			}
 			return
 		}
+		up := dialogUp()
+		at, asked := askedAt[missing]
+		if guideAsks(missing, asked, up) {
+			b.mu.Lock()
+			b.listedBefore[missing] = tccListed(tccServices[missing])
+			b.asked[missing] = time.Now()
+			b.mu.Unlock()
+			askedAt[missing] = time.Now()
+			logger.Info("permission: Screen's guide asks macOS", slog.String("permission", missing))
+			requestPermission(missing)
+		} else if !asked && up {
+			logger.Info("permission: a dialog of macOS's is up; Screen's guide waits before asking", slog.String("permission", missing))
+		}
+		if asked && up {
+			dialogSeen[missing] = true
+		}
 		b.mu.Lock()
 		before := b.listedBefore[missing]
 		b.mu.Unlock()
-		// Never under macOS's own dialog: only where it showed none (guideOpens).
-		if !opened[missing] && time.Since(started) >= guidePrompt && guideOpens(before, tccListed(tccServices[missing]), time.Since(started)) {
+		// Never under macOS's own dialog, nor after the person answered one: only where it showed none (guideOpens).
+		if asked && !opened[missing] && time.Since(at) >= guidePrompt && guideOpens(before, tccListed(tccServices[missing]), time.Since(at), up, dialogSeen[missing]) {
 			opened[missing] = true
 			pane := map[string]string{permScreenRecording: "Privacy_ScreenCapture", permAccessibility: "Privacy_Accessibility"}[missing]
 			if err := b.openPane(ctx, pane); err != nil {
@@ -546,14 +571,14 @@ func (b *macBackend) askFirst(ctx context.Context, permission string) bool {
 	}
 	b.mu.Lock()
 	at, asked := b.asked[permission]
-	step := settingsFirst(tccListed(service), asked, time.Since(at))
+	step := settingsFirst(tccListed(service), asked, time.Since(at), dialogUp())
 	if step == settingsRequest {
 		b.asked[permission] = time.Now()
 	}
 	b.mu.Unlock()
 	switch step {
 	case settingsLeave:
-		logger.Info("permission: macOS's dialog was just shown; opening nothing under it", slog.String("permission", permission))
+		logger.Info("permission: macOS's dialog is up (or was just asked for); opening and asking nothing under it", slog.String("permission", permission))
 		return true
 	case settingsOpen:
 		return false
