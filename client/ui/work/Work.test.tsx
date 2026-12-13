@@ -619,12 +619,19 @@ describe("Brain's Work", () => {
     expect(texts.indexOf("S8 相关用例在 main 上转为通过")).toBeLessThan(texts.indexOf("每条付款链的全链路证明通过"));
     expect(app.count("id:work-outcome")).toBe(1);
     expect(app.count("id:work-outcome-done")).toBe(2);
-    // Each outcome's proof at its right; the page no outcome claims stays in Process; no report on the page.
+    // Each outcome's proof at its right; under the checklist (round 3): the latest report, and the one file no
+    // outcome claims, each one tap away; the files an outcome names are not listed twice.
     expect(app.count("id:work-proof-pull_request")).toBe(1);
     expect(app.count("id:work-proof-document")).toBe(1);
     expect(app.count("id:work-proof-page")).toBe(0);
     expect(app.texts()).toContain("#101");
-    expect(app.texts().some((t) => t.includes("Merged #101"))).toBe(false);
+    const after = app.texts();
+    expect(after.indexOf("Latest report")).toBeGreaterThan(after.indexOf("在 RESULT.md 写入结果段"));
+    expect(after.indexOf("Merged #101; RESULT.md written.")).toBeGreaterThan(after.indexOf("Latest report"));
+    expect(app.count("id:work-report")).toBe(1);
+    expect(app.count("id:work-deliverable-page")).toBe(1);
+    expect(app.count("id:work-deliverable-pull_request")).toBe(0);
+    expect(app.count("id:work-deliverable-document")).toBe(0);
     await app.press("id:work-proof-pull_request");
     await app.waitUntil(() => app.openedUrls().includes(pr.url));
     await openFullLog(app);

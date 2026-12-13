@@ -7,6 +7,10 @@ import type { WorkThreadItem } from "./thread";
  */
 export interface WorkResultView {
   reports: WorkThreadItem[];
+  /** The newest report: what the page shows first. */
+  latest?: WorkThreadItem;
+  /** Every report before it, newest first (another Worker's, or the same Worker's earlier word): opened in place. */
+  earlier: WorkThreadItem[];
   /** Workers that ended with nothing reported: their names. */
   silent: string[];
 }
@@ -18,13 +22,28 @@ const ENDED = new Set(["done", "failed", "ended"]);
 
 export function workResult(thread: readonly WorkThreadItem[], workers: readonly ResultWorker[]): WorkResultView {
   const last = new Map<string, WorkThreadItem>();
+  const all: WorkThreadItem[] = [];
   for (const item of thread) {
     if (item.kind !== "worker") continue;
     last.set(item.session_id || `item:${item.id}`, item);
+    all.push(item);
   }
-  const reports = [...last.values()].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+  const newest = (a: WorkThreadItem, b: WorkThreadItem) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0);
+  const reports = [...last.values()].sort(newest);
+  const latest = reports[0];
+  const earlier = all.filter((item) => item !== latest).sort(newest);
   const silent = workers.filter((w) => ENDED.has(w.state) && !last.has(w.sessionId)).map((w) => w.name);
-  return { reports, silent };
+  return { reports, latest, earlier, silent };
+}
+
+/**
+ * What the page holds of a report, said when it is not the whole of it: only its first line was kept ("cut"), or the
+ * page has its first 3,000 characters ("clipped"). Nothing is promised that was not kept.
+ */
+export function reportNote(item: WorkThreadItem | undefined): string | undefined {
+  if (item?.cut) return "Only the first line of this report was kept.";
+  if (item?.clipped) return "Shown up to 3,000 characters.";
+  return undefined;
 }
 
 /** A report's state as the first screen says it: the Worker reported, which is not yet the Work delivered. */

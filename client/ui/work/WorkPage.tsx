@@ -9,7 +9,7 @@ import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { sameWorkWorkerLines, workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
 import { deliverablePictures } from "../../core/work/thread";
-import { closedWord } from "../../core/work/outcomes";
+import { closedWord, unclaimedDeliverables } from "../../core/work/outcomes";
 import { progressOutcomes } from "../../core/work/judgedProgress";
 import { elapsedShort } from "../../core/sessions/activity";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
@@ -42,7 +42,7 @@ import { OutcomeList } from "./Outcomes";
 import { ProcessSection, type ProcessHandlers } from "./Process";
 import { computersView, proxiesRemote } from "../computer/computers";
 import { serverForComputer } from "../../core/settings/computerTeam";
-import { WorkResult } from "./Result";
+import { WorkReport, WorkResult } from "./Result";
 import { processRows, reportOf, type ProcessRow } from "../../core/work/process";
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
@@ -626,6 +626,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       </View></If>
   );
 
+  const resultWorkers = () => workerLines().map((line) => ({ sessionId: line.sessionId, name: line.name, state: line.state }));
   const head = (process: boolean) => (
     <Head project={process ? project : () => undefined} calendar={calendar} title={title} dot={dot} done={() => closedStatus() === "done"} state={stateWord} end={end}
       workers={process ? workerLines : runningLines} workersOpen={workersOpen} onOpen={openSession} reachable={reachable} />
@@ -637,12 +638,17 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       {/* No outcomes judged yet: what it is for and what came back, read before the decision under it. */}
       <If when={detail() && !outcomes().length}>
         <WorkResult objective={() => detail()?.objective} thread={() => detail()?.thread ?? []} running={() => runningLines().map((line) => ({ name: line.name, summary: line.summary }))}
-          workers={() => workerLines().map((line) => ({ sessionId: line.sessionId, name: line.name, state: line.state }))}
+          workers={resultWorkers}
           deliverables={deliverables} file={workFile} project={project} load={loadPicture} open={open} opened={opened} handlers={handlers} />
       </If>
       {leadMoves()}
       <Notice />
       <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} />
+      {/* With outcomes: the latest report and the files no outcome names, under the checklist and before Process. */}
+      <If when={detail() && outcomes().length}>
+        <WorkReport thread={() => detail()?.thread ?? []} workers={resultWorkers} deliverables={() => unclaimedDeliverables(outcomes(), deliverables())}
+          file={workFile} project={project} load={loadPicture} open={open} opened={opened} handlers={handlers} />
+      </If>
       <If when={detail() && process().rows.length}><ProcessSection rows={() => process().rows} mode={() => process().mode} open={processIsOpen} earlier={processEarlier} handlers={processHandlers} hold={hold} /></If>
     </View>
   );

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type WorkerProgress struct {
@@ -37,6 +38,18 @@ type WorkerProgress struct {
 // ProgressResultLimit bounds a report kept in full (bytes).
 const ProgressResultLimit = 12000
 
+// progressSummaryLimit bounds a report's one line (bytes).
+const progressSummaryLimit = 160
+
+// ProgressSummaryCut says a report's line is the cut its validation makes of
+// a longer report (truncate: up to 160 bytes, ending "..."). A record with
+// only that line and no full report kept lost the rest (reports before the
+// double validation kept them), so a reader can say so instead of passing the
+// line off as the whole report.
+func ProgressSummaryCut(summary string) bool {
+	return strings.HasSuffix(summary, "...") && len(summary) <= progressSummaryLimit && len(summary) > progressSummaryLimit-utf8.UTFMax
+}
+
 func ValidateProgress(progress WorkerProgress) (WorkerProgress, error) {
 	progress.TurnID = strings.TrimSpace(progress.TurnID)
 	progress.Status = strings.TrimSpace(progress.Status)
@@ -46,10 +59,10 @@ func ValidateProgress(progress WorkerProgress) (WorkerProgress, error) {
 	// A progress validated once already carries its cut summary and the full
 	// report; validating it again (the control socket validates, then the
 	// watcher does) keeps that report instead of losing it to the cut line.
-	if result := strings.TrimSpace(progress.Result); result != "" && truncate(result, 160) == full {
+	if result := strings.TrimSpace(progress.Result); result != "" && truncate(result, progressSummaryLimit) == full {
 		full = result
 	}
-	progress.Summary = truncate(full, 160)
+	progress.Summary = truncate(full, progressSummaryLimit)
 	progress.Result = ""
 	if progress.Summary != full {
 		progress.Result = truncate(full, ProgressResultLimit)

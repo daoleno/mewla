@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { JudgedOutcome } from "./judgedProgress";
-import { closedWord, outcomeProofs, outcomeSections } from "./outcomes";
+import { closedWord, outcomeProofs, outcomeSections, unclaimedDeliverables } from "./outcomes";
 import type { WorkDeliverable, WorkThreadItem } from "./thread";
 
 const zh = (states: JudgedOutcome["state"][]): JudgedOutcome[] => states.map((state, index) => ({ id: `o${index}`, text: `第 ${index} 项结局已写好`, weight: 1, state }));
@@ -34,5 +34,16 @@ describe("a closed Work's word", () => {
     expect(closedWord(en(["done", "done"]))).toBe("Done");
     expect(closedWord(en(["done", "todo"]))).toBe("Closed");
     expect(closedWord([])).toBe("Done");
+  });
+});
+
+describe("the files no outcome names", () => {
+  test("are what is left after every proof, in the page's order", () => {
+    const d = (key: string): WorkDeliverable => ({ key, kind: "document", path: key, name: key, at: "" });
+    const outcomes: JudgedOutcome[] = [
+      { id: "a", text: "one", weight: 1, state: "done", proof: ["/p/a.md"] },
+      { id: "b", text: "two", weight: 1, state: "done" },
+    ];
+    expect(unclaimedDeliverables(outcomes, [d("/p/a.md"), d("/p/report.md"), d("/p/b.png")]).map((x) => x.key)).toEqual(["/p/report.md", "/p/b.png"]);
   });
 });

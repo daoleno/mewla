@@ -301,3 +301,34 @@ func TestProgressKeepsTheFullReportAndEachArtifact(t *testing.T) {
 		t.Fatalf("an artifact moved the Work: %s → %s", before.Status, after.Status)
 	}
 }
+
+// A report kept only as its cut line says so; one kept whole, or a short line,
+// does not.
+func TestAWorkerReportKeptOnlyAsItsLineIsMarkedCut(t *testing.T) {
+	base := time.Date(2026, 12, 14, 1, 0, 0, 0, time.UTC)
+	long, err := classifier.ValidateProgress(classifier.WorkerProgress{TurnID: "turn:x", Status: "done", Phase: "reporting", Attention: "done",
+		Summary: strings.Repeat("Suites ran and most were green. ", 6) + "Marker CUT-END."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := workThreadSources{
+		work:    Work{ID: "w1", Title: "Gate", Objective: "Run the gate.", CreatedAt: base},
+		ids:     map[string]bool{"w1": true},
+		workers: []WorkWorkerRecord{{WorkID: "w1", SessionID: "rw-a", Name: "gate-a"}, {WorkID: "w1", SessionID: "rw-b", Name: "gate-b"}, {WorkID: "w1", SessionID: "rw-c", Name: "gate-c"}},
+		events: []WorkEvent{
+			{ID: "lost", WorkID: "w1", Kind: "session.done", PayloadRef: "session:rw-a", Summary: long.Summary, CreatedAt: base.Add(time.Minute)},
+			{ID: "kept", WorkID: "w1", Kind: "session.done", PayloadRef: "session:rw-b", Summary: long.Summary, Result: long.Result, CreatedAt: base.Add(2 * time.Minute)},
+			{ID: "short", WorkID: "w1", Kind: "session.done", PayloadRef: "session:rw-c", Summary: "All green.", CreatedAt: base.Add(3 * time.Minute)},
+		},
+	}
+	thread, _ := buildWorkThread(src, noMentions)
+	cut := map[string]bool{}
+	for _, item := range thread {
+		if item.Kind == WorkThreadWorker {
+			cut[item.ID] = item.Cut
+		}
+	}
+	if !cut["lost"] || cut["kept"] || cut["short"] || len(cut) != 3 {
+		t.Fatalf("cut = %v", cut)
+	}
+}

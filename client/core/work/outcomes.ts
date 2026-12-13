@@ -1,7 +1,7 @@
 /**
  * The top of a Work's page (owner 12-09, V3 "由结局算出"): the Work read from its outcomes as the daemon's judge marks
  * them (`judgedProgress.ts`), never from what an agent wrote for another. The outcomes with what is not done first and the done ones folded when many; beside each, the deliverables the judge
- * attached as its proof. A deliverable no outcome claims is only in Process, with the rest of the thread.
+ * attached as its proof. A deliverable no outcome claims is listed with the latest report under them (`unclaimedDeliverables`).
  */
 import type { JudgedOutcome } from "./judgedProgress";
 import type { WorkDeliverable, WorkThreadItem } from "./thread";
@@ -30,4 +30,10 @@ export function outcomeProofs(outcome: JudgedOutcome, deliverables: readonly Wor
   const byKey = new Map(deliverables.map((d) => [d.key, d] as const));
   const keys = Array.isArray(outcome.proof) ? outcome.proof.filter((key): key is string => typeof key === "string") : [];
   return [...new Set(keys)].map((key) => byKey.get(key)).filter((d): d is WorkDeliverable => Boolean(d));
+}
+
+/** What the Work produced that no outcome's proof names, in the page's order: listed with its report, not lost under Process. */
+export function unclaimedDeliverables(outcomes: readonly JudgedOutcome[], deliverables: readonly WorkDeliverable[]): WorkDeliverable[] {
+  const claimed = new Set(outcomes.flatMap((outcome) => (Array.isArray(outcome.proof) ? outcome.proof : [])));
+  return deliverables.filter((d) => !claimed.has(d.key));
 }

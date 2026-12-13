@@ -13,7 +13,10 @@ export type WorkThreadItem = {
   kind: WorkThreadKind;
   at: string;
   text?: string;
+  /** The page has the first 3,000 characters of it (the daemon's thread limit). */
   clipped?: boolean;
+  /** A Worker's report kept only as its first line (160 bytes): the rest was not kept anywhere the page can read. */
+  cut?: boolean;
   session_id?: string;
   name?: string;
   executor_id?: string;
@@ -67,7 +70,7 @@ export function parseWorkThread(raw: unknown): WorkThreadItem[] {
       : undefined;
     if (kind === "updates" && !lines?.length) continue;
     out.push({
-      id: e.id as string, kind, at: e.at as string, text: str(e.text), clipped: e.clipped === true,
+      id: e.id as string, kind, at: e.at as string, text: str(e.text), clipped: e.clipped === true, cut: e.cut === true,
       session_id: str(e.session_id), name: str(e.name), executor_id: str(e.executor_id), state: str(e.state),
       choices: strs(e.choices), answer: str(e.answer), lines, files: strs(e.files),
     });
