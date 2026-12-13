@@ -75,7 +75,11 @@ more may be: its conversation on that computer, if that computer kept it, with
 on another computer never opens blank; its page says where it ran and offers
 its Work. A link by the id this computer's Brain gave a Worker it ran on
 another computer opens, on that other computer, the Session it lists under
-its own id. A computer in use that is too old to name a Session's Work says
+its own id. Until the computer's list is in, the page says it is finding it
+(slow, no answer and offline each with **Try again**). An id the list lacks
+is asked about once: one a Work still names opens where it ran and that Work;
+any other says the computer doesn't list it, with **All Sessions**, and never
+guesses why. A computer in use that is too old to name a Session's Work says
 to update it.
 
 Under the Work, how this app reaches it (in use, paired, through the computer

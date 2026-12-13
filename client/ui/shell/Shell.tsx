@@ -27,7 +27,7 @@ import { calendarRoute } from "../calendar/routes";
 import { WorkDetail } from "../work/WorkPage";
 import { workLinks } from "../work/links";
 import { Session } from "../screens/Session";
-import { ElsewhereSession, elsewhereOf } from "../screens/ElsewhereSession";
+import { ElsewhereSession, elsewhereOf, SessionLooking, SessionNotListed } from "../screens/ElsewhereSession";
 import { workerForRoute } from "../../core/sessions/workers";
 import { AllSessions } from "../sessions/AllSessions";
 import { NewSession } from "../screens/NewSession";
@@ -38,10 +38,9 @@ import { CalendarAlertCard } from "../calendar/AlertCard";
 import { BrowserJoin } from "../enrollment/BrowserJoin";
 import { isMacApp } from "../mac/local";
 import { MacStarting } from "../mac/Starting";
-import { brain, current, onTransport, workers, workersHydrated } from "../session";
-import { sessionWorkOf } from "../computer/sessionWorks";
+import { brain, connection, current, onTransport, workers, workersHydrated } from "../session";
+import { askSessionWorks, sessionWorkOf } from "../computer/sessionWorks";
 import { endedSessionHint } from "../../core/session/endedSessions";
-import { Thread } from "../kit/wait";
 import { adoptNameWhenConnected } from "../more/settings/computers";
 import { routeOwner, screenRoute } from "../../core/screen/float";
 import { ScreenFloatHost } from "../screenfloat/ScreenFloatHost";
@@ -168,10 +167,28 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
       // another's Brain is listed by its own id); after that a reconnect never redraws the page.
       const resolved = signal(!route.workerId.startsWith("rw-") || Boolean(untracked(found)) || untracked(workersHydrated));
       effect(() => { if (!untracked(resolved) && (workersHydrated() || found())) resolved.set(true); });
+      // A "rw-…" id the list does not have and no Work here names: the computer's Brain is asked once whether one of
+      // its Works did (a Worker that left the list); a Work makes it `ours` (its page above), none says it is not here.
+      const unlisted = () => route.workerId.startsWith("rw-") && !found() && !ours();
+      const asked = signal<"" | "asking" | "none" | "failed">("");
+      const ask = () => {
+        asked.set("asking");
+        askSessionWorks([route.workerId], { again: true }).then(() => asked.set(sessionWorkOf(route.workerId) ? "" : "none"), () => asked.set("failed"));
+      };
+      effect(() => { if (resolved() && unlisted() && connection() === "connected" && untracked(asked) === "") untracked(ask); });
+      const session = () => <Session nav={nav} workerId={untracked(found)?.id ?? route.workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} />;
       return (
-        <If when={resolved()} else={<NavPage title="" testID="session-resolving"><Thread /></NavPage>}>
+        <If when={resolved()} else={<SessionLooking />}>
           {() => (
-            <If when={elsewhere()} else={<Session nav={nav} workerId={untracked(found)?.id ?? route.workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} />}>
+            <If when={elsewhere()} else={
+              <If when={unlisted()} else={session()}>
+                {() => (
+                  <If when={asked() === "none" || asked() === "failed"} else={<SessionLooking />}>
+                    <SessionNotListed failed={() => asked() === "failed"} retry={ask} allSessions={() => nav.push({ name: "allSessions" })} />
+                  </If>
+                )}
+              </If>
+            }>
               <ElsewhereSession id={route.workerId} worker={found} />
             </If>
           )}

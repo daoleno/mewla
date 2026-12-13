@@ -5,7 +5,8 @@ import { workerComputerLabel } from "../../core/sessions/workerPresentation";
 import { listTime } from "../../core/sessions/listRow";
 import type { Worker } from "../../core/sessions/workers";
 import { endedSessionHint } from "../../core/session/endedSessions";
-import { current, servers } from "../session";
+import { current, resumeConnection, servers } from "../session";
+import { BusyPlace, StateView } from "../kit/wait";
 import { openNotificationLink } from "../push/push";
 import { NavPage } from "../shell/NavPage";
 import { nav, openWorkDetail } from "../shell/nav";
@@ -89,6 +90,39 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
             class={`rounded-full px-5 py-2.5 active:opacity-80 ${work() ? "bg-card" : "bg-primary"}`}>
             <Text class={`text-sub font-semibold ${work() ? "" : "text-primary-foreground"}`}>{`Open on ${computer()}`}</Text>
           </Button>
+        </If>
+      </View>
+    </NavPage>
+  );
+}
+
+/**
+ * A "rw-…" link while it is looked for: the computer's list, then, for one it does not list, its Brain's word on it.
+ * Reading, slow, no answer and offline are each said, with Try again; the page's Back leaves. Never an empty terminal.
+ */
+export function SessionLooking() {
+  return (
+    <NavPage title="" testID="session-resolving">
+      <BusyPlace label="Finding this Session" testID="session-resolving-wait" rows={4} onRetry={() => resumeConnection()} />
+    </NavPage>
+  );
+}
+
+/**
+ * A "rw-…" link the computer in use does not list, and whose Brain names no Work for it: said as that, with where the
+ * Sessions it has are. Why it is not there is not known, so not said. `failed`: the computer could not be asked.
+ */
+export function SessionNotListed(props: { failed: () => boolean; retry: () => void; allSessions: () => void }) {
+  const cur = () => current()?.name || "The computer in use";
+  return (
+    <NavPage title="" testID="session-missing">
+      <View class="flex-1 justify-center">
+        <If when={props.failed()} else={
+          <StateView icon="terminal" testID="session-missing-none" title={`${cur()} doesn't list this Session`}
+            actions={[{ title: "All Sessions", onPress: props.allSessions, testID: "session-missing-all" }]} />
+        }>
+          <StateView icon="alert-circle" testID="session-missing-failed" title={`Couldn't ask ${cur()} about this Session`}
+            actions={[{ title: "Try again", onPress: props.retry, testID: "session-missing-retry" }]} />
         </If>
       </View>
     </NavPage>
