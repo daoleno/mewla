@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
@@ -14,6 +15,7 @@ import (
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/codexctl"
+	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/google/uuid"
@@ -53,7 +55,13 @@ type codexEvents struct {
 	// announces its thread, or disconnects), so clients receive fresh
 	// capabilities without polling.
 	onAvailabilityChanged func(workerID string)
+	// live takes the text of Codex's replies as its app-server streams them;
+	// unset, or off by the flag, nothing is read.
+	live atomic.Pointer[livetext.Hub]
 }
+
+// SetLiveText gives the replies Codex streams to the live text hub.
+func (c *codexEvents) SetLiveText(hub *livetext.Hub) { c.live.Store(hub) }
 
 func newCodexEvents(ctx context.Context, hub *agentevents.Hub) *codexEvents {
 	return &codexEvents{ctx: ctx, hub: hub, now: time.Now, sessions: map[string]*codexSession{}, later: newTurnPending(hub)}
@@ -244,6 +252,8 @@ func (s *codexSession) run(ctx context.Context) {
 	}()
 	decided, cancelSub := s.owner.hub.Subscribe(s.workerID)
 	defer cancelSub()
+	replies := codex.NewReplies(s.owner.live.Load, s.workerID)
+	defer replies.Close()
 
 	pending := map[string]json.RawMessage{}
 	attached := map[string]bool{}
@@ -288,6 +298,7 @@ func (s *codexSession) run(ctx context.Context) {
 				s.noteCommand(notification.Method, notification.Params)
 			}
 			s.publish(s.mapper.Notification(notification.Method, notification.Params, s.owner.now().UTC())...)
+			replies.Notification(notification.Method, notification.Params, s.mapper.Thread())
 			if thread := s.mapper.Thread(); thread != "" {
 				s.setThread(thread)
 				if s.mapper.Active() {

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	codexadapter "github.com/daoleno/mewla/daemon/agentevents/codex"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/work"
@@ -620,5 +621,93 @@ func TestReadingOneSessionKeepsAnotherSessionsAdmittedReplies(t *testing.T) {
 	}
 	if _, ok := srv.liveShown.Load("pi:1:1"); !ok {
 		t.Fatal("another Session's shown row was forgotten")
+	}
+}
+
+// A Codex Session's reply, streamed by its app-server, shows as one partial
+// row until the rollout's row with the same item id lands; the final row takes
+// its place as its growth.
+func TestSessionLiveRowsShowACodexReplyUntilItsFinalRowLands(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	const worker = "mh-codex-worker"
+	user := []work.CodexConversationEvent{{ID: "u1", Kind: "user_message", Body: "你好"}}
+	stream := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("msg_9"))
+	stream.Text(0, "第一段，")
+	first := srv.sessionLiveRows(worker, user)
+	stream.Text(0, "第二段。")
+	rows := srv.sessionLiveRows(worker, user)
+	if len(first) != 1 || first[0].Body != "第一段，" || len(rows) != 1 {
+		t.Fatalf("rows = %+v then %+v", first, rows)
+	}
+	row := rows[0]
+	if row.Body != "第一段，第二段。" || !row.Partial || row.Source != "codex" || row.StreamKey != work.CodexStreamKey("msg_9") || row.ID != "live:"+work.CodexStreamKey("msg_9") {
+		t.Fatalf("live row = %+v", row)
+	}
+	if rows := srv.sessionLiveRows("mh-other", user); len(rows) != 0 {
+		t.Fatalf("another Session's rows: %+v", rows)
+	}
+	stream.Close(true)
+	final := append(append([]work.CodexConversationEvent(nil), user...), work.CodexConversationEvent{
+		ID: "codex-rollout-7", Kind: "assistant_message", Body: "第一段，第二段。", StreamKey: work.CodexStreamKey("msg_9"),
+	})
+	if rows := srv.sessionLiveRows(worker, final); len(rows) != 0 {
+		t.Fatalf("live row outlived its final row: %+v", rows)
+	}
+	held := map[string]work.CodexConversationEvent{row.ID: row}
+	out := shortBodies(held, []work.CodexConversationEvent{final[1]}, []string{row.ID})
+	if out[0].BodyFrom != row.ID || out[0].BodyAppend != "" {
+		t.Fatalf("final row not sent as the live row's growth: %+v", out[0])
+	}
+}
+
+// A finished Codex reply whose rollout row has no item id (a provider that
+// sent none) yields to the row with its text; one still streaming does not.
+func TestSessionLiveRowsCodexReplyYieldsToAKeylessFinalRow(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	const worker = "mh-codex-worker"
+	final := []work.CodexConversationEvent{
+		{ID: "u1", Kind: "user_message", Body: "go"},
+		{ID: "codex-rollout-3", Kind: "assistant_message", Body: "Done."},
+	}
+	stream := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("generated-id"))
+	stream.Text(0, "Done.")
+	if rows := srv.sessionLiveRows(worker, final); len(rows) != 1 {
+		t.Fatalf("a streaming reply hid early: %+v", rows)
+	}
+	stream.Close(true)
+	if rows := srv.sessionLiveRows(worker, final); len(rows) != 0 {
+		t.Fatalf("finished reply beside its keyless final row: %+v", rows)
+	}
+}
+
+// Brain Chat on a Codex host: the host's streamed reply shows on the Brain
+// thread as it grows, with no transcript match needed (the app-server names
+// the Session), and is gone once the host's transcript row lands.
+func TestBrainLiveRowsShowACodexHostReply(t *testing.T) {
+	rig := newLiveRig(t, true)
+	if err := rig.store.SetHostSession(liveTestHost, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	stream := rig.hub.OpenStream(liveTestHost, codexadapter.StreamSource, codexadapter.MessageKey("msg_h"))
+	stream.Text(0, "Brain is ")
+	rows := rig.srv.brainLiveRows(nil)
+	if len(rows) != 1 || rows[0].Body != "Brain is" || rows[0].Source != "codex" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	// A Worker's Codex reply is not Brain's.
+	rig.hub.OpenStream("mh-worker", codexadapter.StreamSource, codexadapter.MessageKey("msg_w")).Text(0, "worker words")
+	stream.Text(0, "answering.")
+	stream.Close(true)
+	rows = rig.srv.brainLiveRows(nil)
+	if len(rows) != 1 || rows[0].Body != "Brain is answering." {
+		t.Fatalf("rows = %+v", rows)
+	}
+	host := []work.CodexConversationEvent{{ID: "a1", Kind: "assistant_message", Body: "Brain is answering.", StreamKey: work.CodexStreamKey("msg_h")}}
+	if rows := rig.srv.brainLiveRows(host); len(rows) != 0 {
+		t.Fatalf("rows after the final = %+v", rows)
 	}
 }

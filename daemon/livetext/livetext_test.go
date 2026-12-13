@@ -338,3 +338,30 @@ func TestStreamCutOffKeepsWhatCameAndOffMeansNone(t *testing.T) {
 	var none *Hub
 	none.OpenStream("w", "pi", "pi:1").Text(0, "x") // nil is safe all the way
 }
+
+// A discarded reply goes at once, its row with it, and nothing more is read
+// into it; the Session's other replies stay.
+func TestStreamDiscardDropsTheReplyAtOnce(t *testing.T) {
+	hub := NewHub(t.TempDir())
+	kept := hub.OpenStream("mh-codex", "codex", "codex:msg_0")
+	kept.Text(0, "kept")
+	kept.Close(true)
+	cut := hub.OpenStream("mh-codex", "codex", "codex:msg_1")
+	cut.Text(0, "cut off")
+	before := hub.Version()
+	cut.Discard()
+	if hub.Version() == before {
+		t.Fatal("a discard did not move the version")
+	}
+	cut.Text(0, " more")
+	replies := hub.Replies("mh-codex")
+	if len(replies) != 1 || replies[0].MessageID != "codex:msg_0" {
+		t.Fatalf("replies = %+v", replies)
+	}
+	kept.Discard()
+	if replies := hub.Replies("mh-codex"); len(replies) != 0 {
+		t.Fatalf("replies = %+v", replies)
+	}
+	var none *Stream
+	none.Discard()
+}

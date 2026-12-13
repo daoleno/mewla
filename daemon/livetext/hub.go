@@ -569,3 +569,31 @@ func (s *Stream) Close(complete bool) {
 	h.mu.Unlock()
 	h.version.Add(1)
 }
+
+// Discard drops the reply at once, its row with it: the agent abandoned the
+// message and keeps none of it (Codex on a Stop, or on a stream it retries as a
+// new message), so nothing of it may stay beside what the agent does keep.
+func (s *Stream) Discard() {
+	if s == nil {
+		return
+	}
+	h, r := s.hub, s.reply
+	h.mu.Lock()
+	list := h.sessions[r.session]
+	for index, held := range list {
+		if held == r {
+			list = append(list[:index:index], list[index+1:]...)
+			break
+		}
+	}
+	if len(list) == 0 {
+		delete(h.sessions, r.session)
+	} else {
+		h.sessions[r.session] = list
+	}
+	if r.ended.IsZero() {
+		r.ended = h.now()
+	}
+	h.mu.Unlock()
+	h.version.Add(1)
+}

@@ -1114,8 +1114,23 @@ func (b *codexConversationBuilder) addAssistantForm(lineNumber int, timestamp, t
 		b.assistantMirror = nil
 		return
 	}
+	before := len(b.events)
 	b.addMessageWithTitle(lineNumber, timestamp, "assistant", text, title)
+	// A response item's row is keyed by its item id, the id the app-server
+	// streamed it under (live text). An event form has no id: its row, and
+	// the response mirror after it, stay keyless as they always were, so a
+	// row once read never changes what it is named by.
+	if response && itemID != "" && len(b.events) > before {
+		b.events[len(b.events)-1].StreamKey = CodexStreamKey(itemID)
+	}
 	b.assistantMirror = &codexAssistantForm{lineNumber: lineNumber, response: response, text: text}
+}
+
+// CodexStreamKey is the stream key of a Codex reply: the message's item id,
+// which the app-server streams it under (live text) and the rollout's response
+// item keeps, as its one text block.
+func CodexStreamKey(itemID string) string {
+	return ClaudeStreamKey("codex:"+strings.TrimSpace(itemID), 1)
 }
 
 func (b *codexConversationBuilder) addMessageWithTitle(lineNumber int, timestamp, role, text, title string) {

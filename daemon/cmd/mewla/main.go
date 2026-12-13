@@ -790,6 +790,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	liveText := livetext.NewHub(authManager.StorageDir())
 	liveText.SetHost(brainService.CurrentHostSessionID)
 	piFollow.SetLiveText(liveText)
+	if codexFollow != nil {
+		codexFollow.SetLiveText(liveText)
+	}
 	startup.mark("brain_calendar_events")
 	profileOwner, err := modelprofiles.StartOwner(modelprofiles.OwnerConfig{
 		DetectUpstreamAPI:  true,

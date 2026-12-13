@@ -66,7 +66,7 @@ update details: [Install and update](install-daemon.md).
 | `mewla brain executors login <name>` | Sign in to that executor's account |
 | `mewla brain workspace` | Path to Brain's notes |
 | `mewla brain objective show / set "<goal>" / clear` | The goal line under the Brain title |
-| `mewla brain live-text on / off / status` | Show Claude Brain replies while they are written |
+| `mewla brain live-text on / off / status` | Show replies while they are written (Brain, and Codex and Pi Sessions) |
 | `mewla brain work list [-all] [-id <work>]` | Work items; `-id` shows one |
 | `mewla memory search "<phrase>" [--from user] [--since 30d]` | What you said or decided in Brain chat |
 | `mewla memory show <id> [--around 3]` | A found message with the messages around it |

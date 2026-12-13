@@ -278,3 +278,31 @@ func TestPropCodexRepliesAppearExactlyOnce(t *testing.T) {
 		}
 	})
 }
+
+// A response item's row carries its item id as its stream key, the key the
+// app-server streamed it under (live text), so the live row and the final row
+// are one. An event form has no id: its row, and the response mirror after it,
+// stay keyless.
+func TestParseCodexConversation_ResponseRowKeyedByItemID(t *testing.T) {
+	w := newCodexRolloutWriter()
+	w.turn("t1", "go")
+	w.responseWithID("msg_abc", "Checking first.")
+	w.command("call-1")
+	w.responseWithID("msg_def", "最终答复。")
+	w.event("Legacy.")
+	w.responseWithID("msg_legacy", "Legacy.")
+	w.end("t1")
+	replies := codexReplies(w.parse(t, t.TempDir(), len(w.lines)))
+	if len(replies) != 3 {
+		t.Fatalf("replies = %#v", replies)
+	}
+	want := []string{CodexStreamKey("msg_abc"), CodexStreamKey("msg_def"), ""}
+	for i, reply := range replies {
+		if reply.StreamKey != want[i] {
+			t.Fatalf("reply %d %q key = %q, want %q", i, reply.Body, reply.StreamKey, want[i])
+		}
+	}
+	if CodexStreamKey("msg_abc") != "codex:msg_abc:1" {
+		t.Fatalf("key = %q", CodexStreamKey("msg_abc"))
+	}
+}

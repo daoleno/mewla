@@ -200,7 +200,7 @@ takes the partial's place without a remount, and the partial is dropped once
 the final exists. Partials live only in the subscription: never in Brain's
 store, Find, Brain context, Work events or notifications. Live rows move the
 poll at most every 150 ms (so every 220 ms tick). The app types a growing row
-(only a `reply:<stream_key>` row, a Claude or Pi reply's; Codex and Grok partials
+(only a `reply:<stream_key>` row, a Claude, Pi or Codex reply's; Grok partials
 show as they come) out at the reply's own pace (`client/core/timeline/reveal.ts`): it keeps about
 0.45 s of arrived text in hand and lets a few characters out each frame, never
 stopping inside a block marker, and counts the row as streaming until every
@@ -229,6 +229,29 @@ same hub (`sessionLiveRows`). Brain's host is a hidden Session and gets the
 extension in its live-only form (`pi-extension-live.js`): reply text only, no
 lifecycle, no control, no binding. Pi's thinking is not sent. A Pi started
 before the daemon update has no such extension until Pi is started again.
+
+Codex's replies come from the app-server Mewla starts beside each Codex it
+launches or resumes (Brain's host included; `codex --remote` against
+`codex app-server --listen unix://…`). The daemon's follower of that server
+(`cmd/mewla/codex_events.go`, a second client attached with `thread/resume`)
+hands each notification to `codex.Replies`: `item/started` of an
+`agentMessage` of the Session's own thread opens a `livetext.Stream` under the
+Session, each `item/agentMessage/delta` adds its text, and `item/completed`
+completes it. Only agent messages are read: reasoning, command output, plans,
+tool arguments and another thread's (a subagent's) messages are not, and a
+message whose `item/started` came before the follower attached is not read at
+all (no text missing its beginning; its final row lands as before). The
+agentMessage item id is the id of the `response_item` Codex writes to its
+rollout, so the key is `codex:<item id>:1` live and in the rollout's row
+(`work.CodexStreamKey`), and the final row takes the partial's place. A message
+Codex abandons is never in its rollout, so its row goes at once
+(`Stream.Discard`): a Stop (`turn/completed` interrupted), an `error` (Codex
+retries the request as a new message, or fails the turn), a next message
+starting, the follower's connection ending. A finished reply whose rollout row
+has no item id (a provider that sends none) yields to the keyless row with its
+text. A Codex not started by Mewla (typed into a shell) has no app-server to
+follow: its chat shows each reply when Codex writes it to its rollout; a Codex
+started from Mewla (New session, or Brain) has the app-server.
 
 What goes first on a slow link: a connection starts with `brain_snapshot`
 (an app opens on Brain), then the Session list. Work, Calendar and pictures

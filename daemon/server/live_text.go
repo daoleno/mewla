@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	codexadapter "github.com/daoleno/mewla/daemon/agentevents/codex"
 	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -54,9 +55,15 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 		return nil
 	}
 	finals := map[string]bool{}
+	var keyless map[string]bool
 	for _, event := range provider {
 		if event.StreamKey != "" {
 			finals[event.StreamKey] = true
+		} else if event.Kind == "assistant_message" && !event.Partial {
+			if keyless == nil {
+				keyless = map[string]bool{}
+			}
+			keyless[work.CleanCodexDisplayText(event.Body)] = true
 		}
 	}
 	var rows []work.CodexConversationEvent
@@ -80,6 +87,11 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 				continue
 			}
 			body := work.CleanCodexDisplayText(block.Text)
+			if reply.Complete && source == codexadapter.StreamSource && keyless[body] {
+				// A finished Codex reply whose row has no item id to key it by
+				// (its provider sent none): the row with its text is its final.
+				continue
+			}
 			if body == "" || !strings.HasPrefix(work.CleanCodexDisplayText(block.Streamed), body) {
 				// Unsure of this text: the row keeps what it showed, or does not show yet.
 				held, ok := s.liveShown.Load(key)
