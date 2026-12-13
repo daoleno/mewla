@@ -510,7 +510,13 @@ func workerCommandFromProcess(proc processInfo) string {
 	if argsExecutable == "claude" || argsExecutable == "claude-code" || argsExecutable == "cc" {
 		return claudeProcessCommand("claude", proc.args)
 	}
-	if lowerComm == "codex" || lowerArgs == "codex" || strings.Contains(lowerArgs, "/bin/codex") || strings.Contains(lowerArgs, " codex ") || strings.HasPrefix(lowerArgs, "codex ") {
+	// Codex, Grok and OpenCode are named by the program the process runs (its
+	// comm, or the script an interpreter runs), never by text further on in its
+	// arguments: a hook, search or curl whose argv quotes "codex resume <id>"
+	// is not Codex, and taking it for the provider moved a live Host's
+	// identity at every turn end (12-13).
+	program := processProgramName(lowerArgs)
+	if lowerComm == "codex" || program == "codex" {
 		if resume, sessionID := commandResumeArg(lowerArgs); resume {
 			if sessionID != "" {
 				return "codex resume " + sessionID
@@ -519,7 +525,7 @@ func workerCommandFromProcess(proc processInfo) string {
 		}
 		return "codex"
 	}
-	if lowerComm == "grok" || strings.Contains(lowerArgs, "/bin/grok") || strings.Contains(lowerArgs, " grok ") || strings.HasPrefix(lowerArgs, "grok ") {
+	if lowerComm == "grok" || program == "grok" {
 		if resume, sessionID := commandResumeArg(lowerArgs); resume {
 			if sessionID != "" {
 				return "grok --resume " + sessionID
@@ -538,9 +544,7 @@ func workerCommandFromProcess(proc processInfo) string {
 	if lowerComm == "dsh" {
 		return "dsh"
 	}
-	if lowerComm == "opencode" || processArgsExecutableBase(lowerArgs) == "opencode" ||
-		strings.Contains(lowerArgs, "/bin/opencode") || strings.Contains(lowerArgs, " opencode ") ||
-		strings.HasPrefix(lowerArgs, "opencode ") {
+	if lowerComm == "opencode" || program == "opencode" {
 		// The session it was launched on is its identity: a daemon that
 		// restarts finds the Session by it.
 		if session := opencodeSessionArg(proc.args); session != "" {
@@ -572,6 +576,32 @@ func processArgsExecutableBase(args string) string {
 		default:
 			return base
 		}
+	}
+	return ""
+}
+
+// processProgramName is the program a process runs, from its args: the base
+// name of its executable or, for an interpreter (node, bun, deno, python) or a
+// shell, of the script it was started on, past the interpreter's own options.
+// Arguments after the program are data and never name it.
+func processProgramName(lowerArgs string) string {
+	interpreted := false
+	for _, field := range strings.Fields(strings.TrimSpace(lowerArgs)) {
+		base := normalizeCommand(strings.Trim(field, `"'`))
+		switch base {
+		case "":
+			continue
+		case "env", "node", "nodejs", "bun", "deno", "python", "python3", "sh", "bash", "dash", "zsh", "fish":
+			interpreted = true
+			continue
+		}
+		if interpreted && (strings.HasPrefix(base, "-") || strings.Contains(base, "=")) {
+			continue
+		}
+		for _, suffix := range []string{".js", ".mjs", ".cjs", ".exe"} {
+			base = strings.TrimSuffix(base, suffix)
+		}
+		return base
 	}
 	return ""
 }
