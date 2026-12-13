@@ -30,7 +30,7 @@ import { wide } from "../shell/layout";
 import { isMacApp, isThisMac, joinLocalDaemon, localProblem, thisMacChosen, thisMacName } from "../mac/local";
 import { thisMacSays } from "../../core/mac/thisMac";
 import { openMacSettings } from "../mac/MacSettings";
-import { guidePermission, guidesHere } from "../mac/permissionGuide";
+import { guidePermission, guidesHere, useGuideScope } from "../mac/permissionGuide";
 import { openPairPhone } from "../mac/PairPhone";
 import { appUpdateWaiting } from "../update/update";
 import { computerAgentUse, computerOptionalUpdate, computerUpdate, fixRows, readComputer } from "./state";
@@ -184,6 +184,8 @@ export function ComputerPage(props: {
     if (changing) timer = setInterval(readComputer, computerUpdate()?.updating ? 3_000 : 5_000);
   });
   cleanup(() => timer && clearInterval(timer));
+  // Guides started here: once the page is gone, what they answer late changes nothing.
+  const guides = useGuideScope();
 
   async function act(key: string, work: () => Promise<void>): Promise<void> {
     if (busy()) return;
@@ -222,11 +224,17 @@ export function ComputerPage(props: {
         const permission = untracked(computerAgentUse)?.computer?.permission;
         if (action.fix === "open_settings" && guidesHere(server, permission)) {
           return void act(row.key, async () => {
-            const { answer, status } = await guidePermission(server, permission, () => {
-              note(row.key, "");
-              announce(`${permissionName(permission)} allowed`);
-              readComputer();
+            const { answer, status, current: still } = await guidePermission(server, permission, {
+              scope: guides,
+              onLine: (line) => note(row.key, line),
+              // In effect (the daemon's reading, never a restart pending): only then "allowed".
+              onGiven: () => {
+                note(row.key, "");
+                announce(`${permissionName(permission)} allowed`);
+                readComputer();
+              },
             });
+            if (!still) return;
             computerAgentUse.set(status);
             note(row.key, guideLine(answer));
           });

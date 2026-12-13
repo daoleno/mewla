@@ -456,7 +456,10 @@ async function allowProof(permission: "screen_recording" | "accessibility"): Pro
   };
   await read().catch(() => {});
   try {
-    const { answer } = await guidePermission(server, permission, () => console.log(`dev script: given ${permission}`));
+    const { answer } = await guidePermission(server, permission, {
+      onLine: (line) => console.log(`dev script: line ${permission}: ${line}`),
+      onGiven: () => console.log(`dev script: given ${permission}`),
+    });
     console.log(`dev script: allow ${permission}: ${answer ? `${answer.step} (listed ${answer.listed})` : "no answer"}`);
   } catch (error) {
     console.log(`dev script: allow failed ${error instanceof Error ? error.message : String(error)}`);

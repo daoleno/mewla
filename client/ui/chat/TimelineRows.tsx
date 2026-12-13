@@ -28,7 +28,7 @@ import { clock } from "../calendar/clock";
 import { grantPermissionName, grantRequestView, grantTitle, type GrantRequestTimelineItem } from "../../core/timeline/grantRequestModel";
 import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeModel";
 import { grantRequestAction, type GrantRequestAction } from "../../core/screen/grantRequest";
-import { guidePermission, guidesHere } from "../mac/permissionGuide";
+import { guidePermission, guidesHere, useGuideScope } from "../mac/permissionGuide";
 import { StateLine } from "../kit/RowTile";
 import { signInFromChat } from "../more/extensions/plugins";
 import type { TaskNotificationTimelineItem } from "../../core/timeline/taskNotificationCardModel";
@@ -447,6 +447,7 @@ export function GrantRequestCard(props: { item: () => GrantRequestTimelineItem }
   const view = () => grantRequestView(it());
   const failed = signal("");
   const busy = signal(false);
+  const guides = useGuideScope();
   const press = async (action: GrantRequestAction) => {
     const server = current();
     if (!server || untracked(busy)) return;
@@ -457,8 +458,8 @@ export function GrantRequestCard(props: { item: () => GrantRequestTimelineItem }
       // with the panel beside it), and the daemon is told it is opened, not to open it again under macOS's dialog.
       const permission = it().permission;
       if (action === "open_settings" && guidesHere(server, permission)) {
-        await guidePermission(server, permission);
-        await grantRequestAction(server, it().id, "opened");
+        const { current: still } = await guidePermission(server, permission, { scope: guides });
+        if (still) await grantRequestAction(server, it().id, "opened");
       } else {
         await grantRequestAction(server, it().id, action);
       }

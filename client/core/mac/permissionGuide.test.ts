@@ -1,11 +1,27 @@
 import { describe, expect, test } from "bun:test";
-import { GuideTurns, guideAnswer, guideDone, guideLine, guidedHere, remoteGuideLine } from "./permissionGuide";
+import {
+  GuideTurns,
+  PROMPT_GONE_LINE,
+  RESTARTING_LINE,
+  SETTINGS_CLOSED_LINE,
+  guideAnswer,
+  guideDone,
+  guideLine,
+  guidedHere,
+  hostGuide,
+  remoteGuideLine,
+  watchGuide,
+  type GuideAnswer,
+  type GuideReaders,
+  type HostGuide,
+} from "./permissionGuide";
+import type { GrantState } from "../settings/macGrants";
 
 describe("the Mac permission guide's answer", () => {
   test("reads the host's step and where Mewla stood; anything else is no answer", () => {
-    expect(guideAnswer({ step: "asked", listed: "off" })).toEqual({ step: "asked", listed: "off" });
-    expect(guideAnswer({ step: "add", listed: "missing" })).toEqual({ step: "add", listed: "missing" });
-    expect(guideAnswer({ step: "turn_on" })).toEqual({ step: "turn_on", listed: null });
+    expect(guideAnswer({ step: "asked", listed: "off", guide: 3 })).toEqual({ step: "asked", listed: "off", guide: 3 });
+    expect(guideAnswer({ step: "add", listed: "missing" })).toEqual({ step: "add", listed: "missing", guide: null });
+    expect(guideAnswer({ step: "turn_on", guide: "3" })).toEqual({ step: "turn_on", listed: null, guide: null });
     // An older host answered null; a garbled answer is none.
     expect(guideAnswer(null)).toBeNull();
     expect(guideAnswer({ step: "opened" })).toBeNull();
@@ -22,13 +38,13 @@ describe("the Mac permission guide's answer", () => {
     expect(remoteGuideLine("Desk")).toBe("On Desk, allow Mewla in macOS's prompt or turn it on in System Settings.");
   });
 
-  test("only Screen Recording and Accessibility are this Mac's host's; done is granted or the daemon's own restart", () => {
+  test("only Screen Recording and Accessibility are this Mac's host's; done is granted only, never the restart pending", () => {
     expect(guidedHere("screen_recording")).toBe(true);
     expect(guidedHere("accessibility")).toBe(true);
     expect(guidedHere("chrome")).toBe(false);
     expect(guidedHere(undefined)).toBe(false);
     expect(guideDone("granted")).toBe(true);
-    expect(guideDone("restart")).toBe(true);
+    expect(guideDone("restart")).toBe(false);
     expect(guideDone("off")).toBe(false);
     expect(guideDone("missing")).toBe(false);
     expect(guideDone(undefined)).toBe(false);
@@ -56,5 +72,160 @@ describe("one guide at a time", () => {
     const next = turns.start("mac");
     turns.end(turn);
     expect(turns.current(next, "mac")).toBe(true);
+  });
+});
+
+describe("the host's guide state", () => {
+  test("reads its state and what is on screen; anything else is none", () => {
+    expect(hostGuide({ state: "shown", dialog: false, settings: true })).toEqual({ state: "shown", dialog: false, settings: true });
+    expect(hostGuide({ state: "closed" })).toEqual({ state: "closed", dialog: false, settings: false });
+    expect(hostGuide({ state: "gone" })).toBeNull();
+    expect(hostGuide(null)).toBeNull();
+  });
+});
+
+type Read = { state: GrantState | undefined; status: string };
+const read = (state: GrantState | undefined): Read => ({ state, status: state ?? "none" });
+const asked: GuideAnswer = { step: "asked", listed: "off", guide: 7 };
+
+/** A watch over scripted reads: each read takes the next entry (a value, a failure, or a promise held by the test). */
+function rig(options: { grants?: Array<Read | Error | Promise<Read>>; hosts?: Array<HostGuide | null>; current?: () => boolean } = {}) {
+  const grants = [...(options.grants ?? [])];
+  const hosts = [...(options.hosts ?? [])];
+  let clock = 0;
+  let inFlight = 0;
+  const log = { lines: [] as string[], given: [] as string[], most: 0, grantReads: 0 };
+  const readers: GuideReaders<string> = {
+    async grant() {
+      log.grantReads++;
+      inFlight++;
+      log.most = Math.max(log.most, inFlight);
+      try {
+        const next = grants.length ? grants.shift()! : read("off");
+        if (next instanceof Error) throw next;
+        return await next;
+      } finally {
+        inFlight--;
+      }
+    },
+    async host() {
+      return hosts.length ? hosts.shift()! : hosts.length === 0 && options.hosts?.length ? options.hosts.at(-1)! : null;
+    },
+    current: options.current ?? (() => true),
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    now: () => clock,
+  };
+  const callbacks = { line: (text: string) => log.lines.push(text), given: (status: string) => log.given.push(status) };
+  return { readers, callbacks, log };
+}
+
+const shown = (over: Partial<HostGuide> = {}): HostGuide => ({ state: "shown", dialog: false, settings: true, ...over });
+
+describe("watching a guide until the grant is in effect", () => {
+  test("restart is pending: no given, the row says it restarts; the daemon away is read again; given once on granted", async () => {
+    const r = rig({ grants: [read("off"), read("restart"), new Error("disconnected"), new Error("disconnected"), read("restart"), read("granted"), read("granted")], hosts: [shown()] });
+    expect(await watchGuide(asked, r.readers, r.callbacks)).toBe("given");
+    expect(r.log.given).toEqual(["granted"]);
+    expect(r.log.lines).toEqual(["Turn on Mewla in System Settings.", RESTARTING_LINE]);
+    expect(r.log.grantReads).toBe(6);
+  });
+
+  test("a read that takes long holds the next: never two at once", async () => {
+    let release!: (value: Read) => void;
+    const slow = new Promise<Read>((resolve) => (release = resolve));
+    const r = rig({ grants: [read("off"), slow, read("granted")] });
+    const watching = watchGuide(asked, r.readers, r.callbacks);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(r.log.grantReads).toBe(2);
+    release(read("off"));
+    expect(await watching).toBe("given");
+    expect(r.log.most).toBe(1);
+  });
+
+  test("an answer back after the guide stopped being current (another press, computer or entry) changes nothing", async () => {
+    let current = true;
+    let release!: (value: Read) => void;
+    const late = new Promise<Read>((resolve) => (release = resolve));
+    const r = rig({ grants: [late], current: () => current });
+    const watching = watchGuide(asked, r.readers, r.callbacks);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    current = false;
+    release(read("granted"));
+    expect(await watching).toBe("stale");
+    expect(r.log.given).toEqual([]);
+    expect(r.log.lines).toEqual([]);
+  });
+
+  test("A, then B, then A again: only the last press's watch resumes, once", async () => {
+    const turns = new GuideTurns();
+    const releases: Array<(value: Read) => void> = [];
+    const watch = () => {
+      const turn = turns.start("mac");
+      const r = rig({ grants: [new Promise<Read>((resolve) => releases.push(resolve))], current: () => turns.current(turn, "mac") });
+      return { r, done: watchGuide(asked, r.readers, r.callbacks) };
+    };
+    const a1 = watch();
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    const b = watch();
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    const a2 = watch();
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    // The answers come back out of order, every one granted.
+    for (const release of [releases[2], releases[0], releases[1]]) release!(read("granted"));
+    expect(await Promise.all([a1.done, b.done, a2.done])).toEqual(["stale", "stale", "given"]);
+    expect([a1.r.log.given, b.r.log.given, a2.r.log.given]).toEqual([[], [], ["granted"]]);
+  });
+
+  test("the person closing the panel, or another guide replacing it, ends the watch without a word", async () => {
+    for (const state of ["closed", "replaced"] as const) {
+      const r = rig({ grants: [read("granted")], hosts: [{ state, dialog: false, settings: false }] });
+      expect(await watchGuide(asked, r.readers, r.callbacks)).toBe(state);
+      expect(r.log.given).toEqual([]);
+      expect(r.log.lines).toEqual([]);
+      expect(r.log.grantReads).toBe(0);
+    }
+  });
+
+  test("after Deny the prompt's instruction goes: the panel's Open System Settings is the way, then System Settings closed", async () => {
+    const r = rig({
+      grants: [read("off"), read("off"), read("off"), read("off"), read("granted")],
+      hosts: [
+        { state: "waiting", dialog: true, settings: false },
+        { state: "waiting", dialog: false, settings: false },
+        { state: "shown", dialog: false, settings: true },
+        { state: "ended", dialog: false, settings: false },
+        { state: "ended", dialog: false, settings: false },
+      ],
+    });
+    expect(await watchGuide(asked, r.readers, r.callbacks)).toBe("given");
+    expect(r.log.lines).toEqual([PROMPT_GONE_LINE, "Turn on Mewla in System Settings.", SETTINGS_CLOSED_LINE]);
+    // Granted after System Settings closed (turned on, then closed at once): still the person's grant, resumed once.
+    expect(r.log.given).toEqual(["granted"]);
+  });
+
+  test("the prompt not up yet is not a prompt gone", async () => {
+    const r = rig({ grants: [read("off"), read("off")], hosts: [{ state: "waiting", dialog: false, settings: false }, { state: "waiting", dialog: true, settings: false }] });
+    expect(await watchGuide(asked, r.readers, r.callbacks, { limit: 3_000 })).toBe("limit");
+    expect(r.log.lines).toEqual([]);
+  });
+
+  test("a host that does not say how its guide stands is not asked; the grant alone ends it", async () => {
+    let asks = 0;
+    const r = rig({ grants: [read("off"), read("granted")] });
+    r.readers.host = async () => {
+      asks++;
+      return null;
+    };
+    expect(await watchGuide({ step: "turn_on", listed: "off", guide: null }, r.readers, r.callbacks)).toBe("given");
+    expect(asks).toBe(0);
+  });
+
+  test("stops after its limit without a word", async () => {
+    const r = rig();
+    expect(await watchGuide(asked, r.readers, r.callbacks, { limit: 6_000 })).toBe("limit");
+    expect(r.log.given).toEqual([]);
+    expect(r.log.grantReads).toBe(4);
   });
 });

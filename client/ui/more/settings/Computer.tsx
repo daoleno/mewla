@@ -1,5 +1,5 @@
 import { isThisMac } from "../../mac/local";
-import { guidePermission, guidesHere } from "../../mac/permissionGuide";
+import { guidePermission, guidesHere, useGuideScope } from "../../mac/permissionGuide";
 import { guideLine, remoteGuideLine } from "../../../core/mac/permissionGuide";
 import { Clipboard, cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { bounded, NoAnswer } from "../../../core/motion/wait";
@@ -46,6 +46,7 @@ import {
 export function Computer(props: { id: string; nav: PageNav; onPair: () => void }) {
   const server = () => servers().find((s) => s.id === props.id) ?? null;
   const agentUse = signal<AgentUseStatus | null>(null);
+  const guides = useGuideScope();
   const update = signal<DaemonUpdateStatus | null>(null);
   const busy = signal("");
   const notes = signal<Record<string, string>>({});
@@ -170,10 +171,15 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
     const permission = untracked(agentUse)?.computer?.permission;
     if (does.fix === "open_settings" && guidesHere(s, permission)) {
       return void act(problem.key, async () => {
-        const { answer, status } = await guidePermission(s, permission, (given) => {
-          agentUse.set(given);
-          note(problem.key, "");
+        const { answer, status, current: still } = await guidePermission(s, permission, {
+          scope: guides,
+          onLine: (line) => note(problem.key, line),
+          onGiven: (given) => {
+            agentUse.set(given);
+            note(problem.key, "");
+          },
         });
+        if (!still) return;
         agentUse.set(status);
         note(problem.key, guideLine(answer));
       });

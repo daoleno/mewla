@@ -7,7 +7,7 @@ import { wide } from "../../shell/layout";
 import { NavPage, PageStack } from "../../shell/NavPage";
 import { failureText } from "../../../core/more/daemon";
 import { guideLine } from "../../../core/mac/permissionGuide";
-import { guidePermission, guidesHere } from "../../mac/permissionGuide";
+import { guidePermission, guidesHere, useGuideScope } from "../../mac/permissionGuide";
 import { directHint, SLOW_NOTE_MS, SlowWatch } from "../../../core/screen/connectionWatch";
 import { shapeIssue } from "../../../core/screen/displayIssue";
 import { listDisplays, screenRequest, type ScreenAction, type ScreenAgent, type ScreenStatus } from "../../../core/screen/screen";
@@ -61,6 +61,7 @@ const ITEM = "min-h-[48px] justify-center rounded-xl px-4 py-2.5 hover:bg-accent
  * share the screen: what the person does reaches it and the agent is told.
  */
 export function ScreenPage(props: { nav: PageNav; worker?: string }) {
+  const guides = useGuideScope();
   // The menu's Phone item says who uses the phone now.
   void readPhone();
   const status = signal<ScreenStatus | null>(null);
@@ -208,8 +209,13 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     try {
       if (guidesHere(target, permission)) {
         reason.set("");
-        const { answer } = await guidePermission(target, permission, () => void connect());
-        reason.set(guideLine(answer));
+        // Screen connects only once the grant is in effect (never on a restart pending), for this press and screen only.
+        const { answer, current: still } = await guidePermission(target, permission, {
+          scope: guides,
+          onLine: (line) => reason.set(line),
+          onGiven: () => void connect(),
+        });
+        if (still) reason.set(guideLine(answer));
         return;
       }
       await screenRequest(target, { action: "open_settings", permission });

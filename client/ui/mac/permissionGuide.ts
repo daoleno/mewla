@@ -1,5 +1,5 @@
-import { host, untracked } from "nsh";
-import { GuideTurns, guideAnswer, guideDone, guidedHere, type GuideAnswer } from "../../core/mac/permissionGuide";
+import { cleanup, host, untracked } from "nsh";
+import { GuideTurns, guideAnswer, guidedHere, hostGuide, watchGuide, type GuideAnswer } from "../../core/mac/permissionGuide";
 import { changeAgentUse, getAgentUse, type AgentUseStatus } from "../../core/settings/computer";
 import { grantOf } from "../../core/settings/macGrants";
 import type { StoredServer } from "../../core/storedServerContract";
@@ -15,7 +15,30 @@ export function guidesHere(server: StoredServer | null | undefined, permission: 
 }
 
 const turns = new GuideTurns();
-let watching: ReturnType<typeof setInterval> | null = null;
+
+/** An entry's guides (a page, a card): once it is gone, nothing a guide of it answers late changes anything. */
+export interface GuideScope {
+  alive: boolean;
+}
+
+/** The calling component's scope: ends with it. Call in a component's body. */
+export function useGuideScope(): GuideScope {
+  const scope = { alive: true };
+  cleanup(() => {
+    scope.alive = false;
+  });
+  return scope;
+}
+
+export interface GuideOptions {
+  /** The entry the press came from; its guide stops with it. */
+  scope?: GuideScope;
+  /** The row's line, as what is on screen changes (restart pending, macOS's prompt gone, System Settings closed). */
+  onLine?: (line: string) => void;
+  /** The grant is in effect (the daemon's reading, never a restart pending): once, for the same press, computer and
+   * entry only. */
+  onGiven?: (status: AgentUseStatus) => void;
+}
 
 /**
  * Every Allow and Fix for a permission on this Mac (the computer page, Settings › Computer, Screen, Brain's card,
@@ -23,45 +46,42 @@ let watching: ReturnType<typeof setInterval> | null = null;
  * Settings on the list with the panel beside it) and answers where that left the person; the daemon is told to follow
  * the grant, which it applies by itself (a restart in place where macOS needs one). Opening System Settings is not
  * the grant: `onGiven` runs once the daemon reads it in effect, for the caller to carry on (read again, connect).
- * A failure throws, for the caller to say and offer again.
+ * `current` is false once another press, another computer or the entry's end superseded this one: the caller then
+ * shows nothing of it. A failure throws, for the caller to say and offer again.
  */
 export async function guidePermission(
   server: StoredServer,
   permission: "screen_recording" | "accessibility",
-  onGiven?: (status: AgentUseStatus) => void,
-): Promise<{ answer: GuideAnswer | null; status: AgentUseStatus }> {
+  options: GuideOptions = {},
+): Promise<{ answer: GuideAnswer | null; status: AgentUseStatus; current: boolean }> {
   const turn = turns.start(server.id);
+  const isCurrent = () => turns.current(turn, untracked(current)?.id) && options.scope?.alive !== false;
   const answer = guideAnswer(await host.call("app.permissionGuide", { permission }));
   const status = await changeAgentUse(server, { follow: permission });
-  if (turns.current(turn, untracked(current)?.id)) watchUntilGiven(server, permission, turn, onGiven);
-  return { answer, status };
-}
-
-/**
- * Until the daemon reads the grant as given (a fresh process's answer, never a kept one), up to 15 minutes: then the
- * panel closes, and `onGiven`. A later guide or a switch to another computer ends it (the panel closes with the switch).
- */
-function watchUntilGiven(server: StoredServer, permission: string, turn: number, onGiven?: (status: AgentUseStatus) => void): void {
-  if (watching) clearInterval(watching);
-  const until = Date.now() + 15 * 60_000;
-  const stop = () => {
-    clearInterval(timer);
-    if (watching === timer) watching = null;
+  if (!isCurrent()) return { answer, status, current: false };
+  void watchGuide(
+    answer,
+    {
+      grant: async () => {
+        const read = await getAgentUse(server);
+        return { state: grantOf(read.computer?.permissions, permission)?.state, status: read };
+      },
+      host: async () => (answer?.guide == null ? null : hostGuide(await host.call("app.permissionGuide", { guide: answer.guide }))),
+      current: isCurrent,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: () => Date.now(),
+    },
+    {
+      line: (text) => options.onLine?.(text),
+      given: (read) => {
+        void host.call("app.permissionGuide", { given: permission }).catch(() => {});
+        options.onGiven?.(read);
+      },
+    },
+  ).then((end) => {
     turns.end(turn);
-  };
-  const timer = setInterval(() => {
-    if (Date.now() > until) return stop();
-    if (!turns.current(turn, untracked(current)?.id)) {
-      // Another computer now: its grants are not this Mac's, and this Mac's panel goes.
-      if (untracked(current)?.id !== server.id) void host.call("app.permissionGuide", {}).catch(() => {});
-      return stop();
-    }
-    void getAgentUse(server).then((status) => {
-      if (!turns.current(turn, untracked(current)?.id) || !guideDone(grantOf(status.computer?.permissions, permission)?.state)) return;
-      stop();
-      void host.call("app.permissionGuide", { given: permission }).catch(() => {});
-      onGiven?.(status);
-    }).catch(() => {});
-  }, 1_500);
-  watching = timer;
+    // Another computer now: its grants are not this Mac's, and this Mac's panel goes.
+    if (end === "stale" && untracked(current)?.id !== server.id) void host.call("app.permissionGuide", {}).catch(() => {});
+  });
+  return { answer, status, current: true };
 }

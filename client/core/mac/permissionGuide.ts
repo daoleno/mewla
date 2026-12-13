@@ -13,6 +13,8 @@ export interface GuideAnswer {
   step: GuideStep;
   /** Where Mewla stood in the list once decided. */
   listed: "granted" | "off" | "missing" | null;
+  /** The host's id for this guide, to ask how it stands (`{guide}`); null from a host without one. */
+  guide: number | null;
 }
 
 const STEPS: readonly GuideStep[] = ["asked", "turn_on", "add", "granted"];
@@ -23,7 +25,12 @@ export function guideAnswer(value: unknown): GuideAnswer | null {
   if (!value || typeof value !== "object") return null;
   const { step, listed } = value as { step?: unknown; listed?: unknown };
   if (typeof step !== "string" || !STEPS.includes(step as GuideStep)) return null;
-  return { step: step as GuideStep, listed: LISTED.find((id) => id === listed) ?? null };
+  const { guide } = value as { guide?: unknown };
+  return {
+    step: step as GuideStep,
+    listed: LISTED.find((id) => id === listed) ?? null,
+    guide: typeof guide === "number" && Number.isSafeInteger(guide) ? guide : null,
+  };
 }
 
 /** The permissions this Mac's host guides; any other (Chrome's extension) has its own way. */
@@ -35,7 +42,7 @@ export function guidedHere(permission: string | undefined): permission is "scree
  * The one thing left for the person, under the row they pressed, while the grant is not yet in effect. Empty once
  * macOS counts it (the daemon applies it by itself). A host that answered nothing: the list.
  */
-export function guideLine(answer: GuideAnswer | null): string {
+export function guideLine(answer: Pick<GuideAnswer, "step"> | null): string {
   switch (answer?.step) {
     case "asked":
       return "Choose Open System Settings in macOS's prompt, then turn on Mewla. No prompt? Press again.";
@@ -54,9 +61,110 @@ export function remoteGuideLine(where: string): string {
   return `On ${where}, allow Mewla in macOS's prompt or turn it on in System Settings.`;
 }
 
-/** The guide is done once the daemon reads the grant in effect, or given and waiting for the restart it does itself. */
+/**
+ * The guide is done only once the daemon reads the grant in effect. Given and waiting for the daemon's own restart
+ * (`restart`) is not yet: nothing that needs the grant (Screen's connection, an "allowed") goes ahead on it.
+ */
 export function guideDone(state: GrantState | undefined): boolean {
-  return state === "granted" || state === "restart";
+  return state === "granted";
+}
+
+/** The row's line while macOS counts the grant but the daemon restarts to use it. */
+export const RESTARTING_LINE = "Allowed in macOS. Mewla restarts to use it…";
+/** After macOS's request, its prompt went (Deny, or dismissed) and System Settings is not open. */
+export const PROMPT_GONE_LINE = "macOS's prompt closed. Open System Settings from Mewla's panel, then turn on Mewla.";
+/** System Settings closed before the grant counted. */
+export const SETTINGS_CLOSED_LINE = "System Settings closed before Mewla was allowed. Press again to open it.";
+
+/** How the host's guide stands (`app.permissionGuide {guide}`), as it answers. */
+export interface HostGuide {
+  /** waiting (no panel yet), shown, given, closed (the person closed it, or the app), replaced (another guide), ended
+   * (System Settings closed, or 15 minutes). */
+  state: "waiting" | "shown" | "given" | "closed" | "replaced" | "ended";
+  /** macOS's dialog is on screen. */
+  dialog: boolean;
+  /** System Settings' window is on screen. */
+  settings: boolean;
+}
+
+const HOST_STATES: readonly HostGuide["state"][] = ["waiting", "shown", "given", "closed", "replaced", "ended"];
+
+export function hostGuide(value: unknown): HostGuide | null {
+  if (!value || typeof value !== "object") return null;
+  const { state, dialog, settings } = value as { state?: unknown; dialog?: unknown; settings?: unknown };
+  if (typeof state !== "string" || !HOST_STATES.includes(state as HostGuide["state"])) return null;
+  return { state: state as HostGuide["state"], dialog: dialog === true, settings: settings === true };
+}
+
+/** What a guide's watch reads, each when the last read is back (never two at once). */
+export interface GuideReaders<S> {
+  /** The daemon's reading of the grant. Throws while the daemon is away (its restart): the watch reads again. */
+  grant(): Promise<{ state: GrantState | undefined; status: S }>;
+  /** The host's guide, or null where the host does not say. */
+  host(): Promise<HostGuide | null>;
+  /** Whether this is still the guide in progress: the same press, computer and entry, the entry still there. */
+  current(): boolean;
+  sleep(ms: number): Promise<void>;
+  now(): number;
+}
+
+export interface GuideCallbacks<S> {
+  /** The row's line changed (only while current). */
+  line(text: string): void;
+  /** The grant is in effect: once, while current. */
+  given(status: S): void;
+}
+
+export type GuideEnd = "given" | "closed" | "replaced" | "stale" | "limit";
+
+/**
+ * Watches one guide until the daemon reads the grant in effect, then `given`, once. Reads one at a time (a slow read
+ * delays the next; none pile up). Stops without a word as soon as it is no longer current (another press, another
+ * computer, the entry gone) or the host says the person closed the panel or another guide replaced it: what comes back
+ * late then changes nothing. A daemon away (restarting) is read again. The line follows what is on screen: restart
+ * pending, macOS's prompt gone without System Settings, System Settings closed.
+ */
+export async function watchGuide<S>(
+  answer: GuideAnswer | null,
+  readers: GuideReaders<S>,
+  callbacks: GuideCallbacks<S>,
+  options: { every?: number; limit?: number } = {},
+): Promise<GuideEnd> {
+  const every = options.every ?? 1_500;
+  const until = readers.now() + (options.limit ?? 15 * 60_000);
+  let said = guideLine(answer);
+  let dialogSeen = false;
+  let settingsSeen = false;
+  const say = (text: string) => {
+    if (text === said) return;
+    said = text;
+    callbacks.line(text);
+  };
+  for (;;) {
+    await readers.sleep(every);
+    if (!readers.current()) return "stale";
+    if (readers.now() > until) return "limit";
+    const host = answer?.guide == null ? null : await readers.host().catch(() => null);
+    if (!readers.current()) return "stale";
+    if (host?.state === "closed" || host?.state === "replaced") return host.state;
+    let read: { state: GrantState | undefined; status: S };
+    try {
+      read = await readers.grant();
+    } catch {
+      continue;
+    }
+    if (!readers.current()) return "stale";
+    if (guideDone(read.state)) {
+      callbacks.given(read.status);
+      return "given";
+    }
+    if (host?.dialog) dialogSeen = true;
+    if (host?.settings) settingsSeen = true;
+    if (read.state === "restart") say(RESTARTING_LINE);
+    else if (host?.state === "ended" && settingsSeen) say(SETTINGS_CLOSED_LINE);
+    else if (host?.settings) say(guideLine({ step: answer?.listed === "missing" && answer.step !== "asked" ? "add" : "turn_on" }));
+    else if (answer?.step === "asked" && host && !host.dialog && (dialogSeen || host.state === "shown")) say(PROMPT_GONE_LINE);
+  }
 }
 
 /**

@@ -4,7 +4,7 @@ import { Window } from "nsh/desktop";
 import { getAgentUse, changeAgentUse, getWatch, setWatch, type AgentUseStatus, type WatchSwitch } from "../../core/settings/computer";
 import { chromeAccess, chromeBusy, type ChromeAccess } from "../../core/settings/computerModel";
 import { grantOf, grantRow, type GrantRow } from "../../core/settings/macGrants";
-import { guidePermission } from "./permissionGuide";
+import { guidePermission, useGuideScope, type GuideScope } from "./permissionGuide";
 import { GuideTurns, guideLine } from "../../core/mac/permissionGuide";
 import { failureText } from "../../core/more/daemon";
 import { BrainHostPanel } from "../brain/BrainHostSheet";
@@ -231,20 +231,32 @@ function ChromeRow(props: { access: ChromeAccess | null; fix: () => void }) {
 }
 
 /** Each Allow's turn: a press again before the last one answered wins; the earlier answer, late, is dropped, as is one
- * from before a switch to another computer. */
+ * from before a switch to another computer or from a page that is gone. */
 const allows = new GuideTurns();
 
 /** A grant's Allow: the guide, its line under the row, and the row read again once the daemon counts the grant. */
-function allowWithGuide(id: "screen_recording" | "accessibility", agentUse: Signal<AgentUseStatus | null>, notes: Signal<Record<string, GrantNote>>): void {
+function allowWithGuide(
+  id: "screen_recording" | "accessibility",
+  agentUse: Signal<AgentUseStatus | null>,
+  notes: Signal<Record<string, GrantNote>>,
+  scope: GuideScope,
+): void {
   const server = untracked(current);
   if (!server) return;
   const turn = allows.start(server.id);
-  const set = (note: GrantNote) => allows.current(turn, untracked(current)?.id) && notes.set({ ...untracked(notes), [id]: note });
+  const live = () => scope.alive && allows.current(turn, untracked(current)?.id);
+  const set = (note: GrantNote) => live() && notes.set({ ...untracked(notes), [id]: note });
   set(null);
-  void guidePermission(server, id, (status) => {
-    agentUse.set(status);
-    set(null);
-  }).then(({ answer, status }) => {
+  void guidePermission(server, id, {
+    scope,
+    onLine: (text) => set({ text, failed: false }),
+    onGiven: (status) => {
+      if (!live()) return;
+      agentUse.set(status);
+      set(null);
+    },
+  }).then(({ answer, status, current: still }) => {
+    if (!still || !live()) return;
     agentUse.set(status);
     set({ text: guideLine(answer), failed: false });
   }).catch((error) => set({ text: failureText(error, "System Settings didn't open. Try again."), failed: true }));
@@ -296,7 +308,8 @@ function Access() {
   const notes = signal<Record<string, GrantNote>>({});
   // The host's guide (macOS's own request first, else System Settings with the panel); the daemon follows the grant
   // and applies it itself. The row says what is left, or why it failed (Allow stays, to try again).
-  const allow = (id: "screen_recording" | "accessibility") => allowWithGuide(id, agentUse, notes);
+  const guides = useGuideScope();
+  const allow = (id: "screen_recording" | "accessibility") => allowWithGuide(id, agentUse, notes, guides);
   // Given in System Settings, in effect only after Mewla starts again: the daemon restarts, Sessions and Workers keep running.
   const restart = () => {
     const server = untracked(current);
@@ -352,7 +365,8 @@ function Labs() {
   const row = (id: string) => grantRow(grantOf(agentUse()?.computer?.permissions, id)?.state);
   const missing = () => grants.filter((id) => row(id) !== "allowed");
   const notes = signal<Record<string, GrantNote>>({});
-  const allow = (id: "screen_recording" | "accessibility") => allowWithGuide(id, agentUse, notes);
+  const guides = useGuideScope();
+  const allow = (id: "screen_recording" | "accessibility") => allowWithGuide(id, agentUse, notes, guides);
   const restart = () => {
     const server = untracked(current);
     if (server) void changeAgentUse(server, { restart: true }).then(read).catch((error) => console.warn("restart:", error));

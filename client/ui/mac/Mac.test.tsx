@@ -615,6 +615,55 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => guides.some((data) => JSON.stringify(data) === JSON.stringify({ given: "screen_recording" })), { timeout: 5_000 });
   }, 40_000);
 
+  // REVIEW-5a550b32f: macOS counting the grant while the daemon restarts to use it is not "allowed" yet, and a guide the
+  // person closed (or another replaced) says and resumes nothing, whatever comes back after.
+  const fixPage = async (screen: () => string, guide: () => unknown) => {
+    const guides: unknown[] = [];
+    const status = () => ({
+      enabled: true, browser: { state: "ready", summary: "x" },
+      computer: { state: screen() === "granted" ? "ready" : "permission", summary: "x", ...(screen() === "granted" ? {} : { fix: "open_settings", permission: "screen_recording" }),
+        permissions: [{ id: "screen_recording", name: "Screen Recording", state: screen() }, { id: "accessibility", name: "Accessibility", state: "granted" }] },
+    });
+    const base = macHost({ open: "computer" });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => {
+        guides.push(data);
+        if (data && typeof data === "object" && "guide" in data) return guide();
+        return { step: "asked", listed: "off", guide: 1 };
+      } } },
+      network: { "GET http://127.0.0.1:1/agent-use": () => json(status()), "POST http://127.0.0.1:1/agent-use": () => json(status()) },
+    });
+    await app.waitFor("id:fix-screen-button", { timeout: 15_000 });
+    await app.press("id:fix-screen-button");
+    await app.waitFor("text:Choose Open System Settings in macOS's prompt, then turn on Mewla. No prompt? Press again.", { timeout: 5_000 });
+    const given = () => guides.some((data) => JSON.stringify(data) === JSON.stringify({ given: "screen_recording" }));
+    const asks = () => guides.filter((data) => data && typeof data === "object" && "guide" in data).length;
+    return { app, given, asks };
+  };
+
+  test("This Mac: a grant macOS counts while the daemon restarts is pending, not allowed; allowed once in effect", async () => {
+    let screen = "off";
+    const { app, given, asks } = await fixPage(() => screen, () => ({ state: "shown", dialog: false, settings: true }));
+    screen = "restart";
+    await app.waitFor("text:Allowed in macOS. Mewla restarts to use it…", { timeout: 8_000 });
+    expect(given()).toBe(false);
+    expect(asks()).toBeGreaterThan(0);
+    screen = "granted";
+    await app.waitUntil(() => given(), { timeout: 8_000 });
+    await app.waitUntil(() => !app.shows("text:Allowed in macOS. Mewla restarts to use it…"), { timeout: 5_000 });
+  }, 40_000);
+
+  test("This Mac: the person closes the guide's panel; a grant read after resumes nothing from that guide", async () => {
+    let screen = "off";
+    const { app, given, asks } = await fixPage(() => screen, () => ({ state: "closed", dialog: false, settings: false }));
+    await app.waitUntil(() => asks() > 0, { timeout: 8_000 });
+    screen = "granted";
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    expect(given()).toBe(false);
+    expect(asks()).toBe(1);
+  }, 40_000);
+
   // The guide's other ways through, on the same fake computer: a host that fails, and Brain's card on this Mac. (Two
   // presses whose answers cross: core/mac/permissionGuide.test.ts `GuideTurns`; this harness answers calls in order.)
   const grantStatus = (screen: string) => ({
