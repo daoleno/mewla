@@ -16,11 +16,15 @@ const live = (worker: Worker) => worker.status === "running" || worker.status ==
 /**
  * Whether a Session route must show this page instead of a terminal: a Worker of this computer's Brain that runs on
  * another computer, when the terminal here would be empty. The computer in use cannot show that computer's panes
- * (too old to), or the Worker's agent ended there (its pane is gone), or that computer is not heard from. A Worker
- * no longer listed whose id is another computer's ("rw-…") ended there too.
+ * (too old to), or the Worker's agent ended there (its pane is gone), or that computer is not heard from.
+ *
+ * A "rw-…" id the list does not have is said to have ended elsewhere only when it is known to be this computer's
+ * Brain's Worker (`ours`: its Work, or the Work page that opened it, names it) and the list is in: a "rw-…" id is
+ * also how the computer it ran on knows its own Session (its `lent_id`), and before the list arrives nothing is known
+ * (computers round 3: "Open on Lab-Mini" landed on "It ended on another computer" on Lab-Mini itself).
  */
-export function elsewhereOf(found: Worker | undefined, routeId: string, proxies: boolean): boolean {
-  if (!found) return routeId.startsWith("rw-");
+export function elsewhereOf(found: Worker | undefined, routeId: string, proxies: boolean, known: { hydrated: boolean; ours: boolean }): boolean {
+  if (!found) return routeId.startsWith("rw-") && known.hydrated && known.ours;
   if (!found.computer) return false;
   return !proxies || !live(found) || Boolean(found.computer_quiet_since);
 }

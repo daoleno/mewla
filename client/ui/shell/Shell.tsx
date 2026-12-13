@@ -3,7 +3,7 @@ import { DevWaitChip } from "./DevWait";
 import type { JSX } from "nsh";
 import { createNavStack, NavStack, type NavStackState } from "nsh/base";
 import { isAvailable as mobile } from "nsh/mobile";
-import { PageStack } from "./NavPage";
+import { NavPage, PageStack } from "./NavPage";
 import { reuseRoutes, type PoppedPage } from "../../core/web/history";
 import type { WebPlace } from "../../core/web/places";
 import { placeOfRoutes, routesOfPlace } from "./routePlaces";
@@ -38,7 +38,10 @@ import { CalendarAlertCard } from "../calendar/AlertCard";
 import { BrowserJoin } from "../enrollment/BrowserJoin";
 import { isMacApp } from "../mac/local";
 import { MacStarting } from "../mac/Starting";
-import { brain, current, onTransport, workers } from "../session";
+import { brain, current, onTransport, workers, workersHydrated } from "../session";
+import { sessionWorkOf } from "../computer/sessionWorks";
+import { endedSessionHint } from "../../core/session/endedSessions";
+import { Thread } from "../kit/wait";
 import { adoptNameWhenConnected } from "../more/settings/computers";
 import { routeOwner, screenRoute } from "../../core/screen/float";
 import { ScreenFloatHost } from "../screenfloat/ScreenFloatHost";
@@ -158,11 +161,20 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
       // pane would be empty (its agent ended there, that computer is not heard from, the current computer is too
       // old to proxy), a page says where it is and what to read instead: never an empty terminal.
       const found = () => workerForRoute(workers(), route.workerId);
-      const elsewhere = () => elsewhereOf(found(), route.workerId, proxiesRemote());
-      const workerId = untracked(found)?.id ?? route.workerId;
+      // Its Work names it (the computer said, or the Work page that opened it noted it): this computer's Brain's Worker.
+      const ours = () => Boolean(sessionWorkOf(route.workerId)) || Boolean(endedSessionHint(route.workerId));
+      const elsewhere = () => elsewhereOf(found(), route.workerId, proxiesRemote(), { hydrated: workersHydrated(), ours: ours() });
+      // A "rw-…" id is resolved once the list is in, so its page is the one it names (a Session this computer runs for
+      // another's Brain is listed by its own id); after that a reconnect never redraws the page.
+      const resolved = signal(!route.workerId.startsWith("rw-") || Boolean(untracked(found)) || untracked(workersHydrated));
+      effect(() => { if (!untracked(resolved) && (workersHydrated() || found())) resolved.set(true); });
       return (
-        <If when={elsewhere()} else={<Session nav={nav} workerId={workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} />}>
-          <ElsewhereSession id={route.workerId} worker={found} />
+        <If when={resolved()} else={<NavPage title="" testID="session-resolving"><Thread /></NavPage>}>
+          {() => (
+            <If when={elsewhere()} else={<Session nav={nav} workerId={untracked(found)?.id ?? route.workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} />}>
+              <ElsewhereSession id={route.workerId} worker={found} />
+            </If>
+          )}
         </If>
       );
     }
