@@ -70,6 +70,8 @@ func (g *repliesRig) feed(method string, params json.RawMessage) {
 	g.r.Notification(method, params, repliesThread)
 }
 
+// text is the hub's replies by "codex:<item id>" (the turn left out of the
+// key, for short checks; a test that needs it reads the hub).
 func (g *repliesRig) text() map[string]string {
 	out := map[string]string{}
 	for _, reply := range g.hub.Replies(repliesWorker) {
@@ -77,7 +79,7 @@ func (g *repliesRig) text() map[string]string {
 		for _, block := range reply.Blocks {
 			text += block.Streamed
 		}
-		out[reply.MessageID] = text
+		out["codex:"+MessageItem(reply.MessageID)] = text
 	}
 	return out
 }
@@ -96,7 +98,7 @@ func TestRepliesStreamAnAgentMessageFromItsStart(t *testing.T) {
 		t.Fatalf("replies = %+v", replies)
 	}
 	got := replies[0]
-	if got.MessageID != "codex:msg_1" || got.Source != StreamSource || !got.Trusted || got.Ended || len(got.Blocks) != 1 || got.Blocks[0].Streamed != "第一段，**粗体**" {
+	if got.MessageID != MessageKey(repliesTurn, "msg_1") || got.MessageID != "codex:turn-1/msg_1" || got.Source != StreamSource || !got.Trusted || got.Ended || len(got.Blocks) != 1 || got.Blocks[0].Streamed != "第一段，**粗体**" {
 		t.Fatalf("reply = %+v", got)
 	}
 	g.feed(agentItem("item/completed", repliesThread, "msg_1"))

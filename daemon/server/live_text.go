@@ -55,14 +55,26 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 		return nil
 	}
 	finals := map[string]bool{}
-	var keyless map[string]bool
-	var newest time.Time
+	// unplaced are the item ids of Codex replies whose turn the read could not
+	// name: a live reply of one of them is held back (it may be that row).
+	var keyless, unplaced map[string]bool
+	var newest, oldest time.Time
 	for _, event := range provider {
-		if at, ok := parseConversationEventTime(event.Timestamp); ok && at.After(newest) {
-			newest = at
+		if at, ok := parseConversationEventTime(event.Timestamp); ok {
+			if at.After(newest) {
+				newest = at
+			}
+			if oldest.IsZero() || at.Before(oldest) {
+				oldest = at
+			}
 		}
 		if event.StreamKey != "" {
 			finals[event.StreamKey] = true
+		} else if event.CodexItemID != "" {
+			if unplaced == nil {
+				unplaced = map[string]bool{}
+			}
+			unplaced[event.CodexItemID] = true
 		} else if event.Kind == "assistant_message" && !event.Partial {
 			if keyless == nil {
 				keyless = map[string]bool{}
@@ -86,6 +98,16 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 			// current one reads no host transcript, and its rows are history.
 			// (A Codex reply streams only once its rollout exists; a Pi
 			// Worker's first reply may stream before its file is found.)
+			continue
+		}
+		if reply.Source == codexadapter.StreamSource && unplaced[codexadapter.MessageItem(reply.MessageID)] {
+			continue
+		}
+		if reply.Source == codexadapter.StreamSource && reply.Ended && !oldest.IsZero() && reply.Started.Before(oldest) {
+			// An ended reply that began before anything this read shows: its
+			// final row, written as it ended, is behind the read's start (a
+			// long rollout is read from its last 4 MiB), not still to come.
+			// The hub keeps it a minute; it must not come back as a live row.
 			continue
 		}
 		source := reply.Source

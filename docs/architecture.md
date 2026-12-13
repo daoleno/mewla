@@ -256,12 +256,23 @@ running shows: once the running turn is known (`turn/started`, or the attach
 naming the turn `inProgress`), a late start of any other turn is not read, and
 a turn the attach reports completed, interrupted, failed or without a status
 stays over. An attach that answers after a newer `turn/started` leaves that
-turn the running one. Codex passes the provider's message id through to its
-rollout unchanged (two turns can carry one id if the provider repeats it): the
-reader shows a response item read again within its turn once, and the same id
-in a later turn as a row of its own with no stream key, so the first reply
-keeps its row and key; that later reply's live text never shows, since its key
-is the first reply's. Only agent messages are read: reasoning, command output, plans,
+turn the running one. An attach of a thread the Worker has since left (it
+answers after the next `thread/started`) binds, names and sets nothing: the
+current thread is attached then, and going back to the left thread attaches
+it afresh. Codex passes the provider's message id through to its rollout
+unchanged (two turns can carry one id if the provider repeats it), so a reply
+is named by its turn and item together: the key is `codex:<turn id>/<item
+id>:1` live (`codexadapter.MessageKey`) and in the rollout's row
+(`work.CodexStreamKey`). The reader takes a row's turn from the
+`item_completed` record Codex writes beside each agent message, or else from
+the turn's `task_started`/`turn_context` record; it shows a response item read
+again within its turn once. Both records name the turn whatever part of the
+rollout is read (a long one is read from its last 4 MiB), so a row keeps its
+key when the read moves on, and two finished replies with one id keep a row
+each. A row whose turn the read cannot name (no `item_completed`, its turn's
+start before the read) has no key, and the live text of its item is held back.
+A reply that ended before the first row the read shows is not shown live
+again: its final row is behind the read. Only agent messages are read: reasoning, command output, plans,
 tool arguments and another thread's (a subagent's) messages are not, and a
 message whose `item/started` came before the follower attached is not read at
 all (no text missing its beginning; its final row lands as before). A message
@@ -272,8 +283,8 @@ the turns `SuppressPrivateHostTurns` keeps out of Chat: Brain's activation,
 bootstrap, handoff); until the prompt is known its text waits in the follower,
 shown to no one. A Brain thread that is not the current one shows no live row. The
 agentMessage item id is the id of the `response_item` Codex writes to its
-rollout, so the key is `codex:<item id>:1` live and in the rollout's row
-(`work.CodexStreamKey`), and the final row takes the partial's place. A message
+rollout, and the app-server's turn id is the rollout's, so the final row takes
+the partial's place. A message
 Codex abandons is never in its rollout, so its row goes at once
 (`Stream.Discard`): a Stop (`turn/completed` interrupted), an `error` (Codex
 retries the request as a new message, or fails the turn), a next message

@@ -10,13 +10,24 @@ import (
 // StreamSource is the source a Codex reply carries in live text and in rows.
 const StreamSource = "codex"
 
-// MessageKey names a Codex assistant message by its item id: the app-server's
-// agentMessage item id is the id of the response item Codex writes to its
-// rollout, so a reply streaming live and the row the rollout gives it are one
-// (the live text's message id and the row's stream key, work.CodexStreamKey,
-// are both built from it).
-func MessageKey(itemID string) string {
-	return "codex:" + strings.TrimSpace(itemID)
+// MessageKey names a Codex assistant message by its turn and item id: the
+// app-server's turn id and agentMessage item id are the turn_id and response
+// item id Codex writes to its rollout, so a reply streaming live and the row
+// the rollout gives it are one (the live text's message id and the row's
+// stream key, work.CodexStreamKey, are both built from them). The turn keeps
+// apart two replies a provider gave one item id.
+func MessageKey(turnID, itemID string) string {
+	return "codex:" + strings.TrimSpace(turnID) + "/" + strings.TrimSpace(itemID)
+}
+
+// MessageItem is the item id of a message key (empty for another source's).
+func MessageItem(messageKey string) string {
+	rest, ok := strings.CutPrefix(messageKey, "codex:")
+	if !ok {
+		return ""
+	}
+	_, item, _ := strings.Cut(rest, "/")
+	return item
 }
 
 // pendingLimit bounds the text a message keeps while its turn is not known
@@ -379,7 +390,7 @@ func (r *Replies) show(open *codexReply) {
 	if r.hub != nil {
 		hub = r.hub()
 	}
-	stream := hub.OpenStream(r.session, StreamSource, MessageKey(open.id.item))
+	stream := hub.OpenStream(r.session, StreamSource, MessageKey(open.id.turn, open.id.item))
 	if stream == nil {
 		// Live text is off: nothing of this message is read.
 		delete(r.open, open.id)
