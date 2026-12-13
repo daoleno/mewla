@@ -56,8 +56,8 @@ jobs:
           ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon" --targets darwin-arm64 --web-ui build
       - name: Package Mewla (the release's layout, signed ad hoc)
         run: client/macos/package.sh --daemon "$RUNNER_TEMP/daemon/mewla-darwin-arm64" --out "$RUNNER_TEMP/app"
-      - name: The host's tests (the panel's placement, its line)
-        run: cargo test --release --manifest-path client/macos/Cargo.toml -- --nocapture
+      - name: The guide's own tests (its steps, the panel's line and place), on macOS
+        run: "cargo test --release --manifest-path client/macos/Cargo.toml permission_flow:: -- --nocapture"
       - name: Keep the app for the walk and the upgrade
         run: ditto -c -k --keepParent "$RUNNER_TEMP/app/Mewla.app" "$RUNNER_TEMP/Mewla.zip"
       - uses: actions/upload-artifact@v4
