@@ -179,6 +179,36 @@ describe("A guide's late answers change nothing once the person moved on", () =>
   }, 60_000);
 });
 
+describe("A guide from Settings › Privacy & access, whose window stays open across a switch", () => {
+  test("A→B→A while its read is out: the read (it says given) gives nothing, though the window that started it is still open", async () => {
+    const o = await openMacs(mac("Desk", DESK_URL, { accessibility: "off" }), mac("Lab", LAB_URL));
+    await computerPage(o);
+    const from = o.log.length;
+    await o.app.keyboard.press("mod+,");
+    await o.app.waitUntil(() => o.app.window("mewla-settings").state()?.visible === true, { timeout: 10_000 }).catch(() => {});
+    if (o.app.shows("id:mac-settings >> id:mac-settings-access")) await o.app.press("id:mac-settings >> id:mac-settings-access");
+    await o.app.waitFor("id:mac-access-accessibility >> id:mac-access-accessibility-allow", { timeout: 8_000 });
+    await o.app.press("id:mac-access-accessibility >> id:mac-access-accessibility-allow");
+    await o.app.wait(1_000);
+    const g1 = o.desk.live ?? -1;
+    const seen = await watched(o, from, g1);
+    switchOn(o.desk, AX);
+    holdWatchRead(o.desk);
+    let says: string[] = [];
+    const held = await whileHeld(o, o.desk, "get", async () => {
+      says = heldSays(o.desk);
+      switchOff(o.desk, AX);
+      await pressDuring(o.app, await switchControl(o, "s2"), () => o.current() === "s2");
+      await pressDuring(o.app, await switchControl(o, "s1"), () => o.current() === "s1");
+    }, 8_000);
+    await o.app.wait(2_000);
+    const settingsOpen = o.app.window("mewla-settings").state()?.visible === true;
+    console.log(`settings A-B-A g1=${g1} seen=${JSON.stringify(seen)} held=${held} says=${says} settingsOpen=${settingsOpen} current=${o.current()} givens=${JSON.stringify(givens(o, from))} g1state=${o.desk.guides.get(g1)?.state}`);
+    expect({ guide: g1 > 0, watchRan: seen.status > 0 && seen.reads > 0, held, settingsOpen, back: o.current(), given: givens(o, from) })
+      .toEqual({ guide: true, watchRan: true, held: true, settingsOpen: true, back: "s1", given: [] });
+  }, 60_000);
+});
+
 describe("Switching computers while a Fix is out", () => {
   for (const kind of ["host", "post"] as const) {
     test(`this Mac's late ${kind === "host" ? "guide answer" : "follow POST"} shows nothing on Lab's page${kind === "host" ? ", and the daemon is not told to follow" : ""}`, async () => {
@@ -224,14 +254,15 @@ describe("Another Mac's Fix, from this Mac's window", () => {
 
   for (const outcome of ["answers", "fails"] as const) {
     test(`Lab's Fix ${outcome} only after the person went back to Desk: nothing of Lab shows on Desk's page`, async () => {
-      const o = await openMacs(mac("Desk", DESK_URL), mac("Lab", LAB_URL, { screen_recording: "off" }));
+      // Desk has a row of its own (Accessibility), so a note or answer of Lab's has somewhere to show on Desk's page.
+      const o = await openMacs(mac("Desk", DESK_URL, { accessibility: "off" }), mac("Lab", LAB_URL, { screen_recording: "off" }));
       await switchTo(o, "s2");
       await o.app.waitFor(FIX, { timeout: 10_000 });
       if (outcome === "fails") o.lab.postFails = "open System Settings: exit status 1";
       holdNext(o.lab, "post");
       const fixing = o.app.press(FIX);
       const leaks = new Set<string>();
-      const lab = (t: string) => NOT_ALLOWED.test(t) || RESTARTING.test(t) || /On Lab|exit status/.test(t);
+      const lab = (t: string) => /Screen recording.*not allowed/i.test(t) || /On Lab|exit status/.test(t);
       const held = await whileHeld(o, o.lab, "post", async () => {
         await pressDuring(o.app, await switchControl(o, "s1"), () => o.current() === "s1");
         await onPageOf(o, deskAgentUse);
@@ -240,8 +271,9 @@ describe("Another Mac's Fix, from this Mac's window", () => {
       await computerPage(o);
       await o.app.wait(1_500);
       const leaked = [...leaks, ...o.app.texts().filter(lab)];
-      console.log(`remote late ${outcome} held=${held} current=${o.current()} words=${words(o)}`);
-      expect({ held, current: o.current(), leaked }).toEqual({ held: true, current: "s1", leaked: [] });
+      const deskRow = o.app.texts().some((t) => /Accessibility.*not allowed/i.test(t));
+      console.log(`remote late ${outcome} held=${held} current=${o.current()} deskRow=${deskRow} words=${words(o)}`);
+      expect({ held, current: o.current(), deskRow, leaked }).toEqual({ held: true, current: "s1", deskRow: true, leaked: [] });
     }, 60_000);
   }
 });
@@ -416,9 +448,12 @@ describe("A grant waiting for Mewla to start again", () => {
           recoveredOnlyAfterGranted: recoveredAt < 0 || grantedBeforeRecovered === true,
           allowedWhileWaiting: c.end === "granted" ? [] : sawAllowedWhileWaiting,
           end,
+          // Not in effect after the press: the page must say something it did not say before (a note, another step),
+          // never the same row and the same button as if nothing happened.
+          changedWhenNotInEffect: end === "granted" || JSON.stringify(after) !== JSON.stringify(before) || notes.length > 0,
         }).toEqual({
           notAllowedBefore: false, allowedClaimBefore: false, postsBefore: 0, posts: [{ restart: true }], other: [],
-          recoveredOnlyAfterGranted: true, allowedWhileWaiting: [], end: c.end,
+          recoveredOnlyAfterGranted: true, allowedWhileWaiting: [], end: c.end, changedWhenNotInEffect: true,
         });
         expect(restartPosts(o, url, from).length).toBe(1);
       }, 70_000);
