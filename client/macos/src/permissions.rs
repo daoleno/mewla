@@ -836,9 +836,15 @@ fn close_as(state: GuideState) {
     });
 }
 
-/// Closes the panel open now for the app (another computer now, or the app is done with it). Main thread.
-pub fn close() {
-    close_as(GuideState::Closed);
+/// Closes the panel open now for the app (another computer now, or the app is done with it): guide `guide`'s only, where
+/// the app names one (an older app names none: whatever is open). Main thread.
+pub fn close(guide: Option<u64>) {
+    let open = GUIDE.with(|cell| cell.borrow().as_ref().map(|g| g.id));
+    if flow::close_applies(open, guide) {
+        close_as(GuideState::Closed);
+    } else if open.is_some() {
+        log::warn!("permission guide: a close for guide {guide:?} leaves panel {open:?} open");
+    }
 }
 
 /// The permission the panel open now asks for.
@@ -849,8 +855,12 @@ pub fn open_for() -> Option<Permission> {
 /// The grant counts (the daemon's reading, from a fresh process): the panel asking for it closes. Mewla comes to the
 /// front only from System Settings, where the person just gave it: from any other app it stays where it is. This app's
 /// own reading (`tick`) can lag behind: TCC may answer a running process from what it cached.
-pub fn given(mtm: MainThreadMarker, permission: Permission) {
-    if open_for() != Some(permission) {
+pub fn given(mtm: MainThreadMarker, permission: Permission, guide: Option<u64>) {
+    let open = GUIDE.with(|cell| cell.borrow().as_ref().map(|g| (g.permission, g.id)));
+    if !flow::given_applies(open, permission, guide) {
+        if open.is_some() {
+            log::warn!("permission guide: given for guide {guide:?} leaves panel {open:?} as it is");
+        }
         return;
     }
     close_as(GuideState::Given);
@@ -942,7 +952,7 @@ fn tick() {
         Next::Close(state) => close_as(state),
         Next::Granted => {
             if let Some(permission) = open_for() {
-                given(mtm, permission);
+                given(mtm, permission, None);
             }
         }
     }

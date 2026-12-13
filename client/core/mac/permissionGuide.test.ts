@@ -178,6 +178,28 @@ describe("watching a guide until the grant is in effect", () => {
     expect([a1.r.log.given, b.r.log.given, a2.r.log.given]).toEqual([[], [], ["granted"]]);
   });
 
+  test("REVIEW-b4bff5dee: the panel closed while a slow grant read is out; that read's granted resumes nothing", async () => {
+    let release!: (value: Read) => void;
+    const slow = new Promise<Read>((resolve) => (release = resolve));
+    // The host says shown at the read's start; the person closes the panel while the daemon's answer is on its way.
+    let host: HostGuide = { state: "shown", dialog: false, settings: true };
+    const r = rig({ grants: [slow] });
+    r.readers.host = async () => host;
+    const watching = watchGuide(asked, r.readers, r.callbacks);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    host = { state: "closed", dialog: false, settings: true };
+    release(read("granted"));
+    expect(await watching).toBe("closed");
+    expect(r.log.given).toEqual([]);
+  });
+
+  test("granted after System Settings closed by itself (the grant, then Settings quit) still resumes, once", async () => {
+    const r = rig({ grants: [read("granted")] });
+    r.readers.host = async () => ({ state: "ended", dialog: false, settings: false });
+    expect(await watchGuide(asked, r.readers, r.callbacks)).toBe("given");
+    expect(r.log.given).toEqual(["granted"]);
+  });
+
   test("the person closing the panel, or another guide replacing it, ends the watch without a word", async () => {
     for (const state of ["closed", "replaced"] as const) {
       const r = rig({ grants: [read("granted")], hosts: [{ state, dialog: false, settings: false }] });

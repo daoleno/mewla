@@ -47,18 +47,20 @@ export interface GuideOptions {
  * the grant, which it applies by itself (a restart in place where macOS needs one). Opening System Settings is not
  * the grant: `onGiven` runs once the daemon reads it in effect, for the caller to carry on (read again, connect).
  * `current` is false once another press, another computer or the entry's end superseded this one: the caller then
- * shows nothing of it. A failure throws, for the caller to say and offer again.
+ * shows nothing of it, and an answer already stale when the host gives it does not have the daemon follow either. A
+ * failure throws, for the caller to say and offer again.
  */
 export async function guidePermission(
   server: StoredServer,
   permission: "screen_recording" | "accessibility",
   options: GuideOptions = {},
-): Promise<{ answer: GuideAnswer | null; status: AgentUseStatus; current: boolean }> {
+): Promise<{ current: true; answer: GuideAnswer | null; status: AgentUseStatus } | { current: false; answer: GuideAnswer | null }> {
   const turn = turns.start(server.id);
   const isCurrent = () => turns.current(turn, untracked(current)?.id) && options.scope?.alive !== false;
   const answer = guideAnswer(await host.call("app.permissionGuide", { permission }));
+  if (!isCurrent()) return { current: false, answer };
   const status = await changeAgentUse(server, { follow: permission });
-  if (!isCurrent()) return { answer, status, current: false };
+  if (!isCurrent()) return { current: false, answer };
   void watchGuide(
     answer,
     {
@@ -74,14 +76,17 @@ export async function guidePermission(
     {
       line: (text) => options.onLine?.(text),
       given: (read) => {
-        void host.call("app.permissionGuide", { given: permission }).catch(() => {});
+        // This guide's panel only: a later one, for the same permission, is the person's now.
+        void host.call("app.permissionGuide", answer?.guide == null ? { given: permission } : { given: permission, guide: answer.guide }).catch(() => {});
         options.onGiven?.(read);
       },
     },
   ).then((end) => {
     turns.end(turn);
     // Another computer now: its grants are not this Mac's, and this Mac's panel goes.
-    if (end === "stale" && untracked(current)?.id !== server.id) void host.call("app.permissionGuide", {}).catch(() => {});
+    if (end === "stale" && untracked(current)?.id !== server.id) {
+      void host.call("app.permissionGuide", answer?.guide == null ? {} : { close: answer.guide }).catch(() => {});
+    }
   });
-  return { answer, status, current: true };
+  return { current: true, answer, status };
 }

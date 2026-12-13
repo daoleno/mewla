@@ -224,7 +224,7 @@ export function ComputerPage(props: {
         const permission = untracked(computerAgentUse)?.computer?.permission;
         if (action.fix === "open_settings" && guidesHere(server, permission)) {
           return void act(row.key, async () => {
-            const { answer, status, current: still } = await guidePermission(server, permission, {
+            const guided = await guidePermission(server, permission, {
               scope: guides,
               onLine: (line) => note(row.key, line),
               // In effect (the daemon's reading, never a restart pending): only then "allowed".
@@ -234,9 +234,9 @@ export function ComputerPage(props: {
                 readComputer();
               },
             });
-            if (!still) return;
-            computerAgentUse.set(status);
-            note(row.key, guideLine(answer));
+            if (!guided.current) return;
+            computerAgentUse.set(guided.status);
+            note(row.key, guideLine(guided.answer));
           });
         }
         return void act(row.key, async () => {

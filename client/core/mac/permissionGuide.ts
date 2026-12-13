@@ -156,6 +156,11 @@ export async function watchGuide<S>(
     }
     if (!readers.current()) return "stale";
     if (guideDone(read.state)) {
+      // The read may have been out while the person closed the panel or pressed again: the host says, before anything
+      // resumes. (A host that does not say: the grant alone, as before.)
+      const now = answer?.guide == null ? null : await readers.host().catch(() => null);
+      if (!readers.current()) return "stale";
+      if (now?.state === "closed" || now?.state === "replaced") return now.state;
       callbacks.given(read.status);
       return "given";
     }

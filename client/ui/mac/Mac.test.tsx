@@ -617,7 +617,7 @@ describe("Mewla for Mac", () => {
 
   // REVIEW-5a550b32f: macOS counting the grant while the daemon restarts to use it is not "allowed" yet, and a guide the
   // person closed (or another replaced) says and resumes nothing, whatever comes back after.
-  const fixPage = async (screen: () => string, guide: () => unknown) => {
+  const fixPage = async (screen: () => string, guide: () => unknown, onRead?: () => void, onGuide?: () => void) => {
     const guides: unknown[] = [];
     const status = () => ({
       enabled: true, browser: { state: "ready", summary: "x" },
@@ -629,17 +629,22 @@ describe("Mewla for Mac", () => {
       platform: "macos", width: 1280, height: 800, storage: paired,
       host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => {
         guides.push(data);
-        if (data && typeof data === "object" && "guide" in data) return guide();
+        if (data && typeof data === "object" && "guide" in data && !("given" in data)) {
+          const answer = guide();
+          onGuide?.();
+          return answer;
+        }
         return { step: "asked", listed: "off", guide: 1 };
       } } },
-      network: { "GET http://127.0.0.1:1/agent-use": () => json(status()), "POST http://127.0.0.1:1/agent-use": () => json(status()) },
+      network: { "GET http://127.0.0.1:1/agent-use": () => (onRead?.(), json(status())), "POST http://127.0.0.1:1/agent-use": () => json(status()) },
     });
     await app.waitFor("id:fix-screen-button", { timeout: 15_000 });
     await app.press("id:fix-screen-button");
     await app.waitFor("text:Choose Open System Settings in macOS's prompt, then turn on Mewla.", { timeout: 5_000 });
-    const given = () => guides.some((data) => JSON.stringify(data) === JSON.stringify({ given: "screen_recording" }));
-    const asks = () => guides.filter((data) => data && typeof data === "object" && "guide" in data).length;
-    return { app, given, asks };
+    // Given for this guide only (its id): a later guide's panel, for the same permission, stays.
+    const given = () => guides.some((data) => JSON.stringify(data) === JSON.stringify({ given: "screen_recording", guide: 1 }));
+    const asks = () => guides.filter((data) => data && typeof data === "object" && "guide" in data && !("given" in data)).length;
+    return { app, given, asks, guides };
   };
 
   test("This Mac: a grant macOS counts while the daemon restarts is pending, not allowed; allowed once in effect", async () => {
@@ -654,12 +659,40 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => !app.shows("text:Allowed in macOS. It counts once Mewla restarts."), { timeout: 5_000 });
   }, 40_000);
 
+  // REVIEW-b4bff5dee 2: the host says shown, the person closes the panel while the daemon's answer is on its way, and that
+  // answer says granted. Before the fix it resumed the closed guide (given, "allowed", the row read again).
+  test("This Mac: the panel closed while the daemon's answer is out; its granted resumes nothing", async () => {
+    let screen = "off";
+    let state = "shown";
+    let armed = false;
+    let asked = false;
+    const { app, given, asks, guides } = await fixPage(() => screen, () => ({ state, dialog: false, settings: true }), () => {
+      // The first read after the host said shown, answering granted: the person closed the panel while it was out.
+      if (armed && asked && screen === "granted") state = "closed";
+    }, () => {
+      asked = armed;
+    });
+    await app.waitUntil(() => asks() > 0, { timeout: 8_000 });
+    armed = true;
+    screen = "granted";
+    // The app's time runs only while the test waits on it: wait for the page's own read to show the grant (the row goes)
+    // and for the watch to have read granted with the panel closed under it.
+    await app.waitUntil(() => given() || (state === "closed" && !app.shows("id:fix-screen")), { timeout: 10_000 });
+    await app.waitUntil(() => given(), { timeout: 4_000 }).catch(() => {});
+    expect(state).toBe("closed");
+    expect(given()).toBe(false);
+    expect(guides.some((data) => JSON.stringify(data) === JSON.stringify({ close: 1 }))).toBe(false);
+  }, 40_000);
+
   test("This Mac: the person closes the guide's panel; a grant read after resumes nothing from that guide", async () => {
     let screen = "off";
     const { app, given, asks } = await fixPage(() => screen, () => ({ state: "closed", dialog: false, settings: false }));
     await app.waitUntil(() => asks() > 0, { timeout: 8_000 });
     screen = "granted";
-    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    // The app's time runs only while the test waits on it: the page's own read shows the grant (the row goes), while the
+    // watch, ended by the host's closed, never asks again nor gives.
+    await app.waitUntil(() => !app.shows("id:fix-screen"), { timeout: 10_000 });
+    await app.waitUntil(() => given() || asks() > 1, { timeout: 4_000 }).catch(() => {});
     expect(given()).toBe(false);
     expect(asks()).toBe(1);
   }, 40_000);

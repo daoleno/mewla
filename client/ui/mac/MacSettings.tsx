@@ -255,10 +255,10 @@ function allowWithGuide(
       agentUse.set(status);
       set(null);
     },
-  }).then(({ answer, status, current: still }) => {
-    if (!still || !live()) return;
-    agentUse.set(status);
-    set({ text: guideLine(answer), failed: false });
+  }).then((guided) => {
+    if (!guided.current || !live()) return;
+    agentUse.set(guided.status);
+    set({ text: guideLine(guided.answer), failed: false });
   }).catch((error) => set({ text: failureText(error, "System Settings didn't open. Try again."), failed: true }));
 }
 

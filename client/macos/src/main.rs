@@ -302,13 +302,13 @@ fn install_host(
 
     // `app.permissionGuide {permission}`: a person's Allow or Fix for a permission on this Mac (permissions.rs): macOS's
     // own request where Mewla is not in the list and has not asked yet (its dialog then leads to System Settings), else
-    // System Settings on the list; the panel beside it either way. Answers `{step, listed}` once decided (the request
-    // waits up to 2 s for macOS to list Mewla): step `asked` (macOS's dialog), `turn_on`, `add` or `granted`, and `guide`,
-    // this guide's id. Nothing is reset by it. `{guide: id}`: how that guide stands, `{state, dialog, settings}` (state
-    // waiting, shown, given, closed, replaced or ended; macOS's dialog and System Settings' window on screen): the app
-    // stops watching a guide the person closed or another replaced. `{given}`: the daemon reads that grant as given, so
-    // the panel asking for it closes; `{}` closes the panel. `{reset}` resets without the panel's confirmation, for a test
-    // run only (permissions::reset_and_ask).
+    // System Settings on the list; the panel beside it either way. Answers `{step, listed, guide}` once decided (the
+    // request waits up to 2 s for macOS to list Mewla): step `asked` (macOS's dialog), `turn_on`, `add` or `granted`;
+    // `guide`, this guide's id. Nothing is reset by it: only the panel's Reset Mewla's entry…, confirmed in its sheet.
+    // `{guide: id}`: how that guide stands, `{state, dialog, settings}` (state waiting, shown, given, closed, replaced or
+    // ended; macOS's dialog and System Settings' window on screen): the app stops watching a guide the person closed or
+    // another replaced. `{given, guide}`: the daemon reads that grant as given, so that guide's panel closes (an older
+    // app's `{given}` names no guide: the permission's). `{close: id}` closes that guide's panel; `{}` whatever is open.
     host.handle("app.permissionGuide", |call| {
         if let Some(guide) = call.data().get("guide").and_then(Value::as_u64) {
             let (state, dialog, settings) = permissions::status(guide);
@@ -316,18 +316,19 @@ fn install_host(
             return;
         }
         if let Some(given) = call.data().get("given").and_then(Value::as_str).and_then(permissions::Permission::from_id) {
+            let guide = call.data().get("guide").and_then(Value::as_u64);
             dispatch2::DispatchQueue::main().exec_async(move || {
                 if let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() {
-                    permissions::given(mtm, given);
+                    permissions::given(mtm, given, guide);
                 }
             });
             call.reply(Ok::<Value, String>(Value::Null));
             return;
         }
-        let reset = call.data().get("reset").and_then(Value::as_str).map(str::to_owned);
-        let id = reset.clone().or_else(|| call.data().get("permission").and_then(Value::as_str).map(str::to_owned));
+        let id = call.data().get("permission").and_then(Value::as_str).map(str::to_owned);
         let Some(id) = id else {
-            dispatch2::DispatchQueue::main().exec_async(permissions::close);
+            let guide = call.data().get("close").and_then(Value::as_u64);
+            dispatch2::DispatchQueue::main().exec_async(move || permissions::close(guide));
             call.reply(Ok::<Value, String>(Value::Null));
             return;
         };
@@ -339,7 +340,7 @@ fn install_host(
         let guide = permissions::next_id();
         permissions::begin(guide);
         std::thread::spawn(move || {
-            let (step, listed) = if reset.is_some() { permissions::reset_and_ask(permission) } else { permissions::decide(permission) };
+            let (step, listed) = permissions::decide(permission);
             dispatch2::DispatchQueue::main().exec_async(move || {
                 if let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() {
                     permissions::show(mtm, permission, step, guide);

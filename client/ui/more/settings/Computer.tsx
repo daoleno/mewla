@@ -171,7 +171,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
     const permission = untracked(agentUse)?.computer?.permission;
     if (does.fix === "open_settings" && guidesHere(s, permission)) {
       return void act(problem.key, async () => {
-        const { answer, status, current: still } = await guidePermission(s, permission, {
+        const guided = await guidePermission(s, permission, {
           scope: guides,
           onLine: (line) => note(problem.key, line),
           onGiven: (given) => {
@@ -179,9 +179,9 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
             note(problem.key, "");
           },
         });
-        if (!still) return;
-        agentUse.set(status);
-        note(problem.key, guideLine(answer));
+        if (!guided.current) return;
+        agentUse.set(guided.status);
+        note(problem.key, guideLine(guided.answer));
       });
     }
     void act(problem.key, async () => {
