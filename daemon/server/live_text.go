@@ -81,9 +81,11 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 		if reply.MessageID == "" || !(reply.Trusted || s.liveReplyAdmitted(reply, provider)) {
 			continue
 		}
-		if reply.Trusted && len(provider) == 0 {
+		if reply.Source == codexadapter.StreamSource && len(provider) == 0 {
 			// No conversation to show it in: a Brain thread that is not the
 			// current one reads no host transcript, and its rows are history.
+			// (A Codex reply streams only once its rollout exists; a Pi
+			// Worker's first reply may stream before its file is found.)
 			continue
 		}
 		source := reply.Source

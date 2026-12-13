@@ -605,6 +605,22 @@ func TestSessionLiveRowsShowAPiReplyUntilItsFinalRowLands(t *testing.T) {
 	}
 }
 
+// A Pi Worker's reply streams before its session file is found (no
+// conversation yet): only a Codex reply needs one.
+func TestSessionLiveRowsPiReplyNeedsNoTranscript(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	hub.OpenStream("mh-pi", "pi", "pi:1").Text(0, "first words")
+	if rows := srv.sessionLiveRows("mh-pi", nil); len(rows) != 1 || rows[0].Body != "first words" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	hub.OpenStream("mh-codex", codexadapter.StreamSource, codexadapter.MessageKey("m")).Text(0, "codex words")
+	if rows := srv.sessionLiveRows("mh-codex", nil); len(rows) != 0 {
+		t.Fatalf("codex rows without a conversation = %+v", rows)
+	}
+}
+
 // Reply ids are shared by every Session: reading one Session's replies keeps
 // what another Session's older replies were admitted and shown as.
 func TestReadingOneSessionKeepsAnotherSessionsAdmittedReplies(t *testing.T) {
