@@ -343,3 +343,142 @@ func TestRepliesNeedEveryIdentifier(t *testing.T) {
 		t.Fatalf("replies = %v", got)
 	}
 }
+
+func turnStarted(thread, turn string) (string, json.RawMessage) {
+	raw, _ := json.Marshal(map[string]any{"threadId": thread, "turn": map[string]any{"id": turn, "status": "inProgress"}})
+	return "turn/started", raw
+}
+
+func resumedThread(thread string, turns ...map[string]any) json.RawMessage {
+	raw, _ := json.Marshal(map[string]any{"thread": map[string]any{"id": thread, "turns": turns}})
+	return raw
+}
+
+func resumedTurn(id, status, prompt string) map[string]any {
+	turn := map[string]any{"id": id, "items": []map[string]any{{"type": "userMessage", "id": "u-" + id,
+		"content": []map[string]any{{"type": "text", "text": prompt}}}}}
+	if status != "" {
+		turn["status"] = status
+	}
+	return turn
+}
+
+// A new thread's turn is named by its own prompt, whatever the old thread
+// said of a turn with the same id: its text waits, and a private prompt drops
+// it (REVIEW-c8bbeef0e #1).
+func TestRepliesNewThreadWaitsForItsOwnPrompt(t *testing.T) {
+	g := newRepliesRig(t)
+	g.feed(userItem(repliesThread, repliesTurn, "public"))
+	next := func(method string, params json.RawMessage) { g.r.Notification(method, params, "thread-new") }
+	next("thread/started", json.RawMessage(`{"thread":{"id":"thread-new"}}`))
+	next(agentItemIn("item/started", "thread-new", repliesTurn, "msg_n"))
+	next(agentDeltaIn("thread-new", repliesTurn, "msg_n", "held until named"))
+	if got := g.text(); len(got) != 0 {
+		t.Fatalf("shown before the new thread's prompt: %v", got)
+	}
+	next(userItem("thread-new", repliesTurn, "PRIVATE handoff"))
+	next(agentDeltaIn("thread-new", repliesTurn, "msg_n", " more"))
+	if got := g.text(); len(got) != 0 {
+		t.Fatalf("private turn of the new thread read: %v", got)
+	}
+}
+
+// A turn id the old thread ended is a new turn in the new thread
+// (REVIEW-c8bbeef0e #1).
+func TestRepliesNewThreadTurnIsNotTheOldThreadsEnd(t *testing.T) {
+	g := newRepliesRig(t)
+	g.feed(userItem(repliesThread, repliesTurn, "public"))
+	g.feed(turnCompleted(repliesThread, repliesTurn, "completed"))
+	next := func(method string, params json.RawMessage) { g.r.Notification(method, params, "thread-new") }
+	next("thread/started", json.RawMessage(`{"thread":{"id":"thread-new"}}`))
+	next(userItem("thread-new", repliesTurn, "public"))
+	next(agentItemIn("item/started", "thread-new", repliesTurn, "msg_n"))
+	next(agentDeltaIn("thread-new", repliesTurn, "msg_n", "new words"))
+	if got := g.text(); got["codex:msg_n"] != "new words" {
+		t.Fatalf("new thread's reply = %v", got)
+	}
+}
+
+// A subagent's or a title's thread starting leaves the Worker's thread as it
+// was (the Worker's thread is the mapper's, which those do not change): its
+// running message goes on.
+func TestRepliesAnotherThreadStartingKeepsTheCurrentOne(t *testing.T) {
+	g := newRepliesRig(t)
+	g.feed(turnStarted(repliesThread, repliesTurn))
+	g.feed(userItem(repliesThread, repliesTurn, "go"))
+	g.feed(agentItem("item/started", repliesThread, "msg_1"))
+	g.feed(agentDelta(repliesThread, "msg_1", "current "))
+	g.feed("thread/started", json.RawMessage(`{"thread":{"id":"thread-sub","ephemeral":true,"parentThreadId":"thread-main"}}`))
+	g.feed(turnStarted("thread-sub", "turn-sub"))
+	g.feed(agentItemIn("item/started", "thread-sub", "turn-sub", "msg_sub"))
+	g.feed(agentDeltaIn("thread-sub", "turn-sub", "msg_sub", "SUBAGENT"))
+	g.feed(turnCompleted("thread-sub", "turn-sub", "completed"))
+	g.feed(agentDelta(repliesThread, "msg_1", "words"))
+	replies := g.hub.Replies(repliesWorker)
+	if len(replies) != 1 || replies[0].Ended || replies[0].Blocks[0].Streamed != "current words" {
+		t.Fatalf("replies = %+v", replies)
+	}
+}
+
+// The attach names the turns that are over (completed, interrupted, failed,
+// or with no status): a late start of one is not read. The turn in progress
+// still shows from its next message (REVIEW-c8bbeef0e #2).
+func TestRepliesResumedTurnsThatEndedStayEnded(t *testing.T) {
+	for _, status := range []string{"completed", "interrupted", "failed", ""} {
+		t.Run("status "+status, func(t *testing.T) {
+			g := newRepliesRig(t)
+			g.r.Resumed(resumedThread(repliesThread, resumedTurn("turn-0", status, "public")), repliesThread)
+			g.feed(agentItemIn("item/started", repliesThread, "turn-0", "msg_stale"))
+			g.feed(agentDeltaIn(repliesThread, "turn-0", "msg_stale", "stale"))
+			if got := g.text(); len(got) != 0 {
+				t.Fatalf("ended turn read again: %v", got)
+			}
+		})
+	}
+	g := newRepliesRig(t)
+	g.r.Resumed(resumedThread(repliesThread, resumedTurn("turn-0", "completed", "public"), resumedTurn(repliesTurn, "inProgress", "public")), repliesThread)
+	g.feed(agentItem("item/started", repliesThread, "msg_1"))
+	g.feed(agentDelta(repliesThread, "msg_1", "running turn"))
+	if got := g.text(); got["codex:msg_1"] != "running turn" || len(got) != 1 {
+		t.Fatalf("running turn after the attach = %v", got)
+	}
+}
+
+// Once a newer turn started, a replayed start of an older one is not read,
+// even after more turns ended than are remembered.
+func TestRepliesOlderTurnStartAfterANewerTurnIsNotRead(t *testing.T) {
+	g := newRepliesRig(t)
+	for n := 0; n < turnLimit+4; n++ {
+		turn := "turn-old-" + string(rune('a'+n))
+		g.feed(turnStarted(repliesThread, turn))
+		g.feed(userItem(repliesThread, turn, "public"))
+		g.feed(turnCompleted(repliesThread, turn, "completed"))
+	}
+	g.feed(turnStarted(repliesThread, "turn-now"))
+	g.feed(userItem(repliesThread, "turn-old-a", "public"))
+	g.feed(agentItemIn("item/started", repliesThread, "turn-old-a", "msg_replay"))
+	g.feed(agentDeltaIn(repliesThread, "turn-old-a", "msg_replay", "REPLAYED"))
+	g.feed(userItem(repliesThread, "turn-now", "public"))
+	g.feed(agentItemIn("item/started", repliesThread, "turn-now", "msg_now"))
+	g.feed(agentDeltaIn(repliesThread, "turn-now", "msg_now", "now"))
+	if got := g.text(); len(got) != 1 || got["codex:msg_now"] != "now" {
+		t.Fatalf("replies = %v", got)
+	}
+}
+
+// The attach can answer after this connection saw a newer turn start: that
+// turn stays the running one, and the attach's older view ends nothing of it.
+func TestRepliesLateAttachKeepsTheNewerRunningTurn(t *testing.T) {
+	g := newRepliesRig(t)
+	g.feed(turnStarted(repliesThread, "turn-2"))
+	g.feed(userItem(repliesThread, "turn-2", "public"))
+	g.feed(agentItemIn("item/started", repliesThread, "turn-2", "msg_2"))
+	g.feed(agentDeltaIn(repliesThread, "turn-2", "msg_2", "newer "))
+	g.r.Resumed(resumedThread(repliesThread, resumedTurn(repliesTurn, "inProgress", "public")), repliesThread)
+	g.feed(agentDeltaIn(repliesThread, "turn-2", "msg_2", "turn"))
+	g.feed(agentItemIn("item/started", repliesThread, repliesTurn, "msg_1"))
+	g.feed(agentDeltaIn(repliesThread, repliesTurn, "msg_1", "OLDER"))
+	if got := g.text(); len(got) != 1 || got["codex:msg_2"] != "newer turn" {
+		t.Fatalf("replies = %v", got)
+	}
+}

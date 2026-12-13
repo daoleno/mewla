@@ -549,8 +549,12 @@ type codexConversationBuilder struct {
 	// sit between a reply and its mirror: everything but token telemetry.
 	previousRecordLine int
 	currentRecordLine  int
-	// assistantItemIDs are the response_item ids already shown.
-	assistantItemIDs    map[string]struct{}
+	// assistantItemIDs are the response_item ids already shown, per turn
+	// (turn + "\x00" + id); keyedItemIDs, the ids a row is keyed by.
+	assistantItemIDs map[string]struct{}
+	keyedItemIDs     map[string]struct{}
+	// turnID is the turn the records being read belong to (task_started's).
+	turnID              string
 	seenStatusKeys      map[string]struct{}
 	pendingReasoningID  string
 	patchEventSeen      bool
@@ -595,6 +599,7 @@ func newCodexConversationBuilder(sourceID string) *codexConversationBuilder {
 		eventByCall:          map[string]int{},
 		sessionByCall:        map[string]string{},
 		assistantItemIDs:     map[string]struct{}{},
+		keyedItemIDs:         map[string]struct{}{},
 		seenStatusKeys:       map[string]struct{}{},
 	}
 }
@@ -834,6 +839,9 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		// Activity identity; only a later turn terminal settles it.
 		b.startActivity(payload.TurnID, timestamp, lineNumber)
 		if payload.Type == "task_started" || payload.Type == "turn_started" {
+			if turn := strings.TrimSpace(payload.TurnID); turn != "" {
+				b.turnID = turn
+			}
 			b.turnError = ""
 			b.turnFailed = false
 			b.addStatus(lineNumber, timestamp, "Task started", "")
@@ -1103,11 +1111,19 @@ func (b *codexConversationBuilder) addAssistantForm(lineNumber int, timestamp, t
 	if text == "" || isTranscriptBoilerplate(text) {
 		return
 	}
+	// A response item read again in its turn shows once. The same id in a
+	// later turn is another reply (a provider that gave two replies one id):
+	// it shows too, as a row with no key, so the first reply's row, and its
+	// key, stay as they were.
+	keyed := false
 	if itemID = strings.TrimSpace(itemID); response && itemID != "" {
-		if _, shown := b.assistantItemIDs[itemID]; shown {
+		place := b.turnID + "\x00" + itemID
+		if _, shown := b.assistantItemIDs[place]; shown {
 			return
 		}
-		b.assistantItemIDs[itemID] = struct{}{}
+		b.assistantItemIDs[place] = struct{}{}
+		_, taken := b.keyedItemIDs[itemID]
+		keyed = !taken
 	}
 	if mirror := b.assistantMirror; mirror != nil && mirror.lineNumber == b.previousRecordLine &&
 		mirror.response != response && mirror.text == text {
@@ -1120,7 +1136,8 @@ func (b *codexConversationBuilder) addAssistantForm(lineNumber int, timestamp, t
 	// streamed it under (live text). An event form has no id: its row, and
 	// the response mirror after it, stay keyless as they always were, so a
 	// row once read never changes what it is named by.
-	if response && itemID != "" && len(b.events) > before {
+	if keyed && len(b.events) > before {
+		b.keyedItemIDs[itemID] = struct{}{}
 		b.events[len(b.events)-1].StreamKey = CodexStreamKey(itemID)
 	}
 	b.assistantMirror = &codexAssistantForm{lineNumber: lineNumber, response: response, text: text}

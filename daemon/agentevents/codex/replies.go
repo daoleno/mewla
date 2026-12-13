@@ -56,7 +56,15 @@ const finishedLimit = 8
 // missing its beginning. A message Codex abandons (a Stop, an error, a stream
 // it retries as a new message) is never written to its rollout, so its live
 // text goes with it. When the Worker's thread changes, everything of the old
-// thread goes, finished messages too. Used from one goroutine.
+// thread goes, finished messages too, and what was known of its turns: a new
+// thread's turn is named by its own prompt and ends by its own end, whatever
+// ids the old thread used. Another thread's notification (a subagent's, a
+// title's) changes nothing.
+//
+// Only a turn that can still be running shows. Once the thread's running turn
+// is known (turn/started, or the attach naming the turn in progress), a late
+// start of any other turn is not read, however old; a turn the attach found
+// completed, interrupted or failed is over. Used from one goroutine.
 type Replies struct {
 	hub     func() *livetext.Hub
 	session string
@@ -65,10 +73,16 @@ type Replies struct {
 	// finished are the messages that completed, newest last, for a thread
 	// change to drop.
 	finished []*codexReply
-	// turns holds, per turn of the Worker's thread, whether its latest prompt
-	// is public; ended, the turns that ended.
+	// thread is the Worker's thread everything here is of.
+	thread string
+	// turns holds, per turn of the thread, whether its latest prompt is
+	// public; ended, the turns that ended.
 	turns map[string]bool
 	ended map[string]bool
+	// active is the thread's running turn once activeKnown: from turn/started,
+	// or from the attach (none when it found no turn in progress).
+	active      string
+	activeKnown bool
 }
 
 // messageID is a message's place: its thread, turn and item.
@@ -122,6 +136,7 @@ func (r *Replies) Notification(method string, params json.RawMessage, thread str
 		return
 	}
 	thread = strings.TrimSpace(thread)
+	r.follow(thread)
 	switch method {
 	case "item/started", "item/completed":
 		var p itemParams
@@ -192,7 +207,8 @@ func (r *Replies) Notification(method string, params json.RawMessage, thread str
 		if thread == "" || p.ThreadID != thread || turn == "" || r.ended[turn] {
 			return
 		}
-		r.discard(func(open *codexReply) bool { return open.id.thread == thread && open.id.turn != turn })
+		r.active, r.activeKnown = turn, true
+		r.discard(func(open *codexReply) bool { return open.id.turn != turn })
 	case "error", "turn/completed":
 		// An error ends the message being written (Codex retries the request
 		// as a new message, or fails the turn); a turn that ended leaves no
@@ -206,60 +222,94 @@ func (r *Replies) Notification(method string, params json.RawMessage, thread str
 				ID string `json:"id"`
 			} `json:"turn"`
 		}
-		if json.Unmarshal(params, &p) != nil || p.ThreadID == "" {
+		if json.Unmarshal(params, &p) != nil || thread == "" || p.ThreadID != thread {
 			return
 		}
 		turn := strings.TrimSpace(p.TurnID)
 		if method == "turn/completed" {
 			turn = strings.TrimSpace(p.Turn.ID)
 		}
-		r.discard(func(open *codexReply) bool {
-			return open.id.thread == p.ThreadID && (turn == "" || open.id.turn == turn)
-		})
-		if method == "turn/completed" && p.ThreadID == thread && turn != "" {
+		r.discard(func(open *codexReply) bool { return turn == "" || open.id.turn == turn })
+		if method == "turn/completed" && turn != "" {
 			delete(r.turns, turn)
 			r.remember(r.ended, turn, true)
 		}
-	case "thread/started":
-		// Another thread is the Worker's now: nothing of the old one stays,
-		// a finished message included (its id may come again in the new
-		// thread, with other words).
-		r.discard(func(open *codexReply) bool { return open.id.thread != thread })
-		kept := r.finished[:0]
-		for _, done := range r.finished {
-			if done.id.thread != thread {
-				done.stream.Discard()
-				continue
-			}
-			kept = append(kept, done)
-		}
-		r.finished = kept
 	}
 }
 
-// Resumed takes the thread an attach returned ({"thread": Thread}): the
-// prompts of a turn that started before this connection could see it.
+// follow makes thread the one everything here is of: when the Worker's
+// thread changes, nothing of the old one stays, a finished message included
+// (its id may come again in the new thread, with other words), nor what was
+// known of its turns (the new thread's turn ids are its own).
+func (r *Replies) follow(thread string) {
+	if thread == "" || thread == r.thread {
+		return
+	}
+	r.discard(func(*codexReply) bool { return true })
+	for _, done := range r.finished {
+		done.stream.Discard()
+	}
+	r.finished = nil
+	clear(r.turns)
+	clear(r.ended)
+	r.active, r.activeKnown = "", false
+	r.thread = thread
+}
+
+// live says a turn of the thread can still be running: it has an id, has not
+// ended, and is the running turn when that is known.
+func (r *Replies) live(turn string) bool {
+	return turn != "" && !r.ended[turn] && (!r.activeKnown || turn == r.active)
+}
+
+// Resumed takes the thread an attach returned ({"thread": Thread}): which of
+// its turns is in progress, and that turn's prompt, for a turn that started
+// before this connection could see it. A turn the thread reports completed,
+// interrupted or failed (or with no status) is over: a late start of it is
+// not read. The attach can answer after this connection already saw a newer
+// turn start; that turn stays the running one.
 func (r *Replies) Resumed(threadJSON json.RawMessage, thread string) {
-	if r == nil || strings.TrimSpace(thread) == "" {
+	thread = strings.TrimSpace(thread)
+	if r == nil || thread == "" {
 		return
 	}
 	var described struct {
 		Thread struct {
 			ID    string `json:"id"`
 			Turns []struct {
-				ID    string       `json:"id"`
-				Items []threadItem `json:"items"`
+				ID     string       `json:"id"`
+				Status string       `json:"status"`
+				Items  []threadItem `json:"items"`
 			} `json:"turns"`
 		} `json:"thread"`
 	}
 	if json.Unmarshal(threadJSON, &described) != nil || described.Thread.ID != thread {
 		return
 	}
-	turns := described.Thread.Turns
-	if len(turns) > turnLimit {
-		turns = turns[len(turns)-turnLimit:]
+	r.follow(thread)
+	running := ""
+	for _, turn := range described.Thread.Turns {
+		id := strings.TrimSpace(turn.ID)
+		if id == "" {
+			continue
+		}
+		if turn.Status == "inProgress" {
+			running = id
+			continue
+		}
+		if !(r.activeKnown && id == r.active) {
+			delete(r.turns, id)
+			r.remember(r.ended, id, true)
+		}
 	}
-	for _, turn := range turns {
+	if !r.activeKnown {
+		r.active, r.activeKnown = running, true
+	}
+	r.discard(func(open *codexReply) bool { return !r.live(open.id.turn) })
+	for _, turn := range described.Thread.Turns {
+		if strings.TrimSpace(turn.ID) != running || running == "" {
+			continue
+		}
 		for _, item := range turn.Items {
 			if item.Type == "userMessage" {
 				r.verdict(thread, turn.ID, item)
@@ -272,7 +322,7 @@ func (r *Replies) Resumed(threadJSON json.RawMessage, thread string) {
 // drops the messages that waited for it.
 func (r *Replies) verdict(thread, turn string, item threadItem) {
 	turn = strings.TrimSpace(turn)
-	if turn == "" || r.ended[turn] {
+	if !r.live(turn) {
 		return
 	}
 	public := r.private == nil || !r.private(item.prompt())
@@ -303,7 +353,7 @@ func (r *Replies) remember(turns map[string]bool, turn string, value bool) {
 }
 
 func (r *Replies) start(id messageID) {
-	if r.ended[id.turn] {
+	if !r.live(id.turn) {
 		return
 	}
 	if open := r.open[id]; open != nil {

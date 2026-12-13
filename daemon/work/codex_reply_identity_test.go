@@ -306,3 +306,35 @@ func TestParseCodexConversation_ResponseRowKeyedByItemID(t *testing.T) {
 		t.Fatalf("key = %q", CodexStreamKey("msg_abc"))
 	}
 }
+
+// Two finished turns whose replies a provider gave the same id are two
+// replies: the first keeps its row and key, the second shows as a row of its
+// own with no key, and a reread in a turn still shows once
+// (REVIEW-c8bbeef0e #3).
+func TestParseCodexConversation_SameItemIDInTwoFinishedTurnsShowsBoth(t *testing.T) {
+	w := newCodexRolloutWriter()
+	w.turn("t1", "first question")
+	w.responseWithID("msg_same", "first answer")
+	w.end("t1")
+	w.turn("t2", "second question")
+	w.responseWithID("msg_same", "second answer")
+	w.command("call-1")
+	w.responseWithID("msg_same", "second answer")
+	w.end("t2")
+	var previous []CodexConversationEvent
+	for lines := 1; lines <= len(w.lines); lines++ {
+		got := codexReplies(w.parse(t, t.TempDir(), lines))
+		for index, row := range previous {
+			if index >= len(got) || got[index].ID != row.ID || got[index].StreamKey != row.StreamKey {
+				t.Fatalf("read of %d lines renamed row %d: %+v -> %+v", lines, index, row, got)
+			}
+		}
+		previous = got
+	}
+	if len(previous) != 2 || previous[0].Body != "first answer" || previous[1].Body != "second answer" {
+		t.Fatalf("replies = %+v", previous)
+	}
+	if previous[0].StreamKey != CodexStreamKey("msg_same") || previous[1].StreamKey != "" || previous[0].ID == previous[1].ID {
+		t.Fatalf("keys = %q %q ids %q %q", previous[0].StreamKey, previous[1].StreamKey, previous[0].ID, previous[1].ID)
+	}
+}

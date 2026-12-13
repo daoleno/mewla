@@ -820,3 +820,32 @@ func TestLiveRowNeverBorrowsAnotherSessionsText(t *testing.T) {
 		t.Fatalf("A lost what it showed: %+v", rows)
 	}
 }
+
+// A later turn's reply whose provider reused an earlier reply's id never
+// shows over the earlier reply's row (its key is taken): it shows as its own
+// final row, and the earlier row keeps its words (REVIEW-c8bbeef0e #3).
+func TestCodexReplyReusingAFinishedReplysIDNeverShowsOverIt(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	const worker = "mh-codex-worker"
+	first := []work.CodexConversationEvent{
+		{ID: "u1", Kind: "user_message", Body: "one"},
+		{ID: "codex-rollout-3", Kind: "assistant_message", Body: "first answer", StreamKey: work.CodexStreamKey("msg_same")},
+		{ID: "u2", Kind: "user_message", Body: "two"},
+	}
+	done := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("msg_same"))
+	done.Text(0, "first answer")
+	done.Close(true)
+	stream := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("msg_same"))
+	stream.Text(0, "second ")
+	if rows := srv.sessionLiveRows(worker, first); len(rows) != 0 {
+		t.Fatalf("a reply under a taken key showed: %+v", rows)
+	}
+	stream.Text(0, "answer")
+	stream.Close(true)
+	final := append(append([]work.CodexConversationEvent(nil), first...), work.CodexConversationEvent{ID: "codex-rollout-9", Kind: "assistant_message", Body: "second answer"})
+	if rows := srv.sessionLiveRows(worker, final); len(rows) != 0 {
+		t.Fatalf("rows beside both final rows: %+v", rows)
+	}
+}
