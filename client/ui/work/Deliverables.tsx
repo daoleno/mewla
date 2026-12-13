@@ -49,7 +49,7 @@ export function returnFocus(): void {
 function Chip(props: { testID: string; label: string; name: string; onPress: () => void; picture?: string; icon: IconName; load: PictureLoader; open?: boolean }) {
   let node: ViewRef | null = null;
   return (
-    <Button ref={(ref: ViewRef) => { node = ref; }} testID={props.testID} accessibilityLabel={props.label} onPress={() => { pressedChip = node; props.onPress(); }} class="h-[56px] flex-row items-center gap-2.5 rounded-(--radius-control) bg-card pl-2 pr-3.5 active:opacity-70">
+    <Button ref={(ref: ViewRef) => { node = ref; }} testID={props.testID} accessibilityLabel={props.label} onPress={() => { pressedChip = node; props.onPress(); }} class="h-[56px] flex-row items-center gap-2.5 rounded-(--radius-control) bg-card pl-2 pr-3.5 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
       <Face picture={props.picture} icon={props.icon} load={props.load} />
       <View style={{ maxWidth: 180 }}><Text class="text-sub line-clamp-1">{props.name}</Text></View>
       <If when={props.open !== undefined}><Icon name={props.open ? "chevron-up" : "chevron-down"} size={16} tone="faint" /></If>
