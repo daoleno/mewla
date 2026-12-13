@@ -35,7 +35,7 @@ export interface Mac {
   followed: Partial<Record<Perm, boolean>>;
   /** How many of the next requests of a kind are held. */
   hold: Partial<Record<Kind, number>>;
-  held: { kind: Kind; go: () => void }[];
+  held: { kind: Kind; go: () => void; value: unknown }[];
   /** Hold the grant read a guide's watch makes right after it reads the guide by its id (not the page's own read). */
   holdWatchRead: boolean;
   watchReadNext: boolean;
@@ -67,7 +67,7 @@ function reading(m: Mac): Record<string, unknown> {
 function answer<T>(m: Mac, kind: Kind, value: T): T | Promise<T> {
   if (!m.hold[kind]) return value;
   m.hold[kind]! -= 1;
-  return new Promise((resolve) => m.held.push({ kind, go: () => resolve(value) }));
+  return new Promise((resolve) => m.held.push({ kind, go: () => resolve(value), value }));
 }
 
 export function holdNext(m: Mac, kind: Kind, count = 1): void {
@@ -78,6 +78,16 @@ export function holdWatchRead(m: Mac): void {
   m.holdWatchRead = true;
 }
 export const heldCount = (m: Mac, kind?: Kind) => m.held.filter((h) => !kind || h.kind === kind).length;
+/** What the held answers say (a reading's grants), for a test to show what it let go. */
+export const heldSays = (m: Mac) => m.held.map((h) => {
+  const body = (h.value as { body?: string })?.body;
+  try {
+    const perms = (JSON.parse(body ?? "{}") as { computer?: { permissions?: { id: string; state: string }[] } }).computer?.permissions;
+    return `${h.kind}:${perms ? perms.map((p) => `${p.id}=${p.state}`).join(",") : JSON.stringify(h.value)}`;
+  } catch {
+    return `${h.kind}:${JSON.stringify(h.value)}`;
+  }
+});
 export function release(m: Mac): void {
   m.hold = {};
   m.held.splice(0).forEach((h) => h.go());

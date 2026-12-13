@@ -1,6 +1,6 @@
 import { describe, expect, test } from "nsh/test";
 import {
-  AX, closePanel, deskAgentUse, DESK_URL, givenElsewhere, grant, holdNext, holdWatchRead, labAgentUse, LAB_URL, mac, openMacs, pressDuring, SR, switchOff, switchOn,
+  AX, closePanel, deskAgentUse, heldSays, DESK_URL, givenElsewhere, grant, holdNext, holdWatchRead, labAgentUse, LAB_URL, mac, openMacs, pressDuring, SR, switchOff, switchOn,
   sleep, whileHeld, type Macs,
 } from "./macGuide";
 
@@ -72,13 +72,16 @@ describe("A guide's late answers change nothing once the person moved on", () =>
     const from = await fixOnDesk(o);
     const g1 = o.desk.live!;
     const seen = await watched(o, from, g1);
+    // Allowed, a read taken (it will say given), then taken back and the panel closed (cancel) before that read is back.
+    switchOn(o.desk, AX);
     holdWatchRead(o.desk);
+    let says: string[] = [];
     const held = await whileHeld(o, o.desk, "get", async () => {
+      says = heldSays(o.desk);
+      switchOff(o.desk, AX);
       closePanel(o.desk);
-      // The person then allows it in System Settings by hand: the closed guide must not take it as its own.
-      o.desk.settings = AX;
-      switchOn(o.desk, AX);
     });
+    console.log(`cancel held read says ${says}`);
     const after = o.log.length;
     await o.app.wait(4_000);
     console.log(`cancel g1=${g1} seen=${JSON.stringify(seen)} held=${held} givens=${JSON.stringify(givens(o, from))} later status reads=${statusReads(o, after).length}`);
@@ -97,6 +100,7 @@ describe("A guide's late answers change nothing once the person moved on", () =>
     let g2 = -1;
     let line = "";
     const held = await whileHeld(o, o.desk, "get", async () => {
+      console.log(`held read says ${heldSays(o.desk)}`);
       switchOff(o.desk, AX);
       await o.app.waitFor(FIX, { timeout: 8_000 }).catch(() => {});
       if (o.app.shows(FIX)) await o.app.press(FIX);
@@ -119,6 +123,7 @@ describe("A guide's late answers change nothing once the person moved on", () =>
     switchOn(o.desk, SR);
     holdWatchRead(o.desk);
     const held = await whileHeld(o, o.desk, "get", async () => {
+      console.log(`held read says ${heldSays(o.desk)}`);
       switchOff(o.desk, SR);
       // Accessibility, from Settings › Privacy & access.
       await o.app.keyboard.press("mod+,");
@@ -142,6 +147,7 @@ describe("A guide's late answers change nothing once the person moved on", () =>
     switchOn(o.desk, AX);
     holdWatchRead(o.desk);
     const held = await whileHeld(o, o.desk, "get", async () => {
+      console.log(`held read says ${heldSays(o.desk)}`);
       switchOff(o.desk, AX);
       await pressDuring(o.app, await switchControl(o, "s2"), () => o.current() === "s2");
       await pressDuring(o.app, await switchControl(o, "s1"), () => o.current() === "s1");
