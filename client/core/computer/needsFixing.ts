@@ -2,6 +2,7 @@ import type { ConnectionState } from "../transport";
 import type { AgentUseFix, AgentUseStatus, ComputerCheck, DaemonUpdateStatus } from "../settings/computer";
 import type { ConnectionIssue } from "../settings/connectionIssue";
 import { compareVersions } from "../update/version";
+import { staleUpdateFailure } from "../settings/computerModel";
 
 /**
  * The computer page's "Needs fixing" (soft-final SPEC §1.3, §3.6): one row per thing on this
@@ -119,7 +120,7 @@ function updateRow(update: DaemonUpdateStatus | null, minVersion: string): FixRo
   if (compareVersions(update.version, minVersion) === -1) {
     return { key: "update", title: "Update required", ...(update.supported ? { button: "Update", action: { kind: "update" } as FixAction } : {}), blocking: true };
   }
-  if (update.error) return { key: "update", title: update.error, ...(update.supported && update.latest ? { button: "Try again", action: { kind: "update" } as FixAction } : {}), blocking: false };
+  if (update.error && !staleUpdateFailure(update)) return { key: "update", title: update.error, ...(update.supported && update.latest ? { button: "Try again", action: { kind: "update" } as FixAction } : {}), blocking: false };
   return null;
 }
 
