@@ -295,6 +295,23 @@ var codexFooterRowRe = lazyre.New(`(?i)\s·\s|\?\s+for\s+shortcuts|\bcontext\s+l
 // folder?", "Open restricted"): the heading, or the footer of its pickers.
 var codexGateRowRe = lazyre.New(`(?im)^[\t \x{00A0}]*(?:folder access|enter continue\s*·\s*esc back)[\t \x{00A0}]*$`)
 
+// codexPickerShown reports that a screen shows one of Codex's pickers: its
+// last "›" row is a picker's selected option, or a folder gate row is drawn
+// below it (a gate over a stale composer), or there is no "›" row and a gate
+// row is on the screen.
+func codexPickerShown(screen string) bool {
+	normalized := strings.ReplaceAll(screen, "\r\n", "\n")
+	last := -1
+	if rows := codexComposerReadyRe.FindAllStringIndex(normalized, -1); len(rows) > 0 {
+		last = rows[len(rows)-1][0]
+		if codexPickerAt(normalized[last:]) {
+			return true
+		}
+	}
+	gate := codexGateRowRe.FindAllStringIndex(normalized, -1)
+	return len(gate) > 0 && gate[len(gate)-1][0] > last
+}
+
 // codexPickerAt reports that the "›" row at the start of fromComposer is a
 // picker's selected option: a numbered row with another numbered row among
 // the next rows. A draft that starts "1. " has no such second row.

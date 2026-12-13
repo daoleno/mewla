@@ -79,3 +79,33 @@ func TestCodexComposerStaysReadyBesideGateWords(t *testing.T) {
 		})
 	}
 }
+
+// What submitPaste withholds input on: only a picker the screen shows. Any
+// other screen, one readiness does not recognise included, is sent to as
+// before (a Worker mid-turn, an inert test program).
+func TestCodexPickerShownOnlyForAPicker(t *testing.T) {
+	for _, screen := range []string{
+		zshWizardAnswered + codexTrustGate,
+		codexLoadingFrame + "\n" + codexTrustGate,
+		codexLoadingFrame + "\n" + codexRestrictedGate,
+		codexLoadingFrame + "\n  Folder access\n  /home/person/.mewla/brain/workspace\n",
+		codexLoadingFrame + "\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\n  enter continue · esc back\n",
+		"  >_ OpenAI Codex (v0.172.0)\n     ~/w\n\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\n  ? for shortcuts\n",
+	} {
+		if !codexPickerShown(screen) {
+			t.Errorf("picker not seen:\n%s", screen)
+		}
+	}
+	for _, screen := range []string{
+		codexLoadingFrame,
+		"fixture ready\n",
+		"",
+		"  >_ OpenAI Codex (v0.172.0)\n     ~/work\n\n• The folder access prompt says enter continue · esc back.\n\n› Ask Codex to do anything\n\n  mock-model default · ~/work\n",
+		"  >_ OpenAI Codex (v0.172.0)\n     ~/work\n\n› 1. tidy the docs\n\n  mock-model default · ~/work\n",
+		"• Working (9s • esc to interrupt)\n\n› Ask Codex to do anything\n\n  GPT-6.2 Astra · GPT default · ~/w\n",
+	} {
+		if codexPickerShown(screen) {
+			t.Errorf("a non-picker screen read as a picker:\n%s", screen)
+		}
+	}
+}

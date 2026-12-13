@@ -196,11 +196,12 @@ type sessionInputProvider struct {
 	settle          time.Duration
 	shown           pasteShownFunc
 	delegatedIntent bool
-	// ready says a screen is still the agent's composer. With shown, the
+	// picker says a screen shows one of the agent's pickers. With shown, the
 	// screen is read again just before the first byte and before an Enter
 	// that follows a paste the agent never drew: a picker that came up in
-	// between (Codex's "Trust this folder?") never gets the Enter.
-	ready func(screen string) bool
+	// between (Codex's "Trust this folder?") gets neither. Only a picker the
+	// screen shows stops the input; any other screen is sent to as before.
+	picker func(screen string) bool
 }
 
 func sessionInputProviderForCommand(command string) sessionInputProvider {
@@ -210,7 +211,7 @@ func sessionInputProviderForCommand(command string) sessionInputProvider {
 		shown:     pasteShown(command),
 	}
 	if provider.shown != nil {
-		provider.ready = func(screen string) bool { return isWorkerInputReady(command, screen) }
+		provider.picker = codexPickerShown
 	}
 	return provider
 }
@@ -1524,8 +1525,8 @@ func (e delegatedAdmissionEvidence) matchesPayload(digest string) bool {
 	return digest != "" && (e.InputSHA256 == digest || e.InputUnwrappedSHA256 == digest)
 }
 
-// errPasteNotSubmitted: the screen stopped being the agent's composer while
-// its paste was not drawn (a startup picker such as Codex's "Trust this
-// folder?" took it), so the Enter was withheld. Without an Enter the agent
-// submitted nothing; Mewla waits for its input to be ready again.
-var errPasteNotSubmitted = fmt.Errorf("%w: a prompt took the screen before the paste showed; Enter withheld, nothing submitted", ErrWorkerInputNotReady)
+// errPasteNotSubmitted: the agent's screen shows a picker (a startup one such
+// as Codex's "Trust this folder?"), before the paste or in place of a paste it
+// never drew, so nothing more was sent and no Enter chose an option. Without
+// an Enter the agent submitted nothing; Mewla waits for its input again.
+var errPasteNotSubmitted = fmt.Errorf("%w: the agent shows a picker; no Enter sent, nothing submitted", ErrWorkerInputNotReady)

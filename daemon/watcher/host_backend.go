@@ -738,7 +738,7 @@ func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputPr
 			return false, err
 		}
 	}
-	if waitShown && !io.screenReady(paneID, adapter) {
+	if waitShown && io.pickerShown(paneID, adapter) {
 		return false, errPasteNotSubmitted
 	}
 	started, err := io.b.input(paneID, steps)
@@ -758,10 +758,10 @@ func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputPr
 		}
 	}
 	// A paste never drawn still gets its Enter (Codex can hold one until the
-	// next key), but only onto the composer: 0.4.76 pressed it on Codex's
-	// "Trust this folder?", which had come up after the composer was read as
-	// ready, and so saved the person's trust.
-	if !shown && !io.screenReady(paneID, adapter) {
+	// next key), but never onto a picker: 0.4.76 pressed it on Codex's "Trust
+	// this folder?", which had come up after the composer was read as ready,
+	// and so saved the person's trust.
+	if !shown && io.pickerShown(paneID, adapter) {
 		return false, errPasteNotSubmitted
 	}
 	if _, err := io.b.input(paneID, []sessionhost.InputStep{{Key: adapter.submitKey}}); err != nil {
@@ -770,14 +770,14 @@ func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputPr
 	return true, nil
 }
 
-// screenReady: the adapter has no ready check, or the Session's screen passes
-// it. A screen that cannot be read is not ready.
-func (io hostInputIO) screenReady(paneID string, adapter sessionInputProvider) bool {
-	if adapter.ready == nil {
-		return true
+// pickerShown: the adapter can tell a picker and the Session's screen shows
+// one. A screen that cannot be read shows none: the input goes as it did.
+func (io hostInputIO) pickerShown(paneID string, adapter sessionInputProvider) bool {
+	if adapter.picker == nil {
+		return false
 	}
 	capture, err := io.b.capture(sessionhost.CaptureParams{ID: paneID, Scope: sessionhost.ScopeScreen, Trim: true})
-	return err == nil && adapter.ready(capture.Text)
+	return err == nil && adapter.picker(capture.Text)
 }
 
 // pasteShown: the Session's screen shows payload taken as a paste. The
