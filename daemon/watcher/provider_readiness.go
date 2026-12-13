@@ -233,6 +233,14 @@ func isCodexStartupReady(content string) bool {
 		return false
 	}
 	lastComposer := composerIndexes[len(composerIndexes)-1][0]
+	// A picker is never the composer, under a banner or not: its selected
+	// option ("› 1. Trust and continue" over "2. …"), or a row of Codex's
+	// folder gates (the "Folder access" heading, the "enter continue · esc
+	// back" footer) drawn after the banner, as a picker drawn below a stale
+	// banner and footer, or only partly drawn, is.
+	if codexPickerAt(normalized[lastComposer:]) {
+		return false
+	}
 	// Without the banner, the composer must sit on Codex's own footer: the
 	// rows under it are only Codex's status and hint rows. Codex 0.172 no
 	// longer prints "% context left" there, so the footer regex alone missed
@@ -248,6 +256,9 @@ func isCodexStartupReady(content string) bool {
 		}
 	}
 	lower = strings.ToLower(normalized)
+	if gate := codexGateRowRe.FindAllStringIndex(normalized, -1); len(gate) > 0 && gate[len(gate)-1][0] >= epoch {
+		return false
+	}
 	for _, blocked := range []string{
 		"update available",
 		"update now",
@@ -279,6 +290,34 @@ const codexFooterRowsMax = 4
 // "? for shortcuts" hint. A picker's options ("2. Skip"), a draft's further
 // lines or tool output are not.
 var codexFooterRowRe = lazyre.New(`(?i)\s·\s|\?\s+for\s+shortcuts|\bcontext\s+left\b`)
+
+// codexGateRowRe is a whole row of Codex 0.172's folder gates ("Trust this
+// folder?", "Open restricted"): the heading, or the footer of its pickers.
+var codexGateRowRe = lazyre.New(`(?im)^[\t \x{00A0}]*(?:folder access|enter continue\s*·\s*esc back)[\t \x{00A0}]*$`)
+
+// codexPickerAt reports that the "›" row at the start of fromComposer is a
+// picker's selected option: a numbered row with another numbered row among
+// the next rows. A draft that starts "1. " has no such second row.
+func codexPickerAt(fromComposer string) bool {
+	lines := strings.Split(fromComposer, "\n")
+	if !codexPickerOptionRe.MatchString(strings.TrimSpace(lines[0])) {
+		return false
+	}
+	seen := 0
+	for _, line := range lines[1:] {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if codexPickerOptionRe.MatchString(line) {
+			return true
+		}
+		if seen++; seen >= 3 {
+			break
+		}
+	}
+	return false
+}
 
 // codexPickerOptionRe is a numbered option of one of Codex's pickers (trust,
 // update, model): the selected one carries the composer's "›".

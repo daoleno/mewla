@@ -196,14 +196,23 @@ type sessionInputProvider struct {
 	settle          time.Duration
 	shown           pasteShownFunc
 	delegatedIntent bool
+	// ready says a screen is still the agent's composer. With shown, the
+	// screen is read again just before the first byte and before an Enter
+	// that follows a paste the agent never drew: a picker that came up in
+	// between (Codex's "Trust this folder?") never gets the Enter.
+	ready func(screen string) bool
 }
 
 func sessionInputProviderForCommand(command string) sessionInputProvider {
-	return sessionInputProvider{
+	provider := sessionInputProvider{
 		submitKey: "Enter",
 		settle:    submitDelay(command),
 		shown:     pasteShown(command),
 	}
+	if provider.shown != nil {
+		provider.ready = func(screen string) bool { return isWorkerInputReady(command, screen) }
+	}
+	return provider
 }
 
 type sessionInputPane struct {
@@ -219,7 +228,9 @@ type sessionInputIO interface {
 	// immediately before the first byte can reach the target; its error
 	// means nothing was sent. started reports whether bytes may have
 	// reached the target, so an error with started is ambiguous and one
-	// without it left the target untouched.
+	// without it submitted nothing: the target is untouched or, when an
+	// adapter's ready check withheld the Enter (errPasteNotSubmitted), holds
+	// at most an unsubmitted draft that the next attempt's clear keys remove.
 	submitPaste(paneID, payload string, adapter sessionInputProvider, beforeStart func() error) (started bool, err error)
 	receiptLedger(target string) (sessionInputReceiptLedger, error)
 	writeReceiptLedger(target string, ledger sessionInputReceiptLedger) error
@@ -1512,3 +1523,9 @@ func ambiguousSubmission(receipt string, cause error) error {
 func (e delegatedAdmissionEvidence) matchesPayload(digest string) bool {
 	return digest != "" && (e.InputSHA256 == digest || e.InputUnwrappedSHA256 == digest)
 }
+
+// errPasteNotSubmitted: the screen stopped being the agent's composer while
+// its paste was not drawn (a startup picker such as Codex's "Trust this
+// folder?" took it), so the Enter was withheld. Without an Enter the agent
+// submitted nothing; Mewla waits for its input to be ready again.
+var errPasteNotSubmitted = fmt.Errorf("%w: a prompt took the screen before the paste showed; Enter withheld, nothing submitted", ErrWorkerInputNotReady)

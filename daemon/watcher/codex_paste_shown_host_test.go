@@ -3,6 +3,7 @@
 package watcher
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +15,10 @@ import (
 // fakeComposerSource is an agent with a composer: it asks for bracketed
 // paste, draws "› <paste>" for each paste unless FAKE_SILENT is set (the way
 // Codex 0.172 can hold a paste without drawing it), and records each Enter's
-// draft, one line per submit.
+// draft, one line per submit. With FAKE_PICKER a paste brings up a folder
+// gate drawn as Codex 0.172 draws it, which takes no paste; an Enter or a
+// digit there records "trust-saved" (what Codex writes to the person's
+// config), as 0.4.76's Brain activation did (#131).
 const fakeComposerSource = `package main
 
 import (
@@ -26,6 +30,7 @@ import (
 func main() {
 	record, _ := os.OpenFile(os.Args[1], os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	silent := os.Getenv("FAKE_SILENT") != ""
+	picker, gate := os.Getenv("FAKE_PICKER") != "", false
 	draw := func(draft string) {
 		fmt.Printf("\x1b[2J\x1b[H› %s\r\n\r\n  fake-model · ~/work\r\n", draft)
 	}
@@ -46,6 +51,15 @@ func main() {
 				if end < 0 {
 					break
 				}
+				if picker || gate {
+					pending = pending[end+6:]
+					inPaste = false
+					if !gate {
+						gate = true
+						fmt.Print("\x1b[2J\x1b[H  Folder access\r\n  /work\r\n\r\n  Trust this folder? Your trust decision will be saved.\r\n\r\n› 1. Trust and continue\r\n  2. Back to Agent Command Center\r\n\r\n  enter continue · esc back\r\n")
+					}
+					continue
+				}
 				draft = append(draft, pending[:end]...)
 				pending = pending[end+6:]
 				inPaste = false
@@ -56,6 +70,13 @@ func main() {
 			}
 			if bytes.HasPrefix(pending, []byte("\x1b[200~")) {
 				pending, inPaste = pending[6:], true
+				continue
+			}
+			if gate {
+				if pending[0] == '\r' || (pending[0] >= '1' && pending[0] <= '9') {
+					fmt.Fprintln(record, "trust-saved")
+				}
+				pending = pending[1:]
 				continue
 			}
 			switch pending[0] {
@@ -115,7 +136,9 @@ func TestHostPasteShownSubmitsWhenDrawnAndAtTheCapOtherwise(t *testing.T) {
 				return strings.Contains(hostScreen(h.w, id), "Ask anything")
 			})
 			const cap = 1500 * time.Millisecond
-			adapter := sessionInputProvider{submitKey: "Enter", settle: cap, shown: codexPasteShown}
+			// Codex's own provider, its ready check included, at a shorter cap.
+			adapter := sessionInputProviderForCommand("codex")
+			adapter.settle = cap
 			started := time.Now()
 			if ok, err := h.w.sessions().inputIO().submitPaste(id, test.payload, adapter, nil); !ok || err != nil {
 				t.Fatalf("submitPaste = %v, %v", ok, err)
@@ -138,5 +161,40 @@ func TestHostPasteShownSubmitsWhenDrawnAndAtTheCapOtherwise(t *testing.T) {
 				t.Fatalf("the agent recorded %q, want one submit of %q", data, test.payload)
 			}
 		})
+	}
+}
+
+// #131: a paste that brings up a picker in place of the composer (Codex 0.172's
+// "Trust this folder?" coming up after the loading frame was read as ready)
+// never gets the Enter: nothing is chosen, nothing submitted, and Mewla reads
+// the agent as not ready. Before the fix the Enter came at the cap and chose
+// "Trust and continue".
+func TestHostPasteNeverPressesEnterOnAPickerThatTookTheScreen(t *testing.T) {
+	bin := buildFakeComposer(t)
+	h := newHostHarness(t)
+	record := filepath.Join(h.root, "record")
+	id := createHostSession(t, h.w, backendCreateSpec{
+		name: "fake-composer", cwd: h.root, env: []string{"PATH=/usr/bin:/bin", "HOME=" + h.root, "FAKE_PICKER=1"},
+		command: "stty raw -echo; exec " + bin + " " + record,
+	})
+	waitUntil(t, 10*time.Second, "fake composer", func() bool {
+		return strings.Contains(hostScreen(h.w, id), "Ask anything")
+	})
+	adapter := sessionInputProviderForCommand("codex")
+	adapter.settle = 1500 * time.Millisecond
+	started, err := h.w.sessions().inputIO().submitPaste(id, "You are Brain inside Mewla. 1 2 3", adapter, nil)
+	if started || !errors.Is(err, ErrWorkerInputNotReady) {
+		t.Fatalf("submitPaste onto a picker = %v, %v; want not started, agent input not ready", started, err)
+	}
+	if !strings.Contains(hostScreen(h.w, id), "Trust and continue") {
+		t.Fatalf("the picker is gone:\n%s", hostScreen(h.w, id))
+	}
+	// A second attempt reads the picker before any byte and sends nothing.
+	if started, err := h.w.sessions().inputIO().submitPaste(id, "again", adapter, nil); started || !errors.Is(err, ErrWorkerInputNotReady) {
+		t.Fatalf("submitPaste with the picker up = %v, %v; want nothing sent", started, err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if data, _ := os.ReadFile(record); len(data) != 0 {
+		t.Fatalf("the agent recorded %q; want no choice and no submit", data)
 	}
 }

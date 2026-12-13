@@ -738,6 +738,9 @@ func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputPr
 			return false, err
 		}
 	}
+	if waitShown && !io.screenReady(paneID, adapter) {
+		return false, errPasteNotSubmitted
+	}
 	started, err := io.b.input(paneID, steps)
 	if err != nil {
 		if started {
@@ -748,13 +751,33 @@ func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputPr
 	if !waitShown {
 		return true, nil
 	}
-	for deadline := time.Now().Add(adapter.settle); !io.pasteShown(paneID, payload, adapter) && time.Now().Before(deadline); {
-		time.Sleep(pasteShownPoll)
+	shown := false
+	for deadline := time.Now().Add(adapter.settle); ; time.Sleep(pasteShownPoll) {
+		if shown = io.pasteShown(paneID, payload, adapter); shown || !time.Now().Before(deadline) {
+			break
+		}
+	}
+	// A paste never drawn still gets its Enter (Codex can hold one until the
+	// next key), but only onto the composer: 0.4.76 pressed it on Codex's
+	// "Trust this folder?", which had come up after the composer was read as
+	// ready, and so saved the person's trust.
+	if !shown && !io.screenReady(paneID, adapter) {
+		return false, errPasteNotSubmitted
 	}
 	if _, err := io.b.input(paneID, []sessionhost.InputStep{{Key: adapter.submitKey}}); err != nil {
 		return true, fmt.Errorf("run session host input: %w", err)
 	}
 	return true, nil
+}
+
+// screenReady: the adapter has no ready check, or the Session's screen passes
+// it. A screen that cannot be read is not ready.
+func (io hostInputIO) screenReady(paneID string, adapter sessionInputProvider) bool {
+	if adapter.ready == nil {
+		return true
+	}
+	capture, err := io.b.capture(sessionhost.CaptureParams{ID: paneID, Scope: sessionhost.ScopeScreen, Trim: true})
+	return err == nil && adapter.ready(capture.Text)
 }
 
 // pasteShown: the Session's screen shows payload taken as a paste. The
