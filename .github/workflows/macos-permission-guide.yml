@@ -1,0 +1,91 @@
+name: Mewla for Mac permission guide
+
+# The permission guide walked from the person's own buttons (client/macos/scripts/permission-guide-walk.sh): the
+# computer page's Fix and Privacy & access's Allow on a Mewla macOS has never listed, what each press does (macOS's own
+# request first, then System Settings with the panel beside it), what macOS lists after, and the panel's Copy and Reset.
+# It never writes TCC.db and never presses a button of macOS's own dialogs. GitHub's Macs run with SIP off: a dialog
+# there, or none, proves nothing sure about a person's Mac. A push to a mac-perm-guide/ branch, or a dispatch.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mac-perm-guide/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-permission-guide-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Mewla (the release's layout, signed ad hoc)
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - name: Zig, the terminal engine and the web VT from main's cache
+        uses: ./.github/actions/desktop-release-cache
+        with:
+          lib: darwin_arm64
+          web: "true"
+      - name: Install NSH
+        run: client/scripts/fetch-nsh.sh
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            client/macos/target
+          key: macos-app-v1-${{ hashFiles('client/macos/Cargo.toml', 'client/macos/Cargo.lock') }}
+          restore-keys: macos-app-v1-
+      - name: Build the daemon
+        env:
+          MEWLA_BUILD_TMPDIR: ${{ runner.temp }}/mewla-build
+        run: |
+          export MEWLA_GHOSTTY_DESKTOP_CACHE="$HOME/.cache/mewla/ghostty-release/darwin_arm64"
+          ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon" --targets darwin-arm64 --web-ui build
+      - name: Package Mewla (the release's layout, signed ad hoc)
+        run: client/macos/package.sh --daemon "$RUNNER_TEMP/daemon/mewla-darwin-arm64" --out "$RUNNER_TEMP/app"
+      - name: The host's tests (the panel's placement, its line)
+        run: cargo test --release --manifest-path client/macos/Cargo.toml -- --nocapture
+      - name: Keep the app for the walk and the upgrade
+        run: ditto -c -k --keepParent "$RUNNER_TEMP/app/Mewla.app" "$RUNNER_TEMP/Mewla.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mewla-guide-app-${{ github.sha }}
+          retention-days: 5
+          path: ${{ runner.temp }}/Mewla.zip
+
+  guide:
+    name: The guide, press by press
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mewla-guide-app-${{ github.sha }}
+          path: ${{ runner.temp }}/new
+      - name: A stand-in agent CLI (a runner has none)
+        run: sudo clang -Wall -Werror client/macos/scripts/stub-claude.c -o /usr/local/bin/claude
+      - name: Walk the guide
+        run: |
+          ditto -x -k "$RUNNER_TEMP/new/Mewla.zip" "$RUNNER_TEMP/new"
+          client/macos/scripts/permission-guide-walk.sh "$RUNNER_TEMP/new/Mewla.app" "$RUNNER_TEMP/guide"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: permission-guide-${{ github.sha }}
+          path: ${{ runner.temp }}/guide
+          retention-days: 5

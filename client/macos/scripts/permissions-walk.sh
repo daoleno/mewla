@@ -179,8 +179,8 @@ say "the app's connection to the daemon, as it changed:"
 app_log | grep -E "dev script: connection" | tee -a "$walk"
 
 # A stale row: Mewla's bundle id with another signature's requirement, switched on in the list, granting nothing.
-# Allow clears Mewla's own rows for that service (tccutil reset <service> <the app's id>), then asks; the old path
-# row stays as it is. A new row then counts.
+# Allow never clears it by itself: the panel offers Reset Mewla's entry (tccutil reset <service> <the app's id>, then
+# macOS's request again), pressed here as a person presses it; the old path row stays as it is. A new row then counts.
 for permission in accessibility screen_recording; do
   service=kTCCServiceAccessibility; [[ $permission == screen_recording ]] && service=kTCCServiceScreenCapture
   n=$([[ $permission == accessibility ]] && echo 7 || echo 8)
@@ -200,7 +200,10 @@ for permission in accessibility screen_recording; do
   quit_settings
   open_and_wait "{\"settings\":\"access\",\"allow\":\"$permission\"}" "dev script: allow $permission"; sleep 5
   shot "$n-$permission-1-stale-allow"
-  app_log | grep -E "permission panel: cleared" | tail -2 | tee -a "$walk"
+  say "$permission: after Allow alone, Mewla's rows (nothing reset): $(rows | tr '\n' ' ')"
+  swift "$(dirname "$0")/ax.swift" press "$(app_id)" "Reset Mewla's entry" || say "$permission: no Reset on the panel"
+  sleep 4
+  app_log | grep -E "permission guide: the person resets" | tail -2 | tee -a "$walk"
   say "$permission: after Allow, Mewla's rows: $(rows | tr '\n' ' ')"
   [[ $permission == accessibility ]] && say "accessibility: the old path row (\"mewla\") left as it was: $(sudo sqlite3 "$db" "select client, client_type, auth_value from access where service = '$service' and client = '$cli';")"
   if sudo sqlite3 "$db" "select count(*) from access where service = '$service' and client = '$(app_id)';" | grep -qx 0; then
@@ -210,7 +213,7 @@ for permission in accessibility screen_recording; do
     # bundle-stale-req), so Allow leaves it.
     say "$permission: the stale row is still there"
   fi
-  app_log | grep -E "permission panel: .*$([[ $permission == accessibility ]] && echo Accessibility || echo Screen)" | tail -3 | tee -a "$walk"
+  app_log | grep -E "permission guide: .*$([[ $permission == accessibility ]] && echo Accessibility || echo Screen)" | tail -3 | tee -a "$walk"
   # (insert or replace: where the stale row stayed, this row takes its place, as a valid row would.)
   say "$permission: a new grant (the drag, stood in for by its row)"
   row "$service" 2; tcc_reload
