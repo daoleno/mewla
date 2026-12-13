@@ -19,7 +19,9 @@ func presetSpecFor(t *testing.T, id string) presetSpec {
 func TestNewGPTPresetsStartOnGPT63Astra(t *testing.T) {
 	for _, tc := range []struct{ preset, client, builtin string }{
 		{ProviderPresetOpenAI, "gpt-6.3-astra", "gpt-6.3-astra"},
-		{ProviderPresetOpenRouter, "gpt-6.3-astra", "openai/gpt-6.3-astra"},
+		// OpenRouter answers to the vendor-prefixed id only, so its client
+		// slug is that id too.
+		{ProviderPresetOpenRouter, "openai/gpt-6.3-astra", "openai/gpt-6.3-astra"},
 	} {
 		spec := presetSpecFor(t, tc.preset)
 		if got := spec.ClientModel[ExecutorCodex]; got != tc.client {
