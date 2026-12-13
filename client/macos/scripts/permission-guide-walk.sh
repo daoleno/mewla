@@ -127,9 +127,21 @@ help_checks() {
     && grep -qF "No drag? Copy, then add it with + under that list." "$out/ax-panel-$1-help.txt"; then
     verdict ok "$1: help open, one next step: drag into $list; Copy the other way"
   else verdict NOT "$1: the help's step or Copy is not as expected"; fi
-  # The panel's own switch line (its words name the list; the main window's row says "…in System Settings.").
-  grep -qF "Turn on Mewla in $list." "$out/ax-panel-$1-help.txt" && verdict NOT "$1: the panel's switch step still shows above the drag" \
-    || verdict ok "$1: help open, the panel no longer says the switch step"
+  # The switch step, in the panel's words, which the main window's row says too (REVIEW-8b48a13f0 2): with the help
+  # open neither says it. The row follows the panel's status at the guide's next read (1.5 s): up to 4 s.
+  [[ $(grep -cF "Turn on Mewla in $list." "$out/ax-panel-$1.txt") -ge 2 ]] && verdict ok "$1: before the help, the panel and the main window's row say the same switch step, naming $list" \
+    || verdict info "$1: before the help, the switch step shows $(grep -cF "Turn on Mewla in $list." "$out/ax-panel-$1.txt") time(s) (panel and row)"
+  local settled=""
+  for _ in $(seq 1 8); do
+    "$work/ax" texts "$id" 2>/dev/null > "$out/ax-panel-$1-help-settled.txt"
+    grep -qF "Turn on Mewla in $list." "$out/ax-panel-$1-help-settled.txt" || { settled=1; break; }
+    sleep 0.5
+  done
+  [[ -n "$settled" ]] && verdict ok "$1: help open, neither the panel nor the main window's row says the switch step" \
+    || verdict NOT "$1: help open, the switch step still shows after 4 s"
+  grep -qF "From the panel beside System Settings, add Mewla to $list." "$out/ax-panel-$1-help-settled.txt" \
+    && verdict ok "$1: help open, the main window's row points to the panel's way in, naming $list" \
+    || verdict NOT "$1: help open, the main window's row does not point to the panel's way in"
   shot "help-$1"
   printf 'nothing yet' | pbcopy
   mark
