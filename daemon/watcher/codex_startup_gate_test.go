@@ -1,6 +1,9 @@
 package watcher
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // #131 (0.4.76 release gate): Codex 0.172 run as an app-server's TUI first
 // draws a loading frame (banner, folder, composer, "? for shortcuts"), then,
@@ -42,6 +45,23 @@ const codexRestrictedGate = "  Folder access\n" +
 // HOME's login shell).
 const zshWizardAnswered = "(1)  Continue to the main menu.\n\n--- Type one of the keys in parentheses --- q\n\n"
 
+// Codex 0.172's live composer with a draft pasted (codex-cli 0.172.0 against a
+// local stand-in provider, session host screen text, blank rows kept): the
+// draft's rows, then Codex's status row. A numbered draft is drawn as a
+// picker's options are, even one that reads as the gate's.
+func codexLiveDraft(rows ...string) string {
+	return "  >_ OpenAI Codex (v0.172.0)\n     ~/work\n  permissions: YOLO mode\n\n› " +
+		strings.Join(rows, "\n  ") + "\n\n  stand-in default · ~/work\n"
+}
+
+var codexDrafts = map[string]string{
+	"a two-line numbered draft":      codexLiveDraft("1. write tests", "2. run tests"),
+	"a draft that reads as the gate": codexLiveDraft("1. Trust and continue", "2. Back to Agent Command Center"),
+	"a six-line numbered draft":      codexLiveDraft("1. one", "2. two", "3. three", "4. four", "5. five", "6. six"),
+	"a one-word draft":               codexLiveDraft("Center"),
+	"the review's two-line draft":    "  >_ OpenAI Codex (v0.172.0)\n     ~/work\n\n› 1. write tests\n  2. run tests\n\n  mock-model default · ~/work\n  ← for agents · ? for shortcuts\n",
+}
+
 func TestCodexFolderGateIsNeverReadyWhateverIsLeftAboveOrBelow(t *testing.T) {
 	for _, test := range []struct{ name, screen string }{
 		{"trust gate after the zsh wizard", zshWizardAnswered + codexTrustGate},
@@ -49,7 +69,6 @@ func TestCodexFolderGateIsNeverReadyWhateverIsLeftAboveOrBelow(t *testing.T) {
 		{"restricted gate below the stale loading frame", codexLoadingFrame + "\n" + codexRestrictedGate},
 		{"gate heading only, options not drawn yet", codexLoadingFrame + "\n  Folder access\n  /home/person/.mewla/brain/workspace\n"},
 		{"options and footer only, question not drawn", codexLoadingFrame + "\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\n  enter continue · esc back\n"},
-		{"picker over the stale footer", "  >_ OpenAI Codex (v0.172.0)\n     ~/.mewla/brain/workspace\n\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\n  ? for shortcuts\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if isCodexStartupReady(test.screen) {
@@ -78,6 +97,13 @@ func TestCodexComposerStaysReadyBesideGateWords(t *testing.T) {
 			}
 		})
 	}
+	for name, screen := range codexDrafts {
+		t.Run(name, func(t *testing.T) {
+			if !isCodexStartupReady(screen) {
+				t.Fatalf("Codex's composer with a draft read as not ready:\n%s", screen)
+			}
+		})
+	}
 }
 
 // What submitPaste withholds input on: only a picker the screen shows. Any
@@ -90,7 +116,6 @@ func TestCodexPickerShownOnlyForAPicker(t *testing.T) {
 		codexLoadingFrame + "\n" + codexRestrictedGate,
 		codexLoadingFrame + "\n  Folder access\n  /home/person/.mewla/brain/workspace\n",
 		codexLoadingFrame + "\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\n  enter continue · esc back\n",
-		"  >_ OpenAI Codex (v0.172.0)\n     ~/w\n\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\n  ? for shortcuts\n",
 	} {
 		if !codexPickerShown(screen) {
 			t.Errorf("picker not seen:\n%s", screen)
@@ -103,9 +128,17 @@ func TestCodexPickerShownOnlyForAPicker(t *testing.T) {
 		"  >_ OpenAI Codex (v0.172.0)\n     ~/work\n\n• The folder access prompt says enter continue · esc back.\n\n› Ask Codex to do anything\n\n  mock-model default · ~/work\n",
 		"  >_ OpenAI Codex (v0.172.0)\n     ~/work\n\n› 1. tidy the docs\n\n  mock-model default · ~/work\n",
 		"• Working (9s • esc to interrupt)\n\n› Ask Codex to do anything\n\n  GPT-6.2 Astra · GPT default · ~/w\n",
+		// A numbered draft pasted while Codex still drew its loading frame:
+		// no footer under it yet (codex-cli 0.172.0).
+		"  >_ OpenAI Codex (v0.172.0)\n     ~/work\n\n› 1. write tests\n  2. run tests\n",
 	} {
 		if codexPickerShown(screen) {
 			t.Errorf("a non-picker screen read as a picker:\n%s", screen)
+		}
+	}
+	for name, screen := range codexDrafts {
+		if codexPickerShown(screen) {
+			t.Errorf("%s read as a picker:\n%s", name, screen)
 		}
 	}
 }

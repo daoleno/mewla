@@ -233,14 +233,6 @@ func isCodexStartupReady(content string) bool {
 		return false
 	}
 	lastComposer := composerIndexes[len(composerIndexes)-1][0]
-	// A picker is never the composer, under a banner or not: its selected
-	// option ("› 1. Trust and continue" over "2. …"), or a row of Codex's
-	// folder gates (the "Folder access" heading, the "enter continue · esc
-	// back" footer) drawn after the banner, as a picker drawn below a stale
-	// banner and footer, or only partly drawn, is.
-	if codexPickerAt(normalized[lastComposer:]) {
-		return false
-	}
 	// Without the banner, the composer must sit on Codex's own footer: the
 	// rows under it are only Codex's status and hint rows. Codex 0.172 no
 	// longer prints "% context left" there, so the footer regex alone missed
@@ -256,6 +248,10 @@ func isCodexStartupReady(content string) bool {
 		}
 	}
 	lower = strings.ToLower(normalized)
+	// A row of Codex's folder gates (the "Folder access" heading, the "enter
+	// continue · esc back" footer) after the banner is a gate, drawn below a
+	// stale banner and composer or only partly drawn. The gate's options are
+	// no sign of it: a draft "1. …" over "2. …" is drawn the same way.
 	if gate := codexGateRowRe.FindAllStringIndex(normalized, -1); len(gate) > 0 && gate[len(gate)-1][0] >= epoch {
 		return false
 	}
@@ -295,45 +291,21 @@ var codexFooterRowRe = lazyre.New(`(?i)\s·\s|\?\s+for\s+shortcuts|\bcontext\s+l
 // folder?", "Open restricted"): the heading, or the footer of its pickers.
 var codexGateRowRe = lazyre.New(`(?im)^[\t \x{00A0}]*(?:folder access|enter continue\s*·\s*esc back)[\t \x{00A0}]*$`)
 
-// codexPickerShown reports that a screen shows one of Codex's pickers: its
-// last "›" row is a picker's selected option, or a folder gate row is drawn
-// below it (a gate over a stale composer), or there is no "›" row and a gate
-// row is on the screen.
+// codexPickerShown reports that a screen shows one of Codex's folder gates
+// ("Trust this folder?", "Open restricted") in place of its composer: a gate
+// row is drawn below the last "›" row (the gate's selected option, or a stale
+// composer the gate came up under), or there is no "›" row and a gate row is
+// on the screen. Only the gate's own rows tell it: its numbered options are
+// drawn exactly as a draft "1. …" over "2. …" in the composer, which must
+// still be sent.
 func codexPickerShown(screen string) bool {
 	normalized := strings.ReplaceAll(screen, "\r\n", "\n")
 	last := -1
 	if rows := codexComposerReadyRe.FindAllStringIndex(normalized, -1); len(rows) > 0 {
 		last = rows[len(rows)-1][0]
-		if codexPickerAt(normalized[last:]) {
-			return true
-		}
 	}
 	gate := codexGateRowRe.FindAllStringIndex(normalized, -1)
 	return len(gate) > 0 && gate[len(gate)-1][0] > last
-}
-
-// codexPickerAt reports that the "›" row at the start of fromComposer is a
-// picker's selected option: a numbered row with another numbered row among
-// the next rows. A draft that starts "1. " has no such second row.
-func codexPickerAt(fromComposer string) bool {
-	lines := strings.Split(fromComposer, "\n")
-	if !codexPickerOptionRe.MatchString(strings.TrimSpace(lines[0])) {
-		return false
-	}
-	seen := 0
-	for _, line := range lines[1:] {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		if codexPickerOptionRe.MatchString(line) {
-			return true
-		}
-		if seen++; seen >= 3 {
-			break
-		}
-	}
-	return false
 }
 
 // codexPickerOptionRe is a numbered option of one of Codex's pickers (trust,

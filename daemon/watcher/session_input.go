@@ -196,11 +196,12 @@ type sessionInputProvider struct {
 	settle          time.Duration
 	shown           pasteShownFunc
 	delegatedIntent bool
-	// picker says a screen shows one of the agent's pickers. With shown, the
-	// screen is read again just before the first byte and before an Enter
-	// that follows a paste the agent never drew: a picker that came up in
-	// between (Codex's "Trust this folder?") gets neither. Only a picker the
-	// screen shows stops the input; any other screen is sent to as before.
+	// picker says a screen shows one of the agent's pickers (Codex's folder
+	// gates). The screen is read for one before the first byte and again just
+	// before the submit key, whatever the draft shows: a picker outranks any
+	// match of the paste, so one that came up (or was already up) gets neither
+	// bytes nor Enter. Only a picker the screen shows stops the input; any
+	// other screen is sent to as before.
 	picker func(screen string) bool
 }
 
@@ -1526,7 +1527,7 @@ func (e delegatedAdmissionEvidence) matchesPayload(digest string) bool {
 }
 
 // errPasteNotSubmitted: the agent's screen shows a picker (a startup one such
-// as Codex's "Trust this folder?"), before the paste or in place of a paste it
-// never drew, so nothing more was sent and no Enter chose an option. Without
-// an Enter the agent submitted nothing; Mewla waits for its input again.
+// as Codex's "Trust this folder?"), before the paste or before the submit key,
+// so nothing more was sent and no Enter chose an option. Without an Enter the
+// agent submitted nothing; Mewla waits for its input again.
 var errPasteNotSubmitted = fmt.Errorf("%w: the agent shows a picker; no Enter sent, nothing submitted", ErrWorkerInputNotReady)

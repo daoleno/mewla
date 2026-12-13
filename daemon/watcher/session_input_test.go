@@ -2698,3 +2698,43 @@ func TestSessionInputDelegatedTurnGoesThroughTheStructuredSenderAndNotThePaste(t
 		t.Fatalf("canonical turn = %+v, want accepted %s", canonical, turn.ID)
 	}
 }
+
+// #131: a picker that withholds the Enter (errPasteNotSubmitted, after the
+// transport was marked started: the paste reached the picker) ends as
+// definitely not submitted: the admission is aborted, no Turn and no receipt
+// ambiguity remain, the cause still reads as not ready, and the next attempt
+// is accepted.
+func TestSessionInputPickerRefusalIsNotSubmittedAndRetryable(t *testing.T) {
+	io := newFakeSessionInputIO()
+	io.runErr = errPasteNotSubmitted
+	io.runStarted = false
+	ledger := newFakeTurnLedger()
+	identity := testSessionInputIdentity("codex")
+	turn := testTurnDraft("codex-picker", time.Now().UTC(), identity)
+	owner := newLedgerSessionInputOwner(io, ledger)
+	result, err := owner.submitDelegated(
+		"agent:@1", identity, fixedSessionInputResolver(identity), identity.Command,
+		"payload", turn, scriptedCorrelatedAdmission("payload"),
+	)
+	if InputOutcomeFromError(err) != InputNotSubmitted || result.Outcome != InputNotSubmitted || !errors.Is(err, ErrWorkerInputNotReady) {
+		t.Fatalf("picker refusal = (%+v, %v), want not submitted, agent input not ready", result, err)
+	}
+	if _, found := io.ledger.entry(turn.ID); found {
+		t.Fatalf("picker refusal left receipt ambiguity: ledger=%+v", io.ledger)
+	}
+	if _, found, _ := ledger.Turn("agent:@1"); found {
+		t.Fatalf("picker refusal created a canonical Turn: %+v", ledger.snapshot("agent:@1"))
+	}
+	if aborted, found, _ := ledger.InputAdmission("agent:@1", turn.ID); !found || aborted.State != InputAdmissionAborted {
+		t.Fatalf("picker refusal did not abort the admission: %+v found=%v", aborted, found)
+	}
+	io.runErr = nil
+	retry := testTurnDraft("codex-picker-retry", time.Now().UTC(), identity)
+	result, err = owner.submitDelegated(
+		"agent:@1", identity, fixedSessionInputResolver(identity), identity.Command,
+		"payload", retry, scriptedCorrelatedAdmission("payload"),
+	)
+	if err != nil || result.Outcome != InputAccepted {
+		t.Fatalf("retry after a picker refusal = (%+v, %v), want accepted", result, err)
+	}
+}
