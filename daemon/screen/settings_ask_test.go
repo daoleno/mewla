@@ -91,3 +91,35 @@ func TestScreensGuideAsksOnePermissionAtATime(t *testing.T) {
 		}
 	}
 }
+
+func TestScreensGuideGoesOnToTheNextOnceThePersonAnswered(t *testing.T) {
+	both := []string{"screen_recording", "accessibility"}
+	none := map[string]bool{}
+	asked := map[string]bool{"screen_recording": true}
+	seen := map[string]bool{"screen_recording": true}
+	if got := guideTarget(both, none, none, none, false); got != "screen_recording" {
+		t.Errorf("first: %q", got)
+	}
+	// Screen Recording asked, its dialog up: still its turn (nothing else is asked under it).
+	if got := guideTarget(both, asked, seen, none, true); got != "screen_recording" {
+		t.Errorf("under its dialog: %q", got)
+	}
+	// Its dialog answered (Deny, or Open System Settings): Accessibility next.
+	if got := guideTarget(both, asked, seen, none, false); got != "accessibility" {
+		t.Errorf("after the answer: %q", got)
+	}
+	// Its list opened by the guide: Accessibility next.
+	if got := guideTarget(both, asked, none, map[string]bool{"screen_recording": true}, false); got != "accessibility" {
+		t.Errorf("after the list: %q", got)
+	}
+	// Both answered: nothing more, until the person gives them or the guide's time is up.
+	allAsked := map[string]bool{"screen_recording": true, "accessibility": true}
+	if got := guideTarget(both, allAsked, allAsked, none, false); got != "" {
+		t.Errorf("both answered: %q", got)
+	}
+	// The sequence: Screen Recording answered, Accessibility asked only with no dialog up.
+	next := guideTarget(both, asked, seen, none, false)
+	if !guideAsks(next, false, false) || guideAsks(next, false, true) {
+		t.Error("Accessibility was not asked next, or was asked under a dialog")
+	}
+}

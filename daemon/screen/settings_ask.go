@@ -100,3 +100,17 @@ func guideOpens(listedBefore, listedNow bool, waited time.Duration, dialogUp, di
 func guideAsks(missing string, asked, dialogUp bool) bool {
 	return missing != "" && !asked && !dialogUp
 }
+
+// guideTarget is the permission Screen's guide deals with now: the first of
+// the missing ones (in order) not yet the person's. One whose dialog was seen
+// and is gone (its Open System Settings, or Deny) or whose list was opened is
+// theirs now: the guide goes on to the next, and asks it once no dialog is up.
+func guideTarget(missing []string, asked, dialogSeen, opened map[string]bool, dialogUp bool) string {
+	for _, id := range missing {
+		if opened[id] || (asked[id] && dialogSeen[id] && !dialogUp) {
+			continue
+		}
+		return id
+	}
+	return ""
+}

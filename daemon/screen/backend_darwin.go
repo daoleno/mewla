@@ -451,14 +451,13 @@ func (b *macBackend) guide() {
 	opened := map[string]bool{}
 	for {
 		own, live := livePermissions(ctx)
-		missing := ""
+		var missings []string
 		for _, id := range []string{permScreenRecording, permAccessibility} {
 			if !live[id] {
-				missing = id
-				break
+				missings = append(missings, id)
 			}
 		}
-		if missing == "" {
+		if len(missings) == 0 {
 			if own[permAccessibility] && (own[permScreenRecording] || b.captureAllowed(ctx)) {
 				return
 			}
@@ -475,8 +474,22 @@ func (b *macBackend) guide() {
 			return
 		}
 		up := dialogUp()
-		at, asked := askedAt[missing]
-		if guideAsks(missing, asked, up) {
+		asked := map[string]bool{}
+		for id := range askedAt {
+			asked[id] = true
+		}
+		// The first missing permission still to deal with; one the person answered is theirs, the next is asked.
+		missing := guideTarget(missings, asked, dialogSeen, opened, up)
+		if missing == "" {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(guideInterval):
+			}
+			continue
+		}
+		at, wasAsked := askedAt[missing]
+		if guideAsks(missing, wasAsked, up) {
 			b.mu.Lock()
 			b.listedBefore[missing] = tccListed(tccServices[missing])
 			b.asked[missing] = time.Now()
@@ -484,17 +497,17 @@ func (b *macBackend) guide() {
 			askedAt[missing] = time.Now()
 			logger.Info("permission: Screen's guide asks macOS", slog.String("permission", missing))
 			requestPermission(missing)
-		} else if !asked && up {
+		} else if !wasAsked && up {
 			logger.Info("permission: a dialog of macOS's is up; Screen's guide waits before asking", slog.String("permission", missing))
 		}
-		if asked && up {
+		if wasAsked && up {
 			dialogSeen[missing] = true
 		}
 		b.mu.Lock()
 		before := b.listedBefore[missing]
 		b.mu.Unlock()
 		// Never under macOS's own dialog, nor after the person answered one: only where it showed none (guideOpens).
-		if asked && !opened[missing] && time.Since(at) >= guidePrompt && guideOpens(before, tccListed(tccServices[missing]), time.Since(at), up, dialogSeen[missing]) {
+		if wasAsked && !opened[missing] && time.Since(at) >= guidePrompt && guideOpens(before, tccListed(tccServices[missing]), time.Since(at), up, dialogSeen[missing]) {
 			opened[missing] = true
 			pane := map[string]string{permScreenRecording: "Privacy_ScreenCapture", permAccessibility: "Privacy_Accessibility"}[missing]
 			if err := b.openPane(ctx, pane); err != nil {
