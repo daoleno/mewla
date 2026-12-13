@@ -1,6 +1,22 @@
 import type { AgentUseStatus } from "../settings/computer";
-import { grantOf } from "../settings/macGrants";
+import { grantOf, type ComputerGrant } from "../settings/macGrants";
 import type { FixRow } from "./needsFixing";
+
+type PermissionComputer = Pick<NonNullable<AgentUseStatus["computer"]>, "fix" | "permission" | "permissions">;
+
+/** The permission the computer reports missing, when what it waits for is Mewla starting again (else null). */
+export function waitingForRestart(computer: Pick<PermissionComputer, "permission" | "permissions">): ComputerGrant | null {
+  const grant = grantOf(computer.permissions, computer.permission ?? "screen_recording");
+  return grant?.state === "restart" ? grant : null;
+}
+
+/** Its words, wherever a permission waiting for Mewla to start again shows as a row (the computer page, Settings ›
+ * Computer): given only where the computer says given; after an update, only that Mewla must start again. */
+export function restartTitle(grant: Pick<ComputerGrant, "restart_for">, name: string): string {
+  return grant.restart_for === "grant" ? `${name} allowed · restart Mewla to use it`
+    : grant.restart_for === "update" ? `Mewla was updated · restart it to use ${name}`
+    : `Restart Mewla to use ${name}`;
+}
 
 /**
  * The computer page's row for the operating-system permission the computer reports missing (`computer.permission`),
@@ -13,14 +29,8 @@ import type { FixRow } from "./needsFixing";
  * permission stops) and its button `agentUseFixWord(fix)` ("Allow"); keep both here for the not-allowed row, and for
  * the restart row keep "Restart Mewla" with the same detail. Its ComputerPage `fix()` must keep the `restart_mewla` case.
  */
-export function permissionFixRow(computer: Pick<NonNullable<AgentUseStatus["computer"]>, "fix" | "permission" | "permissions">, name: string): FixRow {
-  const grant = grantOf(computer.permissions, computer.permission ?? "screen_recording");
-  if (grant?.state === "restart") {
-    const title =
-      grant.restart_for === "grant" ? `${name} allowed · restart Mewla to use it`
-      : grant.restart_for === "update" ? `Mewla was updated · restart it to use ${name}`
-      : `Restart Mewla to use ${name}`;
-    return { key: "screen", title, button: "Restart Mewla", action: { kind: "restart_mewla" }, blocking: false };
-  }
+export function permissionFixRow(computer: PermissionComputer, name: string): FixRow {
+  const grant = waitingForRestart(computer);
+  if (grant) return { key: "screen", title: restartTitle(grant, name), button: "Restart Mewla", action: { kind: "restart_mewla" }, blocking: false };
   return { key: "screen", title: `${name} not allowed`, button: "Fix", action: { kind: "agent_use", fix: computer.fix! }, blocking: false };
 }

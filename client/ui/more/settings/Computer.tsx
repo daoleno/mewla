@@ -160,6 +160,12 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
         update.set({ ...next, updating: true });
       });
     }
+    if (does.kind === "restart_mewla") {
+      // The person's press, as Privacy & access's Restart Mewla: the computer restarts in place, Sessions keep running.
+      return void act(problem.key, async () => {
+        agentUse.set(await changeAgentUse(s, { restart: true }));
+      });
+    }
     if (does.kind === "paste_key") {
       return void act(problem.key, async () => {
         const key = (await Clipboard.readText()).trim();

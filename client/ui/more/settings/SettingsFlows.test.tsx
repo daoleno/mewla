@@ -53,6 +53,29 @@ describe("Computer page", () => {
     expect(app.enabled("id:agent-use")).toBe(false);
   });
 
+  // REVIEW-8b48a13f0 2: a grant given and waiting for Mewla to start again is not "Allow … access": Restart Mewla, on
+  // the person's press only (nothing is posted before it).
+  test("a permission waiting for Mewla to start again offers Restart Mewla, and only the press restarts it", async () => {
+    const posts: string[] = [];
+    const status = { enabled: true, browser: { state: "ready", summary: "" },
+      computer: { state: "permission", summary: "", fix: "open_settings", permission: "screen_recording",
+        permissions: [{ id: "screen_recording", name: "Screen Recording", state: "restart", restart_for: "grant" }] } };
+    const s = setup({ page: { name: "settings-computer", id: "s1" } }, none, {
+      network: {
+        "GET http://desk.test:9877/agent-use": () => json(status),
+        "POST http://desk.test:9877/agent-use": (request: { body?: string | null }) => { posts.push(request.body ?? ""); return json(status); },
+        "GET http://desk.test:9877/daemon-update": { status: 404 },
+      },
+    });
+    const app = await open(HARNESS, s.options);
+    await app.waitFor("text:Screen recording allowed · restart Mewla to use it.");
+    expect(app.texts().some((text) => text.startsWith("Allow Mewla"))).toBe(false);
+    expect(posts).toEqual([]);
+    await app.press("text:Restart Mewla");
+    await app.waitUntil(() => posts.length === 1);
+    expect(JSON.parse(posts[0]!)).toEqual({ restart: true });
+  });
+
   test("a connection that fails says what is wrong and how to fix it", async () => {
     const s = setup({ page: { name: "settings-computer", id: "s1" }, state: "waiting" }, none, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/health": { status: 502 } },

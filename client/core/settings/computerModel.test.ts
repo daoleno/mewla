@@ -73,6 +73,23 @@ describe("computerProblems", () => {
     ]);
   });
 
+  // REVIEW-8b48a13f0 2: Settings › Computer read a grant waiting for Mewla to start again as missing ("Allow …", Open
+  // Settings). It says what it waits for, as the computer page does, and offers Restart Mewla; after an update, not given.
+  test("a permission waiting for Mewla to start again offers Restart Mewla, never Allow", () => {
+    const at = (state: "restart" | "off" | "missing", restart_for?: "grant" | "update") => computerProblems({
+      enabled: true,
+      browser: { state: "ready", summary: "" },
+      computer: { state: "permission", summary: "", fix: "open_settings", permission: "screen_recording",
+        permissions: [{ id: "screen_recording", name: "Screen Recording", state, ...(restart_for ? { restart_for } : {}) }] },
+    }).map((problem) => [problem.text, problem.action?.label, problem.action?.does.kind]);
+    expect(at("restart", "grant")).toEqual([["Screen recording allowed · restart Mewla to use it.", "Restart Mewla", "restart_mewla"]]);
+    expect(at("restart", "update")).toEqual([["Mewla was updated · restart it to use Screen recording.", "Restart Mewla", "restart_mewla"]]);
+    expect(at("restart")).toEqual([["Restart Mewla to use Screen recording.", "Restart Mewla", "restart_mewla"]]);
+    // Really missing, or off: as before.
+    expect(at("off")[0]?.[1]).toBe("Open Settings");
+    expect(at("missing")[0]?.[1]).toBe("Open Settings");
+  });
+
   test("a missing extension key is opened in Chrome, then pasted", () => {
     const problems = computerProblems({ enabled: true, browser: { state: "no_key", summary: "", fix: "open_extension" } });
     expect(problems.map((problem) => problem.action?.does)).toEqual([

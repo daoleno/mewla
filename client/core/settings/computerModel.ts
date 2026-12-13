@@ -1,6 +1,8 @@
 import type { ConnectionState } from "../transport";
 import { compareVersions } from "../update/version";
 import { type AgentUseFix, type AgentUseStatus, type ComputerCheck, type DaemonUpdateStatus } from "./computer";
+import { restartTitle, waitingForRestart } from "../computer/permissionRow";
+import { permissionName } from "../computer/needsFixing";
 
 /** One word for a computer's row: what the user would want to know first. */
 export function computerStatusWord(input: {
@@ -33,6 +35,8 @@ export function computerStatusWord(input: {
 export type ComputerAction =
   | { kind: "fix"; fix: AgentUseFix; target: "browser" | "computer" }
   | { kind: "paste_key" }
+  /** A permission given, in effect once Mewla starts again: the computer's restart in place, on the person's press. */
+  | { kind: "restart_mewla" }
   | { kind: "update" };
 
 export interface ComputerProblem {
@@ -108,7 +112,11 @@ export function computerProblems(status: AgentUseStatus | null): ComputerProblem
   }
 
   const computer = status.computer;
-  if (computer?.state === "permission" && computer.fix) {
+  const restart = computer?.state === "permission" ? waitingForRestart(computer) : null;
+  if (restart) {
+    // Given (or an update replaced the app): not "allow", Restart Mewla, as the computer page and Privacy & access.
+    problems.push({ key: "computer", text: `${restartTitle(restart, permissionName(computer!.permission))}.`, action: { label: "Restart Mewla", does: { kind: "restart_mewla" } } });
+  } else if (computer?.state === "permission" && computer.fix) {
     problems.push({
       key: "computer",
       text: `Allow Mewla ${computer.permission ? `${computer.permission} access` : "to use the screen"} on this Mac.`,
