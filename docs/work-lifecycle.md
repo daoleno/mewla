@@ -969,7 +969,12 @@ admissions as `mewla gc why`: a Session no Work of this Brain prompted (a
 plain terminal, one lent here by another computer's Brain) is left out, never
 guessed, and a Work deleted since is left out too. A computer's page opens a
 Worker's Work through it, finished Works included; a computer older than it
-answers `unknown_message_type`, which the app tells apart from "no Work".
+answers `unknown_message_type`, which the app tells apart from "no Work". The
+app asks for more than 200 Sessions in several requests, takes a Session as
+having no Work only when a request that named it was answered, asks again
+after a reconnect or a change in Brain's current Work, and opens nothing from
+an answer that arrives after the page, the computer or the link it was asked
+on is gone.
 
 **A Work's thread and deliverables.** `brain_work_detail` also carries the
 page Work detail draws, built by the daemon from its own records

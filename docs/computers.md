@@ -42,7 +42,8 @@ What a connected computer may do, and how it is checked:
 ## Switch between them
 
 Tap the cat. **Computers** lists each computer once, by its own identity
-(two computers with one name stay two rows): Online, "Online · 1 needs you"
+(two computers with one name stay two rows, each with the start of its id,
+"ID 877bcc", the words `mewla computers` takes for it): Online, "Online · 1 needs you"
 (with a red dot), "Offline · last seen 13:40", or **Pair again** (it no
 longer knows this phone), with the Work Brain runs there ("1 needs you · 2
 working"). A computer this phone is not paired with, but the one in use
@@ -53,13 +54,23 @@ paired computer switches to it in one tap; the header reads "Connecting…"
 until it is up. One computer is current at a time.
 
 A computer's page says how this app reaches it (in use, paired, through the
-computer in use, or pair again) and the one thing to do about it (**Use**,
-**Pair with this app**), then the Work Brain runs there: what asks you first,
-then what is working, then **Finished**, folded. Each row opens its Work: the
-brief, the Process with each Worker's report, what it produced, and **Ask
-Brain**; a finished Work no longer current opens too. A Session that no Work
-of this Brain prompted opens itself, and a computer in use that is too old to
-name a Session's Work says to update it. Its load (CPU, memory and disk in
+computer in use, or pair again) and the one thing to do about it. **Use**
+switches to a paired one. Brain on the computer in use can run Workers on a
+computer it reaches and read its files; **Pair with this app** adds its
+terminals and screen. When that computer takes its yes back, the page says so
+and names the command that gives it again.
+
+Then the Work Brain runs there, by what it asks of you: **Needs you** (Brain's
+question opens the Work at it; an agent's prompt or approval opens its
+terminal), **Working**, **Back** (a Worker came back and the Work waits on a
+decision: Ready, Reviewing), **Failed**, then **Finished** (Done, Cancelled,
+or no Work), folded. Each row says the Work's state first and its agent's
+after ("Reviewing · agent finished"), and opens its Work, a finished one
+too. A Worker of another computer that ended with no Work of this Brain has
+no arrow: it says where its conversation is, with **Open on** that computer
+when this app is paired with it. A Worker's terminal that ended on another
+computer never opens blank; its page says where it ran and offers its Work. A
+computer in use that is too old to name a Session's Work says to update it. Its load (CPU, memory and disk in
 use, with when it was measured) is folded under **Resources**; an offline
 computer shows none. **Name, address, rules and access** holds its settings.
 
