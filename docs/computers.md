@@ -41,10 +41,27 @@ What a connected computer may do, and how it is checked:
 
 ## Switch between them
 
-Tap the cat. **Computers** lists each one as Online, "Online · 1 needs you"
+Tap the cat. **Computers** lists each computer once, by its own identity
+(two computers with one name stay two rows): Online, "Online · 1 needs you"
 (with a red dot), "Offline · last seen 13:40", or **Pair again** (it no
-longer knows this phone). Tap one to switch; the header reads "Connecting…"
-until it is up. ⓘ opens its details. One computer is current at a time.
+longer knows this phone), with the Work Brain runs there ("1 needs you · 2
+working"). A computer this phone is not paired with, but the one in use
+reaches, says so: "Through Desk · Online".
+
+Every row opens the computer's own page and never switches. **Use** beside a
+paired computer switches to it in one tap; the header reads "Connecting…"
+until it is up. One computer is current at a time.
+
+A computer's page says how this app reaches it (in use, paired, through the
+computer in use, or pair again) and the one thing to do about it (**Use**,
+**Pair with this app**), then the Work Brain runs there: what asks you first,
+then what is working, then **Finished**, folded. Each row opens its Work: the
+brief, the Process with each Worker's report, what it produced, and **Ask
+Brain**; a finished Work no longer current opens too. A Session that no Work
+of this Brain prompted opens itself, and a computer in use that is too old to
+name a Session's Work says to update it. Its load (CPU, memory and disk in
+use, with when it was measured) is folded under **Resources**; an offline
+computer shows none. **Name, address, rules and access** holds its settings.
 
 ## Workers there
 
@@ -57,8 +74,8 @@ You:    Use Feishu to send this week's report to A.
 Brain:  Feishu is on the Mac. A Worker there is sending it.
 ```
 
-The Work card says where its Worker runs ("on Mac"). Tapping the Worker
-switches to that computer and opens its Session. Its questions and permission
+The Work card says where its Worker runs ("on Mac"); tapping that opens the
+computer's page. The computer's page lists its Workers by their Work. Its questions and permission
 prompts come to the Brain that started it.
 
 From a terminal:

@@ -57,7 +57,11 @@ Accessibility and Screen Recording.
 - The daemon is a login item (**Settings → General → Start at login**).
   Quitting the app leaves it, your Sessions and Workers running.
 - **This Mac** is always one of the app's computers, with no pairing step. If
-  its daemon is not running, This Mac says so and why.
+  its daemon is not running, This Mac says so and why. Its page starts with
+  **Pair a phone or browser**, then the phones and browsers paired with it
+  (two of one name each say what they are and when they were paired; ones not
+  seen for two weeks are under **Earlier**, never removed), then **Computers
+  this Mac can use**.
 - The `mewla` [command](cli.md) is linked into `~/.local/bin/mewla`.
 - The daemon's keys are in your login Keychain under `ai.mewla` (`com.daoleno.mewla` before Mewla for Mac moved to
   Mewla's own Apple team).

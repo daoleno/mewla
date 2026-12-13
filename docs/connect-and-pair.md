@@ -107,11 +107,13 @@ A computer you reach only over SSH:
 **Pair this phone?** shows the computer's name and the address the app will
 use. Check the address, then tap **Pair and grant access**, and **Open Brain**.
 
-The app connects to one computer at a time. To switch, tap the cat and pick
-another under **Computers** (each shows **Online**, **Offline** or **Pair
-again**); the previous computer's Sessions, Brain, Work and Calendar are
-cleared from the app. To rename a computer or change its address, open its
-details: tap the cat, then its name or ⓘ.
+The app connects to one computer at a time. To switch, tap the cat and tap
+**Use** beside another under **Computers** (each shows **Online**, **Offline**
+or **Pair again**); the previous computer's Sessions, Brain, Work and Calendar
+are cleared from the app. Tapping a computer's row opens its page without
+switching. To rename a computer or change its address, open its page and then
+**Name, address, rules and access** (or tap the name at the top of the cat's
+page).
 
 ### In a browser
 
