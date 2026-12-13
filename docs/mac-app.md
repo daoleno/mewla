@@ -108,19 +108,28 @@ Settings** on Brain's card all do the same thing:
   System Settings** in its prompt, then turn Mewla on.
 - If Mewla is in the list but switched off, System Settings opens on the
   list. Turn Mewla on there.
-- If macOS did not add Mewla, a panel beside System Settings holds Mewla's
-  icon. Drag it into the list. Without dragging, choose **Copy Mewla's
-  location**, click **+** under the list, press ⇧⌘G, paste, and press
-  Return.
+- A small panel sits beside System Settings, clear of the list. You can move
+  it, and it stays where you put it.
+
+If you can't see Mewla in the list, choose **Can't find Mewla?** on the panel.
+It opens by itself when macOS did not add Mewla. Drag Mewla's icon from the
+panel into the list. Without dragging, choose **Copy Mewla's location**, click
+**+** under the list, press ⇧⌘G, paste, press Return, then Open. The panel
+says whether the copy worked.
 
 If Mewla is switched on in the list but still not allowed (an entry left by
-an earlier Mewla), choose **Reset Mewla's entry** on the panel. macOS then
-lists Mewla again for you to turn on. Mewla never resets an entry unless you
-press that button.
+an earlier Mewla), **Can't find Mewla?** also offers **Reset Mewla's entry…**.
+It first asks whether to go ahead and says what it removes: Mewla's own entry
+in that one list. You then turn Mewla on again. Mewla never resets an entry
+unless you confirm.
 
-Under the row, Mewla says what is left to do until macOS really grants the
-permission. Mewla applies the grant itself, restarting its daemon if needed
-(Sessions keep running). Updates keep the grants.
+Under the row, Mewla says what is left to do until the permission really
+works. **Allowed in macOS. It counts once Mewla restarts** means macOS has
+granted it and Mewla must restart to use it. Mewla does that itself when it
+is idle, or choose **Restart Mewla** (Sessions keep running). Screen connects,
+and the row says allowed, only once the permission works. Close the panel to
+stop the guide: nothing from it carries on after that. Updates keep the
+grants.
 
 ## Remove it
 
