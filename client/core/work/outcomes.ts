@@ -32,8 +32,14 @@ export function outcomeProofs(outcome: JudgedOutcome, deliverables: readonly Wor
   return [...new Set(keys)].map((key) => byKey.get(key)).filter((d): d is WorkDeliverable => Boolean(d));
 }
 
-/** What the Work produced that no outcome's proof names, in the page's order: listed with its report, not lost under Process. */
-export function unclaimedDeliverables(outcomes: readonly JudgedOutcome[], deliverables: readonly WorkDeliverable[]): WorkDeliverable[] {
-  const claimed = new Set(outcomes.flatMap((outcome) => (Array.isArray(outcome.proof) ? outcome.proof : [])));
+/**
+ * What the Work produced that no outcome shown names as its proof, in the page's order: listed with its report, not
+ * lost under Process. While the done outcomes are folded (`doneShown` false) their proofs are not shown, so they are
+ * listed here too; opened, each is beside its outcome and here no more, never in both places.
+ */
+export function unclaimedDeliverables(outcomes: readonly JudgedOutcome[], deliverables: readonly WorkDeliverable[], doneShown = true): WorkDeliverable[] {
+  const sections = outcomeSections(outcomes);
+  const shown = [...sections.open, ...(sections.fold && !doneShown ? [] : sections.done)];
+  const claimed = new Set(shown.flatMap((outcome) => (Array.isArray(outcome.proof) ? outcome.proof : [])));
   return deliverables.filter((d) => !claimed.has(d.key));
 }

@@ -84,7 +84,23 @@ const elsewhere = {
   thread: [{ id: "r9", kind: "worker", at: at(30), session_id: "rw-9", name: "gate-9", state: "done", text: `R-9 Report in ${REMOTE_PATH}. L-9 closes it.` }],
 };
 
-const closed = [...SHAPES.map(([o, p], i) => work(i + 1, o, p)), retried, partial, elsewhere];
+/** Five done (folded) and one under way; the only file, on Lab-Mini, is the proof of the third done one. */
+const FOLD_PATH = "/srv/lab/f1/FOLD-REPORT.md";
+const folded = {
+  work_id: "w-fold", revision: 4, title: "gate-fold", status: "done", created_at: at(0), updated_at: at(60),
+  worker_sessions: [{ session_id: "rw-f1", name: "gate-f1", provider: "claude", state: "done", live: false, joined_at: at(1), ended_at: at(50), updated_at: at(50) }],
+  progress: {
+    stage: "moving", percent: 80,
+    outcomes: [
+      ...[1, 2, 3, 4, 5].map((n) => ({ id: `fd${n}`, text: `Fold step ${n} done`, weight: 1, state: "done", ...(n === 3 ? { proof: [`computer:${MINI}:${FOLD_PATH}`] } : {}) })),
+      { id: "fo", text: "Fold step 6 still going", weight: 1, state: "doing" },
+    ],
+  },
+  deliverables: [{ key: `computer:${MINI}:${FOLD_PATH}`, kind: "document", remote_path: FOLD_PATH, name: "FOLD-REPORT.md", at: at(50), computer: MINI, computer_name: "Lab-Mini" }],
+  thread: [{ id: "rf", kind: "worker", at: at(50), session_id: "rw-f1", name: "gate-f1", state: "done", text: `R-F Wrote ${FOLD_PATH}. L-F closes it.` }],
+};
+
+const closed = [...SHAPES.map(([o, p], i) => work(i + 1, o, p)), retried, partial, elsewhere, folded];
 
 async function reportsApp(replies?: Record<string, { type: string } & Record<string, unknown>>) {
   forgetProcessMemory();
@@ -192,5 +208,36 @@ describe("A judged Work's report and files (computers round 3)", () => {
     await app.press("id:work-report-section >> id:work-deliverable-image");
     await app.waitFor("text:This file is on Old-Mini");
     expect(app.host.posts().slice(before).some((p) => JSON.stringify(p).includes("shot.png"))).toBe(false);
+  }, 20_000);
+
+  test("the only file, the proof of a done outcome folded away, is with the report until Done opens, then beside its outcome; never twice", async () => {
+    const app = await reportsApp({
+      session_file_metadata: { type: "session_file_metadata", metadata: { name: "FOLD-REPORT.md", path: FOLD_PATH, relative_path: FOLD_PATH, kind: "markdown", content_type: "text/markdown", size: 40, modified_at: at(50), generation: "gf", too_large: false, preview_limit_bytes: 50 * 1024 * 1024 } },
+      session_file_text: { type: "session_file_text", text: { content: "# Fold\n\nM-F the folded proof's own words.\n", bytes_read: 40, truncated: false, generation: "gf" } },
+    });
+    await openWork(app, "w-fold");
+    await app.waitFor("id:work-done-fold");
+    const chips = () => app.texts().filter((t) => t === "FOLD-REPORT.md").length;
+    // Folded: its name and a way to it, under the report.
+    await app.waitFor("id:work-report-section >> id:work-deliverable-document");
+    expect(app.shows("text:Fold step 3 done")).toBe(false);
+    expect(app.count("id:work-proof-document")).toBe(0);
+    expect(chips()).toBe(1);
+    // Opened: beside the outcome it proves, and gone from the report's row.
+    await app.press("id:work-done-fold");
+    await app.waitFor("text:Fold step 3 done");
+    await app.waitFor("id:work-proof-document");
+    expect(app.count("id:work-report-section >> id:work-deliverable-document")).toBe(0);
+    expect(app.count("id:work-proof-document")).toBe(1);
+    // Folded again: back with the report, still once.
+    await app.press("id:work-done-fold");
+    await app.waitFor("id:work-report-section >> id:work-deliverable-document");
+    expect(app.count("id:work-proof-document")).toBe(0);
+    expect(chips()).toBe(1);
+    // It opens from Lab-Mini by its id, never here.
+    await app.press("id:work-report-section >> id:work-deliverable-document");
+    await app.waitFor("text:M-F the folded proof's own words.");
+    const asks = app.host.posts().map((p) => JSON.stringify(p)).filter((p) => p.includes("session_file_metadata"));
+    expect(asks.every((p) => p.includes(MINI) && p.includes(FOLD_PATH))).toBe(true);
   }, 20_000);
 });

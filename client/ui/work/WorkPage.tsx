@@ -648,7 +648,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} />
       {/* With outcomes: the latest report and the files no outcome names, under the checklist and before Process. */}
       <If when={detail() && outcomes().length}>
-        <WorkReport thread={() => detail()?.thread ?? []} workers={resultWorkers} deliverables={() => unclaimedDeliverables(outcomes(), deliverables())}
+        <WorkReport thread={() => detail()?.thread ?? []} workers={resultWorkers} deliverables={() => unclaimedDeliverables(outcomes(), deliverables(), doneOpen())}
           file={workFile} project={project} load={loadPicture} open={open} opened={opened} handlers={handlers} />
       </If>
       <If when={detail() && process().rows.length}><ProcessSection rows={() => process().rows} mode={() => process().mode} open={processIsOpen} earlier={processEarlier} handlers={processHandlers} hold={hold} /></If>
