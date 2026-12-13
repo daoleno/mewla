@@ -463,21 +463,37 @@ type CodexTruncationPolicyConfig struct {
 // omitted for unknown models so the native CLI applies its own fallback — it
 // is never fabricated.
 type CodexModelCatalogWireEntry struct {
-	Slug                       string                       `json:"slug"`
-	DisplayName                string                       `json:"display_name,omitempty"`
-	DefaultReasoningLevel      string                       `json:"default_reasoning_level,omitempty"`
-	SupportedReasoningLevels   []CodexReasoningEffortPreset `json:"supported_reasoning_levels"`
-	ContextWindow              int64                        `json:"context_window,omitempty"` // 0 = unknown, omitted (native fallback)
-	ShellType                  string                       `json:"shell_type,omitempty"`
-	Visibility                 string                       `json:"visibility,omitempty"`
-	SupportedInAPI             bool                         `json:"supported_in_api"`
-	Priority                   int                          `json:"priority"`
-	BaseInstructions           string                       `json:"base_instructions"`
-	SupportVerbosity           bool                         `json:"support_verbosity"`
-	TruncationPolicy           CodexTruncationPolicyConfig  `json:"truncation_policy"`
-	SupportsParallelToolCalls  bool                         `json:"supports_parallel_tool_calls"`
-	ExperimentalSupportedTools []string                     `json:"experimental_supported_tools"`
+	Slug                     string                       `json:"slug"`
+	DisplayName              string                       `json:"display_name,omitempty"`
+	DefaultReasoningLevel    string                       `json:"default_reasoning_level,omitempty"`
+	SupportedReasoningLevels []CodexReasoningEffortPreset `json:"supported_reasoning_levels"`
+	ContextWindow            int64                        `json:"context_window,omitempty"` // 0 = unknown, omitted (native fallback)
+	// The source catalog's own window limits; omitted when it did not say.
+	MaxContextWindow              int64                       `json:"max_context_window,omitempty"`
+	AutoCompactTokenLimit         *int64                      `json:"auto_compact_token_limit,omitempty"`
+	EffectiveContextWindowPercent *int64                      `json:"effective_context_window_percent,omitempty"`
+	ShellType                     string                      `json:"shell_type,omitempty"`
+	Visibility                    string                      `json:"visibility,omitempty"`
+	SupportedInAPI                bool                        `json:"supported_in_api"`
+	Priority                      int                         `json:"priority"`
+	BaseInstructions              string                      `json:"base_instructions"`
+	SupportVerbosity              bool                        `json:"support_verbosity"`
+	TruncationPolicy              CodexTruncationPolicyConfig `json:"truncation_policy"`
+	SupportsParallelToolCalls     bool                        `json:"supports_parallel_tool_calls"`
+	ExperimentalSupportedTools    []string                    `json:"experimental_supported_tools"`
 }
+
+// A route's Codex model file lists its models at one priority, in id order;
+// Codex starts a thread with no model configured on the listed model of the
+// lowest priority (the first of them), so the connection's own default gets
+// a lower one. Hidden entries are not offered and not started on, but a
+// model named in a person's config or --model still finds its metadata.
+const (
+	codexListedPriority  = 10
+	codexDefaultPriority = 1
+	codexVisibilityList  = "list"
+	codexVisibilityHide  = "hide"
+)
 
 // CodexModelsResponse is the Codex-expected /v1/models + model_catalog_json
 // envelope (`models` array — NOT the OpenAI list `data` shape).
@@ -534,9 +550,13 @@ func CodexModelsResponseForEntries(entries []ProviderModelEntry) CodexModelsResp
 		metadata := modelPresentationMetadata{
 			DisplayName:           entry.DisplayName,
 			DefaultReasoningLevel: entry.ReasoningEffortDefault,
-			// The installed Codex's own window, when it listed the model; else
-			// zero, and the cache then the pinned list answer (below it).
-			ContextWindow: entry.codexContextWindow,
+			// The installed Codex's own window and its limits, when it listed
+			// the model; else zero, and the cache then the pinned list answer
+			// (below it).
+			ContextWindow:                 entry.codexContext.ContextWindow,
+			MaxContextWindow:              entry.codexContext.MaxContextWindow,
+			AutoCompactTokenLimit:         entry.codexContext.AutoCompactTokenLimit,
+			EffectiveContextWindowPercent: entry.codexContext.EffectiveContextWindowPercent,
 		}
 		for _, effort := range entry.ReasoningEfforts {
 			metadata.SupportedReasoningLevels = append(metadata.SupportedReasoningLevels, CodexReasoningEffortPreset{
@@ -544,6 +564,12 @@ func CodexModelsResponseForEntries(entries []ProviderModelEntry) CodexModelsResp
 			})
 		}
 		if wire, ok := codexWireEntryForModelMetadata(model, metadata, installed); ok {
+			if entry.codexHidden {
+				wire.Visibility = codexVisibilityHide
+			}
+			if entry.codexDefault {
+				wire.Priority = codexDefaultPriority
+			}
 			resp.Models = append(resp.Models, wire)
 		}
 	}

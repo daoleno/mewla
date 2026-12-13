@@ -13,25 +13,35 @@ import (
 const maxCodexModelsCacheBytes = 32 << 20
 
 type modelPresentationMetadata struct {
-	DisplayName               string                       `json:"display_name,omitempty"`
-	DefaultReasoningLevel     string                       `json:"default_reasoning_level,omitempty"`
-	SupportedReasoningLevels  []CodexReasoningEffortPreset `json:"supported_reasoning_levels,omitempty"`
-	ContextWindow             int64                        `json:"context_window,omitempty"`
-	Modalities                []string                     `json:"modalities,omitempty"`
-	TemperatureSupported      *bool                        `json:"temperature_supported,omitempty"`
-	InputPricePerMillion      *float64                     `json:"input_price_per_million,omitempty"`
-	OutputPricePerMillion     *float64                     `json:"output_price_per_million,omitempty"`
-	CacheReadPricePerMillion  *float64                     `json:"cache_read_price_per_million,omitempty"`
-	CacheWritePricePerMillion *float64                     `json:"cache_write_price_per_million,omitempty"`
-	ReleaseDate               string                       `json:"release_date,omitempty"`
+	DisplayName              string                       `json:"display_name,omitempty"`
+	DefaultReasoningLevel    string                       `json:"default_reasoning_level,omitempty"`
+	SupportedReasoningLevels []CodexReasoningEffortPreset `json:"supported_reasoning_levels,omitempty"`
+	ContextWindow            int64                        `json:"context_window,omitempty"`
+	// The rest of a Codex catalog's window limits for the model, read with
+	// ContextWindow from the same catalog: the largest window a person's
+	// model_context_window may set, the auto-compaction limit and the share of
+	// the window Codex fills. Zero/nil: the catalog did not say.
+	MaxContextWindow              int64    `json:"max_context_window,omitempty"`
+	AutoCompactTokenLimit         *int64   `json:"auto_compact_token_limit,omitempty"`
+	EffectiveContextWindowPercent *int64   `json:"effective_context_window_percent,omitempty"`
+	Modalities                    []string `json:"modalities,omitempty"`
+	TemperatureSupported          *bool    `json:"temperature_supported,omitempty"`
+	InputPricePerMillion          *float64 `json:"input_price_per_million,omitempty"`
+	OutputPricePerMillion         *float64 `json:"output_price_per_million,omitempty"`
+	CacheReadPricePerMillion      *float64 `json:"cache_read_price_per_million,omitempty"`
+	CacheWritePricePerMillion     *float64 `json:"cache_write_price_per_million,omitempty"`
+	ReleaseDate                   string   `json:"release_date,omitempty"`
 }
 
 func metadataFromWire(entry CodexModelCatalogWireEntry) modelPresentationMetadata {
 	return normalizeModelPresentationMetadata(modelPresentationMetadata{
-		DisplayName:              entry.DisplayName,
-		DefaultReasoningLevel:    entry.DefaultReasoningLevel,
-		SupportedReasoningLevels: entry.SupportedReasoningLevels,
-		ContextWindow:            entry.ContextWindow,
+		DisplayName:                   entry.DisplayName,
+		DefaultReasoningLevel:         entry.DefaultReasoningLevel,
+		SupportedReasoningLevels:      entry.SupportedReasoningLevels,
+		ContextWindow:                 entry.ContextWindow,
+		MaxContextWindow:              entry.MaxContextWindow,
+		AutoCompactTokenLimit:         entry.AutoCompactTokenLimit,
+		EffectiveContextWindowPercent: entry.EffectiveContextWindowPercent,
 	})
 }
 
@@ -63,6 +73,15 @@ func normalizeModelPresentationMetadata(metadata modelPresentationMetadata) mode
 	}
 	if metadata.ContextWindow < 0 {
 		metadata.ContextWindow = 0
+	}
+	if metadata.MaxContextWindow < 0 {
+		metadata.MaxContextWindow = 0
+	}
+	if metadata.AutoCompactTokenLimit != nil && *metadata.AutoCompactTokenLimit <= 0 {
+		metadata.AutoCompactTokenLimit = nil
+	}
+	if metadata.EffectiveContextWindowPercent != nil && (*metadata.EffectiveContextWindowPercent <= 0 || *metadata.EffectiveContextWindowPercent > 100) {
+		metadata.EffectiveContextWindowPercent = nil
 	}
 	seenModalities := map[string]struct{}{}
 	modalities := make([]string, 0, len(metadata.Modalities))
@@ -130,7 +149,11 @@ func mergeModelPresentationMetadata(primary, fallback modelPresentationMetadata)
 		primary.SupportedReasoningLevels = append([]CodexReasoningEffortPreset(nil), fallback.SupportedReasoningLevels...)
 	}
 	if primary.ContextWindow == 0 {
+		// The window's limits come from the catalog that gave the window.
 		primary.ContextWindow = fallback.ContextWindow
+		primary.MaxContextWindow = fallback.MaxContextWindow
+		primary.AutoCompactTokenLimit = fallback.AutoCompactTokenLimit
+		primary.EffectiveContextWindowPercent = fallback.EffectiveContextWindowPercent
 	}
 	if len(primary.Modalities) == 0 {
 		primary.Modalities = append([]string(nil), fallback.Modalities...)
@@ -228,24 +251,31 @@ func loadCodexModelCatalogFile(path string) ([]string, map[string]modelPresentat
 	return ids, metadata, nil
 }
 
-// resolveCodexContextWindow returns the evidence-based context window for a
-// wire catalog entry in resolution order: explicit projection metadata, the
-// installed Codex CLI catalog cache (the running binary's own metadata), then
-// the daemon-owned pinned catalog. Unknown models resolve to 0, which omits
-// the field so the native CLI applies its own fallback — the daemon never
-// fabricates a context window (a bogus value such as 1 drives constant
-// Context compacted / skill-budget warnings / false tool failures).
-func resolveCodexContextWindow(model string, metadata modelPresentationMetadata, installed map[string]modelPresentationMetadata) int64 {
+// resolveCodexContext returns the evidence-based context window of a wire
+// catalog entry, with that source's own window limits, in resolution order:
+// explicit projection metadata (the installed Codex's own catalog), the
+// installed Codex CLI catalog cache, then the daemon-owned pinned catalog
+// (a window only). Unknown models resolve to zero, which omits the fields so
+// the native CLI applies its own fallback — the daemon never fabricates a
+// context window (a bogus value such as 1 drives constant Context compacted /
+// skill-budget warnings / false tool failures) or its limits. Without the
+// catalog's max_context_window a person's larger model_context_window would
+// not be held to the model's limit as Codex holds it natively.
+func resolveCodexContext(model string, metadata modelPresentationMetadata, installed map[string]modelPresentationMetadata) modelPresentationMetadata {
+	limits := func(m modelPresentationMetadata) modelPresentationMetadata {
+		return modelPresentationMetadata{ContextWindow: m.ContextWindow, MaxContextWindow: m.MaxContextWindow,
+			AutoCompactTokenLimit: m.AutoCompactTokenLimit, EffectiveContextWindowPercent: m.EffectiveContextWindowPercent}
+	}
 	if metadata.ContextWindow > 0 {
-		return metadata.ContextWindow
+		return limits(metadata)
 	}
 	if entry, ok := installed[normalizeSpace(model)]; ok && entry.ContextWindow > 0 {
-		return entry.ContextWindow
+		return limits(entry)
 	}
 	if entry, ok := lookupCodexModelMetadata(model); ok && entry.Envelope.ContextWindowTokens > 0 {
-		return entry.Envelope.ContextWindowTokens
+		return modelPresentationMetadata{ContextWindow: entry.Envelope.ContextWindowTokens}
 	}
-	return 0
+	return modelPresentationMetadata{}
 }
 
 func codexWireEntryForModelMetadata(model string, metadata modelPresentationMetadata, installed map[string]modelPresentationMetadata) (CodexModelCatalogWireEntry, bool) {
@@ -258,21 +288,24 @@ func codexWireEntryForModelMetadata(model string, metadata modelPresentationMeta
 	if displayName == "" {
 		displayName = model
 	}
-	contextWindow := resolveCodexContextWindow(model, metadata, installed)
+	window := resolveCodexContext(model, metadata, installed)
 	return CodexModelCatalogWireEntry{
-		Slug:                       model,
-		DisplayName:                displayName,
-		DefaultReasoningLevel:      metadata.DefaultReasoningLevel,
-		SupportedReasoningLevels:   append([]CodexReasoningEffortPreset{}, metadata.SupportedReasoningLevels...),
-		ContextWindow:              contextWindow,
-		ShellType:                  "shell_command",
-		Visibility:                 "list",
-		SupportedInAPI:             true,
-		Priority:                   10,
-		BaseInstructions:           codexCatalogBaseInstructions,
-		SupportVerbosity:           false,
-		TruncationPolicy:           CodexTruncationPolicyConfig{Mode: "tokens", Limit: 10_000},
-		SupportsParallelToolCalls:  true,
-		ExperimentalSupportedTools: []string{},
+		Slug:                          model,
+		DisplayName:                   displayName,
+		DefaultReasoningLevel:         metadata.DefaultReasoningLevel,
+		SupportedReasoningLevels:      append([]CodexReasoningEffortPreset{}, metadata.SupportedReasoningLevels...),
+		ContextWindow:                 window.ContextWindow,
+		MaxContextWindow:              window.MaxContextWindow,
+		AutoCompactTokenLimit:         window.AutoCompactTokenLimit,
+		EffectiveContextWindowPercent: window.EffectiveContextWindowPercent,
+		ShellType:                     "shell_command",
+		Visibility:                    codexVisibilityList,
+		SupportedInAPI:                true,
+		Priority:                      codexListedPriority,
+		BaseInstructions:              codexCatalogBaseInstructions,
+		SupportVerbosity:              false,
+		TruncationPolicy:              CodexTruncationPolicyConfig{Mode: "tokens", Limit: 10_000},
+		SupportsParallelToolCalls:     true,
+		ExperimentalSupportedTools:    []string{},
 	}, true
 }

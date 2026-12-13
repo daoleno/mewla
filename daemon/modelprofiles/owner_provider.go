@@ -285,7 +285,8 @@ func applyOfficialCodexContext(entries []ProviderModelEntry, official map[string
 		}
 		if ok && meta.ContextWindow > 0 {
 			entries[i].ContextWindowTokens = meta.ContextWindow
-			entries[i].codexContextWindow = meta.ContextWindow
+			entries[i].codexContext = modelPresentationMetadata{ContextWindow: meta.ContextWindow, MaxContextWindow: meta.MaxContextWindow,
+				AutoCompactTokenLimit: meta.AutoCompactTokenLimit, EffectiveContextWindowPercent: meta.EffectiveContextWindowPercent}
 		}
 	}
 }
@@ -487,9 +488,10 @@ func (o *Owner) writeCodexModelCatalogLocked(profile Profile) error {
 	if !profile.ModelPlaceholder {
 		known[normalizeSpace(profile.Model)] = ProviderModelEntry{ID: normalizeSpace(profile.Model), Available: true, Source: ModelSourceManual}
 	}
-	openRouter := false
+	openRouter, natural := false, ""
 	if durable, err := o.store.Get(profile.ID); err == nil && isAccountConnection(durable) {
 		openRouter = executorFromClient(durable.Client) == ExecutorCodex && inferPresetID(durable) == ProviderPresetOpenRouter
+		natural = codexNaturalDefault(durable)
 		if entries, synced := o.syncedModelCatalogLocked(durable); synced {
 			for _, entry := range entries {
 				if !entry.Available {
@@ -506,6 +508,9 @@ func (o *Owner) writeCodexModelCatalogLocked(profile Profile) error {
 	if openRouter {
 		models = withBareOpenAIAliases(models)
 	}
+	for i := range models {
+		models[i].codexDefault = natural != "" && normalizeSpace(models[i].ID) == natural && !models[i].codexHidden
+	}
 	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 	raw, err := json.MarshalIndent(CodexModelsResponseForEntries(models), "", "  ")
 	if err != nil {
@@ -520,6 +525,28 @@ func (o *Owner) writeCodexModelCatalogLocked(profile Profile) error {
 	return nil
 }
 
+// codexNaturalDefault is the model a Codex Session on this connection starts
+// on when nothing names one (no Mewla choice, no model in the person's Codex
+// config, no --model): the preset's own default, on the OpenAI and OpenRouter
+// presets only. Without it Codex starts on the first model of the route's
+// file in id order — on OpenRouter, any vendor's. The default leads only
+// while the connection lists it; a list without it keeps that order, and
+// nothing stands in for it.
+func codexNaturalDefault(profile Profile) string {
+	if executorFromClient(profile.Client) != ExecutorCodex {
+		return ""
+	}
+	preset := inferPresetID(profile)
+	if preset != ProviderPresetOpenAI && preset != ProviderPresetOpenRouter {
+		return ""
+	}
+	spec, ok := lookupPreset(preset)
+	if !ok {
+		return ""
+	}
+	return normalizeSpace(spec.BuiltinModels[ExecutorCodex])
+}
+
 // openRouterOpenAIPrefix is how OpenRouter names OpenAI's models.
 const openRouterOpenAIPrefix = "openai/"
 
@@ -529,6 +556,8 @@ const openRouterOpenAIPrefix = "openai/"
 // config names "gpt-6.3-astra", not "openai/gpt-6.3-astra"; with the bare
 // entry Codex keeps that model's native context window and compaction instead
 // of its fallback metadata. The router answers the bare name with the alias.
+// The bare entry is hidden: Codex's own model picker offers the listed name
+// once, and never starts a thread on the bare one by default.
 func withBareOpenAIAliases(models []ProviderModelEntry) []ProviderModelEntry {
 	have := make(map[string]struct{}, len(models))
 	for _, entry := range models {
@@ -544,12 +573,13 @@ func withBareOpenAIAliases(models []ProviderModelEntry) []ProviderModelEntry {
 		if _, dup := have[bare]; dup {
 			continue
 		}
-		if _, pinned := lookupCodexModelMetadata(bare); entry.codexContextWindow <= 0 && !pinned {
+		if _, pinned := lookupCodexModelMetadata(bare); entry.codexContext.ContextWindow <= 0 && !pinned {
 			continue
 		}
 		have[bare] = struct{}{}
 		alias := entry
 		alias.ID = bare
+		alias.codexHidden = true
 		out = append(out, alias)
 	}
 	return out
