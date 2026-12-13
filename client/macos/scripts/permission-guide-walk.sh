@@ -115,7 +115,15 @@ if app_log | grep -qE "ScreenRecording .*: Asked"; then
   else
     verdict NOT "macOS listed Mewla but put no dialog on screen (this runner): the panel must come up by itself"
   fi
-  # No System Settings within the wait: the panel comes up by itself, with its own Open System Settings.
+  # While macOS's dialog is up the panel stays away (never over its Deny); once it is gone (dismissed here with Escape,
+  # as a person closes it without choosing) and no System Settings came, the panel comes up with Open System Settings.
+  sleep 9
+  panel_up && verdict NOT "the panel came up over macOS's dialog" || verdict ok "the panel stays away while macOS's dialog is on screen"
+  shot dialog-alone
+  dialog_owner=$(echo "$dialog" | cut -d'|' -f1)
+  [[ -n "$dialog_owner" ]] && osascript -e "tell application \"System Events\" to tell process \"$dialog_owner\" to key code 53" >/dev/null 2>&1 || true
+  sleep 2
+  others | grep -q "^$dialog_owner|" 2>/dev/null && say "macOS's dialog still on screen after Escape"
   for _ in $(seq 1 14); do panel_up && break; sleep 1; done
   if settings_up; then say "System Settings came up (macOS's dialog opened it)"
   elif panel_up && "$work/ax" texts "$id" 2>/dev/null | grep -q "Open System Settings"; then verdict ok "with no System Settings, the panel came up by itself with Open System Settings"
@@ -150,7 +158,10 @@ if settings and panel:
     s, p = settings[0], panel[0]
     right = abs(p[0] - (s[0] + s[2] + 12)) < 2
     left = abs(p[0] + p[2] + 12 - s[0]) < 2
-    print(("ok" if right or left else "NOT"), f"the panel sits {'right of' if right else 'left of' if left else 'away from'} System Settings (settings {s}, panel {p})")
+    # No room either side: over the window's sidebar, clear of the list's right half (Mewla's switch).
+    sidebar = abs(p[0] - (s[0] + 12)) < 2 and p[0] + p[2] < s[0] + s[2] / 2 + 100
+    where = "right of" if right else "left of" if left else "over the sidebar of" if sidebar else "away from"
+    print(("ok" if right or left or sidebar else "NOT"), f"the panel sits {where} System Settings (settings {s}, panel {p})")
 PY
 else verdict NOT "no panel on screen"; fi
 "$work/ax" texts "$id" 2>/dev/null | grep -E "into the list|in the list|location|entry|drag" | sed 's/^/   AX: /' | tee -a "$walk"
@@ -175,7 +186,11 @@ for _ in $(seq 1 30); do app_log | grep -q "dev script: allow accessibility" && 
 sleep 2; shot accessibility-allow
 note_windows 5-accessibility-allow
 guide_lines 4
-app_log | grep -q "asking macOS for Accessibility" && verdict ok "Allow made macOS's own Accessibility request from Mewla.app" || verdict NOT "Allow did not ask macOS for Accessibility"
+if app_log | grep -q "Accessibility from Off"; then
+  verdict info "Accessibility already had a row before its first press (TCC wrote it when Mewla started: $(rows)): the list, no request, as for any row there"
+else
+  app_log | grep -q "asking macOS for Accessibility" && verdict ok "Allow made macOS's own Accessibility request from Mewla.app" || verdict NOT "Allow did not ask macOS for Accessibility"
+fi
 say "Accessibility rows for $id: $(listed_for kTCCServiceAccessibility)"
 sleep 4
 press_allow "Accessibility (click and type)"
