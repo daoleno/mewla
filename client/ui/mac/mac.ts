@@ -19,8 +19,7 @@ import { appUpdateOwner } from "../update/update";
 import { appUpdateMenuItem } from "./appUpdateMenu";
 import { grantRequestAction } from "../../core/screen/grantRequest";
 import { getAgentUse } from "../../core/settings/computer";
-import { grantOf } from "../../core/settings/macGrants";
-import { allowGrant } from "./permissionGuide";
+import { guidePermission } from "./permissionGuide";
 import { isMacApp, isThisMac, joinLocalDaemon, localProblem, MAC_TITLE_BAR, showMainWindow } from "./local";
 import { MENU_BAR_CLIPS, MENU_BAR_IMAGES } from "./menubarImages";
 import { startMacMenus } from "./menus";
@@ -442,8 +441,9 @@ function imageInputLog(): void {
 }
 
 /**
- * The permission flow's proof (macos-permissions.yml): Privacy & access's Allow for one grant (the panel beside System
- * Settings, the daemon following the grant), then every state the daemon reads for the grants, as it changes.
+ * The permission flow's proof (macos-permissions.yml, macos-permission-guide.yml): Privacy & access's Allow for one grant
+ * (the host's guide: macOS's own request first, else System Settings with the panel; the daemon following the grant),
+ * the step the host answered, then every state the daemon reads for the grants, as it changes.
  */
 async function allowProof(permission: "screen_recording" | "accessibility"): Promise<void> {
   const server = untracked(current);
@@ -454,11 +454,10 @@ async function allowProof(permission: "screen_recording" | "accessibility"): Pro
     const line = (status.computer?.permissions ?? []).map((grant) => `${grant.id}=${grant.state}`).join(" ");
     if (line !== last) console.log(`dev script: grants ${(last = line)}`);
   };
-  const first = await getAgentUse(server).catch(() => null);
   await read().catch(() => {});
   try {
-    await allowGrant(server, permission, grantOf(first?.computer?.permissions, permission)?.state);
-    console.log(`dev script: allow ${permission}`);
+    const { answer } = await guidePermission(server, permission, () => console.log(`dev script: given ${permission}`));
+    console.log(`dev script: allow ${permission}: ${answer ? `${answer.step} (listed ${answer.listed})` : "no answer"}`);
   } catch (error) {
     console.log(`dev script: allow failed ${error instanceof Error ? error.message : String(error)}`);
   }

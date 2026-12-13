@@ -1,4 +1,6 @@
 import { isThisMac } from "../../mac/local";
+import { guidePermission, guidesHere } from "../../mac/permissionGuide";
+import { guideLine, remoteGuideLine } from "../../../core/mac/permissionGuide";
 import { Clipboard, cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { bounded, NoAnswer } from "../../../core/motion/wait";
 import { failureText } from "../../../core/more/daemon";
@@ -164,13 +166,25 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
         agentUse.set(await changeAgentUse(s, { key }));
       });
     }
+    // A permission on this Mac: the host's guide (macOS's own request first, else System Settings with the panel).
+    const permission = untracked(agentUse)?.computer?.permission;
+    if (does.fix === "open_settings" && guidesHere(s, permission)) {
+      return void act(problem.key, async () => {
+        const { answer, status } = await guidePermission(s, permission, (given) => {
+          agentUse.set(given);
+          note(problem.key, "");
+        });
+        agentUse.set(status);
+        note(problem.key, guideLine(answer));
+      });
+    }
     void act(problem.key, async () => {
       const next = await changeAgentUse(s, { fix: does.fix });
       agentUse.set(next);
       const where = s.name || "the computer";
       // A Mac with Accessibility adds it itself: the row says so.
       if (does.fix === "install_extension" && next.browser.state === "no_extension") note(problem.key, `Load the Mewla folder in Chrome on ${where}: Developer mode, then Load unpacked.`);
-      if (does.fix === "open_settings") note(problem.key, `Turn on Mewla in the settings that opened on ${where}.`);
+      if (does.fix === "open_settings") note(problem.key, remoteGuideLine(where));
     });
   }
 

@@ -6,6 +6,8 @@ import { GuardedSheet as Sheet } from "../../shell/AppSheet";
 import { wide } from "../../shell/layout";
 import { NavPage, PageStack } from "../../shell/NavPage";
 import { failureText } from "../../../core/more/daemon";
+import { guideLine } from "../../../core/mac/permissionGuide";
+import { guidePermission, guidesHere } from "../../mac/permissionGuide";
 import { directHint, SLOW_NOTE_MS, SlowWatch } from "../../../core/screen/connectionWatch";
 import { shapeIssue } from "../../../core/screen/displayIssue";
 import { listDisplays, screenRequest, type ScreenAction, type ScreenAgent, type ScreenStatus } from "../../../core/screen/screen";
@@ -198,10 +200,18 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     const next = await request({ action: "enable" });
     if (next?.ready) void connect();
   };
+  // On this Mac, the host's guide (macOS's own request first, else System Settings with the panel), and Screen connects
+  // once the daemon reads the grant given; another computer's daemon asks there.
   const openSettings = async (permission: string) => {
     const target = untracked(server);
     if (!target) return;
     try {
+      if (guidesHere(target, permission)) {
+        reason.set("");
+        const { answer } = await guidePermission(target, permission, () => void connect());
+        reason.set(guideLine(answer));
+        return;
+      }
       await screenRequest(target, { action: "open_settings", permission });
     } catch (failure) {
       reason.set(failureText(failure, "Screen request failed"));

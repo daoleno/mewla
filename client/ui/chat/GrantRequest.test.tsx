@@ -73,6 +73,27 @@ describe("a grant request in Brain's thread", () => {
     expect(app.shows("id:grant-request >> id:grant-request-not_now")).toBe(false);
   }, 30_000);
 
+  test("another computer's card: Open System Settings asks that computer's daemon, never this Mac's host guide", async () => {
+    const guides: unknown[] = [];
+    const actions: string[] = [];
+    const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: phoneHost({ brain, conversations: { "brain-host": thread("asked") } }, { "app.permissionGuide": (data: unknown) => void guides.push(data) }),
+      network: {
+        "POST http://127.0.0.1:1/brain/grant-request": (request: { body?: string | null }) => {
+          actions.push(JSON.parse(request.body ?? "{}").action);
+          return json({ ...thread("opened")[1] });
+        },
+      },
+    });
+    await app.waitFor("id:grant-request >> id:grant-request-open_settings", { timeout: 15_000 });
+    await app.press("id:grant-request >> id:grant-request-open_settings");
+    await app.waitUntil(() => actions.length === 1, { timeout: 5_000 });
+    expect(actions).toEqual(["open_settings"]);
+    expect(guides).toEqual([]);
+  }, 30_000);
+
   test("the computer's news of the card's new state replaces it: asked, then granted seals it in place", async () => {
     const app = await card("asked");
     expect(app.shows("id:grant-request >> id:grant-request-open_settings")).toBe(true);
