@@ -91,7 +91,8 @@ class TerminalView(context: Context, private val events: Events) : View(context)
    * curve, one frame at a time, so this view passes through every height in between: each one a grid for the Session,
    * that is a resize of its program (SIGWINCH, a full redraw of a TUI like Codex) and a reset and replay from the
    * computer, ten or more per opening (12-13). Meanwhile the grid stays as it was, drawn at full size
-   * (`TerminalFit.held`), and the size the view settles at is the one grid reported.
+   * (`TerminalFit.held`), and the size the view settles at is the one grid reported. The insets animation callback is
+   * Android 11 (API 30) and later; before it the grid follows every layout, as it always did.
    */
   private var keyboardMoves = 0
   private var holdGrid = false

@@ -69,10 +69,10 @@ the header reads **Ended**.
 - **Key bar**: Attach, Esc, Tab, Ctrl (armed for one key), ⌃C, ⌃D, ⌃B and
   arrows that repeat while held. Alt from the bar, or a hardware Alt, reaches
   the program as Alt, so Alt+b and Alt+f move by words in a shell.
-- **Keyboard**: while the keyboard opens or closes, the terminal keeps its size
-  and resizes the program once, when the keyboard is in place. A program that
-  redraws its screen as one update (Codex) is shown only once the update is
-  complete.
+- **Keyboard** (Android 11 and later): while the keyboard opens or closes, the
+  terminal keeps its size and resizes the program once, when the keyboard is in
+  place. On Android, a program that redraws its screen as one update (Codex) is
+  shown only once the update is complete.
 - **Text size**: pinch, between 8 and 14 (10 by default). On Mewla for Mac,
   **View › Bigger Terminal Text** (⌘+) and **Smaller Terminal Text** (⌘−),
   between 9 and 24 (13 by default). The device remembers it.
