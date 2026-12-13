@@ -304,6 +304,59 @@ describe("Chat", () => {
     transport.close();
   });
 
+  // 12-13: Brain's lane was wedged, so the computer answered none of three messages (a long question, "?", a third);
+  // the link dropped meanwhile. Each keeps its clock and its one id: the unanswered one goes again under that id on the
+  // next socket, the others follow in order once it is answered, nothing is sent again after its input_sent, and
+  // Brain's own rows (id = the request id) clear every clock.
+  test("three messages behind an unanswered one go once each, in order, under their ids, and their echoes clear every clock", async () => {
+    const { chat, socket, transport } = await open();
+    snapshot(socket, 1, []);
+    const texts = ["问".repeat(120) + " https://example.invalid/archives/C000/p1000000000000001", "?", "再".repeat(36)];
+    for (const text of texts) chat.send(text);
+    await until(() => sent(socket, "send_input").length === 1);
+    await wait(20);
+    // One in flight per worker: the computer has not answered the first, so nothing else goes out.
+    expect(sent(socket, "send_input").map((input) => input.text)).toEqual([texts[0]]);
+    const ids = chat.current.pendingUserMessages.map((m) => m.dispatchRequestId);
+    expect(new Set(ids).size).toBe(3);
+    expect(chat.current.pendingUserMessages.map((m) => m.lifecycle)).toEqual(["pending", "pending", "pending"]);
+
+    // The link drops with the first unanswered; the next socket gets it again under the same id.
+    socket.close(1006, "link_drop");
+    const before = sockets.length;
+    const fresh = () => sockets.slice(before);
+    await until(() => {
+      for (const s of fresh()) if (s.readyState === 0) s.open();
+      return fresh().some((s) => sent(s, "send_input").length > 0);
+    }, 3000);
+    const next = fresh().find((s) => sent(s, "send_input").length > 0)!;
+    const subscribe = () => sent(next, "codex_conversation_subscribe").at(-1);
+    await until(() => Boolean(subscribe()));
+    next.receive({ type: "codex_conversation_snapshot", request_id: subscribe().request_id, conversation_id: "c1", revision: 1, generation: "g1", conversation: { available: true, events: [] } });
+    // The computer is back: each is answered as it comes, and the next goes out after it.
+    for (let index = 0; index < 3; index++) {
+      await until(() => sent(next, "send_input").length === index + 1);
+      const input = sent(next, "send_input")[index];
+      expect([input.request_id, input.text]).toEqual([ids[index], texts[index]]);
+      next.receive({ type: "input_sent", request_id: input.request_id });
+    }
+    await wait(20);
+    const onWire = [...sent(socket, "send_input"), ...fresh().flatMap((s) => sent(s, "send_input"))].map((input) => input.request_id);
+    expect(onWire).toEqual([ids[0], ids[0], ids[1], ids[2]]);
+    // Answered is not shown yet: the clock stays until Brain's own row for that id lands.
+    expect(chat.current.pendingUserMessages.map((m) => m.lifecycle)).toEqual(["pending", "pending", "pending"]);
+    next.receive({
+      type: "codex_conversation_delta", request_id: subscribe().request_id, conversation_id: "c1", revision: 2, base_revision: 1, generation: "g1",
+      upserts: ids.map((id, index) => event(id!, index + 1, "user_message", texts[index], { role: "user" })), deletes: [],
+    });
+    expect(chat.current.pendingUserMessages).toHaveLength(0);
+    expect(chat.current.conversation?.events.map((e) => e.id)).toEqual(ids);
+    await wait(20);
+    expect(fresh().flatMap((s) => sent(s, "send_input"))).toHaveLength(3);
+    chat.close();
+    transport.close();
+  });
+
   test("messages the app queued before it closed come back as rows", async () => {
     const storage = memoryStore({
       "mewla:v1:send_outbox": JSON.stringify([
