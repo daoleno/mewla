@@ -65,6 +65,17 @@ open_gui() { # devScript JSON
 # The button a person presses, through Accessibility (as VoiceOver and Full Keyboard Access press it).
 press() { "$work/ax" press "$id" "$1" >/dev/null 2>&1 || { at=$("$work/ax" find "$id" "$1" 2>/dev/null) && "$work/ax" click "$id" $at; }; }
 wait_text() { for _ in $(seq 1 "${2:-60}"); do "$work/ax" texts "$id" 2>/dev/null | grep -qF "$1" && return 0; sleep 1; done; return 1; }
+# The Fix of the Screen recording row (Chrome's row has a Fix too).
+press_fix() {
+  if "$work/ax" press-near "$id" Fix "Screen recording not allowed" 2>&1 | tee -a "$walk"; then return 0; fi
+  local fixes; fixes=$("$work/ax" texts "$id" 2>/dev/null | grep -c ': Fix$' || true)
+  if [[ "$fixes" == 1 ]]; then press Fix; return 0; fi
+  verdict NOT "could not tell the Screen recording row's Fix ($fixes buttons titled Fix)"; return 1
+}
+# The Allow of a Privacy & access row (its title, or its accessible name).
+press_allow() { "$work/ax" press-near "$id" Allow "$1" 2>&1 | tee -a "$walk" || "$work/ax" press "$id" "Allow $1" >/dev/null 2>&1; }
+# Windows on screen now that are neither Mewla's, System Settings' nor the desktop's own (macOS's dialog, if any).
+others() { windows | grep -vE '^(Mewla|Mewla Dev|System Settings|Finder|Terminal|screencapture|Screenshot|loginwindow|TextInputMenuAgent|universalaccessd)\|' || true; }
 
 log stream --style compact --predicate 'process == "tccd"' > "$out/tccd-stream.log" 2>&1 &
 # A recording of the screen while it walks (where the runner lets the shell record).
@@ -80,10 +91,13 @@ note
 if wait_text "Screen recording not allowed" 60; then verdict ok "the computer page shows Screen recording not allowed with Fix"; else verdict NOT "no Screen recording row on the computer page"; fi
 shot computer-page
 note_windows 1-before-fix
+"$work/ax" texts "$id" 2>/dev/null > "$out/ax-1-computer-page.txt"
+say "the page's buttons titled Fix: $(grep -c ': Fix$' "$out/ax-1-computer-page.txt" || true); its rows: $(grep -E 'not allowed|missing|install' "$out/ax-1-computer-page.txt" | tr '\n' ';')"
 
 # 2. Fix, the first time: macOS's own request from Mewla.app; nothing else opens beside its dialog.
 before=$(listed_for kTCCServiceScreenCapture)
-press "Fix"
+others > "$work/others-before.txt"
+press_fix
 sleep 1; shot fix-1s
 sleep 2; shot fix-3s
 note_windows 2-after-fix
@@ -91,21 +105,34 @@ guide_lines 6
 after=$(listed_for kTCCServiceScreenCapture)
 say "Screen Recording rows for $id: $before before Fix, $after after"
 if app_log | grep -q "asking macOS for ScreenRecording"; then verdict ok "Fix made macOS's own Screen Recording request from Mewla.app"; else verdict NOT "Fix did not ask macOS"; fi
+others > "$work/others-after.txt"
+dialog=$(comm -13 <(sort "$work/others-before.txt") <(sort "$work/others-after.txt") | tr '\n' ';')
 if app_log | grep -qE "ScreenRecording .*: Asked"; then
-  verdict ok "macOS listed Mewla after the request (row $after): its dialog leads, Mewla opened nothing"
-  settings_up && verdict NOT "System Settings opened beside macOS's dialog" || verdict ok "System Settings did not open under the dialog"
+  say "macOS listed Mewla after the request (row $after)"
+  settings_up && verdict NOT "System Settings opened beside macOS's dialog" || verdict ok "Mewla opened no System Settings under macOS's dialog"
+  if [[ -n "$dialog" ]]; then
+    verdict ok "a window of macOS's own came up after Fix (its dialog): $dialog"
+  else
+    verdict NOT "macOS listed Mewla but put no dialog on screen (this runner): the panel must come up by itself"
+  fi
+  # No System Settings within the wait: the panel comes up by itself, with its own Open System Settings.
+  for _ in $(seq 1 14); do panel_up && break; sleep 1; done
+  if settings_up; then say "System Settings came up (macOS's dialog opened it)"
+  elif panel_up && "$work/ax" texts "$id" 2>/dev/null | grep -q "Open System Settings"; then verdict ok "with no System Settings, the panel came up by itself with Open System Settings"
+  else verdict NOT "after macOS's request nothing is on screen to go on with"; fi
+  note_windows 2b-after-wait
 elif app_log | grep -qE "ScreenRecording .*: Add"; then
   verdict info "macOS did not list Mewla after the request (this runner): System Settings opened with the panel to add it"
 fi
-sleep 3; shot fix-6s
+sleep 1; shot fix-wait
 if wait_text "then turn on Mewla" 5 || wait_text "into the list in System Settings" 5 || wait_text "Turn on Mewla in System Settings" 5; then
   verdict ok "the row says what is left, not that it worked"
 else verdict NOT "no line under the row"; fi
 note
 
 # 3. Fix again later (the dialog answered or ignored): System Settings on the list, the panel beside it.
-sleep 4
-press "Fix"
+sleep 2
+press_fix
 for _ in $(seq 1 20); do settings_up && break; sleep 0.5; done
 sleep 3
 shot fix-again
@@ -141,7 +168,8 @@ sleep 3
 panel_up && verdict NOT "the panel stayed after System Settings closed" || verdict ok "the panel closed with System Settings"
 note_windows 4-settings-closed
 
-# 5. Accessibility, from Settings › Privacy & access's Allow (the same guide): first macOS's request, then the list.
+# 5. Accessibility, from Settings › Privacy & access's Allow (the same guide): the first press asks macOS; the second, in
+# the same run, opens the list. A row macOS's request made just now offers no Reset.
 open_gui '{"settings":"access","allow":"accessibility"}'
 for _ in $(seq 1 30); do app_log | grep -q "dev script: allow accessibility" && break; sleep 1; done
 sleep 2; shot accessibility-allow
@@ -149,29 +177,41 @@ note_windows 5-accessibility-allow
 guide_lines 4
 app_log | grep -q "asking macOS for Accessibility" && verdict ok "Allow made macOS's own Accessibility request from Mewla.app" || verdict NOT "Allow did not ask macOS for Accessibility"
 say "Accessibility rows for $id: $(listed_for kTCCServiceAccessibility)"
-quit_settings
-open_gui '{"settings":"access","allow":"accessibility"}'
-for _ in $(seq 1 30); do app_log | grep -c "dev script: allow accessibility" | grep -q 2 && break; sleep 1; done
+sleep 4
+press_allow "Accessibility (click and type)"
+for _ in $(seq 1 20); do settings_up && break; sleep 0.5; done
 sleep 3; shot accessibility-allow-again
 note_windows 6-accessibility-again
 guide_lines 4
-# Off (in the list): Reset is offered, for a row of another signature that shows on and gives nothing.
+"$work/ax" texts "$id" 2>/dev/null > "$out/ax-6-accessibility-again.txt"
+if [[ "$(listed_for kTCCServiceAccessibility)" != 0 ]] && app_log | grep -q "Accessibility after macOS's request: Off"; then
+  grep -q "entry" "$out/ax-6-accessibility-again.txt" && verdict NOT "Reset offered for the row macOS's request just made" || verdict ok "no Reset for the row macOS's request just made"
+fi
+quit_settings
+
+# Mewla started again with that row there (as after a Mewla of another signature): Allow opens the list and the panel
+# offers Reset; pressed, it resets Mewla's own entry only, and asks macOS again.
+open_gui '{"settings":"access","allow":"accessibility"}'
+for _ in $(seq 1 20); do settings_up && break; sleep 0.5; done
+sleep 3; shot accessibility-row-before
+note_windows 7-accessibility-row-before
+guide_lines 3
 if "$work/ax" texts "$id" 2>/dev/null | grep -q "entry"; then
-  verdict ok "the panel offers Reset Mewla's entry for Accessibility read off"
+  verdict ok "with a row there before, the panel offers Reset Mewla's entry"
   "$work/ax" press "$id" "Reset Mewla's entry" >/dev/null 2>&1 || true
   sleep 4
   guide_lines 4
   app_log | grep -q "the person resets" && verdict ok "Reset ran only on the press, for $id alone, and asked macOS again" || verdict NOT "Reset did not run"
   shot accessibility-reset
 else
-  say "no Reset on the panel (Accessibility reads $(listed_for kTCCServiceAccessibility) rows)"
+  say "no Reset on the panel (Accessibility rows: $(listed_for kTCCServiceAccessibility))"
 fi
 quit_settings
 
 # 6. Another computer's Fix (the daemon's own way, as a phone's Fix reaches it): asked already, so the list.
 "$cli" agent-use fix open_settings >/dev/null 2>&1 || true
 sleep 4
-note_windows 7-daemon-fix
+note_windows 8-daemon-fix
 grep -h "permission:" "$HOME/.mewla/logs/"*.log 2>/dev/null | tail -6 | sed 's/^/   /' | tee -a "$walk"
 shot daemon-fix
 quit_settings

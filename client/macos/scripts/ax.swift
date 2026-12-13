@@ -4,6 +4,8 @@
 //   swift ax.swift click <app> <x> <y>   a click there through the system's event stream
 //   swift ax.swift texts <app>           every text, title and description in its windows, one per line (a dialog)
 //   swift ax.swift press <app> <title>   presses its button titled <title> ("Allow", "Don't Allow")
+//   swift ax.swift press-near <app> <title> <text>   presses the button titled <title> nearest the element showing
+//                                         <text> (a row's Fix, where other rows have one too)
 //   swift ax.swift close <app>           presses the close button of its largest window, as a person's click on it
 //   swift ax.swift field <app>           the middle ("x y") of the largest text field or text area in its windows (a composer)
 //   swift ax.swift windows <app>         its windows, one per line: "<width>x<height> <title>"
@@ -61,6 +63,12 @@ case "texts":
   for e in all { for text in texts(e) { print("\(role(e)): \(text)") } }
 case "press":
   guard a.count == 4, let button = all.first(where: { role($0) == kAXButtonRole && texts($0).contains(a[3]) }) else { exit(1) }
+  exit(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success ? 0 : 1)
+case "press-near":
+  guard a.count == 5, let label = all.first(where: { texts($0).contains(a[4]) }), let near = middle(label) else { exit(1) }
+  let buttons = all.filter { role($0) == kAXButtonRole && texts($0).contains(a[3]) && middle($0) != nil }
+  guard let button = buttons.min(by: { abs(middle($0)!.y - near.y) < abs(middle($1)!.y - near.y) }) else { exit(1) }
+  print("buttons titled \(a[3]): \(buttons.count); pressing the one at y \(Int(middle(button)!.y)) beside y \(Int(near.y))")
   exit(AXUIElementPerformAction(button, kAXPressAction as CFString) == .success ? 0 : 1)
 case "close":
   let windows = (attr(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []
