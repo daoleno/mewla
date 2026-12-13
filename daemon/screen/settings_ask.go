@@ -49,11 +49,17 @@ func settingsAfterRequest(listed bool) settingsAsk {
 	return settingsOpen
 }
 
+// guideNoDialog is how long Screen's guide waits on a row its request made
+// before it opens System Settings anyway: macOS may list Mewla and show no
+// dialog, and a dialog left that long is not being answered.
+const guideNoDialog = 25 * time.Second
+
 // guideOpens is whether Screen's own guide (macBackend.guide, after turning
-// Screen on) opens System Settings for a permission still missing:
-// only where no dialog of macOS's can be up, so the two never stack. Listed
-// before the request (macOS showed nothing), or still not listed after it
-// (macOS showed nothing either).
-func guideOpens(listedBefore, listedNow bool) bool {
-	return listedBefore || !listedNow
+// Screen on) opens System Settings for a permission still missing, `waited`
+// after its request: where no dialog of macOS's can be up, so the two never
+// stack. Listed before the request (macOS showed nothing), or still not listed
+// after it (macOS showed nothing either), or listed by it and guideNoDialog
+// gone by.
+func guideOpens(listedBefore, listedNow bool, waited time.Duration) bool {
+	return listedBefore || !listedNow || waited >= guideNoDialog
 }

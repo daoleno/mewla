@@ -36,11 +36,15 @@ func TestSettingsAskMacOSFirstOnceThenTheList(t *testing.T) {
 
 func TestScreensGuideNeverOpensSettingsUnderMacOSDialog(t *testing.T) {
 	// Listed only by this request: macOS's dialog is up, its button leads.
-	if guideOpens(false, true) {
+	if guideOpens(false, true, 8*time.Second) {
 		t.Error("opened System Settings under macOS's dialog")
 	}
 	// Listed before (a dialog macOS will not show again) or not listed at all: the list.
-	if !guideOpens(true, true) || !guideOpens(false, false) {
+	if !guideOpens(true, true, 8*time.Second) || !guideOpens(false, false, 8*time.Second) {
 		t.Error("the list did not open where macOS shows nothing")
+	}
+	// Listed by the request but no answer for long: no dialog shown, or left; the list after all.
+	if !guideOpens(false, true, guideNoDialog) {
+		t.Error("nothing opened where macOS listed Mewla and showed no dialog")
 	}
 }

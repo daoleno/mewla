@@ -469,7 +469,7 @@ func (b *macBackend) guide() {
 		before := b.listedBefore[missing]
 		b.mu.Unlock()
 		// Never under macOS's own dialog: only where it showed none (guideOpens).
-		if !opened[missing] && time.Since(started) >= guidePrompt && guideOpens(before, tccListed(tccServices[missing])) {
+		if !opened[missing] && time.Since(started) >= guidePrompt && guideOpens(before, tccListed(tccServices[missing]), time.Since(started)) {
 			opened[missing] = true
 			pane := map[string]string{permScreenRecording: "Privacy_ScreenCapture", permAccessibility: "Privacy_Accessibility"}[missing]
 			if err := b.openPane(ctx, pane); err != nil {
