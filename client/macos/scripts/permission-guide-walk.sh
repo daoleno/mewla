@@ -127,7 +127,9 @@ help_checks() {
     && grep -qF "No drag? Copy, then add it with + under that list." "$out/ax-panel-$1-help.txt"; then
     verdict ok "$1: help open, one next step: drag into $list; Copy the other way"
   else verdict NOT "$1: the help's step or Copy is not as expected"; fi
-  grep -qF "Turn on Mewla in" "$out/ax-panel-$1-help.txt" && verdict NOT "$1: the switch step still shows above the drag" || true
+  # The panel's own switch line (its words name the list; the main window's row says "…in System Settings.").
+  grep -qF "Turn on Mewla in $list." "$out/ax-panel-$1-help.txt" && verdict NOT "$1: the panel's switch step still shows above the drag" \
+    || verdict ok "$1: help open, the panel no longer says the switch step"
   shot "help-$1"
   printf 'nothing yet' | pbcopy
   mark
@@ -358,7 +360,7 @@ if wait_text "Reset Mewla's entry…" 3; then
         sleep 2
         shot "reset-$2"
         if ! "$work/ax" texts "$id" 2>/dev/null | grep -qF "Reset Mewla's Accessibility entry?" && since | grep -q "cancelled Reset"; then
-          verdict ok "$2 on Reset's sheet cancels it (the panel had the keyboard)"
+          verdict ok "$2 reached Reset's sheet and cancelled it"
         else verdict NOT "$2 did not cancel Reset's sheet"; fi
         [[ "$(rows)" == "$rows_before" ]] && verdict ok "$2: nothing changed in TCC" || verdict NOT "$2 changed TCC: $rows_before -> $(rows)"
         # A sheet left up (a key that went elsewhere) is cancelled by its button, never by Reset.
