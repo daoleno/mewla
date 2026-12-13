@@ -18,6 +18,7 @@ import (
 	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/daoleno/mewla/daemon/watcher"
+	"github.com/daoleno/mewla/daemon/work"
 	"github.com/google/uuid"
 )
 
@@ -252,7 +253,7 @@ func (s *codexSession) run(ctx context.Context) {
 	}()
 	decided, cancelSub := s.owner.hub.Subscribe(s.workerID)
 	defer cancelSub()
-	replies := codex.NewReplies(s.owner.live.Load, s.workerID)
+	replies := codex.NewReplies(s.owner.live.Load, s.workerID, work.IsPrivateHostPrompt)
 	defer replies.Close()
 
 	pending := map[string]json.RawMessage{}
@@ -327,6 +328,7 @@ func (s *codexSession) run(ctx context.Context) {
 			}
 			attached[outcome.thread] = true
 			s.publish(s.mapper.Notification("thread/started", outcome.threadJSON, s.owner.now().UTC())...)
+			replies.Resumed(outcome.threadJSON, s.mapper.Thread())
 			if outcome.active {
 				s.publish(s.mapper.Notification("thread/status/changed", outcome.statusJSON, s.owner.now().UTC())...)
 			}

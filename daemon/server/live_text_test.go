@@ -694,7 +694,12 @@ func TestBrainLiveRowsShowACodexHostReply(t *testing.T) {
 	}
 	stream := rig.hub.OpenStream(liveTestHost, codexadapter.StreamSource, codexadapter.MessageKey("msg_h"))
 	stream.Text(0, "Brain is ")
-	rows := rig.srv.brainLiveRows(nil)
+	// A thread that is not the current one reads no host transcript: none.
+	if rows := rig.srv.brainLiveRows(nil); len(rows) != 0 {
+		t.Fatalf("rows without the host's conversation = %+v", rows)
+	}
+	asked := []work.CodexConversationEvent{{ID: "u1", Kind: "user_message", Body: "hi Brain"}}
+	rows := rig.srv.brainLiveRows(asked)
 	if len(rows) != 1 || rows[0].Body != "Brain is" || rows[0].Source != "codex" {
 		t.Fatalf("rows = %+v", rows)
 	}
@@ -702,11 +707,11 @@ func TestBrainLiveRowsShowACodexHostReply(t *testing.T) {
 	rig.hub.OpenStream("mh-worker", codexadapter.StreamSource, codexadapter.MessageKey("msg_w")).Text(0, "worker words")
 	stream.Text(0, "answering.")
 	stream.Close(true)
-	rows = rig.srv.brainLiveRows(nil)
+	rows = rig.srv.brainLiveRows(asked)
 	if len(rows) != 1 || rows[0].Body != "Brain is answering." {
 		t.Fatalf("rows = %+v", rows)
 	}
-	host := []work.CodexConversationEvent{{ID: "a1", Kind: "assistant_message", Body: "Brain is answering.", StreamKey: work.CodexStreamKey("msg_h")}}
+	host := append(asked, work.CodexConversationEvent{ID: "a1", Kind: "assistant_message", Body: "Brain is answering.", StreamKey: work.CodexStreamKey("msg_h")})
 	if rows := rig.srv.brainLiveRows(host); len(rows) != 0 {
 		t.Fatalf("rows after the final = %+v", rows)
 	}

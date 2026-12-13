@@ -21,7 +21,7 @@ func runBrainLiveText(args []string, stderr io.Writer) error {
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: mewla brain live-text [on | off | status] [flags]")
 		fmt.Fprintln(stderr, "")
-		fmt.Fprintln(stderr, "Brain Chat shows a Claude Brain's reply while it is written (on by default; off turns it off).")
+		fmt.Fprintln(stderr, "Chat shows a reply while it is written: Brain's (Claude, Codex or Pi) and a Codex or Pi Session's (on by default; off turns it off).")
 		fmt.Fprintln(stderr, "")
 		fs.PrintDefaults()
 	}

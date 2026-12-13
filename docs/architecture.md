@@ -240,7 +240,13 @@ Session, each `item/agentMessage/delta` adds its text, and `item/completed`
 completes it. Only agent messages are read: reasoning, command output, plans,
 tool arguments and another thread's (a subagent's) messages are not, and a
 message whose `item/started` came before the follower attached is not read at
-all (no text missing its beginning; its final row lands as before). The
+all (no text missing its beginning; its final row lands as before). A message
+shows only in a turn whose prompt (the turn's `userMessage` item, or, for a
+turn that began before the attach, the turn in the thread `thread/resume`
+returned) is known and is not a private Host prompt (`work.IsPrivateHostPrompt`,
+the turns `SuppressPrivateHostTurns` keeps out of Chat: Brain's activation,
+bootstrap, handoff); until the prompt is known its text waits in the follower,
+shown to no one. A Brain thread that is not the current one shows no live row. The
 agentMessage item id is the id of the `response_item` Codex writes to its
 rollout, so the key is `codex:<item id>:1` live and in the rollout's row
 (`work.CodexStreamKey`), and the final row takes the partial's place. A message

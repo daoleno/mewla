@@ -77,6 +77,11 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 		if reply.MessageID == "" || !(reply.Trusted || s.liveReplyAdmitted(reply, provider)) {
 			continue
 		}
+		if reply.Trusted && len(provider) == 0 {
+			// No conversation to show it in: a Brain thread that is not the
+			// current one reads no host transcript, and its rows are history.
+			continue
+		}
 		source := reply.Source
 		if source == "" {
 			source = "claude"

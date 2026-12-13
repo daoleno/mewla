@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/daoleno/mewla/daemon/livetext"
@@ -12,50 +13,67 @@ import (
 const (
 	repliesThread = "thread-main"
 	repliesWorker = "mh-codex"
+	repliesTurn   = "turn-1"
 )
 
-func agentItem(method, thread, item, kind string) (string, json.RawMessage) {
-	raw, _ := json.Marshal(map[string]any{"threadId": thread, "turnId": "turn-1", "item": map[string]any{"type": kind, "id": item, "text": ""}})
+func privatePrompt(prompt string) bool { return strings.Contains(prompt, "PRIVATE") }
+
+func itemEvent(method, thread, turn string, item map[string]any) (string, json.RawMessage) {
+	raw, _ := json.Marshal(map[string]any{"threadId": thread, "turnId": turn, "item": item})
 	return method, raw
 }
 
+func agentItem(method, thread, id string) (string, json.RawMessage) {
+	return itemEvent(method, thread, repliesTurn, map[string]any{"type": "agentMessage", "id": id, "text": ""})
+}
+
+func userItem(thread, turn, text string) (string, json.RawMessage) {
+	return itemEvent("item/started", thread, turn, map[string]any{"type": "userMessage", "id": "u-" + turn,
+		"content": []map[string]any{{"type": "text", "text": text}}})
+}
+
 func agentDelta(thread, item, delta string) (string, json.RawMessage) {
-	raw, _ := json.Marshal(map[string]any{"threadId": thread, "turnId": "turn-1", "itemId": item, "delta": delta})
+	raw, _ := json.Marshal(map[string]any{"threadId": thread, "turnId": repliesTurn, "itemId": item, "delta": delta})
 	return "item/agentMessage/delta", raw
 }
 
-func agentDeltaUnknown(item string) (string, json.RawMessage, string) {
-	method, raw := agentDelta("", item, "before the thread")
-	return method, raw, ""
+type repliesRig struct {
+	hub *livetext.Hub
+	r   *Replies
 }
 
-func newRepliesRig(t *testing.T) (*livetext.Hub, *Replies) {
+func newRepliesRig(t *testing.T) *repliesRig {
 	t.Helper()
 	hub := livetext.NewHub(t.TempDir())
-	return hub, NewReplies(func() *livetext.Hub { return hub }, repliesWorker)
+	return &repliesRig{hub: hub, r: NewReplies(func() *livetext.Hub { return hub }, repliesWorker, privatePrompt)}
 }
 
-func repliesText(hub *livetext.Hub) map[string]string {
+func (g *repliesRig) feed(method string, params json.RawMessage) {
+	g.r.Notification(method, params, repliesThread)
+}
+
+func (g *repliesRig) text() map[string]string {
 	out := map[string]string{}
-	for _, reply := range hub.Replies(repliesWorker) {
+	for _, reply := range g.hub.Replies(repliesWorker) {
 		text := ""
 		for _, block := range reply.Blocks {
-			text += block.Text
+			text += block.Streamed
 		}
 		out[reply.MessageID] = text
 	}
 	return out
 }
 
-// A message of the Worker's thread streams from its start, word by word, under
-// the id its rollout row keeps; it is complete when Codex completes it.
+// A message of a public turn of the Worker's thread streams from its start,
+// word by word, under the id its rollout row keeps; it is complete when Codex
+// completes it.
 func TestRepliesStreamAnAgentMessageFromItsStart(t *testing.T) {
-	hub, r := newRepliesRig(t)
-	feed := func(method string, params json.RawMessage) { r.Notification(method, params, repliesThread) }
-	feed(agentItem("item/started", repliesThread, "msg_1", "agentMessage"))
-	feed(agentDelta(repliesThread, "msg_1", "第一段，"))
-	feed(agentDelta(repliesThread, "msg_1", "**粗体**"))
-	replies := hub.Replies(repliesWorker)
+	g := newRepliesRig(t)
+	g.feed(userItem(repliesThread, repliesTurn, "请回答"))
+	g.feed(agentItem("item/started", repliesThread, "msg_1"))
+	g.feed(agentDelta(repliesThread, "msg_1", "第一段，"))
+	g.feed(agentDelta(repliesThread, "msg_1", "**粗体**"))
+	replies := g.hub.Replies(repliesWorker)
 	if len(replies) != 1 {
 		t.Fatalf("replies = %+v", replies)
 	}
@@ -63,8 +81,8 @@ func TestRepliesStreamAnAgentMessageFromItsStart(t *testing.T) {
 	if got.MessageID != "codex:msg_1" || got.Source != StreamSource || !got.Trusted || got.Ended || len(got.Blocks) != 1 || got.Blocks[0].Streamed != "第一段，**粗体**" {
 		t.Fatalf("reply = %+v", got)
 	}
-	feed(agentItem("item/completed", repliesThread, "msg_1", "agentMessage"))
-	if got := hub.Replies(repliesWorker)[0]; !got.Ended || !got.Complete {
+	g.feed(agentItem("item/completed", repliesThread, "msg_1"))
+	if got := g.hub.Replies(repliesWorker)[0]; !got.Ended || !got.Complete {
 		t.Fatalf("completed reply = %+v", got)
 	}
 }
@@ -74,23 +92,87 @@ func TestRepliesStreamAnAgentMessageFromItsStart(t *testing.T) {
 // whose start came before this connection (its text would miss its
 // beginning), and nothing before the thread is known.
 func TestRepliesReadOnlyTheThreadsOwnMessagesFromTheirStart(t *testing.T) {
-	hub, r := newRepliesRig(t)
-	feed := func(method string, params json.RawMessage) { r.Notification(method, params, repliesThread) }
-	feed(agentItem("item/started", repliesThread, "rs_1", "reasoning"))
-	raw, _ := json.Marshal(map[string]any{"threadId": repliesThread, "turnId": "turn-1", "itemId": "rs_1", "delta": "SECRET"})
-	feed("item/reasoning/summaryTextDelta", raw)
-	feed(agentItem("item/started", repliesThread, "call_1", "commandExecution"))
-	raw, _ = json.Marshal(map[string]any{"threadId": repliesThread, "turnId": "turn-1", "itemId": "call_1", "delta": "secret output"})
-	feed("item/commandExecution/outputDelta", raw)
-	feed(agentItem("item/started", "thread-subagent", "msg_sub", "agentMessage"))
-	feed(agentDelta("thread-subagent", "msg_sub", "subagent words"))
-	feed(agentDelta(repliesThread, "msg_mid", "middle of a message"))
-	// The thread not known yet: nothing.
-	method, raw := agentItem("item/started", "", "msg_y", "agentMessage")
-	r.Notification(method, raw, "")
-	r.Notification(agentDeltaUnknown("msg_y"))
-	if got := repliesText(hub); len(got) != 0 {
+	g := newRepliesRig(t)
+	g.feed(userItem(repliesThread, repliesTurn, "go"))
+	g.feed(itemEvent("item/started", repliesThread, repliesTurn, map[string]any{"type": "reasoning", "id": "rs_1"}))
+	raw, _ := json.Marshal(map[string]any{"threadId": repliesThread, "turnId": repliesTurn, "itemId": "rs_1", "delta": "SECRET"})
+	g.feed("item/reasoning/summaryTextDelta", raw)
+	g.feed(itemEvent("item/started", repliesThread, repliesTurn, map[string]any{"type": "commandExecution", "id": "call_1"}))
+	raw, _ = json.Marshal(map[string]any{"threadId": repliesThread, "turnId": repliesTurn, "itemId": "call_1", "delta": "secret output"})
+	g.feed("item/commandExecution/outputDelta", raw)
+	g.feed(userItem("thread-subagent", repliesTurn, "sub"))
+	g.feed(agentItem("item/started", "thread-subagent", "msg_sub"))
+	g.feed(agentDelta("thread-subagent", "msg_sub", "subagent words"))
+	g.feed(agentDelta(repliesThread, "msg_mid", "middle of a message"))
+	method, params := agentItem("item/started", repliesThread, "msg_y")
+	g.r.Notification(method, params, "")
+	method, params = agentDelta(repliesThread, "msg_y", "before the thread was known")
+	g.r.Notification(method, params, "")
+	if got := g.text(); len(got) != 0 {
 		t.Fatalf("read %v", got)
+	}
+}
+
+// A turn opened by a private prompt (Brain's activation) shows none of its
+// messages, ever; the next public turn does.
+func TestRepliesShowNothingOfAPrivateTurn(t *testing.T) {
+	g := newRepliesRig(t)
+	g.feed(userItem(repliesThread, repliesTurn, "PRIVATE activation contract"))
+	g.feed(agentItem("item/started", repliesThread, "msg_p"))
+	g.feed(agentDelta(repliesThread, "msg_p", "private reply"))
+	g.feed(agentItem("item/completed", repliesThread, "msg_p"))
+	if got := g.text(); len(got) != 0 {
+		t.Fatalf("private turn read: %v", got)
+	}
+	raw, _ := json.Marshal(map[string]any{"threadId": repliesThread, "turn": map[string]any{"id": repliesTurn, "status": "completed"}})
+	g.feed("turn/completed", raw)
+	g.feed(userItem(repliesThread, "turn-2", "public"))
+	g.feed(itemEvent("item/started", repliesThread, "turn-2", map[string]any{"type": "agentMessage", "id": "msg_q"}))
+	g.feed(agentDelta(repliesThread, "msg_q", "public reply"))
+	if got := g.text(); got["codex:msg_q"] != "public reply" || len(got) != 1 {
+		t.Fatalf("replies = %v", got)
+	}
+}
+
+// A turn that started before the attach is named by the thread the attach
+// returned: its message's text, held until then, shows whole; a private one
+// is dropped; one never named shows only as its final row.
+func TestRepliesWaitForTheTurnsPrompt(t *testing.T) {
+	resumed := func(text string) json.RawMessage {
+		raw, _ := json.Marshal(map[string]any{"thread": map[string]any{"id": repliesThread, "turns": []map[string]any{{
+			"id": repliesTurn, "status": "inProgress",
+			"items": []map[string]any{{"type": "userMessage", "id": "u1", "content": []map[string]any{{"type": "text", "text": text}}}},
+		}}}})
+		return raw
+	}
+	g := newRepliesRig(t)
+	g.feed(agentItem("item/started", repliesThread, "msg_1"))
+	g.feed(agentDelta(repliesThread, "msg_1", "held "))
+	if got := g.text(); len(got) != 0 {
+		t.Fatalf("shown before its turn was named: %v", got)
+	}
+	g.r.Resumed(resumed("first task"), repliesThread)
+	g.feed(agentDelta(repliesThread, "msg_1", "then live"))
+	if got := g.text(); got["codex:msg_1"] != "held then live" {
+		t.Fatalf("replies = %v", got)
+	}
+
+	private := newRepliesRig(t)
+	private.feed(agentItem("item/started", repliesThread, "msg_1"))
+	private.feed(agentDelta(repliesThread, "msg_1", "secret"))
+	private.r.Resumed(resumed("PRIVATE bootstrap"), repliesThread)
+	private.feed(agentDelta(repliesThread, "msg_1", " more"))
+	if got := private.text(); len(got) != 0 {
+		t.Fatalf("private turn read: %v", got)
+	}
+
+	unnamed := newRepliesRig(t)
+	unnamed.feed(agentItem("item/started", repliesThread, "msg_1"))
+	unnamed.feed(agentDelta(repliesThread, "msg_1", "never named"))
+	unnamed.feed(agentItem("item/completed", repliesThread, "msg_1"))
+	unnamed.r.Resumed(resumed("late"), repliesThread)
+	if got := unnamed.text(); len(got) != 0 {
+		t.Fatalf("unnamed turn read: %v", got)
 	}
 }
 
@@ -99,37 +181,33 @@ func TestRepliesReadOnlyTheThreadsOwnMessagesFromTheirStart(t *testing.T) {
 // turn fails), a next message starting, the connection going. Its live text
 // goes at once; a completed message stays until its row lands.
 func TestRepliesDiscardAMessageCodexAbandons(t *testing.T) {
-	for name, end := range map[string]func(r *Replies){
-		"turn interrupted": func(r *Replies) {
-			raw, _ := json.Marshal(map[string]any{"threadId": repliesThread, "turn": map[string]any{"id": "turn-1", "status": "interrupted"}})
-			r.Notification("turn/completed", raw, repliesThread)
+	for name, end := range map[string]func(g *repliesRig){
+		"turn interrupted": func(g *repliesRig) {
+			raw, _ := json.Marshal(map[string]any{"threadId": repliesThread, "turn": map[string]any{"id": repliesTurn, "status": "interrupted"}})
+			g.feed("turn/completed", raw)
 		},
-		"error, will retry": func(r *Replies) {
-			raw, _ := json.Marshal(map[string]any{"threadId": repliesThread, "turnId": "turn-1", "willRetry": true, "error": map[string]any{"message": "Reconnecting... 1/5"}})
-			r.Notification("error", raw, repliesThread)
+		"error, will retry": func(g *repliesRig) {
+			raw, _ := json.Marshal(map[string]any{"threadId": repliesThread, "turnId": repliesTurn, "willRetry": true, "error": map[string]any{"message": "Reconnecting... 1/5"}})
+			g.feed("error", raw)
 		},
-		"next message": func(r *Replies) {
-			method, raw := agentItem("item/started", repliesThread, "msg_2", "agentMessage")
-			r.Notification(method, raw, repliesThread)
-		},
-		"connection gone": func(r *Replies) { r.Close() },
+		"next message":    func(g *repliesRig) { g.feed(agentItem("item/started", repliesThread, "msg_2")) },
+		"connection gone": func(g *repliesRig) { g.r.Close() },
 	} {
 		t.Run(name, func(t *testing.T) {
-			hub, r := newRepliesRig(t)
-			feed := func(method string, params json.RawMessage) { r.Notification(method, params, repliesThread) }
-			feed(agentItem("item/started", repliesThread, "msg_0", "agentMessage"))
-			feed(agentDelta(repliesThread, "msg_0", "kept"))
-			feed(agentItem("item/completed", repliesThread, "msg_0", "agentMessage"))
-			feed(agentItem("item/started", repliesThread, "msg_1", "agentMessage"))
-			feed(agentDelta(repliesThread, "msg_1", "cut off"))
-			end(r)
-			got := repliesText(hub)
+			g := newRepliesRig(t)
+			g.feed(userItem(repliesThread, repliesTurn, "go"))
+			g.feed(agentItem("item/started", repliesThread, "msg_0"))
+			g.feed(agentDelta(repliesThread, "msg_0", "kept"))
+			g.feed(agentItem("item/completed", repliesThread, "msg_0"))
+			g.feed(agentItem("item/started", repliesThread, "msg_1"))
+			g.feed(agentDelta(repliesThread, "msg_1", "cut off"))
+			end(g)
+			got := g.text()
 			if got["codex:msg_0"] != "kept" || got["codex:msg_1"] != "" {
 				t.Fatalf("replies = %v", got)
 			}
-			// A late delta of the abandoned message adds nothing.
-			feed(agentDelta(repliesThread, "msg_1", " more"))
-			if _, ok := repliesText(hub)["codex:msg_1"]; ok {
+			g.feed(agentDelta(repliesThread, "msg_1", " more"))
+			if _, ok := g.text()["codex:msg_1"]; ok {
 				t.Fatal("abandoned message came back")
 			}
 		})
@@ -145,21 +223,22 @@ func TestRepliesReadNothingWhileLiveTextIsOff(t *testing.T) {
 	}
 	off := livetext.NewHub(dir)
 	var current *livetext.Hub
-	r := NewReplies(func() *livetext.Hub { return current }, repliesWorker)
+	r := NewReplies(func() *livetext.Hub { return current }, repliesWorker, nil)
 	feed := func(method string, params json.RawMessage) { r.Notification(method, params, repliesThread) }
-	feed(agentItem("item/started", repliesThread, "msg_1", "agentMessage"))
+	feed(userItem(repliesThread, repliesTurn, "go"))
+	feed(agentItem("item/started", repliesThread, "msg_1"))
 	feed(agentDelta(repliesThread, "msg_1", "nothing"))
 	current = off
-	feed(agentItem("item/started", repliesThread, "msg_2", "agentMessage"))
+	feed(agentItem("item/started", repliesThread, "msg_2"))
 	feed(agentDelta(repliesThread, "msg_2", "nothing"))
 	if got := off.Replies(repliesWorker); len(got) != 0 {
 		t.Fatalf("off hub read %+v", got)
 	}
 	on := livetext.NewHub(t.TempDir())
 	current = on
-	feed(agentItem("item/started", repliesThread, "msg_3", "agentMessage"))
+	feed(agentItem("item/started", repliesThread, "msg_3"))
 	feed(agentDelta(repliesThread, "msg_3", "now"))
-	if got := on.Replies(repliesWorker); len(got) != 1 || got[0].Blocks[0].Text != "now" {
+	if got := on.Replies(repliesWorker); len(got) != 1 || got[0].Blocks[0].Streamed != "now" {
 		t.Fatalf("on hub = %+v", got)
 	}
 }
