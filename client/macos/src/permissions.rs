@@ -18,7 +18,7 @@
 
 use std::cell::RefCell;
 use std::ffi::{CString, c_void};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -27,14 +27,14 @@ use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
-    NSAccessibilityPostNotificationWithUserInfo, NSApplication, NSBackingStoreType, NSButton, NSControlSize, NSDragOperation,
+    NSAccessibilityPostNotificationWithUserInfo, NSAlert, NSAlertFirstButtonReturn, NSApplication, NSModalResponse, NSBackingStoreType, NSButton, NSControlSize, NSDragOperation,
     NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource, NSEvent, NSFont, NSImage, NSImageView, NSPanel,
     NSPasteboard, NSPasteboardTypeString, NSRunningApplication, NSScreen, NSTextAlignment, NSTextField, NSView,
     NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
-pub use crate::permission_flow::{Listed, Permission, Step};
+pub use crate::permission_flow::{GuideState, Listed, Permission, Step};
 use crate::permission_flow::{self as flow, Rect};
 
 // --- TCC and the window server -------------------------------------------------------------------------------------
@@ -349,17 +349,22 @@ define_class!(
             copy_location();
         }
 
-        /// Reset Mewla's entry: the person's own press (permission_flow `offers_reset`).
+        /// Reset Mewla's entry…: asks first (what it removes, what follows), then only on the person's Reset.
         #[unsafe(method(resetEntry:))]
         fn reset_entry(&self, _sender: Option<&AnyObject>) {
             reset_pressed();
         }
 
-        /// Open System Settings: the panel's own, while System Settings is not on screen (no dialog from macOS, or it
-        /// was dismissed, or System Settings was closed).
+        /// Open System Settings: the panel's own, while System Settings is not on screen.
         #[unsafe(method(openSettings:))]
         fn open_settings(&self, _sender: Option<&AnyObject>) {
             open_settings_pressed();
+        }
+
+        /// Can't find Mewla? / Hide help.
+        #[unsafe(method(toggleHelp:))]
+        fn toggle_help(&self, _sender: Option<&AnyObject>) {
+            toggle_help();
         }
     }
 
@@ -374,18 +379,70 @@ impl Actions {
     }
 }
 
+// --- Guides, by id, for the app watching them ----------------------------------------------------------------------
+
+static GUIDE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// The guide open now, as the app reads it from any thread.
+struct Live {
+    id: u64,
+    state: GuideState,
+    dialog: bool,
+    settings: bool,
+}
+
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+/// How the last guides ended, newest last (a few: an id the app no longer watches is dropped).
+static ENDED: Mutex<Vec<(u64, GuideState)>> = Mutex::new(Vec::new());
+
+/// A new guide's id, for one Allow or Fix.
+pub fn next_id() -> u64 {
+    GUIDE_SEQ.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+fn end_id(id: u64, state: GuideState) {
+    let mut ended = ENDED.lock().unwrap_or_else(|e| e.into_inner());
+    ended.retain(|(other, _)| *other != id);
+    ended.push((id, state));
+    let extra = ended.len().saturating_sub(16);
+    ended.drain(..extra);
+}
+
+/// How guide `id` stands: its state, whether macOS's dialog is on screen and whether System Settings is.
+pub fn status(id: u64) -> (GuideState, bool, bool) {
+    if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        && live.id == id
+    {
+        return (live.state, live.dialog, live.settings);
+    }
+    let ended = ENDED.lock().unwrap_or_else(|e| e.into_inner());
+    let state = ended.iter().rev().find(|(other, _)| *other == id).map(|(_, state)| *state).unwrap_or(GuideState::Replaced);
+    (state, false, false)
+}
+
+/// Guide `id` is under way (deciding its step): it reads waiting from now on, before its panel is there.
+pub fn begin(id: u64) {
+    set_live(id, GuideState::Waiting);
+}
+
+// --- The panel -------------------------------------------------------------------------------------------------------
+
 /// The panel open now, on the main thread.
 struct Guide {
+    id: u64,
     permission: Permission,
     name: String,
     panel: Retained<NSPanel>,
     icon: Retained<DragView>,
     title: Retained<NSTextField>,
     line: Retained<NSTextField>,
-    copy: Retained<NSButton>,
-    hint: Retained<NSTextField>,
-    reset: Retained<NSButton>,
     open: Retained<NSButton>,
+    help: Retained<NSButton>,
+    hint: Retained<NSTextField>,
+    copy: Retained<NSButton>,
+    copied: Retained<NSTextField>,
+    trouble: Retained<NSTextField>,
+    reset: Retained<NSButton>,
     _actions: Retained<Actions>,
     alive: Arc<AtomicBool>,
     started: Instant,
@@ -394,12 +451,17 @@ struct Guide {
     /// When System Settings' window was last seen; None before it first is.
     seen: Option<Instant>,
     placed: Option<(f64, f64)>,
+    /// The person moved the panel: it stays where they put it.
+    pinned: bool,
     /// System Settings' window is on screen now.
     settings_now: bool,
-    /// What the panel says now: where Mewla stands, Reset offered, Open System Settings shown (None before it first
-    /// says anything).
-    says: Option<(Listed, bool, bool)>,
-    /// A reset the person pressed is under way.
+    /// "Can't find Mewla?" open; None until the person opens or closes it (then `help_open` decides).
+    help_open: Option<bool>,
+    /// What Copy said last ("" before it).
+    copied_text: &'static str,
+    /// What the panel says now (None before it first says anything).
+    says: Option<(Listed, bool, bool, bool, &'static str)>,
+    /// A reset the person confirmed is under way.
     resetting: bool,
 }
 
@@ -407,21 +469,22 @@ thread_local! {
     static GUIDE: RefCell<Option<Guide>> = const { RefCell::new(None) };
 }
 
-const WIDTH: f64 = 280.0;
-const ICON: f64 = 64.0;
+const WIDTH: f64 = 248.0;
+const ICON: f64 = 56.0;
 /// How long the panel waits for a grant at most.
 const LIMIT: Duration = Duration::from_secs(15 * 60);
-const HINT: &str = "No drag? Copy, then + under the list, ⇧⌘G, paste, Return.";
-const COPIED: &str = "Copied. Now + under the list, ⇧⌘G, ⌘V, Return.";
+const HINT: &str = "Drag the icon above into the list. Without a drag: Copy, then click + under the list, press ⇧⌘G, paste and press Return.";
 
-/// The panel for a decided step (`decide`). Main thread. The same permission's panel open already is kept where it is
-/// and says the step's line; another's is replaced. Opens System Settings itself only where the step does: after
-/// macOS's request its dialog leads, and the panel comes up beside System Settings once that window is there.
-pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
+/// The panel for a decided step (`decide`), as guide `id`. Main thread. The same permission's panel open already is kept
+/// where it is and takes the new id (the old one reads replaced); another's is replaced. Opens System Settings itself
+/// only where the step does: after macOS's request its dialog leads, and the panel comes up beside System Settings once
+/// that window is there, or by itself once no dialog of macOS's is on screen.
+pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step, id: u64) {
     if step == Step::Granted {
         if open_for() == Some(permission) {
-            close();
+            close_as(GuideState::Given);
         }
+        end_id(id, GuideState::Given);
         return;
     }
     if step.opens_settings()
@@ -430,17 +493,22 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
         NSWorkspace::sharedWorkspace().openURL(&url);
     }
     if open_for() == Some(permission) {
+        let state = if step.opens_settings() { GuideState::Shown } else { GuideState::Waiting };
         GUIDE.with(|cell| {
             if let Some(guide) = cell.borrow_mut().as_mut() {
+                end_id(guide.id, GuideState::Replaced);
+                guide.id = id;
                 guide.started = Instant::now();
                 guide.seen = None;
                 guide.resetting = false;
+                let shown = guide.shown;
+                set_live(id, if shown { GuideState::Shown } else { state });
                 say(guide, listed(permission));
             }
         });
         return;
     }
-    close();
+    close_as(GuideState::Replaced);
     let bundle = NSBundle::mainBundle();
     let bundle_url = bundle.bundleURL();
     let name = bundle
@@ -448,7 +516,7 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
         .and_then(|value| value.downcast::<NSString>().ok())
         .map(|name| name.to_string())
         .unwrap_or_else(|| "Mewla".into());
-    log::warn!("permission guide: panel for {permission:?} ({step:?}, {})", bundle_url.path().map(|p| p.to_string()).unwrap_or_default());
+    log::warn!("permission guide: panel {id} for {permission:?} ({step:?})");
 
     let style = NSWindowStyleMask::Titled
         | NSWindowStyleMask::Closable
@@ -470,7 +538,7 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
     panel.setFloatingPanel(true);
     panel.setHidesOnDeactivate(false);
     // Key when clicked (its buttons then take the keyboard), never on its own: it does not take focus from System
-    // Settings, nor activate Mewla (a nonactivating panel).
+    // Settings, nor activate Mewla (a nonactivating panel). Movable by its background; the close button ends it.
     panel.setBecomesKeyOnlyIfNeeded(false);
     panel.setTitleVisibility(NSWindowTitleVisibility::Hidden);
     panel.setTitlebarAppearsTransparent(true);
@@ -502,6 +570,8 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
     let title = label(&name, 11.0, false, false);
     let line = label("", 13.0, true, true);
     let hint = label(HINT, 11.0, false, true);
+    let copied = label("", 11.0, false, true);
+    let trouble = label(&format!("{name} switched on but still not allowed?"), 11.0, false, true);
     let actions = Actions::new(mtm);
     let button = |text: &str, action| {
         // SAFETY: the target outlives the button (kept in Guide); the selector is one of Actions' methods.
@@ -510,14 +580,12 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
         content.addSubview(&button);
         button
     };
-    let copy = button(&format!("Copy {name}'s location"), sel!(copyLocation:));
-    let reset = button(&format!("Reset {name}'s entry"), sel!(resetEntry:));
     let open = button("Open System Settings", sel!(openSettings:));
-    reset.setToolTip(Some(&NSString::from_str(&format!(
-        "For {name} switched on in the list that still is not allowed: removes {name}'s own entry, then macOS lists it again"
-    ))));
+    let help = button(&format!("Can't find {name}?"), sel!(toggleHelp:));
+    let copy = button(&format!("Copy {name}'s location"), sel!(copyLocation:));
+    let reset = button(&format!("Reset {name}'s entry…"), sel!(resetEntry:));
     reset.setAccessibilityHelp(Some(&NSString::from_str(&format!(
-        "Removes {name}'s own entry from this list, then macOS lists it again to turn on"
+        "Asks first. Removes {name}'s own entry from this list only; you then turn {name} on again"
     ))));
 
     // Before System Settings' window is known: the right edge of the main screen.
@@ -530,23 +598,30 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
     let opens = step.opens_settings();
     let alive = Arc::new(AtomicBool::new(true));
     let mut guide = Guide {
+        id,
         permission,
         name,
         panel,
         icon,
         title,
         line,
-        copy,
-        hint,
-        reset,
         open,
+        help,
+        hint,
+        copy,
+        copied,
+        trouble,
+        reset,
         _actions: actions,
         alive: alive.clone(),
         started: Instant::now(),
         shown: false,
         seen: None,
         placed: None,
+        pinned: false,
         settings_now: opens,
+        help_open: None,
+        copied_text: "",
         says: None,
         resetting: false,
     };
@@ -555,6 +630,7 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
         guide.panel.orderFrontRegardless();
         guide.shown = true;
     }
+    set_live(id, if opens { GuideState::Shown } else { GuideState::Waiting });
     GUIDE.with(|cell| *cell.borrow_mut() = Some(guide));
     // Four times a second, on the main thread, until the panel closes.
     std::thread::spawn(move || {
@@ -565,62 +641,88 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
     });
 }
 
+fn set_live(id: u64, state: GuideState) {
+    let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    match live.as_mut() {
+        Some(now) if now.id == id => now.state = state,
+        _ => *live = Some(Live { id, state, dialog: false, settings: false }),
+    }
+}
+
 /// The panel's words and controls for where Mewla stands, laid out bottom up; the panel keeps its top where it was.
 fn say(guide: &mut Guide, listed: Listed) {
     let asked = asked_ago(guide.permission).is_some();
     let reset = flow::offers_reset(guide.permission, listed, asked, made(guide.permission)) && !guide.resetting;
     let open = !guide.settings_now;
-    if guide.says == Some((listed, reset, open)) {
+    let help = guide.help_open.unwrap_or_else(|| flow::help_open(listed));
+    let key = (listed, reset, open, help, guide.copied_text);
+    if guide.says == Some(key) {
         return;
     }
     let first = guide.says.is_none();
-    guide.says = Some((listed, reset, open));
+    let line_changed = guide.says.is_none_or(|said| said.0 != listed);
+    guide.says = Some(key);
     let text = flow::instruction(&guide.name, listed);
     guide.line.setStringValue(&NSString::from_str(&text));
-    let add = flow::offers_add(listed);
-    guide.copy.setHidden(!add);
-    guide.hint.setHidden(!add);
-    guide.reset.setHidden(!reset);
     guide.open.setHidden(!open);
-    if add {
-        guide.hint.setStringValue(&NSString::from_str(HINT));
+    guide.help.setTitle(&NSString::from_str(&if help { "Hide help".to_string() } else { format!("Can't find {}?", guide.name) }));
+    for view in [&*guide.hint as &NSView, &guide.copy] {
+        view.setHidden(!help);
     }
+    guide.copied.setHidden(!help || guide.copied_text.is_empty());
+    guide.copied.setStringValue(&NSString::from_str(guide.copied_text));
+    guide.trouble.setHidden(!help || !reset);
+    guide.reset.setHidden(!help || !reset);
 
     const MARGIN: f64 = 12.0;
     let inner = WIDTH - 2.0 * MARGIN;
     let at = |view: &NSView, y: f64, height: f64| view.setFrame(NSRect::new(NSPoint::new(MARGIN, y), NSSize::new(inner, height)));
     let mut y = MARGIN;
+    if help && reset {
+        at(&guide.reset, y, 22.0);
+        y += 22.0 + 2.0;
+        at(&guide.trouble, y, 30.0);
+        y += 30.0 + 8.0;
+    }
+    if help {
+        if !guide.copied_text.is_empty() {
+            at(&guide.copied, y, 44.0);
+            y += 44.0 + 2.0;
+        }
+        at(&guide.copy, y, 22.0);
+        y += 22.0 + 4.0;
+        at(&guide.hint, y, 58.0);
+        y += 58.0 + 6.0;
+    }
+    at(&guide.help, y, 22.0);
+    y += 22.0 + 4.0;
     if open {
-        at(&guide.open, y, 24.0);
-        y += 24.0 + 6.0;
-    }
-    if reset {
-        at(&guide.reset, y, 24.0);
-        y += 24.0 + 6.0;
-    }
-    if add {
-        at(&guide.hint, y, 30.0);
-        y += 30.0 + 2.0;
-        at(&guide.copy, y, 24.0);
-        y += 24.0 + 10.0;
+        at(&guide.open, y, 22.0);
+        y += 22.0 + 6.0;
     }
     at(&guide.line, y, 34.0);
     y += 34.0;
-    at(&guide.title, y, 17.0);
-    y += 17.0 + 4.0;
+    at(&guide.title, y, 16.0);
+    y += 16.0 + 2.0;
     guide.icon.setFrame(NSRect::new(NSPoint::new((WIDTH - ICON) / 2.0, y), NSSize::new(ICON, ICON)));
-    y += ICON + 30.0;
+    y += ICON + 28.0;
     let old = guide.panel.frame();
     guide.panel.setContentSize(NSSize::new(WIDTH, y));
     let new = guide.panel.frame();
-    guide.panel.setFrameOrigin(NSPoint::new(old.origin.x, old.origin.y + old.size.height - new.size.height));
-    guide.placed = None;
-    if !first {
+    let origin = NSPoint::new(old.origin.x, old.origin.y + old.size.height - new.size.height);
+    guide.panel.setFrameOrigin(origin);
+    if guide.pinned {
+        // Where the person put it, its top kept: the new place is theirs.
+        guide.placed = Some((origin.x, origin.y));
+    } else {
+        guide.placed = None;
+    }
+    if !first && line_changed {
         announce(&guide.panel, &text);
     }
 }
 
-/// VoiceOver says a change of the panel's line.
+/// VoiceOver says a change of the panel's words.
 fn announce(panel: &NSPanel, text: &str) {
     let text = NSString::from_str(text);
     // SAFETY: the key is NSAccessibilityAnnouncementKey, whose value is a string.
@@ -633,17 +735,38 @@ fn announce(panel: &NSPanel, text: &str) {
     }
 }
 
+fn toggle_help() {
+    GUIDE.with(|cell| {
+        if let Some(guide) = cell.borrow_mut().as_mut() {
+            let listed = guide.says.map(|said| said.0).unwrap_or(Listed::Missing);
+            let open = !guide.help_open.unwrap_or_else(|| flow::help_open(listed));
+            guide.help_open = Some(open);
+            log::warn!("permission guide: help {}", if open { "opened" } else { "closed" });
+            say(guide, listed);
+            if open {
+                announce(&guide.panel, HINT);
+            }
+        }
+    });
+}
+
+/// Copy: this running app's own location on the clipboard, read back to say whether it took. The path is not logged.
 fn copy_location() {
     let path = NSBundle::mainBundle().bundlePath();
     let board = NSPasteboard::generalPasteboard();
     board.clearContents();
     // SAFETY: a string for the string type.
-    unsafe { board.setString_forType(&path, NSPasteboardTypeString) };
-    log::warn!("permission guide: copied {path}");
+    let wrote = unsafe { board.setString_forType(&path, NSPasteboardTypeString) };
+    // SAFETY: reading the string type back.
+    let back = unsafe { board.stringForType(NSPasteboardTypeString) };
+    let ok = wrote && back.is_some_and(|back| back.to_string() == path.to_string());
+    log::warn!("permission guide: copied this app's location (read back the same: {ok})");
     GUIDE.with(|cell| {
-        if let Some(guide) = cell.borrow().as_ref() {
-            guide.hint.setStringValue(&NSString::from_str(COPIED));
-            announce(&guide.panel, COPIED);
+        if let Some(guide) = cell.borrow_mut().as_mut() {
+            guide.copied_text = flow::copied_line(ok);
+            let listed = guide.says.map(|said| said.0).unwrap_or(Listed::Missing);
+            say(guide, listed);
+            announce(&guide.panel, guide.copied_text);
         }
     });
 }
@@ -656,13 +779,39 @@ fn open_settings_pressed() {
     }
 }
 
+/// Reset Mewla's entry…: a sheet on the panel says what it removes and what follows; only its Reset resets.
 fn reset_pressed() {
-    let Some(permission) = GUIDE.with(|cell| {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some((permission, name, panel)) =
+        GUIDE.with(|cell| cell.borrow().as_ref().map(|g| (g.permission, g.name.clone(), g.panel.clone())))
+    else {
+        return;
+    };
+    let id = NSBundle::mainBundle().bundleIdentifier().map(|id| id.to_string()).unwrap_or_default();
+    let (title, body) = flow::reset_confirm(&name, permission, &id);
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(&title));
+    alert.setInformativeText(&NSString::from_str(&body));
+    alert.addButtonWithTitle(&NSString::from_str("Reset"));
+    alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+    log::warn!("permission guide: Reset asks first for {permission:?}");
+    let handler = block2::RcBlock::new(move |response: NSModalResponse| {
+        if response != NSAlertFirstButtonReturn {
+            log::warn!("permission guide: the person cancelled Reset for {permission:?}");
+            return;
+        }
+        confirmed_reset(permission);
+    });
+    alert.beginSheetModalForWindow_completionHandler(&panel, Some(&handler));
+}
+
+fn confirmed_reset(permission: Permission) {
+    let Some(id) = GUIDE.with(|cell| {
         let mut cell = cell.borrow_mut();
         let guide = cell.as_mut()?;
         guide.resetting = true;
         guide.reset.setEnabled(false);
-        Some(guide.permission)
+        Some(guide.id)
     }) else {
         return;
     };
@@ -677,20 +826,31 @@ fn reset_pressed() {
                     guide.says = None;
                 }
             });
-            // After the reset macOS asked again: the panel stays (System Settings is open already) and says the line.
-            show(mtm, permission, step);
+            // The same guide goes on (the app watching it keeps its id): the panel says the new line.
+            show(mtm, permission, step, id);
         });
     });
 }
 
-/// Closes the panel open now, if any. Main thread.
-pub fn close() {
+/// Closes the panel open now, if any, its guide ending `state`. Main thread.
+fn close_as(state: GuideState) {
     GUIDE.with(|guide| {
         if let Some(guide) = guide.borrow_mut().take() {
             guide.alive.store(false, Ordering::Relaxed);
             guide.panel.orderOut(None);
+            end_id(guide.id, state);
+            let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+            if live.as_ref().is_some_and(|l| l.id == guide.id) {
+                *live = None;
+            }
+            log::warn!("permission guide: panel {} {}", guide.id, state.id());
         }
     });
+}
+
+/// Closes the panel open now for the app (another computer now, or the app is done with it). Main thread.
+pub fn close() {
+    close_as(GuideState::Closed);
 }
 
 /// The permission the panel open now asks for.
@@ -705,7 +865,7 @@ pub fn given(mtm: MainThreadMarker, permission: Permission) {
     if open_for() != Some(permission) {
         return;
     }
-    close();
+    close_as(GuideState::Given);
     let front = NSWorkspace::sharedWorkspace().frontmostApplication().and_then(|app| app.bundleIdentifier()).map(|id| id.to_string());
     let back = front.as_deref() == Some(SETTINGS_ID);
     log::warn!("permission guide: {permission:?} given; {}", if back { "back to Mewla" } else { "Mewla stays behind" });
@@ -719,7 +879,7 @@ fn tick() {
     let Some(mtm) = MainThreadMarker::new() else { return };
     enum Next {
         Stay,
-        Close,
+        Close(GuideState),
         Granted,
     }
     let next = GUIDE.with(|cell| {
@@ -728,34 +888,54 @@ fn tick() {
         if !guide.alive.load(Ordering::Relaxed) {
             return Next::Stay;
         }
-        // Closed with its close button.
+        // Closed with its close button: the person ended it.
         if guide.shown && !guide.panel.isVisible() {
-            return Next::Close;
+            return Next::Close(GuideState::Closed);
         }
         let now = listed(guide.permission);
         if now == Listed::Granted {
             return Next::Granted;
         }
         if guide.started.elapsed() > LIMIT {
-            return Next::Close;
+            return Next::Close(GuideState::Ended);
         }
         let window = settings_window();
+        let dialog = dialog_up();
         guide.settings_now = window.is_some();
+        if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+            && live.id == guide.id
+        {
+            live.dialog = dialog;
+            live.settings = window.is_some();
+            live.state = if guide.shown { GuideState::Shown } else { GuideState::Waiting };
+        }
         say(guide, now);
+        // The person moved it: it stays where they put it from now on.
+        if let Some(placed) = guide.placed
+            && !guide.pinned
+        {
+            let frame = guide.panel.frame();
+            if flow::moved_by_person(placed, (frame.origin.x, frame.origin.y)) {
+                log::warn!("permission guide: the person moved the panel; it stays there");
+                guide.pinned = true;
+            }
+        }
         match window {
             Some(window) => {
                 guide.seen = Some(Instant::now());
-                let screens: Vec<Rect> = NSScreen::screens(mtm).iter().map(|s| rect(s.visibleFrame())).collect();
-                let main_height = NSScreen::screens(mtm).firstObject().map(|s| s.frame().size.height).unwrap_or(0.0);
-                let window = flow::cocoa_rect(window, main_height);
-                let screen = flow::screen_of(window, &screens).unwrap_or(window);
-                let size = guide.panel.frame().size;
-                let at = flow::place_beside(window, (size.width, size.height), screen);
-                if guide.placed.is_none_or(|p| (p.0 - at.0).abs() > 0.5 || (p.1 - at.1).abs() > 0.5) {
-                    guide.panel.setFrameOrigin(NSPoint::new(at.0, at.1));
-                    guide.placed = Some(at);
+                if !guide.pinned {
+                    let screens: Vec<Rect> = NSScreen::screens(mtm).iter().map(|s| rect(s.visibleFrame())).collect();
+                    let main_height = NSScreen::screens(mtm).firstObject().map(|s| s.frame().size.height).unwrap_or(0.0);
+                    let window = flow::cocoa_rect(window, main_height);
+                    let screen = flow::screen_of(window, &screens).unwrap_or(window);
+                    let size = guide.panel.frame().size;
+                    let at = flow::place_beside(window, (size.width, size.height), screen);
+                    if guide.placed.is_none_or(|p| (p.0 - at.0).abs() > 0.5 || (p.1 - at.1).abs() > 0.5) {
+                        guide.panel.setFrameOrigin(NSPoint::new(at.0, at.1));
+                        guide.placed = Some(at);
+                    }
                 }
-                if !guide.shown {
+                if !guide.shown && !dialog {
                     // macOS's dialog opened System Settings: the panel comes up beside it, without taking focus.
                     guide.panel.orderFrontRegardless();
                     guide.shown = true;
@@ -763,13 +943,14 @@ fn tick() {
                 Next::Stay
             }
             // System Settings closed (or gone to another Space) for two seconds after it was there.
-            None if guide.seen.is_some_and(|seen| seen.elapsed() > Duration::from_secs(2)) => Next::Close,
-            // After macOS's request, no System Settings yet: macOS showed no dialog, or it was dismissed. The panel
-            // comes up by itself where it stands, with its own Open System Settings; nothing opens by itself.
-            None if !guide.shown && flow::asked_shows_panel(guide.started.elapsed(), guide.seen.is_some(), dialog_up()) => {
-                log::warn!("permission guide: no System Settings {:?} after macOS's request; the panel comes up", flow::ASKED_WAIT);
+            None if guide.seen.is_some_and(|seen| seen.elapsed() > Duration::from_secs(2)) => Next::Close(GuideState::Ended),
+            // After macOS's request, no System Settings yet and no dialog of macOS's on screen: the panel comes up by
+            // itself where it stands, with its own Open System Settings; nothing opens by itself.
+            None if !guide.shown && flow::asked_shows_panel(guide.started.elapsed(), guide.seen.is_some(), dialog) => {
+                log::warn!("permission guide: no System Settings and no dialog after macOS's request; the panel comes up");
                 guide.panel.orderFrontRegardless();
                 guide.shown = true;
+                guide.placed = Some((guide.panel.frame().origin.x, guide.panel.frame().origin.y));
                 Next::Stay
             }
             None => Next::Stay,
@@ -777,7 +958,7 @@ fn tick() {
     });
     match next {
         Next::Stay => {}
-        Next::Close => close(),
+        Next::Close(state) => close_as(state),
         Next::Granted => {
             if let Some(permission) = open_for() {
                 given(mtm, permission);

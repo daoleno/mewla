@@ -176,11 +176,6 @@ pub fn asked_shows_panel(waited: std::time::Duration, settings_seen: bool, dialo
     !settings_seen && !dialog_up && waited >= ASKED_WAIT
 }
 
-/// Whether the panel shows the way to add Mewla without dragging (its location to paste into +'s file dialog).
-pub fn offers_add(listed: Listed) -> bool {
-    listed == Listed::Missing
-}
-
 /// A rectangle in Cocoa's coordinates (origin at the bottom left of the main screen, y up), in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -229,27 +224,103 @@ pub fn screen_of(window: Rect, screens: &[Rect]) -> Option<Rect> {
     }
 }
 
-/// Where the panel goes beside System Settings' window on its screen: right of it, or left when the screen has no room
-/// there, its top a little below the window's title bar; always inside the screen. With no room either side (a small
-/// screen, a wide window) it goes over the window's left side, its sidebar, never over the list on the right where
-/// Mewla's switch is (seen on a 1024-point screen: over the right side it hid the switch).
+/// The width of System Settings' sidebar, in points (macOS 26: about 223 from the window's left edge to the list).
+pub const SIDEBAR: f64 = 215.0;
+
+/// Where the panel goes beside System Settings' window on its screen, never over the list on the right where Mewla's
+/// row, its switch and + are (on a 1024-point screen it once hid the switch, then the start of Mewla's row). In order:
+/// right of the window; left of it; over its sidebar, the panel's right edge inside the sidebar; below the window; above
+/// it; and only with none of those, at the screen's left edge, over as little of the window as the screen allows. Its
+/// top a little below the window's title bar where it sits beside it; always inside the screen.
 pub fn place_beside(settings: Rect, panel: (f64, f64), screen: Rect) -> (f64, f64) {
     const GAP: f64 = 12.0;
     const BELOW_TOP: f64 = 64.0;
     let (width, height) = panel;
-    let right = settings.x + settings.width + GAP;
-    let left = settings.x - GAP - width;
-    let x = if right + width <= screen.x + screen.width {
-        right
-    } else if left >= screen.x {
-        left
-    } else {
-        // No room either side: over the window's sidebar (its left), inside the screen.
-        (settings.x + GAP).max(screen.x).min(screen.x + screen.width - width)
-    };
     let top = settings.y + settings.height - BELOW_TOP;
-    let y = (top - height).max(screen.y).min(screen.y + screen.height - height);
-    (x, y)
+    let beside_y = (top - height).max(screen.y).min(screen.y + screen.height - height);
+    let right = settings.x + settings.width + GAP;
+    if right + width <= screen.x + screen.width {
+        return (right, beside_y);
+    }
+    let left = settings.x - GAP - width;
+    if left >= screen.x {
+        return (left, beside_y);
+    }
+    let over_sidebar = settings.x + SIDEBAR - width;
+    if over_sidebar >= screen.x {
+        return (over_sidebar, beside_y);
+    }
+    let x = (settings.x + settings.width / 2.0 - width / 2.0).max(screen.x).min(screen.x + screen.width - width);
+    let below = settings.y - GAP - height;
+    if below >= screen.y {
+        return (x, below);
+    }
+    let above = settings.y + settings.height + GAP;
+    if above + height <= screen.y + screen.height {
+        return (x, above);
+    }
+    (screen.x, beside_y)
+}
+
+/// Whether the panel stands where it was last put: once the person moved it, it stays where they put it.
+pub fn moved_by_person(placed: (f64, f64), now: (f64, f64)) -> bool {
+    (placed.0 - now.0).abs() > 2.0 || (placed.1 - now.1).abs() > 2.0
+}
+
+/// Whether "Can't find Mewla?" starts open: where Mewla is not in the list. Elsewhere it is one press away, for the
+/// person who does not see Mewla's row although macOS lists it (a list not drawn, a row scrolled away).
+pub fn help_open(listed: Listed) -> bool {
+    listed == Listed::Missing
+}
+
+/// The confirmation before Reset Mewla's entry: what it removes (this app's own entry, for this permission only) and
+/// what follows (macOS lists it again, switched off, to turn on again).
+pub fn reset_confirm(name: &str, permission: Permission, id: &str) -> (String, String) {
+    let what = match permission {
+        Permission::ScreenRecording => "Screen & System Audio Recording",
+        Permission::Accessibility => "Accessibility",
+    };
+    (
+        format!("Reset {name}'s {what} entry?"),
+        format!(
+            "This removes {name} ({id}) from the {what} list on this Mac, and nothing else. macOS then lists {name} again, switched off: turn it on to allow {name} again."
+        ),
+    )
+}
+
+/// What the panel says after Copy: the next step when the clipboard holds Mewla's location, else that it did not.
+pub fn copied_line(ok: bool) -> &'static str {
+    if ok {
+        "Copied. Click + under the list, press ⇧⌘G, paste with ⌘V, press Return, then Open."
+    } else {
+        "Couldn't copy Mewla's location. Try Copy again, or drag the icon above."
+    }
+}
+
+/// How a guide (one person's Allow or Fix, by its id) stands, for the app watching it: waiting for System Settings or
+/// macOS's dialog, its panel shown, given, or over without the grant: closed by the person (or for another computer),
+/// replaced by another guide, or ended by itself (System Settings closed, the time limit).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuideState {
+    Waiting,
+    Shown,
+    Given,
+    Closed,
+    Replaced,
+    Ended,
+}
+
+impl GuideState {
+    pub fn id(self) -> &'static str {
+        match self {
+            GuideState::Waiting => "waiting",
+            GuideState::Shown => "shown",
+            GuideState::Given => "given",
+            GuideState::Closed => "closed",
+            GuideState::Replaced => "replaced",
+            GuideState::Ended => "ended",
+        }
+    }
 }
 
 #[cfg(test)]
@@ -316,8 +387,6 @@ mod tests {
         assert_eq!(Permission::from_id("accessibility"), Some(Permission::Accessibility));
         assert_eq!(Permission::from_id("screen_recording"), Some(Permission::ScreenRecording));
         assert_eq!(Permission::from_id("chrome"), None);
-        assert!(offers_add(Listed::Missing));
-        assert!(!offers_add(Listed::Off));
     }
 
     #[test]
@@ -356,40 +425,74 @@ mod tests {
     #[test]
     fn the_panel_sits_right_of_system_settings_or_left_without_room() {
         let screen = Rect::new(0.0, 0.0, 1512.0, 944.0);
-        let panel = (280.0, 210.0);
+        let panel = (248.0, 210.0);
         let settings = Rect::new(300.0, 200.0, 715.0, 650.0);
         let (x, y) = place_beside(settings, panel, screen);
         assert_eq!(x, 300.0 + 715.0 + 12.0);
         assert_eq!(y, 200.0 + 650.0 - 64.0 - 210.0);
         let wide = Rect::new(700.0, 200.0, 715.0, 650.0);
-        assert_eq!(place_beside(wide, panel, screen).0, 700.0 - 12.0 - 280.0);
-        // A window as wide as the screen: inside the screen, over its sidebar on the left.
-        let full = Rect::new(0.0, 0.0, 1512.0, 944.0);
-        let (x, y) = place_beside(full, panel, screen);
-        assert_eq!(x, 12.0);
-        assert!(y >= 0.0 && y + 210.0 <= 944.0);
-        // The CI Mac (1024 wide, System Settings 723 wide at 150): over the sidebar, clear of the list's switches.
+        assert_eq!(place_beside(wide, panel, screen).0, 700.0 - 12.0 - 248.0);
+    }
+
+    #[test]
+    fn without_room_beside_it_never_covers_the_list() {
+        let panel = (248.0, 210.0);
+        // The CI Mac: 1024 wide, System Settings 723 wide at 150 (Cocoa y up). Over the sidebar, its right edge before
+        // the list (which starts about 223 in, where Mewla's icon and name begin).
         let small = Rect::new(0.0, 0.0, 1024.0, 768.0);
         let settings = Rect::new(150.0, 87.0, 723.0, 625.0);
         let (x, _) = place_beside(settings, panel, small);
-        assert_eq!(x, 162.0);
-        assert!(x + 280.0 < 150.0 + 723.0 - 300.0, "the panel covers the list's right side");
+        assert_eq!(x, 150.0 + SIDEBAR - 248.0);
+        assert!(x + 248.0 <= 150.0 + 223.0, "the panel covers the start of the list's rows");
+        // A window at the screen's left edge: no sidebar fit; below it where there is room.
+        let low = Rect::new(0.0, 300.0, 1024.0, 460.0);
+        let (x, y) = place_beside(low, panel, small);
+        assert!(y + 210.0 <= 300.0 - 12.0 + 0.5, "not below the window: {y}");
+        assert!(x >= 0.0 && x + 248.0 <= 1024.0);
+        // As tall as the screen and as wide: nowhere clear; the screen's left edge, inside it.
+        let full = Rect::new(0.0, 0.0, 1024.0, 768.0);
+        let (x, y) = place_beside(full, panel, small);
+        assert_eq!(x, 0.0);
+        assert!(y >= 0.0 && y + 210.0 <= 768.0);
+    }
+
+    #[test]
+    fn a_panel_the_person_moved_stays_where_they_put_it() {
+        assert!(!moved_by_person((100.0, 200.0), (100.0, 200.0)));
+        assert!(!moved_by_person((100.0, 200.0), (101.0, 199.0)));
+        assert!(moved_by_person((100.0, 200.0), (160.0, 200.0)));
+    }
+
+    #[test]
+    fn cant_find_mewla_is_open_where_it_is_missing_and_one_press_away_elsewhere() {
+        assert!(help_open(Listed::Missing));
+        assert!(!help_open(Listed::Off));
+        assert_eq!(copied_line(true), "Copied. Click + under the list, press ⇧⌘G, paste with ⌘V, press Return, then Open.");
+        assert!(copied_line(false).starts_with("Couldn't copy"));
+    }
+
+    #[test]
+    fn reset_says_what_it_removes_and_what_follows() {
+        let (title, body) = reset_confirm("Mewla", Permission::Accessibility, "ai.mewla");
+        assert_eq!(title, "Reset Mewla's Accessibility entry?");
+        assert!(body.contains("(ai.mewla)") && body.contains("Accessibility list") && body.contains("nothing else"));
+        assert!(body.contains("turn it on to allow Mewla again"));
+        let (title, _) = reset_confirm("Mewla Dev", Permission::ScreenRecording, "ai.mewla.dev");
+        assert_eq!(title, "Reset Mewla Dev's Screen & System Audio Recording entry?");
+        assert_eq!(GuideState::Replaced.id(), "replaced");
     }
 
     #[test]
     fn on_a_second_display_the_panel_goes_beside_settings_there() {
-        // The main display 1512 × 944 at the origin, a second 2560 × 1440 to its right (another scale: points alike).
         let main = Rect::new(0.0, 0.0, 1512.0, 944.0);
         let second = Rect::new(1512.0, -200.0, 2560.0, 1440.0);
         let settings = Rect::new(2000.0, 300.0, 715.0, 650.0);
         let screen = screen_of(settings, &[main, second]).unwrap();
         assert_eq!(screen, second);
-        let (x, _) = place_beside(settings, (280.0, 210.0), screen);
+        let (x, _) = place_beside(settings, (248.0, 210.0), screen);
         assert_eq!(x, 2000.0 + 715.0 + 12.0);
-        // Straddling both, its centre on the main one: the main one.
         let straddling = Rect::new(1000.0, 100.0, 715.0, 650.0);
         assert_eq!(screen_of(straddling, &[main, second]), Some(main));
-        // Off every screen: the main one, the panel kept inside it.
         assert_eq!(screen_of(Rect::new(9000.0, 9000.0, 100.0, 100.0), &[main, second]), Some(main));
         assert_eq!(screen_of(settings, &[]), None);
     }
