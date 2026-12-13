@@ -1,5 +1,6 @@
 package com.daoleno.mewla.terminal
 
+import android.annotation.TargetApi
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,6 +11,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Trace
 import android.text.InputType
 import android.view.ActionMode
@@ -20,6 +22,8 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -82,6 +86,15 @@ class TerminalView(context: Context, private val events: Events) : View(context)
   private var sessionRows = 0
   /** How the VT's grid is drawn in the area: scaled down and panned when it is the Session's larger one. */
   private var fit = TerminalFit.NONE
+  /**
+   * The keyboard is moving (its insets animation, from prepare to end). NSH moves the page's frames along the keyboard's
+   * curve, one frame at a time, so this view passes through every height in between: each one a grid for the Session,
+   * that is a resize of its program (SIGWINCH, a full redraw of a TUI like Codex) and a reset and replay from the
+   * computer, ten or more per opening (12-13). Meanwhile the grid stays as it was, drawn at full size
+   * (`TerminalFit.held`), and the size the view settles at is the one grid reported.
+   */
+  private var keyboardMoves = 0
+  private var holdGrid = false
   /** Content pixels the drawing is panned sideways (0..fit.maxPanX). */
   private var panX = 0f
   private var fontDp = 10f
@@ -156,6 +169,19 @@ class TerminalView(context: Context, private val events: Events) : View(context)
   /** The handle being dragged: 0 none, 1 start, 2 end. */
   private var dragging = 0
 
+  /** The program holds the screen (synchronized output): writes go into the VT, the view keeps what it showed. */
+  private var syncHeld = false
+  private val syncRelease = Runnable {
+    syncHeld = false
+    if (handle != 0L) pull(false)
+  }
+
+  private fun endSyncHold() {
+    if (!syncHeld) return
+    syncHeld = false
+    removeCallbacks(syncRelease)
+  }
+
   private val blink = object : Runnable {
     override fun run() {
       blinkOn = !blinkOn
@@ -168,6 +194,40 @@ class TerminalView(context: Context, private val events: Events) : View(context)
     isFocusable = true
     isFocusableInTouchMode = true
     setFontSize(10f)
+    // NSH's own callback (on its root view) lets the animation on to the views under it.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setWindowInsetsAnimationCallback(KeyboardMotion())
+  }
+
+  @TargetApi(Build.VERSION_CODES.R)
+  private inner class KeyboardMotion : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+    private fun ime(animation: WindowInsetsAnimation) = animation.typeMask and WindowInsets.Type.ime() != 0
+
+    override fun onPrepare(animation: WindowInsetsAnimation) {
+      if (!ime(animation)) return
+      keyboardMoves++
+      holdGrid = true
+    }
+
+    override fun onProgress(insets: WindowInsets, running: MutableList<WindowInsetsAnimation>) = insets
+
+    override fun onEnd(animation: WindowInsetsAnimation) {
+      if (!ime(animation) || keyboardMoves == 0) return
+      if (--keyboardMoves == 0) settle(width, height)
+    }
+  }
+
+  /**
+   * After the keyboard's motion: the grid is taken again once a frame has passed without this view's size changing
+   * (the page's frames may land a frame after the keyboard's own animation ends).
+   */
+  private fun settle(w: Int, h: Int) {
+    postOnAnimation {
+      if (keyboardMoves > 0 || !holdGrid) return@postOnAnimation
+      if (width != w || height != h) return@postOnAnimation settle(width, height)
+      holdGrid = false
+      relayout(width, height)
+      invalidate()
+    }
   }
 
   private fun textPaint(face: Typeface) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
@@ -255,6 +315,12 @@ class TerminalView(context: Context, private val events: Events) : View(context)
 
   private fun relayout(w: Int, h: Int) {
     if (w <= 0 || h <= 0 || cellW <= 0 || failed) return
+    // While the keyboard moves the grid stays (see `holdGrid`); only how it is drawn in the area follows.
+    if (holdGrid && handle != 0L && areaCols > 0) {
+      refit()
+      invalidate()
+      return
+    }
     val c = max(2, (w - padL - padR) / cellW)
     val r = max(2, (h - padT - padB) / cellH)
     val areaChanged = c != areaCols || r != areaRows
@@ -311,7 +377,8 @@ class TerminalView(context: Context, private val events: Events) : View(context)
   }
 
   private fun refit() {
-    fit = TerminalFit.of(innerW(), innerH(), cols, rows, cellW, cellH, TerminalFit.minScale(fontDp))
+    fit = if (holdGrid && sessionCols == 0) TerminalFit.held(innerW(), innerH(), cols, rows, cellW, cellH, cursorRow)
+    else TerminalFit.of(innerW(), innerH(), cols, rows, cellW, cellH, TerminalFit.minScale(fontDp))
     panX = panX.coerceIn(0f, fit.maxPanX)
     clampScroll()
     reportViewport()
@@ -345,7 +412,17 @@ class TerminalView(context: Context, private val events: Events) : View(context)
       Vt.nativeWriteBytes(handle, data.toByteArray(Charsets.UTF_8))
       Trace.endSection()
       Vt.nativeTakeClipboard(handle)?.let(events::copy)
-      pull(false)
+      // Synchronized output: the screen as it was stays until the program lets go (a TUI's clear and redraw, which
+      // can come in several writes, is never shown half done), or for `SYNC_MS` at most.
+      if (Vt.nativeSynchronized(handle)) {
+        if (!syncHeld) {
+          syncHeld = true
+          postDelayed(syncRelease, SYNC_MS)
+        }
+      } else {
+        endSyncHold()
+        pull(false)
+      }
       restartBlink()
     } finally {
       Trace.endSection()
@@ -354,6 +431,7 @@ class TerminalView(context: Context, private val events: Events) : View(context)
 
   /** A new attachment: the screen starts empty, at the area's grid. The history is the page's (`history`). */
   fun reset() {
+    endSyncHold()
     if (handle != 0L) Vt.nativeDestroyTerminal(handle)
     handle = 0L
     cols = 0
@@ -519,6 +597,8 @@ class TerminalView(context: Context, private val events: Events) : View(context)
       restartBlink()
     }
     decode(res) { row, line -> if (row < grid.size) grid[row] = line }
+    // A held grid keeps the cursor's row in sight as the program moves it.
+    if (holdGrid && sessionCols == 0 && areaCols > 0) refit()
     invalidate()
   }
 
@@ -842,6 +922,16 @@ class TerminalView(context: Context, private val events: Events) : View(context)
 
   override fun onDetachedFromWindow() {
     removeCallbacks(blink)
+    if (syncHeld) {
+      endSyncHold()
+      if (handle != 0L) pull(false)
+    }
+    // An animation cut off by leaving never ends here: the grid is taken as it is now.
+    keyboardMoves = 0
+    if (holdGrid) {
+      holdGrid = false
+      relayout(width, height)
+    }
     stopReportedFling()
     super.onDetachedFromWindow()
   }
@@ -1412,6 +1502,8 @@ class TerminalView(context: Context, private val events: Events) : View(context)
     /** Rows the scratch VT renders at a time. */
     const val PAGE = 64
     const val BLINK_MS = 600L
+    /** The longest the screen stays held for a program that set synchronized output and never reset it (Ghostty's sync_reset_ms, src/termio/Thread.zig). */
+    const val SYNC_MS = 1000L
     const val PINCH_SETTLE_MS = 600L
     /** A reported fling's travel, in pixels, either way: far more than any fling goes. */
     const val REPORTED_FLING_RANGE = 1_000_000

@@ -456,6 +456,12 @@ extern "C" bool mewla_vt_link(MewlaVt* vt, uint16_t col, uint16_t row, const uin
     });
 }
 
+extern "C" bool mewla_vt_synchronized(MewlaVt* vt)
+{
+    GhosttyTerminalModeConfig mode{GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, false};
+    return ghostty_terminal_get(vt->terminal, GHOSTTY_TERMINAL_DATA_MODE, &mode) == GHOSTTY_SUCCESS && mode.value;
+}
+
 extern "C" bool mewla_vt_focus(MewlaVt* vt, bool focused, const uint8_t** out, size_t* outLength)
 {
     *out = nullptr;

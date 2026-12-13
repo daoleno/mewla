@@ -87,6 +87,11 @@ JNIEXPORT jobjectArray JNICALL Java_com_daoleno_mewla_terminal_Vt_nativeFrame(JN
     return out;
 }
 
+// Whether the program holds the screen (synchronized output, TerminalVt.h mewla_vt_synchronized).
+JNIEXPORT jboolean JNICALL Java_com_daoleno_mewla_terminal_Vt_nativeSynchronized(JNIEnv*, jobject, jlong handle) {
+    return handle && mewla_vt_synchronized(vtOf(handle)) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jstring JNICALL Java_com_daoleno_mewla_terminal_Vt_nativeTakeClipboard(JNIEnv* env, jobject, jlong handle) {
     if (!handle) return nullptr;
     const uint8_t* data = nullptr;

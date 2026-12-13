@@ -86,6 +86,9 @@ bool mewla_vt_key(MewlaVt *vt, int32_t key, uint16_t mods, int32_t action, const
                   uint32_t unshifted, const uint8_t *_Nullable *_Nonnull out, size_t *out_length);
 /// Whether the program asked for mouse reports (then a plain drag is the program's, not a selection).
 bool mewla_vt_mouse_tracking(MewlaVt *vt);
+/// Whether the program holds the screen (synchronized output, mode 2026): what it writes until it lets go is one
+/// update, and a view shows the screen as it was before (Codex clears and redraws its screen this way on a resize).
+bool mewla_vt_synchronized(MewlaVt *vt);
 /// A mouse press, release or move (a GhosttyMouseAction; `button` a GhosttyMouseButton, 0 for none) at
 /// x, y pixels from the grid's top-left, as the bytes to send; false when the program does not report it.
 bool mewla_vt_mouse(MewlaVt *vt, int32_t action, int32_t button, uint16_t mods, double x, double y,

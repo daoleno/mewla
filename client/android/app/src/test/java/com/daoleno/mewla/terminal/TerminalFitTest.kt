@@ -54,4 +54,27 @@ class TerminalFitTest {
     assertEquals(1f, TerminalFit.minScale(4f))
     assertEquals(1f, TerminalFit.minScale(0f))
   }
+
+  // While the keyboard moves, the view keeps its grid (TerminalView.holdGrid): 40 rows in an area that is shrinking or growing.
+  @Test fun aHeldGridIsNeverScaled() {
+    val shorter = TerminalFit.held(areaW, 25 * cellH, 83, 40, cellW, cellH, cursorRow = 10)
+    assertEquals(1f, shorter.scale)
+    assertEquals(0f, shorter.maxPanX)
+    // The cursor's row is in sight, so the top stays where it was: the rows below it go under the area's bottom.
+    assertEquals(0f, shorter.topCut)
+  }
+
+  @Test fun aHeldGridKeepsTheCursorsRowInSight() {
+    // The prompt on the last row (a shell): the top rows go above the area, just enough for the cursor's row to show.
+    val fit = TerminalFit.held(areaW, 25 * cellH + 5, 83, 40, cellW, cellH, cursorRow = 39)
+    assertEquals(1f, fit.scale)
+    assertEquals(40f * cellH - (25 * cellH + 5), fit.topCut)
+    assertEquals(15f * cellH - 5, fit.topCut)
+  }
+
+  @Test fun aHeldGridInAGrowingAreaStaysAtTheTop() {
+    val fit = TerminalFit.held(areaW, 60 * cellH, 83, 40, cellW, cellH, cursorRow = 39)
+    assertEquals(1f, fit.scale)
+    assertEquals(0f, fit.topCut)
+  }
 }

@@ -15,6 +15,8 @@ internal object Vt {
   external fun nativeWriteBytes(handle: Long, data: ByteArray)
   /** [meta: IntArray, text: CharArray], TerminalVt.h's frame (see [Frame]). */
   external fun nativeFrame(handle: Long, forceFull: Boolean): Array<Any>?
+  /** The program holds the screen (synchronized output, mode 2026): its writes until it lets go are one update. */
+  external fun nativeSynchronized(handle: Long): Boolean
   /** The text a program copied (OSC 52 and the like) during the writes since the last call, once; null when none. */
   external fun nativeTakeClipboard(handle: Long): String?
   /** Pasted text (UTF-8) as the bytes for the program: framed for bracketed paste when it asked; null when nothing. */
