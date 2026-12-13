@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { confirmPairing, framesOf, item, paired, phoneHost } from "../testing/fixtures";
+import { confirmPairing, framesOf, item, paired, pairedTwo, phoneHost } from "../testing/fixtures";
 import { testComputer } from "../testing/pairing";
 
 // Mewla for Mac (platform macos): the app's computer is this Mac's daemon (`app.pairing`), the menu bar cat's
@@ -744,6 +744,45 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => given() || asks() > 1, { timeout: 4_000 }).catch(() => {});
     expect(given()).toBe(false);
     expect(asks()).toBe(1);
+  }, 40_000);
+
+  // REVIEW-8b48a13f0 3: Fix on this Mac, then a switch to another computer before the host answered. The guide asked
+  // here is this Mac's: its panel closes by its own id (never another's), the daemon is not told to follow it, and
+  // nothing watches it after.
+  test("This Mac: a switch to another computer while the host decides closes that guide's own panel and watches nothing", async () => {
+    const guides: unknown[] = [];
+    const posts: string[] = [];
+    let switched = false;
+    const status = { enabled: true, browser: { state: "ready", summary: "x" },
+      computer: { state: "permission", summary: "x", fix: "open_settings", permission: "screen_recording",
+        permissions: [{ id: "screen_recording", name: "Screen Recording", state: "off" }, { id: "accessibility", name: "Accessibility", state: "granted" }] } };
+    const base = macHost({ open: "computer" });
+    // The host's handler switches while it holds the answer: the harness waits for a press's host calls to settle.
+    let app!: Awaited<ReturnType<typeof open>>;
+    app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: pairedTwo,
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => {
+        guides.push(data);
+        if (!(data && typeof data === "object" && "permission" in data)) return null;
+        // The person switches to Lab while this Mac's host decides; then the host answers.
+        return (async () => {
+          await app.host.send("links.open", { url: "mewla://brain/work/w-q?serverId=s2" });
+          switched = true;
+          return { step: "turn_on", listed: "off", guide: 5 };
+        })();
+      } } },
+      network: {
+        "GET http://127.0.0.1:1/agent-use": () => json(status),
+        "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => { posts.push(request.body ?? ""); return json(status); },
+      },
+    });
+    await app.waitFor("id:fix-screen-button", { timeout: 15_000 });
+    await app.press("id:fix-screen-button");
+    await app.waitUntil(() => switched, { timeout: 5_000 });
+    await app.waitUntil(() => guides.some((data) => JSON.stringify(data) === JSON.stringify({ close: 5 })), { timeout: 5_000 });
+    await app.wait(4_000);
+    expect(guides).toEqual([{ permission: "screen_recording" }, { close: 5 }]);
+    expect(posts.some((body) => body.includes('"follow"'))).toBe(false);
   }, 40_000);
 
   // The guide's other ways through, on the same fake computer: a host that fails, and Brain's card on this Mac. (Two
