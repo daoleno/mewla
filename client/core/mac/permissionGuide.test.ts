@@ -108,8 +108,9 @@ function rig(options: { grants?: Array<Read | Error | Promise<Read>>; hosts?: Ar
         inFlight--;
       }
     },
+    // The host's word on the guide: the scripted ones, then the last again; none scripted, the guide goes on (shown).
     async host() {
-      return hosts.length ? hosts.shift()! : hosts.length === 0 && options.hosts?.length ? options.hosts.at(-1)! : null;
+      return hosts.length ? hosts.shift()! : options.hosts?.length ? options.hosts.at(-1)! : { state: "shown", dialog: false, settings: true };
     },
     current: options.current ?? (() => true),
     sleep: async (ms) => {
@@ -191,6 +192,56 @@ describe("watching a guide until the grant is in effect", () => {
     release(read("granted"));
     expect(await watching).toBe("closed");
     expect(r.log.given).toEqual([]);
+  });
+
+  // REVIEW-8b48a13f0 3: a host that names its guides could not say, right after the grant read, whether the person had
+  // closed the panel: that is no word that they had not. The watch asks again next time, and resumes once at most.
+  describe("the host could not confirm the guide right after the grant read", () => {
+    const shownNow: HostGuide = { state: "shown", dialog: false, settings: true };
+    const scripted = (answers: Array<HostGuide | Error>) => {
+      const r = rig({ grants: [read("granted"), read("granted"), read("granted"), read("granted")] });
+      const left = [...answers];
+      r.readers.host = async () => {
+        const next = left.length ? left.shift()! : shownNow;
+        if (next instanceof Error) throw next;
+        return next;
+      };
+      return r;
+    };
+    test("then closed: nothing resumes", async () => {
+      const r = scripted([shownNow, new Error("host busy"), { state: "closed", dialog: false, settings: true }]);
+      expect(await watchGuide(asked, r.readers, r.callbacks)).toBe("closed");
+      expect(r.log.given).toEqual([]);
+    });
+    test("then replaced: nothing resumes", async () => {
+      const r = scripted([shownNow, new Error("host busy"), { state: "replaced", dialog: false, settings: false }]);
+      expect(await watchGuide(asked, r.readers, r.callbacks)).toBe("replaced");
+      expect(r.log.given).toEqual([]);
+    });
+    test("then still the guide: resumes once", async () => {
+      const r = scripted([shownNow, new Error("host busy"), shownNow, shownNow]);
+      expect(await watchGuide(asked, r.readers, r.callbacks)).toBe("given");
+      expect(r.log.given).toEqual(["granted"]);
+    });
+    test("never able to say: no resume, and the watch ends at its limit", async () => {
+      const r = rig({ grants: Array.from({ length: 20 }, () => read("granted")) });
+      r.readers.host = async () => {
+        throw new Error("host gone");
+      };
+      expect(await watchGuide(asked, r.readers, r.callbacks, { limit: 9_000 })).toBe("limit");
+      expect(r.log.given).toEqual([]);
+    });
+    test("an older host, which names no guides, is not asked: the grant alone resumes, once", async () => {
+      const r = rig({ grants: [read("granted")] });
+      let asks = 0;
+      r.readers.host = async () => {
+        asks++;
+        throw new Error("no such call");
+      };
+      expect(await watchGuide({ step: "turn_on", listed: "off", guide: null }, r.readers, r.callbacks)).toBe("given");
+      expect(r.log.given).toEqual(["granted"]);
+      expect(asks).toBe(0);
+    });
   });
 
   test("granted after System Settings closed by itself (the grant, then Settings quit) still resumes, once", async () => {

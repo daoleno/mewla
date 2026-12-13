@@ -157,10 +157,19 @@ export async function watchGuide<S>(
     if (!readers.current()) return "stale";
     if (guideDone(read.state)) {
       // The read may have been out while the person closed the panel or pressed again: the host says, before anything
-      // resumes. (A host that does not say: the grant alone, as before.)
-      const now = answer?.guide == null ? null : await readers.host().catch(() => null);
-      if (!readers.current()) return "stale";
-      if (now?.state === "closed" || now?.state === "replaced") return now.state;
+      // resumes. A host that names its guides but cannot say now has not said the guide goes on: ask again next time
+      // (the limit ends it). An older host, naming none, is not asked: the grant alone, as before.
+      if (answer?.guide != null) {
+        let now: HostGuide | null;
+        try {
+          now = await readers.host();
+        } catch {
+          continue;
+        }
+        if (!readers.current()) return "stale";
+        if (now?.state === "closed" || now?.state === "replaced") return now.state;
+        if (!now) continue;
+      }
       callbacks.given(read.status);
       return "given";
     }
