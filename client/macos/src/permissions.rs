@@ -383,17 +383,12 @@ impl Actions {
 
 static GUIDE_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// The guide open now, as the app reads it from any thread.
-struct Live {
-    id: u64,
-    state: GuideState,
-    dialog: bool,
-    settings: bool,
-}
+/// Every guide by id (permission_flow::Guides), read from any thread.
+static GUIDES: Mutex<flow::Guides> = Mutex::new(flow::Guides::new());
 
-static LIVE: Mutex<Option<Live>> = Mutex::new(None);
-/// How the last guides ended, newest last (a few: an id the app no longer watches is dropped).
-static ENDED: Mutex<Vec<(u64, GuideState)>> = Mutex::new(Vec::new());
+fn guides() -> std::sync::MutexGuard<'static, flow::Guides> {
+    GUIDES.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// A new guide's id, for one Allow or Fix.
 pub fn next_id() -> u64 {
@@ -401,28 +396,17 @@ pub fn next_id() -> u64 {
 }
 
 fn end_id(id: u64, state: GuideState) {
-    let mut ended = ENDED.lock().unwrap_or_else(|e| e.into_inner());
-    ended.retain(|(other, _)| *other != id);
-    ended.push((id, state));
-    let extra = ended.len().saturating_sub(16);
-    ended.drain(..extra);
+    guides().end(id, state);
 }
 
 /// How guide `id` stands: its state, whether macOS's dialog is on screen and whether System Settings is.
 pub fn status(id: u64) -> (GuideState, bool, bool) {
-    if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-        && live.id == id
-    {
-        return (live.state, live.dialog, live.settings);
-    }
-    let ended = ENDED.lock().unwrap_or_else(|e| e.into_inner());
-    let state = ended.iter().rev().find(|(other, _)| *other == id).map(|(_, state)| *state).unwrap_or(GuideState::Replaced);
-    (state, false, false)
+    guides().status(id)
 }
 
 /// Guide `id` is under way (deciding its step): it reads waiting from now on, before its panel is there.
 pub fn begin(id: u64) {
-    set_live(id, GuideState::Waiting);
+    guides().begin(id);
 }
 
 // --- The panel -------------------------------------------------------------------------------------------------------
@@ -480,6 +464,10 @@ const HINT: &str = "Drag the icon above into the list. Without a drag: Copy, the
 /// only where the step does: after macOS's request its dialog leads, and the panel comes up beside System Settings once
 /// that window is there, or by itself once no dialog of macOS's is on screen.
 pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step, id: u64) {
+    if !guides().may_show(id) {
+        log::warn!("permission guide: {id} for {permission:?} decided after a later press; it shows nothing");
+        return;
+    }
     if step == Step::Granted {
         if open_for() == Some(permission) {
             close_as(GuideState::Given);
@@ -496,7 +484,9 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step, id: u64) 
         let state = if step.opens_settings() { GuideState::Shown } else { GuideState::Waiting };
         GUIDE.with(|cell| {
             if let Some(guide) = cell.borrow_mut().as_mut() {
-                end_id(guide.id, GuideState::Replaced);
+                if guide.id != id {
+                    end_id(guide.id, GuideState::Replaced);
+                }
                 guide.id = id;
                 guide.started = Instant::now();
                 guide.seen = None;
@@ -642,11 +632,7 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step, id: u64) 
 }
 
 fn set_live(id: u64, state: GuideState) {
-    let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-    match live.as_mut() {
-        Some(now) if now.id == id => now.state = state,
-        _ => *live = Some(Live { id, state, dialog: false, settings: false }),
-    }
+    guides().set(id, state, None);
 }
 
 /// The panel's words and controls for where Mewla stands, laid out bottom up; the panel keeps its top where it was.
@@ -839,10 +825,6 @@ fn close_as(state: GuideState) {
             guide.alive.store(false, Ordering::Relaxed);
             guide.panel.orderOut(None);
             end_id(guide.id, state);
-            let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
-            if live.as_ref().is_some_and(|l| l.id == guide.id) {
-                *live = None;
-            }
             log::warn!("permission guide: panel {} {}", guide.id, state.id());
         }
     });
@@ -902,13 +884,7 @@ fn tick() {
         let window = settings_window();
         let dialog = dialog_up();
         guide.settings_now = window.is_some();
-        if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
-            && live.id == guide.id
-        {
-            live.dialog = dialog;
-            live.settings = window.is_some();
-            live.state = if guide.shown { GuideState::Shown } else { GuideState::Waiting };
-        }
+        guides().set(guide.id, if guide.shown { GuideState::Shown } else { GuideState::Waiting }, Some((dialog, window.is_some())));
         say(guide, now);
         // The person moved it: it stays where they put it from now on.
         if let Some(placed) = guide.placed

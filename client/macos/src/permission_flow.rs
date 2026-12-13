@@ -323,6 +323,88 @@ impl GuideState {
     }
 }
 
+/// The guide open now, as the app reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveGuide {
+    pub id: u64,
+    pub state: GuideState,
+    /// macOS's dialog on screen.
+    pub dialog: bool,
+    /// System Settings' window on screen.
+    pub settings: bool,
+}
+
+/// Every guide by id: the one under way and how the last few ended. Ids are given in press order, but a press's step
+/// is decided off the main thread (macOS's request waits up to 2 s), so decisions can come back out of order: one
+/// older than the newest press never takes the panel (`may_show`), it ends replaced, and the newest goes on.
+#[derive(Debug, Default)]
+pub struct Guides {
+    newest: u64,
+    live: Option<LiveGuide>,
+    ended: Vec<(u64, GuideState)>,
+}
+
+/// How many ended guides are remembered (an id the app no longer watches is dropped).
+const ENDED_KEPT: usize = 16;
+
+impl Guides {
+    pub const fn new() -> Guides {
+        Guides { newest: 0, live: None, ended: Vec::new() }
+    }
+
+    /// A press: guide `id` under way, waiting, from now on; it is the newest.
+    pub fn begin(&mut self, id: u64) {
+        self.newest = self.newest.max(id);
+        self.live = Some(LiveGuide { id, state: GuideState::Waiting, dialog: false, settings: false });
+    }
+
+    /// Whether guide `id`, decided, may show its panel: not when a later press came meanwhile (it ends replaced).
+    pub fn may_show(&mut self, id: u64) -> bool {
+        if id < self.newest {
+            self.end(id, GuideState::Replaced);
+            return false;
+        }
+        true
+    }
+
+    pub fn end(&mut self, id: u64, state: GuideState) {
+        self.ended.retain(|(other, _)| *other != id);
+        self.ended.push((id, state));
+        let extra = self.ended.len().saturating_sub(ENDED_KEPT);
+        self.ended.drain(..extra);
+        if self.live.is_some_and(|live| live.id == id) {
+            self.live = None;
+        }
+    }
+
+    /// The guide open now reads `state` (and what is on screen, where known): only if it is still `id`.
+    pub fn set(&mut self, id: u64, state: GuideState, on_screen: Option<(bool, bool)>) {
+        match self.live.as_mut() {
+            Some(live) if live.id == id => {
+                live.state = state;
+                if let Some((dialog, settings)) = on_screen {
+                    live.dialog = dialog;
+                    live.settings = settings;
+                }
+            }
+            _ if id >= self.newest => {
+                let (dialog, settings) = on_screen.unwrap_or((false, false));
+                self.live = Some(LiveGuide { id, state, dialog, settings });
+            }
+            _ => {}
+        }
+    }
+
+    /// How guide `id` stands: (state, dialog, settings). One not known any more reads replaced.
+    pub fn status(&self, id: u64) -> (GuideState, bool, bool) {
+        if let Some(live) = self.live.filter(|live| live.id == id) {
+            return (live.state, live.dialog, live.settings);
+        }
+        let state = self.ended.iter().rev().find(|(other, _)| *other == id).map(|(_, state)| *state).unwrap_or(GuideState::Replaced);
+        (state, false, false)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -501,5 +583,43 @@ mod tests {
     fn window_server_frames_turn_into_cocoa_frames() {
         let cocoa = cocoa_rect(Rect::new(10.0, 40.0, 700.0, 600.0), 944.0);
         assert_eq!(cocoa, Rect::new(10.0, 944.0 - 40.0 - 600.0, 700.0, 600.0));
+    }
+    #[test]
+    fn an_older_press_decided_late_never_takes_the_panel_from_the_newest() {
+        // A, B, A: three presses; the first A's step (macOS's request, a 2 s wait) comes back last.
+        let mut guides = Guides::new();
+        for id in 1..=3 {
+            guides.begin(id);
+        }
+        assert!(guides.may_show(3));
+        guides.set(3, GuideState::Shown, Some((false, true)));
+        assert!(!guides.may_show(2));
+        assert!(!guides.may_show(1));
+        assert_eq!(guides.status(3), (GuideState::Shown, false, true));
+        assert_eq!(guides.status(1).0, GuideState::Replaced);
+        assert_eq!(guides.status(2).0, GuideState::Replaced);
+        // A late write for an old guide changes nothing.
+        guides.set(1, GuideState::Shown, Some((true, false)));
+        assert_eq!(guides.status(3), (GuideState::Shown, false, true));
+    }
+
+    #[test]
+    fn a_guide_reads_waiting_from_its_press_and_how_it_ended_after() {
+        let mut guides = Guides::new();
+        guides.begin(1);
+        assert_eq!(guides.status(1), (GuideState::Waiting, false, false));
+        guides.set(1, GuideState::Shown, None);
+        guides.end(1, GuideState::Closed);
+        assert_eq!(guides.status(1), (GuideState::Closed, false, false));
+        // The same id ending again (a confirmed Reset re-shows it) keeps one entry, the last.
+        guides.end(1, GuideState::Given);
+        assert_eq!(guides.status(1).0, GuideState::Given);
+        for id in 2..40 {
+            guides.begin(id);
+            guides.end(id, GuideState::Ended);
+        }
+        assert_eq!(guides.status(39).0, GuideState::Ended);
+        // Long gone: replaced, so whoever still watches it stops.
+        assert_eq!(guides.status(1).0, GuideState::Replaced);
     }
 }
