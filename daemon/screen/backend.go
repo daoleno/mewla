@@ -94,6 +94,11 @@ type Permission struct {
 	// PermissionMissing or PermissionRestart); empty where the system can't
 	// tell (not a Mac).
 	State string `json:"state,omitempty"`
+	// RestartFor is why a PermissionRestart waits (restartReason): "grant",
+	// given and in effect for a new process; "update", an update replaced the
+	// app the host runs, so nothing reads right until Mewla starts again,
+	// given or not. Empty for any other state.
+	RestartFor string `json:"restart_for,omitempty"`
 }
 
 // A permission's state, as macOS holds it for Mewla.
@@ -127,6 +132,22 @@ func underReplacedHost(state string, replaced bool) string {
 		return PermissionRestart
 	}
 	return state
+}
+
+// restartReason is why a grant reads PermissionRestart: base is where it
+// stands for this process (permissionState), state what it reads after a
+// replaced host (underReplacedHost). "grant" only where it was given before
+// the host was considered; "update" where only the replaced host makes it wait,
+// which says nothing of whether it is given.
+func restartReason(base, state string) string {
+	switch {
+	case state != PermissionRestart:
+		return ""
+	case base == PermissionRestart:
+		return "grant"
+	default:
+		return "update"
+	}
 }
 
 // permissionState is where one grant stands: own is this process's answer,

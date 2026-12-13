@@ -1,0 +1,144 @@
+import { describe, expect, test } from "bun:test";
+import { afterCheck, followRestart, restartTryFor, restartTryWords, type RestartIO, type RestartReading, type RestartTry } from "./restartFollow";
+import type { GrantState } from "../settings/macGrants";
+
+type R = RestartReading<string>;
+const reading = (state: GrantState, started = "p1"): R => ({ state, started, status: `${state}@${started}` });
+const away = () => new Error("daemon restarting");
+
+/** A daemon scripted read by read (a reading, or away), its answer to the request, and the person still here or not. */
+function rig(options: { answer?: R | Error; reads?: Array<R | Error>; current?: () => boolean }) {
+  const reads = [...(options.reads ?? [])];
+  let clock = 0;
+  const log = { requests: 0, reads: 0, most: 0, inFlight: 0, back: 0 };
+  const io: RestartIO<string> = {
+    async request() {
+      log.requests++;
+      if (options.answer instanceof Error) throw options.answer;
+      return options.answer ?? reading("restart");
+    },
+    async read() {
+      log.reads++;
+      log.inFlight++;
+      log.most = Math.max(log.most, log.inFlight);
+      try {
+        const next = reads.length ? reads.shift()! : (options.reads?.at(-1) ?? reading("restart"));
+        if (next instanceof Error) throw next;
+        return next;
+      } finally {
+        log.inFlight--;
+      }
+    },
+    current: options.current ?? (() => true),
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    now: () => clock,
+  };
+  return { io, log, onBack: () => log.back++ };
+}
+
+describe("Restart Mewla, followed to what it did", () => {
+  test("away, then a new process that reads granted: in effect, from that reading only", async () => {
+    const r = rig({ reads: [reading("restart"), away(), away(), reading("granted", "p2")] });
+    const end = await followRestart(r.io, { onBack: r.onBack });
+    expect(end).toEqual({ end: "in_effect", status: "granted@p2", started: "p2" });
+    expect(r.log.requests).toBe(1);
+    expect(r.log.back).toBe(1);
+  });
+
+  test("the daemon's own answer (before it restarts) and readings of the same process are not the restart", async () => {
+    // The request answers restart; the same process reads restart until the bound: no sign it restarted.
+    const r = rig({ reads: [reading("restart", "p1")] });
+    const end = await followRestart(r.io, { limit: 10_000 });
+    expect(end.end).toBe("unconfirmed");
+    expect(r.log.requests).toBe(1);
+    expect(r.log.most).toBe(1);
+  });
+
+  test("a new process that still waits: still_waiting, at once (no waiting out the bound, no second request)", async () => {
+    for (const reads of [[away(), reading("restart", "p1")], [reading("restart", "p2")]]) {
+      const r = rig({ reads });
+      const end = await followRestart(r.io);
+      expect(end.end).toBe("still_waiting");
+      expect(r.log.reads).toBe(reads.length);
+      expect(r.log.requests).toBe(1);
+    }
+  });
+
+  test("an older daemon (no process named) restarting faster than a read: unconfirmed, never in effect", async () => {
+    const old = (state: GrantState): R => ({ state, status: state });
+    const r = rig({ answer: old("restart"), reads: [old("restart")] });
+    expect((await followRestart(r.io, { limit: 5_000 })).end).toBe("unconfirmed");
+  });
+
+  test("after an update, not given: it reads off, the row's guide takes over", async () => {
+    const r = rig({ reads: [away(), reading("off", "p2")] });
+    expect(await followRestart(r.io)).toEqual({ end: "changed", status: "off@p2", started: "p2" });
+  });
+
+  test("away to the bound: no_answer, never a reading of not allowed", async () => {
+    const r = rig({ reads: [away()] });
+    const end = await followRestart(r.io, { limit: 10_000 });
+    expect(end).toEqual({ end: "no_answer" });
+  });
+
+  test("the request fails: failed, with its reason, and nothing read", async () => {
+    const r = rig({ answer: new Error("restart Mewla: exit status 1") });
+    const end = await followRestart(r.io);
+    expect(end.end).toBe("failed");
+    expect(String(end.error)).toContain("exit status 1");
+    expect(r.log.reads).toBe(0);
+  });
+
+  test("the person moved on (another computer, away and back, the page gone) while it waits: stale, whatever comes back", async () => {
+    let here = true;
+    const r = rig({ reads: [away(), reading("granted", "p2")], current: () => here });
+    const following = followRestart({ ...r.io, read: async () => { here = false; return r.io.read(); } });
+    expect((await following).end).toBe("stale");
+    // Moved on before the request answered: stale too, even for a failure.
+    let there = true;
+    const f = rig({ answer: new Error("boom"), current: () => there });
+    expect((await followRestart({ ...f.io, request: async () => { there = false; return f.io.request(); } })).end).toBe("stale");
+  });
+});
+
+describe("what a try leaves on the row", () => {
+  const tried = (end: RestartTry["end"], started = "p1"): RestartTry => ({ serverId: "s1", switches: 3, permission: "screen_recording", end, started });
+
+  test("applies to the same computer, switch, permission, and only while the grant still waits", () => {
+    const at = { serverId: "s1", switches: 3, permission: "screen_recording", state: "restart" as const };
+    expect(restartTryFor(tried("unconfirmed"), at)?.end).toBe("unconfirmed");
+    expect(restartTryFor(tried("unconfirmed"), { ...at, serverId: "s2" })).toBeNull();
+    expect(restartTryFor(tried("unconfirmed"), { ...at, switches: 4 })).toBeNull();
+    expect(restartTryFor(tried("unconfirmed"), { ...at, permission: "accessibility" })).toBeNull();
+    expect(restartTryFor(tried("unconfirmed"), { ...at, state: "granted" })).toBeNull();
+    expect(restartTryFor(null, at)).toBeNull();
+  });
+
+  test("Check again: a new process still waiting is the restart done; off or granted ends the try", () => {
+    expect(afterCheck(tried("unconfirmed"), { state: "restart", started: "p2" })?.end).toBe("still_waiting");
+    expect(afterCheck(tried("unconfirmed"), { state: "restart", started: "p1" })?.end).toBe("unconfirmed");
+    expect(afterCheck(tried("no_answer"), { state: "restart", started: "p1" })?.end).toBe("unconfirmed");
+    expect(afterCheck(tried("still_waiting"), { state: "granted", started: "p2" })).toBeNull();
+    expect(afterCheck(tried("failed"), { state: "off", started: "p1" })).toBeNull();
+  });
+
+  test("each end has a short line and a step that is not Restart Mewla again (but after a failed request)", () => {
+    const here = { thisMac: true, name: "Desk" };
+    const lab = { thisMac: false, name: "Lab" };
+    expect(restartTryWords(tried("still_waiting"), here)).toMatchObject({ button: "Open System Settings", next: "guide" });
+    expect(restartTryWords(tried("still_waiting"), lab)).toMatchObject({ button: "Open on Lab", next: "guide" });
+    expect(restartTryWords(tried("still_waiting"), lab).line).toContain("on Lab");
+    expect(restartTryWords(tried("unconfirmed"), here)).toMatchObject({ button: "Check again", next: "check" });
+    expect(restartTryWords(tried("no_answer"), lab).line).toBe("Lab hasn't answered since Mewla restarted. Check again once it's back.");
+    expect(restartTryWords({ ...tried("failed"), reason: "exit status 1" }, here)).toMatchObject({ button: "Try again", next: "restart" });
+    for (const end of ["still_waiting", "unconfirmed", "no_answer", "failed"] as const) {
+      for (const where of [here, lab]) {
+        const { line } = restartTryWords(tried(end), where);
+        // Never "allowed" while the grant waits; never not allowed for a computer away.
+        expect(line).not.toMatch(/(?<!not )\ballowed\b|not allowed/i);
+      }
+    }
+  });
+});

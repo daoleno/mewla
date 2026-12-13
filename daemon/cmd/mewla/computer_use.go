@@ -62,10 +62,10 @@ func accessibilityGranted(status agentuse.ComputerStatus) bool {
 // grant the screen needs and where it stands.
 func computerStatus(ctx context.Context, s *screen.Service) agentuse.ComputerStatus {
 	capability, err := s.AgentReady(ctx)
-	status := computerLine(s, capability, err)
+	status := withProcess(computerLine(s, capability, err))
 	for _, p := range capability.Permissions {
 		if p.State != "" {
-			status.Permissions = append(status.Permissions, agentuse.ComputerGrant{ID: p.ID, Name: p.Name, State: p.State})
+			status.Permissions = append(status.Permissions, agentuse.ComputerGrant{ID: p.ID, Name: p.Name, State: p.State, RestartFor: p.RestartFor})
 		}
 	}
 	return status
@@ -88,7 +88,7 @@ func computerLine(s *screen.Service, capability screen.Capability, err error) ag
 	case errors.Is(err, screen.ErrPermissions):
 		for _, p := range capability.Permissions {
 			if !p.Granted {
-				status = agentuse.ComputerStatus{State: agentuse.ComputerPermission, Summary: "Mewla needs " + p.Name + " on this computer for agents to use the screen."}
+				status = agentuse.ComputerStatus{State: agentuse.ComputerPermission, Summary: permissionSummary(p)}
 				if p.CanOpen {
 					status.Fix, status.Permission = agentuse.FixOpenSettings, p.ID
 				}
@@ -320,4 +320,30 @@ func runComputerMCP(args []string, stderr io.Writer) error {
 		return relay(batch)
 	})
 	return server.Run(ctx, &mcp.StdioTransport{})
+}
+
+// permissionSummary is the computer's line for the first grant agents lack: a
+// grant waiting for Mewla to start again says so (given, or after an update
+// only that Mewla must start again), never that Mewla needs it.
+func permissionSummary(p screen.Permission) string {
+	if p.State == screen.PermissionRestart {
+		if p.RestartFor == "grant" {
+			return p.Name + " is allowed on this computer; agents can use the screen once Mewla restarts."
+		}
+		if p.RestartFor == "update" {
+			return "Mewla was updated on this computer; it reads " + p.Name + " once Mewla restarts."
+		}
+		return "Agents can use the screen once Mewla restarts on this computer."
+	}
+	return "Mewla needs " + p.Name + " on this computer for agents to use the screen."
+}
+
+// processStarted is when this daemon process started.
+var processStarted = time.Now()
+
+// withProcess names this process in a computer status (Started): the app's
+// Restart Mewla reads it before and after, a new value being the restart.
+func withProcess(status agentuse.ComputerStatus) agentuse.ComputerStatus {
+	status.Started = processStarted.UTC().Format(time.RFC3339Nano)
+	return status
 }

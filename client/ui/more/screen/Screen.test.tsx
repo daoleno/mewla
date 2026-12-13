@@ -107,6 +107,28 @@ describe("Screen: setup", () => {
     await app.waitUntil(() => opened(app).length > 0, { timeout: 8_000 });
   });
 
+  // REVIEW-919a184d9: the restart happens (away, then answering again) and the grant still waits: Screen says so and
+  // its step is System Settings on that computer, not Restart Mewla again.
+  test("Restart Mewla that leaves the grant waiting says so, and its step opens settings there", async () => {
+    const waiting = { ...base, ready: false, can_restart: true, permissions: [{ id: "rec", name: "Screen Recording", granted: false, can_open: true, restart_required: true, state: "restart" }] };
+    let away = 0;
+    const app = await open(HARNESS, options({
+      [`GET ${SCREEN}`]: () => (away > 0 ? (away--, { status: 503, body: "restarting" }) : json(waiting)),
+      [`POST ${SCREEN}`]: (request) => {
+        if (JSON.parse(String(request.body)).action === "restart") away = 2;
+        return json(waiting);
+      },
+    }));
+    await app.waitFor("id:screen-restart");
+    await app.press("id:screen-restart");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("restarted and still can't use it")), { timeout: 20_000 });
+    expect(app.texts()).not.toContain("Restart Mewla");
+    expect(posted(app, SCREEN)).toEqual([{ action: "restart" }]);
+    await app.press("id:screen-restart");
+    await app.waitUntil(() => posted(app, SCREEN).some((body) => (body as { action?: string }).action === "open_settings"), { timeout: 5_000 });
+    expect(posted(app, SCREEN).filter((body) => (body as { action?: string }).action === "restart").length).toBe(1);
+  }, 40_000);
+
   test("a Linux computer without a screen offers the virtual screen, which it keeps", async () => {
     const app = await open(HARNESS, options({
       [`GET ${SCREEN}`]: json({ ...base, supported: false, platform: "linux", ready: false }),

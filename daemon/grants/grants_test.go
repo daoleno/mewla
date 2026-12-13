@@ -272,6 +272,36 @@ func TestActionsOpenSettingsAndNotNow(t *testing.T) {
 	}
 }
 
+// Mewla for Mac's own guide opened the way on this Mac: the card is opened, and
+// the daemon opens nothing under macOS's dialog.
+func TestActionOpenedMarksTheCardWithoutOpening(t *testing.T) {
+	r := newRig()
+	ctx := context.Background()
+	res, _ := r.m.Need(ctx, ScreenRecording, "A Worker needs to see the screen.")
+	event, err := r.m.Act(ctx, res.Card.ID, ActionOpened)
+	if err != nil || event.Status != "opened" || event.GrantPermission != ScreenRecording {
+		t.Fatalf("%+v %v", event, err)
+	}
+	if len(r.backend.opened) != 0 {
+		t.Fatalf("the daemon opened %v as well", r.backend.opened)
+	}
+	// Again, and then Open System Settings from a phone: that one opens.
+	if event, _ = r.m.Act(ctx, res.Card.ID, ActionOpened); event.Status != "opened" {
+		t.Fatalf("%+v", event)
+	}
+	if _, err := r.m.Act(ctx, res.Card.ID, ActionOpenSettings); err != nil || len(r.backend.opened) != 1 {
+		t.Fatalf("err %v, opened %v", err, r.backend.opened)
+	}
+	// A sealed card takes neither.
+	if _, err := r.m.Act(ctx, res.Card.ID, ActionNotNow); err != nil {
+		t.Fatal(err)
+	}
+	var conflict *ConflictError
+	if _, err := r.m.Act(ctx, res.Card.ID, ActionOpened); !errors.As(err, &conflict) {
+		t.Fatalf("opened on a sealed card: %v", err)
+	}
+}
+
 // runOnce is one pass of Run over the open cards.
 func (r *rig) pass() {
 	for _, card := range r.m.open() {

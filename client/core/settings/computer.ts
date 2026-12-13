@@ -32,6 +32,8 @@ export interface AgentUseStatus {
     agents?: { worker: string; name?: string; since: string }[];
     /** Each operating-system grant the screen needs (a Mac's), read afresh. */
     permissions?: ComputerGrant[];
+    /** When the daemon process that answered started: a new value after Restart Mewla is the restart (older: absent). */
+    started?: string;
   };
 }
 

@@ -19,8 +19,7 @@ import { appUpdateOwner } from "../update/update";
 import { appUpdateMenuItem } from "./appUpdateMenu";
 import { grantRequestAction } from "../../core/screen/grantRequest";
 import { getAgentUse } from "../../core/settings/computer";
-import { grantOf } from "../../core/settings/macGrants";
-import { allowGrant } from "./permissionGuide";
+import { guidePermission } from "./permissionGuide";
 import { isMacApp, isThisMac, joinLocalDaemon, localProblem, MAC_TITLE_BAR, showMainWindow } from "./local";
 import { MENU_BAR_CLIPS, MENU_BAR_IMAGES } from "./menubarImages";
 import { startMacMenus } from "./menus";
@@ -30,6 +29,7 @@ import { offerShortcutOnce, openShortcutOffer, startQuickChatShortcut } from "./
 import { openPairPhone } from "./PairPhone";
 import { openPerch, PERCH, sendToBrain, togglePerch } from "./Perch";
 import { relayProof } from "./relayProof";
+import { bridgeProof } from "./bridgeProof";
 import { openChatPath } from "../chat/links";
 import { sessionFileStartedAt } from "../../core/files/sessionFilePreview";
 import { startRunCard } from "./RunCard";
@@ -46,7 +46,7 @@ const perchShortcut = macShortcut;
 
 const LOGIN_DEFAULT_KEY = "mewla:mac:start_at_login_default";
 
-type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility" } };
+type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility"; bridge?: boolean } };
 
 /** The menu bar cat's clip playing: the arc while Brain's turn runs, or a reaction once; its frame and its time. */
 type Playing = { clip: "arc" | MenuBarReaction; frame: number; ms: number };
@@ -347,6 +347,7 @@ export function startMac(): void {
           // Never in a release app: it pairs a code with no confirmation (security review 11-23, finding 6).
           if (script.relay && !params.release) void relayProof(script.relay);
           if (script.allow) void allowProof(script.allow);
+          if (script.bridge) void bridgeProof();
           if (script.minimize) setTimeout(() => { Window.get("main")?.minimize(); console.log("dev script: minimized"); }, script.minimize * 1000);
           // `close` seconds later the window closes as its close button closes it (macos-app.yml: a hand-over keeps it closed).
           if (script.close) setTimeout(() => { Window.get("main")?.hide(); console.log("dev script: closed"); }, script.close * 1000);
@@ -442,8 +443,9 @@ function imageInputLog(): void {
 }
 
 /**
- * The permission flow's proof (macos-permissions.yml): Privacy & access's Allow for one grant (the panel beside System
- * Settings, the daemon following the grant), then every state the daemon reads for the grants, as it changes.
+ * The permission flow's proof (macos-permissions.yml, macos-permission-guide.yml): Privacy & access's Allow for one grant
+ * (the host's guide: macOS's own request first, else System Settings with the panel; the daemon following the grant),
+ * the step the host answered, then every state the daemon reads for the grants, as it changes.
  */
 async function allowProof(permission: "screen_recording" | "accessibility"): Promise<void> {
   const server = untracked(current);
@@ -454,11 +456,13 @@ async function allowProof(permission: "screen_recording" | "accessibility"): Pro
     const line = (status.computer?.permissions ?? []).map((grant) => `${grant.id}=${grant.state}`).join(" ");
     if (line !== last) console.log(`dev script: grants ${(last = line)}`);
   };
-  const first = await getAgentUse(server).catch(() => null);
   await read().catch(() => {});
   try {
-    await allowGrant(server, permission, grantOf(first?.computer?.permissions, permission)?.state);
-    console.log(`dev script: allow ${permission}`);
+    const { answer } = await guidePermission(server, permission, {
+      onLine: (line) => console.log(`dev script: line ${permission}: ${line}`),
+      onGiven: () => console.log(`dev script: given ${permission}`),
+    });
+    console.log(`dev script: allow ${permission}: ${answer ? `${answer.step} (listed ${answer.listed})` : "no answer"}`);
   } catch (error) {
     console.log(`dev script: allow failed ${error instanceof Error ? error.message : String(error)}`);
   }

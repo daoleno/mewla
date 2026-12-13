@@ -3,6 +3,8 @@ import type { AgentUseFix, AgentUseStatus, ComputerCheck, DaemonUpdateStatus } f
 import type { ConnectionIssue } from "../settings/connectionIssue";
 import { compareVersions } from "../update/version";
 import { staleUpdateFailure } from "../settings/computerModel";
+import { agentUseFixWord, permissionFixRow } from "./permissionRow";
+import type { RestartTry } from "./restartFollow";
 
 /**
  * The computer page's "Needs fixing" (soft-final SPEC §1.3, §3.6): one row per thing on this
@@ -16,6 +18,10 @@ export type FixAction =
   | { kind: "pair" }
   | { kind: "switch_executor" }
   | { kind: "agent_use"; fix: AgentUseFix }
+  /** A permission given, in effect once Mewla starts again: the computer's restart in place (Sessions keep running). */
+  | { kind: "restart_mewla" }
+  /** After a Restart Mewla that did not say what it did: one reading of the computer again. */
+  | { kind: "recheck_restart" }
   | { kind: "update" };
 
 export interface FixRow {
@@ -29,6 +35,8 @@ export interface FixRow {
   action?: FixAction;
   /** Red on the cat: the computer cannot work for this phone until it is fixed (pair again, a required update). */
   blocking: boolean;
+  /** A line under the row that stays with it (what a Restart Mewla left), unless the page has its own to say. */
+  note?: string;
 }
 
 export interface NeedsFixingInput {
@@ -49,6 +57,8 @@ export interface NeedsFixingInput {
   update: DaemonUpdateStatus | null;
   /** The oldest computer version this app works with. */
   minVersion: string;
+  /** What the person's Restart Mewla left on this computer's permission row (restartTryFor), and where that is. */
+  restart?: { tried: RestartTry | null; thisMac: boolean; where: string };
 }
 
 const EXECUTOR_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", grok: "Grok", gemini: "Gemini", agy: "Antigravity" };
@@ -97,26 +107,10 @@ export function permissionName(permission: string | undefined): string {
   return words ? words[0]!.toUpperCase() + words.slice(1).toLowerCase() : "Screen recording";
 }
 
-/** The words of an agent-use fix's button: what tapping it does there. */
-export function agentUseFixWord(fix: AgentUseFix): string {
-  switch (fix) {
-    case "install_extension": return "Install";
-    case "open_extension": return "Open Chrome";
-    // What Privacy & access calls the same grant's button: macOS's own request first where it can (mac-perm-guide), its
-    // settings otherwise; the note under the row says what is left after the tap.
-    case "open_settings": return "Allow";
-    case "retry": return "Try again";
-  }
-}
-
-/** What an operating-system permission stops while it is off: agents' use of the computer, by the permission. */
-const PERMISSION_EFFECT: Record<string, string> = {
-  screen_recording: "Agents can't see this computer's screen",
-  accessibility: "Agents can't click or type on this computer",
-};
+export { agentUseFixWord };
 
 /** What agents need on this computer: the Chrome extension, the screen permission. */
-function agentUseRows(status: AgentUseStatus | null): FixRow[] {
+function agentUseRows(status: AgentUseStatus | null, restart?: NeedsFixingInput["restart"]): FixRow[] {
   if (!status?.enabled) return [];
   const rows: FixRow[] = [];
   const browser = status.browser;
@@ -128,8 +122,7 @@ function agentUseRows(status: AgentUseStatus | null): FixRow[] {
   }
   const computer = status.computer;
   if (computer?.state === "permission" && computer.fix) {
-    const effect = PERMISSION_EFFECT[(computer.permission ?? "screen_recording").toLowerCase().replace(/[\s-]+/g, "_")];
-    rows.push({ key: "screen", title: `${permissionName(computer.permission)} not allowed`, ...(effect ? { detail: effect } : {}), button: agentUseFixWord(computer.fix), action: { kind: "agent_use", fix: computer.fix }, blocking: false });
+    rows.push(permissionFixRow(computer, permissionName(computer.permission), restart));
   }
   return rows;
 }
@@ -151,7 +144,7 @@ export function needsFixing(input: NeedsFixingInput): FixRow[] {
   if (connection) return [connection];
   // Connecting: wait for the computer before naming what it reported last time.
   if (input.connection !== "connected") return [];
-  return [hostRow(input), ...agentUseRows(input.agentUse), updateRow(input.update, input.minVersion)].filter((row): row is FixRow => Boolean(row));
+  return [hostRow(input), ...agentUseRows(input.agentUse, input.restart), updateRow(input.update, input.minVersion)].filter((row): row is FixRow => Boolean(row));
 }
 
 /** A newer Mewla the computer can install, when nothing requires it: a quiet row, no red dot (the cat's ink update dot: core/update/hint). */

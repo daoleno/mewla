@@ -105,11 +105,45 @@ and **Accessibility** ([Screen](screen.md)). Both belong to Mewla itself, so
 there is one Mewla in each list.
 
 **Settings → Privacy & access** shows each one as allowed, **Allow** or
-**Restart Mewla**. **Allow** opens the list in System Settings with a panel
-holding Mewla's icon: drag it into the list, or turn Mewla on. Mewla applies
-the grant itself, restarting its daemon if needed (Sessions keep running).
-When a Worker needs a permission you have not given, Brain's thread shows a
-card with **Open System Settings**. Updates keep the grants.
+**Restart Mewla**. **Allow** there and on the computer page, and **Open System
+Settings** on Brain's card all do the same thing:
+
+- If Mewla is not in the list yet, macOS asks you itself. Choose **Open
+  System Settings** in its prompt, then turn Mewla on.
+- If Mewla is in the list but switched off, System Settings opens on the
+  list. Turn Mewla on there.
+- A small panel sits beside System Settings, clear of the list. You can move
+  it, and it stays where you put it. **Open the list in System Settings** on
+  the panel brings back the right list if System Settings shows another page.
+
+Screen & System Audio Recording has two lists. Mewla belongs in the top one,
+not in System Audio Recording Only.
+
+If you can't see Mewla in the list, choose **Can't find Mewla?** on the panel.
+It opens by itself when macOS did not add Mewla. Drag Mewla's icon from the
+panel into the list. Without dragging, choose **Copy Mewla's location**. The
+panel then shows the next step: click **+** under the list, press ⇧⌘G, paste,
+press Return, then Open. If the copy didn't work, it says so: copy again or
+drag.
+
+If Mewla is switched on in the list but still not allowed (an entry left by
+an earlier Mewla), **Can't find Mewla?** also offers **Reset Mewla's entry…**.
+It first asks whether to go ahead and says what it removes: Mewla's own entry
+in that one list. You then turn Mewla on again. **Cancel**, Return and Escape
+leave everything as it was. Mewla never resets an entry unless you click
+**Reset**.
+
+Under the row, Mewla says what is left to do until the permission really
+works, in the panel's words: the list to turn Mewla on in, or, when Mewla is
+not in the list or the panel's **Can't find Mewla?** is open, to add Mewla
+from the panel. **Allowed in macOS. It counts once Mewla restarts** means
+macOS has granted it, however you gave it, and Mewla must restart to use it.
+After an update replaced Mewla, the row says only that Mewla must restart to
+read it. Mewla does that itself when it is idle, or choose **Restart Mewla**
+there or on the computer page (Sessions keep running). Screen connects,
+and the row says allowed, only once the permission works. Close the panel to
+stop the guide: nothing from it carries on after that. Updates keep the
+grants.
 
 ## Remove it
 

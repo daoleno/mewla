@@ -30,8 +30,13 @@ const (
 // Actions on a card (the app's buttons).
 const (
 	ActionOpenSettings = "open_settings"
-	ActionNotNow       = "not_now"
-	ActionRestart      = "restart"
+	// ActionOpened is Open System Settings that Mewla for Mac did itself on this
+	// Mac (its permission guide: macOS's own request, or the list with its
+	// panel): the card is marked opened and nothing opens again here, which
+	// would land under macOS's dialog.
+	ActionOpened  = "opened"
+	ActionNotNow  = "not_now"
+	ActionRestart = "restart"
 )
 
 // State is where a grant stands on this computer.
@@ -57,7 +62,7 @@ const (
 // Errors an action reports, for the endpoint's status codes.
 var (
 	ErrUnknownPermission = errors.New("the permission is screen_recording, accessibility or chrome")
-	ErrUnknownAction     = errors.New("the action is open_settings, not_now or restart")
+	ErrUnknownAction     = errors.New("the action is open_settings, opened, not_now or restart")
 	// ErrUnsupported: this computer has no such grant to ask for.
 	ErrUnsupported = errors.New("this computer has no such permission to give")
 	ErrNotFound    = brain.ErrGrantRequestNotFound
@@ -303,12 +308,14 @@ func (m *Manager) Act(ctx context.Context, id, action string) (work.CodexConvers
 		return work.CodexConversationEvent{}, err
 	}
 	switch action {
-	case ActionOpenSettings:
+	case ActionOpenSettings, ActionOpened:
 		if card.Status != brain.GrantAsked && card.Status != brain.GrantOpened {
 			return work.CodexConversationEvent{}, &ConflictError{"This request is " + card.Status + "."}
 		}
-		if err := m.backend.OpenSettings(ctx, card.GrantPermission); err != nil {
-			return work.CodexConversationEvent{}, err
+		if action == ActionOpenSettings {
+			if err := m.backend.OpenSettings(ctx, card.GrantPermission); err != nil {
+				return work.CodexConversationEvent{}, err
+			}
 		}
 		card, err = m.cards.UpdateGrantRequest(id, func(item *brain.TimelineItem) error {
 			if item.Status == brain.GrantAsked {

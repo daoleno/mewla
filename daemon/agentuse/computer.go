@@ -37,6 +37,10 @@ type ComputerStatus struct {
 	// it stands, read afresh on every status (a Mac's Screen Recording and
 	// Accessibility).
 	Permissions []ComputerGrant `json:"permissions,omitempty"`
+	// Started is when this daemon process started (RFC 3339): the app tells
+	// a restart that happened (a new process) from one that did not, however
+	// briefly the daemon was away.
+	Started string `json:"started,omitempty"`
 }
 
 // ComputerGrant is one grant and its state: granted, off (in the list,
@@ -46,6 +50,10 @@ type ComputerGrant struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	State string `json:"state"`
+	// RestartFor says why a restart state waits: "grant" (given, in effect
+	// for a new process) or "update" (an update replaced the app; whether it
+	// is given is not known until Mewla starts again).
+	RestartFor string `json:"restart_for,omitempty"`
 }
 
 type ActiveAgent struct {
