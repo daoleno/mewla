@@ -450,6 +450,39 @@ impl Guides {
     }
 }
 
+/// One call of `app.permissionGuide` (main.rs), as the bridge takes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Call {
+    /// `{permission}`: a person's Allow or Fix.
+    Ask(Permission),
+    /// `{guide: id}`: how that guide stands.
+    Status(u64),
+    /// `{given, guide?}`: the daemon reads that grant as given.
+    Given(Permission, Option<u64>),
+    /// `{close: id}`, or `{}` from an older app.
+    Close(Option<u64>),
+    /// Anything else: answered with an error, and nothing open is touched.
+    Invalid(String),
+}
+
+/// How the bridge routes a call (main.rs dispatches on it, nothing else).
+pub fn route(data: &serde_json::Value) -> Call {
+    use serde_json::Value;
+    if let Some(guide) = data.get("guide").and_then(Value::as_u64) {
+        return Call::Status(guide);
+    }
+    if let Some(given) = data.get("given").and_then(Value::as_str).and_then(Permission::from_id) {
+        return Call::Given(given, data.get("guide").and_then(Value::as_u64));
+    }
+    match data.get("permission").and_then(Value::as_str) {
+        None => Call::Close(data.get("close").and_then(Value::as_u64)),
+        Some(id) => match Permission::from_id(id) {
+            Some(permission) => Call::Ask(permission),
+            None => Call::Invalid(format!("no such permission: {id}")),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -709,5 +742,36 @@ mod tests {
         assert_eq!(guides.status(39).0, GuideState::Ended);
         // Long gone: replaced, so whoever still watches it stops.
         assert_eq!(guides.status(1).0, GuideState::Replaced);
+    }
+    #[test]
+    fn the_bridge_routes_each_call_where_it_belongs() {
+        use serde_json::json;
+        let sr = Permission::ScreenRecording;
+        let ax = Permission::Accessibility;
+        // REVIEW-8b48a13f0: a given naming its guide went to the status query (its guide key matched first).
+        assert_eq!(route(&json!({"guide": 7})), Call::Status(7));
+        assert_eq!(route(&json!({"given": "screen_recording"})), Call::Given(sr, None));
+        assert_eq!(route(&json!({"given": "screen_recording", "guide": 7})), Call::Given(sr, Some(7)));
+        assert_eq!(route(&json!({"given": "accessibility", "guide": 7})), Call::Given(ax, Some(7)));
+        assert_eq!(route(&json!({"permission": "accessibility"})), Call::Ask(ax));
+        assert_eq!(route(&json!({"close": 7})), Call::Close(Some(7)));
+        assert_eq!(route(&json!({})), Call::Close(None));
+        // Nothing invalid or unknown closes what is open, nor asks for a status, nor resets.
+        for call in [
+            json!({"given": "chrome", "guide": 7}),
+            json!({"given": "chrome"}),
+            json!({"permission": "chrome"}),
+            json!({"reset": "accessibility"}),
+            json!({"close": "7"}),
+            json!({"guide": "7"}),
+            json!({"guide": -1}),
+            json!({"given": 3}),
+            json!({"permission": "screen_recording", "given": "screen_recording"}),
+            json!(null),
+            json!("screen_recording"),
+            json!([1]),
+        ] {
+            assert!(matches!(route(&call), Call::Invalid(_)), "{call} routed to {:?}", route(&call));
+        }
     }
 }
