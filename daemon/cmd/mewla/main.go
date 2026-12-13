@@ -650,10 +650,13 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	codexControlDir := filepath.Join(authManager.StorageDir(), "codex-ctl")
 	var codexFollow *codexEvents
+	var codexAdapter *codexadapter.Adapter
 	if err := platform.MkdirPrivate(codexControlDir); err != nil {
 		eventsLogger.Warn("cannot create the Codex control directory, Codex Sessions are followed from their transcript", applog.Err(err), slog.String("path", codexControlDir))
 	} else {
-		adapters.Register(codexadapter.Provider, codexadapter.Adapter{ControlDir: codexControlDir, Inline: true, ConfigPath: modelprofiles.DefaultCodexConfigPath(), Mewla: watcher.ExecutablePath()})
+		adapter := codexadapter.Adapter{ControlDir: codexControlDir, Inline: true, ConfigPath: modelprofiles.DefaultCodexConfigPath(), Mewla: watcher.ExecutablePath()}
+		codexAdapter = &adapter
+		adapters.Register(codexadapter.Provider, adapter)
 		codexFollow = newCodexEvents(ctx, eventHub)
 		w.ObserveSessions(codexFollow.Observe)
 	}
@@ -670,22 +673,31 @@ func runDaemon(args []string, stderr io.Writer) error {
 		piLiveExtension = ""
 		eventsLogger.Warn("cannot write the live-only Pi extension, a Pi Brain host's replies show once Pi writes them", applog.Err(err))
 	}
+	var piAdapter *piadapter.Adapter
 	if err := piadapter.WriteExtension(piExtension, piSocket); err != nil {
 		eventsLogger.Warn("cannot write the Pi extension, Pi Sessions are followed from their transcript", applog.Err(err))
 	} else if err := piFollow.Listen(piSocket); err != nil {
 		logPiListen(err)
 	} else {
-		piAdapter := piadapter.Adapter{ExtensionPath: piExtension, LiveExtensionPath: piLiveExtension}
-		adapters.Register(piadapter.Provider, piAdapter)
-		w.SetHiddenLaunchAdapter(func(executorID, command string) string {
-			if providerOf(execs, executorID, command) != piadapter.Provider {
-				return command
-			}
-			return piAdapter.HiddenLaunch(command)
-		})
+		adapter := piadapter.Adapter{ExtensionPath: piExtension, LiveExtensionPath: piLiveExtension}
+		piAdapter = &adapter
+		adapters.Register(piadapter.Provider, adapter)
 		w.ObserveSessions(piFollow.Observe)
 		senders, stops = append(senders, piFollow.send), append(stops, piFollow.interrupt)
 	}
+	w.SetHiddenLaunchAdapter(func(executorID, command string) (agentevents.Launch, error) {
+		switch providerOf(execs, executorID, command) {
+		case codexadapter.Provider:
+			if codexAdapter != nil {
+				return codexAdapter.HiddenLaunch(command)
+			}
+		case piadapter.Provider:
+			if piAdapter != nil {
+				return agentevents.Launch{Command: piAdapter.HiddenLaunch(command)}, nil
+			}
+		}
+		return agentevents.Launch{Command: command}, nil
+	})
 	go installBundledSkills(authManager.StorageDir())
 	work.SetAntigravityStateDir(authManager.StorageDir())
 	agyFollow := newAgyEvents(ctx, eventHub, agentEvents, w.Workers)
@@ -894,6 +906,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// Each agent's own model menu for its Sessions (server.SessionModels).
 	if codexFollow != nil {
 		srv.SetSessionModels(work.WorkerProviderCodex, codexFollow)
+		codexFollow.SetAvailabilityListener(srv.SessionModelsAvailabilityChanged)
 	}
 	srv.SetSessionModels(work.WorkerProviderOpenCode, opencodeFollow)
 	srv.SetSessionModels(work.WorkerProviderPi, piFollow)

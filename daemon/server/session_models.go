@@ -117,6 +117,28 @@ func (s *Server) SetSessionModels(provider string, models SessionModels) {
 	s.sessionModels[provider] = models
 }
 
+// SessionModelsAvailabilityChanged refreshes capability projections for a
+// Session whose agent model menu just became available or unavailable (for
+// example, once a Codex Session's app-server connects and announces its
+// thread). Hidden Brain hosts refresh brain_snapshot without calling
+// ensureHostWorker; visible Sessions publish worker_session_updated.
+func (s *Server) SessionModelsAvailabilityChanged(workerID string) {
+	if s == nil {
+		return
+	}
+	worker := s.lookupWorker(workerID)
+	if worker == nil {
+		return
+	}
+	if worker.Hidden {
+		if s.brain != nil && strings.TrimSpace(s.brain.CurrentHostSessionID()) == worker.ID {
+			s.broadcastBrainHostCapabilityRefresh()
+		}
+		return
+	}
+	s.publishWorkerSessionChange(worker)
+}
+
 // sessionModelsProvider is the agent whose own model menu serves a Session:
 // "" when its agent has none, or when the Session runs on a Provider route.
 func (s *Server) sessionModelsProvider(worker *classifier.Worker) (string, SessionModels) {

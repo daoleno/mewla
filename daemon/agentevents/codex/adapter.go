@@ -88,6 +88,171 @@ func (a Adapter) PrepareLaunch(command string) (agentevents.Launch, error) {
 	return agentevents.Launch{Command: wrapped, Control: socket}, nil
 }
 
+// HiddenLaunch runs a hidden Codex Session (Brain's host) against an
+// app-server of its own, so Brain Chat can list and switch its models, follow
+// its turns, and interrupt it through Codex's native control protocol. Unlike
+// PrepareLaunch it also accepts Brain's leading `env PATH=...` wrapper and a
+// native `codex resume <thread>` launch, and forwards all `-c`/`--config` and
+// `--model` flags to the app-server (including ephemeral auth store and model
+// settings). A command that already targets an app-server (`--remote`) is left
+// untouched.
+func (a Adapter) HiddenLaunch(command string) (agentevents.Launch, error) {
+	if a.ControlDir == "" {
+		return agentevents.Launch{Command: command}, nil
+	}
+	envPrefix, inner := splitEnvPrefix(command)
+	if a.Inline {
+		inner = InlineTUI(inner, ReadConfig(a.ConfigPath))
+	}
+	if _, _, _, err := resumeParts(inner); err == nil {
+		launch, err := a.PrepareRelaunch(inner, "")
+		if err != nil {
+			return agentevents.Launch{Command: command}, nil
+		}
+		if envPrefix != "" {
+			launch.Command = applyEnvPrefixToWrapped(launch.Command, envPrefix)
+		}
+		return launch, nil
+	}
+	rest, ok := plainInteractiveArgs(inner)
+	if !ok {
+		return agentevents.Launch{Command: command}, nil
+	}
+	socket := platform.SocketPath(filepath.Join(a.ControlDir, "codex-ctl-"+uuid.NewString()+".sock"))
+	if err := platform.EnsureSocketDir(socket); err != nil {
+		return agentevents.Launch{Command: command}, nil
+	}
+	program := strings.Fields(inner)[0]
+	prefix := ""
+	if envPrefix != "" {
+		prefix = envPrefix + " "
+	}
+	server := prefix + program + " app-server --listen unix://" + shellquote.Word(socket) + forwardedConfig(rest)
+	log, pid := ControlLogPath(socket), ControlPidPath(socket)
+	wrapped := server + " > " + shellquote.Word(log) + " 2>&1 & echo $! > " + shellquote.Word(pid) + "; "
+	if a.Mewla != "" {
+		wrapped += shellquote.Word(a.Mewla) + " codex-server-wait " + shellquote.Word(socket) + "; "
+	}
+	wrapped += "exec " + prefix + program + " --remote unix://" + shellquote.Word(socket)
+	if runtime.GOOS != "windows" {
+		wrapped = "set +m; " + wrapped
+	}
+	if rest != "" {
+		wrapped += " " + rest
+	}
+	return agentevents.Launch{Command: wrapped, Control: socket}, nil
+}
+
+// splitEnvPrefix separates a leading `env KEY=VAL ...` prefix (such as Brain's
+// withCLIOnPath) from a trailing codex command while preserving unquoted shell
+// expansions like `$PATH` verbatim.
+func splitEnvPrefix(command string) (envPrefix, inner string) {
+	trimmed := strings.TrimSpace(command)
+	fields, ok := shellquote.Fields(trimmed)
+	if !ok || len(fields) < 3 || fields[0] != "env" {
+		return "", trimmed
+	}
+	index := 1
+	for index < len(fields) && isEnvAssignment(fields[index]) {
+		index++
+	}
+	if index == 1 || index >= len(fields) || filepath.Base(fields[index]) != "codex" {
+		return "", trimmed
+	}
+	offset, found := nthTokenStart(trimmed, index)
+	if !found {
+		return "", trimmed
+	}
+	return strings.TrimSpace(trimmed[:offset]), strings.TrimSpace(trimmed[offset:])
+}
+
+func isEnvAssignment(token string) bool {
+	name, _, ok := strings.Cut(token, "=")
+	if !ok || name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if !isAlpha && (!isDigit || i == 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// nthTokenStart returns the byte offset where the target-th whitespace-delimited
+// shell token starts, respecting single/double quotes and backslash escapes.
+func nthTokenStart(s string, target int) (int, bool) {
+	inSingle, inDouble, escaped := false, false, false
+	inToken := false
+	tokenIndex := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if !inSingle && c == '\\' {
+			if !inToken {
+				if tokenIndex == target {
+					return i, true
+				}
+				inToken = true
+			}
+			escaped = true
+			continue
+		}
+		if !inDouble && c == '\'' {
+			if !inToken {
+				if tokenIndex == target {
+					return i, true
+				}
+				inToken = true
+			}
+			inSingle = !inSingle
+			continue
+		}
+		if !inSingle && c == '"' {
+			if !inToken {
+				if tokenIndex == target {
+					return i, true
+				}
+				inToken = true
+			}
+			inDouble = !inDouble
+			continue
+		}
+		if !inSingle && !inDouble && (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+			if inToken {
+				inToken = false
+				tokenIndex++
+			}
+			continue
+		}
+		if !inToken {
+			if tokenIndex == target {
+				return i, true
+			}
+			inToken = true
+		}
+	}
+	return 0, false
+}
+
+// applyEnvPrefixToWrapped inserts envPrefix before both the app-server launch
+// and the `exec`ed TUI in a command built by PrepareRelaunch.
+func applyEnvPrefixToWrapped(wrapped, envPrefix string) string {
+	prefix := envPrefix + " "
+	if strings.HasPrefix(wrapped, "set +m; ") {
+		wrapped = "set +m; " + prefix + strings.TrimPrefix(wrapped, "set +m; ")
+	} else {
+		wrapped = prefix + wrapped
+	}
+	return strings.Replace(wrapped, "; exec ", "; exec "+prefix, 1)
+}
+
 // forwardedMCP returns, as launch options for the app-server, the MCP server
 // overrides (-c mcp_servers.<name>=...) that the TUI command line carries.
 func forwardedMCP(tuiArgs string) string {

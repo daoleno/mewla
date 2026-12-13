@@ -48,6 +48,11 @@ type codexEvents struct {
 	// thread's settings at the start of a turn, so one changed mid-turn
 	// leaves the running turn on the old model.
 	later *turnPending
+	// onAvailabilityChanged is called whenever a Session's ModelsAvailable
+	// transitions between false and true (e.g. app-server connects and
+	// announces its thread, or disconnects), so clients receive fresh
+	// capabilities without polling.
+	onAvailabilityChanged func(workerID string)
 }
 
 func newCodexEvents(ctx context.Context, hub *agentevents.Hub) *codexEvents {
@@ -67,6 +72,23 @@ func (c *codexEvents) SetGatewayModels(serves func(model string) bool) {
 	c.mu.Lock()
 	c.gatewayServes = serves
 	c.mu.Unlock()
+}
+
+// SetAvailabilityListener installs the callback invoked whenever a Session's
+// ModelsAvailable transitions between false and true.
+func (c *codexEvents) SetAvailabilityListener(fn func(workerID string)) {
+	c.mu.Lock()
+	c.onAvailabilityChanged = fn
+	c.mu.Unlock()
+}
+
+func (c *codexEvents) notifyAvailability(workerID string) {
+	c.mu.Lock()
+	fn := c.onAvailabilityChanged
+	c.mu.Unlock()
+	if fn != nil {
+		fn(workerID)
+	}
 }
 
 func (c *codexEvents) socketOf(worker *classifier.Worker) string {
@@ -125,7 +147,11 @@ func (c *codexEvents) stop(workerID string) {
 	delete(c.sessions, workerID)
 	c.mu.Unlock()
 	if s != nil {
+		client, thread := s.connection()
 		s.cancel()
+		if client != nil && thread != "" {
+			c.notifyAvailability(workerID)
+		}
 	}
 }
 
@@ -209,14 +235,10 @@ func (s *codexSession) run(ctx context.Context) {
 	if client == nil {
 		return
 	}
-	s.mu.Lock()
-	s.client = client
-	s.mu.Unlock()
+	s.setClient(client)
 	s.owner.hub.SetConnected(s.workerID, true)
 	defer func() {
-		s.mu.Lock()
-		s.client = nil
-		s.mu.Unlock()
+		s.setClient(nil)
 		s.owner.hub.SetConnected(s.workerID, false)
 		_ = client.Close()
 	}()
@@ -368,10 +390,26 @@ func (s *codexSession) openCommands(turnID string) []codexCommand {
 	return append([]codexCommand(nil), s.commands[turnID]...)
 }
 
+func (s *codexSession) setClient(client *codexctl.Client) {
+	s.mu.Lock()
+	before := s.client != nil && s.thread != ""
+	s.client = client
+	after := s.client != nil && s.thread != ""
+	s.mu.Unlock()
+	if before != after && s.owner.session(s.workerID) == s {
+		s.owner.notifyAvailability(s.workerID)
+	}
+}
+
 func (s *codexSession) setThread(thread string) {
 	s.mu.Lock()
+	before := s.client != nil && s.thread != ""
 	s.thread = thread
+	after := s.client != nil && s.thread != ""
 	s.mu.Unlock()
+	if before != after && s.owner.session(s.workerID) == s {
+		s.owner.notifyAvailability(s.workerID)
+	}
 }
 
 // dial connects to the Worker's app-server, which the TUI's launch starts

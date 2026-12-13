@@ -3742,6 +3742,7 @@ func (s *Service) ensureHostContinuity(executor work.WorkerExecutor, automatic b
 	workerID, err := s.watcher.CreateSession("", watcher.CreateSessionOptions{
 		Cwd:         s.brainWorkspace(),
 		Command:     command,
+		ExecutorID:  executor.ID,
 		Name:        "Brain",
 		Detached:    true,
 		Hidden:      true,

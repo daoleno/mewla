@@ -145,3 +145,77 @@ func TestPrepareLaunchKeepsTheControlSocketShortUnderALongStateDirectory(t *test
 	}
 	listener.Close()
 }
+
+// HiddenLaunch wraps Brain's hidden Codex host (fresh, resumed, and with
+// Brain's leading `env PATH=...` wrapper) against an app-server of its own and
+// forwards its config/model flags, while leaving already-routed `--remote`
+// commands untouched.
+func TestHiddenLaunchWrapsCodexBrainHostFreshResumedAndEnvPrefixed(t *testing.T) {
+	a := Adapter{ControlDir: t.TempDir(), Mewla: "/bin/mewla"}
+
+	fresh := `codex --model gpt-6-sol -c cli_auth_credentials_store="ephemeral" --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false --no-alt-screen -C '/brain/ws'`
+	launch, err := a.HiddenLaunch(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if launch.Control == "" || !strings.HasSuffix(launch.Control, ".sock") {
+		t.Fatalf("fresh hidden launch got no control socket: %+v", launch)
+	}
+	server, tui, ok := strings.Cut(launch.Command, "; exec ")
+	if !ok {
+		t.Fatalf("fresh hidden launch missing exec split: %s", launch.Command)
+	}
+	for _, want := range []string{
+		"codex app-server --listen unix://" + launch.Control,
+		`-c 'model="gpt-6-sol"'`,
+		`-c cli_auth_credentials_store=ephemeral`,
+		`/bin/mewla codex-server-wait ` + launch.Control,
+	} {
+		if !strings.Contains(server, want) {
+			t.Errorf("fresh server lacks %q:\n%s", want, server)
+		}
+	}
+	if !strings.Contains(tui, "codex --remote unix://"+launch.Control+" --model gpt-6-sol") {
+		t.Fatalf("fresh TUI = %q", tui)
+	}
+
+	envPrefixed := `env PATH='/opt/mewla bin':$PATH ` + fresh
+	envLaunch, err := a.HiddenLaunch(envPrefixed)
+	if err != nil || envLaunch.Control == "" {
+		t.Fatalf("env-prefixed hidden launch failed: %+v %v", envLaunch, err)
+	}
+	envServer, envTUI, ok := strings.Cut(envLaunch.Command, "; exec ")
+	if !ok {
+		t.Fatalf("env-prefixed launch missing exec split: %s", envLaunch.Command)
+	}
+	if !strings.Contains(envServer, `env PATH='/opt/mewla bin':$PATH codex app-server`) {
+		t.Fatalf("env-prefixed server lost PATH prefix:\n%s", envServer)
+	}
+	if !strings.HasPrefix(envTUI, `env PATH='/opt/mewla bin':$PATH codex --remote unix://`+envLaunch.Control) {
+		t.Fatalf("env-prefixed TUI lost PATH prefix:\n%s", envTUI)
+	}
+
+	resumed := `env PATH='/opt/mewla':$PATH codex resume 01a20138-c75d-7d82-8c87-1217573b1588 --model gpt-6-sol --dangerously-bypass-approvals-and-sandbox --no-alt-screen -C '/brain/ws'`
+	resumeLaunch, err := a.HiddenLaunch(resumed)
+	if err != nil || resumeLaunch.Control == "" {
+		t.Fatalf("resumed hidden launch failed: %+v %v", resumeLaunch, err)
+	}
+	resServer, resTUI, ok := strings.Cut(resumeLaunch.Command, "; exec ")
+	if !ok {
+		t.Fatalf("resumed launch missing exec split: %s", resumeLaunch.Command)
+	}
+	if !strings.Contains(resServer, `env PATH='/opt/mewla':$PATH codex app-server --listen unix://`+resumeLaunch.Control) ||
+		!strings.Contains(resServer, `-c 'approval_policy="never"'`) {
+		t.Fatalf("resumed server = %q", resServer)
+	}
+	if !strings.HasPrefix(resTUI, `env PATH='/opt/mewla':$PATH codex resume 01a20138-c75d-7d82-8c87-1217573b1588 --remote unix://`+resumeLaunch.Control) {
+		t.Fatalf("resumed TUI = %q", resTUI)
+	}
+
+	// Already routed / attached to an app-server: leave untouched.
+	routed := "set +m; codex app-server --listen unix:///existing.sock > /tmp/x.log 2>&1 & echo $! > /tmp/x.pid; exec codex --remote unix:///existing.sock"
+	routedLaunch, err := a.HiddenLaunch(routed)
+	if err != nil || routedLaunch.Control != "" || routedLaunch.Command != routed {
+		t.Fatalf("routed launch was rewritten: %+v %v", routedLaunch, err)
+	}
+}

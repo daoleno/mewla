@@ -122,6 +122,79 @@ describe("Brain's menu (§1.6)", () => {
     expect(c.of("get_thread_runtime").at(-1)).toMatchObject({ worker_id: "brain-host" });
   }, 20_000);
 
+  test("Codex host switched from Claude reveals Model once ready, holds a working switch, and surfaces errors", async () => {
+    const codexNativeModels = [
+      { id: "gpt-6.2-sol", display_name: "GPT-6.2-Sol", available: true, source: "codex_native", reasoning_efforts: ["low", "medium", "high"], reasoning_effort_default: "low" },
+      { id: "gpt-6.3-astra", display_name: "GPT-6.3-Astra", available: true, source: "codex_native", reasoning_efforts: ["low", "medium", "high"], reasoning_effort_default: "low" },
+    ];
+    let currentRuntime: Record<string, unknown> = {
+      session_id: "brain-codex",
+      client: "codex",
+      connection_id: "codex",
+      connection_name: "Codex",
+      provider_label: "Codex",
+      model_id: "gpt-6.2-sol",
+      reasoning_effort: "low",
+      reasoning_effort_default: "low",
+      reasoning_efforts: ["low", "medium", "high"],
+      credential_ready: true,
+      hot_switchable: true,
+      native_models: codexNativeModels,
+    };
+    let rejectNextSwitch = false;
+    const c = computer({}, {
+      brain_set_executor: () => ({ brain }),
+      get_thread_runtime: ({ worker_id }) => ({ runtime: worker_id === "brain-codex" ? currentRuntime : runtime }),
+      set_thread_runtime: ({ runtime: picked }) => {
+        if (rejectNextSwitch) return { error: 'Codex has no model "gpt-6.3-astra"' };
+        const req = picked as { model_id: string; effect?: string };
+        currentRuntime = { ...currentRuntime, pending_model_id: req.model_id, pending_reasoning_effort: req.effect };
+        return { runtime: currentRuntime, persistence_outcome: "applied", persistence_durable: true };
+      },
+    });
+    const app = await menu(c);
+    // Switch from Claude to Codex; Codex initially appears before app-server announces its thread (active_switch=false).
+    await app.press("id:brain-menu-executor");
+    await app.press("id:brain-executor-codex");
+    await app.host.send("app.snapshot", {
+      ...brain,
+      host_executor: codex,
+      host_worker: { ...hostWorker, id: "brain-codex", provider: "codex", command: "codex --model gpt-6.2-sol", capabilities: { structured_events: true, model_profile_managed: true, model_profile_active_switch: false } },
+    });
+    await app.waitFor("text:closed");
+
+    // Reopen Brain menu before app-server is ready: Model is hidden.
+    await app.press("id:harness-open");
+    await app.waitFor("id:brain-menu-sheet");
+    expect(app.shows("id:brain-menu-model")).toBe(false);
+
+    // Daemon pushes refreshed brain_snapshot once Codex app-server connects and announces its thread.
+    await app.host.send("app.snapshot", {
+      ...brain,
+      host_executor: codex,
+      host_worker: { ...hostWorker, id: "brain-codex", provider: "codex", command: "codex --model gpt-6.2-sol", capabilities: switchable },
+    });
+    await app.waitFor("id:brain-menu-model");
+    await app.waitFor("text:GPT-6.2-Sol · Low");
+
+    // Open Model panel, pick GPT-6.3-Astra -> High while Codex is working (held until turn ends).
+    await app.press("id:brain-menu-model");
+    await app.waitFor("id:model-row-gpt-6.3-astra");
+    await app.press("id:model-row-gpt-6.3-astra");
+    await app.waitFor("id:effect-row-high");
+    await app.press("id:effect-row-high");
+    await app.waitFor("id:model-switch-note");
+    expect(app.texts().some((text) => text.includes("after this turn"))).toBe(true);
+
+    // Refused switch surfaces a visible problem instead of silently failing.
+    rejectNextSwitch = true;
+    await app.press("id:model-row-gpt-6.3-astra");
+    await app.waitFor("id:effect-row-medium");
+    await app.press("id:effect-row-medium");
+    await app.waitFor("id:model-problem");
+    expect(app.texts()).toContain('Codex has no model "gpt-6.3-astra"');
+  }, 25_000);
+
   test("New chat asks first; a refused one says it could not start one", async () => {
     const c = computer({}, { brain_chat_new: () => ({ error: "Brain is busy" }) });
     const app = await menu(c);

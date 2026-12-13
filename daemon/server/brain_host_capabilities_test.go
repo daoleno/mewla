@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -333,6 +334,101 @@ func TestHiddenHostDiscoveryRefreshesBrainSnapshotCapabilities(t *testing.T) {
 		t.Fatalf("route mutated: before=%+v after=%+v", routeBefore.Binding, routeAfter.Binding)
 	}
 	assertHostStaysHiddenFromWorkerList(t, srv, hiddenHost)
+}
+
+type toggleSessionModels struct {
+	available bool
+}
+
+func (m *toggleSessionModels) ModelsAvailable(*classifier.Worker) bool { return m.available }
+func (m *toggleSessionModels) Models(context.Context, *classifier.Worker) (AgentModels, error) {
+	return AgentModels{Label: "Codex", Current: "gpt-6.2-sol"}, nil
+}
+func (m *toggleSessionModels) SetModel(context.Context, *classifier.Worker, string, string) (AgentModels, error) {
+	return AgentModels{Label: "Codex", Current: "gpt-6.3-astra", Effort: "high"}, nil
+}
+
+// When a non-routed Codex Brain host is discovered before its app-server
+// connects and announces its thread, brain_snapshot initially advertises
+// active_switch=false. Once the app-server links up (or disconnects),
+// SessionModelsAvailabilityChanged refreshes brain_snapshot so Chat's Model
+// entry appears automatically without polling or unrelated Work updates.
+func TestCodexBrainHostModelsAvailabilityChangeBroadcastsBrainSnapshot(t *testing.T) {
+	hostID := "mewla-worker-brain-hidden:@codex-native"
+	store, err := brain.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHostSession(hostID, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	bw := &killTrackingWatcher{}
+	bw.sessions = map[string]*classifier.Worker{}
+	service := brain.NewService(store, bw, &work.ExecutorConfig{
+		ByName: map[string]work.Executor{"codex": {Name: "codex", Command: "codex", Kind: "codex"}},
+	})
+	srv := &Server{brain: service}
+	srv.getWorkerOverride = func(id string) *classifier.Worker {
+		return bw.GetWorker(id)
+	}
+	models := &toggleSessionModels{available: false}
+	srv.SetSessionModels(work.WorkerProviderCodex, models)
+
+	var broadcasts []map[string]any
+	srv.brainSnapshotBroadcastHook = func(payload map[string]any) {
+		broadcasts = append(broadcasts, payload)
+	}
+
+	hiddenHost := &classifier.Worker{
+		ID: hostID, Name: "Brain", Command: "codex --model gpt-6-sol", Hidden: true,
+		State: classifier.StateRunning,
+	}
+	otherHidden := &classifier.Worker{
+		ID: "mewla-worker-other-hidden:@2", Name: "Other", Command: "codex", Hidden: true,
+	}
+	bw.sessions[hostID] = hiddenHost
+	bw.sessions[otherHidden.ID] = otherHidden
+
+	// Initial discovery while Codex app-server has not announced its thread yet.
+	srv.handleWatcherEvent(watcher.SessionEvent{
+		Type: "worker_discovered", WorkerID: hostID, Worker: hiddenHost,
+	})
+	if len(broadcasts) != 1 {
+		t.Fatalf("discovery broadcasts = %d, want 1", len(broadcasts))
+	}
+	initialCaps := hostCapabilitiesFromWire(t, broadcasts[0]["brain"].(map[string]any))
+	if !initialCaps.ModelProfileManaged || initialCaps.ModelProfileActiveSwitch || !initialCaps.StructuredEvents {
+		t.Fatalf("before app-server ready capabilities = %#v", initialCaps)
+	}
+
+	// Unrelated hidden worker availability must not churn brain_snapshot.
+	srv.SessionModelsAvailabilityChanged(otherHidden.ID)
+	if len(broadcasts) != 1 {
+		t.Fatalf("unrelated hidden worker broadcast = %d, want 1", len(broadcasts))
+	}
+
+	// App-server connects and announces its thread: ModelsAvailable flips true.
+	models.available = true
+	srv.SessionModelsAvailabilityChanged(hostID)
+	if len(broadcasts) != 2 {
+		t.Fatalf("availability-ready broadcasts = %d, want 2", len(broadcasts))
+	}
+	readyCaps := hostCapabilitiesFromWire(t, broadcasts[1]["brain"].(map[string]any))
+	if !readyCaps.ModelProfileManaged || !readyCaps.ModelProfileActiveSwitch || !readyCaps.StructuredEvents {
+		t.Fatalf("after app-server ready capabilities = %#v", readyCaps)
+	}
+	assertHostStaysHiddenFromWorkerList(t, srv, hiddenHost)
+
+	// App-server disconnects: fail closed back to active_switch=false.
+	models.available = false
+	srv.SessionModelsAvailabilityChanged(hostID)
+	if len(broadcasts) != 3 {
+		t.Fatalf("availability-lost broadcasts = %d, want 3", len(broadcasts))
+	}
+	lostCaps := hostCapabilitiesFromWire(t, broadcasts[2]["brain"].(map[string]any))
+	if !lostCaps.ModelProfileManaged || lostCaps.ModelProfileActiveSwitch {
+		t.Fatalf("after app-server lost capabilities = %#v", lostCaps)
+	}
 }
 
 func startBrainHostCapabilityOwner(t *testing.T) *modelprofiles.Owner {

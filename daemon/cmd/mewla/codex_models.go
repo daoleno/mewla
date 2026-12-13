@@ -51,11 +51,14 @@ func (c *codexEvents) Models(ctx context.Context, worker *classifier.Worker) (se
 		if status.Thread.ModelProvider != "" {
 			provider = status.Thread.ModelProvider
 		}
-	} else if chosen, ok := s.firstTurnSettings(thread); ok {
-		// Set before the first message: the thread's first turn runs on it.
-		current, effort = chosen.model, chosen.effort
-	} else if status.Config != nil {
-		current, effort = status.Config.Model, status.Config.Effort
+	}
+	if strings.TrimSpace(current) == "" {
+		if chosen, ok := s.firstTurnSettings(thread); ok {
+			// Set before the first message: the thread's first turn runs on it.
+			current, effort = chosen.model, chosen.effort
+		} else if status.Config != nil {
+			current, effort = status.Config.Model, status.Config.Effort
+		}
 	}
 	out := codexAgentModels(c.servedModels(models, provider), current, effort)
 	out.Pending, out.Failed = c.later.of(worker.ID), c.later.failure(worker.ID)

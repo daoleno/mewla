@@ -14,6 +14,7 @@ import (
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/codexctl"
+	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/gorilla/websocket"
 )
 
@@ -221,5 +222,93 @@ func TestCodexSwitchIdleAppliesAndUnlistedIsRefused(t *testing.T) {
 	}
 	if models.later.of("w1") != nil || len(f.applied()) != 1 {
 		t.Fatalf("a refused pick was held or applied: pending %#v applied %v", models.later.of("w1"), f.applied())
+	}
+}
+
+// Observing a Codex worker (including a hidden Brain host) notifies the
+// availability listener once its app-server connects and announces a thread,
+// and notifies again when it stops.
+func TestCodexEventsNotifiesAvailabilityOnConnectAndDisconnect(t *testing.T) {
+	f := startFakeCodexThread(t)
+	hub := agentevents.NewHub()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	events := newCodexEvents(ctx, hub)
+	notified := make(chan string, 8)
+	events.SetAvailabilityListener(func(workerID string) {
+		notified <- workerID
+	})
+
+	worker := &classifier.Worker{ID: "mh-brain-codex", Command: "codex", Cwd: "/work", Hidden: true, AgentControl: f.socket}
+	if events.ModelsAvailable(worker) {
+		t.Fatal("ModelsAvailable must be false before connect")
+	}
+	events.Observe(watcher.SessionEvent{Type: "worker_discovered", WorkerID: worker.ID, Worker: worker})
+
+	// Push thread/started once the fake server sees the client connection.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		f.mu.Lock()
+		conns := append([]*websocket.Conn(nil), f.conns...)
+		f.mu.Unlock()
+		if len(conns) > 0 {
+			for _, conn := range conns {
+				f.send(conn, map[string]any{
+					"method": "thread/started",
+					"params": map[string]any{"thread": map[string]any{"id": "t-1", "ephemeral": false}},
+				})
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("codexEvents did not connect to fake app-server")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	select {
+	case id := <-notified:
+		if id != worker.ID {
+			t.Fatalf("notified worker = %q, want %q", id, worker.ID)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("availability listener was not notified when Codex thread became ready")
+	}
+	if !events.ModelsAvailable(worker) {
+		t.Fatal("ModelsAvailable must be true after thread/started")
+	}
+
+	events.Observe(watcher.SessionEvent{Type: "worker_removed", WorkerID: worker.ID, Worker: worker})
+	select {
+	case id := <-notified:
+		if id != worker.ID {
+			t.Fatalf("disconnect notified worker = %q, want %q", id, worker.ID)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("availability listener was not notified on disconnect")
+	}
+	if events.ModelsAvailable(worker) {
+		t.Fatal("ModelsAvailable must be false after worker_removed")
+	}
+}
+
+// When thread/read returns a thread whose model is still empty (before its
+// first turn), Models falls back to firstTurnSettings / config.Model instead
+// of returning an empty Current model.
+func TestCodexModelsFallsBackWhenThreadModelIsEmptyBeforeFirstTurn(t *testing.T) {
+	f := startFakeCodexThread(t)
+	f.mu.Lock()
+	f.model = ""
+	f.effort = ""
+	f.mu.Unlock()
+	hub := agentevents.NewHub()
+	models, worker := codexModelsForTest(t, f, hub)
+	models.session(worker.ID).setFirstTurnSettings("t-1", "gpt-6-sol", "high")
+	got, err := models.Models(context.Background(), worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Current != "gpt-6-sol" || got.Effort != "high" {
+		t.Fatalf("Models() with empty thread model = %q/%q, want gpt-6-sol/high", got.Current, got.Effort)
 	}
 }
