@@ -53,26 +53,37 @@ Every row opens the computer's own page and never switches. **Use** beside a
 paired computer switches to it in one tap; the header reads "Connecting…"
 until it is up. One computer is current at a time.
 
-A computer's page says how this app reaches it (in use, paired, through the
-computer in use, or pair again) and the one thing to do about it. **Use**
-switches to a paired one. Brain on the computer in use can run Workers on a
-computer it reaches and read its files; **Pair with this app** adds its
-terminals and screen. When that computer takes its yes back, the page says so
-and names the command that gives it again.
+A computer's page starts with what only you can mend: that computer took its
+yes back from the computer in use (the page says what this app can do about
+it first, its settings' **Allow** when this app is paired with it, else
+**Pair**, and the terminal command after), or it no longer knows this app.
 
 Then the Work Brain runs there, by what it asks of you: **Needs you** (Brain's
 question opens the Work at it; an agent's prompt or approval opens its
-terminal), **Working**, **Back** (a Worker came back and the Work waits on a
-decision: Ready, Reviewing), **Failed**, then **Finished** (Done, Cancelled,
-or no Work), folded. Each row says the Work's state first and its agent's
-after ("Reviewing · agent finished"), and opens its Work, a finished one
-too. A Worker of another computer that ended with no Work of this Brain has
-no arrow: it says where its conversation is, with **Open on** that computer
-when this app is paired with it. A Worker's terminal that ended on another
-computer never opens blank; its page says where it ran and offers its Work. A
-computer in use that is too old to name a Session's Work says to update it. Its load (CPU, memory and disk in
-use, with when it was measured) is folded under **Resources**; an offline
-computer shows none. **Name, address, rules and access** holds its settings.
+terminal), **Working**, **Results to review** (a Worker reported and the Work
+waits on a decision: Ready, Reviewing; reported is not passed until it is
+accepted), **Failed**, then **Finished** (Done, Cancelled, or no Work),
+folded. One row per Work: a Work tried again by several Workers there is one
+row, its most pressing Worker's, with how many tried ("Ready · agent finished
+· 2 attempts"); each attempt and why one failed are on the Work's page. Each
+row says the Work's state first and its agent's after, and opens its Work, a
+finished one too. A Worker of another computer that ended with no Work of
+this Brain has no arrow: it says where its conversation is, with **Open on**
+that computer when this app is paired with it. A Worker's terminal that ended
+on another computer never opens blank; its page says where it ran and offers
+its Work. A link by the id this computer's Brain gave a Worker it ran on
+another computer opens, on that other computer, the Session it lists under
+its own id. A computer in use that is too old to name a Session's Work says
+to update it.
+
+Under the Work, how this app reaches it (in use, paired, through the computer
+in use) and what it can do about it: **Use** switches to a paired one; Brain
+on the computer in use can run Workers on a computer it reaches and read its
+files; **Pair with this app** adds its terminals and screen. A browser served
+by a computer reaches only that computer, so **Use** and **Open on** are the
+phone's and the Mac app's. Its load (CPU, memory and disk in use, with when
+it was measured) is folded under **Resources**; an offline computer shows
+none. **Name, address, rules and access** holds its settings.
 
 ## Workers there
 
@@ -99,7 +110,9 @@ mewla worker spawn -computer mac -executor claude -cwd ~/Projects/site -context 
   Worker's `rw-…` id as usual.
 - The other computer refuses an executor, model or folder it does not have.
 - A `-context` folder is copied there; read the report from here with
-  `mewla computers read mac:<path>`.
+  `mewla computers read mac:<path>`. On its Work's page, the latest report
+  comes first and the files it names open from that computer, never a file at
+  the same path here; offline, or with its yes taken back, the file says so.
 - Retries and continuations of a Work go to the same computer.
 - On the other computer, `worker list` shows the Worker with `lent_to`. Its
   own Brain cannot send to, answer or close it; you can still use its

@@ -983,7 +983,8 @@ text for it.
 
 - `thread`: the newest 120 items, oldest first, with `thread_earlier` counting
   the rest. Each has `id`, `kind`, `at` and, by kind, `text` (cut at 3,000
-  characters, then `clipped`), `session_id`, `name`, `executor_id`, `state`,
+  characters, then `clipped`; a Worker's report kept only as its 160-byte line,
+  the rest lost, is `cut`), `session_id`, `name`, `executor_id`, `state`,
   `choices`, `answer`, `lines` and `files` (the keys of the deliverables it
   named). Kinds: `person` (a message of yours the judge linked to the Work, or
   a reply from its page), `dispatch` (a Worker joining; the first carries the
@@ -1006,7 +1007,15 @@ text for it.
   request `repo`, `number` and `state` (`open`, `merged`, `closed`, read with
   `gh` and kept for ten minutes; absent when unknown). Only files that exist
   are listed. A bare `#123` becomes a pull request when the Worker's project has
-  one GitHub origin.
+  one GitHub origin. A file a Worker on another computer named is that
+  computer's: `computer` (its pinned daemon id) and `computer_name`, its `path`
+  as it is there (relative names joined to the Worker's folder there, `~/`
+  kept), keyed `computer:<id>:<path>`. Nothing is looked up for it, here or
+  there, while the page is built (so no `title` or `modified_at`, and one that
+  is gone shows only when opened). The app opens it as a `<computer>:<path>`
+  read by that id: the other computer allows or refuses it, an offline one
+  says so, and a file at the same path on this computer is never read instead.
+  Result actions skip such a Worker's paths and folder too.
 - `progress.outcomes[].proof`: the keys of the deliverables that prove that
   outcome, attached by the progress judge in the call that marks it (the judge
   sees the same list, numbered, with who named each and in which words). A
