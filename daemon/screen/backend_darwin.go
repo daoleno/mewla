@@ -345,12 +345,14 @@ func (b *macBackend) Capability(ctx context.Context) Capability {
 		// Capture reports its own failure (b.stale); see Start.
 		counts := own[id] || id == permScreenRecording
 		listed, known := live[id+listedSuffix]
+		base := permissionState(counts, live[id], listed || !known, b.stale[id])
 		p := Permission{ID: id, Name: name, Granted: live[id], CanOpen: true, Guidance: guidance,
-			State: underReplacedHost(permissionState(counts, live[id], listed || !known, b.stale[id]), hostReplaced.Load())}
+			State: underReplacedHost(base, hostReplaced.Load())}
+		p.RestartFor = restartReason(base, p.State)
 		if p.State == PermissionRestart {
 			p.Granted, p.RestartRequired = false, true
 			p.Guidance = "Allowed. Mewla restarts to apply it."
-			if hostReplaced.Load() {
+			if p.RestartFor == "update" {
 				p.Guidance = "Mewla was updated. It restarts to read this."
 			}
 		}

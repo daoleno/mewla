@@ -46,6 +46,10 @@ type ComputerGrant struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	State string `json:"state"`
+	// RestartFor says why a restart state waits: "grant" (given, in effect
+	// for a new process) or "update" (an update replaced the app; whether it
+	// is given is not known until Mewla starts again).
+	RestartFor string `json:"restart_for,omitempty"`
 }
 
 type ActiveAgent struct {

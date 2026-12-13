@@ -65,7 +65,7 @@ func computerStatus(ctx context.Context, s *screen.Service) agentuse.ComputerSta
 	status := computerLine(s, capability, err)
 	for _, p := range capability.Permissions {
 		if p.State != "" {
-			status.Permissions = append(status.Permissions, agentuse.ComputerGrant{ID: p.ID, Name: p.Name, State: p.State})
+			status.Permissions = append(status.Permissions, agentuse.ComputerGrant{ID: p.ID, Name: p.Name, State: p.State, RestartFor: p.RestartFor})
 		}
 	}
 	return status
