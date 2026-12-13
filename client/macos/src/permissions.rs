@@ -399,9 +399,10 @@ fn end_id(id: u64, state: GuideState) {
     guides().end(id, state);
 }
 
-/// How guide `id` stands: its state, whether macOS's dialog is on screen and whether System Settings is.
-pub fn status(id: u64) -> (GuideState, bool, bool) {
-    guides().status(id)
+/// How guide `id` stands, as the app reads it (`flow::status_reply`): its state, what is on screen, the panel's words.
+pub fn status(id: u64) -> serde_json::Value {
+    let (state, on) = guides().status(id);
+    flow::status_reply(state, on)
 }
 
 /// Guide `id` is under way (deciding its step): it reads waiting from now on, before its panel is there.
@@ -923,7 +924,10 @@ fn tick() {
         }
         let window = settings_window();
         let dialog = dialog_up();
-        guides().set(guide.id, if guide.shown { GuideState::Shown } else { GuideState::Waiting }, Some((dialog, window.is_some())));
+        // What the panel says (its help as `say` shows it), for the app's line to say the same.
+        let help = now != Listed::Granted && guide.help_open.unwrap_or_else(|| flow::help_open(now));
+        let on = flow::OnScreen { dialog, settings: window.is_some(), listed: Some(now), help };
+        guides().set(guide.id, if guide.shown { GuideState::Shown } else { GuideState::Waiting }, Some(on));
         say(guide, now);
         // The person moved it: it stays where they put it from now on.
         if let Some(placed) = guide.placed

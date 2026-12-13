@@ -313,8 +313,7 @@ fn install_host(
         // Routed by permission_flow::route alone (tested there), the calls each answered here.
         let permission = match permission_flow::route(call.data()) {
             permission_flow::Call::Status(guide) => {
-                let (state, dialog, settings) = permissions::status(guide);
-                call.reply(Ok::<Value, String>(json!({ "state": state.id(), "dialog": dialog, "settings": settings })));
+                call.reply(Ok::<Value, String>(permissions::status(guide)));
                 return;
             }
             permission_flow::Call::Given(given, guide) => {

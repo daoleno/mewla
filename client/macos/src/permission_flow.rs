@@ -368,15 +368,38 @@ impl GuideState {
     }
 }
 
+/// What is on screen for a guide, as its panel last read it (four times a second).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OnScreen {
+    /// macOS's dialog on screen.
+    pub dialog: bool,
+    /// System Settings' window on screen.
+    pub settings: bool,
+    /// Where Mewla stands in the list, as the panel's line says it (None before the panel read it).
+    pub listed: Option<Listed>,
+    /// The panel's help (Can't find Mewla?) open: its line is the drag (or the + steps), never a switch. Exactly what
+    /// the panel shows: the person's choice, else open where Mewla is not listed (`help_open`).
+    pub help: bool,
+}
+
 /// The guide open now, as the app reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveGuide {
     pub id: u64,
     pub state: GuideState,
-    /// macOS's dialog on screen.
-    pub dialog: bool,
-    /// System Settings' window on screen.
-    pub settings: bool,
+    pub on: OnScreen,
+}
+
+/// How a guide stands for the app (`app.permissionGuide {guide}`): its state and, while it is the open one, what is on
+/// screen; the panel's words (`listed`, `help`) for the app's line to say the same (core/mac/permissionGuide.ts).
+pub fn status_reply(state: GuideState, on: OnScreen) -> serde_json::Value {
+    serde_json::json!({
+        "state": state.id(),
+        "dialog": on.dialog,
+        "settings": on.settings,
+        "listed": on.listed.map(Listed::id),
+        "help": on.help,
+    })
 }
 
 /// Every guide by id: the one under way and how the last few ended. Ids are given in press order, but a press's step
@@ -400,7 +423,7 @@ impl Guides {
     /// A press: guide `id` under way, waiting, from now on; it is the newest.
     pub fn begin(&mut self, id: u64) {
         self.newest = self.newest.max(id);
-        self.live = Some(LiveGuide { id, state: GuideState::Waiting, dialog: false, settings: false });
+        self.live = Some(LiveGuide { id, state: GuideState::Waiting, on: OnScreen::default() });
     }
 
     /// Whether guide `id`, decided, may show its panel: not when a later press came meanwhile (it ends replaced).
@@ -423,30 +446,28 @@ impl Guides {
     }
 
     /// The guide open now reads `state` (and what is on screen, where known): only if it is still `id`.
-    pub fn set(&mut self, id: u64, state: GuideState, on_screen: Option<(bool, bool)>) {
+    pub fn set(&mut self, id: u64, state: GuideState, on_screen: Option<OnScreen>) {
         match self.live.as_mut() {
             Some(live) if live.id == id => {
                 live.state = state;
-                if let Some((dialog, settings)) = on_screen {
-                    live.dialog = dialog;
-                    live.settings = settings;
+                if let Some(on) = on_screen {
+                    live.on = on;
                 }
             }
             _ if id >= self.newest => {
-                let (dialog, settings) = on_screen.unwrap_or((false, false));
-                self.live = Some(LiveGuide { id, state, dialog, settings });
+                self.live = Some(LiveGuide { id, state, on: on_screen.unwrap_or_default() });
             }
             _ => {}
         }
     }
 
-    /// How guide `id` stands: (state, dialog, settings). One not known any more reads replaced.
-    pub fn status(&self, id: u64) -> (GuideState, bool, bool) {
+    /// How guide `id` stands, and what is on screen while it is the open one. One not known any more reads replaced.
+    pub fn status(&self, id: u64) -> (GuideState, OnScreen) {
         if let Some(live) = self.live.filter(|live| live.id == id) {
-            return (live.state, live.dialog, live.settings);
+            return (live.state, live.on);
         }
         let state = self.ended.iter().rev().find(|(other, _)| *other == id).map(|(_, state)| *state).unwrap_or(GuideState::Replaced);
-        (state, false, false)
+        (state, OnScreen::default())
     }
 }
 
@@ -719,25 +740,26 @@ mod tests {
             guides.begin(id);
         }
         assert!(guides.may_show(3));
-        guides.set(3, GuideState::Shown, Some((false, true)));
+        let on = OnScreen { dialog: false, settings: true, listed: Some(Listed::Missing), help: true };
+        guides.set(3, GuideState::Shown, Some(on));
         assert!(!guides.may_show(2));
         assert!(!guides.may_show(1));
-        assert_eq!(guides.status(3), (GuideState::Shown, false, true));
+        assert_eq!(guides.status(3), (GuideState::Shown, on));
         assert_eq!(guides.status(1).0, GuideState::Replaced);
         assert_eq!(guides.status(2).0, GuideState::Replaced);
-        // A late write for an old guide changes nothing.
-        guides.set(1, GuideState::Shown, Some((true, false)));
-        assert_eq!(guides.status(3), (GuideState::Shown, false, true));
+        // A late write for an old guide changes nothing: not its state, not the panel's words (help) the app reads.
+        guides.set(1, GuideState::Shown, Some(OnScreen { dialog: true, settings: false, listed: Some(Listed::Off), help: false }));
+        assert_eq!(guides.status(3), (GuideState::Shown, on));
     }
 
     #[test]
     fn a_guide_reads_waiting_from_its_press_and_how_it_ended_after() {
         let mut guides = Guides::new();
         guides.begin(1);
-        assert_eq!(guides.status(1), (GuideState::Waiting, false, false));
+        assert_eq!(guides.status(1), (GuideState::Waiting, OnScreen::default()));
         guides.set(1, GuideState::Shown, None);
         guides.end(1, GuideState::Closed);
-        assert_eq!(guides.status(1), (GuideState::Closed, false, false));
+        assert_eq!(guides.status(1), (GuideState::Closed, OnScreen::default()));
         // The same id ending again (a confirmed Reset re-shows it) keeps one entry, the last.
         guides.end(1, GuideState::Given);
         assert_eq!(guides.status(1).0, GuideState::Given);
@@ -749,6 +771,25 @@ mod tests {
         // Long gone: replaced, so whoever still watches it stops.
         assert_eq!(guides.status(1).0, GuideState::Replaced);
     }
+    #[test]
+    fn the_status_says_the_panels_words_for_the_apps_line() {
+        use serde_json::json;
+        // REVIEW-8b48a13f0 2: the main window's line says what the panel says (core/mac/permissionGuide.ts guideLine
+        // pins the same list names: "the top list, Screen & System Audio Recording", "the Accessibility list").
+        assert_eq!(list_name(Permission::ScreenRecording), "the top list, Screen & System Audio Recording");
+        assert_eq!(list_name(Permission::Accessibility), "the Accessibility list");
+        let help = OnScreen { dialog: false, settings: true, listed: Some(Listed::Missing), help: help_open(Listed::Missing) };
+        assert_eq!(
+            status_reply(GuideState::Shown, help),
+            json!({"state": "shown", "dialog": false, "settings": true, "listed": "missing", "help": true})
+        );
+        // Gone, or not read yet: nothing on screen, no words (an app reads null as not said).
+        assert_eq!(
+            status_reply(GuideState::Replaced, OnScreen::default()),
+            json!({"state": "replaced", "dialog": false, "settings": false, "listed": null, "help": false})
+        );
+    }
+
     #[test]
     fn the_bridge_routes_each_call_where_it_belongs() {
         use serde_json::json;
