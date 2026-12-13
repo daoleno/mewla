@@ -16,7 +16,8 @@ export type Route =
   /** The cat: this computer, the other computers and everything rare. */
   | { name: "computer" }
   /** Another computer the current one uses, seen from here: its state, load and Workers there. */
-  | { name: "peer"; daemonId: string }
+  /** One computer's page, by its key (core/computer/reach.ts `serverKey`: its daemon id, else `server:<id>`). */
+  | { name: "peer"; key: string }
   /** Pair a computer (the computer page's "Pair a computer"). */
   | { name: "pair" }
   /** A Work's page; `process` its Process, the whole thread (one tap from the page). */

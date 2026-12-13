@@ -21,7 +21,7 @@ import { Onboarding, PairPage } from "../screens/Onboarding";
 import { MorePageView } from "../more/Pages";
 import { Home, openBrainHost } from "../home/Home";
 import { ComputerPage } from "../computer/ComputerPage";
-import { PeerPage } from "../computer/PeerPage";
+import { ComputerDetail } from "../computer/ComputerDetail";
 import { proxiesRemote } from "../computer/computers";
 import { calendarRoute } from "../calendar/routes";
 import { WorkDetail } from "../work/WorkPage";
@@ -167,7 +167,7 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
     }
     case "allSessions": return <AllSessions nav={nav} />;
     case "computer": return <ComputerPage nav={pageNav} onSwitchExecutor={openBrainHost} />;
-    case "peer": return <PeerPage daemonId={route.daemonId} />;
+    case "peer": return <ComputerDetail computerKey={route.key} />;
     case "pair": return <PairPage onScreen={() => isTop(index())} onPaired={() => goHome()} />;
     case "workDetail": return <WorkDetail workId={route.workId} process={route.process} nav={nav} links={workLinks} />;
     case "calendar":

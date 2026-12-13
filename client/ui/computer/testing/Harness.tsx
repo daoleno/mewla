@@ -8,10 +8,11 @@ import { nshPlatform } from "../../platform";
 import { bindDaemon } from "../../more/daemon";
 import { MorePageView } from "../../more/Pages";
 import { FakeDaemon, testServer } from "../../more/testing/fakeDaemon";
-import { brain, connection, current, problem, servers } from "../../session";
+import type { Worker } from "../../../core/sessions/workers";
+import { brain, connection, current, problem, servers, workers } from "../../session";
 import { nav, pageNav } from "../../shell/nav";
 import { ComputerPage } from "../ComputerPage";
-import { PeerPage } from "../PeerPage";
+import { ComputerDetail } from "../ComputerDetail";
 
 /**
  * The computer page on the one stack, for `nsh test`: home under it (a stand-in), the computer
@@ -21,13 +22,13 @@ import { PeerPage } from "../PeerPage";
  */
 installPlatform(nshPlatform());
 
-const params = host.params as { state?: ConnectionState; server?: Partial<StoredServer>; servers?: StoredServer[] };
+const params = host.params as { state?: ConnectionState; server?: Partial<StoredServer>; servers?: StoredServer[]; workers?: Worker[]; brain?: BrainSnapshot };
 const fake = new FakeDaemon({}, testServer(params.server ?? {}), params.state ?? "connected");
 fake.request = (async (type: string, body: Record<string, unknown>, options: { reply: string }) => {
   fake.asked.push({ type, body });
   if (fake.state !== "connected") throw new Error("Daemon is not connected.");
   const answer = (await host.call("app.daemon", { type, body })) as Record<string, unknown> | null;
-  if (answer && typeof answer.error === "string") throw new Error(answer.error);
+  if (answer && typeof answer.error === "string") throw Object.assign(new Error(answer.error), typeof answer.code === "string" ? { code: answer.code } : {});
   return { type: options.reply, ...(answer ?? {}) };
 }) as FakeDaemon["request"];
 fake.send = (frame: Frame) => void fake.sent.push(frame);
@@ -41,6 +42,10 @@ host.on("app.daemonState", (state) => {
 });
 host.on("app.sessionProblem", (why) => problem.set(String(why ?? "")));
 host.on("app.brain", (snapshot) => brain.set(snapshot as BrainSnapshot));
+// The Sessions the computer lists (`worker_session_list`), and Brain's state, from the start or later.
+workers.set(params.workers ?? []);
+if (params.brain) brain.set(params.brain);
+host.on("app.workers", (list) => workers.set(list as unknown as Worker[]));
 // The computer sends a frame unasked (a `computers` broadcast).
 host.on("app.daemonPush", (frame) => fake.push(frame as Frame));
 
@@ -56,9 +61,9 @@ mount(() => (
         route.name === "home" ? <View testID="home-stub" class="flex-1" />
           : route.name === "computer" ? <ComputerPage nav={pageNav} onSwitchExecutor={() => opened.set("brain-host")} />
           : route.name === "pair" ? <View testID="pair-stub" class="flex-1" />
-          : route.name === "peer" ? <PeerPage daemonId={route.daemonId} />
+          : route.name === "peer" ? <ComputerDetail computerKey={route.key} />
           : route.name === "session" || route.name === "allSessions" || route.name === "workDetail" || route.name === "calendar" || route.name === "item" || route.name === "triggers" || route.name === "trigger" || route.name === "triggerCheck" || route.name === "run" || route.name === "workFile"
-            ? <View class="flex-1" />
+            ? <View testID={`stub-${route.name}`} class="flex-1"><Text testID="stub-route">{`${route.name}:${(route as { workId?: string; workerId?: string }).workId ?? (route as { workerId?: string }).workerId ?? ""}`}</Text></View>
             : <MorePageView route={route} nav={pageNav} onPair={() => nav.push({ name: "pair" })} />}
     </NavStack>
     {opened() ? <Text testID={`opened-${opened()}`}>{opened()}</Text> : null}

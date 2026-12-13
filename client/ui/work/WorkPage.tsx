@@ -177,8 +177,7 @@ function when(at: string | undefined): string {
 
 /**
  * The other computer the Work's Worker runs on, on the meta line (none for local Work): its mark, its name, and red
- * "offline" while it is not heard from. A tap opens that computer's page: its details when this phone is paired
- * with it, else its page as the current computer sees it.
+ * "offline" while it is not heard from. A tap opens that computer's page (ComputerDetail), however this app reaches it.
  */
 function WorkComputer(props: { lines: () => WorkWorkerLine[] }) {
   const where = () => (props.lines().find((line) => line.state === "running" && line.where) ?? props.lines().find((line) => line.where))?.where;
@@ -187,8 +186,8 @@ function WorkComputer(props: { lines: () => WorkWorkerLine[] }) {
   const open = () => {
     const id = where()?.daemonId;
     if (!id) return;
-    const paired = servers().find((s) => s.daemonId?.toLowerCase() === id);
-    push(paired ? { name: "settings-computer", id: paired.id } : { name: "peer", daemonId: id });
+    // The computer's own page, the same whether this app is paired with it or only the computer in use reaches it.
+    push({ name: "peer", key: id.toLowerCase() });
   };
   return (
     <If when={where()}>{(w) => <>
