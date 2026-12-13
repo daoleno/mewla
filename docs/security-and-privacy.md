@@ -174,6 +174,15 @@ pre-accepts Claude Code's folder trust dialog (`hasTrustDialogAccepted` in
 `~/.claude.json`) for each Worker's folder, the Brain workspace and folders
 you pick for a Session, never your home folder or a drive root.
 
+Mewla writes nothing to Codex's config. A Codex Worker is told on its own
+command line that its folder is trusted. Brain's Codex host is told, on its
+own launch only, that the Brain workspace is *not* trusted, so it starts
+without stopping on Codex's "Trust this folder?" (which nobody would see) and
+the workspace's own Codex config, hooks and exec policies stay off. If your
+`~/.codex/config.toml` (or `CODEX_HOME`) already records a `trust_level` for
+the Brain workspace, Mewla adds nothing and Codex applies your choice. A Codex
+Session you start yourself asks as usual.
+
 Model providers see what agents send them. Mewla reads agent transcripts from
 each agent's home directory for Chat and Stats.
 

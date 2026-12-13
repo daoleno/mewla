@@ -36,6 +36,11 @@ const controlAnswerTimeout = time.Second
 // Worker whose control socket was control, or answers ErrControlBusy while
 // that app-server still runs.
 func (a Adapter) PrepareRelaunch(command, control string) (agentevents.Launch, error) {
+	return a.prepareRelaunch(command, control, "")
+}
+
+// prepareRelaunch is PrepareRelaunch whose app-server also gets serverExtra.
+func (a Adapter) prepareRelaunch(command, control, serverExtra string) (agentevents.Launch, error) {
 	if a.Inline {
 		command = InlineTUI(command, ReadConfig(a.ConfigPath))
 	}
@@ -59,7 +64,7 @@ func (a Adapter) PrepareRelaunch(command, control string) (agentevents.Launch, e
 	// whole config: its model, a Model Profile route's provider and base URL
 	// (routes.ResumeLaunch puts them on the TUI), the folder trust and MCP
 	// servers.
-	launch := program + " app-server --listen unix://" + shellquote.Word(socket) + forwardedConfig(rest) + server
+	launch := program + " app-server --listen unix://" + shellquote.Word(socket) + forwardedConfig(rest) + server + serverExtra
 	wrapped := launch + " > " + shellquote.Word(ControlLogPath(socket)) + " 2>&1 & echo $! > " + shellquote.Word(ControlPidPath(socket)) + "; "
 	if a.Mewla != "" {
 		wrapped += shellquote.Word(a.Mewla) + " codex-server-wait " + shellquote.Word(socket) + "; "

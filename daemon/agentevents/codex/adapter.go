@@ -96,6 +96,10 @@ func (a Adapter) PrepareLaunch(command string) (agentevents.Launch, error) {
 // `--model` flags to the app-server (including ephemeral auth store and model
 // settings). A command that already targets an app-server (`--remote`) is left
 // untouched.
+//
+// Its app-server also gets hostFolderAnswer: nobody watches a hidden TUI, and
+// Codex 0.172 stops a full-access thread on "Trust this folder?" until someone
+// answers (0.4.76: Brain's first message could not be sent).
 func (a Adapter) HiddenLaunch(command string) (agentevents.Launch, error) {
 	if a.ControlDir == "" {
 		return agentevents.Launch{Command: command}, nil
@@ -104,8 +108,9 @@ func (a Adapter) HiddenLaunch(command string) (agentevents.Launch, error) {
 	if a.Inline {
 		inner = InlineTUI(inner, ReadConfig(a.ConfigPath))
 	}
+	answer := a.hostFolderAnswer(envPrefix, inner)
 	if _, _, _, err := resumeParts(inner); err == nil {
-		launch, err := a.PrepareRelaunch(inner, "")
+		launch, err := a.prepareRelaunch(inner, "", answer)
 		if err != nil {
 			return agentevents.Launch{Command: command}, nil
 		}
@@ -127,7 +132,7 @@ func (a Adapter) HiddenLaunch(command string) (agentevents.Launch, error) {
 	if envPrefix != "" {
 		prefix = envPrefix + " "
 	}
-	server := prefix + program + " app-server --listen unix://" + shellquote.Word(socket) + forwardedConfig(rest)
+	server := prefix + program + " app-server --listen unix://" + shellquote.Word(socket) + forwardedConfig(rest) + answer
 	log, pid := ControlLogPath(socket), ControlPidPath(socket)
 	wrapped := server + " > " + shellquote.Word(log) + " 2>&1 & echo $! > " + shellquote.Word(pid) + "; "
 	if a.Mewla != "" {
@@ -141,6 +146,52 @@ func (a Adapter) HiddenLaunch(command string) (agentevents.Launch, error) {
 		wrapped += " " + rest
 	}
 	return agentevents.Launch{Command: wrapped, Control: socket}, nil
+}
+
+// hostFolderAnswer is what a hidden launch's app-server is told about the
+// folder its TUI names (-C/--cd): " " + codextrust.UntrustedFlag for that
+// folder (and its real path) while the person's Codex config holds no decision
+// for it, else "". The answer grants nothing: the folder's own config, hooks
+// and exec policies stay off, as they did while Brain's host ran as a plain
+// TUI (Mewla 0.4.75), which Codex never asked about, and nothing is saved. A decision the person made, either
+// way, is Codex's to apply, and a launch that carries its own folder trust, an
+// unreadable config or a folder Mewla cannot name gets nothing.
+func (a Adapter) hostFolderAnswer(envPrefix, command string) string {
+	fields, ok := shellquote.Fields(command)
+	if !ok || codextrust.Forwarded(command) != "" {
+		return ""
+	}
+	dir := ""
+	for index := 1; index+1 < len(fields); index++ {
+		if fields[index] == "-C" || fields[index] == "--cd" {
+			dir = fields[index+1]
+		}
+	}
+	if dir == "" || !filepath.IsAbs(dir) {
+		return ""
+	}
+	dirs := []string{filepath.Clean(dir)}
+	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dirs[0] {
+		dirs = append(dirs, real)
+	}
+	config := a.ConfigPath
+	if prefix, ok := shellquote.Fields(envPrefix); ok {
+		for _, field := range prefix {
+			if home, found := strings.CutPrefix(field, "CODEX_HOME="); found {
+				if home == "" || strings.Contains(home, "$") {
+					return ""
+				}
+				config = filepath.Join(home, "config.toml")
+			}
+		}
+	}
+	if strings.TrimSpace(config) == "" {
+		return ""
+	}
+	if recorded, err := codextrust.Recorded(config, dirs...); err != nil || recorded {
+		return ""
+	}
+	return " " + codextrust.UntrustedFlag(dirs...)
 }
 
 // splitEnvPrefix separates a leading `env KEY=VAL ...` prefix (such as Brain's
