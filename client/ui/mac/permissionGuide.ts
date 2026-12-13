@@ -76,6 +76,7 @@ export async function guidePermission(
   }
   void watchGuide(
     answer,
+    permission,
     {
       grant: async () => {
         const read = await getAgentUse(server);

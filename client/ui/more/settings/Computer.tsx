@@ -181,7 +181,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
         });
         if (!guided.current) return;
         agentUse.set(guided.status);
-        note(problem.key, guideLine(guided.answer));
+        note(problem.key, guideLine(guided.answer, permission));
       });
     }
     void act(problem.key, async () => {

@@ -245,7 +245,7 @@ export function ComputerPage(props: {
           }), (guided) => {
             if (!guided.current) return;
             computerAgentUse.set(guided.status);
-            note(row.key, guideLine(guided.answer));
+            note(row.key, guideLine(guided.answer, permission));
           });
         }
         return void act(row.key, () => changeAgentUse(server, { fix: action.fix }), (next) => {

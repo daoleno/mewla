@@ -204,7 +204,7 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => posts.some((body) => body.includes("accessibility")), { timeout: 5_000 });
     expect(guides[0]).toEqual({ permission: "accessibility" });
     // What is left, under the row, until the daemon reads the grant given.
-    await app.waitFor("id:mac-labs-accessibility >> text:Turn on Mewla in System Settings.", { timeout: 5_000 });
+    await app.waitFor("id:mac-labs-accessibility >> text:Turn on Mewla in the Accessibility list.", { timeout: 5_000 });
   }, 30_000);
 
   test("Settings › Labs: Friends has its switch and settings on the Mac, the computer's own state", async () => {
@@ -753,6 +753,29 @@ describe("Mewla for Mac", () => {
     computer: { state: "permission", summary: "x", permissions: [{ id: "screen_recording", name: "Screen Recording", state: screen }, { id: "accessibility", name: "Accessibility", state: "granted" }] },
   });
 
+  // REVIEW-8b48a13f0 2: the row under Allow says what the panel beside System Settings says: Screen Recording's top
+  // list, and once the person opens the panel's Can't find Mewla?, its way in, not a switch.
+  test("Settings › Privacy & access: the row's line follows the panel, and never asserts a switch while its help is open", async () => {
+    let help = false;
+    const base = macHost({ settings: "access" });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) =>
+        data && typeof data === "object" && "guide" in data && !("given" in data)
+          ? { state: "shown", dialog: false, settings: true, listed: "off", help }
+          : { step: "turn_on", listed: "off", guide: 1 } } },
+      network: { "GET http://127.0.0.1:1/agent-use": () => json(grantStatus("off")), "POST http://127.0.0.1:1/agent-use": () => json(grantStatus("off")) },
+    });
+    await app.waitFor("id:mac-access-screen >> id:mac-access-screen-allow", { timeout: 15_000 });
+    await app.press("id:mac-access-screen >> id:mac-access-screen-allow");
+    await app.waitFor("id:mac-access-screen >> text:Turn on Mewla in the top list, Screen & System Audio Recording.", { timeout: 5_000 });
+    help = true;
+    await app.waitFor("id:mac-access-screen >> text:From the panel beside System Settings, add Mewla to the top list, Screen & System Audio Recording.", { timeout: 6_000 });
+    expect(app.shows("id:mac-access-screen >> text:Turn on Mewla in the top list, Screen & System Audio Recording.")).toBe(false);
+    help = false;
+    await app.waitFor("id:mac-access-screen >> text:Turn on Mewla in the top list, Screen & System Audio Recording.", { timeout: 6_000 });
+  }, 30_000);
+
   test("Settings › Privacy & access: an Allow that fails says why under the row, and Allow again goes through", async () => {
     let calls = 0;
     const base = macHost({ settings: "access" });
@@ -769,7 +792,7 @@ describe("Mewla for Mac", () => {
     await app.waitFor("id:mac-access-screen >> text:System Settings could not be opened.", { timeout: 5_000 });
     // Still Allow: the press again is the retry.
     await app.press("id:mac-access-screen >> id:mac-access-screen-allow");
-    await app.waitFor("id:mac-access-screen >> text:Drag Mewla from the panel into the list in System Settings.", { timeout: 5_000 });
+    await app.waitFor("id:mac-access-screen >> text:From the panel beside System Settings, add Mewla to the top list, Screen & System Audio Recording.", { timeout: 5_000 });
     expect(app.shows("id:mac-access-screen >> text:System Settings could not be opened.")).toBe(false);
     expect(calls).toBe(2);
   }, 30_000);

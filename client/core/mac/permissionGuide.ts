@@ -33,27 +33,50 @@ export function guideAnswer(value: unknown): GuideAnswer | null {
   };
 }
 
+export type GuidedPermission = "screen_recording" | "accessibility";
+
 /** The permissions this Mac's host guides; any other (Chrome's extension) has its own way. */
-export function guidedHere(permission: string | undefined): permission is "screen_recording" | "accessibility" {
+export function guidedHere(permission: string | undefined): permission is GuidedPermission {
   return permission === "screen_recording" || permission === "accessibility";
 }
 
 /**
- * The one thing left for the person, under the row they pressed, while the grant is not yet in effect. Empty once
- * macOS counts it (the daemon applies it by itself). A host that answered nothing: the list.
+ * The list in System Settings where Mewla goes, named as the host's panel names it (client/macos permission_flow.rs
+ * `list_name`; both sides' tests pin these words): Screen Recording's pane has two lists, Mewla's is the top one.
  */
-export function guideLine(answer: Pick<GuideAnswer, "step"> | null): string {
+export function listName(permission: GuidedPermission): string {
+  return permission === "screen_recording" ? "the top list, Screen & System Audio Recording" : "the Accessibility list";
+}
+
+/**
+ * The one thing left for the person, under the row they pressed, while the grant is not yet in effect: what the host's
+ * panel says, in the same list's words. Mewla in the list: its switch. Not in it: the panel's way in (its drag, or
+ * Copy and +), never a switch that is not there. Empty once macOS counts it (the daemon applies it by itself). A host
+ * that answered nothing: the list's switch, as before.
+ */
+export function guideLine(answer: Pick<GuideAnswer, "step"> | null, permission: GuidedPermission): string {
   switch (answer?.step) {
     case "asked":
       return "Choose Open System Settings in macOS's prompt, then turn on Mewla.";
     case "add":
-      return "Drag Mewla from the panel into the list in System Settings.";
+      return `From the panel beside System Settings, add Mewla to ${listName(permission)}.`;
     case "granted":
       return "";
     case "turn_on":
     default:
-      return "Turn on Mewla in System Settings.";
+      return `Turn on Mewla in ${listName(permission)}.`;
   }
+}
+
+/**
+ * The line while System Settings is on screen, from the panel's own words (`listed`, `help`) where the host says them:
+ * the person on the panel's Can't find Mewla? (help open), or Mewla not listed, is shown the panel's way in, never told
+ * a switch is there. A host that does not say: where Mewla stood when the guide began.
+ */
+export function settingsLine(answer: Pick<GuideAnswer, "step" | "listed"> | null, host: Pick<HostGuide, "listed" | "help">, permission: GuidedPermission): string {
+  const listed = host.listed ?? (answer?.listed === "missing" && answer.step !== "asked" ? "missing" : "off");
+  if (listed === "granted") return "";
+  return guideLine({ step: host.help || listed === "missing" ? "add" : "turn_on" }, permission);
 }
 
 /** Another computer's Mac: its daemon asks macOS there, or opens the list there. */
@@ -83,15 +106,25 @@ export interface HostGuide {
   dialog: boolean;
   /** System Settings' window is on screen. */
   settings: boolean;
+  /** Where Mewla stands in the list as the panel says it; null from a host that does not say (or not read yet). */
+  listed: "granted" | "off" | "missing" | null;
+  /** The panel's help (Can't find Mewla?) is open: its line is the way in, not a switch. False from an older host. */
+  help: boolean;
 }
 
 const HOST_STATES: readonly HostGuide["state"][] = ["waiting", "shown", "given", "closed", "replaced", "ended"];
 
 export function hostGuide(value: unknown): HostGuide | null {
   if (!value || typeof value !== "object") return null;
-  const { state, dialog, settings } = value as { state?: unknown; dialog?: unknown; settings?: unknown };
+  const { state, dialog, settings, listed, help } = value as { state?: unknown; dialog?: unknown; settings?: unknown; listed?: unknown; help?: unknown };
   if (typeof state !== "string" || !HOST_STATES.includes(state as HostGuide["state"])) return null;
-  return { state: state as HostGuide["state"], dialog: dialog === true, settings: settings === true };
+  return {
+    state: state as HostGuide["state"],
+    dialog: dialog === true,
+    settings: settings === true,
+    listed: LISTED.find((id) => id === listed) ?? null,
+    help: help === true,
+  };
 }
 
 /** What a guide's watch reads, each when the last read is back (never two at once). */
@@ -125,13 +158,14 @@ export type GuideEnd = "given" | "closed" | "replaced" | "stale" | "limit";
  */
 export async function watchGuide<S>(
   answer: GuideAnswer | null,
+  permission: GuidedPermission,
   readers: GuideReaders<S>,
   callbacks: GuideCallbacks<S>,
   options: { every?: number; limit?: number } = {},
 ): Promise<GuideEnd> {
   const every = options.every ?? 1_500;
   const until = readers.now() + (options.limit ?? 15 * 60_000);
-  let said = guideLine(answer);
+  let said = guideLine(answer, permission);
   let dialogSeen = false;
   let settingsSeen = false;
   const say = (text: string) => {
@@ -176,7 +210,9 @@ export async function watchGuide<S>(
     // macOS counts it, this Mewla process cannot use it yet (restartWords: given only where the computer says given).
     if (read.state === "restart") say(restartWords({ restart_for: read.restartFor }));
     else if (host?.state === "ended" && settingsSeen) say(SETTINGS_CLOSED_LINE);
-    else if (host?.settings) say(guideLine({ step: answer?.listed === "missing" && answer.step !== "asked" ? "add" : "turn_on" }));
+    // On the panel's Can't find Mewla? the person is shown its way in, wherever System Settings is.
+    else if (host?.help && host.listed !== "granted") say(guideLine({ step: "add" }, permission));
+    else if (host?.settings) say(settingsLine(answer, host, permission));
     else if (answer?.step === "asked" && host && !host.dialog && (dialogSeen || host.state === "shown")) say(PROMPT_GONE_LINE);
   }
 }

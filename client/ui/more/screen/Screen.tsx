@@ -220,7 +220,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
           onLine: (line) => reason.set(line),
           onGiven: () => void connect(),
         });
-        if (still) reason.set(guideLine(answer));
+        if (still) reason.set(guideLine(answer, permission));
         return;
       }
       await screenRequest(target, { action: "open_settings", permission });

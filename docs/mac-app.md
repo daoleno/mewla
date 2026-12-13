@@ -130,9 +130,13 @@ leave everything as it was. Mewla never resets an entry unless you click
 **Reset**.
 
 Under the row, Mewla says what is left to do until the permission really
-works. **Allowed in macOS. It counts once Mewla restarts** means macOS has
-granted it and Mewla must restart to use it. Mewla does that itself when it
-is idle, or choose **Restart Mewla** (Sessions keep running). Screen connects,
+works, in the panel's words: the list to turn Mewla on in, or, when Mewla is
+not in the list or the panel's **Can't find Mewla?** is open, to add Mewla
+from the panel. **Allowed in macOS. It counts once Mewla restarts** means
+macOS has granted it, however you gave it, and Mewla must restart to use it.
+After an update replaced Mewla, the row says only that Mewla must restart to
+read it. Mewla does that itself when it is idle, or choose **Restart Mewla**
+there or on the computer page (Sessions keep running). Screen connects,
 and the row says allowed, only once the permission works. Close the panel to
 stop the guide: nothing from it carries on after that. Updates keep the
 grants.
