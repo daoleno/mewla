@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/google/uuid"
 )
@@ -48,6 +49,9 @@ type WorkThreadItem struct {
 	// full, Brain's reply, the question asked, the system line.
 	Text    string `json:"text,omitempty"`
 	Clipped bool   `json:"clipped,omitempty"`
+	// Cut marks a Worker's report kept only as its one line: the Worker wrote
+	// more, and the rest was not kept (see classifier.ProgressSummaryCut).
+	Cut bool `json:"cut,omitempty"`
 	// SessionID, Name and ExecutorID name the Worker of a dispatch or result.
 	SessionID  string `json:"session_id,omitempty"`
 	Name       string `json:"name,omitempty"`
@@ -318,7 +322,8 @@ func buildWorkThread(src workThreadSources, mention func(itemID string, at time.
 		switch {
 		case workResultState(event.Kind) != "" && sessionID != "" && !delegatedPlaceholder(workEventText(event)):
 			item := WorkThreadItem{ID: event.ID, Kind: WorkThreadWorker, At: event.CreatedAt, Text: workEventText(event),
-				SessionID: sessionID, Name: record.Name, ExecutorID: record.ExecutorID, State: workResultState(event.Kind)}
+				SessionID: sessionID, Name: record.Name, ExecutorID: record.ExecutorID, State: workResultState(event.Kind),
+				Cut: strings.TrimSpace(event.Result) == "" && classifier.ProgressSummaryCut(strings.TrimSpace(event.Summary))}
 			mention(item.ID, item.At, item.Text, event.DetailsJSON, sessionID, false)
 			add(item)
 		case event.Kind == "session.stale" && sessionID != "":

@@ -317,6 +317,8 @@ export interface RowProps {
   mono?: boolean;
   testID?: string;
   onPress?: () => void;
+  /** The pressable view, for giving the focus back to it (a page it opened closed). */
+  nodeRef?: (node: ViewRef) => void;
   onLongPress?: () => void;
   /** What a screen reader says for the row, when its texts are not enough (its state, its account). */
   accessibilityLabel?: string;
@@ -365,6 +367,7 @@ export function Row(props: RowProps) {
   if (props.onLongPress || props.accessibilityHint || props.expanded !== undefined) {
     return (
       <View
+        ref={props.nodeRef}
         testID={props.testID}
         role={props.role ?? "button"}
         accessible
@@ -383,7 +386,7 @@ export function Row(props: RowProps) {
     );
   }
   return (
-    <Button testID={props.testID} disabled={props.disabled} selected={props.selected} accessibilityLabel={props.accessibilityLabel} role={props.role} onPress={props.onPress} style={PRESS} activeStyle={PRESSED} class="hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40">
+    <Button ref={props.nodeRef} testID={props.testID} disabled={props.disabled} selected={props.selected} accessibilityLabel={props.accessibilityLabel} role={props.role} onPress={props.onPress} style={PRESS} activeStyle={PRESSED} class="hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-40">
       {body}
     </Button>
   );

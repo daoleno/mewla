@@ -37,6 +37,20 @@ describe("parseWorkDeliverables", () => {
     expect(out.map((d) => d.key)).toEqual(["pr:1", "f:2"]);
     expect(out[0].number).toBe(1);
   });
+
+  test("another computer's file has only its path there; nothing it carries is ever a path here", () => {
+    const out = parseWorkDeliverables([
+      { key: "computer:m1:/w/R.md", kind: "document", remote_path: "/w/R.md", name: "R.md", at: "t", computer: "m1", computer_name: "Lab-Mini" },
+      { key: "computer:name:Old:/w/a.png", kind: "image", remote_path: "/w/a.png", name: "a.png", at: "t", computer_name: "Old" },
+      // A path beside a computer (no path there): left out, never opened here.
+      { key: "computer:m1:/w/odd.md", kind: "document", path: "/w/odd.md", name: "odd.md", at: "t", computer: "m1" },
+      { key: "computer:m1:/w/b.png", kind: "image", path: "/w/b.png", remote_path: "/w/b.png", images: ["/w/c.png"], workspace_path: "b.png", name: "b.png", at: "t", computer: "m1" },
+      { key: "/w/here.png", kind: "image", path: "/w/here.png", name: "here.png", at: "t" },
+    ]);
+    expect(out.map((d) => d.key)).toEqual(["computer:m1:/w/R.md", "computer:name:Old:/w/a.png", "computer:m1:/w/b.png", "/w/here.png"]);
+    expect(out.slice(0, 3).every((d) => d.path === undefined && d.images === undefined && d.workspace_path === undefined && d.remote_path)).toBe(true);
+    expect(deliverablePictures(out).map((p) => p.src)).toEqual(["/w/here.png"]);
+  });
 });
 
 test("briefLine drops heading marks and blank lines", () => {

@@ -958,6 +958,24 @@ Work is in neither list; `brain_work_detail` (`id`: the Work id) answers its
 `work` with the same `worker_sessions`. `attempt_session_id` stays: it is the
 one Session that owns the Work right now.
 
+**A Session's Work.** `brain_session_works` (`session_ids`: up to 200 Session
+ids, a Worker on another computer by its `rw-` id) answers `works`: for each
+Session a Work of this Brain last prompted, `session_id`, `work_id`, `title`
+(the person's title when set), `status`, `reviewing` (Brain has a result and
+decides on it: the page's Reviewing), `review_queued` (a result waits to reach
+Brain: the page's Ready), `asks` (Brain asks the person about it) and
+`updated_at`. It is read only and comes from the same
+admissions as `mewla gc why`: a Session no Work of this Brain prompted (a
+plain terminal, one lent here by another computer's Brain) is left out, never
+guessed, and a Work deleted since is left out too. A computer's page opens a
+Worker's Work through it, finished Works included; a computer older than it
+answers `unknown_message_type`, which the app tells apart from "no Work". The
+app asks for more than 200 Sessions in several requests, takes a Session as
+having no Work only when a request that named it was answered, asks again
+after a reconnect or a change in Brain's current Work, and opens nothing from
+an answer that arrives after the page, the computer or the link it was asked
+on is gone.
+
 **A Work's thread and deliverables.** `brain_work_detail` also carries the
 page Work detail draws, built by the daemon from its own records
 (`brain/work_thread.go`, `brain/work_deliverables.go`); the client parses no
@@ -965,7 +983,8 @@ text for it.
 
 - `thread`: the newest 120 items, oldest first, with `thread_earlier` counting
   the rest. Each has `id`, `kind`, `at` and, by kind, `text` (cut at 3,000
-  characters, then `clipped`), `session_id`, `name`, `executor_id`, `state`,
+  characters, then `clipped`; a Worker's report kept only as its 160-byte line,
+  the rest lost, is `cut`), `session_id`, `name`, `executor_id`, `state`,
   `choices`, `answer`, `lines` and `files` (the keys of the deliverables it
   named). Kinds: `person` (a message of yours the judge linked to the Work, or
   a reply from its page), `dispatch` (a Worker joining; the first carries the
@@ -988,7 +1007,15 @@ text for it.
   request `repo`, `number` and `state` (`open`, `merged`, `closed`, read with
   `gh` and kept for ten minutes; absent when unknown). Only files that exist
   are listed. A bare `#123` becomes a pull request when the Worker's project has
-  one GitHub origin.
+  one GitHub origin. A file a Worker on another computer named is that
+  computer's: `computer` (its pinned daemon id) and `computer_name`, its `path`
+  as it is there (relative names joined to the Worker's folder there, `~/`
+  kept), keyed `computer:<id>:<path>`. Nothing is looked up for it, here or
+  there, while the page is built (so no `title` or `modified_at`, and one that
+  is gone shows only when opened). The app opens it as a `<computer>:<path>`
+  read by that id: the other computer allows or refuses it, an offline one
+  says so, and a file at the same path on this computer is never read instead.
+  Result actions skip such a Worker's paths and folder too.
 - `progress.outcomes[].proof`: the keys of the deliverables that prove that
   outcome, attached by the progress judge in the call that marks it (the judge
   sees the same list, numbered, with who named each and in which words). A

@@ -52,8 +52,10 @@ import { Icon } from "../icons/Icon";
 import { ThreadWait } from "../chat/ThreadWait";
 import { StateView } from "../kit/wait";
 import { derived, preparedRows } from "../kit/derived";
-import { brain, connection, current, currentTransport, outbox, problem as connectionProblem, resumeConnection, workers, workersHydrated } from "../session";
-import type { Route } from "../shell/routes";
+import { brain, connection, current, currentTransport, outbox, problem as connectionProblem, resumeConnection, servers, workers, workersHydrated } from "../session";
+import type { Route, SessionCameFrom } from "../shell/routes";
+import { openNotificationLink } from "../push/push";
+import { switchName } from "../computer/computers";
 import { TerminalPane } from "../terminal/TerminalPane";
 import { createTerminalAttach } from "../terminal/attach";
 import { AttachmentTray, createAttachmentUploads } from "../more/files/Pages";
@@ -82,7 +84,7 @@ void getInterfaceRenderModes(Storage).then((modes) => storedModes.set(modes)).ca
  * own Session (Brain's menu › Open terminal), its terminal only, titled
  * "Brain", "{agent} · workspace" (SPEC §1.6, §4).
  */
-export function Session(props: { nav: NavStackState<Route>; workerId: string; hint?: TerminalRouteSessionHint; brain?: boolean; active: () => boolean }) {
+export function Session(props: { nav: NavStackState<Route>; workerId: string; hint?: TerminalRouteSessionHint; brain?: boolean; from?: SessionCameFrom; active: () => boolean }) {
   const server = untracked(current);
   const transport = untracked(currentTransport);
   if (!server || !transport) return <NavPage title="Session"><View class="flex-1 bg-background" /></NavPage>;
@@ -129,6 +131,13 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     dismissedKey: dismissedBlock(),
   }));
   const mode = computed(() => (props.brain || !canChat() ? "terminal" : blocked().forceTerminal ? "terminal" : chosenMode()));
+  // A Session this computer ran for another computer's Brain (`lent_to`) whose agent ended: its pane is gone, and
+  // nothing is sent to it from here. With no conversation to show (an empty chat once read, or no chat at all) the
+  // page says so and leads back, never "Ready, send a message" nor an empty terminal (computers round 5).
+  const lentEnded = computed(() => {
+    const w = shownWorker();
+    return !props.brain && Boolean(w?.lent_to) && w!.status !== "running" && w!.status !== "blocked" && w!.status !== "unknown";
+  });
   const chooseMode = (next: "chat" | "terminal") => {
     if (next === "chat" && untracked(blocked).blockKey) dismissedBlock.set(untracked(blocked).blockKey);
     storedModes.set({ ...untracked(storedModes), [sessionKey]: next });
@@ -471,6 +480,33 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     agentKind: kind(),
     connectionState: connection() === "connected" ? "connected" : connection() === "connecting" ? "connecting" : "offline",
   });
+  /**
+   * An ended lent Session with nothing of it here: what it was, and the ways out. Back goes to the computer an "Open
+   * on …" came from (by its stored id, never a name) and its Work there; All Sessions is this computer's.
+   */
+  const NothingHere = () => {
+    const cur = () => current()?.name || "This computer";
+    const origin = () => (props.from ? servers().find((s) => s.id === props.from!.serverId) : undefined);
+    const back = () => {
+      const from = untracked(origin);
+      if (!from) return;
+      const work = props.from?.workId;
+      const lent = untracked(shownWorker)?.lent_id;
+      openNotificationLink(work ? `mewla://brain/work/${encodeURIComponent(work)}?serverId=${encodeURIComponent(from.id)}`
+        : lent ? `mewla://sessions/${encodeURIComponent(lent)}?serverId=${encodeURIComponent(from.id)}` : `mewla://brain?serverId=${encodeURIComponent(from.id)}`);
+    };
+    return (
+      <View testID="session-nothing-here" class="flex-1 justify-center">
+        <StateView icon="terminal" title="Nothing to read here" testID="session-nothing-state"
+          detail={`It ran on ${cur()} for ${shownWorker()?.lent_to}'s Brain and has ended. ${cur()} has nothing of it to show.`}
+          actions={[
+            ...(origin() ? [{ title: props.from?.workId ? `Back to its Work on ${switchName(origin()!)}` : `Back to ${switchName(origin()!)}`, onPress: back, testID: "session-nothing-back" }] : []),
+            { title: "All Sessions", onPress: () => props.nav.push({ name: "allSessions" }), testID: "session-nothing-all" },
+          ]} />
+      </View>
+    );
+  };
+
   /** What an empty chat says: loading, could not load, not available here (Open Terminal), or ready in its folder. */
   const ChatEmpty = () => {
     const conversation = () => thread().conversation;
@@ -492,7 +528,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
           <ThreadWait waiting={() => phase() === "loading"} hasRows={() => items().length > 0} reload={() => chat.reload()}
             reconnect={resumeConnection} computer={() => current()?.name}
             failedAction={{ title: "Open terminal", onPress: () => chooseMode("terminal"), testID: "chat-open-terminal" }}
-            empty={() => (
+            empty={() => (<If when={!lentEnded()} else={<NothingHere />}>
               <View class="flex-1 items-center justify-center gap-2 p-8">
                 <View class="items-center gap-1.5">
                   <Text class="text-body font-semibold">Ready</Text>
@@ -505,7 +541,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                   </If>
                 </View>
               </View>
-            )} />
+            </If>)} />
         </If>
         <If when={kind() === "error"}>
           <View class="flex-1 justify-center">
@@ -785,6 +821,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                 class="rounded-xl border border-border bg-card px-3 py-2.5"><Text class="text-sub text-foreground">{notice()}</Text></View></If>
             </View>
           </View>
+          {/* Its agent ended and it ran for another computer's Brain: its pane is gone, so no empty terminal. */}
+          <If when={lentEnded() && mode() === "terminal"}><View class="absolute inset-0 bg-background"><NothingHere /></View></If>
           <If when={mode() === "chat"}><FileDrop testID={`file-drop-session-${props.workerId}`} class="absolute inset-0 bg-background" onFiles={() => attachDropped}>
               <ChatTimeline testID="session-chat" items={shownItems} handlers={handlers} empty={() => <ChatEmpty />} scope={sessionKey} sent={sends} shown={() => props.active() && mode() === "chat"}
                 capsule={capsuled ? { top: inset, reading: capsule.reading } : undefined}
@@ -793,7 +831,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                   render: (anchor) => <RequestStack anchor={anchor} durable={durableHere} newest={newestHere} thread={{ workerId: props.workerId }} cards={requests} picked={pickedRequest} notice={(text) => notice.set(text)} draft={() => draft} onOpenTerminal={() => chooseMode("terminal")} />,
                 }}
                 requests={() => requestsHere().length} />
-              <If when={!readOnly()}><Composer text={text} placeholder={placeholder} autoFocus={hint.focusComposer} canSend={() => !uploading()} attached={() => uploads.ready().length > 0} onSend={sendComposer}
+              <If when={!readOnly() && !(lentEnded() && items().length === 0)}><Composer text={text} placeholder={placeholder} autoFocus={hint.focusComposer} canSend={() => !uploading()} attached={() => uploads.ready().length > 0} onSend={sendComposer}
                 running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"}
                 onStop={() => void stop()} active={() => props.active() && mode() === "chat"} onRecall={recall}
                 onFiles={attachDropped}

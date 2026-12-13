@@ -9,7 +9,7 @@ import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { sameWorkWorkerLines, workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
 import { deliverablePictures } from "../../core/work/thread";
-import { closedWord } from "../../core/work/outcomes";
+import { closedWord, unclaimedDeliverables } from "../../core/work/outcomes";
 import { progressOutcomes } from "../../core/work/judgedProgress";
 import { elapsedShort } from "../../core/sessions/activity";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
@@ -32,15 +32,17 @@ import { AppSheet } from "../shell/AppSheet";
 import { openWorkerLine } from "./links";
 import { chatImage } from "../chat/assets";
 import { PictureViewer } from "../chat/PictureViewer";
-import { brainFiles, brainHostIdentity, openChatLink, openChatPath } from "../chat/links";
+import { brainFiles, brainHostIdentity, openChatLink, openChatPath, openOnComputer } from "../chat/links";
 import { createReplyLinks } from "../chat/chatFileLinks";
 import { workLinkId } from "../../core/timeline/workHeaders";
 import { push } from "../shell/nav";
-import { DeliverableRow, openDeliverableUrl, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
+import { DeliverableRow, openDeliverableUrl, returnFocus, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
 import { createOpened, WorkThread, type WorkThreadHandlers } from "./WorkThread";
 import { OutcomeList } from "./Outcomes";
 import { ProcessSection, type ProcessHandlers } from "./Process";
-import { computersView } from "../computer/computers";
+import { computersView, proxiesRemote } from "../computer/computers";
+import { serverForComputer } from "../../core/settings/computerTeam";
+import { WorkReport, WorkResult } from "./Result";
 import { processRows, reportOf, type ProcessRow } from "../../core/work/process";
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
@@ -177,8 +179,7 @@ function when(at: string | undefined): string {
 
 /**
  * The other computer the Work's Worker runs on, on the meta line (none for local Work): its mark, its name, and red
- * "offline" while it is not heard from. A tap opens that computer's page: its details when this phone is paired
- * with it, else its page as the current computer sees it.
+ * "offline" while it is not heard from. A tap opens that computer's page (ComputerDetail), however this app reaches it.
  */
 function WorkComputer(props: { lines: () => WorkWorkerLine[] }) {
   const where = () => (props.lines().find((line) => line.state === "running" && line.where) ?? props.lines().find((line) => line.where))?.where;
@@ -187,8 +188,8 @@ function WorkComputer(props: { lines: () => WorkWorkerLine[] }) {
   const open = () => {
     const id = where()?.daemonId;
     if (!id) return;
-    const paired = servers().find((s) => s.daemonId?.toLowerCase() === id);
-    push(paired ? { name: "settings-computer", id: paired.id } : { name: "peer", daemonId: id });
+    // The computer's own page, the same whether this app is paired with it or only the computer in use reaches it.
+    push({ name: "peer", key: id.toLowerCase() });
   };
   return (
     <If when={where()}>{(w) => <>
@@ -202,12 +203,12 @@ function WorkComputer(props: { lines: () => WorkWorkerLine[] }) {
 }
 
 /** The Workers on the meta line: those running, else all who worked on it; three marks at most, then "+N". */
-function WorkerMarks(props: { lines: () => WorkWorkerLine[]; nameOf: (line: WorkWorkerLine) => string; open: () => boolean; onPress: () => void }) {
+function WorkerMarks(props: { lines: () => WorkWorkerLine[]; nameOf: (line: WorkWorkerLine) => string; open: () => boolean; onPress: () => void; disabled?: boolean }) {
   const running = () => props.lines().filter((line) => line.state === "running");
   const shown = () => (running().length ? running() : props.lines());
   const label = () => (props.lines().length === 1 ? `Open ${props.nameOf(props.lines()[0]!)}'s Session` : `${props.open() ? "Hide" : "Show"} the Workers: ${props.lines().map(props.nameOf).join(", ")}`);
   return (
-    <Button testID="work-workers-row" accessibilityLabel={label()} onPress={props.onPress} hitSlop={{ top: 6, bottom: 6 }} class="min-h-[32px] flex-row items-center gap-1 active:opacity-60">
+    <Button testID="work-workers-row" accessibilityLabel={label()} disabled={props.disabled} onPress={props.onPress} hitSlop={{ top: 6, bottom: 6 }} class="min-h-[32px] flex-row items-center gap-1 active:opacity-60">
       <View class="flex-row">
         {shown().slice(0, 3).map((line, index) => (
           <View class={`size-[26px] items-center justify-center overflow-hidden rounded-full border-2 border-background bg-card ${index ? "-ml-2" : ""}`}><AgentIcon kind={line.agent} flavor={line.flavor} size={14} slot={22} bare /></View>
@@ -220,12 +221,12 @@ function WorkerMarks(props: { lines: () => WorkWorkerLine[]; nameOf: (line: Work
 }
 
 /** Every Worker that joined, as tray rows, each opening its Session (an ended one its conversation, read only). */
-function WorkersList(props: { lines: () => WorkWorkerLine[]; project: () => string | undefined; onOpen: (sessionId: string) => void }) {
+function WorkersList(props: { lines: () => WorkWorkerLine[]; project: () => string | undefined; onOpen: (sessionId: string) => void; reachable: (line: WorkWorkerLine) => boolean }) {
   const rows = () => props.lines().map((line) => ({ line, row: workDetailWorkerRow(line, elapsedNow(), props.project()) }));
   return (
     <View testID="work-workers" class="mt-2 overflow-hidden rounded-(--radius-group) bg-card">
       {rows().map(({ line, row }, index, list) => (
-        <Button testID="work-worker" accessibilityLabel={[row.title, row.line, row.end].filter(Boolean).join(", ")} disabled={!line.openable} onPress={() => openWorkerLine(line, props.onOpen)}
+        <Button testID="work-worker" accessibilityLabel={[row.title, row.line, row.end].filter(Boolean).join(", ")} disabled={!props.reachable(line)} onPress={() => openWorkerLine(line, props.onOpen)}
           class={`min-h-[60px] flex-row items-center gap-3.5 px-4 py-2.5 active:bg-accent ${index ? "border-t border-border" : ""}`}>
           <RowTile tile={() => row.tile} />
           <RowText row={() => row} />
@@ -245,11 +246,11 @@ function WorkersList(props: { lines: () => WorkWorkerLine[]; project: () => stri
 function Head(props: {
   project: () => string | undefined; calendar: () => { label: string; open: () => void } | undefined; title: () => string;
   dot: () => "seal" | "live" | null; done: () => boolean; state: () => string; end: () => string;
-  workers: () => WorkWorkerLine[]; workersOpen: Signal<boolean>; onOpen: (sessionId: string) => void;
+  workers: () => WorkWorkerLine[]; workersOpen: Signal<boolean>; onOpen: (sessionId: string) => void; reachable: (line: WorkWorkerLine) => boolean;
 }) {
   const pressWorkers = () => {
     const lines = props.workers();
-    if (lines.length === 1) openWorkerLine(lines[0]!, props.onOpen);
+    if (lines.length === 1) return props.reachable(lines[0]!) ? openWorkerLine(lines[0]!, props.onOpen) : undefined;
     else props.workersOpen.set(!props.workersOpen());
   };
   return (
@@ -270,12 +271,12 @@ function Head(props: {
         <Text class="text-sub font-semibold">{props.state()}</Text>
         <If when={props.workers().length}>
           <Text class="text-sub text-faint">·</Text>
-          <WorkerMarks lines={props.workers} nameOf={(line) => workDetailWorkerRow(line, elapsedNow(), props.project()).title} open={props.workersOpen} onPress={pressWorkers} />
+          <WorkerMarks lines={props.workers} nameOf={(line) => workDetailWorkerRow(line, elapsedNow(), props.project()).title} open={props.workersOpen} onPress={pressWorkers} disabled={props.workers().length === 1 && !props.reachable(props.workers()[0]!)} />
         </If>
         <WorkComputer lines={props.workers} />
         <If when={props.end()}><Text class="text-sub text-muted-foreground">{`· ${props.end()}`}</Text></If>
       </View>
-      <If when={props.workersOpen() && props.workers().length > 1}><WorkersList lines={props.workers} project={props.project} onOpen={props.onOpen} /></If>
+      <If when={props.workersOpen() && props.workers().length > 1}><WorkersList lines={props.workers} project={props.project} onOpen={props.onOpen} reachable={props.reachable} /></If>
     </View>
   );
 }
@@ -373,6 +374,22 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const sessions = computed(() => new Map(workers().map((w) => [w.id, w] as const)));
   const workerLines = () => workWorkerLines(slip() ? mergedWorkers(slip()!, mergedHere()) : closed()?.worker_sessions, sessions());
   const project = () => workProject(slip()?.project, workerLines());
+  /**
+   * Whether a Worker's Session has something to show from here. One of another computer has a terminal here only
+   * while its agent runs and that computer is heard from (and the computer in use shows its panes); once it ended,
+   * its conversation is on that computer, reached only when this app is paired with it. Else no link leads to it.
+   */
+  const reachable = (line: WorkWorkerLine) => {
+    if (!line.openable) return false;
+    if (!line.where && !line.sessionId.startsWith("rw-")) return true;
+    const live = line.state === "running" || line.state === "blocked" || line.state === "waiting";
+    if (live && line.where && !line.where.away && proxiesRemote()) return true;
+    return Boolean(line.where?.daemonId && serverForComputer(servers(), line.where.daemonId, current()?.id ?? null));
+  };
+  const reachableId = (sessionId: string) => {
+    const line = workerLines().find((l) => l.sessionId === sessionId);
+    return line ? reachable(line) : !sessionId.startsWith("rw-");
+  };
   // Opening a result that came back reads it, from whichever way it was opened (the tray, a card, a notification).
   let markedRead = false;
   effect(() => {
@@ -455,6 +472,19 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     editing.set(null);
     void save(field, untracked(editValue), field === "title" ? "Renamed" : "Moved");
   };
+  // Back from what a chip opened (a file, a folder): the focus returns to that chip, where the person left.
+  let away = false;
+  effect(() => {
+    const top = props.nav.routes().at(-1) as { name?: string; workId?: string; process?: boolean } | undefined;
+    const here = top?.name === "workDetail" && top.workId === props.workId && Boolean(top.process) === Boolean(props.process);
+    untracked(() => {
+      if (!here) away = true;
+      else if (away) {
+        away = false;
+        setTimeout(returnFocus, 0);
+      }
+    });
+  });
   // The nav bar names the Work once its display title has scrolled away (SPEC §11).
   const titleAway = signal(false);
   // An answer or a move lands in the thread: the page stays and reads the Work again.
@@ -470,6 +500,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     file: (path) => openChatPath(path, files$),
     folder: (workspacePath) => push({ name: "files-workspace", trail: workspaceTrail(workspacePath), hostSession: brainHostIdentity() ?? undefined }),
     url: (url) => openDeliverableUrl(url, () => say("Could not open the link.", { failed: true })),
+    remote: openOnComputer,
+    unpinned: (name) => say(`This file is on ${name || "another computer"}`, { detail: "Mewla didn't keep which computer of that name, so it can't open it here." }),
   };
   const sessionIds = () => {
     const s = slip();
@@ -502,6 +534,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       const line = workerLines().find((l) => l.sessionId === sessionId);
       return line ? { kind: line.agent, flavor: line.flavor } : undefined;
     },
+    canOpen: reachableId,
   };
 
   // The ink dot is for running Work only; Queued, Waiting, Back and the like say their word with no dot.
@@ -556,7 +589,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     openSession,
     deliverable: open,
     agentOf: (sessionId) => workerLines().find((line) => line.sessionId === sessionId),
-    hasSession: (sessionId) => Boolean(sessionId && workerLines().some((line) => line.sessionId === sessionId && line.openable)),
+    hasSession: (sessionId) => Boolean(sessionId && workerLines().some((line) => line.sessionId === sessionId && reachable(line))),
   };
   // What the page grows or shrinks under (Process opening, Earlier folding) keeps the pressed row where it was on screen.
   const hold = (node: () => ViewRef | null, change: () => void) => {
@@ -595,17 +628,29 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       </View></If>
   );
 
+  const resultWorkers = () => workerLines().map((line) => ({ sessionId: line.sessionId, name: line.name, state: line.state }));
   const head = (process: boolean) => (
     <Head project={process ? project : () => undefined} calendar={calendar} title={title} dot={dot} done={() => closedStatus() === "done"} state={stateWord} end={end}
-      workers={process ? workerLines : runningLines} workersOpen={workersOpen} onOpen={openSession} />
+      workers={process ? workerLines : runningLines} workersOpen={workersOpen} onOpen={openSession} reachable={reachable} />
   );
   const page = () => (
     <View>
       {head(false)}
       {ask$()}
+      {/* No outcomes judged yet: what it is for and what came back, read before the decision under it. */}
+      <If when={detail() && !outcomes().length}>
+        <WorkResult objective={() => detail()?.objective} thread={() => detail()?.thread ?? []} running={() => runningLines().map((line) => ({ name: line.name, summary: line.summary }))}
+          workers={resultWorkers}
+          deliverables={deliverables} file={workFile} project={project} load={loadPicture} open={open} opened={opened} handlers={handlers} />
+      </If>
       {leadMoves()}
       <Notice />
       <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} />
+      {/* With outcomes: the latest report and the files no outcome names, under the checklist and before Process. */}
+      <If when={detail() && outcomes().length}>
+        <WorkReport thread={() => detail()?.thread ?? []} workers={resultWorkers} deliverables={() => unclaimedDeliverables(outcomes(), deliverables(), doneOpen())}
+          file={workFile} project={project} load={loadPicture} open={open} opened={opened} handlers={handlers} />
+      </If>
       <If when={detail() && process().rows.length}><ProcessSection rows={() => process().rows} mode={() => process().mode} open={processIsOpen} earlier={processEarlier} handlers={processHandlers} hold={hold} /></If>
     </View>
   );

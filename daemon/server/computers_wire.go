@@ -128,6 +128,9 @@ type computerWire struct {
 	// Load is how busy it is (CPU, memory, disk), from a computer this one
 	// may use that reports it; absent otherwise.
 	Load *computers.Load `json:"load,omitempty"`
+	// AllowedThere: whether that computer lets this one start Workers there,
+	// as it last said; absent while unknown. Its page says so when it stops.
+	AllowedThere *bool `json:"allowed_there,omitempty"`
 }
 
 // connectionWire is this computer's remote access connection, from
@@ -149,6 +152,7 @@ func (s *Server) computersMessage(requestID string) map[string]any {
 				peers = append(peers, computerWire{
 					DaemonID: view.DaemonID, Name: view.Name, Online: view.Online,
 					LastSeen: view.LastSeen, OpenRequests: view.OpenRequests, Version: view.Version, Load: view.Load,
+					AllowedThere: view.AllowedThere,
 				})
 			}
 		}

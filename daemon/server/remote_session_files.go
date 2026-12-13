@@ -95,13 +95,22 @@ func (s *Server) openRemoteSessionFile(computer, cwd, reference string) (*resolv
 	if err != nil {
 		return nil, err
 	}
-	resolved.canonicalPath = info.Path
-	if rel, ok := strings.CutPrefix(info.Path, strings.TrimSuffix(cwd, "/")+"/"); ok && cwd != "" {
+	adoptRemotePath(resolved, info.Path, cwd)
+	return resolved, nil
+}
+
+// adoptRemotePath names a fetched copy by the file's own path on the other
+// computer, and keys its generation by that path: a read checks the copy
+// against the generation of the path it is named by, so a generation of the
+// copy's own path made every text read say the file changed while reading.
+func adoptRemotePath(resolved *resolvedSessionFile, remote, cwd string) {
+	resolved.canonicalPath = remote
+	if rel, ok := strings.CutPrefix(remote, strings.TrimSuffix(cwd, "/")+"/"); ok && cwd != "" {
 		resolved.relativePath = rel
 	} else {
-		resolved.relativePath = info.Path
+		resolved.relativePath = remote
 	}
-	return resolved, nil
+	resolved.generation = sessionFileGeneration(remote, resolved.info)
 }
 
 // openComputerFile opens a file named by a paired computer's daemon id and an

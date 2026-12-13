@@ -6,7 +6,7 @@ import { deliverableName, deliverableType, type WorkDeliverable } from "../../co
 import type { PictureLoader } from "../chat/ChatImage";
 import { SELECTION } from "../chat/TimelineRows";
 import { Icon } from "../kit/Icon";
-import { FILE_ICON, openDeliverable, Thumb, type DeliverableOpen } from "./Deliverables";
+import { deliverablePicture, FILE_ICON, openDeliverable, Thumb, type DeliverableOpen } from "./Deliverables";
 
 /** An outcome's mark: an empty ring not started, half filled under way, a check done. */
 function Mark(props: { state: JudgedOutcome["state"] }) {
@@ -28,7 +28,7 @@ const SLOP = { top: 10, bottom: 10, left: 4, right: 4 };
 function Proof(props: { d: WorkDeliverable; load: PictureLoader; open: DeliverableOpen }) {
   const d = props.d;
   const label = d.kind === "pull_request" ? `Pull request #${d.number ?? ""}${d.title ? `, ${d.title}` : ""}` : `${deliverableName(d)}, ${deliverableType(d)}`;
-  const picture = d.kind === "image" ? d.path : d.kind === "folder" && !d.index ? d.images?.[0] : undefined;
+  const picture = deliverablePicture(d);
   return (
     <Button testID={`work-proof-${d.kind}`} accessibilityLabel={label} onPress={() => openDeliverable(d, props.open)} hitSlop={SLOP}
       class="min-h-[28px] min-w-[28px] items-center justify-center overflow-hidden rounded-lg bg-card active:opacity-70">

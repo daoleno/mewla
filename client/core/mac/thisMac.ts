@@ -5,31 +5,78 @@ import { normalizeServerURL, type StoredServer } from "../storedServerContract";
 export interface DeviceRow {
   id: string;
   name: string;
-  icon: "phone" | "browser" | "desktop";
+  icon: "phone" | "browser" | "desktop" | "link";
+  /** When it last reached this Mac: "Just now", "09:30", "Yesterday", "Nov 12". */
   seen: string;
+  /** What it is, so two of one name are told apart: "Android · Mewla 0.4.75 · paired Dec 8". */
+  detail: string;
+  /** Seen in the last RECENT_DAYS days; the rest are listed under Earlier, never hidden or removed. */
+  recent: boolean;
 }
+
+/** A device seen within this many days is listed first; the others under Earlier. */
+export const RECENT_DAYS = 14;
+
+const PLATFORM: Record<string, { word: string; icon: DeviceRow["icon"] }> = {
+  android: { word: "Android", icon: "phone" },
+  ios: { word: "iPhone", icon: "phone" },
+  web: { word: "Browser", icon: "browser" },
+  desktop: { word: "Mac app", icon: "desktop" },
+};
 
 /**
  * The phones and browsers paired with this Mac, last seen first: not the other computers (their own group), not
- * this app itself.
+ * this app itself. Each says what it is (its platform and Mewla), and when another has its name, when it was paired.
  */
 export function phonesAndBrowsers(devices: readonly PairedDevice[], ownId: string, now: Date): DeviceRow[] {
-  return devices
-    .filter((device) => device.kind !== "computer" && device.id !== ownId)
+  const listed = devices.filter((device) => device.kind !== "computer" && device.id !== ownId);
+  const names = new Map<string, number>();
+  for (const device of listed) names.set((device.name || "Device").trim(), (names.get((device.name || "Device").trim()) ?? 0) + 1);
+  const pairedOf = (device: PairedDevice) => {
+    const added = Date.parse(device.added_at);
+    return Number.isFinite(added) ? `paired ${shortDay(new Date(added), now)}` : "";
+  };
+  // Two of one name paired the same day (or with no day): the start of each one's id, which stays as it is.
+  const days = new Map<string, number>();
+  for (const device of listed) {
+    const key = `${(device.name || "Device").trim()}\n${pairedOf(device)}`;
+    days.set(key, (days.get(key) ?? 0) + 1);
+  }
+  return listed
     .sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at))
-    .map((device) => ({
-      id: device.id,
-      name: device.name || "Device",
-      icon: device.app_platform === "web" ? "browser" : device.app_platform === "desktop" ? "desktop" : "phone",
-      seen: seenWords(device.last_seen_at, now),
-    }));
+    .map((device) => {
+      const name = (device.name || "Device").trim();
+      const platform = PLATFORM[device.app_platform ?? ""];
+      const twin = names.get(name)! > 1;
+      const paired = twin ? pairedOf(device) : "";
+      const id = twin && days.get(`${name}\n${pairedOf(device)}`)! > 1 ? `ID ${shortId(device.id)}` : "";
+      const seenAt = Date.parse(device.last_seen_at);
+      return {
+        id: device.id,
+        name,
+        icon: platform?.icon ?? "link",
+        seen: seenWords(device.last_seen_at, now),
+        detail: [platform?.word, device.app_version ? `Mewla ${device.app_version}` : "", paired, id].filter(Boolean).join(" · "),
+        recent: Number.isFinite(seenAt) && now.getTime() - seenAt < RECENT_DAYS * 86_400_000,
+      };
+    });
 }
 
-/** "Now" within five minutes, the time today, "Yesterday", else the day ("Nov 12"). */
+/** The start of an id, enough to tell two of one name apart: its first six letters or digits. */
+export function shortId(id: string): string {
+  return id.replace(/[^A-Za-z0-9]/g, "").slice(0, 6);
+}
+
+/** "Dec 8", with the year when it is not this year's. */
+function shortDay(at: Date, now: Date): string {
+  return at.toLocaleDateString("en-US", at.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+}
+
+/** "Just now" within five minutes, the time today, "Yesterday", else the day ("Nov 12"). */
 export function seenWords(iso: string, now: Date): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime()) || at.getTime() <= 0) return "";
-  if (now.getTime() - at.getTime() < 5 * 60_000) return "Now";
+  if (now.getTime() - at.getTime() < 5 * 60_000) return "Just now";
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(now) - day(at)) / 86_400_000);
   if (days === 0) return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;

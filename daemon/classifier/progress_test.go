@@ -1,6 +1,7 @@
 package classifier
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -185,5 +186,26 @@ func TestProgressDoneIsAResultNotARequest(t *testing.T) {
 	ApplyProgress(worker, WorkerProgress{Status: "done", Phase: "reporting", Attention: "done", Summary: "Shipped"}, time.Time{})
 	if worker.State != StateDone || worker.NeedsAttention {
 		t.Fatalf("done progress = state %s needs_attention %v, want done without needs_attention", worker.State, worker.NeedsAttention)
+	}
+}
+
+// The control socket validates a report and the watcher validates it again;
+// the second pass must keep the full report the first one set aside.
+func TestValidateProgressTwiceKeepsTheFullReport(t *testing.T) {
+	long := strings.Repeat("Gate ran green on most suites. ", 8) + "The last sentence names marker R-9."
+	once, err := ValidateProgress(WorkerProgress{TurnID: "turn:x", Status: "done", Phase: "reporting", Attention: "done", Summary: long})
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice, err := ValidateProgress(once)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if twice.Result != strings.TrimSpace(long) || twice.Summary != once.Summary || len(twice.Summary) > 160 {
+		t.Fatalf("second pass: summary %q, result %q", twice.Summary, twice.Result)
+	}
+	short, _ := ValidateProgress(WorkerProgress{TurnID: "turn:x", Status: "done", Phase: "reporting", Attention: "done", Summary: "short", Result: "something else entirely"})
+	if short.Result != "" || short.Summary != "short" {
+		t.Fatalf("a result that the summary does not cut from is not kept: %+v", short)
 	}
 }

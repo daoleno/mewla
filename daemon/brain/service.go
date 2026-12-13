@@ -2744,9 +2744,10 @@ func (s *Service) WorkDetail(workID string) (WorkDetail, error) {
 		if sessionID == strings.TrimSpace(event.PayloadRef) {
 			sessionID = ""
 		}
+		cwd, remote := s.workWorkerCwd(item.ID, sessionID)
 		if actions := s.workResultActions(workResultSource{
 			sessionID: sessionID, summary: event.Summary, details: event.DetailsJSON,
-			contextRef: item.ContextRef, current: true, cwd: s.workWorkerCwd(item.ID, sessionID),
+			contextRef: item.ContextRef, current: true, cwd: cwd, remote: remote,
 		}); len(actions) > 0 {
 			detail.ResultActions = actions
 		}
@@ -2765,10 +2766,13 @@ func (s *Service) workThread(workID string) ([]WorkThreadItem, int, []WorkDelive
 		return []WorkThreadItem{}, 0, []WorkDeliverable{}
 	}
 	cwds := map[string]string{}
+	remotes := map[string]WorkWorkerRecord{}
 	repoSet := map[string]bool{}
 	for _, record := range src.workers {
-		if record.Computer != "" {
-			// A Worker on another computer: its paths are not on this one.
+		if record.Computer != "" || record.ComputerID != "" {
+			// A Worker on another computer: its paths are that computer's,
+			// named as its files, never looked up on this one.
+			remotes[record.SessionID] = record
 			continue
 		}
 		cwds[record.SessionID] = record.Cwd
@@ -2779,7 +2783,11 @@ func (s *Service) workThread(workID string) ([]WorkThreadItem, int, []WorkDelive
 	var mentions []deliverableMention
 	thread, earlier := buildWorkThread(src, func(itemID string, at time.Time, text, details, sessionID string, fromBrain bool) {
 		texts := append([]string{text}, resultDetailStrings(details)...)
-		mentions = append(mentions, deliverableMention{itemID: itemID, at: at, texts: texts, cwd: cwds[sessionID], fromBrain: fromBrain})
+		m := deliverableMention{itemID: itemID, at: at, texts: texts, cwd: cwds[sessionID], fromBrain: fromBrain}
+		if record, ok := remotes[sessionID]; ok && sessionID != "" {
+			m.cwd, m.computer, m.computerName = record.Cwd, record.ComputerID, record.Computer
+		}
+		mentions = append(mentions, m)
 	})
 	if ref := strings.TrimSpace(src.work.ContextRef); ref != "" && !strings.HasPrefix(ref, "calendar:") && !strings.HasPrefix(ref, "watch:") {
 		mentions = append(mentions, deliverableMention{itemID: "work:" + src.work.ID, at: src.work.CreatedAt, texts: []string{ref}})

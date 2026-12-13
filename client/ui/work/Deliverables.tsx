@@ -1,8 +1,17 @@
-import { Image, openUrl, Scroll, signal, Text, View } from "nsh";
+import { Image, openUrl, Scroll, setAccessibilityFocus, signal, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { deliverableName, deliverableType, pullRequestChip, pullRequestRepo, pullRequestState, splitDeliverables, type WorkDeliverable } from "../../core/work/thread";
+import { deliverableElsewhere, deliverableName, deliverableType, pullRequestChip, pullRequestRepo, pullRequestState, splitDeliverables, type WorkDeliverable } from "../../core/work/thread";
 import { createPicture, type PictureLoader } from "../chat/ChatImage";
 import { Icon, type IconName } from "../kit/Icon";
+
+/**
+ * The picture a deliverable's chip shows, loaded from this computer: none for a file on another computer (a list is
+ * drawn without reading another computer; its glyph shows instead).
+ */
+export function deliverablePicture(d: WorkDeliverable): string | undefined {
+  if (deliverableElsewhere(d)) return undefined;
+  return d.kind === "image" ? d.path : d.kind === "folder" && !d.index ? d.images?.[0] : undefined;
+}
 
 /** Where a deliverable opens: the picture viewer, a file's preview, a workspace folder, the browser. */
 export interface DeliverableOpen {
@@ -10,6 +19,10 @@ export interface DeliverableOpen {
   file(path: string): void;
   folder(workspacePath: string): void;
   url(url: string): void;
+  /** A file on another paired computer, by that computer's daemon id and its own path there. */
+  remote(computer: string, path: string): void;
+  /** A file on another computer the page cannot pin to one (no id kept): said, never read here. */
+  unpinned(name: string): void;
 }
 
 /** A Work file chip first in the row, when the Work has one. */
@@ -37,9 +50,19 @@ export function Thumb(props: { path: string; load: PictureLoader }) {
   );
 }
 
+/** The chip last pressed: the page it opened gives the focus back to it on Back (`returnFocus`). */
+let pressedChip: ViewRef | null = null;
+/** Gives the focus back to the chip that opened what was just closed, once; for the keyboard and screen readers. */
+export function returnFocus(): void {
+  const chip = pressedChip;
+  pressedChip = null;
+  if (chip) setAccessibilityFocus(chip);
+}
+
 function Chip(props: { testID: string; label: string; name: string; onPress: () => void; picture?: string; icon: IconName; load: PictureLoader; open?: boolean }) {
+  let node: ViewRef | null = null;
   return (
-    <Button testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} class="h-[56px] flex-row items-center gap-2.5 rounded-(--radius-control) bg-card pl-2 pr-3.5 active:opacity-70">
+    <Button ref={(ref: ViewRef) => { node = ref; }} testID={props.testID} accessibilityLabel={props.label} onPress={() => { pressedChip = node; props.onPress(); }} class="h-[56px] flex-row items-center gap-2.5 rounded-(--radius-control) bg-card pl-2 pr-3.5 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring">
       <Face picture={props.picture} icon={props.icon} load={props.load} />
       <View style={{ maxWidth: 180 }}><Text class="text-sub line-clamp-1">{props.name}</Text></View>
       <If when={props.open !== undefined}><Icon name={props.open ? "chevron-up" : "chevron-down"} size={16} tone="faint" /></If>
@@ -49,6 +72,10 @@ function Chip(props: { testID: string; label: string; name: string; onPress: () 
 
 /** Opens a deliverable where it is read: a picture in the viewer, a pull request or page in the browser, a file in its preview. */
 export function openDeliverable(d: WorkDeliverable, open: DeliverableOpen): void {
+  if (deliverableElsewhere(d)) {
+    if (!d.remote_path) return;
+    return d.computer ? open.remote(d.computer, d.remote_path) : open.unpinned(d.computer_name ?? "");
+  }
   if (d.kind === "image" && d.path) return open.picture(d.path);
   if (d.kind === "pull_request" || d.kind === "page") return void (d.url && open.url(d.url));
   if (d.kind === "folder" && d.path) {
@@ -101,9 +128,9 @@ export function DeliverableRow(props: { deliverables: () => WorkDeliverable[]; f
               open={prs().length > 1 ? prsOpen() : undefined} onPress={pressPRs} />
           </If>
           {split().files.map((d) => {
-            const picture = d.kind === "image" ? d.path : d.kind === "folder" && !d.index ? d.images?.[0] : undefined;
+            const picture = deliverablePicture(d);
             const name = deliverableName(d);
-            return <Chip testID={`work-deliverable-${d.kind}`} label={`${name}, ${deliverableType(d)}`} name={name} picture={picture} icon={FILE_ICON[d.kind] ?? "document"} load={props.load} onPress={() => openDeliverable(d, props.open)} />;
+            return <Chip testID={`work-deliverable-${d.kind}`} label={[name, deliverableType(d), d.computer_name ? `on ${d.computer_name}` : ""].filter(Boolean).join(", ")} name={name} picture={picture} icon={FILE_ICON[d.kind] ?? "document"} load={props.load} onPress={() => openDeliverable(d, props.open)} />;
           })}
         </Scroll>
         <If when={prsOpen() && prs().length > 1}><PullRequests prs={prs} project={props.project} open={props.open} /></If>

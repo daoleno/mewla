@@ -1,5 +1,5 @@
 import { effect, host, platform, signal, untracked } from "nsh";
-import { poppedPage, WebHistory, type PoppedPage } from "../../core/web/history";
+import { entryKey, poppedPage, WebHistory, type PoppedPage } from "../../core/web/history";
 import { documentTitle, placePath, type WebPlace } from "../../core/web/places";
 
 /** A browser page served by the computer: the page host (client/ui/web/host.js) answers `web.*`. */
@@ -45,7 +45,7 @@ export function syncWebLocation(options: {
     const place = options.place();
     const snapshot = options.snapshot();
     const request = history.visit({
-      key: JSON.stringify(snapshot),
+      key: entryKey(snapshot),
       path: placePath(place),
       title: documentTitle(place, options.pageTitle()),
       serverId: options.serverId(),

@@ -15,9 +15,40 @@ describe("This Mac's phones and browsers", () => {
       { id: "iphone", name: "iPhone", added_at: at(1, 9), last_seen_at: at(19, 21), app_platform: "ios" },
     ], "mac-app", now);
     expect(rows.map((row) => [row.name, row.icon, row.seen])).toEqual([
-      ["Pixel 9", "phone", "Now"],
+      ["Pixel 9", "phone", "Just now"],
       ["iPhone", "phone", "Yesterday"],
       ["Chrome", "browser", "Nov 12"],
+    ]);
+  });
+  // Two "测试手机" and two "Mewla Web (Test)", one of them with a phone's icon (no platform).
+  test("two of one name are told apart by what they are and when each was paired; old ones are marked, never dropped", () => {
+    const rows = phonesAndBrowsers([
+      { id: "p1", name: "测试手机", added_at: at(8, 9), last_seen_at: at(20, 14, 3), app_platform: "android", app_version: "0.4.75" },
+      { id: "p2", name: "测试手机", added_at: new Date(2026, 9, 2).toISOString(), last_seen_at: at(8, 9), app_platform: "android", app_version: "0.4.60" },
+      { id: "w1", name: "Mewla Web (Test)", added_at: at(5, 9), last_seen_at: at(5, 9), app_platform: "web" },
+      { id: "w2", name: "Mewla Web (Test)", added_at: new Date(2026, 9, 16).toISOString(), last_seen_at: new Date(2026, 9, 16).toISOString() },
+      { id: "solo", name: "Pixel", added_at: at(1, 9), last_seen_at: at(20, 13), app_platform: "android" },
+    ], "mac-app", now);
+    expect(rows.map((row) => [row.name, row.detail, row.recent])).toEqual([
+      ["测试手机", "Android · Mewla 0.4.75 · paired Nov 8", true],
+      ["Pixel", "Android", true],
+      ["测试手机", "Android · Mewla 0.4.60 · paired Oct 2", true],
+      ["Mewla Web (Test)", "Browser · paired Nov 5", false],
+      ["Mewla Web (Test)", "paired Oct 16", false],
+    ]);
+    // Its platform is unknown: not a phone's icon.
+    expect(rows.at(-1)!.icon).toBe("link");
+  });
+  test("two of one name paired the same day are told apart by the start of their ids; a unique name gets none", () => {
+    const rows = phonesAndBrowsers([
+      { id: "a1b2c3d4-0000-4000-8000-000000000001", name: "Pixel", added_at: at(8, 9), last_seen_at: at(20, 14), app_platform: "android", app_version: "0.4.76" },
+      { id: "f9e8d7c6-0000-4000-8000-000000000002", name: "Pixel", added_at: at(8, 15), last_seen_at: at(20, 13), app_platform: "android", app_version: "0.4.76" },
+      { id: "0011aabb-0000-4000-8000-000000000003", name: "iPad", added_at: at(8, 9), last_seen_at: at(20, 12), app_platform: "ios" },
+    ], "mac-app", now);
+    expect(rows.map((row) => row.detail)).toEqual([
+      "Android · Mewla 0.4.76 · paired Nov 8 · ID a1b2c3",
+      "Android · Mewla 0.4.76 · paired Nov 8 · ID f9e8d7",
+      "iPhone",
     ]);
   });
   test("earlier today is the time", () => {

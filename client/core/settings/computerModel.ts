@@ -190,8 +190,19 @@ export function computerUpdateProblem(update: DaemonUpdateStatus | null, minVers
   if (update.latest && update.supported) {
     return { key: "update", text: `Update available · ${update.latest}`, action: button };
   }
-  if (update.error) return { key: "update", text: update.error };
+  if (update.error && !staleUpdateFailure(update)) return { key: "update", text: update.error };
   return null;
+}
+
+/**
+ * A failed update the computer is already past: it runs that version or a newer one. A computer before daemon
+ * a623e2890 still reports such a failure ("Mewla 0.4.74 did not start; still on 0.4.75"); it says nothing now.
+ * Read from its `failed_version`, never from the words.
+ */
+export function staleUpdateFailure(update: Pick<DaemonUpdateStatus, "version" | "failed_version">): boolean {
+  if (!update.failed_version || !update.version) return false;
+  const order = compareVersions(update.failed_version, update.version);
+  return order !== null && order <= 0;
 }
 
 

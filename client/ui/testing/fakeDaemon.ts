@@ -24,6 +24,8 @@ export interface FakeDaemonState {
   conversations?: Record<string, Record<string, unknown>[] | { source?: string; available?: boolean; reason?: string; events: Record<string, unknown>[] }>;
   /** A DSH Session's pending requests (`dsh_interaction`). */
   dsh?: { epoch: string; items: Record<string, unknown>[] };
+  /** Brain's Works no longer current (closed): `brain_work_detail` and `brain_session_works` find them, the snapshot does not list them. */
+  closed_work?: Record<string, unknown>[];
   /** The `computers` message (WIRE §5) without its type: the other computers as this one sees them. */
   computers?: Record<string, unknown>;
   /** Extensions (`connections`): each `connection_request` answered as the computer does (`connections_result`), or `{ error }`. */
@@ -318,10 +320,23 @@ export class FakeDaemon {
         const snoozed = frame.type === "snooze_calendar_item" ? { snoozed_until: new Date(Date.now() + Number(frame.snooze_minutes) * 60_000).toISOString() } : { status: existing.kind === "event" ? existing.status : "completed" };
         return reply("calendar_item_updated", { calendar_item: this.upsert({ ...existing, ...snoozed, acked_at: existing.alerted_at }) });
       }
-      // One Work's page by its id, current or open (handleBrainWorkDetail): an id the computer does not have fails.
+      // Each Session's Work (handleBrainSessionWorks): the Work whose Attempt it is or that it joined, closed ones too.
+      case "brain_session_works": {
+        const brain = (this.state.brain ?? {}) as { current_work?: Record<string, unknown>[]; open_work?: Record<string, unknown>[] };
+        const all = [...(brain.current_work ?? []), ...(brain.open_work ?? []), ...(this.state.closed_work ?? [])];
+        const ids = Array.isArray(frame.session_ids) ? (frame.session_ids as unknown[]).filter((id): id is string => typeof id === "string") : [];
+        const works = ids.flatMap((id) => {
+          const work = all.find((w) => w.attempt_session_id === id || (w.worker_sessions as { session_id?: string }[] | undefined)?.some((s) => s.session_id === id));
+          if (!work) return [];
+          const shown = (work.shown as { title?: string } | undefined)?.title;
+          return [{ session_id: id, work_id: work.work_id, title: shown || work.title, status: work.status, reviewing: work.attention_state === "reviewing", asks: Boolean(work.question), updated_at: work.updated_at }];
+        });
+        return reply("brain_session_works", { works });
+      }
+      // One Work's page by its id, current, open or closed (handleBrainWorkDetail): an id the computer does not have fails.
       case "brain_work_detail": {
         const brain = (this.state.brain ?? {}) as { current_work?: Record<string, unknown>[]; open_work?: Record<string, unknown>[] };
-        const work = [...(brain.current_work ?? []), ...(brain.open_work ?? [])].find((w) => w.work_id === frame.id);
+        const work = [...(brain.current_work ?? []), ...(brain.open_work ?? []), ...(this.state.closed_work ?? [])].find((w) => w.work_id === frame.id);
         if (!work) return reply("error", { code: "brain_work_detail_failed", message: "This Work no longer exists." });
         return reply("brain_work_detail", { work: { worker_sessions: [], ...work } });
       }

@@ -18,9 +18,12 @@ import { flowState } from "../more/extensions/plugins";
 import type { MorePage, PageNav } from "../more/routes";
 import type { Route } from "../shell/routes";
 import { checks, currentPathMark, forgetConnectionIssue, probeComputers, removedNotice, statusWord, waitingWith } from "../more/settings/computers";
-import { computersView, otherState, when } from "./computers";
-import { peerLoadWords, unpairedPeers } from "../../core/computer/computers";
-import { workersOn } from "./PeerPage";
+import { computersView, computerTwins, otherState, when } from "./computers";
+import { unpairedPeers } from "../../core/computer/computers";
+import { computerEntry, serverKey } from "../../core/computer/reach";
+import { computerWorkRows } from "../../core/computer/computerWork";
+import { openComputer, useComputer as useEntry, workersOn } from "./ComputerDetail";
+import { sessionWorkOf } from "./sessionWorks";
 import { pet } from "../pets/pets";
 import { tray } from "../tray/state";
 import { connection, current, resumeConnection, servers, shownConnection, switchTo, transportPath, workers } from "../session";
@@ -65,11 +68,16 @@ function showPathDetail(detail: string): void {
   pathTimer = setTimeout(() => pathDetail.set(""), 4_000);
 }
 
-/** Another computer: one tap switches to it; the stack returns to home, which says Connecting… until it is up. */
+/** Another computer paired with this app: its row's Use switches to it (home says Connecting… until it is up). */
 function useComputer(server: StoredServer): void {
-  void setServerAutoConnect(server.id, true);
-  switchTo(server);
-  goHome();
+  const entry = computerEntry(serverKey(server), { servers: servers(), currentId: current()?.id, view: computersView() });
+  if (entry) useEntry(entry);
+}
+
+/** "2 working · 1 needs you": the Work Brain runs on a computer, as its row says it; empty when none runs. */
+function workWords(key: string, reach: "current" | "other"): string {
+  const rows = computerWorkRows(workersOn(workers(), { key, reach: reach === "current" ? "current" : "via" }), sessionWorkOf);
+  return [rows.needs.length ? `${rows.needs.length} need${rows.needs.length === 1 ? "s" : ""} you` : "", rows.working.length ? `${rows.working.length} working` : ""].filter(Boolean).join(" · ");
 }
 
 /** "Connected · 18 ms" while the phone has measured the way there, else "Connected · LAN" (how it reaches it), else the word. */
@@ -99,6 +107,17 @@ function useThisMacDevices(): () => DeviceRow[] {
   });
   return rows;
 }
+
+/** One phone or browser paired with this Mac: its name, what it is, when it last reached this Mac. */
+function DeviceLine(props: { row: DeviceRow }) {
+  return (
+    <Row testID={`device-${props.row.id}`} lead={tile(props.row.icon)} title={props.row.name} subtitle={props.row.detail || undefined} subtitleOneLine
+      value={props.row.seen} accessibilityLabel={[props.row.name, props.row.detail, props.row.seen ? `last seen ${props.row.seen}` : ""].filter(Boolean).join(", ")} />
+  );
+}
+
+/** Whether This Mac's Earlier devices are open, kept while the app runs. */
+const earlier = signal(false);
 
 /** The header block (SPEC §11 Computer page): the 72 pt cat beside the name at display 32/700, the connection line under it. */
 function CatHeader(props: { nav: PageNav }) {
@@ -243,6 +262,7 @@ export function ComputerPage(props: {
                 testID={`fix-${row.key}`}
                 lead={fixRowLead(row)}
                 title={row.title}
+                subtitle={row.detail}
                 titleTone={macGroups ? undefined : fixRowTone(row)}
                 trailing={<If when={row.button && row.action}>
                   {/* On the Mac the row's own control (44 rows, as Privacy & access's Allow); the phone's pill elsewhere. */}
@@ -257,29 +277,31 @@ export function ComputerPage(props: {
           ))}
         </Section></If>
 
-      {/* This Mac (DESIGN-MAC.md §2.4): the phones and browsers paired with it first, with Pair a phone. */}
-      <If when={isThisMac(current())}><Section title="Phones and browsers" testID="this-mac-devices">
-          <Each of={devices()} key={(row) => row.id}>{(row) => (
-            <Row testID={`device-${row().id}`} lead={tile(row().icon)} title={row().name} value={row().seen} />
-          )}</Each>
-          <Row testID="pair-phone-row" lead={tile("qr-code")} title="Pair a phone" chevron onPress={openPairPhone} />
+      {/* This Mac (DESIGN-MAC.md §2.4): what connects to it (phones and browsers), with Pair a phone first; the
+          computers it can use are their own group below. Old ones fold under Earlier, never hidden or removed. */}
+      <If when={isThisMac(current())}><Section title="Phones and browsers on this Mac" testID="this-mac-devices">
+          <Row testID="pair-phone-row" lead={tile("qr-code")} title="Pair a phone or browser" chevron onPress={openPairPhone} />
+          <Each of={devices().filter((row) => row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} />}</Each>
+          <If when={devices().some((row) => !row.recent)}>
+            <Row testID="devices-earlier" title={`Earlier · ${devices().filter((row) => !row.recent).length}`} expanded={earlier()}
+              trailing={<Text class="text-sub text-muted-foreground">{earlier() ? "Hide" : "Show"}</Text>} onPress={() => earlier.set(!earlier())} />
+            <If when={earlier()}><Each of={devices().filter((row) => !row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} />}</Each></If>
+          </If>
         </Section></If>
 
-      <Section title="Computers" testID="computers">
-        {/* This computer first: its row and its ⓘ open its details (it is already the one in use). This Mac is the
-            page itself, so only the others. */}
+      {/* Every computer is one row that opens its own page (ComputerDetail), however this app reaches it; one paired
+          with this app has Use beside it, the one-tap switch. Opening a page never switches. */}
+      <Section title={isThisMac(current()) ? "Computers this Mac can use" : "Computers"} testID="computers">
         <If when={current() && !isThisMac(current())}><Row
             testID={`computer-${current()!.id}`}
             lead={tile("desktop")}
             title={current()!.name || current()!.url}
-            subtitle={statusWord(current()!) || undefined}
-            onPress={() => props.nav.push({ name: "settings-computer", id: current()!.id })}
-            trailing={
-              <Button testID={`computer-${current()!.id}-info`} accessibilityLabel={`${current()!.name || "This computer"} details`} onPress={() => props.nav.push({ name: "settings-computer", id: current()!.id })}
-                class="-mr-3 size-11 items-center justify-center active:opacity-70">
-                <Icon name="info" size={22} tone="soft" />
-              </Button>
-            }
+            subtitle={[computerTwins()[serverKey(current()!)], statusWord(current()!), workWords(serverKey(current()!), "current")].filter(Boolean).join(" · ")}
+            subtitleOneLine
+            accessibilityLabel={[current()!.name || current()!.url, "in use", statusWord(current()!)].filter(Boolean).join(", ")}
+            accessibilityHint="Opens its page"
+            chevron
+            onPress={() => openComputer(serverKey(current()!))}
           /></If>
         {/* Mewla for Mac: This Mac is always a row, also before its entry exists, in its own words (owner 11-23). */}
         <If when={isMacApp() && !isThisMac(current()) && !servers().some(isThisMac)}><Row
@@ -300,37 +322,39 @@ export function ComputerPage(props: {
             return now && waitingWith(now).some((other) => other.id === server.id) ? { ...base, word: "Paired · waiting for your yes" } : base;
           };
           const state = () => (isThisMac(server) ? { ...own(), word: thisMacSays({ problem: localProblem(), state: { entry: "other", check: checks()[server.id]?.state }, words: own().word }) } : own());
+          const unpaired = () => checks()[server.id]?.state === "unpaired";
+          const words = () => [computerTwins()[serverKey(server)], state().word, workWords(serverKey(server), "other")].filter(Boolean).join(" · ");
+          // Offline or not answering, it still opens its page: its words say so, the row is not dimmed like a disabled one.
           return (
-            <View class={state().dim ? "opacity-[0.55]" : ""}>
+            <View>
               <Row
                 testID={`computer-${server.id}`}
                 lead={tile("desktop")}
                 title={server.name || server.url}
-                subtitle={state().word || undefined}
-                accessibilityLabel={[server.name || server.url, state().word].filter(Boolean).join(", ")}
-                accessibilityHint="Switch to this computer"
-                onPress={() => useComputer(server)}
+                subtitle={words() || undefined}
+                accessibilityLabel={[server.name || server.url, words()].filter(Boolean).join(", ")}
+                accessibilityHint="Opens its page"
+                onPress={() => openComputer(serverKey(server))}
+                chevron
                 trailing={
-                  <View class="flex-row items-center gap-1">
+                  <View class="flex-row items-center gap-2">
                     <If when={state().needsYou}><View testID={`computer-${server.id}-dot`} class="size-2.5 rounded-full bg-seal" /></If>
-                    <Button testID={`computer-${server.id}-info`} accessibilityLabel={`${server.name || "Computer"} details`} onPress={() => props.nav.push({ name: "settings-computer", id: server.id })}
-                      class="-mr-3 size-11 items-center justify-center active:opacity-70">
-                      <Icon name="info" size={22} tone="soft" />
-                    </Button>
+                    <If when={!unpaired()}><RowButton testID={`computer-${server.id}-use`} label="Use" accessibilityLabel={`Use ${server.name || "this computer"}`} onPress={() => useComputer(server)} /></If>
                   </View>
                 }
               />
             </View>
           );
         })}
-        {/* The computers the current one uses that this phone is not paired with: seen from here, no switch. */}
+        {/* The computers the current one uses that this app is not paired with: the same row, its page seen from here. */}
         <Each of={unpairedPeers(computersView(), servers())} key={(peer) => peer.daemonId!}>{(peer) => {
-          const busy = () => peerLoadWords(peer().load, workersOn(workers(), peer().daemonId!).length);
-          const word = () => (peer().online ? busy() || "Online" : peer().lastSeen ? `Offline · last seen ${when(peer().lastSeen!)}` : "Offline");
+          const via = () => `Through ${current()?.name || "this computer"}`;
+          const word = () => [peer().online ? "Online" : peer().lastSeen ? `Offline · last seen ${when(peer().lastSeen!)}` : "Offline", workWords(peer().daemonId!, "other")].filter(Boolean).join(" · ");
+          const line = () => [computerTwins()[peer().daemonId!], via(), word()].filter(Boolean).join(" · ");
           return (
-            <View class={peer().online ? "" : "opacity-[0.55]"}>
-              <Row testID={`peer-${peer().daemonId}`} lead={tile("desktop")} title={peer().name} subtitle={word()} chevron
-                accessibilityLabel={[peer().name, word()].join(", ")} onPress={() => nav.push({ name: "peer", daemonId: peer().daemonId! })} />
+            <View>
+              <Row testID={`peer-${peer().daemonId}`} lead={tile("desktop")} title={peer().name} subtitle={line()} chevron
+                accessibilityLabel={[peer().name, line()].join(", ")} accessibilityHint="Opens its page" onPress={() => openComputer(peer().daemonId!)} />
             </View>
           );
         }}</Each>
