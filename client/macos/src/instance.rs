@@ -359,6 +359,10 @@ mod tests {
             ".nsh-updater-staged-339810.1-Mewla.app",
             ".nsh-updater-staged-33981.1-Other.app",
             ".nsh-updater-staged-33981.x-Mewla.app",
+            ".nsh-updater-staged-33981.-Mewla.app",
+            ".nsh-updater-staged-33981-Mewla.app",
+            ".nsh-updater-staged-33981.1-x-Mewla.app",
+            ".nsh-updater-staged-3398.1-Mewla.app",
             ".nsh-updater-old-33981-Mewla.app",
         ] {
             std::fs::create_dir_all(dir.join(name)).unwrap();
@@ -400,6 +404,89 @@ mod tests {
         assert!(real.exists(), "an app nsh-updater moved aside is not a hold");
         assert!(app.exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An app nsh-updater takes: its executable runs, and on macOS it is signed (ad hoc), as `Installation::stage`
+    /// checks `codesign --verify --deep --strict`.
+    fn runnable_app_at(parent: &Path, version: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let app = app_at(parent, version);
+        let exe = app.join("Contents/MacOS/Mewla");
+        #[cfg(target_os = "macos")]
+        {
+            std::fs::copy("/usr/bin/true", &exe).unwrap();
+            std::fs::write(
+                app.join("Contents/Info.plist"),
+                format!(
+                    r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Mewla</string><key>CFBundleIdentifier</key><string>ai.mewla.instance-test</string><key>CFBundleShortVersionString</key><string>{version}</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>
+"#
+                ),
+            )
+            .unwrap();
+        }
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(target_os = "macos")]
+        assert!(std::process::Command::new("/usr/bin/codesign").args(["--force", "--deep", "--sign", "-"]).arg(&app).status().unwrap().success());
+        app
+    }
+
+    fn version_at(app: &Path) -> Option<String> {
+        Installed::of(&app.join("Contents/MacOS/Mewla"))?.version_now()
+    }
+
+    /// The 12-13 MacBook, with versions that differ: the window's own updater (nsh-updater, as the app runs it) stages
+    /// 0.4.75 for its quit, This Mac's daemon installs 0.4.76 meanwhile (its swap: the old app renamed aside, the new
+    /// one in), and the window, replaced, quits to start again as it. With the hold, nsh-updater's quit-install fails
+    /// and 0.4.76 stays; without it, the same quit puts the older stage over the daemon's app.
+    #[test]
+    fn the_quit_install_never_puts_an_older_stage_over_the_app_the_daemon_installed() {
+        let pid = std::process::id();
+        for hold in [true, false] {
+            let dir = scratch(if hold { "nsh-quit-held" } else { "nsh-quit-unheld" });
+            let app = runnable_app_at(&dir, "0.4.74");
+            let source = dir.join("source");
+            let staged_app = runnable_app_at(&source, "0.4.75");
+            let archive = dir.join("Mewla-0.4.75.tar.gz");
+            let tar = std::process::Command::new("tar")
+                .env("COPYFILE_DISABLE", "1")
+                .arg("-czf")
+                .arg(&archive)
+                .arg("-C")
+                .arg(&source)
+                .arg("Mewla.app")
+                .status()
+                .unwrap();
+            assert!(tar.success());
+            std::fs::remove_dir_all(&staged_app).unwrap();
+
+            let installation = nsh_updater::install::Installation::directory(&app, &app.join("Contents/MacOS/Mewla")).unwrap();
+            let staged = installation.stage(&archive).expect("nsh-updater stages 0.4.75 beside the app");
+            let found = staged_updates(&app, pid);
+            assert_eq!(found.len(), 1, "the stage nsh-updater made, by its own name: {found:?}");
+            assert!(staged_updates(&app, pid + 1).is_empty(), "another process's stage is not this one's");
+
+            // This Mac's daemon installs 0.4.76 (daemon/macupdate Swap).
+            let daemons = dir.join("daemon");
+            let newer = runnable_app_at(&daemons, "0.4.76");
+            std::fs::rename(&app, dir.join(".mewla-update-old-0.4.74.app")).unwrap();
+            std::fs::rename(&newer, &app).unwrap();
+
+            if hold {
+                let held = hold_staged_update(&app, pid).expect("the window holds what it staged");
+                assert!(staged_updates(&app, pid).is_empty(), "what it staged is dropped");
+                assert!(staged.finish().is_err(), "the quit-install must not move the daemon's app");
+                assert_eq!(version_at(&app).as_deref(), Some("0.4.76"));
+                assert!(held.join(HELD).is_dir());
+                release_held(&app, |_| false);
+                assert!(!held.exists(), "the next start removes the hold");
+            } else {
+                staged.finish().expect("unheld, nsh-updater swaps whatever is at the path");
+                assert_eq!(version_at(&app).as_deref(), Some("0.4.75"), "the older stage went over the daemon's app");
+            }
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     #[test]

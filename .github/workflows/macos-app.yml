@@ -107,6 +107,10 @@ jobs:
       # nothing else is marked (text_heal.rs).
       - name: Texts painted off the main thread draw again, nothing else does
         run: "cargo test --release --manifest-path client/macos/Cargo.toml text_heal:: -- --nocapture"
+      # A window whose app the daemon replaced holds what nsh-updater staged for its quit (instance.rs): nsh-updater's
+      # own stage (its real name, ad hoc signed, codesign-checked) and quit-install, the daemon's newer app staying.
+      - name: A window's own staged update never goes over the app the daemon installed
+        run: "cargo test --release --manifest-path client/macos/Cargo.toml instance:: -- --nocapture"
       - name: The bundles carry their daemon and CLI
         run: |
           set -euo pipefail

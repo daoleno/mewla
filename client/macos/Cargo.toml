@@ -24,6 +24,11 @@ libc = "0.2"
 # Download chunks the app hands over (downloads.rs); already in the lock through NSH.
 base64 = "0.22"
 
+# The updater the app runs (nsh-platform-macos's `updater`, the same pin): instance.rs's tests stage an update with it
+# and run its quit-install against the hold, so a change of its names or moves fails there.
+[dev-dependencies]
+nsh-updater = "=0.9.0"
+
 # The terminal view's C++ half (build.rs): the packer and glyphs the phones share, over libghostty-vt.
 [build-dependencies]
 cc = "1"
