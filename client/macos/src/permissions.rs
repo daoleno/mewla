@@ -535,6 +535,8 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step, id: u64) 
     panel.setTitleVisibility(NSWindowTitleVisibility::Hidden);
     panel.setTitlebarAppearsTransparent(true);
     panel.setMovableByWindowBackground(true);
+    // Tab follows the controls as shown (permission_flow::panel_order), not the order they were made.
+    panel.setAutorecalculatesKeyViewLoop(true);
     panel.setTitle(&NSString::from_str(&name));
 
     let content = panel.contentView().expect("a panel has a content view");
@@ -577,7 +579,7 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step, id: u64) 
     let copy = button(&format!("Copy {name}'s location"), sel!(copyLocation:));
     let reset = button(&format!("Reset {name}'s entry…"), sel!(resetEntry:));
     reset.setAccessibilityHelp(Some(&NSString::from_str(&format!(
-        "Asks first. Removes {name}'s own entry from this list only; you then turn {name} on again"
+        "Asks first. Removes {name}'s own entry from this list only; then turn {name} on if macOS lists it again, or add it from this panel"
     ))));
 
     // Before System Settings' window is known: the right edge of the main screen.
@@ -665,30 +667,58 @@ fn say(guide: &mut Guide, listed: Listed) {
         field.setPreferredMaxLayoutWidth(inner);
         field.sizeThatFits(NSSize::new(inner, 10_000.0)).height.ceil()
     };
-    let mut y = MARGIN;
-    if help && reset {
-        at(&guide.reset, y, 22.0);
-        y += 22.0 + 2.0;
-        let h = tall(&guide.trouble);
-        at(&guide.trouble, y, h);
-        y += h + 8.0;
-    }
-    if help {
-        if !text.note.is_empty() {
-            let h = tall(&guide.note);
-            at(&guide.note, y, h);
-            y += h + 2.0;
+    // Top to bottom as permission_flow::panel_order has it (the ways in first, the quiet ones last), laid out bottom up.
+    let order = flow::panel_order(help, reset, !text.note.is_empty());
+    guide.open.setBordered(!flow::quiet(flow::Control::Open, help));
+    guide.help.setBordered(!flow::quiet(flow::Control::Help, help));
+    let view = |control: flow::Control| -> &NSView {
+        match control {
+            flow::Control::Line => &guide.line,
+            flow::Control::Copy => &guide.copy,
+            flow::Control::Note => &guide.note,
+            flow::Control::Trouble => &guide.trouble,
+            flow::Control::Reset => &guide.reset,
+            flow::Control::Help => &guide.help,
+            flow::Control::Open => &guide.open,
         }
-        at(&guide.copy, y, 22.0);
-        y += 22.0 + 6.0;
+    };
+    let mut y = MARGIN;
+    for (i, control) in order.iter().enumerate().rev() {
+        let height = match control {
+            flow::Control::Line => tall(&guide.line),
+            flow::Control::Note => tall(&guide.note),
+            flow::Control::Trouble => tall(&guide.trouble),
+            _ => 22.0,
+        };
+        at(view(*control), y, height);
+        // Close under what it belongs to (Copy's note, Reset's question), apart from the next group otherwise.
+        let gap = match (order.get(i.wrapping_sub(1)), control) {
+            (_, flow::Control::Line) => 0.0,
+            (Some(flow::Control::Copy), flow::Control::Note) | (Some(flow::Control::Trouble), flow::Control::Reset) => 2.0,
+            _ => 6.0,
+        };
+        y += height + gap;
     }
-    at(&guide.help, y, 22.0);
-    y += 22.0 + 4.0;
-    at(&guide.open, y, 22.0);
-    y += 22.0 + 6.0;
-    let h = tall(&guide.line);
-    at(&guide.line, y, h);
-    y += h;
+    // Accessibility (VoiceOver, Full Keyboard Access) reads the panel in its subviews' order: the order shown. The
+    // button that had the keyboard keeps it.
+    if let Some(content) = guide.panel.contentView() {
+        let focused = guide.panel.firstResponder();
+        let icon: &NSView = &guide.icon;
+        let title: &NSView = &guide.title;
+        let mut views = vec![icon, title];
+        views.extend(order.iter().map(|control| view(*control)));
+        for control in [flow::Control::Copy, flow::Control::Note, flow::Control::Trouble, flow::Control::Reset] {
+            if !order.contains(&control) {
+                views.push(view(control));
+            }
+        }
+        for v in views {
+            content.addSubview(v);
+        }
+        if let Some(focused) = focused {
+            guide.panel.makeFirstResponder(Some(&focused));
+        }
+    }
     at(&guide.title, y, 16.0);
     y += 16.0 + 2.0;
     guide.icon.setFrame(NSRect::new(NSPoint::new((WIDTH - ICON) / 2.0, y), NSSize::new(ICON, ICON)));

@@ -127,6 +127,16 @@ help_checks() {
     && grep -qF "No drag? Copy, then add it with + under that list." "$out/ax-panel-$1-help.txt"; then
     verdict ok "$1: help open, one next step: drag into $list; Copy the other way"
   else verdict NOT "$1: the help's step or Copy is not as expected"; fi
+  # With the help open the ways in come first, the quiet ones last (REVIEW-919a184d9): in the panel's Accessibility
+  # order (its own window's lines, the first block), Copy before Open the list and before Hide help.
+  local panel_ax; panel_ax=$(awk 'NR>1 && /^AXWindow: /{exit} {print}' "$out/ax-panel-$1-help.txt")
+  local at_copy at_open at_hide
+  at_copy=$(grep -nF "AXButton: Copy Mewla's location" <<<"$panel_ax" | head -1 | cut -d: -f1)
+  at_open=$(grep -nF "AXButton: Open the list in System Settings" <<<"$panel_ax" | head -1 | cut -d: -f1)
+  at_hide=$(grep -nF "AXButton: Hide help" <<<"$panel_ax" | head -1 | cut -d: -f1)
+  if [[ -n "$at_copy" && -n "$at_open" && -n "$at_hide" && "$at_copy" -lt "$at_open" && "$at_copy" -lt "$at_hide" ]]; then
+    verdict ok "$1: help open, Accessibility reads Copy before Open the list and Hide help (the ways in first)"
+  else verdict NOT "$1: help open, the panel's order is not the ways in first (Copy $at_copy, Open $at_open, Hide $at_hide)"; fi
   # The switch step, in the panel's words, which the main window's row says too (REVIEW-8b48a13f0 2): with the help
   # open neither says it. The row follows the panel's status at the guide's next read (1.5 s): up to 4 s.
   [[ $(grep -cF "Turn on Mewla in $list." "$out/ax-panel-$1.txt") -ge 2 ]] && verdict ok "$1: before the help, the panel and the main window's row say the same switch step, naming $list" \
@@ -351,8 +361,13 @@ if wait_text "Reset Mewla's entry…" 3; then
   shot reset-offered
   "$work/ax" press "$id" "Reset Mewla's entry…" >/dev/null 2>&1 || say "could not press Reset"
   if wait_text "Reset Mewla's Accessibility entry?" 5; then
-    verdict ok "Reset asks first: what it removes (this Mac's Accessibility list, $id only) and that Mewla must be turned on again"
+    verdict ok "Reset asks first: what it removes (this Mac's Accessibility list, $id only) and what to do after"
     "$work/ax" texts "$id" 2>/dev/null | grep -E "removes|turn it on" | sed 's/^/   AX: /' | tee -a "$walk"
+    # macOS may not list Mewla again (the entry the person could not find): the sheet never promises it, it says how.
+    sheet=$("$work/ax" texts "$id" 2>/dev/null)
+    if grep -qF "If it doesn't, add Mewla from this panel" <<<"$sheet" && ! grep -qF "macOS then lists" <<<"$sheet"; then
+      verdict ok "Reset's sheet says what to do if macOS does not list Mewla again, and promises nothing"
+    else verdict NOT "Reset's sheet still promises macOS lists Mewla again, or says no way in"; fi
     shot reset-confirm
     rows_before=$(rows)
     mark
