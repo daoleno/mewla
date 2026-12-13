@@ -146,7 +146,7 @@ fn request(permission: Permission) {
 pub fn decide(permission: Permission) -> (Step, Listed) {
     let _one = DECIDING.lock().unwrap_or_else(|e| e.into_inner());
     let start = listed(permission);
-    let step = flow::first_step(start, asked_ago(permission));
+    let step = flow::first_step(start, asked_ago(permission), dialog_up());
     log::warn!("permission guide: {permission:?} from {start:?}: {step:?}");
     if step != Step::Ask {
         return (step, start);

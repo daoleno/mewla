@@ -113,11 +113,14 @@ impl Step {
 pub const REPEAT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The step from where Mewla stands, `asked` being how long ago this app made macOS's request for it since it started
-/// (macOS shows its dialog once: a second request would show nothing, and Mewla never asks in a loop).
-pub fn first_step(listed: Listed, asked: Option<std::time::Duration>) -> Step {
+/// (macOS shows its dialog once: a second request would show nothing, and Mewla never asks in a loop), `dialog_up`
+/// whether a dialog of macOS's own is on screen (`DIALOG_OWNERS`): while it is, a press opens nothing under it, however
+/// long after the request (on the CI Mac it stayed over a minute).
+pub fn first_step(listed: Listed, asked: Option<std::time::Duration>, dialog_up: bool) -> Step {
     match (listed, asked) {
         (Listed::Granted, _) => Step::Granted,
         (_, Some(ago)) if ago < REPEAT => Step::Asked,
+        (_, Some(_)) if dialog_up => Step::Asked,
         (Listed::Off, _) => Step::TurnOn,
         (Listed::Missing, Some(_)) => Step::Add,
         (Listed::Missing, None) => Step::Ask,
@@ -259,9 +262,9 @@ mod tests {
 
     #[test]
     fn mewla_not_in_the_list_is_asked_by_macos_once_then_added_by_hand() {
-        assert_eq!(first_step(Listed::Missing, None), Step::Ask);
+        assert_eq!(first_step(Listed::Missing, None, false), Step::Ask);
         // Asked already this run: macOS would show nothing, so the list opens with the panel.
-        assert_eq!(first_step(Listed::Missing, LONG_AGO), Step::Add);
+        assert_eq!(first_step(Listed::Missing, LONG_AGO, false), Step::Add);
         // The request put Mewla in the list: macOS's dialog leads on, nothing else opens.
         assert_eq!(after_ask(Listed::Off), Step::Asked);
         assert!(!after_ask(Listed::Off).opens_settings());
@@ -274,8 +277,8 @@ mod tests {
     #[test]
     fn in_the_list_switched_off_opens_the_list_and_a_given_grant_opens_nothing() {
         for asked in [None, LONG_AGO] {
-            assert_eq!(first_step(Listed::Off, asked), Step::TurnOn);
-            assert_eq!(first_step(Listed::Granted, asked), Step::Granted);
+            assert_eq!(first_step(Listed::Off, asked, false), Step::TurnOn);
+            assert_eq!(first_step(Listed::Granted, asked, false), Step::Granted);
         }
         assert!(Step::TurnOn.opens_settings());
         assert!(!Step::Granted.opens_settings());
@@ -289,15 +292,20 @@ mod tests {
         let mut asked_at: Option<f64> = None;
         let mut steps = vec![];
         for (at, listed) in [(0.0, Listed::Missing), (0.4, Listed::Missing), (1.0, Listed::Off), (20.0, Listed::Off), (40.0, Listed::Missing)] {
-            let step = first_step(listed, asked_at.map(|t| Duration::from_secs_f64(at - t)));
+            let step = first_step(listed, asked_at.map(|t| Duration::from_secs_f64(at - t)), false);
             if step == Step::Ask {
                 asked_at = Some(at);
             }
             steps.push(step);
         }
         assert_eq!(steps, vec![Step::Ask, Step::Asked, Step::Asked, Step::TurnOn, Step::Add]);
+        // macOS's dialog still on screen a minute on: a press again opens nothing under it (the CI Mac, 12-13).
+        assert_eq!(first_step(Listed::Off, LONG_AGO, true), Step::Asked);
+        assert!(!first_step(Listed::Off, LONG_AGO, true).opens_settings());
+        // A dialog up that is not ours to wait for (never asked in this run): the list as usual.
+        assert_eq!(first_step(Listed::Off, None, true), Step::TurnOn);
         // Given meanwhile: nothing, whenever.
-        assert_eq!(first_step(Listed::Granted, Some(Duration::ZERO)), Step::Granted);
+        assert_eq!(first_step(Listed::Granted, Some(Duration::ZERO), false), Step::Granted);
     }
 
     #[test]
