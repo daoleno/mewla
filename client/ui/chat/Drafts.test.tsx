@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { paired, phoneHost } from "../testing/fixtures";
+import { paired, phoneHost, pressWhenEnabled, typeUntil } from "../testing/fixtures";
 
 const APP = "../FakeDaemonApp.tsx";
 const host_worker = { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: 1_762_840_800_000, process_id: 4242 };
@@ -18,24 +18,66 @@ async function app() {
   return opened;
 }
 
-// 12-13: a stranger's first Brain screen is a greeting with what to try, not the agent narrating its start.
-describe("Brain's empty thread", () => {
-  test("offers what to try first; a tap puts it in the composer", async () => {
-    const a = await app();
-    expect(a.shows("id:brain-starters")).toBe(true);
-    await a.press("id:brain-starter-2");
-    await a.waitUntil(() => a.value("id:composer") === "Remind me at 6 pm to stretch", { timeout: 5_000 });
+// 12-14 (owner): Brain's thread offers no fixed examples. A blank thread keeps its one short line; rows, a running turn
+// and a conversation leave no empty placeholder; what the composer holds and sends is the person's own.
+const EXAMPLES = ["What can you do for me?", "Fix a failing test in my project", "Remind me at 6 pm to stretch"];
+const noExamples = (a: Awaited<ReturnType<typeof open>>) => {
+  expect(a.shows("id:brain-starters")).toBe(false);
+  for (const text of EXAMPLES) expect(a.shows(`text:${text}`)).toBe(false);
+};
+const watchReply = { id: "a0", seq: 1, kind: "assistant_message", timestamp: "2026-11-11T07:00:00.000Z", body: "Your disk is nearly full, but memory and CPU are fine." };
+const withBrainRows = (rows: Record<string, unknown>[], extra: Record<string, unknown> = {}) =>
+  phoneHost({ ...daemon, conversations: { ...daemon.conversations, "brain-host": rows }, ...extra });
+
+describe("Brain's thread offers no fixed examples", () => {
+  test("a blank thread keeps its short line; a draft is typed and sent", async () => {
+    const opened = await open(APP, { platform: "android", storage: paired, host: withBrainRows([], { admitsInput: { reply: "On it." } }) });
+    await opened.waitFor("id:composer", { timeout: 10_000 });
+    await opened.waitFor("text:What should Brain do?", { timeout: 10_000 });
+    noExamples(opened);
+    await typeUntil(opened, "id:composer", "Plan my week", "id:send");
+    await opened.waitUntil(() => opened.value("id:composer") === "Plan my week");
+    await pressWhenEnabled(opened, "id:send");
+    await opened.waitFor("text:On it.", { timeout: 10_000 });
+    expect(opened.shows("text:Plan my week")).toBe(true);
+    expect(opened.shows("text:What should Brain do?")).toBe(false);
+    noExamples(opened);
+  }, 30_000);
+
+  test("background rows only, before the person has written: no examples under them, the composer still takes a draft", async () => {
+    const opened = await open(APP, { platform: "android", storage: paired, host: withBrainRows([watchReply]) });
+    await opened.waitFor("text:Your disk is nearly full, but memory and CPU are fine.", { timeout: 10_000 });
+    await opened.wait(500);
+    noExamples(opened);
+    await typeUntil(opened, "id:composer", "half a thought", "id:send");
+    await opened.waitUntil(() => opened.value("id:composer") === "half a thought", { timeout: 5_000 });
   }, 20_000);
 
-  // The 12-13 Mac walk: a nearly full disk's Watch alert reached Brain before the person said anything, and its reply
-  // filled the thread, so what to try never showed. It stays under such rows until the person's first message.
-  test("what to try stays under Brain's rows until the person's first message", async () => {
-    const watchReply = { id: "a0", seq: 1, kind: "assistant_message", timestamp: "2026-11-11T07:00:00.000Z", body: "Your disk is nearly full, but memory and CPU are fine." };
-    const opened = await open(APP, { platform: "android", storage: paired, host: phoneHost({ ...daemon, conversations: { ...daemon.conversations, "brain-host": [watchReply] } }) });
+  test("working with no message from the person: only the Working line, no examples", async () => {
+    const opened = await open(APP, { platform: "android", storage: paired, host: withBrainRows([watchReply]) });
     await opened.waitFor("text:Your disk is nearly full, but memory and CPU are fine.", { timeout: 10_000 });
-    await opened.waitFor("id:brain-starters", { timeout: 5_000 });
-    await opened.press("id:brain-starter-0");
-    await opened.waitUntil(() => opened.value("id:composer") === "What can you do for me?", { timeout: 5_000 });
+    await opened.host.send("app.conversation", { worker: "brain-host", upserts: [], activity: { id: "turn-1", status: "running", started_at: new Date(Date.now() - 20_000).toISOString() } });
+    await opened.waitFor("id:working", { timeout: 5_000 });
+    await opened.wait(500);
+    noExamples(opened);
+    await opened.type("id:composer", "while you work");
+    await opened.waitUntil(() => opened.value("id:composer") === "while you work", { timeout: 5_000 });
+  }, 20_000);
+
+  test("working on a blank thread: no examples beside the Working line", async () => {
+    const opened = await open(APP, { platform: "android", storage: paired, host: withBrainRows([]) });
+    await opened.waitFor("id:composer", { timeout: 10_000 });
+    await opened.host.send("app.conversation", { worker: "brain-host", upserts: [], activity: { id: "turn-1", status: "running", started_at: new Date(Date.now() - 20_000).toISOString() } });
+    await opened.waitFor("id:working", { timeout: 5_000 });
+    await opened.wait(500);
+    noExamples(opened);
+  }, 20_000);
+
+  test("an existing conversation: its own rows, no examples", async () => {
+    const opened = await open(APP, { platform: "android", storage: paired, host: withBrainRows(transcript) });
+    await opened.waitFor("text:Write the plan", { timeout: 10_000 });
+    await opened.wait(500);
+    noExamples(opened);
   }, 20_000);
 });
 

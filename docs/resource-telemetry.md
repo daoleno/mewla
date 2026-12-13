@@ -101,7 +101,7 @@ to dispatch, ask a Worker to release resources, or close a Worker.
 
 Before anyone has written to Brain on this computer (any thread; Watch's and an
 outside agent's inputs don't count), Brain is not handed the event: a first
-run's empty thread shows what to try instead of Brain talking about the disk.
+run's empty thread stays Brain's blank thread instead of Brain talking about the disk.
 The Work is still made, and the tray shows it under Needs you with what crossed
 ("Disk / is 69% full."). The person's first message, or their answer on that
 card, hands Brain the event, and the line leaves the card: what stays in Needs

@@ -26,7 +26,6 @@ import { goHome, homeShown, openBrainTerminal, openPage, openSession, openWorkDe
 import { pageVisible } from "../web/pageVisible";
 import { lastEditablePrompt } from "../../core/web/composer";
 import { workspaceRoute } from "../more/files/routes";
-import { Starters } from "./Starters";
 import { brain, brainChat, brainDraft, brainThread, connection, current, currentTransport, openBrainThread, routedBrainThread, servers, shownConnection, workers } from "../session";
 import { ResultActions, type WorkCardHandlers } from "../chat/TimelineRows";
 import type { BrainOpenWork, ResultAction } from "../../core/work/types";
@@ -171,15 +170,6 @@ const threadRows = (threadId: string): ThreadRows => {
   const made = prepared();
   return isBrainThreadCacheKey(made.cacheKey, threadId) ? made.rows : NO_ROWS;
 };
-/**
- * Rows came before the person said anything (a Watch alert, a Work or a Calendar run on a new install): what to try
- * stays under them until their first message. An empty thread shows it in its own greeting.
- */
-const startersHere = (): boolean => {
-  if (routedBrainThread()) return false;
-  const events = brainThread().conversation?.events ?? [];
-  return events.length > 0 && !events.some((event) => event.kind === "user_message");
-};
 const durableHere = durableAnswered(items);
 const newestHere = threadNewest(items);
 // What's New waits while a card here needs the person.
@@ -247,12 +237,11 @@ const chatState = computed(() => brainChatState({
  * Brain's word in its empty thread. On a phone it is centred; on wide the pane is tall and the words would float
  * far above the composer they invite to (the owner's wide list, 11-13), so they sit on the bottom, just above it.
  */
-function Notice(props: { title: string; detail?: string; starters?: boolean }) {
+function Notice(props: { title: string; detail?: string }) {
   return (
     <View class={`flex-1 items-center gap-2 p-8 ${wide() ? "justify-end pb-6" : "justify-center"}`}>
       <Text testID="brain-notice" class="text-center text-title font-semibold tracking-title">{props.title}</Text>
       <If when={props.detail}>{(detail) => <Text class="text-center text-sub text-muted-foreground">{detail()}</Text>}</If>
-      <If when={props.starters}><View class="mt-3"><Starters /></View></If>
     </View>
   );
 }
@@ -496,12 +485,12 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
           empty={() => (
             // SPEC §16.4: nothing under 150 ms, the bottom-held placeholder, the slow line at 3 s, Try again at
             // 15 s; "What should Brain do?" only after a read that succeeded.
-            <ThreadWait waiting={() => chatState() === "loading"} hasRows={() => rows().length > 0} empty={() => <If when={isMacApp()} else={<Notice title="What should Brain do?" starters />}><MacReady /></If>}
+            <ThreadWait waiting={() => chatState() === "loading"} hasRows={() => rows().length > 0} empty={() => <If when={isMacApp()} else={<Notice title="What should Brain do?" />}><MacReady /></If>}
               reload={() => brainChat()?.reload()} reconnect={() => linkHooks.reconnect()} computer={() => current()?.name}
               failedAction={{ title: "Open terminal", onPress: () => openTerminal(brain()?.host_worker?.id ?? ""), testID: "brain-chat-open-terminal" }} />
           )}
           foot={{
-            shown: () => !routedBrainThread() && (requestsHere().length > 0 || sealedHere().length > 0 || chatUpdate() !== null || providerOutage() !== null || Boolean(brain()?.host_problem) || startersHere()),
+            shown: () => !routedBrainThread() && (requestsHere().length > 0 || sealedHere().length > 0 || chatUpdate() !== null || providerOutage() !== null || Boolean(brain()?.host_problem)),
             render: (anchor) => (
               // An update that waits says so here, above the requests: never silent (11-17).
               <View class="gap-2">
@@ -514,7 +503,6 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
                 {/* Brain's agent open but not ready: why, and Open terminal, where its sign-in is answered. Last, by the
                     composer, so the keyboard does not hide it above the agent's own question. */}
                 <BrainCantStartNotice onOpenTerminal={openTerminal} onSwitchExecutor={() => hostSheetOpen.set(true)} />
-                <If when={startersHere()}><View class="py-2"><Starters /></View></If>
               </View>
             ),
           }}

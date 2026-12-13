@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { confirmPairing, framesOf, item, paired, phoneHost } from "../testing/fixtures";
+import { confirmPairing, framesOf, item, paired, phoneHost, pressWhenEnabled } from "../testing/fixtures";
 import { testComputer } from "../testing/pairing";
 
 // Mewla for Mac (platform macos): the app's computer is this Mac's daemon (`app.pairing`), the menu bar cat's
@@ -701,7 +701,7 @@ describe("Mewla for Mac", () => {
     ];
     const states = { claude: { installed: true }, codex: { installed: true }, grok: { installed: false } };
     const ready = { ...brain, host_executor: { id: "codex", name: "codex", provider: "codex" }, executors, executor_states: states };
-    const host = phoneHost({ brain: ready, conversations: { "brain-host": [] } }, { "app.pairing": () => pairing });
+    const host = phoneHost({ brain: ready, conversations: { "brain-host": [] }, admitsInput: { reply: "On it." } }, { "app.pairing": () => pairing });
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: { ...host, params: { ...host.params, devScript: {} } } });
     await app.waitFor("id:mac-ready", { timeout: 15_000 });
     expect(app.shows("text:Ready when you are")).toBe(true);
@@ -710,9 +710,14 @@ describe("Mewla for Mac", () => {
     // Not installed: not shown.
     expect(app.shows("id:mac-ready-grok")).toBe(false);
     expect(app.shows("text:What should Brain do?")).toBe(false);
-    // What to try first: a tap puts it in the composer, to change or send.
-    await app.press("id:brain-starter-0");
-    await app.waitUntil(() => app.value("id:composer") === "What can you do for me?", { timeout: 5_000 });
+    // No fixed examples (owner 12-14): the composer takes the person's own words and sends them.
+    expect(app.shows("id:brain-starters")).toBe(false);
+    for (const text of ["What can you do for me?", "Fix a failing test in my project", "Remind me at 6 pm to stretch"]) expect(app.shows(`text:${text}`)).toBe(false);
+    await app.type("id:composer", "Plan my week");
+    await app.waitUntil(() => app.value("id:composer") === "Plan my week", { timeout: 5_000 });
+    await pressWhenEnabled(app, "id:send");
+    await app.waitFor("text:On it.", { timeout: 10_000 });
+    expect(app.shows("id:mac-ready")).toBe(false);
   }, 30_000);
 
   test("another app in front, or no window shown, holds none of the computer's news: Brain's reply shows at once", async () => {

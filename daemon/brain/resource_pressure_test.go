@@ -137,7 +137,7 @@ func TestResourcePressureSupersedesOnlyUnengagedEarlierWork(t *testing.T) {
 }
 
 // A first run's Brain thread is the person's: a resource alert before their
-// first message stays off it (the thread still shows what to try) and is a
+// first message stays off it (the thread stays blank) and is a
 // tray card instead; the first message hands Brain the alert. Watch's and an
 // outside agent's inputs are not a person speaking.
 func TestAResourceAlertWaitsForThePersonsFirstMessage(t *testing.T) {

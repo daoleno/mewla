@@ -13,7 +13,7 @@ var machineReceiptPrefixes = []string{"watch:", "agent:"}
 
 // heldReviewReasons are the machine's own alerts Brain does not take before a
 // person has written to it on this computer: an empty Brain thread on a first
-// run shows what to try, not Brain talking to itself about the disk. The Work
+// run stays blank, not Brain talking to itself about the disk. The Work
 // stays in the tray meanwhile and Brain takes it after the first message.
 var heldReviewReasons = map[string]bool{resourcePressureReviewReason: true}
 
