@@ -4,7 +4,9 @@
 // comes back through its own reply mapping; nothing here moves a page.
 //
 // It also keeps the daemon's contract where the scripted computer does not: `brain_session_works` names at most
-// SessionWorksMax Sessions per call (daemon/brain/session_works.go), the rest are not named.
+// SessionWorksMax Sessions per call (daemon/brain/session_works.go), the rest are not named; and a paired computer's
+// file (`session_file_metadata` / `session_file_text` naming `computer` and `path`) is answered by that path from
+// `host.params.computerFiles` (`{ "<daemon id>:<path>": { metadata, text? } }`), so two files never share an answer.
 import { host } from "nsh";
 import { FakeDaemon } from "../../testing/fakeDaemon";
 
@@ -47,6 +49,30 @@ export function installHolds(): void {
   host.on<Command>("app.heldComputer", command);
 }
 
+type ComputerFile = { metadata: Record<string, unknown>; text?: Record<string, unknown> };
+const computerFiles = (): Record<string, ComputerFile> => ((host.params as { computerFiles?: Record<string, ComputerFile> }).computerFiles ?? {});
+
+/** A frame answered here, not by the scripted computer: reported as it reports every frame it gets. */
+function seen(frame: Frame): void {
+  host.post("app.testFrame", frame);
+}
+
+/** A paired computer's file, by the fields the request names (never by the frame's text). */
+function answerFile(self: Proto, socket: unknown, frame: Frame): boolean {
+  if (frame.type !== "session_file_metadata" && frame.type !== "session_file_text") return false;
+  if (typeof frame.computer !== "string" || typeof frame.path !== "string") return false;
+  seen(frame);
+  const file = computerFiles()[`${frame.computer}:${frame.path}`];
+  if (!file) {
+    failWith(self, socket, frame, { code: "session_file_missing", message: `${frame.path} is not on that computer` });
+    return true;
+  }
+  if (frame.type === "session_file_metadata") self.to.call(self, socket, { type: "session_file_metadata", request_id: frame.request_id, metadata: file.metadata });
+  else if (file.text) self.to.call(self, socket, { type: "session_file_text", request_id: frame.request_id, text: file.text });
+  else failWith(self, socket, frame, { message: "not a text file" });
+  return true;
+}
+
 function holdingReceive(this: Proto, socket: unknown, frame: Frame): void {
   if (frame.type === "brain_session_works" && Array.isArray(frame.session_ids) && frame.session_ids.length > SESSION_WORKS_MAX) {
     mark("capped", { asked: frame.session_ids.length });
@@ -57,12 +83,14 @@ function holdingReceive(this: Proto, socket: unknown, frame: Frame): void {
     if (rule.times > 0) rule.times -= 1;
     if (rule.mode === "fail") {
       mark("failed", { of: frame.type });
+      seen(frame);
       return failWith(this, socket, frame, rule);
     }
     mark("held", { of: frame.type });
-    held.push({ type: frame.type, go: (fail) => (fail ? failWith(this, socket, frame, fail) : receive.call(this, socket, frame)) });
+    held.push({ type: frame.type, go: (fail) => (fail ? failWith(this, socket, frame, fail) : answerFile(this, socket, frame) || receive.call(this, socket, frame)) });
     return;
   }
+  if (answerFile(this, socket, frame)) return;
   return receive.call(this, socket, frame);
 }
 
