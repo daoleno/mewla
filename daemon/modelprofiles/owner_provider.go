@@ -1472,7 +1472,9 @@ func (o *Owner) ApplyTerminalModelSwitch(routeID, modelID, effort string, effort
 	if effortPresent {
 		choice.Effect = effort
 	}
-	if normalizeSpace(binding.ClientModel) == normalizeSpace(modelID) &&
+	// An unpinned binding (no model chosen at launch) is pinned even when the
+	// placeholder already names the model.
+	if normalizeSpace(binding.ClientModel) == normalizeSpace(modelID) && normalizeSpace(binding.UpstreamModel) != "" &&
 		((effortPresent && normalizeID(binding.ReasoningEffort) == normalizeID(effort)) ||
 			(!effortPresent && normalizeID(binding.ReasoningEffort) == "")) {
 		return nil

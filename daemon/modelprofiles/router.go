@@ -453,8 +453,15 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		// the native thread still matches the binding, the request is a stale
 		// in-flight payload and is normalized to the binding. Unavailable or
 		// ambiguous evidence fails closed to the binding.
+		//
+		// A Session launched with no model chosen holds the connection's
+		// placeholder and no pinned model. When Codex starts on that same
+		// model (the preset default), the body matches the binding, yet the
+		// route has never been told what the thread runs on: the thread's
+		// confirmation pins it, so the Session's model sheet shows it.
+		unpinned := normalizeSpace(binding.UpstreamModel) == ""
 		if !explicitModelSwitch && parsed.Endpoint == EndpointResponses && r.nativeSettings != nil &&
-			requestBodyDiffersFromBinding(binding, requestModel, requestEffort, requestEffortPresent) {
+			(unpinned || requestBodyDiffersFromBinding(binding, requestModel, requestEffort, requestEffortPresent)) {
 			if settings, ok := r.nativeSettings(binding.RouteID); ok {
 				// The thread names the model as the agent does; the route holds
 				// the name the connection lists.
@@ -463,7 +470,8 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 					nativeModel = requestModel
 				}
 				if nativeModel != binding.ClientModel ||
-					normalizeID(settings.Effort) != normalizeID(binding.ReasoningEffort) {
+					normalizeID(settings.Effort) != normalizeID(binding.ReasoningEffort) ||
+					(unpinned && nativeModel == requestModel) {
 					// Pending native change: converge the route, then re-begin
 					// the flight so the rewrite block normalizes to the new
 					// binding. A generation-CAS conflict means a concurrent

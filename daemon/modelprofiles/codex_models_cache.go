@@ -174,7 +174,7 @@ func mergeModelPresentationMetadata(primary, fallback modelPresentationMetadata)
 }
 
 func isEmptyModelPresentationMetadata(m modelPresentationMetadata) bool {
-	return m.DisplayName == "" && m.DefaultReasoningLevel == "" && len(m.SupportedReasoningLevels) == 0 && m.ContextWindow == 0 && len(m.Modalities) == 0 && m.TemperatureSupported == nil && m.InputPricePerMillion == nil && m.OutputPricePerMillion == nil && m.ReleaseDate == ""
+	return m.DisplayName == "" && m.DefaultReasoningLevel == "" && len(m.SupportedReasoningLevels) == 0 && m.ContextWindow == 0 && m.MaxContextWindow == 0 && m.AutoCompactTokenLimit == nil && m.EffectiveContextWindowPercent == nil && len(m.Modalities) == 0 && m.TemperatureSupported == nil && m.InputPricePerMillion == nil && m.OutputPricePerMillion == nil && m.ReleaseDate == ""
 }
 
 func codexModelsCacheCandidates() []string {

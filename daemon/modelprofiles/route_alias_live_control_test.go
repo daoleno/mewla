@@ -176,3 +176,33 @@ func TestAliasIsTriedBeforeTheUpstreamListIsRefreshed(t *testing.T) {
 		t.Fatalf("an unlisted name should refresh once (%d -> %d)", before, after)
 	}
 }
+
+// A Session launched with no model chosen holds the preset's placeholder,
+// which is now also the model Codex starts on. The first turn's native
+// confirmation pins it, so Mewla's model sheet shows the model the upstream
+// receives; without native evidence the route stays as launched.
+func TestNaturalStartOnThePlaceholderModelIsPinnedFromTheThread(t *testing.T) {
+	r := liveAliasRouteFor(t, []string{"anthropic/claude-sonnet-4.6", "openai/gpt-5", "openai/gpt-6.3-astra"})
+	if runtime, ok := r.owner.ThreadRuntime("live-alias"); !ok || runtime.ModelID != "" {
+		t.Fatalf("before the first turn: %+v", runtime)
+	}
+	r.owner.SetNativeSettingsLookup(func(string) (codexctl.NativeSettings, bool) { return codexctl.NativeSettings{}, false })
+	if status, body := convergePost(t, r.base, `{"model":"openai/gpt-6.3-astra","reasoning":{"effort":"low"},`+liveTurn("one")+`}`); status != http.StatusOK {
+		t.Fatalf("status=%d %s", status, body)
+	}
+	if runtime, _ := r.owner.ThreadRuntime("live-alias"); runtime.ModelID != "" {
+		t.Fatalf("pinned without the thread's word: %+v", runtime)
+	}
+	r.followNativeThread("openai/gpt-6.3-astra", "")
+	if status, body := convergePost(t, r.base, `{"model":"openai/gpt-6.3-astra","reasoning":{"effort":"low"},`+liveTurn("two")+`}`); status != http.StatusOK {
+		t.Fatalf("status=%d %s", status, body)
+	}
+	runtime, _ := r.owner.ThreadRuntime("live-alias")
+	if runtime.ModelID != "openai/gpt-6.3-astra" || runtime.ReasoningEffort != "" {
+		t.Fatalf("after the thread confirmed its model: %+v", runtime)
+	}
+	calls := r.calls()
+	if len(calls) != 2 || calls[0]["model"] != "openai/gpt-6.3-astra" || calls[1]["model"] != "openai/gpt-6.3-astra" {
+		t.Fatalf("upstream received %v", calls)
+	}
+}

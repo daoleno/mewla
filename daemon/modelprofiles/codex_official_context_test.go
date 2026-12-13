@@ -109,7 +109,7 @@ func TestPickerShowsTheInstalledCodexWindowOverThePinnedOne(t *testing.T) {
 		t.Fatalf("picker window=%d, want 111111 (pinned says 272000)", got.ContextWindowTokens)
 	}
 	raw, _ := json.Marshal(got)
-	if strings.Contains(string(raw), "codexContextWindow") {
+	if strings.Contains(string(raw), "codexContext") || strings.Contains(string(raw), "max_context_window") || strings.Contains(string(raw), "codexHidden") || strings.Contains(string(raw), "codexDefault") {
 		t.Fatalf("internal field leaked: %s", raw)
 	}
 }
