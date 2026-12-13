@@ -1,0 +1,351 @@
+//! What the permission guide (permissions.rs) does for a Mac permission, kept apart from AppKit so it is tested on any
+//! computer: the step a person's Allow or Fix takes from where Mewla stands in the permission's list, the panel's line,
+//! when the panel offers to reset Mewla's own entry, and where the panel goes beside System Settings.
+//!
+//! The order is the system's own first. Mewla not in the list and not yet asked since it started: macOS's request
+//! (`CGRequestScreenCaptureAccess`, `AXIsProcessTrustedWithOptions` with its prompt), which puts Mewla in the list and
+//! shows macOS's dialog, whose Open System Settings goes to the list; Mewla opens nothing beside it. In the list
+//! switched off, or asked already: System Settings on the list, with the panel. Nothing here removes a row by itself:
+//! resetting Mewla's entry is a button the person presses.
+
+/// A permission the guide asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
+    ScreenRecording,
+    Accessibility,
+}
+
+impl Permission {
+    pub fn from_id(id: &str) -> Option<Permission> {
+        match id {
+            "screen_recording" => Some(Permission::ScreenRecording),
+            "accessibility" => Some(Permission::Accessibility),
+            _ => None,
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Permission::ScreenRecording => 0,
+            Permission::Accessibility => 1,
+        }
+    }
+
+    /// System Settings › Privacy & Security, on this permission's list.
+    pub fn settings_url(self) -> &'static str {
+        match self {
+            Permission::ScreenRecording => "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+            Permission::Accessibility => "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+        }
+    }
+
+    pub fn tcc_service(self) -> &'static str {
+        match self {
+            Permission::ScreenRecording => "kTCCServiceScreenCapture",
+            Permission::Accessibility => "kTCCServiceAccessibility",
+        }
+    }
+
+    /// The service's name for `tccutil`.
+    pub fn tccutil_service(self) -> &'static str {
+        match self {
+            Permission::ScreenRecording => "ScreenCapture",
+            Permission::Accessibility => "Accessibility",
+        }
+    }
+}
+
+/// Where Mewla stands in a permission's list, as TCC's preflight answers this app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listed {
+    Granted,
+    /// In the list, switched off.
+    Off,
+    /// Not in the list (never asked, removed with −, or a row of another signature of Mewla).
+    Missing,
+}
+
+impl Listed {
+    pub fn id(self) -> &'static str {
+        match self {
+            Listed::Granted => "granted",
+            Listed::Off => "off",
+            Listed::Missing => "missing",
+        }
+    }
+}
+
+/// What the guide does for a person's Allow or Fix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The grant counts for this app already: nothing opens (the daemon may still need its restart).
+    Granted,
+    /// macOS's own request, made now: Mewla is not in the list and has not asked since it started.
+    Ask,
+    /// macOS asked and Mewla is in the list now: its dialog is the way to System Settings. The panel comes up beside
+    /// System Settings once its window is there; nothing else opens.
+    Asked,
+    /// System Settings on the list, Mewla in it switched off: the switch is the person's.
+    TurnOn,
+    /// System Settings on the list, Mewla not in it (asked already, or macOS did not add it): the panel to drag it in.
+    Add,
+}
+
+impl Step {
+    pub fn id(self) -> &'static str {
+        match self {
+            Step::Granted => "granted",
+            Step::Ask => "ask",
+            Step::Asked => "asked",
+            Step::TurnOn => "turn_on",
+            Step::Add => "add",
+        }
+    }
+
+    /// Whether this step opens System Settings itself.
+    pub fn opens_settings(self) -> bool {
+        matches!(self, Step::TurnOn | Step::Add)
+    }
+}
+
+/// A click within this long of macOS's request is the same click again (a double click, a second entry pressed at
+/// once): it leaves macOS's dialog alone instead of opening System Settings under it.
+pub const REPEAT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The step from where Mewla stands, `asked` being how long ago this app made macOS's request for it since it started
+/// (macOS shows its dialog once: a second request would show nothing, and Mewla never asks in a loop).
+pub fn first_step(listed: Listed, asked: Option<std::time::Duration>) -> Step {
+    match (listed, asked) {
+        (Listed::Granted, _) => Step::Granted,
+        (_, Some(ago)) if ago < REPEAT => Step::Asked,
+        (Listed::Off, _) => Step::TurnOn,
+        (Listed::Missing, Some(_)) => Step::Add,
+        (Listed::Missing, None) => Step::Ask,
+    }
+}
+
+/// After macOS's request, where Mewla then stands: in the list (macOS's dialog is up, or was answered), or still not
+/// (a restriction, a row of another signature, a request macOS let go by), which opens the list to add Mewla.
+pub fn after_ask(listed: Listed) -> Step {
+    match listed {
+        Listed::Granted => Step::Granted,
+        Listed::Off => Step::Asked,
+        Listed::Missing => Step::Add,
+    }
+}
+
+/// The panel's line for where Mewla stands now.
+pub fn instruction(name: &str, listed: Listed) -> String {
+    match listed {
+        Listed::Granted => format!("{name} is allowed"),
+        Listed::Off => format!("Turn on {name} in the list"),
+        Listed::Missing => format!("Drag {name} into the list"),
+    }
+}
+
+/// Whether the panel offers to reset Mewla's own entry (`tccutil reset <service> <Mewla's id>`), a button the person
+/// presses, never done by itself. Only where the list can show Mewla switched on while it gives nothing: a row of
+/// another signature of Mewla (an earlier build signed otherwise, a Mewla Dev). TCC answers no row for such a Screen
+/// Recording row, so after macOS was asked and Mewla still reads missing; it answers off for such an Accessibility row,
+/// the same as Mewla's own row switched off (macos-permissions.yml probe, `bundle-stale-req`), so whenever it reads off.
+pub fn offers_reset(permission: Permission, listed: Listed, asked: bool) -> bool {
+    match permission {
+        Permission::ScreenRecording => listed == Listed::Missing && asked,
+        Permission::Accessibility => listed == Listed::Off,
+    }
+}
+
+/// Whether the panel shows the way to add Mewla without dragging (its location to paste into +'s file dialog).
+pub fn offers_add(listed: Listed) -> bool {
+    listed == Listed::Missing
+}
+
+/// A rectangle in Cocoa's coordinates (origin at the bottom left of the main screen, y up), in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Rect {
+    pub fn new(x: f64, y: f64, width: f64, height: f64) -> Rect {
+        Rect { x, y, width, height }
+    }
+
+    fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
+
+    fn overlap(&self, other: &Rect) -> f64 {
+        let w = (self.x + self.width).min(other.x + other.width) - self.x.max(other.x);
+        let h = (self.y + self.height).min(other.y + other.height) - self.y.max(other.y);
+        if w > 0.0 && h > 0.0 { w * h } else { 0.0 }
+    }
+}
+
+/// A window-server frame (origin at the top left of the main screen, y down) in Cocoa's coordinates.
+pub fn cocoa_rect(cg: Rect, main_height: f64) -> Rect {
+    Rect::new(cg.x, main_height - cg.y - cg.height, cg.width, cg.height)
+}
+
+/// The screen System Settings' window is on, of `screens` (each screen's visible frame, the main screen first): the one
+/// holding the window's centre, else the one it overlaps most, else the main screen. On another display the panel goes
+/// there, not to the main screen.
+pub fn screen_of(window: Rect, screens: &[Rect]) -> Option<Rect> {
+    let (cx, cy) = (window.x + window.width / 2.0, window.y + window.height / 2.0);
+    if let Some(screen) = screens.iter().find(|screen| screen.contains(cx, cy)) {
+        return Some(*screen);
+    }
+    let best = screens.iter().map(|screen| (screen.overlap(&window), *screen)).fold(None::<(f64, Rect)>, |best, next| match best {
+        Some(b) if b.0 >= next.0 => Some(b),
+        _ => Some(next),
+    });
+    match best {
+        Some((area, screen)) if area > 0.0 => Some(screen),
+        _ => screens.first().copied(),
+    }
+}
+
+/// Where the panel goes beside System Settings' window on its screen: right of it, or left when the screen has no room
+/// there, its top a little below the window's title bar; always inside the screen.
+pub fn place_beside(settings: Rect, panel: (f64, f64), screen: Rect) -> (f64, f64) {
+    const GAP: f64 = 12.0;
+    const BELOW_TOP: f64 = 64.0;
+    let (width, height) = panel;
+    let right = settings.x + settings.width + GAP;
+    let left = settings.x - GAP - width;
+    let x = if right + width <= screen.x + screen.width {
+        right
+    } else if left >= screen.x {
+        left
+    } else {
+        // No room either side (a full-width window): over its right edge, inside the screen.
+        (screen.x + screen.width - width - GAP).max(screen.x)
+    };
+    let top = settings.y + settings.height - BELOW_TOP;
+    let y = (top - height).max(screen.y).min(screen.y + screen.height - height);
+    (x, y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::time::Duration;
+
+    const LONG_AGO: Option<Duration> = Some(Duration::from_secs(60));
+
+    #[test]
+    fn mewla_not_in_the_list_is_asked_by_macos_once_then_added_by_hand() {
+        assert_eq!(first_step(Listed::Missing, None), Step::Ask);
+        // Asked already this run: macOS would show nothing, so the list opens with the panel.
+        assert_eq!(first_step(Listed::Missing, LONG_AGO), Step::Add);
+        // The request put Mewla in the list: macOS's dialog leads on, nothing else opens.
+        assert_eq!(after_ask(Listed::Off), Step::Asked);
+        assert!(!after_ask(Listed::Off).opens_settings());
+        // macOS added nothing (a restriction, a row of another signature): the list and the panel.
+        assert_eq!(after_ask(Listed::Missing), Step::Add);
+        assert!(after_ask(Listed::Missing).opens_settings());
+        assert_eq!(after_ask(Listed::Granted), Step::Granted);
+    }
+
+    #[test]
+    fn in_the_list_switched_off_opens_the_list_and_a_given_grant_opens_nothing() {
+        for asked in [None, LONG_AGO] {
+            assert_eq!(first_step(Listed::Off, asked), Step::TurnOn);
+            assert_eq!(first_step(Listed::Granted, asked), Step::Granted);
+        }
+        assert!(Step::TurnOn.opens_settings());
+        assert!(!Step::Granted.opens_settings());
+        assert!(!Step::Ask.opens_settings());
+    }
+
+    #[test]
+    fn a_click_again_never_asks_again_nor_opens_settings_under_the_dialog() {
+        // Clicks (seconds after the first) and where Mewla stands at each: ask once; a click while macOS's dialog is up
+        // leaves it alone; later ones open the list; never a second request.
+        let mut asked_at: Option<f64> = None;
+        let mut steps = vec![];
+        for (at, listed) in [(0.0, Listed::Missing), (0.4, Listed::Missing), (1.0, Listed::Off), (20.0, Listed::Off), (40.0, Listed::Missing)] {
+            let step = first_step(listed, asked_at.map(|t| Duration::from_secs_f64(at - t)));
+            if step == Step::Ask {
+                asked_at = Some(at);
+            }
+            steps.push(step);
+        }
+        assert_eq!(steps, vec![Step::Ask, Step::Asked, Step::Asked, Step::TurnOn, Step::Add]);
+        // Given meanwhile: nothing, whenever.
+        assert_eq!(first_step(Listed::Granted, Some(Duration::ZERO)), Step::Granted);
+    }
+
+    #[test]
+    fn the_line_says_drag_when_mewla_is_not_in_the_list_and_turn_on_when_it_is() {
+        assert_eq!(instruction("Mewla", Listed::Missing), "Drag Mewla into the list");
+        assert_eq!(instruction("Mewla", Listed::Off), "Turn on Mewla in the list");
+        assert_eq!(instruction("Mewla Dev", Listed::Granted), "Mewla Dev is allowed");
+        assert_eq!(Permission::from_id("accessibility"), Some(Permission::Accessibility));
+        assert_eq!(Permission::from_id("screen_recording"), Some(Permission::ScreenRecording));
+        assert_eq!(Permission::from_id("chrome"), None);
+        assert!(offers_add(Listed::Missing));
+        assert!(!offers_add(Listed::Off));
+    }
+
+    #[test]
+    fn resetting_mewlas_entry_is_offered_only_where_the_list_can_show_it_on_for_nothing() {
+        use Permission::{Accessibility, ScreenRecording};
+        // Screen Recording: another signature's row reads missing; offered once macOS was asked and still none.
+        assert!(offers_reset(ScreenRecording, Listed::Missing, true));
+        assert!(!offers_reset(ScreenRecording, Listed::Missing, false));
+        // Mewla's own row switched off: the switch is the fix, never a reset.
+        assert!(!offers_reset(ScreenRecording, Listed::Off, true));
+        // Accessibility: another signature's row reads off, the same as Mewla's own switched off.
+        assert!(offers_reset(Accessibility, Listed::Off, false));
+        assert!(!offers_reset(Accessibility, Listed::Missing, true));
+        for permission in [ScreenRecording, Accessibility] {
+            assert!(!offers_reset(permission, Listed::Granted, true));
+        }
+    }
+
+    #[test]
+    fn the_panel_sits_right_of_system_settings_or_left_without_room() {
+        let screen = Rect::new(0.0, 0.0, 1512.0, 944.0);
+        let panel = (280.0, 210.0);
+        let settings = Rect::new(300.0, 200.0, 715.0, 650.0);
+        let (x, y) = place_beside(settings, panel, screen);
+        assert_eq!(x, 300.0 + 715.0 + 12.0);
+        assert_eq!(y, 200.0 + 650.0 - 64.0 - 210.0);
+        let wide = Rect::new(700.0, 200.0, 715.0, 650.0);
+        assert_eq!(place_beside(wide, panel, screen).0, 700.0 - 12.0 - 280.0);
+        // A window as wide as the screen: inside the screen, over its right edge.
+        let full = Rect::new(0.0, 0.0, 1512.0, 944.0);
+        let (x, y) = place_beside(full, panel, screen);
+        assert!(x >= 0.0 && x + 280.0 <= 1512.0);
+        assert!(y >= 0.0 && y + 210.0 <= 944.0);
+    }
+
+    #[test]
+    fn on_a_second_display_the_panel_goes_beside_settings_there() {
+        // The main display 1512 × 944 at the origin, a second 2560 × 1440 to its right (another scale: points alike).
+        let main = Rect::new(0.0, 0.0, 1512.0, 944.0);
+        let second = Rect::new(1512.0, -200.0, 2560.0, 1440.0);
+        let settings = Rect::new(2000.0, 300.0, 715.0, 650.0);
+        let screen = screen_of(settings, &[main, second]).unwrap();
+        assert_eq!(screen, second);
+        let (x, _) = place_beside(settings, (280.0, 210.0), screen);
+        assert_eq!(x, 2000.0 + 715.0 + 12.0);
+        // Straddling both, its centre on the main one: the main one.
+        let straddling = Rect::new(1000.0, 100.0, 715.0, 650.0);
+        assert_eq!(screen_of(straddling, &[main, second]), Some(main));
+        // Off every screen: the main one, the panel kept inside it.
+        assert_eq!(screen_of(Rect::new(9000.0, 9000.0, 100.0, 100.0), &[main, second]), Some(main));
+        assert_eq!(screen_of(settings, &[]), None);
+    }
+
+    #[test]
+    fn window_server_frames_turn_into_cocoa_frames() {
+        let cocoa = cocoa_rect(Rect::new(10.0, 40.0, 700.0, 600.0), 944.0);
+        assert_eq!(cocoa, Rect::new(10.0, 944.0 - 40.0 - 600.0, 700.0, 600.0));
+    }
+}

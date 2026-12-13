@@ -9,7 +9,7 @@
 //! - `app.share`: a link handed to the Mac's share menu (share.rs);
 //! - `app.stop`: Stop Mewla on this Mac… (the LaunchAgent unregistered, then `mewla boot give-back`);
 //! - `link.start` / `link.stop` / `link.stopAll` / `link.events`: Mewla Relay's pinned tunnels (link.rs);
-//! - `app.permissionGuide`: System Settings on a permission's list with the panel to drag Mewla in (permissions.rs);
+//! - `app.permissionGuide`: a permission given where it can be: macOS's own request first, else System Settings on its list, with the panel beside it (permissions.rs);
 //!
 //! The daemon: the app (`ai.mewla`; `com.daoleno.mewla` before it moved to Mewla's own team) registers it as a LaunchAgent with SMAppService, run through this
 //! executable (`Mewla --daemon serve`, host.rs) so that macOS charges its permissions to the app, after taking over
@@ -38,6 +38,8 @@ mod downloads;
 mod host;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod instance;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod permission_flow;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(target_os = "macos")]
@@ -298,10 +300,12 @@ fn install_host(
         call.reply(Ok::<Value, String>(Value::Null));
     });
 
-    // `app.permissionGuide {permission, state?}`: System Settings on the permission's list and the panel beside it with
-    // Mewla's icon to drag in (permissions.rs), after clearing Mewla's own rows that do not count (`state`: the
-    // daemon's); `{given}`: the daemon reads that grant as given, so the panel asking for it closes and Mewla comes to
-    // the front; `{}` closes the panel.
+    // `app.permissionGuide {permission}`: a person's Allow or Fix for a permission on this Mac (permissions.rs): macOS's
+    // own request where Mewla is not in the list and has not asked yet (its dialog then leads to System Settings), else
+    // System Settings on the list; the panel beside it either way. Answers `{step, listed}` once decided (the request
+    // waits up to 2 s for macOS to list Mewla): step `asked` (macOS's dialog), `turn_on`, `add` or `granted`. Nothing is
+    // reset by it. `{given}`: the daemon reads that grant as given, so the panel asking for it closes; `{}` closes the
+    // panel. `{reset}` is the panel's own Reset, for a test run (permissions::reset_and_ask).
     host.handle("app.permissionGuide", |call| {
         if let Some(given) = call.data().get("given").and_then(Value::as_str).and_then(permissions::Permission::from_id) {
             dispatch2::DispatchQueue::main().exec_async(move || {
@@ -312,24 +316,27 @@ fn install_host(
             call.reply(Ok::<Value, String>(Value::Null));
             return;
         }
-        let id = call.data().get("permission").and_then(Value::as_str).map(str::to_owned);
-        let permission = id.as_deref().map(permissions::Permission::from_id);
-        if let Some(None) = permission {
-            call.reply(Err::<Value, String>(format!("no such permission: {}", id.unwrap_or_default())));
+        let reset = call.data().get("reset").and_then(Value::as_str).map(str::to_owned);
+        let id = reset.clone().or_else(|| call.data().get("permission").and_then(Value::as_str).map(str::to_owned));
+        let Some(id) = id else {
+            dispatch2::DispatchQueue::main().exec_async(permissions::close);
+            call.reply(Ok::<Value, String>(Value::Null));
             return;
-        }
-        // The grant's state as the daemon read it: Mewla's own rows that do not count are cleared before asking.
-        if let Some(permission) = permission.flatten() {
-            permissions::clear_stale(permission, call.data().get("state").and_then(Value::as_str));
-        }
-        dispatch2::DispatchQueue::main().exec_async(move || {
-            let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() else { return };
-            match permission.flatten() {
-                Some(permission) => permissions::show(mtm, permission),
-                None => permissions::close(),
-            }
+        };
+        let Some(permission) = permissions::Permission::from_id(&id) else {
+            call.reply(Err::<Value, String>(format!("no such permission: {id}")));
+            return;
+        };
+        let Some(reply) = call.into_reply() else { return };
+        std::thread::spawn(move || {
+            let (step, listed) = if reset.is_some() { permissions::reset_and_ask(permission) } else { permissions::decide(permission) };
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                if let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() {
+                    permissions::show(mtm, permission, step);
+                }
+            });
+            reply.reply(Ok::<Value, String>(json!({ "step": step.id(), "listed": listed.id() })));
         });
-        call.reply(Ok::<Value, String>(Value::Null));
     });
 
     // `app.stop`: Stop Mewla on this Mac… (the app quits after it): the release's LaunchAgent is unregistered; Mewla
