@@ -76,6 +76,46 @@ describe("Computer page", () => {
     expect(JSON.parse(posts[0]!)).toEqual({ restart: true });
   });
 
+  // REVIEW-919a184d9: the restart happens (the daemon is away, then a new process) and the permission still waits: the
+  // row says so, and its step (System Settings on that computer) can be taken; Restart Mewla is not offered again.
+  test("a restart that changes nothing says so, and its next step opens System Settings on that computer", async () => {
+    const posts: Record<string, unknown>[] = [];
+    let away = 0;
+    let process = 1;
+    const status = () => ({ enabled: true, browser: { state: "ready", summary: "" },
+      computer: { state: "permission", summary: "", fix: "open_settings", permission: "screen_recording", started: `p${process}`,
+        permissions: [{ id: "screen_recording", name: "Screen Recording", state: "restart", restart_for: "grant" }] } });
+    const s = setup({ page: { name: "settings-computer", id: "s1" } }, none, {
+      network: {
+        "GET http://desk.test:9877/agent-use": () => {
+          // Restarting: away for two reads, then a new process (still waiting).
+          if (away === 0) return json(status());
+          if (--away === 0) process += 1;
+          return { status: 503, body: "restarting" };
+        },
+        "POST http://desk.test:9877/agent-use": (request: { body?: string | null }) => {
+          const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
+          posts.push(body);
+          const before = json(status());
+          if (body.restart === true) away = 2;
+          return before;
+        },
+        "GET http://desk.test:9877/daemon-update": { status: 404 },
+      },
+    });
+    const app = await open(HARNESS, s.options);
+    await app.waitFor("text:Screen recording allowed · restart Mewla to use it.");
+    await app.press("text:Restart Mewla");
+    await app.waitFor("text:Screen recording still waits after Restart Mewla.", { timeout: 20_000 });
+    expect(app.texts().some((text) => text.includes("restarted and still can't use it"))).toBe(true);
+    expect(app.texts()).not.toContain("Restart Mewla");
+    const label = app.texts().find((text) => text.startsWith("Open"));
+    expect(label).toBeDefined();
+    await app.press(`text:${label}`);
+    await app.waitUntil(() => posts.some((body) => body.fix === "open_settings"), { timeout: 5_000 });
+    expect(posts.filter((body) => body.restart === true).length).toBe(1);
+  }, 40_000);
+
   test("a connection that fails says what is wrong and how to fix it", async () => {
     const s = setup({ page: { name: "settings-computer", id: "s1" }, state: "waiting" }, none, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/health": { status: 502 } },

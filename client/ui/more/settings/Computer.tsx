@@ -22,7 +22,9 @@ import manifest from "../../nsh.json";
 import { confirmDestructive, EmptyState, Field, Notice, Page, PillButton, Row, Section, Spinner, SwitchRow } from "../../kit/kit";
 import { tile } from "../../kit/RowTile";
 import type { PageNav } from "../routes";
-import { connection, current, resumeConnection, servers, switchTo, transportPath } from "../../session";
+import { connection, current, resumeConnection, servers, switches, switchTo, transportPath } from "../../session";
+import { checkAgain, restartAndFollow, triedFor } from "../../computer/restartTries";
+import { permissionName } from "../../../core/computer/needsFixing";
 import { linkPathText } from "../../../core/link/directAddresses";
 import {
   apartNames,
@@ -160,11 +162,27 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
         update.set({ ...next, updating: true });
       });
     }
-    if (does.kind === "restart_mewla") {
-      // The person's press, as Privacy & access's Restart Mewla: the computer restarts in place, Sessions keep running.
-      return void act(problem.key, async () => {
-        agentUse.set(await changeAgentUse(s, { restart: true }));
+    if (does.kind === "restart_mewla" || does.kind === "recheck_restart") {
+      const permission = untracked(agentUse)?.computer?.permission ?? "screen_recording";
+      const at = untracked(switches);
+      // This page, for this computer, with no switch since (REVIEW-919a184d9: nothing late written after one).
+      const still = () => guides.alive !== false && untracked(switches) === at && server()?.id === s.id;
+      if (does.kind === "recheck_restart") return void act(problem.key, async () => {
+        const next = await checkAgain(s, permission, still);
+        if (still()) agentUse.set(next);
       });
+      // The person's press, as Privacy & access's Restart Mewla: the computer restarts in place, Sessions keep running.
+      // Followed to what it did, its button waiting meanwhile (its own bound, longer than a Settings action's).
+      if (busy()) return;
+      const name = permissionName(permission);
+      busy.set(problem.key);
+      note(problem.key, "Restarting Mewla…");
+      void restartAndFollow(s, permission, still, () => still() && note(problem.key, `Mewla is back. Reading ${name}…`)).then((result) => {
+        if (result.end === "stale") return;
+        if (result.status) agentUse.set(result.status);
+        note(problem.key, result.end === "changed" ? `Mewla restarted, and macOS doesn't count ${name} for it.` : "");
+      }).finally(() => busy.set(""));
+      return;
     }
     if (does.kind === "paste_key") {
       return void act(problem.key, async () => {
@@ -280,7 +298,8 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
   const problems = (): ComputerProblem[] => {
     const s = server();
     const own = reachable()
-      ? [computerUpdateProblem(update(), effectiveMinComputerVersion(MIN_COMPUTER_VERSION, manifest.version)), ...computerProblems(agentUse())]
+      ? [computerUpdateProblem(update(), effectiveMinComputerVersion(MIN_COMPUTER_VERSION, manifest.version)),
+        ...computerProblems(agentUse(), s ? { tried: triedFor(s, agentUse()?.computer?.permission, agentUse()), thisMac: isThisMac(s), where: s.name || "this computer" } : undefined)]
       : [];
     const apart = s ? apartNames(s).map((other) => ({ key: `apart:${other}`, text: `Can't reach ${other}. Give one of them a Tailscale or HTTPS address.` })) : [];
     return [...own.filter((p): p is ComputerProblem => Boolean(p)), ...apart];
@@ -325,7 +344,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
                   title={problem.text}
                   trailing={<If when={problem.action && reachable()}><PillButton title={problem.action!.label} busy={busy() === problem.key} disabled={Boolean(busy())} onPress={() => perform(problem, problem.action!.does)} /></If>}
                 />
-                <If when={notes()[problem.key]}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[problem.key]}</Text></View></If>
+                <If when={notes()[problem.key] || problem.note}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[problem.key] || problem.note}</Text></View></If>
               </View>
             ))}
             {(server() ? waitingWith(server()!) : []).map((other) => (
