@@ -48,6 +48,15 @@ type realRoute struct {
 	turns     []upstreamTurn
 }
 
+// requireRealCodexRoute skips a proof that runs the installed Codex unless
+// MEWLA_CODEX_ROUTE_INTEGRATION is set; CI has no Codex.
+func requireRealCodexRoute(t *testing.T) {
+	t.Helper()
+	if os.Getenv("MEWLA_CODEX_ROUTE_INTEGRATION") == "" {
+		t.Skip("set MEWLA_CODEX_ROUTE_INTEGRATION=1 to run the real-Codex route proof")
+	}
+}
+
 type realRouteOptions struct {
 	// UserConfig is the person's own config.toml in the scratch CODEX_HOME.
 	UserConfig string
@@ -59,9 +68,7 @@ type realRouteOptions struct {
 
 func startRealRoute(t *testing.T, preset string, upstreamModels []string, opts realRouteOptions) *realRoute {
 	t.Helper()
-	if os.Getenv("MEWLA_CODEX_ROUTE_INTEGRATION") == "" {
-		t.Skip("set MEWLA_CODEX_ROUTE_INTEGRATION=1 to run the real-Codex route proof")
-	}
+	requireRealCodexRoute(t)
 	codex, err := exec.LookPath("codex")
 	if err != nil {
 		t.Fatalf("codex not on PATH: %v", err)
@@ -406,6 +413,7 @@ func TestRealCodexResumeRunsOnTheStartingModel(t *testing.T) {
 // A person's model_context_window above the model's maximum is held to the
 // maximum of the installed Codex's catalog on the route, as natively.
 func TestRealCodexRouteHoldsTheWindowToTheModelsMaximum(t *testing.T) {
+	requireRealCodexRoute(t)
 	bundled, err := InstalledCodexCatalog()()
 	if err != nil {
 		t.Fatalf("installed catalog: %v", err)
