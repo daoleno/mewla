@@ -422,7 +422,11 @@ describe("A grant waiting for Mewla to start again", () => {
         let recoveredAt = -1;
         let grantedBeforeRecovered: boolean | null = null;
         const sawAllowedWhileWaiting: string[] = [];
+        // Given in macOS all along (only Mewla's process waits): a link down while it restarts is never "not allowed".
+        const givenAllAlong = c.end !== "not_allowed";
+        const sawNotAllowedWhileGiven = new Set<string>();
         for (let t = 0; t < 20_000; t += 250) {
+          if (givenAllAlong) o.app.texts().filter((x) => /Screen recording.*not allowed/i.test(x)).forEach((x) => sawNotAllowedWhileGiven.add(x));
           const gone = !o.app.shows(FIX) && !fixRowTexts(o).length;
           if (gone && recoveredAt < 0) {
             recoveredAt = t;
@@ -438,25 +442,69 @@ describe("A grant waiting for Mewla to start again", () => {
           : notes.length && o.app.shows(FIX) ? "failed"
           : after.some((x) => RESTARTING.test(x)) && o.app.shows(FIX) ? "still_waiting"
           : "none";
-        console.log(`restart ${where} ${c.name}: before=${JSON.stringify(before)} postsBefore=${postsBefore} posts=${JSON.stringify(posts(o, url, from))} other=${JSON.stringify(posts(o, other, from))} recoveredAt=${recoveredAt} grantedFirst=${grantedBeforeRecovered} after=${JSON.stringify(after)} notes=${JSON.stringify(notes)} end=${end}`);
+        const postsAfter = posts(o, url, from);
+        const otherAfter = posts(o, other, from);
+        // Accepted and still waiting: the row's control, pressed, is a next step (a fresh read of that Mac, a fix, the
+        // guide here), never the same restart again. Pressed right after the page's own read, so a read within the
+        // next 2 s is the press's, not the 5 s poll's. The wording of the row is not judged.
+        let nextStep: { pressed: boolean; again: number; caused: string[] } | null = null;
+        if (c.end === "still_waiting" && o.app.shows(FIX)) {
+          const g0 = o.log.filter((x) => x.kind === "get" && x.url === url).length;
+          await o.app.waitUntil(() => o.log.filter((x) => x.kind === "get" && x.url === url).length > g0, { timeout: 7_000 }).catch(() => {});
+          const at = o.log.length;
+          await o.app.press(FIX);
+          await o.app.wait(2_000);
+          const caused = o.log.slice(at).filter((x) => x.url === url || x.kind === "host");
+          nextStep = {
+            pressed: true,
+            again: caused.filter((x) => x.kind === "post" && x.data.restart === true).length,
+            caused: caused.map((x) => (x.kind === "host" ? "host" : `${x.kind}${x.kind === "post" ? JSON.stringify(x.data) : ""}`)),
+          };
+        }
+        console.log(`restart ${where} ${c.name}: next=${JSON.stringify(nextStep)} notAllowedWhileGiven=${JSON.stringify([...sawNotAllowedWhileGiven])} before=${JSON.stringify(before)} postsBefore=${postsBefore} posts=${JSON.stringify(posts(o, url, from))} other=${JSON.stringify(posts(o, other, from))} recoveredAt=${recoveredAt} grantedFirst=${grantedBeforeRecovered} after=${JSON.stringify(after)} notes=${JSON.stringify(notes)} end=${end}`);
         expect({
           notAllowedBefore: before.some((x) => NOT_ALLOWED.test(x)),
           allowedClaimBefore: c.noAllowedBefore ? before.some((x) => SAYS_ALLOWED.test(x)) : false,
           postsBefore,
-          posts: posts(o, url, from),
-          other: posts(o, other, from),
+          // One restart, the person's: none again by itself over 20 s.
+          posts: postsAfter,
+          other: otherAfter,
           recoveredOnlyAfterGranted: recoveredAt < 0 || grantedBeforeRecovered === true,
           allowedWhileWaiting: c.end === "granted" ? [] : sawAllowedWhileWaiting,
+          notAllowedWhileGiven: [...sawNotAllowedWhileGiven],
           end,
-          // Not in effect after the press: the page must say something it did not say before (a note, another step),
-          // never the same row and the same button as if nothing happened.
-          changedWhenNotInEffect: end === "granted" || JSON.stringify(after) !== JSON.stringify(before) || notes.length > 0,
+          nextStepNotRestartAgain: nextStep === null || (nextStep.again === 0 && nextStep.caused.length > 0),
         }).toEqual({
           notAllowedBefore: false, allowedClaimBefore: false, postsBefore: 0, posts: [{ restart: true }], other: [],
-          recoveredOnlyAfterGranted: true, allowedWhileWaiting: [], end: c.end, changedWhenNotInEffect: true,
+          recoveredOnlyAfterGranted: true, allowedWhileWaiting: [], notAllowedWhileGiven: [], end: c.end, nextStepNotRestartAgain: true,
         });
-        expect(restartPosts(o, url, from).length).toBe(1);
       }, 70_000);
     }
   }
+
+  test("Desk: two presses of its restart while the first is out: one restart, and the row shows it is under way", async () => {
+    const desk = mac("Desk", DESK_URL);
+    desk.rows.screen_recording = "on";
+    desk.srLive = false;
+    const o = await openMacs(desk, mac("Lab", LAB_URL));
+    await computerPage(o);
+    await o.app.waitFor(FIX, { timeout: 10_000 });
+    const from = o.log.length;
+    holdNext(o.desk, "post");
+    const first = o.app.press(FIX);
+    let busy: unknown = null;
+    const held = await whileHeld(o, o.desk, "post", async () => {
+      // Under way: the control says so (busy or disabled) where assistive tech reads it.
+      const flat = (n: { role?: string; name?: string; busy?: boolean; disabled?: boolean; children?: unknown[] }): { name?: string; busy?: boolean; disabled?: boolean }[] =>
+        [n, ...((n.children ?? []) as never[]).flatMap(flat)];
+      busy = flat(o.app.accessibility() as never).filter((n) => /restart/i.test(n.name ?? "")).map((n) => ({ name: n.name, busy: n.busy, disabled: n.disabled }));
+      await o.app.press(FIX).catch(() => {});
+    });
+    await first;
+    await o.app.wait(1_500);
+    const restarts = restartPosts(o, deskAgentUse, from).length;
+    console.log(`double restart held=${held} restarts=${restarts} busy=${JSON.stringify(busy)}`);
+    expect({ held, restarts, underWay: Array.isArray(busy) && (busy as { busy?: boolean; disabled?: boolean }[]).some((n) => n.busy || n.disabled) })
+      .toEqual({ held: true, restarts: 1, underWay: true });
+  }, 60_000);
 });
