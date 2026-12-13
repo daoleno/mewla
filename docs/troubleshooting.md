@@ -160,7 +160,8 @@ if it still asks. Do not change Slack's app settings.
 Brain's Chat says what the update waits for (a permission question, a message
 to Brain, a Screen view or an agent on the screen; a model reply at most an
 hour). **Update now** installs it at once. A version that failed to start is
-not retried: the computer page says **Mewla X did not start; still on Y**. If
+not retried: the computer page says **Mewla X did not start; still on Y** until
+a newer version than X installs. If
 nothing says why, the log has one line from startup, `update: updates …` or
 `update: off:` with the reason.
 

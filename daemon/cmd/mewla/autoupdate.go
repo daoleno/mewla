@@ -234,7 +234,10 @@ func (u *daemonUpdater) Status() server.DaemonUpdateStatus {
 			status.LiveTerminals = host.Terminals
 		}
 	}
-	if failure, ok := selfupdate.LastFailure(u.stateDir); ok && u.supported && failure.Version != u.version {
+	// Only a failure of a newer version than this one: once a later update
+	// took, the record stays (it keeps that version from being tried again)
+	// but says nothing about this computer.
+	if failure, ok := selfupdate.LastFailure(u.stateDir); ok && u.supported && selfupdate.Older(u.version, failure.Version) {
 		status.FailedVersion, status.FailedToStart = failure.Version, failure.Permanent()
 		if failure.Permanent() {
 			status.Error = fmt.Sprintf("Mewla %s did not start; still on %s", failure.Version, u.version)

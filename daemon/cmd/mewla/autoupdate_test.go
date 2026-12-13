@@ -297,6 +297,22 @@ func TestRolledBackVersionIsNotOfferedAgain(t *testing.T) {
 	}
 }
 
+// A Mac put 0.4.74 back (its guard: no answer) and took 0.4.75 an hour
+// later: the 0.4.74 record stays, as the rollback's protection, but the
+// computer is past it and must not say "0.4.74 did not start; still on 0.4.75".
+func TestAFailureTheComputerHasMovedPastIsNotReported(t *testing.T) {
+	f := newUpdaterFixture(t, "0.4.75", "0.4.75", versionScript("0.4.75"))
+	if err := selfupdate.RecordFailure(f.stateDir, selfupdate.Failure{Version: "0.4.74", From: "0.4.72", Code: "no_answer", Reason: "Mewla 0.4.74 did not answer within 3m0s", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if status := f.updater.Status(); status.Error != "" || status.FailedVersion != "" || status.FailedToStart {
+		t.Fatalf("status = %+v, want no failure: this computer runs a newer version than the one that failed", status)
+	}
+	if _, ok := selfupdate.LastFailure(f.stateDir); !ok {
+		t.Fatal("the failure record is the rollback's protection and stays")
+	}
+}
+
 func TestBrokenDownloadChangesNothing(t *testing.T) {
 	f := newUpdaterFixture(t, "0.2.87", "0.2.88", []byte("#!/bin/sh\nexit 1\n")) // does not run
 	err := f.updater.installNow(context.Background())
