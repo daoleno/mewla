@@ -147,12 +147,25 @@ pub fn instruction(name: &str, listed: Listed) -> String {
 /// presses, never done by itself. Only where the list can show Mewla switched on while it gives nothing: a row of
 /// another signature of Mewla (an earlier build signed otherwise, a Mewla Dev). TCC answers no row for such a Screen
 /// Recording row, so after macOS was asked and Mewla still reads missing; it answers off for such an Accessibility row,
-/// the same as Mewla's own row switched off (macos-permissions.yml probe, `bundle-stale-req`), so whenever it reads off.
-pub fn offers_reset(permission: Permission, listed: Listed, asked: bool) -> bool {
+/// the same as Mewla's own row switched off (macos-permissions.yml probe, `bundle-stale-req`), so when it reads off and
+/// was there before: never for the row macOS's request made just now (`made`), which is new and only waits for its
+/// switch.
+pub fn offers_reset(permission: Permission, listed: Listed, asked: bool, made: bool) -> bool {
     match permission {
         Permission::ScreenRecording => listed == Listed::Missing && asked,
-        Permission::Accessibility => listed == Listed::Off,
+        Permission::Accessibility => listed == Listed::Off && !made,
     }
+}
+
+/// How long the panel waits, after macOS's request, for System Settings' window (macOS's dialog opens it) before it
+/// comes up by itself with its own Open System Settings: macOS may list Mewla and show no dialog (asked before by a
+/// Mewla of the same id, a restriction), and then nothing else would be on screen.
+pub const ASKED_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// Whether the panel waiting after macOS's request comes up by itself now: System Settings' window not seen yet, and
+/// `ASKED_WAIT` gone by. It opens nothing by itself: its button is the person's.
+pub fn asked_shows_panel(waited: std::time::Duration, settings_seen: bool) -> bool {
+    !settings_seen && waited >= ASKED_WAIT
 }
 
 /// Whether the panel shows the way to add Mewla without dragging (its location to paste into +'s file dialog).
@@ -296,16 +309,31 @@ mod tests {
     fn resetting_mewlas_entry_is_offered_only_where_the_list_can_show_it_on_for_nothing() {
         use Permission::{Accessibility, ScreenRecording};
         // Screen Recording: another signature's row reads missing; offered once macOS was asked and still none.
-        assert!(offers_reset(ScreenRecording, Listed::Missing, true));
-        assert!(!offers_reset(ScreenRecording, Listed::Missing, false));
+        assert!(offers_reset(ScreenRecording, Listed::Missing, true, false));
+        assert!(!offers_reset(ScreenRecording, Listed::Missing, false, false));
         // Mewla's own row switched off: the switch is the fix, never a reset.
-        assert!(!offers_reset(ScreenRecording, Listed::Off, true));
-        // Accessibility: another signature's row reads off, the same as Mewla's own switched off.
-        assert!(offers_reset(Accessibility, Listed::Off, false));
-        assert!(!offers_reset(Accessibility, Listed::Missing, true));
+        assert!(!offers_reset(ScreenRecording, Listed::Off, true, true));
+        assert!(!offers_reset(ScreenRecording, Listed::Off, false, false));
+        // Accessibility: a row there before reads off whether Mewla's own switched off or another signature's on.
+        assert!(offers_reset(Accessibility, Listed::Off, false, false));
+        assert!(offers_reset(Accessibility, Listed::Off, true, false));
+        // The row macOS's request made just now: new, it only waits for its switch.
+        assert!(!offers_reset(Accessibility, Listed::Off, true, true));
+        assert!(!offers_reset(Accessibility, Listed::Missing, true, false));
         for permission in [ScreenRecording, Accessibility] {
-            assert!(!offers_reset(permission, Listed::Granted, true));
+            assert!(!offers_reset(permission, Listed::Granted, true, false));
         }
+    }
+
+    #[test]
+    fn after_macos_request_with_no_dialog_the_panel_comes_up_by_itself() {
+        // System Settings came up (macOS's dialog opened it): the panel follows it there, nothing else.
+        assert!(!asked_shows_panel(Duration::from_secs(30), true));
+        // Waiting for the person in macOS's dialog.
+        assert!(!asked_shows_panel(Duration::from_secs(3), false));
+        // No window after the wait: macOS showed no dialog, or it was dismissed: the panel with Open System Settings.
+        assert!(asked_shows_panel(ASKED_WAIT, false));
+        assert!(asked_shows_panel(Duration::from_secs(60), false));
     }
 
     #[test]

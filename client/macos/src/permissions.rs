@@ -111,6 +111,13 @@ pub fn listed(permission: Permission) -> Listed {
 static ASKED: Mutex<[Option<Instant>; 2]> = Mutex::new([None, None]);
 /// One decision at a time: two clicks at once must not both ask macOS.
 static DECIDING: Mutex<()> = Mutex::new(());
+/// Whether macOS's request made Mewla's row just now (missing before, off after): a new row only waits for its switch,
+/// so the panel offers no Reset for it (permission_flow `offers_reset`).
+static MADE: Mutex<[bool; 2]> = Mutex::new([false, false]);
+
+fn made(permission: Permission) -> bool {
+    MADE.lock().unwrap_or_else(|e| e.into_inner())[permission.index()]
+}
 
 fn asked_ago(permission: Permission) -> Option<Duration> {
     ASKED.lock().unwrap_or_else(|e| e.into_inner())[permission.index()].map(|at| at.elapsed())
@@ -154,6 +161,9 @@ pub fn decide(permission: Permission) -> (Step, Listed) {
         if now != Listed::Missing {
             break;
         }
+    }
+    if start == Listed::Missing && now == Listed::Off {
+        MADE.lock().unwrap_or_else(|e| e.into_inner())[permission.index()] = true;
     }
     let step = flow::after_ask(now);
     log::warn!("permission guide: {permission:?} after macOS's request: {now:?}: {step:?}");
@@ -199,6 +209,7 @@ pub fn reset_and_ask(permission: Permission) -> (Step, Listed) {
         }
     }
     ASKED.lock().unwrap_or_else(|e| e.into_inner())[permission.index()] = None;
+    MADE.lock().unwrap_or_else(|e| e.into_inner())[permission.index()] = false;
     decide(permission)
 }
 
@@ -325,6 +336,13 @@ define_class!(
         fn reset_entry(&self, _sender: Option<&AnyObject>) {
             reset_pressed();
         }
+
+        /// Open System Settings: the panel's own, while System Settings is not on screen (no dialog from macOS, or it
+        /// was dismissed, or System Settings was closed).
+        #[unsafe(method(openSettings:))]
+        fn open_settings(&self, _sender: Option<&AnyObject>) {
+            open_settings_pressed();
+        }
     }
 
     unsafe impl NSObjectProtocol for Actions {}
@@ -349,6 +367,7 @@ struct Guide {
     copy: Retained<NSButton>,
     hint: Retained<NSTextField>,
     reset: Retained<NSButton>,
+    open: Retained<NSButton>,
     _actions: Retained<Actions>,
     alive: Arc<AtomicBool>,
     started: Instant,
@@ -357,8 +376,11 @@ struct Guide {
     /// When System Settings' window was last seen; None before it first is.
     seen: Option<Instant>,
     placed: Option<(f64, f64)>,
-    /// What the panel says now (None before it first says anything).
-    says: Option<(Listed, bool)>,
+    /// System Settings' window is on screen now.
+    settings_now: bool,
+    /// What the panel says now: where Mewla stands, Reset offered, Open System Settings shown (None before it first
+    /// says anything).
+    says: Option<(Listed, bool, bool)>,
     /// A reset the person pressed is under way.
     resetting: bool,
 }
@@ -472,6 +494,7 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
     };
     let copy = button(&format!("Copy {name}'s location"), sel!(copyLocation:));
     let reset = button(&format!("Reset {name}'s entry"), sel!(resetEntry:));
+    let open = button("Open System Settings", sel!(openSettings:));
     reset.setToolTip(Some(&NSString::from_str(&format!(
         "For {name} switched on in the list that still is not allowed: removes {name}'s own entry, then macOS lists it again"
     ))));
@@ -498,12 +521,14 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
         copy,
         hint,
         reset,
+        open,
         _actions: actions,
         alive: alive.clone(),
         started: Instant::now(),
         shown: false,
         seen: None,
         placed: None,
+        settings_now: opens,
         says: None,
         resetting: false,
     };
@@ -525,18 +550,20 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step) {
 /// The panel's words and controls for where Mewla stands, laid out bottom up; the panel keeps its top where it was.
 fn say(guide: &mut Guide, listed: Listed) {
     let asked = asked_ago(guide.permission).is_some();
-    let reset = flow::offers_reset(guide.permission, listed, asked) && !guide.resetting;
-    if guide.says == Some((listed, reset)) {
+    let reset = flow::offers_reset(guide.permission, listed, asked, made(guide.permission)) && !guide.resetting;
+    let open = !guide.settings_now;
+    if guide.says == Some((listed, reset, open)) {
         return;
     }
     let first = guide.says.is_none();
-    guide.says = Some((listed, reset));
+    guide.says = Some((listed, reset, open));
     let text = flow::instruction(&guide.name, listed);
     guide.line.setStringValue(&NSString::from_str(&text));
     let add = flow::offers_add(listed);
     guide.copy.setHidden(!add);
     guide.hint.setHidden(!add);
     guide.reset.setHidden(!reset);
+    guide.open.setHidden(!open);
     if add {
         guide.hint.setStringValue(&NSString::from_str(HINT));
     }
@@ -545,6 +572,10 @@ fn say(guide: &mut Guide, listed: Listed) {
     let inner = WIDTH - 2.0 * MARGIN;
     let at = |view: &NSView, y: f64, height: f64| view.setFrame(NSRect::new(NSPoint::new(MARGIN, y), NSSize::new(inner, height)));
     let mut y = MARGIN;
+    if open {
+        at(&guide.open, y, 24.0);
+        y += 24.0 + 6.0;
+    }
     if reset {
         at(&guide.reset, y, 24.0);
         y += 24.0 + 6.0;
@@ -597,6 +628,14 @@ fn copy_location() {
             announce(&guide.panel, COPIED);
         }
     });
+}
+
+fn open_settings_pressed() {
+    let Some(permission) = open_for() else { return };
+    log::warn!("permission guide: the person opens System Settings for {permission:?}");
+    if let Some(url) = NSURL::URLWithString(&NSString::from_str(permission.settings_url())) {
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
 }
 
 fn reset_pressed() {
@@ -679,11 +718,13 @@ fn tick() {
         if now == Listed::Granted {
             return Next::Granted;
         }
-        say(guide, now);
         if guide.started.elapsed() > LIMIT {
             return Next::Close;
         }
-        match settings_window() {
+        let window = settings_window();
+        guide.settings_now = window.is_some();
+        say(guide, now);
+        match window {
             Some(window) => {
                 guide.seen = Some(Instant::now());
                 let screens: Vec<Rect> = NSScreen::screens(mtm).iter().map(|s| rect(s.visibleFrame())).collect();
@@ -705,6 +746,14 @@ fn tick() {
             }
             // System Settings closed (or gone to another Space) for two seconds after it was there.
             None if guide.seen.is_some_and(|seen| seen.elapsed() > Duration::from_secs(2)) => Next::Close,
+            // After macOS's request, no System Settings yet: macOS showed no dialog, or it was dismissed. The panel
+            // comes up by itself where it stands, with its own Open System Settings; nothing opens by itself.
+            None if !guide.shown && flow::asked_shows_panel(guide.started.elapsed(), guide.seen.is_some()) => {
+                log::warn!("permission guide: no System Settings {:?} after macOS's request; the panel comes up", flow::ASKED_WAIT);
+                guide.panel.orderFrontRegardless();
+                guide.shown = true;
+                Next::Stay
+            }
             None => Next::Stay,
         }
     });
