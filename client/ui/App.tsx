@@ -68,10 +68,14 @@ export function startApp(): void {
   // Coming back to the app skips the reconnect backoff.
   // Leaving it keeps where chats were read to: the system may make the app anew before it comes back.
   // A Mac never freezes the app, and its menu bar cat, perch and windows stay in sight while another app is in front
-  // (NSH's `inactive`) or none of its windows shows: the computer's news never waits there.
+  // (NSH's `inactive`) or none of its windows shows: the computer's news never waits there. A browser's page is
+  // `inactive` whenever it is shown without the keyboard's focus (beside another window, opened by a link that kept
+  // focus where it was): it is in sight, and its news waits only while it is hidden (computers round 4: a page opened
+  // that way stayed on its placeholder, the computer's list held, until a tap focused it).
   effect(() => {
-    const active = lifecycle() === "active";
-    setConnectionAway(!active && platform.os !== "macos");
+    const state = lifecycle();
+    const active = state === "active";
+    setConnectionAway(platform.os === "macos" ? false : platform.os === "web" ? state === "background" : !active);
     if (active) resumeConnection();
     else keepReadingPlaces();
   });
