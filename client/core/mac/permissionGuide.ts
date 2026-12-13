@@ -1,4 +1,4 @@
-import type { GrantState } from "../settings/macGrants";
+import { restartWords, type ComputerGrant, type GrantState } from "../settings/macGrants";
 
 /**
  * A person's Allow or Fix for a Mac permission (Screen Recording, Accessibility), as Mewla for Mac's host answers it
@@ -69,9 +69,6 @@ export function guideDone(state: GrantState | undefined): boolean {
   return state === "granted";
 }
 
-/** The row's line while macOS counts the grant but this Mewla process cannot use it yet: Mewla restarts in place when
- * quiet (once), or the row's Restart Mewla does it; under a replaced app only a new start will. Never promised here. */
-export const RESTARTING_LINE = "Allowed in macOS. It counts once Mewla restarts.";
 /** After macOS's request, its prompt went (Deny, or dismissed) and System Settings is not open. */
 export const PROMPT_GONE_LINE = "macOS's prompt closed. Open System Settings from Mewla's panel, then turn on Mewla.";
 /** System Settings closed before the grant counted. */
@@ -99,8 +96,9 @@ export function hostGuide(value: unknown): HostGuide | null {
 
 /** What a guide's watch reads, each when the last read is back (never two at once). */
 export interface GuideReaders<S> {
-  /** The daemon's reading of the grant. Throws while the daemon is away (its restart): the watch reads again. */
-  grant(): Promise<{ state: GrantState | undefined; status: S }>;
+  /** The daemon's reading of the grant (and, waiting for a restart, why: given, or an update). Throws while the daemon
+   * is away (its restart): the watch reads again. */
+  grant(): Promise<{ state: GrantState | undefined; restartFor?: ComputerGrant["restart_for"]; status: S }>;
   /** The host's guide, or null where the host does not say. */
   host(): Promise<HostGuide | null>;
   /** Whether this is still the guide in progress: the same press, computer and entry, the entry still there. */
@@ -148,7 +146,7 @@ export async function watchGuide<S>(
     const host = answer?.guide == null ? null : await readers.host().catch(() => null);
     if (!readers.current()) return "stale";
     if (host?.state === "closed" || host?.state === "replaced") return host.state;
-    let read: { state: GrantState | undefined; status: S };
+    let read: Awaited<ReturnType<GuideReaders<S>["grant"]>>;
     try {
       read = await readers.grant();
     } catch {
@@ -175,7 +173,8 @@ export async function watchGuide<S>(
     }
     if (host?.dialog) dialogSeen = true;
     if (host?.settings) settingsSeen = true;
-    if (read.state === "restart") say(RESTARTING_LINE);
+    // macOS counts it, this Mewla process cannot use it yet (restartWords: given only where the computer says given).
+    if (read.state === "restart") say(restartWords({ restart_for: read.restartFor }));
     else if (host?.state === "ended" && settingsSeen) say(SETTINGS_CLOSED_LINE);
     else if (host?.settings) say(guideLine({ step: answer?.listed === "missing" && answer.step !== "asked" ? "add" : "turn_on" }));
     else if (answer?.step === "asked" && host && !host.dialog && (dialogSeen || host.state === "shown")) say(PROMPT_GONE_LINE);

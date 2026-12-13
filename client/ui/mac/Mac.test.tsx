@@ -622,7 +622,7 @@ describe("Mewla for Mac", () => {
     const status = () => ({
       enabled: true, browser: { state: "ready", summary: "x" },
       computer: { state: screen() === "granted" ? "ready" : "permission", summary: "x", ...(screen() === "granted" ? {} : { fix: "open_settings", permission: "screen_recording" }),
-        permissions: [{ id: "screen_recording", name: "Screen Recording", state: screen() }, { id: "accessibility", name: "Accessibility", state: "granted" }] },
+        permissions: [{ id: "screen_recording", name: "Screen Recording", state: screen(), ...(screen() === "restart" ? { restart_for: "grant" } : {}) }, { id: "accessibility", name: "Accessibility", state: "granted" }] },
     });
     const base = macHost({ open: "computer" });
     const app = await open(APP, {
@@ -658,6 +658,55 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => given(), { timeout: 8_000 });
     await app.waitUntil(() => !app.shows("text:Allowed in macOS. It counts once Mewla restarts."), { timeout: 5_000 });
   }, 40_000);
+
+  // REVIEW-8b48a13f0 2: given and waiting for Mewla to start again is not "not allowed", wherever it was given (here in
+  // System Settings by the person, no guide followed). Its button is Privacy & access's Restart Mewla, pressed by the
+  // person; after an update the row does not say given.
+  for (const [reason, title] of [
+    ["grant", "Screen recording allowed · restart Mewla to use it"],
+    ["update", "Mewla was updated · restart it to use Screen recording"],
+    [undefined, "Restart Mewla to use Screen recording"],
+  ] as const) {
+    test(`This Mac: a grant waiting for Mewla to start again (${reason ?? "older computer"}) offers Restart Mewla, not Fix`, async () => {
+      const guides: unknown[] = [];
+      const posts: string[] = [];
+      const status = { enabled: true, browser: { state: "ready", summary: "x" },
+        computer: { state: "permission", summary: "x", fix: "open_settings", permission: "screen_recording",
+          permissions: [{ id: "screen_recording", name: "Screen Recording", state: "restart", ...(reason ? { restart_for: reason } : {}) }, { id: "accessibility", name: "Accessibility", state: "granted" }] } };
+      const base = macHost({ open: "computer" });
+      const app = await open(APP, {
+        platform: "macos", width: 1280, height: 800, storage: paired,
+        host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => void guides.push(data) } },
+        network: {
+          "GET http://127.0.0.1:1/agent-use": () => json(status),
+          "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => { posts.push(request.body ?? ""); return json(status); },
+        },
+      });
+      await app.waitFor(`text:${title}`, { timeout: 15_000 });
+      expect(app.shows("text:Screen recording not allowed")).toBe(false);
+      if (reason === "update") expect(app.shows("text:Screen recording allowed · restart Mewla to use it")).toBe(false);
+      // Nothing restarts by itself: only the press asks the computer.
+      await app.waitUntil(() => posts.length > 0, { timeout: 1_500 }).catch(() => {});
+      expect(posts).toEqual([]);
+      await app.press("id:fix-screen-button");
+      await app.waitUntil(() => posts.length === 1, { timeout: 5_000 });
+      expect(JSON.parse(posts[0]!)).toEqual({ restart: true });
+      expect(guides).toEqual([]);
+    }, 30_000);
+  }
+
+  test("Settings › Privacy & access: after an update, a grant waiting for Mewla to start again does not say allowed", async () => {
+    const status = { enabled: true, browser: { state: "ready", summary: "x" },
+      computer: { state: "permission", summary: "x", permissions: [{ id: "screen_recording", name: "Screen Recording", state: "restart", restart_for: "update" }, { id: "accessibility", name: "Accessibility", state: "restart", restart_for: "grant" }] } };
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "access" }),
+      network: { "GET http://127.0.0.1:1/agent-use": () => json(status) },
+    });
+    await app.waitFor("id:mac-access-screen >> text:Mewla was updated. It reads this once Mewla restarts.", { timeout: 15_000 });
+    await app.waitFor("id:mac-access-accessibility >> text:Allowed in macOS. It counts once Mewla restarts.", { timeout: 5_000 });
+    expect(app.shows("id:mac-access-screen >> text:Allowed in macOS. It counts once Mewla restarts.")).toBe(false);
+    expect(app.shows("id:mac-access-screen >> id:mac-access-screen-restart")).toBe(true);
+  }, 30_000);
 
   // REVIEW-b4bff5dee 2: the host says shown, the person closes the panel while the daemon's answer is on its way, and that
   // answer says granted. Before the fix it resumed the closed guide (given, "allowed", the row read again).

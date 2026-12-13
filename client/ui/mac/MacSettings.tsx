@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { getAgentUse, changeAgentUse, getWatch, setWatch, type AgentUseStatus, type WatchSwitch } from "../../core/settings/computer";
 import { chromeAccess, chromeBusy, type ChromeAccess } from "../../core/settings/computerModel";
-import { grantOf, grantRow, type GrantRow } from "../../core/settings/macGrants";
+import { grantOf, grantRow, restartWords, type ComputerGrant, type GrantRow } from "../../core/settings/macGrants";
 import { guidePermission, useGuideScope, type GuideScope } from "./permissionGuide";
 import { GuideTurns, guideLine } from "../../core/mac/permissionGuide";
 import { failureText } from "../../core/more/daemon";
@@ -201,8 +201,13 @@ function Agents() {
 /** What a grant's Allow left to do (the guide's line), or why it failed, under its row until the grant counts. */
 type GrantNote = { text: string; failed: boolean } | null;
 
-function Grant(props: { title: string; row: GrantRow | null; note?: GrantNote; onAllow: () => void; onRestart: () => void; testID: string }) {
-  const note = () => (props.row === "allowed" ? null : props.note ?? null);
+function Grant(props: { title: string; row: GrantRow | null; grant?: ComputerGrant; note?: GrantNote; onAllow: () => void; onRestart: () => void; testID: string }) {
+  // Waiting for Mewla to start again: why, in the computer page's words (given, or an update), unless the guide says more.
+  const note = (): GrantNote => {
+    if (props.row === "allowed") return null;
+    if (props.note) return props.note;
+    return props.row === "restart" ? { text: restartWords(props.grant), failed: false } : null;
+  };
   return (
     <Row testID={props.testID} title={props.title} subtitle={note()?.text || undefined} subtitleTone={note()?.failed ? "error" : undefined}
       trailing={<>
@@ -307,6 +312,7 @@ function Access() {
     cleanup(() => clearInterval(timer));
   });
   const row = (id: string) => grantRow(grantOf(agentUse()?.computer?.permissions, id)?.state);
+  const grant = (id: string) => grantOf(agentUse()?.computer?.permissions, id);
   const notes = signal<Record<string, GrantNote>>({});
   // The host's guide (macOS's own request first, else System Settings with the panel); the daemon follows the grant
   // and applies it itself. The row says what is left, or why it failed (Allow stays, to try again).
@@ -328,8 +334,8 @@ function Access() {
       <ThisMacOnly />
       <If when={isThisMac(current())}><>
       <Section title="What agents may use on this Mac">
-        <Grant testID="mac-access-screen" title="Screen recording" row={row("screen_recording")} note={notes()["screen_recording"]} onAllow={() => allow("screen_recording")} onRestart={restart} />
-        <Grant testID="mac-access-accessibility" title="Accessibility (click and type)" row={row("accessibility")} note={notes()["accessibility"]} onAllow={() => allow("accessibility")} onRestart={restart} />
+        <Grant testID="mac-access-screen" title="Screen recording" row={row("screen_recording")} grant={grant("screen_recording")} note={notes()["screen_recording"]} onAllow={() => allow("screen_recording")} onRestart={restart} />
+        <Grant testID="mac-access-accessibility" title="Accessibility (click and type)" row={row("accessibility")} grant={grant("accessibility")} note={notes()["accessibility"]} onAllow={() => allow("accessibility")} onRestart={restart} />
         <ChromeRow access={chromeAccess(agentUse())} fix={fixBrowser} />
       </Section>
       <Section title="New devices">
@@ -365,6 +371,7 @@ function Labs() {
   });
   const grants = ["accessibility", "screen_recording"] as const;
   const row = (id: string) => grantRow(grantOf(agentUse()?.computer?.permissions, id)?.state);
+  const grant = (id: string) => grantOf(agentUse()?.computer?.permissions, id);
   const missing = () => grants.filter((id) => row(id) !== "allowed");
   const notes = signal<Record<string, GrantNote>>({});
   const guides = useGuideScope();
@@ -393,8 +400,8 @@ function Labs() {
           <SwitchRow testID="mac-labs-quick-screen" title="Screen in Quick Chat" checked={quickScreen()?.enabled === true} onChange={turn} />
         </Section>
         <If when={quickScreen()?.enabled && agentUse() && missing().length > 0}><Section>
-          <Grant testID="mac-labs-accessibility" title="Accessibility" row={row("accessibility")} note={notes()["accessibility"]} onAllow={() => allow("accessibility")} onRestart={restart} />
-          <Grant testID="mac-labs-screen" title="Screen recording" row={row("screen_recording")} note={notes()["screen_recording"]} onAllow={() => allow("screen_recording")} onRestart={restart} />
+          <Grant testID="mac-labs-accessibility" title="Accessibility" row={row("accessibility")} grant={grant("accessibility")} note={notes()["accessibility"]} onAllow={() => allow("accessibility")} onRestart={restart} />
+          <Grant testID="mac-labs-screen" title="Screen recording" row={row("screen_recording")} grant={grant("screen_recording")} note={notes()["screen_recording"]} onAllow={() => allow("screen_recording")} onRestart={restart} />
         </Section></If>
       </></If>
     </View>

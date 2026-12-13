@@ -222,6 +222,12 @@ export function ComputerPage(props: {
         return props.onSwitchExecutor();
       case "update":
         return void act(row.key, () => installDaemonUpdate(server), (next) => computerUpdate.set({ ...next, updating: true }));
+      case "restart_mewla":
+        // The person's press, as Privacy & access's Restart Mewla: the computer restarts in place, Sessions keep running.
+        return void act(row.key, () => changeAgentUse(server, { restart: true }), (next) => {
+          computerAgentUse.set(next);
+          readComputer();
+        });
       case "agent_use": {
         // A permission on this Mac: the host's guide (macOS's own request first, else System Settings with the panel),
         // never a bare System Settings. The row says what is left until the daemon reads the grant given.

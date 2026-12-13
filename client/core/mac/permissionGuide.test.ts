@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   GuideTurns,
   PROMPT_GONE_LINE,
-  RESTARTING_LINE,
   SETTINGS_CLOSED_LINE,
   guideAnswer,
   guideDone,
@@ -84,8 +83,8 @@ describe("the host's guide state", () => {
   });
 });
 
-type Read = { state: GrantState | undefined; status: string };
-const read = (state: GrantState | undefined): Read => ({ state, status: state ?? "none" });
+type Read = { state: GrantState | undefined; restartFor?: "grant" | "update"; status: string };
+const read = (state: GrantState | undefined, restartFor?: "grant" | "update"): Read => ({ state, status: state ?? "none", ...(restartFor ? { restartFor } : {}) });
 const asked: GuideAnswer = { step: "asked", listed: "off", guide: 7 };
 
 /** A watch over scripted reads: each read takes the next entry (a value, a failure, or a promise held by the test). */
@@ -126,11 +125,20 @@ const shown = (over: Partial<HostGuide> = {}): HostGuide => ({ state: "shown", d
 
 describe("watching a guide until the grant is in effect", () => {
   test("restart is pending: no given, the row says it restarts; the daemon away is read again; given once on granted", async () => {
-    const r = rig({ grants: [read("off"), read("restart"), new Error("disconnected"), new Error("disconnected"), read("restart"), read("granted"), read("granted")], hosts: [shown()] });
+    const r = rig({ grants: [read("off"), read("restart", "grant"), new Error("disconnected"), new Error("disconnected"), read("restart", "grant"), read("granted"), read("granted")], hosts: [shown()] });
     expect(await watchGuide(asked, r.readers, r.callbacks)).toBe("given");
     expect(r.log.given).toEqual(["granted"]);
-    expect(r.log.lines).toEqual(["Turn on Mewla in System Settings.", RESTARTING_LINE]);
+    expect(r.log.lines).toEqual(["Turn on Mewla in System Settings.", "Allowed in macOS. It counts once Mewla restarts."]);
     expect(r.log.grantReads).toBe(6);
+  });
+
+  // REVIEW-8b48a13f0 2: a restart an update caused is not the grant given; an older computer says neither.
+  test("restart after an update, or from an older computer, never says allowed", async () => {
+    for (const [reason, line] of [["update", "Mewla was updated. It reads this once Mewla restarts."], [undefined, "It counts once Mewla restarts."]] as const) {
+      const r = rig({ grants: [read("restart", reason), read("granted")], hosts: [shown()] });
+      expect(await watchGuide(asked, r.readers, r.callbacks)).toBe("given");
+      expect(r.log.lines).toEqual([line]);
+    }
   });
 
   test("a read that takes long holds the next: never two at once", async () => {

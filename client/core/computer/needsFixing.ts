@@ -2,6 +2,7 @@ import type { ConnectionState } from "../transport";
 import type { AgentUseFix, AgentUseStatus, ComputerCheck, DaemonUpdateStatus } from "../settings/computer";
 import type { ConnectionIssue } from "../settings/connectionIssue";
 import { compareVersions } from "../update/version";
+import { permissionFixRow } from "./permissionRow";
 
 /**
  * The computer page's "Needs fixing" (soft-final SPEC §1.3, §3.6): one row per thing on this
@@ -15,6 +16,8 @@ export type FixAction =
   | { kind: "pair" }
   | { kind: "switch_executor" }
   | { kind: "agent_use"; fix: AgentUseFix }
+  /** A permission given, in effect once Mewla starts again: the computer's restart in place (Sessions keep running). */
+  | { kind: "restart_mewla" }
   | { kind: "update" };
 
 export interface FixRow {
@@ -107,7 +110,7 @@ function agentUseRows(status: AgentUseStatus | null): FixRow[] {
   }
   const computer = status.computer;
   if (computer?.state === "permission" && computer.fix) {
-    rows.push({ key: "screen", title: `${permissionName(computer.permission)} not allowed`, button: "Fix", action: { kind: "agent_use", fix: computer.fix }, blocking: false });
+    rows.push(permissionFixRow(computer, permissionName(computer.permission)));
   }
   return rows;
 }

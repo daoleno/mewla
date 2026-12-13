@@ -79,7 +79,8 @@ export async function guidePermission(
     {
       grant: async () => {
         const read = await getAgentUse(server);
-        return { state: grantOf(read.computer?.permissions, permission)?.state, status: read };
+        const grant = grantOf(read.computer?.permissions, permission);
+        return { state: grant?.state, restartFor: grant?.restart_for, status: read };
       },
       host: async () => (answer?.guide == null ? null : hostGuide(await host.call("app.permissionGuide", { guide: answer.guide }))),
       current: isCurrent,
