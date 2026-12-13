@@ -233,8 +233,9 @@ extension in its live-only form (`pi-extension-live.js`): reply text only, no
 lifecycle, no control, no binding. Pi's thinking is not sent. A Pi started
 before the daemon update has no such extension until Pi is started again.
 
-Codex's replies come from the app-server Mewla starts beside each Codex it
-launches or resumes (Brain's host included; `codex --remote` against
+Codex's replies come from the app-server Mewla starts beside each plain
+`codex [flags]` it launches and each Codex it starts again in its thread
+(Brain's host resuming, an agent relaunch; `codex --remote` against
 `codex app-server --listen unix://…`). The daemon's follower of that server
 (`cmd/mewla/codex_events.go`, a second client attached with `thread/resume`)
 hands each notification to `codex.Replies`. A message is its thread, turn
@@ -267,7 +268,9 @@ starting, the follower's connection ending. A finished reply whose rollout row
 has no item id (a provider that sends none) yields to the keyless row with its
 text. A Codex not started by Mewla (typed into a shell) has no app-server to
 follow: its chat shows each reply when Codex writes it to its rollout; a Codex
-started from Mewla (New session, or Brain) has the app-server.
+started from Mewla (New session, or Brain) has the app-server. A Session
+created with a subcommand as its command (`codex resume <id>`) has none either:
+it shows each reply as its final row.
 
 What goes first on a slow link: a connection starts with `brain_snapshot`
 (an app opens on Brain), then the Session list. Work, Calendar and pictures
