@@ -56,7 +56,11 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 	}
 	finals := map[string]bool{}
 	var keyless map[string]bool
+	var newest time.Time
 	for _, event := range provider {
+		if at, ok := parseConversationEventTime(event.Timestamp); ok && at.After(newest) {
+			newest = at
+		}
 		if event.StreamKey != "" {
 			finals[event.StreamKey] = true
 		} else if event.Kind == "assistant_message" && !event.Partial {
@@ -109,7 +113,7 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 			}
 			rows = append(rows, work.CodexConversationEvent{
 				ID:        liveRowPrefix + key,
-				Timestamp: block.At.UTC().Format(time.RFC3339Nano),
+				Timestamp: liveRowTime(source, block.At, newest).UTC().Format(time.RFC3339Nano),
 				Kind:      "assistant_message",
 				Role:      "assistant",
 				Body:      body,
@@ -120,6 +124,23 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 		}
 	}
 	return rows
+}
+
+// liveRowTime places a reply's live row. A Codex reply's final row is stamped
+// when the message completes, after every record Codex wrote while it streamed
+// (its reasoning record lands a few milliseconds after the first words): the
+// live row sits after the transcript's newest row too, a millisecond later
+// (the apps order by milliseconds, then seq, where a live row has none), so
+// the final takes its place without the row moving. Claude's and Pi's rows keep
+// their first words' time.
+func liveRowTime(source string, at, newest time.Time) time.Time {
+	if source != codexadapter.StreamSource || newest.IsZero() {
+		return at
+	}
+	if after := newest.Truncate(time.Millisecond).Add(time.Millisecond); at.Before(after) {
+		return after
+	}
+	return at
 }
 
 // compactingRow is the one row a running compaction shows: the summary it
@@ -264,6 +285,11 @@ func shortBodies(previous map[string]work.CodexConversationEvent, upserts []work
 	for index, event := range upserts {
 		var held work.CodexConversationEvent
 		var ok bool
+		if held, ok = previous[event.ID]; ok && isLiveRow(held) && held.Timestamp != event.Timestamp {
+			// The row moved (a Codex row after a record that landed later):
+			// sent whole, its new time with it.
+			continue
+		}
 		if held, ok = previous[event.ID]; !ok || !isLiveRow(held) {
 			if event.StreamKey == "" {
 				continue

@@ -716,3 +716,47 @@ func TestBrainLiveRowsShowACodexHostReply(t *testing.T) {
 		t.Fatalf("rows after the final = %+v", rows)
 	}
 }
+
+// A Codex live row sits after the transcript's newest row, a millisecond
+// later, where its final row (stamped when the message completes) lands: a
+// reasoning record Codex writes just after the first words never ends up below
+// the reply while it streams and above it once final. A row that moves is sent
+// whole, with its new time.
+func TestCodexLiveRowSitsAfterTheNewestRow(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	start := time.Date(2026, 12, 13, 17, 52, 45, 627218129, time.UTC)
+	hub.SetClock(func() time.Time { return start })
+	srv.SetLiveText(hub)
+	const worker = "mh-codex-worker"
+	stream := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("msg_1"))
+	stream.Text(0, "Checking the")
+	user := []work.CodexConversationEvent{{ID: "u1", Seq: 1, Kind: "user_message", Body: "go", Timestamp: "2026-12-13T17:52:45.611Z"}}
+	first := srv.sessionLiveRows(worker, user)
+	if len(first) != 1 || first[0].Timestamp != start.Format(time.RFC3339Nano) {
+		t.Fatalf("rows = %+v", first)
+	}
+	// The reasoning record lands, stamped in the same millisecond as the first words.
+	withReasoning := append(append([]work.CodexConversationEvent(nil), user...),
+		work.CodexConversationEvent{ID: "r1", Seq: 2, Kind: "commentary", Body: "thinking", Timestamp: "2026-12-13T17:52:45.627Z"})
+	moved := srv.sessionLiveRows(worker, withReasoning)
+	if len(moved) != 1 || moved[0].Timestamp != "2026-12-13T17:52:45.628Z" {
+		t.Fatalf("live row not after the reasoning row: %+v", moved)
+	}
+	ordered := withLiveRows(withReasoning, moved)
+	if ordered[len(ordered)-1].ID != moved[0].ID {
+		t.Fatalf("order = %+v", ordered)
+	}
+	out := shortBodies(map[string]work.CodexConversationEvent{first[0].ID: first[0]}, moved, nil)
+	if out[0].BodyFrom != "" || out[0].Timestamp != moved[0].Timestamp {
+		t.Fatalf("a moved row went in the short form: %+v", out[0])
+	}
+	// A Pi reply keeps its first words' time.
+	pi := hub.OpenStream(worker, "pi", "pi:1")
+	pi.Text(0, "pi words")
+	for _, row := range srv.sessionLiveRows(worker, withReasoning) {
+		if row.Source == "pi" && row.Timestamp != start.Format(time.RFC3339Nano) {
+			t.Fatalf("pi row moved: %+v", row)
+		}
+	}
+}
