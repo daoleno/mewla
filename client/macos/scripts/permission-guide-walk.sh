@@ -402,6 +402,43 @@ panel_up && verdict NOT "the panel came back after the person closed it" || verd
 shot panel-closed
 quit_settings
 
+# 7c. The bridge as the app calls it (devScript.bridge, client/ui/mac/bridgeProof.ts): two guides for Accessibility (A,
+# then B), a late given for A, invalid calls, B's help opened on the panel, given for B, a third guide closed by its id.
+# Each call and its raw reply is in the app's log; nothing is granted or reset (given is only the app's word).
+open_gui '{"bridge":true}'
+bridge() { since | grep -F "dev script: bridge $1 " | tail -1; }
+for _ in $(seq 1 60); do since | grep -qE "dev script: bridge (waiting for help|failed)" && break; sleep 1; done
+sleep 1
+shot bridge-b
+note_windows 7c-bridge-b
+[[ "$(bridge "late given A")" == *"-> reply null" ]] && verdict ok "bridge: a late given for guide A is taken as a given (reply null), not as A's status" \
+  || verdict NOT "bridge: a late given for A was answered otherwise: $(bridge "late given A")"
+[[ "$(bridge "status B after late given A")" == *'"state":"shown"'* ]] && verdict ok "bridge: B's panel stays after A's late given" \
+  || verdict NOT "bridge: B after A's late given: $(bridge "status B after late given A")"
+errors=$(since | grep -F "dev script: bridge invalid " | grep -c -- "-> error " || true)
+[[ "$errors" == 6 ]] && verdict ok "bridge: each of 6 invalid or unknown calls is an error" || verdict NOT "bridge: $errors of 6 invalid calls were errors"
+[[ "$(bridge "status B after invalid")" == *'"state":"shown"'* ]] && verdict ok "bridge: B's panel stays after the invalid calls" \
+  || verdict NOT "bridge: B after the invalid calls: $(bridge "status B after invalid")"
+panel_up && verdict ok "bridge: B's panel on screen before its help" || verdict NOT "bridge: no panel on screen for B"
+mark_help=$(app_log | wc -l)
+"$work/ax" press "$id" "Can't find Mewla?" >/dev/null 2>&1 || say "could not press Can't find Mewla?"
+for _ in $(seq 1 40); do since | grep -qE "dev script: bridge (done|failed)" && break; sleep 1; done
+shot bridge-done
+guide_lines 14
+[[ "$(bridge "status B with help")" == *'"help":true'* ]] && verdict ok "bridge: with the panel's help open, B's status says help (the app's line leaves the switch)" \
+  || verdict NOT "bridge: B's status with help: $(bridge "status B with help")"
+[[ "$(bridge "given B")" == *"-> reply null" && "$(bridge "status B after given B")" == *'"state":"given"'* ]] \
+  && verdict ok "bridge: given for B, by its id, ends B given" || verdict NOT "bridge: given B: $(bridge "given B") / $(bridge "status B after given B")"
+[[ "$(bridge "status C after close C")" == *'"state":"closed"'* ]] && verdict ok "bridge: close by C's id closes C" \
+  || verdict NOT "bridge: close C: $(bridge "status C after close C")"
+sleep 2
+panel_up && verdict NOT "bridge: a panel is still on screen at the end" || verdict ok "bridge: no panel left on screen"
+app_log | tail -n +$((mark_help + 1)) | grep -q "permission guide: help opened" && verdict ok "bridge: the panel logged its help opened by the press" || verdict info "bridge: no help line in the app's log"
+since | grep -F "dev script: bridge" > "$out/bridge.log" || true
+app_log | grep -q "the person resets" && verdict NOT "a reset ran in this walk" || verdict ok "bridge: no reset ran"
+note
+quit_settings
+
 # 6. Another computer's Fix (the daemon's own way, as a phone's Fix reaches it): asked already, so the list.
 say "the daemon's logs: $(ls "$HOME/.mewla/logs" 2>/dev/null | tr '\n' ' ')"
 "$cli" agent-use fix open_settings >/dev/null 2>&1 || true
