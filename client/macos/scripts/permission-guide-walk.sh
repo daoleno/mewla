@@ -48,6 +48,9 @@ swiftc -O "$here/droptarget.swift" -o "$work/droptarget" 2>>"$walk" || say "drop
 windows() { "$work/windows" 2>/dev/null | grep -v '|0 0 0 0$' | grep -vE '^(Window Server|Dock|Control Center|SystemUIServer|Spotlight|Wallpaper|Notification Center)\|' || true; }
 note_windows() { say "windows on screen ($1):"; windows | tee "$out/windows-$1.txt" | sed 's/^/   /' | tee -a "$walk"; }
 app_log() { cat "$data"/logs/* 2>/dev/null || true; }
+# The app's log lines since `mark` (the log spans every start of the app in this walk: a check reads only its own step's).
+mark() { mark_at=$(app_log | wc -l); }
+since() { app_log | tail -n +$((${mark_at:-0} + 1)); }
 guide_lines() { app_log | grep -E "permission guide|dev script: (allow|given|grants|fix)" | tail -"${1:-8}" | sed 's/^/   /' | tee -a "$walk"; }
 grants() { "$cli" agent-use status --json 2>/dev/null | python3 -I -c 'import json,sys
 try: s=json.load(sys.stdin)
@@ -62,8 +65,9 @@ panel_up() { windows | grep -qE "^(Mewla|Mewla Dev)\|(3|8)\|"; }
 open_gui() { # devScript JSON
   osascript -e "tell application id \"$id\" to quit" >/dev/null 2>&1 || true
   for _ in $(seq 1 40); do [[ -z "$(gui_pid)" ]] && break; sleep 0.5; done
+  mark
   open --env "MEWLA_APP_DATA_DIR=$data" --env "MEWLA_APP_DEV_SCRIPT=$1" "$app"
-  for _ in $(seq 1 120); do app_log | grep -q "dev script: connected" && return 0; sleep 1; done
+  for _ in $(seq 1 120); do since | grep -q "dev script: connected" && return 0; sleep 1; done
   say "the app did not connect"
 }
 # The button a person presses, through Accessibility (as VoiceOver and Full Keyboard Access press it).
@@ -118,11 +122,12 @@ help_checks() {
   else verdict NOT "$1: the help lacks the drag hint or Copy"; fi
   shot "help-$1"
   printf 'nothing yet' | pbcopy
+  mark
   "$work/ax" press "$id" "Copy Mewla's location" >/dev/null 2>&1 || say "$1: could not press Copy"
   sleep 1
   [[ "$(pbpaste)" == "$app" ]] && verdict ok "$1: Copy put this app's own location on the clipboard (compared with the installed bundle: the same)"     || verdict NOT "$1: the clipboard after Copy is not this app's location"
   wait_text "Copied. Click + under the list" 3 && verdict ok "$1: after Copy the panel says the next step (+, ⇧⌘G, paste, Return, Open)"     || verdict NOT "$1: no next step after Copy"
-  app_log | grep -q "read back the same: true" && verdict ok "$1: the app read the clipboard back the same" || verdict NOT "$1: the app did not read its Copy back"
+  since | grep -q "read back the same: true" && verdict ok "$1: the app read the clipboard back the same" || verdict NOT "$1: the app did not read its Copy back"
   shot "copied-$1"
   # The drag: from the icon's middle (as Accessibility places it) onto the drop target, as a hand drags.
   local at drop="$work/dropped-$1.txt"
@@ -251,14 +256,14 @@ note_windows 4-settings-closed
 # 5. Accessibility, from Settings › Privacy & access's Allow (the same guide): the first press asks macOS; the second, in
 # the same run, opens the list. A row macOS's request made just now offers no Reset.
 open_gui '{"settings":"access","allow":"accessibility"}'
-for _ in $(seq 1 30); do app_log | grep -q "dev script: allow accessibility" && break; sleep 1; done
+for _ in $(seq 1 30); do since | grep -q "dev script: allow accessibility" && break; sleep 1; done
 sleep 2; shot accessibility-allow
 note_windows 5-accessibility-allow
 guide_lines 4
-if app_log | grep -q "Accessibility from Off"; then
+if since | grep -q "Accessibility from Off"; then
   verdict info "Accessibility already had a row before its first press (TCC wrote it when Mewla started: $(rows)): the list, no request, as for any row there"
 else
-  app_log | grep -q "asking macOS for Accessibility" && verdict ok "Allow made macOS's own Accessibility request from Mewla.app" || verdict NOT "Allow did not ask macOS for Accessibility"
+  since | grep -q "asking macOS for Accessibility" && verdict ok "Allow made macOS's own Accessibility request from Mewla.app" || verdict NOT "Allow did not ask macOS for Accessibility"
 fi
 say "Accessibility rows for $id: $(listed_for kTCCServiceAccessibility)"
 sleep 4
@@ -268,10 +273,12 @@ sleep 3; shot accessibility-allow-again
 note_windows 6-accessibility-again
 guide_lines 4
 check_place 6-accessibility-again
+made_now=$(since | grep -c "Accessibility after macOS's request: Off" || true)
+# Its help open (where Reset would be), then what the panel offers.
 panel_up && help_checks accessibility
 "$work/ax" texts "$id" 2>/dev/null > "$out/ax-6-accessibility-again.txt"
-if [[ "$(listed_for kTCCServiceAccessibility)" != 0 ]] && app_log | grep -q "Accessibility after macOS's request: Off"; then
-  grep -q "entry" "$out/ax-6-accessibility-again.txt" && verdict NOT "Reset offered for the row macOS's request just made" || verdict ok "no Reset for the row macOS's request just made"
+if [[ "$(listed_for kTCCServiceAccessibility)" != 0 && "$made_now" != 0 ]]; then
+  grep -qF "Reset Mewla's entry…" "$out/ax-6-accessibility-again.txt" && verdict NOT "Reset offered for the row macOS's request just made" || verdict ok "no Reset for the row macOS's request just made, help open"
 fi
 quit_settings
 
@@ -296,17 +303,19 @@ if wait_text "Reset Mewla's entry…" 3; then
     "$work/ax" texts "$id" 2>/dev/null | grep -E "removes|turn it on" | sed 's/^/   AX: /' | tee -a "$walk"
     shot reset-confirm
     rows_before=$(rows)
-    "$work/ax" press "$id" "Cancel" >/dev/null 2>&1 || say "could not press Cancel"
+    mark
+    "$work/ax" press-near "$id" Cancel "Reset Mewla's Accessibility entry?" 2>&1 | tee -a "$walk" || say "could not press the sheet's Cancel"
     sleep 3
     [[ "$(rows)" == "$rows_before" ]] && verdict ok "Cancel changed nothing in TCC" || verdict NOT "Cancel changed TCC: $rows_before -> $(rows)"
-    app_log | grep -q "cancelled Reset" && verdict ok "Cancel is logged as the person's" || verdict NOT "no Cancel in the app's log"
-    app_log | grep -q "the person resets" && verdict NOT "Reset ran on Cancel" || true
+    since | grep -q "cancelled Reset" && verdict ok "Cancel is logged as the person's" || verdict NOT "no Cancel in the app's log"
+    since | grep -q "the person resets" && verdict NOT "Reset ran on Cancel" || true
     # Confirmed, on this runner only: tccutil for this run's Mewla id alone, then macOS asked again.
+    mark
     "$work/ax" press "$id" "Reset Mewla's entry…" >/dev/null 2>&1 && wait_text "Reset Mewla's Accessibility entry?" 5 \
-      && "$work/ax" press "$id" "Reset" >/dev/null 2>&1 || say "could not confirm Reset"
+      && "$work/ax" press-near "$id" Reset "Reset Mewla's Accessibility entry?" 2>&1 | tee -a "$walk" || say "could not confirm Reset"
     sleep 5
     guide_lines 4
-    app_log | grep -q "the person resets" && verdict ok "Reset ran on the sheet's Reset only, for $id alone, and asked macOS again" || verdict NOT "Reset did not run after its confirmation"
+    since | grep -q "the person resets" && verdict ok "Reset ran on the sheet's Reset only, for $id alone, and asked macOS again" || verdict NOT "Reset did not run after its confirmation"
     shot accessibility-reset
   else verdict NOT "Reset ran or vanished without asking first"; fi
 else
@@ -318,6 +327,7 @@ quit_settings
 # stays, for its own permission. Then the person closes that panel: what the app reads after resumes nothing of it.
 open_gui '{"settings":"access"}'
 sleep 3
+mark
 press_allow "Screen recording"; sleep 1
 press_allow "Accessibility (click and type)"; sleep 1
 press_allow "Screen recording"
@@ -326,15 +336,16 @@ sleep 4
 shot a-b-a
 note_windows 7b-a-b-a
 guide_lines 8
-replaced=$(app_log | grep -c "permission guide: panel [0-9]* replaced" || true)
-last=$(app_log | grep -oE "permission guide: panel [0-9]+ for [A-Za-z]+" | tail -1)
+replaced=$(since | grep -cE "permission guide: (panel [0-9]+ replaced|[0-9]+ for [A-Za-z]+ decided after a later press)" || true)
+last=$(since | grep -oE "permission guide: panel [0-9]+ for [A-Za-z]+" | tail -1)
 [[ "$last" == *ScreenRecording ]] && verdict ok "A, B, A: the last press's panel is Screen Recording's ($last); $replaced earlier guides replaced" \
   || verdict NOT "A, B, A: the last panel is not Screen Recording's ($last)"
 "$work/ax" texts com.apple.systempreferences 2>/dev/null | grep -qE "Screen (& System Audio )?Recording" && verdict ok "A, B, A: System Settings shows Screen Recording's list, where the panel's words point" \
   || verdict info "A, B, A: could not read System Settings' pane title"
+mark
 "$work/ax" close-small "$id" 2>&1 | tee -a "$walk"
 sleep 3
-app_log | grep -qE "permission guide: panel [0-9]+ closed" && verdict ok "the person's close ends that guide (closed)" || verdict NOT "no close of the panel in the app's log"
+since | grep -qE "permission guide: panel [0-9]+ closed" && verdict ok "the person's close ends that guide (closed)" || verdict NOT "no close of the panel in the app's log"
 panel_up && verdict NOT "the panel came back after the person closed it" || verdict ok "the panel stays closed"
 shot panel-closed
 quit_settings
