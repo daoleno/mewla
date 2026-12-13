@@ -188,10 +188,15 @@ func (w *crashedAbortWatcher) SubmitBrainHostInput(
 	return result, &watcher.InputSubmissionError{Result: result, Cause: fmt.Errorf("daemon stopped mid-abort")}
 }
 
-// After the wedged daemon restarts with the fix: the review it was delivering
-// is held (never replayed on its own: its receipt says ambiguous), and the
-// person's Chat input to Brain is not gated by it.
-func TestRestartAfterAWedgedAbortHoldsTheReviewAndLetsChatThrough(t *testing.T) {
+// The 12-13 restart as the live daemon ran it (20:42:13 to 20:42:17): the
+// wedged delivery left its admission aborted, its transport receipt ambiguous
+// and its review claim held past expiry. The person's Chat input is not gated
+// by it, the lifecycle sweep releases the expired claim (the aborted admission
+// proves nothing was typed), and the next lane pass delivers the review to the
+// Host exactly once. The quarantine note the receipt pass writes first says
+// "will not be replayed automatically"; on this path it is, once, and that is
+// right: the provider never received it.
+func TestRestartAfterAWedgedAbortDeliversTheReviewOnceAndLetsChatThrough(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -212,14 +217,16 @@ func TestRestartAfterAWedgedAbortHoldsTheReviewAndLetsChatThrough(t *testing.T) 
 		t.Fatal("the lane never tried the review")
 	}
 
-	// Restart: a fresh Service over the same store; the session host kept the
-	// receipt ledger, so the receipt still reads ambiguous.
+	// Restart well after the claim ran out (18:49:52 claim, 18:51:52 expiry,
+	// 20:42 restart); the session host kept the receipt ledger, so the
+	// receipt still reads ambiguous.
+	later := time.Now().Add(2 * time.Hour)
+	store.now = func() time.Time { return later }
 	fw := &fakeWatcher{
 		sessions: map[string]*classifier.Worker{host: {ID: host, Hidden: true}}, turnStore: store,
 		outcomes: map[string]watcher.InputOutcome{crashed.receipt: watcher.InputAmbiguous},
 	}
 	service := newTestService(t, store, fw, nil)
-	returnsWithin(t, "the first lane pass after the restart", func() { _, _ = service.ReconcileHostLane() })
 	returnsWithin(t, "a Chat message to Brain after the restart", func() {
 		if steering, err := service.NoteUserSteering(host); err != nil || !steering {
 			t.Errorf("NoteUserSteering = %v, %v", steering, err)
@@ -228,21 +235,14 @@ func TestRestartAfterAWedgedAbortHoldsTheReviewAndLetsChatThrough(t *testing.T) 
 	if pending, err := store.PendingHostInputAdmission(host); err != nil || pending {
 		t.Fatalf("a Host admission still gates the person's input: pending=%v err=%v", pending, err)
 	}
-	if len(fw.sentCalls) != 0 {
-		t.Fatalf("the interrupted review was replayed on its own: %d Host submissions", len(fw.sentCalls))
+	// The daemon's periodic Brain pass: lifecycle sweep, then the lane.
+	for range 3 {
+		returnsWithin(t, "the periodic Brain pass after the restart", func() { service.ReconcileDelegatedSessions(nil) })
 	}
-	if reviewLeaseDelivered(t, store, item.ID) {
-		t.Fatal("the interrupted review was marked delivered")
+	if len(fw.sentCalls) != 1 {
+		t.Fatalf("Host submissions of the interrupted review = %d, want exactly one", len(fw.sentCalls))
 	}
-	events, err := store.ListWorkEvents(item.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	held := false
-	for _, event := range events {
-		held = held || event.Kind == "delivery.ambiguous"
-	}
-	if !held {
-		t.Fatal("the interrupted review is neither delivered nor held for an explicit resolve")
+	if !reviewLeaseDelivered(t, store, item.ID) {
+		t.Fatal("the interrupted review was not delivered after its claim expired")
 	}
 }
