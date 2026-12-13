@@ -492,6 +492,8 @@ func New(authManager *auth.Manager, w *watcher.Watcher, pusher *push.Client, sc 
 }
 
 type clientMessage struct {
+	// SessionIDs on brain_session_works: the Sessions whose Work to name.
+	SessionIDs        []string             `json:"session_ids"`
 	ConnectionRequest *connections.Request `json:"connection_request"`
 	DSHAnswer         json.RawMessage      `json:"dsh_answer"`
 	DSHAfterRev       *int64               `json:"dsh_after_rev"`
@@ -1400,6 +1402,8 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 		s.handleBrainWorkRead(conn, raw)
 	case "brain_work_detail":
 		s.handleBrainWorkDetail(conn, raw)
+	case "brain_session_works":
+		s.handleBrainSessionWorks(conn, raw)
 	case "brain_work_shown_set":
 		s.handleBrainWorkShownSet(conn, raw)
 	case "answered_requests":
@@ -3859,6 +3863,25 @@ func (s *Server) handleBrainWorkDetail(conn *websocket.Conn, raw clientMessage) 
 		"type":       "brain_work_detail",
 		"request_id": raw.RequestID,
 		"work":       detail,
+	})
+}
+
+// handleBrainSessionWorks names the Work of each Session the request lists
+// (a computer's list of Workers opens each Worker's Work, finished ones too):
+// read only, this Brain's Works only. A Session with no Work is left out.
+func (s *Server) handleBrainSessionWorks(conn *websocket.Conn, raw clientMessage) {
+	if s.brain == nil {
+		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_unavailable", "Brain is not configured")
+		return
+	}
+	works := s.brain.SessionWorks(raw.SessionIDs)
+	if works == nil {
+		works = []brain.SessionWork{}
+	}
+	s.sendJSON(conn, map[string]any{
+		"type":       "brain_session_works",
+		"request_id": raw.RequestID,
+		"works":      works,
 	})
 }
 

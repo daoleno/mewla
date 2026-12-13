@@ -958,6 +958,19 @@ Work is in neither list; `brain_work_detail` (`id`: the Work id) answers its
 `work` with the same `worker_sessions`. `attempt_session_id` stays: it is the
 one Session that owns the Work right now.
 
+**A Session's Work.** `brain_session_works` (`session_ids`: up to 200 Session
+ids, a Worker on another computer by its `rw-` id) answers `works`: for each
+Session a Work of this Brain last prompted, `session_id`, `work_id`, `title`
+(the person's title when set), `status`, `reviewing` (Brain has a result and
+decides on it: the page's Reviewing), `review_queued` (a result waits to reach
+Brain: the page's Ready), `asks` (Brain asks the person about it) and
+`updated_at`. It is read only and comes from the same
+admissions as `mewla gc why`: a Session no Work of this Brain prompted (a
+plain terminal, one lent here by another computer's Brain) is left out, never
+guessed, and a Work deleted since is left out too. A computer's page opens a
+Worker's Work through it, finished Works included; a computer older than it
+answers `unknown_message_type`, which the app tells apart from "no Work".
+
 **A Work's thread and deliverables.** `brain_work_detail` also carries the
 page Work detail draws, built by the daemon from its own records
 (`brain/work_thread.go`, `brain/work_deliverables.go`); the client parses no
