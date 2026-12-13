@@ -860,7 +860,11 @@ func (o *Owner) routeModelCatalog(profileID string) (RouteModelCatalog, error) {
 		}
 	}
 	o.mu.Unlock()
-	return RouteModelCatalog{Entries: entries, Reliable: reliable, Connection: strings.TrimSpace(profile.Name)}, nil
+	catalog := RouteModelCatalog{Entries: entries, Reliable: reliable, Connection: strings.TrimSpace(profile.Name)}
+	if isAccountConnection(profile) && executorFromClient(profile.Client) == ExecutorCodex && inferPresetID(profile) == ProviderPresetOpenRouter {
+		catalog.VendorAlias = openRouterOpenAIPrefix
+	}
+	return catalog, nil
 }
 
 // routeRefreshMinAge bounds route-triggered rediscovery: a list fetched this

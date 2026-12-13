@@ -487,7 +487,9 @@ func (o *Owner) writeCodexModelCatalogLocked(profile Profile) error {
 	if !profile.ModelPlaceholder {
 		known[normalizeSpace(profile.Model)] = ProviderModelEntry{ID: normalizeSpace(profile.Model), Available: true, Source: ModelSourceManual}
 	}
+	openRouter := false
 	if durable, err := o.store.Get(profile.ID); err == nil && isAccountConnection(durable) {
+		openRouter = executorFromClient(durable.Client) == ExecutorCodex && inferPresetID(durable) == ProviderPresetOpenRouter
 		if entries, synced := o.syncedModelCatalogLocked(durable); synced {
 			for _, entry := range entries {
 				if !entry.Available {
@@ -501,6 +503,9 @@ func (o *Owner) writeCodexModelCatalogLocked(profile Profile) error {
 	for _, entry := range known {
 		models = append(models, entry)
 	}
+	if openRouter {
+		models = withBareOpenAIAliases(models)
+	}
 	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 	raw, err := json.MarshalIndent(CodexModelsResponseForEntries(models), "", "  ")
 	if err != nil {
@@ -513,6 +518,41 @@ func (o *Owner) writeCodexModelCatalogLocked(profile Profile) error {
 		return fmt.Errorf("%w: write codex model catalog: %v", ErrInvalid, err)
 	}
 	return nil
+}
+
+// openRouterOpenAIPrefix is how OpenRouter names OpenAI's models.
+const openRouterOpenAIPrefix = "openai/"
+
+// withBareOpenAIAliases adds, to the Codex model file of an OpenRouter
+// connection, the bare name of each openai/ model that Codex itself knows
+// (the installed catalog or Mewla's pinned list). A person's own Codex
+// config names "gpt-6.3-astra", not "openai/gpt-6.3-astra"; with the bare
+// entry Codex keeps that model's native context window and compaction instead
+// of its fallback metadata. The router answers the bare name with the alias.
+func withBareOpenAIAliases(models []ProviderModelEntry) []ProviderModelEntry {
+	have := make(map[string]struct{}, len(models))
+	for _, entry := range models {
+		have[normalizeSpace(entry.ID)] = struct{}{}
+	}
+	out := append([]ProviderModelEntry(nil), models...)
+	for _, entry := range models {
+		id := normalizeSpace(entry.ID)
+		bare := strings.TrimPrefix(id, openRouterOpenAIPrefix)
+		if bare == id || bare == "" || strings.Contains(bare, "/") {
+			continue
+		}
+		if _, dup := have[bare]; dup {
+			continue
+		}
+		if _, pinned := lookupCodexModelMetadata(bare); entry.codexContextWindow <= 0 && !pinned {
+			continue
+		}
+		have[bare] = struct{}{}
+		alias := entry
+		alias.ID = bare
+		out = append(out, alias)
+	}
+	return out
 }
 
 func providerConnectionFromProfile(profile Profile, ready bool) ProviderConnection {

@@ -69,6 +69,11 @@ type RouteModelCatalog struct {
 	// Connection is the connection's display name, used only to word a
 	// refusal; it is never a credential or URL.
 	Connection string
+	// VendorAlias is the vendor prefix of a catalog that names a vendor's own
+	// models under it ("openai/" on the OpenRouter preset). It is set only for
+	// a connection confirmed to be that preset, never guessed from a URL or a
+	// model list.
+	VendorAlias string
 }
 
 // RouterOption configures Router construction.
@@ -359,6 +364,19 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 							return
 						}
 						requestModel, served = standIn, true
+					}
+				}
+				if !served && parsed.Endpoint == EndpointResponses && catalog.VendorAlias != "" && !strings.Contains(requestModel, "/") {
+					// Codex's own configured model is the bare name ("gpt-6.3-astra");
+					// OpenRouter lists that model as openai/gpt-6.3-astra. Only that
+					// same-named alias, listed by the connection, stands in.
+					if alias := catalog.VendorAlias + requestModel; catalogServesModel(catalog, alias) {
+						if rewritten, err = rewriteRequestModel(rewritten, alias); err != nil {
+							writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
+							return
+						}
+						logger.Debug("model stands in for its vendor-prefixed alias", "route", binding.RouteID, "alias", alias, "model", requestModel, "connection", catalog.Connection)
+						requestModel, served = alias, true
 					}
 				}
 				if !served {
