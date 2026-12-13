@@ -82,6 +82,19 @@ describe("Computers the current one uses that this app is not paired with", () =
     await app.waitUntil(() => !app.shows("id:computer-detail-refused"));
   }, 20_000);
 
+  test("in a browser, which pairs no other computer: Mewla on that computer is the way, no Pair offered", async () => {
+    const refused = { ...message, computers: [{ ...message.computers[0]!, allowed_there: false }, message.computers[1]!] } as typeof message;
+    const app = await open(HARNESS, { platform: "web", host: host(refused), storage: { "mewla:v3:servers": JSON.stringify([desk]) }, network: { "GET http://desk.test:9877/auth-check": { status: 200 } } });
+    await app.waitFor(`id:peer-${MINI}`, { timeout: 10_000 });
+    await app.press(`id:peer-${MINI}`);
+    await app.waitFor("id:computer-detail-refused");
+    const texts = app.texts();
+    expect(texts.indexOf("Allow Desk again in Mewla on Lab-Mini, in its settings.")).toBeGreaterThan(-1);
+    expect(texts.indexOf("Allow Desk again in Mewla on Lab-Mini, in its settings.")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
+    expect(app.shows("id:computer-detail-refused-pair")).toBe(false);
+    expect(texts.some((t) => t.startsWith("Pair Lab-Mini"))).toBe(false);
+  }, 20_000);
+
   test("refused by one this app is paired with too: its settings, where the Allow is, come before the command", async () => {
     const refused = { ...message, computers: [{ ...message.computers[0]!, allowed_there: false }, message.computers[1]!] } as typeof message;
     const mini = { id: "s2", name: "Lab-Mini", url: "ws://mini.test:9877/ws", daemonId: MINI, daemonPublicKey: "c".repeat(64), transportKind: "manual" };

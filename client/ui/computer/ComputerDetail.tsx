@@ -1,4 +1,4 @@
-import { cleanup, effect, lifecycle, setAccessibilityFocus, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { cleanup, effect, lifecycle, platform, setAccessibilityFocus, signal, Text, untracked, View, type ViewRef } from "nsh";
 import type { Signal } from "nsh";
 import { computerWorkRows, type ComputerWorkRow, type WorkRowTone } from "../../core/computer/computerWork";
 import { canSwitch, computerEntry, LOAD_FRESH_MS, loadLine, loadTiles, type ComputerEntry } from "../../core/computer/reach";
@@ -255,11 +255,14 @@ export function ComputerDetail(props: { computerKey: string }) {
           <If when={(e().reach === "via" || e().reach === "both") && e().peer?.lets === false}><Row testID="computer-detail-refused" lead={tile("alert-circle")}
             title={`It no longer lets ${current()?.name || "the computer in use"} run Workers here`}
             below={<View class="mt-1 gap-2">
-              {/* What this app can do about it first: its settings hold the Allow when it is paired here; else pair it. */}
-              <If when={e().server} else={<View class="gap-2">
+              {/* What this app can do about it first: its settings hold the Allow when it is paired here; else pair it. A
+                  browser's page reaches only the computer that serves it: there, Mewla on that computer is the way. */}
+              <If when={e().server} else={<If when={platform.os !== "web"} else={
+                  <Text testID="computer-detail-refused-there" class="text-sub text-muted-foreground">{`Allow ${current()?.name || "the computer in use"} again in Mewla on ${e().name}, in its settings.`}</Text>
+                }><View class="gap-2">
                   <Text class="text-sub text-muted-foreground">{`Pair ${e().name} with this app to allow it from here, or allow it in Mewla on ${e().name}.`}</Text>
                   <View class="flex-row"><RowButton testID="computer-detail-refused-pair" label="Pair" accessibilityLabel={`Pair ${e().name} with this app`} onPress={() => nav.push({ name: "pair" })} /></View>
-                </View>}>{(s) => <View class="gap-2">
+                </View></If>}>{(s) => <View class="gap-2">
                   <Text class="text-sub text-muted-foreground">{`Allow ${current()?.name || "the computer in use"} again in ${e().name}'s settings.`}</Text>
                   <View class="flex-row"><RowButton testID="computer-detail-refused-allow" label="Open settings" accessibilityLabel={`Open ${e().name}'s settings to allow ${current()?.name || "the computer in use"}`} onPress={() => nav.push({ name: "settings-computer", id: s().id })} /></View>
                 </View>}</If>
