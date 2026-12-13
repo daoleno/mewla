@@ -3,9 +3,8 @@
 # that macOS has never listed (the owner's case after the move to ai.mewla): which way each press goes, what macOS then
 # lists, what is on screen, and the panel beside System Settings. It never writes TCC.db (only reads it), never presses
 # a button of macOS's own dialogs but Open System Settings (navigation), and never turns a switch on: what a person
-# gives stays theirs. The one change to TCC is the panel's Reset, confirmed in its sheet as a person would (tccutil for
-# this runner's Mewla id alone, the product's own way); Cancel first, which must change nothing. Mewla's location is
-# compared, never printed (the run's logs are public).
+# gives stays theirs. It changes nothing in TCC: the panel's Reset is shown and cancelled (its Cancel, Return, Escape),
+# never confirmed. Mewla's location is compared, never printed (the run's logs are public).
 #   client/macos/scripts/permission-guide-walk.sh <Mewla.app> <out dir>
 # Writes <out>/walk.txt (each step and its verdict), <out>/summary.txt (the verdicts), <out>/NN-*.png, <out>/walk.mov
 # (a recording while it runs, where the runner allows one), the windows on screen at each step, the app's log lines.
@@ -45,6 +44,11 @@ swiftc -O "$here/ax.swift" -o "$work/ax" 2>>"$walk" || say "ax.swift did not bui
 swiftc -O "$here/windows.swift" -o "$work/windows" 2>>"$walk" || say "windows.swift did not build"
 swiftc -O "$here/mousedrag.swift" -o "$work/mousedrag" 2>>"$walk" || say "mousedrag.swift did not build"
 swiftc -O "$here/droptarget.swift" -o "$work/droptarget" 2>>"$walk" || say "droptarget.swift did not build"
+swiftc -O "$here/key.swift" -o "$work/key" 2>>"$walk" || say "key.swift did not build"
+# System Settings open on another page first (General), as a person may have it.
+settings_elsewhere() { open "x-apple.systempreferences:com.apple.systempreferences.GeneralSettings" >/dev/null 2>&1; sleep 4; }
+# The pane System Settings shows now, by its window's title (Accessibility reads it).
+settings_pane() { "$work/ax" texts com.apple.systempreferences 2>/dev/null | grep -m1 '^AXWindow: ' | cut -d' ' -f2-; }
 windows() { "$work/windows" 2>/dev/null | grep -v '|0 0 0 0$' | grep -vE '^(Window Server|Dock|Control Center|SystemUIServer|Spotlight|Wallpaper|Notification Center)\|' || true; }
 note_windows() { say "windows on screen ($1):"; windows | tee "$out/windows-$1.txt" | sed 's/^/   /' | tee -a "$walk"; }
 app_log() { cat "$data"/logs/* 2>/dev/null || true; }
@@ -117,16 +121,24 @@ help_checks() {
     verdict NOT "$1: no Can't find Mewla? on the panel"; return
   fi
   "$work/ax" texts "$id" 2>/dev/null > "$out/ax-panel-$1-help.txt"
-  if grep -qF "Copy Mewla's location" "$out/ax-panel-$1-help.txt" && grep -qF "Drag the icon above" "$out/ax-panel-$1-help.txt"; then
-    verdict ok "$1: the help shows the icon's drag and Copy, with ⇧⌘G to paste"
-  else verdict NOT "$1: the help lacks the drag hint or Copy"; fi
+  local list="the Accessibility list"
+  [[ "$1" == screen-recording ]] && list="the top list, Screen & System Audio Recording"
+  if grep -qF "Drag Mewla's icon above into $list." "$out/ax-panel-$1-help.txt" && grep -qF "Copy Mewla's location" "$out/ax-panel-$1-help.txt" \
+    && grep -qF "No drag? Copy, then add it with + under that list." "$out/ax-panel-$1-help.txt"; then
+    verdict ok "$1: help open, one next step: drag into $list; Copy the other way"
+  else verdict NOT "$1: the help's step or Copy is not as expected"; fi
+  grep -qF "Turn on Mewla in" "$out/ax-panel-$1-help.txt" && verdict NOT "$1: the switch step still shows above the drag" || true
   shot "help-$1"
   printf 'nothing yet' | pbcopy
   mark
   "$work/ax" press "$id" "Copy Mewla's location" >/dev/null 2>&1 || say "$1: could not press Copy"
   sleep 1
   [[ "$(pbpaste)" == "$app" ]] && verdict ok "$1: Copy put this app's own location on the clipboard (compared with the installed bundle: the same)"     || verdict NOT "$1: the clipboard after Copy is not this app's location"
-  wait_text "Copied. Click + under the list" 3 && verdict ok "$1: after Copy the panel says the next step (+, ⇧⌘G, paste, Return, Open)"     || verdict NOT "$1: no next step after Copy"
+  if wait_text "Click + under $list, press ⇧⌘G, paste with ⌘V, press Return, then Open." 3 && wait_text "Mewla's location is copied." 1; then
+    verdict ok "$1: after Copy the + steps for $list replace the drag, with a short note that it is copied"
+  else verdict NOT "$1: no next step after Copy"; fi
+  "$work/ax" texts "$id" 2>/dev/null > "$out/ax-panel-$1-copied.txt"
+  grep -qF "Drag Mewla's icon above" "$out/ax-panel-$1-copied.txt" && verdict NOT "$1: the drag step still shows after Copy" || true
   since | grep -q "read back the same: true" && verdict ok "$1: the app read the clipboard back the same" || verdict NOT "$1: the app did not read its Copy back"
   shot "copied-$1"
   # The drag: from the icon's middle (as Accessibility places it) onto the drop target, as a hand drags.
@@ -235,8 +247,10 @@ elif wait_text "then turn on Mewla" 2 || wait_text "Turn on Mewla in System Sett
 else verdict NOT "no line under the row"; fi
 note
 
-# 3. Fix again later (the dialog answered or ignored): System Settings on the list, the panel beside it.
+# 3. Fix again later (the dialog answered or ignored), System Settings open on another page: the list, the panel beside it.
 sleep 2
+settings_elsewhere
+say "System Settings before Fix: $(settings_pane)"
 press_fix
 for _ in $(seq 1 20); do settings_up && break; sleep 0.5; done
 sleep 3
@@ -244,6 +258,11 @@ shot fix-again
 note_windows 3-fix-again
 guide_lines 4
 settings_up && verdict ok "the second Fix opened System Settings on the list" || verdict NOT "the second Fix opened no System Settings"
+pane=$(settings_pane)
+[[ "$pane" == "Screen & System Audio Recording" ]] && verdict ok "System Settings open on General before: Fix moved it to Screen & System Audio Recording" \
+  || verdict NOT "System Settings open elsewhere before: after Fix it shows '$pane'"
+"$work/ax" texts "$id" 2>/dev/null | grep -qF "Open the list in System Settings" && verdict ok "the panel keeps Open the list in System Settings while System Settings is open" \
+  || verdict NOT "no Open the list in System Settings on the panel"
 if panel_up; then
   verdict ok "the panel is on screen beside System Settings"
   check_place 3-fix-again
@@ -289,11 +308,15 @@ if [[ "$(listed_for kTCCServiceAccessibility)" != 0 && "$made_now" != 0 ]]; then
 fi
 quit_settings
 
-# Mewla started again with that row there (as after a Mewla of another signature): Allow opens the list and the panel
-# offers Reset; pressed, it resets Mewla's own entry only, and asks macOS again.
+# Mewla started again with that row there (as after a Mewla of another signature), System Settings open on another page:
+# Allow opens the Accessibility list and the panel offers Reset in its help. Shown and cancelled only: never confirmed.
+settings_elsewhere
 open_gui '{"settings":"access","allow":"accessibility"}'
 for _ in $(seq 1 20); do settings_up && break; sleep 0.5; done
 sleep 3; shot accessibility-row-before
+pane=$(settings_pane)
+[[ "$pane" == "Accessibility" ]] && verdict ok "System Settings open on General before: Allow moved it to Accessibility" \
+  || verdict NOT "System Settings open elsewhere before: after Allow it shows '$pane'"
 note_windows 7-accessibility-row-before
 guide_lines 3
 check_place 7-accessibility-row-before
@@ -316,14 +339,26 @@ if wait_text "Reset Mewla's entry…" 3; then
     [[ "$(rows)" == "$rows_before" ]] && verdict ok "Cancel changed nothing in TCC" || verdict NOT "Cancel changed TCC: $rows_before -> $(rows)"
     since | grep -q "cancelled Reset" && verdict ok "Cancel is logged as the person's" || verdict NOT "no Cancel in the app's log"
     since | grep -q "the person resets" && verdict NOT "Reset ran on Cancel" || true
-    # Confirmed, on this runner only: tccutil for this run's Mewla id alone, then macOS asked again.
-    mark
-    "$work/ax" press "$id" "Reset Mewla's entry…" >/dev/null 2>&1 && wait_text "Reset Mewla's Accessibility entry?" 5 \
-      && "$work/ax" press-near "$id" Reset "Reset Mewla's Accessibility entry?" 2>&1 | tee -a "$walk" || say "could not confirm Reset"
-    sleep 5
-    guide_lines 4
-    since | grep -q "the person resets" && verdict ok "Reset ran on the sheet's Reset only, for $id alone, and asked macOS again" || verdict NOT "Reset did not run after its confirmation"
-    shot accessibility-reset
+    # The keyboard: Return (Cancel is the default button) and Escape, each on a sheet shown again. Reset has no key.
+    for key in "36 Return" "53 Escape"; do
+      set -- $key
+      mark
+      "$work/ax" press "$id" "Reset Mewla's entry…" >/dev/null 2>&1 || say "could not press Reset again"
+      if wait_text "Reset Mewla's Accessibility entry?" 5; then
+        since | grep -o "the panel is key: [a-z]*" | tail -1 | sed "s/^/   $2: /" | tee -a "$walk"
+        "$work/key" "$1"
+        sleep 2
+        shot "reset-$2"
+        if ! "$work/ax" texts "$id" 2>/dev/null | grep -qF "Reset Mewla's Accessibility entry?" && since | grep -q "cancelled Reset"; then
+          verdict ok "$2 on Reset's sheet cancels it (the panel had the keyboard)"
+        else verdict NOT "$2 did not cancel Reset's sheet"; fi
+        [[ "$(rows)" == "$rows_before" ]] && verdict ok "$2: nothing changed in TCC" || verdict NOT "$2 changed TCC: $rows_before -> $(rows)"
+        # A sheet left up (a key that went elsewhere) is cancelled by its button, never by Reset.
+        "$work/ax" texts "$id" 2>/dev/null | grep -qF "Reset Mewla's Accessibility entry?" \
+          && "$work/ax" press-near "$id" Cancel "Reset Mewla's Accessibility entry?" >/dev/null 2>&1
+      else verdict NOT "Reset's sheet did not come up again for $2"; fi
+    done
+    app_log | grep -q "the person resets" && verdict NOT "a reset ran in this walk" || verdict ok "no reset ran in this walk: shown and cancelled only"
   else verdict NOT "Reset ran or vanished without asking first"; fi
 else
   say "no Reset in the help (Accessibility rows: $(listed_for kTCCServiceAccessibility))"
