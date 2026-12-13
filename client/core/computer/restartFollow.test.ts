@@ -133,6 +133,7 @@ describe("what a try leaves on the row", () => {
     expect(restartTryWords(tried("unconfirmed"), here)).toMatchObject({ button: "Check again", next: "check" });
     expect(restartTryWords(tried("no_answer"), lab).line).toBe("Lab hasn't answered since Mewla restarted. Check again once it's back.");
     expect(restartTryWords({ ...tried("failed"), reason: "exit status 1" }, here)).toMatchObject({ button: "Try again", next: "restart" });
+    expect(restartTryWords({ ...tried("failed"), reason: "restart Mewla: exit status 1" }, here).line).toBe("Mewla couldn't restart (exit status 1). Try again, or quit Mewla and open it again.");
     for (const end of ["still_waiting", "unconfirmed", "no_answer", "failed"] as const) {
       for (const where of [here, lab]) {
         const { line } = restartTryWords(tried(end), where);

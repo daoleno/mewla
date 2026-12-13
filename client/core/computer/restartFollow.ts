@@ -128,7 +128,10 @@ export function restartTryWords(tried: RestartTry, where: { thisMac: boolean; na
       return { line: `Mewla${on} didn't restart. Quit Mewla${where.thisMac ? "" : " there"} and open it again, then check again.`, button: "Check again", next: "check" };
     case "no_answer":
       return { line: `${where.thisMac ? "This Mac" : where.name} hasn't answered since Mewla restarted. Check again once it's back.`, button: "Check again", next: "check" };
-    case "failed":
-      return { line: `Mewla${on} couldn't restart${tried.reason ? `: ${tried.reason}` : ""}. Try again, or quit Mewla${where.thisMac ? "" : " there"} and open it again.`, button: "Try again", next: "restart" };
+    case "failed": {
+      // The daemon's own words name the restart already ("restart Mewla: exit status 1").
+      const reason = tried.reason?.replace(/^restart Mewla:\s*/i, "").trim();
+      return { line: `Mewla${on} couldn't restart${reason ? ` (${reason})` : ""}. Try again, or quit Mewla${where.thisMac ? "" : " there"} and open it again.`, button: "Try again", next: "restart" };
+    }
   }
 }

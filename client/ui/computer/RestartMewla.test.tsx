@@ -159,7 +159,7 @@ describe("Restart Mewla, followed to what it did", () => {
     await app.waitFor(FIX, { timeout: 10_000 });
     await app.press(FIX);
     await app.waitFor(NOTE, { timeout: 10_000 });
-    await app.waitUntil(() => app.texts().some((text) => text.startsWith("Mewla couldn't restart: ") && text.includes("exit status 1")), { timeout: 5_000 });
+    await app.waitUntil(() => app.texts().some((text) => text === "Mewla couldn't restart (exit status 1). Try again, or quit Mewla and open it again."), { timeout: 5_000 });
     expect(app.texts()).toContain("Try again");
     await app.press(FIX);
     await app.waitUntil(() => restartPosts(desk) === 2, { timeout: 5_000 });
