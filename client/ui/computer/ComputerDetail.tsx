@@ -43,6 +43,9 @@ export function useComputer(entry: ComputerEntry): void {
   goHome();
 }
 
+/** The row each computer's page opened something from, to give the focus back to on the way back. */
+const returnRows = new Map<string, string>();
+
 /** Whether a computer's Finished group is open, kept while the app runs: back on the page finds it as it was. */
 const finishedOpen = new Map<string, Signal<boolean>>();
 const resourcesOpen = new Map<string, Signal<boolean>>();
@@ -125,21 +128,30 @@ export function ComputerDetail(props: { computerKey: string }) {
     const top = nav.routes().at(-1);
     return top?.name === "peer" && top.key === props.computerKey;
   };
-  // Back from what a row opened (its Work, its terminal): the focus returns to that row.
+  // Back from what a row opened (its Work, its terminal, a file from there): the focus returns to that row. The row
+  // is kept per computer, not by this page: a page two or more under the top can be drawn again on its way back.
   const rowNodes = new Map<string, ViewRef>();
-  let returnTo = "";
-  let away = false;
+  let away = returnRows.has(props.computerKey);
+  const focusRow = (id: string, tries = 10) => {
+    const node = rowNodes.get(id);
+    if (node) return setAccessibilityFocus(node);
+    if (tries > 0) setTimeout(() => focusRow(id, tries - 1), 50);
+  };
   effect(() => {
     const here = onTop();
     untracked(() => {
       if (!here) away = true;
       else if (away) {
         away = false;
-        const node = returnTo ? rowNodes.get(returnTo) : undefined;
-        returnTo = "";
-        if (node) setTimeout(() => setAccessibilityFocus(node), 0);
+        const id = returnRows.get(props.computerKey);
+        returnRows.delete(props.computerKey);
+        if (id) setTimeout(() => focusRow(id), 0);
       }
     });
+  });
+  cleanup(() => {
+    // Left for good (not just drawn no more under the pages it opened): nothing to return to.
+    if (!untracked(nav.routes).some((r) => r.name === "peer" && (r as { key?: string }).key === props.computerKey)) returnRows.delete(props.computerKey);
   });
 
   /** The computer that has an ended Worker's conversation, when this app is paired with it. */
@@ -155,7 +167,7 @@ export function ComputerDetail(props: { computerKey: string }) {
 
   async function open(row: ComputerWorkRow): Promise<void> {
     if (opening() || deadEnd(row)) return;
-    returnTo = row.sessionId;
+    returnRows.set(props.computerKey, row.sessionId);
     // Its agent asks in its terminal: the terminal is where the answer goes.
     if (row.asks === "agent") return openSession(row.sessionId);
     const tap = ++taps;
