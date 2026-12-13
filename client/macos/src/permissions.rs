@@ -778,8 +778,12 @@ fn reset_pressed() {
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(&title));
     alert.setInformativeText(&NSString::from_str(&body));
-    alert.addButtonWithTitle(&NSString::from_str("Reset"));
-    alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+    // Return and Escape both cancel: a reset is only ever the person's click on Reset.
+    let reset = alert.addButtonWithTitle(&NSString::from_str("Reset"));
+    reset.setHasDestructiveAction(true);
+    reset.setKeyEquivalent(&NSString::from_str(""));
+    let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+    cancel.setKeyEquivalent(&NSString::from_str("\r"));
     log::warn!("permission guide: Reset asks first for {permission:?}");
     let handler = block2::RcBlock::new(move |response: NSModalResponse| {
         if response != NSAlertFirstButtonReturn {
