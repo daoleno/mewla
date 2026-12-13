@@ -101,11 +101,26 @@ and **Accessibility** ([Screen](screen.md)). Both belong to Mewla itself, so
 there is one Mewla in each list.
 
 **Settings → Privacy & access** shows each one as allowed, **Allow** or
-**Restart Mewla**. **Allow** opens the list in System Settings with a panel
-holding Mewla's icon: drag it into the list, or turn Mewla on. Mewla applies
-the grant itself, restarting its daemon if needed (Sessions keep running).
-When a Worker needs a permission you have not given, Brain's thread shows a
-card with **Open System Settings**. Updates keep the grants.
+**Restart Mewla**. **Allow**, the computer page's **Fix**, and **Open System
+Settings** on Brain's card all do the same thing:
+
+- If Mewla is not in the list yet, macOS asks you itself. Choose **Open
+  System Settings** in its prompt, then turn Mewla on.
+- If Mewla is in the list but switched off, System Settings opens on the
+  list. Turn Mewla on there.
+- If macOS did not add Mewla, a panel beside System Settings holds Mewla's
+  icon. Drag it into the list. Without dragging, choose **Copy Mewla's
+  location**, click **+** under the list, press ⇧⌘G, paste, and press
+  Return.
+
+If Mewla is switched on in the list but still not allowed (an entry left by
+an earlier Mewla), choose **Reset Mewla's entry** on the panel. macOS then
+lists Mewla again for you to turn on. Mewla never resets an entry unless you
+press that button.
+
+Under the row, Mewla says what is left to do until macOS really grants the
+permission. Mewla applies the grant itself, restarting its daemon if needed
+(Sessions keep running). Updates keep the grants.
 
 ## Remove it
 
