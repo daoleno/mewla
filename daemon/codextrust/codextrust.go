@@ -8,9 +8,9 @@
 // but not honoured by Codex 0.163 for a path.
 //
 // When Codex runs as a TUI attached to an app-server of its own (--remote),
-// the app-server is the process that loads folder config, and the TUI never
-// shows a trust screen. The override therefore has to reach the app-server's
-// command line as well, which Forwarded is for.
+// the app-server is the process that loads folder config and decides about the
+// folder; the TUI only shows its question. The override therefore has to reach
+// the app-server's command line as well, which Forwarded is for.
 //
 // Codex 0.172 asks that app-server about a folder whenever its thread would run
 // with full access (--dangerously-bypass-approvals-and-sandbox), and its TUI
