@@ -1,0 +1,284 @@
+// Test only: two Macs (this Mac, Desk, and another, Lab) under the computer page's permission Fix, as the app meets
+// them: this Mac's host guide (`app.permissionGuide`, client/macos main.rs and permissions.rs: `{permission}` answers
+// `{step, listed, guide}`, `{guide}` how that guide stands, `{given, guide}` and `{close}` end it) and each Mac's
+// daemon over `/agent-use` (GET its reading; POST `{follow}` or `{fix: "open_settings"}`). Synthetic only.
+//
+// What the person does in macOS (a switch in System Settings, closing the panel) is played here, never through the
+// app: the tests only press the app. A held answer is the one its request got (a reading as it was when asked),
+// delivered when released, the way a slow link delivers it.
+import { open } from "nsh/test";
+import { paired, phoneHost } from "../../testing/fixtures";
+
+export type Perm = "screen_recording" | "accessibility";
+export const SR: Perm = "screen_recording";
+export const AX: Perm = "accessibility";
+const PERMS: Perm[] = [SR, AX];
+type Row = "none" | "off" | "on";
+type GuideState = "waiting" | "shown" | "given" | "closed" | "replaced" | "ended";
+export type Kind = "host" | "get" | "post";
+
+export interface Mac {
+  name: string;
+  url: string;
+  rows: Record<Perm, Row>;
+  /** Screen Recording counts in this daemon process (a grant given after it started waits for a restart). */
+  srLive: boolean;
+  /** Listed by macOS, but the person does not see Mewla's row in System Settings. */
+  unseen: Partial<Record<Perm, boolean>>;
+  asked: Partial<Record<Perm, number>>;
+  dialog: Partial<Record<Perm, boolean>>;
+  /** System Settings is open on this permission's list. */
+  settings: Perm | null;
+  guides: Map<number, { perm: Perm; state: GuideState }>;
+  newest: number;
+  live: number | null;
+  followed: Partial<Record<Perm, boolean>>;
+  /** How many of the next requests of a kind are held. */
+  hold: Partial<Record<Kind, number>>;
+  held: { kind: Kind; go: () => void }[];
+  /** Hold the grant read a guide's watch makes right after it reads the guide by its id (not the page's own read). */
+  holdWatchRead: boolean;
+  watchReadNext: boolean;
+  /** The next POST fails with this error (the daemon's answer, 500). */
+  postFails: string | null;
+}
+
+export function mac(name: string, url: string, rows: Partial<Record<Perm, Row>> = {}): Mac {
+  const r = { screen_recording: "on" as Row, accessibility: "on" as Row, ...rows };
+  return { name, url, rows: r, srLive: r.screen_recording === "on", unseen: {}, asked: {}, dialog: {}, settings: null, guides: new Map(), newest: 0, live: null, followed: {}, hold: {}, held: [], holdWatchRead: false, watchReadNext: false, postFails: null };
+}
+
+export function grant(m: Mac, p: Perm): "granted" | "restart" | "off" | "missing" {
+  const row = m.rows[p];
+  if (row === "on") return p === SR && !m.srLive ? "restart" : "granted";
+  return row === "off" ? "off" : "missing";
+}
+
+function reading(m: Mac): Record<string, unknown> {
+  const permissions = PERMS.map((id) => ({ id, name: id === SR ? "Screen Recording" : "Accessibility", state: grant(m, id) }));
+  const first = permissions.find((p) => p.state !== "granted");
+  const computer = first
+    ? { state: "permission", summary: `Mewla needs ${first.name} on this computer for agents to use the screen.`, fix: "open_settings", permission: first.id, permissions }
+    : { state: "ready", summary: "Agents can use this computer's screen.", permissions };
+  return { enabled: true, browser: { state: "ready", summary: "Extension on" }, computer };
+}
+
+/** The answer now, or held: computed now (as the daemon or host had it), delivered on release. */
+function answer<T>(m: Mac, kind: Kind, value: T): T | Promise<T> {
+  if (!m.hold[kind]) return value;
+  m.hold[kind]! -= 1;
+  return new Promise((resolve) => m.held.push({ kind, go: () => resolve(value) }));
+}
+
+export function holdNext(m: Mac, kind: Kind, count = 1): void {
+  m.hold[kind] = (m.hold[kind] ?? 0) + count;
+}
+/** Hold the next grant read of a guide's watch (the one after its `{guide}` status read). */
+export function holdWatchRead(m: Mac): void {
+  m.holdWatchRead = true;
+}
+export const heldCount = (m: Mac, kind?: Kind) => m.held.filter((h) => !kind || h.kind === kind).length;
+export function release(m: Mac): void {
+  m.hold = {};
+  m.held.splice(0).forEach((h) => h.go());
+}
+
+// --- What the person does in macOS ----------------------------------------------------------------------------------
+
+/** The switch in System Settings' list (only open on that list, a row there, one the person sees). */
+export function switchOn(m: Mac, p: Perm): boolean {
+  if (m.settings !== p || m.rows[p] !== "off" || m.unseen[p]) return false;
+  m.rows[p] = "on";
+  return true;
+}
+/** Given straight in System Settings, not through Mewla (no guide, no follow). */
+export function givenElsewhere(m: Mac, p: Perm): void {
+  m.rows[p] = "on";
+}
+export function switchOff(m: Mac, p: Perm): void {
+  if (m.rows[p] === "on") m.rows[p] = "off";
+  if (p === SR) m.srLive = false;
+}
+/** The panel's close button: that guide ends, closed. */
+export function closePanel(m: Mac): void {
+  if (m.live !== null) setGuide(m, m.live, "closed");
+  m.live = null;
+}
+
+function setGuide(m: Mac, id: number, state: GuideState): void {
+  const g = m.guides.get(id);
+  if (g) g.state = state;
+}
+
+// --- The host and the daemons ---------------------------------------------------------------------------------------
+
+export type Seen = { at: number; kind: Kind; url?: string; data: Record<string, unknown>; answer?: unknown };
+
+/** This Mac's host guide, as main.rs answers each call. */
+export function guideHost(m: Mac, log: Seen[]) {
+  return {
+    "app.permissionGuide": (data: Record<string, unknown>) => {
+      const seen: Seen = { at: Date.now(), kind: "host", data };
+      log.push(seen);
+      if (typeof data.guide === "number" && data.given === undefined) {
+        const g = m.guides.get(data.guide);
+        const status = g
+          ? { state: g.state, dialog: Boolean(m.dialog[g.perm]), settings: m.settings === g.perm }
+          : { state: "replaced", dialog: false, settings: false };
+        seen.answer = status;
+        if (m.holdWatchRead) m.watchReadNext = true;
+        return answer(m, "host", status);
+      }
+      if (typeof data.given === "string") {
+        const id = typeof data.guide === "number" ? data.guide : m.live;
+        if (id !== null) setGuide(m, id, "given");
+        if (m.live === id) m.live = null;
+        return null;
+      }
+      if (typeof data.permission !== "string") {
+        // {close: id} or {}: that guide's panel, or whatever is open.
+        const id = typeof data.close === "number" ? data.close : m.live;
+        if (id !== null && m.live === id) {
+          setGuide(m, id, "closed");
+          m.live = null;
+        }
+        return null;
+      }
+      const p = data.permission as Perm;
+      const id = ++m.newest;
+      if (m.live !== null) setGuide(m, m.live, "replaced");
+      // permission_flow.rs first_step / after_ask.
+      let step: "asked" | "turn_on" | "add" | "granted";
+      const at = m.asked[p];
+      if (m.rows[p] === "on") step = "granted";
+      else if (at !== undefined && (Date.now() - at < 3_000 || m.dialog[p])) step = "asked";
+      else if (m.rows[p] === "off") step = "turn_on";
+      else if (at !== undefined) step = "add";
+      else {
+        m.asked[p] = Date.now();
+        m.rows[p] = "off";
+        m.dialog[p] = true;
+        step = "asked";
+      }
+      const opens = step === "turn_on" || step === "add";
+      if (opens) m.settings = p;
+      m.guides.set(id, { perm: p, state: step === "granted" ? "given" : opens ? "shown" : "waiting" });
+      m.live = step === "granted" ? null : id;
+      const listed = m.rows[p] === "on" ? "granted" : m.rows[p] === "off" ? "off" : "missing";
+      seen.answer = { step, listed, guide: id };
+      return answer(m, "host", seen.answer);
+    },
+  };
+}
+
+/** Each Mac's `/agent-use`. A followed Screen Recording grant given since: the daemon starts again in place after the read that sees it. */
+export function daemons(macs: Mac[], log: Seen[]) {
+  const json = (status: number, body: unknown) => ({ status, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const out: Record<string, (request: { body?: string | null }) => unknown> = {};
+  for (const m of macs) {
+    const url = m.url.replace(/^ws/, "http").replace(/\/ws$/, "") + "/agent-use";
+    out[`GET ${url}`] = () => {
+      log.push({ at: Date.now(), kind: "get", url, data: {} });
+      const now = json(200, reading(m));
+      if (m.watchReadNext) {
+        // The watch's read: it follows the guide's status read.
+        m.watchReadNext = false;
+        m.holdWatchRead = false;
+        m.hold.get = (m.hold.get ?? 0) + 1;
+      }
+      if (m.followed.screen_recording && m.rows.screen_recording === "on" && !m.srLive) {
+        m.srLive = true;
+        m.followed.screen_recording = false;
+      }
+      return answer(m, "get", now);
+    };
+    out[`POST ${url}`] = (request) => {
+      let body: Record<string, unknown> = {};
+      try {
+        body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
+      } catch {
+        // logged as is
+      }
+      log.push({ at: Date.now(), kind: "post", url, data: body });
+      if (body.follow === SR || body.follow === AX) m.followed[body.follow as Perm] = true;
+      if (body.fix === "open_settings") {
+        const p = (reading(m).computer as { permission?: Perm }).permission;
+        if (p && !m.postFails) m.settings = p;
+      }
+      const failed = m.postFails;
+      m.postFails = null;
+      return answer(m, "post", failed ? json(500, { error: failed }) : json(200, reading(m)));
+    };
+  }
+  return out;
+}
+
+// --- The app --------------------------------------------------------------------------------------------------------
+
+export const DESK_URL = "ws://127.0.0.1:1/ws";
+export const LAB_URL = "ws://127.0.0.1:2/ws";
+export const deskAgentUse = DESK_URL.replace(/^ws/, "http").replace(/\/ws$/, "") + "/agent-use";
+export const labAgentUse = LAB_URL.replace(/^ws/, "http").replace(/\/ws$/, "") + "/agent-use";
+const APP = "../../FakeDaemonApp.tsx";
+const pairing = {
+  expires_at: "2099-01-01T00:00:00Z", daemon_id: "a".repeat(64), daemon_public_key: "b".repeat(64),
+  phone_address: "Mewla Relay", phone_link: "mewla://settings?p=phone", phone_relay: true, phone_qr: { size: 1, rows: ["1"] },
+};
+
+export type App = Awaited<ReturnType<typeof open>>;
+export interface Macs {
+  app: App;
+  log: Seen[];
+  desk: Mac;
+  lab: Mac;
+  current(): string;
+}
+
+/** Mewla for Mac on Desk (this Mac's own daemon, s1) with Lab (s2) paired; `current` is the one in use. */
+export async function openMacs(desk: Mac, lab: Mac, current: "s1" | "s2" = "s1"): Promise<Macs> {
+  const log: Seen[] = [];
+  const storage = {
+    ...paired,
+    "mewla:v3:servers": JSON.stringify([
+      { id: "s1", name: desk.name, url: desk.url, daemonId: "a".repeat(64), daemonPublicKey: "b".repeat(64) },
+      { id: "s2", name: lab.name, url: lab.url, daemonId: "c".repeat(64), daemonPublicKey: "d".repeat(64) },
+    ]),
+    "mewla:v1:current_server_id": current,
+  };
+  const host = phoneHost({ brain: { chat_thread_id: "t-now" }, conversations: { "brain-host": [] } }, { "app.pairing": () => pairing, ...guideHost(desk, log) });
+  const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage, host, network: daemons([desk, lab], log) as never });
+  return { app, log, desk, lab, current: () => app.storage()["mewla:v1:current_server_id"] ?? "" };
+}
+
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * nsh's waits settle every request they see, so a held answer is caught under a pending wait (app time runs on), the
+ * test acts meanwhile (concurrent presses, the person in macOS), then the answer is let go.
+ */
+export async function whileHeld(o: Macs, m: Mac, kind: Kind, act: () => Promise<void>, settle = 6_000, after?: () => void): Promise<boolean> {
+  const waiting = o.app.wait(after ? 300 : settle);
+  const t0 = Date.now();
+  while (!heldCount(m, kind) && Date.now() - t0 < 15_000) await sleep(20);
+  const held = heldCount(m, kind) > 0;
+  await act();
+  release(m);
+  await waiting;
+  // What the screen shows from the release on, step by step (a leak may last only until the next read).
+  if (after) {
+    for (let t = 0; t < settle; t += 100) {
+      after();
+      await o.app.wait(100);
+    }
+    after();
+  }
+  return held;
+}
+
+/** A press made while something is held: it ends once the held answer goes, so it is waited on separately. */
+export async function pressDuring(app: App, selector: string, until: () => boolean, timeout = 10_000): Promise<Promise<unknown>> {
+  const pressing = app.press(selector);
+  const t0 = Date.now();
+  while (!until() && Date.now() - t0 < timeout) await sleep(20);
+  return pressing;
+}
