@@ -259,3 +259,15 @@ func TestComputerLineSaysAGrantWaitsForARestart(t *testing.T) {
 		}
 	}
 }
+
+// REVIEW-919a184d9: the app tells a restart that happened from one that did not by the process the computer names.
+func TestComputerStatusNamesItsProcess(t *testing.T) {
+	status := withProcess(agentuse.ComputerStatus{State: agentuse.ComputerReady})
+	at, err := time.Parse(time.RFC3339Nano, status.Started)
+	if err != nil || !at.Equal(processStarted) {
+		t.Fatalf("started %q (%v), want this process's start %v", status.Started, err, processStarted)
+	}
+	if again := withProcess(agentuse.ComputerStatus{}); again.Started != status.Started {
+		t.Fatalf("one process names itself the same: %q then %q", status.Started, again.Started)
+	}
+}

@@ -37,6 +37,10 @@ type ComputerStatus struct {
 	// it stands, read afresh on every status (a Mac's Screen Recording and
 	// Accessibility).
 	Permissions []ComputerGrant `json:"permissions,omitempty"`
+	// Started is when this daemon process started (RFC 3339): the app tells
+	// a restart that happened (a new process) from one that did not, however
+	// briefly the daemon was away.
+	Started string `json:"started,omitempty"`
 }
 
 // ComputerGrant is one grant and its state: granted, off (in the list,

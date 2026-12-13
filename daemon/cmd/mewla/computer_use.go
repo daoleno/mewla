@@ -62,7 +62,7 @@ func accessibilityGranted(status agentuse.ComputerStatus) bool {
 // grant the screen needs and where it stands.
 func computerStatus(ctx context.Context, s *screen.Service) agentuse.ComputerStatus {
 	capability, err := s.AgentReady(ctx)
-	status := computerLine(s, capability, err)
+	status := withProcess(computerLine(s, capability, err))
 	for _, p := range capability.Permissions {
 		if p.State != "" {
 			status.Permissions = append(status.Permissions, agentuse.ComputerGrant{ID: p.ID, Name: p.Name, State: p.State, RestartFor: p.RestartFor})
@@ -336,4 +336,14 @@ func permissionSummary(p screen.Permission) string {
 		return "Agents can use the screen once Mewla restarts on this computer."
 	}
 	return "Mewla needs " + p.Name + " on this computer for agents to use the screen."
+}
+
+// processStarted is when this daemon process started.
+var processStarted = time.Now()
+
+// withProcess names this process in a computer status (Started): the app's
+// Restart Mewla reads it before and after, a new value being the restart.
+func withProcess(status agentuse.ComputerStatus) agentuse.ComputerStatus {
+	status.Started = processStarted.UTC().Format(time.RFC3339Nano)
+	return status
 }
