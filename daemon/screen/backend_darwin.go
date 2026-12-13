@@ -555,6 +555,7 @@ func (b *macBackend) OpenSettings(ctx context.Context, permission string) error 
 	if b.askFirst(ctx, permission) {
 		return nil
 	}
+	logger.Info("permission: System Settings on the list", slog.String("permission", permission))
 	return b.openPane(ctx, pane)
 }
 
@@ -571,14 +572,19 @@ func (b *macBackend) askFirst(ctx context.Context, permission string) bool {
 	}
 	b.mu.Lock()
 	at, asked := b.asked[permission]
-	step := settingsFirst(tccListed(service), asked, time.Since(at), dialogUp())
+	up := dialogUp()
+	step := settingsFirst(tccListed(service), asked, time.Since(at), up)
 	if step == settingsRequest {
 		b.asked[permission] = time.Now()
 	}
 	b.mu.Unlock()
 	switch step {
 	case settingsLeave:
-		logger.Info("permission: macOS's dialog is up (or was just asked for); opening and asking nothing under it", slog.String("permission", permission))
+		if up {
+			logger.Info("permission: macOS's dialog is up; opening and asking nothing under it", slog.String("permission", permission))
+		} else {
+			logger.Info("permission: macOS was just asked; opening nothing under its dialog", slog.String("permission", permission))
+		}
 		return true
 	case settingsOpen:
 		return false
