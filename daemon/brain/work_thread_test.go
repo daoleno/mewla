@@ -332,3 +332,72 @@ func TestAWorkerReportKeptOnlyAsItsLineIsMarkedCut(t *testing.T) {
 		t.Fatalf("cut = %v", cut)
 	}
 }
+
+// A Worker on another computer names files there: they are that computer's,
+// keyed by its pinned id, never looked up here, even where this computer has
+// a file at the same path (computers round 3: a same path opened the local
+// file). Relative names join its cwd there; a tail of a relative path is not
+// taken for an absolute one.
+func TestARemoteWorkersFilesAreThatComputersNeverThisOnes(t *testing.T) {
+	root := t.TempDir()
+	local := filepath.Join(root, "lab", "RESULT.md")
+	writeFile(t, local, "# This computer's own file")
+	base := time.Date(2026, 12, 14, 1, 0, 0, 0, time.UTC)
+	const mini = "7f3a000000000000000000000000000000000000000000000000000000000001"
+	resolver := deliverableResolver{home: root, workspace: filepath.Join(root, "workspace"), repoOf: func(string) string { return "acme/local" }}
+	got := resolver.resolve([]deliverableMention{
+		{itemID: "r1", at: base, cwd: "/srv/rig", computer: mini, computerName: "Lab-Mini", texts: []string{
+			"Report in " + local + " and docs/NOTES.md; shots at ~/shots/a.png; PR #12; https://example.com/x; GATE.md; build.log, main.go, " + filepath.Join(root, "lab") + ".",
+		}},
+	}, []string{"acme/local"})
+	byKey := map[string]WorkDeliverable{}
+	for _, d := range got {
+		byKey[d.Key] = d
+	}
+	want := map[string]string{
+		"computer:" + mini + ":" + local:               DeliverableDocument,
+		"computer:" + mini + ":/srv/rig/docs/NOTES.md": DeliverableDocument,
+		"computer:" + mini + ":~/shots/a.png":          DeliverableImage,
+		"computer:" + mini + ":/srv/rig/GATE.md":       DeliverableDocument,
+		"computer:" + mini + ":/srv/rig/build.log":     DeliverableDocument,
+		"https://example.com/x":                        DeliverablePage,
+	}
+	if len(byKey) != len(want) {
+		t.Fatalf("deliverables %v, want %v", keys(byKey), want)
+	}
+	for key, kind := range want {
+		d, ok := byKey[key]
+		if !ok || d.Kind != kind {
+			t.Fatalf("%s: %+v (all %v)", key, d, keys(byKey))
+		}
+		if d.Kind == DeliverablePage {
+			continue
+		}
+		// Nothing read here: no title from the local file, no local time, no
+		// workspace path; the computer by id and by name.
+		if d.Computer != mini || d.ComputerName != "Lab-Mini" || d.Title != "" || d.ModifiedAt != nil || d.WorkspacePath != "" || d.From != "r1" {
+			t.Fatalf("remote file carries what was read here or lacks its computer: %+v", d)
+		}
+	}
+	if d := byKey["computer:"+mini+":"+local]; d.Path != local {
+		t.Fatalf("path is that computer's own: %+v", d)
+	}
+	for _, d := range got {
+		if d.Key == local || d.Key == "/NOTES.md" || d.Kind == DeliverablePullRequest || d.Kind == DeliverableFolder {
+			t.Fatalf("read on this computer, a cut path, or this computer's repository: %+v", d)
+		}
+	}
+}
+
+// A remote Worker's result offers no action read on this computer: no git
+// probe of its cwd here, no file that only shares its path.
+func TestARemoteWorkersResultOffersNothingReadHere(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "RESULT.md"), "# here")
+	s := &Service{}
+	actions := s.workResultActions(workResultSource{sessionID: "rw-1", summary: "Wrote " + filepath.Join(root, "RESULT.md") + " and https://github.com/acme/x/pull/3",
+		current: true, cwd: root, remote: true})
+	if len(actions) != 1 || actions[0].Kind != ResultActionPullRequest {
+		t.Fatalf("actions = %+v", actions)
+	}
+}

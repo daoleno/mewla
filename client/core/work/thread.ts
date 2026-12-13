@@ -49,6 +49,13 @@ export type WorkDeliverable = {
   at: string;
   modified_at?: string;
   from?: string;
+  /**
+   * A file on another computer (its Worker ran there): that computer's pinned daemon id, and its name. `path` is
+   * that computer's own; it opens by the id, read from that computer, never from this one. With only a name the
+   * page cannot tell which computer of that name holds it.
+   */
+  computer?: string;
+  computer_name?: string;
 };
 
 const KINDS: readonly WorkThreadKind[] = ["person", "dispatch", "worker", "question", "brain", "system", "updates"];
@@ -94,6 +101,7 @@ export function parseWorkDeliverables(raw: unknown): WorkDeliverable[] {
       title: str(e.title), repo: str(e.repo), number: typeof e.number === "number" ? e.number : undefined, state: str(e.state),
       images: strs(e.images), count: typeof e.count === "number" ? e.count : undefined, index: e.index === true,
       at: str(e.at) ?? "", modified_at: str(e.modified_at), from: str(e.from),
+      computer: str(e.computer), computer_name: str(e.computer_name),
     });
   }
   return out;
@@ -153,6 +161,8 @@ export function deliverablePictures(deliverables: readonly WorkDeliverable[]): {
     out.push({ key: `deliverable:${path}`, src: path, alt: path.split("/").pop() ?? path });
   };
   for (const d of deliverables) {
+    // Another computer's pictures open in its file preview, read from there; the viewer reads this computer.
+    if (deliverableElsewhere(d)) continue;
     if (d.kind === "image" && d.path) add(d.path);
     if (d.kind === "folder" && !d.index) d.images?.forEach(add);
   }
@@ -267,4 +277,9 @@ export function deliverableName(d: WorkDeliverable): string {
   if (d.kind === "page") return (d.url ?? d.name).replace(/^https?:\/\//, "").replace(/\/$/, "");
   if (d.kind === "folder" && !d.index) return d.name;
   return d.title?.trim() || d.name;
+}
+
+/** A deliverable on another computer: read from there when opened, never looked for here. */
+export function deliverableElsewhere(d: WorkDeliverable): boolean {
+  return Boolean(d.computer || d.computer_name);
 }

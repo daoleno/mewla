@@ -68,12 +68,26 @@ const partial = {
   ],
 };
 
-const closed = [...SHAPES.map(([o, p], i) => work(i + 1, o, p)), retried, partial];
+/** A Work whose Worker ran on another computer: its files are that computer's, by its pinned id; one kept with only a name. */
+const MINI = "7f3a000000000000000000000000000000000000000000000000000000000001";
+const REMOTE_PATH = "/srv/lab/r9/F-9-remote.md";
+const elsewhere = {
+  work_id: "w-remote", revision: 3, title: "gate-remote", status: "done", created_at: at(0), updated_at: at(50),
+  worker_sessions: [{ session_id: "rw-9", name: "gate-9", provider: "claude", state: "done", live: false, joined_at: at(1), ended_at: at(30), updated_at: at(30) }],
+  progress: { stage: "done", percent: 100, outcomes: [{ id: "o1", text: "Gate ran on Lab-Mini", weight: 1, state: "done" }] },
+  deliverables: [
+    { key: `computer:${MINI}:${REMOTE_PATH}`, kind: "document", path: REMOTE_PATH, name: "F-9-remote.md", at: at(30), computer: MINI, computer_name: "Lab-Mini" },
+    { key: "computer:name:Old-Mini:/srv/lab/r9/shot.png", kind: "image", path: "/srv/lab/r9/shot.png", name: "shot.png", at: at(29), computer_name: "Old-Mini" },
+  ],
+  thread: [{ id: "r9", kind: "worker", at: at(30), session_id: "rw-9", name: "gate-9", state: "done", text: `R-9 Report in ${REMOTE_PATH}. L-9 closes it.` }],
+};
 
-async function reportsApp() {
+const closed = [...SHAPES.map(([o, p], i) => work(i + 1, o, p)), retried, partial, elsewhere];
+
+async function reportsApp(replies?: Record<string, { type: string } & Record<string, unknown>>) {
   forgetProcessMemory();
   const brain = { workers: [], current_work: [], open_work: [] };
-  const app = await open(APP, { host: phoneHost({ brain, closed_work: closed }), storage: paired, platform: "android", network: expoTokenService });
+  const app = await open(APP, { host: phoneHost({ brain, closed_work: closed, replies }), storage: paired, platform: "android", network: expoTokenService });
   await app.waitFor("id:composer");
   return app;
 }
@@ -150,5 +164,28 @@ describe("A judged Work's report and files (computers round 3)", () => {
     await app.press("id:work-earlier-reports");
     await app.waitFor("id:work-earlier-report");
     expect(app.texts()).toContain("Only the first line of this report was kept.");
+  }, 20_000);
+
+  test("a file a Worker wrote on another computer opens from that computer by its id; one with no id kept is not read here", async () => {
+    const app = await reportsApp({
+      session_file_metadata: { type: "session_file_metadata", metadata: { name: "F-9-remote.md", path: REMOTE_PATH, relative_path: REMOTE_PATH, kind: "markdown", content_type: "text/markdown", size: 64, modified_at: at(30), generation: "g9", too_large: false, preview_limit_bytes: 50 * 1024 * 1024 } },
+      session_file_text: { type: "session_file_text", text: { content: "# F-9 on Lab-Mini\n\nM-9 the remote file's own words.\n", bytes_read: 64, truncated: false, generation: "g9" } },
+    });
+    await openWork(app, "w-remote");
+    await app.waitFor("id:work-report-section >> id:work-deliverable-document");
+    // No picture of another computer is loaded to draw the list.
+    expect(app.host.posts().some((p) => JSON.stringify(p).includes("/srv/lab/r9/shot.png") && JSON.stringify(p).includes("codex_asset"))).toBe(false);
+    await app.press("id:work-report-section >> id:work-deliverable-document");
+    await app.waitFor("text:M-9 the remote file's own words.");
+    const asks = app.host.posts().map((p) => JSON.stringify(p)).filter((p) => p.includes("session_file_metadata"));
+    expect(asks.length).toBeGreaterThan(0);
+    expect(asks.every((p) => p.includes(MINI) && p.includes(REMOTE_PATH) && !p.includes("worker_id"))).toBe(true);
+    await app.back();
+    await app.waitFor("id:work-detail");
+    // Kept with only a name: said, never read here or from a computer of that name.
+    const before = app.host.posts().length;
+    await app.press("id:work-report-section >> id:work-deliverable-image");
+    await app.waitFor("text:This file is on Old-Mini");
+    expect(app.host.posts().slice(before).some((p) => JSON.stringify(p).includes("shot.png"))).toBe(false);
   }, 20_000);
 });

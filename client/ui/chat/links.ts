@@ -57,8 +57,13 @@ export function openComputerPath(value: string): boolean {
   }
   const target = resolveComputerPath(link, computers) ?? resolveComputerPath(decoded, computers);
   if (!target) return false;
-  push(filePreviewRoute(target.path, computerFileIdentity(target.daemonId)));
+  openOnComputer(target.daemonId, target.path);
   return true;
+}
+
+/** A file on a paired computer by its daemon id and its own path there: previewed, read from that computer through this one. */
+export function openOnComputer(daemonId: string, path: string): void {
+  push(filePreviewRoute(path, computerFileIdentity(daemonId)));
 }
 
 /** A link pressed in a reply: a file path previews; a web page opens in the browser; anything else does nothing. */

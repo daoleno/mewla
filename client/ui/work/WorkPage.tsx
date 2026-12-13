@@ -32,7 +32,7 @@ import { AppSheet } from "../shell/AppSheet";
 import { openWorkerLine } from "./links";
 import { chatImage } from "../chat/assets";
 import { PictureViewer } from "../chat/PictureViewer";
-import { brainFiles, brainHostIdentity, openChatLink, openChatPath } from "../chat/links";
+import { brainFiles, brainHostIdentity, openChatLink, openChatPath, openOnComputer } from "../chat/links";
 import { createReplyLinks } from "../chat/chatFileLinks";
 import { workLinkId } from "../../core/timeline/workHeaders";
 import { push } from "../shell/nav";
@@ -500,6 +500,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     file: (path) => openChatPath(path, files$),
     folder: (workspacePath) => push({ name: "files-workspace", trail: workspaceTrail(workspacePath), hostSession: brainHostIdentity() ?? undefined }),
     url: (url) => openDeliverableUrl(url, () => say("Could not open the link.", { failed: true })),
+    remote: openOnComputer,
+    unpinned: (name) => say(`This file is on ${name || "another computer"}`, { detail: "Mewla didn't keep which computer of that name, so it can't open it here." }),
   };
   const sessionIds = () => {
     const s = slip();
