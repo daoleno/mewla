@@ -51,18 +51,23 @@ export async function restartAndFollow(
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       now: () => Date.now(),
     }, { onBack });
-    if (result.end !== "stale") {
-      const end = result.end;
-      restartTry.set(end === "still_waiting" || end === "unconfirmed" || end === "no_answer" || end === "failed"
-        ? { serverId: server.id, switches: at, permission, end, ...(result.started ? { started: result.started } : {}),
-          ...(end === "failed" ? { reason: result.error instanceof Error ? result.error.message : String(result.error ?? "") } : {}) }
-        : null);
-    }
+    keepTry(server.id, at, permission, result);
     return result;
   } finally {
     following.delete(server.id);
     restarting.set([...following]);
   }
+}
+
+/** What a followed restart left, kept for the rows of that computer, permission and switch (none once in effect or
+ * changed; nothing from a stale one). */
+export function keepTry(serverId: string, at: number, permission: string, result: RestartResult<unknown>): void {
+  const end = result.end;
+  if (end === "stale") return;
+  restartTry.set(end === "still_waiting" || end === "unconfirmed" || end === "no_answer" || end === "failed"
+    ? { serverId, switches: at, permission, end, ...(result.started ? { started: result.started } : {}),
+      ...(end === "failed" ? { reason: result.error instanceof Error ? result.error.message : String(result.error ?? "") } : {}) }
+    : null);
 }
 
 /** The row's Check again after a try: one reading of the same computer; the try follows it (core afterCheck). */

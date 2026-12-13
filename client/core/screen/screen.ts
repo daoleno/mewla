@@ -34,6 +34,8 @@ export interface ScreenPermission {
   can_open?: boolean;
   /** Granted, but takes effect only after Mewla restarts on the computer. */
   restart_required?: boolean;
+  /** Where the grant stands (a Mac's: granted, off, missing, restart); absent elsewhere and from older computers. */
+  state?: string;
 }
 
 /** One computer's Screen state, as the asking device sees it. */

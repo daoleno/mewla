@@ -37,6 +37,10 @@ import { createStage, StageBarEnd, StageBody, StageChip, StageTabs } from "./Sta
 import { withoutSessionId } from "../../../core/sessions/listRow";
 import { sameComputerSince } from "../../../core/computer/onComputer";
 import { switches } from "../../session";
+import { followRestart, restartTryFor, restartTryWords, afterCheck } from "../../../core/computer/restartFollow";
+import { keepTry, restartTry } from "../../computer/restartTries";
+import { isThisMac } from "../../mac/local";
+import type { GrantState } from "../../../core/settings/macGrants";
 import { VirtualScreenSwitch, virtualScreenOn } from "./VirtualScreen";
 
 /** How often Screen on a computer with a screen of its own looks for agents' browser windows (a Mac's agent display). */
@@ -228,31 +232,53 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
       if (stillHere()) reason.set(failureText(failure, "Screen request failed"));
     }
   };
-  // Restarting drops this connection; keep checking until Mewla answers.
+  // Restarting drops this connection: followed to what it did (core/computer/restartFollow), as the computer page's
+  // Restart Mewla: in effect opens the screen; still waiting, unconfirmed, away or failed leave a step (REVIEW-919a184d9).
+  const waitingPermission = () => (untracked(status)?.permissions ?? []).find((p) => p.restart_required)?.id ?? "screen_recording";
+  const screenReading = (next: ScreenStatus, permission: string) => ({ state: screenGrant(next, permission), status: next });
   const restartMewla = async () => {
     const target = untracked(server);
     if (!target || untracked(busy)) return;
+    const permission = waitingPermission();
+    const at = untracked(switches);
+    const still = () => isCurrent(target.id) && !gone && untracked(switches) === at;
     busy.set(true);
     reason.set("");
+    const result = await followRestart({
+      request: async () => screenReading(await screenRequest(target, { action: "restart" }), permission),
+      read: async () => screenReading(await screenRequest(target), permission),
+      current: still,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: () => Date.now(),
+    }, { every: 2_000, limit: 60_000 });
+    busy.set(false);
+    if (result.end === "stale" || !still()) return;
+    if (result.status) status.set(result.status);
+    keepTry(target.id, at, permission, result);
+    if (result.end === "in_effect") return void connect();
+    reason.set(result.end === "changed" ? "Mewla restarted, and macOS doesn't count it for Screen." : "");
+  };
+  // After a restart that left the grant waiting: one reading again (the person may have quit and opened Mewla).
+  const checkRestart = async () => {
+    const target = untracked(server);
+    const tried = untracked(restartTry);
+    if (!target || untracked(busy)) return;
     try {
-      await screenRequest(target, { action: "restart" });
-      for (let attempt = 0; attempt < 30 && isCurrent(target.id) && !gone; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 2_000));
-        try {
-          const next = await screenRequest(target);
-          if (!isCurrent(target.id)) return;
-          status.set(next);
-          if (!next.permissions?.some((p) => p.restart_required)) break;
-        } catch {
-          // Still restarting.
-        }
-      }
+      const next = await screenRequest(target);
+      if (!isCurrent(target.id)) return;
+      status.set(next);
+      if (tried && tried.serverId === target.id) restartTry.set(afterCheck(tried, { state: screenGrant(next, tried.permission) }));
+      if (!next.permissions?.some((p) => p.restart_required)) void connect();
     } catch (failure) {
       if (isCurrent(target.id)) reason.set(failureText(failure, "Screen request failed"));
-    } finally {
-      busy.set(false);
     }
-    if (isCurrent(target.id)) void connect();
+  };
+  // What a restart left on this computer's waiting grant, and its words.
+  const restartAfter = () => {
+    const target = server();
+    const waiting = (status()?.permissions ?? []).find((p) => p.restart_required);
+    const tried = target && waiting ? restartTryFor(restartTry(), { serverId: target.id, switches: switches(), permission: waiting.id, state: "restart" }) : null;
+    return tried && target ? { ...restartTryWords(tried, { thisMac: isThisMac(target), name: target.name || "the computer" }), permission: waiting!.id } : null;
   };
   // Stop tells the agent and locks nothing; the page looks again.
   const stopAgent = async (worker?: string) => {
@@ -603,7 +629,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     if (p === "setup")
       return (
         <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="grow items-center justify-center px-4 py-6">
-          <Setup status={status()!} kind={setupKind(status()!)} name={title()} busy={busy()} reason={reason()} onEnable={() => void enable()} onOpenSettings={(id) => void openSettings(id)} onRestart={() => void restartMewla()} onCheck={() => void connect()} onChooseComputer={() => props.nav.push({ name: "settings" })} />
+          <Setup status={status()!} kind={setupKind(status()!)} name={title()} busy={busy()} reason={reason()} after={restartAfter()} onEnable={() => void enable()} onOpenSettings={(id) => void openSettings(id)} onRestart={() => void restartMewla()} onCheckRestart={() => void checkRestart()} onCheck={() => void connect()} onChooseComputer={() => props.nav.push({ name: "settings" })} />
         </Scroll>
       );
     if (p === "agent") {
@@ -866,6 +892,10 @@ function Setup(props: {
   onOpenSettings: (permission: string) => void;
   onRestart: () => void;
   onCheck: () => void;
+  /** After a restart that left the grant waiting: its line and the step left (never Restart Mewla again but after a
+   * failed request). */
+  after: { line: string; button: string; next: "guide" | "check" | "restart"; permission: string } | null;
+  onCheckRestart: () => void;
   onChooseComputer: () => void;
 }) {
   // No screen to share, but its agents' browsers can have one: the switch is the way in.
@@ -910,9 +940,10 @@ function Setup(props: {
       )}
       <View class="mt-4 items-center">
         {keyed(restart, (on) =>
-          <If when={on} else={<PillButton testID="screen-check" kind="white" title="Check again" onPress={props.onCheck} />}><PillButton testID="screen-restart" kind="white" title={props.busy ? "Restarting Mewla…" : "Restart Mewla"} busy={props.busy} onPress={props.onRestart} /></If>,
+          <If when={on} else={<PillButton testID="screen-check" kind="white" title="Check again" onPress={props.onCheck} />}><PillButton testID="screen-restart" kind="white" title={props.busy ? "Restarting Mewla…" : props.after?.button ?? "Restart Mewla"} busy={props.busy}
+            onPress={() => (props.after?.next === "guide" ? props.onOpenSettings(props.after.permission) : props.after?.next === "check" ? props.onCheckRestart() : props.onRestart())} /></If>,
         )}
-        <If when={props.reason}>{(reason) => <Text class="mt-2 text-center text-sub text-white/70 line-clamp-2">{reason()}</Text>}</If>
+        <If when={props.reason || props.after?.line}>{(reason) => <Text testID="screen-reason" class="mt-2 text-center text-sub text-white/70">{reason()}</Text>}</If>
       </View>
     </View>
   );
@@ -926,4 +957,12 @@ export function stageShape(window: { width: number; height: number }): { width: 
   // Held sideways the picture owns the whole window (Screen's immersive mode), not what a bar and controls leave.
   if (window.height < ROOMY_MIN_HEIGHT) return { width: window.width, height: Math.max(240, window.height) };
   return { width: window.width, height: Math.max(240, window.height - STAGE_CHROME) };
+}
+
+/** A Screen permission's state in a Screen reading: its own (a newer computer says it), else read from what it says. */
+function screenGrant(status: ScreenStatus, id: string): GrantState | undefined {
+  const p = status.permissions?.find((permission) => permission.id === id);
+  if (!p) return status.ready ? "granted" : undefined;
+  if (p.state === "granted" || p.state === "off" || p.state === "missing" || p.state === "restart") return p.state;
+  return p.granted ? "granted" : p.restart_required ? "restart" : "off";
 }
