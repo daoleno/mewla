@@ -69,8 +69,8 @@ var curatedPresets = []presetSpec{
 		Protocol:       ProtocolOpenAIResponses,
 		AuthMode:       AuthModeBearerEnv,
 		CredentialEnv:  "OPENROUTER_API_KEY",
-		ClientModel:    map[string]string{ExecutorCodex: "gpt-5", ExecutorClaude: "claude-sonnet-4-6"},
-		BuiltinModels:  map[string]string{ExecutorCodex: "openai/gpt-5"},
+		ClientModel:    map[string]string{ExecutorCodex: "gpt-6.3-astra", ExecutorClaude: "claude-sonnet-4-6"},
+		BuiltinModels:  map[string]string{ExecutorCodex: "openai/gpt-6.3-astra"},
 		// Claude Code goes to OpenRouter's Anthropic API, one level up
 		// (Magpie: internal/provider/presets.go:602-603).
 		Variants: map[string]presetVariant{

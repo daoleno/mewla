@@ -168,11 +168,13 @@ func (o *Owner) projectConnectionModels(profile Profile, discovered discoveryEnt
 	}
 	localIDs, localMetadata, _ := loadInstalledCodexModelCatalog()
 	var catalogIDs []string
+	var official map[string]modelPresentationMetadata
 	if executorID == ExecutorCodex && o.codexCatalog != nil {
 		// What the installed Codex itself lists leads; its models_cache.json
 		// (volatile, often stale) adds what the catalog lacks.
 		if catalog, err := o.codexCatalog(); err == nil {
 			catalogIDs = catalog.IDs
+			official = catalog.Metadata
 			// A model the catalog knows and hides stays hidden when the cache
 			// lists it.
 			listed := make([]string, 0, len(localIDs))
@@ -258,7 +260,34 @@ func (o *Owner) projectConnectionModels(profile Profile, discovered discoveryEnt
 	if providerKey == "" {
 		providerKey = strings.ToLower(executorID)
 	}
-	return projectCatalogModelEntriesWithSources(ids, metadata, source, sources, discovered.Disabled, required, fallbackMetadata, executorID == ExecutorCodex, o.modelsDev, providerKey)
+	entries := projectCatalogModelEntriesWithSources(ids, metadata, source, sources, discovered.Disabled, required, fallbackMetadata, executorID == ExecutorCodex, o.modelsDev, providerKey)
+	applyOfficialCodexContext(entries, official)
+	return entries
+}
+
+// applyOfficialCodexContext makes the installed Codex's own context window the
+// one a Codex model shows and a route launches with. Mewla's pinned list, a
+// Provider's own figure and models.dev rank below it: they describe a model's
+// API limit or an older Codex, not the window this Codex compacts against. A
+// model the catalog does not list keeps the lower sources, as before.
+func applyOfficialCodexContext(entries []ProviderModelEntry, official map[string]modelPresentationMetadata) {
+	if len(official) == 0 {
+		return
+	}
+	for i := range entries {
+		id := normalizeSpace(entries[i].ID)
+		meta, ok := official[id]
+		if !ok {
+			// A gateway that serves OpenAI models under a vendor prefix
+			// (OpenRouter's openai/gpt-6.3-astra) runs the Codex model of the
+			// same name.
+			meta, ok = official[strings.TrimPrefix(id, "openai/")]
+		}
+		if ok && meta.ContextWindow > 0 {
+			entries[i].ContextWindowTokens = meta.ContextWindow
+			entries[i].codexContextWindow = meta.ContextWindow
+		}
+	}
 }
 
 func appendModelIDs(ids *[]string, sources map[string]string, candidates []string, source string) {

@@ -271,6 +271,20 @@ var codexModelCatalog = sync.OnceValue(func() []CodexModelMetadata {
 			Provenance: ContractProvenanceConfiguredCompatibility,
 		},
 		{
+			// OpenRouter lists openai/gpt-6.3-astra with tools and reasoning_effort
+			// (checked against its public model list, 2026-12-13). Its own 1.05M
+			// figure is the API limit; the window is Codex's, as for the aliases
+			// above.
+			Slug: "openai/gpt-6.3-astra", DisplayName: "openai/gpt-6.3-astra",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortLow, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
+			Provenance: ContractProvenanceConfiguredCompatibility,
+		},
+		{
 			Slug: "openai/gpt-5.1", DisplayName: "openai/gpt-5.1",
 			Envelope: CapabilityEnvelope{
 				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
@@ -520,6 +534,9 @@ func CodexModelsResponseForEntries(entries []ProviderModelEntry) CodexModelsResp
 		metadata := modelPresentationMetadata{
 			DisplayName:           entry.DisplayName,
 			DefaultReasoningLevel: entry.ReasoningEffortDefault,
+			// The installed Codex's own window, when it listed the model; else
+			// zero, and the cache then the pinned list answer (below it).
+			ContextWindow: entry.codexContextWindow,
 		}
 		for _, effort := range entry.ReasoningEfforts {
 			metadata.SupportedReasoningLevels = append(metadata.SupportedReasoningLevels, CodexReasoningEffortPreset{

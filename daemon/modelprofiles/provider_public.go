@@ -94,13 +94,17 @@ type ProviderModelEntry struct {
 	ReasoningEffortDefault string   `json:"reasoning_effort_default,omitempty"`
 	ReasoningEfforts       []string `json:"reasoning_efforts,omitempty"`
 	ContextWindowTokens    int64    `json:"context_window_tokens,omitempty"`
-	Modalities             []string `json:"modalities,omitempty"`
-	TemperatureSupported   *bool    `json:"temperature_supported,omitempty"`
-	InputPricePerMillion   *float64 `json:"input_price_per_million,omitempty"`
-	OutputPricePerMillion  *float64 `json:"output_price_per_million,omitempty"`
-	ReleaseDate            string   `json:"release_date,omitempty"`
-	MetadataSource         string   `json:"metadata_source,omitempty"` // live | lkg | models_dev
-	MetadataFetchedAt      string   `json:"metadata_fetched_at,omitempty"`
+	// codexContextWindow is the context window of the installed Codex's own
+	// catalog for this model, set only when that catalog listed it. It is never
+	// serialized; the Codex model file written for a route prefers it.
+	codexContextWindow    int64
+	Modalities            []string `json:"modalities,omitempty"`
+	TemperatureSupported  *bool    `json:"temperature_supported,omitempty"`
+	InputPricePerMillion  *float64 `json:"input_price_per_million,omitempty"`
+	OutputPricePerMillion *float64 `json:"output_price_per_million,omitempty"`
+	ReleaseDate           string   `json:"release_date,omitempty"`
+	MetadataSource        string   `json:"metadata_source,omitempty"` // live | lkg | models_dev
+	MetadataFetchedAt     string   `json:"metadata_fetched_at,omitempty"`
 	// Known marks daemon-owned display/effect metadata for managed Codex.
 	// Unknown gateway-only models remain valid opaque identities.
 	Known bool `json:"known,omitempty"`
