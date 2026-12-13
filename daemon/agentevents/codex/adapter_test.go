@@ -212,10 +212,32 @@ func TestHiddenLaunchWrapsCodexBrainHostFreshResumedAndEnvPrefixed(t *testing.T)
 		t.Fatalf("resumed TUI = %q", resTUI)
 	}
 
-	// Already routed / attached to an app-server: leave untouched.
-	routed := "set +m; codex app-server --listen unix:///existing.sock > /tmp/x.log 2>&1 & echo $! > /tmp/x.pid; exec codex --remote unix:///existing.sock"
-	routedLaunch, err := a.HiddenLaunch(routed)
-	if err != nil || routedLaunch.Control != "" || routedLaunch.Command != routed {
-		t.Fatalf("routed launch was rewritten: %+v %v", routedLaunch, err)
+	// Brain's work.CodexNativeResumeCommand places global flags before `resume <thread>`.
+	brainResumed := `codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false resume 01a20138-c75d-7d82-8c87-1217573b1588 --no-alt-screen -C '/brain/ws'`
+	brainResumeLaunch, err := a.HiddenLaunch(brainResumed)
+	if err != nil || brainResumeLaunch.Control == "" {
+		t.Fatalf("brain-resumed hidden launch failed: %+v %v", brainResumeLaunch, err)
+	}
+	brServer, brTUI, ok := strings.Cut(brainResumeLaunch.Command, "; exec ")
+	if !ok {
+		t.Fatalf("brain-resumed launch missing exec split: %s", brainResumeLaunch.Command)
+	}
+	if !strings.Contains(brServer, `-c 'approval_policy="never"' -c 'sandbox_mode="danger-full-access"'`) ||
+		strings.Contains(brTUI, "--dangerously-bypass-approvals-and-sandbox") {
+		t.Fatalf("permission override must move from resume TUI to app-server:\nserver=%s\ntui=%s", brServer, brTUI)
+	}
+	if !strings.HasPrefix(brTUI, "codex resume 01a20138-c75d-7d82-8c87-1217573b1588 --remote unix://"+brainResumeLaunch.Control) {
+		t.Fatalf("brain-resumed TUI = %q", brTUI)
+	}
+
+	// Already routed / attached to an app-server (with or without env prefix): leave untouched.
+	for _, routed := range []string{
+		"set +m; codex app-server --listen unix:///existing.sock > /tmp/x.log 2>&1 & echo $! > /tmp/x.pid; exec codex --remote unix:///existing.sock",
+		"env PATH='/opt/mewla':$PATH codex --remote unix:///existing.sock --model gpt-6-sol",
+	} {
+		routedLaunch, err := a.HiddenLaunch(routed)
+		if err != nil || routedLaunch.Control != "" || routedLaunch.Command != routed {
+			t.Fatalf("routed launch %q was rewritten: %+v %v", routed, routedLaunch, err)
+		}
 	}
 }

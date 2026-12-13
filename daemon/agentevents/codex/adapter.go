@@ -159,11 +159,11 @@ func splitEnvPrefix(command string) (envPrefix, inner string) {
 	if index == 1 || index >= len(fields) || filepath.Base(fields[index]) != "codex" {
 		return "", trimmed
 	}
-	offset, found := nthTokenStart(trimmed, index)
-	if !found {
+	prefix, rest, ok := shellquote.SplitAt(trimmed, index)
+	if !ok {
 		return "", trimmed
 	}
-	return strings.TrimSpace(trimmed[:offset]), strings.TrimSpace(trimmed[offset:])
+	return prefix, rest
 }
 
 func isEnvAssignment(token string) bool {
@@ -180,65 +180,6 @@ func isEnvAssignment(token string) bool {
 		}
 	}
 	return true
-}
-
-// nthTokenStart returns the byte offset where the target-th whitespace-delimited
-// shell token starts, respecting single/double quotes and backslash escapes.
-func nthTokenStart(s string, target int) (int, bool) {
-	inSingle, inDouble, escaped := false, false, false
-	inToken := false
-	tokenIndex := 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if !inSingle && c == '\\' {
-			if !inToken {
-				if tokenIndex == target {
-					return i, true
-				}
-				inToken = true
-			}
-			escaped = true
-			continue
-		}
-		if !inDouble && c == '\'' {
-			if !inToken {
-				if tokenIndex == target {
-					return i, true
-				}
-				inToken = true
-			}
-			inSingle = !inSingle
-			continue
-		}
-		if !inSingle && c == '"' {
-			if !inToken {
-				if tokenIndex == target {
-					return i, true
-				}
-				inToken = true
-			}
-			inDouble = !inDouble
-			continue
-		}
-		if !inSingle && !inDouble && (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-			if inToken {
-				inToken = false
-				tokenIndex++
-			}
-			continue
-		}
-		if !inToken {
-			if tokenIndex == target {
-				return i, true
-			}
-			inToken = true
-		}
-	}
-	return 0, false
 }
 
 // applyEnvPrefixToWrapped inserts envPrefix before both the app-server launch
@@ -290,7 +231,7 @@ func plainInteractiveArgs(command string) (rest string, ok bool) {
 	if !ok || len(fields) == 0 || filepath.Base(fields[0]) != "codex" {
 		return "", false
 	}
-	if len(fields) > 1 && !strings.HasPrefix(fields[1], "-") {
+	if firstPositionalIndex(fields[1:]) >= 0 {
 		return "", false
 	}
 	for _, field := range fields[1:] {

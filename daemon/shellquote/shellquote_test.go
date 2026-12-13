@@ -56,3 +56,22 @@ func TestReplaceFieldsKeepsEveryOtherByte(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitAtPreservesQuotesAndPathExpansion(t *testing.T) {
+	prefix, rest, ok := SplitAt(`env PATH='/a b':$PATH codex --model gpt-6 -C '/work dir'`, 2)
+	if !ok || prefix != `env PATH='/a b':$PATH` || rest != `codex --model gpt-6 -C '/work dir'` {
+		t.Fatalf("SplitAt = (%q, %q, %v)", prefix, rest, ok)
+	}
+	for _, tc := range []struct {
+		in    string
+		index int
+	}{
+		{"codex", 0},
+		{"codex", 1},
+		{"env PATH=/a codex; rm -rf /", 2},
+	} {
+		if p, r, ok := SplitAt(tc.in, tc.index); ok {
+			t.Fatalf("SplitAt(%q, %d) = (%q, %q, true), want false", tc.in, tc.index, p, r)
+		}
+	}
+}

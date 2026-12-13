@@ -40,4 +40,26 @@ func TestPrepareSessionCreateHiddenLaunchAdapterPreservesAgentControl(t *testing
 	if prepared.spec.labels.agentControl != "/tmp/brain-ctl.sock" {
 		t.Fatalf("spec.labels.agentControl = %q, want /tmp/brain-ctl.sock", prepared.spec.labels.agentControl)
 	}
+
+	// Visible sessions keep launchAdapter (unaffected by hiddenLaunchAdapter).
+	w.SetLaunchAdapter(func(executorID, command string) (agentevents.Launch, error) {
+		return agentevents.Launch{Command: command + " --visible", Control: "/tmp/visible-ctl.sock"}, nil
+	})
+	visible, err := w.prepareSessionCreate("", CreateSessionOptions{
+		Name:       "Worker",
+		Cwd:        t.TempDir(),
+		Command:    "codex",
+		ExecutorID: "codex",
+		Hidden:     false,
+		Detached:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if visible.release != nil {
+		visible.release()
+	}
+	if visible.opts.AgentControl != "/tmp/visible-ctl.sock" || visible.opts.Command != "codex --visible" {
+		t.Fatalf("visible session = command %q control %q", visible.opts.Command, visible.opts.AgentControl)
+	}
 }

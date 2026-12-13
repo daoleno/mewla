@@ -91,6 +91,19 @@ func DropFields(command string, drop map[int]bool) (string, bool) {
 	return strings.TrimSpace(out.String()), true
 }
 
+// SplitAt splits command before field index (as Fields numbers them), leaving
+// the bytes on both sides verbatim (preserving quotes and shell expansions such
+// as $PATH). It reports false when command is not one simple command or index
+// is out of range.
+func SplitAt(command string, index int) (prefix, rest string, ok bool) {
+	fields, spans, ok := scan(command)
+	if !ok || index <= 0 || index >= len(fields) {
+		return "", "", false
+	}
+	offset := spans[index][0]
+	return strings.TrimSpace(command[:offset]), strings.TrimSpace(command[offset:]), true
+}
+
 // scan splits command like Fields and also returns each field's [start, end)
 // byte span in command.
 func scan(command string) ([]string, [][2]int, bool) {

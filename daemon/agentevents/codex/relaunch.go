@@ -79,22 +79,66 @@ func resumeTUI(program, thread, socket, args string) string {
 	return out
 }
 
-// resumeParts splits `codex resume <thread> [flags]`.
+// resumeParts splits `codex [flags] resume <thread> [flags]`, including the
+// shape `work.CodexNativeResumeCommand` builds for Brain's host where global
+// flags precede `resume <thread>`.
 func resumeParts(command string) (program, thread, rest string, err error) {
 	fields, ok := shellquote.Fields(strings.TrimSpace(command))
-	if !ok || len(fields) < 3 || filepath.Base(fields[0]) != "codex" || fields[1] != "resume" || strings.HasPrefix(fields[2], "-") {
+	if !ok || len(fields) < 3 || filepath.Base(fields[0]) != "codex" {
 		return "", "", "", fmt.Errorf("a Codex relaunch needs `codex resume <thread>`, not %q", command)
 	}
-	for _, field := range fields[3:] {
+	subIdx := firstPositionalIndex(fields[1:])
+	if subIdx < 0 {
+		return "", "", "", fmt.Errorf("a Codex relaunch needs `codex resume <thread>`, not %q", command)
+	}
+	subIdx++ // offset for fields[1:]
+	if fields[subIdx] != "resume" || subIdx+1 >= len(fields) || strings.HasPrefix(fields[subIdx+1], "-") {
+		return "", "", "", fmt.Errorf("a Codex relaunch needs `codex resume <thread>`, not %q", command)
+	}
+	var restFields []string
+	restFields = append(restFields, fields[1:subIdx]...)
+	restFields = append(restFields, fields[subIdx+2:]...)
+	for _, field := range restFields {
 		if field == "--remote" || strings.HasPrefix(field, "--remote=") {
 			return "", "", "", fmt.Errorf("a Codex relaunch chooses its own app-server")
 		}
 	}
-	words := make([]string, 0, len(fields)-3)
-	for _, field := range fields[3:] {
+	words := make([]string, 0, len(restFields))
+	for _, field := range restFields {
 		words = append(words, shellquote.Word(field))
 	}
-	return fields[0], fields[2], strings.Join(words, " "), nil
+	return fields[0], fields[subIdx+1], strings.Join(words, " "), nil
+}
+
+// firstPositionalIndex returns the index within args of the first non-flag
+// token (subcommand), skipping values of Codex flags that take an argument.
+func firstPositionalIndex(args []string) int {
+	for i := 0; i < len(args); i++ {
+		field := args[i]
+		if field == "--" {
+			return -1
+		}
+		if !strings.HasPrefix(field, "-") {
+			return i
+		}
+		if codexFlagTakesValue(field) {
+			i++
+		}
+	}
+	return -1
+}
+
+func codexFlagTakesValue(flag string) bool {
+	switch flag {
+	case "-c", "--config", "-m", "--model", "-C", "--cd",
+		"-a", "--ask-for-approval", "-s", "--sandbox", "--add-dir",
+		"-p", "--profile", "-i", "--image", "--enable", "--disable",
+		"--local-provider", "--remote", "--remote-auth-token-env",
+		"--env", "--output-schema":
+		return true
+	default:
+		return false
+	}
 }
 
 // splitResumeArgs keeps on the TUI what a remote resume accepts and turns the
