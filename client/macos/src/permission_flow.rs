@@ -162,10 +162,15 @@ pub fn offers_reset(permission: Permission, listed: Listed, asked: bool, made: b
 /// Mewla of the same id, a restriction), and then nothing else would be on screen.
 pub const ASKED_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
-/// Whether the panel waiting after macOS's request comes up by itself now: System Settings' window not seen yet, and
-/// `ASKED_WAIT` gone by. It opens nothing by itself: its button is the person's.
-pub fn asked_shows_panel(waited: std::time::Duration, settings_seen: bool) -> bool {
-    !settings_seen && waited >= ASKED_WAIT
+/// The processes whose windows are macOS's own permission dialogs ("“Mewla” would like to record this computer's
+/// screen and audio": universalAccessAuthWarn, seen on macOS 26 for Screen Recording).
+pub const DIALOG_OWNERS: [&str; 2] = ["universalAccessAuthWarn", "UserNotificationCenter"];
+
+/// Whether the panel waiting after macOS's request comes up by itself now: System Settings' window not seen yet, no
+/// dialog of macOS's on screen (the panel must never cover it: its Deny and Open System Settings are the person's),
+/// and `ASKED_WAIT` gone by. It opens nothing by itself: its button is the person's.
+pub fn asked_shows_panel(waited: std::time::Duration, settings_seen: bool, dialog_up: bool) -> bool {
+    !settings_seen && !dialog_up && waited >= ASKED_WAIT
 }
 
 /// Whether the panel shows the way to add Mewla without dragging (its location to paste into +'s file dialog).
@@ -222,7 +227,9 @@ pub fn screen_of(window: Rect, screens: &[Rect]) -> Option<Rect> {
 }
 
 /// Where the panel goes beside System Settings' window on its screen: right of it, or left when the screen has no room
-/// there, its top a little below the window's title bar; always inside the screen.
+/// there, its top a little below the window's title bar; always inside the screen. With no room either side (a small
+/// screen, a wide window) it goes over the window's left side, its sidebar, never over the list on the right where
+/// Mewla's switch is (seen on a 1024-point screen: over the right side it hid the switch).
 pub fn place_beside(settings: Rect, panel: (f64, f64), screen: Rect) -> (f64, f64) {
     const GAP: f64 = 12.0;
     const BELOW_TOP: f64 = 64.0;
@@ -234,8 +241,8 @@ pub fn place_beside(settings: Rect, panel: (f64, f64), screen: Rect) -> (f64, f6
     } else if left >= screen.x {
         left
     } else {
-        // No room either side (a full-width window): over its right edge, inside the screen.
-        (screen.x + screen.width - width - GAP).max(screen.x)
+        // No room either side: over the window's sidebar (its left), inside the screen.
+        (settings.x + GAP).max(screen.x).min(screen.x + screen.width - width)
     };
     let top = settings.y + settings.height - BELOW_TOP;
     let y = (top - height).max(screen.y).min(screen.y + screen.height - height);
@@ -328,12 +335,14 @@ mod tests {
     #[test]
     fn after_macos_request_with_no_dialog_the_panel_comes_up_by_itself() {
         // System Settings came up (macOS's dialog opened it): the panel follows it there, nothing else.
-        assert!(!asked_shows_panel(Duration::from_secs(30), true));
+        assert!(!asked_shows_panel(Duration::from_secs(30), true, false));
         // Waiting for the person in macOS's dialog.
-        assert!(!asked_shows_panel(Duration::from_secs(3), false));
+        assert!(!asked_shows_panel(Duration::from_secs(3), false, true));
+        // macOS's dialog still on screen however long: never over it (the CI Mac, 12-13: the panel hid its Deny).
+        assert!(!asked_shows_panel(Duration::from_secs(60), false, true));
         // No window after the wait: macOS showed no dialog, or it was dismissed: the panel with Open System Settings.
-        assert!(asked_shows_panel(ASKED_WAIT, false));
-        assert!(asked_shows_panel(Duration::from_secs(60), false));
+        assert!(asked_shows_panel(ASKED_WAIT, false, false));
+        assert!(asked_shows_panel(Duration::from_secs(60), false, false));
     }
 
     #[test]
@@ -346,11 +355,17 @@ mod tests {
         assert_eq!(y, 200.0 + 650.0 - 64.0 - 210.0);
         let wide = Rect::new(700.0, 200.0, 715.0, 650.0);
         assert_eq!(place_beside(wide, panel, screen).0, 700.0 - 12.0 - 280.0);
-        // A window as wide as the screen: inside the screen, over its right edge.
+        // A window as wide as the screen: inside the screen, over its sidebar on the left.
         let full = Rect::new(0.0, 0.0, 1512.0, 944.0);
         let (x, y) = place_beside(full, panel, screen);
-        assert!(x >= 0.0 && x + 280.0 <= 1512.0);
+        assert_eq!(x, 12.0);
         assert!(y >= 0.0 && y + 210.0 <= 944.0);
+        // The CI Mac (1024 wide, System Settings 723 wide at 150): over the sidebar, clear of the list's switches.
+        let small = Rect::new(0.0, 0.0, 1024.0, 768.0);
+        let settings = Rect::new(150.0, 87.0, 723.0, 625.0);
+        let (x, _) = place_beside(settings, panel, small);
+        assert_eq!(x, 162.0);
+        assert!(x + 280.0 < 150.0 + 723.0 - 300.0, "the panel covers the list's right side");
     }
 
     #[test]

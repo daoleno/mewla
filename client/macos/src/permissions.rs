@@ -249,6 +249,24 @@ fn settings_window() -> Option<Rect> {
 
 const SETTINGS_ID: &str = "com.apple.systempreferences";
 
+/// Whether a dialog of macOS's own about a permission is on screen (permission_flow `DIALOG_OWNERS`).
+fn dialog_up() -> bool {
+    const OPTIONS: u32 = (1 << 0) | (1 << 4);
+    // SAFETY: a Copy function: the array is ours, toll-free bridged to NSArray of NSDictionary.
+    let Some(windows): Option<Retained<NSArray<NSDictionary<NSString, AnyObject>>>> =
+        (unsafe { Retained::from_raw(CGWindowListCopyWindowInfo(OPTIONS, 0).cast()) })
+    else {
+        return false;
+    };
+    let key = NSString::from_str("kCGWindowOwnerName");
+    windows.iter().any(|window| {
+        window
+            .objectForKey(&key)
+            .and_then(|name| name.downcast::<NSString>().ok())
+            .is_some_and(|name| flow::DIALOG_OWNERS.contains(&name.to_string().as_str()))
+    })
+}
+
 fn rect(r: NSRect) -> Rect {
     Rect::new(r.origin.x, r.origin.y, r.size.width, r.size.height)
 }
@@ -748,7 +766,7 @@ fn tick() {
             None if guide.seen.is_some_and(|seen| seen.elapsed() > Duration::from_secs(2)) => Next::Close,
             // After macOS's request, no System Settings yet: macOS showed no dialog, or it was dismissed. The panel
             // comes up by itself where it stands, with its own Open System Settings; nothing opens by itself.
-            None if !guide.shown && flow::asked_shows_panel(guide.started.elapsed(), guide.seen.is_some()) => {
+            None if !guide.shown && flow::asked_shows_panel(guide.started.elapsed(), guide.seen.is_some(), dialog_up()) => {
                 log::warn!("permission guide: no System Settings {:?} after macOS's request; the panel comes up", flow::ASKED_WAIT);
                 guide.panel.orderFrontRegardless();
                 guide.shown = true;
