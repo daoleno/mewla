@@ -422,9 +422,9 @@ struct Guide {
     line: Retained<NSTextField>,
     open: Retained<NSButton>,
     help: Retained<NSButton>,
-    hint: Retained<NSTextField>,
     copy: Retained<NSButton>,
-    copied: Retained<NSTextField>,
+    /// Under Copy: the way without a drag, or how Copy went (permission_flow::panel_text).
+    note: Retained<NSTextField>,
     trouble: Retained<NSTextField>,
     reset: Retained<NSButton>,
     _actions: Retained<Actions>,
@@ -437,14 +437,14 @@ struct Guide {
     placed: Option<(f64, f64)>,
     /// The person moved the panel: it stays where they put it.
     pinned: bool,
-    /// System Settings' window is on screen now.
-    settings_now: bool,
     /// "Can't find Mewla?" open; None until the person opens or closes it (then `help_open` decides).
     help_open: Option<bool>,
-    /// What Copy said last ("" before it).
-    copied_text: &'static str,
-    /// What the panel says now (None before it first says anything).
-    says: Option<(Listed, bool, bool, bool, &'static str)>,
+    /// How the person's last Copy went (None before it).
+    copied: Option<bool>,
+    /// What the panel says now: where Mewla stands, Reset offered, help open, Copy (None before it first says anything).
+    says: Option<(Listed, bool, bool, Option<bool>)>,
+    /// The line it says now, for VoiceOver to say a change.
+    said: String,
     /// A reset the person confirmed is under way.
     resetting: bool,
 }
@@ -454,10 +454,11 @@ thread_local! {
 }
 
 const WIDTH: f64 = 248.0;
+/// The Escape key's virtual key code.
+const ESCAPE: u16 = 53;
 const ICON: f64 = 56.0;
 /// How long the panel waits for a grant at most.
 const LIMIT: Duration = Duration::from_secs(15 * 60);
-const HINT: &str = "Drag the icon above into the list. Without a drag: Copy, then click + under the list, press ⇧⌘G, paste and press Return.";
 
 /// The panel for a decided step (`decide`), as guide `id`. Main thread. The same permission's panel open already is kept
 /// where it is and takes the new id (the old one reads replaced); another's is replaced. Opens System Settings itself
@@ -559,8 +560,7 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step, id: u64) 
     };
     let title = label(&name, 11.0, false, false);
     let line = label("", 13.0, true, true);
-    let hint = label(HINT, 11.0, false, true);
-    let copied = label("", 11.0, false, true);
+    let note = label("", 11.0, false, true);
     let trouble = label(&format!("{name} switched on but still not allowed?"), 11.0, false, true);
     let actions = Actions::new(mtm);
     let button = |text: &str, action| {
@@ -570,7 +570,8 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step, id: u64) 
         content.addSubview(&button);
         button
     };
-    let open = button("Open System Settings", sel!(openSettings:));
+    // Always there: System Settings may be open on another page (the window alone does not say which).
+    let open = button("Open the list in System Settings", sel!(openSettings:));
     let help = button(&format!("Can't find {name}?"), sel!(toggleHelp:));
     let copy = button(&format!("Copy {name}'s location"), sel!(copyLocation:));
     let reset = button(&format!("Reset {name}'s entry…"), sel!(resetEntry:));
@@ -597,9 +598,8 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step, id: u64) 
         line,
         open,
         help,
-        hint,
         copy,
-        copied,
+        note,
         trouble,
         reset,
         _actions: actions,
@@ -609,10 +609,10 @@ pub fn show(mtm: MainThreadMarker, permission: Permission, step: Step, id: u64) 
         seen: None,
         placed: None,
         pinned: false,
-        settings_now: opens,
         help_open: None,
-        copied_text: "",
+        copied: None,
         says: None,
+        said: String::new(),
         resetting: false,
     };
     say(&mut guide, listed(permission));
@@ -635,59 +635,59 @@ fn set_live(id: u64, state: GuideState) {
     guides().set(id, state, None);
 }
 
-/// The panel's words and controls for where Mewla stands, laid out bottom up; the panel keeps its top where it was.
+/// The panel's words and controls for where Mewla stands, laid out bottom up at the heights their words take (nothing
+/// cut off at its width); the panel keeps its top where it was. VoiceOver says a change of its line, the words shown.
 fn say(guide: &mut Guide, listed: Listed) {
     let asked = asked_ago(guide.permission).is_some();
     let reset = flow::offers_reset(guide.permission, listed, asked, made(guide.permission)) && !guide.resetting;
-    let open = !guide.settings_now;
     let help = guide.help_open.unwrap_or_else(|| flow::help_open(listed));
-    let key = (listed, reset, open, help, guide.copied_text);
+    let key = (listed, reset, help, guide.copied);
     if guide.says == Some(key) {
         return;
     }
     let first = guide.says.is_none();
-    let line_changed = guide.says.is_none_or(|said| said.0 != listed);
     guide.says = Some(key);
-    let text = flow::instruction(&guide.name, listed);
-    guide.line.setStringValue(&NSString::from_str(&text));
-    guide.open.setHidden(!open);
+    let text = flow::panel_text(&guide.name, guide.permission, listed, help, guide.copied);
+    guide.line.setStringValue(&NSString::from_str(&text.line));
+    guide.note.setStringValue(&NSString::from_str(&text.note));
     guide.help.setTitle(&NSString::from_str(&if help { "Hide help".to_string() } else { format!("Can't find {}?", guide.name) }));
-    for view in [&*guide.hint as &NSView, &guide.copy] {
-        view.setHidden(!help);
-    }
-    guide.copied.setHidden(!help || guide.copied_text.is_empty());
-    guide.copied.setStringValue(&NSString::from_str(guide.copied_text));
+    guide.copy.setHidden(!help);
+    guide.note.setHidden(!help || text.note.is_empty());
     guide.trouble.setHidden(!help || !reset);
     guide.reset.setHidden(!help || !reset);
 
     const MARGIN: f64 = 12.0;
     let inner = WIDTH - 2.0 * MARGIN;
     let at = |view: &NSView, y: f64, height: f64| view.setFrame(NSRect::new(NSPoint::new(MARGIN, y), NSSize::new(inner, height)));
+    // A label's height at the panel's width, all of its words.
+    let tall = |field: &NSTextField| {
+        field.setPreferredMaxLayoutWidth(inner);
+        field.sizeThatFits(NSSize::new(inner, 10_000.0)).height.ceil()
+    };
     let mut y = MARGIN;
     if help && reset {
         at(&guide.reset, y, 22.0);
         y += 22.0 + 2.0;
-        at(&guide.trouble, y, 30.0);
-        y += 30.0 + 8.0;
+        let h = tall(&guide.trouble);
+        at(&guide.trouble, y, h);
+        y += h + 8.0;
     }
     if help {
-        if !guide.copied_text.is_empty() {
-            at(&guide.copied, y, 44.0);
-            y += 44.0 + 2.0;
+        if !text.note.is_empty() {
+            let h = tall(&guide.note);
+            at(&guide.note, y, h);
+            y += h + 2.0;
         }
         at(&guide.copy, y, 22.0);
-        y += 22.0 + 4.0;
-        at(&guide.hint, y, 58.0);
-        y += 58.0 + 6.0;
+        y += 22.0 + 6.0;
     }
     at(&guide.help, y, 22.0);
     y += 22.0 + 4.0;
-    if open {
-        at(&guide.open, y, 22.0);
-        y += 22.0 + 6.0;
-    }
-    at(&guide.line, y, 34.0);
-    y += 34.0;
+    at(&guide.open, y, 22.0);
+    y += 22.0 + 6.0;
+    let h = tall(&guide.line);
+    at(&guide.line, y, h);
+    y += h;
     at(&guide.title, y, 16.0);
     y += 16.0 + 2.0;
     guide.icon.setFrame(NSRect::new(NSPoint::new((WIDTH - ICON) / 2.0, y), NSSize::new(ICON, ICON)));
@@ -703,8 +703,10 @@ fn say(guide: &mut Guide, listed: Listed) {
     } else {
         guide.placed = None;
     }
-    if !first && line_changed {
-        announce(&guide.panel, &text);
+    let changed = text.line != guide.said;
+    guide.said = text.line.clone();
+    if !first && changed {
+        announce(&guide.panel, &text.line);
     }
 }
 
@@ -729,9 +731,6 @@ fn toggle_help() {
             guide.help_open = Some(open);
             log::warn!("permission guide: help {}", if open { "opened" } else { "closed" });
             say(guide, listed);
-            if open {
-                announce(&guide.panel, HINT);
-            }
         }
     });
 }
@@ -749,10 +748,13 @@ fn copy_location() {
     log::warn!("permission guide: copied this app's location (read back the same: {ok})");
     GUIDE.with(|cell| {
         if let Some(guide) = cell.borrow_mut().as_mut() {
-            guide.copied_text = flow::copied_line(ok);
-            let listed = guide.says.map(|said| said.0).unwrap_or(Listed::Missing);
+            guide.copied = Some(ok);
+            guide.says = None;
+            let listed = listed(guide.permission);
             say(guide, listed);
-            announce(&guide.panel, guide.copied_text);
+            // Said as shown: how Copy went, then the next step.
+            let text = flow::panel_text(&guide.name, guide.permission, listed, true, Some(ok));
+            announce(&guide.panel, &format!("{} {}", text.note, text.line));
         }
     });
 }
@@ -887,7 +889,6 @@ fn tick() {
         }
         let window = settings_window();
         let dialog = dialog_up();
-        guide.settings_now = window.is_some();
         guides().set(guide.id, if guide.shown { GuideState::Shown } else { GuideState::Waiting }, Some((dialog, window.is_some())));
         say(guide, now);
         // The person moved it: it stays where they put it from now on.

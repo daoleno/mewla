@@ -137,12 +137,51 @@ pub fn after_ask(listed: Listed) -> Step {
     }
 }
 
-/// The panel's line for where Mewla stands now.
-pub fn instruction(name: &str, listed: Listed) -> String {
+/// The list in System Settings where Mewla goes, as the person sees it: Screen Recording's pane has two lists (Screen
+/// & System Audio Recording on top, System Audio Recording Only below, each with its own +); Mewla's is the top one.
+pub fn list_name(permission: Permission) -> &'static str {
+    match permission {
+        Permission::ScreenRecording => "the top list, Screen & System Audio Recording",
+        Permission::Accessibility => "the Accessibility list",
+    }
+}
+
+/// The panel's line for where Mewla stands now, its help closed.
+pub fn instruction(name: &str, permission: Permission, listed: Listed) -> String {
+    let list = list_name(permission);
     match listed {
         Listed::Granted => format!("{name} is allowed"),
-        Listed::Off => format!("Turn on {name} in the list"),
-        Listed::Missing => format!("Drag {name} into the list"),
+        Listed::Off => format!("Turn on {name} in {list}."),
+        Listed::Missing => format!("Drag {name} into {list}."),
+    }
+}
+
+/// What the panel says: its line (the one next step), a smaller line under the help's Copy (the other way, or how
+/// Copy went), both read out as they show.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PanelText {
+    pub line: String,
+    /// Under Copy: the way without a drag, before Copy; how Copy went, after. Empty: nothing shown.
+    pub note: String,
+}
+
+/// The panel's words for where Mewla stands, whether its help (Can't find Mewla?) is open and how the person's last
+/// Copy went (`copied`: None before it). Help closed: the switch (or the drag where Mewla is not listed). Help open:
+/// the drag first, Copy the other way; after a Copy that took, the + steps replace the drag (the location is on the
+/// clipboard); after one that did not, the drag again and Copy to try again.
+pub fn panel_text(name: &str, permission: Permission, listed: Listed, help: bool, copied: Option<bool>) -> PanelText {
+    let list = list_name(permission);
+    if !help || listed == Listed::Granted {
+        return PanelText { line: instruction(name, permission, listed), note: String::new() };
+    }
+    let drag = format!("Drag {name}'s icon above into {list}.");
+    match copied {
+        Some(true) => PanelText {
+            line: format!("Click + under {list}, press ⇧⌘G, paste with ⌘V, press Return, then Open."),
+            note: format!("{name}'s location is copied."),
+        },
+        Some(false) => PanelText { line: drag, note: format!("Couldn't copy {name}'s location. Try Copy again, or drag the icon.") },
+        None => PanelText { line: drag, note: "No drag? Copy, then add it with + under that list.".into() },
     }
 }
 
@@ -288,13 +327,19 @@ pub fn reset_confirm(name: &str, permission: Permission, id: &str) -> (String, S
     )
 }
 
-/// What the panel says after Copy: the next step when the clipboard holds Mewla's location, else that it did not.
-pub fn copied_line(ok: bool) -> &'static str {
-    if ok {
-        "Copied. Click + under the list, press ⇧⌘G, paste with ⌘V, press Return, then Open."
-    } else {
-        "Couldn't copy Mewla's location. Try Copy again, or drag the icon above."
+/// Whether the app's `{given, guide}` applies to the panel open now: the same permission, and the same guide where the
+/// app names one (an older app names none: the permission alone, as before). A late given for an earlier guide never
+/// closes a later one's panel nor brings Mewla forward.
+pub fn given_applies(open: Option<(Permission, u64)>, permission: Permission, guide: Option<u64>) -> bool {
+    match open {
+        Some((now, id)) => now == permission && guide.is_none_or(|guide| guide == id),
+        None => false,
     }
+}
+
+/// Whether the app's close (`{close: id}`, or `{}` from an older app) closes the panel open now (guide `open`).
+pub fn close_applies(open: Option<u64>, guide: Option<u64>) -> bool {
+    open.is_some_and(|open| guide.is_none_or(|guide| guide == open))
 }
 
 /// How a guide (one person's Allow or Fix, by its id) stands, for the app watching it: waiting for System Settings or
@@ -463,9 +508,12 @@ mod tests {
 
     #[test]
     fn the_line_says_drag_when_mewla_is_not_in_the_list_and_turn_on_when_it_is() {
-        assert_eq!(instruction("Mewla", Listed::Missing), "Drag Mewla into the list");
-        assert_eq!(instruction("Mewla", Listed::Off), "Turn on Mewla in the list");
-        assert_eq!(instruction("Mewla Dev", Listed::Granted), "Mewla Dev is allowed");
+        assert_eq!(instruction("Mewla", Permission::Accessibility, Listed::Missing), "Drag Mewla into the Accessibility list.");
+        assert_eq!(
+            instruction("Mewla", Permission::ScreenRecording, Listed::Off),
+            "Turn on Mewla in the top list, Screen & System Audio Recording."
+        );
+        assert_eq!(instruction("Mewla Dev", Permission::ScreenRecording, Listed::Granted), "Mewla Dev is allowed");
         assert_eq!(Permission::from_id("accessibility"), Some(Permission::Accessibility));
         assert_eq!(Permission::from_id("screen_recording"), Some(Permission::ScreenRecording));
         assert_eq!(Permission::from_id("chrome"), None);
@@ -549,8 +597,48 @@ mod tests {
     fn cant_find_mewla_is_open_where_it_is_missing_and_one_press_away_elsewhere() {
         assert!(help_open(Listed::Missing));
         assert!(!help_open(Listed::Off));
-        assert_eq!(copied_line(true), "Copied. Click + under the list, press ⇧⌘G, paste with ⌘V, press Return, then Open.");
-        assert!(copied_line(false).starts_with("Couldn't copy"));
+    }
+
+    #[test]
+    fn the_panel_gives_one_next_step_for_the_list_it_means_and_what_the_person_just_did() {
+        let sr = Permission::ScreenRecording;
+        // Help closed: the switch, in the top list (Screen Recording's pane has two, each with a +).
+        let closed = panel_text("Mewla", sr, Listed::Off, false, None);
+        assert_eq!(closed.line, "Turn on Mewla in the top list, Screen & System Audio Recording.");
+        assert!(closed.note.is_empty());
+        // Help open: the drag first, Copy the other way; never the switch at the top and the drag below.
+        let open = panel_text("Mewla", sr, Listed::Off, true, None);
+        assert_eq!(open.line, "Drag Mewla's icon above into the top list, Screen & System Audio Recording.");
+        assert_eq!(open.note, "No drag? Copy, then add it with + under that list.");
+        // Copied: the + steps replace the drag; a short note says it is copied (no steps twice).
+        let copied = panel_text("Mewla", sr, Listed::Off, true, Some(true));
+        assert_eq!(copied.line, "Click + under the top list, Screen & System Audio Recording, press ⇧⌘G, paste with ⌘V, press Return, then Open.");
+        assert_eq!(copied.note, "Mewla's location is copied.");
+        assert!(!copied.note.contains('+'));
+        // Copy failed: the drag again, and Copy to try again.
+        let failed = panel_text("Mewla", sr, Listed::Off, true, Some(false));
+        assert_eq!(failed.line, open.line);
+        assert!(failed.note.starts_with("Couldn't copy Mewla's location. Try Copy again"));
+        // Accessibility names its own list.
+        assert!(panel_text("Mewla", Permission::Accessibility, Listed::Missing, true, None).line.ends_with("into the Accessibility list."));
+        // Allowed: nothing to do, whatever the help.
+        assert_eq!(panel_text("Mewla", sr, Listed::Granted, true, Some(true)).line, "Mewla is allowed");
+    }
+
+    #[test]
+    fn a_late_given_or_close_for_an_earlier_guide_leaves_the_panel_open_now_alone() {
+        let sr = Permission::ScreenRecording;
+        // The person closed guide 3's panel and pressed again: guide 4. Guide 3's late given changes nothing.
+        assert!(!given_applies(Some((sr, 4)), sr, Some(3)));
+        assert!(given_applies(Some((sr, 4)), sr, Some(4)));
+        assert!(!given_applies(Some((sr, 4)), Permission::Accessibility, Some(4)));
+        assert!(!given_applies(None, sr, Some(4)));
+        // An older app names no guide: the permission alone, as before.
+        assert!(given_applies(Some((sr, 4)), sr, None));
+        assert!(!close_applies(Some(4), Some(3)));
+        assert!(close_applies(Some(4), Some(4)));
+        assert!(close_applies(Some(4), None));
+        assert!(!close_applies(None, None));
     }
 
     #[test]
