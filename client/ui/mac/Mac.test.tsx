@@ -608,7 +608,7 @@ describe("Mewla for Mac", () => {
     expect(guides[0]).toEqual({ permission: "screen_recording" });
     expect(posts.some((body) => body.includes("open_settings"))).toBe(false);
     // Opening System Settings is not the grant: the row says what is next, and stays until the daemon reads it given.
-    await app.waitFor("text:Choose Open System Settings in macOS's prompt, then turn on Mewla. No prompt? Press again.", { timeout: 5_000 });
+    await app.waitFor("text:Choose Open System Settings in macOS's prompt, then turn on Mewla.", { timeout: 5_000 });
     expect(app.shows("id:fix-screen")).toBe(true);
     screen = "granted";
     await app.waitUntil(() => !app.shows("id:fix-screen"), { timeout: 10_000 });
@@ -636,7 +636,7 @@ describe("Mewla for Mac", () => {
     });
     await app.waitFor("id:fix-screen-button", { timeout: 15_000 });
     await app.press("id:fix-screen-button");
-    await app.waitFor("text:Choose Open System Settings in macOS's prompt, then turn on Mewla. No prompt? Press again.", { timeout: 5_000 });
+    await app.waitFor("text:Choose Open System Settings in macOS's prompt, then turn on Mewla.", { timeout: 5_000 });
     const given = () => guides.some((data) => JSON.stringify(data) === JSON.stringify({ given: "screen_recording" }));
     const asks = () => guides.filter((data) => data && typeof data === "object" && "guide" in data).length;
     return { app, given, asks };

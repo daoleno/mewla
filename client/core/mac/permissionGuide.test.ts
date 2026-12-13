@@ -29,7 +29,7 @@ describe("the Mac permission guide's answer", () => {
   });
 
   test("the line under the row is the one thing left, never that it worked", () => {
-    expect(guideLine({ step: "asked", listed: "off" })).toBe("Choose Open System Settings in macOS's prompt, then turn on Mewla. No prompt? Press again.");
+    expect(guideLine({ step: "asked", listed: "off" })).toBe("Choose Open System Settings in macOS's prompt, then turn on Mewla.");
     expect(guideLine({ step: "turn_on", listed: "off" })).toBe("Turn on Mewla in System Settings.");
     expect(guideLine({ step: "add", listed: "missing" })).toBe("Drag Mewla from the panel into the list in System Settings.");
     expect(guideLine({ step: "granted", listed: "granted" })).toBe("");
