@@ -1,0 +1,8 @@
+{
+  "version": "0.4.75",
+  "date": "2026-12-13",
+  "highlights": [],
+  "fixes": [
+    "A Worker that stops reporting is noticed within a day, however long it said it would take."
+  ]
+}
