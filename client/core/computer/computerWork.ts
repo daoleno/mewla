@@ -85,21 +85,31 @@ export function shownWorkerName(worker: Pick<Worker, "name" | "id" | "lent_id">)
   return name || "Worker";
 }
 
-/** Where a row stands: what asks for the person first, then what runs, then what ended. */
-export type WorkRowGroup = "needs" | "working" | "finished";
+/**
+ * Where a row stands, as the person reads it: what asks them first, then what runs, then what came back and waits on
+ * a decision (the Work surface's "Back"), then what failed, then what ended (Done, Cancelled, or no Work), kept as
+ * history behind one row.
+ */
+export type WorkRowGroup = "needs" | "working" | "back" | "failed" | "finished";
 export type WorkRowTone = "attention" | "run" | "ok" | "failed" | "off";
 
 export interface ComputerWorkRow {
   sessionId: string;
   title: string;
   group: WorkRowGroup;
-  /** Where it stands, in a few words: "Working", "Agent finished · Brain is reviewing", "Done". */
+  /** Where it stands, in a few words: the Work's state first, its agent's after ("Reviewing · agent finished"). */
   state: string;
   tone: WorkRowTone;
   /** While it runs: what its agent says it is doing, one line. Never a finished Worker's log. */
   doing?: string;
   /** The Work it serves, to open its page; absent when none is known (yet). */
   workId?: string;
+  /** Who asks the person: Brain (its question, on the Work's page) or its agent (a prompt or an approval, in its terminal). */
+  asks?: "brain" | "agent";
+  /** Its agent still runs (or has not been heard from): its terminal has something to show. */
+  live: boolean;
+  /** It runs on another computer than the one in use: once it ended, its terminal is gone from here. */
+  remote: boolean;
   /** When it last changed (ms), newest first within a group. */
   at: number;
 }
@@ -107,41 +117,48 @@ export interface ComputerWorkRow {
 const live = (worker: Worker) => worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
 
 /**
- * The person must answer something: its agent asks in its terminal (a prompt, an approval), or Brain asks about its
- * Work (its question: "Needs you"). A delegated Worker's own "blocked" or attention report, and a Worker's request
+ * Who must answer something: Brain asks about its Work (its question: "Needs you"), or its agent asks in its
+ * terminal (a prompt, an approval). A delegated Worker's own "blocked" or attention report, and a Worker's request
  * (needs_input), are Brain's to resolve (core/sessions/workers.ts, core/work/surface.ts): not the person's here.
  */
-function asksPerson(worker: Worker, work: SessionWork | undefined): boolean {
-  if (work?.label === "Needs you") return true;
-  return live(worker) && Boolean(worker.needs_attention || worker.prompt || worker.approvals?.length);
+function asksPerson(worker: Worker, work: SessionWork | undefined): "brain" | "agent" | undefined {
+  if (work?.label === "Needs you") return "brain";
+  if (live(worker) && Boolean(worker.needs_attention || worker.prompt || worker.approvals?.length)) return "agent";
+  return undefined;
 }
 
-/** One Worker's row. */
-export function computerWorkRow(worker: Worker, work: SessionWork | undefined): ComputerWorkRow {
+/**
+ * One Worker's row. `work` is the Work it serves; `null` when the computer said it serves none, `undefined` while
+ * that is not known (not asked yet, the ask failed): then the row says only its agent's state, never "no Work".
+ */
+export function computerWorkRow(worker: Worker, work: SessionWork | null | undefined): ComputerWorkRow {
   const title = work?.title || shownWorkerName(worker);
   const at = Math.max(worker.updated_at ?? 0, work?.updatedAt ?? 0);
-  const base = { sessionId: worker.id, title, at, ...(work ? { workId: work.workId } : {}) };
-  if (asksPerson(worker, work)) {
-    const state = work?.label === "Needs you" ? "Brain asks you" : "Its agent asks you";
-    return { ...base, group: "needs", state, tone: "attention" };
-  }
+  const base = { sessionId: worker.id, title, at, live: live(worker), remote: Boolean(worker.computer), ...(work ? { workId: work.workId } : {}) };
+  const asks = asksPerson(worker, work ?? undefined);
+  if (asks) return { ...base, group: "needs", state: asks === "brain" ? "Brain asks you" : "Its agent asks you", tone: "attention", asks };
   if (live(worker)) {
     const doing = (worker.activity_summary || worker.summary || "").split("\n")[0]?.trim();
     const state = worker.status === "unknown" ? "Not heard from" : worker.status === "blocked" ? "Blocked · Brain is on it" : "Working";
     return { ...base, group: "working", state, tone: worker.status === "unknown" ? "off" : "run", ...(doing ? { doing } : {}) };
   }
-  const agent = worker.status === "failed" ? "Agent failed" : "Agent finished";
-  if (!work) return { ...base, group: "finished", state: agent, tone: worker.status === "failed" ? "failed" : "off" };
-  // Done and Cancelled are the Work's end, whatever its agent did; until then both are said, the Work's in its page's word.
-  const ended = work.label === "Done" || work.label === "Cancelled";
-  const state = ended ? work.label : `${agent} · ${work.label}`;
-  const tone: WorkRowTone = work.label === "Done" ? "ok" : work.label === "Failed" || worker.status === "failed" ? "failed" : "off";
-  return { ...base, group: "finished", state, tone };
+  const failed = worker.status === "failed";
+  const agent = failed ? "agent failed" : "agent finished";
+  if (!work) {
+    const state = failed ? (work === null ? "Agent failed · no Work" : "Agent failed") : work === null ? "Ended · no Work" : "Agent finished";
+    return { ...base, group: failed ? "failed" : "finished", state, tone: failed ? "failed" : "off" };
+  }
+  if (work.label === "Done" || work.label === "Cancelled") {
+    // The Work's end is what counts; a failed agent on the way is said after it.
+    return { ...base, group: "finished", state: failed ? `${work.label} · ${agent}` : work.label, tone: work.label === "Done" ? "ok" : "off" };
+  }
+  if (work.label === "Failed") return { ...base, group: "failed", state: `Failed · ${agent}`, tone: "failed" };
+  return { ...base, group: "back", state: `${work.label} · ${agent}`, tone: failed ? "failed" : "off" };
 }
 
 /** The rows of a computer's Work, grouped, each group newest first. */
-export function computerWorkRows(workers: readonly Worker[], workOf: (sessionId: string) => SessionWork | undefined): Record<WorkRowGroup, ComputerWorkRow[]> {
-  const groups: Record<WorkRowGroup, ComputerWorkRow[]> = { needs: [], working: [], finished: [] };
+export function computerWorkRows(workers: readonly Worker[], workOf: (sessionId: string) => SessionWork | null | undefined): Record<WorkRowGroup, ComputerWorkRow[]> {
+  const groups: Record<WorkRowGroup, ComputerWorkRow[]> = { needs: [], working: [], back: [], failed: [], finished: [] };
   for (const worker of workers) {
     const row = computerWorkRow(worker, workOf(worker.id));
     groups[row.group].push(row);

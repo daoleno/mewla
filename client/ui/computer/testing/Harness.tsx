@@ -19,15 +19,27 @@ import { ComputerDetail } from "../ComputerDetail";
  * page on top, its children as the app shows them. The test plays the computer as the More
  * harness does (`app.daemon` answers requests; `app.daemonState`, `app.sessionProblem`), names
  * the other computers (`host.params.servers`), Brain's state (`app.brain`) and what it sends unasked (`app.daemonPush`).
+ * An answer `{ hold: key }` waits until the test sends `app.release` `{ key, answer }`.
  */
 installPlatform(nshPlatform());
 
 const params = host.params as { state?: ConnectionState; server?: Partial<StoredServer>; servers?: StoredServer[]; workers?: Worker[]; brain?: BrainSnapshot };
+const held = new Map<string, (answer: Record<string, unknown>) => void>();
+host.on("app.release", (message) => {
+  const { key, answer } = message as { key: string; answer: Record<string, unknown> };
+  held.get(key)?.(answer);
+  held.delete(key);
+});
 const fake = new FakeDaemon({}, testServer(params.server ?? {}), params.state ?? "connected");
 fake.request = (async (type: string, body: Record<string, unknown>, options: { reply: string }) => {
   fake.asked.push({ type, body });
   if (fake.state !== "connected") throw new Error("Daemon is not connected.");
-  const answer = (await host.call("app.daemon", { type, body })) as Record<string, unknown> | null;
+  let answer = (await host.call("app.daemon", { type, body })) as Record<string, unknown> | null;
+  // `{ hold: key }`: the answer comes when the test sends it (`app.release`), as a slow computer's would.
+  if (answer && typeof answer.hold === "string") {
+    const key = answer.hold;
+    answer = await new Promise<Record<string, unknown>>((resolve) => held.set(key, resolve));
+  }
   if (answer && typeof answer.error === "string") throw Object.assign(new Error(answer.error), typeof answer.code === "string" ? { code: answer.code } : {});
   return { type: options.reply, ...(answer ?? {}) };
 }) as FakeDaemon["request"];

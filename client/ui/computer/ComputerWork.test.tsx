@@ -1,7 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 
-// Owner 12-14: a Mini's Workers opened their terminal (or nothing), never their Work; finished Works lost their
-// title to the Worker's name with its "(rw-…)" tail. Each row now opens the Work the computer names for it.
+// A Mini's Workers opened their terminal (or nothing), never their Work; finished Works lost their title to the
+// Worker's name with its "(rw-…)" tail. Each row now opens the Work the computer names for it.
 const HARNESS = "./testing/Harness.tsx";
 const desk = { id: "s1", name: "Desk", url: "ws://desk.test:9877/ws", daemonId: "a".repeat(64), daemonPublicKey: "b".repeat(64), transportKind: "manual" };
 const MINI = "1".repeat(64);
@@ -54,8 +54,19 @@ async function openFinished(app: Awaited<ReturnType<typeof open>>) {
   await app.waitFor("id:computer-work-rw-done");
 }
 
+/** A row the page draws without a press: pressing it must fail. */
+async function notPressable(app: Awaited<ReturnType<typeof open>>, target: string) {
+  let pressed = true;
+  try {
+    await app.press(target);
+  } catch {
+    pressed = false;
+  }
+  expect(pressed).toBe(false);
+}
+
 describe("A computer's Workers open their Work", () => {
-  test("what asks you first, then what runs, then what ended (folded), each titled by its Work and opening it", async () => {
+  test("what asks you, what runs, what came back, then what ended (folded), each titled by its Work and opening it", async () => {
     const asked: string[][] = [];
     const app = await open(HARNESS, setup((body) => (asked.push(body.session_ids as string[]), { works: named.filter((w) => (body.session_ids as string[]).includes(w.session_id)) })));
     // The computer page's row already says what runs there.
@@ -65,7 +76,11 @@ describe("A computer's Workers open their Work", () => {
     expect(app.shows("id:computer-detail-working >> id:computer-work-rw-run")).toBe(true);
     expect(app.texts()).toContain("Atlas · 发布切换时保住运行中的任务");
     expect(app.texts()).toContain("Working · Writing the replay test");
-    await app.waitFor("text:Finished · 3");
+    // Back from its Worker and waiting on a decision: shown, not folded with what ended.
+    await app.waitFor("id:computer-detail-back >> id:computer-work-rw-review");
+    expect(app.texts()).toContain("Atlas gate on the Mini");
+    expect(app.texts()).toContain("Reviewing · agent finished");
+    await app.waitFor("text:Finished · 2");
     expect(app.shows("id:computer-work-rw-done")).toBe(false);
     await app.press("id:computer-detail-finished-toggle");
     await app.waitFor("id:computer-work-rw-done");
@@ -73,8 +88,7 @@ describe("A computer's Workers open their Work", () => {
     expect(app.texts()).toContain("Harbor · 代理按需读取上下文");
     expect(app.texts().some((t) => t.includes("rw-"))).toBe(false);
     expect(app.texts()).toContain("Done");
-    expect(app.texts()).toContain("Agent finished · Reviewing");
-    expect(app.texts()).toContain("Agent finished");
+    expect(app.texts()).toContain("Ended · no Work");
     expect(app.texts().some((t) => t.includes("9/10"))).toBe(false);
     expect([...asked[0]!].sort()).toEqual(["rw-ask", "rw-done", "rw-nowork", "rw-review", "rw-run"]);
 
@@ -90,49 +104,53 @@ describe("A computer's Workers open their Work", () => {
     await app.waitFor("id:stub-workDetail");
     expect(app.texts()).toContain("workDetail:w-run");
     await app.back();
-    // A finished Worker of the Mini that no Work of this Brain prompted: its pane there ended, so no blank terminal;
-    // the page stays and says why.
-    await app.waitFor("id:computer-work-rw-nowork");
-    await app.press("id:computer-work-rw-nowork");
-    await app.waitFor("id:computer-work-rw-nowork-note");
-    expect(app.texts()).toContain("It ended on Lab-Mini without a Work from Brain here: nothing more to read on Desk.");
-    expect(app.shows("id:stub-session")).toBe(false);
-    // This app is not paired with the Mini: no way to its terminal is offered, only the page's Pair with this app.
+    // Its agent asks in its terminal: the row opens the terminal, where the answer goes.
+    await app.waitFor("id:computer-work-rw-ask");
+    await app.press("id:computer-work-rw-ask");
+    await app.waitFor("id:stub-session");
+    expect(app.texts()).toContain("session:rw-ask");
+    await app.back();
+    // A finished Worker of the Mini that no Work of this Brain prompted: its terminal ended there. The row leads
+    // nowhere (no chevron, no press) and says where its conversation is; this app is not paired with the Mini.
+    await app.waitFor("id:computer-work-rw-nowork-where");
+    expect(app.texts()).toContain("Its conversation is on Lab-Mini. Pair Lab-Mini with this app to read it.");
     expect(app.shows("id:computer-work-rw-nowork-there")).toBe(false);
+    await notPressable(app, "id:computer-work-rw-nowork");
+    expect(app.shows("id:stub-session")).toBe(false);
   }, 30_000);
 
-  test("a computer too old to name a Session's Work: rows keep their names, a finished one stays and says why", async () => {
+  test("a computer too old to name a Session's Work: rows keep their names, a finished one leads nowhere and says why", async () => {
     const app = await open(HARNESS, setup(() => ({ error: "Unknown message type: brain_session_works", code: "unknown_message_type" })));
     await miniPage(app);
-    await app.waitFor("id:computer-detail-old");
-    expect(app.texts()).toContain("Update Desk to open finished Work from here.");
     // Brain's current Work still names the running one.
     expect(app.texts()).toContain("Atlas · 发布切换时保住运行中的任务");
     await openFinished(app);
     expect(app.texts()).toContain("Harbor · 代理按需读取上下文");
-    await app.press("id:computer-work-rw-done");
-    await app.waitFor("id:computer-work-rw-done-note");
+    await app.waitFor("id:computer-work-rw-done-where");
+    expect(app.texts()).toContain("Update Desk to open the Work of Workers on Lab-Mini.");
+    await notPressable(app, "id:computer-work-rw-done");
     expect(app.shows("id:stub-session")).toBe(false);
-    expect(app.texts()).toContain("Desk is too old to name this Worker's Work. Update it to read the Work here.");
   }, 30_000);
 
-  test("a failed ask goes nowhere and says so; the next tap asks again and opens the Work", async () => {
+  test("a failed ask says only what the agent did, never \"no Work\"; a tap says it failed, Try again opens the Work", async () => {
     let fail = true;
     const app = await open(HARNESS, setup((body) => (fail ? { error: "brain_session_works timed out" } : { works: named.filter((w) => (body.session_ids as string[]).includes(w.session_id)) })));
     await miniPage(app);
     await openFinished(app);
+    expect(app.texts()).not.toContain("Ended · no Work");
+    expect(app.texts()).toContain("Agent finished");
     await app.press("id:computer-work-rw-done");
     await app.waitFor("id:computer-work-rw-done-note");
-    expect(app.texts()).toContain("Couldn't ask Desk for its Work. Tap to try again.");
+    expect(app.texts()).toContain("Couldn't ask Desk for its Work.");
     expect(app.shows("id:stub-workDetail")).toBe(false);
     expect(app.shows("id:stub-session")).toBe(false);
     fail = false;
-    await app.press("id:computer-work-rw-done");
+    await app.press("id:computer-work-rw-done-retry");
     await app.waitFor("id:stub-workDetail");
     expect(app.texts()).toContain("workDetail:w-looper");
   }, 30_000);
 
-  test("paired with the Mini too: a finished Worker with no Work offers its terminal there, as a switch it names", async () => {
+  test("paired with the Mini too: a finished Worker with no Work offers its conversation there, by the computer it opens", async () => {
     const mini = { id: "s2", name: "Lab-Mini", url: "ws://mini.test:9877/ws", daemonId: MINI, daemonPublicKey: "c".repeat(64), transportKind: "manual" };
     const options = setup(() => ({ works: [] }));
     const app = await open(HARNESS, { ...options, host: { ...options.host, params: { ...options.host.params, servers: [mini] } }, network: { ...options.network, "GET http://mini.test:9877/auth-check": { status: 200 } } });
@@ -143,9 +161,10 @@ describe("A computer's Workers open their Work", () => {
     expect(app.shows("id:computer-detail-switch")).toBe(true);
     expect(app.shows("id:computer-detail-via")).toBe(true);
     await openFinished(app);
-    await app.press("id:computer-work-rw-nowork");
     await app.waitFor("id:computer-work-rw-nowork-there");
-    expect(app.texts()).toContain("Switch to Lab-Mini and open");
+    expect(app.texts()).toContain("Its conversation is on Lab-Mini.");
+    expect(app.texts()).toContain("Open on Lab-Mini");
+    await notPressable(app, "id:computer-work-rw-nowork");
     expect(app.shows("id:stub-session")).toBe(false);
   }, 30_000);
 });

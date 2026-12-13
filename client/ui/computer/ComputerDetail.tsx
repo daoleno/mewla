@@ -1,4 +1,4 @@
-import { effect, lifecycle, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, lifecycle, signal, Text, untracked, View } from "nsh";
 import type { Signal } from "nsh";
 import { computerWorkRows, type ComputerWorkRow, type WorkRowTone } from "../../core/computer/computerWork";
 import { canSwitch, computerEntry, LOAD_FRESH_MS, loadLine, loadTiles, type ComputerEntry } from "../../core/computer/reach";
@@ -16,7 +16,8 @@ import { goHome, nav, openSession, openWorkDetail } from "../shell/nav";
 import { clock } from "../calendar/clock";
 import { openNotificationLink } from "../push/push";
 import { computersView, otherState, when } from "./computers";
-import { askSessionWorks, destinationOf, sessionWorkOf, sessionWorks } from "./sessionWorks";
+import { daemon } from "../more/daemon";
+import { answeredNow, askSessionWorks, connectCount, destinationOf, sessionWorkOf, sessionWorks, sessionWorksGeneration } from "./sessionWorks";
 
 /**
  * The Workers a computer's page lists: this computer's Brain's Workers that run there (by its daemon id), or for the
@@ -55,7 +56,9 @@ const TONE: Record<WorkRowTone, StateTone> = { attention: "warn", run: "ok", ok:
 function leadOf(row: ComputerWorkRow): IconName {
   if (row.group === "needs") return "hand";
   if (row.group === "working") return "pulse";
-  return row.tone === "ok" ? "check-circle" : row.tone === "failed" ? "alert-circle" : "terminal";
+  if (row.group === "failed" || row.tone === "failed") return "alert-circle";
+  if (row.group === "back") return "return-forward";
+  return row.tone === "ok" ? "check-circle" : "terminal";
 }
 
 /** The words under the page's name: in use, online or when last seen, or why it cannot be used. */
@@ -71,9 +74,9 @@ function stateWords(entry: ComputerEntry): { word: string; tone: StateTone } {
 }
 
 /**
- * One computer's page (owner 12-14: one computer, one stable page, whatever way it is reached): its state, how this
- * app uses it and what it can do from here (use it, pair it), the Work Brain runs there (what asks you first, then
- * what runs, then what ended, folded), its load (folded), and its settings. Opening it never switches computers.
+ * One computer's page, the same whatever way it is reached: its state, how this app uses it and what it can do from
+ * here (use it, pair it), the Work Brain runs there (what asks you, what runs, what came back, what failed, then
+ * what ended, folded), its load (folded), and its settings. Opening it never switches computers.
  */
 export function ComputerDetail(props: { computerKey: string }) {
   const entry = () => computerEntry(props.computerKey, { servers: servers(), currentId: current()?.id, view: computersView(), checks: checks() });
@@ -98,11 +101,12 @@ export function ComputerDetail(props: { computerKey: string }) {
   const notes = signal<Record<string, string>>({});
   const opening = signal("");
 
-  // The Workers' Work is asked for when the page shows and again each time it is shown (a Worker moves on).
+  // The Workers' Work is asked for when the page shows, again each time it is shown (a Worker moves on), and again
+  // when the answers went stale (a reconnect, a Work that changed). A failure here is quiet: a tap asks again and says so.
   let askedFor = "";
   effect(() => {
     const ids = list().map((w) => w.id);
-    const key = `${lifecycle() === "active"}|${connection()}|${ids.join(",")}`;
+    const key = `${lifecycle() === "active"}|${connection()}|${sessionWorksGeneration()}|${ids.join(",")}`;
     untracked(() => {
       if (key === askedFor || lifecycle() !== "active" || connection() !== "connected") return;
       const fresh = !askedFor.startsWith("true|connected");
@@ -111,53 +115,86 @@ export function ComputerDetail(props: { computerKey: string }) {
     });
   });
 
-  /** A finished Worker of another computer with no Work to open: the computer that has its terminal, when this app is paired with it. */
-  const elsewhere = signal<Record<string, StoredServer | null>>({});
+  // A tap's answer opens something only while it still belongs here: this page alive and on top, the same computer
+  // in use, the Worker still listed on it, and no later tap since.
+  let alive = true;
+  cleanup(() => { alive = false; });
+  let taps = 0;
+  const onTop = () => {
+    const top = nav.routes().at(-1);
+    return top?.name === "peer" && top.key === props.computerKey;
+  };
+
+  /** The computer that has an ended Worker's conversation, when this app is paired with it. */
+  const pairedWith = (row: ComputerWorkRow): StoredServer | null => {
+    const worker = list().find((w) => w.id === row.sessionId);
+    return worker?.computer ? serverForComputer(servers(), worker.computer_id, current()?.id ?? null) : null;
+  };
+  /**
+   * An ended Worker of another computer that the computer in use says has no Work of its Brain: nothing here leads
+   * anywhere (its terminal ended there). The row has no chevron and says where its conversation is.
+   */
+  const deadEnd = (row: ComputerWorkRow) => row.remote && !row.live && !row.workId && (sessionWorks().support === "unsupported" || (answeredNow(row.sessionId) && Boolean(sessionWorks().none[row.sessionId])));
+
   async function open(row: ComputerWorkRow): Promise<void> {
-    if (opening()) return;
+    if (opening() || deadEnd(row)) return;
+    // Its agent asks in its terminal: the terminal is where the answer goes.
+    if (row.asks === "agent") return openSession(row.sessionId);
+    const tap = ++taps;
+    const server = untracked(current)?.id;
+    const bound = untracked(daemon);
+    const link = connectCount();
+    const same = () => untracked(current)?.id === server && untracked(daemon) === bound && connectCount() === link && untracked(connection) === "connected";
+    const still = () => alive && tap === taps && same() && untracked(onTop) && untracked(list).some((w) => w.id === row.sessionId);
     opening.set(row.sessionId);
     notes.set({ ...notes(), [row.sessionId]: "" });
     try {
       const to = await destinationOf(row.sessionId);
-      if (to.kind === "work") return openWorkDetail(to.workId);
-      const cur = current()?.name || "This computer";
-      const worker = untracked(list).find((w) => w.id === row.sessionId);
-      // Its terminal is on another computer and its agent ended: the proxied pane would be a blank terminal (owner
-      // 12-14). It stays here and says why, with the way to its terminal when this app is paired with that computer.
-      if (worker?.computer && !(worker.status === "running" || worker.status === "blocked" || worker.status === "unknown")) {
-        const there = serverForComputer(servers(), worker.computer_id, current()?.id ?? null);
-        elsewhere.set({ ...elsewhere(), [row.sessionId]: there });
-        notes.set({ ...notes(), [row.sessionId]: to.why === "old_computer"
-          ? `${cur} is too old to name this Worker's Work. Update it to read the Work here.`
-          : `It ended on ${worker.computer} without a Work from Brain here: nothing more to read on ${cur}.` });
+      if (!still()) {
+        // Answered over a link that has since dropped or come back: the answer may be old; the row asks to try again.
+        if (alive && tap === taps && untracked(current)?.id === server && untracked(onTop) && !same()) notes.set({ ...notes(), [row.sessionId]: `Couldn't ask ${current()?.name || "the computer in use"} for its Work.` });
         return;
       }
-      // A live one, or one of this computer: its Session is the record there is; the row says why it is not a Work.
-      notes.set({ ...notes(), [row.sessionId]: to.why === "old_computer" ? `${cur} is too old to name this Worker's Work. Update it to read the Work here.` : "" });
-      openSession(to.sessionId);
+      if (to.kind === "work") return openWorkDetail(to.workId);
+      // No Work: a live Worker's terminal, or the conversation of one that ran here, is what there is to read.
+      if (row.live || !row.remote) return openSession(to.sessionId);
+      // An ended Worker of another computer: its row now says so (deadEnd), with the way to that computer.
     } catch {
-      notes.set({ ...notes(), [row.sessionId]: `Couldn't ask ${current()?.name || "the computer"} for its Work. Tap to try again.` });
+      if (!alive || tap !== taps || untracked(current)?.id !== server) return;
+      notes.set({ ...notes(), [row.sessionId]: `Couldn't ask ${current()?.name || "the computer in use"} for its Work.` });
     } finally {
-      opening.set("");
+      if (tap === taps) opening.set("");
     }
   }
 
-  const WorkRow = (p: { row: ComputerWorkRow }) => (
-    <View>
-      <Row testID={`computer-work-${p.row.sessionId}`} lead={tile(leadOf(p.row))} title={p.row.title}
-        subtitle={p.row.doing ? `${p.row.state} · ${p.row.doing}` : p.row.state} subtitleOneLine subtitleTone={TONE[p.row.tone]}
-        reading={opening() === p.row.sessionId} chevron={opening() !== p.row.sessionId}
-        accessibilityLabel={[p.row.title, p.row.state].join(", ")} accessibilityHint={p.row.workId ? "Opens its Work" : "Opens its Work, or its Session when it has none"}
-        onPress={() => void open(p.row)} />
-      <If when={notes()[p.row.sessionId]}><View class="gap-2 px-4 pb-3">
-        <Text testID={`computer-work-${p.row.sessionId}-note`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[p.row.sessionId]}</Text>
-        {/* Its terminal is there: opening it makes that computer the one in use, so the button says so. */}
-        <If when={elsewhere()[p.row.sessionId]}>{(there) => <View class="flex-row">
-          <RowButton testID={`computer-work-${p.row.sessionId}-there`} label={`Switch to ${there().name || "it"} and open`} onPress={() => openNotificationLink(`mewla://sessions/${encodeURIComponent(p.row.sessionId)}?serverId=${encodeURIComponent(there().id)}`)} />
-        </View>}</If>
-      </View></If>
-    </View>
-  );
+  const WorkRow = (p: { row: ComputerWorkRow }) => {
+    const ended = () => deadEnd(p.row);
+    const there = () => (ended() ? pairedWith(p.row) : null);
+    const cur = () => current()?.name || "the computer in use";
+    const where = () => list().find((w) => w.id === p.row.sessionId)?.computer || "the computer it ran on";
+    return (
+      <View>
+        <Row testID={`computer-work-${p.row.sessionId}`} lead={tile(leadOf(p.row))} title={p.row.title}
+          subtitle={p.row.doing ? `${p.row.state} · ${p.row.doing}` : p.row.state} subtitleOneLine subtitleTone={TONE[p.row.tone]}
+          reading={opening() === p.row.sessionId} chevron={!ended() && opening() !== p.row.sessionId}
+          accessibilityLabel={[p.row.title, p.row.state].join(", ")}
+          accessibilityHint={ended() ? undefined : p.row.asks === "agent" ? "Opens its terminal" : "Opens its Work, or its Session when it has none"}
+          onPress={ended() ? undefined : () => void open(p.row)} />
+        <If when={notes()[p.row.sessionId]}><View class="flex-row items-center gap-3 px-4 pb-3">
+          <Text testID={`computer-work-${p.row.sessionId}-note`} class="min-w-0 flex-1 text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[p.row.sessionId]}</Text>
+          <RowButton testID={`computer-work-${p.row.sessionId}-retry`} label="Try again" onPress={() => void open(p.row)} />
+        </View></If>
+        {/* Its terminal ended on the other computer, and the computer in use has no Work for it. */}
+        <If when={ended()}><View class="flex-row items-center gap-3 px-4 pb-3">
+          <Text testID={`computer-work-${p.row.sessionId}-where`} class="min-w-0 flex-1 text-sub text-muted-foreground">{sessionWorks().support === "unsupported"
+            ? `Update ${cur()} to open the Work of Workers on ${where()}.`
+            : there() ? `Its conversation is on ${where()}.` : `Its conversation is on ${where()}. Pair ${where()} with this app to read it.`}</Text>
+          <If when={there()}>{(s) => <RowButton testID={`computer-work-${p.row.sessionId}-there`} label={`Open on ${s().name || "it"}`} accessibilityLabel={`Use ${s().name || "it"} and open this Worker there`}
+            onPress={() => openNotificationLink(`mewla://sessions/${encodeURIComponent(p.row.sessionId)}?serverId=${encodeURIComponent(s().id)}`)} />}</If>
+        </View></If>
+      </View>
+    );
+  };
 
   const load = () => entry()?.peer?.load;
   const sampled = () => {
@@ -190,6 +227,12 @@ export function ComputerDetail(props: { computerKey: string }) {
         <If when={rows().working.length}><Section title="Working" testID="computer-detail-working">
           <Each of={rows().working} key={(row) => row.sessionId}>{(row) => <WorkRow row={row()} />}</Each>
         </Section></If>
+        <If when={rows().back.length}><Section title="Back" testID="computer-detail-back">
+          <Each of={rows().back} key={(row) => row.sessionId}>{(row) => <WorkRow row={row()} />}</Each>
+        </Section></If>
+        <If when={rows().failed.length}><Section title="Failed" testID="computer-detail-failed">
+          <Each of={rows().failed} key={(row) => row.sessionId}>{(row) => <WorkRow row={row()} />}</Each>
+        </Section></If>
         <If when={rows().finished.length}><Section testID="computer-detail-finished">
           <Row testID="computer-detail-finished-toggle" title={`Finished · ${rows().finished.length}`} expanded={finished()}
             trailing={<Text class="text-sub text-muted-foreground">{finished() ? "Hide" : "Show"}</Text>}
@@ -199,7 +242,6 @@ export function ComputerDetail(props: { computerKey: string }) {
         <If when={!list().length && e().reach !== "direct" && e().reach !== "none"}><Section testID="computer-detail-no-work">
           <Row title="No Work from Brain on it" />
         </Section></If>
-        <If when={sessionWorks().support === "unsupported" && list().length}><View class="mt-2 px-4"><Text testID="computer-detail-old" class="text-caption text-muted-foreground">{`Update ${current()?.name || "the computer in use"} to open finished Work from here.`}</Text></View></If>
 
         {/* Its load: one line, the tiles under it. Only what it said while online; nothing from before. */}
         <If when={load()}>{(l) => <Section testID="computer-detail-resources">

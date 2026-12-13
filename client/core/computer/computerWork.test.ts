@@ -17,19 +17,26 @@ describe("A Worker's row on its computer's page", () => {
     expect(shownWorkerName({ id: "rw-1", name: "" })).toBe("Worker");
   });
 
-  test("says the agent's end and Brain's verdict apart, never from its summary", () => {
+  test("says the Work's state first and its agent's after, never from its summary", () => {
     // The summary says tests fail: the row does not read it. Its Work is what says where it stands.
     // The Work's word is its own page's (core/work/surface.ts): Done, Reviewing, Ready, Waiting.
-    expect(computerWorkRow(worker({}), work({ status: "done" }))).toMatchObject({ group: "finished", state: "Done", tone: "ok", workId: "w-looper" });
-    expect(computerWorkRow(worker({}), work({ status: "waiting", reviewing: true, label: "Reviewing" }))).toMatchObject({ state: "Agent finished · Reviewing", tone: "off" });
-    expect(computerWorkRow(worker({}), work({ status: "waiting", label: "Ready" }))).toMatchObject({ state: "Agent finished · Ready" });
-    expect(computerWorkRow(worker({ status: "failed" }), work({ status: "running", label: "Working" }))).toMatchObject({ state: "Agent failed · Working", tone: "failed" });
+    expect(computerWorkRow(worker({}), work({ status: "done" }))).toMatchObject({ group: "finished", state: "Done", tone: "ok", workId: "w-looper", live: false, remote: true });
+    expect(computerWorkRow(worker({}), work({ status: "waiting", reviewing: true, label: "Reviewing" }))).toMatchObject({ group: "back", state: "Reviewing · agent finished", tone: "off" });
+    expect(computerWorkRow(worker({}), work({ status: "waiting", label: "Ready" }))).toMatchObject({ group: "back", state: "Ready · agent finished" });
+    // A failed agent on an open Work is not folded away: it stays with what came back, in red.
+    expect(computerWorkRow(worker({ status: "failed" }), work({ status: "running", label: "Working" }))).toMatchObject({ group: "back", state: "Working · agent failed", tone: "failed" });
+    expect(computerWorkRow(worker({ status: "failed" }), work({ status: "running", label: "Failed" }))).toMatchObject({ group: "failed", state: "Failed · agent failed" });
+    expect(computerWorkRow(worker({ status: "failed" }), work({ status: "done", label: "Done" }))).toMatchObject({ group: "finished", state: "Done · agent failed", tone: "ok" });
     expect(computerWorkRow(worker({}), work({ status: "cancelled", label: "Cancelled" }))).toMatchObject({ state: "Cancelled" });
+    // The computer said it serves no Work (null); not known yet (undefined) says only what its agent did.
+    expect(computerWorkRow(worker({}), null)).toMatchObject({ state: "Ended · no Work", group: "finished" });
     expect(computerWorkRow(worker({}), undefined)).toMatchObject({ state: "Agent finished", group: "finished" });
+    expect(computerWorkRow(worker({ status: "failed" }), null)).toMatchObject({ state: "Agent failed · no Work", group: "failed", tone: "failed" });
+    expect(computerWorkRow(worker({ status: "failed" }), undefined)).toMatchObject({ state: "Agent failed", group: "failed" });
     expect(computerWorkRow(worker({}), undefined).doing).toBeUndefined();
   });
 
-  test("puts what asks the person first, then what runs (with one line of what it does), then what ended", () => {
+  test("puts what asks the person first, then what runs, what came back, what failed, and what ended", () => {
     const rows = computerWorkRows([
       worker({ id: "a", status: "done", updated_at: 3 }),
       worker({ id: "b", status: "running", summary: "Writing the replay test\nsecond line", updated_at: 2 }),
@@ -37,13 +44,15 @@ describe("A Worker's row on its computer's page", () => {
       worker({ id: "e", status: "blocked", updated_at: 0 }),
       worker({ id: "d", status: "done", updated_at: 4 }),
       worker({ id: "f", status: "done", updated_at: 0 }),
-    ], (id) => (id === "d" ? work({ sessionId: "d", status: "waiting", label: "Needs you" }) : id === "f" ? work({ sessionId: "f", status: "needs_input", label: "Reviewing" }) : undefined));
-    expect(rows.needs.map((r) => r.sessionId)).toEqual(["d", "c"]);
-    expect(rows.needs.map((r) => r.state)).toEqual(["Brain asks you", "Its agent asks you"]);
+      worker({ id: "g", status: "failed", updated_at: 5 }),
+    ], (id) => (id === "d" ? work({ sessionId: "d", status: "waiting", label: "Needs you" }) : id === "f" ? work({ sessionId: "f", status: "needs_input", label: "Reviewing" }) : null));
+    expect(rows.needs.map((r) => [r.sessionId, r.state, r.asks])).toEqual([["d", "Brain asks you", "brain"], ["c", "Its agent asks you", "agent"]]);
     // Blocked is the Worker's word to Brain, not a question for the person.
-    expect(rows.working).toMatchObject([{ sessionId: "b", state: "Working", doing: "Writing the replay test" }, { sessionId: "e", state: "Blocked · Brain is on it" }]);
-    // A Worker's request (needs_input) is Brain's to resolve: Reviewing, not a question for the person.
-    expect(rows.finished.map((r) => [r.sessionId, r.state])).toEqual([["a", "Agent finished"], ["f", "Agent finished · Reviewing"]]);
+    expect(rows.working).toMatchObject([{ sessionId: "b", state: "Working", doing: "Writing the replay test", live: true }, { sessionId: "e", state: "Blocked · Brain is on it" }]);
+    // A Worker's request (needs_input) is Brain's to resolve: Reviewing, back from the Worker, not a question.
+    expect(rows.back.map((r) => [r.sessionId, r.state])).toEqual([["f", "Reviewing · agent finished"]]);
+    expect(rows.failed.map((r) => r.sessionId)).toEqual(["g"]);
+    expect(rows.finished.map((r) => [r.sessionId, r.state])).toEqual([["a", "Ended · no Work"]]);
   });
 });
 
