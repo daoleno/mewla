@@ -24,10 +24,13 @@ let opened = 0;
 // is refused (nothing listens there); `app.host.send("app.refuseSockets", [...])` changes the list (a daemon that came up).
 let refuse = (host.params as { refuseSockets?: string[] }).refuseSockets ?? [];
 host.on<string[]>("app.refuseSockets", (list) => void (refuse = list ?? []));
+// `host: { params: { daemons: { "127.0.0.1:2/": {...} } } }`: another computer of its own, answering a socket to an
+// address containing that key (two paired computers with different Sessions); every other address is `daemon`'s.
+const others = Object.entries((host.params as { daemons?: Record<string, FakeDaemonState> }).daemons ?? {}).map(([part, state]) => [part, new FakeDaemon(state)] as const);
 installPlatform({ ...platform(), openSocket: (url: string) => {
   void Storage.setItem("fake:sockets", String(++opened));
   if (refuse.some((part) => url.includes(part))) return daemon.refused();
-  return daemon.open();
+  return (others.find(([part]) => url.includes(part))?.[1] ?? daemon).open();
 } });
 // `host: { params: { appUpdate: {...} } }`: this app's update stands so (the event `app.appUpdate` moves it); presses post `app.appUpdatePressed`.
 const appUpdateParam = (host.params as { appUpdate?: AppUpdateState }).appUpdate;
