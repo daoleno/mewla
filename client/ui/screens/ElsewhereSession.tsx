@@ -1,16 +1,16 @@
-import { Text, untracked, View } from "nsh";
+import { effect, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { serverForComputer } from "../../core/settings/computerTeam";
 import { workerComputerLabel } from "../../core/sessions/workerPresentation";
 import { listTime } from "../../core/sessions/listRow";
 import type { Worker } from "../../core/sessions/workers";
 import { endedSessionHint } from "../../core/session/endedSessions";
-import { current, resumeConnection, servers } from "../session";
+import { connection, current, resumeConnection, servers } from "../session";
 import { BusyPlace, StateView } from "../kit/wait";
 import { openNotificationLink } from "../push/push";
 import { NavPage } from "../shell/NavPage";
 import { nav, openWorkDetail } from "../shell/nav";
-import { sessionWorkOf } from "../computer/sessionWorks";
+import { answeredNow, askSessionWorks, sessionWorkOf } from "../computer/sessionWorks";
 import { pairsHere, switchName } from "../computer/computers";
 
 const live = (worker: Worker) => worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
@@ -70,10 +70,19 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
   };
   // The switch names where it goes (the computer's id when another has its name), and carries where it came from and
   // the Work there, so a Session with nothing to read on that computer leads back (Session's `nothingHere`).
-  const openThere = () => {
+  // Its Work, asked of the computer in use once it is connected (a Worker opened by a link or from the Sessions list):
+  // for Open its Work, and for the way back from the computer Open on switches to.
+  effect(() => {
+    if (connection() !== "connected") return;
+    untracked(() => { if (!answeredNow(props.id)) void askSessionWorks([props.id]).catch(() => {}); });
+  });
+  const openThere = async () => {
     const server = untracked(target);
     if (!server) return;
     const from = untracked(current)?.id;
+    // Pressed before the answer came: it is asked first (a failure leaves the way back to this Worker on that computer).
+    if (!untracked(() => answeredNow(props.id))) await askSessionWorks([props.id]).catch(() => {});
+    if (untracked(current)?.id !== from) return;
     const workId = untracked(() => sessionWorkOf(props.id))?.workId;
     const back = `${from ? `&from=${encodeURIComponent(from)}` : ""}${from && workId ? `&work=${encodeURIComponent(workId)}` : ""}`;
     openNotificationLink(`mewla://sessions/${encodeURIComponent(props.id)}?serverId=${encodeURIComponent(server.id)}${back}`);
@@ -96,7 +105,7 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
         )}</If>
         <If when={target()} else={<If when={!ended() && computer()}><Text class="text-sub text-muted-foreground text-center">{pairsHere() ? `Pair ${computer()} with this app to see its terminal and screen.` : `Its terminal and screen are in Mewla on ${computer()}.`}</Text></If>}>{(server) => (
           <View class="items-center gap-1">
-            <Button testID="session-elsewhere-open" accessibilityLabel={`Switch this app to ${switchName(server())} and open this Worker there`} onPress={openThere}
+            <Button testID="session-elsewhere-open" accessibilityLabel={`Switch this app to ${switchName(server())} and open this Worker there`} onPress={() => void openThere()}
               class={`rounded-full px-5 py-2.5 active:opacity-80 ${work() ? "bg-card" : "bg-primary"}`}>
               <Text class={`text-sub font-semibold ${work() ? "" : "text-primary-foreground"}`}>{`Open on ${computer()}`}</Text>
             </Button>
