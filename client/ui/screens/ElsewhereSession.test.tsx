@@ -75,3 +75,88 @@ describe("A Worker link by the id another computer's Brain gave it", () => {
     expect(app.texts().some((t) => t.includes("ended on another computer"))).toBe(false);
   }, 30_000);
 });
+
+/**
+ * computers round 5 (REVIEW-3d5bd004a): "Open on Lab-Mini" landed on that computer's Session, which said "Ready, send a
+ * message to start" for a Worker that had ended, and Back led to its Brain. A Session run here for another computer's
+ * Brain that ended with nothing to show says so, and leads back to the computer and Work the switch came from.
+ */
+describe("A Session run here for another computer's Brain, after its agent ended", () => {
+  const at = "2026-12-14T01:00:00.000Z";
+  const ts = (i: number) => new Date(Date.UTC(2026, 11, 14, 1, 0, i)).toISOString();
+  const say = (i: number, body: string) => ({ id: `m${i}`, seq: i, kind: i % 2 ? "assistant_message" : "user_message", role: i % 2 ? "assistant" : "user", timestamp: ts(i), body });
+  const lent = (over: Record<string, unknown> = {}) => ({ id: "mh-caad", name: "gate-a4", cwd: "/srv/rig", command: "claude", status: "done", delegated: true, lent_to: "Desk", lent_id: "rw-3ba3", started_at: at, updated_at: at, ...over });
+  const gate = { work_id: "w-gate", revision: 2, title: "Gate on the Mini", status: "done", created_at: at, updated_at: at,
+    worker_sessions: [{ session_id: "rw-3ba3", name: "gate-a4", provider: "claude", state: "done", live: false, joined_at: at, ended_at: at, updated_at: at }],
+    thread: [{ id: "r1", kind: "worker", at, session_id: "rw-3ba3", name: "gate-a4", state: "done", text: "R-G gate report. L-G its last line." }] };
+  // Desk (current), Lab (the Mini it ran on) and a decoy that is also called Desk.
+  const three = { ...paired, "mewla:v3:servers": JSON.stringify([
+    { id: "s1", name: "Desk", url: "ws://127.0.0.1:1/ws", daemonId: "a".repeat(64), daemonPublicKey: "b".repeat(64) },
+    { id: "s2", name: "Lab", url: "ws://127.0.0.1:2/ws", daemonId: "c".repeat(64), daemonPublicKey: "d".repeat(64) },
+    { id: "s3", name: "Desk", url: "ws://127.0.0.1:3/ws", daemonId: "e".repeat(64), daemonPublicKey: "f".repeat(64) },
+  ]) };
+  const NEVER = ["Ready", "Send a message to start."];
+
+  test("with an empty chat: nothing to read, said so; no invitation to start; back to its Work on the right Desk", async () => {
+    const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [lent({ provider: "claude" })], conversations: { "mh-caad": [] }, closed_work: [gate] }), storage: three, platform: "android", network: expoTokenService });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    // The switch "Open on Lab" makes: to Lab, from Desk (s1) and its Work there.
+    await app.host.send("links.open", { url: "mewla://sessions/rw-3ba3?serverId=s2&from=s1&work=w-gate" });
+    await app.waitFor("id:session-nothing-here", { timeout: 10_000 });
+    expect(app.storage()["mewla:v1:current_server_id"]).toBe("s2");
+    expect(app.texts()).toContain("Nothing to read here");
+    expect(app.texts().filter((t) => NEVER.includes(t))).toEqual([]);
+    expect(app.shows("id:composer")).toBe(false);
+    // The Desk it came from, told from the other Desk by its id; never guessed from the name it was lent to.
+    expect(app.texts()).toContain("Back to its Work on Desk · ID aaaaaa");
+    await app.press("id:session-nothing-back");
+    await app.waitFor("id:work-detail", { timeout: 10_000 });
+    expect(app.storage()["mewla:v1:current_server_id"]).toBe("s1");
+    await app.waitUntil(() => app.texts().some((t) => t.includes("L-G its last line.")), { timeout: 5_000 });
+  }, 40_000);
+
+  test("with no chat at all (a terminal agent): the same page, no empty terminal; with no origin, All Sessions", async () => {
+    const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [lent({ command: "bash" })] }), storage: paired, platform: "android", network: expoTokenService });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/rw-3ba3" });
+    await app.waitFor("id:session-nothing-here", { timeout: 10_000 });
+    expect(app.shows("id:session-nothing-back")).toBe(false);
+    await app.press("id:session-nothing-all");
+    await app.waitFor("id:sessions", { timeout: 10_000 });
+  }, 30_000);
+
+  test("with its conversation: the conversation, as any Session's; nothing said over it", async () => {
+    const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [lent({ provider: "claude" })], conversations: { "mh-caad": [say(0, "Run the gate."), say(1, "H-1 the gate ran green.")] } }), storage: paired, platform: "android", network: expoTokenService });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/rw-3ba3?from=s1" });
+    await app.waitFor("text:H-1 the gate ran green.", { timeout: 10_000 });
+    expect(app.shows("id:session-nothing-here")).toBe(false);
+  }, 30_000);
+
+  test("still running: its Session as ever (the composer, no page over it)", async () => {
+    const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [lent({ provider: "claude", status: "running" })], conversations: { "mh-caad": [] } }), storage: paired, platform: "android", network: expoTokenService });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/rw-3ba3" });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.wait(800);
+    expect(app.shows("id:session-nothing-here")).toBe(false);
+  }, 30_000);
+
+  test("its Open on names the computer it switches to, by id beside a same-name decoy, and switches to that one", async () => {
+    const proxy = { id: "rw-9", name: "gate-9 (rw-9)", cwd: "/srv/rig", command: "claude", status: "done", delegated: true, computer: "Lab", computer_id: "c".repeat(64), started_at: at, updated_at: at };
+    const twins = { ...paired, "mewla:v3:servers": JSON.stringify([
+      { id: "s1", name: "Desk", url: "ws://127.0.0.1:1/ws", daemonId: "a".repeat(64), daemonPublicKey: "b".repeat(64) },
+      { id: "s2", name: "Lab", url: "ws://127.0.0.1:2/ws", daemonId: "c".repeat(64), daemonPublicKey: "d".repeat(64) },
+      { id: "s3", name: "Lab", url: "ws://127.0.0.1:3/ws", daemonId: "e".repeat(64), daemonPublicKey: "f".repeat(64) },
+    ]) };
+    const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [proxy] }), storage: twins, platform: "android", network: expoTokenService });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/rw-9" });
+    await app.waitFor("id:session-elsewhere-open", { timeout: 10_000 });
+    expect(app.texts()).toContain("Switches this app to Lab · ID cccccc");
+    await app.press("id:session-elsewhere-open");
+    await app.waitUntil(() => app.storage()["mewla:v1:current_server_id"] !== "s1", { timeout: 8_000 });
+    expect(app.storage()["mewla:v1:current_server_id"]).toBe("s2");
+  }, 30_000);
+});
+

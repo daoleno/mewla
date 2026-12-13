@@ -73,7 +73,11 @@ under **Last summary**: a line it wrote of itself, not its report. Then where
 more may be: its conversation on that computer, if that computer kept it, with
 **Open on** that computer when this app is paired with it. A Worker's terminal that ended
 on another computer never opens blank; its page says where it ran and offers
-its Work. A link by the id this computer's Brain gave a Worker it ran on
+its Work. **Open on** says which computer it switches this app to, with the
+start of its id when another has its name. There, a Session that computer ran
+for another computer's Brain, ended and left nothing to read says so, with a
+way back to its Work on the computer it came from (else **All Sessions**),
+never an empty chat or terminal. A link by the id this computer's Brain gave a Worker it ran on
 another computer opens, on that other computer, the Session it lists under
 its own id. Until the computer's list is in, the page says it is finding it
 (slow, no answer and offline each with **Try again**). An id the list lacks

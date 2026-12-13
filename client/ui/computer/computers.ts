@@ -103,6 +103,13 @@ export function currentDiagnosis(): string | undefined {
   return currentRelayDiagnosis() || issue?.title || problem() || undefined;
 }
 
+/** A paired computer as a switch to it names it: its name, with the start of its id when another has that name. */
+export function switchName(server: StoredServer): string {
+  const name = server.name || "it";
+  const tag = computerTwins()[serverKey(server)];
+  return tag ? `${name} · ${tag}` : name;
+}
+
 /**
  * The computers this app knows of by name (paired with it, or reached by the one in use) that share a name with
  * another: the start of each one's id, by page key, said beside the name on its row and its page.

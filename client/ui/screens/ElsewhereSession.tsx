@@ -11,6 +11,7 @@ import { openNotificationLink } from "../push/push";
 import { NavPage } from "../shell/NavPage";
 import { nav, openWorkDetail } from "../shell/nav";
 import { sessionWorkOf } from "../computer/sessionWorks";
+import { switchName } from "../computer/computers";
 
 const live = (worker: Worker) => worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
 
@@ -65,9 +66,15 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
     if (computer()) return `Its agent ended, so it has no terminal. Pair ${computer()} with this app to read its conversation there, if it was kept.`;
     return "Its agent ended, so it has no terminal.";
   };
+  // The switch names where it goes (the computer's id when another has its name), and carries where it came from and
+  // the Work there, so a Session with nothing to read on that computer leads back (Session's `nothingHere`).
   const openThere = () => {
     const server = untracked(target);
-    if (server) openNotificationLink(`mewla://sessions/${encodeURIComponent(props.id)}?serverId=${encodeURIComponent(server.id)}`);
+    if (!server) return;
+    const from = untracked(current)?.id;
+    const workId = untracked(() => sessionWorkOf(props.id))?.workId;
+    const back = `${from ? `&from=${encodeURIComponent(from)}` : ""}${from && workId ? `&work=${encodeURIComponent(workId)}` : ""}`;
+    openNotificationLink(`mewla://sessions/${encodeURIComponent(props.id)}?serverId=${encodeURIComponent(server.id)}${back}`);
   };
   return (
     <NavPage title={name()} testID="session-elsewhere">
@@ -85,12 +92,15 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
             <Text class="text-sub font-semibold text-primary-foreground">Open its Work</Text>
           </Button>
         )}</If>
-        <If when={target()} else={<If when={!ended() && computer()}><Text class="text-sub text-muted-foreground text-center">{`Pair ${computer()} with this app to see its terminal and screen.`}</Text></If>}>
-          <Button testID="session-elsewhere-open" accessibilityLabel={`Use ${computer()} and open this Worker there`} onPress={openThere}
-            class={`rounded-full px-5 py-2.5 active:opacity-80 ${work() ? "bg-card" : "bg-primary"}`}>
-            <Text class={`text-sub font-semibold ${work() ? "" : "text-primary-foreground"}`}>{`Open on ${computer()}`}</Text>
-          </Button>
-        </If>
+        <If when={target()} else={<If when={!ended() && computer()}><Text class="text-sub text-muted-foreground text-center">{`Pair ${computer()} with this app to see its terminal and screen.`}</Text></If>}>{(server) => (
+          <View class="items-center gap-1">
+            <Button testID="session-elsewhere-open" accessibilityLabel={`Switch this app to ${switchName(server())} and open this Worker there`} onPress={openThere}
+              class={`rounded-full px-5 py-2.5 active:opacity-80 ${work() ? "bg-card" : "bg-primary"}`}>
+              <Text class={`text-sub font-semibold ${work() ? "" : "text-primary-foreground"}`}>{`Open on ${computer()}`}</Text>
+            </Button>
+            <Text testID="session-elsewhere-switch" class="text-caption text-muted-foreground text-center">{`Switches this app to ${switchName(server())}`}</Text>
+          </View>
+        )}</If>
       </View>
     </NavPage>
   );

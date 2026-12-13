@@ -176,7 +176,7 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
         askSessionWorks([route.workerId], { again: true }).then(() => asked.set(sessionWorkOf(route.workerId) ? "" : "none"), () => asked.set("failed"));
       };
       effect(() => { if (resolved() && unlisted() && connection() === "connected" && untracked(asked) === "") untracked(ask); });
-      const session = () => <Session nav={nav} workerId={untracked(found)?.id ?? route.workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} />;
+      const session = () => <Session nav={nav} workerId={untracked(found)?.id ?? route.workerId} hint={route.hint} brain={route.brain} from={route.from} active={() => on.top(index())} />;
       return (
         <If when={resolved()} else={<SessionLooking />}>
           {() => (

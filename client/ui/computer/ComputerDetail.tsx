@@ -15,7 +15,7 @@ import { connection, current, servers, switchTo, workers } from "../session";
 import { goHome, nav, openSession, openWorkDetail } from "../shell/nav";
 import { clock } from "../calendar/clock";
 import { openNotificationLink } from "../push/push";
-import { computersView, computerTwins, otherState, when } from "./computers";
+import { computersView, computerTwins, otherState, switchName, when } from "./computers";
 import { daemon } from "../more/daemon";
 import { answeredNow, askSessionWorks, connectCount, destinationOf, sessionWorkOf, sessionWorks, sessionWorksGeneration } from "./sessionWorks";
 
@@ -227,8 +227,8 @@ export function ComputerDetail(props: { computerKey: string }) {
           <Text testID={`computer-work-${p.row.sessionId}-where`} class="min-w-0 flex-1 text-sub text-muted-foreground">{sessionWorks().support === "unsupported"
             ? `Update ${cur()} to open the Work of Workers on ${where()}.`
             : [said() ? "" : `${cur()} has nothing it wrote.`, there() ? `Its conversation is on ${where()} if it was kept there.` : `Pair ${where()} with this app to read its conversation there, if it was kept.`].filter(Boolean).join(" ")}</Text>
-          <If when={there()}>{(s) => <RowButton testID={`computer-work-${p.row.sessionId}-there`} label={`Open on ${s().name || "it"}`} accessibilityLabel={`Use ${s().name || "it"} and open this Worker there`}
-            onPress={() => openNotificationLink(`mewla://sessions/${encodeURIComponent(p.row.sessionId)}?serverId=${encodeURIComponent(s().id)}`)} />}</If>
+          <If when={there()}>{(s) => <RowButton testID={`computer-work-${p.row.sessionId}-there`} label={`Open on ${switchName(s())}`} accessibilityLabel={`Switch this app to ${switchName(s())} and open this Worker there`}
+            onPress={() => openNotificationLink(`mewla://sessions/${encodeURIComponent(p.row.sessionId)}?serverId=${encodeURIComponent(s().id)}${current() ? `&from=${encodeURIComponent(current()!.id)}` : ""}`)} />}</If>
         </View></If>
       </View>
     );
