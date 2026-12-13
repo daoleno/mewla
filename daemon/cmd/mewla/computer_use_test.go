@@ -237,3 +237,25 @@ func TestComputerTextsPerSystem(t *testing.T) {
 		t.Error("each system's text says how it works there")
 	}
 }
+
+// REVIEW-8b48a13f0 2: a grant waiting for Mewla to start again is not "Mewla needs it" in the computer's line (agents
+// and the command line read it); after an update it does not say given.
+func TestComputerLineSaysAGrantWaitsForARestart(t *testing.T) {
+	line := func(state, why string) agentuse.ComputerStatus {
+		return computerLine(nil, screen.Capability{Supported: true, Permissions: []screen.Permission{
+			{ID: "screen_recording", Name: "Screen Recording", State: state, RestartFor: why, CanOpen: true},
+		}}, screen.ErrPermissions)
+	}
+	for _, c := range []struct{ state, why, want string }{
+		{"restart", "grant", "Screen Recording is allowed on this computer; agents can use the screen once Mewla restarts."},
+		{"restart", "update", "Mewla was updated on this computer; it reads Screen Recording once Mewla restarts."},
+		{"restart", "", "Agents can use the screen once Mewla restarts on this computer."},
+		{"off", "", "Mewla needs Screen Recording on this computer for agents to use the screen."},
+		{"missing", "", "Mewla needs Screen Recording on this computer for agents to use the screen."},
+	} {
+		got := line(c.state, c.why)
+		if got.State != agentuse.ComputerPermission || got.Summary != c.want || got.Fix != agentuse.FixOpenSettings || got.Permission != "screen_recording" {
+			t.Errorf("%s/%s: %+v, want summary %q", c.state, c.why, got, c.want)
+		}
+	}
+}
