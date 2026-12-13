@@ -75,6 +75,20 @@ type codexEffortContract struct {
 var codexModelCatalog = sync.OnceValue(func() []CodexModelMetadata {
 	return []CodexModelMetadata{
 		{
+			// Mirrors Codex 0.177.4's own catalog (codex debug models --bundled):
+			// 272000 context, default low, text and image input. Its ultra and
+			// persistent efforts, and its audio input, are outside what Mewla
+			// admits for a Session, so they are not listed.
+			Slug: "gpt-6.3-astra", DisplayName: "GPT-6.3-Astra",
+			Envelope: CapabilityEnvelope{
+				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
+				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
+				Modalities: []string{ModalityText, ModalityImage},
+			},
+			Effort:     &codexEffortContract{ReasoningEffortLow, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
+			Provenance: ContractProvenanceCodexCatalog,
+		},
+		{
 			Slug: "gpt-5.6-sol", DisplayName: "GPT-5.6-Sol",
 			Envelope: CapabilityEnvelope{
 				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,

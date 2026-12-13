@@ -56,8 +56,8 @@ var curatedPresets = []presetSpec{
 		Protocol:       ProtocolOpenAIResponses,
 		AuthMode:       AuthModeBearerEnv,
 		CredentialEnv:  "OPENAI_API_KEY",
-		ClientModel:    map[string]string{ExecutorCodex: "gpt-5"},
-		BuiltinModels:  map[string]string{ExecutorCodex: "gpt-5"},
+		ClientModel:    map[string]string{ExecutorCodex: "gpt-6.3-astra"},
+		BuiltinModels:  map[string]string{ExecutorCodex: "gpt-6.3-astra"},
 	},
 	{
 		Public: ProviderPreset{
