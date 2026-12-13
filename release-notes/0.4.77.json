@@ -1,0 +1,8 @@
+{
+  "version": "0.4.77",
+  "date": "2026-12-14",
+  "highlights": [],
+  "fixes": [
+    "Mewla never presses Enter on an agent's own startup question, such as \"Trust this folder?\"."
+  ]
+}
