@@ -367,9 +367,11 @@ func TestRealCodexFirstMessageReachesTheUpstreamAsListed(t *testing.T) {
 }
 
 // `codex exec resume` runs the resumed thread on the model Codex would start
-// on (the person's config, else the model file's default), as it does
-// natively. On the route that is now the preset default, not the first model
-// of the file in id order (on OpenRouter: another vendor's).
+// on (the person's config, else the model file's default). On the route that
+// is now the preset default, not the first model of the file in id order (on
+// OpenRouter: another vendor's). Natively Codex first compacts the history on
+// the old model when the two models' comp_hash differ; the route's model file
+// carries no comp_hash, so on the route the history moves over uncompacted.
 func TestRealCodexResumeRunsOnTheStartingModel(t *testing.T) {
 	for _, tc := range []struct {
 		name, preset string

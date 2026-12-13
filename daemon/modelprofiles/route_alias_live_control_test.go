@@ -206,3 +206,34 @@ func TestNaturalStartOnThePlaceholderModelIsPinnedFromTheThread(t *testing.T) {
 		t.Fatalf("upstream received %v", calls)
 	}
 }
+
+// A thread at the model's default effort: Codex sends that model's own
+// default (Astra's "low"), and it reaches the upstream as Codex sent it. Any
+// other effort the binding does not hold is still stale and removed.
+func TestModelDefaultEffortReachesTheUpstreamAndAStaleOneDoesNot(t *testing.T) {
+	r := liveAliasRouteFor(t, []string{"openai/gpt-5", "openai/gpt-6.3-astra"})
+	r.followNativeThread("openai/gpt-6.3-astra", "")
+	for _, effort := range []string{"low", "xhigh"} {
+		if status, body := convergePost(t, r.base, `{"model":"openai/gpt-6.3-astra","reasoning":{"effort":"`+effort+`"},`+liveTurn(effort)+`}`); status != http.StatusOK {
+			t.Fatalf("%s: status=%d %s", effort, status, body)
+		}
+	}
+	calls := r.calls()
+	if len(calls) != 2 {
+		t.Fatalf("upstream received %v", calls)
+	}
+	got := func(i int) string {
+		reasoning, _ := calls[i]["reasoning"].(map[string]any)
+		effort, _ := reasoning["effort"].(string)
+		return effort
+	}
+	if got(0) != "low" {
+		t.Fatalf("the model's default effort was dropped: %v", calls[0])
+	}
+	if got(1) != "" {
+		t.Fatalf("a stale effort reached the upstream: %v", calls[1])
+	}
+	if runtime, _ := r.owner.ThreadRuntime("live-alias"); runtime.ModelID != "openai/gpt-6.3-astra" || runtime.ReasoningEffort != "" {
+		t.Fatalf("runtime=%+v", runtime)
+	}
+}

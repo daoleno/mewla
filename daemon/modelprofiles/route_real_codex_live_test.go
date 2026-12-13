@@ -210,7 +210,7 @@ func checkLane(t *testing.T, steps []laneStep, want []upstreamTurn) {
 		t.Fatalf("steps %d, want %d", len(steps), len(want))
 	}
 	for i, step := range steps {
-		if step.Upstream.Model != want[i].Model || (want[i].Effort != "*" && step.Upstream.Effort != want[i].Effort) {
+		if step.Upstream != want[i] {
 			t.Errorf("%s: upstream received %v, want %v", step.Name, step.Upstream, want[i])
 		}
 		// Mewla's sheet shows the model the upstream was asked for.
@@ -237,8 +237,8 @@ func TestRealCodexLiveSessionOnOpenRouterNatural(t *testing.T) {
 		t.Errorf("Codex's own list offers Astra as %v, want once as openai/gpt-6.3-astra", got)
 	}
 	checkLane(t, steps, []upstreamTurn{
-		{"openai/gpt-6.3-astra", "*"}, {"openai/gpt-6.3-astra", "*"},
-		{"openai/gpt-5.5", "high"}, {"openai/gpt-5.5", "medium"}, {"openai/gpt-5.5", "*"},
+		{"openai/gpt-6.3-astra", "low"}, {"openai/gpt-6.3-astra", "low"},
+		{"openai/gpt-5.5", "high"}, {"openai/gpt-5.5", "medium"}, {"openai/gpt-5.5", "medium"},
 	})
 }
 
@@ -250,7 +250,7 @@ func TestRealCodexLiveSessionOnOpenRouterConfigBareName(t *testing.T) {
 	}
 	checkLane(t, steps, []upstreamTurn{
 		{"openai/gpt-6.3-astra", "xhigh"}, {"openai/gpt-6.3-astra", "xhigh"},
-		{"openai/gpt-5.5", "high"}, {"openai/gpt-5.5", "medium"}, {"openai/gpt-5.5", "*"},
+		{"openai/gpt-5.5", "high"}, {"openai/gpt-5.5", "medium"}, {"openai/gpt-5.5", "medium"},
 	})
 }
 
@@ -261,8 +261,8 @@ func TestRealCodexLiveSessionOnOpenRouterWithoutAstra(t *testing.T) {
 		t.Errorf("Codex's own list offers an Astra the connection lacks: %v", got)
 	}
 	checkLane(t, steps, []upstreamTurn{
-		{"anthropic/claude-sonnet-4.6", "*"}, {"anthropic/claude-sonnet-4.6", "*"},
-		{"openai/gpt-5.5", "high"}, {"openai/gpt-5.5", "medium"}, {"openai/gpt-5.5", "*"},
+		{"anthropic/claude-sonnet-4.6", ""}, {"anthropic/claude-sonnet-4.6", ""},
+		{"openai/gpt-5.5", "high"}, {"openai/gpt-5.5", "medium"}, {"openai/gpt-5.5", "medium"},
 	})
 }
 
@@ -273,7 +273,7 @@ func TestRealCodexLiveSessionOnOpenAINatural(t *testing.T) {
 		t.Errorf("Codex's own list offers Astra as %v", got)
 	}
 	checkLane(t, steps, []upstreamTurn{
-		{"gpt-6.3-astra", "*"}, {"gpt-6.3-astra", "*"},
-		{"gpt-5.5", "high"}, {"gpt-5.5", "medium"}, {"gpt-5.5", "*"},
+		{"gpt-6.3-astra", "low"}, {"gpt-6.3-astra", "low"},
+		{"gpt-5.5", "high"}, {"gpt-5.5", "medium"}, {"gpt-5.5", "medium"},
 	})
 }

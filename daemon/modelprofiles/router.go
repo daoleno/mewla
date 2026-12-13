@@ -326,7 +326,8 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 		agentModel = requestModel
-		aliasedFrom := "" // the agent's own name for a model answered by its alias
+		aliasedFrom := ""                      // the agent's own name for a model answered by its alias
+		var servedEntries []ProviderModelEntry // the connection's list that served the model
 		if r.modelCatalog != nil || r.models != nil {
 			catalog := RouteModelCatalog{}
 			var catalogErr error
@@ -405,6 +406,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 					writeModelRefusal(w, requestModel, catalog.Connection, refreshErr != nil)
 					return
 				}
+				servedEntries = catalog.Entries
 			}
 		}
 
@@ -515,9 +517,12 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 						return
 					}
 				}
-			} else if requestEffortPresent {
+			} else if requestEffortPresent && !isModelDefaultEffort(servedEntries, requestModel, requestEffort) {
 				// An empty binding means the model's default effect. Remove a
 				// stale explicit effect rather than letting it mutate the Session.
+				// The model's own default is not stale: Codex sends it for a
+				// thread at the default (Astra's "low"), and without it the
+				// upstream would apply its API default instead.
 				rewritten, err = clearRequestEffort(rewritten)
 				if err != nil {
 					writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
@@ -1022,6 +1027,21 @@ func classifyUpstreamDoError(err error) (int, error) {
 		return http.StatusBadGateway, ErrUpstreamSSRF
 	}
 	return http.StatusBadGateway, ErrUpstreamInvalid
+}
+
+// isModelDefaultEffort reports whether effort is the default effort the
+// connection's list gives model.
+func isModelDefaultEffort(entries []ProviderModelEntry, model, effort string) bool {
+	effort = normalizeID(effort)
+	if effort == "" {
+		return false
+	}
+	for _, entry := range entries {
+		if normalizeSpace(entry.ID) == normalizeSpace(model) {
+			return normalizeID(entry.ReasoningEffortDefault) == effort
+		}
+	}
+	return false
 }
 
 // requestBodyDiffersFromBinding reports whether the request's model/effort
