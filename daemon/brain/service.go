@@ -147,6 +147,9 @@ type Service struct {
 	sessionConversationReaders map[string]*work.ProviderConversationReader
 
 	dispatchMu sync.Mutex
+	// laneRedrive is set while a lane pass an abort asked for is waiting to
+	// run (redriveHostLaneLater), so a burst of aborts queues one pass.
+	laneRedrive atomic.Bool
 
 	// judge decides undisposed Work (settle.go); nil leaves such Work as is.
 	judge WorkJudge
@@ -1002,9 +1005,32 @@ func (s *Service) AbortInputAdmission(sessionID, proposedTurnID, receipt, payloa
 	}
 	submission, abortErr := s.store.AbortInputAdmission(sessionID, proposedTurnID, receipt, payloadSHA256)
 	// The transport abort is evidence only. Re-drive the canonical lane in case
-	// another aggregate already has review work ready for the Host.
-	_, dispatchErr := s.ReconcileHostLane()
-	return submission, errors.Join(abortErr, dispatchErr)
+	// another aggregate already has review work ready for the Host, once the
+	// caller has let go: see redriveHostLaneLater.
+	s.redriveHostLaneLater()
+	return submission, abortErr
+}
+
+// redriveHostLaneLater runs one lane pass after the current holders let go.
+// An abort reaches the Service from inside the watcher's input serialization
+// for that Session, and an aborted Host delivery from inside the lane itself
+// (reconcileHostLaneLocked -> SubmitBrainHostInput -> abortBeforeMutation): a
+// pass there waits on a lock its own caller holds, for good (12-13 18:49 the
+// Brain lane stopped and every Chat message to Brain waited with a clock).
+func (s *Service) redriveHostLaneLater() {
+	if !s.laneRedrive.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		s.dispatchMu.Lock()
+		// Cleared once the lane is ours: an abort during this pass asks again.
+		s.laneRedrive.Store(false)
+		_, err := s.reconcileHostLaneLocked()
+		s.dispatchMu.Unlock()
+		if err != nil {
+			logger.Warn("Brain lane pass after an aborted input failed; the next wake retries", applog.Err(err))
+		}
+	}()
 }
 
 // Snapshot is the read-only client projection. Host continuity and activation
