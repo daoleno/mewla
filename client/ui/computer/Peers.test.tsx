@@ -93,6 +93,11 @@ describe("Computers the current one uses that this app is not paired with", () =
     expect(texts.indexOf("Allow Desk again in Mewla on Lab-Mini, in its settings.")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
     expect(app.shows("id:computer-detail-refused-pair")).toBe(false);
     expect(texts.some((t) => t.startsWith("Pair Lab-Mini"))).toBe(false);
+    // Nowhere on the page (REVIEW-3d5bd004a: its Connection still offered "Pair with this app"): Mewla on it is the way.
+    expect(texts.some((t) => t.includes("Pair with this app") || t.includes("Pair it with this app"))).toBe(false);
+    expect(app.shows("id:computer-detail-pair")).toBe(false);
+    expect(app.shows("id:computer-detail-direct")).toBe(true);
+    expect(texts).toContain("Its terminals and screen: in Mewla on Lab-Mini");
   }, 20_000);
 
   test("refused by one this app is paired with too: its settings, where the Allow is, come before the command", async () => {

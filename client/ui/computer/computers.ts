@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, signal, Storage, untracked } from "nsh";
+import { cleanup, computed, effect, platform, signal, Storage, untracked } from "nsh";
 import {
   decodeComputers, otherComputerState, peerOf, relayDiagnosis, whenWords,
   type ComputerConnection, type ComputersView, type OtherComputerState,
@@ -102,6 +102,12 @@ export function currentDiagnosis(): string | undefined {
   if (issue && issue.code !== "network_unreachable") return issue.title;
   return currentRelayDiagnosis() || issue?.title || problem() || undefined;
 }
+
+/**
+ * Whether this app can pair another computer here: a browser's page reaches only the computer that serves it
+ * (core/pairFlow.ts), so there the way to another computer is Mewla on that computer.
+ */
+export const pairsHere = (): boolean => platform.os !== "web";
 
 /** A paired computer as a switch to it names it: its name, with the start of its id when another has that name. */
 export function switchName(server: StoredServer): string {

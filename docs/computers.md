@@ -90,8 +90,9 @@ Under the Work, how this app reaches it (in use, paired, through the computer
 in use) and what it can do about it: **Use** switches to a paired one; Brain
 on the computer in use can run Workers on a computer it reaches and read its
 files; **Pair with this app** adds its terminals and screen. A browser served
-by a computer reaches only that computer, so **Use** and **Open on** are the
-phone's and the Mac app's. Its load (CPU, memory and disk in use, with when
+by a computer reaches only that computer and pairs no other, so **Use**,
+**Open on** and **Pair** are the phone's and the Mac app's; there the page
+points to Mewla on that computer instead. Its load (CPU, memory and disk in use, with when
 it was measured) is folded under **Resources**; an offline computer shows
 none. **Name, address, rules and access** holds its settings.
 

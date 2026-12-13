@@ -15,7 +15,7 @@ import { connection, current, servers, switchTo, workers } from "../session";
 import { goHome, nav, openSession, openWorkDetail } from "../shell/nav";
 import { clock } from "../calendar/clock";
 import { openNotificationLink } from "../push/push";
-import { computersView, computerTwins, otherState, switchName, when } from "./computers";
+import { computersView, computerTwins, otherState, pairsHere, switchName, when } from "./computers";
 import { daemon } from "../more/daemon";
 import { answeredNow, askSessionWorks, connectCount, destinationOf, sessionWorkOf, sessionWorks, sessionWorksGeneration } from "./sessionWorks";
 
@@ -226,7 +226,7 @@ export function ComputerDetail(props: { computerKey: string }) {
         <If when={ended()}><View class="flex-row items-center gap-3 px-4 pb-3">
           <Text testID={`computer-work-${p.row.sessionId}-where`} class="min-w-0 flex-1 text-sub text-muted-foreground">{sessionWorks().support === "unsupported"
             ? `Update ${cur()} to open the Work of Workers on ${where()}.`
-            : [said() ? "" : `${cur()} has nothing it wrote.`, there() ? `Its conversation is on ${where()} if it was kept there.` : `Pair ${where()} with this app to read its conversation there, if it was kept.`].filter(Boolean).join(" ")}</Text>
+            : [said() ? "" : `${cur()} has nothing it wrote.`, there() ? `Its conversation is on ${where()} if it was kept there.` : pairsHere() ? `Pair ${where()} with this app to read its conversation there, if it was kept.` : `Mewla on ${where()} has its conversation, if it was kept.`].filter(Boolean).join(" ")}</Text>
           <If when={there()}>{(s) => <RowButton testID={`computer-work-${p.row.sessionId}-there`} label={`Open on ${switchName(s())}`} accessibilityLabel={`Switch this app to ${switchName(s())} and open this Worker there`}
             onPress={() => openNotificationLink(`mewla://sessions/${encodeURIComponent(p.row.sessionId)}?serverId=${encodeURIComponent(s().id)}${current() ? `&from=${encodeURIComponent(current()!.id)}` : ""}`)} />}</If>
         </View></If>
@@ -303,7 +303,10 @@ export function ComputerDetail(props: { computerKey: string }) {
           {/* What the computer in use can do with it (start Workers there, read its files), and what only pairing this
               app with it gives (use it directly: switch to it, its terminals, its screen). */}
           <If when={(e().reach === "via" || e().reach === "both") && e().peer?.lets !== false}><Row testID="computer-detail-via" lead={tile("git-network")} title={`Brain on ${current()?.name || "the computer in use"} can run Workers here`} /></If>
-          <If when={e().reach === "via"}><Row testID="computer-detail-pair" lead={tile("qr-code")} title="Pair with this app" subtitle="To use it directly: its terminals and screen" chevron onPress={() => nav.push({ name: "pair" })} /></If>
+          {/* A browser's page cannot pair another computer: there its terminals and screen are in Mewla on it. */}
+          <If when={e().reach === "via"}><If when={pairsHere()} else={<Row testID="computer-detail-direct" lead={tile("qr-code")} title={`Its terminals and screen: in Mewla on ${e().name}`} />}>
+            <Row testID="computer-detail-pair" lead={tile("qr-code")} title="Pair with this app" subtitle="To use it directly: its terminals and screen" chevron onPress={() => nav.push({ name: "pair" })} />
+          </If></If>
         </Section></If>
 
         {/* Its load: one line, the tiles under it. Only what it said while online; nothing from before. */}

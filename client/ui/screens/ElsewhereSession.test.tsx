@@ -160,3 +160,20 @@ describe("A Session run here for another computer's Brain, after its agent ended
   }, 30_000);
 });
 
+/** computers round 5 (REVIEW-3d5bd004a): a browser pairs no other computer, so its page points to Mewla on that one. */
+describe("A Worker of a computer this browser cannot pair", () => {
+  const at = "2026-12-14T01:00:00.000Z";
+  const proxy = (status: string) => ({ id: "rw-9", name: "gate-9 (rw-9)", cwd: "/srv/rig", command: "claude", status, delegated: true, computer: "Lab", computer_id: "c".repeat(64), started_at: at, updated_at: at });
+  for (const status of ["running", "done"]) test(`${status}: Mewla on it is the way; no Pair asked of a browser`, async () => {
+    const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [proxy(status)] }), storage: paired, platform: "web", network: expoTokenService });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/rw-9" });
+    await app.waitFor("id:session-elsewhere", { timeout: 10_000 });
+    await app.wait(300);
+    const texts = app.texts();
+    expect(texts.some((t) => t.includes("Mewla on Lab"))).toBe(true);
+    expect(texts.some((t) => /\bPair\b/.test(t))).toBe(false);
+    expect(app.shows("id:session-elsewhere-open")).toBe(false);
+  }, 30_000);
+});
+

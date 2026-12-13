@@ -11,7 +11,7 @@ import { openNotificationLink } from "../push/push";
 import { NavPage } from "../shell/NavPage";
 import { nav, openWorkDetail } from "../shell/nav";
 import { sessionWorkOf } from "../computer/sessionWorks";
-import { switchName } from "../computer/computers";
+import { pairsHere, switchName } from "../computer/computers";
 
 const live = (worker: Worker) => worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
 
@@ -63,7 +63,9 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
   const why = () => {
     if (!ended() || !w()) return "";
     if (target()) return `Its agent ended, so it has no terminal. Its conversation is on ${computer()} if it was kept there.`;
-    if (computer()) return `Its agent ended, so it has no terminal. Pair ${computer()} with this app to read its conversation there, if it was kept.`;
+    if (computer()) return pairsHere()
+      ? `Its agent ended, so it has no terminal. Pair ${computer()} with this app to read its conversation there, if it was kept.`
+      : `Its agent ended, so it has no terminal. Mewla on ${computer()} has its conversation, if it was kept.`;
     return "Its agent ended, so it has no terminal.";
   };
   // The switch names where it goes (the computer's id when another has its name), and carries where it came from and
@@ -92,7 +94,7 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
             <Text class="text-sub font-semibold text-primary-foreground">Open its Work</Text>
           </Button>
         )}</If>
-        <If when={target()} else={<If when={!ended() && computer()}><Text class="text-sub text-muted-foreground text-center">{`Pair ${computer()} with this app to see its terminal and screen.`}</Text></If>}>{(server) => (
+        <If when={target()} else={<If when={!ended() && computer()}><Text class="text-sub text-muted-foreground text-center">{pairsHere() ? `Pair ${computer()} with this app to see its terminal and screen.` : `Its terminal and screen are in Mewla on ${computer()}.`}</Text></If>}>{(server) => (
           <View class="items-center gap-1">
             <Button testID="session-elsewhere-open" accessibilityLabel={`Switch this app to ${switchName(server())} and open this Worker there`} onPress={openThere}
               class={`rounded-full px-5 py-2.5 active:opacity-80 ${work() ? "bg-card" : "bg-primary"}`}>
