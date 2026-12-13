@@ -1,7 +1,10 @@
 // Test only: two Macs (this Mac, Desk, and another, Lab) under the computer page's permission Fix, as the app meets
 // them: this Mac's host guide (`app.permissionGuide`, client/macos main.rs and permissions.rs: `{permission}` answers
-// `{step, listed, guide}`, `{guide}` how that guide stands, `{given, guide}` and `{close}` end it) and each Mac's
-// daemon over `/agent-use` (GET its reading; POST `{follow}` or `{fix: "open_settings"}`). Synthetic only.
+// `{step, listed, guide}`, `{guide}` how that guide stands (`state`, `dialog`, `settings`, and from hosts that say them
+// the list as the panel sees it, `listed`, and whether the panel's Can't find Mewla? is open, `help`), `{given, guide}`
+// and `{close}` end it) and each Mac's daemon over `/agent-use` (GET its reading, a grant waiting for a restart with
+// `restart_for`; POST `{follow}`, `{fix: "open_settings"}` or `{restart: true}`, which answers and then restarts that
+// daemon: away for a few reads, then back with what the new process reads). Synthetic only.
 //
 // What the person does in macOS (a switch in System Settings, closing the panel) is played here, never through the
 // app: the tests only press the app. A held answer is the one its request got (a reading as it was when asked),
@@ -41,21 +44,48 @@ export interface Mac {
   watchReadNext: boolean;
   /** The next POST fails with this error (the daemon's answer, 500). */
   postFails: string | null;
+  /** An update replaced the app: a grant reads restart (`restart_for: "update"`) until Mewla starts again, given or not. */
+  updated: Partial<Record<Perm, boolean>>;
+  /** An older daemon: no `restart_for` on a grant waiting for a restart. */
+  oldDaemon: boolean;
+  /** The panel's Can't find Mewla? is open (the host says `help`); a host that does not say leaves it out. */
+  help: Partial<Record<Perm, boolean>>;
+  /** The host says `listed` and `help` on a guide's status (the current host); false for an older one. */
+  hostSaysList: boolean;
+  /** What `{restart: true}` does: restarts (the new process reads the grants afresh), fails (500), or restarts with
+   * nothing changed (the grant still waits). */
+  restart: "works" | "fails" | "no_effect";
+  /** Reads the daemon is away for (refused) after a restart it accepted. */
+  away: number;
 }
 
 export function mac(name: string, url: string, rows: Partial<Record<Perm, Row>> = {}): Mac {
   const r = { screen_recording: "on" as Row, accessibility: "on" as Row, ...rows };
-  return { name, url, rows: r, srLive: r.screen_recording === "on", unseen: {}, asked: {}, dialog: {}, settings: null, guides: new Map(), newest: 0, live: null, followed: {}, hold: {}, held: [], holdWatchRead: false, watchReadNext: false, postFails: null };
+  return {
+    name, url, rows: r, srLive: r.screen_recording === "on", unseen: {}, asked: {}, dialog: {}, settings: null, guides: new Map(), newest: 0, live: null,
+    followed: {}, hold: {}, held: [], holdWatchRead: false, watchReadNext: false, postFails: null, updated: {}, oldDaemon: false, help: {}, hostSaysList: true,
+    restart: "works", away: 2,
+  };
 }
 
 export function grant(m: Mac, p: Perm): "granted" | "restart" | "off" | "missing" {
+  if (m.updated[p]) return "restart";
   const row = m.rows[p];
   if (row === "on") return p === SR && !m.srLive ? "restart" : "granted";
   return row === "off" ? "off" : "missing";
 }
 
+/** Why a grant waits for a restart, as daemon/screen restartReason says it (none from an older daemon). */
+function restartFor(m: Mac, p: Perm): "grant" | "update" | undefined {
+  if (m.oldDaemon || grant(m, p) !== "restart") return undefined;
+  return m.updated[p] ? "update" : "grant";
+}
+
 function reading(m: Mac): Record<string, unknown> {
-  const permissions = PERMS.map((id) => ({ id, name: id === SR ? "Screen Recording" : "Accessibility", state: grant(m, id) }));
+  const permissions = PERMS.map((id) => {
+    const why = restartFor(m, id);
+    return { id, name: id === SR ? "Screen Recording" : "Accessibility", state: grant(m, id), ...(why ? { restart_for: why } : {}) };
+  });
   const first = permissions.find((p) => p.state !== "granted");
   const computer = first
     ? { state: "permission", summary: `Mewla needs ${first.name} on this computer for agents to use the screen.`, fix: "open_settings", permission: first.id, permissions }
@@ -109,6 +139,10 @@ export function switchOff(m: Mac, p: Perm): void {
   if (m.rows[p] === "on") m.rows[p] = "off";
   if (p === SR) m.srLive = false;
 }
+/** The panel's Can't find Mewla? (open, or closed again): what the host then says on the guide's status. */
+export function panelHelp(m: Mac, p: Perm, open: boolean): void {
+  m.help[p] = open;
+}
 /** The panel's close button: that guide ends, closed. */
 export function closePanel(m: Mac): void {
   if (m.live !== null) setGuide(m, m.live, "closed");
@@ -132,8 +166,9 @@ export function guideHost(m: Mac, log: Seen[]) {
       log.push(seen);
       if (typeof data.guide === "number" && data.given === undefined) {
         const g = m.guides.get(data.guide);
+        const list = (p: Perm) => (m.rows[p] === "on" ? "granted" : m.rows[p] === "off" ? "off" : "missing");
         const status = g
-          ? { state: g.state, dialog: Boolean(m.dialog[g.perm]), settings: m.settings === g.perm }
+          ? { state: g.state, dialog: Boolean(m.dialog[g.perm]), settings: m.settings === g.perm, ...(m.hostSaysList ? { listed: list(g.perm), help: Boolean(m.help[g.perm]) } : {}) }
           : { state: "replaced", dialog: false, settings: false };
         seen.answer = status;
         if (m.holdWatchRead) m.watchReadNext = true;
@@ -187,9 +222,21 @@ export function daemons(macs: Mac[], log: Seen[]) {
   const out: Record<string, (request: { body?: string | null }) => unknown> = {};
   for (const m of macs) {
     const url = m.url.replace(/^ws/, "http").replace(/\/ws$/, "") + "/agent-use";
+    let away = 0;
     out[`GET ${url}`] = () => {
-      log.push({ at: Date.now(), kind: "get", url, data: {} });
+      if (away > 0) {
+        // Restarting: this daemon does not answer (the app reads again).
+        away -= 1;
+        log.push({ at: Date.now(), kind: "get", url, data: {}, answer: "away" });
+        if (away === 0 && m.restart === "works") {
+          // The new process: grants read afresh, an update's wait over (given or not, as macOS holds it).
+          m.srLive = m.rows.screen_recording === "on";
+          m.updated = {};
+        }
+        return json(503, { error: "daemon restarting" });
+      }
       const now = json(200, reading(m));
+      log.push({ at: Date.now(), kind: "get", url, data: {}, answer: (JSON.parse(now.body) as { computer: { permissions: unknown } }).computer.permissions });
       if (m.watchReadNext) {
         // The watch's read: it follows the guide's status read.
         m.watchReadNext = false;
@@ -211,6 +258,14 @@ export function daemons(macs: Mac[], log: Seen[]) {
       }
       log.push({ at: Date.now(), kind: "post", url, data: body });
       if (body.follow === SR || body.follow === AX) m.followed[body.follow as Perm] = true;
+      if (body.restart === true) {
+        // agentuse RestartForPermission: only while a grant waits for it; answers, then restarts.
+        if (!PERMS.some((p) => grant(m, p) === "restart")) return answer(m, "post", json(409, { error: "no permission waits for Mewla to restart" }));
+        if (m.restart === "fails") return answer(m, "post", json(500, { error: "restart Mewla: exit status 1" }));
+        const before = json(200, reading(m));
+        away = m.away;
+        return answer(m, "post", before);
+      }
       if (body.fix === "open_settings") {
         const p = (reading(m).computer as { permission?: Perm }).permission;
         if (p && !m.postFails) m.settings = p;

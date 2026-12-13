@@ -1,7 +1,7 @@
 import { describe, expect, test } from "nsh/test";
 import {
-  AX, closePanel, deskAgentUse, heldSays, DESK_URL, givenElsewhere, grant, holdNext, holdWatchRead, labAgentUse, LAB_URL, mac, openMacs, pressDuring, SR, switchOff, switchOn,
-  sleep, whileHeld, type Macs,
+  AX, closePanel, deskAgentUse, heldSays, DESK_URL, grant, holdNext, holdWatchRead, labAgentUse, LAB_URL, mac, openMacs, panelHelp, pressDuring, SR, switchOff, switchOn,
+  sleep, whileHeld, type Mac, type Macs,
 } from "./macGuide";
 
 // The computer page's permission Fix on Mewla for Mac, against the host's guide with ids (a guide is read by its id,
@@ -12,7 +12,16 @@ import {
 const FIX = "id:fix-screen-button";
 const PAGE = "id:computer-page";
 const NOT_ALLOWED = /(Screen recording|Accessibility).*not allowed/i;
-const RESTARTING = /counts once Mewla restarts/i;
+/** Any line of a grant waiting for a restart, in any of its wordings (given, after an update, an older computer). */
+const RESTARTING = /once Mewla restarts|restart Mewla|restart it to use/i;
+/** A guide's line: what is left for the person in macOS. */
+const GUIDE_LINE = /Turn on Mewla|add Mewla|Drag Mewla|macOS's prompt|System Settings/i;
+/** The way in when Mewla's row cannot be used: adding it (the panel's drag, or Copy and +). */
+const ADD_WAY = /\b(add|drag)\b[^.]*Mewla|Mewla[^.]*\b(add|drag)\b|Copy[^.]*\+/i;
+/** A line that sends the person to a switch (however it is worded). */
+const SWITCH_WAY = /\b(turn on|switch on|toggle|enable)\b|\bswitch\b/i;
+/** Says a grant is in effect ("allowed"), as opposed to "not allowed". */
+const SAYS_ALLOWED = /(?<!not )\ballowed\b/i;
 
 const hostCalls = (o: Macs, from = 0) => o.log.slice(from).filter((s) => s.kind === "host").map((s) => s.data);
 const opened = (o: Macs, from = 0) => hostCalls(o, from).filter((d) => typeof d.permission === "string");
@@ -107,7 +116,7 @@ describe("A guide's late answers change nothing once the person moved on", () =>
       g2 = o.desk.live ?? -1;
     });
     await o.app.wait(2_000);
-    line = o.app.texts().find((t) => /Turn on Mewla|Drag Mewla|macOS's prompt/.test(t)) ?? "";
+    line = o.app.texts().find((t) => GUIDE_LINE.test(t) && !NOT_ALLOWED.test(t)) ?? "";
     const g2State = o.desk.guides.get(g2)?.state;
     console.log(`second g1=${g1} g2=${g2} seen=${JSON.stringify(seen)} held=${held} givens=${JSON.stringify(givens(o, from))} closes=${JSON.stringify(closes(o, from))} line=${line} words=${words(o)}`);
     expect({ watchRan: seen.status > 0, held, secondGuide: g2 > g1, given: givens(o, from), g2State, lineKept: line !== "" })
@@ -134,8 +143,8 @@ describe("A guide's late answers change nothing once the person moved on", () =>
     });
     await o.app.wait(2_000);
     const live = o.desk.live === null ? null : o.desk.guides.get(o.desk.live);
-    // The stale read said screen recording waits for a restart; it was taken back since. Its line must not show.
-    const staleLine = o.app.texts().filter((t) => t === "Allowed in macOS. It counts once Mewla restarts.");
+    // The stale read said screen recording waits for a restart; it was taken back since. Its line (in any wording) must not show.
+    const staleLine = o.app.texts().filter((t) => RESTARTING.test(t));
     console.log(`other perm first=${firstPerm} seen=${JSON.stringify(seen)} held=${held} live=${JSON.stringify(live)} givens=${JSON.stringify(givens(o, from))} staleLine=${JSON.stringify(staleLine)}`);
     expect({ firstPerm, held, given: givens(o, from), live: live && { perm: live.perm, state: live.state }, staleLine })
       .toEqual({ firstPerm: SR, held: true, given: [], live: { perm: AX, state: "shown" }, staleLine: [] });
@@ -181,7 +190,7 @@ describe("Switching computers while a Fix is out", () => {
       // The Fix pressed (its request is held), then the switch.
       const fixing = o.app.press(FIX);
       const leaks = new Set<string>();
-      const desk = (t: string) => NOT_ALLOWED.test(t) || /Turn on Mewla|Drag Mewla|macOS's prompt/.test(t);
+      const desk = (t: string) => NOT_ALLOWED.test(t) || RESTARTING.test(t) || (GUIDE_LINE.test(t) && !/On Lab/.test(t));
       const held = await whileHeld(o, o.desk, kind, async () => {
         await pressDuring(o.app, await switchControl(o, "s2"), () => o.current() === "s2");
         await onPageOf(o, labAgentUse);
@@ -222,7 +231,7 @@ describe("Another Mac's Fix, from this Mac's window", () => {
       holdNext(o.lab, "post");
       const fixing = o.app.press(FIX);
       const leaks = new Set<string>();
-      const lab = (t: string) => NOT_ALLOWED.test(t) || /On Lab|exit status/.test(t);
+      const lab = (t: string) => NOT_ALLOWED.test(t) || RESTARTING.test(t) || /On Lab|exit status/.test(t);
       const held = await whileHeld(o, o.lab, "post", async () => {
         await pressDuring(o.app, await switchControl(o, "s1"), () => o.current() === "s1");
         await onPageOf(o, deskAgentUse);
@@ -254,33 +263,136 @@ describe("What the page says and does", () => {
     expect({ held, asked: opened(o, from).length }).toEqual({ held: true, asked: 1 });
   }, 40_000);
 
-  test("macOS lists Mewla but the person cannot see its row: the page offers a way other than its switch", async () => {
+});
+
+/** The lines on the page that tell the person what to do in macOS (not a row's title). */
+const guideLines = (o: Macs) => o.app.texts().filter((t) => GUIDE_LINE.test(t) && !NOT_ALLOWED.test(t) && !RESTARTING.test(t));
+
+/** Samples the page's guide lines while app time runs, until `done` holds (or `ms`). */
+async function linesUntil(o: Macs, done: (lines: string[]) => boolean, ms = 8_000): Promise<{ lines: string[]; seen: string[] }> {
+  const seen = new Set<string>();
+  let lines: string[] = [];
+  for (let t = 0; t <= ms; t += 250) {
+    lines = guideLines(o);
+    lines.forEach((l) => seen.add(l));
+    if (done(lines)) break;
+    await o.app.wait(250);
+  }
+  return { lines, seen: [...seen] };
+}
+const addWay = (lines: string[]) => lines.some((l) => ADD_WAY.test(l)) && !lines.some((l) => SWITCH_WAY.test(l));
+const switchWay = (lines: string[]) => lines.some((l) => SWITCH_WAY.test(l)) && !lines.some((l) => ADD_WAY.test(l));
+
+// R1d: where Mewla's row cannot be used, the page must name a way in (adding it), never a switch in other words. What
+// the host says (`listed`, `help`) is played at the host's boundary: this shows the page follows it, not that the
+// native panel's Can't find Mewla? can be pressed (native).
+describe("No row to switch on: the way in", () => {
+  test("macOS has no row for Mewla (listed missing): the line is the way in, never a switch", async () => {
+    const desk = mac("Desk", DESK_URL, { screen_recording: "none" });
+    desk.asked.screen_recording = 0; // asked long ago: no prompt again, System Settings and the panel
+    const o = await openMacs(desk, mac("Lab", LAB_URL));
+    const from = await fixOnDesk(o);
+    const { lines, seen } = await linesUntil(o, addWay, 4_000);
+    console.log(`missing: answer=${JSON.stringify(opened(o, from).length && o.log.filter((s) => s.kind === "host" && typeof s.data.permission === "string").map((s) => s.answer))} lines=${JSON.stringify(lines)} seen=${JSON.stringify(seen)}`);
+    expect({ asked: opened(o, from).length, addWay: addWay(lines), switchEver: seen.some((l) => SWITCH_WAY.test(l)), switchedOn: switchOn(o.desk, SR) })
+      .toEqual({ asked: 1, addWay: true, switchEver: false, switchedOn: false });
+  }, 40_000);
+
+  test("macOS lists Mewla but the person cannot see it: the panel's Can't find Mewla? turns the page's line to the way in, and closing it turns it back", async () => {
     const desk = mac("Desk", DESK_URL, { screen_recording: "off" });
     desk.unseen.screen_recording = true;
     const o = await openMacs(desk, mac("Lab", LAB_URL));
-    await fixOnDesk(o);
-    await o.app.wait(2_000);
-    const shown = o.app.texts().filter((t) => /Turn on Mewla|Drag Mewla|can't find|cannot find|not in the list|Reset|\+ button|add it/i.test(t));
-    const way = shown.some((t) => !/^Turn on Mewla in System Settings\.?$/.test(t));
-    console.log(`unseen row: ${JSON.stringify(shown)} (the host panel's own help and Copy are native, not seen here)`);
-    expect({ switchedOn: switchOn(o.desk, SR), way }).toEqual({ switchedOn: false, way: true });
+    const from = await fixOnDesk(o);
+    const g1 = o.desk.live!;
+    const seenWatch = await watched(o, from, g1);
+    const start = guideLines(o);
+    // The person cannot find the row and opens the panel's help (the host then says help on the guide's status).
+    panelHelp(o.desk, SR, true);
+    const inHelp = await linesUntil(o, addWay);
+    // And closes it again: the page follows the panel back.
+    panelHelp(o.desk, SR, false);
+    const back = await linesUntil(o, switchWay);
+    console.log(`unseen: watch=${JSON.stringify(seenWatch)} start=${JSON.stringify(start)} help=${JSON.stringify(inHelp.lines)} back=${JSON.stringify(back.lines)}`);
+    expect({ watchRan: seenWatch.status > 0, settingsOpen: o.desk.settings, switchedOn: switchOn(o.desk, SR), helpAddWay: addWay(inHelp.lines), backToSwitch: switchWay(back.lines) })
+      .toEqual({ watchRan: true, settingsOpen: SR, switchedOn: false, helpAddWay: true, backToSwitch: true });
   }, 40_000);
+});
 
-  test("given in System Settings by hand, not followed, waiting for Mewla's restart: before the press the page says what is left; the press leads to it in effect", async () => {
-    const desk = mac("Desk", DESK_URL, { screen_recording: "off" });
-    const o = await openMacs(desk, mac("Lab", LAB_URL));
-    await computerPage(o);
-    givenElsewhere(o.desk, SR);
-    await o.app.wait(6_000);
-    const before = o.app.texts().filter((t) => NOT_ALLOWED.test(t) || RESTARTING.test(t) || /restart/i.test(t));
-    const saysNotAllowedBefore = before.some((t) => NOT_ALLOWED.test(t));
-    let after: string[] = [];
-    if (o.app.shows(FIX)) {
-      await o.app.press(FIX);
-      await o.app.waitUntil(() => !o.app.shows(FIX), { timeout: 12_000 }).catch(() => {});
-      after = o.app.texts().filter((t) => NOT_ALLOWED.test(t) || RESTARTING.test(t) || /restart/i.test(t));
+// R4: a grant waiting for Mewla to start again. Nothing restarts before the person's press; the press asks that
+// computer's daemon exactly once (`{restart: true}`); "in effect" only from a reading that says granted after it; a
+// restart that fails or changes nothing leaves a step to take.
+type RestartCase = { name: string; setup: (m: Mac) => void; end: "granted" | "not_allowed" | "still_waiting" | "failed"; noAllowedBefore?: boolean };
+const RESTARTS: RestartCase[] = [
+  { name: "given in System Settings by hand (restart_for grant)", setup: (m) => { m.rows.screen_recording = "on"; m.srLive = false; }, end: "granted" },
+  { name: "after an update, given (restart_for update)", setup: (m) => { m.updated.screen_recording = true; }, end: "granted", noAllowedBefore: true },
+  { name: "after an update, not given (restart_for update)", setup: (m) => { m.rows.screen_recording = "off"; m.srLive = false; m.updated.screen_recording = true; }, end: "not_allowed", noAllowedBefore: true },
+  { name: "an older computer (no restart_for)", setup: (m) => { m.rows.screen_recording = "on"; m.srLive = false; m.oldDaemon = true; }, end: "granted", noAllowedBefore: true },
+  { name: "the restart fails", setup: (m) => { m.rows.screen_recording = "on"; m.srLive = false; m.restart = "fails"; }, end: "failed" },
+  { name: "the restart changes nothing", setup: (m) => { m.rows.screen_recording = "on"; m.srLive = false; m.restart = "no_effect"; }, end: "still_waiting" },
+];
+
+function servedGranted(o: Macs, url: string, from: number): boolean {
+  return o.log.slice(from).some((s) => s.kind === "get" && s.url === url && Array.isArray(s.answer) && (s.answer as { id: string; state: string }[]).some((p) => p.id === SR && p.state === "granted"));
+}
+const restartPosts = (o: Macs, url: string, from = 0) => posts(o, url, from).filter((b) => b.restart === true);
+const fixRowTexts = (o: Macs) => o.app.texts().filter((t) => NOT_ALLOWED.test(t) || RESTARTING.test(t));
+
+describe("A grant waiting for Mewla to start again", () => {
+  for (const c of RESTARTS) {
+    for (const where of c.name.startsWith("given") ? (["Desk", "Lab"] as const) : (["Desk"] as const)) {
+      test(`${where}: ${c.name}`, async () => {
+        const desk = mac("Desk", DESK_URL);
+        const lab = mac("Lab", LAB_URL);
+        const m = where === "Desk" ? desk : lab;
+        const url = where === "Desk" ? deskAgentUse : labAgentUse;
+        const other = where === "Desk" ? labAgentUse : deskAgentUse;
+        c.setup(m);
+        const o = await openMacs(desk, lab);
+        if (where === "Lab") await switchTo(o, "s2");
+        else await computerPage(o);
+        await o.app.waitFor(FIX, { timeout: 10_000 });
+        // Before the press: what the row says, and nothing asked of either daemon however long it stands.
+        await o.app.wait(6_000);
+        const before = fixRowTexts(o);
+        const postsBefore = posts(o, url).length + posts(o, other).length;
+        const from = o.log.length;
+        await o.app.press(FIX);
+        // After it: the page as it changes, until it settles. "Recovered" is the first moment the row is gone.
+        let recoveredAt = -1;
+        let grantedBeforeRecovered: boolean | null = null;
+        const sawAllowedWhileWaiting: string[] = [];
+        for (let t = 0; t < 20_000; t += 250) {
+          const gone = !o.app.shows(FIX) && !fixRowTexts(o).length;
+          if (gone && recoveredAt < 0) {
+            recoveredAt = t;
+            grantedBeforeRecovered = servedGranted(o, url, from);
+          }
+          if (!gone) o.app.texts().filter((x) => SAYS_ALLOWED.test(x) && !RESTARTING.test(x)).forEach((x) => sawAllowedWhileWaiting.push(x));
+          await o.app.wait(250);
+        }
+        const after = fixRowTexts(o);
+        const notes = o.app.texts().filter((x) => /exit status|didn't finish|couldn't|could not|failed/i.test(x));
+        const end = recoveredAt >= 0 && !o.app.shows(FIX) ? "granted"
+          : after.some((x) => NOT_ALLOWED.test(x)) && o.app.shows(FIX) ? "not_allowed"
+          : notes.length && o.app.shows(FIX) ? "failed"
+          : after.some((x) => RESTARTING.test(x)) && o.app.shows(FIX) ? "still_waiting"
+          : "none";
+        console.log(`restart ${where} ${c.name}: before=${JSON.stringify(before)} postsBefore=${postsBefore} posts=${JSON.stringify(posts(o, url, from))} other=${JSON.stringify(posts(o, other, from))} recoveredAt=${recoveredAt} grantedFirst=${grantedBeforeRecovered} after=${JSON.stringify(after)} notes=${JSON.stringify(notes)} end=${end}`);
+        expect({
+          notAllowedBefore: before.some((x) => NOT_ALLOWED.test(x)),
+          allowedClaimBefore: c.noAllowedBefore ? before.some((x) => SAYS_ALLOWED.test(x)) : false,
+          postsBefore,
+          posts: posts(o, url, from),
+          other: posts(o, other, from),
+          recoveredOnlyAfterGranted: recoveredAt < 0 || grantedBeforeRecovered === true,
+          allowedWhileWaiting: c.end === "granted" ? [] : sawAllowedWhileWaiting,
+          end,
+        }).toEqual({
+          notAllowedBefore: false, allowedClaimBefore: false, postsBefore: 0, posts: [{ restart: true }], other: [],
+          recoveredOnlyAfterGranted: true, allowedWhileWaiting: [], end: c.end,
+        });
+        expect(restartPosts(o, url, from).length).toBe(1);
+      }, 70_000);
     }
-    console.log(`restart before=${JSON.stringify(before)} after=${JSON.stringify(after)} state=${grant(o.desk, SR)} fixLeft=${o.app.shows(FIX)}`);
-    expect({ saysNotAllowedBefore, inEffect: grant(o.desk, SR), fixLeft: o.app.shows(FIX) }).toEqual({ saysNotAllowedBefore: false, inEffect: "granted", fixLeft: false });
-  }, 60_000);
+  }
 });
