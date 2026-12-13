@@ -1426,7 +1426,7 @@ function ModelEffort() {
         <Press at={0.12} style={{ left: 18, top: 27 }} />
       </Card>
       <Card class="absolute right-0 top-[46px] w-[150px] gap-0.5 border border-border p-1" style={list}>
-        <Text class="px-2.5 pb-0.5 pt-1 text-[11px] font-semibold text-muted-foreground">Effort</Text>
+        <View class="px-2.5 pb-0.5 pt-1"><Text class="text-[11px] font-semibold text-muted-foreground">Effort</Text></View>
         <Effort label="Low" check={before} />
         <Effort label="Medium" />
         <Effort label="High" check={after} />
