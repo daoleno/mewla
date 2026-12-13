@@ -262,6 +262,7 @@ export function ComputerPage(props: {
                 testID={`fix-${row.key}`}
                 lead={fixRowLead(row)}
                 title={row.title}
+                subtitle={row.detail}
                 titleTone={macGroups ? undefined : fixRowTone(row)}
                 trailing={<If when={row.button && row.action}>
                   {/* On the Mac the row's own control (44 rows, as Privacy & access's Allow); the phone's pill elsewhere. */}

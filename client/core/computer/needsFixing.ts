@@ -22,8 +22,10 @@ export interface FixRow {
   key: string;
   /** The diagnosis, as the row says it. */
   title: string;
-  /** The button's word; none while it is under way (Updating…). */
+  /** The button's word, the action it takes ("Open Settings"), never a bare "Fix"; none while it is under way (Updating…). */
   button?: string;
+  /** What it stops until it is fixed, in one line ("Agents can't see this Mac's screen"); absent when the title says it. */
+  detail?: string;
   action?: FixAction;
   /** Red on the cat: the computer cannot work for this phone until it is fixed (pair again, a required update). */
   blocking: boolean;
@@ -95,6 +97,24 @@ export function permissionName(permission: string | undefined): string {
   return words ? words[0]!.toUpperCase() + words.slice(1).toLowerCase() : "Screen recording";
 }
 
+/** The words of an agent-use fix's button: what tapping it does there. */
+export function agentUseFixWord(fix: AgentUseFix): string {
+  switch (fix) {
+    case "install_extension": return "Install";
+    case "open_extension": return "Open Chrome";
+    // What Privacy & access calls the same grant's button: macOS's own request first where it can (mac-perm-guide), its
+    // settings otherwise; the note under the row says what is left after the tap.
+    case "open_settings": return "Allow";
+    case "retry": return "Try again";
+  }
+}
+
+/** What an operating-system permission stops while it is off: agents' use of the computer, by the permission. */
+const PERMISSION_EFFECT: Record<string, string> = {
+  screen_recording: "Agents can't see this computer's screen",
+  accessibility: "Agents can't click or type on this computer",
+};
+
 /** What agents need on this computer: the Chrome extension, the screen permission. */
 function agentUseRows(status: AgentUseStatus | null): FixRow[] {
   if (!status?.enabled) return [];
@@ -102,13 +122,14 @@ function agentUseRows(status: AgentUseStatus | null): FixRow[] {
   const browser = status.browser;
   // No extension at all is not a problem for someone who never started browser setup (the details page offers it).
   if (browser.state === "no_key" && browser.fix) {
-    rows.push({ key: "browser", title: "Chrome extension missing", button: "Fix", action: { kind: "agent_use", fix: browser.fix }, blocking: false });
+    rows.push({ key: "browser", title: "Chrome extension missing", detail: "Agents can't use Chrome on this computer", button: agentUseFixWord(browser.fix), action: { kind: "agent_use", fix: browser.fix }, blocking: false });
   } else if (browser.state === "failed") {
     rows.push({ key: "browser", title: "Browser tools didn't install", button: "Try again", action: { kind: "agent_use", fix: browser.fix ?? "retry" }, blocking: false });
   }
   const computer = status.computer;
   if (computer?.state === "permission" && computer.fix) {
-    rows.push({ key: "screen", title: `${permissionName(computer.permission)} not allowed`, button: "Fix", action: { kind: "agent_use", fix: computer.fix }, blocking: false });
+    const effect = PERMISSION_EFFECT[(computer.permission ?? "screen_recording").toLowerCase().replace(/[\s-]+/g, "_")];
+    rows.push({ key: "screen", title: `${permissionName(computer.permission)} not allowed`, ...(effect ? { detail: effect } : {}), button: agentUseFixWord(computer.fix), action: { kind: "agent_use", fix: computer.fix }, blocking: false });
   }
   return rows;
 }
