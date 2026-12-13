@@ -630,12 +630,12 @@ func TestReadingOneSessionKeepsAnotherSessionsAdmittedReplies(t *testing.T) {
 	hub.OpenStream("host", "pi", "pi:1").Text(0, "old reply")   // id 1: the host's
 	hub.OpenStream("worker", "pi", "pi:2").Text(0, "new reply") // id 2: a Worker's
 	srv.liveAdmitted.Store(uint64(1), true)
-	srv.liveShown.Store("pi:1:1", liveShownBody{reply: 1, body: "old reply"})
+	srv.liveShown.Store(liveShownKey{reply: 1, stream: "pi:1:1"}, liveShownBody{reply: 1, body: "old reply"})
 	srv.forgetAdmitted(hub.Replies("worker")) // a Worker chat's tick: only reply 2 in hand
 	if _, ok := srv.liveAdmitted.Load(uint64(1)); !ok {
 		t.Fatal("another Session's admitted reply was forgotten")
 	}
-	if _, ok := srv.liveShown.Load("pi:1:1"); !ok {
+	if _, ok := srv.liveShown.Load(liveShownKey{reply: 1, stream: "pi:1:1"}); !ok {
 		t.Fatal("another Session's shown row was forgotten")
 	}
 }
@@ -774,5 +774,49 @@ func TestCodexLiveRowSitsAfterTheNewestRow(t *testing.T) {
 		if row.Source == "pi" && row.Timestamp != start.Format(time.RFC3339Nano) {
 			t.Fatalf("pi row moved: %+v", row)
 		}
+	}
+}
+
+// Two Sessions whose providers give a message the same item id: the second
+// never shows the first one's words, whether it has none yet, only
+// whitespace, a tail still held back, or ended (finished, stopped, or read
+// again by a new subscriber).
+func TestLiveRowNeverBorrowsAnotherSessionsText(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	provider := []work.CodexConversationEvent{{ID: "u1", Kind: "user_message", Body: "go", Timestamp: "2026-12-13T17:00:00Z"}}
+	a := hub.OpenStream("mh-a", codexadapter.StreamSource, codexadapter.MessageKey("msg_same"))
+	a.Text(0, "SESSION A SECRET WORDS")
+	if rows := srv.sessionLiveRows("mh-a", provider); len(rows) != 1 || rows[0].Body != "SESSION A SECRET WORDS" {
+		t.Fatalf("A rows = %+v", rows)
+	}
+	b := hub.OpenStream("mh-b", codexadapter.StreamSource, codexadapter.MessageKey("msg_same"))
+	check := func(stage string) {
+		t.Helper()
+		for _, row := range srv.sessionLiveRows("mh-b", provider) {
+			if strings.Contains(row.Body, "SESSION A") {
+				t.Fatalf("%s: B shows A's words: %+v", stage, row)
+			}
+		}
+	}
+	b.Text(0, "")
+	check("before B's first word")
+	b.Text(0, "   ")
+	check("B has only whitespace")
+	b.Text(0, "**")
+	check("B's tail held back")
+	b.Close(false)
+	check("B cut off")
+	b.Discard()
+	check("B discarded")
+	c := hub.OpenStream("mh-b", codexadapter.StreamSource, codexadapter.MessageKey("msg_same"))
+	c.Text(0, "  ")
+	c.Close(true)
+	check("B finished with whitespace")
+	// A reply keeps what it showed itself while its text is unsure.
+	a.Text(0, " **")
+	if rows := srv.sessionLiveRows("mh-a", provider); len(rows) != 1 || rows[0].Body != "SESSION A SECRET WORDS" {
+		t.Fatalf("A lost what it showed: %+v", rows)
 	}
 }

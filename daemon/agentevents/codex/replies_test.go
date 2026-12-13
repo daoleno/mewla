@@ -33,8 +33,26 @@ func userItem(thread, turn, text string) (string, json.RawMessage) {
 }
 
 func agentDelta(thread, item, delta string) (string, json.RawMessage) {
-	raw, _ := json.Marshal(map[string]any{"threadId": thread, "turnId": repliesTurn, "itemId": item, "delta": delta})
+	return agentDeltaIn(thread, repliesTurn, item, delta)
+}
+
+func agentDeltaIn(thread, turn, item, delta string) (string, json.RawMessage) {
+	raw, _ := json.Marshal(map[string]any{"threadId": thread, "turnId": turn, "itemId": item, "delta": delta})
 	return "item/agentMessage/delta", raw
+}
+
+func agentItemIn(method, thread, turn, id string) (string, json.RawMessage) {
+	return itemEvent(method, thread, turn, map[string]any{"type": "agentMessage", "id": id, "text": ""})
+}
+
+func turnCompleted(thread, turn, status string) (string, json.RawMessage) {
+	raw, _ := json.Marshal(map[string]any{"threadId": thread, "turn": map[string]any{"id": turn, "status": status}})
+	return "turn/completed", raw
+}
+
+func turnError(thread, turn string) (string, json.RawMessage) {
+	raw, _ := json.Marshal(map[string]any{"threadId": thread, "turnId": turn, "willRetry": true, "error": map[string]any{"message": "Reconnecting... 1/5"}})
+	return "error", raw
 }
 
 type repliesRig struct {
@@ -128,7 +146,7 @@ func TestRepliesShowNothingOfAPrivateTurn(t *testing.T) {
 	g.feed("turn/completed", raw)
 	g.feed(userItem(repliesThread, "turn-2", "public"))
 	g.feed(itemEvent("item/started", repliesThread, "turn-2", map[string]any{"type": "agentMessage", "id": "msg_q"}))
-	g.feed(agentDelta(repliesThread, "msg_q", "public reply"))
+	g.feed(agentDeltaIn(repliesThread, "turn-2", "msg_q", "public reply"))
 	if got := g.text(); got["codex:msg_q"] != "public reply" || len(got) != 1 {
 		t.Fatalf("replies = %v", got)
 	}
@@ -240,5 +258,88 @@ func TestRepliesReadNothingWhileLiveTextIsOff(t *testing.T) {
 	feed(agentDelta(repliesThread, "msg_3", "now"))
 	if got := on.Replies(repliesWorker); len(got) != 1 || got[0].Blocks[0].Streamed != "now" {
 		t.Fatalf("on hub = %+v", got)
+	}
+}
+
+// Every event belongs to its thread, turn and item: an earlier turn's late
+// delta, item/completed, error or turn/completed never touches the running
+// turn's message.
+func TestRepliesIgnoreAnEarlierTurnsLateEvents(t *testing.T) {
+	for name, late := range map[string]func(g *repliesRig){
+		"delta":          func(g *repliesRig) { g.feed(agentDeltaIn(repliesThread, "turn-0", "msg_1", " STALE")) },
+		"item completed": func(g *repliesRig) { g.feed(agentItemIn("item/completed", repliesThread, "turn-0", "msg_1")) },
+		"error":          func(g *repliesRig) { g.feed(turnError(repliesThread, "turn-0")) },
+		"turn completed": func(g *repliesRig) { g.feed(turnCompleted(repliesThread, "turn-0", "interrupted")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRepliesRig(t)
+			g.feed(userItem(repliesThread, repliesTurn, "go"))
+			g.feed(agentItem("item/started", repliesThread, "msg_1"))
+			g.feed(agentDelta(repliesThread, "msg_1", "current"))
+			late(g)
+			g.feed(agentDelta(repliesThread, "msg_1", " words"))
+			replies := g.hub.Replies(repliesWorker)
+			if len(replies) != 1 || replies[0].Ended || replies[0].Blocks[0].Streamed != "current words" {
+				t.Fatalf("replies = %+v", replies)
+			}
+		})
+	}
+}
+
+// The same item id in two turns is two messages: the earlier one's late text
+// never joins the later one.
+func TestRepliesSameItemIDInAnotherTurnIsAnotherMessage(t *testing.T) {
+	g := newRepliesRig(t)
+	g.feed(userItem(repliesThread, "turn-1", "one"))
+	g.feed(agentItemIn("item/started", repliesThread, "turn-1", "msg_same"))
+	g.feed(agentDeltaIn(repliesThread, "turn-1", "msg_same", "first"))
+	g.feed(turnCompleted(repliesThread, "turn-1", "interrupted"))
+	g.feed(userItem(repliesThread, "turn-2", "two"))
+	g.feed(agentItemIn("item/started", repliesThread, "turn-2", "msg_same"))
+	g.feed(agentDeltaIn(repliesThread, "turn-1", "msg_same", " LATE"))
+	g.feed(agentDeltaIn(repliesThread, "turn-2", "msg_same", "second"))
+	g.feed(agentItemIn("item/completed", repliesThread, "turn-1", "msg_same"))
+	replies := g.hub.Replies(repliesWorker)
+	if len(replies) != 1 || replies[0].Ended || replies[0].Blocks[0].Streamed != "second" {
+		t.Fatalf("replies = %+v", replies)
+	}
+}
+
+// After the Worker's thread changes, nothing of the old thread stays in the
+// hub, a finished message included: an id the new thread reuses never shows
+// the old thread's words.
+func TestRepliesThreadSwitchDropsTheOldThreadsMessages(t *testing.T) {
+	g := newRepliesRig(t)
+	old := func(method string, params json.RawMessage) { g.r.Notification(method, params, "thread-old") }
+	old(userItem("thread-old", repliesTurn, "old"))
+	old(agentItemIn("item/started", "thread-old", repliesTurn, "msg_x"))
+	old(agentDeltaIn("thread-old", repliesTurn, "msg_x", "OLD THREAD WORDS"))
+	old(agentItemIn("item/completed", "thread-old", repliesTurn, "msg_x"))
+	if got := g.text(); got["codex:msg_x"] != "OLD THREAD WORDS" {
+		t.Fatalf("old thread reply = %v", got)
+	}
+	raw, _ := json.Marshal(map[string]any{"thread": map[string]any{"id": "thread-new"}})
+	g.r.Notification("thread/started", raw, "thread-new")
+	if got := g.text(); len(got) != 0 {
+		t.Fatalf("old thread's words kept after the switch: %v", got)
+	}
+}
+
+// A notification without its thread, turn or item says nothing it can be
+// placed by: only the final row shows.
+func TestRepliesNeedEveryIdentifier(t *testing.T) {
+	g := newRepliesRig(t)
+	g.feed(userItem(repliesThread, "", "no turn"))
+	g.feed(agentItemIn("item/started", repliesThread, "", "msg_1"))
+	g.feed(agentDeltaIn(repliesThread, "", "msg_1", "no turn"))
+	g.feed(userItem(repliesThread, repliesTurn, "go"))
+	g.feed(agentItemIn("item/started", repliesThread, repliesTurn, ""))
+	g.feed(agentDeltaIn(repliesThread, repliesTurn, "", "no item"))
+	g.feed(agentItem("item/started", repliesThread, "msg_2"))
+	g.feed(agentDeltaIn(repliesThread, "", "msg_2", "delta without its turn"))
+	g.feed(agentDeltaIn("", repliesTurn, "msg_2", "delta without its thread"))
+	got := g.text()
+	if _, ok := got["codex:msg_1"]; ok || got["codex:msg_2"] != "" {
+		t.Fatalf("replies = %v", got)
 	}
 }

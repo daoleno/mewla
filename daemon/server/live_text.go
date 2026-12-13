@@ -105,13 +105,13 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 			}
 			if body == "" || !strings.HasPrefix(work.CleanCodexDisplayText(block.Streamed), body) {
 				// Unsure of this text: the row keeps what it showed, or does not show yet.
-				held, ok := s.liveShown.Load(key)
+				held, ok := s.liveShown.Load(liveShownKey{reply: reply.ID, stream: key})
 				if !ok {
 					continue
 				}
 				body = held.(liveShownBody).body
 			} else {
-				s.liveShown.Store(key, liveShownBody{reply: reply.ID, body: body})
+				s.liveShown.Store(liveShownKey{reply: reply.ID, stream: key}, liveShownBody{reply: reply.ID, body: body})
 			}
 			rows = append(rows, work.CodexConversationEvent{
 				ID:        liveRowPrefix + key,
@@ -188,6 +188,15 @@ func (s *Server) forgetAdmitted(held []livetext.Reply) {
 		}
 		return true
 	})
+}
+
+// liveShownKey names what one reply's text block last showed: the hub's own
+// id of the reply, unique across every Session, and the block's stream key.
+// Two replies with the same stream key (two Sessions whose providers gave a
+// message the same id, or a message read again) never share it.
+type liveShownKey struct {
+	reply  uint64
+	stream string
 }
 
 // liveShownBody is what a live row last showed, and the reply it is of.
