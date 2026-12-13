@@ -164,6 +164,35 @@ func TestSlackGetFileDownloadsIntoTheAccountFolder(t *testing.T) {
 	}
 }
 
+// A snippet's files.info answer carries the content and previews beside the
+// details, so it can pass 1 MiB for a file that is far smaller. The answer is
+// read only to find the file's details, so it is not held to the result limit.
+func TestSlackGetFileReadsAnInfoAnswerOverTheResultLimit(t *testing.T) {
+	html := bytes.Repeat([]byte("<p>prototype</p>\n"), 10_000)
+	info := slackFileJSON(len(html))
+	info = strings.TrimSuffix(info, "}") + `,"content":"` + strings.Repeat("a", 2*MaxResultBytes) + `"}`
+	f := &slackFixture{t: t, scopes: strings.Join(slackReadScopes, ","), file: info, body: html, bodyType: "image/png"}
+	m, a := addSlack(t, f)
+	response, err := getFile(t, m, a.ID, "F0ABCDEF12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Path string
+		Size int
+	}
+	if err := json.Unmarshal(response.Result, &out); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(out.Path)
+	if err != nil || !bytes.Equal(got, html) || out.Size != len(html) {
+		t.Fatalf("downloaded %d bytes (%v), result %+v", len(got), err, out)
+	}
+	if len(response.Result) > MaxResultBytes {
+		t.Fatalf("the result handed to the agent is %d bytes", len(response.Result))
+	}
+}
+
 func TestSlackGetFileRefusals(t *testing.T) {
 	old := slackFileLimit
 	defer func() { slackFileLimit = old }()

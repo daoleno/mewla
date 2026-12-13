@@ -293,6 +293,13 @@ func safeError(err error) error {
 }
 
 func (m *Manager) request(ctx context.Context, r *record, endpoint, secret, method, path string, body io.Reader, capture ...*http.Header) ([]byte, error) {
+	return m.requestLimited(ctx, r, MaxResultBytes, endpoint, secret, method, path, body, capture...)
+}
+
+// requestLimited is request with its own read limit, for an answer the caller
+// only parses and never hands on. What reaches an agent stays within
+// MaxResultBytes.
+func (m *Manager) requestLimited(ctx context.Context, r *record, limit int64, endpoint, secret, method, path string, body io.Reader, capture ...*http.Header) ([]byte, error) {
 	u, err := trustedEndpointURL(endpoint, r.Account.TrustedNetworks)
 	if err != nil {
 		return nil, err
@@ -334,11 +341,11 @@ func (m *Manager) request(ctx context.Context, r *record, endpoint, secret, meth
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, StatusError{Status: resp.StatusCode}
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxResultBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, errors.New("integration response could not be read")
 	}
-	if len(raw) > MaxResultBytes {
+	if int64(len(raw)) > limit {
 		return nil, errors.New("integration response exceeds 1 MiB; request a smaller page")
 	}
 	if len(raw) == 0 {

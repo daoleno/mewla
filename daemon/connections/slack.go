@@ -166,6 +166,10 @@ var slackMissing = map[string]string{
 // variable only so a test can lower it.
 var slackFileLimit int64 = 50 << 20
 
+// slackInfoLimit bounds files.info's answer, which get_file only parses. It
+// is as large as the largest file, and fixed apart from slackFileLimit.
+const slackInfoLimit = 50 << 20
+
 // slackFileTimeout bounds files.info and the download together.
 const slackFileTimeout = 3 * time.Minute
 
@@ -328,7 +332,9 @@ func (m *Manager) slackGetFile(ctx context.Context, r *record, secret string, ar
 	if err != nil {
 		return nil, err
 	}
-	answer, err := m.request(ctx, r, r.Account.Endpoint, secret, "GET", "/files.info?"+url.Values{"file": {id}, "count": {"1"}}.Encode(), nil)
+	// files.info is only parsed here, and a snippet's answer carries its content
+	// and previews, so it may pass MaxResultBytes for a file within the file limit.
+	answer, err := m.requestLimited(ctx, r, slackInfoLimit, r.Account.Endpoint, secret, "GET", "/files.info?"+url.Values{"file": {id}, "count": {"1"}}.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}
