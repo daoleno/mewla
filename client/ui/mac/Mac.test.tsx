@@ -646,12 +646,12 @@ describe("Mewla for Mac", () => {
     let screen = "off";
     const { app, given, asks } = await fixPage(() => screen, () => ({ state: "shown", dialog: false, settings: true }));
     screen = "restart";
-    await app.waitFor("text:Allowed in macOS. Mewla restarts to use it…", { timeout: 8_000 });
+    await app.waitFor("text:Allowed in macOS. It counts once Mewla restarts.", { timeout: 8_000 });
     expect(given()).toBe(false);
     expect(asks()).toBeGreaterThan(0);
     screen = "granted";
     await app.waitUntil(() => given(), { timeout: 8_000 });
-    await app.waitUntil(() => !app.shows("text:Allowed in macOS. Mewla restarts to use it…"), { timeout: 5_000 });
+    await app.waitUntil(() => !app.shows("text:Allowed in macOS. It counts once Mewla restarts."), { timeout: 5_000 });
   }, 40_000);
 
   test("This Mac: the person closes the guide's panel; a grant read after resumes nothing from that guide", async () => {

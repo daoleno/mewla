@@ -69,8 +69,9 @@ export function guideDone(state: GrantState | undefined): boolean {
   return state === "granted";
 }
 
-/** The row's line while macOS counts the grant but the daemon restarts to use it. */
-export const RESTARTING_LINE = "Allowed in macOS. Mewla restarts to use it…";
+/** The row's line while macOS counts the grant but this Mewla process cannot use it yet: Mewla restarts in place when
+ * quiet (once), or the row's Restart Mewla does it; under a replaced app only a new start will. Never promised here. */
+export const RESTARTING_LINE = "Allowed in macOS. It counts once Mewla restarts.";
 /** After macOS's request, its prompt went (Deny, or dismissed) and System Settings is not open. */
 export const PROMPT_GONE_LINE = "macOS's prompt closed. Open System Settings from Mewla's panel, then turn on Mewla.";
 /** System Settings closed before the grant counted. */
