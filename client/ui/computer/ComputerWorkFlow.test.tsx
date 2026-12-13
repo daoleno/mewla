@@ -116,7 +116,7 @@ describe("From a computer to the Work done there, and back", () => {
     await app.waitFor("id:computer-work-rw-a5");
     expect(app.texts()).toContain("Ended · no Work");
     await app.waitFor("id:computer-work-rw-a5-where");
-    expect(app.texts()).toContain("Its conversation is on Lab-Mini. Pair Lab-Mini with this app to read it.");
+    expect(app.texts()).toContain("Desk has nothing it wrote. Pair Lab-Mini with this app to read its conversation there, if it was kept.");
     let pressed = true;
     await app.press("id:computer-work-rw-a5").catch(() => (pressed = false));
     expect(pressed).toBe(false);
@@ -129,7 +129,12 @@ describe("From a computer to the Work done there, and back", () => {
     await app.host.send("links.open", { url: "mewla://sessions/rw-a4" });
     await app.waitFor("id:session-elsewhere", { timeout: 10_000 });
     await app.waitUntil(() => app.texts().some((t) => t.startsWith("It ended on Lab-Mini")));
-    expect(app.texts()).toContain("Its terminal closed when its agent ended. Pair Lab-Mini with this app to read its conversation.");
+    expect(app.texts()).toContain("Its agent ended, so it has no terminal. Pair Lab-Mini with this app to read its conversation there, if it was kept.");
+    // What it said of itself, called its summary.
+    {
+      const t = app.texts();
+      expect(t[t.indexOf("Gate ran: 3 unit suites red") - 1]).toBe("Last summary");
+    }
     await app.waitFor("id:session-elsewhere-work");
     await app.press("id:session-elsewhere-work");
     await app.waitFor("id:work-result", { timeout: 10_000 });

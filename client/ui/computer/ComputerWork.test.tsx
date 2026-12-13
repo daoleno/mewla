@@ -16,6 +16,7 @@ const workers = [
   worker("rw-done", "Harbor · 代理按需读取上下文 (rw-done)", "done", { summary: "a1b2c3d pushed. Proof tests fail 9/10 on the old head" }),
   worker("rw-review", "atlas gate (rw-review)", "done"),
   worker("rw-nowork", "scratch shell (rw-nowork)", "done"),
+  worker("rw-said", "scratch tidy (rw-said)", "done", { summary: "S-7Q cleared two scratch folders", updated_at: now - 30_000 }),
 ];
 const brain = { current_work: [{ work_id: "w-run", revision: 1, title: "Atlas · 发布切换时保住运行中的任务", status: "running", attempt_session_id: "rw-run", unread_result: false }] };
 const named = [
@@ -80,7 +81,7 @@ describe("A computer's Workers open their Work", () => {
     await app.waitFor("id:computer-detail-back >> id:computer-work-rw-review");
     expect(app.texts()).toContain("Atlas gate on the Mini");
     expect(app.texts()).toContain("Reviewing · agent finished");
-    await app.waitFor("text:Finished · 2");
+    await app.waitFor("text:Finished · 3");
     expect(app.shows("id:computer-work-rw-done")).toBe(false);
     await app.press("id:computer-detail-finished-toggle");
     await app.waitFor("id:computer-work-rw-done");
@@ -90,7 +91,7 @@ describe("A computer's Workers open their Work", () => {
     expect(app.texts()).toContain("Done");
     expect(app.texts()).toContain("Ended · no Work");
     expect(app.texts().some((t) => t.includes("9/10"))).toBe(false);
-    expect([...asked[0]!].sort()).toEqual(["rw-ask", "rw-done", "rw-nowork", "rw-review", "rw-run"]);
+    expect([...asked[0]!].sort()).toEqual(["rw-ask", "rw-done", "rw-nowork", "rw-review", "rw-run", "rw-said"]);
 
     // A finished Work no longer current opens its own page.
     await app.press("id:computer-work-rw-done");
@@ -113,9 +114,20 @@ describe("A computer's Workers open their Work", () => {
     // A finished Worker of the Mini that no Work of this Brain prompted: its terminal ended there. The row leads
     // nowhere (no chevron, no press) and says where its conversation is; this app is not paired with the Mini.
     await app.waitFor("id:computer-work-rw-nowork-where");
-    expect(app.texts()).toContain("Its conversation is on Lab-Mini. Pair Lab-Mini with this app to read it.");
+    expect(app.texts()).toContain("Desk has nothing it wrote. Pair Lab-Mini with this app to read its conversation there, if it was kept.");
     expect(app.shows("id:computer-work-rw-nowork-there")).toBe(false);
+    expect(app.shows("id:computer-work-rw-nowork-summary")).toBe(false);
     await notPressable(app, "id:computer-work-rw-nowork");
+    expect(app.shows("id:stub-session")).toBe(false);
+    // One that said something of itself: that, read here and called its summary (not a report), then where more may be.
+    await app.waitFor("id:computer-work-rw-said-summary");
+    {
+      const t = app.texts();
+      expect(t[t.indexOf("S-7Q cleared two scratch folders") - 1]).toBe("Last summary");
+    }
+    expect(app.texts()).toContain("Pair Lab-Mini with this app to read its conversation there, if it was kept.");
+    expect(app.texts().some((t) => t.startsWith("Desk has nothing") && t.includes("Pair"))).toBe(true);
+    await notPressable(app, "id:computer-work-rw-said");
     expect(app.shows("id:stub-session")).toBe(false);
   }, 30_000);
 
@@ -162,7 +174,7 @@ describe("A computer's Workers open their Work", () => {
     expect(app.shows("id:computer-detail-via")).toBe(true);
     await openFinished(app);
     await app.waitFor("id:computer-work-rw-nowork-there");
-    expect(app.texts()).toContain("Its conversation is on Lab-Mini.");
+    expect(app.texts()).toContain("Desk has nothing it wrote. Its conversation is on Lab-Mini if it was kept there.");
     expect(app.texts()).toContain("Open on Lab-Mini");
     await notPressable(app, "id:computer-work-rw-nowork");
     expect(app.shows("id:stub-session")).toBe(false);

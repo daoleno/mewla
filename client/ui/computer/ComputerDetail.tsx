@@ -201,7 +201,10 @@ export function ComputerDetail(props: { computerKey: string }) {
     const ended = () => deadEnd(p.row);
     const there = () => (ended() ? pairedWith(p.row) : null);
     const cur = () => current()?.name || "the computer in use";
-    const where = () => list().find((w) => w.id === p.row.sessionId)?.computer || "the computer it ran on";
+    const worker = () => list().find((w) => w.id === p.row.sessionId);
+    const where = () => worker()?.computer || "the computer it ran on";
+    // What it said of itself, the one thing of it the computer in use has: shown as its summary, never as a report.
+    const said = () => (ended() ? (worker()?.summary ?? "").trim() : "");
     return (
       <View>
         <Row nodeRef={(node) => rowNodes.set(p.row.sessionId, node)} testID={`computer-work-${p.row.sessionId}`} lead={tile(leadOf(p.row))} title={p.row.title}
@@ -214,11 +217,16 @@ export function ComputerDetail(props: { computerKey: string }) {
           <Text testID={`computer-work-${p.row.sessionId}-note`} class="min-w-0 flex-1 text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[p.row.sessionId]}</Text>
           <RowButton testID={`computer-work-${p.row.sessionId}-retry`} label="Try again" onPress={() => void open(p.row)} />
         </View></If>
-        {/* Its terminal ended on the other computer, and the computer in use has no Work for it. */}
+        {/* Its terminal ended on the other computer, and the computer in use has no Work for it: what it said of
+            itself, when it said anything, then where more may be. Nothing promises that computer kept it. */}
+        <If when={said()}><View testID={`computer-work-${p.row.sessionId}-summary`} class="gap-0.5 px-4 pb-1">
+          <Text class="text-caption font-semibold text-muted-foreground">Last summary</Text>
+          <Text class="text-sub">{said()}</Text>
+        </View></If>
         <If when={ended()}><View class="flex-row items-center gap-3 px-4 pb-3">
           <Text testID={`computer-work-${p.row.sessionId}-where`} class="min-w-0 flex-1 text-sub text-muted-foreground">{sessionWorks().support === "unsupported"
             ? `Update ${cur()} to open the Work of Workers on ${where()}.`
-            : there() ? `Its conversation is on ${where()}.` : `Its conversation is on ${where()}. Pair ${where()} with this app to read it.`}</Text>
+            : [said() ? "" : `${cur()} has nothing it wrote.`, there() ? `Its conversation is on ${where()} if it was kept there.` : `Pair ${where()} with this app to read its conversation there, if it was kept.`].filter(Boolean).join(" ")}</Text>
           <If when={there()}>{(s) => <RowButton testID={`computer-work-${p.row.sessionId}-there`} label={`Open on ${s().name || "it"}`} accessibilityLabel={`Use ${s().name || "it"} and open this Worker there`}
             onPress={() => openNotificationLink(`mewla://sessions/${encodeURIComponent(p.row.sessionId)}?serverId=${encodeURIComponent(s().id)}`)} />}</If>
         </View></If>

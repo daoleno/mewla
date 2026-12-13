@@ -68,8 +68,10 @@ row, its most pressing Worker's, with how many tried ("Ready · agent finished
 · 2 attempts"); each attempt and why one failed are on the Work's page. Each
 row says the Work's state first and its agent's after, and opens its Work, a
 finished one too. A Worker of another computer that ended with no Work of
-this Brain has no arrow: it says where its conversation is, with **Open on**
-that computer when this app is paired with it. A Worker's terminal that ended
+this Brain has no arrow. Its own last summary, when it left one, is shown
+under **Last summary**: a line it wrote of itself, not its report. Then where
+more may be: its conversation on that computer, if that computer kept it, with
+**Open on** that computer when this app is paired with it. A Worker's terminal that ended
 on another computer never opens blank; its page says where it ran and offers
 its Work. A link by the id this computer's Brain gave a Worker it ran on
 another computer opens, on that other computer, the Session it lists under
