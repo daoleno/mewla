@@ -27,6 +27,11 @@ describe("the computers message", () => {
     expect(decodeComputers({ type: "computers", computers: [] })).toEqual({ computers: [], openRequests: 0, connection: undefined });
   });
 
+  test("whether a computer lets the current one start Workers there: said when it said, unknown otherwise", () => {
+    const view = decodeComputers({ computers: [{ name: "a", online: true, allowed_there: false }, { name: "b", online: true, allowed_there: true }, { name: "c", online: true }] })!;
+    expect(view.computers.map((c) => c.lets)).toEqual([false, true, undefined]);
+  });
+
   test("a stored computer is matched by its daemon id, whatever its case", () => {
     const view = decodeComputers(frame);
     expect(peerOf(view, { daemonId: B.toUpperCase() })?.name).toBe("studio");
