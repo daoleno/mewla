@@ -384,11 +384,20 @@ describe("Brain's Work", () => {
     } } } });
     await openWork(app, "w-run");
     await app.waitFor("id:work-process");
-    // The page leaves out the judge's Now and Next and every report (owner 12-09, V3): they are process.
-    expect(app.texts().some((t) => t.includes("结账偶发失败已修好") || t.includes("检查通过后") || t.includes("Checkout flake fixed"))).toBe(false);
+    // The page leaves out the judge's Now and Next (owner 12-09, V3): they are process. With no outcomes judged,
+    // what it is for and the Worker's report come first, the report in its own words, said as reported (not done).
+    expect(app.texts().some((t) => t.includes("结账偶发失败已修好") || t.includes("检查通过后"))).toBe(false);
+    await app.waitFor("id:work-result >> id:work-report");
+    expect(app.texts()).toContain("Ship the beta.");
+    expect(app.texts()).toContain("Checkout flake fixed in #12; release checks green.");
+    expect(app.texts().some((t) => t.startsWith("Reported "))).toBe(true);
+    // The brief Mewla sent the Worker is process, not the page.
+    expect(app.texts().some((t) => t.includes("Fix the checkout flake and tag 0.4.0."))).toBe(false);
     await openFullLog(app);
     await app.waitFor("id:work-thread-worker");
-    const texts = app.texts();
+    // The page under the log may still be drawn: the log's texts start at what was asked, its first item.
+    const all = app.texts();
+    const texts = all.slice(all.findIndex((t) => t.includes("测试版能今天发吗")));
     const place = (text: string) => texts.findIndex((t) => t.includes(text));
     // The thread in its order; the brief and the pings in a row are one quiet line.
     expect(place("测试版能今天发吗")).toBeLessThan(place("3 updates"));
@@ -422,8 +431,8 @@ describe("Brain's Work", () => {
     } } } });
     await openWork(app, "w-run");
     await detailRead(app);
-    // No outcome claims them: none is on the page, all are in Process.
-    expect(app.shows("id:work-deliverables")).toBe(false);
+    // No outcome claims them: with no outcomes they are on the page, under what came back, one tap each.
+    expect(app.shows("id:work-result >> id:work-deliverables")).toBe(true);
     expect(app.count("id:work-proofs")).toBe(0);
     await openFullLog(app);
     await app.waitFor("id:work-deliverables");
@@ -460,7 +469,7 @@ describe("Brain's Work", () => {
     await app.waitUntil(() => app.openedUrls().includes("https://github.com/o/site/pull/7"));
   }, 20_000);
 
-  test("a finished Work's last result is in its Process, in the thread, never on the page", async () => {
+  test("a finished Work with no outcomes shows its last report first, whole on More; Process keeps the thread", async () => {
     const at = now();
     const result = "Renamed everywhere.\nDocs updated.\nStore listing updated.\nScreenshots retaken.\nRelease notes written.\nTagged 0.4.0.";
     const app = await workApp({ brain: brain(), replies: { brain_work_detail: { type: "brain_work_detail", work: {
@@ -474,7 +483,10 @@ describe("Brain's Work", () => {
     } } } });
     await openWork(app, "w-old");
     await app.waitFor("id:work-process");
-    expect(app.texts().some((t) => t.includes("Renamed everywhere."))).toBe(false);
+    // The report, folded to its first lines (the whole text is there; More opens it), and the Process folded under it.
+    await app.waitFor("id:work-report");
+    expect(app.texts().some((t) => t.includes("Renamed everywhere."))).toBe(true);
+    expect(app.shows("id:work-no-report")).toBe(false);
     await openFullLog(app);
     await app.waitFor("id:work-thread-worker");
     expect(app.count("id:work-thread >> id:work-thread-worker")).toBe(1);

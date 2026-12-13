@@ -27,7 +27,7 @@ import { calendarRoute } from "../calendar/routes";
 import { WorkDetail } from "../work/WorkPage";
 import { workLinks } from "../work/links";
 import { Session } from "../screens/Session";
-import { ElsewhereSession } from "../screens/ElsewhereSession";
+import { ElsewhereSession, elsewhereOf } from "../screens/ElsewhereSession";
 import { workerForRoute } from "../../core/sessions/workers";
 import { AllSessions } from "../sessions/AllSessions";
 import { NewSession } from "../screens/NewSession";
@@ -154,14 +154,15 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
     case "home": return <Home />;
     case "session": {
       // A Worker that runs on another computer opens here, its pane as that computer shows it (the current computer
-      // proxies it); one this computer runs for another's Brain opens by the id that Brain knows it by. A current
-      // computer too old to proxy (no load from it either) still offers to open it there.
+      // proxies it); one this computer runs for another's Brain opens by the id that Brain knows it by. When that
+      // pane would be empty (its agent ended there, that computer is not heard from, the current computer is too
+      // old to proxy), a page says where it is and what to read instead: never an empty terminal.
       const found = () => workerForRoute(workers(), route.workerId);
-      const elsewhere = () => (found()?.computer && !proxiesRemote() ? found() : undefined);
+      const elsewhere = () => elsewhereOf(found(), route.workerId, proxiesRemote());
       const workerId = untracked(found)?.id ?? route.workerId;
       return (
-        <If when={Boolean(elsewhere())} else={<Session nav={nav} workerId={workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} />}>
-          <ElsewhereSession worker={() => elsewhere()!} />
+        <If when={elsewhere()} else={<Session nav={nav} workerId={workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} />}>
+          <ElsewhereSession id={route.workerId} worker={found} />
         </If>
       );
     }

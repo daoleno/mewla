@@ -1,32 +1,85 @@
-import { Text, View } from "nsh";
+import { Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { serverForComputer } from "../../core/settings/computerTeam";
 import { workerComputerLabel } from "../../core/sessions/workerPresentation";
 import { listTime } from "../../core/sessions/listRow";
 import type { Worker } from "../../core/sessions/workers";
+import { endedSessionHint } from "../../core/session/endedSessions";
 import { current, servers } from "../session";
 import { openNotificationLink } from "../push/push";
+import { NavPage } from "../shell/NavPage";
+import { nav, openWorkDetail } from "../shell/nav";
+import { sessionWorkOf } from "../computer/sessionWorks";
+
+const live = (worker: Worker) => worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
 
 /**
- * A Worker of this computer's Brain that runs on another computer: its terminal and Screen are there. Exactly one
- * computer is current, so the page offers to open it there (the app becomes that computer's), or says to pair it.
+ * Whether a Session route must show this page instead of a terminal: a Worker of this computer's Brain that runs on
+ * another computer, when the terminal here would be empty. The computer in use cannot show that computer's panes
+ * (too old to), or the Worker's agent ended there (its pane is gone), or that computer is not heard from. A Worker
+ * no longer listed whose id is another computer's ("rw-…") ended there too.
  */
-export function ElsewhereSession(props: { worker: () => Worker }) {
+export function elsewhereOf(found: Worker | undefined, routeId: string, proxies: boolean): boolean {
+  if (!found) return routeId.startsWith("rw-");
+  if (!found.computer) return false;
+  return !proxies || !live(found) || Boolean(found.computer_quiet_since);
+}
+
+/**
+ * A Worker of this computer's Brain that runs, or ran, on another computer, when its terminal cannot be shown here:
+ * where it is, whether it still runs there, and what there is to read instead: its Work's page, its conversation
+ * on that computer (this app becomes that computer's), or how to get there (pair it). Never an empty terminal.
+ */
+export function ElsewhereSession(props: { id: string; worker: () => Worker | undefined }) {
   const w = props.worker;
-  const target = () => serverForComputer(servers(), w().computer_id, current()?.id ?? null);
-  const quiet = () => (w().computer_quiet_since ? `Not heard from since ${listTime(w().computer_quiet_since, new Date())}. It keeps running there.` : "");
+  const name = () => w()?.name?.replace(` (${props.id})`, "") || endedSessionHint(props.id)?.name || "Worker";
+  const computer = () => w()?.computer;
+  const target = () => (w() ? serverForComputer(servers(), w()!.computer_id, current()?.id ?? null) : null);
+  const ended = () => !w() || !live(w()!);
+  const where = () => {
+    const worker = w();
+    if (!worker) return "It ended on another computer.";
+    if (ended()) return `It ended ${workerComputerLabel(worker)}${worker.updated_at ? ` · ${listTime(worker.updated_at, new Date())}` : ""}.`;
+    if (worker.computer_quiet_since) return `Runs ${workerComputerLabel(worker)}. Not heard from since ${listTime(worker.computer_quiet_since, new Date())}; it keeps running there.`;
+    return `Runs ${workerComputerLabel(worker)}. ${current()?.name || "The computer in use"} can't show its terminal.`;
+  };
+  // Its Work, unless that is the page this one was opened from.
+  const work = () => {
+    const found = sessionWorkOf(props.id);
+    if (!found) return undefined;
+    const routes = nav.routes();
+    const before = routes.at(-2) as { name?: string; workId?: string } | undefined;
+    return before?.name === "workDetail" && before.workId === found.workId ? undefined : found;
+  };
+  const why = () => {
+    if (!ended()) return "";
+    if (target()) return `Its terminal closed when its agent ended. Its conversation is on ${computer()}.`;
+    if (computer()) return `Its terminal closed when its agent ended. Pair ${computer()} with this app to read its conversation.`;
+    return "Its terminal closed when its agent ended.";
+  };
+  const openThere = () => {
+    const server = untracked(target);
+    if (server) openNotificationLink(`mewla://sessions/${encodeURIComponent(props.id)}?serverId=${encodeURIComponent(server.id)}`);
+  };
   return (
-    <View testID="session-elsewhere" class="flex-1 items-center justify-center gap-3 px-6">
-      <Text class="text-title font-semibold text-center">{w().name}</Text>
-      <Text class="text-sub text-muted-foreground text-center">{`Runs ${workerComputerLabel(w())}`}</Text>
-      <Text class="text-sub text-muted-foreground text-center">{quiet()}</Text>
-      <If when={Boolean(target())} else={<Text class="text-sub text-muted-foreground text-center">{`Pair ${w().computer} with this phone to see its terminal and screen.`}</Text>}>
-        <Button testID="session-elsewhere-open" accessibilityLabel={`Open on ${w().computer}`}
-          onPress={() => { const server = target(); if (server) openNotificationLink(`mewla://sessions/${encodeURIComponent(w().id)}?serverId=${encodeURIComponent(server.id)}`); }}
-          class="rounded-full bg-primary px-5 py-2.5 active:opacity-80">
-          <Text class="text-sub font-semibold text-primary-foreground">Open on {w().computer}</Text>
-        </Button>
-      </If>
-    </View>
+    <NavPage title={name()} testID="session-elsewhere">
+      <View class="flex-1 items-center justify-center gap-3 px-6">
+        <Text class="text-title font-semibold text-center">{name()}</Text>
+        <Text testID="session-elsewhere-where" class="text-sub text-muted-foreground text-center">{where()}</Text>
+        <If when={why()}><Text testID="session-elsewhere-why" class="text-sub text-muted-foreground text-center">{why()}</Text></If>
+        <If when={work()}>{(found) => (
+          <Button testID="session-elsewhere-work" accessibilityLabel={`Open its Work, ${found().title}`} onPress={() => openWorkDetail(found().workId)}
+            class="rounded-full bg-primary px-5 py-2.5 active:opacity-80">
+            <Text class="text-sub font-semibold text-primary-foreground">Open its Work</Text>
+          </Button>
+        )}</If>
+        <If when={target()} else={<If when={!ended() && computer()}><Text class="text-sub text-muted-foreground text-center">{`Pair ${computer()} with this app to see its terminal and screen.`}</Text></If>}>
+          <Button testID="session-elsewhere-open" accessibilityLabel={`Use ${computer()} and open this Worker there`} onPress={openThere}
+            class={`rounded-full px-5 py-2.5 active:opacity-80 ${work() ? "bg-card" : "bg-primary"}`}>
+            <Text class={`text-sub font-semibold ${work() ? "" : "text-primary-foreground"}`}>{`Open on ${computer()}`}</Text>
+          </Button>
+        </If>
+      </View>
+    </NavPage>
   );
 }

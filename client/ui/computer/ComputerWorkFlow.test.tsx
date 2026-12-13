@@ -1,13 +1,25 @@
 import { describe, expect, open, test } from "nsh/test";
 import { expoTokenService, paired, phoneHost } from "../testing/fixtures";
-import { MINI_A, MINI_B, minisDaemon } from "../fixture/minisScene";
+import { GATE_PASSAGE, GATE_TITLE, MINI_A, MINI_B, minisDaemon } from "../fixture/minisScene";
 
-// The whole app on a scripted computer: from the cat, the computer page, a Mini's page, a finished Worker's Work
-// (its brief, thread, result and report), and back the way it came. Owner 12-14: a Mini's Workers were a dead end.
+// The whole app on a scripted computer: from the cat, the computer page, a Mini's page, a Work its Workers came back
+// with (what it is for, each Worker's report, the report file itself), and back the way it came. A Mini's Workers
+// were a dead end; a Work with no outcomes judged showed only Ready and Accept.
 const APP = "../FakeDaemonApp.tsx";
 
+type App = Awaited<ReturnType<typeof open>>;
+
+async function miniA(app: App) {
+  await app.waitFor("id:home-cat", { timeout: 15_000 });
+  await app.press("id:home-cat");
+  await app.waitFor("id:computer-page");
+  await app.waitFor(`id:peer-${MINI_A}`, { timeout: 10_000 });
+  await app.press(`id:peer-${MINI_A}`);
+  await app.waitFor("id:computer-detail");
+}
+
 describe("From a computer to the Work done there, and back", () => {
-  test("a Mini's finished Worker opens its Work's page with the result; Back returns to the Mini as it was, then the computer page", async () => {
+  test("a Work back from two Workers: the task, each Worker's report, then the report file itself, before Accept; Back keeps the page where it was", async () => {
     const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost(minisDaemon()) });
     await app.waitFor("id:home-cat", { timeout: 15_000 });
     await app.press("id:home-cat");
@@ -19,42 +31,95 @@ describe("From a computer to the Work done there, and back", () => {
     await app.press(`id:peer-${MINI_A}`);
     await app.waitFor("id:computer-detail");
     expect(app.shows("id:computer-detail-needs >> id:computer-work-rw-a2")).toBe(true);
-    await app.waitFor("text:Finished · 3");
-    if (!app.shows("id:computer-work-rw-a3")) await app.press("id:computer-detail-finished-toggle");
-    await app.waitFor("id:computer-work-rw-a3");
-    expect(app.texts()).toContain("Harbor · 代理按需读取上下文");
-    expect(app.texts()).toContain("Agent finished · Reviewing");
+    // Back from its Workers, waiting on the person's decision: shown, not folded; the failed first try in red words.
+    await app.waitFor("id:computer-detail-back >> id:computer-work-rw-a4");
+    expect(app.texts()).toContain("Ready · agent finished");
+    expect(app.texts()).toContain("Ready · agent failed");
+    expect(app.texts()).toContain(GATE_TITLE);
 
-    // The finished Work, gone from current_work, opens: its title, its brief, the Worker's result, the report.
-    await app.press("id:computer-work-rw-a3");
+    await app.press("id:computer-work-rw-a4");
     await app.waitFor("id:work-title", { timeout: 10_000 });
-    expect(app.texts()).toContain("Harbor · 代理按需读取上下文");
-    // What it set out to do, each done with its proof (the report), then how it went.
-    await app.waitFor("text:Context loads on demand", { timeout: 10_000 });
-    expect(app.texts()).toContain("Proof passes on the Mini");
-    expect(app.shows("id:work-proof-document")).toBe(true);
-    await app.press("id:work-process");
-    await app.waitFor("id:work-process-body");
-    await app.waitUntil(() => app.texts().some((t) => t.includes("Proof tests fail 9/10 on the old head and pass 12/12")) || app.shows("id:work-round-open"), { timeout: 10_000 });
-    await app.press("id:work-round-open");
-    await app.waitFor("id:work-step-report", { timeout: 10_000 });
-    expect(app.texts().some((t) => t.includes("Proof tests fail 9/10 on the old head and pass 12/12"))).toBe(true);
-    await app.back();
+    expect(app.texts()).toContain(GATE_TITLE);
+    // First: what it is for, then each Worker's report (the second Worker's first), then what it produced.
+    await app.waitFor("id:work-result >> id:work-report", { timeout: 10_000 });
+    expect(app.texts()).toContain("Run the full gate on Lab-Mini and say what is red, with the cause of each.");
+    expect(app.count("id:work-report")).toBe(2);
+    expect(app.texts()).toContain("Reports");
+    const texts = app.texts();
+    const second = texts.findIndex((t) => t.startsWith("Gate ran: setup, typecheck and mobile green"));
+    const first = texts.findIndex((t) => t.startsWith("Stopped before the unit suites"));
+    expect(second).toBeGreaterThan(-1);
+    expect(first).toBeGreaterThan(second);
+    expect(texts.some((t) => t.startsWith("Reported "))).toBe(true);
+    expect(texts.some((t) => t.startsWith("Failed "))).toBe(true);
+    // The Workers ran on the Mini and ended: no Session link leads to an empty terminal.
+    expect(app.count("id:work-report >> id:work-thread-session")).toBe(0);
+    // The decision comes after what it is about.
+    const chip = app.layout("id:work-deliverable-document")!;
+    const accept = app.layout("id:work-action-close")!;
+    expect(chip).not.toBeNull();
+    expect(accept.y).toBeGreaterThan(chip.y);
+    // Process stays folded in place.
+    expect(app.shows("id:work-process")).toBe(true);
+    expect(app.shows("id:work-process-body")).toBe(false);
 
-    // Back: the Mini's page, Finished still open.
+    // Down the page a little, then the report itself: the file, with a passage only it has.
+    await app.scroll("id:work-detail", 120);
+    const before = app.layout("id:work-deliverable-document")!;
+    expect(before.y).toBeLessThan(chip.y);
+    await app.press("id:work-deliverable-document");
+    await app.waitFor("id:file-preview", { timeout: 10_000 });
+    await app.waitUntil(() => app.texts().some((t) => t.includes(GATE_PASSAGE)), { timeout: 10_000 });
+
+    // Back: the Work where it was left, scrolled as it was.
     await app.back();
-    await app.waitFor("id:computer-work-rw-a3");
+    await app.waitFor("id:work-deliverable-document");
+    expect(app.shows("id:file-preview")).toBe(false);
+    expect(app.layout("id:work-deliverable-document")!.y).toBe(before.y);
+    // Back again: the Mini's page; again: the computer page.
+    await app.back();
+    await app.waitFor("id:computer-work-rw-a4");
     expect(app.shows("id:computer-detail")).toBe(true);
-    // A finished Worker there that served no Work: not its ended (blank) terminal; the page stays and says why.
-    await app.press("id:computer-work-rw-a5");
-    await app.waitFor("id:computer-work-rw-a5-note", { timeout: 10_000 });
-    expect(app.texts()).toContain("It ended on Lab-Mini without a Work from Brain here: nothing more to read on Desk.");
-    expect(app.shows("id:computer-detail")).toBe(true);
-    expect(app.shows("id:session-elsewhere")).toBe(false);
-    // Back again: the computer page.
     await app.back();
     await app.waitFor(`id:peer-${MINI_A}`);
     expect(app.shows("id:computer-page")).toBe(true);
+  }, 60_000);
+
+  test("a finished Work with outcomes keeps its outcomes first; a Worker with no Work leads nowhere and says where it ran", async () => {
+    const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost(minisDaemon()) });
+    await miniA(app);
+    await app.waitFor("text:Finished · 2");
+    if (!app.shows("id:computer-work-rw-a3")) await app.press("id:computer-detail-finished-toggle");
+    await app.waitFor("id:computer-work-rw-a3");
+    expect(app.texts()).toContain("Harbor · 代理按需读取上下文");
+    await app.press("id:computer-work-rw-a3");
+    await app.waitFor("text:Context loads on demand", { timeout: 10_000 });
+    expect(app.texts()).toContain("Proof passes on the Mini");
+    expect(app.shows("id:work-proof-document")).toBe(true);
+    // Outcomes judged: the page is as it was designed, no second copy of the report above them.
+    expect(app.shows("id:work-result")).toBe(false);
+    await app.back();
+    await app.waitFor("id:computer-work-rw-a5");
+    expect(app.texts()).toContain("Ended · no Work");
+    await app.waitFor("id:computer-work-rw-a5-where");
+    expect(app.texts()).toContain("Its conversation is on Lab-Mini. Pair Lab-Mini with this app to read it.");
+    let pressed = true;
+    await app.press("id:computer-work-rw-a5").catch(() => (pressed = false));
+    expect(pressed).toBe(false);
+    expect(app.shows("id:computer-detail")).toBe(true);
+  }, 40_000);
+
+  test("an ended Worker of the Mini opened by its link: no empty terminal, where it ran and its Work instead", async () => {
+    const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost(minisDaemon()) });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/rw-a4" });
+    await app.waitFor("id:session-elsewhere", { timeout: 10_000 });
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith("It ended on Lab-Mini")));
+    expect(app.texts()).toContain("Its terminal closed when its agent ended. Pair Lab-Mini with this app to read its conversation.");
+    await app.waitFor("id:session-elsewhere-work");
+    await app.press("id:session-elsewhere-work");
+    await app.waitFor("id:work-result", { timeout: 10_000 });
+    expect(app.texts()).toContain(GATE_TITLE);
   }, 40_000);
 
   test("the other Mini of the same name is its own page: offline, no live figures, no Work", async () => {

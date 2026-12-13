@@ -18,6 +18,8 @@ export interface WorkThreadHandlers {
   linkify(body: string): string;
   /** The agent a Worker ran, for its mark. */
   agentOf(sessionId: string | undefined): { kind: AgentKind; flavor?: TerminalFlavor } | undefined;
+  /** Whether a Worker's Session has something to show (absent: every one does); one that has not gets no Session link. */
+  canOpen?(sessionId: string): boolean;
 }
 
 const LINE = 21;
@@ -104,7 +106,7 @@ function MoreButton(props: { id: string; opened: Opened; testID?: string; words?
 }
 
 /** Plain words folded to `lines`, More under them when there is more. */
-function FoldedText(props: { id: string; text: string; lines: number; opened: Opened; class?: string; more?: boolean }) {
+export function FoldedText(props: { id: string; text: string; lines: number; opened: Opened; class?: string; more?: boolean }) {
   const fold = createFold(props.lines);
   const folded = () => fold.folds() && !props.opened.isOpen(props.id);
   return (
@@ -200,13 +202,14 @@ function DispatchItem(props: { item: WorkThreadItem; opened: Opened }) {
 }
 
 /** A Worker's result or what it needs: a card with its mark, four lines until opened, its Session one tap away. */
-export function WorkerItem(props: { item: WorkThreadItem; opened: Opened; handlers: WorkThreadHandlers; more?: [string, string] }) {
+export function WorkerItem(props: { item: WorkThreadItem; opened: Opened; handlers: WorkThreadHandlers; more?: [string, string]; words?: Record<string, string>; testID?: string }) {
   const agent = () => props.handlers.agentOf(props.item.session_id);
   const fold = createFold(4);
   const folded = () => fold.folds() && !props.opened.isOpen(props.item.id);
-  const state = () => [RESULT_WORD[props.item.state ?? ""] ?? "", itemTime(props.item.at)].filter(Boolean).join(" ");
+  const state = () => [(props.words ?? RESULT_WORD)[props.item.state ?? ""] ?? "", itemTime(props.item.at)].filter(Boolean).join(" ");
+  const session = () => props.item.session_id && (props.handlers.canOpen?.(props.item.session_id) ?? true) ? props.item.session_id : undefined;
   return (
-    <View testID="work-thread-worker" class="my-2.5 rounded-(--radius-menu) bg-card px-3.5 py-2.5">
+    <View testID={props.testID ?? "work-thread-worker"} class="my-2.5 rounded-(--radius-menu) bg-card px-3.5 py-2.5">
       <View class="flex-row items-center gap-2">
         <If when={props.item.name === "Calendar" && !props.item.session_id} else={<AgentIcon kind={agent()?.kind ?? "claude"} flavor={agent()?.flavor} size={18} slot={20} />}><Icon name="calendar" size={18} tone="ink" /></If>
         <Text class="min-w-0 flex-1 text-sub font-semibold line-clamp-1">{props.item.name || "Worker"}</Text>
@@ -220,7 +223,7 @@ export function WorkerItem(props: { item: WorkThreadItem; opened: Opened; handle
       </View>
       <View class="mt-1 flex-row items-center justify-between">
         <If when={fold.folds()} else={<View />}><MoreButton id={props.item.id} opened={props.opened} words={props.more} /></If>
-        <If when={props.item.session_id}><Button testID="work-thread-session" accessibilityLabel={`Open ${props.item.name || "the Worker"}'s Session`} onPress={() => props.handlers.openSession(props.item.session_id!)} hitSlop={{ top: 6, bottom: 6 }}
+        <If when={session()}><Button testID="work-thread-session" accessibilityLabel={`Open ${props.item.name || "the Worker"}'s Session`} onPress={() => props.handlers.openSession(session()!)} hitSlop={{ top: 6, bottom: 6 }}
             class="min-h-[32px] flex-row items-center gap-0.5 active:opacity-60">
             <Text class="text-caption font-semibold text-muted-foreground">Session</Text>
             <Icon name="chevron-right" size={16} tone="soft" />
