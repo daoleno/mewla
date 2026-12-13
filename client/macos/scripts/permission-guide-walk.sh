@@ -115,20 +115,36 @@ if app_log | grep -qE "ScreenRecording .*: Asked"; then
   else
     verdict NOT "macOS listed Mewla but put no dialog on screen (this runner): the panel must come up by itself"
   fi
-  # While macOS's dialog is up the panel stays away (never over its Deny); once it is gone (dismissed here with Escape,
-  # as a person closes it without choosing) and no System Settings came, the panel comes up with Open System Settings.
+  # While macOS's dialog is up the panel stays away (never over its Deny).
   sleep 9
   panel_up && verdict NOT "the panel came up over macOS's dialog" || verdict ok "the panel stays away while macOS's dialog is on screen"
   shot dialog-alone
+  # A press again while the dialog is still up (the row says "No prompt? Press again."): nothing opens under it.
+  press_fix
+  sleep 4
+  shot fix-under-dialog
+  guide_lines 2
+  if settings_up || panel_up; then verdict NOT "a press while macOS's dialog was up opened something under it"
+  else verdict ok "a press while macOS's dialog is up opens nothing under it"; fi
+  # The person's way on: the dialog's own Open System Settings (navigation, not a grant), pressed through Accessibility.
   dialog_owner=$(echo "$dialog" | cut -d'|' -f1)
-  [[ -n "$dialog_owner" ]] && osascript -e "tell application \"System Events\" to tell process \"$dialog_owner\" to key code 53" >/dev/null 2>&1 || true
-  sleep 2
-  others | grep -q "^$dialog_owner|" 2>/dev/null && say "macOS's dialog still on screen after Escape"
-  for _ in $(seq 1 14); do panel_up && break; sleep 1; done
-  if settings_up; then say "System Settings came up (macOS's dialog opened it)"
-  elif panel_up && "$work/ax" texts "$id" 2>/dev/null | grep -q "Open System Settings"; then verdict ok "with no System Settings, the panel came up by itself with Open System Settings"
-  else verdict NOT "after macOS's request nothing is on screen to go on with"; fi
-  note_windows 2b-after-wait
+  if [[ -n "$dialog_owner" ]]; then
+    "$work/ax" press "$dialog_owner" "Open System Settings" >/dev/null 2>&1 \
+      || { at=$("$work/ax" find "$dialog_owner" "Open System Settings" 2>/dev/null) && "$work/ax" click "$dialog_owner" $at; } \
+      || say "could not press the dialog's Open System Settings"
+  fi
+  for _ in $(seq 1 20); do settings_up && break; sleep 0.5; done
+  sleep 6
+  shot dialog-open-settings
+  note_windows 2b-dialog-open-settings
+  settings_up && verdict ok "the dialog's Open System Settings opened System Settings" || verdict NOT "no System Settings after the dialog's Open System Settings"
+  others | grep -q "^$dialog_owner|" && verdict NOT "macOS's dialog still on screen" || true
+  panel_up && verdict ok "the panel came up beside System Settings once the dialog led there" || verdict NOT "no panel beside System Settings after the dialog"
+  "$work/ax" texts com.apple.systempreferences 2>/dev/null > "$out/ax-settings-screen-recording.txt"
+  say "System Settings' Screen Recording pane, as Accessibility reads it: $(grep -cE 'Mewla' "$out/ax-settings-screen-recording.txt" || true) lines name Mewla, $(wc -l < "$out/ax-settings-screen-recording.txt") texts in all"
+  grep -E "Mewla|Recording|Allow|bash|Terminal" "$out/ax-settings-screen-recording.txt" | head -12 | sed 's/^/   AX: /' | tee -a "$walk"
+  say "Screen Recording clients in TCC.db (read only): $(sudo sqlite3 -readonly "$db" "select client || ':' || auth_value from access where service = 'kTCCServiceScreenCapture';" 2>/dev/null | tr '\n' ' ')"
+  quit_settings
 elif app_log | grep -qE "ScreenRecording .*: Add"; then
   verdict info "macOS did not list Mewla after the request (this runner): System Settings opened with the panel to add it"
 fi
