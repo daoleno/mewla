@@ -1,0 +1,48 @@
+import { describe, expect, test } from "bun:test";
+import { canSwitch, computerEntry, loadLine, loadTiles, serverKey } from "./reach";
+import type { ComputersView } from "./computers";
+import type { StoredServer } from "../storedServerContract";
+
+const GB = 1024 ** 3;
+const server = (id: string, name: string, daemonId?: string) => ({ id, name, url: `ws://${id}`, daemonId, daemonPublicKey: "k" + id }) as unknown as StoredServer;
+const MINI = "1".repeat(64);
+const MINI2 = "2".repeat(64);
+const view: ComputersView = { openRequests: 0, computers: [{ daemonId: MINI, name: "Lab-Mini", online: true }, { daemonId: MINI2, name: "Lab-Mini", online: false }, { daemonId: "3".repeat(64), name: "laptop", online: true }] };
+const servers = [server("s1", "desk", "a".repeat(64)), server("s3", "laptop", "3".repeat(64)), server("s4", "old box")];
+
+describe("One computer, one entry, whatever way it is reached", () => {
+  test("each reach is named from what the app knows, keyed by daemon id and never by name", () => {
+    const entry = (key: string) => computerEntry(key, { servers, currentId: "s1", view });
+    expect(entry("a".repeat(64))?.reach).toBe("current");
+    expect(entry("3".repeat(64))?.reach).toBe("both");
+    expect(entry("server:s4")?.reach).toBe("direct");
+    // Two Minis with one name stay two computers.
+    expect(entry(MINI)).toMatchObject({ reach: "via", name: "Lab-Mini", peer: { online: true } });
+    expect(entry(MINI2)).toMatchObject({ reach: "via", name: "Lab-Mini", peer: { online: false } });
+    expect(computerEntry("server:s4", { servers, currentId: "s1", view, checks: { s4: { state: "unpaired" } } })?.reach).toBe("none");
+    expect(entry("9".repeat(64))).toBeUndefined();
+    expect(serverKey(servers[2]!)).toBe("server:s4");
+  });
+
+  test("only a computer paired with this app switches in one tap", () => {
+    expect(["current", "direct", "via", "both", "none"].filter((r) => canSwitch(r as never))).toEqual(["direct", "both"]);
+  });
+});
+
+describe("A computer's load", () => {
+  // The Mini of the owner's 12-14 picture: Disk said "236 GB free" while its bar filled by the space in use.
+  const load = { sampledAt: 0, load1: 1.2, cores: 18, cpuPercent: 3, memoryTotal: 64 * GB, memoryUsed: 18.5 * GB, diskTotal: 926 * GB, diskFree: 236 * GB };
+  test("each tile's value is its bar: the share in use, with the amounts under it", () => {
+    expect(loadTiles(load)).toEqual([
+      { label: "CPU", value: "3%", detail: "Load 1.2 · 18 cores", share: 0.03 },
+      { label: "Memory", value: "29%", detail: "18.5 GB of 64 GB", share: 18.5 / 64 },
+      { label: "Disk", value: "75%", detail: "236 GB free of 926 GB", share: 690 / 926 },
+    ]);
+    expect(loadLine(load)).toBe("CPU 3% · Memory 29% · Disk 75%");
+  });
+
+  test("what it did not say is a dash, never a made-up figure", () => {
+    expect(loadTiles({ sampledAt: 0, load1: 0.5 }).map((t) => t.value)).toEqual(["—", "—", "—"]);
+    expect(loadLine({ sampledAt: 0, load1: 0.5 })).toBe("");
+  });
+});

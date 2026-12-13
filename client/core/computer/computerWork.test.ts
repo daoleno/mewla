@@ -1,0 +1,79 @@
+import { describe, expect, test } from "bun:test";
+import type { Worker } from "../sessions/workers";
+import { computerWorkRow, computerWorkRows, currentWorkOf, decodeSessionWorks, shownWorkerName, workerDestination, type SessionWork } from "./computerWork";
+
+const worker = (over: Partial<Worker>): Worker => ({
+  key: "k", id: "rw-5f0c1d2e3a4b6c7d80", serverId: "s1", serverName: "desk", serverUrl: "ws://desk", name: "Harbor · Agent context (rw-5f0c1d2e3a4b6c7d80)",
+  status: "done", summary: "a1b2c3d pushed. Proof tests fail 9/10 on the old head, pass 12/12 on the new", last_output_lines: [], computer: "Lab-Mini", computer_id: "1".repeat(64), ...over,
+});
+const work = (over: Partial<SessionWork>): SessionWork => ({ sessionId: "rw-5f0c1d2e3a4b6c7d80", workId: "w-looper", title: "Harbor · Agent context", status: "done", reviewing: false, label: "Done", ...over });
+
+describe("A Worker's row on its computer's page", () => {
+  test("is titled by its Work, else by its name without the id the other computer gave it", () => {
+    expect(computerWorkRow(worker({}), work({})).title).toBe("Harbor · Agent context");
+    expect(computerWorkRow(worker({}), undefined).title).toBe("Harbor · Agent context");
+    // Only that exact id comes off: an id of another Worker, or text like one, stays.
+    expect(shownWorkerName({ id: "rw-1", name: "Probe (rw-2)" })).toBe("Probe (rw-2)");
+    expect(shownWorkerName({ id: "rw-1", name: "" })).toBe("Worker");
+  });
+
+  test("says the agent's end and Brain's verdict apart, never from its summary", () => {
+    // The summary says tests fail: the row does not read it. Its Work is what says where it stands.
+    // The Work's word is its own page's (core/work/surface.ts): Done, Reviewing, Ready, Waiting.
+    expect(computerWorkRow(worker({}), work({ status: "done" }))).toMatchObject({ group: "finished", state: "Done", tone: "ok", workId: "w-looper" });
+    expect(computerWorkRow(worker({}), work({ status: "waiting", reviewing: true, label: "Reviewing" }))).toMatchObject({ state: "Agent finished · Reviewing", tone: "off" });
+    expect(computerWorkRow(worker({}), work({ status: "waiting", label: "Ready" }))).toMatchObject({ state: "Agent finished · Ready" });
+    expect(computerWorkRow(worker({ status: "failed" }), work({ status: "running", label: "Working" }))).toMatchObject({ state: "Agent failed · Working", tone: "failed" });
+    expect(computerWorkRow(worker({}), work({ status: "cancelled", label: "Cancelled" }))).toMatchObject({ state: "Cancelled" });
+    expect(computerWorkRow(worker({}), undefined)).toMatchObject({ state: "Agent finished", group: "finished" });
+    expect(computerWorkRow(worker({}), undefined).doing).toBeUndefined();
+  });
+
+  test("puts what asks the person first, then what runs (with one line of what it does), then what ended", () => {
+    const rows = computerWorkRows([
+      worker({ id: "a", status: "done", updated_at: 3 }),
+      worker({ id: "b", status: "running", summary: "Writing the replay test\nsecond line", updated_at: 2 }),
+      worker({ id: "c", status: "running", approvals: [{ id: "ap", tool: "Bash", options: [{ id: "y", label: "Allow" }] }], updated_at: 1 }),
+      worker({ id: "e", status: "blocked", updated_at: 0 }),
+      worker({ id: "d", status: "done", updated_at: 4 }),
+      worker({ id: "f", status: "done", updated_at: 0 }),
+    ], (id) => (id === "d" ? work({ sessionId: "d", status: "waiting", label: "Needs you" }) : id === "f" ? work({ sessionId: "f", status: "needs_input", label: "Reviewing" }) : undefined));
+    expect(rows.needs.map((r) => r.sessionId)).toEqual(["d", "c"]);
+    expect(rows.needs.map((r) => r.state)).toEqual(["Brain asks you", "Its agent asks you"]);
+    // Blocked is the Worker's word to Brain, not a question for the person.
+    expect(rows.working).toMatchObject([{ sessionId: "b", state: "Working", doing: "Writing the replay test" }, { sessionId: "e", state: "Blocked · Brain is on it" }]);
+    // A Worker's request (needs_input) is Brain's to resolve: Reviewing, not a question for the person.
+    expect(rows.finished.map((r) => [r.sessionId, r.state])).toEqual([["a", "Agent finished"], ["f", "Agent finished · Reviewing"]]);
+  });
+});
+
+describe("Which Work a Session serves", () => {
+  test("Brain's current Work names its Attempt or a Worker that joined it", () => {
+    const current = [
+      { work_id: "w1", title: "Atlas · release", status: "running" as const, attempt_session_id: "rw-a" },
+      { work_id: "w2", title: "Two", shown: { title: "Shown two" }, status: "waiting" as const, attention_state: "reviewing" as const, worker_sessions: [{ session_id: "rw-b" }] },
+      { work_id: "w3", title: "Three", status: "waiting" as const, progress_mode: "ready" as const, attempt_session_id: "rw-c" },
+    ] as never[];
+    expect(currentWorkOf(current, "rw-a")).toMatchObject({ workId: "w1", title: "Atlas · release", status: "running", label: "Working" });
+    expect(currentWorkOf(current, "rw-b")).toMatchObject({ workId: "w2", title: "Shown two", reviewing: true, label: "Reviewing" });
+    // Its result is ready for the person to accept, as its page says.
+    expect(currentWorkOf(current, "rw-c")).toMatchObject({ label: "Ready" });
+    expect(currentWorkOf(current, "rw-d")).toBeUndefined();
+  });
+
+  test("the computer's answer is read field by field; a row without both ids is skipped", () => {
+    expect(decodeSessionWorks({ works: [{ session_id: "rw-a", work_id: "w1", title: "T", status: "done", reviewing: false, updated_at: "2026-12-14T09:00:00Z" }, { session_id: "rw-b" }, null] }))
+      .toEqual([{ sessionId: "rw-a", workId: "w1", title: "T", status: "done", reviewing: false, label: "Done", updatedAt: Date.parse("2026-12-14T09:00:00Z") }]);
+    expect(decodeSessionWorks({ works: [{ session_id: "rw-a", work_id: "w1", status: "waiting", asks: true }] })[0]!.label).toBe("Needs you");
+    expect(decodeSessionWorks({ works: [{ session_id: "rw-a", work_id: "w1", status: "waiting", reviewing: true }] })[0]!.label).toBe("Reviewing");
+    // A result not yet with Brain: Ready, as the Work's page says it.
+    expect(decodeSessionWorks({ works: [{ session_id: "rw-a", work_id: "w1", status: "waiting", review_queued: true }] })[0]!.label).toBe("Ready");
+    expect(decodeSessionWorks({})).toEqual([]);
+  });
+
+  test("a tap opens the Work when it is known, else the Session with the reason, never a guess", () => {
+    expect(workerDestination("rw-a", work({ workId: "w1" }), "found")).toEqual({ kind: "work", workId: "w1" });
+    expect(workerDestination("rw-a", undefined, "none")).toEqual({ kind: "session", sessionId: "rw-a", why: "no_work" });
+    expect(workerDestination("rw-a", undefined, "unsupported")).toEqual({ kind: "session", sessionId: "rw-a", why: "old_computer" });
+  });
+});
