@@ -95,6 +95,11 @@ func TestOrdinaryChildrenNamingCodexInTheirArgumentsDoNotChangeTheHostIdentity(t
 		"a python script":       {hostChild(flipHost+5, flipHost, "python3", "python3 -c pass codex resume flag")},
 		"a commit message":      {hostChild(flipHost+6, flipHost, "git", "git commit -m support flags before codex resume in hiddenlaunch")},
 		"a grok-named argument": {hostChild(flipHost+7, flipHost, "rg", "rg -n grok --resume flag")},
+		// An interpreter option's value is not the program, nor is inline code.
+		"node --require=<path>": {hostChild(flipHost+10, flipHost, "node", "node --require=/tmp/codex.js /tmp/tool.js resume flag")},
+		"node --require <path>": {hostChild(flipHost+11, flipHost, "node", "node --require /tmp/codex.js /tmp/tool.js resume flag")},
+		"node -e text":          {hostChild(flipHost+12, flipHost, "node", "node -e codex resume flag")},
+		"python -c text":        {hostChild(flipHost+13, flipHost, "python3", "python3 -c codex resume flag")},
 	}
 	for name, children := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -174,6 +179,10 @@ func TestRealCodexLaunchShapesStillProveTheirIdentity(t *testing.T) {
 			pane: mk(pane, 1, "node", "node --no-warnings "+codexBin+" resume 019a0000-0000-7000-8000-000000000005"),
 			11:   mk(11, pane, "codex", "codex resume 019a0000-0000-7000-8000-000000000005"),
 		}, "codex resume 019a0000-0000-7000-8000-000000000005", 11},
+		{"node wrapper preloading a module, and its native child", map[int]processInfo{
+			pane: mk(pane, 1, "node", "node --require=/tmp/hook.js "+codexBin+" resume 019a0000-0000-7000-8000-000000000007"),
+			12:   mk(12, pane, "codex", "codex resume 019a0000-0000-7000-8000-000000000007"),
+		}, "codex resume 019a0000-0000-7000-8000-000000000007", 12},
 		{"app-server and remote TUI, with the notify hook", map[int]processInfo{
 			pane: mk(pane, 1, "zsh", "zsh"),
 			21:   mk(21, pane, "MainThread", "node "+codexBin+" app-server --listen "+socket),

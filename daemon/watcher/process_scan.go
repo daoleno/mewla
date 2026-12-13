@@ -582,20 +582,40 @@ func processArgsExecutableBase(args string) string {
 
 // processProgramName is the program a process runs, from its args: the base
 // name of its executable or, for an interpreter (node, bun, deno, python) or a
-// shell, of the script it was started on, past the interpreter's own options.
+// shell, of the script it was started on, past the interpreter's own options
+// and their values. An interpreter given inline code (-e, -c, --eval, --print)
+// runs no script: the interpreter is the program, and the code is data.
 // Arguments after the program are data and never name it.
 func processProgramName(lowerArgs string) string {
-	interpreted := false
+	interpreter := ""
+	optionValue := false
 	for _, field := range strings.Fields(strings.TrimSpace(lowerArgs)) {
-		base := normalizeCommand(strings.Trim(field, `"'`))
-		switch base {
-		case "":
-			continue
-		case "env", "node", "nodejs", "bun", "deno", "python", "python3", "sh", "bash", "dash", "zsh", "fish":
-			interpreted = true
+		field = strings.Trim(field, `"'`)
+		if field == "" {
 			continue
 		}
-		if interpreted && (strings.HasPrefix(base, "-") || strings.Contains(base, "=")) {
+		if interpreter != "" {
+			if optionValue {
+				optionValue = false
+				continue
+			}
+			if strings.HasPrefix(field, "-") {
+				switch field {
+				case "-e", "-c", "-p", "--eval", "--print":
+					return interpreter
+				case "-r", "--require", "--import", "--loader", "--experimental-loader":
+					optionValue = true
+				}
+				continue
+			}
+			if strings.Contains(field, "=") {
+				continue // env NAME=value
+			}
+		}
+		base := normalizeCommand(field)
+		switch base {
+		case "env", "node", "nodejs", "bun", "deno", "python", "python3", "sh", "bash", "dash", "zsh", "fish":
+			interpreter = base
 			continue
 		}
 		for _, suffix := range []string{".js", ".mjs", ".cjs", ".exe"} {
