@@ -246,6 +246,35 @@ describe("Another Mac's Fix, from this Mac's window", () => {
   }
 });
 
+describe("Away and back to the same computer while its Fix is out", () => {
+  test("Lab's Fix answers only after the person went to Desk and back to Lab, where it was allowed meanwhile: the old answer does not overwrite what Lab reads now", async () => {
+    const o = await openMacs(mac("Desk", DESK_URL), mac("Lab", LAB_URL, { screen_recording: "off" }));
+    await switchTo(o, "s2");
+    await o.app.waitFor(FIX, { timeout: 10_000 });
+    holdNext(o.lab, "post");
+    const fixing = o.app.press(FIX);
+    const leaks = new Set<string>();
+    let readAgain = false;
+    const stale = (t: string) => NOT_ALLOWED.test(t) || /On Lab/.test(t);
+    const held = await whileHeld(o, o.lab, "post", async () => {
+      await pressDuring(o.app, await switchControl(o, "s1"), () => o.current() === "s1");
+      await onPageOf(o, deskAgentUse);
+      // Meanwhile, on Lab, the person allowed it (in effect there).
+      o.lab.rows.screen_recording = "on";
+      o.lab.srLive = true;
+      await pressDuring(o.app, await switchControl(o, "s2"), () => o.current() === "s2");
+      await onPageOf(o, labAgentUse);
+      const t0 = Date.now();
+      while (o.app.shows(FIX) && Date.now() - t0 < 6_000) await sleep(50);
+      readAgain = !o.app.shows(FIX);
+    }, 6_000, () => { if (o.current() === "s2") o.app.texts().filter(stale).forEach((t) => leaks.add(t)); });
+    await fixing;
+    const leaked = [...leaks, ...o.app.texts().filter(stale)];
+    console.log(`away and back held=${held} readAgain=${readAgain} current=${o.current()} leaked=${JSON.stringify(leaked)} words=${words(o)}`);
+    expect({ held, readAgain, current: o.current(), leaked }).toEqual({ held: true, readAgain: true, current: "s2", leaked: [] });
+  }, 60_000);
+});
+
 describe("What the page says and does", () => {
   test("two presses while the first is out: the first really asks the host, and only once", async () => {
     const o = await openMacs(mac("Desk", DESK_URL, { screen_recording: "off" }), mac("Lab", LAB_URL));
