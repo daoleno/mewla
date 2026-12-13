@@ -83,3 +83,38 @@ func TestRefusedWorkerProgressIsVisibleOnTheWorker(t *testing.T) {
 		t.Fatalf("an accepted report left the refusal: %+v", worker)
 	}
 }
+
+// recordingProgressLedger keeps the facts the watcher hands the ledger.
+type recordingProgressLedger struct {
+	*fakeTurnLedger
+	facts []TurnFact
+}
+
+func (l *recordingProgressLedger) ApplyDelegatedTurnProgress(fact TurnFact) (TurnProgressResult, error) {
+	l.facts = append(l.facts, fact)
+	return TurnProgressResult{Owned: true, Matched: true, Turn: TurnSnapshot{SessionID: fact.SessionID, TurnID: fact.TurnID, Status: TurnDone, SignalProtocol: true}}, nil
+}
+
+// TestAReportCutToOneLineReachesTheLedgerInFull: `mewla worker progress`
+// validates the report on the control socket and the watcher validates it
+// again; the full report survived only the first pass, so every Work thread
+// showed the 160-byte line (computers round 3: "…a leap secon...").
+func TestAReportCutToOneLineReachesTheLedgerInFull(t *testing.T) {
+	w, id := progressTestWatcher(TurnProgressResult{})
+	ledger := &recordingProgressLedger{fakeTurnLedger: newFakeTurnLedger()}
+	w.turnLedger = ledger
+	long := "Gate ran: setup, typecheck and mobile green; three unit suites red. " +
+		"The three red suites share one cause, a fixture clock set to a leap second. Marker R-LAST closes the report."
+	validated, err := classifier.ValidateProgress(classifier.WorkerProgress{
+		TurnID: "turn:one", Status: "done", Phase: "reporting", Attention: "done", EventKind: "done", Summary: long,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.UpdateWorkerProgress(id, validated); err != nil {
+		t.Fatal(err)
+	}
+	if len(ledger.facts) != 1 || ledger.facts[0].Result != long || len(ledger.facts[0].Summary) > 160 {
+		t.Fatalf("facts = %+v", ledger.facts)
+	}
+}

@@ -43,6 +43,12 @@ func ValidateProgress(progress WorkerProgress) (WorkerProgress, error) {
 	progress.Phase = strings.TrimSpace(progress.Phase)
 	progress.Attention = strings.TrimSpace(progress.Attention)
 	full := strings.TrimSpace(progress.Summary)
+	// A progress validated once already carries its cut summary and the full
+	// report; validating it again (the control socket validates, then the
+	// watcher does) keeps that report instead of losing it to the cut line.
+	if result := strings.TrimSpace(progress.Result); result != "" && truncate(result, 160) == full {
+		full = result
+	}
 	progress.Summary = truncate(full, 160)
 	progress.Result = ""
 	if progress.Summary != full {
