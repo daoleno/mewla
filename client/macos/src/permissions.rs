@@ -780,21 +780,45 @@ fn reset_pressed() {
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(&title));
     alert.setInformativeText(&NSString::from_str(&body));
-    // Return and Escape both cancel: a reset is only ever the person's click on Reset.
+    // Return cancels (Cancel is the default button) and so does Escape (below): a reset is only ever the person's click
+    // on Reset, which has no key.
     let reset = alert.addButtonWithTitle(&NSString::from_str("Reset"));
     reset.setHasDestructiveAction(true);
     reset.setKeyEquivalent(&NSString::from_str(""));
     let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
     cancel.setKeyEquivalent(&NSString::from_str("\r"));
     log::warn!("permission guide: Reset asks first for {permission:?}");
+    // Escape on the sheet: Cancel (a button holds one key, and Cancel's is Return). Watched while the sheet is up.
+    let sheet = alert.window();
+    let parent = panel.clone();
+    let escape = block2::RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
+        // SAFETY: AppKit hands the monitor a valid event.
+        let key = unsafe { event.as_ref() };
+        if key.keyCode() == ESCAPE && key.window(mtm).is_some_and(|window| *window == *sheet) {
+            log::warn!("permission guide: Escape on Reset's sheet");
+            parent.endSheet_returnCode(&sheet, objc2_app_kit::NSAlertSecondButtonReturn);
+            return std::ptr::null_mut();
+        }
+        event.as_ptr()
+    });
+    // SAFETY: the handler returns the event it was given, or null when it took it.
+    let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(objc2_app_kit::NSEventMask::KeyDown, &escape) };
     let handler = block2::RcBlock::new(move |response: NSModalResponse| {
+        if let Some(monitor) = monitor.as_ref() {
+            // SAFETY: the monitor addLocalMonitor returned.
+            unsafe { NSEvent::removeMonitor(monitor) };
+        }
         if response != NSAlertFirstButtonReturn {
             log::warn!("permission guide: the person cancelled Reset for {permission:?}");
             return;
         }
         confirmed_reset(permission);
     });
+    // The panel takes the keyboard (without bringing Mewla forward: it is a nonactivating panel), so Return and Escape
+    // reach the sheet however Reset… was pressed (a click, the keyboard, VoiceOver).
+    panel.makeKeyWindow();
     alert.beginSheetModalForWindow_completionHandler(&panel, Some(&handler));
+    log::warn!("permission guide: Reset's sheet is up; the panel is key: {}", panel.isKeyWindow());
 }
 
 fn confirmed_reset(permission: Permission) {
