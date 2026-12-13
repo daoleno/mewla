@@ -109,19 +109,25 @@ Settings** on Brain's card all do the same thing:
 - If Mewla is in the list but switched off, System Settings opens on the
   list. Turn Mewla on there.
 - A small panel sits beside System Settings, clear of the list. You can move
-  it, and it stays where you put it.
+  it, and it stays where you put it. **Open the list in System Settings** on
+  the panel brings back the right list if System Settings shows another page.
+
+Screen & System Audio Recording has two lists. Mewla belongs in the top one,
+not in System Audio Recording Only.
 
 If you can't see Mewla in the list, choose **Can't find Mewla?** on the panel.
 It opens by itself when macOS did not add Mewla. Drag Mewla's icon from the
-panel into the list. Without dragging, choose **Copy Mewla's location**, click
-**+** under the list, press ⇧⌘G, paste, press Return, then Open. The panel
-says whether the copy worked.
+panel into the list. Without dragging, choose **Copy Mewla's location**. The
+panel then shows the next step: click **+** under the list, press ⇧⌘G, paste,
+press Return, then Open. If the copy didn't work, it says so: copy again or
+drag.
 
 If Mewla is switched on in the list but still not allowed (an entry left by
 an earlier Mewla), **Can't find Mewla?** also offers **Reset Mewla's entry…**.
 It first asks whether to go ahead and says what it removes: Mewla's own entry
-in that one list. You then turn Mewla on again. Mewla never resets an entry
-unless you confirm.
+in that one list. You then turn Mewla on again. **Cancel**, Return and Escape
+leave everything as it was. Mewla never resets an entry unless you click
+**Reset**.
 
 Under the row, Mewla says what is left to do until the permission really
 works. **Allowed in macOS. It counts once Mewla restarts** means macOS has
