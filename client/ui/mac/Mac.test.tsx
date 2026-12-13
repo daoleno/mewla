@@ -576,6 +576,40 @@ describe("Mewla for Mac", () => {
     await app.waitFor("id:mac-access-accessibility >> id:mac-access-accessibility-state", { timeout: 6_000 });
   }, 40_000);
 
+  // The owner's 0.4.75 (12-14): the computer page's Fix for "Screen recording not allowed" only had the daemon open
+  // System Settings, so a Mewla that had never asked was not in the list. On this Mac, Fix goes to the host's guide (the
+  // system's own request first, then the list with the panel) and the daemon follows the grant; it never opens it too.
+  test("This Mac: Fix on \"Screen recording not allowed\" goes to the host's guide, not a bare System Settings", async () => {
+    const guides: unknown[] = [];
+    const posts: string[] = [];
+    let screen = "missing";
+    const status = () => ({
+      enabled: true, browser: { state: "ready", summary: "x" },
+      computer: { state: screen === "granted" ? "ready" : "permission", summary: "x", ...(screen === "granted" ? {} : { fix: "open_settings", permission: "screen_recording" }),
+        permissions: [{ id: "screen_recording", name: "Screen Recording", state: screen }, { id: "accessibility", name: "Accessibility", state: "granted" }] },
+    });
+    const base = macHost({ open: "computer" });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => (guides.push(data), { step: "asked", listed: "off" }) } },
+      network: {
+        "GET http://127.0.0.1:1/agent-use": () => json(status()),
+        "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => { posts.push(request.body ?? ""); return json(status()); },
+      },
+    });
+    await app.waitFor("id:fix-screen-button", { timeout: 15_000 });
+    await app.press("id:fix-screen-button");
+    await app.waitUntil(() => guides.length === 1 && posts.some((body) => body.includes('"follow":"screen_recording"')), { timeout: 5_000 });
+    expect(guides[0]).toEqual({ permission: "screen_recording" });
+    expect(posts.some((body) => body.includes("open_settings"))).toBe(false);
+    // Opening System Settings is not the grant: the row says what is next, and stays until the daemon reads it given.
+    await app.waitFor("text:Choose Open System Settings in macOS's prompt, then turn on Mewla.", { timeout: 5_000 });
+    expect(app.shows("id:fix-screen")).toBe(true);
+    screen = "granted";
+    await app.waitUntil(() => !app.shows("id:fix-screen"), { timeout: 10_000 });
+    await app.waitUntil(() => guides.some((data) => JSON.stringify(data) === JSON.stringify({ given: "screen_recording" })), { timeout: 5_000 });
+  }, 40_000);
+
   test("Settings › Privacy & access: Watch's switch reads the computer's and sets it (m-access)", async () => {
     let posted = "";
     const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
