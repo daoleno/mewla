@@ -22,7 +22,8 @@ type GrantRequests interface {
 // SetGrantRequests installs the permission card's owner.
 func (s *Server) SetGrantRequests(requests GrantRequests) { s.grantRequests = requests }
 
-// grantRequestAction is one tap on a card: open_settings, not_now or restart.
+// grantRequestAction is one tap on a card: open_settings, opened (Mewla for
+// Mac opened the way itself: nothing opens here), not_now or restart.
 type grantRequestAction struct {
 	ID     string `json:"id"`
 	Action string `json:"action"`

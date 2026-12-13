@@ -29,7 +29,7 @@ import (
 // cross-compiled without cgo. It needs Screen Recording and Accessibility.
 
 func newBackend() Backend {
-	return &macBackend{stale: map[string]bool{}, display: keeper{command: keepDisplayCommand}}
+	return &macBackend{stale: map[string]bool{}, asked: map[string]time.Time{}, listedBefore: map[string]bool{}, display: keeper{command: keepDisplayCommand}}
 }
 
 // macBackend tracks permissions granted while Mewla runs that this process
@@ -38,8 +38,15 @@ type macBackend struct {
 	mu      sync.Mutex
 	stale   map[string]bool
 	guiding bool
-	restart func()
-	display keeper
+	// asked is when this daemon made macOS's request for each permission
+	// (settings_ask.go): macOS shows its dialog once, and a press again while it
+	// is up opens nothing under it.
+	asked map[string]time.Time
+	// listedBefore is whether macOS listed Mewla for each permission before
+	// RequestPermissions asked (guideOpens).
+	listedBefore map[string]bool
+	restart      func()
+	display      keeper
 	// agentDisp is the display agents' apps wait on (see parking.go).
 	agentDisp agentDisplay
 }
@@ -384,21 +391,24 @@ func containingApp(executable string) string {
 }
 
 // RequestPermissions shows macOS's own prompts, then guides the person at the
-// computer through whatever is still missing.
+// computer through whatever is still missing: System Settings opens only for a
+// permission macOS showed no dialog for (guideOpens).
 func (b *macBackend) RequestPermissions(context.Context) {
 	if loadMac() != nil {
 		return
 	}
-	if !mac.CGPreflightScreenCaptureAccess() {
-		mac.CGRequestScreenCaptureAccess()
+	ask := func(permission string, granted bool) {
+		if granted {
+			return
+		}
+		b.mu.Lock()
+		b.listedBefore[permission] = tccListed(tccServices[permission])
+		b.asked[permission] = time.Now()
+		b.mu.Unlock()
+		requestPermission(permission)
 	}
-	if !mac.AXIsProcessTrusted() {
-		withPool(func() {
-			yes := objc.ID(objc.GetClass("NSNumber")).Send(objc.RegisterName("numberWithBool:"), true)
-			options := objc.ID(objc.GetClass("NSDictionary")).Send(objc.RegisterName("dictionaryWithObject:forKey:"), yes, nsString("AXTrustedCheckOptionPrompt"))
-			mac.AXIsProcessTrustedWithOptions(options)
-		})
-	}
+	ask(permScreenRecording, mac.CGPreflightScreenCaptureAccess())
+	ask(permAccessibility, mac.AXIsProcessTrusted())
 	b.mu.Lock()
 	if b.guiding {
 		b.mu.Unlock()
@@ -455,9 +465,14 @@ func (b *macBackend) guide() {
 			}
 			return
 		}
-		if !opened[missing] && time.Since(started) >= guidePrompt {
+		b.mu.Lock()
+		before := b.listedBefore[missing]
+		b.mu.Unlock()
+		// Never under macOS's own dialog: only where it showed none (guideOpens).
+		if !opened[missing] && time.Since(started) >= guidePrompt && guideOpens(before, tccListed(tccServices[missing])) {
 			opened[missing] = true
-			if err := b.OpenSettings(ctx, missing); err != nil {
+			pane := map[string]string{permScreenRecording: "Privacy_ScreenCapture", permAccessibility: "Privacy_Accessibility"}[missing]
+			if err := b.openPane(ctx, pane); err != nil {
 				logger.Warn("couldn't open the settings for a missing permission", slog.String("permission", missing), applog.Err(err))
 			}
 		}
@@ -503,12 +518,76 @@ func shareableContent(ctx context.Context) (objc.ID, error) {
 	}
 }
 
+// OpenSettings is a person's Fix for a permission on this Mac (from a phone or
+// another computer, or Brain's card): macOS's own request first where Mewla is
+// not in the list and has not asked yet, whose dialog leads to System
+// Settings; else System Settings on the permission's list (settings_ask.go).
 func (b *macBackend) OpenSettings(ctx context.Context, permission string) error {
 	pane := map[string]string{permScreenRecording: "Privacy_ScreenCapture", permAccessibility: "Privacy_Accessibility"}[permission]
 	if pane == "" {
 		return fmt.Errorf("unknown permission %q", permission)
 	}
+	if b.askFirst(ctx, permission) {
+		return nil
+	}
+	return b.openPane(ctx, pane)
+}
+
+func (b *macBackend) openPane(ctx context.Context, pane string) error {
 	return exec.CommandContext(ctx, "open", "x-apple.systempreferences:com.apple.preference.security?"+pane).Run()
+}
+
+// askFirst makes macOS's request where it comes first; true when nothing
+// else should open (its dialog is up).
+func (b *macBackend) askFirst(ctx context.Context, permission string) bool {
+	service := tccServices[permission]
+	if loadMac() != nil || service == "" {
+		return false
+	}
+	b.mu.Lock()
+	at, asked := b.asked[permission]
+	step := settingsFirst(tccListed(service), asked, time.Since(at))
+	if step == settingsRequest {
+		b.asked[permission] = time.Now()
+	}
+	b.mu.Unlock()
+	switch step {
+	case settingsLeave:
+		logger.Info("permission: macOS's dialog was just shown; opening nothing under it", slog.String("permission", permission))
+		return true
+	case settingsOpen:
+		return false
+	}
+	logger.Info("permission: asking macOS first", slog.String("permission", permission))
+	requestPermission(permission)
+	for range 20 {
+		if tccListed(service) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	listed := tccListed(service)
+	logger.Info("permission: after macOS's request", slog.String("permission", permission), slog.Bool("listed", listed))
+	return settingsAfterRequest(listed) == settingsLeave
+}
+
+// requestPermission is macOS's own request for one permission: it lists Mewla
+// (switched off) and shows macOS's dialog, once.
+func requestPermission(permission string) {
+	switch permission {
+	case permScreenRecording:
+		mac.CGRequestScreenCaptureAccess()
+	case permAccessibility:
+		withPool(func() {
+			yes := objc.ID(objc.GetClass("NSNumber")).Send(objc.RegisterName("numberWithBool:"), true)
+			options := objc.ID(objc.GetClass("NSDictionary")).Send(objc.RegisterName("dictionaryWithObject:forKey:"), yes, nsString("AXTrustedCheckOptionPrompt"))
+			mac.AXIsProcessTrustedWithOptions(options)
+		})
+	}
 }
 
 // Confirm shows a dialog on this Mac; the text travels as an argument, never
