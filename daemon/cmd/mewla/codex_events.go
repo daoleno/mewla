@@ -316,6 +316,18 @@ func (s *codexSession) run(ctx context.Context) {
 			}
 		case outcome := <-attachResult:
 			attaching = false
+			if current := s.mapper.Thread(); outcome.thread != current {
+				// The Worker moved to another thread while this attach was
+				// out: its answer is of a thread the Worker left. It binds
+				// nothing again, names no turn and sets no status (the new
+				// thread's own events and attach do), and that thread is not
+				// counted attached, so going back to it attaches it afresh.
+				// The current thread's attach, held behind this one, goes now.
+				if current != "" && s.mapper.Active() {
+					attach(current, codexAttachTries)
+				}
+				continue
+			}
 			if outcome.err != nil {
 				if outcome.tries > 1 {
 					eventsLogger.Warn("Codex Session could not attach to its thread", applog.Err(outcome.err), applog.Session(s.workerID))
@@ -455,11 +467,19 @@ type attachOutcome struct {
 	err        error
 }
 
+// errAttachThreadLeft ends the attach of a thread the Worker no longer runs.
+var errAttachThreadLeft = errors.New("the Worker left this thread")
+
 // attach subscribes to the thread once it can be: thread/resume is refused
 // until the thread's first turn has written its rollout.
 func (s *codexSession) attach(ctx context.Context, client *codexctl.Client, thread string, tries int) attachOutcome {
 	var lastErr error
 	for try := 0; try < tries; try++ {
+		if _, current := s.connection(); try > 0 && current != "" && current != thread {
+			// The Worker left this thread: trying again would only keep the
+			// attach of its current thread waiting.
+			return attachOutcome{thread: thread, tries: tries, err: errAttachThreadLeft}
+		}
 		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		raw, err := client.Attach(callCtx, thread)
 		cancel()
