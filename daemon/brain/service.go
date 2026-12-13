@@ -172,6 +172,9 @@ type Service struct {
 	// Admit/Abort critical section. It is deliberately process-local: durable
 	// BrainInputAdmission + watcher receipt state remain the restart authority.
 	inFlightHostInputs map[string]struct{}
+	// afterHostInputPrepared runs just after PrepareHostWorkInput lets go of
+	// dispatchMu, where a lane pass waiting on it gets in first. Tests only.
+	afterHostInputPrepared func()
 
 	// resolveWorkerTranscript overrides live provider conversation proof for
 	// Work transcript links; nil uses the real resolvers. workTranscriptWatch
@@ -3042,9 +3045,17 @@ func (s *Service) PrepareHostWorkInput(workerID, receipt, displayBody, conversat
 		logger.Warn("user input lane reconciliation failed; the admission proceeds", applog.Err(reconcileErr))
 	}
 	prepared, created, err := s.store.PrepareBrainInputAdmission(admission)
-	s.dispatchMu.Unlock()
+	// In flight in the same critical section that persisted it: a lane pass
+	// that takes dispatchMu next (the 10 s pass, a watcher event, the re-drive
+	// after an abort) would otherwise find a pending admission with no
+	// receipt yet and settle the person's message as never submitted while it
+	// is on its way to the provider.
 	if err == nil && created {
 		s.inFlightHostInputs[hostInputAttemptKey(prepared.RequestID, prepared.ThreadID)] = struct{}{}
+	}
+	s.dispatchMu.Unlock()
+	if s.afterHostInputPrepared != nil {
+		s.afterHostInputPrepared()
 	}
 	return prepared, created, err
 }
