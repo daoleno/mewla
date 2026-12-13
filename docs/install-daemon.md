@@ -273,7 +273,7 @@ one with the other. To switch, uninstall first and pair again.
 
 ### iOS
 
-Open the [TestFlight link](https://testflight.apple.com/join/nMQheDCE) on your
+Open the [TestFlight link](https://testflight.apple.com/join/mG4MkEp3) on your
 iPhone, install TestFlight if asked, then tap **Accept** and **Install**
 **Mewla Preview**. When a newer build is in TestFlight, **Settings** shows
 **Update available**, and **Update** opens TestFlight.

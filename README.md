@@ -45,7 +45,7 @@ with GitHub to reach it from anywhere. It then shows a QR code.
 
 ## Pair your phone
 
-1. Get the app: [iPhone on TestFlight](https://testflight.apple.com/join/nMQheDCE)
+1. Get the app: [iPhone on TestFlight](https://testflight.apple.com/join/mG4MkEp3)
    or [Android on the Google Play beta](https://mewla.ai/get/android/).
 2. Open it and scan the QR code. On the Mac app, choose **Pair a phone…** from
    the cat in the menu bar; anywhere else, `mewla pair` shows a new code.

@@ -19,7 +19,7 @@ Stable tags look like `v0.4.71`; beta tags look like `v0.2.27-beta.1`.
   Releases is the manual fallback: Android asks you to allow installs from your
   browser or file manager, and Play Protect may warn. See
   [Install](../install-daemon.md).
-- **iOS**: a [TestFlight](https://testflight.apple.com/join/nMQheDCE) beta,
+- **iOS**: a [TestFlight](https://testflight.apple.com/join/mG4MkEp3) beta,
   not yet on the App Store. You need Apple's TestFlight app; see
   [Install](../install-daemon.md#ios).
 - **Windows**: beta.
