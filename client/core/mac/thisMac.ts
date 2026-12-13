@@ -32,23 +32,39 @@ export function phonesAndBrowsers(devices: readonly PairedDevice[], ownId: strin
   const listed = devices.filter((device) => device.kind !== "computer" && device.id !== ownId);
   const names = new Map<string, number>();
   for (const device of listed) names.set((device.name || "Device").trim(), (names.get((device.name || "Device").trim()) ?? 0) + 1);
+  const pairedOf = (device: PairedDevice) => {
+    const added = Date.parse(device.added_at);
+    return Number.isFinite(added) ? `paired ${shortDay(new Date(added), now)}` : "";
+  };
+  // Two of one name paired the same day (or with no day): the start of each one's id, which stays as it is.
+  const days = new Map<string, number>();
+  for (const device of listed) {
+    const key = `${(device.name || "Device").trim()}\n${pairedOf(device)}`;
+    days.set(key, (days.get(key) ?? 0) + 1);
+  }
   return listed
     .sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at))
     .map((device) => {
       const name = (device.name || "Device").trim();
       const platform = PLATFORM[device.app_platform ?? ""];
-      const added = Date.parse(device.added_at);
-      const paired = names.get(name)! > 1 && Number.isFinite(added) ? `paired ${shortDay(new Date(added), now)}` : "";
+      const twin = names.get(name)! > 1;
+      const paired = twin ? pairedOf(device) : "";
+      const id = twin && days.get(`${name}\n${pairedOf(device)}`)! > 1 ? `ID ${shortId(device.id)}` : "";
       const seenAt = Date.parse(device.last_seen_at);
       return {
         id: device.id,
         name,
         icon: platform?.icon ?? "link",
         seen: seenWords(device.last_seen_at, now),
-        detail: [platform?.word, device.app_version ? `Mewla ${device.app_version}` : "", paired].filter(Boolean).join(" · "),
+        detail: [platform?.word, device.app_version ? `Mewla ${device.app_version}` : "", paired, id].filter(Boolean).join(" · "),
         recent: Number.isFinite(seenAt) && now.getTime() - seenAt < RECENT_DAYS * 86_400_000,
       };
     });
+}
+
+/** The start of an id, enough to tell two of one name apart: its first six letters or digits. */
+export function shortId(id: string): string {
+  return id.replace(/[^A-Za-z0-9]/g, "").slice(0, 6);
 }
 
 /** "Dec 8", with the year when it is not this year's. */

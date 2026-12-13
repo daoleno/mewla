@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { canSwitch, computerEntry, loadLine, loadTiles, serverKey } from "./reach";
+import { canSwitch, computerEntry, loadLine, loadTiles, serverKey, twinTags } from "./reach";
 import type { ComputersView } from "./computers";
 import type { StoredServer } from "../storedServerContract";
 
@@ -30,7 +30,7 @@ describe("One computer, one entry, whatever way it is reached", () => {
 });
 
 describe("A computer's load", () => {
-  // The Mini of the owner's 12-14 picture: Disk said "236 GB free" while its bar filled by the space in use.
+  // A Mini's Disk said "236 GB free" while its bar filled by the space in use.
   const load = { sampledAt: 0, load1: 1.2, cores: 18, cpuPercent: 3, memoryTotal: 64 * GB, memoryUsed: 18.5 * GB, diskTotal: 926 * GB, diskFree: 236 * GB };
   test("each tile's value is its bar: the share in use, with the amounts under it", () => {
     expect(loadTiles(load)).toEqual([
@@ -44,5 +44,19 @@ describe("A computer's load", () => {
   test("what it did not say is a dash, never a made-up figure", () => {
     expect(loadTiles({ sampledAt: 0, load1: 0.5 }).map((t) => t.value)).toEqual(["—", "—", "—"]);
     expect(loadLine({ sampledAt: 0, load1: 0.5 })).toBe("");
+  });
+});
+
+describe("Two computers of one name", () => {
+  test("are told apart by the start of their daemon ids; a computer listed twice (paired and reached) is one", () => {
+    const one = "877bccb45cde" + "0".repeat(52);
+    const two = "73589135edbe" + "0".repeat(52);
+    expect(twinTags([
+      { key: one, name: "Lab-Mini", daemonId: one },
+      { key: two, name: "lab-mini ", daemonId: two },
+      { key: one, name: "Lab-Mini", daemonId: one },
+      { key: "d", name: "Desk", daemonId: "d".repeat(64) },
+    ])).toEqual({ [one]: "ID 877bcc", [two]: "ID 735891" });
+    expect(twinTags([{ key: one, name: "Lab-Mini", daemonId: one }, { key: "d", name: "Desk", daemonId: "d".repeat(64) }])).toEqual({});
   });
 });

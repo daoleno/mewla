@@ -2,7 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import { paired, phoneHost } from "../testing/fixtures";
 import { MINI_A, minisAgentUse, minisDaemon, minisDevices, minisUpdate } from "../fixture/minisScene";
 
-// Mewla for Mac's This Mac page (platform macos): what connects to it, then the computers it can use. Owner 12-14:
+// Mewla for Mac's This Mac page (platform macos): what connects to it, then the computers it can use. It was:
 // Pair a phone sat under a long list, two phones and two browsers had one name each, a fixed update still showed,
 // and Screen recording's button said only "Fix".
 const APP = "../FakeDaemonApp.tsx";

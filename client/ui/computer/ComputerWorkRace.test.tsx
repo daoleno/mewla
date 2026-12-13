@@ -97,6 +97,23 @@ describe("A late answer opens nothing that is no longer there", () => {
   }, 30_000);
 });
 
+describe("Answers go stale", () => {
+  test("when Brain's current Work changes, the page asks again, and a Worker said to have none is named once it has one", async () => {
+    const asked: string[][] = [];
+    let named = false;
+    const app = await open(HARNESS, setup(ended, (body) => (asked.push(body.session_ids as string[]), { works: named ? [looper] : [] })));
+    await miniFinished(app);
+    await app.waitFor("text:Ended · no Work");
+    expect(asked.length).toBe(1);
+    named = true;
+    // A Work came and went from Brain's current list (it took the Worker, then closed).
+    await app.host.send("app.brain", { current_work: [{ work_id: "w-looper", revision: 1, title: "Harbor", status: "running", attempt_session_id: "rw-other", unread_result: false }] });
+    await app.waitUntil(() => asked.length === 2);
+    await app.waitFor("text:Harbor · 代理按需读取上下文");
+    expect(app.texts()).not.toContain("Ended · no Work");
+  }, 30_000);
+});
+
 describe("More Sessions than one request names", () => {
   // 201 ended Workers: rw-000 … rw-200. The computer names a Work for the even ones of the first 200.
   const many = Array.from({ length: 201 }, (_, i) => worker(`rw-${String(i).padStart(3, "0")}`, `probe ${i}`, "done", { updated_at: now - i * 1000 }));

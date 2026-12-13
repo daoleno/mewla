@@ -32,6 +32,24 @@ export function serverKey(server: Pick<StoredServer, "id" | "daemonId">): string
   return server.daemonId?.toLowerCase() || `server:${server.id}`;
 }
 
+/**
+ * Computers that share a name, told apart by the start of each one's daemon id (the words `mewla computers` takes
+ * for one: "name it by the start of its id"), by page key. A name no other computer has gets none.
+ */
+export function twinTags(items: readonly { key: string; name: string; daemonId?: string }[]): Record<string, string> {
+  const seen = new Map<string, Set<string>>();
+  for (const item of items) {
+    const name = item.name.trim().toLowerCase();
+    if (!seen.has(name)) seen.set(name, new Set());
+    seen.get(name)!.add(item.key);
+  }
+  const out: Record<string, string> = {};
+  for (const item of items) {
+    if ((seen.get(item.name.trim().toLowerCase())?.size ?? 0) > 1 && item.daemonId) out[item.key] = `ID ${item.daemonId.toLowerCase().slice(0, 6)}`;
+  }
+  return out;
+}
+
 /** The computer a page key names, from what the app knows now; undefined once it is gone from both. */
 export function computerEntry(key: string, input: { servers: readonly StoredServer[]; currentId?: string | null; view: ComputersView | null; checks?: Record<string, ComputerCheck | undefined> }): ComputerEntry | undefined {
   const server = input.servers.find((s) => serverKey(s) === key);

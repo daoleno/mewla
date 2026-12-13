@@ -20,7 +20,7 @@ describe("This Mac's phones and browsers", () => {
       ["Chrome", "browser", "Nov 12"],
     ]);
   });
-  // The owner's Mac, 12-14: two "测试手机" and two "Mewla Web (Test)", one of them with a phone's icon (no platform).
+  // Two "测试手机" and two "Mewla Web (Test)", one of them with a phone's icon (no platform).
   test("two of one name are told apart by what they are and when each was paired; old ones are marked, never dropped", () => {
     const rows = phonesAndBrowsers([
       { id: "p1", name: "测试手机", added_at: at(8, 9), last_seen_at: at(20, 14, 3), app_platform: "android", app_version: "0.4.75" },
@@ -38,6 +38,18 @@ describe("This Mac's phones and browsers", () => {
     ]);
     // Its platform is unknown: not a phone's icon.
     expect(rows.at(-1)!.icon).toBe("link");
+  });
+  test("two of one name paired the same day are told apart by the start of their ids; a unique name gets none", () => {
+    const rows = phonesAndBrowsers([
+      { id: "a1b2c3d4-0000-4000-8000-000000000001", name: "Pixel", added_at: at(8, 9), last_seen_at: at(20, 14), app_platform: "android", app_version: "0.4.76" },
+      { id: "f9e8d7c6-0000-4000-8000-000000000002", name: "Pixel", added_at: at(8, 15), last_seen_at: at(20, 13), app_platform: "android", app_version: "0.4.76" },
+      { id: "0011aabb-0000-4000-8000-000000000003", name: "iPad", added_at: at(8, 9), last_seen_at: at(20, 12), app_platform: "ios" },
+    ], "mac-app", now);
+    expect(rows.map((row) => row.detail)).toEqual([
+      "Android · Mewla 0.4.76 · paired Nov 8 · ID a1b2c3",
+      "Android · Mewla 0.4.76 · paired Nov 8 · ID f9e8d7",
+      "iPhone",
+    ]);
   });
   test("earlier today is the time", () => {
     expect(seenWords(at(20, 9, 30), now)).toBe("09:30");

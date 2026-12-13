@@ -15,7 +15,7 @@ import { connection, current, servers, switchTo, workers } from "../session";
 import { goHome, nav, openSession, openWorkDetail } from "../shell/nav";
 import { clock } from "../calendar/clock";
 import { openNotificationLink } from "../push/push";
-import { computersView, otherState, when } from "./computers";
+import { computersView, computerTwins, otherState, when } from "./computers";
 import { daemon } from "../more/daemon";
 import { answeredNow, askSessionWorks, connectCount, destinationOf, sessionWorkOf, sessionWorks, sessionWorksGeneration } from "./sessionWorks";
 
@@ -207,7 +207,7 @@ export function ComputerDetail(props: { computerKey: string }) {
     <Page display title={name()} testID="computer-detail">
       <View class="flex-row items-center gap-2 pb-2 pl-1">
         <View class="size-2 rounded-full" style={{ backgroundColor: color(entry() && stateWords(entry()!).tone === "ok" ? "ok" : "soft") }} />
-        <Text testID="computer-detail-state" class="text-sub text-muted-foreground">{entry() ? stateWords(entry()!).word : unheard() ? `Not known until ${current()?.name || "the computer in use"} answers` : "No longer listed"}</Text>
+        <Text testID="computer-detail-state" class="text-sub text-muted-foreground">{entry() ? [computerTwins()[props.computerKey], stateWords(entry()!).word].filter(Boolean).join(" · ") : unheard() ? `Not known until ${current()?.name || "the computer in use"} answers` : "No longer listed"}</Text>
       </View>
 
       <If when={entry()} else={<If when={!unheard()}><Section><Row testID="computer-detail-gone" title="This computer is no longer paired or used from here" subtitle="It was removed, or the computer in use no longer reaches it." /></Section></If>}>{(e) => <>
@@ -217,8 +217,12 @@ export function ComputerDetail(props: { computerKey: string }) {
           <If when={canSwitch(e().reach)}><Row testID="computer-detail-paired" lead={tile("link")} title="Paired with this app"
             trailing={<RowButton testID="computer-detail-switch" label="Use" accessibilityLabel={`Use ${e().name}`} onPress={() => useComputer(e())} />} /></If>
           <If when={e().reach === "none"}><Row testID="computer-detail-pair-again" lead={tile("alert-circle")} title="It no longer knows this app" subtitle="Pair it again to use it." chevron onPress={() => nav.push({ name: "pair" })} /></If>
-          <If when={e().reach === "via" || e().reach === "both"}><Row testID="computer-detail-via" lead={tile("git-network")} title={`Brain on ${current()?.name || "the computer in use"} uses it`} /></If>
-          <If when={e().reach === "via"}><Row testID="computer-detail-pair" lead={tile("qr-code")} title="Pair with this app" subtitle="To switch to it and open its terminals" chevron onPress={() => nav.push({ name: "pair" })} /></If>
+          {/* What the computer in use can do with it (start Workers there, read its files), and what only pairing this
+              app with it gives (use it directly: switch to it, its terminals, its screen). Its no, when it said no. */}
+          <If when={(e().reach === "via" || e().reach === "both") && e().peer?.lets !== false}><Row testID="computer-detail-via" lead={tile("git-network")} title={`Brain on ${current()?.name || "the computer in use"} can run Workers here`} /></If>
+          <If when={(e().reach === "via" || e().reach === "both") && e().peer?.lets === false}><Row testID="computer-detail-refused" lead={tile("alert-circle")}
+            title={`It no longer lets ${current()?.name || "the computer in use"} run Workers here`} subtitle={`To allow it again, on ${e().name}: mewla computers allow ${current()?.name || "<computer>"}`} /></If>
+          <If when={e().reach === "via"}><Row testID="computer-detail-pair" lead={tile("qr-code")} title="Pair with this app" subtitle="To use it directly: its terminals and screen" chevron onPress={() => nav.push({ name: "pair" })} /></If>
         </Section>
 
         <If when={rows().needs.length}><Section title="Needs you" testID="computer-detail-needs">
@@ -245,7 +249,8 @@ export function ComputerDetail(props: { computerKey: string }) {
 
         {/* Its load: one line, the tiles under it. Only what it said while online; nothing from before. */}
         <If when={load()}>{(l) => <Section testID="computer-detail-resources">
-          <Row testID="computer-detail-resources-toggle" lead={tile("resources")} title="Resources" subtitle={[loadLine(l()), sampled()].filter(Boolean).join(" · ")} subtitleOneLine
+          {/* Folded: the figures in one line, wrapped rather than cut; open, the tiles say them, the line only when. */}
+          <Row testID="computer-detail-resources-toggle" lead={tile("resources")} title="Resources" subtitle={resources() ? sampled() || undefined : [loadLine(l()), sampled()].filter(Boolean).join(" · ")}
             expanded={resources()} trailing={<Text class="text-sub text-muted-foreground">{resources() ? "Hide" : "Show"}</Text>} onPress={() => resources.set(!resources())} />
           <If when={resources()}><View class="px-3 pb-3"><StatGrid testID="computer-detail-load">
             <Each of={loadTiles(l())} key={(t) => t.label}>{(t) => <StatTile testID={`computer-detail-${t().label.toLowerCase()}`} label={t().label} value={t().value} detail={t().detail} share={t().share} />}</Each>

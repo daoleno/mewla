@@ -27,7 +27,9 @@ describe("From a computer to the Work done there, and back", () => {
     // Two Minis of one name: two rows, each with its own state.
     await app.waitFor(`id:peer-${MINI_A}`, { timeout: 10_000 });
     expect(app.shows(`id:peer-${MINI_B}`)).toBe(true);
-    expect(app.texts()).toContain("Through Desk · Online · 1 needs you · 1 working");
+    // Two of one name: each says the start of its id, as `mewla computers` names it.
+    expect(app.texts()).toContain("ID 111111 · Through Desk · Online · 1 needs you · 1 working");
+    expect(app.texts().some((t) => t.startsWith("ID 222222 · Through Desk · Offline"))).toBe(true);
     await app.press(`id:peer-${MINI_A}`);
     await app.waitFor("id:computer-detail");
     expect(app.shows("id:computer-detail-needs >> id:computer-work-rw-a2")).toBe(true);
@@ -129,7 +131,7 @@ describe("From a computer to the Work done there, and back", () => {
     await app.waitFor(`id:peer-${MINI_B}`, { timeout: 10_000 });
     await app.press(`id:peer-${MINI_B}`);
     await app.waitFor("id:computer-detail");
-    await app.waitUntil(() => app.texts().some((t) => t.startsWith("Offline · last seen")));
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith("ID 222222 · Offline · last seen")));
     expect(app.shows("id:computer-detail-resources")).toBe(false);
     expect(app.shows("id:computer-detail-no-work")).toBe(true);
   }, 30_000);

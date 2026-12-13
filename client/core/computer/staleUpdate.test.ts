@@ -6,8 +6,8 @@ import type { DaemonUpdateStatus } from "../settings/computer";
 const base = { connection: "connected" as const, problem: "", issue: null, check: undefined, relay: false, relayDiagnosis: null, agentUse: null, minVersion: "0.4.0" };
 const titles = (update: DaemonUpdateStatus) => needsFixing({ ...base, update }).map((row) => row.title);
 
-// The owner's Mac, 12-13: 0.4.75 running, its record of 0.4.74 failing to start still reported by a computer
-// before daemon a623e2890. The page said "Mewla 0.4.74 did not start; still on 0.4.75" under Needs fixing.
+// A Mac with 0.4.75 running, its record of 0.4.74 failing to start still reported by a computer before daemon
+// a623e2890. The page said "Mewla 0.4.74 did not start; still on 0.4.75" under Needs fixing.
 describe("A failed update the computer is already past", () => {
   const old: DaemonUpdateStatus = { version: "0.4.75", supported: true, error: "Mewla 0.4.74 did not start; still on 0.4.75", failed_version: "0.4.74", failed_to_start: true };
 

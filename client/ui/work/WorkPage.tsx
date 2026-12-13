@@ -623,7 +623,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       {ask$()}
       {/* No outcomes judged yet: what it is for and what came back, read before the decision under it. */}
       <If when={detail() && !outcomes().length}>
-        <WorkResult objective={() => detail()?.objective} thread={() => detail()?.thread ?? []} running={() => runningLines().length > 0}
+        <WorkResult objective={() => detail()?.objective} thread={() => detail()?.thread ?? []} running={() => runningLines().map((line) => ({ name: line.name, summary: line.summary }))}
           workers={() => workerLines().map((line) => ({ sessionId: line.sessionId, name: line.name, state: line.state }))}
           deliverables={deliverables} file={workFile} project={project} load={loadPicture} open={open} opened={opened} handlers={handlers} />
       </If>

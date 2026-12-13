@@ -72,7 +72,7 @@ describe("needs fixing", () => {
 
   test("a missing Chrome extension and a screen permission each have their fix", () => {
     const rows = needsFixing({ ...base, agentUse: agentUse({ state: "no_key", fix: "install_extension" }, { state: "permission", summary: "", fix: "open_settings", permission: "Accessibility" }) });
-    // Each button says what it does there, and each row what it stops (owner 12-14: never a bare "Fix").
+    // Each button says what it does there, and each row what it stops: never a bare "Fix".
     expect(rows.map((r) => [r.title, r.detail, r.button, r.action])).toEqual([
       ["Chrome extension missing", "Agents can't use Chrome on this computer", "Install", { kind: "agent_use", fix: "install_extension" }],
       ["Accessibility not allowed", "Agents can't click or type on this computer", "Allow", { kind: "agent_use", fix: "open_settings" }],

@@ -18,7 +18,7 @@ import { flowState } from "../more/extensions/plugins";
 import type { MorePage, PageNav } from "../more/routes";
 import type { Route } from "../shell/routes";
 import { checks, currentPathMark, forgetConnectionIssue, probeComputers, removedNotice, statusWord, waitingWith } from "../more/settings/computers";
-import { computersView, otherState, when } from "./computers";
+import { computersView, computerTwins, otherState, when } from "./computers";
 import { unpairedPeers } from "../../core/computer/computers";
 import { computerEntry, serverKey } from "../../core/computer/reach";
 import { computerWorkRows } from "../../core/computer/computerWork";
@@ -296,7 +296,7 @@ export function ComputerPage(props: {
             testID={`computer-${current()!.id}`}
             lead={tile("desktop")}
             title={current()!.name || current()!.url}
-            subtitle={[statusWord(current()!), workWords(serverKey(current()!), "current")].filter(Boolean).join(" · ")}
+            subtitle={[computerTwins()[serverKey(current()!)], statusWord(current()!), workWords(serverKey(current()!), "current")].filter(Boolean).join(" · ")}
             subtitleOneLine
             accessibilityLabel={[current()!.name || current()!.url, "in use", statusWord(current()!)].filter(Boolean).join(", ")}
             accessibilityHint="Opens its page"
@@ -323,9 +323,10 @@ export function ComputerPage(props: {
           };
           const state = () => (isThisMac(server) ? { ...own(), word: thisMacSays({ problem: localProblem(), state: { entry: "other", check: checks()[server.id]?.state }, words: own().word }) } : own());
           const unpaired = () => checks()[server.id]?.state === "unpaired";
-          const words = () => [state().word, workWords(serverKey(server), "other")].filter(Boolean).join(" · ");
+          const words = () => [computerTwins()[serverKey(server)], state().word, workWords(serverKey(server), "other")].filter(Boolean).join(" · ");
+          // Offline or not answering, it still opens its page: its words say so, the row is not dimmed like a disabled one.
           return (
-            <View class={state().dim ? "opacity-[0.55]" : ""}>
+            <View>
               <Row
                 testID={`computer-${server.id}`}
                 lead={tile("desktop")}
@@ -350,10 +351,11 @@ export function ComputerPage(props: {
         <Each of={unpairedPeers(computersView(), servers())} key={(peer) => peer.daemonId!}>{(peer) => {
           const via = () => `Through ${current()?.name || "this computer"}`;
           const word = () => [peer().online ? "Online" : peer().lastSeen ? `Offline · last seen ${when(peer().lastSeen!)}` : "Offline", workWords(peer().daemonId!, "other")].filter(Boolean).join(" · ");
+          const line = () => [computerTwins()[peer().daemonId!], via(), word()].filter(Boolean).join(" · ");
           return (
-            <View class={peer().online ? "" : "opacity-[0.55]"}>
-              <Row testID={`peer-${peer().daemonId}`} lead={tile("desktop")} title={peer().name} subtitle={`${via()} · ${word()}`} subtitleOneLine chevron
-                accessibilityLabel={[peer().name, via(), word()].join(", ")} accessibilityHint="Opens its page" onPress={() => openComputer(peer().daemonId!)} />
+            <View>
+              <Row testID={`peer-${peer().daemonId}`} lead={tile("desktop")} title={peer().name} subtitle={line()} subtitleOneLine chevron
+                accessibilityLabel={[peer().name, line()].join(", ")} accessibilityHint="Opens its page" onPress={() => openComputer(peer().daemonId!)} />
             </View>
           );
         }}</Each>

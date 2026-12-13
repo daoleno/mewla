@@ -62,11 +62,11 @@ effect(() => {
 });
 
 const current = () => ((brain()?.current_work ?? []) as CurrentWorkRef[]);
-let workShape = "";
+let workShape: string | undefined;
 effect(() => {
   const shape = current().map((w) => `${w.work_id}:${w.status}:${w.attempt_session_id ?? ""}:${(w.worker_sessions ?? []).map((s) => s.session_id).join(",")}`).join("|");
   untracked(() => {
-    if (shape !== workShape && workShape) bump();
+    if (workShape !== undefined && shape !== workShape) bump();
     workShape = shape;
   });
 });
