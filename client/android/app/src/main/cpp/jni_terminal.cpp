@@ -92,6 +92,11 @@ JNIEXPORT jboolean JNICALL Java_com_daoleno_mewla_terminal_Vt_nativeSynchronized
     return handle && mewla_vt_synchronized(vtOf(handle)) ? JNI_TRUE : JNI_FALSE;
 }
 
+// Ends synchronized output for a program that never did (TerminalVt.h mewla_vt_end_synchronized).
+JNIEXPORT void JNICALL Java_com_daoleno_mewla_terminal_Vt_nativeEndSynchronized(JNIEnv*, jobject, jlong handle) {
+    if (handle) mewla_vt_end_synchronized(vtOf(handle));
+}
+
 JNIEXPORT jstring JNICALL Java_com_daoleno_mewla_terminal_Vt_nativeTakeClipboard(JNIEnv* env, jobject, jlong handle) {
     if (!handle) return nullptr;
     const uint8_t* data = nullptr;

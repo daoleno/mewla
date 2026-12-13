@@ -3,13 +3,15 @@
 # settles at. NSH moves the page along the keyboard's curve one frame at a time; the terminal took every height on the way
 # as a grid, so one opening was ten or more resizes of the program (each a SIGWINCH, a Codex redraw, and a reset and
 # replay from the computer), and the screen flashed while the keyboard moved (owner, 12-13, Codex). The lane snapshot keeps
-# Android's animations off, which hid it: this flow turns them on, as on a phone, and puts them back after.
+# Android's animations off, which hid it: this flow turns them on (ANIM_SCALE, 1 as on a phone; 0 checks "Remove
+# animations" too) and puts them back after.
 # A shell script in the Session logs each SIGWINCH with the size it finds; CYCLES openings and closings must log exactly
 # 2 x CYCLES, alternating between two sizes, the last being the Session's size the computer reports.
 # lane-only: reads the lane daemon's files and its session host.
 set -euo pipefail
 lane="${MEWLA_LANE_HOME:-$HOME/.mewla/lane}"
 cycles="${CYCLES:-3}"
+anim="${ANIM_SCALE:-1}"
 script="$lane/home/winch-flow.sh"
 log="$lane/home/winch-flow.log"
 
@@ -18,7 +20,7 @@ saved=()
 for k in "${scales[@]}"; do saved+=("$(adb shell settings get global "$k" | tr -d '\r')"); done
 restore() { for i in 0 1 2; do adb shell settings put global "${scales[$i]}" "${saved[$i]/null/0}"; done; }
 trap restore EXIT
-for k in "${scales[@]}"; do adb shell settings put global "$k" 1; done
+for k in "${scales[@]}"; do adb shell settings put global "$k" "$anim"; done
 
 cat > "$script" <<EOF
 #!/bin/bash

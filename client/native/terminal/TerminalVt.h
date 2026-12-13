@@ -89,6 +89,9 @@ bool mewla_vt_mouse_tracking(MewlaVt *vt);
 /// Whether the program holds the screen (synchronized output, mode 2026): what it writes until it lets go is one
 /// update, and a view shows the screen as it was before (Codex clears and redraws its screen this way on a resize).
 bool mewla_vt_synchronized(MewlaVt *vt);
+/// Ends synchronized output, for a program that set it and never reset it: a view caps a hold (Ghostty: one second,
+/// `sync_reset_ms`) and then ends the mode itself, so the screen is never held for it again.
+void mewla_vt_end_synchronized(MewlaVt *vt);
 /// A mouse press, release or move (a GhosttyMouseAction; `button` a GhosttyMouseButton, 0 for none) at
 /// x, y pixels from the grid's top-left, as the bytes to send; false when the program does not report it.
 bool mewla_vt_mouse(MewlaVt *vt, int32_t action, int32_t button, uint16_t mods, double x, double y,

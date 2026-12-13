@@ -17,6 +17,8 @@ internal object Vt {
   external fun nativeFrame(handle: Long, forceFull: Boolean): Array<Any>?
   /** The program holds the screen (synchronized output, mode 2026): its writes until it lets go are one update. */
   external fun nativeSynchronized(handle: Long): Boolean
+  /** Ends synchronized output for a program that never did (TerminalSync.kt's cap). */
+  external fun nativeEndSynchronized(handle: Long)
   /** The text a program copied (OSC 52 and the like) during the writes since the last call, once; null when none. */
   external fun nativeTakeClipboard(handle: Long): String?
   /** Pasted text (UTF-8) as the bytes for the program: framed for bracketed paste when it asked; null when nothing. */

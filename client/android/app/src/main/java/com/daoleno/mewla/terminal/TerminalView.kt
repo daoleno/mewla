@@ -169,17 +169,16 @@ class TerminalView(context: Context, private val events: Events) : View(context)
   /** The handle being dragged: 0 none, 1 start, 2 end. */
   private var dragging = 0
 
-  /** The program holds the screen (synchronized output): writes go into the VT, the view keeps what it showed. */
-  private var syncHeld = false
-  private val syncRelease = Runnable {
-    syncHeld = false
-    if (handle != 0L) pull(false)
-  }
+  /** Synchronized output (TerminalSync.kt): while the program holds the screen, the view keeps what it showed. */
+  private val sync = TerminalSyncHold()
+  private val syncCap = Runnable { endSync() }
 
-  private fun endSyncHold() {
-    if (!syncHeld) return
-    syncHeld = false
-    removeCallbacks(syncRelease)
+  /** The hold ends (the cap, leaving, a new attachment): the mode is ended in the VT and the screen shown. */
+  private fun endSync() {
+    removeCallbacks(syncCap)
+    if (!sync.end() || handle == 0L) return
+    Vt.nativeEndSynchronized(handle)
+    pull(false)
   }
 
   private val blink = object : Runnable {
@@ -414,14 +413,13 @@ class TerminalView(context: Context, private val events: Events) : View(context)
       Vt.nativeTakeClipboard(handle)?.let(events::copy)
       // Synchronized output: the screen as it was stays until the program lets go (a TUI's clear and redraw, which
       // can come in several writes, is never shown half done), or for `SYNC_MS` at most.
-      if (Vt.nativeSynchronized(handle)) {
-        if (!syncHeld) {
-          syncHeld = true
-          postDelayed(syncRelease, SYNC_MS)
+      when (sync.written(Vt.nativeSynchronized(handle))) {
+        TerminalSyncHold.Step.SHOW -> {
+          removeCallbacks(syncCap)
+          pull(false)
         }
-      } else {
-        endSyncHold()
-        pull(false)
+        TerminalSyncHold.Step.START -> postDelayed(syncCap, SYNC_MS)
+        TerminalSyncHold.Step.KEEP -> {}
       }
       restartBlink()
     } finally {
@@ -431,7 +429,7 @@ class TerminalView(context: Context, private val events: Events) : View(context)
 
   /** A new attachment: the screen starts empty, at the area's grid. The history is the page's (`history`). */
   fun reset() {
-    endSyncHold()
+    endSync()
     if (handle != 0L) Vt.nativeDestroyTerminal(handle)
     handle = 0L
     cols = 0
@@ -922,10 +920,7 @@ class TerminalView(context: Context, private val events: Events) : View(context)
 
   override fun onDetachedFromWindow() {
     removeCallbacks(blink)
-    if (syncHeld) {
-      endSyncHold()
-      if (handle != 0L) pull(false)
-    }
+    endSync()
     // An animation cut off by leaving never ends here: the grid is taken as it is now.
     keyboardMoves = 0
     if (holdGrid) {
@@ -1502,7 +1497,7 @@ class TerminalView(context: Context, private val events: Events) : View(context)
     /** Rows the scratch VT renders at a time. */
     const val PAGE = 64
     const val BLINK_MS = 600L
-    /** The longest the screen stays held for a program that set synchronized output and never reset it (Ghostty's sync_reset_ms, src/termio/Thread.zig). */
+    /** The longest the screen stays held for a program that set synchronized output and never reset it (TerminalSync.kt). */
     const val SYNC_MS = 1000L
     const val PINCH_SETTLE_MS = 600L
     /** A reported fling's travel, in pixels, either way: far more than any fling goes. */
