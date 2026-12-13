@@ -38,7 +38,7 @@ export function guidedHere(permission: string | undefined): permission is "scree
 export function guideLine(answer: GuideAnswer | null): string {
   switch (answer?.step) {
     case "asked":
-      return "Choose Open System Settings in macOS's prompt, then turn on Mewla.";
+      return "Choose Open System Settings in macOS's prompt, then turn on Mewla. No prompt? Press again.";
     case "add":
       return "Drag Mewla from the panel into the list in System Settings.";
     case "granted":
