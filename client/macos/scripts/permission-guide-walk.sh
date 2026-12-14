@@ -225,8 +225,14 @@ guide_lines 6
 after=$(listed_for kTCCServiceScreenCapture)
 say "Screen Recording rows for $id: $before before Fix, $after after"
 if app_log | grep -q "asking macOS for ScreenRecording"; then verdict ok "Fix made macOS's own Screen Recording request from Mewla.app"; else verdict NOT "Fix did not ask macOS"; fi
-others > "$work/others-after.txt"
-dialog=$(comm -13 <(sort "$work/others-before.txt") <(sort "$work/others-after.txt") | tr '\n' ';')
+# macOS's dialog can come up well after the request (6f3f5b0b5's run: after 3 s, before 20 s): looked for up to 15 s.
+dialog=""
+for _ in $(seq 1 15); do
+  others > "$work/others-after.txt"
+  dialog=$(comm -13 <(sort "$work/others-before.txt") <(sort "$work/others-after.txt") | tr '\n' ';')
+  [[ -n "$dialog" ]] && break
+  sleep 1
+done
 if app_log | grep -qE "ScreenRecording .*: Asked"; then
   say "macOS listed Mewla after the request (row $after)"
   settings_up && verdict NOT "System Settings opened beside macOS's dialog" || verdict ok "Mewla opened no System Settings under macOS's dialog"
